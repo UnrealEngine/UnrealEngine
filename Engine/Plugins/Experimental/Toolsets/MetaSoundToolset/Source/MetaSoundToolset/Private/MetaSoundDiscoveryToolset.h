@@ -64,7 +64,7 @@ public:
 	 * the group's MajorVersion is there to read rather than to pass back.
 	 *
 	 * Some nodes leave the variant unused and spend their name on the configuration instead, one class
-	 * per channel count and input count -- "Audio Mixer (Mono, 2)". Those group on the name's stem and
+	 * per channel count and input count -- "Audio Mixer (Mono, 2)". Those group on the name's prefix and
 	 * fill Suffixes instead of Variants, and their triple is the group's Name and one suffix joined by
 	 * a space, with no variant. Exactly one of the two lists is ever populated.
 	 *

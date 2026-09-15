@@ -178,6 +178,14 @@ public:
 	static UE::MetaSoundToolset::FMetaSoundToolsetBatchReport AddGraphVariables(const FString& BuilderName,
 		const TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember>& Variables, const FString& Page = TEXT(""));
 
+	/**
+	 * Removes graph variables, every Set and Get node bound to them, and the edges those carried.
+	 * Refs to those nodes are stale afterwards.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
+	static UE::MetaSoundToolset::FMetaSoundToolsetBatchReport RemoveGraphVariables(const FString& BuilderName,
+		const TArray<FName>& Variables, const FString& Page = TEXT(""));
+
 	/** Adds Set / Get / Delayed-Get nodes for already-declared graph variables. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
 	static UE::MetaSoundToolset::FMetaSoundToolsetBatchReport AddVariableNodes(const FString& BuilderName,

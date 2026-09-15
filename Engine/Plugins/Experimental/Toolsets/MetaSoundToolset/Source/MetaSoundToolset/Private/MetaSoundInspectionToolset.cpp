@@ -185,7 +185,7 @@ namespace UE::MetaSoundToolset::Private
 	}
 }
 
-UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundInspectionToolset::DescribeGraph(
+UE::MetaSoundToolset::FMetaSoundToolsetDocumentDetails UMetaSoundInspectionToolset::DescribeGraph(
 	const FString& BuilderName, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -194,9 +194,9 @@ UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundInspectionToolset::Des
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
 	if (!Builder)
 	{
-		return FMetaSoundToolsetDocument();
+		return FMetaSoundToolsetDocumentDetails();
 	}
-	return BuildGraphRecord(Builder, FName(*BuilderName), PageId);
+	return BuildGraphDetails(Builder, FName(*BuilderName), PageId);
 }
 
 TArray<UE::MetaSoundToolset::FMetaSoundToolsetNode> UMetaSoundInspectionToolset::FindAllNodes(
@@ -211,13 +211,7 @@ TArray<UE::MetaSoundToolset::FMetaSoundToolsetNode> UMetaSoundInspectionToolset:
 		return TArray<FMetaSoundToolsetNode>();
 	}
 
-	const FNodeIndex Index(Builder, PageId);
-	TArray<FMetaSoundToolsetNode> Nodes = Library::GetAllNodes(Builder, PageId);
-	for (FMetaSoundToolsetNode& Node : Nodes)
-	{
-		Node.Ref = Index.RefFor(Node);
-	}
-	return Nodes;
+	return FNodeIndex(Builder, PageId).GetNodes();
 }
 
 TArray<UE::MetaSoundToolset::FMetaSoundToolsetConnection> UMetaSoundInspectionToolset::FindAllConnections(
@@ -235,7 +229,7 @@ TArray<UE::MetaSoundToolset::FMetaSoundToolsetConnection> UMetaSoundInspectionTo
 	return BuildGraphRecord(Builder, FName(*BuilderName), PageId).Connections;
 }
 
-UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UMetaSoundInspectionToolset::GetNodeInterface(
+UE::MetaSoundToolset::FMetaSoundToolsetNodeInstance UMetaSoundInspectionToolset::DescribeNode(
 	const FString& BuilderName, const FString& Node, const FString& Page)
 {
 	using namespace UE::MetaSoundToolset;
@@ -244,7 +238,7 @@ UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UMetaSoundInspectionToolset
 	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
 	if (!Builder)
 	{
-		return FMetaSoundToolsetNodeInterface();
+		return FMetaSoundToolsetNodeInstance();
 	}
 
 	const FNodeIndex Index(Builder, PageId);
@@ -253,10 +247,23 @@ UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UMetaSoundInspectionToolset
 	if (!Index.Resolve(Node, NodeId, Error))
 	{
 		UKismetSystemLibrary::RaiseScriptError(Error);
-		return FMetaSoundToolsetNodeInterface();
+		return FMetaSoundToolsetNodeInstance();
 	}
 
-	return Library::GetNodeInterface(Builder, Library::MakeNodeHandle(NodeId), PageId);
+	// Identity off the index, so this reports the same record a document read does.
+	const FMetaSoundToolsetNode* Listed = Index.FindNode(NodeId);
+	if (!Listed)
+	{
+		// Resolve answers graph-member names against the build page, so a member name plus a Page
+		// naming an independently built page lands here with an id that page does not carry.
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' resolved to node %s, which is not on the page read. Graph input and output "
+				"names resolve against the page mutations target, so pass that page, or address the "
+				"node by a ref FindAllNodes reported for this one."),
+			*Node, *NodeId.ToString(EGuidFormats::DigitsWithHyphens)));
+		return FMetaSoundToolsetNodeInstance();
+	}
+	return Library::GetNodeInstance(Builder, *Listed, PageId);
 }
 
 TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> UMetaSoundInspectionToolset::FindGraphInputs(
@@ -285,6 +292,20 @@ TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> UMetaSoundInspectionT
 		return TArray<FMetaSoundToolsetGraphMember>();
 	}
 	return Library::GetGraphOutputs(Builder);
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> UMetaSoundInspectionToolset::FindGraphVariables(
+	const FString& BuilderName, const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	FGuid PageId;
+	UMetaSoundBuilderBase* Builder = Private::FindBuilderAndPage(BuilderName, Page, PageId);
+	if (!Builder)
+	{
+		return TArray<FMetaSoundToolsetGraphMember>();
+	}
+	return Library::GetGraphVariables(Builder, PageId);
 }
 
 TArray<FMetasoundFrontendVersion> UMetaSoundInspectionToolset::FindBuilderInterfaces(

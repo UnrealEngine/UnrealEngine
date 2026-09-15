@@ -16,19 +16,25 @@ namespace UE::MetaSoundToolset
 {
 	namespace Private
 	{
-		/** The readable half of a node ref -- the class's short name, stripped to word characters. */
-		static FString RefStem(const FMetasoundFrontendClassName& ClassName)
+		/** Strips a name to word characters, so a ref is one token an agent can echo back unquoted. */
+		static FString StripToWordCharacters(const FString& Name)
 		{
-			FString Stem;
-			const FString Name = ClassName.Name.ToString();
+			FString Stripped;
 			for (const TCHAR Char : Name)
 			{
 				if (FChar::IsAlnum(Char))
 				{
-					Stem.AppendChar(Char);
+					Stripped.AppendChar(Char);
 				}
 			}
-			return Stem.IsEmpty() ? TEXT("Node") : Stem;
+			return Stripped;
+		}
+
+		/** The readable half of a node ref -- the class's short name, stripped to word characters. */
+		static FString RefPrefix(const FMetasoundFrontendClassName& ClassName)
+		{
+			const FString Prefix = StripToWordCharacters(ClassName.Name.ToString());
+			return Prefix.IsEmpty() ? TEXT("Node") : Prefix;
 		}
 
 		/**
@@ -40,11 +46,55 @@ namespace UE::MetaSoundToolset
 			return NodeId.ToString(EGuidFormats::Digits).Left(Length).ToLower();
 		}
 
-		// Widen the id slice only for stems that collide, so the common ref stays short.
+		// Widen the id slice only for prefixes that collide, so the common ref stays short.
 		static const int32 RefSuffixLengths[] = { 4, 8, 32 };
 
-		/** Renders pins for an error message: name, data type, and description when there is one. */
-		static FString SummarizePins(const TArray<FMetaSoundToolsetPin>& Pins)
+		/**
+		 * A variable node's ref prefix. Its class names the access but not the variable, so every Get
+		 * on a Float would otherwise read "Float" and say nothing about which variable it reads.
+		 */
+		static FString VariableRefPrefix(const Library::FVariableNodeBinding& Binding)
+		{
+			// Stripped like a class name is: nothing validates a variable name, so "Layer 1 Done"
+			// would otherwise put spaces in a ref an agent has to echo back.
+			FString Variable = StripToWordCharacters(Binding.Variable.ToString());
+			if (Variable.IsEmpty())
+			{
+				Variable = TEXT("Unnamed");
+			}
+
+			if (!Binding.Kind.IsSet())
+			{
+				return FString::Printf(TEXT("Variable.%s"), *Variable);
+			}
+
+			const TCHAR* KindLabel = TEXT("Get");
+			switch (*Binding.Kind)
+			{
+				case EMetaSoundToolsetVariableNodeKind::Set:
+					KindLabel = TEXT("Set");
+					break;
+
+				case EMetaSoundToolsetVariableNodeKind::GetDelayed:
+					KindLabel = TEXT("GetDelayed");
+					break;
+
+				case EMetaSoundToolsetVariableNodeKind::Get:
+				default:
+					break;
+			}
+			return FString::Printf(TEXT("Variable.%s.%s"), KindLabel, *Variable);
+		}
+
+		/**
+		 * Renders a node's pins for an error message.
+		 *
+		 * The node's own list, because that is what exists and what the count beside it was taken
+		 * from, with each description merged in from the class where one is declared. A node whose
+		 * class does not resolve still lists its pins, just without the prose.
+		 */
+		static FString SummarizePins(const TArray<FMetaSoundToolsetInstancePin>& Pins,
+			const TArray<FMetaSoundToolsetClassPin>& Declared)
 		{
 			if (Pins.IsEmpty())
 			{
@@ -53,12 +103,18 @@ namespace UE::MetaSoundToolset
 
 			TArray<FString> Summaries;
 			Summaries.Reserve(Pins.Num());
-			for (const FMetaSoundToolsetPin& Pin : Pins)
+			for (const FMetaSoundToolsetInstancePin& Pin : Pins)
 			{
 				FString Summary = FString::Printf(TEXT("'%s' (%s)"), *Pin.Name.ToString(), *Pin.TypeName.ToString());
-				if (!Pin.Description.IsEmpty())
+
+				const FMetaSoundToolsetClassPin* ClassPin = Declared.FindByPredicate(
+					[&Pin](const FMetaSoundToolsetClassPin& Candidate)
+					{
+						return Candidate.Name == Pin.Name;
+					});
+				if (ClassPin && !ClassPin->Description.IsEmpty())
 				{
-					Summary += FString::Printf(TEXT(" - %s"), *Pin.Description);
+					Summary += FString::Printf(TEXT(" - %s"), *ClassPin->Description);
 				}
 				Summaries.Add(MoveTemp(Summary));
 			}
@@ -94,15 +150,28 @@ namespace UE::MetaSoundToolset
 			}
 		}
 
-		const TArray<FMetaSoundToolsetNode> Nodes = Library::GetAllNodes(Builder, PageId);
-		for (const FMetaSoundToolsetNode& Node : Nodes)
+		// Before the ref pass: RefFor names variable nodes off these bindings.
+		VariableById = Library::GetVariableNodeBindings(Builder, PageId);
+
+		Nodes = Library::GetAllNodes(Builder, PageId);
+		NodeIndexById.Reserve(Nodes.Num());
+		for (int32 Position = 0; Position < Nodes.Num(); ++Position)
 		{
-			KnownIds.Add(Node.NodeId);
+			NodeIndexById.Add(Nodes[Position].NodeId, Position);
 		}
-		for (const FMetaSoundToolsetNode& Node : Nodes)
+
+		// A second pass, because RefFor resolves collisions against the refs already taken.
+		for (FMetaSoundToolsetNode& Node : Nodes)
 		{
-			ByRef.Add(RefFor(Node), Node.NodeId);
+			Node.Ref = RefFor(Node);
+			ByRef.Add(Node.Ref, Node.NodeId);
 		}
+	}
+
+	const FMetaSoundToolsetNode* FNodeIndex::FindNode(const FGuid& NodeId) const
+	{
+		const int32* Position = NodeIndexById.Find(NodeId);
+		return Position ? &Nodes[*Position] : nullptr;
 	}
 
 	FString FNodeIndex::RefFor(const FMetaSoundToolsetNode& Node) const
@@ -112,38 +181,20 @@ namespace UE::MetaSoundToolset
 			return Member->ToString();
 		}
 
-		const FString Stem = Private::RefStem(Node.ClassName);
+		const Library::FVariableNodeBinding* Binding = VariableById.Find(Node.NodeId);
+		const FString Prefix = Binding
+			? Private::VariableRefPrefix(*Binding)
+			: Private::RefPrefix(Node.ClassName);
 		for (const int32 Length : Private::RefSuffixLengths)
 		{
-			const FString Candidate = FString::Printf(TEXT("%s_%s"), *Stem, *Private::RefSuffix(Node.NodeId, Length));
+			const FString Candidate = FString::Printf(TEXT("%s_%s"), *Prefix, *Private::RefSuffix(Node.NodeId, Length));
 			const FGuid* Existing = ByRef.Find(Candidate);
 			if (!Existing || *Existing == Node.NodeId)
 			{
 				return Candidate;
 			}
 		}
-		return FString::Printf(TEXT("%s_%s"), *Stem, *Node.NodeId.ToString(EGuidFormats::DigitsWithHyphens));
-	}
-
-	FString FNodeIndex::Register(const FGuid& NodeId, const FMetasoundFrontendClassName& ClassName)
-	{
-		KnownIds.Add(NodeId);
-
-		const FString Stem = Private::RefStem(ClassName);
-		for (const int32 Length : Private::RefSuffixLengths)
-		{
-			const FString Candidate = FString::Printf(TEXT("%s_%s"), *Stem, *Private::RefSuffix(NodeId, Length));
-			const FGuid* Existing = ByRef.Find(Candidate);
-			if (!Existing || *Existing == NodeId)
-			{
-				ByRef.Add(Candidate, NodeId);
-				return Candidate;
-			}
-		}
-
-		const FString Fallback = FString::Printf(TEXT("%s_%s"), *Stem, *NodeId.ToString(EGuidFormats::DigitsWithHyphens));
-		ByRef.Add(Fallback, NodeId);
-		return Fallback;
+		return FString::Printf(TEXT("%s_%s"), *Prefix, *Node.NodeId.ToString(EGuidFormats::DigitsWithHyphens));
 	}
 
 	bool FNodeIndex::Resolve(const FString& Token, FGuid& OutNodeId, FString& OutError) const
@@ -163,7 +214,7 @@ namespace UE::MetaSoundToolset
 
 		FGuid Parsed;
 		const bool bParsed = FGuid::Parse(Token, Parsed);
-		if (bParsed && KnownIds.Contains(Parsed))
+		if (bParsed && NodeIndexById.Contains(Parsed))
 		{
 			OutNodeId = Parsed;
 			return true;
@@ -403,32 +454,35 @@ namespace UE::MetaSoundToolset
 	{
 		const FMetaSoundNodeHandle NodeHandle = Library::MakeNodeHandle(NodeId);
 
-		// The build page, matching FindNodeInputByName below. Only pin names are read off the interface
-		// here, so the values and connectivity it also carries go unused.
+		// The build page, matching FindNodeInputByName below. Which pins exist comes from the node
+		// itself, since a node whose class does not resolve still declares them; the class is read
+		// only to put descriptions in an error.
 		const FGuid BuildPageId = Library::GetBuildPageId(Builder);
+
+		TArray<FMetaSoundToolsetInstancePin> Inputs;
+		TArray<FMetaSoundToolsetInstancePin> Outputs;
+		Library::GetNodeInstancePins(Builder, NodeId, BuildPageId, Inputs, Outputs);
 
 		OutPinName = PinName;
 		if (PinName.IsNone())
 		{
-			const FMetaSoundToolsetNodeInterface Interface =
-				Library::GetNodeInterface(Builder, NodeHandle, BuildPageId);
-			if (Interface.Inputs.Num() != 1)
+			if (Inputs.Num() != 1)
 			{
 				OutError = FString::Printf(TEXT("node has %d input pins, so one must be named. Available: %s."),
-					Interface.Inputs.Num(), *Private::SummarizePins(Interface.Inputs));
+					Inputs.Num(), *Private::SummarizePins(Inputs,
+						Library::GetClassInterfaceForNode(Builder, NodeId, BuildPageId).Inputs));
 				return false;
 			}
-			OutPinName = Interface.Inputs[0].Name;
+			OutPinName = Inputs[0].Name;
 		}
 
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		OutHandle = Builder->FindNodeInputByName(NodeHandle, OutPinName, Result);
 		if (Result != EMetaSoundBuilderResult::Succeeded)
 		{
-			const FMetaSoundToolsetNodeInterface Interface =
-				Library::GetNodeInterface(Builder, NodeHandle, BuildPageId);
 			OutError = FString::Printf(TEXT("no input pin '%s' on that node. Available inputs: %s."),
-				*OutPinName.ToString(), *Private::SummarizePins(Interface.Inputs));
+				*OutPinName.ToString(), *Private::SummarizePins(Inputs,
+					Library::GetClassInterfaceForNode(Builder, NodeId, BuildPageId).Inputs));
 			return false;
 		}
 		return true;
@@ -442,28 +496,30 @@ namespace UE::MetaSoundToolset
 		// The build page, matching FindNodeOutputByName below; see ResolveInputPin.
 		const FGuid BuildPageId = Library::GetBuildPageId(Builder);
 
+		TArray<FMetaSoundToolsetInstancePin> Inputs;
+		TArray<FMetaSoundToolsetInstancePin> Outputs;
+		Library::GetNodeInstancePins(Builder, NodeId, BuildPageId, Inputs, Outputs);
+
 		OutPinName = PinName;
 		if (PinName.IsNone())
 		{
-			const FMetaSoundToolsetNodeInterface Interface =
-				Library::GetNodeInterface(Builder, NodeHandle, BuildPageId);
-			if (Interface.Outputs.Num() != 1)
+			if (Outputs.Num() != 1)
 			{
 				OutError = FString::Printf(TEXT("node has %d output pins, so one must be named. Available: %s."),
-					Interface.Outputs.Num(), *Private::SummarizePins(Interface.Outputs));
+					Outputs.Num(), *Private::SummarizePins(Outputs,
+						Library::GetClassInterfaceForNode(Builder, NodeId, BuildPageId).Outputs));
 				return false;
 			}
-			OutPinName = Interface.Outputs[0].Name;
+			OutPinName = Outputs[0].Name;
 		}
 
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		OutHandle = Builder->FindNodeOutputByName(NodeHandle, OutPinName, Result);
 		if (Result != EMetaSoundBuilderResult::Succeeded)
 		{
-			const FMetaSoundToolsetNodeInterface Interface =
-				Library::GetNodeInterface(Builder, NodeHandle, BuildPageId);
 			OutError = FString::Printf(TEXT("no output pin '%s' on that node. Available outputs: %s."),
-				*OutPinName.ToString(), *Private::SummarizePins(Interface.Outputs));
+				*OutPinName.ToString(), *Private::SummarizePins(Outputs,
+					Library::GetClassInterfaceForNode(Builder, NodeId, BuildPageId).Outputs));
 			return false;
 		}
 		return true;
@@ -471,10 +527,12 @@ namespace UE::MetaSoundToolset
 
 	FName PinTypeOnNode(UMetaSoundBuilderBase* Builder, const FGuid& NodeId, FName PinName, bool bIsOutput)
 	{
-		const FMetaSoundToolsetNodeInterface Interface = Library::GetNodeInterface(
-			Builder, Library::MakeNodeHandle(NodeId), Library::GetBuildPageId(Builder));
+		// The node's own pins, not the class's: a wildcard pin reports the type it resolved to.
+		TArray<FMetaSoundToolsetInstancePin> Inputs;
+		TArray<FMetaSoundToolsetInstancePin> Outputs;
+		Library::GetNodeInstancePins(Builder, NodeId, Library::GetBuildPageId(Builder), Inputs, Outputs);
 
-		for (const FMetaSoundToolsetPin& Pin : bIsOutput ? Interface.Outputs : Interface.Inputs)
+		for (const FMetaSoundToolsetInstancePin& Pin : bIsOutput ? Outputs : Inputs)
 		{
 			if (Pin.Name == PinName)
 			{
@@ -661,16 +719,13 @@ namespace UE::MetaSoundToolset
 		return Builder;
 	}
 
-	FMetaSoundToolsetDocument BuildGraphRecord(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId)
+	/**
+	 * Everything a document carries except its nodes, plus the node listing both shapes start from.
+	 * Split out so naming the nodes and detailing them share one projection.
+	 */
+	static void BuildDocumentBase(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId,
+		const FNodeIndex& Index, FMetaSoundToolsetDocumentBase& Graph)
 	{
-		FMetaSoundToolsetDocument Graph;
-		if (!Builder)
-		{
-			return Graph;
-		}
-
-		const FNodeIndex Index(Builder, PageId);
-
 		TMap<FName, FString> DefaultsByInput;
 		for (const FMetaSoundToolsetDefaultInfo& Entry : Library::GetGraphInputDefaults(Builder, PageId))
 		{
@@ -701,12 +756,12 @@ namespace UE::MetaSoundToolset
 		}
 
 		Graph.Outputs = Library::GetGraphOutputs(Builder);
+		Graph.Variables = Library::GetGraphVariables(Builder, PageId);
 
 		TMap<FGuid, FString> RefById;
-		Graph.Nodes = Library::GetAllNodes(Builder, PageId);
-		for (FMetaSoundToolsetNode& Node : Graph.Nodes)
+		RefById.Reserve(Index.GetNodes().Num());
+		for (const FMetaSoundToolsetNode& Node : Index.GetNodes())
 		{
-			Node.Ref = Index.RefFor(Node);
 			RefById.Add(Node.NodeId, Node.Ref);
 		}
 
@@ -732,7 +787,34 @@ namespace UE::MetaSoundToolset
 				}
 			}
 		}
+	}
 
+	FMetaSoundToolsetDocument BuildGraphRecord(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId)
+	{
+		FMetaSoundToolsetDocument Graph;
+		if (!Builder)
+		{
+			return Graph;
+		}
+
+		const FNodeIndex Index(Builder, PageId);
+		BuildDocumentBase(Builder, BuilderName, PageId, Index, Graph);
+		Graph.Nodes = Index.GetNodes();
+		return Graph;
+	}
+
+	FMetaSoundToolsetDocumentDetails BuildGraphDetails(UMetaSoundBuilderBase* Builder, FName BuilderName,
+		const FGuid& PageId)
+	{
+		FMetaSoundToolsetDocumentDetails Graph;
+		if (!Builder)
+		{
+			return Graph;
+		}
+
+		const FNodeIndex Index(Builder, PageId);
+		BuildDocumentBase(Builder, BuilderName, PageId, Index, Graph);
+		Graph.Nodes = Library::GetNodeInstances(Builder, PageId, Index.GetNodes());
 		return Graph;
 	}
 

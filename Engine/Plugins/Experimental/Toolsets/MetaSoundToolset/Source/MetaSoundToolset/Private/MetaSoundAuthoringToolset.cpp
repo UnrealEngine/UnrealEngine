@@ -17,6 +17,34 @@
 
 namespace UE::MetaSoundToolset::Private
 {
+	/**
+	 * The records a batch reports for the nodes it created, read back off the finished graph.
+	 *
+	 * Read rather than composed: a ref is derived from the graph, and a variable node's name lives on
+	 * the graph's variable list rather than its class, so a ref composed at the call site resolved
+	 * against nothing. Reading back also fills in the class, version and label the caller never saw.
+	 */
+	static TArray<FMetaSoundToolsetNode> DescribeCreated(UMetaSoundBuilderBase* Builder,
+		const TArray<FGuid>& CreatedIds)
+	{
+		TArray<FMetaSoundToolsetNode> Records;
+		if (CreatedIds.IsEmpty())
+		{
+			return Records;
+		}
+
+		const FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
+		Records.Reserve(CreatedIds.Num());
+		for (const FGuid& NodeId : CreatedIds)
+		{
+			if (const FMetaSoundToolsetNode* Node = Index.FindNode(NodeId))
+			{
+				Records.Add(*Node);
+			}
+		}
+		return Records;
+	}
+
 	static UMetaSoundBuilderSubsystem* BuilderSubsystem()
 	{
 		return GEngine ? GEngine->GetEngineSubsystem<UMetaSoundBuilderSubsystem>() : nullptr;
@@ -668,31 +696,22 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::A
 		return MakeBatchReport(Builder, Name, 0, MoveTemp(Errors));
 	}
 
-	FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
-	TArray<FMetaSoundToolsetNode> Created;
+	TArray<FGuid> CreatedIds;
 	for (const FMetaSoundToolsetNodeSpec& Spec : Nodes)
 	{
-		const FMetasoundFrontendVersionNumber Version = Private::VersionOf(Spec);
-
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		const FMetaSoundNodeHandle Handle = Builder->AddNodeByClassName(
-			Spec.ClassName, Result, Version.Major);
+			Spec.ClassName, Result, Private::VersionOf(Spec).Major);
 		if (Result != EMetaSoundBuilderResult::Succeeded)
 		{
 			Errors.Add(FString::Printf(TEXT("%s: engine refused the node."), *Private::SpecLabel(Spec)));
 			break;
 		}
-
-		FMetaSoundToolsetNode Record;
-		Record.NodeId = Library::GetNodeHandleId(Handle);
-		Record.Ref = Index.Register(Record.NodeId, Spec.ClassName);
-		Record.ClassName = Spec.ClassName;
-		Record.Version = Version;
-		Created.Add(MoveTemp(Record));
+		CreatedIds.Add(Library::GetNodeHandleId(Handle));
 	}
 
-	const int32 Applied = Created.Num();
-	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors), MoveTemp(Created));
+	TArray<FMetaSoundToolsetNode> Created = Private::DescribeCreated(Builder, CreatedIds);
+	return MakeBatchReport(Builder, Name, CreatedIds.Num(), MoveTemp(Errors), MoveTemp(Created));
 }
 
 UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::AddGraphInputs(
@@ -1058,6 +1077,47 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::A
 	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
 }
 
+UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::RemoveGraphVariables(
+	const FString& BuilderName, const TArray<FName>& Variables, const FString& Page)
+{
+	using namespace UE::MetaSoundToolset;
+
+	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
+	if (!Builder)
+	{
+		return FMetaSoundToolsetBatchReport();
+	}
+	if (!CheckNotPreset(Builder, BuilderName, TEXT("remove graph variables")))
+	{
+		return FMetaSoundToolsetBatchReport();
+	}
+	if (!CheckPageIsBuildPage(Builder, BuilderName, Page))
+	{
+		return FMetaSoundToolsetBatchReport();
+	}
+
+	const FName Name(*BuilderName);
+
+	TArray<FString> Errors;
+	int32 Applied = 0;
+	for (const FName& Variable : Variables)
+	{
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		Builder->RemoveGraphVariable(Variable, Result);
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Errors.Add(FString::Printf(
+				TEXT("%s: no variable of that name on the targeted page. FindGraphVariables reports ")
+				TEXT("what it carries."),
+				*Variable.ToString()));
+			break;
+		}
+		++Applied;
+	}
+
+	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));
+}
+
 UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::AddVariableNodes(
 	const FString& BuilderName, const TArray<UE::MetaSoundToolset::FMetaSoundToolsetVariableNodeSpec>& Nodes,
 	const FString& Page)
@@ -1079,10 +1139,9 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::A
 	}
 
 	const FName Name(*BuilderName);
-	FNodeIndex Index(Builder, Library::GetBuildPageId(Builder));
 
 	TArray<FString> Errors;
-	TArray<FMetaSoundToolsetNode> Created;
+	TArray<FGuid> CreatedIds;
 	for (const FMetaSoundToolsetVariableNodeSpec& Spec : Nodes)
 	{
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
@@ -1115,18 +1174,11 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::A
 			break;
 		}
 
-		FMetaSoundToolsetNode Record;
-		Record.NodeId = Library::GetNodeHandleId(Handle);
-		Record.Ref = FString::Printf(TEXT("%s_%s"), *Spec.Variable.ToString(), *KindLabel);
-		Created.Add(MoveTemp(Record));
-
-		FMetasoundFrontendClassName VariableClass;
-		VariableClass.Name = Spec.Variable;
-		Index.Register(Record.NodeId, VariableClass);
+		CreatedIds.Add(Library::GetNodeHandleId(Handle));
 	}
 
-	const int32 Applied = Created.Num();
-	return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors), MoveTemp(Created));
+	TArray<FMetaSoundToolsetNode> Created = Private::DescribeCreated(Builder, CreatedIds);
+	return MakeBatchReport(Builder, Name, CreatedIds.Num(), MoveTemp(Errors), MoveTemp(Created));
 }
 
 // ---------------------------------------------------------------------------

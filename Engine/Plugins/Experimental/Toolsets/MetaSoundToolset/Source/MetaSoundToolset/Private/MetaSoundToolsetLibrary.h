@@ -49,15 +49,36 @@ namespace UE::MetaSoundToolset::Library
 	// ---------- Introspection ----------
 
 	/**
-	 * Returns every input and output pin on a node, or empty arrays if the node is not on PageId 
+	 * A node's pins and the values authored onto them, or empty arrays if it is not on PageId.
+	 * Out-params rather than a record: the callers wanting only pins are on the mutation path.
 	 */
-	FMetaSoundToolsetNodeInterface GetNodeInterface(UMetaSoundBuilderBase* Builder,
-		const FMetaSoundNodeHandle& NodeHandle, const FGuid& PageId);
+	void GetNodeInstancePins(UMetaSoundBuilderBase* Builder, const FGuid& NodeId, const FGuid& PageId,
+		TArray<FMetaSoundToolsetInstancePin>& OutInputs, TArray<FMetaSoundToolsetInstancePin>& OutOutputs);
 
 	/**
-	 * The class's default interface, at the highest registered version. Unlike GetNodeInterface this
-	 * cannot account for a node configuration, since there is no node. OutResult is Failed when no
-	 * class of that name is registered at all.
+	 * Adds pins and position to the identities a node listing already reports.
+	 *
+	 * Takes the whole listing because the class table, the edges and the stored locations are each
+	 * walked once for the batch; projecting node by node rescans all three every time.
+	 */
+	TArray<FMetaSoundToolsetNodeInstance> GetNodeInstances(UMetaSoundBuilderBase* Builder,
+		const FGuid& PageId, const TArray<FMetaSoundToolsetNode>& Identities);
+
+	/** One node's instance record. Default-constructed when the page does not carry it. */
+	FMetaSoundToolsetNodeInstance GetNodeInstance(UMetaSoundBuilderBase* Builder,
+		const FMetaSoundToolsetNode& Node, const FGuid& PageId);
+
+	/**
+	 * The interface the node's class declares, accounting for a node configuration.
+	 * For naming a node's pins with their descriptions, which the node itself does not carry.
+	 */
+	FMetaSoundToolsetNodeInterface GetClassInterfaceForNode(UMetaSoundBuilderBase* Builder,
+		const FGuid& NodeId, const FGuid& PageId);
+
+	/**
+	 * The class's default interface, at the highest registered version. Cannot account for a node
+	 * configuration, there being no node. OutResult is Failed when no class of that name is
+	 * registered at all.
 	 *
 	 * Loads the asset behind an unloaded class, which has no interface until registered.
 	 */
@@ -80,6 +101,26 @@ namespace UE::MetaSoundToolset::Library
 
 	/** Same for graph outputs, reading the constructor flag off the input pin instead. */
 	TArray<FMetaSoundToolsetGraphMember> GetGraphOutputs(UMetaSoundBuilderBase* Builder);
+
+	/** Name, data type and initial value per graph variable on PageId. */
+	TArray<FMetaSoundToolsetGraphMember> GetGraphVariables(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
+
+	/** Which variable a node belongs to, and which access it performs. */
+	struct FVariableNodeBinding
+	{
+		FName Variable;
+
+		/** Unset on the variable's own InitVariable node, which performs no access. */
+		TOptional<EMetaSoundToolsetVariableNodeKind> Kind;
+	};
+
+	/**
+	 * Variable bindings by node id on PageId, covering the accessor, mutator, deferred-accessor and
+	 * InitVariable nodes. A variable node's class carries the access kind but never the variable name,
+	 * which lives only on the graph's variable list.
+	 */
+	TMap<FGuid, FVariableNodeBinding> GetVariableNodeBindings(UMetaSoundBuilderBase* Builder,
+		const FGuid& PageId);
 
 	TArray<FMetasoundFrontendVersion> GetBuilderInterfaces(UMetaSoundBuilderBase* Builder);
 
@@ -208,10 +249,6 @@ namespace UE::MetaSoundToolset::Library
 	 * InitNodeLocations instead. False when the builder is null or every node already has a location.
 	 */
 	bool PlaceUnpositionedNodes(UMetaSoundBuilderBase* Builder);
-
-	/** The node's stored editor position on the active page, unset when it has none. */
-	TOptional<FVector2D> GetNodeLocation(UMetaSoundBuilderBase* Builder,
-		const FMetaSoundNodeHandle& Node);
 
 	/**
 	 * Re-registers the owning asset with force-view-synchronization, which is what makes an open

@@ -360,9 +360,9 @@ namespace UE::MetaSoundToolset::Private
 	// The accessors, not Metadata.Description: vertex text is private with Transient twins, and
 	// GenerateClassMetadata switches natively defined classes to those twins, so a direct read
 	// yields empty for exactly the engine C++ nodes.
-	static FMetaSoundToolsetPin ProjectClassVertex(const FMetasoundFrontendClassVertex& Vertex)
+	static FMetaSoundToolsetClassPin ProjectClassVertex(const FMetasoundFrontendClassVertex& Vertex)
 	{
-		FMetaSoundToolsetPin Pin;
+		FMetaSoundToolsetClassPin Pin;
 		Pin.Name = Vertex.Name;
 		Pin.TypeName = Vertex.TypeName;
 		Pin.Description = Vertex.Metadata.GetDescription().ToString();
@@ -371,21 +371,19 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/**
-	 * The default a class input declares, preferring the page asked for and falling back to the
-	 * default page. Empty when it declares none on either.
+	 * The default a class input declares. Empty when it declares none.
+	 *
+	 * Not page-scoped: paged defaults are only ever written onto a graph's own inputs, so a node
+	 * class carries one, and a caller's page has no bearing on what a class declares anyway.
 	 */
-	static FString FindClassVertexDefault(const FMetasoundFrontendClassInput& Input, const FGuid& PageId)
+	static FString FindClassVertexDefault(const FMetasoundFrontendClassInput& Input)
 	{
-		const FMetasoundFrontendLiteral* Literal = Input.FindConstDefault(PageId);
-		if (!Literal && PageId != Metasound::Frontend::DefaultPageID)
-		{
-			Literal = Input.FindConstDefault(Metasound::Frontend::DefaultPageID);
-		}
+		const FMetasoundFrontendLiteral* Literal = Input.FindConstDefault(Metasound::Frontend::DefaultPageID);
 		return Literal ? Library::GetLiteralValueString(*Literal) : FString();
 	}
 
 	/** Outputs declare no default. Overload so the projection template needs no branch on direction. */
-	static FString FindClassVertexDefault(const FMetasoundFrontendClassOutput&, const FGuid&)
+	static FString FindClassVertexDefault(const FMetasoundFrontendClassOutput&)
 	{
 		return FString();
 	}
@@ -397,10 +395,8 @@ namespace UE::MetaSoundToolset::Private
 		Result.Inputs.Reserve(Interface.Inputs.Num());
 		for (const FMetasoundFrontendClassInput& Input : Interface.Inputs)
 		{
-			FMetaSoundToolsetPin Pin = ProjectClassVertex(Input);
-
-			// No node, so no authored value and no edges: Default is the whole story here.
-			Pin.Default = FindClassVertexDefault(Input, Metasound::Frontend::DefaultPageID);
+			FMetaSoundToolsetClassPin Pin = ProjectClassVertex(Input);
+			Pin.Default = FindClassVertexDefault(Input);
 			Result.Inputs.Add(MoveTemp(Pin));
 		}
 
@@ -414,33 +410,33 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/**
-	 * Which of one node's vertices carry an edge, gathered in a single pass over the page.
+	 * Which vertices carry an edge, for the whole page in one pass.
+	 *
+	 * Keyed by node as well as vertex so projecting every node on a page costs one walk of the edges
+	 * rather than one per node, which is what made reading an N-node graph O(N*E).
 	 */
 	struct FConnectedVertices
 	{
-		TSet<FGuid> Inputs;
-		TSet<FGuid> Outputs;
+		TSet<TPair<FGuid, FGuid>> Inputs;
+		TSet<TPair<FGuid, FGuid>> Outputs;
 
-		FConnectedVertices(const FMetasoundFrontendGraph& Graph, const FGuid& NodeId)
+		explicit FConnectedVertices(const FMetasoundFrontendGraph& Graph)
 		{
+			Inputs.Reserve(Graph.Edges.Num());
+			Outputs.Reserve(Graph.Edges.Num());
 			for (const FMetasoundFrontendEdge& Edge : Graph.Edges)
 			{
-				if (Edge.ToNodeID == NodeId)
-				{
-					Inputs.Add(Edge.ToVertexID);
-				}
-				if (Edge.FromNodeID == NodeId)
-				{
-					Outputs.Add(Edge.FromVertexID);
-				}
+				Inputs.Add({ Edge.ToNodeID, Edge.ToVertexID });
+				Outputs.Add({ Edge.FromNodeID, Edge.FromVertexID });
 			}
 		}
 
-		bool Contains(const FGuid& VertexId, EMetaSoundToolsetPinDirection Direction) const
+		bool Contains(const FGuid& NodeId, const FGuid& VertexId, EMetaSoundToolsetPinDirection Direction) const
 		{
+			const TPair<FGuid, FGuid> Key{ NodeId, VertexId };
 			return Direction == EMetaSoundToolsetPinDirection::Input
-				? Inputs.Contains(VertexId)
-				: Outputs.Contains(VertexId);
+				? Inputs.Contains(Key)
+				: Outputs.Contains(Key);
 		}
 	};
 
@@ -453,14 +449,47 @@ namespace UE::MetaSoundToolset::Private
 		FGuid PageId;
 	};
 
-	// A node's own interface carries name and type only. Everything else lives on the class, matched
-	// by vertex name. A vertex the class does not declare still reports its name and type.
+	/** A node, the page graph holding it, and the interface it actually presents. */
+	struct FNodeLookup
+	{
+		const FMetasoundFrontendNode* Node = nullptr;
+		const FMetasoundFrontendGraph* Graph = nullptr;
+		const FMetasoundFrontendClassInterface* ClassInterface = nullptr;
+	};
+
+	/** False when the node is not on PageId, which is indistinguishable from it having no pins. */
+	static bool LookUpNode(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& NodeId,
+		const FGuid& PageId, FNodeLookup& OutLookup)
+	{
+		OutLookup.Node = DocBuilder.FindNode(NodeId, &PageId);
+		if (!OutLookup.Node)
+		{
+			return false;
+		}
+
+		OutLookup.Graph = FindPageGraph(DocBuilder, PageId);
+		if (!OutLookup.Graph)
+		{
+			return false;
+		}
+
+		// GetInterfaceForNode rather than GetDefaultInterface: a node carrying a node configuration
+		// presents a different interface than its class declares by default.
+		const FMetasoundFrontendClass* NodeClass = FindClassForNode(*OutLookup.Node,
+			DocBuilder.GetConstDocumentChecked().Dependencies);
+		OutLookup.ClassInterface = NodeClass ? &NodeClass->GetInterfaceForNode(*OutLookup.Node) : nullptr;
+		return true;
+	}
+
+	// A node's own interface carries name and type only. Access type lives on the class, matched by
+	// vertex name; a vertex the class does not declare still reports its name and type. Description
+	// and the class default are class facts and are read through DescribeNodeClass instead.
 	template <typename ClassVertexType>
-	static FMetaSoundToolsetPin ProjectNodeVertex(const FMetasoundFrontendVertex& Vertex,
+	static FMetaSoundToolsetInstancePin ProjectNodeVertex(const FMetasoundFrontendVertex& Vertex,
 		const TArray<ClassVertexType>* ClassVertices, const FNodeVertexContext& Context,
 		EMetaSoundToolsetPinDirection Direction)
 	{
-		FMetaSoundToolsetPin Pin;
+		FMetaSoundToolsetInstancePin Pin;
 		Pin.Name = Vertex.Name;
 		Pin.TypeName = Vertex.TypeName;
 
@@ -474,9 +503,7 @@ namespace UE::MetaSoundToolset::Private
 
 			if (ClassVertex)
 			{
-				Pin.Description = ClassVertex->Metadata.GetDescription().ToString();
 				Pin.AccessType = ClassVertex->AccessType;
-				Pin.Default = FindClassVertexDefault(*ClassVertex, Context.PageId);
 			}
 		}
 
@@ -488,7 +515,7 @@ namespace UE::MetaSoundToolset::Private
 			Pin.ValueType = Library::GetLiteralType(Literal->Value);
 		}
 
-		Pin.bIsConnected = Context.Connected.Contains(Vertex.VertexID, Direction);
+		Pin.bIsConnected = Context.Connected.Contains(Context.NodeId, Vertex.VertexID, Direction);
 		return Pin;
 	}
 
@@ -687,57 +714,156 @@ TArray<UE::MetaSoundToolset::FMetaSoundToolsetDataTypeInfo> UE::MetaSoundToolset
 // Introspection
 // ---------------------------------------------------------------------------
 
-UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UE::MetaSoundToolset::Library::GetNodeInterface(
-	UMetaSoundBuilderBase* Builder, const FMetaSoundNodeHandle& NodeHandle, const FGuid& PageId)
+void UE::MetaSoundToolset::Library::GetNodeInstancePins(UMetaSoundBuilderBase* Builder,
+	const FGuid& NodeId, const FGuid& PageId, TArray<FMetaSoundToolsetInstancePin>& OutInputs,
+	TArray<FMetaSoundToolsetInstancePin>& OutOutputs)
 {
-	FMetaSoundToolsetNodeInterface Result;
-
-	if (!Builder || !NodeHandle.IsSet())
+	OutInputs.Reset();
+	OutOutputs.Reset();
+	if (!Builder || !NodeId.IsValid())
 	{
-		return Result;
+		return;
 	}
 
 	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
-	const FMetasoundFrontendNode* Node = DocBuilder.FindNode(NodeHandle.NodeID, &PageId);
-	if (!Node)
+	Private::FNodeLookup Lookup;
+	if (!Private::LookUpNode(DocBuilder, NodeId, PageId, Lookup))
 	{
-		return Result;
+		return;
 	}
 
-	const FMetasoundFrontendGraph* GraphPtr = Private::FindPageGraph(DocBuilder, PageId);
-	if (!GraphPtr)
+	const Private::FConnectedVertices Connected(*Lookup.Graph);
+	const Private::FNodeVertexContext Context{ DocBuilder, Connected, NodeId, PageId };
+
+	OutInputs.Reserve(Lookup.Node->Interface.Inputs.Num());
+	for (const FMetasoundFrontendVertex& Vertex : Lookup.Node->Interface.Inputs)
 	{
-		return Result;
-	}
-
-	// GetInterfaceForNode rather than GetDefaultInterface: a node carrying a node configuration
-	// presents a different interface than its class declares by default.
-	const FMetasoundFrontendClass* NodeClass = Private::FindClassForNode(*Node,
-		DocBuilder.GetConstDocumentChecked().Dependencies);
-	const FMetasoundFrontendClassInterface* ClassInterface = NodeClass
-		? &NodeClass->GetInterfaceForNode(*Node)
-		: nullptr;
-
-	const Private::FConnectedVertices Connected(*GraphPtr, NodeHandle.NodeID);
-	const Private::FNodeVertexContext Context{ DocBuilder, Connected, NodeHandle.NodeID, PageId };
-
-	Result.Inputs.Reserve(Node->Interface.Inputs.Num());
-	for (const FMetasoundFrontendVertex& Vertex : Node->Interface.Inputs)
-	{
-		Result.Inputs.Add(Private::ProjectNodeVertex(Vertex,
-			ClassInterface ? &ClassInterface->Inputs : nullptr, Context,
+		OutInputs.Add(Private::ProjectNodeVertex(Vertex,
+			Lookup.ClassInterface ? &Lookup.ClassInterface->Inputs : nullptr, Context,
 			EMetaSoundToolsetPinDirection::Input));
 	}
 
-	Result.Outputs.Reserve(Node->Interface.Outputs.Num());
-	for (const FMetasoundFrontendVertex& Vertex : Node->Interface.Outputs)
+	OutOutputs.Reserve(Lookup.Node->Interface.Outputs.Num());
+	for (const FMetasoundFrontendVertex& Vertex : Lookup.Node->Interface.Outputs)
 	{
-		Result.Outputs.Add(Private::ProjectNodeVertex(Vertex,
-			ClassInterface ? &ClassInterface->Outputs : nullptr, Context,
+		OutOutputs.Add(Private::ProjectNodeVertex(Vertex,
+			Lookup.ClassInterface ? &Lookup.ClassInterface->Outputs : nullptr, Context,
 			EMetaSoundToolsetPinDirection::Output));
 	}
+}
 
-	return Result;
+UE::MetaSoundToolset::FMetaSoundToolsetNodeInstance UE::MetaSoundToolset::Library::GetNodeInstance(
+	UMetaSoundBuilderBase* Builder, const FMetaSoundToolsetNode& Node, const FGuid& PageId)
+{
+	// Through the batch projection so there is one place a node becomes an instance record.
+	const TArray<FMetaSoundToolsetNodeInstance> Instances = GetNodeInstances(Builder, PageId, { Node });
+	return Instances.IsEmpty() ? FMetaSoundToolsetNodeInstance() : Instances[0];
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetNodeInstance> UE::MetaSoundToolset::Library::GetNodeInstances(
+	UMetaSoundBuilderBase* Builder, const FGuid& PageId, const TArray<FMetaSoundToolsetNode>& Identities)
+{
+	TArray<FMetaSoundToolsetNodeInstance> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+	const FMetasoundFrontendGraph* GraphPtr = Private::FindPageGraph(DocBuilder, PageId);
+	if (!GraphPtr)
+	{
+		return Results;
+	}
+
+	// Everything a single-node projection would rescan per node is gathered once here. Done per node
+	// this was a dependency walk, an edge walk and a node walk each time, so reading an N-node graph
+	// cost O(N*D + N*E + N^2).
+	const TArray<FMetasoundFrontendClass>& Dependencies = DocBuilder.GetConstDocumentChecked().Dependencies;
+	TMap<FGuid, const FMetasoundFrontendClass*> ClassById;
+	ClassById.Reserve(Dependencies.Num());
+	for (const FMetasoundFrontendClass& Dependency : Dependencies)
+	{
+		ClassById.Add(Dependency.ID, &Dependency);
+	}
+
+	TMap<FGuid, const FMetasoundFrontendNode*> NodeById;
+	TMap<FGuid, FVector2D> LocationById;
+	NodeById.Reserve(GraphPtr->Nodes.Num());
+	for (const FMetasoundFrontendNode& Node : GraphPtr->Nodes)
+	{
+		NodeById.Add(Node.GetID(), &Node);
+		if (!Node.Style.Display.Locations.IsEmpty())
+		{
+			LocationById.Add(Node.GetID(), Node.Style.Display.Locations.CreateConstIterator()->Value);
+		}
+	}
+
+	const Private::FConnectedVertices Connected(*GraphPtr);
+
+	Results.Reserve(Identities.Num());
+	for (const FMetaSoundToolsetNode& Identity : Identities)
+	{
+		FMetaSoundToolsetNodeInstance Instance;
+		static_cast<FMetaSoundToolsetNode&>(Instance) = Identity;
+
+		if (const FVector2D* Location = LocationById.Find(Identity.NodeId))
+		{
+			Instance.Position = *Location;
+			Instance.bHasPosition = true;
+		}
+
+		const FMetasoundFrontendNode* const* NodePtr = NodeById.Find(Identity.NodeId);
+		if (!NodePtr)
+		{
+			Results.Add(MoveTemp(Instance));
+			continue;
+		}
+
+		const FMetasoundFrontendNode& Node = **NodePtr;
+		const FMetasoundFrontendClass* const* ClassPtr = ClassById.Find(Node.ClassID);
+		const FMetasoundFrontendClassInterface* ClassInterface = ClassPtr
+			? &(*ClassPtr)->GetInterfaceForNode(Node)
+			: nullptr;
+
+		const Private::FNodeVertexContext Context{ DocBuilder, Connected, Identity.NodeId, PageId };
+
+		Instance.Inputs.Reserve(Node.Interface.Inputs.Num());
+		for (const FMetasoundFrontendVertex& Vertex : Node.Interface.Inputs)
+		{
+			Instance.Inputs.Add(Private::ProjectNodeVertex(Vertex,
+				ClassInterface ? &ClassInterface->Inputs : nullptr, Context,
+				EMetaSoundToolsetPinDirection::Input));
+		}
+
+		Instance.Outputs.Reserve(Node.Interface.Outputs.Num());
+		for (const FMetasoundFrontendVertex& Vertex : Node.Interface.Outputs)
+		{
+			Instance.Outputs.Add(Private::ProjectNodeVertex(Vertex,
+				ClassInterface ? &ClassInterface->Outputs : nullptr, Context,
+				EMetaSoundToolsetPinDirection::Output));
+		}
+
+		Results.Add(MoveTemp(Instance));
+	}
+	return Results;
+}
+
+UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UE::MetaSoundToolset::Library::GetClassInterfaceForNode(
+	UMetaSoundBuilderBase* Builder, const FGuid& NodeId, const FGuid& PageId)
+{
+	FMetaSoundToolsetNodeInterface Result;
+	if (!Builder || !NodeId.IsValid())
+	{
+		return Result;
+	}
+
+	Private::FNodeLookup Lookup;
+	if (!Private::LookUpNode(Builder->GetConstBuilder(), NodeId, PageId, Lookup) || !Lookup.ClassInterface)
+	{
+		return Result;
+	}
+	return Private::ProjectClassInterface(*Lookup.ClassInterface);
 }
 
 UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UE::MetaSoundToolset::Library::GetNodeClassInterface(
@@ -843,6 +969,74 @@ TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> UE::MetaSoundToolset:
 		Info.DataType = DataTypeName;
 		Info.bIsConstructor = Builder->GetNodeInputIsConstructorPin(InputHandle);
 		Results.Add(MoveTemp(Info));
+	}
+	return Results;
+}
+
+TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> UE::MetaSoundToolset::Library::GetGraphVariables(
+	UMetaSoundBuilderBase* Builder, const FGuid& PageId)
+{
+	TArray<FMetaSoundToolsetGraphMember> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	const FMetasoundFrontendGraph* GraphPtr = Private::FindPageGraph(Builder->GetConstBuilder(), PageId);
+	if (!GraphPtr)
+	{
+		return Results;
+	}
+
+	Results.Reserve(GraphPtr->Variables.Num());
+	for (const FMetasoundFrontendVariable& Variable : GraphPtr->Variables)
+	{
+		FMetaSoundToolsetGraphMember Info;
+		Info.Name = Variable.Name;
+		Info.DataType = Variable.TypeName;
+		Info.Default = GetLiteralValueString(Variable.Literal);
+		Results.Add(MoveTemp(Info));
+	}
+	return Results;
+}
+
+TMap<FGuid, UE::MetaSoundToolset::Library::FVariableNodeBinding>
+	UE::MetaSoundToolset::Library::GetVariableNodeBindings(UMetaSoundBuilderBase* Builder, const FGuid& PageId)
+{
+	TMap<FGuid, FVariableNodeBinding> Results;
+	if (!Builder)
+	{
+		return Results;
+	}
+
+	const FMetasoundFrontendGraph* GraphPtr = Private::FindPageGraph(Builder->GetConstBuilder(), PageId);
+	if (!GraphPtr)
+	{
+		return Results;
+	}
+
+	for (const FMetasoundFrontendVariable& Variable : GraphPtr->Variables)
+	{
+		// Declaring a variable adds an InitVariable node holding its value. It performs no access, so
+		// it gets a binding with no kind rather than being left unnamed.
+		if (Variable.VariableNodeID.IsValid())
+		{
+			Results.Add(Variable.VariableNodeID, FVariableNodeBinding{ Variable.Name });
+		}
+		if (Variable.MutatorNodeID.IsValid())
+		{
+			Results.Add(Variable.MutatorNodeID,
+				FVariableNodeBinding{ Variable.Name, EMetaSoundToolsetVariableNodeKind::Set });
+		}
+		for (const FGuid& NodeId : Variable.AccessorNodeIDs)
+		{
+			Results.Add(NodeId, FVariableNodeBinding{ Variable.Name, EMetaSoundToolsetVariableNodeKind::Get });
+		}
+		for (const FGuid& NodeId : Variable.DeferredAccessorNodeIDs)
+		{
+			Results.Add(NodeId,
+				FVariableNodeBinding{ Variable.Name, EMetaSoundToolsetVariableNodeKind::GetDelayed });
+		}
 	}
 	return Results;
 }
@@ -1456,40 +1650,6 @@ bool UE::MetaSoundToolset::Library::PlaceUnpositionedNodes(UMetaSoundBuilderBase
 	}
 
 	return true;
-}
-
-TOptional<FVector2D> UE::MetaSoundToolset::Library::GetNodeLocation(UMetaSoundBuilderBase* Builder,
-	const FMetaSoundNodeHandle& Node)
-{
-	if (!Builder)
-	{
-		return {};
-	}
-
-	// Read from the active page, which is where LayoutGraph and InitNodeLocations write.
-	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
-	const FMetasoundFrontendGraph* GraphPtr = Private::FindActivePageGraph(DocBuilder);
-	if (!GraphPtr)
-	{
-		return {};
-	}
-
-	for (const FMetasoundFrontendNode& PageNode : GraphPtr->Nodes)
-	{
-		if (PageNode.GetID() == Node.NodeID)
-		{
-			if (PageNode.Style.Display.Locations.IsEmpty())
-			{
-				return {};
-			}
-
-			// Keyed by a per-view LocationGuid. The editor draws one node per entry and every writer
-			// in this plugin keeps a single entry, so the first is the node's position.
-			return PageNode.Style.Display.Locations.CreateConstIterator()->Value;
-		}
-	}
-
-	return {};
 }
 
 bool UE::MetaSoundToolset::Library::RefreshEditorGraph(UMetaSoundBuilderBase* Builder)

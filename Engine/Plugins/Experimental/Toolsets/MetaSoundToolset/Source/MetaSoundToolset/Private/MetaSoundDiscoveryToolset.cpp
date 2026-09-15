@@ -461,13 +461,13 @@ namespace UE::MetaSoundToolset::Private
 	}
 
 	/**
-	 * Splits "Audio Mixer (Mono, 2)" into the stem "Audio Mixer" and the suffix "(Mono, 2)". False
+	 * Splits "Audio Mixer (Mono, 2)" into the prefix "Audio Mixer" and the suffix "(Mono, 2)". False
 	 * when the name carries no parenthesised tail, which is most of them.
 	 *
 	 * Requires the space before the bracket and the bracket to close the name, so a name that merely
 	 * contains a bracket is left whole.
 	 */
-	static bool SplitNameSuffix(const FName Name, FName& OutStem, FName& OutSuffix)
+	static bool SplitNameSuffix(const FName Name, FName& OutPrefix, FName& OutSuffix)
 	{
 		const FString Text = Name.ToString();
 
@@ -481,7 +481,7 @@ namespace UE::MetaSoundToolset::Private
 			return false;
 		}
 
-		OutStem = FName(*Text.Left(Open - 1));
+		OutPrefix = FName(*Text.Left(Open - 1));
 		OutSuffix = FName(*Text.Mid(Open));
 		return true;
 	}
@@ -539,7 +539,7 @@ namespace UE::MetaSoundToolset::Private
 	 *
 	 * A node that spends its Name on the configuration instead -- the audio mixers, the crossfades, one
 	 * class per channel count or input count -- has nothing in the variant to group by, so those group
-	 * on the name's stem and list suffixes.
+	 * on the name's prefix and list suffixes.
 	 *
 	 * The variant joins the key for those, which is what lets a family using both axes collapse: the
 	 * crossfades number their name and type their variant, so keying on the variant too gives one
@@ -612,7 +612,7 @@ namespace UE::MetaSoundToolset::Private
 			// only carried where every class agrees on it. Taking the best member's would have the
 			// audio mixers -- Mono and Stereo in one group -- labelled "Mono Mixer (2)", which reads
 			// as excluding half of what the group holds. Empty falls back to the class name, which is
-			// the stem the group is keyed on and describes all of them.
+			// the prefix the group is keyed on and describes all of them.
 			// Resolved, so a group found by asset name reports it back. Otherwise a patch is findable
 			// but unidentifiable: its Name is a GUID.
 			Group.DisplayName = Library::GetClassDisplayName(Best);

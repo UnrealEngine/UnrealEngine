@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MetaSoundToolsetLibrary.h"
 #include "MetaSoundToolsetTypes.h"
 #include "MetasoundBuilderBase.h"
 
@@ -22,11 +23,14 @@ public:
 	/** PageId scopes which nodes are indexed: the same node carries a different id on each page. */
 	FNodeIndex(UMetaSoundBuilderBase* Builder, const FGuid& PageId);
 
-	/** The ref a caller addresses this node by. */
-	FString RefFor(const FMetaSoundToolsetNode& Node) const;
+	/** Every node on the indexed page, each carrying the ref callers address it by. */
+	const TArray<FMetaSoundToolsetNode>& GetNodes() const
+	{
+		return Nodes;
+	}
 
-	/** Records a node created after this index was built, and returns its ref. */
-	FString Register(const FGuid& NodeId, const FMetasoundFrontendClassName& ClassName);
+	/** The indexed node with this id, null when the page does not carry it. */
+	const FMetaSoundToolsetNode* FindNode(const FGuid& NodeId) const;
 
 	/**
 	 * The id for a ref, an id string, or a graph member name.
@@ -35,20 +39,34 @@ public:
 	bool Resolve(const FString& Token, FGuid& OutNodeId, FString& OutError) const;
 
 private:
+	/**
+	 * The ref for a node, assigned as the index is built.
+	 *
+	 * Private because naming a node created later means rebuilding the index: composing a ref from a
+	 * class name alone cannot name a variable node, whose name lives on the graph's variable list.
+	 */
+	FString RefFor(const FMetaSoundToolsetNode& Node) const;
+
 	UMetaSoundBuilderBase* Builder = nullptr;
+	TArray<FMetaSoundToolsetNode> Nodes;
+	TMap<FGuid, int32> NodeIndexById;
 	TMap<FString, FGuid> ByRef;
-	TSet<FGuid> KnownIds;
 	TMap<FGuid, FName> MemberById;
+	TMap<FGuid, Library::FVariableNodeBinding> VariableById;
 };
 
 /** Looks up a registered builder, or raises a tool error naming the creators and returns null. */
 UMetaSoundBuilderBase* FindBuilderOrRaise(const FString& BuilderName);
 
 /**
- * Projects a live builder into the record every read and every creator returns, reading PageId.
- * The record's BuildPage names the mutation target, whichever page was read.
+ * Projects a live builder into the record every creator returns, naming its nodes but not detailing
+ * them. The record's BuildPage names the mutation target, whichever page was read.
  */
 FMetaSoundToolsetDocument BuildGraphRecord(UMetaSoundBuilderBase* Builder, FName BuilderName, const FGuid& PageId);
+
+/** The same projection with each node's pins, authored values and position. What DescribeGraph reports. */
+FMetaSoundToolsetDocumentDetails BuildGraphDetails(UMetaSoundBuilderBase* Builder, FName BuilderName,
+	const FGuid& PageId);
 
 // ---------- Pages ----------
 

@@ -10,8 +10,9 @@
 /**
  * What is on a MetaSound builder right now. Read-only.
  *
- * Topology, node ids and graph-input defaults are per page. Tools reading them take a Page, empty for
- * the targeted one; reads never move the builder. Graph outputs and interfaces are document-wide.
+ * Topology, node ids, variables and graph-input defaults are per page. Tools reading them take a
+ * Page, empty for the targeted one; reads never move the builder. Graph outputs and interfaces are
+ * document-wide.
  */
 UCLASS(BlueprintType, MinimalAPI)
 class UMetaSoundInspectionToolset : public UToolsetDefinition
@@ -19,9 +20,13 @@ class UMetaSoundInspectionToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
-	/** The whole document in one call: interfaces, graph I/O with defaults, nodes, edges. */
+	/**
+	 * The whole document in one call: interfaces, graph I/O with defaults, variables, nodes with
+	 * their pins and authored values, positions, and edges. The detailed read -- creating or
+	 * attaching a builder reports the same document with its nodes named but not detailed.
+	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static UE::MetaSoundToolset::FMetaSoundToolsetDocument DescribeGraph(const FString& BuilderName,
+	static UE::MetaSoundToolset::FMetaSoundToolsetDocumentDetails DescribeGraph(const FString& BuilderName,
 		const FString& Page = TEXT(""));
 
 	/**
@@ -43,16 +48,15 @@ public:
 		const FString& Page = TEXT(""));
 
 	/**
-	 * A node's input and output pins, with the value on each. Re-read refs per page: a duplicated page
-	 * keeps the ids it was copied from, an independently built one does not.
+	 * One node with its pins and the values authored onto them -- the record a document read reports.
 	 * Errors when the ref names no node; a node that resolves but declares no pins reads back empty.
 	 *
-	 * Each input reports the class's Default and the Value authored onto this node, so an inherited
-	 * value is distinguishable from one that was set. A pin with bIsConnected uses neither -- the edge
-	 * feeding it wins -- so read connections before concluding a value is what the graph runs on.
+	 * A pin's ValueType is None when the node authored nothing, so the class default applies;
+	 * DescribeNodeClass reports it. A connected pin uses neither -- the edge feeding it wins.
+	 * Re-read refs per page: a duplicated page keeps the ids it was copied from.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
-	static UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface GetNodeInterface(const FString& BuilderName,
+	static UE::MetaSoundToolset::FMetaSoundToolsetNodeInstance DescribeNode(const FString& BuilderName,
 		const FString& Node, const FString& Page = TEXT(""));
 
 	/** Graph inputs as Name / DataType, with the default set on Page. */
@@ -63,6 +67,16 @@ public:
 	/** Graph outputs as Name / DataType. Outputs carry no default, so Default is empty. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
 	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> FindGraphOutputs(const FString& BuilderName);
+
+	/**
+	 * Graph variables on Page as Name / DataType / Default.
+	 *
+	 * Their Set and Get nodes are in the node listing, named "Variable.Get.<Name>_<id>". Declaring a
+	 * variable also adds a "Variable.<Name>_<id>" node holding its value, which performs no access.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
+	static TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> FindGraphVariables(
+		const FString& BuilderName, const FString& Page = TEXT(""));
 
 	/** Interfaces declared on this builder. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundInspectionToolset")
