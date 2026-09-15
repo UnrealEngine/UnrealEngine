@@ -2313,11 +2313,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						case EMetasoundFrontendClassType::VariableMutator:
 						case EMetasoundFrontendClassType::VariableAccessor:
 						case EMetasoundFrontendClassType::VariableDeferredAccessor:
-						case EMetasoundFrontendClassType::Variable:
 						{
 							NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddVariableNode(MetaSoundObject, NodeID, false));
 						}
 						break;
+
+						// The node holding a variable's value, which belongs to the Members panel and
+						// has no editor node. Reached only for a document built outside the editor.
+						case EMetasoundFrontendClassType::Variable:
+						{
+							continue;
+						}
 
 						case EMetasoundFrontendClassType::Invalid:
 
