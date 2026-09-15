@@ -66,6 +66,14 @@ TSharedRef<SWidget> UCommonActionWidget::RebuildWidget()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center);
 
+	TOptional<FVector2D> IconSizeOverride;
+	if (InputIconOverrideSize.X > 0 && InputIconOverrideSize.Y > 0)
+	{
+		IconSizeOverride = InputIconOverrideSize;
+		MyKeyBox->SetWidthOverride(InputIconOverrideSize.X);
+		MyKeyBox->SetHeightOverride(InputIconOverrideSize.Y);
+	}
+
 	MyKeyBox->SetContent(	
 		SNew(SOverlay)
 		+ SOverlay::Slot()
@@ -74,6 +82,7 @@ TSharedRef<SWidget> UCommonActionWidget::RebuildWidget()
 		[
 			SAssignNew(MyIconRim, SImage)
 			.Image(&IconRimBrush)
+			.DesiredSizeOverride(IconSizeOverride)
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Center)
@@ -81,6 +90,7 @@ TSharedRef<SWidget> UCommonActionWidget::RebuildWidget()
 		[
 			SAssignNew(MyProgressImage, SImage)
 			.Image(&ProgressMaterialBrush)
+			.DesiredSizeOverride(IconSizeOverride)
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Center)
@@ -88,6 +98,7 @@ TSharedRef<SWidget> UCommonActionWidget::RebuildWidget()
 		[
 			SAssignNew(MyIcon, SImage)
 			.Image(&Icon)
+			.DesiredSizeOverride(IconSizeOverride)
 		]);
 	
 	return MyKeyBox.ToSharedRef();
@@ -98,6 +109,7 @@ void UCommonActionWidget::ReleaseSlateResources(bool bReleaseChildren)
 	MyProgressImage.Reset();
 	MyIcon.Reset();
 	MyKeyBox.Reset();
+	MyIconRim.Reset();
 	
 	ListenToInputMethodChanged(false);
 	Super::ReleaseSlateResources(bReleaseChildren);
@@ -146,6 +158,10 @@ FSlateBrush UCommonActionWidget::GetIcon() const
 			FSlateBrush InputBrush;
 			if (UCommonInputPlatformSettings::Get()->TryGetInputBrush(InputBrush, TArray<FKey> { DesignTimeKey }, KeyInputType, OutDefaultGamepadName))
 			{
+				if (InputIconOverrideSize.X > 0 && InputIconOverrideSize.Y > 0)
+				{
+					InputBrush.SetImageSize(InputIconOverrideSize);
+				}
 				return InputBrush;
 			}
 		}
@@ -346,7 +362,15 @@ void UCommonActionWidget::UpdateActionWidget()
 				}
 				else if (MyIcon.IsValid())
 				{
+					TOptional<FVector2D> IconSizeOverride;
+					const bool bHasIconSizeOverride = InputIconOverrideSize.X > 0.0 && InputIconOverrideSize.Y > 0.0;
+					if (bHasIconSizeOverride)
+					{
+						IconSizeOverride = InputIconOverrideSize;
+					}
+
 					MyIcon->SetImage(&Icon);
+					MyIcon->SetDesiredSizeOverride(IconSizeOverride);
 					OnInputIconUpdated.Broadcast();
 
 					if (GetVisibility() != ESlateVisibility::Collapsed)
@@ -358,6 +382,8 @@ void UCommonActionWidget::UpdateActionWidget()
 
 					if (MyProgressImage.IsValid())
 					{
+						MyProgressImage->SetDesiredSizeOverride(IconSizeOverride);
+
 						if (IsHeldAction())
 						{
 							MyProgressImage->SetVisibility(EVisibility::SelfHitTestInvisible);
@@ -370,7 +396,23 @@ void UCommonActionWidget::UpdateActionWidget()
 
 					if (MyKeyBox.IsValid())
 					{
+						if (bHasIconSizeOverride)
+						{
+							MyKeyBox->SetWidthOverride(InputIconOverrideSize.X);
+							MyKeyBox->SetHeightOverride(InputIconOverrideSize.Y);
+						}
+						else
+						{
+							MyKeyBox->SetWidthOverride(FOptionalSize());
+							MyKeyBox->SetHeightOverride(FOptionalSize());
+						}
+
 						MyKeyBox->Invalidate(EInvalidateWidget::LayoutAndVolatility);
+					}
+
+					if (MyIconRim.IsValid())
+					{
+						MyIconRim->SetDesiredSizeOverride(IconSizeOverride);
 					}
 
 					if (!IsDesignTime())
@@ -497,5 +539,11 @@ void UCommonActionWidget::SetProgressMaterial(const FSlateBrush& InProgressMater
 void UCommonActionWidget::SetHidden(bool bAlwaysHidden)
 {
 	bAlwaysHideOverride = bAlwaysHidden;
+	UpdateActionWidget();
+}
+
+void UCommonActionWidget::SetInputIconOverrideSize(const FVector2D& IconOverrideSize)
+{
+	InputIconOverrideSize = IconOverrideSize;
 	UpdateActionWidget();
 }

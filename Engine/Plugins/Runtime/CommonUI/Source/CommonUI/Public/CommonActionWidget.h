@@ -90,6 +90,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = CommonActionWidget)
 	FSlateBrush IconRimBrush;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CommonActionWidget, Setter = SetInputIconOverrideSize)
+	FVector2D InputIconOverrideSize;
+
 #if WITH_EDITOR
 	UE_API virtual const FText GetPaletteCategory() override;
 #endif
@@ -141,6 +144,8 @@ protected:
 
 	UFUNCTION()
 	UE_API void OnEnhancedInputMappingsRebuilt();
+
+	UE_API void SetInputIconOverrideSize(const FVector2D& IconOverrideSize);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ProgressDynamicMaterial;
