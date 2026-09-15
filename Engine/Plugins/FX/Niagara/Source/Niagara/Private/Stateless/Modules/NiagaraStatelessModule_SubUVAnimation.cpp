@@ -43,19 +43,18 @@ namespace NSMSubUVAnimationPrivate
 			const float Particle_NormalizedAge = ParticleNormalizedAges[i];
 
 			const uint32 SeedOffset = uint32(Particle_Age * ShaderParameters->SubUVAnimation_InitialFrameRateChange);
-			float Frame = ParticleSimulationContext.RandomFloat(i, SeedOffset) * ShaderParameters->SubUVAnimation_InitialFrameScale + ShaderParameters->SubUVAnimation_InitialFrameBias;
+			float SubImageIndex = FMath::FloorToFloat(ParticleSimulationContext.RandomFloat(i, SeedOffset) * ShaderParameters->SubUVAnimation_InitialFrameScale) + ShaderParameters->SubUVAnimation_InitialFrameBias;
 
 			if (ShaderParameters->SubUVAnimation_Mode == 1)
 			{
 				const float Interp = Particle_Age * ShaderParameters->SubUVAnimation_RateScale;
-				Frame = FMath::Fractional(Frame + ShaderParameters->SubUVAnimation_AnimFrameStart + (Interp * ShaderParameters->SubUVAnimation_AnimFrameRange));
+				SubImageIndex = FMath::Frac(ShaderParameters->SubUVAnimation_AnimFrameStart + (Interp * ShaderParameters->SubUVAnimation_AnimFrameRange)) * ShaderParameters->SubUVAnimation_NumFrames;
 			}
 			else if (ShaderParameters->SubUVAnimation_Mode == 2)
 			{
 				const float Interp = Particle_NormalizedAge * ShaderParameters->SubUVAnimation_RateScale;
-				Frame = FMath::Clamp(Frame + ShaderParameters->SubUVAnimation_AnimFrameStart + (Interp * ShaderParameters->SubUVAnimation_AnimFrameRange), 0.0f, 1.0f);
+				SubImageIndex = FMath::Clamp(ShaderParameters->SubUVAnimation_AnimFrameStart + (Interp * ShaderParameters->SubUVAnimation_AnimFrameRange), 0.0f, 1.0f) * ShaderParameters->SubUVAnimation_NumFrames;
 			}
-			const float SubImageIndex = Frame * ShaderParameters->SubUVAnimation_NumFrames;
 
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->SubImageIndexVariableOffset, i, SubImageIndex);
 		}
@@ -93,7 +92,8 @@ void UNiagaraStatelessModule_SubUVAnimation::BuildEmitterData(const FNiagaraStat
 	switch (AnimationMode)
 	{
 		case ENSMSubUVAnimation_Mode::DirectSet:
-			BuiltData->InitialFrame	 = BuildContext.ConvertDistributionToRange(FrameIndex, 0);
+			BuiltData->InitialFrame		= BuildContext.ConvertDistributionToRange(FrameIndex, 0);
+			BuiltData->InitialFrame.Max	= BuiltData->InitialFrame.Max + 1;		// The random is [0,1) and the renderer floors the index, so max needs a whole frame to be selectable
 			break;
 
 		case ENSMSubUVAnimation_Mode::InfiniteLoop:
@@ -109,7 +109,7 @@ void UNiagaraStatelessModule_SubUVAnimation::BuildEmitterData(const FNiagaraStat
 			break;
 
 		case ENSMSubUVAnimation_Mode::Random:
-			BuiltData->InitialFrame				= FNiagaraStatelessRangeInt(FrameRangeStart, FrameRangeEnd);
+			BuiltData->InitialFrame				= FNiagaraStatelessRangeInt(FrameRangeStart, FrameRangeEnd + 1);
 			BuiltData->InitialFrameRateChange	= RandomChangeInterval > 0.0f ? 1.0f / RandomChangeInterval : 0.0f;
 			break;
 	}
@@ -142,8 +142,9 @@ void UNiagaraStatelessModule_SubUVAnimation::SetShaderParameters(const FNiagaraS
 
 		Parameters->SubUVAnimation_Mode						= ModuleBuiltData->Mode;
 		Parameters->SubUVAnimation_NumFrames				= fNumFrames;
-		Parameters->SubUVAnimation_InitialFrameScale		= float(InitialFrameScale) / fNumFrames;
-		Parameters->SubUVAnimation_InitialFrameBias			= float(InitialFrameBias) / fNumFrames;
+		// Kept in frame units, the simulation floors the scaled random then adds the bias, normalizing would lose whole frames to float precision
+		Parameters->SubUVAnimation_InitialFrameScale		= float(InitialFrameScale);
+		Parameters->SubUVAnimation_InitialFrameBias			= float(InitialFrameBias);
 		Parameters->SubUVAnimation_InitialFrameRateChange	= ModuleBuiltData->InitialFrameRateChange;
 		Parameters->SubUVAnimation_AnimFrameStart			= ModuleBuiltData->AnimFrameStart / fNumFrames;
 		Parameters->SubUVAnimation_AnimFrameRange			= ModuleBuiltData->AnimFrameRange / fNumFrames;
