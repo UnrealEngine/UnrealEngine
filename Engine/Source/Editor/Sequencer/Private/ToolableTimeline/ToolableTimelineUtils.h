@@ -174,4 +174,7 @@ bool ShouldUseControlModifierToMoveKeys();
  */
 FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget);
 
+/** @return True when the section carries exempt keys and the channel is its switch channel */
+bool IsSwitchChannel(const UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel);
+
 } // namespace UE::Sequencer::ToolableTimeline::Utils

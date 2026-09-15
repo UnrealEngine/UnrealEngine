@@ -76,7 +76,10 @@ public:
 		}
 	}
 
-	virtual ~FMultiChannelKeyCache() = default;
+	virtual ~FMultiChannelKeyCache()
+	{
+		Reset();
+	}
 
 	void Reset()
 	{
@@ -85,6 +88,10 @@ public:
 		WeakModifiedObjectsThisDrag.Reset();
 
 		bSnapExemptionsCached = false;
+
+		// This cache's hints only describe the drag it is caching, so they go when it does.
+		// FMoveKeysAndSections discards its own hints in its destructor for the same reason.
+		KeyEditHintRecord.DiscardPublished();
 	}
 
 	bool IsEmpty() const
@@ -255,7 +262,16 @@ public:
 		TArray<FPreparedChannelApply> PreparedChannels;
 		PrepareKeyTimeChanges(InTimeline, PreparedChannels);
 
+		// Defer the change broadcasts until the hints are committed. A listener that writes a
+		// companion channel then bumps the signature past the hint's post-edit signature, so its
+		// write can never be folded into the hint's window. Relies on the drag transaction's
+		// outer defer scope; a caller without one would flush the handler and signal
+		// FTrackModel::ForceUpdate on every tick.
+		const UE::MovieScene::FScopedSignedObjectModifyDefer DeferBroadcasts;
+
 		bool bAnyChanged = false;
+		KeyEditHintRecord.Reset();
+		FirstMarkedSignedObjectsThisTick.Reset();
 
 		// Commit switch channels first. A switch key's SetKeyTimes synchronously fires the boundary tracker, which
 		// reconciles its companion pair in place only while the destination is still empty.
@@ -268,6 +284,9 @@ public:
 			}
 		}
 
+		// Only switch channels have applied so far, so any change up to here is a switch write
+		const bool bAnySwitchChannelApplied = bAnyChanged;
+
 		for (FPreparedChannelApply& Prepared : PreparedChannels)
 		{
 			if (!Prepared.bIsSwitchChannel)
@@ -278,13 +297,75 @@ public:
 
 		if (bAnyChanged)
 		{
-			for (const TWeakObjectPtr<> WeakObject : WeakModifiedObjectsThisDrag)
+			// Capture every marked section this tick never wrote, before MarkAsChanged regenerates
+			// its signature. Skipped on switch ticks, whose hints are discarded below.
+			if (!bAnySwitchChannelApplied)
+			{
+				for (const TWeakObjectPtr<>& WeakObject : WeakModifiedObjectsThisDrag)
+				{
+					UObject* const Object = WeakObject.Get();
+					if (!Object)
+					{
+						continue;
+					}
+
+					// A channel's owning object can be a sub-object outered to its section, whose
+					// MarkAsChanged regenerates the section's signature through the outer walk
+					UMovieSceneSection* Section = Cast<UMovieSceneSection>(Object);
+					if (!Section)
+					{
+						Section = Object->GetTypedOuter<UMovieSceneSection>();
+					}
+
+					if (Section)
+					{
+						KeyEditHintRecord.CaptureSection(*Section);
+					}
+				}
+			}
+
+			for (const TWeakObjectPtr<>& WeakObject : WeakModifiedObjectsThisDrag)
 			{
 				if (UMovieSceneSignedObject* const SignedObject = Cast<UMovieSceneSignedObject>(WeakObject.Get()))
 				{
 					SignedObject->MarkAsChanged();
 				}
 			}
+
+			// A switch key's SetKeyTimes makes the boundary tracker rewrite companion channels
+			// this apply never names, so a tick that wrote a switch channel records no hints
+			if (bAnySwitchChannelApplied)
+			{
+				KeyEditHintRecord.Abort();
+			}
+			else
+			{
+				// A hint names every channel one edit wrote, so a channel that cannot be recorded
+				// would leave behind a hint that wrongly excludes it. Record all or none.
+				for (const FPreparedChannelApply& Prepared : PreparedChannels)
+				{
+					if (!Prepared.bApplied)
+					{
+						continue;
+					}
+
+					if (!KeyEditHintRecord.AddChannelEdit(Prepared.Section.Get(), Prepared.KeyArea->ResolveChannel()))
+					{
+						break;
+					}
+				}
+			}
+
+			KeyEditHintRecord.Commit();
+
+			// Broadcast the first-touch notifications now that the hints are committed, keeping
+			// the pre-hint cadence of once per object per drag. Later marks flush when the
+			// drag's transaction ends.
+			for (UMovieSceneSignedObject* const SignedObject : FirstMarkedSignedObjectsThisTick)
+			{
+				SignedObject->BroadcastChanged();
+			}
+			FirstMarkedSignedObjectsThisTick.Reset();
 
 			if (const TSharedPtr<ISequencer> Sequencer = InTimeline->GetSequencer())
 			{
@@ -294,7 +375,7 @@ public:
 				}
 				else
 				{
-					InTimeline->GetTimeSliderController()->InvalidateKeyRendererCache();
+					InTimeline->GetTimeSliderController()->InvalidateKeyRendererKeyData();
 					Sequencer->RequestEvaluate();
 				}
 			}
@@ -330,6 +411,9 @@ protected:
 
 		/** Set on the game thread in ApplyKeyTimes, which commits switch channels before their companions */
 		bool bIsSwitchChannel = false;
+
+		/** Set once ApplyPreparedChannel writes this channel's key times back to its section */
+		bool bApplied = false;
 	};
 
 	/**
@@ -477,7 +561,7 @@ protected:
 		if (UMovieSceneSignedObject* const SignedObject = Cast<UMovieSceneSignedObject>(InOwningObject))
 		{
 			SignedObject->MarkAsChanged();
-			SignedObject->BroadcastChanged();
+			FirstMarkedSignedObjectsThisTick.Add(SignedObject);
 		}
 
 		WeakModifiedObjectsThisDrag.Add(InOwningObject);
@@ -486,14 +570,12 @@ protected:
 	/** @return True if the prepared channel is a switch channel, whose keys commit before their companions */
 	static bool IsSwitchChannelApply(const FPreparedChannelApply& InPrepared)
 	{
-		const IMovieSceneKeyExemptionsSection* ExemptSection = nullptr;
-		const FMovieSceneChannel* Channel = nullptr;
-		if (!Utils::GetKeyExemptionContext(InPrepared.Section.Get(), InPrepared.KeyArea, ExemptSection, Channel))
+		if (!InPrepared.KeyArea.IsValid())
 		{
 			return false;
 		}
 
-		return ExemptSection->IsSwitchChannel(Channel);
+		return Utils::IsSwitchChannel(InPrepared.Section.Get(), InPrepared.KeyArea->GetChannel().Get());
 	}
 
 	/** Writes one prepared channel's key times back to its section. @return True if anything was written. */
@@ -511,10 +593,15 @@ protected:
 			return false;
 		}
 
+		// Capture the signature before the marking and expansion below can regenerate it
+		KeyEditHintRecord.CaptureSection(*Section);
+
 		MarkOwningObjectModifiedOnce(OwningObject);
 
 		if (InPrepared.Extents.bInitialized)
 		{
+			// ExpandToFrame pairs any start change with FixupRelativeKeyframes, so reported times
+			// hold and the channels this tick did not write stay correctly hinted as unchanged
 			const TRange<FFrameNumber> SectionRange = Section->GetRange();
 			const FFrameNumber MinFrame = InPrepared.Extents.Min.FloorToFrame();
 			const FFrameNumber MaxFrame = InPrepared.Extents.Max.CeilToFrame();
@@ -545,11 +632,19 @@ protected:
 			}
 		}
 
+		InPrepared.bApplied = true;
+
 		return true;
 	}
 
 	/** Save which sections have been Modified() during this drag so we don't spam transactions */
 	TSet<TWeakObjectPtr<>> WeakModifiedObjectsThisDrag;
+
+	/** Per-tick hint record, a member so its storage is reused across drag ticks */
+	FInteractiveKeyEditHintRecord KeyEditHintRecord;
+
+	/** Signed objects first marked this tick, broadcast together once the hints are committed */
+	TArray<UMovieSceneSignedObject*> FirstMarkedSignedObjectsThisTick;
 
 private:
 	/** Flags the sub-frame boundary companion keys so the drag recompute leaves their exact offset intact. Runs

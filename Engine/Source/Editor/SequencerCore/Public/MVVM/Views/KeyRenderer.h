@@ -108,7 +108,10 @@ enum class EViewDependentCacheFlags : uint8
 	ViewZoomed       = 1 << 3,  // The view range has been zoomed - view dependent data needs regenerating, no key grouping can be preserved
 
 	Empty            = 1 << 4,  // The view range is empty and there is nothing to show
+	KeyDataChanged   = 1 << 5,  // The keyframes of the existing key extensions may have changed, but the model hierarchy has not
 
+	// Deliberately excludes KeyDataChanged, which asks for a narrower refresh than DataChanged
+	// rather than a broader one, so a full invalidation never implies it
 	All = DataChanged | KeyStateChanged | ViewChanged | ViewZoomed,
 };
 
@@ -373,9 +376,10 @@ private:
 
 	/**
 	 * Attempt to update data that is not dependent upon the current view
+	 * @param bOutAnyEntryDead Set when an entry's model has died or dropped its key data, which only rediscovering the extensions can pick up
 	 * @return EViewDependentCacheFlags::DataChanged if view-indipendent data was updated, EViewDependentCacheFlags::None otherwise
 	 */
-	UE_API EViewDependentCacheFlags UpdateViewIndependentData() const;
+	UE_API EViewDependentCacheFlags UpdateViewIndependentData(bool& bOutAnyEntryDead) const;
 
 
 	/**

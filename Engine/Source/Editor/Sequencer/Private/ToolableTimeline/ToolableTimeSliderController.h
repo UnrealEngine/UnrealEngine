@@ -142,6 +142,7 @@ public:
 	bool HasActiveToolKeySelection() const;
 
 	void InvalidateKeyRendererCache();
+	void InvalidateKeyRendererKeyData();
 	void InvalidateKeyRendererKeyState();
 
 protected:
