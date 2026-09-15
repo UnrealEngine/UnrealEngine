@@ -26,8 +26,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 // Std
 #include <cstdint>
 

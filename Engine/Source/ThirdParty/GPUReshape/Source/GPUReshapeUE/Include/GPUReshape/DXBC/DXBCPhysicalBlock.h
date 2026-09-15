@@ -26,7 +26,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "../DXStream.h"
 
 // Std

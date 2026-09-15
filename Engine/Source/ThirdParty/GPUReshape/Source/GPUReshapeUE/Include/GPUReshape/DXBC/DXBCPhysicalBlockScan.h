@@ -26,9 +26,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Misc/MemStack.h"
-
 // Layer
 #include "DXBCPhysicalBlock.h"
 #include "DXBCPhysicalBlockType.h"
