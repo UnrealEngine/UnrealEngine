@@ -146,3 +146,9 @@
 #define PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK       55
 #define PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER         56
 #define PATH_TRACER_DEBUG_VIZ_THIN_TRANSMITTANCE        57
+
+// Custom camera projectons
+#define PATH_TRACER_CAMERA_TYPE_DEFAULT                 0
+#define PATH_TRACER_CAMERA_TYPE_LATLONG                 1
+#define PATH_TRACER_CAMERA_TYPE_EQUIRECT                2
+#define PATH_TRACER_CAMERA_TYPE_FISHEYE                 3

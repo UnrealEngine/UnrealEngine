@@ -6,6 +6,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Engine.h"
 #include "SpriteIndexBuffer.h"
+#include "PathTracing.h"
 #include "PostProcess/PostProcessing.h"
 #include "VelocityRendering.h"
 #include "UnrealEngine.h"
@@ -142,7 +143,8 @@ bool IsMotionBlurEnabled(const FViewInfo& View)
 		&& View.FinalPostProcessSettings.MotionBlurMax > 0.001f
 		&& ViewFamily.bRealtimeUpdate
 		&& MotionBlurQuality > 0
-		&& (CVarAllowMotionBlurInVR->GetInt() != 0 || !GEngine->StereoRenderingDevice.IsValid() || !GEngine->StereoRenderingDevice->IsStereoEnabled());
+		&& (CVarAllowMotionBlurInVR->GetInt() != 0 || !GEngine->StereoRenderingDevice.IsValid() || !GEngine->StereoRenderingDevice->IsStereoEnabled())
+		&& (!ViewFamily.EngineShowFlags.PathTracing || PathTracing::NeedsPostProcessMotionBlur());
 }
 
 bool IsVisualizeMotionBlurEnabled(const FViewInfo& View)

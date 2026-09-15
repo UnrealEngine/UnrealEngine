@@ -427,6 +427,29 @@ FAutoConsoleVariableRef CVarPathTracingEnableReferenceDOF(
 	ECVF_RenderThreadSafe
 );
 
+static int32 GCustomCameraModel = 0;
+FAutoConsoleVariableRef CVarPathTracingCustomCameraModel(
+    TEXT("r.PathTracing.CustomCameraModel"),
+    GCustomCameraModel,
+    TEXT("Modify the camera projection type beyond what is specified in the camera itself\n")
+    TEXT("0: Inherit from camera (perspective or orthographic project) (default)\n")
+    TEXT("1: Lat-long projection\n")
+	TEXT("2: Equi-area projection\n")
+    TEXT("3: Fisheye projection\n"),
+    ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarPathTracingCustomCameraFOV(
+    TEXT("r.PathTracing.CustomCameraFOV"),
+    -1,
+    TEXT("Modify the field of view for custom camera projections when > 0\n")
+	TEXT("Value are specified in degrees\n")
+	TEXT("This currently only applies to the fisheye projection, to support pushing the field of view higher than 180 degrees"),
+    ECVF_RenderThreadSafe
+);
+
+
+
 TAutoConsoleVariable<int32> CVarPathTracingEnableReferenceAtmosphere(
 	TEXT("r.PathTracing.EnableReferenceAtmosphere"),
 	-1,
@@ -802,6 +825,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingData, )
 	SHADER_PARAMETER(float, MeshDecalRoughnessCutoff)
 	SHADER_PARAMETER(float, MeshDecalBias)
 	SHADER_PARAMETER(float, CameraFocusDistance)
+    SHADER_PARAMETER(int  , CameraProjectionType)
+	SHADER_PARAMETER(float, CameraProjectionHalfFOV)
 	SHADER_PARAMETER(FVector2f, CameraLensRadius)
 	SHADER_PARAMETER(float, Petzval)
 	SHADER_PARAMETER(float, PetzvalFalloffPower)
@@ -855,6 +880,8 @@ struct FPathTracingConfig
 			PathTracingData.MeshDecalRoughnessCutoff != Other.PathTracingData.MeshDecalRoughnessCutoff ||
 			PathTracingData.MeshDecalBias != Other.PathTracingData.MeshDecalBias ||
 			PathTracingData.MaxRaymarchSteps != Other.PathTracingData.MaxRaymarchSteps ||
+            PathTracingData.CameraProjectionType != Other.PathTracingData.CameraProjectionType ||
+			PathTracingData.CameraProjectionHalfFOV != Other.PathTracingData.CameraProjectionHalfFOV ||
 			ViewRect != Other.ViewRect ||
 			LightShowFlags != Other.LightShowFlags ||
 			LightGridResolution != Other.LightGridResolution ||
@@ -1024,6 +1051,16 @@ namespace PathTracing
 		return GEnableReferenceDOF < 0 ? View.FinalPostProcessSettings.PathTracingEnableReferenceDOF != 0 : GEnableReferenceDOF != 0;
 	}
 
+	bool NeedsPostProcessDOF(const FViewInfo& View)
+	{
+		return GCustomCameraModel == PATH_TRACER_CAMERA_TYPE_DEFAULT && !UsesReferenceDOF(View);
+	}
+
+	bool NeedsPostProcessMotionBlur()
+	{
+		return GCustomCameraModel == PATH_TRACER_CAMERA_TYPE_DEFAULT;
+	}
+
 	bool NeedsAntiAliasing(const FViewInfo& View)
 	{
 		return GetPathTracingVisualizationMode() >= 0;
@@ -1036,6 +1073,14 @@ namespace PathTracing
 			   DebugMode == PATH_TRACER_DEBUG_VIZ_RADIANCE ||
 			   DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS;
 	}
+}
+
+static void PrepareCustomCameraData(const FViewInfo& View, int32* CameraProjectionType, float* CameraProjectionHalfFOV)
+{
+	*CameraProjectionType = GCustomCameraModel;
+	float CustomFOV = CVarPathTracingCustomCameraFOV.GetValueOnRenderThread();
+	*CameraProjectionHalfFOV = 0.5f * FMath::DegreesToRadians(CustomFOV > 0 ? CustomFOV : View.FOV); // only applies to some camera models
+
 }
 
 // This function prepares the portion of shader arguments that may involve invalidating the path traced state
@@ -1070,13 +1115,15 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.ApproximateCaustics = CVarPathTracingApproximateCaustics.GetValueOnRenderThread() ? 1.0f : 0.0f;
 	PathTracingData.SamplerType = CVarPathTracingSamplerType.GetValueOnRenderThread();
 	PathTracingData.FilterSigma = CVarPathTracingFilterWidth.GetValueOnRenderThread() / 6.0; // user-provided width covers +/-3*Sigma
+	PrepareCustomCameraData(View, &PathTracingData.CameraProjectionType, &PathTracingData.CameraProjectionHalfFOV);
 	PathTracingData.CameraFocusDistance = 0;
 	PathTracingData.CameraLensRadius = FVector2f::ZeroVector;
 	PathTracingData.Petzval = 0;
 	PathTracingData.PetzvalFalloffPower = 0;
 	PathTracingData.PetzvalExclusionBoxExtents = FVector2f::ZeroVector;
 	PathTracingData.PetzvalExclusionBoxRadius = 0;
-	if (ShowFlags.DepthOfField &&
+	if (PathTracingData.CameraProjectionType == 0 &&
+        ShowFlags.DepthOfField &&
 		PathTracing::UsesReferenceDOF(View) &&
 		PPV.DepthOfFieldFocalDistance > 0)
 	{
@@ -1649,7 +1696,9 @@ class FPathTracingDebugRG : public FGlobalShader
         SHADER_PARAMETER(uint32, EnabledDirectLightingContributions)   // PATHTRACER_CONTRIBUTION_*
     	SHADER_PARAMETER(uint32, EnabledIndirectLightingContributions) // PATHTRACER_CONTRIBUTION_*
         SHADER_PARAMETER(float, BaseExposure)
-    
+		SHADER_PARAMETER(int  , CameraProjectionType)
+		SHADER_PARAMETER(float, CameraProjectionHalfFOV)
+	
 		// scene lights
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPathTracingLight>, SceneLights)
 		SHADER_PARAMETER(uint32, SceneLightCount)
@@ -4182,6 +4231,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
                     PassParameters->EnabledDirectLightingContributions = PATHTRACER_CONTRIBUTION_ALL;
                     PassParameters->EnabledIndirectLightingContributions = PATHTRACER_CONTRIBUTION_ALL;
                     PassParameters->BaseExposure = View.PreExposure;
+					PrepareCustomCameraData(View, &PassParameters->CameraProjectionType, &PassParameters->CameraProjectionHalfFOV);
+
 					{
 						SetLightParameters(
 							GraphBuilder,
@@ -5558,7 +5609,12 @@ namespace PathTracing
 		return false;
 	}
 
-	bool UsesReferenceDOF(const FViewInfo& View)
+	bool NeedsPostProcessDOF(const FViewInfo& View)
+	{
+		return false;
+	}
+
+	bool NeedsPostProcessMotionBlur()
 	{
 		return false;
 	}

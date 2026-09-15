@@ -40,7 +40,8 @@ namespace PathTracing
 	bool ShouldCompilePathTracingShadersForProject(EShaderPlatform ShaderPlatform);
 	bool UsesDecals(const FSceneViewFamily& ViewFamily);
 	bool UsesReferenceAtmosphere(const FViewInfo& View);
-	bool UsesReferenceDOF(const FViewInfo& View);
+	bool NeedsPostProcessDOF(const FViewInfo& View);
+	bool NeedsPostProcessMotionBlur();
 	bool NeedsAntiAliasing(const FViewInfo& View);
 	bool NeedsTonemapping();
 	bool IsOutputInvalidateAllowed(EInvalidateReason InvalidateReason);

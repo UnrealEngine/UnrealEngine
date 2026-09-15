@@ -1088,4 +1088,74 @@ FPathTracingPayload UnpackPathTracingPayload(FPackedPathTracingPayload Input, FR
 #endif // IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
 	return Output;
 }
-#endif
+
+FRayDesc CreateCameraRay(float2 ViewportUV, int Type, float HalfFOV)
+{
+	float3 Dir = 0;
+	float2 UV = (ViewportUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
+	switch (Type)
+	{
+		case PATH_TRACER_CAMERA_TYPE_LATLONG:
+		{
+			float Theta = UV.x * PI;
+			float Phi = UV.y * (PI / 2);
+			Dir = float3(
+				cos(Phi) * sin(Theta),
+				sin(Phi),
+				cos(Phi) * cos(Theta)
+			);
+			break;
+		}
+		case PATH_TRACER_CAMERA_TYPE_EQUIRECT:
+		{
+			float Theta = UV.x * PI;
+			float SinPhi = UV.y;
+			float CosPhi = sqrt(saturate(1 - SinPhi * SinPhi));
+			Dir = float3(
+				CosPhi * sin(Theta),
+				SinPhi,
+				CosPhi * cos(Theta)
+			);
+			break;
+		}
+		case PATH_TRACER_CAMERA_TYPE_FISHEYE:
+		{
+			// adjust by view aspect ratio
+			UV.y *= View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z;
+			float R = length(UV);
+			float Theta = HalfFOV * R; // TODO: add other parameterizations of this angle
+			float CosPhi = R > 0 ? UV.x / R : 0.0;
+			float SinPhi = sqrt(saturate(1 - CosPhi * CosPhi)) * sign(UV.y);
+			Dir = float3(CosPhi * sin(Theta), SinPhi * sin(Theta), cos(Theta));
+			break;
+		}
+		default:
+		{
+			// perspective or ortho cases
+			return CreatePrimaryRay(ViewportUV);
+		}
+	}
+	FRayDesc Ray;
+	Ray.Origin = View.TranslatedWorldCameraOrigin;
+	Ray.Direction = mul(float4(Dir, 0), View.ViewToTranslatedWorld).xyz;
+	Ray.TMin = 0.01; // 0.1mm
+	Ray.TMax = RAY_DEFAULT_T_MAX;
+	return Ray;
+}
+#endif // RAYGENSHADER
+
+float ComputePathTracingCameraDepthZ(int Type, float3 TranslatedWorldPos)
+{
+	float3 V = TranslatedWorldPos - View.TranslatedWorldCameraOrigin;
+	if (Type == PATH_TRACER_CAMERA_TYPE_DEFAULT)
+	{
+		// use planar distance for perspective/ortho projections
+		const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
+		return dot(V, ViewZ);
+	}
+	else
+	{
+		// all other camera types, use distance to origin
+		return length(V);
+	}
+}

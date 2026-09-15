@@ -60,6 +60,8 @@ uint SamplerType;
 float MaxNormalBias;
 float FilterSigma;
 float CameraFocusDistance;
+int CameraProjectionType;
+float CameraProjectionHalfFOV;
 float2 CameraLensRadius;
 float Petzval;
 float PetzvalFalloffPower;
@@ -163,10 +165,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PackedPayload.SetStochasticSlabRand(RISRandSample.z);
 		if (OpaquePayload.IsHit())
 		{
-			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			const float3 TranslatedWorldPos = PathState.Ray.Origin + OpaquePayload.HitT * PathState.Ray.Direction;
 			PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH);
-			PackedPayload.SetSceneDepth(dot(TranslatedWorldPos, ViewZ));
+			PackedPayload.SetSceneDepth(ComputePathTracingCameraDepthZ(CameraProjectionType, PathState.Ray.Origin + OpaquePayload.HitT * PathState.Ray.Direction));
 		}
 
         const uint InstanceInclusionMaskTranslucent = PathState.GetInstanceInclusionMaskTranslucent();
@@ -534,9 +534,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 		if (PackedPayload.ShouldOutputDepth() && PathState.DepthZ == 0.0)
 		{
-			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
-			PathState.DepthZ = dot(TranslatedWorldPos, ViewZ);
+			PathState.DepthZ = ComputePathTracingCameraDepthZ(CameraProjectionType, PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction);
 		}
 	#endif
 
@@ -1215,7 +1213,8 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 #endif
 		ViewportUV = (PixelIndex + AAJitter) * View.ViewSizeAndInvSize.zw;
 		float2 JitteredViewportUV = (LaunchIndex + AAJitter) * View.BufferSizeAndInvSize.zw;
-		Output.Ray = CreatePrimaryRay(JitteredViewportUV);
+
+		Output.Ray = CreateCameraRay(JitteredViewportUV, CameraProjectionType, CameraProjectionHalfFOV);
 	}
 
 	if (CameraLensRadius.y > 0)

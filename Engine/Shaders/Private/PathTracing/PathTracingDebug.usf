@@ -73,6 +73,8 @@ uint VisualizeMaxCount;
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
 int FirstBounce;
 #endif
+int CameraProjectionType;
+float CameraProjectionHalfFOV;
 
 uint4 GridHash(uint4 P)
 {
@@ -247,10 +249,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PackedPayload.SetStochasticSlabRand(RandSample.y);
 		if (OpaquePackedPayload.IsHit())
 		{
-			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			const float3 TranslatedWorldPos = PathState.Ray.Origin + OpaquePackedPayload.HitT * PathState.Ray.Direction;
 			PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH);
-			PackedPayload.SetSceneDepth(dot(TranslatedWorldPos, ViewZ));
+			PackedPayload.SetSceneDepth(ComputePathTracingCameraDepthZ(CameraProjectionType, PathState.Ray.Origin + OpaquePackedPayload.HitT * PathState.Ray.Direction));
 		}
 
         const uint InstanceInclusionMaskTranslucent = PathState.GetInstanceInclusionMaskTranslucent();
@@ -354,9 +354,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 		if (PackedPayload.ShouldOutputDepth() && PathState.DepthZ == 0.0)
 		{
-			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
-			PathState.DepthZ = dot(TranslatedWorldPos, ViewZ);
+			PathState.DepthZ = ComputePathTracingCameraDepthZ(CameraProjectionType, PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction);
             PathState.DenoiserNormal += PackedPayload.UnpackWorldNormal();
 		}
 	#endif
@@ -1523,10 +1521,8 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
         PackedPayload.SetFlag(DebugFlag);
 		if (OpaquePackedPayload.IsHit())
 		{
-			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			const float3 TranslatedWorldPos = Ray.Origin + OpaquePackedPayload.HitT * Ray.Direction;
 			PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH);
-			PackedPayload.SetSceneDepth(dot(TranslatedWorldPos, ViewZ));
+			PackedPayload.SetSceneDepth(ComputePathTracingCameraDepthZ(CameraProjectionType, Ray.Origin + OpaquePackedPayload.HitT * Ray.Direction));
 		}
 
 		// Trace the ray
@@ -1738,9 +1734,8 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 
 		if (PackedPayload.ShouldOutputDepth() && Result.Z == 0.0)
 		{
-			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			const float3 TranslatedWorldPos = Ray.Origin + PackedPayload.HitT * Ray.Direction;
-			Result.LinearDepth = dot(TranslatedWorldPos, ViewZ);
+			Result.LinearDepth = ComputePathTracingCameraDepthZ(CameraProjectionType, Ray.Origin + PackedPayload.HitT * Ray.Direction);
+			// NOTE: remapping assumes the perspective layout, need to find alternative for custom projections
 			Result.Z = ConvertToDeviceZ(Result.LinearDepth);
 			Result.WorldNormal = PackedPayload.UnpackWorldNormal();
 		}
@@ -1797,7 +1792,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 	const uint2 LaunchIndex = DispatchIdx + View.ViewRectMin.xy;
 	const float2 AAJitter = 0.5; // trace through pixel center
 	const float2 ViewportUV = (LaunchIndex + AAJitter) * View.BufferSizeAndInvSize.zw;
-	const FRayDesc CameraRay = CreatePrimaryRay(ViewportUV);
+	const FRayDesc CameraRay = CreateCameraRay(ViewportUV, CameraProjectionType, CameraProjectionHalfFOV);
 #endif
 
 #if PATH_TRACER_PRIMARY_RAYS
