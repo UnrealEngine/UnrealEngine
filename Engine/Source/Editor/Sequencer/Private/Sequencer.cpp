@@ -6625,20 +6625,24 @@ void FSequencer::AddSubSequence(UMovieSceneSequence* Sequence)
 
 bool FSequencer::OnHandleAssetDropped(UObject* DroppedAsset, const FGuid& TargetObjectGuid)
 {
-	bool bWasConsumed = false;
-	for (int32 i = 0; i < TrackEditors.Num(); ++i)
-	{
-		bool bWasHandled = TrackEditors[i]->HandleAssetAdded(DroppedAsset, TargetObjectGuid);
-		if (bWasHandled)
+	// More than one track editor can accept the same asset type, so the asset goes to the first one
+	// that consumes it rather than to every one that would. The sort is stable so that editors left
+	// on the default priority keep being offered the asset in registration order.
+	TArray<TSharedPtr<ISequencerTrackEditor>, TInlineAllocator<32>> SortedTrackEditors(TrackEditors);
+	SortedTrackEditors.StableSort(
+		[](const TSharedPtr<ISequencerTrackEditor>& A, const TSharedPtr<ISequencerTrackEditor>& B)
 		{
-			// @todo Sequencer - This will crash if multiple editors try to handle a single asset
-			// Should we allow this? How should it consume then?
-			// gmp 10/7/2015: the user should be presented with a dialog asking what kind of track they want to create
-			check(!bWasConsumed);
-			bWasConsumed = true;
+			return A->GetAssetDropPriority() < B->GetAssetDropPriority();
+		});
+
+	for (const TSharedPtr<ISequencerTrackEditor>& TrackEditor : SortedTrackEditors)
+	{
+		if (TrackEditor->HandleAssetAdded(DroppedAsset, TargetObjectGuid))
+		{
+			return true;
 		}
 	}
-	return bWasConsumed;
+	return false;
 }
 
 bool FSequencer::OnRequestNodeDeleted( TSharedRef<FViewModel> NodeToBeDeleted, const bool bKeepState )
