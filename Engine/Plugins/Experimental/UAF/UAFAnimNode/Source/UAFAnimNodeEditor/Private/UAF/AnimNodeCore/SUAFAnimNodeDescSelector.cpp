@@ -211,8 +211,21 @@ namespace UE::UAF::AnimNodeEditor
 			return BestClass;
 		}
 
-		// Resolves an asset from clipboard text if its class has a registered NodeDesc factory
-		static UObject* ResolveRegisteredAssetFromClipboard()
+		// Shared condition for all asset assigmnent (Picker, Drag/Drop, Paste)
+		// Check if the asset has a registered factory, and is assignable according to the reference filter (block referring to assets from unrelated plugins)
+		static bool CanAssignAsset(const TSharedPtr<IAssetReferenceFilter>& ReferenceFilter, const FAssetData& AssetData, FText* OutFailureReason = nullptr)
+		{
+			const UClass* AssetClass = AssetData.GetClass();
+			if (AssetClass == nullptr || !FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass))
+			{
+				return false;
+			}
+
+			return !ReferenceFilter.IsValid() || ReferenceFilter->PassesFilter(AssetData, OutFailureReason);
+		}
+
+		// Resolves an asset from clipboard text if it is valid (has a node desc factory and passes the ReferenceFilter)
+		static UObject* ResolveRegisteredAssetFromClipboard(const TSharedPtr<IAssetReferenceFilter>& ReferenceFilter)
 		{
 			FString ClipboardText;
 			FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -232,7 +245,7 @@ namespace UE::UAF::AnimNodeEditor
 			}
 
 			UObject* Asset = SoftObjectPath.TryLoad();
-			if (Asset == nullptr || Asset->GetClass() == nullptr || !FUAFAnimNodeDataFactory::IsAssetRegistered(Asset->GetClass()))
+			if (Asset == nullptr || !CanAssignAsset(ReferenceFilter, FAssetData(Asset)))
 			{
 				return nullptr;
 			}
@@ -437,14 +450,7 @@ namespace UE::UAF::AnimNodeEditor
 				const TSharedPtr<FAssetDragDropOp> AssetOp = StaticCastSharedPtr<FAssetDragDropOp>(DragDropOperation);
 				if (AssetOp->GetAssets().Num() == 1)
 				{
-					if (const UClass* AssetClass = AssetOp->GetAssets()[0].GetClass())
-					{
-						// Accept the drop if the dragged asset has a registered anim node factory.
-						if (FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass))
-						{
-							return true;
-						}
-					}
+					return Private::CanAssignAsset(AssetReferenceFilter, AssetOp->GetAssets()[0]);
 				}
 			}
 		}
@@ -548,8 +554,7 @@ namespace UE::UAF::AnimNodeEditor
 
 		for (const FAssetData& AssetData : SelectedAssets)
 		{
-			const UClass* AssetClass = AssetData.GetClass();
-			if (AssetClass != nullptr && FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass))
+			if (Private::CanAssignAsset(AssetReferenceFilter, AssetData))
 			{
 				// Setting the asset can rebuild the widget that owns this one, so nothing may touch members afterwards.
 				OnSetAssetDelegate.ExecuteIfBound(AssetData.GetAsset());
@@ -674,14 +679,14 @@ namespace UE::UAF::AnimNodeEditor
 
 	bool SUAFAnimNodeDescSelector::CanPasteAsset() const
 	{
-		return Private::ResolveRegisteredAssetFromClipboard() != nullptr;
+		return Private::ResolveRegisteredAssetFromClipboard(AssetReferenceFilter) != nullptr;
 	}
 
 	void SUAFAnimNodeDescSelector::OnPasteAsset()
 	{
 		// Pasting an asset behaves the same as dropping one: build the node from the asset's factory, retaining
 		// existing settings when the type is unchanged.
-		if (UObject* Asset = Private::ResolveRegisteredAssetFromClipboard())
+		if (UObject* Asset = Private::ResolveRegisteredAssetFromClipboard(AssetReferenceFilter))
 		{
 			OnSetAssetDelegate.ExecuteIfBound(Asset);
 		}
@@ -828,15 +833,7 @@ namespace UE::UAF::AnimNodeEditor
 		}
 		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([LocalReferenceFilter](const FAssetData& AssetData)
 			{
-				// Filter out assets that can't be referenced (e.g. unrelated game feature plugins)
-				if (LocalReferenceFilter.IsValid() && !LocalReferenceFilter->PassesFilter(AssetData))
-				{
-					return true;
-				}
-
-				// Only allow assets that have a registered anim node factory
-				const UClass* AssetClass = AssetData.GetClass();
-				return AssetClass == nullptr || !FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass);
+				return !Private::CanAssignAsset(LocalReferenceFilter, AssetData);
 			});
 		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SUAFAnimNodeDescSelector::OnAssetPicked);
 		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateSP(this, &SUAFAnimNodeDescSelector::OnAssetEnterPressed);

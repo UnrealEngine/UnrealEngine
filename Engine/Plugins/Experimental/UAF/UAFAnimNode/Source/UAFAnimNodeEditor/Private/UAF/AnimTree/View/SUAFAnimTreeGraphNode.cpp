@@ -4,6 +4,7 @@
 
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeGraphTypes.h"
+#include "AnimNode/UAFAnimTreeGraphUtils.h"
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/AssetData.h"
@@ -173,13 +174,9 @@ namespace UE::UAF::AnimNodeEditor
 	{
 		GraphNode = InNode;
 
-		if (GEditor != nullptr && InNode != nullptr && InNode->GetGraph() != nullptr)
-		{
-			// Referencing asset is the anim tree, not the graph: the graph is a subobject of the asset's editor data.
-			FAssetReferenceFilterContext FilterContext;
-			FilterContext.AddReferencingAsset(FAssetData(InNode->GetGraph()->GetOutermostObject()));
-			AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(FilterContext);
-		}
+		// The same filter dropping and pasting an asset onto the graph go through, so the selector offers exactly what
+		// those accept.
+		AssetReferenceFilter = UncookedOnly::AnimTreeGraph::MakeGraphReferenceFilter(InNode != nullptr ? InNode->GetGraph() : nullptr);
 
 		SetCursor(EMouseCursor::CardinalCross);
 

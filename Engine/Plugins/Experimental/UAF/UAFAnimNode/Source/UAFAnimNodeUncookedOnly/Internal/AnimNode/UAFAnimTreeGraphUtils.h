@@ -7,13 +7,18 @@
 #include "Delegates/Delegate.h"
 #include "Math/MathFwd.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/SharedPointer.h"
 
 class FCompilerResultsLog;
+class FText;
+class IAssetReferenceFilter;
 class UClass;
+class UEdGraph;
 class UEdGraphNode;
 class UObject;
 class UUAFAnimTreeEdGraph;
 class UUAFAnimTreeEdGraphNode;
+struct FAssetData;
 
 #define UE_API UAFANIMNODEUNCOOKEDONLY_API
 
@@ -104,6 +109,22 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 
 	/** Builds a node for an asset that has a registered descriptor factory, or returns null if it has none. */
 	UE_API UUAFAnimTreeEdGraphNode* CreateNodeForAsset(UUAFAnimTreeEdGraph& Graph, UObject* Asset, const FVector2f& Location);
+
+	/**
+	 * What the asset owning Graph is allowed to reference - an asset in an unrelated game feature plugin is not.
+	 *
+	 * Built once and handed to CanReferenceAsset per candidate, since building it is not free and both dropping and
+	 * pasting handle several assets at a time. Null where there is no editor or no graph to build one from, which
+	 * CanReferenceAsset reads as no restriction.
+	 */
+	UE_API TSharedPtr<IAssetReferenceFilter> MakeGraphReferenceFilter(const UEdGraph* Graph);
+
+	/**
+	 * Whether Filter allows a reference to AssetData, which every path that brings an asset into a graph - dropping,
+	 * pasting, the node's own asset selector - has to agree on. OutFailureReason takes the filter's explanation of why
+	 * not, for the drag tooltip.
+	 */
+	UE_API bool CanReferenceAsset(const TSharedPtr<IAssetReferenceFilter>& Filter, const FAssetData& AssetData, FText* OutFailureReason = nullptr);
 
 	/**
 	 * Replaces the graph editor's selection with Nodes, so nodes that were just created come up selected and can be
