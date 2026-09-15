@@ -6,6 +6,7 @@
 #include "ClothCollisionData.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Math/Transform.h"
 #include "Templates/UniquePtr.h"
 
@@ -127,6 +128,9 @@ namespace UE::Chaos::ClothAsset
 		UE_API bool ShouldEnableSolver(bool bSolverCurrentlyEnabled) const;
 		UE_API void UpdateClothLODs();
 
+		// Resolve the adapter's gathered group compositions into ordered cloth indices whenever the cloths are (re)created.
+		void BuildSimulationGroups();
+
 		// Begin FDataflowPhysicsSolverProxy overrides
 		virtual void AdvanceSolverDatas(const float DeltaTime) override
 		{
@@ -158,6 +162,14 @@ namespace UE::Chaos::ClothAsset
 		TArray<TUniquePtr<::Chaos::FClothingSimulationCloth>> Cloths;
 		TArray<TUniquePtr<::Chaos::FClothingSimulationConfig>> Configs;
 		TArray<TUniquePtr<::Chaos::FClothingSimulationCollider>> Colliders;
+
+		// One resolved recomposition group per simulation data slot, rebuilt whenever the cloths are (re)created
+		struct FSimulationGroup
+		{
+			int32 SimulationGroupId = INDEX_NONE;
+			TArray<int32> ClothIndices;  // Indices into Cloths in bind order; INDEX_NONE marks an unresolvable model that invalidates the group
+		};
+		TArray<FSimulationGroup> SimulationGroups;
 
 		TUniquePtr<::Chaos::FClothVisualizationNoGC> Visualization;
 

@@ -24,29 +24,46 @@ void UChaosClothAssetSKMClothingSimulationInteractor::Sync(IClothingSimulationIn
 
 	FSKMClothingSimulation* const SKMClothingSimulation = static_cast<FSKMClothingSimulation*>(Simulation);
 
-	// Sync interactors
-	for (TPair<FName, TObjectPtr<UClothingInteractor>>& ClothingInteractor : ClothingInteractors)
-	{
-		if (const UChaosClothAssetSKMClothingInteractor* const DummyClothingInteractor = Cast<UChaosClothAssetSKMClothingInteractor>(ClothingInteractor.Value))
-		{
-			if (const UChaosClothAssetSKMClothingAsset* const ClothingAsset = DummyClothingInteractor->ClothingAsset)
-			{
-				if (const int32 ModelIndex = ClothingAsset->GetClothSimulationModelIndex(); ModelIndex != INDEX_NONE)
-				{
-					ClothingInteractor.Value = SKMClothingSimulation->GetPropertyInteractor(ClothingAsset->GetAsset(), ModelIndex);
-				}
-			}
-		}
-		// Note: The iteration could theorically stop at the first non dummy interactor, but since the creation is done outside this file it is better not
-		//       to assume all of them are being created at the same time, especially as there will only be a couple of these interactors in most cases.
-	}
-
-	// Execute commands
+	// Execute commands first: a queued config update recreates the property facades, so the interactors must refresh afterwards
 	for (FCommand& Command : Commands)
 	{
 		Command.Execute(SKMClothingSimulation);
 	}
 	Commands.Reset();
+
+	// Refresh the Clothing Data interactors with the property facades of all their bound models, but only when the simulation recreated them.
+	// Every child compares against the same simulation-wide revision, so the compare lives here once rather than on each child.
+	const uint32 PropertyFacadesRevision = SKMClothingSimulation->GetPropertyFacadesRevision();
+	if (LastPropertyFacadesRevision != PropertyFacadesRevision)
+	{
+		for (TPair<FName, TObjectPtr<UClothingInteractor>>& ClothingInteractor : ClothingInteractors)
+		{
+			UChaosClothAssetSKMClothingInteractor* const SKMClothingInteractor = Cast<UChaosClothAssetSKMClothingInteractor>(ClothingInteractor.Value);
+			const UChaosClothAssetSKMClothingAsset* const ClothingAsset = SKMClothingInteractor ? SKMClothingInteractor->ClothingAsset : nullptr;
+			if (!ClothingAsset)
+			{
+				continue;
+			}
+			TArray<TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>> ModelPropertyFacades;
+			ModelPropertyFacades.Reserve(ClothingAsset->GetNumAssetModels());
+			TArray<TPair<const UChaosClothAssetBase*, int32>, TInlineAllocator<4>> UniqueAssetModels;
+			for (int32 AssetModelIndex = 0; AssetModelIndex < ClothingAsset->GetNumAssetModels(); ++AssetModelIndex)
+			{
+				const UChaosClothAssetBase* const Asset = ClothingAsset->GetAssetModelAsset(AssetModelIndex);
+				const int32 ModelIndex = ClothingAsset->GetSimulationModelIndex(AssetModelIndex);
+				// Repeated (asset, model) pairs share one facade set, so store the first occurrence only
+				if (!Asset || ModelIndex == INDEX_NONE ||
+					UniqueAssetModels.Contains(TPair<const UChaosClothAssetBase*, int32>(Asset, ModelIndex)))
+				{
+					continue;
+				}
+				UniqueAssetModels.Emplace(Asset, ModelIndex);
+				ModelPropertyFacades.Emplace(SKMClothingSimulation->GetModelPropertyFacades(Asset, ModelIndex));
+			}
+			SKMClothingInteractor->SetModelProperties(ModelPropertyFacades);
+		}
+		LastPropertyFacadesRevision = PropertyFacadesRevision;
+	}
 
 	// Call base class' sync 
 	UClothingSimulationInteractor::Sync(Simulation, Context);
@@ -137,5 +154,6 @@ void UChaosClothAssetSKMClothingSimulationInteractor::CreateClothingInteractor(c
 		ClothingInteractor->Initialize(SKMClothingAsset, ClothingId);
 
 		ClothingInteractors.Emplace(ClothingAsset->GetName(), ClothingInteractor);  // The actual interactors will be populated during the Sync call since it needs the simulation pointer
+		LastPropertyFacadesRevision = 0;  // Force the next Sync to refresh so the new child gets its facades even if the simulation revision is unchanged
 	}
 }

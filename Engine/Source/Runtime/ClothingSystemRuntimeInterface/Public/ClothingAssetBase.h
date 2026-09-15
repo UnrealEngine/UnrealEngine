@@ -108,7 +108,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Used by the Skeletal Mesh to declare any compilation dependencies from the clothing assets.
 	 * @return The underlying Skinned Asset or nullptr if this clothing asset has no such dependency.
 	 */
+	UE_DEPRECATED(6.0, "Override GetSkinnedAssetDependencies instead; a clothing data can bind multiple assets.")
 	virtual USkinnedAsset* GetSkinnedAssetDependency() const { return nullptr; }
+
+	/**
+	 * Gather every Skinned Asset dependency that participates in async compilation.
+	 * A clothing data binding several assets contributes one dependency per bound asset.
+	 * @param OutDependencies Appended with the underlying Skinned Assets, left unchanged when there are none.
+	 */
+	virtual void GetSkinnedAssetDependencies(TArray<USkinnedAsset*>& OutDependencies) const
+	{
+		// Fall back to the deprecated single-asset accessor for clothing assets that have not migrated yet
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (USkinnedAsset* const Dependency = GetSkinnedAssetDependency())
+		{
+			OutDependencies.AddUnique(Dependency);
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	//~ Begin UObject Interface
 	/** Make sure the object is transactional. */

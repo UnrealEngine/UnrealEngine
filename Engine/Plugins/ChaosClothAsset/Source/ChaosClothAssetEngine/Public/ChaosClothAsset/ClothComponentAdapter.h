@@ -47,6 +47,19 @@ namespace UE::Chaos::ClothAsset
 			return Asset ? Asset->GetClothSimulationModel(ModelIndex) : nullptr;
 		}
 
+		/** One simulation group's composition: its render group id and the asset models recomposing it, in bind order. */
+		struct FSimulationGroupDescriptor
+		{
+			int32 SimulationGroupId = INDEX_NONE;
+			TArray<TPair<const UChaosClothAssetBase*, int32>> AssetModels;
+		};
+
+		/**
+		 * Append a descriptor for every simulation group to write simulation data for.
+		 * Each group keys a render section and a slot of the simulation data map, and lists its asset and model pairs in recomposition order.
+		 */
+		CHAOSCLOTHASSETENGINE_API virtual void GatherSimulationGroups(TArray<FSimulationGroupDescriptor>& OutSimulationGroups) const;
+
 	protected:
 		virtual ~IClothComponentAdapter() = default;
 	};

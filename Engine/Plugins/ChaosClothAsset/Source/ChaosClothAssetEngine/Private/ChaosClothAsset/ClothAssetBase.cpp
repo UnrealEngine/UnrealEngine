@@ -507,7 +507,7 @@ void UChaosClothAssetBase::OnPropertyChanged(const bool bReregisterComponents) c
 				{
 					if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Cast<UChaosClothAssetSKMClothingAsset>(ClothingAsset))
 					{
-						if (ClothAssetSKMClothingAsset->GetAsset() == this)
+						if (ClothAssetSKMClothingAsset->UsesAsset(this))
 						{
 							for (const FClothingSimulationInstance& ClothingSimulationInstance : Component->GetClothingSimulationInstances())
 							{
@@ -538,7 +538,7 @@ void UChaosClothAssetBase::OnAssetChanged(const bool bReregisterComponents) cons
 	{
 		if (UChaosClothAssetSKMClothingAsset* const ClothingAsset = *ObjectIterator)
 		{
-			if (ClothingAsset->GetAsset() == this)
+			if (ClothingAsset->UsesAsset(this))
 			{
 				constexpr bool bReregisterComponentsFromclothingAsset = false;  // Reregistration is done at function scope instead
 				ClothingAsset->OnAssetChanged(bReregisterComponentsFromclothingAsset);
@@ -572,7 +572,7 @@ TArray<UActorComponent*> UChaosClothAssetBase::GetDependentComponents() const
 	{
 		if (UChaosClothAssetSKMClothingAsset* const ClothingAsset = *ObjectIterator)
 		{
-			if (ClothingAsset->GetAsset() == this)
+			if (ClothingAsset->UsesAsset(this))
 			{
 				if (USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(ClothingAsset->GetOuter()))
 				{

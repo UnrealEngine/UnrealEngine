@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ChaosClothAsset/ClothAssetInteractor.h"
 #include "ClothingSimulationInteractor.h"
 #include "ClothAssetSKMClothingSimulationInteractor.generated.h"
 
@@ -11,9 +12,12 @@ namespace UE::Chaos::ClothAsset
 }
 class UChaosClothAssetSKMClothingAsset;
 
-/** Dummy interactor not exposed to Blueprint used during initializations, until the correct clothing interactor is known from the simualtion. */
+/**
+ * One aggregate interactor per Clothing Data, with a stable identity for its lifetime.
+ * Drives every bound model through weak references onto the simulation-owned property facades, refreshed on facade revision change during Sync.
+ */
 UCLASS(Transient, NotBlueprintType, Hidden, HideDropdown, MinimalAPI)
-class UChaosClothAssetSKMClothingInteractor final : public UClothingInteractor
+class UChaosClothAssetSKMClothingInteractor final : public UChaosClothAssetInteractor
 {
 	GENERATED_BODY()
 
@@ -51,4 +55,7 @@ private:
 	//~ End UClothingSimulationInteractor Interface
 
 	TArray<FCommand> Commands;
+
+	/** Simulation facade revision the child interactors last refreshed against; zero forces the next Sync to refresh, e.g. after a new child is created. */
+	uint32 LastPropertyFacadesRevision = 0;
 };

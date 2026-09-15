@@ -885,11 +885,20 @@ const TArray<TObjectPtr<USkeletalMesh>>& USkeletalMesh::GetCachedNaniteAssemblyR
 void USkeletalMesh::CacheClothDependencies()
 {
 	ClothDependencyCache.Reset();
+	TArray<USkinnedAsset*> Dependencies;
 	for (UClothingAssetBase* const ClothingAsset : GetMeshClothingAssets())
 	{
-		if (USkinnedAsset* const Dependency = ClothingAsset ? ClothingAsset->GetSkinnedAssetDependency() : nullptr)
+		if (ClothingAsset)
 		{
-			ClothDependencyCache.AddUnique(Dependency);
+			Dependencies.Reset();
+			ClothingAsset->GetSkinnedAssetDependencies(Dependencies);
+			for (USkinnedAsset* const Dependency : Dependencies)
+			{
+				if (Dependency)
+				{
+					ClothDependencyCache.AddUnique(Dependency);
+				}
+			}
 		}
 	}
 }

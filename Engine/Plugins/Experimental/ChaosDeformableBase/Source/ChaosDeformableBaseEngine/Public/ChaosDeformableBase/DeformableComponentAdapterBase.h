@@ -32,7 +32,10 @@ namespace UE::Chaos::Deformable
 		/** Return the collision sources to use in the simulation proxy. */
 		virtual FCollisionSources& GetCollisionSources() const = 0;
 
-		/** Return the simulation group id assigned to the asset model (also the render section's CorrespondClothAssetIndex and the simulation data map key), or INDEX_NONE when the model shouldn't be simulated. */
+		/**
+		 * Return the simulation group id assigned to the asset model (also the render section's CorrespondClothAssetIndex and the simulation data map key), or INDEX_NONE when the model shouldn't be simulated.
+		 * Several asset models may map to one group id when a group recomposes its data from more than one model.
+		 */
 		virtual int32 GetSimulationGroupId(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const = 0;
 
 		/**

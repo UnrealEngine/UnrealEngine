@@ -29,7 +29,7 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetCollections)
 {
 	FChaosDeformableSimulationPropertiesBase::Initialize(AssetCollections);
-	if (!ClothOutfitInteractor)  // No need to recreate the interactor, it only needs new property facades, and it is also required for config updates on the SKM implementation to keep the same pointer
+	if (!ClothOutfitInteractor)  // No need to recreate the interactor, it only needs new property facades
 	{
 		ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>();
 	}

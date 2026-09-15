@@ -18,6 +18,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "Misc/ScopeExit.h"
 #include "PhysicsField/PhysicsFieldComponent.h"
+#include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ClothingSimulation.h"
 
@@ -201,11 +202,7 @@ namespace UE::Chaos::ClothAsset
 				const int32 SimulationGroupId = ClothComponentAdapter.GetSimulationGroupId(Asset, ModelIndex);
 				if (SimulationGroupId != INDEX_NONE)  // INDEX_NONE means this model shouldn't be added to the simulation
 				{
-					checkf(Algo::NoneOf(Cloths, [&SimulationGroupId](const TUniquePtr<::Chaos::FClothingSimulationCloth>& Cloth)
-						{
-							return Cloth && Cloth->GetGroupId() == SimulationGroupId;
-						}), TEXT("The ClothComponentAdapter cannot return the same SimulationGroupId for two different Asset/ModelIndex pairs (unless INDEX_NONE)."));
-
+					// A single cloth is created per unique (Asset, ModelIndex) pair
 					const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = ClothComponentAdapter.GetActiveClothSimulationModel(Asset, ModelIndex);
 					if (Algo::NoneOf(ClothSimulationModels, [&ClothSimulationModel](const TSharedPtr<const FChaosClothSimulationModel>& InClothSimulationModel)
 						{
@@ -243,15 +240,19 @@ namespace UE::Chaos::ClothAsset
 					// Create cloth config simulation thread object
 					const int32 ClothConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponentAdapter.GetPropertyCollections(Asset, ModelIndex)));
 
-					// Create cloth simulation thread object
+					// Create cloth simulation thread object.
+					// The solver keys per-cloth state by group id, so each cloth gets a unique one; the shared SimulationGroupId only keys the recomposed render section's data slot.
+					const int32 SolverGroupId = Cloths.Num();
 					const int32 ClothIndex = Cloths.Emplace(MakeUnique<FClothingSimulationCloth>(
 						Configs[ClothConfigIndex].Get(),
 						Meshes[MeshIndex].Get(),
 						ColliderIndex != INDEX_NONE ? TArray<FClothingSimulationCollider*>({ Colliders[ColliderIndex].Get() }) : TArray<FClothingSimulationCollider*>(),
-						SimulationGroupId));
+						SolverGroupId));
 				}
 			}
 		}
+
+		BuildSimulationGroups();
 	}
 
 	void FClothSimulationProxy::ExecuteInitialization()
@@ -331,7 +332,7 @@ namespace UE::Chaos::ClothAsset
 					check(Cloths.IsValidIndex(ClothIndex));
 
 					TUniquePtr<FClothingSimulationCloth>& Cloth = Cloths[ClothIndex++];
-					check(SimulationGroupId == Cloth->GetGroupId());
+					const int32 SolverGroupId = Cloth->GetGroupId();  // Keep the cloth's unique solver group id across the reset
 
 					FClothSimulationMesh* const Mesh = static_cast<FClothSimulationMesh*>(Cloth->GetMesh());
 					TArray<FClothingSimulationCollider*> ClothColliders = Cloth->GetColliders();
@@ -345,7 +346,7 @@ namespace UE::Chaos::ClothAsset
 						Config,
 						Mesh,
 						MoveTemp(ClothColliders),
-						SimulationGroupId);
+						SolverGroupId);
 
 					// Re-add cloth to the solver
 					Solver->AddCloth(Cloth.Get());
@@ -363,6 +364,9 @@ namespace UE::Chaos::ClothAsset
 		NumCloths = LocalNumCloths;
 		NumKinematicParticles = LocalNumKinematicParticles;
 		NumDynamicParticles = LocalNumDynamicParticles;
+
+		// The cloths were recreated, so rebuild the resolved group compositions
+		BuildSimulationGroups();
 	}
 
 	void FClothSimulationProxy::PreProcess_GameThread(float DeltaTime, bool bForceWaitForInitialization)
@@ -788,8 +792,6 @@ namespace UE::Chaos::ClothAsset
 		bool bAnyLODsChanged = false;
 		for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
 		{
-			const int32 AssetIndex = Cloth->GetGroupId();
-
 			if (!Cloth->GetMesh())
 			{
 				continue;  // Invalid or empty cloth
@@ -810,6 +812,57 @@ namespace UE::Chaos::ClothAsset
 		if (bAnyLODsChanged)
 		{
 			Solver->Update(Softs::FSolverReal(0.));  // Update for LOD switching, but do not simulate
+		}
+	}
+
+	void FClothSimulationProxy::BuildSimulationGroups()
+	{
+		SimulationGroups.Reset();
+
+		// Map each (Asset, ModelIndex) pair to its cloth. This mirrors the cloth creation order in BeginInitialization_GameThread.
+		TMap<TPair<const UChaosClothAssetBase*, int32>, int32> ClothIndexByModel;
+		int32 ClothIndex = 0;
+		for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
+		{
+			const int32 NumClothSimulationModels = Asset ? Asset->GetNumClothSimulationModels() : 0;
+			for (int32 ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
+			{
+				if (ClothComponentAdapter.GetSimulationGroupId(Asset, ModelIndex) != INDEX_NONE)
+				{
+					if (Cloths.IsValidIndex(ClothIndex))
+					{
+						ClothIndexByModel.Add(TPair<const UChaosClothAssetBase*, int32>(Asset, ModelIndex), ClothIndex);
+					}
+					++ClothIndex;
+				}
+			}
+		}
+
+		// Resolve each gathered group's asset models into cloth indices, keeping the bind order
+		TArray<IClothComponentAdapter::FSimulationGroupDescriptor> Descriptors;
+		ClothComponentAdapter.GatherSimulationGroups(Descriptors);
+		SimulationGroups.Reserve(Descriptors.Num());
+		for (const IClothComponentAdapter::FSimulationGroupDescriptor& Descriptor : Descriptors)
+		{
+			FSimulationGroup& SimulationGroup = SimulationGroups.AddDefaulted_GetRef();
+			SimulationGroup.SimulationGroupId = Descriptor.SimulationGroupId;
+			for (const TPair<const UChaosClothAssetBase*, int32>& AssetModel : Descriptor.AssetModels)
+			{
+				if (!AssetModel.Key || AssetModel.Value < 0 || AssetModel.Value >= AssetModel.Key->GetNumClothSimulationModels())
+				{
+					continue;  // An invalid selection contributes no vertices at bind or runtime
+				}
+				if (const int32* const FoundClothIndex = ClothIndexByModel.Find(AssetModel))
+				{
+					SimulationGroup.ClothIndices.Add(*FoundClothIndex);
+				}
+				else
+				{
+					// A bindable model without a cloth would shift the baked mapping offsets, so poison the group instead
+					ensureMsgf(false, TEXT("Simulation group %d references a bindable asset model with no simulation cloth."), Descriptor.SimulationGroupId);
+					SimulationGroup.ClothIndices.Add(INDEX_NONE);
+				}
+			}
 		}
 	}
 
@@ -839,14 +892,9 @@ namespace UE::Chaos::ClothAsset
 				SimulationGroupIdsToRemove[SimulationGroupId] = bRemove;
 			};
 
-		for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
+		for (const FSimulationGroup& SimulationGroup : SimulationGroups)
 		{
-			for (int32 SimulationGroupId = Cloth ? Cloth->GetGroupId() : INDEX_NONE;
-				SimulationGroupId != INDEX_NONE;
-				SimulationGroupId = ClothComponentAdapter.GetNextLinkedSimulationGroupId(SimulationGroupId))
-			{
-				FlagForRemovalOnExit(SimulationGroupId, true);  // Flag for removal all owned data until it has been successfully copied
-			}
+			FlagForRemovalOnExit(SimulationGroup.SimulationGroupId, true);  // Flag for removal all owned data until it has been successfully recomposed
 		}
 
 		ON_SCOPE_EXIT
@@ -877,21 +925,65 @@ namespace UE::Chaos::ClothAsset
 		// Retrieve the component's bones transforms
 		const TArray<FTransform>& ComponentSpaceTransforms = LeaderPoseComponent ? LeaderPoseComponent->GetComponentSpaceTransforms() : OwnerComponent.GetComponentSpaceTransforms();
 
-		// Set the simulation data for each of the cloths
-		for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
-		{
-			if (!Cloth ||
-				!Cloth->GetMesh() ||
-				Cloth->GetParticleRangeId(Solver.Get()) == INDEX_NONE ||
-				Cloth->GetLODIndex(Solver.Get()) == INDEX_NONE)  // Needs a valid LOD
+		auto RemapBone = [LeaderPoseComponent, &OwnerComponent](int32 BoneIndex) -> int32
 			{
-				continue;
+				if (BoneIndex == INDEX_NONE)
+				{
+					return INDEX_NONE;
+				}
+				if (!LeaderPoseComponent)
+				{
+					return BoneIndex;
+				}
+				return OwnerComponent.GetLeaderBoneMap().IsValidIndex(BoneIndex) ? OwnerComponent.GetLeaderBoneMap()[BoneIndex] : INDEX_NONE;
+			};
+
+		// The deformer mapping baked for the component's current mesh LOD defines which asset models contribute
+		const int32 TargetLODIndex = ClothSimulationContext->LodIndex;
+
+		// Recompose each group's data from its resolved cloths, in bind order
+		for (const FSimulationGroup& SimulationGroup : SimulationGroups)
+		{
+			// Gather the group's contributing cloths in bind order; the first one supplies the reference frame
+			bool bGroupComplete = true;
+			int32 NumGroupVertices = 0;
+			TArray<const FClothingSimulationCloth*, TInlineAllocator<4>> ContributingCloths;
+			for (const int32 ClothIndex : SimulationGroup.ClothIndices)
+			{
+				const FClothingSimulationCloth* const Cloth = Cloths.IsValidIndex(ClothIndex) ? Cloths[ClothIndex].Get() : nullptr;
+				const FClothingSimulationMesh* const Mesh = Cloth ? Cloth->GetMesh() : nullptr;
+				if (!Mesh)
+				{
+					bGroupComplete = false;  // An unresolvable model invalidates the whole group's output
+					break;
+				}
+				// Mirror the bind-time inclusion: a model needs both vertices and triangles at this LOD to be part of the baked mapping
+				const int32 NumModelVertices = Mesh->IsValidLODIndex(TargetLODIndex) ? Mesh->GetNumPoints(TargetLODIndex) : 0;
+				if (NumModelVertices <= 0 || Mesh->GetIndices(TargetLODIndex).IsEmpty())
+				{
+					continue;
+				}
+				// A bind-included asset model must simulate at the same LOD with the expected particle count, otherwise the whole group stays skinned this frame
+				if (Cloth->GetParticleRangeId(Solver.Get()) == INDEX_NONE ||
+					Cloth->GetLODIndex(Solver.Get()) == INDEX_NONE ||
+					Mesh->GetOwnerLODIndex(Mesh->GetLODIndex()) != TargetLODIndex ||
+					Cloth->GetParticlePositions(Solver.Get()).Num() != NumModelVertices)
+				{
+					bGroupComplete = false;
+					break;
+				}
+				NumGroupVertices += NumModelVertices;
+				ContributingCloths.Add(Cloth);
 			}
 
-			// Get the reference bone index for this cloth
-			const int32 ReferenceBoneIndex = LeaderPoseComponent ? OwnerComponent.GetLeaderBoneMap()[Cloth->GetReferenceBoneIndex()] : Cloth->GetReferenceBoneIndex();
+			if (!bGroupComplete || !NumGroupVertices)
+			{
+				continue;  // Nothing to write for this group; it stays flagged for removal and the section renders skinned this frame
+			}
 
-			// Get the reference bone transform for this cloth
+			// The first contributing cloth's reference bone attaches the group's output, like a single cloth's would
+			const FClothingSimulationCloth* const ReferenceCloth = ContributingCloths[0];
+			const int32 ReferenceBoneIndex = RemapBone(ReferenceCloth->GetReferenceBoneIndex());
 			if (!ComponentSpaceTransforms.IsValidIndex(ReferenceBoneIndex))
 			{
 				UE_CLOGF(!bHasInvalidReferenceBoneTransforms, LogChaosClothAsset, Warning, "Failed to write back clothing simulation data for component %ls as bone transforms are invalid.",
@@ -900,38 +992,33 @@ namespace UE::Chaos::ClothAsset
 				continue;
 			}
 
-			// Set the FClothSimulData common properties for this group
-			const int32 SimulationGroupId = Cloth->GetGroupId();
-			FClothSimulData& Data = OutClothSimulDataOverride->FindOrAdd(SimulationGroupId);
-
 			// Get the reference transform used in the current animation pose
 			FTransform ReferenceBoneTransform = ComponentSpaceTransforms[ReferenceBoneIndex];
 			ReferenceBoneTransform *= ClothSimulationContext->ComponentTransform;
 			ReferenceBoneTransform.SetScale3D(FVector(1.0f));  // Scale is already baked in the cloth mesh
 
-			// Set the world space transform to be this cloth's reference bone
-			Data.Transform = ReferenceBoneTransform;
-			Data.ComponentRelativeTransform = ReferenceBoneTransform.GetRelativeTransform(ClothSimulationContext->ComponentTransform);
-
-			// Set the current LOD these data apply to, so that the correct deformer mappings can be applied
-			// Note: If the LOD has changed while the simulation is suspended, the cloth still needs to be updated with the correct LOD data
-			//       This should be handled by calling UpdateClothLODs when not ticking/simulating.
-			const int32 LODIndex = Cloth->GetMesh()->GetLODIndex();
-			ensure(LODIndex == Cloth->GetLODIndex(Solver.Get()));
-			Data.LODIndex = Cloth->GetMesh()->GetOwnerLODIndex(LODIndex);  // The owner component LOD index can be different to the cloth mesh LOD index
-
-			// Retrieve the last reference space transform used for this cloth
-			// Note: This won't necessary match the current bone reference transform when the simulation is paused,
-			//       and still allows for the correct positioning of the sim data while the component is animated.
-			FRigidTransform3 ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
+			// Retrieve the last reference space transform used for the reference cloth (the inverse applied below).
+			// It can lag the current bone transform while the simulation is suspended, which keeps the output following the bone.
+			FRigidTransform3 ReferenceSpaceTransform = ReferenceCloth->GetReferenceSpaceTransform();
 			ReferenceSpaceTransform.AddToTranslation(-LocalSpaceLocation);
 
-			// Copy positions and normals
-			Data.Positions = Cloth->GetParticlePositions(Solver.Get());
-			Data.Normals = Cloth->GetParticleNormals(Solver.Get());
+			// Set the FClothSimulData common properties for this group
+			FClothSimulData& Data = OutClothSimulDataOverride->FindOrAdd(SimulationGroup.SimulationGroupId);
+			Data.Transform = ReferenceBoneTransform;
+			Data.ComponentRelativeTransform = ReferenceBoneTransform.GetRelativeTransform(ClothSimulationContext->ComponentTransform);
+			Data.LODIndex = TargetLODIndex;
+
+			// Concatenate the contributing cloths' positions/normals, matching the baked mapping's bind order and vertex counts
+			Data.Positions.Reset(NumGroupVertices);
+			Data.Normals.Reset(NumGroupVertices);
+			for (const FClothingSimulationCloth* const Cloth : ContributingCloths)
+			{
+				Data.Positions.Append(Cloth->GetParticlePositions(Solver.Get()));
+				Data.Normals.Append(Cloth->GetParticleNormals(Solver.Get()));
+			}
 			check(Data.Positions.Num() == Data.Normals.Num());
 
-			// Transform into the cloth reference simulation space used at the time of simulation
+			// Transform the whole concatenated buffer into the reference simulation space used at the time of simulation
 			bool bSimDataIsFinite = true;
 #if INTEL_ISPC
 			if (bTransformClothSimulData_ISPC_Enabled)
@@ -995,19 +1082,8 @@ namespace UE::Chaos::ClothAsset
 			}
 			if (bSimDataIsFinite)
 			{
-				// Mark the sim data as valid
-				FlagForRemovalOnExit(SimulationGroupId, false);
-
-				// Copy linked data (for when a single cloth asset is used through several Clothing Data in multiple render sections)
-				for (int32 NextLinkedSimulationGroupId = ClothComponentAdapter.GetNextLinkedSimulationGroupId(SimulationGroupId);
-					NextLinkedSimulationGroupId != INDEX_NONE;
-					NextLinkedSimulationGroupId = ClothComponentAdapter.GetNextLinkedSimulationGroupId(NextLinkedSimulationGroupId))
-				{
-					FClothSimulData& NextData = OutClothSimulDataOverride->FindOrAdd(NextLinkedSimulationGroupId);
-					NextData = Data;  // TODO: Deprecate the current map type to use shared pointers to avoid Data duplication if ever possible (the editor warns for shared cloth asset setup to avoid this).
-
-					FlagForRemovalOnExit(NextLinkedSimulationGroupId, false);
-				}
+				// Mark the sim data as valid so it isn't removed on exit
+				FlagForRemovalOnExit(SimulationGroup.SimulationGroupId, false);
 			}
 		}
 	}

@@ -49,16 +49,34 @@ class UDeformableSKMClothingAssetBase : public UClothingAssetBase
 public:
 	UE_API UDeformableSKMClothingAssetBase(const FObjectInitializer& ObjectInitializer);
 
-	/** Return the underlying asset used in this clothing data. Derived types override this with a covariant typed return. */
-	virtual const UChaosDeformableAssetBase* GetAsset() const
+	/** Return the number of asset models bound to this clothing data. */
+	int32 GetNumAssetModels() const
 	{
-		return AssetModels.IsValidIndex(0) ? AssetModels[0].Asset : nullptr;
+		return AssetModels.Num();
 	}
 
-	/** Return the index of the simulation model used from the asset. */
-	int32 GetSimulationModelIndex() const
+	/** Return the asset used by the first asset model. Derived types hide this with a covariant typed accessor. */
+	const UChaosDeformableAssetBase* GetAsset() const
 	{
-		return AssetModels.IsValidIndex(0) ? AssetModels[0].SimulationModelIndex : INDEX_NONE;
+		return GetAssetModelAsset(0);
+	}
+
+	/**
+	 * Return the asset used by the given asset model. Derived types override this with a covariant typed return.
+	 * @param AssetModelIndex Index into the AssetModels array.
+	 */
+	virtual const UChaosDeformableAssetBase* GetAssetModelAsset(int32 AssetModelIndex) const
+	{
+		return AssetModels.IsValidIndex(AssetModelIndex) ? AssetModels[AssetModelIndex].Asset : nullptr;
+	}
+
+	/**
+	 * Return the index of the simulation model used by the given asset model.
+	 * @param AssetModelIndex Index into the AssetModels array.
+	 */
+	int32 GetSimulationModelIndex(int32 AssetModelIndex = 0) const
+	{
+		return AssetModels.IsValidIndex(AssetModelIndex) ? AssetModels[AssetModelIndex].SimulationModelIndex : INDEX_NONE;
 	}
 
 	UE_API bool HasAnySimulationMeshData(const int32 LODIndex) const;
@@ -67,7 +85,7 @@ public:
 	/**
 	 * Call this function whenever the asset has changed (e.g. once rebuilt in Dataflow).
 	 * @param bReregisterComponents Whether to reregister the dependent components. When set to false, the registration must be carried outside of this function call.
-	 * @param bForceInvalidate Rebind and invalidate even when the model selection looks unchanged, needed when the whole entry was reset or pasted.
+	 * @param bForceInvalidate Rebind and invalidate even when the model selection looks unchanged, needed when the whole asset model was reset or pasted.
 	 */
 	UE_API void OnAssetChanged(const bool bReregisterComponents = true, const bool bForceInvalidate = false);
 
@@ -81,40 +99,41 @@ public:
 
 protected:
 	//~ Begin leaf hooks
-	/** Return the number of simulation models in the asset. */
-	virtual int32 GetNumSimulationModels() const
+	/** Return the number of simulation models in the given asset. */
+	virtual int32 GetNumSimulationModels(const UChaosDeformableAssetBase* Asset) const
 	PURE_VIRTUAL(UDeformableSKMClothingAssetBase::GetNumSimulationModels, return 0;);
 
-	/** Return the name of the given simulation model. */
-	virtual FName GetSimulationModelNameForIndex(int32 ModelIndex) const
+	/** Return the name of the given simulation model in the given asset. */
+	virtual FName GetSimulationModelNameForIndex(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const
 	PURE_VIRTUAL(UDeformableSKMClothingAssetBase::GetSimulationModelNameForIndex, return NAME_None;);
 
-	/** Return the GUID of the given simulation model. */
-	virtual FGuid GetSimulationModelGuidForIndex(int32 ModelIndex) const
+	/** Return the GUID of the given simulation model in the given asset. */
+	virtual FGuid GetSimulationModelGuidForIndex(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const
 	PURE_VIRTUAL(UDeformableSKMClothingAssetBase::GetSimulationModelGuidForIndex, return FGuid(););
 
-	/** Return whether the model has bindable simulation data at the given LOD (INDEX_NONE checks any LOD). */
-	virtual bool ModelHasBindableData(int32 ModelIndex, int32 LODIndex) const
+	/** Return whether the given asset's model has bindable simulation data at the given LOD (INDEX_NONE checks any LOD). */
+	virtual bool ModelHasBindableData(const UChaosDeformableAssetBase* Asset, int32 ModelIndex, int32 LODIndex) const
 	PURE_VIRTUAL(UDeformableSKMClothingAssetBase::ModelHasBindableData, return false;);
 
-	/** Return the bones used by the given simulation model, to merge into the bound section's bone map. */
-	virtual TArray<FName> GetModelUsedBoneNames(int32 ModelIndex) const
+	/** Return the bones used by the given asset's model, to merge into the bound section's bone map. */
+	virtual TArray<FName> GetModelUsedBoneNames(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const
 	PURE_VIRTUAL(UDeformableSKMClothingAssetBase::GetModelUsedBoneNames, return {};);
 
 #if WITH_EDITOR
 	/**
-	 * Compute the deformer mappings for a section when they couldn't be copied from the asset's own render sections.
+	 * Compute the section deformer mappings against every bound asset model's simulation mesh, concatenated in asset model order.
+	 * Called when the mappings could not be copied from a single asset model's own render sections.
 	 * @return false when the mappings can't be generated, in which case the section stays fully skinned.
 	 */
 	virtual bool GenerateDeformerMappings(USkeletalMesh& SkeletalMesh, FSkeletalMeshLODModel& SkeletalMeshLODModel, FSkelMeshSection& SkelMeshSection, int32 AssetLodIndex)
 	PURE_VIRTUAL(UDeformableSKMClothingAssetBase::GenerateDeformerMappings, return false;);
 #endif
 
-	/** Drop the bone-remapped transient simulation model. */
-	virtual void ResetTransientSimulationModel() {}
+	/** Drop every bone-remapped transient simulation model, whatever the current selection count. */
+	virtual void ResetTransientSimulationModels() {}
 
-	/** Rebuild the bone-remapped transient simulation model against the given skeleton (see FChaosDeformableSimulationModelBase::BuildBoneRemapTables/ApplyBoneRemapTables). */
-	virtual void RebuildTransientSimulationModel(const USkeletalMesh& SkeletalMesh) {}
+	/** Rebuild the given asset model's bone-remapped transient simulation model against the given skeleton (see FChaosDeformableSimulationModelBase::BuildBoneRemapTables/ApplyBoneRemapTables). */
+	virtual void RebuildTransientSimulationModel(const USkeletalMesh& SkeletalMesh, int32 AssetModelIndex) {}
 	//~ End leaf hooks
 
 	//~ Begin UClothingAssetBase Interface
@@ -126,7 +145,14 @@ protected:
 	UE_API virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override;
 	virtual bool IsValid() const override
 	{
-		return GetSimulationModelIndex() != INDEX_NONE;
+		for (int32 AssetModelIndex = 0; AssetModelIndex < AssetModels.Num(); ++AssetModelIndex)
+		{
+			if (AssetModels[AssetModelIndex].SimulationModelIndex != INDEX_NONE)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 	virtual void PostUpdateAllAssets() override {}
 	//~ End UClothingAssetBase Interface
@@ -144,36 +170,37 @@ protected:
 	UE_API void OnModelChanged();
 	UE_API void OnPostMeshCached(USkeletalMesh* SkeletalMesh);
 
-	/** Update the first entry's model index from its model id dropdown string. */
-	UE_API void ResolveModelIndexFromId();
+	/** Update the given asset model's model index from its model id dropdown string. */
+	UE_API void ResolveModelIndexFromId(int32 AssetModelIndex);
 
-	UE_API FName GetSimulationModelName() const;
-	UE_API FGuid GetSimulationModelGuid() const;
+	/**
+	 * Clear a wrong-family asset then re-resolve the given asset model's model index against its asset.
+	 * @param bOutDiscardedMismatchedAsset Set to true when a wrong-family asset was cleared, so the caller can batch a single notification.
+	 * @return Whether the asset model changed.
+	 */
+	bool ValidateAssetModel(int32 AssetModelIndex, bool& bOutDiscardedMismatchedAsset);
+
+	UE_API FName GetSimulationModelName(int32 AssetModelIndex) const;
+	UE_API FGuid GetSimulationModelGuid(int32 AssetModelIndex) const;
 #endif
-
-	// Return the first model entry, collapsing any extra entries first.
-	FDeformableSKMClothingAssetModel& EnsureSingleAssetModel()
-	{
-		if (AssetModels.Num() != 1)
-		{
-			AssetModels.SetNum(1);
-		}
-		return AssetModels[0];
-	}
 
 	UFUNCTION(CallInEditor)
 	UE_API TArray<FString> GetSimulationModelIds() const;
 
-	/** Asset and simulation model bound to this clothing data. Fixed at a single entry. */
-	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Clothing")
+	/**
+	 * Maximum number of asset models this clothing data supports.
+	 * Defaults to one: only families whose runtime recomposes several asset models per section may raise it.
+	 */
+	virtual int32 GetMaxAssetModels() const
+	{
+		return 1;
+	}
+
+	/** Asset and simulation model pairs bound to this clothing data. */
+	UPROPERTY(EditAnywhere, Category = "Clothing")
 	TArray<FDeformableSKMClothingAssetModel> AssetModels;
 
 private:
-#if WITH_EDITOR
-	/** Clear the stored asset when the typed accessor rejects it, e.g. a wrong-family asset from a paste or SetAsset. */
-	void DiscardMismatchedAsset();
-#endif
-
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "Use AssetModels[0].SimulationModelIndex.")
 	UPROPERTY()

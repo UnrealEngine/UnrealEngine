@@ -4,6 +4,7 @@
 #include "ClothingSimulationInteractor.h"
 #include "CoreTypes.h"
 #include "Math/MathFwd.h"
+#include "Templates/Function.h"
 #include "ClothAssetInteractor.generated.h"
 
 namespace Chaos::Softs
@@ -21,12 +22,18 @@ public:
 	/** Set properties this interactor references.*/
 	CHAOSCLOTHASSETENGINE_API void SetProperties(const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& InCollectionPropertyFacades);
 
+	/** Set the property facades for every bound model of a Clothing Data, so one interactor drives them all. */
+	void SetModelProperties(const TArray<TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>>& InModelCollectionPropertyFacades);
+
 	/** Empty references to all properties.*/
 	CHAOSCLOTHASSETENGINE_API void ResetProperties();
 
-	/** Generate a list of all properties held by this interactor. Properties for all LODs will be returned if LODIndex = -1.*/
+	/** Generate a list of the properties held by the primary (first) bound model. Properties for all its LODs will be returned if LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
 	CHAOSCLOTHASSETENGINE_API TArray<FName> GetAllPropertyNames(int32 LODIndex = -1) const;
+
+	// With several bound models, a getter reads the primary (first) bound model only, and a setter writes every bound model.
+	// A property only held by a later model can still be set by name. Facades shared between Clothing Data see writes from either interactor.
 
 	/** Get the value for a property cast to float. DefaultValue will be returned if the property is not found.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
@@ -206,5 +213,12 @@ public:
 	}
 
 private:
-	TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>> CollectionPropertyFacades;
+	/** Return the primary (first) bound model's facade at LODIndex, or null when there is none. */
+	TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> GetPrimaryModelFacade(int32 LODIndex) const;
+
+	/** Visit every bound model's facade at LODIndex, or at every LOD when LODIndex is INDEX_NONE, for the aggregate setters. */
+	void ForEachPropertyFacade(int32 LODIndex, const TFunctionRef<void(const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>&)>& Visit);
+
+	// The property facades for each bound model, indexed by model then by LOD
+	TArray<TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>>> ModelPropertyFacades;
 };

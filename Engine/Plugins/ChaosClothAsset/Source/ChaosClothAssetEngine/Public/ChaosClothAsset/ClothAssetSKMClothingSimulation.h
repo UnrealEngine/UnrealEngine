@@ -56,7 +56,17 @@ namespace UE::Chaos::ClothAsset
 		/** Hard reset the cloth simulation by recreating the proxy. */
 		void RecreateClothSimulationProxy();
 
-		/** Return a property interactor for the specified asset and model. */
+		/** Return the property facades of the specified asset and model, indexed by LOD. */
+		const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& GetModelPropertyFacades(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
+
+		/** Return the revision incremented whenever the property facades are recreated, so interactors only refresh on change. */
+		uint32 GetPropertyFacadesRevision() const
+		{
+			return PropertyFacadesRevision;
+		}
+
+		/** Return the property interactor owning the specified asset and model. */
+		UE_DEPRECATED(6.0, "Use the component's GetClothingSimulationInteractor()->GetClothingInteractor() instead; note that interactor's setters write every bound model, not just this one.")
 		UChaosClothAssetInteractor* GetPropertyInteractor(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
 
 		/** Return the visualization object for this simulation. */
@@ -120,6 +130,7 @@ namespace UE::Chaos::ClothAsset
 		virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
 		virtual int32 GetSimulationGroupId(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const override;
 		virtual int32 GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const override;
+		virtual void GatherSimulationGroups(TArray<FSimulationGroupDescriptor>& OutSimulationGroups) const override;
 		virtual const FReferenceSkeleton* GetReferenceSkeleton() const override;
 		virtual EClothingTeleportMode GetTeleportMode() const override;
 		virtual bool IsSimulationEnabled() const override;
@@ -154,9 +165,23 @@ namespace UE::Chaos::ClothAsset
 		TUniquePtr<FCollisionSources> CollisionSources;
 		TSharedPtr<FClothSimulationProxy> ClothSimulationProxy;
 		
-		using FAssetClothSimulationProperties = TPair<const UChaosClothAssetSKMClothingAsset*, FChaosClothSimulationProperties>;
-		TArray<FAssetClothSimulationProperties> AssetClothSimulationProperties;  // Asset properties, matches CreateActor's SimDataIndex, some assets may appear multiple times, some entries might have a null asset
-		
+		// One record per bound Clothing Data, indexed by CreateActor's SimDataIndex (the simulation group id).
+		// The value holds one properties element per asset model; only the first occurrence of a given (Asset, ModelIndex) pair is initialized (the others resolve to that owner through FindAssetModel).
+		using FAssetClothSimulationProperties = TPair<const UChaosClothAssetSKMClothingAsset*, TArray<FChaosClothSimulationProperties>>;
+		TArray<FAssetClothSimulationProperties> AssetClothSimulationProperties;
+
+		// Locate the first (SimDataIndex, AssetModelIndex) whose asset model binds the given asset and model, or an invalid location when none does.
+		struct FAssetModelLocation
+		{
+			int32 SimDataIndex = INDEX_NONE;
+			int32 AssetModelIndex = INDEX_NONE;
+			bool IsValid() const { return SimDataIndex != INDEX_NONE && AssetModelIndex != INDEX_NONE; }
+		};
+		FAssetModelLocation FindAssetModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
+
+		// Incremented whenever the property facades are recreated
+		uint32 PropertyFacadesRevision = 1;
+
 		TBitArray<> LODHasAnyRenderClothMappingData;
 	
 		bool bNeedsResetRestLengths = false;

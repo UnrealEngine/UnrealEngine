@@ -23,24 +23,59 @@ namespace UE::Chaos::ClothAsset
 	FSKMClothingSimulation::FSKMClothingSimulation() = default;
 	FSKMClothingSimulation::~FSKMClothingSimulation() = default;
 
+	FSKMClothingSimulation::FAssetModelLocation FSKMClothingSimulation::FindAssetModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+	{
+		if (!Asset || ModelIndex == INDEX_NONE)
+		{
+			return {};  // Never match an unassigned asset model entry
+		}
+		for (int32 SimDataIndex = 0; SimDataIndex < AssetClothSimulationProperties.Num(); ++SimDataIndex)
+		{
+			const UChaosClothAssetSKMClothingAsset* const ClothingData = AssetClothSimulationProperties[SimDataIndex].Key;
+			if (!ClothingData)
+			{
+				continue;
+			}
+			for (int32 AssetModelIndex = 0; AssetModelIndex < ClothingData->GetNumAssetModels(); ++AssetModelIndex)
+			{
+				if (ClothingData->GetAssetModelAsset(AssetModelIndex) == Asset && ClothingData->GetSimulationModelIndex(AssetModelIndex) == ModelIndex)
+				{
+					return { SimDataIndex, AssetModelIndex };
+				}
+			}
+		}
+		return {};
+	}
+
 	void FSKMClothingSimulation::ResetConfigProperties()
 	{
 		check(IsInGameThread());
 
-		// Update collection, facade and outfit interactor
-		for (FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		// Re-initialize each owning asset model's properties from its asset. Duplicate pairs share the owner's properties.
+		for (int32 SimDataIndex = 0; SimDataIndex < AssetClothSimulationProperties.Num(); ++SimDataIndex)
 		{
-			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
+			FAssetClothSimulationProperties& GroupProperties = AssetClothSimulationProperties[SimDataIndex];
+			const UChaosClothAssetSKMClothingAsset* const ClothingData = GroupProperties.Key;
+			if (!ClothingData)
 			{
-				if (const int32 ClothSimulationModelIndex = ClothAssetSKMClothingAsset->GetClothSimulationModelIndex(); ClothSimulationModelIndex != INDEX_NONE)
+				continue;
+			}
+			const int32 NumAssetModels = FMath::Min(ClothingData->GetNumAssetModels(), GroupProperties.Value.Num());
+			for (int32 AssetModelIndex = 0; AssetModelIndex < NumAssetModels; ++AssetModelIndex)
+			{
+				const UChaosClothAssetBase* const Asset = ClothingData->GetAssetModelAsset(AssetModelIndex);
+				const int32 ClothSimulationModelIndex = ClothingData->GetSimulationModelIndex(AssetModelIndex);
+				if (Asset && ClothSimulationModelIndex != INDEX_NONE)
 				{
-					if (const UChaosClothAssetBase* const Asset = ClothAssetSKMClothingAsset->GetAsset(); ensure(Asset))  // ClothSimulationModelIndex has already been checked, so the ClothAsset can't be null
+					const FAssetModelLocation Owner = FindAssetModel(Asset, ClothSimulationModelIndex);
+					if (Owner.SimDataIndex == SimDataIndex && Owner.AssetModelIndex == AssetModelIndex)  // Only the first occurrence owns the properties
 					{
-						Properties.Value.Initialize(Asset->GetCollections(ClothSimulationModelIndex));
+						GroupProperties.Value[AssetModelIndex].Initialize(Asset->GetCollections(ClothSimulationModelIndex));  // Keeps the owner's property interactor and rebinds it to the new facades
 					}
 				}
 			}
 		}
+		++PropertyFacadesRevision;  // The aggregate clothing interactors refresh their facades on their next Sync
 	}
 
 	void FSKMClothingSimulation::RecreateClothSimulationProxy()
@@ -53,11 +88,22 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
+	const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& FSKMClothingSimulation::GetModelPropertyFacades(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+	{
+		static const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> EmptyFacades;
+		const FAssetModelLocation Location = FindAssetModel(Asset, ModelIndex);
+		if (!Location.IsValid() || !AssetClothSimulationProperties[Location.SimDataIndex].Value.IsValidIndex(Location.AssetModelIndex))
+		{
+			return EmptyFacades;
+		}
+		return AssetClothSimulationProperties[Location.SimDataIndex].Value[Location.AssetModelIndex].CollectionPropertyFacades;
+	}
+
 	UChaosClothAssetInteractor* FSKMClothingSimulation::GetPropertyInteractor(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
 	{
-		const int32 SimulationGroupId = GetSimulationGroupId(Asset, ModelIndex);
-		checkf(SimulationGroupId != INDEX_NONE, TEXT("Invalid arguments"));
-		return AssetClothSimulationProperties[SimulationGroupId].Value.ClothOutfitInteractor;
+		const FAssetModelLocation Owner = FindAssetModel(Asset, ModelIndex);
+		checkf(Owner.IsValid(), TEXT("Invalid arguments"));
+		return AssetClothSimulationProperties[Owner.SimDataIndex].Value[Owner.AssetModelIndex].ClothOutfitInteractor;
 	}
 
 	void FSKMClothingSimulation::Initialize()
@@ -105,59 +151,56 @@ namespace UE::Chaos::ClothAsset
 	void FSKMClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* ClothingAsset, int32 SimDataIndex)
 	{
 		check(InOwnerComponent);
-		if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Cast<UChaosClothAssetSKMClothingAsset>(ClothingAsset))
+		const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Cast<UChaosClothAssetSKMClothingAsset>(ClothingAsset);
+		if (!ClothAssetSKMClothingAsset)
 		{
-			if (const int32 ClothSimulationModelIndex = ClothAssetSKMClothingAsset->GetClothSimulationModelIndex(); ClothSimulationModelIndex != INDEX_NONE)
+			return;
+		}
+
+		// Keep track of the component
+		if (!OwnerComponent || OwnerComponent != InOwnerComponent)
+		{
+			checkf(!OwnerComponent, TEXT("IClothingSimulationInterface::CreateActor() can't be called from multiple components."));
+			OwnerComponent = InOwnerComponent;
+
+			// Set the collision sources when CreateActor is setting the component
+			checkf(CollisionSources, TEXT("IClothingSimulationInterface::Initialize() must be called before calling IClothingSimulationInterface::CreateActor()."));
+			CollisionSources->SetOwnerComponent(OwnerComponent);
+			CollisionSources->SetCollideWithEnvironment(OwnerComponent->bCollideWithEnvironment);
+		}
+
+		// Add this Clothing Data to the group list, matching its SimDataIndex position in the array. CreateActor is called with ascending SimDataIndex.
+		const int32 PrevNum = AssetClothSimulationProperties.Num();
+		ensureMsgf(SimDataIndex >= PrevNum, TEXT("CreateActor should be called with ascending SimDataIndex"));
+		AssetClothSimulationProperties.Reserve(SimDataIndex + 1);
+		for (int32 Index = PrevNum; Index <= SimDataIndex; ++Index)
+		{
+			AssetClothSimulationProperties.Emplace(nullptr, TArray<FChaosClothSimulationProperties>());
+		}
+
+		FAssetClothSimulationProperties& GroupProperties = AssetClothSimulationProperties[SimDataIndex];
+		GroupProperties.Key = ClothAssetSKMClothingAsset;
+		const int32 NumAssetModels = ClothAssetSKMClothingAsset->GetNumAssetModels();
+		GroupProperties.Value.SetNum(NumAssetModels);
+
+		// Initialize each asset model's properties. The same (Asset, ModelIndex) pair can be used by several asset models or Clothing Data;
+		// only its first occurrence is initialized, the others resolve to that owner through FindAssetModel.
+		for (int32 AssetModelIndex = 0; AssetModelIndex < NumAssetModels; ++AssetModelIndex)
+		{
+			const UChaosClothAssetBase* const ClothAsset = ClothAssetSKMClothingAsset->GetAssetModelAsset(AssetModelIndex);
+			const int32 ClothSimulationModelIndex = ClothAssetSKMClothingAsset->GetSimulationModelIndex(AssetModelIndex);
+			if (!ClothAsset || ClothSimulationModelIndex == INDEX_NONE || ClothSimulationModelIndex >= ClothAsset->GetNumClothSimulationModels())
 			{
-				const UChaosClothAssetBase* const ClothAsset = ClothAssetSKMClothingAsset->GetAsset();
-				check(ClothAsset);
+				continue;
+			}
 
-				const int32 NumClothSimulationModels = ClothAsset->GetNumClothSimulationModels();
-				check(ClothSimulationModelIndex < NumClothSimulationModels);
-
-				// Keep track of the component
-				if (!OwnerComponent || OwnerComponent != InOwnerComponent)
-				{
-					checkf(!OwnerComponent, TEXT("IClothingSimulationInterface::CreateActor() can't be called from multiple components."));
-					OwnerComponent = InOwnerComponent;
-
-					// Set the collision sources when CreateActor is setting the component
-					checkf(CollisionSources, TEXT("IClothingSimulationInterface::Initialize() must be called before calling IClothingSimulationInterface::CreateActor()."));
-					CollisionSources->SetOwnerComponent(OwnerComponent);
-					CollisionSources->SetCollideWithEnvironment(OwnerComponent->bCollideWithEnvironment);
-				}
-
-				// Add this asset to the asset list, matching its SimDataIndex position in the array
-				const int32 PrevNum = AssetClothSimulationProperties.Num();
-				AssetClothSimulationProperties.Reserve(SimDataIndex + 1);
-				for (int32 Index = PrevNum; Index <= SimDataIndex; ++Index)
-				{
-					AssetClothSimulationProperties.Emplace(nullptr, FChaosClothSimulationProperties());
-				}
-
-				// Set the properties for this SimDataIndex, but only if the ClothAsset/OutfitPiece isn't already used (the same cloth asset can be used in multiple render sections)
-				auto ClothAssetPredicate = [ClothAsset, ClothSimulationModelIndex](const FAssetClothSimulationProperties& Properties)
-					{
-						return Properties.Key &&
-							Properties.Key->GetAsset() == ClothAsset &&
-							Properties.Key->GetClothSimulationModelIndex() == ClothSimulationModelIndex;
-					};
-
-				const int32 FirstSimDataIndex = AssetClothSimulationProperties.IndexOfByPredicate(ClothAssetPredicate);
-				if (FirstSimDataIndex == INDEX_NONE)
-				{
-					FChaosClothSimulationProperties& ClothSimulationProperties = AssetClothSimulationProperties[SimDataIndex].Value;
-
-					ClothSimulationProperties.Initialize(ClothAsset->GetCollections(ClothSimulationModelIndex));
-				}
-				else if (!ensureMsgf(SimDataIndex > FirstSimDataIndex, TEXT("CreateActor should be called with ascending SimDataIndex")))
-				{
-					Swap(AssetClothSimulationProperties[SimDataIndex].Value, AssetClothSimulationProperties[FirstSimDataIndex].Value);  // Otherwise the properties must be swapped
-				}
-
-				AssetClothSimulationProperties[SimDataIndex].Key = ClothAssetSKMClothingAsset;
+			const FAssetModelLocation Owner = FindAssetModel(ClothAsset, ClothSimulationModelIndex);
+			if (Owner.SimDataIndex == SimDataIndex && Owner.AssetModelIndex == AssetModelIndex)  // Only the first occurrence owns the properties
+			{
+				GroupProperties.Value[AssetModelIndex].Initialize(ClothAsset->GetCollections(ClothSimulationModelIndex));  // Creates the owner's property interactor with its facades
 			}
 		}
+		++PropertyFacadesRevision;  // The aggregate clothing interactors refresh their facades on their next Sync
 	}
 
 	void FSKMClothingSimulation::EndCreateActor()
@@ -287,14 +330,17 @@ namespace UE::Chaos::ClothAsset
 	TArray<const UChaosClothAssetBase*> FSKMClothingSimulation::GetAssets() const
 	{
 		TArray<const UChaosClothAssetBase*> Assets;
-		Assets.Reserve(AssetClothSimulationProperties.Num());
-		for (const FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		Assets.Reserve(AssetClothSimulationProperties.Num());  // At least one asset per Clothing Data
+		for (const FAssetClothSimulationProperties& GroupProperties : AssetClothSimulationProperties)
 		{
-			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
+			if (const UChaosClothAssetSKMClothingAsset* const ClothingData = GroupProperties.Key)
 			{
-				if (const UChaosClothAssetBase* const Asset = ClothAssetSKMClothingAsset->GetAsset())
+				for (int32 AssetModelIndex = 0; AssetModelIndex < ClothingData->GetNumAssetModels(); ++AssetModelIndex)
 				{
-					Assets.AddUnique(Asset);
+					if (const UChaosClothAssetBase* const Asset = ClothingData->GetAssetModelAsset(AssetModelIndex))
+					{
+						Assets.AddUnique(Asset);
+					}
 				}
 			}
 		}
@@ -303,76 +349,84 @@ namespace UE::Chaos::ClothAsset
 
 	TSharedPtr<const FChaosClothSimulationModel> FSKMClothingSimulation::GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
 	{
-
-		for (const FAssetClothSimulationProperties& SimProps : AssetClothSimulationProperties)
+		const FAssetModelLocation Location = FindAssetModel(Asset, ModelIndex);
+		if (Location.IsValid())
 		{
-			const UChaosClothAssetSKMClothingAsset* SKMClothingAsset = SimProps.Key;
-
-			if (!SKMClothingAsset)
+			if (const UChaosClothAssetSKMClothingAsset* const ClothingData = AssetClothSimulationProperties[Location.SimDataIndex].Key)
 			{
-				continue;
+				if (TSharedPtr<const FChaosClothSimulationModel> TransientModel = ClothingData->GetAssetModelTransientSimulationModel(Location.AssetModelIndex))
+				{
+					return TransientModel;
+				}
 			}
-
-			if (!(SKMClothingAsset->GetAsset() == Asset && SKMClothingAsset->GetClothSimulationModelIndex() == ModelIndex))
-			{
-				continue;
-			}
-
-			TSharedPtr<const FChaosClothSimulationModel> TransientModel = SKMClothingAsset->GetTransientSimulationModel();
-
-			if (TransientModel)
-			{
-				return TransientModel;
-			}
-			
-			break;
 		}
 
-		// If no transient model found, fallback to the default behaviour. 
+		// If no transient model found, fallback to the default behaviour.
 		return IClothComponentAdapter::GetActiveClothSimulationModel(Asset, ModelIndex);
 	}
 
 	int32 FSKMClothingSimulation::GetSimulationGroupId(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const
 	{
-		for (int32 Index = 0; Index < AssetClothSimulationProperties.Num(); ++Index)
-		{
-			const FAssetClothSimulationProperties& Properties = AssetClothSimulationProperties[Index];
-			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
-			{
-				if (ClothAssetSKMClothingAsset->GetAsset() == Asset &&
-					ClothAssetSKMClothingAsset->GetClothSimulationModelIndex() == ModelIndex)
-				{
-					return Index;
-				}
-			}
-		}
-		return INDEX_NONE;
+		return FindAssetModel(Cast<const UChaosClothAssetBase>(Asset), ModelIndex).SimDataIndex;
 	}
 
 	int32 FSKMClothingSimulation::GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const
 	{
+		// Two Clothing Data are linked when they bind the identical ordered asset model composition
+		auto HasSameAssetModels = [](const UChaosClothAssetSKMClothingAsset& ClothingData, const UChaosClothAssetSKMClothingAsset& OtherClothingData)
+			{
+				if (ClothingData.GetNumAssetModels() != OtherClothingData.GetNumAssetModels())
+				{
+					return false;
+				}
+				for (int32 AssetModelIndex = 0; AssetModelIndex < ClothingData.GetNumAssetModels(); ++AssetModelIndex)
+				{
+					if (ClothingData.GetAssetModelAsset(AssetModelIndex) != OtherClothingData.GetAssetModelAsset(AssetModelIndex) ||
+						ClothingData.GetSimulationModelIndex(AssetModelIndex) != OtherClothingData.GetSimulationModelIndex(AssetModelIndex))
+					{
+						return false;
+					}
+				}
+				return true;
+			};
+
 		if (AssetClothSimulationProperties.IsValidIndex(PrevSimulationGroupId))
 		{
-			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = AssetClothSimulationProperties[PrevSimulationGroupId].Key)
+			if (const UChaosClothAssetSKMClothingAsset* const ClothingData = AssetClothSimulationProperties[PrevSimulationGroupId].Key)
 			{
-				if (const UChaosClothAssetBase* const Asset = ClothAssetSKMClothingAsset->GetAsset())
+				for (int32 SimDataIndex = PrevSimulationGroupId + 1; SimDataIndex < AssetClothSimulationProperties.Num(); ++SimDataIndex)
 				{
-					const int32 ModelIndex = ClothAssetSKMClothingAsset->GetClothSimulationModelIndex();
-					for (int32 Index = PrevSimulationGroupId + 1; Index < AssetClothSimulationProperties.Num(); ++Index)
+					if (const UChaosClothAssetSKMClothingAsset* const NextClothingData = AssetClothSimulationProperties[SimDataIndex].Key)
 					{
-						if (const UChaosClothAssetSKMClothingAsset* const NextClothAssetSKMClothingAsset = AssetClothSimulationProperties[Index].Key)
+						if (HasSameAssetModels(*ClothingData, *NextClothingData))
 						{
-							if (NextClothAssetSKMClothingAsset->GetAsset() == Asset &&
-								NextClothAssetSKMClothingAsset->GetClothSimulationModelIndex() == ModelIndex)
-							{
-								return Index;
-							}
+							return SimDataIndex;
 						}
 					}
 				}
 			}
 		}
 		return INDEX_NONE;
+	}
+
+	void FSKMClothingSimulation::GatherSimulationGroups(TArray<FSimulationGroupDescriptor>& OutSimulationGroups) const
+	{
+		// Every bound Clothing Data keys a render section and a simulation data slot, even when it shares its cloths with another group
+		for (int32 SimDataIndex = 0; SimDataIndex < AssetClothSimulationProperties.Num(); ++SimDataIndex)
+		{
+			const UChaosClothAssetSKMClothingAsset* const ClothingData = AssetClothSimulationProperties[SimDataIndex].Key;
+			if (!ClothingData)
+			{
+				continue;
+			}
+			FSimulationGroupDescriptor& Descriptor = OutSimulationGroups.AddDefaulted_GetRef();
+			Descriptor.SimulationGroupId = SimDataIndex;
+			Descriptor.AssetModels.Reserve(ClothingData->GetNumAssetModels());
+			for (int32 AssetModelIndex = 0; AssetModelIndex < ClothingData->GetNumAssetModels(); ++AssetModelIndex)
+			{
+				Descriptor.AssetModels.Emplace(ClothingData->GetAssetModelAsset(AssetModelIndex), ClothingData->GetSimulationModelIndex(AssetModelIndex));
+			}
+		}
 	}
 
 	const FReferenceSkeleton* FSKMClothingSimulation::GetReferenceSkeleton() const
@@ -407,9 +461,13 @@ namespace UE::Chaos::ClothAsset
 
 	const TArray<TSharedPtr<const FManagedArrayCollection>>& FSKMClothingSimulation::GetPropertyCollections(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const
 	{
-		const int32 SimulationGroupId = GetSimulationGroupId(Asset, ModelIndex);
-		checkf(SimulationGroupId != INDEX_NONE, TEXT("Invalid arguments"));
-		return AssetClothSimulationProperties[SimulationGroupId].Value.PropertyCollections;
+		static const TArray<TSharedPtr<const FManagedArrayCollection>> EmptyCollections;
+		const FAssetModelLocation Location = FindAssetModel(Cast<const UChaosClothAssetBase>(Asset), ModelIndex);
+		if (!Location.IsValid() || !AssetClothSimulationProperties[Location.SimDataIndex].Value.IsValidIndex(Location.AssetModelIndex))
+		{
+			return EmptyCollections;
+		}
+		return AssetClothSimulationProperties[Location.SimDataIndex].Value[Location.AssetModelIndex].PropertyCollections;
 	}
 
 	const TArray<TSharedPtr<const FManagedArrayCollection>>& FSKMClothingSimulation::GetSolverPropertyCollections() const
@@ -424,13 +482,17 @@ namespace UE::Chaos::ClothAsset
 
 	void FSKMClothingSimulation::ClearPropertyCollectionsDirtyFlags(int32 LodIndex) const
 	{
-		for (const FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		for (const FAssetClothSimulationProperties& GroupProperties : AssetClothSimulationProperties)
 		{
-			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
+			if (!GroupProperties.Key)
 			{
-				if (Properties.Value.CollectionPropertyFacades.IsValidIndex(LodIndex))
+				continue;
+			}
+			for (const FChaosClothSimulationProperties& Properties : GroupProperties.Value)
+			{
+				if (Properties.CollectionPropertyFacades.IsValidIndex(LodIndex))
 				{
-					const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& CollectionPropertyFacade = Properties.Value.CollectionPropertyFacades[LodIndex];
+					const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& CollectionPropertyFacade = Properties.CollectionPropertyFacades[LodIndex];
 					if (CollectionPropertyFacade.IsValid())
 					{
 						CollectionPropertyFacade->ClearDirtyFlags();
@@ -458,11 +520,18 @@ namespace UE::Chaos::ClothAsset
 
 	void FSKMClothingSimulation::AddReferencedObjects(FReferenceCollector& Collector)
 	{
-		for (FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		for (FAssetClothSimulationProperties& GroupProperties : AssetClothSimulationProperties)
 		{
-			if (Properties.Key && Properties.Value.ClothOutfitInteractor)
+			if (!GroupProperties.Key)
 			{
-				Collector.AddReferencedObject(Properties.Value.ClothOutfitInteractor);
+				continue;
+			}
+			for (FChaosClothSimulationProperties& Properties : GroupProperties.Value)
+			{
+				if (Properties.ClothOutfitInteractor)
+				{
+					Collector.AddReferencedObject(Properties.ClothOutfitInteractor);
+				}
 			}
 		}
 	}
@@ -474,13 +543,23 @@ namespace UE::Chaos::ClothAsset
 
 	const FChaosClothSimulationProperties* FSKMClothingSimulation::GetSolverProperties() const
 	{
-		for (const FAssetClothSimulationProperties& Properties : AssetClothSimulationProperties)
+		for (const FAssetClothSimulationProperties& GroupProperties : AssetClothSimulationProperties)
 		{
-			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Properties.Key)
+			const UChaosClothAssetSKMClothingAsset* const ClothingData = GroupProperties.Key;
+			if (!ClothingData)
 			{
-				if (ClothAssetSKMClothingAsset->GetAsset())
+				continue;
+			}
+			const int32 NumAssetModels = FMath::Min(ClothingData->GetNumAssetModels(), GroupProperties.Value.Num());
+			for (int32 AssetModelIndex = 0; AssetModelIndex < NumAssetModels; ++AssetModelIndex)
+			{
+				const UChaosClothAssetBase* const Asset = ClothingData->GetAssetModelAsset(AssetModelIndex);
+				const int32 ModelIndex = ClothingData->GetSimulationModelIndex(AssetModelIndex);
+				if (Asset && ModelIndex != INDEX_NONE && ModelIndex < Asset->GetNumClothSimulationModels())
 				{
-					return &Properties.Value;  // Return the properties for the first valid asset for now, there might be way to improve this in the future
+					// The first valid asset model's properties hold the solver properties shared by every Clothing Data in this simulation.
+					// It is its own first occurrence, so CreateActor initialized it.
+					return &GroupProperties.Value[AssetModelIndex];
 				}
 			}
 		}
