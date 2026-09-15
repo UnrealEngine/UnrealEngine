@@ -14,6 +14,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "BuildSettings.h"
+#include <atomic>
 #include "Tasks/Task.h"
 #include <string.h>
 #include <dlfcn.h>
@@ -1241,10 +1242,16 @@ void DefaultCrashHandler(const FAndroidCrashContext& Context)
 
 /** Global pointer to crash handler */
 void (* GCrashHandlerPointer)(const FGenericCrashContext& Context) = NULL;
+static std::atomic<FAndroidSignalHandlerDiagnosticCallback> GSignalHandlerDiagnosticCallback{ nullptr };
+static std::atomic<bool> GSignalHandlerDiagnosticRegistrationClosed{ false };
+static_assert(std::atomic<FAndroidSignalHandlerDiagnosticCallback>::is_always_lock_free,
+	"Signal-handler diagnostics require a lock-free callback pointer.");
+static_assert(std::atomic<bool>::is_always_lock_free,
+	"Signal-handler diagnostic registration requires a lock-free state.");
 
+// SIGQUIT is reserved for Android/ART ANR diagnostics and must not be intercepted here.
 static constexpr int32 TargetSignals[] =
 {
-	SIGQUIT, // SIGQUIT is a user-initiated "crash".
 	SIGILL,
 	SIGFPE,
 	SIGBUS,
@@ -1255,30 +1262,43 @@ static constexpr int32 TargetSignals[] =
 };
 static constexpr int32 NumTargetSignals = UE_ARRAY_COUNT(TargetSignals);
 
-static const char* SignalToString(int32 Signal)
+// Target signals blocked while the forwarding thread is idle. SIGABRT is
+// deliberately omitted; Android normally leaves it unblocked in the inherited
+// mask, allowing timeout delivery even if forwarded handling has just completed.
+// The trade-off is that a process-directed SIGABRT may select this idle thread
+// and bypass engine report generation in favor of an immediate OS tombstone.
+static constexpr int32 ForwardingThreadIdleBlockedSignals[] =
 {
-	switch (Signal)
+	SIGILL,
+	SIGFPE,
+	SIGBUS,
+	SIGSEGV,
+	SIGSYS,
+	SIGTRAP,
+};
+static constexpr int32 NumForwardingThreadIdleBlockedSignals = UE_ARRAY_COUNT(ForwardingThreadIdleBlockedSignals);
+
+// Signals which are allowed to interrupt the forwarded fatal-signal handler.
+// SIGILL, SIGFPE, SIGBUS, and SIGSEGV report synchronous execution faults.
+// SIGSYS reports a seccomp failure, SIGABRT supports explicit aborts and timeout
+// reporting, and SIGTRAP reports compiler/debug traps. SIGQUIT is intentionally
+// excluded because Android sends it process-wide for ANR diagnostics; receiving
+// it does not mean that the forwarded handler itself failed.
+static constexpr int32 NestedHandlerSignals[] =
 	{
-		case SIGQUIT:
-			return "SIGQUIT";
-		case SIGILL:
-			return "SIGILL";
-		case SIGFPE:
-			return "SIGFPE";
-		case SIGBUS:
-			return "SIGBUS";
-		case SIGSEGV:
-			return "SIGSEGV";
-		case SIGSYS:
-			return "SIGSYS";
-		case SIGABRT:
-			return "SIGABRT";
-		case SIGTRAP:
-			return "SIGTRAP";
-		default:
-			return FAndroidCrashContext::ItoANSI(Signal,16, 16);
-	}
-}
+	SIGILL,
+	SIGFPE,
+	SIGBUS,
+	SIGSEGV,
+	SIGSYS,
+	SIGABRT,
+	SIGTRAP,
+};
+static constexpr int32 NumNestedHandlerSignals = UE_ARRAY_COUNT(NestedHandlerSignals);
+
+// The timeout path only needs SIGABRT to interrupt active forwarded handling.
+static constexpr int32 TimeoutHandlerSignals[] = { SIGABRT };
+static constexpr int32 NumTimeoutHandlerSignals = UE_ARRAY_COUNT(TimeoutHandlerSignals);
 
 #if ANDROID_HAS_RTSIGNALS
 
@@ -1290,6 +1310,19 @@ static FAutoConsoleVariableRef CAndroidSignalTimeout(
 	ECVF_Default
 );
 
+#if !UE_BUILD_SHIPPING
+static int32 GAndroidSignalHandlerTestFailure = 0;
+static FAutoConsoleVariableRef CAndroidSignalHandlerTestFailure(
+	TEXT("android.SignalHandler.TestFailure"),
+	GAndroidSignalHandlerTestFailure,
+	TEXT("Inject a failure into forwarded Android fatal signal handling.\n")
+	TEXT(" 0: disabled\n")
+	TEXT(" 1: block longer than android.SignalTimeout\n")
+	TEXT(" 2: crash the forwarded signal-handler thread"),
+	ECVF_Default
+);
+#endif
+
 template<typename Derived >
 typename FSignalHandler< Derived >::FSignalParams FSignalHandler< Derived >::SignalParams;
 template<typename Derived >
@@ -1300,6 +1333,12 @@ template<typename Derived >
 int32 FSignalHandler< Derived >::ForwardingSignalType = -1;
 template<typename Derived >
 struct sigaction FSignalHandler< Derived >::PreviousActionForForwardSignal;
+template<typename Derived >
+bool FSignalHandler< Derived >::bHasSignalsToUnblockDuringForwarding = false;
+template<typename Derived >
+sigset_t FSignalHandler< Derived >::IdleWaitMask;
+template<typename Derived >
+sigset_t FSignalHandler< Derived >::SignalsToUnblockDuringForwarding;
 
 
 class FThreadCallstackSignalHandler : FSignalHandler<FThreadCallstackSignalHandler>
@@ -1340,6 +1379,7 @@ private:
 		struct sigaction ActionForThread;
 		FMemory::Memzero(ActionForThread);
 		sigfillset(&ActionForThread.sa_mask);
+		UE::Android::Signals::RemoveBionicReservedSignalsFromMask(ActionForThread.sa_mask);
 		ActionForThread.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
 		ActionForThread.sa_sigaction = &OnTargetSignal;
 		sigaction(THREAD_CALLSTACK_GENERATOR, &ActionForThread, &PreviousActionForThreadGenerator);
@@ -1360,93 +1400,6 @@ private:
 	static struct sigaction PreviousActionForThreadGenerator;
 };
 
-const ANSICHAR* FAndroidMisc::CodeToString(int Signal, int si_code)
-{
-	switch (Signal)
-	{
-		case SIGILL:
-		{
-			switch (si_code)
-			{
-				// SIGILL
-				case ILL_ILLOPC: return "ILL_ILLOPC";
-				case ILL_ILLOPN: return "ILL_ILLOPN";
-				case ILL_ILLADR: return "ILL_ILLADR";
-				case ILL_ILLTRP: return "ILL_ILLTRP";
-				case ILL_PRVOPC: return "ILL_PRVOPC";
-				case ILL_PRVREG: return "ILL_PRVREG";
-				case ILL_COPROC: return "ILL_COPROC";
-				case ILL_BADSTK: return "ILL_BADSTK";
-			}
-		}
-		break;
-		case SIGFPE:
-		{
-			switch (si_code)
-			{
-				// SIGFPE
-				case FPE_INTDIV: return "FPE_INTDIV";
-				case FPE_INTOVF: return "FPE_INTOVF";
-				case FPE_FLTDIV: return "FPE_FLTDIV";
-				case FPE_FLTOVF: return "FPE_FLTOVF";
-				case FPE_FLTUND: return "FPE_FLTUND";
-				case FPE_FLTRES: return "FPE_FLTRES";
-				case FPE_FLTINV: return "FPE_FLTINV";
-				case FPE_FLTSUB: return "FPE_FLTSUB";
-			}
-		}
-		break;
-		case SIGBUS:
-		{
-			switch (si_code)
-			{
-				// SIGBUS
-				case BUS_ADRALN: return "BUS_ADRALN";
-				case BUS_ADRERR: return "BUS_ADRERR";
-				case BUS_OBJERR: return "BUS_OBJERR";
-			}
-		}
-		break;
-		case SIGSEGV:
-		{
-			switch (si_code)
-			{
-				// SIGSEGV
-				case SEGV_MAPERR: return "SEGV_MAPERR";
-				case SEGV_ACCERR: return "SEGV_ACCERR";
-			}
-		}
-		break;
-	}
-	return FAndroidCrashContext::ItoANSI(si_code, 10, 0);
-}
-
-FString FAndroidMisc::GetFatalSignalMessage(int Signal, siginfo* Info)
-{
-	const int MessageSize = 255;
-	char AnsiMessage[MessageSize];
-	FCStringAnsi::Strncpy(AnsiMessage, "Caught signal : ", MessageSize);
-	FCStringAnsi::Strcat(AnsiMessage, SignalToString(Signal));
-	FCStringAnsi::Strcat(AnsiMessage, " (");
-	FCStringAnsi::Strcat(AnsiMessage, CodeToString(Signal, Info->si_code));
-	FCStringAnsi::Strcat(AnsiMessage, ")");
-	switch (Signal)
-	{
-		case SIGILL:
-		case SIGFPE:
-		case SIGSEGV:
-		case SIGBUS:
-		case SIGTRAP:
-		{
-			FCStringAnsi::Strcat(AnsiMessage, " fault address 0x");
-			FCStringAnsi::Strcat(AnsiMessage, FAndroidCrashContext::ItoANSI((uintptr_t)Info->si_addr, 16, 16));
-			break;
-		}
-	}
-
-	return ANSI_TO_TCHAR(AnsiMessage);
-}
-
 // Making the signal handler available to track down issues with failing crash handler.
 static void (*GFatalSignalHandlerOverrideFunc)(int Signal, struct siginfo* Info, void* Context, uint32 CrashingThreadId) = nullptr;
 void FAndroidMisc::OverrideFatalSignalHandler(void (*FatalSignalHandlerOverrideFunc)(int Signal, struct siginfo* Info, void* Context, uint32 CrashingThreadId))
@@ -1464,42 +1417,215 @@ class FFatalSignalHandler : public FSignalHandler<FFatalSignalHandler>
 public:
 	static void Init()
 	{
-		FSignalHandler<FFatalSignalHandler>::Init(FATAL_SIGNAL_FWD);
+		// Diagnostic callback publication must be complete before handlers can invoke it.
+		GSignalHandlerDiagnosticRegistrationClosed.store(true, std::memory_order_release);
+		SignalHandoffState.store(ESignalHandoffState::NotStarted, std::memory_order_relaxed);
+
+		// AndroidSignalHandler.PassNestedSignalToOS
+		// Whether faults in the forwarded signal-handler thread are unblocked and
+		// passed to the OS. Defaults to disabled and is latched here.
+		bPassNestedSignalToOS = FPlatformMisc::GetConfigRulesVariableAsUtf8("AndroidSignalHandler.PassNestedSignalToOS").Equals("true");
+
+		// AndroidSignalHandler.PassSignalToOS
+		// Whether to pass a signal to the OS after engine handling completes, preserving
+		// context by refaulting when possible. Other signals are re-delivered through the
+		// kernel. When disabled, the legacy raise path is used. Defaults to disabled
+		// and is latched here.
+		bPassSignalToOS = FPlatformMisc::GetConfigRulesVariableAsUtf8("AndroidSignalHandler.PassSignalToOS").Equals("true");
+
+		// AndroidSignalHandler.PassSignalToOSOnTimeout
+		// Whether a handling timeout is reported to the OS by crashing the forwarding
+		// thread at its current location. SIGABRT is unblocked for this purpose even
+		// when other nested signals are disabled.
+		// When disabled, the process exits successfully. Defaults to disabled and is latched here.
+		bPassSignalToOSOnTimeout = FPlatformMisc::GetConfigRulesVariableAsUtf8("AndroidSignalHandler.PassSignalToOSOnTimeout").Equals("true");
+
+		const int32* SignalsToUnblockDuringHandling = nullptr;
+		int32 NumSignalsToUnblockDuringHandling = 0;
+		if (bPassNestedSignalToOS)
+		{
+			SignalsToUnblockDuringHandling = NestedHandlerSignals;
+			NumSignalsToUnblockDuringHandling = NumNestedHandlerSignals;
+		}
+		else if (bPassSignalToOSOnTimeout)
+		{
+			SignalsToUnblockDuringHandling = TimeoutHandlerSignals;
+			NumSignalsToUnblockDuringHandling = NumTimeoutHandlerSignals;
+		}
+
+		FSignalHandler<FFatalSignalHandler>::Init(
+			FATAL_SIGNAL_FWD,
+			ForwardingThreadIdleBlockedSignals,
+			NumForwardingThreadIdleBlockedSignals,
+			SignalsToUnblockDuringHandling,
+			NumSignalsToUnblockDuringHandling);
 		HookTargetSignals();
 	}
 
 	static void Release()
 	{
-		RestorePreviousTargetSignalHandlers();
+		RestorePreviousTargetSignalHandlersOnce();
 		FSignalHandler<FFatalSignalHandler>::Release();
 	}
 
 	static bool IsInFatalSignalHandler()
 	{
-		return FPlatformAtomics::AtomicRead(&handling_fatal_signal) > 0;
+		return handling_fatal_signal.load() > 0;
 	}
 
 protected:
 
-	static void EnterFatalCrash()
+	/**
+	 * Claims ownership of fatal-signal handling.
+	 *
+	 * @return true for the first fatal signal, or false when another fatal signal
+	 * is already being handled.
+	 */
+	static bool EnterFatalCrash()
 	{
-		// we are a fatal signal, we can only handle one at a time. So avoid allow multiple fatal signals going through
-		if (FPlatformAtomics::InterlockedIncrement(&handling_fatal_signal) != 1)
+		return handling_fatal_signal.fetch_add(1) == 0;
+	}
+
+	template <SIZE_T Length>
+	static void WriteDiagnostic(const ANSICHAR (&Message)[Length])
+	{
+		FAndroidSignalHandlerDiagnosticCallback Callback =
+			GSignalHandlerDiagnosticCallback.load(std::memory_order_acquire);
+		if (Callback != nullptr)
 		{
-			FPlatformProcess::SleepNoStats(60.0f);
-			// exit immediately, crash malloc can cause deadlocks when attempting to clean up static objects via exit().
-			_exit(1);
+			Callback(Message, static_cast<int32>(Length - 1));
 		}
 	}
 
+	[[noreturn]] static void WaitForExitOrForceExit(float WaitSeconds = 40.0f)
+		{
+		// Give the primary/OS signal handler time to terminate the process, but
+		// force an exit after a finite wait if signal delivery or handling fails.
+		FPlatformProcess::SleepNoStats(WaitSeconds);
+			_exit(1);
+		}
+
 	static void OnTargetSignal(int Signal, siginfo* Info, void* Context)
 	{
-		EnterFatalCrash();
-		FSignalHandler<FFatalSignalHandler>::ForwardSignal(Signal, Info, Context);
-		RestorePreviousTargetSignalHandlers();
+		const bool bFirstSignal = EnterFatalCrash();
+		if (!bFirstSignal)
+		{
+			if (FSignalHandler<FFatalSignalHandler>::IsForwardingThread())
+			{
+				WriteDiagnostic("[NestedHandlerFault]");
+				if (bPassNestedSignalToOS)
+				{
+					// The forwarded fatal-signal handler itself faulted, so it cannot finish the initial
+					// report. Preserve this nested fault's context for Android/debuggerd.
+					PassSignalToOS(Signal, Info, Context);
+					return;
+				}
+				if (bPassSignalToOSOnTimeout)
+				{
+					// This nested handler's sa_mask blocks SIGABRT. Allow the originating
+					// thread's timeout handoff to interrupt this wait after restoring OS handlers.
+					sigset_t UnblockMask;
+					sigemptyset(&UnblockMask);
+					sigaddset(&UnblockMask, SIGABRT);
+					sigprocmask(SIG_UNBLOCK, &UnblockMask, nullptr);
+				}
+			}
+			else
+			{
+				WriteDiagnostic("[ConcurrentFatalSignal]");
+			}
 
-		// re-raise the signal for the benefit of the previous handler.
+			// Otherwise park the secondary handler while the initial report continues. A timeout
+			// handoff may still interrupt this wait with SIGABRT after restoring OS handlers.
+			WaitForExitOrForceExit();
+		}
+
+		if (FSignalHandler<FFatalSignalHandler>::IsForwardingThread())
+		{
+			// SIGABRT is deliberately allowed while this thread is idle so timeout
+			// delivery cannot race its return to the wait loop. Any initial target
+			// signal received here cannot be forwarded back to this same thread.
+			// Do not attempt engine handling from this unexpected state.
+			if (bPassSignalToOS)
+			{
+				WriteDiagnostic("[UnexpectedForwardingThreadSignal]");
+				PassSignalToOS(Signal, Info, Context);
+				return;
+			}
+			// Preserve the original outcome, which timed out and exited successfully.
+			exit(0);
+		}
+
+		const EForwardSignalResult ForwardResult = FSignalHandler<FFatalSignalHandler>::ForwardSignal(
+			Signal,
+			Info,
+			Context,
+			false);
+
+		// The forwarding thread has timed out while handling (likely a deadlock).
+		if (ForwardResult == EForwardSignalResult::TimedOut)
+		{
+			WriteDiagnostic("[ForwardingHandlerTimeout]");
+			if (bPassSignalToOSOnTimeout)
+			{
+				// Signal the forwarding thread to abort to provide visibility on the signal thread's activity.
+				// We must keep this original signal frame alive because that thread may still
+				// be reading its borrowed Info and Context pointers.
+				RestorePreviousTargetSignalHandlersOnce();
+				if (!FSignalHandler<FFatalSignalHandler>::SendSignalToForwardingThread(SIGABRT))
+				{
+					WriteDiagnostic("[ForwardingHandlerAbortFailed]");
+					_exit(1);
+				}
+				WaitForExitOrForceExit();
+			}
+			else
+			{
+				// Preserve the original timeout behavior.
+				exit(0);
+			}
+		}
+		else if (ForwardResult == EForwardSignalResult::Completed && bPassSignalToOS)
+		{
+			PassSignalToOS(Signal, Info, Context);
+		}
+		else
+		{
+			if (ForwardResult == EForwardSignalResult::SendFailed)
+			{
+				WriteDiagnostic("[ForwardSignalSendFailed]");
+			}
+			// Preserve the original behavior after completed handling or a send failure.
+			RestorePreviousTargetSignalHandlersOnce();
 		raise(Signal);
+	}
+	}
+
+
+	static void PassSignalToOS(int Signal, siginfo* Info, void* Context)
+	{
+		RestorePreviousTargetSignalHandlersOnce();
+
+		if (UE::Android::Signals::ShouldRefaultSignal(Signal, Info))
+		{
+			// Return to the faulting instruction. It will fault again and the kernel will
+			// deliver equivalent siginfo/ucontext to the restored Android handler.
+			return;
+		}
+
+		// This signal cannot be reproduced by returning to the interrupted
+		// instruction. Re-deliver it through the kernel so the restored handler's
+		// mask, flags, alternate stack, and signal trampoline are all honored.
+		// The OS context will identify this handoff rather than the original event;
+		// the engine report above retains the original Info and Context.
+		sigset_t UnblockMask;
+		sigemptyset(&UnblockMask);
+		sigaddset(&UnblockMask, Signal);
+		sigprocmask(SIG_UNBLOCK, &UnblockMask, nullptr);
+		syscall(SYS_tgkill, syscall(SYS_getpid), syscall(SYS_gettid), Signal);
+
+		// A restored handler may ignore the signal or return.
+		_exit(1);
 	}
 
 	static bool ShouldHookSignal(int32 Signal)
@@ -1509,6 +1635,21 @@ protected:
 
 	static void HandleTargetSignal(int Signal, siginfo* Info, void* Context, uint32 CrashingThreadId)
 	{
+#if !UE_BUILD_SHIPPING
+		if (GAndroidSignalHandlerTestFailure == 1)
+		{
+			// Keep the forwarding thread busy beyond the timeout so the originating
+			// thread asks Android to capture this thread with SIGABRT.
+			FPlatformProcess::SleepNoStats(GAndroidSignalTimeOut + 5.0f);
+		}
+		else if (GAndroidSignalHandlerTestFailure == 2)
+		{
+			// Exercise the nested-fault path while the originating thread retains
+			// the original siginfo and ucontext.
+			UE_FORCE_CRASH();
+		}
+#endif
+
 		if (GFatalSignalHandlerOverrideFunc)
 		{
 			GFatalSignalHandlerOverrideFunc(Signal, Info, Context, CrashingThreadId);
@@ -1546,8 +1687,10 @@ protected:
 		struct sigaction Action;
 		FMemory::Memzero(&Action, sizeof(struct sigaction));
 		Action.sa_sigaction = &OnTargetSignal;
-		// sigfillset will block all other signals whilst the signal handler is processing.
+		// Block other application signals while this handler is processing, but
+		// leave Bionic's private runtime signals deliverable.
 		sigfillset(&Action.sa_mask);
+		UE::Android::Signals::RemoveBionicReservedSignalsFromMask(Action.sa_mask);
 		Action.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
 
 		for (int32 i = 0; i < NumTargetSignals; ++i)
@@ -1562,7 +1705,14 @@ protected:
 		PreviousSignalHandlersValid = true;
 	}
 
-	static void RestorePreviousTargetSignalHandlers()
+	static void RestorePreviousTargetSignalHandlersOnce()
+	{
+		ESignalHandoffState ExpectedState = ESignalHandoffState::NotStarted;
+		if (SignalHandoffState.compare_exchange_strong(
+			ExpectedState,
+			ESignalHandoffState::Restoring,
+			std::memory_order_acq_rel,
+			std::memory_order_acquire))
 	{
 		if (PreviousSignalHandlersValid)
 		{
@@ -1572,23 +1722,57 @@ protected:
 				{
 					continue;
 				}
-				int result = sigaction(TargetSignals[i], &PrevActions[i], NULL);
-				UE_CLOGF(result != 0, LogAndroid, Error, "sigaction(%d) failed to set prev action: %d, errno = %x ", i, result, errno);
+					if (sigaction(TargetSignals[i], &PrevActions[i], NULL) != 0)
+					{
+						WriteDiagnostic("[SignalHandlerRestoreFailed]");
+						// Partial restoration is not safe to hand off through; fail immediately
+						// rather than risk routing the signal back into this handler.
+						_exit(1);
+					}
 			}
 			PreviousSignalHandlersValid = false;
 		}
+			SignalHandoffState.store(ESignalHandoffState::Restored, std::memory_order_release);
+		}
+		else if (ExpectedState == ESignalHandoffState::Restoring)
+		{
+			WriteDiagnostic("[HandlerRestoreContention]");
+			// Another fatal handoff owns restoration. Wait for its short sigaction
+			// loop to publish completion, but retain a finite limit if it becomes stuck.
+			constexpr float PollInterval = 0.01f;
+			for (float WaitTime = 0.0f; WaitTime < 40.0f; WaitTime += PollInterval)
+			{
+				if (SignalHandoffState.load(std::memory_order_acquire) == ESignalHandoffState::Restored)
+				{
+					return;
+				}
+				FPlatformProcess::SleepNoStats(PollInterval);
+			}
+			_exit(1);
+		}
 	}
 
-	static volatile sig_atomic_t handling_fatal_signal;
+	enum class ESignalHandoffState : int32
+	{
+		NotStarted,
+		Restoring,
+		Restored,
+	};
+
+	static inline std::atomic<int32> handling_fatal_signal{ 0 };
 	static struct sigaction PrevActions[NumTargetSignals];
 	static bool PreviousSignalHandlersValid;
-	static bool bReportTrapSignal;
+	static inline std::atomic<ESignalHandoffState> SignalHandoffState{ ESignalHandoffState::NotStarted };
+	static_assert(std::atomic<int32>::is_always_lock_free, "Fatal signal handling requires lock-free atomics.");
+	static_assert(std::atomic<ESignalHandoffState>::is_always_lock_free, "Signal handoff requires lock-free atomics.");
+	static inline bool bReportTrapSignal = true;
+	static inline bool bPassNestedSignalToOS = false;
+	static inline bool bPassSignalToOS = false;
+	static inline bool bPassSignalToOSOnTimeout = false;
 };
 
-volatile sig_atomic_t FFatalSignalHandler::handling_fatal_signal = 0;
 struct sigaction FFatalSignalHandler::PrevActions[NumTargetSignals];
 bool FFatalSignalHandler::PreviousSignalHandlersValid = false;
-bool FFatalSignalHandler::bReportTrapSignal = true;
 #endif// ANDROID_HAS_RTSIGNALS
 
 bool FAndroidMisc::IsInSignalHandler()
@@ -1659,6 +1843,25 @@ void FAndroidMisc::SetCrashHandler(void(*CrashHandler)(const FGenericCrashContex
 	FFatalSignalHandler::Init();
 	FThreadCallstackSignalHandler::Init();
 #endif
+}
+
+void FAndroidMisc::SetSignalHandlerDiagnosticCallback(FAndroidSignalHandlerDiagnosticCallback Callback)
+{
+	if (!ensureMsgf(Callback != nullptr, TEXT("The signal-handler diagnostic callback cannot be null.")) ||
+		!ensureMsgf(!GSignalHandlerDiagnosticRegistrationClosed.load(std::memory_order_acquire),
+			TEXT("The signal-handler diagnostic callback must be set before fatal signal handlers are installed.")))
+	{
+		return;
+	}
+
+	FAndroidSignalHandlerDiagnosticCallback ExpectedCallback = nullptr;
+	ensureMsgf(
+		GSignalHandlerDiagnosticCallback.compare_exchange_strong(
+			ExpectedCallback,
+			Callback,
+			std::memory_order_release,
+			std::memory_order_relaxed),
+		TEXT("The signal-handler diagnostic callback may only be set once."));
 }
 
 bool FAndroidMisc::GetUseVirtualJoysticks()

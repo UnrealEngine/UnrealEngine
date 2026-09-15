@@ -13,6 +13,8 @@
 template <typename FuncType>
 class TFunction;
 
+using FAndroidSignalHandlerDiagnosticCallback = void (*)(const ANSICHAR*, int32);
+
 
 #define PLATFORM_BREAK()	raise(SIGTRAP)
 
@@ -133,6 +135,14 @@ public:
 	static CORE_API bool SupportsLocalCaching();
 	static CORE_API void CreateGuid(struct FGuid& Result);
 	static CORE_API void SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context));
+
+	/**
+	 * Sets an optional sink for fixed diagnostic messages emitted from fatal signal handling.
+	 * The callback is invoked from signal context and must be async-signal-safe. 
+	 * This can only be called once, with a non-null process-lifetime function, before fatal signal
+	 * handlers are installed. On startup you must serialize registration with handler installation.
+	 */
+	static CORE_API void SetSignalHandlerDiagnosticCallback(FAndroidSignalHandlerDiagnosticCallback Callback);
 	// NOTE: THIS FUNCTION IS DEFINED IN ANDROIDOPENGL.CPP
 	static CORE_API void GetValidTargetPlatforms(class TArray<class FString>& TargetPlatformNames);
 	static CORE_API bool GetUseVirtualJoysticks();
