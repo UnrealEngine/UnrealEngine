@@ -21,6 +21,7 @@ class FTabManager;
 class IToolkitHost;
 class SWorkspaceTabWrapper;
 class IStructureDetailsView;
+struct FPropertyBindingPathSegment;
 
 namespace UE::Workspace
 {
@@ -154,7 +155,7 @@ private:
 	}
 
 	void ScrollDetailsToProperty(const FPropertyPath& InPropertyPath);
-	static bool FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSharedRef<IDetailTreeNode>> InTreeNodes, TConstArrayView<FName> InPropertyPath, TSharedPtr<FPropertyPath>& OutPropertyPath, TSharedPtr<IDetailTreeNode>& OutTreeNode);
+	static bool FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSharedRef<IDetailTreeNode>> InTreeNodes, TConstArrayView<FPropertyBindingPathSegment> InSegments, TSharedPtr<FPropertyPath>& OutPropertyPath, TSharedPtr<IDetailTreeNode>& OutTreeNode);
 
 	void RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const;
 
