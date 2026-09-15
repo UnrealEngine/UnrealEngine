@@ -78,7 +78,14 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	Set("Layer.DisabledLayerIcon", new IMAGE_BRUSH("Icons/SourceControlOff_16x", Icon16x16));
 	Set("Layer.NoPreviewLayerIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/hidden", Icon16x16));
 
-	Set("Layer.ExpandAdvancedSettingsIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/caret-right", Icon16x16, FStyleColors::Foreground));
+	Set("Layer.ExpandAdvancedSettingsIcon", [&]() -> FSlateVectorImageBrush*
+	{
+		FSlateVectorImageBrush* CaretLeft = new CORE_IMAGE_BRUSH_SVG("Starship/Common/caret-right", Icon16x16, FStyleColors::Foreground);
+		// Mirrored version of expansion caret (as its left aligned in the UI)
+		CaretLeft->Mirroring = ESlateBrushMirrorType::Horizontal;
+
+		return CaretLeft;
+	}());
 	Set("Layer.CloseAdvancedSettingsIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/caret-down", Icon16x16, FStyleColors::Foreground));
 
 	Set("Layer.AddLayerIcon", new IMAGE_BRUSH("Icons/icon_levels_addlayer_16x", Icon16x16));
@@ -93,8 +100,10 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	}
 	
 	Set("Layer.LODThreshold", new IMAGE_BRUSH("DynamicMaterial/Icons/EditorIcons/MaskToggle_16x", Icon16x16));
-	
-	Set("Layer.CacheOnlyBackground", new IMAGE_BRUSH("/Graph/GraphPanel_StripesBackground", Icon64x64, FLinearColor(0.12f, 0.12f, 0.12f, 0.3f), ESlateBrushTileType::Both ));
+		
+	// Create a custom brush with radius to match 'Layer.AddLayerBackground'
+	Set("Layer.CacheOnlyBackground", new FSlateRoundedBoxBrush(FName(*RootToContentDir("/Graph/GraphPanel_StripesBackground", TEXT(".png"))), FLinearColor(0.12f, 0.12f, 0.12f, 0.3f), 10.0f, FLinearColor::Transparent, 0.0f, FVector2D(64.0f, 64.0f), ESlateBrushTileType::Both));
+
 	Set("Layer.AddLayerBackground", new BORDER_BRUSH("/Icons/UMG/ToggleOutlines",  FMargin(4.0f/16.0f), FLinearColor::White));
 	
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
