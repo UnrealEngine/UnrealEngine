@@ -2,11 +2,6 @@
 
 #include "GpuTimingTrack.h"
 
-#include "Fonts/FontMeasure.h"
-
-// TraceInsightsCore
-#include "InsightsCore/Common/PaintUtils.h"
-
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
@@ -90,52 +85,7 @@ void FGpuQueueWorkTimingTrack::PostDraw(const ITimingTrackDrawContext& Context) 
 			LocalLocation = GetLocation();
 		}
 
-		const FTimingTrackViewport& Viewport = Context.GetViewport();
-		switch (LocalLocation)
-		{
-			case ETimingTrackLocation::Scrollable:
-			{
-				const float TopY = Viewport.GetPosY() + Viewport.GetTopOffset();
-				if (LineY1 < TopY)
-				{
-					LineY1 = TopY;
-				}
-				const float BottomY = Viewport.GetPosY() + Viewport.GetHeight() - Viewport.GetBottomOffset();
-				if (LineY2 > BottomY)
-				{
-					LineY2 = BottomY;
-				}
-				break;
-			}
-			case ETimingTrackLocation::TopDocked:
-			{
-				const float TopY = Viewport.GetPosY();
-				if (LineY1 < TopY)
-				{
-					LineY1 = TopY;
-				}
-				const float BottomY = Viewport.GetPosY() + Viewport.GetTopOffset();
-				if (LineY2 > BottomY)
-				{
-					LineY2 = BottomY;
-				}
-				break;
-			}
-			case ETimingTrackLocation::BottomDocked:
-			{
-				const float TopY = Viewport.GetPosY() + Viewport.GetHeight() - Viewport.GetBottomOffset();
-				if (LineY1 < TopY)
-				{
-					LineY1 = TopY;
-				}
-				const float BottomY = Viewport.GetPosY() + Viewport.GetHeight();
-				if (LineY2 > BottomY)
-				{
-					LineY2 = BottomY;
-				}
-				break;
-			}
-		}
+		ClampTrackExtentToViewport(Context.GetViewport(), LocalLocation, LineY1, LineY2);
 
 		const float LineH = LineY2 - LineY1;
 		if (LineH > 0.0f)
@@ -150,164 +100,15 @@ void FGpuQueueWorkTimingTrack::PostDraw(const ITimingTrackDrawContext& Context) 
 // FGpuFencesTrackBuilder
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FGpuFencesTrackBuilder::FGpuFencesTrackBuilder(FGpuFencesTimingTrack& InTrack, const FTimingTrackViewport& InViewport, float InFontScale)
-	: Track(InTrack)
-	, Viewport(InViewport)
-	, FontMeasureService(FSlateApplication::Get().GetRenderer()->GetFontMeasureService())
-	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-	, FontScale(InFontScale)
-{
-	Track.ResetCache();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 void FGpuFencesTrackBuilder::AddFence(double Timestamp, TraceServices::EGpuFenceType Type, const TCHAR* Text)
 {
-	float X = Viewport.TimeToSlateUnitsRounded(Timestamp);
+	constexpr FLinearColor SignalFenceColor = MakeTimePointColor(0x3A9C7bFF); // Light Blue
+	constexpr FLinearColor WaitFenceColor = MakeTimePointColor(0xFFDC1AFF); // Yellow
 
-	AddTimeMarker(X, Type, Text);
-}
+	AddTimePoint(Timestamp, Type == TraceServices::EGpuFenceType::SignalFence ? SignalFenceColor : WaitFenceColor);
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FGpuFencesTrackBuilder::Flush()
-{
-	if (LastMessage.IsEmpty())
-	{
-		return;
-	}
-
-	Flush(Viewport.GetWidth() - LastX2);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FGpuFencesTrackBuilder::Flush(float AvailableTextW)
-{
-	if (LastMessage.IsEmpty())
-	{
-		return;
-	}
-
-	auto ToLiniarColorNoAlpha = [](uint32 Value)
-		{
-			const float R = static_cast<float>((Value & 0xFF000000) >> 24) / 255.0f;
-			const float G = static_cast<float>((Value & 0x00FF0000) >> 16) / 255.0f;
-			const float B = static_cast<float>((Value & 0x0000FF00) >> 8) / 255.0f;
-			return FLinearColor(R, G, B);
-		};
-
-	constexpr FLinearColor SignalFenceColor = ToLiniarColorNoAlpha(0x3A9C7bFF); // Light Blue
-	constexpr FLinearColor WaitFenceColor = ToLiniarColorNoAlpha(0xFFDC1AFF); // Yellow
-
-	const FLinearColor Color = LastType == TraceServices::EGpuFenceType::SignalFence ? SignalFenceColor : WaitFenceColor;
-
-	bool bAddNewBox = true;
-	if (Track.TimeMarkerBoxes.Num() > 0)
-	{
-		FGpuFenceTimeMarkerBoxInfo& PrevBox = Track.TimeMarkerBoxes.Last();
-		if (PrevBox.X + PrevBox.W == LastX1 &&
-			PrevBox.Color.R == Color.R &&
-			PrevBox.Color.G == Color.G &&
-			PrevBox.Color.B == Color.B)
-		{
-			// Extend previous box instead.
-			PrevBox.W += LastX2 - LastX1;
-			bAddNewBox = false;
-		}
-	}
-
-	if (bAddNewBox)
-	{
-		// Add new Box info to cache.
-		FGpuFenceTimeMarkerBoxInfo& Box = Track.TimeMarkerBoxes.AddDefaulted_GetRef();
-		Box.X = LastX1;
-		Box.W = LastX2 - LastX1;
-		Box.Color = Color;
-		Box.Color.A = 0.25f;
-	}
-
-	if (AvailableTextW > 6.0f)
-	{
-		const int32 HorizontalOffset = FMath::RoundToInt((AvailableTextW - 2.0f) * FontScale);
-		const int32 LastWholeCharacterIndexCategory = FontMeasureService->FindLastWholeCharacterIndexBeforeOffset(LastMessage, Font, HorizontalOffset, FontScale);
-
-		if (LastWholeCharacterIndexCategory >= 0)
-		{
-			// Add new Text info to cache.
-			FGpuFenceTextInfo& TextInfo = Track.TimeMarkerTexts.AddDefaulted_GetRef();
-			TextInfo.X = LastX2 + 2.0f;
-			TextInfo.Color = Color;
-			if (LastWholeCharacterIndexCategory >= 0)
-			{
-				TextInfo.Text.AppendChars(*LastMessage, LastWholeCharacterIndexCategory + 1);
-			}
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FGpuFencesTrackBuilder::AddTimeMarker(const float X, TraceServices::EGpuFenceType Type, const TCHAR* Message)
-{
-	const float W = X - LastX2;
-	constexpr float BoxWidth = 1.0f;
-
-	if (W > 0.0f) // There is at least 1px from previous box?
-	{
-		// Flush previous marker (if any).
-		Flush(W);
-
-		// Begin new marker info.
-		LastX1 = X;
-		LastX2 = X + BoxWidth;
-	}
-	else if (W == 0.0f) // Adjacent to previous box?
-	{
-		// Same color as previous marker?
-		if (Type == LastType)
-		{
-			// Extend previous box.
-			LastX2++;
-		}
-		else
-		{
-			// Flush previous marker (if any).
-			Flush(0.0f);
-
-			// Begin new box.
-			LastX1 = X;
-			LastX2 = X + BoxWidth;
-		}
-	}
-	else // Overlaps previous box?
-	{
-		// Same color as previous marker?
-		if (Type == LastType)
-		{
-			// Keep previous box.
-		}
-		else
-		{
-			// Shrink previous box.
-			LastX2--;
-
-			if (LastX2 > LastX1)
-			{
-				// Flush previous marker (if any).
-				Flush(0.0f);
-			}
-
-			// Begin new box.
-			LastX1 = X;
-			LastX2 = X + BoxWidth;
-		}
-	}
-
-	// Save marker.
-	LastType = Type;
-	LastMessage = Message;
+	// Assigned after AddTimePoint: the flush that call may trigger labels the previous fence's box.
+	PendingText = Text;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -315,23 +116,16 @@ void FGpuFencesTrackBuilder::AddTimeMarker(const float X, TraceServices::EGpuFen
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FGpuFencesTimingTrack::FGpuFencesTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InQueueId)
-	: FThreadTimingTrackImpl(InSharedState, InName, nullptr, 0, InQueueId)
-	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
-	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+	: FTimePointsTrack(InSharedState, InName, 0, InQueueId)
 {
 }
 
-void FGpuFencesTimingTrack::Reset()
+bool FGpuFencesTimingTrack::AreLinesExtended(const FTimingTrackViewport& Viewport) const
 {
-	FThreadTimingTrackImpl::Reset();
-
-	ResetCache();
-}
-
-void FGpuFencesTimingTrack::ResetCache()
-{
-	TimeMarkerBoxes.Empty();
-	TimeMarkerTexts.Empty();
+	constexpr double MaxViewportSizeForExtendedLines = 3.0;
+	return GetSharedState().AreGpuFencesTracksVisible() &&
+		GetSharedState().AreGpuFencesExtendedLinesVisible() &&
+		Viewport.GetDuration() < MaxViewportSizeForExtendedLines;
 }
 
 void FGpuFencesTimingTrack::PreUpdate(const ITimingTrackUpdateContext& Context)
@@ -378,132 +172,10 @@ void FGpuFencesTimingTrack::PreUpdate(const ITimingTrackUpdateContext& Context)
 			}
 		}
 
-		SetNumLanes(TimeMarkerBoxes.Num() ? 1 : 0);
+		SetNumLanes(Boxes.Num() ? 1 : 0);
 	}
 
 	UpdateTrackHeight(Context);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FGpuFencesTimingTrack::Draw(const ITimingTrackDrawContext& Context) const
-{
-	//////////////////////////////////////////////////
-	// Draw texts (strings are already truncated).
-	FDrawContext& DrawContext = Context.GetDrawContext();
-	const FTimingTrackViewport& Viewport = Context.GetViewport();
-
-	const FTimingViewDrawHelper& Helper = *static_cast<const FTimingViewDrawHelper*>(&Context.GetHelper());
-	const FTimingViewLayout& Layout = Viewport.GetLayout();
-	const int32 EventTextLayerId = Helper.GetTextLayerId();
-	const float TextY = GetPosY() - (FTimingViewLayout::NormalLayoutEventH - Layout.EventH) / 2.0f + 3.0f;
-
-	const int32 NumTexts = TimeMarkerTexts.Num();
-
-	constexpr float TextMinEventH = 7.0f;
-	if (Layout.EventH > TextMinEventH)
-	{
-		float TextOpacity = 1.0f;
-		if (Layout.EventH < FTimingViewLayout::NormalLayoutEventH)
-		{
-			TextOpacity *= (Layout.EventH - TextMinEventH + 1.0f) / (FTimingViewLayout::NormalLayoutEventH - TextMinEventH + 1.0f);
-		}
-		for (int32 TextIndex = 0; TextIndex < NumTexts; TextIndex++)
-		{
-			const FGpuFenceTextInfo& TextInfo = TimeMarkerTexts[TextIndex];
-
-			if (TextInfo.Text.Len() > 0)
-			{
-				DrawContext.DrawText(EventTextLayerId, TextInfo.X, TextY, TextInfo.Text, Font, TextInfo.Color.CopyWithNewOpacity(TextInfo.Color.A * TextOpacity));
-			}
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FGpuFencesTimingTrack::PostDraw(const ITimingTrackDrawContext& Context) const
-{
-	FDrawContext& DrawContext = Context.GetDrawContext();
-	const FTimingTrackViewport& Viewport = Context.GetViewport();
-
-	//////////////////////////////////////////////////
-	// Draw vertical lines.
-	// Multiple adjacent vertical lines with same color are merged into a single box.
-
-	DrawContext.LayerId++;
-
-	constexpr double MaxViewportSizeForExtendedLines = 3.0;
-	const bool bExtentFenceLines = GetSharedState().AreGpuFencesExtendedLinesVisible() && Viewport.GetDuration() < MaxViewportSizeForExtendedLines;
-	const bool bFenceTracks = GetSharedState().AreGpuFencesTracksVisible();
-
-	float BoxY1 = GetPosY();
-	float BoxY2 = GetPosY() + GetHeight();
-	ETimingTrackLocation LocalLocation = GetLocation();
-
-	auto ParentTrackShared = GetParentTrack().Pin();
-	if (bFenceTracks && bExtentFenceLines && ParentTrack.IsValid())
-	{
-		// Substract the size of the child tracks above this track.
-		float TopY = GetPosY() - ParentTrackShared->GetPosY();
-		BoxY2 = GetPosY() + ParentTrackShared->GetHeight() - TopY;
-		LocalLocation = ParentTrackShared->GetLocation();
-	}
-
-	switch (LocalLocation)
-	{
-	case ETimingTrackLocation::Scrollable:
-	{
-		const float TopY = Viewport.GetPosY() + Viewport.GetTopOffset();
-		if (BoxY1 < TopY)
-		{
-			BoxY1 = TopY;
-		}
-		const float BottomY = Viewport.GetPosY() + Viewport.GetHeight() - Viewport.GetBottomOffset();
-		if (BoxY2 > BottomY)
-		{
-			BoxY2 = BottomY;
-		}
-		break;
-	}
-	case ETimingTrackLocation::TopDocked:
-	{
-		const float TopY = Viewport.GetPosY();
-		if (BoxY1 < TopY)
-		{
-			BoxY1 = TopY;
-		}
-		const float BottomY = Viewport.GetPosY() + Viewport.GetTopOffset();
-		if (BoxY2 > BottomY)
-		{
-			BoxY2 = BottomY;
-		}
-		break;
-	}
-	case ETimingTrackLocation::BottomDocked:
-	{
-		const float TopY = Viewport.GetPosY() + Viewport.GetHeight() - Viewport.GetBottomOffset();
-		if (BoxY1 < TopY)
-		{
-			BoxY1 = TopY;
-		}
-		const float BottomY = Viewport.GetPosY() + Viewport.GetHeight();
-		if (BoxY2 > BottomY)
-		{
-			BoxY2 = BottomY;
-		}
-		break;
-	}
-	}
-
-	float BoxH = BoxY2 - BoxY1;
-	const int32 NumBoxes = TimeMarkerBoxes.Num();
-	for (int32 BoxIndex = 0; BoxIndex < NumBoxes; BoxIndex++)
-	{
-		const FGpuFenceTimeMarkerBoxInfo& Box = TimeMarkerBoxes[BoxIndex];
-		DrawContext.DrawBox(Box.X, BoxY1, Box.W, BoxH, WhiteBrush, Box.Color);
-	}
-	DrawContext.LayerId++;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

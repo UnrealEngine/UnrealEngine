@@ -6,8 +6,7 @@
 
 // TraceInsights
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrackPrivate.h"
-
-class FSlateFontMeasure;
+#include "Insights/TimingProfiler/Tracks/TimePointsTrack.h"
 
 namespace UE::Insights::TimingProfiler
 {
@@ -67,88 +66,40 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FGpuFenceTimeMarkerBoxInfo
+class FGpuFencesTimingTrack : public FTimePointsTrack
 {
-	float X;
-	float W;
-	FLinearColor Color;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FGpuFenceTextInfo
-{
-	float X;
-	FLinearColor Color;
-	FString Text;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FGpuFencesTimingTrack : public FThreadTimingTrackImpl
-{
-	friend class FGpuFencesTrackBuilder;
-	INSIGHTS_DECLARE_RTTI(FGpuFencesTimingTrack, FThreadTimingTrackImpl)
+	INSIGHTS_DECLARE_RTTI(FGpuFencesTimingTrack, FTimePointsTrack)
 
 public:
 	explicit FGpuFencesTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InQueueId);
 
 	uint32 GetQueueId() const { return GetThreadId(); }
 
-	virtual void Reset() override;
 	virtual void PreUpdate(const ITimingTrackUpdateContext& Context) override;
 
-	virtual void Draw(const ITimingTrackDrawContext& Context) const override;
-	virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
-	virtual void BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override {};
-	virtual void BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override {}
-	virtual const TSharedPtr<const ITimingEvent> GetEvent(float InPosX, float InPosY, const FTimingTrackViewport& Viewport) const override { return nullptr; };
-
-private:
-	void ResetCache();
-
-private:
-	TArray<FGpuFenceTimeMarkerBoxInfo> TimeMarkerBoxes;
-	TArray<FGpuFenceTextInfo> TimeMarkerTexts;
-
-	const FSlateBrush* WhiteBrush;
-	const FSlateFontInfo Font;
+protected:
+	virtual bool AreLinesExtended(const FTimingTrackViewport& Viewport) const override;
+	virtual float GetLinesOpacity(bool bExtended) const override { return 0.25f; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FGpuFencesTrackBuilder
+class FGpuFencesTrackBuilder : public FTimePointsTrackBuilder
 {
 public:
-	explicit FGpuFencesTrackBuilder(FGpuFencesTimingTrack& InTrack, const FTimingTrackViewport& InViewport, float InFontScale);
+	explicit FGpuFencesTrackBuilder(FGpuFencesTimingTrack& InTrack, const FTimingTrackViewport& InViewport, float InFontScale)
+		: FTimePointsTrackBuilder(InTrack, InViewport, InFontScale)
+	{
+	}
 
-	/**
-	 * Non-copyable
-	 */
-	FGpuFencesTrackBuilder(const FGpuFencesTrackBuilder&) = delete;
-	FGpuFencesTrackBuilder& operator=(const FGpuFencesTrackBuilder&) = delete;
-
-	const FTimingTrackViewport& GetViewport() { return Viewport; }
-
+	/** Adds a vertical line for a fence. The fence value labels the gap that follows the line. */
 	void AddFence(double Timestamp, TraceServices::EGpuFenceType Type, const TCHAR* Text);
-	void Flush();
+
+protected:
+	virtual FString MakeLabel(double NextPointTime) const override { return PendingText; }
 
 private:
-	void Flush(float AvailableTextW);
-	void AddTimeMarker(const float X, TraceServices::EGpuFenceType Type, const TCHAR* Message);
-
-private:
-	FGpuFencesTimingTrack& Track;
-	const FTimingTrackViewport& Viewport;
-
-	const TSharedRef<FSlateFontMeasure> FontMeasureService;
-	const FSlateFontInfo Font;
-	float FontScale;
-
-	float LastX1;
-	float LastX2;
-	TraceServices::EGpuFenceType LastType;
-	FString LastMessage;
+	FString PendingText;
 };
 
 } // namespace UE::Insights::TimingProfiler

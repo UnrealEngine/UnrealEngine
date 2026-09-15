@@ -156,6 +156,8 @@ private:
 		RegisterToggleOptions(Option_ShowGpuFencesExtendedLines, true);
 
 		RegisterToggleOptions(Option_ShowAllVerseTracks, true);
+		RegisterToggleOptions(Option_ShowVerseSamplePointsTrack, false);
+		RegisterToggleOptions(Option_ShowVerseSamplePointsExtendedLines, true);
 
 		RegisterToggleOptions(Option_ShowAllCpuTracks, true);
 
@@ -186,6 +188,10 @@ public:
 
 	/** Toggle all or no Verse Tracks in the Timing View. */
 	static constexpr const TCHAR* Option_ShowAllVerseTracks = TEXT("ShowAllVerseTracks");
+	/** Visibility of the Verse Sample Points child track. */
+	static constexpr const TCHAR* Option_ShowVerseSamplePointsTrack = TEXT("ShowVerseSamplePointsTrack");
+	/** Extended vertical lines at the location of each Verse sample point. */
+	static constexpr const TCHAR* Option_ShowVerseSamplePointsExtendedLines = TEXT("ShowVerseSamplePointsExtendedLines");
 
 	/** Toggle all or no CPU Tracks in the Timing View. */
 	static constexpr const TCHAR* Option_ShowAllCpuTracks = TEXT("ShowAllCpuTracks");

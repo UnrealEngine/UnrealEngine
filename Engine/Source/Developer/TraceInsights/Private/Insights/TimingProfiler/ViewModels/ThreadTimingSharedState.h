@@ -28,6 +28,7 @@ class FCpuStackSampleTimingTrack;
 class FGpuTimingTrack;
 class FGpuQueueTimingTrack;
 class FGpuQueueWorkTimingTrack;
+class FVerseSamplePointsTimingTrack;
 class FVerseTimingTrack;
 class STimingView;
 
@@ -200,6 +201,13 @@ public:
 	void HideAllVerseTracks() { SetAllVerseTracksToggle(false); }
 	void ShowHideAllVerseTracks() { SetAllVerseTracksToggle(!IsAllVerseTracksToggleOn()); }
 
+	bool AreVerseSamplePointsAvailable() const;
+
+	bool IsVerseSamplePointsTrackVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowVerseSamplePointsTrack); }
+	void SetVerseSamplePointsTrackVisibility(bool bOnOff);
+
+	bool AreVerseSamplePointsExtendedLinesVisible() const { return TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowVerseSamplePointsExtendedLines); }
+
 	//////////////////////////////////////////////////
 	// CPU
 
@@ -291,6 +299,20 @@ private:
 
 	void AddGpuFencesChildTracks();
 	void RemoveGpuFencesChildTracks();
+
+	//////////////////////////////////////////////////
+	// Verse Sampling
+
+	void Command_ShowVerseSamplePointsTrack_Execute() { SetVerseSamplePointsTrackVisibility(!IsVerseSamplePointsTrackVisible()); }
+	bool Command_ShowVerseSamplePointsTrack_CanExecute() { return AreVerseSamplePointsAvailable(); }
+	bool Command_ShowVerseSamplePointsTrack_IsChecked() { return IsVerseSamplePointsTrackVisible(); }
+
+	void Command_ShowVerseSamplePointsExtendedLines_Execute() { ToggleOptionState(FTimingViewSettings::Option_ShowVerseSamplePointsExtendedLines); }
+	bool Command_ShowVerseSamplePointsExtendedLines_CanExecute() { return AreVerseSamplePointsAvailable() && IsVerseSamplePointsTrackVisible(); }
+	bool Command_ShowVerseSamplePointsExtendedLines_IsChecked() { return AreVerseSamplePointsExtendedLinesVisible(); }
+
+	void AddVerseSamplePointsChildTrack();
+	void RemoveVerseSamplePointsChildTrack();
 
 	//////////////////////////////////////////////////
 

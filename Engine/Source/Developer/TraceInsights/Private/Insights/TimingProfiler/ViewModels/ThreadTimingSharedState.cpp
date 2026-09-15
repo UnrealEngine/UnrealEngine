@@ -73,6 +73,12 @@ public:
 	/** Toggles visibility for all Verse tracks at once. */
 	TSharedPtr<FUICommandInfo> ShowHideAllVerseTracks;
 
+	/** Shows/hides the Verse sample points child track. */
+	TSharedPtr<FUICommandInfo> Command_ShowVerseSamplePointsTrack;
+
+	/** Shows/hides the extended vertical lines at the location of Verse sample points. */
+	TSharedPtr<FUICommandInfo> Command_ShowVerseSamplePointsExtendedLines;
+
 	/** Toggles visibility for all CPU thread tracks at once. */
 	TSharedPtr<FUICommandInfo> ShowHideAllCpuTracks;
 
@@ -150,6 +156,18 @@ void FThreadTimingViewCommands::RegisterCommands()
 		"Shows/hides the Verse Sampling track.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord(EKeys::V, EModifierKey::Shift));
+
+	UI_COMMAND(Command_ShowVerseSamplePointsTrack,
+		"Show Verse Sample Points Track",
+		"Shows/hides the Verse Sample Points header track, marking the time point of each sample taken by the Verse sampling profiler.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
+
+	UI_COMMAND(Command_ShowVerseSamplePointsExtendedLines,
+		"Show Verse Sample Points Extended Lines",
+		"Shows/hides the extended vertical lines at the location of Verse sample points.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 
 	UI_COMMAND(ShowHideAllCpuTracks,
 		"CPU Thread Tracks",
@@ -374,6 +392,7 @@ void FThreadTimingSharedState::ResetToDefaultValues()
 	// Update (create or remove) the Work/Fences child tracks based on the default visibility.
 	SetGpuWorkTracksVisibility(AreGpuWorkTracksVisible());
 	SetGpuFencesTracksVisibility(AreGpuFencesTracksVisible());
+	SetVerseSamplePointsTrackVisibility(IsVerseSamplePointsTrackVisible());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -673,6 +692,11 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				const bool bShowAllVerseTracks = TimingViewSettings->IsToggleOptionEnabled(FTimingViewSettings::Option_ShowAllVerseTracks);
 				VerseSamplingTrack->SetVisibilityFlag(bShowAllVerseTracks);
 				InSession.AddScrollableTrack(VerseSamplingTrack);
+
+				if (IsVerseSamplePointsTrackVisible())
+				{
+					AddVerseSamplePointsChildTrack();
+				}
 			}
 		}
 	}
@@ -775,13 +799,15 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 			InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllCpuSamplingTracks);
 		}
 		InOutMenuBuilder.EndSection();
-
-		InOutMenuBuilder.BeginSection("VerseTracks", LOCTEXT("ContextMenu_Section_VerseTracks", "Verse Tracks"));
-		{
-			InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
-		}
-		InOutMenuBuilder.EndSection();
 	}
+
+	InOutMenuBuilder.BeginSection("VerseTracks", LOCTEXT("ContextMenu_Section_VerseTracks", "Verse Tracks"));
+	{
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().Command_ShowVerseSamplePointsTrack);
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().Command_ShowVerseSamplePointsExtendedLines);
+	}
+	InOutMenuBuilder.EndSection();
 
 	InOutMenuBuilder.BeginSection("CpuTracks", LOCTEXT("ContextMenu_Section_CpuTracks", "CPU Tracks"));
 	{
@@ -865,6 +891,18 @@ void FThreadTimingSharedState::BindCommands()
 		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllVerseTracks),
 		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::AreVerseTracksAvailable),
 		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::IsAllVerseTracksToggleOn));
+
+	CommandList->MapAction(
+		FThreadTimingViewCommands::Get().Command_ShowVerseSamplePointsTrack,
+		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowVerseSamplePointsTrack_Execute),
+		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowVerseSamplePointsTrack_CanExecute),
+		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::Command_ShowVerseSamplePointsTrack_IsChecked));
+
+	CommandList->MapAction(
+		FThreadTimingViewCommands::Get().Command_ShowVerseSamplePointsExtendedLines,
+		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowVerseSamplePointsExtendedLines_Execute),
+		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowVerseSamplePointsExtendedLines_CanExecute),
+		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::Command_ShowVerseSamplePointsExtendedLines_IsChecked));
 
 	CommandList->MapAction(
 		FThreadTimingViewCommands::Get().ShowHideAllCpuTracks,
@@ -1322,6 +1360,75 @@ void FThreadTimingSharedState::RemoveGpuFencesChildTracks()
 		{
 			QueueTrack->RemoveChildTrack(FencesTrack.ToSharedRef());
 		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FThreadTimingSharedState::AreVerseSamplePointsAvailable() const
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (Session.IsValid())
+	{
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			return TimingProfilerProvider->GetVerseSamplePointCount() > 0;
+		}
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::SetVerseSamplePointsTrackVisibility(bool bOnOff)
+{
+	TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowVerseSamplePointsTrack, bOnOff);
+
+	if (bOnOff)
+	{
+		AddVerseSamplePointsChildTrack();
+	}
+	else
+	{
+		RemoveVerseSamplePointsChildTrack();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::AddVerseSamplePointsChildTrack()
+{
+	if (!VerseSamplingTrack.IsValid())
+	{
+		return;
+	}
+
+	if (!VerseSamplingTrack->FindChildTrackOfType<FVerseSamplePointsTimingTrack>())
+	{
+		const FString SamplePointsTrackName(TEXT("Verse Sampling - Sample Points"));
+		TSharedRef<FVerseSamplePointsTimingTrack> SamplePointsTrack =
+			MakeShared<FVerseSamplePointsTimingTrack>(*this, SamplePointsTrackName, VerseSamplingTrack->GetTimelineIndex());
+		SamplePointsTrack->SetLocation(VerseSamplingTrack->GetLocation());
+		VerseSamplingTrack->AddChildTrack(SamplePointsTrack, 0);
+		SamplePointsTrack->SetParentTrack(VerseSamplingTrack);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::RemoveVerseSamplePointsChildTrack()
+{
+	if (!VerseSamplingTrack.IsValid())
+	{
+		return;
+	}
+
+	if (TSharedPtr<FVerseSamplePointsTimingTrack> SamplePointsTrack = VerseSamplingTrack->FindChildTrackOfType<FVerseSamplePointsTimingTrack>())
+	{
+		VerseSamplingTrack->RemoveChildTrack(SamplePointsTrack.ToSharedRef());
 	}
 }
 

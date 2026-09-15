@@ -297,6 +297,18 @@ struct FGpuQueueInfo
 	}
 };
 
+enum class EVerseSampleType : uint8
+{
+	Bytecode,
+	Native,
+};
+
+struct FVerseSamplePoint
+{
+	double Time = 0.0;
+	EVerseSampleType Type = EVerseSampleType::Bytecode;
+};
+
 enum class EEnumerateResult
 {
 	Continue,
@@ -312,6 +324,7 @@ public:
 	typedef TFunctionRef<EEnumerateResult(const FGpuWaitFence&)> EnumerateGpuWaitFencesCallback;
 	typedef TFunctionRef<EEnumerateResult(const FGpuFenceWrapper&)> EnumerateGpuFencesCallback;
 	typedef TFunctionRef<EEnumerateResult(uint32 /*SignalFenceQueueId*/, const FGpuSignalFence& /*SignalFence*/, uint32 /*WaitFenceQueueId*/, const FGpuWaitFence& /*WaitFence*/)> EnumerateResolvedGpuFencesCallback;
+	typedef TFunctionRef<EEnumerateResult(const FVerseSamplePoint&)> EnumerateVerseSamplePointsCallback;
 
 	virtual ~ITimingProfilerProvider() = default;
 
@@ -393,6 +406,11 @@ public:
 	virtual bool HasVerseTiming() const { return false; }
 
 	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const { return false; }
+
+	virtual uint64 GetVerseSamplePointCount() const { return 0; }
+
+	/** Enumerates the Verse sample points in the [StartTime, EndTime] closed interval, in increasing time order. */
+	virtual void EnumerateVerseSamplePoints(double StartTime, double EndTime, EnumerateVerseSamplePointsCallback Callback) const {}
 
 	//////////////////////////////////////////////////
 	// CPU
@@ -673,6 +691,14 @@ public:
 	 * @return The object to receive the serial Verse timing events for Verse sampling.
 	 */
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetVerseEditableTimeline() { return nullptr; }
+
+	/**
+	 * Adds a new Verse sample point. Sample points are expected in increasing time order; a Time
+	 * that precedes that of the previous sample point is clamped to it.
+	 *
+	 * @param SamplePoint	The sample point to add.
+	 */
+	virtual void AddVerseSamplePoint(const FVerseSamplePoint& SamplePoint) {}
 
 	//////////////////////////////////////////////////
 	// CPU

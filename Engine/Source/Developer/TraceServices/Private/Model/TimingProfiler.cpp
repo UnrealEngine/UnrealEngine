@@ -22,6 +22,7 @@ namespace TraceServices
 
 FTimingProfilerProvider::FTimingProfilerProvider(IAnalysisSession& InSession)
 	: Session(InSession)
+	, VerseSamplePoints(InSession.GetLinearAllocator(), 4096)
 {
 	for (uint32 Index = 0; Index < uint32(ETimingProfilerTimerType::Count); ++Index)
 	{
@@ -86,7 +87,8 @@ bool FTimingProfilerProvider::HasVerseTiming() const
 	Session.ReadAccessCheck();
 
 	return bHasData[uint32(ETimingProfilerTimerType::VerseSampling)] ||
-		Timelines[VerseTimelineIndex]->GetEventCount() > 0;
+		Timelines[VerseTimelineIndex]->GetEventCount() > 0 ||
+		VerseSamplePoints.Num() > 0;
 }
 
 void FTimingProfilerProvider::ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const
@@ -863,6 +865,61 @@ IEditableTimeline<FTimingProfilerEvent>* FTimingProfilerProvider::GetVerseEditab
 	Session.WriteAccessCheck();
 
 	return &Timelines[VerseTimelineIndex].Get();
+}
+
+uint64 FTimingProfilerProvider::GetVerseSamplePointCount() const
+{
+	Session.ReadAccessCheck();
+
+	return VerseSamplePoints.Num();
+}
+
+void FTimingProfilerProvider::AddVerseSamplePoint(const FVerseSamplePoint& SamplePoint)
+{
+	Session.WriteAccessCheck();
+
+	FVerseSamplePoint SamplePointToAdd = SamplePoint;
+
+	// EnumerateVerseSamplePoints binary searches by time, so the array must stay sorted.
+	if (VerseSamplePoints.Num() > 0)
+	{
+		const double LastTime = VerseSamplePoints.Last().Time;
+		if (!ensure(SamplePointToAdd.Time >= LastTime))
+		{
+			SamplePointToAdd.Time = LastTime;
+		}
+	}
+
+	VerseSamplePoints.EmplaceBack(SamplePointToAdd);
+}
+
+void FTimingProfilerProvider::EnumerateVerseSamplePoints(double StartTime, double EndTime, EnumerateVerseSamplePointsCallback Callback) const
+{
+	Session.ReadAccessCheck();
+
+	if (StartTime > EndTime || VerseSamplePoints.Num() == 0)
+	{
+		return;
+	}
+
+	uint64 StartIndex = PagedArrayAlgo::LowerBoundBy(VerseSamplePoints, StartTime, &FVerseSamplePoint::Time);
+	if (StartIndex >= VerseSamplePoints.Num())
+	{
+		return;
+	}
+
+	for (auto It = VerseSamplePoints.GetIteratorFromItem(StartIndex); It; ++It)
+	{
+		const FVerseSamplePoint& SamplePoint = *It.GetCurrentItem();
+		if (SamplePoint.Time > EndTime)
+		{
+			break;
+		}
+		if (Callback(SamplePoint) == EEnumerateResult::Stop)
+		{
+			break;
+		}
+	}
 }
 
 bool FTimingProfilerProvider::ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline &)> Callback) const

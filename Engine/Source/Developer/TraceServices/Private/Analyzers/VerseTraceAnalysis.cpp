@@ -172,6 +172,12 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 
 		{
 			FAnalysisSessionEditScope _(Session);
+
+			FVerseSamplePoint SamplePoint;
+			SamplePoint.Time = Time;
+			SamplePoint.Type = (RouteId == RouteId_BytecodeSample) ? EVerseSampleType::Bytecode : EVerseSampleType::Native;
+			TimingProfilerProvider.AddVerseSamplePoint(SamplePoint);
+
 			IEditableTimeline<FTimingProfilerEvent>* Timeline = TimingProfilerProvider.GetVerseEditableTimeline();
 			if (Timeline)
 			{

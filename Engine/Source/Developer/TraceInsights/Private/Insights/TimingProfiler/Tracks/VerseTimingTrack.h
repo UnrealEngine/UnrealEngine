@@ -6,6 +6,7 @@
 
 // TraceInsights
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrackPrivate.h"
+#include "Insights/TimingProfiler/Tracks/TimePointsTrack.h"
 
 namespace UE::Insights::TimingProfiler
 {
@@ -23,6 +24,43 @@ public:
 		: FThreadTimingTrackImpl(InSharedState, InName, nullptr, InTimelineIndex, VerseThreadId)
 	{
 	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FVerseSamplePointsTimingTrack : public FTimePointsTrack
+{
+	INSIGHTS_DECLARE_RTTI(FVerseSamplePointsTimingTrack, FTimePointsTrack)
+
+public:
+	explicit FVerseSamplePointsTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex)
+		: FTimePointsTrack(InSharedState, InName, InTimelineIndex, FVerseTimingTrack::VerseThreadId)
+	{
+	}
+
+	virtual void PreUpdate(const ITimingTrackUpdateContext& Context) override;
+
+protected:
+	virtual bool AreLinesExtended(const FTimingTrackViewport& Viewport) const override;
+	virtual float GetLinesOpacity(bool bExtended) const override { return bExtended ? 0.35f : 0.75f; }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FVerseSamplePointsTrackBuilder : public FTimePointsTrackBuilder
+{
+public:
+	explicit FVerseSamplePointsTrackBuilder(FVerseSamplePointsTimingTrack& InTrack, const FTimingTrackViewport& InViewport, float InFontScale)
+		: FTimePointsTrackBuilder(InTrack, InViewport, InFontScale)
+	{
+	}
+
+	/** Adds a vertical line for a sample point. */
+	void AddSamplePoint(double Time, TraceServices::EVerseSampleType Type);
+
+protected:
+	/** Labels the gap after a sample point with the time until the next one. */
+	virtual FString MakeLabel(double NextPointTime) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

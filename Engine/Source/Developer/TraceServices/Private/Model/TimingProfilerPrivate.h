@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include "TraceServices/Model/TimingProfiler.h"
-#include "TraceServices/Containers/SlabAllocator.h"
+#include "Common/PagedArray.h"
 #include "Model/MonotonicTimeline.h"
 #include "Model/Tables.h"
+#include "TraceServices/Containers/SlabAllocator.h"
+#include "TraceServices/Model/TimingProfiler.h"
 
 namespace TraceServices
 {
@@ -69,6 +70,8 @@ public:
 
 	virtual bool HasVerseTiming() const override;
 	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const override;
+	virtual uint64 GetVerseSamplePointCount() const override;
+	virtual void EnumerateVerseSamplePoints(double StartTime, double EndTime, EnumerateVerseSamplePointsCallback Callback) const override;
 
 	// CPU
 
@@ -131,6 +134,7 @@ public:
 	// Verse
 
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetVerseEditableTimeline() override;
+	virtual void AddVerseSamplePoint(const FVerseSamplePoint& SamplePoint) override;
 
 	// CPU
 
@@ -180,6 +184,7 @@ private:
 	// Verse
 
 	static const uint32 VerseTimelineIndex = 2;
+	TPagedArray<FVerseSamplePoint> VerseSamplePoints;
 
 	// CPU
 
