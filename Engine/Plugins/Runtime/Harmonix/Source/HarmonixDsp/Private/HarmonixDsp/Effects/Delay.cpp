@@ -170,9 +170,9 @@ namespace Harmonix::Dsp::Effects
 		Lfo.UseSettings(&LfoSettings);
 	}
 
-	void FDelay::Process(Audio::FMultichannelBufferView& InOutBuffer)
+	void FDelay::Process(TArrayView<const TArrayView<float>> InOutBuffer)
 	{
-		const int32 NumFrames = Audio::GetMultichannelBufferNumFrames(InOutBuffer);
+		const int32 NumFrames = InOutBuffer.IsEmpty() ? 0 : InOutBuffer[0].Num();
 		ActiveChannels = InOutBuffer.Num();
 		check(MaxChannels >= ActiveChannels);
 
@@ -280,7 +280,7 @@ namespace Harmonix::Dsp::Effects
 		// Scale the output
 		if (OutputGain != 1.0f)
 		{
-			Algo::ForEach(InOutBuffer, [Gain = OutputGain](TArrayView<float>& Channel)
+			Algo::ForEach(InOutBuffer, [Gain = OutputGain](const TArrayView<float>& Channel)
 			{
 				Audio::ArrayMultiplyByConstantInPlace(Channel, Gain);
 			});

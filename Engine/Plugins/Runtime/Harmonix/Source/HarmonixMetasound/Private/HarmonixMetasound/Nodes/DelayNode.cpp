@@ -2,6 +2,7 @@
 
 #include "HarmonixMetasound/Nodes/DelayNode.h"
 
+#include "MetasoundAudioBuffer.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundNodeInterface.h"
@@ -80,11 +81,9 @@ namespace HarmonixMetasound::DelayNode
 			FFloatReadRef StereoSpreadLeft;
 			FFloatReadRef StereoSpreadRight;
 
-			using FViews = TArray<TArrayView<const float>, TInlineAllocator<Constants::NumChannels>>;
-
 			/** Takes a read view of every channel. The views are only good for the block they were
 			 *  taken in, so keep the result local to the function that uses them. */
-			FViews MakeViews() const
+			Metasound::TStackAudioBufferViews<Constants::NumChannels> MakeViews() const
 			{
 				return { AudioLeft->GetView(), AudioRight->GetView() };
 			}
@@ -95,11 +94,9 @@ namespace HarmonixMetasound::DelayNode
 			FAudioBufferWriteRef AudioLeft;
 			FAudioBufferWriteRef AudioRight;
 
-			using FViews = TArray<TArrayView<float>, TInlineAllocator<Constants::NumChannels>>;
-
 			/** Takes a write view of every channel. The views are only good for the block they were
 			 *  taken in, so keep the result local to the function that uses them. */
-			FViews MakeViews() const
+			Metasound::TStackAudioBufferWriteViews<Constants::NumChannels> MakeViews() const
 			{
 				return { AudioLeft->GetOrCreateView(), AudioRight->GetOrCreateView() };
 			}
@@ -361,8 +358,8 @@ namespace HarmonixMetasound::DelayNode
 			
 			// Take the views once for the block and slice them per sub-block. They stay local to Execute
 			// because a view is only good for the block it was taken in.
-			const FInputs::FViews InputViews = Inputs.MakeViews();
-			const FOutputs::FViews OutputViews = Outputs.MakeViews();
+			const Metasound::TStackAudioBufferViews<Constants::NumChannels> InputViews = Inputs.MakeViews();
+			const Metasound::TStackAudioBufferWriteViews<Constants::NumChannels> OutputViews = Outputs.MakeViews();
 
 			const int32 NumSamplesInBlock = OutputViews[0].Num();
 
@@ -422,8 +419,8 @@ namespace HarmonixMetasound::DelayNode
 	private:
 
 		void RenderSubBlock(
-			const FInputs::FViews& InputViews,
-			const FOutputs::FViews& OutputViews,
+			TArrayView<const TArrayView<const float>> InputViews,
+			TArrayView<const TArrayView<float>> OutputViews,
 			int32 StartSample,
 			int32 NumSamples)
 		{
@@ -438,13 +435,24 @@ namespace HarmonixMetasound::DelayNode
 			}
 
 			// copy the input audio to the output, then process in place
-			OutputSubBlockViews.Reset(OutputViews.Num());
+			Metasound::TStackAudioBufferWriteViews<Constants::NumChannels> OutputSubBlockViews;
+			OutputSubBlockViews.Reserve(OutputViews.Num());
 
 			for (int32 ChannelIndex = 0; ChannelIndex < OutputViews.Num(); ++ChannelIndex)
 			{
 				const TArrayView<float> OutputSlice = OutputViews[ChannelIndex].Slice(StartSample, NumSamples);
-				const TArrayView<const float> InputSlice = InputViews[ChannelIndex].Slice(StartSample, NumSamples);
-				FMemory::Memcpy(OutputSlice.GetData(), InputSlice.GetData(), NumSamples * sizeof(float));
+				const TArrayView<const float> InputView = InputViews[ChannelIndex];
+
+				if (InputView.Num() >= StartSample + NumSamples)
+				{
+					const TArrayView<const float> InputSlice = InputView.Slice(StartSample, NumSamples);
+					FMemory::Memcpy(OutputSlice.GetData(), InputSlice.GetData(), NumSamples * sizeof(float));
+				}
+				else
+				{
+					FMemory::Memzero(OutputSlice.GetData(), NumSamples * sizeof(float));
+				}
+
 				OutputSubBlockViews.Add(OutputSlice);
 			}
 
@@ -452,9 +460,6 @@ namespace HarmonixMetasound::DelayNode
 		}
 
 		Harmonix::Dsp::Effects::FDelay Delay;
-		/** Scratch for the sub-block being rendered. Held as a member only to reuse the allocation;
-		 *  it is refilled by every RenderSubBlock call and never read outside one. */
-		Audio::FMultichannelBufferView OutputSubBlockViews;
 		float LastTempo{ -1 };
 		float LastSpeed{ -1 };
 		FInputs Inputs;

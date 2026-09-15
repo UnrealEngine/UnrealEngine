@@ -160,6 +160,10 @@ namespace Metasound
 	template<int32 MaxInlineChannels = 8>
 	using TStackAudioBufferViews = TArray<TArrayView<const float>, TInlineAllocator<MaxInlineChannels>>;
 
+	/** Inline array of write views, sized for the channel counts the audio nodes register. */
+	template<int32 MaxInlineChannels = 8>
+	using TStackAudioBufferWriteViews = TArray<TArrayView<float>, TInlineAllocator<MaxInlineChannels>>;
+
 	/** Gathers the read views of a range of audio buffer references, for the DSP routines that take a set of
 	 *  channels. Build it per Execute: views are taken fresh each block and must not be cached. */
 	template<int32 MaxInlineChannels = 8, typename RangeType>
@@ -170,6 +174,20 @@ namespace Metasound
 		for (const auto& Buffer : InBuffers)
 		{
 			Views.Add(Buffer->GetView());
+		}
+		return Views;
+	}
+
+	/** Gathers the write views of a range of audio buffer references, for the DSP routines that write a set
+	 *  of channels. Build it per Execute: views are taken fresh each block and must not be cached. */
+	template<int32 MaxInlineChannels = 8, typename RangeType>
+	TStackAudioBufferWriteViews<MaxInlineChannels> MakeAudioBufferWriteViews(const RangeType& InBuffers)
+	{
+		TStackAudioBufferWriteViews<MaxInlineChannels> Views;
+		Views.Reserve(InBuffers.Num());
+		for (const auto& Buffer : InBuffers)
+		{
+			Views.Add(Buffer->GetOrCreateView());
 		}
 		return Views;
 	}

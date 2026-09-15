@@ -21,7 +21,7 @@ namespace Harmonix::Dsp::Effects
 		UE_API void Setup(uint32 SampleRate, uint32 MaxRenderBufferSize);
 		virtual ~FDistortionV2() = default;
 
-		UE_API void Process(const TArray<TArrayView<const float>>& InBuffer, const TArray<TArrayView<float>>& OutBuffer);
+		UE_API void Process(TArrayView<const TArrayView<const float>> InBuffer, TArrayView<const TArrayView<float>> OutBuffer);
 
 		UE_API void  SetInputGainDb(float InGainDb, bool Snap = false);
 		UE_API float GetInputGainDb() const;

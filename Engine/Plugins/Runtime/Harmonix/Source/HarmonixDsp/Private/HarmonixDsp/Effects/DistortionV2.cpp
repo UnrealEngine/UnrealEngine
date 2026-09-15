@@ -357,7 +357,7 @@ namespace Harmonix::Dsp::Effects
 		}
 	}
 
-	void FDistortionV2::Process(const TArray<TArrayView<const float>>& InBuffer, const TArray<TArrayView<float>>& OutBuffer)
+	void FDistortionV2::Process(TArrayView<const TArrayView<const float>> InBuffer, TArrayView<const TArrayView<float>> OutBuffer)
 	{
 		FScopeLock Lock(&SettingsLock);
 		TLinearRamper<float>  InputGainTemp = InputGain;

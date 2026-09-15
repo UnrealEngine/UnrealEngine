@@ -80,7 +80,7 @@ namespace Harmonix::Dsp::Effects
 
 		*/
 
-		HARMONIXDSP_API void Process(Audio::FMultichannelBufferView& InOutBuffer);
+		HARMONIXDSP_API void Process(TArrayView<const TArrayView<float>> InOutBuffer);
 
 		HARMONIXDSP_API float CalculateSecsToIdle();
 
