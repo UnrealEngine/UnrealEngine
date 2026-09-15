@@ -1316,14 +1316,6 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 				SaveContext.GetTargetPlatform());
 			bIncludeInRealm = bNeedsCook;
 
-			// During initial submit leave the new behavior toggled off so that we can verify the framework does not
-			// unintentionally change behavior.
-			constexpr bool bEnableRemovingReferences = false;
-			if (!bEnableRemovingReferences)
-			{
-				bIncludeInRealm = true;
-			}
-
 			if (!bIncludeInRealm)
 			{
 				UE_LOGF(LogSavePackage, Verbose, "ReferencesOfUncooked: Package %ls is removing its reference to %ls.",
