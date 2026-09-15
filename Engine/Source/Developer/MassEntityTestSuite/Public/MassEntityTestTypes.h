@@ -12,7 +12,6 @@
 #include "AITestsCommon.h"
 #include "HAL/IConsoleManager.h"
 #include "MassLogging.h"
-#include "Mass/TestableEnsures.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Math/RandomStream.h"
@@ -95,6 +94,7 @@ namespace UE::Mass::Testing
 	/**
 	 * Counts the removal-under-lock diagnostics FMassObserverManager::OnCompositionChanged emits while alive:
 	 * the buffered regime's log line and the illegal regime's testable ensure (a warning under FInProgressTestScope) share the counted wording.
+	 * Matched on the wording alone: the ensure's log category only exists outside Shipping and Test builds.
 	 */
 	struct FObserverLockDiagnosticCounter : public FOutputDevice
 	{
@@ -114,8 +114,7 @@ namespace UE::Mass::Testing
 
 		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
 		{
-			if ((Category == LogMass.GetCategoryName() || Category == LogMassTestableEnsures.GetCategoryName())
-				&& FCString::Strstr(Message, TEXT("the remove observers will")) != nullptr)
+			if (FCString::Strstr(Message, TEXT("the remove observers will")) != nullptr)
 			{
 				++Count;
 			}
