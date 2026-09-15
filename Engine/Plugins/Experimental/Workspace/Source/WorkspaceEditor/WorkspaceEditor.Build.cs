@@ -9,8 +9,9 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Core", 
-					"UnrealEd", 
+					"Core",
+					"UnrealEd",
+					"PropertyBindingUtils",
 				});
 
 			PublicIncludePathModuleNames.AddRange(

@@ -7,6 +7,7 @@
 #include "IDetailsView.h"
 #include "IDetailTreeNode.h"
 #include "IStructureDetailsView.h"
+#include "PropertyBindingPath.h"
 #include "PropertyHandle.h"
 #include "PropertyPath.h"
 #include "TimerManager.h"
@@ -708,21 +709,29 @@ TSharedPtr<IDetailsView> FWorkspaceEditor::GetDetailsView()
 	return DetailsView;
 }
 
-bool FWorkspaceEditor::FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSharedRef<IDetailTreeNode>> InTreeNodes, TConstArrayView<FName> InPropertyPath, TSharedPtr<FPropertyPath>& OutPropertyPath, TSharedPtr<IDetailTreeNode>& OutTreeNode)
+bool FWorkspaceEditor::FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSharedRef<IDetailTreeNode>> InTreeNodes, TConstArrayView<FPropertyBindingPathSegment> InSegments, TSharedPtr<FPropertyPath>& OutPropertyPath, TSharedPtr<IDetailTreeNode>& OutTreeNode)
 {
-    auto DoesPropertyPathMatch = [](const FPropertyPath& InRowPath, TConstArrayView<FName> InPropertyPath) -> bool
+    auto DoesPropertyPathMatch = [](const FPropertyPath& InRowPath, TConstArrayView<FPropertyBindingPathSegment> InSegments) -> bool
     {
-	    if (InRowPath.GetNumProperties() < InPropertyPath.Num())
+	    if (InRowPath.GetNumProperties() < InSegments.Num())
 	    {
 		    return false;
 	    }
     		
     	// Suffix property path matching (starting from Offset)
-	    const int32 Offset = InRowPath.GetNumProperties() - InPropertyPath.Num();
-	    for (int32 Index = 0; Index < InPropertyPath.Num(); ++Index)
+	    const int32 Offset = InRowPath.GetNumProperties() - InSegments.Num();
+	    for (int32 Index = 0; Index < InSegments.Num(); ++Index)
 	    {
 		    const FPropertyInfo& Info = InRowPath.GetPropertyInfo(Offset + Index);
-		    if (!Info.Property.IsValid() || Info.Property->GetFName() != InPropertyPath[Index])
+
+		    const FPropertyBindingPathSegment& Segment = InSegments[Index];
+		    if (!Info.Property.IsValid() || Info.Property->GetFName() != Segment.GetName())
+		    {
+			    return false;
+		    }
+
+		    // A specified array index restricts the match to that element; INDEX_NONE matches any.
+		    if (Segment.GetArrayIndex() != INDEX_NONE && Info.ArrayIndex != Segment.GetArrayIndex())
 		    {
 			    return false;
 		    }
@@ -731,7 +740,7 @@ bool FWorkspaceEditor::FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSh
 	    return true;
     };
 
-	if (InPropertyPath.IsEmpty())
+	if (InSegments.IsEmpty())
 	{
 		return false;
 	}
@@ -743,7 +752,7 @@ bool FWorkspaceEditor::FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSh
 		if (PropertyHandle.IsValid())
 		{
 			const TSharedPtr<FPropertyPath> RowPath = PropertyHandle->CreateFPropertyPath();
-			if (RowPath.IsValid() && DoesPropertyPathMatch(*RowPath, InPropertyPath))
+			if (RowPath.IsValid() && DoesPropertyPathMatch(*RowPath, InSegments))
 			{
 				OutTreeNode = TreeNode;
 				OutPropertyPath = RowPath;
@@ -753,7 +762,7 @@ bool FWorkspaceEditor::FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSh
 
 		TArray<TSharedRef<IDetailTreeNode>> ChildTreeNodes;
 		TreeNode->GetChildren(ChildTreeNodes, /*bInIgnoreVisibility*/ true);
-		if (FindMatchingPropertyPathAndNodeInTree(ChildTreeNodes, InPropertyPath, OutPropertyPath, OutTreeNode))
+		if (FindMatchingPropertyPathAndNodeInTree(ChildTreeNodes, InSegments, OutPropertyPath, OutTreeNode))
 		{
 			return true;
 		}
@@ -793,7 +802,7 @@ void FWorkspaceEditor::ResolvePendingDetailsNavigation()
 
 	// Only handle FWorkspaceNavigationRequest, which request scrolling to and highlighting of the provided property in the details view
 	const FWorkspaceNavigationRequest* Request = PendingNavigationRequest.GetPtr<FWorkspaceNavigationRequest>();
-	if (Request == nullptr || Request->DetailsPropertyPath.IsEmpty())
+	if (Request == nullptr || Request->DetailsPropertyPath.IsPathEmpty())
 	{
 		return;
 	}
@@ -809,7 +818,7 @@ void FWorkspaceEditor::ResolvePendingDetailsNavigation()
 
 	TSharedPtr<IDetailTreeNode> MatchedTreeNode = nullptr;
 	TSharedPtr<FPropertyPath> MatchedPath = nullptr;
-	const bool bFoundPropertyInDetailsView = FindMatchingPropertyPathAndNodeInTree(DetailsView->GetRootTreeNodes(), Request->DetailsPropertyPath, MatchedPath, MatchedTreeNode);
+	const bool bFoundPropertyInDetailsView = FindMatchingPropertyPathAndNodeInTree(DetailsView->GetRootTreeNodes(), Request->DetailsPropertyPath.GetSegments(), MatchedPath, MatchedTreeNode);
 	
 	auto RetryResolvingNextFrame = [this]()
 	{

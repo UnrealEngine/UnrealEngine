@@ -3,8 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PropertyBindingPath.h"
 #include "StructUtils/InstancedStruct.h"
 #include "WorkspaceNavigation.generated.h"
+
+#define UE_API WORKSPACEEDITOR_API
 
 // Base payload for a workspace navigation; document handlers extend it with their own focus context.
 USTRUCT()
@@ -15,22 +18,12 @@ struct FWorkspaceNavigationRequest
 	UPROPERTY()
 	TWeakObjectPtr<UObject> NavigationObject;
 
-	// Optional details row to focus, as a property-name chain which is matched against the tail of each row's path
+	// Optional details path to focus, matched against the tail of each row's path.
 	UPROPERTY()
-	TArray<FName> DetailsPropertyPath;
+	FPropertyBindingPath DetailsPropertyPath;
 
-	// InPropertyPath is a '.'-separated property-name chain, e.g. "Struct.SubProp".
-	void SetDetailsPropertyPath(const FString& InPropertyPath)
-	{
-		TArray<FString> Segments;
-		InPropertyPath.ParseIntoArray(Segments, TEXT("."));
-
-		DetailsPropertyPath.Reset(Segments.Num());
-		for (const FString& Segment : Segments)
-		{
-			DetailsPropertyPath.Emplace(*Segment);
-		}
-	}
+	// InPropertyPath is a '.'-separated property-name chain, e.g. "Struct.SubProp" or "SampleData[3].SampleValue".
+	UE_API void SetDetailsPropertyPath(const FString& InPropertyPath);
 
 	// Selects the target and focuses the given property path in its details panel; the shared default for binding sites.
 	static TInstancedStruct<FWorkspaceNavigationRequest> MakeForDetails(const UObject* InTarget, const FString& InPropertyPath)
@@ -41,3 +34,5 @@ struct FWorkspaceNavigationRequest
 		return TInstancedStruct<FWorkspaceNavigationRequest>::Make(Request);
 	}
 };
+
+#undef UE_API
