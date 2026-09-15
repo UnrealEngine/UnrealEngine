@@ -431,6 +431,11 @@ FReply SSlateCanvasImpl::OnMouseButtonDown(const FGeometry& InGeometry, const FP
 	return FReply::Handled().CaptureMouse(SharedThis(this)).PreventThrottling();
 }
 
+FReply SSlateCanvasImpl::OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	return OnMouseButtonDown(InGeometry, InMouseEvent);
+}
+
 void SSlateCanvasImpl::OnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	Super::OnMouseEnter(InGeometry, InMouseEvent);

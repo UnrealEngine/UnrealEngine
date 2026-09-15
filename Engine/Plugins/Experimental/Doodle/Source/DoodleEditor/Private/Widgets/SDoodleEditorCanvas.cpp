@@ -179,6 +179,11 @@ FReply SEditorCanvas::OnMouseButtonDown(const FGeometry& InGeometry, const FPoin
 	return GetMouseDefaultReply();
 }
 
+FReply SEditorCanvas::OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	return GetMouseDefaultReply();
+}
+
 FReply SEditorCanvas::OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	return GetMouseDefaultReply();
@@ -190,6 +195,11 @@ FReply SEditorCanvas::OnMouseButtonUp(const FGeometry& InGeometry, const FPointe
 }
 
 FReply SEditorCanvas::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return GetMouseDefaultReply();
+}
+
+FReply SEditorCanvas::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent)
 {
 	return GetMouseDefaultReply();
 }
