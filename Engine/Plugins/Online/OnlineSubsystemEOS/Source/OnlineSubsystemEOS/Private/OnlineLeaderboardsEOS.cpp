@@ -324,7 +324,7 @@ bool FOnlineLeaderboardsEOS::ReadLeaderboards(const TArray<FUniqueNetIdRef>& Pla
 bool FOnlineLeaderboardsEOS::ReadLeaderboardsForFriends(int32 LocalUserNum, FOnlineLeaderboardReadRef& ReadObject)
 {
 	TArray<TSharedRef<FOnlineFriend>> Friends;
-	EOSSubsystem->UserManager->GetFriendsList(LocalUserNum, FString(), Friends);
+	EOSSubsystem->UserManager->GetFriendsList(LocalUserNum, EFriendsLists::ToString(EFriendsLists::Default), Friends);
 	if (Friends.Num() == 0)
 	{
 		EOSSubsystem->ExecuteNextTick([this]()
