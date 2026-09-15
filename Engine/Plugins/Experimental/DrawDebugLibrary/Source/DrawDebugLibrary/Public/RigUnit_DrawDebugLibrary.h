@@ -2789,6 +2789,10 @@ struct FRigUnit_DrawDebugTransformTrajectory : public FRigUnit_DrawDebugLibraryB
 	// Vertical offset to apply to prevent clipping with ground plane
 	UPROPERTY(meta = (Input, ForceUnits = "cm"))
 	float VerticalOffset = 2.0f;
+
+	// If to draw the time of each sample as a string
+	UPROPERTY(meta = (Input))
+	bool bDrawTimes = true;
 };
 
 // Draws a flat 2d motif representing mover position and rotation

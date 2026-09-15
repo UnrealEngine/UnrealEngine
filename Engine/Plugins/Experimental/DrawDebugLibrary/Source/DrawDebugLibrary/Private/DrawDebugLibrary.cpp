@@ -2769,7 +2769,7 @@ void UDrawDebugLibrary::DrawDebugTrajectoryFromArrayViews(const FDebugDrawer& Dr
 	}
 }
 
-void UDrawDebugLibrary::DrawDebugTransformTrajectory(const FDebugDrawer& Drawer, const FTransformTrajectory& TransformTrajectory, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const float VerticalOffset)
+void UDrawDebugLibrary::DrawDebugTransformTrajectory(const FDebugDrawer& Drawer, const FTransformTrajectory& TransformTrajectory, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const float VerticalOffset, const bool bDrawTimes)
 {
 
 	FTransformTrajectorySample TimeZeroSample = TransformTrajectory.GetSampleAtTime(0.0f);
@@ -2782,7 +2782,11 @@ void UDrawDebugLibrary::DrawDebugTransformTrajectory(const FDebugDrawer& Drawer,
 		const FQuat Rotation = TransformTrajectory.Samples[SampleIdx].Facing;
 
 		DrawDebugRotation(Drawer, Location, Rotation.Rotator(), LineStyle, bDepthTest, Radius);
-		DrawDebugString(Drawer, FString::Printf(TEXT("%5.2f"), TransformTrajectory.Samples[SampleIdx].TimeInSeconds), Location + FVector(0.0f, 0.0, 10.0f), FRotator::ZeroRotator, LineStyle);
+
+		if (bDrawTimes)
+		{
+			DrawDebugString(Drawer, FString::Printf(TEXT("%5.2f"), TransformTrajectory.Samples[SampleIdx].TimeInSeconds), Location + FVector(0.0f, 0.0, 10.0f), FRotator::ZeroRotator, LineStyle);
+		}
 
 		if (SampleIdx > 0)
 		{

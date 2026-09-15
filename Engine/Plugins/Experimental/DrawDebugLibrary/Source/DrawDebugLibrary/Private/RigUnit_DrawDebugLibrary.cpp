@@ -396,7 +396,7 @@ FRigUnit_DrawDebugTrajectory_Execute()
 
 FRigUnit_DrawDebugTransformTrajectory_Execute()
 {
-	UDrawDebugLibrary::DrawDebugTransformTrajectory(Drawer, TransformTrajectory, LineStyle, bDepthTest, Radius, VerticalOffset);
+	UDrawDebugLibrary::DrawDebugTransformTrajectory(Drawer, TransformTrajectory, LineStyle, bDepthTest, Radius, VerticalOffset, bDrawTimes);
 }
 
 FRigUnit_DrawDebugMoverOrientation_Execute()
