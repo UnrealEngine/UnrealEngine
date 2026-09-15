@@ -1958,7 +1958,7 @@ void FShaderCompilingManager::BlockOnAllShaderMapCompletion(TMap<int32, FShaderM
 		int NumJobs = 0;
 		{
 			FScopeLock Lock(&CompileQueueSection);
-			for (TMap<int32, FPendingShaderMapCompileResultsPtr>::TIterator It(ShaderMapJobs); It; ++It)
+			for (FPendingShaderMapJobs::FIterator It(ShaderMapJobs); It; ++It)
 			{
 				FShaderMapCompileResults* Results = It.Value();
 				NumJobs += Results->NumPendingJobs.GetValue();
@@ -1983,7 +1983,7 @@ void FShaderCompilingManager::BlockOnAllShaderMapCompletion(TMap<int32, FShaderM
 				FScopeLock Lock(&CompileQueueSection);
 
 				int32 ShaderMapIdx = 0;
-				for (TMap<int32, FPendingShaderMapCompileResultsPtr>::TIterator It(ShaderMapJobs); It; ++It)
+				for (FPendingShaderMapJobs::FIterator It(ShaderMapJobs); It; ++It)
 				{
 					FShaderMapCompileResults* Results = It.Value();
 
@@ -2034,7 +2034,7 @@ void FShaderCompilingManager::BlockOnAllShaderMapCompletion(TMap<int32, FShaderM
 				NumActiveWorkers = Thread->CompilingLoop();
 			}
 
-			for (TMap<int32, FPendingShaderMapCompileResultsPtr>::TIterator It(ShaderMapJobs); It; ++It)
+			for (FPendingShaderMapJobs::FIterator It(ShaderMapJobs); It; ++It)
 			{
 				FShaderMapCompileResults* Results = It.Value();
 				Results->CheckIfHung();
@@ -2044,7 +2044,7 @@ void FShaderCompilingManager::BlockOnAllShaderMapCompletion(TMap<int32, FShaderM
 
 		check(AllJobs.GetNumPendingJobs() == 0);
 
-		for (TMap<int32, FPendingShaderMapCompileResultsPtr>::TIterator It(ShaderMapJobs); It; ++It)
+		for (FPendingShaderMapJobs::FIterator It(ShaderMapJobs); It; ++It)
 		{
 			const FShaderMapCompileResults* Results = It.Value();
 			check(Results->NumPendingJobs.GetValue()== 0);
@@ -2944,7 +2944,7 @@ void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOn
 
 		// Get all material shader maps to finalize
 		//
-		for (TMap<int32, FPendingShaderMapCompileResultsPtr>::TIterator It(ShaderMapJobs); It; ++It)
+		for (FPendingShaderMapJobs::FIterator It(ShaderMapJobs); It; ++It)
 		{
 			FPendingShaderMapCompileResultsPtr& Results = It.Value();
 			if (Results->FinishedJobs.Num() > 0)

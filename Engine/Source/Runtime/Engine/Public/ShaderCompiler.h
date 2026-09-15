@@ -33,6 +33,8 @@
 #include "SceneTypes.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include <atomic>
+
 #include "ShaderCompiler.generated.h"
 
 class FAsyncCompilationNotification;
@@ -952,7 +954,100 @@ extern ENGINE_API FShaderCompilerMemoryLimits GetShaderCompilerCurrentMemoryLimi
 extern ENGINE_API void SetShaderCompilerTargetMemoryLimitInMiB(int32 NewLimit);
 extern ENGINE_API void SetShaderCompilerAssetMemoryLoanInMiB(int32 NewLoan);
 
-/**  
+/**
+ * Map of shader map Id to in-flight compile results for that map. Like the rest of the shader compiling
+ * manager's thread-shared state, all operations require CompileQueueSection to be held -- except Num(),
+ * which reads an atomic mirror of the element count so progress queries (GetNumRemainingAssets,
+ * HasShaderJobs) can poll it from the game thread without contending on the lock while worker threads
+ * submit jobs. Only the operations the manager needs are exposed, so every path that can change the
+ * element count keeps the mirror in sync.
+ */
+class FPendingShaderMapJobs
+{
+	using FJobMap = TMap<int32, FPendingShaderMapCompileResultsPtr>;
+
+public:
+	FPendingShaderMapCompileResultsPtr& FindOrAdd(int32 Id)
+	{
+		FPendingShaderMapCompileResultsPtr& Result = Jobs.FindOrAdd(Id);
+		SyncNum();
+		return Result;
+	}
+
+	FPendingShaderMapCompileResultsPtr* Find(int32 Id)
+	{
+		return Jobs.Find(Id);
+	}
+
+	const FPendingShaderMapCompileResultsPtr* Find(int32 Id) const
+	{
+		return Jobs.Find(Id);
+	}
+
+	void Remove(int32 Id)
+	{
+		Jobs.Remove(Id);
+		SyncNum();
+	}
+
+	/** Safe to call without holding CompileQueueSection; exact while the lock is held. */
+	int32 Num() const
+	{
+		return NumJobs.load(std::memory_order_relaxed);
+	}
+
+	class FIterator
+	{
+	public:
+		explicit FIterator(FPendingShaderMapJobs& InOwner)
+			: Owner(InOwner)
+			, It(InOwner.Jobs)
+		{
+		}
+
+		void RemoveCurrent()
+		{
+			It.RemoveCurrent();
+			Owner.SyncNum();
+		}
+
+		int32 Key() const
+		{
+			return It.Key();
+		}
+
+		FPendingShaderMapCompileResultsPtr& Value()
+		{
+			return It.Value();
+		}
+
+		FIterator& operator++()
+		{
+			++It;
+			return *this;
+		}
+
+		explicit operator bool() const
+		{
+			return (bool)It;
+		}
+
+	private:
+		FPendingShaderMapJobs& Owner;
+		FJobMap::TIterator It;
+	};
+
+private:
+	void SyncNum()
+	{
+		NumJobs.store(Jobs.Num(), std::memory_order_relaxed);
+	}
+
+	FJobMap Jobs;
+	std::atomic<int32> NumJobs = 0;
+};
+
+/**
  * Manager of asynchronous and parallel shader compilation.
  * This class contains an interface to enqueue and retreive asynchronous shader jobs, and manages a FShaderCompileThreadRunnable.
  */
@@ -985,8 +1080,8 @@ private:
 	/** Tracks whether we are compiling while the game is running.  If true, we need to throttle down shader compiling CPU usage to avoid starving the runtime threads. */
 	bool bCompilingDuringGame;
 
-	/** Map from shader map Id to the compile results for that map, used to gather compiled results. */
-	TMap<int32, FPendingShaderMapCompileResultsPtr> ShaderMapJobs;
+	/** Map from shader map Id to the compile results for that map, used to gather compiled results. Unlike the other shared state, its Num() may be read without the lock. */
+	FPendingShaderMapJobs ShaderMapJobs;
 
 	/** Number of jobs currently being compiled.  This includes CompileQueue and any jobs that have been assigned to workers but aren't complete yet. */
 	int32 NumExternalJobs;
