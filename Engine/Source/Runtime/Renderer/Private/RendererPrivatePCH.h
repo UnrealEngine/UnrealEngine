@@ -2,8 +2,8 @@
 
 #pragma once
 
-// Baseline parity with the Engine shared PCH this module used before switching to a private PCH.
-#include "EngineSharedPCH.h"
+// Baseline with Core, not Engine. Renderer doesn't use the full extent of the Engine types, so anything more here would be wasteful.
+#include "CoreSharedPCH.h"
 
 // The most expensive private renderer headers, included by the majority of this module's
 // translation units (per-TU parse costs measured with ClangBuildAnalyzer).
