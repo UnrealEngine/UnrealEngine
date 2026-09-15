@@ -1058,7 +1058,7 @@ bool FSolarisModule::GetDebugCallstack(FSolarisAddDiagnosticEntry&& AddDiagnosti
 {
 #if WITH_VERSE_COMPILER
 	TSharedRef<FVersePackages> VersePackages = GetAllVersePackages(); // make sure the collection of packages has been refreshed
-	return SolRuntime->GetDebugCallstack(MoveTemp(AddDiagnosticEntry), [this, VersePackages](FName VersePackageName, const uLang::CUTF8String& PackageRelativePath) -> uLang::CUTF8String
+	return SolRuntime->GetDebugCallstack(MoveTemp(AddDiagnosticEntry), [VersePackages](FName VersePackageName, const uLang::CUTF8String& PackageRelativePath) -> uLang::CUTF8String
 		{
 			FVersePackageDesc* const* Package = VersePackages->Lookup.Find(VersePackageName);
 			return Package != nullptr ? uLang::CUTF8String("%s/%s", *(*Package)->_DirPath, *PackageRelativePath) : uLang::CUTF8String();
@@ -1111,45 +1111,79 @@ TOptional<FString> FSolarisModule::GetDebugCallstackHash(const Verse::EDebugCall
 FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const Verse::EDebugCallstackOptions Options, const FString& InCallstack, FText& OutText) const
 {
 #if WITH_VERSE_COMPILER
-	TStringBuilder<0> MessageBuilder;
-	MessageBuilder.Appendf(TEXT("%s\n"), *Verse::AsFormattedString(Diagnostic, MessageText));
+	TStringBuilder<256> MessageBuilder;
+	MessageBuilder.Appendf(TEXT("%s\n\n"), *Verse::AsFormattedString(Diagnostic, MessageText));
 
-	if (!InCallstack.IsEmpty())
+	FSolarisModule::ERetrieveVerseRuntimeCallstackResult Result;
+	if (InCallstack.IsEmpty())
 	{
-		MessageBuilder.Appendf(TEXT("\nCallstack follows:\n"));
-		MessageBuilder.Append(InCallstack);
+		FText CallstackText;
+		Result = GetVerseRuntimeCallstackAsText(FString{}, Options, CallstackText);
+		MessageBuilder.Append(CallstackText.ToString());
 	}
 	else
 	{
-		// We need to synthesize a callstack, because the caller didn't pass one in.
-		::TArray<FSolMethodDiagnosticLocus> Callstack;
-		Callstack.Reserve(16);	  // Arbitrary size chosen here.
-		const bool bCallstackAvailable = ISolarisModule::Get().GetDebugCallstack(Callstack, Options);
-		if (bCallstackAvailable)
-		{
-			MessageBuilder.Appendf(TEXT("\n%s callstack follows:\n"), EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack) ? TEXT("Truncated") : TEXT("Full"));
-			bool bPrintingFirstDiagnostic = true;
-			for (const FSolMethodDiagnosticLocus& Frame : Callstack)
-			{
-				const uLang::CUTF8String DemangledFunctionName = FSolarisDebugDatabase::DemangleFunctionName(Frame.FunctionName);
-				MessageBuilder.Appendf(TEXT("%s\t%s\t(Source: %s)"), bPrintingFirstDiagnostic ? TEXT("") : LINE_TERMINATOR, UTF8_TO_TCHAR(DemangledFunctionName.AsUTF8()), *Frame.Location.ToString());
-				bPrintingFirstDiagnostic = false;
-			}
-		}
-		else
-		{
-			MessageBuilder.Append(TEXT("\n(Callstack unavailable)\n"));
-		}
+		Result = FSolarisModule::ERetrieveVerseRuntimeCallstackResult::Success;
+
+		MessageBuilder.Append(TEXT("Callstack follows:\n"));
+		MessageBuilder.Append(InCallstack);
 	}
 
 	OutText = FText::FromString(FString{ MessageBuilder });
-	return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::Success;
+	return Result;
 #else // WITH_VERSE_COMPILER
 	// On the client, which doesn't compile against Verse, we don't really need to notify them what the callstack of the runtime
 	// error was, as it could leak information that we don't really want clients to know about.
 	OutText = FText::FromString(Verse::AsFormattedString(Diagnostic, MessageText));
 	return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::NoCallstackAvailable;
 #endif // WITH_VERSE_COMPILER
+}
+
+FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(const FString& PrependToCallstack, const Verse::EDebugCallstackOptions Options, FText& OutText) const
+{
+#if WITH_VERSE_COMPILER
+	// We need to synthesize a callstack
+	::TArray<FSolMethodDiagnosticLocus> Callstack;
+
+	// Arbitrary size chosen here, last checked the Truncated size was 18
+	constexpr int32 StartingAllocation = 32;
+	if (EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack))
+	{
+		const int32 MaxDepth = Verse::CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread();
+		Callstack.Reserve(FMath::Clamp(MaxDepth, 1, StartingAllocation)); // Clamp to not go below one frame or have an excessive amount (will grow if needed)
+	}
+	else
+	{
+		Callstack.Reserve(StartingAllocation);
+	}
+
+	const bool bCallstackAvailable = GetDebugCallstack(Callstack, Options);
+	if (bCallstackAvailable)
+	{
+		TStringBuilder<256> MessageBuilder;
+		MessageBuilder.Appendf(TEXT("%s callstack follows:"), EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack) ? TEXT("Truncated") : TEXT("Full"));
+
+		for (const FSolMethodDiagnosticLocus& Frame : Callstack)
+		{
+			// Prepend any special callstack info, like the log category
+			MessageBuilder.AppendChar('\n');
+			MessageBuilder.Append(PrependToCallstack);
+
+			const uLang::CUTF8String DemangledFunctionName = FSolarisDebugDatabase::DemangleFunctionName(Frame.FunctionName);
+			MessageBuilder.Appendf(TEXT("\t%s\t(Source: %s)"), UTF8_TO_TCHAR(DemangledFunctionName.AsUTF8()), *Frame.Location.ToString());
+		}
+
+		OutText = FText::FromString(FString{ MessageBuilder });
+		return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::Success;
+	}
+
+	OutText = FText::FromString(TEXT("(Callstack unavailable)"));
+#else
+	// On the client, which doesn't compile against Verse, we don't really need to notify them of the callstack, as it could leak information that we don't really want clients to know about.
+	OutText = FText{};
+#endif // WITH_VERSE_COMPILER
+
+	return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::NoCallstackAvailable;
 }
 
 bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
