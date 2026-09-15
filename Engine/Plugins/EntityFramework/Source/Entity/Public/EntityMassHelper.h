@@ -76,6 +76,14 @@ namespace UE::SceneGraphAPI::Mass
 	 */
 	UE_API void AddInitializationFragment(TNotNull<verse::entity*> Entity, FConstStructView Fragment);
 
+	/**
+	 * Removes a fragment type staged by AddInitializationFragment from the composition used to create the entity.
+	 * No-op once the Mass entity exists: a live entity keeps its fragments until its teardown drops the whole composition,
+	 * so consumers reading the fragment across a same-frame component removal never observe it missing.
+	 * Use RemoveElements to strip a fragment from a live entity.
+	 */
+	UE_API void RemoveInitializationFragment(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> FragmentType);
+
 	/** Adds a Mass signal to emit after the entity gets created. Only meaningful before creation. */
 	UE_API void AddInitializationSignal(TNotNull<verse::entity*> Entity, FName SignalName);
 

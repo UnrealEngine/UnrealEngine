@@ -76,7 +76,9 @@ void UMassCreateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	EntityQuery.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadWrite);
 	// Present on ISM group entities only: lets Execute skip proxy creation for groups whose instances are all tombstoned, and rebuild their bounds.
 	EntityQuery.AddRequirement<FMassRenderISMFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
-	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	// Every producer of FMassRenderStateFragment requires a transform, and FMassPrimitiveRenderStateHelper::GetTransform asserts on it.
+	// Requiring it here keeps an entity whose transform was stripped ahead of its deferred render-fragment removal out of the pass.
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassRenderPrimitiveFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FMassSceneProxyCreatedTag>(EMassFragmentPresence::None);
 }
@@ -127,8 +129,8 @@ void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager,
 					// so a group whose root transform moves would republish stale bounds. Nothing writes a group's transform today; see UE-389924.
 					if (!ISMDescFragments.IsEmpty())
 					{
-						checkf(ISMDescFragments.Num() == TransformFragments.Num() && ISMDescFragments.Num() == RenderPrimitiveFragments.Num(),
-							TEXT("An ISM group must carry the transform and primitive fragments the bounds rebuild reads and writes"));
+						checkf(ISMDescFragments.Num() == RenderPrimitiveFragments.Num(),
+							TEXT("An ISM group must carry the primitive fragment the bounds rebuild writes"));
 
 						UE::MassEngine::Mesh::CalculateInstancedStaticMeshBounds(TransformFragments[*EntityIt], ISMDescFragments[*EntityIt],
 							RenderPrimitiveFragments[*EntityIt].LocalBounds, RenderPrimitiveFragments[*EntityIt].WorldBounds);

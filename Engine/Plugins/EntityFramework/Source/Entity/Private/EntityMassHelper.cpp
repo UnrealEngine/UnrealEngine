@@ -530,6 +530,15 @@ void AddInitializationFragment(TNotNull<verse::entity*> Entity, FConstStructView
 	}
 }
 
+void RemoveInitializationFragment(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> FragmentType)
+{
+	FEntityMassState* State = GetState(Entity);
+	if (State && State->IsAccumulating())
+	{
+		RemoveInitializationFragmentFromState(*State, Entity, FragmentType);
+	}
+}
+
 void AddInitializationSignal(TNotNull<verse::entity*> Entity, FName SignalName)
 {
 	if (FEntityMassState* State = GetOrCreateState(Entity))
