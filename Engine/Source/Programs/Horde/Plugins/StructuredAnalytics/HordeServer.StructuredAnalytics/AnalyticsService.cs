@@ -622,39 +622,49 @@ namespace HordeServer.Analytics
 				.Build();
 
 			List<DatabaseConsumerSummary> results = [];
-			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
+			try
 			{
-				using (DbCommand cmd = dbConnection.CreateCommand())
+				using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 				{
-					whereClause.ApplyTo(cmd);
+					using (DbCommand cmd = dbConnection.CreateCommand())
+					{
+						whereClause.ApplyTo(cmd);
 
-					// Aggregates are aliased to the DTO property names; counts are cast to BIGINT so the
-					// reader returns Int64 regardless of the backend's unsigned count types.
-					string sql = $@"
-						SELECT
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
-							CAST(sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.OpCount}) AS BIGINT) AS OpCount,
-							sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TotalDurationMs}) AS TotalDurationMs,
-							max({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.MaxDurationMs}) AS MaxDurationMs,
-							CAST(count(DISTINCT {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route}) AS BIGINT) AS NumRoutes,
-							CAST(count(DISTINCT {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection}) AS BIGINT) AS NumCollections
-						FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseOperationsTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TableName)}
-						{whereClause.Clause}
-						GROUP BY {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User}
-						ORDER BY TotalDurationMs DESC
-						LIMIT {recordCount}";
+						// Aggregates are aliased to the DTO property names; counts are cast to BIGINT so the
+						// reader returns Int64 regardless of the backend's unsigned count types.
+						string sql = $@"
+							SELECT
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
+								CAST(sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.OpCount}) AS BIGINT) AS OpCount,
+								sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TotalDurationMs}) AS TotalDurationMs,
+								max({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.MaxDurationMs}) AS MaxDurationMs,
+								CAST(count(DISTINCT {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route}) AS BIGINT) AS NumRoutes,
+								CAST(count(DISTINCT {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection}) AS BIGINT) AS NumCollections
+							FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseOperationsTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TableName)}
+							{whereClause.Clause}
+							GROUP BY {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User}
+							ORDER BY TotalDurationMs DESC
+							LIMIT {recordCount}";
 
 #pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
-					cmd.CommandText = sql;
+						cmd.CommandText = sql;
 #pragma warning restore CA2100 // Review SQL queries for security vulnerabilities
-					cmd.CommandType = CommandType.Text;
+						cmd.CommandType = CommandType.Text;
 
-					using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
-					{
-						results = reader.Parse<DatabaseConsumerSummary>().AsList();
-						await reader.CloseAsync();
+						using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
+						{
+							results = reader.Parse<DatabaseConsumerSummary>().AsList();
+							await reader.CloseAsync();
+						}
 					}
 				}
+			}
+			catch (DbException ex)
+			{
+				// The telemetry tables only materialize once the sink writes its first event after
+				// enablement; treat a failed read (including missing tables) as no data, with the
+				// detail in the log, rather than surfacing an error to the insights view.
+				Logger.LogWarning(ex, "Database insights query failed; returning empty results: {Message}", ex.Message);
 			}
 
 			return results;
@@ -682,46 +692,56 @@ namespace HordeServer.Analytics
 				.Build();
 
 			List<DatabaseQuerySummary> results = [];
-			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
+			try
 			{
-				using (DbCommand cmd = dbConnection.CreateCommand())
+				using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 				{
-					whereClause.ApplyTo(cmd);
+					using (DbCommand cmd = dbConnection.CreateCommand())
+					{
+						whereClause.ApplyTo(cmd);
 
-					// Aggregates are aliased to the DTO property names; counts are cast to BIGINT so the
-					// reader returns Int64 regardless of the backend's unsigned count types.
-					string sql = $@"
-						SELECT
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Method},
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route},
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection},
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Command},
-							CAST(sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.OpCount}) AS BIGINT) AS OpCount,
-							sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TotalDurationMs}) AS TotalDurationMs,
-							max({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.MaxDurationMs}) AS MaxDurationMs
-						FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseOperationsTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TableName)}
-						{whereClause.Clause}
-						GROUP BY
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Method},
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route},
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection},
-							{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Command}
-						ORDER BY TotalDurationMs DESC
-						LIMIT {recordCount}";
+						// Aggregates are aliased to the DTO property names; counts are cast to BIGINT so the
+						// reader returns Int64 regardless of the backend's unsigned count types.
+						string sql = $@"
+							SELECT
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Method},
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route},
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection},
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Command},
+								CAST(sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.OpCount}) AS BIGINT) AS OpCount,
+								sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TotalDurationMs}) AS TotalDurationMs,
+								max({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.MaxDurationMs}) AS MaxDurationMs
+							FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseOperationsTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TableName)}
+							{whereClause.Clause}
+							GROUP BY
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Method},
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route},
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection},
+								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Command}
+							ORDER BY TotalDurationMs DESC
+							LIMIT {recordCount}";
 
 #pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
-					cmd.CommandText = sql;
+						cmd.CommandText = sql;
 #pragma warning restore CA2100 // Review SQL queries for security vulnerabilities
-					cmd.CommandType = CommandType.Text;
+						cmd.CommandType = CommandType.Text;
 
-					using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
-					{
-						results = reader.Parse<DatabaseQuerySummary>().AsList();
-						await reader.CloseAsync();
+						using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
+						{
+							results = reader.Parse<DatabaseQuerySummary>().AsList();
+							await reader.CloseAsync();
+						}
 					}
 				}
+			}
+			catch (DbException ex)
+			{
+				// The telemetry tables only materialize once the sink writes its first event after
+				// enablement; treat a failed read (including missing tables) as no data, with the
+				// detail in the log, rather than surfacing an error to the insights view.
+				Logger.LogWarning(ex, "Database insights query failed; returning empty results: {Message}", ex.Message);
 			}
 
 			return results;
@@ -747,40 +767,50 @@ namespace HordeServer.Analytics
 				.Build();
 
 			List<DatabaseSlowOperationTelemetry> results = [];
-			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
+			try
 			{
-				using (DbCommand cmd = dbConnection.CreateCommand())
+				using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 				{
-					whereClause.ApplyTo(cmd);
+					using (DbCommand cmd = dbConnection.CreateCommand())
+					{
+						whereClause.ApplyTo(cmd);
 
-					string sql = $@"
-						SELECT
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.EventName},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.SchemaVersion},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.CompletedAt},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.DurationMs},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Command},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Collection},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.User},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Method},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Route},
-							{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.TraceId}
-						FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.TableName)}
-						{whereClause.Clause}
-						ORDER BY {HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.DurationMs} DESC
-						LIMIT {recordCount}";
+						string sql = $@"
+							SELECT
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.EventName},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.SchemaVersion},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.CompletedAt},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.DurationMs},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Command},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Collection},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.User},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Method},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.Route},
+								{HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.TraceId}
+							FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.TableName)}
+							{whereClause.Clause}
+							ORDER BY {HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.DurationMs} DESC
+							LIMIT {recordCount}";
 
 #pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
-					cmd.CommandText = sql;
+						cmd.CommandText = sql;
 #pragma warning restore CA2100 // Review SQL queries for security vulnerabilities
-					cmd.CommandType = CommandType.Text;
+						cmd.CommandType = CommandType.Text;
 
-					using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
-					{
-						results = reader.Parse<DatabaseSlowOperationTelemetry>().AsList();
-						await reader.CloseAsync();
+						using (DbDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken))
+						{
+							results = reader.Parse<DatabaseSlowOperationTelemetry>().AsList();
+							await reader.CloseAsync();
+						}
 					}
 				}
+			}
+			catch (DbException ex)
+			{
+				// The telemetry tables only materialize once the sink writes its first event after
+				// enablement; treat a failed read (including missing tables) as no data, with the
+				// detail in the log, rather than surfacing an error to the insights view.
+				Logger.LogWarning(ex, "Database insights query failed; returning empty results: {Message}", ex.Message);
 			}
 
 			return results;

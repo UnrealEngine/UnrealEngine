@@ -15,6 +15,27 @@ namespace HordeServer.Dialects
 		/// </summary>
 		public const string DialectIdentifier = "ClickHouse";
 
+		readonly Func<string?>? _defaultDatabaseName;
+
+		/// <summary>
+		/// Constructs a dialect which renders schema-less table names unqualified, resolving against the
+		/// connection's database. Used by writers which always pass an explicit database.
+		/// </summary>
+		public ClickHouseSqlDialect()
+		{
+		}
+
+		/// <summary>
+		/// Constructs a dialect which qualifies schema-less table names with a default database. Readers use
+		/// this with the sink's <c>DefaultDatabaseName</c> so queries target the database the sink wrote to,
+		/// independent of the database named in the connection string.
+		/// </summary>
+		/// <param name="defaultDatabaseName">Provider for the fallback database name; read per call so config reloads apply.</param>
+		public ClickHouseSqlDialect(Func<string?> defaultDatabaseName)
+		{
+			_defaultDatabaseName = defaultDatabaseName;
+		}
+
 		/// <inheritdoc/>
 		public string FormatParameterPlaceholder(string canonicalName, DbType dbType)
 		{
@@ -42,8 +63,14 @@ namespace HordeServer.Dialects
 			// which ClickHouse parses as a database.table separator and chokes on. The dialect projects the
 			// logical name to a physical name by replacing in-name dots with underscores so the FROM clause
 			// is plain "schema.table_name" — no backticks, no driver-specific quoting, no parser ambiguity.
-			// The schema/database separator dot between schemaName and tableName is preserved.
+			// The schema/database separator dot between schemaName and tableName is preserved. Schema-less
+			// tables fall back to the configured default database when one was supplied, matching where the
+			// telemetry sink creates them; otherwise they resolve against the connection's database.
 			string physicalTableName = tableName.Replace('.', '_');
+			if (String.IsNullOrEmpty(schemaName))
+			{
+				schemaName = _defaultDatabaseName?.Invoke();
+			}
 			return String.IsNullOrEmpty(schemaName) ? physicalTableName : $"{schemaName}.{physicalTableName}";
 		}
 

@@ -17,7 +17,7 @@ namespace HordeServer.DataSources
 	public sealed class ClickHouseAnalyticsDataSource : IAnalyticsDataSource, IAsyncDisposable, IDisposable
 	{
 		private readonly IOptionsMonitor<ClickHouseTelemetryConfig> _config;
-		private readonly ISqlDialect _dialect = new ClickHouseSqlDialect();
+		private readonly ISqlDialect _dialect;
 		private readonly HttpClient _httpClient;
 		private bool _disposed;
 
@@ -30,6 +30,9 @@ namespace HordeServer.DataSources
 		public ClickHouseAnalyticsDataSource(IOptionsMonitor<ClickHouseTelemetryConfig> config, IAuthenticationProvider<ClickHouseTelemetryConfig> authProvider)
 		{
 			_config = config;
+			// Schema-less tables are qualified with the sink's default database, so reads target the
+			// database the sink wrote to regardless of the connection string's database
+			_dialect = new ClickHouseSqlDialect(() => config.CurrentValue.DefaultDatabaseName);
 			_httpClient = ClickHouseHttpClientFactory.Create(authProvider);
 		}
 
