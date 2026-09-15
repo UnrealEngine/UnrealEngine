@@ -1277,12 +1277,26 @@ class FComponentVelocityData
 {
 public:
 
-	FPrimitiveSceneInfo* PrimitiveSceneInfo;
-	FMatrix LocalToWorld;
-	FMatrix PreviousLocalToWorld;
-	mutable uint64 LastFrameUsed;
-	uint64 LastFrameUpdated;
+	FPrimitiveSceneInfo* PrimitiveSceneInfo = nullptr;
+	FMatrix LocalToWorld = FMatrix::Identity;
+	FMatrix PreviousLocalToWorld = FMatrix::Identity;
+	mutable uint64 LastFrameUsed = 0;
+	uint64 LastFrameUpdated = 0;
 	bool bPreviousLocalToWorldValid = false;
+	bool bRenderTransformTeleported = false;
+
+	bool ResetPreviousTransformIfTeleported()
+	{
+		if (!bRenderTransformTeleported || !PrimitiveSceneInfo || !PrimitiveSceneInfo->IsIndexValid())
+		{
+			return false;
+		}
+
+		PreviousLocalToWorld = LocalToWorld;
+		bPreviousLocalToWorldValid = true;
+		bRenderTransformTeleported = false;
+		return true;
+	}
 };
 
 /**
@@ -1296,6 +1310,23 @@ public:
 	 * Must be called once per frame, even when there are multiple EndDrawingViewports.
 	 */
 	void StartFrame(FScene* Scene);
+	void ResolvePendingTeleports(FScene* Scene);
+
+	/** Permanently releases velocity state and pending teleport intent for a component. Render thread only. */
+	void ReleaseComponent(FPrimitiveComponentId PrimitiveComponentId)
+	{
+		ComponentData.Remove(PrimitiveComponentId);
+		PendingTeleportIds.Remove(PrimitiveComponentId);
+	}
+
+	/** Records a teleport by component identity so proxy replacement cannot discard it. Render thread only. */
+	void RecordPrimitiveTeleport(FPrimitiveComponentId PrimitiveComponentId)
+	{
+		FComponentVelocityData& VelocityData = ComponentData.FindOrAdd(PrimitiveComponentId);
+		VelocityData.bRenderTransformTeleported = true;
+		VelocityData.LastFrameUsed = InternalFrameIndex;
+		PendingTeleportIds.Add(PrimitiveComponentId);
+	}
 
 	/** 
 	 * Looks up the PreviousLocalToWorld state for the given component.  Returns false if none is found (the primitive has never been moved). 
@@ -1356,17 +1387,24 @@ public:
 
 	void RemoveFromScene(FPrimitiveComponentId PrimitiveComponentId, bool bImmediate)
 	{
-		if (bImmediate)
+		FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
+		if (!VelocityData)
+		{
+			return;
+		}
+
+		if (bImmediate && !VelocityData->bRenderTransformTeleported)
 		{
 			ComponentData.Remove(PrimitiveComponentId);
 		}
 		else
 		{
-			FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId);
-
-			if (VelocityData)
+			VelocityData->PrimitiveSceneInfo = nullptr;
+			if (VelocityData->bRenderTransformTeleported)
 			{
-				VelocityData->PrimitiveSceneInfo = nullptr;
+				// Move-end may arrive after the teleport command but before its transform is applied.
+				// Drop the old history without discarding the pending teleport.
+				VelocityData->bPreviousLocalToWorldValid = false;
 			}
 		}
 	}
@@ -1398,6 +1436,7 @@ private:
 
 	uint64 InternalFrameIndex = 0;
 	TMap<FPrimitiveComponentId, FComponentVelocityData> ComponentData;
+	TSet<FPrimitiveComponentId> PendingTeleportIds;
 };
 
 class FLODSceneTree
@@ -1678,6 +1717,7 @@ public:
 		FMatrix LocalToWorld;
 		TOptional<FTransform> PreviousTransform;
 		FVector AttachmentRootPosition;
+		bool bRenderTransformTeleported = false;
 	};
 
 	struct FPrimitiveTransformUpdater : public IPrimitiveTransformUpdater
@@ -2678,7 +2718,7 @@ public:
 	void GetRelevantLights_RenderThread( const FPrimitiveSceneProxy* PrimitiveSceneProxy, TArray<const FLightSceneProxy*> &OutRelevantLights ) const;
 
 	/** Updates a primitive's transform, called on the rendering thread. */
-	void UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& OwnerPosition, const TOptional<FTransform>& PreviousTransform);
+	void UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& OwnerPosition, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported = false);
 
 	/** Returns true if the scene requires the use of debug material permutations. */
 	bool RequiresDebugMaterials() const { return PersistentViewStateDebugFlags != 0; }
@@ -2719,7 +2759,7 @@ private:
 	 * Adds a primitive to the scene.  Called in the rendering thread by AddPrimitive.
 	 * @param PrimitiveSceneInfo - The primitive being added.
 	 */
-	void AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform);
+	void AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported = false);
 
 	/**
 	 * Removes a primitive from the scene.  Called in the rendering thread by RemovePrimitive.

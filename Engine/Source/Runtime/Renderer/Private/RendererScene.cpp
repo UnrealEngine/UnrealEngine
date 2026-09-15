@@ -1066,8 +1066,13 @@ static void TBitArraySwapElements(TBitArray<>& Array, int32 i1, int32 i2)
 	BitRef2 = Bit1;
 }
 
-void FScene::AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform)
+void FScene::AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported)
 {
+	if (bRenderTransformTeleported && PrimitiveSceneInfo->Proxy->HasDynamicTransform() && PlatformSupportsVelocityRendering(GetShaderPlatform()))
+	{
+		VelocityData.RecordPrimitiveTeleport(PrimitiveSceneInfo->PrimitiveComponentId);
+	}
+
 	// Must always be a novel primitive that is added
 	check(PrimitiveSceneInfo->PackedIndex == INDEX_NONE);
 	PrimitiveUpdates.EnqueueAdd(PrimitiveSceneInfo);
@@ -1425,7 +1430,8 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 			FMatrix InRenderMatrix,
 			FBoxSphereBounds InWorldBounds,
 			FVector InAttachmentRootPosition,
-			FBoxSphereBounds InLocalBounds)
+			FBoxSphereBounds InLocalBounds,
+			bool bInRenderTransformTeleported)
 			: PrimitiveSceneInfo(InPrimitiveSceneInfo)
 			, PrimitiveSceneProxy(InPrimitiveSceneProxy)
 			, PreviousTransform(InPreviousTransform)
@@ -1433,6 +1439,7 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 			, WorldBounds(InWorldBounds)
 			, AttachmentRootPosition(InAttachmentRootPosition)
 			, LocalBounds(InLocalBounds)
+			, bRenderTransformTeleported(bInRenderTransformTeleported)
 		{}
 
 		FPrimitiveSceneInfo* PrimitiveSceneInfo;
@@ -1442,6 +1449,7 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 		FBoxSphereBounds WorldBounds;
 		FVector AttachmentRootPosition;
 		FBoxSphereBounds LocalBounds;
+		bool bRenderTransformTeleported;
 	};
 
 	TArray<FCreateCommand, SceneRenderingAllocator> CreateCommands;
@@ -1491,8 +1499,10 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 			RenderMatrix,
 			WorldBounds,
 			AttachmentRootPosition,
-			Primitive->GetLocalBounds()
+			Primitive->GetLocalBounds(),
+			SceneData.bRenderTransformTeleported != 0
 		);
+		SceneData.bRenderTransformTeleported = false;
 
 
 		INC_DWORD_STAT_BY( STAT_GameToRendererMallocTotal, PrimitiveSceneProxy->GetMemoryFootprint() + PrimitiveSceneInfo->GetMemoryFootprint() );
@@ -1518,7 +1528,7 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 				Command.PrimitiveSceneProxy->SetTransform(RHICmdList, Command.RenderMatrix, Command.WorldBounds, Command.LocalBounds, Command.AttachmentRootPosition);
 				Command.PrimitiveSceneProxy->CreateRenderThreadResources(RHICmdList);
 
-				AddPrimitiveSceneInfo_RenderThread(Command.PrimitiveSceneInfo, Command.PreviousTransform);
+				AddPrimitiveSceneInfo_RenderThread(Command.PrimitiveSceneInfo, Command.PreviousTransform, Command.bRenderTransformTeleported);
 			}
 		});
 	}
@@ -1574,9 +1584,13 @@ inline void ValidatePackedPrimitiveIndexForUpdate(FPrimitiveSceneInfo* Primitive
 }
 #endif
 
-void FScene::UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& AttachmentRootPosition, const TOptional<FTransform>& PreviousTransform)
+void FScene::UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& AttachmentRootPosition, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported)
 {
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
+	if (bRenderTransformTeleported && PrimitiveSceneInfo->Proxy->HasDynamicTransform() && PlatformSupportsVelocityRendering(GetShaderPlatform()))
+	{
+		VelocityData.RecordPrimitiveTeleport(PrimitiveSceneInfo->PrimitiveComponentId);
+	}
 #if VALIDATE_PRIMITIVE_PACKED_INDEX
 	ValidatePackedPrimitiveIndexForUpdate(PrimitiveSceneInfo, PrimitiveUpdates);
 #endif
@@ -1644,6 +1658,8 @@ void FScene::UpdatePrimitiveTransformInternal(T* Primitive)
 			UpdateParams.AttachmentRootPosition = AttachmentRootPosition;
 			UpdateParams.LocalBounds = Primitive->GetLocalBounds();
 			UpdateParams.PreviousTransform = FMotionVectorSimulation::Get().GetPreviousTransform(ToUObject(Primitive));
+			UpdateParams.bRenderTransformTeleported = SceneData.bRenderTransformTeleported;
+			SceneData.bRenderTransformTeleported = false;
 
 			CheckAndSanitizePrimitiveBounds(UpdateParams.WorldBounds, Primitive);
 
@@ -1708,7 +1724,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								UpdateParams.LocalBounds,
 								UpdateParams.LocalToWorld,
 								UpdateParams.AttachmentRootPosition,
-								UpdateParams.PreviousTransform
+								UpdateParams.PreviousTransform,
+								UpdateParams.bRenderTransformTeleported
 							);
 
 							FSimpleStreamableAssetManager::UpdateStreamingState(UpdateParams.PrimitiveSceneProxy, UpdateParams.LocalToWorld, UpdateParams.WorldBounds);
@@ -1757,7 +1774,8 @@ void FScene::UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* InUpdater)
 					UpdateParams.LocalBounds,
 					UpdateParams.LocalToWorld,
 					UpdateParams.AttachmentRootPosition,
-					UpdateParams.PreviousTransform
+					UpdateParams.PreviousTransform,
+					UpdateParams.bRenderTransformTeleported
 				);
 
 				FSimpleStreamableAssetManager::UpdateStreamingState(UpdateParams.PrimitiveSceneProxy, UpdateParams.LocalToWorld, UpdateParams.WorldBounds);
@@ -2144,8 +2162,9 @@ void FScene::BatchReleasePrimitivesInternal(TArrayView<T*> InPrimitives)
 		{
 			for (FPrimitiveComponentId PrimitiveComponentId : ReleaseComponentIds)
 			{
-				// Free the space in the indirect lighting cache
+				// Free scene state that is keyed by component identity.
 				Scene->IndirectLightingCache.ReleasePrimitive(PrimitiveComponentId);
+				Scene->VelocityData.ReleaseComponent(PrimitiveComponentId);
 			}
 		});
 }
@@ -3330,6 +3349,25 @@ bool FScene::GetPreviousLocalToWorld(const FPrimitiveSceneInfo* PrimitiveSceneIn
 	return VelocityData.GetComponentPreviousLocalToWorld(PrimitiveSceneInfo->PrimitiveComponentId, OutPreviousLocalToWorld);
 }
 
+void FSceneVelocityData::ResolvePendingTeleports(FScene* Scene)
+{
+	for (auto It = PendingTeleportIds.CreateIterator(); It; ++It)
+	{
+		FComponentVelocityData* VelocityData = ComponentData.Find(*It);
+		if (!VelocityData || !VelocityData->bRenderTransformTeleported)
+		{
+			It.RemoveCurrent();
+		}
+		else if (VelocityData->ResetPreviousTransformIfTeleported())
+		{
+			VelocityData->LastFrameUpdated = InternalFrameIndex;
+			VelocityData->PrimitiveSceneInfo->MarkGPUStateDirty(EPrimitiveDirtyState::ChangedTransform);
+			Scene->PrimitivesNeedingUniformBufferUpdate[VelocityData->PrimitiveSceneInfo->GetIndex()] = true;
+			It.RemoveCurrent();
+		}
+	}
+}
+
 void FSceneVelocityData::StartFrame(FScene* Scene)
 {
 	InternalFrameIndex++;
@@ -3348,7 +3386,7 @@ void FSceneVelocityData::StartFrame(FScene* Scene)
 			VelocityData.PrimitiveSceneInfo->MarkGPUStateDirty(EPrimitiveDirtyState::ChangedTransform);
 		}
 
-		if (bTrimOld && (InternalFrameIndex - VelocityData.LastFrameUsed) > 10)
+		if (bTrimOld && !VelocityData.bRenderTransformTeleported && (InternalFrameIndex - VelocityData.LastFrameUsed) > 10)
 		{
 			if (VelocityData.PrimitiveSceneInfo)
 			{
@@ -6348,6 +6386,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = Transform.SceneInfo;
 			VelocityData.OverridePreviousTransform(PrimitiveSceneInfo->PrimitiveComponentId, Transform.Payload.Value);
 		}
+
+		// Resolve against the surviving primitive and final transform after ordinary overrides.
+		VelocityData.ResolvePendingTeleports(this);
 	}
 
 

@@ -556,6 +556,8 @@ USkinnedMeshComponent::USkinnedMeshComponent(const FObjectInitializer& ObjectIni
 	PreviousBoneTransformRevisionNumber = 0;
 	CurrentBoneTransformRevisionNumber = 0;
 	CurrentBoneTransformFrame = 0;
+	BoneTransformTeleportFrame = MAX_uint32;
+	bBoneTransformTeleported = false;
 
 	ExternalInterpolationAlpha = 0.0f;
 	ExternalDeltaTime = 0.0f;
@@ -1185,7 +1187,7 @@ void USkinnedMeshComponent::UpdateBoneTransformRevisionNumber()
 		CurrentBoneTransformFrame = GFrameCounter;
 	}
 
-	if (BoneTransformUpdateMethodQueue.Last() == EBoneTransformUpdateMethod::ClearMotionVector)
+	if (BoneTransformTeleportFrame == GFrameCounter || BoneTransformUpdateMethodQueue.Last() == EBoneTransformUpdateMethod::ClearMotionVector)
 	{
 		// Last entry is ClearMotionVector, increment revision number by 2 which allows current bone buffer to be bound to previous shader slot to cancel out velocity
 		// See FGPUBaseSkinVertexFactory::FShaderDataType::GetBoneBufferInternal() for how it's used.
@@ -1352,6 +1354,8 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 	if (GetSkinnedAsset())
 	{
 		BoneTransformUpdateMethodQueue.Reset();
+		ApplyPendingBoneTransformTeleport();
+		const bool bResetBoneMotionVectors = bBoneTransformTeleported;
 
 		// Update dynamic data
 		if(MeshObject)
@@ -1386,7 +1390,11 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 
 				constexpr bool bZeroOldWeights = false;
 				RefreshExternalMorphTargetWeights(bZeroOldWeights);
-				MeshObject->Update(UseLOD, this, ActiveMorphTargets, MorphTargetWeights, EPreviousBoneTransformUpdateMode::UpdatePrevious, GetExternalMorphWeights(UseLOD));  // send to rendering thread
+				const EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode = bResetBoneMotionVectors
+					? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
+					: EPreviousBoneTransformUpdateMode::UpdatePrevious;
+				MeshObject->Update(UseLOD, this, ActiveMorphTargets, MorphTargetWeights, PreviousBoneTransformUpdateMode, GetExternalMorphWeights(UseLOD));  // send to rendering thread
+				bBoneTransformTeleported = false;
 			}
 		}
 
@@ -1551,7 +1559,11 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 	}
 #endif
 
-	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode = GetPreviousBoneTransformUpdateMode();
+	ApplyPendingBoneTransformTeleport();
+	const bool bResetBoneMotionVectors = bBoneTransformTeleported;
+	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode = bResetBoneMotionVectors
+		? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
+		: GetPreviousBoneTransformUpdateMode();
 	// CurrentBoneTransformRevisionNumber and PreviousBoneTransformUpdateMode are up-to-date at this point, it is safe to reset BoneTransformUpdateMethodQueue
 	BoneTransformUpdateMethodQueue.Reset();
 
@@ -1595,6 +1607,7 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 			);  // send to rendering thread
 
 			MeshObject->bHasBeenUpdatedAtLeastOnce = true;
+			bBoneTransformTeleported = false;
 			bForceMeshObjectUpdate = false;
 
 			// scene proxy update of material usage based on active morphs
@@ -1654,6 +1667,88 @@ void USkinnedMeshComponent::ForceMotionVector()
 		// Make sure an update happens
 		bForceMeshObjectUpdate = true;
 		MarkRenderDynamicDataDirty();
+	}
+}
+
+void USkinnedMeshComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
+{
+	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
+
+	if (Teleport == ETeleportType::TeleportPhysics)
+	{
+		MarkBoneTransformTeleported();
+	}
+}
+
+USkinnedMeshComponent* USkinnedMeshComponent::GetBoneTransformHistoryProvider()
+{
+	if (USkinnedMeshComponent* LeaderComponent = LeaderPoseComponent.Get())
+	{
+		return LeaderComponent;
+	}
+
+	return this;
+}
+
+void USkinnedMeshComponent::MarkBoneTransformTeleported()
+{
+	USkinnedMeshComponent* PoseHistoryProvider = GetBoneTransformHistoryProvider();
+	PoseHistoryProvider->bBoneTransformTeleported = true;
+	PoseHistoryProvider->bForceMeshObjectUpdate = true;
+	if (PoseHistoryProvider->bRenderStateCreated)
+	{
+		PoseHistoryProvider->MarkRenderDynamicDataDirty();
+	}
+
+	for (const TWeakObjectPtr<USkinnedMeshComponent>& Follower : PoseHistoryProvider->FollowerPoseComponents)
+	{
+		if (USkinnedMeshComponent* FollowerComponent = Follower.Get())
+		{
+			FollowerComponent->bBoneTransformTeleported = true;
+			FollowerComponent->bForceMeshObjectUpdate = true;
+			if (FollowerComponent->bRenderStateCreated)
+			{
+				FollowerComponent->MarkRenderDynamicDataDirty();
+			}
+		}
+	}
+
+	PoseHistoryProvider->ApplyPendingBoneTransformTeleport();
+}
+
+void USkinnedMeshComponent::ApplyPendingBoneTransformTeleport()
+{
+	if (!bBoneTransformTeleported)
+	{
+		return;
+	}
+
+	bool bHasRenderingConsumer = MeshObject != nullptr && !IsRenderStateDirty();
+	for (const TWeakObjectPtr<USkinnedMeshComponent>& Follower : FollowerPoseComponents)
+	{
+		if (const USkinnedMeshComponent* FollowerComponent = Follower.Get())
+		{
+			bHasRenderingConsumer |= FollowerComponent->MeshObject != nullptr && !FollowerComponent->IsRenderStateDirty();
+		}
+	}
+
+	if (!bHasRenderingConsumer)
+	{
+		return;
+	}
+
+	BoneTransformTeleportFrame = GFrameCounter;
+	if (BoneTransformUpdateMethodQueue.IsEmpty() || BoneTransformUpdateMethodQueue.Last() != EBoneTransformUpdateMethod::ClearMotionVector)
+	{
+		BoneTransformUpdateMethodQueue.Add(EBoneTransformUpdateMethod::ClearMotionVector);
+	}
+	UpdateBoneTransformRevisionNumber();
+
+	// A pose-only leader has no upload of its own. Existing followers carry independent
+	// pending bits, so retaining the provider bit would replay this event on later recreates.
+	if (!MeshObject)
+	{
+		bBoneTransformTeleported = false;
 	}
 }
 
