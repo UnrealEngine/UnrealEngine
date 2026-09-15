@@ -3170,6 +3170,14 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 		return false;
 	}
 
+	if (ChunkId != INDEX_NONE && LibraryInstance->GetNumShaders() == 0)
+	{
+		UE_LOGF(LogShaderLibrary, Display, "Not registering empty shader library '%ls' (chunk %d, 0 shaders); leaving the chunk id open for a populated container to claim.", *Library, ChunkId);
+		FShaderLibraryInstancePriorityPair EmptyPair(Priority, LibraryInstance);
+		FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(EmptyPair));
+		return false;
+	}
+
 	{
 		FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
 
