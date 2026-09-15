@@ -393,6 +393,6 @@ private:
 	 */
 	void InvalidateFileVersion()
 	{
-		FileVersionUE = FPackageFileVersion::CreateUE4Version((EUnrealEngineObjectUE4Version)(VER_UE4_OLDEST_LOADABLE_PACKAGE - 1));
+		FileVersionUE = FPackageFileVersion::CreateUE4Version((EUnrealEngineObjectLegacyVersion)(VER_UE4_OLDEST_LOADABLE_PACKAGE - 1));
 	}
 };

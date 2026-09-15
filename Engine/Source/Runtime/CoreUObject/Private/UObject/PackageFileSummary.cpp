@@ -622,8 +622,8 @@ void FPackageFileSummary::SetFileVersions(const int32 EpicUE4, const int32 EpicU
 {
 	// We could also make sure that EpicUE4 is >= VER_UE4_OLDEST_LOADABLE_PACKAGE but there might be a use case for setting
 	// an out of date version.
-	check(EpicUE4 <= EUnrealEngineObjectUE4Version::VER_UE4_AUTOMATIC_VERSION);
-	check(EpicUE5 <= (int32)EUnrealEngineObjectUE5Version::AUTOMATIC_VERSION);
+	check(EpicUE4 <= EUnrealEngineObjectLegacyVersion::VER_UE4_AUTOMATIC_VERSION);
+	check(EpicUE5 <= (int32)EUnrealEngineObjectCurrentVersion::AUTOMATIC_VERSION);
 
 	FileVersionUE.FileVersionUE4 = EpicUE4;
 	FileVersionUE.FileVersionUE5 = EpicUE5;

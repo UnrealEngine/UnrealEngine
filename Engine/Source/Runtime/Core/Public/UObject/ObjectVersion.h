@@ -39,10 +39,7 @@ class FCbWriter;
  */
 
 
-/**
- * FROZEN in //UE5/Main: do not add values here. New global versions are added in //UE6/Main.
- * If the package version must ever change in UE5 (unlikely), add the value to EUnrealEngineObjectLegacyVersion instead.
- */
+/** Current global package version. ONLY edit in //UE6/Main; //UE5/Main carries a static_assert that freezes it at IMPORT_TYPE_HIERARCHIES (1018). */
 enum class EUnrealEngineObjectCurrentVersion : uint32
 {
 	// Note that currently the oldest loadable package version is EUnrealEngineObjectLegacyVersion::VER_UE4_OLDEST_LOADABLE_PACKAGE
@@ -116,9 +113,6 @@ enum class EUnrealEngineObjectCurrentVersion : uint32
 
 /** Former name, kept as a plain alias so existing code compiles unchanged. */
 using EUnrealEngineObjectUE5Version = EUnrealEngineObjectCurrentVersion;
-
-static_assert((uint32)EUnrealEngineObjectCurrentVersion::AUTOMATIC_VERSION == 1018,
-	"Frozen in //UE5/Main: add the value to EUnrealEngineObjectLegacyVersion instead and coordinate with //UE6/Main."); //-V501
 
 /** Frozen UE4-era versions. Fallback if the package version must ever change in UE5 (unlikely). Never edit from //UE6/Main. */
 enum EUnrealEngineObjectLegacyVersion
