@@ -853,6 +853,13 @@ namespace UnrealBuildTool
 			if (bLTOEnabled)
 			{
 				Arguments.Add(Options.HasFlag(ClangToolChainOptions.EnableThinLTO) ? "-flto=thin" : "-flto");
+
+				if (CompileEnvironment.bDevirtualizeFunctionCalls)
+				{
+					Arguments.Add("-fwhole-program-vtables");
+					Arguments.Add("-fforce-emit-vtables");
+					// do not add -fstrict-vtable-pointers here as it is known to cause various issues
+				}
 			}
 
 			// Profile Guided Optimization (PGO)

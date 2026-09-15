@@ -6787,6 +6787,7 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.PGOProfileData = Rules.PGOProfileDataFiles;
 			GlobalCompileEnvironment.bPGOOptimize = Rules.bPGOOptimize && GlobalCompileEnvironment.PGOProfileData != null;
 			GlobalCompileEnvironment.bPGOProfile = Rules.bPGOProfile;
+			GlobalCompileEnvironment.bDevirtualizeFunctionCalls = Rules.bDevirtualizeFunctionCalls;
 			GlobalCompileEnvironment.bAllowRemotelyCompiledPCHs = Rules.bAllowRemotelyCompiledPCHs;
 			GlobalCompileEnvironment.bUseHeaderUnitsForPch = Rules.bUseHeaderUnitsForPch;
 			GlobalCompileEnvironment.bCheckSystemHeadersForModification = Rules.bCheckSystemHeadersForModification;

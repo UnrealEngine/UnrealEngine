@@ -623,6 +623,11 @@ namespace UnrealBuildTool
 		public bool bPGOOptimize { get; set; }
 
 		/// <summary>
+		/// Enable virtual function calls devirtualization
+		/// </summary>
+		public bool bDevirtualizeFunctionCalls { get; set; }
+
+		/// <summary>
 		/// Platform specific PGO profiling data files. The first entry is the primary (clang .profdata / MSVC .pgd); any remainingentries are the MSVC .pgc count files.
 		/// </summary>
 		public IReadOnlyList<FileReference>? PGOProfileData;
@@ -969,6 +974,7 @@ namespace UnrealBuildTool
 			bPGOOptimize = Other.bPGOOptimize;
 			bPGOProfile = Other.bPGOProfile;
 			PGOProfileData = Other.PGOProfileData;
+			bDevirtualizeFunctionCalls = Other.bDevirtualizeFunctionCalls;
 			bPrintTimingInfo = Other.bPrintTimingInfo;
 			bAllowRemotelyCompiledPCHs = Other.bAllowRemotelyCompiledPCHs;
 			bHasSharedResponseFile = Other.bHasSharedResponseFile;

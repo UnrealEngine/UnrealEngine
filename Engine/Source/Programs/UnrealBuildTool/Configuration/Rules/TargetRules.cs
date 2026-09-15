@@ -2460,6 +2460,11 @@ namespace UnrealBuildTool
 		public bool bPGOOptimize { get; set; }
 
 		/// <summary>
+		/// Enable virtual function calls devirtualization
+		/// </summary>
+		public bool bDevirtualizeFunctionCalls { get; set; }
+
+		/// <summary>
 		/// PGO profile-data inputs.
 		/// </summary>
 		internal List<FileReference>? PGOProfileDataFiles;
