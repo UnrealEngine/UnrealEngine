@@ -46,7 +46,7 @@ FAutoConsoleVariableRef CVarEnableVerseAssetReflectionDDC(
 	TEXT("Store Asset Reflection Results in DDC")
 );
 
-int32 GEnableVerseRelativeAssetRemapping = 1;
+int32 GEnableVerseRelativeAssetRemapping = 2;
 FAutoConsoleVariableRef CVarEnableVerseRelativeAssetRemapping(
 	TEXT("Valkyrie.EnableVerseRelativeAssetRemapping"),
 	GEnableVerseRelativeAssetRemapping,
@@ -260,7 +260,7 @@ bool Verse::AssetReflection::FModule::IsRootModule() const
 	return (const FModule*)GetRootModule() == this;
 }
 
-const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, const FString& FolderPath, const FString& AssetName) const
+const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, EAssetDeclKind Kind, const FString& FolderPath, const FString& AssetName, const FString& ReferencingFolderPath) const
 {
 	uLang::CUTF8String Decl;
 	if (GEnableVerseRelativeAssetRemapping == 0 || (GEnableVerseRelativeAssetRemapping == 1 && !CanHackPublicAccess()))
@@ -274,9 +274,48 @@ const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl
 		return Decl;
 	}
 
+	/**
+	* Value references are deliberately not remapped yet.  A class body initializer that names another asset's data definition
+	* requires that definition to already have been emitted, but assets are written in arbitrary module-tree order with no regard
+	* for reference dependencies, producing the error "Can't access a data definition's value from a preceding expression").  The
+	* fallback MakeAsset takes a path string and carries no such dependency.  Lifting this restriction could involve a prepass to
+	* establish an emission order, and only remap a reference when its target is ordered earlier.
+	*/
+	if (Kind == EAssetDeclKind::Value)
+	{
+		return Decl;
+	}
+
 	if (GEnableVerseRelativeAssetRemapping != 2 && !CheckModuleAccessLevel(RequiredAccessLevel))
 	{
 		return Decl;
+	}
+
+	/**
+	* Resolve the referencing asset's own module chain up front.  Every module in that chain either is, or encloses, the
+	* module the reference will be written from, so it is already in scope and needs no access specifier to be named.  A
+	* module off that chain is entered from a sibling branch, and one that renders bare cannot be entered that way - the
+	* generated Verse fails with "Invalid access of <access> class constructor `X` from class `Y`".  If the referencing
+	* path does not resolve, the chain stays empty and every module is treated as cross-branch - the strict, fail-safe case,
+	* which is also what an empty ReferencingFolderPath gives.
+	*/
+	TSet<const FModule*> ReferencingChain;
+	if (!ReferencingFolderPath.IsEmpty())
+	{
+		TArray<FString> ReferencingParts;
+		ReferencingFolderPath.ParseIntoArray(ReferencingParts, TEXT("/"));
+
+		const FModule* ReferencingModule = this;
+		ReferencingChain.Add(ReferencingModule);
+		for (int32 Index = 1; Index < ReferencingParts.Num(); ++Index)
+		{
+			ReferencingModule = ReferencingModule->Submodules.Find(ReferencingParts[Index]);
+			if (!ReferencingModule)
+			{
+				break;
+			}
+			ReferencingChain.Add(ReferencingModule);
+		}
 	}
 
 	TArray<FString> PathParts;
@@ -284,16 +323,11 @@ const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl
 
 	//First ensure that the object path maps to a valid module path
 	const FModule* CurrentModule = this;
-	bool bIsSubModule = false;
 	for (int32 Index = 1; Index < PathParts.Num(); ++Index)
 	{
 		if (const FModule* Submodule = CurrentModule->Submodules.Find(PathParts[Index]))
 		{
 			CurrentModule = Submodule;
-			if (!bIsSubModule)
-			{
-				bIsSubModule = true;
-			}
 		}
 		else
 		{
@@ -301,7 +335,24 @@ const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl
 			return Decl;
 		}
 
-		if (!CurrentModule->bIsValid || !CurrentModule->CheckModuleAccessLevel(RequiredAccessLevel))
+		if (!CurrentModule->bIsValid)
+		{
+			return Decl;
+		}
+
+
+		/**
+		* Modules in the referencing asset's own chain (which are implicitly already in scope) and public modules may be traversed.
+		* Modules without a specifier normally inherit from the most permissible contained asset, but empty modules with no specifier
+		* default to epic internal access, making them impossible to traverse.  Modules can't be given <scoped> specifiers to solve
+		* this (in FKnownAssetTypesImpl::ReflectAssetsForModule below), which could theoretically broaden accessibility, as it can
+		* conflict with partial definitions in the project's _exports.verse, leading to the compile error "Attributes of partial
+		* module definition differ from attributes of related other partial definition.(3623)".  A workaround for creators is
+		* to manually set empty intermediate path modules to public, but some sort of fundamental architectural change to Verse would
+		* otherwise be required to generalize accessibility here.
+		*/
+		if (!ReferencingChain.Contains(CurrentModule)
+			&& (!CurrentModule->IsPublic() || !CurrentModule->CheckModuleAccessLevel(RequiredAccessLevel)))
 		{
 			return Decl;
 		}
@@ -324,53 +375,83 @@ const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl
 			}
 		}
 
+		/**
+		* CanHackPublicAccess() forces everything public, regardless of what the asset specifies.  Without it we accept Public and
+		* Scoped assets: unlike modules (handled above), asset definitions do include their own <scoped{...}> specifier, so the resolved
+		* name is legal, and CompareAccessLevels() above has already enforced that this asset is at least as permissive as the
+		* referencing one.  Scoped is safe to admit because scoped{} is keyed on PackageVersePath and this lookup only ever walks the
+		* current root module's submodules, so a resolved parent is always in the same package and therefore the same scope.
+		*/
+		if (!CanHackPublicAccess()
+			&& ExistingAssetAccessLevel != EAccessLevel::Public
+			&& ExistingAssetAccessLevel != EAccessLevel::Scoped)
+		{
+			return Decl;
+		}
+
 		if (ExistingAsset->ValidationState == EAssetValidationState::Valid)
 		{
-			uLang::CUTF8String ModuleQualifier;
-			if (bIsSubModule)
-			{
-				if (Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread())
+			/**
+			* Resolve against the definitions the asset generates, so the returned name matches the kind the caller needs and
+			* carries whatever suffix that definition was emitted under.  An asset can produce a class and a MakeAsset variable
+			* whose names differ only by an "_asset" suffix, and using the wrong one yields "Expected a type, got <name> instead".
+			*/
+			const FDefinition* MatchingDefinition = ExistingAsset->Definitions.FindByPredicate(
+				[Kind](const FDefinition& Definition)
 				{
-					uLang::CUTF8StringBuilder QualifierBuilder;
+					return Definition.Kind == Kind && !Definition.Name.IsEmpty();
+				});
 
-					QualifierBuilder.AppendFormat("(%s:)", *PackageVersePath);
-
-					if (!CurrentModule->ParentPath.IsEmpty())
-					{
-						QualifierBuilder.Append(*FULangConversionUtils::FStringToULangStr(CurrentModule->ParentPath));
-
-						if (!CurrentModule->ParentPath.EndsWith(".") && !CurrentModule->Name.StartsWith(TEXT(".")))
-						{
-							QualifierBuilder.Append(".");
-						}
-					}
-
-					if (!CurrentModule->Name.IsEmpty())
-					{
-						QualifierBuilder.Append(*FULangConversionUtils::FStringToULangStr(CurrentModule->Name));
-						if (!CurrentModule->Name.EndsWith(TEXT(".")))
-						{
-							QualifierBuilder.Append(".");
-						}
-					}
-
-					ModuleQualifier = QualifierBuilder.MoveToString();
-				}
+			if (!MatchingDefinition)
+			{
+				return Decl;
 			}
 
-			//Currently this only points at the non-asset suffix version of the asset path, may need updating in future for other asset referencing.
+			/**
+			* Always qualify.  This used to be done only for submodules, but this fails inside a class body, where the root module
+			* scope isn't (yet?) visible, producing the error ("Accessing instance member `X` from this scope is not yet implemented").
+			*/
+			uLang::CUTF8String ModuleQualifier;
+			if (Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread())
+			{
+				uLang::CUTF8StringBuilder QualifierBuilder;
+
+				QualifierBuilder.AppendFormat("(%s:)", *PackageVersePath);
+
+				if (!CurrentModule->ParentPath.IsEmpty())
+				{
+					QualifierBuilder.Append(*FULangConversionUtils::FStringToULangStr(CurrentModule->ParentPath));
+
+					if (!CurrentModule->ParentPath.EndsWith(".") && !CurrentModule->Name.StartsWith(TEXT(".")))
+					{
+						QualifierBuilder.Append(".");
+					}
+				}
+
+				if (!CurrentModule->Name.IsEmpty())
+				{
+					QualifierBuilder.Append(*FULangConversionUtils::FStringToULangStr(CurrentModule->Name));
+					if (!CurrentModule->Name.EndsWith(TEXT(".")))
+					{
+						QualifierBuilder.Append(".");
+					}
+				}
+
+				ModuleQualifier = QualifierBuilder.MoveToString();
+			}
+
 			Decl = uLang::CUTF8String("%s%s",
 				*ModuleQualifier,
-				*FULangConversionUtils::FStringToULangStr(ExistingAsset->Asset.GetAssetName(ESuffix::None)));
+				*FULangConversionUtils::FStringToULangStr(MatchingDefinition->Name));
 		}
 	}
 
 	return Decl;
 }
 
-const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, const FSoftObjectPath& SoftObjectPath) const
+const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, EAssetDeclKind Kind, const FSoftObjectPath& SoftObjectPath, const FString& ReferencingFolderPath) const
 {
-	return FindVerseAssetDecl(RequiredAccessLevel, FPaths::GetPath(SoftObjectPath.GetLongPackageName()), SoftObjectPath.GetAssetName());
+	return FindVerseAssetDecl(RequiredAccessLevel, Kind, FPaths::GetPath(SoftObjectPath.GetLongPackageName()), SoftObjectPath.GetAssetName(), ReferencingFolderPath);
 }
 
 bool Verse::AssetReflection::FRootModule::CanHackPublicAccess() const
@@ -751,12 +832,21 @@ namespace
 		KeyBuilder << PackageSavedHash;
 		KeyBuilder << SiblingContextHash;
 
-		const uint8 ConfigBits =	(Context.bIsSceneGraphEnabled			? 1 << 0 : 0) |
+		// // Tri-state, uses 2 bits.  Clamped to avoid spilling into other bits on out of range values.
+		const uint16 AssetRemapBits = (uint8)FMath::Min((uint32)GEnableVerseRelativeAssetRemapping, 3u);
+
+		const uint16 ConfigBits =	(Context.bIsSceneGraphEnabled			? 1 << 0 : 0) |
 									(Context.bIsSceneGraphAnimationEnabled	? 1 << 1 : 0) |
 									(Context.bProjectRequiresInternalAPI	? 1 << 2 : 0) |
 									(Context.bDefsInClasses					? 1 << 3 : 0) |
-									// Affects the sibling context results
-									(GEnableVerseRelativeAssetRemapping		? 1 << 4 : 0);
+									(Context.bAllowRedirectorReflection		? 1 << 4 : 0) |
+									// Affects the sibling context results.  Static analysis strangely throws an implicit
+									// conversion error for (AssetRemapBits << 4) |, so OR individual bits to the result.
+									((AssetRemapBits & 1)					? 1 << 5 : 0) |
+									((AssetRemapBits & 2)					? 1 << 6 : 0) |
+									// Gates CanHackPublicAccess(), which affects certain types of asset reflection.
+									(Verse::CVarAlwaysReflectModulesAsPublicHack.GetValueOnAnyThread() ? 1 << 7 : 0) |
+									(Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread() ? 1 << 8 : 0);
 		KeyBuilder << ConfigBits;
 		KeyBuilder << Context.EffectiveVerseVersion;
 		KeyBuilder << Context.VerseUploadedAtFNVersion;
@@ -1135,6 +1225,21 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 					// which affect FindVerseAssetDecl() results for sibling assets in the RootModule.
 					const uint8 AccessByte = static_cast<uint8>(AssetType.GetAccessLevel());
 					SiblingContextBuilder.Update(&AccessByte, sizeof(AccessByte));
+
+					// Reflection output also depends on console variables owned by the modules that
+					// implement IInstancedAsset.
+					const uint32 ReflectionConfigHash = FindInstancedAssetMapping(&AssetType)->GetReflectionConfigHash();
+					SiblingContextBuilder.Update(&ReflectionConfigHash, sizeof(ReflectionConfigHash));
+				}
+
+				// FRootModule::CanHackPublicAccess() matches the package's Verse path against this list.  Editing the list
+				// therefore can change generated output for affected projects without touching any console variable.
+				TArray<FString> PublicAccessPathPrefixes;
+				GConfig->GetArray(TEXT("Verse.PublicAccessHack"), TEXT("PathPrefixes"), PublicAccessPathPrefixes, GEngineIni);
+				PublicAccessPathPrefixes.Sort();
+				for (const FString& Prefix : PublicAccessPathPrefixes)
+				{
+					SiblingContextBuilder.Update(*Prefix, Prefix.Len() * sizeof(TCHAR));
 				}
 
 				SiblingContextHash = FIoHash(SiblingContextBuilder.Finalize());

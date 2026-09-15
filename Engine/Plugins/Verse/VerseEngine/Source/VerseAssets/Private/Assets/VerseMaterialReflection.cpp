@@ -13,8 +13,11 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Misc/Paths.h"
 #include "Templates/Function.h"
+#include "Templates/TypeHash.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "ULangUEUtils.h"
 #include "UObject/NameTypes.h"
@@ -56,11 +59,62 @@ namespace MaterialReflection
 		TEXT("Reflect parameterized decals from material assets in asset digest (true/false)")
 	);
 
+	/**
+	* Material-only opt-ins for the two features that otherwise depend on shared, all-asset-type console
+	* variables (Valkyrie.EnableParentChildAssetMapping and Valkyrie.EnableGetterSetterPropertyReflection).
+	* Each is OR'd with its shared counterpart, turning on the relevant feature if either is set.
+	*/
+	bool bEnableMaterialParentChildAssetMapping = true;
+	FAutoConsoleVariableRef CVarEnableMaterialParentChildAssetMapping(
+		TEXT("Valkyrie.Materials.EnableParentChildAssetMapping"),
+		bEnableMaterialParentChildAssetMapping,
+		TEXT("Reflect a material instance as a child of its parent material's Verse class, for materials only.\n")
+		TEXT("Still requires the parent to be resolvable: see Valkyrie.EnableVerseRelativeAssetRemapping.")
+	);
+
+	bool bEnableMaterialGetterSetterPropertyReflection = false;
+	FAutoConsoleVariableRef CVarEnableMaterialGetterSetterPropertyReflection(
+		TEXT("Valkyrie.Materials.EnableGetterSetterPropertyReflection"),
+		bEnableMaterialGetterSetterPropertyReflection,
+		TEXT("Reflect material parameters as getter/setter accessor pairs rather than plain replicated vars,\n")
+		TEXT("for materials only.")
+	);
+
 #if WITH_VERSE_COMPILER
 	bool EnableVerseClassEditorReflection(const Verse::AssetReflection::FRootModule* RootModule)
 	{
 		return GEnableVerseClassEditorReflection == 2 || (GEnableVerseClassEditorReflection == 1 && RootModule && RootModule->CanHackPublicAccess());
 	}
+
+	/**
+	* Stand in for a base material parameter that fails to convert, typically due to being null.  When reflected, we want a valid
+	* default value, and the engine's built in Black texture is chosen rather than DefaultTexture for size (3.7KB vs 34KB).  Note
+	* that null parameter values are rare in practice (testing found 2 out of 400 projects affected), as null parameters fail
+	* translation, so the issue can only occur for unreachable parameters (due to switch, or outright not connected to the graph),
+	* which people don't tend to deliberately author.
+	*/
+	static UTexture2D* GetPlaceholderTexture()
+	{
+		return LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+	}
+
+	/** One parameter that survived every cull, with its value already converted. */
+	struct FEmittedParameter
+	{
+		FMaterialParameterInfo Info;
+		FMaterialParameterMetadata Metadata;
+		/** Type, Name and Value are filled in; the caller owns Category and the flags. */
+		FVerseProperty Property;
+	};
+
+	struct FGatheredParameters
+	{
+		/** Survived the culls and will be declared. */
+		TArray<FEmittedParameter> Emitted;
+		/** Everything walked, before any cull.  Divergence is judged on this set, because the duplicate-name
+			check discards all but the first association of a name and the discarded ones still count. */
+		TArray<TPair<FMaterialParameterInfo, FMaterialParameterMetadata>> Considered;
+	};
 
 	FMaterialInstancedReflection::FMaterialInstancedReflection(const FString& AssetTypeName)
 		: IPropertyReflection::InstancedReflection(AssetTypeName)
@@ -72,6 +126,26 @@ namespace MaterialReflection
     bool FMaterialInstancedReflection::IsReflectionEnabledForAssetClass() const
 	{
 		return bEnableVerseParameterizedMaterialsAssetReflection || bEnableVerseDecalMaterialAssetReflection;
+	}
+
+	uint32 FMaterialInstancedReflection::GetReflectionConfigHash() const
+	{
+		const uint32 MaterialConfigBits =
+			(bEnableVerseParameterizedMaterialsAssetReflection	? 1u << 0 : 0u) |
+			(bEnableVerseDecalMaterialAssetReflection			? 1u << 1 : 0u) |
+			(bEnableMaterialParentChildAssetMapping				? 1u << 2 : 0u) |
+			(bEnableMaterialGetterSetterPropertyReflection		? 1u << 3 : 0u) |
+			(FMath::Min((uint32)GEnableVerseClassEditorReflection, 2u) << 4);			// tri state, uses two bits
+
+		// Merge the base reflection class config with this one
+		uint32 Hash = IPropertyReflection::InstancedReflection::GetReflectionConfigHash();
+		Hash = HashCombine(Hash, MaterialConfigBits);
+		return Hash;
+	}
+
+	bool FMaterialInstancedReflection::UsesParentChildAssetMapping() const
+	{
+		return bEnableMaterialParentChildAssetMapping;
 	}
 
 	const FString& FMaterialInstancedReflection::GetPropertyAssetClass() const
@@ -108,9 +182,49 @@ namespace MaterialReflection
 		{ 
 			if (const UMaterialInstanceConstant* Material = Cast<UMaterialInstanceConstant>(Input.Asset.Data.GetAsset()))
 			{
+				/**
+				* An instance whose layer stack differs from its parent's is deliberately reflected as parentless, so it declares its
+				* whole parameter list rather than inheriting one.  Layer overrides can introduce new parameters, and the assumption is
+				* made that the base material class declares a full parameter set, and child classes can subsequently assume all member
+				* parameters should be marked <override>.
+				*
+				* Compares the resolved function lists rather than merely checking FStaticParameterSet::bHasMaterialLayers.  That flag is
+				* set from FMaterialLayersFunctions::MatchesParent, whose final check reads:
+				*
+				*     if (LayerIndex > 0 && Runtime.Blends[LayerIndex - 1] == ParentRuntime.Blends[...])
+				*         return false;
+				*
+				* Which seems like a bug -- the comparison appears inverted and that it should be "!=".  Even if that were fixed, this
+				* comparison is narrower, only checking what specifically matters to reflection, so it's not unreasonable to separate
+				* it out either way (although that bug should be independently investigated).
+				*/
 				if (UMaterialInterface* MICParent = Material->Parent)
 				{
-					const uLang::CUTF8String MICParentVersePath = Input.RootModule->FindVerseAssetDecl(Input.Asset.GetAccessLevel(), MICParent->GetPathName());
+					FMaterialLayersFunctions InstanceLayers;
+					FMaterialLayersFunctions ParentLayers;
+					const bool bInstanceHasLayers = Material->GetMaterialLayers(InstanceLayers);
+					const bool bParentHasLayers = MICParent->GetMaterialLayers(ParentLayers);
+
+					const bool bLayerStackDiffers = bInstanceHasLayers != bParentHasLayers
+						|| (bInstanceHasLayers
+							&& (InstanceLayers.Layers != ParentLayers.Layers || InstanceLayers.Blends != ParentLayers.Blends));
+
+					if (bLayerStackDiffers)
+					{
+						return IPropertyReflection::InstancedReflection::OptionalParentRemapping(Input, DefaultQualifier, DefaultType, OutInheritedType);
+					}
+				}
+
+				if (UMaterialInterface* MICParent = Material->Parent)
+				{
+					// The result becomes the base class in "class<...>(<InheritedType>)", so only a Type declaration will work.
+					// The referencing folder path lets the lookup distinguish an in-scope parent (same or enclosing module) from a
+					// cross-branch one, which needs intermediate modules on the way to the target to be <public> to be accessible.
+					const uLang::CUTF8String MICParentVersePath = Input.RootModule->FindVerseAssetDecl(
+						Input.Asset.GetAccessLevel(),
+						Verse::AssetReflection::EAssetDeclKind::Type,
+						MICParent->GetPathName(),
+						FPaths::GetPath(Input.Asset.Data.PackageName.ToString()));
 					if (MICParentVersePath.IsFilled())
 					{
 						OutInheritedType = MICParentVersePath;
@@ -141,11 +255,125 @@ namespace MaterialReflection
 			return false;
 		}
 
+		// Material-only getter/setter opt-in.  Applies to both the VCE and auto-reflection branches below, so it is set before either runs.
+		if (bEnableMaterialGetterSetterPropertyReflection)
+		{
+			Output.bUseGetterSetterReflection = true;
+		}
+
 		/**
 		* This bool diverges the code depending on whether the MIC has a parent in an accessible digest/module. 
 		* If true, we only write out the overridden paramaters for that MIC, if false we reflect as normal.
 		*/
 		const bool bIsValidChild = Input.bHasParent && Material->IsA<UMaterialInstanceConstant>();
+
+		// Entries in Output.ParametersFound (index and source parameter name) whose declaration would only
+		// restate what the parent class already declares, plus every name that genuinely diverges from the
+		// parent.  Resolved after the decal class below, which needs the unfiltered set.
+		TArray<TPair<int32, FName>> InheritedParameterEntries;
+		TSet<FName> DivergentParameterNames;
+
+		/**
+		* bAllowInheritedValueFallback is set specifically for base classes that declare their own parameters.  For
+		* these, values that fail conversion (in practice, a texture that is null or not a UTexture2D) are inherited
+		* from the nearest valid ancestor value.  That matches the behavior of the renderer, which goes up the
+		* inheritance chain when looking for parameter values.  When no ancestor converts either, the parameter is
+		* emitted against a placeholder rather than dropped, so the shape stays independent of validity.  The root
+		* parent class must always declare the full parameter set, so anything that's a child can implicitly assume
+		* all parameters it declares are overrides.
+		*/
+		auto GatherEmittedParameters = [this, &Input](
+			const UMaterialInterface* Asset,
+			bool bAllowInheritedValueFallback,
+			FPropertyGeneratorOutput* OptionalOutput) -> FGatheredParameters
+		{
+			FGatheredParameters Gathered;
+			TSet<FName> DuplicateNames;
+
+			for (const FPropertyConversion& Conversion : Input.PropertyConversions)
+			{
+				if (!Conversion.bIsAccessible)
+				{
+					continue;
+				}
+
+				const EMaterialParameterType ParameterType = GetMaterialParameterTypeFromString(Conversion.PropertyType);
+				TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParamData;
+				Asset->GetAllParametersOfType(ParameterType, ParamData);
+
+				// Built lazily, and only if some value actually fails to convert.
+				TArray<TMap<FMaterialParameterInfo, FMaterialParameterMetadata>> AncestorParamData;
+				bool bAncestorParamDataBuilt = false;
+
+				for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& ParamInfo : ParamData)
+				{
+					Gathered.Considered.Emplace(ParamInfo);
+
+					if (!ValidateParameterName(Input, OptionalOutput, DuplicateNames, ParamInfo.Key.Name))
+					{
+						continue;
+					}
+
+					FEmittedParameter Entry;
+					Entry.Info = ParamInfo.Key;
+					Entry.Metadata = ParamInfo.Value;
+					Entry.Property.Type = Conversion.FullPath;
+					Entry.Property.Name = FULangConversionUtils::FNameToULangStr(ParamInfo.Key.Name);
+					Entry.Property.bIsEditable = false;
+
+					bool bConverted = TryConvertParameterValue(Input, Conversion, Entry.Property, ParamInfo.Value.Value);
+
+					if (!bConverted && bAllowInheritedValueFallback)
+					{
+						if (!bAncestorParamDataBuilt)
+						{
+							bAncestorParamDataBuilt = true;
+							const UMaterialInstance* Instance = Cast<UMaterialInstance>(Asset);
+							const UMaterialInterface* Ancestor = Instance ? ToRawPtr(Instance->Parent) : nullptr;
+							while (Ancestor)
+							{
+								Ancestor->GetAllParametersOfType(ParameterType, AncestorParamData.AddDefaulted_GetRef());
+								const UMaterialInstance* AncestorInstance = Cast<UMaterialInstance>(Ancestor);
+								Ancestor = AncestorInstance ? ToRawPtr(AncestorInstance->Parent) : nullptr;
+							}
+						}
+
+						// Nearest ancestor first, matching how the runtime lookup resolves.
+						for (const TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& AncestorParams : AncestorParamData)
+						{
+							if (const FMaterialParameterMetadata* Inherited = AncestorParams.Find(ParamInfo.Key))
+							{
+								if (TryConvertParameterValue(Input, Conversion, Entry.Property, Inherited->Value))
+								{
+									bConverted = true;
+									break;
+								}
+							}
+						}
+
+						/** Nothing in the chain converts.  Declare the parameter as a placeholder. */
+						if (!bConverted && ParameterType == EMaterialParameterType::Texture)
+						{
+							if (UTexture2D* Placeholder = GetPlaceholderTexture())
+							{
+								bConverted = TryConvertParameterValue(
+									Input, Conversion, Entry.Property, FMaterialParameterValue(Placeholder));
+							}
+						}
+					}
+
+					if (!bConverted)
+					{
+						continue;
+					}
+
+					Gathered.Emitted.Emplace(MoveTemp(Entry));
+				}
+			}
+
+			return Gathered;
+		};
+
 
 		//Add a duplicate name checking system to the property iteration loop.
 		TSet<FName> DuplicateNameCheck;
@@ -201,50 +429,56 @@ namespace MaterialReflection
 			//This is material specific, it gets the CachedData which contains the properties that need to be reflected.
 			const FMaterialCachedExpressionData& CachedData = Material->GetCachedExpressionData();
 
+			// Same gatherer the ancestor replay above uses, so what this declares and what a descendant believes
+			// it declares can never disagree.  A class that re-declares its full list also gets the inherited
+			// value fallback; an inheriting one deliberately does not.
+			const FGatheredParameters Gathered = GatherEmittedParameters(Material, !bIsValidChild, &Output);
+
+#if WITH_EDITORONLY_DATA
 			/**
-			* This method works best for materials because we have to "GetAllParametersOfType" per type specified by GetAvailableConversions,
-			* but it does not need to be done in this order for all reflections, it's also possible other types will find the property then check it is a compatibly conversion
+			* Judged on the pre-cull set: the duplicate-name check discards all but the first association of a
+			* name, and whether the discarded ones diverge still counts.  Keyed by parameter info rather than by
+			* name so that the emitted entry gets its own verdict when associations disagree.
 			*/
-			for (const FPropertyConversion& Conversion : Input.PropertyConversions)
+			TMap<FMaterialParameterInfo, bool> MatchesParentByInfo;
+			if (bIsValidChild)
 			{
-				//Always ensure the Conversion is accessible at this point, some may be available but some may not (yet)
-				if (!Conversion.bIsAccessible)
+				for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& ParamInfo : Gathered.Considered)
 				{
-					continue;
+					// An instance declares what it overrides and inherits the rest.
+					const bool bMatchesParent = !ParamInfo.Value.bOverride;
+
+					MatchesParentByInfo.Add(ParamInfo.Key, bMatchesParent);
+					if (!bMatchesParent)
+					{
+						DivergentParameterNames.Add(ParamInfo.Key.Name);
+					}
 				}
-				const EMaterialParameterType ConversionParameterType = GetMaterialParameterTypeFromString(Conversion.PropertyType);
+			}
+#endif
 
-				//These are material specific property data extraction methods
-				TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParamData;
-				Material->GetAllParametersOfType(ConversionParameterType, ParamData);
+			for (const FEmittedParameter& Entry : Gathered.Emitted)
+			{
+				FVerseProperty VerseProperty = Entry.Property;
+				VerseProperty.Category		= MaterialParamCategory;
+				// The root parent class always declares the full parameter set, so anything that's a child can assume all
+				// parameters it declares are overrides.
+				VerseProperty.bIsOverride	= bIsValidChild;
 
-				for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& ParamInfo : ParamData)
+				// Ideally we would skip CPD values, but some islands appear to be using them, so to avoid breaking we need to deprecate vs remove which is not ideal
+				// Next step might be to have an asset creation cut off where we can remove rather than deprecated
+				VerseProperty.bIsDeprecated	= Entry.Metadata.PrimitiveDataIndex != INDEX_NONE;
+
+#if WITH_EDITORONLY_DATA
+				if (const bool* bMatchesParent = MatchesParentByInfo.Find(Entry.Info); bMatchesParent && *bMatchesParent)
 				{
-					if (!ValidateParameterName(Input, Output, DuplicateNameCheck, ParamInfo.Key.Name))
-					{
-						continue;
-					}
-
-					FVerseProperty VerseProperty;
-					VerseProperty.Type			= Conversion.FullPath;
-					VerseProperty.Name			= FULangConversionUtils::FNameToULangStr(ParamInfo.Key.Name);
-					VerseProperty.Category		= MaterialParamCategory;
-					VerseProperty.bIsOverride	= bIsValidChild;
-					VerseProperty.bIsEditable	= false;
-
-					// Ideally we would skip CPD values, but some islands appear to be using them, so to avoid breaking we need to deprecate vs remove which is not ideal
-					// Next step might be to have an asset creation cut off where we can remove rather than deprecated
-					VerseProperty.bIsDeprecated	= ParamInfo.Value.PrimitiveDataIndex != INDEX_NONE;
-
-					if (!TryConvertParameterValue(Input, Conversion, VerseProperty, ParamInfo.Value.Value))
-					{
-						continue;
-					}
-
-					// Add the property
-					Output.ParametersFound.Emplace(MoveTemp(VerseProperty));
-					bAddColorsDependency |= ConversionParameterType == EMaterialParameterType::Vector;
+					InheritedParameterEntries.Emplace(Output.ParametersFound.Num(), Entry.Info.Name);
 				}
+#endif
+
+				// Add the property
+				Output.ParametersFound.Emplace(MoveTemp(VerseProperty));
+				bAddColorsDependency |= Entry.Metadata.Value.Type == EMaterialParameterType::Vector;
 			}
 		}
 
@@ -295,6 +529,29 @@ namespace MaterialReflection
 			Output.bRequiresSceneGraphDependencies = true;
 		}
 
+		/**
+		* Resolve inherited parameters last, so the decal class above is built from the full set.  That class derives
+		* decal_component rather than the parent material's class, so it has nothing to inherit and must declare every
+		* parameter.
+		*/
+		if (!InheritedParameterEntries.IsEmpty())
+		{
+			// Keep a parameter if any association of that name diverges from the parent.  Layered materials expose
+			// the same name once per layer while ParametersFound holds only the first, so without this the result
+			// would depend on which association ParamData happened to yield first.
+			InheritedParameterEntries.RemoveAll(
+				[&DivergentParameterNames](const TPair<int32, FName>& Entry)
+				{
+					return DivergentParameterNames.Contains(Entry.Value);
+				});
+
+			// Indices are ascending, so removing back to front keeps the remaining ones valid.
+			for (int32 It = InheritedParameterEntries.Num() - 1; It >= 0; --It)
+			{
+				Output.ParametersFound.RemoveAt(InheritedParameterEntries[It].Key);
+			}
+		}
+
 		//Return if classes have been added.
 		return !Output.ParametersFound.IsEmpty();
 	}
@@ -309,13 +566,16 @@ namespace MaterialReflection
 		return bIsSceneGraphEnabled ? IPropertyReflection::InstancedReflection::GetDefaultMakeAssetType(bIsSceneGraphEnabled) : EMakeAssetType::OriginalName;
 	}
 
-	bool FMaterialInstancedReflection::ValidateParameterName(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output, TSet<FName>& DuplicateNameCheck, FName ParameterName) const
+	bool FMaterialInstancedReflection::ValidateParameterName(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput* Output, TSet<FName>& DuplicateNameCheck, FName ParameterName) const
 	{
 		// Duplicate name check
 		if (DuplicateNameCheck.Contains(ParameterName))
 		{
 			//If this is a duplicate, add it to the parameters duplcated list.
-			Output.ParametersDuplicated.Add(FULangConversionUtils::FNameToULangStr(ParameterName));
+			if (Output)
+			{
+				Output->ParametersDuplicated.Add(FULangConversionUtils::FNameToULangStr(ParameterName));
+			}
 			return false;
 		}
 		else
@@ -326,7 +586,10 @@ namespace MaterialReflection
 		//If the name isn't a duplicate, double check it also is a compatible property name.
 		if (!IsCompatibleNameIdentifier(Input.ReservedWords, ParameterName.ToString()))
 		{
-			Output.ParametersBadIdentifier.Add(FULangConversionUtils::FNameToULangStr(ParameterName));
+			if (Output)
+			{
+				Output->ParametersBadIdentifier.Add(FULangConversionUtils::FNameToULangStr(ParameterName));
+			}
 			return false;
 		}
 		return true;

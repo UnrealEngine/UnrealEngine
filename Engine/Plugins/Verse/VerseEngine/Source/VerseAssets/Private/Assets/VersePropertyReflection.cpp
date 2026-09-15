@@ -11,6 +11,7 @@
 #include "Engine/EngineTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
 #include "ULangUEUtils.h"
 
 #include "Templates/Function.h"
@@ -57,6 +58,18 @@ namespace IPropertyReflection
 	bool CanEnableGetterSetterPropertyReflection(const Verse::AssetReflection::FRootModule* RootModule)
 	{
 		return bEnableVerseGetterSetterPropertyReflection && RootModule && RootModule->CanHackPublicAccess();
+	}
+
+	uint32 InstancedReflection::GetReflectionConfigHash() const
+	{
+		// Every console variable here changes the generated class shape, so each must invalidate the
+		// asset manifest DDC.  Derived reflectors combine their own settings with this value.
+		const uint32 ConfigBits =
+			(bEnableVersePropertyReflection				? 1u << 0 : 0u) |
+			(bEnableVerseParentChildAssetMapping		? 1u << 1 : 0u) |
+			(bEnableVerseGetterSetterPropertyReflection	? 1u << 2 : 0u);
+
+		return ConfigBits;
 	}
 
 	FVerseTypeReference::FVerseTypeReference(const FTopLevelAssetPath& AssetPath)
@@ -231,7 +244,12 @@ namespace IPropertyReflection
 		uLang::CUTF8String OutDecl;
 		if (Input.RootModule)
 		{
-			OutDecl = Input.RootModule->FindVerseAssetDecl(Input.AssetAccessLevel, ResolvedAssetPath);
+			// Used as a property initialiser, so this is a value position.
+			OutDecl = Input.RootModule->FindVerseAssetDecl(
+				Input.AssetAccessLevel,
+				Verse::AssetReflection::EAssetDeclKind::Value,
+				ResolvedAssetPath,
+				FPaths::GetPath(Input.AssetData->PackageName.ToString()));
 		}
 
 		if (OutDecl.IsFilled())
@@ -280,7 +298,7 @@ namespace IPropertyReflection
 		
 		uLang::CUTF8String InheritedType;
 		bool bUsesParent = false;
-		if (CanEnableParentChildAssetMapping(Input.RootModule))
+		if (CanEnableParentChildAssetMapping(Input.RootModule) || UsesParentChildAssetMapping())
 		{
 			bUsesParent = OptionalParentRemapping(Input, ThisQualifier, ThisType, InheritedType);
 		}
@@ -641,8 +659,15 @@ namespace IPropertyReflection
 							}
 							else
 							{
+								/**
+								* Expected to be unreachable.  A class that does not inherit declares every parameter, and the ancestor walk
+								* always ends at one of those.  Reaching here means either the ancestor set was computed wrongly (an internal
+								* bug), or the child's parameter identities genuinely differ from its ancestors' (for example, a remapped
+								* layer stack changes associations, which could theoretically change how the duplicate-name cull resolves).
+								* Reported rather than dropped, to avoid the parameter being quietly missing, while allowing investigation.
+								* Internal bugs if they occurred would surface as duplicate member compile errors.
+								*/
 								BadOverrides.Add(Entry.Name);
-								continue;
 							}
 						}
 					}
@@ -719,7 +744,7 @@ namespace IPropertyReflection
 				ClassStringBuilder.Append(Block);
 			}
 
-			if (bHasBadIndentifiers || bHasDuplicatedParams || !BadOverrides.IsEmpty())
+			if (bHasBadIndentifiers || bHasDuplicatedParams)
 			{
 				// Write out to digest notes if we can't append to class definition
 				uLang::CUTF8StringBuilder ErrorReportStringBuilder;
@@ -727,18 +752,26 @@ namespace IPropertyReflection
 				ErrorReportStringBuilder.AppendFormat("\n%s<#> %s contain properties that were not reflected.\n", *Input.Indent, *GeneratedClassName);
 				BadIdentifierErrorMessage(ErrorReportStringBuilder, VerseProperties.ParametersBadIdentifier);
 				DuplicateErrorMessage(ErrorReportStringBuilder, VerseProperties.ParametersDuplicated);
-				
-				if (!BadOverrides.IsEmpty())
-				{
-					ErrorReportStringBuilder.AppendFormat(" %sSome parameters from %s (a child class) have been passed back up to digest generation as overrides but were not marked as such: \n", *ErrorMessageIndent, *AssetName);
-					for (const uLang::CUTF8String& Parameter : BadOverrides)
-					{
-						ErrorReportStringBuilder.AppendFormat(" %s'%s'\n", *ParameterIndent, *Parameter);
-					}
-					ErrorReportStringBuilder.Append("\n");
-				}
 
 				Output.DigestNotes.Append(ErrorReportStringBuilder);
+			}
+
+			/**
+			* Kept out of the block above: unlike bad identifiers and duplicates, these parameters *were* reflected,
+			* just declared rather than inherited.  This list is expected to stay empty - see above where it is filled.
+			*/
+			if (!BadOverrides.IsEmpty())
+			{
+				uLang::CUTF8StringBuilder UnexpectedOverrideStringBuilder;
+
+				UnexpectedOverrideStringBuilder.AppendFormat("\n%s<#> %s declared these reflected properties instead of inheriting from its parent class:\n", *Input.Indent, *GeneratedClassName);
+				for (const uLang::CUTF8String& Parameter : BadOverrides)
+				{
+					UnexpectedOverrideStringBuilder.AppendFormat(" %s'%s'\n", *ParameterIndent, *Parameter);
+				}
+				UnexpectedOverrideStringBuilder.Append("\n");
+
+				Output.DigestNotes.Append(UnexpectedOverrideStringBuilder);
 			}
 
 			Output.Manifest.Append(ClassStringBuilder);

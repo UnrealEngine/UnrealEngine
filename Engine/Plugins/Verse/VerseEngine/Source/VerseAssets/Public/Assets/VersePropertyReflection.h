@@ -320,6 +320,12 @@ namespace IPropertyReflection
 		*/
 		UE_API virtual void QueryInstancedAsset(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
 
+		/**
+		* Folds the property-reflection console variables into the asset manifest DDC key.  Overrides in derived
+		* reflectors must combine their own settings with the value returned here.
+		*/
+		UE_API virtual uint32 GetReflectionConfigHash() const override;
+
 	protected:
 
 		//This is a helper function for checking whether a property has a Verse compatible naming convention.
@@ -415,6 +421,12 @@ namespace IPropertyReflection
 		* #Function override optional depending on necessity. Can be expanded but changes need to be reflected in QueryInstancedAsset/ReflectInstancedAsset for additional custom behavior.
 		*/
 		virtual void OptionalTypeRemapping(const FInstancedAssetQueryInput& Input, FTypeRemap& OutTypeRemapper) const {};
+
+		/**
+		* Return true to use parent->child mapping for this asset type regardless of the CVar Valkyrie.EnableParentChildAssetMapping,
+		* so individual reflectors can opt in.
+		*/
+		virtual bool UsesParentChildAssetMapping() const { return false; }
 
 		/**
 		* This is an optional override function for when remapping parent->child types. E.g. an MIC to it's parent Material

@@ -314,7 +314,8 @@ void FInstancedAssetQueryOutput::AddMakeAssetFragment(
 	FString AssetName = Input.Asset.GetAssetName(Suffix);
 	EAccessLevel AccessLevel = Input.Asset.GetAccessLevel();
 	AddFragment(
-		FDefinition{ .Name = AssetName, .AccessLevel = AccessLevel },
+		// This fragment emits a value of the form "Name<access>:type = MakeAsset(...)", not a class.
+		FDefinition{ .Name = AssetName, .AccessLevel = AccessLevel, .Kind = EAssetDeclKind::Value },
 		[](FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input)
 		{
 			check(Input.Definitions.Num() == 1);

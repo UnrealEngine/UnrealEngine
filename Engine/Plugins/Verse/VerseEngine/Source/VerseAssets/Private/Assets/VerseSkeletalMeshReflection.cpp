@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/Paths.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "ULangUEUtils.h"
 #include "UObject/NameTypes.h"
@@ -227,7 +228,11 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 					uLang::CUTF8String AnimDecl;
 					if (Input.RootModule)
 					{
-						AnimDecl = Input.RootModule->FindVerseAssetDecl(Input.AssetAccessLevel, *AnimPath);
+						AnimDecl = Input.RootModule->FindVerseAssetDecl(
+							Input.AssetAccessLevel,
+							Verse::AssetReflection::EAssetDeclKind::Type,
+							*AnimPath,
+							FPaths::GetPath(Input.AssetData->PackageName.ToString()));
 					}
 					if (!AnimDecl.IsFilled())
 					{
