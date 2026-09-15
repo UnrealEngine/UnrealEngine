@@ -17,15 +17,8 @@ DECLARE_CYCLE_STAT(TEXT("Windows Accessibility: GetProperty"), STAT_Accessibilit
 /** Convert our accessible widget type to a Windows control ID */
 ULONG WidgetTypeToControlType(TSharedRef<IAccessibleWidget> Widget)
 {
-	ULONG* Type = FWindowsUIAManager::WidgetTypeToWindowsTypeMap.Find(Widget->GetWidgetType());
-	if (Type)
-	{
-		return *Type;
-	}
-	else
-	{
-		return UIA_CustomControlTypeId;
-	}
+	// The table covers every widget type, and those without a specific mapping hold the custom control type.
+	return FWindowsUIAManager::WidgetTypeToWindowsTypeMap[Widget->GetWidgetType()];
 }
 
 /**
@@ -34,16 +27,8 @@ ULONG WidgetTypeToControlType(TSharedRef<IAccessibleWidget> Widget)
  */
 FString WidgetTypeToLocalizedString(TSharedRef<IAccessibleWidget> Widget)
 {
-	FText* Text = FWindowsUIAManager::WidgetTypeToTextMap.Find(Widget->GetWidgetType());
-	if (Text)
-	{
-		return Text->ToString();
-	}
-	else
-	{
-		static FText CustomControlTypeName = LOCTEXT("ControlTypeCustom", "custom");
-		return CustomControlTypeName.ToString();
-	}
+	// The table covers every widget type, and those without a specific mapping hold the custom control type.
+	return FWindowsUIAManager::WidgetTypeToTextMap[Widget->GetWidgetType()].ToString();
 }
 
 #if !UE_BUILD_SHIPPING

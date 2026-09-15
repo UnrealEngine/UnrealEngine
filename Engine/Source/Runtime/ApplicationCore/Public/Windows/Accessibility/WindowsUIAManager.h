@@ -4,6 +4,7 @@
 
 #if WITH_ACCESSIBILITY && UE_WINDOWS_USING_UIA
 
+#include "Containers/EnumArray.h"
 #include "Templates/SharedPointer.h"
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 
@@ -77,8 +78,15 @@ public:
 	*/
 	void RunInGameThreadBlocking(const TFunction<void()>& Function) const;
 
-	static TMap<EAccessibleWidgetType, ULONG> WidgetTypeToWindowsTypeMap;
-	static TMap<EAccessibleWidgetType, FText> WidgetTypeToTextMap;
+	/**
+	 * Lookup tables from our widget type to the Windows control type and to its human-readable name.
+	 *
+	 * Both cover every widget type, so there is no such thing as a missing entry - a type with no specific
+	 * mapping holds the custom control type.  They are sized from EAccessibleWidgetType, so adding a widget
+	 * type grows them automatically and the new entry defaults to custom until it is given a mapping.
+	 */
+	static UE::TEnumArray<ULONG, EAccessibleWidgetType> WidgetTypeToWindowsTypeMap;
+	static UE::TEnumArray<FText, EAccessibleWidgetType> WidgetTypeToTextMap;
 
 #if !UE_BUILD_SHIPPING
 	void DumpAccessibilityStats() const;

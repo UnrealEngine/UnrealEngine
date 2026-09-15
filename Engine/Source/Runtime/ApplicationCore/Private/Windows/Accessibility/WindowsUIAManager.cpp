@@ -19,8 +19,8 @@
 #include "Internationalization/Culture.h"
 
 
-TMap<EAccessibleWidgetType, ULONG> FWindowsUIAManager::WidgetTypeToWindowsTypeMap;
-TMap<EAccessibleWidgetType, FText> FWindowsUIAManager::WidgetTypeToTextMap;
+UE::TEnumArray<ULONG, EAccessibleWidgetType> FWindowsUIAManager::WidgetTypeToWindowsTypeMap;
+UE::TEnumArray<FText, EAccessibleWidgetType> FWindowsUIAManager::WidgetTypeToTextMap;
 
 #define LOCTEXT_NAMESPACE "SlateAccessibility"
 
@@ -52,35 +52,49 @@ FWindowsUIAManager::FWindowsUIAManager(const FWindowsApplication& InApplication)
 	);
 #endif
 
-	if (WidgetTypeToWindowsTypeMap.Num() == 0)
+	// Populated on first use rather than statically, because an FText cannot be constructed before the
+	// localization system is ready.  Every entry starts as the custom control type, so a widget type
+	// without a specific mapping - including one added to EAccessibleWidgetType later - resolves to custom
+	// without the lookup having to fail.
+	if (WidgetTypeToTextMap[EAccessibleWidgetType::Unknown].IsEmpty())
 	{
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::Button, UIA_ButtonControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::CheckBox, UIA_CheckBoxControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::ComboBox, UIA_ComboBoxControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::Hyperlink, UIA_HyperlinkControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::Image, UIA_ImageControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::Layout, UIA_PaneControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::ScrollBar, UIA_ScrollBarControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::Slider, UIA_SliderControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::Text, UIA_TextControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::TextEdit, UIA_EditControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::Window, UIA_WindowControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::List, UIA_ListControlTypeId);
-			WidgetTypeToWindowsTypeMap.Add(EAccessibleWidgetType::ListItem, UIA_ListItemControlTypeId);
+		for (ULONG& ControlType : WidgetTypeToWindowsTypeMap)
+		{
+			ControlType = UIA_CustomControlTypeId;
+		}
 
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::Button, LOCTEXT("ControlTypeButton", "button"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::CheckBox, LOCTEXT("ControlTypeCheckBox", "check box"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::ComboBox, LOCTEXT("ControlTypeComboBox", "combobox"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::Hyperlink, LOCTEXT("ControlTypeHyperlink", "hyperlink"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::Image, LOCTEXT("ControlTypeImage", "image"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::Layout, LOCTEXT("ControlTypeLayout", "pane"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::ScrollBar, LOCTEXT("ControlTypeScrollBar", "scroll bar"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::Slider, LOCTEXT("ControlTypeSlider", "slider"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::Text, LOCTEXT("ControlTypeText", "text"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::TextEdit, LOCTEXT("ControlTypeTextEdit", "edit"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::Window, LOCTEXT("ControlTypeWindow", "window"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::List, LOCTEXT("ControlTypeList", "List"));
-			WidgetTypeToTextMap.Add(EAccessibleWidgetType::ListItem, LOCTEXT("ControlTypeListItem", "ListItem"));
+		for (FText& ControlTypeName : WidgetTypeToTextMap)
+		{
+			ControlTypeName = LOCTEXT("ControlTypeCustom", "custom");
+		}
+
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::Button]    = UIA_ButtonControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::CheckBox]  = UIA_CheckBoxControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::ComboBox]  = UIA_ComboBoxControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::Hyperlink] = UIA_HyperlinkControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::Image]     = UIA_ImageControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::Layout]    = UIA_PaneControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::ScrollBar] = UIA_ScrollBarControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::Slider]    = UIA_SliderControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::Text]      = UIA_TextControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::TextEdit]  = UIA_EditControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::Window]    = UIA_WindowControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::List]      = UIA_ListControlTypeId;
+		WidgetTypeToWindowsTypeMap[EAccessibleWidgetType::ListItem]  = UIA_ListItemControlTypeId;
+
+		WidgetTypeToTextMap[EAccessibleWidgetType::Button]    = LOCTEXT("ControlTypeButton", "button");
+		WidgetTypeToTextMap[EAccessibleWidgetType::CheckBox]  = LOCTEXT("ControlTypeCheckBox", "check box");
+		WidgetTypeToTextMap[EAccessibleWidgetType::ComboBox]  = LOCTEXT("ControlTypeComboBox", "combobox");
+		WidgetTypeToTextMap[EAccessibleWidgetType::Hyperlink] = LOCTEXT("ControlTypeHyperlink", "hyperlink");
+		WidgetTypeToTextMap[EAccessibleWidgetType::Image]     = LOCTEXT("ControlTypeImage", "image");
+		WidgetTypeToTextMap[EAccessibleWidgetType::Layout]    = LOCTEXT("ControlTypeLayout", "pane");
+		WidgetTypeToTextMap[EAccessibleWidgetType::ScrollBar] = LOCTEXT("ControlTypeScrollBar", "scroll bar");
+		WidgetTypeToTextMap[EAccessibleWidgetType::Slider]    = LOCTEXT("ControlTypeSlider", "slider");
+		WidgetTypeToTextMap[EAccessibleWidgetType::Text]      = LOCTEXT("ControlTypeText", "text");
+		WidgetTypeToTextMap[EAccessibleWidgetType::TextEdit]  = LOCTEXT("ControlTypeTextEdit", "edit");
+		WidgetTypeToTextMap[EAccessibleWidgetType::Window]    = LOCTEXT("ControlTypeWindow", "window");
+		WidgetTypeToTextMap[EAccessibleWidgetType::List]      = LOCTEXT("ControlTypeList", "List");
+		WidgetTypeToTextMap[EAccessibleWidgetType::ListItem]  = LOCTEXT("ControlTypeListItem", "ListItem");
 	}
 }
 
