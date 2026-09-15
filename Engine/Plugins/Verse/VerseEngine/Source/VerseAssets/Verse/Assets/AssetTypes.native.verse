@@ -25,12 +25,6 @@ asset_base<native> := class<computes><epic_internal>{}
 
 asset<native><epic_internal> := class<computes><epic_internal>(asset_base):
 
-    SyncLoad<native><epic_internal>():logic
-
-    Async_Load<native><epic_internal>():sticky_event()
-
-    GetAsyncLoadEvent<native><epic_internal>()<decides>:sticky_event()
-
     GetAssetType<native><epic_internal>()<transacts><decides>:subtype(asset)
 
     InitializeNetworkReplication<native><epic_internal>()<transacts>:void
