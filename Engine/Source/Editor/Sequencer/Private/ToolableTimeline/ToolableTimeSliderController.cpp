@@ -11,6 +11,7 @@
 #include "ISequencer.h"
 #include "Menus/SequencerMarkedFrameContextMenu.h"
 #include "Misc/InputState.h"
+#include "Misc/KeyHelperUtils.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieScene.h"
 #include "MovieSceneTimeHelpers.h"
@@ -864,20 +865,29 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 			// update to match where the full view samples it
 			if (InPointerEvent.IsShiftDown())
 			{
-				// The drag gathers keys from both the timeline's own key selection and the Sequencer
-				// selection. SelectMarkRangeContents below resets only the Sequencer selection, so clear
-				// the timeline's first or keys selected outside the range get swept into the move.
-				Timeline.GetKeySelection().ClearSelectedKeys();
+				CaptureMarkRangeContents(ActiveDragTarget->MarkIndex);
 
-				SelectMarkRangeContents(ActiveDragTarget->MarkIndex);
+				TSet<FSequencerSelectedKey> RangeKeys;
+				TSet<UMovieSceneSection*> RangeSections;
+				if (const TSharedPtr<FSequencer> Sequencer = MouseInput.Timeline->GetSequencer())
+				{
+					KeyHelperUtils::ResolveCapturedRangeContents(*Sequencer->GetNodeTree()
+						, DragMarkRangeKeys, DragMarkRangeSections, &RangeKeys, &RangeSections);
+				}
 
-				// Rebuild the drag operation so it snapshots the moving set from the contents selected
-				// above. This also re-anchors the drag on this first move, matching the full view's
-				// drag threshold.
+				// Expand to the full moving set, adding grouped partner sections and dropping groups with a
+				// locked member, matching the full view's HandleDragMark
+				const TSet<UMovieSceneSection*> MovingSections = KeyHelperUtils::GetMovableSectionSet(RangeSections);
+
+				// Rebuild the drag operation around the captured contents rather than letting it read the
+				// selection, which still holds the keys and sections the user picked and which must stay
+				// put. This also re-anchors the drag on this first move, matching the full view's drag
+				// threshold.
 				KeyAndMarkDragOperation = MakeUnique<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>>(MouseInput
 					, GetViewRange()
 					, ActiveDragTarget->MarkIndex
-					, /*bInIncludeSelectedSections=*/true);
+					, MoveTemp(RangeKeys)
+					, MovingSections);
 			}
 		}
 
@@ -1531,12 +1541,16 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 
 	const bool bToggleSelection = bControlDown || bShiftDown;
 	const bool bMarkAlreadySelected = MarkedFrameSelection.IsSelected(ActiveDragTarget->MarkIndex);
+
+	// Match the full view. A plain grab of an unselected mark starts a mark only move, so the keys must
+	// not ride along. Recorded here instead of clearing the key selection to enforce it, which threw the
+	// user's selection away just for grabbing a mark.
+	bDragMarkCarriesKeySelection = bToggleSelection || bMarkAlreadySelected;
+
 	if (!bToggleSelection && !bMarkAlreadySelected)
 	{
-		// Match the full view. A plain grab of an unselected mark becomes the exclusive selection,
-		// so previously selected keys and sections do not ride along with the drag.
-		SequencerSelection->Empty(~ESelectionTypeFlags::Outliner);
-		Timeline.GetKeySelection().ClearSelectedKeys();
+		// Only the mark selection is exclusive. The keys, sections and outliner rows the user had selected survive the grab.
+		MarkedFrameSelection.Empty();
 		MarkedFrameSelection.Select(ActiveDragTarget->MarkIndex);
 		bMarkSelectedOnMouseDown = true;
 	}
@@ -1548,10 +1562,10 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 		bMarkSelectedOnMouseDown = true;
 	}
 
-	// Selecting the range's contents is deferred to the first drag update in OnMouseMoveImpl. Selecting
-	// here would rewrite the key and section selection for a Shift+click that never drags, which the
-	// full view avoids by selecting contents only after its drag threshold. Shift is read there too,
-	// so both views decide contents-carry from the same moment.
+	// Capturing the range's contents is deferred to the first drag update in OnMouseMoveImpl.
+	// Capturing here would walk the tree for a Shift+click that never drags, which the full view
+	// avoids by capturing only after its drag threshold. Shift is read there too, so both
+	// views decide contents-carry from the same moment.
 	bDragMarkMovesRangeContents = ActiveDragTarget->bIsRangeBody && bHitRangeMark;
 
 	if (ActiveDragTarget->IsRangeEdge())
@@ -1579,7 +1593,7 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 	KeyAndMarkDragOperation = MakeUnique<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>>(InMouseInput
 		, GetViewRange()
 		, ActiveDragTarget->MarkIndex
-		, /*bInIncludeSelectedSections=*/false);
+		, bDragMarkCarriesKeySelection);
 
 	return Utils::MakeDragCaptureReply(InMouseInput.OwnerWidget);
 }

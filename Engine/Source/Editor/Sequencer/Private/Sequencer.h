@@ -90,6 +90,7 @@ struct FNotificationInfo;
 struct FEditorViewportViewModifierParams;
 struct FMovieSceneMarkedFrame;
 struct FSidebarDrawerConfig;
+struct FSequencerSelectedKey;
 template<typename T> struct STemporarilyFocusedSpinBox;
 
 enum class EMapChangeType : uint8;
@@ -104,6 +105,8 @@ namespace UE
 
 	namespace Sequencer
 	{
+		class FChannelModel;
+		class FSectionModel;
 		class FSequenceModel;
 		class FSequencerEditorViewModel;
 		class FSequencerEditorViewModelImpl;
@@ -205,6 +208,12 @@ public:
 
 	/** Clear and reset the selection range. */
 	void ClearSelectionRange();
+
+	/** Gather the keys and sections that fall into the given range into whichever containers are given, leaving the selection
+	 * untouched. When keys are gathered, a section with keys in the range is reported through those keys rather than as a section. */
+	void GatherInRange(const TRange<FFrameNumber>& InRange
+		, TSet<FSequencerSelectedKey>* const OutKeys
+		, TSet<UE::Sequencer::TViewModelPtr<UE::Sequencer::FSectionModel>>* const OutSections) const;
 
 	/** Select all that fall into the current selection range. */
 	void SelectInSelectionRange(const bool bInSelectKeys, const bool bInSelectSections, const bool bInSelectMarkers);
@@ -1165,7 +1174,7 @@ protected:
 	/** Called when a user executes the delete command to delete sections or keys */
 	void DeleteSelectedItems();
 
-	/** Delete the selected marked frames. DeleteSelectedItems dispatches here only when marks are the only selected items. */
+	/** Delete the selected marked frames. DeleteSelectedItems dispatches here whenever marks are selected, after whatever else it deletes. */
 	void DeleteSelectedMarkedFrames();
 
 	/** Transport controls */
@@ -1287,8 +1296,18 @@ private:
 	/** Create set playback end transport control */
 	TSharedRef<SWidget> OnCreateTransportSetPlaybackEnd();
 
+	/** Gather keys and/or sections in a display node that fall into the given range into whichever containers are given.
+	 * When keys are gathered, a section with keys in the range is reported through those keys rather than as a section. */
+	void GatherInRange(const TSharedPtr<UE::Sequencer::FViewModel>& InItem
+		, const TRange<FFrameNumber>& InSelectionRange
+		, TSet<FSequencerSelectedKey>* const OutKeys
+		, TSet<UE::Sequencer::TViewModelPtr<UE::Sequencer::FSectionModel>>* const OutSections) const;
+
 	/** Select keys and/or sections in a display node that fall into the current selection range. */
-	void SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewModel>& Item, const TRange<FFrameNumber>& SelectionRange, bool bSelectKeys, bool bSelectSections);
+	void SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewModel>& InItem
+		, const TRange<FFrameNumber>& InSelectionRange
+		, const bool bInSelectKeys
+		, const bool bInSelectSections);
 	
 	/** Create loop mode transport control */
 	TSharedRef<SWidget> OnCreateTransportLoopMode();

@@ -3085,27 +3085,27 @@ void FSequencer::SetSelectionRangeStart(FFrameTime StartFrame)
 	}
 }
 
-
-void FSequencer::SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewModel>& Item, const TRange<FFrameNumber>& SelectionRange, bool bSelectKeys, bool bSelectSections)
+void FSequencer::GatherInRange(const TSharedPtr<UE::Sequencer::FViewModel>& InItem
+	, const TRange<FFrameNumber>& InSelectionRange
+	, TSet<FSequencerSelectedKey>* const OutKeys
+	, TSet<UE::Sequencer::TViewModelPtr<UE::Sequencer::FSectionModel>>* const OutSections) const
 {
 	using namespace UE::Sequencer;
 
-	IOutlinerExtension* Outliner = Item->CastThis<IOutlinerExtension>();
+	IOutlinerExtension* const Outliner = InItem->CastThis<IOutlinerExtension>();
 	if (Outliner && Outliner->IsFilteredOut())
 	{
 		return;
 	}
 
-	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
-
 	TSet<UMovieSceneSection*> SectionsWithKeys;
 
-	if (bSelectKeys)
+	if (OutKeys)
 	{
 		TArray<FKeyHandle> HandlesScratch;
 
 		TSet<TSharedPtr<FChannelModel>> Channels;
-		SequencerHelpers::GetAllChannels(Item, Channels);
+		SequencerHelpers::GetAllChannels(InItem, Channels);
 
 		for (TSharedPtr<FChannelModel> Channel : Channels)
 		{
@@ -3115,7 +3115,7 @@ void FSequencer::SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewMod
 			if (Section)
 			{
 				HandlesScratch.Reset();
-				KeyArea->GetKeyHandles(HandlesScratch, SelectionRange);
+				KeyArea->GetKeyHandles(HandlesScratch, InSelectionRange);
 
 				if (HandlesScratch.Num() > 0)
 				{
@@ -3124,31 +3124,72 @@ void FSequencer::SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewMod
 
 				for (int32 Index = 0; Index < HandlesScratch.Num(); ++Index)
 				{
-					Selection->KeySelection.Select(Channel, HandlesScratch[Index]);
+					OutKeys->Add(FSequencerSelectedKey(*Section, Channel, HandlesScratch[Index]));
 				}
 			}
 		}
 	}
 
-	if (bSelectSections)
+	if (OutSections)
 	{
-		for (TSharedPtr<FSectionModel> SectionModel : Item->GetDescendantsOfType<FSectionModel>())
+		for (const TViewModelPtr<FSectionModel>& SectionModel : InItem->GetDescendantsOfType<FSectionModel>())
 		{
 			TRange<FFrameNumber> SectionRange = SectionModel->GetRange();
-			if (SectionRange.Overlaps(SelectionRange) && SectionRange.GetLowerBound().IsClosed() && SectionRange.GetUpperBound().IsClosed())
+			if (SectionRange.Overlaps(InSelectionRange) && SectionRange.GetLowerBound().IsClosed() && SectionRange.GetUpperBound().IsClosed())
 			{
 				UMovieSceneSection* Section = SectionModel->GetSection();
 				if (!SectionsWithKeys.Contains(Section))
 				{
-					Selection->TrackArea.Select(SectionModel);
+					OutSections->Add(SectionModel);
 				}
 			}
 		}
 	}
 
-	for (TSharedPtr<FViewModel> Child : Item->GetChildren())
+	for (const FViewModelPtr& Child : InItem->GetChildren())
 	{
-		SelectInSelectionRange(Child, SelectionRange, bSelectKeys, bSelectSections);
+		GatherInRange(Child, InSelectionRange, OutKeys, OutSections);
+	}
+}
+
+void FSequencer::GatherInRange(const TRange<FFrameNumber>& InRange
+	, TSet<FSequencerSelectedKey>* const OutKeys
+	, TSet<UE::Sequencer::TViewModelPtr<UE::Sequencer::FSectionModel>>* const OutSections) const
+{
+	using namespace UE::Sequencer;
+
+	for (const TViewModelPtr<IOutlinerExtension>& DisplayNode : NodeTree->GetRootNodes())
+	{
+		GatherInRange(DisplayNode, InRange, OutKeys, OutSections);
+	}
+}
+
+void FSequencer::SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewModel>& InItem
+	, const TRange<FFrameNumber>& InSelectionRange
+	, const bool bInSelectKeys
+	, const bool bInSelectSections)
+{
+	using namespace UE::Sequencer;
+
+	TSet<FSequencerSelectedKey> Keys;
+	TSet<TViewModelPtr<FSectionModel>> Sections;
+	TSet<FSequencerSelectedKey>* const KeysToGather = bInSelectKeys ? &Keys : nullptr;
+	TSet<TViewModelPtr<FSectionModel>>* const SectionsToGather = bInSelectSections ? &Sections : nullptr;
+	GatherInRange(InItem, InSelectionRange, KeysToGather, SectionsToGather);
+
+	const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
+
+	for (const FSequencerSelectedKey& Key : Keys)
+	{
+		if (const TSharedPtr<FChannelModel> Channel = Key.WeakChannel.Pin())
+		{
+			Selection->KeySelection.Select(Channel, Key.KeyHandle);
+		}
+	}
+
+	for (const TViewModelPtr<FSectionModel>& SectionModel : Sections)
+	{
+		Selection->TrackArea.Select(SectionModel);
 	}
 }
 
@@ -7080,16 +7121,24 @@ void FSequencer::HandleSelectedOutlinerNodesChanged()
 {
 	using namespace UE::Sequencer;
 
+	const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
+	if (!Selection.IsValid())
+	{
+		return;
+	}
+
 	// At the end of the transaction FSequencer::PostUndo is going to call SynchronizeSequencerSelectionWithExternalSelection.
 	// Calling SynchronizeExternalSelectionWithSequencerSelection may call SelectNone.
 	// So we want to prevent the bug of clearing viewport selection and then clearing Sequencer selection as result.
-	if (!GIsTransacting)
+	// The saved selection comes back on the post-undo rebuild after GIsTransacting has cleared, and a selection
+	// transaction opened there would drop the redo stack.
+	if (!GIsTransacting && !Selection->IsRestoringSavedSelection())
 	{
 		SynchronizeExternalSelectionWithSequencerSelection();
 	}
 
 	TSet<UMovieSceneTrack*> SelectedTracks;
-	for (TViewModelPtr<ITrackExtension> TrackModel : ViewModel->GetSelection()->Outliner.Filter<ITrackExtension>())
+	for (const TViewModelPtr<ITrackExtension> TrackModel : Selection->Outliner.Filter<ITrackExtension>())
 	{
 		if (UMovieSceneTrack* Track = TrackModel->GetTrack())
 		{
@@ -7097,7 +7146,7 @@ void FSequencer::HandleSelectedOutlinerNodesChanged()
 		}
 	}	
 	
-	for (TViewModelPtr<ITrackRowExtension> TrackRowModel : ViewModel->GetSelection()->Outliner.Filter<ITrackRowExtension>())
+	for (const TViewModelPtr<ITrackRowExtension> TrackRowModel : Selection->Outliner.Filter<ITrackRowExtension>())
 	{
 		if (UMovieSceneTrack* Track = TrackRowModel->GetParentTrack())
 		{
@@ -7106,7 +7155,7 @@ void FSequencer::HandleSelectedOutlinerNodesChanged()
 	}
 
 	TArray<UMovieSceneSection*> SelectedSections;
-	for (TViewModelPtr<FSectionModel> SectionModel : ViewModel->GetSelection()->TrackArea.Filter<FSectionModel>())
+	for (const TViewModelPtr<FSectionModel> SectionModel : Selection->TrackArea.Filter<FSectionModel>())
 	{
 		if (UMovieSceneSection* Section = SectionModel->GetSection())
 		{
@@ -7114,7 +7163,7 @@ void FSequencer::HandleSelectedOutlinerNodesChanged()
 		}
 	}
 
-	OnSelectionChangedObjectGuidsDelegate.Broadcast(ViewModel->GetSelection()->GetBoundObjectsGuids().Array());
+	OnSelectionChangedObjectGuidsDelegate.Broadcast(Selection->GetBoundObjectsGuids().Array());
 	OnSelectionChangedTracksDelegate.Broadcast(SelectedTracks.Array());
 	OnSelectionChangedSectionsDelegate.Broadcast(SelectedSections);
 }
@@ -7489,6 +7538,8 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 		LastUndoRedoFrameCounter = GFrameCounter;
 	}
 
+	const bool bIsUndoSelectionSync = GFrameCounter == LastUndoRedoFrameCounter;
+
 	UMovieSceneSequence* Sequence = GetFocusedMovieSceneSequence();
 	if( !IsLevelEditorSequencer() )
 	{
@@ -7514,6 +7565,15 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 	
 	// Get the selected sequencer keys for viewport interaction
 	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
+
+	// The undo echo's writes mirror the external selection and must not forget the saved selection
+	// waiting for the post-undo rebuild. A genuine viewport pick carries user intent and supersedes
+	// the saved selection like any other user change, so it holds no mirror scope.
+	TOptional<FSequencerSelection::FScopedSelectionMirror> MirrorScope;
+	if (bIsUndoSelectionSync)
+	{
+		MirrorScope.Emplace(*Selection);
+	}
 
 	FObjectBindingModelStorageExtension* ObjectModelStorage = ViewModel->GetRootModel()->CastDynamic<FObjectBindingModelStorageExtension>();
 	check(ObjectModelStorage);
@@ -7569,8 +7629,6 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 			}
 		}
 	}
-
-	const bool bIsUndoSelectionSync = GFrameCounter == LastUndoRedoFrameCounter;
 
 	// Only the first sync after the transaction is the deferred one, so any later sync this frame behaves normally
 	if (!GIsTransacting)
@@ -8392,31 +8450,41 @@ void FSequencer::DeleteSelectedItems()
 		return;
 	}
 
-	if (ViewModelSelection->KeySelection.Num())
-	{
-		FScopedTransaction DeleteKeysTransaction(LOCTEXT("DeleteKeys_Transaction", "Delete Keys"));
-
-		DeleteSelectedKeys();
-		return;
-	}
-
 	const TSet<UMovieSceneSection*> SelectedSections = ViewModelSelection->GetSelectedSections();
-	if (SelectedSections.Num())
+	const bool bDeleteKeys = ViewModelSelection->KeySelection.Num() > 0;
+	const bool bDeleteSections = !bDeleteKeys && SelectedSections.Num() > 0;
+	const bool bDeleteNodes = !bDeleteKeys && !bDeleteSections && ViewModelSelection->Outliner.Num() > 0;
+	const bool bDeleteMarks = ViewModelSelection->MarkedFrames.Num() > 0;
+
+	FText TransactionText;
+	if (bDeleteMarks && (bDeleteKeys || bDeleteSections || bDeleteNodes))
 	{
-		FScopedTransaction DeleteSectionsTransaction(LOCTEXT("DeleteSections_Transaction", "Delete Sections"));
-
-		DeleteSections(SelectedSections);
-		return;
+		TransactionText = LOCTEXT("DeleteSelection_Transaction", "Delete Selection");
 	}
+	else if (bDeleteKeys)
+	{
+		TransactionText = LOCTEXT("DeleteKeys_Transaction", "Delete Keys");
+	}
+	else if (bDeleteSections)
+	{
+		TransactionText = LOCTEXT("DeleteSections_Transaction", "Delete Sections");
+	}
+	const FScopedTransaction Transaction(TransactionText, !TransactionText.IsEmpty());
 
-	if (ViewModelSelection->Outliner.Num())
+	if (bDeleteKeys)
+	{
+		DeleteSelectedKeys();
+	}
+	else if (bDeleteSections)
+	{
+		DeleteSections(SelectedSections);
+	}
+	else if (bDeleteNodes)
 	{
 		DeleteSelectedNodes(false);
-		return;
 	}
 
-	if (ViewModelSelection->TrackArea.Num() == 0
-		&& ViewModelSelection->MarkedFrames.Num() > 0)
+	if (bDeleteMarks)
 	{
 		DeleteSelectedMarkedFrames();
 	}
@@ -12599,7 +12667,7 @@ void FSequencer::BindCommands()
 			&& (Selection->KeySelection.Num()
 				|| Selection->GetSelectedSections().Num()
 				|| Selection->Outliner.Num()
-				|| (Selection->TrackArea.Num() == 0 && Selection->MarkedFrames.Num()));
+				|| Selection->MarkedFrames.Num());
 	};
 
 	auto CanDuplicate = [this]{

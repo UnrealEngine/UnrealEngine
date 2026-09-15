@@ -25,6 +25,7 @@
 #include "Selection.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "SequencerSelectedKey.h"
 #include "SequencerSettings.h"
 #include "SequencerUtilities.h"
@@ -1365,13 +1366,52 @@ bool FToolableTimeline::CanPasteSelectedKeys() const
 
 void FToolableTimeline::DeleteSelectedKeys()
 {
-	FScopedTransaction Transaction(LOCTEXT("DeleteSelectedKeys_Transaction", "Delete Selected Keys"));
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	const UMovieSceneSequence* const FocusedSequence = Sequencer.IsValid() ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	UMovieScene* const FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	bool bDeleteMarks = false;
+	if (FocusedMovieScene)
+	{
+		// The mark selection can hold stale indices after an undo shrinks the array, and a delete of
+		// only stale indices must not commit an empty transaction
+		FMarkedFrameSelection& MarkSelection = Sequencer->GetSelection().MarkedFrames;
+		const TArray<FMovieSceneMarkedFrame>& MarkedFrames = FocusedMovieScene->GetMarkedFrames();
+		for (const int32 MarkIndex : MarkSelection)
+		{
+			if (MarkedFrames.IsValidIndex(MarkIndex))
+			{
+				bDeleteMarks = true;
+				break;
+			}
+		}
 
-	if (Internal_DeleteSelectedKeys())
+		// A selection of only stale indices can never delete, so it clears here the way the full
+		// view's helper clears it, instead of holding the Delete command enabled forever
+		if (!bDeleteMarks && MarkSelection.Num() > 0)
+		{
+			MarkSelection.Empty();
+		}
+	}
+
+	// The union of keys and marks takes the full view's label
+	const FText TransactionText = bDeleteMarks
+		? LOCTEXT("DeleteSelection_Transaction", "Delete Selection")
+		: LOCTEXT("DeleteSelectedKeys_Transaction", "Delete Selected Keys");
+	FScopedTransaction Transaction(TransactionText);
+
+	const bool bDeletedKeys = Internal_DeleteSelectedKeys();
+	if (bDeletedKeys)
 	{
 		KeySelection.ClearSelectedAndHoveredKeys(/*bInSync=*/false);
 	}
-	else
+
+	// Marks select alongside keys, so a Delete of that union removes the marks too, matching the full view
+	if (bDeleteMarks)
+	{
+		FSequencerMarkedFrameHelper::DeleteMarkedFramesByType(*Sequencer, *FocusedMovieScene, EMarkedFrameType::All, /*bInSelectedOnly=*/true);
+	}
+
+	if (!bDeletedKeys && !bDeleteMarks)
 	{
 		Transaction.Cancel();
 	}
@@ -1385,7 +1425,9 @@ bool FToolableTimeline::CanDeleteSelectedKeys() const
 		return false;
 	}
 
-	return ToolableTimelineClipboard::HasAnyKeysForClipboardOperation(*this, ToolableTimelineClipboard::EKeySource::Removable);
+	// Marks select alongside keys, so a delete with only marks selected still has something to remove
+	return ToolableTimelineClipboard::HasAnyKeysForClipboardOperation(*this, ToolableTimelineClipboard::EKeySource::Removable)
+		|| Sequencer->GetSelection().MarkedFrames.Num() > 0;
 }
 
 void FToolableTimeline::SetKeyTime()

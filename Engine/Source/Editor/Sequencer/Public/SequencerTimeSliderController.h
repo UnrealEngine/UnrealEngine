@@ -4,8 +4,10 @@
 
 #include "AbandonedDragCleanup.h"
 #include "CoreMinimal.h"
+#include "Curves/KeyHandle.h"
 #include "Input/CursorReply.h"
 #include "Input/Reply.h"
+#include "MVVM/Selection/ChannelOwnerIdentity.h"
 #include "Widgets/SWidget.h"
 #include "ITimeSlider.h"
 #include "ISequencerModule.h"
@@ -19,6 +21,7 @@ struct FSlateBrush;
 class FSlateFontMeasure;
 class FSequencer;
 class IPropertyTypeCustomization;
+class UMovieSceneSection;
 class USequencerSettings;
 enum class EMarkedFrameDisplayMode : uint8;
 
@@ -305,9 +308,10 @@ protected:
 	/** Sets the selection range to the mark range when the sync setting is on and the mark is selected */
 	void SyncSelectionRangeToMarkRange(const int32 InMarkIndex);
 
-	/** Select the keys and sections inside a mark range so a Shift body drag moves them with the mark.
-	 * Sections already selected but not fully contained in the range are deselected so they do not move. */
-	void SelectMarkRangeContents(const int32 InMarkIndex);
+	/** Capture the keys and fully contained sections inside a mark range so a Shift body drag moves them
+	 * with the mark. The selection is left alone, so the drag carries the range's contents without the
+	 * selection becoming them. */
+	void CaptureMarkRangeContents(const int32 InMarkIndex);
 
 	/** Select every mark that starts on the same frame as the specified mark, so an Alt drag moves them together */
 	void SelectMarksAtSameStartFrame(const int32 InMarkIndex);
@@ -824,13 +828,25 @@ protected:
 	TMap<int32, FFrameNumber> DragMarkedFrameStartFrames;
 
 	/** True while a mark range body drag carries the range's contents. The full view sets it when a
-	 * Shift drag crosses its threshold, and HandleDragMark then moves the selected sections and keys
+	 * Shift drag crosses its threshold, and HandleDragMark then moves the captured sections and keys
 	 * with the mark. The toolable view sets it at a range body press and reads Shift on the first drag
-	 * update, where the contents are selected and the drag operation rebuilt around them. */
+	 * update, where the contents are captured and the drag operation rebuilt around them. */
 	bool bDragMarkMovesRangeContents = false;
 
 	/** Cleans up drags abandoned by mouse capture loss or focus loss */
 	UE::Sequencer::FAbandonedDragCleanup AbandonedDragCleanup;
+
+	/** True while a mark move drag also carries the selected keys. Captured at drag start from whether
+	 * Ctrl or Shift was held or the grabbed mark was already selected, so a plain grab of an unselected
+	 * mark moves only marks without the drag having to clear the key selection to achieve it. */
+	bool bDragMarkCarriesKeySelection = false;
+
+	/** The keys a mark range body drag carries, captured at drag start by section and channel name so
+	 * they survive their channel model being rebuilt mid-drag */
+	TArray<TPair<UE::Sequencer::FChannelOwnerIdentity, FKeyHandle>> DragMarkRangeKeys;
+
+	/** The sections a mark range body drag carries, captured at drag start */
+	TArray<TWeakObjectPtr<UMovieSceneSection>> DragMarkRangeSections;
 
 	/** When > 0, we should not show context menus */
 	int32 ContextMenuSuppression = 0;

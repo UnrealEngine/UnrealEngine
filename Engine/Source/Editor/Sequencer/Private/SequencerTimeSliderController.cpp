@@ -1567,6 +1567,9 @@ void FSequencerTimeSliderController::CleanupAbandonedDrag()
 
 	DragMarkedFrameIndex = INDEX_NONE;
 	DragMarkedFrameStartFrames.Empty();
+	bDragMarkCarriesKeySelection = false;
+	DragMarkRangeKeys.Empty();
+	DragMarkRangeSections.Empty();
 	DistanceDragged = 0.f;
 	ResetMouseInput();
 }
@@ -1586,6 +1589,9 @@ void FSequencerTimeSliderController::ResetMouseDown(const FGeometry& InGeometry,
 	MouseDragType = DRAG_NONE;
 	DragMarkedFrameIndex = INDEX_NONE;
 	DragMarkedFrameStartFrames.Empty();
+	bDragMarkCarriesKeySelection = false;
+	DragMarkRangeKeys.Empty();
+	DragMarkRangeSections.Empty();
 	DistanceDragged = 0;
 	MouseDownHoverMarkIndex = HoverMarkIndex;
 	MouseDownHoverMarkedFrameRangeIndex = HoverMarkedFrameRangeIndex;
@@ -1854,6 +1860,9 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp_MouseDragType(SWidget& Wi
 	MouseDragType = DRAG_NONE;
 	DragMarkedFrameIndex = INDEX_NONE;
 	DragMarkedFrameStartFrames.Empty();
+	bDragMarkCarriesKeySelection = false;
+	DragMarkRangeKeys.Empty();
+	DragMarkRangeSections.Empty();
 	DistanceDragged = 0.f;
 	ResetMouseInput();
 
@@ -1947,6 +1956,9 @@ FReply FSequencerTimeSliderController::OnMouseButtonDoubleClickImpl(SWidget& Wid
 	MouseDragType = DRAG_NONE;
 	DragMarkedFrameIndex = INDEX_NONE;
 	DragMarkedFrameStartFrames.Empty();
+	bDragMarkCarriesKeySelection = false;
+	DragMarkRangeKeys.Empty();
+	DragMarkRangeSections.Empty();
 	DistanceDragged = 0.f;
 
 	if (bInTryMarkEditDialog && TryOpenMarkedFrameEditDialog(InGeometry, InPointerEvent, bInFromTimeSlider))
@@ -2144,7 +2156,8 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
 
 			// Alt (with no other modifier) also drags every mark that starts on the same frame.
-			// Runs after the selection handling above so its pre-select cannot defeat the clear there.
+			// Runs after the selection handling above so its pre-select cannot make that grab read as
+			// a grab of an already selected mark.
 			if (InPointerEvent.IsAltDown() && !InPointerEvent.IsControlDown() && !InPointerEvent.IsShiftDown())
 			{
 				SelectMarksAtSameStartFrame(HitMarkIndex);
@@ -2164,18 +2177,18 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 
 			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
 
-			// Shift also carries the range's contents. Select the keys and sections inside the range so
-			// HandleDragMark moves them along with the mark, matching the toolable timeline.
-			// Runs after the selection handling above so its clear cannot wipe the contents selected here.
 			bDragMarkMovesRangeContents = InPointerEvent.IsShiftDown();
-			if (bDragMarkMovesRangeContents)
-			{
-				SelectMarkRangeContents(HitMarkIndex);
-			}
 
 			CaptureDragMarkedFrameStartFrames();
 
 			TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
+
+			// Shift also carries the range's contents. Capture the keys and sections inside the range so
+			// HandleDragMark moves them along with the mark, matching the toolable timeline.
+			if (bDragMarkMovesRangeContents)
+			{
+				CaptureMarkRangeContents(HitMarkIndex);
+			}
 		}
 		// Disable selection range test if it's empty so that the playback range scrubbing gets priority
 		else if (bCanStartDrag
@@ -3853,17 +3866,27 @@ void FSequencerTimeSliderController::HandleDragMark_NoDragType(const int32 InMar
 
 	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 	const bool bToggleSelection = ModifierKeys.AreModifersDown(EModifierKey::Control) || ModifierKeys.AreModifersDown(EModifierKey::Shift);
+	const bool bMarkAlreadySelected = SequencerSelection.MarkedFrames.IsSelected(InMarkIndex);
+
+	// A plain grab of an unselected mark starts a mark only move, so the keys must not ride along.
+	// Recorded here instead of clearing the key selection to enforce it, which threw the user's
+	// selection away just for grabbing a mark.
+	if (bInForDragStart)
+	{
+		bDragMarkCarriesKeySelection = bToggleSelection || bMarkAlreadySelected;
+	}
 
 	if (!bToggleSelection)
 	{
-		if (!SequencerSelection.MarkedFrames.IsSelected(InMarkIndex))
+		if (!bMarkAlreadySelected)
 		{
-			// We want to retain whatever is selected in the viewport
-			SequencerSelection.Empty(~ESelectionTypeFlags::Outliner);
+			// Only the mark selection is exclusive. The keys, sections and outliner rows the user had
+			// selected survive the grab.
+			SequencerSelection.MarkedFrames.Empty();
 			SequencerSelection.MarkedFrames.Select(InMarkIndex);
 		}
 	}
-	else if (!SequencerSelection.MarkedFrames.IsSelected(InMarkIndex))
+	else if (!bMarkAlreadySelected)
 	{
 		SequencerSelection.MarkedFrames.Select(InMarkIndex);
 	}
@@ -3900,9 +3923,12 @@ void FSequencerTimeSliderController::SyncSelectionRangeToMarkRange(const int32 I
 	FSequencerMarkedFrameHelper::SyncSelectionRangeToMarkRange(*Sequencer, MarkedFrames[InMarkIndex]);
 }
 
-void FSequencerTimeSliderController::SelectMarkRangeContents(const int32 InMarkIndex)
+void FSequencerTimeSliderController::CaptureMarkRangeContents(const int32 InMarkIndex)
 {
 	using namespace UE::Sequencer;
+
+	DragMarkRangeKeys.Empty();
+	DragMarkRangeSections.Empty();
 
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	if (!Sequencer.IsValid())
@@ -3918,9 +3944,8 @@ void FSequencerTimeSliderController::SelectMarkRangeContents(const int32 InMarkI
 
 	const FMovieSceneMarkedFrame& MarkedFrame = MarkedFrames[InMarkIndex];
 
-	// Only select the contents of an actual mark range (non-zero width). A zero-width range would treat
-	// every section as "not contained" and deselect it, silently clearing the user's section selection
-	// on a drag of a degenerate range.
+	// Only capture the contents of an actual mark range (non-zero width). A zero-width range holds
+	// nothing, so a drag of a degenerate range moves the mark alone.
 	if (!MarkedFrame.IsRange())
 	{
 		return;
@@ -3930,27 +3955,42 @@ void FSequencerTimeSliderController::SelectMarkRangeContents(const int32 InMarkI
 	const FFrameNumber MarkRangeStart = MarkRange.GetLowerBoundValue();
 	const FFrameNumber MarkRangeEnd = MarkRange.GetUpperBoundValue();
 
-	Sequencer->SelectInSelectionRange(MarkRange, /*bInSelectKeys=*/true, /*bInSelectSections=*/true, /*bInSelectMarkers=*/false);
+	TSet<FSequencerSelectedKey> RangeKeys;
+	TSet<TViewModelPtr<FSectionModel>> RangeSections;
+	Sequencer->GatherInRange(MarkRange, &RangeKeys, &RangeSections);
 
-	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+	// GatherInRange reports a section with keys in the range through those keys rather than as a section,
+	// so their sections go back in for the containment test below
+	DragMarkRangeKeys.Reserve(RangeKeys.Num());
+	for (const FSequencerSelectedKey& RangeKey : RangeKeys)
+	{
+		const TSharedPtr<FChannelModel> Channel = RangeKey.WeakChannel.Pin();
+		if (!Channel.IsValid())
+		{
+			continue;
+		}
 
-	TArray<TViewModelPtr<FSectionModel>> NonContainedSections;
-	for (const TViewModelPtr<FSectionModel>& SectionModel : SequencerSelection.TrackArea.Filter<FSectionModel>())
+		DragMarkRangeKeys.Emplace(FChannelOwnerIdentity::FromChannel(*Channel), RangeKey.KeyHandle);
+
+		if (const TViewModelPtr<FSectionModel> SectionModel = Channel->FindAncestorOfType<FSectionModel>())
+		{
+			RangeSections.Add(SectionModel);
+		}
+	}
+
+	// Only sections lying wholly inside the range move with it. GatherInRange reports every
+	// section that merely overlaps, which would drag sections hanging outside the mark.
+	for (const TViewModelPtr<FSectionModel>& SectionModel : RangeSections)
 	{
 		const TRange<FFrameNumber> SectionRange = SectionModel->GetRange();
 		const bool bIsContainedSection = SectionRange.GetLowerBound().IsClosed()
 			&& SectionRange.GetUpperBound().IsClosed()
 			&& SectionRange.GetLowerBoundValue() >= MarkRangeStart
 			&& SectionRange.GetUpperBoundValue() <= MarkRangeEnd;
-		if (!bIsContainedSection)
+		if (bIsContainedSection)
 		{
-			NonContainedSections.Add(SectionModel);
+			DragMarkRangeSections.Add(SectionModel->GetSection());
 		}
-	}
-
-	for (const TViewModelPtr<FSectionModel>& SectionModel : NonContainedSections)
-	{
-		SequencerSelection.TrackArea.Deselect(SectionModel);
 	}
 }
 
@@ -4047,25 +4087,37 @@ void FSequencerTimeSliderController::HandleDragMark(const FFrameNumber& InLastDi
 	}
 
 	TSet<FSequencerSelectedKey> SelectedKeys;
-	FSequencerSelectedKey::AppendKeySelection(SelectedKeys, SequencerSelection.KeySelection);
-
 	if (bDragMarkMovesRangeContents)
 	{
-		// Expand to the full moving set first. Grouped partner sections move too, so their keys must
-		// also drop from the key transform below or they would move twice per drag update.
-		const TSet<UMovieSceneSection*> MovingSections = KeyHelperUtils::GetMovableSectionSet(SequencerSelection.GetSelectedSections());
+		// A range body drag moves the contents captured at drag start, so the user's selected keys are
+		// deliberately left out of the move
+		const TSharedRef<FSequencerNodeTree> NodeTree = Sequencer->GetNodeTree();
+		TSet<UMovieSceneSection*> RangeSections;
+		KeyHelperUtils::ResolveCapturedRangeContents(*NodeTree, {}, DragMarkRangeSections, nullptr, &RangeSections);
+
+		// Grouped partner sections move too, so the full moving set is expanded before the keys drop from it
+		const TSet<UMovieSceneSection*> MovingSections = KeyHelperUtils::GetMovableSectionSet(RangeSections);
 		if (!MovingSections.IsEmpty())
 		{
-			for (TSet<FSequencerSelectedKey>::TIterator It = SelectedKeys.CreateIterator(); It; ++It)
-			{
-				if (MovingSections.Contains(It->Section))
-				{
-					It.RemoveCurrent();
-				}
-			}
-
 			KeyHelperUtils::TransformSectionSelection(*Sequencer, MovingSections, InLastDiffFrame, 1.f, false);
 		}
+
+		// The keys resolve after the section transform, whose row rebuilds can replace the channel
+		// models they resolve to. Keys in moving sections drop or they would move twice per drag update.
+		KeyHelperUtils::ResolveCapturedRangeContents(*NodeTree, DragMarkRangeKeys, {}, &SelectedKeys, nullptr);
+		for (TSet<FSequencerSelectedKey>::TIterator It = SelectedKeys.CreateIterator(); It; ++It)
+		{
+			if (MovingSections.Contains(It->Section))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	// A plain grab of an unselected mark leaves the key selection alone, so it must be excluded here
+	// rather than being empty by the time the drag reads it
+	else if (bDragMarkCarriesKeySelection)
+	{
+		FSequencerSelectedKey::AppendKeySelection(SelectedKeys, SequencerSelection.KeySelection);
 	}
 
 	if (!SelectedKeys.IsEmpty())

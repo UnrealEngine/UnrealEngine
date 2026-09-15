@@ -7,6 +7,7 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Sequencer.h"
 #include "SequencerSelectedKey.h"
 #include "ToolableTimeline/DragOperations/KeyDragOperation.h"
@@ -32,37 +33,37 @@ public:
 	}
 
 	FToolableTimelineKeyAndMarkDragOperation(const FMouseInputData& InMouseInput
-		, const TRange<double>& InViewRange, const int32 InHitMarkIndex, const bool bInIncludeSelectedSections)
+		, const TRange<double>& InViewRange, const int32 InHitMarkIndex, const bool bInIncludeSelectedKeys)
 	{
 		DragSource = EDragSource::Mark;
 		WeakTimeline = InMouseInput.Timeline;
 
-		if (bInIncludeSelectedSections)
+		// A plain grab of an unselected mark moves only marks, so the selected keys are left out rather
+		// than the caller having to clear the user's key selection to keep them still
+		TSet<FSequencerSelectedKey> SelectedKeys;
+		if (bInIncludeSelectedKeys)
 		{
-			CacheSelectedSections(InMouseInput);
+			SelectedKeys = GetSelectedKeys(InMouseInput);
 		}
 
-		TSet<FSequencerSelectedKey> SelectedKeys = GetSelectedKeys(InMouseInput);
+		InitMarkDrag(InMouseInput, InViewRange, InHitMarkIndex, MoveTemp(SelectedKeys));
+	}
 
-		// A moving section already carries its keys, so drop those keys from the key drag
-		// or they would move twice per drag update. Keys in locked or read-only sections are
-		// dropped too, matching the full view, so the drag cannot move keys whose section cannot move.
-		for (TSet<FSequencerSelectedKey>::TIterator It = SelectedKeys.CreateIterator(); It; ++It)
+	/** Mark drag whose moving set is supplied rather than read from the selection, so a range body drag
+	 * can carry the range's contents while the user's own selection stays put */
+	FToolableTimelineKeyAndMarkDragOperation(const FMouseInputData& InMouseInput
+		, const TRange<double>& InViewRange, const int32 InHitMarkIndex
+		, TSet<FSequencerSelectedKey> InKeys, const TSet<UMovieSceneSection*>& InSections)
+	{
+		DragSource = EDragSource::Mark;
+		WeakTimeline = InMouseInput.Timeline;
+
+		for (UMovieSceneSection* const Section : InSections)
 		{
-			UMovieSceneSection* const Section = It->Section;
-			// IsReadOnly also reports locked sections
-			if (Section && (Section->IsReadOnly() || CachedSections.Contains(Section)))
-			{
-				It.RemoveCurrent();
-			}
+			CachedSections.Add(Section);
 		}
 
-		if (!SelectedKeys.IsEmpty())
-		{
-			KeyDragOperation.Emplace(InMouseInput, SelectedKeys, InViewRange);
-		}
-
-		MarkDragOperation.Emplace(InMouseInput, InViewRange, InHitMarkIndex);
+		InitMarkDrag(InMouseInput, InViewRange, InHitMarkIndex, MoveTemp(InKeys));
 	}
 
 	void UpdateDrag(const FMouseInputData& InMouseInput)
@@ -97,6 +98,9 @@ public:
 			LastAppliedKeyDelta = TotalKeyDelta;
 
 			FMultiChannelKeyCache<TKeyCacheType>& ChannelCache = KeyDragOperation->GetChannelCache();
+
+			ReattachReplacedChannels(InMouseInput.Timeline, ChannelCache);
+
 			// The mark drag already snapped TotalKeyDelta, so keys ride it uniformly and keep their
 			// sub-frame offsets, matching the full view's whole-frame key transform
 			ChannelCache.RecomputeForDrag(InMouseInput.Timeline, TotalKeyDelta, /*bInSnapKeys=*/false);
@@ -241,6 +245,62 @@ private:
 		Mark
 	};
 
+	/** Shared tail of the two mark drag constructors. Takes the moving keys by value so the section filter
+	 * below can prune them in place. */
+	void InitMarkDrag(const FMouseInputData& InMouseInput, const TRange<double>& InViewRange
+		, const int32 InHitMarkIndex, TSet<FSequencerSelectedKey> InKeys)
+	{
+		// A moving section already carries its keys, so drop those keys from the key drag
+		// or they would move twice per drag update. Keys in locked or read-only sections are
+		// dropped too, matching the full view, so the drag cannot move keys whose section cannot move.
+		for (TSet<FSequencerSelectedKey>::TIterator It = InKeys.CreateIterator(); It; ++It)
+		{
+			UMovieSceneSection* const Section = It->Section;
+			// IsReadOnly also reports locked sections
+			if (Section && (Section->IsReadOnly() || CachedSections.Contains(Section)))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		if (!InKeys.IsEmpty())
+		{
+			KeyDragOperation.Emplace(InMouseInput, InKeys, InViewRange);
+		}
+
+		MarkDragOperation.Emplace(InMouseInput, InViewRange, InHitMarkIndex);
+	}
+
+	/** The drag's own section moves can rebuild the row layout and replace a channel model, which would
+	 * drop its keys from the move. Point each dead cache at the model the tree now holds for its channel. */
+	static void ReattachReplacedChannels(const TSharedRef<FToolableTimeline>& InTimeline, FMultiChannelKeyCache<TKeyCacheType>& OutChannelCache)
+	{
+		const TSharedPtr<FSequencer> Sequencer = InTimeline->GetSequencer();
+		if (!Sequencer.IsValid())
+		{
+			return;
+		}
+
+		const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+		if (!ViewModel.IsValid())
+		{
+			return;
+		}
+
+		const TSharedRef<FSequencerNodeTree> NodeTree = Sequencer->GetNodeTree();
+		const FViewModelPtr RootModel = ViewModel->GetRootModel();
+		for (FChannelKeyRangeCache<TKeyCacheType>& Cache : OutChannelCache.ChannelCache)
+		{
+			// A replaced model can stay alive through widget references, so being alive is not enough.
+			// It has to still sit under the root to keep driving the cache.
+			const TViewModelPtr<FChannelModel> Channel = Cache.WeakChannelModel.Pin();
+			if (!Channel.IsValid() || Channel.AsModel()->GetRoot() != RootModel)
+			{
+				Cache.WeakChannelModel = KeyHelperUtils::FindChannelModel(*NodeTree, Cache.ChannelIdentity);
+			}
+		}
+	}
+
 	static TSet<FSequencerSelectedKey> GetSelectedKeys(const FMouseInputData& InMouseInput)
 	{
 		TSet<FSequencerSelectedKey> SelectedKeys = InMouseInput.Timeline->GetKeySelection().GetSelectedKeys();
@@ -251,24 +311,6 @@ private:
 		}
 
 		return SelectedKeys;
-	}
-
-	void CacheSelectedSections(const FMouseInputData& InMouseInput)
-	{
-		const TSharedPtr<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencer();
-		if (!Sequencer.IsValid())
-		{
-			return;
-		}
-
-		// Sections grouped with a selected section move with it, matching the same drag in the full
-		// Sequencer view, which expands its selection through the same helper
-		const TSet<UMovieSceneSection*> SectionsToCache = KeyHelperUtils::GetMovableSectionSet(Sequencer->GetSelection().GetSelectedSections());
-
-		for (UMovieSceneSection* const Section : SectionsToCache)
-		{
-			CachedSections.Add(Section);
-		}
 	}
 
 	// Routes every cached section through its outer track. InMutateSection runs per section before its

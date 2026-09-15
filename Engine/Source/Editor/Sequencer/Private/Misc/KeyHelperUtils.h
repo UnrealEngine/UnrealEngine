@@ -2,11 +2,17 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Curves/KeyHandle.h"
 #include "Math/Range.h"
+#include "MVVM/Selection/ChannelOwnerIdentity.h"
 #include "MVVM/ViewModelPtr.h"
 #include "ToolableTimeline/Caches/ToolableTimelineChannelCache.h"
+#include "UObject/WeakObjectPtr.h"
 
 class FSequencer;
+class FSequencerNodeTree;
 class ISequencer;
 class UMovieSceneSection;
 enum class EMovieSceneTransformChannel : uint32;
@@ -68,6 +74,33 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetKeyableChannelModels(const TSet<TWeakV
  */
 void CollectKeysRelativeToTime(const TSet<TWeakViewModelPtr<FChannelModel>>& InWeakChannelModels
 	, const TRange<FFrameNumber>& InRange, TSet<FSequencerSelectedKey>& OutSelectedKeys);
+
+/**
+ * Finds the channel model the tree currently holds for the identified channel.
+ *
+ * @param InNodeTree The node tree the current channel models are looked up in.
+ * @param InIdentity The section and channel name that identify the channel.
+ *
+ * @return The channel model, or null if the tree has no model for the section or no channel of that name under it.
+ */
+TViewModelPtr<FChannelModel> FindChannelModel(const FSequencerNodeTree& InNodeTree, const FChannelOwnerIdentity& InIdentity);
+
+/**
+ * Rebuilds the moving set of a mark range drag from the contents captured at drag start. Keys resolve to
+ * the channel model the tree currently holds for their section, so a model rebuilt mid-drag keeps its
+ * keys moving. Entries whose section has gone away since are dropped.
+ *
+ * @param InNodeTree The node tree the current channel models are looked up in.
+ * @param InKeys The captured keys, each held as its channel's identity and key handle.
+ * @param InWeakSections The captured sections.
+ * @param OutKeys The set the resolved keys are added to, or null when the caller only wants sections.
+ * @param OutSections The set the resolved sections are added to, or null when the caller only wants keys.
+ */
+void ResolveCapturedRangeContents(const FSequencerNodeTree& InNodeTree
+	, TConstArrayView<TPair<FChannelOwnerIdentity, FKeyHandle>> InKeys
+	, TConstArrayView<TWeakObjectPtr<UMovieSceneSection>> InWeakSections
+	, TSet<FSequencerSelectedKey>* const OutKeys
+	, TSet<UMovieSceneSection*>* const OutSections);
 
 /**
  * Transforms the selected keys by applying a time delta and an optional scaling factor.
