@@ -1206,15 +1206,17 @@ int32 FShaderJobCache::RemoveAllPendingJobsWithId(uint32 InId)
 			if (Job.Id == InId)
 			{
 				Unlink(Job);		// from PendingSubmitJobTaskJobs
-				RemoveJob(&Job);
-				++NumRemoved;
 
 #if WITH_EDITOR
+				// Take the reference before RemoveJob, which releases the job table's reference -- possibly the last one
 				if (Job.RequestOwner)
 				{
 					JobsWithRequestsToCancel.Add(&Job);
 				}
 #endif
+
+				RemoveJob(&Job);
+				++NumRemoved;
 			}
 		}
 	}
