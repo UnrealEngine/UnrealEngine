@@ -153,11 +153,11 @@ namespace Jupiter.Tests.Unit
 		{
 			TaskCompletionSource callbackEntered = Signal(), callbackRelease = Signal();
 			int notifications = 0, appends = 0;
-			await using Fixture fixture = new(callback: async (_, token) =>
+			await using Fixture fixture = new(callback: async (_, _) =>
 			{
 				Interlocked.Increment(ref notifications);
 				callbackEntered.TrySetResult();
-				await callbackRelease.Task.WaitAsync(token);
+				await callbackRelease.Task;
 			});
 			fixture.Log.BeforeAppend = _ => Interlocked.Increment(ref appends) == 1
 				? Task.FromException(new InvalidOperationException("transient append failure")) : Task.CompletedTask;
@@ -166,8 +166,14 @@ namespace Jupiter.Tests.Unit
 			Assert.IsNotNull(await fixture.ReadAsync());
 			await callbackEntered.Task.WaitAsync(Timeout);
 			Task drain = fixture.Refreshes.DrainAsync(default);
-			Assert.IsFalse(drain.IsCompleted, "the failed append must not detach the still-running callback");
-			callbackRelease.SetResult();
+			try
+			{
+				Assert.IsFalse(drain.IsCompleted, "the failed append must not detach the still-running callback");
+			}
+			finally
+			{
+				callbackRelease.TrySetResult();
+			}
 			await drain.WaitAsync(Timeout);
 			Assert.AreEqual(2, notifications);
 			Assert.AreEqual(2, appends);
