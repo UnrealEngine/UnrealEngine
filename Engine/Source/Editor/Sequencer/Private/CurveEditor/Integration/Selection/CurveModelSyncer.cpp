@@ -16,6 +16,7 @@
 
 namespace UE::Sequencer
 {
+
 FCurveModelSyncer::FCurveModelSyncer(
 	const TSharedRef<FSequencer>& InSequencer,
 	const TSharedRef<FCurveEditor>& InCurveEditor, const TSharedRef<ILinkedFilterViewModel>& InLinkedFilterViewModel
@@ -243,12 +244,30 @@ void FCurveModelSyncer::SyncSequencerToCurveEditor(FSequencer& InSequencer, FCur
 {
 	// Guard against multiple broadcasts here and defer them until the end of this function
 	const FScopedCurveEditorTreeEventGuard ScopedEventGuard = InTree.ScopedEventGuard();
-	
+
 	const auto IsFilteredOut = [this](const TViewModelPtr<IOutlinerExtension>& InItem)
 	{
 		return LinkedFilterViewModel->IsFilteredOut(InItem);
 	};
-	
+
+	// An undo of movie-scene data tears the whole tree down before rebuilding it. Removing an item also
+	// destroys its descendants' curves, so snapshot every selected curve while they are all still alive
+	// and save the ones that are gone once the removals are done.
+	TMap<FCurveModelID, TPair<FChannelOwnerIdentity, FKeyHandleSet>> SelectedCurveKeys;
+
+	if (GIsTransacting)
+	{
+		for (const TPair<FCurveModelID, FKeyHandleSet>& SelectionPair : CurveEditor->Selection.GetAll())
+		{
+			const FCurveModel* const Curve = CurveEditor->FindCurve(SelectionPair.Key);
+			if (Curve && SelectionPair.Value.Num() > 0)
+			{
+				const FChannelOwnerIdentity Identity = FChannelOwnerIdentity::FromCurve(*Curve);
+				SelectedCurveKeys.Emplace(SelectionPair.Key, MakeTuple(Identity, SelectionPair.Value));
+			}
+		}
+	}
+
 	for (auto It = ViewModelToTreeItemIDMap.CreateIterator(); It; ++It)
 	{
 		bool bIsRelevant = false;
@@ -291,6 +310,13 @@ void FCurveModelSyncer::SyncSequencerToCurveEditor(FSequencer& InSequencer, FCur
 		}
 	}
 
+	// The removals above destroyed curves both directly and through their ancestors, so save the
+	// snapshotted keys of every curve that is gone for the rebuilt curves to take back
+	if (!SelectedCurveKeys.IsEmpty())
+	{
+		SaveDestroyedCurveKeys(SelectedCurveKeys);
+	}
+
 	// Iterate all non-filtered out outliners and check for curve editor tree extensions
 	const bool bIncludeRootNode = false;
 	bool bItemsAdded = false;
@@ -321,13 +347,62 @@ void FCurveModelSyncer::SyncSequencerToCurveEditor(FSequencer& InSequencer, FCur
 	}
 }
 
+void FCurveModelSyncer::SaveDestroyedCurveKeys(const TMap<FCurveModelID, TPair<FChannelOwnerIdentity, FKeyHandleSet>>& InSelectedCurveKeys)
+{
+	const TSharedPtr<FSequencerSelection> Selection = WeakSelection.Pin();
+	if (!Selection.IsValid())
+	{
+		return;
+	}
+
+	for (const TPair<FCurveModelID, TPair<FChannelOwnerIdentity, FKeyHandleSet>>& SelectedPair : InSelectedCurveKeys)
+	{
+		if (CurveEditor->FindCurve(SelectedPair.Key))
+		{
+			continue;
+		}
+
+		Selection->SavedSelection.SaveCurveKeys(SelectedPair.Value.Key, SelectedPair.Value.Value);
+	}
+
+	RequestRestoreSavedCurveKeys();
+}
+
+void FCurveModelSyncer::RequestRestoreSavedCurveKeys()
+{
+	const TSharedPtr<FSequencerSelection> Selection = WeakSelection.Pin();
+	if (!GEditor || bRestoreSavedCurveKeysPending || !Selection.IsValid() || !Selection->SavedSelection.HasSavedCurveKeys())
+	{
+		return;
+	}
+	bRestoreSavedCurveKeysPending = true;
+
+	// The rebuilt curves are created lazily over the following ticks, and their creation broadcast is
+	// unusable here. It fires suppressed on the selection-sync path and before the curve is linked to
+	// its tree item, so keep sweeping every tick until the saved keys are restored or expire.
+	RestoreSavedCurveKeysHandle = GEditor->GetTimerManager()->SetTimerForNextTick([this]
+		{
+			bRestoreSavedCurveKeysPending = false;
+
+			if (const TSharedPtr<FSequencerSelection> Selection = WeakSelection.Pin())
+			{
+				Selection->SavedSelection.RestoreCurveKeys(*CurveEditor);
+			}
+
+			RequestRestoreSavedCurveKeys();
+		});
+}
+
 void FCurveModelSyncer::CleanUpPendingSyncSelection()
 {
 	bSyncSelectionRequested = false;
-	
+	bRestoreSavedCurveKeysPending = false;
+
 	if (GEditor)
 	{
 		GEditor->GetTimerManager()->ClearTimer(SyncSelectionHandle);
+		GEditor->GetTimerManager()->ClearTimer(RestoreSavedCurveKeysHandle);
 	}
 }
+
 } // namespace UE::Sequencer

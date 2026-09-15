@@ -4,6 +4,7 @@
 
 #include "IKeyArea.h"
 #include "Math/Range.h"
+#include "MVVM/Selection/ChannelOwnerIdentity.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sections/MovieSceneKeyExemptionsSection.h"
@@ -61,6 +62,8 @@ struct FChannelKeyRangeCache
 			return;
 		}
 
+		ChannelIdentity = FChannelOwnerIdentity::FromChannel(*InChannelModel);
+
 		// Querying the raw range would also cache the key sitting exactly on an exclusive upper bound
 		const TRange<FFrameNumber> KeyQueryRange = Utils::MakeChannelKeyQueryRange(InFrameRange);
 		if (KeyQueryRange.IsEmpty())
@@ -105,6 +108,8 @@ struct FChannelKeyRangeCache
 		{
 			return;
 		}
+
+		ChannelIdentity = FChannelOwnerIdentity::FromChannel(*InChannelModel);
 
 		TSet<FKeyHandle> UniqueKeyHandles;
 		UniqueKeyHandles.Reserve(InKeyHandles.Num());
@@ -187,6 +192,9 @@ struct FChannelKeyRangeCache
 
 	/** Channel model of the key handles */
 	TWeakViewModelPtr<FChannelModel> WeakChannelModel;
+
+	/** Section and channel name the model was built from, so a replaced model can be found again */
+	FChannelOwnerIdentity ChannelIdentity;
 
 	TArray<TKeyCacheType> KeyCache;
 };

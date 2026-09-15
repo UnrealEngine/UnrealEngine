@@ -407,6 +407,9 @@ int32 FSequencerMarkedFrameHelper::SortMarkedFramesAndRemapSelection(ISequencer&
 
 		if (bSelectionChanged)
 		{
+			// Undoing the edit that forced this remap also restores which marks were selected
+			SequencerSelection->TransactMarkSelection(InSequencer, InMovieScene);
+
 			TimelineMarkSelection->Empty();
 			for (int32 Index = 0; Index < PreSortIndices.Num(); ++Index)
 			{
@@ -448,6 +451,9 @@ int32 FSequencerMarkedFrameHelper::AddMarkedFrame(ISequencer& InSequencer
 
 	if (const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection(InSequencer, InMovieScene))
 	{
+		// Undoing the add also restores which marks were selected
+		SequencerSelection->TransactMarkSelection(InSequencer, InMovieScene);
+
 		FMarkedFrameSelection& MarkedFrameSelection = SequencerSelection->MarkedFrames;
 		MarkedFrameSelection.Empty();
 		if (NewMarkedFrameIndex != INDEX_NONE)
@@ -502,6 +508,12 @@ void FSequencerMarkedFrameHelper::DeleteMarkedFramesByIndices(ISequencer& InSequ
 
 	const FScopedTransaction Transaction(InTransactionText);
 	InMovieScene.Modify();
+
+	// Undoing the delete also restores which marks were selected
+	if (const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection(InSequencer, InMovieScene))
+	{
+		SequencerSelection->TransactMarkSelection(InSequencer, InMovieScene);
+	}
 
 	// Remap through a sort first. DeleteMarkedFrame re-sorts, invalidating indices captured against an unsorted array.
 	InMovieScene.SortMarkedFramesAndRemapIndices(InIndices);

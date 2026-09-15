@@ -950,7 +950,8 @@ void SMarkedFrameDetails::ApplyFrameEditLive(TFunctionRef<void(FMovieSceneMarked
 	// The frame mutators write by index without maintaining sort. Restore it, remapping every selected
 	// index (plus our own) through the sort so a multi-selection survives the edit. While a slider drag
 	// is in flight the live selection is stale (its update is deferred), so remap the carried drag list.
-	FMarkedFrameSelection& MarkedFrameSelection = Sequencer->GetSelection().MarkedFrames;
+	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+	FMarkedFrameSelection& MarkedFrameSelection = SequencerSelection.MarkedFrames;
 
 	TArray<int32> RemappedIndices = bIsInFrameSliderTransaction
 		? DeferredDragSelection
@@ -978,6 +979,9 @@ void SMarkedFrameDetails::ApplyFrameEditLive(TFunctionRef<void(FMovieSceneMarked
 
 		if (!bIsInFrameSliderTransaction)
 		{
+			// Undoing this edit also restores which marks were selected
+			SequencerSelection.TransactMarkSelection(*Sequencer, *MovieScene);
+
 			MarkedFrameSelection.Empty();
 			for (const int32 RemappedIndex : RemappedIndices)
 			{
@@ -1174,10 +1178,20 @@ void SMarkedFrameDetails::OnBeginFrameSliderMovement()
 
 		// Selection changes are deferred for the duration of the drag, so the live selection can't be
 		// trusted once an edit re-sorts the marked frame array. Carry the selection from here instead.
-		const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-		DeferredDragSelection = Sequencer.IsValid()
-			? Sequencer->GetSelection().MarkedFrames.GetSelected().Array()
-			: TArray<int32>();
+		DeferredDragSelection.Empty();
+
+		if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
+		{
+			FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+			DeferredDragSelection = SequencerSelection.MarkedFrames.GetSelected().Array();
+
+			// One record for the whole batched drag, so undoing it also restores which marks were
+			// selected, including the deferred apply that lands after this transaction closes
+			if (UMovieScene* const MovieScene = WeakMovieSceneToModify.Get())
+			{
+				SequencerSelection.TransactMarkSelection(*Sequencer, *MovieScene);
+			}
+		}
 	}
 }
 

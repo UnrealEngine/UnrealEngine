@@ -760,6 +760,9 @@ void FToolableTimelineKeySelection::ClearSequencerKeySelection()
 	// empty here and let simple view + Curve Editor remain the authority for local key selection.
 	if (KeySelection.Num() > 0)
 	{
+		// The clear mirrors simple view's key-selection policy rather than a user change, so it must
+		// not forget saved selection waiting on the post-undo rebuild
+		const FSequencerSelection::FScopedSelectionMirror MirrorScope(SequencerSelection);
 		const FSelectionEventSuppressor SuppressEvents(&SequencerSelection);
 		KeySelection.Empty();
 	}

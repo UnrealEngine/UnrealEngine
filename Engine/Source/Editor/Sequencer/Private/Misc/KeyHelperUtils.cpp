@@ -11,10 +11,12 @@
 #include "MovieSceneTrack.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/ViewModels/SectionModel.h"
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
 #include "SequencerCommonHelpers.h"
 #include "SequencerMarkedFrameHelper.h"
+#include "SequencerNodeTree.h"
 #include "SequencerSelectedKey.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 
@@ -297,6 +299,80 @@ void CollectKeysRelativeToTime(const TSet<TWeakViewModelPtr<FChannelModel>>& InW
 		for (const FKeyHandle KeyHandle : KeyHandles)
 		{
 			OutSelectedKeys.Add(FSequencerSelectedKey(*Section, ChannelModel, KeyHandle));
+		}
+	}
+}
+
+TViewModelPtr<FChannelModel> FindChannelModel(const FSequencerNodeTree& InNodeTree, const FChannelOwnerIdentity& InIdentity)
+{
+	const UMovieSceneSection* const Section = Cast<UMovieSceneSection>(InIdentity.WeakOwner.Get());
+	const TSharedPtr<FSectionModel> SectionModel = Section ? InNodeTree.GetSectionModel(Section) : nullptr;
+	// The undo buffer keeps a deleted section's model reachable through the storage map, so only a
+	// model still under the root resolves
+	if (!SectionModel.IsValid() || SectionModel->GetRoot() != InNodeTree.GetRootNode())
+	{
+		return nullptr;
+	}
+
+	for (const TViewModelPtr<FChannelModel>& Channel : SectionModel->GetDescendantsOfType<FChannelModel>())
+	{
+		if (Channel->GetChannelName() == InIdentity.ChannelName)
+		{
+			return Channel;
+		}
+	}
+
+	return nullptr;
+}
+
+void ResolveCapturedRangeContents(const FSequencerNodeTree& InNodeTree
+	, TConstArrayView<TPair<FChannelOwnerIdentity, FKeyHandle>> InKeys
+	, TConstArrayView<TWeakObjectPtr<UMovieSceneSection>> InWeakSections
+	, TSet<FSequencerSelectedKey>* const OutKeys
+	, TSet<UMovieSceneSection*>* const OutSections)
+{
+	if (OutKeys)
+	{
+		OutKeys->Reserve(OutKeys->Num() + InKeys.Num());
+
+		// Looked up fresh each update because the drag's own section moves can rebuild the row layout and replace the model
+		TMap<FChannelOwnerIdentity, TViewModelPtr<FChannelModel>> ResolvedChannels;
+		for (const TPair<FChannelOwnerIdentity, FKeyHandle>& Key : InKeys)
+		{
+			const TViewModelPtr<FChannelModel>* ResolvedChannel = ResolvedChannels.Find(Key.Key);
+			if (!ResolvedChannel)
+			{
+				ResolvedChannel = &ResolvedChannels.Add(Key.Key, FindChannelModel(InNodeTree, Key.Key));
+			}
+
+			const TViewModelPtr<FChannelModel>& Channel = *ResolvedChannel;
+			UMovieSceneSection* const Section = Channel.IsValid() ? Channel->GetSection() : nullptr;
+			if (Section)
+			{
+				OutKeys->Add(FSequencerSelectedKey(*Section, Channel, Key.Value));
+			}
+		}
+	}
+
+	if (OutSections)
+	{
+		OutSections->Reserve(OutSections->Num() + InWeakSections.Num());
+
+		const FViewModelPtr RootModel = InNodeTree.GetRootNode();
+		for (const TWeakObjectPtr<UMovieSceneSection>& WeakSection : InWeakSections)
+		{
+			UMovieSceneSection* const Section = WeakSection.Get();
+			if (!Section)
+			{
+				continue;
+			}
+
+			// The undo buffer keeps a deleted section alive, so only a section the tree still models moves
+			const TSharedPtr<FSectionModel> SectionModel = InNodeTree.GetSectionModel(Section);
+			if (SectionModel.IsValid() && SectionModel->GetRoot() == RootModel)
+			{
+				OutSections->Add(Section);
+			}
 		}
 	}
 }

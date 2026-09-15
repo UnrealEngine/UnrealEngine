@@ -3,9 +3,11 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "CurveEditorSelection.h"
 #include "Engine/TimerHandle.h"
 #include "Misc/Counter/ScopedSuspension.h"
 #include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
+#include "MVVM/Selection/ChannelOwnerIdentity.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -98,7 +100,7 @@ private:
 	
 	/** Adds the given view-model to the curve editor */
 	FCurveEditorTreeItemID AddToCurveEditor(TViewModelPtr<ICurveEditorTreeItemExtension> InViewModel, TSharedPtr<FCurveEditor> InCurveEditor);
-	
+
 	/** Update curve editor items when sequencer outliner items change */
 	void OnHierarchyChanged() { UpdateCurveEditor(); }
 	/** Updates the curve editor as result of the node tree hierarchy changing. */
@@ -114,6 +116,19 @@ private:
 	
 	/** Cancels any pending transactions. */
 	void CleanUpPendingSyncSelection();
+
+	/** Saves the snapshotted keys of every curve that no longer exists in the curve editor */
+	void SaveDestroyedCurveKeys(const TMap<FCurveModelID, TPair<FChannelOwnerIdentity, FKeyHandleSet>>& InSelectedCurveKeys);
+
+	/** Schedules a restore of FSequencerSelection::SavedSelection's curve keys for the next tick,
+	 * retrying until they are all restored or expire */
+	void RequestRestoreSavedCurveKeys();
+
+	/** Handle to the latent restore of curve keys saved in FSequencerSelection::SavedSelection */
+	FTimerHandle RestoreSavedCurveKeysHandle;
+
+	/** Guards against scheduling more than one latent restore of saved curve keys */
+	bool bRestoreSavedCurveKeysPending = false;
 };
 
 } // namespace UE::Sequencer
