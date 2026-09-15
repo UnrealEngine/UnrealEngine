@@ -165,10 +165,12 @@ public:
 	explicit FShaderPreloadCollectionTask(
 		TStrongObjectPtr<UMaterialInterface>* InMaterialInterface,
 		const FMaterialPSOPrecacheParams& InPrecacheParams,
-		FGraphEventRef InShaderPreloadEvents)
+		FGraphEventRef InShaderPreloadEvents,
+		uint32 InRequestLifecycleID)
 		: MaterialInterface(InMaterialInterface)
 		, PrecacheParams(InPrecacheParams)
 		, ShaderPreloadEvents(InShaderPreloadEvents)
+		, RequestLifecycleID(InRequestLifecycleID)
 	{
 	}
 
@@ -182,7 +184,7 @@ private:
 	TStrongObjectPtr<UMaterialInterface>* MaterialInterface;
 	FMaterialPSOPrecacheParams PrecacheParams;
 	FGraphEventRef ShaderPreloadEvents;
-	TOptional<uint32> RequestLifecycleID;
+	uint32 RequestLifecycleID;
 };
 
 
@@ -205,145 +207,145 @@ public:
 		// only support medium and high priorities via the material PSO precaching system
 		check(Priority == EPSOPrecachePriority::Medium || Priority == EPSOPrecachePriority::High);
 
-		if (GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader)
+		// Shader preloading collects the same data but preloads the shaders instead of compiling PSOs, so it shares all the
+		// request bookkeeping below and only differs in which collection task is dispatched.
+		const bool bPreloadShaders = GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader;
+		if (bPreloadShaders && !IsPSOShaderPreloadingEnabled())
 		{
-			PreloadShaders(Params, OutGraphEvents);
+			return RequestID;
 		}
-		else
+
+		// Fast check first with read lock if it's not requested or completely finished already.
+		// Known gap: if the shader library backing a Completed preload record unloads or migrates, this stale
+		// record is still returned as-is - ClearMaterialPSORequests() doesn't run for that case.
 		{
-			// Fast check first with read lock if it's not requested or completely finished already
+			FRWScopeLock ReadLock(RWLock, SLT_ReadOnly);
+			FPrecacheData* FindResult = MaterialPSORequestData.Find(Params);
+			if (FindResult != nullptr && FindResult->State == EState::Completed)
 			{
-				FRWScopeLock ReadLock(RWLock, SLT_ReadOnly);
-				FPrecacheData* FindResult = MaterialPSORequestData.Find(Params);
-				if (FindResult != nullptr && FindResult->State == EState::Completed)
-				{
-					return RequestID;
-				}
+				// INDEX_NONE is intentional: FMaterial::CollectPSOs already recorded this ID on first registration.
+				// Returning it again would just re-lock and re-scan PrecachedPSORequestIDs for no benefit.
+				// boosting or tracking them is not needed anymore anymore
+				return RequestID;
 			}
+		}
 
-			// Offload to background job task graph if threading is enabled
-			// Don't use background thread in editor because shader maps and material resources could be destroyed while the task is running
-			// If it's a perf problem at some point then FMaterialPSOPrecacheRequestID has to be used at material level in the correct places to wait for
-			bool bUseBackgroundTask = GPSOUseBackgroundThreadForCollection && FApp::ShouldUseThreadingForPerformance() && !GIsEditor;
+		// Offload to background job task graph if threading is enabled
+		// Don't use background thread in editor because shader maps and material resources could be destroyed while the task is running
+		// If it's a perf problem at some point then FMaterialPSOPrecacheRequestID has to be used at material level in the correct places to wait for
+		bool bUseBackgroundTask = GPSOUseBackgroundThreadForCollection && FApp::ShouldUseThreadingForPerformance() && !GIsEditor;
 
-			FGraphEventRef CollectionGraphEvent;
+		FGraphEventRef CollectionGraphEvent;
+		uint32 RequestLifecycleID = 0; // Assigned under the write lock below, on the new-entry path
 
-			// Now try and add with write lock
+		// Now try and add with write lock
+		{
+			FRWScopeLock WriteLock(RWLock, SLT_Write);
+
+			FPrecacheData* FindResult = MaterialPSORequestData.Find(Params);
+			if (FindResult != nullptr)
 			{
-				FRWScopeLock WriteLock(RWLock, SLT_Write);
-
-				FPrecacheData* FindResult = MaterialPSORequestData.Find(Params);
-				if (FindResult != nullptr)
+				// Update the list of compiling PSOs and update the internal state
+				bool bBoostPriority = (Priority == EPSOPrecachePriority::High && FindResult->Priority != Priority);
+				CheckCompilingPSOs(*FindResult, bBoostPriority);
+				if (FindResult->State != EState::Completed)
 				{
-					// Update the list of compiling PSOs and update the internal state
-					bool bBoostPriority = (Priority == EPSOPrecachePriority::High && FindResult->Priority != Priority);
-					CheckCompilingPSOs(*FindResult, bBoostPriority);
-					if (FindResult->State != EState::Completed)
+					// If there is a collection graph event than task is used for collection and PSO compiles
+					// The collection graph event is extended until all PSOs are compiled and caller only has to wait
+					// for this event to finish
+					if (FindResult->CollectionGraphEvent)
 					{
-						// If there is a collection graph event than task is used for collection and PSO compiles
-						// The collection graph event is extended until all PSOs are compiled and caller only has to wait
-						// for this event to finish
-						if (FindResult->CollectionGraphEvent)
-						{
-							OutGraphEvents.Add(FindResult->CollectionGraphEvent);
-						}
-						else
-						{
-							for (FPSOPrecacheRequestResult& Result : FindResult->ActivePSOPrecacheRequests)
-							{
-								OutGraphEvents.Add(Result.AsyncCompileEvent);
-							}
-						}
-						RequestID = FindResult->RequestID;
+						OutGraphEvents.Add(FindResult->CollectionGraphEvent);
 					}
-
-					return RequestID;
-				}
-				else
-				{
-					// Add to array to get the new RequestID
-					RequestID = MaterialPSORequests.Add(Params);
-
-					// Add data to map
-					FPrecacheData PrecacheData;
-					PrecacheData.State = EState::Collecting;
-					PrecacheData.RequestID = RequestID;
-					PrecacheData.Priority = Priority;
-					if (bUseBackgroundTask)
+					else
 					{
-						CollectionGraphEvent = FGraphEvent::CreateGraphEvent();
-						PrecacheData.CollectionGraphEvent = CollectionGraphEvent;
-
-						// Create task the clear mark fully complete in the cache when done
-						uint32 RequestLifecycleID = LifecycleID;
-						FFunctionGraphTask::CreateAndDispatchWhenReady(
-							[this, Params, RequestLifecycleID, RequestID]
-							{
-								MarkCompilationComplete(Params, RequestLifecycleID, RequestID);
-							},
-							TStatId{}, CollectionGraphEvent
-						);
+						for (FPSOPrecacheRequestResult& Result : FindResult->ActivePSOPrecacheRequests)
+						{
+							OutGraphEvents.Add(Result.AsyncCompileEvent);
+						}
 					}
-					MaterialPSORequestData.Add(Params, PrecacheData);
+					RequestID = FindResult->RequestID;
 				}
+
+				return RequestID;
 			}
-
-			if (bUseBackgroundTask)
+			else
 			{
-				// Make sure the material instance isn't garbage collected or destroyed yet (create TStrongObjectPtr which will be destroyed on the GT when the collection is done)
+				// Add to array to get the new RequestID
+				RequestID = MaterialPSORequests.Add(Params);
+
+				// Captured under the lock so tasks dispatched below can't race a concurrent ClearMaterialPSORequests
+				// bump/removal of this entry.
+				RequestLifecycleID = LifecycleID;
+
+				// Add data to map
+				FPrecacheData PrecacheData;
+				PrecacheData.State = EState::Collecting;
+				PrecacheData.RequestID = RequestID;
+				PrecacheData.Priority = Priority;
+				if (bPreloadShaders || bUseBackgroundTask)
+				{
+					CollectionGraphEvent = FGraphEvent::CreateGraphEvent();
+					PrecacheData.CollectionGraphEvent = CollectionGraphEvent;
+
+					FFunctionGraphTask::CreateAndDispatchWhenReady(
+						[this, Params, RequestLifecycleID, RequestID]
+						{
+							MarkCompilationComplete(Params, RequestLifecycleID, RequestID);
+						},
+						TStatId{}, CollectionGraphEvent
+					);
+				}
+				MaterialPSORequestData.Add(Params, PrecacheData);
+			}
+		}
+
+		if (bPreloadShaders || bUseBackgroundTask)
+		{
+			// Make sure the material instance isn't garbage collected or destroyed yet (create TStrongObjectPtr which will be destroyed on the GT when the collection is done)
+			if (bPreloadShaders)
+			{
+				TStrongObjectPtr<UMaterialInterface>* MaterialInterface = new TStrongObjectPtr<UMaterialInterface>(Params.Material->GetMaterialInterface());
+
+				// Create and kick off the shader preload collection task.
+				TGraphTask<FShaderPreloadCollectionTask>::CreateTask().ConstructAndDispatchWhenReady(MaterialInterface, Params, CollectionGraphEvent, RequestLifecycleID);
+
+				FGraphEventArray Prereqs = { CollectionGraphEvent };
+				TGraphTask<FMaterialInterfaceReleaseTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(MaterialInterface);
+			}
+			else
+			{
 				TStrongObjectPtr<UMaterialInterface> MaterialInterface(Params.Material->GetMaterialInterface());
 
 				FGraphEventArray Prereqs;
 				// Create and kick off the PSO collection task.
-				TGraphTask<FMaterialPSOPrecacheCollectionTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(MaterialInterface, Params, CollectionGraphEvent, LifecycleID);
-
-				// Need to wait for collection task which will be extended during run with the actual async compile events.
-				OutGraphEvents.Add(CollectionGraphEvent);
+				TGraphTask<FMaterialPSOPrecacheCollectionTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(MaterialInterface, Params, CollectionGraphEvent, RequestLifecycleID);
 			}
-			else
-			{
-				// Collect pso data. Note we don't explicitly collect and preload shaders here since we're not using background tasks
-				// and doing so in separate phases wouldn't benefit anything.
 
-				// Start the async compiles
-				FPSOPrecacheRequestResultArray PrecacheResults = FMaterialPSOPrecacheCollectionTask::CollectPrecacheDataAndStartCompiles(Params, LifecycleID);
+			// Need to wait for collection task which will be extended during run with the actual async compile events.
+			OutGraphEvents.Add(CollectionGraphEvent);
+		}
+		else
+		{
+			// Collect pso data. Note we don't explicitly collect and preload shaders here since we're not using background tasks
+			// and doing so in separate phases wouldn't benefit anything.
+
+			// Start the async compiles
+			FPSOPrecacheRequestResultArray PrecacheResults = FMaterialPSOPrecacheCollectionTask::CollectPrecacheDataAndStartCompiles(Params, RequestLifecycleID);
 				
-				// Add the graph events to wait for
-				for (FPSOPrecacheRequestResult& Result : PrecacheResults)
-				{
-					check(Result.IsValid());
+			// Add the graph events to wait for
+			for (FPSOPrecacheRequestResult& Result : PrecacheResults)
+			{
+				check(Result.IsValid());
 
-					// AsyncCompileEvent may be null if async compilation is disabled
-					if (Result.AsyncCompileEvent)
-					{
-						OutGraphEvents.Add(Result.AsyncCompileEvent);
-					}
+				// AsyncCompileEvent may be null if async compilation is disabled
+				if (Result.AsyncCompileEvent)
+				{
+					OutGraphEvents.Add(Result.AsyncCompileEvent);
 				}
 			}
 		}
 		return RequestID;
-	}
-
-	void PreloadShaders(const FMaterialPSOPrecacheParams& Params, FGraphEventArray& OutGraphEvents)
-	{
-		LLM_SCOPE(ELLMTag::PSO);
-
-		if (!IsPSOShaderPreloadingEnabled())
-		{
-			return;
-		}
-
-		// Make sure the material instance isn't garbage collected or destroyed yet (create TStrongObjectPtr which will be destroyed on the GT when the collection is done)
-		TStrongObjectPtr<UMaterialInterface>* MaterialInterface = new TStrongObjectPtr<UMaterialInterface>(Params.Material->GetMaterialInterface());
-		FMaterialShaderMap* MaterialShaderMap = Params.Material->GetGameThreadShaderMap();
-
-		FGraphEventRef ShadersPreloadedEvent = FGraphEvent::CreateGraphEvent();
-		TGraphTask<FShaderPreloadCollectionTask>::CreateTask().ConstructAndDispatchWhenReady(MaterialInterface, Params, ShadersPreloadedEvent);
-
-		FGraphEventArray Prereqs = { ShadersPreloadedEvent };
-		TGraphTask<FMaterialInterfaceReleaseTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(MaterialInterface);
-
-		OutGraphEvents.Add(ShadersPreloadedEvent);
 	}
 
 	void PreloadShaderMap(const FMaterial* Material, FGraphEventArray& OutGraphEvents)
@@ -382,6 +384,11 @@ public:
 		}
 
 		FPrecacheData* FindResult = MaterialPSORequestData.Find(Params);
+		if (FindResult == nullptr)
+		{
+			// Entry can be gone if ReleaseMaterialPrecacheData removed it without bumping LifecycleID.
+			return;
+		}
 		check(FindResult->State == EState::Collecting);
 		check(FindResult->ActivePSOPrecacheRequests.IsEmpty());
 		for (const FPSOPrecacheRequestResult& RequestResult : PrecacheRequestResults)
@@ -390,7 +397,7 @@ public:
 			{
 				FindResult->ActivePSOPrecacheRequests.Add(RequestResult);
 			}
-			else
+			else if (RequestResult.RequestID.IsValid())
 			{
 				FindResult->CachedPSOPrecacheRequests.Add(RequestResult.RequestID);
 			}
@@ -444,17 +451,23 @@ public:
 				{
 					check(!FindResult->ActivePSOPrecacheRequests.IsEmpty());
 
-					// Request release for all active and finished PSOs
+					// Request release for all active and finished PSOs - preloaded shaders have no PSO request to release
 					for (const FPSOPrecacheRequestResult& RequestResult : FindResult->ActivePSOPrecacheRequests)
 					{
-						PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
+						if (RequestResult.RequestID.IsValid())
+						{
+							PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
+						}
 					}
 				}
 
-				// Release cached PSOs
+				// Release cached PSOs - preloaded shaders have no PSO request to release
 				for (const FPSOPrecacheRequestID& RequestID : FindResult->CachedPSOPrecacheRequests)
 				{
-					PipelineStateCache::ReleasePrecachedPSO(RequestID);
+					if (RequestID.IsValid())
+					{
+						PipelineStateCache::ReleasePrecachedPSO(RequestID);
+					}
 				}
 			}
 		}
@@ -550,19 +563,25 @@ public:
 			if (Params.Material)
 			{
 				Materials.Add(Params.Material);
-			}	
-			
+			}
+
 			if (GPSOPrecacheKeepInMemoryForActiveMaterials)
 			{
 				// Request release for all active and finished PSOs
 				FPrecacheData& PrecachData = Iter.Value;
 				for (const FPSOPrecacheRequestResult& RequestResult : PrecachData.ActivePSOPrecacheRequests)
 				{
-					PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
+					if (RequestResult.RequestID.IsValid())
+					{
+						PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
+					}
 				}
 				for (const FPSOPrecacheRequestID& RequestID : PrecachData.CachedPSOPrecacheRequests)
 				{
-					PipelineStateCache::ReleasePrecachedPSO(RequestID);
+					if (RequestID.IsValid())
+					{
+						PipelineStateCache::ReleasePrecachedPSO(RequestID);
+					}
 				}
 			}
 		}
@@ -805,13 +824,21 @@ private:
 			for (int32 Index = 0; Index < PrecacheData.ActivePSOPrecacheRequests.Num(); ++Index)
 			{
 				FPSOPrecacheRequestResult& RequestResult = PrecacheData.ActivePSOPrecacheRequests[Index];
-				if (!PipelineStateCache::IsPrecaching(RequestResult.RequestID))
+
+				// Preloaded shaders have no PSO request to query or reprioritize, so their completion comes from the compile event
+				const bool bRequestComplete = RequestResult.RequestID.IsValid()
+					? !PipelineStateCache::IsPrecaching(RequestResult.RequestID)
+					: !RequestResult.AsyncCompileEvent || RequestResult.AsyncCompileEvent->IsCompleted();
+				if (bRequestComplete)
 				{
-					PrecacheData.CachedPSOPrecacheRequests.Add(RequestResult.RequestID);
+					if (RequestResult.RequestID.IsValid())
+					{
+						PrecacheData.CachedPSOPrecacheRequests.Add(RequestResult.RequestID);
+					}
 					PrecacheData.ActivePSOPrecacheRequests.RemoveAtSwap(Index);
 					Index--;
 				}
-				else if (bBoostPriority)
+				else if (bBoostPriority && RequestResult.RequestID.IsValid())
 				{
 					PipelineStateCache::BoostPrecachePriority(PrecacheData.Priority, RequestResult.RequestID);
 				}
@@ -854,8 +881,14 @@ private:
 		for (const FPSOPrecacheData& PrecacheData : PrecacheDataArray)
 		{
 			// Track single entry for each PSO
+			// Selects the shader-preload hash for preload-only data; DumpPSOPrecacheMaterialStats can't resolve
+			// it, so preload rows report unused/0.00s there (dev-only).
 			uint64 PSOPrecacheHash = 0; 
-			if (PrecacheData.Type == FPSOPrecacheData::EType::Graphics)
+			if (!PrecacheData.ShaderPreloadData.Shaders.IsEmpty())
+			{
+				PSOPrecacheHash = PSOCollectorStats::GetShaderPreloadHash(PrecacheData.ShaderPreloadData);
+			}
+			else if (PrecacheData.Type == FPSOPrecacheData::EType::Graphics)
 			{
 				PSOPrecacheHash = PSOCollectorStats::GetPSOPrecacheHash(PrecacheData.GraphicsPSOInitializer);
 			}
@@ -988,6 +1021,13 @@ void FShaderPreloadCollectionTask::DoTask(ENamedThreads::Type CurrentThread, con
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderPreloadCollectionTask);
 
+	// Skip stale requests (e.g. after a mode change) before paying for shader-map decompression and preload IO.
+	if (RequestLifecycleID != GMaterialPSORequestManager.GetLifecycleID())
+	{
+		ShaderPreloadEvents->Unlock();
+		return;
+	}
+
 	FTaskTagScope ParallelGTScope(ETaskTag::EParallelGameThread);
 
 	FPSOPrecacheDataArray PSOPrecacheDataArray;
@@ -996,7 +1036,18 @@ void FShaderPreloadCollectionTask::DoTask(ENamedThreads::Type CurrentThread, con
 		PSOPrecacheDataArray = PrecacheParams.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(PrecacheParams);
 	}
 
-	ShaderPreloadEvents->AddPrerequisites(RequestPreloadShaders(PSOPrecacheDataArray));
+	FGraphEventArray PreloadEvents = RequestPreloadShaders(PSOPrecacheDataArray);
+
+	// Preload requests carry no FPSOPrecacheRequestID, so the compile events are the only handle on outstanding work
+	FPSOPrecacheRequestResultArray PrecacheResults;
+	PrecacheResults.Reserve(PreloadEvents.Num());
+	for (const FGraphEventRef& PreloadEvent : PreloadEvents)
+	{
+		PrecacheResults.Add({ .RequestID = FPSOPrecacheRequestID(), .AsyncCompileEvent = PreloadEvent });
+	}
+	GMaterialPSORequestManager.MarkCollectionComplete(PrecacheParams, PSOPrecacheDataArray, PrecacheResults, RequestLifecycleID);
+
+	ShaderPreloadEvents->AddPrerequisites(PreloadEvents);
 	ShaderPreloadEvents->Unlock();
 }
 

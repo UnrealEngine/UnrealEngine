@@ -8,11 +8,15 @@
 #include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
 #include "ShaderCodeLibrary.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveSceneInfo.h"
 #include "PSOPrecacheValidation.h"
 #include "PSOPrecacheComponent.h"
+#include "PSOPrecacheMaterial.h"
+#include "PSOPrecacheSettings.h"
+#include "ComponentRecreateRenderStateContext.h"
 #include "UnrealEngine.h"
 
 int32 GPSOPrecacheComponents = 1;
@@ -107,12 +111,33 @@ static FAutoConsoleVariableRef CVarDefaultMaterialDelayStratCanIgnorePSOPrioBoos
 	TEXT("false: PSO precache requests are boosted during proxy create. (default) \n")
 	TEXT("true: When r.PSOPrecache.ProxyCreationStrategy is set to UseFallbackMaterialUntilPSOPrecached, priority boost during proxy create will be ignored."));
 
+// The request cache doesn't tag entries by mode, so a mode change must invalidate it; clearing
+// unconditionally is simplest since a reliable "did it change" baseline can't be guaranteed.
+static void OnPSOPrecacheModeChanged(IConsoleVariable* Var)
+{
+	check(IsInGameThread());
+
+	ClearMaterialPSORequests();
+
+	// Mirrors ActorComponent.cpp's clear+re-precache pairing - the clear above also drops the fallback
+	// material's own cached requests.
+	if (UMaterial* PSOPrecacheFallbackMaterial = UPSOPrecacheSettingsManager::GetFallbackMaterial())
+	{
+		UMaterialInterface::PrecacheFallbackMaterialPSOs(PSOPrecacheFallbackMaterial);
+	}
+
+	// Full recreate is affordable only because this CVar is expected to flip pre-gameplay (loading screen).
+	// Whether components re-issue requests here depends on r.PrecachePSOsOnComponentRecreateRenderContext.
+	FGlobalComponentRecreateRenderStateContext Context;
+}
+
 int32 GPSOPrecacheMode = 0;
 static FAutoConsoleVariableRef CVarPSOPrecacheMode(
 	TEXT("r.PSOPrecache.Mode"),
 	GPSOPrecacheMode,
 	TEXT(" 0: Full PSO (default)\n")
 	TEXT(" 1: Preload shaders\n"),
+	FConsoleVariableDelegate::CreateStatic(&OnPSOPrecacheModeChanged),
 	ECVF_Default
 );
 
