@@ -22,7 +22,6 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~Begin component interface
-	UE_API virtual void OnInitializedInternal() override;
 	//~End component interface
 
 	//~Begin light_component interface
@@ -74,9 +73,6 @@ private:
 	UE_API void OnRep__SourceRadius();
 	UE_API void OnRep__InnerConeAngleDegrees();
 	UE_API void OnRep__OuterConeAngleDegrees();
-
-	void ConstrainInnerConeRadius();
-	void ConstrainOuterConeRadius();
 
 	/** Push property modifications to the presentation */
 	void UpdateIntensity();

@@ -6,6 +6,7 @@
 
 #include "CapsuleLightEntityComponent.h"
 #include "Colors/VerseColor.h"
+#include "Components/SpotLightComponent.h"
 #include "DirectionalLightEntityComponent.h"
 #include "Engine/Scene.h"
 #include "Light/MassEngineLightFragments.h"
@@ -188,8 +189,9 @@ bool FLightEntityComponentFillFragmentsRectTest::RunTest(const FString& Paramete
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightEntityComponentSpotConeConstraintTest, UE_LIGHT_TEST_ROOT ".SpotConeConstraint", LightEntityComponentTests::TestFlags)
-bool FLightEntityComponentSpotConeConstraintTest::RunTest(const FString& Parameters)
+// The runtime API keeps the two angles independent (the SceneGraphTestAll Verse tests pin this); the presentations clamp when they read them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightEntityComponentSpotConeAnglesTest, UE_LIGHT_TEST_ROOT ".SpotConeAnglesStayIndependent", LightEntityComponentTests::TestFlags)
+bool FLightEntityComponentSpotConeAnglesTest::RunTest(const FString& Parameters)
 {
 	using namespace LightEntityComponentTests;
 
@@ -197,10 +199,18 @@ bool FLightEntityComponentSpotConeConstraintTest::RunTest(const FString& Paramet
 
 	Spot->SetOuterConeAngleDegrees(Eaccessor{}, 30.0);
 	Spot->SetInnerConeAngleDegrees(Eaccessor{}, 45.0);
-	TestEqual(TEXT("Outer follows inner"), Spot->GetOuterConeAngleDegrees(Eaccessor{}), 45.0);
+	TestEqual(TEXT("Setting the inner angle leaves the outer angle alone"), Spot->GetOuterConeAngleDegrees(Eaccessor{}), 30.0);
+	TestEqual(TEXT("The inner angle keeps its authored value"), Spot->GetInnerConeAngleDegrees(Eaccessor{}), 45.0);
+
+	const FFilledLightFragments Fragments(*Spot);
+	TestEqual(TEXT("The fragment carries the authored inner angle"), Fragments.LightFragment.InnerConeAngle, 45.0f);
+	TestEqual(TEXT("The fragment carries the authored outer angle"), Fragments.LightFragment.OuterConeAngle, 30.0f);
+
+	const FVector2f Clamped = USpotLightComponent::GetClampedConeAngles(Fragments.LightFragment.InnerConeAngle, Fragments.LightFragment.OuterConeAngle);
+	TestTrue(TEXT("The presentation clamps the inner angle to the outer angle"), Clamped.X <= Clamped.Y);
 
 	Spot->SetOuterConeAngleDegrees(Eaccessor{}, 10.0);
-	TestEqual(TEXT("Inner follows outer"), Spot->GetInnerConeAngleDegrees(Eaccessor{}), 10.0);
+	TestEqual(TEXT("Setting the outer angle leaves the inner angle alone"), Spot->GetInnerConeAngleDegrees(Eaccessor{}), 45.0);
 
 	return true;
 }

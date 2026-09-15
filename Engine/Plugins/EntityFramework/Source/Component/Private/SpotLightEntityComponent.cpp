@@ -44,14 +44,6 @@ namespace verse
 
 #endif
 
-	void spot_light_component::OnInitializedInternal()
-	{
-		// The two angles are authored independently, so restore inner <= outer before either presentation reads them.
-		ConstrainOuterConeRadius();
-
-		Super::OnInitializedInternal();
-	}
-
 	void spot_light_component::PushValuesToLightComponent()
 	{
 		Super::PushValuesToLightComponent();
@@ -165,17 +157,14 @@ namespace verse
 
 	void spot_light_component::SetInnerConeAngleDegrees(Eaccessor, double InInnerConeAngleDegrees)
 	{
+		// The authored angles stay independent at runtime; both presentations clamp inner to outer when they read the pair.
 		_InnerConeAngleDegrees.Set(InInnerConeAngleDegrees, this);
-		ConstrainOuterConeRadius();
 		UpdateInnerConeAngleDegrees();
-		UpdateOuterConeAngleDegrees();
 	}
 
 	void spot_light_component::OnRep__InnerConeAngleDegrees()
 	{
-		ConstrainOuterConeRadius();
 		UpdateInnerConeAngleDegrees();
-		UpdateOuterConeAngleDegrees();
 	}
 
 	void spot_light_component::UpdateInnerConeAngleDegrees()
@@ -184,17 +173,6 @@ namespace verse
 		{
 			SpotLight->SetInnerConeAngle(static_cast<float>(_InnerConeAngleDegrees.Get()));
 		});
-	}
-
-	void spot_light_component::ConstrainInnerConeRadius()
-	{
-		const double InnerConeAngleDegreesCurrent = _InnerConeAngleDegrees.Get();
-		const double OuterConeAngleDegreesCurrent = _OuterConeAngleDegrees.Get();
-
-		if (InnerConeAngleDegreesCurrent > OuterConeAngleDegreesCurrent)
-		{
-			_InnerConeAngleDegrees.Set(OuterConeAngleDegreesCurrent, this);
-		}
 	}
 
 	// Outer Cone Angle Degrees
@@ -206,16 +184,13 @@ namespace verse
 
 	void spot_light_component::SetOuterConeAngleDegrees(Eaccessor, double InOuterConeAngleDegrees)
 	{
+		// The authored angles stay independent at runtime; both presentations clamp inner to outer when they read the pair.
 		_OuterConeAngleDegrees.Set(InOuterConeAngleDegrees, this);
-		ConstrainInnerConeRadius();
-		UpdateInnerConeAngleDegrees();
 		UpdateOuterConeAngleDegrees();
 	}
 
 	void spot_light_component::OnRep__OuterConeAngleDegrees()
 	{
-		ConstrainInnerConeRadius();
-		UpdateInnerConeAngleDegrees();
 		UpdateOuterConeAngleDegrees();
 	}
 
@@ -225,17 +200,6 @@ namespace verse
 		{
 			SpotLight->SetOuterConeAngle(static_cast<float>(_OuterConeAngleDegrees.Get()));
 		});
-	}
-
-	void spot_light_component::ConstrainOuterConeRadius()
-	{
-		const double InnerConeAngleDegreesCurrent = _InnerConeAngleDegrees.Get();
-		const double OuterConeAngleDegreesCurrent = _OuterConeAngleDegrees.Get();
-
-		if (OuterConeAngleDegreesCurrent < InnerConeAngleDegreesCurrent)
-		{
-			_OuterConeAngleDegrees.Set(InnerConeAngleDegreesCurrent, this);
-		}
 	}
 
 	void spot_light_component::UpdateFalloff()
