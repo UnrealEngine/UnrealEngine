@@ -5,6 +5,7 @@
 #include "Internationalization/Internationalization.h"
 #include "NiagaraCommon.h"
 #include "NiagaraConstants.h"
+#include "NiagaraDataInterface.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraScript.h"
 #include "NiagaraSimulationStageBase.h"
@@ -22,6 +23,25 @@ namespace FNiagaraResolveDIHelpers
 		FName SourceName;
 		FString SourceEmitterName;
 	};
+
+	/** Every script owns a distinct copy of its default data interfaces, so an assignment can only be judged as a duplicate by content and source, never by pointer. */
+	bool IsAssignmentEquivalent(const FDataInterfaceSourceEmitterNamePair& Assignment, const UNiagaraDataInterface* DataInterface, const FString& SourceEmitterName)
+	{
+		if (Assignment.SourceEmitterName != SourceEmitterName)
+		{
+			return false;
+		}
+		if (Assignment.DataInterface == DataInterface)
+		{
+			return true;
+		}
+		// Several Equals overrides CastChecked their argument, so the class has to be matched before calling it.
+		if (Assignment.DataInterface == nullptr || DataInterface == nullptr || Assignment.DataInterface->GetClass() != DataInterface->GetClass())
+		{
+			return false;
+		}
+		return Assignment.DataInterface->Equals(DataInterface);
+	}
 
 	void CollectDIReadsAssignmentsAndBindingsForScript(
 		const UNiagaraScript* TargetScript,
@@ -92,7 +112,7 @@ namespace FNiagaraResolveDIHelpers
 				FDataInterfaceSourceEmitterNamePair* CurrentAssignment = OutVariableAssignmentMap.Find(WriteVariable);
 				if (CurrentAssignment != nullptr)
 				{
-					if (CurrentAssignment->DataInterface != CachedDefaultDataInterface.DataInterface)
+					if (IsAssignmentEquivalent(*CurrentAssignment, CachedDefaultDataInterface.DataInterface, CachedDefaultDataInterface.SourceEmitterName) == false)
 					{
 						OutErrorMessages.Add(FText::Format(
 							LOCTEXT("MultipleAssignmentsFormat", "A data interface parameter was the target of an assignment multiple times in a single system.  The data interface used in the simulation may be incorrect.  Target Parameter: {0} First Assignment: {1} Current Assignment: {2}"),
@@ -241,6 +261,7 @@ namespace FNiagaraResolveDIHelpers
 			ResolvedDataInterface.Name = CachedDefaultDataInterface.Name;
 			ResolvedDataInterface.CompileName = CachedDefaultDataInterface.CompileName;
 			ResolvedDataInterface.UserPtrIdx = CachedDefaultDataInterface.UserPtrIdx;
+			UNiagaraDataInterface* SupersedingDataInterface = nullptr;
 
 			if (CachedDefaultDataInterface.RegisteredParameterMapRead != NAME_None)
 			{
@@ -307,6 +328,11 @@ namespace FNiagaraResolveDIHelpers
 					ResolvedDataInterface.ResolvedSourceEmitterName = DataInterfaceAssignment->SourceEmitterName;
 					ParameterStoreVariables.Add(ResolvedDataInterface.ParameterStoreVariable);
 				}
+				else if (DataInterfaceAssignment != nullptr && IsAssignmentEquivalent(*DataInterfaceAssignment, CachedDefaultDataInterface.DataInterface, CachedDefaultDataInterface.SourceEmitterName))
+				{
+					// Still needs an internal slot below to keep the resolved list aligned with the VM's indices, but it shares the instance that won the parameter.
+					SupersedingDataInterface = DataInterfaceAssignment->DataInterface;
+				}
 			}
 
 			if (ResolvedDataInterface.ResolvedDataInterface == nullptr)
@@ -334,7 +360,7 @@ namespace FNiagaraResolveDIHelpers
 					ResolvedDataInterface.ResolvedVariable = InternalVariable;
 					ResolvedDataInterface.ParameterStoreVariable = InternalVariable;
 					ResolvedDataInterface.bIsInternal = true;
-					ResolvedDataInterface.ResolvedDataInterface = CachedDefaultDataInterface.DataInterface;
+					ResolvedDataInterface.ResolvedDataInterface = SupersedingDataInterface != nullptr ? SupersedingDataInterface : CachedDefaultDataInterface.DataInterface.Get();
 					ResolvedDataInterface.ResolvedSourceEmitterName = CachedDefaultDataInterface.SourceEmitterName;
 				}
 			}
