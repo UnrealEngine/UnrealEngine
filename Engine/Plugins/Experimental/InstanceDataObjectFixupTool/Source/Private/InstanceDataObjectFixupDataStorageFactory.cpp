@@ -259,8 +259,6 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_ConnectPlacehol
 					ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
 				})
 			.AccessesHierarchy(PlaceholderFixupHierarchyName)
-			.Where()
-				.All<FTypedElementPropertyBagPlaceholderTag>()
 			.Compile());
 	}
 
@@ -293,8 +291,6 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_ConnectPlacehol
 					Context.SetParentRow(Row, InvalidRowHandle);
 				})
 			.AccessesHierarchy(PlaceholderFixupHierarchyName)
-			.Where()
-				.All<FTypedElementPropertyBagPlaceholderTag>()
 			.Compile());
 	}
 }
@@ -348,8 +344,6 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderAddi
 						Module->RequestOpenTabIfAnyPlaceholders();
 					}
 				})
-			.Where()
-				.All<FTypedElementPropertyBagPlaceholderTag>()
 			.Compile());
 	}
 }
@@ -373,8 +367,6 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderRemo
 						Module->RequestCloseTabIfNoPlaceholders();
 					}
 				})
-			.Where()
-				.All<FTypedElementPropertyBagPlaceholderTag>()
 			.Compile());
 	}
 }
