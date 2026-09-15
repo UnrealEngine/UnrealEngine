@@ -11510,9 +11510,10 @@ const FAssetData* GetMostImportantAsset(TConstArrayView<const FAssetData*> Packa
 }
 
 
-void GetAssetForPackages(TConstArrayView<FName> PackageNames, TMap<FName, FAssetData>& OutPackageToAssetData)
+void GetAssetForPackages(TConstArrayView<FName> PackageNames, TMap<FName, FAssetData>& OutPackageToAssetData, bool bIncludeOnlyOnDiskAssets)
 {
 	FARFilter Filter;
+	Filter.bIncludeOnlyOnDiskAssets = bIncludeOnlyOnDiskAssets;
 	for (FName PackageName : PackageNames)
 	{
 		Filter.PackageNames.Add(PackageName);

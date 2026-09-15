@@ -166,23 +166,23 @@ public:
 	virtual const FString& GetUserFacingPluginName(const IPlugin& Plugin) const override;
 	virtual FString GetUserFacingPluginName(FStringView PluginName) const override;
 	virtual FString GetUserFacingLongPackagePath(FStringView LongPackagePath) const override;
-	virtual FString GetUserFacingLongPackageName(FName PackageName) const override;
+	virtual FString GetUserFacingLongPackageName(FName PackageName, bool bIncludeOnlyOnDiskAssets = false) const override;
 	virtual FString GetUserFacingLongPackageName(const FAssetData& AssetData) const override;
-	virtual FString GetUserFacingLongPackageName(const FSoftObjectPath& ObjectPath) const override;
-	virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames) const override;
-	virtual FString GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath) const override;
-	virtual TArray<FString> GetUserFacingObjectPaths(TConstArrayView<FSoftObjectPath> ObjectPaths) const override;
+	virtual FString GetUserFacingLongPackageName(const FSoftObjectPath& ObjectPath, bool bIncludeOnlyOnDiskAssets = false) const override;
+	virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames, bool bIncludeOnlyOnDiskAssets = false) const override;
+	virtual FString GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath, bool bIncludeOnlyOnDiskAssets = false) const override;
+	virtual TArray<FString> GetUserFacingObjectPaths(TConstArrayView<FSoftObjectPath> ObjectPaths, bool bIncludeOnlyOnDiskAssets = false) const override;
 	virtual FString GetUserFacingLongPackageName(const UPackage& Package) const override;
 	virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<const UPackage*> Packages) const override;
 	virtual FString GetUserFacingFullName(const UObject& Object) const override;
 	virtual FString GetUserFacingPathName(const UObject& Object) const override;
 	virtual FString GetUserFacingFullName(const FAssetData& AssetData) const override;
-	virtual FString GetUserFacingPathName(const FAssetData& AssetData) const override;
+	virtual FString GetUserFacingPathName(const FAssetData& AssetData, bool bIncludeOnlyOnDiskAssets = false) const override;
 	virtual FText GetUserFacingName(const FAssetData& AssetData) const override;
 	virtual FText GetUserFacingName(const UObject& Object) const override;
 	virtual FText GetUserFacingToolTip(const FAssetData& AssetData) const override;
 	virtual FText GetUserFacingToolTip(const UObject& Object) const override;
-	virtual FString GetUserFacingOuterLongPackageName(const FAssetData& AssetData) const override;
+	virtual FString GetUserFacingOuterLongPackageName(const FAssetData& AssetData, bool bIncludeOnlyOnDiskAssets = false) const override;
 	virtual FString GetUserFacingOuterLongPackageName(const UObject& Object) const override;
 	virtual bool AllPassWritableFolderFilter(const TArray<FString>& InPaths) const override;
 	virtual void NotifyBlockedByWritableFolderFilter() const;
@@ -239,9 +239,9 @@ private:
 	FString GetUserFacingVersePathOrObjectPath(bool bShowingContentVersePath, const UObject& Object) const;
 
 	/** Writes the "{path within package} ({outer Verse path})" display string. False when the caller should show the raw path instead. */
-	bool TryMakeUserFacingSubobjectPath(FStringView ObjectPath, FName PackageName, FString& OutPath) const;
-	bool TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FSoftObjectPath& ObjectPath, FString& OutPath) const;
-	bool TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FAssetData& AssetData, FString& OutPath) const;
+	bool TryMakeUserFacingSubobjectPath(FStringView ObjectPath, FName PackageName, FString& OutPath, bool bIncludeOnlyOnDiskAssets = false) const;
+	bool TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FSoftObjectPath& ObjectPath, FString& OutPath, bool bIncludeOnlyOnDiskAssets = false) const;
+	bool TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FAssetData& AssetData, FString& OutPath, bool bIncludeOnlyOnDiskAssets = false) const;
 
 	/** Checks to see if a package is marked for delete, then asks the user if they would like to check in the deleted file before they can continue. Returns true when it is safe to proceed. */
 	bool CheckForDeletedPackage(const UPackage* Package) const;

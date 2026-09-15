@@ -1366,7 +1366,7 @@ namespace UE::AssetTools::Private
 		return ObjectPath.IsAsset() && ObjectPath.GetAssetFName().IsNone();
 	}
 
-	static UE::Core::FVersePath GetPackageVersePath(FName PackageName)
+	static UE::Core::FVersePath GetPackageVersePath(FName PackageName, bool bIncludeOnlyOnDiskAssets)
 	{
 		if (PackageName.IsNone())
 		{
@@ -1374,7 +1374,7 @@ namespace UE::AssetTools::Private
 		}
 
 		TMap<FName, FAssetData> Assets;
-		UE::AssetRegistry::GetAssetForPackages(TConstArrayView<FName>(&PackageName, 1), Assets);
+		UE::AssetRegistry::GetAssetForPackages(TConstArrayView<FName>(&PackageName, 1), Assets, bIncludeOnlyOnDiskAssets);
 		if (const FAssetData* AssetData = Assets.Find(PackageName))
 		{
 			return AssetData->GetVersePath();
@@ -7128,9 +7128,9 @@ FString UAssetToolsImpl::GetUserFacingLongPackagePath(FStringView LongPackagePat
 	return FString(LongPackagePath);
 }
 
-bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(FStringView ObjectPath, FName PackageName, FString& OutPath) const
+bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(FStringView ObjectPath, FName PackageName, FString& OutPath, bool bIncludeOnlyOnDiskAssets) const
 {
-	const UE::Core::FVersePath VersePath = UE::AssetTools::Private::GetPackageVersePath(PackageName);
+	const UE::Core::FVersePath VersePath = UE::AssetTools::Private::GetPackageVersePath(PackageName, bIncludeOnlyOnDiskAssets);
 	if (!VersePath.IsValid())
 	{
 		return false;
@@ -7143,7 +7143,7 @@ bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(FStringView ObjectPath, FNa
 	return true;
 }
 
-bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FSoftObjectPath& ObjectPath, FString& OutPath) const
+bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FSoftObjectPath& ObjectPath, FString& OutPath, bool bIncludeOnlyOnDiskAssets) const
 {
 	// No benefit to splitting up the object path if we're not showing Verse paths
 	// A top level asset identifies itself through its own Verse path
@@ -7156,10 +7156,10 @@ bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(bool bShowingContentVersePa
 	ObjectPath.AppendString(ObjectPathBuilder);
 
 	// An object path is rooted at the package holding its outermost object
-	return TryMakeUserFacingSubobjectPath(ObjectPathBuilder.ToView(), ObjectPath.GetLongPackageFName(), OutPath);
+	return TryMakeUserFacingSubobjectPath(ObjectPathBuilder.ToView(), ObjectPath.GetLongPackageFName(), OutPath, bIncludeOnlyOnDiskAssets);
 }
 
-bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FAssetData& AssetData, FString& OutPath) const
+bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(bool bShowingContentVersePath, const FAssetData& AssetData, FString& OutPath, bool bIncludeOnlyOnDiskAssets) const
 {
 	// No benefit to splitting up the object path if we're not showing Verse paths
 	// A top level asset identifies itself through its own Verse path
@@ -7174,14 +7174,14 @@ bool UAssetToolsImpl::TryMakeUserFacingSubobjectPath(bool bShowingContentVersePa
 	// An object path is rooted at the package holding its outermost object
 	const FName PackageName(FPackageName::ObjectPathToPackageName(ObjectPathBuilder.ToView()));
 
-	return TryMakeUserFacingSubobjectPath(ObjectPathBuilder.ToView(), PackageName, OutPath);
+	return TryMakeUserFacingSubobjectPath(ObjectPathBuilder.ToView(), PackageName, OutPath, bIncludeOnlyOnDiskAssets);
 }
 
-FString UAssetToolsImpl::GetUserFacingLongPackageName(FName PackageName) const
+FString UAssetToolsImpl::GetUserFacingLongPackageName(FName PackageName, bool bIncludeOnlyOnDiskAssets) const
 {
 	if (ShowingContentVersePath())
 	{
-		UE::Core::FVersePath VersePath = UE::AssetTools::Private::GetPackageVersePath(PackageName);
+		UE::Core::FVersePath VersePath = UE::AssetTools::Private::GetPackageVersePath(PackageName, bIncludeOnlyOnDiskAssets);
 		if (VersePath.IsValid())
 		{
 			return MoveTemp(VersePath).ToString();
@@ -7205,7 +7205,7 @@ FString UAssetToolsImpl::GetUserFacingLongPackageName(const FAssetData& AssetDat
 	return AssetData.PackageName.ToString();
 }
 
-FString UAssetToolsImpl::GetUserFacingLongPackageName(const FSoftObjectPath& ObjectPath) const
+FString UAssetToolsImpl::GetUserFacingLongPackageName(const FSoftObjectPath& ObjectPath, bool bIncludeOnlyOnDiskAssets) const
 {
 	if (ObjectPath.IsNull())
 	{
@@ -7227,10 +7227,10 @@ FString UAssetToolsImpl::GetUserFacingLongPackageName(const FSoftObjectPath& Obj
 		}
 	}
 
-	return GetUserFacingLongPackageName(ObjectPath.GetLongPackageFName());
+	return GetUserFacingLongPackageName(ObjectPath.GetLongPackageFName(), bIncludeOnlyOnDiskAssets);
 }
 
-TArray<FString> UAssetToolsImpl::GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames) const
+TArray<FString> UAssetToolsImpl::GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames, bool bIncludeOnlyOnDiskAssets) const
 {
 	if (PackageNames.IsEmpty())
 	{
@@ -7252,7 +7252,7 @@ TArray<FString> UAssetToolsImpl::GetUserFacingLongPackageNames(TConstArrayView<F
 
 	// One query for the whole batch rather than one per name
 	TMap<FName, FAssetData> Assets;
-	UE::AssetRegistry::GetAssetForPackages(PackageNames, Assets);
+	UE::AssetRegistry::GetAssetForPackages(PackageNames, Assets, bIncludeOnlyOnDiskAssets);
 
 	for (const FName& PackageName : PackageNames)
 	{
@@ -7268,7 +7268,7 @@ TArray<FString> UAssetToolsImpl::GetUserFacingLongPackageNames(TConstArrayView<F
 	return UserFacingPaths;
 }
 
-FString UAssetToolsImpl::GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath) const
+FString UAssetToolsImpl::GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath, bool bIncludeOnlyOnDiskAssets) const
 {
 	if (ObjectPath.IsNull())
 	{
@@ -7278,13 +7278,13 @@ FString UAssetToolsImpl::GetUserFacingObjectPath(const FSoftObjectPath& ObjectPa
 	// If the object path is just a package name, get the path for the package.
 	if (UE::AssetTools::Private::IsPackageOnlyPath(ObjectPath))
 	{
-		return GetUserFacingLongPackageName(ObjectPath.GetLongPackageFName());
+		return GetUserFacingLongPackageName(ObjectPath.GetLongPackageFName(), bIncludeOnlyOnDiskAssets);
 	}
 
 	const bool bShowingContentVersePath = ShowingContentVersePath();
 
 	FString UserFacingPath;
-	if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, ObjectPath, UserFacingPath))
+	if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, ObjectPath, UserFacingPath, bIncludeOnlyOnDiskAssets))
 	{
 		return UserFacingPath;
 	}
@@ -7306,7 +7306,7 @@ FString UAssetToolsImpl::GetUserFacingObjectPath(const FSoftObjectPath& ObjectPa
 	return ObjectPath.ToString();
 }
 
-TArray<FString> UAssetToolsImpl::GetUserFacingObjectPaths(TConstArrayView<FSoftObjectPath> ObjectPaths) const
+TArray<FString> UAssetToolsImpl::GetUserFacingObjectPaths(TConstArrayView<FSoftObjectPath> ObjectPaths, bool bIncludeOnlyOnDiskAssets) const
 {
 	if (ObjectPaths.IsEmpty())
 	{
@@ -7345,14 +7345,14 @@ TArray<FString> UAssetToolsImpl::GetUserFacingObjectPaths(TConstArrayView<FSoftO
 
 		if (!PackageNames.IsEmpty())
 		{
-			UE::AssetRegistry::GetAssetForPackages(PackageNames, PackageAssets);
+			UE::AssetRegistry::GetAssetForPackages(PackageNames, PackageAssets, bIncludeOnlyOnDiskAssets);
 		}
 	}
 
 	for (const FSoftObjectPath& ObjectPath : ObjectPaths)
 	{
 		FString UserFacingPath;
-		if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, ObjectPath, UserFacingPath))
+		if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, ObjectPath, UserFacingPath, bIncludeOnlyOnDiskAssets))
 		{
 			UserFacingPaths.Add(MoveTemp(UserFacingPath));
 			continue;
@@ -7453,12 +7453,12 @@ FString UAssetToolsImpl::GetUserFacingFullName(const FAssetData& AssetData) cons
 	return StringBuilder.ToString();
 }
 
-FString UAssetToolsImpl::GetUserFacingPathName(const FAssetData& AssetData) const
+FString UAssetToolsImpl::GetUserFacingPathName(const FAssetData& AssetData, bool bIncludeOnlyOnDiskAssets) const
 {
 	const bool bShowingContentVersePath = ShowingContentVersePath();
 
 	FString UserFacingPath;
-	if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, AssetData, UserFacingPath))
+	if (TryMakeUserFacingSubobjectPath(bShowingContentVersePath, AssetData, UserFacingPath, bIncludeOnlyOnDiskAssets))
 	{
 		return UserFacingPath;
 	}
@@ -7528,17 +7528,17 @@ FText UAssetToolsImpl::GetUserFacingToolTip(const UObject& Object) const
 	return UE::AssetTools::Private::MakeUserFacingPathAndGuidToolTip(GetUserFacingVersePathOrObjectPath(ShowingContentVersePath(), Object), ObjectGuid);
 }
 
-FString UAssetToolsImpl::GetUserFacingOuterLongPackageName(const FAssetData& AssetData) const
+FString UAssetToolsImpl::GetUserFacingOuterLongPackageName(const FAssetData& AssetData, bool bIncludeOnlyOnDiskAssets) const
 {
 	// An external object is stored in its own package, but its outer path is rooted at the package that owns it
 	const FName OuterPath = AssetData.GetOptionalOuterPathName();
 	if (!OuterPath.IsNone())
 	{
 		FNameBuilder OuterPathBuilder(OuterPath);
-		return GetUserFacingLongPackageName(FSoftObjectPath(OuterPathBuilder.ToView()));
+		return GetUserFacingLongPackageName(FSoftObjectPath(OuterPathBuilder.ToView()), bIncludeOnlyOnDiskAssets);
 	}
 
-	return GetUserFacingLongPackageName(AssetData.PackageName);
+	return GetUserFacingLongPackageName(AssetData.PackageName, bIncludeOnlyOnDiskAssets);
 }
 
 FString UAssetToolsImpl::GetUserFacingOuterLongPackageName(const UObject& Object) const

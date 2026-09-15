@@ -1442,8 +1442,8 @@ namespace UE::AssetRegistry
 	 * If multiple assets are in a package, the most important asset will be added.
 	 * If a package does not exist or does not have any assets, no entry will be added for that package name.
 	 */
-	ASSETREGISTRY_API void GetAssetForPackages(TConstArrayView<FName> PackageNames, TMap<FName,
-		FAssetData>& OutPackageToAssetData);
+	ASSETREGISTRY_API void GetAssetForPackages(TConstArrayView<FName> PackageNames,
+		TMap<FName, FAssetData>& OutPackageToAssetData, bool bIncludeOnlyOnDiskAssets = false);
 
 	enum class EGetMostImportantAssetFlags
 	{
