@@ -10,6 +10,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "UObject/PerPlatformProperties.h"
 #include "LandscapeGrassType.h"
+#include "LandscapeHeightmapCompressionSettings.h"
 #include "LandscapeInfo.h"
 #include "LandscapePhysicalMaterial.h"
 #include "LandscapeWeightmapUsage.h"
@@ -945,17 +946,17 @@ public:
 	  * ULandscapeTextureStorageProviderFactory is used to stream custom-compressed heightmap texture mip data,
 	  *   and it supports also applying edge blending from the edge fixup class while streaming its mips.
 	  * 
-	  * If bUseEdgeFixup is enabled, but bUseCompression is not, the ULandscapeTextureMipEdgeOverrideFactory is used to apply the edge blending
+	  * If bUseEdgeFixup is enabled, but compression is not, the ULandscapeTextureMipEdgeOverrideFactory is used to apply the edge blending
 	  *   on top of the standard built-in texture mip streaming.
 	  * 
 	  * This function will ensure an edge fixup class exists if bUseEdgeFixup is true, or it will remove any existing ones otherwise.
 	  * 
 	  * [EDITOR ONLY] It will capture a new snapshot for the edge fixup, when bUpdateSnapshotNow is true.  Ignored in non-editor builds.
 	  * 
-	  * [EDITOR ONLY] It will compress heightmaps to a ULandscapeTextureStorageProviderFactory when bUseCompression is true.  Ignored in non-editor builds.
+	  * [EDITOR ONLY] It will compress heightmaps to a ULandscapeTextureStorageProviderFactory when InCompressionSettings.bUseCompression is true.
 	  *    NOTE: It will NOT remove an existing one if false -- applying compression is a one-way street, and should only be used in cooked content.
 	  */
-	ULandscapeHeightmapTextureEdgeFixup* InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUseCompression = false, bool bUpdateSnapshotNow = true, int32 HeightmapCompressionMipThreshold = 32);
+	ULandscapeHeightmapTextureEdgeFixup* InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUpdateSnapshotNow = true, const UE::Landscape::FHeightmapCompressionSettings& InCompressionSettings = UE::Landscape::FHeightmapCompressionSettings::NoHeightmapCompression());
 
 #if WITH_EDITOR
 	/** Deletes a layer from this component if it does not contain data, calling DeleteLayerAllocation. */

@@ -110,6 +110,7 @@ Landscape.cpp: Terrain rendering
 
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
+#include "Cooker/CookDependencyContext.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "Misc/ScopedSlowTask.h"
 #include "LandscapeEdit.h"
@@ -255,6 +256,20 @@ static FAutoConsoleVariableRef CVarLandscapeHeightmapCompressionMipThreshold(
 	TEXT("Sets the minimum size for which heightmap mips are stored in a compressed layout.  Can be defined per platform.\n")
 	TEXT("Below this size, mips are stored in an uncompressed layout.\n")
 	TEXT("Default threshold is 32, though some slower platforms may have a higher default threshold out of the box.\n"),
+	ECVF_Preview | ECVF_ReadOnly);
+
+// The value of this CVar corresponds to UE::Landscape::EHeightmapCompressionNormalMode : keep the two in sync (see ToHeightmapCompressionNormalMode)
+static const TCHAR* CVarLandscapeHeightmapCompressionNormalModeName = TEXT("landscape.HeightmapCompressionNormalMode");
+int32 GLandscapeHeightmapCompressionNormalMode = 1;
+static FAutoConsoleVariableRef CVarLandscapeHeightmapCompressionNormalMode(
+	CVarLandscapeHeightmapCompressionNormalModeName,
+	GLandscapeHeightmapCompressionNormalMode,
+	TEXT("Defines which compressed heightmap mips store their normals, instead of recomputing them from the heights at runtime.  Can be defined per platform.\n")
+	TEXT("Recomputing normals is only valid at mip 0 : the authored normals of the lower mips are filtered from mip 0, rather than recomputed from the decimated heights,\n")
+	TEXT("so recomputing them there does not match the rest of the engine and produces shading seams at the heightmap texture borders (see UE-375761).\n")
+	TEXT(" 0: recompute the normals of every compressed mip at runtime (legacy behavior, produces seams at mip >= 1)\n")
+	TEXT(" 1: store the normals of compressed mips >= 1, recompute mip 0 (default)\n")
+	TEXT(" 2: store the normals of every compressed mip (largest, recomputes nothing)\n"),
 	ECVF_Preview | ECVF_ReadOnly);
 
 bool GLandscapePrioritizeDirtyRVTPages = true;
@@ -2370,7 +2385,7 @@ static void OnStaticMeshLODDistanceScaleChanged()
 
 FAutoConsoleVariableSink OnStaticMeshLODDistanceScaleChangedSink(FConsoleCommandDelegate::CreateStatic(&OnStaticMeshLODDistanceScaleChanged));
 
-ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUseCompression, bool bUpdateSnapshotNow, int32 HeightmapCompressionMipThreshold)
+ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUpdateSnapshotNow, const UE::Landscape::FHeightmapCompressionSettings& InCompressionSettings)
 {
 	if (HeightmapTexture == nullptr)
 	{
@@ -2410,9 +2425,9 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 	check(!OverrideFactory || !StorageFactory);
 
 #if WITH_EDITOR
-	if (bUseCompression || StorageFactory)
+	if (InCompressionSettings.bUseCompression || StorageFactory)
 #else // !WITH_EDITOR
-	check(bUseCompression == false); // cannot install compression in non-editor builds
+	check(InCompressionSettings.bUseCompression == false); // cannot install compression in non-editor builds
 	if (StorageFactory)
 #endif // !WITH_EDITOR
 	{
@@ -2426,14 +2441,18 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 
 #if WITH_EDITOR
 		// Install or Update the Storage Factory [editor only]
-		if (StorageFactory == nullptr)
+		// (when compression is disabled we leave an existing factory's compressed data alone : it was applied by a previous cook, and is one-way)
+		if (InCompressionSettings.bUseCompression)
 		{
-			StorageFactory = ULandscapeTextureStorageProviderFactory::ApplyTo(HeightmapTexture, LandscapeGridScale, HeightmapCompressionMipThreshold, NumSubsections, SubsectionSizeQuads);
-		}
-		else
-		{
-			// since different platforms may change compression settings / thresholds, we should update the compression each time
-			StorageFactory->UpdateCompressedDataFromSource(HeightmapTexture, LandscapeGridScale, HeightmapCompressionMipThreshold, NumSubsections, SubsectionSizeQuads);
+			if (StorageFactory == nullptr)
+			{
+				StorageFactory = ULandscapeTextureStorageProviderFactory::ApplyTo(HeightmapTexture, LandscapeGridScale, InCompressionSettings, NumSubsections, SubsectionSizeQuads);
+			}
+			else
+			{
+				// since different platforms may change compression settings / thresholds, we should update the compression each time
+				StorageFactory->UpdateCompressedDataFromSource(HeightmapTexture, LandscapeGridScale, InCompressionSettings, NumSubsections, SubsectionSizeQuads);
+			}
 		}
 #endif // WITH_EDITOR
 		StorageFactory->SetupEdgeFixup(EdgeFixup);
@@ -2487,35 +2506,32 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 #if WITH_EDITOR
 void ALandscapeProxy::InstallOrUpdateTextureUserDatas(const ITargetPlatform* TargetPlatform)
 {
-	FName IniPlatformName = *TargetPlatform->IniPlatformName();
+	const static auto GetHeightmapCompressionSettings = [](const ITargetPlatform* InTargetPlatform)->UE::Landscape::FHeightmapCompressionSettings
+	{
+		const static auto GetPlatformCVarValue = [](IConsoleVariable& InCVar, FName InIniPlatformName)->int32
+		{
+			IConsoleVariable* PlatformCVar = InCVar.GetPlatformValueVariable(InIniPlatformName).Get();
+			return PlatformCVar ? PlatformCVar->GetInt() : InCVar.GetInt();
+		};
 
-	int32 HeightmapCompressionMode = 0;
-	if (IConsoleVariable* PlatformCVar = CVarLandscapeHeightmapCompressionMode->GetPlatformValueVariable(IniPlatformName).Get())
-	{
-		PlatformCVar->GetValue(HeightmapCompressionMode);
-	}
-	else
-	{
-		CVarLandscapeHeightmapCompressionMode->GetValue(HeightmapCompressionMode);
-	}
+		check(InTargetPlatform);
+		const FName IniPlatformName = *InTargetPlatform->IniPlatformName();
 
-	int32 HeightmapCompressionMipThreshold = 32;
-	if (IConsoleVariable* PlatformCVar = CVarLandscapeHeightmapCompressionMipThreshold->GetPlatformValueVariable(IniPlatformName).Get())
-	{
-		PlatformCVar->GetValue(HeightmapCompressionMipThreshold);
-	}
-	else
-	{
-		CVarLandscapeHeightmapCompressionMipThreshold->GetValue(HeightmapCompressionMipThreshold);
-	}
+		UE::Landscape::FHeightmapCompressionSettings Settings;
+		Settings.bUseCompression = (GetPlatformCVarValue(*CVarLandscapeHeightmapCompressionMode, IniPlatformName) > 0);
+		Settings.MipThreshold = GetPlatformCVarValue(*CVarLandscapeHeightmapCompressionMipThreshold, IniPlatformName);
+		Settings.NormalMode = UE::Landscape::ToHeightmapCompressionNormalMode(GetPlatformCVarValue(*CVarLandscapeHeightmapCompressionNormalMode, IniPlatformName));
+		return Settings;
+	};
 
-	const bool bShouldCompressHeightmap = (HeightmapCompressionMode > 0);
+	const UE::Landscape::FHeightmapCompressionSettings CompressionSettings = GetHeightmapCompressionSettings(TargetPlatform);
+
 	const bool bIsStreamingProxy = this->IsA<ALandscapeStreamingProxy>();
 	const bool bUseEdgeFixups = bIsStreamingProxy;
 	const bool bUpdateSnapshotNow = true;
 	for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
 	{
-		LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bShouldCompressHeightmap, bUpdateSnapshotNow, HeightmapCompressionMipThreshold);
+		LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bUpdateSnapshotNow, CompressionSettings);
 	}
 }
 #endif // WITH_EDITOR
@@ -4332,6 +4348,17 @@ void ALandscapeProxy::BeginCacheForCookedPlatformData(const ITargetPlatform* Tar
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
 }
 
+namespace UE::Landscape::Private
+{
+	// Hashes the version of the compressed heightmap layout, so that changing the layout invalidates previously cooked landscape packages.
+	static void HashHeightmapStorageFormatForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+	{
+		const int32 FormatVersion = ULandscapeTextureStorageProviderFactory::GetCompressedFormatVersion();
+		Context.Update(&FormatVersion, sizeof(FormatVersion));
+	}
+}
+UE_COOK_DEPENDENCY_FUNCTION(HashLandscapeHeightmapStorageFormatForCook, UE::Landscape::Private::HashHeightmapStorageFormatForCook);
+
 void ALandscapeProxy::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
 	using namespace UE::Cook;
@@ -4341,6 +4368,10 @@ void ALandscapeProxy::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCoo
 	{
 		CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(FStringView(CVarLandscapeHeightmapCompressionModeName), CookContext.GetTargetPlatform(), /*bFallbackToNonPlatform*/true));
 		CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(FStringView(CVarLandscapeHeightmapCompressionMipThresholdName), CookContext.GetTargetPlatform(), /*bFallbackToNonPlatform*/true));
+		CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(FStringView(CVarLandscapeHeightmapCompressionNormalModeName), CookContext.GetTargetPlatform(), /*bFallbackToNonPlatform*/true));
+
+		// the compressed heightmap layout itself is versioned : changing it must invalidate the packages that store it
+		CookContext.AddLoadBuildDependency(FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(HashLandscapeHeightmapStorageFormatForCook), FCbFieldIterator()));
 	}
 }
 

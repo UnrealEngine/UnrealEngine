@@ -154,10 +154,10 @@ void FLandscapeGroup::RegisterComponent(ULandscapeComponent* Component)
 			GROUP_DEBUG_LOG_DETAIL("Group %p RegisterComponent %p -- Activate EdgeFixup (%d RegisteredFixups, %d NeedPatching, %d Mapped, %d Moved)",
 				this, Component, AllRegisteredFixups.Num(), HeightmapsNeedingEdgeTexturePatching.Num(), XYToEdgeFixupMap.Num(), HeightmapsMoved.Num());
 
-			const bool bShouldCompressHeightmap = false; // compress only happens at cook time, and once compressed it remains compressed
 			const bool bUseEdgeFixup = true;
 			const bool bUpdateSnapshotNow = false; // by default we wait until Tick to update the snapshot
-			EdgeFixup = Component->InstallOrUpdateTextureUserDatas(bUseEdgeFixup, bShouldCompressHeightmap, bUpdateSnapshotNow);
+			// no compression : it only happens at cook time, and once compressed it remains compressed
+			EdgeFixup = Component->InstallOrUpdateTextureUserDatas(bUseEdgeFixup, bUpdateSnapshotNow, UE::Landscape::FHeightmapCompressionSettings::NoHeightmapCompression());
 			
 			if (EdgeFixup == nullptr)
 			{

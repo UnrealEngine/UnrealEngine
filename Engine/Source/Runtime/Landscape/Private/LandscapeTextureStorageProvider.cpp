@@ -11,6 +11,8 @@ LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape T
 #include "LandscapeGroup.h"
 #include "LandscapePrivate.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Trace/Trace.inl"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTextureStorageProvider)
 
@@ -33,6 +35,13 @@ namespace UE::Landscape::Private
 		return (XY != 0) && ((XY & (MipBoundaryOffset - 1)) == 0);
 	}
 }
+
+UE_TRACE_EVENT_BEGIN(Cpu, LandscapeDecompressMip, NoSync)
+	UE_TRACE_EVENT_FIELD(uint8, MipIndex)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, StorageFormat)
+	UE_TRACE_EVENT_FIELD(int32, SizeX)
+	UE_TRACE_EVENT_FIELD(int32, SizeY)
+UE_TRACE_EVENT_END()
 
 FLandscapeTextureMipEdgeOverrideProvider::FLandscapeTextureMipEdgeOverrideProvider(ULandscapeHeightmapTextureEdgeFixup* InEdgeFixup, UTexture2D* InTexture)
 	: FTextureMipDataProvider(InTexture, ETickState::GetMips, ETickThread::Async)
@@ -186,6 +195,8 @@ void FLandscapeTexture2DMipMap::Serialize(FArchive& Ar, UObject* Owner, uint32 S
 	Ar << SizeX;
 	Ar << SizeY;
 	Ar << bCompressed;
+	Ar << StorageFormat;
+
 	BulkData.SerializeWithFlags(Ar, Owner, SaveOverrideFlags);
 }
 
@@ -458,7 +469,96 @@ bool ULandscapeTextureStorageProviderFactory::GetInitialMipData(int32 FirstMipTo
 
 
 #if WITH_EDITORONLY_DATA
-ULandscapeTextureStorageProviderFactory* ULandscapeTextureStorageProviderFactory::ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold, int32 InNumSubsections, int32 InSubsectionSizeQuads)
+
+#if !UE_BUILD_SHIPPING
+namespace UE::Landscape::Private
+{
+	static int32 GHeightmapCompressionValidate = 0;
+	static FAutoConsoleVariableRef CVarHeightmapCompressionValidate(
+		TEXT("landscape.HeightmapCompressionValidate"),
+		GHeightmapCompressionValidate,
+		TEXT("[Editor/Cook only] When non zero, each compressed landscape heightmap mip is decompressed immediately after being compressed, and compared against the source data it was generated from.\n")
+		TEXT(" 0: disabled (default)\n")
+		TEXT(" 1: validate, and log any unexpected difference\n"));
+
+	// Decompresses a mip that was just compressed, and compares the result against the source data it was generated from.
+	// Heights and border normals are expected to round trip exactly, for every storage format.
+	// Interior normals are expected to round trip exactly for HeightsAndNormals, but not for HeightsWithEdgeNormals (they are recomputed from the heights).
+	static void ValidateCompressedMip(ULandscapeTextureStorageProviderFactory* InFactory, int32 MipIndex, const uint8* InSourceData, int64 InSourceDataBytes)
+	{
+		FLandscapeTexture2DMipMap& Mip = InFactory->Mips[MipIndex];
+		check(Mip.bCompressed);
+
+		const int32 MipSizeX = Mip.SizeX;
+		const int32 MipSizeY = Mip.SizeY;
+		const int64 DestBytes = static_cast<int64>(MipSizeX) * MipSizeY * 4;
+		check(InSourceDataBytes == DestBytes);
+
+		void* CompressedData = nullptr;
+		const bool bDiscardInternalCopy = false;
+		Mip.BulkData.GetCopy(&CompressedData, bDiscardInternalCopy);
+		check(CompressedData);
+
+		uint8* DecompressedData = static_cast<uint8*>(FMemory::Malloc(DestBytes));
+		InFactory->DecompressMip(static_cast<uint8*>(CompressedData), Mip.BulkData.GetBulkDataSize(), DecompressedData, DestBytes, MipIndex);
+
+		int32 MaxHeightError = 0;
+		int32 MaxBorderNormalError = 0;
+		int32 MaxInteriorNormalError = 0;
+		int64 InteriorNormalErrorSum = 0;
+		int64 InteriorTexelCount = 0;
+
+		for (int32 Y = 0; Y < MipSizeY; Y++)
+		{
+			for (int32 X = 0; X < MipSizeX; X++)
+			{
+				const int32 Offset = (Y * MipSizeX + X) * 4;
+				const FColor& Src = *reinterpret_cast<const FColor*>(&InSourceData[Offset]);
+				const FColor& Dst = *reinterpret_cast<const FColor*>(&DecompressedData[Offset]);
+
+				const int32 SrcHeight = Src.R * 256 + Src.G;
+				const int32 DstHeight = Dst.R * 256 + Dst.G;
+				MaxHeightError = FMath::Max(MaxHeightError, FMath::Abs(SrcHeight - DstHeight));
+
+				const int32 NormalError = FMath::Max(FMath::Abs((int32)Src.B - (int32)Dst.B), FMath::Abs((int32)Src.A - (int32)Dst.A));
+				const bool bIsBorder = (X == 0) || (Y == 0) || (X == MipSizeX - 1) || (Y == MipSizeY - 1);
+				if (bIsBorder)
+				{
+					MaxBorderNormalError = FMath::Max(MaxBorderNormalError, NormalError);
+				}
+				else
+				{
+					MaxInteriorNormalError = FMath::Max(MaxInteriorNormalError, NormalError);
+					InteriorNormalErrorSum += NormalError;
+					InteriorTexelCount++;
+				}
+			}
+		}
+
+		FMemory::Free(DecompressedData);
+		FMemory::Free(CompressedData);
+
+		// heights and border normals must always round trip exactly.
+		// NOTE: heights can only differ if the source data does not have identical values in the duplicated subsection rows/columns (they get regenerated on decompression)
+		const bool bStoresNormals = (Mip.StorageFormat == ELandscapeTextureStorageFormat::HeightsAndNormals);
+		const bool bUnexpectedError = (MaxHeightError != 0) || (MaxBorderNormalError != 0) || (bStoresNormals && (MaxInteriorNormalError != 0));
+
+		const double MeanInteriorNormalError = (InteriorTexelCount > 0) ? ((double)InteriorNormalErrorSum / (double)InteriorTexelCount) : 0.0;
+		if (bUnexpectedError)
+		{
+			UE_LOGF(LogLandscape, Error, "Landscape heightmap '%ls' mip %d (%dx%d, format %d) did not round trip: max height error %d, max border normal error %d, max interior normal error %d",
+				*GetNameSafe(InFactory->Texture), MipIndex, MipSizeX, MipSizeY, (int32)Mip.StorageFormat, MaxHeightError, MaxBorderNormalError, MaxInteriorNormalError);
+		}
+		else
+		{
+			UE_LOGF(LogLandscape, Display, "Landscape heightmap '%ls' mip %d (%dx%d, format %d) round tripped: interior normal error max %d, mean %.3f (%" INT64_FMT " compressed bytes)",
+				*GetNameSafe(InFactory->Texture), MipIndex, MipSizeX, MipSizeY, (int32)Mip.StorageFormat, MaxInteriorNormalError, MeanInteriorNormalError, Mip.BulkData.GetBulkDataSize());
+		}
+	}
+}
+#endif // !UE_BUILD_SHIPPING
+
+ULandscapeTextureStorageProviderFactory* ULandscapeTextureStorageProviderFactory::ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, const UE::Landscape::FHeightmapCompressionSettings& InCompressionSettings, int32 InNumSubsections, int32 InSubsectionSizeQuads)
 {
 	check(InTargetTexture);
 	check(InTargetTexture->Source.IsValid())
@@ -475,12 +575,12 @@ ULandscapeTextureStorageProviderFactory* ULandscapeTextureStorageProviderFactory
 		InTargetTexture->AddAssetUserData(Factory);
 	}
 
-	Factory->UpdateCompressedDataFromSource(InTargetTexture, InLandsapeGridScale, InHeightmapCompressionMipThreshold, InNumSubsections, InSubsectionSizeQuads);
+	Factory->UpdateCompressedDataFromSource(InTargetTexture, InLandsapeGridScale, InCompressionSettings, InNumSubsections, InSubsectionSizeQuads);
 
 	return Factory;
 }
 
-void ULandscapeTextureStorageProviderFactory::UpdateCompressedDataFromSource(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold, int32 InNumSubsections, int32 InSubsectionSizeQuads)
+void ULandscapeTextureStorageProviderFactory::UpdateCompressedDataFromSource(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, const UE::Landscape::FHeightmapCompressionSettings& InCompressionSettings, int32 InNumSubsections, int32 InSubsectionSizeQuads)
 {
 	check(this->Texture == InTargetTexture);
 
@@ -539,15 +639,43 @@ void ULandscapeTextureStorageProviderFactory::UpdateCompressedDataFromSource(UTe
 		InTargetTexture->Source.GetMipData(MipData, MipIndex);
 
 		// Store mips below the threshold size uncompressed
-		if ((MipWidth < InHeightmapCompressionMipThreshold) || (MipHeight < InHeightmapCompressionMipThreshold))
+		if ((MipWidth < InCompressionSettings.MipThreshold) || (MipHeight < InCompressionSettings.MipThreshold))
 		{
 			Mip->bCompressed = false;
 			CopyMipToBulkData(MipIndex, MipWidth, MipHeight, MipData.GetData(), MipData.Num(), Mip->BulkData);
 		}
 		else
 		{
+			using namespace UE::Landscape;
+
+			const static auto GetStorageFormatForMip = [](int32 MipIndex, EHeightmapCompressionNormalMode InNormalMode) -> ELandscapeTextureStorageFormat
+			{
+				switch (InNormalMode)
+				{
+				case EHeightmapCompressionNormalMode::RecomputeAllMips:
+					// legacy behavior : recompute all interior normals at runtime. This produces seams at mip >= 1, as the authored mip normals are filtered
+					// from mip 0 rather than recomputed from the mip heights (see UE-375761)
+					return ELandscapeTextureStorageFormat::HeightsWithEdgeNormals;
+				case EHeightmapCompressionNormalMode::StoreAllMips:
+					// store normals for every compressed mip (nothing is recomputed at runtime)
+					return ELandscapeTextureStorageFormat::HeightsAndNormals;
+				case EHeightmapCompressionNormalMode::RecomputeMip0Only:
+				default:
+					// only recompute normals at mip 0, where recomputing them from the heights matches the authored normals
+					return (MipIndex > 0) ? ELandscapeTextureStorageFormat::HeightsAndNormals : ELandscapeTextureStorageFormat::HeightsWithEdgeNormals;
+				}
+			};
+
 			Mip->bCompressed = true;
-			CompressMipToBulkData(MipIndex, MipWidth, MipHeight, MipData.GetData(), MipData.Num(), Mip->BulkData, BoundaryOffset >> MipIndex, BoundaryCountX, BoundaryCountY);
+			Mip->StorageFormat = GetStorageFormatForMip(MipIndex, InCompressionSettings.NormalMode);
+			CompressMipToBulkData(MipIndex, MipWidth, MipHeight, MipData.GetData(), MipData.Num(), Mip->BulkData, BoundaryOffset >> MipIndex, BoundaryCountX, BoundaryCountY, Mip->StorageFormat);
+
+#if !UE_BUILD_SHIPPING
+			if (UE::Landscape::Private::GHeightmapCompressionValidate != 0)
+			{
+				UE::Landscape::Private::ValidateCompressedMip(this, MipIndex, MipData.GetData(), MipData.Num());
+			}
+#endif // !UE_BUILD_SHIPPING
 		}
 
 		MipWidth = FMath::Max(MipWidth / 2, 1);
@@ -857,7 +985,20 @@ void ULandscapeTextureStorageProviderFactory::CopyMipToBulkData(int32 MipIndex, 
 	DestBulkData.Unlock();
 }
 
-void ULandscapeTextureStorageProviderFactory::CompressMipToBulkData(int32 MipIndex, int32 MipSizeX, int32 MipSizeY, uint8* SourceData, int32 SourceDataBytes, FByteBulkData& DestBulkData, int32 InMipBoundaryOffset, int32 InBoundaryCountX, int32 InBoundaryCountY)
+#if WITH_EDITORONLY_DATA
+// BUMP THIS whenever the layout written by CompressMipToBulkData / read by DecompressMip changes.
+// It is hashed as a cook dependency (see HashHeightmapStorageFormatForCook in Landscape.cpp) so that already
+// cooked landscape packages are regenerated by an incremental cook.  Note that the version is NOT serialized
+// into the payload, so a missed bump silently produces mismatched data at runtime.
+static constexpr int32 GLandscapeCompressedFormatVersion = 1;
+
+int32 ULandscapeTextureStorageProviderFactory::GetCompressedFormatVersion()
+{
+	return GLandscapeCompressedFormatVersion;
+}
+#endif // WITH_EDITORONLY_DATA
+
+void ULandscapeTextureStorageProviderFactory::CompressMipToBulkData(int32 MipIndex, int32 MipSizeX, int32 MipSizeY, uint8* SourceData, int32 SourceDataBytes, FByteBulkData& DestBulkData, int32 InMipBoundaryOffset, int32 InBoundaryCountX, int32 InBoundaryCountY, ELandscapeTextureStorageFormat InStorageFormat)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeTextureStorageProviderFactory::CompressMipToBulkData);
 
@@ -882,14 +1023,35 @@ void ULandscapeTextureStorageProviderFactory::CompressMipToBulkData(int32 MipInd
 	check(DestWidth >= 0 && DestHeight >= 0);
 	const int32 NumDestPixels = DestWidth * DestHeight;
 
-	/* DestData consists of a 16 bit height per pixel, then an 8:8 normal per edge pixel, edge normals are handled separately and do not remove duplicates
-	*  EdgePixels = (MipSizeX + MipSizeY) * 2 - 4 
-	*  TotalBytes = 2 * NumDestPixels + 2 * EdgePixels */
-	int32 DestBytes = (NumDestPixels + (MipSizeX + MipSizeY) * 2 - 4) * 2;
+	const bool bStoreNormals = (InStorageFormat == ELandscapeTextureStorageFormat::HeightsAndNormals);
+	int32 DestBytes = -1;
+	if (bStoreNormals)
+	{
+		// HeightsAndNormals :
+		// DestData consists of a 16 bit height per pixel, then an 8:8 normal per pixel, using the same duplicate removal as the heights
+		// TotalBytes = 2 * NumDestPixels + 2 * NumDestPixels
+		DestBytes = NumDestPixels * 4;
+	}
+	else
+	{
+		// HeightsWithEdgeNormals :
+		// DestData consists of a 16 bit height per pixel, then an 8:8 normal per edge pixel, edge normals are handled separately and do not remove duplicates
+		// EdgePixels = (MipSizeX + MipSizeY) * 2 - 4
+		// TotalBytes = 2 * NumDestPixels + 2 * EdgePixels
+		DestBytes = (NumDestPixels + (MipSizeX + MipSizeY) * 2 - 4) * 2;
+	}
+	
 	uint8* DestData = DestBulkData.Realloc(DestBytes);
 
+	// when we store a normal per pixel, the normals are written after all the height data, in the same (duplicate removed) layout.
+	// note that they are kept in a separate plane rather than interleaved with the heights, as grouping similar data compresses better on disk.
+	const int32 NormalPlaneOffset = NumDestPixels * 2;
+
 	// delta encode the heights -- this (usually) greatly reduces the variance in the data, which makes it compress much better on disk when package compression is applied.
+	// the normals are delta encoded the same way, in the same order.
 	uint16 LastHeight = 32768;
+	uint8 LastNormalX = 128;
+	uint8 LastNormalY = 128;
 	int32 DuplicateRowsSkipped = 0;
 
 	for (int32 Y = 0; Y < MipSizeY; Y++)
@@ -923,52 +1085,67 @@ void ULandscapeTextureStorageProviderFactory::CompressMipToBulkData(int32 MipInd
 			// store delta height
 			Dst[0] = DeltaHeight >> 8;
 			Dst[1] = DeltaHeight & 0xff;
+
+			if (bStoreNormals)
+			{
+				// store delta normal -- the normal plane uses the same layout as the heights, so it walks in lockstep with Dst
+				const uint8 NormalX = Src->B;
+				const uint8 NormalY = Src->A;
+				Dst[NormalPlaneOffset + 0] = NormalX - LastNormalX;
+				Dst[NormalPlaneOffset + 1] = NormalY - LastNormalY;
+				LastNormalX = NormalX;
+				LastNormalY = NormalY;
+			}
+
 			Dst += 2;
 			Src += 1;
 		}
 	}
 
-	// edge normals are written after all the height data 
-	int32 DestOffset = NumDestPixels * 2;
-
-	// capture normals along the edge (delta encoded clockwise starting from top left)
-	// for efficiency, edge normals do not remove duplicate row/columns
-	uint8 LastNormalX = 128;
-	uint8 LastNormalY = 128;
-
-	auto EncodeNormal = [&LastNormalX, &LastNormalY, SourceData, DestData, MipSizeX, &DestOffset](int32 X, int32 Y)
+	if (!bStoreNormals)
 	{
-		int32 SourceOffset = (Y * MipSizeX + X) * 4;
-		uint8 NormalX = SourceData[SourceOffset + 0];
-		uint8 NormalY = SourceData[SourceOffset + 3];
-		DestData[DestOffset + 0] = NormalX - LastNormalX;
-		DestData[DestOffset + 1] = NormalY - LastNormalY;
-		LastNormalX = NormalX;
-		LastNormalY = NormalY;
-		DestOffset += 2;
-	};
+		// edge normals are written after all the height data
+		int32 DestOffset = NumDestPixels * 2;
 
-	for (int32 X = 0; X < MipSizeX; X++)				// [0 ... MipSizeX-1], 0
-	{
-		EncodeNormal(X, 0);
+		// capture normals along the edge (delta encoded clockwise starting from top left)
+		// for efficiency, edge normals do not remove duplicate row/columns
+		// (LastNormalX / LastNormalY are still at their initial values here -- they are only used by the HeightsAndNormals path, which returned above)
+		check((LastNormalX == 128) && (LastNormalY == 128));
+
+		auto EncodeNormal = [&LastNormalX, &LastNormalY, SourceData, DestData, MipSizeX, &DestOffset](int32 X, int32 Y)
+		{
+			int32 SourceOffset = (Y * MipSizeX + X) * 4;
+			uint8 NormalX = SourceData[SourceOffset + 0];
+			uint8 NormalY = SourceData[SourceOffset + 3];
+			DestData[DestOffset + 0] = NormalX - LastNormalX;
+			DestData[DestOffset + 1] = NormalY - LastNormalY;
+			LastNormalX = NormalX;
+			LastNormalY = NormalY;
+			DestOffset += 2;
+		};
+
+		for (int32 X = 0; X < MipSizeX; X++)				// [0 ... MipSizeX-1], 0
+		{
+			EncodeNormal(X, 0);
+		}
+
+		for (int32 Y = 1; Y < MipSizeY; Y++)				// MipSizeX-1, [1 ... MipSizeY-1]
+		{
+			EncodeNormal(MipSizeX - 1, Y);
+		}
+
+		for (int32 X = MipSizeX-2; X >= 0; X--)				// [MipSizeX-2 ... 0], MipSizeY-1
+		{
+			EncodeNormal(X, MipSizeY - 1);
+		}
+
+		for (int32 Y = MipSizeY-2; Y >= 1; Y--)				// 0, [MipSizeY-2 ... 1]
+		{
+			EncodeNormal(0, Y);
+		}
+
+		check(DestOffset == DestBytes);
 	}
-
-	for (int32 Y = 1; Y < MipSizeY; Y++)				// MipSizeX-1, [1 ... MipSizeY-1]
-	{
-		EncodeNormal(MipSizeX - 1, Y);
-	}
-
-	for (int32 X = MipSizeX-2; X >= 0; X--)				// [MipSizeX-2 ... 0], MipSizeY-1
-	{
-		EncodeNormal(X, MipSizeY - 1);
-	}
-
-	for (int32 Y = MipSizeY-2; Y >= 1; Y--)				// 0, [MipSizeY-2 ... 1]
-	{
-		EncodeNormal(0, Y);
-	}
-
-	check(DestOffset == DestBytes);
 
 	DestBulkData.Unlock();
 }
@@ -1113,13 +1290,20 @@ inline void FastNormalize(FVector3f& V)
 
 void ULandscapeTextureStorageProviderFactory::DecompressMip(uint8* SourceData, int64 SourceDataBytes, uint8* DestData, int64 DestDataBytes, int32 MipIndex)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeTextureStorageProviderFactory::DecompressMip);
-	
 	check(SourceData && DestData);
 
 	FLandscapeTexture2DMipMap& Mip = Mips[MipIndex];
 
 	check(Mip.bCompressed);		// uncompressed should be handled outside of this function
+
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, LandscapeDecompressMip, CpuChannel)
+		<< LandscapeDecompressMip.MipIndex(static_cast<uint8>(MipIndex))
+		<< LandscapeDecompressMip.StorageFormat(Mip.StorageFormat == ELandscapeTextureStorageFormat::HeightsAndNormals
+			? TEXT("HeightsAndNormals") : TEXT("HeightsWithEdgeNormals"))
+		<< LandscapeDecompressMip.SizeX(Mip.SizeX)
+		<< LandscapeDecompressMip.SizeY(Mip.SizeY);
+#endif // CPUPROFILERTRACE_ENABLED
 
 	const int32 DestWidth = Mip.SizeX;
 	const int32 DestHeight = Mip.SizeY;
@@ -1136,203 +1320,265 @@ void ULandscapeTextureStorageProviderFactory::DecompressMip(uint8* SourceData, i
 	const int32 SrcHeight = DestHeight - MipBoundaryCountY;
 	check(SrcHeight >= 0 && SrcWidth >= 0);
 
-	int NumSrcPixels = SrcWidth * SrcHeight;
+	const int NumSrcPixels = SrcWidth * SrcHeight;
 
-	// Verify the Src heightmap data has removed the duplicate row/columns
-	// Edge normals do not strip the duplicated row/columns
-	check(SourceDataBytes == (NumSrcPixels + (DestWidth + DestHeight) * 2 - 4) * 2); // 2 bytes (height) for each pixel, plus 2 bytes (normal x/y) for each border pixel
 	check(DestDataBytes == DestWidth * DestHeight * 4);
 
-	// save some multiplying by premultiplying the grid scales, mip scale and ZScale
-	FVector2f PremultU16 = CalculatePremultU16(MipIndex, LandscapeGridScale);
-
-	// current center pixel height
-	// (also used to delta decode the heights - initial value must match the initial value used during encoding)
-	uint16 CC = 32768;
-
-	// partial normal results recorded for the previous line
-	TArray<FVector3f, TInlineAllocator<512>> PrevLinePartialNormals;
-	PrevLinePartialNormals.SetNumZeroed(DestWidth);
-
-	int32 DuplicateRowsSkipped = 0;
-	int32 PreviousRowOffset = 1;
-	// iterate each line
-	for (int32 Y = 0; Y < DestHeight; Y++)
+	const bool bHasStoredNormals = (Mip.StorageFormat == ELandscapeTextureStorageFormat::HeightsAndNormals);
+	if (bHasStoredNormals)
 	{
-		// Offset the src since the data has removed all of the duplicate rows
-		int32 SrcLineOffsetInPixels = (Y - DuplicateRowsSkipped) * SrcWidth;
-		int32 DestLineOffsetInPixels = Y * DestWidth;
-		uint8* Src = &SourceData[SrcLineOffsetInPixels * 2];
-		FColor* Dst = (FColor*)&DestData[DestLineOffsetInPixels * 4];
+		TRACE_CPUPROFILER_EVENT_SCOPE(DecodeHeightsAndNormals);
 
-		if (Y == 0)
-		{
-			// just decode heights for the first line (normals don't matter they will be stomped below)
-			for (int32 X = 0; X < DestWidth; X++)
-			{
-				// Skip the duplicate column. Duplicate columns will be copied once at the end of function
-				if (bHasDuplicateData && UE::Landscape::Private::IsDuplicateCoord(X, MipBoundaryOffset))
-				{
-					Dst++;
-					continue;
-				}
+		// 2 bytes (height) for each pixel, plus 2 bytes (normal x/y) for each pixel
+		check(SourceDataBytes == NumSrcPixels * 4);
 
-				uint16 DeltaHeight = Src[0] * 256 + Src[1];
-				CC += DeltaHeight;
-				*Dst = FColor(CC >> 8, CC & 0xff, 128, 128);
-				Src += 2;
-				Dst++;
-			}
-		}
-		else
+		// The heights and the normals are stored in two planes, both delta encoded in the same (duplicate removed) scan order.
+		// We walk both at once, so that each destination pixel is written exactly once.
+		// (delta decoding initial values must match the initial values used during encoding)
+		uint16 CC = 32768;
+		uint8 NormalX = 128;
+		uint8 NormalY = 128;
+
+		int32 DuplicateRowsSkipped = 0;
+		for (int32 Y = 0; Y < DestHeight; Y++)
 		{
-			// Duplicate rows will be copied once at the end of function
+			// Duplicate rows are regenerated once all other data is written
 			if (bHasDuplicateData && UE::Landscape::Private::IsDuplicateCoord(Y, MipBoundaryOffset))
 			{
 				DuplicateRowsSkipped++;
-				PreviousRowOffset = 2;
 				continue;
 			}
 
-			// Duplicate rows are not considered in the normal calculation
-			// The top pixel is two rows above after skipping a duplicate row
-			const int32 TTOffset = DestWidth * PreviousRowOffset;
+			// Offset the src since the data has removed all of the duplicate rows
+			const int32 SrcLineOffsetInPixels = (Y - DuplicateRowsSkipped) * SrcWidth;
+			const uint8* HeightSrc = &SourceData[SrcLineOffsetInPixels * 2];
+			const uint8* NormalSrc = &SourceData[(NumSrcPixels + SrcLineOffsetInPixels) * 2];
+			FColor* Dst = (FColor*)&DestData[Y * DestWidth * 4];
 
-			// compute initial values (first pixel)
-			FVector3f P1(ForceInitToZero), P01(ForceInitToZero);	// previous quad N1 and (N0+N1) normals
-			uint16 TT;												// previous quad TT height
+			for (int32 X = 0; X < DestWidth; X++)
 			{
-				uint16 DeltaHeight = Src[0] * 256 + Src[1];
-				CC += DeltaHeight;
-				*Dst = FColor(CC >> 8, CC & 0xff, 128, 128);
-
-				// load TT for first pixel (becomes TL for second pixel)
-				TT = DecodeHeightU16(Dst - TTOffset);
-
-				Src += 2;
-				Dst++;
-			}
-
-			int32 PrevColumnOffset = -1;
-			// rest of the pixels in the line
-			for (int32 X = 1; X < DestWidth; X++)
-			{ 
-				// Duplicate column data is copied once at the end of function
+				// Duplicate columns are regenerated once all other data is written
 				if (bHasDuplicateData && UE::Landscape::Private::IsDuplicateCoord(X, MipBoundaryOffset))
 				{
 					Dst++;
-					PrevColumnOffset = -2;
 					continue;
 				}
 
-				// re-use previous pixel TT and CC as this pixel TL and LL
-				uint16 TL = TT;
-				uint16 LL = CC;
-
-				// 1) Decode Height at CC
-				uint16 DeltaHeight = Src[0] * 256 + Src[1];
+				const uint16 DeltaHeight = HeightSrc[0] * 256 + HeightSrc[1];
 				CC += DeltaHeight;
+				NormalX += NormalSrc[0];
+				NormalY += NormalSrc[1];
 
-				// load TT
-				TT = DecodeHeightU16(Dst - TTOffset);
+				*Dst = FColor(CC >> 8, CC & 0xff, NormalX, NormalY);
 
-				// 2) Write Height at CC (normals get written during processing of the next line)
-				*Dst = FColor(CC >> 8, CC & 0xff, 128, 128);
-
-				// 3) Compute local normals N0/N1 for the current quad (CC/TT/TL/LL)
-				FVector3f N0 = ComputeGridNormalFromDeltaHeightsPremultU16(CC - LL, LL - TL, PremultU16);
-				FVector3f N1 = ComputeGridNormalFromDeltaHeightsPremultU16(TT - TL, CC - TT, PremultU16);
-				FVector3f N01 = N0 + N1;
-
-				// 4) Complete Normal calculation for TL - this takes the partial result from the previous line and fills in the rest
-				FVector3f TL_Normal = PrevLinePartialNormals[X + PrevColumnOffset] + P1 + N01;
-				FastNormalize(TL_Normal);
-
-				// 5) Write Normal for TL
-				Dst[-TTOffset + PrevColumnOffset].B = static_cast<uint8>(FMath::Clamp((TL_Normal.X * 127.5f + 127.5f), 0.0f, 255.0f));
-				Dst[-TTOffset + PrevColumnOffset].A = static_cast<uint8>(FMath::Clamp((TL_Normal.Y * 127.5f + 127.5f), 0.0f, 255.0f));
-
-				// 6) Store Partial Normal for LL in PrevLinePartialNormals (P0 + P1 + N0) - the rest will be filled in when processing the next line
-				FVector3f LL_PartialNormal = P01 + N0;
-				PrevLinePartialNormals[X + PrevColumnOffset] = LL_PartialNormal;
-
-				// pass normals to next pixel
-				P1 = N1;
-				P01 = N01;
-
-				Src += 2;
+				HeightSrc += 2;
+				NormalSrc += 2;
 				Dst++;
-				PrevColumnOffset = -1;
 			}
-			PreviousRowOffset = 1;
 		}
 	}
-
-	// write out normals along the edge (delta encoded clockwise starting from top left)
+	else
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(EdgeNormalFixup);
+		TRACE_CPUPROFILER_EVENT_SCOPE(DecodeHeightsAndComputeNormals);
 
-		uint8* Src = &SourceData[NumSrcPixels * 2];
-		uint8 LastNormalX = 128;
-		uint8 LastNormalY = 128;
+		// Verify the Src heightmap data has removed the duplicate row/columns
+		// Edge normals do not strip the duplicated row/columns
+		check(SourceDataBytes == (NumSrcPixels + (DestWidth + DestHeight) * 2 - 4) * 2); // 2 bytes (height) for each pixel, plus 2 bytes (normal x/y) for each border pixel
 
-		auto DecodeNormal = [&LastNormalX, &LastNormalY, DestData, DestWidth, &Src](int32 X, int32 Y)
+		// save some multiplying by premultiplying the grid scales, mip scale and ZScale
+		FVector2f PremultU16 = CalculatePremultU16(MipIndex, LandscapeGridScale);
+
+		// current center pixel height
+		// (also used to delta decode the heights - initial value must match the initial value used during encoding)
+		uint16 CC = 32768;
+
+		// partial normal results recorded for the previous line
+		TArray<FVector3f, TInlineAllocator<512>> PrevLinePartialNormals;
+		PrevLinePartialNormals.SetNumZeroed(DestWidth);
+
+		int32 DuplicateRowsSkipped = 0;
+		int32 PreviousRowOffset = 1;
+
+		// iterate each line
+		for (int32 Y = 0; Y < DestHeight; Y++)
+		{
+			// Offset the src since the data has removed all of the duplicate rows
+			int32 SrcLineOffsetInPixels = (Y - DuplicateRowsSkipped) * SrcWidth;
+			int32 DestLineOffsetInPixels = Y * DestWidth;
+			uint8* Src = &SourceData[SrcLineOffsetInPixels * 2];
+			FColor* Dst = (FColor*)&DestData[DestLineOffsetInPixels * 4];
+
+			if (Y == 0)
 			{
-				int32 DestOffset = (Y * DestWidth + X) * 4;
-				LastNormalX += Src[0];
-				LastNormalY += Src[1];
-				DestData[DestOffset + 0] = LastNormalX;
-				DestData[DestOffset + 3] = LastNormalY;
-				Src += 2;
-			};
-
-		for (int32 X = 0; X < DestWidth; X++)		// [0 ... Width-1], 0
-		{
-			DecodeNormal(X, 0);
-		}
-
-		for (int32 Y = 1; Y < DestHeight; Y++)		// Width-1, [1 ... Height-1]
-		{
-			DecodeNormal(DestWidth - 1, Y);
-		}
-
-		for (int32 X = DestWidth - 2; X >= 0; X--)	// [Width-2 ... 0], Height-1
-		{
-			DecodeNormal(X, DestHeight - 1);
-		}
-
-		for (int32 Y = DestHeight - 2; Y >= 1; Y--)	// 0, [Height-2 ... 1]
-		{
-			DecodeNormal(0, Y);
-		}
-		check(Src == &SourceData[SourceDataBytes]);
-
-		// Copy all duplicate row/column data once all height/normal data is set
-		if (bHasDuplicateData)
-		{
-			// For each duplicate row, copy the pixels above 
-			for (int32 Y = MipBoundaryOffset; Y < DestHeight; Y += MipBoundaryOffset)
-			{
-				check(UE::Landscape::Private::IsDuplicateCoord(Y, MipBoundaryOffset));
-				FColor* Dst = (FColor*)&DestData[Y * DestWidth * 4];
-
+				// just decode heights for the first line (normals don't matter they will be stomped below)
 				for (int32 X = 0; X < DestWidth; X++)
 				{
-					*Dst = Dst[-DestWidth];
+					// Skip the duplicate column. Duplicate columns will be copied once at the end of function
+					if (bHasDuplicateData && UE::Landscape::Private::IsDuplicateCoord(X, MipBoundaryOffset))
+					{
+						Dst++;
+						continue;
+					}
+
+					uint16 DeltaHeight = Src[0] * 256 + Src[1];
+					CC += DeltaHeight;
+					*Dst = FColor(CC >> 8, CC & 0xff, 128, 128);
+					Src += 2;
 					Dst++;
 				}
 			}
-
-			// For each duplicate column, copy the pixels to the left
-			for (int32 X = MipBoundaryOffset; X < DestWidth; X += MipBoundaryOffset)
+			else
 			{
-				check(UE::Landscape::Private::IsDuplicateCoord(X, MipBoundaryOffset));
-				FColor* Dst = (FColor*)&DestData[X * 4];
-				for (int32 Y = 0; Y < DestHeight; Y++)
+				// Duplicate rows will be copied once at the end of function
+				if (bHasDuplicateData && UE::Landscape::Private::IsDuplicateCoord(Y, MipBoundaryOffset))
 				{
-					*Dst = Dst[-1];
-					Dst += DestWidth;
+					DuplicateRowsSkipped++;
+					PreviousRowOffset = 2;
+					continue;
 				}
+
+				// Duplicate rows are not considered in the normal calculation
+				// The top pixel is two rows above after skipping a duplicate row
+				const int32 TTOffset = DestWidth * PreviousRowOffset;
+
+				// compute initial values (first pixel)
+				FVector3f P1(ForceInitToZero), P01(ForceInitToZero);	// previous quad N1 and (N0+N1) normals
+				uint16 TT;												// previous quad TT height
+				{
+					uint16 DeltaHeight = Src[0] * 256 + Src[1];
+					CC += DeltaHeight;
+					*Dst = FColor(CC >> 8, CC & 0xff, 128, 128);
+
+					// load TT for first pixel (becomes TL for second pixel)
+					TT = DecodeHeightU16(Dst - TTOffset);
+
+					Src += 2;
+					Dst++;
+				}
+
+				int32 PrevColumnOffset = -1;
+				// rest of the pixels in the line
+				for (int32 X = 1; X < DestWidth; X++)
+				{ 
+					// Duplicate column data is copied once at the end of function
+					if (bHasDuplicateData && UE::Landscape::Private::IsDuplicateCoord(X, MipBoundaryOffset))
+					{
+						Dst++;
+						PrevColumnOffset = -2;
+						continue;
+					}
+
+					// re-use previous pixel TT and CC as this pixel TL and LL
+					uint16 TL = TT;
+					uint16 LL = CC;
+
+					// 1) Decode Height at CC
+					uint16 DeltaHeight = Src[0] * 256 + Src[1];
+					CC += DeltaHeight;
+
+					// load TT
+					TT = DecodeHeightU16(Dst - TTOffset);
+
+					// 2) Write Height at CC (normals get written during processing of the next line)
+					*Dst = FColor(CC >> 8, CC & 0xff, 128, 128);
+
+					// 3) Compute local normals N0/N1 for the current quad (CC/TT/TL/LL)
+					FVector3f N0 = ComputeGridNormalFromDeltaHeightsPremultU16(CC - LL, LL - TL, PremultU16);
+					FVector3f N1 = ComputeGridNormalFromDeltaHeightsPremultU16(TT - TL, CC - TT, PremultU16);
+					FVector3f N01 = N0 + N1;
+
+					// 4) Complete Normal calculation for TL - this takes the partial result from the previous line and fills in the rest
+					FVector3f TL_Normal = PrevLinePartialNormals[X + PrevColumnOffset] + P1 + N01;
+					FastNormalize(TL_Normal);
+
+					// 5) Write Normal for TL
+					Dst[-TTOffset + PrevColumnOffset].B = static_cast<uint8>(FMath::Clamp((TL_Normal.X * 127.5f + 127.5f), 0.0f, 255.0f));
+					Dst[-TTOffset + PrevColumnOffset].A = static_cast<uint8>(FMath::Clamp((TL_Normal.Y * 127.5f + 127.5f), 0.0f, 255.0f));
+
+					// 6) Store Partial Normal for LL in PrevLinePartialNormals (P0 + P1 + N0) - the rest will be filled in when processing the next line
+					FVector3f LL_PartialNormal = P01 + N0;
+					PrevLinePartialNormals[X + PrevColumnOffset] = LL_PartialNormal;
+
+					// pass normals to next pixel
+					P1 = N1;
+					P01 = N01;
+
+					Src += 2;
+					Dst++;
+					PrevColumnOffset = -1;
+				}
+				PreviousRowOffset = 1;
+			}
+		}
+
+		// write out normals along the edge (delta encoded clockwise starting from top left)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(EdgeNormalFixup);
+
+			uint8* Src = &SourceData[NumSrcPixels * 2];
+			uint8 LastNormalX = 128;
+			uint8 LastNormalY = 128;
+
+			auto DecodeNormal = [&LastNormalX, &LastNormalY, DestData, DestWidth, &Src](int32 X, int32 Y)
+				{
+					int32 DestOffset = (Y * DestWidth + X) * 4;
+					LastNormalX += Src[0];
+					LastNormalY += Src[1];
+					DestData[DestOffset + 0] = LastNormalX;
+					DestData[DestOffset + 3] = LastNormalY;
+					Src += 2;
+				};
+
+			for (int32 X = 0; X < DestWidth; X++)		// [0 ... Width-1], 0
+			{
+				DecodeNormal(X, 0);
+			}
+
+			for (int32 Y = 1; Y < DestHeight; Y++)		// Width-1, [1 ... Height-1]
+			{
+				DecodeNormal(DestWidth - 1, Y);
+			}
+
+			for (int32 X = DestWidth - 2; X >= 0; X--)	// [Width-2 ... 0], Height-1
+			{
+				DecodeNormal(X, DestHeight - 1);
+			}
+
+			for (int32 Y = DestHeight - 2; Y >= 1; Y--)	// 0, [Height-2 ... 1]
+			{
+				DecodeNormal(0, Y);
+			}
+			check(Src == &SourceData[SourceDataBytes]);
+		}
+	}
+
+	// Copy all duplicate row/column data once all height/normal data is set
+	if (bHasDuplicateData)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RegenerateDuplicateRowsAndColumns);
+
+		// For each duplicate row, copy the pixels above 
+		for (int32 Y = MipBoundaryOffset; Y < DestHeight; Y += MipBoundaryOffset)
+		{
+			check(UE::Landscape::Private::IsDuplicateCoord(Y, MipBoundaryOffset));
+			FColor* Dst = (FColor*)&DestData[Y * DestWidth * 4];
+
+			for (int32 X = 0; X < DestWidth; X++)
+			{
+				*Dst = Dst[-DestWidth];
+				Dst++;
+			}
+		}
+
+		// For each duplicate column, copy the pixels to the left
+		for (int32 X = MipBoundaryOffset; X < DestWidth; X += MipBoundaryOffset)
+		{
+			check(UE::Landscape::Private::IsDuplicateCoord(X, MipBoundaryOffset));
+			FColor* Dst = (FColor*)&DestData[X * 4];
+			for (int32 Y = 0; Y < DestHeight; Y++)
+			{
+				*Dst = Dst[-1];
+				Dst += DestWidth;
 			}
 		}
 	}
