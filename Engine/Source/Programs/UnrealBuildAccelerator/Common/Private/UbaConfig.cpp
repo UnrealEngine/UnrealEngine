@@ -195,6 +195,24 @@ namespace uba
 		return LoadFromText(logger, (const char*)fa.GetData(), fa.GetSize());
 	}
 
+	void GetValueAsU8InRange(u8& out, const ConfigTable& table, const tchar* key, u32 minValue, u32 maxValue, Logger& logger)
+	{
+		u32 temp;
+		if (!table.GetValueAsU32(temp, key))
+			return;
+		if (temp < minValue || temp > maxValue)
+		{
+			logger.Warning(TC("%s must be between %u and %u. Ignoring %u and keeping %u"), key, minValue, maxValue, temp, u32(out));
+			return;
+		}
+		out = u8(temp);
+	}
+
+	void GetValueAsMemPercent(u8& out, const ConfigTable& table, const tchar* key, Logger& logger)
+	{
+		GetValueAsU8InRange(out, table, key, 1, 100, logger);
+	}
+
 	bool ConfigTable::LoadFromText(Logger& logger, const char* text, u64 textLen)
 	{
 		const char* i = text;

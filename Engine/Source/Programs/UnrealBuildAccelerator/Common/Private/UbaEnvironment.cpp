@@ -178,6 +178,7 @@ namespace uba
 	}
 
 #if PLATFORM_WINDOWS
+	// Despite the name the primary path returns the current total size of the page files. Only the registry fallback predicts a maximum
 	u64 GetMaxPageFileSize(Logger& logger, MEMORYSTATUSEX& memStatus)
 	{
 		struct SYSTEM_PAGEFILE_INFORMATION
@@ -547,11 +548,8 @@ namespace uba
 			out.Append(TCV("NoMachineId"));
 	}
 
-	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal, u64* outMaxPageFileSize)
+	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal)
 	{
-		if (outMaxPageFileSize)
-			*outMaxPageFileSize = 0;
-
 #if PLATFORM_WINDOWS
 		MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
 		if (!GlobalMemoryStatusEx(&memStatus))
@@ -563,9 +561,6 @@ namespace uba
 
 		// Page file can grow and we want to use the absolute max size to figure out when we need to wait to start new processes
 		static u64 maxPageSize = GetMaxPageFileSize(logger, memStatus);
-
-		if (outMaxPageFileSize)
-			*outMaxPageFileSize = maxPageSize;
 
 		u64 currentPageSize = memStatus.ullTotalPageFile - memStatus.ullTotalPhys;
 		if (currentPageSize < maxPageSize)
@@ -605,6 +600,74 @@ namespace uba
 		outTotal = memKb*1024*1024;
 		outAvailable = outTotal;
 #endif
+		return true;
+	}
+
+	bool GetMemoryInfo2(Logger& logger, MemoryInfo& out)
+	{
+#if PLATFORM_WINDOWS
+		MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
+		if (!GlobalMemoryStatusEx(&memStatus))
+		{
+			out = {};
+			return logger.Error(TC("Failed to get global memory status (%s)"), LastErrorToText().data);
+		}
+
+		out.physicalTotal = memStatus.ullTotalPhys;
+		out.physicalAvailable = memStatus.ullAvailPhys;
+		out.commitLimit = memStatus.ullTotalPageFile; // Physical plus the page files as sized right now, which is what the os will commit
+		out.commitAvailable = memStatus.ullAvailPageFile;
+		out.commitCharge = memStatus.ullTotalPageFile - memStatus.ullAvailPageFile;
+#elif PLATFORM_MAC
+		u64 memMb;
+		GetPhysicallyInstalledSystemMemory(memMb);
+		out.physicalTotal = memMb*1024*1024;
+		out.physicalAvailable = out.physicalTotal;
+
+		mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+		vm_statistics64_data_t vmStat;
+		if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vmStat, &count) == KERN_SUCCESS)
+		{
+			vm_size_t pageSize;
+			host_page_size(mach_host_self(), &pageSize);
+			u64 used = u64(vmStat.active_count) * pageSize + u64(vmStat.wire_count) * pageSize + u64(vmStat.compressor_page_count) * pageSize;
+			out.physicalAvailable = out.physicalTotal - Min(used, out.physicalTotal);
+		}
+
+		out.commitLimit = out.physicalTotal;
+		out.commitCharge = out.physicalTotal - out.physicalAvailable;
+
+		xsw_usage swapUsage;
+		size_t swapUsageSize = sizeof(swapUsage);
+		if (sysctlbyname("vm.swapusage", &swapUsage, &swapUsageSize, nullptr, 0) == 0)
+		{
+			out.commitLimit += swapUsage.xsu_total;
+			out.commitCharge += swapUsage.xsu_used;
+		}
+
+		out.commitAvailable = out.commitLimit - Min(out.commitCharge, out.commitLimit);
+#else
+		u64 memMb;
+		GetPhysicallyInstalledSystemMemory(memMb);
+		out.physicalTotal = memMb*1024*1024;
+		out.physicalAvailable = out.physicalTotal;
+		out.commitLimit = out.physicalTotal;
+		out.commitAvailable = out.physicalTotal;
+		out.commitCharge = 0;
+#endif
+		return true;
+	}
+
+	bool TryParseMemThresholdMode(MemThresholdMode& out, const tchar* str)
+	{
+		if (Equals(str, TC("Legacy")))
+			out = MemThresholdMode::Legacy;
+		else if (Equals(str, TC("Split")))
+			out = MemThresholdMode::Split;
+		else if (Equals(str, TC("Headroom")))
+			out = MemThresholdMode::Headroom;
+		else
+			return false;
 		return true;
 	}
 

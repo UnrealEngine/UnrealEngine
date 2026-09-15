@@ -50,11 +50,16 @@ namespace uba
 			table->GetValueAsU32(maxIdleSeconds, TC("MaxIdleSeconds"));
 			table->GetValueAsBool(killRandom, TC("KillRandom"));
 			table->GetValueAsBool(useStorage, TC("UseStorage"));
-			u32 temp;
-			if (table->GetValueAsU32(temp, TC("MemWaitLoadPercent")))
-				memWaitLoadPercent = u8(temp);
-			if (table->GetValueAsU32(temp, TC("MemKillLoadPercent")))
-				memKillLoadPercent = u8(temp);
+			LoggerWithWriter logger(logWriter);
+
+			GetValueAsMemPercent(memWaitLoadPercent, *table, TC("MemWaitLoadPercent"), logger);
+			GetValueAsMemPercent(memKillLoadPercent, *table, TC("MemKillLoadPercent"), logger);
+			table->GetValueAsBytes(memWaitReserve, TC("MemWaitReserve"));
+			table->GetValueAsBytes(memKillReserve, TC("MemKillReserve"));
+
+			const tchar* thresholdModeStr = nullptr;
+			if (table->GetValueAsString(thresholdModeStr, TC("MemThresholdMode")) && !TryParseMemThresholdMode(memThresholdMode, thresholdModeStr))
+				logger.Warning(TC("Unknown MemThresholdMode '%s', using Legacy"), thresholdModeStr);
 		}
 	}
 
@@ -95,6 +100,9 @@ namespace uba
 		m_useBinariesAsVersion = info.useBinariesAsVersion;
 		m_memWaitLoadPercent = info.memWaitLoadPercent;
 		m_memKillLoadPercent = info.memKillLoadPercent;
+		m_memWaitReserve = info.memWaitReserve;
+		m_memKillReserve = info.memKillReserve;
+		m_memThresholdMode = info.memThresholdMode;
 		m_processFinished = info.processFinished;
 
 		#if PLATFORM_WINDOWS || PLATFORM_MAC // Linux will crash with print all callstacks
@@ -2230,9 +2238,20 @@ namespace uba
 
 		u64 memAvail = m_memAvail;
 		u64 memTotal = m_memTotal;
+		MemoryInfo memInfo;
+		bool memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 
-		u64 memRequiredToSpawn = u64(double(memTotal) * double(100 - m_memWaitLoadPercent) / 100.0);
-		u64 memRequiredFree = u64(double(memTotal) * double(100 - m_memKillLoadPercent) / 100.0);
+		// The two-axis modes need headroom in both physical memory and the commit limit. A zeroed MemoryInfo satisfies both comparisons, so a failed query falls back rather than being trusted
+		auto hasMemoryHeadroom = [&](u8 loadPercent, u64 reserve)
+			{
+				u8 requiredFreePercent = u8(100 - Min(loadPercent, u8(100)));
+				if (m_memThresholdMode == MemThresholdMode::Legacy || !memInfoValid)
+					return memAvail >= MemPercentOf(memTotal, requiredFreePercent);
+				// The host answers an unset reserve with its measured estimator error, which a helper has no estimate to produce, and zero makes the comparison trivially true
+				if (m_memThresholdMode == MemThresholdMode::Headroom && reserve)
+					return memInfo.commitAvailable >= MemCapReserve(reserve, memInfo.commitLimit) && memInfo.physicalAvailable >= MemCapReserve(reserve, memInfo.physicalTotal);
+				return memInfo.commitAvailable >= MemPercentOf(memInfo.commitLimit, requiredFreePercent) && memInfo.physicalAvailable >= MemPercentOf(memInfo.physicalTotal, requiredFreePercent);
+			};
 
 		float activeWeight = 0;
 		ReaderWriterLock activeWeightLock;
@@ -2313,10 +2332,11 @@ namespace uba
 			UpdateDirTableSnapshot(false);
 
 			GetMemoryInfo(m_logger, memAvail, memTotal);
+			memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 			m_memAvail = memAvail;
 			m_memTotal = memTotal;
 
-			if (memAvail < memRequiredFree)
+			if (!hasMemoryHeadroom(m_memKillLoadPercent, m_memKillReserve))
 			{
 				for (auto it = activeProcesses.rbegin(); it != activeProcesses.rend(); ++it)
 				{
@@ -2354,10 +2374,11 @@ namespace uba
 				if (!firstCall)
 				{
 					GetMemoryInfo(m_logger, memAvail, memTotal);
+					memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 					m_memAvail = memAvail;
 					m_memTotal = memTotal;
 				}
-				if (memAvail < memRequiredToSpawn)
+				if (!hasMemoryHeadroom(m_memWaitLoadPercent, m_memWaitReserve))
 				{
 					if (waitForMemoryPressureStartTime == 0)
 					{

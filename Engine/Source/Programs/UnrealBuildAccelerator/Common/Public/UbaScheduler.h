@@ -5,6 +5,7 @@
 #include "UbaList.h"
 #include "UbaMap.h"
 #include "UbaMemory.h"
+#include "UbaMemoryWatchdog.h"
 #include "UbaProcessStartInfo.h"
 #include "UbaThread.h"
 #include "UbaUnorderedMap.h"
@@ -47,10 +48,9 @@ namespace uba
 		bool traceDetails = false; // Show details of scheduler states in visualizer 
 		bool leakMemoryAtShutdown = false;
 		u32 maxRacingPercent = 0u; // If processor weights go below this percent, then we will start filling up with racing processes
-		u8 memTracingLevel = 0;
-		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
-		u8 memStartKillPercent = 95; // When memory usage goes above this percent, newest processes will be killed to bring it back below
-		u32 memPagefileActivityThreshold = 0; // When page file activity goes over this number between each watchdog update we start killing processes. 0=disabled
+		u32 memQueueScanDepth = 1; // Entries examined from the head before giving up. 1=head only, which freezes every slot behind an action that does not fit
+		u32 memQueueMaxSkips = 8; // Times an entry may be overtaken while it sits at the head before the queue waits for it instead
+		MemoryWatchdogCreateInfo memWatchdogInfo; // Only read when memWatchdog is set
 		ConfigTable* processConfigs = nullptr;
 	};
 
@@ -224,7 +224,9 @@ namespace uba
 		void AddToQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 PopFromQueue(ProcessQueue& queue);
 		u32 PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch);
-		ProcessEntry* PeekFromQueue(ProcessQueue& queue);
+
+		// Scanning past the head stops one entry nobody can afford from idling every slot behind it
+		template<typename AcceptFunc> u32 PopFromQueueScanned(ProcessQueue& queue, u32 scanDepth, u32 maxSkips, const AcceptFunc& accept);
 		void EraseFromQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 GetQueueCount(ProcessQueue& queue);
 		void ClearQueue(ProcessQueue& queue);
@@ -258,15 +260,16 @@ namespace uba
 		void WriteTrackedInputs(const Vector<u8>& inputs, const Vector<u8>& outputs, Process& process);
 		void KillNewestLocalProcess(StringView reason);
 		void NativeProcessCreated(ProcessImpl& process);
-		void LocalProcessStart(ProcessStartInfo2& info);
 		void UpdatePredictedMemoryUsage(ProcessStartInfo2& info);
-		bool LocalProcessMemoryOkToSpawn(u32 runningLocalCount, u64 predictedMemoryUsage);
-		void SetMemDelaySpawning(bool delaySpawning);
 		bool LocalProcessOkToSpawn(u32 runningLocalCount, u64 predictedMemoryUsage = 0);
-		void LocalProcessExit(ProcessStartInfo2& info, const ProcessHandle& handle);
-		void LoadMemTrackTable();
-		void SaveMemTrackTable();
-		UBA_NOINLINE void ThreadMemoryCheckLoop();
+		void LocalProcessExit(ProcessStartInfo2* info, const ProcessHandle& handle);
+
+		// A reuse hand-off books one action out while the native process stays live, so the watchdog is told separately which action it is now running
+		void LocalProcessGroupExit(ProcessStartInfo2& info, u64 processPeakMemory);
+		void SetProcessAction(ProcessImpl& process, ProcessStartInfo2* info);
+		static MemoryProcessId GetMemoryProcessId(ProcessImpl& process);
+		static MemoryAction GetMemoryAction(ProcessStartInfo2* info);
+		UBA_NOINLINE void ThreadRacingCheckLoop();
 
 		// EnqueueSuspendedProcess sets only a few of these, so the rest need initializers here
 		struct ProcessEntry
@@ -281,8 +284,10 @@ namespace uba
 			Category category = Category_Local;
 			CrossCapabilities crossCapabilities = 0;
 			CrossCapabilities unrunnableCaps = 0; // Kinds a pop already found no launchable binary for, so a rescan is a bit test
+			u32 memSkipCount = 0; // Times this entry was overtaken at the head of its queue. Reset on requeue, since a rerun waits its turn afresh
 			bool shouldSkip = false;
 			bool canDetour = false;
+			bool memHeadWaited = false; // So the give-up diagnostic counts heads rather than calls
 		};
 
 		struct ProcessQueue : Set<u32> { Futex lock; };
@@ -352,27 +357,17 @@ namespace uba
 
 		CriticalSection m_wasReturnedLock;
 
-		bool m_memWatchdog = false;
-		Event m_memThreadEvent;
-		Thread m_memThread;
-		bool m_memDelaySpawning = false;
-		Atomic<u64> m_memEstimatedUsage = 0;
-		Atomic<u64> m_memWaitThreshold = 0;
-		Atomic<u64> m_lastKillTime = 0;
-		u8 m_memStartWaitPercent = 0;
-		u8 m_memStartKillPercent = 0;
-		u8 m_memTracingLevel = 0;
-		u32 m_memPagefileActivityThreshold = 0;
-
-		struct MemGroupStats;
-		struct MemGroupEntry;
-		Futex m_memGroupLookupLock;
-		UnorderedMap<u64, MemGroupStats> m_memGroupLookup;
-		UnorderedMap<u64, MemGroupEntry> m_memGroupDb;
-
-		Futex m_processesLock;
-		struct ProcessRecord { ProcessImpl& process; ExitProcessInfo* ep; };
-		UnorderedMap<StringKey, ProcessRecord> m_processes;
+		MemoryWatchdog m_memoryWatchdog;
+		MemoryWatchdogCreateInfo m_memoryWatchdogInfo;
+		bool m_useMemoryWatchdog = false;
+		Event m_racingThreadEvent;
+		Thread m_racingThread;
+		u32 m_memQueueScanDepth = 1;
+		u32 m_memQueueMaxSkips = 8;
+		// Wall clock does not say whether scanning is helping or starving the head, so both sides are counted
+		Atomic<u64> m_memQueueOvertakes = 0;
+		Atomic<u64> m_memQueueHeadWaits = 0;
+		Atomic<u64> m_memQueueMaxSkipsSeen = 0;
 
 		Futex m_racingProcessesLock;
 		List<ProcessHandle> m_racingProcesses;

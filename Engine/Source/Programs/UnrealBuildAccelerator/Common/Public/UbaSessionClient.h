@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaEnvironment.h"
 #include "UbaNetwork.h"
 #include "UbaSession.h"
 
@@ -23,6 +24,9 @@ namespace uba
 		u32 osVersion = 0;
 		u8 memWaitLoadPercent = 80; // When memory usage goes above this percent, no new processes will be spawned until back below
 		u8 memKillLoadPercent = 90; // When memory usage goes above this percent, newest processes will be killed to bring it back below
+		MemThresholdMode memThresholdMode = MemThresholdMode::Legacy; // What the two percents above are a percentage of
+		u64 memWaitReserve = 0; // Headroom mode only. Bytes that have to stay free on both axes before another process is spawned
+		u64 memKillReserve = 0; // Headroom mode only. Bytes that have to stay free on both axes before processes start being killed
 		bool dedicated = false;  // If true, server will not disconnect client when starting to run out of work.
 		bool disableCustomAllocator = false;
 		bool useBinariesAsVersion = false;
@@ -136,6 +140,9 @@ namespace uba
 		u32 m_killRandomCounter = 0;
 		u8 m_memWaitLoadPercent;
 		u8 m_memKillLoadPercent;
+		u64 m_memWaitReserve = 0;
+		u64 m_memKillReserve = 0;
+		MemThresholdMode m_memThresholdMode = MemThresholdMode::Legacy;
 		bool m_disableCustomAllocator;
 		bool m_useBinariesAsVersion;
 		bool m_dedicated = false;
