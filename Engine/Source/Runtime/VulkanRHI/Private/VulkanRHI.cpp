@@ -610,10 +610,6 @@ void FVulkanDynamicRHI::Shutdown()
 #endif
 
 	FVulkanPlatform::FreeVulkanLibrary();
-
-#if VULKAN_ENABLE_DUMP_LAYER
-	VulkanRHI::FlushDebugWrapperLog();
-#endif
 }
 
 void FVulkanDynamicRHI::CreateInstance()
@@ -1000,14 +996,8 @@ void FVulkanDynamicRHI::InitInstance()
 			}
 		}
 
-#if VULKAN_ENABLE_DUMP_LAYER
-		// Disable RHI thread by default if the dump layer is enabled
-		GRHISupportsRHIThread = false;
-		GRHISupportsParallelRHIExecute = false;
-#else
 		GRHISupportsRHIThread = GRHIThreadCvar->GetInt() != 0;
 		GRHISupportsParallelRHIExecute = Device->SupportsParallelRendering() && (GRHIThreadCvar->GetInt() > 1);
-#endif
 
 		GRHIGlobals.ParallelRenderPasses.Supported                   = GRHISupportsParallelRHIExecute;
 		GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate = GRHISupportsParallelRHIExecute;
@@ -1414,14 +1404,6 @@ void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 				CmdBeginLabel(GetCommandBuffer().GetHandle(), &Label);
 			}
 		#endif
-
-		#if VULKAN_ENABLE_DUMP_LAYER
-			// only valid on immediate context currently.  needs to be fixed for parallel rhi execute
-			if (IsImmediate())
-			{
-				VulkanRHI::DumpLayerPushMarker(GetNameStr());
-			}
-		#endif
 		}
 
 		FlushProfilerStats();
@@ -1449,13 +1431,6 @@ void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 
 		if (ShouldEmitBreadcrumbs())
 		{
-		#if VULKAN_ENABLE_DUMP_LAYER
-			if (IsImmediate())
-			{
-				VulkanRHI::DumpLayerPopMarker();
-			}
-		#endif
-
 		#if VULKAN_ENABLE_DRAW_MARKERS
 			if (auto CmdEndLabel = Device.GetCmdEndDebugLabel())
 			{

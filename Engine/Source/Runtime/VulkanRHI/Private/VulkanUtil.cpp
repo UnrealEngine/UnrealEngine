@@ -33,17 +33,6 @@ extern CORE_API bool GIsGPUCrashed;
 
 void SetVulkanResourceName(FVulkanDevice* Device, FVulkanTexture* Texture, const TCHAR* Name)
 {
-#if VULKAN_ENABLE_IMAGE_TRACKING_LAYER
-	VulkanRHI::BindDebugLabelName(Texture->Image, Name);
-#endif
-
-#if VULKAN_ENABLE_DUMP_LAYER
-// TODO: this dies in the printf on android. Needs investigation.
-#if !PLATFORM_ANDROID
-	VulkanRHI::PrintfBegin(*FString::Printf(TEXT("vkDebugMarkerSetObjectNameEXT(0x%p=%s)\n"), Texture->Image, Name));
-#endif
-#endif
-
 #if VULKAN_ENABLE_DRAW_MARKERS
 	if (PFN_vkSetDebugUtilsObjectNameEXT SetDebugName = Device->GetSetDebugName())
 	{

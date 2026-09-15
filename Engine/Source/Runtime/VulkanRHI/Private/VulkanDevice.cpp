@@ -723,10 +723,6 @@ void FVulkanDevice::SetupDrawMarkers()
 	}
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 #endif // VULKAN_ENABLE_DRAW_MARKERS
-
-#if VULKAN_ENABLE_DUMP_LAYER
-	FDynamicRHI::EnableIdealGPUCaptureOptions(true);
-#endif
 }
 
 void FVulkanDevice::SetupFormats()
