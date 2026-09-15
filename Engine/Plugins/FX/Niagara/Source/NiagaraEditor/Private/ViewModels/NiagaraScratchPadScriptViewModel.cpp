@@ -66,7 +66,10 @@ void FNiagaraScratchPadScriptViewModel::Initialize(UNiagaraScript* Script, UNiag
 		SetScript(EditScript);
 	}
 	LastAppliedChangeID = GetScriptChangeID();
-	
+
+	// Scratch pad scripts aren't created transactional, so details panel edits couldn't be undone without this.
+	EditScript.Script->SetFlags(RF_Transactional);
+
 	UNiagaraScriptSource* EditScriptSource = CastChecked<UNiagaraScriptSource>(EditScript.Script->GetLatestSource());
 	OnGraphNeedsRecompileHandle = EditScriptSource->NodeGraph->AddOnGraphNeedsRecompileHandler(FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScratchPadScriptViewModel::OnScriptGraphChanged));
 	EditScript.Script->OnPropertyChanged().AddSP(this, &FNiagaraScratchPadScriptViewModel::OnScriptPropertyChanged);

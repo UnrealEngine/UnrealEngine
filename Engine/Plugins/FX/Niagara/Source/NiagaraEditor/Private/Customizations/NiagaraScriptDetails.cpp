@@ -185,11 +185,21 @@ void FNiagaraScriptDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder
 
 			for(TSharedPtr<IPropertyHandle> NewHandle : NewHandles)
 			{
-				NewHandle->SetOnPropertyValueChanged((FSimpleDelegate::CreateLambda([StandaloneScript, NewHandle]()
+				FSimpleDelegate PostChangeDelegate = FSimpleDelegate::CreateLambda([StandaloneScript, NewHandle]()
 				{
 					FPropertyChangedEvent ChangeEvent(NewHandle->GetProperty());
 					StandaloneScript.Script->PostEditChangeVersionedProperty(ChangeEvent, StandaloneScript.Version);
-				})));
+				});
+
+				FSimpleDelegate PreChangeDelegate = FSimpleDelegate::CreateLambda([StandaloneScript, NewHandle]()
+				{
+					StandaloneScript.Script->PreEditChange(NewHandle->GetProperty());
+				});
+
+				NewHandle->SetOnPropertyValuePreChange(PreChangeDelegate);
+				NewHandle->SetOnChildPropertyValuePreChange(PreChangeDelegate);
+				NewHandle->SetOnPropertyValueChanged(PostChangeDelegate);
+				NewHandle->SetOnChildPropertyValueChanged(PostChangeDelegate);
 			}
 		}		
 	}
