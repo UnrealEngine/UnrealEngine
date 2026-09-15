@@ -698,7 +698,7 @@ namespace HordeServer.Storage
 			DateTime effectiveMaxTime = maxTime ?? DateTime.UtcNow;
 			DateTime effectiveMinTime = minTime ?? effectiveMaxTime.AddHours(-24);
 
-			Task<(List<(NamespaceId Id, DateTime LastTime)> Namespaces, Dictionary<NamespaceId, long> QueueDepths)> gcStatusTask = _storageService.GetGcStatusAsync(cancellationToken);
+			Task<GcStatus> gcStatusTask = _storageService.GetGcStatusAsync(cancellationToken);
 			Task<IReadOnlyList<GcMetricDocument>> gcMetricsTask = _gcMetrics.FindAsync(null, effectiveMinTime, effectiveMaxTime, trendCount, cancellationToken);
 			Task<IReadOnlyList<CollectionStatsDocument>> collStatsTask = _collectionStats.FindAsync(effectiveMinTime, effectiveMaxTime, trendCount, cancellationToken);
 
@@ -715,17 +715,14 @@ namespace HordeServer.Storage
 			};
 		}
 
-		static StorageDashboardStatus BuildStatusResponse(StorageConfig config, StorageServerConfig serverConfig, (List<(NamespaceId Id, DateTime LastTime)> Namespaces, Dictionary<NamespaceId, long> QueueDepths) gcStatus)
+		static StorageDashboardStatus BuildStatusResponse(StorageConfig config, StorageServerConfig serverConfig, GcStatus gcStatus)
 		{
-			Dictionary<NamespaceId, DateTime> lastGcTimes = gcStatus.Namespaces.ToDictionary(x => x.Id, x => x.LastTime);
-
 			StorageDashboardStatus status = new StorageDashboardStatus
 			{
 				EnableGc = config.EnableGc,
 				EnableGcVerification = config.EnableGcVerification,
 				GcWorkerCount = config.GcWorkerCount,
 				GcQueueLimit = config.GcQueueLimit,
-				EnableReliableGcEnqueue = config.EnableReliableGcEnqueue,
 				EnablePerNamespaceQueueIsolation = config.EnablePerNamespaceQueueIsolation,
 				GcBlobIngestionBatchSize = config.GcBlobIngestionBatchSize,
 				GcBatchSize = config.GcBatchSize,
@@ -744,8 +741,9 @@ namespace HordeServer.Storage
 					GcFrequencyHrs = nsConfig.GcFrequencyHrs,
 					GcDelayHrs = nsConfig.GcDelayHrs,
 					GcQueueDepth = queueDepth,
+					DeferredGcChecks = gcStatus.DeferredDepths.GetValueOrDefault(nsConfig.Id),
 					IsPaused = queueDepth >= config.GcQueueLimit,
-					LastGcTime = lastGcTimes.TryGetValue(nsConfig.Id, out DateTime lastTime) ? lastTime : null,
+					LastGcTime = gcStatus.LastGcTimes.TryGetValue(nsConfig.Id, out DateTime lastTime) ? lastTime : null,
 					EnableAliases = nsConfig.EnableAliases
 				});
 			}
@@ -885,9 +883,6 @@ namespace HordeServer.Storage
 		/// <summary>Max Redis queue entries before pausing ingestion</summary>
 		public long GcQueueLimit { get; set; }
 
-		/// <summary>Awaited Redis enqueue vs fire-and-forget</summary>
-		public bool EnableReliableGcEnqueue { get; set; }
-
 		/// <summary>Per-namespace queue limits vs global</summary>
 		public bool EnablePerNamespaceQueueIsolation { get; set; }
 
@@ -932,6 +927,9 @@ namespace HordeServer.Storage
 
 		/// <summary>Current Redis GC queue depth</summary>
 		public long GcQueueDepth { get; set; }
+
+		/// <summary>Reachability checks deferred by namespace queue isolation</summary>
+		public long DeferredGcChecks { get; set; }
 
 		/// <summary>Whether ingestion is paused (queue at limit)</summary>
 		public bool IsPaused { get; set; }

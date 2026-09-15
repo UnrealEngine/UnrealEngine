@@ -16,7 +16,6 @@ using EpicGames.Redis.Utility;
 using HordeServer.Server;
 using HordeServer.Storage.Storage.ObjectStores;
 using HordeServer.Utilities;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -40,9 +39,14 @@ namespace HordeServer.Storage
 	}
 
 	/// <summary>
+	/// Inexpensive per-namespace GC status for the dashboard
+	/// </summary>
+	public sealed record GcStatus(Dictionary<NamespaceId, DateTime> LastGcTimes, Dictionary<NamespaceId, long> QueueDepths, Dictionary<NamespaceId, long> DeferredDepths);
+
+	/// <summary>
 	/// Functionality related to the storage service
 	/// </summary>
-	public sealed class StorageService : IHostedService, IStorageService, IAsyncDisposable
+	public sealed partial class StorageService : IHostedService, IStorageService, IAsyncDisposable
 	{
 		class RefCount
 		{
@@ -170,7 +174,7 @@ namespace HordeServer.Storage
 			/// <inheritdoc/>
 			public async Task<HashedBlobRefValue?> TryReadRefAsync(RefName name, RefCacheTime cacheTime, CancellationToken cancellationToken)
 			{
-				RefInfo? refInfo = await _outer.TryReadRefAsync(NamespaceId, name, cacheTime, cancellationToken);
+				RefInfo? refInfo = await _outer.TryReadRefAsync(NamespaceId, name, cancellationToken);
 				if (refInfo == null)
 				{
 					return null;
@@ -455,7 +459,6 @@ namespace HordeServer.Storage
 		readonly IRedisService _redisService;
 		readonly IClock _clock;
 		readonly BundleCache _bundleCache;
-		readonly IMemoryCache _memoryCache;
 		readonly IObjectStoreFactory _objectStoreFactory;
 		readonly IOptionsMonitor<StorageConfig> _storageConfig;
 		readonly IOptions<StorageServerConfig> _staticStorageConfig;
@@ -465,6 +468,7 @@ namespace HordeServer.Storage
 		readonly Counter<long> _gcBlobsDeletedCounter;
 		readonly Counter<long> _gcBlobsIngestedCounter;
 		readonly Counter<long> _gcEnqueueFailuresCounter;
+		readonly Counter<long> _gcObjectDeleteFailuresCounter;
 		readonly Counter<long> _gcTickThrottleEventsCounter;
 		readonly Histogram<double> _gcReachabilityCheckDuration;
 
@@ -526,6 +530,7 @@ namespace HordeServer.Storage
 		State? _lastState;
 
 		internal IMongoCollection<BlobInfo> BlobCollection => _blobCollection;
+		internal IMongoCollection<RefInfo> RefCollection => _refCollection;
 
 		static readonly FieldDefinition<BlobInfo, string> s_blobAliasField
 			= new StringFieldDefinition<BlobInfo, string>($"{GetFieldName<BlobInfo>(x => x.Aliases)}.{GetFieldName<AliasInfo>(x => x.Name)}");
@@ -547,12 +552,11 @@ namespace HordeServer.Storage
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StorageService(IMongoService mongoService, IRedisService redisService, IClock clock, BundleCache bundleCache, IMemoryCache memoryCache, IObjectStoreFactory objectStoreFactory, IOptionsMonitor<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, Tracer tracer, Meter meter, ILogger<StorageService> logger)
+		public StorageService(IMongoService mongoService, IRedisService redisService, IClock clock, BundleCache bundleCache, IObjectStoreFactory objectStoreFactory, IOptionsMonitor<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, Tracer tracer, Meter meter, ILogger<StorageService> logger)
 		{
 			_redisService = redisService;
 			_clock = clock;
 			_bundleCache = bundleCache;
-			_memoryCache = memoryCache;
 			_objectStoreFactory = objectStoreFactory;
 			_storageConfig = storageConfig;
 			_staticStorageConfig = staticStorageConfig;
@@ -562,6 +566,7 @@ namespace HordeServer.Storage
 			_gcBlobsDeletedCounter = meter.CreateCounter<long>("horde.gc.blobs.deleted");
 			_gcBlobsIngestedCounter = meter.CreateCounter<long>("horde.gc.blobs.ingested");
 			_gcEnqueueFailuresCounter = meter.CreateCounter<long>("horde.gc.enqueue.failures");
+			_gcObjectDeleteFailuresCounter = meter.CreateCounter<long>("horde.gc.object.delete.failures");
 			_gcTickThrottleEventsCounter = meter.CreateCounter<long>("horde.gc.tick.throttle.events");
 			_gcReachabilityCheckDuration = meter.CreateHistogram<double>("horde.gc.reachability.check.duration", unit: "ms");
 
@@ -750,12 +755,12 @@ namespace HordeServer.Storage
 
 		internal async Task<BlobInfo> AddBlobAsync(NamespaceId namespaceId, BlobLocator locator, IReadOnlyCollection<BlobLocator> imports, List<AliasInfo>? exports = null, CancellationToken cancellationToken = default)
 		{
-			List<ObjectId> importIds = await FindOrAddShadowBlobsAsync(namespaceId, imports, cancellationToken);
+			List<ObjectId> importIds = (await FindOrAddShadowBlobsAsync(namespaceId, imports, cancellationToken)).Distinct().ToList();
 
 			FilterDefinition<BlobInfo> insertFilter =
 				Builders<BlobInfo>.Filter.Eq(x => x.NamespaceId, namespaceId) &
 				Builders<BlobInfo>.Filter.Eq(x => x.Path, locator.ToString());
-			
+
 			UpdateDefinition<BlobInfo> insertUpdate = Builders<BlobInfo>.Update
 				.Unset(x => x.Shadow)
 				.SetOnInsert(x => x.NamespaceId, namespaceId)  // Set these only on insert
@@ -763,14 +768,14 @@ namespace HordeServer.Storage
 
 			if (importIds.Count > 0)
 			{
-				insertUpdate = insertUpdate.Set(x => x.Imports, importIds);
+				insertUpdate = insertUpdate.AddToSetEach(x => x.Imports!, importIds);
 			}
 			if (exports is { Count: > 0 })
 			{
 				insertUpdate = insertUpdate.Set(x => x.Aliases, exports);
 			}
-			
-			FindOneAndUpdateOptions<BlobInfo,BlobInfo> options = new () { IsUpsert = true, ReturnDocument = ReturnDocument.After };
+
+			FindOneAndUpdateOptions<BlobInfo, BlobInfo> options = new() { IsUpsert = true, ReturnDocument = ReturnDocument.After };
 			BlobInfo blobInfo = await _blobCollection.FindOneAndUpdateAsync(insertFilter, insertUpdate, options, cancellationToken);
 			_logger.LogDebug("Created blob {BlobId} at {Path} ({NumImports} imports)", blobInfo.Id, blobInfo.Path, imports.Count);
 			return blobInfo;
@@ -890,7 +895,7 @@ namespace HordeServer.Storage
 			}
 		}
 
-		async Task<bool> IsBlobReferencedAsync(ObjectId blobInfoId, CancellationToken cancellationToken = default)
+		internal async Task<bool> IsBlobReferencedAsync(ObjectId blobInfoId, CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<BlobInfo> blobFilter = Builders<BlobInfo>.Filter.AnyEq(x => x.Imports, blobInfoId);
 			if (await _blobCollection.Find(blobFilter).Limit(1).CountDocumentsAsync(cancellationToken) > 0)
@@ -908,7 +913,8 @@ namespace HordeServer.Storage
 		}
 
 		/// <summary>
-		/// Finds blobs at least 30 minutes old and computes import metadata for them. Done with a delay to allow write redirects.
+		/// Queues blobs whose grace period has elapsed for reachability checking. The delay allows write redirects and
+		/// out-of-order uploads to register their import metadata first.
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		internal async ValueTask TickBlobsAsync(CancellationToken cancellationToken)
@@ -918,157 +924,135 @@ namespace HordeServer.Storage
 			StorageConfig storageConfig = _storageConfig.CurrentValue;
 			GcState gcState = await _gcState.GetAsync(cancellationToken);
 
-			DateTime ingestTimeUtc = _clock.UtcNow - TimeSpan.FromHours(12.0);
-
-			// Get the current state of the storage system
-			State state = CreateState(storageConfig);
-
-			// Drain deferred re-scan sets from previous ticks (always, regardless of isolation flag).
-			// This ensures deferred blobs are not stranded if the flag is toggled off.
+			// Drain deferred sets even when namespace isolation has been disabled since the entries were added.
 			await DrainDeferredSetsAsync(gcState, storageConfig, cancellationToken);
 
 			long ingestedCount = 0;
-			Dictionary<NamespaceId, long> namespaceCounts = new Dictionary<NamespaceId, long>();
-			Dictionary<NamespaceId, long> namespaceEnqueueFailures = new Dictionary<NamespaceId, long>();
-
-			// Compute missing import info, by searching for blobs with an ObjectId timestamp after the last import compute cycle
-			ObjectId latestInfoId = ObjectId.GenerateNewId(ingestTimeUtc);
+			ObjectId latestInfoId = ObjectId.GenerateNewId(GetGcGraceCutoffUtc());
 			for (; ; )
 			{
-				// Check for the reset flag being set
 				if (gcState.Reset)
 				{
 					_logger.LogInformation("Resetting scan for new blobs...");
 					gcState = await _gcState.UpdateAsync(x => x.DoReset(), cancellationToken);
 				}
 
-				// Fetch the next batch of blobs
-				List<BlobInfo> current = await _blobCollection.Find(x => x.Id > gcState.LastImportBlobInfoId && x.Id < latestInfoId).SortBy(x => x.Id).Limit(storageConfig.GcBlobIngestionBatchSize).ToListAsync(cancellationToken);
+				List<BlobInfo> current = await _blobCollection
+					.Find(x => x.Id > gcState.LastImportBlobInfoId && x.Id < latestInfoId)
+					.SortBy(x => x.Id)
+					.Limit(storageConfig.GcBlobIngestionBatchSize)
+					.ToListAsync(cancellationToken);
 				if (current.Count == 0)
 				{
 					break;
 				}
 
-				// Check which namespaces have backed-up GC queues
 				HashSet<NamespaceId>? pausedNamespaces = await GetPausedNamespacesAsync(storageConfig, current, cancellationToken);
-
-				// DEFAULT PATH (isolation disabled): preserve current behavior exactly.
-				// If ANY namespace is backed up, pause the entire scan.
-				if (!storageConfig.EnablePerNamespaceQueueIsolation)
+				if (!storageConfig.EnablePerNamespaceQueueIsolation && pausedNamespaces != null)
 				{
-					if (pausedNamespaces != null)
+					int delaySecs = 1;
+					while (pausedNamespaces != null)
 					{
-						int delaySecs = 1;
-						while (pausedNamespaces != null)
-						{
-							await Task.Delay(TimeSpan.FromSeconds(delaySecs), cancellationToken);
-							delaySecs = Math.Min(delaySecs * 2, 128);
-							pausedNamespaces = await GetPausedNamespacesAsync(storageConfig, current, cancellationToken);
-						}
+						await Task.Delay(TimeSpan.FromSeconds(delaySecs), cancellationToken);
+						delaySecs = Math.Min(delaySecs * 2, 128);
+						pausedNamespaces = await GetPausedNamespacesAsync(storageConfig, current, cancellationToken);
 					}
 				}
 
-				// Add check records for each new blob (with optional per-namespace isolation)
 				_logger.LogDebug("Adding {NumBlobs} blobs for GC consideration ({FirstId} to {LastId})", current.Count, current[0].Id, current[^1].Id);
-
-				// Collect entries for batched Redis write when reliable enqueue is enabled
-				Dictionary<NamespaceId, List<SortedSetEntry<ObjectId>>>? batchEntries = storageConfig.EnableReliableGcEnqueue
-					? new Dictionary<NamespaceId, List<SortedSetEntry<ObjectId>>>()
-					: null;
-
-				double score = GetGcTimestamp();
-				foreach (BlobInfo blobInfo in current)
+				foreach (BlobInfo blobInfo in current.Where(x => x.Shadow))
 				{
-					if (blobInfo.Shadow)
-					{
-						_logger.LogWarning("Referenced blob {NamespaceId} {Path} was never uploaded.", blobInfo.NamespaceId, blobInfo.Path);
-					}
+					_logger.LogWarning("Referenced blob {NamespaceId} {Path} was never uploaded.", blobInfo.NamespaceId, blobInfo.Path);
+				}
 
-					// Per-namespace isolation: defer blobs from backed-up namespaces
-					if (storageConfig.EnablePerNamespaceQueueIsolation && pausedNamespaces != null && pausedNamespaces.Contains(blobInfo.NamespaceId))
+				List<IGrouping<NamespaceId, BlobInfo>> namespaceBatches = current.GroupBy(x => x.NamespaceId).ToList();
+				foreach (IGrouping<NamespaceId, BlobInfo> batch in namespaceBatches)
+				{
+					ObjectId[] blobIds = batch.Select(x => x.Id).ToArray();
+					bool defer = storageConfig.EnablePerNamespaceQueueIsolation && pausedNamespaces?.Contains(batch.Key) == true;
+					try
 					{
-						await _redisService.GetDatabase().SetAddAsync(GetDeferredScanSet(blobInfo.NamespaceId), blobInfo.Id.ToByteArray());
-						continue;
-					}
-
-					if (blobInfo.Id < latestInfoId)
-					{
-						if (batchEntries != null)
+						if (defer)
 						{
-							if (!batchEntries.TryGetValue(blobInfo.NamespaceId, out List<SortedSetEntry<ObjectId>>? entries))
-							{
-								entries = new List<SortedSetEntry<ObjectId>>();
-								batchEntries[blobInfo.NamespaceId] = entries;
-							}
-							entries.Add(new SortedSetEntry<ObjectId>(blobInfo.Id, score));
+							await _redisService.GetDatabase().SetAddAsync(GetDeferredScanSet(batch.Key), blobIds).WaitAsync(cancellationToken);
 						}
 						else
 						{
-							_ = _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(blobInfo.NamespaceId), blobInfo.Id, score, flags: CommandFlags.FireAndForget);
+							await PublishGcChecksAsync(batch.Key, blobIds, cancellationToken);
 						}
-						namespaceCounts[blobInfo.NamespaceId] = namespaceCounts.GetValueOrDefault(blobInfo.NamespaceId) + 1;
 					}
-				}
-
-				// Flush batched entries (reliable enqueue path)
-				if (batchEntries != null)
-				{
-					foreach ((NamespaceId nsId, List<SortedSetEntry<ObjectId>> entries) in batchEntries)
+					catch (Exception ex)
 					{
-						try
-						{
-							await _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(nsId), entries.ToArray());
-						}
-						catch (Exception ex)
-						{
-							_gcEnqueueFailuresCounter.Add(1, new KeyValuePair<string, object?>("namespace", nsId.ToString()));
-							namespaceEnqueueFailures[nsId] = namespaceEnqueueFailures.GetValueOrDefault(nsId) + 1;
-							_logger.LogError(ex, "Failed to enqueue {Count} blobs for GC in namespace {NamespaceId}", entries.Count, nsId);
-							throw;
-						}
+						RecordGcEnqueueFailure(batch.Key, ex, defer ? "defer" : "publish", blobIds.Length);
+						throw;
 					}
 				}
 
-				// Update the last imported blob id
+				// Publication must be acknowledged for every namespace before this global watermark advances.
 				gcState = await _gcState.UpdateAsync(s => s.LastImportBlobInfoId = current[^1].Id, cancellationToken);
 				ingestedCount += current.Count;
+				_gcBlobsIngestedCounter.Add(current.Count);
+				foreach (IGrouping<NamespaceId, BlobInfo> batch in namespaceBatches)
+				{
+					GetOrAddCounters(batch.Key).AddIngested(batch.Count());
+				}
 			}
 
-			_gcBlobsIngestedCounter.Add(ingestedCount);
 			_logger.LogInformation("Added {NumBlobs} blobs for GC (upper time: {Time})", ingestedCount, gcState.LastImportBlobInfoId.CreationTime);
-
-			foreach ((NamespaceId nsId, long count) in namespaceCounts)
-			{
-				GcCounters counters = GetOrAddCounters(nsId);
-				counters.AddIngested(count);
-				counters.AddEnqueueFailures(namespaceEnqueueFailures.GetValueOrDefault(nsId));
-			}
 		}
 
 		async Task DrainDeferredSetsAsync(GcState gcState, StorageConfig storageConfig, CancellationToken cancellationToken)
 		{
-			double score = GetGcTimestamp();
-
 			foreach (GcNamespaceState nsState in gcState.Namespaces)
 			{
-				// Check if this namespace is still backed up
 				long length = await _redisService.GetDatabase().SortedSetLengthAsync(GetGcCheckSet(nsState.Id)).WaitAsync(cancellationToken);
 				if (length > storageConfig.GcQueueLimit)
 				{
-					continue; // Still backed up — leave for next tick
+					continue;
 				}
 
-				RedisKey deferredKey = GetDeferredScanSet(nsState.Id);
-				RedisValue[] deferred = await _redisService.GetDatabase().SetPopAsync(deferredKey, count: 500);
-				if (deferred.Length > 0)
+				List<ObjectId> deferred = await ReadDeferredBlobsAsync(nsState.Id, cancellationToken);
+				if (deferred.Count > 0)
 				{
-					_logger.LogInformation("Draining {Count} deferred blobs for namespace {NamespaceId}", deferred.Length, nsState.Id);
-					SortedSetEntry<ObjectId>[] entries = deferred
-						.Select(v => new SortedSetEntry<ObjectId>(new ObjectId((byte[])v!), score))
-						.ToArray();
-					await _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(nsState.Id), entries);
+					_logger.LogInformation("Draining {Count} deferred blobs for namespace {NamespaceId}", deferred.Count, nsState.Id);
+					try
+					{
+						await RequeueDeferredBlobsAsync(nsState.Id, deferred, cancellationToken);
+					}
+					catch (Exception ex)
+					{
+						RecordGcEnqueueFailure(nsState.Id, ex, "requeue", deferred.Count);
+						throw;
+					}
 				}
 			}
+		}
+
+		internal async Task<List<ObjectId>> ReadDeferredBlobsAsync(NamespaceId namespaceId, CancellationToken cancellationToken)
+		{
+			RedisSetKey<ObjectId> deferredKey = GetDeferredScanSet(namespaceId);
+			List<ObjectId> deferred = new List<ObjectId>(DeferredDrainPageSize);
+			await foreach (ObjectId blobId in _redisService.GetDatabase().SetScanAsync(deferredKey, pageSize: DeferredDrainPageSize).WithCancellation(cancellationToken))
+			{
+				deferred.Add(blobId);
+				if (deferred.Count >= DeferredDrainPageSize)
+				{
+					break;
+				}
+			}
+			return deferred;
+		}
+
+		internal async Task RequeueDeferredBlobsAsync(NamespaceId namespaceId, IReadOnlyCollection<ObjectId> blobIds, CancellationToken cancellationToken)
+		{
+			ObjectId[] drained = blobIds.Distinct().ToArray();
+			if (drained.Length == 0)
+			{
+				return;
+			}
+
+			await PublishGcChecksAsync(namespaceId, drained, cancellationToken);
+			await _redisService.GetDatabase().SetRemoveAsync(GetDeferredScanSet(namespaceId), drained).WaitAsync(cancellationToken);
 		}
 
 		async Task<HashSet<NamespaceId>?> GetPausedNamespacesAsync(StorageConfig storageConfig, IEnumerable<BlobInfo> blobs, CancellationToken cancellationToken)
@@ -1248,69 +1232,53 @@ namespace HordeServer.Storage
 
 		#region Refs
 
-		record RefCacheKey(NamespaceId NamespaceId, RefName Name);
-		record RefCacheValue(RefInfo? Value, DateTime Time);
-
-		/// <summary>
-		/// Adds a ref value to the cache
-		/// </summary>
-		/// <param name="namespaceId">Namespace containing the ref</param>
-		/// <param name="name">Name of the ref</param>
-		/// <param name="value">New target for the ref</param>
-		/// <returns>The cached value</returns>
-		RefCacheValue AddRefToCache(NamespaceId namespaceId, RefName name, RefInfo? value)
-		{
-			RefCacheValue cacheValue = new RefCacheValue(value, DateTime.UtcNow);
-			using (ICacheEntry newEntry = _memoryCache.CreateEntry(new RefCacheKey(namespaceId, name)))
-			{
-				newEntry.Value = cacheValue;
-				newEntry.SetSize(name.Text.Length);
-				newEntry.SetSlidingExpiration(TimeSpan.FromMinutes(5.0));
-			}
-			return cacheValue;
-		}
-
 		/// <summary>
 		/// Expires any refs that are no longer valid
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		async ValueTask TickRefsAsync(CancellationToken cancellationToken)
+		internal async ValueTask TickRefsAsync(CancellationToken cancellationToken)
 		{
-			DateTime utcNow = DateTime.UtcNow;
-
+			DateTime utcNow = _clock.UtcNow;
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickRefsAsync)}");
 
-			GcState gcState = await _gcState.GetAsync(cancellationToken);
-			Dictionary<NamespaceId, long> namespaceRefCounts = new Dictionary<NamespaceId, long>();
-
 			FilterDefinition<RefInfo> queryFilter = Builders<RefInfo>.Filter.Exists(x => x.ExpiresAtUtc) & Builders<RefInfo>.Filter.Lt(x => x.ExpiresAtUtc, utcNow);
-			using (IAsyncCursor<RefInfo> cursor = await _refCollection.Find(queryFilter).ToCursorAsync(cancellationToken))
+			using IAsyncCursor<RefInfo> cursor = await _refCollection.Find(queryFilter).ToCursorAsync(cancellationToken);
+			while (await cursor.MoveNextAsync(cancellationToken))
 			{
-				List<DeleteOneModel<RefInfo>> requests = new List<DeleteOneModel<RefInfo>>();
-				while (await cursor.MoveNextAsync(cancellationToken))
+				foreach (IGrouping<NamespaceId, RefInfo> group in cursor.Current.GroupBy(x => x.NamespaceId))
 				{
-					requests.Clear();
-
-					foreach (RefInfo refInfo in cursor.Current)
+					List<RefInfo> expiredRefs = group.ToList();
+					List<WriteModel<RefInfo>> requests = expiredRefs
+						.Select(refInfo => (WriteModel<RefInfo>)new DeleteOneModel<RefInfo>(CreateRefSnapshotFilter(refInfo)))
+						.ToList();
+					BulkWriteResult<RefInfo> result;
+					try
 					{
-						_logger.LogInformation("Expired ref {NamespaceId}:{RefName}", refInfo.NamespaceId, refInfo.Name);
-						FilterDefinition<RefInfo> filter = Builders<RefInfo>.Filter.Expr(x => x.Id == refInfo.Id && x.ExpiresAtUtc == refInfo.ExpiresAtUtc);
-						requests.Add(new DeleteOneModel<RefInfo>(filter));
-						AddGcCheckRecord(refInfo.NamespaceId, refInfo.TargetBlobId, gcState.LastImportBlobInfoId);
-						AddRefToCache(refInfo.NamespaceId, refInfo.Name, default);
-						namespaceRefCounts[refInfo.NamespaceId] = namespaceRefCounts.GetValueOrDefault(refInfo.NamespaceId) + 1;
+						result = await _refCollection.BulkWriteAsync(requests, cancellationToken: cancellationToken);
+					}
+					catch
+					{
+						// A bulk write can delete some refs before failing. Rechecking every snapshot is safe even
+						// when its conditional delete lost a race, because the live ref still protects the target.
+						try
+						{
+							await PublishGcChecksAfterMutationAsync(group.Key, expiredRefs.Select(x => x.TargetBlobId));
+						}
+						catch
+						{
+							// The handoff logged its failure. Preserve the original database exception.
+						}
+						throw;
 					}
 
-					if (requests.Count > 0)
+					if (result.DeletedCount > 0)
 					{
-						await _refCollection.BulkWriteAsync(requests, cancellationToken: cancellationToken);
+						GetOrAddCounters(group.Key).AddRefsExpired(result.DeletedCount);
+						// Publishing snapshots for conditional deletes that lost a race only causes a safe extra check.
+						await PublishGcChecksAfterMutationAsync(group.Key, expiredRefs.Select(x => x.TargetBlobId));
+						_logger.LogInformation("Expired {Count} refs in namespace {NamespaceId}", result.DeletedCount, group.Key);
 					}
 				}
-			}
-
-			foreach ((NamespaceId nsId, long count) in namespaceRefCounts)
-			{
-				GetOrAddCounters(nsId).AddRefsExpired(count);
 			}
 		}
 
@@ -1322,69 +1290,70 @@ namespace HordeServer.Storage
 		}
 
 		/// <summary>
-		/// Deletes a ref document that has reached its expiry time
+		/// Deletes a ref document that has reached its expiry time.
 		/// </summary>
-		async Task RemoveExpiredRefAsync(RefInfo refDocument, CancellationToken cancellationToken = default)
+		internal Task<bool> RemoveExpiredRefAsync(RefInfo refDocument, CancellationToken cancellationToken = default)
+			=> RemoveRefInternalAsync(refDocument.NamespaceId, refDocument.Name, CreateRefSnapshotFilter(refDocument), cancellationToken);
+
+		// A replacement keeps the ref's document id, so the snapshot also pins the fields that a replacement or touch changes.
+		static FilterDefinition<RefInfo> CreateRefSnapshotFilter(RefInfo refInfo)
 		{
-			FilterDefinition<RefInfo> filter = Builders<RefInfo>.Filter.Expr(x => x.Id == refDocument.Id && x.ExpiresAtUtc == refDocument.ExpiresAtUtc);
-			await RemoveRefInternalAsync(refDocument.NamespaceId, refDocument.Name, filter, cancellationToken);
+			return Builders<RefInfo>.Filter.Eq(x => x.Id, refInfo.Id)
+				& Builders<RefInfo>.Filter.Eq(x => x.TargetBlobId, refInfo.TargetBlobId)
+				& Builders<RefInfo>.Filter.Eq(x => x.ExpiresAtUtc, refInfo.ExpiresAtUtc);
 		}
 
-		async Task<bool> RemoveRefInternalAsync(NamespaceId namespaceId, RefName name, FilterDefinition<RefInfo> filter, CancellationToken cancellationToken = default)
+		async Task<bool> RemoveRefInternalAsync(NamespaceId namespaceId, RefName name, FilterDefinition<RefInfo> filter, CancellationToken cancellationToken)
 		{
 			RefInfo? oldRefInfo = await _refCollection.FindOneAndDeleteAsync<RefInfo>(filter, cancellationToken: cancellationToken);
-			AddRefToCache(namespaceId, name, default);
-
-			_logger.LogDebug("Removed ref {Name} from {Target}", name, oldRefInfo?.Target);
-
-			if (oldRefInfo != null)
+			if (oldRefInfo == null)
 			{
-				_logger.LogInformation("Deleted ref {NamespaceId}:{RefName}", namespaceId, name);
-				GcState gcState = await _gcState.GetAsync(cancellationToken);
-				AddGcCheckRecord(namespaceId, oldRefInfo.TargetBlobId, gcState.LastImportBlobInfoId);
-				return true;
+				return false;
 			}
 
-			return false;
+			_logger.LogInformation("Deleted ref {NamespaceId}:{RefName}", namespaceId, name);
+			await PublishGcChecksAfterMutationAsync(namespaceId, [oldRefInfo.TargetBlobId]);
+			return true;
 		}
 
 		/// <inheritdoc/>
-		async Task<RefInfo?> TryReadRefAsync(NamespaceId namespaceId, RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
+		internal async Task<RefInfo?> TryReadRefAsync(NamespaceId namespaceId, RefName name, CancellationToken cancellationToken = default)
 		{
-			RefCacheValue? entry;
-			if (!_memoryCache.TryGetValue(name, out entry) || entry == null || RefCacheTime.IsStaleCacheEntry(entry.Time, cacheTime))
-			{
-				RefInfo? refDocument = await _refCollection.Find(x => x.NamespaceId == namespaceId && x.Name == name).FirstOrDefaultAsync(cancellationToken);
-				entry = AddRefToCache(namespaceId, name, refDocument);
-			}
-
-			if (entry.Value == null)
+			// Read authoritative state. Ref mutations and expiry can run concurrently on different servers.
+			RefInfo? refDocument = await _refCollection.Find(x => x.NamespaceId == namespaceId && x.Name == name).FirstOrDefaultAsync(cancellationToken);
+			if (refDocument == null)
 			{
 				return null;
 			}
 
-			if (entry.Value.ExpiresAtUtc != null)
+			if (refDocument.ExpiresAtUtc != null)
 			{
 				DateTime utcNow = _clock.UtcNow;
-				if (entry.Value.HasExpired(utcNow))
+				if (refDocument.HasExpired(utcNow))
 				{
-					await RemoveExpiredRefAsync(entry.Value, cancellationToken);
+					try
+					{
+						await RemoveExpiredRefAsync(refDocument, cancellationToken);
+					}
+					catch (StorageException)
+					{
+						// The ref is gone either way. The failed handoff has already been logged and counted.
+					}
 					return default;
 				}
-				if (entry.Value.RequiresTouch(utcNow))
+				if (refDocument.RequiresTouch(utcNow))
 				{
-					await _refCollection.UpdateOneAsync(x => x.Id == entry.Value.Id, Builders<RefInfo>.Update.Set(x => x.ExpiresAtUtc, utcNow + entry.Value.Lifetime!.Value), cancellationToken: cancellationToken);
+					await _refCollection.UpdateOneAsync(CreateRefSnapshotFilter(refDocument), Builders<RefInfo>.Update.Set(x => x.ExpiresAtUtc, utcNow + refDocument.Lifetime!.Value), cancellationToken: cancellationToken);
 				}
 			}
 
-			return entry.Value;
+			return refDocument;
 		}
 
 		/// <inheritdoc/>
 		async Task AddRefAsync(NamespaceId namespaceId, RefName name, HashedBlobRefValue value, RefOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			string path = value.Locator.BaseLocator.ToString();
-
 			BlobInfo? newBlobInfo = await _blobCollection.Find(x => x.NamespaceId == namespaceId && x.Path == path).FirstOrDefaultAsync(cancellationToken);
 			if (newBlobInfo == null)
 			{
@@ -1392,8 +1361,7 @@ namespace HordeServer.Storage
 			}
 
 			RefInfo newRefInfo = new RefInfo(namespaceId, name, value.Hash, value.Locator, newBlobInfo.Id);
-
-			if (options != null && options.Lifetime.HasValue)
+			if (options?.Lifetime != null)
 			{
 				newRefInfo.ExpiresAtUtc = _clock.UtcNow + options.Lifetime.Value;
 				if (options.Extend ?? true)
@@ -1402,37 +1370,117 @@ namespace HordeServer.Storage
 				}
 			}
 
-			RefInfo? oldRefInfo = await _refCollection.FindOneAndReplaceAsync<RefInfo>(x => x.NamespaceId == namespaceId && x.Name == name, newRefInfo, new FindOneAndReplaceOptions<RefInfo> { IsUpsert = true }, cancellationToken);
-			if (oldRefInfo != null)
+			RefInfo? oldRefInfo = await _refCollection.FindOneAndReplaceAsync<RefInfo, RefInfo>(
+				x => x.NamespaceId == namespaceId && x.Name == name,
+				newRefInfo,
+				new FindOneAndReplaceOptions<RefInfo, RefInfo> { IsUpsert = true, ReturnDocument = ReturnDocument.Before },
+				cancellationToken);
+			_logger.LogDebug("Added ref {NamespaceId}:{Name} to {Target}", namespaceId, name, value);
+			if (oldRefInfo != null && oldRefInfo.TargetBlobId != newBlobInfo.Id)
 			{
-				GcState gcState = await _gcState.GetAsync(cancellationToken);
-				AddGcCheckRecord(namespaceId, oldRefInfo.TargetBlobId, gcState.LastImportBlobInfoId);
+				await PublishGcChecksAfterMutationAsync(namespaceId, [oldRefInfo.TargetBlobId]);
+			}
+		}
+
+		const int MaxGcHandoffAttempts = 3;
+		static readonly TimeSpan s_gcHandoffTimeout = TimeSpan.FromSeconds(10.0);
+		static readonly TimeSpan s_gcHandoffRetryDelay = TimeSpan.FromMilliseconds(100.0);
+
+		internal async Task<ObjectId> GetGcWatermarkAsync(CancellationToken cancellationToken)
+			=> (await _gcState.GetAsync(cancellationToken)).LastImportBlobInfoId;
+
+		// Queues the targets displaced by a committed ref mutation. Targets still inside the grace period are left for
+		// ingestion, which publishes every blob once its grace period has elapsed.
+		internal async Task PublishGcChecksAfterMutationAsync(NamespaceId namespaceId, IEnumerable<ObjectId> targetBlobIds)
+		{
+			ObjectId[] blobIds = FilterGcEligible(targetBlobIds);
+			if (blobIds.Length == 0)
+			{
+				return;
 			}
 
-			_logger.LogDebug("Added ref {NamespaceId}:{Name} to {Target}", namespaceId, name, value);
-			AddRefToCache(namespaceId, name, newRefInfo);
+			try
+			{
+				await RetryTransientRedisFailuresAsync(cancellationToken => PublishGcChecksAsync(namespaceId, blobIds, cancellationToken));
+			}
+			catch (Exception ex)
+			{
+				// The ref mutation has already committed. Surface the error without restoring the ref; a scan reset replays
+				// the metadata if the target would otherwise never be checked.
+				RecordGcEnqueueFailure(namespaceId, ex, "post-commit handoff", blobIds.Length);
+				throw new StorageException("The ref mutation committed, but its garbage collection handoff failed.", ex);
+			}
+		}
+
+		internal static async Task RetryTransientRedisFailuresAsync(Func<CancellationToken, Task> operation)
+		{
+			using CancellationTokenSource timeoutSource = new CancellationTokenSource(s_gcHandoffTimeout);
+			for (int attempt = 1; ; attempt++)
+			{
+				try
+				{
+					await operation(timeoutSource.Token);
+					return;
+				}
+				catch (Exception ex) when (attempt < MaxGcHandoffAttempts && IsTransientRedisException(ex) && !timeoutSource.IsCancellationRequested)
+				{
+					await Task.Delay(s_gcHandoffRetryDelay, CancellationToken.None);
+				}
+			}
+		}
+
+		static bool IsTransientRedisException(Exception exception)
+		{
+			if (exception is RedisConnectionException redisConnectionException)
+			{
+				return redisConnectionException.FailureType is not ConnectionFailureType.AuthenticationFailure
+					and not ConnectionFailureType.ProtocolFailure
+					and not ConnectionFailureType.ResponseIntegrityFailure;
+			}
+			return exception is RedisTimeoutException;
+		}
+
+		void RecordGcEnqueueFailure(NamespaceId namespaceId, Exception exception, string operation, int blobCount)
+		{
+			KeyValuePair<string, object?> namespaceTag = new KeyValuePair<string, object?>("namespace", namespaceId.ToString());
+			_gcEnqueueFailuresCounter.Add(1, namespaceTag);
+			GetOrAddCounters(namespaceId).AddEnqueueFailures(1);
+			_logger.LogError(exception, "GC enqueue operation {Operation} failed for {BlobCount} blobs in namespace {NamespaceId}", operation, blobCount, namespaceId);
 		}
 
 		#endregion
 
 		#region GC
 
-		uint GetGcTimestamp() => GetGcTimestamp(_clock.UtcNow);
-		static uint GetGcTimestamp(DateTime utcTime) => (uint)((utcTime - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerMinute);
-
 		static RedisKey GetRedisKey(string suffix) => $"storage:{suffix}";
 		static RedisKey GetRedisKey(NamespaceId namespaceId, string suffix) => GetRedisKey($"{namespaceId}:{suffix}");
 
-		static RedisSortedSetKey<ObjectId> GetGcCheckSet(NamespaceId namespaceId) => new RedisSortedSetKey<ObjectId>(GetRedisKey(namespaceId, "check"));
+		internal static RedisSortedSetKey<ObjectId> GetGcCheckSet(NamespaceId namespaceId) => new RedisSortedSetKey<ObjectId>(GetRedisKey(namespaceId, "check"));
 
-		static RedisKey GetDeferredScanSet(NamespaceId namespaceId) => GetRedisKey(namespaceId, "gc-deferred");
+		internal static RedisSetKey<ObjectId> GetDeferredScanSet(NamespaceId namespaceId) => new RedisSetKey<ObjectId>(GetRedisKey(namespaceId, "gc-deferred"));
+
+		const int DeferredDrainPageSize = 500;
+
+		/// <summary>
+		/// Blobs younger than this may still be missing import edges from in-flight uploads, so they are only checked for
+		/// reachability once ingestion publishes them.
+		/// </summary>
+		static readonly TimeSpan s_gcGracePeriod = TimeSpan.FromHours(12.0);
+
+		DateTime GetGcGraceCutoffUtc() => _clock.UtcNow - s_gcGracePeriod;
+
+		ObjectId[] FilterGcEligible(IEnumerable<ObjectId> blobIds)
+		{
+			DateTime cutoffUtc = GetGcGraceCutoffUtc();
+			return blobIds.Where(x => x.CreationTime < cutoffUtc).Distinct().ToArray();
+		}
 
 		/// <summary>
 		/// Find the next namespace to run GC on
 		/// </summary>
 		/// <param name="cancellationToken"></param>
 		/// <returns></returns>
-		async ValueTask TickGcAsync(CancellationToken cancellationToken)
+		internal async ValueTask TickGcAsync(CancellationToken cancellationToken)
 		{
 			HashSet<NamespaceId> ranNamespaceIds = new HashSet<NamespaceId>();
 
@@ -1493,7 +1541,7 @@ namespace HordeServer.Storage
 							{
 								try
 								{
-									await TickGcForNamespaceAsync(state.Namespaces[namespaceId], gcState.LastImportBlobInfoId, utcNow, cancellationToken);
+									await TickGcForNamespaceAsync(state.Namespaces[namespaceId], utcNow, cancellationToken);
 								}
 								catch (OperationCanceledException ex)
 								{
@@ -1514,22 +1562,13 @@ namespace HordeServer.Storage
 
 		class GcSweepState
 		{
-			long _score;
 			int _numItemsRemoved;
 			long _bytesFreed;
 			int _numItemsChecked;
 
-			public int NumRemovedItems
-				=> _numItemsRemoved;
-
+			public int NumRemovedItems => _numItemsRemoved;
 			public long BytesFreed => Interlocked.Read(ref _bytesFreed);
 			public int NumItemsChecked => _numItemsChecked;
-
-			public GcSweepState(double score)
-				=> _score = BitConverter.DoubleToInt64Bits(score);
-
-			public double GetNextScore()
-				=> BitConverter.Int64BitsToDouble(Interlocked.Increment(ref _score));
 
 			public void OnRemovedItem(long length)
 			{
@@ -1541,87 +1580,63 @@ namespace HordeServer.Storage
 				=> Interlocked.Increment(ref _numItemsChecked);
 		}
 
-		async Task TickGcForNamespaceAsync(NamespaceInfo namespaceInfo, ObjectId lastImportBlobInfoId, DateTime utcNow, CancellationToken cancellationToken)
+		async Task TickGcForNamespaceAsync(NamespaceInfo namespaceInfo, DateTime utcNow, CancellationToken cancellationToken)
 		{
-			// Runs the garbage collector over a particular namespace.
-			// 
-			// Horde assigns a unique id to each blob in the DB when uploaded, and we maintain a reverse index of all things that reference a blob. At any
-			// moment in time, we can query this index to determine if a blob is referenced. (TODO: May want a grace period where we consider a ref's old AND
-			// new value to handle races for updates?)
+			// Blob metadata carries reverse-indexed import and ref edges. Publishers only queue blobs whose grace period has
+			// elapsed, so every queued entry can be checked immediately regardless of ingestion progress.
 			//
-			// Since we're not a CAS and never recycle ids, we can guarantee that any blobs that do not have any references cannot be reintroduced into the
-			// live set, and don't have to worry about races with unreferenced blobs becoming referenced again.
-			//
-			// To prevent newly added blobs being GC'd before their references are present, we have a maximum object id that we consider for GC based on
-			// creation timestamp. After the grace period elapses, all blobs are added to the reachability check set.
-			//
-			// For reachability analysis, we maintain a set of blob ids that need checking in Redis. Whenever a ref to a blob is removed, we add it to the set
-			// with a score derived from the current time. If a second request to check a blob changes, we update the time. We leave the blob id in the set 
-			// until we've done our reachability checks on it, and only remove it IFF the score matches the original value - preventing the second check
-			// request being removed from the set.
-			//
-			// Querying the reachability set in score order ensures that heavily referenced blobs are continually pushed to the end, reducing the number of times
-			// we need to do redundant checks on it.
-			// 
-			// There is a potential for the enumeration to skip over blobs; either because the check set drains before new items are added, or because
-			// new scores are assigned before items are actually pushed to Redis. This isn't really a problem; we'll catch them the next
-			// iteration and will process them eventually.
-
+			// Queue scores are namespace-wide generations. A consumer only acknowledges the generation it inspected, so a
+			// concurrent publication remains queued. The queue does not fence writers that reattach or overwrite an eligible
+			// unreferenced locator during deletion; clients that require those operations need separate deletion coordination.
 			using CancellationTokenSource cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			using IDisposable? notification = _storageConfig.OnChange((_, _) => cancellationSource.Cancel());
 
 			StorageConfig storageConfig = _storageConfig.CurrentValue;
 			if (storageConfig.EnableGc || storageConfig.EnableGcVerification)
 			{
-				IStorageNamespace client = this.GetNamespace(namespaceInfo.Id);
-
 				Stopwatch timer = Stopwatch.StartNew();
 				_logger.LogInformation("Running garbage collection for namespace {NamespaceId}...", namespaceInfo.Id);
-
-				// Get the current GC timestamp, in minutes since the Unix Epoch
-				GcSweepState sweepState = new GcSweepState(GetGcTimestamp(utcNow));
-
+				GcSweepState sweepState = new GcSweepState();
 				AsyncEvent queueChangeEvent = new AsyncEvent();
 				Channel<SortedSetEntry<ObjectId>> channel = Channel.CreateBounded<SortedSetEntry<ObjectId>>(new BoundedChannelOptions(128));
 
-				await using AsyncPipeline pipeline = new AsyncPipeline(cancellationSource.Token);
-				_ = pipeline.AddTask(ctx => FindBlobsForReachabilityCheckAsync(namespaceInfo, channel.Writer, queueChangeEvent, ctx));
-				pipeline.AddTasks(storageConfig.GcWorkerCount, channel.Reader, (entry, ctx) => CheckReachabilityAsync(namespaceInfo, entry, lastImportBlobInfoId, sweepState, storageConfig, queueChangeEvent, ctx));
-				await pipeline.WaitForCompletionAsync();
+				try
+				{
+					await using AsyncPipeline pipeline = new AsyncPipeline(cancellationSource.Token);
+					_ = pipeline.AddTask(ctx => FindBlobsForReachabilityCheckAsync(namespaceInfo, channel.Writer, queueChangeEvent, ctx));
+					pipeline.AddTasks(storageConfig.GcWorkerCount, channel.Reader, (entry, ctx) => CheckReachabilityAsync(namespaceInfo, entry, sweepState, storageConfig, queueChangeEvent, ctx));
+					await pipeline.WaitForCompletionAsync();
+				}
+				finally
+				{
+					// Failed or cancelled sweeps may already have committed deletions.
+					GetOrAddCounters(namespaceInfo.Id).AddSweep(sweepState.NumRemovedItems, sweepState.NumItemsChecked, sweepState.BytesFreed, timer.Elapsed.TotalMilliseconds);
+				}
 
-				// Update the GC timestamp
 				await _gcState.UpdateAsync(state => state.FindOrAddNamespace(namespaceInfo.Id).LastTime = utcNow, cancellationToken);
 				_logger.LogInformation("Finished garbage collection for namespace {NamespaceId} in {TimeSecs}s ({NumItems} removed)", namespaceInfo.Id, timer.Elapsed.TotalSeconds, sweepState.NumRemovedItems);
-
-				GetOrAddCounters(namespaceInfo.Id).AddSweep(sweepState.NumRemovedItems, sweepState.NumItemsChecked, sweepState.BytesFreed, timer.Elapsed.TotalMilliseconds);
 			}
 		}
 
-		// Reads batches of blobs from the check set and queues them for reachability checking
+		// Reads batches of blobs from the check set and queues them for reachability checking.
 		async Task FindBlobsForReachabilityCheckAsync(NamespaceInfo namespaceInfo, ChannelWriter<SortedSetEntry<ObjectId>> writer, AsyncEvent queueChangeEvent, CancellationToken cancellationToken)
 		{
-			// Keep a set of items we previously added to the queue, so we don't queue them again.
 			HashSet<SortedSetEntry<ObjectId>> queuedItems = new HashSet<SortedSetEntry<ObjectId>>();
-
 			Stopwatch? timer = null;
-
 			RedisSortedSetKey<ObjectId> checkSet = GetGcCheckSet(namespaceInfo.Id);
 			for (; ; )
 			{
-				// Capture the current state of the queue change event. We can use this to speculatively update the queue while being able to check for changes elsewhere
 				queueChangeEvent.Reset();
 				Task queueChangeTask = queueChangeEvent.Task;
 
-				// Print the current queue stats
 				if (timer == null || timer.Elapsed > TimeSpan.FromSeconds(30))
 				{
-					long length = await _redisService.GetDatabase().SortedSetLengthAsync(checkSet);
-					_logger.LogInformation("Garbage collection queue for namespace {NamespaceId} ({QueueName}) has {Length} entries", namespaceInfo.Id, checkSet.Inner, length);
+					long queueLength = await _redisService.GetDatabase().SortedSetLengthAsync(checkSet).WaitAsync(cancellationToken);
+					_logger.LogInformation("Garbage collection queue for namespace {NamespaceId} ({QueueName}) has {Length} entries", namespaceInfo.Id, checkSet.Inner, queueLength);
 					timer = Stopwatch.StartNew();
 				}
 
-				// Get the current state of the queue. If it's empty, we're done.
-				SortedSetEntry<ObjectId>[] entries = await _redisService.GetDatabase().SortedSetRangeByRankWithScoresAsync(checkSet, 0, 1024);
+				SortedSetEntry<ObjectId>[] entries = await _redisService.GetDatabase().SortedSetRangeByRankWithScoresAsync(checkSet, 0, 1023).WaitAsync(cancellationToken);
 				if (entries.Length == 0)
 				{
 					_logger.LogInformation("Garbage collection complete for namespace {NamespaceId}", namespaceInfo.Id);
@@ -1629,11 +1644,11 @@ namespace HordeServer.Storage
 					break;
 				}
 
-				// Write the entries to the channel
+				// Entries already handed to a worker are identified by their generation. A republished entry carries a new
+				// generation and is checked again.
 				HashSet<SortedSetEntry<ObjectId>> nextQueuedItems = new HashSet<SortedSetEntry<ObjectId>>(entries.Length);
 				foreach (SortedSetEntry<ObjectId> entry in entries)
 				{
-					ObjectId blobInfoId = entry.Element;
 					if (!queuedItems.Contains(entry))
 					{
 						await writer.WriteAsync(entry, cancellationToken);
@@ -1642,74 +1657,92 @@ namespace HordeServer.Storage
 				}
 				queuedItems = nextQueuedItems;
 
-				// Wait for something to be processed before running again
-				await queueChangeTask;
+				await queueChangeTask.WaitAsync(cancellationToken);
 			}
 		}
 
-		// Checks whether an individual blob can be removed
-		async ValueTask CheckReachabilityAsync(NamespaceInfo namespaceInfo, SortedSetEntry<ObjectId> entry, ObjectId lastImportBlobInfoId, GcSweepState state, StorageConfig storageConfig, AsyncEvent queueChangeEvent, CancellationToken cancellationToken)
+		// Checks whether an individual blob can be removed.
+		async ValueTask CheckReachabilityAsync(NamespaceInfo namespaceInfo, SortedSetEntry<ObjectId> entry, GcSweepState state, StorageConfig storageConfig, AsyncEvent queueChangeEvent, CancellationToken cancellationToken)
 		{
-			ObjectId blobInfoId = new ObjectId(((byte[]?)entry.ElementValue)!);
-
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickGcForNamespaceAsync)}");
-			span.SetAttribute("BlobId", blobInfoId.ToString());
-
-			long startTimestamp = Stopwatch.GetTimestamp();
-			RedisSortedSetKey<ObjectId> checkSet = GetGcCheckSet(namespaceInfo.Id);
-			if (!await IsBlobReferencedAsync(blobInfoId, cancellationToken))
+			ObjectId blobInfoId = entry.Element;
+			try
 			{
-				BlobInfo? info;
-				if (storageConfig.EnableGc)
-				{
-					info = await _blobCollection.FindOneAndDeleteAsync(x => x.Id == blobInfoId, cancellationToken: cancellationToken);
-				}
-				else
-				{
-					info = await _blobCollection.FindOneAndUpdateAsync(x => x.Id == blobInfoId, Builders<BlobInfo>.Update.Set(x => x.GcVersion, CurrentGcVersion), cancellationToken: cancellationToken);
-				}
+				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickGcForNamespaceAsync)}");
+				span.SetAttribute("BlobId", blobInfoId.ToString());
+				long startTimestamp = Stopwatch.GetTimestamp();
 
-				if (info != null)
+				if (!await IsBlobReferencedAsync(blobInfoId, cancellationToken))
 				{
-					if (info.Imports != null)
-					{
-						SortedSetEntry<ObjectId>[] entries = info.Imports.Where(x => x <= lastImportBlobInfoId).Select(x => new SortedSetEntry<ObjectId>(x, state.GetNextScore())).ToArray();
-						await _redisService.GetDatabase().SortedSetAddAsync(checkSet, entries);
-					}
-
-					ObjectKey objectKey = GetObjectKey(new BlobLocator(info.Path));
-					_logger.LogDebug("Deleting {NamespaceId} blob {BlobId}, key: {ObjectKey} ({ImportCount} imports)", namespaceInfo.Id, blobInfoId, objectKey, info.Imports?.Count ?? 0);
-
 					if (storageConfig.EnableGc)
 					{
-						await namespaceInfo.Store.DeleteAsync(objectKey, cancellationToken);
+						BlobInfo? blobInfo = await _blobCollection.Find(x => x.Id == blobInfoId && x.NamespaceId == namespaceInfo.Id).FirstOrDefaultAsync(cancellationToken);
+						if (blobInfo != null)
+						{
+							ObjectKey objectKey = GetObjectKey(new BlobLocator(blobInfo.Path));
+							_logger.LogDebug("Deleting {NamespaceId} blob {BlobId}, key: {ObjectKey} ({ImportCount} imports)", namespaceInfo.Id, blobInfoId, objectKey, blobInfo.Imports?.Count ?? 0);
+							try
+							{
+								await namespaceInfo.Store.DeleteAsync(objectKey, cancellationToken);
+							}
+							catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+							{
+								throw;
+							}
+							catch (Exception ex)
+							{
+								_gcObjectDeleteFailuresCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
+								_logger.LogWarning(ex, "Unable to delete object {ObjectKey} for blob {BlobId} in namespace {NamespaceId}", objectKey, blobInfoId, namespaceInfo.Id);
+								throw;
+							}
+
+							BlobInfo? removedBlobInfo = await _blobCollection.FindOneAndDeleteAsync(x => x.Id == blobInfoId && x.NamespaceId == namespaceInfo.Id, cancellationToken: cancellationToken);
+							if (removedBlobInfo != null)
+							{
+								// Publish children only after the parent edge is gone. Children still inside the grace period are left
+								// for ingestion. If this handoff fails, a scan reset is required because a later parent retry cannot
+								// reconstruct the removed imports.
+								ObjectId[] imports = FilterGcEligible(removedBlobInfo.Imports ?? []);
+								_gcBlobsDeletedCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
+								state.OnRemovedItem(removedBlobInfo.Length);
+								await PublishGcCascadeChecksAsync(namespaceInfo.Id, imports, cancellationToken);
+							}
+						}
 					}
-
-					_gcBlobsDeletedCounter.Add(1, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
-					state.OnRemovedItem(info.Length);
+					else
+					{
+						BlobInfo? blobInfo = await _blobCollection.FindOneAndUpdateAsync(x => x.Id == blobInfoId && x.NamespaceId == namespaceInfo.Id, Builders<BlobInfo>.Update.Set(x => x.GcVersion, CurrentGcVersion), cancellationToken: cancellationToken);
+						ObjectId[] imports = FilterGcEligible(blobInfo?.Imports ?? []);
+						await PublishGcCascadeChecksAsync(namespaceInfo.Id, imports, cancellationToken);
+					}
 				}
+
+				state.OnCheckedItem();
+				_gcReachabilityCheckDuration.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
+				await RemoveGcCheckIfScoreMatchesAsync(namespaceInfo.Id, blobInfoId, entry.Score, cancellationToken);
 			}
-
-			state.OnCheckedItem();
-
-			double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
-			_gcReachabilityCheckDuration.Record(elapsedMs, new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString()));
-
-			// Remove the item from the check set iff the score is the same
-			for (; ; )
+			catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
 			{
-				ITransaction transaction = _redisService.GetDatabase().CreateTransaction();
-				ConditionResult scoreEqualCondition = transaction.AddCondition(checkSet.SortedSetEqual(entry.Element, entry.Score));
-				_ = transaction.SortedSetRemoveAsync(checkSet, entry.Element);
-
-				if (await transaction.ExecuteAsync() || !scoreEqualCondition.WasSatisfied)
-				{
-					break;
-				}
+				// AsyncPipeline treats cancellation as a normal worker exit. A backend timeout must instead fail the
+				// pipeline, otherwise the producer can wait forever for a worker that has silently stopped.
+				throw new StorageException("A garbage collection operation was cancelled without cancelling the sweep.", ex);
 			}
+			finally
+			{
+				queueChangeEvent.Latch();
+			}
+		}
 
-			// Flag that the queue has been updated
-			queueChangeEvent.Latch();
+		async Task PublishGcCascadeChecksAsync(NamespaceId namespaceId, ObjectId[] blobIds, CancellationToken cancellationToken)
+		{
+			try
+			{
+				await PublishGcChecksAsync(namespaceId, blobIds, cancellationToken);
+			}
+			catch (Exception ex)
+			{
+				RecordGcEnqueueFailure(namespaceId, ex, "child cascade", blobIds.Length);
+				throw;
+			}
 		}
 
 		static void SyncNamespaceList(GcState state, List<NamespaceConfig> namespaces)
@@ -1727,15 +1760,6 @@ namespace HordeServer.Storage
 			}
 
 			state.Namespaces.SortBy(x => x.Id.Text.Text);
-		}
-
-		void AddGcCheckRecord(NamespaceId namespaceId, ObjectId id, ObjectId lastImportBlobId)
-		{
-			if (id < lastImportBlobId)
-			{
-				double score = GetGcTimestamp();
-				_ = _redisService.GetDatabase().SortedSetAddAsync(GetGcCheckSet(namespaceId), id, score, flags: CommandFlags.FireAndForget);
-			}
 		}
 
 		/// <summary>
@@ -1756,27 +1780,23 @@ namespace HordeServer.Storage
 		}
 
 		/// <summary>
-		/// Gets per-namespace GC status (last GC time, queue depth) for dashboard
+		/// Gets inexpensive per-namespace GC status for the dashboard
 		/// </summary>
-		public async Task<(List<(NamespaceId Id, DateTime LastTime)> Namespaces, Dictionary<NamespaceId, long> QueueDepths)> GetGcStatusAsync(CancellationToken cancellationToken)
+		public async Task<GcStatus> GetGcStatusAsync(CancellationToken cancellationToken)
 		{
 			GcState gcState = await _gcState.GetAsync(cancellationToken);
 			StorageConfig storageConfig = _storageConfig.CurrentValue;
 
-			List<(NamespaceId Id, DateTime LastTime)> namespaces = new List<(NamespaceId, DateTime)>();
-			foreach (GcNamespaceState nsState in gcState.Namespaces)
-			{
-				namespaces.Add((nsState.Id, nsState.LastTime));
-			}
-
+			Dictionary<NamespaceId, DateTime> lastGcTimes = gcState.Namespaces.ToDictionary(x => x.Id, x => x.LastTime);
 			Dictionary<NamespaceId, long> queueDepths = new Dictionary<NamespaceId, long>();
+			Dictionary<NamespaceId, long> deferredDepths = new Dictionary<NamespaceId, long>();
 			foreach (NamespaceConfig nsConfig in storageConfig.Namespaces)
 			{
-				long depth = await _redisService.GetDatabase().SortedSetLengthAsync(GetGcCheckSet(nsConfig.Id)).WaitAsync(cancellationToken);
-				queueDepths[nsConfig.Id] = depth;
+				queueDepths[nsConfig.Id] = await _redisService.GetDatabase().SortedSetLengthAsync(GetGcCheckSet(nsConfig.Id)).WaitAsync(cancellationToken);
+				deferredDepths[nsConfig.Id] = await _redisService.GetDatabase().SetLengthAsync(GetDeferredScanSet(nsConfig.Id)).WaitAsync(cancellationToken);
 			}
 
-			return (namespaces, queueDepths);
+			return new GcStatus(lastGcTimes, queueDepths, deferredDepths);
 		}
 
 		#endregion

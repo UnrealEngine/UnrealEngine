@@ -81,7 +81,7 @@ public class StorageServiceTests : ServerTestSetup
 		
 		BlobInfo importInfo2 = await service.AddBlobAsync(namespaceId, new BlobLocator("bar"), []);
 		Assert.AreEqual(importInfo.Id, importInfo2.Id);
-		Assert.IsFalse(blobInfo.Shadow);
+		Assert.IsFalse(importInfo2.Shadow);
 	}
 	
 	[TestMethod]
@@ -158,24 +158,62 @@ public class StorageServiceTests : ServerTestSetup
 	}
 	
 	[TestMethod]
-	public async Task AddBlobAsync_UpdateExistingBlobWithNewImportsAsync()
+	public async Task AddBlobAsync_ImportsAreAppendOnlyAndDistinctAsync()
 	{
-		BlobLocator targetBlob = new("target");
-		BlobLocator import1 = new("import1");
-		BlobLocator import2 = new("import2");
-		
-		// Step 1: Add blob with one import
-		BlobInfo firstAdd = await Service.AddBlobAsync(_namespaceId, targetBlob, [import1]);
-		Assert.AreEqual(1, firstAdd.Imports?.Count ?? 0);
-		Assert.IsFalse(firstAdd.Shadow);
-		
-		// Step 2: Try to add the same blob with different imports
-		// This tests whether the system handles updates to existing blobs properly
-		BlobInfo secondAdd = await Service.AddBlobAsync(_namespaceId, targetBlob, [import1, import2]);
-		
-		// The blob should be updated with new imports
-		Assert.AreEqual(firstAdd.Id, secondAdd.Id);
-		Assert.AreEqual(2, secondAdd.Imports?.Count ?? 0);
-		Assert.IsFalse(secondAdd.Shadow);
+		BlobLocator target = new("append-only-target");
+		BlobLocator first = new("append-only-first");
+		BlobLocator second = new("append-only-second");
+		BlobLocator third = new("append-only-third");
+		BlobInfo firstInfo = await Service.AddBlobAsync(_namespaceId, first, []);
+		BlobInfo secondInfo = await Service.AddBlobAsync(_namespaceId, second, []);
+		BlobInfo thirdInfo = await Service.AddBlobAsync(_namespaceId, third, []);
+
+		BlobInfo original = await Service.AddBlobAsync(_namespaceId, target, [first, first, second]);
+		CollectionAssert.AreEquivalent(new[] { firstInfo.Id, secondInfo.Id }, original.Imports);
+		Assert.AreEqual(2, original.Imports!.Count);
+
+		BlobInfo updated = await Service.AddBlobAsync(_namespaceId, target, [second, third]);
+		Assert.AreEqual(original.Id, updated.Id);
+		CollectionAssert.AreEquivalent(new[] { firstInfo.Id, secondInfo.Id, thirdInfo.Id }, updated.Imports);
+
+		BlobInfo unchanged = await Service.AddBlobAsync(_namespaceId, target, []);
+		CollectionAssert.AreEquivalent(updated.Imports, unchanged.Imports);
+	}
+
+	[TestMethod]
+	public async Task AddBlobAsync_ConcurrentImportUpdates_PreserveEveryEdgeAsync()
+	{
+		BlobLocator target = new("concurrent-import-target");
+		BlobLocator[] imports = Enumerable.Range(0, 12).Select(idx => new BlobLocator($"concurrent-import-{idx}")).ToArray();
+		await Service.AddBlobAsync(_namespaceId, target, []);
+
+		await Task.WhenAll(imports.Select(import => Service.AddBlobAsync(_namespaceId, target, [import])));
+
+		BlobInfo final = Deref(await Service.FindBlobAsync(_namespaceId, target));
+		Assert.IsNotNull(final.Imports);
+		Assert.AreEqual(imports.Length, final.Imports!.Count);
+		Assert.AreEqual(imports.Length, final.Imports.Distinct().Count());
+	}
+
+	[TestMethod]
+	public async Task AddBlobAsync_ShadowConversion_PreservesAppendOnlyImportsAsync()
+	{
+		BlobLocator parent = new("shadow-union-parent");
+		BlobLocator target = new("shadow-union-target");
+		BlobLocator first = new("shadow-union-first");
+		BlobLocator second = new("shadow-union-second");
+
+		await Service.AddBlobAsync(_namespaceId, parent, [target]);
+		BlobInfo shadow = Deref(await Service.FindBlobAsync(_namespaceId, target));
+		Assert.IsTrue(shadow.Shadow);
+
+		BlobInfo converted = await Service.AddBlobAsync(_namespaceId, target, [first]);
+		BlobInfo updated = await Service.AddBlobAsync(_namespaceId, target, [second]);
+
+		Assert.AreEqual(shadow.Id, converted.Id);
+		Assert.AreEqual(converted.Id, updated.Id);
+		Assert.IsFalse(updated.Shadow);
+		Assert.IsNotNull(updated.Imports);
+		Assert.AreEqual(2, updated.Imports!.Count);
 	}
 }

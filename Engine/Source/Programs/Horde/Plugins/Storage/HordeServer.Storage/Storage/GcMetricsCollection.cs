@@ -271,7 +271,7 @@ namespace HordeServer.Storage
 				return TimeSpan.FromMinutes(1.0);
 			}
 
-			(_, Dictionary<NamespaceId, long> queueDepths) = await _storageService.GetGcStatusAsync(cancellationToken);
+			Dictionary<NamespaceId, long> queueDepths = (await _storageService.GetGcStatusAsync(cancellationToken)).QueueDepths;
 			long gcQueueLimit = _storageConfig.CurrentValue.GcQueueLimit;
 
 			foreach ((NamespaceId ns, (long blobsDeleted, long blobsChecked, long bytesFreed, double sweepDurationMs, long blobsIngested, long enqueueFailures, long refsExpired)) in counters)

@@ -72,13 +72,6 @@ namespace HordeServer.Storage
 		public long GcQueueLimit { get; set; } = 50000;
 
 		/// <summary>
-		/// Whether to await Redis writes when enqueuing blobs for GC checking.
-		/// When false (default), uses fire-and-forget which can silently drop
-		/// entries on Redis failures. Set true for reliable enqueue.
-		/// </summary>
-		public bool EnableReliableGcEnqueue { get; set; }
-
-		/// <summary>
 		/// Whether to isolate GC queue limits per-namespace. When false (default),
 		/// one backed-up namespace pauses the scanner for ALL namespaces. When true,
 		/// only the backed-up namespace is paused and its blobs are deferred.
