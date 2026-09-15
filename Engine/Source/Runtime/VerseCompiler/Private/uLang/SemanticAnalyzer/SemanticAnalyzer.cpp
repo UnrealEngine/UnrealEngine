@@ -9853,17 +9853,6 @@ private:
             }
         }
 
-        CEnumeration* Sentinel = _Program->FindDefinitionByVersePath<CEnumeration>("/Verse.org/Verse/accessor");
-        if (!ULANG_ENSURE(Sentinel))
-        {
-            AppendGlitch(*DataDefAst,
-                         EDiagnostic::ErrSemantic_Internal,
-                         CUTF8String("Unable to find `accessor` at: /Verse.org/Verse/accessor. "
-                                     "This can happen when the Verse standard library doesn't load properly. "
-                                     "Does your project have any stale temporary files?"));
-            return {};
-        }
-
         struct FAccessorErrorKey {
             int RequiredPos;
             bool bSetter;
@@ -9878,8 +9867,19 @@ private:
         struct FAccessorError { EAccessorErrorType Type; int Arity; TArray<CUTF8String> Messages; };
         TMap<FAccessorErrorKey, FAccessorError> AccessorErrors;
 
+        auto&& RequiresDecides = [&RequiredAccessor](int Idx, bool bSetter) -> bool
+        {
+            if (Idx == 0)
+            {
+                return false;
+            }
+            const CTypeBase* Parent = RequiredAccessor[Idx]->Parent->OutputType.Positive;
+            return Parent->GetNormalType().AsNullable<CArrayType>() != nullptr
+                || (!bSetter && Parent->GetNormalType().AsNullable<CMapType>() != nullptr);
+        };
+
         auto&& CheckAccessors =
-            [this, &RequiredAccessor, Sentinel](TMap<int, const CFunction*>& Accessors, const bool bSetters, auto& Errors)
+            [this, &RequiredAccessor, &RequiresDecides](TMap<int, const CFunction*>& Accessors, const bool bSetters, auto& Errors)
         {
             for (int I = 0; I < RequiredAccessor.Num(); ++I)
             {
@@ -9904,18 +9904,17 @@ private:
 
                 const SEffectSet Effects = Signature.GetFunctionType()->GetEffects();
 
-                const SEffectSet RequiredEffects =
-                    bSetters ? EffectSets::Transacts : (EffectSets::Transacts & ~EffectSets::Dictates);
-                if (!Effects.HasAll(RequiredEffects))
+                if (!Effects.HasAll(EffectSets::Transacts & ~EffectSets::Dictates))
                 {
-                    if (bSetters && Effects.HasAll(EffectSets::Transacts & ~EffectSets::Dictates))
-                    {
-                        AddError(EAccessorErrorType::Wrong, "must not have the <predicts> effect");
-                    }
-                    else
-                    {
-                        AddError(EAccessorErrorType::Wrong, "needs the <transacts> effect");
-                    }
+                    AddError(EAccessorErrorType::Wrong, "needs the <transacts> effect");
+                }
+                if (bSetters && !Effects.HasAll(EffectSets::Dictates))
+                {
+                    AddError(EAccessorErrorType::Wrong, "must not have the <predicts> effect");
+                }
+                if (RequiresDecides(I, bSetters) && !Effects.HasAll(EffectSets::Decides))
+                {
+                    AddError(EAccessorErrorType::Wrong, "needs the <decides> effect");
                 }
 
                 if (Signature.GetFunctionType()->GetEffects().HasAny(EEffect::suspends))
@@ -9964,7 +9963,7 @@ private:
             }
         };
 
-        auto&& RequiredAccessorAsString = [&RequiredAccessor](const int N, const CSymbol& Name, const bool bSetter)
+        auto&& RequiredAccessorAsString = [&RequiredAccessor, &RequiresDecides](const int N, const CSymbol& Name, const bool bSetter)
         {
             CUTF8StringBuilder Result;
 
@@ -9980,13 +9979,14 @@ private:
                     Result.Append(":accessor");
                 }
             }
+            const char* EffectsStr = RequiresDecides(N, bSetter) ? "<transacts><decides>" : "<transacts>";
             if (bSetter)
             {
-                Result.AppendFormat(",:%s)<transacts>:void", RequiredAccessor[N]->OutputType.Positive->AsCode().AsCString());
+                Result.AppendFormat(",:%s)%s:void", RequiredAccessor[N]->OutputType.Positive->AsCode().AsCString(), EffectsStr);
             }
             else
             {
-                Result.AppendFormat(")<transacts>:%s", RequiredAccessor[N]->OutputType.Positive->AsCode().AsCString());
+                Result.AppendFormat(")%s:%s", EffectsStr, RequiredAccessor[N]->OutputType.Positive->AsCode().AsCString());
             }
 
             return Result.MoveToString();
