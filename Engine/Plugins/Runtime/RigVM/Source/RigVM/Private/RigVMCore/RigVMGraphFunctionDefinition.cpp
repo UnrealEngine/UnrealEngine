@@ -191,6 +191,7 @@ FRigVMGraphFunctionArgument::FRigVMGraphFunctionArgument(const FRigVMExternalVar
 , Direction(ERigVMPinDirection::Input)
 , bIsConst(false)
 , bIsInputVariable(true)
+, Guid(InExternalVariable.GetGuid())
 {
 }
 
