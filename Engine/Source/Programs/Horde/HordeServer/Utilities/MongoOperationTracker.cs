@@ -92,15 +92,15 @@ namespace HordeServer.Utilities
 
 		sealed class AggregateBucket
 		{
-			public long Count;
-			public double TotalMs;
-			public double MaxMs;
+			public long Count { get; set; }
+			public double TotalMs { get; set; }
+			public double MaxMs { get; set; }
 		}
 
 		static readonly AggregateKey s_overflowKey = new AggregateKey("(overflow)", "", "", "", "");
 
 		readonly ConcurrentDictionary<int, InFlightOp> _inFlightOps = new ConcurrentDictionary<int, InFlightOp>();
-		readonly object _lockObject = new object();
+		readonly Lock _lockObject = new Lock();
 		readonly List<MongoSlowOperation> _slowestOps = new List<MongoSlowOperation>();
 
 		ConcurrentDictionary<AggregateKey, AggregateBucket> _aggregates = new ConcurrentDictionary<AggregateKey, AggregateBucket>();
@@ -198,7 +198,7 @@ namespace HordeServer.Utilities
 				rest = rest.Substring(0, traceIdx);
 			}
 
-			int spaceIdx = rest.IndexOf(' ');
+			int spaceIdx = rest.IndexOf(' ', StringComparison.Ordinal);
 			if (spaceIdx < 0)
 			{
 				route = rest;

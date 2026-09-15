@@ -432,7 +432,7 @@ namespace HordeServer.Server
 
 				await CollectActivitySnapshotAsync(cancellationToken);
 				ReportSlowestOperations();
-				await EmitCollectionStatsAsync(collectionStats, hasCollScans, cancellationToken);
+				await EmitCollectionStatsAsync(collectionStats, hasCollScans);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -521,7 +521,7 @@ namespace HordeServer.Server
 		/// plain MongoDB does not, and the counters read as zero. The previous counters live in Redis because
 		/// the diagnostics lock rotates between instances, and the first pass only records a baseline.
 		/// </summary>
-		async Task EmitCollectionStatsAsync(List<(string Name, double CollScans, double Size)> collectionStats, bool hasCollScans, CancellationToken cancellationToken)
+		async Task EmitCollectionStatsAsync(List<(string Name, double CollScans, double Size)> collectionStats, bool hasCollScans)
 		{
 			const double MinSizeForScanWarning = 10.0 * 1024.0 * 1024.0;
 			const int MaxScanWarnings = 3;

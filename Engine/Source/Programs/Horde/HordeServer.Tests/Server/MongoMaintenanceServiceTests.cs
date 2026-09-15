@@ -109,6 +109,9 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 
 	static readonly TimeSpan s_waitTimeout = TimeSpan.FromSeconds(30.0);
 
+	// The shared process-wide MongoService owned and disposed by the database test base; this
+	// fixture must not dispose it.
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Shared instance owned by DatabaseIntegrationTest")]
 	readonly MongoService _mongoService;
 	readonly FakeServerInfo _serverInfo = new();
 	readonly FakeHealthMonitor _healthMonitor = new();

@@ -402,7 +402,7 @@ namespace HordeServer.Server
 			{
 				_mongoProcess = new ManagedProcess(_mongoProcessGroup, mongoExe.FullName, $"--config \"{configFile}\"", null, null, ProcessPriorityClass.Normal);
 				_mongoProcess.StdIn.Close();
-				_mongoOutputTask = Task.Run(() => RelayMongoOutputAsync());
+				_mongoOutputTask = Task.Run(() => RelayMongoOutputAsync(), CancellationToken.None);
 				return true;
 			}
 			catch (Exception ex)
@@ -423,7 +423,7 @@ namespace HordeServer.Server
 			Dictionary<string, ILogger> channelLoggers = new Dictionary<string, ILogger>();
 			for (; ; )
 			{
-				string? line = await _mongoProcess!.ReadLineAsync();
+				string? line = await _mongoProcess!.ReadLineAsync(CancellationToken.None);
 				if (line == null)
 				{
 					break;
@@ -643,7 +643,7 @@ namespace HordeServer.Server
 		{
 			try
 			{
-				await registration.UniqueIndexesReady.Task.WaitAsync(Settings.MongoUniqueIndexWaitTime);
+				await registration.UniqueIndexesReady.Task.WaitAsync(Settings.MongoUniqueIndexWaitTime, CancellationToken.None);
 			}
 			catch (TimeoutException)
 			{
