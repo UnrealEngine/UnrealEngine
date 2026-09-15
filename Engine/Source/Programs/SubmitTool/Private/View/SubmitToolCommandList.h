@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Framework/Commands/Commands.h"
-#include "SubmitToolStyle.h"
+#include "View/SubmitToolStyle.h"
 
 
 #define LOCTEXT_NAMESPACE "FSubmitToolCommandList"

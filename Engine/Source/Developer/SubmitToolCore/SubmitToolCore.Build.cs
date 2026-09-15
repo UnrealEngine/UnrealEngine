@@ -11,6 +11,12 @@ public class SubmitToolCore : ModuleRules
 			}
 		);
 
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"SlateCore"
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Analytics",
@@ -18,7 +24,8 @@ public class SubmitToolCore : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Json",
-				"OutputLog"
+				"OutputLog",
+				"Slate"
 			}
 		);
 	}

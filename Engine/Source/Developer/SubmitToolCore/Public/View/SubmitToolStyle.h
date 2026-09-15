@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Styling/SlateStyle.h"
 
-class FSubmitToolStyle : public FSlateStyleSet
+class SUBMITTOOLCORE_API FSubmitToolStyle : public FSlateStyleSet
 {
 public:
 	virtual const FName& GetStyleSetName() const override;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SubmitToolStyle.h"
+#include "View/SubmitToolStyle.h"
 
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
