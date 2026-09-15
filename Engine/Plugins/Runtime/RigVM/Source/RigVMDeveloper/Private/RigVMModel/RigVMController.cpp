@@ -6158,11 +6158,6 @@ TArray<URigVMNode*> URigVMController::ExpandLibraryNode(URigVMLibraryNode* InNod
 		}
 		else
 		{
-			if (!Link->GetSourcePin()->IsRootPin())
-			{
-				LibraryPinsToTurnIntoConstant.AddUnique(Link->GetSourcePin()->GetRootPin());
-			}
-
 			FString NodeName, PinPath;
 			URigVMPin::SplitPinPathAtStart(Link->GetSourcePin()->GetPinPath(), NodeName, PinPath);
 			FromLibraryNode.FindOrAdd(PinPath).Add(Link->GetTargetPin()->GetPinPath());
@@ -6191,14 +6186,6 @@ TArray<URigVMNode*> URigVMController::ExpandLibraryNode(URigVMLibraryNode* InNod
 			if (Link->GetSourcePin()->GetNode() != EntryNode && !Link->GetSourcePin()->GetNode()->IsA<URigVMVariableNode>())
 			{
 				continue;
-			}
-
-			if (!Link->GetSourcePin()->IsRootPin())
-			{
-				if(URigVMPin* RootPinOnOtherNode = InNode->FindPin(Link->GetSourcePin()->GetRootPin()->GetName()))
-				{
-					LibraryPinsToTurnIntoConstant.AddUnique(RootPinOnOtherNode);
-				}
 			}
 
 			FString NodeName, PinPath;
