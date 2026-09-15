@@ -860,7 +860,8 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 		StringView nameView(info.FileName, info.FileNameLength / 2);
 		if (nameView.StartsWith(L"\\??\\"))
 			nameView = nameView.Skip(4);
-		StringBuffer<> newName;
+		constexpr u32 newNameCapacity = 512;
+		StringBuffer<newNameCapacity> newName;
 		FixPath(newName, nameView.data, nameView.count);
 		DevirtualizePath(newName);
 		FileObject& fo = *h.fileObject;
@@ -882,11 +883,12 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 			return STATUS_SUCCESS;
 
 		// In case we are using vfs we need to replace the information before calling the true NtSetInformationFile
-		u8 tempBuffer[sizeof(FILE_RENAME_INFORMATION) + 512];
+		u8 tempBuffer[sizeof(FILE_RENAME_INFORMATION) + (newNameCapacity + 4) * 2];
 		auto& info2 = *(FILE_RENAME_INFORMATION*)tempBuffer;
 		memcpy(&info2, &info, sizeof(FILE_RENAME_INFORMATION));
-		memcpy(info2.FileName, TC("\\??\\"), 8);
-		memcpy(info2.FileName + 4, newName.data, newName.count * 2);
+		tchar* fileName = (tchar*)(tempBuffer + offsetof(FILE_RENAME_INFORMATION, FileName));
+		memcpy(fileName, TC("\\??\\"), 8);
+		memcpy(fileName + 4, newName.data, newName.count * 2);
 		info2.FileNameLength = (newName.count+4) * 2;
 			
 		FileInformation = &info2;

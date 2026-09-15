@@ -54,11 +54,11 @@ namespace uba
 		#undef UBA_VISUALIZER_FLAG
 
 		config.GetValueAsBool(useGDI, TC("UseGDI"));
-		bool hasPanelMode = config.GetValueAsBool(ActiveWorkView, TC("ActiveWorkView"));
+		hasActiveWorkViewSetting = config.GetValueAsBool(ActiveWorkView, TC("ActiveWorkView"));
 		config.GetValueAsBool(AnimateActiveWork, TC("AnimateActiveWork"));
 		config.GetValueAsBool(FilterCompactView, TC("FilterCompactView"));
 		config.GetValueAsBool(ProcessTooltipDetailsExpanded, TC("ProcessTooltipDetailsExpanded"));
-		if (!hasPanelMode && showActiveProcesses && !showTitleBars && !showDetailedData && !showCpuMemStats && !showNetworkStats && !showDriveStats && !showProcessBars)
+		if (!hasActiveWorkViewSetting && showActiveProcesses && !showTitleBars && !showDetailedData && !showCpuMemStats && !showNetworkStats && !showDriveStats && !showProcessBars)
 		{
 			// Migrate the old checkbox preset once; future switches leave all layers alone.
 			ActiveWorkView = true;

@@ -79,5 +79,6 @@ namespace uba
 		#undef UBA_VISUALIZER_FLAG
 
 		u64 parent = 0;
+		bool hasActiveWorkViewSetting = false;
 	};
 }
