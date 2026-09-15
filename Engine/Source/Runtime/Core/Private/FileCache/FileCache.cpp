@@ -319,7 +319,7 @@ private:
 	TMap<int32, FLineInfo> LineInfos;
 
 	int64 BaseOffset;
-	int64 FileSize;
+	std::atomic<int64> FileSize;
 	IAsyncReadFileHandle* InnerHandle;
 	FGraphEventRef SizeRequestEvent;
 };
@@ -560,8 +560,11 @@ FFileCacheHandle::FFileCacheHandle(IAsyncReadFileHandle* InHandle, int64 InBaseO
 	FGraphEventRef CompletionEvent = FGraphEvent::CreateGraphEvent();
 	FAsyncFileCallBack SizeCallbackFunction = [this, CompletionEvent](bool bWasCancelled, IAsyncReadRequest* Request)
 	{
-		this->FileSize = Request->GetSizeResults();
-		check(this->FileSize > 0);
+		const int64 ResultFileSize = Request->GetSizeResults();
+		check(ResultFileSize > 0);
+
+		// Release, so a reader that observes a non-negative size also observes the request's published results.
+		this->FileSize.store(ResultFileSize, std::memory_order_release);
 
 		CompletionEvent->DispatchSubsequents();
 		GetCache().PushCompletedRequest(Request);
@@ -716,18 +719,21 @@ void FFileCacheHandle::CheckForSizeRequestComplete()
 	{
 		SizeRequestEvent.SafeRelease();
 
-		check(FileSize > 0);
+		const int64 CurrentFileSize = FileSize.load(std::memory_order_acquire);
+		check(CurrentFileSize > 0);
 
 		// LineInfos key is int32
-		const int64 TotalNumSlots = FMath::DivideAndRoundUp(FileSize, (int64)GFileCacheBlockSizeKB * 1024);
+		const int64 TotalNumSlots = FMath::DivideAndRoundUp(CurrentFileSize, (int64)GFileCacheBlockSizeKB * 1024);
 		check(TotalNumSlots < MAX_int32);
 	}
 }
 
 void FFileCacheHandle::ReadLine(FFileCache& Cache, CacheSlotID SlotID, CacheLineID LineID, EAsyncIOPriorityAndFlags Priority, const FGraphEventRef& CompletionEvent)
 {
-	check(FileSize >= 0);
-	const int64 LineSizeInFile = LineID.GetSize(FileSize);
+	// Load once: the bounds check and the size computation have to agree on a single observed value.
+	const int64 CurrentFileSize = FileSize.load(std::memory_order_acquire);
+	check(CurrentFileSize >= 0);
+	const int64 LineSizeInFile = LineID.GetSize(CurrentFileSize);
 	const int64 LineOffsetInFile = LineID.GetOffset();
 	uint8* CacheSlotMemory = Cache.GetSlotMemory(SlotID);
 
@@ -786,7 +792,7 @@ FFileCacheHandle::FValidLineInfo FFileCacheHandle::AcquireSlotAndReadLine(FFileC
 
 	FGraphEventRef CompletionEvent = FGraphEvent::CreateGraphEvent();
 	LineInfo.PendingRequest.Event = CompletionEvent;
-	if (FileSize >= 0)
+	if (FileSize.load(std::memory_order_acquire) >= 0)
 	{
 		// If FileSize >= 0, that means the async file size request has completed, we can perform the read immediately
 		ReadLine(Cache, SlotID, LineID, Priority, CompletionEvent);
