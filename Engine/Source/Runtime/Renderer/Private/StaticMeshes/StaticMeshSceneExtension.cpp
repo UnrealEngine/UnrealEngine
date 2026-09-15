@@ -13,6 +13,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ScenePrivate.h"
+#include "SceneData/ParallelFor.h"
 #include "IndirectLightingSceneExtension.h"
 
 int32 GDumpMeshDrawCommandMemoryStats = 0;
@@ -446,55 +447,40 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 	FScenePrimitiveDataRenderer& PrimitiveData = Scene.PrimitiveData;
 	const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
 
-	auto IdView = PrimitiveData.GetIdView(PrimitiveData.MakeFilter().Dirty(PrimitiveData.PendingAddStaticMeshes));
+	const auto IdView = PrimitiveData.GetIdView(PrimitiveData.MakeFilter().Dirty(PrimitiveData.PendingAddStaticMeshes));
 
-	// Pre-construct the entries serially; the parallel workers only mutate the inner arrays of distinct
-	// entries, whose addresses are chunk-stable.
-	TArray<FStaticMeshes*, SceneRenderingAllocator> Entries;
-	Entries.Reserve(IdView.GetUpperBoundCount());
-	TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> ScenePrimitiveIds;
-	ScenePrimitiveIds.Reserve(IdView.GetUpperBoundCount());
+	// Create a write view that is is valid for (chunk-level) parallelism.
+	FStaticMeshesWriteView MeshesView = StaticMeshes.GetWriteView(SceneData::EWriteViewFlags::ParallelAccess);
+
+	// Note: The parallel for ditributes work over chunks, guaranteeing race-free access to each chunk (dirty mask, CoW, etc).
+	SceneData::ParallelFor::ForEachId(TEXT("AddStaticMeshes_DrawStaticElements"), IdView, [&MeshesView, &SceneInfos, this](FPersistentPrimitiveIndex ScenePrimitiveId)
 	{
-		FStaticMeshesWriteView MeshesView = StaticMeshes.GetWriteView();
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
-		{
-			FStaticMeshes& Entry = MeshesView[ScenePrimitiveId];
-			// RemoveStaleDrawState released any previous build before this task launched.
-			check(Entry.Meshes.Num() == 0);
-			Entries.Add(&Entry);
-			ScenePrimitiveIds.Add(ScenePrimitiveId);
-		}
-	}
+		SCOPED_NAMED_EVENT(FStaticMeshSceneExtension_AddStaticMeshes_DrawStaticElements, FColor::Magenta);
+		FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveId];
+		FStaticMeshes& Entry = MeshesView[ScenePrimitiveId];
+		// RemoveStaleDrawState released any previous build before this task launched.
+		check(Entry.Meshes.Num() == 0);
+		// Lets baked material proxies register this primitive for a rebuild when an elided instance materializes.
+		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(&Scene, SceneInfo);
+		// Cache the primitive's static mesh elements.
+		FBatchingSPDI BatchingSPDI(SceneInfo, Entry);
+		BatchingSPDI.SetHitProxy(SceneInfo->DefaultDynamicHitProxy);
+		SceneInfo->Proxy->DrawStaticElements(&BatchingSPDI);
+		Entry.Meshes.Shrink();
+		Entry.Relevances.Shrink();
 
-	{
-		ParallelForTemplate(ScenePrimitiveIds.Num(), [this, &ScenePrimitiveIds, &Entries, &SceneInfos](int32 Index)
-		{
-			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-			SCOPED_NAMED_EVENT(FStaticMeshSceneExtension_AddStaticMeshes_DrawStaticElements, FColor::Magenta);
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveIds[Index]];
-			FStaticMeshes& Entry = *Entries[Index];
-			// Lets baked material proxies register this primitive for a rebuild when an elided instance materializes.
-			UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(&Scene, SceneInfo);
-			// Cache the primitive's static mesh elements.
-			FBatchingSPDI BatchingSPDI(SceneInfo, Entry);
-			BatchingSPDI.SetHitProxy(SceneInfo->DefaultDynamicHitProxy);
-			SceneInfo->Proxy->DrawStaticElements(&BatchingSPDI);
-			Entry.Meshes.Shrink();
-			Entry.Relevances.Shrink();
-
-			check(Entry.Relevances.Num() == Entry.Meshes.Num());
-		});
-	}
+		check(Entry.Relevances.Num() == Entry.Meshes.Num());
+	});
 
 	{
 		const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
 
 		SCOPED_NAMED_EVENT(FStaticMeshSceneExtension_AddStaticMeshes_UpdateSceneArrays, FColor::Blue);
 		FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-		for (int32 Index = 0; Index < ScenePrimitiveIds.Num(); ++Index)
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
 		{
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveIds[Index]];
-			FStaticMeshes& Entry = *Entries[Index];
+			FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveId];
+			FStaticMeshes& Entry = MeshesView[ScenePrimitiveId];
 
 			// Allocate OIT index buffer where needed
 			const bool bAllocateSortedTriangles = OIT::IsSortedTrianglesEnabled(GMaxRHIShaderPlatform) && SceneInfo->Proxy->SupportsSortedTriangles();
