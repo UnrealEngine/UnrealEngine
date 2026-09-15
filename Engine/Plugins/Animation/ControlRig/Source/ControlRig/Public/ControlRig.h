@@ -594,6 +594,7 @@ protected:
 	
 	CONTROLRIG_API virtual void EmitPostConstructionEventFinished();
 	CONTROLRIG_API void SendSelectionBeforeInitNotifications();
+	CONTROLRIG_API void RestoreSelectionBeforeInit();
 
 	/**
 	 * Session-local flag set by InitializeFromCDO when the rig is backed by a Runtime Asset.

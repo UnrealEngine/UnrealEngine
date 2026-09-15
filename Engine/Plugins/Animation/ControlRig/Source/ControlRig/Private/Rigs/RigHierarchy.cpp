@@ -134,7 +134,7 @@ URigHierarchy::URigHierarchy()
 , bTransactingForTransformChange(false)
 , MaxNameLength(GetDefaultMaxNameLength())
 , bIsInteracting(false)
-, LastInteractedKey()
+, TransformStackIndexAtInteractionStart(0)
 , bSuspendNotifications(false)
 , bSuspendMetadataNotifications(false)
 , bSuspendNameSpaceKeyWarnings(false)
@@ -10853,31 +10853,43 @@ void URigHierarchy::PushTransformToStack(const FRigElementKey& InKey, ERigTransf
 
 	if(bIsInteracting)
 	{
-		bool bCanMerge = LastInteractedKey == InKey;
+		// look for an entry this interaction already pushed for the same element and transform, and fold the
+		// new value into it - a slider drag or a gizmo move writes the same element hundreds of times and has
+		// to end up as a single undo step. the search has to walk back rather than only test the top of the
+		// stack, because an interaction in construction mode alternates between the current and the initial
+		// transform of one element, so the matching entry is rarely the last one.
+		const int32 MergeFloor = FMath::Clamp(TransformStackIndexAtInteractionStart, 0, TransformUndoStack.Num());
 
-		FRigTransformStackEntry LastEntry;
-		if(!TransformUndoStack.IsEmpty())
+		int32 EntryToMergeInto = INDEX_NONE;
+		for(int32 EntryIndex = TransformUndoStack.Num() - 1; EntryIndex >= MergeFloor; EntryIndex--)
 		{
-			LastEntry = TransformUndoStack.Last();
+			const FRigTransformStackEntry& Entry = TransformUndoStack[EntryIndex];
+			if(Entry.Key == InKey &&
+				Entry.EntryType == InEntryType &&
+				Entry.TransformType == InTransformType &&
+				Entry.bAffectChildren == bAffectChildren)
+			{
+				EntryToMergeInto = EntryIndex;
+				break;
+			}
 		}
 
-		if(bCanMerge && LastEntry.Key == InKey && LastEntry.EntryType == InEntryType && LastEntry.bAffectChildren == bAffectChildren)
+		if(EntryToMergeInto != INDEX_NONE)
 		{
-			// merge the entries on the stack
-			TransformUndoStack.Last() = 
-                FRigTransformStackEntry(InKey, InEntryType, InTransformType, LastEntry.OldTransform, InNewTransform, bAffectChildren);
+			const FTransform OldTransform = TransformUndoStack[EntryToMergeInto].OldTransform;
+			TransformUndoStack[EntryToMergeInto] =
+				FRigTransformStackEntry(InKey, InEntryType, InTransformType, OldTransform, InNewTransform, bAffectChildren);
 		}
 		else
 		{
 			Modify();
 
 			TransformUndoStack.Add(
-                FRigTransformStackEntry(InKey, InEntryType, InTransformType, InOldTransform, InNewTransform, bAffectChildren));
+				FRigTransformStackEntry(InKey, InEntryType, InTransformType, InOldTransform, InNewTransform, bAffectChildren));
 			TransformStackIndex = TransformUndoStack.Num();
 		}
 
 		TransformRedoStack.Reset();
-		LastInteractedKey = InKey;
 		return;
 	}
 

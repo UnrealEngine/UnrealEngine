@@ -2901,7 +2901,23 @@ TArray<TWeakObjectPtr<UObject>> FRigVMEditorBase::GetSelectedObjects() const
 			}
 			return WeakWrapperObjects;
 		}
-		return InspectedObjects;
+
+		// a wrapper object we no longer own can still sit on the property view, since SetObjects
+		// only takes effect once the view ticks. reporting one resurrects the element we just
+		// stopped displaying, so drop it while leaving objects owned by other widgets alone.
+		return InspectedObjects.FilterByPredicate([this](const TWeakObjectPtr<UObject>& InspectedObject)
+		{
+			const UObject* InspectedObjectPtr = InspectedObject.Get();
+			if(InspectedObjectPtr == nullptr || !InspectedObjectPtr->IsA<URigVMDetailsViewWrapperObject>())
+			{
+				return true;
+			}
+			return WrapperObjects.ContainsByPredicate(
+				[InspectedObjectPtr](const TStrongObjectPtr<URigVMDetailsViewWrapperObject>& WrapperObjectPtr)
+				{
+					return WrapperObjectPtr.Get() == InspectedObjectPtr;
+				});
+		});
 	};
 	
 #if WITH_RIGVMLEGACYEDITOR

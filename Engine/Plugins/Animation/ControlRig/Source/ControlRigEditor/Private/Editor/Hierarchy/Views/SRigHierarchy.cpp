@@ -196,6 +196,7 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBa
 
 	bIsChangingRigHierarchy = false;
 	LastHierarchyVersion = TNumericLimits<uint32>::Max();
+	LastDisplayedTopologyHash = TNumericLimits<uint32>::Max();
 	bIsConstructionEventRunning = false;
 	
 	RefreshTreeView();
@@ -674,10 +675,8 @@ void SRigHierarchy::OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Sele
 		TGuardValue<bool> SuspendDetailsPanelRefreshGuard(*SuspensionFlagPtr, true);
 
 		NewSelection = GetSelectedKeys();
-		if(!Controller->SetHierarchySelection(NewSelection, true))
-		{
-			return;
-		}
+
+		Controller->SetHierarchySelection(NewSelection, true);
 
 		if (NewSelection.Num() > 0)
 		{
@@ -1056,6 +1055,7 @@ void SRigHierarchy::HandleSetObjectBeingDebugged(UObject* InObject)
 		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
 		ControlRig->OnPostConstruction_AnyThread().AddSP(this, &SRigHierarchy::OnPostConstruction_AnyThread);
 		LastHierarchyVersion = TNumericLimits<uint32>::Max();
+		LastDisplayedTopologyHash = TNumericLimits<uint32>::Max();
 	}
 
 	RefreshTreeView();
@@ -1081,11 +1081,23 @@ void SRigHierarchy::OnPostConstruction_AnyThread(UControlRig* InRig, const FName
 	bIsConstructionEventRunning = false;
 
 	const URigHierarchy* Hierarchy = InRig->GetHierarchy();
+
+	// selecting a Bone or a Null adds a transient control and deselecting it takes that control away
+	// again, which bumps the topology version even though the tree filters transient controls out of
+	// its rows. rebuilding on the version alone therefore throws away and recreates every row on each
+	// pick, so compare the structural hash that leaves transient controls out. the version is still
+	// the cheap first test, since the hash walk is not cached for the filtered variant.
+	bool bTopologyChanged = false;
 	const uint32 HierarchyVersion = Hierarchy->GetTopologyVersion();
-	const bool bTopologyChanged = LastHierarchyVersion != HierarchyVersion;
-	if(bTopologyChanged)
+	if(LastHierarchyVersion != HierarchyVersion)
 	{
 		LastHierarchyVersion = HierarchyVersion;
+
+		constexpr bool bIncludeTopologyVersion = false;
+		constexpr bool bIncludeTransientControls = false;
+		const uint32 TopologyHash = Hierarchy->GetTopologyHash(bIncludeTopologyVersion, bIncludeTransientControls);
+		bTopologyChanged = LastDisplayedTopologyHash != TopologyHash;
+		LastDisplayedTopologyHash = TopologyHash;
 	}
 
 	auto Task = [this, bTopologyChanged]()
@@ -3000,14 +3012,21 @@ void SRigHierarchy::PostUndo(bool bSuccess)
 	{
 		RefreshTreeView();
 
-		// the gizmo for a bone or a null is a transient control, and OnHierarchyModified only creates one
-		// while !GIsTransacting - so a transaction restores the selection without its gizmo, and nothing
-		// re-adds it afterwards because the selection never changes again. Do it here, where the transaction
-		// has already been applied and mutating the hierarchy is safe.
+		// the transient control creation site is gated on !GIsTransacting, so a transaction restores the
+		// selection without its gizmo and nothing repairs it afterwards. wait a tick before repairing:
+		// UTransBuffer::Undo still holds the flag while it broadcasts to us, and recreating the control
+		// under it loses the transform stack entries and routes the first ControlModified to the wrong
+		// branch.
 		if (ControlRigEditor.IsValid() && ControlRigEditor.Pin()->GetEventQueueComboValue() == 1)
 		{
-			TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-			HandleControlBoneOrSpaceTransform();
+			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
+				if (ControlRigEditor.IsValid())
+				{
+					TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
+					HandleControlBoneOrSpaceTransform();
+				}
+				return EActiveTimerReturnType::Stop;
+			}));
 		}
 	}
 }

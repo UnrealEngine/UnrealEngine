@@ -558,6 +558,7 @@ protected:
 
 	bool bIsConstructionEventRunning;
 	uint32 LastHierarchyVersion;
+	uint32 LastDisplayedTopologyHash;
 
 	TStrongObjectPtr<UControlRigReplay> ReplayStrongPtr;
 

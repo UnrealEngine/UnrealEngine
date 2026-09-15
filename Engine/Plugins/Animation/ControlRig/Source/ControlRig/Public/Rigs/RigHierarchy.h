@@ -4337,16 +4337,18 @@ public:
 	 * Starts an interaction on the rig.
 	 * This will cause all transform actions happening to be merged
 	 */
-	void StartInteraction() { bIsInteracting = true; }
+	void StartInteraction()
+	{
+		bIsInteracting = true;
+		TransformStackIndexAtInteractionStart = TransformUndoStack.Num();
+	}
 
 	/**
-	 * Starts an interaction on the rig.
-	 * This will cause all transform actions happening to be merged
+	 * Ends an interaction on the rig.
 	 */
 	void EndInteraction()
 	{
 		bIsInteracting = false;
-		LastInteractedKey.Reset();
 	}
 
 	/**
@@ -5792,9 +5794,11 @@ private:
 	bool bIsInteracting;
 
 	/**
-	* Stores the last key being interacted on
+	* The size of the transform undo stack when the current interaction started.
+	* Writes during an interaction only merge into entries above this mark, so an
+	* interaction can never rewrite an undo step that predates it.
 	*/
-	FRigElementKey LastInteractedKey;
+	int32 TransformStackIndexAtInteractionStart;
 
 	/** 
 	 * If set to true all notifs coming from this hierarchy will be suspended
@@ -6565,6 +6569,38 @@ public:
 private:
 
 	URigHierarchy* Hierarchy;
+};
+
+/**
+ * Merges all transform writes made within this scope into a single undo step.
+ * Use this for a hierarchy which isn't driven by a UControlRig - for a rig prefer
+ * FControlRigInteractionScope, which brackets the rig's interaction state as well.
+ */
+struct FRigHierarchyInteractionScope
+{
+public:
+
+	FRigHierarchyInteractionScope(URigHierarchy* InHierarchy)
+		: HierarchyPtr()
+	{
+		if(InHierarchy)
+		{
+			InHierarchy->StartInteraction();
+			HierarchyPtr = InHierarchy;
+		}
+	}
+
+	~FRigHierarchyInteractionScope()
+	{
+		if(HierarchyPtr.IsValid())
+		{
+			HierarchyPtr->EndInteraction();
+		}
+	}
+
+private:
+
+	TWeakObjectPtr<URigHierarchy> HierarchyPtr;
 };
 
 struct FRigHierarchyEnableControllerBracket
