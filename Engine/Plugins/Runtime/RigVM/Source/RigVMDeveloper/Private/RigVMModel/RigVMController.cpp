@@ -31,6 +31,7 @@
 #include "RigVMTypeUtils.h"
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMStringUtils.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "RigVMFunctions/RigVMDispatch_If.h"
 #include "RigVMFunctions/RigVMDispatch_Select.h"
@@ -12540,11 +12541,30 @@ bool URigVMController::BindPinToVariable(URigVMPin* InPin, const FString& InNewB
 
 	if (!Variable.IsValid(true))
 	{
+		// Match on the sanitized form as a fallback, then continue with the variable's own name so
+		// the variable node we inject below is named after the variable and not after the property.
+		for (const FRigVMExternalVariable& VariableDescription : AllVariables)
+		{
+			const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(VariableDescription.GetName());
+			if (SanitizedName.ToString().Equals(VariableName, ESearchCase::IgnoreCase))
+			{
+				Variable = VariableDescription;
+				VariableName = Variable.GetName().ToString();
+				break;
+			}
+		}
+	}
+
+	if (!Variable.IsValid(true))
+	{
 		ReportErrorf(TEXT("Cannot find variable '%s' in this graph."), *VariableName);
 		return false;
 	}
 
-	if(!GetSchema()->CanBindVariable(this, InPin, &Variable, InNewBoundVariablePath))
+	// Rebuilt rather than reusing InNewBoundVariablePath so that the path the schema compares against
+	// the pin's current binding is expressed in the variable's name, matching what a bound pin stores.
+	const FString BoundVariablePath = SegmentPath.IsEmpty() ? VariableName : RigVMStringUtils::JoinStrings(VariableName, SegmentPath, TEXT("."));
+	if(!GetSchema()->CanBindVariable(this, InPin, &Variable, BoundVariablePath))
 	{
 		return false;
 	}
