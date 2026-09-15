@@ -127,9 +127,10 @@ void FDynamicWindEditorModule::StartupModule()
 		return;
 	}
 
+	ForceComponentClassName = UDynamicWindForceComponent::StaticClass()->GetFName();
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 	PropertyEditorModule.RegisterCustomClassLayout(
-		UDynamicWindForceComponent::StaticClass()->GetFName(),
+		ForceComponentClassName,
 		FOnGetDetailCustomizationInstance::CreateStatic(&FDynamicWindForceComponentDetails::MakeInstance));
 
 	FEditorModeRegistry::Get().RegisterMode<FDynamicWindMassDebugEditMode>(
@@ -171,10 +172,13 @@ void FDynamicWindEditorModule::ShutdownModule()
 		return;
 	}
 
-	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
+	if (!ForceComponentClassName.IsNone())
 	{
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-		PropertyEditorModule.UnregisterCustomClassLayout(UDynamicWindForceComponent::StaticClass()->GetFName());
+		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
+		{
+			PropertyEditorModule->UnregisterCustomClassLayout(ForceComponentClassName);
+		}
+		ForceComponentClassName = NAME_None;
 	}
 
 	if (PostEngineInitHandle.IsValid())
