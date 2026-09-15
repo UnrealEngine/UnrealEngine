@@ -1197,6 +1197,23 @@ namespace UnrealBuildTool
 				return ProcessFinishedResponse.None;
 			});
 
+			// Load metrics from previous build for actions
+			ConcurrentDictionary<LinkedAction, ActionMetrics> previousActionMetrics = new(ReferenceEqualityComparer.Instance);
+			await Parallel.ForEachAsync(inputActions, new ParallelOptions { CancellationToken = _cancellationSource.Token }, async (action, cancellationToken) =>
+			{
+				try
+				{
+					ActionResult? previousResult = await resultStore.LoadResultAsync(action, cancellationToken);
+					if (previousResult is not null)
+					{
+						previousActionMetrics[action] = previousResult.Metrics;
+					}
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+				}
+			});
+
 			foreach (ICacheClient client in cache)
 			{
 				client.PopulatePathHashes();
@@ -1230,7 +1247,8 @@ namespace UnrealBuildTool
 
 				uint bucket = GetCacheBucket(logger, action);
 				ulong memoryGroup = GetMemoryGroup(action);
-				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action);
+				ActionMetrics? previousMetrics = previousActionMetrics.TryGetValue(action, out ActionMetrics loadedMetrics) ? loadedMetrics : null;
+				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action, previousMetrics);
 
 				ProcessUserData userData = new ProcessUserData() { Action = action };
 				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, canCrossArchitecture, canCrossPlatform, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
@@ -1487,8 +1505,13 @@ namespace UnrealBuildTool
 		private const ulong LinkAppleMemoryFloor = 150UL * 1024 * 1024;
 		private static readonly string[] s_linkArchiveExtensions = [".lib", ".a"];
 
-		private static ulong GetPredictedMemoryUsage(LinkedAction action)
+		private static ulong GetPredictedMemoryUsage(LinkedAction action, ActionMetrics? previousMetrics = null)
 		{
+			if (previousMetrics is { PeakMemoryBytes: > 0 })
+			{
+				return previousMetrics.Value.PeakMemoryBytes;
+			}
+
 			if (action.ActionType != ActionType.Link)
 			{
 				return 0;
