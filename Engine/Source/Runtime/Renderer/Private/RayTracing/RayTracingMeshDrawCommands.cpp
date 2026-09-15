@@ -93,15 +93,27 @@ bool FRayTracingMeshCommand::IsUsingNaniteRayTracing() const
 
 void FRayTracingMeshCommand::UpdateFlags(FRayTracingCachedMeshCommandFlags& Flags) const
 {
-	Flags.InstanceMask |= InstanceMask;
+	const bool bAlphaMaskedNotDithered = bAlphaMasked && !bDitherMasked;
+
 	Flags.bAllSegmentsOpaque &= bOpaque;
+	Flags.bAnySegmentsOpaque |= bOpaque;
+	Flags.bAnySegmentsAlphaMasked |= bAlphaMaskedNotDithered;
+	Flags.bAnySegmentsDitherMasked |= bDitherMasked;
+	Flags.bAllSegmentsTranslucent &= bIsTranslucent;
+	Flags.bAnySegmentsTranslucent |= bIsTranslucent;
 	Flags.bAllSegmentsCastShadow &= bCastRayTracedShadows;
 	Flags.bAnySegmentsCastShadow |= bCastRayTracedShadows;
+	if (bCastRayTracedShadows)
+	{
+		Flags.bAnySegmentsOpaqueCastShadow |= bOpaque;
+		Flags.bAnySegmentsAlphaMaskedCastShadow |= bAlphaMaskedNotDithered;
+		Flags.bAnySegmentsDitherMaskedCastShadow |= bDitherMasked;
+		Flags.bAnySegmentsTranslucentCastShadow |= bIsTranslucent;
+	}
 	Flags.bAnySegmentsDecal |= bDecal;
 	Flags.bAllSegmentsDecal &= bDecal;
 	Flags.bTwoSided |= bTwoSided;
 	Flags.bIsSky |= bIsSky;
-	Flags.bAllSegmentsTranslucent &= bIsTranslucent;
 }
 
 void FRayTracingShaderCommand::SetRayTracingShaderBindings(
