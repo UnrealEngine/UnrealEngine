@@ -789,11 +789,14 @@ void FRigVMNewEditor::AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilde
 		TAttribute<FText>(), 
 		TAttribute<FText>(), 
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "FullBlueprintEditor.EditGlobalOptions"));
-	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditClassDefaults, 
-		NAME_None, 
-		TAttribute<FText>(), 
-		TAttribute<FText>(), 
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "FullBlueprintEditor.EditClassDefaults"));
+	if (HasClassDefaults())
+	{
+		ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditClassDefaults,
+			NAME_None,
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "FullBlueprintEditor.EditClassDefaults"));
+	}
 }
 
 void FRigVMNewEditor::AddFindWidget(FToolBarBuilder& ToolbarBuilder)
@@ -2312,6 +2315,15 @@ bool FRigVMNewEditor::IsDetailsPanelEditingClassDefaults() const
 	return CurrentUISelection == FRigVMNewEditor::SelectionState_ClassDefaults();
 }
 
+bool FRigVMNewEditor::HasClassDefaults() const
+{
+	if (const FRigVMEditorAssetInterfacePtr Asset = GetRigVMAssetInterface())
+	{
+		return Asset->GetRigVMGeneratedClassPrototype() != nullptr;
+	}
+	return false;
+}
+
 void FRigVMNewEditor::TryInvokingDetailsTab(bool bFlash)
 {
 	if ( TabManager->HasTabSpawner(FRigVMDetailsInspectorTabSummoner::TabID()) )
@@ -2379,6 +2391,12 @@ void FRigVMNewEditor::RefreshStandAloneDefaultsEditor()
 
 void FRigVMNewEditor::StartEditingDefaults(bool bAutoFocus, bool bForceRefresh)
 {
+	if (!HasClassDefaults())
+	{
+		EditGlobalOptions_Clicked();
+		return;
+	}
+
 	SetUISelectionState(FRigVMNewEditor::SelectionState_ClassDefaults());
 
 	if (IsEditingSingleBlueprint())

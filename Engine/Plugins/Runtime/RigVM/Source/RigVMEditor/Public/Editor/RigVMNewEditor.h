@@ -132,6 +132,7 @@ protected:
 	UE_API virtual void EditGlobalOptions_Clicked() override;
 	UE_API virtual bool IsDetailsPanelEditingGlobalOptions() const override;
 	UE_API virtual bool IsDetailsPanelEditingClassDefaults() const override;
+	UE_API bool HasClassDefaults() const;
 	UE_API virtual void TryInvokingDetailsTab(bool bFlash = true) override;
 	virtual FName GetGraphExplorerWidgetID() override { return FRigVMEditorGraphExplorerTabSummoner::TabID(); }
 	UE_API virtual void RefreshInspector() override;
