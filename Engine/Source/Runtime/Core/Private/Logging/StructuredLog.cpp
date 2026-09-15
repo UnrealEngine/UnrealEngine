@@ -50,8 +50,6 @@
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
 
 void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* Message);
-void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);
-void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const ANSICHAR* DescriptionFormat, va_list DescriptionArgs);
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs);
 
 namespace UE::Logging::Private
@@ -1678,10 +1676,9 @@ static FLogTemplate* GetStaticBasicLogTemplate()
 
 // Serializing the log to compact binary happens in its own function because that allows stack
 // space for the writer to be returned before calling into the output devices.
-template <UE::CCharType FormatCharType>
-FORCENOINLINE static FCbObject SerializeBasicLogMessage(const FormatCharType* Format, va_list Args)
+FORCENOINLINE static FCbObject SerializeBasicLogMessage(const UTF8CHAR* Format, va_list Args)
 {
-	TStringBuilderWithBuffer<FormatCharType, 512> Message;
+	TUtf8StringBuilder<512> Message;
 	Message.AppendV(Format, Args);
 
 	TCbWriter<512> Writer;
@@ -1718,9 +1715,8 @@ FORCENOINLINE static FCbObject SerializeBasicLogMessage(const FormatCharType* Fo
 	return Writer.Save().AsObject();
 }
 
-template <UE::CCharType FormatCharType>
 AUTORTFM_OPEN
-static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, va_list Args)
+static void BasicLogV(FStaticBasicLogRecordParam Log, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, va_list Args)
 {
 #if !NO_LOGGING
 	FCbObject Fields = SerializeBasicLogMessage(Log.Format, Args);
@@ -1740,8 +1736,8 @@ static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLog
 #endif
 }
 
-template <ELogVerbosity::Type Verbosity, UE::CCharType FormatCharType>
-FORCENOINLINE void BasicLog(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase* Category, ...)
+template <ELogVerbosity::Type Verbosity>
+FORCENOINLINE void BasicLog(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...)
 {
 #if !NO_LOGGING
 	va_list Args;
@@ -1751,55 +1747,29 @@ FORCENOINLINE void BasicLog(TStaticBasicLogRecordParam<FormatCharType> Log, cons
 #endif
 }
 
-template CORE_API void BasicLog<ELogVerbosity::Error>(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Warning>(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Display>(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Log>(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Verbose>(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::VeryVerbose>(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::SetColor>(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Error      >(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Warning    >(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Display    >(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Log        >(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Verbose    >(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::VeryVerbose>(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::SetColor   >(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
 
-template CORE_API void BasicLog<ELogVerbosity::Error>(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Warning>(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Display>(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Log>(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Verbose>(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::VeryVerbose>(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::SetColor>(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
-
-template CORE_API void BasicLog<ELogVerbosity::Error>(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Warning>(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Display>(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Log>(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::Verbose>(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::VeryVerbose>(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicLog<ELogVerbosity::SetColor>(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
-
-template <UE::CCharType FormatCharType>
 AUTORTFM_OPEN
-static void BasicFatalLogV(TStaticBasicLogRecordParam<FormatCharType> Log, void* ProgramCounter, va_list Args)
+static void BasicFatalLogV(FStaticBasicLogRecordParam Log, void* ProgramCounter, va_list Args)
 {
-#if !NO_LOGGING
 	StaticFailDebugV(TEXT("Fatal error:"), Log.File, Log.Line, ProgramCounter, Log.Format, Args);
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	FDebug::ProcessFatalError(ProgramCounter);
-#endif
 }
 
-template <UE::CCharType FormatCharType>
-FORCENOINLINE void BasicFatalLog(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase* Category, ...)
+FORCENOINLINE void BasicFatalLog(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...)
 {
-#if !NO_LOGGING
 	va_list Args;
 	va_start(Args, Category);
 	BasicFatalLogV(Log, PLATFORM_RETURN_ADDRESS(), Args);
 	va_end(Args);
-#endif
 }
-
-template CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, ...);
-template CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
 
 void DynamicBasicLogV(
 	const ANSICHAR* const File,

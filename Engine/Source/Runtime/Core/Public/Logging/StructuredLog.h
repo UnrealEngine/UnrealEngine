@@ -491,10 +491,6 @@ template <typename LogType, typename... FieldArgTypes>
 	}
 }
 
-#if NO_LOGGING
-UE_API extern FLogCategory<ELogVerbosity::Fatal, ELogVerbosity::Fatal> LogFatal;
-#endif
-
 struct FLogContext
 {
 	template <typename ValueType>
@@ -519,12 +515,6 @@ struct FLogContext
 };
 
 } // UE::Logging::Private
-
-#if !NO_LOGGING
-#define UE_PRIVATE_LOG_CATEGORY(CategoryName) CategoryName
-#else
-#define UE_PRIVATE_LOG_CATEGORY(CategoryName) ::UE::Logging::Private::LogFatal
-#endif
 
 #define UE_PRIVATE_LOGFMT(Condition, CategoryName, Verbosity, Format, ...) \
 	do \
@@ -557,14 +547,14 @@ struct FLogContext
 	{ \
 		Condition \
 		{ \
-			::UE::Logging::Private::FatalLogWithFields(UE_PRIVATE_LOG_CATEGORY(CategoryName), LOG_Static, ##__VA_ARGS__); \
+			::UE::Logging::Private::FatalLogWithFields(UE_PRIVATE_LOG_CATEGORY(CategoryName), Log, ##__VA_ARGS__); \
 		} \
 	} \
 	else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(UE_PRIVATE_LOG_CATEGORY(CategoryName))) \
 	{ \
 		Condition \
 		{ \
-			::UE::Logging::Private::LogWithFields(UE_PRIVATE_LOG_CATEGORY(CategoryName), LOG_Static, ##__VA_ARGS__); \
+			::UE::Logging::Private::LogWithFields(UE_PRIVATE_LOG_CATEGORY(CategoryName), Log, ##__VA_ARGS__); \
 		} \
 	}
 

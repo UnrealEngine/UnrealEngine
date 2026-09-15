@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Concepts/CharType.h"
 #include "Concepts/CompatibleCharType.h"
 #include "Concepts/DerivedFrom.h"
 #include "Concepts/StrictlyDerivedFrom.h"
@@ -13,36 +12,34 @@
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "Logging/LogTrace.h"
 #include "Logging/LogVerbosity.h"
-#include "Misc/AssertionMacros.h"
 #include "Misc/Build.h"
-#include "Misc/VarArgs.h"
 #include "String/FormatStringSan.h"
-#include "Templates/EnableIf.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
-#include "Templates/IsValidVariadicFunctionArg.h"
-#include "Traits/ElementType.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
 
+#include <atomic>
+#include <stdarg.h>
 #include <type_traits>
 
 #ifndef UE_LOG_INCLUDE_SOURCE_LOCATION
-#define UE_LOG_INCLUDE_SOURCE_LOCATION 1
+	#define UE_LOG_INCLUDE_SOURCE_LOCATION 1
 #endif
 
 #if UE_LOG_INCLUDE_SOURCE_LOCATION || LOGTRACE_ENABLED
-#define UE_PRIVATE_LOG_USE_STATIC_RECORD 1
+	#define UE_PRIVATE_LOG_USE_STATIC_RECORD 1
 #else
-#define UE_PRIVATE_LOG_USE_STATIC_RECORD 0
+	#define UE_PRIVATE_LOG_USE_STATIC_RECORD 0
 #endif
 
 // Define NO_LOGGING to strip out all writing to log files, OutputDebugString(), etc.
 
-#ifndef COMPILED_IN_MINIMUM_VERBOSITY
+#if NO_LOGGING
+	#undef COMPILED_IN_MINIMUM_VERBOSITY
+	#define COMPILED_IN_MINIMUM_VERBOSITY Fatal
+#elif !defined(COMPILED_IN_MINIMUM_VERBOSITY)
 	#define COMPILED_IN_MINIMUM_VERBOSITY VeryVerbose
-#else
-	#if !IS_MONOLITHIC
-		#error COMPILED_IN_MINIMUM_VERBOSITY can only be defined in monolithic builds.
-	#endif
+#elif !IS_MONOLITHIC
+	#error COMPILED_IN_MINIMUM_VERBOSITY can only be defined in monolithic builds.
 #endif
 
 #define UE_LOG_EXPAND_IS_FATAL(Verbosity, ActiveBlock, InactiveBlock) UE_JOIN(UE_LOG_EXPAND_IS_FATAL_, Verbosity)(ActiveBlock, InactiveBlock)
@@ -67,10 +64,13 @@ namespace UE::Logging::Private
 {
 
 /** Data about a static basic log that is constant for every occurrence. */
-template <UE::CCharType FormatCharType>
-struct TStaticBasicLogRecord
+struct FStaticBasicLogRecord
 {
-	const FormatCharType* const Format = nullptr;
+	union
+	{
+		const void* const VoidFormat = nullptr;
+		const UTF8CHAR* const Format;
+	};
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* const File = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const int32 Line = 0;
 #if LOGTRACE_ENABLED
@@ -80,24 +80,21 @@ struct TStaticBasicLogRecord
 #if !UE_PRIVATE_LOG_USE_STATIC_RECORD
 	// Delete the address-of operator because it is unsafe to pass pointers to records
 	// when they do not have static storage duration.
-	TStaticBasicLogRecord* operator&() const = delete;
+	FStaticBasicLogRecord* operator&() const = delete;
 #endif
 };
 
-// Pass TStaticBasicLogRecord by value when the record is not static, because in that
+// Pass FStaticBasicLogRecord by value when the record is not static, because in that
 // configuration it is simply a wrapper for the format string pointer.
 #if UE_PRIVATE_LOG_USE_STATIC_RECORD
-template <UE::CCharType FormatCharType>
-using TStaticBasicLogRecordParam = const TStaticBasicLogRecord<FormatCharType>&;
+using FStaticBasicLogRecordParam = const FStaticBasicLogRecord&;
 #else
-template <UE::CCharType FormatCharType>
-using TStaticBasicLogRecordParam = TStaticBasicLogRecord<FormatCharType>;
+using FStaticBasicLogRecordParam = FStaticBasicLogRecord;
 #endif
 
-template <ELogVerbosity::Type Verbosity, UE::CCharType FormatCharType>
-CORE_API void BasicLog(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase* Category, ...);
-template <UE::CCharType FormatCharType>
-CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase* Category, ...);
+template <ELogVerbosity::Type Verbosity>
+CORE_API void BasicLog(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+CORE_API void BasicFatalLog(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
 
 CORE_API void DynamicBasicLog(const ANSICHAR* File, int32 Line, const FLogCategoryBase* Category, const FLogCategoryName& CategoryName, ELogVerbosity::Type Verbosity, void* ProgramCounter, const UTF8CHAR* Format, ...);
 AUTORTFM_OPEN CORE_API void DynamicBasicLogV(const ANSICHAR* File, int32 Line, const FLogCategoryBase* Category, const FLogCategoryName& CategoryName, ELogVerbosity::Type Verbosity, void* ProgramCounter, const UTF8CHAR* Format, va_list Args);
@@ -150,6 +147,10 @@ UE_REWRITE bool IsLogActive(const CategoryType& Category)
 	}
 }
 
+#if NO_LOGGING
+CORE_API extern FLogCategory<ELogVerbosity::Fatal, ELogVerbosity::Fatal> LogFatal;
+#endif
+
 } // UE::Logging::Private
 
 namespace UE::Logging
@@ -199,253 +200,174 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 
 } // UE::Logging
 
-#if NO_LOGGING
+/**
+ * A macro that logs a formatted message if the log category is active at the requested verbosity level.
+ *
+ * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
+ * @param Verbosity      Verbosity level of this message. See ELogVerbosity.
+ * @param Format         Format string literal in the style of printf. Specify as "..." or UTF8TEXT("...")
+ */
+#define UE_LOGF(CategoryName, Verbosity, Format, ...) \
+{ \
+	static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
+	UE_PRIVATE_LOG(UE_EMPTY, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
+}
 
-	// Logging of only fatal errors.
-	#define UE_LOGF(CategoryName, Verbosity, Format, ...) \
+/**
+ * A macro that conditionally logs a formatted message if the log category is active at the requested verbosity level.
+ *
+ * @note The condition is not evaluated unless the log category is active at the requested verbosity level.
+ *
+ * @param Condition      Condition that must evaluate to true in order for the message to be logged.
+ * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
+ * @param Verbosity      Verbosity level of this message. See ELogVerbosity.
+ * @param Format         Format string literal in the style of printf. Specify as "..." or UTF8TEXT("...")
+ */
+#define UE_CLOGF(Condition, CategoryName, Verbosity, Format, ...) \
+{ \
+	static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
+	UE_PRIVATE_LOG(if (Condition), CategoryName, Verbosity, Format, ##__VA_ARGS__) \
+}
+
+/**
+ * A macro that logs a formatted message if the log category is active at the requested verbosity level.
+ *
+ * Use this in place of UE_LOGF when the log category is only available by reference.
+ *
+ * @param CategoryRef    Reference to the log category to log to.
+ * @param Verbosity      Verbosity level of this message. See ELogVerbosity.
+ * @param Format         Format string literal in the style of printf. Specify as "..." or UTF8TEXT("...")
+ */
+#define UE_LOGF_REF(CategoryRef, Verbosity, Format, ...) \
+{ \
+	static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
+	UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
+	if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(UE_PRIVATE_LOG_CATEGORY(CategoryRef))>>) \
 	{ \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
+		if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
 		{ \
-			LowLevelFatalError(Format, ##__VA_ARGS__); \
+			::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, UE_PRIVATE_LOG_CATEGORY(CategoryRef), ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
 			CA_ASSUME(false); \
 		} \
-	}
-
-	// Conditional logging of only fatal errors.
-	#define UE_CLOGF(Condition, CategoryName, Verbosity, Format, ...) \
-	{ \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
+		else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(UE_PRIVATE_LOG_CATEGORY(CategoryRef))) \
 		{ \
-			if (Condition) \
+			::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, UE_PRIVATE_LOG_CATEGORY(CategoryRef), ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
+		} \
+	} \
+}
+
+/** Private macro used to implement the public log macros. DO NOT CALL DIRECTLY! */
+#define UE_PRIVATE_LOG(Condition, Category, Verbosity, Format, ...) \
+{ \
+	UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
+	if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, decltype(UE_PRIVATE_LOG_CATEGORY(Category))>) \
+	{ \
+		UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static const constinit, constexpr) ::UE::Logging::Private::FStaticBasicLogRecord \
+			LOG_Static({Format} UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION UE_PRIVATE_LOG_RECORD_TRACE_ID); \
+		if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
+		{ \
+			Condition \
 			{ \
-				LowLevelFatalError(Format, ##__VA_ARGS__); \
+				::UE::Logging::Private::BasicFatalLog(LOG_Static, &UE_PRIVATE_LOG_CATEGORY(Category), ##__VA_ARGS__); \
 				CA_ASSUME(false); \
 			} \
 		} \
-	}
-
-	// Logging of only fatal errors.
-	#define UE_LOGF_REF(CategoryRef, Verbosity, Format, ...) \
-	{ \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
+		else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(UE_PRIVATE_LOG_CATEGORY(Category))) \
 		{ \
-			LowLevelFatalError(Format, ##__VA_ARGS__); \
-			CA_ASSUME(false); \
-		} \
-	}
-
-	// DO NOT USE. Use UE_LOGF because this will be deprecated in 6.0.
-	#define UE_LOG(CategoryName, Verbosity, Format, ...) \
-	{ \
-		::UE::Logging::Private::DeprecatedLog(); \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
-		{ \
-			LowLevelFatalError(Format, ##__VA_ARGS__); \
-			CA_ASSUME(false); \
-		} \
-	}
-
-	// DO NOT USE. Use UE_CLOGF because this will be deprecated in 6.0.
-	#define UE_CLOG(Condition, CategoryName, Verbosity, Format, ...) \
-	{ \
-		::UE::Logging::Private::DeprecatedCLog(); \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
-		{ \
-			if (Condition) \
+			Condition \
 			{ \
-				LowLevelFatalError(Format, ##__VA_ARGS__); \
-				CA_ASSUME(false); \
+				::UE::Logging::Private::BasicLog<::ELogVerbosity::Verbosity>(LOG_Static, &UE_PRIVATE_LOG_CATEGORY(Category), ##__VA_ARGS__); \
 			} \
 		} \
-	}
+	} \
+}
 
-	// DO NOT USE. Use UE_LOGF_REF because this will be deprecated in 6.0.
-	#define UE_LOG_REF(CategoryRef, Verbosity, Format, ...) \
+/**
+ * A predicate that returns true if the log category is active at the requested verbosity level.
+ *
+ * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
+ * @param Verbosity      Verbosity level to test against. See ELogVerbosity.
+ */
+#define UE_LOG_ACTIVE(CategoryName, Verbosity) ::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(UE_PRIVATE_LOG_CATEGORY(CategoryName))
+
+/**
+ * A macro that executes code within a scope if the log category is active at the requested verbosity level.
+ *
+ * Within the scope of the execution, the default category and verbosity is set up for the low level logging functions.
+ *
+ * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
+ * @param Verbosity      Verbosity level to test against. See ELogVerbosity.
+ * @param ExecuteIfUnsuppressed   Code to execute if the category is active at the requested verbosity level.
+ */
+#define UE_SUPPRESS(CategoryName, Verbosity, ExecuteIfUnsuppressed) \
+{ \
+	if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(UE_PRIVATE_LOG_CATEGORY(CategoryName))>>) \
 	{ \
-		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
+		if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(UE_PRIVATE_LOG_CATEGORY(CategoryName))) \
 		{ \
-			LowLevelFatalError(Format, ##__VA_ARGS__); \
-			CA_ASSUME(false); \
+			::FScopedCategoryAndVerbosityOverride TEMP__##CategoryName(UE_PRIVATE_LOG_CATEGORY(CategoryName).GetCategoryName(), ::ELogVerbosity::Type(::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask)); \
+			ExecuteIfUnsuppressed; \
+			UE_PRIVATE_LOG_CATEGORY(CategoryName).PostTrigger(::ELogVerbosity::Verbosity); \
 		} \
-	}
+	} \
+}
 
-	#define UE_LOG_CLINKAGE(CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_LOG_CLINKAGE has been deprecated, please use UE_LOGF instead.") \
-		UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__)
-
-	#define UE_LOG_ACTIVE(...)				0
-	#define UE_LOG_ANY_ACTIVE(...)			0
-	#define UE_SUPPRESS(...) {}
-	#define UE_GET_LOG_VERBOSITY(...)		(::ELogVerbosity::NoLogging)
-	#define UE_SET_LOG_VERBOSITY(...)
-
+#if !NO_LOGGING
+	#define UE_GET_LOG_VERBOSITY(CategoryName)            CategoryName.GetVerbosity()
+	#define UE_SET_LOG_VERBOSITY(CategoryName, Verbosity) CategoryName.SetVerbosity(::ELogVerbosity::Verbosity);
 #else
+	#define UE_GET_LOG_VERBOSITY(...) (::ELogVerbosity::NoLogging)
+	#define UE_SET_LOG_VERBOSITY(...)
+#endif
 
-	/** 
-	 * A predicate that returns true if the log category is active (logging) at the requested verbosity level.
-	 *
-	 * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
-	 * @param Verbosity      Verbosity level to test against. See ELogVerbosity.
-	 */
-	#define UE_LOG_ACTIVE(CategoryName, Verbosity) ::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(CategoryName)
-
-	#define UE_GET_LOG_VERBOSITY(CategoryName) \
-		CategoryName.GetVerbosity()
-
-	#define UE_SET_LOG_VERBOSITY(CategoryName, Verbosity) \
-		CategoryName.SetVerbosity(::ELogVerbosity::Verbosity);
-
-	/**
-	 * A macro that logs a formatted message if the log category is active at the requested verbosity level.
-	 *
-	 * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
-	 * @param Verbosity      Verbosity level of this message. See ELogVerbosity.
-	 * @param Format         Format string literal in the style of printf. Specify as "..." or UTF8TEXT("...")
-	 */
-	#define UE_LOGF(CategoryName, Verbosity, Format, ...) \
-	{ \
-		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
-		UE_PRIVATE_LOG(UE_EMPTY, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
-	}
-
-	/**
-	 * A macro that conditionally logs a formatted message if the log category is active at the requested verbosity level.
-	 *
-	 * @note The condition is not evaluated unless the log category is active at the requested verbosity level.
-	 *
-	 * @param Condition      Condition that must evaluate to true in order for the message to be logged.
-	 * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
-	 * @param Verbosity      Verbosity level of this message. See ELogVerbosity.
-	 * @param Format         Format string literal in the style of printf. Specify as "..." or UTF8TEXT("...")
-	 */
-	#define UE_CLOGF(Condition, CategoryName, Verbosity, Format, ...) \
-	{ \
-		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
-		UE_PRIVATE_LOG(if (Condition), CategoryName, Verbosity, Format, ##__VA_ARGS__) \
-	}
-
-	/**
-	 * A macro that logs a formatted message if the log category is active at the requested verbosity level.
-	 *
-	 * Use this in place of UE_LOGF when the log category is only available by reference.
-	 *
-	 * @param CategoryRef    Reference to the log category to log to.
-	 * @param Verbosity      Verbosity level of this message. See ELogVerbosity.
-	 * @param Format         Format string literal in the style of printf. Specify as "..." or UTF8TEXT("...")
-	 */
-	#define UE_LOGF_REF(CategoryRef, Verbosity, Format, ...) \
-	{ \
-		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
-		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(CategoryRef)>>) \
-		{ \
-			if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
-			{ \
-				::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
-				CA_ASSUME(false); \
-			} \
-			else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(CategoryRef)) \
-			{ \
-				::UE::Logging::DynamicLog(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef, ::ELogVerbosity::Verbosity, /*ProgramCounter*/ nullptr, Format, ##__VA_ARGS__); \
-			} \
-		} \
-	}
-
-	/** Private macro used to implement the public log macros. DO NOT CALL DIRECTLY! */
-	#define UE_PRIVATE_LOG(Condition, Category, Verbosity, Format, ...) \
-	{ \
-		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, decltype(Category)>) \
-		{ \
-			UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static const constinit, constexpr) ::UE::Logging::Private::TStaticBasicLogRecord<TElementType_T<decltype(Format)>> \
-				LOG_Static(Format UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION); \
-			if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
-			{ \
-				Condition \
-				{ \
-					::UE::Logging::Private::BasicFatalLog(LOG_Static, &Category, ##__VA_ARGS__); \
-					CA_ASSUME(false); \
-				} \
-			} \
-			else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(Category)) \
-			{ \
-				Condition \
-				{ \
-					::UE::Logging::Private::BasicLog<::ELogVerbosity::Verbosity>(LOG_Static, &Category, ##__VA_ARGS__); \
-				} \
-			} \
-		} \
-	}
-
-	/** 
-	 * A macro that executes code within a scope if the log category is active at the requested verbosity level.
-	 *
-	 * Within the scope of the execution, the default category and verbosity is set up for the low level logging functions.
-	 *
-	 * @param CategoryName   Name of the log category as provided to DEFINE_LOG_CATEGORY.
-	 * @param Verbosity      Verbosity level to test against. See ELogVerbosity.
-	 * @param ExecuteIfUnsuppressed   Code to execute if the category is active at the requested verbosity level.
-	 */
-	#define UE_SUPPRESS(CategoryName, Verbosity, ExecuteIfUnsuppressed) \
-	{ \
-		if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(CategoryName)>>) \
-		{ \
-			if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(CategoryName)) \
-			{ \
-				::FScopedCategoryAndVerbosityOverride TEMP__##CategoryName(CategoryName.GetCategoryName(), ::ELogVerbosity::Type(::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask)); \
-				ExecuteIfUnsuppressed; \
-				CategoryName.PostTrigger(::ELogVerbosity::Verbosity); \
-			} \
-		} \
-	}
-
-	/** DO NOT USE. Use UE_LOGF because this will be deprecated in 6.0. */
-	#define UE_LOG(CategoryName, Verbosity, Format, ...) \
-	{ \
-		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
-		::UE::Logging::Private::DeprecatedLog(); \
-		UE_PRIVATE_LOG(UE_EMPTY, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
-	}
-
-	/** DO NOT USE. Use UE_CLOGF because this will be deprecated in 6.0. */
-	#define UE_CLOG(Condition, CategoryName, Verbosity, Format, ...) \
-	{ \
-		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
-		::UE::Logging::Private::DeprecatedCLog(); \
-		UE_PRIVATE_LOG(if (Condition), CategoryName, Verbosity, Format, ##__VA_ARGS__) \
-	}
-
-	/** DO NOT USE. Use UE_LOGF_REF because this will be deprecated in 6.0. */
-	#define UE_LOG_REF(CategoryRef, Verbosity, Format, ...) \
-	{ \
-		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
-		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, std::remove_reference_t<decltype(CategoryRef)>>) \
-		{ \
-			if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
-			{ \
-				::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
-				CA_ASSUME(false); \
-			} \
-			else if (::UE::Logging::Private::IsLogActive<::ELogVerbosity::Verbosity>(CategoryRef)) \
-			{ \
-				::FMsg::Logf(UE_PRIVATE_LOG_REF_SOURCE_LOCATION, CategoryRef.GetCategoryName(), ::ELogVerbosity::Verbosity, Format, ##__VA_ARGS__); \
-			} \
-		} \
-	}
-
-	#define UE_LOG_CLINKAGE(CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_LOG_CLINKAGE has been deprecated, please use UE_LOGF instead.") \
-		UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__)
-
-#endif // NO_LOGGING
+#if !NO_LOGGING
+	#define UE_PRIVATE_LOG_CATEGORY(CategoryName) CategoryName
+#else
+	#define UE_PRIVATE_LOG_CATEGORY(CategoryName) ::UE::Logging::Private::LogFatal
+#endif
 
 #if UE_LOG_INCLUDE_SOURCE_LOCATION
-#define UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(Prefix, Else) Prefix __builtin_FILE(), __builtin_LINE()
+	#define UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(Prefix, Else) Prefix __builtin_FILE(), __builtin_LINE()
 #else
-#define UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(Prefix, Else) Else
+	#define UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(Prefix, Else) Else
 #endif
 
 #define UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(UE_COMMA, UE_EMPTY)
 #define UE_PRIVATE_LOG_REF_SOURCE_LOCATION UE_PRIVATE_LOG_SOURCE_LOCATION_PREFIX_OR(, UE_COMMA_SEPARATED(nullptr, 0))
+
+#if LOGTRACE_ENABLED
+	#define UE_PRIVATE_LOG_RECORD_TRACE_ID , 0
+#else
+	#define UE_PRIVATE_LOG_RECORD_TRACE_ID
+#endif
+
+// Deprecated API
+
+#define UE_LOG(CategoryName, Verbosity, Format, ...) \
+{ \
+	static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
+	::UE::Logging::Private::DeprecatedLog(); \
+	UE_LOGF(CategoryName, Verbosity, "%ls", *FString::Printf(Format, ##__VA_ARGS__)); \
+}
+
+#define UE_CLOG(Condition, CategoryName, Verbosity, Format, ...) \
+{ \
+	static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
+	::UE::Logging::Private::DeprecatedCLog(); \
+	UE_CLOGF(Condition, CategoryName, Verbosity, "%ls", *FString::Printf(Format, ##__VA_ARGS__)); \
+}
+
+#define UE_LOG_REF(CategoryRef, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "Use UE_LOGF_REF in place of UE_LOG_REF. Change %s to %ls, %hs to %s, %S to %s.") \
+{ \
+	static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
+	UE_LOGF_REF(CategoryRef, Verbosity, "%ls", *FString::Printf(Format, ##__VA_ARGS__)); \
+}
+
+#define UE_LOG_CLINKAGE(CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "Use UE_LOGF in place of UE_LOG_CLINKAGE. Change %s to %ls, %hs to %s, %S to %s.") \
+{ \
+	static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
+	UE_LOGF(CategoryName, Verbosity, "%ls", *FString::Printf(Format, ##__VA_ARGS__)); \
+}
 
 struct FMsg
 {
@@ -466,4 +388,9 @@ struct FMsg
 #define UE_PRIVATE_ALLOW_DEFINE_MATH_ENSURES
 #include "Math/UnrealMathEnsures.inl"
 #undef UE_PRIVATE_ALLOW_DEFINE_MATH_ENSURES
+#include "Misc/AssertionMacros.h"
+#include "Misc/VarArgs.h"
+#include "Templates/EnableIf.h"
+#include "Templates/IsValidVariadicFunctionArg.h"
+#include "Traits/ElementType.h"
 #endif

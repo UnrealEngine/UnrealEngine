@@ -371,16 +371,6 @@ FORCENOINLINE void VARARGS StaticFailDebug(const TCHAR* Error, const ANSICHAR* F
 	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, Message, /*DescriptionFormat*/ (const UTF8CHAR*)nullptr, DescriptionArgs);
 }
 
-FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs)
-{
-	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ (const UTF8CHAR*)nullptr, DescriptionFormat, DescriptionArgs);
-}
-
-FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const ANSICHAR* DescriptionFormat, va_list DescriptionArgs)
-{
-	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ (const UTF8CHAR*)nullptr, DescriptionFormat, DescriptionArgs);
-}
-
 FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs)
 {
 	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ (const UTF8CHAR*)nullptr, DescriptionFormat, DescriptionArgs);
