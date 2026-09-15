@@ -2478,6 +2478,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 			{
 				if (PhysicsObject == nullptr || PhysicsObject != *AsyncInput->PhysicsObject)
 				{
+					UnregisterDataHistoryFromRewindData();
 					PhysicsObject = *AsyncInput->PhysicsObject;
 					RegisterDataHistoryInRewindData();
 				}
@@ -2717,7 +2718,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 	}
 
 	// Helper function to get the LocalFrame for an action, if an action does not have a ServerFrame set that means it should be applied ASAP, i.e. use current LocalFrame.
-	auto GetActionLocalFrameHelper = [&](const FNetworkPhysicsActionPayload& Action, const bool bWasReceivedFromReplication, const int32 CurrentLocalFrame, const int32 TickOffset) -> int32
+	auto GetActionLocalFrameHelper = [](const FNetworkPhysicsActionPayload& Action, const bool bWasReceivedFromReplication, const int32 CurrentLocalFrame, const int32 TickOffset, const int32 LastAppliedActionLocalFrame) -> int32
 		{
 			int32 ActionLocalFrame = Action.ServerFrame != INDEX_NONE ? (Action.ServerFrame - TickOffset) : CurrentLocalFrame;
 
@@ -2740,7 +2741,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 
 	// Action Properties
 	const FNetworkPhysicsActionPayload& NewAction = FActionHistory::GetRef(NewActionInstance);
-	const int32 ActionLocalFrame = GetActionLocalFrameHelper(NewAction, bWasReceivedFromReplication, CurrentLocalFrame, TickOffset);
+	const int32 ActionLocalFrame = GetActionLocalFrameHelper(NewAction, bWasReceivedFromReplication, CurrentLocalFrame, TickOffset, LastAppliedActionLocalFrame);
 	const EActionAuthorStyle AuthorStyle = NewAction.GetAuthorStyle();
 	const bool bIsProposedStyle = AuthorStyle == EActionAuthorStyle::Proposed || AuthorStyle == EActionAuthorStyle::ProposedAutonomousOnly;
 	const bool bIsAutonomousOnlyStyle = AuthorStyle == EActionAuthorStyle::PredictedAutonomousOnly || AuthorStyle == EActionAuthorStyle::ProposedAutonomousOnly;
@@ -3020,6 +3021,8 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 
 void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 {
+	LastAppliedActionLocalFrame = LocalFrame;
+
 	if (!ActionHandler_Internal || !GetRigidSolver() || !GetEvolution())
 	{
 		return;
@@ -3031,9 +3034,6 @@ void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 	}
 
 	const bool bIsResim = GetEvolution()->IsResimming();
-
-	// From this point onward, any new enqueued local action should land on the next frame.
-	LastAppliedActionLocalFrame = LocalFrame;
 
 	// Apply authoritative confirmed actions for this exact local frame.
 	FActionHistoryFrameData* ConfirmedFrameData = ConfirmedActions.FindFrameData(LocalFrame);
@@ -4460,7 +4460,19 @@ namespace UE::NetworkPhysicsUtils
 			return 0u;
 		}
 
-		// If object is replicated, use Iris NetRepHandle
+		// If object has a network stable name, use that
+		if (OwnerObject->IsNameStableForNetworking())
+		{
+			const UObject* PackageOuter = OwnerObject->GetOutermost();
+			const FString StablePath = OwnerObject->GetPathName(PackageOuter);
+
+			if (!StablePath.IsEmpty())
+			{
+				return FCrc::StrCrc32(*StablePath);
+			}
+		}
+
+		// Else if object is replicated, use FNetRefHandle
 		if (const UWorld* World = OwnerObject->GetWorld())
 		{
 			if (UEngineReplicationBridge* ReplicationBridge = UE::Net::FReplicationSystemUtil::GetEngineReplicationBridge(World))
@@ -4472,18 +4484,6 @@ namespace UE::NetworkPhysicsUtils
 				{
 					return UE::Net::GetTypeHash(NetRefHandle);
 				}
-			}
-		}
-
-		// If object has a network stable name, that that
-		if (OwnerObject->IsNameStableForNetworking())
-		{
-			const UObject* PackageOuter = OwnerObject->GetOutermost();
-			const FString StablePath = OwnerObject->GetPathName(PackageOuter);
-
-			if (!StablePath.IsEmpty())
-			{
-				return FCrc::StrCrc32(*StablePath);
 			}
 		}
 

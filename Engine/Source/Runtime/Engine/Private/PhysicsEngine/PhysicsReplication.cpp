@@ -2127,10 +2127,13 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 	
 	if (Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver))
 	{
-		// Request a resimulation for particles while inside the transition ZoneResim
-		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		Chaos::FPBDRigidParticleHandle* RigidParticle = Interface.GetRigidParticle(PhysicsObjectHandle);
-		RewindData->RequestResimulation(LocalFrame, RigidParticle);
+		if (LocalFrame > RewindData->GetBlockedResimFrame())
+		{
+			// Request a resimulation for particles while inside the transition ZoneResim
+			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			Chaos::FPBDRigidParticleHandle* RigidParticle = Interface.GetRigidParticle(PhysicsObjectHandle);
+			RewindData->RequestResimulation(LocalFrame, RigidParticle);
+		}
 	}
 
 	if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
