@@ -18,10 +18,10 @@ services:
     networks:
     - network_minio
   minio:
-    image: "minio/minio"
+    image: "docker.io/pgsty/silo"
     #logging:
     #  driver: none
-    command: "minio server /data"
+    command: "server /data"
     environment:
     - "MINIO_ACCESS_KEY=FSYPTVCPKC2IV5D1U8RE"
     - "MINIO_SECRET_KEY=WaUf4Zq+J6YMlvbCVvTRkQJIPc7DvZwTm5UP0tPJ"

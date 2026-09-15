@@ -1,11 +1,11 @@
 version: '3'
 services:
   minio:
-    image: "minio/minio"
+    image: "docker.io/pgsty/silo"
     # Use to disable logging which can be spammy but also useful
     # logging:
     #  driver: none
-    command: "minio server /data --console-address :9001"
+    command: "server /data --console-address :9001"
     environment:
     - "MINIO_ACCESS_KEY=FSYPTVCPKC2IV5D1U8RE"
     - "MINIO_SECRET_KEY=WaUf4Zq+J6YMlvbCVvTRkQJIPc7DvZwTm5UP0tPJ"
