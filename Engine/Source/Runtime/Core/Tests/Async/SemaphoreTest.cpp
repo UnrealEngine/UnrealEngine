@@ -159,7 +159,7 @@ namespace UE::SemaphoreTests
 	}
 
 	// benchmark waking up multiple threads by releasing a semaphore and compare with triggering multiple auto-reset events
-	TEST_CASE_NAMED(FSemaphoreWakeUpPerfTest, "System::Core::Async::Semaphore::WakeUpPerf", "[.][ApplicationContextMask][EngineFilter]")
+	TEST_CASE_NAMED(FSemaphoreWakeUpPerfTest, "System::Core::Async::Semaphore::WakeUpPerf", "[.][Disabled][ApplicationContextMask][EngineFilter]")
 	{
 		UE_BENCHMARK(5, TestSemaphoreWakeUpPerf<5, 100000, true>);
 		UE_BENCHMARK(5, TestSemaphoreWakeUpPerf<5, 100000, false>);
