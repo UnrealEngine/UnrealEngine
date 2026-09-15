@@ -1669,6 +1669,34 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								bEncounteredGraphError = true;
 							}
 						}
+
+						// The nodes inside a referenced function are compiled into this VM, but this loop only
+						// walks this asset's own graphs - VisitedGraphs descends into collapse nodes, not into
+						// referenced functions - so the per node execute context check further below never sees
+						// them. The reference is where they have to be checked, and its compilation data names
+						// exactly the functions its byte code will call. Without this a function carrying nodes
+						// authored against another execute context compiles clean and asserts the moment the VM
+						// runs one of them, since it hands them this VM's context to reinterpret as their own.
+						for (const FName& CompiledFunctionName : CompiledData->CompilationData->FunctionNames)
+						{
+							const FRigVMFunction* CompiledFunction = Registry.FindFunction(*CompiledFunctionName.ToString());
+							if (CompiledFunction == nullptr)
+							{
+								continue;
+							}
+
+							if (!CompiledFunction->SupportsExecuteContextStruct(Settings.GetExecuteContextStruct()))
+							{
+								static constexpr TCHAR IncompatibleExecuteContextFormat[] =
+									TEXT("Function referenced in @@ contains '%s', whose ExecuteContext '%s' is not compatible with '%s' provided by the compiler settings.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, FString::Printf(
+									IncompatibleExecuteContextFormat,
+									*CompiledFunction->GetName(),
+									*CompiledFunction->GetExecuteContextStruct()->GetStructCPPName(),
+									*Settings.GetExecuteContextStruct()->GetStructCPPName()));
+								bEncounteredGraphError = true;
+							}
+						}
 					}
 					else
 					{
