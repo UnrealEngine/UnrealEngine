@@ -150,7 +150,7 @@ namespace UE::ControlRig::Promises::Private
 		const FRigPromise* FoundPromise = nullptr;
 
 		for (const TArray<FRigPromise>* const FiledPromises :
-			{ &InPromiseStore.TenablePromises, &InPromiseStore.UntenablePromises })
+			{ &InPromiseStore.GetTenablePromises(), &InPromiseStore.GetUntenablePromises() })
 		{
 			for (const FRigPromise& Promise : *FiledPromises)
 			{
@@ -251,7 +251,7 @@ namespace UE::ControlRig::Promises
 
 		const FRigPromise* PromisePtr = [PromiseKeyPtr, bConsiderUntenablePromises, this]() -> const FRigPromise*
 			{
-				const FRigPromise* TenablePromisePtr = PromiseStore.TenablePromises.FindByPredicate(
+				const FRigPromise* TenablePromisePtr = PromiseStore.GetTenablePromises().FindByPredicate(
 					[PromiseKeyPtr](const FRigPromise& Promise)
 					{
 						return Promise.Key == *PromiseKeyPtr;
@@ -266,7 +266,7 @@ namespace UE::ControlRig::Promises
 					return nullptr;
 				}
 
-				const FRigPromise* UntenablePromisePtr = PromiseStore.UntenablePromises.FindByPredicate(
+				const FRigPromise* UntenablePromisePtr = PromiseStore.GetUntenablePromises().FindByPredicate(
 					[PromiseKeyPtr](const FRigPromise& Promise)
 					{
 						return Promise.Key == *PromiseKeyPtr;

@@ -8,6 +8,10 @@
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "ControlRig.h"
 #include "ControlRigBlueprintGeneratedClass.h"
+#include "CoreGlobals.h"
+#include "Misc/EnumClassFlags.h"
+#include "Promises/RigPromiseStore.h"
+#include "Units/RigUnitContext.h"
 #include "Graph/ControlRigGraph.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "UObject/ObjectSaveContext.h"
@@ -1609,6 +1613,18 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 		FinalizeModuleDependenciesFirst(VisitedModules);
 
 		RecompileModularRig();
+	}
+
+	const bool bStoreWasInitialized = EnumHasAnyFlags(GetHierarchySettings().PromiseStore.GetFlags(), ERigPromiseStoreFlags::CRP_Initialized);
+
+	const bool bNeedsPromiseUpgrade = 
+		!IsRunningCookCommandlet() &&
+		!bStoreWasInitialized &&
+		UE::ControlRig::Promises::ArePromisesEnabled();
+
+	if (bNeedsPromiseUpgrade)
+	{
+		IControlRigEditorModule::Get().UpgradeAssetToStorePromises(*this);
 	}
 }
 

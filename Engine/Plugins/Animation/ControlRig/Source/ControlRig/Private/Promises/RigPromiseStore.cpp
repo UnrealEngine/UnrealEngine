@@ -17,7 +17,7 @@ namespace UE::ControlRig::Promises
 	}
 }
 
-bool FRigPromiseStore::operator==(const FRigPromiseStore& InOther) const
+bool FRigPromiseStore::ArePromisesEqual(const FRigPromiseStore& InOther) const
 {
 	const auto ArePromiseArraysIdentical = [](const TArray<FRigPromise>& FirstArray, const TArray<FRigPromise>& SecondArray)
 		{
@@ -42,4 +42,16 @@ bool FRigPromiseStore::operator==(const FRigPromiseStore& InOther) const
 	return
 		ArePromiseArraysIdentical(TenablePromises, InOther.TenablePromises) &&
 		ArePromiseArraysIdentical(UntenablePromises, InOther.UntenablePromises);
+}
+
+void FRigPromiseStore::SetPromises(
+	const TArray<FRigPromise>& InTenablePromises,
+	const TArray<FRigPromise>& InUntenablePromises)
+{
+	TenablePromises = InTenablePromises;
+	UntenablePromises = InUntenablePromises;
+
+#if WITH_EDITORONLY_DATA
+	EnumAddFlags(Flags, ERigPromiseStoreFlags::CRP_Initialized);
+#endif
 }
