@@ -4,6 +4,7 @@
 
 #include "Components/ModelComponent.h"
 #include "Components/ShapeComponent.h"
+#include "Editor.h" // GEditor
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "EditorViewportClient.h" // FViewportCursorLocation
 #include "GameFramework/Volume.h"
@@ -12,14 +13,41 @@
 #include "PrimitiveSceneProxy.h"
 #include "SceneView.h"
 #include "Settings/LevelEditorViewportSettings.h"
+#include "Subsystems/PlacementSubsystem.h"
 
 namespace ObjectPositioningLocals
 {
 	bool bCVarAllowNonPrimitiveComponentHits = true;
-	static FAutoConsoleVariableRef CVarAllowNonPrimitiveComponentHits(
+	FAutoConsoleVariableRef CVarAllowNonPrimitiveComponentHits(
 		TEXT("PlacementMode.AllowNonPrimitiveComponentHits"),
 		bCVarAllowNonPrimitiveComponentHits,
 		TEXT("When raycasting the world in placement mode, allow hits of physics objects that are not tied to a UPrimitiveComponent (to work with non-actor workflows)."));
+
+	bool bUseDepthAsDropFallback = true;
+	FAutoConsoleVariableRef CVarUseDepthAsDropFallback(
+		TEXT("PlacementMode.UseDepthAsDropFallback"),
+		bUseDepthAsDropFallback,
+		TEXT("When enabled, if a drag-drop placement or drop-to-floor trace finds no physics hit (or one that is suspiciously distant), "
+			"fall back to a depth-buffer sample instead. Intended for levels without collision."),
+		ECVF_Default);
+
+	float DepthFallbackSuspiciousHitDistance = 1000000.f;
+	FAutoConsoleVariableRef CVarDepthFallbackSuspiciousHitDistance(
+		TEXT("PlacementMode.DepthFallbackSuspiciousHitDistance"),
+		DepthFallbackSuspiciousHitDistance,
+		TEXT("When PlacementMode.UseDepthAsDropFallback is enabled, the distance (in unreal units) at which we should consider trying "
+			"a depth buffer fallback. Can be set high just to catch case of a queryable sky sphere, or low to usually compare against the "
+			"fallback in a level with a mix of queryable and non-queryable objects."),
+		ECVF_Default);
+
+	float DepthFallbackRelativeDifferenceThreshold = 0.05f;
+	FAutoConsoleVariableRef CVarDepthFallbackRelativeDifferenceThreshold(
+		TEXT("PlacementMode.DepthFallbackRelativeDifferenceThreshold"),
+		DepthFallbackRelativeDifferenceThreshold,
+		TEXT("When PlacementMode.UseDepthAsDropFallback is enabled and physics trace hit distance is at least "
+			"PlacementMode.DepthFallbackSuspiciousHitDistance, what proportion closer the depth test should be "
+			"to be taken instead of the physics hit."),
+		ECVF_Default);
 
 	struct FPrimitiveOwner
 	{
@@ -221,4 +249,140 @@ UE::Positioning::FObjectPositioningTraceResult UE::Positioning::TraceWorldForPos
 	}
 
 	return Results;
+}
+
+bool UE::Positioning::ShouldUseDepthFallback()
+{
+	return ObjectPositioningLocals::bUseDepthAsDropFallback;
+}
+
+double UE::Positioning::GetDepthFallbackSuspiciousHitDistance()
+{
+	return ObjectPositioningLocals::DepthFallbackSuspiciousHitDistance;
+}
+
+float UE::Positioning::GetDepthFallbackRelativeDifferenceThreshold()
+{
+	return ObjectPositioningLocals::DepthFallbackRelativeDifferenceThreshold;
+}
+
+bool UE::Positioning::ConditionallyApplyDepthDropFallback(
+	const FViewportCursorLocation& Cursor,
+	const FSceneView& View,
+	UWorld* World,
+	TFunctionRef<void(TSet<FPrimitiveComponentId>&)> GatherIgnorePrimitiveIds,
+	TSharedPtr<FDepthCapture>& InOutDepthCapture,
+	FObjectPositioningTraceResult& TraceResult)
+{
+	if (!ShouldUseDepthFallback() || !View.IsPerspectiveProjection())
+	{
+		return false;
+	}
+
+	// We use the fallback whenever we fail to hit anything, or whenever what we hit seems too far away (e.g.
+	//  we might be hitting a queryable skysphere behind non-queryable objects)
+	const double HitDistance = TraceResult.State == FObjectPositioningTraceResult::HitSuccess ?
+		(TraceResult.Location - Cursor.GetOrigin()).Size() : TNumericLimits<double>::Max();
+	if (HitDistance < GetDepthFallbackSuspiciousHitDistance())
+	{
+		return false;
+	}
+
+	const FIntPoint ViewportSize = View.UnscaledViewRect.Size();
+	if (ViewportSize.X <= 0 || ViewportSize.Y <= 0)
+	{
+		return false;
+	}
+
+	// We can't actually use View.FOV for our FOV because that could mean vertical or horizontal depending on editor
+	//  settings, whereas capture component expects horizontal. So derive the horizontal value instead.
+	const float HorizontalFOVDegrees = FMath::RadiansToDegrees(2 * FMath::Atan(View.ViewMatrices.GetTanHalfFov().X));
+	if (HorizontalFOVDegrees <= 0 || HorizontalFOVDegrees >= 180)
+	{
+		return false;
+	}
+
+	// If we got a cached depth buffer, make sure that it actually matches our camera position (e.g. there
+	//  hasn't been a camera dolly via mouse wheel while dragging).
+	if (InOutDepthCapture && !InOutDepthCapture->MatchesCameraPose(View.ViewLocation, View.ViewRotation, HorizontalFOVDegrees))
+	{
+		InOutDepthCapture.Reset();
+	}
+
+	// Initialize our depth capture if we don't have one already (or it didn't match)
+	if (!InOutDepthCapture)
+	{
+		UPlacementSubsystem* PlacementSubsystem = GEditor ? GEditor->GetEditorSubsystem<UPlacementSubsystem>() : nullptr;
+		if (!PlacementSubsystem)
+		{
+			return false;
+		}
+
+		// Downscaled from the live viewport because this is a "good enough" fallback
+		constexpr int32 CaptureDownscale = 4;
+
+		UPlacementSubsystem::FDepthCaptureParams Params;
+		Params.World = World;
+		Params.CameraLocation = View.ViewLocation;
+		Params.CameraRotation = View.ViewRotation;
+		Params.FOVDegrees = HorizontalFOVDegrees;
+		Params.Resolution = FIntPoint(
+			FMath::Max(ViewportSize.X / CaptureDownscale, 1),
+			FMath::Max(ViewportSize.Y / CaptureDownscale, 1));
+
+		GatherIgnorePrimitiveIds(Params.IgnorePrimitiveIds);
+
+		InOutDepthCapture = PlacementSubsystem->GetSynchronousDepthCapture(Params);
+
+		if (!InOutDepthCapture)
+		{
+			// If we failed to get a depth capture, let's store an empty one with an explicit Failed
+			//  status but matching view information so that we don't try to recreate it for the rest 
+			//  of the drag.
+			InOutDepthCapture = MakeShared<FDepthCapture>(Params.CameraLocation, Params.CameraRotation, Params.FOVDegrees);
+		}
+	}
+
+	if (!InOutDepthCapture || InOutDepthCapture->GetStatus() != FDepthCapture::EStatus::Ready)
+	{
+		return false;
+	}
+
+	// Clamped to match FSceneView::CursorToScreen, which clamps the cursor to the view rect when building
+	//  the ray, so that a cursor out in the letterbox bars samples the same place the ray points at.
+	const FIntPoint& CursorPos = Cursor.GetCursorPos();
+	const FVector2D ViewportUV(
+		FMath::Clamp((static_cast<double>(CursorPos.X) - View.UnscaledViewRect.Min.X) / ViewportSize.X, 0.0, 1.0),
+		FMath::Clamp((static_cast<double>(CursorPos.Y) - View.UnscaledViewRect.Min.Y) / ViewportSize.Y, 0.0, 1.0));
+
+	double DepthAlongViewDirection = 0.0;
+	if (!InOutDepthCapture->GetDepth(ViewportUV, DepthAlongViewDirection))
+	{
+		return false;
+	}
+
+	// The depth we read out is actually along the capture camera's view axis. Convert to depth along
+	//  cursor ray.
+	const FVector CaptureForward = View.ViewRotation.Vector();
+	const double CosAngle = FVector::DotProduct(Cursor.GetDirection(), CaptureForward);
+	if (CosAngle <= UE_KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+	const double DistanceAlongRay = DepthAlongViewDirection / CosAngle;
+
+	const FVector HitLocation = Cursor.GetOrigin() + Cursor.GetDirection() * DistanceAlongRay;
+
+	// If we got to here, we have a hit location. See if we should accept it.
+	if (TraceResult.State != FObjectPositioningTraceResult::HitSuccess
+		|| (HitDistance - DistanceAlongRay) / HitDistance >= GetDepthFallbackRelativeDifferenceThreshold())
+	{
+		TraceResult.State = FObjectPositioningTraceResult::HitSuccess;
+		TraceResult.HitObject = nullptr; // Unfortunately we don't know the hit object
+		TraceResult.Location = HitLocation;
+		TraceResult.SurfaceNormal = FVector::ZAxisVector; // Also don't have a normal to use (without doing multiple samples)
+		return true;
+	}
+
+	return false;
 }

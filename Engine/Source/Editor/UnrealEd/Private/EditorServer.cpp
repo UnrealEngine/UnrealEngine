@@ -107,6 +107,7 @@
 #include "LevelEditorViewport.h"
 #include "Layers/LayersSubsystem.h"
 #include "Subsystems/MapCheckSubsystem.h"
+#include "Subsystems/PlacementSubsystem.h"
 #include "ScopedTransaction.h"
 #include "SurfaceIterators.h"
 #include "LightMap.h"
@@ -142,6 +143,7 @@
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 
 #include "Editor/ActorPositioning.h"
+#include "Editor/ObjectPositioning.h"
 
 #include "IStatsViewerProvider.h"
 #include "ActorEditorUtils.h"
@@ -5388,7 +5390,75 @@ bool UEditorEngine::SnapElementTo(const FTypedElementHandle& InElementHandle, co
 	// Do the actual sweep test. We try to collide against the world, straight down from our current position.
 	// If we hit anything, we will move the actor to a position that lets it rest on the floor.
 	FTransform NewTransform;
-	if (ElementWorldHandle.FindSuitableTransformAlongPath(StartLocation, StartLocation + Direction * WORLD_MAX, FCollisionShape::MakeBox(Extent), InElementsToIgnore, NewTransform))
+	bool bFoundTransform = ElementWorldHandle.FindSuitableTransformAlongPath(StartLocation, StartLocation + Direction * WORLD_MAX, FCollisionShape::MakeBox(Extent), InElementsToIgnore, NewTransform);
+
+	// Potentially apply depth fallback. We're doing this as an immediately invoked lambda for the convenience
+	//  of early-outs instead of nesting. The code path is very similar to UE::Positioning::ConditionallyApplyDepthDropFallback,
+	//  except that we don't have a real camera.
+	// Note: like the physics trace, we're doing the fallback per-element. There's not a particularly good way around
+	//  this, and in practice it seems to not be terrible even for multi-thousand items.
+	[this, &bFoundTransform, &NewTransform, &StartLocation, &ElementWorldHandle, &Direction, &InElementsToIgnore, &ElementTransform, Registry, &Extent]()
+	{
+		if (!UE::Positioning::ShouldUseDepthFallback())
+		{
+			return;
+		}
+		// We use the depth buffer as a fallback when we fail to hit anything or when the location we hit is
+		//  extremely far away (e.g. we hit a queryable sky sphere).
+		const double SweepHitDistance = bFoundTransform ? (NewTransform.GetTranslation() - StartLocation).Size() : TNumericLimits<double>::Max();
+		if (SweepHitDistance < UE::Positioning::GetDepthFallbackSuspiciousHitDistance())
+		{
+			return;
+		}
+
+		UPlacementSubsystem* PlacementSubsystem = GetEditorSubsystem<UPlacementSubsystem>();
+		if (!ensure(PlacementSubsystem))
+		{
+			return;
+		}
+
+		UPlacementSubsystem::FDepthCaptureParams Params;
+		Params.World = ElementWorldHandle.GetOwnerWorld();
+		Params.CameraLocation = StartLocation;
+		Params.CameraRotation = Direction.Rotation();
+		Params.FOVDegrees = 10.f;
+		// For now, we only sample the center, so a single pixel is sufficient. Someday we could do an orthographic render
+		//  sized to the box extents to imitate a box sweep, but might not be worth it for a fallback.
+		Params.Resolution = FIntPoint(1, 1);
+
+		for (const FTypedElementHandle& IgnoreHandle : InElementsToIgnore)
+		{
+			if (TTypedElement<ITypedElementWorldInterface> IgnoreWorldHandle = Registry->GetElement<ITypedElementWorldInterface>(IgnoreHandle))
+			{
+				IgnoreWorldHandle.GetPrimitiveIdsToIgnore(Params.IgnorePrimitiveIds);
+			}
+		}
+
+		TSharedPtr<UE::Positioning::FDepthCapture> DepthCapture = PlacementSubsystem->GetSynchronousDepthCapture(Params);
+		double Depth = 0.0;
+		if (!DepthCapture
+			|| !ensure(DepthCapture->GetStatus() == UE::Positioning::FDepthCapture::EStatus::Ready)
+			|| !DepthCapture->GetDepth(FVector2D(0.5, 0.5), Depth))
+		{
+			return;
+		}
+
+		// If we got here, we have a depth. Back off now to make room for the bounds so that we
+		//  compare the correct depth against SweepHitDistance below.
+		const double ExtentAlongDirection = FMath::Abs(Extent.X * Direction.X) + FMath::Abs(Extent.Y * Direction.Y) + FMath::Abs(Extent.Z * Direction.Z);
+		Depth = FMath::Max(Depth - ExtentAlongDirection, 0);
+		
+		// If we're comparing against a suspicious distance, verify that we're noticeably closer
+		if (!bFoundTransform || (SweepHitDistance - Depth) / SweepHitDistance >= UE::Positioning::GetDepthFallbackRelativeDifferenceThreshold())
+		{
+			// Note that we can't support InAlign here because we don't have a normal. But that's ok for a fallback.
+			NewTransform = ElementTransform;
+			NewTransform.SetTranslation(StartLocation + Direction * Depth);
+			bFoundTransform = true;
+		}
+	}();//end depth fallback
+
+	if (bFoundTransform)
 	{
 		NewTransform.SetTranslation(NewTransform.GetTranslation() - LocationOffset);
 		if (!InAlign)
