@@ -329,6 +329,30 @@ namespace Private
 		}
 		return OutConversions;
 	}
+
+	/** Class fields resolve through the class notify descriptor; struct fields have none and are looked up directly. */
+	TArray<FMVVMAvailableBinding> GetAvailableBindings(const UStruct* Container, const UClass* AccessorClass, bool bIsBindingToEvent)
+	{
+		if (const UClass* Class = Cast<const UClass>(Container))
+		{
+			return bIsBindingToEvent ? UMVVMSubsystem::GetAvailableBindingsForEvent(Class, AccessorClass) : UMVVMSubsystem::GetAvailableBindings(Class, AccessorClass);
+		}
+		if (const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(Container))
+		{
+			return UMVVMSubsystem::GetAvailableBindingsForStruct(ScriptStruct);
+		}
+		return TArray<FMVVMAvailableBinding>();
+	}
+
+	FMVVMAvailableBinding GetAvailableBinding(const UStruct* Container, FMVVMConstFieldVariant Field, const UClass* AccessorClass, bool bIsBindingToEvent)
+	{
+		if (const UClass* Class = Cast<const UClass>(Container))
+		{
+			const FMVVMBindingName BindingName(Field.GetName());
+			return bIsBindingToEvent ? UMVVMSubsystem::GetAvailableBindingForEvent(Class, BindingName, AccessorClass) : UMVVMSubsystem::GetAvailableBinding(Class, BindingName, AccessorClass);
+		}
+		return bIsBindingToEvent ? UMVVMSubsystem::GetAvailableBindingForEvent(Field, AccessorClass) : UMVVMSubsystem::GetAvailableBindingForField(Field, AccessorClass);
+	}
 }
 
 FFieldIterator_Bindable::FFieldIterator_Bindable(const UWidgetBlueprint* InWidgetBlueprint, EFieldVisibility InVisibilityFlags, const FProperty* InAssignableTo, const bool InIsBindingToEvent, const bool bEnableConversion) :
@@ -386,16 +410,7 @@ TArray<FFieldVariant> FFieldIterator_Bindable::GetFields(const UStruct* Struct, 
 		AccessorClass = WidgetBlueprintPtr->SkeletonGeneratedClass ? WidgetBlueprintPtr->SkeletonGeneratedClass : WidgetBlueprintPtr->GeneratedClass;
 	}
 
-	if (const UClass* Class = Cast<const UClass>(Struct))
-	{
-		TArray<FMVVMAvailableBinding> Bindings = bIsBindingToEvent ? UMVVMSubsystem::GetAvailableBindingsForEvent(const_cast<UClass*>(Class), AccessorClass) : UMVVMSubsystem::GetAvailableBindings(const_cast<UClass*>(Class), AccessorClass);
-		AddResult(Bindings, Struct, false);
-	}
-	else if (const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(Struct))
-	{
-		TArray<FMVVMAvailableBinding> Bindings = UMVVMSubsystem::GetAvailableBindingsForStruct(ScriptStruct);
-		AddResult(Bindings, Struct, false);
-	}
+	AddResult(Private::GetAvailableBindings(Struct, AccessorClass, bIsBindingToEvent), Struct, false);
 
 	Result.Sort([](const FFieldVariant& A, const FFieldVariant& B)
 		{
@@ -439,7 +454,7 @@ TArray<FFieldVariant> FFieldIterator_Bindable::GetFields(const UStruct* Struct, 
 				{
 					if (UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(ContainerWidgetBlueprintPtr))
 					{
-						TArray<FMVVMAvailableBinding> ComponentBindings = bIsBindingToEvent ? UMVVMSubsystem::GetAvailableBindingsForEvent(Cast<const UClass>(Container), AccessorClass) : UMVVMSubsystem::GetAvailableBindings(Cast<const UClass>(Container), AccessorClass);
+						TArray<FMVVMAvailableBinding> ComponentBindings = Private::GetAvailableBindings(Container, AccessorClass, bIsBindingToEvent);
 
 						TArray<UUIComponent*> ComponentsList = ComponentWidgetBlueprintExtension->GetComponentsFor(Widget);
 						for (UUIComponent* Component : ComponentsList)
@@ -498,15 +513,7 @@ bool FFieldIterator_Bindable::HasCompatibleDescendant(const UStruct* Struct) con
 		AccessorClass = WidgetBlueprintPtr->SkeletonGeneratedClass ? WidgetBlueprintPtr->SkeletonGeneratedClass : WidgetBlueprintPtr->GeneratedClass;
 	}
 
-	TArray<FMVVMAvailableBinding> Bindings;
-	if (const UClass* Class = Cast<const UClass>(Struct))
-	{
-		Bindings = bIsBindingToEvent ? UMVVMSubsystem::GetAvailableBindingsForEvent(const_cast<UClass*>(Class), AccessorClass) : UMVVMSubsystem::GetAvailableBindings(const_cast<UClass*>(Class), AccessorClass);
-	}
-	else if (const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(Struct))
-	{
-		Bindings = UMVVMSubsystem::GetAvailableBindingsForStruct(ScriptStruct);
-	}
+	const TArray<FMVVMAvailableBinding> Bindings = Private::GetAvailableBindings(Struct, AccessorClass, bIsBindingToEvent);
 
 	bool bFoundCompatible = false;
 	for (const FMVVMAvailableBinding& Value : Bindings)
@@ -930,52 +937,59 @@ FMVVMBlueprintPropertyPath SSourceBindingList::CreateBlueprintPropertyPath(SProp
 	FMVVMBlueprintPropertyPath PropertyPath;
 	if (FieldPath.Num() > 0)
 	{
+		EFilterFlag FilterFlags;
+		if (UMVVMWidgetBlueprintExtension_View* ExtensionView = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint.Get()))
+		{
+			FilterFlags = ExtensionView->GetFilterSettings().FilterFlags;
+		}
+		else
+		{
+			FilterFlags = GetDefault<UMVVMDeveloperProjectSettings>()->FilterSettings.FilterFlags;
+		}
+
 		// Backward, test if the object can be access.
 		//The last property can be a struct variable, inside a struct, inside..., inside an object. 
 		bool bPassFilter = false;
 		const UStruct* CurrentContainer = Source->Key.GetClass();
-		for (const FFieldVariant& FieldVariant : FieldPath)
+		for (int32 FieldIndex = 0; FieldIndex < FieldPath.Num(); ++FieldIndex)
 		{
+			const FFieldVariant& FieldVariant = FieldPath[FieldIndex];
+
 			FMVVMConstFieldVariant NewField;
-			FName FieldName;
 			if (const FProperty* Property = FieldVariant.Get<FProperty>())
 			{
 				NewField = FMVVMConstFieldVariant(Property);
-				FieldName = Property->GetFName();
 			}
 			else if (const UFunction* Function = FieldVariant.Get<UFunction>())
 			{
 				NewField = FMVVMConstFieldVariant(Function);
-				FieldName = Function->GetFName();
 			}
 
-			if (const UClass* OwnerClass = Cast<const UClass>(CurrentContainer))
+			if (CurrentContainer != nullptr)
 			{
-				FMVVMAvailableBinding Binding = bIsBindingToEvent ? UMVVMSubsystem::GetAvailableBindingForEvent(OwnerClass, FMVVMBindingName(FieldName), AccessorClass) : UMVVMSubsystem::GetAvailableBinding(OwnerClass, FMVVMBindingName(FieldName), AccessorClass);
-				if (Binding.IsValid())
+				const FMVVMAvailableBinding Binding = Private::GetAvailableBinding(CurrentContainer, NewField, AccessorClass, bIsBindingToEvent);
+				if (!Binding.IsValid())
 				{
-					EFilterFlag FilterFlags;
-					if (UMVVMWidgetBlueprintExtension_View* ExtensionView = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint.Get()))
-					{
-						FilterFlags = ExtensionView->GetFilterSettings().FilterFlags;
-					}
-					else
-					{
-						FilterFlags = GetDefault<UMVVMDeveloperProjectSettings>()->FilterSettings.FilterFlags;
-					}
-
-					if (FilterFlags == EFilterFlag::All)
-					{
-						const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, OwnerClass, FieldIterator->GetFieldVisibilityFlags(), FieldIterator->GetAssignableTo(), true, false, IsConversionEnabled(), FieldIterator.Get());
-						bPassFilter = Private::PassFilter(Params).IsSet();
-					}
-					else
-					{
-						const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, OwnerClass, EFieldVisibility::None, nullptr, true, false, IsConversionEnabled());
-						bPassFilter = Private::PassFilter(Params).IsSet();
-					}
+					bPassFilter = false;
+					break;
 				}
-				break;
+
+				const bool bIsLeaf = FieldIndex == FieldPath.Num() - 1;
+				if (bIsLeaf && FilterFlags == EFilterFlag::All)
+				{
+					const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, CurrentContainer, FieldIterator->GetFieldVisibilityFlags(), FieldIterator->GetAssignableTo(), /*bDoObjectProperty*/ true, false, IsConversionEnabled(), FieldIterator.Get());
+					bPassFilter = Private::PassFilter(Params).IsSet();
+				}
+				else
+				{
+					const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, CurrentContainer, EFieldVisibility::None, nullptr, /*bDoObjectProperty*/ false, false, IsConversionEnabled());
+					bPassFilter = Private::PassFilter(Params).IsSet();
+				}
+
+				if (!bPassFilter)
+				{
+					break;
+				}
 			}
 
 			TValueOrError<const UStruct*, void> NewContainerResult = FieldPathHelper::GetFieldAsContainer(NewField);
