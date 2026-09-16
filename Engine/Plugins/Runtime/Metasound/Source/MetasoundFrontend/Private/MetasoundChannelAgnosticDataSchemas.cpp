@@ -728,7 +728,13 @@ namespace Metasound
 		};
 
 		ensure(Audio::GetChannelRegistry().RegisterType(InSchema.Name, MakeUnique<CppChannelType>(InSchema, Audio::GetChannelRegistry())));		
-		ensure(IDataTypeRegistry::Get().RegisterDataType(MakeUnique<FDataDrivenEntry>(InSchema)));
+		{
+			// FDataDrivenEntry's node class metadata is allocated evaluating the argument, so the
+			// scope inside RegisterDataType is entered too late to see it. The channel registry
+			// above is a different subsystem and stays out.
+			LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_DataType);
+			ensure(IDataTypeRegistry::Get().RegisterDataType(MakeUnique<FDataDrivenEntry>(InSchema)));
+		}
 	}
 
 	template<typename SchemaType>

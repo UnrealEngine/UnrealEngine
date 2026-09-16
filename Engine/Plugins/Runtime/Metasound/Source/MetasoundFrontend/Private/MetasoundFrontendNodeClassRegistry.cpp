@@ -40,6 +40,10 @@
 
 LLM_DEFINE_TAG(Audio_MetaSound_Registry_NodeClass);
 
+// Kept separate from Registry_NodeClass because this one is per-asset and streams in and out during
+// play, where the other two registry tags are flat after module load.
+LLM_DEFINE_TAG(Audio_MetaSound_Registry_Graph);
+
 namespace Metasound::Frontend
 {
 	namespace ConsoleVariables
@@ -353,6 +357,10 @@ namespace Metasound::Frontend
 	void FNodeClassRegistry::BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FGraphRegistryKey& InGraphRegistryKey, TArrayView<const FGuid> InPageOrder)
 	{
 		using namespace RegistryPrivate;
+
+		// This runs on AsyncRegistrationPipe, and LLM scopes are thread local, so nothing the caller
+		// opened reaches here. Without this the graph and its registry entry are untracked entirely.
+		LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_Graph);
 
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::BuildAndRegisterGraphFromDocument);
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Metasound::FNodeClassRegistry::BuildAndRegisterGraphFromDocument asset %s"), *InGraphRegistryKey.AssetPath.GetAssetName().ToString()));
