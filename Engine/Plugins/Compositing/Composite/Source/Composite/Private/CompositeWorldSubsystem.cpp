@@ -87,6 +87,12 @@ void UCompositeWorldSubsystem::PostInitialize()
 					return;
 				}
 
+#if WITH_EDITOR
+				// The editor role picker notifies listeners while its transaction is still recording.
+				// Its composite effects are client-local, unlike edits to an actor's VPRole.
+				TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+#endif
+
 				for (const TWeakObjectPtr<ACompositeActor>& Actor : This->CompositeActors)
 				{
 					ACompositeActor* CompositeActor = Actor.Get();
