@@ -889,7 +889,6 @@ namespace UnrealBuildTool
 
 				Task<bool> checkTask = Task.Run(() =>
 				{
-
 					// Load the metadata cache
 					MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
 
@@ -1077,7 +1076,7 @@ namespace UnrealBuildTool
 				}
 
 				// Find the set of files that contain reflection markup
-				ConcurrentBag<FileItem> NewFilesWithMarkupBag = new ConcurrentBag<FileItem>();
+				ConcurrentBag<FileItem> NewFilesWithMarkupBag = [];
 				ParallelQueue Queue = new();
 				{
 					foreach (DirectoryItem SourceDirectory in Makefile.SourceDirectories)
@@ -1088,9 +1087,15 @@ namespace UnrealBuildTool
 				}
 
 				// Check whether the list has changed
-				List<FileItem> PrevFilesWithMarkup = Makefile.UObjectModuleHeaders.Where(x => !x.bUsePrecompiled).SelectMany(x => x.HeaderFiles).ToList();
-				List<FileItem> NextFilesWithMarkup = NewFilesWithMarkupBag.ToList();
-				if (NextFilesWithMarkup.Count != PrevFilesWithMarkup.Count || NextFilesWithMarkup.Intersect(PrevFilesWithMarkup).Count() != PrevFilesWithMarkup.Count)
+				List<FileReference> PrevFilesWithMarkup = [.. Makefile.UObjectModuleHeaders
+					.Where(x => !x.bUsePrecompiled)
+					.SelectMany(x => x.HeaderFiles)
+					.Select(x => x.Location)
+					.Order()];
+				List<FileReference> NextFilesWithMarkup = [.. NewFilesWithMarkupBag
+					.Select(x => x.Location)
+					.Order()];
+				if (!PrevFilesWithMarkup.SequenceEqual(NextFilesWithMarkup))
 				{
 					ReasonNotLoaded = "UHT files changed";
 					return false;
