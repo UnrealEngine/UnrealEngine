@@ -51,6 +51,22 @@ struct FArchetypeHashTestStructWithSet
 };
 
 /**
+ * Overridable containers behind a struct, the shape a details-panel paste of the struct notifies through.
+ * Driven by change notifications only and never instanced from a template, so ForcePostConstructLink is not needed here.
+ */
+USTRUCT()
+struct FArchetypeHashTestOverridableContainers
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Instanced, ExperimentalOverridableLogic)
+	TArray<TObjectPtr<UObject>> DeltaSubArray;
+
+	UPROPERTY(Instanced, ExperimentalOverridableLogic)
+	TMap<int32, TObjectPtr<UObject>> DeltaSubMap;
+};
+
+/**
  * Pure-hash fixtures: deliberately do NOT inherit IArchetypePackable so the tests in
  * ArchetypeHashTest.cpp prove the hash works without any pack-pipeline types in scope.
  *
@@ -211,6 +227,10 @@ public:
 	/** Map counterpart to DeltaSubArray, and the only way to reach a Modified map. */
 	UPROPERTY(Instanced, ExperimentalOverridableLogic, ForcePostConstructLink)
 	TMap<int32, TObjectPtr<UObject>> DeltaSubMap;
+
+	/** Overridable containers one struct level down, for notifications that fan out from the struct. */
+	UPROPERTY()
+	FArchetypeHashTestOverridableContainers DeltaContainersInStruct;
 
 	/** Soft object pointer - exercises the archive operator<<(FSoftObjectPtr&) path (reached via
 	 *  SerializeItem), hashing the soft path string. */

@@ -34,6 +34,22 @@ static UArchetypeHashTestObject_Overridable* MakeTrackedEntity()
 	return Entity;
 }
 
+static UArchetypeHashTestSubObject_Overridable* MakeTrackedElement(FOverridableManager& Manager, UObject* Outer, FName Name)
+{
+	UArchetypeHashTestSubObject_Overridable* Element = NewObject<UArchetypeHashTestSubObject_Overridable>(Outer, Name);
+	Manager.Enable(Element);
+	return Element;
+}
+
+/** Pre/Post notify a ValueSet on Path with no entry index, filling the containers in between, as a details-panel paste does. */
+template<typename TFill>
+static void NotifyWholeValueSet(FOverridableManager& Manager, UArchetypeHashTestObject_Overridable* Entity, const FPropertyVisitorPath& Path, TFill&& Fill)
+{
+	Manager.PreOverrideProperty(Entity, Path, EPropertyChangeType::ValueSet);
+	Fill();
+	Manager.PostOverrideProperty(Entity, Path, EPropertyChangeType::ValueSet);
+}
+
 /** Record a Replace on every property except Skip, so the object is AllOverridden apart from that one. */
 static void OverrideEveryPropertyExcept(FOverridableManager& Manager, UObject* Entity, const FProperty* Skip)
 {
@@ -52,9 +68,7 @@ static void OverrideEveryPropertyExcept(FOverridableManager& Manager, UObject* E
 /** Leave DeltaSubArray's node Modified while its data is empty. */
 static void MakeModifiedEmptiedArray(FOverridableManager& Manager, UArchetypeHashTestObject_Overridable* Entity, FArrayProperty* ArrayProp, FName ElementName)
 {
-	UArchetypeHashTestSubObject_Overridable* Element =
-		NewObject<UArchetypeHashTestSubObject_Overridable>(Entity, ElementName);
-	Manager.Enable(Element);
+	UArchetypeHashTestSubObject_Overridable* Element = MakeTrackedElement(Manager, Entity, ElementName);
 	Entity->DeltaSubArray.Add(Element);
 
 	FPropertyVisitorPath ElementPath;
@@ -89,9 +103,7 @@ TEST_CASE_NAMED(FOverridableSerializationEmptiedContainerIsOverrideTest, "Overri
 	REQUIRE(Manager->GetOverriddenState(Entity) == EOverriddenState::NoOverrides);
 
 	// A per-entry override promotes the array node from None to Modified.
-	UArchetypeHashTestSubObject_Overridable* Element =
-		NewObject<UArchetypeHashTestSubObject_Overridable>(Entity, TEXT("EmptiedContainerElement"));
-	Manager->Enable(Element);
+	UArchetypeHashTestSubObject_Overridable* Element = MakeTrackedElement(*Manager, Entity, TEXT("EmptiedContainerElement"));
 	Entity->DeltaSubArray.Add(Element);
 
 	FPropertyVisitorPath ElementPath;
@@ -186,6 +198,80 @@ TEST_CASE_NAMED(FOverridableSerializationPartialCoverageTest, "OverridableSerial
 	REQUIRE(Subject->DeltaSubArray.Num() == 0);
 
 	CHECK(Manager->GetOverriddenState(Subject) == EOverriddenState::HasOverrides);
+}
+
+TEST_CASE_NAMED(FOverridableSerializationValueSetWithoutIndexOnArrayTest, "OverridableSerialization::NotifyPropertyChange::ValueSetWithoutIndexReplacesOverridableArray", "[CoreUObject][EngineFilter]")
+{
+	// Pasting a whole container notifies ValueSet on it with no entry index. That used to trip a checkf; the meaning
+	// is a full replacement, the same as an Unspecified change without an index.
+	FOverridableManager* Manager = FOverridableManager::TryGet();
+	REQUIRE(Manager != nullptr);
+
+	FArrayProperty* ArrayProp = CastField<FArrayProperty>(UArchetypeHashTestObject_Overridable::StaticClass()->FindPropertyByName(TEXT("DeltaSubArray")));
+	REQUIRE(ArrayProp != nullptr);
+
+	UArchetypeHashTestObject_Overridable* Entity = MakeTrackedEntity();
+	UArchetypeHashTestSubObject_Overridable* Element = MakeTrackedElement(*Manager, Entity, TEXT("WholeArrayElement"));
+
+	const FPropertyVisitorPath ArrayPath{FPropertyVisitorInfo(ArrayProp)};
+	NotifyWholeValueSet(*Manager, Entity, ArrayPath, [&]() { Entity->DeltaSubArray.Add(Element); });
+
+	CHECK(Manager->GetOverriddenPropertyOperation(Entity, ArrayPath) == EOverriddenPropertyOperation::Replace);
+	CHECK(Manager->GetOverriddenState(Entity) == EOverriddenState::HasOverrides);
+}
+
+TEST_CASE_NAMED(FOverridableSerializationValueSetWithoutIndexOnMapTest, "OverridableSerialization::NotifyPropertyChange::ValueSetWithoutIndexReplacesOverridableMap", "[CoreUObject][EngineFilter]")
+{
+	FOverridableManager* Manager = FOverridableManager::TryGet();
+	REQUIRE(Manager != nullptr);
+
+	FMapProperty* MapProp = CastField<FMapProperty>(UArchetypeHashTestObject_Overridable::StaticClass()->FindPropertyByName(TEXT("DeltaSubMap")));
+	REQUIRE(MapProp != nullptr);
+
+	UArchetypeHashTestObject_Overridable* Entity = MakeTrackedEntity();
+	UArchetypeHashTestSubObject_Overridable* Element = MakeTrackedElement(*Manager, Entity, TEXT("WholeMapElement"));
+
+	const FPropertyVisitorPath MapPath{FPropertyVisitorInfo(MapProp)};
+	NotifyWholeValueSet(*Manager, Entity, MapPath, [&]() { Entity->DeltaSubMap.Add(7, Element); });
+
+	CHECK(Manager->GetOverriddenPropertyOperation(Entity, MapPath) == EOverriddenPropertyOperation::Replace);
+	CHECK(Manager->GetOverriddenState(Entity) == EOverriddenState::HasOverrides);
+}
+
+TEST_CASE_NAMED(FOverridableSerializationValueSetOnStructFansOutToContainersTest, "OverridableSerialization::NotifyPropertyChange::ValueSetOnStructReplacesContainedOverridableContainers", "[CoreUObject][EngineFilter]")
+{
+	// The details panel pastes a struct as one ValueSet on the struct property; NotifyAllPropertyChange fans that
+	// out to the overridable containers inside it with no index. This is the shape that crashed pasting a
+	// tag_instance_container (SOL-8816).
+	FOverridableManager* Manager = FOverridableManager::TryGet();
+	REQUIRE(Manager != nullptr);
+
+	FStructProperty* StructProp = CastField<FStructProperty>(UArchetypeHashTestObject_Overridable::StaticClass()->FindPropertyByName(TEXT("DeltaContainersInStruct")));
+	REQUIRE(StructProp != nullptr);
+	FArrayProperty* ArrayProp = CastField<FArrayProperty>(StructProp->Struct->FindPropertyByName(TEXT("DeltaSubArray")));
+	FMapProperty* MapProp = CastField<FMapProperty>(StructProp->Struct->FindPropertyByName(TEXT("DeltaSubMap")));
+	REQUIRE(ArrayProp != nullptr);
+	REQUIRE(MapProp != nullptr);
+
+	UArchetypeHashTestObject_Overridable* Entity = MakeTrackedEntity();
+	UArchetypeHashTestSubObject_Overridable* ArrayElement = MakeTrackedElement(*Manager, Entity, TEXT("StructArrayElement"));
+	UArchetypeHashTestSubObject_Overridable* MapElement = MakeTrackedElement(*Manager, Entity, TEXT("StructMapElement"));
+
+	const FPropertyVisitorPath StructPath{FPropertyVisitorInfo(StructProp)};
+	NotifyWholeValueSet(*Manager, Entity, StructPath, [&]()
+	{
+		Entity->DeltaContainersInStruct.DeltaSubArray.Add(ArrayElement);
+		Entity->DeltaContainersInStruct.DeltaSubMap.Add(7, MapElement);
+	});
+
+	FPropertyVisitorPath ArrayPath{FPropertyVisitorInfo(StructProp)};
+	ArrayPath.Push(FPropertyVisitorInfo(ArrayProp));
+	FPropertyVisitorPath MapPath{FPropertyVisitorInfo(StructProp)};
+	MapPath.Push(FPropertyVisitorInfo(MapProp));
+
+	CHECK(Manager->GetOverriddenPropertyOperation(Entity, ArrayPath) == EOverriddenPropertyOperation::Replace);
+	CHECK(Manager->GetOverriddenPropertyOperation(Entity, MapPath) == EOverriddenPropertyOperation::Replace);
+	CHECK(Manager->GetOverriddenState(Entity) == EOverriddenState::HasOverrides);
 }
 
 #endif // WITH_LOW_LEVEL_TESTS && WITH_EDITORONLY_DATA

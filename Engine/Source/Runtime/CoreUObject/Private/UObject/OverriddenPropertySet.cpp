@@ -1579,11 +1579,6 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				// Note: Currently, if CPF_ExperimentalOverridableLogic is set, we also require the property to be explicitly marked as an instanced subobject.
 				checkf(InnerObjectProperty->HasAllPropertyFlags(CPF_PersistentInstance), TEXT("Only instanced array properties support experimental overridable logic"));
 
-				if (ChangeType & EPropertyChangeType::ValueSet)
-				{
-					checkf(ArrayIndex != INDEX_NONE, TEXT("ValueSet change type should have associated indexes"));
-				}
-
 				if (ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::Unspecified))
 				{
 					if (ArrayIndex != INDEX_NONE)
@@ -1594,6 +1589,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					}
 					else
 					{
+						// A ValueSet without an index is a whole-array replacement, e.g. pasting the struct that holds the array
 						ArrayReplace();
 					}
 					return;
@@ -1827,11 +1823,6 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			// Note: Currently, if CPF_ExperimentalOverridableLogic is set on the map, we require its value type to be explicitly marked as an instanced subobject.
 			checkf(!ValueObjectProperty || ValueObjectProperty->HasAllPropertyFlags(CPF_PersistentInstance), TEXT("Values must be instanced to support map overrides"));
 
-			if (ChangeType & EPropertyChangeType::ValueSet)
-			{
-				checkf(LogicalMapIndex != INDEX_NONE, TEXT("ValueSet change type should have associated indexes"));
-			}
-
 			if (ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::Unspecified))
 			{
 				if(LogicalMapIndex != INDEX_NONE)
@@ -1842,6 +1833,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				}
 				else
 				{
+					// A ValueSet without an index is a whole-map replacement, e.g. pasting the struct that holds the map
 					MapReplace();
 				}
 				return;
