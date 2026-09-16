@@ -317,10 +317,14 @@ void FUbaJobProcessor::CalculateKnownInputs()
 		}
 	}
 
-	// Get the compiler dependencies for all platforms)
+	// Get the compiler dependencies for the platforms being built for. These are only a pre-seed hint
+	// for the scheduler - anything not listed is fetched on demand - so there is nothing to gain from
+	// listing platforms no shader is being compiled for. Asking for every platform would also create
+	// them all from this thread, which the TargetPlatform manager cannot do for platforms needing
+	// AutoSDK setup.
 	if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
 	{
-		for (ITargetPlatform* TargetPlatform : TargetPlatformManager->GetTargetPlatforms())
+		for (ITargetPlatform* TargetPlatform : TargetPlatformManager->GetActiveTargetPlatforms())
 		{
 			KnownFileNames.Empty();
 			TargetPlatform->GetShaderCompilerDependencies(KnownFileNames);
