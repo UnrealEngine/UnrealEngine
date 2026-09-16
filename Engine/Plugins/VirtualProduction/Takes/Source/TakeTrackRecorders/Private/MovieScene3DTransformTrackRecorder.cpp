@@ -15,28 +15,65 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Evaluation/MovieSceneEvaluationState.h"
+#include "Features/RecordingFeatures.h"
+#include "GameFramework/Actor.h"
 #include "TakeTrackRecordersUtils.h"
 #include "ActorSequenceInformation.h"
 #include "TakesUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DTransformTrackRecorder)
 
-
 DEFINE_LOG_CATEGORY(TransformSerialization);
+
+namespace UE::MovieScene3DTransformTrackRecorder::Private
+{
+
+/**
+ * Utility function to handle platform differences of fetching an available recorder feature.
+ * Recorder features are currently only supported at runtime, so this returns nullptr in editor builds.
+ */
+static const UE::RecordFeatures::IRecorderFeature* TryGetRecorderFeature()
+{
+#if WITH_EDITOR
+	return nullptr;
+#else // WITH_EDITOR
+	return UE::RecordFeatures::FRecordingFeatures::GetRecorderFeature();
+#endif // WITH_EDITOR
+}
+
+} // namespace UE::MovieScene3DTransformTrackRecorder::Private
 
 bool FMovieScene3DTransformTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const
 {
 	if(USceneComponent* SceneComponent = Cast<USceneComponent>(InObjectToRecord))
 	{
+		bool bShouldSkipComponent = false;
+		const AActor* Owner = SceneComponent->GetOwner();
 		// Dont record the root component transforms as this will be taken into account by the actor transform track
-		// Also dont record transforms of skeletal mesh components as they will be taken into account in the actor transform
-		bool bIsCharacterSkelMesh = false;
-		if (SceneComponent->IsA<USkeletalMeshComponent>() && SceneComponent->GetOwner()->IsA<ACharacter>())
+		const bool bIsRootComponent = Owner != nullptr && SceneComponent == Owner->GetRootComponent();
+
+		const UE::RecordFeatures::IRecorderFeature* RecorderFeature = bIsRootComponent
+			? nullptr
+			: UE::MovieScene3DTransformTrackRecorder::Private::TryGetRecorderFeature();
+
+		if (RecorderFeature != nullptr)
 		{
-			ACharacter* Character = CastChecked<ACharacter>(SceneComponent->GetOwner());
-			bIsCharacterSkelMesh = SceneComponent == Character->GetMesh();
+			bShouldSkipComponent = !RecorderFeature->ShouldRecordNonRootComponentTransform(SceneComponent);
 		}
-		return (SceneComponent != SceneComponent->GetOwner()->GetRootComponent() && !bIsCharacterSkelMesh);
+		else
+		{
+			// Fall back to skipping the Character's mesh, which is recorded separately.
+			// Filter out non skeletal mesh components first so we don't walk up the chain for all components.
+			if (SceneComponent->IsA<USkeletalMeshComponent>())
+			{
+				if (const ACharacter* Character = Cast<ACharacter>(Owner))
+				{
+					bShouldSkipComponent = SceneComponent == Character->GetMesh();
+				}
+			}
+		}
+
+		return !bIsRootComponent && !bShouldSkipComponent;
 	}
 	else 
 	{

@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "IAnimRecorderInstance.h"
 
+class USceneComponent;
 class USkeletalMeshComponent;
 
 namespace UE::RecordFeatures
@@ -29,6 +30,12 @@ public:
 	 * track or section is created for it.
 	 */
 	virtual bool ShouldRecordAnimationForComponent(const USkeletalMeshComponent* InComponent) const { return true; }
+
+	/**
+	 * Return false to skip recording a transform track for this component, so that its per-frame transform relative to its owning actor is not captured.
+	 * Note that root component transforms are recorded through the actor directly.
+	 */
+	virtual bool ShouldRecordNonRootComponentTransform(const USceneComponent* InComponent) const = 0;
 
 	/** Get a new instance of an IAnimRecorderInstance. */
 	virtual TSharedPtr<UE::AnimationRecording::IAnimRecorderInstance> MakeAnimationRecorderInstance() const = 0;
