@@ -110,7 +110,6 @@ namespace NiagaraDataInterfaceLandscape
 		SHADER_PARAMETER(int32,						NormalVirtualTextureUnpackMode)
 		SHADER_PARAMETER(uint32,					NormalVirtualTextureEnabled)
 		SHADER_PARAMETER_TEXTURE(Texture2D,			CachedHeightTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState,		CachedHeightTextureSampler)
 		SHADER_PARAMETER(uint32,					CachedHeightTextureEnabled)
 		SHADER_PARAMETER(FVector3f,					CachedHeightTextureLWCTile)
 		SHADER_PARAMETER(FMatrix44f,				CachedHeightTextureWorldToUvTransform)
@@ -1653,7 +1652,6 @@ void UNiagaraDataInterfaceLandscape::SetShaderParameters(const FNiagaraDataInter
 	ShaderParameters->HeightVirtualTextureSampler		= BilinearSamplerState;
 	ShaderParameters->NormalVirtualTexture0Sampler		= BilinearSamplerState;
 	ShaderParameters->NormalVirtualTexture1Sampler		= BilinearSamplerState;
-	ShaderParameters->CachedHeightTextureSampler		= RHIPixelFormatHasCapabilities(EPixelFormat::PF_R32_FLOAT, EPixelFormatCapabilities::TextureFilterable) ? BilinearSamplerState : PointClampedSampler;
 	ShaderParameters->PointClampedSampler				= PointClampedSampler;
 
 	// Set Textures

@@ -46,7 +46,6 @@ uint4				{ParameterName}_NormalVirtualTextureUniforms1;
 int					{ParameterName}_NormalVirtualTextureUnpackMode;
 uint				{ParameterName}_NormalVirtualTextureEnabled;
 Texture2D			{ParameterName}_CachedHeightTexture;
-SamplerState		{ParameterName}_CachedHeightTextureSampler;
 uint				{ParameterName}_CachedHeightTextureEnabled;
 float3				{ParameterName}_CachedHeightTextureLWCTile;
 float4x4			{ParameterName}_CachedHeightTextureWorldToUvTransform;
@@ -67,6 +66,26 @@ float2 GetCachedHeightTextureUv_{ParameterName}(float3 InWorldPos)
 	Uv = Uv * {ParameterName}_CachedHeightTextureUvScaleBias.xy + {ParameterName}_CachedHeightTextureUvScaleBias.zw;
 
 	return Uv;
+}
+
+// Filtered here rather than by the sampler as PF_R32_FLOAT is not filterable on all platforms
+float SampleCachedHeight_{ParameterName}(float2 Uv)
+{
+	int2 LastTexel = {ParameterName}_CachedHeightTextureDimension - 1;
+
+	// Clamping the position rather than the texel indices keeps the blend weight at the edge value, matching AM_Clamp
+	float2 SamplePosition = clamp(Uv * float2({ParameterName}_CachedHeightTextureDimension) - 0.5f, 0.0f, float2(LastTexel));
+	float2 SampleFraction = frac(SamplePosition);
+
+	int2 MinTexel = int2(floor(SamplePosition));
+	int2 MaxTexel = min(MinTexel + 1, LastTexel);
+
+	float Height00 = {ParameterName}_CachedHeightTexture.Load(int3(MinTexel.x, MinTexel.y, 0)).x;
+	float Height10 = {ParameterName}_CachedHeightTexture.Load(int3(MaxTexel.x, MinTexel.y, 0)).x;
+	float Height01 = {ParameterName}_CachedHeightTexture.Load(int3(MinTexel.x, MaxTexel.y, 0)).x;
+	float Height11 = {ParameterName}_CachedHeightTexture.Load(int3(MaxTexel.x, MaxTexel.y, 0)).x;
+
+	return lerp(lerp(Height00, Height10, SampleFraction.x), lerp(Height01, Height11, SampleFraction.x), SampleFraction.y);
 }
 
 void GetBaseColor_{ParameterName}(float3 InWorldPos, out float3 OutBaseColor, out bool OutIsValid)
@@ -150,9 +169,7 @@ void GetHeight_{ParameterName}(float3 InWorldPos, out float OutHeight, out bool 
 	}
 	else if ({ParameterName}_CachedHeightTextureEnabled != 0)
 	{
-		float2 Uv = GetCachedHeightTextureUv_{ParameterName}(InWorldPos);
-
-		OutHeight = {ParameterName}_CachedHeightTexture.SampleLevel({ParameterName}_CachedHeightTextureSampler, Uv, 0).x;
+		OutHeight = SampleCachedHeight_{ParameterName}(GetCachedHeightTextureUv_{ParameterName}(InWorldPos));
 		OutIsValid = true;
 	}
 	else
@@ -248,8 +265,8 @@ void GetWorldNormal_{ParameterName}(float3 InWorldPos, out float3 OutNormal, out
 		// Make sure we gather the 4 pixels in the bottom right direction by sampling at (0.75, 0.75) of the pixel (gather retrieves the 4 samples that would be used for bilinear interpolation):
 
 		float2 GatherLocation = InTextureCoordinates + 0.25f * TexelSize; 
-		float4 Red0 = {ParameterName}_CachedHeightTexture.GatherRed({ParameterName}_CachedHeightTextureSampler, GatherLocation - TexelSize);
-		float4 Red1 = {ParameterName}_CachedHeightTexture.GatherRed({ParameterName}_CachedHeightTextureSampler, GatherLocation);
+		float4 Red0 = {ParameterName}_CachedHeightTexture.GatherRed({ParameterName}_PointClampedSampler, GatherLocation - TexelSize);
+		float4 Red1 = {ParameterName}_CachedHeightTexture.GatherRed({ParameterName}_PointClampedSampler, GatherLocation);
 
 		// [x,y,z] = World Position [w] = valid mask
 		float4 TL = float4(float2(-1, -1) * {ParameterName}_CachedHeightTextureWorldGridSize, Red0.w, 1.0f);
