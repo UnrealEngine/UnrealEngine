@@ -1,37 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Serialization/Archive.h"
-#include "Serialization/ArchiveProxy.h"
-#include "Math/UnrealMathUtility.h"
-#include "HAL/UnrealMemory.h"
+
+#include "Async/AsyncWork.h"
+#include "Compression/CompressionUtil.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "UObject/NameTypes.h"
+#include "HAL/UnrealMemory.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/Parse.h"
-#include "UObject/ObjectVersion.h"
-#include "Serialization/NameAsStringProxyArchive.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/CommandLine.h"
-#include "Internationalization/Text.h"
-#include "Stats/StatsMisc.h"
-#include "Stats/Stats.h"
-#include "Async/AsyncWork.h"
-#include "Serialization/CustomVersion.h"
+#include "Misc/EngineNetworkCustomVersion.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/NetworkVersion.h"
-#include "Interfaces/ITargetPlatform.h"
-#include "Serialization/CompressedChunkInfo.h"
+#include "Misc/Parse.h"
+#include "Serialization/ArchiveProxy.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
+#include "Serialization/CompressedChunkInfo.h"
+#include "Serialization/CustomVersion.h"
+#include "Serialization/NameAsStringProxyArchive.h"
+#include "Stats/Stats.h"
+#include "Stats/StatsMisc.h"
 #include "UObject/NameTypes.h"
-#include "Compression/CompressionUtil.h"
+#include "UObject/ObjectVersion.h"
 #include "UObject/UnrealNames.h"
-#include "Misc/EngineNetworkCustomVersion.h"
 
 namespace UE::Core::Private
 {
-	// Declared in Containers/Array.h. Defined here so that low-layer container headers can query the
-	// pre-LWC archive version without pulling UObject/ObjectVersion.h (and the serialization layer) in.
+	// Declared in Serialization/ArchiveVersionHelpers.h. Defined here so that low-layer headers can query
+	// the pre-LWC archive version without pulling UObject/ObjectVersion.h (and the serialization layer) in.
 	bool IsLoadingPreLWC(const FArchive& Ar)
 	{
 		return Ar.UEVer() < EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES;

@@ -14,6 +14,8 @@
 #include "Math/Sphere.h"
 #include "Math/Box.h"
 
+class FArchive;
+
 /**
  * Structure for a combined axis aligned bounding box and bounding sphere with the same origin. (28 bytes).
  */
@@ -373,49 +375,12 @@ public:
  * @param Bounds The bounding volume to serialize.
  * @return The archive..
  */
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<float, float>& Bounds)
-{
-	Ar << Bounds.Origin << Bounds.BoxExtent << Bounds.SphereRadius;
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
-	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<float, float>& Bounds)
-{
-	static_cast<FArchive&>(Ar) << Bounds;
-	return Ar;
-}
+template <UE::CSameAs<FArchive> ArchiveType, typename T, typename ExtentType>
+CORE_API ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<T, ExtentType>& Bounds);
 
-/**
- * Serializes the given bounding volume from or into the specified archive.
- *
- * @param Ar The archive to serialize from or into.
- * @param Bounds The bounding volume to serialize.
- * @return The archive..
- */
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<double, double>& Bounds)
-{
-	Ar << Bounds.Origin << Bounds.BoxExtent;
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-	{
-		Ar << Bounds.SphereRadius;
-	}
-	else
-	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float Radius;
-		Ar << Radius;
-		Bounds.SphereRadius = Radius;
-	}
-
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename T, typename ExtentType>
 	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<double, double>& Bounds)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<T, ExtentType>& Bounds)
 {
 	static_cast<FArchive&>(Ar) << Bounds;
 	return Ar;

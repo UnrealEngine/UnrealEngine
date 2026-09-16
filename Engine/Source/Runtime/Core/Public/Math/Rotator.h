@@ -13,7 +13,8 @@
 #include "Logging/LogMacros.h"
 #include "Math/Vector.h"
 #include "Math/VectorRegister.h"
-#include "UObject/ObjectVersion.h"
+
+class FArchive;
 
 namespace UE
 {
@@ -511,41 +512,12 @@ template<> CORE_API const FRotator3d FRotator3d::ZeroRotator;
   * @param R Rotator being serialized.
   * @return Reference to Archive after serialization.
   */
+template <UE::CSameAs<FArchive> ArchiveType, typename T>
+CORE_API ArchiveType& operator<<(ArchiveType& Ar, TRotator<T>& R);
 
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TRotator<float>& R)
-{
-	Ar << R.Pitch << R.Yaw << R.Roll;
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename T>
 	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TRotator<float>& R)
-{
-	static_cast<FArchive&>(Ar) << R;
-	return Ar;
-}
-
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TRotator<double>& R)
-{
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-	{
-		Ar << R.Pitch << R.Yaw << R.Roll;
-	}
-	else
-	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float Pitch, Yaw, Roll;
-		Ar << Pitch << Yaw << Roll;
-		R = TRotator<double>(Pitch, Yaw, Roll);
-	}
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
-	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TRotator<double>& R)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TRotator<T>& R)
 {
 	static_cast<FArchive&>(Ar) << R;
 	return Ar;
@@ -973,3 +945,7 @@ inline T FMath::ClampAngle(T AngleDegrees, T MinAngleDegrees, T MaxAngleDegrees)
 	// already in range, just return it
 	return UE::Math::TRotator<T>::NormalizeAxis(AngleDegrees);
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "UObject/ObjectVersion.h"
+#endif

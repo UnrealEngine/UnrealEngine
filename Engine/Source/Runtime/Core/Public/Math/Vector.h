@@ -2,31 +2,31 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "Concepts/Const.h"
 #include "Concepts/SameAs.h"
 #include "Concepts/StrictlyDerivedFrom.h"
-#include "Misc/AssertionMacros.h"
-#include "Math/MathFwd.h" // IWYU pragma: export
-#include "Math/NumericLimits.h"
-#include "Misc/Crc.h"
-#include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
-#include "Misc/Parse.h"
-#include "Misc/NetworkVersion.h"
+#include "CoreTypes.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/Text.h"
+#include "Logging/LogMacros.h"
+#include "Math/Axis.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
-#include "Logging/LogMacros.h"
-#include "Math/Vector2D.h"
-#include "Misc/ByteSwap.h"
-#include "Internationalization/Text.h"
-#include "Internationalization/Internationalization.h"
 #include "Math/IntVector.h"
-#include "Math/Axis.h"
+#include "Math/MathFwd.h" // IWYU pragma: export
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
+#include "Math/Vector2D.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/ByteSwap.h"
+#include "Misc/Crc.h"
+#include "Misc/NetworkVersion.h"
+#include "Misc/Parse.h"
+#include "Serialization/ArchiveVersionHelpers.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Serialization/StructuredArchiveFwd.h"
 #include "Serialization/StructuredArchiveNameHelpers.h"
-#include "UObject/ObjectVersion.h"
 #include <type_traits>
 
 #if PLATFORM_ENABLE_VECTORINTRINSICS
@@ -1236,43 +1236,10 @@ public:
  * @param Ar Serialization Archive.
  * @param V Vector to serialize.
  */
+// Defined out-of-line in VectorSerialization.cpp (with explicit float/double instantiations) so this
+// header does not need Serialization/Archive.h or UObject/ObjectVersion.h.
 template <typename T>
-FArchive& operator<<(FArchive& Ar, TVector<T>& V)
-{
-	if constexpr (std::is_same_v<T, double>)
-	{
-		// @warning BulkSerialize: FVector3d is serialized as memory dump
-		// See TArray::BulkSerialize for detailed description of implied limitations.
-		if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-		{
-			Ar << V.X;
-			Ar << V.Y;
-			Ar << V.Z;
-		}
-		else
-		{
-			checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-			// Stored as floats, so serialize float and copy.
-			float X, Y, Z;
-
-			Ar << X;
-			Ar << Y;
-			Ar << Z;
-
-			V = TVector<double>(X, Y, Z);
-		}
-	}
-	else
-	{
-		// @warning BulkSerialize: FVector3f is serialized as memory dump
-		// See TArray::BulkSerialize for detailed description of implied limitations.
-		Ar << V.X << V.Y << V.Z;
-	}
-
-	V.DiagnosticCheckNaN();
-
-	return Ar;
-}
+CORE_API FArchive& operator<<(FArchive& Ar, TVector<T>& V);
 
 /**
  * Structured archive slot serializer for FVector3f.
@@ -1307,7 +1274,7 @@ void operator<<(SlotType Slot, TVector<double>& V)
 	// See TArray::BulkSerialize for detailed description of implied limitations.
 	auto Record = Slot.EnterRecord();
 
-	if (Slot.GetUnderlyingArchive().UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+	if (!UE::Core::Private::IsLoadingPreLWC(Slot.GetUnderlyingArchive()))
 	{
 		Record << SA_VALUE(TEXT("X"), V.X);
 		Record << SA_VALUE(TEXT("Y"), V.Y);
@@ -2835,4 +2802,8 @@ inline FVector FMath::CubicInterp(const FVector& P0, const FVector& T0, const FV
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/StructuredArchive.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "UObject/ObjectVersion.h"
 #endif

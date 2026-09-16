@@ -15,9 +15,9 @@
 #include "Math/VectorRegister.h"
 #include "Math/Rotator.h"
 #include "Math/Matrix.h"
-#include "UObject/ObjectVersion.h"
 
 class Error;
+class FArchive;
 
 namespace UE
 {
@@ -736,42 +736,12 @@ public:
  * @param F Reference to the quaternion being serialized.
  * @return Reference to the Archive after serialization.
  */
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TQuat<float>& F)
-{
-	return Ar << F.X << F.Y << F.Z << F.W;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
-	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TQuat<float>& F)
-{
-	static_cast<FArchive&>(Ar) << F;
-	return Ar;
-}
+template <UE::CSameAs<FArchive> ArchiveType, typename T>
+CORE_API ArchiveType& operator<<(ArchiveType& Ar, TQuat<T>& F);
 
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TQuat<double>& F)
-{
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-	{
-		return Ar << F.X << F.Y << F.Z << F.W;
-	}
-	else
-	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float X, Y, Z, W;
-		Ar << X << Y << Z << W;
-		if(Ar.IsLoading())
-		{
-			F = TQuat<double>(X, Y, Z, W);
-		}
-	}
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename T>
 	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TQuat<double>& F)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TQuat<T>& F)
 {
 	static_cast<FArchive&>(Ar) << F;
 	return Ar;
@@ -1515,3 +1485,7 @@ struct TCustomLerp< UE::Math::TQuat<T> >
 	}
 
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "UObject/ObjectVersion.h"
+#endif

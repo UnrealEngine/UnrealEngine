@@ -15,8 +15,9 @@
 #include "Math/Plane.h"
 #include "Math/Rotator.h"
 #include "Math/Axis.h"
-#include "UObject/ObjectVersion.h"
 #include <type_traits>
+
+class FArchive;
 
 UE_DECLARE_LWC_TYPE(Quat, 4);
 
@@ -480,61 +481,12 @@ template<> CORE_API const FMatrix44d FMatrix44d::Identity;
  * @param M Reference to the matrix being serialized.
  * @return Reference to the Archive after serialization.
  */
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TMatrix<float>& M)
-{
-	Ar << M.M[0][0] << M.M[0][1] << M.M[0][2] << M.M[0][3];
-	Ar << M.M[1][0] << M.M[1][1] << M.M[1][2] << M.M[1][3];
-	Ar << M.M[2][0] << M.M[2][1] << M.M[2][2] << M.M[2][3];
-	Ar << M.M[3][0] << M.M[3][1] << M.M[3][2] << M.M[3][3];
-	M.DiagnosticCheckNaN();
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
-	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TMatrix<float>& M)
-{
-	static_cast<FArchive&>(Ar) << M;
-	return Ar;
-}
+template <UE::CSameAs<FArchive> ArchiveType, typename T>
+CORE_API ArchiveType& operator<<(ArchiveType& Ar, TMatrix<T>& M);
 
-/**
- * Serializes the Matrix.
- *
- * @param Ar Reference to the serialization archive.
- * @param M Reference to the matrix being serialized.
- * @return Reference to the Archive after serialization.
- */
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TMatrix<double>& M)
-{
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-	{
-		Ar << M.M[0][0] << M.M[0][1] << M.M[0][2] << M.M[0][3];
-		Ar << M.M[1][0] << M.M[1][1] << M.M[1][2] << M.M[1][3];
-		Ar << M.M[2][0] << M.M[2][1] << M.M[2][2] << M.M[2][3];
-		Ar << M.M[3][0] << M.M[3][1] << M.M[3][2] << M.M[3][3];
-	}
-	else
-	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		for (int32 Row = 0; Row < 4; ++Row)
-		{
-			float Col0, Col1, Col2, Col3;
-			Ar << Col0 << Col1 << Col2 << Col3;
-			M.M[Row][0] = Col0;
-			M.M[Row][1] = Col1;
-			M.M[Row][2] = Col2;
-			M.M[Row][3] = Col3;
-		}
-	}
-	M.DiagnosticCheckNaN();
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename T>
 	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TMatrix<double>& M)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TMatrix<T>& M)
 {
 	static_cast<FArchive&>(Ar) << M;
 	return Ar;
@@ -673,4 +625,8 @@ static inline bool Inverse4x4( double* dst, const FArg* src )
 
 #ifdef _MSC_VER
 #pragma warning (pop)
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "UObject/ObjectVersion.h"
 #endif

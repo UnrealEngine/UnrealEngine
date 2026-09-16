@@ -2,22 +2,21 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "Concepts/Const.h"
 #include "Concepts/SameAs.h"
 #include "Concepts/StrictlyDerivedFrom.h"
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "Logging/LogMacros.h"
+#include "Math/IntPoint.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
+#include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Crc.h"
-#include "Math/UnrealMathUtility.h"
-#include "Containers/UnrealString.h"
-#include "Misc/Parse.h"
 #include "Misc/EngineNetworkCustomVersion.h"
-#include "Serialization/Archive.h"
+#include "Misc/Parse.h"
+#include "Serialization/ArchiveVersionHelpers.h"
 #include "Serialization/StructuredArchiveFwd.h"
-#include "UObject/ObjectVersion.h"
-#include "Math/IntPoint.h"
-#include "Logging/LogMacros.h"
 
 #include <type_traits>
 
@@ -761,32 +760,10 @@ UE_FORCEINLINE_HINT uint32 GetTypeHash(const TVector2<T>& Vector)
 // FArchive&, preserving stock overload resolution against Chaos's derived-vector serializers
 // (Chaos::TVector<T, 2> derives from TVector2<T>). See the FVector3 serializer in Vector.h
 // for the full rationale.
+// Defined out-of-line in VectorSerialization.cpp (with explicit float/double instantiations) so this
+// header does not need Serialization/Archive.h or UObject/ObjectVersion.h.
 template <typename T>
-FArchive& operator<<(FArchive& Ar, TVector2<T>& V)
-{
-	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	if constexpr (std::is_same_v<T, double>)
-	{
-		if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-		{
-			Ar << V.X << V.Y;
-		}
-		else
-		{
-			checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-			// Stored as floats, so serialize float and copy.
-			float X, Y;
-			Ar << X << Y;
-			V = TVector2<double>(X, Y);
-		}
-	}
-	else
-	{
-		Ar << V.X << V.Y;
-	}
-	return Ar;
-}
+CORE_API FArchive& operator<<(FArchive& Ar, TVector2<T>& V);
 
 template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
 void operator<<(SlotType Slot, TVector2<float>& V)
@@ -804,7 +781,7 @@ void operator<<(SlotType Slot, TVector2<double>& V)
 	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
 	// See TArray::BulkSerialize for detailed description of implied limitations.
 	auto Stream = Slot.EnterStream();
-	if (Slot.GetUnderlyingArchive().UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+	if (!UE::Core::Private::IsLoadingPreLWC(Slot.GetUnderlyingArchive()))
 	{
 		Stream.EnterElement() << V.X;
 		Stream.EnterElement() << V.Y;
@@ -1343,5 +1320,7 @@ template<> struct TCanBulkSerialize<FVector2d> { enum { Value = true }; };
 #endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
+#include "UObject/ObjectVersion.h"
 #endif

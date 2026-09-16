@@ -16,7 +16,8 @@
 #include "Misc/LargeWorldCoordinates.h"
 #include "Templates/IsUECoreType.h"
 #include "Templates/UnrealTypeTraits.h"
-#include "UObject/ObjectVersion.h"
+
+class FArchive;
 
 /**
  * Implements a basic sphere.
@@ -247,52 +248,12 @@ public:
  * @param Sphere The sphere to serialize.
  * @return The archive.
  */
+template <UE::CSameAs<FArchive> ArchiveType, typename T>
+CORE_API ArchiveType& operator<<(ArchiveType& Ar, TSphere<T>& Sphere);
 
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TSphere<float>& Sphere)
-{
-	Ar << Sphere.Center << Sphere.W;
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename T>
 	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TSphere<float>& Sphere)
-{
-	static_cast<FArchive&>(Ar) << Sphere;
-	return Ar;
-}
-
-/**
- * Serializes the given sphere from or into the specified archive.
- *
- * @param Ar The archive to serialize from or into.
- * @param Sphere The sphere to serialize.
- * @return The archive.
- */
-
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TSphere<double>& Sphere)
-{
-	Ar << Sphere.Center;
-
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-	{
-		Ar << Sphere.W;
-	}
-	else
-	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float SW;
-		Ar << SW;
-		Sphere.W = (double)SW;
-	}
-
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
-	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TSphere<double>& Sphere)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TSphere<T>& Sphere)
 {
 	static_cast<FArchive&>(Ar) << Sphere;
 	return Ar;
@@ -415,4 +376,5 @@ inline UE::Math::TSphere<FReal> FMath::ComputeBoundingSphereForCone(UE::Math::TV
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchiveAdapters.h"
+#include "UObject/ObjectVersion.h"
 #endif

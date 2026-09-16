@@ -11,7 +11,8 @@
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "Math/Vector4.h"
-#include "UObject/ObjectVersion.h"
+
+class FArchive;
 
 #ifdef _MSC_VER
 #pragma warning (push)
@@ -364,52 +365,12 @@ public:
  * @param P Plane to serialize.
  * @return Reference to Archive after serialization.
  */
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TPlane<float>& P)
-{
-	Ar << (TVector<float>&)P << P.W;
-	P.DiagnosticCheckNaN();
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+template <UE::CSameAs<FArchive> ArchiveType, typename T>
+CORE_API ArchiveType& operator<<(ArchiveType& Ar, TPlane<T>& P);
+
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename T>
 	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TPlane<float>& P)
-{
-	static_cast<FArchive&>(Ar) << P;
-	return Ar;
-}
-
-/**
- * Serializer.
- *
- * @param Ar Serialization Archive.
- * @param P Plane to serialize.
- * @return Reference to Archive after serialization.
- */
-template <UE::CSameAs<FArchive> ArchiveType>
-ArchiveType& operator<<(ArchiveType& Ar, TPlane<double>& P)
-{
-	Ar << (TVector<double>&)P;
-
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-	{
-		Ar << P.W;
-	}
-	else
-	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float SW;
-		Ar << SW;
-		P.W = SW;
-	}
-
-	P.DiagnosticCheckNaN();
-	return Ar;
-}
-template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
-	requires (!UE::CConst<ArchiveType>)
-UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TPlane<double>& P)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TPlane<T>& P)
 {
 	static_cast<FArchive&>(Ar) << P;
 	return Ar;
@@ -740,4 +701,8 @@ template<> struct TIsUECoreVariant<FPlane4d> { enum { Value = true }; };
 
 #ifdef _MSC_VER
 #pragma warning (pop)
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "UObject/ObjectVersion.h"
 #endif

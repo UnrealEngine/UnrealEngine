@@ -2,24 +2,24 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "Concepts/Const.h"
 #include "Concepts/SameAs.h"
 #include "Concepts/StrictlyDerivedFrom.h"
-#include "Misc/Crc.h"
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "Logging/LogMacros.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
-#include "Containers/UnrealString.h"
-#include "Misc/Parse.h"
-#include "Logging/LogMacros.h"
-#include "Math/Vector2D.h"
 #include "Math/Vector.h"
-#include "Serialization/Archive.h"
+#include "Math/Vector2D.h"
+#include "Misc/Crc.h"
+#include "Misc/Parse.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
-#include "UObject/ObjectVersion.h"
 
 #include <type_traits>
+
+class FArchive;
 
 namespace UE
 {
@@ -601,30 +601,10 @@ public:
 // FArchive&, preserving stock overload resolution against Chaos's derived-vector serializers
 // (Chaos::TVector<FReal, 4> derives from TVector4). See the FVector3 serializer in Vector.h
 // for the full rationale.
+// Defined out-of-line in VectorSerialization.cpp (with explicit float/double instantiations) so this
+// header does not need Serialization/Archive.h or UObject/ObjectVersion.h.
 template <typename T>
-FArchive& operator<<(FArchive& Ar, TVector4<T>& V)
-{
-	if constexpr (std::is_same_v<T, double>)
-	{
-		if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
-		{
-			Ar << V.X << V.Y << V.Z << V.W;
-		}
-		else
-		{
-			checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-			// Stored as floats, so serialize float and copy.
-			float X, Y, Z, W;
-			Ar << X << Y << Z << W;
-			V = TVector4<double>(X, Y, Z, W);
-		}
-	}
-	else
-	{
-		Ar << V.X << V.Y << V.Z << V.W;
-	}
-	return Ar;
-}
+CORE_API FArchive& operator<<(FArchive& Ar, TVector4<T>& V);
 
 
 /* TVector4 inline functions
@@ -1090,5 +1070,7 @@ inline TVector2<T>::TVector2( const TVector4<T>& V )
 
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/Archive.h"
 #include "Serialization/MemoryLayout.h"
+#include "UObject/ObjectVersion.h"
 #endif

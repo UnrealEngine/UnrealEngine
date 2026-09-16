@@ -17,6 +17,7 @@
 #include "Containers/AllowShrinking.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
+#include "Serialization/ArchiveVersionHelpers.h"
 #include "Serialization/MemoryImageWriter.h"
 
 #include "Algo/Heapify.h"
@@ -53,14 +54,6 @@ struct TCanBulkSerialize
 // Forward declarations
 
 class FArchive;
-
-namespace UE::Core::Private
-{
-	// Defined in Serialization/Archive.cpp so this container header stays off the version/serialization
-	// layer - only a forward declaration of FArchive is needed here. Used by the array serializer's
-	// pre-LWC per-element path for core variant types.
-	[[nodiscard]] CORE_API bool IsLoadingPreLWC(const FArchive& Ar);
-}
 
 template <typename T, typename AllocatorType> inline void* operator new(size_t Size, TArray<T, AllocatorType>& Array);
 template <typename T, typename AllocatorType> inline void* operator new(size_t Size, TArray<T, AllocatorType>& Array, typename TArray<T, AllocatorType>::SizeType Index);
