@@ -129,8 +129,6 @@ struct FCopyRequestBatchApi
 	int32 (*CanDispatch)(void*, TConstArrayView<uint32>) = nullptr;
 	// Dispatch is called outside of the pool lock after CanDispatch returns a non-negative request count.
 	void (*Dispatch)(void*, TConstArrayView<uint32>, IRequestOwner&, const FCopyRequestBatch&) = nullptr;
-	// Complete is called outside of the pool lock when the last request in the batch completes.
-	void (*Complete)(void*, TConstArrayView<uint32>) = nullptr;
 	// Stall is called outside of the pool lock after CanDispatch returns a negative request count.
 	void (*Stall)(void*) = nullptr;
 	// Context passed to each of the functions.
@@ -142,7 +140,7 @@ class FCopyRequestBatch
 public:
 	[[nodiscard]] inline bool AddIndex(uint32 Index);
 
-	inline void Complete() const;
+	inline void CompleteRequest() const;
 
 private:
 	FCopyRequestBatch(const FCopyRequestBatch&) = delete;
@@ -303,8 +301,6 @@ public:
 private:
 	inline void CompleteBatch(FCopyRequestBatch* Batch)
 	{
-		Batch->Api->Complete(Batch->Api->Context, MakeArrayView(Batch->IndexArray, Batch->IndexCount));
-
 		TUniqueLock Lock(Mutex);
 
 		// Return the owner to the free list.
@@ -364,7 +360,7 @@ inline bool FCopyRequestBatch::AddIndex(uint32 Index)
 	return ++IndexCount == IndexCapacity;
 }
 
-inline void FCopyRequestBatch::Complete() const
+inline void FCopyRequestBatch::CompleteRequest() const
 {
 	if (ActiveCount.fetch_sub(1, std::memory_order_relaxed) == 1)
 	{
@@ -677,6 +673,7 @@ struct FCopyProgress
 
 struct FCopyFlags
 {
+	std::atomic<uint32> TargetActiveMask  = 0; static_assert(MaxCopyTargets <= 8 * sizeof(TargetActiveMask));
 	std::atomic<uint32> TargetDiffersMask = 0; static_assert(MaxCopyTargets <= 8 * sizeof(TargetDiffersMask));
 	std::atomic<uint32> TargetMissingMask = 0; static_assert(MaxCopyTargets <= 8 * sizeof(TargetMissingMask));
 	std::atomic<uint32> TargetUpdatedMask = 0; static_assert(MaxCopyTargets <= 8 * sizeof(TargetUpdatedMask));
@@ -697,7 +694,7 @@ struct FCopyRecord
 	FCopyFlags Flags;
 	FOptionalCacheRecord Data;
 };
-static_assert(sizeof(FCopyRecord) == 72); // Padding == 0
+static_assert(sizeof(FCopyRecord) == 80); // Padding == 4
 
 struct FCopyValueInRecord
 {
@@ -718,7 +715,7 @@ struct FCopyValue
 	FCopyFlags Flags;
 	TUniquePtr<FValue> Data;
 };
-static_assert(sizeof(FCopyValue) == 96); // Padding == 4
+static_assert(sizeof(FCopyValue) == 96); // Padding == 0
 
 struct FCopyBucket
 {
@@ -1370,7 +1367,7 @@ class TCopyScanDispatcher
 public:
 	static FCopyRequestBatchApi GetApi(FCopyContext& Context)
 	{
-		return {CanDispatch, Dispatch, Complete, [](void*){}, &Context};
+		return {CanDispatch, Dispatch, [](void*){}, &Context};
 	}
 
 private:
@@ -1384,10 +1381,13 @@ private:
 	{
 		FCopyContext& Context = *(FCopyContext*)VoidContext;
 
+		const uint32 ActiveTargetMask = uint32((uint64(1) << Context.Targets.Num()) - 1);
+
 		TArray<RequestType, TFixedAllocator<ScanRequestBatchSize>> Requests;
 		for (uint32 Index : IndexBatch)
 		{
-			const auto& Request = (Context.*TablePtr)[Index];
+			auto& Request = (Context.*TablePtr)[Index];
+			Request.Flags.TargetActiveMask.store(ActiveTargetMask, std::memory_order_relaxed);
 			Requests.Add({Request.Name, {Request.Bucket, Request.KeyHash}, ECachePolicy::Query | ECachePolicy::SkipData | ECachePolicy::SkipMeta, uint64(Index)});
 		}
 
@@ -1405,15 +1405,13 @@ private:
 		}
 	}
 
-	static void Complete(void* VoidContext, TConstArrayView<uint32> IndexBatch)
+	static void CompleteIndex(FCopyContext& Context, uint32 Index)
 	{
-		FCopyContext& Context = *(FCopyContext*)VoidContext;
-
-		Context.Progress.ScanIndex.fetch_add(IndexBatch.Num(), std::memory_order_relaxed);
+		Context.Progress.ScanIndex.fetch_add(1, std::memory_order_relaxed);
 
 		if (!Context.Params.bPreview)
 		{
-			GetDispatcherType::QueueFromScan(Context, IndexBatch);
+			GetDispatcherType::QueueFromScan(Context, Index);
 		}
 	}
 
@@ -1426,22 +1424,28 @@ private:
 		{
 			const int32 TargetIndex = int32(Response.UserData >> 32);
 			const uint32 Index = uint32(Response.UserData);
+			const uint32 TargetMask = uint32(1) << TargetIndex;
 
 			auto& Request = (Context.*TablePtr)[Index];
 			if (Response.Status != EStatus::Ok)
 			{
-				Request.Flags.TargetMissingMask.fetch_or(uint32(1) << TargetIndex, std::memory_order_relaxed);
+				Request.Flags.TargetMissingMask.fetch_or(TargetMask, std::memory_order_relaxed);
 				UE_LOGFMT(LogDerivedDataTool, Verbose, "Value in target '{Target}' missing for {Key} from '{Name}'.",
 					Context.TargetNames[TargetIndex], GetCacheKey(Response), Response.Name);
 			}
 			else if (Context.Find(Index, GetValuesFromResponse(Response)) == MAX_uint32)
 			{
-				Request.Flags.TargetDiffersMask.fetch_or(uint32(1) << TargetIndex, std::memory_order_relaxed);
+				Request.Flags.TargetDiffersMask.fetch_or(TargetMask, std::memory_order_relaxed);
 				UE_LOGFMT(LogDerivedDataTool, Display, "Value in target '{Target}' differs for {Key} from '{Name}'.",
 					Context.TargetNames[TargetIndex], GetCacheKey(Response), Response.Name);
 			}
 
-			Batch.Complete();
+			if (Request.Flags.TargetActiveMask.fetch_and(~TargetMask, std::memory_order_acq_rel) == TargetMask)
+			{
+				CompleteIndex(Context, Index);
+			}
+
+			Batch.CompleteRequest();
 		}
 	};
 };
@@ -1452,23 +1456,20 @@ class TCopyGetDispatcher
 public:
 	static FCopyRequestBatchApi GetApi(FCopyContext& Context)
 	{
-		return {CanDispatch, Dispatch, Complete, Stall, &Context};
+		return {CanDispatch, Dispatch, Stall, &Context};
 	}
 
-	static void QueueFromScan(FCopyContext& Context, TConstArrayView<uint32> IndexBatch)
+	static void QueueFromScan(FCopyContext& Context, uint32 Index)
 	{
-		// Queue every index that has at least one target to copy to.
-		for (uint32 Index : IndexBatch)
+		// Queue the index only when it has at least one target to copy to.
+		const auto& Request = (Context.*TablePtr)[Index];
+		const uint32 TargetMissingMask = Request.Flags.TargetMissingMask.load(std::memory_order_relaxed);
+		const uint32 TargetDiffersMask = Request.Flags.TargetDiffersMask.load(std::memory_order_relaxed);
+		if (TargetMissingMask || (TargetDiffersMask && Context.Params.bOverwrite))
 		{
-			auto& Request = (Context.*TablePtr)[Index];
-			const uint32 TargetMissingMask = Request.Flags.TargetMissingMask.load(std::memory_order_relaxed);
-			const uint32 TargetDiffersMask = Request.Flags.TargetDiffersMask.load(std::memory_order_relaxed);
-			if (TargetMissingMask || (TargetDiffersMask && Context.Params.bOverwrite))
-			{
-				Context.Progress.GetTotal.fetch_add(1, std::memory_order_relaxed);
-				Context.Progress.PutTotal.fetch_add(1, std::memory_order_relaxed);
-				(Context.*QueuePtr).Queue(Index);
-			}
+			Context.Progress.GetTotal.fetch_add(1, std::memory_order_relaxed);
+			Context.Progress.PutTotal.fetch_add(1, std::memory_order_relaxed);
+			(Context.*QueuePtr).Queue(Index);
 		}
 	}
 
@@ -1500,19 +1501,13 @@ private:
 		((*Context.Source).*CacheFunctionFor<RequestType>)(Requests, Owner, FOnComplete{Context, Batch});
 	}
 
-	static void Complete(void* VoidContext, TConstArrayView<uint32> IndexBatch)
+	static void CompleteIndex(FCopyContext& Context, uint32 Index)
 	{
-		FCopyContext& Context = *(FCopyContext*)VoidContext;
-
-		Context.Progress.GetIndex.fetch_add(IndexBatch.Num(), std::memory_order_relaxed);
+		Context.Progress.GetIndex.fetch_add(1, std::memory_order_relaxed);
 
 		// Calculate the delta between raw and compressed to release/reserve memory now that the size is known.
-		const auto MeasureIndexDelta = [&Context](uint32 Index) -> int64
-		{
-			const auto& Request = (Context.*TablePtr)[Index];
-			return int64(MeasureRawSize(Context, Request)) - int64(MeasureCompressedSize(Request));
-		};
-		const int64 MemoryDelta = Algo::TransformAccumulate(IndexBatch, MeasureIndexDelta, int64(0));
+		const auto& Request = (Context.*TablePtr)[Index];
+		const int64 MemoryDelta = int64(MeasureRawSize(Context, Request)) - int64(MeasureCompressedSize(Request));
 		if (MemoryDelta > 0)
 		{
 			ReleaseMemory(Context, uint64(MemoryDelta));
@@ -1522,7 +1517,7 @@ private:
 			ReserveMemory(Context, uint64(-MemoryDelta));
 		}
 
-		PutDispatcherType::QueueFromGet(Context, IndexBatch);
+		PutDispatcherType::QueueFromGet(Context, Index);
 	}
 
 	static void Stall(void* VoidContext)
@@ -1566,7 +1561,8 @@ private:
 				StoreDataFromResponse(Request, Response);
 			}
 
-			Batch.Complete();
+			CompleteIndex(Context, Index);
+			Batch.CompleteRequest();
 		}
 	};
 };
@@ -1577,24 +1573,21 @@ class TCopyPutDispatcher
 public:
 	static FCopyRequestBatchApi GetApi(FCopyContext& Context)
 	{
-		return {CanDispatch, Dispatch, Complete, [](void*){}, &Context};
+		return {CanDispatch, Dispatch, [](void*){}, &Context};
 	}
 
-	static void QueueFromGet(FCopyContext& Context, TConstArrayView<uint32> IndexBatch)
+	static void QueueFromGet(FCopyContext& Context, uint32 Index)
 	{
-		// Queue every index that fetched data from the source.
-		for (uint32 Index : IndexBatch)
+		// Queue the index only when it fetched data from the source.
+		const auto& Request = (Context.*TablePtr)[Index];
+		const uint32 SourceMask = Request.Flags.SourceMask.load(std::memory_order_relaxed);
+		if ((SourceMask & (FCopyFlags::SourceMissingFlag | FCopyFlags::SourceDiffersFlag)) == 0)
 		{
-			auto& Request = (Context.*TablePtr)[Index];
-			const uint32 SourceMask = Request.Flags.SourceMask.load(std::memory_order_relaxed);
-			if ((SourceMask & (FCopyFlags::SourceMissingFlag | FCopyFlags::SourceDiffersFlag)) == 0)
-			{
-				(Context.*QueuePtr).Queue(Index);
-			}
-			else
-			{
-				Context.Progress.PutTotal.fetch_sub(1, std::memory_order_relaxed);
-			}
+			(Context.*QueuePtr).Queue(Index);
+		}
+		else
+		{
+			Context.Progress.PutTotal.fetch_sub(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -1631,7 +1624,10 @@ private:
 		uint32 ActiveTargetMask = 0;
 		for (uint32 Index : IndexBatch)
 		{
-			ActiveTargetMask |= CalculateTargetMask(Context, Index);
+			const uint32 IndexTargetMask = CalculateTargetMask(Context, Index);
+			check(IndexTargetMask); // Keys with nothing to store are never queued and would never complete.
+			(Context.*TablePtr)[Index].Flags.TargetActiveMask.store(IndexTargetMask, std::memory_order_relaxed);
+			ActiveTargetMask |= IndexTargetMask;
 		}
 
 		// Dispatch one batch of requests to each target.
@@ -1660,19 +1656,13 @@ private:
 		}
 	}
 
-	static void Complete(void* VoidContext, TConstArrayView<uint32> IndexBatch)
+	static void CompleteIndex(FCopyContext& Context, uint32 Index)
 	{
-		FCopyContext& Context = *(FCopyContext*)VoidContext;
+		Context.Progress.PutIndex.fetch_add(1, std::memory_order_relaxed);
 
-		Context.Progress.PutIndex.fetch_add(IndexBatch.Num(), std::memory_order_relaxed);
-
-		const auto MeasureIndex = [&Context](uint32 Index) -> uint64 { return MeasureCompressedSize((Context.*TablePtr)[Index]); };
-		ReleaseMemory(Context, Algo::TransformAccumulate(IndexBatch, MeasureIndex, uint64(0)));
-
-		for (uint32 Index : IndexBatch)
-		{
-			(Context.*TablePtr)[Index].Data.Reset();
-		}
+		auto& Request = (Context.*TablePtr)[Index];
+		ReleaseMemory(Context, MeasureCompressedSize(Request));
+		Request.Data.Reset();
 	}
 
 	struct FOnComplete
@@ -1684,6 +1674,7 @@ private:
 		{
 			const int32 TargetIndex = int32(Response.UserData >> 32);
 			const uint32 Index = uint32(Response.UserData);
+			const uint32 TargetMask = uint32(1) << TargetIndex;
 
 			auto& Request = (Context.*TablePtr)[Index];
 			if (Response.Status != EStatus::Ok && !Context.Params.bDebugSkipPut)
@@ -1693,10 +1684,15 @@ private:
 			}
 			else
 			{
-				Request.Flags.TargetUpdatedMask.fetch_or(uint32(1) << TargetIndex, std::memory_order_relaxed);
+				Request.Flags.TargetUpdatedMask.fetch_or(TargetMask, std::memory_order_relaxed);
 			}
 
-			Batch.Complete();
+			if (Request.Flags.TargetActiveMask.fetch_and(~TargetMask, std::memory_order_acq_rel) == TargetMask)
+			{
+				CompleteIndex(Context, Index);
+			}
+
+			Batch.CompleteRequest();
 		}
 	};
 };
@@ -1952,7 +1948,7 @@ static void QueueForceOverwrite(FCopyContext& Context)
 			for (const uint32 Index : RecordKeys)
 			{
 				Context.RecordTable[Index].Flags.TargetDiffersMask.store(TargetMask, std::memory_order_relaxed);
-				FGetRecordDispatcher::QueueFromScan(Context, MakeArrayView(&Index, 1));
+				FGetRecordDispatcher::QueueFromScan(Context, Index);
 			}
 		}
 		for (const FProbingHashTable& ValueKeys : Bucket.ValueKeys)
@@ -1960,7 +1956,7 @@ static void QueueForceOverwrite(FCopyContext& Context)
 			for (const uint32 Index : ValueKeys)
 			{
 				Context.ValueTable[Index].Flags.TargetDiffersMask.store(TargetMask, std::memory_order_relaxed);
-				FGetValueDispatcher::QueueFromScan(Context, MakeArrayView(&Index, 1));
+				FGetValueDispatcher::QueueFromScan(Context, Index);
 			}
 		}
 	}
