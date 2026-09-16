@@ -500,7 +500,7 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanRenameLayer(int32 InLayerIndex, FText& OutReason) const
 {
-	const FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode == nullptr)
 	{
 		return false;
@@ -640,8 +640,10 @@ void FLandscapeEditorCustomNodeBuilder_Layers::OnLayerDoubleClick(int32 InLayerI
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
 	{
-		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-		LandscapeEdMode->ToggleSplinesTool(EditLayer);
+		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex))
+		{
+			LandscapeEdMode->ToggleSplinesTool(EditLayer);
+		}
 	}
 }
 
@@ -649,13 +651,14 @@ void FLandscapeEditorCustomNodeBuilder_Layers::OnSetInspectedDetailsToEditLayer(
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-
-		// Clear out all previously selected objects, this may change in the future
-		TArray<TWeakObjectPtr<UObject>> InspectedObjects;
-		InspectedObjects.Add(const_cast<ULandscapeEditLayerBase*>(EditLayer));
-		LandscapeEdMode->SetInspectedObjects(InspectedObjects);
-	}
+		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex))
+		{
+		    // Clear out all previously selected objects, this may change in the future
+		    TArray<TWeakObjectPtr<UObject>> InspectedObjects;
+		    InspectedObjects.Add(const_cast<ULandscapeEditLayerBase*>(EditLayer));
+		    LandscapeEdMode->SetInspectedObjects(InspectedObjects);
+	    }
+    }
 }
 
 FReply FLandscapeEditorCustomNodeBuilder_Layers::OnToggleLock(int32 InLayerIndex)
@@ -797,7 +800,9 @@ FReply FLandscapeEditorCustomNodeBuilder_Layers::HandleAcceptDrop(FDragDropEvent
 		int32 StartingLayerIndex = LandscapeEdMode->GetSelectedEditLayerIndex();
 		int32 DestinationLayerIndex = SlotIndexToLayerIndex(SlotIndex);
 
-		if (StartingLayerIndex == DestinationLayerIndex)
+		if ((StartingLayerIndex == INDEX_NONE) 
+			|| (DestinationLayerIndex == INDEX_NONE)
+			|| (StartingLayerIndex == DestinationLayerIndex))
 		{
 			// See comment further below about not returning Handled()
 			return FReply::Unhandled();
