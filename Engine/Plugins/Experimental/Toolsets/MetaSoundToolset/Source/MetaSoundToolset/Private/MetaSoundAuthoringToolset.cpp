@@ -10,13 +10,40 @@
 #include "MetaSoundToolsetSubsystem.h"
 #include "MetaSoundToolsetUtils.h"
 #include "Metasound.h"
+#include "MetasoundAssetManager.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundDocumentInterface.h"
+#include "MetasoundEditorModule.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundSource.h"
 #include "UObject/Package.h"
 
 namespace UE::MetaSoundToolset::Private
 {
+	/** The MetaSoundEditor has its own "restricted mode" that we need to respect
+	  * When set, we do not allow authoring of graphs, only MetaSound Preset workflows
+	  */
+	static bool IsRestrictedMode()
+	{
+		const Metasound::Editor::IMetasoundEditorModule* EditorModule =
+			FModuleManager::GetModulePtr<Metasound::Editor::IMetasoundEditorModule>(
+				Metasound::Editor::IMetasoundEditorModule::ModuleName);
+		return EditorModule && EditorModule->IsRestrictedMode();
+	}
+
+	/** Whether a loaded MetaSound is a preset. False when its class info can't be trusted. */
+	static bool IsPresetAsset(UObject* Asset)
+	{
+		const TScriptInterface<const IMetaSoundDocumentInterface> DocInterface(Asset);
+		if (!DocInterface.GetObject() || !DocInterface.GetInterface())
+		{
+			return false;
+		}
+
+		const Metasound::Frontend::FMetaSoundAssetClassInfo ClassInfo(*DocInterface.GetInterface());
+		return ClassInfo.bIsValid && ClassInfo.DocInfo.bIsPreset;
+	}
+
 	/**
 	 * The records a batch reports for the nodes it created, read back off the finished graph.
 	 *
@@ -90,6 +117,42 @@ namespace UE::MetaSoundToolset::Private
 			*AssetPath);
 		return false;
 	}
+}
+
+TArray<FName> UMetaSoundAuthoringToolset::GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+{
+	TArray<FName> Hidden = Super::GetToolsToHide(Provider);
+	
+	if (!UE::MetaSoundToolset::Private::IsRestrictedMode())
+	{
+		return Hidden;
+	}
+
+	// What the restricted editor still permits: create a preset, attach to one, retune its
+	// graph-input defaults, save. Everything that makes or reshapes a graph goes away.
+	Hidden.Append({
+		// non-preset assets
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, CreateSourceBuilder),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, CreatePatchBuilder),
+		// topology
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, AddNodes),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, RemoveNodes),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, Connect),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, Disconnect),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, ClearPins),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, AddGraphInputs),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, AddGraphOutputs),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, AddGraphVariables),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, RemoveGraphVariables),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, AddVariableNodes),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, LayoutGraph),
+		// pages are graph structure
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, SetBuildPage),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, AddGraphPage),
+		GET_FUNCTION_NAME_CHECKED(UMetaSoundAuthoringToolset, RemoveGraphPage),
+	});
+
+	return Hidden;
 }
 
 UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::CreateSourceBuilder(
@@ -251,6 +314,18 @@ UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::Atta
 			TEXT("'%s' is not a MetaSound (got %s). Only MetaSoundSource and MetaSoundPatch assets ")
 			TEXT("can be attached as builders."),
 			*AssetPath, *Asset->GetClass()->GetName()));
+		return FMetaSoundToolsetDocument();
+	}
+
+	// A restricted host opens presets only (MetasoundAssetDefinitions.cpp), and every inspection tool
+	// reaches its graph through an attached builder, so refuse here rather than hand back a builder
+	// over a graph the editor itself won't show.
+	if (Private::IsRestrictedMode() && !Private::IsPresetAsset(Asset))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' is not a preset. This editor permits preset MetaSounds only, so it cannot be ")
+			TEXT("attached as a builder."),
+			*AssetPath));
 		return FMetaSoundToolsetDocument();
 	}
 
