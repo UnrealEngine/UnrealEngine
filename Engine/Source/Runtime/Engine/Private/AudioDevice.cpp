@@ -95,6 +95,15 @@ FAutoConsoleVariableRef CVarWaitForSoundWaveToLoad(
 	TEXT("0: Attempt to play back, 1: Wait for load."),
 	ECVF_Default);
 
+static int32 EnforceWaveInstanceSourceBindingCvar = 1;
+FAutoConsoleVariableRef CVarEnforceWaveInstanceSourceBinding(
+	TEXT("au.EnforceWaveInstanceSourceBinding"),
+	EnforceWaveInstanceSourceBindingCvar,
+	TEXT("Whether a wave instance and the sound source rendering it are kept strictly bound to each other.\n")
+	TEXT("Just for rollback if needed; this is expected to be forced to 1 and removed soon.\n")
+	TEXT("0: Legacy behaviour, 1: Enforce the binding."),
+	ECVF_Default);
+
 static int32 BakedAnalysisEnabledCVar = 1;
 FAutoConsoleVariableRef CVarBakedAnalysisEnabledCVar(
 	TEXT("au.BakedAnalysisEnabled"),
@@ -4539,11 +4548,58 @@ void FAudioDevice::StopOldestStoppingSource()
 	check(FreeSources.Num() > 0);
 }
 
+bool FAudioDevice::IsWaveInstanceSourceBindingEnforced()
+{
+	return EnforceWaveInstanceSourceBindingCvar != 0;
+}
+
+void FAudioDevice::BindSource(FSoundSource* Source, FWaveInstance* WaveInstance)
+{
+	check(Source);
+	check(WaveInstance);
+
+	// Source should be unbound before calling this.
+	if (!ensure(Source->WaveInstance == nullptr))
+	{
+		UnbindSource(Source);
+	}
+
+	// WaveInstance should also be unbound before calling this.
+	FSoundSource* AlreadyBoundSource = WaveInstanceSourceMap.FindRef(WaveInstance);
+	if (!ensure(AlreadyBoundSource == nullptr))
+	{
+		UnbindSource(AlreadyBoundSource);
+	}
+
+	Source->WaveInstance = WaveInstance;
+	WaveInstanceSourceMap.Add(WaveInstance, Source);
+}
+
+void FAudioDevice::UnbindSource(FSoundSource* Source)
+{
+	check(Source);
+
+	if (FWaveInstance* WaveInstance = Source->WaveInstance)
+	{
+		Source->WaveInstance = nullptr;
+		WaveInstanceSourceMap.Remove(WaveInstance);
+	}
+}
+
 void FAudioDevice::ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveInstance)
 {
-	// Null before StopNow() so the profiler trace guard inside StopNow() skips the dangling pointer.
-	Source->WaveInstance = nullptr;
-	WaveInstanceSourceMap.Remove(WaveInstance);
+	// Unbind before StopNow() so the profiler trace guard inside StopNow() skips the dangling pointer.
+	if (IsWaveInstanceSourceBindingEnforced())
+	{
+		ensure(Source->WaveInstance == WaveInstance);
+		UnbindSource(Source);
+	}
+	else
+	{
+		Source->WaveInstance = nullptr;
+		WaveInstanceSourceMap.Remove(WaveInstance);
+	}
+
 	Source->StopNow();
 	FreeSources.AddUnique(Source);
 }
@@ -4677,6 +4733,8 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 
 	TArray<USoundWave*> StartingSoundWaves;
 
+	const bool bEnforceBinding = IsWaveInstanceSourceBindingEnforced();
+
 	// Start sources as needed.
 	for (int32 InstanceIndex = FirstActiveIndex; InstanceIndex < WaveInstances.Num(); InstanceIndex++)
 	{
@@ -4714,6 +4772,12 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 
 				StartingSoundWaves.AddUnique(WaveData);
 
+				// Commit the source to this wave instance for the whole preparation window.
+				if (bEnforceBinding)
+				{
+					BindSource(Source, WaveInstance);
+				}
+
 				// Prepare for initialization...
 				bool bSuccess = false;
 				if (Source->PrepareForInitialization(WaveInstance))
@@ -4750,11 +4814,13 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 					}
 				}
 
-				// If we succeeded above then we need to map the wave instance to the source
 				if (bSuccess)
 				{
-					// Associate wave instance with it which is used earlier in this function.
-					WaveInstanceSourceMap.Add(WaveInstance, Source);
+					if (!bEnforceBinding)
+					{
+						// Associate wave instance with it which is used earlier in this function.
+						WaveInstanceSourceMap.Add(WaveInstance, Source);
+					}
 				}
 				else
 				{
@@ -4764,9 +4830,17 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 					UE_LOGF(LogAudio, Log, "Failed to start sound source for %ls", (WaveInstance->ActiveSound && WaveInstance->ActiveSound->Sound) ? *WaveInstance->ActiveSound->Sound->GetName() : TEXT("UNKNOWN") );
 					AddSoundToStop(WaveInstance->ActiveSound);
 					WaveInstance->StopWithoutNotification();
-					Source->WaveInstance = nullptr;
-					FreeSources.Add(Source);
-					WaveInstanceSourceMap.Remove(WaveInstance);
+					if (bEnforceBinding)
+					{
+						UnbindSource(Source);
+						FreeSources.AddUnique(Source);
+					}
+					else
+					{
+						Source->WaveInstance = nullptr;
+						FreeSources.Add(Source);
+						WaveInstanceSourceMap.Remove(WaveInstance);
+					}
 				}
 			}
 			else // Source is valid
@@ -4791,6 +4865,10 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 					{
 						// If were ready to call init but failed, then we need to add the source and stop with notification
 						WaveInstance->StopWithoutNotification();
+						if (IsWaveInstanceSourceBindingEnforced())
+						{
+							UnbindSource(Source);
+						}
 						FreeSources.Add(Source);
 					}
 				}
@@ -6960,28 +7038,26 @@ void FAudioDevice::Flush(UWorld* WorldToFlush, bool bClearActivatedReverb)
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	// Stop all audio components attached to the scene
-	bool bFoundIgnoredComponent = false;
 	for (int32 Index = ActiveSounds.Num() - 1; Index >= 0; --Index)
 	{
 		FActiveSound* ActiveSound = ActiveSounds[Index];
+
 		// if we are in the editor we want to always flush the ActiveSounds
 		if (WorldToFlush && ActiveSound->bIgnoreForFlushing)
 		{
-			bFoundIgnoredComponent = true;
+			continue;
+		}
+
+		if (WorldToFlush == nullptr)
+		{
+			AddSoundToStop(ActiveSound);
 		}
 		else
 		{
-			if (WorldToFlush == nullptr)
+			UWorld* ActiveSoundWorld = ActiveSound->World.Get();
+			if (ActiveSoundWorld == nullptr || ActiveSoundWorld == WorldToFlush)
 			{
 				AddSoundToStop(ActiveSound);
-			}
-			else
-			{
-				UWorld* ActiveSoundWorld = ActiveSound->World.Get();
-				if (ActiveSoundWorld == nullptr || ActiveSoundWorld == WorldToFlush)
-				{
-					AddSoundToStop(ActiveSound);
-				}
 			}
 		}
 	}
@@ -7011,8 +7087,8 @@ void FAudioDevice::Flush(UWorld* WorldToFlush, bool bClearActivatedReverb)
 
 	if (WorldToFlush == nullptr)
 	{
-		// Abandon any source whose WaveInstance was already freed during teardown before the loops
-		// below dereference it (via ActiveSound, or WaveData inside FSoundSource::Stop). Same stale-
+		// Abandon any source whose WaveInstance was already freed during teardown before the loop
+		// below dereferences it (via ActiveSound, or WaveData inside FSoundSource::Stop). Same stale-
 		// pointer guard as StopSources; the pointer-keyed lookup never dereferences the dangling
 		// WaveInstance, and StopNow() with a null WaveInstance is safe (leaves source NotInitialized
 		// so Stop() below no-ops).
@@ -7029,34 +7105,18 @@ void FAudioDevice::Flush(UWorld* WorldToFlush, bool bClearActivatedReverb)
 		}
 
 		// Make sure sounds are fully stopped.
-		if (bFoundIgnoredComponent)
+		for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); SourceIndex++)
 		{
-			// We encountered an ignored component, so address the sounds individually.
-			// There's no need to individually clear WaveInstanceSourceMap elements,
-			// because FSoundSource::Stop(...) takes care of this.
-			for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); SourceIndex++)
-			{
-				const FWaveInstance* WaveInstance = Sources[SourceIndex]->GetWaveInstance();
-				if (WaveInstance == nullptr || !WaveInstance->ActiveSound->bIgnoreForFlushing)
-				{
-					Sources[ SourceIndex ]->Stop();
-				}
-			}
+			Sources[ SourceIndex ]->Stop();
 		}
-		else
-		{
-			// No components were ignored, so stop all sounds.
-			for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); SourceIndex++)
-			{
-				Sources[ SourceIndex ]->Stop();
-			}
 
-			WaveInstanceSourceMap.Reset();
-		}
-	}
+		// Every binding should already be gone: ProcessingPendingActiveSoundStops above ran with
+		// bForceDelete, which deletes every active sound.
+		ensureMsgf(WaveInstanceSourceMap.Num() == 0,
+			TEXT("Flush left %d wave instance/source binding(s) behind; expected all of them to be released already."),
+			WaveInstanceSourceMap.Num());
 
-	if (WorldToFlush == nullptr)
-	{
+		WaveInstanceSourceMap.Reset();
 		ReferencedSoundWaves.Reset();
 	}
 

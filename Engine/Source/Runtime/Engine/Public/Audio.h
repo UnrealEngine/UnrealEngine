@@ -789,7 +789,7 @@ protected:
 	/** Owning audio device. */
 	FAudioDevice* AudioDevice;
 
-	/** Contained wave instance. */
+	/** Associated wave instance. Should only be modified in FAudioDevice::BindSource / UnbindSource. */
 	FWaveInstance* WaveInstance;
 
 	/** Cached sound buffer associated with currently bound wave instance. */

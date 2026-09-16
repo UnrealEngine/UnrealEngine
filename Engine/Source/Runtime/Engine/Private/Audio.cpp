@@ -511,16 +511,24 @@ FString FSoundSource::Describe(bool bUseLongName)
 
 void FSoundSource::Stop()
 {
-	if (WaveInstance)
+	if (FWaveInstance* StoppingWaveInstance = WaveInstance)
 	{
 		// The sound is stopping, so set the envelope value to 0.0f
-		WaveInstance->SetEnvelopeValue(0.0f);
+		StoppingWaveInstance->SetEnvelopeValue(0.0f);
 		NotifyPlaybackData();
 
 		check(AudioDevice);
-		AudioDevice->WaveInstanceSourceMap.Remove(WaveInstance);
-		WaveInstance->NotifyFinished(true);
-		WaveInstance = nullptr;
+		if (FAudioDevice::IsWaveInstanceSourceBindingEnforced())
+		{
+			AudioDevice->UnbindSource(this);
+			StoppingWaveInstance->NotifyFinished(true);
+		}
+		else
+		{
+			AudioDevice->WaveInstanceSourceMap.Remove(StoppingWaveInstance);
+			StoppingWaveInstance->NotifyFinished(true);
+			WaveInstance = nullptr;
+		}
 	}
 
 	// Remove this source from free list regardless of if this had a wave instance created

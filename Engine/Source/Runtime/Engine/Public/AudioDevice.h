@@ -1858,6 +1858,24 @@ private:
 	/** Stops oldest sound source. */
 	void StopOldestStoppingSource();
 
+	/**
+	 * Binds a wave instance to the source that will render it. The binding is stored twice - forward in
+	 * WaveInstanceSourceMap and back in FSoundSource::WaveInstance. Do not write either half directly.
+	 */
+	void BindSource(FSoundSource* Source, FWaveInstance* WaveInstance);
+
+public:
+	/**
+	 * Whether the wave instance / sound source binding is strictly enforced (au.EnforceWaveInstanceSourceBinding).
+	 * This is expected always to be true once it is proven not to cause any regressions.
+	 */
+	UE_INTERNAL static ENGINE_API bool IsWaveInstanceSourceBindingEnforced();
+
+private:
+
+	/** Unbind a source from its bound WaveInstance, if any. */
+	void UnbindSource(FSoundSource* Source);
+
 	/** Releases a source whose WaveInstance pointer is stale, nulling it and tearing down the voice safely. */
 	void ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveInstance);
 
@@ -2101,7 +2119,10 @@ private:
 	/** Subsystems tied to this device's lifecycle */
 	FAudioSubsystemCollection SubsystemCollection;
 
-	/** Set of sources used to play sounds (platform will subclass these) */
+	/**
+	 * Maps each wave instance to the source currently rendering it. Should not be modified except
+	 *  in BindSource / UnbindSource.
+	 */
 	TMap<FWaveInstance*, FSoundSource*>	WaveInstanceSourceMap;
 
 	/** Current properties of all sound classes */

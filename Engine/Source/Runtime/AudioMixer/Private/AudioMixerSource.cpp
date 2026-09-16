@@ -925,7 +925,15 @@ namespace Audio
 		check(InWaveInstance->WaveData);
 		USoundWave& SoundWave = *InWaveInstance->WaveData;
 
-		WaveInstance = InWaveInstance;
+		if (FAudioDevice::IsWaveInstanceSourceBindingEnforced())
+		{
+			// FAudioDevice::BindSource should already have bound us to InWaveInstance.
+			check(WaveInstance == InWaveInstance);
+		}
+		else
+		{
+			WaveInstance = InWaveInstance;
+		}
 
 		LPFFrequency = MAX_FILTER_FREQUENCY;
 

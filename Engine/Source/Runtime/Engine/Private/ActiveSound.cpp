@@ -1562,6 +1562,17 @@ void FActiveSound::RemoveWaveInstance(const UPTRINT WaveInstanceHash)
 {
 	if (FWaveInstance* WaveInstance = WaveInstances.FindRef(WaveInstanceHash))
 	{
+		// This is the only place an FWaveInstance is destroyed. Before doing so, make sure
+		//  its associated source is completely stopped and unbound.
+		if (FAudioDevice::IsWaveInstanceSourceBindingEnforced())
+		{
+			FSoundSource* Source = AudioDevice ? AudioDevice->GetSoundSource(WaveInstance) : nullptr;
+			if (!ensureMsgf(Source == nullptr, TEXT("Deleting wave instance '%s' while a sound source is still bound to it; stopping the source first."), *WaveInstance->GetName()))
+			{
+				Source->StopNow();
+			}
+		}
+
 		WaveInstances.Remove(WaveInstanceHash);
 		delete WaveInstance;
 	}
