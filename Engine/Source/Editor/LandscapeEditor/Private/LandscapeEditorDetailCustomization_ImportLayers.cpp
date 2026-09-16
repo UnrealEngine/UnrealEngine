@@ -414,6 +414,11 @@ FReply FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerC
 
 		// Creates a new layer info object asset, using the default if available, or a new empty one
 		ULandscapeLayerInfoObject* LayerInfo = UE::Landscape::CreateTargetLayerInfo(LayerName, PackageName, *FileName.ToString());
+		if (LayerInfo == nullptr)
+		{
+			return FReply::Handled();
+		}
+
 		LayerInfo->SetBlendMethod(GetDefault<ULandscapeSettings>()->GetTargetLayerDefaultBlendMethod(), /*bInModify = */false);
 
 		const UObject* LayerInfoAsUObject = LayerInfo; // HACK: If SetValue took a reference to a const ptr (T* const &) or a non-reference (T*) then this cast wouldn't be necessary
