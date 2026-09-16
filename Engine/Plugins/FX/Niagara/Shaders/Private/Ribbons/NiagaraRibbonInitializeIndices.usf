@@ -103,7 +103,7 @@ void InitializeIndices(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 			const float MAX_CURVATURE_FACTOR = 0.002f; // This will clamp the curvature to around 2.5 km and avoid numerical issues.
 		
-			const float MaxDisplacementError = max(GNiagaraRibbonTessellationMinDisplacementError, ScreenPercentage * sqrt(ViewDistance) / LODDistanceFactor);
+			const float MaxDisplacementError = max(GNiagaraRibbonTessellationMinDisplacementError, ScreenPercentage * ViewDistance * LODDistanceFactor);
 			float Tess = TessellationAngle / max(MAX_CURVATURE_FACTOR, acos(TessellationCurvature / (TessellationCurvature + MaxDisplacementError)));
 			// FMath::RoundUpToPowerOfTwo ? This could avoid vertices moving around as tesselation increases
 
