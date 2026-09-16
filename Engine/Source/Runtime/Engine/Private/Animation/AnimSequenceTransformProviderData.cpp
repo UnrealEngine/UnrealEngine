@@ -490,8 +490,10 @@ TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProvi
 		Out.Sequence = Entry.Sequence;
 		Out.PlayRate = Entry.PlayRate;
 		Out.Position = Entry.Position;
+		Out.RootMotionMode = Entry.RootMotionMode;
 		Out.Bounds = CachedData.SequenceBounds.IsValidIndex(SequenceIndex) ? CachedData.SequenceBounds[SequenceIndex] : FBoxSphereBounds(ForceInit);
 		Out.BoundsQuality = BoundsQuality;
+		Out.BoundsRevision = BoundsRevision;
 	}
 	return Entries;
 }
@@ -986,6 +988,8 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	++BoundsRevision;
+
 	if (!IsTemplate() && !FUObjectThreadContext::Get().IsRoutingPostLoad)
 	{
 		MarkPackageDirty();
@@ -1024,6 +1028,8 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 		Layers.SetNum(ASTP_MAX_ANIM_SEQUENCE_LAYERS);
 	}
 
+	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+
 	ForEachObjectOfClass(UAnimSequenceTransformProviderDataInstance::StaticClass(), [this](UObject* Obj)
 	{
 		if (UAnimSequenceTransformProviderDataInstance* Provider = Cast<UAnimSequenceTransformProviderDataInstance>(Obj))
@@ -1034,8 +1040,6 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 			}
 		}
 	});
-
-	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 
 	// Mark render state dirty for components which reference this asset.
 	FObjectCacheContextScope ObjectCacheScope;
@@ -1576,6 +1580,7 @@ void UAnimSequenceTransformProviderDataInstance::SetParentProvider(UAnimSequence
 		SequenceBoundsCache.Reset();
 	}
 	BoundsQuality = ProviderData->BoundsQuality;
+	BoundsRevision = ProviderData->BoundsRevision;
 	Layers = ProviderData->Layers;
 	BlendSpaces = ProviderData->BlendSpaces;
 	bEnableBlendTracking = ProviderData->bEnableBlendTracking;
@@ -1729,6 +1734,7 @@ TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProvi
 			Entries[SequenceIndex].Bounds = SlotData.Bounds;
 			Entries[SequenceIndex].bBoundsPending = SlotData.bBoundsPending;
 			Entries[SequenceIndex].BoundsGeneration = SlotData.BoundsGeneration;
+			Entries[SequenceIndex].BoundsRevision = BoundsRevision;
 			Entries[SequenceIndex].BoundsQuality = BoundsQuality;
 		}
 	}
@@ -1884,6 +1890,7 @@ void UAnimSequenceTransformProviderDataInstance::DrainPendingBounds(UWorld* Worl
 		const int32 SlotIndex = Result.SequenceIndex;
 		if (!IsSequenceValid(SlotIndex)
 			|| Sequences[SlotIndex].Sequence != Result.Sequence.Get()
+			|| Sequences[SlotIndex].RootMotionMode != Result.RootMotionMode
 			|| SequenceSlots.GetData(SlotIndex).BoundsGeneration != Result.Generation
 			|| !Result.bHasAcceptedShapes
 			|| Result.Bounds.ContainsNaN()
@@ -1901,7 +1908,7 @@ void UAnimSequenceTransformProviderDataInstance::DrainPendingBounds(UWorld* Worl
 		SequenceSlots.UpdateTrack(SlotIndex, SlotData, bDirty);
 		if (Result.SampleStep <= 1u)
 		{
-			SequenceBoundsCache.Add(TObjectKey<UAnimSequence>(Result.Sequence.Get()), SlotData.Bounds);
+			SequenceBoundsCache.Add(FAnimSequenceBoundsCacheKey{ Result.Sequence.Get(), Sequences[SlotIndex].RootMotionMode }, SlotData.Bounds);
 		}
 		bAppliedAnyResult = true;
 	}
@@ -1983,6 +1990,7 @@ FBoxSphereBounds UAnimSequenceTransformProviderDataInstance::GetProvisionalBound
 
 bool UAnimSequenceTransformProviderDataInstance::ResolveSequenceBounds(
 	UAnimSequence* Sequence,
+	EAnimSequenceRootMotionMode RootMotionMode,
 	FBoxSphereBounds& OutBounds,
 	bool& bOutRequestRefinement)
 {
@@ -1990,13 +1998,13 @@ bool UAnimSequenceTransformProviderDataInstance::ResolveSequenceBounds(
 	const bool bGpuMode = ShouldUseGpuBoundsRefinement();
 	bOutRequestRefinement = false;
 
-	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(TObjectKey<UAnimSequence>(Sequence)))
+	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(FAnimSequenceBoundsCacheKey{ Sequence, RootMotionMode }))
 	{
 		OutBounds = *CachedBounds;
 		return true;
 	}
 
-	if (!bGpuMode && BuildSequenceBounds(Sequence, OutBounds))
+	if (!bGpuMode && BuildSequenceBounds(Sequence, RootMotionMode, OutBounds))
 	{
 		return true;
 	}
@@ -2013,7 +2021,7 @@ bool UAnimSequenceTransformProviderDataInstance::ResolveSequenceBounds(
 	return true;
 }
 
-bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequence* Sequence, FBoxSphereBounds& OutBounds)
+bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, FBoxSphereBounds& OutBounds)
 {
 	check(IsInGameThread());
 	if (!Sequence || !SkinnedAsset)
@@ -2021,7 +2029,7 @@ bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequen
 		return false;
 	}
 
-	const TObjectKey<UAnimSequence> Key(Sequence);
+	const FAnimSequenceBoundsCacheKey Key(Sequence, RootMotionMode);
 	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(Key))
 	{
 		OutBounds = *CachedBounds;
@@ -2030,6 +2038,7 @@ bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequen
 
 	FAnimSequenceBoundsSweepSettings Settings;
 	Settings.TargetSampleRate = 0.0f;
+	Settings.RootMotionMode = RootMotionMode;
 	if (!::BuildAnimSequencePhysicsBounds(*Sequence, *SkinnedAsset, Settings, OutBounds))
 	{
 		return false;
@@ -2283,9 +2292,11 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 			Entry.Sequence = Source.Sequence;
 			Entry.PlayRate = Source.PlayRate;
 			Entry.Position = Source.Position;
+			Entry.RootMotionMode = Source.RootMotionMode;
 			Entry.Bounds = SlotData.Bounds;
 			Entry.bBoundsPending = SlotData.bBoundsPending;
 			Entry.BoundsGeneration = SlotData.BoundsGeneration;
+			Entry.BoundsRevision = BoundsRevision;
 			Entry.BoundsQuality = BoundsQuality;
 		}
 
@@ -2440,7 +2451,7 @@ void UAnimSequenceTransformProviderDataInstance::RefreshLoadedSequenceBounds()
 			FBoxSphereBounds SweptBounds;
 			const bool bBuiltInline = !bGpuMode &&
 				Sequences.IsValidIndex(SequenceIndex) &&
-				BuildSequenceBounds(Sequences[SequenceIndex].Sequence, SweptBounds);
+				BuildSequenceBounds(Sequences[SequenceIndex].Sequence, Sequences[SequenceIndex].RootMotionMode, SweptBounds);
 
 			SlotData.Bounds = bBuiltInline ? SweptBounds : ProvisionalBounds;
 			SlotData.BoundsSampleStep = bBuiltInline ? 1 : 0;
@@ -2507,7 +2518,7 @@ int32 UAnimSequenceTransformProviderDataInstance::AllocateSequence(const FAnimSe
 	UAnimSequence* SequenceAsset = Sequence.Sequence;
 	FBoxSphereBounds EffectiveBounds;
 	bool bBoundsPending = true;
-	if (!ResolveSequenceBounds(SequenceAsset, EffectiveBounds, bBoundsPending)
+	if (!ResolveSequenceBounds(SequenceAsset, Sequence.RootMotionMode, EffectiveBounds, bBoundsPending)
 		|| !IsValidSequenceInput(SequenceAsset, EffectiveBounds))
 	{
 		return INDEX_NONE;
@@ -2553,7 +2564,7 @@ bool UAnimSequenceTransformProviderDataInstance::SetSequence(
 	bool bBoundsPending = true;
 	if (!IsSequenceSlotActive(SlotIndex) ||
 		!SequenceSlots.GetData(SlotIndex).bUserAllocated ||
-		!ResolveSequenceBounds(SequenceAsset, EffectiveBounds, bBoundsPending) ||
+		!ResolveSequenceBounds(SequenceAsset, Sequence.RootMotionMode, EffectiveBounds, bBoundsPending) ||
 		!IsValidSequenceInput(SequenceAsset, EffectiveBounds))
 	{
 		return false;

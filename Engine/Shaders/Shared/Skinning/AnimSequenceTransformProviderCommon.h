@@ -15,8 +15,9 @@ namespace UE::HLSL
 struct FBoneRetargetingData
 {
 	uint AnimBoneIndex : 16;
-	uint RetargetMode : 15;
+	uint RetargetMode : 14;
 	uint bRequiresRefPoseRetarget : 1;
+	uint bLockRootBone : 1;
 };
 ASTP_STATIC_ASSERT(sizeof(FBoneRetargetingData) == 4, "FBoneRetargetingData must be 4 bytes");
 

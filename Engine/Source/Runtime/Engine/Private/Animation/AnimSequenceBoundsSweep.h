@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Animation/AnimSequenceTransformProviderData.h"
 
 class UAnimSequence;
 class USkinnedAsset;
@@ -15,6 +16,8 @@ struct FAnimSequenceBoundsSweepSettings
 	/** If non-zero, sample native frames at this stride instead of using TargetSampleRate. */
 	int32 SampleFrameStep = 0;
 
+	/** Controls whether bounds are evaluated with the reference or animated root transform. */
+	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 };
 
 /**

@@ -58,6 +58,14 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Registered Proxies"), STAT_AnimSequenceTran
 
 DECLARE_GPU_STAT(AnimSequenceTransformProvider);
 
+static TConstArrayView<FTransform> GetAnimRetargetBasis(const UAnimSequence* AnimSequence)
+{
+	const TArray<FTransform>& SkeletonRefPose = AnimSequence->GetSkeleton()->GetRefLocalPoses();
+	const TArray<FTransform>& RetargetTransforms = AnimSequence->GetRetargetTransforms();
+
+	return RetargetTransforms.Num() == SkeletonRefPose.Num() ? TConstArrayView<FTransform>(RetargetTransforms) : TConstArrayView<FTransform>(SkeletonRefPose);
+}
+
 static uint32 EncodeBoundsFloat(float Value)
 {
 	uint32 Bits;
@@ -418,6 +426,7 @@ FAnimSequenceTransformProvider::FProxyUserData::FProxyUserData(FAnimSequenceTran
 	, BoundsOwner(Proxy->GetBoundsOwner())
 	, SceneExtensionProxy(*Proxy->GetSceneExtensionProxy())
 	, BoundsQuality(Proxy->GetBoundsQuality())
+	, BoundsRevision(Proxy->GetSequences().IsEmpty() ? 0u : Proxy->GetSequences()[0].BoundsRevision)
 {
 	check(RenderData);
 }
@@ -543,15 +552,16 @@ void FAnimSequenceTransformProvider::BuildBoneTables(
 void FAnimSequenceTransformProvider::BuildRetargetingTables(
 	FRetargetingTables& RetargetingTables,
 	USkeleton* AnimSkeleton,
+	TConstArrayView<FTransform> AnimRefPose,
 	const USkinnedAsset* MeshAsset,
 	const FBoneTables& BoneTables,
-	FAnimCompactBoneTable& AnimCompactBoneTable)
+	FAnimCompactBoneTable& AnimCompactBoneTable,
+	EAnimSequenceRootMotionMode RootMotionMode)
 {
 	const USkeleton* TargetSkeleton = MeshAsset->GetSkeleton();
 	const FReferenceSkeleton& MeshRefSkeleton = MeshAsset->GetRefSkeleton();
 	const FReferenceSkeleton& TargetSkeletonRefSkeleton = TargetSkeleton->GetReferenceSkeleton();
 
-	const TArray<FTransform>& AnimRefPose = AnimSkeleton->GetRefLocalPoses();
 	const TArray<FTransform>& MeshRefPose = MeshRefSkeleton.GetRefBonePose();
 	const bool bUseSourceRetargetModes = TargetSkeleton->GetUseRetargetModesFromCompatibleSkeleton();
 
@@ -601,8 +611,9 @@ void FAnimSequenceTransformProvider::BuildRetargetingTables(
 
 			if (MeshBoneIndex == 0)
 			{
-				// Lock root bone translation to disable root motion.
-				Mode = EBoneTranslationRetargetingMode::Skeleton;
+				Mode = RootMotionMode == EAnimSequenceRootMotionMode::RefPose
+					? EBoneTranslationRetargetingMode::Skeleton
+					: EBoneTranslationRetargetingMode::Animation;
 			}
 
 			const FTransform& AnimRefTransform = AnimRefPose[AnimBoneIndex];
@@ -613,7 +624,7 @@ void FAnimSequenceTransformProvider::BuildRetargetingTables(
 					break;
 				case EBoneTranslationRetargetingMode::Skeleton:
 					Transform.SetTranslation(FVector3f(MeshRefTransform.GetTranslation()));
-					if (MeshBoneIndex == 0)
+					if (MeshBoneIndex == 0 && RootMotionMode == EAnimSequenceRootMotionMode::RefPose)
 					{
 						Transform.SetRotation(FQuat4f(MeshRefTransform.GetRotation()));
 					}
@@ -746,6 +757,7 @@ void FAnimSequenceTransformProvider::RegisterProxySequenceInternal(
 	check(AnimSequence);
 	USkeleton* SourceSkeleton = AnimSequence->GetSkeleton();
 	check(SourceSkeleton);
+	const EAnimSequenceRootMotionMode SequenceRootMotionMode = ProviderSequence.RootMotionMode;
 
 	TUniquePtr<FSequence>& Sequence = SequenceRegistry.FindOrAdd(AnimSequence);
 	const bool bIsNewSequence = !Sequence;
@@ -820,18 +832,20 @@ void FAnimSequenceTransformProvider::RegisterProxySequenceInternal(
 	for (int32 LODIndex = MinLODIndex; LODIndex < NumLODs; ++LODIndex)
 	{
 		FProxyUserData::FLOD& LOD = ProxyUserData.LODs[LODIndex];
-		const FMappingRegistryKey MappingRegistryKey(SourceSkeleton, SkinnedAsset, LODIndex, ExtensionProxy->HasSocketsInBoneMap());
+		const FMappingRegistryKey MappingRegistryKey(SourceSkeleton, SkinnedAsset, LODIndex, SequenceRootMotionMode, ExtensionProxy->HasSocketsInBoneMap(), AnimSequence->GetRetargetTransformsSourceName());
 		TUniquePtr<FMapping>& Mapping = MappingRegistry.FindOrAdd(MappingRegistryKey);
 		if (!Mapping)
 		{
 			Mapping = MakeUnique<FMapping>();
 			Mapping->SourceSkeleton = SourceSkeleton;
 			Mapping->SkinnedAsset = SkinnedAsset;
+			Mapping->RetargetSourceName = AnimSequence->GetRetargetTransformsSourceName();
 			Mapping->NumMeshBones = ProxyUserData.NumMeshBones;
 			Mapping->LODIndex = LODIndex;
+			Mapping->RootMotionMode = SequenceRootMotionMode;
 			Mapping->bHasSocketsInBoneMap = ExtensionProxy->HasSocketsInBoneMap();
 			Mapping->NumCompactBones = LOD.BoneTables.NumCompactBones;
-			BuildRetargetingTables(Mapping->RetargetingTables, SourceSkeleton, SkinnedAsset, LOD.BoneTables, *Sequence->AnimCompactBoneTable);
+			BuildRetargetingTables(Mapping->RetargetingTables, SourceSkeleton, GetAnimRetargetBasis(AnimSequence), SkinnedAsset, LOD.BoneTables, *Sequence->AnimCompactBoneTable, SequenceRootMotionMode);
 
 			Mapping->InvGlobalRefPoseTransforms.Reserve(Mapping->NumCompactBones);
 			for (uint32 CompactBoneIndex = 0; CompactBoneIndex < Mapping->NumCompactBones; ++CompactBoneIndex)
@@ -1093,7 +1107,7 @@ void FAnimSequenceTransformProvider::UnregisterProxySequenceInternal(
 			ProxyUserData.Mappings.Remove(Mapping);
 			TotalMappingMemory -= Mapping->GetAllocatedSize();
 			MappingsToUpload.Remove(Mapping);
-			MappingRegistry.Remove(FMappingRegistryKey(Mapping->SourceSkeleton, Mapping->SkinnedAsset, Mapping->LODIndex, Mapping->bHasSocketsInBoneMap));
+			MappingRegistry.Remove(FMappingRegistryKey(Mapping->SourceSkeleton, Mapping->SkinnedAsset, Mapping->LODIndex, Mapping->RootMotionMode, Mapping->bHasSocketsInBoneMap, Mapping->RetargetSourceName));
 			DEC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Mappings);
 		}
 	}
@@ -1413,7 +1427,9 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 			const FCompressedAnimSequence& PlatformCompressedData = CompressedAnimSequence.Get();
 
 			const TArray<FTransform>& AnimRefLocalPoses = AnimSequence->GetSkeleton()->GetRefLocalPoses();
+			const TConstArrayView<FTransform> AuthoredOnRefSkeleton = GetAnimRetargetBasis(AnimSequence);
 			check(Sequence.NumAnimBones <= (uint16)AnimRefLocalPoses.Num());
+			check(AuthoredOnRefSkeleton.Num() == AnimRefLocalPoses.Num());
 
 			const int32 NumTracks = PlatformCompressedData.CompressedTrackToSkeletonMapTable.Num();
 			TrackToBoneIndexMap.Reset(NumTracks);
@@ -1441,8 +1457,8 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 				, AnimSequence->GetAdditiveAnimType()
 			);
 
-			AnimLocalPoses.Reset(AnimRefLocalPoses.Num());
-			AnimLocalPoses.Append(AnimRefLocalPoses);
+			AnimLocalPoses.Reset(AuthoredOnRefSkeleton.Num());
+			AnimLocalPoses.Append(AuthoredOnRefSkeleton);
 
 			for (TConstSetBitIterator<> BitIt(Sequence.FramesRequested); BitIt; ++BitIt)
 			{
@@ -2348,8 +2364,9 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			{
 				if (SequenceBounds->Allocation.IsValid())
 				{
+					const UE::HLSL::FBoundsSequenceData& Seed = BoundsSequenceSeeds[SequenceBounds->Allocation.Offset];
 					TArrayView<UE::HLSL::FBoundsSequenceData> DstSeeds = ScatterUploader.Add_GetRef<UE::HLSL::FBoundsSequenceData>(SequenceBounds->Allocation.Offset, 1);
-					DstSeeds[0] = BoundsSequenceSeeds[SequenceBounds->Allocation.Offset];
+					DstSeeds[0] = Seed;
 				}
 			}
 		});
@@ -2396,6 +2413,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 						? Table->AnimBoneToAnimCompact[AnimBone]
 						: INVALID_BONE_INDEX;
 					RetargetingData.bRequiresRefPoseRetarget = Mapping->RetargetingTables.bRequiresRefPoseRetarget;
+					RetargetingData.bLockRootBone = CompactBoneIndex == 0 && Mapping->RootMotionMode == EAnimSequenceRootMotionMode::RefPose;
 				}
 			}
 		});
@@ -2520,6 +2538,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		int32 NumInstances;
 		uint32 NumTrackEntries;
 		uint32 BaseOffset;
+		const FProxyUserData* ProxyUserData;
 	};
 
 	TArray<FApplyBoundsDispatch, SceneRenderingAllocator> PerSequenceDispatches;
@@ -2532,11 +2551,12 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 		if (ProxyUserData.PerSequenceBounds.Count > 0)
 		{
-			PerSequenceDispatches.Add({
+				PerSequenceDispatches.Add({
 				Primitive->GetInstanceSceneDataOffset(),
 				Primitive->GetNumInstanceSceneDataEntries(),
 				ProxyUserData.PerSequenceBounds.Count,
-				ProxyUserData.PerSequenceBounds.BaseOffset
+				ProxyUserData.PerSequenceBounds.BaseOffset,
+				&ProxyUserData
 			});
 		}
 		else if (ProxyUserData.PerPoseBounds.Count > 0)
@@ -2545,7 +2565,8 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 				Primitive->GetInstanceSceneDataOffset(),
 				Primitive->GetNumInstanceSceneDataEntries(),
 				ProxyUserData.PerPoseBounds.Count,
-				ProxyUserData.PerPoseBounds.BaseOffset
+				ProxyUserData.PerPoseBounds.BaseOffset,
+				&ProxyUserData
 			});
 		}
 	}
@@ -3110,6 +3131,7 @@ void FAnimSequenceTransformProvider::PollBoundsReadbacks()
 			OutResult.Bounds = FBoxSphereBounds(Bounds);
 			OutResult.SequenceIndex = static_cast<int32>(Request.SlotIndex);
 			OutResult.Generation = Request.Generation;
+			OutResult.RootMotionMode = Request.Mapping ? Request.Mapping->RootMotionMode : EAnimSequenceRootMotionMode::RefPose;
 			OutResult.SampleStep = Request.SampleStep;
 			OutResult.bHasAcceptedShapes = IsValidBoundsResult(ResultIndex);
 		}
@@ -3135,7 +3157,7 @@ FAnimSequenceTransformProvider::FSequenceBounds* FAnimSequenceTransformProvider:
 	FBoundsShapeSet& ShapeSet,
 	const FAnimSequenceTransformProviderRenderSequence& ProviderSequence)
 {
-	const FSequenceBoundsKey Key{ &Sequence, &ShapeSet };
+	const FSequenceBoundsKey Key{ &Sequence, &ShapeSet, ProviderSequence.RootMotionMode, ProviderSequence.BoundsRevision };
 	TUniquePtr<FSequenceBounds>& Entry = SequenceBoundsRegistry.FindOrAdd(Key);
 	const bool bExactSeed = !ProviderSequence.bBoundsPending && ProviderSequence.Bounds.SphereRadius > 0.0f;
 	const FBoxSphereBounds Seed = ProviderSequence.Bounds;
@@ -3153,7 +3175,10 @@ FAnimSequenceTransformProvider::FSequenceBounds* FAnimSequenceTransformProvider:
 		BoundsSequencesToUpload.Add(Entry.Get());
 		bBoundsSequenceSeedsDirty = true;
 	}
-	else if (bExactSeed && !Entry->bSeedExact)
+	else if (bExactSeed && (!Entry->bSeedExact
+		|| !Entry->Seed.Origin.Equals(Seed.Origin)
+		|| !Entry->Seed.BoxExtent.Equals(Seed.BoxExtent)
+		|| !FMath::IsNearlyEqual(Entry->Seed.SphereRadius, Seed.SphereRadius)))
 	{
 		Entry->Seed = Seed;
 		Entry->bSeedExact = true;

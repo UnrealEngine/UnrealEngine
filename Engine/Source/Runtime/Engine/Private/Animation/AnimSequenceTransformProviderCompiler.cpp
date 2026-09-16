@@ -802,6 +802,7 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildSequence);
 		FAnimSequenceBoundsSweepSettings SweepSettings;
 		SweepSettings.TargetSampleRate = 0.0f;
+		SweepSettings.RootMotionMode = SequenceData.RootMotionMode;
 
 		if (!BuildAnimSequencePhysicsBounds(*Sequence, *SkinnedAsset, SweepSettings, Data->SequenceBounds[SequenceIndex]))
 		{
@@ -829,7 +830,7 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
 {
 	FMemoryHasherBlake3 Writer;
-	FGuid VersionGuid(0xB6E8C3F2, 0x5E9D70AB, 0xC95F6674, 0xD8E2F4BA);
+	FGuid VersionGuid(0xD8A8C749, 0xB7CE4AA5, 0xAFD1E496, 0x608A5731);
 	Writer << VersionGuid;
 
 	if (IsValid(SkinnedAsset))
@@ -842,6 +843,7 @@ FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITarg
 	{
 		Writer << SequenceIndex;
 		const FAnimSequenceTransformProviderSequence& SequenceData = Sequences[SequenceIndex];
+		Writer << SequenceData.RootMotionMode;
 		if (IsValid(SequenceData.Sequence))
 		{
 			FAnimationUtils::EnsureAnimSequenceLoaded(*SequenceData.Sequence);

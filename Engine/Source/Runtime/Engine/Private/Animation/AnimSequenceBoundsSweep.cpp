@@ -4,6 +4,8 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
+#include "Animation/SkeletonRemapping.h"
+#include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AttributesContainer.h"
 #include "Animation/AttributesRuntime.h"
@@ -144,6 +146,19 @@ bool BuildAnimSequencePhysicsBounds(
 			Sequence.GetAnimationPose(AnimationPoseData, ExtractionContext);
 		}
 
+		if (Settings.RootMotionMode == EAnimSequenceRootMotionMode::Animated && !CompactBoneIndices.IsEmpty())
+		{
+			FTransform AnimatedRoot = Sequence.ExtractRootTrackTransform(ExtractionContext, &BoneContainer);
+			const USkeleton* SourceSkeleton = Sequence.GetSkeleton();
+			const USkeleton* TargetSkeleton = SkinnedAsset.GetSkeleton();
+			const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
+			if (SkeletonRemapping.IsValid() && SkeletonRemapping.RequiresReferencePoseRetarget())
+			{
+				AnimatedRoot = SkeletonRemapping.RetargetBoneTransformToTargetSkeleton(0, AnimatedRoot);
+			}
+			AnimationPoseData.GetPose()[CompactBoneIndices[0]] = AnimatedRoot;
+		}
+
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(BuildAnimSequencePhysicsBounds_BuildGlobalPose);
 			for (int32 BoneIndexOffset = 0; BoneIndexOffset < BoneIndices.Num(); ++BoneIndexOffset)
@@ -157,7 +172,9 @@ bool BuildAnimSequencePhysicsBounds(
 				}
 				else
 				{
-					GlobalPose[MeshBoneIndex] = RefPose[MeshBoneIndex];
+					GlobalPose[MeshBoneIndex] = Settings.RootMotionMode == EAnimSequenceRootMotionMode::Animated
+						? AnimationPoseData.GetPose()[CompactIndex]
+						: RefPose[MeshBoneIndex];
 				}
 			}
 		}

@@ -180,6 +180,16 @@ struct FAnimSequenceTrackBlendSpaceData
 };
 
 UENUM(BlueprintType)
+enum class EAnimSequenceRootMotionMode : uint8
+{
+	/** Replace the root transform with the mesh reference pose. */
+	RefPose,
+
+	/** Preserve the animated root transform in the skeletal pose. */
+	Animated,
+};
+
+UENUM(BlueprintType)
 enum class EAnimSequenceBoundsQuality : uint8
 {
 	Conservative,
@@ -202,6 +212,10 @@ struct FAnimSequenceTransformProviderSequence
 	// The default position to start playing the animation.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	float Position = 0.0f;
+
+	/** Controls whether this sequence preserves its animated root in the skeletal pose. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 };
 
 struct FAnimSequenceTransformProviderRenderSequence
@@ -209,8 +223,10 @@ struct FAnimSequenceTransformProviderRenderSequence
 	TObjectPtr<UAnimSequence> Sequence;
 	float PlayRate = 1.0f;
 	float Position = 0.0f;
+	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
 	uint32 BoundsGeneration = 0;
+	uint32 BoundsRevision = 0;
 	bool bBoundsPending = false;
 	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::Conservative;
 };
@@ -687,12 +703,29 @@ struct FAnimSequenceSlotData
 	}
 };
 
+struct FAnimSequenceBoundsCacheKey
+{
+	TObjectKey<UAnimSequence> Sequence;
+	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+
+	bool operator==(const FAnimSequenceBoundsCacheKey& Other) const
+	{
+		return Sequence == Other.Sequence && RootMotionMode == Other.RootMotionMode;
+	}
+
+	friend uint32 GetTypeHash(const FAnimSequenceBoundsCacheKey& Key)
+	{
+		return HashCombine(GetTypeHash(Key.Sequence), uint32(Key.RootMotionMode));
+	}
+};
+
 struct FAnimSequenceTransformProviderBoundsResult
 {
 	TWeakObjectPtr<UAnimSequence> Sequence;
 	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
 	int32 SequenceIndex = INDEX_NONE;
 	uint32 Generation = 0;
+	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 	uint32 SampleStep = 1;
 	bool bHasAcceptedShapes = false;
 };
@@ -1129,6 +1162,8 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
 	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::PerSequence;
 
+	uint32 BoundsRevision = 0;
+
 	double GetWorldTime() const;
 
 	FRenderCommandFence DestroyFence;
@@ -1290,8 +1325,8 @@ private:
 	FBoxSphereBounds GetProvisionalBoundsSeed() const;
 	bool ShouldUseGpuBoundsRefinement() const;
 	void SetBoundsPendingState(FAnimSequenceSlotData& SlotData, bool bNeedsRefinement, bool bForceNewGeneration);
-	bool ResolveSequenceBounds(UAnimSequence* Sequence, FBoxSphereBounds& OutBounds, bool& bOutRequestRefinement);
-	bool BuildSequenceBounds(UAnimSequence* Sequence, FBoxSphereBounds& OutBounds);
+	bool ResolveSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, FBoxSphereBounds& OutBounds, bool& bOutRequestRefinement);
+	bool BuildSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionModeIn, FBoxSphereBounds& OutBounds);
 	void RefreshLoadedSequenceBounds();
 
 	UPROPERTY()
@@ -1304,7 +1339,7 @@ private:
 
 	/** Cached union of runtime slot bounds, recomputed when slot occupancy changes. */
 	FBoxSphereBounds SequenceBoundsUnion = FBoxSphereBounds(ForceInit);
-	TMap<TObjectKey<UAnimSequence>, FBoxSphereBounds> SequenceBoundsCache;
+	TMap<FAnimSequenceBoundsCacheKey, FBoxSphereBounds> SequenceBoundsCache;
 	uint32 NextBoundsGeneration = 1;
 	TArray<FAnimSequenceTransformProviderBoundsResult> PendingBoundsResults;
 	FDelegateHandle WorldTickEndHandle;

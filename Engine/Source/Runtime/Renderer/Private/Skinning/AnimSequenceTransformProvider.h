@@ -17,6 +17,7 @@
 #include "RHIGPUReadback.h"
 
 class FRHIGPUBufferReadback;
+class UAnimSequence;
 
 class FAnimSequenceTransformProvider
 	: public ISceneExtension
@@ -214,11 +215,13 @@ private:
 	void BuildRetargetingTables(
 		FRetargetingTables& RetargetingTables,
 		USkeleton* AnimSkeleton,
+		TConstArrayView<FTransform> AnimRefPose,
 		const USkinnedAsset* MeshAsset,
 		const FBoneTables& BoneTables,
-		FAnimCompactBoneTable& AnimCompactBoneTable);
+		FAnimCompactBoneTable& AnimCompactBoneTable,
+		EAnimSequenceRootMotionMode RootMotionMode);
 
-	bool AccumulateAnimCompactBones(const FRetargetingTables& RetargetingTables, uint32 NumCompactBones, FAnimCompactBoneTable& AnimCompactBoneTable);
+	static bool AccumulateAnimCompactBones(const FRetargetingTables& RetargetingTables, uint32 NumCompactBones, FAnimCompactBoneTable& AnimCompactBoneTable);
 
 	FBoundsShapeSet BuildBoundsShapeSet(const FMapping& Mapping, const FBoneTables& BoneTables) const;
 	FSequenceBounds* AcquirePerSequenceBounds(FSequence& Sequence, FBoundsShapeSet& ShapeSet, const FAnimSequenceTransformProviderRenderSequence& ProviderSequence);
@@ -294,26 +297,34 @@ private:
 	{
 		FMappingRegistryKey() = default;
 
-		FMappingRegistryKey(const USkeleton* InSourceSkeleton, const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex, bool bInHasSocketsInBoneMap = false)
+		FMappingRegistryKey(const USkeleton* InSourceSkeleton, const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex, EAnimSequenceRootMotionMode InRootMotionMode, bool bInHasSocketsInBoneMap = false, FName InRetargetSourceName = NAME_None)
 			: SourceSkeleton(InSourceSkeleton)
 			, SkinnedAsset(InSkinnedAsset)
 			, LODIndex(InLODIndex)
+			, RetargetSourceName(InRetargetSourceName)
+			, RootMotionMode(InRootMotionMode)
 			, bHasSocketsInBoneMap(bInHasSocketsInBoneMap)
 		{}
 
 		const USkeleton* SourceSkeleton = nullptr;
 		const USkinnedAsset* SkinnedAsset = nullptr;
 		uint32 LODIndex = 0;
+		FName RetargetSourceName = NAME_None;
+		EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 		bool bHasSocketsInBoneMap = false;
 
 		bool operator==(const FMappingRegistryKey& Other) const
 		{
-			return SourceSkeleton == Other.SourceSkeleton && SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex && bHasSocketsInBoneMap == Other.bHasSocketsInBoneMap;
+			return SourceSkeleton == Other.SourceSkeleton && SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex && RootMotionMode == Other.RootMotionMode && bHasSocketsInBoneMap == Other.bHasSocketsInBoneMap && RetargetSourceName == Other.RetargetSourceName;
 		}
 
 		friend uint32 GetTypeHash(const FMappingRegistryKey& Key)
 		{
-			return PointerHash(Key.SourceSkeleton, PointerHash(Key.SkinnedAsset, HashCombine(Key.LODIndex, uint32(Key.bHasSocketsInBoneMap))));
+			return HashCombine(
+				PointerHash(Key.SourceSkeleton, PointerHash(Key.SkinnedAsset)),
+				HashCombine(
+					HashCombine(Key.LODIndex, uint32(Key.RootMotionMode)),
+					HashCombine(uint32(Key.bHasSocketsInBoneMap), GetTypeHash(Key.RetargetSourceName))));
 		}
 	};
 
@@ -460,15 +471,17 @@ private:
 	{
 		FSequence* Sequence = nullptr;
 		FBoundsShapeSet* ShapeSet = nullptr;
+		EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+		uint32 BoundsRevision = 0;
 
 		bool operator==(const FSequenceBoundsKey& Other) const
 		{
-			return Sequence == Other.Sequence && ShapeSet == Other.ShapeSet;
+			return Sequence == Other.Sequence && ShapeSet == Other.ShapeSet && RootMotionMode == Other.RootMotionMode && BoundsRevision == Other.BoundsRevision;
 		}
 
 		friend uint32 GetTypeHash(const FSequenceBoundsKey& Key)
 		{
-			return PointerHash(Key.Sequence, PointerHash(Key.ShapeSet));
+			return PointerHash(Key.Sequence, PointerHash(Key.ShapeSet, HashCombine(uint32(Key.RootMotionMode), Key.BoundsRevision)));
 		}
 	};
 
@@ -491,6 +504,8 @@ private:
 		FRetargetingTables RetargetingTables;
 		const USkeleton* SourceSkeleton = nullptr;
 		const USkinnedAsset* SkinnedAsset = nullptr;
+		FName RetargetSourceName = NAME_None;
+		EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 		uint32 LODIndex = 0;
 		uint32 NumMeshBones = 0;
 		uint32 NumCompactBones = 0;
@@ -714,6 +729,8 @@ private:
 		uint32 NumPendingBoundsFits = 0;
 		bool bIsNaniteMesh = false;
 		EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::Conservative;
+		EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+		uint32 BoundsRevision = 0;
 		FBoundsSpan PerSequenceBounds;
 		FBoundsSpan PerPoseBounds;
 
