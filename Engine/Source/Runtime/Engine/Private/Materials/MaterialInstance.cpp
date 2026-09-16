@@ -49,6 +49,7 @@
 #include "Components/ComponentInterfaces.h"
 #include "Engine/World.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "AutoRTFM.h"
 #include "Containers/Ticker.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "Misc/CoreDelegates.h"
@@ -886,7 +887,11 @@ bool UMaterialInstance::AreRemainingOverridesValueRedundant()
 	if (bRedundant)
 	{
 		// Nothing re-arms the flag on failure, so a failed scan stays pending: materialization is expected to follow but is not guaranteed by this call.
-		bPendingFullRedundancyCheck.store(false, std::memory_order_relaxed);
+		// Atomic stores are AutoRTFM hazards in closed code (Verse).
+		UE_AUTORTFM_OPEN_NO_SANITIZE
+		{
+			bPendingFullRedundancyCheck.store(false, std::memory_order_relaxed);
+		};
 	}
 	return bRedundant;
 }
@@ -1155,7 +1160,6 @@ UMaterialInstance::UMaterialInstance(const FObjectInitializer& ObjectInitializer
 	ReentrantFlag[1] = false;
 #endif
 	ShadingModels = MSM_Unlit;
-	RenderProxy = nullptr;
 	PhysMaterial = nullptr;
 	for (TObjectPtr<UPhysicalMaterial>& PhysMat : PhysicalMaterialMap)
 	{
@@ -1483,6 +1487,16 @@ bool UMaterialInstance::InitializeRenderProxy(ERenderProxyInitMode InitMode)
 {
 	LLM_SCOPE(ELLMTag::MaterialInstance);
 	TRACE_CPUPROFILER_EVENT_SCOPE(MaterialInstance_InitializeRenderProxy);
+
+	// A closed AutoRTFM transaction (Verse) cannot roll back the CAS publication or bResourceCreated, and the parameter arrays this materialization would push are still undo-logged. 
+	if (AutoRTFM::IsClosed())
+	{
+		AutoRTFM::OnCommit([this]
+		{
+			InitializeRenderProxy(ERenderProxyInitMode::Immediate);
+		});
+		return false;
+	}
 
 	// Post-BeginDestroy, setting bResourceCreated would wedge IsReadyForFinishDestroy (no clearing render command left to run).
 	if (!RenderProxy.load()
@@ -2858,13 +2872,17 @@ FMaterialRenderProxy* UMaterialInstance::GetRenderProxy() const
 	// Only tracked hand-outs raise the flag, so an instance that only ever served per-frame dynamic fetches skips the BeginDestroy purge and the
 	// reparent flush entirely. Check-then-set: unconditional stores from parallel mesh passes ping-pong the cache line. The single store is seq_cst.
 	// See the threading contract in MaterialRenderProxyDependencies.h.
+	// Scene-proxy construction can run inside a closed AutoRTFM transaction
 	if (bTrackDependents)
 	{
-		if (!bProvidedFallbackRenderProxy.load(std::memory_order_relaxed))
+		UE_AUTORTFM_OPEN_NO_SANITIZE
 		{
-			bProvidedFallbackRenderProxy.store(true, std::memory_order_seq_cst);
-		}
-		RegisterDependent(this);
+			if (!bProvidedFallbackRenderProxy.load(std::memory_order_relaxed))
+			{
+				bProvidedFallbackRenderProxy.store(true, std::memory_order_seq_cst);
+			}
+			RegisterDependent(this);
+		};
 	}
 
 	// A MID parent is never wired as a proxy parent (GetSafeRenderProxyParent substitutes the default material), so render the default material
@@ -2889,11 +2907,14 @@ FMaterialRenderProxy* UMaterialInstance::GetRenderProxy() const
 		}
 		if (bTrackDependents)
 		{
-			if (!AncestorInstance->bProvidedFallbackRenderProxy.load(std::memory_order_relaxed))
+			UE_AUTORTFM_OPEN_NO_SANITIZE
 			{
-				AncestorInstance->bProvidedFallbackRenderProxy.store(true, std::memory_order_seq_cst);
-			}
-			RegisterDependent(AncestorInstance);
+				if (!AncestorInstance->bProvidedFallbackRenderProxy.load(std::memory_order_relaxed))
+				{
+					AncestorInstance->bProvidedFallbackRenderProxy.store(true, std::memory_order_seq_cst);
+				}
+				RegisterDependent(AncestorInstance);
+			};
 		}
 		Ancestor = AncestorInstance->Parent;
 	}
@@ -4854,8 +4875,11 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 		}
 		if (bSetParent)
 		{
-			// The parameter arrays were last verified against the previous parent.
-			bPendingFullRedundancyCheck.store(true, std::memory_order_relaxed);
+			// The parameter arrays were last verified against the previous parent. Stored in the open without the sanitizer (AutoRTFM hazard otherwise)
+			UE_AUTORTFM_OPEN_NO_SANITIZE
+			{
+				bPendingFullRedundancyCheck.store(true, std::memory_order_relaxed);
+			};
 		}
 
 		if (bSetParent && RecacheShaders)
