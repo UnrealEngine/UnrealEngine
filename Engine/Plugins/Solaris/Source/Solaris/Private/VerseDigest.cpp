@@ -43,8 +43,7 @@ static bool ShouldWriteToEditorOnlyData(const FObjectPreSaveContext& ObjectSaveC
 	bool bShouldWriteDigestToEditorOnlyData = false;
 #if WITH_EDITOR
 	const ITargetPlatform* CookTarget = ObjectSaveContext.GetTargetPlatform();
-	bShouldWriteDigestToEditorOnlyData = CookTarget && !CookTarget->IsServerOnly()
-		&& (ObjectSaveContext.GetSaveFlags() & SAVE_Optional) != 0;
+	bShouldWriteDigestToEditorOnlyData = CookTarget && !CookTarget->IsServerOnly();
 #endif	  // WITH_EDITOR
 
 #if !WITH_EDITORONLY_DATA
