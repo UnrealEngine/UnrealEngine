@@ -601,6 +601,7 @@ private:
 		}
 
 		TSharedPtr<SNumericEntryBox<T>> NumericEntryBox;
+		TWeakPtr<FRigControlElementDetails> WeakThisPtr = StaticCastWeakPtr<FRigControlElementDetails>(AsWeak());
 		
 		FDetailWidgetRow& WidgetRow = CategoryBuilder.AddCustomRow(Label);
 		TAttribute<ECheckBoxState> ToggleChecked;
@@ -748,7 +749,36 @@ private:
 	        {
         		OnValueChanged(InValue, InCommitType, true);
 	        })
-	        .MinSliderValue_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
+	        .OnBeginSliderMovement_Lambda([WeakThisPtr, Keys, ValueType]()
+			{
+				if(ValueType != ERigControlValueType::Current)
+				{
+					return;
+				}
+
+				const TSharedPtr<FRigControlElementDetails> StrongThisPtr = WeakThisPtr.Pin();
+				if(!StrongThisPtr.IsValid())
+				{
+					return;
+				}
+
+				if(FControlRigAssetInterfacePtr Asset = StrongThisPtr->PerElementInfos[0].GetAsset())
+				{
+					if(UControlRig* DebuggedRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
+					{
+						StrongThisPtr->InteractionScopes.Emplace(
+							MakeUnique<FControlRigInteractionScope>(DebuggedRig, Keys, EControlRigInteractionType::Value));
+					}
+				}
+			})
+			.OnEndSliderMovement_Lambda([WeakThisPtr](T InValue)
+			{
+				if(const TSharedPtr<FRigControlElementDetails> StrongThisPtr = WeakThisPtr.Pin())
+				{
+					StrongThisPtr->InteractionScopes.Reset();
+				}
+			})
+			.MinSliderValue_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
 			 {
 				 if(ValueType == ERigControlValueType::Current || ValueType == ERigControlValueType::Initial)
 				 {
