@@ -37,6 +37,7 @@ FChangelistService::FChangelistService(
 
 FChangelistService::~FChangelistService()
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	OnCLDescriptionUpdated.Clear();
 }
 
@@ -297,7 +298,8 @@ FChangelistData FChangelistData::Parse(
 			const FString* Action = Record.Find(FString::Printf(TEXT("action%d"), I));
 			if (Action)
 			{
-				Out.ShelvedFiles.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action), Record.FindRef(FString::Printf(TEXT("type%d"), I))));
+				// describe -S carries the shelved digest for every action but delete, so this costs no extra query.
+				Out.ShelvedFiles.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action), Record.FindRef(FString::Printf(TEXT("type%d"), I)), FString(), Record.FindRef(FString::Printf(TEXT("digest%d"), I))));
 			}
 			++I;
 		}
@@ -339,7 +341,7 @@ void FChangelistService::CacheChangelistData()
 
 void FChangelistService::UpdateCachedChangelistData()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::DepotFileToLocalFile);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateCachedChangelistData);
 	check(ParseChangelistTask.IsCompleted());
 	FChangelistData NewChangelist = ParseChangelistTask.GetResult();
 
@@ -453,6 +455,9 @@ void FChangelistService::DeleteShelvedFiles(TFunction<void(const FSCCommand&)> O
 			if (Cmd.bSuccess)
 			{
 				Changelist.ShelvedFiles.Reset();
+				Changelist.bIsShelfComplete = false;
+				bIsShelfReady = false;
+				
 				UE_LOGF(LogSubmitToolP4, Log, "CL %ls delete shelf operation succeeded", *GetCLID());
 			}
 			else if (Cmd.bDroppedConnection)
@@ -649,6 +654,12 @@ void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<v
 				UE_LOGF(LogSubmitToolP4, Log, "CL %ls shelved files have been updated", *GetCLID());
 				Changelist.bIsShelfComplete = true;
 				bIsShelfReady = true;
+
+				// p4 shelve reports no digest, so every stored value still describes the pre-reshelve shelf.
+				for (const FSCFileRef& ShelvedFile : Changelist.ShelvedFiles)
+				{
+					ShelvedFile->ResetDigest();
+				}
 			}
 			else if (Cmd.bDroppedConnection)
 			{
@@ -664,6 +675,70 @@ void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<v
 				OnComplete(Cmd);
 			}
 		}));
+}
+
+void FChangelistService::RefreshShelvedDigests(TFunction<void(bool)> OnComplete)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::RefreshShelvedDigests);
+
+	const bool bAnyMissing = Changelist.ShelvedFiles.ContainsByPredicate(
+		[](const FSCFileRef& InFile) { return !InFile->IsDeleted() && InFile->GetShelvedDigest().IsEmpty(); });
+
+	if (!bAnyMissing)
+	{
+		if (OnComplete != nullptr)
+		{
+			OnComplete(true);
+		}
+		return;
+	}
+
+	FSCCommandConfig AdditionalConfig;
+	AdditionalConfig.bSilentErrors = true;
+
+	SourceControlService->RunCommand(TEXT("describe"), { TEXT("-S"), CLID }, FOnSCCCommandComplete::CreateLambda(
+		[OnComplete, this](const FSCCommand& Cmd)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::RefreshShelvedDigests_callback);
+
+			if (Cmd.bSuccess)
+			{
+				for (const FSCCRecord& Record : Cmd.Values)
+				{
+					// Driven by the digests present rather than by index, so deletes and gaps need no handling.
+					for (const TPair<FString, FString>& Field : Record)
+					{
+						if (Field.Value.IsEmpty() || !Field.Key.StartsWith(TEXT("digest")))
+						{
+							continue;
+						}
+
+						const FString* DepotFile = Record.Find(FString(TEXT("depotFile")) + Field.Key.RightChop(6));
+						if (DepotFile == nullptr)
+						{
+							continue;
+						}
+
+						FSCFileRef* FoundFile = Changelist.ShelvedFiles.FindByPredicate(
+							[DepotFile](const FSCFileRef& InFileRef) { return InFileRef->GetDepotPath().Equals(*DepotFile, ESearchCase::IgnoreCase); });
+
+						if (FoundFile != nullptr)
+						{
+							(*FoundFile)->UpdateShelvedDigest(Field.Value);
+						}
+					}
+				}
+			}
+			else
+			{
+				UE_LOGF(LogSubmitToolP4, Warning, "CL %ls shelved digest refresh failed, the shelf stays unverified", *GetCLID());
+			}
+
+			if (OnComplete != nullptr)
+			{
+				OnComplete(Cmd.bSuccess);
+			}
+		}), AdditionalConfig);
 }
 
 bool FChangelistService::P4Tick(float DeltaTime)
@@ -786,6 +861,10 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 				{
 					(*FoundFile)->UpdateFileType(FileType);
 				}
+
+				// p4 shelve reports no digest, so anything stored describes the shelf this call just replaced.
+				(*FoundFile)->ResetDigest();
+
 				NewShelvedFiles.Add(*FoundFile);
 			}
 			else
@@ -1004,11 +1083,11 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 			if (File->CanCompareLocalMD5())
 			{
 				DigestFiles.Add(File);
-				DigestArgs.Emplace(*WriteToString<256>(File->GetDepotPath(), "@=", CLID));
+				DigestArgs.Emplace(File->GetDepotPath() + TEXT("@=") + CLID);
 			}
 			else
 			{
-				DiffArgs.Emplace(*WriteToString<256>(File->GetDepotPath(), "@=", CLID));
+				DiffArgs.Emplace(File->GetDepotPath() + TEXT("@=") + CLID);
 			}
 		}
 

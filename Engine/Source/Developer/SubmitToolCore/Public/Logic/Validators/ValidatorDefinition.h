@@ -255,9 +255,6 @@ struct FValidatorDefinition
 	/// 
 	UPROPERTY()
 	bool bTreatWarningsAsErrors = false;
-	
-	UPROPERTY()
-	bool bInvalidatesWhenOutOfDate = false;
 
 	///
 	///	If this validator maintains a local cache of results per file between runs on the same CL, used for incremental validations
@@ -422,7 +419,7 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 
 	///
 	/// Only takes effect when validator is marked optional. Use in combination with
-	/// PopupMessageWhenFailed to restrict the popup to specific exit codes — the popup
+	/// PopupMessageWhenFailed to restrict the popup to specific exit codes - the popup
 	/// is only shown when a failed process's exit code is in this list. Empty list
 	/// means no restriction (popup shown whenever the validator fails).
 	///
@@ -560,6 +557,13 @@ struct FPreflightValidatorDefinition : public FValidatorDefinition
 	/// 
 	UPROPERTY()
 	int32 MaxPreflightAgeInHours = 12;
+
+	///
+	/// Name of the Horde job report carrying the shelf fingerprint the preflight ran against.
+	/// Set empty to skip the comparison.
+	///
+	UPROPERTY()
+	FString ShelfFingerprintReportName = TEXT("preflight-shelf-fingerprint");
 };
 
 

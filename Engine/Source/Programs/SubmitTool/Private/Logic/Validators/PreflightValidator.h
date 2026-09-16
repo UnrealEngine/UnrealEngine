@@ -32,9 +32,11 @@ protected:
 
 	void RemoveCallbacks();
 
-	FTag* PreflightTag; 
+	FTag* PreflightTag;
 
 	FPreflightTemplateDefinition SuggestedTemplate;
+
+	bool bRequestedDigestRefresh = false;
 
 	virtual void ValidationFinished(bool bSuccess) override;
 	FDelegateHandle PreflightUpdateHandler;

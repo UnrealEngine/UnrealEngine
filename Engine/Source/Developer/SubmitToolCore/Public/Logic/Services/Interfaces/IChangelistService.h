@@ -78,6 +78,7 @@ public:
 	virtual void UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(const FSCCommand&)> OnComplete = nullptr) = 0;
 	virtual void CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete) = 0;
 	virtual void EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady = nullptr) = 0;
+	virtual void RefreshShelvedDigests(TFunction<void(bool)> OnComplete) = 0;
 	virtual void CancelP4Operations() = 0;
 
 	FOnCLDescriptionUpdated OnCLDescriptionUpdated;

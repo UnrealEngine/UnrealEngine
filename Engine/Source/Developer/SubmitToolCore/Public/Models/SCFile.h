@@ -19,11 +19,12 @@ enum ESCFileState : int64
 class FSCFile final : public TSharedFromThis<class FSCFile, ESPMode::ThreadSafe>
 {
 public:
-	FSCFile(const FString& InFilename, const FString& InDepotPath, ESCFileState InState, const FString& InFileType = FString(), const FString& InMovedFile = FString())
+	FSCFile(const FString& InFilename, const FString& InDepotPath, ESCFileState InState, const FString& InFileType = FString(), const FString& InMovedFile = FString(), const FString& InShelvedDigest = FString())
 	: Filename(InFilename)
 	, DepotPath(InDepotPath)
 	, FileType(InFileType)
 	, MovedFile(InMovedFile)
+	, ShelvedDigest(InShelvedDigest)
 	, State(InState)
 	{
 		FPaths::NormalizeFilename(Filename);
@@ -42,8 +43,14 @@ public:
 	const FString& GetMovedFile() const { return MovedFile; }
 	bool IsMove() const { return !MovedFile.IsEmpty(); }
 	void UpdateState(ESCFileState NewState) { State = NewState; }
-	void UpdateFilename(const FString& NewFilename) { Filename = NewFilename; }
+	void UpdateFilename(FString NewFilename) { FPaths::NormalizeFilename(NewFilename); Filename = MoveTemp(NewFilename); }
 	void UpdateFileType(const FString& NewFileType) { FileType = NewFileType; }
+
+	const FString& GetShelvedDigest() const { return ShelvedDigest; }
+	void UpdateShelvedDigest(const FString& NewShelvedDigest) { ShelvedDigest = NewShelvedDigest; }
+
+	// Whatever is stored describes the shelf as it was, so a reshelve drops it rather than carrying it forward.
+	void ResetDigest() { ShelvedDigest.Reset(); }
 
 	bool IsAdded() const { return State == ESCFileState::Add; };
 	bool IsCheckedOut() const { return State == ESCFileState::Edit || State == ESCFileState::Unknown; }
@@ -69,6 +76,7 @@ private:
 	FString DepotPath;
 	FString FileType;
 	FString MovedFile;
+	FString ShelvedDigest;
 	ESCFileState State;
 };
 

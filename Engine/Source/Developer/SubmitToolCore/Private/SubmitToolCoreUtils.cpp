@@ -2,8 +2,10 @@
 
 #include "SubmitToolCoreUtils.h"
 
+#include "Containers/StringConv.h"
 #include "Internationalization/Regex.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "Logging/SubmitToolLog.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManagerGeneric.h"
@@ -102,6 +104,52 @@ bool FSubmitToolCoreUtils::AnyFileMatchesRegexPath(const FString& InRegexPath, c
 	}
 
 	return false;
+}
+
+bool FSubmitToolCoreUtils::TryHashShelfDigests(TConstArrayView<FSCFileRef> InShelvedFiles, uint64& OutFingerprint)
+{
+	uint64 Fingerprint = 0;
+
+	for (const FSCFileRef& File : InShelvedFiles)
+	{
+		// p4 reports no digest for a delete, so its path alone carries the change.
+		const FString& ShelvedDigest = File->GetShelvedDigest();
+
+		// Hashing a subset would come back as a mismatch for the wrong reason.
+		if (!File->IsDeleted() && ShelvedDigest.IsEmpty())
+		{
+			return false;
+		}
+
+		// Depot path and digest case both vary between p4 commands, so fold the whole element.
+		// Folded by hand because FString::ToLower and C# ToLowerInvariant disagree outside ASCII.
+		FString Element = File->GetDepotPath() + ShelvedDigest;
+		for (TCHAR& Char : Element)
+		{
+			if (Char >= TEXT('A') && Char <= TEXT('Z'))
+			{
+				Char = static_cast<TCHAR>(Char + (TEXT('a') - TEXT('A')));
+			}
+		}
+
+		// UTF-8 rather than the native TCHAR bytes, to match what the C# side hashes.
+		const auto ElementUtf8 = StringCast<UTF8CHAR>(*Element);
+
+		FMD5 Md5;
+		Md5.Update(reinterpret_cast<const uint8*>(ElementUtf8.Get()), ElementUtf8.Length());
+
+		uint8 Hash[16];
+		Md5.Final(Hash);
+
+		uint64 Contribution;
+		FMemory::Memcpy(&Contribution, Hash, sizeof(Contribution));
+
+		// Wrapping uint64 addition commutes, which is what makes the order irrelevant.
+		Fingerprint += Contribution;
+	}
+
+	OutFingerprint = Fingerprint;
+	return true;
 }
 
 bool FSubmitToolCoreUtils::IsFileInHierarchy(const FString& InWildcard, const FString& InPath)

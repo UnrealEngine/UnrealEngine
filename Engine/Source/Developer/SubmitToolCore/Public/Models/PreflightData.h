@@ -51,14 +51,14 @@ struct FPreflightResultData
 		return State == EPreflightState::Completed && Outcome == EPreflightOutcome::Success && Errors.Num() == 0;
 	}
 
-	bool operator==(const FPreflightResultData& other) const
+	bool operator==(const FPreflightResultData& Other) const
 	{
-		return State == other.State && Outcome == other.Outcome;
+		return State == Other.State && Outcome == Other.Outcome;
 	}
 
-	bool operator!=(const FPreflightResultData& other) const
+	bool operator!=(const FPreflightResultData& Other) const
 	{
-		return !(*this == other);
+		return !(*this == Other);
 	}
 };
 
@@ -103,6 +103,23 @@ struct FPFBatch
 };
 
 USTRUCT()
+struct FPFReport
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Name;
+	UPROPERTY()
+	FString Placement;
+	UPROPERTY()
+	FString Content;
+
+
+	bool operator==(const FPFReport& other) const = default;
+	bool operator!=(const FPFReport& other) const = default;
+};
+
+USTRUCT()
 struct FPreflightData
 {
 	GENERATED_BODY()
@@ -121,6 +138,8 @@ struct FPreflightData
 	TArray<FPFBatch> Batches;
 	UPROPERTY()
 	FString State;
+	UPROPERTY()
+	TArray<FPFReport> Reports;
 
 	FPreflightResultData CachedResults;
 
@@ -221,6 +240,13 @@ struct FPreflightData
 		}
 
 		return false;
+	}
+
+	// Horde publishes reports as a flat list keyed only by name, and other producers share it.
+	const FString* FindReportContent(const FString& InReportName) const
+	{
+		const FPFReport* Found = Reports.FindByPredicate([&InReportName](const FPFReport& InReport) { return InReport.Name.Equals(InReportName, ESearchCase::IgnoreCase); });
+		return Found != nullptr ? &Found->Content : nullptr;
 	}
 
 

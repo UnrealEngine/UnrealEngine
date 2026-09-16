@@ -9,8 +9,7 @@
 #include "Internationalization/Regex.h"
 #include "Models/ModelInterface.h"
 #include "Misc/StringOutputDevice.h"
-#include "HAL/PlatformFileManager.h"
-#include "GenericPlatform/GenericPlatformFile.h"
+#include "SubmitToolCoreUtils.h"
 
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::PreflightValidator, FPreflightValidator)
 
@@ -48,6 +47,9 @@ void FPreflightValidator::ParseDefinition(const FString& InDefinition)
 bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPreflightValidator::Validate);
+
+	bRequestedDigestRefresh = false;
+
 	if(!PreflightTag->IsEnabled() || PreflightTag->GetValues().Num() == 0)
 	{
 		Skip();
@@ -147,7 +149,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 	{
 		for(FString PreflightId : PreflightValues)
 		{
-			if(PreflightId.Equals(TEXT("skip")) || PreflightId.Equals(TEXT("none")))
+			if(PreflightId.Equals(TEXT("skip"), ESearchCase::IgnoreCase) || PreflightId.Equals(TEXT("none"), ESearchCase::IgnoreCase))
 			{
 				// if we have at least one skip or none value, skip the validation altogether
 				Skip();
@@ -177,18 +179,38 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 
 				if(FoundData != nullptr && Definition != nullptr)
 				{
-					if(Definition->bInvalidatesWhenOutOfDate)
+					const FString& FingerprintReportName = GetTypedDefinition<FPreflightValidatorDefinition>()->ShelfFingerprintReportName;
+					const FString* ReportedFingerprint = FingerprintReportName.IsEmpty() ? nullptr : FoundData->FindReportContent(FingerprintReportName);
+					if(ReportedFingerprint != nullptr)
 					{
-						IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-						for(const FSCFileRef& file : ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL())
+						uint64 LocalFingerprint = 0;
+						if(!FSubmitToolCoreUtils::TryHashShelfDigests(ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL(), LocalFingerprint))
 						{
-							const FDateTime FileTimestampUTC = PlatformFile.GetTimeStamp(*file->GetFilename());
-							if(FileTimestampUTC > FoundData->CreateTime)
+							// A reshelve drops the digests, so fetch them once before calling the shelf unverifiable.
+							if(!bRequestedDigestRefresh)
 							{
-								LogFailure(FString::Printf(TEXT("[%s] %s is out of date! Please run a new preflight with the newest set of files."), *GetValidatorName(), *PreflightId));
-								FailedPreflights.Add(FoundData);
-								continue;
+								bRequestedDigestRefresh = true;
+								ServiceProvider.Pin()->GetService<IChangelistService>()->RefreshShelvedDigests([this](bool bSuccess)
+									{
+										if(!bSuccess)
+										{
+											LogFailure(FString::Printf(TEXT("[%s] Could not read the shelved digests, preflights will not be checked against the current shelf."), *GetValidatorName()), true);
+										}
+
+										TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+										ValidatePreflights(PreflightService->GetPreflightData(), PreflightService->GetUnlinkedPreflights());
+									});
+
+								return;
 							}
+
+							UE_LOGF(LogValidators, Verbose, "[%ls] %ls shelf fingerprint was not compared, the local shelf has no digests", *GetValidatorName(), *PreflightId);
+						}
+						else if(!ReportedFingerprint->Equals(FString::Printf(TEXT("%016llX"), LocalFingerprint), ESearchCase::IgnoreCase))
+						{
+							LogFailure(FString::Printf(TEXT("[%s] %s ran against a different shelf than the one being submitted, reshelve and run a new preflight."), *GetValidatorName(), *PreflightId));
+							FailedPreflights.Add(FoundData);
+							continue;
 						}
 					}
 

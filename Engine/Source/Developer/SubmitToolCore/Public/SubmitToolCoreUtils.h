@@ -24,6 +24,8 @@ public:
 	 */
 	static bool AnyFileMatchesRegexPath(const FString& InRegexPath, const FString& InStreamRoot, const TArray<FSCFileRef>& InFiles);
 
+	static bool TryHashShelfDigests(TConstArrayView<FSCFileRef> InShelvedFiles, uint64& OutFingerprint);
+
 	/** Converts a FConfigSection into the parenthesized property string that UScriptStruct::ImportText expects. */
 	static FString SectionToText(const FConfigSection& InSection);
 
