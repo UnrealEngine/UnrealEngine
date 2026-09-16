@@ -95,7 +95,7 @@ float3 ReconstructNormalFromDepthBuffer(float4 SvPosition)
 }
 
 // @return can be 0,0,0 if we don't have a good input normal
-float3 GetWorldSpaceNormalFromAOInput(float2 UV, float4 SvPosition)
+float3 GetWorldSpaceNormalFromAOInput(float2 UV, float4 SvPosition, float SceneDepth)
 {
 	float3 WorldNormal = 0;
 
@@ -120,13 +120,20 @@ float3 GetWorldSpaceNormalFromAOInput(float2 UV, float4 SvPosition)
 #else
 		// Otherwise sample Gbuffer normals if the shader model has normals.
 		FGBufferData GBuffer = GetGBufferData(UV, false);
-		bool bUseNormal = (GBuffer.ShadingModelID != SHADINGMODELID_HAIR);
+		bool bUseNormal = true;
 		#if	USE_SM_EXCLUDE_MASK
 			bUseNormal = bUseNormal & (((1u << GBuffer.ShadingModelID) & SSAO_ShadingModelsExcludeMask) == 0u);
 		#endif
 		if (bUseNormal)
 		{
 			WorldNormal = GBuffer.WorldNormal;
+			if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
+			{
+				// Build a normal based on hair tangent
+				const float3 V = normalize(-ScreenToViewPos(UV, SceneDepth));
+				const float3 N = GBuffer.WorldNormal;
+				WorldNormal = normalize(V - N * dot(V, N));
+			}
 		}
 #endif
 	#endif

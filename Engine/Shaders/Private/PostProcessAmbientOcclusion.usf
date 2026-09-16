@@ -273,7 +273,7 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 	float4 ModifiedSvPosition = float4(SvPosition.xy * SSAO_SvPositionScaleBias.xx + SSAO_SvPositionScaleBias.yy, SvPosition.zw);
 		
 	float SceneDepth = GetDepthFromAOInput(UV);
-	float3 WorldNormal = GetWorldSpaceNormalFromAOInput(UV, ModifiedSvPosition);
+	float3 WorldNormal = GetWorldSpaceNormalFromAOInput(UV, ModifiedSvPosition, SceneDepth);
 
 	// can be NaN if WorldNormal=0,0,0 which happens when !USE_NORMALS
 	float3 ViewSpaceNormal = normalize(mul(WorldNormal, (float3x3)View.TranslatedWorldToView));
