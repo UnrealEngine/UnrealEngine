@@ -49,6 +49,12 @@ namespace HordeServer.Server
 		public IReadOnlyList<MongoIndex> Indexes { get; }
 
 		/// <summary>
+		/// Time at which the collection was declared. Index creation is measured from here rather than from
+		/// the start of the build, because that is when the bounded unique-index wait starts running.
+		/// </summary>
+		public DateTime RegisteredUtc { get; } = DateTime.UtcNow;
+
+		/// <summary>
 		/// Completed once every unique index in <see cref="Indexes"/> is known to exist in the database
 		/// </summary>
 		public TaskCompletionSource UniqueIndexesReady { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -616,9 +622,16 @@ namespace HordeServer.Server
 				{
 					if (!_registeredCollections.TryGetValue(name, out registration))
 					{
-						_logger.LogDebug("Queuing index update for collection {Name}", name);
-
 						registration = new MongoIndexRegistration(name, indexesCopy);
+
+						// The declared inventory, logged where the declaration happens. Anything reported
+						// missing later is a subset of this, so the two together say whether an index is
+						// missing because it was never declared or because it has not been built yet.
+						string[] uniqueIndexNames = indexesCopy.Where(x => x.Unique).Select(x => x.Name).ToArray();
+						_logger.LogInformation("Queuing index update for collection {Name}: {NumIndexes} declared index(es) [{IndexNames}]{UniqueIndexes}",
+							name, indexesCopy.Length, String.Join(", ", indexesCopy.Select(x => x.Name)),
+							(uniqueIndexNames.Length > 0) ? $"; operations gated for up to {Settings.MongoUniqueIndexWaitTime} on unique index(es) [{String.Join(", ", uniqueIndexNames)}]" : "");
+
 						if (indexesCopy.Any(x => x.Unique))
 						{
 							registration.ReadyTask = WaitForUniqueIndexesAsync(registration);
@@ -641,14 +654,21 @@ namespace HordeServer.Server
 		/// </summary>
 		async Task WaitForUniqueIndexesAsync(MongoIndexRegistration registration)
 		{
+			// One shared wait per collection, so this logs the whole gate rather than one line per caller
+			string indexNames = String.Join(", ", registration.Indexes.Where(x => x.Unique).Select(x => x.Name));
+			Stopwatch timer = Stopwatch.StartNew();
 			try
 			{
+				_logger.LogInformation("Gating operations on collection {CollectionName} for up to {WaitTime} until unique index(es) [{IndexNames}] are confirmed to exist", registration.CollectionName, Settings.MongoUniqueIndexWaitTime, indexNames);
 				await registration.UniqueIndexesReady.Task.WaitAsync(Settings.MongoUniqueIndexWaitTime, CancellationToken.None);
+				_logger.LogInformation("Unique index gate for collection {CollectionName} released after {ElapsedTime}; index(es) [{IndexNames}] confirmed", registration.CollectionName, timer.Elapsed, indexNames);
 			}
 			catch (TimeoutException)
 			{
-				string indexNames = String.Join(", ", registration.Indexes.Where(x => x.Unique).Select(x => x.Name));
-				_logger.LogWarning("Timed out after {WaitTime} waiting for unique indexes on collection {CollectionName} ({IndexNames}); allowing operations to proceed.", Settings.MongoUniqueIndexWaitTime, registration.CollectionName, indexNames);
+				// The cap expired before the indexes were confirmed. Operations are released regardless -
+				// the wait bounds the window in which duplicates could be inserted, it does not guarantee
+				// the index exists - so anything after this point runs un-gated until the build lands.
+				_logger.LogWarning("Timed out after {WaitTime} waiting for unique indexes on collection {CollectionName} ({IndexNames}); allowing operations to proceed. The index build continues in the background; operations on this collection are un-gated until it completes.", Settings.MongoUniqueIndexWaitTime, registration.CollectionName, indexNames);
 			}
 			catch (Exception ex)
 			{

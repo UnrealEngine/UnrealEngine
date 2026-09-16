@@ -614,7 +614,11 @@ namespace HordeServer.Analytics
 		/// <returns>Consumers ordered by total operation time, descending.</returns>
 		public async Task<List<DatabaseConsumerSummary>> GetDatabaseConsumersAsync(DateTime? minDate, DateTime? maxDate, int count, CancellationToken cancellationToken)
 		{
-			int recordCount = Math.Clamp(count, 1, StructuredAnalyticsFilter.MaximumRecordCount);
+			// Bounded through the filter's clamping helper rather than an inline Math.Clamp, so this query
+			// limits its rows exactly as every other query here does. The interprocedural taint analysis
+			// (CA3001) also reads an inline clamp on a controller-supplied int as unsanitised input to the
+			// LIMIT clause below, where it recognises the bound the filter applies.
+			int recordCount = StructuredAnalyticsFilter.ClampRecordCount(count);
 
 			WhereClauseResult whereClause = new WhereClauseBuilder(Dialect)
 				.AndIfNotNull(minDate, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TelemetryTimestamp, ">=", DbType.DateTime)
@@ -683,7 +687,11 @@ namespace HordeServer.Analytics
 		/// <returns>Pairings ordered by total operation time, descending.</returns>
 		public async Task<List<DatabaseQuerySummary>> GetDatabaseQueriesAsync(DateTime? minDate, DateTime? maxDate, string? user, int count, CancellationToken cancellationToken)
 		{
-			int recordCount = Math.Clamp(count, 1, StructuredAnalyticsFilter.MaximumRecordCount);
+			// Bounded through the filter's clamping helper rather than an inline Math.Clamp, so this query
+			// limits its rows exactly as every other query here does. The interprocedural taint analysis
+			// (CA3001) also reads an inline clamp on a controller-supplied int as unsanitised input to the
+			// LIMIT clause below, where it recognises the bound the filter applies.
+			int recordCount = StructuredAnalyticsFilter.ClampRecordCount(count);
 
 			WhereClauseResult whereClause = new WhereClauseBuilder(Dialect)
 				.AndIfNotNull(minDate, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TelemetryTimestamp, ">=", DbType.DateTime)
@@ -759,7 +767,11 @@ namespace HordeServer.Analytics
 		/// <returns>Operations ordered by duration, descending.</returns>
 		public async Task<List<DatabaseSlowOperationTelemetry>> GetDatabaseSlowOpsAsync(DateTime? minDate, DateTime? maxDate, int count, CancellationToken cancellationToken)
 		{
-			int recordCount = Math.Clamp(count, 1, StructuredAnalyticsFilter.MaximumRecordCount);
+			// Bounded through the filter's clamping helper rather than an inline Math.Clamp, so this query
+			// limits its rows exactly as every other query here does. The interprocedural taint analysis
+			// (CA3001) also reads an inline clamp on a controller-supplied int as unsanitised input to the
+			// LIMIT clause below, where it recognises the bound the filter applies.
+			int recordCount = StructuredAnalyticsFilter.ClampRecordCount(count);
 
 			WhereClauseResult whereClause = new WhereClauseBuilder(Dialect)
 				.AndIfNotNull(minDate, HordeServer_Telemetry_DatabaseSlowOperationTelemetryGen.CompletedAt, ">=", DbType.DateTime)

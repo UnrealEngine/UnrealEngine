@@ -86,6 +86,9 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 
 	sealed class FakeAuditLog : IAuditLog<string>, IAuditLogChannel<string>
 	{
+		readonly object _lockObject = new object();
+		readonly List<(LogLevel Level, string Message)> _entries = new();
+
 		public string Subject => MongoMaintenanceService.AuditLogSubject;
 
 		public IAuditLogChannel<string> this[string subject] => this;
@@ -95,6 +98,18 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 		{
+			lock (_lockObject)
+			{
+				_entries.Add((logLevel, formatter(state, exception)));
+			}
+		}
+
+		public (LogLevel Level, string Message)[] GetEntries()
+		{
+			lock (_lockObject)
+			{
+				return _entries.ToArray();
+			}
 		}
 
 		public async IAsyncEnumerable<IAuditLogMessage> FindAsync(DateTime? minTime = null, DateTime? maxTime = null, int? index = null, int? count = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -115,6 +130,7 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 	readonly MongoService _mongoService;
 	readonly FakeServerInfo _serverInfo = new();
 	readonly FakeHealthMonitor _healthMonitor = new();
+	readonly FakeAuditLog _auditLog = new();
 
 	public MongoMaintenanceServiceTests()
 	{
@@ -123,7 +139,7 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 
 	MongoMaintenanceService CreateService()
 	{
-		MongoMaintenanceService service = new MongoMaintenanceService(_mongoService, _serverInfo, GetRedisServiceSingleton(), new HttpContextAccessor(), new FakeAuditLog(), new MongoMaintenanceState(), _healthMonitor, new ServiceCollection().BuildServiceProvider(), NullLogger<MongoMaintenanceService>.Instance);
+		MongoMaintenanceService service = new MongoMaintenanceService(_mongoService, _serverInfo, GetRedisServiceSingleton(), new HttpContextAccessor(), _auditLog, new MongoMaintenanceState(), _healthMonitor, new ServiceCollection().BuildServiceProvider(), NullLogger<MongoMaintenanceService>.Instance);
 		service.PollInterval = TimeSpan.FromMilliseconds(50.0);
 		service.RetryBaseDelay = TimeSpan.FromMilliseconds(50.0);
 		return service;
@@ -223,7 +239,13 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 
 			_mongoService.GetCollection<TestDoc>(name, keys => keys.Ascending(x => x.GroupId), unique: true);
 
-			await WaitUntilAsync(() => IndexExistsAsync(name, "GroupId_1"), $"unique index on {name} after auto-quarantine");
+			// Wait on the outcome, not on the index appearing: listIndexes reports an index build while it
+			// is still in progress - including the first, doomed one - so the name showing up says nothing
+			// about the quarantine and rebuild having happened. Measured on mongod 8.2: the index was
+			// visible for 14 of 17 polls during a build which then failed on duplicates and left nothing.
+			await WaitUntilAsync(
+				async () => await rawCollection.CountDocumentsAsync(x => x.GroupId == 1) == 1 && await IndexExistsAsync(name, "GroupId_1"),
+				$"duplicate quarantined and unique index built on {name}");
 
 			// Newest duplicate survived; the loser was moved, not destroyed
 			List<TestDoc> survivors = await rawCollection.Find(x => x.GroupId == 1).ToListAsync();
@@ -398,6 +420,103 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 		{
 			service.Dispose();
 			_serverInfo.WorkerModeActive = true;
+		}
+	}
+
+	[TestMethod]
+	public async Task IndexBuild_StartAndCompletionAuditedAsInformationAsync()
+	{
+		MongoMaintenanceService service = CreateService();
+		await service.StartAsync(CancellationToken.None);
+		try
+		{
+			string name = UniqueCollectionName();
+			_mongoService.GetCollection<TestDoc>(name, keys => keys.Ascending(x => x.Value));
+
+			// Wait on the terminal entry, not on the index appearing or on "Created index": both of those
+			// are emitted before the batch completion line, so asserting on it straight afterwards races
+			// with the service still writing it.
+			await WaitUntilAsync(
+				() => Task.FromResult(_auditLog.GetEntries().Any(x => x.Message.StartsWith("Finished creating 1 index(es) in collection", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal))),
+				"audit entry for the completed batch");
+
+			(LogLevel Level, string Message)[] entries = _auditLog.GetEntries()
+				.Where(x => x.Message.Contains(name, StringComparison.Ordinal))
+				.ToArray();
+
+			// The lifecycle is audited as information; only failures audit above that
+			Assert.IsTrue(entries.All(x => x.Level == LogLevel.Information), $"Expected information only, got: {String.Join("; ", entries.Select(x => $"{x.Level}: {x.Message}"))}");
+			Assert.IsTrue(entries.Any(x => x.Message.StartsWith("Creating 1 index(es) in collection", StringComparison.Ordinal)), "Missing batch start entry");
+			Assert.IsTrue(entries.Any(x => x.Message.StartsWith("Creating index Value_1", StringComparison.Ordinal)), "Missing per-index start entry");
+			Assert.IsTrue(entries.Any(x => x.Message.StartsWith("Created index Value_1", StringComparison.Ordinal)), "Missing per-index completion entry");
+			Assert.IsTrue(await IndexExistsAsync(name, "Value_1"));
+		}
+		finally
+		{
+			await service.StopAsync(CancellationToken.None);
+			service.Dispose();
+		}
+	}
+
+	[TestMethod]
+	public async Task IndexBuild_ProgressReportedAtIntervalAsync()
+	{
+		// A local build takes milliseconds, so the interval is set below that to get at least one tick
+		TimeSpan prevInterval = _mongoService.Settings.MongoIndexBuildProgressInterval;
+		_mongoService.Settings.MongoIndexBuildProgressInterval = TimeSpan.FromMilliseconds(1.0);
+
+		MongoMaintenanceService service = CreateService();
+		await service.StartAsync(CancellationToken.None);
+		try
+		{
+			string name = UniqueCollectionName();
+			IMongoCollection<TestDoc> rawCollection = _mongoService.Database.GetCollection<TestDoc>(name);
+			await rawCollection.InsertManyAsync(Enumerable.Range(0, 20000).Select(x => new TestDoc { GroupId = x % 100, Value = x }));
+
+			_mongoService.GetCollection<TestDoc>(name, keys => keys.Ascending(x => x.Value));
+
+			await WaitUntilAsync(() => IndexExistsAsync(name, "Value_1"), $"index on {name}");
+			await WaitUntilAsync(
+				() => Task.FromResult(_auditLog.GetEntries().Any(x => x.Message.StartsWith("Still creating index Value_1", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal))),
+				"progress entry for the in-flight build");
+		}
+		finally
+		{
+			await service.StopAsync(CancellationToken.None);
+			service.Dispose();
+			_mongoService.Settings.MongoIndexBuildProgressInterval = prevInterval;
+		}
+	}
+
+	[TestMethod]
+	public async Task IndexBuild_ProgressDisabledByZeroIntervalAsync()
+	{
+		TimeSpan prevInterval = _mongoService.Settings.MongoIndexBuildProgressInterval;
+		_mongoService.Settings.MongoIndexBuildProgressInterval = TimeSpan.Zero;
+
+		MongoMaintenanceService service = CreateService();
+		await service.StartAsync(CancellationToken.None);
+		try
+		{
+			string name = UniqueCollectionName();
+			IMongoCollection<TestDoc> rawCollection = _mongoService.Database.GetCollection<TestDoc>(name);
+			await rawCollection.InsertManyAsync(Enumerable.Range(0, 20000).Select(x => new TestDoc { GroupId = x % 100, Value = x }));
+
+			_mongoService.GetCollection<TestDoc>(name, keys => keys.Ascending(x => x.Value));
+
+			// Start and completion are still reported; only the interval ticks are suppressed
+			await WaitUntilAsync(
+				() => Task.FromResult(_auditLog.GetEntries().Any(x => x.Message.StartsWith("Finished creating 1 index(es) in collection", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal))),
+				"audit entry for the completed batch");
+
+			Assert.IsTrue(_auditLog.GetEntries().Any(x => x.Message.StartsWith("Created index Value_1", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal)));
+			Assert.IsFalse(_auditLog.GetEntries().Any(x => x.Message.StartsWith("Still creating index", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal)));
+		}
+		finally
+		{
+			await service.StopAsync(CancellationToken.None);
+			service.Dispose();
+			_mongoService.Settings.MongoIndexBuildProgressInterval = prevInterval;
 		}
 	}
 

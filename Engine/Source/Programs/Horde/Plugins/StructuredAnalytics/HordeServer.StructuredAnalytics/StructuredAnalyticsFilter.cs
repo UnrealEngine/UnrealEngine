@@ -431,6 +431,16 @@ namespace HordeServer.Analytics
 		}
 
 		/// <summary>
+		/// Bounds a caller-supplied record count exactly as <see cref="RecordCount"/> does: clamped to
+		/// <see cref="MaximumRecordCount"/>, with zero and negatives mapped to <see cref="DefaultRecordCount"/>.
+		/// For queries which take a bare count rather than a whole filter, so that every query in this
+		/// plugin bounds its LIMIT the same way.
+		/// </summary>
+		/// <param name="count">Record count supplied by the caller.</param>
+		/// <returns>A count within the accepted range.</returns>
+		public static int ClampRecordCount(int count) => new StructuredAnalyticsFilter { RecordCount = count }.RecordCount;
+
+		/// <summary>
 		/// The stream IDs to filter by.
 		/// </summary>
 		public StreamId[]? StreamIds { get; set; }

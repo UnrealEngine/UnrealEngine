@@ -148,6 +148,15 @@ namespace HordeServer
 		public TimeSpan MongoUniqueIndexWaitTime { get; set; } = TimeSpan.FromSeconds(30.0);
 
 		/// <summary>
+		/// Interval at which an in-progress index build reports elapsed time - and the server's view of the
+		/// build where it exposes one - to the database audit log, which the audit channel also echoes to
+		/// the server log. Large collections can take hours to index; without this a build is
+		/// indistinguishable from a hang. Zero disables progress reporting; start and completion are always
+		/// reported.
+		/// </summary>
+		public TimeSpan MongoIndexBuildProgressInterval { get; set; } = TimeSpan.FromSeconds(30.0);
+
+		/// <summary>
 		/// Whether a unique index build which fails on duplicate documents automatically moves all but the
 		/// newest duplicate of each key to a sibling .DuplicateQuarantine collection and retries the build.
 		/// When disabled, the failure is reported through the server status service and the duplicates must

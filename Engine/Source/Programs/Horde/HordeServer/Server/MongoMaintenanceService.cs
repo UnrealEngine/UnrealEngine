@@ -71,11 +71,14 @@ namespace HordeServer.Server
 	/// disabled; every instance reports per-collection index state through the server status service.
 	///
 	/// Also collects database statistics, performance and activity diagnostics on a regular cadence,
-	/// emitting them to the server log and to telemetry. The database audit log carries warnings and
-	/// errors only: persistent index build failures, duplicate quarantines, manual-cleanup conflicts,
-	/// long-running operations, repeatedly-scanned collections, and disabled index creation. The service
-	/// also probes whether the database accepts operation comments before enabling caller attribution
-	/// (<see cref="MongoOperationComments"/>, <see cref="MongoOperationTracker"/>).
+	/// emitting them to the server log and to telemetry. The database audit log carries the lifecycle of
+	/// index creation as information - start, progress every
+	/// <see cref="ServerSettings.MongoIndexBuildProgressInterval"/> while a build runs, and completion -
+	/// plus warnings and errors: persistent index build failures, duplicate quarantines, manual-cleanup
+	/// conflicts, long-running operations, repeatedly-scanned collections, index creation blocked or
+	/// disabled, and unique index builds which outlast the bounded gate. Routine statistics stay in the
+	/// server log. The service also probes whether the database accepts operation comments before enabling
+	/// caller attribution (<see cref="MongoOperationComments"/>, <see cref="MongoOperationTracker"/>).
 	/// </summary>
 	public sealed class MongoMaintenanceService : BackgroundService
 	{
@@ -95,6 +98,7 @@ namespace HordeServer.Server
 			public DateTime NextAttemptUtc { get; set; }
 			public Exception? LastError { get; set; }
 			public bool LoggedSkip { get; set; }
+			public bool LoggedSchemaSkip { get; set; }
 			public bool LoggedRemoveWarnings { get; set; }
 
 			public PendingUpdate(MongoIndexRegistration registration)
@@ -134,6 +138,9 @@ namespace HordeServer.Server
 
 		HealthStatus? _lastReportedStatus;
 		string? _lastReportedMessage;
+
+		// Latched once per service instance; only touched from the single registration-processing loop
+		bool _loggedSchemaVersionBlock;
 
 		/// <summary>
 		/// Interval between passes while registrations are outstanding. Internal so tests can tighten it.
@@ -680,9 +687,20 @@ namespace HordeServer.Server
 						}
 					}
 
+					int numNewRegistrations = 0;
 					while (reader.TryRead(out MongoIndexRegistration? registration))
 					{
 						pendingUpdates.Add(new PendingUpdate(registration));
+						numNewRegistrations++;
+					}
+					if (numNewRegistrations > 0)
+					{
+						// Registrations are processed one collection at a time behind a cluster-wide lock, so
+						// the depth of the queue explains how long a collection at the back may wait before
+						// its build even starts. The collections themselves are not named here - each one
+						// already logged its declared indexes as it was queued.
+						_logger.LogInformation("Processing index registrations for {NumNewCollections} newly declared collection(s); {NumPendingCollections} collection(s) outstanding in total",
+							numNewRegistrations, pendingUpdates.Count);
 					}
 
 					// Release unique-index gates before any (potentially slow) builds below; a long build for
@@ -807,6 +825,9 @@ namespace HordeServer.Server
 			Dictionary<string, MongoIndex> nameToExistingIndex = await GetExistingIndexesAsync(registration.CollectionName, cancellationToken);
 			if (registration.Indexes.Where(x => x.Unique).All(x => nameToExistingIndex.TryGetValue(x.Name, out MongoIndex? existingIndex) && existingIndex.Equals(x)))
 			{
+				// Releasing is not logged here: MongoService owns the gate and reports entering it, releasing
+				// it, and timing out, all with elapsed time. A collection released by this pre-pass shows up
+				// there as a sub-second release.
 				registration.UniqueIndexesReady.TrySetResult();
 			}
 		}
@@ -885,6 +906,35 @@ namespace HordeServer.Server
 			// Check we're allowed to upgrade the DB
 			if (!await _mongoService.SchemaVersionTask)
 			{
+				// Silent before: a server older than the recorded schema version - or one in read-only mode -
+				// polls forever and the indexes never appear, with nothing in the log saying why. Common when
+				// running a dev build against a restored production snapshot. Warned once for the process,
+				// not once per collection: the cause is the server, and every collection with missing indexes
+				// takes this path at startup.
+				if (!_loggedSchemaVersionBlock)
+				{
+					_loggedSchemaVersionBlock = true;
+
+					// Audit entries are echoed to the server log, so the recurring-audit gate chooses which
+					// of the two the warning lands in: the shared audit log at most once a day across the
+					// fleet, the local server log every time. Both paths use the same template, so it is a
+					// constant rather than the same sentence written twice.
+					const string BlockedMessage = "Index creation is blocked on this instance: server version {Version} is not permitted to upgrade the database schema, because the database records a newer schema version or the server is in read-only mode. Declared indexes which do not exist yet will not be created here; missing indexes are reported per collection through the server status service.";
+					if (await ShouldAuditRecurringWarningAsync("schema-version-blocked"))
+					{
+						_auditLog.LogWarning(BlockedMessage, _serverInfo.Version);
+					}
+					else
+					{
+						_logger.LogWarning(BlockedMessage, _serverInfo.Version);
+					}
+				}
+				if (!pendingUpdate.LoggedSchemaSkip)
+				{
+					_logger.LogDebug("Not creating {NumIndexes} missing index(es) in collection {CollectionName} [{IndexNames}]: this server is not permitted to upgrade the database schema.",
+						createIndexes.Count, registration.CollectionName, String.Join(", ", createIndexes.Select(x => x.Name)));
+					pendingUpdate.LoggedSchemaSkip = true;
+				}
 				return false;
 			}
 
@@ -906,19 +956,38 @@ namespace HordeServer.Server
 			}
 
 			// Acquire the cluster-wide lock for updating the DB
+			Stopwatch lockTimer = Stopwatch.StartNew();
 			await using RedisLock schemaLock = new(_redisService.GetDatabase(), s_schemaLockKey);
 			while (!await schemaLock.AcquireAsync(TimeSpan.FromMinutes(5.0)))
 			{
 				_logger.LogDebug("Unable to acquire lock for index update; pausing for 1s");
 				await Task.Delay(TimeSpan.FromSeconds(1.0), cancellationToken);
 			}
-
-			_logger.LogDebug("Updating indexes for collection {CollectionName}", registration.CollectionName);
-			IMongoCollection<BsonDocument> collection = _mongoService.Database.GetCollection<BsonDocument>(registration.CollectionName);
-			foreach (MongoIndex createIndex in createIndexes)
+			if (lockTimer.Elapsed > TimeSpan.FromSeconds(1.0))
 			{
+				// Only one collection cluster-wide is indexed at a time, and the lock is renewed for as long
+				// as a build runs. A long wait here means another collection's build was in front of this
+				// one, not that this collection is slow to index.
+				_logger.LogInformation("Waited {ElapsedTime} for the cluster-wide schema lock before updating indexes for collection {CollectionName}", lockTimer.Elapsed, registration.CollectionName);
+			}
+
+			IMongoCollection<BsonDocument> collection = _mongoService.Database.GetCollection<BsonDocument>(registration.CollectionName);
+
+			// Scale of the collection being indexed. Build cost is driven by it, so without it there is no
+			// way to tell from the log whether a build running for an hour is expected or stuck.
+			(long numDocuments, double dataSize) = await TryGetCollectionScaleAsync(registration.CollectionName, cancellationToken);
+			string indexNames = String.Join(", ", createIndexes.Select(x => x.Name));
+
+			// Audit entries are echoed to the server log by the audit channel, so the build lifecycle below
+			// is written to the audit log only - logging it twice would duplicate every line, and the
+			// progress entries are the most frequent thing this service writes.
+			Stopwatch batchTimer = Stopwatch.StartNew();
+			_auditLog.LogInformation("Creating {NumIndexes} index(es) in collection {CollectionName} ({NumDocuments} documents, {DataSize}) [{IndexNames}]", createIndexes.Count, registration.CollectionName, numDocuments, FormatSize(dataSize), indexNames);
+
+			for (int idx = 0; idx < createIndexes.Count; idx++)
+			{
+				MongoIndex createIndex = createIndexes[idx];
 				cancellationToken.ThrowIfCancellationRequested();
-				_logger.LogInformation("Creating index {IndexName} in {CollectionName}", createIndex.Name, registration.CollectionName);
 
 				CreateIndexOptions options = new CreateIndexOptions();
 				options.Name = createIndex.Name;
@@ -928,11 +997,14 @@ namespace HordeServer.Server
 
 				CreateIndexModel<BsonDocument> model = new CreateIndexModel<BsonDocument>(createIndex.KeysDocument, options);
 
+				// Indexes in a batch are built one at a time, so the position says how much is still to come
+				string description = $"{idx + 1} of {createIndexes.Count}, {DescribeIndex(createIndex)}";
+
 				Stopwatch timer = Stopwatch.StartNew();
 				try
 				{
-					string result = await collection.Indexes.CreateOneAsync(model, cancellationToken: cancellationToken);
-					_logger.LogInformation("Created index {IndexName} in {CollectionName} in {ElapsedTime}", result, registration.CollectionName, timer.Elapsed);
+					string result = await CreateIndexWithProgressAsync(collection, registration.CollectionName, createIndex, model, description, timer, cancellationToken);
+					await ReportIndexCreatedAsync(registration.CollectionName, result, description, timer.Elapsed, cancellationToken);
 				}
 				catch (Exception ex) when (IsDuplicateKeyError(ex) && _mongoService.Settings.MongoIndexAutoResolveDuplicates)
 				{
@@ -951,19 +1023,241 @@ namespace HordeServer.Server
 					_auditLog.LogWarning("Quarantined {Count} duplicate document(s) from {CollectionName} to {QuarantineCollection}, keeping the newest per key, after unique index {IndexName} failed to build; retrying the build.", quarantinedCount, registration.CollectionName, registration.CollectionName + ".DuplicateQuarantine", createIndex.Name);
 
 					timer.Restart();
-					string result = await collection.Indexes.CreateOneAsync(model, cancellationToken: cancellationToken);
-					_logger.LogInformation("Created index {IndexName} in {CollectionName} in {ElapsedTime}", result, registration.CollectionName, timer.Elapsed);
+					string result = await CreateIndexWithProgressAsync(collection, registration.CollectionName, createIndex, model, description, timer, cancellationToken);
+					await ReportIndexCreatedAsync(registration.CollectionName, result, description, timer.Elapsed, cancellationToken);
 				}
-				catch (Exception ex)
+				catch (Exception ex) when (ex is not OperationCanceledException)
 				{
-					_logger.LogError(ex, "Unable to create index {IndexName} in {CollectionName}: {Message}", createIndex.Name, registration.CollectionName, ex.Message);
+					// How long the build ran before failing is the useful part: an immediate rejection is a
+					// bad declaration, a failure hours in is a resource or timeout problem. The caller logs
+					// the exception itself along with the attempt count and retry delay.
+					_auditLog.LogWarning("Index {IndexName} in {CollectionName} ({Description}) failed after {ElapsedTime}: {Message}", createIndex.Name, registration.CollectionName, description, timer.Elapsed, ex.Message);
 					throw;
 				}
 			}
 
 			registration.UniqueIndexesReady.TrySetResult();
-			_logger.LogInformation("Finished updating indexes for collection {CollectionName}", registration.CollectionName);
+			_auditLog.LogInformation("Finished creating {NumIndexes} index(es) in collection {CollectionName} in {ElapsedTime} [{IndexNames}]", createIndexes.Count, registration.CollectionName, batchTimer.Elapsed, indexNames);
+
+			// The gate releases above, but it only ever held operations for MongoUniqueIndexWaitTime. If the
+			// index was not in place by then, operations ran without it for the difference, which is the
+			// window in which conflicting documents could have been written. Measured from declaration
+			// rather than from the build, because that is when the gate started running - the elapsed time
+			// therefore includes queueing behind the schema lock and any retries, not just the build itself.
+			TimeSpan sinceDeclared = DateTime.UtcNow - registration.RegisteredUtc;
+			TimeSpan uniqueIndexWaitTime = _mongoService.Settings.MongoUniqueIndexWaitTime;
+			if (createIndexes.Any(x => x.Unique) && sinceDeclared > uniqueIndexWaitTime)
+			{
+				_auditLog.LogWarning("Unique index(es) on collection {CollectionName} were not in place until {ElapsedTime} after the collection was declared, longer than the {WaitTime} bounded wait ({Setting}); operations on the collection ran un-gated for {UngatedTime}.", registration.CollectionName, sinceDeclared, uniqueIndexWaitTime, nameof(ServerSettings.MongoUniqueIndexWaitTime), sinceDeclared - uniqueIndexWaitTime);
+			}
 			return true;
+		}
+
+		/// <summary>
+		/// Creates a single index, reporting progress to the database audit log every
+		/// <see cref="ServerSettings.MongoIndexBuildProgressInterval"/> until it completes or fails. The
+		/// audit channel echoes each entry to the server log, so these are not logged separately.
+		/// </summary>
+		async Task<string> CreateIndexWithProgressAsync(IMongoCollection<BsonDocument> collection, string collectionName, MongoIndex index, CreateIndexModel<BsonDocument> model, string description, Stopwatch timer, CancellationToken cancellationToken)
+		{
+			_auditLog.LogInformation("Creating index {IndexName} in {CollectionName} ({Description})", index.Name, collectionName, description);
+
+			using CancellationTokenSource progressCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			Task progressTask = MonitorIndexBuildProgressAsync(collectionName, index, description, timer, progressCancellationSource.Token);
+			try
+			{
+				return await collection.Indexes.CreateOneAsync(model, cancellationToken: cancellationToken);
+			}
+			finally
+			{
+				await progressCancellationSource.CancelAsync();
+				await progressTask;
+			}
+		}
+
+		/// <summary>
+		/// Reports an in-flight index build at a regular interval until cancelled. Never throws: this
+		/// reports on a build, it must not be able to break one.
+		/// </summary>
+		async Task MonitorIndexBuildProgressAsync(string collectionName, MongoIndex index, string description, Stopwatch timer, CancellationToken cancellationToken)
+		{
+			TimeSpan interval = _mongoService.Settings.MongoIndexBuildProgressInterval;
+			if (interval <= TimeSpan.Zero)
+			{
+				return;
+			}
+
+			try
+			{
+				for (; ; )
+				{
+					await Task.Delay(interval, cancellationToken);
+
+					// Client-side elapsed time is always available; the server's own view of the build is
+					// best-effort and says whether it is actually making progress. A failed probe is
+					// reported in place of that view rather than thrown: it must not end progress
+					// reporting, or one transient error would silence the rest of a multi-hour build.
+					string serverState;
+					try
+					{
+						serverState = await DescribeServerIndexBuildAsync(collectionName, index.Name, cancellationToken);
+					}
+					catch (OperationCanceledException)
+					{
+						throw;
+					}
+					catch (Exception ex)
+					{
+						serverState = $"unable to query the server for build state ({ex.Message})";
+					}
+
+					_auditLog.LogInformation("Still creating index {IndexName} in {CollectionName} ({Description}): {ElapsedTime} elapsed; {ServerState}", index.Name, collectionName, description, timer.Elapsed, serverState);
+				}
+			}
+			catch (OperationCanceledException)
+			{
+				// The build completed or failed, or the server is shutting down
+			}
+			catch (Exception ex)
+			{
+				_logger.LogDebug(ex, "Unable to report progress for index build {CollectionName}.{IndexName}: {Message}", collectionName, index.Name, ex.Message);
+			}
+		}
+
+		/// <summary>
+		/// Describes the database server's view of an in-flight index build, via the $currentOp pattern
+		/// Amazon DocumentDB documents for finding long-running operations. Percent-complete is only
+		/// reported by servers which expose it; the absence of an operation is not an error.
+		/// </summary>
+		async Task<string> DescribeServerIndexBuildAsync(string collectionName, string indexName, CancellationToken cancellationToken)
+		{
+			try
+			{
+				IMongoDatabase adminDatabase = _mongoService.GetClient().GetDatabase("admin");
+				PipelineDefinition<NoPipelineInput, BsonDocument> pipeline = new BsonDocument[]
+				{
+					new BsonDocument("$currentOp", new BsonDocument { { "allUsers", true }, { "idleConnections", false } }),
+					new BsonDocument("$match", new BsonDocument
+					{
+						{ "command.createIndexes", collectionName },
+						{ "command.$db", _mongoService.Database.DatabaseNamespace.DatabaseName }
+					})
+				};
+
+				using (IAsyncCursor<BsonDocument> cursor = await adminDatabase.AggregateAsync(pipeline, cancellationToken: cancellationToken))
+				{
+					while (await cursor.MoveNextAsync(cancellationToken))
+					{
+						foreach (BsonDocument op in cursor.Current.Where(x => MatchesIndexBuild(x, indexName)))
+						{
+							List<string> parts = new List<string>();
+							parts.Add($"server reports the build running for {(long)GetStat(op, "secs_running")}s");
+
+							if (op.TryGetValue("progress", out BsonValue? progress) && progress is BsonDocument progressDoc
+								&& progressDoc.TryGetValue("done", out BsonValue? done) && progressDoc.TryGetValue("total", out BsonValue? total) && total.ToDouble() > 0.0)
+							{
+								parts.Add($"{(done.ToDouble() * 100.0 / total.ToDouble()).ToString("n1")}% complete ({(long)done.ToDouble()} of {(long)total.ToDouble()})");
+							}
+							if (op.TryGetValue("msg", out BsonValue? message) && message.ToString() is string messageText && messageText.Length > 0)
+							{
+								parts.Add(messageText);
+							}
+							if (op.TryGetValue("WaitState", out BsonValue? waitState) && waitState.ToString() is string waitStateName && waitStateName.Length > 0)
+							{
+								parts.Add($"waiting on {waitStateName}");
+							}
+							return String.Join(", ", parts);
+						}
+					}
+				}
+
+				// Expected on servers which do not surface a running createIndexes through $currentOp, and in
+				// the window where the build has finished server-side but the driver is still waiting on the
+				// reply. Distinguishable from a permissions failure below.
+				return "no matching createIndexes operation visible in $currentOp";
+			}
+			catch (MongoException ex)
+			{
+				// Reading other users' operations requires the inprog privilege, which restricted deployment
+				// credentials may lack. On Amazon DocumentDB a bare $currentOp without it quietly degrades to
+				// the caller's own operations, but any stage after it - the $match above - fails outright
+				// with an authorization error, so this is the path a read-only account takes.
+				return $"unable to query $currentOp ({ex.Message})";
+			}
+		}
+
+		/// <summary>
+		/// Checks whether a $currentOp entry for a createIndexes command covers the given index. Servers which
+		/// do not echo the index list match on collection and database alone.
+		/// </summary>
+		static bool MatchesIndexBuild(BsonDocument op, string indexName)
+		{
+			if (op.TryGetValue("command", out BsonValue? command) && command is BsonDocument commandDoc
+				&& commandDoc.TryGetValue("indexes", out BsonValue? indexes) && indexes is BsonArray indexArray && indexArray.Count > 0)
+			{
+				return indexArray.OfType<BsonDocument>().Any(x => x.TryGetValue("name", out BsonValue? name) && String.Equals(name.ToString(), indexName, StringComparison.Ordinal));
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Reports a completed index build, with the storage it occupies where the server reports it
+		/// </summary>
+		async Task ReportIndexCreatedAsync(string collectionName, string indexName, string description, TimeSpan elapsed, CancellationToken cancellationToken)
+		{
+			double indexSize = await TryGetIndexSizeAsync(collectionName, indexName, cancellationToken);
+			string indexSizeText = (indexSize > 0.0) ? FormatSize(indexSize) : "size unavailable";
+
+			_auditLog.LogInformation("Created index {IndexName} in {CollectionName} ({Description}) in {ElapsedTime}, using {IndexSize}", indexName, collectionName, description, elapsed, indexSizeText);
+		}
+
+		/// <summary>
+		/// Document count and data size for a collection; zeroes if collStats is unavailable
+		/// </summary>
+		async Task<(long NumDocuments, double DataSize)> TryGetCollectionScaleAsync(string collectionName, CancellationToken cancellationToken)
+		{
+			try
+			{
+				BsonDocument stats = await _mongoService.Database.RunCommandAsync<BsonDocument>(new BsonDocument("collStats", collectionName), null, cancellationToken);
+				return ((long)GetStat(stats, "count"), GetStat(stats, "size"));
+			}
+			catch (Exception ex)
+			{
+				// Best-effort context for the caller's audit entry; never worth failing a build over. Zeroes
+				// are also the honest answer for a collection which createIndexes is about to create.
+				_logger.LogDebug(ex, "Unable to read collStats for {CollectionName}: {Message}", collectionName, ex.Message);
+				return (0, 0.0);
+			}
+		}
+
+		/// <summary>
+		/// Storage occupied by a single index; zero if collStats does not report it
+		/// </summary>
+		async Task<double> TryGetIndexSizeAsync(string collectionName, string indexName, CancellationToken cancellationToken)
+		{
+			try
+			{
+				BsonDocument stats = await _mongoService.Database.RunCommandAsync<BsonDocument>(new BsonDocument("collStats", collectionName), null, cancellationToken);
+				if (stats.TryGetValue("indexSizes", out BsonValue? indexSizes) && indexSizes is BsonDocument indexSizesDoc
+					&& indexSizesDoc.TryGetValue(indexName, out BsonValue? indexSize))
+				{
+					return indexSize.ToDouble();
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogDebug(ex, "Unable to read the size of index {CollectionName}.{IndexName}: {Message}", collectionName, indexName, ex.Message);
+			}
+			return 0.0;
+		}
+
+		/// <summary>
+		/// Renders an index declaration for the log: its keys and any flags which affect how it is built
+		/// </summary>
+		static string DescribeIndex(MongoIndex index)
+		{
+			string keys = String.Join(", ", index.KeysDocument.Elements.Select(x => $"{x.Name}: {x.Value}"));
+			return $"keys {{{keys}}}{(index.Unique ? ", unique" : "")}{(index.Sparse ? ", sparse" : "")}";
 		}
 
 		/// <summary>
