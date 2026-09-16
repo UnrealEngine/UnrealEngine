@@ -7,14 +7,18 @@
 #include "AnimDetails/Widgets/SAnimDetailsOptions.h"
 #include "AnimLayers/AnimLayers.h"
 #include "AnimLayers/SAnimLayerComboBox.h"
+#include "Channels/MovieSceneChannelProxy.h"
+#include "ControlRig.h"
 #include "ControlRigEditorStyle.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
 #include "ISequencer.h"
 #include "LevelSequence.h"
+#include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
 #include "MVVM/ViewModels/ChannelModel.h"
+#include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "Sections/MovieScene3DTransformSection.h"
@@ -148,6 +152,449 @@ static bool ShouldChannelPassSectionToKeyFilter(const UAnimLayers& InAnimLayers,
 	// A section no anim layer claims is left alone, whatever its blend type. That covers multi section
 	// tracks outside the anim layer system, whose extra sections would otherwise be hidden.
 	return !IsSectionInAnimLayers(InAnimLayers, *ChannelSection);
+}
+
+/**
+ * Simple View can recache channels while Sequencer is scrubbing. Cache the Control Rig
+ * selected-control expansion so scrub-time recaches only validate/replay known channels
+ * instead of walking every channel and rebuilding section metadata.
+ */
+class FControlRigSelectedChannelCache
+{
+public:
+	void EnumerateForCurrentControlSelection(const ISequencer& InSequencer
+		, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback);
+
+private:
+	struct FCachedControlRigSectionChannels
+	{
+		TWeakObjectPtr<const UMovieSceneControlRigParameterSection> WeakSection;
+		TWeakObjectPtr<UControlRig> WeakControlRig;
+		TWeakPtr<const FMovieSceneChannelProxy> WeakChannelProxy;
+	};
+
+	struct FCachedControlSelectionChannels
+	{
+		TWeakPtr<const ISequencer> WeakSequencer;
+		TWeakObjectPtr<const UMovieScene> WeakMovieScene;
+		FGuid MovieSceneSignature;
+		TMap<TWeakObjectPtr<UControlRig>, TSet<FName>> SelectedControlsByRig;
+		TArray<FCachedControlRigSectionChannels> ControlRigSectionChannels;
+		TArray<Sequencer::TWeakViewModelPtr<Sequencer::FChannelModel>> ChannelModels;
+	};
+
+	struct FSectionChannelControlNameCache
+	{
+		TWeakPtr<const FMovieSceneChannelProxy> WeakChannelProxy;
+		TMap<const FMovieSceneChannel*, FName> ControlNameByChannel;
+	};
+
+	static TSet<FName> BuildSelectedControlSet(const UControlRig& InControlRig);
+
+	const TSet<FName>& FindOrCacheSelectedControls(UControlRig& InControlRig
+		, TMap<TWeakObjectPtr<UControlRig>, TSet<FName>>& InOutSelectedControlsByRig);
+
+	bool DoesCachedControlRigSelectionStillMatch(const FCachedControlSelectionChannels& InCachedChannels);
+
+	bool DoCachedControlRigSectionChannelsStillMatch(const FCachedControlSelectionChannels& InCachedChannels);
+
+	bool SectionContainsAnySelectedControl(const UMovieSceneControlRigParameterSection& InControlRigSection
+		, const TSet<FName>& InSelectedControls);
+
+	FSectionChannelControlNameCache& FindOrCacheSectionNameCache(const UMovieSceneControlRigParameterSection& InControlRigSection);
+
+	FName GetControlNameForChannel(FSectionChannelControlNameCache& InOutNameCache
+		, const UMovieSceneControlRigParameterSection& InControlRigSection, const FMovieSceneChannel* const InChannel);
+
+	static bool IsLiveChannelModel(const Sequencer::TViewModelPtr<Sequencer::FChannelModel>& InChannelModel);
+
+	static bool PinLiveChannelModels(const TArray<Sequencer::TWeakViewModelPtr<Sequencer::FChannelModel>>& InChannelModels
+		, const bool bInDeadModelInvalidates, TArray<Sequencer::TViewModelPtr<Sequencer::FChannelModel>>& OutPinnedChannelModels);
+
+	static void InvokeCallbackOnChannelModels(const TArray<Sequencer::TViewModelPtr<Sequencer::FChannelModel>>& InChannelModels
+		, const TFunctionRef<bool(const Sequencer::FViewModelPtr&)>& InCallback);
+
+	FCachedControlSelectionChannels GatherChannelModelsForCurrentControlSelection(const ISequencer& InSequencer);
+
+	FCachedControlSelectionChannels* FindCachedControlSelectionChannels(const ISequencer& InSequencer);
+
+	bool EnumerateCachedChannelModelsForCurrentControlSelection(const ISequencer& InSequencer
+		, const TFunctionRef<bool(const Sequencer::FViewModelPtr&)>& InCallback);
+
+	void CompactStaleEntries();
+
+	TArray<FCachedControlSelectionChannels> CachedControlSelectionChannels;
+	TMap<TWeakObjectPtr<const UMovieSceneControlRigParameterSection>, FSectionChannelControlNameCache> CachedControlNamesBySection;
+};
+
+void FControlRigSelectedChannelCache::CompactStaleEntries()
+{
+	for (auto It = CachedControlNamesBySection.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	for (auto It = CachedControlSelectionChannels.CreateIterator(); It; ++It)
+	{
+		if (!It->WeakSequencer.IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+TSet<FName> FControlRigSelectedChannelCache::BuildSelectedControlSet(const UControlRig& InControlRig)
+{
+	// CurrentControlSelection can repeat a directly manipulated control, so dedupe into a set
+	return TSet<FName>(InControlRig.CurrentControlSelection());
+}
+
+const TSet<FName>& FControlRigSelectedChannelCache::FindOrCacheSelectedControls(UControlRig& InControlRig
+	, TMap<TWeakObjectPtr<UControlRig>, TSet<FName>>& InOutSelectedControlsByRig)
+{
+	const TSet<FName>* SelectedControls = InOutSelectedControlsByRig.Find(&InControlRig);
+	if (!SelectedControls)
+	{
+		SelectedControls = &InOutSelectedControlsByRig.Add(&InControlRig, BuildSelectedControlSet(InControlRig));
+	}
+
+	return *SelectedControls;
+}
+
+bool FControlRigSelectedChannelCache::DoesCachedControlRigSelectionStillMatch(const FCachedControlSelectionChannels& InCachedChannels)
+{
+	for (const TPair<TWeakObjectPtr<UControlRig>, TSet<FName>>& RigSelection : InCachedChannels.SelectedControlsByRig)
+	{
+		const UControlRig* const ControlRig = RigSelection.Key.Get();
+		if (!ControlRig)
+		{
+			return false;
+		}
+
+		const TSet<FName> CurrentSelectedControls = BuildSelectedControlSet(*ControlRig);
+		if (CurrentSelectedControls.Num() != RigSelection.Value.Num()
+			|| !RigSelection.Value.Includes(CurrentSelectedControls))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool FControlRigSelectedChannelCache::DoCachedControlRigSectionChannelsStillMatch(const FCachedControlSelectionChannels& InCachedChannels)
+{
+	for (const FCachedControlRigSectionChannels& CachedSectionChannels : InCachedChannels.ControlRigSectionChannels)
+	{
+		const UMovieSceneControlRigParameterSection* const Section = CachedSectionChannels.WeakSection.Get();
+		if (!Section || CachedSectionChannels.WeakChannelProxy.Pin().Get() != &Section->GetChannelProxy())
+		{
+			return false;
+		}
+
+		// Catches a rig that instantiated or was replaced after the gather, which the selection snapshot cannot see
+		if (Section->GetControlRig() != CachedSectionChannels.WeakControlRig.Get())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool FControlRigSelectedChannelCache::SectionContainsAnySelectedControl(const UMovieSceneControlRigParameterSection& InControlRigSection
+	, const TSet<FName>& InSelectedControls)
+{
+	if (InSelectedControls.IsEmpty())
+	{
+		return false;
+	}
+
+	// Older/dynamic sections can have incomplete channel maps. Fall back to metadata checks for those.
+	if (InControlRigSection.ControlChannelMap.IsEmpty())
+	{
+		return true;
+	}
+
+	for (const FName ControlName : InSelectedControls)
+	{
+		if (InControlRigSection.ControlChannelMap.Contains(ControlName))
+		{
+			return true;
+		}
+	}
+
+	for (const FSpaceControlNameAndChannel& SpaceChannel : InControlRigSection.GetSpaceChannels())
+	{
+		if (InSelectedControls.Contains(SpaceChannel.ControlName))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+FControlRigSelectedChannelCache::FSectionChannelControlNameCache& FControlRigSelectedChannelCache::FindOrCacheSectionNameCache(
+	const UMovieSceneControlRigParameterSection& InControlRigSection)
+{
+	const TWeakObjectPtr<const UMovieSceneControlRigParameterSection> WeakControlRigSection(&InControlRigSection);
+	FSectionChannelControlNameCache& Cache = CachedControlNamesBySection.FindOrAdd(WeakControlRigSection);
+	const FMovieSceneChannelProxy& CurrentChannelProxy = InControlRigSection.GetChannelProxy();
+	if (Cache.WeakChannelProxy.Pin().Get() != &CurrentChannelProxy)
+	{
+		Cache.WeakChannelProxy = CurrentChannelProxy.AsWeak();
+		Cache.ControlNameByChannel.Reset();
+	}
+
+	return Cache;
+}
+
+FName FControlRigSelectedChannelCache::GetControlNameForChannel(FSectionChannelControlNameCache& InOutNameCache
+	, const UMovieSceneControlRigParameterSection& InControlRigSection, const FMovieSceneChannel* const InChannel)
+{
+	if (!InChannel)
+	{
+		return NAME_None;
+	}
+
+	if (const FName* const CachedControlName = InOutNameCache.ControlNameByChannel.Find(InChannel))
+	{
+		return *CachedControlName;
+	}
+
+	const MovieScene::FControlRigChannelMetaData ChannelMetaData = InControlRigSection.GetChannelMetaData(InChannel);
+	const FName ControlName = ChannelMetaData ? ChannelMetaData.GetControlName() : NAME_None;
+	InOutNameCache.ControlNameByChannel.Add(InChannel, ControlName);
+
+	return ControlName;
+}
+
+FControlRigSelectedChannelCache::FCachedControlSelectionChannels FControlRigSelectedChannelCache::GatherChannelModelsForCurrentControlSelection(
+	const ISequencer& InSequencer)
+{
+	using namespace UE::Sequencer;
+
+	FCachedControlSelectionChannels OutCachedChannels;
+	OutCachedChannels.WeakSequencer = InSequencer.AsShared();
+
+	if (const UMovieSceneSequence* const FocusedSequence = InSequencer.GetFocusedMovieSceneSequence())
+	{
+		if (const UMovieScene* const MovieScene = FocusedSequence->GetMovieScene())
+		{
+			OutCachedChannels.WeakMovieScene = MovieScene;
+			OutCachedChannels.MovieSceneSignature = MovieScene->GetSignature();
+		}
+	}
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		return OutCachedChannels;
+	}
+
+	const TViewModelPtr<FViewModel> RootModel = ViewModel->GetRootModel();
+	if (!RootModel.IsValid())
+	{
+		return OutCachedChannels;
+	}
+
+	TMap<TWeakObjectPtr<UControlRig>, TSet<FName>> SelectedControlsByRig;
+	TSet<const UMovieSceneControlRigParameterSection*> ProcessedSections;
+
+	const bool bIncludeRootNode = false;
+	for (TParentFirstChildIterator<FSectionModel> SectionIt(RootModel, bIncludeRootNode); SectionIt; ++SectionIt)
+	{
+		// A section subtree never contains another section, so only the channel walk below needs to descend into it
+		SectionIt.IgnoreCurrentChildren();
+
+		const TViewModelPtr<FSectionModel> SectionModel = *SectionIt;
+		if (!SectionModel.IsValid())
+		{
+			continue;
+		}
+
+		const UMovieSceneControlRigParameterSection* const ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(SectionModel->GetSection());
+		if (!ControlRigSection || ProcessedSections.Contains(ControlRigSection))
+		{
+			continue;
+		}
+
+		ProcessedSections.Add(ControlRigSection);
+
+		UControlRig* const ControlRig = ControlRigSection->GetControlRig();
+
+		FCachedControlRigSectionChannels& SectionChannels = OutCachedChannels.ControlRigSectionChannels.AddDefaulted_GetRef();
+		SectionChannels.WeakSection = ControlRigSection;
+		SectionChannels.WeakControlRig = ControlRig;
+		SectionChannels.WeakChannelProxy = ControlRigSection->GetChannelProxy().AsWeak();
+
+		if (!ControlRig)
+		{
+			continue;
+		}
+
+		const TSet<FName>& SelectedControls = FindOrCacheSelectedControls(*ControlRig, SelectedControlsByRig);
+		if (!SectionContainsAnySelectedControl(*ControlRigSection, SelectedControls))
+		{
+			continue;
+		}
+
+		FSectionChannelControlNameCache& NameCache = FindOrCacheSectionNameCache(*ControlRigSection);
+
+		for (const TViewModelPtr<FChannelModel>& ChannelModel : SectionModel->GetDescendantsOfType<FChannelModel>())
+		{
+			if (!IsLiveChannelModel(ChannelModel))
+			{
+				continue;
+			}
+
+			const FName ControlName = GetControlNameForChannel(NameCache, *ControlRigSection, ChannelModel->GetChannel());
+			if (ControlName == NAME_None || !SelectedControls.Contains(ControlName))
+			{
+				continue;
+			}
+
+			OutCachedChannels.ChannelModels.Add(ChannelModel);
+		}
+	}
+
+	OutCachedChannels.SelectedControlsByRig = MoveTemp(SelectedControlsByRig);
+
+	return OutCachedChannels;
+}
+
+FControlRigSelectedChannelCache::FCachedControlSelectionChannels* FControlRigSelectedChannelCache::FindCachedControlSelectionChannels(
+	const ISequencer& InSequencer)
+{
+	for (FCachedControlSelectionChannels& CachedChannels : CachedControlSelectionChannels)
+	{
+		const TSharedPtr<const ISequencer> Sequencer = CachedChannels.WeakSequencer.Pin();
+		if (Sequencer.Get() == &InSequencer)
+		{
+			return &CachedChannels;
+		}
+	}
+
+	return nullptr;
+}
+
+bool FControlRigSelectedChannelCache::EnumerateCachedChannelModelsForCurrentControlSelection(const ISequencer& InSequencer
+	, const TFunctionRef<bool(const Sequencer::FViewModelPtr&)>& InCallback)
+{
+	const FCachedControlSelectionChannels* const CachedChannels = FindCachedControlSelectionChannels(InSequencer);
+	if (!CachedChannels)
+	{
+		return false;
+	}
+
+	if (!DoesCachedControlRigSelectionStillMatch(*CachedChannels)
+		|| !DoCachedControlRigSectionChannelsStillMatch(*CachedChannels))
+	{
+		return false;
+	}
+
+	// The movie scene signature covers sections, tracks and rigs added since the gather, which the snapshots above cannot see
+	const UMovieScene* const MovieScene = CachedChannels->WeakMovieScene.Get();
+	if (!MovieScene || MovieScene->GetSignature() != CachedChannels->MovieSceneSignature)
+	{
+		return false;
+	}
+
+	// A focus change swaps the scene without touching the old one's signature
+	const UMovieSceneSequence* const FocusedSequence = InSequencer.GetFocusedMovieSceneSequence();
+	if (!FocusedSequence || FocusedSequence->GetMovieScene() != MovieScene)
+	{
+		return false;
+	}
+
+	// A local pin buffer keeps re-entrant enumerations safe. A dead model means the tree changed under the cache, so
+	// regather rather than replay an incomplete set.
+	TArray<Sequencer::TViewModelPtr<Sequencer::FChannelModel>> PinnedChannelModels;
+	if (!PinLiveChannelModels(CachedChannels->ChannelModels, /*bInDeadModelInvalidates=*/true, PinnedChannelModels))
+	{
+		return false;
+	}
+
+	InvokeCallbackOnChannelModels(PinnedChannelModels, InCallback);
+
+	return true;
+}
+
+void FControlRigSelectedChannelCache::InvokeCallbackOnChannelModels(const TArray<Sequencer::TViewModelPtr<Sequencer::FChannelModel>>& InChannelModels
+	, const TFunctionRef<bool(const Sequencer::FViewModelPtr&)>& InCallback)
+{
+	for (const Sequencer::TViewModelPtr<Sequencer::FChannelModel>& ChannelModel : InChannelModels)
+	{
+		if (!InCallback(ChannelModel))
+		{
+			return;
+		}
+	}
+}
+
+bool FControlRigSelectedChannelCache::IsLiveChannelModel(const Sequencer::TViewModelPtr<Sequencer::FChannelModel>& InChannelModel)
+{
+	return InChannelModel.IsValid() && InChannelModel->GetKeyArea().IsValid();
+}
+
+bool FControlRigSelectedChannelCache::PinLiveChannelModels(const TArray<Sequencer::TWeakViewModelPtr<Sequencer::FChannelModel>>& InChannelModels
+	, const bool bInDeadModelInvalidates, TArray<Sequencer::TViewModelPtr<Sequencer::FChannelModel>>& OutPinnedChannelModels)
+{
+	OutPinnedChannelModels.Reserve(InChannelModels.Num());
+
+	for (const Sequencer::TWeakViewModelPtr<Sequencer::FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		const Sequencer::TViewModelPtr<Sequencer::FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!IsLiveChannelModel(ChannelModel))
+		{
+			if (bInDeadModelInvalidates)
+			{
+				return false;
+			}
+
+			continue;
+		}
+
+		OutPinnedChannelModels.Add(ChannelModel);
+	}
+
+	return true;
+}
+
+void FControlRigSelectedChannelCache::EnumerateForCurrentControlSelection(const ISequencer& InSequencer
+	, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
+{
+	if (InSequencer.GetPlaybackStatus() == EMovieScenePlayerStatus::Scrubbing)
+	{
+		if (EnumerateCachedChannelModelsForCurrentControlSelection(InSequencer, InCallback))
+		{
+			return;
+		}
+	}
+
+	CompactStaleEntries();
+
+	FCachedControlSelectionChannels GatheredChannels = GatherChannelModelsForCurrentControlSelection(InSequencer);
+
+	FCachedControlSelectionChannels* CachedChannels = FindCachedControlSelectionChannels(InSequencer);
+	if (CachedChannels)
+	{
+		*CachedChannels = MoveTemp(GatheredChannels);
+	}
+	else
+	{
+		CachedChannels = &CachedControlSelectionChannels.Add_GetRef(MoveTemp(GatheredChannels));
+	}
+
+	// A local pin buffer keeps re-entrant enumerations safe
+	TArray<Sequencer::TViewModelPtr<Sequencer::FChannelModel>> PinnedChannelModels;
+	PinLiveChannelModels(CachedChannels->ChannelModels, /*bInDeadModelInvalidates=*/false, PinnedChannelModels);
+
+	InvokeCallbackOnChannelModels(PinnedChannelModels, InCallback);
 }
 
 void FSequencerSimpleViewExtension::Register()
@@ -350,83 +797,16 @@ void FSequencerSimpleViewExtension::OnAnimDetailsOptionChanged(const FName InPro
 	}
 }
 
-static void EnumerateChannelModelsForCurrentControlSelection(const ISequencer& InSequencer
-	, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
-{
-	using namespace UE::Sequencer;
-
-	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
-	if (!ViewModel.IsValid())
-	{
-		return;
-	}
-
-	const TViewModelPtr<FViewModel> RootModel = ViewModel->GetRootModel();
-	if (!RootModel.IsValid())
-	{
-		return;
-	}
-
-	TMap<const UControlRig*, TSet<FName>> SelectedControlsByRig;
-
-	for (const TViewModelPtr<FChannelModel>& ChannelModel : RootModel->GetDescendantsOfType<FChannelModel>())
-	{
-		if (!ChannelModel.IsValid() || !ChannelModel->GetKeyArea().IsValid())
-		{
-			continue;
-		}
-
-		const UMovieSceneControlRigParameterSection* const ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(ChannelModel->GetSection());
-		if (!ControlRigSection)
-		{
-			continue;
-		}
-
-		const UControlRig* const ControlRig = ControlRigSection->GetControlRig();
-		if (!ControlRig)
-		{
-			continue;
-		}
-
-		const TSet<FName>* SelectedControls = SelectedControlsByRig.Find(ControlRig);
-		if (!SelectedControls)
-		{
-			TSet<FName> ControlNames;
-
-			for (const FName ControlName : ControlRig->CurrentControlSelection())
-			{
-				ControlNames.Add(ControlName);
-			}
-
-			SelectedControls = &SelectedControlsByRig.Add(ControlRig, MoveTemp(ControlNames));
-		}
-
-		if (SelectedControls->IsEmpty())
-		{
-			continue;
-		}
-
-		const MovieScene::FControlRigChannelMetaData ChannelMetaData = ControlRigSection->GetChannelMetaData(ChannelModel->GetChannel());
-		if (!ChannelMetaData || !SelectedControls->Contains(ChannelMetaData.GetControlName()))
-		{
-			continue;
-		}
-
-		if (!InCallback(ChannelModel))
-		{
-			return;
-		}
-	}
-}
-
 void FSequencerSimpleViewExtension::AddAdditionalSelectedViewModels()
 {
+	const TSharedRef<FControlRigSelectedChannelCache> SelectedChannelCache = MakeShared<FControlRigSelectedChannelCache>();
+
 	AdditionalSelectedModelsDelegateHandle = Sequencer::SimpleView::FSequencerSimpleViewExtender::RegisterAdditionalSelectedModels(
 		FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate::CreateLambda(
-		[](const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
+		[SelectedChannelCache](const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
 		{
 			// Also keep channels for viewport-selected rig controls visible even if actor selection sync replaces the outliner selection.
-			EnumerateChannelModelsForCurrentControlSelection(InSequencer, InCallback);
+			SelectedChannelCache->EnumerateForCurrentControlSelection(InSequencer, InCallback);
 		}));
 }
 
