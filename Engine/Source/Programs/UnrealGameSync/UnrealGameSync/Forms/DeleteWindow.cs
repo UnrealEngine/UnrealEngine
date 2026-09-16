@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
+using EpicGames.Core;
 
 namespace UnrealGameSync
 {
@@ -10,12 +11,22 @@ namespace UnrealGameSync
 	{
 		readonly Dictionary<string, bool> _filesToDelete;
 
-		public DeleteWindow(Dictionary<string, bool> inFilesToDelete)
+		public DeleteWindow(Dictionary<string, bool> inFilesToDelete, FilterChangeImpact? impact = null)
 		{
 			InitializeComponent();
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
 
 			_filesToDelete = inFilesToDelete;
+
+			if (impact != null)
+			{
+				// The label is AutoSize, so push the list down by whatever the extra line added.
+				int previousHeight = label1.Height;
+				label1.Text = $"{impact.RemoveFileCount:N0} files ({StringUtils.FormatBytesString(impact.RemoveBytes, 1)}) are excluded by your sync filter.\nSelect which files you want to remove:";
+				int delta = label1.Height - previousHeight;
+				FileList.Top += delta;
+				FileList.Height -= delta;
+			}
 
 			foreach (KeyValuePair<string, bool> fileToDelete in _filesToDelete)
 			{

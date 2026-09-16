@@ -535,20 +535,20 @@ namespace UnrealGameSync
 						{
 							category.Paths.Clear();
 							category.Requires.Clear();
+							category.Conflicts.Clear();
 						}
 
 						category.Name = obj.GetValue("Name", category.Name);
 						category.Enable = obj.GetValue("Enable", category.Enable);
 
-						string[] paths = Enumerable.Concat(category.Paths, obj.GetValue("Paths", "").Split(';').Select(x => x.Trim())).Where(x => x.Length > 0).Distinct().OrderBy(x => x).ToArray();
-						category.Paths.Clear();
-						category.Paths.AddRange(paths);
+						MergeDistinctSorted(category.Paths, obj.GetValue("Paths", "").Split(';').Select(x => x.Trim()).Where(x => x.Length > 0));
 
 						category.Hidden = obj.GetValue("Hidden", category.Hidden);
 
-						Guid[] requires = Enumerable.Concat(category.Requires, ParseGuids(obj.GetValue("Requires", "").Split(';'))).Distinct().OrderBy(x => x).ToArray();
-						category.Requires.Clear();
-						category.Requires.AddRange(requires);
+						MergeDistinctSorted(category.Requires, ParseGuids(obj.GetValue("Requires", "").Split(';')));
+						MergeDistinctSorted(category.Conflicts, ParseGuids(obj.GetValue("Conflicts", "").Split(';')));
+
+						category.Description = obj.GetValue("Description", category.Description);
 					}
 				}
 			}
@@ -795,6 +795,16 @@ namespace UnrealGameSync
 			}
 
 			return output;
+		}
+
+		/// <summary>
+		/// Merges additions into a category list that several config lines may contribute to, keeping the list distinct and sorted.
+		/// </summary>
+		static void MergeDistinctSorted<T>(List<T> target, IEnumerable<T> additions)
+		{
+			T[] merged = target.Concat(additions).Distinct().OrderBy(x => x).ToArray();
+			target.Clear();
+			target.AddRange(merged);
 		}
 
 		static IEnumerable<Guid> ParseGuids(IEnumerable<string> values)

@@ -120,6 +120,7 @@ namespace UnrealGameSync
 
 		public PerforceSyncOptions? PerforceSyncOptions { get; set; }
 		public List<HaveRecord> HaveFiles { get; } = new List<HaveRecord>(); // Cached when sync filter has changed
+		public FilterChangeImpact? DeleteImpact { get; set; } // Measured when a filter change leaves files to remove, for the delete prompt to show
 		public List<SnapshotSettings> Snapshots {  get; } = new List<SnapshotSettings>();
 		public string SnapshotHost { get; set; } = "";
 		public string SnapshotNamespace { get; set; } = "";
@@ -216,6 +217,18 @@ namespace UnrealGameSync
 		public List<string> Paths { get; } = new List<string>();
 		public bool Hidden { get; set; }
 		public List<Guid> Requires { get; } = new List<Guid>();
+		/// <summary>
+		/// Categories that cannot be enabled together with this one,
+		/// for example a "sync everything" hub and the per-product categories it supersedes.
+		/// The Sync Filter dialog greys out the other side.
+		/// The filter itself does not enforce it, so config written by other tools keeps working.
+		/// </summary>
+		public List<Guid> Conflicts { get; } = new List<Guid>();
+		/// <summary>
+		/// Optional one-line explanation shown as the tooltip.
+		/// Categories without paths have nothing else to show.
+		/// </summary>
+		public string Description { get; set; } = String.Empty;
 
 		public WorkspaceSyncCategory(Guid uniqueId) : this(uniqueId, "Unnamed")
 		{
@@ -431,6 +444,20 @@ namespace UnrealGameSync
 		static readonly string LocalObjectVersionFileName = ObjectVersionFileName.Replace('/', Path.DirectorySeparatorChar);
 
 		static readonly SemaphoreSlim _updateSemaphore = new SemaphoreSlim(1);
+
+		/// <summary>
+		/// Sizes the files a filter change removes so the delete prompt can show them per location.
+		/// The download the sync performs afterwards is a preview sync over the whole workspace, the most expensive server call of the sync,
+		/// so the prompt offers it on request (EstimateDownloadAsync).
+		/// </summary>
+		FilterChangeImpact MeasureFilterChangeImpact(ProjectInfo project, List<(string DepotFile, string LocalPath)> removeFiles, ILogger logger, CancellationToken cancellationToken)
+		{
+			Progress.Set("Measuring files to remove...");
+			FilterChangeImpact impact = FilterChangeImpact.Measure(removeFiles, project.LocalRootPath, count => Progress.Set($"Measuring files to remove... ({count:N0})"), cancellationToken);
+			logger.LogInformation("Filter change removes {NumFiles} files, {Bytes} on disk in {NumGroups} locations ({Missing} already missing).", impact.RemoveFileCount, StringUtils.FormatBytesString(impact.RemoveBytes, 1), impact.Groups.Count, impact.RemoveMissingOnDisk);
+
+			return impact;
+		}
 
 		class RecordCounter : IDisposable
 		{
@@ -746,30 +773,22 @@ namespace UnrealGameSync
 						List<string> syncPaths = new List<string>(relativeSyncPaths.Select(x => project.ClientRootPath + x));
 
 						// Get the user's sync filter
-						FileFilter userFilter = new FileFilter(FileFilterType.Include);
-						userFilter.AddRules(Context.SyncFilter.Select(x => x.Trim()).Where(x => x.Length > 0 && !x.StartsWith(";", StringComparison.Ordinal) && !x.StartsWith("#", StringComparison.Ordinal)));
+						FileFilter userFilter = CreateSyncFileFilter(Context.SyncFilter);
 
-						// Check if the new sync filter matches the previous one. If not, we'll enumerate all files in the workspace and make sure there's nothing extra there.
-						string? nextSyncFilterHash = null;
-	#pragma warning disable CA5350 // Do Not Use Weak Cryptographic Algorithms
-						using (SHA1 sha = SHA1.Create())
+						// Check if the new sync filter matches the previous one.
+						// If not, we'll enumerate all files in the workspace and make sure there's nothing extra there.
+						string nextSyncFilterHash = ComputeSyncFilterHash(relativeSyncPaths, Context.SyncFilter);
+
+						// If the hash differs, enumerate everything in the workspace to find what needs to be removed.
+						// ShouldReconcileSyncFilter decides when a requested Refilter (Save and sync now) forces that enumeration.
+						bool filterChanged = nextSyncFilterHash != state.CurrentSyncFilterHash;
+						bool refilterRequested = (Context.Options & WorkspaceUpdateOptions.Refilter) != 0;
+						bool reconcile = ShouldReconcileSyncFilter(state.CurrentSyncFilterHash, nextSyncFilterHash, refilterRequested);
+						if (refilterRequested && !reconcile)
 						{
-							StringBuilder combinedFilter = new StringBuilder();
-							foreach (string relativeSyncPath in relativeSyncPaths)
-							{
-								combinedFilter.AppendFormat("{0}\n", relativeSyncPath);
-							}
-							if (Context.SyncFilter.Count > 0)
-							{
-								combinedFilter.Append("--FROM--\n");
-								combinedFilter.Append(String.Join("\n", Context.SyncFilter));
-							}
-							nextSyncFilterHash = StringUtils.FormatHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(combinedFilter.ToString())));
+							logger.LogInformation("Sync filter unchanged since the last completed sync ({Hash}); nothing to reconcile.", nextSyncFilterHash);
 						}
-	#pragma warning restore CA5350 // Do Not Use Weak Cryptographic Algorithms
-
-						// If the hash differs, enumerate everything in the workspace to find what needs to be removed
-						if (nextSyncFilterHash != state.CurrentSyncFilterHash || (Context.Options & WorkspaceUpdateOptions.Refilter) != 0)
+						if (reconcile)
 						{
 							// disable fast sync to make sure that all the files are considered
 							logger.LogInformation("Disabling fast sync as filters are being reconsidered.");
@@ -777,7 +796,14 @@ namespace UnrealGameSync
 
 							using (TelemetryStopwatch filterStopwatch = new TelemetryStopwatch("Workspace_Sync_FilterChanged", project.TelemetryProjectIdentifier))
 							{
-								logger.LogInformation("Filter has changed ({PrevHash} -> {NextHash}); finding files in workspace that need to be removed.", (String.IsNullOrEmpty(state.CurrentSyncFilterHash)) ? "None" : state.CurrentSyncFilterHash, nextSyncFilterHash);
+								if (filterChanged)
+								{
+									logger.LogInformation("Filter has changed ({PrevHash} -> {NextHash}); finding files in workspace that need to be removed.", (String.IsNullOrEmpty(state.CurrentSyncFilterHash)) ? "None" : state.CurrentSyncFilterHash, nextSyncFilterHash);
+								}
+								else
+								{
+									logger.LogInformation("Re-applying the sync filter ({Hash}) because the previous reconcile did not complete; finding files in workspace that need to be removed.", nextSyncFilterHash);
+								}
 
 								filterStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
 
@@ -785,7 +811,8 @@ namespace UnrealGameSync
 								List<HaveRecord> haveFiles = Context.HaveFiles;
 								if (haveFiles.Count == 0)
 								{
-									using (RecordCounter haveCounter = new RecordCounter(Progress, "Sync filter changed; checking workspace..."))
+									Stopwatch haveTimer = Stopwatch.StartNew();
+									using (RecordCounter haveCounter = new RecordCounter(Progress, "Checking workspace files..."))
 									{
 										await foreach (PerforceResponse<HaveRecord> record in perforce.TryHaveAsync(FileSpecList.Any, cancellationToken))
 										{
@@ -800,6 +827,7 @@ namespace UnrealGameSync
 											}
 										}
 									}
+									logger.LogInformation("Enumerated {NumFiles} files in the workspace in {Time}.", haveFiles.Count, FormatTime((long)haveTimer.Elapsed.TotalSeconds));
 								}
 
 								// Build a filter for the current sync paths
@@ -811,7 +839,9 @@ namespace UnrealGameSync
 
 								// Remove all the files that are not included by the filter
 								const int MaxLogFiles = 1000;
-								ConcurrentBag<string> removeDepotPathsBag = new ConcurrentBag<string>();
+								// Keep the local path alongside the depot path: the delete prompt measures sizes on disk.
+								ConcurrentBag<(string DepotFile, string LocalPath)> removeFilesBag = new ConcurrentBag<(string DepotFile, string LocalPath)>();
+								Stopwatch matchTimer = Stopwatch.StartNew();
 								Parallel.ForEach(haveFiles, haveFile =>
 								{
 									try
@@ -819,7 +849,7 @@ namespace UnrealGameSync
 										FileReference fullPath = new FileReference(haveFile.Path);
 										if (MatchFilter(project, fullPath, syncPathsFilter) && !MatchFilter(project, fullPath, userFilter))
 										{
-											removeDepotPathsBag.Add(haveFile.DepotFile);
+											removeFilesBag.Add((haveFile.DepotFile, haveFile.Path));
 										}
 									}
 									catch (PathTooLongException)
@@ -827,7 +857,9 @@ namespace UnrealGameSync
 										// We don't actually care about this when looking for files to remove. Perforce may think that it's synced the path, and silently failed. Just ignore it.
 									}
 								});
-								List<string> removeDepotPaths = removeDepotPathsBag.ToList();
+								List<(string DepotFile, string LocalPath)> removeFiles = removeFilesBag.ToList();
+								logger.LogInformation("Matched {NumFiles} workspace files against the sync filter in {Time}; {NumRemove} to remove.", haveFiles.Count, FormatTime((long)matchTimer.Elapsed.TotalSeconds), removeFiles.Count);
+								List<string> removeDepotPaths = removeFiles.Select(x => x.DepotFile).ToList();
 								for (int i=0; i<Math.Min(removeDepotPaths.Count, MaxLogFiles); i++)
 								{
 									logger.LogInformation("  {DepotFile}", removeDepotPaths[i]);
@@ -858,6 +890,8 @@ namespace UnrealGameSync
 
 									if (!deleteListMatches)
 									{
+										// Measure before prompting, so the user decides on sizes per location rather than a bare file count.
+										Context.DeleteImpact = MeasureFilterChangeImpact(project, removeFiles, logger, cancellationToken);
 										return (WorkspaceUpdateResult.FilesToDelete, $"Cancelled after finding {Context.DeleteFiles.Count} files excluded by filter");
 									}
 
@@ -888,18 +922,14 @@ namespace UnrealGameSync
 								// Update the sync filter hash. We've removed any files we need to at this point.
 								state = stateMgr.Modify(x => x.CurrentSyncFilterHash = nextSyncFilterHash);
 
-								times.Add(new Tuple<string, TimeSpan>("Sync Filters Changed", filterStopwatch.Stop("Success")));
+								TimeSpan filterChangedTime = filterStopwatch.Stop("Success");
+								logger.LogInformation("Sync filter reconcile took {Time}.", FormatTime((long)filterChangedTime.TotalSeconds));
+								times.Add(new Tuple<string, TimeSpan>("Sync Filters Changed", filterChangedTime));
 							}
 						}
 
 						// Create a filter for all the files we don't want
-						FileFilter filter = new FileFilter(userFilter);
-						filter.Exclude(BuildVersionFileName);
-						if (Context.Options.HasFlag(WorkspaceUpdateOptions.ContentOnly))
-						{
-							filter.Exclude("*.usf");
-							filter.Exclude("*.ush");
-						}
+						FileFilter filter = CreateTransferFilter(userFilter, Context.Options);
 
 						// Create a tree to store the sync path
 						bool canContainExcludedFiles = !Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync);
@@ -1229,7 +1259,9 @@ namespace UnrealGameSync
 									logger.LogInformation("Unable to check available free space for {RootPath}.", project.LocalRootPath);
 								}
 
-								times.Add(new Tuple<string, TimeSpan>("Sync Filtering Files", filterStopwatch.Stop("Success")));
+								TimeSpan filteringTime = filterStopwatch.Stop("Success");
+								logger.LogInformation("Enumerating and filtering the files to sync took {Time}.", FormatTime((long)filteringTime.TotalSeconds));
+								times.Add(new Tuple<string, TimeSpan>("Sync Filtering Files", filteringTime));
 							}
 						}
 
@@ -2227,6 +2259,128 @@ namespace UnrealGameSync
 
 			List<FStatRecord> records = await perforce.FStatAsync(files, cancellationToken).ToListAsync(cancellationToken);
 			return !records.Any(x => x.IsMapped);
+		}
+
+		/// <summary>
+		/// The file filter a sync applies client-side to the records a preview sync returns:
+		/// the combined sync filter lines, ignoring blanks and comment lines.
+		/// </summary>
+		public static FileFilter CreateSyncFileFilter(IEnumerable<string> syncFilter)
+		{
+			FileFilter filter = new FileFilter(FileFilterType.Include);
+			filter.AddRules(syncFilter.Select(x => x.Trim()).Where(x => x.Length > 0 && !x.StartsWith(";", StringComparison.Ordinal) && !x.StartsWith("#", StringComparison.Ordinal)));
+			return filter;
+		}
+
+		/// <summary>
+		/// The files a sync transfers: the user sync filter minus Build.version, which the sync rewrites locally, and minus shader sources on a content-only sync.
+		/// </summary>
+		public static FileFilter CreateTransferFilter(FileFilter userFilter, WorkspaceUpdateOptions options)
+		{
+			FileFilter filter = new FileFilter(userFilter);
+			filter.Exclude(BuildVersionFileName);
+			if (options.HasFlag(WorkspaceUpdateOptions.ContentOnly))
+			{
+				filter.Exclude("*.usf");
+				filter.Exclude("*.ush");
+			}
+			return filter;
+		}
+
+		/// <summary>
+		/// Whether a preview-sync record adds to the download: the transfer filter keeps its path and it is not a deletion.
+		/// </summary>
+		public static bool CountsTowardDownload(string relativePath, bool deleted, FileFilter filter)
+		{
+			return !deleted && filter.Matches(relativePath);
+		}
+
+		/// <summary>
+		/// Estimates the transfer a sync to changeNumber would perform:
+		/// a preview sync over the sync paths, counted through the same transfer filter as the sync stage (CreateTransferFilter).
+		/// This is the most expensive server call the sync itself makes, so it is only run on request.
+		/// onProgress reports the records enumerated so far, roughly every thousand, from the Perforce client's calling thread.
+		/// </summary>
+		public static async Task<(int Files, long Bytes)> EstimateDownloadAsync(IPerforceSettings perforceSettings, ProjectInfo project, IReadOnlyList<string> syncPaths, IReadOnlyList<string> syncFilter, WorkspaceUpdateOptions options, int changeNumber, Action<int>? onProgress, ILogger logger, CancellationToken cancellationToken)
+		{
+			using IPerforceConnection perforce = await PerforceConnection.CreateAsync(new PerforceSettings(perforceSettings) { EnableHangMonitor = false }, logger);
+			FileFilter filter = CreateTransferFilter(CreateSyncFileFilter(syncFilter), options);
+			int files = 0;
+			long bytes = 0;
+			int records = 0;
+			foreach (string syncPath in syncPaths)
+			{
+				await foreach (PerforceResponse<SyncRecord> response in perforce.TrySyncAsync(SyncOptions.PreviewOnly, -1, 0, -1, -1, -1, -1, $"{syncPath}@{changeNumber}", cancellationToken))
+				{
+					if (!response.Succeeded)
+					{
+						throw new PerforceException($"Preview sync failed for {syncPath}: {response}");
+					}
+					if (response.Info != null)
+					{
+						continue;
+					}
+					SyncRecord record = response.Data;
+					string relativePath;
+					try
+					{
+						relativePath = PerforceUtils.GetClientRelativePath(project.LocalRootPath, new FileReference(record.Path.ToString()));
+					}
+					catch (PathTooLongException)
+					{
+						continue;
+					}
+					if (CountsTowardDownload(relativePath, record.Action == SyncAction.Deleted, filter))
+					{
+						files++;
+						bytes += record.FileSize;
+					}
+					if ((++records & 1023) == 0)
+					{
+						onProgress?.Invoke(records);
+					}
+				}
+			}
+			logger.LogInformation("Download estimate at CL {Change}: {Files} files, {Bytes} after the sync filter ({Records} records enumerated).", changeNumber, files, StringUtils.FormatBytesString(bytes, 1), records);
+			return (files, bytes);
+		}
+
+		/// <summary>
+		/// Whether a sync must enumerate the workspace to remove files the filter now excludes:
+		/// the filter differs from the one the last completed reconcile stored,
+		/// or a re-apply was requested and the previous reconcile never completed (hash INVALID, or never stored).
+		/// A requested re-apply with an unchanged, completed filter has nothing to remove
+		/// and skips the enumeration (a p4 have plus a preview sync over the whole workspace).
+		/// </summary>
+		public static bool ShouldReconcileSyncFilter(string? storedFilterHash, string nextFilterHash, bool refilterRequested)
+		{
+			bool filterChanged = nextFilterHash != storedFilterHash;
+			bool lastReconcileIncomplete = String.IsNullOrEmpty(storedFilterHash) || storedFilterHash == "INVALID";
+			return filterChanged || (refilterRequested && lastReconcileIncomplete);
+		}
+
+		/// <summary>
+		/// The sync filter hash stored in workspace state (CurrentSyncFilterHash) after each sync.
+		/// Callers comparing a live filter against the stored hash must use this function so both sides share one format.
+		/// </summary>
+		public static string ComputeSyncFilterHash(IReadOnlyList<string> relativeSyncPaths, IReadOnlyList<string> syncFilter)
+		{
+#pragma warning disable CA5350 // Do Not Use Weak Cryptographic Algorithms
+			using (SHA1 sha = SHA1.Create())
+			{
+				StringBuilder combinedFilter = new StringBuilder();
+				foreach (string relativeSyncPath in relativeSyncPaths)
+				{
+					combinedFilter.AppendFormat("{0}\n", relativeSyncPath);
+				}
+				if (syncFilter.Count > 0)
+				{
+					combinedFilter.Append("--FROM--\n");
+					combinedFilter.Append(String.Join("\n", syncFilter));
+				}
+				return StringUtils.FormatHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(combinedFilter.ToString())));
+			}
+#pragma warning restore CA5350 // Do Not Use Weak Cryptographic Algorithms
 		}
 
 		public static List<string> GetSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, string[] syncFilter, ISet<string> additionalPathsToSync, ISet<string> baseContentPaths)

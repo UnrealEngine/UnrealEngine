@@ -1409,7 +1409,29 @@ namespace UnrealGameSync
 				}
 				else if (context.DeleteFiles.Count > 2000)
 				{
-					if (MessageBox.Show($"{context.DeleteFiles.Count:n0} files will be removed from your workspace by the current sync filter. Would you like to continue?", "Delete Files", MessageBoxButtons.OKCancel) == DialogResult.OK)
+					// Too many files to list one by one: show them grouped by location with sizes so whole locations can be spared.
+					if (context.DeleteImpact != null)
+					{
+						Func<Action<int>, CancellationToken, Task<(int Files, long Bytes)>> estimateDownload = (onProgress, cancellationToken) =>
+						{
+							List<string> syncPaths = WorkspaceUpdate.GetSyncPaths(_workspace.Project, context.Options, context.SyncFilter.ToArray(), context.AdditionalPathsToSync, context.BaseContentPaths);
+							return WorkspaceUpdate.EstimateDownloadAsync(_perforceSettings, _workspace.Project, syncPaths, context.SyncFilter, context.Options, context.ChangeNumber, onProgress, _logger, cancellationToken);
+						};
+						using FilterChangeWindow window = new FilterChangeWindow(context.DeleteImpact, context.DeleteFiles, estimateDownload);
+						if (window.ShowDialog(this) == DialogResult.OK)
+						{
+							if (window.AlwaysRemove)
+							{
+								// The same setting as Options > Always Delete Files, offered where the user sees what the prompt costs.
+								OptionsContextMenu_AlwaysDeleteFiles.Checked = true;
+								_settings.Global.AlwaysDeleteFiles = true;
+								_settings.Save(_logger);
+							}
+							StartWorkspaceUpdate(context, _updateCallback);
+							return;
+						}
+					}
+					else if (MessageBox.Show($"{context.DeleteFiles.Count:n0} files will be removed from your workspace by the current sync filter. Would you like to continue?", "Delete Files", MessageBoxButtons.OKCancel) == DialogResult.OK)
 					{
 						StartWorkspaceUpdate(context, _updateCallback);
 						return;
@@ -1417,7 +1439,7 @@ namespace UnrealGameSync
 				}
 				else
 				{
-					using DeleteWindow window = new DeleteWindow(context.DeleteFiles);
+					using DeleteWindow window = new DeleteWindow(context.DeleteFiles, context.DeleteImpact);
 					if (window.ShowDialog(this) == DialogResult.OK)
 					{
 						StartWorkspaceUpdate(context, _updateCallback);
@@ -7234,69 +7256,34 @@ namespace UnrealGameSync
 				_workspaceSettings.Save(_logger);
 
 				_projectSettings.Save(_logger);
+
+				if (filter.ApplyRequested)
+				{
+					ApplySyncFilterNow();
+				}
 			}
 		}
 
-		private void OptionsContextMenu_Presets_Click(object sender, EventArgs e)
+		/// <summary>
+		/// Reconciles the workspace against the current sync filter at the current change:
+		/// prunes newly-excluded files and downloads newly-included ones, without version updates or build steps.
+		/// Refilter forces the workspace enumeration after an interrupted reconcile (WorkspaceUpdate.ShouldReconcileSyncFilter).
+		/// </summary>
+		private void ApplySyncFilterNow()
 		{
-			void UpdateFilter(FilterSettings filter, Preset role)
+			if (_workspace == null || _workspace.IsBusy())
 			{
-				foreach (KeyValuePair<Guid, RoleCategory> category in role.Categories)
-				{
-					bool include = category.Value.Enabled;
-					Guid guid = category.Value.Id;
-
-					if (include)
-					{
-						if (!filter.IncludeCategories.Contains(guid))
-						{
-							filter.IncludeCategories.Add(guid);
-						}
-
-						if (filter.ExcludeCategories.Contains(guid))
-						{
-							filter.ExcludeCategories.Remove(guid);
-						}
-					}
-					else
-					{
-						if (!filter.ExcludeCategories.Contains(guid))
-						{
-							filter.ExcludeCategories.Add(guid);
-						}
-
-						if (filter.IncludeCategories.Contains(guid))
-						{
-							filter.IncludeCategories.Remove(guid);
-						}
-					}
-				}
+				MessageBox.Show("Please retry after the current sync has finished.", "Sync in Progress");
+				return;
 			}
-
-			using PresetsWindow presetWindow = new PresetsWindow(
-				GetSyncCategories(),
-				_projectSettings.Preset,
-				GetDefaultPreset(),
-				GetForceDefaultPreset(),
-				GetPresets(),
-				(Preset role) =>
-				{
-					UpdateFilter(_settings.Global.Filter, role);
-					_settings.Save(_logger);
-				},
-				(Preset role) =>
-				{
-					UpdateFilter(_workspaceSettings.Filter, role);
-					_workspaceSettings.Save(_logger);
-				});
-
-			presetWindow.FormBorderStyle = FormBorderStyle.FixedDialog;
-			if (presetWindow.ShowDialog() == DialogResult.OK)
+			if (_workspace.CurrentChangeNumber <= 0)
 			{
-				_projectSettings.Preset = presetWindow.PresetName;
-				_projectSettings.PresetSetByUser = true;
-				_projectSettings.Save(_logger);
+				MessageBox.Show("There is no completed sync to reconcile against (a canceled sync also clears this state).\n\nRun a regular Sync to a changelist instead - it applies the current filter too.", "Apply Sync Filter");
+				return;
 			}
+			// SyncArchives keeps the filter inputs identical to a regular sync so the hash can match the stored one:
+			// with precompiled binaries selected, ZippedBinariesSyncFilter is appended to the filter on both paths.
+			StartWorkspaceUpdate(_workspace.CurrentChangeNumber, WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.SyncArchives | WorkspaceUpdateOptions.UpdateFilter | WorkspaceUpdateOptions.Refilter, null, false);
 		}
 
 		private void OptionsContextMenu_PostSyncTools_Click(object sender, EventArgs e)
