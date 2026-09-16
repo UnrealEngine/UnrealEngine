@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/StringFormatArg.h"
 #include "Tasks/Pipe.h"
 
@@ -747,178 +748,243 @@ void DeleteRecordedConfigReadsFromIni()
 #endif
 }
 
+#if !UE_BUILD_SHIPPING
+// Value text around an error position, with the offending character marked
+static FString GetIniValueContext(const FString& Value, int32 ErrorPos)
+{
+	if (Value.Len() <= 30)
+	{
+		// Short value - show everything with error char marked
+		if (ErrorPos >= 0 && ErrorPos < Value.Len())
+		{
+			return FString::Printf(TEXT("%s>>%c<<%s"),
+				*Value.Left(ErrorPos),
+				Value[ErrorPos],
+				*Value.Mid(ErrorPos + 1));
+		}
+		return Value;
+	}
+	else
+	{
+		// Long value - show context around error
+		int32 Start = FMath::Max(0, ErrorPos - 15);
+		int32 End = FMath::Min(Value.Len() - 1, ErrorPos + 15);
+
+		FString Context;
+		if (Start > 0)
+		{
+			Context += TEXT("...");
+		}
+
+		if (ErrorPos >= 0 && ErrorPos < Value.Len())
+		{
+			Context += Value.Mid(Start, ErrorPos - Start);
+			Context += FString::Printf(TEXT(">>%c<<"), Value[ErrorPos]);
+			Context += Value.Mid(ErrorPos + 1, End - ErrorPos);
+		}
+		else
+		{
+			Context += Value.Mid(Start, End - Start + 1);
+		}
+
+		if (End < Value.Len() - 1)
+		{
+			Context += TEXT("...");
+		}
+
+		return Context;
+	}
+}
+#endif
+
 void ValidateConfigFileSyntax(const FConfigFile& IniFile, const FString Filename, TArray<FString>& Errors)
 {
 #if !UE_BUILD_SHIPPING
-	// walk over each section and key/value pair
-	for (const TPair<FString, FConfigSection>& Section : IniFile)
+	// The values in IniFile have been through the parser, which drops the quotes that delimit a quoted
+	// value and turns \" into ", so an escaped quote is indistinguishable from a lone one and an
+	// unterminated quote leaves no quote at all. Syntax is read from the file instead.
+	FString FileContents;
+	if (!FFileHelper::LoadFileToString(FileContents, *Filename))
 	{
-		const FString& SectionName = Section.Key;
-		const FConfigSection& SectionData = Section.Value;
+		Errors.Add(FString::Printf(TEXT("%s: Could not read the file to validate its syntax"), *Filename));
+		return;
+	}
 
-		for (const TPair<FName, FConfigValue>& KeyValuePair : SectionData)
+	// Same reader and flags as FConfigFile::FillFileFromBuffer, so a value that continues onto the next
+	// physical line (inside {} or after a trailing backslash) and a // comment are seen here the way
+	// they were seen when the file was parsed.
+	FParse::ELineExtendedFlags LineFlags =
+		FParse::ELineExtendedFlags::SwallowDoubleSlashComments |
+		FParse::ELineExtendedFlags::AllowBracketedMultiline |
+		FParse::ELineExtendedFlags::AllowEscapedEOLMultiline |
+		FParse::ELineExtendedFlags::SwallowExtraEOLs;
+	if (IniFile.bPythonConfigParserMode)
+	{
+		LineFlags = FParse::ELineExtendedFlags::OldExactMode;
+	}
+
+	const TCHAR* Stream = *FileContents;
+	FString SectionName;
+	FString Line;
+	int32 LineNumber = 1;
+	bool bInSection = false;
+
+	while (Stream != nullptr && *Stream != TEXT('\0'))
+	{
+		// Where this logical line starts, before LinesConsumed accounts for the ones it spans
+		const int32 ValueLineNumber = LineNumber;
+
+		int32 LinesConsumed = 0;
+		FParse::LineExtended(&Stream, Line, LinesConsumed, LineFlags);
+		LineNumber += LinesConsumed;
+
+		// The parser strips trailing whitespace before it looks at the line, and keeps leading
+		Line.TrimEndInline();
+		if (Line.IsEmpty())
 		{
-			const FName& Key = KeyValuePair.Key;
-			const FConfigValue& ConfigValue = KeyValuePair.Value;
-			const FString& Value = ConfigValue.GetValueForWriting();
+			continue;
+		}
 
-			// Offset for character position in actual file (Key=Value)
-			int32 KeyOffset = Key.ToString().Len() + 1; // +1 for '='
+		if (Line[0] == TEXT('[') && Line[Line.Len() - 1] == TEXT(']'))
+		{
+			SectionName = Line.Mid(1, Line.Len() - 2);
+			bInSection = true;
+			continue;
+		}
 
-			// Helper to extract context around error position
-			auto GetValueContext = [&Value](int32 ErrorPos) -> FString
+		// Lines the parser skips: comments, key/value pairs before any section, and anything with no '='
+		int32 EqualsIndex = INDEX_NONE;
+		if (Line[0] == TEXT(';') || !bInSection || !Line.FindChar(TEXT('='), EqualsIndex))
+		{
+			continue;
+		}
+
+		const FString Key = Line.Left(EqualsIndex).TrimStartAndEnd();
+		const FString Value = Line.Mid(EqualsIndex + 1).TrimStartAndEnd();
+		if (Value.IsEmpty())
+		{
+			continue;
+		}
+
+		// A value that opens with a quote is one token, consumed by FParse::QuotedString: the characters
+		// inside it are content rather than syntax, so the only thing to check is that it was closed.
+		if (Value[0] == TEXT('"'))
+		{
+			FString QuotedValue;
+			if (!FParse::QuotedString(*Value, QuotedValue))
 			{
-				if (Value.Len() <= 30)
-				{
-					// Short value - show everything with error char marked
-					if (ErrorPos >= 0 && ErrorPos < Value.Len())
-					{
-						return FString::Printf(TEXT("%s>>%c<<%s"),
-							*Value.Left(ErrorPos),
-							Value[ErrorPos],
-							*Value.Mid(ErrorPos + 1));
-					}
-					return Value;
-				}
-				else
-				{
-					// Long value - show context around error
-					int32 Start = FMath::Max(0, ErrorPos - 15);
-					int32 End = FMath::Min(Value.Len() - 1, ErrorPos + 15);
+				Errors.Add(FString::Printf(TEXT("%s(%d): Unterminated quoted value in %s:%s: %s"),
+					*Filename, ValueLineNumber, *SectionName, *Key, *GetIniValueContext(Value, 0)));
+			}
+			continue;
+		}
 
-					FString Context;
-					if (Start > 0)
-					{
-						Context += TEXT("...");
-					}
+		// Check for balanced quotes
+		int32 QuoteCount = 0;
+		int32 LastQuotePos = -1;
+		bool bInQuote = false;
+		bool bEscaped = false;
 
-					if (ErrorPos >= 0 && ErrorPos < Value.Len())
-					{
-						Context += Value.Mid(Start, ErrorPos - Start);
-						Context += FString::Printf(TEXT(">>%c<<"), Value[ErrorPos]);
-						Context += Value.Mid(ErrorPos + 1, End - ErrorPos);
-					}
-					else
-					{
-						Context += Value.Mid(Start, End - Start + 1);
-					}
+		// Check for balanced parentheses
+		int32 ParenDepth = 0;
+		TArray<int32> ParenPositions;
 
-					if (End < Value.Len() - 1)
-					{
-						Context += TEXT("...");
-					}
+		// Check for balanced curly braces (even inside quotes)
+		int32 BraceDepth = 0;
+		TArray<int32> BracePositions;
 
-					return Context;
-				}
-			};
+		for (int32 CharIndex = 0; CharIndex < Value.Len(); ++CharIndex)
+		{
+			TCHAR Char = Value[CharIndex];
 
-			// Check for balanced quotes
-			int32 QuoteCount = 0;
-			int32 LastQuotePos = -1;
-			bool bInQuote = false;
-			bool bEscaped = false;
-
-			// Check for balanced parentheses
-			int32 ParenDepth = 0;
-			TArray<int32> ParenPositions;
-
-			// Check for balanced curly braces (even inside quotes)
-			int32 BraceDepth = 0;
-			TArray<int32> BracePositions;
-
-			for (int32 CharIndex = 0; CharIndex < Value.Len(); ++CharIndex)
+			// Handle escape sequences
+			if (bEscaped)
 			{
-				TCHAR Char = Value[CharIndex];
+				bEscaped = false;
+				continue;
+			}
 
-				// Handle escape sequences
-				if (bEscaped)
-				{
-					bEscaped = false;
-					continue;
-				}
+			if (Char == TEXT('\\'))
+			{
+				bEscaped = true;
+				continue;
+			}
 
-				if (Char == TEXT('\\'))
-				{
-					bEscaped = true;
-					continue;
-				}
+			// Track quotes
+			if (Char == TEXT('"'))
+			{
+				bInQuote = !bInQuote;
+				QuoteCount++;
+				LastQuotePos = CharIndex;
+			}
 
-				// Track quotes
-				if (Char == TEXT('"'))
+			// Track curly braces (always, even inside quotes)
+			if (Char == TEXT('{'))
+			{
+				BraceDepth++;
+				BracePositions.Add(CharIndex);
+			}
+			else if (Char == TEXT('}'))
+			{
+				BraceDepth--;
+				if (BraceDepth < 0)
 				{
-					bInQuote = !bInQuote;
-					QuoteCount++;
-					LastQuotePos = CharIndex;
+					Errors.Add(FString::Printf(TEXT("%s(%d): Extra closing brace in %s:%s: %s"),
+						*Filename, ValueLineNumber, *SectionName, *Key, *GetIniValueContext(Value, CharIndex)));
+					break;
 				}
+			}
 
-				// Track curly braces (always, even inside quotes)
-				if (Char == TEXT('{'))
+			// Track parentheses (only when not inside quotes)
+			if (!bInQuote)
+			{
+				if (Char == TEXT('('))
 				{
-					BraceDepth++;
-					BracePositions.Add(CharIndex);
+					ParenDepth++;
+					ParenPositions.Add(CharIndex);
 				}
-				else if (Char == TEXT('}'))
+				else if (Char == TEXT(')'))
 				{
-					BraceDepth--;
-					if (BraceDepth < 0)
+					ParenDepth--;
+					if (ParenDepth < 0)
 					{
-						Errors.Add(FString::Printf(TEXT("%s: Extra closing brace in %s:%s(%d): %s"),
-							*Filename, *SectionName, *Key.ToString(), CharIndex + KeyOffset, *GetValueContext(CharIndex)));
+						Errors.Add(FString::Printf(TEXT("%s(%d): Extra closing parenthesis in %s:%s: %s"),
+							*Filename, ValueLineNumber, *SectionName, *Key, *GetIniValueContext(Value, CharIndex)));
 						break;
 					}
 				}
-
-				// Track parentheses (only when not inside quotes)
-				if (!bInQuote)
-				{
-					if (Char == TEXT('('))
-					{
-						ParenDepth++;
-						ParenPositions.Add(CharIndex);
-					}
-					else if (Char == TEXT(')'))
-					{
-						ParenDepth--;
-						if (ParenDepth < 0)
-						{
-							Errors.Add(FString::Printf(TEXT("%s: Extra closing parenthesis in %s:%s(%d): %s"),
-								*Filename, *SectionName, *Key.ToString(), CharIndex + KeyOffset, *GetValueContext(CharIndex)));
-							break;
-						}
-					}
-				}
 			}
+		}
 
-			// Check for unbalanced quotes
-			if (QuoteCount % 2 != 0)
-			{
-				Errors.Add(FString::Printf(TEXT("%s: Unbalanced quotes in %s:%s(%d): %s"),
-					*Filename, *SectionName, *Key.ToString(), LastQuotePos + KeyOffset, *GetValueContext(LastQuotePos)));
-			}
+		// Check for unbalanced quotes
+		if (QuoteCount % 2 != 0)
+		{
+			Errors.Add(FString::Printf(TEXT("%s(%d): Unbalanced quotes in %s:%s: %s"),
+				*Filename, ValueLineNumber, *SectionName, *Key, *GetIniValueContext(Value, LastQuotePos)));
+		}
 
-			// Check for unbalanced curly braces
-			if (BraceDepth > 0)
-			{
-				// Report the first opening brace since we can't reliably determine which ones are unclosed
-				int32 FirstBracePos = BracePositions.Num() > 0 ? BracePositions[0] : 0;
-				Errors.Add(FString::Printf(TEXT("%s: Unclosed opening brace in %s:%s(%d): %s"),
-					*Filename, *SectionName, *Key.ToString(), FirstBracePos + KeyOffset, *GetValueContext(FirstBracePos)));
-			}
+		// Check for unbalanced curly braces
+		if (BraceDepth > 0)
+		{
+			// Report the first opening brace since we can't reliably determine which ones are unclosed
+			int32 FirstBracePos = BracePositions.Num() > 0 ? BracePositions[0] : 0;
+			Errors.Add(FString::Printf(TEXT("%s(%d): Unclosed opening brace in %s:%s: %s"),
+				*Filename, ValueLineNumber, *SectionName, *Key, *GetIniValueContext(Value, FirstBracePos)));
+		}
 
-			// Check for unbalanced parentheses
-			if (ParenDepth > 0)
-			{
-				// Report the first opening parenthesis since we can't reliably determine which ones are unclosed
-				int32 FirstParenPos = ParenPositions.Num() > 0 ? ParenPositions[0] : 0;
-				Errors.Add(FString::Printf(TEXT("%s: Unclosed opening parenthesis in %s:%s(%d): %s"),
-					*Filename, *SectionName, *Key.ToString(), FirstParenPos + KeyOffset, *GetValueContext(FirstParenPos)));
-			}
+		// Check for unbalanced parentheses
+		if (ParenDepth > 0)
+		{
+			// Report the first opening parenthesis since we can't reliably determine which ones are unclosed
+			int32 FirstParenPos = ParenPositions.Num() > 0 ? ParenPositions[0] : 0;
+			Errors.Add(FString::Printf(TEXT("%s(%d): Unclosed opening parenthesis in %s:%s: %s"),
+				*Filename, ValueLineNumber, *SectionName, *Key, *GetIniValueContext(Value, FirstParenPos)));
 		}
 	}
 
 	if (Errors.Num() > 0)
 	{
-		Errors.Insert(TEXT("Ini validation errors found. Numbers in parens () are character number, not line number. Characters between >> << are the problematic characters. "), 0);
+		Errors.Insert(TEXT("Ini validation errors found. Numbers in parens () are line numbers. Characters between >> << are the problematic characters. "), 0);
 	}
 #endif
 }
