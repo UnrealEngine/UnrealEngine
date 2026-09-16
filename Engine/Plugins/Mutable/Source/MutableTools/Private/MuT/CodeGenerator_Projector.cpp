@@ -9,10 +9,12 @@
 #include "MuT/ASTOpConstantProjector.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpParameter.h"
+#include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeProjectorConditional.h"
+#include "MuT/NodeProjectorSwitch.h"
 
 
 namespace UE::Mutable::Private
@@ -53,6 +55,10 @@ namespace UE::Mutable::Private
 		else if (Untyped->GetType() == NodeProjectorConditional::GetStaticType() )
 		{
 			GenerateProjector_Conditional(OutResult, Options, static_cast<const NodeProjectorConditional*>(Untyped.get()));
+		}
+		else if (Untyped->GetType() == NodeProjectorSwitch::GetStaticType() )
+		{
+			GenerateProjector_Switch(OutResult, Options, static_cast<const NodeProjectorSwitch*>(Untyped.get()));
 		}
 		else
 		{
@@ -188,6 +194,63 @@ namespace UE::Mutable::Private
 			{
 				OutResult.type = OptionResult.type;
 			}
+		}
+
+		OutResult.op = op;
+	}
+
+
+	//-------------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateProjector_Switch(FProjectorGenerationResult& OutResult, const FGenericGenerationOptions& Options,
+		const Ptr<const NodeProjectorSwitch>& Node)
+	{
+		if (Node->Options.IsEmpty())
+		{
+			OutResult = FProjectorGenerationResult();
+			return;
+		}
+
+		Ptr<ASTOpSwitch> op = new ASTOpSwitch();
+		op->Type = EOpType::PR_SWITCH;
+
+		// Variable value
+		if (Node->Parameter)
+		{
+			FScalarGenerationResult ParameterResult;
+			GenerateScalar(ParameterResult, Options, Node->Parameter.get());
+			op->Variable = ParameterResult.op;
+		}
+		else
+		{
+			// This argument is required
+			op->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext());
+		}
+
+		// This type will be computed using the options, using for it the less restrictive (the one that requires the most geometry to exist)
+		OutResult.type = EProjectorType::Planar;
+
+		// Options
+		op->Cases.Reserve(Node->Options.Num());
+		for (int32 OptionIndex = 0; OptionIndex < Node->Options.Num(); ++OptionIndex)
+		{
+			Ptr<ASTOp> Branch = nullptr;
+
+			if (Node->Options[OptionIndex])
+			{
+				FProjectorGenerationResult OptionResult;
+				GenerateProjector(OptionResult, Options, Node->Options[OptionIndex]);
+				Branch = OptionResult.op;
+
+				// Wrapping type is the less restrictive type of projector. We can only update the outType to be less restrictive, and not the other way around.
+				if (OutResult.type != EProjectorType::Wrapping)
+				{
+					OutResult.type = OptionResult.type;
+				}
+			}
+
+			// The source graph is expected to provide every option, but a null one is still emitted as a null
+			// branch rather than skipped, so the case indices stay aligned with the values the selector produces.
+			op->Cases.Emplace(OptionIndex, op, Branch);
 		}
 
 		OutResult.op = op;

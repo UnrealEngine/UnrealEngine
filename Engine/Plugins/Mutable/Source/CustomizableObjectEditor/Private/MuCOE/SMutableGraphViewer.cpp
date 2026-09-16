@@ -82,6 +82,7 @@
 #include "MuT/NodeMeshConditional.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeProjectorConditional.h"
+#include "MuT/NodeProjectorSwitch.h"
 #include "MuT/NodeScalarConditional.h"
 #include "MuT/NodeSkeletalMeshObjectConditional.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
@@ -211,6 +212,7 @@ static const char* MutableNodeNames[] =
 	"ProjectorConstant",
 	"ProjectorParameter",
 	"ProjectorConditional",
+	"ProjectorSwitch",
 
 	"Range",
 	"RangeFromScalar",
@@ -1097,6 +1099,16 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeProjectorConditional->Condition.get(), TEXT("CONDITION"));
 		AddChildFunc(NodeProjectorConditional->True.get(), TEXT("TRUE"));
 		AddChildFunc(NodeProjectorConditional->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeProjectorSwitch::GetStaticType())
+	{
+		UE::Mutable::Private::NodeProjectorSwitch* ProjectorSwitchVar = StaticCast<UE::Mutable::Private::NodeProjectorSwitch*>(ParentNode);
+		AddChildFunc(ProjectorSwitchVar->Parameter.get(), TEXT("PARAM"));
+		for (int32 OptionIndex = 0; OptionIndex < ProjectorSwitchVar->Options.Num(); ++OptionIndex)
+		{
+			AddChildFunc(ProjectorSwitchVar->Options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
+		}
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeColorSwitch::GetStaticType())

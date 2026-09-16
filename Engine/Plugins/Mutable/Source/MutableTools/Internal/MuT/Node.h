@@ -129,6 +129,7 @@ namespace UE::Mutable::Private
 			ProjectorConstant,
 			ProjectorParameter,
 			ProjectorConditional,
+			ProjectorSwitch,
 
 			Range,
 			RangeFromScalar,

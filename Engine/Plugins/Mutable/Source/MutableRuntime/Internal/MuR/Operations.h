@@ -185,6 +185,8 @@ namespace UE::Mutable::Private
         /** Select one value or the other depending on a boolean input */
 		PR_CONDITIONAL,
 
+        /** Select one of several values depending on an int input */
+		PR_SWITCH,
 
         //-----------------------------------------------------------------------------------------
         // Image operations
@@ -1900,6 +1902,7 @@ namespace UE::Mutable::Private
 		case EDataType::Material: return EOpType::MI_SWITCH;
 		case EDataType::Matrix: return EOpType::MA_SWITCH;
 		case EDataType::PrimitiveExpr: return EOpType::PE_SWITCH;
+		case EDataType::Projector: return EOpType::PR_SWITCH;
 		case EDataType::StrongObject: return EOpType::HO_SWITCH;
 
 		default:

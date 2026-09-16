@@ -83,6 +83,7 @@ namespace UE::Mutable::Private
 		case EOpType::MA_SWITCH:
 		case EOpType::LD_SWITCH:
 		case EOpType::PE_SWITCH:
+		case EOpType::PR_SWITCH:
 		case EOpType::HO_SWITCH:
 			break;
 		default:

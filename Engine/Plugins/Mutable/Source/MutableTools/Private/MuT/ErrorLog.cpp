@@ -231,6 +231,7 @@ namespace UE::Mutable::Private
 		TEXT("PR_CONSTANT"),
 		TEXT("PR_PARAMETER"),
     	TEXT("PR_CONDITIONAL"),
+    	TEXT("PR_SWITCH"),
 
 		TEXT("IM_CONSTANT"),
 		TEXT("IM_REFERENCE"),

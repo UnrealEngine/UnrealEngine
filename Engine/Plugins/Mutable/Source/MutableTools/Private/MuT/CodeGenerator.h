@@ -172,6 +172,7 @@ namespace UE::Mutable::Private
 	class NodeMatrixConditional;
 	class NodeMatrixSwitch;
 	class NodeProjectorConditional;
+	class NodeProjectorSwitch;
 	class NodeMeshTransformWithBone;
 	class NodeMeshTransformInMesh;
 	struct FObjectState;
@@ -1227,6 +1228,7 @@ namespace UE::Mutable::Private
         void GenerateProjector_Constant( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjectorConstant>& );
         void GenerateProjector_Parameter( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjectorParameter>& );
         void GenerateProjector_Conditional( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjectorConditional>& );
+        void GenerateProjector_Switch( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjectorSwitch>& );
         void GenerateMissingProjectorCode( FProjectorGenerationResult&, const void* errorContext );
 
 		//-----------------------------------------------------------------------------------------

@@ -1497,6 +1497,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::MI_SWITCH:
 		case UE::Mutable::Private::EOpType::MA_SWITCH:
 		case UE::Mutable::Private::EOpType::LD_SWITCH:
+		case UE::Mutable::Private::EOpType::PR_SWITCH:
 		case UE::Mutable::Private::EOpType::HO_SWITCH:
 			{
 				uint32 ChildIndex = 0;

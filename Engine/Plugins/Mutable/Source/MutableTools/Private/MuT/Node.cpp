@@ -115,6 +115,7 @@
 #include "MuT/NodeImageExternal.h"
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeProjectorConditional.h"
+#include "MuT/NodeProjectorSwitch.h"
 #include "MuT/NodeRange.h"
 #include "MuT/NodeRangeFromScalar.h"
 #include "MuT/NodeMaterial.h"
@@ -352,6 +353,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeProjectorConstant::StaticType = FNodeType(Node::EType::ProjectorConstant, NodeProjector::GetStaticType());
 	FNodeType NodeProjectorParameter::StaticType = FNodeType(Node::EType::ProjectorParameter, NodeProjector::GetStaticType());
 	FNodeType NodeProjectorConditional::StaticType = FNodeType(Node::EType::ProjectorConditional, NodeProjector::GetStaticType());
+	FNodeType NodeProjectorSwitch::StaticType = FNodeType(Node::EType::ProjectorSwitch, NodeProjector::GetStaticType());
 
 	FNodeType NodeRange::StaticType = FNodeType(Node::EType::Range, Node::GetStaticType());
 	FNodeType NodeRangeFromScalar::StaticType = FNodeType(Node::EType::RangeFromScalar, NodeRange::GetStaticType());
