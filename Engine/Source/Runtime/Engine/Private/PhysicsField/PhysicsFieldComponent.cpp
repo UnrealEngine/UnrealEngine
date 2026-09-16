@@ -609,6 +609,9 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 *	FPhysicsFieldInstance
 */
 
+FPhysicsFieldInstance::FPhysicsFieldInstance() = default;
+FPhysicsFieldInstance::~FPhysicsFieldInstance() = default;
+
 void FPhysicsFieldInstance::InitInstance( const TArray<EFieldPhysicsType>& TargetTypes, const bool bBuildClipmap, const bool bNeedsResource)
 {
 	FPhysicsFieldInfos::BufferOffsets VectorTargets(InPlace, -1), ScalarTargets(InPlace, -1), IntegerTargets(InPlace, -1), PhysicsTargets(InPlace, -1);

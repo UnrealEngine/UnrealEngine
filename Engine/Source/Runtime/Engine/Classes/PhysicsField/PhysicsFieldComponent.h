@@ -3,15 +3,18 @@
 #pragma once
 
 #include "Components/PrimitiveComponent.h"
-#include "Field/FieldSystem.h"
+#include "Field/FieldSystemTypes.h"
 #include "UObject/ObjectMacros.h"
-#include "RHI.h"
 #include "RHIUtilities.h"
 #include "RenderResource.h"
 #include "PrimitiveSceneProxy.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 
 #include "PhysicsFieldComponent.generated.h"
+
+class FFieldSystemCommand;
+struct FFieldContext;
+enum EFieldPhysicsType : int;
 
 enum class EFieldCommandBuffer : uint8
 {
@@ -163,12 +166,10 @@ class FPhysicsFieldInstance
 public:
 
 	/** Default constructor. */
-	FPhysicsFieldInstance()
-		: FieldResource(nullptr)
-	{}
+	FPhysicsFieldInstance();
 
 	/** Destructor. */
-	~FPhysicsFieldInstance() = default;
+	~FPhysicsFieldInstance();
 
 	/**
 	 * Initializes the instance for the given resource.
@@ -337,6 +338,7 @@ void ENGINE_API EvaluateFieldScalarNodes(TArray<FFieldSystemCommand>& FieldComma
 void ENGINE_API EvaluateFieldIntegerNodes(TArray<FFieldSystemCommand>& FieldCommands, const EFieldPhysicsType FieldType, FFieldContext& FieldContext, 
 	TArray<int32>& ResultsArray, TArray<int32>& MaxArray);
 
-
-
-
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Field/FieldSystem.h"
+#include "RHI.h"
+#endif

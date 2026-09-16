@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEngine.h"
 #include "Field/FieldSystemTypes.h"
+#include "Field/FieldCollection.h"
 
 #include "ChaosFleshVisualizeFiberFieldNode.generated.h"
 

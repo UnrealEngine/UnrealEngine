@@ -23,6 +23,7 @@
 #include "UObject/ObjectPtr.h"
 
 #include "Field/FieldSystemTypes.h"
+#include "Field/FieldCollection.h"
 
 #define LOCTEXT_NAMESPACE "DataflowFleshVectorFieldRenderableType"
 
