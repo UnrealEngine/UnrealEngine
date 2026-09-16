@@ -3989,12 +3989,15 @@ namespace UnrealBuildTool
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
 		{
-			if (Binary.Type == UEBuildBinaryType.DynamicLinkLibrary && Target.WindowsPlatform.Compiler.IsMSVC())
+			if (Binary.Type == UEBuildBinaryType.DynamicLinkLibrary)
 			{
 				if (Target.bShouldCompileAsDLL)
 				{
 					BuildProducts.Add(FileReference.Combine(Binary.OutputDir, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".lib"), BuildProductType.SymbolFile);
-					BuildProducts.Add(FileReference.Combine(Binary.OutputDir, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".exp"), BuildProductType.SymbolFile);
+					if (Target.WindowsPlatform.Compiler.IsMSVC() && !Target.WindowsPlatform.bAllowRadLinker)
+					{
+						BuildProducts.Add(FileReference.Combine(Binary.OutputDir, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".exp"), BuildProductType.SymbolFile);
+					}
 				}
 				else
 				{
