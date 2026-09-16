@@ -912,7 +912,6 @@ void FPhaseCoordinator::Deinitialize()
 	for (const TUniquePtr<FPhaseState>& PhaseState : Phases)
 	{
 		PhaseState->PhaseProcessor = nullptr;
-		PhaseState->SeedProcessors.Empty();
 	}
 
 	for (const TUniquePtr<FPhaseGraphBuildState>& GraphBuildState : GraphBuildStates)
