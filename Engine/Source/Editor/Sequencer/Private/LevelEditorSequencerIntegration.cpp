@@ -31,6 +31,7 @@
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "MovieSceneSequenceID.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "SequencerSettings.h"
 #include "SequencerInfoColumn.h"
 #include "SequencerSpawnableColumn.h"
@@ -502,6 +503,11 @@ void FLevelEditorSequencerIntegration::OnLevelRemoved(ULevel* InLevel, UWorld* I
 			if (Options.bRequiresLevelEvents)
 			{
 				In.GetEvaluationState()->ClearObjectCaches(In);
+
+				if (TSharedPtr<UE::MovieScene::FSharedPlaybackState> PlaybackState = In.FindSharedPlaybackState())
+				{
+					PlaybackState->InvalidateCachedData();
+				}
 			}
 		}
 	);
