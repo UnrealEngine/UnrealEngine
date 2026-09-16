@@ -39,6 +39,7 @@
 #include "ErrorListWidget.h"
 
 //Misc
+#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 #include "Input/Events.h"
 #include "Framework/MetaData/DriverMetaData.h"
@@ -1599,6 +1600,15 @@ TSharedPtr<SDockTab> SVersaTilesIde::CreateOrOpenTab(const uLang::TSRef<uLang::I
 						{
 							const uLang::CUTF8String& Path = (*CurrentDocument)->GetDataSource()->GetPath();
 							TmpDocumentDocs.Remove(Path);
+
+							// No one is present to answer this modal in an unattended session, so save instead of prompting.
+							if (GIsRunningUnattendedScript || FApp::IsUnattended())
+							{
+								const bool bWasSaved = (*CurrentDocument)->GetDataSource()->SaveToDisk();
+								ensureMsgf(bWasSaved == true, TEXT("Failed to save to disk!"));
+								return;
+							}
+
 							// TODO: (YiLiangSiew) Do this in Slate instead and also only prompt if there are unsaved changes.
 							// We need to do this because there _is_ no window manager on consoles/runtime.
 							// Also because FMessageDialog doesn't seem to be working for the larger enum types.
