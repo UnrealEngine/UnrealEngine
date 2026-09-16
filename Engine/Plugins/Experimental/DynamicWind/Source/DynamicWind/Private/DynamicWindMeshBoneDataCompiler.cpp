@@ -642,36 +642,49 @@ void FDynamicWindMeshBoneDataAsyncCacheTask::EndCache(UE::DerivedData::FCacheGet
 	}
 }
 
-static void DynamicWindBuildBakedModalInputs(
+void DynamicWindBuildBakedModalInputs(
 	TArray<FDynamicWindMeshBoneData>& BoneData,
 	const UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot& Snapshot)
 {
 	const int32 NumBones = BoneData.Num();
 
-	// A trunk bone whose own path length collapsed to the analyzer's floor is a helper/stub with no
-	// descendants rather than a short beam: 3EI/L then reports a stiffness thousands of times the rest of the
-	// trunk's, which is where multi-kHz outliers come from. The trunk is one physical beam, so its bones share
-	// its length. This also feeds the serialized LongestPathArcLength that max-bend and the authored ramp read,
-	// so it applies to both frequency modes and must run before anything consumes the value.
-	float TrunkLongestPath = 0.0f;
+	// Share modal length within each connected trunk component so every bone derives frequency from its full
+	// stem instead of its local arc. Separate stems retain separate lengths, and per-bone paths remain intact
+	// for the authored fallback ramp.
+	TArray<int32> TrunkRootByBone;
+	TArray<float> TrunkLongestPathByRoot;
+	TrunkRootByBone.Init(INDEX_NONE, NumBones);
+	TrunkLongestPathByRoot.Init(0.0f, NumBones);
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
-		if (Snapshot.TrunkFlags.IsValidIndex(BoneIndex) && Snapshot.TrunkFlags[BoneIndex] != 0)
+		if (!Snapshot.TrunkFlags.IsValidIndex(BoneIndex) || Snapshot.TrunkFlags[BoneIndex] == 0u)
 		{
-			TrunkLongestPath = FMath::Max(TrunkLongestPath, BoneData[BoneIndex].LongestPathArcLength);
+			continue;
 		}
+
+		int32 TrunkRoot = BoneIndex;
+		// A reference skeleton is a tree; the step bound also makes malformed snapshots terminate safely.
+		for (int32 Step = 0; Step < NumBones; ++Step)
+		{
+			const int32 ParentIndex = Snapshot.ParentIndices.IsValidIndex(TrunkRoot)
+				? Snapshot.ParentIndices[TrunkRoot]
+				: INDEX_NONE;
+			// Bone 0 is a reporting/classification root, not a shared physical trunk segment.
+			// Stop here so separate trunk children remain separate modal components.
+			if (ParentIndex <= 0
+				|| !Snapshot.TrunkFlags.IsValidIndex(ParentIndex)
+				|| Snapshot.TrunkFlags[ParentIndex] == 0u)
+			{
+				break;
+			}
+			TrunkRoot = ParentIndex;
+		}
+
+		TrunkRootByBone[BoneIndex] = TrunkRoot;
+		TrunkLongestPathByRoot[TrunkRoot] = FMath::Max(
+			TrunkLongestPathByRoot[TrunkRoot], BoneData[BoneIndex].LongestPathArcLength);
 	}
 
-	if (TrunkLongestPath > 0.0f)
-	{
-		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-		{
-			if (Snapshot.TrunkFlags.IsValidIndex(BoneIndex) && Snapshot.TrunkFlags[BoneIndex] != 0)
-			{
-				BoneData[BoneIndex].LongestPathArcLength = TrunkLongestPath;
-			}
-		}
-	}
 
 	// PVE authored structure is required for physical modal data. No authored radius means the entire asset
 	// remains on the authored length ramp; a missing or invalid bone falls back individually.
@@ -730,10 +743,20 @@ static void DynamicWindBuildBakedModalInputs(
 			: 0.0f;
 		Bone.EffectiveStructuralRadiusM = EffectiveRadiusM;
 
-		// Joint inertia is per-bone outboard inertia. Bone 0 is inboard of bone 1 and is intentionally not
-		// injected into this value or averaged across the chain.
-		const float JointDistanceSquaredM = Bone.SubtreeCenterOfMassOffset.SizeSquared() * 1.0e-4f;
-		const float JointInertiaKgM2 = Bone.SubtreeInertiaAboutCOM + Bone.SubtreeMass * JointDistanceSquaredM;
+		const int32 ParentIndex = Snapshot.ParentIndices.IsValidIndex(BoneIndex)
+			? Snapshot.ParentIndices[BoneIndex]
+			: INDEX_NONE;
+		const FVector3f BoneBindPosition = Snapshot.BindPosePositions.IsValidIndex(BoneIndex)
+			? Snapshot.BindPosePositions[BoneIndex]
+			: FVector3f::ZeroVector;
+		const FVector3f ParentBindPosition = Snapshot.BindPosePositions.IsValidIndex(ParentIndex)
+			? Snapshot.BindPosePositions[ParentIndex]
+			: FVector3f::ZeroVector;
+		const FVector3f SubtreeCenterOfMass = BoneBindPosition + Bone.SubtreeCenterOfMassOffset;
+		const float JointDistanceSquaredM = FVector3f::DistSquared(
+			SubtreeCenterOfMass, ParentBindPosition) * 1.0e-4f;
+		const float JointInertiaKgM2 = Bone.SubtreeInertiaAboutCOM
+			+ Bone.SubtreeMass * JointDistanceSquaredM;
 		Bone.StructuralJointInertiaKgM2 = FMath::Max(
 			FMath::IsFinite(JointInertiaKgM2) ? JointInertiaKgM2 : 0.0f, 0.0f);
 
@@ -743,7 +766,12 @@ static void DynamicWindBuildBakedModalInputs(
 			FMath::Max(Bone.Mass, 0.0f) * FMath::Square(FMath::Max(Bone.LengthInMeters, 1.0e-3f)) / 3.0f,
 			1.0e-12f);
 
-		const float FrequencyLengthM = FMath::Max(Bone.LongestPathArcLength, Bone.LengthInMeters);
+		const int32 TrunkRoot = TrunkRootByBone[BoneIndex];
+		const float ModalPathLengthM = TrunkLongestPathByRoot.IsValidIndex(TrunkRoot)
+			? TrunkLongestPathByRoot[TrunkRoot]
+			: Bone.LongestPathArcLength;
+		const float FrequencyLengthM = FMath::Max(ModalPathLengthM, Bone.LengthInMeters);
+		Bone.ModalLengthM = FrequencyLengthM;
 		const float SecondMomentOfArea = 0.25f * UE_PI * FMath::Pow(EffectiveRadiusM, 4.0f);
 		const float Stiffness = (EffectiveRadiusM > 0.0f && FrequencyLengthM > 0.0f)
 			? 3.0f * GreenWoodYoungsModulusPa * SecondMomentOfArea / FrequencyLengthM

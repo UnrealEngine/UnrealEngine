@@ -1342,19 +1342,28 @@ bool AnalyzeSkeletalMesh(
 				TArray<double> Unshielded;
 			};
 
-			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+			// Exact additive face projection supplies a coverage check for the finite ray grid.
+			// Build each component-space face vector once; only its projection varies by direction.
+			// Wood keeps both exterior faces here: their self-shadowing belongs in the separate SH.
+			struct FInstanceProjection
 			{
-				const FVector3f Dir = OcclusionDirections[DirIdx];
-
-				// Exact additive face projection supplies a coverage check for the finite ray grid.
-				// Wood keeps both exterior faces here: their self-shadowing belongs in the separate SH.
-				for (const FTraceInstance& Instance : Instances)
+				TArray<double> ProjectedArea;
+			};
+			TArray<FInstanceProjection> InstanceProjections;
+			InstanceProjections.SetNum(Instances.Num());
+			ParallelFor(
+				Instances.Num(),
+				[&](int32 InstanceIndex)
 				{
+					const FTraceInstance& Instance = Instances[InstanceIndex];
 					const FOccluderPart& Part = Parts[Instance.PartIndex];
+					FInstanceProjection& Projection = InstanceProjections[InstanceIndex];
+					const bool bPerTriangleBone = Instance.OwnerBone == INDEX_NONE;
+					Projection.ProjectedArea.Init(0.0, (bPerTriangleBone ? NumBones : 1) * NumDirections);
 					for (int32 TriangleIndex = 0; TriangleIndex < Part.P0.Num(); ++TriangleIndex)
 					{
-						const int32 OwnerBone = Instance.OwnerBone != INDEX_NONE
-							? Instance.OwnerBone : Part.TriangleBone[TriangleIndex];
+						const int32 OwnerBone = bPerTriangleBone
+							? Part.TriangleBone[TriangleIndex] : Instance.OwnerBone;
 						if (OwnerBone < 0 || OwnerBone >= NumBones)
 						{
 							continue;
@@ -1362,11 +1371,33 @@ bool AnalyzeSkeletalMesh(
 
 						const FVector3f Edge1 = Instance.PartToComponent.TransformVector(Part.P1[TriangleIndex] - Part.P0[TriangleIndex]);
 						const FVector3f Edge2 = Instance.PartToComponent.TransformVector(Part.P2[TriangleIndex] - Part.P0[TriangleIndex]);
-						const double ProjectedCm2 = 0.5 * FMath::Abs(double(FVector3f::DotProduct(
-							FVector3f::CrossProduct(Edge1, Edge2), Dir))) * Part.ReceiverWeight[TriangleIndex];
-						GeometricProjectedArea[OwnerBone * NumDirections + DirIdx] += ProjectedCm2;
+						const FVector3f AreaVector = FVector3f::CrossProduct(Edge1, Edge2);
+						const int32 AreaOffset = bPerTriangleBone ? OwnerBone * NumDirections : 0;
+						for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+						{
+							const double ProjectedCm2 = 0.5 * FMath::Abs(double(FVector3f::DotProduct(
+								AreaVector, OcclusionDirections[DirIdx]))) * Part.ReceiverWeight[TriangleIndex];
+							Projection.ProjectedArea[AreaOffset + DirIdx] += ProjectedCm2;
+						}
 					}
+				},
+				EParallelForFlags::BackgroundPriority);
+
+			for (int32 InstanceIndex = 0; InstanceIndex < Instances.Num(); ++InstanceIndex)
+			{
+				const FTraceInstance& Instance = Instances[InstanceIndex];
+				const TArray<double>& ProjectedArea = InstanceProjections[InstanceIndex].ProjectedArea;
+				const int32 DestinationOffset = Instance.OwnerBone != INDEX_NONE
+					? Instance.OwnerBone * NumDirections : 0;
+				for (int32 SampleIndex = 0; SampleIndex < ProjectedArea.Num(); ++SampleIndex)
+				{
+					GeometricProjectedArea[DestinationOffset + SampleIndex] += ProjectedArea[SampleIndex];
 				}
+			}
+
+			for (int32 DirIdx = 0; DirIdx < NumDirections; ++DirIdx)
+			{
+				const FVector3f Dir = OcclusionDirections[DirIdx];
 
 				// Orthographic frame with W along the flow, so ordering hits by the ray parameter is
 				// front-to-back.

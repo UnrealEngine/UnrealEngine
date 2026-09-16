@@ -596,7 +596,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0x742CC2D9, 0x5879408A, 0xA9D482ED, 0x54A3B127);
+	FGuid AnalyzerVersion(0x4E5B748C, 0x3D174266, 0xA95F03D1, 0xC82BA719);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);
@@ -797,6 +797,8 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 	const FReferenceSkeleton& ReferenceSkeleton = OuterMesh->GetRefSkeleton();
 	const int32 NumBones = ReferenceSkeleton.GetNum();
 	SkeletonSnapshot->TrunkFlags.SetNumZeroed(NumBones);
+	SkeletonSnapshot->ParentIndices.SetNumUninitialized(NumBones);
+	SkeletonSnapshot->BindPosePositions.SetNumUninitialized(NumBones);
 	SkeletonSnapshot->AuthoredBoneStructure = AuthoredBoneStructure;
 	SkeletonSnapshot->bIncludeAssemblyGeometry = ResolveIncludeAssemblyGeometry();
 	SkeletonSnapshot->Density = Density;
@@ -805,6 +807,9 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
 		SkeletonSnapshot->TrunkFlags[BoneIndex] = IsTrunkBone(BoneIndex) ? 1u : 0u;
+		SkeletonSnapshot->ParentIndices[BoneIndex] = ReferenceSkeleton.GetParentIndex(BoneIndex);
+		SkeletonSnapshot->BindPosePositions[BoneIndex] = FVector3f(
+			ReferenceSkeleton.GetBoneAbsoluteTransform(BoneIndex).GetLocation());
 	}
 
 	CacheTasksByKeyHash.Emplace(

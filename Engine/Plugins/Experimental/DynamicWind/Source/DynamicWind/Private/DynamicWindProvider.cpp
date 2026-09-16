@@ -1779,6 +1779,7 @@ void DynamicWindBuildModalInputs(
 		FDynamicWindModalInputs& Out = OutInputs[BoneIndex];
 		Out.BoneModalFrequencyHz = Bone.ModalFrequencyHz;
 		Out.EffectiveRadiusM = Bone.EffectiveStructuralRadiusM > 0.0f ? Bone.EffectiveStructuralRadiusM : Bone.CrossSectionRadius;
+		Out.ModalLengthM = Bone.ModalLengthM;
 		Out.JointInertiaKgM2 = Bone.StructuralJointInertiaKgM2;
 		Out.bAuthoredChain = Bone.bUsedAuthoredRadius != 0;
 		Out.ChainOriginBoneIndex = Data.GetBoneChainOriginBoneIndex(BoneIndex);
@@ -2272,7 +2273,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 			Record.bAuthoredChain         = ModalInputs.IsValidIndex(BoneIndex)
 				&& ModalInputs[BoneIndex].bAuthoredChain;
 			Record.ModalLengthM           = ModalInputs.IsValidIndex(BoneIndex)
-				? FMath::Max(MeshBone.LongestPathArcLength, MeshBone.LengthInMeters) : 0.0f;
+				? ModalInputs[BoneIndex].ModalLengthM : 0.0f;
 			Record.ModalJointInertiaKgM2  = ModalInputs.IsValidIndex(BoneIndex)
 				? ModalInputs[BoneIndex].JointInertiaKgM2 : 0.0f;
 			Record.ModalChainOrigin       = ModalInputs.IsValidIndex(BoneIndex)

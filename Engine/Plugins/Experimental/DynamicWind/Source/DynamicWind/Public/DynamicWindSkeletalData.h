@@ -254,6 +254,10 @@ struct FDynamicWindMeshBoneData
 	UPROPERTY()
 	uint8 bUsedAuthoredRadius = 0;
 
+	/** Length used by the baked modal frequency calculation, including the per-stem trunk path. */
+	UPROPERTY()
+	float ModalLengthM = 0.0f;
+
 	/** Structural assembly wood volume in cubic meters. Leaf-card area is intentionally excluded. */
 	UPROPERTY()
 	float AssemblyWoodVolumeM3 = 0.0f;
@@ -266,7 +270,7 @@ struct FDynamicWindMeshBoneData
 	UPROPERTY()
 	float EffectiveStructuralRadiusM = 0.0f;
 
-	/** Outboard subtree inertia about this bone's own joint. Zero means unavailable. */
+	/** Outboard subtree inertia about the parent joint at the base of this bone's incoming segment. */
 	UPROPERTY()
 	float StructuralJointInertiaKgM2 = 0.0f;
 
@@ -350,6 +354,7 @@ FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
 	Ar << B.AuthoredProfileSpanM;
 	Ar << B.AuthoredSampleCount;
 	Ar << B.bUsedAuthoredRadius;
+	Ar << B.ModalLengthM;
 	Ar << B.AssemblyWoodVolumeM3;
 	Ar << B.AssemblyWoodCentroidOffset;
 	Ar << B.EffectiveStructuralRadiusM;
@@ -542,15 +547,16 @@ struct FDynamicWindModalInputs
 	EDynamicWindModalStatus Status = EDynamicWindModalStatus::Unavailable;
 	bool bAuthoredChain = false;
 	int32 ChainOriginBoneIndex = INDEX_NONE;
-	/** Structural outboard inertia about this bone's joint used by the modal frequency estimate. */
+	/** Structural outboard inertia about the parent joint at the base of this bone's incoming segment. */
 	float JointInertiaKgM2 = 0.0f;
 
 	/** Radius the modal estimate actually used for this bone -- the baked structural section where
 	 *  available, otherwise the plain per-bone value. Threaded through so debug output reports what was
 	 *  really used rather than recomputing it and risking disagreement. */
 	float EffectiveRadiusM = 0.0f;
-	bool bUsesModalData = false;
+	float ModalLengthM = 0.0f;
 
+	bool bUsesModalData = false;
 };
 
 /**

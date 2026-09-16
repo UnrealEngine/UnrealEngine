@@ -22,6 +22,8 @@ namespace UE::DynamicWind
 	struct FDynamicWindBakeSkeletonSnapshot
 	{
 		TArray<uint8> TrunkFlags;
+		TArray<int32> ParentIndices;
+		TArray<FVector3f> BindPosePositions;
 		TArray<FDynamicWindAuthoredBoneStructure> AuthoredBoneStructure;
 		bool bIncludeAssemblyGeometry = false;
 		float Density = UE::DynamicWind::DefaultWoodDensityKgPerM3;
@@ -29,6 +31,11 @@ namespace UE::DynamicWind
 		float LeafOpticalDepth = UE::DynamicWind::DefaultLeafOpticalDepth;
 	};
 }
+
+/** Finalize structural sections and raw modal data after mesh analysis. Shared by the bake and automation tests. */
+void DynamicWindBuildBakedModalInputs(
+	TArray<FDynamicWindMeshBoneData>& BoneData,
+	const UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot& Snapshot);
 
 class FDynamicWindMeshBoneDataCompilingManager : public IAssetCompilingManager
 {
