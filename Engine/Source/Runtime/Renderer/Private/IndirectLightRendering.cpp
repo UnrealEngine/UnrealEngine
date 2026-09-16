@@ -2240,7 +2240,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 		if (bRequiresApply)
 		{
 			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
-			if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+			if (Substrate::IsSubstrateEnabled() && Substrate::UsesStandaloneStencilPass())
 			{
 				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, *SceneTextures.SubstrateSceneData);
 			}

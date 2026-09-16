@@ -245,6 +245,9 @@ bool UsesStochasticLightingClassification(EShaderPlatform InPlatform);
 bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType);
 EStencilPassStage GetStencilPassStage();
 
+// Whether the tile stencil is written by a dedicated pass rather than during the indirect lighting composite
+bool UsesStandaloneStencilPass();
+
 void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene, FViewFamilyInfo& ViewFamily, TConstArrayView<FViewInfo*> AllViews, EShaderPlatform ShaderPlatform);
 
 void BindSubstrateBasePassUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSubstrateBasePassUniformParameters& OutSubstrateUniformParameters);
