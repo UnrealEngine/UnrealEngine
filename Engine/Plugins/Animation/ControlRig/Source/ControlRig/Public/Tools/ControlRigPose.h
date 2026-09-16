@@ -95,6 +95,14 @@ struct FControlRigPastePoseContext
 	*/
 	const TMap<FName, EControlRigContextChannelToKey>* ChannelMask = nullptr;
 
+	/**
+	* Explicit set of controls to paste onto, overriding the default "paste onto the rig's currently selected
+	* controls" rule. Only consulted when ChannelMask is null. A non-null empty set pastes the entire pose (every
+	* control present in the pose); a non-null non-empty set pastes only the named controls; null keeps the legacy
+	* rule (only the controls the rig currently has selected).
+	*/
+	const TSet<FName>* SelectedControls = nullptr;
+
 	/** When non-null, shared across a multi-pose paste instead of building a per-call local mirror table. */
 	FControlRigPoseMirrorTable* SharedMirrorTable = nullptr;
 
@@ -138,7 +146,7 @@ struct FControlRigControlPose
 	UE_API void SavePose(UControlRig* ControlRig, bool bUseAll, bool bSaveValues = true);
 	/** Saves only the named controls (cheaper than bUseAll when mirroring a subset - avoids per-control space-switch evaluates for controls you don't need). */
 	UE_API void SavePose(UControlRig* ControlRig, const TSet<FName>& InControlNames, bool bSaveValues = true);
-	UE_API void PastePose(UControlRig* ControlRig, bool bDoKey, bool bDoMirror);
+	UE_API void PastePose(UControlRig* ControlRig, bool bDoKey, bool bDoMirror, const TSet<FName>* InSelectedControls = nullptr);
 	UE_API void SetControlMirrorTransform(bool bDoLocalSpace, UControlRig* ControlRig, const FName& Name, bool bIsMatched,
 		const FTransform& GlobalTrnnsform, const FTransform& LocalTransform, bool bNotify, const  FRigControlModifiedContext& Context, bool bSetupUndo);
 	UE_API void PastePoseInternal(UControlRig* ControlRig, bool bDoKey, bool bDoMirror, const TArray<FRigControlCopy>& ControlsToPaste);
@@ -176,6 +184,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void SavePose(UControlRig* InControlRig, bool bUseAll, bool bSaveValues = true);
+
+	/**
+	* Non-Blueprint overload taking an explicit control override (see FControlRigPastePoseContext::SelectedControls):
+	* null keeps the legacy selection, an empty set pastes the whole pose, a non-empty set only its controls. Honored on
+	* the non-additive path only. Intentionally has no default arg so it stays unambiguous with the 4-arg Blueprint overload.
+	*/
+	UE_API void PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, const TSet<FName>* InSelectedControls);
 
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void PastePose(UControlRig* InControlRig, bool bDoKey = false, bool bDoMirror = false, bool bDoAdditive = false);

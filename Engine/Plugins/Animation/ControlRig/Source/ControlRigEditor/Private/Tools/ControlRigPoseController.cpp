@@ -38,9 +38,9 @@ void FControlRigPoseController::SavePose(UControlRig* InControlRig, bool bUseAll
 	SaveEntryPose(EntryIndex, InControlRig, bUseAll, bSaveValues);
 }
 
-void FControlRigPoseController::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive)
+void FControlRigPoseController::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, const TSet<FName>* InSelectedControls)
 {
-	PasteAllEntries(InControlRig, bDoKey, bDoMirror, bDoAdditive);
+	PasteAllEntries(InControlRig, bDoKey, bDoMirror, bDoAdditive, FFrameRate(), InSelectedControls);
 }
 
 void FControlRigPoseController::SelectControls(UControlRig* InControlRig, bool bDoMirror, bool bClearSelection)
@@ -120,7 +120,7 @@ void FControlRigPoseController::SetEntryChannelMask(int32 EntryIndex, const FNam
 	Existing |= Mask;
 }
 
-void FControlRigPoseController::PasteAllEntries(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, FFrameRate InTickResolution)
+void FControlRigPoseController::PasteAllEntries(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, FFrameRate InTickResolution, const TSet<FName>* InSelectedControls)
 {
 	if (!InControlRig)
 	{
@@ -131,7 +131,7 @@ void FControlRigPoseController::PasteAllEntries(UControlRig* InControlRig, bool 
 	{
 		if (bDoAdditive == false)
 		{
-			PasteEntry(Entry, InControlRig, bDoKey, bDoMirror, InTickResolution);
+			PasteEntry(Entry, InControlRig, bDoKey, bDoMirror, InTickResolution, InSelectedControls);
 		}
 		else
 		{
@@ -161,7 +161,7 @@ void FControlRigPoseController::BuildMirrorNameMap(UControlRig* InControlRig, co
 	}
 }
 
-void FControlRigPoseController::PasteEntry(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoKey, bool bDoMirror, FFrameRate InTickResolution)
+void FControlRigPoseController::PasteEntry(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoKey, bool bDoMirror, FFrameRate InTickResolution, const TSet<FName>* InSelectedControls)
 {
 	//fast path for mirror-on-keys entries (a channel mask + a real key time + a live track editor): apply the pose
 	//with keying suppressed, then key the whole frame in one batched pass instead of per-control - see PasteEntryBatched
@@ -176,6 +176,10 @@ void FControlRigPoseController::PasteEntry(FControlRigPoseAtFrame& Entry, UContr
 	if (Entry.ChannelMask.Num() > 0)
 	{
 		PasteContext.ChannelMask = &Entry.ChannelMask;
+	}
+	else
+	{
+		PasteContext.SelectedControls = InSelectedControls;
 	}
 	//only entries with a frame key at a specific time; the caller supplies the tick resolution in that case
 	if (Entry.Frame.IsSet())

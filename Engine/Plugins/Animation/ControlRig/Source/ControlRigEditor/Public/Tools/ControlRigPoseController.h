@@ -66,14 +66,22 @@ public:
 
 	int32 NumEntries() const { return Entries.Num(); }
 
+	/** True when a pose is stored at the given index and it captured at least one control (i.e. there is something to paste). */
+	bool HasPose(int32 InIndex = 0) const { return Entries.IsValidIndex(InIndex) && Entries[InIndex].Pose.CopyOfControls.Num() > 0; }
+
 	//~ Single-entry convenience. These reproduce the classic UControlRigPoseAsset behavior: all transform
 	//~ channels, keyed at the current time.
 
 	/** Replaces all entries with a single pose captured from the rig. */
 	UE_API void SavePose(UControlRig* InControlRig, bool bUseAll, bool bSaveValues = true);
 
-	/** Pastes every stored entry. bDoAdditive blends the pose onto the current pose (paste mode), as on the asset. */
-	UE_API void PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive = false);
+	/**
+	* Pastes every stored entry. bDoAdditive blends the pose onto the current pose (paste mode), as on the asset.
+	* InSelectedControls overrides which controls paste (see FControlRigPastePoseContext::SelectedControls): null keeps
+	* the legacy "currently selected controls" rule, an empty set pastes the whole pose, a non-empty set only its controls.
+	* Honored on the non-additive paste path only; the additive blend keeps the rig's current control selection.
+	*/
+	UE_API void PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive = false, const TSet<FName>* InSelectedControls = nullptr);
 
 	/** Selects the controls of the first entry (optionally their mirror counterparts). */
 	UE_API void SelectControls(UControlRig* InControlRig, bool bDoMirror = false, bool bClearSelection = true);
@@ -97,13 +105,13 @@ public:
 	* time; otherwise they go to the current time. When an entry has a channel mask, only those controls/channels
 	* are pasted and keyed.
 	*/
-	UE_API void PasteAllEntries(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive = false, FFrameRate InTickResolution = FFrameRate());
+	UE_API void PasteAllEntries(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive = false, FFrameRate InTickResolution = FFrameRate(), const TSet<FName>* InSelectedControls = nullptr);
 
 	/** Maps each name to its mirror counterpart (or itself when no match), using the shared mirror table. */
 	UE_API void BuildMirrorNameMap(UControlRig* InControlRig, const TArray<FName>& InNames, TMap<FName, FName>& OutMirrorNames);
 
 private:
-	void PasteEntry(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoKey, bool bDoMirror, FFrameRate InTickResolution);
+	void PasteEntry(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoKey, bool bDoMirror, FFrameRate InTickResolution, const TSet<FName>* InSelectedControls = nullptr);
 	//fast path used when keying at specific times with a live track editor: applies the pose with keying suppressed
 	//then keys the whole frame in one batched pass (grouped by channel mask) instead of per-control
 	void PasteEntryBatched(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoMirror, FFrameRate InTickResolution);

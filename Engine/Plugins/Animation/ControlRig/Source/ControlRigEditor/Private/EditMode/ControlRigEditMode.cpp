@@ -3410,6 +3410,10 @@ void FControlRigEditMode::BindCommands()
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SavePose,0));
 
 	CommandBindings->MapAction(
+		Commands.SaveWholePose,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SaveWholePose, 0));
+
+	CommandBindings->MapAction(
 		Commands.SelectPose,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SelectPose,false, 0));
 
@@ -3419,11 +3423,13 @@ void FControlRigEditMode::BindCommands()
 
 	CommandBindings->MapAction(
 		Commands.PastePose,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PastePose, false, 0));
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PastePose, false, 0),
+		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::HasStoredPose, 0));
 
 	CommandBindings->MapAction(
 		Commands.PasteMirrorPose,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PastePose, true, 0));
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::PastePose, true, 0),
+		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::HasStoredPose, 0));
 
 	CommandBindings->MapAction(
 		Commands.SetAnimLayerPassthroughKey,
@@ -3734,6 +3740,9 @@ FControlRigTabMenuExtension& FControlRigEditMode::OnExtendTabMenu()
 	return TabMenuExtension;
 }
 
+//defined later in this file; forward-declared so OpenTabMenu can gate the Pose submenu on the same target the pose actions use
+static TArray<UControlRig*> GetControlRigsForPoseOperation(const TArray<UControlRig*>& InControlRigs, FEditorModeTools* InModeTools, bool& bOutUsedBoundObject);
+
 void FControlRigEditMode::OpenTabMenu()
 {
 	using namespace UE::ControlRigBlutility;
@@ -3767,7 +3776,8 @@ void FControlRigEditMode::OpenTabMenu()
 	const bool bHasUtilityActions = !Actions.UtilityAndRigIndices.IsEmpty();
 
 	constexpr bool bCloseAfterSelection = true;
-	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+	//pass the edit mode's command list so command-driven entries (e.g. the Pose submenu) resolve and pick up their CanExecute
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, CommandBindings);
 
 	// add space picker widget
 	{
@@ -3778,6 +3788,24 @@ void FControlRigEditMode::OpenTabMenu()
 			MenuBuilder.AddWidget(SpacePickerMenuEntry.ToSharedRef(), FText::GetEmpty());
 			MenuBuilder.EndSection();
 		}
+	}
+
+	// add a Pose submenu (the quick pose buffer) only when a rig's controls or its bound actor/component is selected
+	// (i.e. there is a target to save/paste); Paste is disabled until a pose is saved
+	bool bUnusedBoundObject = false;
+	const bool bHasPoseSection = !GetControlRigsForPoseOperation(GetControlRigsArray(false), GetModeManager(), bUnusedBoundObject).IsEmpty();
+	if (bHasPoseSection)
+	{
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("PoseSubMenu", "Pose"),
+			LOCTEXT("PoseSubMenuTooltip", "Save and paste the quick pose buffer"),
+			FNewMenuDelegate::CreateLambda([](FMenuBuilder& InPoseMenuBuilder)
+			{
+				//drive the entries off the registered commands so labels, tooltips and the saved-pose gate stay in one place
+				const FControlRigEditModeCommands& Commands = FControlRigEditModeCommands::Get();
+				InPoseMenuBuilder.AddMenuEntry(Commands.SaveWholePose);
+				InPoseMenuBuilder.AddMenuEntry(Commands.PastePose);
+			}));
 	}
 
 	// add utility actions
@@ -3804,7 +3832,7 @@ void FControlRigEditMode::OpenTabMenu()
 	OnExtendTabMenu().Broadcast(MenuBuilder, *this);
 	const bool bHasExtensions = MenuBuilder.GetMultiBox()->GetBlocks().Num() > NumBlocksBeforeExtensions;
 
-	if (!bHasUtilityActions && !bHasExtensions)
+	if (!bHasUtilityActions && !bHasExtensions && !bHasPoseSection)
 	{
 		return OpenSpacePickerWidget();
 	}
@@ -5864,6 +5892,10 @@ void FControlRigEditMode::SetControlShapeTransform(
 		return;
 	}
 
+	// Proxy controls drive their driven controls via the forward solve in SetControlGlobalTransform (below).
+	const bool bIsProxyControl =
+		Hierarchy->GetControlSettingsTopology(ControlElement).AnimationType == ERigControlAnimationType::ProxyControl;
+
 	static constexpr bool bNotify = true, bUndo = true;
 	const FExplicitRotationInteraction ExplicitRotation(InTransformContext, ControlRig, Hierarchy, ControlElement, InToWorldTransform);
 	const bool bApplyExplicitRotation = ExplicitRotation.IsValid();
@@ -5883,8 +5915,14 @@ void FControlRigEditMode::SetControlShapeTransform(
 		return;
 	}
 
-	auto EvaluateRigIfAdditive = [ControlRig]()
+	auto EvaluateRigIfAdditive = [ControlRig, bIsProxyControl]()
 	{
+		// For additive proxy controls, evaluating here would wipe the just-driven controls before
+		// NotifyDrivenControls reads them; the trailing EvaluateRig keys them instead.
+		if (bIsProxyControl)
+		{
+			return;
+		}
 		// skip compensation and evaluate the rig to force notifications: auto-key and constraints updates (among others) are based on
 		// UControlRig::OnControlModified being broadcast but this only happens on evaluation for additive rigs.
 		// constraint compensation is disabled while manipulating in that case to avoid re-entrant evaluations 
@@ -7137,6 +7175,64 @@ static TArray<UControlRig*> GetControlRigsWithSelectedControls(const TArray<UCon
 	return SelectedControlRigs;
 }
 
+//true when the actor or scene component the rig is bound to is selected in the editor (as opposed to any of the rig's controls)
+static bool IsControlRigBoundObjectSelected(UControlRig* ControlRig, FEditorModeTools* InModeTools)
+{
+	if (!ControlRig || !InModeTools)
+	{
+		return false;
+	}
+	const TSharedPtr<IControlRigObjectBinding> Binding = ControlRig->GetObjectBinding();
+	UObject* BoundObject = Binding.IsValid() ? Binding->GetBoundObject() : nullptr;
+	if (!BoundObject)
+	{
+		return false;
+	}
+	const USelection* SelectedActors = InModeTools->GetSelectedActors();
+	if (USceneComponent* Component = Cast<USceneComponent>(BoundObject))
+	{
+		const USelection* SelectedComponents = InModeTools->GetSelectedComponents();
+		if (SelectedComponents && SelectedComponents->IsSelected(Component))
+		{
+			return true;
+		}
+		//selecting the object binding in Sequencer selects the owning actor rather than the component itself
+		AActor* Owner = Component->GetOwner();
+		return Owner && SelectedActors && SelectedActors->IsSelected(Owner);
+	}
+	if (AActor* Actor = Cast<AActor>(BoundObject))
+	{
+		return SelectedActors && SelectedActors->IsSelected(Actor);
+	}
+	return false;
+}
+
+static TArray<UControlRig*> GetControlRigsWithSelectedBoundObject(const TArray<UControlRig*>& InControlRigs, FEditorModeTools* InModeTools)
+{
+	TArray<UControlRig*> SelectedControlRigs;
+	for (UControlRig* ControlRig : InControlRigs)
+	{
+		if (IsControlRigBoundObjectSelected(ControlRig, InModeTools))
+		{
+			SelectedControlRigs.Add(ControlRig);
+		}
+	}
+	return SelectedControlRigs;
+}
+
+//shared pose-op target resolution: rigs with selected controls, else (bOutUsedBoundObject=true) rigs whose bound object is selected
+static TArray<UControlRig*> GetControlRigsForPoseOperation(const TArray<UControlRig*>& InControlRigs, FEditorModeTools* InModeTools, bool& bOutUsedBoundObject)
+{
+	bOutUsedBoundObject = false;
+	TArray<UControlRig*> TargetControlRigs = GetControlRigsWithSelectedControls(InControlRigs);
+	if (TargetControlRigs.Num() == 0)
+	{
+		TargetControlRigs = GetControlRigsWithSelectedBoundObject(InControlRigs, InModeTools);
+		bOutUsedBoundObject = TargetControlRigs.Num() > 0;
+	}
+	return TargetControlRigs;
+}
+
 /** Select Mirrored Controls on Current Selection*/
 void FControlRigEditMode::SelectMirroredControls()
 {
@@ -7240,6 +7336,27 @@ void FControlRigEditMode::SavePose(int32 PoseNum)
 	}
 }
 
+/** Save a pose of every control on the rig indicated by the current selection (selected controls, else the selected bound object)*/
+void FControlRigEditMode::SaveWholePose(int32 PoseNum)
+{
+	const TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
+	bool bUsedBoundObject = false;
+	const TArray<UControlRig*> TargetControlRigs = GetControlRigsForPoseOperation(ControlRigs, GetModeManager(), bUsedBoundObject);
+	for (UControlRig* ControlRig : TargetControlRigs)
+	{
+		if (ControlRig)
+		{
+			StoredPose.SavePose(ControlRig, /*bUseAll*/true);
+			return;
+		}
+	}
+}
+
+bool FControlRigEditMode::HasStoredPose(int32 PoseNum) const
+{
+	return StoredPose.HasPose(PoseNum);
+}
+
 /** Select controls in saved pose*/
 void FControlRigEditMode::SelectPose(bool bMirror, int32 PoseNum)
 {
@@ -7275,19 +7392,28 @@ void FControlRigEditMode::SelectPose(bool bMirror, int32 PoseNum)
 /** Paste saved pose */
 void FControlRigEditMode::PastePose(bool bMirror, int32 PoseNum)
 {
-	TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
-	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
-	if (ControlRigs.Num() == 0)
+	const TArray<UControlRig*> ControlRigs = GetControlRigsArray(false);
+
+	//controls selected on a rig paste onto exactly that selection; with no controls selected, a rig whose bound
+	//actor or component is selected pastes the entire stored pose
+	bool bPasteEntirePose = false;
+	TArray<UControlRig*> TargetControlRigs = GetControlRigsForPoseOperation(ControlRigs, GetModeManager(), bPasteEntirePose);
+	if (TargetControlRigs.Num() == 0)
 	{
 		return;
 	}
+
+	//null keeps the legacy per-control-selection paste unchanged; the whole-pose case overrides it with an empty set
+	const TSet<FName> EntirePoseOverride;
+	const TSet<FName>* SelectedControls = bPasteEntirePose ? &EntirePoseOverride : nullptr;
+
 	FScopedTransaction ScopedTransaction(LOCTEXT("PastePose", "Paste Pose"), !GIsTransacting);
-	for (UControlRig* ControlRig : ControlRigs)
+	for (UControlRig* ControlRig : TargetControlRigs)
 	{
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			StoredPose.PastePose(ControlRig,/*setkey*/false, bMirror);
+			StoredPose.PastePose(ControlRig, /*bDoKey*/false, bMirror, /*bDoAdditive*/false, SelectedControls);
 			return;
 		}
 	}
