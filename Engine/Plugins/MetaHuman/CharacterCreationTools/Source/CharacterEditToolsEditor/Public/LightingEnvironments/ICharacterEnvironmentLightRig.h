@@ -7,14 +7,14 @@
 
 #include "ICharacterEnvironmentLightRig.generated.h"
 
-UINTERFACE(Blueprintable)
-class CHARACTEREDITTOOLS_API UCharacterEnvironmentLightRig : public UInterface
+UINTERFACE(Blueprintable, MinimalAPI)
+class UCharacterEnvironmentLightRig : public UInterface
 {
 	GENERATED_BODY()
 };
 
 /** Implemented by environment actors that provide a light rig. */
-class CHARACTEREDITTOOLS_API ICharacterEnvironmentLightRig
+class ICharacterEnvironmentLightRig
 {
 	GENERATED_BODY()
 

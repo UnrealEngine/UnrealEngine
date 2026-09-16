@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Tools/Camera/CharacterCameraTool.h"
+#include "Camera/CharacterCameraTool.h"
 
 // Core
 #include "Math/Box.h"

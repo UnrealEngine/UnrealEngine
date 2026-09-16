@@ -11,6 +11,8 @@
 
 #include "ICharacterCameraFocusTargetProvider.generated.h"
 
+#define UE_API CHARACTEREDITTOOLS_API
+
 /**
  * Blueprint-compatible focus geometry supplied by ICharacterCameraFocusTargetProvider. Mirrors the fields of
  * FBoxSphereBounds, which is not a reflected type and so cannot cross a Blueprint interface boundary. Exposing
@@ -61,5 +63,7 @@ public:
 	 * C++ (GetCameraFocusBounds_Implementation) or Blueprint.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "CharacterEdit|Camera")
-	bool GetCameraFocusBounds(FName FocusTarget, FCharacterCameraFocusBounds& OutBounds) const;
+	UE_API bool GetCameraFocusBounds(FName FocusTarget, FCharacterCameraFocusBounds& OutBounds) const;
 };
+
+#undef UE_API

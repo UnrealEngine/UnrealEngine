@@ -16,8 +16,9 @@
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-// UnrealEd
+#if WITH_EDITOR
 #include "ScopedTransaction.h"
+#endif
 
 // CharacterEditTools
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
@@ -73,6 +74,7 @@ void UCharacterMaterialEditTool::Commit()
 		return;
 	}
 
+#if WITH_EDITOR
 	// Modify() snapshots the old State so undo restores the pre-edit value.
 	const FText TransactionLabel = TransactionSessionName.IsEmptyOrWhitespace()
 		? LOCTEXT("CommitState", "Edit Character Tool State")
@@ -80,6 +82,7 @@ void UCharacterMaterialEditTool::Commit()
 
 	FScopedTransaction Transaction(TransactionLabel);
 	Modify();
+#endif
 
 	State = WorkingState;
 
@@ -93,19 +96,41 @@ const UCharacterMaterialEditConfig* UCharacterMaterialEditTool::GetConfig() cons
 
 void UCharacterMaterialEditTool::SetTargetMeshes(const TMap<FName, TObjectPtr<USkeletalMesh>>& InMeshesByName)
 {
-	TargetMeshes.Reset();
+	TArray<FCharacterMaterialEditTarget> Targets;
 	for (const TPair<FName, TObjectPtr<USkeletalMesh>>& MeshPair : InMeshesByName)
 	{
-		TargetMeshes.Add(MeshPair.Key, MeshPair.Value);
+		if (!IsValid(MeshPair.Value))
+		{
+			continue;
+		}
+
+		for (const FSkeletalMaterial& Slot : MeshPair.Value->GetMaterials())
+		{
+			FCharacterMaterialEditTarget& Target = Targets.AddDefaulted_GetRef();
+			Target.Slot.MeshName = MeshPair.Key;
+			Target.Slot.MaterialSlotName = Slot.MaterialSlotName;
+			Target.Material = Cast<UMaterialInstanceDynamic>(Slot.MaterialInterface);
+		}
 	}
 
-	// Sync onto the freshly-attached meshes (no-op when detaching).
+	SetTargetMaterials(Targets);
+}
+
+void UCharacterMaterialEditTool::SetTargetMaterials(TConstArrayView<FCharacterMaterialEditTarget> InTargets)
+{
+	TargetMaterials = TArray<FCharacterMaterialEditTarget>(InTargets);
 	ApplyToTargets();
+}
+
+void UCharacterMaterialEditTool::Shutdown()
+{
+	TargetMaterials.Reset();
+	Super::Shutdown();
 }
 
 void UCharacterMaterialEditTool::ApplyToTargets()
 {
-	if (!Config || TargetMeshes.IsEmpty())
+	if (!Config || TargetMaterials.IsEmpty())
 	{
 		return;
 	}
@@ -117,7 +142,7 @@ void UCharacterMaterialEditTool::ApplyToTargets()
 	}
 
 	// Each mapping reads its source value(s) and writes its target slots' MIDs.
-	const FCharacterMaterialEditApplyContext ApplyContext{ StateView, TargetMeshes };
+	const FCharacterMaterialEditApplyContext ApplyContext{ StateView, TargetMaterials };
 	for (const TObjectPtr<UCharacterMaterialEditMapping>& Mapping : Config->Mappings)
 	{
 		if (IsValid(Mapping))

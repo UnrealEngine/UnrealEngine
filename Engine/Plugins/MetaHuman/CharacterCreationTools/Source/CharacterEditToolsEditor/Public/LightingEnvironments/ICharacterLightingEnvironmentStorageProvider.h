@@ -14,13 +14,13 @@
 #include "ICharacterLightingEnvironmentStorageProvider.generated.h"
 
 UINTERFACE()
-class CHARACTEREDITTOOLS_API UCharacterLightingEnvironmentStorageProvider : public UInterface
+class UCharacterLightingEnvironmentStorageProvider : public UInterface
 {
 	GENERATED_BODY()
 };
 
 /** Stores and retrieves the user-authored custom lighting environments for the lighting tool. */
-class CHARACTEREDITTOOLS_API ICharacterLightingEnvironmentStorageProvider
+class ICharacterLightingEnvironmentStorageProvider
 {
 	GENERATED_BODY()
 

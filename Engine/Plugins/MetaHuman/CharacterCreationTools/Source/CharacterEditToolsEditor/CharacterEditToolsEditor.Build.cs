@@ -17,6 +17,9 @@ public class CharacterEditToolsEditor : ModuleRules
 			"Engine",
 			"InteractiveToolsFramework",
 			"CharacterEditTools",
+			"CharacterEditState",
+			"MetaHumanCharacterPalette",
+			"UnrealEd",
 			"Slate",
 			"SlateCore",
 			"WidgetRegistration",
@@ -24,7 +27,7 @@ public class CharacterEditToolsEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"UnrealEd",
+			"DeveloperSettings",
 			"Projects",
 			"ToolMenus",
 			"CommonMenuExtensions",

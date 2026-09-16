@@ -13,7 +13,8 @@
 #include "UObject/UnrealType.h"
 
 // Engine
-#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAsset.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameters.h"
 
@@ -25,7 +26,7 @@ namespace
 {
 	/**
 	 * Collects dot-separated paths to InStruct's leaf properties, descending grouping structs. InMetaDataKey
-	 * filters leaves (NAME_None = all); metadata is editor-only, so a filter degrades to no matches in non-editor.
+	 * filters leaves (NAME_None = all); metadata filters return no matches when metadata is unavailable.
 	 */
 	void CollectPropertyPaths(TNotNull<const UScriptStruct*> InStruct, const FName InMetaDataKey, const FString& InPrefix, TArray<FName>& OutPaths)
 	{
@@ -42,7 +43,11 @@ namespace
 				}
 			}
 
+#if WITH_METADATA
 			const bool bInclude = InMetaDataKey.IsNone() || PropertyIt->HasMetaData(InMetaDataKey);
+#else
+			const bool bInclude = InMetaDataKey.IsNone();
+#endif
 			if (bInclude)
 			{
 				OutPaths.Add(FName(*PropertyPath));
@@ -151,15 +156,15 @@ TArray<FName> UCharacterMaterialEditConfig::GetTextureSelectionOptions() const
 #if WITH_EDITOR
 void FCharacterMaterialReferenceMesh::SyncSlotMaterialsFromMesh()
 {
-	const USkeletalMesh* SkeletalMesh = Mesh.LoadSynchronous();
-	if (!IsValid(SkeletalMesh))
+	const USkinnedAsset* SkinnedAsset = Mesh.LoadSynchronous();
+	if (!IsValid(SkinnedAsset))
 	{
 		return;
 	}
 
-	// Rebuild keyed by the mesh's slot names: keep existing assignments, default new slots to the mesh's material.
+	// Keep existing assignments; seed new slots from the reference asset's materials.
 	TMap<FName, TSoftObjectPtr<UMaterialInterface>> NewSlotMaterials;
-	for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMesh->GetMaterials())
+	for (const FSkeletalMaterial& SkeletalMaterial : SkinnedAsset->GetMaterials())
 	{
 		const TSoftObjectPtr<UMaterialInterface>* ExistingMaterial = SlotMaterials.Find(SkeletalMaterial.MaterialSlotName);
 		NewSlotMaterials.Add(

@@ -16,7 +16,7 @@
 
 #include "CharacterWardrobeTool.generated.h"
 
-#define UE_API CHARACTEREDITTOOLS_API
+#define UE_API CHARACTEREDITTOOLSEDITOR_API
 
 class UCharacterWardrobeItemState;
 class UCharacterWardrobeToolConfig;

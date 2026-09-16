@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Tools/LightingEnvironments/CharacterLightingEnvironmentTool.h"
+#include "LightingEnvironments/CharacterLightingEnvironmentTool.h"
 
 // Core
 #include "Algo/Contains.h"
@@ -10,6 +10,7 @@
 // CoreUObject
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 
 // Engine
 #include "Components/SceneComponent.h"
@@ -30,12 +31,11 @@
 #include "CharacterEditToolsSettings.h"
 #include "CharacterEditToolsLog.h"
 
-// CharacterEditTools (tools)
-#include "Tools/LightingEnvironments/ICharacterLightingEnvironmentBackground.h"
-#include "Tools/LightingEnvironments/ICharacterEnvironmentLightRig.h"
-#include "Tools/LightingEnvironments/ICharacterLightingCameraProvider.h"
+// CharacterEditToolsEditor
+#include "LightingEnvironments/ICharacterLightingEnvironmentBackground.h"
+#include "LightingEnvironments/ICharacterEnvironmentLightRig.h"
+#include "LightingEnvironments/ICharacterLightingCameraProvider.h"
 #include "Tools/LightingEnvironments/CharacterLightingEnvironmentConfig.h"
-#include "UObject/UObjectHash.h"
 
 #define LOCTEXT_NAMESPACE "CharacterLightingEnvironmentTool"
 

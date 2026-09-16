@@ -11,8 +11,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
-// UnrealEd
+#if WITH_EDITOR
 #include "ScopedTransaction.h"
+#endif
 
 // CharacterEditTools
 #include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
@@ -75,8 +76,10 @@ void UCharacterPreviewMaterialTool::SetActiveAppearance(FName InAppearanceName)
 {
 	// Transact only State; reconcile paths (bSuppressCommit) open no transaction.
 	{
+#if WITH_EDITOR
 		FScopedTransaction Transaction(LOCTEXT("SetActiveAppearance", "Set Preview Material"), !bSuppressCommit);
 		Modify();
+#endif
 		State.ActiveAppearanceName = InAppearanceName;
 	}
 

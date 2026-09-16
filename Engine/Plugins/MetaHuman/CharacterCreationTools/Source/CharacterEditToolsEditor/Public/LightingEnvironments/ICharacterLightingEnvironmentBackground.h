@@ -2,19 +2,22 @@
 
 #pragma once
 
+// Core
+#include "Math/Color.h"
+
 // CoreUObject
 #include "UObject/Interface.h"
 
 #include "ICharacterLightingEnvironmentBackground.generated.h"
 
-UINTERFACE(Blueprintable)
-class CHARACTEREDITTOOLS_API UCharacterLightingEnvironmentBackground : public UInterface
+UINTERFACE(Blueprintable, MinimalAPI)
+class UCharacterLightingEnvironmentBackground : public UInterface
 {
 	GENERATED_BODY()
 };
 
 /** Implemented by environment actors that provide a background. */
-class CHARACTEREDITTOOLS_API ICharacterLightingEnvironmentBackground
+class ICharacterLightingEnvironmentBackground
 {
 	GENERATED_BODY()
 

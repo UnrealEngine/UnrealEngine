@@ -16,7 +16,7 @@
 
 #include "CharacterEditAssemblyTool.generated.h"
 
-#define UE_API CHARACTEREDITTOOLS_API
+#define UE_API CHARACTEREDITTOOLSEDITOR_API
 
 class UMetaHumanCollection;
 class UMetaHumanCollectionPipeline;
@@ -29,7 +29,7 @@ class UMetaHumanCollectionPipeline;
  * tool keeps one configured instance per class ever selected. Framework-agnostic: no Slate or Interactive-Tools
  * state, so it can be driven by a widget or exercised directly in tests.
  */
-UCLASS()
+UCLASS(MinimalAPI)
 class UCharacterEditAssemblyTool : public UCharacterEditToolBase
 {
 	GENERATED_BODY()

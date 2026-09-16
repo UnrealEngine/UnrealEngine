@@ -27,7 +27,9 @@
 
 // CharacterEditTools
 #include "Tools/Camera/CharacterCameraConfig.h"
-#include "Tools/Camera/CharacterCameraTool.h"
+
+// CharacterEditToolsEditor
+#include "Camera/CharacterCameraTool.h"
 
 #define LOCTEXT_NAMESPACE "CharacterCameraToolMenu"
 

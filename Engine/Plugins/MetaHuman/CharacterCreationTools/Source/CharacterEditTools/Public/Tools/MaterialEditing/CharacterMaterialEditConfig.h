@@ -25,7 +25,7 @@
 class UMaterialInterface;
 class UCharacterMaterialEditMapping;
 class UScriptStruct;
-class USkeletalMesh;
+class USkinnedAsset;
 class UTexture2D;
 struct FPropertyChangedEvent;
 
@@ -72,7 +72,7 @@ struct FCharacterMaterialTextureGroup
  * in each mapping's Apply(). Combobox options come from the owning ConfigSet's ReferenceMeshes.
  */
 UCLASS(EditInlineNew)
-class  UCharacterMaterialEditConfig : public UObject
+class UCharacterMaterialEditConfig : public UObject
 {
 	GENERATED_BODY()
 
@@ -105,17 +105,17 @@ public:
 	TArray<FName> GetTextureSelectionOptions() const;
 };
 
-/** Authoring reference for one mesh: material per slot. Feeds the slot/parameter comboboxes. Not applied at runtime. */
+/** Named material slots for authoring dropdowns and host-selected assembly material parents. */
 USTRUCT()
 struct FCharacterMaterialReferenceMesh
 {
 	GENERATED_BODY()
 
-	/** Mesh whose slots seed SlotMaterials' keys. Authoring reference only. */
-	UPROPERTY(EditAnywhere, Category = "Config")
-	TSoftObjectPtr<USkeletalMesh> Mesh;
+	/** Skeletal mesh or outfit whose slots seed SlotMaterials' keys. Authoring reference only. */
+	UPROPERTY(EditAnywhere, Category = "Config", meta = (DisplayName = "Reference Skinned Asset"))
+	TSoftObjectPtr<USkinnedAsset> Mesh;
 
-	/** Material per slot name; keys are seeded read-only from Mesh, only the material value is editable. */
+	/** Material per slot name, also used as assembly parents by item pipelines. Keys are seeded read-only from Mesh. */
 	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Config", meta = (ReadOnlyKeys))
 	TMap<FName, TSoftObjectPtr<UMaterialInterface>> SlotMaterials;
 
@@ -139,7 +139,7 @@ public:
 	//~End UObject interface
 #endif
 
-	/** Shared authoring reference (mesh -> slot -> material) feeding the mapping comboboxes. Not applied at runtime. */
+	/** Named slot/material sets feeding mapping dropdowns; item pipelines can select a set as assembly parents. */
 	UPROPERTY(EditAnywhere, Category = "Config")
 	TMap<FName, FCharacterMaterialReferenceMesh> ReferenceMeshes;
 

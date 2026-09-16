@@ -19,7 +19,7 @@
 
 #include "CharacterCameraTool.generated.h"
 
-#define UE_API CHARACTEREDITTOOLS_API
+#define UE_API CHARACTEREDITTOOLSEDITOR_API
 
 class ICharacterCameraViewportController;
 class ICharacterCameraFocusTargetProvider;

@@ -11,7 +11,6 @@
 #include "UObject/UnrealType.h"
 
 // Engine
-#include "Engine/SkeletalMesh.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -61,18 +60,11 @@ namespace
 
 UMaterialInstanceDynamic* FCharacterMaterialEditApplyContext::ResolveSlotMaterial(const FCharacterMaterialMeshSlot& InSlot) const
 {
-	const TWeakObjectPtr<USkeletalMesh>* MeshPtr = TargetMeshes.Find(InSlot.MeshName);
-	USkeletalMesh* Mesh = MeshPtr ? MeshPtr->Get() : nullptr;
-	if (!IsValid(Mesh))
+	for (const FCharacterMaterialEditTarget& Target : TargetMaterials)
 	{
-		return nullptr;
-	}
-
-	for (const FSkeletalMaterial& SkeletalMaterial : Mesh->GetMaterials())
-	{
-		if (SkeletalMaterial.MaterialSlotName == InSlot.MaterialSlotName)
+		if (Target.Slot.MeshName == InSlot.MeshName && Target.Slot.MaterialSlotName == InSlot.MaterialSlotName)
 		{
-			return Cast<UMaterialInstanceDynamic>(SkeletalMaterial.MaterialInterface);
+			return Target.Material.Get();
 		}
 	}
 	return nullptr;

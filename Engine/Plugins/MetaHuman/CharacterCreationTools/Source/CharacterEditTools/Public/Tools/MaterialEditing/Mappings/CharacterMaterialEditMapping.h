@@ -4,7 +4,7 @@
 
 // Core
 #include "Containers/Array.h"
-#include "Containers/Map.h"
+#include "Containers/ArrayView.h"
 #include "Math/Color.h"
 
 // CoreUObject
@@ -18,14 +18,28 @@
 
 #include "CharacterMaterialEditMapping.generated.h"
 
+#define UE_API CHARACTEREDITTOOLS_API
+
 class UMaterialInstanceDynamic;
 class UCharacterMaterialEditConfig;
 class UCharacterMaterialEditConfigSet;
-class USkeletalMesh;
 class UTexture;
 
+/** One concrete material target. The host owns the material's lifetime. */
+USTRUCT()
+struct FCharacterMaterialEditTarget
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FCharacterMaterialMeshSlot Slot;
+
+	UPROPERTY()
+	TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+};
+
 /**
- * Apply-time context for UCharacterMaterialEditMapping::Apply(): the source state, the target meshes, and
+ * Apply-time context for UCharacterMaterialEditMapping::Apply(): the source state, the target materials, and
  * reflection helpers to read a property and resolve a slot's MID. Holds references; must not outlive the caller.
  */
 struct FCharacterMaterialEditApplyContext
@@ -33,23 +47,24 @@ struct FCharacterMaterialEditApplyContext
 	/** The source value being applied (the tool's working state). */
 	FConstStructView StateView;
 
-	/** Target meshes, keyed by ReferenceMeshes name (e.g. "Face" / "Body"). */
-	const TMap<FName, TWeakObjectPtr<USkeletalMesh>>& TargetMeshes;
+	/** Concrete MIDs addressed by reference-mesh key and slot name. */
+	TConstArrayView<FCharacterMaterialEditTarget> TargetMaterials;
 
-	/** Resolves the MID at InSlot from TargetMeshes; null when absent or not a dynamic instance. */
-	UMaterialInstanceDynamic* ResolveSlotMaterial(const FCharacterMaterialMeshSlot& InSlot) const;
+	/** Resolves the MID at InSlot; null when absent or expired. */
+	UE_API UMaterialInstanceDynamic* ResolveSlotMaterial(const FCharacterMaterialMeshSlot& InSlot) const;
 
 	/** Reads a dot-path property as float (bool -> 0/1, double -> float). False when unresolved or non-scalar. */
-	bool TryReadScalar(FName InName, float& OutValue) const;
+	UE_API bool TryReadScalar(FName InName, float& OutValue) const;
 
 	/** Reads a dot-path byte-backed property (a byte, or an enum with a byte base). False when unresolved or wider. */
-	bool TryReadByte(FName InName, uint8& OutValue) const;
+	UE_API bool TryReadByte(FName InName, uint8& OutValue) const;
 
 	/** Reads a dot-path FLinearColor property. False when unresolved or not an FLinearColor. */
-	bool TryReadColor(FName InName, FLinearColor& OutColor) const;
+	UE_API bool TryReadColor(FName InName, FLinearColor& OutColor) const;
 
 	/** Reads a dot-path texture property (hard or soft). False when unresolved or not a texture. */
-	bool TryReadTexture(FName InName, UTexture*& OutTexture) const;
+	UE_API bool TryReadTexture(FName InName, UTexture*& OutTexture) const;
+
 };
 
 /**
@@ -65,7 +80,9 @@ class UCharacterMaterialEditMapping : public UObject
 
 public:
 	/** Applies this group's entries onto their slots' MIDs. No-op base, for UI-only kinds that apply elsewhere. */
-	virtual void Apply(const FCharacterMaterialEditApplyContext& InContext) const {}
+	virtual void Apply(const FCharacterMaterialEditApplyContext& InContext) const
+	{
+	}
 
 protected:
 	/** The owning config (the group is instanced under it), or null. */
@@ -91,3 +108,5 @@ private:
 	UFUNCTION()
 	TArray<FName> GetTextureSelectionPropertyOptions() const;
 };
+
+#undef UE_API

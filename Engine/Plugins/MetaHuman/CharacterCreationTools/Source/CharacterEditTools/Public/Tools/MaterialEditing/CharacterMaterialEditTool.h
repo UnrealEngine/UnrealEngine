@@ -14,6 +14,7 @@
 
 // CharacterEditTools
 #include "Tools/CharacterEditToolBase.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditMapping.h"
 
 #include "CharacterMaterialEditTool.generated.h"
 
@@ -30,7 +31,7 @@ class USkeletalMesh;
  * Modify() and publishes WorkingState into it; undo restores State and ReconcileAfterUndo() re-syncs.
  *
  * Self-applying: OnChanged is bound to ApplyToTargets(), so edits reach materials with no host wiring.
- * Target meshes attach later via SetTargetMeshes() (keyed by config name); apply is a no-op until then.
+ * Hosts bind concrete material targets; SetTargetMeshes snapshots the current mesh-slot MIDs for preview hosts.
  */
 UCLASS(MinimalAPI, Transient)
 class UCharacterMaterialEditTool : public UCharacterEditToolBase
@@ -75,10 +76,15 @@ public:
 	/** Commits WorkingState into State under a transaction, fires OnCommitted. No-op if unchanged. */
 	UE_API void Commit();
 
-	/** Attaches target meshes (empty = detach), keyed by config name. Held weakly; applies immediately. */
+	/** Snapshots the meshes' current slot MIDs; rebind after material swaps. Applies through SetTargetMaterials. */
 	UE_API void SetTargetMeshes(const TMap<FName, TObjectPtr<USkeletalMesh>>& InMeshesByName);
 
-	/** Applies working state through the config mappings onto the meshes' MIDs. No-op without both. */
+	/** Replaces concrete material targets (empty = detach); held weakly. Applies immediately. */
+	UE_API void SetTargetMaterials(TConstArrayView<FCharacterMaterialEditTarget> InTargets);
+
+	UE_API virtual void Shutdown() override;
+
+	/** Applies working state through the stored config mappings onto target MIDs. No-op without both. */
 	UE_API void ApplyToTargets();
 
 	//~Begin UObject interface
@@ -105,9 +111,9 @@ private:
 	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Material Edit")
 	TObjectPtr<const UCharacterMaterialEditConfig> Config;
 
-	/** Target meshes keyed by config name; held weakly, re-attached per session. */
-	UPROPERTY(VisibleAnywhere, NonTransactional, Category = "Material Edit")
-	TMap<FName, TWeakObjectPtr<USkeletalMesh>> TargetMeshes;
+	/** Concrete material targets, owned by the host and excluded from undo state. */
+	UPROPERTY(Transient, NonTransactional)
+	TArray<FCharacterMaterialEditTarget> TargetMaterials;
 };
 
 #undef UE_API

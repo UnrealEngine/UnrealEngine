@@ -10,6 +10,8 @@
 
 #include "CharacterLightingEnvironmentConfig.generated.h"
 
+#define UE_API CHARACTEREDITTOOLS_API
+
 class UTexture2D;
 class UWorld;
 
@@ -37,8 +39,8 @@ struct FCharacterLightingScenario
 };
 
 /** A post-process base level plus named scenarios, authored as content for the lighting-environment preview. */
-UCLASS(BlueprintType)
-class CHARACTEREDITTOOLS_API UCharacterLightingEnvironmentConfig : public UDataAsset
+UCLASS(BlueprintType, MinimalAPI)
+class UCharacterLightingEnvironmentConfig : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -56,10 +58,12 @@ public:
 	FName DefaultScenario;
 
 	/** Returns the scenario whose Name matches InName, or nullptr if none. */
-	const FCharacterLightingScenario* FindScenarioByName(FName InName) const;
+	UE_API const FCharacterLightingScenario* FindScenarioByName(FName InName) const;
 
 private:
 	/** Editor combo-box source for DefaultScenario (scenario Names, in order). */
 	UFUNCTION()
 	TArray<FName> GetScenarioNames() const;
 };
+
+#undef UE_API

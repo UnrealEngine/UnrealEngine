@@ -23,19 +23,21 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/WeakObjectPtr.h"
 
-// Engine
+// UnrealEd
 #include "TickableEditorObject.h"
 
 // CharacterEditState
 #include "LightingEnvironments/CharacterLightingEnvironmentState.h"
 
 // CharacterEditTools
-#include "Tools/LightingEnvironments/ICharacterLightingEnvironmentStorageProvider.h"
 #include "Tools/CharacterEditToolBase.h"
+
+// CharacterEditToolsEditor
+#include "LightingEnvironments/ICharacterLightingEnvironmentStorageProvider.h"
 
 #include "CharacterLightingEnvironmentTool.generated.h"
 
-#define UE_API CHARACTEREDITTOOLS_API
+#define UE_API CHARACTEREDITTOOLSEDITOR_API
 
 class AActor;
 class UWorld;

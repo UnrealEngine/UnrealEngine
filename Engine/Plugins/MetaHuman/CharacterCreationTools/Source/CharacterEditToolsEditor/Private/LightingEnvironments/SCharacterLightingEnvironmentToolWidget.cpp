@@ -49,8 +49,12 @@
 
 // CharacterEditTools
 #include "CharacterEditToolsLog.h"
-#include "Tools/LightingEnvironments/CharacterLightingEnvironmentTool.h"
+
+// CharacterEditTools
 #include "Tools/LightingEnvironments/CharacterLightingEnvironmentConfig.h"
+
+// CharacterEditToolsEditor
+#include "LightingEnvironments/CharacterLightingEnvironmentTool.h"
 
 #define LOCTEXT_NAMESPACE "SCharacterLightingEnvironmentToolWidget"
 
