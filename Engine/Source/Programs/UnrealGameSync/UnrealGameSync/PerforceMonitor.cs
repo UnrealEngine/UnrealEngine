@@ -201,6 +201,7 @@ namespace UnrealGameSync
 				catch (Exception ex)
 				{
 					_logger.LogError(ex, "Unhandled exception in PollForUpdatesInner()");
+					LastStatusMessage = String.Format("Last update failed: ({0})", ex.ToString());
 					if (!(ex is PerforceException))
 					{
 						Program.CaptureException(ex);
@@ -259,68 +260,76 @@ namespace UnrealGameSync
 						{
 							Dictionary<string, DateTime> currentStreamUpdate = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
-							StreamRecord record = await perforce.GetStreamAsync(streamName, true, cancellationToken);
-
-							if (record != null)
+							// Query the update time of the current stream and each of its parents. Protections can hide part of the hierarchy
+							// from the user, so treat an unreadable stream as the end of the walk rather than letting it fail the whole update.
+							PerforceResponse<StreamRecord> streamResponse = await perforce.TryGetStreamAsync(streamName, true, cancellationToken);
+							if (!streamResponse.Succeeded)
 							{
+								_logger.LogInformation("Unable to query stream {StreamName}, skipping stream hierarchy check: {Error}", streamName, streamResponse.Error);
+							}
+							else
+							{
+								StreamRecord record = streamResponse.Data;
 								currentStreamUpdate.Add(streamName, record.Update);
 
 								string? parentStream = record.Parent;
 								while (!String.IsNullOrWhiteSpace(parentStream) && !parentStream.Equals("none", StringComparison.OrdinalIgnoreCase))
 								{
-									StreamRecord parentRecord = await perforce.GetStreamAsync(parentStream, true, cancellationToken);
+									PerforceResponse<StreamRecord> parentResponse = await perforce.TryGetStreamAsync(parentStream, true, cancellationToken);
+									if (!parentResponse.Succeeded)
+									{
+										_logger.LogInformation("Unable to query stream {StreamName}, truncating stream hierarchy: {Error}", parentStream, parentResponse.Error);
+										break;
+									}
+
+									StreamRecord parentRecord = parentResponse.Data;
 									currentStreamUpdate.Add(parentStream, parentRecord.Update);
 									parentStream = parentRecord.Parent;
 								}
-							}
 
-							if (PerforceMonitorCache.Get(CacheFile, out PerforceMonitorCache ? cache))
-							{
-								bool streamHasChanged = false;
-								foreach (KeyValuePair<string, DateTime> kvp in currentStreamUpdate)
+								if (PerforceMonitorCache.Get(CacheFile, out PerforceMonitorCache? cache))
 								{
-									if (cache!.Streams.TryGetValue(kvp.Key, out DateTime value))
+									bool streamHasChanged = false;
+									foreach (KeyValuePair<string, DateTime> kvp in currentStreamUpdate)
 									{
-										if (DateTime.Compare(kvp.Value, value) != 0)
+										if (cache!.Streams.TryGetValue(kvp.Key, out DateTime value))
 										{
-											streamHasChanged = true;
-											break;
+											if (DateTime.Compare(kvp.Value, value) != 0)
+											{
+												streamHasChanged = true;
+												break;
+											}
 										}
 									}
+
+									streamHasChanged |= currentStreamUpdate.Keys.Any(k => !cache!.Streams.ContainsKey(k));
+									streamHasChanged |= cache!.Streams.Keys.Any(k => !currentStreamUpdate.ContainsKey(k));
+
+									if (streamHasChanged)
+									{
+										// Only refresh the sync state if we already have a stored out stream hierarchy
+										// Added condition - to revisit later - only trigger if the current stream is a virtual stream
+										bool isVirtual = record.Type?.Equals("virtual", StringComparison.OrdinalIgnoreCase) ?? false;
+										if (isVirtual && cache!.Streams.Any())
+										{
+											_synchronizationContext.Post(_ => OnStreamViewChange?.Invoke(), null);
+										}
+
+										PerforceMonitorCache newCache = new PerforceMonitorCache()
+										{
+											Streams = currentStreamUpdate
+										};
+										PerforceMonitorCache.Set(CacheFile, newCache);
+									}
 								}
-
-								streamHasChanged |= currentStreamUpdate.Keys.Any(k => !cache!.Streams.ContainsKey(k));
-								streamHasChanged |= cache!.Streams.Keys.Any(k => !currentStreamUpdate.ContainsKey(k));
-
-								if (streamHasChanged)
+								else
 								{
-									// Only refresh the sync state if we already have a stored out stream hierarchy
-									// Added condition - to revisit later - only trigger if the current stream is a virtual stream
-									bool isVirtual = false;
-									if (record != null)
-									{
-										isVirtual = record.Type?.Equals("virtual", StringComparison.OrdinalIgnoreCase) ?? false;
-									}
-
-									if (isVirtual && cache!.Streams.Any())
-									{
-										_synchronizationContext.Post(_ => OnStreamViewChange?.Invoke(), null);
-									}
-
 									PerforceMonitorCache newCache = new PerforceMonitorCache()
 									{
 										Streams = currentStreamUpdate
 									};
 									PerforceMonitorCache.Set(CacheFile, newCache);
 								}
-							}
-							else
-							{
-								PerforceMonitorCache newCache = new PerforceMonitorCache()
-								{
-									Streams = currentStreamUpdate
-								};
-								PerforceMonitorCache.Set(CacheFile,newCache);
 							}
 						}
 
