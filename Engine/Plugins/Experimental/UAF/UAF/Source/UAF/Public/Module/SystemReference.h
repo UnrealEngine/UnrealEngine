@@ -33,6 +33,11 @@ class UEntitySkeletonModifierSystemDestructor;
 struct FEntitySkeletonModifierSystemFragment;
 class UMassUAFDestructor;
 
+namespace UE::EntitySkeletalAnimation
+{
+class FActorPosePublisher;
+}
+
 namespace UE::UAF
 {
 enum class ESystemDependency : uint8;
@@ -84,6 +89,7 @@ private:
 	friend UEntitySkeletonModifierStackImpl;
 	friend FEntitySkeletonModifierSystemFragment;
 	friend FMeshEntityComponentImpl_Skinned;
+	friend UE::EntitySkeletalAnimation::FActorPosePublisher;
 
 	// @TODO: Temporarily friending Mass types, so that Mass can act as a system host similar to UAnimNextComponent.
 	friend FMassUAFFragment;

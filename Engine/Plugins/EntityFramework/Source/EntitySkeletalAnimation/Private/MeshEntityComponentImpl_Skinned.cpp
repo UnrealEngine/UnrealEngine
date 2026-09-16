@@ -947,7 +947,11 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 		// Skip any pose calculations for non-observable animation
 		if (ensure(ModifierStackImpl) && verse::SkeletalAnimation::IsOutputObservable(ModifierStackImpl->GetStack()))
 		{
-			const FUAFWeakSystemReference RenderOutputRef = ModifierStackImpl->GetRenderOutputSystemRef();
+			// An external render output takes precedence over the stack while FActorPosePublisher has one installed.
+			// The source-change detection below covers the swap in both directions.
+			const FUAFWeakSystemReference RenderOutputRef = ExternalRenderOutputSystemRef.IsValid()
+				? ExternalRenderOutputSystemRef
+				: ModifierStackImpl->GetRenderOutputSystemRef();
 
 			// PoseSerialNumber is the render-output system's own counter. When that system changes (e.g. an entry was
 			// added/removed on top of the stack), the previous system's serial is meaningless against the new system's

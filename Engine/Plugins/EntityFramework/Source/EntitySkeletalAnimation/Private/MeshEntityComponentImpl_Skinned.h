@@ -195,6 +195,9 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	// Render-output system last read. When it changes (an entry added/removed on top), WriteSerialNumber holds the old
 	// system's independent serial, so UpdateSkinning forces a fresh read rather than risk a colliding serial.
 	FUAFWeakSystemReference LastRenderOutputSystemRef;
+	// While valid, UpdateSkinning reads this system's output in place of the modifier stack's render output.
+	// Installed/cleared by FActorPosePublisher, which also binds the system's output component to this impl.
+	FUAFWeakSystemReference ExternalRenderOutputSystemRef;
 	int32 PredictedLODLevel = 0;
 	int32 MinLodModel = 0;
 	uint8 bOverrideMinLod : 1 = false;

@@ -4,6 +4,8 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/ValueBundleComponentOutput.h"
 
 namespace UE::UAF
 {
@@ -101,6 +103,11 @@ const FValueBundleHeap* FVirtualValueBundle_ComponentOutput::GetValueBundle() co
 	return nullptr;
 }
 
+}
+
+void UE::UAF::SetValueBundleAsComponentOutput(FUAFValueBundle& InOutBundle, TNotNull<USkeletalMeshComponent*> InSkeletalMeshComponent)
+{
+	InOutBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(InSkeletalMeshComponent);
 }
 
 
