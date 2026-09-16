@@ -255,7 +255,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "VM")
 	FRigVMRuntimeSettings RuntimeSettings;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Drawing")
 	FRigVMDrawContainer DrawContainer;
 
 	/** Variant information about this asset */
