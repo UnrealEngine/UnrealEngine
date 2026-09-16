@@ -482,8 +482,69 @@ static void UpdateAttachedIsEditorOnly(USceneComponent* ComponentThatChanged)
 	}
 }
 
-static bool SceneComponentNeedsLoadForTarget(USceneComponent const* SceneComponentObject, const ITargetPlatform* TargetPlatform, USceneComponent const* ParentThatWillBeCulled = nullptr)
+/** Formats a detail mode using the name shown in the editor, e.g. "Medium(1)". */
+static FString LexToStringDetailMode(int32 DetailMode)
 {
+	FText DisplayName;
+	if (StaticEnum<EDetailMode>()->FindDisplayNameTextByValue(DisplayName, DetailMode))
+	{
+		return FString::Printf(TEXT("%s(%d)"), *DisplayName.ToString(), DetailMode);
+	}
+
+	// r.DetailMode comes from a CVar, so it is not guaranteed to hold a valid EDetailMode value.
+	return FString::Printf(TEXT("Unknown(%d)"), DetailMode);
+}
+
+/** Why a scene component is, or is not, culled when cooking for a target platform. */
+enum class ESceneComponentCullReason : uint8
+{
+	/** Kept for the target platform. */
+	Keep,
+	/** Culled because its detail mode exceeds the target platform's r.DetailMode. */
+	DetailMode,
+	/** Culled because it is editor-only and the target platform does not keep editor objects. */
+	EditorOnly,
+};
+
+/**
+ * The outcome of the cull checks. This holds only values the checks actually computed, so what
+ * gets reported is what was compared, and nothing here has to be looked up a second time.
+ */
+struct FSceneComponentCullInfo
+{
+	ESceneComponentCullReason Reason = ESceneComponentCullReason::Keep;
+
+	/** Only set if the detail mode check ran, which needs a device profile and r.CookOutUnusedDetailModeComponents. */
+	int32 DetailMode = INDEX_NONE;
+	int32 PlatformMaxDetailMode = INDEX_NONE;
+
+	bool IsCulled() const { return Reason != ESceneComponentCullReason::Keep; }
+
+	/** Why this component would be culled, phrased to read after "... because". */
+	FString ToReasonString() const
+	{
+		switch (Reason)
+		{
+		case ESceneComponentCullReason::DetailMode:
+			return FString::Printf(TEXT("its detail mode %s exceeds the maximum detail mode for the target platform, %s"),
+				*LexToStringDetailMode(DetailMode), *LexToStringDetailMode(PlatformMaxDetailMode));
+		case ESceneComponentCullReason::EditorOnly:
+			return TEXT("it is marked editor-only and the target platform does not keep editor objects");
+		default:
+			return TEXT("it passed every cull check for the target platform");
+		}
+	}
+};
+
+/**
+ * Works out whether a scene component survives cooking for the target platform, and why.
+ * This is a pure query so that callers describe a component only once every check has run,
+ * rather than reporting it as kept and then culling it in a later check.
+ */
+static FSceneComponentCullInfo GetSceneComponentCullInfoForTarget(USceneComponent const* SceneComponentObject, const ITargetPlatform* TargetPlatform)
+{
+	FSceneComponentCullInfo Info;
+
 	if(UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(TargetPlatform->IniPlatformName()))
 	{
 		// get local scalability CVars that could cull this actor
@@ -493,82 +554,103 @@ static bool SceneComponentNeedsLoadForTarget(USceneComponent const* SceneCompone
 			int32 CVarDetailMode;
 			if(DeviceProfile->GetConsolidatedCVarValue(TEXT("r.DetailMode"), CVarDetailMode))
 			{
+				Info.DetailMode = (int32)SceneComponentObject->DetailMode;
+				Info.PlatformMaxDetailMode = CVarDetailMode;
+
 				// Check component's detail mode.
 				// If e.g. the component's detail mode is High and the platform detail is Medium,
 				// then we should cull it.
-				const bool bKeep = (int32)SceneComponentObject->DetailMode <= CVarDetailMode;
-				UE_CLOGFMT(bKeep && ParentThatWillBeCulled, LogSceneComponent, Display, 
-					"SceneComponent {ChildComponent} will not be culled because its detail mode {DetailMode} is less than the maximum detail mode for the target platform {PlatformMaxDetailMode}, "
-					"but its parent {ParentComponent} will be culled. Make sure that attached components have a detail mode equal or lower to their parent.", 
-					FSoftObjectPath(SceneComponentObject), SceneComponentObject->DetailMode, CVarDetailMode, FSoftObjectPath(ParentThatWillBeCulled));
-				if (!bKeep)
+				if (Info.DetailMode > CVarDetailMode)
 				{
-					return false;
-				}					
+					Info.Reason = ESceneComponentCullReason::DetailMode;
+					return Info;
+				}
 			}
 		}
 	}
 
-	const bool bKeep = TargetPlatform->AllowsEditorObjects() || !SceneComponentObject->IsEditorOnly();
-	UE_CLOGFMT(bKeep && ParentThatWillBeCulled, LogSceneComponent, Display, 
-		"SceneComponent {ChildComponent} will not be culled because it is not marked editor-only, but its parent {ParentComponent} will be culled."
-		"Make sure that all attached children of editor-only components are also editor-only.", 
-		FSoftObjectPath(SceneComponentObject), FSoftObjectPath(ParentThatWillBeCulled));
-	return bKeep;
-}
-
-// Returns number of child components not culled
-static int32 CheckDescendantsAreAlsoCulledForTarget(USceneComponent const* SceneComponentObject, const ITargetPlatform* TargetPlatform)
-{
-	if (!ensure(SceneComponentObject != nullptr))
+	if (!TargetPlatform->AllowsEditorObjects() && SceneComponentObject->IsEditorOnly())
 	{
-		return 0;
+		Info.Reason = ESceneComponentCullReason::EditorOnly;
 	}
 
-	const TArray<USceneComponent*>& AttachedChildren = SceneComponentObject->GetAttachChildren();
-	int32 NumNotCulled = 0;
-	for (USceneComponent* ChildSceneComponent : AttachedChildren)
+	return Info;
+}
+
+/**
+ * Returns the immediate children that survive the cull, described for logging. A surviving child
+ * keeps its culled parent alive to preserve the attachment chain, which defeats the cull.
+ */
+static TArray<FString> GatherChildrenNotCulledForTarget(USceneComponent const* SceneComponentObject, const ITargetPlatform* TargetPlatform, ESceneComponentCullReason ParentReason)
+{
+	TArray<FString> ChildrenNotCulled;
+
+	if (!ensure(SceneComponentObject != nullptr))
+	{
+		return ChildrenNotCulled;
+	}
+
+	for (USceneComponent* ChildSceneComponent : SceneComponentObject->GetAttachChildren())
 	{
 		if (!ChildSceneComponent)
 		{
 			continue;
 		}
 
-		UE_LOGFMT(LogSceneComponent, Verbose, "Checking attached component {ChildComponent} for culling", FSoftObjectPath(ChildSceneComponent));
-		if (SceneComponentNeedsLoadForTarget(ChildSceneComponent, TargetPlatform, /* ParentThatWillBeCulled */ SceneComponentObject))
+		const FSceneComponentCullInfo ChildInfo = GetSceneComponentCullInfoForTarget(ChildSceneComponent, TargetPlatform);
+
+		UE_LOGFMT(LogSceneComponent, Verbose, "Attached component {ChildComponent} will be {Outcome} because {Reason}",
+			FSoftObjectPath(ChildSceneComponent), ChildInfo.IsCulled() ? FString(TEXT("culled")) : FString(TEXT("kept")), ChildInfo.ToReasonString());
+
+		if (!ChildInfo.IsCulled())
 		{
-			UE_LOGFMT(LogSceneComponent, Verbose, "Scene component {ChildComponent} will not be culled", FSoftObjectPath(ChildSceneComponent));
-			NumNotCulled++;
-		}
-		else
-		{
-			UE_LOGFMT(LogSceneComponent, Verbose, "Scene component {ChildComponent} will be culled", FSoftObjectPath(ChildSceneComponent));
+			// If the parent went on detail mode, the child's own detail mode is what explains it surviving.
+			// Otherwise the parent was editor-only, which means this platform keeps no editor objects at all,
+			// so a surviving child cannot be editor-only either and its name is all there is to say.
+			ChildrenNotCulled.Add(ParentReason == ESceneComponentCullReason::DetailMode
+				? FString::Printf(TEXT("%s (DetailMode=%s)"), *ChildSceneComponent->GetName(), *LexToStringDetailMode(ChildInfo.DetailMode))
+				: ChildSceneComponent->GetName());
 		}
 	}
 
-	return NumNotCulled;
+	return ChildrenNotCulled;
 }
 
 bool USceneComponent::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
 {
-	if(!SceneComponentNeedsLoadForTarget(this, TargetPlatform))
+	// Note that a more robust version of this method would declare itself final, then make a new SceneComponentNeedsLoadForTargetPlatform method
+	// that more or less mirrors GetSceneComponentCullInfoForTarget.  Then this method and GatherChildrenNotCulledForTarget could call into that
+	// to pick up unexpected culling of parents and children. -jwf
+	const FSceneComponentCullInfo Info = GetSceneComponentCullInfoForTarget(this, TargetPlatform);
+	if (!Info.IsCulled())
 	{
-		UE_LOGFMT(LogSceneComponent, Log, "Scene component {ParentComponent} will be culled for target, checking children", FSoftObjectPath(this));
-		// Also check whether any of our children are culled.
-		int32 DescendantsNotCulled = CheckDescendantsAreAlsoCulledForTarget(this, TargetPlatform);
+		return true;
+	}
+	
 
-		// Child not culled, so warn
-		if(DescendantsNotCulled != 0)
-		{
-			UE_LOGFMT(LogSceneComponent, Warning, "Component {ParentComponent} not removed from client data because {NumNotCulled} descendants could not be removed. See prior warnings for details.",
-				FSoftObjectPath(this), DescendantsNotCulled);
-			return true;
-		}
+	UE_LOGFMT(LogSceneComponent, Log, "Scene component {ParentComponent} will be culled for target because {Reason}, checking children",
+		FSoftObjectPath(this), Info.ToReasonString());
 
-		return false;
+	// Also check whether any of our children are culled.
+	const TArray<FString> ChildrenNotCulled = GatherChildrenNotCulledForTarget(this, TargetPlatform, Info.Reason);
+
+	// Child not culled, so warn. Everything needed to diagnose this is reported here, because the
+	// per-child detail above is Verbose and so will not be present in a normal cook log.
+	if (!ChildrenNotCulled.IsEmpty())
+	{
+		const FString FixHint = (Info.Reason == ESceneComponentCullReason::DetailMode)
+			? FString::Printf(TEXT("Give each of those children a detail mode of at least %s, or detach them from this component."), *LexToStringDetailMode(Info.DetailMode))
+			: FString(TEXT("Mark each of those children editor-only, or detach them from this component."));
+
+		UE_LOGFMT(LogSceneComponent, Warning,
+			"Component {ParentComponent} was not removed from client data. It would be culled because {Reason}, "
+			"but {NumNotCulled} attached child component(s) are kept and would be orphaned: {ChildrenNotCulled}. {FixHint}",
+			FSoftObjectPath(this), Info.ToReasonString(), ChildrenNotCulled.Num(), FString::Join(ChildrenNotCulled, TEXT(", ")), FixHint);
+
+		return true;
 	}
 
-	return true;
+	return false;
 }
 bool GValidateSceneComponentAttachmentEditorOnlySettings = true;
 static FAutoConsoleVariableRef CVarValidateSceneComponentAttachmentEditorOnlySettings (
