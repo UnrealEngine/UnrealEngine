@@ -23,6 +23,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformOutputDevices.h"
+#include "HAL/PlatformProperties.h"
 #include "Interfaces/IPluginManager.h"
 #include "ModuleDescriptor.h"
 #include "PluginDescriptor.h"
@@ -36,6 +37,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -65,6 +68,76 @@ struct FTimingEntry { int32 Line; const TCHAR* Desc; double TimeMs; };
 #define LOG_TIME(Desc) { StartupTimings.Add({ __LINE__, TEXT(Desc), (FPlatformTime::Seconds() - Start) * 1000.0 }); \
 	UE_LOGF(LogUnrealConsole, Display, ":::::: [%ls] +%.1fms", TEXT(Desc), (FPlatformTime::Seconds() - Start) * 1000.0); \
 	GLog->Flush(); }
+
+// Lazy singletons whose first touch must not land on a worker thread. EVERY ENTRY HERE IS A DEFECT
+// TO REMOVE, not a feature to extend.
+//
+// Each exists only because this host never runs UEngine::Init, which is where the normal engine
+// happens to touch them first, on the game thread. Nothing here is required by the host's own design,
+// and this cuts directly against where UnrealConsole is going - initialise lazily, on demand. Treat
+// growth of this function as a signal to go fix the singleton instead of adding a line to it.
+//
+// An entry can be deleted once either: the singleton becomes safe to construct concurrently, or its
+// call site stops using a game-thread-only accessor - IStreamingManager::Get_Concurrent already
+// exists for precisely that and simply returns null rather than constructing.
+//
+// Takes the caller's timing state because LOG_TIME expands to StartupTimings and Start by name, so
+// those parameter names are load-bearing. Each singleton keeps its own phase so the boot budget can
+// still attribute cost individually.
+static void PrewarmGameThreadOnlySingletons(TArray<FTimingEntry>& StartupTimings, double Start)
+{
+	// PythonScriptPlugin's codegen imports default values under a ParallelFor, and the manager's
+	// header-side lazy init is unguarded, so two workers can double-construct it.
+	UGameplayTagsManager::Get();
+	LOG_TIME("gameplaytags");
+
+	// Serialising a UStaticMeshComponent on an async loading worker reaches NotifyIfStaticMeshChanged
+	// (StaticMeshComponent.cpp, WITH_EDITOR only) -> IStreamingManager::Get(), a lazily created static
+	// global whose constructor reads CVarSetTextureStreaming through GetValueOnGameThread(). Off the
+	// game thread that trips ensure(GetShadowIndex() == 0) on every single map load. The normal engine
+	// never sees it only because UEngine::Init logs the texture-streaming state first.
+	IStreamingManager::Get();
+	LOG_TIME("streaming manager");
+}
+
+// Phase names are compile-time literals with no characters JSON would escape, so they are written
+// verbatim. The boot mode is recorded because the editor host skips the standalone prologue, leaving the
+// two modes with different phase sets that a consumer has to reconcile.
+static void WriteStartupProfileJson(const TArray<FTimingEntry>& Timings, UE::UnrealConsole::EUnrealConsoleBootMode Mode)
+{
+	FString OutputPath;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("profilejson="), OutputPath))
+	{
+		return;
+	}
+
+	const FString PlatformName(FPlatformProperties::IniPlatformName());
+
+	FString Json = TEXT("{\n");
+	Json += FString::Printf(TEXT("\t\"bootMode\": \"%s\",\n"),
+		Mode == UE::UnrealConsole::EUnrealConsoleBootMode::Standalone ? TEXT("standalone") : TEXT("editor"));
+	Json += FString::Printf(TEXT("\t\"changelist\": %u,\n"), FEngineVersion::Current().GetChangelist());
+	Json += FString::Printf(TEXT("\t\"platform\": \"%s\",\n"), *PlatformName);
+	Json += FString::Printf(TEXT("\t\"configuration\": \"%s\",\n"), LexToString(FApp::GetBuildConfiguration()));
+	Json += TEXT("\t\"phases\": [\n");
+
+	double PreviousTimeMs = 0.0;
+	for (int32 Index = 0; Index < Timings.Num(); ++Index)
+	{
+		const FTimingEntry& Entry = Timings[Index];
+		Json += FString::Printf(TEXT("\t\t{ \"phase\": \"%s\", \"line\": %d, \"timeMs\": %.3f, \"deltaMs\": %.3f }%s\n"),
+			Entry.Desc, Entry.Line, Entry.TimeMs, Entry.TimeMs - PreviousTimeMs,
+			Index + 1 < Timings.Num() ? TEXT(",") : TEXT(""));
+		PreviousTimeMs = Entry.TimeMs;
+	}
+
+	Json += TEXT("\t]\n}\n");
+
+	if (!FFileHelper::SaveStringToFile(Json, *OutputPath))
+	{
+		UE_LOGF(LogUnrealConsole, Warning, "Failed to write startup profile to %ls", *OutputPath);
+	}
+}
 
 void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrealConsoleBootMode Mode)
 {
@@ -255,8 +328,7 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
 	LOG_TIME("uobject register");
 
-	UGameplayTagsManager::Get();
-	LOG_TIME("gameplaytags");
+	PrewarmGameThreadOnlySingletons(StartupTimings, Start);
 
 	FModuleManager::Get().LoadModule(TEXT("PythonScriptPluginPreload"));
 	FModuleManager::Get().LoadModule(TEXT("PythonScriptPlugin"));
@@ -410,6 +482,8 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 		UE_LOGF(LogUnrealConsole, Display, ":::::: [%ls] Line %d, time: %.3fms (+%.3fms)", Entry.Desc, Entry.Line, Entry.TimeMs, Entry.TimeMs - PrevTimeMs);
 		PrevTimeMs = Entry.TimeMs;
 	}
+
+	WriteStartupProfileJson(StartupTimings, Mode);
 }
 
 void FUnrealConsole::Shutdown()
