@@ -3,7 +3,6 @@
 #include "InterchangeUSDPipeline.h"
 
 #include "InterchangeImportModule.h"
-#include "InterchangeGeometryCacheFactoryNode.h"
 #include "InterchangeHeterogeneousVolumeActorFactoryNode.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
@@ -800,16 +799,17 @@ namespace UE::InterchangeUsdPipeline::Private
 			MeshFactoryNode->AddPayloadKeyInt32Attribute(USD::Primvar::Number, NumPrimvar);
 			for (int32 Index = 0; Index < NumPrimvar; ++Index)
 			{
-				FString PrimvarAttribute = USD::Primvar::Name + FString::FromInt(Index);
+				const FString PrimvarAttribute = USD::Primvar::Name + FString::FromInt(Index);
 				if (FString PrimvarName; MeshNode->GetStringAttribute(PrimvarAttribute, PrimvarName))
 				{
 					MeshFactoryNode->AddStringAttribute(PrimvarAttribute, PrimvarName);
 					MeshFactoryNode->AddPayloadKeyStringAttribute(PrimvarAttribute, PrimvarName);
 				}
 
-				if (bool bTangentSpace; MeshNode->GetBooleanAttribute(PrimvarAttribute, bTangentSpace))
+				const FString TangentSpaceAttribute = USD::Primvar::TangentSpace + FString::FromInt(Index);
+				if (bool bTangentSpace; MeshNode->GetBooleanAttribute(TangentSpaceAttribute, bTangentSpace))
 				{
-					MeshFactoryNode->AddBooleanAttribute(PrimvarAttribute, bTangentSpace);
+					MeshFactoryNode->AddBooleanAttribute(TangentSpaceAttribute, bTangentSpace);
 				}
 
 				FString ShaderNodeTextureSampleAttribute = USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index);
