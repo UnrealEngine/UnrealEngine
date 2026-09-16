@@ -335,6 +335,11 @@ namespace AutomationTool.Tasks
 						options.ReadFromEnv();
 					}
 				}
+
+				if (!String.IsNullOrEmpty(_parameters.Host))
+				{
+					options.Host = _parameters.Host;
+				}
 			});
 
 			await cloudStorage.LoginAsync(unattended: true, optionsOverride);
