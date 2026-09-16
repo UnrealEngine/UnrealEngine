@@ -75,7 +75,11 @@ void FVisualizeTexturePresent::PresentContent(FRDGBuilder& GraphBuilder, const F
 
 			int32 TargetedHeight = 0.3f * View.UnconstrainedViewRect.Height();
 			int32 TargetedWidth = CopyInputAspectRatio * TargetedHeight;
-			int32 OffsetFromBorder = 100;
+			TargetedWidth = FMath::Min(TargetedWidth, View.UnconstrainedViewRect.Width());
+			TargetedHeight = TargetedWidth / CopyInputAspectRatio;
+
+			int32 RemainingWidth = View.UnconstrainedViewRect.Width() - TargetedWidth;
+			int32 OffsetFromBorder = FMath::Min(100, RemainingWidth);
 
 			CopyOutput.ViewRect.Min.X = View.UnconstrainedViewRect.Min.X + OffsetFromBorder;
 			CopyOutput.ViewRect.Max.X = CopyOutput.ViewRect.Min.X + TargetedWidth;
