@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Assets/AssetTypes.h"
 #include "Bounded.h"
 #include "LightEntityComponent.h"
 
