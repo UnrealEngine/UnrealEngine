@@ -202,12 +202,16 @@ struct AUTORTFM_DISABLE FContextImpl
 		}
 	}
 
+	bool NeedsHandshake() const
+	{
+		std::atomic_signal_fence(std::memory_order_seq_cst);
+		return State.load(std::memory_order_relaxed) != HasAccessBit;
+	}
+
 	template <typename IfDebuggerOrProfilerCallback>
 	void CheckForHandshake(IfDebuggerOrProfilerCallback Callback)
 	{
-		std::atomic_signal_fence(std::memory_order_seq_cst);
-		uint8 CurrentState = State.load(std::memory_order_relaxed);
-		if (CurrentState != HasAccessBit)
+		if (NeedsHandshake())
 		{
 			CheckForHandshakeSlow();
 			Callback();

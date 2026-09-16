@@ -60,6 +60,9 @@ public:
 
 const FName InternalCodegenAssetRegistryTagName("VerseInternalCodegen");
 
+// The symbol is alleged to be cold by its author.
+#define V_COLD UE_COLD
+
 // PGO optimized the symbol to be cold, and so we've pulled that optimization into all builds.
 #define V_PGO_COLD UE_COLD
 

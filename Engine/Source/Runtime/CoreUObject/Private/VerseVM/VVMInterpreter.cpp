@@ -4945,7 +4945,7 @@ class AUTORTFM_DISABLE FInterpreter
 #undef YIELD
 #undef RUNTIME_ERROR
 
-	using FDispatchFn = V_PRESERVE_NONE FOpResult::EKind (FInterpreter::*)(const bool);
+	using FDispatchFn = V_PRESERVE_NONE FOpResult::EKind (FInterpreter::*)(uint32);
 	using FDispatchArray = TStaticArray<FDispatchFn, static_cast<FOpcodeInt>(EOpcode::OpcodeCount)>;
 	inline static FDispatchArray TraceDispatchArray = {};
 	inline static FDispatchArray NoTraceDispatchArray = {};
@@ -4958,32 +4958,13 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	};
 
-	// NOTE: (yiliang.siew) We don't templat-ize `bHasOutermostPCBounds` since it would mean duplicating all the opcode handlers,
-	// which bloats compile times.
 	template <bool bPrintTrace>
-	V_PRESERVE_NONE V_FORCEINLINE FOpResult::EKind Dispatch(bool bHasOutermostPCBounds)
+	V_FORCEINLINE FDispatchFn GetDispatchFn(FOp* PC)
 	{
-		if (bHasOutermostPCBounds)
-		{
-			if (UNLIKELY(!State.Frame->CallerFrame && State.PC >= OutermostEndPC))
-			{
-				State.PC = &StopInterpreterSentry;
-			}
-		}
-
-		// We want the handshake to be before we load the opcode.
-		Context.CheckForHandshake([this] {
-			HandleHandshakeSlowpath();
-		});
-
-		if (V_PGO_UNLIKELY(UnblockedSuspensionQueue))
-		{
-			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(bHasOutermostPCBounds);
-		}
-
-		EOpcode Opcode = State.PC->Opcode;
+		EOpcode Opcode{PC->Opcode};
 		checkSlow(Opcode < EOpcode::OpcodeCount);
-		FOpcodeInt OpInt = static_cast<FOpcodeInt>(Opcode);
+
+		FOpcodeInt OpInt{static_cast<FOpcodeInt>(Opcode)};
 		FDispatchFn Fn;
 		if constexpr (bPrintTrace)
 		{
@@ -4993,8 +4974,57 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			Fn = NoTraceDispatchArray[OpInt];
 		}
+
 		checkSlow(Fn);
-		[[clang::musttail]] return (this->*Fn)(bHasOutermostPCBounds);
+		return Fn;
+	}
+
+	template <bool bPrintTrace>
+	V_COLD V_NOSTACKPROT V_PRESERVE_NONE FORCENOINLINE
+		FOpResult::EKind
+		DispatchSlow(uint32 HasOutermostPCBounds)
+	{
+		if (HasOutermostPCBounds && !State.Frame->CallerFrame && State.PC >= OutermostEndPC)
+		{
+			State.PC = &StopInterpreterSentry;
+		}
+
+		Context.CheckForHandshake([this] {
+			HandleHandshakeSlowpath();
+		});
+
+		if (V_PGO_UNLIKELY(UnblockedSuspensionQueue))
+		{
+			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(HasOutermostPCBounds);
+		}
+
+		FDispatchFn Fn{GetDispatchFn<bPrintTrace>(State.PC)};
+		[[clang::musttail]] return (this->*Fn)(HasOutermostPCBounds);
+	}
+
+	// The bounds state remains a runtime parameter to avoid duplicating all opcode handlers.
+	template <bool bPrintTrace>
+	V_PRESERVE_NONE V_FORCEINLINE FOpResult::EKind Dispatch(uint32 HasOutermostPCBounds)
+	{
+		FOp* PC = State.PC;
+
+		if (UNLIKELY(HasOutermostPCBounds))
+		{
+			[[clang::musttail]] return DispatchSlow<bPrintTrace>(HasOutermostPCBounds);
+		}
+
+		if (UNLIKELY(Context.NeedsHandshake()))
+		{
+			[[clang::musttail]] return DispatchSlow<bPrintTrace>(HasOutermostPCBounds);
+		}
+
+		if (V_PGO_UNLIKELY(UnblockedSuspensionQueue))
+		{
+			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(HasOutermostPCBounds);
+		}
+
+		FDispatchFn Fn{GetDispatchFn<bPrintTrace>(PC)};
+		[[clang::musttail]] return (this->*Fn)(HasOutermostPCBounds);
 	}
 
 	// Macros to be used in both the interpreter loops.
@@ -5048,17 +5078,17 @@ class AUTORTFM_DISABLE FInterpreter
 	}                                  \
                                        \
 	State.PC = NextPC;                 \
-	[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
+	[[clang::musttail]] return Dispatch<bPrintTrace>(HasOutermostPCBounds);
 
-#define BEGIN_OP_CASE(Name)                                                                                   \
-	template <bool bPrintTrace>                                                                               \
-	V_PRESERVE_NONE V_NOSTACKPROT FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
-	{                                                                                                         \
-		if constexpr (bPrintTrace)                                                                            \
-		{                                                                                                     \
-			BeginTrace();                                                                                     \
-		}                                                                                                     \
-		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                                                   \
+#define BEGIN_OP_CASE(Name)                                                                              \
+	template <bool bPrintTrace>                                                                          \
+	V_PRESERVE_NONE V_NOSTACKPROT FOpResult::EKind Name##InternalDispatcher(uint32 HasOutermostPCBounds) \
+	{                                                                                                    \
+		if constexpr (bPrintTrace)                                                                       \
+		{                                                                                                \
+			BeginTrace();                                                                                \
+		}                                                                                                \
+		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                                              \
 		FOp* NextPC = BitCast<FOp*>(&Op + 1);
 
 #define END_OP_CASE(Name)                                                                                     \
@@ -5081,24 +5111,24 @@ class AUTORTFM_DISABLE FInterpreter
 	++FailureContext()->SuspensionCount;                        \
 	NEXT_OP(true, false)
 
-#define FAIL()                                                                             \
-	if (Fail() == FOpResult::Error)                                                        \
-	{                                                                                      \
-		return FOpResult::Error;                                                           \
-	}                                                                                      \
-	if (UnblockedSuspensionQueue)                                                          \
-	{                                                                                      \
-		[[clang::musttail]] return DispatchSuspension<bPrintTrace>(bHasOutermostPCBounds); \
-	}                                                                                      \
-	if (!UnwindIfNeeded())                                                                 \
-	{                                                                                      \
-		if constexpr (bPrintTrace)                                                         \
-		{                                                                                  \
-			EndTrace(false, true);                                                         \
-		}                                                                                  \
-		return FOpResult::Fail;                                                            \
-	}                                                                                      \
-	NextPC = State.PC;                                                                     \
+#define FAIL()                                                                            \
+	if (Fail() == FOpResult::Error)                                                       \
+	{                                                                                     \
+		return FOpResult::Error;                                                          \
+	}                                                                                     \
+	if (UnblockedSuspensionQueue)                                                         \
+	{                                                                                     \
+		[[clang::musttail]] return DispatchSuspension<bPrintTrace>(HasOutermostPCBounds); \
+	}                                                                                     \
+	if (!UnwindIfNeeded())                                                                \
+	{                                                                                     \
+		if constexpr (bPrintTrace)                                                        \
+		{                                                                                 \
+			EndTrace(false, true);                                                        \
+		}                                                                                 \
+		return FOpResult::Fail;                                                           \
+	}                                                                                     \
+	NextPC = State.PC;                                                                    \
 	NEXT_OP(false, true)
 
 #define YIELD()                         \
@@ -6003,7 +6033,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
 	template <bool bPrintTrace>
-	V_NOSTACKPROT V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
+	V_NOSTACKPROT V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(uint32 HasOutermostPCBounds)
 	{
 		check(!!UnblockedSuspensionQueue);
 
@@ -6273,7 +6303,7 @@ class AUTORTFM_DISABLE FInterpreter
 			return FOpResult::Yield;
 		}
 
-		[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
+		[[clang::musttail]] return Dispatch<bPrintTrace>(HasOutermostPCBounds);
 	}
 
 #undef OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN

@@ -670,6 +670,12 @@ struct AUTORTFM_DISABLE FRunningContext : FAccessContext
 		return FIOContext(*this);
 	}
 
+	bool NeedsHandshake() const
+	{
+		CheckInvariants();
+		return GetImpl()->NeedsHandshake();
+	}
+
 	template <typename IfDebuggerOrProfilerCallback>
 	void CheckForHandshake(IfDebuggerOrProfilerCallback Callback) const
 	{
