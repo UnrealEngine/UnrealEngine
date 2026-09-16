@@ -861,7 +861,11 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 			FAssetRegistryModule::AssetCreated(Actor);
 		}
 
-		GEngine->BroadcastLevelActorAdded(Actor);
+		// this is a notification, and is not required for proper actor spawning
+		if (GEngine)
+		{
+			GEngine->BroadcastLevelActorAdded(Actor);
+		}
 	}
 #endif
 
