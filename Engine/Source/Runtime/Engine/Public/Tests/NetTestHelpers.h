@@ -206,6 +206,10 @@ struct FTestWorldInstance
 
 public:
 	ENGINE_API static FTestWorldInstance CreateServer(const TCHAR* InURL, const FTestWorldEngineParams& InEngineParams = FTestWorldEngineParams());
+
+	/** Create a standalone world. Useful to test transitions from Standalone to ListenServer at runtime */
+	ENGINE_API static FTestWorldInstance CreateStandalone(const TCHAR* InURL, const FTestWorldEngineParams& InEngineParams = FTestWorldEngineParams());
+
 	ENGINE_API static FTestWorldInstance CreateClient(int32 ServerPort, int32 NumLocalPlayers = 1, const FTestWorldEngineParams& InEngineParams = FTestWorldEngineParams());
 	ENGINE_API static FTestWorldInstance CreateProxy();
 
@@ -278,6 +282,12 @@ private:
 	};
 
 	explicit FTestWorldInstance(const FInstanceParams& Params);
+
+	/** PIE parameters common to any world that hosts, leaving the net mode for the caller to set. */
+	static FInstanceParams MakeHostParams(const FTestWorldEngineParams& InEngineParams);
+
+	/** Creates the instance and browses it to InURL, leaving the replication system as it was found. */
+	static FTestWorldInstance CreateAndBrowse(const TCHAR* InURL, const FTestWorldEngineParams& InEngineParams, const FInstanceParams& Params);
 
 	void Shutdown();
 

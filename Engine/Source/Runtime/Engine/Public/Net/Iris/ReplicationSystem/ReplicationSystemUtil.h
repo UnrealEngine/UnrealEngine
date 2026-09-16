@@ -156,8 +156,18 @@ struct FReplicationSystemUtil
 	/** Remove dependent actor from parent. The dependent actor will function as a standard standalone replicated actor. */
 	ENGINE_API static void RemoveDependentActor(const AActor* Parent, AActor* Child);
 
-	/** Start replication for all networked actors that belong to a specific driver in the world. */
+	/**
+	 * Start replication for the networked content of a world that belongs to a specific driver. Covers the
+	 * actors directly and broadcasts OnStartReplicatingWorldForNetDriver for everything else.
+	 */
 	ENGINE_API static void StartReplicatingActorsInWorldForNetDriver(UWorld* World, UNetDriver* NetDriver);
+
+	/**
+	 * Delegate called from StartReplicatingWorldForNetDriver
+	 * Useful for systems that need to start replication of their root objects when a NetDriver is created while the world is already started
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStartReplicatingWorldForNetDriver, UWorld* /*World*/, UNetDriver* /*NetDriver*/);
+	static ENGINE_API FOnStartReplicatingWorldForNetDriver OnStartReplicatingWorldForNetDriver;
 
 	/** Notify the ReplicationSystem of a dormancy change. */
 	ENGINE_API static void NotifyActorDormancyChange(UReplicationSystem* ReplicationSystem, AActor* Actor, ENetDormancy OldDormancyState);

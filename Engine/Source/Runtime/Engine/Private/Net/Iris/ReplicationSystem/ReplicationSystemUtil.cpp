@@ -64,6 +64,8 @@ namespace UE::Net::Private
 namespace UE::Net
 {
 
+FReplicationSystemUtil::FOnStartReplicatingWorldForNetDriver FReplicationSystemUtil::OnStartReplicatingWorldForNetDriver;
+
 void FReplicationSystemUtil::ForEachBridge(const UWorld* World, TFunctionRef<void(UEngineReplicationBridge*)> Function, EType Type)
 {
 	using namespace UE::Net::Private;
@@ -666,6 +668,9 @@ void FReplicationSystemUtil::StartReplicatingActorsInWorldForNetDriver(UWorld* W
 				StartReplicatingActor(Actor);
 			}
 		}
+
+		// Broadcast after the actors were started
+		OnStartReplicatingWorldForNetDriver.Broadcast(World, NetDriver);
 	}
 }
 
