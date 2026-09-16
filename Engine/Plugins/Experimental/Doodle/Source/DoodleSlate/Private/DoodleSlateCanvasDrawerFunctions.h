@@ -11,8 +11,9 @@
 class FBatchedElements;
 class FRDGBuilder;
 class FRDGTexture;
-class FRenderTarget;
+class FSceneView;
 enum ESimpleElementBlendMode : int;
+struct FMeshPassProcessorRenderState;
 
 namespace UE::Doodle
 {
@@ -26,14 +27,34 @@ uint16 GetMSAASampleCount();
 /** Determines whether wireframes should be drawn by the drawers instead. */
 bool IsDebugWireframeEnabled();
 
-/** Allocates a render target on the graph that points an FCanvas at the given RDG texture. */
-FRenderTarget* CreateCanvasRenderTarget(FRDGBuilder& InGraphBuilder, FRDGTexture* InTexture, FIntRect InRect);
+/** Gets the display gamma of the engine. */
+float GetDisplayGamma();
 
 /** Creates the multisampled scene color a drawer renders into, cleared to transparent. */
-FRDGTextureMSAA CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount);
+FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount);
 
-/** Resolves the multisampled scene color and composites it over the given output texture. */
-void AddMSAACompositePasses_RenderThread(FRDGBuilder& InGraphBuilder, const FRDGTextureMSAA& InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams);
+/** Allocates the proxy view FBatchedElements draws with */
+FSceneView* CreateProxySceneView(FRDGBuilder& InGraphBuilder, const FSlateSceneDrawParams& InDrawParams);
+
+/** Creates the depth stencil a multisampled pass binds, or null when MSAA Sample Count <= 1 */
+FRDGTexture* CreateMSAACoverageStencil(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InMSAASampleCount);
+
+/** Adds a raster pass drawing the given batched elements into the target, binding the given depth stencil if any. */
+void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
+	, FRDGEventName&& InPassName
+	, FBatchedElements* InBatchedElements
+	, FRDGTexture* InTargetTexture
+	, FRDGTexture* InStencilTexture
+	, const FMeshPassProcessorRenderState& InRenderState
+	, const FSceneView* InView
+	, const FSlateSceneDrawParams& InDrawParams
+	, float InGamma);
+
+/** Resolves the multisampled scene color in a pixel shader and composites it over the given output texture, in a single pass. */
+void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams);
+
+/** Resolves a multisampled single channel mask in a pixel shader, returning the single sampled texture to read it from. */
+FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskMSAA, const FSlateSceneDrawParams& InDrawParams);
 
 /**
  * Gets how many primitives starting at the given one fit in a single batch.

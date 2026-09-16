@@ -2,7 +2,6 @@
 
 #include "DoodleSlateCanvasDrawer.h"
 #include "BatchedElements.h"
-#include "CanvasTypes.h"
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DoodleLog.h"
@@ -12,14 +11,15 @@
 #include "Geometry/DoodleGeoScene.h"
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
+#include "MeshPassProcessor.h"
 #include "Misc/EnumerateRange.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "SceneView.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
 #include "TextureResource.h"
-#include "UnrealClient.h"
 
 namespace UE::Doodle
 {
@@ -61,59 +61,78 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 	}
 
 	const uint16 MSAASampleCount = GetMSAASampleCount();
-	const bool bDebugWireframe   = IsDebugWireframeEnabled();
-
+	const bool bDebugWireframe = IsDebugWireframeEnabled();
 	const bool bUseMSAA = MSAASampleCount > 1 && !bDebugWireframe && RHISupportsMSAA(GMaxRHIShaderPlatform);
 
-	FRDGTextureMSAA SceneColorMSAA;
 	FRDGTexture* SceneColorTexture = InInputs.OutputTexture;
 	if (bUseMSAA)
 	{
-		SceneColorMSAA = CreateSceneColorMSAA(InGraphBuilder, InInputs.OutputTexture, MSAASampleCount);
-		SceneColorTexture = SceneColorMSAA.Target;
+		SceneColorTexture = CreateSceneColorMSAA(InGraphBuilder, InInputs.OutputTexture, MSAASampleCount);
 	}
-
-	FRenderTarget* const RenderTarget = CreateCanvasRenderTarget(InGraphBuilder, SceneColorTexture, DrawParams.CanvasRect);
-
-	FCanvas* const Canvas = InGraphBuilder.AllocObject<FCanvas>(RenderTarget, /*HitProxyConsumer*/nullptr, FGameTime(), GMaxRHIShaderPlatform, /*DPIScale*/DrawParams.DPIScale);
-
-	Canvas->SetRenderTargetRect(DrawParams.CanvasRect);
-	Canvas->SetRenderTargetScissorRect(DrawParams.ClippingRect);
 
 	{
 		TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 		const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
 
+		// Nothing tests this, but Metal hangs drawing into a multisampled target with none bound. See UE-217933
+		FRDGTexture* const CoverageStencil = CreateMSAACoverageStencil(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1);
+		const FSceneView* const ProxyView = CreateProxySceneView(InGraphBuilder, DrawParams);
+
+		FMeshPassProcessorRenderState RenderState;
+		RenderState.SetDepthStencilState(TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI());
+
+		const float Gamma = 1.f / GetDisplayGamma();
+
 		if (bDebugWireframe)
 		{
-			AddPrimitivesWireframe_RenderThread(Canvas->GetBatchedElements(FCanvas::ET_Line), GeometrySceneRef, DrawParams);
-			Canvas->Flush_RenderThread(InGraphBuilder, true);
+			FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
+			AddPrimitivesWireframe_RenderThread(BatchedElements, GeometrySceneRef, DrawParams);
+
+			AddBatchedElementsPass_RenderThread(InGraphBuilder
+				, RDG_EVENT_NAME("DoodleSceneWireframe")
+				, BatchedElements
+				, SceneColorTexture
+				, CoverageStencil
+				, RenderState
+				, ProxyView
+				, DrawParams
+				, Gamma);
 		}
 		else
 		{
-			// A batch can address a limited number vertices, so the scene is drawn as runs of primitives that fit one batch.
-			// Flushing between runs restarts the batch vertex indices, which is what keeps the draw order.
 			const ESimpleElementBlendMode BlendMode = bUseMSAA ? SE_BLEND_AlphaBlend : SE_BLEND_Translucent;
 			const int32 PrimitiveCount = GeometrySceneRef.PrimitiveVertexStarts.Num();
 
+			// A batch can address a limited number vertices, so the scene is drawn as runs of primitives that fit one batch.
+			// A run gets its own batch and its own pass, which restarts the batch vertex indices, and is what keeps the draw order.
 			for (int32 FirstPrimitive = 0; FirstPrimitive < PrimitiveCount;)
 			{
 				const int32 BatchPrimitiveCount = GetBatchPrimitiveCount(GeometrySceneRef, FirstPrimitive, bWarnedLargePrimitive);
 
-				AddPrimitives_RenderThread(Canvas->GetBatchedElements(FCanvas::ET_Triangle), GeometrySceneRef, DrawParams, BlendMode, FirstPrimitive, BatchPrimitiveCount);
-				Canvas->Flush_RenderThread(InGraphBuilder, true);
+				FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
+				AddPrimitives_RenderThread(BatchedElements, GeometrySceneRef, DrawParams, BlendMode, FirstPrimitive, BatchPrimitiveCount);
+
+				AddBatchedElementsPass_RenderThread(InGraphBuilder
+					, RDG_EVENT_NAME("DoodleScene")
+					, BatchedElements
+					, SceneColorTexture
+					, CoverageStencil
+					, RenderState
+					, ProxyView
+					, DrawParams
+					, Gamma);
 
 				FirstPrimitive += BatchPrimitiveCount;
 			}
 		}
 	}
 
-	AddSelectionOutlinePass_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1);
-
 	if (bUseMSAA)
 	{
-		AddMSAACompositePasses_RenderThread(InGraphBuilder, SceneColorMSAA, InInputs.OutputTexture, DrawParams);
+		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, InInputs.OutputTexture, DrawParams);
 	}
+
+	AddSelectionOutlinePass_RenderThread(InGraphBuilder, InInputs.OutputTexture, bUseMSAA ? MSAASampleCount : 1);
 }
 
 void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount)
@@ -132,46 +151,47 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 		, /*NumMips*/1
 		, InMSAASampleCount);
 
-	const FRDGTextureMSAA SelectionMaskMSAA = InMSAASampleCount > 1
-		? CreateTextureMSAA(InGraphBuilder, MaskDesc, TEXT("DoodleSelectionMaskMS"), TEXT("DoodleSelectionMaskResolve"), TexCreate_None)
-		: FRDGTextureMSAA(InGraphBuilder.CreateTexture(MaskDesc, TEXT("DoodleSelectionMask")));
-
-	AddClearRenderTargetPass(InGraphBuilder, SelectionMaskMSAA.Target);
-
-	FRenderTarget* const RenderTarget = CreateCanvasRenderTarget(InGraphBuilder, SelectionMaskMSAA.Target, DrawParams.CanvasRect);
-
-	FCanvas* const Canvas = InGraphBuilder.AllocObject<FCanvas>(RenderTarget, /*HitProxyConsumer*/nullptr, FGameTime(), GMaxRHIShaderPlatform, /*DPIScale*/DrawParams.DPIScale);
-	Canvas->SetRenderTargetRect(DrawParams.CanvasRect);
-	Canvas->SetRenderTargetScissorRect(DrawParams.ClippingRect);
+	FRDGTexture* const SelectionMaskMSAA = InGraphBuilder.CreateTexture(MaskDesc, InMSAASampleCount > 1 ? TEXT("DoodleSelectionMaskMS") : TEXT("DoodleSelectionMask"));
+	AddClearRenderTargetPass(InGraphBuilder, SelectionMaskMSAA);
 
 	{
 		TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 		const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
+
+		// Nothing tests this, but Metal hangs drawing into a multisampled target with none bound. See UE-217933
+		FRDGTexture* const CoverageStencil = CreateMSAACoverageStencil(InGraphBuilder, SelectionMaskMSAA, InMSAASampleCount);
+		const FSceneView* const ProxyView = CreateProxySceneView(InGraphBuilder, DrawParams);
+
+		FMeshPassProcessorRenderState RenderState;
+		RenderState.SetDepthStencilState(TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI());
+
+		constexpr float Gamma = 1.f;
 
 		// Drawn as runs that each fit one batch, in the same way the scene is
 		for (int32 FirstSelected = 0; FirstSelected < SelectedPrimitives.Num();)
 		{
 			const int32 BatchSelectedCount = GetBatchSelectedCount(GeometrySceneRef, SelectedPrimitives, FirstSelected, bWarnedLargePrimitive);
 
-			AddSelectedPrimitives_RenderThread(Canvas->GetBatchedElements(FCanvas::ET_Triangle), GeometrySceneRef, DrawParams, SelectedPrimitives, FirstSelected, BatchSelectedCount);
-			Canvas->Flush_RenderThread(InGraphBuilder, true);
+			FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
+			AddSelectedPrimitives_RenderThread(BatchedElements, GeometrySceneRef, DrawParams, SelectedPrimitives, FirstSelected, BatchSelectedCount);
+
+			AddBatchedElementsPass_RenderThread(InGraphBuilder
+				, RDG_EVENT_NAME("DoodleSelectionMask")
+				, BatchedElements
+				, SelectionMaskMSAA
+				, CoverageStencil
+				, RenderState
+				, ProxyView
+				, DrawParams
+				, Gamma);
 
 			FirstSelected += BatchSelectedCount;
 		}
 	}
 
-	// Resolve MSAA pass (only if the textures are actually different)
-	if (SelectionMaskMSAA.IsSeparate())
-	{
-		FRenderTargetParameters* const ResolveParams = InGraphBuilder.AllocParameters<FRenderTargetParameters>();
-		ResolveParams->RenderTargets[0] = FRenderTargetBinding(SelectionMaskMSAA.Target, SelectionMaskMSAA.Resolve, ERenderTargetLoadAction::ELoad);
-		ResolveParams->RenderTargets.ResolveRect = FResolveRect(DrawParams.ClippingRect);
-
-		InGraphBuilder.AddPass(RDG_EVENT_NAME("DoodleSelectionMaskMSAAResolve"), ResolveParams, ERDGPassFlags::Raster,
-			[](FRDGAsyncTask, FRHICommandList&)
-			{
-			});
-	}
+	FRDGTexture* const SelectionMask = InMSAASampleCount > 1
+		? AddMSAAMaskResolvePass_RenderThread(InGraphBuilder, SelectionMaskMSAA, DrawParams)
+		: SelectionMaskMSAA;
 
 	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
@@ -179,12 +199,12 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 	const TShaderMapRef<Private::FDoodleOutlinePS> PixelShader(GlobalShaderMap);
 
 	Private::FDoodleOutlinePS::FParameters* const Parameters = InGraphBuilder.AllocParameters<Private::FDoodleOutlinePS::FParameters>();
-	Parameters->MaskTexture      = SelectionMaskMSAA.Resolve;
+	Parameters->MaskTexture      = SelectionMask;
 	Parameters->MaskSampler      = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	Parameters->TexelSize        = FVector2f::UnitVector / FVector2f(Extent);
 	Parameters->OutlineColor     = DrawParams.SelectionOutlineColor;
 	Parameters->OutlineThickness = DrawParams.SelectionOutlineThickness;
-	Parameters->DisplayGamma     = RenderTarget->GetDisplayGamma();
+	Parameters->DisplayGamma     = GetDisplayGamma();
 	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
 
 	FRHIBlendState* const PremultipliedAlpha = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();

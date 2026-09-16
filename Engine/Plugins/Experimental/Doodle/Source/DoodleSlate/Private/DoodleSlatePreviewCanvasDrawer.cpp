@@ -2,7 +2,6 @@
 
 #include "DoodleSlatePreviewCanvasDrawer.h"
 #include "BatchedElements.h"
-#include "CanvasTypes.h"
 #include "DoodleSlateCanvasDrawerFunctions.h"
 #include "Geometry/DoodleGeoScene.h"
 #include "MeshPassProcessor.h"
@@ -10,7 +9,6 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
-#include "UnrealClient.h"
 
 namespace UE::Doodle
 {
@@ -27,44 +25,50 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 
 	const bool bUseMSAA = MSAASampleCount > 1 && !bDebugWireframe && RHISupportsMSAA(GMaxRHIShaderPlatform);
 
-	FRDGTextureMSAA SceneColorMSAA;
 	FRDGTexture* SceneColorTexture = InInputs.OutputTexture;
 	if (bUseMSAA)
 	{
-		SceneColorMSAA = CreateSceneColorMSAA(InGraphBuilder, InInputs.OutputTexture, MSAASampleCount);
-		SceneColorTexture = SceneColorMSAA.Target;
+		SceneColorTexture = CreateSceneColorMSAA(InGraphBuilder, InInputs.OutputTexture, MSAASampleCount);
 	}
 
-	FRenderTarget& RenderTarget = *CreateCanvasRenderTarget(InGraphBuilder, SceneColorTexture, DrawParams.CanvasRect);
 	if (bDebugWireframe)
 	{
-		AddWireframePass_RenderThread(InGraphBuilder, RenderTarget);
+		AddWireframePass_RenderThread(InGraphBuilder, SceneColorTexture);
 	}
 	else
 	{
-		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, RenderTarget, bUseMSAA ? MSAASampleCount : 1, bUseMSAA ? SE_BLEND_AlphaBlend : SE_BLEND_Translucent);
+		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, bUseMSAA ? SE_BLEND_AlphaBlend : SE_BLEND_Translucent);
 	}
 
 	if (bUseMSAA)
 	{
-		AddMSAACompositePasses_RenderThread(InGraphBuilder, SceneColorMSAA, InInputs.OutputTexture, DrawParams);
+		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, InInputs.OutputTexture, DrawParams);
 	}
 }
 
-void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGraphBuilder, FRenderTarget& InRenderTarget)
+void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture)
 {
 	TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
 
-	FCanvas* const Canvas = InGraphBuilder.AllocObject<FCanvas>(&InRenderTarget, /*HitProxyConsumer*/nullptr, FGameTime(), GMaxRHIShaderPlatform, /*DPIScale*/DrawParams.DPIScale);
-	Canvas->SetRenderTargetRect(DrawParams.CanvasRect);
-	Canvas->SetRenderTargetScissorRect(DrawParams.ClippingRect);
+	FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
+	AddPrimitivesWireframe_RenderThread(BatchedElements, GeometrySceneRef, DrawParams);
 
-	AddPrimitivesWireframe_RenderThread(Canvas->GetBatchedElements(FCanvas::ET_Line), GeometrySceneRef, DrawParams);
-	Canvas->Flush_RenderThread(InGraphBuilder, true);
+	FMeshPassProcessorRenderState RenderState;
+	RenderState.SetDepthStencilState(TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI());
+
+	AddBatchedElementsPass_RenderThread(InGraphBuilder
+		, RDG_EVENT_NAME("DoodlePreviewWireframe")
+		, BatchedElements
+		, InSceneColorTexture
+		, /*StencilTexture*/nullptr
+		, RenderState
+		, CreateProxySceneView(InGraphBuilder, DrawParams)
+		, DrawParams
+		, 1.f / GetDisplayGamma());
 }
 
-void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, const FRenderTarget& InRenderTarget, uint16 InMSAASampleCount, ESimpleElementBlendMode InBlendMode)
+void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, ESimpleElementBlendMode InBlendMode)
 {
 	TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
@@ -85,10 +89,7 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 
 	FRDGTexture* const StencilTexture = InGraphBuilder.CreateTexture(StencilDesc, TEXT("DoodlePreviewStencil"));
 
-	const FIntRect CanvasRect = DrawParams.CanvasRect;
-	const FIntRect ProxyViewRect(0, 0, CanvasRect.Width(), CanvasRect.Height());
-	const FMatrix ViewProjection = FScaleMatrix(DrawParams.DPIScale) * FCanvas::CalcBaseTransform2D(CanvasRect.Width(), CanvasRect.Height());
-	const FSceneView* const ProxyView = InGraphBuilder.AllocObject<FSceneView>(FBatchedElements::CreateProxySceneView(ViewProjection, ProxyViewRect, GMaxRHIShaderPlatform));
+	const FSceneView* const ProxyView = CreateProxySceneView(InGraphBuilder, DrawParams);
 
 	// Stencil set to NotEqual so that only the first one passes.
 	FRHIDepthStencilState* const ClaimOnceState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always
@@ -104,7 +105,7 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 	ClaimOnceRenderState.SetDepthStencilState(ClaimOnceState);
 	ClaimOnceRenderState.SetStencilRef(ClaimOnceValue);
 
-	const float Gamma = 1.f / InRenderTarget.GetDisplayGamma();
+	const float Gamma = 1.f / GetDisplayGamma();
 
 	// One primitive per pass, each clearing the claims the last one left.
 	// Passes are not shared, as that would union primitives into each other instead of letting them blend.
@@ -115,20 +116,15 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 		FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
 		AddPrimitives_RenderThread(BatchedElements, GeometrySceneRef, DrawParams, InBlendMode, PrimitiveIndex, /*PrimitiveCount*/1);
 
-		FRenderTargetParameters* const PassParams = InGraphBuilder.AllocParameters<FRenderTargetParameters>();
-		PassParams->RenderTargets[0] = FRenderTargetBinding(InSceneColorTexture, ERenderTargetLoadAction::ELoad);
-		PassParams->RenderTargets.DepthStencil = FDepthStencilBinding(StencilTexture
-			, ERenderTargetLoadAction::ENoAction
-			, ERenderTargetLoadAction::EClear
-			, FExclusiveDepthStencil::DepthNop_StencilWrite);
-
-		InGraphBuilder.AddPass(RDG_EVENT_NAME("DoodlePreview"), PassParams, ERDGPassFlags::Raster,
-			[BatchedElements, ProxyView, ClaimOnceRenderState, CanvasRect, ClippingRect=DrawParams.ClippingRect, Gamma](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				RHICmdList.SetViewport(static_cast<float>(CanvasRect.Min.X), static_cast<float>(CanvasRect.Min.Y), 0.f, static_cast<float>(CanvasRect.Max.X), static_cast<float>(CanvasRect.Max.Y), 1.f);
-				RHICmdList.SetScissorRect(true, ClippingRect.Min.X, ClippingRect.Min.Y, ClippingRect.Max.X, ClippingRect.Max.Y);
-				BatchedElements->Draw(RHICmdList, ClaimOnceRenderState, *ProxyView, /*bHitTesting*/false, Gamma);
-			});
+		AddBatchedElementsPass_RenderThread(InGraphBuilder
+			, RDG_EVENT_NAME("DoodlePreview")
+			, BatchedElements
+			, InSceneColorTexture
+			, StencilTexture
+			, ClaimOnceRenderState
+			, ProxyView
+			, DrawParams
+			, Gamma);
 	}
 }
 

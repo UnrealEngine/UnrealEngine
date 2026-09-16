@@ -2,19 +2,24 @@
 
 #include "DoodleSlateCanvasDrawerFunctions.h"
 #include "BatchedElements.h"
+#include "CanvasTypes.h"
+#include "CommonRenderResources.h"
 #include "DoodleLog.h"
 #include "DoodleSlateSceneDrawParams.h"
+#include "DynamicRHI.h"
 #include "Geometry/DoodleGeoScene.h"
-#include "CommonRenderResources.h"
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/Vector2D.h"
+#include "MeshPassProcessor.h"
 #include "Misc/Zip.h"
 #include "RHIGlobals.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
+#include "SceneView.h"
 #include "ScreenPass.h"
+#include "ShaderParameterStruct.h"
 #include "TextureResource.h"
 #include "UnrealClient.h"
 
@@ -32,34 +37,42 @@ FAutoConsoleVariableRef CVarSlateElementsDrawWireframe(TEXT("Doodle.Slate.DebugW
 	, ECVF_RenderThreadSafe);
 
 int32 SlateElementsMSAAQuality = 2;
-FAutoConsoleVariableRef CVarSlateElementsMSAASampleCount(TEXT("Doodle.Slate.MSAASampleCount")
+FAutoConsoleVariableRef CVarSlateElementsMSAAQuality(TEXT("Doodle.Slate.MSAA.Quality")
 	, SlateElementsMSAAQuality
 	, TEXT("MSAA sample quality for Doodle Slate Elements. Values can be in the range [0, 3] where 0 disables MSAA and 3 is the highest quality MSAA.")
 	, ECVF_RenderThreadSafe);
 
-/** Minimal FRenderTarget that points an FCanvas at the RDG output texture for the current draw pass. */
-class FSlateElementsCanvasRenderTarget : public FRenderTarget
+class FDoodleMSAAResolveColorPS : public FGlobalShader
 {
 public:
-	explicit FSlateElementsCanvasRenderTarget(FRDGTexture* InTexture, FIntRect InRect)
-		: RDGTexture(InTexture)
-		, SizeXY(InRect.Size())
-	{
-	}
+	DECLARE_GLOBAL_SHADER(FDoodleMSAAResolveColorPS);
+	SHADER_USE_PARAMETER_STRUCT(FDoodleMSAAResolveColorPS, FGlobalShader);
 
-	FIntPoint GetSizeXY() const override
-	{
-		return SizeXY;
-	}
-	FRDGTexture* GetRenderTargetTexture(FRDGBuilder&) const override
-	{
-		return RDGTexture;
-	}
+	class FSampleCount : SHADER_PERMUTATION_SPARSE_INT("DOODLE_MSAA_SAMPLE_COUNT", 2, 4, 8);
+	using FPermutationDomain = TShaderPermutationDomain<FSampleCount>;
 
-private:
-	FRDGTexture* RDGTexture = nullptr;
-	FIntPoint SizeXY;
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float4>, ColorTextureMS)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
 };
+IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveColorPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "ResolveColorPS", SF_Pixel);
+
+class FDoodleMSAAResolveMaskPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDoodleMSAAResolveMaskPS);
+	SHADER_USE_PARAMETER_STRUCT(FDoodleMSAAResolveMaskPS, FGlobalShader);
+
+	class FSampleCount : SHADER_PERMUTATION_SPARSE_INT("DOODLE_MSAA_SAMPLE_COUNT", 2, 4, 8);
+	using FPermutationDomain = TShaderPermutationDomain<FSampleCount>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float>, MaskTextureMS)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveMaskPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "ResolveMaskPS", SF_Pixel);
 
 FVector4f MakeVertexPosition(FVector2f InVertex, const FSlateSceneDrawParams& InDrawParams)
 {
@@ -129,7 +142,9 @@ bool IsValidPrimitiveIndex(const FGeometryScene& InGeometryScene, int32 InPrimit
 
 uint16 GetMSAASampleCount()
 {
-	return 1 << FMath::Clamp(Private::SlateElementsMSAAQuality, 0, 3);
+	const uint16 RequestedSampleCount = 1 << FMath::Clamp(Private::SlateElementsMSAAQuality, 0, 3);
+	const uint16 PlatformMaxSampleCount = GDynamicRHI ? FMath::Max(GDynamicRHI->RHIGetPlatformTextureMaxSampleCount(), (uint16)1) : 1;
+	return FMath::Min(RequestedSampleCount, PlatformMaxSampleCount);
 }
 
 bool IsDebugWireframeEnabled()
@@ -137,12 +152,21 @@ bool IsDebugWireframeEnabled()
 	return Private::bSlateElementsDebugWireframe;
 }
 
-FRenderTarget* CreateCanvasRenderTarget(FRDGBuilder& InGraphBuilder, FRDGTexture* InTexture, FIntRect InRect)
+float GetDisplayGamma()
 {
-	return InGraphBuilder.AllocObject<Private::FSlateElementsCanvasRenderTarget>(InTexture, InRect);
+	class : public FRenderTarget
+	{
+	public:
+		FIntPoint GetSizeXY() const override
+		{
+			return FIntPoint::ZeroValue;
+		}
+	} RenderTarget;
+
+	return RenderTarget.GetDisplayGamma();
 }
 
-FRDGTextureMSAA CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount)
+FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount)
 {
 	const FRDGTextureDesc TextureMSAADesc = FRDGTextureDesc::Create2D(InOutputTexture->Desc.Extent
 		, PF_FloatRGBA
@@ -151,44 +175,89 @@ FRDGTextureMSAA CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* I
 		, /*NumMips*/1
 		, InMSAASampleCount);
 
-	const FRDGTextureMSAA SceneColorMSAA = CreateTextureMSAA(InGraphBuilder, TextureMSAADesc, TEXT("DoodleColorMS"), TEXT("DoodleColorResolve"), TexCreate_None);
+	FRDGTexture* const SceneColorMSAA = InGraphBuilder.CreateTexture(TextureMSAADesc, TEXT("DoodleColorMS"));
 
 	FRDGTextureClearInfo ClearInfo;
 	ClearInfo.ClearColor = FLinearColor::Transparent;
-	AddClearRenderTargetPass(InGraphBuilder, SceneColorMSAA.Target, ClearInfo);
+	AddClearRenderTargetPass(InGraphBuilder, SceneColorMSAA, ClearInfo);
 
 	return SceneColorMSAA;
 }
 
-void AddMSAACompositePasses_RenderThread(FRDGBuilder& InGraphBuilder, const FRDGTextureMSAA& InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams)
+FSceneView* CreateProxySceneView(FRDGBuilder& InGraphBuilder, const FSlateSceneDrawParams& InDrawParams)
 {
-	// Resolve MSAA pass (only if the textures are actually different)
-	if (InSceneColorMSAA.IsSeparate())
-	{
-		FRenderTargetParameters* const ResolveParams = InGraphBuilder.AllocParameters<FRenderTargetParameters>();
-		ResolveParams->RenderTargets[0] = FRenderTargetBinding(InSceneColorMSAA.Target, InSceneColorMSAA.Resolve, ERenderTargetLoadAction::ELoad);
-		ResolveParams->RenderTargets.ResolveRect = FResolveRect(InDrawParams.ClippingRect);
+	const FIntRect CanvasRect = InDrawParams.CanvasRect;
+	const FIntRect ProxyViewRect(0, 0, CanvasRect.Width(), CanvasRect.Height());
+	const FMatrix ViewProjection = FScaleMatrix(InDrawParams.DPIScale) * FCanvas::CalcBaseTransform2D(CanvasRect.Width(), CanvasRect.Height());
+	return InGraphBuilder.AllocObject<FSceneView>(FBatchedElements::CreateProxySceneView(ViewProjection, ProxyViewRect, GMaxRHIShaderPlatform));
+}
 
-		InGraphBuilder.AddPass(RDG_EVENT_NAME("DoodleMSAAResolve"), ResolveParams, ERDGPassFlags::Raster,
-			[](FRDGAsyncTask, FRHICommandList&)
-			{
-			});
+FRDGTexture* CreateMSAACoverageStencil(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InMSAASampleCount)
+{
+	if (InMSAASampleCount <= 1)
+	{
+		return nullptr;
 	}
 
-	FRHIBlendState* const PremultipliedAlpha = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+	const FRDGTextureDesc StencilDesc = FRDGTextureDesc::Create2D(InTargetTexture->Desc.Extent
+		, PF_DepthStencil
+		, FClearValueBinding::DepthZero
+		, TexCreate_DepthStencilTargetable
+		, /*NumMips*/1
+		, InMSAASampleCount);
+
+	return InGraphBuilder.CreateTexture(StencilDesc, TEXT("DoodleMSAACoverageStencil"));
+}
+
+void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
+	, FRDGEventName&& InPassName
+	, FBatchedElements* InBatchedElements
+	, FRDGTexture* InTargetTexture
+	, FRDGTexture* InStencilTexture
+	, const FMeshPassProcessorRenderState& InRenderState
+	, const FSceneView* InView
+	, const FSlateSceneDrawParams& InDrawParams
+	, float InGamma)
+{
+	FRenderTargetParameters* const PassParams = InGraphBuilder.AllocParameters<FRenderTargetParameters>();
+	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);
+
+	if (InStencilTexture)
+	{
+		PassParams->RenderTargets.DepthStencil = FDepthStencilBinding(InStencilTexture
+			, ERenderTargetLoadAction::ENoAction
+			, ERenderTargetLoadAction::EClear
+			, FExclusiveDepthStencil::DepthNop_StencilWrite);
+	}
+
+	InGraphBuilder.AddPass(MoveTemp(InPassName), PassParams, ERDGPassFlags::Raster,
+		[InBatchedElements, InView, InRenderState, CanvasRect = InDrawParams.CanvasRect, ClippingRect = InDrawParams.ClippingRect, InGamma](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.SetViewport(CanvasRect.Min.X, CanvasRect.Min.Y, 0.f, CanvasRect.Max.X, CanvasRect.Max.Y, 1.f);
+			RHICmdList.SetScissorRect(/*bEnable*/true, ClippingRect.Min.X, ClippingRect.Min.Y, ClippingRect.Max.X, ClippingRect.Max.Y);
+
+			InBatchedElements->Draw(RHICmdList, InRenderState, *InView, /*bHitTesting*/false, InGamma);
+		});
+}
+
+void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams)
+{
+	Private::FDoodleMSAAResolveColorPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<Private::FDoodleMSAAResolveColorPS::FSampleCount>(InSceneColorMSAA->Desc.NumSamples);
 
 	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 	TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
-	TShaderMapRef<FCopyRectPS> PixelShader(GlobalShaderMap);
+	TShaderMapRef<Private::FDoodleMSAAResolveColorPS> PixelShader(GlobalShaderMap, PermutationVector);
 
-	FCopyRectPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-	Parameters->InputTexture = InSceneColorMSAA.Resolve;
-	Parameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
+	Private::FDoodleMSAAResolveColorPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<Private::FDoodleMSAAResolveColorPS::FParameters>();
+	Parameters->ColorTextureMS = InSceneColorMSAA;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
 
-	const FScreenPassTextureViewport InputViewport(InSceneColorMSAA.Resolve->Desc.Extent, InDrawParams.ClippingRect);
+	const FScreenPassTextureViewport InputViewport(InSceneColorMSAA->Desc.Extent, InDrawParams.ClippingRect);
 	const FScreenPassTextureViewport OutputViewport(InOutputTexture->Desc.Extent, InDrawParams.ClippingRect);
+
+	FRHIBlendState* const PremultipliedAlpha = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 
 	AddDrawScreenPass(InGraphBuilder
 		, RDG_EVENT_NAME("DoodleMSAAComposite")
@@ -199,6 +268,44 @@ void AddMSAACompositePasses_RenderThread(FRDGBuilder& InGraphBuilder, const FRDG
 		, PixelShader
 		, PremultipliedAlpha
 		, Parameters);
+}
+
+FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskMSAA, const FSlateSceneDrawParams& InDrawParams)
+{
+	const FRDGTextureDesc ResolveDesc = FRDGTextureDesc::Create2D(InMaskMSAA->Desc.Extent
+		, InMaskMSAA->Desc.Format
+		, FClearValueBinding::Black
+		, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+
+	FRDGTexture* const MaskResolve = InGraphBuilder.CreateTexture(ResolveDesc, TEXT("DoodleSelectionMaskResolve"));
+	AddClearRenderTargetPass(InGraphBuilder, MaskResolve);
+
+	Private::FDoodleMSAAResolveMaskPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<Private::FDoodleMSAAResolveMaskPS::FSampleCount>(InMaskMSAA->Desc.NumSamples);
+
+	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+	TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
+	TShaderMapRef<Private::FDoodleMSAAResolveMaskPS> PixelShader(GlobalShaderMap, PermutationVector);
+
+	Private::FDoodleMSAAResolveMaskPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<Private::FDoodleMSAAResolveMaskPS::FParameters>();
+	Parameters->MaskTextureMS = InMaskMSAA;
+	Parameters->RenderTargets[0] = FRenderTargetBinding(MaskResolve, ERenderTargetLoadAction::ELoad);
+
+	const FScreenPassTextureViewport InputViewport(InMaskMSAA->Desc.Extent, InDrawParams.ClippingRect);
+	const FScreenPassTextureViewport OutputViewport(ResolveDesc.Extent, InDrawParams.ClippingRect);
+
+	AddDrawScreenPass(InGraphBuilder
+		, RDG_EVENT_NAME("DoodleSelectionMaskMSAAResolve")
+		, FScreenPassViewInfo()
+		, OutputViewport
+		, InputViewport
+		, VertexShader
+		, PixelShader
+		, TStaticBlendState<>::GetRHI()
+		, Parameters);
+
+	return MaskResolve;
 }
 
 void WarnIfPrimitiveExceedsBatch(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex, bool& bInOutWarnedLargePrimitive)
