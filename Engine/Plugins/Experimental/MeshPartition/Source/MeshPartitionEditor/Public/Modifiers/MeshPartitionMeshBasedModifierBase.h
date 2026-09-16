@@ -121,6 +121,11 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
 
+	/**
+	 * Switches the source mode to DynamicMeshComponent and targets the given component, which must belong to this modifier's actor.
+	 * Passing null clears the target.
+	 * @return false if the component was rejected because it lives on another actor.
+	 */
 	UE_API virtual bool SetMeshComponent(UDynamicMeshComponent* DynamicMeshComponent);
 	UE_API virtual UDynamicMeshComponent* GetMeshComponent() const;
 
@@ -146,6 +151,10 @@ private:
 
 	UFUNCTION(BlueprintCallable, Category = "Mesh Partition Modifier", meta=(DisplayName="Set Static Mesh"))
 	UE_API void BP_SetStaticMesh(UStaticMesh* Mesh);
+
+	/** Switches the source mode to DynamicMeshComponent and targets the given component. The component must belong to the same actor as the modifier. Passing null clears this modifier. */
+	UFUNCTION(BlueprintCallable, Category = "Mesh Partition Modifier", meta=(DisplayName="Set Dynamic Mesh Component"))
+	UE_API void BP_SetDynamicMeshComponent(UDynamicMeshComponent* DynamicMeshComponent);
 
 	/**
 	* Level of detail of the mesh to use. Currently only supports non-auto-generated LODs. Negative one

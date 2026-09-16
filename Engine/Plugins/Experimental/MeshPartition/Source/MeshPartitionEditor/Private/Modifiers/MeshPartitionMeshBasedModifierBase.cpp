@@ -177,6 +177,12 @@ void UMeshBasedModifierBase::BP_SetStaticMesh(UStaticMesh* Mesh)
 	PostEditChangeProperty(ChangedEvent);
 }
 
+void UMeshBasedModifierBase::BP_SetDynamicMeshComponent(UDynamicMeshComponent* DynamicMeshComponent)
+{
+	Modify();
+	SetMeshComponent(DynamicMeshComponent);
+}
+
 void UMeshBasedModifierBase::OnDynamicMeshChanged(UDynamicMeshComponent*)
 {
 	UpdateMeshInstance();
@@ -229,6 +235,7 @@ void UMeshBasedModifierBase::UpdateMeshInstance()
 	{
 		OldDynamicMeshComponent->OnMeshChanged.RemoveAll(this);
 	}
+	UpdatingDynamicMeshComponent.Reset();
 
 	if (MeshSourceMode == MeshPartition::EModifierMeshSourceMode::DynamicMeshComponent)
 	{
@@ -259,16 +266,20 @@ void UMeshBasedModifierBase::UpdateMeshInstance()
 
 bool UMeshBasedModifierBase::SetMeshComponent(UDynamicMeshComponent* DynamicMeshComponent)
 {
-	if (!DynamicMeshComponent)
+	// Cross-actor references break under World Partition, where the other actor may not be loaded
+	if (DynamicMeshComponent && DynamicMeshComponent->GetOwner() != GetOwner())
 	{
+		UE_LOGF(LogMegaMeshEditor, Error, "SetMeshComponent: the dynamic mesh component must belong to the same actor as the modifier");
 		return false;
 	}
+
 	MeshSourceMode = MeshPartition::EModifierMeshSourceMode::DynamicMeshComponent;
 
 	FComponentReference ComponentReference;
-	AActor* ComponentOwner = DynamicMeshComponent->GetOwner();
-	ComponentReference.OtherActor = GetOwner() == ComponentOwner ? nullptr : ComponentOwner;
-	ComponentReference.PathToComponent = DynamicMeshComponent->GetPathName(ComponentOwner);
+	if (DynamicMeshComponent)
+	{
+		ComponentReference.PathToComponent = DynamicMeshComponent->GetPathName(GetOwner());
+	}
 	MeshComponent = ComponentReference;
 	UpdateMeshInstance();
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
