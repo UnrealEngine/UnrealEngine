@@ -58,20 +58,30 @@ namespace UE::MassEngine::Light::Private
 		return UE::MassEngine::Light::TryGetLightComponentType(LightFragment.LightType, LightComponentType) && LightComponentType == Helper.GetLightType();
 	}
 
+	// Releases the live proxy through the batch, or asserts there is none in a world without a scene.
+	void ReleaseSceneProxy(FMassLightRenderStateFragment& RenderStateFragment, FMassDestroyRenderStateContext* DestroyContext)
+	{
+		if (DestroyContext)
+		{
+			RenderStateFragment.ReleaseSceneProxy(*DestroyContext);
+		}
+		checkf(!RenderStateFragment.SceneProxy, TEXT("A light cannot hold a proxy in a world without a scene"));
+	}
+
 	// Drops the render state so the setup pass rebuilds it for the new light type, or parks a type it cannot present.
 	// UMassLightDestroyProxyProcessor clears the created tag when the fragment goes.
 	void DropRenderState(FMassExecutionContext& Context, const FMassEntityHandle Entity, FMassLightRenderStateFragment& RenderStateFragment
-		, FMassDestroyRenderStateContext& DestroyContext)
+		, FMassDestroyRenderStateContext* DestroyContext)
 	{
-		RenderStateFragment.ReleaseSceneProxy(DestroyContext);
+		ReleaseSceneProxy(RenderStateFragment, DestroyContext);
 		Context.Defer().PushCommand<FMassCommandRemoveFragments<FMassLightRenderStateFragment>>(Entity);
 	}
 
 	// Drops the live proxy and clears the created tag so the next create pass rebuilds from the refreshed desc.
 	void ScheduleRebuild(FMassExecutionContext& Context, const FMassEntityHandle Entity, FMassLightRenderStateFragment& RenderStateFragment
-		, FMassDestroyRenderStateContext& DestroyContext)
+		, FMassDestroyRenderStateContext* DestroyContext)
 	{
-		RenderStateFragment.ReleaseSceneProxy(DestroyContext);
+		ReleaseSceneProxy(RenderStateFragment, DestroyContext);
 		Context.Defer().RemoveTag<FMassLightSceneProxyCreatedTag>(Entity);
 	}
 }
@@ -242,22 +252,23 @@ void UMassLightUpdateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMa
 
 void UMassLightUpdateRenderStateProcessor::SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, FMassSignalNameLookup& EntitySignals)
 {
-	// A light entity without a scene never got a proxy, so there is nothing to update or remove.
+	// A light entity without a scene never got a proxy, but its helper still tracks the light type and its desc the authored values.
+	// The pass runs without a destroy batch so a type change still drops the stale helper and a refresh still lands in the desc.
 	FSceneInterface* Scene = UE::MassEngine::GetScene(EntityManager);
-	if (!Scene)
+	TOptional<FMassDestroyRenderStateContext> DestroyContext;
+	if (Scene)
 	{
-		return;
+		DestroyContext.Emplace(Scene);
 	}
 
 	// Everything this pass pushes to the scene goes in three batches: one removal per kind, one transform update and one colour update.
 	// UMassSignalProcessorBase calls SignalEntities once per signalled archetype, so the batches span the entities of one archetype, not the frame.
-	FMassDestroyRenderStateContext DestroyContext(Scene);
 	TArray<FLightSceneDesc> TransformUpdates;
 	TArray<FLightSceneColorDesc> ColorUpdates;
 
 	TArray<FName> SignalsForEntity;
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&EntitySignals, &SignalsForEntity, &DestroyContext, &TransformUpdates, &ColorUpdates](FMassExecutionContext& Context)
+		[&EntitySignals, &SignalsForEntity, DestroyContext = DestroyContext.GetPtrOrNull(), &TransformUpdates, &ColorUpdates](FMassExecutionContext& Context)
 		{
 			const TArrayView<FMassLightRenderStateFragment> RenderStateFragments = Context.GetMutableFragmentView<FMassLightRenderStateFragment>();
 			const TConstArrayView<FMassLightFragment> LightFragments = Context.GetFragmentView<FMassLightFragment>();
@@ -327,8 +338,15 @@ void UMassLightUpdateRenderStateProcessor::SignalEntities(FMassEntityManager& En
 			}
 		});
 
-	Scene->BatchUpdateLightTransforms(TransformUpdates);
-	Scene->BatchUpdateLightColors(ColorUpdates);
+	if (Scene)
+	{
+		Scene->BatchUpdateLightTransforms(TransformUpdates);
+		Scene->BatchUpdateLightColors(ColorUpdates);
+	}
+	else
+	{
+		checkf(TransformUpdates.IsEmpty() && ColorUpdates.IsEmpty(), TEXT("Only a live proxy queues an in-place update, and none exists without a scene"));
+	}
 }
 
 //----------------------------------------------------------------------//
