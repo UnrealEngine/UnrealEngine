@@ -3036,7 +3036,7 @@ class FAsyncNetworkPhysicsComponent : public Chaos::TSimCallbackObject<
 	friend UNetworkPhysicsComponent;
 
 public:
-	FAsyncNetworkPhysicsComponent();
+	ENGINE_API FAsyncNetworkPhysicsComponent();
 	~FAsyncNetworkPhysicsComponent() = default;
 
 	// Get reference to async output for current internal frame and initialize it if not already done
@@ -3154,6 +3154,13 @@ private:
 
 	// Uninitialize, unbind delegates etc.
 	void OnUninitialize_Internal();
+
+	// Automatically enqueues OnInitialize_Internal so any creator gets delegates bound.
+	virtual void OnPostInitialize_External() override;
+
+	// Automatically enqueues OnUninitialize_Internal so any caller of
+	// UnregisterAndFreeSimCallbackObject_External gets safe delegate cleanup.
+	virtual void OnPreShutdown_External() override;
 
 	virtual void OnPreSimulate_Internal() override;
 

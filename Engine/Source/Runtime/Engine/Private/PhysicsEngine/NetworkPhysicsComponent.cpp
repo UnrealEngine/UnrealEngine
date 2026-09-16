@@ -934,18 +934,6 @@ void UNetworkPhysicsComponent::InitializePhysicsReplication()
 						}
 					}
 				}
-
-				/** Run OnInitialize_Internal on the ISimCallbackObject first thing on the next physics thread frame */
-				FAsyncNetworkPhysicsComponent* AsyncNetworkPhysicsComponent = NetworkPhysicsComponent_Internal;
-				Solver->EnqueueCommandImmediate(
-					[AsyncNetworkPhysicsComponent]()
-					{
-						if (AsyncNetworkPhysicsComponent)
-						{
-							AsyncNetworkPhysicsComponent->OnInitialize_Internal();
-						}
-					}
-				);
 			}
 		}
 	}
@@ -976,20 +964,6 @@ void UNetworkPhysicsComponent::UninitializePhysicsReplication()
 			{
 				if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 				{
-					/* Run OnUninitialize_Internal on the ISimCallbackObject as a way to unregister input / state history, unsubscribe from delegates etc.
-					* After UnregisterAndFreeSimCallbackObject_External the ISimCallbackObject will not get any callbacks anymore, use this as the last safe place to use the cached FPhysicsObject for example */
-					FAsyncNetworkPhysicsComponent* AsyncNetworkPhysicsComponent = NetworkPhysicsComponent_Internal;
-					Solver->EnqueueCommandImmediate(
-						[AsyncNetworkPhysicsComponent]()
-						{
-							if (AsyncNetworkPhysicsComponent)
-							{
-								AsyncNetworkPhysicsComponent->OnUninitialize_Internal();
-							}
-						}
-					);
-
-					// Clear async component from Physics Thread and memory
 					Solver->UnregisterAndFreeSimCallbackObject_External(NetworkPhysicsComponent_Internal);
 				}
 			}
@@ -2358,6 +2332,11 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 
 void FAsyncNetworkPhysicsComponent::OnInitialize_Internal()
 {
+	if (DelegateOnPreProcessInputs_Internal.IsValid())
+	{
+		return;  // already initialized; safe to call multiple times
+	}
+
 	if (Chaos::FPhysicsSolverBase* BaseSolver = GetSolver())
 	{
 		if (BaseSolver->IsNetworkPhysicsPredictionEnabled())
@@ -2384,6 +2363,11 @@ void FAsyncNetworkPhysicsComponent::OnInitialize_Internal()
 
 void FAsyncNetworkPhysicsComponent::OnUninitialize_Internal()
 {
+	if (!DelegateOnPreProcessInputs_Internal.IsValid())
+	{
+		return;  // not initialized or already uninitialized; safe to call multiple times
+	}
+
 	if (Chaos::FPhysicsSolverBase* BaseSolver = GetSolver())
 	{
 		// Unregister for Pre- and Post- ProcessInputs_Internal callbacks
@@ -2416,6 +2400,35 @@ void FAsyncNetworkPhysicsComponent::OnUninitialize_Internal()
 	}
 
 	UnregisterDataHistoryFromRewindData();
+}
+
+void FAsyncNetworkPhysicsComponent::OnPostInitialize_External()
+{
+	// Enqueue OnInitialize_Internal so worker-thread delegates are bound.
+	// Called automatically by CreateAndRegisterSimCallbackObject_External for all code paths.
+	if (Chaos::FPhysicsSolverBase* BaseSolver = GetSolver())
+	{
+		FAsyncNetworkPhysicsComponent* Self = this;
+		BaseSolver->EnqueueCommandImmediate([Self]()
+		{
+			Self->OnInitialize_Internal();
+		});
+	}
+}
+
+void FAsyncNetworkPhysicsComponent::OnPreShutdown_External()
+{
+	// Enqueue OnUninitialize_Internal on the physics thread before the object is freed
+	// so multicast delegate bindings are safely removed. Called automatically from
+	// UnregisterAndFreeSimCallbackObject_External for any caller.
+	if (Chaos::FPhysicsSolverBase* BaseSolver = GetSolver())
+	{
+		FAsyncNetworkPhysicsComponent* Self = this;
+		BaseSolver->EnqueueCommandImmediate([Self]()
+		{
+			Self->OnUninitialize_Internal();
+		});
+	}
 }
 
 void FAsyncNetworkPhysicsComponent::OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle InPhysicsObject)
