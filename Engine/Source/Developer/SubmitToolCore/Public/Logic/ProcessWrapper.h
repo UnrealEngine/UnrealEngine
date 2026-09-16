@@ -18,7 +18,12 @@ DECLARE_DELEGATE_OneParam(FOnCompleted, const int32 /*Return code*/)
 class FProcessWrapper
 {
 public:
-	FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted = FOnCompleted(), const FOnOutputLine& InOnOutputLine = FOnOutputLine(), const FString& InWorkingDir = FString(), const bool bLaunchHidden = true, const bool bLaunchReallyHidden = true, const bool bLaunchDetached = false, bool InbOwnsProcessLifetime = true);
+	// InbUsePipes false leaves the child's stdin/stdout/stderr attached to wherever they would go on
+	// their own, so a console child prints to its own window. OnOutputLine then receives only this
+	// wrapper's own ProcessInfo/ProcessError lines, including the one naming a failed CreateProc, and
+	// none of the child's output. Use it for a process whose output this side will not be around to
+	// read, and keep the delegate bound to keep those messages.
+	FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted = FOnCompleted(), const FOnOutputLine& InOnOutputLine = FOnOutputLine(), const FString& InWorkingDir = FString(), const bool bLaunchHidden = true, const bool bLaunchReallyHidden = true, const bool bLaunchDetached = false, bool InbOwnsProcessLifetime = true, const bool InbUsePipes = true);
 	~FProcessWrapper();
 	bool Start(bool bWaitForExit = false);
 	void Stop();
@@ -48,6 +53,7 @@ private:
 	const bool bLaunchesReallyHidden;
 	const bool bLaunchDetached;
 	const bool bOwnsProcessLifetime;
+	const bool bUsePipes;
 
 	TUniquePtr<FProcHandle> ProcessHandle;
 	uint32 ProcessId = 0;

@@ -34,6 +34,10 @@ public:
 	const FString& GetLatestVersion(bool bForce = false);
 	const FString& GetDownloadedVersion() const { return LatestVersionDownloaded; }
 
+	// Why the last swap script did not install what it downloaded, empty if it did or if this instance
+	// was not started by one. Populated by CheckForNewVersion.
+	const FString& GetPreviousUpdateError() const { return PreviousUpdateError; }
+
 	void InstallLatestVersion(EUpdateMode InMode = EUpdateMode::RelaunchAfterUpdate);
 	void Cancel();
 
@@ -57,6 +61,9 @@ private:
 	void OnProcessDownloadRequestStream(void* InDataPtr, int64& InOutLength);
 	const FString GetReadableDownloadSize();
 
+	// Consumes the file the swap script leaves behind on failure, so the reason is reported once.
+	void LoadPreviousUpdateError();
+
 private:
 	const FHordeParameters& HordeParameters;
 	const FAutoUpdateParameters& AutoUpdateParameters;
@@ -71,6 +78,7 @@ private:
 	const FString DeployIdFilePath;
 	const FString LocalDownloadZip;
 	const FString LocalVersionFile;
+	const FString UpdateFailedFile;
 	const FString LocalAutoUpdateScript;
 
 	FString DeployId;
@@ -78,6 +86,7 @@ private:
 	FString RemoteVersion;
 
 	FString DownloadErrorMessage;
+	FString PreviousUpdateError;
 };
 
 Expose_TNameOf(FUpdateService);

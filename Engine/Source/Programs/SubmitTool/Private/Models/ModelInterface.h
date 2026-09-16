@@ -249,6 +249,7 @@ public:
 	void InstallLatestVersion() { UpdateService->InstallLatestVersion(); }
 	void CancelInstallLatestVersion() { UpdateService->Cancel(); }
 	const FString GetDownloadMessage() { return UpdateService->GetDownloadMessage(); }
+	FString GetPreviousUpdateError() const { return UpdateService->GetPreviousUpdateError(); }
 
 	const bool IsSwarmServiceValid() { return SwarmService.IsValid(); }
 	const bool HasSwarmReview()

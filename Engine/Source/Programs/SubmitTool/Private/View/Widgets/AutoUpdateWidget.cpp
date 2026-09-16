@@ -11,6 +11,7 @@
 
 #include "Models/SubmitToolUserPrefs.h"
 #include "Models/ModelInterface.h"
+#include "Styling/StyleColors.h"
 #include "View/SubmitToolStyle.h"
 
 #define LOCTEXT_NAMESPACE "AutoUpdateWidget"
@@ -45,6 +46,27 @@ void SAutoUpdateWidget::Construct(const FArguments& InArgs)
 				.TextStyle(FAppStyle::Get(), "BoldText")
 				.Text(FText::FromString(TEXT("New Submit tool version available")))
 				.Justification(ETextJustify::Center)
+			]
+		];
+
+	// PREVIOUS UPDATE FAILURE
+	Contents->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SBox)
+			.Padding(3, 3)
+			.MaxDesiredWidth(400)
+			.Visibility_Lambda([this]() { return ModelInterface->GetPreviousUpdateError().IsEmpty() ? EVisibility::Collapsed : EVisibility::All; })
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FStyleColors::Warning)
+				.AutoWrapText(true)
+				.Justification(ETextJustify::Center)
+				.Text_Lambda([this]()
+					{
+						return FText::Format(LOCTEXT("PreviousUpdateFailed", "The last update downloaded but did not install, so this is still the old version:\n{0}"),
+							FText::FromString(ModelInterface->GetPreviousUpdateError()));
+					})
 			]
 		];
 

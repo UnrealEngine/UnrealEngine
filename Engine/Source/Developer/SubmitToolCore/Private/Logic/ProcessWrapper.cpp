@@ -8,7 +8,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/StringFormatArg.h"
 
-FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted, const FOnOutputLine& InOnOutputLine, const FString& InWorkingDir, const bool InbLaunchHidden, const bool bLaunchReallyHidden, const bool InbLaunchDetached, bool InbOwnsProcessLifetime)
+FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted, const FOnOutputLine& InOnOutputLine, const FString& InWorkingDir, const bool InbLaunchHidden, const bool bLaunchReallyHidden, const bool InbLaunchDetached, bool InbOwnsProcessLifetime, const bool InbUsePipes)
 	: ProcessName(InProcessName)
 	, Path(InPath)
 	, Args(InArgs)
@@ -17,6 +17,7 @@ FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& In
 	, bLaunchesReallyHidden(bLaunchReallyHidden)
 	, bLaunchDetached(InbLaunchDetached)
 	, bOwnsProcessLifetime(InbOwnsProcessLifetime)
+	, bUsePipes(InbUsePipes)
 	, Pipes(MakeUnique<FProcessPipes>())
 	, OnCompleted(InOnCompleted)
 	, OnOutputLine(InOnOutputLine)
@@ -47,7 +48,7 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 	ExecutingTime = 0;
 	ProcessId = 0;
 
-	if (!Pipes->Create())
+	if (bUsePipes && !Pipes->Create())
 	{
 		OutputLine(FString::Format(TEXT("Error creating pipes in process {0}"), { *ProcessName }), EProcessOutputType::ProcessError);
 		ExitCode = 11;
@@ -68,9 +69,9 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 		&ProcessId,
 		0,
 		WorkingDir.Len() ? *WorkingDir : nullptr,
-		Pipes->GetStdOutForProcess(),
-		Pipes->GetStdInForProcess(),
-		Pipes->GetStdErrForProcess())
+		bUsePipes ? Pipes->GetStdOutForProcess() : nullptr,
+		bUsePipes ? Pipes->GetStdInForProcess() : nullptr,
+		bUsePipes ? Pipes->GetStdErrForProcess() : nullptr)
 	);
 
 	if (!ProcessHandle->IsValid())
@@ -160,7 +161,7 @@ void FProcessWrapper::Cleanup()
 
 void FProcessWrapper::ReadOutput(bool FlushOutput)
 {
-	if(!OnOutputLine.IsBound())
+	if(!bUsePipes || !OnOutputLine.IsBound())
 	{
 		return;
 	}

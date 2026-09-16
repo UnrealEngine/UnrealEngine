@@ -3,6 +3,7 @@
 #include "UpdateService.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
 #include "JsonObjectConverter.h"
@@ -39,6 +40,7 @@ FUpdateService::FUpdateService(const FHordeParameters& InHordeParameters, const 
 	DeployIdFilePath(FConfiguration::Substitute(TEXT("$(SubmitToolConfigDir)DeployId.ini"))),
 	LocalDownloadZip(FConfiguration::Substitute(TEXT("$(localappdata)/SubmitTool/Downloads/latestsubmittool.zip"))),
 	LocalVersionFile(FConfiguration::Substitute(TEXT("$(SubmitToolSavedDir)Version.txt"))),
+	UpdateFailedFile(FConfiguration::Substitute(TEXT("$(SubmitToolSavedDir)UpdateFailed.txt"))),
 	LocalAutoUpdateScript(FConfiguration::Substitute(FString::Printf(TEXT("$(localappdata)/SubmitTool/Scripts/%s"), UpdateScriptFileName)))
 {
 }
@@ -59,6 +61,8 @@ bool FUpdateService::CheckForNewVersion()
 		return false;
 	}
 
+	LoadPreviousUpdateError();
+
 	GetLocalVersion();
 	GetLatestVersion();
 
@@ -66,8 +70,12 @@ bool FUpdateService::CheckForNewVersion()
 
 	if (RemoteVersion.IsEmpty())
 	{
+		// Horde was not reachable, so the caller shows the main UI and the pane that reports
+		// PreviousUpdateError is never built. The file stays for a launch that can report it.
 		return false;
 	}
+
+	IFileManager::Get().Delete(*UpdateFailedFile, false, true, true);
 
 	return LocalVersion != RemoteVersion;
 }
@@ -107,6 +115,12 @@ uint32 FUpdateService::StartAutoUpdateScript(bool bInAllowRelaunch)
 	FString RootDir;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
 
+	// A trailing separator makes the quoted argument below end in \", which the receiving process
+	// reads as an escaped quote and then treats the following arguments as part of the value.
+	// NormalizeDirectoryName drops it, and turns the separators into forward slashes.
+	RootDir.TrimStartAndEndInline();
+	FPaths::NormalizeDirectoryName(RootDir);
+
 	// GetSubmitToolArgs reads the changelist service, which -update never creates, so only ask for the
 	// relaunch arguments when the script is going to use them.
 	const FString RelaunchArgs = bInAllowRelaunch ? TEXT("1 ") + GetSubmitToolArgs() : FString(TEXT("0"));
@@ -130,7 +144,7 @@ uint32 FUpdateService::StartAutoUpdateScript(bool bInAllowRelaunch)
 		*LatestVersionDownloaded,
 		*LocalVersionFile,
 		FPlatformProcess::ExecutablePath(),
-		*RootDir.TrimStartAndEnd(),
+		*RootDir,
 		*RelaunchArgs);
 
 	UE_LOGF(LogSubmitTool, Warning, "Starting Auto-Update Script %ls %ls", UpdateScriptCommand, *Args);
@@ -139,7 +153,15 @@ uint32 FUpdateService::StartAutoUpdateScript(bool bInAllowRelaunch)
 	const bool bLaunchesHidden = false;
 	const bool bLaunchesReallyHidden = false;
 
-	FProcessWrapper ScriptProcess = 
+	// No pipes: CloseAllWindowsImmediately below starts the shutdown that ends this process, and the
+	// script does all of its work after that. A piped stdout went to a reader that had stopped, so
+	// nothing reached the log and the console window the user is looking at stayed empty. Unpiped, the
+	// script prints to its own console; its transcript in Saved/Logs covers the after-the-fact case.
+	const bool bUsePipes = false;
+
+	// Still bound with no pipes: this delegate also carries the wrapper's own messages, including the
+	// one naming a failed CreateProc.
+	FProcessWrapper ScriptProcess =
 		FProcessWrapper(TEXT("AutoUpdateScript"),
 			UpdateScriptCommand,
 			Args,
@@ -149,7 +171,8 @@ uint32 FUpdateService::StartAutoUpdateScript(bool bInAllowRelaunch)
 			bLaunchesHidden,
 			bLaunchesReallyHidden,
 			bLaunchDetached,
-			false);
+			false,
+			bUsePipes);
 
 	if (!ScriptProcess.Start())
 	{
@@ -362,6 +385,22 @@ const FString& FUpdateService::GetLatestVersion(bool bForce)
 	}
 
 	return RemoteVersion;
+}
+
+void FUpdateService::LoadPreviousUpdateError()
+{
+	if (!FPaths::FileExists(UpdateFailedFile))
+	{
+		return;
+	}
+
+	FFileHelper::LoadFileToString(PreviousUpdateError, *UpdateFailedFile);
+	PreviousUpdateError.TrimStartAndEndInline();
+
+	if (!PreviousUpdateError.IsEmpty())
+	{
+		UE_LOGF(LogSubmitTool, Warning, "The last update did not install: %ls", *PreviousUpdateError);
+	}
 }
 
 const FString& FUpdateService::GetLocalVersion()

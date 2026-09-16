@@ -40,7 +40,10 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 	if (ModelInterface->CheckForNewVersion())
 	{
 		CreateAutoUpdateSubmitToolContent(InParentWindow, InLogHistory);
-		if (FSubmitToolUserPrefs::Get()->bAutoUpdate)
+
+		// Retrying straight away would replace the failure the pane is reporting with a download that
+		// is about to hit the same problem, so leave the retry to the Download button this once.
+		if (FSubmitToolUserPrefs::Get()->bAutoUpdate && ModelInterface->GetPreviousUpdateError().IsEmpty())
 		{
 			ModelInterface->InstallLatestVersion();
 		}
