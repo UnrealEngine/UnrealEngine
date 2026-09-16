@@ -41,7 +41,8 @@ namespace UnrealGameSync.Controls
 			SyntaxButton = new LinkLabel();
 			CategoriesGroupBox = new GroupBox();
 			tableLayoutPanel4 = new TableLayoutPanel();
-			CategoriesCheckList = new CheckedListBox();
+			CategoriesCheckList = new LockableCheckedListBox();
+			CustomViewToggle = new LinkLabel();
 			SplitContainer = new SplitContainer();
 			tableLayoutPanel1 = new TableLayoutPanel();
 			groupBox1 = new GroupBox();
@@ -213,6 +214,18 @@ namespace UnrealGameSync.Controls
 			CategoriesCheckList.Sorted = true;
 			CategoriesCheckList.TabIndex = 7;
 			// 
+			// CustomViewToggle
+			// 
+			CustomViewToggle.Anchor = AnchorStyles.Left;
+			CustomViewToggle.AutoSize = true;
+			CustomViewToggle.Margin = new Padding(0, 6, 0, 0);
+			CustomViewToggle.Name = "CustomViewToggle";
+			CustomViewToggle.Size = new System.Drawing.Size(200, 13);
+			CustomViewToggle.TabIndex = 9;
+			CustomViewToggle.TabStop = true;
+			CustomViewToggle.Text = "Advanced: show custom view";
+			CustomViewToggle.LinkClicked += CustomViewToggle_LinkClicked;
+			// 
 			// SplitContainer
 			// 
 			SplitContainer.Dock = DockStyle.Fill;
@@ -239,13 +252,15 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 			tableLayoutPanel1.Controls.Add(groupBox1, 0, 0);
 			tableLayoutPanel1.Controls.Add(CategoriesGroupBox, 0, 1);
+			tableLayoutPanel1.Controls.Add(CustomViewToggle, 0, 2);
 			tableLayoutPanel1.Dock = DockStyle.Fill;
 			tableLayoutPanel1.Location = new System.Drawing.Point(0, 0);
 			tableLayoutPanel1.Margin = new Padding(0);
 			tableLayoutPanel1.Name = "tableLayoutPanel1";
-			tableLayoutPanel1.RowCount = 2;
+			tableLayoutPanel1.RowCount = 3;
 			tableLayoutPanel1.RowStyles.Add(new RowStyle());
 			tableLayoutPanel1.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+			tableLayoutPanel1.RowStyles.Add(new RowStyle());
 			tableLayoutPanel1.Size = new System.Drawing.Size(1008, 406);
 			tableLayoutPanel1.TabIndex = 8;
 			// 
@@ -279,8 +294,8 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel3.Location = new System.Drawing.Point(16, 27);
 			tableLayoutPanel3.Name = "tableLayoutPanel3";
 			tableLayoutPanel3.RowCount = 2;
-			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+			tableLayoutPanel3.RowStyles.Add(new RowStyle());
+			tableLayoutPanel3.RowStyles.Add(new RowStyle());
 			tableLayoutPanel3.Size = new System.Drawing.Size(976, 58);
 			tableLayoutPanel3.TabIndex = 8;
 			// 
@@ -364,8 +379,9 @@ namespace UnrealGameSync.Controls
 
 		private System.Windows.Forms.GroupBox ViewGroupBox;
 		private System.Windows.Forms.GroupBox CategoriesGroupBox;
-		public System.Windows.Forms.CheckedListBox CategoriesCheckList;
-		private System.Windows.Forms.SplitContainer SplitContainer;
+		public LockableCheckedListBox CategoriesCheckList;
+		private LinkLabel CustomViewToggle;
+		public System.Windows.Forms.SplitContainer SplitContainer;
 		private System.Windows.Forms.LinkLabel SyntaxButton;
 		private System.Windows.Forms.DataGridView ViewDataGrid;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;

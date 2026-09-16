@@ -56,11 +56,14 @@ namespace UnrealGameSync.Controls
 			SyntaxButton = new LinkLabel();
 			CategoriesGroupBox = new GroupBox();
 			CategoriesTableLayoutPanel = new TableLayoutPanel();
-			CategoriesCheckList = new CheckedListBox();
+			CategoriesCheckList = new LockableCheckedListBox();
 			SyncBaseContentFlowLayout = new FlowLayoutPanel();
 			SyncBaseContentCheckBox = new CheckBox();
 			PresetNameLabel = new Label();
 			PresetComboBox = new ComboBox();
+			InspectButton = new Button();
+			PresetBannerLabel = new DimmedLabel();
+			CustomViewToggle = new LinkLabel();
 			SplitContainer = new SplitContainer();
 			tableLayoutPanel1 = new TableLayoutPanel();
 			groupBox1 = new GroupBox();
@@ -280,8 +283,41 @@ namespace UnrealGameSync.Controls
 			PresetComboBox.FormattingEnabled = true;
 			PresetComboBox.Location = new System.Drawing.Point(47, 3);
 			PresetComboBox.Name = "PresetComboBox";
-			PresetComboBox.Size = new System.Drawing.Size(121, 21);
+			PresetComboBox.Size = new System.Drawing.Size(360, 21);
 			PresetComboBox.TabIndex = 1;
+			// 
+			// InspectButton
+			// 
+			InspectButton.AutoSize = true;
+			InspectButton.Location = new System.Drawing.Point(413, 3);
+			InspectButton.Margin = new Padding(6, 3, 3, 3);
+			InspectButton.Name = "InspectButton";
+			InspectButton.Size = new System.Drawing.Size(75, 23);
+			InspectButton.TabIndex = 2;
+			InspectButton.Text = "Inspect...";
+			InspectButton.UseVisualStyleBackColor = true;
+			// 
+			// PresetBannerLabel
+			// 
+			PresetBannerLabel.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+			PresetBannerLabel.AutoSize = true;
+			PresetBannerLabel.Margin = new Padding(22, 0, 3, 6);
+			PresetBannerLabel.UseMnemonic = false;
+			PresetBannerLabel.Name = "PresetBannerLabel";
+			PresetBannerLabel.Size = new System.Drawing.Size(0, 13);
+			PresetBannerLabel.TabIndex = 11;
+			// 
+			// CustomViewToggle
+			// 
+			CustomViewToggle.Anchor = AnchorStyles.Left;
+			CustomViewToggle.AutoSize = true;
+			CustomViewToggle.Margin = new Padding(0, 6, 0, 0);
+			CustomViewToggle.Name = "CustomViewToggle";
+			CustomViewToggle.Size = new System.Drawing.Size(200, 13);
+			CustomViewToggle.TabIndex = 9;
+			CustomViewToggle.TabStop = true;
+			CustomViewToggle.Text = "Advanced: show custom view";
+			CustomViewToggle.LinkClicked += CustomViewToggle_LinkClicked;
 			// 
 			// SplitContainer
 			// 
@@ -309,13 +345,15 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 			tableLayoutPanel1.Controls.Add(groupBox1, 0, 0);
 			tableLayoutPanel1.Controls.Add(CategoriesGroupBox, 0, 1);
+			tableLayoutPanel1.Controls.Add(CustomViewToggle, 0, 2);
 			tableLayoutPanel1.Dock = DockStyle.Fill;
 			tableLayoutPanel1.Location = new System.Drawing.Point(0, 0);
 			tableLayoutPanel1.Margin = new Padding(0);
 			tableLayoutPanel1.Name = "tableLayoutPanel1";
-			tableLayoutPanel1.RowCount = 2;
+			tableLayoutPanel1.RowCount = 3;
 			tableLayoutPanel1.RowStyles.Add(new RowStyle());
 			tableLayoutPanel1.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+			tableLayoutPanel1.RowStyles.Add(new RowStyle());
 			tableLayoutPanel1.Size = new System.Drawing.Size(1008, 462);
 			tableLayoutPanel1.TabIndex = 8;
 			// 
@@ -344,13 +382,17 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel3.Controls.Add(IncludeAllProjectsInSolution, 0, 1);
 			tableLayoutPanel3.Controls.Add(GenerateUprojectSpecificSolution, 1, 1);
 			tableLayoutPanel3.Controls.Add(flowLayoutPanel3, 0, 2);
+			tableLayoutPanel3.Controls.Add(PresetBannerLabel, 0, 3);
+			tableLayoutPanel3.SetColumnSpan(PresetBannerLabel, 2);
+			tableLayoutPanel3.SetColumnSpan(flowLayoutPanel3, 2);
 			tableLayoutPanel3.Dock = DockStyle.Fill;
 			tableLayoutPanel3.Location = new System.Drawing.Point(16, 23);
 			tableLayoutPanel3.Name = "tableLayoutPanel3";
-			tableLayoutPanel3.RowCount = 3;
-			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 33.3333321F));
-			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 33.3333321F));
-			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 33.3333321F));
+			tableLayoutPanel3.RowCount = 4;
+			tableLayoutPanel3.RowStyles.Add(new RowStyle());
+			tableLayoutPanel3.RowStyles.Add(new RowStyle());
+			tableLayoutPanel3.RowStyles.Add(new RowStyle());
+			tableLayoutPanel3.RowStyles.Add(new RowStyle());
 			tableLayoutPanel3.Size = new System.Drawing.Size(976, 105);
 			tableLayoutPanel3.TabIndex = 96;
 			// 
@@ -403,7 +445,9 @@ namespace UnrealGameSync.Controls
 			flowLayoutPanel3.AutoSize = true;
 			flowLayoutPanel3.Controls.Add(PresetNameLabel);
 			flowLayoutPanel3.Controls.Add(PresetComboBox);
+			flowLayoutPanel3.Controls.Add(InspectButton);
 			flowLayoutPanel3.Dock = DockStyle.Fill;
+			flowLayoutPanel3.WrapContents = false;
 			flowLayoutPanel3.Location = new System.Drawing.Point(3, 71);
 			flowLayoutPanel3.Name = "flowLayoutPanel3";
 			flowLayoutPanel3.Size = new System.Drawing.Size(482, 31);
@@ -454,7 +498,7 @@ namespace UnrealGameSync.Controls
 
 		private System.Windows.Forms.GroupBox ViewGroupBox;
 		private System.Windows.Forms.GroupBox CategoriesGroupBox;
-		private System.Windows.Forms.SplitContainer SplitContainer;
+		public System.Windows.Forms.SplitContainer SplitContainer;
 		private System.Windows.Forms.LinkLabel SyntaxButton;
 		public System.Windows.Forms.DataGridView ViewDataGrid;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;
@@ -467,12 +511,15 @@ namespace UnrealGameSync.Controls
 		public CheckBox SyncLocalProjects;
 		private Label PresetNameLabel;
 		public ComboBox PresetComboBox;
+		public Button InspectButton;
+		public DimmedLabel PresetBannerLabel;
+		private LinkLabel CustomViewToggle;
 		public CheckBox SyncBaseContentCheckBox;
 		private FlowLayoutPanel CustomViewsHeaderPanel;
 		private Button CopyCustomViewsToClipboard;
 		private ToolTip CategoriesToolTip;
 		private FlowLayoutPanel flowLayoutPanel3;
-		public CheckedListBox CategoriesCheckList;
+		public LockableCheckedListBox CategoriesCheckList;
 		private ToolTip SyncBaseContentToolTip;
 		private Button PasteCustomViewsToClipboard;
 		private Button ClearCustomViewsToClipboard;

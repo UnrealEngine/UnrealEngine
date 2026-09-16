@@ -32,6 +32,9 @@ namespace UnrealGameSync.Controls
 		}
 
 		private readonly BindingList<ViewItem> _views = new BindingList<ViewItem>();
+
+		/// <summary>Raised when a custom view line is added, edited or removed, since those lines are part of the sync filter.</summary>
+		public event EventHandler? ViewChanged;
 		private readonly List<ViewItem> _presetViews = new List<ViewItem>();
 
 		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -54,6 +57,11 @@ namespace UnrealGameSync.Controls
 			_views.AddingNew += new AddingNewEventHandler(Views_AddingNew);
 
 			ViewDataGrid.DataSource = _views;
+			// ListChanged covers add and remove.
+			// ViewItem raises no PropertyChanged, so an in-place edit is only seen through the grid's commit.
+			_views.ListChanged += (_, _) => NotifyViewChanged();
+			ViewDataGrid.CellValueChanged += (_, _) => NotifyViewChanged();
+			SetCustomViewCollapsed(true);
 
 			SyncBaseContentCheckBox.MouseHover += SyncBaseContentCheckBox_MouseHover;
 			SyncBaseContentCheckBox.MouseLeave += (_, __) => SyncBaseContentToolTip.Hide(SyncBaseContentCheckBox);
@@ -203,6 +211,7 @@ namespace UnrealGameSync.Controls
 		public void SetView(string preset, string[] presetViews, string[] views)
 		{
 			_views.Clear();
+			_presetViews.Clear();
 
 			if (!String.IsNullOrWhiteSpace(preset))
 			{
@@ -360,6 +369,33 @@ namespace UnrealGameSync.Controls
 			{
 				_views.Add(presetView);
 			}
+		}
+
+		/// <summary>
+		/// The custom view grid is a power-user feature, so it starts collapsed and the link below the categories expands it.
+		/// Nothing is remembered across sessions.
+		/// </summary>
+		public void SetCustomViewCollapsed(bool collapsed)
+		{
+			SplitContainer.Panel2Collapsed = collapsed;
+			UpdateCustomViewToggleText();
+		}
+
+		private void NotifyViewChanged()
+		{
+			UpdateCustomViewToggleText();
+			ViewChanged?.Invoke(this, EventArgs.Empty);
+		}
+
+		private void UpdateCustomViewToggleText()
+		{
+			int lines = _views.Count(view => !String.IsNullOrWhiteSpace(view.Value));
+			CustomViewToggle.Text = SplitContainer.Panel2Collapsed ? $"Advanced: show custom view ({lines} line(s))" : "Hide custom view";
+		}
+
+		private void CustomViewToggle_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
+		{
+			SetCustomViewCollapsed(!SplitContainer.Panel2Collapsed);
 		}
 	}
 }
