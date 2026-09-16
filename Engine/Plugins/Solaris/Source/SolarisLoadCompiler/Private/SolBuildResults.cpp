@@ -140,6 +140,12 @@ void FSolBuildResults::HandleBuildAssetsDiagnostic(const FSolDiagnostic& Diagnos
 		return;
 	}
 
+	if (BuildRequestType == ESolBuildRequestType::BuildAssetDigest && Verse::CVarSuppressDiagnosticsOnAssetDigestBuild.GetValueOnAnyThread() && Diagnostic.Info.Severity == ELogVerbosity::Error)
+	{
+		UE_LOGF(LogSolBuildResults, Verbose, "Suppressed asset digest build error: %ls", *Diagnostic.ToString());
+		return;
+	}
+
 	// It's possible to have compilation errors in the digest right now. For example when using verse reserved words as the name of an asset
 	// If the user code compilation already threw this error then we don't need to throw it again when trying to generate the digest.
 	bool bDuplicateDiagnostic = BuildDiagnostics.Contains(Diagnostic);

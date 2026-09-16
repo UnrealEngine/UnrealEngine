@@ -165,6 +165,12 @@ TAutoConsoleVariable<bool> Verse::CVarSuppressDiagnosticsOnDigestRetry(
 	TEXT("If true, any errors during a digest-only build retry are suppressed.  Only one 'digest gen failed' error will be reported.")
 );
 
+TAutoConsoleVariable<bool> Verse::CVarSuppressDiagnosticsOnAssetDigestBuild(
+	TEXT("Verse.SuppressDiagnosticsOnAssetDigestBuild"),
+	true,
+	TEXT("If true, compile errors from a digest-only asset build are not reported and no build failure is raised; the digest is left for the next full build, which reports anything real.")
+);
+
 TAutoConsoleVariable<bool> Verse::CVarAlwaysReflectModulesAsPublicHack(
 	TEXT("Verse.AlwaysReflectModulesAsPublicHack"),
 	true,
