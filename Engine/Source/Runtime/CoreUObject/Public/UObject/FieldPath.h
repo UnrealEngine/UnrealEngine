@@ -245,6 +245,18 @@ public:
 	}
 
 	/**
+	* Checks whether this path already holds a resolved field whose owner is still valid.
+	* Get() performs no writes while this returns true, so a caller that shares one path
+	* between threads can read it under a shared lock and only take an exclusive lock to
+	* resolve.
+	* @return true if the field can be read without another resolve.
+	**/
+	inline bool IsResolved() const
+	{
+		return !NeedsResolving();
+	}
+
+	/**
 	* Reset the weak pointer back to the NULL state
 	*/
 	inline void Reset()
