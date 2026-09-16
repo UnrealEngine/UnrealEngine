@@ -29,6 +29,7 @@ enum class EControlRigInteractionType : uint8
 	Translate = (1 << 0),
 	Rotate = (1 << 1),
 	Scale = (1 << 2),
+	Value = (1 << 3), // A non transform channel being changed
 	All = Translate | Rotate | Scale
 };
 
