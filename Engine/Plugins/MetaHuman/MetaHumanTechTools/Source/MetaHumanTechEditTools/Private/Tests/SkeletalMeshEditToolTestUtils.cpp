@@ -32,9 +32,9 @@ namespace UE::MetaHuman::SkelMeshToolTest
 {
 	namespace Private
 	{
-		static const TCHAR* FaceModelSubPath = TEXT("Face/IdentityTemplate");
-		static const TCHAR* BodyModelSubPath = TEXT("Body/IdentityTemplate");
-		static const TCHAR* LegacyBodiesSubPath = TEXT("Optional/Body/FixedCompatibility");
+		static const TCHAR* FaceModelSubPath = TEXT("/MetaHumanCharacter/Face/IdentityTemplate");
+		static const TCHAR* BodyModelSubPath = TEXT("/MetaHumanCharacter/Body/IdentityTemplate");
+		static const TCHAR* LegacyBodiesSubPath = TEXT("/MetaHumanCharacter/Optional/Body/FixedCompatibility");
 
 		static bool AllPathsExist(const UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams& InParams)
 		{
@@ -73,16 +73,10 @@ namespace UE::MetaHuman::SkelMeshToolTest
 
 	bool ResolveIdentityModelInitParams(UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams& OutParams)
 	{
-		const FString ContentDir = GetMetaHumanCharacterContentDir();
-		if (ContentDir.IsEmpty())
-		{
-			return false;
-		}
-
 		UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams Params;
-		Params.FaceModelPath = ContentDir / Private::FaceModelSubPath;
-		Params.BodyModelPath = ContentDir / Private::BodyModelSubPath;
-		Params.LegacyBodiesPath = ContentDir / Private::LegacyBodiesSubPath;
+		Params.FaceModelPath = FPackageName::LongPackageNameToFilename(Private::FaceModelSubPath);
+		Params.BodyModelPath = FPackageName::LongPackageNameToFilename(Private::BodyModelSubPath);
+		Params.LegacyBodiesPath = FPackageName::LongPackageNameToFilename(Private::LegacyBodiesSubPath);
 		Params.CombinedBodyDnaPath = FMetaHumanCommonDataUtils::GetBodyDNAFilesystemPath();
 		Params.FaceArchetypeDnaPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Face);
 		Params.BodyArchetypeDnaPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Body);
@@ -698,7 +692,6 @@ namespace UE::MetaHuman::SkelMeshToolTest
 			return false;
 		}
 
-		// Config directories are relative to their owning plugin's content directory.
 		InConfig->FaceIdentityModelDir.Path = Private::FaceModelSubPath;
 		InConfig->FaceArchetypeDna = OutFaceArchetypeDna;
 		InConfig->CombinedBodyDna = OutCombinedBodyDna;

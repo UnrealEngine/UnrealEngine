@@ -12,10 +12,7 @@
 
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
-#include "Interfaces/IPluginManager.h"
 #include "Misc/PackageName.h"
-#include "Misc/Paths.h"
-#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanSkeletalMeshEditToolConfig)
 
@@ -108,28 +105,16 @@ USkeleton* UMetaHumanSkeletalMeshEditToolConfig::GetBodyArchetypeSkeleton() cons
 
 FString UMetaHumanSkeletalMeshEditToolConfig::ResolveDirectory(const FDirectoryPath& InDirectory) const
 {
-	return ResolvePath(InDirectory.Path);
-}
-
-FString UMetaHumanSkeletalMeshEditToolConfig::ResolvePath(const FString& InPath) const
-{
-	// Absolute paths are used as-is (load the model from anywhere on disk).
-	if (!InPath.IsEmpty() && !FPaths::IsRelative(InPath))
+	FString ContentPath;
+	if (!FPackageName::IsValidTextForLongPackageName(InDirectory.Path)
+		|| !FPackageName::TryConvertLongPackageNameToFilename(InDirectory.Path, ContentPath))
 	{
-		return InPath;
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"Identity config '%ls': expected a full mounted content path, got '%ls'", *GetName(), *InDirectory.Path);
+		return FString();
 	}
 
-	// Relative (or empty): resolve against the content dir of the plugin that owns this config asset.
-	const FName MountPoint = FPackageName::GetPackageMountPoint(GetOutermost()->GetName());
-	if (!MountPoint.IsNone())
-	{
-		if (const TSharedPtr<IPlugin> OwningPlugin = IPluginManager::Get().FindPlugin(MountPoint.ToString()))
-		{
-			return OwningPlugin->GetContentDir() / InPath;
-		}
-	}
-
-	return FPaths::ProjectContentDir() / InPath;
+	return ContentPath;
 }
 
 TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> UMetaHumanSkeletalMeshEditToolConfig::GetOrBuildIdentityModels() const

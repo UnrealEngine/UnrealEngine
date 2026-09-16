@@ -97,11 +97,8 @@ public:
 
 	// ============================== FACE IDENTITY (parametric — every character class) ==============================
 
-	/**
-	 * ML template model directory used to build the face identity solver. May be absolute, to load the model
-	 * from anywhere on disk, or relative, to resolve against the owning plugin's content directory.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Face Identity")
+	/** ML template model directory used to build the face identity solver. */
+	UPROPERTY(EditAnywhere, Category = "Face Identity", meta = (ContentDir))
 	FDirectoryPath FaceIdentityModelDir;
 
 	/** Face archetype DNA — the base head shape the solver starts from. Required. */
@@ -131,12 +128,12 @@ public:
 
 	/** ML template model directory for the body identity solver. Parametric mode only - fixed mode builds no body solver. */
 	UPROPERTY(EditAnywhere, Category = "Body Identity|Parametric",
-		meta = (EditCondition = "BodyMode==EMetaHumanIdentityBodyMode::ParametricModel", EditConditionHides))
+		meta = (ContentDir, EditCondition = "BodyMode==EMetaHumanIdentityBodyMode::ParametricModel", EditConditionHides))
 	FDirectoryPath BodyIdentityModelDir;
 
 	/** Fixed-compatibility (legacy) bodies directory used by the body solver. Parametric mode only. */
 	UPROPERTY(EditAnywhere, Category = "Body Identity|Parametric",
-		meta = (EditCondition = "BodyMode==EMetaHumanIdentityBodyMode::ParametricModel", EditConditionHides))
+		meta = (ContentDir, EditCondition = "BodyMode==EMetaHumanIdentityBodyMode::ParametricModel", EditConditionHides))
 	FDirectoryPath LegacyBodiesDir;
 
 	/** Optional body archetype DNA. When unset, the built models carry no body archetype reader. Parametric mode only. */
@@ -196,17 +193,10 @@ public:
 	 */
 	UE_API TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> GetOrBuildIdentityModels() const;
 
-	/**
-	 * Resolves one of this config's directory fields to a usable filesystem path. An absolute path is returned
-	 * unchanged; a relative or empty path resolves against the content directory of the plugin that owns this
-	 * config asset, falling back to the project content directory.
-	 */
+	/** Returns the filesystem path for a mounted content directory, or empty on invalid input. */
 	FString ResolveDirectory(const FDirectoryPath& InDirectory) const;
 
 private:
-
-	/** Resolves an authored path against the owning plugin's (or the project's) content directory. */
-	FString ResolvePath(const FString& InPath) const;
 
 	/** Builds CachedIdentityModels from this config's data; leaves it null (and logs) on any failure. */
 	void BuildIdentityModels() const;
