@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "Tasks/InterchangeTaskPipeline.h"
+#include "InterchangeTaskPipeline.h"
 
 #include "AssetCompilingManager.h"
 #include "Async/Async.h"

@@ -16,7 +16,6 @@
 #include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeEditorUtilitiesBase.h"
 #include "InterchangeFactoryBase.h"
-#include "InterchangePipelineBase.h"
 #include "InterchangePipelineConfigurationBase.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeSourceData.h"
@@ -146,15 +145,6 @@ namespace UE
 
 			/** Whether or not to overwrite existing assets. */
 			bool bReplaceExisting = true;
-
-			/** Whether or not the pipelines are part of the import parameters. */
-			bool bIsOverride = false;
-
-			/**
-			 * Whether or not it is a reimport from a previous Interchange import.
-			 * ReimportObject can be from a previous import but not through Interchange
-			 */
-			bool bIsReimport = false;
 		};
 
 		class FImportResult : protected FGCObject
@@ -293,11 +283,6 @@ namespace UE
 			TArray<TObjectPtr<UInterchangeSourceData>> SourceDatas;
 			TArray<TObjectPtr<UInterchangeTranslatorBase>> Translators;
 
-			bool HasValidSourceState() const
-			{
-				return !(BaseNodeContainers.IsEmpty() || SourceDatas.IsEmpty() || Translators.IsEmpty());
-			}
-
 			//The pipelines array is not per source data.
 			TArray<TObjectPtr<UInterchangePipelineBase>> Pipelines;
 			//The original pipelines asset to save in the asset reimport data. The original pipeline can restore Python class member value.
@@ -405,42 +390,8 @@ namespace UE
 			// This class owns the Analytics Handler and manages its lifetime.
 			// Analytics Handler will be released at the end of import when the ImportAsyncHandler is deleted.
 			TStrongObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler;
-
-
-			/** The following methods update the Pipelines class members */
-			UE_API void SetPipelines(const TArray<UInterchangePipelineBase*>& InPipelines, bool bDuplicate);
-			UE_API bool SetPipelinesFromSoftPath(const TArray<FSoftObjectPath>& InPipelines);
-			UE_API bool SetPipelinesFromObject(const TArray<UObject*>& PipelineObjects);
-
-			UE_API void AdjustPipelineSettingFromTaskContext(UInterchangePipelineBase* Pipeline);
-			void AdjustAllPipelineSettingFromTaskContext()
-			{
-				for (UInterchangePipelineBase* Pipeline : Pipelines)
-				{
-					AdjustPipelineSettingFromTaskContext(Pipeline);
-				}
-			}
-
-			UE_API void UpdateOriginalPipelines();
-
 		private:
-			static TMap<int32, TArray<TObjectPtr<UObject>>> ExtractImportedObjectsPerSourceIndex(TMap<int32, TArray<FImportedObjectInfo>>& InObjectInfoPerSourceIndex);
-			
-			void AddPipeline(UInterchangePipelineBase* Pipeline, bool bAdjust, bool bIsDuplicate = false)
-			{
-				if (bAdjust)
-				{
-					AdjustPipelineSettingFromTaskContext(Pipeline);
-				}
-
-				if (bIsDuplicate)
-				{
-					constexpr EObjectFlags FlagsToClear = EObjectFlags::RF_Standalone | EObjectFlags::RF_Public | EObjectFlags::RF_Transactional;
-					Pipeline->ClearFlags(FlagsToClear);
-				}
-
-				Pipelines.Add(Pipeline);
-			}
+				static TMap<int32, TArray<TObjectPtr<UObject>>> ExtractImportedObjectsPerSourceIndex(TMap<int32, TArray<FImportedObjectInfo>>& InObjectInfoPerSourceIndex);
 
 		private:
 			TSharedPtr<FTransientImportWorld> TransientWorld;
@@ -902,14 +853,10 @@ public:
 	UE_API const UClass* GetRegisteredFactoryClass(const UClass* ClassToMake) const;
 
 	/**
-	 * Initializes an FImportAsyncHelper with correct task data, import asset parameters and targeted content folder.
-	 * The Async Helper will be deleted when ReleaseAsyncHelper is called.
-	 * @param AsyncHelper - The FAsyncHelper to initialize.
-	 * @param Data - The FImportAsyncHelperData to pass to the different import tasks.
-	 * @param ImportAssetParameters - The import parameters passed to the InterchangeManager.
-	 * @param ContentBasePath - The targeted content folder.
+	 * Initializes an FImportAsyncHelper with correct task data and import asset parameters. The Async Helper is deleted when ReleaseAsyncHelper is called.
+	 * @param Data - The data to pass to the different import tasks.
 	 */
-	UE_API void InitAsyncHelper(TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper, const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters, const FString& ContentBasePath = FString());
+	UE_API void InitAsyncHelper(TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper, const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters);
 
 	/** Delete the specified AsyncHelper and remove it from the array that was holding it. */
 	UE_API void ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper);
@@ -1016,9 +963,6 @@ public:
 	* Sets class to use for analytics. This will create a new object during import and use for the Analytics.
 	*/
 	UE_API void SetAnalyticsHandlerClass(const TSoftClassPtr<UInterchangeAnalyticsHandlerBase>& InAnalyticsHandlerClass);
-
-	UE_API TArray<FInterchangeStackInfo> BuildPipelineStack(UE::Interchange::FImportAsyncHelper& AsyncHelper);
-	UE_API bool TranslateSourceData(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper);
 
 protected:
 
@@ -1147,7 +1091,6 @@ private:
 	bool bGCEndDelegateCancellAllTask = false;
 
 	friend class UE::Interchange::FScopedTranslator;
-	
 	// #todo_interchange: Remove when Interchange utility method for pipelines is done
 	friend class UInterchangeAssetImportData;
 };

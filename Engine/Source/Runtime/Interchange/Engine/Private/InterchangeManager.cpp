@@ -20,9 +20,7 @@
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
 #include "InterchangeAnalyticsHandlerBase.h"
-#include "InterchangeImportPresetAsset.h"
 #include "InterchangeImportPresetUtilities.h"
-#include "InterchangePipelineUtilities.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangePresetProjectSettings.h"
 #include "InterchangePythonPipelineBase.h"
@@ -47,7 +45,6 @@
 #include "Tasks/InterchangeTaskTranslator.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollection.h"
-#include "UObject/GCObjectScopeGuard.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -72,11 +69,6 @@ static FAutoConsoleVariableRef CCvarInterchangeImportPresetEnable(
 	ECVF_Default);
 
 bool UInterchangeManager::bIsCreatingSingleton = false;
-
-//Although AsyncHelper is designed to support the import of multiple files.
-//We currently support only one source currently.
-//Add for loop and logic anywhere OneSourceOnlyIndex is used.
-constexpr int32 OneSourceOnlyIndex = 0;
 
 namespace UE::Interchange::Private
 {
@@ -108,32 +100,12 @@ namespace UE::Interchange::Private
 	class FInterchangeAnalyticsHelper
 	{
 	public:
-		FInterchangeAnalyticsHelper(UInterchangeAnalyticsHandlerBase* InHandler, const FString& InIdentifier)
+		FInterchangeAnalyticsHelper(UInterchangeAnalyticsHandlerBase* InHandler)
 			:Handler(InHandler)
-			, Identifier(InIdentifier)
 		{
 		}
 
-		~FInterchangeAnalyticsHelper()
-		{
-			if (bDirty)
-			{
-				Flush();
-			}
-		}
-
-		void Add(const FString& OtherIdentifier, const FAnalyticsEventAttribute& Entry)
-		{
-			if (!Handler)
-			{
-				return;
-			}
-
-			Handler->Add(OtherIdentifier, Entry);
-			bDirty = true;
-		}
-
-		void Add(const FAnalyticsEventAttribute& Entry)
+		void Add(const FString& Identifier, const FAnalyticsEventAttribute& Entry)
 		{
 			if (!Handler)
 			{
@@ -141,7 +113,6 @@ namespace UE::Interchange::Private
 			}
 
 			Handler->Add(Identifier, Entry);
-			bDirty = true;
 		}
 
 		void Flush()
@@ -152,7 +123,6 @@ namespace UE::Interchange::Private
 			}
 
 			Handler->Flush();
-			bDirty = false;
 		}
 
 		void Send(const TArray<UInterchangePipelineBase*>& Pipelines, const int32 AsyncHelperUniqueId)
@@ -166,9 +136,7 @@ namespace UE::Interchange::Private
 		}
 
 	private:
-		UInterchangeAnalyticsHandlerBase* Handler = nullptr;
-		bool bDirty = false;
-		FString Identifier;
+		UInterchangeAnalyticsHandlerBase* Handler;
 	};
 }
 
@@ -238,9 +206,9 @@ UInterchangeBaseNodeContainer* UE::Interchange::FScopedBaseNodeContainer::GetBas
 
 FInterchangeImportResultAnalyticsInfo UE::Interchange::FImportAsyncHelper::CreateImportResultAnalyticsInfo(FImportAsyncHelper& AsyncHelper)
 {
-	const UInterchangeBaseNodeContainer* PrimaryBaseNodeContainer = AsyncHelper.BaseNodeContainers[OneSourceOnlyIndex].Get();
+	const UInterchangeBaseNodeContainer* PrimaryBaseNodeContainer = AsyncHelper.BaseNodeContainers[0].Get();
 	const UInterchangeSourceNode* PrimarySourceNode = UInterchangeSourceNode::GetUniqueInstance(PrimaryBaseNodeContainer);
-	const UInterchangeSourceData* PrimarySourceData = AsyncHelper.SourceDatas[OneSourceOnlyIndex].Get();
+	const UInterchangeSourceData* PrimarySourceData = AsyncHelper.SourceDatas[0].Get();
 
 	TOptional<const UInterchangeResultsContainer*> AssetImportResultsContainer;
 	TOptional<const UInterchangeResultsContainer*> SceneImportResultsContainer;
@@ -715,148 +683,6 @@ TMap<int32, TArray<TObjectPtr<UObject>>> UE::Interchange::FImportAsyncHelper::Ex
 	return ExtractedObjectsPerSourceIndex;
 }
 
-void UE::Interchange::FImportAsyncHelper::AdjustPipelineSettingFromTaskContext(UInterchangePipelineBase* Pipeline)
-{
-	if (!Pipeline)
-	{
-		return;
-	}
-
-	const bool bImportScene = TaskData.ImportType == EImportType::ImportType_Scene;
-	
-	Pipeline->SetFromReimportOrOverride(TaskData.bIsOverride || TaskData.bIsReimport);
-
-	EInterchangePipelineContext Context;
-	if (TaskData.bIsReimport)
-	{
-		Context = bImportScene ? EInterchangePipelineContext::SceneReimport : EInterchangePipelineContext::AssetReimport;
-	}
-	else
-	{
-		Context = bImportScene ? EInterchangePipelineContext::SceneImport : EInterchangePipelineContext::AssetImport;
-	}
-
-	Pipeline->ContentImportPath = ContentBasePath;
-
-	FInterchangePipelineContextParams ContextParams;
-	ContextParams.ContextType = Context;
-	ContextParams.ReimportAsset = TaskData.ReimportObject;
-	ContextParams.BaseNodeContainer = HasValidSourceState() ? BaseNodeContainers[OneSourceOnlyIndex].Get() : nullptr;
-	Pipeline->AdjustSettingsForContext(ContextParams);
-	Pipeline->DestinationName = TaskData.DestinationName;
-}
-
-void UE::Interchange::FImportAsyncHelper::SetPipelines(const TArray<UInterchangePipelineBase*>& InPipelines, bool bDuplicate)
-{
-	Pipelines.Empty();
-	OriginalPipelines.Empty();
-
-	for (UInterchangePipelineBase* Pipeline : InPipelines)
-	{
-		if (Pipeline)
-		{
-			// Guard against potential GC while setting up Pipelines
-			FGCObjectScopeGuard Guard(Pipeline);
-
-			if (UInterchangePipelineBase* PipelineDup = bDuplicate ? DuplicateObject<UInterchangePipelineBase>(Pipeline, GetTransientPackage()) : Pipeline)
-			{
-				AddPipeline(PipelineDup, /* bAdjust=*/true, bDuplicate);
-			}
-		}
-	}
-
-	if (Pipelines.IsEmpty())
-	{
-		UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: No import will be performed with an empty array.");
-	}
-}
-
-bool UE::Interchange::FImportAsyncHelper::SetPipelinesFromObject(const TArray<UObject*>& PipelineObjects)
-{
-	Pipelines.Empty();
-	OriginalPipelines.Empty();
-
-	for (const UObject* PipelineObject : PipelineObjects)
-	{
-		if (PipelineObject)
-		{
-			UInterchangePipelineBase* GeneratedPipeline = FInterchangePipelineUtilities::GeneratePipelineBaseInstance(PipelineObject);
-			if (!GeneratedPipeline)
-			{
-				continue;
-			}
-			
-			if (!TaskData.bIsReimport || GeneratedPipeline->SupportReimport())
-			{
-				AddPipeline(GeneratedPipeline, /* bAdjust=*/true, /* bIsDuplicate=*/true);
-			}
-			else if (TaskData.bIsReimport && !GeneratedPipeline->SupportReimport())
-			{
-				UE_LOGF(LogInterchangeEngine, Warning, "Interchange Reimport: Skipping pipeline which does not support reimport. Reimport might be incorrect.");
-			}
-		}
-		else
-		{
-			//A pipeline was not loaded
-			UE_LOGF(LogInterchangeEngine, Warning, "Interchange Reimport: Missing import pipeline from the reimporting asset. The reimport might fail.");
-		}
-	}
-
-	if (Pipelines.IsEmpty())
-	{
-		UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: No import will be performed with an empty array.");
-		return false;
-	}
-
-	return true;
-}
-
-bool UE::Interchange::FImportAsyncHelper::SetPipelinesFromSoftPath(const TArray<FSoftObjectPath>& PipelinePaths)
-{
-	Pipelines.Empty();
-	OriginalPipelines.Empty();
-
-	for (const FSoftObjectPath& PipelinePath : PipelinePaths)
-	{
-		UInterchangePipelineBase* GeneratedPipeline = GeneratePipelineInstance(PipelinePath);
-		if (!GeneratedPipeline)
-		{
-			UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Default pipeline stack contains a NULL pipeline.");
-			continue;
-		}
-
-		AddPipeline(GeneratedPipeline, /* bAdjust=*/true, /* bIsDuplicate=*/true);
-	}
-
-	if (Pipelines.IsEmpty())
-	{
-		UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Default pipeline stack does not contain any valid pipeline.");
-		return false;
-	}
-
-	return true;
-}
-
-void UE::Interchange::FImportAsyncHelper::UpdateOriginalPipelines()
-{
-	OriginalPipelines.Empty(Pipelines.Num());
-
-	for (UInterchangePipelineBase* Pipeline : Pipelines)
-	{
-		if (UInterchangePythonPipelineBase* PythonPipeline = Cast<UInterchangePythonPipelineBase>(Pipeline))
-		{
-			UInterchangePythonPipelineAsset* PythonPipelineAsset = NewObject<UInterchangePythonPipelineAsset>(GetTransientPackage());
-			PythonPipelineAsset->PythonClass = PythonPipeline->GetClass();
-			PythonPipelineAsset->SetupFromPipeline(PythonPipeline);
-			OriginalPipelines.Add(PythonPipelineAsset);
-		}
-		else if(Pipeline)
-		{
-			OriginalPipelines.Add(Pipeline);
-		}
-	}
-}
-
 UE::Interchange::FImportResult::FImportResult()
 	: ImportStatus(EStatus::Invalid)
 {
@@ -1021,17 +847,75 @@ void UE::Interchange::FImportResult::SetAsyncHelper(TWeakPtr<FImportAsyncHelper>
 	AsyncHelper = InAsyncHelper;
 }
 
-UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftObjectPath& PipelineObjectPath)
+UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftObjectPath& PipelineInstance)
 {
-	if (UObject* ReferenceInstance = PipelineObjectPath.TryLoad())
+	UPackage* PipelineInstancePackage = GetTransientPackage();
+	if (!ensure(PipelineInstancePackage))
 	{
-		return FInterchangePipelineUtilities::GeneratePipelineBaseInstance(ReferenceInstance);
+		return nullptr;
+	}
+	UObject* ReferenceInstance = PipelineInstance.TryLoad();
+	if (!ReferenceInstance)
+	{
+		return nullptr;
+	}
+	UInterchangePipelineBase* GeneratedPipeline = nullptr;
+	if (const UInterchangeBlueprintPipelineBase* BlueprintPipeline = Cast<UInterchangeBlueprintPipelineBase>(ReferenceInstance))
+	{
+		if (BlueprintPipeline->GeneratedClass.Get())
+		{
+			GeneratedPipeline = NewObject<UInterchangePipelineBase>(PipelineInstancePackage, BlueprintPipeline->GeneratedClass);
+#if WITH_EDITORONLY_DATA
+			GeneratedPipeline->OriginalPipelinePath = FSoftObjectPath(BlueprintPipeline);
+#endif
+		}
+		else
+		{
+			//Log an error because we cannot load the python class, maybe the python script was not loaded
+			UE_LOGF(LogInterchangeEngine, Error, "Cannot generate a pipeline instance because the Blueprint %ls does not have a valid generated class.", *PipelineInstance.GetWithoutSubPath().ToString());
+		}
+	}
+	else if (const UInterchangePythonPipelineAsset* PythonPipeline = Cast<UInterchangePythonPipelineAsset>(ReferenceInstance))
+	{
+		if (PythonPipeline->GeneratedPipeline)
+		{
+			GeneratedPipeline = DuplicateObject<UInterchangePipelineBase>(PythonPipeline->GeneratedPipeline.Get(), PipelineInstancePackage);
+#if WITH_EDITORONLY_DATA
+			GeneratedPipeline->OriginalPipelinePath = FSoftObjectPath(PythonPipeline);
+#endif
+		}
+		else
+		{
+			//Log an error because we cannot load the python class, maybe the python script was not loaded
+			UE_LOGF(LogInterchangeEngine, Error, "Cannot generate a pipeline instance because the Python pipeline asset %ls does not have a valid generated pipeline instance.", *PipelineInstance.GetWithoutSubPath().ToString());
+		}
+	}
+	else if (const UInterchangePipelineBase* DefaultPipeline = Cast<UInterchangePipelineBase>(ReferenceInstance))
+	{
+		GeneratedPipeline = DuplicateObject<UInterchangePipelineBase>(DefaultPipeline, PipelineInstancePackage);
+#if WITH_EDITORONLY_DATA
+		if (DefaultPipeline->OriginalPipelinePath.IsValid())
+		{
+			GeneratedPipeline->OriginalPipelinePath = DefaultPipeline->OriginalPipelinePath;
+		}
+		else
+		{
+			GeneratedPipeline->OriginalPipelinePath = FSoftObjectPath(DefaultPipeline);
+		}
+#endif
+	}
+	else
+	{
+		UE_LOGF(LogInterchangeEngine, Error, "Cannot generate a pipeline instance because the pipeline asset %ls type is unknown.", *PipelineInstance.GetWithoutSubPath().ToString());
 	}
 
-	//Log an error because we cannot load the python class, maybe the python script was not loaded
-	UE_LOGF(LogInterchangeEngine, Error, "Cannot generate a pipeline instance because %ls cannot be loaded.", *PipelineObjectPath.GetWithoutSubPath().ToString());
+	if(GeneratedPipeline)
+	{
+		// Make sure that the instance does not carry over standalone and public flags as they are not actual assets to be persisted
+		GeneratedPipeline->ClearFlags(EObjectFlags::RF_Standalone|EObjectFlags::RF_Public|EObjectFlags::RF_Transactional);
+	}
 
-	return nullptr;
+	return GeneratedPipeline;
 }
 
 void UInterchangePipelineStackOverride::AddPythonPipeline(UInterchangePythonPipelineBase* PipelineBase)
@@ -1663,34 +1547,31 @@ void UInterchangeManager::StartQueuedTasks(bool bCancelAllTasks /*= false*/)
 			TArray<uint64> PipelinePrerequistes;
 			if(QueuedTaskData.AsyncHelper->TranslatorTasks.Num() == 0)
 			{
-				if (ensure(!QueuedTaskData.AsyncHelper->SourceDatas.IsEmpty()))
+				check(QueuedTaskData.AsyncHelper->Translators.Num() == QueuedTaskData.AsyncHelper->SourceDatas.Num());
+				for (int32 SourceDataIndex = 0; SourceDataIndex < QueuedTaskData.AsyncHelper->SourceDatas.Num(); ++SourceDataIndex)
 				{
 					//Log the source we begin importing
-					UE_LOGF(LogInterchangeEngine, Display, "Interchange start importing source [%ls]", *QueuedTaskData.AsyncHelper->SourceDatas[OneSourceOnlyIndex]->GetFilename());
-					TSharedPtr<UE::Interchange::FTaskTranslator, ESPMode::ThreadSafe> TaskTranslator = MakeShared<UE::Interchange::FTaskTranslator, ESPMode::ThreadSafe>(OneSourceOnlyIndex, WeakAsyncHelper);
+					UE_LOGF(LogInterchangeEngine, Display, "Interchange start importing source [%ls]", *QueuedTaskData.AsyncHelper->SourceDatas[SourceDataIndex]->GetFilename());
+					TSharedPtr<UE::Interchange::FTaskTranslator, ESPMode::ThreadSafe> TaskTranslator = MakeShared<UE::Interchange::FTaskTranslator, ESPMode::ThreadSafe>(SourceDataIndex, WeakAsyncHelper);
 					int32 TranslatorTaskIndex = QueuedTaskData.AsyncHelper->TranslatorTasks.Add(UE::Interchange::FInterchangeTaskSystem::Get().AddTask(TaskTranslator));
 					PipelinePrerequistes.Add(QueuedTaskData.AsyncHelper->TranslatorTasks[TranslatorTaskIndex]);
 				}
 			}
 
 			TArray<uint64> GraphParsingPrerequistes;
-			// Do not run pipeline tasks if AsyncHelper indicates it has already been done
-			if (QueuedTaskData.AsyncHelper->PipelineTasks.Num() == 0)
+			for (int32 GraphPipelineIndex = 0; GraphPipelineIndex < QueuedTaskData.AsyncHelper->Pipelines.Num(); ++GraphPipelineIndex)
 			{
-				for (int32 GraphPipelineIndex = 0; GraphPipelineIndex < QueuedTaskData.AsyncHelper->Pipelines.Num(); ++GraphPipelineIndex)
-				{
-					UInterchangePipelineBase* GraphPipeline = QueuedTaskData.AsyncHelper->Pipelines[GraphPipelineIndex];
-					TWeakObjectPtr<UInterchangePipelineBase> WeakPipelinePtr = GraphPipeline;
+				UInterchangePipelineBase* GraphPipeline = QueuedTaskData.AsyncHelper->Pipelines[GraphPipelineIndex];
+				TWeakObjectPtr<UInterchangePipelineBase> WeakPipelinePtr = GraphPipeline;
 
-					TSharedPtr<UE::Interchange::FTaskPipeline, ESPMode::ThreadSafe> TaskPipeline = MakeShared<UE::Interchange::FTaskPipeline, ESPMode::ThreadSafe>(WeakPipelinePtr, WeakAsyncHelper);
-					int32 GraphPipelineTaskIndex = QueuedTaskData.AsyncHelper->PipelineTasks.Add(UE::Interchange::FInterchangeTaskSystem::Get().AddTask(TaskPipeline, PipelinePrerequistes));
-					//Ensure we run the pipeline in the same order we create the task, since pipeline modify the node container, its important that its not process in parallel, Adding the one we start to the prerequisites
-					//is the way to go here
-					PipelinePrerequistes.Add(QueuedTaskData.AsyncHelper->PipelineTasks[GraphPipelineTaskIndex]);
+				TSharedPtr<UE::Interchange::FTaskPipeline, ESPMode::ThreadSafe> TaskPipeline = MakeShared<UE::Interchange::FTaskPipeline, ESPMode::ThreadSafe>(WeakPipelinePtr, WeakAsyncHelper);
+				int32 GraphPipelineTaskIndex = QueuedTaskData.AsyncHelper->PipelineTasks.Add(UE::Interchange::FInterchangeTaskSystem::Get().AddTask(TaskPipeline, PipelinePrerequistes));
+				//Ensure we run the pipeline in the same order we create the task, since pipeline modify the node container, its important that its not process in parallel, Adding the one we start to the prerequisites
+				//is the way to go here
+				PipelinePrerequistes.Add(QueuedTaskData.AsyncHelper->PipelineTasks[GraphPipelineTaskIndex]);
 
-					//Add pipeline to the graph parsing prerequisites
-					GraphParsingPrerequistes.Add(QueuedTaskData.AsyncHelper->PipelineTasks[GraphPipelineTaskIndex]);
-				}
+				//Add pipeline to the graph parsing prerequisites
+				GraphParsingPrerequistes.Add(QueuedTaskData.AsyncHelper->PipelineTasks[GraphPipelineTaskIndex]);
 			}
 
 			if (GraphParsingPrerequistes.Num() == 0)
@@ -1865,32 +1746,40 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		AsyncHelper->AnalyticsHandler = CreateAnalyticsHandler(SourceData ? SourceData->GetFilename() : FString());
 	}
 
-	UE::Interchange::Private::FInterchangeAnalyticsHelper AnalyticsHelper(AsyncHelper->AnalyticsHandler.Get(), "Interchange.Usage.Import");
+	UE::Interchange::Private::FInterchangeAnalyticsHelper AnalyticsHelper(AsyncHelper->AnalyticsHandler.Get());
 
-	auto EarlyExit = []()
+	const FString UsageImportAnalayticsId = "Interchange.Usage.Import";
+	auto PreReturn = [&AnalyticsHelper]()
 	{
+		AnalyticsHelper.Flush();	
+	};
+
+	auto EarlyExit = [&PreReturn]()
+	{
+		PreReturn();
 		TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef> ImportResult = TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>{ MakeShared< UE::Interchange::FImportResult, ESPMode::ThreadSafe >(), MakeShared< UE::Interchange::FImportResult, ESPMode::ThreadSafe >() };
 		ImportResult.Key->SetDone();
 		ImportResult.Value->SetDone();
 		return ImportResult;
 	};
 
-	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("UniqueId"), UniqueId));
-	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("ImportType"), ImportType == UE::Interchange::EImportType::ImportType_Asset ? TEXT("Asset") : TEXT("Scene")));
-	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.IsAutomated"), ImportAssetParameters.bIsAutomated));
-	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.IsReimport"), ImportAssetParameters.ReimportAsset != nullptr));
+	AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("UniqueId"), UniqueId));
+	AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("ImportType"), ImportType == UE::Interchange::EImportType::ImportType_Asset ? TEXT("Asset") : TEXT("Scene")));
+	AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.IsAutomated"), ImportAssetParameters.bIsAutomated));
+	AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.IsReimport"), ImportAssetParameters.ReimportAsset != nullptr));
 	if (ImportAssetParameters.ReimportAsset != nullptr)
 	{
-		AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.ReimportSourceIndex"), ImportAssetParameters.ReimportSourceIndex));
+		AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.ReimportSourceIndex"), ImportAssetParameters.ReimportSourceIndex));
 	}
-
-	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.IsPipelineOverrided"), ImportAssetParameters.OverridePipelines.Num() > 0));
-	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.bReplaceExisting"), ImportAssetParameters.bReplaceExisting));
+	const bool bIsPipelineOverride = ImportAssetParameters.OverridePipelines.Num() > 0;
+	AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.IsPipelineOverrided"), bIsPipelineOverride));
+	AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.bReplaceExisting"), ImportAssetParameters.bReplaceExisting));
 	if (!ImportAssetParameters.DestinationName.IsEmpty())
 	{
-		AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.DestinationName"), ImportAssetParameters.DestinationName));
+		AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.DestinationName"), ImportAssetParameters.DestinationName));
 	}
 	
+
 	if (this != &GetInterchangeManager())
 	{
 		UE_LOGF(LogInterchangeEngine, Error, "Cannot import file, the interchange manager use to import this file is not the singleton, use GetInterchangeManager() or GetInterchangeManagerScripted() to acces the interchange manager singleton.");
@@ -1913,19 +1802,15 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		Translator->ReleaseSource();
 	}
 
-	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("SourceExtension"), FPaths::GetExtension(SourceData->GetFilename())));
+	AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("SourceExtension"), FPaths::GetExtension(SourceData->GetFilename())));
 
 	bool bImportScene = ImportType == UE::Interchange::EImportType::ImportType_Scene;
-
+	
 	const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bImportScene);
-
-	if (!UE::Interchange::FPresetAssetUtilities::IsImportPresetEnable())
+	if (InterchangeImportSettings.PipelineStacks.Num() == 0)
 	{
-		if (InterchangeImportSettings.PipelineStacks.Num() == 0)
-		{
-			UE_LOGF(LogInterchangeEngine, Error, "Cannot import file. There is no pipeline stack defined for the %ls import type.", bImportScene ? TEXT("scene") : TEXT("content"));
-			return EarlyExit();
-		}
+		UE_LOGF(LogInterchangeEngine, Error, "Cannot import file. There is no pipeline stack defined for the %ls import type.", bImportScene ? TEXT("scene") : TEXT("content"));
+		return EarlyExit();
 	}
 
 	const bool bIsUnattended = FApp::IsUnattended() || FApp::IsGame() || GIsAutomationTesting || ImportAssetParameters.bIsAutomated;
@@ -2013,7 +1898,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 							}
 
 							//Add an analytic so we can know if a not re-import was turn into a re-import
-							AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.ConvertToReimport"), true));
+							AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.ConvertToReimport"), true));
 						}
 					}
 				}
@@ -2022,16 +1907,13 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	}
 
 	//Set a default pipeline stack if none is valid
-	if (!UE::Interchange::FPresetAssetUtilities::IsImportPresetEnable())
+	if (!InterchangeImportSettings.PipelineStacks.Contains(InterchangeImportSettings.DefaultPipelineStack))
 	{
-		if (!InterchangeImportSettings.PipelineStacks.Contains(InterchangeImportSettings.DefaultPipelineStack))
-		{
-			FInterchangeImportSettings& MutableInterchangeImportSettings = FInterchangeProjectSettingsUtils::GetMutableDefaultImportSettings(bImportScene);
-			TArray<FName> Keys;
-			MutableInterchangeImportSettings.PipelineStacks.GetKeys(Keys);
-			check(Keys.Num() > 0);
-			MutableInterchangeImportSettings.DefaultPipelineStack = Keys[0];
-		}
+		FInterchangeImportSettings& MutableInterchangeImportSettings = FInterchangeProjectSettingsUtils::GetMutableDefaultImportSettings(bImportScene);
+		TArray<FName> Keys;
+		MutableInterchangeImportSettings.PipelineStacks.GetKeys(Keys);
+		check(Keys.Num() > 0);
+		MutableInterchangeImportSettings.DefaultPipelineStack = Keys[0];
 	}
 
 	UInterchangeAssetImportData* OriginalAssetImportData = UInterchangeAssetImportData::GetFromObject(ImportAssetParameters.ReimportAsset);
@@ -2076,6 +1958,8 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		}
 	}
 
+	const bool bIsReimport = OriginalAssetImportData && OriginalAssetImportData->GetPipelines().Num() > 0;
+
 	bool bImportAborted = false; // True when we're unable to go through with the import process
 
 	//Create a task for every source data
@@ -2083,26 +1967,27 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	TaskData.bIsAutomated = ImportAssetParameters.bIsAutomated;
 	TaskData.bFollowRedirectors = ImportAssetParameters.bFollowRedirectors;
 	TaskData.ImportType = ImportType;
+	TaskData.ReimportObject = ImportAssetParameters.ReimportAsset;
 	TaskData.ImportLevel = ImportAssetParameters.ImportLevel;
 	TaskData.DestinationName = ImportAssetParameters.DestinationName;
 	TaskData.bReplaceExisting = ImportAssetParameters.bReplaceExisting;
-	TaskData.bIsOverride = ImportAssetParameters.OverridePipelines.Num() > 0;
 	
-	TaskData.ReimportObject = ImportAssetParameters.ReimportAsset;
-	TaskData.bIsReimport = OriginalAssetImportData && OriginalAssetImportData->GetPipelines().Num() > 0;
+	InitAsyncHelper(AsyncHelper, TaskData, ImportAssetParameters);
+	
+	//We support only one source currently
 
-	InitAsyncHelper(AsyncHelper, TaskData, ImportAssetParameters, ContentBasePath);
-
-	//Create a duplicate of the source data, we need to be multithread safe so we copy it to control the life cycle.
-	// The async helper will hold it and delete it when the import task will be completed.
+	//Create a duplicate of the source data, we need to be multithread safe so we copy it to control the life cycle. The async helper will hold it and delete it when the import task will be completed.
 	UInterchangeSourceData* DuplicateSourceData = Cast<UInterchangeSourceData>(StaticDuplicateObject(SourceData, GetTransientPackage()));
 	//Array of source data to build one graph per source
 	AsyncHelper->SourceDatas.Add(DuplicateSourceData);
 
+	//Get the first source data translator, we currently do not support more then one source.
+	constexpr int32 SourceIndex = 0;
 	UInterchangeTranslatorBase* AsyncTranslator = nullptr;
-	//Add source data translator
+	//Add all source data translator
+	for (int32 SourceDataIndex = 0; SourceDataIndex < AsyncHelper->SourceDatas.Num(); ++SourceDataIndex)
 	{
-		UInterchangeTranslatorBase* SourceTranslator = GetTranslatorForSourceData(AsyncHelper->SourceDatas[OneSourceOnlyIndex]);
+		UInterchangeTranslatorBase* SourceTranslator = GetTranslatorForSourceData(AsyncHelper->SourceDatas[SourceDataIndex]);
 		if (!ensureMsgf(SourceTranslator, TEXT("Each interchange source data should have a valid translator")))
 		{
 			return EarlyExit();
@@ -2110,7 +1995,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 		SourceTranslator->AnalyticsHandler = AsyncHelper->AnalyticsHandler.Get();
 
-		if (TaskData.bIsReimport)
+		if (bIsReimport)
 		{
 			//Set translator settings if we are doing a re-import
 			if (const UInterchangeTranslatorSettings* InterchangeTranslatorSettings = OriginalAssetImportData->GetTranslatorSettings())
@@ -2118,33 +2003,19 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 				SourceTranslator->SetSettings(InterchangeTranslatorSettings);
 			}
 		}
-
-		AsyncTranslator = SourceTranslator;
-
-		ensure(AsyncHelper->Translators.Add(SourceTranslator) == OneSourceOnlyIndex);
+		//Get the expected source index translator
+		if (SourceDataIndex == SourceIndex)
+		{
+			AsyncTranslator = SourceTranslator;
+		}
+		ensure(AsyncHelper->Translators.Add(SourceTranslator) == SourceDataIndex);
 	}
 
-	//Add BaseNodeContainer to be used by translator and pipelines
+	//Create the node graphs for each source data (StrongObjectPtr has to be created on the main thread)
+	for (int32 SourceDataIndex = 0; SourceDataIndex < AsyncHelper->SourceDatas.Num(); ++SourceDataIndex)
 	{
 		AsyncHelper->BaseNodeContainers.Add(TStrongObjectPtr<UInterchangeBaseNodeContainer>(NewObject<UInterchangeBaseNodeContainer>(GetTransientPackage(), NAME_None)));
-		if (!ensureMsgf(AsyncHelper->BaseNodeContainers[OneSourceOnlyIndex].IsValid(), TEXT("Interchange node conatainer is invalid.")))
-		{
-			return EarlyExit();
-		}
-	}
-
-	// Override and reimport are exclusive and override has precedence
-	if (TaskData.bIsOverride)
-	{
-		if (!AsyncHelper->SetPipelinesFromSoftPath(ImportAssetParameters.OverridePipelines))
-		{
-			UE_LOGF(LogInterchangeEngine, Error, "Interchange Import : Failed to load override pipelines. Exiting...");
-			return EarlyExit();
-		}
-	}
-	else if (TaskData.bIsReimport)
-	{
-		if(!AsyncHelper->SetPipelinesFromObject(OriginalAssetImportData->GetPipelines()))
+		if (!ensureMsgf(AsyncHelper->BaseNodeContainers[SourceDataIndex].IsValid(), TEXT("Interchange node conatainer is invalid.")))
 		{
 			return EarlyExit();
 		}
@@ -2156,82 +2027,256 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	}
 	
 	//We need at least one translator
-	if(!ensure(AsyncHelper->Translators.IsValidIndex(OneSourceOnlyIndex)))
+	if(!ensure(AsyncHelper->Translators.IsValidIndex(SourceIndex)))
 	{
 		return EarlyExit();
 	}
 	
 	//Make sure we point on the first translator
-	AsyncTranslator = AsyncHelper->Translators[OneSourceOnlyIndex];
+	AsyncTranslator = AsyncHelper->Translators[SourceIndex];
 
 	UInterchangePipelineConfigurationBase* RegisteredPipelineConfiguration = nullptr;
 
 	//In runtime we do not have any pipeline configurator
 #if WITH_EDITORONLY_DATA
-	TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass;
-	auto LoadDialogClass = [&ImportDialogClass]() -> UInterchangePipelineConfigurationBase*
-		{
-			if (ImportDialogClass.IsLoaded())
-			{
-				UClass* PipelineConfigurationClass = ImportDialogClass.LoadSynchronous();
-				if (PipelineConfigurationClass)
-				{
-					return NewObject<UInterchangePipelineConfigurationBase>(GetTransientPackage(), PipelineConfigurationClass, NAME_None, RF_NoFlags);
-				}
-			}
+	TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass = UE::Interchange::FPresetAssetUtilities::GetImportDialogClass(bImportScene);
 
-			return nullptr;
-		};
-
-	// Temporary: Use class pointed by CVar 'Interchange.FeatureFlags.Editor.DialogClass' if properly set
-	bool bUsingNewImportDialog = false;
-	if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Editor.DialogClass")))
+	if (ImportDialogClass.IsLoaded())
 	{
-		const FSoftObjectPath ClassPath(CVar->GetString());
-
-		if (ClassPath.IsValid())
+		UClass* PipelineConfigurationClass = ImportDialogClass.LoadSynchronous();
+		if (PipelineConfigurationClass)
 		{
-			ImportDialogClass = TSoftClassPtr<UInterchangePipelineConfigurationBase>(ClassPath);
-			RegisteredPipelineConfiguration = LoadDialogClass();
-			bUsingNewImportDialog = RegisteredPipelineConfiguration != nullptr;
+			RegisteredPipelineConfiguration = NewObject<UInterchangePipelineConfigurationBase>(GetTransientPackage(), PipelineConfigurationClass, NAME_None, RF_NoFlags);
 		}
 	}
-	
-	if (!bUsingNewImportDialog)
-	{
-		ImportDialogClass = UE::Interchange::FPresetAssetUtilities::GetImportDialogClass(bImportScene);
-		RegisteredPipelineConfiguration = LoadDialogClass();
-	}
 #endif
+	
+	UInterchangeBaseNodeContainer* BaseNodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
+
+	auto AdjustPipelineSettingForContext = [bIsReimport, bImportScene, &TaskData, BaseNodeContainer, &ContentBasePath](UInterchangePipelineBase* Pipeline)
+		{
+			EInterchangePipelineContext Context;
+			if (bIsReimport)
+			{
+				Context = bImportScene ? EInterchangePipelineContext::SceneReimport : EInterchangePipelineContext::AssetReimport;
+			}
+			else
+			{
+				Context = bImportScene ? EInterchangePipelineContext::SceneImport : EInterchangePipelineContext::AssetImport;
+			}
+			Pipeline->ContentImportPath = ContentBasePath;
+			FInterchangePipelineContextParams ContextParams;
+			ContextParams.ContextType = Context;
+			ContextParams.ReimportAsset = TaskData.ReimportObject;
+			ContextParams.BaseNodeContainer = BaseNodeContainer;
+			Pipeline->AdjustSettingsForContext(ContextParams);
+			Pipeline->DestinationName = TaskData.DestinationName;
+		};
 
 	const bool bSkipImportDialog = AsyncTranslator ? ImportAllWithSamePipelines.Contains(AsyncTranslator->GetClass()) : false;
 	if (bSkipImportDialog)
 	{
 		TArray<UInterchangePipelineBase*> LastImportPipelines = ImportAllWithSamePipelines.FindChecked(AsyncTranslator->GetClass());
-		AsyncHelper->SetPipelines(LastImportPipelines, true);
-		AsyncHelper->UpdateOriginalPipelines();
+		for (const UInterchangePipelineBase* LastImportPipeline : LastImportPipelines)
+		{
+			if(UInterchangePipelineBase* Pipeline = DuplicateObject<UInterchangePipelineBase>(LastImportPipeline, GetTransientPackage()))
+			{
+				//Duplication does not carry the cached context, which CanExecutePipeline needs.
+				Pipeline->TransferAdjustSettings(LastImportPipeline);
+				AsyncHelper->Pipelines.Add(Pipeline);
+				AsyncHelper->OriginalPipelines.Add(Pipeline);
+			}
+		}
 
 		AnalyticsHelper.Send(LastImportPipelines, UniqueId);
+		
 	}
 	else
 	{
 #if WITH_EDITORONLY_DATA
 		bool bShowPipelineStacksConfigurationDialog = !bIsUnattended
-			&& (FInterchangeProjectSettingsUtils::ShouldShowPipelineStacksConfigurationDialog(bImportScene, TaskData.bIsReimport, *SourceData) || ImportAssetParameters.bForceShowDialog)
+			&& (FInterchangeProjectSettingsUtils::ShouldShowPipelineStacksConfigurationDialog(bImportScene, bIsReimport, *SourceData) || ImportAssetParameters.bForceShowDialog)
 			&& !bImportCanceled
-			&& !IsRunningCommandlet()
-			&& RegisteredPipelineConfiguration != nullptr;
+			&& !IsRunningCommandlet();
 #else
 		bool bShowPipelineStacksConfigurationDialog = false;
 #endif
-		
-		AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("ShowImportDialog"), bShowPipelineStacksConfigurationDialog));
 
-		auto SetImportAllWithSamePipelines = [this, &AsyncTranslator](const auto& ToDuplicatePipelines)
+		
+		AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("ShowImportDialog"), bShowPipelineStacksConfigurationDialog));
+
+
+		//If we need to display the dialog we want to translate the source file before showing it
+		if (RegisteredPipelineConfiguration && bShowPipelineStacksConfigurationDialog)
+		{
+			bool bCanTranslate = true;
+			//Make sure we dont translate with a non thread translator that is already lock
+			bool* NonParallelTranslatorLock = nullptr;
+			bool bTranslatorIsThreadSafe = AsyncTranslator->IsThreadSafe();
+			if (!bTranslatorIsThreadSafe)
+			{
+				NonParallelTranslatorLock = NonParallelTranslatorLocks.Find(AsyncTranslator->GetClass());
+				//Add a NonParallelTranslatorLocks for this translator class
+				if (!NonParallelTranslatorLock)
+				{
+					//Create a boolean lock and initialize it to false
+					NonParallelTranslatorLock = &NonParallelTranslatorLocks.FindOrAdd(AsyncTranslator->GetClass());
+					*NonParallelTranslatorLock = false;
+				}
+				//We ensure if we cannot translate
+				bCanTranslate = ensureMsgf(NonParallelTranslatorLock && !(*NonParallelTranslatorLock), TEXT("Interchange, non thread safe translator cannot have multiple instance at the same time."));
+			}
+
+			if (bCanTranslate)
+			{
+				FScopedSlowTask Progress(2.f, NSLOCTEXT("InterchangeManager", "TranslatingSourceFile...", "Translating source file..."));
+				Progress.MakeDialog();
+				Progress.EnterProgressFrame(1.f);
+				//Translate the source
+				for (int32 SourceDataIndex = 0; SourceDataIndex < AsyncHelper->SourceDatas.Num(); ++SourceDataIndex)
+				{
+					constexpr uint64 PipelinePrerequistes = INTERCHANGE_INVALID_TASK_ID;
+					//Log the source we begin importing
+					UE_LOGF(LogInterchangeEngine, Display, "Interchange start importing source [%ls]", *AsyncHelper->SourceDatas[SourceDataIndex]->GetFilename());
+					UE::Interchange::FTaskTranslator TaskTranslator(SourceDataIndex, AsyncHelper);
+					TaskTranslator.Execute();
+					AsyncHelper->TranslatorTasks.Add(PipelinePrerequistes);
+				}
+				Progress.EnterProgressFrame(1.f);
+			}
+			else
+			{
+				//If we already have a running non thread safe translator, we cannot translate here
+				UE_LOGF(LogInterchangeEngine, Error, "Interchange cannot translate simultanously multiple file with a non thread safe translator. Source file [%ls]", *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
+				bShowPipelineStacksConfigurationDialog = false;
+			}
+		}
+
+		const TMap<FName, FInterchangePipelineStack>& DefaultPipelineStacks = InterchangeImportSettings.PipelineStacks;
+
+		const FName ReimportPipelineName = "ReimportPipeline";
+		const FName OverridePipelineName = "OverridePipeline";
+		TArray<FInterchangeStackInfo> PipelineStacks;
+		TArray<UInterchangePipelineBase*> OutPipelines;
+
+		if (ImportAssetParameters.OverridePipelines.IsEmpty())
+		{
+			//Fill the Stacks before showing the UI
+			if (bIsReimport)
+			{
+				FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
+				StackInfo.StackName = ReimportPipelineName;
+
+				TArray<UObject*> Pipelines = OriginalAssetImportData->GetPipelines();
+				for (UObject* CurrentPipeline : Pipelines)
+				{
+					UInterchangePipelineBase* SourcePipeline = Cast<UInterchangePipelineBase>(CurrentPipeline);
+					if (!SourcePipeline)
+					{
+						if (UInterchangePythonPipelineAsset* PythonPipelineAsset = Cast<UInterchangePythonPipelineAsset>(CurrentPipeline))
+						{
+							SourcePipeline = PythonPipelineAsset->GeneratedPipeline;
+						}
+					}
+					if (SourcePipeline && SourcePipeline->SupportReimport()) //Its possible a pipeline doesn't exist anymore so it wont load into memory when we loading the outer asset
+					{
+						//Duplicate the pipeline saved in the asset import data
+						UInterchangePipelineBase* GeneratedPipeline = Cast<UInterchangePipelineBase>(StaticDuplicateObject(SourcePipeline, GetTransientPackage()));
+						// Make sure that the instance does not carry over standalone and public flags as they are not actual assets to be persisted
+						GeneratedPipeline->ClearFlags(EObjectFlags::RF_Standalone | EObjectFlags::RF_Public);
+						constexpr bool bFromReImportOrOverride = true;
+						GeneratedPipeline->SetFromReimportOrOverride(bFromReImportOrOverride);
+						AdjustPipelineSettingForContext(GeneratedPipeline);
+						StackInfo.Pipelines.Add(GeneratedPipeline);
+					}
+					else if (!SourcePipeline)
+					{
+						//A pipeline was not loaded
+						UE_LOGF(LogInterchangeEngine, Warning, "Interchange Reimport: Missing import pipeline from the reimporting asset. The reimport might fail.");
+					}
+				}
+			}
+
+			UE::Interchange::FScopedTranslator ScopedTranslator(SourceData);
+			if (GInterchangeImportPresetEnable)
+			{
+				const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+				PresetProjectSettings->IteratePipelineStackFromTranslator(ScopedTranslator.GetTranslator(), bImportScene,
+					[&PipelineStacks, &AdjustPipelineSettingForContext](FName StackName, const TArray<UObject*>& PipelineObjects) -> void
+					{
+						FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
+						StackInfo.StackName = StackName;
+						
+						for (const UObject* PipelineObject : PipelineObjects)
+						{
+							if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance(PipelineObject))
+							{
+								AdjustPipelineSettingForContext(GeneratedPipeline);
+								StackInfo.Pipelines.Add(GeneratedPipeline);
+							}
+						}
+					});
+			}
+			else
+			{
+				for (const TPair<FName, FInterchangePipelineStack>& PipelineStackInfo : DefaultPipelineStacks)
+				{
+					FName StackName = PipelineStackInfo.Key;
+					FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
+					StackInfo.StackName = StackName;
+
+					const FInterchangePipelineStack& PipelineStack = PipelineStackInfo.Value;
+					const TArray<FSoftObjectPath>* Pipelines = &PipelineStack.Pipelines;
+
+					// If applicable, check to see if a specific pipeline stack is associated with this translator
+					for (const FInterchangeTranslatorPipelines& TranslatorPipelines : PipelineStack.PerTranslatorPipelines)
+					{
+						const UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous();
+						if (TranslatorClass && ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
+						{
+							Pipelines = &TranslatorPipelines.Pipelines;
+							break;
+						}
+					}
+
+					for (int32 PipelineIndex = 0; PipelineIndex < Pipelines->Num(); ++PipelineIndex)
+					{
+						if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance((*Pipelines)[PipelineIndex]))
+						{
+							AdjustPipelineSettingForContext(GeneratedPipeline);
+							StackInfo.Pipelines.Add(GeneratedPipeline);
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			//If we receive an override list of pipelines add them to the stack
+			FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
+			StackInfo.StackName = OverridePipelineName;
+			for (int32 GraphPipelineIndex = 0; GraphPipelineIndex < ImportAssetParameters.OverridePipelines.Num(); ++GraphPipelineIndex)
+			{
+				UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance(ImportAssetParameters.OverridePipelines[GraphPipelineIndex]);
+				if (!GeneratedPipeline)
+				{
+					UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Overridden pipeline array contains a NULL pipeline. Fix your script or code to avoid this issue.");
+					continue;
+				}
+				else
+				{
+					GeneratedPipeline->ClearFlags(EObjectFlags::RF_Standalone | EObjectFlags::RF_Public);
+					constexpr bool bFromReImportOrOverride = true;
+					GeneratedPipeline->SetFromReimportOrOverride(bFromReImportOrOverride);
+					AdjustPipelineSettingForContext(GeneratedPipeline);
+					StackInfo.Pipelines.Add(GeneratedPipeline);
+				}
+			}
+		}
+
+		auto SetImportAllWithSamePipelines = [this, &AsyncTranslator](TArray<UInterchangePipelineBase*>& ToDuplicatePipelines)
 			{
 				TArray<UInterchangePipelineBase*>& PipelineList = ImportAllWithSamePipelines.FindOrAdd(AsyncTranslator->GetClass());
-				PipelineList.Reset(ToDuplicatePipelines.Num());
-
 				for (const UInterchangePipelineBase* Pipeline : ToDuplicatePipelines)
 				{
 					if (UInterchangePipelineBase* DupPipeline = DuplicateObject<UInterchangePipelineBase>(Pipeline, GetTransientPackage()))
@@ -2242,193 +2287,107 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 				}
 			};
 
-#if WITH_EDITORONLY_DATA
-		// Temporary: Use the new import dialog if the console variable, Interchange.FeatureFlags.Editor.DialogClass, was properly set
-		bUsingNewImportDialog = bUsingNewImportDialog && bShowPipelineStacksConfigurationDialog;
-		if(bUsingNewImportDialog)
+		if (bIsReimport)
 		{
-			EInterchangePipelineConfigurationDialogResult DialogResult = RegisteredPipelineConfiguration->ShowPipelineConfigurationDialog(AsyncHelper);
-
-			switch (DialogResult)
+			if (RegisteredPipelineConfiguration && bShowPipelineStacksConfigurationDialog && !bIsUnattended)
 			{
-				case EInterchangePipelineConfigurationDialogResult::Cancel:
+				//Show the dialog, a plugin should have registered this dialog. We use a plugin to be able to use editor code when doing UI
+				EInterchangePipelineConfigurationDialogResult DialogResult = RegisteredPipelineConfiguration->ScriptedShowReimportPipelineConfigurationDialog(PipelineStacks, OutPipelines, DuplicateSourceData, AsyncTranslator, BaseNodeContainer, ImportAssetParameters.ReimportAsset, bImportScene);
+				if (DialogResult == EInterchangePipelineConfigurationDialogResult::Cancel)
 				{
 					bImportCanceled = true;
-					break;
 				}
-
-				// Replicate actions done with the current import dialog
-				case EInterchangePipelineConfigurationDialogResult::ImportAll:
+				if (DialogResult == EInterchangePipelineConfigurationDialogResult::ImportAll)
 				{
-					SetImportAllWithSamePipelines(AsyncHelper->Pipelines);
-				}
-				[[fallthrough]];
-				case EInterchangePipelineConfigurationDialogResult::Import:
-				{
-					break;
-				}
-
-				case EInterchangePipelineConfigurationDialogResult::SaveConfig: // Returned when dialog is invoked from UInterchangeImportTestPlan
-				default:
-					break;
-			}
-		}
-
-		else
-#endif		
-		{
-			//If we need to display the dialog we want to translate the source file before showing it
-			if (bShowPipelineStacksConfigurationDialog)
-			{
-				if(!TranslateSourceData(AsyncHelper))
-				{
-					bShowPipelineStacksConfigurationDialog = false;
-				}
-			}
-
-			//If we need to display the legacy dialog we want to translate the source file before showing it
-			if (bShowPipelineStacksConfigurationDialog)
-			{
-				bool bCanTranslate = true;
-				//Make sure we dont translate with a non thread translator that is already lock
-				bool* NonParallelTranslatorLock = nullptr;
-				bool bTranslatorIsThreadSafe = AsyncTranslator->IsThreadSafe();
-				if (!bTranslatorIsThreadSafe)
-				{
-					NonParallelTranslatorLock = NonParallelTranslatorLocks.Find(AsyncTranslator->GetClass());
-					//Add a NonParallelTranslatorLocks for this translator class
-					if (!NonParallelTranslatorLock)
-					{
-						//Create a boolean lock and initialize it to false
-						NonParallelTranslatorLock = &NonParallelTranslatorLocks.FindOrAdd(AsyncTranslator->GetClass());
-						*NonParallelTranslatorLock = false;
-					}
-					//We ensure if we cannot translate
-					bCanTranslate = ensureMsgf(NonParallelTranslatorLock && !(*NonParallelTranslatorLock), TEXT("Interchange, non thread safe translator cannot have multiple instance at the same time."));
-				}
-
-				if (bCanTranslate)
-				{
-					FScopedSlowTask Progress(2.f, NSLOCTEXT("InterchangeManager", "TranslatingSourceFile...", "Translating source file..."));
-					Progress.MakeDialog();
-					Progress.EnterProgressFrame(1.f);
-					//Translate the source
-					{
-						constexpr uint64 PipelinePrerequistes = INTERCHANGE_INVALID_TASK_ID;
-						//Log the source we begin importing
-						UE_LOGF(LogInterchangeEngine, Display, "Interchange start importing source [%ls]", *AsyncHelper->SourceDatas[OneSourceOnlyIndex]->GetFilename());
-						UE::Interchange::FTaskTranslator TaskTranslator(OneSourceOnlyIndex, AsyncHelper);
-						TaskTranslator.Execute();
-						AsyncHelper->TranslatorTasks.Add(PipelinePrerequistes);
-					}
-					Progress.EnterProgressFrame(1.f);
-
-					// Adjust AsyncHelper's pipelines based on newly added translated nodes.
-					AsyncHelper->AdjustAllPipelineSettingFromTaskContext();
-				}
-				else
-				{
-					//If we already have a running non thread safe translator, we cannot translate here
-					UE_LOGF(LogInterchangeEngine, Error, "Interchange cannot translate simultanously multiple file with a non thread safe translator. Source file [%ls]", *AsyncHelper->SourceDatas[OneSourceOnlyIndex]->ToDisplayString());
-					bShowPipelineStacksConfigurationDialog = false;
-				}
-			}
-
-			TArray<FInterchangeStackInfo> PipelineStacks = BuildPipelineStack(*AsyncHelper);
-			TArray<UInterchangePipelineBase*> OutPipelines;
-
-			UInterchangeBaseNodeContainer* BaseNodeContainer = AsyncHelper->BaseNodeContainers[OneSourceOnlyIndex].Get();
-
-			if (TaskData.bIsReimport)
-			{
-				if (bShowPipelineStacksConfigurationDialog)
-				{
-					//Show the dialog, a plugin should have registered this dialog. We use a plugin to be able to use editor code when doing UI
-					EInterchangePipelineConfigurationDialogResult DialogResult = RegisteredPipelineConfiguration->ScriptedShowReimportPipelineConfigurationDialog(PipelineStacks, OutPipelines, DuplicateSourceData, AsyncTranslator, BaseNodeContainer, ImportAssetParameters.ReimportAsset, bImportScene);
-					if (DialogResult == EInterchangePipelineConfigurationDialogResult::Cancel)
-					{
-						bImportCanceled = true;
-					}
-					if (DialogResult == EInterchangePipelineConfigurationDialogResult::ImportAll)
-					{
-						SetImportAllWithSamePipelines(OutPipelines);
-					}
-				}
-				else
-				{
-					// On reimport or with override, the first FInterchangeStackInfo in PipelineStacks is the one to use
-					// for import. See BuildPipelineStack
-					if (ensure(!PipelineStacks.IsEmpty()))
-					{
-						OutPipelines = PipelineStacks[0].Pipelines;
-					}
-					else
-					{
-						return EarlyExit();
-					}
+					SetImportAllWithSamePipelines(OutPipelines);
 				}
 			}
 			else
 			{
-				if (bShowPipelineStacksConfigurationDialog)
-				{
-					//Show the dialog, a plugin should have register this dialog. We use a plugin to be able to use editor code when doing UI
-					EInterchangePipelineConfigurationDialogResult DialogResult = bImportScene
-						? RegisteredPipelineConfiguration->ScriptedShowScenePipelineConfigurationDialog(PipelineStacks, OutPipelines, DuplicateSourceData, AsyncTranslator, BaseNodeContainer)
-						: RegisteredPipelineConfiguration->ScriptedShowPipelineConfigurationDialog(PipelineStacks, OutPipelines, DuplicateSourceData, AsyncTranslator, BaseNodeContainer);
+				FName ClosurePipelineStackName = ImportAssetParameters.OverridePipelines.IsEmpty() ? ReimportPipelineName : OverridePipelineName;
+				//When we do not show the UI we use the original import stack or the provided override
+				FInterchangeStackInfo* StackInfoPtr = PipelineStacks.FindByPredicate([ClosurePipelineStackName](const FInterchangeStackInfo& StackInfo)
+					{
+						return StackInfo.StackName == ClosurePipelineStackName;
+					});
 
-					if (DialogResult == EInterchangePipelineConfigurationDialogResult::Cancel)
+				check(StackInfoPtr);
+				OutPipelines = StackInfoPtr->Pipelines;
+			}
+		}
+		else
+		{
+			if (RegisteredPipelineConfiguration && bShowPipelineStacksConfigurationDialog)
+			{
+				//Show the dialog, a plugin should have register this dialog. We use a plugin to be able to use editor code when doing UI
+				EInterchangePipelineConfigurationDialogResult DialogResult = bImportScene
+					? RegisteredPipelineConfiguration->ScriptedShowScenePipelineConfigurationDialog(PipelineStacks, OutPipelines, DuplicateSourceData, AsyncTranslator, BaseNodeContainer)
+					: RegisteredPipelineConfiguration->ScriptedShowPipelineConfigurationDialog(PipelineStacks, OutPipelines, DuplicateSourceData, AsyncTranslator, BaseNodeContainer);
+
+				if (DialogResult == EInterchangePipelineConfigurationDialogResult::Cancel)
+				{
+					bImportCanceled = true;
+				}
+				if (DialogResult == EInterchangePipelineConfigurationDialogResult::ImportAll)
+				{
+					SetImportAllWithSamePipelines(OutPipelines);
+				}
+			}
+			else
+			{
+				FName DefaultStackName = FInterchangeProjectSettingsUtils::GetDefaultPipelineStackName(bImportScene, *DuplicateSourceData);
+				FInterchangeStackInfo* StackInfoPtr = PipelineStacks.FindByPredicate([DefaultStackName](const FInterchangeStackInfo& StackInfo)
 					{
-						bImportCanceled = true;
-					}
-					if (DialogResult == EInterchangePipelineConfigurationDialogResult::ImportAll)
+						return StackInfo.StackName == DefaultStackName;
+					});
+				if (StackInfoPtr)
+				{
+					//When we do not show the UI we use the original stack
+					OutPipelines = StackInfoPtr->Pipelines;
+				}
+				else if (PipelineStacks.Num() > 0)
+				{
+					//Take the first valid stack
+					for (FInterchangeStackInfo& StackInfo : PipelineStacks)
 					{
-						SetImportAllWithSamePipelines(OutPipelines);
+						if (!StackInfo.Pipelines.IsEmpty())
+						{
+							OutPipelines = StackInfo.Pipelines;
+							UE_LOGF(LogInterchangeEngine, Display, "Interchange import: Using stack [%ls] to import.", *StackInfo.StackName.ToString());
+							break;
+						}
 					}
 				}
 				else
 				{
-					FName DefaultStackName = FInterchangeProjectSettingsUtils::GetDefaultPipelineStackName(bImportScene, *DuplicateSourceData);
-					FInterchangeStackInfo* StackInfoPtr = PipelineStacks.FindByPredicate([DefaultStackName](const FInterchangeStackInfo& StackInfo)
-						{
-							return StackInfo.StackName == DefaultStackName;
-						});
-					
-					if (StackInfoPtr)
-					{
-						//When we do not show the UI we use the original stack
-						OutPipelines = StackInfoPtr->Pipelines;
-					}
-					else if (PipelineStacks.Num() > 0)
-					{
-						//Take the first valid stack
-						for (FInterchangeStackInfo& StackInfo : PipelineStacks)
-						{
-							if (!StackInfo.Pipelines.IsEmpty())
-							{
-								OutPipelines = StackInfo.Pipelines;
-								UE_LOGF(LogInterchangeEngine, Display, "Interchange import: Using stack [%ls] to import.", *StackInfo.StackName.ToString());
-								break;
-							}
-						}
-					}
-					else
-					{
-						UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Cannot find any valid stack, canceling import.");
-						bImportCanceled = true;
-					}
+					UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Cannot find any valid stack, canceling import.");
+					bImportCanceled = true;
 				}
-			}
-
-			if (!bImportCanceled)
-			{
-				AsyncHelper->Pipelines = MoveTemp(OutPipelines);
 			}
 		}
 
 		if (!bImportCanceled)
 		{
-			AsyncHelper->UpdateOriginalPipelines();
+			// Simply move the existing pipeline
+			AsyncHelper->Pipelines = MoveTemp(OutPipelines);
+
+			//Fill the original pipeline array that will be save in the asset import data
+			for (UInterchangePipelineBase* Pipeline : AsyncHelper->Pipelines)
+			{
+				if (UInterchangePythonPipelineBase* PythonPipeline = Cast<UInterchangePythonPipelineBase>(Pipeline))
+				{
+					UInterchangePythonPipelineAsset* PythonPipelineAsset = NewObject<UInterchangePythonPipelineAsset>(GetTransientPackage());
+					PythonPipelineAsset->PythonClass = PythonPipeline->GetClass();
+					PythonPipelineAsset->SetupFromPipeline(PythonPipeline);
+					AsyncHelper->OriginalPipelines.Add(PythonPipelineAsset);
+				}
+				else
+				{
+					AsyncHelper->OriginalPipelines.Add(Pipeline);
+				}
+
+			}
+
 			AnalyticsHelper.Send(AsyncHelper->Pipelines, UniqueId);
 		}
 	}
@@ -2453,7 +2412,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	if (bImportCanceled || bImportAborted)
 	{
 		
-		AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Canceled"), bImportCanceled));
+		AnalyticsHelper.Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Canceled"), bImportCanceled));
 		AsyncHelper->InitCancel();
 
 		//if it is a re-import, re-instate the backedup source data:
@@ -2466,16 +2425,20 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 			}
 		}
 	}
-	//If it is a re-import, clear the backed up source data:
-	else if (UObject* ReimportCandidate = AsyncHelper->TaskData.ReimportObject)
+	else
 	{
-		if (const UClass* FactoryClass = GetRegisteredFactoryClass(ReimportCandidate->GetClass()))
+		//If it is a re-import, clear the backedup source data:
+		if (UObject* ReimportCandidate = AsyncHelper->TaskData.ReimportObject)
 		{
-			UInterchangeFactoryBase* FactoryBase = FactoryClass->GetDefaultObject<UInterchangeFactoryBase>();
-			FactoryBase->ClearBackupSourceData(ReimportCandidate);
+			if (const UClass* FactoryClass = GetRegisteredFactoryClass(ReimportCandidate->GetClass()))
+			{
+				UInterchangeFactoryBase* FactoryBase = FactoryClass->GetDefaultObject<UInterchangeFactoryBase>();
+				FactoryBase->ClearBackupSourceData(ReimportCandidate);
+			}
 		}
 	}
 
+	AsyncHelper->ContentBasePath = ContentBasePath;
 	//Queue the task cancel or not, we need to return a valid asset import result
 	FQueuedTaskData QueuedTaskData;
 	QueuedTaskData.AsyncHelper = AsyncHelper;
@@ -2507,6 +2470,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 	StartQueuedTasks();
 
+	PreReturn();
 	return TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>{ AsyncHelper->AssetImportResult, AsyncHelper->SceneImportResult };
 }
 
@@ -2724,11 +2688,10 @@ const UClass* UInterchangeManager::GetRegisteredFactoryClass(const UClass* Class
 	return Result;
 }
 
-void UInterchangeManager::InitAsyncHelper(TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper, const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters, const FString& TargetedContentFolder)
+void UInterchangeManager::InitAsyncHelper(TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper, const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters)
 {
 	//Copy the task data
 	AsyncHelper->TaskData = Data;
-	AsyncHelper->ContentBasePath = TargetedContentFolder;
 	
 	AsyncHelper->AssetImportResult->OnObjectDone = ImportAssetParameters.OnAssetDone;
 	AsyncHelper->AssetImportResult->OnObjectDoneNative = ImportAssetParameters.OnAssetDoneNative;
@@ -2768,9 +2731,9 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 		ImportTimeDelta = FPlatformTime::Seconds() - AsyncHelperPtr->TaskExecuteStarted;
 
 		//Free the lock to allow the next import to happen
-		if (AsyncHelperPtr->Translators.IsValidIndex(OneSourceOnlyIndex))
+		if (AsyncHelperPtr->Translators.IsValidIndex(0))
 		{
-			if (bool* bTranslatorLock = NonParallelTranslatorLocks.Find(AsyncHelperPtr->Translators[OneSourceOnlyIndex]->GetClass()))
+			if (bool* bTranslatorLock = NonParallelTranslatorLocks.Find(AsyncHelperPtr->Translators[0]->GetClass()))
 			{
 				*bTranslatorLock = false;
 			}
@@ -3260,179 +3223,4 @@ void UInterchangeManager::RemoveImportTask(int32 AsyncHelperUniqueId)
 	{
 		ImportTasks.Remove(ToRemoveAsyncHelper);
 	}
-}
-TArray<FInterchangeStackInfo> UInterchangeManager::BuildPipelineStack(UE::Interchange::FImportAsyncHelper& AsyncHelper)
-{
-	using namespace UE::Interchange;
-
-	const FName ReimportPipelineName = "ReimportPipeline";
-	const FName OverridePipelineName = "OverridePipeline";
-
-	const bool bIsSceneImport = AsyncHelper.TaskData.ImportType == UE::Interchange::EImportType::ImportType_Scene;
-
-	TArray<FInterchangeStackInfo> PipelineStacks;
-
-	if (AsyncHelper.TaskData.bIsOverride)
-	{
-		//If we receive an override list of pipelines add them to the stack
-		FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
-		StackInfo.StackName = OverridePipelineName;
-		StackInfo.Pipelines.Reserve(AsyncHelper.Pipelines.Num());
-		for (TObjectPtr<UInterchangePipelineBase>& Pipeline : AsyncHelper.Pipelines)
-		{
-			StackInfo.Pipelines.Add(Pipeline.Get());
-		}
-	}
-	else
-	{
-		//Fill the Stacks before showing the UI
-		if (AsyncHelper.TaskData.bIsReimport)
-		{
-			FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
-			StackInfo.StackName = ReimportPipelineName;
-			StackInfo.Pipelines.Reserve(AsyncHelper.Pipelines.Num());
-			for (TObjectPtr<UInterchangePipelineBase>& Pipeline : AsyncHelper.Pipelines)
-			{
-				StackInfo.Pipelines.Add(Pipeline.Get());
-			}
-		}
-
-		if (FPresetAssetUtilities::IsImportPresetEnable())
-		{
-			using namespace UE::Interchange::PresetAsset;
-
-			// Fill up the stack with the presets from the user's profile which are associated with the translator and the type of import
-			// Only those are needed because PipelineStacks must only contain data from the project settings 
-			TArray<FAssetData> PresetsFromSettings;
-			{
-				TArray<FAssetData> PresetsNotFromSettings; // Not need for PipelineStacks
-				const FString DefaultStackName = FPresetAssetUtilities::GetPresetAssetsForTranslator(*(AsyncHelper.Translators[OneSourceOnlyIndex]), bIsSceneImport, PresetsFromSettings, PresetsNotFromSettings);
-			}
-
-			for (const FAssetData& AssetData : PresetsFromSettings)
-			{
-				if (UInterchangeImportPresetAsset* PresetAsset = Cast<UInterchangeImportPresetAsset>(AssetData.GetAsset()))
-				{
-					FInterchangeStackInfo StackInfo;
-
-					StackInfo.StackName = PresetAsset->DisplayName;
-
-					StackInfo.Pipelines.Reserve(PresetAsset->GetPipelineObjectCount());
-					for (int32 Index = 0; Index < PresetAsset->GetPipelineObjectCount(); ++Index)
-					{
-						if (UObject* PipelineObject = PresetAsset->GetPipelineObjectFromIndex(Index))
-						{
-							if (UInterchangePipelineBase* PipelineDup = FInterchangePipelineUtilities::GeneratePipelineBaseInstance(PipelineObject))
-							{
-								// If it is a reimport, only add pipeline if it supports reimport
-								if (!AsyncHelper.TaskData.bIsReimport || PipelineDup->SupportReimport())
-								{
-									AsyncHelper.AdjustPipelineSettingFromTaskContext(PipelineDup);
-									StackInfo.Pipelines.Add(PipelineDup);
-								}
-							}
-						}
-					}
-
-					if (StackInfo.Pipelines.Num() > 0)
-					{
-						PipelineStacks.Emplace(MoveTemp(StackInfo));
-					}
-				}
-			}
-		}
-		else
-		{
-			const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bIsSceneImport);
-			const TMap<FName, FInterchangePipelineStack>& DefaultPipelineStacks = InterchangeImportSettings.PipelineStacks;
-
-			UInterchangeTranslatorBase* Translator = AsyncHelper.Translators[OneSourceOnlyIndex];
-			for (const TPair<FName, FInterchangePipelineStack>& PipelineStackInfo : DefaultPipelineStacks)
-			{
-				FName StackName = PipelineStackInfo.Key;
-				FInterchangeStackInfo StackInfo;
-				StackInfo.StackName = StackName;
-
-				const FInterchangePipelineStack& PipelineStack = PipelineStackInfo.Value;
-				const TArray<FSoftObjectPath>* Pipelines = &PipelineStack.Pipelines;
-
-				// If applicable, check to see if a specific pipeline stack is associated with this translator
-				for (const FInterchangeTranslatorPipelines& TranslatorPipelines : PipelineStack.PerTranslatorPipelines)
-				{
-					const UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous();
-					if (TranslatorClass && Translator->IsA(TranslatorClass))
-					{
-						Pipelines = &TranslatorPipelines.Pipelines;
-						break;
-					}
-				}
-
-				StackInfo.Pipelines.Reserve(Pipelines->Num());
-				for (const FSoftObjectPath& PipelineObjectPath : *Pipelines)
-				{
-					if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance(PipelineObjectPath))
-					{
-						AsyncHelper.AdjustPipelineSettingFromTaskContext(GeneratedPipeline);
-						StackInfo.Pipelines.Add(GeneratedPipeline);
-					}
-				}
-
-				if (StackInfo.Pipelines.Num() > 0)
-				{
-					PipelineStacks.Emplace(MoveTemp(StackInfo));
-				}
-			}
-		}
-	}
-
-	return PipelineStacks;
-}
-
-bool UInterchangeManager::TranslateSourceData(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper)
-{
-	if (!AsyncHelper || !AsyncHelper->Translators.IsValidIndex(OneSourceOnlyIndex))
-	{
-		return false;
-	}
-
-	UInterchangeTranslatorBase* AsyncTranslator = AsyncHelper->Translators[OneSourceOnlyIndex];
-
-	bool bCanTranslate = true;
-	//Make sure we don't translate with a non thread translator that is already lock
-	bool* NonParallelTranslatorLock = nullptr;
-	if (!AsyncTranslator->IsThreadSafe())
-	{
-		NonParallelTranslatorLock = NonParallelTranslatorLocks.Find(AsyncTranslator->GetClass());
-		//Add a NonParallelTranslatorLocks for this translator class
-		if (!NonParallelTranslatorLock)
-		{
-			//Create a boolean lock and initialize it to false
-			NonParallelTranslatorLock = &NonParallelTranslatorLocks.FindOrAdd(AsyncTranslator->GetClass());
-			*NonParallelTranslatorLock = false;
-		}
-		//We ensure if we cannot translate
-		bCanTranslate = ensureMsgf(NonParallelTranslatorLock && !(*NonParallelTranslatorLock), TEXT("Interchange, non thread safe translator cannot have multiple instance at the same time."));
-	}
-
-	if (!bCanTranslate)
-	{
-		UE_LOGF(LogInterchangeEngine, Error, "Interchange cannot translate simultanously multiple file with a non thread safe translator. Source file [%ls]", *AsyncHelper->SourceDatas[OneSourceOnlyIndex]->ToDisplayString());
-		return false;
-	}
-
-	FScopedSlowTask Progress(2.f, NSLOCTEXT("InterchangeManager", "TranslatingSourceFile...", "Translating source file..."));
-	Progress.MakeDialog();
-	Progress.EnterProgressFrame(1.f);
-	//Translate the source
-	{
-		constexpr uint64 PipelinePrerequistes = INTERCHANGE_INVALID_TASK_ID;
-		//Log the source we begin importing
-		UE_LOGF(LogInterchangeEngine, Display, "Interchange start importing source [%ls]", *AsyncHelper->SourceDatas[OneSourceOnlyIndex]->GetFilename());
-		UE::Interchange::FTaskTranslator TaskTranslator(OneSourceOnlyIndex, AsyncHelper);
-		TaskTranslator.Execute();
-		AsyncHelper->TranslatorTasks.Add(PipelinePrerequistes);
-	}
-	Progress.EnterProgressFrame(1.f);
-
-	return true;
 }

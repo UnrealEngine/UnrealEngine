@@ -39,10 +39,7 @@ namespace UE::Interchange
 		 *  - If PipelineObject's class is a child of UInterchangePythonPipelineAsset, a duplicate of PipelineObject is returned
 		 *  - If PipelineObject's class is a child of UInterchangeBlueprintPipelineBase, a new object using PipelineObject's GeneratedClass is returned
 		 */
-		UE_API static UObject* DuplicatePipelineBaseFromObject(const UObject* PipelineObject, UObject* Owner = nullptr);
-
-		/* This function takes an asset that represents a pipeline and generates a UInterchangePipelineBase asset. */
-		UE_API static UInterchangePipelineBase* GeneratePipelineBaseInstance(const UObject* PipelineObject, UObject* Owner = nullptr);
+		UE_API static UObject* DuplicatePipelineBaseFromObject(const UObject* PipelineObject, UObject* Owner);
 
 		UE_API static FString GetPipelineDisplayName(const UObject* PipelineObject);
 
@@ -65,12 +62,8 @@ namespace UE::Interchange
 		 * @return a pointer to the GeneratedPipeline member if PipelineObject's class is a child of UInterchangePythonPipelineAsset
 		 * @return a pointer to the CDO of the GeneratedClass member if PipelineObject's class is a child of UInterchangeBlueprintPipelineBase
 		 */
-		UE_API static const UInterchangePipelineBase* GetPipelineBase(const UObject* PipelineObject);
-		/**
-		 * Same as above. The actual UInterchangePipelineBase associated with the PipelineObject.
-		 * Modifying the returned pointer does modify the PipelineObject
-		 */
 		UE_API static UInterchangePipelineBase* GetPipelineBase(UObject* PipelineObject);
+		UE_API static const UInterchangePipelineBase* GetPipelineBase(const UObject* PipelineObject);
 
 		/**
 		 * @return the AssetData's class if its class is a child of UInterchangePipelineBase

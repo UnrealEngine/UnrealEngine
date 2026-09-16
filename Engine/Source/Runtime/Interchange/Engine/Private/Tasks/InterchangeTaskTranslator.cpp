@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "Tasks/InterchangeTaskTranslator.h"
+#include "InterchangeTaskTranslator.h"
 
 #include "CoreMinimal.h"
 #include "InterchangeEngineLogPrivate.h"
@@ -53,7 +53,6 @@ void UE::Interchange::FTaskTranslator::Execute()
 
 	//Translate the source data
 	UInterchangeBaseNodeContainer& BaseNodeContainer = *(AsyncHelper->BaseNodeContainers[SourceIndex].Get());
-
 	Translator->Translate(BaseNodeContainer);
 
 	//Note: At this point All childrenCache should already be set, as SetNodeParentUid already handles the ChildrenCache.
