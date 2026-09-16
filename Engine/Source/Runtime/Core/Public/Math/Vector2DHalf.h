@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
 #include "Math/Vector2D.h"
@@ -88,9 +91,17 @@ public:
 	 * @param V Reference to the FVector2DHalf being serialized.
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<( FArchive& Ar, FVector2DHalf& V )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<( ArchiveType& Ar, FVector2DHalf& V )
 	{
 		return Ar << V.X << V.Y;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<( ArchiveType& Ar, FVector2DHalf& V )
+	{
+		static_cast<FArchive&>(Ar) << V;
+		return Ar;
 	}
 };
 
