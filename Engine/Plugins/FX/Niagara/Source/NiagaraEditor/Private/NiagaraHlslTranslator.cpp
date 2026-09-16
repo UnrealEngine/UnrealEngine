@@ -9318,7 +9318,7 @@ void TNiagaraHlslTranslator<GraphBridge>::ProcessCustomHlsl(const FString& InCus
 		for (int32 VarIdx = 0; VarIdx < UniqueParamMapEntriesAliasesIntact.Num(); VarIdx++)
 		{
 			FNiagaraVariable VarAliased = UniqueParamMapEntriesAliasesIntact[VarIdx];
-			FNiagaraVariable VarActual = UniqueParamMapEntries[VarIdx];
+			FNiagaraVariable VarActual = ConvertToSimulationVariable(UniqueParamMapEntries[VarIdx]);
 
 			if (FNiagaraParameterUtilities::IsExternalConstantNamespace(VarAliased, CompileOptions.TargetUsage, CompileOptions.GetTargetUsageBitmask()) ||
 				FNiagaraParameterUtilities::IsExternalConstantNamespace(VarActual, CompileOptions.TargetUsage, CompileOptions.GetTargetUsageBitmask()))
