@@ -3010,6 +3010,11 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 
 void UMetaHumanPerformanceExportUtils::PromptBodyCompatibilitySkeleton(USkeleton* InBodySkeleton)
 {
+	if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+	{
+		return;
+	}
+
 	USkeleton* MetaHumanBaseSkeleton = FindMetaHumanBaseSkeleton();
 	if (!MetaHumanBaseSkeleton)
 	{

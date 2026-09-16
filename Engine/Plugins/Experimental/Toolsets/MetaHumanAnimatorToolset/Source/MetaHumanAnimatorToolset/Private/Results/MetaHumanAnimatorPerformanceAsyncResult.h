@@ -12,6 +12,7 @@
 
 class UFootageCaptureData;
 class UMetaHumanPerformance;
+class FMetaHumanPerformanceNotifier;
 
 /** Async result envelope for generation. The framework resolves the complete Value or a terminal classified error in the same model call. */
 //~ Retains target/config UObject references and owns stage-event subscription lifetime. Subscribe before StartPipeline; tear down on success and on failure.
@@ -52,12 +53,16 @@ public:
 	 */
 	void Fail(EPerformanceErrorCode InErrorCode, const FString& InDetail, const FString& InNextAction, const FString& InFieldName = FString());
 	void AttachPerformance(UMetaHumanPerformance* InPerformance);
+	void AttachNotifier(TSharedRef<FMetaHumanPerformanceNotifier> InNotifier);
+	void ResetNotifier();
+	void StartNotifier();
 	void HandleStageFinished(int32 InStage);
 	void HandleProcessingFinished(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 	void SetStartTimeSeconds(double InStartTimeSeconds);
 	void SetStageStartTimeSeconds(double InStageStartTimeSeconds);
 
 private:
+	TSharedPtr<FMetaHumanPerformanceNotifier> Notifier;
 	bool bFinished = false;
 	double StartTimeSeconds = 0.0;
 	double StageStartTimeSeconds = 0.0;

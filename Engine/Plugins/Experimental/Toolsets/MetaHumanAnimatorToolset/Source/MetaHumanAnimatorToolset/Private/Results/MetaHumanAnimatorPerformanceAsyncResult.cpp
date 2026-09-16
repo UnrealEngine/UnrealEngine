@@ -4,6 +4,7 @@
 
 #include "MetaHumanAnimatorPerformanceInternal.h"
 #include "MetaHumanPerformance.h"
+#include "Utils/MetaHumanPerformanceNotifier.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAnimatorPerformanceAsyncResult)
 
@@ -307,6 +308,24 @@ static void GetNumberOfFramesWithBodyAnimationAndSummary(UMetaHumanPerformance* 
 
 }
 
+void UMetaHumanPerformanceGenerationAsyncResult::AttachNotifier(TSharedRef<FMetaHumanPerformanceNotifier> InNotifier)
+{
+    Notifier = InNotifier;
+}
+
+void UMetaHumanPerformanceGenerationAsyncResult::ResetNotifier()
+{
+	Notifier.Reset();
+}
+
+void UMetaHumanPerformanceGenerationAsyncResult::StartNotifier()
+{
+    if (Notifier.IsValid())
+    {
+        Notifier->StartShowing();
+    }
+}
+
 void UMetaHumanPerformanceGenerationAsyncResult::SetStartTimeSeconds(double InStartTimeSeconds)
 {
     StartTimeSeconds = InStartTimeSeconds;
@@ -503,6 +522,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::Complete(FMetaHumanPerformanceG
         return;
     }
     bFinished = true;
+    Notifier.Reset();
 #if WITH_EDITOR
     if (IsValid(Performance))
     {
@@ -525,6 +545,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::Fail(EPerformanceErrorCode InEr
         return;
     }
     bFinished = true;
+    Notifier.Reset();
 #if WITH_EDITOR
     if (IsValid(Performance))
     {

@@ -4,6 +4,7 @@
 
 #include "MetaHumanAnimatorPerformanceInternal.h"
 #include "Results/MetaHumanAnimatorPerformanceAsyncResult.h"
+#include "Utils/MetaHumanPerformanceNotifier.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CameraCalibration.h"
@@ -571,20 +572,29 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     Performance->OnStageProcessingFinished().AddUObject(Result, &UMetaHumanPerformanceGenerationAsyncResult::HandleStageFinished);
     Performance->OnProcessingFinished().AddUObject(Result, &UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished);
 #endif
+    Result->AttachNotifier(FMetaHumanPerformanceNotifier::Attach(Performance));
     const EStartPipelineErrorType StartError = Performance->StartPipeline(true);
-    if (StartError != EStartPipelineErrorType::None)
-    {
-        if (bCreatedPerformanceThisCall)
-        {
-            Performance->RemoveFromRoot();
-            MetaHumanAnimatorToolsetPrivate::DeleteCreatedPerformanceAsset(PerformanceAssetPath);
-        }
 
-        const EPerformanceErrorCode ErrorCode = StartError == EStartPipelineErrorType::SuspiciousFrameRate ? EPerformanceErrorCode::InvalidInput : EPerformanceErrorCode::PipelineStartFailed;
-        Result->Fail(ErrorCode,
-            FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
-            TEXT("Check the source footage frame rate and Params for the reported condition, then retry."));
-    }
+	if (StartError == EStartPipelineErrorType::None)
+	{
+		Result->StartNotifier();
+	}
+	else
+	{
+		Result->ResetNotifier();
+
+		if (bCreatedPerformanceThisCall)
+		{
+			Performance->RemoveFromRoot();
+			MetaHumanAnimatorToolsetPrivate::DeleteCreatedPerformanceAsset(PerformanceAssetPath);
+		}
+
+		const EPerformanceErrorCode ErrorCode = StartError == EStartPipelineErrorType::SuspiciousFrameRate ? EPerformanceErrorCode::InvalidInput : EPerformanceErrorCode::PipelineStartFailed;
+		Result->Fail(ErrorCode,
+					 FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
+					 TEXT("Check the source footage frame rate and Params for the reported condition, then retry."));
+	}
+
     return Result;
 }
 
@@ -803,9 +813,17 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     Performance->OnStageProcessingFinished().AddUObject(Result, &UMetaHumanPerformanceGenerationAsyncResult::HandleStageFinished);
     Performance->OnProcessingFinished().AddUObject(Result, &UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished);
 #endif
+    Result->AttachNotifier(FMetaHumanPerformanceNotifier::Attach(Performance));
     const EStartPipelineErrorType StartError = Performance->StartPipeline(true);
-    if (StartError != EStartPipelineErrorType::None)
-    {
+	
+	if (StartError == EStartPipelineErrorType::None)
+	{
+		Result->StartNotifier();
+	}
+	else
+	{
+		Result->ResetNotifier();
+
         Result->Fail(EPerformanceErrorCode::PipelineStartFailed,
             FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
             TEXT("Check Params for the reported condition, then retry."));
