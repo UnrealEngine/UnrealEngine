@@ -335,7 +335,10 @@ public:
 
 			TMap<FIntPoint, float>& TotalInfluenceMap = PerTargetTotalInfluenceMap.FindOrAdd(AffectedLayer.GetLayer());
 
-			Cache->CacheData(X1, Y1, X2, Y2, bCacheOriginalData);
+			if (!Cache->CacheData(X1, Y1, X2, Y2, bCacheOriginalData))
+			{
+				continue;
+			}
 
 			// The data we'll be writing to
 			TArray<ValueType> Data;
@@ -547,7 +550,10 @@ public:
 		
 		// Erase is currently heightmap-only so we can assume a single target layer : 
 		CacheType& Cache = GetCacheForTargetLayer(/*InLayerInfo = */nullptr);
-		Cache.CacheData(X1, Y1, X2, Y2);
+		if (!Cache.CacheData(X1, Y1, X2, Y2))
+		{
+			return;
+		}
 
 		TArray<ValueType> Data;
 		Cache.GetCachedData(X1, Y1, X2, Y2, Data);
@@ -646,7 +652,10 @@ public:
 
 		// Sculpt is heightmap-only so we can assume a single target layer : 
 		CacheType& Cache = GetCacheForTargetLayer(/*InLayerInfo = */nullptr);
-		Cache.CacheData(X1, Y1, X2, Y2);
+		if (!Cache.CacheData(X1, Y1, X2, Y2))
+		{
+			return;
+		}
 
 		bool bUseClayBrush = UISettings->bUseClayBrush;
 
@@ -948,7 +957,10 @@ public:
 			TArray<ValueType> Data;
 			FLandscapeEditLayerStackDataCache<ToolTarget>& EditLayerDataCache = It.Value;
 			EditLayerDataCache.Initialize(bCombinedLayerOperation);
-			EditLayerDataCache.Read(X1, Y1, X2, Y2, Data);
+			if (!EditLayerDataCache.Read(X1, Y1, X2, Y2, Data))
+			{
+				continue;
+			}
 			const TArray<ValueType> ReadData { Data };
 		
 			const float ToolStrength = FMath::Clamp<float>(this->GetStrength(UISettings) * Pressure, 0.0f, 1.0f);
@@ -1139,8 +1151,6 @@ public:
 			const bool bInitializedFlattenValue = (FlattenValues != nullptr);
 			if (!bInitializedFlattenValue || (UISettings->bPickValuePerApply && bTargetIsHeightmap))
 			{
-				FlattenValues = &PerTargetLayerFlattenValues.FindOrAdd(LayerInfo);
-
 				float FlattenX = static_cast<float>(InteractorPositions[0].Position.X);
 				float FlattenY = static_cast<float>(InteractorPositions[0].Position.Y);
 				int32 FlattenHeightX = FMath::FloorToInt(FlattenX);
@@ -1177,9 +1187,14 @@ public:
 				}
 				else
 				{
-					Cache.CacheData(FlattenHeightX, FlattenHeightY, FlattenHeightX + 1, FlattenHeightY + 1);
+					if (!Cache.CacheData(FlattenHeightX, FlattenHeightY, FlattenHeightX + 1, FlattenHeightY + 1))
+					{
+						continue;
+					}
 					InterpolatedValue = Cache.GetValue(FlattenX, FlattenY);
 				}
+
+				FlattenValues = &PerTargetLayerFlattenValues.FindOrAdd(LayerInfo);
 				FlattenValues->FlattenValue = static_cast<ValueType>(InterpolatedValue);
 
 				if (bUseSlopeFlatten && bTargetIsHeightmap)
@@ -1205,7 +1220,10 @@ public:
 
 			TArray<ValueType> Data;
 			EditLayerDataCache.Initialize(bCombinedLayerOperation);
-			EditLayerDataCache.Read(X1, Y1, X2, Y2, Data);
+			if (!EditLayerDataCache.Read(X1, Y1, X2, Y2, Data))
+			{
+				continue;
+			}
 
 			const float PaintStrength = this->GetStrength(UISettings);
 
@@ -1579,7 +1597,10 @@ public:
 		for (auto& It : this->PerTargetLayerCache)
 		{
 			CacheType& Cache = It.Value;
-			Cache.CacheData(X1, Y1, X2, Y2);
+			if (!Cache.CacheData(X1, Y1, X2, Y2))
+			{
+				continue;
+			}
 			TArray<ValueType> Data;
 			Cache.GetCachedData(X1, Y1, X2, Y2, Data);
 
