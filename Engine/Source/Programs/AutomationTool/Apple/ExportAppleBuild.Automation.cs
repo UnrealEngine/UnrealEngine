@@ -44,6 +44,7 @@ class ExportAppleBuild : BuildCommand
 		string WhatsNew = ParseParamValue("WhatsNew");
 		bool bUpload = !ParseParam("SkipUpload");
 		bool bCheckVersion = ParseParam("CheckVersion");
+		bool bIgnoreLimit = ParseParam("IgnoreLimit");
 		string VersionConflictSigningIdentity = ParseParamValue("VersionConflictSigningIdentity");
 		string VersionConflictIncrement = ParseParamValue("VersionConflictIncrement");
 		string ExportAuthOverride = ParseParamValue("ExportAuthOverride");
@@ -84,6 +85,19 @@ class ExportAppleBuild : BuildCommand
 
 		if (bUpload)
 		{
+			if (IsOverDailyUploadLimit(ProjectFile))
+			{
+				if (bIgnoreLimit)
+				{
+					Logger.LogWarning("Near upload limit but -IgnoreLimit was set; attempting upload.");
+				}
+				else
+				{
+					Logger.LogError("Unable to upload due to hitting set upload cap.");
+					return ExitCode.Error_Unknown;
+				}
+			}
+
 			string PlistPath;
 			if (!string.IsNullOrEmpty(PlistParam) && PlistParam[0] == '/')
 			{
@@ -230,6 +244,137 @@ class ExportAppleBuild : BuildCommand
 	{
 		AppResponse Response = GetAsync<AppResponse>($"apps?filter[bundleId]={BundleId}&fields[apps]=name", CancellationToken).Result;
 		return Response.data[0].id;
+	}
+
+	const string XcodeProjectSettings = "/Script/MacTargetPlatform.XcodeProjectSettings";
+
+	bool IsOverDailyUploadLimit(FileReference ProjectFile)
+	{
+		int MaxUploadsPerDay = ResolveMaxUploadsPerDay(ProjectFile);
+		if (MaxUploadsPerDay < 0)
+		{
+			return false;
+		}
+
+		int RecentUploads = CountUploadsInLast24Hours(MaxUploadsPerDay);
+		if (RecentUploads < 0)
+		{
+			Logger.LogWarning("Could not determine the App Store Connect upload count for the last 24 hours; continuing without a limit check.");
+			return false;
+		}
+
+		bool bOverLimit = RecentUploads >= MaxUploadsPerDay;
+		Logger.Log(bOverLimit ? LogLevel.Warning : LogLevel.Information,
+			"App Store Connect uploads in the last 24 hours: {Used}/{Limit}.", RecentUploads, MaxUploadsPerDay);
+		return bOverLimit;
+	}
+
+	// Checks the max upload builds cap, we check the INI hierarchy for the cap.
+	// BaseEngine.ini should have the defaults set for the apple and our own soft cap limit.
+	int ResolveMaxUploadsPerDay(FileReference ProjectFile)
+	{
+		ConfigHierarchy PlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
+
+		if (!PlatformIni.GetInt32(XcodeProjectSettings, "AppleMaxUploadsPerDay", out int AppleMaxUploadsPerDay) || AppleMaxUploadsPerDay <= 0)
+		{
+			Logger.LogWarning("No usable AppleMaxUploadsPerDay in [{Section}]; continuing without a limit check.", XcodeProjectSettings);
+			return -1;
+		}
+
+		if (!PlatformIni.GetInt32(XcodeProjectSettings, "MaxUploadsPerDay", out int MaxUploadsPerDay) || MaxUploadsPerDay <= 0)
+		{
+			Logger.LogWarning("No usable MaxUploadsPerDay in [{Section}]; continuing without a limit check.", XcodeProjectSettings);
+			return -1;
+		}
+
+		if (MaxUploadsPerDay > AppleMaxUploadsPerDay)
+		{
+			Logger.LogWarning("MaxUploadsPerDay of {Limit} is above Apple's own limit, using {AppleLimit} instead.", MaxUploadsPerDay, AppleMaxUploadsPerDay);
+			return AppleMaxUploadsPerDay;
+		}
+
+		return MaxUploadsPerDay;
+	}
+
+	// This count is account-wide due to Apple's limits applying to all uploads.
+	int CountUploadsInLast24Hours(int Limit)
+	{
+		DateTime CutoffUtc = DateTime.UtcNow.AddHours(-24);
+
+		int Attempts = 0;
+		while (Attempts < 5)
+		{
+			if (Attempts > 0)
+			{
+				Thread.Sleep(15 * 1000);
+			}
+			Attempts++;
+
+			try
+			{
+				int Count = 0;
+				string RequestUrl = "builds?sort=-uploadedDate&fields[builds]=uploadedDate&limit=200";
+				bool bHasProcessedAll = false;
+				while (!bHasProcessedAll)
+				{
+					PagedBuildsResponse Response = GetAsync<PagedBuildsResponse>(RequestUrl, CancellationToken).Result;
+					foreach (BuildInfo Build in Response.data)
+					{
+						string Uploaded = Build.attributes?.uploadedDate;
+						if (string.IsNullOrEmpty(Uploaded) || !DateTimeOffset.TryParse(Uploaded, out DateTimeOffset UploadedTime))
+						{
+							continue;
+						}
+
+						// The response is sorted by newest builds first, once we hit the cut off time we can ignore the rest of the uploaded builds.
+						if (UploadedTime.UtcDateTime < CutoffUtc)
+						{
+							return Count;
+						}
+
+						if (++Count >= Limit)
+						{
+							return Count;
+						}
+					}
+
+					if (Response.links.next == null)
+					{
+						bHasProcessedAll = true;
+					}
+					else
+					{
+						RequestUrl = Response.links.next.Replace(TokenClient.Client.BaseAddress.ToString(), "");
+					}
+				}
+
+				return Count;
+			}
+			catch (AggregateException Ex)
+			{
+				Exception Inner = Ex.InnerException;
+				bool bShouldRetry;
+				if (Inner is HttpRequestException HttpEx)
+				{
+					int StatusCode = (int?)HttpEx.StatusCode ?? 0;
+					bShouldRetry = StatusCode == 0 || StatusCode >= 500 || StatusCode == 429;
+				}
+				else
+				{
+					bShouldRetry = Inner is TaskCanceledException || Inner is TimeoutException || Inner is JsonException;
+				}
+
+				if (!bShouldRetry)
+				{
+					Logger.LogWarning("Got an exception while counting recent uploads: '{Msg}'. Giving up on the count.", Inner.Message);
+					return -1;
+				}
+
+				Logger.LogWarning("Got an exception while counting recent uploads: '{Msg}'. Will try again...", Inner.Message);
+			}
+		}
+
+		return -1;
 	}
 
 	string GetBuildId(string AppId, string PreReleaseVersion, string BuildVersion)
