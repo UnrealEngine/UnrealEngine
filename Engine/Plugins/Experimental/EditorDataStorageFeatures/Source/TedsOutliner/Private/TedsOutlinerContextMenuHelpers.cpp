@@ -11,6 +11,7 @@
 #include "SSceneOutliner.h"
 #include "Selection.h"
 #include "TedsOutlinerFolderHelpers.h"
+#include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
 #include "TedsOutlinerMode.h"
 #include "TedsOutlinerModule.h"
@@ -113,6 +114,54 @@ namespace UE::Editor::Outliner::Helpers
 		private:
 			const TArray<FSceneOutlinerTreeItemPtr>& Items;
 		};
+
+		// Adds a "Select" submenu with Immediate Children / All Descendants entries that select via Helpers::SelectDescendants
+		static void AddSelectSubMenu(FToolMenuSection& Section, TArray<FSceneOutlinerTreeItemPtr> Items, TWeakPtr<SSceneOutliner> WeakOutliner)
+		{
+			Section.AddSubMenu(
+				"SelectSubMenu",
+				LOCTEXT("SelectSubmenu", "Select"),
+				LOCTEXT("SelectSubmenu_Tooltip", "Select the contents of the current selection"),
+				FNewToolMenuDelegate::CreateLambda([Items, WeakOutliner](UToolMenu* InSubMenu)
+					{
+						FToolMenuSection& SubSection = InSubMenu->AddSection("Section");
+						// Select Immediate Children
+						SubSection.AddMenuEntry(
+							"AddChildrenToSelection",
+							LOCTEXT("AddChildrenToSelection", "Immediate Children"),
+							LOCTEXT("AddChildrenToSelection_ToolTip", "Select all immediate children of the current selection"),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectImmediateChildren")),
+							FExecuteAction::CreateLambda([Items, WeakOutliner]()
+								{
+									if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+									{
+										if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
+										{
+											Helpers::SelectDescendants(*Storage, *OutlinerPinned, Items,
+												/*bSelectImmediateChildrenOnly*/ true, /*bKeepRootSelected*/ false);
+										}
+									}
+								}));
+
+						// Select All Descendants
+						SubSection.AddMenuEntry(
+							"AddDescendantsToSelection",
+							LOCTEXT("AddDescendantsToSelection", "All Descendants"),
+							LOCTEXT("AddDescendantsToSelection_ToolTip", "Select all descendants of the current selection"),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectAllDescendants")),
+							FExecuteAction::CreateLambda([Items, WeakOutliner]()
+								{
+									if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+									{
+										if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
+										{
+											Helpers::SelectDescendants(*Storage, *OutlinerPinned, Items,
+												/*bSelectImmediateChildrenOnly*/ false, /*bKeepRootSelected*/ false);
+										}
+									}
+								}));
+					}));
+		}
 
 		namespace Folder
 		{
@@ -220,49 +269,7 @@ namespace UE::Editor::Outliner::Helpers
 							SelectedFolderItems.Add(Item);
 						});
 
-					Section.AddSubMenu(
-						"SelectSubMenu",
-						LOCTEXT("SelectSubmenu", "Select"),
-						LOCTEXT("SelectSubmenu_Tooltip", "Select the contents of the current selection"),
-						FNewToolMenuDelegate::CreateLambda([SelectedFolderItems, WeakOutliner](UToolMenu* InSubMenu)
-							{
-								FToolMenuSection& SubSection = InSubMenu->AddSection("Section");
-								// Select Immediate Children
-								SubSection.AddMenuEntry(
-									"AddChildrenToSelection",
-									LOCTEXT("AddChildrenToSelection", "Immediate Children"),
-									LOCTEXT("AddChildrenToSelection_ToolTip", "Select all immediate children of the selected folders"),
-									FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectImmediateChildren")),
-									FExecuteAction::CreateLambda([SelectedFolderItems, WeakOutliner]()
-										{
-											if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-											{
-												if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
-												{
-													Helpers::SelectDescendants(*Storage, *OutlinerPinned, SelectedFolderItems, 
-														/*bSelectImmediateChildrenOnly*/ true, /*bKeepRootSelected*/ false);
-												}
-											}
-										}));
-
-								// Select All Descendants
-								SubSection.AddMenuEntry(
-									"AddDescendantsToSelection",
-									LOCTEXT("AddDescendantsToSelection", "All Descendants"),
-									LOCTEXT("AddDescendantsToSelection_ToolTip", "Select all descendants of the selected folders"),
-									FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectAllDescendants")),
-									FExecuteAction::CreateLambda([SelectedFolderItems, WeakOutliner]()
-										{
-											if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-											{
-												if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
-												{
-													Helpers::SelectDescendants(*Storage, *OutlinerPinned, SelectedFolderItems, 
-														/*bSelectImmediateChildrenOnly*/ false, /*bKeepRootSelected*/ false);
-												}
-											}
-										}));
-							}));
+					AddSelectSubMenu(Section, SelectedFolderItems, WeakOutliner);
 				}
 			}
 
@@ -964,6 +971,8 @@ namespace UE::Editor::Outliner::Helpers
 			// Cleanup Folders menu entry
 			ULevel* Level = World.IsValid() ? World->PersistentLevel.Get() : nullptr;
 			FSceneOutlinerMenuHelper::AddMenuEntryCleanupFolders(Section, Level);
+
+			Private::AddSelectSubMenu(Section, { SelectedItem }, WeakOutliner);
 		}
 	}
 

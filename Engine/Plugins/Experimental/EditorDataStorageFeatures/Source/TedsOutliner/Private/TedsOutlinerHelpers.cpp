@@ -5,6 +5,11 @@
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "DataStorage/Features.h"
+#include "Editor.h"
+#include "EditorActorFolders.h"
+#include "Elements/Columns/TypedElementHandleColumn.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -13,6 +18,8 @@
 #include "Modules/ModuleManager.h"
 #include "ISceneOutliner.h"
 #include "LevelEditor.h"
+#include "Selection.h"
+#include "SSceneOutliner.h"
 #include "SceneOutlinerStandaloneTypes.h"
 #include "TedsOutlinerImpl.h"
 #include "TedsOutlinerItem.h"
@@ -29,11 +36,191 @@
 #include "ActorTreeItem.h"
 #include "ActorDescTreeItem.h"
 #include "ActorDesc/TedsActorDescUtils.h"
+#include "ActorFolders/ActorFolderColumns.h"
 #include "ActorFolders/TedsActorFolderUtils.h"
 #include "TedsActorTableNames.h"
 
 namespace UE::Editor::Outliner::Helpers
 {
+	namespace Private
+	{
+		UTypedElementSelectionSet* GetLevelEditorSelectionSet()
+		{
+			TWeakPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorInstance();
+			if (const TSharedPtr<ILevelEditor> LevelEditorPinned = LevelEditor.Pin())
+			{
+				return LevelEditorPinned->GetMutableElementSelectionSet();
+			}
+			return nullptr;
+		}
+
+		// Walks the descendants of Root in the editor object hierarchy and invokes a specifiedFunction for each row
+		void ForEachDescendant(SSceneOutliner& Outliner, const FSceneOutlinerTreeItemPtr& Root, bool bCollectImmediateChildrenOnly,
+			bool bKeepRootSelected, TFunctionRef<void(const ICoreProvider& Storage, RowHandle Row)> Function)
+		{
+			using namespace UE::Editor::DataStorage;
+
+			if (!Root.IsValid())
+			{
+				return;
+			}
+			const FTedsOutlinerTreeItem* TedsRoot = Root->CastTo<FTedsOutlinerTreeItem>();
+			if (!TedsRoot)
+			{
+				return;
+			}
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			if (!Storage)
+			{
+				return;
+			}
+
+			const FHierarchyHandle Hierarchy = Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+			if (!Storage->IsValidHierarchyHandle(Hierarchy))
+			{
+				return;
+			}
+
+			const TSharedRef<ISceneOutliner> OutlinerRef = StaticCastSharedRef<ISceneOutliner>(Outliner.AsShared());
+			Outliner.SetItemExpansion(Root, true);
+
+			auto Visit = [OutlinerRef, &Function, bExpand = !bCollectImmediateChildrenOnly](const ICoreProvider& Storage, RowHandle Row)
+			{
+				Function(Storage, Row);
+
+				// Only expand non-immediate descendants because the root was already expanded for them.
+				if (bExpand)
+				{
+					if (FSceneOutlinerTreeItemPtr Item = Helpers::GetTreeItemFromRowHandle(&Storage, OutlinerRef, Row))
+					{
+						OutlinerRef->SetItemExpansion(Item, true);
+					}
+				}
+			};
+
+			const RowHandle RootRow = TedsRoot->GetRowHandle();
+			if (bCollectImmediateChildrenOnly)
+			{
+				if (bKeepRootSelected)
+				{
+					Visit(*Storage, RootRow);
+				}
+
+				// Rows hidden from the UI aren't real "immediate children" from the Outliner's point of view, so recurse
+				// through them transparently to reach the first rows that are actually visible (if existing)
+				TFunction<void(RowHandle)> VisitVisibleChildren;
+				VisitVisibleChildren = [Storage, Hierarchy, &Visit, &VisitVisibleChildren](RowHandle Parent)
+					{
+						Storage->IterateChildren(Hierarchy, Parent,
+							[&Visit, &VisitVisibleChildren](const ICoreProvider& Storage, RowHandle Child) -> bool
+							{
+								if (Storage.HasColumns<FHideRowFromUITag>(Child))
+								{
+									VisitVisibleChildren(Child);
+								}
+								else
+								{
+									Visit(Storage, Child);
+								}
+								return true;
+							});
+					};
+				VisitVisibleChildren(RootRow);
+			}
+			else
+			{
+				Storage->WalkDepthFirst(Hierarchy, RootRow,
+					[RootRow, bKeepRootSelected, &Visit](const ICoreProvider& Storage, RowHandle, RowHandle Target)
+					{
+						if ((bKeepRootSelected || Target != RootRow) && !Storage.HasColumns<FHideRowFromUITag>(Target))
+						{
+							Visit(Storage, Target);
+						}
+					});
+			}
+		}
+	}
+
+	void SelectDescendants(ICoreProvider& Storage, SSceneOutliner& Outliner, const TArray<FSceneOutlinerTreeItemPtr>& Roots,
+		bool bSelectImmediateChildrenOnly, bool bKeepRootSelected)
+	{
+		if (!GEditor)
+		{
+			return;
+		}
+
+		TArray<AActor*> ActorsToSelect;
+		TArray<FFolder> FoldersToSelect;
+		TArray<FTypedElementHandle> ElementsToSelect;
+
+		for (const FSceneOutlinerTreeItemPtr& Root : Roots)
+		{
+			Private::ForEachDescendant(Outliner, Root, bSelectImmediateChildrenOnly, bKeepRootSelected,
+				[&ActorsToSelect, &FoldersToSelect, &ElementsToSelect](const ICoreProvider& Storage, RowHandle Row)
+			{
+				if (Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName))
+				{
+					if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row))
+					{
+						if (AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+						{
+							ActorsToSelect.Add(Actor);
+						}
+					}
+				}
+				else if (Storage.IsInTable(Row, UE::Editor::DataStorage::ActorFolders::GetActorFolderTableName()))
+				{
+					if (const FFolderCompatibilityColumn* FolderColumn = Storage.GetColumn<FFolderCompatibilityColumn>(Row))
+					{
+						if (!FolderColumn->Folder.IsNone())
+						{
+							FoldersToSelect.Add(FolderColumn->Folder);
+						}
+					}
+				}
+				else if (const Compatibility::FTypedElementColumn* ElementColumn = Storage.GetColumn<Compatibility::FTypedElementColumn>(Row))
+				{
+					if (ElementColumn->Handle)
+					{
+						ElementsToSelect.Add(ElementColumn->Handle);
+					}
+				}
+			});
+		}
+		if (ActorsToSelect.IsEmpty() && FoldersToSelect.IsEmpty() && ElementsToSelect.IsEmpty())
+		{
+			return;
+		}
+
+		GEditor->SelectNone(/*bNoteSelectionChange*/ false, /*bDeselectBSPSurfs*/ true);
+		USelection* Selection = GEditor->GetSelectedActors();
+		Selection->BeginBatchSelectOperation();
+		for (AActor* Actor : ActorsToSelect)
+		{
+			GEditor->SelectActor(Actor, /*bInSelected*/ true, /*bNotify*/ false);
+		}
+		for (const FFolder& Folder : FoldersToSelect)
+		{
+			UE::Editor::DataStorage::ActorFolders::SelectFolder(&Storage, Folder);
+		}
+		Selection->EndBatchSelectOperation(/*bNotify*/ false);
+
+		if (!ElementsToSelect.IsEmpty())
+		{
+			if (UTypedElementSelectionSet* SelectionSet = Private::GetLevelEditorSelectionSet())
+			{
+				FTypedElementSelectionOptions SelectionOptions;
+				SelectionOptions.SetAllowHidden(true);
+				for (const FTypedElementHandle& Handle : ElementsToSelect)
+				{
+					SelectionSet->SelectElement(Handle, SelectionOptions);
+				}
+			}
+		}
+
+		GEditor->NoteSelectionChange();
+	}
+
 	FSceneOutlinerTreeItemPtr GetTreeItemFromRowHandle(const DataStorage::ICoreProvider* Storage, TSharedRef<ISceneOutliner> InOutliner, DataStorage::RowHandle InRowHandle)
 	{
 		// Check if the item is indexed by the row handle for the trivial case

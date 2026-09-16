@@ -15,12 +15,17 @@ namespace UE::Editor::Outliner
 }
 
 class FTedsOutlinerColumnDescription;
+class SSceneOutliner;
 
 // Helper functions for Teds Outliner related functionality
 namespace UE::Editor::Outliner::Helpers
 {
 	// Get the internal Outliner tree item from the row handle from the specific Outliner
 	TEDSOUTLINER_API FSceneOutlinerTreeItemPtr GetTreeItemFromRowHandle(const DataStorage::ICoreProvider* Storage, TSharedRef<ISceneOutliner> InOutliner, DataStorage::RowHandle InRowHandle);
+
+	// Selects descendants via a single batched GEditor selection operation.
+	TEDSOUTLINER_API void SelectDescendants(DataStorage::ICoreProvider& Storage, SSceneOutliner& Outliner, const TArray<FSceneOutlinerTreeItemPtr>& Roots,
+		bool bSelectImmediateChildrenOnly, bool bKeepRootSelected);
 
 	// Register a dealiaser for the given outliner, overriding any previously registered ones.
 	// Returns false if the registration failed, mostly commonly because the Outliner doesn't have a unique OutlinerIdentifier specificed
