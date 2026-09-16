@@ -266,6 +266,7 @@ bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& Da
 		{
 			AddCommonColumns(DataStorage, TypeRowHandle, ClassInfo);
 			AddClassColumns(DataStorage, TypeRowHandle, ClassInfo);
+			AddPlaceholderColumns(DataStorage, TypeRowHandle, ClassInfo);
 
 			if (VerseClassInfo)
 			{
@@ -396,6 +397,17 @@ void UTypeInfoFactory::AddClassColumns(UE::Editor::DataStorage::ICoreProvider& D
 	}
 }
 
+void UTypeInfoFactory::AddPlaceholderColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UClass* InClassInfo)
+{
+	using namespace UE::Editor::DataStorage;
+	checkf(InClassInfo, TEXT("Attempted to add type info columns with null ClassInfo"));
+
+	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(InClassInfo))
+	{
+		DataStorage.AddColumn<FPlaceholderTypeTag>(TypeRowHandle);
+	}
+}
+
 void UTypeInfoFactory::AddVerseColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo)
 {
 	using namespace UE::Editor::DataStorage;
@@ -419,11 +431,6 @@ void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& Dat
 
 
 	checkf(InVerseTypeInfo, TEXT("Attempted to add type info columns with null VerseTypeInfo"));
-
-	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(InVerseTypeInfo))
-	{
-		DataStorage.AddColumn<FPlaceholderTypeTag>(TypeRowHandle);
-	}
 
 	// Try find an InstanceDataObject from type
 	if (UE::FPropertyBagRepository::Get().FindFirstInstanceThatNeedsFixup(InVerseTypeInfo) != nullptr)
