@@ -83,6 +83,12 @@ struct FAdaptiveTessellatorOptions
 	//
 	uint32 MaxTriangles { 10'000'000u };
 
+	// Soft triangle budget. When non-zero and reached, the adaptive error target is raised to the finest error
+	// committed so far (a min-error watermark) so remaining refinement converges near this budget rather than
+	// hard-stopping wherever the parallel split race left off. Unlike MaxTriangles (a hard safeguard), this keeps
+	// the tessellation spatially uniform, leaving headroom for a downstream simplify/trim. 0 = disabled.
+	uint32 TargetTriangles { 0u };
+
 	EAdaptiveTessellationRefinementMethod RefinementMethod { EAdaptiveTessellationRefinementMethod::HierarchicalSplit };
 
 	bool bSingleThreaded { false };
@@ -234,8 +240,11 @@ private:
 
 		SplitRequests.SetNum( TriSplitRecords.Num() );
 		NumSplits = 0;
-		
+
 		NumNewTriangles.store(0);
+
+		EffectiveTargetError = Options.TargetError;
+		LastPassMinError = std::numeric_limits< RealType >::max();
 
 		if ( static_cast<uint32>(Mesh.MaxTriID()) >= Options.MaxTriangles )
 		{
@@ -258,6 +267,18 @@ private:
 				SplitRequests.Sort();
 			}
 
+			// Soft-budget watermark: record the finest error we are about to commit this pass. Min is
+			// order-independent, so this stays deterministic regardless of the parallel find order.
+			if( Options.TargetTriangles > 0 )
+			{
+				RealType PassMinError = std::numeric_limits< RealType >::max();
+				for( int32 i = 0; i < SplitRequests.Num(); i++ )
+				{
+					PassMinError = FMath::Min( PassMinError, TriSplitRecords[ SplitRequests[i] ].SplitError );
+				}
+				LastPassMinError = PassMinError;
+			}
+
 			for( int32 i = 0; i < SplitRequests.Num(); i++ )
 			{
 				TriSplitRecords[ SplitRequests[i] ].RequestIndex = i;
@@ -269,6 +290,18 @@ private:
 				{
 					SplitTriangle( SplitRequests.Pop() );
 				}
+			}
+
+			// Once the soft triangle budget is reached, raise the adaptive error floor to the finest error
+			// committed this pass. Subsequent finds cull anything below that level, halting further
+			// refinement instead of hard-stopping. This check is per pass, not per split, so a single large
+			// split pass can overshoot the budget substantially before it takes effect - it curbs runaway
+			// refinement rather than pinning the count near the budget. Callers that need an exact output
+			// count must enforce it downstream (e.g. the Nanite DAG trim). MaxTriangles below stays the
+			// absolute ceiling.
+			if ( Options.TargetTriangles > 0 && static_cast<uint32>(Mesh.MaxTriID()) >= Options.TargetTriangles )
+			{
+				EffectiveTargetError = FMath::Max( EffectiveTargetError, LastPassMinError );
 			}
 
 			if ( static_cast<uint32>(Mesh.MaxTriID()) >= Options.MaxTriangles)
@@ -439,15 +472,16 @@ private:
 	
 	struct FTriSplit
 	{
-		VecType	SplitBarycentrics;
-		int32	RequestIndex = -1;
+		VecType	 SplitBarycentrics;
+		RealType SplitError = std::numeric_limits< RealType >::max(); // BestError of this split; feeds the soft-budget watermark
+		int32	 RequestIndex = -1;
 	};
 
 	void AddFindRequest(int32 TriIndex);
 
 	void CheckSplitAndEnqueue( int32 TriIndex, int32 Level ); // thread-safe
 
-	void EnqueueSplitRequest( int32 TriIndex, VecType Barycentrics ); // thread-safe
+	void EnqueueSplitRequest( int32 TriIndex, VecType Barycentrics, RealType SplitError = std::numeric_limits< RealType >::max() ); // thread-safe
 
 	void RemoveSplitRequest(int32 TriIndex);
 
@@ -464,6 +498,9 @@ private:
 
 	std::atomic<uint32>	 NumSplits;
 	std::atomic<uint32>  NumNewTriangles;
+
+	RealType             EffectiveTargetError = 0; // adaptive error floor; raised by the soft-budget watermark (>= Options.TargetError)
+	RealType             LastPassMinError = 0;     // finest error committed by the most recent find pass
 };
 
 template <typename MeshT, typename DisplacementPolicyT>
@@ -543,10 +580,10 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 		Node.ErrorMax = ErrorBounds.Y;
 	}
 
-	RealType ErrorMinimum = Options.TargetError;
+	RealType ErrorMinimum = EffectiveTargetError;
 
 	while(	Node.ErrorMax >= ErrorMinimum &&
-			Node.ErrorMax > BestError * 1.25f + Options.TargetError )
+			Node.ErrorMax > BestError * 1.25f + EffectiveTargetError )
 	{
 		for( uint32 ChildIndex = 0; ChildIndex < 4; ChildIndex++ )
 		{
@@ -602,11 +639,11 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 			if( ErrorMinimum < ChildNode.ErrorMin )
 				ErrorMinimum = ChildNode.ErrorMin;
 
-			if( ChildNode.ErrorMax > BestError * 1.25f + Options.TargetError )
+			if( ChildNode.ErrorMax > BestError * 1.25f + EffectiveTargetError )
 			{
 				int32 NumSamples = 64;
 
-				bool bStopTraversal = ChildNode.Level == 12 || ChildNode.ErrorMax - ChildNode.ErrorMin < Options.TargetError;
+				bool bStopTraversal = ChildNode.Level == 12 || ChildNode.ErrorMax - ChildNode.ErrorMin < EffectiveTargetError;
 				if( !bStopTraversal )
 				{
 					RealType ChildArea = SubtriangleArea<RealType>( Barycentrics[0], Barycentrics[1], Barycentrics[2], TriArea );
@@ -719,9 +756,9 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 			}, EAllowShrinking::No );
 	}
 
-	if( BestError > Options.TargetError )
+	if( BestError > EffectiveTargetError )
 	{
-		EnqueueSplitRequest( TriIndex, BestSplit );
+		EnqueueSplitRequest( TriIndex, BestSplit, BestError );
 	}
 }
 
@@ -849,7 +886,7 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::CheckSplitAndEnque
 }
 
 template <typename MeshT, typename DisplacementPolicyT>
-inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::EnqueueSplitRequest( int32 TriIndex, VecType Barycentrics )
+inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::EnqueueSplitRequest( int32 TriIndex, VecType Barycentrics, RealType SplitError )
 {
 	uint32 AddTrianglesPerRefine = 3;
 	if (Barycentrics[0] == RealType(0) || Barycentrics[1] == RealType(0) || Barycentrics[2] == RealType(0) )
@@ -860,6 +897,7 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::EnqueueSplitReques
 	if ( NumNewTriangles.fetch_add(AddTrianglesPerRefine) < Options.MaxTriangles - Mesh.MaxTriID() )
 	{
 		TriSplitRecords[ TriIndex ].SplitBarycentrics = Barycentrics;
+		TriSplitRecords[ TriIndex ].SplitError = SplitError;
 		TriSplitRecords[ TriIndex ].RequestIndex = NumSplits++;
 		SplitRequests[ TriSplitRecords[ TriIndex ].RequestIndex ] = TriIndex;
 	}

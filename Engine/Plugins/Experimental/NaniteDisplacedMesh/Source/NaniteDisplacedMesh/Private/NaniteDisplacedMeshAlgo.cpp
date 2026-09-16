@@ -441,7 +441,21 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 	Algo::Transform(Parameters.DisplacementMaps, UVBiases,
 		[](const FNaniteDisplacedMeshDisplacementMap& DisplacementMap) { return DisplacementMap.UVBias; });
 
-	Nanite::AdaptiveTessellation::TessellateAdaptive( LerpVerts, Indexes, MaterialIndexes, TargetError, TargetError, true,
+	// MinFeatureSize (world units, 0 = auto) floors the sample rate so sub-feature noise (e.g. a carpet detail
+	// map on a flat floor) is not tessellated. MaxTriangleCount (0 = unlimited): the exact output count is
+	// enforced downstream by the Nanite DAG trim (KeepPercentTriangles at the exact MaxTriangleCount) - that is
+	// authoritative for the shipped mesh. Here we additionally hand the tessellator a soft budget of 1.5x so it
+	// does not refine endlessly before the trim cuts back, and so the simplifier (which produces a better mesh
+	// than stopping the tessellator dead on the target) does the final 1.5x->1x crunch. The soft budget is a
+	// per-pass check, so intermediate tessellation can overshoot 1.5x substantially on meshes with large split
+	// passes; that only costs build time, since the trim still fixes the output count and footprint.
+	const float MinFeatureSize = FMath::Max(0.0f, Parameters.MinFeatureSize);
+	const float SampleRate = FMath::Max(TargetError, MinFeatureSize);
+	// Compute the 1.5x soft budget in 64-bit and clamp: MaxTriangleCount has no upper UPROPERTY clamp, so a huge
+	// value * 1.5f could overflow int32 range and make CeilToInt/uint32 produce a garbage budget.
+	const uint32 MaxTriangleBudget = Parameters.MaxTriangleCount > 0 ? static_cast<uint32>(FMath::Min<int64>(FMath::CeilToInt64(Parameters.MaxTriangleCount * 1.5), MAX_int32)) : 0u;
+
+	Nanite::AdaptiveTessellation::TessellateAdaptive( LerpVerts, Indexes, MaterialIndexes, TargetError, SampleRate, true,
 		[&](const FVector3f& Barycentrics,
 			const FLerpVert& Vert0,
 			const FLerpVert& Vert1,
@@ -502,7 +516,8 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 				UVScales,
 				UVBiases,
 				SanitizedMaskUV);
-		} );
+		},
+		/*bApplyDisplacement*/ true, /*InMode*/ -1, MaxTriangleBudget );
 
 	const bool bHasVertexColor = Verts.Color.Num() > 0;
 	

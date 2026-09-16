@@ -88,6 +88,16 @@ struct FNaniteDisplacedMeshParams
 	UPROPERTY(EditAnywhere, Category = Mesh, meta = (ClampMin = 0.1, ClampMax = 1))
 	float RelativeError = 0.03f;
 
+	/** Maximum output triangle count. Acts as a soft budget during tessellation and is enforced exactly by the
+	 *  Nanite build trim (min of this and RelativeError). 0 = unlimited. */
+	UPROPERTY(EditAnywhere, Category = Mesh, meta = (ClampMin = 0))
+	int32 MaxTriangleCount = 0;
+
+	/** Minimum displacement feature size in world units; features smaller than this are not tessellated
+	 *  (a low-pass for noisy detail maps). 0 = automatic (derived from RelativeError). */
+	UPROPERTY(EditAnywhere, Category = Mesh, meta = (ClampMin = 0))
+	float MinFeatureSize = 0.0f;
+
 	UPROPERTY(EditAnywhere, Category = Texture)
 	TArray<FNaniteDisplacedMeshDisplacementMap> DisplacementMaps;
 
@@ -104,6 +114,8 @@ struct FNaniteDisplacedMeshParams
 	{
 		if (BaseMesh != Other.BaseMesh ||
 			RelativeError != Other.RelativeError ||
+			MaxTriangleCount != Other.MaxTriangleCount ||
+			MinFeatureSize != Other.MinFeatureSize ||
 			DisplacementMaps.Num() != Other.DisplacementMaps.Num())
 		{
 			return false;

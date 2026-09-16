@@ -357,6 +357,16 @@ FGuid GetAggregatedId(const FNaniteDisplacedMeshParams& DisplacedMeshParams)
 
 		IdBuilder << DisplacedMeshParams.RelativeError;
 
+		if (DisplacedMeshParams.MaxTriangleCount != 0 || DisplacedMeshParams.MinFeatureSize != 0.f)
+		{
+			// Serializing a custom string so the optional tessellation limits can be
+			// differentiated from potential future values serialized past this point.
+			FString TessellationLimitsIdentifier = TEXT("TessellationLimits");
+			IdBuilder << TessellationLimitsIdentifier;
+			IdBuilder << DisplacedMeshParams.MaxTriangleCount;
+			IdBuilder << DisplacedMeshParams.MinFeatureSize;
+		}
+
 		if (IsValid(DisplacedMeshParams.BaseMesh))
 		{
 			IdBuilder << DisplacedMeshParams.BaseMesh->GetPathName();

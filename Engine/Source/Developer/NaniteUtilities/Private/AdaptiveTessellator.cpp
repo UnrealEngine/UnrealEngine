@@ -1073,7 +1073,8 @@ void TessellateAdaptive(
 	FBoundsFunc	GetErrorBounds,
 	FNumFunc	GetNumSamples,
 	bool        bApplyDisplacement,
-	int32       InMode)
+	int32       InMode,
+	uint32      MaxTriangleBudget)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -1100,6 +1101,7 @@ void TessellateAdaptive(
 	Options.SampleRate = SampleRate;
 	Options.bCrackFree = bCrackFree;
 	Options.bFinalDisplace = bApplyDisplacement;
+	Options.TargetTriangles = MaxTriangleBudget; // soft budget; raises the error target once reached (0 = unlimited)
 
 	if (Mode == AdaptiveTessellationMode::GeometryCore || 
 		Mode == AdaptiveTessellationMode::GeometryCoreCompat)

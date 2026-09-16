@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Rendering/NaniteResources.h"
 #include "RenderUtils.h"
 
@@ -59,6 +60,65 @@ namespace UE::NaniteDisplacedMesh::Private
 		TEXT("Enable memory estimates for nanite displaced mesh asset cooks"),
 		ECVF_ReadOnly
 	);
+
+	static int32 GNaniteDisplacedMeshDefaultMaxTriangleCount = 0;
+	static FAutoConsoleVariableRef CVarNaniteDisplacedMeshDefaultMaxTriangleCount(
+		TEXT("r.NaniteDisplacedMesh.DefaultMaxTriangleCount"),
+		GNaniteDisplacedMeshDefaultMaxTriangleCount,
+		TEXT("Global default cap on the output triangle count for displaced-mesh builds, applied when an\n")
+		TEXT("asset's FNaniteDisplacedMeshParams::MaxTriangleCount is 0 (unset). 0 = unlimited (default).\n")
+		TEXT("The effective value is folded into the DDC key, so setting the project default (see below) rebuilds\n")
+		TEXT("all displaced meshes capped at cook - without resaving or renaming any content assets. A per-asset\n")
+		TEXT("MaxTriangleCount > 0 always overrides this.\n")
+		TEXT("NOTE on delivery: this module registers after the engine's startup ini CVar pass, so a project\n")
+		TEXT("[ConsoleVariables] entry never reaches this CVar via the normal deferred apply (the CVar stays 0).\n")
+		TEXT("The project default is therefore read from the [NaniteDisplacedMesh] config section by\n")
+		TEXT("GetGlobalDefaultMaxTriangleCount(); this CVar is honored only as a runtime/command-line override."),
+		ECVF_Default
+	);
+
+	// Project-wide default cap. The CVar above wins when explicitly set (> 0) so a runtime 'set' or a
+	// command-line override still works, but because this plugin's CVar registers AFTER the engine's
+	// startup ini pass, the deferred [ConsoleVariables] -> CVar apply never reaches it (empirically the
+	// CVar stays 0 even when the ini specifies a value). Worse, [ConsoleVariables] is consumed by that
+	// apply pass and is NOT reliably readable back via GConfig either. So the project default lives in its
+	// own dedicated [NaniteDisplacedMesh] config section, which GConfig reads reliably. Cached on first use
+	// (config is fully loaded before any build runs) - a stable snapshot also keeps the DDC key from
+	// desyncing from the build. Logged once so a cook/build makes the resolved value auditable.
+	static int32 GetGlobalDefaultMaxTriangleCount()
+	{
+		if (GNaniteDisplacedMeshDefaultMaxTriangleCount > 0)
+		{
+			return GNaniteDisplacedMeshDefaultMaxTriangleCount;
+		}
+
+		static const int32 IniDefaultMaxTriangleCount = []()
+		{
+			int32 Value = 0;
+			if (GConfig)
+			{
+				GConfig->GetInt(TEXT("NaniteDisplacedMesh"), TEXT("DefaultMaxTriangleCount"), Value, GEngineIni);
+			}
+			Value = FMath::Max(0, Value);
+			UE_LOGF(LogNaniteDisplacedMesh, Display,
+				"Global default MaxTriangleCount resolved to %d (from [NaniteDisplacedMesh] DefaultMaxTriangleCount in %ls).",
+				Value, *GEngineIni);
+			return Value;
+		}();
+
+		return IniDefaultMaxTriangleCount;
+	}
+
+	// Returns the triangle cap actually applied to a build: the per-asset value when set (> 0), otherwise
+	// the global default. Must be evaluated on a thread where config/CVar is available (game/cook thread)
+	// and the result threaded into the build via the task's Parameters copy - the out-of-line build must
+	// never re-read it, or it could disagree with the DDC key.
+	static int32 GetEffectiveMaxTriangleCount(const FNaniteDisplacedMeshParams& InParameters)
+	{
+		return InParameters.MaxTriangleCount > 0
+			? InParameters.MaxTriangleCount
+			: GetGlobalDefaultMaxTriangleCount();
+	}
 }
 
 // Version tag for the optional diagnostic byte-breakdown trailer appended to the displaced-mesh DDC
@@ -221,6 +281,13 @@ FNaniteBuildAsyncCacheTask::FNaniteBuildAsyncCacheTask(
 	, bIsWaitingOnMeshCompilation(ShouldWaitForBaseMeshCompilation())
 	, KeyHash(InKeyHash)
 {
+	// Fold the global default triangle cap (r.NaniteDisplacedMesh.DefaultMaxTriangleCount) into this build's
+	// parameters up front, here on the game/cook thread where the CVar is available. The async build reads
+	// Parameters.MaxTriangleCount (tessellator budget in DisplaceNaniteMesh + the DAG trim below), so baking
+	// the effective value into this copy keeps the build in agreement with the DDC key without the out-of-line
+	// worker ever touching the CVar. A per-asset value > 0 is returned unchanged, so this is a no-op for it.
+	Parameters.MaxTriangleCount = UE::NaniteDisplacedMesh::Private::GetEffectiveMaxTriangleCount(Parameters);
+
 	/**
 	 * Unfortunately our async builds are not made to handle the assets that use data from other assets
 	 * This will delay the start of the actual cache until the build of the base static is done
@@ -640,6 +707,17 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	InputMeshData.TriangleCounts.Add(InputMeshData.TriangleIndices.Num() / 3);
 	InputMeshData.NumTexCoords = NumTextureCoord;
 
+	// Enforce the triangle budget through Nanite's existing DAG trim. FClusterDAG::FindCut takes the min of the
+	// relative-error target (TrimRelativeError, above) and this triangle-count target, so the mesh is trimmed to
+	// whichever is coarser. KeepPercentTriangles is relative to the post-tessellation input triangle count.
+	if (Parameters.MaxTriangleCount > 0)
+	{
+		const int32 NumTessellatedTriangles = InputMeshData.TriangleIndices.Num() / 3;
+		NaniteSettings.KeepPercentTriangles = NumTessellatedTriangles > 0
+			? FMath::Clamp((float)Parameters.MaxTriangleCount / (float)NumTessellatedTriangles, 0.0f, 1.0f)
+			: 1.0f;
+	}
+
 	// Pass displaced mesh over to Nanite to build the bulk data
 	if (!NaniteBuilderModule.Build(
 			*Data->ResourcesPtr.Get(),
@@ -1006,6 +1084,22 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 
 	Writer << Parameters.RelativeError;
 
+	// Hash the effective cap, not the raw stored value: this folds in the global default
+	// (r.NaniteDisplacedMesh.DefaultMaxTriangleCount) so that setting it per project changes the key for
+	// every displaced mesh - forcing a capped rebuild at cook with no resave. When both the per-asset value
+	// and the CVar are 0 the effective value is 0 and this block is skipped, so current assets keep their
+	// existing key (no DDC invalidation). A per-asset value > 0 hashes identically to before.
+	int32 EffectiveMaxTriangleCount = UE::NaniteDisplacedMesh::Private::GetEffectiveMaxTriangleCount(Parameters);
+	if (EffectiveMaxTriangleCount != 0 || Parameters.MinFeatureSize != 0.0f)
+	{
+		// Version guid so these optional settings are distinguishable in the key stream, and so default
+		// (0/0) meshes keep the existing key (no DDC invalidation for current assets).
+		FGuid TessellationLimitsGuid(0x3b8e2d1f, 0x6a94c057, 0xe21f7d38, 0x9c5a04b6);
+		Writer << TessellationLimitsGuid;
+		Writer << EffectiveMaxTriangleCount;
+		Writer << Parameters.MinFeatureSize;
+	}
+
 	for( auto& DisplacementMap : Parameters.DisplacementMaps )
 	{
 		if (FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(DisplacementMap.Texture))
@@ -1251,6 +1345,16 @@ FString UNaniteDisplacedMesh::GetDerivedDataKeyDescription(const ITargetPlatform
 	// that hash differently in CreateDerivedDataKeyHash also render as distinct text here. %.6f
 	// would collapse near-identical floats (e.g. two values ~1.9e-9 apart near 0.03) to one string.
 	Out += FString::Printf(TEXT("relative_error              = %.9g\n"), Parameters.RelativeError);
+
+	// Mirrors the TessellationLimitsGuid block in CreateDerivedDataKeyHash. max_triangle_count is the
+	// effective value (per-asset override, else r.NaniteDisplacedMesh.DefaultMaxTriangleCount), so this
+	// line reflects the global default cap exactly as it enters the key.
+	const int32 EffectiveMaxTriangleCount = UE::NaniteDisplacedMesh::Private::GetEffectiveMaxTriangleCount(Parameters);
+	if (EffectiveMaxTriangleCount != 0 || Parameters.MinFeatureSize != 0.0f)
+	{
+		Out += FString::Printf(TEXT("max_triangle_count          = %d\n"), EffectiveMaxTriangleCount);
+		Out += FString::Printf(TEXT("min_feature_size            = %.9g\n"), Parameters.MinFeatureSize);
+	}
 
 	for (int32 i = 0; i < Parameters.DisplacementMaps.Num(); ++i)
 	{

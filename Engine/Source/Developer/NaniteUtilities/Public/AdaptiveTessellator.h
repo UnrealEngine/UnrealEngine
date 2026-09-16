@@ -116,6 +116,8 @@ protected:
  * @param GetDisplacement callback to evaluate the displacement
  * @param GetErrorBounds callback to query an error interval at a subtriangle
  * @param GetNumSamples callback to query the number of samples for a subtriangle
+ * @param MaxTriangleBudget soft output-triangle budget; once reached, the error target is raised so refinement
+ *        converges near the budget (leaving headroom for a downstream trim). 0 = unlimited.
  */
 NANITEUTILITIES_API void TessellateAdaptive(
 	TArray< FLerpVert >& Verts,
@@ -127,7 +129,7 @@ NANITEUTILITIES_API void TessellateAdaptive(
 	FDispFunc	GetDisplacement,
 	FBoundsFunc	GetErrorBounds,
 	FNumFunc	GetNumSamples,
-	bool        bApplyDisplacement = true, int32 InMode = -1);
+	bool        bApplyDisplacement = true, int32 InMode = -1, uint32 MaxTriangleBudget = 0);
 
 
 } // end namespace AdaptiveTessellation
