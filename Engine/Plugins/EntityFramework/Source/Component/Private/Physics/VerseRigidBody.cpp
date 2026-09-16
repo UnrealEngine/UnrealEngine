@@ -783,6 +783,20 @@ namespace verse
 			});
 	}
 
+	void FVerseRigidBody::VisitEntityOverlaps(const FTransform3d& InTransform, const FEntityHitFunctorRef& EntityVisitor)
+	{
+		if (!GetBodyInstance().IsValidBodyInstance())
+		{
+			return;
+		}
+
+		PhysicsScene->EntityOverlapRigidBody(this, InTransform, InTransform,
+			[&EntityVisitor](entity* OverlappingEntity)
+			{
+				EntityVisitor(OverlappingEntity);
+			});
+	}
+
 	void FVerseRigidBody::OnPostPhysicsTick()
 	{
 		const FBodyInstance& BodyInstance = GetBodyInstance();

@@ -229,6 +229,9 @@ namespace verse
 	COMPONENT_API TArray<sweep_hit, TInlineAllocator<2>> FromFHitResult(const FHitResult& Hit, component* SourceComponent, mesh_part* SourceMeshPart, const FTransform SourceStartTransform, ICollisionQueryActorConvertor* QueryConvertor);
 	COMPONENT_API TArray<collision_hit, TInlineAllocator<2>> FromFCollidingData(const Chaos::FCollidingData& Hit, bool bSwapOrder, mesh_part* SourceMeshPart = nullptr, TArray<mesh_hit_data, TInlineAllocator<2>>* OutTargetMeshHitData = nullptr);
 
+	// The entity an overlap result names, for callers that want the target but not a hit.
+	COMPONENT_API entity* ResolveOverlapTargetEntity(const FOverlapResult& Hit, ICollisionQueryActorConvertor* QueryConvertor);
+
 	// Builds the collision_hit for a collision that has ended. No contact points, by definition. The
 	// target comes from the mesh_hit_data recorded on enter, so an exit names the same target its enter
 	// did and nothing is read off a component that may since have been destroyed. TargetComponent is

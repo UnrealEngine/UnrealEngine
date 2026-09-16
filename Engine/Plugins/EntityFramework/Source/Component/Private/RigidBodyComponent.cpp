@@ -689,10 +689,16 @@ namespace verse
 		const verse::FOverlapHitFunctor& BeginOverlapFunc,
 		const verse::FOverlapHitFunctor& EndOverlapFunc)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(rigid_body::GenerateOverlapEvents);
+
 		if (!RigidBody.IsValid())
 		{
 			return;
 		}
+
+		// Hits are only needed for the overlap functors - this flag gates the creation of the
+		// overlap objects when there are no overlap functors provided.
+		const bool bNeedsOverlapHits = static_cast<bool>(BeginOverlapFunc) || static_cast<bool>(EndOverlapFunc);
 
 		// Capture all the current overlaps, as well as the set of entities
 		// (we may have multiple overlaps per entity)
@@ -705,14 +711,26 @@ namespace verse
 		// functors must key these sets on the target identity instead - see TMeshHitDataIdentityKeyFuncs
 		// and has_collision_impl::FindOverlaps - which also means threading mesh_hit_data out of
 		// VisitOverlaps.
+
 		TSet<verse::overlap_hit> CurrentOverlaps;
 		TSet<TWeakObjectPtr<verse::entity>> CurrentEntityOverlaps;
-		RigidBody->VisitOverlaps(InTransform,
-			[&CurrentOverlaps, &CurrentEntityOverlaps](const verse::overlap_hit& Overlap)
-			{
-				CurrentOverlaps.Add(Overlap);
-				CurrentEntityOverlaps.Add(Overlap.TargetComponent->GetEntity());
-			});
+		if (bNeedsOverlapHits)
+		{
+			RigidBody->VisitOverlaps(InTransform,
+				[&CurrentOverlaps, &CurrentEntityOverlaps](const verse::overlap_hit& Overlap)
+				{
+					CurrentOverlaps.Add(Overlap);
+					CurrentEntityOverlaps.Add(Overlap.TargetComponent->GetEntity());
+				});
+		}
+		else
+		{
+			RigidBody->VisitEntityOverlaps(InTransform,
+				[&CurrentEntityOverlaps](verse::entity* OverlappingEntity)
+				{
+					CurrentEntityOverlaps.Add(OverlappingEntity);
+				});
+		}
 
 		if (EntityExitFunc)
 		{

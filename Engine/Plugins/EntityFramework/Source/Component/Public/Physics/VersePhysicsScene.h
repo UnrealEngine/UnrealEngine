@@ -48,6 +48,11 @@ namespace verse
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
 			const FOverlapHitFunctorRef& InOutHitCollector);
 
+		// Same as OverlapRigidBody, but reports only the entity
+		UE_API void EntityOverlapRigidBody(
+			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
+			const FEntityHitFunctorRef& InOutEntityCollector);
+
 		UE_API void TraceRigidBody(
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta, const FTransform3d& InOwnerTransform,
 			const FSweepHitFunctorRef& InOutHitCollector);
@@ -103,6 +108,10 @@ namespace verse
 
 	private:
 		UE_API void OnPostPhysicsTick(FChaosScene* PhysicsScene);
+
+		UE_API void OverlapRigidBodyInternal(
+			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
+			const TFunctionRef<void(const FOverlapResult& Hit, int32 SourceShapeIndex)>& InResultVisitor);
 
 		UE_API void TraceLine(
 			const FVector3d InTraceStart, const FVector3d& InTraceDelta,

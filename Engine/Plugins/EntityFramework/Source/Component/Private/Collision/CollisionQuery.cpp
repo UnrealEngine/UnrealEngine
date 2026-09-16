@@ -208,6 +208,21 @@ namespace verse
 		return true;
 	}
 
+	entity* ResolveOverlapTargetEntity(const FOverlapResult& Hit, ICollisionQueryActorConvertor* QueryConvertor)
+	{
+		component* HitComponent = GetEntityComponentFromQueryResult(Hit.OverlapObjectHandle, Hit.GetComponent(), Hit.PhysicsObjectOwner, Hit.PhysicsObject, QueryConvertor);
+
+		// Goes through TryResolveHitTarget rather than repeating its checks, so this cannot drift from
+		// what FromFOverlapResult accepts.
+		mesh_component* HitMeshComponent = nullptr;
+		TNonNullPtr<entity> TargetEntity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		if (!TryResolveHitTarget(HitComponent, HitMeshComponent, TargetEntity))
+		{
+			return nullptr;
+		}
+		return TargetEntity;
+	}
+
 	TArray<overlap_hit, TInlineAllocator<2>> FromFOverlapResult(const FOverlapResult& Hit, component* SourceComponent, mesh_part* SourceMeshPart, const FTransform SourceTransform, ICollisionQueryActorConvertor* QueryConvertor, TArray<mesh_hit_data, TInlineAllocator<2>>* OutTargetMeshHitData)
 	{
 		TArray<overlap_hit, TInlineAllocator<2>> OutHits;

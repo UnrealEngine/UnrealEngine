@@ -131,6 +131,9 @@ namespace verse
 
 		UE_API void VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor);
 
+		// Same as VisitOverlaps, but visits each entity
+		UE_API void VisitEntityOverlaps(const FTransform3d& InTransform, const FEntityHitFunctorRef& EntityVisitor);
+
 		component* GetOwner() const { return Owner; }
 
 		UE_API TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const;

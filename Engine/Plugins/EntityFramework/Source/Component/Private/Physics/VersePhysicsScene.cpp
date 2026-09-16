@@ -429,9 +429,9 @@ namespace verse
 		ProxyToBody.Remove(InProxy);
 	}
 
-	void FVersePhysicsScene::OverlapRigidBody(
+	void FVersePhysicsScene::OverlapRigidBodyInternal(
 		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-		const FOverlapHitFunctorRef& InOutHitCollector)
+		const TFunctionRef<void(const FOverlapResult& Hit, int32 SourceShapeIndex)>& InResultVisitor)
 	{
 		using namespace Chaos;
 		// TODO: Use ImplicitObject and go straight to Chaos query API
@@ -514,30 +514,58 @@ namespace verse
 
 				for (const FOverlapResult& Hit : Hits)
 				{
-					// TODO: This should be the child entity that owns the Shape.
-					// Currently we do not support welding so it will always be the rigid body entity.
-					// Null source mesh_part: the query geometry is a whole mesh_component. The owner is
-					// not cast to mesh_component, since a body may be owned by a non-mesh component.
-					for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor))
-					{
-						if (OverlapHit.TargetComponent.IsInitialized())
-						{
-							// TODO: fix when we have verse volumes per collision shape
-							//
-							// Unconditional: the converter always supplies a shared placeholder, so a
-							// guard on TargetVolume being unset would never fire and this per-shape-index
-							// pooling - what makes component+volume unique for overlap_hit's equality -
-							// would never apply.
-							OverlapHit.SourceVolume = GetDummyVolume(SourceDummyShapeIndex);
-							OverlapHit.TargetVolume = GetDummyVolume(Hit.GetItemIndex());
-
-							InOutHitCollector(OverlapHit);
-						}
-					}
+					InResultVisitor(Hit, SourceDummyShapeIndex);
 				}
 			}
 		}
 
+	}
+
+	void FVersePhysicsScene::OverlapRigidBody(
+		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
+		const FOverlapHitFunctorRef& InOutHitCollector)
+	{
+		OverlapRigidBodyInternal(InRigidBody, InQueryTransform, InOwnerTransform,
+			[this, InRigidBody, &InQueryTransform, &InOutHitCollector](const FOverlapResult& Hit, int32 SourceShapeIndex)
+			{
+				// TODO: This should be the child entity that owns the Shape.
+				// Currently we do not support welding so it will always be the rigid body entity.
+				// Null source mesh_part: the query geometry is a whole mesh_component. The owner is
+				// not cast to mesh_component, since a body may be owned by a non-mesh component.
+				for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor))
+				{
+					if (OverlapHit.TargetComponent.IsInitialized())
+					{
+						// TODO: fix when we have verse volumes per collision shape
+						//
+						// Unconditional: the converter always supplies a shared placeholder, so a
+						// guard on TargetVolume being unset would never fire and this per-shape-index
+						// pooling - what makes component+volume unique for overlap_hit's equality -
+						// would never apply.
+						OverlapHit.SourceVolume = GetDummyVolume(SourceShapeIndex);
+						OverlapHit.TargetVolume = GetDummyVolume(Hit.GetItemIndex());
+
+						InOutHitCollector(OverlapHit);
+					}
+				}
+			});
+	}
+
+	void FVersePhysicsScene::EntityOverlapRigidBody(
+		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
+		const FEntityHitFunctorRef& InOutEntityCollector)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePhysicsScene::EntityOverlapRigidBody);
+
+		OverlapRigidBodyInternal(InRigidBody, InQueryTransform, InOwnerTransform,
+			[this, &InOutEntityCollector](const FOverlapResult& Hit, int32 /*SourceShapeIndex*/)
+			{
+				// No dummy volumes: those exist only to keep overlap_hit's equality unique, and no hit is built here.
+				if (entity* TargetEntity = ResolveOverlapTargetEntity(Hit, QueryConvertor))
+				{
+					InOutEntityCollector(TargetEntity);
+				}
+			});
 	}
 
 	void FVersePhysicsScene::TraceRigidBody(
