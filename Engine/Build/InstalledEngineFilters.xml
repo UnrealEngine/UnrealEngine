@@ -78,10 +78,6 @@
 	
 	<!-- Define Editor Filters -->
 	<Property Name="CopyEditorFilter">
-		<!-- This assembly is normally embedded into the UBT executable, but it can technically be rebuilt from an installed build -->
-		Engine/Binaries/ThirdParty/Newtonsoft/...
-		Engine/Binaries/ThirdParty/VisualStudio/...
-
 		<!-- In-editor documentation -->
 		Engine/Documentation/Source/Shared/...
 		Engine/Documentation/Extras/...
@@ -303,6 +299,10 @@
 		Engine/Build/BatchFiles/RunUAT.bat
 		Engine/Build/BatchFiles/GetMSBuildPath.bat
 		Engine/Build/BatchFiles/GetDotnetPath.bat
+
+		<!-- LiveCoding v2 support -->
+		Engine/Source/ThirdParty/LivePlusPlus/...
+		Engine/Binaries/Win64/LivePlusPlus/...
 
 		<!-- Build utilities -->
 		Engine/Source/ThirdParty/Intel/ISPC/bin/Windows/ispc.exe
