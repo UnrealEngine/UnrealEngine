@@ -8,6 +8,7 @@
 #include "LandscapeProxy.h"
 #include "LandscapeEditTypes.h"
 #include "LandscapeGrassType.h"
+#include "LandscapePrivate.h"
 #include "MaterialCachedData.h"
 #include "Algo/Transform.h"
 #include "RenderGraphBuilder.h"
@@ -274,8 +275,14 @@ FString GetSharedAssetsPath(const FString& InPath)
 
 	if (Path.StartsWith("/Temp/"))
 	{
+		// Unsaved levels live under /Temp, which is not mounted, so use the last browsed Level directory. Warning : this comes straight from the .ini file
+		//  and it might be a filesystem path, so it has to be converted back to a package path before assets can be created in it
 		const FString LevelDirectory = GEditorDirectoriesProvider ? GEditorDirectoriesProvider->GetLastDirectory(EditorLastDirectory_LEVEL) : FString();
-		Path = LevelDirectory / Path.RightChop(FString("/Temp/").Len());
+		const FString SharedAssetsSubPath = Path.RightChop(FString("/Temp/").Len());
+		if (!FPackageName::TryConvertFilenameToLongPackageName(LevelDirectory / SharedAssetsSubPath, Path))
+		{
+			Path = FString("/Game/") + SharedAssetsSubPath;
+		}
 	}
 
 	return Path;
@@ -326,6 +333,12 @@ ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLayerName, const
 
 	// Ensure the package path has a terminating "/"
 	const FString PackagePath = InFilePath.EndsWith("/") ? InFilePath + InFileName : InFilePath + "/" + InFileName;
+
+	if (!FPackageName::IsValidLongPackageName(PackagePath))
+	{
+		UE_LOGF(LogLandscape, Error, "Cannot create target layer info asset at '%ls' : not a valid package path", *PackagePath);
+		return nullptr;
+	}
 
 	UPackage* Package = CreatePackage(*PackagePath);
 	ULandscapeLayerInfoObject* LayerInfo = nullptr;
