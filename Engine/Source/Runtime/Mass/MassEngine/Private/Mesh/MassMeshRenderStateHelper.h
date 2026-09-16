@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassPrimitiveRenderStateHelper.h"
+#include "Mesh/MassPrimitiveRenderStateHelper.h"
 
 struct FMassEditorVisualizationMeshFragment;
 struct FMassVisualizationMeshFragment;

@@ -10,6 +10,8 @@
 
 #include "MassRenderStateHelper.generated.h"
 
+#define UE_API MASSENGINE_API
+
 struct FMassRenderStateFragment;
 struct FMassEntityManager;
 class UActorComponent;
@@ -43,7 +45,7 @@ struct FMassRenderStateFragment : public FMassFragment
 	 * That fence narrows the window rather than closing it - the FPrimitiveSceneInfo is not destroyed until the next FScene::Update,
 	 * which the cleanup flush does not run - so do not treat it as a guarantee; the call site documents what remains.
 	 */
-	TSharedPtr<FMassRenderStateHelper> ReleaseRenderStateHelper();
+	UE_API TSharedPtr<FMassRenderStateHelper> ReleaseRenderStateHelper();
 
 	template<typename T = FMassRenderStateHelper>
 	const T& GetRenderStateHelper() const requires TIsDerivedFrom<T, FMassRenderStateHelper>::Value
@@ -91,40 +93,43 @@ struct TMassFragmentTraits<FMassRenderStateFragment> final
  * The destroy path keeps released helpers alive until the render thread drains,
  * so the continuation may run against a dead EntityHandle;
  * it is safe only because it checks plain proxy-state members before any entity access.
+ *
+ * Every virtual is exported, not just the ones a derived class calls:
+ * a subclass built in another module emits its own vtable, which references the base implementation of every slot it does not override.
  */
 struct FMassRenderStateHelper : public TSharedFromThis<FMassRenderStateHelper>
 {
 public:
 
-	FMassRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager);
+	UE_API FMassRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager);
 	virtual ~FMassRenderStateHelper() = default;
 
-	virtual void MarkRenderStateDirty();
-	virtual bool IsRenderStateDirty() const;
-	bool IsRenderStateDelayed() const;
-	virtual bool IsRenderStateCreated() const;
-	virtual bool ShouldCreateRenderState() const;
-	virtual void CreateRenderState(FRegisterComponentContext* Context);
-	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context);
-	virtual void UpdateVisibility();
-	virtual void MarkPrecachePSOsRequired();
-	virtual void PrecachePSOs();
-	virtual void InvalidatePSOPrecache();
+	UE_API virtual void MarkRenderStateDirty();
+	UE_API virtual bool IsRenderStateDirty() const;
+	UE_API bool IsRenderStateDelayed() const;
+	UE_API virtual bool IsRenderStateCreated() const;
+	UE_API virtual bool ShouldCreateRenderState() const;
+	UE_API virtual void CreateRenderState(FRegisterComponentContext* Context);
+	UE_API virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context);
+	UE_API virtual void UpdateVisibility();
+	UE_API virtual void MarkPrecachePSOsRequired();
+	UE_API virtual void PrecachePSOs();
+	UE_API virtual void InvalidatePSOPrecache();
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted);
+	UE_API virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted);
 #endif
 
-	virtual UWorld* GetWorld() const;
-	virtual FSceneInterface* GetScene() const;
+	UE_API virtual UWorld* GetWorld() const;
+	UE_API virtual FSceneInterface* GetScene() const;
 
-	FMassEntityManager& GetEntityManager() const;
+	UE_API FMassEntityManager& GetEntityManager() const;
 
 protected:
 	FMassEntityHandle EntityHandle;
 	TSharedRef<FMassEntityManager> EntityManager;
 
-	const FMassRenderStateFragment& GetRenderStateFragment() const;
-	FMassRenderStateFragment& GetMutableRenderStateFragment();
+	UE_API const FMassRenderStateFragment& GetRenderStateFragment() const;
+	UE_API FMassRenderStateFragment& GetMutableRenderStateFragment();
 
 	enum class EProxyCreationState : uint8
 	{
@@ -137,3 +142,5 @@ protected:
 	EProxyCreationState ProxyState = EProxyCreationState::None;
 	bool bRenderStateDirty = false;
 };
+
+#undef UE_API

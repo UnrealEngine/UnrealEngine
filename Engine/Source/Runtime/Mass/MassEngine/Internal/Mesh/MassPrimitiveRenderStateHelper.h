@@ -20,6 +20,8 @@ struct FMassRenderPrimitiveFragment;
 class URuntimeVirtualTexture;
 enum EShaderPlatform : uint16;
 
+#define UE_API MASSENGINE_API
+
 /**
  * Helper to handle all the communication to the renderer from Mass for all type of primitives
  */
@@ -28,7 +30,7 @@ struct FMassPrimitiveRenderStateHelper : FMassRenderStateHelper, IPrimitiveCompo
 public:
 	using Super = FMassRenderStateHelper;
 
-	FMassPrimitiveRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment);
+	UE_API FMassPrimitiveRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment);
 	virtual ~FMassPrimitiveRenderStateHelper() override = default;
 
 	TConstArrayView<URuntimeVirtualTexture*> GetRuntimeVirtualTextures() const;
@@ -40,7 +42,7 @@ public:
 		return nullptr;
 	}
 
-	FMatrix GetRenderMatrix() const;
+	UE_API FMatrix GetRenderMatrix() const;
 
 	// Used by FStaticMeshComponentHelper/FInstancedStaticMeshComponentHelper
 	FTransform GetComponentTransform() const
@@ -49,11 +51,11 @@ public:
 	}
 
 	// Primitive Fragments helpers
-	const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment() const;
-	FMassRenderPrimitiveFragment& GetMutableRenderPrimitiveFragment();
+	UE_API const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment() const;
+	UE_API FMassRenderPrimitiveFragment& GetMutableRenderPrimitiveFragment();
 
 #if WITH_EDITOR
-	virtual void NotifyRenderStateChanged();
+	UE_API virtual void NotifyRenderStateChanged();
 	void UpdateSelection();
 	void UpdateLevelInstanceEditingState();
 #endif // WITH_EDITOR
@@ -65,71 +67,71 @@ public:
 	 * (mesh, materials, or visual flags feeding the precache params).
 	 * Clears the latch MarkPrecachePSOsRequired sets, so the next create pass collects and precaches again.
 	 */
-	virtual void InvalidatePSOPrecache() override;
+	UE_API virtual void InvalidatePSOPrecache() override;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
-	virtual void UpdateVisibility() override;
+	UE_API virtual void UpdateVisibility() override;
 	void UpdateTransform();
 
 	EComponentMobility::Type GetMobility() const;
 
 	//~ Begin IPrimitiveComponent interface
-	virtual bool IsRenderStateDirty() const override;
-	virtual bool IsRenderStateCreated() const override;
-	virtual bool ShouldCreateRenderState() const override;
-	virtual bool IsRegistered() const override;
-	virtual bool IsUnreachable() const override;
-	virtual bool IsStaticMobility() const override;
-	virtual bool IsMipStreamingForced() const override;
-	virtual UWorld* GetWorld() const override;
-	virtual FSceneInterface* GetScene() const override;
-	virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
-	virtual void MarkRenderStateDirty() override;
-	virtual void DestroyRenderState() override;
-	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
-	virtual FString GetName() const override;
-	virtual FString GetFullName() const override;
-	virtual FTransform GetTransform() const override;
-	virtual const FBoxSphereBounds& GetBounds() const override;
-	virtual float GetLastRenderTimeOnScreen() const override;
-	virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;
-	virtual UObject* GetUObject() override;
-	virtual const UObject* GetUObject() const override;
-	virtual void PrecachePSOs() override;
-	virtual UObject* GetOwner() const override;
-	virtual FString GetOwnerName() const override;
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual FRenderAssetOwnerStreamingState& GetStreamingState() const override;
-	virtual ULevel* GetComponentLevel() const override;
-	virtual IPrimitiveComponent* GetLODParentPrimitive() const override;
-	virtual float GetMinDrawDistance() const override;
-	virtual float GetStreamingScale() const override;
-	virtual void OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex) override;
-	virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const override;
-	virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
+	UE_API virtual bool IsRenderStateDirty() const override;
+	UE_API virtual bool IsRenderStateCreated() const override;
+	UE_API virtual bool ShouldCreateRenderState() const override;
+	UE_API virtual bool IsRegistered() const override;
+	UE_API virtual bool IsUnreachable() const override;
+	UE_API virtual bool IsStaticMobility() const override;
+	UE_API virtual bool IsMipStreamingForced() const override;
+	UE_API virtual UWorld* GetWorld() const override;
+	UE_API virtual FSceneInterface* GetScene() const override;
+	UE_API virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
+	UE_API virtual void MarkRenderStateDirty() override;
+	UE_API virtual void DestroyRenderState() override;
+	UE_API virtual void CreateRenderState(FRegisterComponentContext* Context) override;
+	UE_API virtual FString GetName() const override;
+	UE_API virtual FString GetFullName() const override;
+	UE_API virtual FTransform GetTransform() const override;
+	UE_API virtual const FBoxSphereBounds& GetBounds() const override;
+	UE_API virtual float GetLastRenderTimeOnScreen() const override;
+	UE_API virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;
+	UE_API virtual UObject* GetUObject() override;
+	UE_API virtual const UObject* GetUObject() const override;
+	UE_API virtual void PrecachePSOs() override;
+	UE_API virtual UObject* GetOwner() const override;
+	UE_API virtual FString GetOwnerName() const override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FRenderAssetOwnerStreamingState& GetStreamingState() const override;
+	UE_API virtual ULevel* GetComponentLevel() const override;
+	UE_API virtual IPrimitiveComponent* GetLODParentPrimitive() const override;
+	UE_API virtual float GetMinDrawDistance() const override;
+	UE_API virtual float GetStreamingScale() const override;
+	UE_API virtual void OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex) override;
+	UE_API virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const override;
+	UE_API virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
 #if WITH_EDITOR
-	virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) override;
+	UE_API virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) override;
 #endif // WITH_EDITOR
-	virtual HHitProxy* CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
+	UE_API virtual HHitProxy* CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
 	//~ End IPrimitiveComponent interface
 
 	//~ Begin FMassRenderStateHelper interface
-	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
-	virtual void MarkPrecachePSOsRequired() override;
+	UE_API virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
+	UE_API virtual void MarkPrecachePSOsRequired() override;
 	//~End FMassRenderStateHelper interface
 
 	//~ Begin Materials
 	virtual UMaterialInterface* GetMaterial(int32 ElementIndex) const = 0;
 	virtual int32 GetNumMaterials() const = 0;
-	FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(EShaderPlatform InShaderPlatform) const;
+	UE_API FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(EShaderPlatform InShaderPlatform) const;
 	//~ End Materials
 
 protected:
-	virtual void InitializeSceneProxyDescDynamicProperties();
-	virtual void ResetSceneProxyDescUnsupportedProperties();
+	UE_API virtual void InitializeSceneProxyDescDynamicProperties();
+	UE_API virtual void ResetSceneProxyDescUnsupportedProperties();
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() = 0;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const = 0;
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(EMassSceneProxyCreationError* OutError) = 0;
-	FPrimitiveSceneDesc BuildSceneDesc();
+	UE_API FPrimitiveSceneDesc BuildSceneDesc();
 
 	friend class UMassCreateRenderSceneProxyProcessor;
 private:
@@ -137,7 +139,7 @@ private:
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 public:
-	virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted) override;
+	UE_API virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted) override;
 
 protected:
 	void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);
@@ -167,3 +169,5 @@ protected:
 	FPrimitiveSceneDesc SceneDesc;
 	FPrimitiveSceneInfoData PrimitiveSceneData{};
 };
+
+#undef UE_API
