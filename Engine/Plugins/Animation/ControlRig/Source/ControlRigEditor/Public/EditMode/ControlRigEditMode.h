@@ -389,6 +389,12 @@ public:
 	/** Save a pose of selected controls*/
 	UE_API void SavePose(int32 PoseNum = 0);
 
+	/** Save a pose of every control on the rig indicated by the current selection*/
+	UE_API void SaveWholePose(int32 PoseNum = 0);
+
+	/** True when a pose has been saved (index 0 for now) and is available to paste. */
+	UE_API bool HasStoredPose(int32 PoseNum = 0) const;
+
 	/** Select controls in saved pose*/
 	UE_API void SelectPose(bool bDoMirror, int32 PoseNum = 0 );
 

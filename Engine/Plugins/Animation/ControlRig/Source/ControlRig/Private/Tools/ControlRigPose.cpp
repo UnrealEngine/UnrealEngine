@@ -159,16 +159,17 @@ void FControlRigControlPose::SavePose(UControlRig* ControlRig, const TSet<FName>
 	SetUpControlMap();
 }
 
-void FControlRigControlPose::PastePose(UControlRig* ControlRig, bool bDoKey, bool bDoMirror)
+void FControlRigControlPose::PastePose(UControlRig* ControlRig, bool bDoKey, bool bDoMirror, const TSet<FName>* InSelectedControls)
 {
 	if (!ControlRig)
 	{
 		return;
 	}
-	PastePoseInternal(ControlRig, bDoKey, bDoMirror, CopyOfControls);
+	FControlRigPastePoseContext PasteContext;
+	PasteContext.SelectedControls = InSelectedControls;
+	PastePoseInternal(ControlRig, bDoKey, bDoMirror, CopyOfControls, PasteContext);
 	ControlRig->Evaluate_AnyThread();
-	PastePoseInternal(ControlRig, bDoKey, bDoMirror, CopyOfControls);
-
+	PastePoseInternal(ControlRig, bDoKey, bDoMirror, CopyOfControls, PasteContext);
 }
 
 void FControlRigControlPose::SetControlMirrorTransform(bool bDoLocal, UControlRig* ControlRig, const FName& Name, bool bIsMatched,
@@ -390,8 +391,8 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 	{
 		const FName ControlName = ControlElement->GetFName();
 
-		//when a channel mask is supplied it drives which controls paste (and which channels they key);
-		//otherwise we fall back to the legacy rule that the user's control selection drives the paste
+		//a channel mask drives which controls paste (and which channels they key); otherwise an explicit
+		//SelectedControls override decides, and with neither we fall back to the rig's current control selection
 		EControlRigContextChannelToKey ChannelsToKey = EControlRigContextChannelToKey::AllTransform;
 		if (PasteContext.ChannelMask)
 		{
@@ -401,6 +402,14 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 				continue;
 			}
 			ChannelsToKey = *FoundMask;
+		}
+		else if (PasteContext.SelectedControls)
+		{
+			//an empty override pastes the whole pose; a non-empty one restricts the paste to its named controls
+			if (PasteContext.SelectedControls->Num() > 0 && !PasteContext.SelectedControls->Contains(ControlName))
+			{
+				continue;
+			}
 		}
 		else if (!ControlRig->IsControlSelected(ControlName))
 		{
@@ -788,6 +797,11 @@ void UControlRigPoseAsset::SavePose(UControlRig* InControlRig, bool bUseAll, boo
 
 void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive)
 {
+	PastePose(InControlRig, bDoKey, bDoMirror, bDoAdditive, nullptr);
+}
+
+void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, const TSet<FName>* InSelectedControls)
+{
 	if (!InControlRig)
 	{
 		return;
@@ -798,7 +812,7 @@ void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, boo
 #endif
 	if (bDoAdditive == false)
 	{
-		Pose.PastePose(InControlRig, bDoKey, bDoMirror);
+		Pose.PastePose(InControlRig, bDoKey, bDoMirror, InSelectedControls);
 	}
 	else //if additive we blend with 1 since that uses current pose
 	{

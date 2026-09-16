@@ -83,6 +83,9 @@ public:
 	/** Save a pose of selected Controls*/
 	TSharedPtr< FUICommandInfo > SavePose;
 
+	/** Save a pose of every Control on the rig*/
+	TSharedPtr< FUICommandInfo > SaveWholePose;
+
 	/** Select Controls in saved Pose*/
 	TSharedPtr< FUICommandInfo > SelectPose;
 
