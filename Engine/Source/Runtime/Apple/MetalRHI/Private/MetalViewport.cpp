@@ -522,6 +522,19 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 	{
 		MetalLayer.wantsExtendedDynamicRangeContent = bUseHDR;
 	}
+
+	if (bUseHDR)
+	{
+		// TODO: Copy Windows scRGB/Rec. 2020 split
+		MetalLayer.colorspace = nil;
+	}
+	else
+	{
+		// Rec. 709 primaries for SDR
+		CGColorSpaceRef ColorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+		MetalLayer.colorspace = ColorSpace;
+		CGColorSpaceRelease(ColorSpace);
+	}
 }
 #endif
 
