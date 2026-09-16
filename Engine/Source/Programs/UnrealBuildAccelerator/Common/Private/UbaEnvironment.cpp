@@ -704,14 +704,216 @@ namespace uba
 		return true;
 	}
 
+	// Below this a reported clock is a wine default or an abstract cppc perf number rather than a real frequency
+	constexpr u32 MinPlausibleCpuMHz = 500;
+
+	// A /proc/cpuinfo model name can run to the length of the line buffer, and callers keep appending to the same session info string
+	constexpr u32 MaxCpuNameLength = 64;
+
+#if PLATFORM_MAC
+	// Apple silicon exposes no frequency sysctl, so these are the published p-core maximum clocks, matched on the brand string and tilde-marked like the arm cores are elsewhere.
+	// First match wins, so a variant that clocks differently from its base has to be listed ahead of it
+	struct AppleSoc { const tchar* namePrefix; u32 nominalMHz; };
+	constexpr AppleSoc KnownAppleSocs[] =
+	{
+		{ TC("Apple M4 Pro"), 4500 },
+		{ TC("Apple M4 Max"), 4500 },
+		{ TC("Apple M4"), 4400 },
+		{ TC("Apple M3"), 4050 },
+		{ TC("Apple M2 Pro"), 3700 },
+		{ TC("Apple M2 Max"), 3700 },
+		{ TC("Apple M2 Ultra"), 3700 },
+		{ TC("Apple M2"), 3500 },
+		{ TC("Apple M1"), 3200 },
+	};
+
+	u32 GetAppleNominalMHz(const StringBufferBase& name)
+	{
+		for (const AppleSoc& soc : KnownAppleSocs)
+			if (StartsWith(name.data, soc.namePrefix))
+				return soc.nominalMHz;
+		return 0;
+	}
+
+	const tchar* GetArmCoreName(u32&) { return nullptr; } // Macos exposes no MIDR, and the brand string names apple silicon anyway
+#else
+	// Under wine these paths are reachable through the Z: mapping of /
+	u32 ReadLinuxFile(const tchar* fileName, char* buffer, u32 bufferLen)
+	{
+	#if PLATFORM_WINDOWS
+		HANDLE fileHandle = ::CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (fileHandle == INVALID_HANDLE_VALUE)
+			return 0;
+		DWORD len = 0;
+		bool success = ::ReadFile(fileHandle, buffer, bufferLen, &len, NULL) != 0;
+		CloseHandle(fileHandle);
+		return success ? len : 0;
+	#else
+		int fd = open(fileName, O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return 0;
+		ssize_t len = read(fd, buffer, bufferLen);
+		close(fd);
+		return len > 0 ? u32(len) : 0;
+	#endif
+	}
+
+	StringBufferBase& AppendSysfsPath(StringBufferBase& out, StringView path)
+	{
+	#if PLATFORM_WINDOWS
+		out.Append(TCV("Z:")); // Wine exposes / as the Z: drive
+	#endif
+		return out.Append(path);
+	}
+
+	u32 ReadSysfsValue(StringView path)
+	{
+		StringBuffer<256> fileName;
+		char buffer[32];
+		u32 bytesRead = ReadLinuxFile(AppendSysfsPath(fileName, path).data, buffer, sizeof(buffer));
+		u64 value = 0;
+		for (u32 i = 0; i != bytesRead && buffer[i] >= '0' && buffer[i] <= '9'; ++i)
+			value = value * 10 + u64(buffer[i] - '0');
+		return u32(value);
+	}
+
+	// Fallback clock sources for arm64, where neither the windows power apis nor /proc/cpuinfo report a frequency. Both can still be absent or bogus, so the result is validated by the caller
+	u32 GetCpuMaxMHzFromSysfs()
+	{
+		if (u32 nominalMHz = ReadSysfsValue(TCV("/sys/devices/system/cpu/cpu0/acpi_cppc/nominal_freq")))
+			if (nominalMHz >= MinPlausibleCpuMHz)
+				return nominalMHz;
+		return ReadSysfsValue(TCV("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")) / 1000;
+	}
+
+	// MIDR_EL1 carries no frequency, so these are the nominal clocks of the aws instances the cores ship in. Shown with a tilde since they are a lookup rather than a reading, and left at zero for cores with no such anchor
+	struct ArmCore { u32 implementerAndPart; const tchar* name; u32 nominalMHz; };
+	constexpr ArmCore KnownArmCores[] =
+	{
+		{ 0x41d0c, TC("Neoverse-N1"), 2500 }, // Graviton2
+		{ 0x41d40, TC("Neoverse-V1"), 2600 }, // Graviton3
+		{ 0x41d4f, TC("Neoverse-V2"), 2800 }, // Graviton4
+		{ 0x41d49, TC("Neoverse-N2"), 0 },
+	};
+
+	const tchar* GetArmCoreName(u32& outNominalMHz)
+	{
+		outNominalMHz = 0;
+		StringBuffer<256> fileName;
+		char buffer[32];
+		u32 bytesRead = ReadLinuxFile(AppendSysfsPath(fileName, TCV("/sys/devices/system/cpu/cpu0/regs/identification/midr_el1")).data, buffer, sizeof(buffer));
+		u64 midr = 0;
+		for (u32 i = (bytesRead > 2 && buffer[0] == '0' && buffer[1] == 'x') ? 2 : 0; i != bytesRead; ++i)
+		{
+			char c = buffer[i];
+			u64 digit;
+			if (c >= '0' && c <= '9')
+				digit = u64(c - '0');
+			else if (c >= 'a' && c <= 'f')
+				digit = u64(c - 'a') + 10;
+			else if (c >= 'A' && c <= 'F')
+				digit = u64(c - 'A') + 10;
+			else
+				break;
+			midr = midr * 16 + digit;
+		}
+		if (!midr)
+			return nullptr;
+		u32 implementerAndPart = u32(((midr >> 24) & 0xff) << 12 | ((midr >> 4) & 0xfff));
+		for (const ArmCore& core : KnownArmCores)
+			if (core.implementerAndPart == implementerAndPart)
+			{
+				outNominalMHz = core.nominalMHz;
+				return core.name;
+			}
+		return nullptr;
+	}
+#endif
+
+	// Cpuid brand strings are fixed width, so both the registry value and the mac sysctl arrive padded with spaces
+	void AppendCpuName(StringBufferBase& out, const tchar* str)
+	{
+		while (*str == ' ' || *str == '\t')
+			++str;
+		u32 len = u32(TStrlen(str));
+		while (len && (str[len - 1] == ' ' || str[len - 1] == '\t' || str[len - 1] == '\r' || str[len - 1] == '\n'))
+			--len;
+		out.Append(str, len < MaxCpuNameLength ? len : MaxCpuNameLength);
+	}
+
+	// Arm64 linux has no name to report, and neither does wine on arm64, where the registry value has no source to come from
+	bool GetCpuName(StringBufferBase& out)
+	{
+	#if PLATFORM_WINDOWS
+		tchar name[128];
+		DWORD valueSize = sizeof(name);
+		const tchar* key = TC("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
+		if (RegGetValueW(HKEY_LOCAL_MACHINE, key, TC("ProcessorNameString"), RRF_RT_REG_SZ, NULL, name, &valueSize) != ERROR_SUCCESS)
+			return false;
+		AppendCpuName(out, name);
+	#elif PLATFORM_MAC
+		char brand[128];
+		size_t size = sizeof(brand);
+		if (sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0) != 0)
+			return false;
+		AppendCpuName(out, brand);
+	#else
+		FILE* fp = fopen("/proc/cpuinfo", "r");
+		if (!fp)
+			return false;
+		char line[256];
+		while (fgets(line, sizeof(line), fp))
+		{
+			if (strncmp(line, "model name", 10) != 0)
+				continue;
+			if (const char* value = strchr(line, ':'))
+			{
+				AppendCpuName(out, value + 1);
+				break;
+			}
+		}
+		fclose(fp);
+	#endif
+		return out.count != 0;
+	}
+
+	// The nominal clock comes back through here because only the processor identity implies one
+	void AppendCpuIdentity(StringBufferBase& cpuStr, bool isArm, u32& outNominalMHz)
+	{
+		outNominalMHz = 0;
+		const tchar* coreName = isArm ? GetArmCoreName(outNominalMHz) : nullptr;
+		StringBuffer<128> name;
+		if (GetCpuName(name))
+		{
+		#if PLATFORM_MAC
+			if (!outNominalMHz)
+				outNominalMHz = GetAppleNominalMHz(name);
+		#endif
+			cpuStr.Append('[').Append(name).Append(']');
+		}
+		else if (coreName)
+		{
+			cpuStr.Append('[').Append(coreName).Append(']');
+		}
+	}
+
+	// Used where no source reports a real clock. A nominal clock is tilde-marked since it comes from the processor identity rather than a reading
+	void AppendUnknownCpuClock(StringBufferBase& cpuStr, u32 nominalMHz)
+	{
+		if (nominalMHz)
+			cpuStr.Appendf(TC(" @ ~%.1fGHz"), float(nominalMHz) / 1000.0f);
+		else
+			cpuStr.Append(TCV(" @ ?GHz"));
+	}
+
 	void GetSystemInfo(Logger& logger, StringBufferBase& out)
 	{
 		u32 cpuCount = GetLogicalProcessorCount();
 		u32 cpuGroupCount = GetProcessorGroupCount();
 
-		StringBuffer<128> cpuStr(TC("CPU"));
-		if (IsRunningArm())
-			cpuStr.Append(TCV("[Arm64]"));
+		u32 nominalMHz = 0;
+		StringBuffer<192> cpuStr(TC("CPU"));
+		AppendCpuIdentity(cpuStr, IsRunningArm(), nominalMHz);
 		cpuStr.Append(':');
 		if (cpuGroupCount != 1)
 			cpuStr.AppendValue(cpuGroupCount).Append('x');
@@ -724,18 +926,34 @@ namespace uba
 
 		{
 			u32 maxMHz = 0;
-			DWORD valueSize = 4;
-			const tchar* key = TC("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
-			LSTATUS res = RegGetValueW(HKEY_LOCAL_MACHINE, key, TC("~MHz"), RRF_RT_REG_DWORD, NULL, &maxMHz, &valueSize);
-			if (res != ERROR_SUCCESS)
+
+			// Under wine on arm64 neither source below has a real clock to report and both land on a plausible looking placeholder, wine's 1000mhz default, so go straight to what the linux kernel exposes
+			if (IsRunningArm() && IsRunningWine())
 			{
-				// This will not always be the same and since we use the system info as part of key for client uniqueness it is annoying to get multiple sessions for same instance
-				Vector<PROCESSOR_POWER_INFORMATION> procInfos;
-				procInfos.resize(cpuCount);
-				if (CallNtPowerInformation(ProcessorInformation, NULL, 0, procInfos.data(), cpuCount*sizeof(PROCESSOR_POWER_INFORMATION)) == STATUS_SUCCESS)
-					maxMHz = procInfos[0].MaxMhz;
+				maxMHz = GetCpuMaxMHzFromSysfs();
 			}
-			cpuStr.Appendf(TC(" @ %.1fGHz"), float(maxMHz) / 1000.0f);
+			else
+			{
+				DWORD valueSize = 4;
+				const tchar* key = TC("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
+				LSTATUS res = RegGetValueW(HKEY_LOCAL_MACHINE, key, TC("~MHz"), RRF_RT_REG_DWORD, NULL, &maxMHz, &valueSize);
+				if (res != ERROR_SUCCESS)
+				{
+					// This will not always be the same and since we use the system info as part of key for client uniqueness it is annoying to get multiple sessions for same instance
+					Vector<PROCESSOR_POWER_INFORMATION> procInfos;
+					procInfos.resize(cpuCount);
+					if (CallNtPowerInformation(ProcessorInformation, NULL, 0, procInfos.data(), cpuCount*sizeof(PROCESSOR_POWER_INFORMATION)) == STATUS_SUCCESS)
+						maxMHz = procInfos[0].MaxMhz;
+				}
+
+				if (maxMHz < MinPlausibleCpuMHz && IsRunningWine())
+					maxMHz = GetCpuMaxMHzFromSysfs();
+			}
+
+			if (maxMHz >= MinPlausibleCpuMHz)
+				cpuStr.Appendf(TC(" @ %.1fGHz"), float(maxMHz) / 1000.0f);
+			else
+				AppendUnknownCpuClock(cpuStr, nominalMHz);
 		}
 
 #else
@@ -751,15 +969,34 @@ namespace uba
 				if (strncmp(line, "cpu MHz", 7) == 0)
 					sscanf(line, "cpu MHz : %lf", &processorMhz);
 			fclose(fp);
-			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
 		}
+
+		// arm64 has no "cpu MHz" line in /proc/cpuinfo
+		if (processorMhz < double(MinPlausibleCpuMHz))
+			processorMhz = double(GetCpuMaxMHzFromSysfs());
+
+		if (processorMhz >= double(MinPlausibleCpuMHz))
+			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
+		else
+			AppendUnknownCpuClock(cpuStr, nominalMHz);
 	#else
-		char brand[128];
-		size_t size = sizeof(brand);
-		if (sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0) == 0)
-			cpuStr.Clear().Append(brand).Appendf(" CPU:%u", cpuCount);
+		u64 hz = 0;
+		size_t hzSize = sizeof(hz);
+		if (sysctlbyname("hw.cpufrequency_max", &hz, &hzSize, NULL, 0) != 0) // Intel only, apple silicon has neither of these
+		{
+			hzSize = sizeof(hz);
+			if (sysctlbyname("hw.cpufrequency", &hz, &hzSize, NULL, 0) != 0)
+				hz = 0;
+		}
+		processorMhz = double(hz / 1000000);
+		if (processorMhz >= double(MinPlausibleCpuMHz))
+			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
+		else
+			AppendUnknownCpuClock(cpuStr, nominalMHz);
 	#endif
 #endif
+
+		cpuStr.Append(TCV(" Arch:")).Append(IsRunningArm() ? TCV("arm64") : TCV("x64"));
 
 		out.Appendf(TC("%s Mem:%ugb"), cpuStr.data, u32(totalMemoryInKilobytes/(1024*1024)));
 

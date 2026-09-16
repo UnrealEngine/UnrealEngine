@@ -603,15 +603,23 @@ must implement that contract and return 1 when accepted; absent support, refusal
 or timeout falls back to the Windows association. Parent-side integration and
 end-to-end parent testing are not included. The payload is data, never a command.
 
-Helper descriptions now pass through `ParseSessionInfo` into labelled CPU, Memory,
-Cache, Zone, AWS instance, Capacity, Platform, Sentry and Transport fields when
-recognised. Unknown fragments remain Details rather than being dropped. Values
-wrap within their own columns; no producer or trace-format change is needed.
+Helper descriptions now pass through `ParseSessionInfo` into labelled CPU, Processor,
+Architecture, Memory, Cache, Zone, AWS instance, Capacity, Platform, Sentry and
+Transport fields when recognised. Unknown fragments remain Details rather than being
+dropped. Values wrap within their own columns; no trace-format change is needed.
+
+The CPU entry names the processor in brackets when the producer knows it
+(`CPU[AMD Ryzen 9 7950X]:16 @ 4.5GHz`, or the arm core design where only the MIDR is
+readable), which becomes the Processor field; the architecture arrives separately as
+`Arch:`. A clock the producer could not read is reported as `@ ?GHz`, and one derived
+from the processor identity rather than measured is tilde-marked as `@ ~2.5GHz`.
 
 `ErrorRegression.cpp` covers path formats and safety, failed/reused/reconnected
 processes, both header layouts at multiple widths, pinned dispatch, missing files,
-scroll clipping, cache reuse, replay/reset and helper fields. All eight regression
-suites pass. `generate_trace.py --errors 3 --diagnostics` supplies a synthetic trace
+scroll clipping, cache reuse, replay/reset, helper fields and the bracketed processor
+form, including a brand string carrying spaces and its own clock, an entry with no
+bracket at all, and an unterminated one. All eight regression suites pass.
+`generate_trace.py --errors 3 --diagnostics` supplies a synthetic trace
 for `Smoke.ps1 -CheckErrors` (use `-ErrorHoverX 130` for the compact panel fixture).
 Native dark/light hover/pin and failed-open feedback were inspected, along with
 the real recording's reformatted helper metadata. The completed dark overview

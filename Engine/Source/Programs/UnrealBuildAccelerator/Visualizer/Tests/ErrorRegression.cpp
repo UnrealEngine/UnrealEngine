@@ -78,6 +78,20 @@ int wmain(int argc, wchar_t** argv)
 	Check(fields.size() == 10, "agent metadata separates ten distinct fields");
 	Check(fields[0].name == TC("CPU") && fields[0].value == TC("32 @ 2.6GHz") && fields[1].name == TC("Memory") && fields[2].name == TC("Cache") && fields[3].value == TC("us-east-1c"), "CPU/memory/cache/zone retain values");
 	Check(fields[5].name == TC("AWS instance") && fields[5].value == TC("i-0c3149bd1fff20d38") && fields[6].value == TC("spot/autoscale") && fields[9].value == TC("r6a.8xlarge"), "cloud identity and unknown descriptions are retained separately");
+	fields.clear();
+	ParseSessionInfo(TCV("CPU[Neoverse-N1]:32 @ ~2.5GHz Arch:arm64 Mem:61gb Cas:0b/20.0gb"), fields);
+	Check(fields.size() == 5 && fields[0].name == TC("CPU") && fields[0].value == TC("32 @ ~2.5GHz"), "a bracketed cpu entry keeps its own field rather than falling back to details");
+	Check(fields[1].name == TC("Processor") && fields[1].value == TC("Neoverse-N1") && fields[2].name == TC("Architecture") && fields[2].value == TC("arm64"), "the bracketed processor name and the architecture become fields of their own");
+	Check(fields[3].name == TC("Memory") && fields[4].name == TC("Cache"), "later keys still parse after the bracketed entry");
+	fields.clear();
+	ParseSessionInfo(TCV("CPU:32 @ ?GHz Arch:arm64 Mem:61gb"), fields);
+	Check(fields.size() == 3 && fields[0].value == TC("32 @ ?GHz") && fields[1].name == TC("Architecture") && fields[2].name == TC("Memory"), "an unidentified processor reports no processor field at all");
+	fields.clear();
+	ParseSessionInfo(TCV("CPU[Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz]:2x64 @ 3.2GHz Arch:x64 Mem:256gb"), fields);
+	Check(fields.size() == 4 && fields[0].value == TC("2x64 @ 3.2GHz") && fields[1].value == TC("Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz") && fields[2].value == TC("x64"), "a brand string containing spaces and its own clock stays inside the processor field");
+	fields.clear();
+	ParseSessionInfo(TCV("CPU[unterminated:32 Mem:61gb"), fields);
+	Check(fields.size() == 2 && fields[0].name == TC("Details") && fields[1].name == TC("Memory"), "an unterminated bracket is left as plain detail text");
 
 	TestLogger logger; ErrorBackend backend; VisualizerConfig config(TC("")); ErrorView v(config, logger, backend);
 	Check(config.AutoShowFirstError, "first-error popup defaults on for configurations without the new setting");
