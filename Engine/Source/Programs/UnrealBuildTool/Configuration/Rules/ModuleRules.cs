@@ -535,6 +535,14 @@ namespace UnrealBuildTool
 			internal FrameworkMode Mode { get; init; }
 
 			/// <summary>
+			/// For a framework whose <see cref="Path"/> depends on the build configuration, that path for each configuration, in the
+			/// same form as <see cref="Path"/>. A generated Xcode project can only hold one path per framework, so this is what lets
+			/// it embed the framework for the configuration being built instead of the one the project was generated for.
+			/// A configuration left out gets the path the project was generated for. Empty when the path never varies.
+			/// </summary>
+			public IReadOnlyDictionary<UnrealTargetConfiguration, string> ConfigurationDirectories { get; init; } = new Dictionary<UnrealTargetConfiguration, string>();
+
+			/// <summary>
 			/// Constructor
 			/// </summary>
 			/// <param name="name">Name of the framework</param>

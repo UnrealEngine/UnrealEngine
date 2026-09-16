@@ -49,6 +49,12 @@ namespace UnrealBuildTool
 		public readonly bool bCopyFramework = false;
 
 		/// <summary>
+		/// For a framework whose directory on disk depends on the build configuration, that directory for each configuration, as
+		/// declared by the module. Empty when the directory is the same for every configuration.
+		/// </summary>
+		public readonly IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference> ConfigurationDirectories = new Dictionary<UnrealTargetConfiguration, DirectoryReference>();
+
+		/// <summary>
 		/// File created after the framework has been extracted. Used to add dependencies into the action graph, used by Xcode as well
 		/// </summary>
 		public FileItem? ExtractedTokenFile => ZipOutputDirectory == null ? null : FileItem.GetItemByFileReference(new FileReference(ZipOutputDirectory!.FullName + ".extracted"));
@@ -108,13 +114,18 @@ namespace UnrealBuildTool
 		/// <param name="bLinkFramework">Link the framework into the executable</param>
 		/// <param name="bCopyFramework">Copy the framework to the target's Framework directory</param>
 		/// <param name="Logger">Logger for diagnostic output</param>
-		public UEBuildFramework(string Name, DirectoryReference FrameworkDirectory, string? CopyBundledAssets, bool bLinkFramework, bool bCopyFramework, ILogger Logger)
+		/// <param name="ConfigurationDirectories">FrameworkDirectory for each configuration, when it varies by configuration</param>
+		public UEBuildFramework(string Name, DirectoryReference FrameworkDirectory, string? CopyBundledAssets, bool bLinkFramework, bool bCopyFramework, ILogger Logger, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>? ConfigurationDirectories = null)
 		{
 			this.Name = Name;
 			this.FrameworkDirectory = FrameworkDirectory;
 			this.CopyBundledAssets = CopyBundledAssets;
 			this.bCopyFramework = bCopyFramework;
 			this.bLinkFramework = bLinkFramework;
+			if (ConfigurationDirectories != null)
+			{
+				this.ConfigurationDirectories = ConfigurationDirectories;
+			}
 			if (this.FrameworkDirectory.FullName.EndsWith(".xcframework", System.StringComparison.Ordinal))
 			{
 				XCFrameworkVariants = LoadXCFrameworkVariants(Logger);

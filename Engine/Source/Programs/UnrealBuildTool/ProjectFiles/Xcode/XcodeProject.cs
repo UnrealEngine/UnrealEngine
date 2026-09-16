@@ -988,7 +988,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void AddFramework(DirectoryReference Framework, string FileRefGuid)
 		{
-			XcodeSourceFile FrameworkSource = new XcodeSourceFile(new FileReference(Framework.FullName), null, FileRefGuid);
+			// Sanitize.None because the directory is already resolved. Resolving it again rebases a build setting in the path
+			// onto the working directory.
+			XcodeSourceFile FrameworkSource = new XcodeSourceFile(new FileReference(Framework.FullName, FileReference.Sanitize.None), null, FileRefGuid);
 			FileCollection.ProcessFile(FrameworkSource, true, false, "Frameworks", "");
 			;
 			FileItems.Add(FrameworkSource);
@@ -1011,7 +1013,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void AddFramework(DirectoryReference Framework, string FileRefGuid)
 		{
-			XcodeSourceFile FrameworkSource = new XcodeSourceFile(new FileReference(Framework.FullName), null, FileRefGuid);
+			// see XcodeFrameworkBuildPhase.AddFramework for why this isn't sanitized
+			XcodeSourceFile FrameworkSource = new XcodeSourceFile(new FileReference(Framework.FullName, FileReference.Sanitize.None), null, FileRefGuid);
 			FileCollection.ProcessFile(FrameworkSource, true, false, "", "settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); };");
 			FileItems.Add(FrameworkSource);
 		}
@@ -1392,6 +1395,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		private readonly UnrealData UnrealData;
 		public readonly UnrealTargetPlatform Platform;
 		public readonly TargetType TargetType;
+
+		// For frameworks whose directory depends on the build configuration, the embed path holds that directory as
+		// $(UE_EMBED_FRAMEWORK_DIR_<Name>), and this holds the variable's value per config.
+		// Written by ProcessFrameworks, read by WriteXcconfigFile.
+		private readonly Dictionary<string, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>> PerConfigFrameworkDirs = new();
 
 		public XcodeRunTarget(XcodeProject Project, string TargetName, TargetType TargetType, UnrealTargetPlatform Platform, XcodeBuildTarget? BuildTarget, XcodeProjectFile ProjectFile, ILogger Logger)
 			: base(Project.UnrealData.IsAppBundle(Platform) ? XcodeTarget.Type.Run_App : XcodeTarget.Type.Run_Tool, Project.UnrealData,
@@ -1872,6 +1880,25 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			IEnumerable<UEBuildFramework>? Frameworks;
 			if (XcodeProjectFileGenerator.TargetFrameworks.TryGetValue(FrameworkKey, out Frameworks))
 			{
+				// Build settings can only be named with letters, digits and underscores, so fold anything else in the framework name.
+				static string MakeEmbedDirVariableName(string FrameworkName)
+				{
+					StringBuilder Builder = new StringBuilder("UE_EMBED_FRAMEWORK_DIR_");
+					foreach (char Letter in FrameworkName)
+					{
+						bool bIsAllowed = (Letter >= 'a' && Letter <= 'z') || (Letter >= 'A' && Letter <= 'Z') || (Letter >= '0' && Letter <= '9');
+						Builder.Append(bIsAllowed ? Letter : '_');
+					}
+					return Builder.ToString();
+				}
+
+				// A declared directory comes in the same form as Path, so it may name the .framework bundle or the directory
+				// holding it. The embed path appends the bundle name, so reduce either form to the directory holding the bundle.
+				static DirectoryReference MakeEmbedDirValue(DirectoryReference Dir)
+				{
+					return Dir.HasExtension(".framework") || Dir.HasExtension(".xcframework") ? Dir.ParentDirectory! : Dir;
+				}
+
 				XcodeCopyFilesBuildPhase EmbedFrameworks = new XcodeCopyFilesBuildPhase(Project.FileCollection);
 				XcodeFrameworkBuildPhase FrameworkPhase = new XcodeFrameworkBuildPhase(Project.FileCollection);
 
@@ -1919,9 +1946,51 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 					if (Framework.bCopyFramework)
 					{
+						// A framework whose directory depends on the configuration declares that directory for each one. The project
+						// can only hold one path per framework, so the directory becomes a build setting that the xcconfig gives a
+						// value per config - Xcode expands build settings in a file reference's path, which is what lets the one copy
+						// phase resolve a different framework per configuration. The .framework bundle name stays literal, or Xcode
+						// can't tell from the path that it is being asked to copy a framework.
+						DirectoryReference EmbedFrameworkDir = FinalFrameworkDir;
+						if (Framework.ConfigurationDirectories.Count > 0)
+						{
+							// a configuration the framework leaves out gets the directory the framework was harvested from, so that
+							// every configuration has a real directory instead of an empty build setting
+							Dictionary<UnrealTargetConfiguration, DirectoryReference> EmbedDirs = new();
+							foreach (UnrealBuildConfig BuildConfig in UnrealData.AllConfigs)
+							{
+								EmbedDirs[BuildConfig.BuildConfig] = Framework.ConfigurationDirectories.TryGetValue(BuildConfig.BuildConfig, out DirectoryReference? DeclaredDir)
+									? MakeEmbedDirValue(DeclaredDir)
+									: FinalFrameworkDir.ParentDirectory!;
+							}
+
+							// the name folds characters that a build setting can't hold, and two modules can declare the same
+							// framework, so distinct frameworks can want one variable. The last would win and the rest would embed
+							// its directory, which is the silent mispackaging this is all here to stop
+							string VariableName = MakeEmbedDirVariableName(Framework.Name);
+							if (PerConfigFrameworkDirs.TryGetValue(VariableName, out IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>? ExistingDirs)
+								&& !(ExistingDirs.Count == EmbedDirs.Count && ExistingDirs.All(x => EmbedDirs.TryGetValue(x.Key, out DirectoryReference? EmbedDir) && EmbedDir == x.Value)))
+							{
+								Logger.LogWarning("Framework {Name} needs build setting {Variable}, which another framework in this target already set to different per-configuration directories. One of them will be embedded from the wrong directory for every configuration.", Framework.Name, VariableName);
+							}
+							PerConfigFrameworkDirs[VariableName] = EmbedDirs;
+
+							// Sanitize.None so the variable survives path normalization
+							EmbedFrameworkDir = new DirectoryReference($"$({VariableName})/{FinalFrameworkDir.GetDirectoryName()}", DirectoryReference.Sanitize.None);
+						}
+						else if (FinalFrameworkDir.ParentDirectory!.FullName.Split(Path.DirectorySeparatorChar).Contains(XcodeProjectFileGenerator.NativeInfoConfiguration.ToString(), StringComparer.Ordinal))
+						{
+							// one project covers every configuration, so a path that looks like it depends on the configuration is
+							// most likely about to embed the wrong framework into all of them
+							Logger.LogWarning("Framework {Name} is embedded from {Path}, which contains a directory named after the {Config} configuration, but declares no per-configuration directories, so every configuration will embed this one. Set ModuleRules.Framework.ConfigurationDirectories if this path depends on the configuration.", Framework.Name, FinalFrameworkDir.ParentDirectory!.FullName, XcodeProjectFileGenerator.NativeInfoConfiguration);
+						}
+
+						// both phases share one file reference, and only the Frameworks phase creates it, so it carries the path for
+						// both. Linking is unaffected: UBT passes its own per-config -F/-framework flags, and Xcode derives no
+						// framework search path from this reference
 						string FileRefGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-						EmbedFrameworks.AddFramework(FinalFrameworkDir, FileRefGuid);
-						FrameworkPhase.AddFramework(FinalFrameworkDir, FileRefGuid);
+						EmbedFrameworks.AddFramework(EmbedFrameworkDir, FileRefGuid);
+						FrameworkPhase.AddFramework(EmbedFrameworkDir, FileRefGuid);
 
 						bHasEmbeddedFrameworks = true;
 					}
@@ -2354,6 +2423,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				ConfigXcconfig.AppendLine("");
 				ConfigXcconfig.AppendLine("// Unreal per-config variables");
 				ConfigXcconfig.AppendLine($"UE_TARGET_CONFIG = {Config.BuildConfig}");
+				foreach ((string VariableName, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference> Dirs) in PerConfigFrameworkDirs)
+				{
+					if (Dirs.TryGetValue(Config.BuildConfig, out DirectoryReference? Dir))
+					{
+						ConfigXcconfig.AppendLine($"{VariableName} = {Dir.FullName}");
+					}
+				}
 				ConfigXcconfig.AppendLine($"UE_UBT_BINARY_SUBPATH = {ExetuableSubPath}");
 				ConfigXcconfig.AppendLine($"{ExecutableKey} = {ExecutableName}");
 				if (EntitlementsMetadata != null && TargetEntitlementsFilePath != null && EntitlementsMetadata.Mode == MetadataMode.UsePremade)

@@ -72,6 +72,12 @@ namespace UnrealBuildTool
 		public static List<UnrealTargetPlatform?> WorkspacePlatforms = new();
 		public static List<UnrealTargetPlatform?> RunTargetPlatforms = new();
 		public static List<UnrealTargetPlatform?> NullPlatformList = new() { null };
+		/// <summary>
+		/// The configuration GetNativeInfoForTargets creates each target for, and so the one the cached framework, bundle and dylib
+		/// paths below were resolved for. A path that depends on the configuration is only correct for this one.
+		/// </summary>
+		internal const UnrealTargetConfiguration NativeInfoConfiguration = UnrealTargetConfiguration.Development;
+
 		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildFramework>> TargetFrameworks = new();
 		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildBundleResource>> TargetBundles = new();
 		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<ModuleRules.RuntimeDependency>> TargetRawDylibs = new();
@@ -562,7 +568,7 @@ namespace UnrealBuildTool
 				foreach (UnrealTargetPlatform Platform in PlatformsToGenerate)
 				{
 					UnrealArch Arch = UnrealArch.Arm64;
-					TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development,
+					TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, NativeInfoConfiguration,
 						new UnrealArchitectures(Arch), null);
 					TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
 					DateTime Start = DateTime.UtcNow;
@@ -577,7 +583,7 @@ namespace UnrealBuildTool
 						List<ModuleRules.RuntimeDependency> Dylibs = new();
 						// Generate a compile environment for each module in the binary, and cache the one per Target, since that is the slowest one
 						CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development, new UnrealArchitectures(Arch));
+						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, NativeInfoConfiguration, new UnrealArchitectures(Arch));
 						GlobalCompileEnvironmentCache.TryAdd(cacheKey, GlobalCompileEnvironment);
 
 						foreach (UEBuildBinary Binary in Target.Binaries)

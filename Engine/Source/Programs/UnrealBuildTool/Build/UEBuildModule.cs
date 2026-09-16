@@ -281,6 +281,12 @@ namespace UnrealBuildTool
 					UEBuildFramework Framework;
 					if (FrameworkRules.IsZipFile())
 					{
+						if (FrameworkRules.ConfigurationDirectories.Count > 0)
+						{
+							// a zipped framework is extracted to a path that doesn't depend on the configuration
+							Logger.LogWarning("Framework {Framework} in module {Module} sets ConfigurationDirectories, which is ignored for a zipped framework.", FrameworkRules.Name, Name);
+						}
+
 						FileReference ZipFile = FileReference.Combine(ModuleDirectory, FrameworkRules.Path);
 						// If FrameworkPath ends in .zip, it needs to be extracted
 						Framework = new UEBuildFramework(
@@ -297,7 +303,9 @@ namespace UnrealBuildTool
 							Name: FrameworkRules.Name,
 							FrameworkDirectory: DirectoryReference.Combine(ModuleDirectory, FrameworkRules.Path),
 							CopyBundledAssets: FrameworkRules.CopyBundledAssets,
-							bLinkFramework, bCopyFramework, Logger);
+							bLinkFramework, bCopyFramework, Logger,
+							// resolved the same way as Path, so a module can declare these relative to itself
+							ConfigurationDirectories: FrameworkRules.ConfigurationDirectories.ToDictionary(x => x.Key, x => DirectoryReference.Combine(ModuleDirectory, x.Value)));
 					}
 					PublicAdditionalFrameworks.Add(Framework);
 				}
