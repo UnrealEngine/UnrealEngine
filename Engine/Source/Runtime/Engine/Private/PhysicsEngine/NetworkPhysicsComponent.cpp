@@ -9,6 +9,7 @@
 #include "PBDRigidsSolver.h"
 #include "Net/UnrealNetwork.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "Chaos/ChaosMarshallingManager.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -184,8 +185,10 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingMaxBufferMs(TEXT("np2.Resim.DynamicInputBufferScaling.MaxBufferTime"), DynamicInputBufferScalingMaxBufferMs, TEXT("Time in milliseconds to cap out the input buffer size."));
 		float DynamicInputBufferScalingAverageTime = 30.0f;
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingAverageTime(TEXT("np2.Resim.DynamicInputBufferScaling.AverageTime"), DynamicInputBufferScalingAverageTime, TEXT("Time in seconds to keep a running average of the input buffer size over."));
-		float DynamicInputBufferScalingBumpUpMultiplier = 1.0f;
+		float DynamicInputBufferScalingBumpUpMultiplier = 0.2f;
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingBumpUpMultiplier(TEXT("np2.Resim.DynamicInputBufferScaling.BumpUpMultiplier"), DynamicInputBufferScalingBumpUpMultiplier, TEXT("Multiplier for how much of a fixed delta time should be added to the target input buffer size instantly."));
+		bool bDynamicInputBufferScalingBumpOncePerDispatch = true;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingBumpOncePerDispatch(TEXT("np2.Resim.DynamicInputBufferScaling.BumpOncePerDispatch"), bDynamicInputBufferScalingBumpOncePerDispatch, TEXT("True (default) = the empty-buffer emergency bump is charged at most once per game-thread dispatch of physics steps, instead of once per physics step. If the game-thread hitches we should not bump the history size for each frame that gets stepped in a row after the hitch. False = legacy, bump on every step."));
 		float DynamicInputBufferScalingScaleUpMultiplier = 1.0f;
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingScaleUpMultiplier(TEXT("np2.Resim.DynamicInputBufferScaling.ScaleUpMultiplier"), DynamicInputBufferScalingScaleUpMultiplier, TEXT("How fast the input buffer scales up when too low. Default 1.0 = one fixed delta time per second."));
 		float DynamicInputBufferScalingScaleDownMinMultiplier = 0.01f;
@@ -4159,18 +4162,40 @@ float FAsyncNetworkPhysicsComponent::UpdateDynamicInputBufferScaling()
 	// The input buffer is empty
 	if (InputBufferSize <= 0)
 	{
-		// Bump up the target input buffer size
-		const float BumpUpMultiplier = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingBumpUpMultiplier > 0.0f ? PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingBumpUpMultiplier : 0.25f;
-		InputBufferTargetSizeMs += FixedDeltaTimeMs * BumpUpMultiplier;
+		// Check if we should bump every frame on empty buffer or only once per game thread dispatch, if once per dispatch then do it on the last physics frame
+		int32 IntervalStep = 0; // Step number, starting at 0
+		int32 IntervalNumSteps = 1; // Total steps to take this dispatch
+		if (const Chaos::FPushPhysicsData* PushData = RigidSolver->GetMarshallingManager().GetConsumerData_Internal())
+		{
+			IntervalStep = PushData->IntervalStep;
+			IntervalNumSteps = PushData->IntervalNumSteps;
+		}
 
-		// Bump up the dynamic minimum size
-		InputBufferDynamicMinSizeMs += (InputBufferTargetSizeMs - InputBufferDynamicMinSizeMs) * BumpUpMultiplier;
+		if (PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingBumpOncePerDispatch == false || IntervalStep == (IntervalNumSteps - 1))
+		{
+			// Bump up the target input buffer size
+			const float BumpUpMultiplier = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingBumpUpMultiplier > 0.0f ? PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingBumpUpMultiplier : 0.25f;
+			InputBufferTargetSizeMs += FixedDeltaTimeMs * BumpUpMultiplier;
+
+			// Bump up the dynamic minimum size
+			InputBufferDynamicMinSizeMs += (InputBufferTargetSizeMs - InputBufferDynamicMinSizeMs) * BumpUpMultiplier;
 
 #if !(UE_BUILD_SHIPPING)
-		if (PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingDebugLogs)
+			if (PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingDebugLogs)
+			{
+				UE_LOGF(LogChaos, Log, "Dynamic Input Buffer - EMPTY     InputBufferTargetSizeMs: %f - Added: %f - BumpUpMultiplier: %f - IntervalStep: %d - IntervalNumSteps: %d"
+					, InputBufferTargetSizeMs, (FixedDeltaTimeMs * BumpUpMultiplier), BumpUpMultiplier, IntervalStep, IntervalNumSteps);
+			}
+#endif
+		}
+#if !(UE_BUILD_SHIPPING)
+		else // No-op, don't bump the buffer this physics frame
 		{
-			UE_LOGF(LogChaos, Log, "Dynamic Input Buffer - EMPTY     InputBufferTargetSizeMs: %f - Added: %f - BumpUpMultiplier: %f"
-				, InputBufferTargetSizeMs, (FixedDeltaTimeMs * BumpUpMultiplier), BumpUpMultiplier);
+			if (PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingDebugLogs)
+			{
+				UE_LOGF(LogChaos, Log, "Dynamic Input Buffer - NO-OP     InputBufferTargetSizeMs: %f - IntervalStep: %d - IntervalNumSteps: %d"
+					,InputBufferTargetSizeMs, IntervalStep, IntervalNumSteps);
+			}
 		}
 #endif
 	}
