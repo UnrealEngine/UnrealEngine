@@ -152,7 +152,7 @@ FBoneTransformWithUniformScale EvaluateAndRetargetBone(
 	FBoneTransformWithUniformScale MeshLocalTransformB    = LoadBoneTransformWithUniformScale(SequenceTransformBuffer, SequenceTransformBufferOffset, KeyIndexB);
 	FBoneTransformWithUniformScale MeshLocalAnimTransform = BlendBoneTransformsWithUniformScale(MeshLocalTransformA, MeshLocalTransformB, Alpha);
 
-	if (RetargetingData.bRequiresRefPoseRetarget && !bIsRootBone)
+	if (RetargetingData.bRequiresRefPoseRetarget && (!bIsRootBone || !RetargetingData.bLockRootBone))
 	{
 		FBoneTransformWithUniformScale RefPoseData = LoadBoneTransformWithUniformScale(SequenceTransformBuffer, RetargetingTransformBufferOffset, RetargetingTransformIndex + 1);
 
@@ -177,7 +177,7 @@ FBoneTransformWithUniformScale EvaluateAndRetargetBone(
 
 		case RETARGET_MODE_SKELETON:
 			MeshLocalAnimTransform.Location = RetargetingTransform.Location;
-			if (bIsRootBone)
+			if (bIsRootBone && RetargetingData.bLockRootBone)
 			{
 				MeshLocalAnimTransform.Rotation = RetargetingTransform.Rotation;
 			}

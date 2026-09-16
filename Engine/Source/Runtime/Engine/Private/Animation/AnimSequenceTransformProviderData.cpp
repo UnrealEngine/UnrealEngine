@@ -490,8 +490,10 @@ TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProvi
 		Out.Sequence = Entry.Sequence;
 		Out.PlayRate = Entry.PlayRate;
 		Out.Position = Entry.Position;
+		Out.RootMotionMode = Entry.RootMotionMode;
 		Out.Bounds = CachedData.SequenceBounds.IsValidIndex(SequenceIndex) ? CachedData.SequenceBounds[SequenceIndex] : FBoxSphereBounds(ForceInit);
 		Out.BoundsQuality = BoundsQuality;
+		Out.BoundsRevision = BoundsRevision;
 	}
 	return Entries;
 }
@@ -530,8 +532,8 @@ bool UAnimSequenceTransformProviderData::IsEnabled() const
 			continue;
 		}
 
-		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
-		if (Sequence.Sequence == nullptr)
+		const FAnimSequenceTransformProviderSequence& Entry = Sequences[SequenceIndex];
+		if (Entry.Sequence == nullptr)
 		{
 			return false;
 		}
@@ -683,8 +685,8 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 			continue;
 		}
 
-		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
-		if (Sequence.Sequence == nullptr)
+		const FAnimSequenceTransformProviderSequence& Entry = Sequences[SequenceIndex];
+		if (Entry.Sequence == nullptr)
 		{
 			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Invalid null sequence in provider '%ls' for skinned asset '%ls'",
 				*GetPathName(),
@@ -692,13 +694,13 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 			return false;
 		}
 
-		const USkeleton* SourceSkeleton = Sequence.Sequence->GetSkeleton();
+		const USkeleton* SourceSkeleton = Entry.Sequence->GetSkeleton();
 		const USkeleton* TargetSkeleton = SkinnedAsset->GetSkeleton();
 
 		if (SourceSkeleton == nullptr)
 		{
 			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Sequence '%ls' has no skeleton, cannot use with skinned asset '%ls'",
-				*Sequence.Sequence->GetPathName(),
+				*Entry.Sequence->GetPathName(),
 				*SkinnedAsset->GetPathName());
 			return false;
 		}
@@ -707,7 +709,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 		{
 			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Skinned asset '%ls' has no skeleton, cannot use with sequence '%ls'",
 				*SkinnedAsset->GetPathName(),
-				*Sequence.Sequence->GetPathName());
+				*Entry.Sequence->GetPathName());
 			return false;
 		}
 
@@ -718,7 +720,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 			if (!SkeletonRemapping.IsValid())
 			{
 				UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Incompatible skeletons: sequence '%ls' uses skeleton '%ls', but skinned asset '%ls' uses skeleton '%ls' with no valid remapping",
-					*Sequence.Sequence->GetPathName(),
+					*Entry.Sequence->GetPathName(),
 					*SourceSkeleton->GetPathName(),
 					*SkinnedAsset->GetPathName(),
 					*TargetSkeleton->GetPathName());
@@ -986,6 +988,8 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	++BoundsRevision;
+
 	if (!IsTemplate() && !FUObjectThreadContext::Get().IsRoutingPostLoad)
 	{
 		MarkPackageDirty();
@@ -1024,6 +1028,8 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 		Layers.SetNum(ASTP_MAX_ANIM_SEQUENCE_LAYERS);
 	}
 
+	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+
 	ForEachObjectOfClass(UAnimSequenceTransformProviderDataInstance::StaticClass(), [this](UObject* Obj)
 	{
 		if (UAnimSequenceTransformProviderDataInstance* Provider = Cast<UAnimSequenceTransformProviderDataInstance>(Obj))
@@ -1034,8 +1040,6 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 			}
 		}
 	});
-
-	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 
 	// Mark render state dirty for components which reference this asset.
 	FObjectCacheContextScope ObjectCacheScope;
@@ -1229,8 +1233,8 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 			continue;
 		}
 
-		const FAnimSequenceTransformProviderSequence& Sequence = Sequences[SequenceIndex];
-		if (Sequence.Sequence == nullptr)
+		const FAnimSequenceTransformProviderSequence& Entry = Sequences[SequenceIndex];
+		if (Entry.Sequence == nullptr)
 		{
 			Context.AddError(FText::Format(LOCTEXT("NullSequence",
 				"AnimSequenceTransformProvider {0} invalid null sequence."),
@@ -1240,27 +1244,27 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 			continue;
 		}
 
-		const FFrameRate SampleRate = Sequence.Sequence->GetSamplingFrameRate();
-		const int32 NumFrames = SampleRate.AsFrameTime(Sequence.Sequence->GetPlayLength()).RoundToFrame().Value;
+		const FFrameRate SampleRate = Entry.Sequence->GetSamplingFrameRate();
+		const int32 NumFrames = SampleRate.AsFrameTime(Entry.Sequence->GetPlayLength()).RoundToFrame().Value;
 		if (NumFrames > ASTP_MAX_KEY_INDEX)
 		{
 			Context.AddWarning(FText::Format(LOCTEXT("TooManyFrames",
 				"AnimSequenceTransformProvider {0} sequence {1} has {2} frames which exceeds the maximum of {3}. Frames will be clamped."),
 				FText::FromString(GetPathName()),
-				FText::FromString(Sequence.Sequence->GetPathName()),
+				FText::FromString(Entry.Sequence->GetPathName()),
 				FText::AsNumber(NumFrames),
 				FText::AsNumber(ASTP_MAX_KEY_INDEX)
 			));
 		}
 
-		const USkeleton* SourceSkeleton = Sequence.Sequence->GetSkeleton();
+		const USkeleton* SourceSkeleton = Entry.Sequence->GetSkeleton();
 
 		if (SourceSkeleton == nullptr)
 		{
 			Context.AddError(FText::Format(LOCTEXT("NullSourceSkeleton",
 				"AnimSequenceTransformProvider {0} sequence {1} has a null skeleton."),
 				FText::FromString(GetPathName()),
-				FText::FromString(Sequence.Sequence->GetPathName())
+				FText::FromString(Entry.Sequence->GetPathName())
 			));
 			Result = EDataValidationResult::Invalid;
 			continue;
@@ -1290,7 +1294,7 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 					Context.AddError(FText::Format(LOCTEXT("IncompatibleSkeletons",
 						"AnimSequenceTransformProvider {0} Incompatible skeletons: sequence {1} uses skeleton {2}, but skinned asset {3} uses skeleton {4} with no valid remapping."),
 						FText::FromString(GetPathName()),
-						FText::FromString(Sequence.Sequence->GetPathName()),
+						FText::FromString(Entry.Sequence->GetPathName()),
 						FText::FromString(SourceSkeleton->GetPathName()),
 						FText::FromString(SkinnedAsset->GetPathName())
 					));
@@ -1576,6 +1580,7 @@ void UAnimSequenceTransformProviderDataInstance::SetParentProvider(UAnimSequence
 		SequenceBoundsCache.Reset();
 	}
 	BoundsQuality = ProviderData->BoundsQuality;
+	BoundsRevision = ProviderData->BoundsRevision;
 	Layers = ProviderData->Layers;
 	BlendSpaces = ProviderData->BlendSpaces;
 	bEnableBlendTracking = ProviderData->bEnableBlendTracking;
@@ -1729,6 +1734,7 @@ TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProvi
 			Entries[SequenceIndex].Bounds = SlotData.Bounds;
 			Entries[SequenceIndex].bBoundsPending = SlotData.bBoundsPending;
 			Entries[SequenceIndex].BoundsGeneration = SlotData.BoundsGeneration;
+			Entries[SequenceIndex].BoundsRevision = BoundsRevision;
 			Entries[SequenceIndex].BoundsQuality = BoundsQuality;
 		}
 	}
@@ -1884,6 +1890,7 @@ void UAnimSequenceTransformProviderDataInstance::DrainPendingBounds(UWorld* Worl
 		const int32 SlotIndex = Result.SequenceIndex;
 		if (!IsSequenceValid(SlotIndex)
 			|| Sequences[SlotIndex].Sequence != Result.Sequence.Get()
+			|| Sequences[SlotIndex].RootMotionMode != Result.RootMotionMode
 			|| SequenceSlots.GetData(SlotIndex).BoundsGeneration != Result.Generation
 			|| !Result.bHasAcceptedShapes
 			|| Result.Bounds.ContainsNaN()
@@ -1901,7 +1908,7 @@ void UAnimSequenceTransformProviderDataInstance::DrainPendingBounds(UWorld* Worl
 		SequenceSlots.UpdateTrack(SlotIndex, SlotData, bDirty);
 		if (Result.SampleStep <= 1u)
 		{
-			SequenceBoundsCache.Add(TObjectKey<UAnimSequence>(Result.Sequence.Get()), SlotData.Bounds);
+			SequenceBoundsCache.Add(FAnimSequenceBoundsCacheKey{ Result.Sequence.Get(), Sequences[SlotIndex].RootMotionMode }, SlotData.Bounds);
 		}
 		bAppliedAnyResult = true;
 	}
@@ -1983,6 +1990,7 @@ FBoxSphereBounds UAnimSequenceTransformProviderDataInstance::GetProvisionalBound
 
 bool UAnimSequenceTransformProviderDataInstance::ResolveSequenceBounds(
 	UAnimSequence* Sequence,
+	EAnimSequenceRootMotionMode RootMotionMode,
 	FBoxSphereBounds& OutBounds,
 	bool& bOutRequestRefinement)
 {
@@ -1990,13 +1998,13 @@ bool UAnimSequenceTransformProviderDataInstance::ResolveSequenceBounds(
 	const bool bGpuMode = ShouldUseGpuBoundsRefinement();
 	bOutRequestRefinement = false;
 
-	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(TObjectKey<UAnimSequence>(Sequence)))
+	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(FAnimSequenceBoundsCacheKey{ Sequence, RootMotionMode }))
 	{
 		OutBounds = *CachedBounds;
 		return true;
 	}
 
-	if (!bGpuMode && BuildSequenceBounds(Sequence, OutBounds))
+	if (!bGpuMode && BuildSequenceBounds(Sequence, RootMotionMode, OutBounds))
 	{
 		return true;
 	}
@@ -2013,7 +2021,7 @@ bool UAnimSequenceTransformProviderDataInstance::ResolveSequenceBounds(
 	return true;
 }
 
-bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequence* Sequence, FBoxSphereBounds& OutBounds)
+bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, FBoxSphereBounds& OutBounds)
 {
 	check(IsInGameThread());
 	if (!Sequence || !SkinnedAsset)
@@ -2021,7 +2029,7 @@ bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequen
 		return false;
 	}
 
-	const TObjectKey<UAnimSequence> Key(Sequence);
+	const FAnimSequenceBoundsCacheKey Key(Sequence, RootMotionMode);
 	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(Key))
 	{
 		OutBounds = *CachedBounds;
@@ -2030,6 +2038,7 @@ bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequen
 
 	FAnimSequenceBoundsSweepSettings Settings;
 	Settings.TargetSampleRate = 0.0f;
+	Settings.RootMotionMode = RootMotionMode;
 	if (!::BuildAnimSequencePhysicsBounds(*Sequence, *SkinnedAsset, Settings, OutBounds))
 	{
 		return false;
@@ -2283,9 +2292,11 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 			Entry.Sequence = Source.Sequence;
 			Entry.PlayRate = Source.PlayRate;
 			Entry.Position = Source.Position;
+			Entry.RootMotionMode = Source.RootMotionMode;
 			Entry.Bounds = SlotData.Bounds;
 			Entry.bBoundsPending = SlotData.bBoundsPending;
 			Entry.BoundsGeneration = SlotData.BoundsGeneration;
+			Entry.BoundsRevision = BoundsRevision;
 			Entry.BoundsQuality = BoundsQuality;
 		}
 
@@ -2440,7 +2451,7 @@ void UAnimSequenceTransformProviderDataInstance::RefreshLoadedSequenceBounds()
 			FBoxSphereBounds SweptBounds;
 			const bool bBuiltInline = !bGpuMode &&
 				Sequences.IsValidIndex(SequenceIndex) &&
-				BuildSequenceBounds(Sequences[SequenceIndex].Sequence, SweptBounds);
+				BuildSequenceBounds(Sequences[SequenceIndex].Sequence, Sequences[SequenceIndex].RootMotionMode, SweptBounds);
 
 			SlotData.Bounds = bBuiltInline ? SweptBounds : ProvisionalBounds;
 			SlotData.BoundsSampleStep = bBuiltInline ? 1 : 0;
@@ -2507,7 +2518,7 @@ int32 UAnimSequenceTransformProviderDataInstance::AllocateSequence(const FAnimSe
 	UAnimSequence* SequenceAsset = Sequence.Sequence;
 	FBoxSphereBounds EffectiveBounds;
 	bool bBoundsPending = true;
-	if (!ResolveSequenceBounds(SequenceAsset, EffectiveBounds, bBoundsPending)
+	if (!ResolveSequenceBounds(SequenceAsset, Sequence.RootMotionMode, EffectiveBounds, bBoundsPending)
 		|| !IsValidSequenceInput(SequenceAsset, EffectiveBounds))
 	{
 		return INDEX_NONE;
@@ -2553,7 +2564,7 @@ bool UAnimSequenceTransformProviderDataInstance::SetSequence(
 	bool bBoundsPending = true;
 	if (!IsSequenceSlotActive(SlotIndex) ||
 		!SequenceSlots.GetData(SlotIndex).bUserAllocated ||
-		!ResolveSequenceBounds(SequenceAsset, EffectiveBounds, bBoundsPending) ||
+		!ResolveSequenceBounds(SequenceAsset, Sequence.RootMotionMode, EffectiveBounds, bBoundsPending) ||
 		!IsValidSequenceInput(SequenceAsset, EffectiveBounds))
 	{
 		return false;

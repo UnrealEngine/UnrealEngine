@@ -953,7 +953,9 @@ void FRDGScatterUploadBuffer::Init(FRDGBuilder& GraphBuilder, uint32 NumElements
 		AllocatePooledBuffer(Desc, ScatterBuffer, Name, ERDGPooledBufferAlignment::None);
 	}
 
-	if (!UploadBuffer || UploadBytes > UploadBuffer->GetSize() || UploadBufferSize < UploadBuffer->GetSize() / 2)
+	const bool bUploadDescriptorMismatch = UploadBuffer
+		&& (UploadBuffer->Desc.BytesPerElement != TypeSize || (UploadBuffer->Desc.Usage & BUF_ByteAddressBuffer) != (Usage & BUF_ByteAddressBuffer));
+	if (!UploadBuffer || bUploadDescriptorMismatch || UploadBytes > UploadBuffer->GetSize() || UploadBufferSize < UploadBuffer->GetSize() / 2)
 	{
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredUploadDesc(TypeSize, UploadBufferSize / UploadNumBytesPerElement);
 		Desc.Usage |= Usage;
@@ -1029,7 +1031,9 @@ FRDGScatterUploader* FRDGAsyncScatterUploadBuffer::Begin(FRDGBuilder& GraphBuild
 
 	const EResourceType DstResourceType = GetResourceType(DstResource);
 	const EBufferUsageFlags Usage = DstResourceType == EResourceType::BYTEBUFFER ? BUF_ByteAddressBuffer : BUF_None;
-	const uint32 TypeSize = DstResourceType == EResourceType::BYTEBUFFER ? 4 : 16;
+	const uint32 DestinationStride = DstResourceType == EResourceType::STRUCTURED_BUFFER ? GetAsBuffer(DstResource)->Desc.BytesPerElement : 16u;
+	checkf(DstResourceType != EResourceType::STRUCTURED_BUFFER || NumBytesPerElement % DestinationStride == 0u, TEXT("Structured scatter upload size %u is not divisible by destination stride %u for '%s'."), NumBytesPerElement, DestinationStride, Name);
+	const uint32 TypeSize = DstResourceType == EResourceType::BYTEBUFFER ? 4u : DestinationStride;
 
 	const uint32 ScatterNumBytesPerElement = sizeof(uint32);
 	const uint32 ScatterBytes = NumElements * ScatterNumBytesPerElement;
@@ -1056,7 +1060,9 @@ FRDGScatterUploader* FRDGAsyncScatterUploadBuffer::Begin(FRDGBuilder& GraphBuild
 		AllocatePooledBuffer(Desc, ScatterBuffer, Name, ERDGPooledBufferAlignment::None);
 	}
 
-	if (!UploadBuffer || UploadBytes > UploadBuffer->GetSize() || UploadBufferSize < UploadBuffer->GetSize() / 2)
+	const bool bUploadDescriptorMismatch = UploadBuffer
+		&& (UploadBuffer->Desc.BytesPerElement != TypeSize || (UploadBuffer->Desc.Usage & BUF_ByteAddressBuffer) != (Usage & BUF_ByteAddressBuffer));
+	if (!UploadBuffer || bUploadDescriptorMismatch || UploadBytes > UploadBuffer->GetSize() || UploadBufferSize < UploadBuffer->GetSize() / 2)
 	{
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredUploadDesc(TypeSize, UploadBufferSize / UploadNumBytesPerElement);
 		Desc.Usage |= Usage;
@@ -1088,7 +1094,9 @@ void FRDGAsyncScatterUploadBuffer::End(FRDGBuilder& GraphBuilder, FRDGScatterUpl
 	check(Uploader);
 	checkf(!FRDGBuilder::IsImmediateMode() || Uploader->State == FRDGScatterUploader::EState::Unlocked, TEXT("In immediate mode, you must fill the uploader prior to calling End."));
 
-	const FScatterUploadConfig Config = GetScatterUploadConfig(Uploader->NumBytesPerElement);
+	const EResourceType DstResourceType = GetResourceType(Uploader->DstResource);
+	const uint32 DestinationStride = DstResourceType == EResourceType::STRUCTURED_BUFFER ? GetAsBuffer(Uploader->DstResource)->Desc.BytesPerElement : 16u;
+	const FScatterUploadConfig Config = GetScatterUploadConfig(Uploader->NumBytesPerElement, DstResourceType == EResourceType::STRUCTURED_BUFFER ? Uploader->NumBytesPerElement / DestinationStride : INDEX_NONE);
 
 	FRDGViewableResource* DstResource = Uploader->DstResource;
 
