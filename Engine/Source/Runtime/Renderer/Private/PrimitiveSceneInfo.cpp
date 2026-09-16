@@ -519,6 +519,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 
 			TArray<FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>> Contexts;
 			ParallelForWithTaskContext(
+				TEXT("FPrimitiveSceneInfo_CacheRayTracingPrimitives_Parallel"),
 				Contexts,
 				SceneInfos.Num(),
 				[Scene](int32 ContextIndex, int32 NumContexts) { return Scene; },
@@ -619,7 +620,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 						checkf(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances), TEXT("Can't cache ray tracing instance when caching is disabled due to other flags."));
 					}
 				},
-				GRayTracingPrimitiveCacheMultithreaded&& FApp::ShouldUseThreadingForPerformance() ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None
+				GRayTracingPrimitiveCacheMultithreaded && FApp::ShouldUseThreadingForPerformance() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread
 			);
 
 			if (Contexts.Num() > 0)
@@ -875,6 +876,9 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 	{
 		return;
 	}
+
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FPrimitiveSceneInfo_UpdateCachedRayTracingData)
+	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_UpdateCachedRayTracingData, FColor::Emerald);
 
 	// Temporary conversion to array of primitive scene infos.
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> SceneInfos;
