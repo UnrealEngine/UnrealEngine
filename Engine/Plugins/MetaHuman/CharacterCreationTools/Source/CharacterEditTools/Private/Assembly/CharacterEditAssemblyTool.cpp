@@ -5,6 +5,7 @@
 #include "Misc/PackageName.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Engine/Blueprint.h"
 #include "CharacterEditToolsLog.h"
 #include "MetaHumanCollection.h"
@@ -290,9 +291,7 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 		return;
 	}
 
-	// Rooted immediately, before anything below gets a chance to run a GC pass -- WriteActorBlueprint compiles
-	// the generated Blueprint synchronously, which does. Until this UPROPERTY points at it, RunCollection is a
-	// bare local pointer the collector cannot see, and Build() further down would run on a freed object.
+	// Keep the scratch Collection alive through the tool while the pipeline runs.
 	bIsRunningPipeline = true;
 	RunningCollection = RunCollection;
 
@@ -314,10 +313,13 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 
 	UMetaHumanCollectionEditorPipeline* RunEditorPipeline = RunPipelineInstance ? RunPipelineInstance->GetMutableEditorPipeline() : nullptr;
 	if (!IsValid(RunEditorPipeline)
+		|| RunningCollection != RunCollection
 		|| !RunEditorPipeline->BeginCharacterEditorAssemble(RunCollection, EffectiveCharacterName))
 	{
-		// Un-root what the early rooting above set: nothing below runs, so nothing needs RunCollection kept alive.
-		FinishRun();
+		if (RunningCollection == RunCollection)
+		{
+			FinishRun();
+		}
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 		return;
 	}
@@ -330,7 +332,7 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 	// A failure here does not stop the run: the meshes and materials are still worth producing, and the
 	// pipeline has logged why the Blueprint could not be written.
 	TStrongObjectPtr<UBlueprint> GeneratedBlueprint;
-	if (Params.bUnpackAssets)
+	if (Params.bUnpackAssets && RunningCollection == RunCollection)
 	{
 		UMetaHumanCollectionEditorPipeline::FWriteBlueprintSettings WriteBlueprintSettings;
 		WriteBlueprintSettings.BlueprintPath = RunCollection->GetUnpackFolder() / FString::Printf(TEXT("BP_%s"), *EffectiveCharacterName);
@@ -360,42 +362,51 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 
 	// The Blueprint is captured strongly: compiling one triggers garbage collection, and nothing else holds a
 	// reference to the newly written asset until the completion below hands it back to the pipeline.
-	RunCollection->Build(
-		RunningBuildInput,
+	const UMetaHumanCollection::FOnBuildComplete OnBuildComplete =
 		UMetaHumanCollection::FOnBuildComplete::CreateLambda(
 			[WeakThis, WeakRunCollection, bUnpackAssets, GeneratedBlueprint, OnComplete](EMetaHumanBuildStatus BuildStatus)
 			{
 				UMetaHumanCollection* CompletedCollection = WeakRunCollection.Get();
+				UCharacterEditAssemblyTool* Tool = WeakThis.Get();
+				if (!Tool || !CompletedCollection || Tool->RunningCollection != CompletedCollection)
+				{
+					BuildStatus = EMetaHumanBuildStatus::Failed;
+				}
 				if (IsValid(CompletedCollection) && BuildStatus == EMetaHumanBuildStatus::Succeeded)
 				{
-					// Unpack before assembling, matching the MetaHuman Character build. UnpackAssets moves the
-					// build output -- the meshes and textures under ItemBuiltData -- into their own packages,
-					// so assembly then reads assets already at their final location.
-					if (bUnpackAssets)
-					{
-						CompletedCollection->UnpackAssets();
-					}
-
 					// Assembly produces the per-instance result: the item assembly outputs, plus the dynamic
 					// material instances ProcessAssemblyParameters creates for the instance's parameter
 					// overrides. Those objects are owned by the Instance and live only in memory.
 					UMetaHumanInstance* CompletedInstance = CompletedCollection->GetMutableDefaultInstance();
-					CompletedInstance->Assemble();
+					// Assembly is synchronous, propagate its actual result rather than just the build's.
+					BuildStatus = EMetaHumanBuildStatus::Failed;
+					CompletedInstance->Assemble(FMetaHumanCharacterAssembledNative::CreateLambda(
+						[&BuildStatus](EMetaHumanCharacterAssemblyResult Result)
+						{
+							BuildStatus = Result == EMetaHumanCharacterAssemblyResult::Succeeded
+								? EMetaHumanBuildStatus::Succeeded : EMetaHumanBuildStatus::Failed;
+						}));
 
 					// Writes the assembly-generated assets out and, for the dynamic material instances among
 					// them, retargets the assembly output at saveable copies. Must run between Assemble and
 					// UpdateActorBlueprint: Assemble is what produces the objects, and the Blueprint reads the
 					// assembly output afterwards -- unpack later and the Blueprint keeps pointing at the dynamic
 					// instances, which cannot be saved and come back as no material at all.
-					if (bUnpackAssets)
+					if (bUnpackAssets && BuildStatus == EMetaHumanBuildStatus::Succeeded
+						&& Tool->RunningCollection == CompletedCollection)
 					{
-						CompletedInstance->TryUnpack(CompletedCollection->GetUnpackFolder());
+						if (!CompletedInstance->TryUnpack(CompletedCollection->GetUnpackFolder())
+							|| Tool->RunningCollection != CompletedCollection)
+						{
+							BuildStatus = EMetaHumanBuildStatus::Failed;
+						}
 					}
 
 					// Populates the Blueprint written before the build with the assembly result. Deliberately after
 					// Assemble, which is what produces the meshes being assigned. The package is left dirty for the
 					// user to save, as the unpacked assets are.
-					if (UBlueprint* BlueprintToUpdate = GeneratedBlueprint.Get())
+					if (UBlueprint* BlueprintToUpdate = GeneratedBlueprint.Get(); BlueprintToUpdate
+						&& BuildStatus == EMetaHumanBuildStatus::Succeeded && Tool->RunningCollection == CompletedCollection)
 					{
 						if (UMetaHumanCollectionPipeline* BuiltPipeline = CompletedCollection->GetMutablePipeline())
 						{
@@ -405,6 +416,11 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 							}
 						}
 					}
+				}
+
+				if (!Tool || Tool->RunningCollection != CompletedCollection)
+				{
+					BuildStatus = EMetaHumanBuildStatus::Failed;
 				}
 
 				if (IsValid(CompletedCollection))
@@ -418,14 +434,43 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 					}
 				}
 
-				if (UCharacterEditAssemblyTool* Tool = WeakThis.Get())
+				if (Tool && CompletedCollection && Tool->RunningCollection == CompletedCollection)
 				{
 					Tool->FinishRun();
 				}
 
 				OnComplete.ExecuteIfBound(BuildStatus);
-			}),
-		PinnedSlotSelections);
+			});
+
+	// Build is synchronous, but clears instance assembly output AFTER invoking its callback.
+	// Continue only after it returns, otherwise that invalidation discards the completed assembly.
+	EMetaHumanBuildStatus BuildStatus = EMetaHumanBuildStatus::Failed;
+	if (RunningCollection == RunCollection)
+	{
+		RunCollection->Build(RunningBuildInput, UMetaHumanCollection::FOnBuildComplete::CreateLambda(
+			[&BuildStatus](EMetaHumanBuildStatus Status)
+			{
+				BuildStatus = Status;
+			}), PinnedSlotSelections);
+	}
+
+	// Unpack before assembling, matching the MetaHuman Character build. UnpackAssets moves the
+	// build output, including the meshes and textures under ItemBuiltData, into their own packages,
+	// so assembly then reads assets already at their final location.
+	// Unlike Build, unpack may be asynchronous. Continue when its delegate reports completion.
+	if (bUnpackAssets && BuildStatus == EMetaHumanBuildStatus::Succeeded && RunningCollection == RunCollection)
+	{
+		RunCollection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
+			[OnBuildComplete](EMetaHumanCharacterAssetsUnpackResult Result)
+			{
+				OnBuildComplete.Execute(Result == EMetaHumanCharacterAssetsUnpackResult::Succeeded
+					? EMetaHumanBuildStatus::Succeeded : EMetaHumanBuildStatus::Failed);
+			}));
+	}
+	else
+	{
+		OnBuildComplete.Execute(BuildStatus);
+	}
 }
 
 void UCharacterEditAssemblyTool::FinishRun()
@@ -444,8 +489,7 @@ void UCharacterEditAssemblyTool::FinishRun()
 
 void UCharacterEditAssemblyTool::Shutdown()
 {
-	// Abandons rather than cancels: the build API has no cancellation, so the in-flight completion is left
-	// to run against a weak pointer that will by then be stale.
+	// Abandon the run and release the scratch Collection. Pending weak callbacks may no longer run.
 	bIsRunningPipeline = false;
 	RunningCollection = nullptr;
 	RunningBuildInput.Reset();
