@@ -195,7 +195,8 @@ namespace UE::MeshFileUtils
 
 		for (int32 TID : Mesh.TriangleIndicesItr())
 		{
-			if (bHasTextures && !UVs->IsSetTriangle(TID))
+			const bool bHasUVTriangle = UVs != nullptr && UVs->IsSetTriangle(TID);
+			if (bHasTextures && !bHasUVTriangle)
 			{
 				UE_LOGF(LogGeometry, Warning, "WriteGLB: textured mesh has an unassigned UV triangle; refusing to write.");
 				return false;
@@ -205,7 +206,7 @@ namespace UE::MeshFileUtils
 			const FIndex3i NormalTriangle = (Normals != nullptr && Normals->IsSetTriangle(TID)) ? Normals->GetTriangle(TID) : FIndex3i::Invalid();
 			const FIndex3i TangentTriangle = (Tangents != nullptr && Tangents->IsSetTriangle(TID)) ? Tangents->GetTriangle(TID) : FIndex3i::Invalid();
 			const FIndex3i BiTangentTriangle = (BiTangents != nullptr && BiTangents->IsSetTriangle(TID)) ? BiTangents->GetTriangle(TID) : FIndex3i::Invalid();
-			const FIndex3i UVTriangle = (UVs != nullptr && UVs->IsSetTriangle(TID)) ? UVs->GetTriangle(TID) : FIndex3i::Invalid();
+			const FIndex3i UVTriangle = bHasUVTriangle ? UVs->GetTriangle(TID) : FIndex3i::Invalid();
 
 			for (int32 Slot = 0; Slot < 3; ++Slot)
 			{
