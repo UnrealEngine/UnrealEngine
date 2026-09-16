@@ -110,7 +110,7 @@ public:
 	float GetMaxDesiredWidth() const { return MaxDesiredWidth; }
 
 private:
-	TSharedRef<SWidget> ConstructPropertyEditorWidget( TSharedPtr<FPropertyEditor>& PropertyEditor, TSharedPtr<IPropertyUtilities> InPropertyUtilities );
+	TSharedRef<SWidget> ConstructPropertyEditorWidget( TSharedPtr<IPropertyUtilities> InPropertyUtilities );
 private:
 	TSharedPtr< SWidget > ValueEditorWidget;
 	/** The minimum desired with if this property value */
@@ -119,6 +119,8 @@ private:
 	float MaxDesiredWidth;
 	/** The widget row this value widget is part of */
 	TOptional<FDetailWidgetRow*> WidgetRow;
+	/** Keep a strong reference to the property editor alive since we bind attributes to it, instead of relying on the value widget to keep it alive for us */
+	TSharedPtr<FPropertyEditor> PropertyEditor;
 
 };
 

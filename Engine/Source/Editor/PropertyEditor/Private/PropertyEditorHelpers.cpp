@@ -99,7 +99,7 @@ void SPropertyNameWidget::Construct( const FArguments& InArgs, TSharedPtr<FPrope
 	];
 }
 
-void SPropertyValueWidget::Construct( const FArguments& InArgs, TSharedPtr<FPropertyEditor> PropertyEditor, TSharedPtr<IPropertyUtilities> InPropertyUtilities )
+void SPropertyValueWidget::Construct( const FArguments& InArgs, TSharedPtr<FPropertyEditor> InPropertyEditor, TSharedPtr<IPropertyUtilities> InPropertyUtilities )
 {
 	MinDesiredWidth = 0.0f;
 	MaxDesiredWidth = 0.0f;
@@ -107,10 +107,11 @@ void SPropertyValueWidget::Construct( const FArguments& InArgs, TSharedPtr<FProp
 	{
 		WidgetRow = InArgs._InWidgetRow;
 	}
+	PropertyEditor = InPropertyEditor;
 
 	SetEnabled( TAttribute<bool>( PropertyEditor.ToSharedRef(), &FPropertyEditor::IsPropertyEditingEnabled ) );
 
-	ValueEditorWidget = ConstructPropertyEditorWidget( PropertyEditor, InPropertyUtilities );
+	ValueEditorWidget = ConstructPropertyEditorWidget(InPropertyUtilities );
 
 	if ( !ValueEditorWidget->GetToolTip().IsValid() )
 	{
@@ -162,7 +163,7 @@ void SPropertyValueWidget::Construct( const FArguments& InArgs, TSharedPtr<FProp
 
 }
 
-TSharedRef<SWidget> SPropertyValueWidget::ConstructPropertyEditorWidget( TSharedPtr<FPropertyEditor>& PropertyEditor, TSharedPtr<IPropertyUtilities> InPropertyUtilities )
+TSharedRef<SWidget> SPropertyValueWidget::ConstructPropertyEditorWidget(TSharedPtr<IPropertyUtilities> InPropertyUtilities )
 {
 	const TSharedRef<FPropertyEditor> PropertyEditorRef = PropertyEditor.ToSharedRef();
 	//const TSharedRef<IPropertyUtilities> PropertyUtilitiesRef = InPropertyUtilities.ToSharedRef();
