@@ -85,6 +85,10 @@ struct FRelativeBodyPairData
 	// Plane normal for planar constraints (currently fixed) in local bone/body space
 	UPROPERTY()
 	FVector3f PlaneNormal = FVector3f::ZeroVector;
+	
+	// Whether to amplify this edge in future
+	UPROPERTY()
+    uint8 bNeverAmplify : 1 = false;
 
 	// Compact serialization
 	friend FArchive& operator<<(FArchive& Ar, FRelativeBodyPairData& P);

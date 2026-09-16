@@ -719,6 +719,43 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 		// Add a floor-edge
 		AddRelEdge(NodeIdxA, FloorNodeIdx, true);
 	}
+
+	TArray<bool> VisitedEffectorEdges;
+	VisitedEffectorEdges.Init(false, Settings.EffectorEffectorEdges.Num());
+	TArray<int32> EffectorEdgeNodeIndex;
+	EffectorEdgeNodeIndex.Init(INDEX_NONE, 2*Settings.EffectorEffectorEdges.Num());
+	for (int32 EffectorEdgeIdx=0; EffectorEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffectorEdgeIdx)
+	{
+		FName EffectorA = Settings.EffectorEffectorEdges[EffectorEdgeIdx].EffectorA;
+		EffectorEdgeNodeIndex[2*EffectorEdgeIdx] = RelNodes.IndexOfByPredicate(
+			[EffectorA](const FRelativeBodyNodeData& Node)
+			{
+				return Node.BoneName == EffectorA;
+			});
+		FName EffectorB = Settings.EffectorEffectorEdges[EffectorEdgeIdx].EffectorB;
+		EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1] = RelNodes.IndexOfByPredicate(
+			[EffectorB](const FRelativeBodyNodeData& Node)
+			{
+				return Node.BoneName == EffectorB;
+			});
+	}
+	
+	for (int32 EdgeIdx=0; EdgeIdx<RelEdges.Num(); EdgeIdx++)
+	{
+		for (int32 EffectorEdgeIdx=0; EffectorEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffectorEdgeIdx)
+		{
+			if (VisitedEffectorEdges[EffectorEdgeIdx])
+			{
+				continue;
+			}
+			
+			if ((RelEdgeNodes[2*EdgeIdx].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx] && RelEdgeNodes[2*EdgeIdx+1].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1]) || (RelEdgeNodes[2*EdgeIdx+1].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx] && RelEdgeNodes[2*EdgeIdx].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1]))
+			{
+				RelEdges[EdgeIdx].bNeverAmplify = Settings.EffectorEffectorEdges[EffectorEdgeIdx].bNeverAmplify;
+				VisitedEffectorEdges[EffectorEdgeIdx] = true;
+			}
+		}
+	}
 }
 
 void FIKRetargetRelativeIKOp::InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor)
@@ -1832,7 +1869,47 @@ void FIKRetargetRelativeIKOp::UpdateFromAnimSequence(UAnimSequence* Sequence, fl
 	}
 	
 	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribDataFromSequence(BakeGraphData, BakeFrameData, 0, Sequence, FrameTime);
+
+	// Convenience accessors for nodes/edges/edgenodes subarrays
+	TArray<FRelativeBodyNodeData>& BklNodes = BakeGraphData.Nodes;
+	TArray<FRelativeBodyPairData>& BkEdges = BakeGraphData.Edges;
+	TArray<FRelativeBodyEdgeNodeData>& BkEdgeNodes = BakeGraphData.EdgeNodes;
+	TArray<bool> VisitedEffectorEdges;
+	VisitedEffectorEdges.Init(false, Settings.EffectorEffectorEdges.Num());
+	TArray<int32> EffectorEdgeNodeIndex;
+	EffectorEdgeNodeIndex.Init(INDEX_NONE, 2*Settings.EffectorEffectorEdges.Num());
+	for (int32 EffectorEdgeIdx=0; EffectorEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffectorEdgeIdx)
+	{
+		FName EffectorA = Settings.EffectorEffectorEdges[EffectorEdgeIdx].EffectorA;
+		EffectorEdgeNodeIndex[2*EffectorEdgeIdx] = BklNodes.IndexOfByPredicate(
+			[EffectorA](const FRelativeBodyNodeData& Node)
+			{
+				return Node.BoneName == EffectorA;
+			});
+		FName EffectorB = Settings.EffectorEffectorEdges[EffectorEdgeIdx].EffectorB;
+		EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1] = BklNodes.IndexOfByPredicate(
+			[EffectorB](const FRelativeBodyNodeData& Node)
+			{
+				return Node.BoneName == EffectorB;
+			});
+	}
 	
+	for (int32 EdgeIdx=0; EdgeIdx<BkEdges.Num(); EdgeIdx++)
+	{
+		for (int32 EffectorEdgeIdx=0; EffectorEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffectorEdgeIdx)
+		{
+			if (VisitedEffectorEdges[EffectorEdgeIdx])
+			{
+				continue;
+			}
+			
+			if ((BkEdgeNodes[2*EdgeIdx].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx] && BkEdgeNodes[2*EdgeIdx+1].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1]) || (BkEdgeNodes[2*EdgeIdx+1].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx] && BkEdgeNodes[2*EdgeIdx].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1]))
+			{
+				BkEdges[EdgeIdx].bNeverAmplify = Settings.EffectorEffectorEdges[EffectorEdgeIdx].bNeverAmplify;
+				VisitedEffectorEdges[EffectorEdgeIdx] = true;
+			}
+		}
+	}
 	// CacheNotifyData.UpdateAnimPlayhead(FrameTime);
 	// CacheNotifyData.UpdateAnimSeqData(Sequence);
 }

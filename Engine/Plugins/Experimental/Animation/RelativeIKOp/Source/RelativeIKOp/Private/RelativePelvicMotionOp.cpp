@@ -211,8 +211,6 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		}
 	}
 
-	// Setup pinned prop bones in target using pin bone settings
-	PreupdateTargetPins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
 	if (NodeFrameData[PelvisNodeIdx].bAccumulateDelta)
 	{
 		const FVector AccumDelta = NodeDeltaData[PelvisNodeIdx].AccumDeltaPos;
@@ -223,6 +221,9 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 			TargetPoseOverlay.OverlayTransform(ChildIdx).AddToTranslation(AccumDelta);
 		}
 	}
+
+	// Setup pinned prop bones in target using pin bone settings
+	PreupdateTargetPins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
 	
 	// Setup context for constraint computations/solver
 	FRelativeConstraintsContext SolverContext = {

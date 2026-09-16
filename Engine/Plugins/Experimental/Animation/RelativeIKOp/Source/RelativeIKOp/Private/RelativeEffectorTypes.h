@@ -48,6 +48,10 @@ struct FEffectorEffectorEdge
 	// Per-edge weight modifier
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Edge", meta = (ClampMin = "0", ClampMax = "1"))
 	double Weight = 1.0;
+	
+	// Effector-to-effector amplification is enabled automatically, and bNeverAmplify marks edges that should never be amplified.
+	UPROPERTY(EditAnywhere, Category = "Edge", meta = (ReinitializeOnEdit, NotOverrideable))
+	bool bNeverAmplify = false;
 };
 
 // Runtime volume representation per-node
