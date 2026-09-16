@@ -835,9 +835,9 @@ FGuid UWorldPartitionRuntimeHashSet::RegisterWorldAssetStreaming(const UWorldPar
 		return FGuid();
 	}		
 
-	FGuid SourceCellGuid;
-		
-	auto CreateStreamingCell = [&InParams, &SourceCellGuid, StreamingObject, this](const URuntimePartition* TargetPartition, const TSoftObjectPtr<UWorld>& WorldAsset, bool bIsHLODPass) -> bool
+	FGuid PreviousCellGuid;
+
+	auto CreateStreamingCell = [&InParams, &PreviousCellGuid, StreamingObject, this](const URuntimePartition* TargetPartition, const TSoftObjectPtr<UWorld>& WorldAsset, bool bIsHLODPass) -> bool
 	{
 		check(TargetPartition);
 		
@@ -861,10 +861,10 @@ FGuid UWorldPartitionRuntimeHashSet::RegisterWorldAssetStreaming(const UWorldPar
 
 		const FGuid CellGuid = ArMD5.GetGuidFromHash();
 		check(CellGuid.IsValid());
-		if (!bIsHLODPass)
-		{
-			SourceCellGuid = CellGuid;
-		}
+
+		// Each pass' cell becomes the source cell of the next, so HLOD world assets must be provided coarsest-last.
+		const FGuid SourceCellGuid = PreviousCellGuid;
+		PreviousCellGuid = CellGuid;
 
 		const FString CellName = FString::Printf(TEXT("InjectedCell_%s"), *CellGuid.ToString());
 

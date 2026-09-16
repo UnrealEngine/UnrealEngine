@@ -762,7 +762,7 @@ public:
 
 public:
 	/**
-	 * Experimental: World Asset Streaming can be used to inject streaming levels into the runtime grids dynamically, with one level of HLODs support.
+	 * Experimental: World Asset Streaming can be used to inject streaming levels into the runtime grids dynamically, with support for multiple levels of HLODs, provided coarsest-last (HLOD0, HLOD1, ...).
 	 */
 	struct FRegisterWorldAssetStreamingParams
 	{
