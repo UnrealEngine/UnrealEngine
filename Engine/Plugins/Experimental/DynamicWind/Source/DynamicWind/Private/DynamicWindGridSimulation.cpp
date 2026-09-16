@@ -47,6 +47,8 @@ namespace
 
 	/** Niagara array of transform matrices; element 0 is the grid's UV-to-world, 1 is world-to-UV. */
 	const FName NameGridTransform			= FName("Transforms");
+	constexpr int32 GridTransformUVToWorldIndex = 0;
+	constexpr int32 GridTransformWorldToUVIndex = 1;
 
 	// Velocity data channel variables.
 	const FName NamePosition				= FName("Position");
@@ -404,32 +406,60 @@ void UDynamicWindGridSimulation::InitializeSimParameters()
 	ApplyGlobalWindToSim();
 }
 
-void UDynamicWindGridSimulation::UpdateVolumeFromSimTransform()
+bool UDynamicWindGridSimulation::TryGetPublishedTransforms(FTransform& OutUVToWorld, FTransform& OutWorldToUV) const
 {
-	if (NiagaraWindGridSimulation == nullptr || OutputVolumeRT == nullptr || WindSubsystem == nullptr)
+	if (NiagaraWindGridSimulation == nullptr || !NiagaraWindGridSimulation->IsActive())
 	{
-		return;
+		return false;
 	}
 
-	if (!NiagaraWindGridSimulation->IsActive())
-	{
-		return;
-	}
-
-	// LWC rebase on: the matrix is UV to absolute world, which is what the external-volume API expects.
+	// LWC rebase on: the matrices are UV to absolute world, which is what the external-volume API expects.
 	const TArray<FMatrix> SimTransforms = UNiagaraDataInterfaceArrayFunctionLibrary::GetNiagaraArrayMatrix(
 		NiagaraWindGridSimulation, NameGridTransform, /*bApplyLWCRebase*/ true);
 
-	if (SimTransforms.IsEmpty())
+	if (SimTransforms.Num() <= GridTransformWorldToUVIndex)
 	{
-		// The simulation has not written its transform yet.
-		return;
+		// The simulation has not written its transforms yet.
+		return false;
 	}
-	
-	const FTransform UVToWorld(SimTransforms[0]);
+
+	const FTransform UVToWorld(SimTransforms[GridTransformUVToWorldIndex]);
 
 	// A degenerate axis makes the transform singular, and the provider inverts it.
 	if (UVToWorld.GetScale3D().GetMin() <= 0.0)
+	{
+		return false;
+	}
+
+	OutUVToWorld = UVToWorld;
+	OutWorldToUV = FTransform(SimTransforms[GridTransformWorldToUVIndex]);
+
+	return true;
+}
+
+bool UDynamicWindGridSimulation::TryGetVelocityTexture(
+	UTextureRenderTargetVolume*& OutVelocityTexture, FTransform& OutUVToWorld, FTransform& OutWorldToUV) const
+{
+	if (OutputVolumeRT == nullptr || !TryGetPublishedTransforms(OutUVToWorld, OutWorldToUV))
+	{
+		return false;
+	}
+
+	OutVelocityTexture = OutputVolumeRT;
+
+	return true;
+}
+
+void UDynamicWindGridSimulation::UpdateVolumeFromSimTransform()
+{
+	if (OutputVolumeRT == nullptr || WindSubsystem == nullptr)
+	{
+		return;
+	}
+
+	FTransform UVToWorld;
+	FTransform WorldToUV;
+	if (!TryGetPublishedTransforms(UVToWorld, WorldToUV))
 	{
 		return;
 	}

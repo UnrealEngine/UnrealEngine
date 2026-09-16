@@ -53,7 +53,12 @@ public:
 	 */
 	UTextureRenderTargetVolume* GetInputVolumeRT() const { return InputVolumeRT; }
 
-
+	/**
+	 * The velocity field the simulation writes, cm/s, with the transforms mapping its texture space [0, 1]
+	 * to world and back. False until the simulation is running and has published its transforms.
+	 */
+	bool TryGetVelocityTexture(
+		UTextureRenderTargetVolume*& OutVelocityTexture, FTransform& OutUVToWorld, FTransform& OutWorldToUV) const;
 
 private:
 	void ApplyGlobalWindToSim() const;
@@ -69,6 +74,9 @@ private:
 	void TryInitialize();
 	void CreateVolumeRTs();
 	void InitializeSimParameters();
+
+	/** The transforms the simulation publishes. False while it is inactive or has not written them. */
+	bool TryGetPublishedTransforms(FTransform& OutUVToWorld, FTransform& OutWorldToUV) const;
 
 	/** Registers or updates the external volume from the UV-to-world matrix the simulation exposes. */
 	void UpdateVolumeFromSimTransform();

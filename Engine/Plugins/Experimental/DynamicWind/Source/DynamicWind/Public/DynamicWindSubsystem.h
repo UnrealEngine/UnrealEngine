@@ -19,6 +19,7 @@ class UDynamicWindGridSimulation;
 class UInstancedSkinnedMeshComponent;
 class USkeleton;
 class USkinnedAsset;
+class UTextureRenderTargetVolume;
 class UTransformProviderData;
 
 UCLASS(BlueprintType, ClassGroup = (Rendering, Common))
@@ -108,6 +109,17 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind|Grid")
 	DYNAMICWIND_API void InjectSingleFrameWindVelocity(FVector Position, FVector Velocity, float Divergence, float Radius);
+
+	/**
+	 * The player-following grid's velocity field, cm/s, with the transforms mapping its texture space [0, 1]
+	 * to world and back. False until the grid publishes a transform, and again once it goes inactive.
+	 *
+	 * One call because the two are only meaningful together: the grid re-snaps its origin as the player
+	 * moves, so a cached transform places a later texture wrongly.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "DynamicWind|Grid")
+	DYNAMICWIND_API bool TryGetGridSimulationVelocityTexture(
+		UTextureRenderTargetVolume*& OutVelocityTexture, FTransform& OutUVToWorld, FTransform& OutWorldToUV) const;
 
 	/**
 	 * Tears the grid down and drops this subsystem's reference to it. Ignores the enable setting, since a

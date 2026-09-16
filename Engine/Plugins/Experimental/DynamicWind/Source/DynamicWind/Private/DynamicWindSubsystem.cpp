@@ -180,6 +180,18 @@ void UDynamicWindSubsystem::InjectSingleFrameWindVelocity(FVector Position, FVec
 	}
 }
 
+bool UDynamicWindSubsystem::TryGetGridSimulationVelocityTexture(
+	UTextureRenderTargetVolume*& OutVelocityTexture, FTransform& OutUVToWorld, FTransform& OutWorldToUV) const
+{
+	OutVelocityTexture = nullptr;
+	OutUVToWorld = FTransform::Identity;
+	OutWorldToUV = FTransform::Identity;
+
+	const UDynamicWindGridSimulation* Grid = GetActiveGridSimulation();
+
+	return Grid != nullptr && Grid->TryGetVelocityTexture(OutVelocityTexture, OutUVToWorld, OutWorldToUV);
+}
+
 void UDynamicWindSubsystem::ShutdownGridSimulation()
 {
 	if (UDynamicWindGridSimulation* Grid = GridSimulation.Get())
