@@ -129,6 +129,12 @@ EStencilPassStage GetStencilPassStage()
 	}
 }
 
+bool UsesStandaloneStencilPass()
+{
+	const EStencilPassStage Stage = GetStencilPassStage();
+	return Stage == EStencilPassStage::Standalone || Stage == EStencilPassStage::StandaloneAdaptive;
+}
+
 uint32 GetMaxDownsampleFactor()
 {
 	return 2;
@@ -656,9 +662,8 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene,
 	Out.bRoughnessTracking = CVarSubstrateDebugRoughnessTracking.GetValueOnRenderThread() > 0 ? 1 : 0;
 	Out.bStochasticLighting = IsStochasticLightingActive(ShaderPlatform);
 
-	// Mark stencil with a standalone pass 
-	const EStencilPassStage StencilPassStage = GetStencilPassStage();
-	Out.bWriteStencil = StencilPassStage == EStencilPassStage::Standalone || StencilPassStage == EStencilPassStage::StandaloneAdaptive;
+	// Mark stencil with a standalone pass
+	Out.bWriteStencil = UsesStandaloneStencilPass();
 
 	if (bNeedsMaterialBuffer)
 	{

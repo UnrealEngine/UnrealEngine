@@ -1938,7 +1938,11 @@ void FDeferredShadingSceneRenderer::RenderLights(
 		RDG_EVENT_SCOPE(GraphBuilder, "DirectLighting");
 
 		// Update the stencil buffer, marking single/simple/complex Substrate material once for all passes (lights, env., ...)
-		if (ViewFamily.EngineShowFlags.DirectLighting && Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::Standalone)
+		const bool bAnyRasterizedDeferredLight = MegaLightsLightStart > 0;
+		if (ViewFamily.EngineShowFlags.DirectLighting
+			&& bAnyRasterizedDeferredLight
+			&& Substrate::IsSubstrateEnabled()
+			&& Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::Standalone)
 		{
 			Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 		}
@@ -1983,7 +1987,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 			{
 			
 			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
-			if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+			if (Substrate::IsSubstrateEnabled() && Substrate::UsesStandaloneStencilPass())
 			{
 				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 			}
@@ -2702,7 +2706,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				if (bDirectLighting && !bIsHairPass)
 				{
 					// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
-					if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+					if (Substrate::IsSubstrateEnabled() && Substrate::UsesStandaloneStencilPass())
 					{
 						Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 					}
@@ -2793,6 +2797,12 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 		if (Substrate::IsSubstrateEnabled() && IsExperimentalToonUnifiedDiffuseEnabled())
 		{
+			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
+			if (Substrate::UsesStandaloneStencilPass())
+			{
+				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
+			}
+
 			for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
 			{
 				FViewInfo& View = Views[ViewIndex];
@@ -4217,7 +4227,7 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 	INC_DWORD_STAT_BY(STAT_NumLightsUsingStandardDeferred, NumSimpleLights);
 
 	// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
-	if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+	if (Substrate::IsSubstrateEnabled() && Substrate::UsesStandaloneStencilPass())
 	{
 		Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 	}
