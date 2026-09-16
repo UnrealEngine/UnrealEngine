@@ -4,6 +4,7 @@
 #include "BatchedElements.h"
 #include "CanvasTypes.h"
 #include "CommonRenderResources.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "DoodleLog.h"
 #include "DoodleSlateSceneDrawParams.h"
 #include "DynamicRHI.h"
@@ -55,6 +56,13 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float4>, ColorTextureMS)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
+			&& !IsConsolePlatform(Parameters.Platform)
+			&& !IsMobilePlatform(Parameters.Platform);
+	}
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveColorPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "ResolveColorPS", SF_Pixel);
 
@@ -71,6 +79,13 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float>, MaskTextureMS)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
+			&& !IsConsolePlatform(Parameters.Platform)
+			&& !IsMobilePlatform(Parameters.Platform);
+	}
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveMaskPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "ResolveMaskPS", SF_Pixel);
 

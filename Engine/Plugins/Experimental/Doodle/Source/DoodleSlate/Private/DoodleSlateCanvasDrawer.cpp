@@ -42,6 +42,13 @@ class FDoodleOutlinePS : public FGlobalShader
 		SHADER_PARAMETER(float, DisplayGamma)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
+			&& !IsConsolePlatform(Parameters.Platform)
+			&& !IsMobilePlatform(Parameters.Platform);
+	}
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleOutlinePS, "/Plugin/Doodle/Private/DoodleOutline.usf", "MainPS", SF_Pixel);
 
