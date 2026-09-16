@@ -53,7 +53,14 @@ public class SheetWrapper
 	{
 		SheetsUtils.TryCheckQuotaSync();
 		Spreadsheet Response = Service.Spreadsheets.Get(SpreadsheetID).Execute();
-		SourceSheet = Response.Sheets.FirstOrDefault(S => S.Properties.SheetId == SheetID);
+		Sheet RefreshedSheet = Response.Sheets.FirstOrDefault(S => S.Properties.SheetId == SheetID);
+		if (RefreshedSheet == null)
+		{
+			// Leave SourceSheet alone, so the failure is reported here rather than as a null dereference
+			// from whichever property the caller happens to read next.
+			throw new InvalidOperationException($"Sheet '{Title}' (id {SheetID}) is no longer present in spreadsheet {SpreadsheetID}.");
+		}
+		SourceSheet = RefreshedSheet;
 	}
 
 	// Returns a 2D container of the values of cells within the given range. The elements of the outer container are determined by the MajorDimension. For example: this returns a list of lists of cells in each row by default.
@@ -110,7 +117,7 @@ public class SheetWrapper
 		Request Request = new Request();
 		Request.AppendDimension = new AppendDimensionRequest();
 		Request.AppendDimension.Length = ColumnCount;
-		Request.AppendDimension.Dimension = "Columns";
+		Request.AppendDimension.Dimension = "COLUMNS";
 
 		// Request to update the spreadsheet
 		BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
@@ -132,7 +139,7 @@ public class SheetWrapper
 		Request Request = new Request();
 		Request.AppendDimension = new AppendDimensionRequest();
 		Request.AppendDimension.Length = RowCount;
-		Request.AppendDimension.Dimension = "Rows";
+		Request.AppendDimension.Dimension = "ROWS";
 
 		// Request to update the spreadsheet
 		BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
@@ -166,7 +173,8 @@ public class SheetWrapper
 		ValueRange EntryRange = new ValueRange();
 		EntryRange.MajorDimension = "ROWS";
 		EntryRange.Values = Fields;
-		EntryRange.Range = "A1";
+		// Qualified with the sheet title: an unqualified range targets the spreadsheet's first visible sheet.
+		EntryRange.Range = $"'{Title}'!A1";
 
 		BatchUpdateValuesRequest batchRequest = new BatchUpdateValuesRequest();
 		batchRequest.ValueInputOption = "RAW";
