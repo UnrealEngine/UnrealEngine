@@ -71,6 +71,18 @@ struct alignas( TAlignOfTransform<T>::Value ) TTransform
 	using FReal = T;
 	using TransformVectorRegister = TVectorRegisterType<T>;
 
+private:
+	// float\double compile lime constants to avoid runtime conversion
+	static constexpr T SmallNumber			= std::is_same_v<T, float> ? T(UE_SMALL_NUMBER) : T(UE_DOUBLE_SMALL_NUMBER);
+	static constexpr T ThreshQuatNormalized	= std::is_same_v<T, float> ? T(UE_THRESH_QUAT_NORMALIZED) : T(UE_DOUBLE_THRESH_QUAT_NORMALIZED);
+
+	static constexpr TransformVectorRegister VectorConstZero					= MakeVectorRegisterConstant(T(0), T(0), T(0), T(0));
+	static constexpr TransformVectorRegister VectorConst0001					= MakeVectorRegisterConstant(T(0), T(0), T(0), T(1));
+	static constexpr TransformVectorRegister VectorConst1110					= MakeVectorRegisterConstant(T(1), T(1), T(1), T(0));
+	static constexpr TransformVectorRegister VectorConstMinus1_111				= MakeVectorRegisterConstant(T(-1), T(1), T(1), T(1));
+	static constexpr TransformVectorRegister VectorConstSmallNumber				= MakeVectorRegisterConstant(SmallNumber, SmallNumber, SmallNumber, SmallNumber);
+	static constexpr TransformVectorRegister VectorConstThreshQuatNormalized	= MakeVectorRegisterConstant(ThreshQuatNormalized, ThreshQuatNormalized, ThreshQuatNormalized, ThreshQuatNormalized);
+
 protected:
 	/** Rotation of this transformation, as a quaternion */
 	TPersistentVectorRegisterType<T> Rotation;
@@ -139,11 +151,11 @@ public:
 	[[nodiscard]] inline TTransform()
 	{
 		// Rotation = {0,0,0,1)
-		Rotation = GlobalVectorConstants::Float0001;
+		Rotation = VectorConst0001;
 		// Translation = {0,0,0,0)
-		Translation = GlobalVectorConstants::FloatZero;
+		Translation = VectorConstZero;
 		// Scale3D = {1,1,1,0);
-		Scale3D = GlobalVectorConstants::Float1110;
+		Scale3D = VectorConst1110;
 	}
 
 	/**
@@ -154,11 +166,11 @@ public:
 	[[nodiscard]] inline explicit TTransform(const TVector<T>& InTranslation) 
 	{
 		// Rotation = {0,0,0,1) quaternion identity
-		Rotation = GlobalVectorConstants::Float0001;
+		Rotation = VectorConst0001;
 		//Translation = InTranslation;
 		Translation = MakeVectorRegister(InTranslation.X, InTranslation.Y, InTranslation.Z, 0.0f );
 		// Scale3D = {1,1,1,0);
-		Scale3D = GlobalVectorConstants::Float1110;
+		Scale3D = VectorConst1110;
 
 		DiagnosticCheckNaN_All();
 	}
@@ -173,9 +185,9 @@ public:
 		// Rotation = InRotation
 		Rotation =  VectorLoadAligned( &InRotation );
 		// Translation = {0,0,0,0)
-		Translation = GlobalVectorConstants::FloatZero;
+		Translation = VectorConstZero;
 		// Scale3D = {1,1,1,0);
-		Scale3D = GlobalVectorConstants::Float1110;
+		Scale3D = VectorConst1110;
 
 		DiagnosticCheckNaN_All();
 	}
@@ -191,9 +203,9 @@ public:
 		// Rotation = InRotation
 		Rotation =  VectorLoadAligned( &InQuatRotation );
 		// Translation = {0,0,0,0)
-		Translation = GlobalVectorConstants::FloatZero;
+		Translation = VectorConstZero;
 		// Scale3D = {1,1,1,0);
-		Scale3D = GlobalVectorConstants::Float1110;
+		Scale3D = VectorConst1110;
 
 		DiagnosticCheckNaN_All();
 	}
@@ -364,7 +376,7 @@ public:
 	[[nodiscard]] inline TTransform Inverse() const
 	{
 		// Replacement of Inverse of TMatrix<T>
-		if (VectorAnyGreaterThan(VectorAbs(Scale3D), GlobalVectorConstants::SmallNumber))
+		if (VectorAnyGreaterThan(VectorAbs(Scale3D), VectorConstSmallNumber))
 		{
 			return InverseFast();
 		}
@@ -713,7 +725,7 @@ private:
 
 	UE_FORCEINLINE_HINT static bool Private_AnyHasNegativeScale(TransformVectorRegister InScale3D, TransformVectorRegister InOtherScale3D)
 	{
-		return !!VectorAnyLesserThan(VectorMin(InScale3D, InOtherScale3D), (TransformVectorRegister)GlobalVectorConstants::FloatZero);
+		return !!VectorAnyLesserThan(VectorMin(InScale3D, InOtherScale3D), VectorConstZero);
 	}
 
 	inline bool Private_RotationEquals(TransformVectorRegister InRotation, const FReal ToleranceScalar = UE_KINDA_SMALL_NUMBER) const
@@ -827,11 +839,11 @@ public:
 	inline void SetIdentity()
 	{
 		// Rotation = {0,0,0,1)
-		Rotation = GlobalVectorConstants::Float0001; //VectorSet_W1( VectorZero() );
+		Rotation = VectorConst0001; //VectorSet_W1( VectorZero() );
 		// Translation = {0,0,0,0)
-		Translation = GlobalVectorConstants::FloatZero;
+		Translation = VectorConstZero;
 		// Scale3D = {1,1,1,0);
-		Scale3D = GlobalVectorConstants::Float1110; //VectorSet_W0( VectorOne() );
+		Scale3D = VectorConst1110; //VectorSet_W0( VectorOne() );
 	}
 
 	/**
@@ -843,11 +855,11 @@ public:
 	inline void SetIdentityZeroScale()
 	{
 		// Rotation = {0,0,0,1)
-		Rotation = GlobalVectorConstants::Float0001; //VectorSet_W1( VectorZero() );
+		Rotation = VectorConst0001; //VectorSet_W1( VectorZero() );
 		// Translation = {0,0,0,0)
-		Translation = GlobalVectorConstants::FloatZero;
+		Translation = VectorConstZero;
 		// Scale3D = {0,0,0,0);
-		Scale3D = GlobalVectorConstants::FloatZero;
+		Scale3D = VectorConstZero;
 	}
 	
 	/**
@@ -1096,7 +1108,7 @@ public:
 	inline void AccumulateWithAdditiveScale(const TTransform<T>& Atom, const ScalarRegister& BlendWeightScalar)
 	{
 		const TransformVectorRegister BlendWeight(BlendWeightScalar.Value);
-		const TransformVectorRegister DefaultScale = GlobalVectorConstants::Float1110;
+		const TransformVectorRegister DefaultScale = VectorConst1110;
 
 		// SourceAtom = Atom * BlendWeight;
 		const TransformVectorRegister BlendedRotation = VectorMultiply(Atom.Rotation, BlendWeight);
@@ -1150,7 +1162,7 @@ public:
 	[[nodiscard]] inline bool IsRotationNormalized() const
 	{		
 		const TransformVectorRegister TestValue = VectorAbs(VectorSubtract(VectorOne(), VectorDot4(Rotation, Rotation)));
-		return !VectorAnyGreaterThan(TestValue, GlobalVectorConstants::ThreshQuatNormalized);
+		return !VectorAnyGreaterThan(TestValue, VectorConstThreshQuatNormalized);
 	}
 
 	/**
@@ -1168,10 +1180,9 @@ public:
 	inline static void BlendFromIdentityAndAccumulate(TTransform<T>& FinalAtom, const TTransform<T>& SourceAtom, const ScalarRegister& BlendWeightScalar)
 	{
 		const TransformVectorRegister BlendWeight(BlendWeightScalar.Value);
-		const TransformVectorRegister Const0001 = GlobalVectorConstants::Float0001;
-		const TransformVectorRegister ConstNegative0001 = VectorSubtract(VectorZero(), Const0001);
+		const TransformVectorRegister ConstNegative0001 = VectorSubtract(VectorZero(), VectorConst0001);
 		const TransformVectorRegister VOneMinusAlpha = VectorSubtract(VectorOne(), BlendWeight);
-		const TransformVectorRegister DefaultScale = GlobalVectorConstants::Float1110;
+		const TransformVectorRegister DefaultScale = VectorConst1110;
 
 		// Blend rotation
 		//     To ensure the 'shortest route', we make sure the dot product between the both rotations is positive.
@@ -1182,12 +1193,12 @@ public:
 		const TransformVectorRegister RotationB = SourceAtom.Rotation;
 
 		const TransformVectorRegister QuatRotationDirMask = VectorCompareGE(RotationB, VectorZero());
-		const TransformVectorRegister BiasTimesA = VectorSelect(QuatRotationDirMask, Const0001, ConstNegative0001);
+		const TransformVectorRegister BiasTimesA = VectorSelect(QuatRotationDirMask, VectorConst0001, ConstNegative0001);
 		const TransformVectorRegister RotateBTimesWeight = VectorMultiply(RotationB, BlendWeight);
 		const TransformVectorRegister UnnormalizedRotation = VectorMultiplyAdd(BiasTimesA, VOneMinusAlpha, RotateBTimesWeight);
 
 		// Normalize blended rotation ( result = (Q.Q >= 1e-8) ? (Q / |Q|) : (0,0,0,1) )
-		const TransformVectorRegister BlendedRotation = VectorNormalizeSafe(UnnormalizedRotation, Const0001);
+		const TransformVectorRegister BlendedRotation = VectorNormalizeSafe(UnnormalizedRotation, VectorConst0001);
 
 		// FinalAtom.Rotation = BlendedAtom.Rotation * FinalAtom.Rotation;
 		FinalAtom.Rotation = VectorQuaternionMultiply2(BlendedRotation, FinalAtom.Rotation);
@@ -1288,7 +1299,7 @@ public:
 		{
 			// Assume it is along X and modify transform accordingly. 
 			// It doesn't actually matter which axis we choose, the 'appearance' will be the same
-			Scale3D = VectorMultiply(Scale3D, (TransformVectorRegister)GlobalVectorConstants::FloatMinus1_111 );
+			Scale3D = VectorMultiply(Scale3D, VectorConstMinus1_111);
 			M.SetAxis(0, -M.GetScaledAxis( EAxis::X ));
 		}
 
@@ -1442,7 +1453,7 @@ private:
 		//	S(~A) = 1.f/S(A)
 		//	T(~A) = - (Q(~A)*S(~A)*T(A)*Q(A))	
 		checkSlow(IsRotationNormalized());
-		checkSlow(VectorAnyGreaterThan(VectorAbs(Scale3D), GlobalVectorConstants::SmallNumber));
+		checkSlow(VectorAnyGreaterThan(VectorAbs(Scale3D), VectorConstSmallNumber));
 
 		// Invert the scale
 		const TransformVectorRegister InvScale = VectorSet_W0(GetSafeScaleReciprocal(VectorSet_W1(Scale3D), ScalarRegister(GlobalVectorConstants::SmallNumber)));
@@ -1543,7 +1554,7 @@ UE_FORCEINLINE_HINT void TTransform<T>::ScaleTranslation(const T& InScale)
 template<typename T>
 inline void TTransform<T>::RemoveScaling(T Tolerance/*=UE_SMALL_NUMBER*/)
 {
-	Scale3D = GlobalVectorConstants::Float1110;
+	Scale3D = VectorConst1110;
 	NormalizeRotation();	
 
 	DiagnosticCheckNaN_Rotate();
