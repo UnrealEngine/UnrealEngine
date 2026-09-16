@@ -163,6 +163,15 @@ namespace UE::MeshFileUtils
 			}
 		}
 
+		const bool bHasTextures = Settings.Material != nullptr
+			&& (!Settings.Material->BaseColorPNG.IsEmpty() || !Settings.Material->NormalPNG.IsEmpty() || !Settings.Material->PackedORMPNG.IsEmpty());
+
+		if (bHasTextures && UVs == nullptr)
+		{
+			UE_LOGF(LogGeometry, Warning, "WriteGLB: textured mesh has no UVs; refusing to write.");
+			return false;
+		}
+
 		TArray<FVector3f> Positions;
 		TArray<FVector3f> OutNormals;
 		TArray<FVector4f> OutTangents;
@@ -186,6 +195,12 @@ namespace UE::MeshFileUtils
 
 		for (int32 TID : Mesh.TriangleIndicesItr())
 		{
+			if (bHasTextures && !UVs->IsSetTriangle(TID))
+			{
+				UE_LOGF(LogGeometry, Warning, "WriteGLB: textured mesh has an unassigned UV triangle; refusing to write.");
+				return false;
+			}
+
 			const FIndex3i Triangle = Mesh.GetTriangle(TID);
 			const FIndex3i NormalTriangle = (Normals != nullptr && Normals->IsSetTriangle(TID)) ? Normals->GetTriangle(TID) : FIndex3i::Invalid();
 			const FIndex3i TangentTriangle = (Tangents != nullptr && Tangents->IsSetTriangle(TID)) ? Tangents->GetTriangle(TID) : FIndex3i::Invalid();
@@ -252,7 +267,7 @@ namespace UE::MeshFileUtils
 
 						// glTF rebuilds the bitangent as cross(normal, tangent) * w, so w carries the frame's handedness.
 						const float Sign = (FVector3f::DotProduct(FVector3f::CrossProduct(Normal, Tangent), BiTangent) < 0.0f) ? -1.0f : 1.0f;
-						OutTangents.Add(FVector4f(Tangent.X, Tangent.Y, Tangent.Z, Sign));
+						OutTangents.Add(FVector4f(Tangent.X, Tangent.Y, Tangent.Z, Settings.bNegateBitangent ? -Sign : Sign));
 					}
 				}
 
@@ -339,12 +354,75 @@ namespace UE::MeshFileUtils
 			}
 		}
 
+		FString MaterialJson;
+		if (bHasTextures)
+		{
+			FString ImagesJson;
+			FString TexturesJson;
+			int32 ImageCount = 0;
+			auto AddImage = [&Bin, &BufferViewsJson, &ImagesJson, &TexturesJson, &ImageCount, &Accessors](
+				const TArray64<uint8>& PNG, const TCHAR* Name) -> int32
+			{
+				if (PNG.IsEmpty())
+				{
+					return INDEX_NONE;
+				}
+
+				while (Bin.Num() % 4 != 0)
+				{
+					Bin.Add(0);
+				}
+
+				const int32 ImageIndex = ImageCount++;
+				BufferViewsJson += FString::Printf(TEXT(",{\"buffer\":0,\"byteOffset\":%lld,\"byteLength\":%lld}"), Bin.Num(), PNG.Num());
+				Bin.Append(PNG);
+
+				const TCHAR* Separator = ImageIndex == 0 ? TEXT("") : TEXT(",");
+				ImagesJson += FString::Printf(TEXT("%s{\"name\":\"%s\",\"bufferView\":%d,\"mimeType\":\"image/png\"}"), Separator, Name, Accessors.Num() + ImageIndex);
+				TexturesJson += FString::Printf(TEXT("%s{\"source\":%d}"), Separator, ImageIndex);
+
+				return ImageIndex;
+			};
+
+			const int32 ColorIndex = AddImage(Settings.Material->BaseColorPNG, TEXT("Color"));
+			const int32 NormalIndex = AddImage(Settings.Material->NormalPNG, TEXT("Normal"));
+			const int32 ORMIndex = AddImage(Settings.Material->PackedORMPNG, TEXT("ORM"));
+
+			FString PBRJson = FString::Printf(TEXT("\"metallicFactor\":%d,\"roughnessFactor\":1"), ORMIndex == INDEX_NONE ? 0 : 1);
+
+			if (ColorIndex != INDEX_NONE)
+			{
+				PBRJson += FString::Printf(TEXT(",\"baseColorTexture\":{\"index\":%d}"), ColorIndex);
+			}
+
+			if (ORMIndex != INDEX_NONE)
+			{
+				PBRJson += FString::Printf(TEXT(",\"metallicRoughnessTexture\":{\"index\":%d}"), ORMIndex);
+			}
+
+			FString AdditionalMapsJson;
+
+			if (NormalIndex != INDEX_NONE)
+			{
+				AdditionalMapsJson += FString::Printf(TEXT(",\"normalTexture\":{\"index\":%d}"), NormalIndex);
+			}
+
+			if (ORMIndex != INDEX_NONE)
+			{
+				AdditionalMapsJson += FString::Printf(TEXT(",\"occlusionTexture\":{\"index\":%d}"), ORMIndex);
+			}
+
+			MaterialJson = FString::Printf(TEXT(",\"images\":[%s],\"textures\":[%s],\"materials\":[{\"pbrMetallicRoughness\":{%s}%s}]"),
+				*ImagesJson, *TexturesJson, *PBRJson, *AdditionalMapsJson);
+		}
+
 		const FString Json = FString::Printf(
 			TEXT("{\"asset\":{\"version\":\"%s\",\"generator\":\"Unreal Engine MeshFileUtils\"},")
 			TEXT("\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],")
-			TEXT("\"meshes\":[{\"primitives\":[{\"attributes\":{%s},\"indices\":%d,\"mode\":%u}]}],")
-			TEXT("\"accessors\":[%s],\"bufferViews\":[%s],\"buffers\":[{\"byteLength\":%lld}]}"),
-			GLTFAssetVersion, *AttributesJson, IndexAccessor, PrimitiveModeTriangles, *AccessorsJson, *BufferViewsJson, Bin.Num());
+			TEXT("\"meshes\":[{\"primitives\":[{\"attributes\":{%s},\"indices\":%d,\"mode\":%u%s}]}],")
+			TEXT("\"accessors\":[%s],\"bufferViews\":[%s],\"buffers\":[{\"byteLength\":%lld}]%s}"),
+			GLTFAssetVersion, *AttributesJson, IndexAccessor, PrimitiveModeTriangles, bHasTextures ? TEXT(",\"material\":0") : TEXT(""),
+			*AccessorsJson, *BufferViewsJson, Bin.Num(), *MaterialJson);
 
 		const FTCHARToUTF8 JsonUtf8(*Json);
 		const int64 JsonLength = JsonUtf8.Length();

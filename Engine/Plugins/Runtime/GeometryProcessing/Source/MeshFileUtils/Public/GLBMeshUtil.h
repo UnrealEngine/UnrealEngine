@@ -2,13 +2,24 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "DynamicMesh/DynamicMesh3.h"
 
 // Developer utilities for writing glTF binary (GLB) mesh files
-// One mesh, one triangle primitive, no materials. Nothing is synthesised: an attribute the source
+// One mesh, one triangle primitive, optional textured material. Nothing is synthesised: an attribute the source
 // mesh does not carry is absent from the file.
 namespace UE::MeshFileUtils
 {
+	/** Encoded PNG maps for a single opaque glTF metallic/roughness material. Empty maps are omitted. */
+	struct FWriteGLBMaterial
+	{
+		TArray64<uint8> BaseColorPNG;
+		// OpenGL tangent-space normals, not Unreal's DirectX convention.
+		TArray64<uint8> NormalPNG;
+		// Occlusion in R, roughness in G, metallic in B. Nonmetallic when absent.
+		TArray64<uint8> PackedORMPNG;
+	};
+
 	struct FWriteGLBSettings
 	{
 		// glTF is in metres and UE is in centimetres
@@ -24,6 +35,12 @@ namespace UE::MeshFileUtils
 		bool bWriteTangents = true;
 
 		bool bWriteUVs = true;
+
+		// Negate the exported bitangent when the caller also flips a DirectX normal map's green channel.
+		bool bNegateBitangent = false;
+
+		// Borrowed only for the synchronous write. Textured materials require UVs on every triangle.
+		const FWriteGLBMaterial* Material = nullptr;
 	};
 
 	// Write a GLB into memory; returns true on success
