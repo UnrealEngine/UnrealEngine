@@ -2147,6 +2147,19 @@ namespace UE::SceneGraphToolset::Private
 		return Count;
 	}
 
+	/** InObject itself when it is a class default object, else the nearest outer that is one, else null */
+	static const UObject* FindOwningClassDefaultObject(const UObject* InObject)
+	{
+		for (const UObject* Current = InObject; Current != nullptr; Current = Current->GetOuter())
+		{
+			if (Current->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				return Current;
+			}
+		}
+		return nullptr;
+	}
+
 	struct FArchetypeGraphBuilder
 	{
 		FSceneGraphArchetypeReport& Report;
@@ -2185,12 +2198,9 @@ namespace UE::SceneGraphToolset::Private
 			{
 				Record.ClassPrefabPath = Prefab->GetPathName();
 			}
-			const UObject* OwningCDO = Object;
-			while (OwningCDO && !OwningCDO->HasAnyFlags(RF_ClassDefaultObject))
-			{
-				OwningCDO = OwningCDO->GetOuter();
-			}
-			if (OwningCDO)
+			// Searched through a helper rather than by walking a copy of Object in place: the null test that walk needs
+			// makes the static analyzer treat Object itself as possibly null (C28182) for the rest of this function.
+			if (const UObject* OwningCDO = FindOwningClassDefaultObject(Object))
 			{
 				Record.OwningCDOPath = OwningCDO->GetPathName();
 				if (OwningCDO != Object)
@@ -3055,11 +3065,14 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 		GetTransientPackage(),
 		MakeUniqueObjectName(GetTransientPackage(), UEntityPrefab::StaticClass(), TEXT("SceneGraphInspectionPrefab")),
 		BPTYPE_Normal));
-	if (!TestTrue(TEXT("Transient prefab fixture compiled"), FixturePrefab && FixturePrefab->GeneratedClass))
+	// Checked as a plain null test rather than through TestTrue so the static analyzer can see the dereferences below are safe
+	UClass* FixtureClass = FixturePrefab ? FixturePrefab->GeneratedClass.Get() : nullptr;
+	if (FixtureClass == nullptr)
 	{
+		AddError(TEXT("Transient prefab fixture did not compile."));
 		return false;
 	}
-	verse::entity* Placement = NewObject<verse::entity>(GetTransientPackage(), FixturePrefab->GeneratedClass);
+	verse::entity* Placement = NewObject<verse::entity>(GetTransientPackage(), FixtureClass);
 	int32 Entities = 0;
 	int32 Components = 0;
 	int32 Instances = 0;
@@ -3068,7 +3081,7 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	BeginCoverage(CountCoverage, TEXT("Selected placement"), { TEXT("Counts") });
 	CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, CountCoverage);
 	TestTrue(TEXT("A selected leaf prefab counts as one placement and one distinct prefab"), Instances == 1 && DistinctPrefabs.Num() == 1);
-	verse::entity* NestedPlacement = NewObject<verse::entity>(Placement, FixturePrefab->GeneratedClass);
+	verse::entity* NestedPlacement = NewObject<verse::entity>(Placement, FixtureClass);
 	verse::entity* Interior = NewObject<verse::entity>(NestedPlacement);
 	if (!TestTrue(TEXT("Nested fixture attached"),
 		Placement->AddEntitiesNative({ NestedPlacement }) && NestedPlacement->AddEntitiesNative({ Interior })))
@@ -3081,7 +3094,7 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Selected prefab root and nested placement both count"), Instances, 2);
 	TestEqual(TEXT("Selected subtree includes its prefab in distinct count"), DistinctPrefabs.Num(), 1);
 	Entities = Components = Instances = 0;
-	CountSubtree(FixturePrefab->GeneratedClass->GetDefaultObject<verse::entity>(), Entities, Components, Instances, nullptr, CountCoverage);
+	CountSubtree(FixtureClass->GetDefaultObject<verse::entity>(), Entities, Components, Instances, nullptr, CountCoverage);
 	TestEqual(TEXT("Prefab CDO itself is not a placement"), Instances, 0);
 	Nodes.Reset();
 	Counters = {};
