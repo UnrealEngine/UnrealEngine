@@ -2,7 +2,6 @@
 
 #include "StaticMeshStateStreamImpl.h"
 #include "Engine/StaticMesh.h"
-#include "Materials/MaterialRenderProxyDependencies.h"
 #include "ScenePrivate.h"
 #include "StateStreamCreator.h"
 #include "StaticMeshSceneProxy.h"
@@ -100,11 +99,7 @@ void FStaticMeshStateStreamImpl::Render_OnCreate(const FStaticMeshStaticState& S
 	Desc.TextureStreamingTransformScale = Transform.GetMaximumAxisScale();
 	#endif
 
-	{
-		// Owner-constructed proxy with no component to dirty later: a proxy-less material instance materializes instead of going untracked.
-		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
-		Object.PrimitiveSceneData.SceneProxy = new FStaticMeshSceneProxy(Desc, false);
-	}
+	Object.PrimitiveSceneData.SceneProxy = new FStaticMeshSceneProxy(Desc, false);
 
 	Scene.AddPrimitive(&Object.PrimitiveSceneDesc);
 

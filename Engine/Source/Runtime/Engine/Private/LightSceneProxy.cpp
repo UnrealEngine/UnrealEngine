@@ -12,7 +12,6 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
-#include "Materials/MaterialRenderProxyDependencies.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "TextureResource.h"
@@ -133,8 +132,6 @@ FLightSceneProxy::FLightSceneProxy(const FLightSceneProxyDesc& InLightDesc)
 		InLightDesc.LightFunctionMaterial &&
 		InLightDesc.LightFunctionMaterial->GetMaterial()->MaterialDomain == MD_LightFunction)
 	{
-		// Cached for the proxy's lifetime with no dependent to refresh: a proxy-less material instance materializes instead of handing out its parent's proxy.
-		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
 		LightFunctionMaterial = InLightDesc.LightFunctionMaterial->GetRenderProxy();
 	}
 
@@ -237,8 +234,6 @@ void FLightSceneProxy::SetLightFunctionMaterial_GameThread(const ULightComponent
 	if (Component->LightFunctionMaterial &&
 		Component->LightFunctionMaterial->GetMaterial()->MaterialDomain == MD_LightFunction)
 	{
-		// Cached for the proxy's lifetime with no dependent to refresh: a proxy-less material instance materializes instead of handing out its parent's proxy.
-		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
 		NewLightFunctionMaterial = Component->LightFunctionMaterial->GetRenderProxy();
 	}
 

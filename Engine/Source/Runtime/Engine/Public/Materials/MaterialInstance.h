@@ -10,8 +10,6 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceBasePropertyOverrides.h"
 
-#include <atomic>
-
 #include "MaterialInstance.generated.h"
 
 class ITargetPlatform;
@@ -782,10 +780,10 @@ public:
 	FMaterialShadingModelField ShadingModels;
 
 private:
-	/** This instance resource has been created and is still alive; set from any thread, cleared from a render command. */
-	mutable std::atomic<bool> bResourceCreated{false};
-	/** This instance is caching uniform expressions; cleared from a render command. */
-	mutable std::atomic<bool> bCachingUniformExpressions{false};
+	/** This instance resource has been created and is still alive (the render thread hasn't destroyed it yet). */
+	mutable bool bResourceCreated = false;
+	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
+	mutable bool bCachingUniformExpressions = false;
 
 public:
 	//Cached copies of the base property overrides or the value from the parent to avoid traversing the parent chain for each access.
@@ -897,20 +895,9 @@ public:
 
 	ENGINE_API bool Equivalent(const UMaterialInstance* CompareTo) const;
 
-	// Returns true if using this material instance would be equivalent to using its parent (no overrides of any kind set).
+	// Returns true if using this material instance would be equivalent to using its parent. 
+	// i.e. no parameters/etc of any kind have been set.
 	ENGINE_API virtual bool IsRedundant() const;
-
-	/** True when any parameter array holds an override; shared by IsRedundant and IsRenderRedundant so the array list lives in one place. */
-	ENGINE_API bool HasAnyParameterOverride() const;
-
-	/** IsRedundant without the physical-material comparisons, which never reach the renderer; the elision gates use this so a MID differing only in physical material still elides. */
-	ENGINE_API bool IsRenderRedundant() const;
-
-	/** True when no non-parameter override source (base properties, Nanite override, static params, physical materials, subsurface/specular/toon profiles) differs from the parent. */
-	ENGINE_API bool AreNonParameterOverridesRedundant() const;
-
-	/** AreNonParameterOverridesRedundant without the physical-material checks, which never reach the renderer; the per-set elision gate uses this. */
-	ENGINE_API bool AreRenderRelevantNonParameterOverridesRedundant() const;
 
 private:
 
@@ -930,26 +917,12 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 protected:
-	/** Represents this instance to the renderer; for MIDs possibly null until the first non-redundant parameter set. CAS-published, readable from any thread. */
-	std::atomic<class FMaterialInstanceRenderProxy*> RenderProxy{nullptr};
-
-	/** Set, never cleared, when GetRenderProxy() handed out a fallback proxy to a tracked bake; gates the component-side dependent bookkeeping. */
-	mutable std::atomic<bool> bProvidedFallbackRenderProxy{false};
-
-	/** Set, never cleared, when a static-mesh bake registered this instance on a scene; gates the scene-side bookkeeping. Stored before the bake re-reads the proxy and loaded after publication, so one side always observes the other. */
-	mutable std::atomic<bool> bRegisteredSceneFallbackDependency{false};
-
 	/**
-	 * Re-arms the parameter-array re-verification after serialization or reparenting. A reparent off the game thread always materializes the
-	 * instance, so the game-thread elision gate never consults the flag for that instance again; on the game thread the store and the load are
-	 * sequenced. Relaxed ordering is therefore enough.
+	 * FMaterialRenderProxy derivative that represent this material instance to the renderer, when the renderer needs to fetch parameter values.
 	 */
-	std::atomic<bool> bPendingFullRedundancyCheck{true};
+	class FMaterialInstanceRenderProxy* RenderProxy;
 
 	TUniquePtr<FMaterialInstanceCachedData> CachedData;
-
-	/** Materializes a still proxy-less instance whose overrides were just bulk-copied, runs InitResources once with the proxy in place and refreshes the fallback dependents. */
-	void InitResourcesAfterOverrideCopy();
 
 private:
 	/** Inline material resources serialized from disk. To be processed on game thread in PostLoad. */
@@ -1019,30 +992,8 @@ public:
 	virtual ENGINE_API bool IsDependent_Concurrent(UMaterialInterface* TestDependency, TMicRecursionGuard RecursionGuard) override;
 	virtual ENGINE_API void GetDependencies(TSet<UMaterialInterface*>& Dependencies) override;
 
-	/** Controls how InitializeRenderProxy wires up the freshly-created render proxy. */
-	enum class ERenderProxyInitMode : uint8
-	{
-		Deferred,	// Allocate and wire the parent; parameters and cached data are pushed by a later InitResources on the game thread.
-		Immediate,	// Additionally run InitResources and the dependent flush now - lazy creation from a parameter change has no later InitResources.
-	};
-
-	/** Lazily creates the FMaterialInstanceRenderProxy for this instance; returns true when this call published it (false if it already existed, another thread won, or this instance can never render). */
-	bool InitializeRenderProxy(ERenderProxyInitMode InitMode = ERenderProxyInitMode::Deferred);
-
-	/** Game thread. Dirties/rebuilds everything registered against this instance's fallback proxy (called on materialization or a proxy-less reparent). */
-	void FlushFallbackProxyDependents();
-
-	/** Game thread. Completes an off-thread Immediate materialization: InitResources plus the dependent flush. */
-	void FinishDeferredRenderProxyInitialization();
 	virtual ENGINE_API FMaterialRenderProxy* GetRenderProxy() const override;
-	/** May be null (lazy creation) - null-check, or use GetRenderProxy() for a never-null parent fallback. Acquire pairs with the CAS publication so a non-null proxy already has its parent wired; parameters arrive with the following InitResources. */
-	inline FMaterialInstanceRenderProxy* GetInstanceRenderProxy() const { return RenderProxy.load(std::memory_order_acquire); }
-
-	/** Conservative elision test on the parameter arrays: true only when every override is a compared global type (scalar/vector/texture/font) value-equal to the parent's; anything else vetoes. */
-	bool AreParameterOverridesValueRedundant() const;
-
-	/** Elision fast path: re-verifies the non-parameter overrides on every set and the parameter arrays only while bPendingFullRedundancyCheck is set. */
-	bool AreRemainingOverridesValueRedundant();
+	inline FMaterialInstanceRenderProxy* GetInstanceRenderProxy() const { return RenderProxy; }
 
 	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterial() const override;
 	virtual ENGINE_API UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;

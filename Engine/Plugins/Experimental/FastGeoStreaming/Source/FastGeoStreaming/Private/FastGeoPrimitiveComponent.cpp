@@ -14,7 +14,6 @@
 #include "FastGeoPSOWeakPtrTraits.h"
 #include "AI/NavigationModifier.h"
 #include "AI/Navigation/NavigationRelevantData.h"
-#include "Materials/MaterialRenderProxyDependencies.h"
 #include "PrimitiveSceneDesc.h"
 #include "SceneInterface.h"
 #include "WorldPartition/WorldPartition.h"
@@ -341,13 +340,7 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 	check(Scene);
 
 	ESceneProxyCreationError Error;
-	FPrimitiveSceneProxy* SceneProxy;
-	{
-		// No backing UPrimitiveComponent here, so an elided material instance force-materializes instead of going untracked.
-		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(this);
-		SceneProxy = CreateSceneProxy(&Error);
-	}
-	if (SceneProxy)
+	if (FPrimitiveSceneProxy* SceneProxy = CreateSceneProxy(&Error))
 	{
 		SceneProxy->SetPrimitiveColor(GetDebugColor());
 		check(GetSceneProxy());

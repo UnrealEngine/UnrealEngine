@@ -5,7 +5,6 @@
 #include "NiagaraSystemInstance.h"
 #include "NiagaraCrashReporterHandler.h"
 #include "NiagaraSystem.h"
-#include "Materials/MaterialRenderProxyDependencies.h"
 #include "PrimitiveViewRelevance.h"
 #include "SceneView.h"
 #include "Rendering/RenderCommandPipes.h"
@@ -135,10 +134,6 @@ uint32 FNiagaraSystemRenderData::GetDynamicDataSize() const
 
 void FNiagaraSystemRenderData::GenerateSetDynamicDataCommands(FSetDynamicDataCommandList& Commands, const FNiagaraSceneProxy& SceneProxy, const FNiagaraSystemInstance* SystemInstance, TConstArrayView<FMaterialOverride> MaterialOverrides)
 {
-	// The renderers bake the material proxies into the dynamic data and then diverge the MIDs through their material parameter bindings in the
-	// same call, so a proxy-less instance has to materialize before the fetch or the emitter renders its parent's parameter values.
-	UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
-
 	if (!SystemInstance)
 	{
 		for (auto Renderer : EmitterRenderers_GT)

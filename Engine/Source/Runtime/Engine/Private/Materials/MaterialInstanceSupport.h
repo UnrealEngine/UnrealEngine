@@ -12,7 +12,6 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "HAL/LowLevelMemTracker.h"
-#include <atomic>
 #include <limits>
 
 class UTexture;
@@ -30,25 +29,6 @@ void CacheMaterialInstanceUniformExpressions(const UMaterialInstance* MaterialIn
  * @param ParentMaterial - The parent material to look for.
  */
 void RecacheMaterialInstanceUniformExpressions(const UMaterialInterface* ParentMaterial, bool bRecreateUniformBuffer);
-
-namespace UE::MaterialInstance
-{
-	/** Upper bound on parent-chain walks, likely above any legitimate instance hierarchy, so exceeding it means a cyclic chain and the walk degrades to the default material. */
-	inline constexpr int32 MaxParentChainDepth = 16;
-
-	/** When a UMaterialInstanceDynamic creates its FMaterialInstanceRenderProxy (r.Material.MIDRenderProxyCreationMode); each mode strictly extends the previous one. */
-	enum class EMIDRenderProxyCreationMode : int32
-	{
-		/** Legacy: create the proxy eagerly in PostInitProperties. */
-		Eager = 0,
-		/** Create the proxy on the first parameter set. */
-		OnFirstParameterSet = 1,
-		/** As OnFirstParameterSet, but also defer past sets whose values all equal the parent's (cooked/runtime only). */
-		ElideWhileRedundant = 2,
-	};
-
-	EMIDRenderProxyCreationMode GetMIDRenderProxyCreationMode();
-}
 
 /** Protects the members of a UMaterialInstanceConstant from re-entrance. */
 class FMICReentranceGuard
@@ -251,17 +231,7 @@ public:
 
 	void GameThread_SetParent(UMaterialInterface* ParentMaterialInterface);
 
-	/** Wires both thread-side parent pointers directly; only legal before the proxy is published (no other thread can observe it). */
-	void InitParentBeforePublish(UMaterialInterface* ParentMaterialInterface)
-	{
-		Parent = ParentMaterialInterface;
-		GameThreadParent = ParentMaterialInterface;
-	}
-
 	void GameThread_UpdateCachedData(const FMaterialInstanceCachedData& CachedData);
-
-	/** Set by the last render command InitResources enqueues; untracked render-side fetches stay on the fallback proxy until then. */
-	std::atomic<bool> bReadyForRenderThreadFetch { false };
 
 	void InitMIParameters(struct FMaterialInstanceParameterSet& ParameterSet);
 

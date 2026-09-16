@@ -31,9 +31,6 @@
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsSyncInsights.h"
 #include "MaterialShared.h"
-#include "Materials/MaterialInstance.h"
-#include "ProfilingDebugging/CsvProfiler.h"
-#include "Materials/MaterialRenderProxyDependencies.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PrecomputedLightVolume.h"
 #include "PrecomputedVolumetricLightmap.h"
@@ -1175,8 +1172,6 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 
 		if (Primitive->GetPrimitiveComponentInterface() && !Primitive->GetSceneProxy())
 		{
-			// Lets constructor-time material proxy bakes (Nanite sections) register this component for a later elided-instance refresh.
-			UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(Primitive->GetPrimitiveComponentInterface());
 			PrimitiveSceneProxy = Primitive->GetPrimitiveComponentInterface()->CreateSceneProxy();
 			check(SceneData.SceneProxy == PrimitiveSceneProxy); // CreateSceneProxy has access to the shared SceneData and should set it properly
 		}
@@ -1184,12 +1179,6 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 		{
 			check(!Primitive->ShouldRecreateProxyOnUpdateTransform()); // recreating proxies when updating the transform requires a IPrimitiveComponentInterface
 			PrimitiveSceneProxy = Primitive->GetSceneProxy();
-#if UE_TEST_MATERIAL_PROXY_ELISION
-			// Owner-constructed proxy: a material instance fallback baked during its construction has no registered dependent and would never refresh.
-			ensureMsgf(!PrimitiveSceneProxy || !PrimitiveSceneProxy->DidConstructionBakeUntrackedMaterialFallback(),
-				TEXT("Scene proxy %s was constructed without a UE::MaterialInstance::FScopedRenderProxyDependent scope and baked a proxy-less material instance's fallback proxy; it cannot be refreshed when that instance materializes."),
-				*PrimitiveSceneProxy->GetResourceName().ToString());
-#endif
 		}
 	
 		if(!PrimitiveSceneProxy)
@@ -3792,30 +3781,6 @@ void FScene::UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy)
 	}
 }
 
-CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, MaterialInstance);
-
-void FScene::AddMaterialFallbackProxyDependency(const UMaterialInstance* MaterialInstance, FPrimitiveSceneInfo* Primitive)
-{
-	FScopeLock Lock(&MaterialFallbackDependents.Lock);
-
-	// A destroyed instance never materializes, so an entry inserted after its BeginDestroy purge would never be consumed.
-	if (MaterialInstance->HasAnyFlags(RF_BeginDestroyed))
-	{
-		return;
-	}
-
-	// A non-null re-read means the flush may already have run, so queue this primitive's rebuild directly instead of registering it.
-	// See the threading contract in MaterialRenderProxyDependencies.h.
-	if (MaterialInstance->GetInstanceRenderProxy())
-	{
-		MaterialFallbackDependents.PendingRebuilds.Add(Primitive->GetPersistentIndex());
-		return;
-	}
-
-	// Set semantics: a primitive with several sections on the same instance registers once per section bake.
-	MaterialFallbackDependents.DependentsByInstance.FindOrAdd(MaterialInstance).Add(Primitive->GetPersistentIndex());
-}
-
 #if RHI_RAYTRACING
 
 FRayTracingDynamicGeometryUpdateManager* FScene::GetRayTracingDynamicGeometryUpdateManager()
@@ -5119,36 +5084,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 #endif
 	}
 
-	// Rebuild static draws that baked a fallback material proxy for an instance that has since materialized, so DrawStaticElements re-resolves GetRenderProxy.
-	TArray<FPersistentPrimitiveIndex> StaticMeshRebuilds;
-	{
-		FScopeLock Lock(&MaterialFallbackDependents.Lock);
-		StaticMeshRebuilds = MoveTemp(MaterialFallbackDependents.PendingRebuilds);
-	}
-	if (StaticMeshRebuilds.Num() > 0)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MaterialFallbackProxyRebuild);
-		CSV_CUSTOM_STAT(MaterialInstance, StaticMeshRebuilds, StaticMeshRebuilds.Num(), ECsvCustomStatOp::Accumulate);
-		for (const FPersistentPrimitiveIndex PersistentIndex : StaticMeshRebuilds)
-		{
-			// PersistentToPackedIndexMap regrows uninitialized, so a destroyed primitive's persistent index can resolve to garbage: confirm the primitive still owns the slot.
-			FPrimitiveSceneInfo* SceneInfo = GetPrimitiveSceneInfo(PersistentIndex);
-			if (SceneInfo
-				&& SceneInfo->GetPersistentIndex() == PersistentIndex
-				&& !SceneInfo->bPendingDelete)
-			{
-				// Marking PendingAddStaticMeshes dirty is enough for a full rebuild: FStaticMeshSceneExtension::ProcessPendingUpdates
-				// removes the stale draw state for dirty primitives before AddStaticMeshes re-bakes them. Already-dirty primitives are skipped inside.
-				QueueAddStaticMeshes(SceneInfo);
-#if RHI_RAYTRACING
-				// Dynamic-ray-tracing proxies (WPO static meshes, splines) cache mesh batches across frames on the proxy itself, which
-				// the static-mesh rebuild does not touch; invalidate regardless of the dirty state or ray tracing keeps the old values.
-				SceneInfo->Proxy->InvalidateCachedRayTracingMaterials();
-#endif
-			}
-		}
-	}
-
 	// Mark the InstanceData dirty if there is a FUpdateInstanceFromComputeCommand queued.
 	{
 		auto InstanceDataRW = PrimitiveData.InstanceData.GetWriteView();
@@ -5726,36 +5661,6 @@ void FRendererModule::UpdateStaticDrawListsForMaterials(const TArray<const FMate
 {
 	// Update static meshes for a given set of materials in order to recache cached mesh draw commands.
 	UpdateStaticMeshesForMaterials(Materials);
-}
-
-void FRendererModule::NotifyMaterialFallbackProxiesMaterialized(TConstArrayView<const UMaterialInterface*> MaterialInstances, bool bInvalidateDependents)
-{
-	check(IsInGameThread());
-
-	for (FSceneInterface* SceneInterface : AllocatedScenes)
-	{
-		FScene* Scene = SceneInterface->GetRenderScene();
-		if (!Scene)
-		{
-			continue;
-		}
-
-		// Taken right after the proxy publication: a bake that re-read a null proxy under this lock has already released it, so its entry is visible here.
-		FScopeLock Lock(&Scene->MaterialFallbackDependents.Lock);
-		for (const UMaterialInterface* Instance : MaterialInstances)
-		{
-			TSet<FPersistentPrimitiveIndex> Dependents;
-			if (Scene->MaterialFallbackDependents.DependentsByInstance.RemoveAndCopyValue(Instance, Dependents) && bInvalidateDependents)
-			{
-				TArray<FPersistentPrimitiveIndex>& PendingRebuilds = Scene->MaterialFallbackDependents.PendingRebuilds;
-				PendingRebuilds.Reserve(PendingRebuilds.Num() + Dependents.Num());
-				for (const FPersistentPrimitiveIndex PersistentIndex : Dependents)
-				{
-					PendingRebuilds.Add(PersistentIndex);
-				}
-			}
-		}
-	}
 }
 
 FSceneViewStateInterface* FRendererModule::AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget)

@@ -2,7 +2,6 @@
 
 #include "SkinnedMeshStateStreamImpl.h"
 #include "HAL/PlatformMisc.h"
-#include "Materials/MaterialRenderProxyDependencies.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "ScenePrivate.h"
 #include "SkeletalMeshSceneProxy.h"
@@ -167,12 +166,7 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 	//Desc.TextureStreamingTransformScale = Transform.GetMaximumAxisScale();
 	#endif
 
-	FPrimitiveSceneProxy* SceneProxy;
-	{
-		// Owner-constructed proxy with no component to dirty later: a proxy-less material instance materializes instead of going untracked.
-		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
-		SceneProxy = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, false);
-	}
+	FPrimitiveSceneProxy* SceneProxy = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, false);
 	Object.PrimitiveSceneData.SceneProxy = SceneProxy;
 
 	SceneProxy->SetPrimitiveColor(FLinearColor::White);

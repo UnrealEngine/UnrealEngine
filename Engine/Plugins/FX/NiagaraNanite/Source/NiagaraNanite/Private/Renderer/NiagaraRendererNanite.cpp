@@ -18,7 +18,6 @@
 #include "GPUSceneWriter.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialRenderProxyDependencies.h"
 #include "NaniteSceneProxy.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneInfoData.h"
@@ -226,9 +225,6 @@ namespace NiagaraRendererNaniteLocal
 
 			FInstancedStaticMeshSceneProxyDesc Desc;
 			BuildSceneProxyDesc(Desc);
-
-			// Owner-constructed proxy with no component interface to dirty later: a proxy-less material instance materializes instead of going untracked.
-			UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
 
 			Nanite::FMaterialAudit NaniteMaterials{};
 			if (Desc.ShouldCreateNaniteProxy(&NaniteMaterials))
