@@ -1896,6 +1896,8 @@ namespace uba
 			StructuredLogWriter* structuredLog = nullptr;
 			auto structuredLogGuard = MakeGuard([&]() { delete structuredLog; });
 			Scheduler scheduler(info);
+			if (!coordinatorName.empty())
+				scheduler.SetAllowDisableRemoteExecution(true); // Coordinated helpers are leased; let them drain and disconnect as soon as the remote queue runs out
 
 			//agentCount = 2;
 
