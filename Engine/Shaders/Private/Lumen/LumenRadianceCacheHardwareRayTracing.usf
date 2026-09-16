@@ -412,18 +412,19 @@ void TraceRadianceCacheProbeTexel(
 		}
 		#endif
 
+		float3 SkylightRadiance = 0.0f;
 		if (!Result.bIsHit)
 		{
-			FConeTraceResult TraceResult = (FConeTraceResult)0;
-			TraceResult.Transparency = 1;
-			ApplySkylightWithALVsToTraceResult(Ray.Direction, TraceResolution, Ray.Origin, TraceResult);
-			Result.Radiance = TraceResult.Lighting;
+			Result.Radiance = 0.0f;
+			SkylightRadiance = EvaluateSkyRadiance(Ray.Direction, TraceResolution);
 		}
 
 		if (RadianceCache.bSkylightLeaking > 0)
 		{
-			Result.Radiance += GetSkylightLeaking(Ray.Direction, Result.TraceHitDistance);
+			SkylightRadiance += GetSkylightLeaking(Ray.Direction, Result.TraceHitDistance);
 		}
+
+		Result.Radiance += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(SkylightRadiance, Ray.Origin);
 
 		#define DEBUG_VISUALIZE_SAMPLING_RESOLUTION 0
 		#if DEBUG_VISUALIZE_SAMPLING_RESOLUTION

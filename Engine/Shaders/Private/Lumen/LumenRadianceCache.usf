@@ -771,12 +771,14 @@ FConeTraceResult TraceForProbeTexel(FConeTraceInput TraceInput, float TraceResol
 	TraceInput.bExpandSurfaceUsingRayTimeInsteadOfMaxDistance = false;
 
 	ConeTraceLumenSceneVoxels(TraceInput, TraceResult);
-	ApplySkylightWithALVsToTraceResult(TraceInput.ConeDirection, TraceResolution, TraceInput.ConeTranslatedOrigin, TraceResult);
+	float3 SkylightRadiance = EvaluateSkyRadiance(TraceInput.ConeDirection, TraceResolution) * TraceResult.Transparency;
 
 	if (CalculateIrradiance > 0)
 	{
-		TraceResult.Lighting += GetSkylightLeaking(TraceInput.ConeDirection, TraceResult.OpaqueHitDistance);
+		SkylightRadiance += GetSkylightLeaking(TraceInput.ConeDirection, TraceResult.OpaqueHitDistance);
 	}
+	TraceResult.Lighting += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(SkylightRadiance, TraceInput.ConeTranslatedOrigin);
+
 	return TraceResult;
 }
 

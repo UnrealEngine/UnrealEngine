@@ -122,6 +122,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 			}
 			#endif
 
+			float3 SkylightRadiance = 0.0f;
 			if (!TraceLightingResult.bIsHit)
 			{
 				float Transparency = 1.0f;
@@ -134,15 +135,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 				else
 			#endif
 				{
-					FConeTraceResult TraceResult;
-					TraceResult.Lighting = TraceLightingResult.Radiance;
-					TraceResult.Transparency = Transparency;
-					ApplySkylightWithALVsTiledToTraceResult(WorldConeDirection, TranslatedWorldPosition, ComputeCellViewportPixelPos(GridCoordinate, LocalFrameJitterOffset), TraceResult);
-					TraceLightingResult.Radiance = TraceResult.Lighting;
+					SkylightRadiance = EvaluateSkyRadiance(WorldConeDirection, LUMEN_DEFAULT_SKYLIGHT_PREFILTER_CUBEMAP_RESOLUTION) * Transparency;
 				}
 			}
+			SkylightRadiance += GetSkylightLeaking(WorldConeDirection, TraceLightingResult.TraceHitDistance);
 
-			TraceLightingResult.Radiance += GetSkylightLeaking(WorldConeDirection, TraceLightingResult.TraceHitDistance);
+			TraceLightingResult.Radiance += ApplyAmbientLightingVolumeTintToSkylightScreenQuery(SkylightRadiance, TranslatedWorldPosition, ComputeCellViewportPixelPos(GridCoordinate, LocalFrameJitterOffset));
 			TraceLightingResult.Radiance *= View.PreExposure;
 
 			float MaxLighting = max3(TraceLightingResult.Radiance.x, TraceLightingResult.Radiance.y, TraceLightingResult.Radiance.z);

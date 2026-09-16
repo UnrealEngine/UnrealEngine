@@ -30,14 +30,32 @@ float TanConeAngleToRoughness(float TanConeAngle)
 	return sqrt(saturate(TanConeAngle / (.5f * PI)));
 }
 
-float3 ApplyAmbientLightingVolumeTintToSky(float3 SkyRadiance, float3 TraceTranslatedWorldOrigin)
+// World position based query for ambient lighting volumes. This is using the world based grid culling of ALVs.
+float3 ApplyAmbientLightingVolumeTintToSkylightWorldQuery(float3 Skylight, float3 TraceTranslatedWorldOrigin)
 {
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
-	// Sample the ALV tint at the trace ORIGIN (the point being lit), matching the non-Lumen path which tints ambient at the shaded location.
-	SkyRadiance *= SampleAmbientLightingVolumesFromWorld(TraceTranslatedWorldOrigin).DiffuseTint;
+	if (any(Skylight > 0.0f))
+	{
+		Skylight *= SampleAmbientLightingVolumesFromWorld(TraceTranslatedWorldOrigin).DiffuseTint;
+	}
 #endif
-	return SkyRadiance;
+	return Skylight;
 }
+
+// Screen version of the above. This is using the screen tile culling of ALVs.
+float3 ApplyAmbientLightingVolumeTintToSkylightScreenQuery(float3 Skylight, float3 TraceTranslatedWorldOrigin, float2 ALVViewportPixelPos)
+{
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
+	if (any(Skylight > 0.0f))
+	{
+		Skylight *= SampleAmbientLightingVolumesFromTile(ALVViewportPixelPos, /*ViewRectMin*/ 0.0f.xx, TraceTranslatedWorldOrigin).DiffuseTint;
+	}
+#endif
+	return Skylight;
+}
+
+// Prefiltered sky cubemap resolution assumed by traces without a meaningful cone footprint.
+#define LUMEN_DEFAULT_SKYLIGHT_PREFILTER_CUBEMAP_RESOLUTION 4096.0f
 
 float SkylightPrefilterMipBias;
 
@@ -79,12 +97,12 @@ float3 EvaluateSkyRadiance(float3 Direction)
 
 float3 EvaluateSkyRadianceWithALVs(float3 Direction, float PrefilterCubemapResolution, float3 TraceTranslatedWorldOrigin)
 {
-	return ApplyAmbientLightingVolumeTintToSky(EvaluateSkyRadiance(Direction, PrefilterCubemapResolution), TraceTranslatedWorldOrigin);
+	return ApplyAmbientLightingVolumeTintToSkylightWorldQuery(EvaluateSkyRadiance(Direction, PrefilterCubemapResolution), TraceTranslatedWorldOrigin);
 }
 
 float3 EvaluateSkyRadianceWithALVs(float3 Direction, float3 TraceTranslatedWorldOrigin)
 {
-	return ApplyAmbientLightingVolumeTintToSky(EvaluateSkyRadiance(Direction), TraceTranslatedWorldOrigin);
+	return ApplyAmbientLightingVolumeTintToSkylightWorldQuery(EvaluateSkyRadiance(Direction), TraceTranslatedWorldOrigin);
 }
 
 void ApplySkylightToTraceResult(float3 ConeDirection, float PrefilterCubemapResolution, inout FConeTraceResult TraceResult)
@@ -93,32 +111,8 @@ void ApplySkylightToTraceResult(float3 ConeDirection, float PrefilterCubemapReso
 }
 
 void ApplySkylightToTraceResult(float3 ConeDirection, inout FConeTraceResult TraceResult)
-{ 
-	ApplySkylightToTraceResult(ConeDirection, 4096.0f, TraceResult);
-}
-
-void ApplySkylightWithALVsToTraceResult(float3 ConeDirection, float PrefilterCubemapResolution, float3 TraceTranslatedWorldOrigin, inout FConeTraceResult TraceResult)
 {
-	TraceResult.Lighting += EvaluateSkyRadianceWithALVs(ConeDirection, PrefilterCubemapResolution, TraceTranslatedWorldOrigin) * TraceResult.Transparency;
-}
-
-void ApplySkylightWithALVsToTraceResult(float3 ConeDirection, float3 TraceTranslatedWorldOrigin, inout FConeTraceResult TraceResult)
-{
-	ApplySkylightWithALVsToTraceResult(ConeDirection, 4096.0f, TraceTranslatedWorldOrigin, TraceResult);
-}
-
-// Same as ApplySkylightWithALVsToTraceResult, but using screen tile culling list instead of the world space spatial query acceleration structure in the scene. 
-// ALVViewportPixelPos is the VIEWPORT RELATIVE pixel position of TraceTranslatedWorldOrigin, hence the null ViewRectMin.
-void ApplySkylightWithALVsTiledToTraceResult(float3 ConeDirection, float3 TraceTranslatedWorldOrigin, float2 ALVViewportPixelPos, inout FConeTraceResult TraceResult)
-{
-	const float PrefilterCubemapResolution = 4096.0f;
-
-	float3 SkyRadiance = EvaluateSkyRadiance(ConeDirection, PrefilterCubemapResolution);
-#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
-	SkyRadiance *= SampleAmbientLightingVolumesFromTile(ALVViewportPixelPos, /*ViewRectMin*/ 0.0f.xx, TraceTranslatedWorldOrigin).DiffuseTint;
-#endif
-
-	TraceResult.Lighting += SkyRadiance * TraceResult.Transparency;
+	ApplySkylightToTraceResult(ConeDirection, LUMEN_DEFAULT_SKYLIGHT_PREFILTER_CUBEMAP_RESOLUTION, TraceResult);
 }
 
 

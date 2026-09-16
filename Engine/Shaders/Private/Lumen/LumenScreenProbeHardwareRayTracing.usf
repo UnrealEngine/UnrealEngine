@@ -212,7 +212,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 			float3 HitWorldVelocity = HitTranslatedWorldPosition - CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(HitTranslatedWorldPosition, Result.SceneInstanceIndex);
 			bMoving = IsTraceMoving(TranslatedWorldPosition, SceneDepth, ScreenProbeAtlasCoord, HitTranslatedWorldPosition, HitWorldVelocity);
 
-			Result.Radiance += GetSkylightLeaking(Ray.Direction, Result.TraceHitDistance);
+			Result.Radiance += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(GetSkylightLeaking(Ray.Direction, Result.TraceHitDistance), Ray.Origin);
 			Result.Radiance *= View.PreExposure;
 
 			if (SampleHeightFogOnGI > 0)

@@ -643,7 +643,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 
 		#define DEBUG_VISUALIZE_SKYLIGHT_LEAKING 0
 		#if DEBUG_VISUALIZE_SKYLIGHT_LEAKING
-		TraceResult.Lighting += GetSkylightLeaking(Ray.Direction, TraceResult.OpaqueHitDistance);
+		TraceResult.Lighting += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(GetSkylightLeaking(Ray.Direction, TraceResult.OpaqueHitDistance), Ray.Origin);
 		#endif
 
 		TraceResult.Lighting *= View.PreExposure;
