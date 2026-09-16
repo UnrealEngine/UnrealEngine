@@ -96,7 +96,8 @@ public:
 							FNessBindingCapture();
 							~FNessBindingCapture();
 
-	void					SchemaBindPendingDataDefinedTypes();
+	void					SchemaBindPendingDataDefinedTypes(bool bBindDefaults);
+	void					DispatchDefaultBinds();
 	void					OnTypeRegistered(const UField* Field);
 	void					OnTypeUnregistered(const UField* Field);
 
@@ -104,7 +105,6 @@ private:
 	void					OnNewEnums(TConstArrayView<const UEnum*> NewEnums);
 	void					OnNewStructs(TConstArrayView<const UStruct*> NewStruct);
 	void					OnNewCompiledInTypes();
-	void					DispatchDefaultBinds();
 	
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
@@ -152,7 +152,7 @@ void FNessBindingCapture::OnTypeUnregistered(const UField* Field)
 	PendingDataDefinedTypes.Remove(Field);
 }
 
-void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
+void FNessBindingCapture::SchemaBindPendingDataDefinedTypes(bool bBindDefaults)
 {
 	// todo: thread-safety
 	check(IsInGameThread());
@@ -193,7 +193,11 @@ void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
 
 	OnNewEnums(NewEnums);
 	OnNewStructs(NewStructs);
-	DispatchDefaultBinds();
+
+	if (bBindDefaults)
+	{
+		DispatchDefaultBinds();
+	}
 }
 
 void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
@@ -483,11 +487,19 @@ struct FNessBindingScope
 static TUniquePtr<FNessBindingScope> BindingScopePtr = nullptr;
 static TUniquePtr<DbgVis::FIdScope> DebugIdScopePtr = nullptr;
 
-void SchemaBindPendingDataDefinedTypes()
+void DispatchDefaultBinds()
 {
 	if (BindingScopePtr)
 	{
-		BindingScopePtr->SchemaBindPendingDataDefinedTypes();
+		BindingScopePtr->DispatchDefaultBinds();
+	}
+}
+
+void SchemaBindPendingDataDefinedTypes(bool bBindDefaults)
+{
+	if (BindingScopePtr)
+	{
+		BindingScopePtr->SchemaBindPendingDataDefinedTypes(bBindDefaults);
 	}
 }
 

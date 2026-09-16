@@ -1275,8 +1275,6 @@ struct FUserDefinedStructDefaultInstanceBinding : ICustomBinding
 			}
 		}
 #endif
-		const FBindId BindId = GUE.Names.IndexBindId(IndexType(UserDefinedStruct));
-		BindStructDefaults(BindId, UserDefinedStruct);
 	}
 
 	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override

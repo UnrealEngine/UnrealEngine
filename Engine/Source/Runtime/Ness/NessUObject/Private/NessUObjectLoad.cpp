@@ -430,15 +430,7 @@ void FBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
 {
 	LoadObject(Enum, GetStructView(ObjectIndex));
 
-	FEnumId EnumId = GUE.Names.IndexEnum(IndexType(Enum));
-	bool bRedeclaring = !!GUE.Enums.Find(EnumId);
-	if(bRedeclaring)
-	{
-		DropEnum(EnumId, Enum);
-	}
-	DeclareEnum(EnumId, Enum);
-
-	UE_LOGFMT(LogNessUObject, Verbose, "{Action} dynamic enum {EnumId}", bRedeclaring ? "Re-declaring" : "Declaring", GUE.Debug.Print(EnumId));
+	SchemaBindPendingDataDefinedTypes();
 }
 
 void FBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
@@ -448,18 +440,13 @@ void FBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 	// Explicitly call Link for all types immediately after loading all named and type-declared meta properties
 	Struct->Link(*Struct->GetLinker(), true);
 
-	FBindId BindId = GUE.Names.IndexBindId(IndexType(Struct));
-	bool bRebind = !!GUE.Schemas.FindStruct(BindId);
-	if (bRebind)
-	{
-		DropStruct(BindId, Struct);
-	}
-	BindStructSchema(BindId, Struct);
+	// UserDefinedStruct needs to load its default before we can bind it
+	SchemaBindPendingDataDefinedTypes(/*bBindDefaults*/false);
+
 	BindStructDefaultInstance(Struct);
-
-	UE_LOGFMT(LogNessUObject, Verbose, " {Action} loaded dynamic struct {BindId}", bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(BindId));
-
 	LoadDefaultInstance(Struct, ObjectIndex);
+
+	DispatchDefaultBinds();
 }
 
 void FBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
