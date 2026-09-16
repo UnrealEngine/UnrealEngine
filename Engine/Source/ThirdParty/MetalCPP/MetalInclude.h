@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
 #include <QuartzCore/QuartzCore.hpp>
@@ -70,20 +72,40 @@ namespace NS
     }
 }
 
+// Runtime support for @autoreleasepool, specified in the clang ARC ABI and exported by
+// libobjc (see libobjc.tbd in the SDK). Apple does not ship objc-internal.h, so declare them.
+extern "C" void* objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void* Handle);
+
 class FMTLScopedAutoreleasePool
 {
 public:
     FMTLScopedAutoreleasePool()
     {
-        AutoreleasePool = NS::AutoreleasePool::alloc()->init();
+        if (Depth++ == 0)
+        {
+            PoolHandle = objc_autoreleasePoolPush();
+        }
     }
-    
+
     ~FMTLScopedAutoreleasePool()
     {
-        AutoreleasePool->release();
+        if (--Depth == 0)
+        {
+            objc_autoreleasePoolPop(PoolHandle);
+        }
     }
+
+    FMTLScopedAutoreleasePool(const FMTLScopedAutoreleasePool&) = delete;
+    FMTLScopedAutoreleasePool& operator=(const FMTLScopedAutoreleasePool&) = delete;
+    FMTLScopedAutoreleasePool(FMTLScopedAutoreleasePool&&) = delete;
+    FMTLScopedAutoreleasePool& operator=(FMTLScopedAutoreleasePool&&) = delete;
+
 private:
-    NS::AutoreleasePool* AutoreleasePool = nullptr;
+    void* PoolHandle = nullptr;
+    static thread_local int32_t Depth;
 };
+
+inline thread_local int32_t FMTLScopedAutoreleasePool::Depth = 0;
 
 #define MTL_SCOPED_AUTORELEASE_POOL const FMTLScopedAutoreleasePool MTLAutoreleaseScope;
