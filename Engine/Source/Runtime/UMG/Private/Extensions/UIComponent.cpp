@@ -43,6 +43,13 @@ void UUIComponent::GraphRenamed(UEdGraph* Graph, const FName& OldName, const FNa
 	OnGraphRenamed(Graph, OldName, NewName);
 }
 
+#if WITH_EDITOR
+void UUIComponent::OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs)
+{
+
+}
+#endif // WITH_EDITOR
+
 TWeakObjectPtr<UWidget> UUIComponent::GetOwner() const
 {
 	return Owner;

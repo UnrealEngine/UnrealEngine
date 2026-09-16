@@ -48,8 +48,7 @@ public:
 
 #if WITH_EDITOR
 	UMG_API virtual bool CanEditChange(const FProperty* InProperty) const override;
-	// TODO vinz: Implement OnDesignerChanged to work for Components. This currently is just a virtual function for UWidgets.
-	//UMG_API virtual void OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs) override;
+	UMG_API virtual void OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs) override;
 
 // UObject interface
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -58,10 +57,9 @@ public:
 	
 	virtual TSharedRef<SWidget> RebuildWidgetWithContent(const TSharedRef<SWidget> OwnerContent) override;
 
-// TODO vinz: Implement OnDesignerChanged to work for Components. This currently is just a virtual function for UWidgets.
-//#if WITH_EDITOR
-//	TOptional<FVector2D> DesignerSize;
-//#endif
+#if WITH_EDITOR
+	TOptional<FVector2D> DesignerSize;
+#endif // WITH_EDITOR
 
 private:
 

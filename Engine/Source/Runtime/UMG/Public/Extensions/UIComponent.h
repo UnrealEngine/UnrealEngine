@@ -16,6 +16,7 @@
 class UEdGraph;
 class UWidget;
 class SWidget;
+struct FDesignerChangedEventArgs;
 
 /** 
  * This is the base class to for UI Components that can be added to any UMG Widgets
@@ -80,6 +81,13 @@ public:
 	//~ End INotifyFieldValueChanged Interface
 
 #if WITH_EDITOR
+	/**
+	 * Called when the owner widget changes in the designer.
+	 * Override to update the component in response to designer changes.
+	 * @param EventArgs The designer change event arguments.
+	 */
+	UMG_API virtual void OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs);
+
 	/**
 	 * Called during asset validation to validate this component in the context of its owner widget.
 	 * Override to perform owner-aware validation. Calls IsDataValid by default.

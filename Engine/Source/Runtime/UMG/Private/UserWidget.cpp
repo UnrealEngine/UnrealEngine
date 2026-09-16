@@ -1789,6 +1789,14 @@ void UUserWidget::OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs)
 			Widget->OnDesignerChanged(EventArgs);
 		});
 	}
+
+	TArray<UUserWidgetExtension*, TInlineAllocator<32>> LocalExtensions;
+	LocalExtensions.Append(Extensions);
+	for (UUserWidgetExtension* Extension : LocalExtensions)
+	{
+		check(Extension);
+		Extension->OnDesignerChanged(EventArgs);
+	}
 }
 
 void UUserWidget::ValidateBlueprint(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const

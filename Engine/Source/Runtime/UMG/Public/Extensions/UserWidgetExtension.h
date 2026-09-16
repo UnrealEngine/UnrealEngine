@@ -11,6 +11,7 @@
 
 
 class UUserWidget;
+struct FDesignerChangedEventArgs;
 
 /**
  * UserWidgetExtension is the base class for components that define reusable behavior that can be added to different types of Widgets.
@@ -25,7 +26,7 @@ public:
 #ifdef WITH_EDITOR
 	/** Initialize function called only in Editor */
 	virtual void InitializeInEditor() { }
-#endif
+#endif // WITH_EDITOR
 
 	/** Extend the UUserWidget::Initialize function */
 	virtual void Initialize()
@@ -52,6 +53,13 @@ public:
 	{
 		return false;
 	}
+
+#if WITH_EDITOR
+	/** Extend the UUserWidget::OnDesignerChanged function. */
+	virtual void OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs)
+	{
+	}
+#endif // WITH_EDITOR
 
 	/**
 	 * Extend the UUserWidget::Tick function.

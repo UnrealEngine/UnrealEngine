@@ -51,6 +51,23 @@ void UUIComponentUserWidgetExtension::Construct()
 	}
 }
 
+#if WITH_EDITOR
+void UUIComponentUserWidgetExtension::OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs)
+{
+	if (ComponentContainer)
+	{
+		ComponentContainer->ForEachComponent([&EventArgs](UUIComponent* Component)
+			{
+				if (ensure(Component))
+				{
+					Component->OnDesignerChanged(EventArgs);
+				}
+			}
+		);
+	}
+}
+#endif // WITH_EDITOR
+
 void UUIComponentUserWidgetExtension::Destruct()
 {	
 	Super::Destruct();

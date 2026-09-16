@@ -28,6 +28,10 @@ public:
 	UE_API virtual void Construct() override;
 	UE_API virtual void Destruct() override;
 
+#if WITH_EDITOR
+	UE_API virtual void OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs) override;
+#endif // WITH_EDITOR
+
 	UE_API TArray<UUIComponent*> GetComponentsFor(UWidget* Target) const;
 	UE_API UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
 

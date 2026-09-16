@@ -119,23 +119,22 @@ bool UScaleBoxComponent::CanEditChange(const FProperty* InProperty) const
 	return bIsEditable;
 }
 
-// TODO vinz: Implement OnDesignerChanged to work for Components. This currently is just a virtual function for UWidgets. Note: this function was adapted from the UScaleBox code.
-//void UScaleBoxComponent::OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs)
-//{
-//	if (EventArgs.bScreenPreview)
-//	{
-//		DesignerSize = EventArgs.Size;
-//	}
-//	else
-//	{
-//		DesignerSize = FVector2D(0, 0);
-//	}
-//
-//	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
-//	{
-//		ScaleBox->SetOverrideScreenInformation(DesignerSize);
-//	}
-//}
+void UScaleBoxComponent::OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs)
+{
+	if (EventArgs.bScreenPreview)
+	{
+		DesignerSize = EventArgs.Size;
+	}
+	else
+	{
+		DesignerSize = FVector2D(0, 0);
+	}
+
+	if (const TSharedPtr<SScaleBox> ScaleBox = MyScaleBox.Pin())
+	{
+		ScaleBox->SetOverrideScreenInformation(DesignerSize);
+	}
+}
 
 void UScaleBoxComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -158,15 +157,15 @@ void UScaleBoxComponent::SynchronizeProperties(TSharedRef<SScaleBox> ScaleBox)
 	// Set child slot properties
 	ScaleBox->SetHAlign(HorizontalAlignment);
 	ScaleBox->SetVAlign(VerticalAlignment);
+
+#if WITH_EDITOR
+	ScaleBox->SetOverrideScreenInformation(DesignerSize);
+#endif //WITH_EDITOR
 }
 
 TSharedRef<SWidget> UScaleBoxComponent::RebuildWidgetWithContent(TSharedRef<SWidget> OwnerContent)
 {
 	TSharedRef<SScaleBox> ScaleBox = SNew(SScaleBox)
-// TODO vinz: Implement OnDesignerChanged to work for Components. This currently is just a virtual function for UWidgets. Also, this probably should be a part of SynchronizeProperties.
-//#if WITH_EDITOR
-//		.OverrideScreenSize(DesignerSize)
-//#endif
 		[OwnerContent];
 
 	MyScaleBox = ScaleBox.ToWeakPtr();
