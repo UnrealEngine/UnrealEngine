@@ -747,7 +747,7 @@ export async function getTestPhasesV2(testIds?: string[], testKeys?: string[]): 
     });
 }
 
-export async function getTestSessionsV2(streamIds: string[], testIds?: string[], metaIds?: string[], minCreateTime?: string, maxCreateTime?: string, minChange?: string, maxChange?: string): Promise<GetTestSessionResponse[]> {
+export async function getTestSessionsV2(streamIds: string[], testIds?: string[], metaIds?: string[], minCreateTime?: string, maxCreateTime?: string, minChange?: string, maxChange?: string, maxSessionsPerTest?: number): Promise<GetTestSessionResponse[]> {
     const query: any = {};
     if (minCreateTime) {
         query.minCreateTime = minCreateTime;
@@ -760,6 +760,9 @@ export async function getTestSessionsV2(streamIds: string[], testIds?: string[],
     }
     if (maxChange) {
         query.maxChange = maxChange;
+    }
+    if (maxSessionsPerTest) {
+        query.maxTestSessionsPerTest = maxSessionsPerTest;
     }
     const request: GetTestSessionsRequest = { streamIds: streamIds };
     if (testIds) {

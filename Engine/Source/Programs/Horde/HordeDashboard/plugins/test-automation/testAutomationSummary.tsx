@@ -61,15 +61,20 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
 
     handler.subscribeToSubQueryLoading();
 
+    // this view is always scoped to one test, fetch just its history rather than the whole stream
+    useEffect(() => {
+        handler.queryTestSessions(test, streams.current, true).catch((reason) => console.error(reason));
+    }, [test, streams.current]);
+
     const onClickStream = useCallback((targetStream: string) => {
         setStreams(prev => ({...prev, toCompare: undefined}));
-        handler.query(targetStream, true)
+        handler.queryTestSessions(test, targetStream, true)
             .catch((reason) => console.error(reason))
             .finally(() => {
                 setStreams(prev => ({...prev, toCompare: targetStream}));
                 userStorage.setItem(StoreKey.HistoryToCompare, targetStream);
             });
-    }, []);
+    }, [test]);
 
     const availableStreams = handler.availableStreams.filter((s) => s !== streams.current);
 

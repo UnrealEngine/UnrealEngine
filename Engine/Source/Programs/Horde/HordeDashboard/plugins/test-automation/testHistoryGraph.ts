@@ -62,9 +62,19 @@ export class TestHistoryGraph {
         });
     }
 
+    // total session count across all metas, used to detect data arriving after the first render
+    // (e.g. a capped fetch backfilled with the full history) since status/session objects are
+    // mutated in place rather than replaced
+    private computeSessionCount(): number {
+        return this.status.sessions.values().reduce((sum, s) => sum + s.history.length, 0);
+    }
+
     render(container: HTMLDivElement, forceRender?: boolean, selectedMetaKeys?: string[]) {
 
-        if (this.hasRendered && !forceRender) {
+        const sessionCount = this.computeSessionCount();
+        const dataChanged = sessionCount !== this.renderedSessionCount;
+
+        if (this.hasRendered && !forceRender && !dataChanged) {
             return;
         }
 
@@ -74,6 +84,7 @@ export class TestHistoryGraph {
         this.cleanupCallback();
 
         this.hasRendered = true;
+        this.renderedSessionCount = sessionCount;
 
         this.initData(selectedMetaKeys);
 
@@ -412,6 +423,7 @@ export class TestHistoryGraph {
     margin: Margin;
 
     hasRendered = false;
+    renderedSessionCount = -1;
 
     status: TestMetaStatus;
     metaRefs: MetadataRef[] = [];

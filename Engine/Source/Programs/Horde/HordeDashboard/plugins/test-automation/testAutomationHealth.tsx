@@ -667,6 +667,12 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
         setDeepLinkState(prev => ({...prev, directMessage: {}}));
     }, [test.user,test.owner, test.customers]);
 
+    // this view is always scoped to one test, backfill its full history for the current stream
+    // in case query()'s capped whole-stream pass truncated it
+    useEffect(() => {
+        handler.queryTestSessions(test.nameRef, streams.current, true).catch((reason) => console.error(reason));
+    }, [test, streams.current]);
+
     handler.subscribeToAuditsLoading();
     handler.subscribeToRecipesLoading();
     test.subscribeUpdate();
@@ -686,7 +692,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 
     const onClickStream = useCallback((targetStream: string) => {
         setStreams(prev => ({...prev, toCompare: undefined}));
-        handler.query(targetStream, true)
+        handler.queryTestSessions(test.nameRef, targetStream, true)
             .catch((reason) => console.error(reason))
             .finally(() => {
                 setTestHealthToCompare(getTestHealthItems(handler, targetStream, test.nameRef).at(0));
@@ -1176,6 +1182,7 @@ const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defa
 export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = observer(({ handler }) => {
     const [healthDetailsState, setHealthDetailsState] = useState<{test?: TestHealthItem}>({});
     const [healthListState, setHealthListState] = useState<TestHealthListState>({items: [], columns: []});
+    const [listQueryLoading, setListQueryLoading] = useState(false);
 
     const stateRef = useRef(healthListState);
     stateRef.current = healthListState;
@@ -1216,18 +1223,24 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
 
     // initiate data on filtering change
     useEffect(() => {
+        setListQueryLoading(true);
+        handler.query(handler.stream, true).then(() => {
 
-        initHealthListData();
+            initHealthListData();
 
-        // load audit async
-        handler.queryAudits(stateRef.current.items.map(i => i.nameRef))
-                .then(() => usersInfoCache.fetchUsersInfo(stateRef.current.items.map(i => i.owner).filter(i => !!i) as string[]))
-                .then((fetchedUsers) => fetchedUsers.length > 0 && setHealthListState((prev) => ({...prev, items: prev.items.slice()})));
+            // load audit async
+            handler.queryAudits(stateRef.current.items.map(i => i.nameRef))
+                    .then(() => usersInfoCache.fetchUsersInfo(stateRef.current.items.map(i => i.owner).filter(i => !!i) as string[]))
+                    .then((fetchedUsers) => fetchedUsers.length > 0 && setHealthListState((prev) => ({...prev, items: prev.items.slice()})));
 
-        // fetch known test issues for the filtered tests, post aggregation
-        if (stateRef.current.items.length) {
-            testIssueHandler.query(stateRef.current.items.filter(i => i.errorFingerprints.size > 0).map(i => i.nameRef));
-        }
+            // fetch known test issues for the filtered tests, post aggregation
+            const itemsWithFingerprints = stateRef.current.items.filter(i => i.errorFingerprints.size > 0);
+            if (itemsWithFingerprints.length) {
+                testIssueHandler.query(itemsWithFingerprints.map(i => i.nameRef));
+            }
+        })
+        .catch((reason) => console.error(reason))
+        .finally(() => setListQueryLoading(false));
 
     }, [handler.filterUpdated]);
 
@@ -1238,12 +1251,12 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
         }
     }, [testIssueHandler.indexUpdated]);
 
-    // find health item if not loaded already
+    // find health item if not loaded already.
     const testId = handler.getSearchParam('health') as string | undefined;
     useEffect(() => {
         const testHealth = !!testId ? stateRef.current.items.find(i => i.nameRef.id === testId) : undefined;
         setHealthDetailsState({test: testHealth});
-    }, [handler.searchUpdated, testId]);
+    }, [handler.searchUpdated, testId, healthListState.items]);
 
     return  <Stack grow style={{position: "relative"}}>
                 {!!healthDetailsState.test &&
@@ -1254,7 +1267,7 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
                         onUpdateItem={(item: TestHealthItem) => { forceListRefresh(); }}
                     />
                 }
-                { !handler.queryAuditsLoading &&
+                { !handler.queryAuditsLoading && !listQueryLoading &&
                     <ScrollablePane>
                         <DetailsList
                             items={healthListState.items}
@@ -1268,12 +1281,12 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
                         />
                     </ScrollablePane>
                 }
-                { !handler.queryAuditsLoading && 
+                { !handler.queryAuditsLoading && !listQueryLoading &&
                     <Stack horizontalAlign='end' style={{ position: "absolute", right: 24, top: 8, zIndex: 1000 }} tokens={{childrenGap: 8}}>
                         <ToolsMenu items={healthListState.items} />
                     </Stack>
                 }
-                { handler.queryAuditsLoading &&
+                { (handler.queryAuditsLoading || listQueryLoading) &&
                     <Stack horizontalAlign='center' style={{ width: "100%", position: "absolute", top: 24 }} tokens={{childrenGap: 8}}>
                         <Text style={{ fontSize: 24 }}>Loading Data</Text>
                         <Spinner size={SpinnerSize.large} />

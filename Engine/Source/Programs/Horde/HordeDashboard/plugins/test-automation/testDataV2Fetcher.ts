@@ -256,7 +256,7 @@ export class TestDataV2 implements TestVersionFetcher {
    
     }
 
-    async fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void, testsToFetch?: TestNameRef[]) {
+    async fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void, testsToFetch?: TestNameRef[], maxSessionsPerTest?: number) {
 
         const streamId = streamRef.id;
         const requested = !testsToFetch? undefined : new Set(testsToFetch);
@@ -268,7 +268,7 @@ export class TestDataV2 implements TestVersionFetcher {
         const maxQueryDate = new Date();
 
         if (tests.size) {
-            const responses = await getTestSessionsV2([streamId], Array.from(tests.keys()),  Array.from(meta.keys()), minQueryDate.toISOString(), maxQueryDate.toISOString());
+            const responses = await getTestSessionsV2([streamId], Array.from(tests.keys()),  Array.from(meta.keys()), minQueryDate.toISOString(), maxQueryDate.toISOString(), undefined, undefined, maxSessionsPerTest);
             responses.forEach((session) => {
                 if (session.streamId !== streamId) {
                     return;

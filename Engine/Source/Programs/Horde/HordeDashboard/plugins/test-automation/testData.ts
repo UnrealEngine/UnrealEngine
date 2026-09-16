@@ -11,6 +11,8 @@ import { IPhaseFilter } from './testAutomationCommon';
 import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from './testIssue';
 
 export const defaultQueryWeeks = 2;
+// volume safety net for the Test Health list's whole-stream fetch, not a statistical sample size
+export const defaultMaxTestSessionsPerTest = 1000;
 const filterRefreshMS = 200;
 export const consecutivePassesThreshold = 4;
 
@@ -33,8 +35,8 @@ export interface TestVersionFetcher {
     /// fetch stream information and populate stream map
     fetchStreamsInfo(streamMap: Map<string, TestStreamRef>): Promise<void>;
 
-    /// fetch test sessions and populate test status session, optionally restricted to the given tests
-    fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void, tests?: TestNameRef[]): Promise<void>;
+    /// fetch test sessions and populate test status session, optionally restricted to the given tests and capped per (test, metadata) pair
+    fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void, tests?: TestNameRef[], maxSessionsPerTest?: number): Promise<void>;
 
     /// fetch test data and run the test session details
     fetchTestData(testDataId: TestDataId): Promise<TestSessionDetails | undefined>;
@@ -892,18 +894,19 @@ export class TestStatus {
         this.tests.get(testNameRef)!.addSession(metaRef, session);
     }
 
-    // reset one test or all of them, and hand back the undo for a pass that fails
-    takeSessions(test?: TestNameRef): () => void {
+    // reset the given tests, or all of them when omitted, and hand back the undo for a pass that fails
+    takeSessions(tests?: TestNameRef[]): () => void {
+        const filter = tests? new Set(tests) : undefined;
         const undo: (() => void)[] = [];
         const previous = new Set<TestNameRef>();
         this.tests.forEach((metaStatus, testRef) => {
-            if (!!test && testRef !== test) return;
+            if (filter && !filter.has(testRef)) return;
             previous.add(testRef);
             undo.push(metaStatus.takeSessions());
         });
         return () => {
             // drop the tests the failed pass introduced, staying within the scope it was given
-            this.tests.keys().filter(t => !previous.has(t) && (!test || t === test)).toArray().forEach(t => this.tests.delete(t));
+            this.tests.keys().filter(t => !previous.has(t) && (!filter || filter.has(t))).toArray().forEach(t => this.tests.delete(t));
             undo.forEach(restore => restore());
         };
     }
@@ -1743,13 +1746,13 @@ export class TestDataHandler {
     }
 
     // false when any version failed, the caller must not treat the pass as complete
-    private async fetchSessions(testStreamRef: TestStreamRef, testStatus: TestStatus, tests?: TestNameRef[]) {
+    private async fetchSessions(testStreamRef: TestStreamRef, testStatus: TestStatus, tests?: TestNameRef[], maxSessionsPerTest?: number) {
         const queryWeeks = this.sessionQueryWeeks;
         let fetched = true;
         for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
             console.debug(`Fetching from version ${fetcherVersion.version} test sessions${!tests? "" : ` of ${tests.map(t => t.name).join(', ')}`}`);
             try {
-                await fetcherVersion.fetchTestSessions(testStreamRef, testStatus, queryWeeks, this.aggregateCommitDates, tests);
+                await fetcherVersion.fetchTestSessions(testStreamRef, testStatus, queryWeeks, this.aggregateCommitDates, tests, maxSessionsPerTest);
             } catch (reason) {
                 /** ignore failed attempt to try with next version */
                 console.debug(`Failed to fetch sessions from version ${fetcherVersion.version}: ${reason}`);
@@ -1769,29 +1772,49 @@ export class TestDataHandler {
                 return;
             }
 
-            isSubQuery? this.setSubQueryLoading(true): this.setQueryLoading(true);
-
             const testStreamRef: TestStreamRef = this.testStreams.get(streamId)!;
             let testStatus = this.testStatus.get(streamId);
             if (!testStatus) {
                 testStatus = new TestStatus();
                 this.testStatus.set(streamId, testStatus);
             }
-            // clear partial history so this pass does not duplicate it, instances are kept
-            const restoreSessions = testStatus.takeSessions();
-            const partialKeys = this.partialTestSessions.keys().filter(key => key.startsWith(`${streamId}/`)).toArray();
+
+            // a test already marked complete (full, uncapped history from a prior per-test
+            // fetch) must be left untouched by this capped pass — resetting and refetching it
+            // here would truncate data we already have in full.
+            const coveredTests = new Set(testStreamRef.tests.filter(t => this.partialTestSessions.has(`${streamId}/${t.id}`)));
+            const testsToFetch = coveredTests.size? testStreamRef.tests.filter(t => !coveredTests.has(t)) : undefined;
+
+            if (testsToFetch?.length === 0) {
+                // every test already has complete data, nothing lacking to fetch for this stream
+                this.fullyQueriedStreams.add(streamId);
+                isSubQuery? this.setSubQueryLoading(false): this.setQueryLoading(false);
+                return;
+            }
+
+            isSubQuery? this.setSubQueryLoading(true): this.setQueryLoading(true);
+
+            // clear history for the tests this pass is about to (re)fetch, instances are kept
+            const restoreSessions = testStatus.takeSessions(testsToFetch);
 
             this.fullyQueriedStreams.add(streamId);
-            partialKeys.forEach(key => this.partialTestSessions.delete(key));
 
-            if (!await this.fetchSessions(testStreamRef, testStatus)) {
+            if (!await this.fetchSessions(testStreamRef, testStatus, testsToFetch, defaultMaxTestSessionsPerTest)) {
                 // an incomplete pass must not empty the view, leave the stream uncached so the next one retries
                 restoreSessions();
                 this.fullyQueriedStreams.delete(streamId);
-                partialKeys.forEach(key => this.partialTestSessions.add(key));
             } else {
                 /// sort session history by commit order descending
                 testStatus.sortSessions();
+                // this pass is capped, so fullyQueriedStreams no longer guarantees every test's
+                // history is complete. Only mark a test as covered (skippable by
+                // queryTestSessions) if none of its metas actually hit the cap.
+                (testsToFetch ?? testStreamRef.tests).forEach(test => {
+                    const capped = testStatus.tests.get(test)?.sessions.values().some(status => status.history.length >= defaultMaxTestSessionsPerTest);
+                    if (!capped) {
+                        this.partialTestSessions.add(`${streamId}/${test.id}`);
+                    }
+                });
             }
 
             if (this.loaded) {
@@ -1815,9 +1838,10 @@ export class TestDataHandler {
 
         const fetching = this.withSessionQueries(async () => {
             const testStreamRef = this.testStreams.get(streamId);
-            // already in, or an unknown test that would match nothing
+            // already covered (query() only marks a test here if it wasn't capped), or an
+            // unknown test that would match nothing. fullyQueriedStreams alone is not enough
+            // since query() is capped.
             if (!testStreamRef
-                || this.fullyQueriedStreams.has(streamId)
                 || this.partialTestSessions.has(partialKey)
                 || !testStreamRef.tests.some(t => t === test)) {
                 return;
@@ -1832,7 +1856,7 @@ export class TestDataHandler {
                 }
 
                 // a previous failed pass may have left some of it in, so this cannot just append
-                const restoreSessions = testStatus.takeSessions(test);
+                const restoreSessions = testStatus.takeSessions([test]);
 
                 if (!await this.fetchSessions(testStreamRef, testStatus, [test])) {
                     // leave the test uncached so the next caller retries
@@ -1867,7 +1891,8 @@ export class TestDataHandler {
             // no loading flag, the caller owns the refresh state for its own view
             const sessionsCounts = new Map(metaStatus.sessions.entries().map(([meta, status]) => [meta, status.history.length]));
 
-            await this.fetchSessions(testStreamRef, testStatus, [test]);
+            // polling for whether the test ran again, only the latest per meta is needed
+            await this.fetchSessions(testStreamRef, testStatus, [test], 1);
 
             const updatedMeta = metaStatus.sessions.entries()
                 .filter(([meta, status]) => status.history.length !== (sessionsCounts.get(meta) ?? 0))
@@ -1971,9 +1996,10 @@ export class TestDataHandler {
             }
         }
 
+        // Try resolving from already-cached data first
+        associatePhaseSessions();
         // Check if all phases already have sessions
-        if (testStatus && phases.every(phase => testStatus!.hasPhaseSession(phase.key, phase.testMetadata))) {
-            associatePhaseSessions();
+        if (testStatus && phases.every(phase => !!phase.session)) {
             isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
             return;
         }
