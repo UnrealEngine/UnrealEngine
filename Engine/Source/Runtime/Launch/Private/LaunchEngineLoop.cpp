@@ -6286,6 +6286,7 @@ void FEngineLoop::Tick()
 
 		{
 			SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnEndFrame", CoreDelegatesColor);
+			CSV_SCOPED_TIMING_STAT_EXCLUSIVE(OnEndFrame);
 			FCoreDelegates::OnEndFrame.Broadcast();
 		}
 
