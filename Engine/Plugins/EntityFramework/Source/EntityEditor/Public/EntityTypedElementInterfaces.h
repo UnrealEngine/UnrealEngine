@@ -140,6 +140,7 @@ public:
 	ENTITYEDITOR_API virtual bool FindSuitableTransformAtPoint(const FTypedElementHandle& InElementHandle, const FTransform& InPotentialTransform, FTransform& OutSuitableTransform) override;
 	ENTITYEDITOR_API virtual bool FindSuitableTransformAlongPath(const FTypedElementHandle& InElementHandle, const FVector& InPathStart, const FVector& InPathEnd, const FCollisionShape& InTestShape, TArrayView<const FTypedElementHandle> InElementsToIgnore, FTransform& OutSuitableTransform) override;
 	ENTITYEDITOR_API virtual bool AddIgnoredElementToCollisionQueryParams(const FTypedElementHandle& InElementHandle, FCollisionQueryParams& InOutParams, bool bAlsoIgnoreSubElements = true) override;
+	ENTITYEDITOR_API virtual bool GetPrimitiveIdsToIgnore(const FTypedElementHandle& InElementHandle, TSet<FPrimitiveComponentId>& OutPrimitiveIds, bool bAlsoIgnoreSubElements = true) override;
 	ENTITYEDITOR_API virtual TArray<FTypedElementHandle> GetSelectionElementsFromSelectionFunction(const FTypedElementHandle& InElementHandle, const FWorldSelectionElementArgs& SelectionArgs, const TFunction<bool(const FTypedElementHandle&, const FWorldSelectionElementArgs&)>& SelectionFunction) override;
 	
 	ENTITYEDITOR_API virtual bool GetPivotOffset(const FTypedElementHandle& InElementHandle, FVector& OutPivotOffset) override;
@@ -273,6 +274,8 @@ class UEntityProxyActorWorldInterface : public UActorElementEditorWorldInterface
 public:
 	ENTITYEDITOR_API virtual bool AddIgnoredElementToCollisionQueryParams(const FTypedElementHandle& InElementHandle,
 		FCollisionQueryParams& InOutParams, bool bAlsoIgnoreSubElements = true) override;
+	ENTITYEDITOR_API virtual bool GetPrimitiveIdsToIgnore(const FTypedElementHandle& InElementHandle,
+		TSet<FPrimitiveComponentId>& OutPrimitiveIds, bool bAlsoIgnoreSubElements = true) override;
 
 	//~ See comment in cpp file
 	ENTITYEDITOR_API virtual TArray<FTypedElementHandle> GetSelectionElementsFromSelectionFunction(

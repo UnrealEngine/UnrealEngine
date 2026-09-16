@@ -683,6 +683,8 @@ void GetShowOnlyAndHiddenComponents(USceneCaptureComponent* SceneCaptureComponen
 		}
 	}
 
+	HiddenPrimitives.Append(SceneCaptureComponent->GetAdditionalHiddenPrimitiveIds());
+
 	if (SceneCaptureComponent->PrimitiveRenderMode == ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList)
 	{
 		ShowOnlyPrimitives.Emplace();

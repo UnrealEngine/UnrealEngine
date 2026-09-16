@@ -248,6 +248,39 @@ bool UActorElementWorldInterface::AddIgnoredElementToCollisionQueryParams(const 
 	return true;
 }
 
+bool UActorElementWorldInterface::GetPrimitiveIdsToIgnore(const FTypedElementHandle& InElementHandle, TSet<FPrimitiveComponentId>& OutPrimitiveIds, bool bAlsoIgnoreSubElements)
+{
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementHandle);
+	if (!Actor)
+	{
+		return false;
+	}
+
+	TArray<AActor*> ActorsToCollect{ Actor };
+
+	if (bAlsoIgnoreSubElements)
+	{
+		TArray<AActor*> ChildActors;
+		Actor->GetAllChildActors(ChildActors);
+		ActorsToCollect.Append(ChildActors);
+	}
+
+	bool bAddedAny = false;
+	for (AActor* ActorToCollect : ActorsToCollect)
+	{
+		for (UActorComponent* Component : ActorToCollect->GetComponents())
+		{
+			if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+			{
+				OutPrimitiveIds.Add(PrimitiveComponent->GetPrimitiveSceneId());
+				bAddedAny = true;
+			}
+		}
+	}
+
+	return bAddedAny;
+}
+
 bool UActorElementWorldInterface::FindSuitableTransformAlongPath_WorldSweep(const UWorld* InWorld, 
 	const FVector& InPathStart, const FVector& InPathEnd, 
 	const FCollisionShape& InTestShape, TArrayView<const FTypedElementHandle> InElementsToIgnore, 

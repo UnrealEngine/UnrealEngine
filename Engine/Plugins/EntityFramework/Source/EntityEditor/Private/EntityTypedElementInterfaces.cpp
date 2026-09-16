@@ -30,6 +30,7 @@
 #include "LevelEntity.h" // TODO: remove when not using actor proxy
 #include "MeshEntityComponent.h"
 #include "PhysicsEntityComponent.h"
+#include "PrimitiveSceneProxy.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
@@ -1142,6 +1143,50 @@ bool UEntityElementWorldInterface::AddIgnoredElementToCollisionQueryParams(const
 	return bModifiedOutput;
 }
 
+bool UEntityElementWorldInterface::GetPrimitiveIdsToIgnore(const FTypedElementHandle& InElementHandle, TSet<FPrimitiveComponentId>& OutPrimitiveIds, bool bAlsoIgnoreSubElements)
+{
+	verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementHandle);
+	if (!Entity)
+	{
+		return false;
+	}
+
+	bool bModifiedOutput = false;
+
+	if (bAlsoIgnoreSubElements)
+	{
+		UE::SceneGraphUtil::ForEachComponentInSubtreeOfType<verse::mesh_component>(Entity,
+			[&OutPrimitiveIds, &bModifiedOutput](TNotNull<verse::mesh_component*> Component)
+		{
+			if (IPrimitiveComponent* PrimitiveComponentInterface = Component->GetPrimitiveComponentInterface())
+			{
+				if (FPrimitiveSceneProxy* Proxy = PrimitiveComponentInterface->GetSceneProxy())
+				{
+					OutPrimitiveIds.Add(Proxy->GetPrimitiveComponentId());
+					bModifiedOutput = true;
+				}
+			}
+			return true; // continue iterating
+		});
+	}
+	else
+	{
+		if (verse::mesh_component* MeshComponent = Entity->GetComponentByType<verse::mesh_component>())
+		{
+			if (IPrimitiveComponent* PrimitiveComponentInterface = MeshComponent->GetPrimitiveComponentInterface())
+			{
+				if (FPrimitiveSceneProxy* Proxy = PrimitiveComponentInterface->GetSceneProxy())
+				{
+					OutPrimitiveIds.Add(Proxy->GetPrimitiveComponentId());
+					bModifiedOutput = true;
+				}
+			}
+		}
+	}
+
+	return bModifiedOutput;
+}
+
 TArray<FTypedElementHandle> UEntityElementWorldInterface::GetSelectionElementsFromSelectionFunction(const FTypedElementHandle& InElementHandle, const FWorldSelectionElementArgs& SelectionArgs, const TFunction<bool(const FTypedElementHandle&, const FWorldSelectionElementArgs&)>& SelectionFunction)
 {
 	// TODO: Here we would impose filtering based on entities being hidden in the world, I think.
@@ -1629,6 +1674,28 @@ bool UEntityProxyActorWorldInterface::AddIgnoredElementToCollisionQueryParams(co
 		}
 	}
 	return Super::AddIgnoredElementToCollisionQueryParams(InElementHandle, InOutParams, bAlsoIgnoreSubElements);
+}
+
+bool UEntityProxyActorWorldInterface::GetPrimitiveIdsToIgnore(const FTypedElementHandle& InElementHandle,
+	TSet<FPrimitiveComponentId>& OutPrimitiveIds, bool bAlsoIgnoreSubElements)
+{
+	if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+	{
+		if (AEntityProxyActor* Actor = Cast<AEntityProxyActor>(ActorElementDataUtil::GetActorFromHandle(InElementHandle)))
+		{
+			if (verse::entity* Entity = Actor->GetEntity())
+			{
+				if (FTypedElementHandle EntityElement = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, true))
+				{
+					if (TTypedElement<ITypedElementWorldInterface> WorldEntityElement = Registry->GetElement<ITypedElementWorldInterface>(EntityElement))
+					{
+						return WorldEntityElement.GetPrimitiveIdsToIgnore(OutPrimitiveIds, bAlsoIgnoreSubElements);
+					}
+				}
+			}
+		}
+	}
+	return Super::GetPrimitiveIdsToIgnore(InElementHandle, OutPrimitiveIds, bAlsoIgnoreSubElements);
 }
 
 TArray<FTypedElementHandle> UEntityProxyActorWorldInterface::GetSelectionElementsFromSelectionFunction(

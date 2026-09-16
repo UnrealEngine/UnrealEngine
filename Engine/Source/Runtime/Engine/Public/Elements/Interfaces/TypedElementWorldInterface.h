@@ -9,6 +9,8 @@
 #include "CoreFwd.h"
 #include "UObject/Interface.h"
 #include "Templates/SharedPointer.h"
+#include "Containers/Set.h"
+#include "PrimitiveComponentId.h"
 
 #include "TypedElementWorldInterface.generated.h"
 
@@ -190,6 +192,20 @@ public:
 	 */
 	virtual bool AddIgnoredElementToCollisionQueryParams(const FTypedElementHandle& InElementHandle,
 		FCollisionQueryParams& InOutParams, bool bAlsoIgnoreSubElements = true)
+	{
+		return false;
+	}
+
+	/**
+	 * Attempt to collect the FPrimitiveComponentId's of any rendered primitives associated with the
+	 *  given element (and optionally any attached sub-elements, if the element is part of a hierarchy),
+	 *  so that they can be excluded from things like fallback depth buffer rendering for placement.
+	 * OutPrimitiveIds is not cleared before appending to it.
+	 *
+	 * @return true if any ids were added.
+	 */
+	virtual bool GetPrimitiveIdsToIgnore(const FTypedElementHandle& InElementHandle,
+		TSet<FPrimitiveComponentId>& OutPrimitiveIds, bool bAlsoIgnoreSubElements = true)
 	{
 		return false;
 	}
@@ -489,6 +505,7 @@ struct TTypedElement<ITypedElementWorldInterface> : public TTypedElementBase<ITy
 	UE_DEPRECATED(5.8, "The element handle is already included in TTypedElement access. Use the version of this function that does not take the FTypedElementHandle parameter.")
 	bool AddIgnoredElementToCollisionQueryParams(const FTypedElementHandle& InElementHandle, FCollisionQueryParams& InOutParams, bool bAlsoIgnoreSubElements = true) const { return AddIgnoredElementToCollisionQueryParams(InOutParams, bAlsoIgnoreSubElements); }
 	bool AddIgnoredElementToCollisionQueryParams(FCollisionQueryParams& InOutParams, bool bAlsoIgnoreSubElements = true) const { return InterfacePtr->AddIgnoredElementToCollisionQueryParams(*this, InOutParams, bAlsoIgnoreSubElements); }
+	bool GetPrimitiveIdsToIgnore(TSet<FPrimitiveComponentId>& OutPrimitiveIds, bool bAlsoIgnoreSubElements = true) const { return InterfacePtr->GetPrimitiveIdsToIgnore(*this, OutPrimitiveIds, bAlsoIgnoreSubElements); }
 	bool CanDeleteElement() const { return InterfacePtr->CanDeleteElement(*this); }
 	bool DeleteElement(UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions) const { return InterfacePtr->DeleteElement(*this, InWorld, InSelectionSet, InDeletionOptions); }
 	bool CanDuplicateElement() const { return InterfacePtr->CanDuplicateElement(*this); }

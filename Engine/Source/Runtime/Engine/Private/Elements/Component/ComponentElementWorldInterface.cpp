@@ -200,3 +200,32 @@ bool UComponentElementWorldInterface::AddIgnoredElementToCollisionQueryParams(co
 	return false;
 }
 
+bool UComponentElementWorldInterface::GetPrimitiveIdsToIgnore(const FTypedElementHandle& InElementHandle, TSet<FPrimitiveComponentId>& OutPrimitiveIds, bool bAlsoIgnoreSubElements)
+{
+	USceneComponent* SceneComponent = Cast<USceneComponent>(ComponentElementDataUtil::GetComponentFromHandle(InElementHandle));
+
+	bool bAddedAny = false;
+	if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(SceneComponent))
+	{
+		OutPrimitiveIds.Add(PrimitiveComponent->GetPrimitiveSceneId());
+		bAddedAny = true;
+	}
+
+	if (bAlsoIgnoreSubElements && SceneComponent)
+	{
+		TArray<USceneComponent*> ChildComponents;
+		SceneComponent->GetChildrenComponents(true, ChildComponents);
+
+		for (USceneComponent* Child : ChildComponents)
+		{
+			if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Child))
+			{
+				OutPrimitiveIds.Add(PrimitiveComponent->GetPrimitiveSceneId());
+				bAddedAny = true;
+			}
+		}
+	}
+
+	return bAddedAny;
+}
+

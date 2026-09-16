@@ -253,6 +253,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering|SceneCapture")
 	ENGINE_API void ClearHiddenComponents();
 
+	/** Additional primitives (in addition to HiddenComponents/HiddenActors) to exclude from this capture. */
+	UE_EXPERIMENTAL(6.0, "This API may change")
+	const TSet<FPrimitiveComponentId>& GetAdditionalHiddenPrimitiveIds() const { return AdditionalHiddenPrimitiveIds; }
+
+	/** 
+	 * Sets the additional primitive IDs to exclude from this capture, in addition to HiddenComponents/HiddenActors. 
+	 * If using the capture component across multiple frames, note that the IDs may need updating in case of recreated
+	 * scene proxies.
+	 */
+	UE_EXPERIMENTAL(6.0, "This API may change")
+	void SetAdditionalHiddenPrimitiveIds(TSet<FPrimitiveComponentId> InPrimitiveIds) { AdditionalHiddenPrimitiveIds = MoveTemp(InPrimitiveIds); }
+
 	/** Changes the value of TranslucentSortPriority. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|SceneCapture")
 	ENGINE_API void SetCaptureSortPriority(int32 NewCaptureSortPriority);
@@ -331,5 +343,8 @@ public:
 	/** Thread safe storage for memory statistics for a scene capture */
 	TRefCountPtr<FSceneCaptureMemorySize> CaptureMemorySize;
 #endif
+
+private:
+	TSet<FPrimitiveComponentId> AdditionalHiddenPrimitiveIds;
 };
 
