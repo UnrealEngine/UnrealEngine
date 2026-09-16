@@ -197,6 +197,9 @@ static float GetMinSubmitAsyncEarlyOutTime()
 	return FMath::Max(0.0f, CVarVTAsyncPageRequestTaskEarlyOut.GetValueOnRenderThread()) * 0.001f;
 }
 
+/** Defined by the adaptive virtual texture implementation. Replaces its per frame allocation budget when greater than zero. */
+extern int32 GAdaptiveVirtualTextureMaxAllocationsOverride;
+
 FVirtualTextureUpdateSettings::FVirtualTextureUpdateSettings()
 {
 	bEnableFeedback = CVarVTEnableFeedback.GetValueOnRenderThread() != 0;
@@ -2850,6 +2853,9 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 	// Update Adaptive VTs. This can trigger allocation/destruction of VTs and must happen before the flush below.
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ProcessRequests_UpdateAdaptiveAllocations);
+
+		// Updates that run without throttling need every requested adaptive virtual texture allocated now rather than one per frame.
+		GAdaptiveVirtualTextureMaxAllocationsOverride = Settings.bSyncProduceAllTiles ? MAX_int32 : 0;
 		for (int32 ID = 0; ID < AdaptiveVTs.Num(); ID++)
 		{
 			if (AdaptiveVTs[ID])

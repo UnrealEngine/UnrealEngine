@@ -26,6 +26,12 @@
 #include "SceneViewExtension.h"
 #include "RenderCaptureInterface.h" // For debugging with RenderCaptureInterface::FScopedCapture
 #include "AssetCompilingManager.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
+#include "Engine/World.h"
+#include "RenderingThread.h"
+#include "RHICommandList.h"
+#include "UObject/UObjectIterator.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 using namespace UE::Geometry;
 
@@ -356,10 +362,56 @@ namespace Internal
 {
 
 /**
+ * Request the runtime virtual texture tiles covering a world region at the resolution of a capture of that region.
+ * Explicit requests are resolved on the next virtual texture update without waiting for the GPU feedback that normally drives
+ * tile production and adaptive virtual texture allocation, so they let a capture converge in a predictable number of frames.
+ */
+static void RequestRuntimeVirtualTexturePreload(UWorld* World, const FBox& WorldBounds, double CaptureTexelWorldSize)
+{
+	const FVector BoundsSize = WorldBounds.GetSize();
+	if (World == nullptr || CaptureTexelWorldSize <= 0.0 || BoundsSize.X <= 0.0 || BoundsSize.Y <= 0.0)
+	{
+		return;
+	}
+
+	const FBoxSphereBounds RequestBounds(WorldBounds);
+
+	for (TObjectIterator<URuntimeVirtualTextureComponent> It; It; ++It)
+	{
+		URuntimeVirtualTextureComponent* Component = *It;
+		URuntimeVirtualTexture* VirtualTexture = Component->GetVirtualTexture();
+		if (Component->GetWorld() != World || !Component->IsRegistered() || VirtualTexture == nullptr || !Component->Bounds.GetBox().IntersectXY(WorldBounds))
+		{
+			continue;
+		}
+
+		const FVector Scale = Component->GetComponentTransform().GetScale3D();
+		const double TexelWorldSize = FMath::Min(Scale.X, Scale.Y) / VirtualTexture->GetSize();
+		if (TexelWorldSize <= 0.0)
+		{
+			continue;
+		}
+
+		// Request the mip whose texels are at least as fine as the captured texels.
+		const int32 MaxLevel = FMath::CeilLogTwo(VirtualTexture->GetTileCount());
+		const int32 Level = FMath::Clamp(FMath::FloorToInt32(FMath::Log2(CaptureTexelWorldSize / TexelWorldSize)), 0, MaxLevel);
+		Component->RequestPreload(RequestBounds, Level);
+	}
+}
+
+/** World size of a captured texel at the center of the captured bounds. */
+static double ComputeCaptureTexelWorldSize(const FFrame3d& ViewFrame, double HorzFOVDegrees, const FBoxSphereBounds& CaptureBounds, const FImageDimensions& Dimensions)
+{
+	const double Distance = FVector::Distance(ViewFrame.Origin, CaptureBounds.Origin);
+	const double ViewWidth = 2.0 * Distance * FMath::Tan(FMath::DegreesToRadians(HorzFOVDegrees) * 0.5);
+	return Dimensions.GetWidth() > 0 ? ViewWidth / Dimensions.GetWidth() : 0.0;
+}
+
+/**
  * Render the scene to the provided canvas. Will potentially perform the render multiple times, depending on the value of
  * the warmup frames CVar. This is needed to ensure the VT/Nanite are primed properly before capturing the scene.
  */
-static void PerformSceneRender(FCanvas* Canvas, FSceneViewFamily* ViewFamily)
+static void PerformSceneRender(FCanvas* Canvas, FSceneViewFamily* ViewFamily, const FBox& CaptureWorldBounds, double CaptureTexelWorldSize)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Internal::PerformSceneRender);
 
@@ -370,7 +422,23 @@ static void PerformSceneRender(FCanvas* Canvas, FSceneViewFamily* ViewFamily)
 		int32 NumRender = 1 + CVarModelingWorldRenderCaptureWarmupFrames.GetValueOnGameThread();
 		for (int32 i = 0; i < NumRender; i++)
 		{
+			// Adaptive runtime virtual textures gain resolution one allocation step per update and each step needs new tile requests,
+			// so the tiles are requested again before every frame until they are all allocated and resident.
+			RequestRuntimeVirtualTexturePreload(ViewFamily->Scene->GetWorld(), CaptureWorldBounds, CaptureTexelWorldSize);
+
 			GetRendererModule().BeginRenderingViewFamily(Canvas, ViewFamily);
+
+			if (i + 1 < NumRender)
+			{
+				// Virtual texture and Nanite streaming requests come from GPU feedback buffers that are read back asynchronously.
+				// Without a GPU sync the render thread runs several frames ahead of the GPU and most warmup frames never see
+				// any feedback, which leaves virtual texture tiles unresolved in the final capture.
+				ENQUEUE_RENDER_COMMAND(WaitForWarmupFrame)([](FRHICommandListImmediate& RHICmdList)
+				{
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
+				});
+				FlushRenderingCommands();
+			}
 		}
 
 		// Flush rendering commands, may queue assets compilation (shaders)
@@ -384,6 +452,15 @@ static void PerformSceneRender(FCanvas* Canvas, FSceneViewFamily* ViewFamily)
 
 			// Ensure all deferred construction scripts are executed
 			FAssetCompilingManager::Get().ProcessAsyncTasks();
+
+			// Draws that requested shaders compiled on demand used the default material until now, and the runtime virtual texture pages
+			// they produced keep that content. Apply the render state updates queued by the compilation and drop every page so that the
+			// next render produces them with the real materials.
+			if (UWorld* World = ViewFamily->Scene->GetWorld())
+			{
+				World->SendAllEndOfFrameUpdates();
+			}
+			GetRendererModule().FlushVirtualTextureCache();
 		}
 	} while (bCompiledAssets);
 }
@@ -578,6 +655,10 @@ bool FWorldRenderCapture::CaptureUsingPostProcessMaterialPipe(
 		.SetRealtimeUpdate(false)
 	);
 
+	// Produce every virtual texture tile this capture requests in the frame it is requested. The per-frame production
+	// budget exists to smooth out streaming during interactive rendering and would leave tiles unresolved here.
+	ViewFamily.bOverrideVirtualTextureThrottle = true;
+
 	ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.f));
 
 	FSceneViewInitOptions ViewInitOptions = Internal::MakeSceneViewInitOptions(
@@ -624,7 +705,7 @@ bool FWorldRenderCapture::CaptureUsingPostProcessMaterialPipe(
 	FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, this->World, ERHIFeatureLevel::SM5, FCanvas::CDM_DeferDrawing, 1.0f);
 	Canvas.Clear(FLinearColor::Transparent);
 
-	UE::Internal::PerformSceneRender(&Canvas, &ViewFamily);
+	UE::Internal::PerformSceneRender(&Canvas, &ViewFamily, VisibleBounds.GetBox(), UE::Internal::ComputeCaptureTexelWorldSize(ViewFrame, HorzFOVDegrees, VisibleBounds, Dimensions));
 
 	// Cache the view/projection matricies we used to render the scene
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -695,6 +776,10 @@ bool FWorldRenderCapture::CaptureDeviceDepthFromPosition(
 		.SetResolveScene(false)
 	);
 
+	// Produce every virtual texture tile this capture requests in the frame it is requested. The per-frame production
+	// budget exists to smooth out streaming during interactive rendering and would leave tiles unresolved here.
+	ViewFamily.bOverrideVirtualTextureThrottle = true;
+
 	// Request a scene depth render
 	ViewFamily.SceneCaptureSource = ESceneCaptureSource::SCS_DeviceDepth;
 
@@ -732,7 +817,7 @@ bool FWorldRenderCapture::CaptureDeviceDepthFromPosition(
 	Canvas.Clear(FLinearColor::Transparent);
 
 	// Unlike other capture types, we don't need to cache any shaders before we capture the device depth render
-	UE::Internal::PerformSceneRender(&Canvas, &ViewFamily);
+	UE::Internal::PerformSceneRender(&Canvas, &ViewFamily, VisibleBounds.GetBox(), UE::Internal::ComputeCaptureTexelWorldSize(Frame, HorzFOVDegrees, VisibleBounds, Dimensions));
 
 	// Cache the view/projection matricies we used to render the scene
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
