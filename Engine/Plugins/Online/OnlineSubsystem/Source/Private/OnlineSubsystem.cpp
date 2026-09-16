@@ -5,6 +5,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TrackedActivity.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "HAL/IConsoleManager.h"
 #include "Online/OnlineSessionNames.h"
 #include "OnlineIdentityErrors.h" // IWYU pragma: keep
@@ -395,7 +396,7 @@ bool CheckSubsystemDisabledByCommandLine(const FName& SubsystemName)
 	// In non-shipping builds, or PGO_PROFILE enabled Shipping builds, check for a command line override to disable the OSS
 	// Cache the results in a static map to avoid string allocations after the first query
 	static TMap<FName, bool> DisableMap;
-	static FRWLock DisableMapLock;
+	static FTransactionallySafeRWLock DisableMapLock;
 
 	// Check the cache first
 	{
@@ -427,7 +428,7 @@ bool CheckSubsystemEnabledByConfig(const FName& SubsystemName, const FName& Inst
 	// Map of [SubsystemName, InstanceName] to bEnabled config value, unset if the value is not specified.
 	// Note that the subsystem is queried on it's own so there will always be a [SubsystemName, None] entry in the map
 	static TMap<TTuple<FName, FName>, TOptional<bool>> EnableMap;
-	static FRWLock EnableMapLock;
+	static FTransactionallySafeRWLock EnableMapLock;
 
 	TTuple<FName, FName> MapKeyNames = MakeTuple(SubsystemName, InstanceName);
 
