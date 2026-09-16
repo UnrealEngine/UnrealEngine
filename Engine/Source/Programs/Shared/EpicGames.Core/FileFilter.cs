@@ -365,11 +365,24 @@ namespace EpicGames.Core
 			FileFilterNode lastNode = _rootNode;
 			foreach (string branchPattern in branchPatterns)
 			{
-				FileFilterNode? nextNode = lastNode.Branches.FirstOrDefault(x => x.Pattern == branchPattern);
+				FileFilterNode? nextNode = FindChild(lastNode, branchPattern);
 				if (nextNode == null)
 				{
 					nextNode = new FileFilterNode(lastNode, branchPattern);
-					lastNode.Branches.Add(nextNode);
+					bool literalPattern = nextNode.IsLiteral;
+					if (literalPattern)
+					{
+						lastNode.LiteralBranches ??= new Dictionary<string, FileFilterNode>(StringComparer.OrdinalIgnoreCase);
+						if (!lastNode.LiteralBranches.TryAdd(branchPattern, nextNode))
+						{
+							literalPattern = false; // a case-variant duplicate of a literal sibling stays on the scan path
+						}
+					}
+					if (!literalPattern)
+					{
+						lastNode.WildcardBranches ??= [];
+						lastNode.WildcardBranches.Add(nextNode);
+					}
 				}
 				lastNode = nextNode;
 			}
@@ -495,6 +508,19 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Finds the child of a node with exactly this pattern (case-sensitive), or null.
+		/// A case-variant duplicate of a literal sibling lives in the wildcard list, so a dictionary hit only counts when the pattern is identical.
+		/// </summary>
+		static FileFilterNode? FindChild(FileFilterNode node, string pattern)
+		{
+			if (node.LiteralBranches != null && node.LiteralBranches.TryGetValue(pattern, out FileFilterNode? literalChild) && literalChild.Pattern == pattern)
+			{
+				return literalChild;
+			}
+			return node.WildcardBranches?.FirstOrDefault(x => x.Pattern == pattern);
+		}
+
+		/// <summary>
 		/// Checks whether the given pattern contains a supported wildcard. Useful for distinguishing explicit file references from opportunistic file references.
 		/// </summary>
 		/// <param name="pattern">The pattern to check</param>
@@ -593,22 +619,29 @@ namespace EpicGames.Core
 				return currentBestNode;
 			}
 
-			// Test all the branches for one that matches
+			// The walk takes a max over rule numbers, so visiting order does not affect the result.
 			FileFilterNode bestNode = currentBestNode;
-			foreach (FileFilterNode branch in currentNode.Branches)
+			if (currentNode.LiteralBranches != null && currentNode.LiteralBranches.TryGetValue(tokens[tokenIdx], out FileFilterNode? literalBranch))
 			{
-				if (branch.Pattern == "...")
+				bestNode = FindMatchingNode(literalBranch, tokens, tokenIdx + 1, bestNode);
+			}
+			if (currentNode.WildcardBranches != null)
+			{
+				foreach (FileFilterNode branch in currentNode.WildcardBranches)
 				{
-					for (int nextTokenIdx = tokens.Length; nextTokenIdx >= tokenIdx; nextTokenIdx--)
+					if (branch.Pattern == "...")
 					{
-						bestNode = FindMatchingNode(branch, tokens, nextTokenIdx, bestNode);
+						for (int nextTokenIdx = tokens.Length; nextTokenIdx >= tokenIdx; nextTokenIdx--)
+						{
+							bestNode = FindMatchingNode(branch, tokens, nextTokenIdx, bestNode);
+						}
 					}
-				}
-				else
-				{
-					if (branch.IsMatch(tokens[tokenIdx]))
+					else
 					{
-						bestNode = FindMatchingNode(branch, tokens, tokenIdx + 1, bestNode);
+						if (branch.IsMatch(tokens[tokenIdx]))
+						{
+							bestNode = FindMatchingNode(branch, tokens, tokenIdx + 1, bestNode);
+						}
 					}
 				}
 			}
@@ -635,20 +668,27 @@ namespace EpicGames.Core
 			int bestRuleNumber = currentBestRuleNumber;
 			if (currentNode.MaxIncludeRuleNumber > bestRuleNumber)
 			{
-				foreach (FileFilterNode branch in currentNode.Branches)
+				if (currentNode.LiteralBranches != null && currentNode.LiteralBranches.TryGetValue(tokens[tokenIdx], out FileFilterNode? literalBranch))
 				{
-					if (branch.Pattern == "...")
+					bestRuleNumber = HighestPossibleIncludeMatch(literalBranch, tokens, tokenIdx + 1, bestRuleNumber);
+				}
+				if (currentNode.WildcardBranches != null)
+				{
+					foreach (FileFilterNode branch in currentNode.WildcardBranches)
 					{
-						if (branch.MaxIncludeRuleNumber > bestRuleNumber)
+						if (branch.Pattern == "...")
 						{
-							bestRuleNumber = branch.MaxIncludeRuleNumber;
+							if (branch.MaxIncludeRuleNumber > bestRuleNumber)
+							{
+								bestRuleNumber = branch.MaxIncludeRuleNumber;
+							}
 						}
-					}
-					else
-					{
-						if (branch.IsMatch(tokens[tokenIdx]))
+						else
 						{
-							bestRuleNumber = HighestPossibleIncludeMatch(branch, tokens, tokenIdx + 1, bestRuleNumber);
+							if (branch.IsMatch(tokens[tokenIdx]))
+							{
+								bestRuleNumber = HighestPossibleIncludeMatch(branch, tokens, tokenIdx + 1, bestRuleNumber);
+							}
 						}
 					}
 				}

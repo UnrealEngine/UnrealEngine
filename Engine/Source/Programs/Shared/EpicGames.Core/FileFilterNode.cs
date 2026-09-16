@@ -31,9 +31,23 @@ namespace EpicGames.Core
 		public int MaxExcludeRuleNumber { get; set; } = -1;
 
 		/// <summary>
-		/// Child branches of this node, distinct by the the pattern for each.
+		/// Children with literal patterns, keyed case-insensitively by pattern so matching probes instead of scanning.
+		/// Every child lives in exactly one of LiteralBranches and WildcardBranches; the patterns are distinct across both.
+		/// Null until the first literal child.
 		/// </summary>
-		public List<FileFilterNode> Branches { get; set; } = [];
+		public Dictionary<string, FileFilterNode>? LiteralBranches { get; set; }
+
+		/// <summary>
+		/// Children matched by pattern scan: "...", '*' and '?' wildcards, trailing-dot extension rules,
+		/// and case-variant duplicates of a literal sibling.
+		/// Null until the first such child.
+		/// </summary>
+		public List<FileFilterNode>? WildcardBranches { get; set; }
+
+		/// <summary>
+		/// Whether the pattern has none of the forms IsMatch special-cases, so a case-insensitive dictionary lookup decides a match.
+		/// </summary>
+		public bool IsLiteral => Pattern.IndexOfAny(['*', '?']) < 0 && !Pattern.EndsWith('.');
 
 		/// <summary>
 		/// If a path matches the sequence of nodes ending in this node, the number of the rule which added it. -1 if this was not the last node in a rule.
@@ -93,7 +107,9 @@ namespace EpicGames.Core
 					}
 					return false;
 				}
-				else if (tokenIdx < token.Length && (Char.ToLower(token[tokenIdx]) == Char.ToLower(pattern[patternIdx]) || pattern[patternIdx] == '?'))
+				// ToUpperInvariant is the per-character folding StringComparer.OrdinalIgnoreCase uses.
+				// This keeps the scan agreeing with the FileFilterNode.LiteralBranches lookup under any thread culture.
+				else if (tokenIdx < token.Length && (Char.ToUpperInvariant(token[tokenIdx]) == Char.ToUpperInvariant(pattern[patternIdx]) || pattern[patternIdx] == '?'))
 				{
 					tokenIdx++;
 					patternIdx++;

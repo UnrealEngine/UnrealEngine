@@ -260,11 +260,24 @@ namespace UnrealGameSync
 			FileFilterNode lastNode = _rootNode;
 			foreach (string branchPattern in branchPatterns)
 			{
-				FileFilterNode? nextNode = lastNode.Branches.FirstOrDefault(x => x.Pattern == branchPattern);
+				FileFilterNode? nextNode = FindChild(lastNode, branchPattern);
 				if (nextNode == null)
 				{
 					nextNode = new FileFilterNode(lastNode, branchPattern);
-					lastNode.Branches.Add(nextNode);
+					bool literalPattern = nextNode.IsLiteral;
+					if (literalPattern)
+					{
+						lastNode.LiteralBranches ??= new Dictionary<string, FileFilterNode>(StringComparer.OrdinalIgnoreCase);
+						if (!lastNode.LiteralBranches.TryAdd(branchPattern, nextNode))
+						{
+							literalPattern = false; // a case-variant duplicate of a literal sibling stays on the scan path
+						}
+					}
+					if (!literalPattern)
+					{
+						lastNode.WildcardBranches ??= [];
+						lastNode.WildcardBranches.Add(nextNode);
+					}
 				}
 				lastNode = nextNode;
 			}
@@ -359,26 +372,47 @@ namespace UnrealGameSync
 				return currentBestNode;
 			}
 
-			// Test all the branches for one that matches
+			// A literal child is found by lookup; only the wildcard children need the scan.
+			// The walk takes a max over rule numbers, so visiting order does not affect the result.
 			FileFilterNode bestNode = currentBestNode;
-			foreach (FileFilterNode branch in currentNode.Branches)
+			if (currentNode.LiteralBranches != null && currentNode.LiteralBranches.TryGetValue(tokens[tokenIdx], out FileFilterNode? literalBranch))
 			{
-				if (branch.Pattern == "...")
+				bestNode = FindMatchingNode(literalBranch, tokens, tokenIdx + 1, bestNode);
+			}
+			if (currentNode.WildcardBranches != null)
+			{
+				foreach (FileFilterNode branch in currentNode.WildcardBranches)
 				{
-					for (int nextTokenIdx = tokens.Length; nextTokenIdx >= tokenIdx; nextTokenIdx--)
+					if (branch.Pattern == "...")
 					{
-						bestNode = FindMatchingNode(branch, tokens, nextTokenIdx, bestNode);
+						for (int nextTokenIdx = tokens.Length; nextTokenIdx >= tokenIdx; nextTokenIdx--)
+						{
+							bestNode = FindMatchingNode(branch, tokens, nextTokenIdx, bestNode);
+						}
 					}
-				}
-				else
-				{
-					if (branch.IsMatch(tokens[tokenIdx]))
+					else
 					{
-						bestNode = FindMatchingNode(branch, tokens, tokenIdx + 1, bestNode);
+						if (branch.IsMatch(tokens[tokenIdx]))
+						{
+							bestNode = FindMatchingNode(branch, tokens, tokenIdx + 1, bestNode);
+						}
 					}
 				}
 			}
 			return bestNode;
+		}
+
+		/// <summary>
+		/// Finds the child of a node with exactly this pattern (case-sensitive), or null.
+		/// A case-variant duplicate of a literal sibling lives in the wildcard list, so a dictionary hit only counts when the pattern is identical.
+		/// </summary>
+		static FileFilterNode? FindChild(FileFilterNode node, string pattern)
+		{
+			if (node.LiteralBranches != null && node.LiteralBranches.TryGetValue(pattern, out FileFilterNode? literalChild) && literalChild.Pattern == pattern)
+			{
+				return literalChild;
+			}
+			return node.WildcardBranches?.FirstOrDefault(x => x.Pattern == pattern);
 		}
 
 		/// <summary>
@@ -397,24 +431,31 @@ namespace UnrealGameSync
 				return Math.Max(currentBestRuleNumber, currentNode.MaxIncludeRuleNumber);
 			}
 
-			// Test all the branches for one that matches
+			// Same probe-then-scan split as FindMatchingNode.
 			int bestRuleNumber = currentBestRuleNumber;
 			if (currentNode.MaxIncludeRuleNumber > bestRuleNumber)
 			{
-				foreach (FileFilterNode branch in currentNode.Branches)
+				if (currentNode.LiteralBranches != null && currentNode.LiteralBranches.TryGetValue(tokens[tokenIdx], out FileFilterNode? literalBranch))
 				{
-					if (branch.Pattern == "...")
+					bestRuleNumber = HighestPossibleIncludeMatch(literalBranch, tokens, tokenIdx + 1, bestRuleNumber);
+				}
+				if (currentNode.WildcardBranches != null)
+				{
+					foreach (FileFilterNode branch in currentNode.WildcardBranches)
 					{
-						if (branch.MaxIncludeRuleNumber > bestRuleNumber)
+						if (branch.Pattern == "...")
 						{
-							bestRuleNumber = branch.MaxIncludeRuleNumber;
+							if (branch.MaxIncludeRuleNumber > bestRuleNumber)
+							{
+								bestRuleNumber = branch.MaxIncludeRuleNumber;
+							}
 						}
-					}
-					else
-					{
-						if (branch.IsMatch(tokens[tokenIdx]))
+						else
 						{
-							bestRuleNumber = HighestPossibleIncludeMatch(branch, tokens, tokenIdx + 1, bestRuleNumber);
+							if (branch.IsMatch(tokens[tokenIdx]))
+							{
+								bestRuleNumber = HighestPossibleIncludeMatch(branch, tokens, tokenIdx + 1, bestRuleNumber);
+							}
 						}
 					}
 				}
@@ -449,9 +490,23 @@ namespace UnrealGameSync
 		public int MaxExcludeRuleNumber = -1;
 
 		/// <summary>
-		/// Child branches of this node, distinct by the the pattern for each.
+		/// Children with literal patterns, keyed case-insensitively by pattern so matching probes instead of scanning.
+		/// Every child lives in exactly one of LiteralBranches and WildcardBranches; the patterns are distinct across both.
+		/// Null until the first literal child.
 		/// </summary>
-		public List<FileFilterNode> Branches = new List<FileFilterNode>();
+		public Dictionary<string, FileFilterNode>? LiteralBranches;
+
+		/// <summary>
+		/// Children matched by pattern scan: "...", '*' and '?' wildcards, trailing-dot extension rules,
+		/// and case-variant duplicates of a literal sibling.
+		/// Null until the first such child.
+		/// </summary>
+		public List<FileFilterNode>? WildcardBranches;
+
+		/// <summary>
+		/// Whether the pattern has none of the forms IsMatch special-cases, so a case-insensitive dictionary lookup decides a match.
+		/// </summary>
+		public bool IsLiteral => Pattern.IndexOfAny(['*', '?']) < 0 && !Pattern.EndsWith('.');
 
 		/// <summary>
 		/// If a path matches the sequence of nodes ending in this node, the number of the rule which added it. -1 if this was not the last node in a rule.
@@ -511,7 +566,9 @@ namespace UnrealGameSync
 					}
 					return false;
 				}
-				else if (tokenIdx < token.Length && (Char.ToLower(token[tokenIdx]) == Char.ToLower(pattern[patternIdx]) || pattern[patternIdx] == '?'))
+				// ToUpperInvariant is the per-character folding StringComparer.OrdinalIgnoreCase uses.
+				// This keeps the scan agreeing with the LiteralBranches lookup under any thread culture.
+				else if (tokenIdx < token.Length && (Char.ToUpperInvariant(token[tokenIdx]) == Char.ToUpperInvariant(pattern[patternIdx]) || pattern[patternIdx] == '?'))
 				{
 					tokenIdx++;
 					patternIdx++;
