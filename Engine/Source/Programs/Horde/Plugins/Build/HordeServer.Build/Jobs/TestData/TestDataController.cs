@@ -9,6 +9,7 @@ using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Auditing;
+using HordeServer.Issues.External;
 using HordeServer.RoboMerge;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -48,10 +49,12 @@ namespace HordeServer.Jobs.TestData
 
 		readonly IOptionsSnapshot<BuildConfig> _buildConfig;
 
+		private readonly IExternalIssueService _externalIssueService;
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public TestDataController(TestDataService testDataService, JobService jobService, ITestDataCollection testDataCollection, ILogger<TestDataController> logger, IMergeGraphService mergeGraphService, IOptionsSnapshot<BuildConfig> buildConfig, IUserCollection userCollection)
+		public TestDataController(TestDataService testDataService, JobService jobService, ITestDataCollection testDataCollection, ILogger<TestDataController> logger, IMergeGraphService mergeGraphService, IOptionsSnapshot<BuildConfig> buildConfig, IUserCollection userCollection, IExternalIssueService externalIssueService)
 		{
 			_jobService = jobService;
 			_testDataCollection = testDataCollection;
@@ -60,6 +63,7 @@ namespace HordeServer.Jobs.TestData
 			_userCollection = userCollection;
 			_mergeGraphService = mergeGraphService;
 			_logger = logger;
+			_externalIssueService = externalIssueService;
 		}
 
 		/// <summary>
@@ -795,7 +799,7 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="maxCreateTime"></param>
 		/// <param name="minChange"></param>
 		/// <param name="maxChange"></param>
-		/// <param name="maxTestSessionsPerTest">Optional cap on the number of sessions returned per (stream, test, metadata) combination. Applies independently for each metadata combination a test reports under and for each requested stream, regardless of whether <see cref="GetTestSessionsRequest.TestIds"/> is specified.</param>
+		/// <param name="maxTestSessionsPerTest">Optional cap on distinct commit orders per (stream, test, metadata) combination - every session at a kept commit is included, so the actual count can exceed this.</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		[HttpPost]
@@ -1458,6 +1462,98 @@ namespace HordeServer.Jobs.TestData
 			}
 
 			return new PatchTestIssueResponse() { IssueId = issue.Id.ToString() };
+		}
+
+		/// <summary>
+		/// Create a new issue on the external issue tracker for a test issue
+		/// </summary>
+		/// <param name="request"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/issue/external")]
+		[ProducesResponseType(typeof(CreateExternalIssueResponse), 200)]
+		public async Task<ActionResult<CreateExternalIssueResponse>> CreateTestIssueExternalIssueAsync([FromBody] CreateTestIssueExternalIssueRequest request, CancellationToken cancellationToken)
+		{
+			if (_externalIssueService is DefaultExternalIssueService)
+			{
+				return NotFound();
+			}
+
+			TestIssueId parsedIssueId;
+			if (!TestIssueId.TryParse(request.TestIssueId, out parsedIssueId))
+			{
+				return BadRequest("Bad issue id");
+			}
+
+			StreamId streamIdValue = new StreamId(request.StreamId);
+			if (!_buildConfig.Value.TryGetStream(streamIdValue, out StreamConfig? streamConfig))
+			{
+				return NotFound(streamIdValue);
+			}
+			if (!streamConfig.Authorize(StreamAclAction.ViewStream, User))
+			{
+				return Forbid();
+			}
+
+			// ViewStream only authorizes reading this stream's data - it says nothing about which Jira project
+			List<IExternalIssueProject> allowedProjects = await _externalIssueService.GetProjectsAsync(streamConfig, cancellationToken);
+			IExternalIssueProject? allowedProject = allowedProjects.FirstOrDefault(p => p.Id == request.ProjectId);
+			if (allowedProject == null || !allowedProject.Components.ContainsKey(request.ComponentId) || !allowedProject.IssueTypes.ContainsKey(request.IssueTypeId))
+			{
+				return BadRequest("Project, component, or issue type is not configured for this stream");
+			}
+
+			ITestIssue? issue = await _testDataService.FindTestIssueAsync(parsedIssueId, cancellationToken);
+			if (issue is null || !await IssueBelongsToStreamAsync(issue, streamIdValue, cancellationToken))
+			{
+				return NotFound("Test issue not found");
+			}
+
+			if (!String.IsNullOrEmpty(issue.ExternalIssueKey))
+			{
+				return Conflict($"Test issue is already linked to external issue {issue.ExternalIssueKey}");
+			}
+
+			IUser? user = await _userCollection.GetUserAsync(User, cancellationToken);
+			if (user == null)
+			{
+				return BadRequest($"Missing user for {User.GetUserId()}");
+			}
+
+			(string? key, string? url) = await _externalIssueService.CreateIssueAsync(user, User.GetExternalIssueUser(), request.Summary, request.ProjectId, request.ComponentId, request.IssueTypeId, request.Description, $"Test Issue {issue.Id}", request.HordeIssueLink, cancellationToken);
+
+			if (key == null)
+			{
+				return BadRequest("Unable to create external issue");
+			}
+
+			TestIssueOptionalData data = new TestIssueOptionalData();
+			data.ErrorFingerprints = issue.ErrorFingerprints.ToList();
+			data.JobIssueIds = issue.JobIssueIds?.ToList();
+			data.Summary = issue.Summary;
+			data.Notes = issue.Notes;
+			data.ExternalIssueKey = key;
+			await _testDataService.UpdateTestIssueOptionalDataAsync(issue.Id, data, cancellationToken);
+
+			_testDataService.GetTestIssueLogger(issue.Id).LogInformation("Jira issue {ExternalIssueKey} created by user: {User}", key, User.GetUser());
+
+			return new CreateExternalIssueResponse(key, url);
+		}
+
+		/// <summary>
+		/// Checks whether a test issue actually reproduced on the given stream, by cross-referencing the issue's
+		/// phases against the tests known to run on that stream
+		/// </summary>
+		private async Task<bool> IssueBelongsToStreamAsync(ITestIssue issue, StreamId streamId, CancellationToken cancellationToken)
+		{
+			IReadOnlyList<ITestSessionStream> streams = await _testDataService.FindTestSessionStreamsV2Async(new[] { streamId }, cancellationToken);
+			ITestSessionStream? stream = streams.Count > 0 ? streams[0] : null;
+			if (stream == null)
+			{
+				return false;
+			}
+			return issue.Phases.Any(phase => stream.Tests.Contains(phase.TestId));
 		}
 
 		/// <summary>

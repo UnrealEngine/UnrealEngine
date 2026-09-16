@@ -11,6 +11,7 @@ using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
+using HordeServer.Issues.External;
 using HordeServer.Jobs;
 using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
@@ -21,6 +22,7 @@ using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using Moq;
 
@@ -1399,6 +1401,290 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(TestPhaseOutcome.Failed, outcome.Chain[0].Outcome);
 			Assert.AreEqual(errorFingerprint, outcome.Chain[0].ErrorFingerprint);
 			Assert.IsNotNull(outcome.Chain[0].TestDataId);
+		}
+
+		// Constructs a TestDataController wired to the given IExternalIssueService, rather than the DI-resolved
+		// DefaultExternalIssueService the test host uses when Jira isn't configured.
+		private async Task<TestDataController> CreateTestDataControllerAsync(IExternalIssueService externalIssueService)
+		{
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("TestUser");
+			TestDataController controller = ActivatorUtilities.CreateInstance<TestDataController>(ServiceProvider, externalIssueService);
+			ControllerContext controllerContext = new ControllerContext();
+			controllerContext.HttpContext = new DefaultHttpContext();
+			controllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+				new List<Claim> { HordeClaims.AdminClaim.ToClaim(),
+				new Claim(ClaimTypes.Name, "TestUser"),
+				new Claim(HordeClaimTypes.UserId, user.Id.ToString()) }
+				, "TestAuthType"));
+			controller.ControllerContext = controllerContext;
+			return controller;
+		}
+
+		// Ingests a V2 session report for the "EngineTest" test into the main stream only, and links a test issue
+		// to its "Editor.Failing.Test" phase. Returns the issue id and the id of the test the phase belongs to.
+		private async Task<(string IssueId, string TestId)> CreateLinkedTestIssueInMainStreamAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			IJobStep step = job.Batches[0].Steps[0];
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = new List<string> { _mainStreamId.ToString() } };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value!;
+
+			GetTestsRequest testRequest = new GetTestsRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestNameResponse>> testnameResult = await TestDataController.GetTestNameRefV2Async(testRequest);
+			List<GetTestNameResponse> testnames = testnameResult.Value!;
+			string testId = testnames.First(t => t.Key == "UE.Automation(Group:Editor) EngineTest").Id;
+
+			GetTestPhasesRequest phaseRequest = new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) EngineTest"] };
+			ActionResult<List<GetTestPhaseResponse>> phaseResult = await TestDataController.GetTestPhaseRefFromTestV2Async(phaseRequest);
+			GetPhaseResponse phase = phaseResult.Value![0].Phases.First(i => i.Name == "Editor.Failing.Test");
+			string phaseId = phase.Id.ToString();
+
+			PatchTestIssueRequest issuePatchRequest = new PatchTestIssueRequest() { ErrorFingerprints = ["some-fingerprint"], Phases = [new IssuePhaseOccurenceEntry() { PhaseId = phaseId, TestId = testId }] };
+			ActionResult<PatchTestIssueResponse> issuePatchResult = await TestDataController.LinkTestIssuePhaseAsync(issuePatchRequest);
+			Assert.IsNotNull(issuePatchResult.Value);
+			Assert.IsNotNull(issuePatchResult.Value.IssueId);
+
+			return (issuePatchResult.Value.IssueId, testId);
+		}
+
+		// Configures a strict IExternalIssueService mock's GetProjectsAsync to return a single allowed project
+		// matching the ProjectId/ComponentId/IssueTypeId used by the CreateTestIssueExternalIssue* tests below, so
+		// the controller's stream-allowlist check (ProjectId/ComponentId/IssueTypeId must belong to a project
+		// GetProjectsAsync returns for the request's stream) passes.
+		private static void SetupAllowedExternalProject(Mock<IExternalIssueService> externalIssueServiceMock)
+		{
+			List<IExternalIssueProject> allowedProjects = new List<IExternalIssueProject>
+			{
+				new JiraProject()
+				{
+					Id = "PROJ",
+					Key = "PROJ",
+					Name = "Project",
+					Components = new Dictionary<string, string> { ["COMP"] = "Component" },
+					IssueTypes = new Dictionary<string, string> { ["Bug"] = "Bug" }
+				}
+			};
+
+			externalIssueServiceMock
+				.Setup(x => x.GetProjectsAsync(It.IsAny<StreamConfig>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(allowedProjects);
+		}
+
+		[TestMethod]
+		public async Task CreateTestIssueExternalIssueNotConfiguredAsync()
+		{
+			// The test host has no Jira configured, so DI resolves IExternalIssueService to DefaultExternalIssueService;
+			// the endpoint should report NotFound rather than throwing NotImplementedException.
+			CreateTestIssueExternalIssueRequest request = new CreateTestIssueExternalIssueRequest()
+			{
+				TestIssueId = "000000000000000000000000",
+				StreamId = _mainStreamId.ToString(),
+				Summary = "A summary",
+				ProjectId = "PROJ",
+				ComponentId = "COMP",
+				IssueTypeId = "Bug"
+			};
+
+			ActionResult<CreateExternalIssueResponse> result = await TestDataController.CreateTestIssueExternalIssueAsync(request, CancellationToken.None);
+
+			Assert.IsInstanceOfType(result.Result, typeof(NotFoundResult));
+		}
+
+		[TestMethod]
+		public async Task CreateTestIssueExternalIssueWrongStreamAsync()
+		{
+			(string issueId, string _) = await CreateLinkedTestIssueInMainStreamAsync();
+
+			Mock<IExternalIssueService> externalIssueServiceMock = new Mock<IExternalIssueService>(MockBehavior.Strict);
+			SetupAllowedExternalProject(externalIssueServiceMock);
+			TestDataController controller = await CreateTestDataControllerAsync(externalIssueServiceMock.Object);
+
+			// The issue's phase was only reported against the main stream, so requesting it for the release
+			// stream should report NotFound rather than creating an external issue for an unrelated stream.
+			CreateTestIssueExternalIssueRequest request = new CreateTestIssueExternalIssueRequest()
+			{
+				TestIssueId = issueId,
+				StreamId = _releaseStreamId.ToString(),
+				Summary = "A summary",
+				ProjectId = "PROJ",
+				ComponentId = "COMP",
+				IssueTypeId = "Bug"
+			};
+
+			ActionResult<CreateExternalIssueResponse> result = await controller.CreateTestIssueExternalIssueAsync(request, CancellationToken.None);
+
+			Assert.IsInstanceOfType(result.Result, typeof(NotFoundObjectResult));
+			Assert.AreEqual("Test issue not found", ((NotFoundObjectResult)result.Result!).Value);
+			externalIssueServiceMock.Verify(x => x.GetProjectsAsync(It.IsAny<StreamConfig>(), It.IsAny<CancellationToken>()), Times.Once());
+			externalIssueServiceMock.VerifyNoOtherCalls();
+		}
+
+		[TestMethod]
+		public async Task CreateTestIssueExternalIssuePersistsKeyAsync()
+		{
+			(string issueId, string testId) = await CreateLinkedTestIssueInMainStreamAsync();
+
+			Mock<IExternalIssueService> externalIssueServiceMock = new Mock<IExternalIssueService>(MockBehavior.Strict);
+			SetupAllowedExternalProject(externalIssueServiceMock);
+			externalIssueServiceMock
+				.Setup(x => x.CreateIssueAsync(
+					It.IsAny<IUser>(),
+					It.IsAny<string?>(),
+					It.IsAny<string>(),
+					It.IsAny<string>(),
+					It.IsAny<string>(),
+					It.IsAny<string>(),
+					It.IsAny<string?>(),
+					It.IsAny<string?>(),
+					It.IsAny<string?>(),
+					It.IsAny<CancellationToken>()))
+				.ReturnsAsync(("JIRA-123", "https://jira.example.com/browse/JIRA-123"));
+
+			TestDataController controller = await CreateTestDataControllerAsync(externalIssueServiceMock.Object);
+
+			CreateTestIssueExternalIssueRequest request = new CreateTestIssueExternalIssueRequest()
+			{
+				TestIssueId = issueId,
+				StreamId = _mainStreamId.ToString(),
+				Summary = "A jira summary",
+				ProjectId = "PROJ",
+				ComponentId = "COMP",
+				IssueTypeId = "Bug"
+			};
+
+			ActionResult<CreateExternalIssueResponse> result = await controller.CreateTestIssueExternalIssueAsync(request, CancellationToken.None);
+
+			Assert.IsNotNull(result.Value);
+			Assert.AreEqual("JIRA-123", result.Value.Key);
+			Assert.AreEqual("https://jira.example.com/browse/JIRA-123", result.Value.Link);
+
+			externalIssueServiceMock.Verify(x => x.CreateIssueAsync(
+				It.IsAny<IUser>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+				It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once());
+
+			// The created key must be persisted onto the test issue, not just returned to the caller.
+			ActionResult<List<GetTestIssuesResponse>> issueResult = await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId]);
+			Assert.IsNotNull(issueResult.Value);
+			GetTestIssuesResponse issue = issueResult.Value.Single(i => i.Id == issueId);
+			Assert.AreEqual("JIRA-123", issue.ExternalIssueKey);
+		}
+
+		[TestMethod]
+		public async Task CreateTestIssueExternalIssueAlreadyLinkedAsync()
+		{
+			(string issueId, string _) = await CreateLinkedTestIssueInMainStreamAsync();
+
+			Mock<IExternalIssueService> externalIssueServiceMock = new Mock<IExternalIssueService>(MockBehavior.Strict);
+			SetupAllowedExternalProject(externalIssueServiceMock);
+			externalIssueServiceMock
+				.Setup(x => x.CreateIssueAsync(
+					It.IsAny<IUser>(),
+					It.IsAny<string?>(),
+					It.IsAny<string>(),
+					It.IsAny<string>(),
+					It.IsAny<string>(),
+					It.IsAny<string>(),
+					It.IsAny<string?>(),
+					It.IsAny<string?>(),
+					It.IsAny<string?>(),
+					It.IsAny<CancellationToken>()))
+				.ReturnsAsync(("JIRA-123", "https://jira.example.com/browse/JIRA-123"));
+
+			TestDataController controller = await CreateTestDataControllerAsync(externalIssueServiceMock.Object);
+
+			CreateTestIssueExternalIssueRequest request = new CreateTestIssueExternalIssueRequest()
+			{
+				TestIssueId = issueId,
+				StreamId = _mainStreamId.ToString(),
+				Summary = "A summary",
+				ProjectId = "PROJ",
+				ComponentId = "COMP",
+				IssueTypeId = "Bug"
+			};
+
+			ActionResult<CreateExternalIssueResponse> firstResult = await controller.CreateTestIssueExternalIssueAsync(request, CancellationToken.None);
+			Assert.IsNotNull(firstResult.Value);
+
+			// A second create attempt against an issue that's already linked must not silently overwrite the
+			// existing key (which would orphan the first Jira ticket and create an untracked duplicate).
+			ActionResult<CreateExternalIssueResponse> secondResult = await controller.CreateTestIssueExternalIssueAsync(request, CancellationToken.None);
+
+			Assert.IsInstanceOfType(secondResult.Result, typeof(ConflictObjectResult));
+			externalIssueServiceMock.Verify(x => x.CreateIssueAsync(
+				It.IsAny<IUser>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+				It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once());
+		}
+
+		[TestMethod]
+		public async Task CreateTestIssueExternalIssueDisallowedProjectAsync()
+		{
+			(string issueId, string _) = await CreateLinkedTestIssueInMainStreamAsync();
+
+			Mock<IExternalIssueService> externalIssueServiceMock = new Mock<IExternalIssueService>(MockBehavior.Strict);
+			SetupAllowedExternalProject(externalIssueServiceMock);
+			TestDataController controller = await CreateTestDataControllerAsync(externalIssueServiceMock.Object);
+
+			// ViewStream only authorizes reading the stream, not which Jira project/component/issue type a ticket
+			// may be filed against - a projectId outside the stream's configured allowlist must be rejected before
+			// ever reaching the external issue tracker, regardless of stream ACLs.
+			CreateTestIssueExternalIssueRequest request = new CreateTestIssueExternalIssueRequest()
+			{
+				TestIssueId = issueId,
+				StreamId = _mainStreamId.ToString(),
+				Summary = "A summary",
+				ProjectId = "SOME-OTHER-PROJECT",
+				ComponentId = "COMP",
+				IssueTypeId = "Bug"
+			};
+
+			ActionResult<CreateExternalIssueResponse> result = await controller.CreateTestIssueExternalIssueAsync(request, CancellationToken.None);
+
+			Assert.IsInstanceOfType(result.Result, typeof(BadRequestObjectResult));
+			externalIssueServiceMock.Verify(x => x.GetProjectsAsync(It.IsAny<StreamConfig>(), It.IsAny<CancellationToken>()), Times.Once());
+			externalIssueServiceMock.VerifyNoOtherCalls();
+		}
+
+		[TestMethod]
+		public async Task CreateTestIssueExternalIssueDisallowedComponentAsync()
+		{
+			(string issueId, string _) = await CreateLinkedTestIssueInMainStreamAsync();
+
+			Mock<IExternalIssueService> externalIssueServiceMock = new Mock<IExternalIssueService>(MockBehavior.Strict);
+			SetupAllowedExternalProject(externalIssueServiceMock);
+			TestDataController controller = await CreateTestDataControllerAsync(externalIssueServiceMock.Object);
+
+			// The project is allowed for this stream, but the requested component isn't one of that project's
+			// configured components - must be rejected the same way as an unknown project.
+			CreateTestIssueExternalIssueRequest request = new CreateTestIssueExternalIssueRequest()
+			{
+				TestIssueId = issueId,
+				StreamId = _mainStreamId.ToString(),
+				Summary = "A summary",
+				ProjectId = "PROJ",
+				ComponentId = "SOME-OTHER-COMPONENT",
+				IssueTypeId = "Bug"
+			};
+
+			ActionResult<CreateExternalIssueResponse> result = await controller.CreateTestIssueExternalIssueAsync(request, CancellationToken.None);
+
+			Assert.IsInstanceOfType(result.Result, typeof(BadRequestObjectResult));
+			externalIssueServiceMock.Verify(x => x.GetProjectsAsync(It.IsAny<StreamConfig>(), It.IsAny<CancellationToken>()), Times.Once());
+			externalIssueServiceMock.VerifyNoOtherCalls();
 		}
 
 		private readonly string[] _simpleTestDataLines =

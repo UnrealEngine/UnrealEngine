@@ -484,6 +484,47 @@ namespace HordeServer.Issues.External
 				issueDesc = $"\n{issueDesc}\n\nJira Issue created by {user.Name} from Horde\n\n";
 			}
 
+			(string key, string url) = await PostJiraIssueAsync(summary, projectId, componentId, issueType, issueDesc, cancellationToken);
+
+			await _issueService.UpdateIssueAsync(issueId, externalIssueKey: key, initiatedById: user.Id, cancellationToken: cancellationToken);
+
+			await AddWatcherAsync(key, externalIssueUser, cancellationToken);
+
+			return (key, url);
+		}
+
+		/// <summary>
+		/// Create an external issue that is not linked to a specific Horde build issue (e.g. a test automation issue)
+		/// </summary>
+		public async Task<(string? key, string? url)> CreateIssueAsync(IUser user, string? externalIssueUser, string summary, string projectId, string componentId, string issueType, string? description, string? linkLabel, string? link, CancellationToken cancellationToken)
+		{
+			string issueDesc = description ?? "";
+
+			if (link != null)
+			{
+				issueDesc = $"\n{issueDesc}\n\nJira issue created by {user.Name} for *[{linkLabel}|{link}]*\n\n";
+			}
+			else if (linkLabel != null)
+			{
+				issueDesc = $"\n{issueDesc}\n\nJira issue created by {user.Name} for *{linkLabel}*\n\n";
+			}
+			else
+			{
+				issueDesc = $"\n{issueDesc}\n\nJira Issue created by {user.Name} from Horde\n\n";
+			}
+
+			(string key, string url) = await PostJiraIssueAsync(summary, projectId, componentId, issueType, issueDesc, cancellationToken);
+
+			await AddWatcherAsync(key, externalIssueUser, cancellationToken);
+
+			return (key, url);
+		}
+
+		/// <summary>
+		/// Posts a new issue to Jira's REST API and returns its key/url
+		/// </summary>
+		private async Task<(string key, string url)> PostJiraIssueAsync(string summary, string projectId, string componentId, string issueType, string issueDesc, CancellationToken cancellationToken)
+		{
 			Uri uri = new Uri(_jiraBaseUrl, "rest/api/2/issue");
 
 			string bodyJson = JsonSerializer.Serialize(new
@@ -510,18 +551,17 @@ namespace HordeServer.Issues.External
 				}
 			});
 
-			HttpResponseMessage response = await _retryPolicy.ExecuteAsync(() => _client.PostAsync(uri, new StringContent(bodyJson, Encoding.UTF8, "application/json")));
+			HttpResponseMessage response = await _retryPolicy.ExecuteAsync(ctx => _client.PostAsync(uri, new StringContent(bodyJson, Encoding.UTF8, "application/json"), ctx), cancellationToken);
 
 			try
 			{
 				response.EnsureSuccessStatusCode();
 			}
-			catch 
+			catch
 			{
 				_logger.LogWarning("JiraService create issue: {Uri} returned {Code} Payload: {BodyJson}", uri, response.StatusCode, bodyJson);
 				throw;
 			}
-			
 
 			string responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
@@ -532,29 +572,34 @@ namespace HordeServer.Issues.External
 				throw new Exception($"Unable to parse returned jira json: {responseBody}");
 			}
 
-			await _issueService.UpdateIssueAsync(issueId, externalIssueKey: jiraResponse.Key, initiatedById: user.Id, cancellationToken: cancellationToken);
+			return (jiraResponse.Key, $"{_jiraBaseUrl}browse/{jiraResponse.Key}");
+		}
 
-			// add the user as a watcher to the newly created issue
-			if (externalIssueUser != null)
+		/// <summary>
+		/// Adds a user as a watcher to an existing Jira issue.
+		/// </summary>
+		private async Task AddWatcherAsync(string issueKey, string? externalIssueUser, CancellationToken cancellationToken)
+		{
+			if (externalIssueUser == null)
 			{
-				uri = new Uri(_jiraBaseUrl, $"rest/api/2/issue/{jiraResponse.Key}/watchers");
-
-				try
-				{
-					response = await _retryPolicy.ExecuteAsync(ctx => _client.PostAsync(uri, new StringContent(JsonSerializer.Serialize(externalIssueUser), Encoding.UTF8, "application/json"), ctx), cancellationToken);
-					response.EnsureSuccessStatusCode();
-				}
-				catch (OperationCanceledException)
-				{
-					throw;
-				}
-				catch (Exception ex)
-				{
-					_logger.LogWarning(ex, "Unable to add {ExternalUser} as watcher to issue {IssueKey}", externalIssueUser, jiraResponse.Key);
-				}
+				return;
 			}
 
-			return (jiraResponse.Key, $"{_jiraBaseUrl}browse/{jiraResponse.Key}");
+			Uri uri = new Uri(_jiraBaseUrl, $"rest/api/2/issue/{issueKey}/watchers");
+
+			try
+			{
+				HttpResponseMessage response = await _retryPolicy.ExecuteAsync(ctx => _client.PostAsync(uri, new StringContent(JsonSerializer.Serialize(externalIssueUser), Encoding.UTF8, "application/json"), ctx), cancellationToken);
+				response.EnsureSuccessStatusCode();
+			}
+			catch (OperationCanceledException)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to add {ExternalUser} as watcher to issue {IssueKey}", externalIssueUser, issueKey);
+			}
 		}
 
 		/// <inheritdoc/>

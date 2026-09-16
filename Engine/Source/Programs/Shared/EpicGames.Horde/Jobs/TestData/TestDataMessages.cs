@@ -1361,6 +1361,58 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Request to create a new issue on an external issue tracker for a test automation issue
+	/// </summary>
+	public class CreateTestIssueExternalIssueRequest
+	{
+		/// <summary>
+		/// The test issue this external issue should reference
+		/// </summary>
+		[Required]
+		public string TestIssueId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// StreamId of a stream with this issue, used to resolve the external project and for permission checks
+		/// </summary>
+		[Required]
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Summary text for external issue
+		/// </summary>
+		[Required]
+		public string Summary { get; set; } = String.Empty;
+
+		/// <summary>
+		/// External issue project id
+		/// </summary>
+		[Required]
+		public string ProjectId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// External issue component id
+		/// </summary>
+		[Required]
+		public string ComponentId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// External issue type id
+		/// </summary>
+		[Required]
+		public string IssueTypeId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Optional description text for external issue
+		/// </summary>
+		public string? Description { get; set; }
+
+		/// <summary>
+		/// Optional link back to the test issue on Horde
+		/// </summary>
+		public string? HordeIssueLink { get; set; }
+	}
+
+	/// <summary>
 	/// Patch Request for test issue
 	/// </summary>
 	public class PatchTestIssueRequest

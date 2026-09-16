@@ -73,6 +73,21 @@ namespace HordeServer.Issues.External
 		Task<(string? key, string? url)> CreateIssueAsync(IUser user, string? externalIssueUser, int issueId, string summary, string projectId, string componentId, string issueType, string? description, string? hordeIssueLink, CancellationToken cancellationToken);
 
 		/// <summary>
+		/// Create an external issue that is not linked to a specific Horde build issue (e.g. a test automation issue)
+		/// </summary>
+		/// <param name="user"></param>
+		/// <param name="externalIssueUser"></param>
+		/// <param name="summary"></param>
+		/// <param name="projectId"></param>
+		/// <param name="componentId"></param>
+		/// <param name="issueType"></param>
+		/// <param name="description"></param>
+		/// <param name="linkLabel">Label used in the Jira description backlink, e.g. "Test Issue 1234"</param>
+		/// <param name="link">URL the backlink should point to</param>
+		/// <param name="cancellationToken"></param>
+		Task<(string? key, string? url)> CreateIssueAsync(IUser user, string? externalIssueUser, string summary, string projectId, string componentId, string issueType, string? description, string? linkLabel, string? link, CancellationToken cancellationToken);
+
+		/// <summary>
 		///  Get projects for provided keys
 		/// </summary>
 		/// <param name="streamConfig"></param>
@@ -100,6 +115,12 @@ namespace HordeServer.Issues.External
 
 		/// <inheritdoc/>
 		public Task<(string? key, string? url)> CreateIssueAsync(IUser user, string? externalIssueUser, int issueId, string summary, string projectId, string componentId, string issueType, string? description, string? hordeIssueLink, CancellationToken cancellationToken)
+		{
+			throw new NotImplementedException();
+		}
+
+		/// <inheritdoc/>
+		public Task<(string? key, string? url)> CreateIssueAsync(IUser user, string? externalIssueUser, string summary, string projectId, string componentId, string issueType, string? description, string? linkLabel, string? link, CancellationToken cancellationToken)
 		{
 			throw new NotImplementedException();
 		}
