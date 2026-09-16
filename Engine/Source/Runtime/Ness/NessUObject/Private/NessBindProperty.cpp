@@ -11,6 +11,10 @@
 #include "UObject/Object.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
+#if WITH_VERSE_VM
+#include "UObject/VerseStringProperty.h"
+#include "UObject/VerseValueProperty.h"
+#endif
 
 namespace UE::Ness
 {
