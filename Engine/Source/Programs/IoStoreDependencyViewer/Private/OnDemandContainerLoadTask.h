@@ -45,10 +45,11 @@ public:
 
 	/**
 	 * Build per-container assets from the on-demand container view, register
-	 * them with the collection, resolve TagSets, then read the container
+	 * them with the collection, capture TagSets, then read the container
 	 * header (either the embedded one in the view or a sibling-zen fetch in
 	 * partial-download mode) and feed it through
-	 * FAssetCollection::ProcessContainerHeader.
+	 * FAssetCollection::ProcessContainerHeader. Tags resolve from there, after
+	 * the header read -- they are indexed against it, not against the chunks.
 	 */
 	template<typename ContainerViewT>
 	void LoadFromView(
@@ -72,6 +73,11 @@ private:
 		FAssetCollection& Assets,
 		const TSharedPtr<FIoContainerMetaReader>& MetaReader);
 
+	// Apply PendingTagSets to their assets, mapping each package index through
+	// ContainerHeader.PackageIds -> CreatePackageDataChunkId -> LocalChunkMap.
+	// Requires a deserialized header, so it runs from DeserializeAndProcessHeader.
+	void ResolveTagSets(const FIoContainerHeader& ContainerHeader);
+
 	FString ContainerName;          // bare base ("pakchunk100iad-WindowsClient")
 	FString DisplayContainerName;   // with extension ("pakchunk100iad-WindowsClient.uondemandtoc")
 	FString DirectoryPath;
@@ -81,6 +87,10 @@ private:
 	// RegisterContainerAssets / DeserializeAndProcessHeader.
 	TArray<TSharedPtr<FIoStoreAssetInfo>> LocalAssets;
 	TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> LocalChunkMap;
+
+	// Tag name -> package indices, captured in LoadFromView and resolved against
+	// the container header in ResolveTagSets.
+	TArray<TPair<FString, TArray<uint32>>> PendingTagSets;
 };
 
 template<typename ContainerViewT>
@@ -134,11 +144,13 @@ void FOnDemandContainerLoadTask::LoadFromView(
 		LocalAssets.Add(MoveTemp(Asset));
 	}
 
-	// TagSets carry container-local tags (e.g. "BR_CORE", "STW") whose Offset/Count
-	// slice into TagSetIndices, where each value is a package index into LocalAssets.
-	// Resolve once here while we still hold the per-container view; the Tags field
-	// flows out through the existing JSON export and search.
-	const uint32 NumTagSetIndices = (uint32)ContainerView.TagSetIndices.Num();
+	// TagSets carry container-local tags (e.g. "BR_CORE", "STW") whose Offset/Count slice
+	// into TagSetIndices. Each value there indexes FIoContainerHeader::PackageIds, not this
+	// container's chunk array -- that is the space the writer resolves them in
+	// (Upload.cpp CreateTagSets) and the space the runtime reads them back in
+	// (OnDemandIoStore.cpp). Deferred to ResolveTagSets; the header is not deserialized yet.
+	const uint32 NumTagSetIndices = static_cast<uint32>(ContainerView.TagSetIndices.Num());
+	PendingTagSets.Reserve(ContainerView.TagSets.Num());
 	for (const auto& TagSet : ContainerView.TagSets)
 	{
 		FUtf8StringView TagView = ContainerView.Header.GetString(TagSet.Tag);
@@ -153,16 +165,9 @@ void FOnDemandContainerLoadTask::LoadFromView(
 		{
 			continue;
 		}
-		FString TagString(TagView);
-		const uint32 EndIdx = TagSet.Offset + TagSet.Count;
-		for (uint32 i = TagSet.Offset; i < EndIdx; ++i)
-		{
-			const uint32 PkgIdx = ContainerView.TagSetIndices[i];
-			if (PkgIdx < (uint32)LocalAssets.Num())
-			{
-				LocalAssets[PkgIdx]->Tags.Add(TagString);
-			}
-		}
+		TArray<uint32> PackageIndices;
+		PackageIndices.Append(ContainerView.TagSetIndices.GetData() + TagSet.Offset, static_cast<int32>(TagSet.Count));
+		PendingTagSets.Emplace(FString(TagView), MoveTemp(PackageIndices));
 	}
 
 	// Per-container chunkId map for FAssetCollection::ProcessContainerHeader.
@@ -192,5 +197,14 @@ void FOnDemandContainerLoadTask::LoadFromView(
 	else
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No container header data available. Dependency data will be missing.", *ContainerName);
+	}
+
+	// ResolveTagSets clears PendingTagSets, so anything left means it never ran -- covers
+	// every way the header read can fail, not just the missing-buffer case above.
+	if (!PendingTagSets.IsEmpty())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning,
+			"    %ls: %d tag set(s) unresolved because the container header was unavailable or unreadable; tags are absent from this view, not from the build.",
+			*ContainerName, PendingTagSets.Num());
 	}
 }

@@ -183,5 +183,52 @@ void FOnDemandContainerLoadTask::DeserializeAndProcessHeader(
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages (container header version %u)",
 		ContainerHeader.PackageIds.Num(), HeaderVersion);
 
+	ResolveTagSets(ContainerHeader);
+
 	Assets.ProcessContainerHeader(ContainerHeader, ContainerName, LocalChunkMap, MetaReader);
+}
+
+void FOnDemandContainerLoadTask::ResolveTagSets(const FIoContainerHeader& ContainerHeader)
+{
+	if (PendingTagSets.IsEmpty())
+	{
+		return;
+	}
+
+	const uint32 NumPackages = static_cast<uint32>(ContainerHeader.PackageIds.Num());
+	int32 NumApplied = 0;
+	int32 NumOutOfRange = 0;
+	int32 NumUnmapped = 0;
+
+	for (const TPair<FString, TArray<uint32>>& TagSet : PendingTagSets)
+	{
+		for (const uint32 PackageIndex : TagSet.Value)
+		{
+			if (PackageIndex >= NumPackages)
+			{
+				++NumOutOfRange;
+				continue;
+			}
+
+			const FIoChunkId PackageChunkId = CreatePackageDataChunkId(ContainerHeader.PackageIds[PackageIndex]);
+			if (TSharedPtr<FIoStoreAssetInfo>* Asset = LocalChunkMap.Find(PackageChunkId))
+			{
+				// AddUnique because neither producer enforces uniqueness: the tag-set JSON
+				// may name a package twice under one tag (Upload.cpp LoadTagSets), and the
+				// TOC format permits repeated tag names (OnDemandContainerToc.cpp AddTagSet).
+				(*Asset)->Tags.AddUnique(TagSet.Key);
+				++NumApplied;
+			}
+			else
+			{
+				++NumUnmapped;
+			}
+		}
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display,
+		"    Resolved %d tag set(s): %d tag(s) applied, %d unmapped, %d out of range",
+		PendingTagSets.Num(), NumApplied, NumUnmapped, NumOutOfRange);
+
+	PendingTagSets.Empty();
 }
