@@ -127,7 +127,8 @@ namespace SlateIM
 			{
 				InOutText = EditableText->GetText().ToString();
 			}
-			else if (bIsHashDirty)
+			// SetText moves the caret to the end of the document while the widget has focus, so only push text the widget does not already hold
+			else if (bIsHashDirty && !EditableText->GetText().ToString().Equals(InOutText, ESearchCase::CaseSensitive))
 			{
 				EditableText->SetText(FText::FromStringView(InOutText));
 			}
