@@ -52,10 +52,10 @@ void FMetal3CommandEncoder::ResetLive(void)
 		{
 			ShaderBuffers[Frequency].Buffers[i] = nullptr;
 		}
-		FMemory::Memzero(ShaderBuffers[Frequency].ReferencedResources);
+		ShaderBuffers[Frequency].ResetReferencedResources();
 		FMemory::Memzero(ShaderBuffers[Frequency].Bytes);
 		FMemory::Memzero(ShaderBuffers[Frequency].Offsets);
-		FMemory::Memzero(ShaderBuffers[Frequency].Lengths);
+		ShaderBuffers[Frequency].ResetExtraData();
 		ShaderBuffers[Frequency].Bound = 0;
 	}
 

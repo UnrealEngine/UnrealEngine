@@ -108,6 +108,8 @@ struct FMetalBufferBindings
 	/** A bitmask for which buffers were bound by the application where a bit value of 1 is bound and 0 is unbound. */
 	uint32 Bound;
 
+	bool bHasTextureSwizzles;
+
 	void SetBufferMetaData(NS::UInteger Index, NS::UInteger Length, NS::UInteger Format, NS::UInteger ElementRowPitch)
 	{
 		Lengths[Index].Length = Length;
@@ -119,6 +121,41 @@ struct FMetalBufferBindings
 		FMemory::Memcpy(&Lengths[ML_MaxBuffers + Index].Swizzle, Swizzle, sizeof(Swizzle));
 		Lengths[ML_MaxBuffers + Index].Format = 0;
 		Lengths[ML_MaxBuffers + Index].ElementRowPitch = 0;
+		bHasTextureSwizzles = true;
+	}
+
+	void ResetBoundResources()
+	{
+		uint32 Mask = Bound;
+		while (Mask)
+		{
+			const uint32 Index = __builtin_ctz(Mask);
+			Mask &= ~(1u << Index);
+
+			Buffers[Index] = nullptr;
+#if METAL_RHI_RAYTRACING
+			AccelerationStructure[Index] = nullptr;
+#endif
+		}
+	}
+
+	void ResetExtraData()
+	{
+		FMemory::Memzero(&Lengths[0], sizeof(FSizeConstants) * ML_MaxBuffers);
+
+		if (bHasTextureSwizzles)
+		{
+			FMemory::Memzero(&Lengths[ML_MaxBuffers], sizeof(FSizeConstants) * ML_MaxTextures);
+			bHasTextureSwizzles = false;
+		}
+	}
+
+	void ResetReferencedResources()
+	{
+		for (uint32 Index = 0; Index < ML_MaxBuffers; ++Index)
+		{
+			ReferencedResources[Index].Reset();
+		}
 	}
 };
 

@@ -84,6 +84,7 @@ void FMetalEncoderCommon::InitShaderBuffers()
 		FMemory::Memzero(ShaderBuffers[Frequency].Offsets);
 		FMemory::Memzero(ShaderBuffers[Frequency].Lengths);
 		FMemory::Memzero(ShaderBuffers[Frequency].Usage);
+		ShaderBuffers[Frequency].bHasTextureSwizzles = false;
 		ShaderBuffers[Frequency].SideTable = new FMetalBufferData;
 		ShaderBuffers[Frequency].SideTable->Data = (uint8*)(&ShaderBuffers[Frequency].Lengths[0]);
 		ShaderBuffers[Frequency].SideTable->Len = sizeof(ShaderBuffers[Frequency].Lengths);
@@ -100,10 +101,10 @@ void FMetalEncoderCommon::ReleaseShaderBuffers()
 		{
 			ShaderBuffers[Frequency].Buffers[i] = nullptr;
 		}
+		ShaderBuffers[Frequency].ResetReferencedResources();
 		FMemory::Memzero(ShaderBuffers[Frequency].Bytes);
-		FMemory::Memzero(ShaderBuffers[Frequency].ReferencedResources);
 		FMemory::Memzero(ShaderBuffers[Frequency].Offsets);
-		FMemory::Memzero(ShaderBuffers[Frequency].Lengths);
+		ShaderBuffers[Frequency].ResetExtraData();
 		FMemory::Memzero(ShaderBuffers[Frequency].Usage);
 		ShaderBuffers[Frequency].SideTable->Data = nullptr;
 		delete ShaderBuffers[Frequency].SideTable;
@@ -116,20 +117,11 @@ void FMetalEncoderCommon::ResetShaderBuffers()
 {
 	for (uint32 Frequency = 0; Frequency < uint32(MTL::FunctionTypeObject)+1; Frequency++)
 	{
-		for (uint32 i = 0; i < ML_MaxBuffers; i++)
-		{
-			ShaderBuffers[Frequency].Buffers[i] = nullptr;
-		}
-#if METAL_RHI_RAYTRACING
-		for (uint32 i = 0; i < ML_MaxBuffers; i++)
-		{
-			ShaderBuffers[Frequency].AccelerationStructure[i] = nullptr;
-		}
-#endif // METAL_RHI_RAYTRACING
+		ShaderBuffers[Frequency].ResetBoundResources();
+		ShaderBuffers[Frequency].ResetReferencedResources();
 		FMemory::Memzero(ShaderBuffers[Frequency].Bytes);
-		FMemory::Memzero(ShaderBuffers[Frequency].ReferencedResources);
 		FMemory::Memzero(ShaderBuffers[Frequency].Offsets);
-		FMemory::Memzero(ShaderBuffers[Frequency].Lengths);
+		ShaderBuffers[Frequency].ResetExtraData();
 		FMemory::Memzero(ShaderBuffers[Frequency].Usage);
 		ShaderBuffers[Frequency].Bound = 0;
 	}
@@ -149,19 +141,10 @@ void FMetalEncoderCommon::ClearShaderBuffersAfterEncoding()
 {
 	for (uint32 Frequency = 0; Frequency < uint32(MTL::FunctionTypeObject)+1; Frequency++)
 	{
-		for (uint32 i = 0; i < ML_MaxBuffers; i++)
-		{
-			ShaderBuffers[Frequency].Buffers[i] = nullptr;
-		}
-#if METAL_RHI_RAYTRACING
-		for (uint32 i = 0; i < ML_MaxBuffers; i++)
-		{
-			ShaderBuffers[Frequency].AccelerationStructure[i] = nullptr;
-		}
-#endif // METAL_RHI_RAYTRACING
+		ShaderBuffers[Frequency].ResetBoundResources();
 		FMemory::Memzero(ShaderBuffers[Frequency].Bytes);
 		FMemory::Memzero(ShaderBuffers[Frequency].Offsets);
-		FMemory::Memzero(ShaderBuffers[Frequency].Lengths);
+		ShaderBuffers[Frequency].ResetExtraData();
 		FMemory::Memzero(ShaderBuffers[Frequency].Usage);
 		ShaderBuffers[Frequency].Bound = 0;
 	}
