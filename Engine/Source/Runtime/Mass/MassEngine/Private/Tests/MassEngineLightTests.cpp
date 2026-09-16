@@ -535,4 +535,50 @@ bool FMassEngineLightRadianceUpdateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassEngineLightCreateGateTest,
+	UE_MASS_LIGHT_TEST_ROOT ".CreateGate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMassEngineLightCreateGateTest::RunTest(const FString& Parameters)
+{
+	using namespace MassEngineLightTests;
+
+	// Pins the gate to ULightComponent::CreateRenderState_Concurrent: bAffectsWorld, intensity above zero or EV units, and reach.
+	// The component reads no IES field there, so neither may the fragment gate, or a Mass light renders where the placed one is culled.
+	FLightAuthoring Authoring;
+	FMassLightFragment LightFragment;
+	FMassLightRadianceFragment RadianceFragment;
+	FMassLightInfluenceFragment InfluenceFragment;
+	FMassLightAssetsFragment AssetsFragment;
+	FillCommonFragments(Authoring, EMassLightType::Point, LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment);
+	TestTrue(TEXT("The authored light renders"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, RadianceFragment, InfluenceFragment));
+
+	FMassLightRadianceFragment Dark = RadianceFragment;
+	Dark.Intensity = 0.0f;
+	TestFalse(TEXT("Zero intensity is culled"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, Dark, InfluenceFragment));
+	Dark.Intensity = -1.0f;
+	TestFalse(TEXT("Negative intensity is culled"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, Dark, InfluenceFragment));
+
+	FMassLightRadianceFragment DarkEV = Dark;
+	DarkEV.Intensity = 0.0f;
+	DarkEV.IntensityUnits = ELightUnits::EV;
+	TestTrue(TEXT("Zero is a valid EV stop"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, DarkEV, InfluenceFragment));
+
+	FMassLightFragment IESOverride = LightFragment;
+	IESOverride.bUseIESBrightness = true;
+	Dark.Intensity = 0.0f;
+	TestFalse(TEXT("An IES brightness override does not stand in for intensity, matching the component gate")
+		, FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(IESOverride, Dark, InfluenceFragment));
+
+	FMassLightFragment Detached = LightFragment;
+	Detached.bAffectsWorld = false;
+	TestFalse(TEXT("A light that does not affect the world is culled"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(Detached, RadianceFragment, InfluenceFragment));
+
+	FMassLightInfluenceFragment NoReach = InfluenceFragment;
+	NoReach.AttenuationRadius = 0.0f;
+	TestFalse(TEXT("A light with no reach is culled"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, RadianceFragment, NoReach));
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -41,8 +41,9 @@ bool FMassLocalLightRenderStateHelper::RefreshFromFragments(const FMassLightFrag
 bool FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(const FMassLightFragment& LightFragment, const FMassLightRadianceFragment& RadianceFragment
 	, const FMassLightInfluenceFragment& InfluenceFragment)
 {
-	// A zero or negative intensity leaves nothing to render, except under EV where zero is a valid stop and under an IES brightness override, which replaces the intensity.
-	const bool bHasVisibleIntensity = RadianceFragment.Intensity > 0.0f || RadianceFragment.IntensityUnits == ELightUnits::EV || LightFragment.bUseIESBrightness;
+	// A zero or negative intensity leaves nothing to render, except under EV where zero is a valid stop.
+	// ULightComponent applies the same gate and ignores an IES brightness override there, so a Mass light with the same values is culled like a placed one.
+	const bool bHasVisibleIntensity = RadianceFragment.Intensity > 0.0f || RadianceFragment.IntensityUnits == ELightUnits::EV;
 	return LightFragment.bAffectsWorld && bHasVisibleIntensity && InfluenceFragment.AttenuationRadius > 0.0f;
 }
 
