@@ -3,7 +3,6 @@
 #include "EntityPrefabEditorViewportClient.h"
 
 #include "Components/StaticMeshComponent.h"
-#include "Editor/ActorPositioning.h" // TODO: Remove once we have raycasts for entities
 #include "EntityPrefabToolkit.h"
 #include "EntityPrefabEditorContextMenu.h"
 #include "EntityPrefabViewportLayout.h"
@@ -333,10 +332,6 @@ void FEntityPrefabEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy
 
 			if (Key == EKeys::RightMouseButton)
 			{
-				// TODO: Replace this raycast with some non-actor-related version
-				FViewportCursorLocation Cursor(&View, this, HitX, HitY);
-				const FActorPositionTraceResult TraceResult = FActorPositioning::TraceWorldForPositionWithDefault(Cursor, View);
-
 				// The level editor stores its click location in a global variable (GEditor->ClickLocation), but 
 				// it's not totally clear whether asset editors should update it. We'll pass it down instead.
 				LastClickInfo = MakeShared<UEntityPrefabEditorMenuContext::FViewportClickInformation>(

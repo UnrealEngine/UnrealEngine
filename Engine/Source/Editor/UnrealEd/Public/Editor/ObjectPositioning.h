@@ -2,16 +2,23 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "Math/Vector.h"
+#include "PrimitiveComponentId.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 
 struct FCollisionQueryParams;
 class FSceneView;
 struct FViewportCursorLocation;
 class UObject;
+class UWorld;
 
-namespace UE::Positioning 
+namespace UE::Positioning
 {
+	class FDepthCapture;
+
 	struct FObjectPositioningTraceResult
 	{
 		/** Enum representing the state of this result */
@@ -83,4 +90,52 @@ namespace UE::Positioning
 	 *	@return	Result structure containing the location and normal of a trace hit, or empty on failure
 	*/
 	UNREALED_API FObjectPositioningTraceResult TraceWorldForPosition(const UWorld& InWorld, const FSceneView& InSceneView, const FVector& RayStart, const FVector& RayEnd, FCollisionQueryParams* CollisionQueryParams);
+
+	/**
+	 * Whether a failed or suspiciously distant physics trace should fall back to a depth-buffer sample if
+	 *  that one is closer. Used for object placement in worlds that have mostly non-queryable meshes.
+	 */
+	UE_EXPERIMENTAL(6.0, "This may change or be removed")
+	UNREALED_API bool ShouldUseDepthFallback();
+
+	/**
+	 * When ShouldUseDepthFallback is true, how far a physics hit needs to be for us to consider using a depth
+	 *  buffer fallback. This can be set quite high to catch just a case of hitting a queryable sky sphere in a world
+	 *  where most meshes are not queryable, or could be set low if there is generally a mix of queryable and not
+	 *  queryable geometry, and we want to try the depth buffer most of the time.
+	 */
+	UE_EXPERIMENTAL(6.0, "This may change or be removed")
+	UNREALED_API double GetDepthFallbackSuspiciousHitDistance();
+
+	/** 
+	 * When comparing a physics hit against a depth buffer fallback, what proportion closer we should be to take
+	 *  the depth buffer hit.
+	 */
+	UE_EXPERIMENTAL(6.0, "This may change or be removed")
+	UNREALED_API float GetDepthFallbackRelativeDifferenceThreshold();
+
+	/**
+	 * If depth fallback is enabled and the given trace result failed or seems suspiciously far away, samples
+	 *  a synchronous depth-buffer capture under the cursor and overrides TraceResult with the result if successful.
+	 *
+	 * @param Cursor Cursor information for the trace
+	 * @param View View information, for doing the render or verifying that a cached render matches
+	 * @param World World for the trace
+	 * @param GatherIgnorePrimitiveIds Callback to get the primitive id's that shouldn't be used in the depth capture
+	 *  (typically the items being placed or dragged).
+	 * @param InOutDepthCapture If not null, the cached depth capture to use. It will be replaced if the provided
+	 *  view information does not match (due to camera movement, e.g. a dolly during a drag). If a capture is performed,
+	 *  this parameter gets set to the capture for caching. Note: if the cached capture does match but has a failed
+	 *  status, it will not be retried.
+	 * @param TraceResultInOut The physics trace result, to be conditionally updated
+	 * @return true if TraceResult was overridden by the depth fallback
+	 */
+	UE_EXPERIMENTAL(6.0, "This may change or be removed")
+	UNREALED_API bool ConditionallyApplyDepthDropFallback(
+		const FViewportCursorLocation& Cursor,
+		const FSceneView& View,
+		UWorld* World,
+		TFunctionRef<void(TSet<FPrimitiveComponentId>&)> GatherIgnorePrimitiveIds,
+		TSharedPtr<FDepthCapture>& InOutDepthCapture,
+		FObjectPositioningTraceResult& TraceResultInOut);
 }

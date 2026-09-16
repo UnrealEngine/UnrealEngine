@@ -1775,9 +1775,28 @@ bool FLevelEditorViewportClient::UpdateDropPreviewElements(int32 MouseX, int32 M
 	FSceneView* View = CalcSceneView(&ViewFamily);
 	FViewportCursorLocation Cursor(View, this, MouseX, MouseY);
 
-	const UE::Positioning::FObjectPositioningTraceResult TraceResult = IsDroppingOn2DLayer() 
-		? TraceForPositionOn2DLayer(Cursor) 
+	const bool bIsDroppingOn2DLayer = IsDroppingOn2DLayer();
+	UE::Positioning::FObjectPositioningTraceResult TraceResult = bIsDroppingOn2DLayer
+		? TraceForPositionOn2DLayer(Cursor)
 		: UE::Positioning::TraceWorldForPositionWithDefault(Cursor, *View, &CollisionQueryParams);
+
+	if (!bIsDroppingOn2DLayer)
+	{
+		UE::Positioning::ConditionallyApplyDepthDropFallback(Cursor, *View, GetWorld(),
+			[this](TSet<FPrimitiveComponentId>& OutIgnorePrimitiveIds)
+			{
+				if (ensure(DropPreviewElements))
+				{
+					DropPreviewElements->ForEachElement<ITypedElementWorldInterface>(
+						[&OutIgnorePrimitiveIds](const TTypedElement<ITypedElementWorldInterface>& InElement)
+					{
+						InElement.GetPrimitiveIdsToIgnore(OutIgnorePrimitiveIds);
+						return true;
+					});
+				}
+			},
+			DropDepthCapture, TraceResult);
+	}
 
 	GEditor->UnsnappedClickLocation = TraceResult.Location;
 	GEditor->ClickLocation = TraceResult.Location;
@@ -1855,6 +1874,14 @@ void FLevelEditorViewportClient::DestroyDropPreviewElements()
 {
 	using namespace LevelEditorViewportLocals;
 	using namespace UE::Editor::DataStorage;
+
+	// Note: DestroyDropPreviewElements is currently the only callback we get from SLevelViewport::OnDragLeave,
+	//  so doing a depth buffer release here lets us avoid carrying it until next drag if we just pass over the
+	//  viewport. However, the cost of this is an extra render on mouse up, because we also call DestroyDropPreviewElements
+	//  before the final placement.
+	// If we want to avoid this but still want to make sure to release the capture on mouse leave, we would
+	//  need to add another callback from SLevelViewport::OnDragLeave.
+	DropDepthCapture.Reset();
 
 	if (!HasDropPreviewElements())
 	{
@@ -2041,10 +2068,24 @@ bool FLevelEditorViewportClient::DropObjectsAtCoordinates(int32 MouseX, int32 Mo
 
 		HHitProxy* HitProxy = Viewport->GetHitProxy(Cursor.GetCursorPos().X, Cursor.GetCursorPos().Y);
 
-		const UE::Positioning::FObjectPositioningTraceResult TraceResult = IsDroppingOn2DLayer() 
-			? TraceForPositionOn2DLayer(Cursor) 
+		const bool bIsDroppingOn2DLayer = IsDroppingOn2DLayer();
+		UE::Positioning::FObjectPositioningTraceResult TraceResult = bIsDroppingOn2DLayer
+			? TraceForPositionOn2DLayer(Cursor)
 			: UE::Positioning::TraceWorldForPositionWithDefault(Cursor, *View, nullptr);
-		
+
+		// Our first drag-in is marked with a create preview flag, so we'll make sure that we're not using a stale
+		//  depth capture in this case. This is actually not currently needed since we're doing a reset inside
+		//  DestroyDropPreviewElements but we'll keep it here in case that changes.
+		if (Options.bCreateDropPreview)
+		{
+			DropDepthCapture.Reset();
+		}
+		if (!bIsDroppingOn2DLayer)
+		{
+			UE::Positioning::ConditionallyApplyDepthDropFallback(Cursor, *View, GetWorld(),
+				[](TSet<FPrimitiveComponentId>&) {}, DropDepthCapture, TraceResult);
+		}
+
 		GEditor->UnsnappedClickLocation = TraceResult.Location;
 		GEditor->ClickLocation = TraceResult.Location;
 		GEditor->ClickPlane = FPlane(TraceResult.Location, TraceResult.SurfaceNormal);
@@ -2208,8 +2249,14 @@ bool FLevelEditorViewportClient::DropObjectsAtCoordinates(int32 MouseX, int32 Mo
 					FTypedElementSelectionOptions SelectionOptions;
 					SelectionSet->DeselectElements(OutNewElements, SelectionOptions);
 				}
-				
-				DestroyDropPreviewElements();
+
+				if (!ensure(!DropPreviewElements || DropPreviewElements->Num() == 0))
+				{
+					// Note that we don't want to call this unconditionally because it currently also releases the
+					//  cached fallback depth buffer, which we might have just initialized above. But we shouldn't
+					//  have preview elements yet at this point anyway.
+					DestroyDropPreviewElements();
+				}
 
 				// Helper to add elements to DropPreviewElements
 				auto StorePreviewElement = [this](const FTypedElementHandle& Element)
@@ -2337,6 +2384,9 @@ bool FLevelEditorViewportClient::DropObjectsAtCoordinates(int32 MouseX, int32 Mo
 	if (!Options.bCreateDropPreview)
 	{
 		DragDropHandler->PostDropObjectsAtCoordinates(MouseX, MouseX, World, Viewport, DroppedObjects);
+
+		// No longer need the depth capture.
+		DropDepthCapture.Reset();
 	}
 
 	// Reset if creating a preview actor.
@@ -3784,7 +3834,13 @@ bool FLevelEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 		}
 
 		const FViewportCursorLocation Cursor(View, this, HitX, HitY);
-		const FActorPositionTraceResult TraceResult = FActorPositioning::TraceWorldForPositionWithDefault(Cursor, *View);
+		UE::Positioning::FObjectPositioningTraceResult TraceResult =
+			UE::Positioning::TraceWorldForPositionWithDefault(Cursor, *View, nullptr);
+		// TODO: Uncertain whether we should call ConditionallyApplyDepthDropFallback here. On the one hand, there are
+		//  occasional context menu actions that require a hit location, and it may be reasonable to get one from the
+		//  depth buffer if the physics trace fails. On the other hand, this point in the code is hit at the start of
+		//  right-drag camera manipulation as well, where it would be entirely unnecessary... For now we won't.
+
 		GEditor->UnsnappedClickLocation = TraceResult.Location;
 		GEditor->ClickLocation = TraceResult.Location;
 		GEditor->ClickPlane = FPlane(TraceResult.Location, TraceResult.SurfaceNormal);
