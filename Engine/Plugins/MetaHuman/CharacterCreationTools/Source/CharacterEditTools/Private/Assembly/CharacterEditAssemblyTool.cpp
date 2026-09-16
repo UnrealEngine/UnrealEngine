@@ -372,7 +372,7 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 				{
 					BuildStatus = EMetaHumanBuildStatus::Failed;
 				}
-				if (IsValid(CompletedCollection) && BuildStatus == EMetaHumanBuildStatus::Succeeded)
+				if (Tool && IsValid(CompletedCollection) && BuildStatus == EMetaHumanBuildStatus::Succeeded)
 				{
 					// Assembly produces the per-instance result: the item assembly outputs, plus the dynamic
 					// material instances ProcessAssemblyParameters creates for the instance's parameter
