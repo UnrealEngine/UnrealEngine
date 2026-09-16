@@ -3,6 +3,7 @@
 #include "CurveEditorSelection.h"
 
 #include "Algo/BinarySearch.h"
+#include "CurveDataAbstraction.h"
 #include "CurveEditor.h"
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
@@ -79,6 +80,8 @@ FCurveEditorSelection::FCurveEditorSelection(TWeakPtr<FCurveEditor> InWeakCurveE
 
 void FCurveEditorSelection::Clear()
 {
+	LastSelectedKey.Reset();
+
 	const bool bIsAlreadyEmpty = CurveToSelectedKeys.IsEmpty()
 		|| Algo::AllOf(CurveToSelectedKeys, [](const TPair<FCurveModelID, FKeyHandleSet>& Pair){ return Pair.Value.Num() == 0; }); 
 	if (!bIsAlreadyEmpty)
@@ -127,6 +130,51 @@ void FCurveEditorSelection::PostChangesMade()
 const FKeyHandleSet* FCurveEditorSelection::FindForCurve(FCurveModelID InCurveID) const
 {
 	return CurveToSelectedKeys.Find(InCurveID);
+}
+
+TOptional<FKeyHandle> FCurveEditorSelection::GetLastSelectedKey() const
+{
+	if (!LastSelectedKey.IsSet())
+	{
+		return {};
+	}
+
+	const FCurvePointHandle& Handle = *LastSelectedKey;
+
+	// FSelectionCleanser removes deleted keys from the selection, so still being selected doubles as a liveness check.
+	if (!Contains(Handle.CurveID, Handle.KeyHandle, Handle.PointType))
+	{
+		return {};
+	}
+
+	return Handle.KeyHandle;
+}
+
+TOptional<FKeyPosition> FCurveEditorSelection::GetLastSelectedKeyPosition() const
+{
+	const TOptional<FKeyHandle> KeyHandle = GetLastSelectedKey();
+	if (!KeyHandle.IsSet())
+	{
+		return {};
+	}
+
+	// GetLastSelectedKey validated liveness above; LastSelectedKey holds the owning curve needed to resolve the position.
+	// Looking the position up on demand guards against GetKeyPositions silently returning a zeroed position for a stale handle.
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	const FCurveModel* CurveModel = CurveEditor ? CurveEditor->FindCurve(LastSelectedKey->CurveID) : nullptr;
+	if (!CurveModel)
+	{
+		return {};
+	}
+
+	FKeyPosition Position;
+	CurveModel->GetKeyPositions(TConstArrayView<FKeyHandle>(&KeyHandle.GetValue(), 1), TArrayView<FKeyPosition>(&Position, 1));
+	return Position;
+}
+
+void FCurveEditorSelection::UpdateLastSelectedKey(const FCurvePointHandle& InHandle)
+{
+	LastSelectedKey = InHandle;
 }
 
 int32 FCurveEditorSelection::Count() const
@@ -185,6 +233,7 @@ void FCurveEditorSelection::Add(FCurveModelID CurveID, ECurvePointType PointType
 		{
 			constexpr bool bIncrementSerialNumber = true;
 			AddInternal(CurveID, PointType, Keys, bIncrementSerialNumber);
+			UpdateLastSelectedKey(FCurvePointHandle(CurveID, PointType, Keys.Last()));
 		}
 	}
 }
@@ -282,7 +331,13 @@ void FCurveEditorSelection::Toggle(FCurveModelID CurveID, ECurvePointType PointT
 		{
 			CurveToSelectedKeys.Remove(CurveID);
 		}
-		
+
+		// Only treat the last key as the most-recently-selected if the toggle left it selected rather than removing it.
+		if (Contains(CurveID, Keys.Last(), PointType))
+		{
+			UpdateLastSelectedKey(FCurvePointHandle(CurveID, PointType, Keys.Last()));
+		}
+
 		PostChangesMade();
 	}
 }
