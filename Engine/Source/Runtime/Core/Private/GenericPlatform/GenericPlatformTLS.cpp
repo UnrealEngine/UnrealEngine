@@ -304,7 +304,10 @@ uint32 FSingletonImpl::TryAllocSlot(uint32& OutIndex)
 void FSingletonImpl::FreeSlot(uint32 SlotIndex)
 {
 	{
-		UE::TSharedLock SharedScopeLock(Lock);
+		// ResetSlot writes Slots[SlotIndex] on every ThreadData, and AllocThreadStorage calls Memzero
+		// on all slots, so a uniquelock is required to avoid a race condition, even if it is benign in practice
+		// since both written values are zeros.
+		UE::TUniqueLock UniqueScopeLock(Lock);
 		Storage.ResetSlot(SlotIndex);
 	}
 	FreeSlots.Free(SlotIndex);
