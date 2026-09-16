@@ -6,6 +6,8 @@
 
 #include "PassthroughObject.h"
 #include "Operations.h"
+#include "MuR/SystemTypes.h"
+#include "MuR/TVariant.h"
 
 #include "MuR/MutableMeshUVChannelInfo.h"
 
@@ -84,7 +86,7 @@ namespace UE::Mutable::Private
 
 		TArray<TManagedPtr<const FLOD>> LODs;
 		
-		TArray<TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
+		TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
 		TArray<FName> MaterialSlotNames;
 		TArray<uint32> MaterialSlotIds;
 

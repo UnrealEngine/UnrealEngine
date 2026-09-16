@@ -5499,16 +5499,17 @@ namespace UE::Mutable::Private
 
 				if (ImageParameterData)
 				{
-					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+					const TVariant<FCacheAddress, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
 					bParameterFound = true;
 
-					if (ImageParameter.IsType<FOperation::ADDRESS>())
+					if (ImageParameter.IsType<FCacheAddress>())
 					{
-						FScheduledOp ItemNextStage(Item.At, Item, 2);
-						ItemNextStage.CustomState = ImageParameter.Get<FOperation::ADDRESS>();
+						const FCacheAddress ImageAddress(ImageParameter.Get<FCacheAddress>().At, Item);
 
-						AddOp(ItemNextStage,
-							FScheduledOp(ImageParameter.Get<FOperation::ADDRESS>(), Item));
+						const int32 HeapDataIndex = HeapData.Emplace();
+						HeapData[HeapDataIndex].CacheAddress = ImageAddress;
+
+						AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(ImageAddress));
 					}
 					else
 					{
@@ -5545,23 +5546,11 @@ namespace UE::Mutable::Private
 			}
 			case 2:
 			{
-				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
-				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
-				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
-				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
+				// Stage only used when the Texture Parameter is lazy. Must be evaluated before storing it.
+				
+				const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
 
-				if (!ImageParameterData)
-				{
-					StoreImage(Item, nullptr);
-				}
-				else
-				{
-					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>>& ImageParameter = ImageParameterData->ImageParameter;
-					TManagedPtr<const FImage> pImage = LoadImage(FCacheAddress(ImageParameter.Get<FOperation::ADDRESS>(), Item));
-
-					StoreImage(Item, pImage);
-				}
-
+				StoreImage(Item, LoadImage(OpHeapData.CacheAddress));
 				break;
 			}
 
@@ -6595,8 +6584,8 @@ namespace UE::Mutable::Private
 						// Store Texture into the FMaterial
 						if (bParameterFound)
 						{
-							TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewParameterImage;
-							NewParameterImage.Set<FOperation::ADDRESS>(ImageParameterOperations[ParameterIndex]);
+							TVariant<FCacheAddress, TManagedPtr<const FImage>> NewParameterImage;
+							NewParameterImage.Set<FCacheAddress>(FCacheAddress(ImageParameterOperations[ParameterIndex], Item));
 
 							FMaterial::FImageParameterData NewImageParameter;
 							NewImageParameter.ImageParameter = NewParameterImage;
@@ -6724,8 +6713,8 @@ namespace UE::Mutable::Private
 						case EDataType::Image:
 						{
 							//TODO: Evaluate the non-lazy textures
-							TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewParameterImage;
-							NewParameterImage.Set<FOperation::ADDRESS>(ParameterOperations[ParameterIndex]);
+							TVariant<FCacheAddress, TManagedPtr<const FImage>> NewParameterImage;
+							NewParameterImage.Set<FCacheAddress>(FCacheAddress(ParameterOperations[ParameterIndex], Item));
 
 							FMaterial::FImageParameterData ImageParameterData;
 							ImageParameterData.ImageParameter = NewParameterImage;
@@ -6874,19 +6863,19 @@ namespace UE::Mutable::Private
 						const int32 Index = SkeletalMesh->MaterialSlotNames.Find(SlotName);
 						if (Index != INDEX_NONE)
 						{
-							const TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>>& LazyMaterial = SkeletalMesh->MaterialSlotMaterials[Index];
+							const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& LazyMaterial = SkeletalMesh->MaterialSlotMaterials[Index];
 							if (LazyMaterial.IsType<TManagedPtr<const FMaterial>>())
 							{
 								StoreMaterial(Item, LazyMaterial.Get<TManagedPtr<const FMaterial>>());
 							}
 							else
 							{
-								FScheduledOp NewItem = Item;
-								NewItem.CustomState = LazyMaterial.Get<FOperation::ADDRESS>();
-								NewItem.Stage = 2;
+								const FCacheAddress& MaterialAddress = LazyMaterial.Get<FCacheAddress>();
 								
-								AddOp(NewItem,
-									FScheduledOp(LazyMaterial.Get<FOperation::ADDRESS>(), Item));
+								const int32 HeapDataIndex = HeapData.Emplace();
+								HeapData[HeapDataIndex].CacheAddress = MaterialAddress;
+
+								AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(MaterialAddress));
 							}
 						}
 						else
@@ -6903,9 +6892,9 @@ namespace UE::Mutable::Private
 				}
 			case 2:
 				{
-					const FOperation::ADDRESS Address = Item.CustomState;
-					
-					TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Address, Item));
+					const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
+
+					TManagedPtr<const FMaterial> Material = LoadMaterial(OpHeapData.CacheAddress);
 					StoreMaterial(Item, Material);
 					break;
 				}
@@ -7654,10 +7643,12 @@ namespace UE::Mutable::Private
 							for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
 							{
 								const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
-							
-								TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>> LazyMaterial;
-								LazyMaterial.Set<FOperation::ADDRESS>(MaterialAddress);
-							
+								
+								const FCacheAddress LazyMaterialAddress(MaterialAddress, Item.ExecutionIndex, 0, static_cast<FScheduledOp::EType>(Item.Type));
+
+								TVariant<FCacheAddress, TManagedPtr<const FMaterial>> LazyMaterial;
+								LazyMaterial.Set<FCacheAddress>(LazyMaterialAddress);
+
 								Result->MaterialSlotMaterials.Add(LazyMaterial);
 							
 								const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
@@ -8348,8 +8339,11 @@ namespace UE::Mutable::Private
 					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 					
 					check(Result->MaterialSlotMaterials.IsValidIndex(FoundMaterialSlotIndex));
-					Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FOperation::ADDRESS>(Args.NewMaterial); 
 					
+					const FCacheAddress NewMaterialAddress(Args.NewMaterial, Item.ExecutionIndex, 0, static_cast<FScheduledOp::EType>(Item.Type));
+
+					Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FCacheAddress>(NewMaterialAddress);
+
 					StoreSkeletalMesh(Item, Result);
 				}
 				else
@@ -10140,13 +10134,14 @@ namespace UE::Mutable::Private
 				{
 					bParameterFound = true;
 
-					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
-					if (ImageParameter.IsType<FOperation::ADDRESS>())
+					const TVariant<FCacheAddress, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+					if (ImageParameter.IsType<FCacheAddress>())
 					{
-						OpHeapData.MaterialBreak.ImageAddress = ImageParameter.Get<FOperation::ADDRESS>();
+						const FCacheAddress ImageAddress(ImageParameter.Get<FCacheAddress>().At, Item);
 
-						AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), 
-							FScheduledOp(OpHeapData.MaterialBreak.ImageAddress, Item));
+						OpHeapData.CacheAddress = ImageAddress;
+
+						AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(ImageAddress));
 					}
 					else
 					{
@@ -10179,19 +10174,9 @@ namespace UE::Mutable::Private
 			}
 			case 2:
 			{
-				FCacheAddress CacheMaterialOp(Args.Material, Item);
-				CacheMaterialOp.Type =  static_cast<uint16>(FScheduledOp::EType::Full);
+				const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
 
-				FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
-
-				TManagedPtr<const FMaterial> Material = StaticCastManagedPtr<const FMaterial>(OpHeapData.Resource);
-				FOperation::ADDRESS ImageAddress = OpHeapData.MaterialBreak.ImageAddress;
-
-				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
-				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
-				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
-					
-				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(ImageAddress, Item)));
+				StoreImageDesc(Item, LoadImageDesc(OpHeapData.CacheAddress));
 				break;
 			}
 

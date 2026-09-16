@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MuR/Operations.h"
+#include "MuR/Serialisation.h"
 
 #ifndef MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 	#define MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK 0	
@@ -10,15 +11,17 @@
 
 namespace UE::Mutable::Private
 {
+	struct FCacheAddress;
+
 	/** This structure stores the data about an ongoing mutable operation that needs to be executed. */
 	struct FScheduledOp
 	{
 		static constexpr int32 NumStageBits = 6;
 		static constexpr int32 MaxNumStages = (1 << NumStageBits) - 1;
 
-		inline FScheduledOp() = default;
+		FScheduledOp() = default;
 
-		inline FScheduledOp(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InStage = 0, uint32 InCustomState = 0)
+		FScheduledOp(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InStage = 0, uint32 InCustomState = 0)
 			: At(InAt)
 			, CustomState(InCustomState)
 			, ExecutionIndex(InOpTemplate.ExecutionIndex)
@@ -29,7 +32,9 @@ namespace UE::Mutable::Private
 			check(InStage <= MaxNumStages);
 		}
 
-		static inline FScheduledOp FromOpAndOptions(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint16 InExecutionOptions)
+		FScheduledOp(const FCacheAddress& InAddress);
+
+		static FScheduledOp FromOpAndOptions(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint16 InExecutionOptions)
 		{
 			FScheduledOp Result;
 
@@ -82,9 +87,90 @@ namespace UE::Mutable::Private
 		uint64 ScheduleCallstack[CallstackMaxDepth];
 #endif
 	};
-	
+
 	inline uint32 GetTypeHash(const FScheduledOp& Op)
 	{
 		return HashCombineFast(::GetTypeHash(Op.At), HashCombineFast((uint32)Op.Stage), (uint32)Op.ExecutionIndex);
+	}
+
+	/** A cache address is the operation plus the context of execution(iteration indices, etc...). */
+	struct FCacheAddress
+	{
+		/** The meaning of all these fields is the same than the FScheduledOp struct. */
+		FOperation::ADDRESS At = 0;
+		uint16 ExecutionIndex = 0;
+		uint16 ExecutionOptions : 14 = 0;
+		uint16 Type : 2 = static_cast<uint16>(FScheduledOp::EType::Full);
+
+		FCacheAddress()
+		{
+		}
+
+		FCacheAddress(FOperation::ADDRESS InAt, uint16 InExecutionIndex, uint16 InExecutionOptions, FScheduledOp::EType InType = FScheduledOp::EType::Full)
+			: At(InAt), ExecutionIndex(InExecutionIndex), ExecutionOptions(InExecutionOptions), Type(static_cast<uint16>(InType))
+		{
+		}
+
+		FCacheAddress(FOperation::ADDRESS InAt, const FScheduledOp& Item)
+			: At(InAt), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(static_cast<uint16>(Item.Type))
+		{
+		}
+
+		FCacheAddress(const FScheduledOp& Item)
+			: At(Item.At), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(static_cast<uint16>(Item.Type))
+		{
+		}
+	};
+
+	inline uint32 GetTypeHash(const FCacheAddress& Address)
+	{
+		uint32 Hash = Address.At;
+
+		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionIndex));
+		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionOptions));
+		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.Type));
+
+		return Hash;
+	}
+
+	FORCEINLINE bool operator==(FCacheAddress A, FCacheAddress B)
+	{
+		return (A.At == B.At) & (A.ExecutionIndex == B.ExecutionIndex) & (A.ExecutionOptions == B.ExecutionOptions) & (A.Type == B.Type);
+	}
+
+	/** Serialised field by field rather than as a POD blob: the bitfields leave padding bits behind that would
+	  * make the compiled model non-deterministic. */
+	inline void operator<<(FOutputArchive& Arch, const FCacheAddress& Address)
+	{
+		Arch << Address.At;
+		Arch << Address.ExecutionIndex;
+
+		const uint16 ExecutionOptions = Address.ExecutionOptions;
+		Arch << ExecutionOptions;
+
+		const uint16 Type = Address.Type;
+		Arch << Type;
+	}
+
+	inline void operator>>(FInputArchive& Arch, FCacheAddress& Address)
+	{
+		Arch >> Address.At;
+		Arch >> Address.ExecutionIndex;
+
+		uint16 ExecutionOptions = 0;
+		Arch >> ExecutionOptions;
+		Address.ExecutionOptions = ExecutionOptions;
+
+		uint16 Type = 0;
+		Arch >> Type;
+		Address.Type = Type;
+	}
+
+	inline FScheduledOp::FScheduledOp(const FCacheAddress& InAddress)
+		: At(InAddress.At)
+		, ExecutionIndex(InAddress.ExecutionIndex)
+		, ExecutionOptions(InAddress.ExecutionOptions)
+		, Type(InAddress.Type)
+	{
 	}
 } // namespace UE::Mutable::Private

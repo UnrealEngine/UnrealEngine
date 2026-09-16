@@ -720,8 +720,9 @@ void SMutableSkeletalMeshViewer::FillMaterialSlotsDataArray()
 			*FString::Join(DensityStrings, TEXT(", ")),
 			SlotDensities.bOverrideDensities ? TEXT(" (override)") : TEXT("")));
 
-		// The material slot can either hold a resolved material or an unresolved operation address.
-		// The variant's first alternative (index 0) is the operation address, the second (index 1) is the resolved material.
+		// The material slot can either hold a resolved material or the address the operation that produces it
+		// will leave it at. The variant's first alternative (index 0) is the address, the second (index 1) is
+		// the resolved material.
 		// We discriminate by index to avoid naming the Mutable FMaterial, whose name collides with the engine's global FMaterial.
 		const auto& SlotMaterial = MutableSkeletalMesh->MaterialSlotMaterials[SlotIndex];
 		if (SlotMaterial.GetIndex() == 0)
@@ -732,7 +733,7 @@ void SMutableSkeletalMeshViewer::FillMaterialSlotsDataArray()
 			
 			NewSlot->MaterialType = FText::Format(
 				LOCTEXT("MaterialSlotOperationAddress", "OP Address {0}"),
-				FText::AsNumber(SlotMaterial.Get<FOperation::ADDRESS>(), &Options));
+				FText::AsNumber(SlotMaterial.Get<FCacheAddress>().At, &Options));
 		}
 		else
 		{

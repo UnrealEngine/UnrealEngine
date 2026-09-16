@@ -10,6 +10,7 @@
 #include "MuR/PhysicsBody.h"
 #include "MuR/Serialisation.h"
 #include "MuR/Skeleton.h"
+#include "MuR/SystemTypes.h"
 
 #include "Containers/Array.h"
 #include "Hash/CityHash.h"
@@ -551,8 +552,11 @@ namespace UE::Mutable::Private
 				// Store linked child images into the material constant
 				for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 				{
-					TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewImage;
-					NewImage.Set<FOperation::ADDRESS>(ImageOperation.Value->LinkedAddress);
+					FCacheAddress ImageAddress;
+					ImageAddress.At = ImageOperation.Value->LinkedAddress;
+
+					TVariant<FCacheAddress, TManagedPtr<const FImage>> NewImage;
+					NewImage.Set<FCacheAddress>(ImageAddress);
 
 					FMaterial::FImageParameterData ImageParameterData;
 					ImageParameterData.ImageParameter = NewImage;

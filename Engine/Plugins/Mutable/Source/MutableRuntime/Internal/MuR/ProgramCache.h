@@ -27,52 +27,7 @@ namespace UE::Mutable::Private
 	class String;
 
 	struct FPrimitiveExpr;
-
-	/** A cache address is the operation plus the context of execution(iteration indices, etc...). */
-	struct FCacheAddress
-	{
-		/** The meaning of all these fields is the same than the FScheduledOp struct. */
-		FOperation::ADDRESS At = 0;
-		uint16 ExecutionIndex = 0;
-		uint16 ExecutionOptions : 14 = 0;
-		uint16 Type : 2 = static_cast<uint16>(FScheduledOp::EType::Full);
-
-		FCacheAddress() 
-		{
-		}
-
-		FCacheAddress(FOperation::ADDRESS InAt, uint16 InExecutionIndex, uint16 InExecutionOptions, FScheduledOp::EType InType = FScheduledOp::EType::Full)
-			: At(InAt), ExecutionIndex(InExecutionIndex), ExecutionOptions(InExecutionOptions), Type(static_cast<uint16>(InType))
-		{
-		}
-
-		FCacheAddress(FOperation::ADDRESS InAt, const FScheduledOp& Item)
-			: At(InAt), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(static_cast<uint16>(Item.Type))
-		{
-		}
-		
-		FCacheAddress(const FScheduledOp& Item)
-			: At(Item.At), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(static_cast<uint16>(Item.Type))
-		{
-		}
-	};
-
-	inline uint32 GetTypeHash(const FCacheAddress& Address)
-	{
-		uint32 Hash = Address.At;
-
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionIndex));
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionOptions));
-		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.Type));
-
-		return Hash;
-	}
-
-	FORCEINLINE bool operator==(FCacheAddress A, FCacheAddress B)
-	{
-		return (A.At == B.At) & (A.ExecutionIndex == B.ExecutionIndex) & (A.ExecutionOptions == B.ExecutionOptions) & (A.Type == B.Type);
-	}
-
+	
 	namespace ProgramCacheInternals
 	{
 		struct FProgramCacheInternals;

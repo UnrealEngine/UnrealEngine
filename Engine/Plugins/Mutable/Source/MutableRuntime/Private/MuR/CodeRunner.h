@@ -11,6 +11,7 @@
 #include "MuR/Serialisation.h"
 #include "MuR/Settings.h"
 #include "MuR/System.h"
+#include "MuR/SystemTypes.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
@@ -65,8 +66,12 @@ namespace  UE::Mutable::Private
         /** Type of data sometimes stored in the code runner heap to pass info between operation stages. */
         struct FScheduledOpData
         {
+			FScheduledOpData()
+			{
+			}
+
 			union
-			{	
+			{
 				struct
 				{
 					float Bifactor;
@@ -104,11 +109,8 @@ namespace  UE::Mutable::Private
 					uint8 SourceNumLODs : 7;
 					uint8 bSplitInMultipleIterations : 1;
 				} MultiCompose;
-
-				struct
-				{
-					FOperation::ADDRESS ImageAddress;
-				} MaterialBreak;
+				
+				FCacheAddress CacheAddress;
 
 			};
 

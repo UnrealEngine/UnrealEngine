@@ -7,6 +7,7 @@
 #include "MuR/ResourceID.h"
 #include "MuR/Types.h"
 #include "MuR/Operations.h"
+#include "MuR/SystemTypes.h"
 #include "MuR/TVariant.h"
 
 #include "UObject/StrongObjectPtr.h"
@@ -71,7 +72,7 @@ namespace UE::Mutable::Private
 
 		struct FImageParameterData 
 		{
-			TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter;
+			TVariant<FCacheAddress, TManagedPtr<const FImage>> ImageParameter;
 			int32 ImagePropertyIndex;
 
 			inline void Serialise(FOutputArchive& arch) const;

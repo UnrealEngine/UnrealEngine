@@ -1394,6 +1394,8 @@ enum class ECustomizableObjectVersions : int32
 	MeshSectionUVChannelDensities,
 
 	MA_SWITCH,
+	
+	LazyTypesAsFCacheAddress,
 
 	PR_SWITCH,
 

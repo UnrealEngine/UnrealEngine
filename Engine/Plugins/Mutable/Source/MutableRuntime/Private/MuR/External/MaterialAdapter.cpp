@@ -113,7 +113,7 @@ namespace UE::Mutable
 			return {};
 		}
 
-		TVariant<Private::FOperation::ADDRESS, Private::TManagedPtr<const Private::FImage>> Variant = Result->ImageParameter;
+		TVariant<Private::FCacheAddress, Private::TManagedPtr<const Private::FImage>> Variant = Result->ImageParameter;
 
 		if (ensure(Variant.IsType<Private::TManagedPtr<const Private::FImage>>()))
 		{
@@ -141,7 +141,7 @@ namespace UE::Mutable
 
 		if (Value)
 		{
-			TVariant<Private::FOperation::ADDRESS, Private::TManagedPtr<const Private::FImage>> Image;
+			TVariant<Private::FCacheAddress, Private::TManagedPtr<const Private::FImage>> Image;
 			Image.Set<Private::TManagedPtr<const Private::FImage>>(Value->Get().Image);
 			
 			Material->ImageParameters.Add(ParameterKey, { Image, ImageData->ImagePropertyIndex });

@@ -1890,24 +1890,24 @@ namespace impl
 					Surface->MaterialIndex = INDEX_NONE;
 					Surface->UVChannelDensities = Component->SkeletalMesh->MaterialSlotUVChannelDensities[MaterialSlotIndex];
 
-					const TVariant<UE::Mutable::Private::FOperation::ADDRESS, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>& MaterialOrAddress = 
+					const TVariant<UE::Mutable::Private::FCacheAddress, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>& MaterialOrAddress =
 							Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex];
 
 					UE::Mutable::Private::FMaterialId MaterialId;
 
-					if (MaterialOrAddress.IsType<UE::Mutable::Private::FOperation::ADDRESS>())
+					if (MaterialOrAddress.IsType<UE::Mutable::Private::FCacheAddress>())
 					{
-						const UE::Mutable::Private::FOperation::ADDRESS Address = Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex].Get<UE::Mutable::Private::FOperation::ADDRESS>();
+						const UE::Mutable::Private::FOperation::ADDRESS Address = MaterialOrAddress.Get<UE::Mutable::Private::FCacheAddress>().At;
 						MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(OperationData->LiveInstance->MaterialIdRegistry, *OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);
 					}
 
 					if (MaterialId || MaterialOrAddress.IsType<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>())
-					{	
+					{
 						Surface->MaterialIndex = OperationData->InstanceUpdateData.Materials.Add(MakeShared<FInstanceUpdateData::FMaterial>());
 
 						if (MaterialOrAddress.IsType<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>())
 						{
-							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->Material = 
+							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->Material =
 									MaterialOrAddress.Get<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>();
 
 							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->MaterialId = {};
@@ -1990,7 +1990,7 @@ namespace impl
 				Material->ImageCount = Material->Material->ImageParameters.Num();
 				for (TTuple<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::FMaterial::FImageParameterData> ImageParameter : Material->Material->ImageParameters)
 				{
-					const UE::Mutable::Private::FOperation::ADDRESS Address = ImageParameter.Value.ImageParameter.Get<UE::Mutable::Private::FOperation::ADDRESS>();
+					const UE::Mutable::Private::FOperation::ADDRESS Address = ImageParameter.Value.ImageParameter.Get<UE::Mutable::Private::FCacheAddress>().At;
 					
 					TSharedRef<FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
 					Image->ParameterName = ImageParameter.Key.ParameterName;
