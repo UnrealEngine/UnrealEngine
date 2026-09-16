@@ -15,21 +15,27 @@ namespace UE::ControlRigEditor::Promises
 	namespace RigPromiseDerivationDetails
 	{
 		/** Files one promise as tenable or untenable. */
-		static void FileDerivedPromise(const FRigPromise& InPromise, FRigPromiseStore& OutStore)
+		static void FileDerivedPromise(
+			const FRigPromise& InPromise,
+			TArray<FRigPromise>& OutTenablePromises,
+			TArray<FRigPromise>& OutUntenablePromises)
 		{
 			TArray<FRigPromise>& FiledSide = InPromise.IsConditional() ?
-				OutStore.UntenablePromises :
-				OutStore.TenablePromises;
+				OutUntenablePromises :
+				OutTenablePromises;
 
 			FiledSide.Add(InPromise);
 		}
 
 		/** Files every promise a spawn site produced. */
-		static void FileSpawnedPromises(TConstArrayView<FRigPromise> InPromises, FRigPromiseStore& OutStore)
+		static void FileSpawnedPromises(
+			TConstArrayView<FRigPromise> InPromises,
+			TArray<FRigPromise>& OutTenablePromises,
+			TArray<FRigPromise>& OutUntenablePromises)
 		{
 			for (const FRigPromise& Promise : InPromises)
 			{
-				FileDerivedPromise(Promise, OutStore);
+				FileDerivedPromise(Promise, OutTenablePromises, OutUntenablePromises);
 			}
 		}
 
@@ -129,16 +135,16 @@ namespace UE::ControlRigEditor::Promises
 					const FRigPromiseStore& InstanceStore = ModuleRig->HierarchySettings.PromiseStore;
 
 					const bool bInstanceCarriesStore =
-						!InstanceStore.TenablePromises.IsEmpty() || !InstanceStore.UntenablePromises.IsEmpty();
+						!InstanceStore.GetTenablePromises().IsEmpty() || !InstanceStore.GetUntenablePromises().IsEmpty();
 
 					TArray<FRigPromise> InstancePromises;
 					if (bInstanceCarriesStore)
 					{
 						InstancePromises.Reserve(
-							InstanceStore.TenablePromises.Num() + InstanceStore.UntenablePromises.Num());
+							InstanceStore.GetTenablePromises().Num() + InstanceStore.GetUntenablePromises().Num());
 
-						InstancePromises.Append(InstanceStore.TenablePromises);
-						InstancePromises.Append(InstanceStore.UntenablePromises);
+						InstancePromises.Append(InstanceStore.GetTenablePromises());
+						InstancePromises.Append(InstanceStore.GetUntenablePromises());
 					}
 					else
 					{
@@ -178,7 +184,10 @@ namespace UE::ControlRigEditor::Promises
 		if (!VM || !Hierarchy)
 		{
 			// Clear the store explicitly, if the rig was fully emptied.
-			return MergePromises(FRigPromiseStore());
+			FRigPromiseStore ClearedStore;
+			ClearedStore.SetPromises({}, {});
+
+			return MergePromises(ClearedStore);
 		}		
 
 		// Derive promises for dynamic elements from byte code
@@ -195,21 +204,25 @@ namespace UE::ControlRigEditor::Promises
 		TArray<FRigPromise> StaticPromises = PostConstructDerivationResult.Promises;
 		AssignStaticPromiseIdentities(StaticPromises);
 
-		FRigPromiseStore DerivedStore;
-		FileSpawnedPromises(SpawnedPromises, DerivedStore);
+		TArray<FRigPromise> DerivedTenablePromises;
+		TArray<FRigPromise> DerivedUntenablePromises;
+		FileSpawnedPromises(SpawnedPromises, DerivedTenablePromises, DerivedUntenablePromises);
 
 		for (const FRigPromise& StaticPromise : StaticPromises)
 		{
-			FileDerivedPromise(StaticPromise, DerivedStore);
+			FileDerivedPromise(StaticPromise, DerivedTenablePromises, DerivedUntenablePromises);
 		}
 
 		// For Modular Rigs, derive its dynamic elements from its module instance
 		if (const UModularRig* const ConstructedModularRig = Cast<UModularRig>(&ConstructedRig))
 		{
-			TArray<FRigPromise> ModulePromises = DeriveModulePromises(*ConstructedModularRig);
+			const TArray<FRigPromise> ModulePromises = DeriveModulePromises(*ConstructedModularRig);
 
-			FileSpawnedPromises(ModulePromises, DerivedStore);
+			FileSpawnedPromises(ModulePromises, DerivedTenablePromises, DerivedUntenablePromises);
 		}
+
+		FRigPromiseStore DerivedStore;
+		DerivedStore.SetPromises(DerivedTenablePromises, DerivedUntenablePromises);
 
 		return MergePromises(DerivedStore);
 	}
@@ -219,29 +232,29 @@ namespace UE::ControlRigEditor::Promises
 		using namespace UE::ControlRigEditor::Promises::RigPromiseDerivationDetails;
 
 		FRigPromiseDerivationResult Result;
-		Result.bPromisesChanged = !(InDerivedStore == PromiseStore);
+		Result.bPromisesChanged = !InDerivedStore.ArePromisesEqual(PromiseStore);
 
 		TSet<FRigPromiseKey> DerivedPromiseKeys;
 		DerivedPromiseKeys.Reserve(
-			InDerivedStore.TenablePromises.Num() + InDerivedStore.UntenablePromises.Num());
+			InDerivedStore.GetTenablePromises().Num() + InDerivedStore.GetUntenablePromises().Num());
 
 		TMap<FRigPromiseKey, const FRigPromise*> DerivedTenablePromises;
-		DerivedTenablePromises.Reserve(InDerivedStore.TenablePromises.Num());
+		DerivedTenablePromises.Reserve(InDerivedStore.GetTenablePromises().Num());
 
-		for (const FRigPromise& DerivedPromise : InDerivedStore.TenablePromises)
+		for (const FRigPromise& DerivedPromise : InDerivedStore.GetTenablePromises())
 		{
 			DerivedPromiseKeys.Add(DerivedPromise.Key);
 			DerivedTenablePromises.Add(DerivedPromise.Key, &DerivedPromise);
 		}
 
-		for (const FRigPromise& DerivedPromise : InDerivedStore.UntenablePromises)
+		for (const FRigPromise& DerivedPromise : InDerivedStore.GetUntenablePromises())
 		{
 			DerivedPromiseKeys.Add(DerivedPromise.Key);
 		}
 
 		// Remember those promises that are in the old store but no longer derived as lost promises.
 		for (const TArray<FRigPromise>* const StoredSide :
-			{ &PromiseStore.TenablePromises, &PromiseStore.UntenablePromises })
+			{ &PromiseStore.GetTenablePromises(), &PromiseStore.GetUntenablePromises() })
 		{
 			for (const FRigPromise& StoredPromise : *StoredSide)
 			{
@@ -253,7 +266,7 @@ namespace UE::ControlRigEditor::Promises
 		}
 
 		// Remember those promises that weakened their condition as weakened promises.
-		for (const FRigPromise& StoredPromise : PromiseStore.TenablePromises)
+		for (const FRigPromise& StoredPromise : PromiseStore.GetTenablePromises())
 		{
 			if (!DerivedPromiseKeys.Contains(StoredPromise.Key))
 			{
@@ -342,7 +355,7 @@ namespace UE::ControlRigEditor::Promises
 		}
 
 		for (const TArray<FRigPromise>* const StoredSide :
-			{ &PromiseStore.TenablePromises, &PromiseStore.UntenablePromises })
+			{ &PromiseStore.GetTenablePromises(), &PromiseStore.GetUntenablePromises() })
 		{
 			for (const FRigPromise& StoredPromise : *StoredSide)
 			{

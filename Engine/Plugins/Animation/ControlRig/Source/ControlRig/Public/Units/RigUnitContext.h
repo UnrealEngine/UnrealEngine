@@ -61,7 +61,7 @@ struct FRigHierarchySettings
 	{
 		return ElementNameDisplayMode == InOther.ElementNameDisplayMode &&
 			ProceduralElementLimit == InOther.ProceduralElementLimit &&
-			PromiseStore == InOther.PromiseStore;
+			PromiseStore.ArePromisesEqual(InOther.PromiseStore);
 	}
 
 	// The way to display this hierarchy's element names in the user interface

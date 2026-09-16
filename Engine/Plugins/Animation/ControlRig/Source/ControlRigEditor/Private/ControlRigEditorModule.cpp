@@ -123,6 +123,7 @@
 #include "ControlRigAssetActions.h"
 #include "ControlRigEditorAssetActions.h"
 #include "ControlRigRuntimeAsset.h"
+#include "Editor/Promises/Derivation/RigPromiseUpgradeDerivation.h"
 #include "ControlRigAssetReferenceDetails.h"
 #include "Editor/ControlRigNewEditor.h"
 #include "Graph/ControlRigGraphSchema.h"
@@ -500,6 +501,11 @@ void FControlRigEditorModule::ShutdownModule()
 	}
 	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(SpaceCustomChannelGuid);
 	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(ConstraintCustomChannelGuid);
+}
+
+void FControlRigEditorModule::UpgradeAssetToStorePromises(IControlRigEditorAssetInterface& InAsset)
+{
+	UE::ControlRigEditor::Promises::FRigPromiseUpgradeDerivation(InAsset).Compute();
 }
 
 UClass* FControlRigEditorModule::GetRigVMAssetClass() const

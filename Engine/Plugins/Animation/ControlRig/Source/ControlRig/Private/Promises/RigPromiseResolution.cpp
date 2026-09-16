@@ -93,7 +93,7 @@ namespace UE::ControlRig::Promises
 		const FString& ModulePrefix = InConstructedRig.GetRigModulePrefix();
 		const FName RunningModuleName = ModulePrefix.IsEmpty() ? NAME_None : FName(*ModulePrefix.LeftChop(1));
 
-		const int32 NumPromises = InPromiseStore.TenablePromises.Num() + InPromiseStore.UntenablePromises.Num();
+		const int32 NumPromises = InPromiseStore.GetTenablePromises().Num() + InPromiseStore.GetUntenablePromises().Num();
 		PromiseKeyToResolutionMap.Reserve(NumPromises);
 
 		const auto ResolvePromise =
@@ -147,13 +147,13 @@ namespace UE::ControlRig::Promises
 				Resolved.Elements = *SpawnedKeys;
 			};
 
-		for (const FRigPromise& TenablePromise : InPromiseStore.TenablePromises)
+		for (const FRigPromise& TenablePromise : InPromiseStore.GetTenablePromises())
 		{
 			constexpr bool bTenable = true;
 			ResolvePromise(TenablePromise, bTenable);
 		}
 
-		for (const FRigPromise& UntenablePromise : InPromiseStore.UntenablePromises)
+		for (const FRigPromise& UntenablePromise : InPromiseStore.GetUntenablePromises())
 		{
 			constexpr bool bTenable = false;
 			ResolvePromise(UntenablePromise, bTenable);

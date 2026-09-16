@@ -26,6 +26,7 @@ class FControlRigGraphPanelPinFactory;
 class FControlRigAssetReferencePinFactory;
 class FPropertySection;
 class FPropertyEditorModule;
+class IControlRigEditorAssetInterface;
 
 class FControlRigEditorModule : public IControlRigEditorModule
 {
@@ -45,6 +46,7 @@ public:
 	
 
 	/** IControlRigEditorModule interface */
+	virtual void UpgradeAssetToStorePromises(IControlRigEditorAssetInterface& InAsset) override;
 	virtual TSharedRef<IControlRigEditor> CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigBlueprint* Blueprint) override;
 	virtual TSharedRef<IControlRigEditor> CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigRuntimeAsset* Asset) override;
 	

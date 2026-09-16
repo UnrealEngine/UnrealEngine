@@ -15,6 +15,7 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogControlRigEditor, Log, All);
 
 class IToolkitHost;
+class IControlRigEditorAssetInterface;
 class UControlRigBlueprint;
 class UControlRigRuntimeAsset;
 class UControlRigGraphNode;
@@ -51,6 +52,9 @@ public:
 	{
 		return FModuleManager::LoadModuleChecked< IControlRigEditorModule >(TEXT("ControlRigEditor"));
 	}
+
+	/** Upgrades a control rig asset to store promisses. Needs to be called when an asset that didn't hold promises yet was loaded. */
+	virtual void UpgradeAssetToStorePromises(IControlRigEditorAssetInterface& InAsset) = 0;
 
 	/**
 	 * Creates an instance of a Control Rig editor.
