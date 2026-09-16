@@ -69,6 +69,7 @@ static const UE::Ness::FLinkerDiffSettings& GetLinkerDiffSettings()
 			"GameplayEffectVersion",			// FGameplayEffectVersion::Identical is hardcoded to return false
 			"NiagaraMeshMaterialOverride",		// Native FNiagaraMeshMaterialOverride::operator== with object pointers
 			"PoseSearchDatabaseAnimationAsset",// Native operator== compares AnimAsset object pointer
+			"BindableObject",				   //FBindableObject::Identical (generated) compares ConstantValue object pointer
 		},
 		.IgnoreStructs
 		{
