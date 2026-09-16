@@ -34,14 +34,14 @@ const FString& GetTempMapDirectory()
 }
 
 /**
- * Generates a unique random 8 character map name.
+ * Generates a unique random map name.
  */
 FString GenerateUniqueMapName()
 {
 	FString UniqueMapName = FGuid::NewGuid().ToString();
 	UniqueMapName.LeftInline(8);
 
-	return UniqueMapName;
+	return TEXT("Map") + UniqueMapName;
 }
 
 /**
