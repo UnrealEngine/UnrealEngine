@@ -87,7 +87,7 @@ namespace Private
 
 		return ActiveTargetPlatforms.Num() != 1
 			|| ActiveTargetPlatforms[0]->GetPlatformInfo().IniPlatformName == WindowsPlatformName
-			|| !ActiveTargetPlatforms[0]->IsClientOnly();
+			|| ActiveTargetPlatforms[0]->IsServerOnly();
 #else
 		return true;
 #endif
