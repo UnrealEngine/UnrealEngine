@@ -645,6 +645,6 @@ struct FPlatformInputDeviceState
 #endif
 
 #if UE_WITH_TRANSACTIONAL_EXECUTION && !defined(RC_INVOKED)
-	static_assert(UE_SERVER && UE_AUTORTFM,
-		"UE_WITH_TRANSACTIONAL_EXECUTION requires UE_SERVER and UE_AUTORTFM to be enabled.");
+	static_assert((UE_SERVER || IS_PROGRAM) && UE_AUTORTFM,
+		"UE_WITH_TRANSACTIONAL_EXECUTION requires UE_SERVER (or IS_PROGRAM) and UE_AUTORTFM to be enabled.");
 #endif
