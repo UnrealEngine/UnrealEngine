@@ -66,6 +66,9 @@ public:
 	/** Records a teleport by component identity so proxy replacement cannot discard it. Render thread only. */
 	void RecordPrimitiveTeleport(FPrimitiveComponentId PrimitiveComponentId);
 
+	/** Permanently releases velocity state and pending teleport intent for a component. Render thread only. */
+	void ReleaseComponent(FPrimitiveComponentId PrimitiveComponentId);
+
 	/**
 	 * Registers (bIsBeingMoved) or unregisters a primitive's velocity tracking. Forwarded from
 	 * FScene::UpdatePrimitiveVelocityState_RenderThread.

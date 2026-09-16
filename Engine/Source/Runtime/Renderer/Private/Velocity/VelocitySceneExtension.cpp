@@ -44,6 +44,12 @@ void FVelocitySceneExtension::RecordPrimitiveTeleport(FPrimitiveComponentId Prim
 	PendingTeleportIds.Add(PrimitiveComponentId);
 }
 
+void FVelocitySceneExtension::ReleaseComponent(FPrimitiveComponentId PrimitiveComponentId)
+{
+	ComponentData.Remove(PrimitiveComponentId);
+	PendingTeleportIds.Remove(PrimitiveComponentId);
+}
+
 void FVelocitySceneExtension::StartFrame()
 {
 	InternalFrameIndex++;

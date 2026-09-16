@@ -1803,12 +1803,20 @@ void FScene::BatchReleasePrimitivesInternal(TArrayView<T*> InPrimitives)
 	ENQUEUE_RENDER_COMMAND(FReleasePrimitiveCommand)(
 		[Scene, ReleaseComponentIds = MoveTemp(ReleaseComponentIds)] (FRHICommandListBase&)
 		{
-			if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
+			FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>();
+			FVelocitySceneExtension* VelocityExtension = Scene->GetExtensionPtr<FVelocitySceneExtension>();
+			for (FPrimitiveComponentId PrimitiveComponentId : ReleaseComponentIds)
 			{
-				for (FPrimitiveComponentId PrimitiveComponentId : ReleaseComponentIds)
+				if (IndirectLightingExtension)
 				{
 					// Free the space in the indirect lighting cache
 					IndirectLightingExtension->GetCache().ReleasePrimitive(PrimitiveComponentId);
+				}
+
+				if (VelocityExtension)
+				{
+					// Free scene state that is keyed by component identity.
+					VelocityExtension->ReleaseComponent(PrimitiveComponentId);
 				}
 			}
 		});

@@ -13,6 +13,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
+#include "Rendering/MotionVectorSimulation.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "RenderUtils.h"
 #include "RHI.h"
@@ -243,6 +244,21 @@ bool FPrimitiveTeleportLifecycleTest::RunTest(const FString& Parameters)
 	Component->SetWorldLocation(FVector(70000.0, 80000.0, 90000.0), false, nullptr, ETeleportType::TeleportPhysics);
 	Component->RecreateRenderState_Concurrent();
 	TestTeleport(TEXT("Teleport while render state is absent"), ProcessScene());
+
+	StartFrame();
+	Component->SetWorldLocation(FVector(90000.0, 100000.0, 110000.0), false, nullptr, ETeleportType::TeleportPhysics);
+	Component->SendRenderTransform_Concurrent();
+	Component->DestroyRenderState_Concurrent();
+	ProcessScene();
+	for (int32 FrameIndex = 0; FrameIndex < 101; ++FrameIndex)
+	{
+		StartFrame();
+	}
+	const FTransform StalePreviousTransform(FVector(-1000.0, -2000.0, -3000.0));
+	FMotionVectorSimulation::Get().SetPreviousTransform(Component.Get(), StalePreviousTransform);
+	Component->RecreateRenderState_Concurrent();
+	TestTeleport(TEXT("Pending teleport survives velocity-history trimming"), ProcessScene());
+	FMotionVectorSimulation::Get().ClearPreviousTransform(Component.Get());
 
 	StartFrame();
 	Component->SetWorldLocation(FVector(110000.0, 120000.0, 130000.0), false, nullptr, ETeleportType::TeleportPhysics);
