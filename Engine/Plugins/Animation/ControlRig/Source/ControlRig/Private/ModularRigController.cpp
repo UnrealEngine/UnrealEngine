@@ -2163,9 +2163,7 @@ bool UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	const FControlRigAssetStrongReference ModuleSource = InModule->ControlRigAssetReference.LoadStrongReference();
 	if(!ModuleSource.IsValid())
 	{
-		// Not silent: the caller has usually just repointed the module, so returning quietly leaves the
-		// overrides bound to the old source - invisible until a load drops them.
-		UE_LOGF(LogControlRig, Error, "Cannot refresh variables for module %ls: its source %ls could not be loaded, so its overrides are still bound to whatever they referenced before.",
+		UE_LOGF(LogControlRig, Verbose, "Cannot refresh variables for module %ls: its source %ls is not loaded, so its overrides are still bound to whatever they referenced before.",
 			*InModule->Name.ToString(), *InModule->ControlRigAssetReference.GetPathName());
 		return false;
 	}
