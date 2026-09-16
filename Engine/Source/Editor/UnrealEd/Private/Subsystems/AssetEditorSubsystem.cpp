@@ -294,8 +294,11 @@ TArray<IAssetEditorInstance*> UAssetEditorSubsystem::FindEditorsForAssetAndSubOb
 	{
 		for (const TPair<FAssetEntry, IAssetEditorInstance*>& Pair : OpenedAssets)
 		{
-			if (Pair.Key.RawPtr == Asset || (Pair.Key.ObjectPtr.IsValid() && Pair.Key.ObjectPtr.Get()->IsIn(Asset)))
-			{		
+			const bool bEditsAssetOrSubObject = Pair.Key.ObjectPtr.IsValid()
+				&& (Pair.Key.RawPtr == Asset || Pair.Key.ObjectPtr.Get()->IsIn(Asset));
+
+			if (bEditsAssetOrSubObject)
+			{
 				EditorInstances.Add(Pair.Value);
 			}
 		}
@@ -308,17 +311,21 @@ int32 UAssetEditorSubsystem::CloseAllEditorsForAsset(UObject* Asset)
 {
 	TArray<IAssetEditorInstance*> EditorInstances = FindEditorsForAssetAndSubObjects(Asset);
 
+	int32 NumClosedEditors = 0;
 	for (IAssetEditorInstance* EditorInstance : EditorInstances)
 	{
-		if (EditorInstance)
+		// One editor can appear here once per object it edits, and closing one can destroy others
+		// sharing its host. OpenedEditors no longer holds a destroyed instance.
+		if (EditorInstance && OpenedEditors.Contains(EditorInstance))
 		{
 			EditorInstance->CloseWindow(EAssetEditorCloseReason::CloseAllEditorsForAsset);
+			++NumClosedEditors;
 		}
 	}
 
 	AssetEditorRequestCloseEvent.Broadcast(Asset, EAssetEditorCloseReason::CloseAllEditorsForAsset);
 
-	return EditorInstances.Num();
+	return NumClosedEditors;
 }
 
 
