@@ -1520,13 +1520,29 @@ FORCEINLINE static void RemoveFromRemoteIdMap(FUObjectHashTables& ThreadHash, UO
 
 	if (!LIKELY(NumRemoved == 1))
 	{
-		OnHashFailure((UObjectBaseUtility*)Object, TEXT("HashId"), TEXT("remove miscount"));
+		// UnhashObjectFromRemoteIdMap has already run for an object whose construction was rolled back.
+		if (NumRemoved != 0 || !((UObjectBaseUtility*)Object)->HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
+		{
+			OnHashFailure((UObjectBaseUtility*)Object, TEXT("HashId"), TEXT("remove miscount"));
+		}
 	}
 
 	if (!Bucket.Num())
 	{
 		ThreadHash.HashId.Remove(Hash);
 	}
+}
+
+void UnhashObjectFromRemoteIdMap(UObjectBase* Object)
+{
+	LLM_SCOPE_BYTAG(UObjectHash);
+	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_CLEAR_SCOPE();
+
+	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+	FHashTableLock LockHash(ThreadHash);
+	RemoveFromRemoteIdMap(ThreadHash, Object);
 }
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 

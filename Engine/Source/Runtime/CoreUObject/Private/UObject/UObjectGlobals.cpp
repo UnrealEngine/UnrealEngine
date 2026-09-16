@@ -3842,6 +3842,10 @@ UObject* StaticAllocateObject
 			UE_AUTORTFM_ONABORT(Obj)
 			{
 				Obj->SetInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				// Nothing can find the object by name any more, so nothing may find it by remote id either.
+				UnhashObjectFromRemoteIdMap(Obj);
+#endif
 			};
 		}
 	}

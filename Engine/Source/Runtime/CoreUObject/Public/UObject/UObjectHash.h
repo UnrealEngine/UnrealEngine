@@ -281,6 +281,17 @@ void HashObject(class UObjectBase* Object);
  * @param	Object		Object to remove from the hash tables
  */
 void UnhashObject(class UObjectBase* Object);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+/**
+ * Remove an object from the remote id map only, leaving the name hash tables and GUObjectArray untouched.
+ * Reserved for objects flagged EInternalObjectFlags::AutoRTFMConstructionAborted, which are already hidden
+ * from every name lookup: the tables are knowingly left disagreeing, and the object must never be resolved
+ * by remote id again.
+ *
+ * @param	Object		Object to remove from the remote id map
+ */
+void UnhashObjectFromRemoteIdMap(class UObjectBase* Object);
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 
 /**
