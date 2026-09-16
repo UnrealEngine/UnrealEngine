@@ -122,33 +122,38 @@ void UMoverComponent::InitializeComponent()
 	{
 		FindDefaultUpdatedComponent();
 
-		// Instantiate our sister backend component that will actually talk to the system driving the simulation
-		if (BackendClass)
+		// Instantiate our sister backend component that will actually talk to the system driving the simulation.
+		// Subclasses that inject a pre-created backend externally (via SetBackend or similar) override
+		// ShouldCreateBackend() to return false so this block is skipped.
+		if (ShouldCreateBackend())
 		{
-			UActorComponent* NewLiaisonComp = Cast<UActorComponent>(GetOwner()->FindComponentByInterface<IMoverBackendLiaisonInterface>());
-			if (!NewLiaisonComp)
+			if (BackendClass)
 			{
-				NewLiaisonComp = NewObject<UActorComponent>(GetOwner(), BackendClass, TEXT("BackendLiaisonComponent"), RF_Transient);
-
-				NewLiaisonComp->SetNetAddressable();
-				NewLiaisonComp->SetIsReplicated(true);
-				NewLiaisonComp->RegisterComponent();
-				if (!NewLiaisonComp->HasBeenInitialized())
+				UActorComponent* NewLiaisonComp = Cast<UActorComponent>(GetOwner()->FindComponentByInterface<IMoverBackendLiaisonInterface>());
+				if (!NewLiaisonComp)
 				{
-					NewLiaisonComp->InitializeComponent();
+					NewLiaisonComp = NewObject<UActorComponent>(GetOwner(), BackendClass, TEXT("BackendLiaisonComponent"), RF_Transient);
+
+					NewLiaisonComp->SetNetAddressable();
+					NewLiaisonComp->SetIsReplicated(true);
+					NewLiaisonComp->RegisterComponent();
+					if (!NewLiaisonComp->HasBeenInitialized())
+					{
+						NewLiaisonComp->InitializeComponent();
+					}
+				}
+
+				BackendLiaisonComp.SetObject(NewLiaisonComp);
+				BackendLiaisonComp.SetInterface(Cast<IMoverBackendLiaisonInterface>(NewLiaisonComp));
+				if (BackendLiaisonComp.GetInterface() == nullptr)
+				{
+					UE_LOGF(LogMover, Error, "No backend class set on %ls as BackendClass %ls does not implement the correct interface.", *GetNameSafe(GetOwner()), *BackendClass->GetName());
 				}
 			}
-
-			BackendLiaisonComp.SetObject(NewLiaisonComp);
-			BackendLiaisonComp.SetInterface(Cast<IMoverBackendLiaisonInterface>(NewLiaisonComp));
-			if (BackendLiaisonComp.GetInterface() == nullptr)
+			else
 			{
-				UE_LOGF(LogMover, Error, "No backend class set on %ls as BackendClass %ls does not implement the correct interface.", *GetNameSafe(GetOwner()), *BackendClass->GetName());
+				UE_LOGF(LogMover, Error, "No backend class set on %ls. Mover actor will not function.", *GetNameSafe(GetOwner()));
 			}
-		}
-		else
-		{
-			UE_LOGF(LogMover, Error, "No backend class set on %ls. Mover actor will not function.", *GetNameSafe(GetOwner()));
 		}
 	}
 
@@ -163,9 +168,12 @@ void UMoverComponent::InitializeComponent()
 
 void UMoverComponent::UninitializeComponent()
 {
-	if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(BackendLiaisonComp.GetObject()))
+	if (ShouldCreateBackend())
 	{
-		LiaisonAsComp->DestroyComponent();
+		if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(BackendLiaisonComp.GetObject()))
+		{
+			LiaisonAsComp->DestroyComponent();
+		}
 	}
 	BackendLiaisonComp = nullptr;
 	Simulation = nullptr;
@@ -1253,32 +1261,47 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 	bool bDidFindAnyProblems = false;
 	bool bIsAsyncBackend = false;
 
-	// Verify backend liaison
-	if (!BackendClass)
+	// Verify backend liaison (skipped when ShouldCreateBackend() returns false, e.g. when the
+	// backend is injected externally via SetBackend rather than constructed from BackendClass).
+	if (ShouldCreateBackend())
 	{
-		Context.AddError(FText::Format(LOCTEXT("MissingBackendClassError", "No BackendClass property specified on {0}. Mover actor will not function."),
-			FText::FromString(GetNameSafe(GetOwner()))));
-
-		bDidFindAnyProblems = true;
-	}
-	else if (!BackendClass->ImplementsInterface(UMoverBackendLiaisonInterface::StaticClass()))
-	{
-		Context.AddError(FText::Format(LOCTEXT("InvalidBackendClassError", "BackendClass {0} on {1} does not implement IMoverBackendLiaisonInterface. Mover actor will not function."),
-			FText::FromString(BackendClass->GetName()),
-			FText::FromString(GetNameSafe(GetOwner()))));
-
-		bDidFindAnyProblems = true;
-	}
-	else
-	{
-		IMoverBackendLiaisonInterface* BackendCDOAsInterface = Cast<IMoverBackendLiaisonInterface>(BackendClass->GetDefaultObject());
-		if (BackendCDOAsInterface)
+		if (!BackendClass)
 		{
-			bIsAsyncBackend = BackendCDOAsInterface->IsAsync();
-			if (BackendCDOAsInterface->ValidateData(Context, *this) == EDataValidationResult::Invalid)
+			Context.AddError(FText::Format(LOCTEXT("MissingBackendClassError", "No BackendClass property specified on {0}. Mover actor will not function."),
+				FText::FromString(GetNameSafe(GetOwner()))));
+
+			bDidFindAnyProblems = true;
+		}
+		else if (!BackendClass->ImplementsInterface(UMoverBackendLiaisonInterface::StaticClass()))
+		{
+			Context.AddError(FText::Format(LOCTEXT("InvalidBackendClassError", "BackendClass {0} on {1} does not implement IMoverBackendLiaisonInterface. Mover actor will not function."),
+				FText::FromString(BackendClass->GetName()),
+				FText::FromString(GetNameSafe(GetOwner()))));
+
+			bDidFindAnyProblems = true;
+		}
+		else
+		{
+			IMoverBackendLiaisonInterface* BackendCDOAsInterface = Cast<IMoverBackendLiaisonInterface>(BackendClass->GetDefaultObject());
+			if (BackendCDOAsInterface)
 			{
-				bDidFindAnyProblems = true;
+				bIsAsyncBackend = BackendCDOAsInterface->IsAsync();
+				if (BackendCDOAsInterface->ValidateData(Context, *this) == EDataValidationResult::Invalid)
+				{
+					bDidFindAnyProblems = true;
+				}
 			}
+		}
+	}
+	else if (IMoverBackendLiaisonInterface* InjectedBackend = BackendLiaisonComp.GetInterface())
+	{
+		// Backend was injected externally. Use the live instance to validate async compatibility
+		// and run the backend's own data validation, preserving the checks that ShouldCreateBackend()
+		// would have provided.
+		bIsAsyncBackend = InjectedBackend->IsAsync();
+		if (InjectedBackend->ValidateData(Context, *this) == EDataValidationResult::Invalid)
+		{
+			bDidFindAnyProblems = true;
 		}
 	}
 

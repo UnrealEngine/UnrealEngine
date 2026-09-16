@@ -781,6 +781,10 @@ public:
 	MOVER_API void HandleImpact(FMoverOnImpactParams& ImpactParams);
 
 protected:
+	// Subclasses that inject a pre-created backend externally override this to return false,
+	// preventing UMoverComponent::InitializeComponent from spawning a backend actor component.
+	virtual bool ShouldCreateBackend() const { return true; }
+
 	MOVER_API void FindDefaultUpdatedComponent();
 	MOVER_API void FindAndRegisterDefaults();
 	MOVER_API void UpdateTickRegistration();
