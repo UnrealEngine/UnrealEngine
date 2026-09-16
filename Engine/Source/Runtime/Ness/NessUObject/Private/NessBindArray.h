@@ -4,13 +4,13 @@
 
 #include "NessUObjectRuntime.h"
 
-namespace UE::Ness { struct FRefCountedItemRangeBinding; }
-
 class FArrayProperty;
 class FProperty;
 
 namespace UE::Ness
 {
+
+struct FRefCountedItemRangeBinding;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 

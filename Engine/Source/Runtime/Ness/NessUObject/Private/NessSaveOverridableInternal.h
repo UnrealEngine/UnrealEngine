@@ -2,18 +2,17 @@
 
 #pragma once
 
-
 class FName;
-namespace UE::Ness { class FBaseline; }
-namespace UE::Ness { struct FBindId; }
-namespace UE::Ness { struct FBuiltStruct; }
-namespace UE::Ness { struct FSaveContext; }
-
-struct FOverriddenPropertySet;
 struct FOverriddenPropertyNode;
+struct FOverriddenPropertySet;
 
 namespace UE::Ness
 {
+
+class FBaseline;
+struct FBindId;
+struct FBuiltStruct;
+struct FSaveContext;
 
 FName GetOverridePropertyName(const FOverriddenPropertyNode& Override);
 

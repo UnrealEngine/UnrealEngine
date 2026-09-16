@@ -6,24 +6,19 @@
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 
-namespace UE::Ness { struct FStructId; }
-namespace UE::Ness { struct FStructView; }
-
-struct FOverriddenPropertySet;
-struct FOverriddenPropertyNode;
-enum class EOverriddenPropertyOperation : uint8;
 class UStruct;
+enum class EOverriddenPropertyOperation : uint8;
+struct FOverriddenPropertyNode;
+struct FOverriddenPropertySet;
 
 namespace UE::Ness
 {
-	class FSchemaBindings;
-	class FCustomBindings;
-}
 
-namespace UE::Ness
-{
-	struct FMetadataBindings;
-
+class FCustomBindings;
+class FSchemaBindings;
+struct FMetadataBindings;
+struct FStructId;
+struct FStructView;
 
 struct FRestoreContext
 {

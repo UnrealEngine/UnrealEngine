@@ -5,15 +5,15 @@
 #include "NessTypes.h"
 #include "Containers/Map.h"
 
-namespace UE::Ness { enum class EPropertyKind : uint8; }
-namespace UE::Ness { struct FBothStructId; }
-namespace UE::Ness { struct FMemberBinding; }
-namespace UE::Ness { struct FRefCountedCustomBinding; }
-
 class FSetProperty;
 
 namespace UE::Ness
 {
+
+enum class EPropertyKind : uint8;
+struct FBothStructId;
+struct FMemberBinding;
+struct FRefCountedCustomBinding;
 
 class FSetBindings
 {

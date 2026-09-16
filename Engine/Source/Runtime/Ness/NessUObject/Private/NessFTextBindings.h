@@ -22,11 +22,11 @@ NESS_REFLECT_STRUCT(, FNumberFormattingOptions, void, AlwaysSign, UseGrouping, I
 namespace UE::Ness
 {
 
-struct FTextKeyBinding;
-struct FTextIdBinding;
-struct FTextFormatBinding;
 struct FFormatArgumentValueBinding;
 struct FTextBinding;
+struct FTextFormatBinding;
+struct FTextIdBinding;
+struct FTextKeyBinding;
 
 template<> struct TCustomBind<FText> { using Type = FTextBinding; };
 

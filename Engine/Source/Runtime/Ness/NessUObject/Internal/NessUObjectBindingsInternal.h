@@ -7,10 +7,6 @@
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
 
-namespace UE::Ness { enum class EMemberPresence : uint8; }
-namespace UE::Ness { struct FStructDeclaration; }
-namespace UE::Ness { struct FStructSchemaHandle; }
-
 #define UE_API NESSUOBJECT_API
 
 DECLARE_LOG_CATEGORY_EXTERN(LogNessUObject, Log, All);
@@ -19,12 +15,16 @@ class FField;
 class FProperty;
 class UField;
 class UStruct;
-namespace UE::Ness { struct FSaveContext; struct ILeafRangeBinding; };
 
 namespace UE::Ness
 {
 
+enum class EMemberPresence : uint8;
+struct FSaveContext;
 struct FSchemaBinding;
+struct FStructDeclaration;
+struct FStructSchemaHandle;
+struct ILeafRangeBinding;
 
 template<uint64 Mask>
 static bool HasAny(uint64 Flags)

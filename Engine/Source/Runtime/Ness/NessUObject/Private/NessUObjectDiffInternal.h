@@ -13,9 +13,8 @@
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
-class FStructProperty;
-
 class FProperty;
+class FStructProperty;
 class UClass;
 class UObject;
 

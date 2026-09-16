@@ -6,12 +6,12 @@
 #include "Containers/Map.h"
 #include "Templates/RefCounting.h"
 
-namespace UE::Ness { struct FRefCountedCustomBinding; }
-
 class FMulticastSparseDelegateProperty;
 
 namespace UE::Ness
 {
+
+struct FRefCountedCustomBinding;
 
 class FSparseDelegateBindings
 {

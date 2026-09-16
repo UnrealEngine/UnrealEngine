@@ -9,18 +9,18 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
-class FStructProperty;
-class UStruct;
-namespace UE::Ness { struct FDiffObjectContext; }
-
 #define UE_API NESSUOBJECT_API
 
+class FStructProperty;
 class UObject;
 class UPackage;
+class UStruct;
 struct FSavePackageArgs;
 
 namespace UE::Ness
 {
+
+struct FDiffObjectContext;
 
 enum class EBindMode : uint8 { None, All, Source, Runtime };
 
@@ -73,8 +73,6 @@ using FDropPackagesFunc = void (*)(TArray<UPackage*>&&, int32);
 
 UE_API int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint PrintFlags);
 UE_API int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ERoundtrip RoundtripFlags, EPrint PrintFlags);
-
-struct FDiffObjectContext;
 
 UE_API bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjectContext& Ctx);
 

@@ -11,13 +11,12 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 
-class FLinkerLoad;
-class UPropertyBag;
-
 class FArchive;
+class FLinkerLoad;
 class FLinkerSave;
 class FPackageOffsetTable;
 class UClass;
+class UPropertyBag;
 class UStruct;
 struct FOverriddenPropertySet;
 

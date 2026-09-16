@@ -20,18 +20,11 @@ struct FWeakObjectPtr;
 namespace UE::Ness
 {
 
+class FMemberBuilder;
 struct FDeclId;
 struct FSaveContext;
 struct FSoleMemberSpec;
 struct FStructLoadView;
-class FMemberBuilder;
-
-} // namespace UE::Ness
-
-
-
-namespace UE::Ness
-{
 
 ////////////////////////////////////////////////////////////////////////////////
 template <typename Type>
