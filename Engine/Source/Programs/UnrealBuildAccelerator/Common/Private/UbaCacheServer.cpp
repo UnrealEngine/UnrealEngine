@@ -375,9 +375,12 @@ namespace uba
 			#if PLATFORM_WINDOWS && (defined(_M_X64) || defined(_M_IX86))
 			// Use TZCNT intrinsic on Windows x86/x64
 			return _tzcnt_u64(v);
-			#elif PLATFORM_WINDOWS && defined(_M_ARM64)
+			#elif PLATFORM_WINDOWS && defined(_M_ARM64) && !defined(__clang__)
 			// Use the ARM64 equivalent
 			return _CountTrailingZeros64(v);
+			#elif PLATFORM_WINDOWS && defined(_M_ARM64)
+			// clang-cl does not declare MSVC's _CountTrailingZeros64
+			return __builtin_ctzll(v);
 			#elif PLATFORM_LINUX && (defined(__x86_64__) || defined(__i386__))
 			// Use GCC's built-in TZCNT equivalent for x86/x64
 			return __builtin_ia32_tzcnt_u64(v);

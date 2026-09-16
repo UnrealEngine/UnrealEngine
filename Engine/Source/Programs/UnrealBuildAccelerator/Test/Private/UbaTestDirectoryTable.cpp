@@ -87,7 +87,7 @@ namespace uba
 
 	UBA_TEST(DirectoryTable, FinalPathCasing)
 	{
-		if (!IsWindows || !CaseInsensitiveFs)
+		if constexpr (!IsWindows || !CaseInsensitiveFs)
 			return true;
 
 		StringBuffer<> directory(testRootDir);

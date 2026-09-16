@@ -3036,22 +3036,25 @@ namespace uba
 
 		// Posix equivalent of the keepInMemory output files on windows. WriteFileToDisk compresses the mapping to disk after exit
 		SharedMemoryHandle memoryOutputHandle;
-		if (!IsWindows && m_storeIntermediateFilesCompressed && !m_runningRemote) // Nothing is in a mapping otherwise
+		if constexpr (!IsWindows)
 		{
-			SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
-			auto findIt = shared.outputFileMappings.find(fileNameKey);
-			if (findIt != shared.outputFileMappings.end())
+			if (m_storeIntermediateFilesCompressed && !m_runningRemote) // Nothing is in a mapping otherwise
 			{
-				memoryOutputHandle = findIt->second; // Content is already in a mapping, keep writing there no matter how it is reopened
-			}
-			else if ((msg.access & FileAccess_MemoryOutput) && g_globalRules.FileCanBeCompressedIgnoringTmp(fileName))
-			{
-				FileMappingHandle mappingHandle = FileMapping_Create(m_logger, PAGE_READWRITE, 0, nullptr, fileName.data);
-				if (!mappingHandle.IsValid())
-					return m_logger.Error(TC("Failed to create file mapping for output file %s (%s)"), fileName.data, LastErrorToText().data);
-				memoryOutputHandle = m_sharedMemory.RegisterExternalMapping(mappingHandle, true);
-				shared.outputFileMappings.try_emplace(fileNameKey, memoryOutputHandle);
-				shared.sharedMemoryHandles.insert(memoryOutputHandle); // Ownership is transferred to the written file on close
+				SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
+				auto findIt = shared.outputFileMappings.find(fileNameKey);
+				if (findIt != shared.outputFileMappings.end())
+				{
+					memoryOutputHandle = findIt->second; // Content is already in a mapping, keep writing there no matter how it is reopened
+				}
+				else if ((msg.access & FileAccess_MemoryOutput) && g_globalRules.FileCanBeCompressedIgnoringTmp(fileName))
+				{
+					FileMappingHandle mappingHandle = FileMapping_Create(m_logger, PAGE_READWRITE, 0, nullptr, fileName.data);
+					if (!mappingHandle.IsValid())
+						return m_logger.Error(TC("Failed to create file mapping for output file %s (%s)"), fileName.data, LastErrorToText().data);
+					memoryOutputHandle = m_sharedMemory.RegisterExternalMapping(mappingHandle, true);
+					shared.outputFileMappings.try_emplace(fileNameKey, memoryOutputHandle);
+					shared.sharedMemoryHandles.insert(memoryOutputHandle); // Ownership is transferred to the written file on close
+				}
 			}
 		}
 
@@ -3270,7 +3273,6 @@ namespace uba
 		if (!msg.success)
 			return true;
 
-		bool registerRealFile = true;
 		u64 fileSize = msg.fileSize;
 		u64 lastWriteTime = msg.lastWriteTime;
 		u32 attributes = msg.attributes;
@@ -3471,7 +3473,6 @@ namespace uba
 
 			if (writtenFile.memoryHandle.IsValid())
 			{
-				registerRealFile = false;
 				fileSize = writtenFile.memoryWritten;
 				lastWriteTime = writtenFile.lastWriteTime;
 			}
@@ -3534,7 +3535,7 @@ namespace uba
 					// reuse the same generation if the path is opened again. Move the
 					// reference back to process ownership; a later close can transfer it
 					// to a new WrittenFile, otherwise process teardown releases it.
-					auto insres = shared.sharedMemoryHandles.insert(writtenFile.memoryHandle);
+					[[maybe_unused]] auto insres = shared.sharedMemoryHandles.insert(writtenFile.memoryHandle);
 					UBA_ASSERTF(insres.second, TC("Deleted output handle was already process-owned (%s)"), writtenFile.name.c_str());
 					deleteRealFile = false;
 				}
