@@ -129,12 +129,24 @@ FLightSceneProxy::FLightSceneProxy(const FLightSceneProxyDesc& InLightDesc)
 	// Use the preview channel if valid, otherwise fallback to the lighting build channel
 	PreviewShadowMapChannel = InLightDesc.PreviewShadowMapChannel != INDEX_NONE ? InLightDesc.PreviewShadowMapChannel : ShadowMapChannel;
 
-	if (InLightDesc.LightFunctionMaterial &&
+	if (InLightDesc.LightRenderingQuality == ELightRenderingQuality::High &&
+		InLightDesc.LightFunctionMaterial &&
 		InLightDesc.LightFunctionMaterial->GetMaterial()->MaterialDomain == MD_LightFunction)
 	{
 		// Cached for the proxy's lifetime with no dependent to refresh: a proxy-less material instance materializes instead of handing out its parent's proxy.
 		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
 		LightFunctionMaterial = InLightDesc.LightFunctionMaterial->GetRenderProxy();
+	}
+
+	if (InLightDesc.LightRenderingQuality != ELightRenderingQuality::High)
+	{
+		IESTexture = nullptr;
+	}
+
+	if (InLightDesc.LightRenderingQuality == ELightRenderingQuality::Low)
+	{
+		bCastDynamicShadow = false;
+		CastRaytracedShadow = ECastRayTracedShadow::Disabled;
 	}
 
 	if (bCastDynamicShadow && IsMobilePlatform(SceneInterface->GetShaderPlatform()))

@@ -1335,6 +1335,99 @@ class FDeferredLightPS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDeferredLightPS, "/Engine/Private/DeferredLightPixelShaders.usf", "DeferredLightPixelMain", SF_Pixel);
 
+/**
+ * For rendering local lights with a Medium or Low quality
+ * Every lit pixel is shaded as one generic opaque surface
+ */
+class FSimplifiedDeferredLightPS : public FGlobalShader
+{
+	DECLARE_SHADER_TYPE(FSimplifiedDeferredLightPS, Global)
+	SHADER_USE_PARAMETER_STRUCT(FSimplifiedDeferredLightPS, FGlobalShader);
+
+	class FSourceShapeDim		: SHADER_PERMUTATION_ENUM_CLASS("LIGHT_SOURCE_SHAPE", ELightSourceShape);
+	class FSourceTextureDim		: SHADER_PERMUTATION_BOOL("USE_SOURCE_TEXTURE");
+	class FLightingChannelsDim	: SHADER_PERMUTATION_BOOL("USE_LIGHTING_CHANNELS");
+	class FVirtualShadowMapMask	: SHADER_PERMUTATION_BOOL("USE_VIRTUAL_SHADOW_MAP_MASK");
+	class FLightQualityLowDim	: SHADER_PERMUTATION_BOOL("LIGHT_QUALITY_LOW");
+	class FToonDataOutputDim	: SHADER_PERMUTATION_BOOL("LIGHT_OUTPUT_TOON_DATA");
+
+	using FPermutationDomain = TShaderPermutationDomain<
+		FSourceShapeDim,
+		FSourceTextureDim,
+		FLightingChannelsDim,
+		FVirtualShadowMapMask,
+		FLightQualityLowDim,
+		FToonDataOutputDim>;
+
+	using FParameters = FDeferredLightPS::FParameters;
+
+public:
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform Platform)
+	{
+		if (PermutationVector.Get<FSourceShapeDim>() != ELightSourceShape::Rect)
+		{
+			PermutationVector.Set<FSourceTextureDim>(false);
+		}
+
+		if (PermutationVector.Get<FLightQualityLowDim>())
+		{
+			// Low does not support shadows
+			PermutationVector.Set<FVirtualShadowMapMask>(false);
+		}
+
+		if (!Substrate::IsSubstrateEnabled() || !IsExperimentalToonUnifiedDiffuseEnabled())
+		{
+			PermutationVector.Set<FToonDataOutputDim>(false);
+		}
+
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FSourceShapeDim>() == ELightSourceShape::Directional)
+		{
+			return false;
+		}
+
+		const FPermutationDomain CanonicalPermutation = RemapPermutation(PermutationVector, Parameters.Platform);
+		if (CanonicalPermutation.ToDimensionValueId() != PermutationVector.ToDimensionValueId())
+		{
+			return false;
+		}
+
+		if (PermutationVector.Get<FVirtualShadowMapMask>() && !DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
+		{
+			return false;
+		}
+
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		if (PermutationVector.Get<FVirtualShadowMapMask>())
+		{
+			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+			FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		}
+
+		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
+
+		if (Substrate::IsSubstrateEnabled() && FDataDrivenShaderPlatformInfo::GetSupportsDxc(Parameters.Platform))
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
+		}
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSimplifiedDeferredLightPS, "/Engine/Private/SimplifiedDeferredLighting.usf", "SimplifiedDeferredLightPixelMain", SF_Pixel);
+
 /** Shader used to compose toon diffuse lighting. */
 class FDeferredLightApplyToonDiffusePS : public FGlobalShader
 {
@@ -3306,6 +3399,69 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRenderLightOverlapParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDeferredLightVS::FParameters, VS)
 END_SHADER_PARAMETER_STRUCT()
 
+/** Shader parameters for the reduced quality Standard Deferred Light pass */
+BEGIN_SHADER_PARAMETER_STRUCT(FRenderSimplifiedLightParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FSimplifiedDeferredLightPS::FParameters, PS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDeferredLightVS::FParameters, VS)
+END_SHADER_PARAMETER_STRUCT()
+
+/**
+ * Renders a local light whose LightRenderingQuality is Medium or Low
+ */
+static void RenderSimplifiedLight(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const FMinimalSceneTextures& SceneTextures,
+	const FLightSceneInfo* LightSceneInfo,
+	FRDGTextureRef ScreenShadowMaskTexture,
+	FRDGTextureRef LightingChannelsTexture,
+	ELightRenderingQuality RenderingQuality,
+	TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> VirtualShadowMapUniformBuffer,
+	FRDGTextureRef ShadowMaskBits,
+	int32 VirtualShadowMapId,
+	ESubstrateTileType SubstrateTileType)
+{
+	const FLightSceneProxy* RESTRICT LightProxy = LightSceneInfo->Proxy;
+	// The batched pass calls this once per tile type, relying on the stencil test to cover each pixel exactly once.
+	const bool bOutputToonData = MayRenderSubstrateToon(SubstrateTileType);
+
+	// Only local lights report a reduced quality, so the light always has bounding geometry to draw.
+	check(LightProxy->GetLightType() != LightType_Directional);
+
+	// A Low quality light casts no dynamic shadows, so its shadow resources are already unset by the caller.
+	FRenderSimplifiedLightParameters* PassParameters = GraphBuilder.AllocParameters<FRenderSimplifiedLightParameters>();
+	PassParameters->PS = GetDeferredLightPSParameters(
+		GraphBuilder, Scene, View, LightSceneInfo, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.UniformBuffer, View.HairStrandsViewData.UniformBuffer,
+		ScreenShadowMaskTexture, LightingChannelsTexture, false /*bCloudShadow*/,
+		VirtualShadowMapUniformBuffer, ShadowMaskBits, VirtualShadowMapId);
+	PassParameters->VS = FDeferredLightVS::GetParameters(View, LightSceneInfo, false);
+
+	if (bOutputToonData)
+	{
+		// Nothing here writes toon data, but the targets are part of the blend state for these tiles.
+		const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
+		PassParameters->PS.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData0, ERenderTargetLoadAction::ELoad);
+		PassParameters->PS.RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData1, ERenderTargetLoadAction::ELoad);
+		check(!Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()));
+	}
+
+	FSimplifiedDeferredLightPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FSimplifiedDeferredLightPS::FSourceShapeDim>(LightProxy->IsRectLight() ? ELightSourceShape::Rect : ELightSourceShape::Capsule);
+	PermutationVector.Set<FSimplifiedDeferredLightPS::FSourceTextureDim>(LightProxy->IsRectLight() && LightProxy->HasSourceTexture());
+	PermutationVector.Set<FSimplifiedDeferredLightPS::FLightingChannelsDim>(View.bUsesLightingChannels);
+	// RemapPermutation clears this again for the diffuse only path.
+	PermutationVector.Set<FSimplifiedDeferredLightPS::FVirtualShadowMapMask>(VirtualShadowMapId != INDEX_NONE && ShadowMaskBits != nullptr);
+	PermutationVector.Set<FSimplifiedDeferredLightPS::FLightQualityLowDim>(RenderingQuality == ELightRenderingQuality::Low);
+	PermutationVector.Set<FSimplifiedDeferredLightPS::FToonDataOutputDim>(bOutputToonData);
+	PermutationVector = FSimplifiedDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
+
+	TShaderMapRef<FSimplifiedDeferredLightPS> PixelShader(View.ShaderMap, PermutationVector);
+
+	// The permutation domain is small enough that every variant is precached, so there is no ubershader fallback.
+	InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PixelShader, PassParameters, SubstrateTileType, TEXT("Light::SimplifiedDeferred"));
+}
+
 static void RenderLight(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
@@ -3336,6 +3492,16 @@ static void RenderLight(
 		INC_DWORD_STAT(STAT_NumLightsUsingStandardDeferred);
 	}
 	
+	// The culling visualizer reports the cost of the full shading path, so it keeps rendering the full shader.
+	const ELightRenderingQuality LightQuality = LightSceneInfo->Proxy->GetLightRenderingQuality();
+	if (LightQuality != ELightRenderingQuality::High && !bRenderOverlap && !View.Family->EngineShowFlags.VisualizeLightCulling)
+	{
+		RenderSimplifiedLight(
+			GraphBuilder, Scene, View, SceneTextures, LightSceneInfo, ScreenShadowMaskTexture, LightingChannelsTexture,
+			LightQuality, VirtualShadowMapUniformBuffer, ShadowMaskBits, VirtualShadowMapId, SubstrateTileType);
+		return;
+	}
+
 	const FLightSceneProxy* RESTRICT LightProxy = LightSceneInfo->Proxy;
 	const bool bUseIESTexture = View.Family->EngineShowFlags.TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
 	const bool bTransmission = LightProxy->Transmission();
@@ -4346,6 +4512,48 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 				{
 					PSOInitializerForSubstrateTileType(RHIPixelShader, PermutationVector, ESubstrateTileType::ECount);
 				}
+			}
+		}
+	}
+
+	// Reduced quality lights
+	FShaderType* SimplifiedShaderType = FShaderType::GetShaderTypeByName(FSimplifiedDeferredLightPS::GetStaticType().GetName());
+	FGlobalShaderType* SimplifiedGlobalShaderType = SimplifiedShaderType->GetGlobalShaderType();
+	for (int32 PermutationId = 0; PermutationId < SimplifiedGlobalShaderType->GetPermutationCount(); PermutationId++)
+	{
+		if (SimplifiedGlobalShaderType->ShouldCompilePermutation(ShaderPlatform, PermutationId, PermutationFlags) &&
+			SimplifiedGlobalShaderType->ShouldPrecachePermutation(ShaderPlatform, PermutationId, PermutationFlags) == EShaderPermutationPrecacheRequest::Precached)
+		{
+			TShaderRef<FShader> SimplifiedGlobalShader = GlobalShaderMap->GetShader(SimplifiedGlobalShaderType, PermutationId);
+
+			FRHIPixelShader* SimplifiedRHIPixelShader = static_cast<FRHIPixelShader*>(SimplifiedGlobalShader.GetRHIShaderBase(SF_Pixel, bRequired));
+			if (SimplifiedRHIPixelShader)
+			{
+				const FSimplifiedDeferredLightPS::FPermutationDomain PermutationVector(PermutationId);
+				const bool bOutputToonData = PermutationVector.Get<FSimplifiedDeferredLightPS::FToonDataOutputDim>();
+
+				// The batched pass draws per tile type, the unbatched one always draws untiled
+				auto AddSimplifiedPSOInitializers = [&](ESubstrateTileType TileType)
+				{
+					if (MayRenderSubstrateToon(TileType) != bOutputToonData)
+					{
+						return;
+					}
+
+					AddPSOInitializer(false /*bIsHairShader*/, false /*bSimpleLight*/, true /*bCameraInsideLightGeometry*/, true /*bReverseCulling*/, false /*bIsDirectional*/, TileType, SimplifiedRHIPixelShader);
+					AddPSOInitializer(false /*bIsHairShader*/, false /*bSimpleLight*/, true /*bCameraInsideLightGeometry*/, false /*bReverseCulling*/, false /*bIsDirectional*/, TileType, SimplifiedRHIPixelShader);
+					AddPSOInitializer(false /*bIsHairShader*/, false /*bSimpleLight*/, false /*bCameraInsideLightGeometry*/, true /*bReverseCulling*/, false /*bIsDirectional*/, TileType, SimplifiedRHIPixelShader);
+					AddPSOInitializer(false /*bIsHairShader*/, false /*bSimpleLight*/, false /*bCameraInsideLightGeometry*/, false /*bReverseCulling*/, false /*bIsDirectional*/, TileType, SimplifiedRHIPixelShader);
+				};
+
+				if (Substrate::IsSubstrateEnabled())
+				{
+					for (int32 TypeIndex = 0; TypeIndex <= (int32)ESubstrateTileType::EComplexSpecial; ++TypeIndex)
+					{
+						AddSimplifiedPSOInitializers((ESubstrateTileType)TypeIndex);
+					}
+				}
+				AddSimplifiedPSOInitializers(ESubstrateTileType::ECount);
 			}
 		}
 	}

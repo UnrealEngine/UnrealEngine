@@ -59,6 +59,18 @@ FDeferredLightData InitDeferredLightFromUniforms()
 	return InitDeferredLightFromUniforms(LightType);
 }
 
+// Only non directional lights support clip mask
+void ApplyLightClipMask(inout float3 LightColor, float3 TranslatedWorldPosition)
+{
+#if LIGHT_SOURCE_SHAPE > 0
+	BRANCH
+		if (any(DeferredLightUniforms.ClipAmountMax) || any(DeferredLightUniforms.ClipAmountMin))
+		{
+			LightColor *= GetLightClipMask(DeferredLightUniforms.LightClipBoxRow0, DeferredLightUniforms.LightClipBoxRow1, DeferredLightUniforms.LightClipBoxRow2, TranslatedWorldPosition);
+		}
+#endif
+}
+
 // Special version for mobile. Used only for punctual local light (point or spot)
 FDeferredLightData SetupLightDataForStandardDeferred_Mobile(uint InLightType)
 {

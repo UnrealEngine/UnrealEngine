@@ -473,7 +473,7 @@ protected:
 	const uint8 bForceCachedShadowsForMovablePrimitives : 1;
 
 	/** Whether the light shadows are computed with shadow-mapping or ray-tracing (when available). */
-	const TEnumAsByte<ECastRayTracedShadow::Type> CastRaytracedShadow;
+	TEnumAsByte<ECastRayTracedShadow::Type> CastRaytracedShadow;
 
 	/** Per-light rendering quality. */
 	const ELightRenderingQuality LightRenderingQuality;

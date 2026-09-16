@@ -321,6 +321,106 @@ FCapsuleLight GetCapsule( float3 ToLight, FDeferredLightData LightData )
 	return Capsule;
 }
 
+struct FSimplifiedLocalLightGeometry
+{
+	float3 ToLight;
+	float3 L;
+	float Attenuation;
+};
+
+FSimplifiedLocalLightGeometry GetSimplifiedLocalLightGeometry(float3 TranslatedWorldPosition, FDeferredLightData LightData)
+{
+	float3 ToLight = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
+	if (LightData.bRectLight)
+	{
+		FSimplifiedLocalLightGeometry Geometry = (FSimplifiedLocalLightGeometry)0;
+		Geometry.ToLight = ToLight;
+		if (dot(ToLight, ToLight) > 1.e-8f)
+		{
+			Geometry.Attenuation = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, Geometry.ToLight, Geometry.L);
+		}
+		return Geometry;
+	}
+
+	FSimplifiedLocalLightGeometry Geometry;
+	Geometry.ToLight = ToLight;
+	float DistanceSqr = dot(ToLight, ToLight);
+	Geometry.L = ToLight * rsqrt(max(DistanceSqr, 1.e-8f));
+
+	if (LightData.bInverseSquared)
+	{
+		Geometry.Attenuation = rcp(DistanceSqr + 1.0f);
+		Geometry.Attenuation *= Square(saturate(1.0f - Square(DistanceSqr * Square(LightData.InvRadius))));
+	}
+	else
+	{
+		Geometry.Attenuation = RadialAttenuation(ToLight * LightData.InvRadius, LightData.FalloffExponent);
+	}
+
+	if (LightData.bSpotLight)
+	{
+		Geometry.Attenuation *= SpotAttenuation(Geometry.L, -LightData.Direction, LightData.SpotAngles);
+	}
+	return Geometry;
+}
+
+struct FSimplifiedLocalLightShading
+{
+	float3 Diffuse;
+	float3 Specular;
+};
+
+FSimplifiedLocalLightShading EvaluateSimplifiedLocalLight(
+	FDeferredLightData LightData, FSimplifiedLocalLightGeometry Geometry, float3 N, float3 V,
+	float3 DiffuseColor, float3 SpecularColor, float Roughness, bool bDiffuseOnly, bool bEnergyCompensation)
+{
+	FSimplifiedLocalLightShading Lighting = (FSimplifiedLocalLightShading)0;
+	if (LightData.bRectLight)
+	{
+		FRect Rect = GetRect(Geometry.ToLight, LightData);
+		if (!IsRectVisible(Rect) || dot(Rect.Axis[2], Rect.Origin) <= 0.001f)
+		{
+			return Lighting;
+		}
+		const FRectTexture SourceTexture = ConvertToRectTexture(LightData);
+		FAreaLight AreaLight = CreateAreaLight(Roughness, N, V, Rect, SourceTexture);
+		float3 Irradiance = AreaLight.FalloffColor * (AreaLight.Falloff * AreaLight.NoL);
+		Lighting.Diffuse = Diffuse_Lambert(DiffuseColor) * Irradiance * LightData.DiffuseScale * Geometry.Attenuation;
+		if (!bDiffuseOnly)
+		{
+			Lighting.Specular = RectGGXApproxLTC(max(Roughness, 0.04f), SpecularColor, N, V, Rect, SourceTexture)
+				* LightData.SpecularScale * Geometry.Attenuation;
+		}
+		return Lighting;
+	}
+
+	DiffuseColor *= LightData.DiffuseScale;
+	SpecularColor *= LightData.SpecularScale;
+	BRANCH
+	if (Geometry.Attenuation > 0.0f)
+	{
+		float Irradiance = saturate(dot(N, Geometry.L)) * Geometry.Attenuation;
+		Lighting.Diffuse = Diffuse_Lambert(DiffuseColor);
+		if (!bDiffuseOnly)
+		{
+			float SafeRoughness = max(Roughness, 0.04f);
+			float3 H = V + Geometry.L;
+			H *= rsqrt(max(dot(H, H), 1.e-8f));
+			float NoH = saturate(dot(N, H));
+			Lighting.Specular = (D_GGX(Pow4(SafeRoughness), NoH) * Vis_Implicit()) * F_None(SpecularColor);
+			if (bEnergyCompensation)
+			{
+				const FBxDFEnergyTerms EnergyTerms = ComputeGGXSpecEnergyTerms(SafeRoughness, saturate(dot(N, V)), SpecularColor);
+				Lighting.Diffuse *= ComputeEnergyPreservation(EnergyTerms);
+				Lighting.Specular *= ComputeEnergyConservation(EnergyTerms);
+			}
+		}
+		Lighting.Diffuse *= Irradiance;
+		Lighting.Specular *= Irradiance;
+	}
+	return Lighting;
+}
+
 // UE_DEPRECATED 5.7 - Deprecated by Substrate - Uses SubstrateDeferredLighting() instead
 FLightAccumulator AccumulateDynamicLighting(
 	float3 TranslatedWorldPosition, float3 CameraVector, FGBufferData GBuffer, half AmbientOcclusion,

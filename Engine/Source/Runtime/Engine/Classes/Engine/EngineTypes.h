@@ -512,7 +512,6 @@ namespace ECastRayTracedShadow
 
 /**
  * Per-light rendering quality. Selects how much the light's shading is simplified.
- * Currently only affects the mobile deferred renderer.
  */
 UENUM(BlueprintType)
 enum class ELightRenderingQuality : uint8
