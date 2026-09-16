@@ -18,6 +18,7 @@ namespace UE::Cameras
 UE_DEFINE_CAMERA_NODE_EVALUATOR(FBoomArmCameraNodeEvaluator)
 
 UE_DECLARE_CAMERA_DEBUG_BLOCK_START(GAMEPLAYCAMERAS_API, FBoomArmCameraDebugBlock)
+	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(bool, bIsEnabled)
 	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(FVector2d, BoomYawPitch)
 	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(double, CumulativePull)
 	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(bool, bDidClampPull)
@@ -52,6 +53,7 @@ void FBoomArmCameraNodeEvaluator::OnInitialize(const FCameraNodeEvaluatorInitial
 	BoomOffsetReader.Initialize(BoomArmNode->BoomOffset);
 	MaxForwardInterpolationFactorReader.Initialize(BoomArmNode->MaxForwardInterpolationFactor);
 	MaxBackwardInterpolationFactorReader.Initialize(BoomArmNode->MaxBackwardInterpolationFactor);
+	BoomArmEnabledReader.Initialize(BoomArmNode->IsEnabled);
 
 	LastPivotLocation = FVector3d::ZeroVector;
 	CumulativePull = 0.0;
@@ -76,6 +78,13 @@ FRotator FBoomArmCameraNodeEvaluator::ComputeBoomRotation(const FCameraNodeEvalu
 
 void FBoomArmCameraNodeEvaluator::OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult)
 {
+	if (!BoomArmEnabledReader.Get(OutResult.VariableTable))
+	{
+		LastPivotLocation = OutResult.CameraPose.GetLocation();
+		CumulativePull = 0.0f;
+		return;
+	}
+
 	FRotator3d BoomRotation = ComputeBoomRotation(Params, OutResult);
 
 	const UBoomArmCameraNode* BoomArmNode = GetCameraNodeAs<UBoomArmCameraNode>();

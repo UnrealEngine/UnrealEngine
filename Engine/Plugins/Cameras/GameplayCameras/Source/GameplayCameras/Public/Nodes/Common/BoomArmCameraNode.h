@@ -45,6 +45,8 @@ protected:
 
 private:
 
+	TCameraParameterReader<bool> BoomArmEnabledReader;
+
 	TCameraParameterReader<FVector3d> BoomOffsetReader;
 	FInput2DCameraNodeEvaluator* InputSlotEvaluator = nullptr;
 
@@ -81,6 +83,13 @@ protected:
 	UE_API virtual FCameraNodeEvaluatorPtr OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const override;
 
 public:
+
+	/**
+	 * Whether the boom arm applies at all. When off, neither the input-driven rotation nor the boom
+	 * offset is applied: the node passes its pivot through unchanged, as if the rig had no boom arm.
+	 */
+	UPROPERTY(EditAnywhere, Category = Common)
+	FBooleanCameraParameter IsEnabled = true;
 
 	/** The offset of the boom. Rotation occurs at the base (i.e. before the offset). */
 	UPROPERTY(EditAnywhere, Category=Common)

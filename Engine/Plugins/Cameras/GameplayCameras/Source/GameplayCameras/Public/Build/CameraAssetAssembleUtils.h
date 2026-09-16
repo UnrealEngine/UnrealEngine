@@ -508,6 +508,27 @@ public:
 	}
 
 	/**
+	 * Variant of AddBlendableParameter for blendable structs
+	 */
+	ThisType& AddBlendableParameter(const FString& ParameterName, const UScriptStruct* InScriptStruct, UCameraNode* Target, FName TargetPropertyName)
+	{
+		UCameraObjectInterfaceBlendableParameter* BlendableParameter = NewObject<UCameraObjectInterfaceBlendableParameter>(CameraRig);
+		BlendableParameter->InterfaceParameterName = ParameterName;
+		BlendableParameter->VariableType = ECameraVariableType::BlendableStruct;
+		BlendableParameter->BlendableStructType = InScriptStruct;
+
+		NamedObjectRegistry->Register(BlendableParameter, ParameterName);
+		CameraRig->Interface.BlendableParameters.Add(BlendableParameter);
+
+		UCameraObjectInterfaceParameterGetter* Getter = NewObject<UCameraObjectInterfaceParameterGetter>(CameraRig);
+		Getter->ParameterGuid = BlendableParameter->GetGuid();
+		ensure(Getter->ParameterGuid.IsValid());
+		CameraRig->Connections.Add(Getter, NAME_None, Target, TargetPropertyName);
+
+		return *static_cast<ThisType*>(this);
+	}
+
+	/**
 	 * A variant of ExposeParameter that retrieves the target node from the named registry.
 	 *
 	 * The created parameter is automatically stored in the named object registry under its name.
@@ -518,6 +539,18 @@ public:
 		ensure(Target);
 		return AddBlendableParameter(ParameterName, ParameterType, Target, TargetPropertyName);
 	}
+
+	/**
+	 * A variant of ExposeParameter for blendable structs that retrieves the target node from the named registry.
+	 *
+	 * The created parameter is automatically stored in the named object registry under its name.
+	 */
+	ThisType& AddBlendableParameter(const FString& ParameterName, const UScriptStruct* InScriptStruct, const FString& TargetName, FName TargetPropertyName)
+	{
+		UCameraNode* Target = NamedObjectRegistry->Get<UCameraNode>(TargetName);
+		ensure(Target);
+		return AddBlendableParameter(ParameterName, InScriptStruct, Target, TargetPropertyName);
+	}	
 
 	/**
 	 * Creates a new exposed rig parameter and hooks it up to the given camera node's property.
