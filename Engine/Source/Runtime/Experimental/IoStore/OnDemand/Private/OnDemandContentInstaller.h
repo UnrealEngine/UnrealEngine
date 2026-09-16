@@ -270,6 +270,7 @@ private:
 	void							NotifyInstallProgress(FRequest& Request);
 	void							DestroyRequest(FRequest& Request);
 	void							CompleteInstallRequest(FRequest& Request);
+	void							CompleteInstallRequestWithoutCache(FRequest& Request);
 	void							CompletePurgeRequest(FRequest& Request);
 	void							CompleteDefragRequest(FRequest& Request);
 	void							CompleteVerifyRequest(FRequest& Request);

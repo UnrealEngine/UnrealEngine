@@ -778,6 +778,7 @@ public:
 	 * @param	OnProgress			Optional progress callback.
 	 * 
 	 * @return A handle representing the install request. @see FOnDemandInstallRequest
+	 * @note A None handle can still deliver one completion if the install cache is unavailable.
 	 */
 	virtual FOnDemandInstallRequest Install(
 			FOnDemandInstallArgs&& Args,
@@ -829,6 +830,10 @@ public:
 	virtual void DumpMountedContainersToLog() const = 0;
 	/** Return if the OnDemand streaming system is enabled. */
 	virtual bool IsOnDemandStreamingEnabled() const = 0;
+	/**
+	 * Returns false when the cache is disabled by configuration or failed to reserve its space at startup.
+	 */
+	virtual bool IsInstallCacheEnabled() const = 0;
 	/** Set streaming options.*/
 	virtual void SetStreamingOptions(EOnDemandStreamingOptions Options) = 0;
 	/**

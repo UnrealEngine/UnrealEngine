@@ -3,6 +3,7 @@
 #include "OnDemandIoStore.h"
 
 #include "Algo/Accumulate.h"
+#include "AnalyticsEventAttribute.h"
 #include "Algo/AnyOf.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
@@ -11,6 +12,7 @@
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
 #include "DebugCommands.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -52,6 +54,8 @@
 #include "Serialization/MemoryReader.h"
 #include "Statistics.h"
 
+#include <atomic>
+
 #if !(UE_BUILD_SHIPPING|UE_BUILD_TEST)
 #include "String/LexFromString.h"
 #endif
@@ -84,6 +88,34 @@ static FAutoConsoleVariableRef CVar_IaxDevModeEnabled (
 	GIaxDevModeEnabled,
 	TEXT("Whether IAX development mode is enabled or not.")
 );
+
+bool GIaxRetryInstallCacheStorageCreationForever = true;
+static FAutoConsoleVariableRef CVar_IaxRetryInstallCacheStorageCreationForever(
+	TEXT("iax.RetryInstallCacheStorageCreationForever"),
+	GIaxRetryInstallCacheStorageCreationForever,
+	TEXT("Whether a failed indexed cache storage creation is retried until it succeeds.")
+);
+
+static std::atomic<bool> GReportInstallCacheStorageCreationFailed{ false };
+
+// Utility function to complete a request if installer does not exist. 
+template <typename FResultType, typename FCompletedType>
+static void CompleteDisabledOnGameThread(FCompletedType&& OnCompleted)
+{
+	if (!OnCompleted)
+	{
+		return;
+	}
+
+	FResultType Result;
+	Result.Error = UE::IoStore::Disabled();
+	ExecuteOnGameThread(
+		UE_SOURCE_LOCATION,
+		[OnCompleted = MoveTemp(OnCompleted), Result = MoveTemp(Result)]() mutable
+		{
+			OnCompleted(MoveTemp(Result));
+		});
+}
 
 extern int32 GIasHttpCacheJournalMagic;
 
@@ -361,24 +393,26 @@ FIoStatus FOnDemandIoStore::Initialize()
 
 	FIoStatus InstallCacheStatus = InstallCacheConfig.IsOk() ?
 		InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
-	if (!InstallCacheStatus.IsOk())
+	if (InstallCacheStatus.IsOk() == false)
 	{
+		bInstallCacheDisabled = true;
 		if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
 		{
 			UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
+			if (InstallCacheConfig.IsOk())
+			{
+				InstallCacheStatus = FIoStatus::Ok;
+			}
 		}
 		else
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *InstallCacheStatus.ToString());
 		}
 	}
-	else
-	{
-		Installer = MakeUnique<FOnDemandContentInstaller>(*this);
-	}
-	
 
-	if (InstallCacheStatus.IsOk() && FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
+	Installer = MakeUnique<FOnDemandContentInstaller>(*this);
+
+	if (bInstallCacheDisabled == false && FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
 	{
 		UE_LOGF(LogIoStoreOnDemand, Log, "Deferring initialization of child process install cache until post server fork")
 		OnServerPostForkHandle = FCoreDelegates::OnChildEndFramePostFork.AddLambda(
@@ -389,6 +423,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 					InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
 				if (!InstallCacheStatus.IsOk())
 				{
+					bInstallCacheDisabled = true;
 					if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
 					{
 						UE_LOGF(LogIoStoreOnDemand, Log, "Child process Install cache disabled");
@@ -695,6 +730,13 @@ void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&
 		}
 		return;
 	}
+
+	if (IsInstallCacheEnabled() == false)
+	{
+		CompleteDisabledOnGameThread<FOnDemandPurgeResult>(MoveTemp(OnCompleted));
+		return;
+	}
+
 	Installer->EnqueuePurgeRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
@@ -712,6 +754,13 @@ void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragComplet
 		}
 		return;
 	}
+
+	if (IsInstallCacheEnabled() == false)
+	{
+		CompleteDisabledOnGameThread<FOnDemandDefragResult>(MoveTemp(OnCompleted));
+		return;
+	}
+
 	Installer->EnqueueDefragRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
@@ -729,6 +778,13 @@ void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
 		}
 		return;
 	}
+
+	if (IsInstallCacheEnabled() == false)
+	{
+		CompleteDisabledOnGameThread<FOnDemandVerifyCacheResult>(MoveTemp(OnCompleted));
+		return;
+	}
+
 	Installer->EnqueueVerifyRequest(MoveTemp(OnCompleted));
 }
 
@@ -772,7 +828,7 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 			return false;
 		}));
 
-		if (bRemoved && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
+		if (bRemoved && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
 		{
 			PackageStoreBackend->NeedsUpdate();
 		}
@@ -1141,12 +1197,22 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(const FOnDemandInstallCacheCo
 				OnDemandInstallRequestedSize = EarlyStartupSize;
 			}
 
-			// When IAD is assigned to an indexed cache, we *have* to get enough disk space.
 			while (true)
 			{
 				if (!Experimental::FIndexedCacheStorageManager::Get().CreateCacheStorage(OnDemandInstallRequestedSize, SelectedCacheIndex))
 				{
-					continue;
+					// Can be opted out via iax.RetryInstallCacheStorageCreationForever
+					if (GIaxRetryInstallCacheStorageCreationForever)
+					{
+						continue;
+					}
+
+					// Flag for analytics
+					constexpr bool bReportFailureToAnalytics = true;
+					GReportInstallCacheStorageCreationFailed.store(bReportFailureToAnalytics, std::memory_order_relaxed);
+
+					UE_LOGF(LogIoStoreOnDemand, Warning, "Failed to create indexed cache storage %d (%ls), continuing without install cache", SelectedCacheIndex, *OnDemandInstallCacheConfig.IndexedCacheStorageName);
+					return FIoStatusBuilder(EIoErrorCode::Disabled) << TEXT("Failed to create indexed cache storage");
 				}
 
 				FString MountPath = Experimental::FIndexedCacheStorageManager::Get().MountCacheStorage(SelectedCacheIndex);
@@ -1515,7 +1581,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 		Containers.Append(MoveTemp(RequestedContainers));
 	}
 
-	if (ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
+	if (bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
 	{
 		PackageStoreBackend->NeedsUpdate();
 	}
@@ -1587,7 +1653,7 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 		}
 	}
 
-	if (bAddedContainerHeaders && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
+	if (bAddedContainerHeaders && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
 	{
 		PackageStoreBackend->NeedsUpdate();
 	}
@@ -2134,6 +2200,11 @@ bool FOnDemandIoStore::IsOnDemandStreamingEnabled() const
 	return HttpIoBackend.IsValid();
 }
 
+bool FOnDemandIoStore::IsInstallCacheEnabled() const
+{
+	return bInstallCacheDisabled == false;
+}
+
 void FOnDemandIoStore::SetStreamingOptions(EOnDemandStreamingOptions Options) 
 {
 	StreamingOptions = Options;
@@ -2160,6 +2231,12 @@ bool FOnDemandIoStore::GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, c
 
 void FOnDemandIoStore::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
+	// When install cache creation fails, the installer does not exist. Reporting failure here. 
+	if (GReportInstallCacheStorageCreationFailed.exchange(false, std::memory_order_relaxed))
+	{
+		OutAnalyticsArray.Emplace(TEXT("IadInstallCacheStorageCreationFailed"), true);
+	}
+
 	if (Installer.IsValid())
 	{
 		Installer->ReportAnalytics(OutAnalyticsArray);

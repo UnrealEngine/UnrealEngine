@@ -9,6 +9,7 @@
 #include "Async/UniqueLock.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/MpscQueue.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformProcess.h"
@@ -179,7 +180,7 @@ int32 SecondsToMillicseconds(double Seconds)
 struct FGetPackageStoreEntryParams
 {
 	FPackageStore& PackageStore;
-	IOnDemandPackageStoreBackend& OnDemandPackageStore;
+	IOnDemandPackageStoreBackend* OnDemandPackageStore = nullptr;
 	FPackageId PackageId;
 	FPackageStoreEntry& OutPackageStoreEntry;
 	bool& bOutOnDemand;
@@ -194,14 +195,14 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 		Params.PackageStore,
 		[&Params, &EntryStatus](IPackageStoreBackend& Backend)
 		{
-			const bool bOnDemandPackageStore = &Params.OnDemandPackageStore == &Backend;
+			const bool bOnDemandPackageStore = Params.OnDemandPackageStore == &Backend;
 			if (bOnDemandPackageStore)
 			{
 				// When running with -iax.devmode, the on-demand package store reports
 				// unreferenced entries as 'Missing' so that lower-priority backends
 				// (e.g., the file backend) can attempt to load the package.
 				// Query the on-demand package store directly to bypass the development mode check.
-				EntryStatus = Params.OnDemandPackageStore.GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry);
+				EntryStatus = Params.OnDemandPackageStore->GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry);
 			}
 			else
 			{
@@ -267,7 +268,7 @@ void VisitPackageDependencies(
 		bool bOnDemand = false;
 		const EPackageStoreEntryStatus EntryStatus = GetPackageStoreEntry({
 			PackageStore,
-			*OnDemandPackageStore,
+			OnDemandPackageStore.Get(),
 			PackageId,
 			PackageStoreEntry,
 			bOnDemand });
@@ -606,7 +607,7 @@ public:
 		WakeEvent->Trigger();
 	}
 
-	void WaitUntilIdle(FTimespan Timeout)
+	void WaitUntilIdle(FTimespan WaitTimeout)
 	{
 		TSharedPtr<FEventRef> Done = MakeShared<FEventRef>(); // this is shared in case the Wait times out - the event needs to outlive this function
 
@@ -614,7 +615,7 @@ public:
 			TEXT("WaitBarrier"), 
 			[Done] { (*Done)->Trigger(); });
 
-		(*Done)->Wait(uint32(Timeout.GetTotalMilliseconds()));
+		(*Done)->Wait(uint32(WaitTimeout.GetTotalMilliseconds()));
 	}
 
 private:
@@ -772,6 +773,18 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
 	FRequest::FInstall& InstallData = Request->AsInstall();
 	InstallData.Request->IoStore = IoStore.AsWeak();
+
+	if (IoStore.IsInstallCacheEnabled() == false)
+	{
+		FOnDemandContentInstallerStats::OnRequestEnqueued();
+
+		InstallerThread->SubmitWork(
+			TEXT("CompleteIoStoreOnDemandInstallRequestWithoutCache"),
+			[this, Request] { CompleteInstallRequestWithoutCache(*Request); });
+
+		return InstallData.Request;
+	}
+
 	InstallData.CacheHandle = IoStore.GetInstallCacheForWrite()->BeginInstall();
 
 	FOnDemandContentInstallerStats::OnRequestEnqueued();
@@ -1103,6 +1116,93 @@ void FOnDemandContentInstaller::PinCachedChunks(
 
 		ContainerIndex++;
 	}
+}
+
+void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Request)
+{
+	using namespace UE::IoStore::Private;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::CompleteInstallRequestWithoutCache);
+
+	FRequest::FInstall& InstallRequest	= Request.AsInstall();
+	const FOnDemandInstallArgs& Args	= InstallRequest.Args;
+	Request.Priority					= Args.Priority;
+
+	if (InstallRequest.Args.ContentHandle.IsValid() == false)
+	{
+		Request.Result = MakeError(UE::Core::ArgumentError(TEXT("ContentHandle"), TEXT("Invalid content handle")));
+		return CompleteInstallRequest(Request);
+	}
+
+	// Replicate what the install path does to expand the package IDs and containers
+	// based on a given request.
+	TSet<FSharedOnDemandContainer> ContainersForInstallation;
+	TSet<FPackageId> RequestedPackageIds;
+	const FIoStatus ExpandStatus = IoStore.GetContainersAndPackagesForInstall(
+		Args.MountId, Args.TagSets, Args.PackageIds, Args.ExcludedPackageIds,
+		ContainersForInstallation, RequestedPackageIds);
+
+	bool bContentAvailableLocally = ExpandStatus.IsOk();
+	if (bContentAvailableLocally)
+	{
+		const bool bIncludeSoftReferences = EnumHasAnyFlags(Args.Options, EOnDemandInstallOptions::InstallSoftReferences);
+		const bool bAllowMissingDependencies = EnumHasAnyFlags(Args.Options, EOnDemandInstallOptions::AllowMissingDependencies);
+
+		auto FilterSoftRefs = [&Args](FPackageId SoftRef)
+		{
+			return !Args.ExcludedPackageIds.Contains(SoftRef);
+		};
+
+		TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter;
+		if (Args.ExcludedPackageIds.IsEmpty() == false)
+		{
+			SoftRefFilter = FilterSoftRefs;
+		}
+
+		FPackageStoreReadScope ReadScope(FPackageStore::Get());
+
+		VisitPackageDependencies(
+			IoStore.PackageStoreBackend,
+			RequestedPackageIds,
+			bIncludeSoftReferences,
+			[&bContentAvailableLocally, bAllowMissingDependencies, &RequestedPackageIds](
+				FPackageId PackageId,
+				EPackageStoreEntryStatus EntryStatus,
+				const FPackageStoreEntry& PackageStoreEntry,
+				bool bIsOnDemand)
+			{
+				// The on-demand backend is never mounted on this path (it is created together with
+				// the install cache), so on-demand only packages are technically missing here.
+				if (EntryStatus == EPackageStoreEntryStatus::Ok && !bIsOnDemand)
+				{
+					return true;
+				}
+
+				// Check if missing dependencies are okay and see if the package is a dependency.
+				const bool bIsMissing =
+					EntryStatus == EPackageStoreEntryStatus::Missing || EntryStatus == EPackageStoreEntryStatus::None;
+				if (bIsMissing && bAllowMissingDependencies && !RequestedPackageIds.Contains(PackageId))
+				{
+					return true;
+				}
+
+				bContentAvailableLocally = false;
+				return false;
+			},
+			SoftRefFilter,
+			&ReadScope);
+	}
+
+	if (bContentAvailableLocally == false)
+	{
+		// DoNotDownload checks if the content is already cached. Return the default
+		// value in case
+		Request.Result = MakeError(EnumHasAnyFlags(Args.Options, EOnDemandInstallOptions::DoNotDownload)
+			? UE::IoStore::OnDemand::DownloadRequired()
+			: UE::IoStore::Disabled());
+	}
+
+	return CompleteInstallRequest(Request);
 }
 
 void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
@@ -1956,7 +2056,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	// This must be called in CompleteInstallRequest so it gets called 
 	// even if a reqeust doesn't queue up any downloads because some chunks may still be
 	// in the pending buffer.
-	if (Request.IsOk())
+	if (Request.IsOk() && InstallRequest.CacheHandle.IsValid())
 	{
 		Request.Result = IoStore.GetInstallCacheForWrite()->ConditionallyFlushInstall(*InstallRequest.CacheHandle);
 	}

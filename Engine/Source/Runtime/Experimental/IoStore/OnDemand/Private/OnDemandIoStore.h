@@ -722,6 +722,7 @@ public:
 	virtual FIoStatus					GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const override;
 	virtual FIoStatus					GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArgs> Args, TArrayView<FOnDemandIsOnDemandResult> OutResults) const override;
 	virtual FOnDemandCacheUsage			GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const override;
+	virtual bool						IsInstallCacheEnabled() const override;
 	virtual void						DumpMountedContainersToLog() const override;
 	virtual bool						IsOnDemandStreamingEnabled() const override;
 	virtual void						SetStreamingOptions(EOnDemandStreamingOptions Options) override;
@@ -787,6 +788,8 @@ private:
 #endif // !UE_BUILD_SHIPPING
 
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
+	/** Set once the install cache is known to be unavailable for the rest of the session. */
+	bool									bInstallCacheDisabled = false;
 	
 #if UE_SERVER
 	FSharedInstallCache						InstallCaches[2];
