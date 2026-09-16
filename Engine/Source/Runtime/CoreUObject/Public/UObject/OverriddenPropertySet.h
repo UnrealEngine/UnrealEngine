@@ -606,7 +606,8 @@ public:
 		return Ar;
 	}
 
-	/** Do not use. Internals are prone to change, this function is only temporarily public. */
+	/** Do not use. Internals are prone to change, these functions are only temporarily public. */
+	const FOverriddenPropertyPath& GetPath() const { return Path; }
 	const UObject* GetObject() const { return Object.Get(); }
 
 private:
