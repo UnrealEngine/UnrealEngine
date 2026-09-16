@@ -18,7 +18,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
-using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using StackExchange.Redis;
 
@@ -296,6 +295,13 @@ namespace HordeServer.Server
 					{
 						string ns = op.TryGetValue("ns", out BsonValue? nsValue) ? (nsValue.ToString() ?? String.Empty) : String.Empty;
 						if (!ns.StartsWith(namespacePrefix, StringComparison.Ordinal))
+						{
+							continue;
+						}
+
+						// This service's own builds run for as long as the build takes, and are already reported
+						// with progress by CreateIndexWithProgressAsync; warning about them here says nothing new.
+						if (IsIndexBuildOp(op))
 						{
 							continue;
 						}
@@ -793,37 +799,11 @@ namespace HordeServer.Server
 		}
 
 		/// <summary>
-		/// Finds a collection's current indexes, excluding the default _id index
-		/// </summary>
-		async Task<Dictionary<string, MongoIndex>> GetExistingIndexesAsync(string collectionName, CancellationToken cancellationToken)
-		{
-			IMongoCollection<BsonDocument> collection = _mongoService.Database.GetCollection<BsonDocument>(collectionName);
-
-			Dictionary<string, MongoIndex> nameToExistingIndex = new Dictionary<string, MongoIndex>(StringComparer.Ordinal);
-			using (IAsyncCursor<BsonDocument> cursor = await collection.Indexes.ListAsync(cancellationToken))
-			{
-				while (await cursor.MoveNextAsync(cancellationToken))
-				{
-					foreach (BsonDocument document in cursor.Current)
-					{
-						MongoIndex indexDocument = BsonSerializer.Deserialize<MongoIndex>(document);
-						if (!indexDocument.Name.Equals("_id_", StringComparison.Ordinal))
-						{
-							nameToExistingIndex.Add(indexDocument.Name, indexDocument);
-						}
-					}
-				}
-			}
-			return nameToExistingIndex;
-		}
-
-		/// <summary>
 		/// Completes a registration's unique-index gate if all its unique indexes already exist
 		/// </summary>
 		async Task TryReleaseUniqueIndexGateAsync(MongoIndexRegistration registration, CancellationToken cancellationToken)
 		{
-			Dictionary<string, MongoIndex> nameToExistingIndex = await GetExistingIndexesAsync(registration.CollectionName, cancellationToken);
-			if (registration.Indexes.Where(x => x.Unique).All(x => nameToExistingIndex.TryGetValue(x.Name, out MongoIndex? existingIndex) && existingIndex.Equals(x)))
+			if (await _mongoService.UniqueIndexesExistAsync(registration, cancellationToken))
 			{
 				// Releasing is not logged here: MongoService owns the gate and reports entering it, releasing
 				// it, and timing out, all with elapsed time. A collection released by this pre-pass shows up
@@ -853,7 +833,7 @@ namespace HordeServer.Server
 				return true;
 			}
 
-			Dictionary<string, MongoIndex> nameToExistingIndex = await GetExistingIndexesAsync(registration.CollectionName, cancellationToken);
+			Dictionary<string, MongoIndex> nameToExistingIndex = await _mongoService.GetExistingIndexesAsync(registration.CollectionName, cancellationToken);
 
 			// Figure out which indexes are missing
 			List<MongoIndex> createIndexes = new List<MongoIndex>();
@@ -868,6 +848,12 @@ namespace HordeServer.Server
 				}
 				createIndexes.Add(newIndex);
 			}
+
+			// Unique indexes first. Only they gate operations, so building a slow non-unique index ahead of
+			// one leaves the gate expired and the collection un-gated for the whole of that build.
+			// OrderByDescending is stable, so indexes keep their declared order within each group.
+			createIndexes = createIndexes.OrderByDescending(x => x.Unique).ToList();
+
 			pendingUpdate.MissingIndexes = createIndexes.ConvertAll(x => x.Name);
 
 			// Release the unique-index gate as soon as the unique indexes exist, even if non-unique indexes
@@ -945,10 +931,10 @@ namespace HordeServer.Server
 				{
 					foreach (MongoIndex createIndex in createIndexes)
 					{
-						// Server log only: on a split deployment every non-worker instance takes this path
-						// while the worker fleet builds the index, so it is expected topology, not a fault.
-						// Indexes that stay missing surface through the pending-update state and health report.
-						_logger.LogWarning("Would create index {CollectionName}.{IndexName} - skipping on this instance ({Reason}).", registration.CollectionName, createIndex.Name, _serverInfo.ReadOnlyMode ? "read-only mode" : "worker run mode inactive");
+						// Server log only, and information rather than a warning: on a split deployment every
+						// non-worker instance takes this path while the worker fleet builds, so it is expected
+						// topology, not a fault. Indexes that stay missing surface through the health report.
+						_logger.LogInformation("Would create index {CollectionName}.{IndexName} - skipping on this instance ({Reason}).", registration.CollectionName, createIndex.Name, _serverInfo.ReadOnlyMode ? "read-only mode" : "worker run mode inactive");
 					}
 					pendingUpdate.LoggedSkip = true;
 				}
@@ -958,9 +944,16 @@ namespace HordeServer.Server
 			// Acquire the cluster-wide lock for updating the DB
 			Stopwatch lockTimer = Stopwatch.StartNew();
 			await using RedisLock schemaLock = new(_redisService.GetDatabase(), s_schemaLockKey);
+			bool loggedLockWait = false;
 			while (!await schemaLock.AcquireAsync(TimeSpan.FromMinutes(5.0)))
 			{
-				_logger.LogDebug("Unable to acquire lock for index update; pausing for 1s");
+				if (!loggedLockWait)
+				{
+					// Once, not once per attempt: another collection's build holds this for as long as it runs,
+					// and the line below reports how long the wait actually was.
+					_logger.LogDebug("Waiting for the cluster-wide schema lock before updating indexes for collection {CollectionName}; retrying every 1s", registration.CollectionName);
+					loggedLockWait = true;
+				}
 				await Task.Delay(TimeSpan.FromSeconds(1.0), cancellationToken);
 			}
 			if (lockTimer.Elapsed > TimeSpan.FromSeconds(1.0))
@@ -983,6 +976,10 @@ namespace HordeServer.Server
 			// progress entries are the most frequent thing this service writes.
 			Stopwatch batchTimer = Stopwatch.StartNew();
 			_auditLog.LogInformation("Creating {NumIndexes} index(es) in collection {CollectionName} ({NumDocuments} documents, {DataSize}) [{IndexNames}]", createIndexes.Count, registration.CollectionName, numDocuments, FormatSize(dataSize), indexNames);
+
+			// Counts down to the gate release below, which with unique indexes built first happens as early
+			// as it can rather than at the end of the batch.
+			int numUniqueIndexesOutstanding = createIndexes.Count(x => x.Unique);
 
 			for (int idx = 0; idx < createIndexes.Count; idx++)
 			{
@@ -1034,22 +1031,31 @@ namespace HordeServer.Server
 					_auditLog.LogWarning("Index {IndexName} in {CollectionName} ({Description}) failed after {ElapsedTime}: {Message}", createIndex.Name, registration.CollectionName, description, timer.Elapsed, ex.Message);
 					throw;
 				}
+
+				// Only reached once the index exists - every catch above either rethrows or has already
+				// retried the build. Releasing here rather than after the batch means non-unique indexes
+				// still to come do not extend the window in which the collection runs un-gated.
+				if (createIndex.Unique && --numUniqueIndexesOutstanding == 0)
+				{
+					TimeSpan readyAfter = DateTime.UtcNow - registration.RegisteredUtc;
+					registration.UniqueIndexesReady.TrySetResult();
+
+					// The gate held operations for at most MongoUniqueIndexWaitTime, so anything past that is
+					// the window in which conflicting documents could have been written. Measured from
+					// declaration, because that is when the wait started, and reported here rather than after
+					// the batch so a non-unique index failing later cannot discard it.
+					TimeSpan uniqueIndexWaitTime = _mongoService.Settings.MongoUniqueIndexWaitTime;
+					if (readyAfter > uniqueIndexWaitTime)
+					{
+						_auditLog.LogWarning("Unique index(es) on collection {CollectionName} were not in place until {ElapsedTime} after the collection was declared, longer than the {WaitTime} bounded wait ({Setting}); operations on the collection ran un-gated for {UngatedTime}.", registration.CollectionName, readyAfter, uniqueIndexWaitTime, nameof(ServerSettings.MongoUniqueIndexWaitTime), readyAfter - uniqueIndexWaitTime);
+					}
+				}
 			}
 
+			// Backstop for a collection already released above, by the gate's own check or the pre-pass, or
+			// which declared no unique indexes; TrySetResult makes the repeat harmless.
 			registration.UniqueIndexesReady.TrySetResult();
 			_auditLog.LogInformation("Finished creating {NumIndexes} index(es) in collection {CollectionName} in {ElapsedTime} [{IndexNames}]", createIndexes.Count, registration.CollectionName, batchTimer.Elapsed, indexNames);
-
-			// The gate releases above, but it only ever held operations for MongoUniqueIndexWaitTime. If the
-			// index was not in place by then, operations ran without it for the difference, which is the
-			// window in which conflicting documents could have been written. Measured from declaration
-			// rather than from the build, because that is when the gate started running - the elapsed time
-			// therefore includes queueing behind the schema lock and any retries, not just the build itself.
-			TimeSpan sinceDeclared = DateTime.UtcNow - registration.RegisteredUtc;
-			TimeSpan uniqueIndexWaitTime = _mongoService.Settings.MongoUniqueIndexWaitTime;
-			if (createIndexes.Any(x => x.Unique) && sinceDeclared > uniqueIndexWaitTime)
-			{
-				_auditLog.LogWarning("Unique index(es) on collection {CollectionName} were not in place until {ElapsedTime} after the collection was declared, longer than the {WaitTime} bounded wait ({Setting}); operations on the collection ran un-gated for {UngatedTime}.", registration.CollectionName, sinceDeclared, uniqueIndexWaitTime, nameof(ServerSettings.MongoUniqueIndexWaitTime), sinceDeclared - uniqueIndexWaitTime);
-			}
 			return true;
 		}
 
@@ -1187,6 +1193,17 @@ namespace HordeServer.Server
 		}
 
 		/// <summary>
+		/// Checks whether a $currentOp entry is an index build. Not interchangeable with
+		/// <see cref="MatchesIndexBuild"/>, which assumes the op is one already and returns true for any
+		/// entry whose index list the server does not echo.
+		/// </summary>
+		internal static bool IsIndexBuildOp(BsonDocument op)
+		{
+			return op.TryGetValue("command", out BsonValue? command) && command is BsonDocument commandDoc
+				&& commandDoc.Contains("createIndexes");
+		}
+
+		/// <summary>
 		/// Checks whether a $currentOp entry for a createIndexes command covers the given index. Servers which
 		/// do not echo the index list match on collection and database alone.
 		/// </summary>
@@ -1285,8 +1302,25 @@ namespace HordeServer.Server
 				message = null;
 			}
 
-			if (status != _lastReportedStatus || !String.Equals(message, _lastReportedMessage, StringComparison.Ordinal))
+			bool statusChanged = status != _lastReportedStatus;
+			if (statusChanged || !String.Equals(message, _lastReportedMessage, StringComparison.Ordinal))
 			{
+				// Logged as well as reported: the status service only exposes the current value on
+				// /api/v1/server/status, so a build which stalls or fails leaves nothing to alert on. On a
+				// change of status only - the degraded message names every outstanding collection, so it
+				// changes as each one completes and would otherwise log a line per collection.
+				if (statusChanged)
+				{
+					if (status == HealthStatus.Healthy)
+					{
+						_logger.LogInformation("Index state is now {Status}: all declared indexes are in place", status);
+					}
+					else
+					{
+						_logger.LogWarning("Index state is now {Status}: {Reason}", status, message);
+					}
+				}
+
 				await _health.UpdateAsync(status, message);
 				_lastReportedStatus = status;
 				_lastReportedMessage = message;

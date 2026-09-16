@@ -654,13 +654,38 @@ namespace HordeServer.Server
 		/// </summary>
 		async Task WaitForUniqueIndexesAsync(MongoIndexRegistration registration)
 		{
+			// GetCollection calls this while holding the registration lock, and an async method runs on the
+			// caller's stack until its first await; yielding keeps the query below off that lock.
+			await Task.Yield();
+
 			// One shared wait per collection, so this logs the whole gate rather than one line per caller
 			string indexNames = String.Join(", ", registration.Indexes.Where(x => x.Unique).Select(x => x.Name));
 			Stopwatch timer = Stopwatch.StartNew();
 			try
 			{
 				_logger.LogInformation("Gating operations on collection {CollectionName} for up to {WaitTime} until unique index(es) [{IndexNames}] are confirmed to exist", registration.CollectionName, Settings.MongoUniqueIndexWaitTime, indexNames);
-				await registration.UniqueIndexesReady.Task.WaitAsync(Settings.MongoUniqueIndexWaitTime, CancellationToken.None);
+
+				// Check rather than wait solely on MongoMaintenanceService: it builds one collection at a time
+				// behind a cluster-wide lock, so a collection declared while a long build runs would otherwise
+				// sit out the whole wait even when its indexes are already in place.
+				try
+				{
+					if (await UniqueIndexesExistAsync(registration, CancellationToken.None))
+					{
+						registration.UniqueIndexesReady.TrySetResult();
+					}
+				}
+				catch (Exception ex)
+				{
+					// Falls through to the wait, and the service's pre-pass confirms the indexes instead. Not an
+					// error: the database may not be reachable yet at startup, and this check is an optimization.
+					_logger.LogDebug(ex, "Unable to check unique indexes for collection {CollectionName}; falling back to the bounded wait: {Message}", registration.CollectionName, ex.Message);
+				}
+
+				// Net of what the check above spent, so the gate holds operations for no longer than
+				// MongoUniqueIndexWaitTime in total.
+				TimeSpan remainingWaitTime = Settings.MongoUniqueIndexWaitTime - timer.Elapsed;
+				await registration.UniqueIndexesReady.Task.WaitAsync((remainingWaitTime > TimeSpan.Zero) ? remainingWaitTime : TimeSpan.Zero, CancellationToken.None);
 				_logger.LogInformation("Unique index gate for collection {CollectionName} released after {ElapsedTime}; index(es) [{IndexNames}] confirmed", registration.CollectionName, timer.Elapsed, indexNames);
 			}
 			catch (TimeoutException)
@@ -676,6 +701,41 @@ namespace HordeServer.Server
 				// time) would otherwise fail all of them.
 				_logger.LogError(ex, "Error waiting for unique indexes on collection {CollectionName}; allowing operations to proceed: {Message}", registration.CollectionName, ex.Message);
 			}
+		}
+
+		/// <summary>
+		/// Finds a collection's current indexes, excluding the default _id index
+		/// </summary>
+		internal async Task<Dictionary<string, MongoIndex>> GetExistingIndexesAsync(string collectionName, CancellationToken cancellationToken)
+		{
+			IMongoCollection<BsonDocument> collection = Database.GetCollection<BsonDocument>(collectionName);
+
+			Dictionary<string, MongoIndex> nameToExistingIndex = new Dictionary<string, MongoIndex>(StringComparer.Ordinal);
+			using (IAsyncCursor<BsonDocument> cursor = await collection.Indexes.ListAsync(cancellationToken))
+			{
+				while (await cursor.MoveNextAsync(cancellationToken))
+				{
+					foreach (BsonDocument document in cursor.Current)
+					{
+						MongoIndex indexDocument = BsonSerializer.Deserialize<MongoIndex>(document);
+						if (!indexDocument.Name.Equals("_id_", StringComparison.Ordinal))
+						{
+							nameToExistingIndex.Add(indexDocument.Name, indexDocument);
+						}
+					}
+				}
+			}
+			return nameToExistingIndex;
+		}
+
+		/// <summary>
+		/// Checks whether every unique index declared for a collection already exists. Shared with
+		/// <see cref="MongoMaintenanceService"/>'s pre-pass, so both release the gate on identical terms.
+		/// </summary>
+		internal async Task<bool> UniqueIndexesExistAsync(MongoIndexRegistration registration, CancellationToken cancellationToken)
+		{
+			Dictionary<string, MongoIndex> nameToExistingIndex = await GetExistingIndexesAsync(registration.CollectionName, cancellationToken);
+			return registration.Indexes.Where(x => x.Unique).All(x => nameToExistingIndex.TryGetValue(x.Name, out MongoIndex? existingIndex) && existingIndex.Equals(x));
 		}
 
 		async Task<bool> SetSchemaVersionAsync(SemVer schemaVersion, CancellationToken cancellationToken)

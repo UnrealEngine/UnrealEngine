@@ -122,6 +122,31 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 		public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 	}
 
+	sealed class CaptureLogger : ILogger<MongoMaintenanceService>
+	{
+		readonly object _lockObject = new object();
+		readonly List<(LogLevel Level, string Message)> _entries = new();
+
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			lock (_lockObject)
+			{
+				_entries.Add((logLevel, formatter(state, exception)));
+			}
+		}
+
+		public (LogLevel Level, string Message)[] GetEntries()
+		{
+			lock (_lockObject)
+			{
+				return _entries.ToArray();
+			}
+		}
+	}
+
 	static readonly TimeSpan s_waitTimeout = TimeSpan.FromSeconds(30.0);
 
 	// The shared process-wide MongoService owned and disposed by the database test base; this
@@ -137,9 +162,9 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 		_mongoService = GetRealMongoService();
 	}
 
-	MongoMaintenanceService CreateService()
+	MongoMaintenanceService CreateService(ILogger<MongoMaintenanceService>? logger = null)
 	{
-		MongoMaintenanceService service = new MongoMaintenanceService(_mongoService, _serverInfo, GetRedisServiceSingleton(), new HttpContextAccessor(), _auditLog, new MongoMaintenanceState(), _healthMonitor, new ServiceCollection().BuildServiceProvider(), NullLogger<MongoMaintenanceService>.Instance);
+		MongoMaintenanceService service = new MongoMaintenanceService(_mongoService, _serverInfo, GetRedisServiceSingleton(), new HttpContextAccessor(), _auditLog, new MongoMaintenanceState(), _healthMonitor, new ServiceCollection().BuildServiceProvider(), logger ?? NullLogger<MongoMaintenanceService>.Instance);
 		service.PollInterval = TimeSpan.FromMilliseconds(50.0);
 		service.RetryBaseDelay = TimeSpan.FromMilliseconds(50.0);
 		return service;
@@ -545,5 +570,219 @@ public sealed class MongoMaintenanceServiceTests : DatabaseIntegrationTest
 			service.Dispose();
 			_mongoService.Settings.MongoIndexBuildEnabled = true;
 		}
+	}
+
+	// Non-unique index declared first, unique second - the order the service must not build them in
+	static List<MongoIndex<TestDoc>> NonUniqueThenUniqueIndexes()
+	{
+		List<MongoIndex<TestDoc>> indexes = new List<MongoIndex<TestDoc>>();
+		indexes.Add(keys => keys.Ascending(x => x.Value));
+		indexes.Add(keys => keys.Ascending(x => x.GroupId), unique: true);
+		return indexes;
+	}
+
+	[TestMethod]
+	public async Task UniqueIndexes_BuiltBeforeNonUniqueInSameCollectionAsync()
+	{
+		// Operations are gated on unique indexes only, so building a unique index behind a non-unique one
+		// leaves the collection un-gated for the whole of that build - measured at 26 minutes on Leases.
+		// The unique index must be promoted to the front of the batch regardless of declaration order.
+		MongoMaintenanceService service = CreateService();
+		await service.StartAsync(CancellationToken.None);
+		try
+		{
+			string name = UniqueCollectionName();
+			_mongoService.GetCollection<TestDoc>(name, NonUniqueThenUniqueIndexes());
+
+			await WaitUntilAsync(
+				() => Task.FromResult(_auditLog.GetEntries().Any(x => x.Message.StartsWith("Finished creating 2 index(es) in collection", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal))),
+				"audit entry for the completed batch");
+
+			(LogLevel Level, string Message)[] entries = _auditLog.GetEntries()
+				.Where(x => x.Message.Contains(name, StringComparison.Ordinal))
+				.ToArray();
+
+			// Position within the batch is part of the per-index start entry
+			Assert.IsTrue(entries.Any(x => x.Message.StartsWith("Creating index GroupId_1", StringComparison.Ordinal) && x.Message.Contains("1 of 2", StringComparison.Ordinal)),
+				$"Unique index was not built first: {String.Join("; ", entries.Select(x => x.Message))}");
+			Assert.IsTrue(entries.Any(x => x.Message.StartsWith("Creating index Value_1", StringComparison.Ordinal) && x.Message.Contains("2 of 2", StringComparison.Ordinal)),
+				$"Non-unique index was not built second: {String.Join("; ", entries.Select(x => x.Message))}");
+		}
+		finally
+		{
+			await service.StopAsync(CancellationToken.None);
+			service.Dispose();
+		}
+	}
+
+	[TestMethod]
+	public async Task UniqueIndexes_GateNotHeldByTrailingNonUniqueBuildAsync()
+	{
+		// Wait time left at its default: the insert returning well inside it, with the unique index in
+		// place, shows the gate released as soon as that index existed rather than on the wait expiring,
+		// and that the non-unique index still outstanding behind it did not extend the window.
+		MongoMaintenanceService service = CreateService();
+		await service.StartAsync(CancellationToken.None);
+		try
+		{
+			string name = UniqueCollectionName();
+			IMongoCollection<TestDoc> rawCollection = _mongoService.Database.GetCollection<TestDoc>(name);
+			await rawCollection.InsertManyAsync(Enumerable.Range(0, 20000).Select(x => new TestDoc { GroupId = x, Value = x % 100 }));
+
+			IMongoCollection<TestDoc> collection = _mongoService.GetCollection<TestDoc>(name, NonUniqueThenUniqueIndexes());
+
+			Stopwatch timer = Stopwatch.StartNew();
+			using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(20.0));
+			await collection.InsertOneAsync(new TestDoc { GroupId = 100000, Value = 1 }, cancellationToken: cts.Token);
+
+			TimeSpan waitTime = _mongoService.Settings.MongoUniqueIndexWaitTime;
+			Assert.IsTrue(timer.Elapsed < waitTime, $"Insert was held for {timer.Elapsed}, up to the {waitTime} cap; the gate timed out rather than being released");
+			Assert.IsTrue(await IndexExistsAsync(name, "GroupId_1"), "Gate released before the unique index existed");
+		}
+		finally
+		{
+			await service.StopAsync(CancellationToken.None);
+			service.Dispose();
+		}
+	}
+
+	[TestMethod]
+	public async Task UniqueIndexes_UngatedWindowAuditedFromGateReleaseAsync()
+	{
+		// Any real build exceeds a 1ms cap, so the window must be reported - and reported against the
+		// point the gate was released, not the end of the batch.
+		TimeSpan prevWaitTime = _mongoService.Settings.MongoUniqueIndexWaitTime;
+		_mongoService.Settings.MongoUniqueIndexWaitTime = TimeSpan.FromMilliseconds(1.0);
+
+		MongoMaintenanceService service = CreateService();
+		await service.StartAsync(CancellationToken.None);
+		try
+		{
+			string name = UniqueCollectionName();
+			_mongoService.GetCollection<TestDoc>(name, NonUniqueThenUniqueIndexes());
+
+			await WaitUntilAsync(
+				() => Task.FromResult(_auditLog.GetEntries().Any(x => x.Level == LogLevel.Warning && x.Message.StartsWith("Unique index(es) on collection", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal))),
+				"audit warning for the un-gated window");
+		}
+		finally
+		{
+			await service.StopAsync(CancellationToken.None);
+			service.Dispose();
+			_mongoService.Settings.MongoUniqueIndexWaitTime = prevWaitTime;
+		}
+	}
+
+	[TestMethod]
+	public async Task NonUniqueIndexes_NoUngatedWindowAuditedAsync()
+	{
+		// Nothing was ever gated, so however long the build takes there is no window to report
+		TimeSpan prevWaitTime = _mongoService.Settings.MongoUniqueIndexWaitTime;
+		_mongoService.Settings.MongoUniqueIndexWaitTime = TimeSpan.FromMilliseconds(1.0);
+
+		MongoMaintenanceService service = CreateService();
+		await service.StartAsync(CancellationToken.None);
+		try
+		{
+			string name = UniqueCollectionName();
+			_mongoService.GetCollection<TestDoc>(name, keys => keys.Ascending(x => x.Value));
+
+			await WaitUntilAsync(
+				() => Task.FromResult(_auditLog.GetEntries().Any(x => x.Message.StartsWith("Finished creating 1 index(es) in collection", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal))),
+				"audit entry for the completed batch");
+
+			Assert.IsFalse(_auditLog.GetEntries().Any(x => x.Message.StartsWith("Unique index(es) on collection", StringComparison.Ordinal) && x.Message.Contains(name, StringComparison.Ordinal)),
+				"Un-gated window reported for a collection which was never gated");
+		}
+		finally
+		{
+			await service.StopAsync(CancellationToken.None);
+			service.Dispose();
+			_mongoService.Settings.MongoUniqueIndexWaitTime = prevWaitTime;
+		}
+	}
+
+	[TestMethod]
+	public async Task HealthTransitions_LoggedOncePerStatusChangeAsync()
+	{
+		// Outstanding work reports degraded, and that must reach the log once - not again each time the
+		// message changes, which it does as collections complete. Nothing here asserts on which
+		// collections it names: a registration left by an earlier test can join the pending set at any
+		// point.
+		_serverInfo.WorkerModeActive = false;
+
+		CaptureLogger logger = new CaptureLogger();
+		MongoMaintenanceService service = CreateService(logger);
+		await service.StartAsync(CancellationToken.None);
+		try
+		{
+			_mongoService.GetCollection<TestDoc>(UniqueCollectionName(), keys => keys.Ascending(x => x.Value));
+
+			await WaitUntilAsync(
+				() => Task.FromResult(logger.GetEntries().Any(x => x.Level == LogLevel.Warning && x.Message.StartsWith("Index state is now Degraded", StringComparison.Ordinal))),
+				"log entry for the degraded transition");
+
+			// A second outstanding collection changes the message but not the status. The poll interval is
+			// 50ms, so many passes run during the delay below; none of them should log again.
+			_mongoService.GetCollection<TestDoc>(UniqueCollectionName(), keys => keys.Ascending(x => x.GroupId));
+			await Task.Delay(400);
+
+			Assert.AreEqual(1, logger.GetEntries().Count(x => x.Message.StartsWith("Index state is now Degraded", StringComparison.Ordinal)),
+				$"Degraded logged more than once: {String.Join("; ", logger.GetEntries().Select(x => x.Message))}");
+		}
+		finally
+		{
+			await service.StopAsync(CancellationToken.None);
+			service.Dispose();
+			_serverInfo.WorkerModeActive = true;
+		}
+	}
+
+	[TestMethod]
+	public async Task UniqueIndexes_GateReleasedWithoutTheServiceRunningAsync()
+	{
+		// No service at all, so nothing drains the registration or runs the pre-pass. The gate must still
+		// release from the waiter's own index check. This stands in for the service being alive but parked
+		// inside a long build on another collection, which no amount of waiting resolves inside the cap.
+		TimeSpan prevWaitTime = _mongoService.Settings.MongoUniqueIndexWaitTime;
+		_mongoService.Settings.MongoUniqueIndexWaitTime = TimeSpan.FromSeconds(30.0);
+		try
+		{
+			string name = UniqueCollectionName();
+			IMongoCollection<TestDoc> rawCollection = _mongoService.Database.GetCollection<TestDoc>(name);
+			await rawCollection.Indexes.CreateOneAsync(new CreateIndexModel<TestDoc>(
+				Builders<TestDoc>.IndexKeys.Ascending(x => x.GroupId),
+				new CreateIndexOptions { Name = "GroupId_1", Unique = true }));
+
+			Stopwatch timer = Stopwatch.StartNew();
+			IMongoCollection<TestDoc> collection = _mongoService.GetCollection<TestDoc>(name, keys => keys.Ascending(x => x.GroupId), unique: true);
+
+			using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(20.0));
+			await collection.InsertOneAsync(new TestDoc { GroupId = 1 }, cancellationToken: cts.Token);
+
+			Assert.IsTrue(timer.Elapsed < TimeSpan.FromSeconds(10.0), $"Insert was held for {timer.Elapsed}; the gate waited on the service instead of checking the index itself");
+		}
+		finally
+		{
+			_mongoService.Settings.MongoUniqueIndexWaitTime = prevWaitTime;
+		}
+	}
+
+	[TestMethod]
+	public void SlowOperations_IndexBuildOpsRecognised()
+	{
+		// An index build runs for as long as the build takes and is already reported with progress;
+		// anything else past the threshold is a genuine slow operation.
+		BsonDocument indexBuild = new BsonDocument
+		{
+			{ "command", new BsonDocument { { "createIndexes", "Leases" }, { "indexes", new BsonArray { new BsonDocument("name", "GroupId_1") } } } }
+		};
+		Assert.IsTrue(MongoMaintenanceService.IsIndexBuildOp(indexBuild));
+
+		// Servers which do not echo the index list are still index builds
+		Assert.IsTrue(MongoMaintenanceService.IsIndexBuildOp(new BsonDocument { { "command", new BsonDocument("createIndexes", "Leases") } }));
+
+		Assert.IsFalse(MongoMaintenanceService.IsIndexBuildOp(new BsonDocument { { "command", new BsonDocument("find", "Leases") } }));
+		Assert.IsFalse(MongoMaintenanceService.IsIndexBuildOp(new BsonDocument()));
 	}
 }
