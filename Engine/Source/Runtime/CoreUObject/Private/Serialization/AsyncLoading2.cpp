@@ -11016,6 +11016,8 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 				// immutable CDOs for any classes loaded with this package (e.g. UBlueprintGeneratedClass).
 				if (!Package->HasLoadFailed())
 				{
+					// An immutable CDO belongs to no package, so no package's filter may hide its subobjects.
+					TGuardValue GuardVisibilityFilter(FUObjectThreadContext::Get().AsyncVisibilityFilter, EInternalObjectFlags::None);
 					CreateImmutableDefaultObjectsForLoadedClasses(Package->Data.Exports);
 				}
 #endif
