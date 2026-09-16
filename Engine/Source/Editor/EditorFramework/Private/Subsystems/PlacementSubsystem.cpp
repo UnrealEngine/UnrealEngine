@@ -2,17 +2,11 @@
 
 #include "Subsystems/PlacementSubsystem.h"
 
-#include "Components/SceneCaptureComponent2D.h"
 #include "Containers/Map.h"
 #include "Elements/Framework/TypedElementHandle.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "Engine/World.h"
 #include "Factories/AssetFactoryInterface.h"
 #include "HAL/PlatformCrt.h"
-#include "Math/Vector2D.h"
 #include "Misc/CoreDelegates.h"
-#include "PixelFormat.h"
-#include "TextureResource.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -179,124 +173,4 @@ void UPlacementSubsystem::UnregisterAssetFactory(TScriptInterface<IAssetFactoryI
 void UPlacementSubsystem::UnregisterPlacementFactories()
 {
 	AssetFactories.Empty();
-}
-
-UE::Positioning::FDepthCapture::FDepthCapture(TArray<float> InDepthBuffer, FIntPoint InBufferDimensions,
-	const FVector& InCameraLocation, const FRotator& InCameraRotation, float InFOVDegrees)
-	: DepthBuffer(MoveTemp(InDepthBuffer))
-	, BufferDimensions(InBufferDimensions)
-	, CapturedCameraLocation(InCameraLocation)
-	, CapturedCameraRotation(InCameraRotation)
-	, CapturedFOVDegrees(InFOVDegrees)
-{
-	Status = DepthBuffer.Num() > 0 ? EStatus::Ready : EStatus::Failed;
-}
-
-UE::Positioning::FDepthCapture::FDepthCapture(const FVector& InCameraLocation, const FRotator& InCameraRotation, float InFOVDegrees)
-	: CapturedCameraLocation(InCameraLocation)
-	, CapturedCameraRotation(InCameraRotation)
-	, CapturedFOVDegrees(InFOVDegrees)
-{
-}
-
-bool UE::Positioning::FDepthCapture::MatchesCameraPose(const FVector& InCameraLocation, const FRotator& InCameraRotation, float InFOVDegrees) const
-{
-	constexpr double LocationToleranceSq = 0.01;
-	constexpr double AngleToleranceDeg = 0.01;
-	constexpr float FOVToleranceDeg = 0.01f;
-
-	return FVector::DistSquared(CapturedCameraLocation, InCameraLocation) <= LocationToleranceSq
-		&& CapturedCameraRotation.Equals(InCameraRotation, AngleToleranceDeg)
-		&& FMath::IsNearlyEqual(CapturedFOVDegrees, InFOVDegrees, FOVToleranceDeg);
-}
-
-bool UE::Positioning::FDepthCapture::GetDepth(FVector2D ViewportUV, double& DepthOut) const
-{
-	if (Status != EStatus::Ready)
-	{
-		return false;
-	}
-
-	if (ViewportUV.X < 0.0 || ViewportUV.X > 1.0 || ViewportUV.Y < 0.0 || ViewportUV.Y > 1.0)
-	{
-		return false;
-	}
-
-	const int32 PixelX = FMath::Clamp(FMath::FloorToInt32(ViewportUV.X * BufferDimensions.X), 0, BufferDimensions.X - 1);
-	const int32 PixelY = FMath::Clamp(FMath::FloorToInt32(ViewportUV.Y * BufferDimensions.Y), 0, BufferDimensions.Y - 1);
-	const int32 SampleIndex = PixelY * BufferDimensions.X + PixelX;
-
-	if (!ensure(DepthBuffer.IsValidIndex(SampleIndex)))
-	{
-		return false;
-	}
-
-	DepthOut = DepthBuffer[SampleIndex];
-
-	// If depth is sufficiently large, consider that as nothing rendered, i.e. there is no depth. Currently
-	//  the depth we read for an infinite far plane is 1/r.SceneDepthFudgeFactor, which is 1e13. We'll be
-	//  a bit conservative in case that changes.
-	constexpr double NoDepthSentinel = 1e7; // 100km
-	return DepthOut < NoDepthSentinel;
-}
-
-TSharedPtr<UE::Positioning::FDepthCapture> UPlacementSubsystem::GetSynchronousDepthCapture(const FDepthCaptureParams& Params)
-{
-	UWorld* World = Params.World.Get();
-	if (!World)
-	{
-		return nullptr;
-	}
-
-	// Clamp resolution to min of 1
-	const FIntPoint Resolution(FMath::Max(Params.Resolution.X, 1), FMath::Max(Params.Resolution.Y, 1));
-
-	if (!DepthCaptureRenderTarget)
-	{
-		DepthCaptureRenderTarget = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
-	}
-	if (DepthCaptureRenderTarget->SizeX != Resolution.X || DepthCaptureRenderTarget->SizeY != Resolution.Y
-		|| DepthCaptureRenderTarget->OverrideFormat != PF_R32_FLOAT)
-	{
-		DepthCaptureRenderTarget->InitCustomFormat(Resolution.X, Resolution.Y, PF_R32_FLOAT, /*bInForceLinearGamma=*/true);
-	}
-
-	if (!DepthCaptureComponent)
-	{
-		DepthCaptureComponent = NewObject<USceneCaptureComponent2D>(this, NAME_None, RF_Transient);
-		DepthCaptureComponent->bCaptureEveryFrame = false;
-		DepthCaptureComponent->bAlwaysPersistRenderingState = true;
-		DepthCaptureComponent->bCaptureOnMovement = false;
-		DepthCaptureComponent->CaptureSource = ESceneCaptureSource::SCS_SceneDepth;
-	}
-	DepthCaptureComponent->TextureTarget = DepthCaptureRenderTarget;
-	DepthCaptureComponent->FOVAngle = Params.FOVDegrees;
-
-	DepthCaptureComponent->SetAdditionalHiddenPrimitiveIds(Params.IgnorePrimitiveIds);
-
-	DepthCaptureComponent->RegisterComponentWithWorld(World);
-	DepthCaptureComponent->SetWorldLocationAndRotation(Params.CameraLocation, Params.CameraRotation);
-	DepthCaptureComponent->CaptureScene();
-
-	TArray<FLinearColor> CapturedPixels;
-	FTextureRenderTargetResource* RenderTargetResource = DepthCaptureRenderTarget->GameThread_GetRenderTargetResource();
-	const bool bReadSucceeded = RenderTargetResource && RenderTargetResource->ReadLinearColorPixels(CapturedPixels);
-
-	// Unregister, but don't destroy so that we don't have to recreate it next time
-	DepthCaptureComponent->UnregisterComponent();
-
-	if (!bReadSucceeded || CapturedPixels.Num() != Resolution.X * Resolution.Y)
-	{
-		return nullptr;
-	}
-
-	TArray<float> DepthBuffer;
-	DepthBuffer.Reserve(CapturedPixels.Num());
-	for (const FLinearColor& Pixel : CapturedPixels)
-	{
-		DepthBuffer.Add(Pixel.R);
-	}
-
-	return MakeShared<UE::Positioning::FDepthCapture>(MoveTemp(DepthBuffer), Resolution,
-		Params.CameraLocation, Params.CameraRotation, Params.FOVDegrees);
 }

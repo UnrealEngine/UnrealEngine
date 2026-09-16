@@ -68,8 +68,7 @@ namespace ViewportDropHandler_Private
 	}
 
 	// Optimally this should be provided by some public gizmo functionality instead.
-	static FTransform TraceDropTransform(FEditorViewportClient& Client, const FIntPoint& CursorPos, DataStorage::ICoreProvider& Storage,
-		DataStorage::FRowHandleArrayView IgnoreRows, TSharedPtr<Positioning::FDepthCapture>& InOutDepthCapture)
+	static FTransform TraceDropTransform(FEditorViewportClient& Client, const FIntPoint& CursorPos, DataStorage::ICoreProvider& Storage, DataStorage::FRowHandleArrayView IgnoreRows)
 	{
 		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
 			Client.Viewport, Client.GetScene(), Client.EngineShowFlags));
@@ -79,31 +78,8 @@ namespace ViewportDropHandler_Private
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(DragDropTrace), true);
 		AddIgnoredObjects(Params, Storage, IgnoreRows);
 
-		Positioning::FObjectPositioningTraceResult TraceResult =
+		const Positioning::FObjectPositioningTraceResult TraceResult =
 			Positioning::TraceWorldForPositionWithDefault(Cursor, *View, &Params);
-
-		Positioning::ConditionallyApplyDepthDropFallback(Cursor, *View, Client.GetWorld(),
-			[&Storage, IgnoreRows](TSet<FPrimitiveComponentId>& OutIds) 
-			{ 
-				using namespace UE::Editor::DataStorage;
-				UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-				if (!Registry)
-				{
-					return;
-				}
-
-				for (RowHandle Row : IgnoreRows)
-				{
-					if (Compatibility::FTypedElementColumn* Column = Storage.GetColumn<Compatibility::FTypedElementColumn>(Row))
-					{
-						if (TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Column->Handle))
-						{
-							WorldElement.GetPrimitiveIdsToIgnore(OutIds);
-						}
-					}
-				}
-			},
-			InOutDepthCapture, TraceResult);
 
 		FVector Location = TraceResult.Location;
 		FSnappingUtils::SnapPointToGrid(Location, FVector::ZeroVector, Client.GetWorld());
@@ -159,7 +135,7 @@ FWidgetDropHandler::EUpdateParameters FViewportDropHandler::UpdateParameters(Dat
 	{
 		FRowHandleArray IgnoreRows;
 		GetPreviewRows(IgnoreRows, Storage);
-		FTransform Transform = ViewportDropHandler_Private::TraceDropTransform(*ViewportClient, CursorPos, Storage, IgnoreRows.GetRows(), DepthCapture);
+		FTransform Transform = ViewportDropHandler_Private::TraceDropTransform(*ViewportClient, CursorPos, Storage, IgnoreRows.GetRows());
 
 		// By default, we just get the target row from our creator / viewport client.
 		// @todo: Introduce cases to get target by tracing.
@@ -192,7 +168,6 @@ void FViewportDropHandler::Stop(DataStorage::ICoreProvider& Storage, UDropOperat
 	LastCursorPos = FIntPoint();
 	LastTargetRow = DataStorage::InvalidRowHandle;
 	LastTransform = FTransform::Identity;
-	DepthCapture.Reset();
 }
 
 void FViewportDropHandler::CreatePreviews(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem)
