@@ -1229,7 +1229,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(const FOnDemandInstallCacheCo
 			}
 		}
 	}
-#endif // #if UE_SERVER
+#endif // #if !UE_SERVER
 
 #if UE_SERVER
 	const bool bIsForked = (FForkProcessHelper::IsForkRequested() && FForkProcessHelper::IsForkedChildProcess());
@@ -1266,10 +1266,12 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(const FOnDemandInstallCacheCo
 	{
 		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache");
 
-		CA_CONSTANT_IF(SelectedCacheIndex > 0)
+#if !UE_SERVER
+		if (SelectedCacheIndex > 0)
 		{
 			Experimental::FIndexedCacheStorageManager::Get().DestroyCacheStorage(SelectedCacheIndex);
 		}
+#endif // UE_SERVER
 
 		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Failed to initialize install cache");
 	}
