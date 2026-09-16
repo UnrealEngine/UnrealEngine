@@ -49,6 +49,8 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherInternal.h"
 
+#include <atomic>
+
 #if WITH_EDITORONLY_DATA
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -87,6 +89,10 @@ namespace UE::ShaderLibrary::Private
 	static FDelegateHandle OnPluginUnmountedDelegateHandle;
 
 	static TSet<FString> PluginsToIgnoreOnMount;
+
+#if WITH_EDITOR
+	static std::atomic<bool> bForceInlineShaderCode = false;
+#endif // WITH_EDITOR
 
 	using FShaderLibraryInstancePriorityPair = TPair<int32, TUniquePtr<FShaderLibraryInstance>>;
 
@@ -2611,6 +2617,16 @@ void FShaderLibraryCooker::EndCookingLibrary(FString const& Name)
 bool FShaderLibraryCooker::IsShaderLibraryEnabled()
 {
 	return FShaderLibrariesCollection::Impl != nullptr;
+}
+
+bool FShaderLibraryCooker::IsInlineShaderCodeForced()
+{
+	return bForceInlineShaderCode;
+}
+
+void FShaderLibraryCooker::SetForceInlineShaderCode(bool bForce)
+{
+	bForceInlineShaderCode = bForce;
 }
 
 void FShaderLibraryCooker::CookShaderFormats(TArray<FShaderFormatDescriptor> const& ShaderFormats)

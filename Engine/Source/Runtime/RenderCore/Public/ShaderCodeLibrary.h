@@ -349,6 +349,16 @@ struct FShaderLibraryCooker
 	 */
 	static RENDERCORE_API bool IsShaderLibraryEnabled();
 
+	/**
+	 * Whether cook-serialized shader maps must embed their shader code inline instead of adding it to the shader library
+	 */
+	static RENDERCORE_API bool IsInlineShaderCodeForced();
+
+	/**
+	 * Forces cook-serialized shader maps to embed their shader code inline
+	 */
+	static RENDERCORE_API void SetForceInlineShaderCode(bool bForce);
+
 	// Specify the shader formats to cook and which ones needs stable keys. Provide an array of FShaderFormatDescriptors
 	static RENDERCORE_API void CookShaderFormats(TArray<FShaderFormatDescriptor> const& ShaderFormats);
 

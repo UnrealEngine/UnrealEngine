@@ -323,7 +323,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedSh
 
 		bool bShareCode = false;
 #if WITH_EDITOR
-		bShareCode = FShaderLibraryCooker::IsShaderLibraryEnabled() && Ar.IsCooking();
+		bShareCode = FShaderLibraryCooker::IsShaderLibraryEnabled() && Ar.IsCooking() && !FShaderLibraryCooker::IsInlineShaderCodeForced();
 #endif // WITH_EDITOR
 		Ar << bShareCode;
 #if WITH_EDITOR
