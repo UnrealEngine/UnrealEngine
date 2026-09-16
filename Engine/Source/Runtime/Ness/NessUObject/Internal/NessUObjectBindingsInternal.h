@@ -2,11 +2,14 @@
 
 #pragma once
 
-#include "NessSchemaTypes.h"
-#include "NessUObjectRuntime.h"
+#include "NessTypes.h"
 #include "Logging/LogMacros.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
+
+namespace UE::Ness { enum class EMemberPresence : uint8; }
+namespace UE::Ness { struct FStructDeclaration; }
+namespace UE::Ness { struct FStructSchemaHandle; }
 
 #define UE_API NESSUOBJECT_API
 

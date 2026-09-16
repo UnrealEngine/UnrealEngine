@@ -9,6 +9,10 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
+class FStructProperty;
+class UStruct;
+namespace UE::Ness { struct FDiffObjectContext; }
+
 #define UE_API NESSUOBJECT_API
 
 class UObject;

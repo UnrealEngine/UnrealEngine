@@ -2,8 +2,12 @@
 
 #pragma once
 
-#include "NessRead.h"
-#include "NessTypes.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "CoreTypes.h"
+
+namespace UE::Ness { struct FStructId; }
+namespace UE::Ness { struct FStructView; }
 
 struct FOverriddenPropertySet;
 struct FOverriddenPropertyNode;

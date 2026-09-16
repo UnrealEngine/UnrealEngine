@@ -5,7 +5,6 @@
 #include "NessBindMap.h"
 #include "NessRestoreOverridableInternal.h"
 #include "NessSaveOverridableInternal.h"
-#include "UObject/OverriddenObjectsExternalHandler.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 
 class FArrayProperty;

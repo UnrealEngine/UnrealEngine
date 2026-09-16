@@ -3,6 +3,7 @@
 #include "NessBindOptional.h"
 #include "NessBindContainerHelper.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories->PersistentRanges
+#include "NessStringUtil.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::Ness

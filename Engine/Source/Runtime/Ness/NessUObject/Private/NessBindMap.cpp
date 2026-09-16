@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessBindMap.h"
-#include "NessBindArray.h" // ToSpec
 #include "NessBindOverridableContainer.h"
 #include "UObject/Package.h" // GetTransientPackage
 #include "UObject/UnrealType.h"

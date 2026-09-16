@@ -2,7 +2,11 @@
 
 #pragma once
 
-#include "NessBindContainerHelper.h"
+#include "NessDeclare.h"
+#include "Containers/Map.h"
+#include "Templates/RefCounting.h"
+
+namespace UE::Ness { struct FRefCountedCustomBinding; }
 
 class FMulticastSparseDelegateProperty;
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "NessBindContainerHelper.h"
+#include "NessUeCoreBindings.h"
 #include "Containers/AnsiString.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Utf8String.h"

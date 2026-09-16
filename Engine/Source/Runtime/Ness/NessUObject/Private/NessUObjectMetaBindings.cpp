@@ -9,13 +9,12 @@
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
-#include "UObject/CoreNetTypes.h"
-#include "UObject/LinkerLoad.h"
+#include "UObject/EnumProperty.h"
+#include "UObject/FieldPathProperty.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
-#include "UObject/UnrealType.h"
-#include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
 #include "StructUtils/UserDefinedStructEditorUtils.h"

@@ -2,21 +2,17 @@
 
 #include "NessRoundtripTest.h"
 
-#include "NessBuildSchema.h"
 #include "NessLinker.h"
 #include "NessLoadMember.h"
 #include "NessMount.h"
 #include "NessParse.h"
 #include "NessPrint.h"
-#include "NessRestoreOverridableInternal.h"
-#include "NessSaveOverridableInternal.h"
 #include "NessSpecify.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDiffInternal.h"
 #include "NessUObjectHooks.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectRuntime.h"
-#include "NessWrite.h"
 
 #include "Algo/Find.h"
 #include "Async/ParallelFor.h"
@@ -24,30 +20,24 @@
 #include "JsonObjectGraph/Stringify.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
-#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/Archive.h"
-#include "Serialization/BufferWriter.h"
-#include "Serialization/LargeMemoryReader.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Serialization/UnversionedPropertySerializationInternal.h"
+#include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
-#include "UObject/NameBatchSerialization.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SavePackage.h"
-#include "UObject/TextProperty.h"
-#include "UObject/UObjectIterator.h"
 #include "UObject/UObjectGlobals.h"
-#include "UObject/OverridableManager.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "StructUtils/UserDefinedStruct.h"
-#include "Tasks/Task.h"
+#include "UObject/UObjectIterator.h"
 
 namespace UE::Ness
 {
@@ -1227,6 +1217,7 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 	}
 
 	FLinkerLoad* Linker = Object->GetLinker();
+#if WITH_EDITORONLY_DATA
 	if (Linker == nullptr)
 	{
 		// InstanceDataObject objects are transient and have no linker of their own.
@@ -1234,6 +1225,7 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 			TEXT("Object '%s' has no linker and is not an InstanceDataObject"), *Object->GetFullName());
 		return false;
 	}
+#endif
 
 	FLoadingHooks* Hooks = EnsureBegin(Object);
 	if (!Hooks)
@@ -1256,6 +1248,7 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 		return false;
 	}
 
+#if WITH_EDITORONLY_DATA
 	FLinkerLoad* Linker = Object->GetLinker();
 	if (Linker == nullptr)
 	{
@@ -1264,6 +1257,7 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 			TEXT("Object '%s' has no linker and is not an InstanceDataObject"), *Object->GetFullName());
 		return false;
 	}
+#endif
 
 	FLoadingHooks* Hooks = EnsureBegin(Object);
 	const bool bLoaded = Hooks && Hooks->OnSerializeProperties(*Archive, Object);

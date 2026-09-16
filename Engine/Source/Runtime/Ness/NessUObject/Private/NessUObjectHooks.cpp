@@ -4,16 +4,14 @@
 
 #if UE_WITH_NESS
 
-#include "CoreMinimal.h"
+#include "NessLinker.h"
+#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectLoadSave.h"
 #include "HAL/CriticalSection.h"
-#include "Misc/CommandLine.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
-#include "NessLinker.h"
-#include "NessUObjectLoadSave.h"
-#include "NessUObjectBindingsInternal.h"
-#include "Logging/StructuredLog.h"
 #include "Serialization/Archive.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"

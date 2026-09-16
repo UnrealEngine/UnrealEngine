@@ -3,7 +3,10 @@
 #pragma once
 
 #include "NessBind.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectRuntime.h"
+#include "UObject/LazyObjectPtr.h"
+#include "UObject/LinkerSave.h"
 #include "UObject/ObjectHandle.h"
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -2,9 +2,14 @@
 
 #pragma once
 
+#include "NessStringUtil.h"
 #include "NessUObjectRuntime.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/Class.h"
+
+class FFieldPathProperty;
+namespace UE::Ness { struct FTypedRange; }
+namespace UE::Ness { template <typename T> struct TTypename; }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Temporary private UE_CUSTOM_BIND_MEMBERS helpers

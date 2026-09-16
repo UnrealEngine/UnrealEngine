@@ -2,17 +2,17 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Containers/Array.h"
 #include "NessBind.h"
 #include "NessBuild.h"
 #include "NessLoad.h"
-#include "NessLoadMember.h"
 #include "NessRead.h"
 #include "NessSave.h"
 #include "NessUObjectPacketInternal.h"
-#include "NessUObjectRuntime.h"
-#include "StructUtils/PropertyBag.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
+
+class FLinkerLoad;
+class UPropertyBag;
 
 class FArchive;
 class FLinkerSave;

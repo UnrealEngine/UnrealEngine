@@ -2,7 +2,7 @@
 
 #include "NessUObjectRuntime.h"
 #include "StructUtils/InstancedStructContainer.h"
-#include "StructUtils/PropertyBag.h"
+#include "Templates/Casts.h"
 
 namespace UE::Ness
 {

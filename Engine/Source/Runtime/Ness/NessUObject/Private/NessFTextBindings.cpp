@@ -3,9 +3,9 @@
 #include "NessFTextBindings.h"
 
 #include "NessBuild.h"
-#include "NessLoad.h"
 #include "NessLoadMember.h"
 #include "NessSave.h"
+
 #include "UObject/TextProperty.h"
 
 namespace UE::Ness

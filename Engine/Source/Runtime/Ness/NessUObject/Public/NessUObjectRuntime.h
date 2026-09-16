@@ -9,6 +9,7 @@
 #include "NessUeCoreBindings.h"
 #include "Containers/Map.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ScriptDelegateFwd.h"

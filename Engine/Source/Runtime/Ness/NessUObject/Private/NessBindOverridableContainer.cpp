@@ -5,6 +5,7 @@
 #include "NessBindContainerHelper.h"
 #include "NessUObjectBindingsInternal.h"
 #include "Logging/StructuredLog.h"
+#include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessBindInterface.h"
+#include "NessBindContainerHelper.h"
 #include "NessUObjectBindingsInternal.h"
 #include "UObject/UnrealType.h"
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NessDiff.h"
+#include "NessLoad.h"
 #include "NessUObjectRuntime.h"
 #include "Algo/Compare.h"
 #include "Hash/xxhash.h"

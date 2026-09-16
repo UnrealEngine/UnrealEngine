@@ -1,23 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessUObjectBindingsInternal.h"
 #include "NessBindArray.h"
 #include "NessBindOverridableContainer.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories
+#include "NessUObjectBindingsInternal.h"
 #include "NessVisitMember.h"
 #include "Logging/StructuredLog.h"
-#include "UObject/AnsiStrProperty.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
-#include "UObject/FieldPathProperty.h"
 #include "UObject/Object.h"
 #include "UObject/PropertyOptional.h"
-#include "UObject/StrProperty.h"
-#include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
-#include "UObject/Utf8StrProperty.h"
-#include "UObject/VerseStringProperty.h"
-#include "UObject/VerseValueProperty.h"
 
 namespace UE::Ness
 {

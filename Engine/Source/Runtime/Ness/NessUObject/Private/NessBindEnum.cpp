@@ -4,7 +4,6 @@
 #include "NessUObjectRuntime.h"
 #include "Algo/Find.h"
 #include "Logging/StructuredLog.h"
-#include "UObject/UnrealType.h"
 
 namespace UE::Ness
 {

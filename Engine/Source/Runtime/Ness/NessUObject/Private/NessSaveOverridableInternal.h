@@ -2,8 +2,12 @@
 
 #pragma once
 
-#include "NessTypes.h"
-#include "NessSave.h"
+
+class FName;
+namespace UE::Ness { class FBaseline; }
+namespace UE::Ness { struct FBindId; }
+namespace UE::Ness { struct FBuiltStruct; }
+namespace UE::Ness { struct FSaveContext; }
 
 struct FOverriddenPropertySet;
 struct FOverriddenPropertyNode;

@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessUObjectBindingsInternal.h"
 #include "NessFTextBindings.h"
 #include "NessRoundtripTest.h"
-#include "NessUObjectHooks.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessVisualize.h"
+#include "Ness/NessUObjectHooksInternal.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "HAL/IConsoleManager.h"
