@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IVerseSimulationModule.h"
-#include "Engine/EngineTypes.h"
-#include "Engine/World.h"
-#include "GameFramework/GameStateBase.h"
-#include "TimerManager.h"
+#include "Modules/ModuleManager.h"
 #include "VerseVM/VVMExecutionContext.h"
-#include "VerseContentScope.h"
-#include "UObject/WeakObjectPtr.h"
+
+#include <limits>
+
+#if WITH_ENGINE
+	#include "Engine/EngineTypes.h"
+	#include "Engine/World.h"
+	#include "GameFramework/GameStateBase.h"
+	#include "TimerManager.h"
+	#include "UObject/WeakObjectPtr.h"
+	#include "VerseContentScope.h"
+#endif
 
 #include "VerseSimulation.Simulation.gen.h"
 #include "VerseSimulation.Simulation.gen.ipp"
@@ -44,112 +50,147 @@ IVerseSimulationModule& IVerseSimulationModule::Get()
 IMPLEMENT_MODULE(FVerseSimulationModule, VerseSimulation)
 
 
-//=================================================================================================
-// Verse API
-namespace verse
+namespace verse::Simulation
 {
-	namespace Simulation
+#if UE_VERSE_SIMULATION_OVERRIDES
+		
+	double (*GGetSimulationElapsedTimeOverride)() = nullptr;
+	FVerseResult (*GSleepOverride)(TVerseCall<void> Call, double Seconds) = nullptr;
+
+#endif // UE_VERSE_SIMULATION_OVERRIDES
+
+	double GetDefaultSimulationElapsedTime()
 	{
-		//-------------------------------------------------------------------------------------------------
-		double GetSimulationElapsedTime()
+#if WITH_ENGINE
+		// Todo: Should probably use the execution context used by the call rather than getting the active context
+
+		if (!ensureMsgf(FContentScopeGuard::IsActive(), TEXT("The FContentScopeGuard is inactive.")))
 		{
-			// Todo: Should probably use the execution context used by the call rather than getting the active context
-			
-			if (!ensureMsgf(FContentScopeGuard::IsActive(), TEXT("The FContentScopeGuard is inactive.")))
-			{
-				return 0.0f;
-			}
-
-			const UObject* WorldContext = FContentScopeGuard::GetActiveScope()->GetWorldContext();
-			if (!ensureMsgf(WorldContext != nullptr, TEXT("The WorldContext is nullptr. This can happen if called outside of the shutdown of the game, which should not happen.")))
-			{
-				return 0.0f;
-			}
-
-			const UWorld* World = WorldContext->GetWorld();
-			if (ensureMsgf(World != nullptr, TEXT("World is invalid. Did the call execute after EndGame was triggered?")))
-			{
-				if (const AGameStateBase* GameState = World->GetGameState())
-				{
-					return GameState->GetServerWorldTimeSeconds();
-				}
-			}
-
-			return 0.0f;
+			return 0.0;
 		}
 
-		//-------------------------------------------------------------------------------------------------
-		FVerseResult Sleep(TVerseCall<void> Call, double Seconds)
+		const UObject* WorldContext = FContentScopeGuard::GetActiveScope()->GetWorldContext();
+		if (!ensureMsgf(WorldContext != nullptr, TEXT("The WorldContext is nullptr. This can happen if called outside of the shutdown of the game, which should not happen.")))
 		{
-			FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
+			return 0.0;
+		}
 
-			//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-			// Return immediately if `seconds` is less than zero
-			if (Seconds < 0.0)
+		const UWorld* World = WorldContext->GetWorld();
+		if (ensureMsgf(World != nullptr, TEXT("World is invalid. Did the call execute after EndGame was triggered?")))
+		{
+			if (const AGameStateBase* GameState = World->GetGameState())
 			{
-				return Call.Return(ExecContext);
+				return GameState->GetServerWorldTimeSeconds();
 			}
+		}
+#else
+		ensureMsgf(false, TEXT("GetDefaultSimulationElapsedTime() is unimplemented when not built against the engine."));
+#endif
 
-			//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-			// Wait forever if `seconds` is infinite and only calls back if aborted - such as via `race`
-			if (Seconds == std::numeric_limits<double>::infinity())
-			{
-				return Call.Suspend(ExecContext);
-			}
+		return 0.0;
+	}
 
-			if (!ensureMsgf(FContentScopeGuard::IsActive(), TEXT("The FContentScopeGuard is inactive.")))
-			{
-				return Call.Suspend(ExecContext);
-			}
 
-			const UObject* WorldContext = FContentScopeGuard::GetActiveScope()->GetWorldContext();
-			if (!ensureMsgf(WorldContext != nullptr, TEXT("The WorldContext is nullptr. This can happen if the task is leaking outside of the shutdown of the game, which should not happen.")))
-			{
-				return Call.Suspend(ExecContext);
-			}
+	FVerseResult DefaultSimulationSleep(TVerseCall<void> Call, double Seconds)
+	{
+#if WITH_ENGINE
+		FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
 
-			//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-			UWorld* World = WorldContext->GetWorld();
-			if (ensureMsgf(World != nullptr, TEXT("World is invalid. Did the task execute after EndGame was triggered?")))
-			{
-				// Set up timer event and store handle
-				// [May be replaced with Mind object for tracking and updating in the future]
-				FTimerHandle SleepHandle;
-
-				if (Seconds == 0.0)
-				{
-					//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-					// Wait until next tick/frame/update if `seconds` is zero
-					SleepHandle = World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda([StrongCall = TStrongVerseCall<void>(Call)]() mutable
-						{
-							FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
-							StrongCall.Return(ExecContext);
-						}));
-				}
-				else
-				{
-					//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-					// Wait until specified amount of `seconds` have elapsed
-					World->GetTimerManager().SetTimer(SleepHandle, FTimerDelegate::CreateLambda([StrongCall = TStrongVerseCall<void>(Call)]() mutable
-						{
-							FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
-							StrongCall.Return(ExecContext);
-						}), Seconds, false);
-				}
-
-				Call.Defer(ExecContext, [SleepHandle, WorldRef = TWeakObjectPtr<UWorld>(World)]() mutable {
-					UWorld* World = WorldRef.Get();
-
-					if (ensureMsgf(World != nullptr, TEXT("World is not valid anymore. This can happen if the task is leaking outside of the shutdown of the game, which should not happen.")))
-					{
-						World->GetTimerManager().ClearTimer(SleepHandle);
-					}
-					});
-			}
-
+		if (!ensureMsgf(FContentScopeGuard::IsActive(), TEXT("The FContentScopeGuard is inactive.")))
+		{
 			return Call.Suspend(ExecContext);
 		}
+
+		const UObject* WorldContext = FContentScopeGuard::GetActiveScope()->GetWorldContext();
+		if (!ensureMsgf(WorldContext != nullptr, TEXT("The WorldContext is nullptr. This can happen if the task is leaking outside of the shutdown of the game, which should not happen.")))
+		{
+			return Call.Suspend(ExecContext);
+		}
+
+		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+		UWorld* World = WorldContext->GetWorld();
+		if (ensureMsgf(World != nullptr, TEXT("World is invalid. Did the task execute after EndGame was triggered?")))
+		{
+			// Set up timer event and store handle
+			// [May be replaced with Mind object for tracking and updating in the future]
+			FTimerHandle SleepHandle;
+
+			if (Seconds == 0.0)
+			{
+				//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+				// Wait until next tick/frame/update if `seconds` is zero
+				SleepHandle = World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda([StrongCall = TStrongVerseCall<void>(Call)]() mutable
+					{
+						FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
+						StrongCall.Return(ExecContext);
+					}));
+			}
+			else
+			{
+				//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+				// Wait until specified amount of `seconds` have elapsed
+				World->GetTimerManager().SetTimer(SleepHandle, FTimerDelegate::CreateLambda([StrongCall = TStrongVerseCall<void>(Call)]() mutable
+					{
+						FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
+						StrongCall.Return(ExecContext);
+					}), Seconds, false);
+			}
+
+			Call.Defer(ExecContext, [SleepHandle, WorldRef = TWeakObjectPtr<UWorld>(World)]() mutable {
+				UWorld* World = WorldRef.Get();
+
+				if (ensureMsgf(World != nullptr, TEXT("World is not valid anymore. This can happen if the task is leaking outside of the shutdown of the game, which should not happen.")))
+				{
+					World->GetTimerManager().ClearTimer(SleepHandle);
+				}
+				});
+		}
+
+		return Call.Suspend(ExecContext);
+#else
+		ensureMsgf(false, TEXT("DefaultSimulationSleep() is unimplemented when not built against the engine."));
+		return Call.Suspend(FExecutionContext::GetActiveContext());
+#endif
 	}
-}
 
 
+	double GetSimulationElapsedTime()
+	{
+#if UE_VERSE_SIMULATION_OVERRIDES
+		if (GGetSimulationElapsedTimeOverride != nullptr)
+		{
+			return GGetSimulationElapsedTimeOverride();
+		}
+#endif
+
+		return GetDefaultSimulationElapsedTime();
+	}
+
+	FVerseResult Sleep(TVerseCall<void> Call, double Seconds)
+	{
+		FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
+
+		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+		// Return immediately if `seconds` is less than zero
+		if (Seconds < 0.0)
+		{
+			return Call.Return(ExecContext);
+		}
+
+		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+		// Wait forever if `seconds` is infinite and only calls back if aborted - such as via `race`
+		if (Seconds == std::numeric_limits<double>::infinity())
+		{
+			return Call.Suspend(ExecContext);
+		}
+
+#if UE_VERSE_SIMULATION_OVERRIDES
+		if (GSleepOverride != nullptr)
+		{
+			return GSleepOverride(Call, Seconds);
+		}
+#endif
+
+		return DefaultSimulationSleep(Call, Seconds);
+	}
+} // namespace verse::Simulation

@@ -40,17 +40,26 @@ public class VerseSimulation : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreOnline",
 				"CoreUObject",
-				"Engine",
-				"LocalizableMessage",
 				"Solaris",
 				"Verse",
-				"VerseEngine",
 				"VerseSimulationMetadata",
 				"VersePredicts",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
+
+		if (Target.bCompileAgainstEngine)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"CoreOnline",
+					"Engine",
+					"LocalizableMessage",
+					"VerseEngine",
+				}
+				);
+		}
 	}
 }

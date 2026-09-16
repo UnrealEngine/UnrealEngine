@@ -2,6 +2,7 @@
 
 #include "CoroUtils.h"
 #include "Async/TransactionallySafeMutex.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeLock.h"
 #include "TestUtils/WaitingTaskArray.h"
 #include "VerseContentScope.h"
@@ -12,16 +13,52 @@
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMTaskGroup.h"
 
+// Make sure this is defined if not already defined by the build
+#ifndef UE_VERSE_SIMULATION_OVERRIDES
+#define UE_VERSE_SIMULATION_OVERRIDES 0
+#endif
+
+#if UE_VERSE_SIMULATION_OVERRIDES
+#include "IVerseSimulationModule.h" // For GGetSimulationElapsedTimeOverride & GSleepOverride
+#endif
+
 namespace verse {
 namespace {
 
 FString GEventLogString;
 int32 GSuppressNextReset = 0;
 FWaitingTaskArray* GWaitingTasks;
-
+int64 GTickCount = 0;
 } // namespace
 
-void CoroUtils::Initialize() { GWaitingTasks = new FWaitingTaskArray; }
+#if UE_VERSE_SIMULATION_OVERRIDES
+
+// Simulated time in this host is just a count of the ticks CoroUtils has been asked to drive.
+constexpr double GSecondsPerTick = 1.0 / 30.0;
+
+double OverrideGetSimulationElapsedTimeCall() { return static_cast<double>(GTickCount) * GSecondsPerTick; }
+
+FVerseResult OverrideSleepCall(TVerseCall<void> Call, double Seconds)
+{
+    // Round up so that a zero-second sleep still waits a single tick, matching the "next update"
+    // the world timer manager would otherwise give it.
+    const int64 NumberOfTicks = FMath::Max<int64>(1, FMath::CeilToInt64(Seconds / GSecondsPerTick));
+    return GWaitingTasks->WaitTicks(Call, NumberOfTicks);
+}
+
+#endif // UE_VERSE_SIMULATION_OVERRIDES
+
+void CoroUtils::Initialize()
+{
+    GWaitingTasks = new FWaitingTaskArray;
+
+#if UE_VERSE_SIMULATION_OVERRIDES
+    // /Verse.org/Simulation has no world to take its time from here, so point it at the same pump
+    // CoroUtils.Tick drives; that way one Tick(N) resumes every waiter in the host together.
+    Simulation::GGetSimulationElapsedTimeOverride = &OverrideGetSimulationElapsedTimeCall;
+    Simulation::GSleepOverride = &OverrideSleepCall;
+#endif
+}
 
 void CoroUtils::Reset()
 {
@@ -37,6 +74,7 @@ void CoroUtils::Reset()
         {
             GWaitingTasks->Empty();
             GEventLogString.Empty();
+            GTickCount = 0;
         }
     };
 }
@@ -68,7 +106,11 @@ void CoroUtils::Tick(int64 NumberOfTicks)
     for (int64 Count = 0; Count < NumberOfTicks; ++Count)
     {
         // GEventLogString is meant for debugging execution and should not be instrumented by transactions
-        UE_AUTORTFM_OPEN { GEventLogString.AppendChar(','); };
+        UE_AUTORTFM_OPEN
+        {
+            GEventLogString.AppendChar(',');
+            ++GTickCount;
+        };
 
         GWaitingTasks->TickOnce();
     }
