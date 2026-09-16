@@ -2253,49 +2253,34 @@ void FCurveEditor::FlattenKeys()
 		LOCTEXT("FlattenKeys", "Flatten Keys")
 		);
 
-	TArray<FKeyHandle> KeyHandles;
-	TArray<FKeyPosition> KeyPositions;
-	TArray<FKeyHandle> MovedKeys;
-	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
+	// Moves a curve's selected keys to InTargetValue and, like FCurveEditorLatticeTool::MoveEdgeToOpposite, flattens the user
+	// tangents on the keys that actually moved. Auto tangents recompute themselves against the now-flat neighbours, and a key
+	// already at the target value (including the anchor the value came from) is left untouched.
+	auto FlattenCurveToValue = [this](FCurveModel& InCurve, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeyHandles, double InTargetValue)
 	{
-		FCurveModel* Curve = FindCurve(Pair.Key);
-		if (!Curve || Pair.Value.Num() == 0)
-		{
-			continue;
-		}
+		TArray<FKeyPosition> KeyPositions;
+		KeyPositions.SetNum(InKeyHandles.Num());
+		InCurve.GetKeyPositions(InKeyHandles, KeyPositions);
 
-		KeyHandles.Reset(Pair.Value.Num());
-		KeyHandles.Append(Pair.Value.AsArray().GetData(), Pair.Value.Num());
-
-		KeyPositions.SetNum(KeyHandles.Num());
-		Curve->GetKeyPositions(KeyHandles, KeyPositions);
-
-		// The last key is the selected key furthest along in time; everything else collapses onto its value.
-		int32 LastKeyIndex = 0;
-		for (int32 Index = 1; Index < KeyPositions.Num(); ++Index)
-		{
-			if (KeyPositions[Index].InputValue > KeyPositions[LastKeyIndex].InputValue)
-			{
-				LastKeyIndex = Index;
-			}
-		}
-
-		const double TargetValue = KeyPositions[LastKeyIndex].OutputValue;
-
-		MovedKeys.Reset(KeyHandles.Num());
+		TArray<FKeyHandle> MovedKeys;
+		MovedKeys.Reserve(InKeyHandles.Num());
 		for (int32 Index = 0; Index < KeyPositions.Num(); ++Index)
 		{
-			if (Index != LastKeyIndex)
+			if (KeyPositions[Index].OutputValue != InTargetValue)
 			{
-				KeyPositions[Index].OutputValue = TargetValue;
-				MovedKeys.Add(KeyHandles[Index]);
+				KeyPositions[Index].OutputValue = InTargetValue;
+				MovedKeys.Add(InKeyHandles[Index]);
 			}
 		}
 
-		Curve->SetKeyPositions(KeyHandles, KeyPositions, EPropertyChangeType::ValueSet);
+		if (MovedKeys.IsEmpty())
+		{
+			return;
+		}
 
-		// Like FCurveEditorLatticeTool::MoveEdgeToOpposite, flatten only user-specified tangents; auto tangents recompute against the now-flat neighbours.
-		FMirrorableTangentInfo TangentInfo = FilterMirrorableTangents(*this, Pair.Key, MovedKeys);
+		InCurve.SetKeyPositions(InKeyHandles, KeyPositions, EPropertyChangeType::ValueSet);
+
+		FMirrorableTangentInfo TangentInfo = FilterMirrorableTangents(*this, InCurveId, MovedKeys);
 		if (TangentInfo)
 		{
 			for (FKeyAttributes& Attributes : TangentInfo.InitialAttributes)
@@ -2309,7 +2294,46 @@ void FCurveEditor::FlattenKeys()
 					Attributes.SetLeaveTangent(0.f);
 				}
 			}
-			Curve->SetKeyAttributes(TangentInfo.MirrorableKeys, TangentInfo.InitialAttributes, EPropertyChangeType::ValueSet);
+			InCurve.SetKeyAttributes(TangentInfo.MirrorableKeys, TangentInfo.InitialAttributes, EPropertyChangeType::ValueSet);
+		}
+	};
+
+	// Preferred behaviour: collapse every selected key onto the value of the key the user selected last.
+	const TOptional<FKeyPosition> LastSelectedKey = Selection.GetLastSelectedKeyPosition();
+
+	TArray<FKeyHandle> KeyHandles;
+	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
+	{
+		FCurveModel* Curve = FindCurve(Pair.Key);
+		if (!Curve || Pair.Value.Num() == 0)
+		{
+			continue;
+		}
+
+		KeyHandles.Reset(Pair.Value.Num());
+		KeyHandles.Append(Pair.Value.AsArray().GetData(), Pair.Value.Num());
+
+		if (LastSelectedKey.IsSet())
+		{
+			FlattenCurveToValue(*Curve, Pair.Key, KeyHandles, LastSelectedKey->OutputValue);
+		}
+		else
+		{
+			// Fallback when no last-selected key is known (e.g. a programmatic selection): use this curve's greatest-time key.
+			TArray<FKeyPosition> KeyPositions;
+			KeyPositions.SetNum(KeyHandles.Num());
+			Curve->GetKeyPositions(KeyHandles, KeyPositions);
+
+			int32 LastKeyIndex = 0;
+			for (int32 Index = 1; Index < KeyPositions.Num(); ++Index)
+			{
+				if (KeyPositions[Index].InputValue > KeyPositions[LastKeyIndex].InputValue)
+				{
+					LastKeyIndex = Index;
+				}
+			}
+
+			FlattenCurveToValue(*Curve, Pair.Key, KeyHandles, KeyPositions[LastKeyIndex].OutputValue);
 		}
 	}
 }
