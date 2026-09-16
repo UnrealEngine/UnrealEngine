@@ -3,14 +3,8 @@
 #pragma once
 
 #include "DragAndDrop/Widgets/PreviewWidgetDropHandler.h"
-#include "Templates/SharedPointer.h"
 
 class FEditorViewportClient;
-
-namespace UE::Positioning
-{
-	class FDepthCapture;
-}
 
 #define UE_API TEDSOPERATIONS_API
 
@@ -50,10 +44,6 @@ protected:
 	FIntPoint LastCursorPos;
 	DataStorage::RowHandle LastTargetRow;
 	FTransform LastTransform;
-
-private:
-	// Cached depth buffer potentially used as fallback
-	TSharedPtr<UE::Positioning::FDepthCapture> DepthCapture;
 };
 
 }
