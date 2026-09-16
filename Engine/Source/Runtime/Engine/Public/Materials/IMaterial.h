@@ -39,7 +39,8 @@ public:
 	 * returns itself, so it is never null; an implementation whose asset has not resolved returns null,
 	 * which is why scene proxy sections substitute the default material at construction.
 	 */
-	virtual UMaterialInterface* GetSourceAsset() const = 0;
+	virtual UMaterialInterface* GetSourceAsset() = 0;
+	virtual const UMaterialInterface* GetSourceAsset() const = 0;
 
 	/** Render-thread callable, re-queried per draw. */
 	virtual FMaterialRenderProxy* GetRenderProxy() const = 0;

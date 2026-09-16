@@ -401,7 +401,8 @@ public:
 	// IMaterial: A UMaterialInterface is its own runtime material and its own source asset.
 	virtual UObject* GetUObject() final override { return this; }
 	virtual const UObject* GetUObject() const final override { return this; }
-	virtual UMaterialInterface* GetSourceAsset() const final override { return const_cast<UMaterialInterface*>(this); }
+	virtual UMaterialInterface* GetSourceAsset() final override { return this; }
+	virtual const UMaterialInterface* GetSourceAsset() const final override { return this; }
 
 	ENGINE_API virtual TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const override;
 	ENGINE_API virtual bool CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const;
