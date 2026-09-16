@@ -4,6 +4,7 @@
 
 #include "DoodleSlateSceneDrawParams.h"
 #include "Geometry/DoodleGeoScene.h"
+#include "Input/DoodleSlateStylusStrokeSource.h"
 #include "SDoodleSlateCanvas.h"
 #include "Tools/DoodleSlateTool.h"
 #include "Tools/DoodleSlateToolContext.h"
@@ -86,6 +87,7 @@ public:
 
 protected:
 	//~ Begin SWidget
+	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
 	virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
 	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -104,6 +106,18 @@ private:
 	/** Returns true if the current tool is active and driving the given mouse event */
 	bool IsToolDriving(const FPointerEvent& InMouseEvent) const;
 
+	/** Commits the active tool with an already built context, for finishing a stroke without a pointer event */
+	void FinishStroke(const FSlateToolContext& InContext);
+
+	/** Begins a stroke from the packet stream, at the packet where the pen touched the surface */
+	void BeginStylusStroke(FVector2f InCanvasPoint);
+
+	/** Finishes the stroke started by BeginStylusStroke, at the packet where the pen left the surface */
+	void EndStylusStroke();
+
+	/** Drives the tool from the stylus packet stream, driving the stroke phases the source reports */
+	void PollStylusStroke();
+
 	/** Updates the last known cursor position from the given pointer event */
 	void UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
@@ -116,8 +130,11 @@ private:
 	/** Makes the context for the draw tools with no interaction point, e.g. to end a tool outside of a mouse event */
 	FSlateToolContext MakeToolContext();
 
-	/** Makes the context for the draw tools */
+	/** Makes the context for the draw tools from the given pointer event */
 	FSlateToolContext MakeToolContext(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
+
+	/** Makes the context for the draw tools purely from the collected stylus points */
+	FSlateToolContext MakeStylusToolContext();
 
 	/** Makes the arguments the current tool paints itself from */
 	FSlateToolPaintArgs MakeToolPaintArgs(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const;
@@ -184,6 +201,12 @@ private:
 
 	/** Draw-order counter incremented when drawing a primitive */
 	uint32 CurrentDrawOrder = 0;
+
+	/** Stylus packet stream this widget draws from */
+	FStylusStrokeSource StylusStroke;
+
+	/** Last point handed to the tool from the packet streams */
+	TOptional<FVector2f> LastStylusToolPoint;
 };
 
 } // UE::Doodle

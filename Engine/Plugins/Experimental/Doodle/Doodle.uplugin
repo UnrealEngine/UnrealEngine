@@ -38,7 +38,17 @@
 	"Plugins": [
 		{
 			"Name": "GeometryProcessing",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
+			"Name": "StylusInput",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
 		}
 	]
 }

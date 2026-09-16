@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Math/Vector2D.h"
+#include "Misc/CoreMiscDefines.h"
+#include "StylusInput.h"
+#include "Templates/SharedPointer.h"
+
+class SWindow;
+
+namespace UE::Doodle
+{
+
+/** One position sample taken from the stylus packet stream */
+struct FStylusPacket
+{
+	FVector2f Position = FVector2f::ZeroVector;
+	bool bTouchingSurface = false;
+};
+
+/** Doodle implementation of UE::StylusInput::IStylusInputEventHandler. */
+class FStylusInputEventHandler : public UE::StylusInput::IStylusInputEventHandler
+{
+public:
+	UE_NONCOPYABLE(FStylusInputEventHandler)
+
+	FStylusInputEventHandler() = default;
+
+	virtual ~FStylusInputEventHandler() override;
+
+	bool Register(TSharedRef<SWindow> InWindow);
+	void Unregister(TSharedRef<SWindow> InWindow);
+	void ProcessPackets(TFunctionRef<void(const FStylusPacket&)> InProcessPacketFunc);
+
+	/** Window the last registration was attempted for */
+	TSharedPtr<SWindow> GetWindow() const;
+
+	/** Whether an instance is attached and delivering packets */
+	bool IsRegistered() const;
+
+	//~ Begin IStylusInputEventHandler
+	virtual FString GetName() override;
+	virtual void OnPacket(const UE::StylusInput::FStylusInputPacket& InPacket, UE::StylusInput::IStylusInputInstance* InInstance) override;
+	//~ End IStylusInputEventHandler
+
+private:
+	/** Detaches and releases the current instance, if any */
+	void ReleaseInstance();
+
+	/** Window the last registration was attempted for */
+	TWeakPtr<SWindow> WindowWeak;
+
+	/** Packets received since the last process, oldest first */
+	TArray<FStylusPacket> PendingPackets;
+
+	UE::StylusInput::IStylusInputInstance* Instance = nullptr;
+
+	/** Failed attempts for the window above, reset when it changes or an attempt succeeds */
+	int32 FailedAttemptCount = 0;
+};
+
+} // UE::Doodle

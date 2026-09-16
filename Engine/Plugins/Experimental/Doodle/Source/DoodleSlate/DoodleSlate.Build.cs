@@ -26,6 +26,7 @@ public class DoodleSlate : ModuleRules
 				"InputCore",
 				"Projects",
 				"RHI",
+				"StylusInput",
 				"RenderCore",
 				"Renderer",
 			}

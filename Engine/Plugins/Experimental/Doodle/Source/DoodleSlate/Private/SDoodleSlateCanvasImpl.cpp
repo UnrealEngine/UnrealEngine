@@ -9,6 +9,7 @@
 #include "DoodleView.h"
 #include "DoodleViewFunctions.h"
 #include "Engine/Engine.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
 #include "RenderingThread.h"
@@ -356,6 +357,12 @@ void SSlateCanvasImpl::EndMoveSelection()
 	OnEndMoveSelection.ExecuteIfBound();
 }
 
+void SSlateCanvasImpl::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	Super::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
+	PollStylusStroke();
+}
+
 int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 	, const FGeometry& InAllottedGeometry
 	, const FSlateRect& InCullingRect
@@ -416,12 +423,25 @@ FVector2D SSlateCanvasImpl::ComputeDesiredSize(float InLayoutScaleMultiplier) co
 
 FReply SSlateCanvasImpl::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || CurrentTool.IsActive())
+	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
 		return FReply::Unhandled();
 	}
 
+	StylusStroke.EnsureRegistered(SharedThis(this));
+
 	UpdateCursorPosition(InGeometry, InMouseEvent);
+
+	// The packet stream already opened the stroke, which leaves the tool active. Only capture mouse.
+	if (StylusStroke.IsStrokeActive())
+	{
+		return FReply::Handled().CaptureMouse(SharedThis(this)).PreventThrottling();
+	}
+
+	if (CurrentTool.IsActive())
+	{
+		return FReply::Unhandled();
+	}
 
 	ResetPrimitives(PreviewScene);
 	UpdatePreviewScene();
@@ -453,7 +473,16 @@ FReply SSlateCanvasImpl::OnMouseMove(const FGeometry& InGeometry, const FPointer
 		return FReply::Unhandled();
 	}
 
+	StylusStroke.EnsureRegistered(SharedThis(this));
+
 	UpdateCursorPosition(InGeometry, InMouseEvent);
+
+	// The packets handle the movement better than mouse move.
+	if (StylusStroke.IsStrokeActive())
+	{
+		PollStylusStroke();
+		return FReply::Handled();
+	}
 
 	if (!IsToolDriving(InMouseEvent))
 	{
@@ -474,6 +503,13 @@ FReply SSlateCanvasImpl::OnMouseButtonUp(const FGeometry& InGeometry, const FPoi
 		return FReply::Unhandled();
 	}
 
+	// Stylus packet stream closes its own stroke. Only need to release capture.
+	if (StylusStroke.IsStrokeActive())
+	{
+		PollStylusStroke();
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
 	if (!IsToolDriving(InMouseEvent))
 	{
 		return FReply::Unhandled().ReleaseMouseCapture();
@@ -481,27 +517,19 @@ FReply SSlateCanvasImpl::OnMouseButtonUp(const FGeometry& InGeometry, const FPoi
 
 	UpdateCursorPosition(InGeometry, InMouseEvent);
 
-	const FSlateToolContext ToolContext = MakeToolContext(InGeometry, InMouseEvent);
-
-	CurrentTool.Commit(ToolContext);
-
-	if (GetPrimitiveCount(PreviewScene) > 0)
-	{
-		ModifyScene(LOCTEXT("DrawOnCanvas", "Draw on Canvas"),
-			[This=this](FDoodleScene& InScene)
-			{
-				return AppendPrimitives(InScene, MoveTemp(This->PreviewScene));
-			});
-	}
-
-	ResetPreviewScene();
-	CurrentTool.End(ToolContext);
+	FinishStroke(MakeToolContext(InGeometry, InMouseEvent));
 
 	return FReply::Handled().ReleaseMouseCapture();
 }
 
 void SSlateCanvasImpl::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent)
 {
+	// A stylus stroke ends the tool when processing packets.
+	if (StylusStroke.IsStrokeActive())
+	{
+		return;
+	}
+
 	CurrentTool.End(MakeToolContext());
 	ResetPrimitives(PreviewScene);
 }
@@ -522,6 +550,104 @@ bool SSlateCanvasImpl::ShouldProcessMouseEvent(const FPointerEvent& InMouseEvent
 bool SSlateCanvasImpl::IsToolDriving(const FPointerEvent& InMouseEvent) const
 {
 	return CurrentTool.IsActive() && HasMouseCaptureByUser(InMouseEvent.GetUserIndex(), InMouseEvent.GetPointerIndex());
+}
+
+void SSlateCanvasImpl::FinishStroke(const FSlateToolContext& InContext)
+{
+	CurrentTool.Commit(InContext);
+
+	if (GetPrimitiveCount(PreviewScene) > 0)
+	{
+		ModifyScene(LOCTEXT("DrawOnCanvas", "Draw on Canvas"),
+			[This=this](FDoodleScene& InScene)
+			{
+				return AppendPrimitives(InScene, MoveTemp(This->PreviewScene));
+			});
+	}
+
+	ResetPreviewScene();
+	CurrentTool.End(InContext);
+
+	StylusStroke.ClearPoints();
+	LastStylusToolPoint.Reset();
+}
+
+void SSlateCanvasImpl::BeginStylusStroke(FVector2f InCanvasPoint)
+{
+	if (CurrentTool.IsActive())
+	{
+		if (StylusStroke.IsStrokeActive())
+		{
+			EndStylusStroke();
+		}
+		else
+		{
+			ResetPreviewScene();
+			CurrentTool.End(MakeToolContext());
+		}
+	}
+
+	ResetPrimitives(PreviewScene);
+	UpdatePreviewScene();
+
+	FSlateToolContext Context = MakeToolContext();
+	Context.Point = MakeViewTransform(GetPaintSpaceGeometry()).InverseTransformPoint(InCanvasPoint);
+	Context.CanvasPoint = InCanvasPoint;
+
+	CurrentTool.Start(Context);
+
+	// Anchored on the start so that the first update measures the movement from where the stroke began
+	LastStylusToolPoint = Context.Point;
+	StylusStroke.BeginStroke();
+
+	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+void SSlateCanvasImpl::EndStylusStroke()
+{
+	if (CurrentTool.IsActive())
+	{
+		FinishStroke(MakeStylusToolContext());
+	}
+}
+
+void SSlateCanvasImpl::PollStylusStroke()
+{
+	if (StylusStroke.IsRegistered())
+	{
+		UpdatePreviewScene();
+
+		StylusStroke.ProcessPackets(GetPaintSpaceGeometry(),
+			[This=this](EStylusStrokePhase InPhase, FVector2f InLocalPosition)
+			{
+				switch (InPhase)
+				{
+				case EStylusStrokePhase::Began:
+					This->CursorPosition = InLocalPosition;
+
+					// Only take the stroke if under this widget, as the source covers the entire window, not only this widget.
+					if (This->IsHovered())
+					{
+						This->BeginStylusStroke(InLocalPosition);
+					}
+					break;
+
+				case EStylusStrokePhase::Moved:
+					This->CursorPosition = InLocalPosition;
+					break;
+
+				case EStylusStrokePhase::Ended:
+					This->EndStylusStroke();
+					break;
+				}
+			});
+	}
+
+	if (StylusStroke.IsStrokeActive() && StylusStroke.HasStrokePoints())
+	{
+		UpdatePreviewScene();
+		CurrentTool.Update(MakeStylusToolContext());
+	}
 }
 
 void SSlateCanvasImpl::UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -551,6 +677,7 @@ FSlateToolContext SSlateCanvasImpl::MakeToolContext()
 	return FSlateToolContext
 		{
 			.Canvas = *this,
+			.ModifierKeys = FSlateApplication::Get().GetModifierKeys(),
 		};
 }
 
@@ -568,6 +695,26 @@ FSlateToolContext SSlateCanvasImpl::MakeToolContext(const FGeometry& InGeometry,
 			.Delta = ViewTransform.InverseTransformVector(LocalDelta),
 			.ModifierKeys = InMouseEvent.GetModifierKeys(),
 		};
+}
+
+FSlateToolContext SSlateCanvasImpl::MakeStylusToolContext()
+{
+	FSlateToolContext Context = MakeToolContext();
+
+	TArray<FVector2f> Points = StylusStroke.TakePoints(MakeViewTransform(GetPaintSpaceGeometry()));
+	if (!Points.IsEmpty())
+	{
+		const FVector2f LastPoint = Points.Pop(EAllowShrinking::No);
+
+		Context.Point = LastPoint;
+		Context.CanvasPoint = MakeViewTransform(GetPaintSpaceGeometry()).TransformPoint(LastPoint);
+		Context.IntermediatePoints = MoveTemp(Points);
+
+		Context.Delta = LastStylusToolPoint.IsSet() ? LastPoint - *LastStylusToolPoint : FVector2f::ZeroVector;
+		LastStylusToolPoint = LastPoint;
+	}
+
+	return Context;
 }
 
 FSlateToolPaintArgs SSlateCanvasImpl::MakeToolPaintArgs(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const

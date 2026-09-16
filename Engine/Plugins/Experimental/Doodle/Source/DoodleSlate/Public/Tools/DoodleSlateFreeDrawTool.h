@@ -51,6 +51,12 @@ private:
 	/** Gets the primitive count of the current free draw tool type */
 	int32 GetPrimitiveCount(const FSlateToolContext& InContext) const;
 
+	/** Appends the context's intermediate points and then its point. Returns true if at least one was captured. */
+	bool AddContextPoints(const FSlateToolContext& InContext);
+
+	/** Appends a point to the raw points unless it is too close to the previous one. Returns true if it was captured. */
+	bool AddRawPoint(const FVector2f& InPoint);
+
 	/** Rebuilds the smoothed points from the raw points. The first points [0, InOldRawPointCount) remain unchanged. */
 	void RebuildSmoothedPoints(const FSlateToolContext& InContext, int32 InOldRawPointCount);
 

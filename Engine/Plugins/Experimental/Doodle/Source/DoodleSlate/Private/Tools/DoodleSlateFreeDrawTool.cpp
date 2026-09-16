@@ -77,28 +77,34 @@ void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext)
 
 void FSlateFreeDrawTool::OnUpdate(const FSlateToolContext& InContext)
 {
-	if (!InContext.Point.IsSet() || !FMath::IsWithin(Index, 0, GetPrimitiveCount(InContext)))
+	if (!FMath::IsWithin(Index, 0, GetPrimitiveCount(InContext)))
 	{
 		return;
 	}
 
-	const FVector2f UpdatePoint = *InContext.Point;
-
-	// Skip points too close to the last
-	if (!RawPoints.IsEmpty() && FVector2f::DistSquared(RawPoints.Last(), UpdatePoint) < MinPointDistSquared)
-	{
-		return;
-	}
-
-	// Everything captured so far keeps its value, so only the tail the new point reaches has to be re-smoothed
+	// Everything captured so far keeps its value, so only the tail the new points reach has to be re-smoothed
 	const int32 OldRawPointCount = RawPoints.Num();
 
-	RawPoints.Add(UpdatePoint);
-	RebuildSmoothedPoints(InContext, OldRawPointCount);
+	if (AddContextPoints(InContext))
+	{
+		RebuildSmoothedPoints(InContext, OldRawPointCount);
+	}
 }
 
 void FSlateFreeDrawTool::OnCommit(const FSlateToolContext& InContext)
 {
+	if (!FMath::IsWithin(Index, 0, GetPrimitiveCount(InContext)))
+	{
+		return;
+	}
+
+	// Packets that landed after the last update still belong to the stroke
+	const int32 OldRawPointCount = RawPoints.Num();
+
+	if (AddContextPoints(InContext))
+	{
+		RebuildSmoothedPoints(InContext, OldRawPointCount);
+	}
 }
 
 void FSlateFreeDrawTool::OnEnd(const FSlateToolContext& InContext)
@@ -138,6 +144,35 @@ int32 FSlateFreeDrawTool::GetPrimitiveCount(const FSlateToolContext& InContext) 
 		break;
 	}
 	return 0;
+}
+
+bool FSlateFreeDrawTool::AddContextPoints(const FSlateToolContext& InContext)
+{
+	bool bAddedPoint = false;
+
+	for (const FVector2f& IntermediatePoint : InContext.IntermediatePoints)
+	{
+		bAddedPoint |= AddRawPoint(IntermediatePoint);
+	}
+
+	if (InContext.Point.IsSet())
+	{
+		bAddedPoint |= AddRawPoint(*InContext.Point);
+	}
+
+	return bAddedPoint;
+}
+
+bool FSlateFreeDrawTool::AddRawPoint(const FVector2f& InPoint)
+{
+	// Skip points too close to the last
+	if (!RawPoints.IsEmpty() && FVector2f::DistSquared(RawPoints.Last(), InPoint) < MinPointDistSquared)
+	{
+		return false;
+	}
+
+	RawPoints.Add(InPoint);
+	return true;
 }
 
 void FSlateFreeDrawTool::RebuildSmoothedPoints(const FSlateToolContext& InContext, int32 InOldRawPointCount)
