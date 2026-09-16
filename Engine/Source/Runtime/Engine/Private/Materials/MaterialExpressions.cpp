@@ -4,6 +4,7 @@
 	MaterialExpressions.cpp - Material expressions implementation.
 =============================================================================*/
 
+#include "Algo/Find.h"
 #include "Field/FieldSystemTypes.h"
 #include "Misc/MessageDialog.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -23663,9 +23664,7 @@ UMaterialExpressionOperator::UMaterialExpressionOperator(const FObjectInitialize
 
 static bool OperatorSupportsVariablePinCount(EMaterialExpressionOperatorKind InOperator)
 {
-	auto begin = std::begin(VariableInputsExpressionOperators);
-	auto end = std::end(VariableInputsExpressionOperators);
-	return std::find(begin, end, InOperator) != end;
+	return Algo::Find(VariableInputsExpressionOperators, InOperator) != nullptr;
 }
 
 void UMaterialExpressionOperator::AddInputPin()
