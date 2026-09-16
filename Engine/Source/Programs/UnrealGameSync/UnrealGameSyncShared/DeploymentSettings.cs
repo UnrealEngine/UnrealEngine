@@ -77,6 +77,21 @@ namespace UnrealGameSync
 
 		public bool AllowUEFNProjects { get; set; } = false;
 
+		/// <summary>
+		/// Whether to still show streams when you do not have permission to access their parent.
+		/// This affects the select stream dialog.
+		/// If enabled placeholder nodes will be shown in the tree for any streams you do not have permission to access, allowing the child streams to still be selected.
+		/// </summary>
+		public bool ShowStreamsWithRestrictedParents { get; set; } = false;
+
+		/// <summary>
+		/// Allows particular stream names to be excluded from the above ShowStreamsWithRestrictedParents behaviour and remain hidden.
+		/// Matches against the start of the stream name the user has access to rather than the parent stream name.
+		/// </summary>
+#pragma warning disable CA2227 // Collection properties should be read only
+		public List<string> StreamPrefixesToExcludeWhenParentRestricted { get; set; } = new List<string>();
+#pragma warning restore CA2227 // Collection properties should be read only
+
 		static DeploymentSettings? s_instance;
 
 		public static DeploymentSettings Instance

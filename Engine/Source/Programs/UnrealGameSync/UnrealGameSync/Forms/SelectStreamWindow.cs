@@ -29,17 +29,43 @@ namespace UnrealGameSync
 
 		class StreamNode
 		{
-			public StreamsRecord Record;
+			public string Stream;
+			public string Name;
+			public string? Parent;
+			public StreamsRecord? Record;
 			public List<StreamNode> ChildNodes = new List<StreamNode>();
 
 			public StreamNode(StreamsRecord record)
+				: this(record.Stream, record.Name, record.Parent, record)
 			{
+			}
+
+			private StreamNode(string stream, string name, string? parent, StreamsRecord? record)
+			{
+				Stream = stream;
+				Name = name;
+				Parent = parent;
 				Record = record;
+			}
+
+			// Whether this node stands in for a stream that the user doesn't have permission to read
+			public bool IsPlaceholder => Record == null;
+
+			// Creates a node standing in for a stream that the user doesn't have permission to read.
+			// We fall back to the last part of its depot path
+			public static StreamNode CreatePlaceholder(string stream)
+			{
+				return new StreamNode(stream, GetStreamLeafName(stream), null, null);
+			}
+
+			public StreamNode CloneWithoutChildren()
+			{
+				return new StreamNode(Stream, Name, Parent, Record);
 			}
 
 			public void Sort()
 			{
-				ChildNodes = ChildNodes.OrderBy(x => x.Record.Name).ToList();
+				ChildNodes = ChildNodes.OrderBy(x => x.Name).ToList();
 				foreach (StreamNode childNode in ChildNodes)
 				{
 					childNode.Sort();
@@ -59,7 +85,7 @@ namespace UnrealGameSync
 
 			public void Sort()
 			{
-				RootNodes = RootNodes.OrderBy(x => x.Record.Name).ToList();
+				RootNodes = RootNodes.OrderBy(x => x.Name).ToList();
 				foreach (StreamNode rootNode in RootNodes)
 				{
 					rootNode.Sort();
@@ -83,6 +109,7 @@ namespace UnrealGameSync
 			perforceImageList.ColorDepth = ColorDepth.Depth32Bit;
 			perforceImageList.Images.AddStrip(Properties.Resources.Perforce);
 			StreamsTreeView.ImageList = perforceImageList;
+			StreamsTreeView.ShowNodeToolTips = true;
 
 			// Build a map of stream names to their nodes
 			Dictionary<string, StreamNode> identifierToNode = new Dictionary<string, StreamNode>(StringComparer.InvariantCultureIgnoreCase);
@@ -94,14 +121,29 @@ namespace UnrealGameSync
 				}
 			}
 
+			// Create placeholder nodes to represent the parent streams we don't have access to, 
+			// so we can still access any child streams we do have permission to access
+			if (DeploymentSettings.Instance.ShowStreamsWithRestrictedParents)
+			{
+				foreach (StreamNode node in identifierToNode.Values.ToArray())
+				{
+					string? parentStream = node.Parent;
+					if (!String.IsNullOrEmpty(parentStream) && !parentStream.Equals("none", StringComparison.OrdinalIgnoreCase) && !identifierToNode.ContainsKey(parentStream)
+						&& !IsRestrictedStream(node.Stream))
+					{
+						identifierToNode[parentStream] = StreamNode.CreatePlaceholder(parentStream);
+					}
+				}
+			}
+
 			// Create all the depots
 			Dictionary<string, StreamDepot> nameToDepot = new Dictionary<string, StreamDepot>(StringComparer.InvariantCultureIgnoreCase);
 			foreach (StreamNode node in identifierToNode.Values)
 			{
-				if (node.Record.Parent == null || node.Record.Parent.Equals("none", StringComparison.OrdinalIgnoreCase))
+				if (node.Parent == null || node.Parent.Equals("none", StringComparison.OrdinalIgnoreCase))
 				{
 					string? depotName;
-					if (PerforceUtils.TryGetDepotName(node.Record.Stream, out depotName))
+					if (PerforceUtils.TryGetDepotName(node.Stream, out depotName))
 					{
 						StreamDepot? depot;
 						if (!nameToDepot.TryGetValue(depotName, out depot))
@@ -115,7 +157,7 @@ namespace UnrealGameSync
 				else
 				{
 					StreamNode? parentNode;
-					if (identifierToNode.TryGetValue(node.Record.Parent, out parentNode))
+					if (identifierToNode.TryGetValue(node.Parent, out parentNode))
 					{
 						parentNode.ChildNodes.Add(node);
 					}
@@ -188,14 +230,33 @@ namespace UnrealGameSync
 			return base.ProcessCmdKey(ref msg, keyData);
 		}
 
+		// Get the last part of a stream's depot path
+		private static string GetStreamLeafName(string stream)
+		{
+			int index = stream.LastIndexOf('/');
+			if (index == -1 || index == stream.Length - 1)
+			{
+				return stream;
+			}
+			return stream.Substring(index + 1);
+		}
+
+		// Check whether this is a restricted stream which we should never create placeholder parent nodes for.
+		// This is used when ShowStreamsWithRestrictedParents is set.
+		private static bool IsRestrictedStream(string stream)
+		{
+			string name = GetStreamLeafName(stream);
+			return DeploymentSettings.Instance.StreamPrefixesToExcludeWhenParentRestricted.Any(x => name.StartsWith(x, StringComparison.OrdinalIgnoreCase));
+		}
+
 		private static bool IncludeNodeInFilter(StreamNode node, string[] filter)
 		{
-			return filter.All(x => node.Record.Stream.Contains(x, StringComparison.InvariantCultureIgnoreCase) || node.Record.Name.Contains(x, StringComparison.InvariantCultureIgnoreCase));
+			return filter.All(x => node.Stream.Contains(x, StringComparison.InvariantCultureIgnoreCase) || node.Name.Contains(x, StringComparison.InvariantCultureIgnoreCase));
 		}
 
 		private static bool TryFilterTree(StreamNode node, string[] filter, [NotNullWhen(true)] out StreamNode? newNode)
 		{
-			StreamNode filteredNode = new StreamNode(node.Record);
+			StreamNode filteredNode = node.CloneWithoutChildren();
 			foreach (StreamNode childNode in node.ChildNodes)
 			{
 				StreamNode? filteredChildNode;
@@ -270,7 +331,7 @@ namespace UnrealGameSync
 				for (TreeNode node = StreamsTreeView.Nodes[0]; ; node = node.Nodes[0])
 				{
 					StreamNode? stream = node.Tag as StreamNode;
-					if (stream != null && IncludeNodeInFilter(stream, filter))
+					if (stream != null && !stream.IsPlaceholder && IncludeNodeInFilter(stream, filter))
 					{
 						StreamsTreeView.SelectedNode = node;
 						break;
@@ -297,13 +358,19 @@ namespace UnrealGameSync
 
 		private bool AddStreamNodeToTree(StreamNode stream, string[] filter, TreeNode parentTreeNode, bool expandAll)
 		{
-			TreeNode streamTreeNode = new TreeNode(stream.Record.Name);
+			TreeNode streamTreeNode = new TreeNode(stream.Name);
 			streamTreeNode.ImageIndex = 0;
 			streamTreeNode.SelectedImageIndex = 0;
 			streamTreeNode.Tag = stream;
+			if (stream.IsPlaceholder)
+			{
+				// Dim it and explain why it can't be picked; it only exists to host the streams underneath it
+				streamTreeNode.ForeColor = Theme.DimmedText;
+				streamTreeNode.ToolTipText = String.Format("{0}\nYou do not have permission to read this stream.", stream.Stream);
+			}
 			parentTreeNode.Nodes.Add(streamTreeNode);
 
-			if (stream.Record.Name == _selectedStream && IncludeNodeInFilter(stream, filter))
+			if (stream.Stream == _selectedStream && IncludeNodeInFilter(stream, filter))
 			{
 				StreamsTreeView.SelectedNode = streamTreeNode;
 			}
@@ -317,7 +384,7 @@ namespace UnrealGameSync
 			{
 				streamTreeNode.Expand();
 			}
-			return expand || (_selectedStream == stream.Record.Stream);
+			return expand || (_selectedStream == stream.Stream);
 		}
 
 		public static bool ShowModal(IWin32Window owner, IPerforceSettings perforce, string? streamName, IServiceProvider serviceProvider, [NotNullWhen(true)] out string? newStreamName)
@@ -359,9 +426,10 @@ namespace UnrealGameSync
 			string? newSelectedStream = null;
 			if (StreamsTreeView.SelectedNode != null)
 			{
-				if (StreamsTreeView.SelectedNode.Tag is StreamNode streamNode)
+				// Placeholders stand in for streams the user can't read, so they aren't valid selections
+				if (StreamsTreeView.SelectedNode.Tag is StreamNode streamNode && !streamNode.IsPlaceholder)
 				{
-					newSelectedStream = streamNode.Record.Stream;
+					newSelectedStream = streamNode.Stream;
 				}
 			}
 			return newSelectedStream;
