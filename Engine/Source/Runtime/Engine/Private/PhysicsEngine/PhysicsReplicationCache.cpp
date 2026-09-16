@@ -15,8 +15,8 @@ namespace ReplicationCacheCvars
 	float LingerForSeconds = 1.0f;
 	FAutoConsoleVariableRef CVar_ReplicationCacheLingerForSeconds(TEXT("np2.ReplicationCache.LingerForNSeconds"), LingerForSeconds, TEXT("How long to keep data in the replication cache without the actor accessing it, after this we stop caching the actors state until it tries to access it again."));
 
-	bool bTeleportRequiresRegisteredEntry = true;
-	FAutoConsoleVariableRef CVar_bTeleportRequiresRegisteredEntry(TEXT("np2.ReplicationCache.Teleport.RequireRegisteredEntry"), bTeleportRequiresRegisteredEntry, TEXT("If true teleports require a registered entry to update, if false one will be created automatically."));
+	float PendingTeleportLingerForSeconds = 1.0f;
+	FAutoConsoleVariableRef CVar_ReplicationCachePendingTeleportLingerForSeconds(TEXT("np2.ReplicationCache.Teleport.PendingLingerForNSeconds"), PendingTeleportLingerForSeconds, TEXT("How long to hold a teleport registered for a physics object that has no replication cache entry yet, waiting for the game thread to register it. Set to 0 to drop such teleports immediately."));
 
 	bool bEnableTeleportRegistration = true;
 	FAutoConsoleVariableRef CVar_ReplicationCacheEnableTeleportRegistration(TEXT("np2.ReplicationCache.EnableTeleportRegistration"), bEnableTeleportRegistration, TEXT("Whether teleport registration is enabled for the replication cache."));
@@ -120,8 +120,7 @@ const FRigidBodyState* FPhysicsReplicationCache::GetStateFromReplicationCache(Ch
 	return ReplicationState;
 }
 
-/** Process async output to populate the replication cache on the game thread.
-* Called from FPhysicsReplicationCacheAsync::ProcessOutputs_External() which gets called as soon as a new output is available */
+/** Process async output to populate the replication cache on the game thread */
 void FPhysicsReplicationCache::ProcessAsyncOutput()
 {
 	if (!AsyncPhysicsReplicationCache)
@@ -165,6 +164,8 @@ void FPhysicsReplicationCache::RegisterForReplicationCache(UPrimitiveComponent* 
 	{
 		return;
 	}
+
+	ProcessAsyncOutput();
 
 	if (Chaos::FPhysicsObjectHandle PhysicsObject = RootComponent->GetPhysicsObjectByName(NAME_None))
 	{
@@ -278,16 +279,9 @@ void FPhysicsReplicationCache::UnregisterForReplicationCache(UPrimitiveComponent
 
 // -------------- Physics Thread --------------
 
-/** Resolve the entry a teleport-sequence bump should be applied to, honoring np2.ReplicationCache.Teleport.RequireRegisteredEntry.
-* Returns nullptr when the object has no entry and creating one is disallowed. */
-static FPhysicsReplicationCacheData* ResolveTeleportCacheData(TMap<Chaos::FConstPhysicsObjectHandle, FPhysicsReplicationCacheData>& ReplicationCache, const Chaos::FConstPhysicsObjectHandle& PhysicsObject)
+static bool IsReplicationCacheEntryStale(const FPhysicsReplicationCacheData& CacheData, double SolverTime)
 {
-	if (ReplicationCacheCvars::bTeleportRequiresRegisteredEntry != 0)
-	{
-		return ReplicationCache.Find(PhysicsObject);
-	}
-
-	return &ReplicationCache.FindOrAdd(PhysicsObject);
+	return CacheData.GetAccessTime() < (SolverTime - ReplicationCacheCvars::LingerForSeconds);
 }
 
 void FPhysicsReplicationCacheAsync::OnPreSimulate_Internal()
@@ -304,6 +298,10 @@ void FPhysicsReplicationCacheAsync::OnPhysicsObjectUnregistered_Internal(Chaos::
 {
 	// Unregister physics object from caching state
 	ReplicationCache_Internal.Remove(PhysicsObject);
+
+	// Remove pending teleports for this physics object
+	PendingTeleports_Internal.Remove(PhysicsObject);
+
 	if (const FPhysicsReplicationCacheAsyncInput* AsyncInput = GetConsumerInput_Internal())
 	{
 		// Remove from AsyncInput->AccessedObjects so that we don't potentially add this back again in ProcessAsyncInputs()
@@ -314,36 +312,39 @@ void FPhysicsReplicationCacheAsync::OnPhysicsObjectUnregistered_Internal(Chaos::
 
 void FPhysicsReplicationCacheAsync::ProcessAsyncInputs()
 {
+	const Chaos::FPBDRigidsSolver* RigidSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	const double SolverTime = RigidSolver ? RigidSolver->GetSolverTime() : 0.0;
+
 	// Process async inputs from the game thread
 	if (const FPhysicsReplicationCacheAsyncInput* AsyncInput = GetConsumerInput_Internal())
 	{
-		if (Chaos::FPBDRigidsSolver* RigidSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver()))
+		if (RigidSolver)
 		{
 			for (const Chaos::FConstPhysicsObjectHandle& PhysicsObject : AsyncInput->AccessedObjects)
 			{
 				// Register physics object to cache state
-				FPhysicsReplicationCacheData& CacheData = ReplicationCache_Internal.FindOrAdd(PhysicsObject);
-
-				// Register time this data was accessed, used to stop caching data if the object stops getting accessed
-				CacheData.SetAccessTime(RigidSolver->GetSolverTime());
-			}
-
-			// Drain teleport bumps. SetAccessTime refresh keeps the entry alive past the linger-eviction window.
-			for (const Chaos::FConstPhysicsObjectHandle& PhysicsObject : AsyncInput->BumpTeleportSeq)
-			{
-				FPhysicsReplicationCacheData* CacheData = ResolveTeleportCacheData(ReplicationCache_Internal, PhysicsObject);
+				FPhysicsReplicationCacheData* CacheData = ReplicationCache_Internal.Find(PhysicsObject);
 				if (!CacheData)
 				{
-					continue;
+					CacheData = &ReplicationCache_Internal.Add(PhysicsObject);
+
+					// A teleport can be registered before the game thread ever asks for this object's state, there is an entry to stamp it onto now
+					ApplyPendingTeleport_Internal(PhysicsObject, *CacheData);
 				}
 
-				++CacheData->OutboundTeleportSeq;
-				CacheData->SetAccessTime(RigidSolver->GetSolverTime());
+				// Register time this data was accessed, used to stop caching data if the object stops getting accessed
+				CacheData->SetAccessTime(SolverTime);
+			}
+
+			// Drain teleport bumps
+			for (const Chaos::FConstPhysicsObjectHandle& PhysicsObject : AsyncInput->BumpTeleportSeq)
+			{
+				const FPhysicsReplicationCacheData* CacheData = ApplyOrDeferTeleport_Internal(PhysicsObject, SolverTime);
 
 #if !UE_BUILD_SHIPPING
-				if (ReplicationCacheCvars::LogTeleportSequence != 0)
+				if (ReplicationCacheCvars::LogTeleportSequence != 0 && CacheData)
 				{
-					UE_LOGF(LogPhysics, Log, "[TeleportSeq] Cache GT-drain: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData->OutboundTeleportSeq & 0x07, PhysicsObject);
+					UE_LOGF(LogChaos, Log, "[TeleportSeq] Cache GT-drain: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData->OutboundTeleportSeq & 0x07, PhysicsObject);
 				}
 #endif
 			}
@@ -353,9 +354,12 @@ void FPhysicsReplicationCacheAsync::ProcessAsyncInputs()
 		{
 			// Unregister physics object from caching state
 			ReplicationCache_Internal.Remove(PhysicsObject);
+			PendingTeleports_Internal.Remove(PhysicsObject);
 			bUpdateAfterRemoval = true; // Ensure we produce an async output after this removal, even if the cache is empty
 		}
 	}
+
+	ExpirePendingTeleports_Internal(SolverTime);
 }
 
 void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
@@ -378,9 +382,8 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 	AsyncOutput.SolverFrame = RigidSolver->GetCurrentFrame() + 1;
 
 	// Setup the arrays to marshal replication cache with correct allocation size
-	AsyncOutput.ReplicationCache_Key_Marshal.SetNum(ReplicationCache_Internal.Num());
-	AsyncOutput.ReplicationCache_Value_Marshal.SetNum(ReplicationCache_Internal.Num());
-	int32 MarshalIndex = 0;
+	AsyncOutput.ReplicationCache_Key_Marshal.Reset(ReplicationCache_Internal.Num());
+	AsyncOutput.ReplicationCache_Value_Marshal.Reset(ReplicationCache_Internal.Num());
 
 	// Iterate over all physics objects in the cache and marshal their state back to the game thread
 	for (auto It = ReplicationCache_Internal.CreateIterator(); It; ++It)
@@ -388,15 +391,10 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 		FPhysicsReplicationCacheData& ReplicationCacheData = It.Value();
 
 		// Check if the object has lingered too long without being accessed
-		if (ReplicationCacheData.GetAccessTime() < (RigidSolver->GetSolverTime() - ReplicationCacheCvars::LingerForSeconds))
+		if (IsReplicationCacheEntryStale(ReplicationCacheData, RigidSolver->GetSolverTime()))
 		{
 			// Unregister physics object from caching state
 			PendingDeleteFromReplicationCache_Internal.Add(It.Key());
-
-			// Set empty entry in output since it's already allocated
-			AsyncOutput.ReplicationCache_Key_Marshal[MarshalIndex] = nullptr;
-			MarshalIndex++;
-		
 			continue;
 		}
 
@@ -416,9 +414,8 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 				ReplicationState.TeleportSeq = ReplicationCacheData.OutboundTeleportSeq & 0x07;
 
 				// Marshal state
-				AsyncOutput.ReplicationCache_Key_Marshal[MarshalIndex] = PhysicsObject;
-				AsyncOutput.ReplicationCache_Value_Marshal[MarshalIndex] = ReplicationState;
-				MarshalIndex++;
+				AsyncOutput.ReplicationCache_Key_Marshal.Add(PhysicsObject);
+				AsyncOutput.ReplicationCache_Value_Marshal.Add(ReplicationState);
 			}
 		}
 	}
@@ -437,29 +434,84 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 
 void FPhysicsReplicationCacheAsync::RegisterTeleport_Internal(Chaos::FConstPhysicsObjectHandle Handle)
 {
-	if (!Handle || !bIsServer)
+	if (!Handle || !bIsServer || !ReplicationCacheCvars::bEnableTeleportRegistration)
 	{
 		return;
 	}
 
-	FPhysicsReplicationCacheData* CacheData = ResolveTeleportCacheData(ReplicationCache_Internal, Handle);
-	if (!CacheData)
+	const Chaos::FPBDRigidsSolver* RigidSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	const FPhysicsReplicationCacheData* CacheData = ApplyOrDeferTeleport_Internal(Handle, RigidSolver ? RigidSolver->GetSolverTime() : 0.0);
+
+#if !UE_BUILD_SHIPPING
+	if (ReplicationCacheCvars::LogTeleportSequence != 0 && CacheData)
+	{
+		UE_LOGF(LogChaos, Log, "[TeleportSeq] Cache PT-direct: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData->OutboundTeleportSeq & 0x07, Handle);
+	}
+#endif
+}
+
+const FPhysicsReplicationCacheData* FPhysicsReplicationCacheAsync::ApplyOrDeferTeleport_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject, double SolverTime)
+{
+	// The access time is deliberately not refreshed here, a teleport that extended an entry the game thread stopped
+	// reading would keep the cache non-empty and produce async output with nobody left to dequeue it.
+	FPhysicsReplicationCacheData* CacheData = ReplicationCache_Internal.Find(PhysicsObject);
+	if (CacheData && !IsReplicationCacheEntryStale(*CacheData, SolverTime))
+	{
+		++CacheData->OutboundTeleportSeq;
+		return CacheData;
+	}
+
+	if (ReplicationCacheCvars::PendingTeleportLingerForSeconds > 0.0f)
+	{
+		FPhysicsReplicationCachePendingTeleport& PendingTeleport = PendingTeleports_Internal.FindOrAdd(PhysicsObject);
+		if (PendingTeleport.NumBumps < 7)
+		{
+			++PendingTeleport.NumBumps;
+		}
+		PendingTeleport.RequestTime = SolverTime;
+
+#if !UE_BUILD_SHIPPING
+		if (ReplicationCacheCvars::LogTeleportSequence != 0)
+		{
+			UE_LOGF(LogChaos, Log, "[TeleportSeq] Cache deferred teleport: NumBumps=%u for unregistered PhysicsObject=%p", PendingTeleport.NumBumps, PhysicsObject);
+		}
+#endif
+	}
+
+	return nullptr;
+}
+
+void FPhysicsReplicationCacheAsync::ApplyPendingTeleport_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject, FPhysicsReplicationCacheData& CacheData)
+{
+	FPhysicsReplicationCachePendingTeleport PendingTeleport;
+	if (!PendingTeleports_Internal.RemoveAndCopyValue(PhysicsObject, PendingTeleport))
 	{
 		return;
 	}
 
-	++CacheData->OutboundTeleportSeq;
-
-	// Refresh access time so linger eviction doesn't purge the entry before the seq ships.
-	if (Chaos::FPBDRigidsSolver* RigidSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver()))
-	{
-		CacheData->SetAccessTime(RigidSolver->GetSolverTime());
-	}
+	CacheData.OutboundTeleportSeq += PendingTeleport.NumBumps;
 
 #if !UE_BUILD_SHIPPING
 	if (ReplicationCacheCvars::LogTeleportSequence != 0)
 	{
-		UE_LOGF(LogPhysics, Log, "[TeleportSeq] Cache PT-direct: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData->OutboundTeleportSeq & 0x07, Handle);
+		UE_LOGF(LogChaos, Log, "[TeleportSeq] Cache applied pending teleport: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData.OutboundTeleportSeq & 0x07, PhysicsObject);
 	}
 #endif
+}
+
+void FPhysicsReplicationCacheAsync::ExpirePendingTeleports_Internal(double SolverTime)
+{
+	if (PendingTeleports_Internal.IsEmpty())
+	{
+		return;
+	}
+
+	const double ExpireIfBefore = SolverTime - ReplicationCacheCvars::PendingTeleportLingerForSeconds;
+	for (FPendingTeleportMap::TIterator It(PendingTeleports_Internal); It; ++It)
+	{
+		if (It.Value().RequestTime < ExpireIfBefore)
+		{
+			It.RemoveCurrent();
+		}
+	}
 }

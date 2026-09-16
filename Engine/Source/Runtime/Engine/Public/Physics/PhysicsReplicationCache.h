@@ -131,6 +131,15 @@ private:
 	FRigidBodyState StateData;
 };
 
+/** Pending teleport for a physics object that has no replication cache entry yet, keep as pending until either expires or a replication cache entry is requested from the game thread */
+struct FPhysicsReplicationCachePendingTeleport
+{
+	uint8 NumBumps = 0;
+
+	/** Solver time of the most recent request, used to expire requests that never get claimed */
+	double RequestTime = 0.0;
+};
+
 /** Async replication cache class */
 class FPhysicsReplicationCacheAsync : public Chaos::TSimCallbackObject<
 	FPhysicsReplicationCacheAsyncInput,
@@ -163,9 +172,24 @@ private:
 	/** Populate replication cache by iterating over particles and populating async output with data */
 	void PopulateReplicationCache_Internal();
 
+	/** Bump the teleport sequence of a registered physics object, or defer the request until the object gets registered.
+	* Returns the entry that was stamped, or nullptr if the request was deferred. */
+	const FPhysicsReplicationCacheData* ApplyOrDeferTeleport_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject, double SolverTime);
+
+	/** Stamp any pending teleports onto a cache entry that was just created for the physics object */
+	void ApplyPendingTeleport_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject, FPhysicsReplicationCacheData& CacheData);
+
+	/** Drop pending teleports that no cache entry claimed within np2.ReplicationCache.Teleport.PendingLingerForNSeconds */
+	void ExpirePendingTeleports_Internal(double SolverTime);
+
 	TMap<Chaos::FConstPhysicsObjectHandle, FPhysicsReplicationCacheData> ReplicationCache_Internal;
 	TArray<Chaos::FConstPhysicsObjectHandle> PendingDeleteFromReplicationCache_Internal;
 	bool bUpdateAfterRemoval = false;
+
+	using FPendingTeleportMap = TMap<Chaos::FConstPhysicsObjectHandle, FPhysicsReplicationCachePendingTeleport>;
+
+	/** Teleports registered for physics objects that have no entry in ReplicationCache_Internal. */
+	FPendingTeleportMap PendingTeleports_Internal;
 
 	/** Mirrors the GT-side cache's bIsServer; suppresses client-side no-op work in RegisterTeleport_Internal. */
 	bool bIsServer = false;
