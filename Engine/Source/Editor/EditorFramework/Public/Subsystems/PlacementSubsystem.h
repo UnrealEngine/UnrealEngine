@@ -5,11 +5,16 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Delegates/Delegate.h"
 #include "EditorSubsystem.h"
 #include "Elements/Framework/TypedElementHandle.h"
+#include "Math/IntPoint.h"
+#include "Math/Rotator.h"
 #include "Math/Transform.h"
 #include "Misc/Guid.h"
+#include "PrimitiveComponentId.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -30,7 +35,60 @@ class UClass;
 class UInstancedPlacemenClientSettings;
 class ULevel;
 class UObject;
+class USceneCaptureComponent2D;
+class UTextureRenderTarget2D;
+class UWorld;
 struct FTypedElementHandle;
+
+namespace UE::Positioning
+{
+	/** Result of a depth capture request, which can be queried for depth. */
+	class UE_EXPERIMENTAL(6.0, "This may change or be removed") FDepthCapture
+	{
+	public:
+		enum class EStatus : uint8
+		{
+			Ready,
+			Failed,
+
+			//~ For async captures, not yet used
+			Pending,
+		};
+
+		FDepthCapture() = default;
+		/**
+		 * Constructor used for a successful depth capture
+		 */
+		UE_API FDepthCapture(TArray<float> InDepthBuffer, FIntPoint InBufferDimensions,
+			const FVector& InCameraLocation, const FRotator& InCameraRotation, float InFOVDegrees);
+		/**
+		 * Constructor used for a failed depth capture where we still want to store the view information so we
+		 *  know what not to retry.
+		 */
+		UE_API FDepthCapture(const FVector& InCameraLocation, const FRotator& InCameraRotation, float InFOVDegrees);
+
+		EStatus GetStatus() const { return Status; }
+
+		/**
+		 * ViewportUV is in [0,1] relative to the captured resolution. Returns false if out of range, 
+		 *  the capture isn't Ready, or nothing was rendered at that pixel.
+		 */
+		UE_API bool GetDepth(FVector2D ViewportUV, double& DepthOut) const;
+
+		/**
+		 * Returns true if this capture was rendered from (essentially) the given camera pose.
+		 */
+		UE_API bool MatchesCameraPose(const FVector& InCameraLocation, const FRotator& InCameraRotation, float InFOVDegrees) const;
+
+	private:
+		TArray<float> DepthBuffer;
+		FIntPoint BufferDimensions = FIntPoint::ZeroValue;
+		EStatus Status = EStatus::Failed;
+		FVector CapturedCameraLocation = FVector::ZeroVector;
+		FRotator CapturedCameraRotation = FRotator::ZeroRotator;
+		float CapturedFOVDegrees = 0.f;
+	};
+}
 
 USTRUCT()
 struct FAssetPlacementInfo
@@ -135,7 +193,31 @@ public:
 	UE_API void RegisterAssetFactory(TScriptInterface<IAssetFactoryInterface> AssetFactory);
 
 	UE_API void UnregisterAssetFactory(TScriptInterface<IAssetFactoryInterface> AssetFactory);
-	
+
+	struct UE_EXPERIMENTAL(6.0, "This may change or be removed") FDepthCaptureParams
+	{
+		TWeakObjectPtr<UWorld> World;
+		FVector CameraLocation = FVector::ZeroVector;
+		FRotator CameraRotation = FRotator::ZeroRotator;
+		float FOVDegrees = 90.f;
+		FIntPoint Resolution = FIntPoint(320, 180);
+
+		/**
+		 * Primitives to exclude, identified by FPrimitiveComponentId rather than by AActor/UPrimitiveComponent
+		 * pointer, e.g. gathered via ITypedElementWorldInterface::GetPrimitiveIdsToIgnore.
+		 */
+		TSet<FPrimitiveComponentId> IgnorePrimitiveIds;
+	};
+
+	/**
+	 * Renders scene depth synchronously, e.g. to use as a fallback for placement when physics is
+	 *  not queryable.
+	 */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(6.0, "This may change or be removed")
+	UE_API TSharedPtr<UE::Positioning::FDepthCapture> GetSynchronousDepthCapture(const FDepthCaptureParams& Params);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 private:
 	UE_API void RegisterPlacementFactories();
 	UE_API void UnregisterPlacementFactories();
@@ -146,6 +228,12 @@ private:
 	FSimpleMulticastDelegate PlacementFactoriesRegistered;
 
 	bool bIsCreatingPreviewElements = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USceneCaptureComponent2D> DepthCaptureComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> DepthCaptureRenderTarget;
 };
 
 #undef UE_API

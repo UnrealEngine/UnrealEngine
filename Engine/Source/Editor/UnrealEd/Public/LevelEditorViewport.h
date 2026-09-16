@@ -21,6 +21,7 @@ struct FAssetData;
 struct FMinimalViewInfo;
 class FCanvas;
 class FDragTool;
+class FSceneView;
 class HModel;
 class IAssetFactoryInterface;
 class ILevelEditor;
@@ -30,6 +31,10 @@ class UModel;
 class UTypedElementSelectionSet;
 struct FWorldContext;
 struct FGizmoState;
+namespace UE::Positioning
+{
+	class FDepthCapture;
+}
 
 struct FTrackingTransaction
 {
@@ -1028,6 +1033,14 @@ private:
 
 	/** Map of element locations before a drag operation, keyed by their handle. */
 	TMap<FTypedElementHandle, FTransform> PreDragElementTransforms;
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	/**
+	 * A depth-buffer capture of the current viewport used during a drag as a fallback when there is
+	 *  no queryable geometry to hit.
+	 */
+	TSharedPtr<UE::Positioning::FDepthCapture> DropDepthCapture;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/** The elements (from the current selection set) that this viewport can manipulate (eg, via the transform gizmo) */
 	bool bHasCachedElementsToManipulate = false;
