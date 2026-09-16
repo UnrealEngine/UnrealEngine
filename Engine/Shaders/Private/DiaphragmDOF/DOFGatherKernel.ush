@@ -287,6 +287,13 @@ void UpdateRuntimeKernelScope(
 		MipLevel = 0;
 	}
 
+	// Avoid prefiltered color mips bleeding color across depth-layer (foreground/focus/background)
+	// boundaries: on tiles that straddle a boundary, fall back to the full-resolution mip 0.
+	if (!GatherParameters.bCanLoadHigherMips)
+	{
+		MipLevel = 0;
+	}
+
 	// Compute the randomising range of the kernel offset in pixels.
 	float KernelRandomRange = GatherParameters.KernelRadius * UnitSampleRadius;
 	if (static_condition(KernelScope.bBilinearSampleInput))

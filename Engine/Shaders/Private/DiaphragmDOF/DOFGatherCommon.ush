@@ -345,6 +345,11 @@ struct FGatherInputParameters
 	
 	// Tile constant about what is the smallest intersectable radius.
 	float MinIntersectableCocRadiusAbs;
+
+	// If the CoC radius is generally smooth and doesn't cross depth-layer (foreground/focus/background) boundaries,
+	// we can load samples from higher mips (= prefiltered). In areas with both an out-of-focus foreground and background
+	// object, we should use mip 0 instead to avoid leaking color between layers.
+	bool bCanLoadHigherMips;
 };
 
 /** Informations about a ring. */
