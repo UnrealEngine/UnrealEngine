@@ -418,7 +418,7 @@ class FLumenRefPathResolveCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHashTable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHeader)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenRefWorldCacheData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheLighting)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenRefWorldCacheLighting)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathThroughput)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathWorldCacheEntryIndexAndFlags)
@@ -861,7 +861,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			ResolvePassParameters->RWLumenRefWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
 			ResolvePassParameters->RWLumenRefWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
 			ResolvePassParameters->RWLumenRefWorldCacheData = GraphBuilder.CreateUAV(ViewContext.WorldCacheData);
-			ResolvePassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting);
+			ResolvePassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
 			ResolvePassParameters->PathRadiance = PathRadiance;
 			ResolvePassParameters->PathThroughput = PathThroughput;
 			ResolvePassParameters->PathWorldCacheEntryIndexAndFlags = PathWorldCacheEntryIndexAndFlags;

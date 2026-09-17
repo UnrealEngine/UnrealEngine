@@ -38,14 +38,14 @@ RWStructuredBuffer<uint> RWLumenRefWorldCacheHashTable;
 RWStructuredBuffer<uint> RWLumenRefWorldCacheHeader;
 RWStructuredBuffer<uint4> RWLumenRefWorldCacheData;
 RWStructuredBuffer<uint2> RWLumenRefWorldCacheMaterial;
-RWStructuredBuffer<uint> RWLumenRefWorldCacheLighting;
+RWBuffer<float3> RWLumenRefWorldCacheLighting;
 RWStructuredBuffer<uint4> RWLumenRefWorldCacheDebugData;
 
 StructuredBuffer<uint> LumenRefWorldCacheHashTable;
 StructuredBuffer<uint> LumenRefWorldCacheHeader;
 StructuredBuffer<uint4> LumenRefWorldCacheData;
 StructuredBuffer<uint2> LumenRefWorldCacheMaterial;
-StructuredBuffer<uint> LumenRefWorldCacheLighting;
+Buffer<float3> LumenRefWorldCacheLighting;
 StructuredBuffer<uint4> LumenRefWorldCacheDebugData;
 
 uint WorldCacheMaxEntries;
@@ -275,14 +275,14 @@ FWorldCacheDebugData UnpackWorldCacheDebugData(uint4 PackedDebugData)
 	return DebugData;
 }
 
-uint PackWorldCacheLighting(float3 Lighting)
+float3 PackWorldCacheLighting(float3 Lighting)
 {
-	return PackR11G11B10F(Lighting * LumenRefCachedLightingPreExposure);
+	return Lighting * LumenRefCachedLightingPreExposure;
 }
 
-float3 UnpackWorldCacheLighting(uint PackedLighting)
+float3 UnpackWorldCacheLighting(float3 PackedLighting)
 {
-	return UnpackR11G11B10F(PackedLighting) * LumenRefOneOverCachedLightingPreExposure;
+	return PackedLighting * LumenRefOneOverCachedLightingPreExposure;
 }
 
 struct FWorldCacheSample

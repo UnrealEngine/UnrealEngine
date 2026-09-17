@@ -16,6 +16,7 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> CacheDebugData;
 
 	uint32 MaxCacheEntries = 0;
+	EPixelFormat CacheLightingFormat = PF_Unknown;
 	FVector3d UpdateOrigin = FVector3d(0.0, 0.0, 0.0);
 
 	void SafeRelease()
@@ -28,6 +29,7 @@ public:
 		CacheDebugData.SafeRelease();
 
 		MaxCacheEntries = 0;
+		CacheLightingFormat = PF_Unknown;
 		UpdateOrigin = FVector3d(0.0, 0.0, 0.0);
 	}
 

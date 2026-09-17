@@ -166,7 +166,7 @@ class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHeader)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenRefWorldCacheMaterial)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheLighting)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float3>, RWLumenRefWorldCacheLighting)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryList)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheSelectedEntry)
@@ -238,7 +238,7 @@ class FLumenRefWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderB
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHeader)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWLumenRefWorldCacheMaterial)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheLighting)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenRefWorldCacheLighting)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryList)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheSelectedEntry)
@@ -306,7 +306,7 @@ class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHeader)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenRefWorldCacheMaterial)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheLighting)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenRefWorldCacheLighting)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheDebugData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWWorldCacheSelectedEntry)
@@ -400,6 +400,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 {
 	uint32 MaxCacheEntries = 0;
 	uint32 MaxCacheDebugEntries = 0;
+	const EPixelFormat LightingDataFormat = LumenRef::GetLightingDataFormat();
 	FVector3d UpdateOrigin = View.ViewMatrices.GetViewOrigin();
 
 	FRDGBufferRef WorldCacheHashTable = nullptr;
@@ -425,6 +426,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 			const FLumenRefWorldCacheState& WorldCacheViewState = View.ViewState->LumenRef.WorldCache;
 
 			if (WorldCacheViewState.MaxCacheEntries == MaxCacheEntries
+				&& WorldCacheViewState.CacheLightingFormat == LightingDataFormat
 				&& WorldCacheViewState.CacheHashTable
 				&& WorldCacheViewState.CacheHeader
 				&& WorldCacheViewState.CacheData
@@ -467,7 +469,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 		WorldCacheHeader = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheHeader"));
 		WorldCacheData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheData"));
 		WorldCacheMaterial = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheMaterial"));
-		WorldCacheLighting = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheLighting"));
+		WorldCacheLighting = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[LightingDataFormat].BlockBytes, NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheLighting"));
 		bClearHashTable = true;
 	}
 
@@ -477,7 +479,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheHeader), 0, ComputePassFlags);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheData), 0, ComputePassFlags);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheMaterial), 0, ComputePassFlags);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheLighting), 0, ComputePassFlags);
+		AddClearUAVFloatPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheLighting, LightingDataFormat), 0.0f, ComputePassFlags);
 	}
 
 	bool bClearDebugData = false;
@@ -512,6 +514,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 	ViewContext.WorldCacheMaterial = WorldCacheMaterial;
 	ViewContext.WorldCacheLighting = WorldCacheLighting;
 	ViewContext.WorldCacheDebugData = WorldCacheDebugData;
+	ViewContext.WorldCacheLightingFormat = LightingDataFormat;
 
 	if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 	{
@@ -526,6 +529,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 			GraphBuilder.QueueBufferExtraction(WorldCacheLighting, &WorldCacheViewState.CacheLighting);
 
 			WorldCacheViewState.MaxCacheEntries = MaxCacheEntries;
+			WorldCacheViewState.CacheLightingFormat = LightingDataFormat;
 			WorldCacheViewState.UpdateOrigin = UpdateOrigin;
 		}
 		else
@@ -636,7 +640,7 @@ void LumenRefWorldCache::Update(
 		PassParameters->LumenRefWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext.WorldCacheHeader);
 		PassParameters->LumenRefWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
 		PassParameters->LumenRefWorldCacheMaterial = GraphBuilder.CreateSRV(ViewContext.WorldCacheMaterial);
-		PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting);
+		PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
 		PassParameters->LumenRefWorldCacheDebugData = GraphBuilder.CreateSRV(ViewContext.WorldCacheDebugData);
 
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
@@ -692,7 +696,7 @@ void LumenRefWorldCache::Update(
 			PassParameters->LumenRefWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext.WorldCacheHeader);
 			PassParameters->LumenRefWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
 			PassParameters->RWLumenRefWorldCacheMaterial = GraphBuilder.CreateUAV(ViewContext.WorldCacheMaterial);
-			PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting);
+			PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
 
 			PassParameters->WorldCacheCompactedEntryList = GraphBuilder.CreateSRV(WorldCacheCompactedEntryList);
 			PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
@@ -729,7 +733,7 @@ void LumenRefWorldCache::Update(
 		PassParameters->RWLumenRefWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
 		PassParameters->LumenRefWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
 		PassParameters->LumenRefWorldCacheMaterial = GraphBuilder.CreateSRV(ViewContext.WorldCacheMaterial);
-		PassParameters->RWLumenRefWorldCacheLighting = GraphBuilder.CreateUAV(ViewContext.WorldCacheLighting);
+		PassParameters->RWLumenRefWorldCacheLighting = GraphBuilder.CreateUAV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
 
 		PassParameters->WorldCacheCompactedEntryList = GraphBuilder.CreateSRV(WorldCacheCompactedEntryList);
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);

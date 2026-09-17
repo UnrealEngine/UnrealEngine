@@ -85,7 +85,7 @@ class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShad
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHeader)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenRefWorldCacheMaterial)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheLighting)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenRefWorldCacheLighting)
 		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLightingVisualize::FTonemappingParameters, TonemappingParameters)
 		SHADER_PARAMETER(FIntPoint, OutputViewSize)
 		SHADER_PARAMETER(FIntPoint, OutputViewOffset)
@@ -175,7 +175,7 @@ void LumenRefVisualizeTile(
 		PassParameters->LumenRefWorldCacheHeader = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheHeader);
 		PassParameters->LumenRefWorldCacheData = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheData);
 		PassParameters->LumenRefWorldCacheMaterial = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheMaterial);
-		PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheLighting);
+		PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheLighting, LumenRefContext.WorldCacheLightingFormat);
 
 		PassParameters->TonemappingParameters = StochasticLightingVisualize::GetTonemappingParameters(GraphBuilder, View, /*bAllowTonemapping*/ true);
 

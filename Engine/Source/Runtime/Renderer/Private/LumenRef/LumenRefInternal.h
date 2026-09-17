@@ -72,6 +72,7 @@ public:
 	FRDGBufferRef WorldCacheMaterial = nullptr;
 	FRDGBufferRef WorldCacheLighting = nullptr;
 	FRDGBufferRef WorldCacheDebugData = nullptr;
+	EPixelFormat WorldCacheLightingFormat = PF_Unknown;
 };
 
 // Temporaries valid only in a single frame
@@ -87,4 +88,5 @@ namespace LumenRef
 	void ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment);
 	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenRefRayTracingParameters& RayTracingParameters);
 	bool IsDebugEnabled();
+	EPixelFormat GetLightingDataFormat();
 };
