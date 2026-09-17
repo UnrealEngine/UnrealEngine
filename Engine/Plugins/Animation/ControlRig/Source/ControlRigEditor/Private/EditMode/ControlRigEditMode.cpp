@@ -5720,12 +5720,6 @@ void FControlRigEditMode::OnPostConstruction_AnyThread(UControlRig* InRig, const
 		auto Task = [this, InRig]()
 		{
 			RequestToRecreateControlShapeActors(InRig);
-			RecreateControlShapeActors();
-			HandleSelectionChanged();
-			if (DetailKeyFrameCache)
-			{
-				DetailKeyFrameCache->ResetCachedData();
-			}
 		};
 				
 		if(IsInGameThread())
