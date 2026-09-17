@@ -17,7 +17,6 @@
 #include "Facades/PVTreeFacade.h"
 
 #include "Helpers/PVAttributesHelper.h"
-#include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVImportHelpers.h"
 #include "Helpers/PVUtilities.h"
 
