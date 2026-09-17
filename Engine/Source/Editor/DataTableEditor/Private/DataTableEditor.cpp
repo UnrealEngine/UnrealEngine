@@ -1206,29 +1206,33 @@ void FDataTableEditor::RefreshCachedDataTable(const FName InCachedSelection, con
 		{
 			ColumnNamesHeaderRow->AddColumn(
 				SHeaderRow::Column(RowDragDropColumnId)
+				.DefaultLabel(LOCTEXT("DataTableDragDropName", "Drag Drop Handle"))
+				.ShouldGenerateWidget(true)
 				[
 					SNew(SBox)
 					.VAlign(VAlign_Fill)
-				.HAlign(HAlign_Fill)
-				.ToolTip(IDocumentation::Get()->CreateToolTip(
-					LOCTEXT("DataTableRowHandleTooltip", "Drag Drop Handles"),
-					nullptr,
-					*FDataTableEditorUtils::VariableTypesTooltipDocLink,
-					TEXT("DataTableRowHandle")))
-				[
-					SNew(STextBlock)
-					.Text(FText::GetEmpty())
-				]
+					.HAlign(HAlign_Fill)
+					.ToolTip(IDocumentation::Get()->CreateToolTip(
+						LOCTEXT("DataTableRowHandleTooltip", "Drag Drop Handles"),
+						nullptr,
+						*FDataTableEditorUtils::VariableTypesTooltipDocLink,
+						TEXT("DataTableRowHandle")))
+					[
+						SNew(STextBlock)
+						.Text(FText::GetEmpty())
+					]
 				]
 			);
 		}	
 
 		ColumnNamesHeaderRow->AddColumn(
 			SHeaderRow::Column(RowNumberColumnId)
+			.DefaultLabel(LOCTEXT("DataTableRowIdName", "Row Index"))
 			.SortMode(this, &FDataTableEditor::GetColumnSortMode, RowNumberColumnId)
 			.OnSort(this, &FDataTableEditor::OnColumnNumberSortModeChanged)
 			.ManualWidth(this, &FDataTableEditor::GetRowNumberColumnWidth)
 			.OnWidthChanged(this, &FDataTableEditor::OnRowNumberColumnResized)
+			.ShouldGenerateWidget(true)
 			[
 				SNew(SBox)
 				.VAlign(VAlign_Fill)
@@ -1253,6 +1257,7 @@ void FDataTableEditor::RefreshCachedDataTable(const FName InCachedSelection, con
 			.OnWidthChanged(this, &FDataTableEditor::OnRowNameColumnResized)
 			.SortMode(this, &FDataTableEditor::GetColumnSortMode, RowNameColumnId)
 			.OnSort(this, &FDataTableEditor::OnColumnNameSortModeChanged)
+			.ShouldGenerateWidget(true)
 		);
 
 		for (int32 ColumnIndex = 0; ColumnIndex < AvailableColumns.Num(); ++ColumnIndex)
@@ -1366,7 +1371,8 @@ TSharedRef<SVerticalBox> FDataTableEditor::CreateContentBox()
 		.Orientation(Orient_Vertical)
 		.Thickness(FVector2D(12.0f, 12.0f));
 
-	ColumnNamesHeaderRow = SNew(SHeaderRow);
+	ColumnNamesHeaderRow = SNew(SHeaderRow)
+		.CanSelectGeneratedColumn(true);
 
 	CellsListView = SNew(SListView<FDataTableEditorRowListViewDataPtr>)
 		.ListItemsSource(&VisibleRows)
@@ -1374,6 +1380,7 @@ TSharedRef<SVerticalBox> FDataTableEditor::CreateContentBox()
 		.OnGenerateRow(this, &FDataTableEditor::MakeRowWidget)
 		.OnSelectionChanged(this, &FDataTableEditor::OnRowSelectionChanged)
 		.ExternalScrollbar(VerticalScrollBar)
+		.AllowDragToScroll(true)
 		.ConsumeMouseWheel(EConsumeMouseWheel::Always)
 		.SelectionMode(ESelectionMode::Single)
 		.AllowOverscroll(EAllowOverscroll::No);
