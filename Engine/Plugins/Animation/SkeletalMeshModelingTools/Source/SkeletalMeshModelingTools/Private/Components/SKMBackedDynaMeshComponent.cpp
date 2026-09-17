@@ -284,6 +284,8 @@ EMeshLODIdentifier USkeletalMeshBackedDynamicMeshComponent::Init(USkeletalMesh* 
 
 	SetMesh(MoveTemp(LODMesh));
 
+	ApplySkinnedVertexColorParity(*this, *InSkeletalMesh);
+
 	// Additional Trackers
 	ResetTrackersDirect();
 
@@ -310,6 +312,20 @@ EMeshLODIdentifier USkeletalMeshBackedDynamicMeshComponent::Init(USkeletalMesh* 
 EMeshLODIdentifier USkeletalMeshBackedDynamicMeshComponent::GetLOD() const
 {
 	return LOD;
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::ApplySkinnedVertexColorParity(UDynamicMeshComponent& InComponent, const USkeletalMesh& InSkeletalMesh)
+{
+	if (InSkeletalMesh.GetHasVertexColors())
+	{
+		InComponent.ClearVertexColorRemappingFunction();
+		return;
+	}
+
+	InComponent.SetVertexColorRemappingFunction([](FVector4f& Color)
+	{
+		Color = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
+	});
 }
 
 bool USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
