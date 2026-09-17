@@ -91,10 +91,10 @@ namespace
 	}
 }
 
-FSkeletonPointsSelection::FSkeletonPointsSelection(const TSharedPtr<const FManagedArrayCollection>& InCollection)
+FSkeletonPointsSelection::FSkeletonPointsSelection(const FManagedArrayCollection* const InCollection)
 	: Collection(InCollection)
 {
-	check(Collection.IsValid());
+	check(Collection);
 }
 
 void FSkeletonPointsSelection::SelectPoint(const int32 InBranchIndex, const int32 InBranchPointIndex)
@@ -109,7 +109,7 @@ void FSkeletonPointsSelection::SelectPoint(const int32 InBranchIndex, const int3
 
 void FSkeletonPointsSelection::ExtendSelection(const FPVSkeletonSelectionParams& SelectionParams, const TArray<FVector3f>& Offsets)
 {
-	check(Collection.IsValid());
+	check(Collection);
 
 	const PV::Facades::FPointFacade PointFacade(*Collection);
 	const PV::Facades::FBranchFacade BranchFacade(*Collection);

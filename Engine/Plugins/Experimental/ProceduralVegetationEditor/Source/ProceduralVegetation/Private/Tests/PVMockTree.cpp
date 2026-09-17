@@ -3,16 +3,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/PVMockTree.h"
+#include "Helpers/PVImportHelpers.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
-
-#include "GeometryCollection/ManagedArrayCollection.h"
-
-#include "Helpers/PVAttributesHelper.h"
-#include "Helpers/PVImportHelpers.h"
-
-#include "Utils/PVAttributes.h"
 
 const TCHAR* PVMockTreeCollection::CompareResultToString(PVMockTreeCollection::CompareResult InValue)
 {
@@ -84,33 +79,6 @@ TSharedRef<FManagedArrayCollection> PVMockTreeCollection::CreateCollection()
 	check(bResult != false); // Mock tree is staticly defined to always be valid, so it should always return valid growth data
 
 	return OutCollection;
-}
-
-void PVMockTreeCollection::AddNjordPixelIndex(FManagedArrayCollection& InOutSkeleton)
-{
-	PV::FPointNjordPixelIndexAttribute::AddAttribute(InOutSkeleton);
-	PV::AttributesHelper::ComputeNjordPixelIndex(PV::AttributesHelper::FComputeNjordPixelIndexAttributes(InOutSkeleton));
-}
-
-FManagedArrayCollection PVMockTreeCollection::MakeSkeleton(
-	const TArray<FVector3f>& InPoints,
-	const TArray<TArray<int32>>& InBranchPointIndices)
-{
-	TArray<float> PointRadii;
-	PointRadii.Init(1.0f, InPoints.Num());
-
-	FManagedArrayCollection Skeleton;
-	PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(
-		Skeleton, PV::ImportHelper::CreateBranchHierarchyFromPoints(InPoints, PointRadii, InBranchPointIndices));
-
-	AddNjordPixelIndex(Skeleton);
-
-	return Skeleton;
-}
-
-FManagedArrayCollection PVMockTreeCollection::MakeMockTreeSkeleton()
-{
-	return MakeSkeleton(PVMockTree::Points, PVMockTree::BranchPointIndices);
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

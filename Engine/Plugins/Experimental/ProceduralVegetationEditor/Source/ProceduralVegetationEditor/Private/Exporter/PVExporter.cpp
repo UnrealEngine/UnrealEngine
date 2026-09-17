@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVExporter.h"
 
@@ -42,7 +42,7 @@ TSharedRef<FTokenizedMessage> FPVExporter::FScopedMessages::Info(const FText& Er
 
 bool FPVExporter::FScopedMessages::ContainsErrors() const
 {
-	for (const TSharedRef<FTokenizedMessage>& Message : Messages)
+	for (TSharedRef<FTokenizedMessage> Message : Messages)
 	{
 		if (Message->GetSeverity() == EMessageSeverity::Error)
 		{
@@ -140,23 +140,13 @@ bool FPVExporter::Export()
 			};
 
 		TArray<FString> CreatedAssets;
-		TArray<FText> ExportWarnings;
 		const PV::Export::EExportResult ExportResult = PV::Export::ExportCollectionAsMesh(
 			ProceduralVegetation,
+			*ExportEntry->OutputCollection,
 			ExportEntry,
 			CreatedAssets,
-			ExportWarnings,
 			OnStatusUpdated
 		);
-
-		for (const FText& ExportWarning : ExportWarnings)
-		{
-			Messages.Warning(FText::Format(
-				LOCTEXT("ExportWarning", "Exporting mesh \"{0}\": {1}"),
-				FText::FromName(ExportEntry->Settings->ExportSettings.MeshName),
-				ExportWarning
-			))->AddToken(FUObjectToken::Create(ExportEntry->Settings));
-		}
 
 		if (ExportResult == PV::Export::EExportResult::Fail)
 		{
@@ -208,7 +198,7 @@ bool FPVExporter::Export()
 			}
 		}
 	}
-
+	
 	FStaticMeshCompilingManager::Get().FinishAllCompilation();
 	FSkinnedAssetCompilingManager::Get().FinishAllCompilation();
 
@@ -219,18 +209,12 @@ bool FPVExporter::Export()
 
 bool FPVExporter::ValidateExportEntries()
 {
-	bool bIsValid = true;
-
-	TMap<FName, TArray<TObjectPtr<UPVExportEntry>>> EntriesByAssetPath;
-	EntriesByAssetPath.Reserve(ExportEntries.Num() * 3);
-
+	bool bHasInvalidPath = false;
 	for (const TObjectPtr<UPVExportEntry>& ExportEntry : ExportEntries)
 	{
-		const FPVExportParams& ExportParams = ExportEntry->Settings->ExportSettings;
-
-		if (FString PathError; !ExportParams.Validate(PathError))
+		if (FString PathError; !ExportEntry->Settings->ExportSettings.Validate(PathError))
 		{
-			const TSharedRef<FTokenizedMessage> Error = Messages.Error(
+			TSharedRef<FTokenizedMessage> Error = Messages.Error(
 				FText::Format(
 					LOCTEXT("ExportFailed_InvalidPath", "Invalid export path for node \"{0}\": \"{1}\""),
 					ExportEntry->Node->GetDefaultTitle(),
@@ -238,54 +222,11 @@ bool FPVExporter::ValidateExportEntries()
 				)
 			);
 			Error->AddToken(FUObjectToken::Create(ExportEntry->Settings));
-			bIsValid = false;
-			continue;
-		}
-
-		EntriesByAssetPath.FindOrAdd(FName(*ExportParams.GetOutputMeshPackagePath())).Add(ExportEntry);
-		if (ExportParams.ExportMeshType == EPVExportMeshType::SkeletalMesh)
-		{
-			EntriesByAssetPath.FindOrAdd(FName(*ExportParams.GetOutputSkeletonPackagePath())).Add(ExportEntry);
-			if (ExportParams.IsCollisionEnable())
-			{
-				EntriesByAssetPath.FindOrAdd(FName(*ExportParams.GetOutputPhysicsAssetPackagePath())).Add(ExportEntry);
-			}
+			bHasInvalidPath = true;
 		}
 	}
 
-	for (const TPair<FName, TArray<TObjectPtr<UPVExportEntry>>>& AssetPath : EntriesByAssetPath)
-	{
-		if (AssetPath.Value.Num() < 2)
-		{
-			continue;
-		}
-
-		TArray<FText> NodeTitles;
-		NodeTitles.Reserve(AssetPath.Value.Num());
-		for (const TObjectPtr<UPVExportEntry>& ExportEntry : AssetPath.Value)
-		{
-			NodeTitles.Add(FText::Format(LOCTEXT("ExportFailed_DuplicatePathNode", "\"{0}\""), ExportEntry->Node->GetDefaultTitle()));
-		}
-
-		const TSharedRef<FTokenizedMessage> Error = Messages.Error(
-			FText::Format(
-				LOCTEXT("ExportFailed_DuplicatePath",
-					"{0} export nodes write the same asset \"{1}\": {2}. Give each node its own Mesh Name or Content Browser Folder."),
-				AssetPath.Value.Num(),
-				FText::FromName(AssetPath.Key),
-				FText::Join(FText::FromString(TEXT(", ")), NodeTitles)
-			)
-		);
-
-		for (const TObjectPtr<UPVExportEntry>& ExportEntry : AssetPath.Value)
-		{
-			Error->AddToken(FUObjectToken::Create(ExportEntry->Settings));
-		}
-
-		bIsValid = false;
-	}
-
-	return bIsValid;
+	return !bHasInvalidPath;
 }
 
 bool FPVExporter::ShouldOverwriteAssets()

@@ -4,11 +4,9 @@
  
 #include "CoreMinimal.h"
 #include "IShrinkableFacade.h"
-
-#include "DataTypes/PVFoliageInfo.h"
-
 #include "GeometryCollection/ManagedArrayAccessor.h"
-
+#include "DataTypes/PVFoliageInfo.h"
+ 
 namespace PV::Facades
 {
 	struct PROCEDURALVEGETATION_API FFoliageEntryData
@@ -28,7 +26,6 @@ namespace PV::Facades
 		float ConditionHeight;
 		float ConditionGeneration;
 		int32 ParentBoneID = INDEX_NONE;
-		int32 InstanceID = INDEX_NONE;
 	};
  
 	/**
@@ -56,36 +53,9 @@ namespace PV::Facades
 		void SetLengthFromRoot(int32 Index, float Input);
  
 		int32 GetParentBoneID(int32 Index) const;
-
+ 
 		void SetParentBoneID(int32 Index, int32 Input);
-
-		int32 GetInstanceID(int32 Index) const;
-
-		void SetInstanceID(int32 Index, int32 Input);
-
-		/** @return One past the highest assigned instance id. */
-		int32 GetNextInstanceID() const;
-
-		/**
-		 * Builds a dense instance id to entry index table. Unused ids map to INDEX_NONE.
-		 * @param OutInstanceIDToIndex Sized to the highest assigned id plus one, or emptied when there is none.
-		 */
-		void BuildInstanceIDLookup(TArray<int32>& OutInstanceIDToIndex) const;
-
-		/**
-		 * Adds some of another facade's foliage entries to this one, keeping every attribute and instance id. The
-		 * branch foliage id lists are left alone and must be recomputed afterwards.
-		 * @param Source         Facade to copy from. Must be a different collection than this one.
-		 * @param SourceIndices  Entry indices in Source to copy, in the order to add them.
-		 * @param NameIdOffset   Added to each copied foliage name id.
-		 * @return Index of the first added entry, or INDEX_NONE when nothing was added.
-		 */
-		int32 AppendEntriesFrom(
-			const FFoliageFacade& Source,
-			TConstArrayView<int32> SourceIndices,
-			int32 NameIdOffset = 0
-		);
-
+ 
 		const TArray<int32>& GetFoliageEntryIdsForBranch(int32 Index) const;
  
 		int32 AddFoliageEntry(const FFoliageEntryData& InputData);
@@ -103,8 +73,8 @@ namespace PV::Facades
 		bool IsMaskFoliageEntry(int32 Index) const;
 		
 		void SetMaskFoliageEntry(int32 Index, bool InUseAsMask);
-
-		FString GetFoliageName(int32 Index) const;
+		
+		const FString GetFoliageName(int32 Index) const;
  
 		TArray<FString> GetFoliageNames() const;
 		
@@ -179,13 +149,9 @@ namespace PV::Facades
 		void SetScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
 		
 		const TManagedArray<float>& GetLFRs() const;
-
+		
 		void SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
-
-		const TManagedArray<int32>& GetInstanceIDs() const;
-
-		void SetInstanceIDsFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
-
+ 
 	protected:
 		void DefineSchema(int32 InitialSize = 0);
  
@@ -217,7 +183,6 @@ namespace PV::Facades
 		TManagedArrayAccessor<float> ConditionHeightAttribute;
 		TManagedArrayAccessor<float> ConditionGenerationAttribute;
 		TManagedArrayAccessor<int32> ParentBoneIdsAttribute;
-		TManagedArrayAccessor<int32> InstanceIdsAttribute;
 		TManagedArrayAccessor<TArray<int32>> FoliageIdsAttribute;
 		TManagedArrayAccessor<FString> FoliagePathAttribute;
 	};

@@ -1,22 +1,17 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "CoreMinimal.h"
-
-#include "Engine/Texture2D.h"
-
 #include "Utils/PVFloatRamp.h"
+#include "Engine/Texture2D.h"
 
 #include "PVMeshBuilderParams.generated.h"
 
 /**
  * Shared helper types for branch radii and skeleton shaping.
+ * Originally defined in PVMeshBuilder.h; kept here so sub-param structs
+ * can reference them without a circular dependency.
  */
-
-namespace PV::Mesher
-{
-	inline constexpr int32 DefaultSkeletonResolution = 10;
-}
 
 /** A single per-generation noise layer used by FPVMeshBuilderSkeletonShapingParams. */
 USTRUCT()
@@ -94,9 +89,11 @@ struct FPVMeshBuilderMeshDetailParams
 {
 	GENERATED_BODY()
 
-	/** Replaced by FPVMeshBuilderLODChainParams::SkeletonResolution. */
-	UPROPERTY(meta=(DeprecatedProperty))
-	int32 SkeletonResolution_DEPRECATED = PV::Mesher::DefaultSkeletonResolution;
+	UPROPERTY(EditAnywhere, Category="Mesh Details", DisplayName="Skeletal Resolution",
+		meta=(ClampMin=1, ClampMax=100, UIMin=1, UIMax=100, Tooltip=
+			"Number of segments the longest branch is divided into for skeleton interpolation.\n\nHigher values add more interpolated points for smoother branch curvature at the cost of vertex count."
+		))
+	int32 SkeletonResolution = 10;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Details", DisplayName="Point Removal",
 		meta=(ClampMin=0.0f, ClampMax=0.1f, UIMin=0.0f, UIMax=0.1f, Tooltip=
@@ -353,34 +350,4 @@ struct FPVMeshBuilderSkeletonShapingParams
 		meta=(Tooltip=
 			"Per-generation noise layers.\n\nEach entry targets a specific generation. Higher-generation entries override lower-generation fallbacks when bImpactRemainingGenerations is on."))
 	TArray<FPVSkeletonShapingEntry> Entries;
-};
-
-USTRUCT()
-struct FPVMeshBuilderLODParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Mesh Details", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVMeshBuilderMeshDetailParams MeshDetails;
-
-	UPROPERTY(EditAnywhere, Category = "Mesh Details", meta = (PCG_NotOverridable, Tooltip=
-		"Reuse the imported mesh for this level of detail instead of building tubes from the skeleton.\n\nIgnored unless an imported mesh is wired in with an entry at this LOD's index."
-		))
-	bool bUseImportedMesh = true;
-};
-
-USTRUCT()
-struct FPVMeshBuilderLODChainParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "LODs", DisplayName = "Skeletal Resolution",
-		meta = (ClampMin=1, ClampMax=100, UIMin=1, UIMax=100, PCG_NotOverridable, Tooltip=
-			"Number of segments the longest branch is split into.\n\nHigher values give smoother branches and more vertices."
-		))
-	int32 SkeletonResolution = PV::Mesher::DefaultSkeletonResolution;
-
-	UPROPERTY(EditAnywhere, Category = "LODs", meta = (PCG_NotOverridable, Tooltip=
-		"One entry per level of detail, highest quality first.\n\nEmpty means one LOD at the default parameters."))
-	TArray<FPVMeshBuilderLODParams> LODs;
 };

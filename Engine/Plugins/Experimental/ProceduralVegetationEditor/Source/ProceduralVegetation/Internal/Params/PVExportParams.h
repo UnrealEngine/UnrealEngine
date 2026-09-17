@@ -1,13 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Engine/EngineTypes.h"
 #include "PVWindSettings.h"
 
-#include "Engine/EngineTypes.h"
-
 #include "Misc/Paths.h"
-
 #include "PVExportParams.generated.h"
 
 UENUM()
@@ -60,28 +57,22 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	UPROPERTY(EditAnywhere, Category = "Mesh", Meta = (DisplayName = "Export Mesh Type", Tooltip="Export as Static Mesh or Skeletal Mesh.\n\nStaticMesh: no wind animation support. SkeletalMesh: includes bones for wind sway."))
 	EPVExportMeshType ExportMeshType = EPVExportMeshType::SkeletalMesh;
 
-	UPROPERTY(EditAnywhere, Category = "Mesh", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", EditConditionHides, DisplayName = "Create Foliage Bones", Tooltip="Give each foliage instance its own bone.\n\nOn: wind moves each instance on its own. Off: instances use the bone of the branch they hang from, which keeps the skeleton smaller."))
-	bool bCreateFoliageBones = true;
-
-	UPROPERTY(EditAnywhere, Category = "Nanite", Meta = (DisplayName = "Enable Nanite", Tooltip="Enable Nanite on the exported mesh."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (DisplayName = "Enable Nanite", Tooltip="Enable Nanite on the exported mesh."))
 	bool bEnableNanite = true;
 	
-	UPROPERTY(EditAnywhere, Category = "Nanite", Meta = (EditCondition="bEnableNanite", EditConditionHides, DisplayName = "Create Nanite Foliage", Tooltip="Add Nanite foliage support for the exported mesh."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (EditCondition="bEnableNanite", EditConditionHides, DisplayName = "Create Nanite Foliage", Tooltip="Add Nanite foliage support for the exported mesh."))
 	bool bCreateNaniteFoliage = true;
 
-	UPROPERTY(EditAnywhere, Category = "Nanite", Meta = (EditCondition="bEnableNanite", EditConditionHides, DisplayName = "Nanite Shape Preservation Method", Tooltip="How Nanite preserves shape during simplification.\n\nVoxelize (default) is the standard Nanite shape-preservation algorithm. See Unreal's Nanite documentation for advanced options."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (EditCondition="bEnableNanite", EditConditionHides, DisplayName = "Nanite Shape Preservation Method", Tooltip="How Nanite preserves shape during simplification.\n\nVoxelize (default) is the standard Nanite shape-preservation algorithm. See Unreal's Nanite documentation for advanced options."))
 	ENaniteShapePreservation NaniteShapePreservation = ENaniteShapePreservation::Voxelize;
 
-	UPROPERTY(EditAnywhere, Category = "Mesh", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::StaticMesh", EditConditionHides, Tooltip="Generate collision geometry for the static mesh.\n\nWhen on, builds a simplified collision shape. Useful for plants the player can collide with. Higher build time."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Collision", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::StaticMesh", EditConditionHides, Tooltip="Generate collision geometry for the static mesh.\n\nWhen on, builds a simplified collision shape. Useful for plants the player can collide with. Higher build time."))
 	bool bCollision = false;
 
-	UPROPERTY(EditAnywhere, Category = "Mesh", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", EditConditionHides, Tooltip="Generate a physics asset and pick which branches get collision.\n\nNone: no physics asset. TrunkOnly: collide only with the trunk. AllGenerations: collide with every branch (highest cost)."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Collision", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", EditConditionHides, Tooltip="Generate a physics asset and pick which branches get collision.\n\nNone: no physics asset. TrunkOnly: collide only with the trunk. AllGenerations: collide with every branch (highest cost)."))
 	EPVCollisionGeneration CollisionGeneration = EPVCollisionGeneration::None;
 
-	UPROPERTY(EditAnywhere, Category = "Dynamic Wind", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", EditConditionHides, DisplayName = "Add Dynamic Wind", Tooltip="Assign Dynamic Wind data to the exported skeletal mesh.\n\nOff: the exported mesh gets no wind data and does not sway."))
-	bool bAddDynamicWind = true;
-
-	UPROPERTY(EditAnywhere, Category = "Dynamic Wind", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh && bAddDynamicWind", EditConditionHides, Tooltip="Wind simulation preset to assign to the skeletal mesh.\n\nContains the Dynamic Wind plugin's simulation group data. Default presets are available for saplings and trees. Required for wind sway."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Dynamic Wind", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", EditConditionHides, Tooltip="Wind simulation preset to assign to the skeletal mesh.\n\nContains the Dynamic Wind plugin's simulation group data. Default presets are available for saplings and trees. Required for wind sway."))
 	TObjectPtr<UPVWindSettings> WindSettings;
 
 	void Initialize(const FString& InAssetPath, const FString& InName, const FString& InDefaultWindSettingsPath)

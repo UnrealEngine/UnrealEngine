@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVManualEditTool.h"
 
@@ -19,8 +19,6 @@
 #include "BaseGizmos/TransformProxy.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
-
-#include "DataTypes/PVGrowthData.h"
 
 #include "Materials/MaterialInterface.h"
 
@@ -406,14 +404,8 @@ void UPVManualEditTool::InitializeTool()
 		PreviewComponent->SetVisibility(false);
 		return;
 	}
-	
-	ensureMsgf(
-		GetInputData()->IsA<UPVGrowthData>(),
-		TEXT("UPVManualEditTool requires UPVGrowthData, got %s"),
-		*GetInputData()->GetClass()->GetName()
-	);
 
-	Selection = MakeUnique<FSkeletonPointsSelection>(CurrentCollection);
+	Selection = MakeUnique<FSkeletonPointsSelection>(CurrentCollection.Get());
 	BranchNumberToIndex.Init(Attributes.BranchNumber);
 	if (CombinedGizmo)
 	{
@@ -449,7 +441,7 @@ void UPVManualEditTool::InitializeTool()
 	}
 
 	PreviewComponent->SetVisibility(true);
-	PreviewComponent->SetCollection(CurrentCollection);
+	PreviewComponent->SetCollection(GetCollection().Get());
 	PreviewComponent->SetBuildOctree(true);
 	PreviewComponent->SetUseMeshPreview(true);
 }

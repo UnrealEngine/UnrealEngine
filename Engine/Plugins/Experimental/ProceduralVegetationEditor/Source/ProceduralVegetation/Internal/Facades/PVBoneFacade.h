@@ -3,15 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
-#include "Containers/ArrayView.h"
-
 #include "GeometryCollection/ManagedArrayAccessor.h"
 
 namespace PV::Facades
 {
-	inline constexpr float DefaultMaxBoneArcLength = 5.0f;
-
 	/**
 	 * FBoneNode contains the bone data and linked point and branch ids
 	 */
@@ -30,8 +25,7 @@ namespace PV::Facades
 	
 	/**
 	 * FBoneFacade is used to access and manipulate the Bone data from Bones Group with in the ProceduralVegetation's FManagedArrayCollection.
-	 * The NjordPixel id used for bone assignment is a Points group attribute; it is mirrored into the Bones
-	 * group so a bone set can be read back without its source Points group.
+	 * NjordPixel id here is stored in vertex Group and is used for bone assignment
 	 */
 	class PROCEDURALVEGETATION_API FBoneFacade
 	{
@@ -50,11 +44,15 @@ namespace PV::Facades
 		
 		const TManagedArray<FTransform>& GetBonePoses() const;
 
-		bool CreateBoneData(TArray<FBoneNode>& OutBones, float InReductionStrength, float InMaxBoneArcLength = DefaultMaxBoneArcLength) const;
+		void SetWindSimulationData(FManagedArrayCollection& Collection);
+		
+		bool CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength,bool bSetWindData = true);
+
+		static FBoneNode* FindClosestBone(const FManagedArrayCollection& Collection, TArray<FBoneNode>& Bones, const int32 PointID);
 
 		TArray<FBoneNode> GetBoneDataFromCollection() const;
 
-		void SetBoneDataToCollection(TConstArrayView<FBoneNode> InBones);
+		void SetBoneDataToCollection(TArray<FBoneNode>& Bones);
 
 	private:
 		TManagedArrayAccessor<FString> BoneName;

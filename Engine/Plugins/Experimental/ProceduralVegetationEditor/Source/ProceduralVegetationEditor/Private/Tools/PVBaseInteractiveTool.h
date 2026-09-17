@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -30,7 +30,6 @@ public:
 	TObjectPtr<UWorld> GetTargetWorld();
 
 	bool HasCollection() const;
-	
 	const TSharedPtr<FManagedArrayCollection>& GetCollection() const;
 
 	template <typename T = UPVBaseSettings>
@@ -40,8 +39,6 @@ public:
 	TObjectPtr<const T> GetNodeSettings() const { return CastChecked<const T>(NodeSettings); }
 
 protected:
-	const UPVData* GetInputData() const;
-
 	virtual void OnNodeExecuted() {}
 
 private:

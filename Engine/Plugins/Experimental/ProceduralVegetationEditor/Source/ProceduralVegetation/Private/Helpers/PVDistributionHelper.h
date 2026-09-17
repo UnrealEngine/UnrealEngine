@@ -1,15 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
-
+#include "GeometryCollection/ManagedArrayCollection.h"
 #include "DataTypes/PVDistributionParams.h"
 #include "DataTypes/PVFoliageInfo.h"
-
-#include "GeometryCollection/ManagedArrayCollection.h"
-
-#include "Utils/PVAttributes.h"
 
 namespace PV::DistributionVectorUtils
 {
@@ -183,98 +179,4 @@ namespace PV::DistributionHelper
 
 		DistributionConditionUtils::ConditionPicker::FPointConditionSample ConditionSample;
 	};
-
-	enum class EReprojectResult : uint8
-	{
-		Exact,
-		ClampedToRoot,
-		ClampedToTip,
-		Degenerate,
-		MissingBranch
-	};
-
-	struct FBranchArcTable
-	{
-		TArray<int32> PointIndices;
-
-		TArray<int32> BranchOffsets;
-
-		int32 NumBranches() const
-		{
-			return FMath::Max(BranchOffsets.Num() - 1, 0);
-		}
-
-		TConstArrayView<int32> GetArc(const int32 InBranchIndex) const
-		{
-			if (!BranchOffsets.IsValidIndex(InBranchIndex) || !BranchOffsets.IsValidIndex(InBranchIndex + 1))
-			{
-				return TConstArrayView<int32>();
-			}
-
-			const int32 Offset = BranchOffsets[InBranchIndex];
-			const int32 Count = BranchOffsets[InBranchIndex + 1] - Offset;
-
-			return Count > 0
-				? TConstArrayView<int32>(PointIndices.GetData() + Offset, Count)
-				: TConstArrayView<int32>();
-		}
-	};
-
-	struct FReprojectionStats
-	{
-		int32 NumExact = 0;
-		int32 NumClamped = 0;
-		int32 NumDegenerate = 0;
-		int32 NumMissingBranch = 0;
-
-		int32 NumFailed() const
-		{
-			return NumDegenerate + NumMissingBranch;
-		}
-
-		void Count(const EReprojectResult InResult);
-
-		void Accumulate(const FReprojectionStats& InOther);
-	};
-
-	void BuildBranchArcTable(const FManagedArrayCollection& InCollection, FBranchArcTable& OutTable);
-
-	void BuildBranchArcTable(const FManagedArrayCollection& InCollection, const TBitArray<>& InPointsToKeep, FBranchArcTable& OutTable);
-
-	/**
-	 * Moves one pivot onto the target level of detail's branch at the same length from root, keeping the offset
-	 * it stands off the branch. Orientation is left alone.
-	 * @param InPointPositions Point positions, shared by every level of detail.
-	 * @param InPointLengthsFromRoot Point lengths from root, shared by every level of detail.
-	 * @param InSourceArc The instance's branch in the source level of detail.
-	 * @param InTargetArc The same branch in the target level of detail.
-	 * @param InLengthFromRoot The length from root the instance was placed at.
-	 * @param InOutPivot The pivot, moved in place. Left alone when Degenerate is returned.
-	 * @return Whether the length was found in the target branch or had to be clamped.
-	 */
-	EReprojectResult ReprojectPivot(
-		FPointPositionAttributeConstView InPointPositions,
-		FPointLengthFromRootAttributeConstView InPointLengthsFromRoot,
-		TConstArrayView<int32> InSourceArc,
-		TConstArrayView<int32> InTargetArc,
-		float InLengthFromRoot,
-		FVector3f& InOutPivot
-	);
-
-	/**
-	 * Re-projects a run of foliage pivots onto a level of detail's segments.
-	 * @param InOutCollection The level of detail's refined skeleton. Only the foliage pivots are written.
-	 * @param InSourceArcs The branches in the level of detail the foliage was placed on.
-	 * @param InTargetArcs The same branches in InOutCollection's level of detail.
-	 * @param InFirstIndex The first instance to move.
-	 * @param InNumEntries How many instances to move, or INDEX_NONE for all of them.
-	 * @return Totals over the whole run.
-	 */
-	FReprojectionStats ReprojectFoliagePivots(
-		FManagedArrayCollection& InOutCollection,
-		const FBranchArcTable& InSourceArcs,
-		const FBranchArcTable& InTargetArcs,
-		int32 InFirstIndex = 0,
-		int32 InNumEntries = INDEX_NONE
-	);
 }

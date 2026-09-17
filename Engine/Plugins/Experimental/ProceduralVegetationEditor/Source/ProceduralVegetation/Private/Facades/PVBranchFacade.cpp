@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Facades/PVBranchFacade.h"
-
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVFacadeCommon.h"
 
@@ -17,6 +16,7 @@ namespace PV::Facades
 		, BranchFoliageIDs(InCollection, AttributeNames::BranchFoliageIDs, GroupNames::BranchGroup)
 		, BranchUVMaterial(InCollection, AttributeNames::BranchUVMaterial, GroupNames::BranchGroup)
 		, BranchHierarchyNumber(InCollection, AttributeNames::BranchHierarchyNumber, GroupNames::BranchGroup)
+		, BranchSimulationGroupIndex(InCollection, AttributeNames::BranchSimulationGroupIndex, GroupNames::BranchGroup)
 		, TrunkMaterialPathAttribute(InCollection, AttributeNames::TrunkMaterialPath, GroupNames::DetailsGroup)
 		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
 		, BranchParentNumbers(InCollection, AttributeNames::BranchParentNumber, GroupNames::BranchGroup)
@@ -34,6 +34,7 @@ namespace PV::Facades
 		, BranchFoliageIDs(InCollection, AttributeNames::BranchFoliageIDs, GroupNames::BranchGroup)
 		, BranchUVMaterial(InCollection, AttributeNames::BranchUVMaterial, GroupNames::BranchGroup)
 		, BranchHierarchyNumber(InCollection, AttributeNames::BranchHierarchyNumber, GroupNames::BranchGroup)
+		, BranchSimulationGroupIndex(InCollection, AttributeNames::BranchSimulationGroupIndex, GroupNames::BranchGroup)
 		, TrunkMaterialPathAttribute(InCollection, AttributeNames::TrunkMaterialPath, GroupNames::DetailsGroup)
 		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
 		, BranchParentNumbers(InCollection, AttributeNames::BranchParentNumber, GroupNames::BranchGroup)
@@ -336,6 +337,28 @@ namespace PV::Facades
 		}
 	}
 
+	int32 FBranchFacade::GetBranchSimulationGroupIndex(int32 Index) const
+	{
+		if (BranchSimulationGroupIndex.IsValid() && BranchSimulationGroupIndex.IsValidIndex(Index))
+		{
+			return BranchSimulationGroupIndex[Index];
+		}
+
+		return INDEX_NONE;
+	}
+
+	void FBranchFacade::SetBranchSimulationGroupIndex(int32 Index, int32 InSimulationGroupIndex)
+	{
+		if (!BranchSimulationGroupIndex.IsValid())
+		{
+			BranchSimulationGroupIndex.Add();
+		}
+		if (BranchSimulationGroupIndex.IsValid() && BranchSimulationGroupIndex.IsValidIndex(Index))
+		{
+			BranchSimulationGroupIndex.ModifyAt(Index, InSimulationGroupIndex);
+		}
+	}
+
 	void FBranchFacade::SetTrunkMaterialPath(const FString& InPath)
 	{
 		check(!IsConst());
@@ -412,6 +435,10 @@ namespace PV::Facades
 			if (BranchUVMaterial.IsValid())
 			{
 				BranchUVMaterial.ModifyAt(ToIndex, BranchUVMaterial[FromIndex]);
+			}
+			if (BranchSimulationGroupIndex.IsValid())
+			{
+				BranchSimulationGroupIndex.ModifyAt(ToIndex, BranchSimulationGroupIndex[FromIndex]);
 			}
 		}
 	}

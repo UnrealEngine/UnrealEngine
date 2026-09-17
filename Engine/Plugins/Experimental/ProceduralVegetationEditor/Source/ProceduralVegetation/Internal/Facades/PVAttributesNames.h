@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -48,6 +48,7 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR TrunkMaterialPathStr[] = TEXT("TrunkMaterialPath");
 	inline constexpr TCHAR TrunkURangeStr[] = TEXT("TrunkURange");
 	inline constexpr TCHAR BranchHierarchyNumberStr[] = TEXT("branchHierarchyNumber");
+	inline constexpr TCHAR BranchSimulationGroupIndexStr[] = TEXT("branchSimulationGroupIndex");
 	inline constexpr TCHAR PlantNumberStr[] = TEXT("plantNumber");
 	inline constexpr TCHAR BranchParentNumberStr[] = TEXT("branchParentNumber");
 
@@ -61,6 +62,7 @@ namespace PV::AttributeNames
 	inline static const FName TrunkMaterialPath = FName(TrunkMaterialPathStr);
 	inline static const FName TrunkURange = FName(TrunkURangeStr);
 	inline static const FName BranchHierarchyNumber = FName(BranchHierarchyNumberStr);
+	inline static const FName BranchSimulationGroupIndex = FName(BranchSimulationGroupIndexStr);
 	inline static const FName PlantNumber = FName(PlantNumberStr);
 	inline static const FName BranchParentNumber = FName(BranchParentNumberStr);
 
@@ -122,7 +124,6 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR FoliageScaleStr[] = TEXT("FoliageScale");
 	inline constexpr TCHAR FoliageLengthFromRootStr[] = TEXT("LengthFromRoot");
 	inline constexpr TCHAR FoliageParentBoneIDStr[] = TEXT("FoliageParentBoneID");
-	inline constexpr TCHAR FoliageInstanceIDStr[] = TEXT("FoliageInstanceID");
 
 	inline static const FName FoliageNameID = FName(FoliageNameIDStr);
 	inline static const FName FoliageBranchID = FName(FoliageBranchIDStr);
@@ -132,7 +133,6 @@ namespace PV::AttributeNames
 	inline static const FName FoliageScale = FName(FoliageScaleStr);
 	inline static const FName FoliageLengthFromRoot = FName(FoliageLengthFromRootStr);
 	inline static const FName FoliageParentBoneID = FName(FoliageParentBoneIDStr);
-	inline static const FName FoliageInstanceID = FName(FoliageInstanceIDStr);
 
 	//FoliageNames Attributes
 	inline constexpr TCHAR FoliageNameStr[] = TEXT("Name");

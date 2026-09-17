@@ -1,17 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "PCGData.h"
-
-#include "Data/Registry/PCGDataType.h"
-
-#include "DataTypes/PVMeshBuilderParams.h"
-
-#include "Implementations/PVMaterialSettings.h"
-
 #include "Serialization/ArchiveCrc32.h"
-
+#include "Data/Registry/PCGDataType.h"
+#include "DataTypes/PVMeshBuilderParams.h"
+#include "Implementations/PVMaterialSettings.h"
 #include "PVMeshBuilderSettingsData.generated.h"
 
 #define PV_MESH_BUILDER_SETTINGS_OVERRIDE_CRC(Params)\
@@ -32,11 +27,6 @@ virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override\
 
 // ─── Mesh Details ─────────────────────────────────────────────────────────────
 
-/**
- * Replaced by FPVDataTypeInfoMeshLOD.
- * FPCGPinProperties::AllowedTypes holds a hard reference to this struct, so deleting it breaks any saved pin
- * that names it before PostLoad can migrate it.
- */
 USTRUCT()
 struct FPVDataTypeInfoMeshBuilderMeshDetail : public FPCGDataTypeInfo
 {
@@ -203,32 +193,5 @@ public:
 	//~ Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoMeshBuilderMaterialDetail)
 	PV_MESH_BUILDER_SETTINGS_OVERRIDE_CRC(Params);
-	//~ End UPCGData interface
-};
-
-USTRUCT()
-struct FPVDataTypeInfoMeshLOD : public FPCGDataTypeInfo
-{
-	GENERATED_BODY()
-
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
-
-#if WITH_EDITOR
-	virtual bool Hidden() const override { return true; };
-#endif // WITH_EDITOR
-};
-
-/** LOD chain the MeshBuilder meshes with. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVMeshLODData : public UPCGData
-{
-	GENERATED_BODY()
-
-public:
-	FPVMeshBuilderLODChainParams Params;
-
-	//~ Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoMeshLOD)
-	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	//~ End UPCGData interface
 };

@@ -1,38 +1,28 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CoreTypes.h"
-#include "PCGDefaultExecutionSource.h"
-#include "PCGGraph.h"
-#include "PCGNode.h"
-#include "PCGPin.h"
-#include "ProceduralVegetation.h"
-#include "PVTestScenario.h"
-
-#include "AssetRegistry/AssetRegistryModule.h"
-
-#include "Data/Registry/PCGDataTypeIdentifier.h"
-
-#include "DataTypes/PVData.h"
-#include "DataTypes/PVLODData.h"
-#include "DataTypes/PVMeshData.h"
-
-#include "DynamicMesh/DynamicMesh3.h"
-
-#include "Misc/AutomationTest.h"
-
-#include "Subsystems/PCGEngineSubsystem.h"
 
 #include "Tests/PVTestsCommon.h"
+#include "PVTestScenario.h"
+#include "DataTypes/PVData.h"
+#include "ProceduralVegetation.h"
+
+#include "PCGDefaultExecutionSource.h"
+#include "PCGSettings.h"
+#include "Subsystems/PCGEngineSubsystem.h"
+
+#include "Misc/AutomationTest.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 
 namespace PVScenarioTests
 {
 	template<typename TAttributeType>
-	static bool CompareAttributeValue(const TAttributeType& A, const TAttributeType& B) { return A == B; }
+	bool CompareAttributeValue(const TAttributeType& A, const TAttributeType& B) { return A == B; }
 
 	template<typename TAttributeType>
-	static bool CompareAttributeValue(const TAttributeType* A, const TAttributeType* B) 
+	bool CompareAttributeValue(const TAttributeType* A, const TAttributeType* B) 
 	{ 
 		if (A == B)
 		{
@@ -48,7 +38,7 @@ namespace PVScenarioTests
 	}
 
 	template<typename TAttributeType>
-	static bool CompareAttributeValue(const TUniquePtr<TAttributeType>& A, const TUniquePtr<TAttributeType>& B)
+	bool CompareAttributeValue(const TUniquePtr<TAttributeType>& A, const TUniquePtr<TAttributeType>& B)
 	{
 		if (!A.IsValid() && !B.IsValid())
 		{
@@ -64,7 +54,7 @@ namespace PVScenarioTests
 	}
 
 	template<typename TAttributeType>
-	static bool CompareAttributeValue(const TArray<TAttributeType>& A, const TArray<TAttributeType>& B) 
+	bool CompareAttributeValue(const TArray<TAttributeType>& A, const TArray<TAttributeType>& B) 
 	{ 
 		if (A.Num() != B.Num())
 		{
@@ -95,7 +85,7 @@ namespace PVScenarioTests
 	template<> bool CompareAttributeValue<TSet<int32>>(const TSet<int32>& A, const TSet<int32>& B) { return A.Num() == B.Num() && A.Includes(B); }
 
 	template<typename TAttributeType>
-	static bool CompareAttributes_Internal(
+	bool CompareAttributes_Internal(
 		const FManagedArrayCollection& CollectionA,
 		const FManagedArrayCollection& CollectionB,
 		const FName& InAttributeName,
@@ -121,7 +111,7 @@ namespace PVScenarioTests
 		return true;
 	}
 
-	static bool CompareAttributes(
+	bool CompareAttributes(
 		const FManagedArrayCollection& CollectionA, 
 		const FManagedArrayCollection& CollectionB, 
 		const FName& InAttributeName, 
@@ -274,7 +264,7 @@ namespace PVScenarioTests
 		TArray<TWeakObjectPtr<UPVTestScenario>> TestScenarios;
 
 		TArray<FAssetData> Assets;
-		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		AssetRegistryModule.Get().GetAssetsByClass(UPVTestScenario::StaticClass()->GetClassPathName(), Assets);
 
 		TestScenarios.Reserve(Assets.Num());
@@ -366,51 +356,17 @@ namespace PVScenarioTests
 		const UPVData* OutPVData = nullptr;
 		ExecutionSource.GetExecutionState().GetInspection().InspectData(Stack, [&](const FPCGDataCollection& InDataCollection)
 		{
-			if (!InDataCollection.TaggedData.IsEmpty())
+			const FPCGTaggedData* TaggedData = InDataCollection.TaggedData.GetData();
+			if (TaggedData != nullptr)
 			{
-				OutPVData = Cast<UPVData>(InDataCollection.TaggedData[0].Data);
+				OutPVData = Cast<UPVData>(TaggedData->Data);
 			}
 		});
 
 		return OutPVData;
 	}
 
-	struct FPVPinCoverage
-	{
-		FPVPinResultKey Key;
-
-		const UPCGNode* Node = nullptr;
-
-		int32 NumLODs = 0;
-		int32 NumLODsCarryingGeometry = 0;
-		bool bIsMeshData = false;
-	};
-
-	static bool DoesAnExecutedNodeDeclareMeshOutput(const TSet<const UPCGNode*>& InExecutedNodes)
-	{
-		const FPCGDataTypeIdentifier MeshType{FPVDataTypeInfoMesh::AsId()};
-
-		for (const UPCGNode* Node : InExecutedNodes)
-		{
-			if (!Node)
-			{
-				continue;
-			}
-
-			for (const TObjectPtr<UPCGPin>& Pin : Node->GetOutputPins())
-			{
-				if (Pin && Pin->Properties.AllowedTypes == MeshType)
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
-	static void ExtractGraphExecutionResults(UPCGDefaultExecutionSource& ExecutionSource, TMap<FPVPinResultKey, FManagedArrayCollection>& OutResults,
-		TArray<FPVPinCoverage>* OutCoverage = nullptr)
+	static void ExtractGraphExecutionResults(UPCGDefaultExecutionSource& ExecutionSource, TMap<FPVPinResultKey, FManagedArrayCollection>& OutResults)
 	{
 		if (!ensureAlways(!ExecutionSource.GetExecutionState().IsGenerating()))
 		{
@@ -429,28 +385,8 @@ namespace PVScenarioTests
 				{
 					continue;
 				}
-
+				
 				OutResults.Add(FPVPinResultKey(Pin), ProceduralVegetationData->GetCollection());
-
-				if (!OutCoverage)
-				{
-					continue;
-				}
-
-				FPVPinCoverage& Coverage = OutCoverage->AddDefaulted_GetRef();
-				Coverage.Key = FPVPinResultKey(Pin);
-				Coverage.Node = Node;
-
-				if (const UPVMeshData* MeshData = Cast<UPVMeshData>(ProceduralVegetationData))
-				{
-					Coverage.bIsMeshData = true;
-					Coverage.NumLODs = MeshData->NumLODs();
-
-					for (const FPVLODData& LOD : MeshData->GetLODs())
-					{
-						Coverage.NumLODsCarryingGeometry += LOD.IsValid() && LOD.Mesh->TriangleCount() > 0 ? 1 : 0;
-					}
-				}
 			}
 		}
 	}
@@ -514,6 +450,7 @@ namespace PVScenarioTests
 			OnRegenerationComplete = MoveTemp(OnRegenerationComplete)
 		](float DeltaTime)->bool
 		{
+			bool bIsGenerating = false;
 			for (UPCGDefaultExecutionSource* ExecutionSource : ExecutionSourcePtrArray->ExecutionSources)
 			{
 				if (ExecutionSource && ExecutionSource->GetExecutionState().IsGenerating())
@@ -573,10 +510,6 @@ PV_SIMPLE_AUTOMATION_TEST(ScenarioTests, All)
 	const TArray<TWeakObjectPtr<UPVTestScenario>> TestScenarios = PVScenarioTests::LoadTestScenarios();
 	if (TestScenarios.Num() == 0)
 	{
-		UE_LOGF(LogPVTest, Display, "PVE scenario census: 0 scenarios, 0 pins, 0 mesh pins, 0 LODs, 0 mismatches.");
-		AddWarning(TEXT("No UPVTestScenario assets were discovered, so this suite covered no PV graph at all. Mount a "
-			"test project, or check that the scenario asset class has not been renamed out from under the discovery."));
-
 		return true;
 	}
 
@@ -606,77 +539,19 @@ PV_SIMPLE_AUTOMATION_TEST(ScenarioTests, All)
 
 	AddCommand(new FFunctionLatentCommand([this, ExecutionSourcePtrArray, TestScenarios]()->bool
 	{
-		int32 TotalPins = 0;
-		int32 TotalMeshPins = 0;
-		int32 TotalLODs = 0;
-		int32 TotalMismatchedPins = 0;
-
 		for (int32 i = 0; i < ExecutionSourcePtrArray->ExecutionSources.Num(); ++i)
 		{
 			UPCGDefaultExecutionSource* ExecutionSource = ExecutionSourcePtrArray->ExecutionSources[i];
 			check(ExecutionSource != nullptr);
 
 			TMap<FPVPinResultKey, FManagedArrayCollection> ExecutionResults;
-			TArray<PVScenarioTests::FPVPinCoverage> Coverage;
-			PVScenarioTests::ExtractGraphExecutionResults(*ExecutionSource, ExecutionResults, &Coverage);
+			PVScenarioTests::ExtractGraphExecutionResults(*ExecutionSource, ExecutionResults);
 
 			TWeakObjectPtr<UPVTestScenario> TestScenario = TestScenarios[i];
 			if (!TestScenario.IsValid())
 			{
-				AddWarning(TEXT("Test scenario unloaded during graph generation"));
+				AddWarning(FString::Printf(TEXT("Test scenario unloaded during graph generation")));
 				continue;
-			}
-
-			const FString ScenarioName = TestScenario->TestName.IsEmpty() ? TestScenario->GetName() : TestScenario->TestName;
-
-			TSet<const UPCGNode*> NodesThatProducedData;
-			NodesThatProducedData.Reserve(Coverage.Num());
-
-			int32 NumCoveredMeshPins = 0;
-			for (const PVScenarioTests::FPVPinCoverage& PinCoverage : Coverage)
-			{
-				NodesThatProducedData.Add(PinCoverage.Node);
-
-				if (!PinCoverage.bIsMeshData)
-				{
-					continue;
-				}
-
-				++TotalMeshPins;
-				TotalLODs += PinCoverage.NumLODs;
-
-				if (PinCoverage.NumLODs == 0)
-				{
-					AddError(FString::Printf(TEXT("Scenario \"%s\": mesh pin \"%s\" carries no LODs, so nothing about its geometry is covered"),
-						*ScenarioName, *PinCoverage.Key.ToString()));
-					continue;
-				}
-
-				if (PinCoverage.NumLODsCarryingGeometry == 0)
-				{
-					AddError(FString::Printf(TEXT("Scenario \"%s\": every one of mesh pin \"%s\"'s %d LODs is empty"),
-						*ScenarioName, *PinCoverage.Key.ToString(), PinCoverage.NumLODs));
-					continue;
-				}
-
-				++NumCoveredMeshPins;
-			}
-
-			if (NumCoveredMeshPins == 0 && PVScenarioTests::DoesAnExecutedNodeDeclareMeshOutput(NodesThatProducedData))
-			{
-				const FString Message = FString::Printf(
-					TEXT("Scenario \"%s\" ran nodes that declare mesh output pins, but not one of them produced a LOD carrying geometry. "
-						"If this scenario is deliberately mesh-free, set bAllowNoMeshCoverage on the scenario asset."),
-					*ScenarioName);
-
-				if (TestScenario->bAllowNoMeshCoverage)
-				{
-					AddWarning(Message);
-				}
-				else
-				{
-					AddError(Message);
-				}
 			}
 
 			TSet<FPVPinResultKey> AddedPins;
@@ -688,7 +563,7 @@ PV_SIMPLE_AUTOMATION_TEST(ScenarioTests, All)
 			{
 				AddWarning(FString::Printf(TEXT("Unrecognized pin \"%s\", a new node has most likley been added"), *PinKey.ToString()));
 			}
-
+			
 			for (const FPVPinResultKey& PinKey : RemovedPins)
 			{
 				AddWarning(FString::Printf(TEXT("Missing pin \"%s\", a new node has most likley been removed"), *PinKey.ToString()));
@@ -696,18 +571,9 @@ PV_SIMPLE_AUTOMATION_TEST(ScenarioTests, All)
 
 			for (const FPVPinResultKey& PinKey : ModifiedPins)
 			{
-				AddWarning(FString::Printf(
-					TEXT("Pin output value mismatch \"%s\" in scenario \"%s\". If this is the mesh LOD refactor, the baseline predates it: "
-						"a mesh pin's collection is now the skeleton alone. Run PVE.TestScenarios.RegenerateAllResults and submit the scenario asset."),
-					*PinKey.ToString(), *ScenarioName));
+				AddWarning(FString::Printf(TEXT("Pin output value mismatch \"%s\""), *PinKey.ToString()));
 			}
-
-			TotalPins += ExecutionResults.Num();
-			TotalMismatchedPins += ModifiedPins.Num();
 		}
-
-		UE_LOGF(LogPVTest, Display, "PVE scenario census: %d scenarios, %d pins, %d mesh pins, %d LODs, %d mismatches.",
-			ExecutionSourcePtrArray->ExecutionSources.Num(), TotalPins, TotalMeshPins, TotalLODs, TotalMismatchedPins);
 
 		return true;
 	}));

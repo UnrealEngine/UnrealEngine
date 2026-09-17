@@ -1,514 +1,164 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVMeshBuilder.h"
 
-#include "GeometryCollectionToDynamicMesh.h"
-#include "MaterialDomain.h"
+#include <Facades/PVProfileFacade.h>
+
 #include "ProceduralVegetationModule.h"
-
 #include "Algo/MaxElement.h"
-
-#include "Async/ParallelFor.h"
-
+#include "Facades/PVBoneFacade.h"
+#include "Facades/PVBranchFacade.h"
+#include "Facades/PVBudVectorsFacade.h"
+#include "Facades/PVFoliageFacade.h"
+#include "Facades/PVPlantFacade.h"
+#include "Facades/PVPointFacade.h"
+#include "Facades/PVTreeFacade.h"
+#include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVPlantTraversalHelper.h"
+#include "Helpers/PVImportHelpers.h"
+#include "Helpers/PVMeshSkinning.h"
+#include "Implementations/PVMeshImport.h"
+#include "Utils/PVAttributes.h"
 #include "DataTypes/PVData.h"
+#include "Facades/PVAttributesNames.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "GeometryCollectionToDynamicMesh.h"
 
-#include "Facades/PVAttributesNames.h"
-#include "Facades/PVBranchFacade.h"
-#include "Facades/PVPlantFacade.h"
-#include "Facades/PVPointFacade.h"
-#include "Facades/PVProfileFacade.h"
-#include "Facades/PVTreeFacade.h"
-
-#include "Helpers/PVAttributesHelper.h"
-#include "Helpers/PVMeshBuffer.h"
-#include "Helpers/PVMeshSkinning.h"
-#include "Helpers/PVPlantTraversalHelper.h"
 #include "Helpers/PVUtilities.h"
 
-#include "Implementations/PVMeshImport.h"
-
-#include "Materials/Material.h"
-
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-
-#include "UObject/SoftObjectPath.h"
-
-#include "Utils/PVAttributes.h"
-#include "Utils/PVDynamicMeshVertexAttribute.h"
-
-namespace
+void MergeMaterials(const TArray<FTrunkGenerationMaterialSetup>& InMaterialSetups, TArray<FLocalDynamicMeshData>& MeshDatas)
 {
-	// Smallest number of branches worth handing to a worker.
-	constexpr int32 MinParallelBranchBatchSize = 8;
-
-	// Matches the fallback PV::Export::Internal::ResolveMaterialSlots uses for an unassigned section.
-	FSoftObjectPath GetDefaultMaterialPath()
+	TMap<FString, int32> MaterialPathIDMap;
+	for (auto& MeshData : MeshDatas)
 	{
-		TObjectPtr<UMaterialInterface> DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-		if (!DefaultMaterial)
+		TObjectPtr<UMaterialInterface> Material;
+		if (InMaterialSetups.IsValidIndex(MeshData.MaterialID))
 		{
-			DefaultMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial"));
-		}
-		check(DefaultMaterial);
-
-		return FSoftObjectPath(DefaultMaterial);
-	}
-
-	// Keyed on the material pointer. The first branch to claim a material gets its id.
-	void MergeMaterials(const TArray<FTrunkGenerationMaterialSetup>& InMaterialSetups, TArray<FLocalDynamicMeshData>& MeshDatas)
-	{
-		TMap<const UMaterialInterface*, int32> CanonicalIdByMaterial;
-		CanonicalIdByMaterial.Reserve(InMaterialSetups.Num() + 1);
-
-		for (FLocalDynamicMeshData& MeshData : MeshDatas)
-		{
-			const UMaterialInterface* Material = InMaterialSetups.IsValidIndex(MeshData.MaterialID)
-				? InMaterialSetups[MeshData.MaterialID].Material.Get()
-				: nullptr;
-
-			if (const int32* CanonicalId = CanonicalIdByMaterial.Find(Material))
-			{
-				MeshData.MaterialID = *CanonicalId;
-			}
-			else
-			{
-				CanonicalIdByMaterial.Add(Material, MeshData.MaterialID);
-			}
-		}
-	}
-
-	// Bud number to refined point index.
-	void BuildBudToRefinedPointMap(const FManagedArrayCollection& InOriginalSkeleton, TConstArrayView<int32> InRefinedToOriginalPoint,
-		TArray<int32>& OutBudToRefinedPoint)
-	{
-		const PV::FPointBudNumberAttributeConstView OriginalBudNumbers = PV::FPointBudNumberAttribute::FindAttribute(InOriginalSkeleton);
-		if (!OriginalBudNumbers)
-		{
-			return;
+			Material = InMaterialSetups[MeshData.MaterialID].Material;
 		}
 
-		const int32 NumOriginalPoints = OriginalBudNumbers.Num();
-
-		int32 MaxBudNumber = INDEX_NONE;
-		for (int32 OriginalPoint = 0; OriginalPoint < NumOriginalPoints; ++OriginalPoint)
+		FString MaterialPathName = "";
+		if (Material)
 		{
-			MaxBudNumber = FMath::Max(MaxBudNumber, OriginalBudNumbers[OriginalPoint]);
-		}
-		if (MaxBudNumber < 0)
-		{
-			return;
+			MaterialPathName = Material->GetPathName();
 		}
 
-		TArray<int32> OriginalToRefinedPoint;
-		OriginalToRefinedPoint.Init(INDEX_NONE, NumOriginalPoints);
-		for (int32 RefinedPoint = 0; RefinedPoint < InRefinedToOriginalPoint.Num(); ++RefinedPoint)
+		if (!MaterialPathIDMap.Contains(MaterialPathName))
 		{
-			const int32 OriginalPoint = InRefinedToOriginalPoint[RefinedPoint];
-			if (OriginalToRefinedPoint.IsValidIndex(OriginalPoint))
-			{
-				OriginalToRefinedPoint[OriginalPoint] = RefinedPoint;
-			}
+			MaterialPathIDMap.Add(MaterialPathName , MeshData.MaterialID);
 		}
-
-		OutBudToRefinedPoint.Init(INDEX_NONE, MaxBudNumber + 1);
-		for (int32 OriginalPoint = 0; OriginalPoint < NumOriginalPoints; ++OriginalPoint)
+		else
 		{
-			const int32 BudNumber = OriginalBudNumbers[OriginalPoint];
-			if (BudNumber >= 0)
-			{
-				OutBudToRefinedPoint[BudNumber] = OriginalToRefinedPoint[OriginalPoint];
-			}
+			MeshData.MaterialID = MaterialPathIDMap[MaterialPathName];
 		}
-	}
-
-	// Refined point to its branch and index within that branch. For a shared root, the last branch wins.
-	void BuildRefinedPointToBranchLocation(const FManagedArrayCollection& InBaseSkeleton, TArray<int32>& OutPointToBranch,
-		TArray<int32>& OutPointToBranchPoint)
-	{
-		const int32 NumPoints = InBaseSkeleton.NumElements(PV::GroupNames::PointGroup);
-		OutPointToBranch.Init(INDEX_NONE, NumPoints);
-		OutPointToBranchPoint.Init(INDEX_NONE, NumPoints);
-
-		const PV::FBranchPointsAttributeConstView BranchPoints = PV::FBranchPointsAttribute::FindAttribute(InBaseSkeleton);
-		if (!BranchPoints)
-		{
-			return;
-		}
-
-		for (int32 BranchIndex = 0; BranchIndex < BranchPoints.Num(); ++BranchIndex)
-		{
-			const TArray<int32>& PointIndices = BranchPoints[BranchIndex];
-			for (int32 BranchPointIndex = 0; BranchPointIndex < PointIndices.Num(); ++BranchPointIndex)
-			{
-				const int32 PointIndex = PointIndices[BranchPointIndex];
-				if (OutPointToBranch.IsValidIndex(PointIndex))
-				{
-					OutPointToBranch[PointIndex] = BranchIndex;
-					OutPointToBranchPoint[PointIndex] = BranchPointIndex;
-				}
-			}
-		}
-	}
-
-	// The bud a bound vertex is closest to, or INDEX_NONE when it is unbound.
-	int32 FindDominantBud(const TArray<int32>& InBudNumbers, const TArray<float>& InWeights)
-	{
-		int32 DominantBud = INDEX_NONE;
-		float BestWeight = -1.0f;
-		for (int32 InfluenceIndex = 0; InfluenceIndex < InBudNumbers.Num(); ++InfluenceIndex)
-		{
-			const float Weight = InWeights.IsValidIndex(InfluenceIndex) ? InWeights[InfluenceIndex] : 0.0f;
-			if (Weight > BestWeight)
-			{
-				BestWeight = Weight;
-				DominantBud = InBudNumbers[InfluenceIndex];
-			}
-		}
-
-		return DominantBud;
 	}
 }
 
-bool FPVMeshBuilder::BuildSharedBaseSkeleton(const FManagedArrayCollection& InSkeletonCollection, const FPVMeshBuilderParams& InMeshBuilderParams,
-                                             const int32 InSkeletonResolution, FManagedArrayCollection& OutBaseSkeleton)
+void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
+                                                FGeometryCollection& OutGeometryCollection)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilder::BuildSharedBaseSkeleton);
+	InSkeletonCollection.CopyTo(&OutGeometryCollection);
 
-	InSkeletonCollection.CopyTo(&OutBaseSkeleton);
+	TArray<FLocalDynamicMeshData> MeshesDataCollection;
 
-	PV::Facades::FBranchFacade BranchFacade(OutBaseSkeleton);
+	PV::Facades::FBoneFacade::DefineSchema(OutGeometryCollection);
+	PV::Facades::FBoneFacade BoneFacade = PV::Facades::FBoneFacade(OutGeometryCollection);
+
+	PV::Facades::FBranchFacade BranchFacade(OutGeometryCollection);
+	PV::Facades::FPointFacade PointFacade(OutGeometryCollection);
+
 	if (BranchFacade.GetElementCount() == 0)
 	{
 		UE_LOGF(LogProceduralVegetation, Log, "No branch data available for generating mesh.");
-		return false;
+		return;
 	}
 
 	BranchFacade.RecomputeBranchChildren();
 
-	ApplyDaVinciRule(OutBaseSkeleton, InMeshBuilderParams);
-	ApplyBranchGenerationRamps(OutBaseSkeleton, InMeshBuilderParams);
-	ApplyMinRadius(OutBaseSkeleton, InMeshBuilderParams);
-	ApplyBranchGenerationScales(OutBaseSkeleton, InMeshBuilderParams);
+	ApplyDaVinciRule(OutGeometryCollection, MeshBuilderParams);
+	ApplyBranchGenerationRamps(OutGeometryCollection, MeshBuilderParams);
+	ApplyMinRadius(OutGeometryCollection, MeshBuilderParams);
+	ApplyBranchGenerationScales(OutGeometryCollection, MeshBuilderParams);
 
-	AddPointsToSkeleton(OutBaseSkeleton, InSkeletonResolution);
-	ApplyNoiseToSkeleton(OutBaseSkeleton, InMeshBuilderParams);
+	AddPointsToSkeleton(OutGeometryCollection, MeshBuilderParams.MeshDetails.SkeletonResolution);
+	ApplyNoiseToSkeleton(OutGeometryCollection, MeshBuilderParams);
 
-	if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(OutBaseSkeleton))
+	if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(OutGeometryCollection))
 	{
-		PV::FPointNjordPixelIndexAttribute::AddAttribute(OutBaseSkeleton);
+		PV::FPointNjordPixelIndexAttribute::AddAttribute(OutGeometryCollection);
+	}
+	
+	PV::AttributesHelper::ComputeNjordPixelIndex(OutGeometryCollection);
+	PV::AttributesHelper::ComputeLengthFromRoot(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointPlantGradient(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointGroundGradient(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointScaleGradient(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointHullGradient(OutGeometryCollection);
+	PV::AttributesHelper::ComputePointMainTrunkGradient(OutGeometryCollection);
+
+	MeshBuilderParams.MaterialDetails.ApplyMaterialSettings(OutGeometryCollection);
+	GetLocalDynamicMeshData(OutGeometryCollection, InPlantProfileCollection, MeshBuilderParams, MeshesDataCollection);
+
+	uint32 VertexCount = 0;
+	uint32 TriangleCount = 0;
+	for (auto [Vertices, Triangles, MaterialID] : MeshesDataCollection)
+	{
+		VertexCount += Vertices.Num();
+		TriangleCount += Triangles.Num();
 	}
 
-	PV::AttributesHelper::ComputeNjordPixelIndex(OutBaseSkeleton);
-	PV::AttributesHelper::ComputeLengthFromRoot(OutBaseSkeleton);
-	PV::AttributesHelper::ComputePointPlantGradient(OutBaseSkeleton);
+	const PV::FVerticesBranchIdsAttributeView VertexBranchIds = PV::FVerticesBranchIdsAttribute::AddAttribute(OutGeometryCollection);
+	const PV::FVerticesBranchPointIdsAttributeView VertexBranchPointIds = PV::FVerticesBranchPointIdsAttribute::AddAttribute(OutGeometryCollection);
 
-	InMeshBuilderParams.MaterialDetails.ApplyMaterialSettings(OutBaseSkeleton);
+	OutGeometryCollection.AddElements(1, OutGeometryCollection.TransformGroup);
+	OutGeometryCollection.AddElements(1, OutGeometryCollection.GeometryGroup);
+	OutGeometryCollection.AddElements(TriangleCount, OutGeometryCollection.FacesGroup);
+	OutGeometryCollection.AddElements(VertexCount, OutGeometryCollection.VerticesGroup);
+	OutGeometryCollection.SetNumUVLayers(3);
 
-	PV::FPointGroundGradientAttributeView GroundGradientAttribute = PV::FPointGroundGradientAttribute::AddAttribute(OutBaseSkeleton);
-	PV::FPointScaleGradientAttributeView PointScaleGradientAttribute = PV::FPointScaleGradientAttribute::AddAttribute(OutBaseSkeleton);
-	PV::FPointHullGradientAttributeView HullGradientAttribute = PV::FPointHullGradientAttribute::AddAttribute(OutBaseSkeleton);
-	PV::FPointMainTrunkGradientAttributeView MainTrunkGradientAttribute = PV::FPointMainTrunkGradientAttribute::AddAttribute(OutBaseSkeleton);
-
-	PV::FPointPositionAttributeConstView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(OutBaseSkeleton);
-	PV::FPointScaleAttributeConstView PointScaleAttribute = PV::FPointScaleAttribute::FindAttribute(OutBaseSkeleton);
-	PV::FBranchPointsAttributeConstView BranchPointsAttribute = PV::FBranchPointsAttribute::FindAttribute(OutBaseSkeleton);
-	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(OutBaseSkeleton);
-	PV::FBranchPlantNumberAttributeConstView BranchPlantNumberAttribute = PV::FBranchPlantNumberAttribute::FindAttribute(OutBaseSkeleton);
-	PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::FindAttribute(OutBaseSkeleton);
-	PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(OutBaseSkeleton);
-
-	if (!PV::ValidateAttributeCollection(
-		PointPositionAttribute,
-		PointScaleAttribute,
-		BranchPointsAttribute,
-		BranchParentNumberAttribute,
-		BranchPlantNumberAttribute,
-		BudDevelopmentAttribute,
-		NjordPixelIndexAttribute
-	))
-	{
-		UE_LOGF(LogProceduralVegetation, Warning, "Fail to evaluate, InCollection dose not match the schema.");
-		return false;
-	}
-
-	PV::AttributesHelper::ComputePointGroundGradient({ GroundGradientAttribute, PointPositionAttribute });
-	PV::AttributesHelper::ComputePointScaleGradient({ PointScaleGradientAttribute, PointScaleAttribute });
-	PV::AttributesHelper::ComputePointHullGradient({ HullGradientAttribute, PointPositionAttribute, BranchPointsAttribute, BranchParentNumberAttribute });
-	PV::AttributesHelper::ComputePointMainTrunkGradient({ MainTrunkGradientAttribute, PointPositionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchPlantNumberAttribute, BudDevelopmentAttribute });
-
-	return true;
-}
-
-FSharedSkeletonData FPVMeshBuilder::BuildSharedSkeletonData(const FManagedArrayCollection& InBaseSkeleton)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilder::BuildSharedSkeletonData);
-
-	const PV::Facades::FBranchFacade BranchFacade(InBaseSkeleton);
-	const PV::Facades::FPointFacade PointFacade(InBaseSkeleton);
-	const PV::Facades::FPlantFacade PlantFacade(InBaseSkeleton);
-
-	FSharedSkeletonData SharedData;
-	if (!BranchFacade.IsValid() || !PointFacade.IsValid() || !PlantFacade.IsValid())
-	{
-		return SharedData;
-	}
-
-	const PV::FPointScaleAttributeConstView PointScaleAttribute = PV::FPointScaleAttribute::FindAttribute(InBaseSkeleton);
-	SharedData.MaxPointScale = PointScaleAttribute.Num() > 0 ? *Algo::MaxElement(PointScaleAttribute) : 0.0f;
-
-	const PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(InBaseSkeleton);
-	SharedData.HardPoints = CollectHardPoints(BranchFacade, PointFacade, PlantFacade, NjordPixelIndexAttribute);
-	SharedData.MaxDeltaBetweenHardPoints = GetMaxDeltaBetweenHardPoints(BranchFacade, PointFacade, SharedData.HardPoints);
-
-	return SharedData;
-}
-
-bool FPVMeshBuilder::CanReuseImportedEntry(const FManagedArrayCollection& InEntry)
-{
-	return InEntry.NumElements(PV::GroupNames::VerticesGroup) > 0
-		&& PV::FBindBudNumbersAttribute::HasAttribute(InEntry)
-		&& InEntry.NumElements(PV::GroupNames::BindPoseGroup) > 0;
-}
-
-void FPVMeshBuilder::GenerateMeshLODs(FManagedArrayCollection&& InBaseSkeleton, const FManagedArrayCollection& InPlantProfileCollection,
-                                      const FPVMeshBuilderParams& InMeshBuilderParams, TConstArrayView<FPVMeshBuilderLODParams> InLODParams,
-                                      TArray<FPVLODData>& OutLODs)
-{
-	GenerateMeshLODs(MoveTemp(InBaseSkeleton), InPlantProfileCollection, InMeshBuilderParams, InLODParams,
-		TConstArrayView<const FManagedArrayCollection*>(), nullptr, TConstArrayView<int32>(), OutLODs);
-}
-
-void FPVMeshBuilder::GenerateMeshLODs(FManagedArrayCollection&& InBaseSkeleton, const FManagedArrayCollection& InPlantProfileCollection,
-                                      const FPVMeshBuilderParams& InMeshBuilderParams, TConstArrayView<FPVMeshBuilderLODParams> InLODParams,
-                                      TConstArrayView<const FManagedArrayCollection*> InImportedLODMeshes,
-                                      const FManagedArrayCollection* InOriginalSkeleton, TConstArrayView<int32> InRefinedToOriginalPoint,
-                                      TArray<FPVLODData>& OutLODs)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilder::GenerateMeshLODs);
-
-	if (InLODParams.IsEmpty())
-	{
-		UE_LOGF(LogProceduralVegetation, Log, "No LOD parameters supplied for generating mesh.");
-		return;
-	}
-
-	const FSharedSkeletonData SharedData = BuildSharedSkeletonData(InBaseSkeleton);
-
-	FSharedDeformData SharedDeformData;
-	if (InOriginalSkeleton != nullptr)
-	{
-		BuildBudToRefinedPointMap(*InOriginalSkeleton, InRefinedToOriginalPoint, SharedDeformData.BudToRefinedPoint);
-		BuildRefinedPointToBranchLocation(InBaseSkeleton, SharedDeformData.RefinedPointToBranch, SharedDeformData.RefinedPointToBranchPoint);
-	}
-
-	OutLODs.Reserve(OutLODs.Num() + InLODParams.Num());
-
-	TArray<FLocalDynamicMeshData> MeshesData;
-
-	const int32 LastLODIndex = InLODParams.Num() - 1;
-	for (int32 LODIndex = 0; LODIndex <= LastLODIndex; ++LODIndex)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FPVMeshBuilder::GenerateLOD %d"), LODIndex));
-
-		FPVLODData& LOD = OutLODs.AddDefaulted_GetRef();
-
-		LOD.Skeleton = LODIndex == LastLODIndex
-			? MakeShared<FManagedArrayCollection>(MoveTemp(InBaseSkeleton))
-			: MakeShared<FManagedArrayCollection>(InBaseSkeleton);
-		LOD.Mesh = MakeShared<UE::Geometry::FDynamicMesh3>();
-
-		const bool bHasEntry = InLODParams[LODIndex].bUseImportedMesh
-			&& InOriginalSkeleton != nullptr
-			&& InImportedLODMeshes.IsValidIndex(LODIndex)
-			&& InImportedLODMeshes[LODIndex] != nullptr;
-
-		const bool bReuseImported = bHasEntry && CanReuseImportedEntry(*InImportedLODMeshes[LODIndex]);
-
-		UE_CLOGF(bHasEntry && !bReuseImported, LogProceduralVegetation, Warning,
-			"LOD %i synthesizes: its imported entry carries no geometry the deform can reuse (%i vertex/vertices, %i bind-pose frame(s)).",
-			LODIndex, InImportedLODMeshes[LODIndex]->NumElements(PV::GroupNames::VerticesGroup),
-			InImportedLODMeshes[LODIndex]->NumElements(PV::GroupNames::BindPoseGroup));
-
-		if (bReuseImported)
-		{
-			GenerateDeformedLODInternal(*InImportedLODMeshes[LODIndex], *InOriginalSkeleton, InPlantProfileCollection,
-				InMeshBuilderParams, InLODParams[LODIndex], SharedData, SharedDeformData, MeshesData, LOD);
-		}
-		else
-		{
-			GenerateLOD(InPlantProfileCollection, InMeshBuilderParams, InLODParams[LODIndex], SharedData, MeshesData, LOD);
-		}
-	}
-}
-
-void FPVMeshBuilder::GenerateLOD(const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& InMeshBuilderParams,
-                                 const FPVMeshBuilderLODParams& InLODParams, const FSharedSkeletonData& InSharedData,
-                                 TArray<FLocalDynamicMeshData>& InOutMeshesData, FPVLODData& InOutLOD)
-{
-	check(InOutLOD.IsValid());
-
-	FManagedArrayCollection& Skeleton = *InOutLOD.Skeleton;
-
-	GetLocalDynamicMeshData(Skeleton, InPlantProfileCollection, InMeshBuilderParams, InLODParams, InSharedData, InOutMeshesData,
-		InOutLOD.MeshedPoints);
-
-	PV::Export::FPVMeshBuffer MeshBuffer;
-	TArray<int32> VertexBranchIds;
-	TArray<int32> VertexBranchPointIds;
-	BuildMeshBuffer(InMeshBuilderParams, InOutMeshesData, MeshBuffer, VertexBranchIds, VertexBranchPointIds);
-
-	PV::Export::FCopyToDynamicMeshOptions CopyOptions;
-	CopyOptions.VertexIntAttributes.Add(PV::MeshVertexBranchIdsAttribute.AttributeName, VertexBranchIds);
-	CopyOptions.VertexIntAttributes.Add(PV::MeshVertexBranchPointIdsAttribute.AttributeName, VertexBranchPointIds);
-
-	MeshBuffer.CopyToDynamicMesh(*InOutLOD.Mesh, CopyOptions);
-
-	InOutLOD.MaterialPaths = MeshBuffer.GetUniqueMaterials();
-}
-
-void FPVMeshBuilder::GenerateDeformedLODInternal(const FManagedArrayCollection& InImportedMeshCollection, const FManagedArrayCollection& InOriginalSkeleton,
-                                                 const FManagedArrayCollection& InPlantProfileCollection,
-                                                 const FPVMeshBuilderParams& InMeshBuilderParams, const FPVMeshBuilderLODParams& InLODParams,
-                                                 const FSharedSkeletonData& InSharedData, const FSharedDeformData& InSharedDeformData,
-                                                 TArray<FLocalDynamicMeshData>& InOutMeshesData, FPVLODData& InOutLOD)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilder::GenerateDeformedLODInternal);
-
-	check(InOutLOD.IsValid());
-
-	FGeometryCollection DeformedGeometry;
-	GenerateDeformedGeometryCollection(*InOutLOD.Skeleton, InOriginalSkeleton, InImportedMeshCollection, InPlantProfileCollection,
-		InMeshBuilderParams, InLODParams, InSharedData, InSharedDeformData, InOutMeshesData, DeformedGeometry, InOutLOD.MeshedPoints);
+	TManagedArray<FVector3f>& Vertices = OutGeometryCollection.Vertex;
+	TManagedArray<FVector3f>& Normals = OutGeometryCollection.Normal;
+	TManagedArray<FVector2f>& UVs = *OutGeometryCollection.FindUVLayer(0);
+	TManagedArray<FVector2f>& UVs1 = *OutGeometryCollection.FindUVLayer(1);
+	TManagedArray<FVector2f>& UVs2 = *OutGeometryCollection.FindUVLayer(2);
+	TManagedArray<FVector3f>& Tangents = OutGeometryCollection.TangentU;
+	TManagedArray<FIntVector>& Indices = OutGeometryCollection.Indices;
+	TManagedArray<int32>& MaterialIDAttribute = OutGeometryCollection.MaterialID;
 
 	const FName MaterialPathAttributeName("MaterialPath");
-	TArray<FSoftObjectPath> MaterialPaths;
-	if (const TManagedArray<FString>* const CollectionMaterialPaths =
-		DeformedGeometry.FindAttribute<FString>(MaterialPathAttributeName, FGeometryCollection::MaterialGroup))
+	auto& MaterialArray = OutGeometryCollection.AddAttribute<FString>(MaterialPathAttributeName, FGeometryCollection::MaterialGroup);
+	auto& MaterialSetups = MeshBuilderParams.MaterialDetails.MaterialSetups;
+
+	struct FSection
 	{
-		MaterialPaths.Reserve(CollectionMaterialPaths->Num());
-		for (const FString& MaterialPath : *CollectionMaterialPaths)
-		{
-			MaterialPaths.Emplace(MaterialPath);
-		}
-	}
+		int32 MaterialID;
+		int32 FirstIndex;
+		int32 NumTriangles;
+		int32 MinVertexIndex;
+		int32 MaxVertexIndex;
+	};
 
-	PV::Export::FAppendFromMeshOptions AppendOptions;
-	AppendOptions.SetMaterials(MaterialPaths);
-
-	AppendOptions.bCopyBones = false;
-	AppendOptions.bCreateDefaultBoneHierarchy = false;
-
-	PV::Export::FPVMeshBuffer MeshBuffer;
-	MeshBuffer.AppendFromGeometryCollection(DeformedGeometry, AppendOptions);
-
-	TArray<int32> MeshPartTypes;
-	if (const TManagedArray<uint8>* const CollectionPartTypes =
-		DeformedGeometry.FindAttribute<uint8>(PV::AttributeNames::MeshPartType, FGeometryCollection::VerticesGroup))
-	{
-		MeshPartTypes.Reserve(CollectionPartTypes->Num());
-		for (const uint8 PartType : CollectionPartTypes->GetConstArray())
-		{
-			MeshPartTypes.Add(static_cast<int32>(PartType));
-		}
-	}
-
-	TArray<int32> VertexBranchIds;
-	TArray<int32> VertexBranchPointIds;
-	{
-		const PV::FVerticesBranchIdsAttributeConstView CollectionBranchIds = PV::FVerticesBranchIdsAttribute::FindAttribute(DeformedGeometry);
-		const PV::FVerticesBranchPointIdsAttributeConstView CollectionBranchPointIds =
-			PV::FVerticesBranchPointIdsAttribute::FindAttribute(DeformedGeometry);
-		if (CollectionBranchIds && CollectionBranchPointIds)
-		{
-			const int32 NumCollectionVertices = FMath::Min(CollectionBranchIds.Num(), CollectionBranchPointIds.Num());
-			VertexBranchIds.Reserve(NumCollectionVertices);
-			VertexBranchPointIds.Reserve(NumCollectionVertices);
-			for (int32 VertexIndex = 0; VertexIndex < NumCollectionVertices; ++VertexIndex)
-			{
-				VertexBranchIds.Add(CollectionBranchIds[VertexIndex]);
-				VertexBranchPointIds.Add(CollectionBranchPointIds[VertexIndex]);
-			}
-		}
-	}
-
-	PV::Export::FCopyToDynamicMeshOptions CopyOptions;
-	if (!MeshPartTypes.IsEmpty())
-	{
-		CopyOptions.VertexIntAttributes.Add(PV::AttributeNames::MeshPartType, MeshPartTypes);
-	}
-	if (!VertexBranchIds.IsEmpty())
-	{
-		CopyOptions.VertexIntAttributes.Add(PV::MeshVertexBranchIdsAttribute.AttributeName, VertexBranchIds);
-		CopyOptions.VertexIntAttributes.Add(PV::MeshVertexBranchPointIdsAttribute.AttributeName, VertexBranchPointIds);
-	}
-
-	MeshBuffer.CopyToDynamicMesh(*InOutLOD.Mesh, CopyOptions);
-
-	InOutLOD.MaterialPaths = MeshBuffer.GetUniqueMaterials();
-}
-
-void FPVMeshBuilder::BuildMeshBuffer(const FPVMeshBuilderParams& InMeshBuilderParams, TArray<FLocalDynamicMeshData>& InOutMeshesData,
-                                     PV::Export::FPVMeshBuffer& OutBuffer, TArray<int32>& OutVertexBranchIds, TArray<int32>& OutVertexBranchPointIds)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilder::BuildMeshBuffer);
-
-	int32 VertexCount = 0;
-	int32 TriangleCount = 0;
-	for (const FLocalDynamicMeshData& MeshData : InOutMeshesData)
-	{
-		VertexCount += MeshData.Vertices.Num();
-		TriangleCount += MeshData.Triangles.Num();
-	}
-
-	const TArray<FTrunkGenerationMaterialSetup>& MaterialSetups = InMeshBuilderParams.MaterialDetails.MaterialSetups;
+	int32 VertexIndex = 0;
+	int32 FaceIndex = 0;
+	int32 PrevMaterialID = -1;
+	TArray<FSection> Sections;
 
 	//Merge MaterialIds based on material Paths
-	MergeMaterials(MaterialSetups, InOutMeshesData);
+	MergeMaterials(MaterialSetups, MeshesDataCollection);
 
 	//Sorting by material id so sections are created according to material ids
-	InOutMeshesData.Sort([](const FLocalDynamicMeshData& A, const FLocalDynamicMeshData& B)
+	MeshesDataCollection.Sort([](const FLocalDynamicMeshData& A, const FLocalDynamicMeshData& B)
 		{
 			return A.MaterialID > B.MaterialID;
 		});
 
-	constexpr int32 NumUVChannels = 3;
-	static_assert(NumUVChannels <= PV::Export::MaxNumUVChannels,
-		"FLocalDynamicMeshData::FVertex carries three UV sets, which the buffer must have room for.");
-
-	OutBuffer.SetBufferSizes(VertexCount, TriangleCount, VertexCount);
-	OutBuffer.SetNumUVChannels(NumUVChannels);
-
-	TArray<FVector2d>& UVs = OutBuffer.GetUVs(0);
-	TArray<FVector2d>& UVs1 = OutBuffer.GetUVs(1);
-	TArray<FVector2d>& UVs2 = OutBuffer.GetUVs(2);
-	UVs.SetNumUninitialized(VertexCount);
-	UVs1.SetNumUninitialized(VertexCount);
-	UVs2.SetNumUninitialized(VertexCount);
-
-	OutVertexBranchIds.SetNumUninitialized(VertexCount);
-	OutVertexBranchPointIds.SetNumUninitialized(VertexCount);
-
-	const int32 NumMeshes = InOutMeshesData.Num();
-	TArray<int32> MeshVertexOffsets;
-	TArray<int32> MeshTriangleOffsets;
-	TArray<int32> MeshMaterialIndices;
-	MeshVertexOffsets.SetNumUninitialized(NumMeshes);
-	MeshTriangleOffsets.SetNumUninitialized(NumMeshes);
-	MeshMaterialIndices.SetNumUninitialized(NumMeshes);
-
-	int32 VertexIndex = 0;
-	int32 FaceIndex = 0;
-
-	TOptional<int32> PrevMaterialID;
-	int32 SectionId = INDEX_NONE;
-	for (int32 MeshIndex = NumMeshes - 1; MeshIndex >= 0; --MeshIndex)
+	int32 SectionId = -1;
+	for (auto MeshIndex = MeshesDataCollection.Num() - 1; MeshIndex >= 0; --MeshIndex)
 	{
-		const FLocalDynamicMeshData& MeshData = InOutMeshesData[MeshIndex];
-		const int32 MaterialID = MeshData.MaterialID;
-		if (!PrevMaterialID.IsSet() || PrevMaterialID.GetValue() != MaterialID)
+		int MaterialID = MeshesDataCollection[MeshIndex].MaterialID;
+		if (PrevMaterialID != MaterialID)
 		{
 			PrevMaterialID = MaterialID;
 
@@ -520,89 +170,92 @@ void FPVMeshBuilder::BuildMeshBuffer(const FPVMeshBuilderParams& InMeshBuilderPa
 			}
 			else
 			{
-				UE_LOGF(LogProceduralVegetation, Warning, "MaterialID %i not found in MaterialSetups; section %i falls back to the default material.",
-					MaterialID, OutBuffer.NumMaterials());
+				UE_LOGF(LogProceduralVegetation, Warning, "Unassigned Material for section %i, MaterialID %i not found in MaterialSetups.",
+					SectionId, MaterialID);
 			}
 
-			if (!SectionMaterial)
+			FString MaterialPathName = "";
+			if (SectionMaterial)
+			{
+				MaterialPathName = SectionMaterial->GetPathName();
+			}
+			else
 			{
 				UE_LOGF(LogProceduralVegetation, Warning, "Null Material for section %i, Assign Material slot no %i in MaterialSetups.",
-					OutBuffer.NumMaterials(), MaterialID);
+					SectionId, MaterialID);
 			}
 
-			const FSoftObjectPath SectionMaterialPath = SectionMaterial ? FSoftObjectPath(SectionMaterial) : GetDefaultMaterialPath();
-
-			SectionId = OutBuffer.AddUniqueMaterial(SectionMaterialPath);
+			int Element = OutGeometryCollection.AddElements(1, FGeometryCollection::MaterialGroup);
+			MaterialArray[Element] = SectionMaterial.GetPathName();
+			Sections.Add({MaterialID, FaceIndex, 0, VertexIndex, 0});
+			SectionId++;
 		}
 
-		MeshVertexOffsets[MeshIndex] = VertexIndex;
-		MeshTriangleOffsets[MeshIndex] = FaceIndex;
-		MeshMaterialIndices[MeshIndex] = SectionId;
+		const FLocalDynamicMeshData& MeshesData = MeshesDataCollection[MeshIndex];
+		for (const FIntVector4& Triangle : MeshesData.Triangles)
+		{
+			const FIntVector4 OffsetTriangle = Triangle + FIntVector4(VertexIndex);
+			Indices[FaceIndex] = FIntVector(OffsetTriangle);
+			MaterialIDAttribute[FaceIndex] = SectionId;
+			++FaceIndex;
+		}
+		for (const FLocalDynamicMeshData::FVertex& Vertex : MeshesData.Vertices)
+		{
+			Vertices[VertexIndex] = static_cast<FVector3f>(Vertex.Position);
+			Normals[VertexIndex] = static_cast<FVector3f>(Vertex.Normal);
+			UVs[VertexIndex] = Vertex.UV;
+			UVs1[VertexIndex] = Vertex.UV1;
+			UVs2[VertexIndex] = Vertex.UV2;
+			Tangents[VertexIndex] = Vertex.Tangent;
+			VertexBranchIds[VertexIndex] = Vertex.BranchIndex;
+			VertexBranchPointIds[VertexIndex] = Vertex.BranchPointIndex;
+			++VertexIndex;
+		}
 
-		VertexIndex += MeshData.Vertices.Num();
-		FaceIndex += MeshData.Triangles.Num();
+		int32 CurrentSectionIndex = Sections.Num() - 1;
+		if (Sections.IsValidIndex(CurrentSectionIndex))
+		{
+			Sections[CurrentSectionIndex].MaxVertexIndex = VertexIndex;
+			Sections[CurrentSectionIndex].NumTriangles = FaceIndex - Sections[CurrentSectionIndex].FirstIndex;
+		}
 	}
 
-	ParallelForTemplate(
-		TEXT("FPVMeshBuilder::BuildMeshBuffer"),
-		NumMeshes,
-		MinParallelBranchBatchSize,
-		[&InOutMeshesData, &MeshVertexOffsets, &MeshTriangleOffsets, &MeshMaterialIndices, &OutBuffer, &UVs, &UVs1, &UVs2,
-			&OutVertexBranchIds, &OutVertexBranchPointIds](const int32 MeshIndex)
-			{
-				const FLocalDynamicMeshData& MeshData = InOutMeshesData[MeshIndex];
-				const int32 VertexOffset = MeshVertexOffsets[MeshIndex];
-				const int32 TriangleOffset = MeshTriangleOffsets[MeshIndex];
-				const int32 MaterialIndex = MeshMaterialIndices[MeshIndex];
+	OutGeometryCollection.SimulationType[0] = FGeometryCollection::ESimulationTypes::FST_Rigid;
+	OutGeometryCollection.TransformToGeometryIndex[0] = 0;
+	OutGeometryCollection.TransformIndex[0] = 0;
+	OutGeometryCollection.BoneName[0] = "TreeTest";
+	OutGeometryCollection.BoneColor[0] = FLinearColor::White;
+	OutGeometryCollection.FaceStart[0] = 0;
+	OutGeometryCollection.FaceCount[0] = TriangleCount;
+	OutGeometryCollection.VertexStart[0] = 0;
+	OutGeometryCollection.VertexCount[0] = VertexCount;
 
-				for (int32 LocalTriangleIndex = 0; LocalTriangleIndex < MeshData.Triangles.Num(); ++LocalTriangleIndex)
-				{
-					const FIntVector4 OffsetTriangle = MeshData.Triangles[LocalTriangleIndex] + FIntVector4(VertexOffset);
-					const UE::Geometry::FIndex3i Corners(OffsetTriangle.X, OffsetTriangle.Y, OffsetTriangle.Z);
+	OutGeometryCollection.Visible.Fill(true);
+	OutGeometryCollection.BoneMap.Fill(0);
+	OutGeometryCollection.TangentV.Fill(FVector3f::UpVector);
+	OutGeometryCollection.Color.Fill(FLinearColor::White);
 
-					PV::Export::FPVMeshTriangle BufferTriangle;
-					BufferTriangle.Indices = Corners;
-					BufferTriangle.VertexInstanceIndices = Corners;
-					for (int32 UVChannelIndex = 0; UVChannelIndex < NumUVChannels; ++UVChannelIndex)
-					{
-						BufferTriangle.UVIndices[UVChannelIndex] = Corners;
-					}
-					BufferTriangle.MaterialID = MaterialIndex;
+	int32 SectionIndex = 0;
+	for (auto Section : Sections)
+	{
+		TManagedArray<FGeometryCollectionSection>& GeometrySections = OutGeometryCollection.Sections;
 
-					OutBuffer.SetTriangle(TriangleOffset + LocalTriangleIndex, BufferTriangle);
-				}
+		GeometrySections[SectionIndex].MaterialID = Section.MaterialID;
+		GeometrySections[SectionIndex].FirstIndex = Section.FirstIndex;
+		GeometrySections[SectionIndex].NumTriangles = Section.NumTriangles;
+		GeometrySections[SectionIndex].MinVertexIndex = Section.MinVertexIndex;
+		GeometrySections[SectionIndex].MaxVertexIndex = Section.MaxVertexIndex;
 
-				for (int32 LocalVertexIndex = 0; LocalVertexIndex < MeshData.Vertices.Num(); ++LocalVertexIndex)
-				{
-					const FLocalDynamicMeshData::FVertex& Vertex = MeshData.Vertices[LocalVertexIndex];
-					const int32 BufferVertexIndex = VertexOffset + LocalVertexIndex;
+		SectionIndex++;
+	}
 
-					PV::Export::FPVMeshVertexInstance BufferInstance;
-					BufferInstance.ParentVertex = BufferVertexIndex;
-					BufferInstance.Normal = FVector3d(Vertex.Normal);
-					BufferInstance.Tangent = FVector4d(FVector3d(Vertex.Tangent), 1.0);
-
-					OutBuffer.SetVertexPosition(BufferVertexIndex, FVector3d(Vertex.Position));
-					OutBuffer.SetVertexInstance(BufferVertexIndex, BufferInstance);
-
-					UVs[BufferVertexIndex] = FVector2d(Vertex.UV);
-					UVs1[BufferVertexIndex] = FVector2d(Vertex.UV1);
-					UVs2[BufferVertexIndex] = FVector2d(Vertex.UV2);
-
-					OutVertexBranchIds[BufferVertexIndex] = Vertex.BranchIndex;
-					OutVertexBranchPointIds[BufferVertexIndex] = Vertex.BranchPointIndex;
-				}
-			},
-		EParallelForFlags::Unbalanced
-	);
+	OutGeometryCollection.UpdateBoundingBox();
 }
 
 // Synthesize tube geometry for skeleton points grown beyond the imported mesh (BudNumber absent from the
 // bind pose) and append it, anchored at each branch's last imported point so it meets the deformed geometry.
-void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton, const FManagedArrayCollection& InPlantProfileCollection,
-	const FPVMeshBuilderParams& MeshBuilderParams, const FPVMeshBuilderLODParams& InLODParams,
-	const FSharedSkeletonData& InSharedData, const FManagedArrayCollection& InImportedMeshCollection,
-	TArray<FLocalDynamicMeshData>& InOutMeshesData, FGeometryCollection& OutGeometryCollection, TBitArray<>& InOutMeshedPoints)
+void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& SynthSkeleton, const FManagedArrayCollection& InPlantProfileCollection,
+	const FPVMeshBuilderParams& MeshBuilderParams, const FManagedArrayCollection& InImportedMeshCollection, FGeometryCollection& OutGeometryCollection)
 {
 		using namespace PV::MeshSkinning;
 
@@ -619,16 +272,55 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 			return;
 		}
 
+		// Run the same skeleton passes as the normal synthesis path so grown geometry inherits every MeshBuilder
+		// control. Safe only because SynthSkeleton is a throwaway copy - resample here would break the binding.
+		{
+			PV::Facades::FBranchFacade BranchFacade(SynthSkeleton);
+			if (BranchFacade.GetElementCount() == 0)
+			{
+				return;
+			}
+			BranchFacade.RecomputeBranchChildren();
+		}
+		ApplyDaVinciRule(SynthSkeleton, MeshBuilderParams);
+		ApplyBranchGenerationRamps(SynthSkeleton, MeshBuilderParams);
+		ApplyMinRadius(SynthSkeleton, MeshBuilderParams);
+		ApplyBranchGenerationScales(SynthSkeleton, MeshBuilderParams);
+		AddPointsToSkeleton(SynthSkeleton, MeshBuilderParams.MeshDetails.SkeletonResolution);
+		ApplyNoiseToSkeleton(SynthSkeleton, MeshBuilderParams);
 
+		if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(SynthSkeleton))
+		{
+			PV::FPointNjordPixelIndexAttribute::AddAttribute(SynthSkeleton);
+		}
+		PV::AttributesHelper::ComputeNjordPixelIndex(SynthSkeleton);
+		PV::AttributesHelper::ComputeLengthFromRoot(SynthSkeleton);
+		PV::AttributesHelper::ComputePointPlantGradient(SynthSkeleton);
+		PV::AttributesHelper::ComputePointGroundGradient(SynthSkeleton);
+		PV::AttributesHelper::ComputePointScaleGradient(SynthSkeleton);
+		PV::AttributesHelper::ComputePointHullGradient(SynthSkeleton);
+		PV::AttributesHelper::ComputePointMainTrunkGradient(SynthSkeleton);
+		MeshBuilderParams.MaterialDetails.ApplyMaterialSettings(SynthSkeleton);
+
+		// Mesh every branch like the normal path. MeshesData[].MaterialID is the branch's GetBranchUVMaterial
+		// index into MaterialDetails.MaterialSetups, so grown faces must use that atlas material (resolved below).
+		TArray<FLocalDynamicMeshData> MeshesData;
+		GetLocalDynamicMeshData(SynthSkeleton, InPlantProfileCollection, MeshBuilderParams, MeshesData);
+		if (MeshesData.Num() == 0)
+		{
+			return;
+		}
+
+		// Classify per branch in root->tip ORDER, not per point: resample gives inserted points their segment
 		// START bud, so a per-point test misclassifies junction insertions as imported and drops that geometry.
-		const PV::FPointBudNumberAttributeConstView BudNumbers = PV::FPointBudNumberAttribute::FindAttribute(InBaseSkeleton);
+		const PV::FPointBudNumberAttributeConstView BudNumbers = PV::FPointBudNumberAttribute::FindAttribute(SynthSkeleton);
 		if (!BudNumbers)
 		{
 			UE_LOGF(LogProceduralVegetation, Warning,
 				"AppendGrownGeometry: edited skeleton has no BudNumber attribute - no grown geometry will be synthesized.");
 			return;
 		}
-		const PV::Facades::FBranchFacade SynthBranchFacade(InBaseSkeleton);
+		const PV::Facades::FBranchFacade SynthBranchFacade(SynthSkeleton);
 
 		int32 NumGrownBranches = 0;
 
@@ -763,38 +455,6 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 			return Start;
 		};
 
-		const int32 NumBranches = SynthBranchFacade.GetElementCount();
-		TArray<int32> BranchGrownStart;
-		TArray<int32> BranchGrownEnd;
-		BranchGrownStart.Init(INDEX_NONE, NumBranches);
-		BranchGrownEnd.Init(INDEX_NONE, NumBranches);
-		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
-		{
-			BranchGrownStart[BranchIndex] = ComputeGrownStart(SynthBranchFacade.GetPoints(BranchIndex), BranchGrownEnd[BranchIndex]);
-			NumGrownBranches += BranchGrownStart[BranchIndex] != INDEX_NONE ? 1 : 0;
-		}
-
-		if (NumGrownBranches == 0)
-		{
-			UE_CLOGF(NumGrownPoints > 0, LogProceduralVegetation, Warning,
-				"AppendGrownGeometry: %d skeleton point(s) are grown beyond the imported mesh but no branch classified as grown "
-				"(bind pose has %d frame(s), skeleton has %d point(s) / %d branch(es)).",
-				NumGrownPoints, BindFrames.Num(), BudNumbers.Num(), NumBranches);
-			return;
-		}
-
-		TArray<FLocalDynamicMeshData>& MeshesData = InOutMeshesData;
-
-		TBitArray<> DiscardedMeshedPoints;
-		GetLocalDynamicMeshData(InBaseSkeleton, InPlantProfileCollection, MeshBuilderParams, InLODParams, InSharedData,
-			MeshesData, DiscardedMeshedPoints);
-		if (MeshesData.Num() == 0)
-		{
-			return;
-		}
-
-		TBitArray<> GrownMeshedPoints(false, InOutMeshedPoints.Num());
-
 		// Grown faces carry MeshBuilder ATLAS UVs, so they must use the MeshBuilder atlas material: pairing them
 		// with the imported bark material samples the wrong atlas region and shows as a seam. One entry per slot.
 		const auto& MaterialSetups = MeshBuilderParams.MaterialDetails.MaterialSetups;
@@ -850,13 +510,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 		// Provenance per GrownMesh vertex id, kept in lockstep with the overlay-element arrays above (one entry per
 		// AppendVertex). Copied into the collection's MeshPartType attribute at the end of this function.
 		TArray<uint8> GrownVertexPartType;
-		TArray<int32> GrownVertexBranchIds;
-		TArray<int32> GrownVertexBranchPointIds;
 		bool bAnyGrown = false;
-
-		const PV::FVerticesBranchIdsAttributeConstView ImportedBranchIds = PV::FVerticesBranchIdsAttribute::FindAttribute(OutGeometryCollection);
-		const PV::FVerticesBranchPointIdsAttributeConstView ImportedBranchPointIds =
-			PV::FVerticesBranchPointIdsAttribute::FindAttribute(OutGeometryCollection);
 
 		// Group imported verts by DOMINANT bind bud: the group for a branch's boundary bud is its last imported ring,
 		// the open loop to bridge. Read from OutGeometryCollection - post-deform, and the cull pass reindexed it.
@@ -872,7 +526,19 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 				{
 					continue;
 				}
-				const int32 DominantBud = FindDominantBud(WeldBudNumbers[VertexIndex], WeldWeights[VertexIndex]);
+				const TArray<int32>& VertexBudNumbers = WeldBudNumbers[VertexIndex];
+				const TArray<float>& VertexWeights = WeldWeights[VertexIndex];
+				int32 DominantBud = INDEX_NONE;
+				float BestWeight = -1.0f;
+				for (int32 BudIndex = 0; BudIndex < VertexBudNumbers.Num(); ++BudIndex)
+				{
+					const float Weight = VertexWeights.IsValidIndex(BudIndex) ? VertexWeights[BudIndex] : 0.0f;
+					if (Weight > BestWeight)
+					{
+						BestWeight = Weight;
+						DominantBud = VertexBudNumbers[BudIndex];
+					}
+				}
 				if (DominantBud != INDEX_NONE)
 				{
 					BoundaryBudToImportedVerts.FindOrAdd(DominantBud).Add(VertexIndex);
@@ -905,12 +571,13 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 			// Grown region = this branch's points from the boundary ordinal onward, as a point-index set so the triangle
 			// test below is a lookup. Scoped per branch so a fused root shared with a parent is classified on each side.
 			const TArray<int32>& BranchPointList = SynthBranchFacade.GetPoints(BranchIndex);
-			if (!BranchGrownStart.IsValidIndex(BranchIndex) || BranchGrownStart[BranchIndex] == INDEX_NONE)
+			int32 GrownEnd = INDEX_NONE;
+			const int32 GrownStart = ComputeGrownStart(BranchPointList, GrownEnd);
+			if (GrownStart == INDEX_NONE)
 			{
 				continue;
 			}
-			const int32 GrownStart = BranchGrownStart[BranchIndex];
-			const int32 GrownEnd = BranchGrownEnd[BranchIndex];
+			++NumGrownBranches;
 
 			// Start the grown tube EARLIER so it overlays the deformed imported surface and hides the seam. The region
 			// is exactly the last imported segment; BlendStart fades the overlay in, and at 0 gates it off entirely.
@@ -1000,8 +667,6 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 				UV2Elem.Add(UV2->AppendElement(Vertex.UV2));
 				GrownVertexPartType.Add(static_cast<uint8>(
 					BranchBlendPoints.Contains(FMath::RoundToInt(Vertex.PointIndex)) ? EPVMeshPartType::Blend : EPVMeshPartType::Generated));
-				GrownVertexBranchIds.Add(Vertex.BranchIndex);
-				GrownVertexBranchPointIds.Add(Vertex.BranchPointIndex);
 				LocalToVid[LocalVertex] = Vid;
 				return Vid;
 			};
@@ -1042,15 +707,6 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 				UV2->SetTriangle(Tid, UE::Geometry::FIndex3i(UV2Elem[VertexIdA], UV2Elem[VertexIdB], UV2Elem[VertexIdC]));
 				MaterialIDAttr->SetValue(Tid, CollectionMaterial);
 				bAnyGrown = true;
-
-				for (const int32 LocalVertex : { LocalVertexA, LocalVertexB, LocalVertexC })
-				{
-					const int32 GrownPointIndex = FMath::RoundToInt(BranchMeshData.Vertices[LocalVertex].PointIndex);
-					if (GrownMeshedPoints.IsValidIndex(GrownPointIndex))
-					{
-						GrownMeshedPoints[GrownPointIndex] = true;
-					}
-				}
 			}
 
 			// Pull BOTH rings onto a common center and mean radius across the overlap (t: 0 at overlap start -> 1 at the
@@ -1080,7 +736,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					if (!ImportedVerts || ImportedVerts->Num() == 0) { return false; }
 					FVector3f Accumulated = FVector3f::ZeroVector;
 					for (int32 ImportedVertexIndex : *ImportedVerts) { Accumulated += OutGeometryCollection.Vertex[ImportedVertexIndex]; }
-					OutCentroid = Accumulated / static_cast<float>(ImportedVerts->Num());
+					OutCentroid = Accumulated / (float)ImportedVerts->Num();
 					return true;
 				};
 				FVector3f SegmentStartCentroid, SegmentEndCentroid;
@@ -1104,7 +760,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					if (bHaveGrown)
 					{
 						for (int32 Vid : *Ring) { GrownCentroid += FVector3f(GrownMesh.GetVertex(Vid)); }
-						GrownCentroid /= static_cast<float>(Ring->Num());
+						GrownCentroid /= (float)Ring->Num();
 						for (int32 Vid : *Ring) { GrownRadius += (FVector3f(GrownMesh.GetVertex(Vid)) - GrownCentroid).Size(); }
 						GrownRadius /= Ring->Num();
 					}
@@ -1116,14 +772,14 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					if (bHaveImported)
 					{
 						for (int32 ImportedVertexIndex : *ImportedVerts) { ImportedCentroid += OutGeometryCollection.Vertex[ImportedVertexIndex]; }
-						ImportedCentroid /= static_cast<float>(ImportedVerts->Num());
+						ImportedCentroid /= (float)ImportedVerts->Num();
 						for (int32 ImportedVertexIndex : *ImportedVerts) { ImportedRadius += (OutGeometryCollection.Vertex[ImportedVertexIndex] - ImportedCentroid).Size(); }
 						ImportedRadius /= ImportedVerts->Num();
 					}
 
 					// BaseAlpha: 0 at the second-last imported point, 1 at the junction. The slid axis-param
 					// u = (1-BlendAmount) + BlendAmount*BaseAlpha is monotonic in BaseAlpha, so rings never invert.
-					const float BaseAlpha = FMath::Clamp(static_cast<float>(PointOrdinal - EffectiveStart) / static_cast<float>(Span), 0.0f, 1.0f);
+					const float BaseAlpha = FMath::Clamp((float)(PointOrdinal - EffectiveStart) / (float)Span, 0.0f, 1.0f);
 					const float BlendAmount = FMath::Clamp(BlendParams.BlendStart, 0.0f, 1.0f);
 					const float Alpha = FMath::Clamp(BaseAlpha * BlendAmount, 0.0f, 1.0f);
 					const float SlideAmount = (1.0f - BlendAmount) * (1.0f - BaseAlpha);
@@ -1138,7 +794,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					if (bGrownValid && bImportedValid)
 					{
 						Center = FMath::Lerp(ImportedCentroid, GrownCentroid, Alpha);
-						TargetRadius = FMath::Lerp(ImportedRadius, GrownRadius, static_cast<double>(Alpha));
+						TargetRadius = FMath::Lerp(ImportedRadius, GrownRadius, (double)Alpha);
 					}
 					else if (bGrownValid)
 					{
@@ -1159,7 +815,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					{
 						// Keep the grown ring's own center (Pass 2 re-snaps it onto the imported surface anyway) but slide it
 						// toward the junction; only the radius conforms toward TargetRadius.
-						const float Scale = static_cast<float>(TargetRadius / GrownRadius);
+						const float Scale = (float)(TargetRadius / GrownRadius);
 						const FVector3f GrownCenter = GrownCentroid + SlideDelta;
 						for (int32 Vid : *Ring)
 						{
@@ -1169,7 +825,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					}
 					if (bImportedValid)
 					{
-						const float Scale = static_cast<float>(TargetRadius / ImportedRadius);
+						const float Scale = (float)(TargetRadius / ImportedRadius);
 						for (int32 ImportedVertexIndex : *ImportedVerts)
 						{
 							const FVector3f Position = OutGeometryCollection.Vertex[ImportedVertexIndex];
@@ -1216,7 +872,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					// Ring centroid (post-conform) for the small outward bias.
 					FVector3f RingCentroid = FVector3f::ZeroVector;
 					for (int32 Vid : *Ring) { RingCentroid += FVector3f(GrownMesh.GetVertex(Vid)); }
-					RingCentroid /= static_cast<float>(Ring->Num());
+					RingCentroid /= (float)Ring->Num();
 
 					for (int32 Vid : *Ring)
 					{
@@ -1265,10 +921,10 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 				// is irrelevant; fall back to the imported->grown direction, then skip if still degenerate.
 				FVector3f GrownCentroid = FVector3f::ZeroVector;
 				for (int32 Vid : GrownRingVids) { GrownCentroid += FVector3f(GrownMesh.GetVertex(Vid)); }
-				GrownCentroid /= static_cast<float>(GrownRingVids.Num());
+				GrownCentroid /= (float)GrownRingVids.Num();
 				FVector3f ImportedCentroid = FVector3f::ZeroVector;
 				for (int32 ImportedVertexIndex : ImportedLoop) { ImportedCentroid += OutGeometryCollection.Vertex[ImportedVertexIndex]; }
-				ImportedCentroid /= static_cast<float>(ImportedLoop.Num());
+				ImportedCentroid /= (float)ImportedLoop.Num();
 
 				FVector3f Axis = FVector3f::ZeroVector;
 				if (GrownStart + 1 < BranchPointList.Num())
@@ -1286,7 +942,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					}
 					if (NextRingCount > 0)
 					{
-						NextRingCentroid /= static_cast<float>(NextRingCount);
+						NextRingCentroid /= (float)NextRingCount;
 						Axis = NextRingCentroid - GrownCentroid;
 					}
 				}
@@ -1337,10 +993,6 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 							// Seam-bridge collar vertex: duplicates the imported-surface loop to hide the gap, so
 							// it's provenance-tagged Blend regardless of the branch's blend-region classification.
 							GrownVertexPartType.Add(static_cast<uint8>(EPVMeshPartType::Blend));
-							GrownVertexBranchIds.Add(
-								ImportedBranchIds.IsValidIndex(ImportedVertexIndex) ? ImportedBranchIds[ImportedVertexIndex] : INDEX_NONE);
-							GrownVertexBranchPointIds.Add(
-								ImportedBranchPointIds.IsValidIndex(ImportedVertexIndex) ? ImportedBranchPointIds[ImportedVertexIndex] : INDEX_NONE);
 							ImportedLoopVids.Add(Vid);
 						}
 
@@ -1363,8 +1015,8 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 						// and never crosses itself; NumGrownRing + NumImportedRing triangles close the full collar.
 						const int32 NumGrownRing = GrownRing.Num();
 						const int32 NumImportedRing = ImportedRing.Num();
-						const auto GrownAngleAt = [&](int32 Index) { return AngleOf(FVector3f(GrownMesh.GetVertex(GrownRing[Index % NumGrownRing])), GrownCentroid) + 2.0f * PI * static_cast<float>(Index / NumGrownRing); };
-						const auto ImportedAngleAt = [&](int32 Index) { return AngleOf(OutGeometryCollection.Vertex[ImportedRing[Index % NumImportedRing]], ImportedCentroid) + 2.0f * PI * static_cast<float>(Index / NumImportedRing); };
+						const auto GrownAngleAt = [&](int32 Index) { return AngleOf(FVector3f(GrownMesh.GetVertex(GrownRing[Index % NumGrownRing])), GrownCentroid) + 2.0f * PI * (float)(Index / NumGrownRing); };
+						const auto ImportedAngleAt = [&](int32 Index) { return AngleOf(OutGeometryCollection.Vertex[ImportedRing[Index % NumImportedRing]], ImportedCentroid) + 2.0f * PI * (float)(Index / NumImportedRing); };
 						int32 GrownCursor = 0, ImportedCursor = 0;
 						for (int32 Step = 0; Step < NumGrownRing + NumImportedRing; ++Step)
 						{
@@ -1395,7 +1047,7 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 			UE_LOGF(LogProceduralVegetation, Warning,
 				"AppendGrownGeometry: %d skeleton point(s) are grown beyond the imported mesh across %d branch(es), "
 				"but no grown geometry was synthesized (bind pose has %d frame(s), skeleton has %d point(s) / %d branch(es)).",
-				NumGrownPoints, NumGrownBranches, BindFrames.Num(), BudNumbers.Num(), NumBranches);
+				NumGrownPoints, NumGrownBranches, BindFrames.Num(), BudNumbers.Num(), SynthBranchFacade.GetElementCount());
 		}
 		else
 		{
@@ -1427,22 +1079,6 @@ void FPVMeshBuilder::AppendGrownGeometry(FManagedArrayCollection& InBaseSkeleton
 					}
 				}
 			}
-
-			const PV::FVerticesBranchIdsAttributeView GrownBranchIds =
-				PV::FVerticesBranchIdsAttribute::AddAttribute(OutGeometryCollection, INDEX_NONE);
-			const PV::FVerticesBranchPointIdsAttributeView GrownBranchPointIds =
-				PV::FVerticesBranchPointIdsAttribute::AddAttribute(OutGeometryCollection, INDEX_NONE);
-			for (int32 Index = 0; Index < GrownVertexBranchIds.Num(); ++Index)
-			{
-				const int32 CollectionIndex = NumImportedVerts + Index;
-				if (GrownBranchIds.IsValidIndex(CollectionIndex) && GrownBranchPointIds.IsValidIndex(CollectionIndex))
-				{
-					GrownBranchIds[CollectionIndex] = GrownVertexBranchIds[Index];
-					GrownBranchPointIds[CollectionIndex] = GrownVertexBranchPointIds[Index];
-				}
-			}
-
-			InOutMeshedPoints.CombineWithBitwiseOR(GrownMeshedPoints, EBitwiseOperatorFlags::MaintainSize);
 		}
 	}
 
@@ -2400,21 +2036,15 @@ namespace
 }
 
 void FPVMeshBuilder::GenerateDeformedGeometryCollection(
-	FManagedArrayCollection& InBaseSkeleton,
-	const FManagedArrayCollection& InOriginalSkeleton,
+	const FManagedArrayCollection& InSkeletonCollection,
 	const FManagedArrayCollection& InImportedMeshCollection,
 	const FManagedArrayCollection& InPlantProfileCollection,
 	const FPVMeshBuilderParams& MeshBuilderParams,
-	const FPVMeshBuilderLODParams& InLODParams,
-	const FSharedSkeletonData& InSharedData,
-	const FSharedDeformData& InSharedDeformData,
-	TArray<FLocalDynamicMeshData>& InOutMeshesData,
-	FGeometryCollection& OutGeometryCollection,
-	TBitArray<>& OutMeshedPoints)
+	FGeometryCollection& OutGeometryCollection)
 {
-	OutMeshedPoints.Init(false, InBaseSkeleton.NumElements(PV::GroupNames::PointGroup));
-
-	PV::MeshImport::ConvertImportedMeshToMeshData(InImportedMeshCollection, OutGeometryCollection, nullptr);
+	// Retain all imported render data + skin binding, and embed the EDITED skeleton so downstream Mesh consumers
+	// find the Points / Primitives groups. Skips the tube-synthesis passes - resample would break the binding.
+	PV::MeshImport::ConvertImportedMeshToMeshData(InImportedMeshCollection, OutGeometryCollection, &InSkeletonCollection);
 
 	const int32 NumVertices = OutGeometryCollection.Vertex.Num();
 	if (NumVertices == 0)
@@ -2437,7 +2067,7 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 	// shells still interpenetrate as authored, so the only one where "is this opening plugged?" has an answer.
 	const TArray<FVector3f> BindPositions = Positions;
 
-	const bool bDeformed = PV::MeshSkinning::DeformVertices(InImportedMeshCollection, InOriginalSkeleton, Positions, Normals);
+	const bool bDeformed = PV::MeshSkinning::DeformVertices(InImportedMeshCollection, InSkeletonCollection, Positions, Normals);
 	if (bDeformed)
 	{
 		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
@@ -2447,6 +2077,8 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 		}
 	}
 
+	// Copy the per-vertex bind attributes onto OutGeometryCollection BEFORE the cull: RemoveElements reindexes the
+	// survivors, so in the VerticesGroup they stay in lockstep instead of silently drifting against the source.
 	{
 		const PV::FBindBudNumbersAttributeConstView SourceBindBuds = PV::FBindBudNumbersAttribute::FindAttribute(InImportedMeshCollection);
 		const PV::FBindWeightsAttributeConstView SourceBindWeights = PV::FBindWeightsAttribute::FindAttribute(InImportedMeshCollection);
@@ -2462,34 +2094,6 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 					DestBindWeights[VertexIndex] = SourceBindWeights[VertexIndex];
 				}
 			}
-
-			const PV::FVerticesBranchIdsAttributeView BranchIds = PV::FVerticesBranchIdsAttribute::AddAttribute(OutGeometryCollection, INDEX_NONE);
-			const PV::FVerticesBranchPointIdsAttributeView BranchPointIds =
-				PV::FVerticesBranchPointIdsAttribute::AddAttribute(OutGeometryCollection, INDEX_NONE);
-
-			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-			{
-				int32 BranchIndex = INDEX_NONE;
-				int32 BranchPointIndex = INDEX_NONE;
-				if (SourceBindBuds.IsValidIndex(VertexIndex) && SourceBindWeights.IsValidIndex(VertexIndex))
-				{
-					const int32 DominantBud = FindDominantBud(SourceBindBuds[VertexIndex], SourceBindWeights[VertexIndex]);
-					const int32 RefinedPoint = InSharedDeformData.BudToRefinedPoint.IsValidIndex(DominantBud)
-						? InSharedDeformData.BudToRefinedPoint[DominantBud]
-						: INDEX_NONE;
-					if (InSharedDeformData.RefinedPointToBranch.IsValidIndex(RefinedPoint))
-					{
-						BranchIndex = InSharedDeformData.RefinedPointToBranch[RefinedPoint];
-						BranchPointIndex = InSharedDeformData.RefinedPointToBranchPoint[RefinedPoint];
-					}
-				}
-
-				if (BranchIds.IsValidIndex(VertexIndex) && BranchPointIds.IsValidIndex(VertexIndex))
-				{
-					BranchIds[VertexIndex] = BranchIndex;
-					BranchPointIds[VertexIndex] = BranchPointIndex;
-				}
-			}
 		}
 	}
 
@@ -2500,7 +2104,7 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 	{
 		const PV::FBindBudNumbersAttributeConstView BindBudNumbers = PV::FBindBudNumbersAttribute::FindAttribute(InImportedMeshCollection);
 		const PV::FBindWeightsAttributeConstView BindWeights = PV::FBindWeightsAttribute::FindAttribute(InImportedMeshCollection);
-		const PV::FPointBudNumberAttributeConstView CurrentBudNumbers = PV::FPointBudNumberAttribute::FindAttribute(InOriginalSkeleton);
+		const PV::FPointBudNumberAttributeConstView CurrentBudNumbers = PV::FPointBudNumberAttribute::FindAttribute(InSkeletonCollection);
 
 		if (BindBudNumbers && BindWeights && CurrentBudNumbers)
 		{
@@ -2679,7 +2283,7 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 				}
 
 				// TODO: remove along with the other PV HoleFill diagnostics.
-				UE_LOGF(LogProceduralVegetation, Verbose,
+				UE_LOGF(LogProceduralVegetation, Warning,
 					"PV CullAudit: culled verts by how much of their own shell survived - %i on intact shells "
 					"(>=90%% left, %i shell(s) damaged), %i on partial (50-90%%), %i on mostly-gone (10-50%%), "
 					"%i on remnants (<10%%), %i on shells removed entirely | worst intact shell lost %i of %i verts.",
@@ -2994,8 +2598,8 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 					const int32 NumCapTris = AppendHoleCaps(OutGeometryCollection, HoleLoops, LargestCap);
 					CapVertexEnd = OutGeometryCollection.Vertex.Num();
 
-					// TODO: remove along with the pv.Skinning.Diagnostics counters.
-					UE_LOGF(LogProceduralVegetation, Verbose,
+					// TODO: drop to Verbose (or remove) along with the pv.Skinning.Diagnostics counters.
+					UE_LOGF(LogProceduralVegetation, Warning,
 						"PV HoleFill: %i shell(s), restored %i intact shell(s) (-%i verts), unsevered %i vert(s) in "
 						"%i pass(es), finished off %i remnant(s) (+%i verts) | culled %i faces | "
 						"capped %i hole(s) with %i triangle(s), largest rim %i edges (%i cut open, %i unplugged) | "
@@ -3006,7 +2610,7 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 						HoleLoops.Num() - HoleStats.RimsUnplugged, HoleStats.RimsUnplugged,
 						HoleStats.RimsUnclosed, HoleStats.RimsPreExisting);
 
-					UE_LOGF(LogProceduralVegetation, Verbose,
+					UE_LOGF(LogProceduralVegetation, Warning,
 						"PV HoleFill:   largest cap - %i edges, radius %.3f, rim-normal coherence %.3f, apex lift %.3f, "
 						"%i dome ring(s), centroid %ls | %i cap(s) re-aimed against their rim normals, %i wound backwards, "
 						"%i left flat, %i could not orient positionally, %i raised to clear their rim, %i vert(s) reshaded",
@@ -3017,43 +2621,10 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 
 					for (const FPVRimReport& Report : HoleStats.LargestSkipped)
 					{
-						UE_LOGF(LogProceduralVegetation, Verbose,
+						UE_LOGF(LogProceduralVegetation, Warning,
 							"PV HoleFill:   skipped rim - %i edges, %i newly exposed, centroid %ls",
 							Report.NumEdges, Report.NumNewlyExposed, *Report.Centroid.ToString());
 					}
-				}
-			}
-		}
-	}
-
-	{
-		const PV::FBindBudNumbersAttributeConstView RetainedBindBuds = PV::FBindBudNumbersAttribute::FindAttribute(OutGeometryCollection);
-		const PV::FBindWeightsAttributeConstView RetainedBindWeights = PV::FBindWeightsAttribute::FindAttribute(OutGeometryCollection);
-		if (RetainedBindBuds && RetainedBindWeights)
-		{
-			TBitArray<> VertexReferenced(false, OutGeometryCollection.Vertex.Num());
-			for (const FIntVector& Tri : OutGeometryCollection.Indices.GetConstArray())
-			{
-				VertexReferenced[Tri.X] = true;
-				VertexReferenced[Tri.Y] = true;
-				VertexReferenced[Tri.Z] = true;
-			}
-
-			for (int32 VertexIndex = 0; VertexIndex < VertexReferenced.Num(); ++VertexIndex)
-			{
-				if (!VertexReferenced[VertexIndex] || !RetainedBindBuds.IsValidIndex(VertexIndex)
-					|| !RetainedBindWeights.IsValidIndex(VertexIndex))
-				{
-					continue;
-				}
-
-				const int32 DominantBud = FindDominantBud(RetainedBindBuds[VertexIndex], RetainedBindWeights[VertexIndex]);
-				const int32 RefinedPoint = InSharedDeformData.BudToRefinedPoint.IsValidIndex(DominantBud)
-					? InSharedDeformData.BudToRefinedPoint[DominantBud]
-					: INDEX_NONE;
-				if (OutMeshedPoints.IsValidIndex(RefinedPoint))
-				{
-					OutMeshedPoints[RefinedPoint] = true;
 				}
 			}
 		}
@@ -3081,8 +2652,11 @@ void FPVMeshBuilder::GenerateDeformedGeometryCollection(
 		}
 	}
 
-	AppendGrownGeometry(InBaseSkeleton, InPlantProfileCollection, MeshBuilderParams, InLODParams, InSharedData,
-		InImportedMeshCollection, InOutMeshesData, OutGeometryCollection, OutMeshedPoints);
+	// Route grown geometry through the SAME branch synthesizer the normal path uses, so it inherits every
+	// MeshBuilder control. Pass a fresh copy: those passes mutate the skeleton the deform above binds against.
+	FManagedArrayCollection SynthSkeleton;
+	InSkeletonCollection.CopyTo(&SynthSkeleton);
+	AppendGrownGeometry(SynthSkeleton, InPlantProfileCollection, MeshBuilderParams, InImportedMeshCollection, OutGeometryCollection);
 
 	OutGeometryCollection.UpdateBoundingBox();
 }
@@ -3258,6 +2832,19 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 	TArray<FVector3f> Displacements;
 	Displacements.SetNumZeroed(TotalPoints);
 
+	// Pre-compute the set of point indices that are fused attachment points: a point is
+	// fused when it is BranchPoints[0] of a non-trunk branch AND the same index also
+	// appears in the parent branch's BranchPoints array (i.e. both branches share one
+	// physical point, not two coincident-but-distinct points as in the split topology).
+	//
+	// A fused point must be owned exclusively by the parent branch during noise
+	// processing:
+	//   Pass 1 — only the parent writes the displacement; the child skips index 0 to
+	//             avoid overwriting the parent's value with a different-generation noise.
+	//   Pass 3 — only the parent applies the displacement; the child skips index 0 to
+	//             avoid displacing the shared point a second time.
+	// In the split topology BranchPoints[0] of a child is a distinct index, so Pass 2's
+	// nearest-parent sync is sufficient and no special skipping is needed.
 	TSet<int32> FusedAttachmentPoints;
 	FusedAttachmentPoints.Reserve(NumBranches);
 	
@@ -3514,10 +3101,34 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 	}
 }
 
-TBitArray<> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
+void FPVMeshBuilder::GenerateDynamicMesh(FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
+                                         TObjectPtr<UDynamicMesh>& OutMesh)
+{
+	TArray<FLocalDynamicMeshData> MeshesDataCollection;
+	GetLocalDynamicMeshData(Collection, InPlantProfileCollection, MeshBuilderParams, MeshesDataCollection);
+
+	uint32 VertexCount = 0;
+	uint32 TriangleCount = 0;
+	for (auto [Vertices, Triangles , MaterialID] : MeshesDataCollection)
+	{
+		VertexCount += Vertices.Num();
+		TriangleCount += Triangles.Num();
+	}
+
+	OutMesh->InitializeMesh();
+	OutMesh->EditMesh([&](UE::Geometry::FDynamicMesh3& InternalMesh)
+			{
+				FPVMeshGenerator Generator(VertexCount, TriangleCount, &MeshesDataCollection);
+				Generator.Generate();
+				InternalMesh.Copy(&Generator);
+			},
+		EDynamicMeshChangeType::MeshChange);
+}
+
+TSet<int32> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
                                               const PV::Facades::FPlantFacade& PlantFacade, PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute)
 {
-	TBitArray<> HardPoints(false, PointFacade.GetElementCount());
+	TSet<int32> HardPoints;
 	TSet<int32> BranchSourceBudNumbers;
 	BranchSourceBudNumbers.Reserve(BranchFacade.GetElementCount());
 	TSet<int32> BranchSourcePointIndices;
@@ -3571,7 +3182,7 @@ TBitArray<> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& 
 			const float NjordPixelIndex = NjordPixelIndexAttribute[PointIndex];
 
 			bool bIsSeedPoint = PlantFacade.IsTrunkIndex(BranchIndex) && PointIndex == FirstPointIndex;
-			bool bIsBranchJoint = (PV::AttributesHelper::IsOriginalSkeletonPoint(NjordPixelIndex)
+			bool bIsBranchJoint = ((NjordPixelIndex == FMath::FloorToFloat(NjordPixelIndex))
 					&& BranchSourceBudNumbers.Contains(PointBudNumber))
 				|| BranchSourcePointIndices.Contains(PointIndex);
 
@@ -3581,7 +3192,7 @@ TBitArray<> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& 
 				bIsBranchJoint
 			)
 			{
-				HardPoints[PointIndex] = true;
+				HardPoints.Add(PointIndex);
 			}
 		}
 	}
@@ -3593,19 +3204,13 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(PV::FPointHullGradientAttribut
                                                   PV::FPointMainTrunkGradientAttributeConstView MainTrunkGradientAttribute,
                                                   PV::FPointGroundGradientAttributeConstView GroundGradientAttribute,
                                                   PV::FPointScaleGradientAttributeConstView ScaleGradientAttribute,
-                                                  const FPVMeshBuilderLODParams& InLODParams, const TBitArray<>& HardPoints,
+                                                  const FPVMeshBuilderParams& MeshBuilderParams, const TSet<int32>& HardPoints,
                                                   const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
                                                   TArray<float>& OutDeltaModifiers)
 {
 	TSet<int32> PointsToRemove;
 	OutMeshDivisionsGradients.Reserve(HullGradientAttribute.Num());
 	OutDeltaModifiers.Reserve(HullGradientAttribute.Num());
-
-	const FPVMeshBuilderMeshDetailParams& MeshDetails = InLODParams.MeshDetails;
-	const FRichCurve* const HullRetentionCurve = MeshDetails.HullRetentionGradient.GetRichCurveConst();
-	const FRichCurve* const MainTrunkRetentionCurve = MeshDetails.MainTrunkRetentionGradient.GetRichCurveConst();
-	const FRichCurve* const GroundRetentionCurve = MeshDetails.GroundRetentionGradient.GetRichCurveConst();
-	const FRichCurve* const ScaleRetentionCurve = MeshDetails.ScaleRetentionGradient.GetRichCurveConst();
 
 	for (int32 PointIndex = 0; PointIndex < HullGradientAttribute.Num(); ++PointIndex)
 	{
@@ -3614,57 +3219,65 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(PV::FPointHullGradientAttribut
 		const float GroundGradient = GroundGradientAttribute[PointIndex];
 		const float ScaleGradient = ScaleGradientAttribute[PointIndex];
 
-		const float SampledScaleGradient = ScaleRetentionCurve->Eval(1.0f - ScaleGradient);
-		const float SampledHullGradient = HullRetentionCurve->Eval(1.0f - HullGradient);
-		const float SampledMainTrunkGradient = MainTrunkRetentionCurve->Eval(1.0f - MainTrunkGradient);
-		const float SampledGroundGradient = GroundRetentionCurve->Eval(1.0f - GroundGradient);
-
 		// Compute scale removal gradient
-		const float PointHullGradient = SampledHullGradient * MeshDetails.HullRetention;
-		const float PointMainTrunkGradient = SampledMainTrunkGradient * MeshDetails.MainTrunkRetention;
-		const float PointGroundGradient = SampledGroundGradient * MeshDetails.GroundRetention;
+		const float PointHullGradient =
+			MeshBuilderParams.MeshDetails.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient) * MeshBuilderParams.MeshDetails.HullRetention;
+
+		const float PointMainTrunkGradient =
+			MeshBuilderParams.MeshDetails.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient) * MeshBuilderParams.MeshDetails.MainTrunkRetention;
+
+		const float PointGroundGradient =
+			MeshBuilderParams.MeshDetails.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient) * MeshBuilderParams.MeshDetails.GroundRetention;
 
 		const float ScaleRemovalGradient =
 			(ScaleGradient + PointHullGradient + PointMainTrunkGradient + PointGroundGradient) * MaxPointScale / 100.0f;
 
 		// Compute mesh divisions gradient
+		const float DivisionsScaleGradient = MeshBuilderParams.MeshDetails.ScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
+		const float DivisionsHullGradient = MeshBuilderParams.MeshDetails.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
+		const float DivisionsMainTrunkGradient = MeshBuilderParams.MeshDetails.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
+		const float DivisionsGroundGradient = MeshBuilderParams.MeshDetails.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
+
 		const float InterpolatedHullGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
-			FVector2f(SampledHullGradient, 1.0f),
-			1.0f - MeshDetails.HullRetention);
+			FVector2f(DivisionsHullGradient, 1.0f),
+			1.0f - MeshBuilderParams.MeshDetails.HullRetention);
 		const float InterpolatedMainTrunkGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
-			FVector2f(SampledMainTrunkGradient, 1.0f),
-			1.0f - MeshDetails.MainTrunkRetention);
+			FVector2f(DivisionsMainTrunkGradient, 1.0f),
+			1.0f - MeshBuilderParams.MeshDetails.MainTrunkRetention);
 		const float InterpolatedGroundGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
-			FVector2f(SampledGroundGradient, 1.0f),
-			1.0f - MeshDetails.GroundRetention);
+			FVector2f(DivisionsGroundGradient, 1.0f),
+			1.0f - MeshBuilderParams.MeshDetails.GroundRetention);
 
-		const float MeshDivisionsGradient = SampledScaleGradient * InterpolatedHullGradient * InterpolatedMainTrunkGradient *
+		const float MeshDivisionsGradient = DivisionsScaleGradient * InterpolatedHullGradient * InterpolatedMainTrunkGradient *
 			InterpolatedGroundGradient;
 		OutMeshDivisionsGradients.Add(MeshDivisionsGradient);
 
 		// Compute delta modifier gradient
-		const float DeltaModifierGradient =
-			(SampledScaleGradient * MeshDetails.ScaleRetention) +
-			(SampledHullGradient * MeshDetails.HullRetention) +
-			(SampledMainTrunkGradient * MeshDetails.MainTrunkRetention) +
-			(SampledGroundGradient * MeshDetails.GroundRetention);
+		const float SegmentScaleGradient = MeshBuilderParams.MeshDetails.ScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
+		const float SegmentHullGradient = MeshBuilderParams.MeshDetails.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
+		const float SegmentMainTrunkGradient = MeshBuilderParams.MeshDetails.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
+		const float SegmentGroundGradient = MeshBuilderParams.MeshDetails.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
 
-		const bool bIsHardPoint = HardPoints[PointIndex];
+		const float DeltaModifierGradient =
+			(SegmentScaleGradient * MeshBuilderParams.MeshDetails.ScaleRetention) +
+			(SegmentHullGradient * MeshBuilderParams.MeshDetails.HullRetention) +
+			(SegmentMainTrunkGradient * MeshBuilderParams.MeshDetails.MainTrunkRetention) +
+			(SegmentGroundGradient * MeshBuilderParams.MeshDetails.GroundRetention);
 
 		// Should the point be removed per scale gradient
-		if (!bIsHardPoint && MeshDetails.PointRemoval > 0.0f && ScaleRemovalGradient < MeshDetails.PointRemoval)
+		if (!HardPoints.Contains(PointIndex) && MeshBuilderParams.MeshDetails.PointRemoval > 0.0f && ScaleRemovalGradient < MeshBuilderParams.MeshDetails.PointRemoval)
 		{
 			PointsToRemove.Add(PointIndex);
 		}
 
 		// Compute delta modifier
 		float DeltaModifier = 1.0f;
-		if (!bIsHardPoint)
+		if (!HardPoints.Contains(PointIndex))
 		{
-			DeltaModifier = MeshDetails.SegmentRetentionImpact * DeltaModifierGradient;
+			DeltaModifier = MeshBuilderParams.MeshDetails.SegmentRetentionImpact * DeltaModifierGradient;
 		}
 		OutDeltaModifiers.Add(DeltaModifier);
 	}
@@ -3673,7 +3286,7 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(PV::FPointHullGradientAttribut
 }
 
 float FPVMeshBuilder::GetMaxDeltaBetweenHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
-                                                   const TBitArray<>& HardPoints)
+                                                   const TSet<int32>& HardPoints)
 {
 	float MaxDeltaBetweenHardPoints = 0.0f;
 
@@ -3691,7 +3304,7 @@ float FPVMeshBuilder::GetMaxDeltaBetweenHardPoints(const PV::Facades::FBranchFac
 
 		for (int32 Idx = 1; Idx < BranchPoints.Num() - 1; ++Idx)
 		{
-			if (HardPoints[BranchPoints[Idx]])
+			if (HardPoints.Contains(BranchPoints[Idx]))
 			{
 				IndicesOfHardPointsForBranch.Add(Idx);
 			}
@@ -3724,16 +3337,14 @@ float FPVMeshBuilder::GetMaxDeltaBetweenHardPoints(const PV::Facades::FBranchFac
 }
 
 void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade& BranchFacade,
-                                               const PV::Facades::FPointFacade& PointFacade, const FPVMeshBuilderLODParams& InLODParams,
-                                               const FSharedSkeletonData& InSharedData, const TArray<float>& DeltaModifiers,
+                                               const PV::Facades::FPointFacade& PointFacade, const FPVMeshBuilderParams& MeshBuilderParams,
+                                               const float MaxPointScale, const TSet<int32>& HardPoints, const TArray<float>& DeltaModifiers,
                                                TSet<int32>& InOutPointsToRemove)
 {
-	const TBitArray<>& HardPoints = InSharedData.HardPoints;
-	const float MaxDeltaBetweenHardPoints = InSharedData.MaxDeltaBetweenHardPoints;
-
-	const int32 Iterations = InLODParams.MeshDetails.Accuracy;
+	const int32 Iterations = MeshBuilderParams.MeshDetails.Accuracy;
 	// Epsilon is the maximum allowed curvature error
-	const float Epsilon = FMath::Pow(InLODParams.MeshDetails.SegmentReduction, 2) / static_cast<float>(Iterations);
+	const float Epsilon = FMath::Pow(MeshBuilderParams.MeshDetails.SegmentReduction, 2) / static_cast<float>(Iterations);
+	const float MaxDeltaBetweenHardPoints = GetMaxDeltaBetweenHardPoints(BranchFacade, PointFacade, HardPoints);
 
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
 	{
@@ -3762,7 +3373,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 					FVector2f(0.0f, 1.0f),
 					Delta);
 
-				if (NormalizedDelta + DeltaModifier < IterationEpsilon && !HardPoints[Pt1Index])
+				if (NormalizedDelta + DeltaModifier < IterationEpsilon && !HardPoints.Contains(Pt1Index))
 				{
 					InOutPointsToRemove.Add(Pt1Index);
 					BranchPoints.Remove(Pt1Index);
@@ -3775,7 +3386,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 		BranchPoints = BranchFacade.GetPoints(BranchIndex);
 		if (BranchPoints.Num() == 0)
 		{
-			continue;
+			return;
 		}
 
 		FVector3f PreviousPointPosition = PointFacade.GetPosition(BranchPoints[0]);
@@ -3796,7 +3407,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 				TravelDistance = 0.0f;
 			}
 
-			if (TravelDistance > InLODParams.MeshDetails.LongestSegmentLength)
+			if (TravelDistance > MeshBuilderParams.MeshDetails.LongestSegmentLength)
 			{
 				InOutPointsToRemove.Remove(CurrentPointIndex);
 				TravelDistance = 0.0f;
@@ -3819,7 +3430,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 			FVector3f CurrentPointPosition = PointFacade.GetPosition(CurrentPointIndex);
 			const float Distance = FVector3f::Distance(PreviousPointPosition, CurrentPointPosition) / 100.0f;
 
-			if (Distance < InLODParams.MeshDetails.ShortestSegmentLength && !HardPoints[CurrentPointIndex])
+			if (Distance < MeshBuilderParams.MeshDetails.ShortestSegmentLength && !HardPoints.Contains(CurrentPointIndex))
 			{
 				InOutPointsToRemove.Add(CurrentPointIndex);
 			}
@@ -3832,7 +3443,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 }
 
 TArray<int32> FPVMeshBuilder::ComputeMeshDivisions(const PV::Facades::FBranchFacade& BranchFacade,
-                                                   const FPVMeshBuilderLODParams& InLODParams, const TArray<float>& MeshDivisionsGradients,
+                                                   const FPVMeshBuilderParams& MeshBuilderParams, const TArray<float>& MeshDivisionsGradients,
                                                    const int32 PointCount)
 {
 	TArray<int32> TargetMeshDivisions;
@@ -3842,8 +3453,8 @@ TArray<int32> FPVMeshBuilder::ComputeMeshDivisions(const PV::Facades::FBranchFac
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
 	{
 		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-		const float MinDivisions = static_cast<float>(InLODParams.MeshDetails.MinDivisions);
-		const float MaxDivisions = static_cast<float>(InLODParams.MeshDetails.MaxDivisions);
+		const float MinDivisions = static_cast<float>(MeshBuilderParams.MeshDetails.MinDivisions);
+		const float MaxDivisions = static_cast<float>(MeshBuilderParams.MeshDetails.MaxDivisions);
 		const FVector2f NormalRange(0.0f, 1.0f);
 		const FVector2f DivisionsRange(MinDivisions, MaxDivisions);
 
@@ -3930,6 +3541,43 @@ float FPVMeshBuilder::GetProfileMultiplier(const TArray<float>& InProfilePoints,
 	return ProfileMultiplier;
 }
 
+TMap<int32, TArray<int32>> FPVMeshBuilder::GetPointsIndicesToFoliageIndicesMap(const FManagedArrayCollection& Collection)
+{
+	TMap<int32, TArray<int32>> Map;
+	const PV::Facades::FPointFacade PointFacade(Collection);
+	const PV::Facades::FBranchFacade BranchFacade(Collection);
+	const PV::Facades::FFoliageFacade FoliageFacade(Collection);
+
+	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+	{
+		const TArray<int32>& FoliageEntryIds = FoliageFacade.GetFoliageEntryIdsForBranch(BranchIndex);
+		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+
+		if (BranchPoints.Num() == 0)
+		{
+			continue;
+		}
+
+		for (int32 FoliageEntryId : FoliageEntryIds)
+		{
+			// Find the closest point for current entry's pivot position
+			const FVector3f PivotPosition = FoliageFacade.GetPivotPoint(FoliageEntryId);
+			const int32* Closest = Algo::MinElement(BranchPoints, [PivotPosition, PointFacade](const int32& PointIndexA, const int32& PointIndexB)
+				{
+					return FVector3f::Dist(PointFacade.GetPosition(PointIndexA), PivotPosition) <
+						FVector3f::Dist(PointFacade.GetPosition(PointIndexB), PivotPosition);
+				});
+			int32 ClosestPointIndex = Closest
+				? *Closest
+				: BranchPoints[0];
+
+			Map.FindOrAdd(ClosestPointIndex).Add(FoliageEntryId);
+		}
+	}
+
+	return Map;
+}
+
 FMeshPointUVData FPVMeshBuilder::ComputePointUVData(const int32 PointIndex, const int32 BranchPointIndex, const bool bPrimitiveIsTrunk,
                                                const TArray<int32>& PrimitivePoints, const PV::Facades::FPointFacade& PointFacade,
                                                const TManagedArray<FVector3f>& PointPositions, const float PointScale)
@@ -3974,7 +3622,6 @@ FMeshPointUVData FPVMeshBuilder::ComputePointUVData(const int32 PointIndex, cons
 void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32 GenerationNumber, const int32 BranchIndex, const TArray<int32>& PrimitivePoints,
                                             const TArray<int32>& BranchLocalPointIndices,
                                             const FDisplacementData& DisplacementData, const FPVMeshBuilderParams& MeshBuilderParams,
-                                            const FPVMeshBuilderLODParams& InLODParams, const float MaxPointScale,
                                             const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection,
                                             FLocalDynamicMeshData& OutLocalMeshData)
 {
@@ -3984,6 +3631,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	}
 	
 	const PV::Facades::FPointFacade PointFacade(Collection);
+	const PV::Facades::FBudVectorsFacade BudVectorFacade(Collection);
 	const PV::Facades::FPlantProfileFacade PlantProfileFacade(InPlantProfileCollection);
 
 	bool bShouldApplyProfile =
@@ -4000,6 +3648,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
 	const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
 
+	const float MaxPointScale = *Algo::MaxElement(PointScaleAttribute);
 	const float MaxScaleRatio = 1.0f / (MaxPointScale * UE_TWO_PI);
 	int32 PolyGroupIndex = 0;
 	TArray<int32> CurrentIndices;
@@ -4244,7 +3893,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	
 	// Add End-cap
 	const int32 NumOfLastRingVertices = PreviousIndices.Num();
-	if (NumOfLastRingVertices >= 3 && InLODParams.MeshDetails.AddEndCaps)
+	if (NumOfLastRingVertices >= 3 && MeshBuilderParams.MeshDetails.AddEndCaps)
 	{
 		const int32 LastBranchPointIndex = BranchLocalPointIndices.Last();
 		const int32 LastPointIndex = PrimitivePoints.Last();
@@ -4388,7 +4037,80 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	}
 }
 
-static bool IsDisplacementTextureValid(const TObjectPtr<UTexture2D>& Texture)
+void FPVMeshBuilder::UpdateFoliagePivotPoints(const TSet<int32>& PointsToRemove, FManagedArrayCollection& OutCollection)
+{
+	const PV::Facades::FBranchFacade BranchFacade(OutCollection);
+	const PV::Facades::FPointFacade PointFacade(OutCollection);
+	PV::Facades::FFoliageFacade FoliageFacade(OutCollection);
+
+	TMap<int32, TArray<int32>> PointsIndicesToFoliageIndicesMap = GetPointsIndicesToFoliageIndicesMap(OutCollection);
+
+	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+	{
+		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+
+		if (BranchPoints.Num() == 0)
+		{
+			continue;
+		}
+
+		TArray<int32> SortedPointIndices = BranchPoints;
+		SortedPointIndices.Sort([PointFacade](const int32& A, const int32& B)
+			{
+				return PointFacade.GetLengthFromRoot(A) < PointFacade.GetLengthFromRoot(B);
+			});
+
+		for (int32 i = 0; i < SortedPointIndices.Num(); ++i)
+		{
+			const int32 CurrentPointIndex = SortedPointIndices[i];
+			if (PointsToRemove.Contains(CurrentPointIndex) &&
+				i > 0 &&
+				i < SortedPointIndices.Num() - 1 &&
+				PointsIndicesToFoliageIndicesMap.Contains(CurrentPointIndex))
+			{
+				int32 j = i - 1;
+				while (j > 0 && PointsToRemove.Contains(SortedPointIndices[j]))
+				{
+					j--;
+				}
+				const int32 PreviousPointIndex = SortedPointIndices[j];
+
+				int32 k = i + 1;
+				while (k < (SortedPointIndices.Num() - 1) && PointsToRemove.Contains(SortedPointIndices[k]))
+				{
+					k++;
+				}
+				const int32 NextPointIndex = SortedPointIndices[k];
+
+				const float PreviousPointLengthFromRoot = PointFacade.GetLengthFromRoot(PreviousPointIndex);
+				const float CurrentPointLengthFromRoot = PointFacade.GetLengthFromRoot(CurrentPointIndex);
+				const float NextPointLengthFromRoot = PointFacade.GetLengthFromRoot(NextPointIndex);
+				const float BlendValue = FMath::GetMappedRangeValueClamped(
+					FVector2f(PreviousPointLengthFromRoot, NextPointLengthFromRoot),
+					FVector2f(0.0f, 1.0f),
+					CurrentPointLengthFromRoot
+				);
+
+				const FVector3f& CurrentPointPosition = PointFacade.GetPosition(CurrentPointIndex);
+				const FVector3f& PreviousPointPosition = PointFacade.GetPosition(PreviousPointIndex);
+				const FVector3f& NextPointPosition = PointFacade.GetPosition(NextPointIndex);
+
+				const FVector3f InterpolatedPointPosition = FMath::Lerp(PreviousPointPosition, NextPointPosition, BlendValue);
+
+				for (const int32 FoliageIndex : PointsIndicesToFoliageIndicesMap[CurrentPointIndex])
+				{
+					const FVector3f& FoliagePosition = FoliageFacade.GetPivotPoint(FoliageIndex);
+					const FVector3f OffsetVector = FoliagePosition - CurrentPointPosition;
+					const FVector3f UpdatedFoliagePosition = InterpolatedPointPosition + OffsetVector;
+
+					FoliageFacade.SetPivotPoint(FoliageIndex, UpdatedFoliagePosition);
+				}
+			}
+		}
+	}
+}
+
+bool IsDisplacementTextureValid(const TObjectPtr<UTexture2D>& Texture)
 {
 #if WITH_EDITOR
 	return Texture && Texture->Source.IsValid();
@@ -4398,11 +4120,8 @@ static bool IsDisplacementTextureValid(const TObjectPtr<UTexture2D>& Texture)
 }
 
 void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
-                                             const FPVMeshBuilderLODParams& InLODParams, const FSharedSkeletonData& InSharedData,
-                                             TArray<FLocalDynamicMeshData>& MeshesData, TBitArray<>& OutMeshedPoints)
+                                             TArray<FLocalDynamicMeshData>& MeshesData)
 {
-	OutMeshedPoints.Empty();
-
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	const PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FPlantFacade PlantFacade(Collection);
@@ -4410,50 +4129,68 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 	if (!BranchFacade.IsValid() || !PointFacade.IsValid() || !PlantFacade.IsValid())
 	{
 		UE_LOGF(LogProceduralVegetation, Warning, "Fail to evaluate, InCollection dose not match the schema.");
-		MeshesData.Reset();
 		return;
 	}
 
-	PV::FPointGroundGradientAttributeConstView GroundGradientAttribute = PV::FPointGroundGradientAttribute::FindAttribute(Collection);
-	PV::FPointScaleGradientAttributeConstView PointScaleGradientAttribute = PV::FPointScaleGradientAttribute::FindAttribute(Collection);
-	PV::FPointHullGradientAttributeConstView HullGradientAttribute = PV::FPointHullGradientAttribute::FindAttribute(Collection);
-	PV::FPointMainTrunkGradientAttributeConstView MainTrunkGradientAttribute = PV::FPointMainTrunkGradientAttribute::FindAttribute(Collection);
+	PV::FPointPositionAttributeConstView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(Collection);
+	PV::FPointScaleAttributeConstView PointScaleAttribute = PV::FPointScaleAttribute::FindAttribute(Collection);
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute = PV::FBranchPointsAttribute::FindAttribute(Collection);
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
+	PV::FBranchPlantNumberAttributeConstView BranchPlantNumberAttribute = PV::FBranchPlantNumberAttribute::FindAttribute(Collection);
+	PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::FindAttribute(Collection);
+	PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(Collection);
 
 	if (!PV::ValidateAttributeCollection(
-		GroundGradientAttribute,
-		PointScaleGradientAttribute,
-		HullGradientAttribute,
-		MainTrunkGradientAttribute
+		PointPositionAttribute,
+		PointScaleAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchPlantNumberAttribute,
+		BudDevelopmentAttribute,
+		NjordPixelIndexAttribute
 	))
 	{
-		UE_LOGF(LogProceduralVegetation, Warning, "Fail to evaluate, the shared skeleton carries no reduction gradients.");
-		MeshesData.Reset();
 		return;
 	}
+
+	PV::FPointGroundGradientAttributeView GroundGradientAttribute = PV::FPointGroundGradientAttribute::AddAttribute(Collection);
+	PV::FPointScaleGradientAttributeView PointScaleGradientAttribute = PV::FPointScaleGradientAttribute::AddAttribute(Collection);
+	PV::FPointHullGradientAttributeView HullGradientAttribute = PV::FPointHullGradientAttribute::AddAttribute(Collection);
+	PV::FPointMainTrunkGradientAttributeView MainTrunkGradientAttribute = PV::FPointMainTrunkGradientAttribute::AddAttribute(Collection);
+
+	PV::AttributesHelper::ComputePointGroundGradient({ GroundGradientAttribute, PointPositionAttribute });
+	PV::AttributesHelper::ComputePointScaleGradient({ PointScaleGradientAttribute, PointScaleAttribute });
+	PV::AttributesHelper::ComputePointHullGradient({ HullGradientAttribute, PointPositionAttribute, BranchPointsAttribute, BranchParentNumberAttribute });
+	PV::AttributesHelper::ComputePointMainTrunkGradient({ MainTrunkGradientAttribute, PointPositionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchPlantNumberAttribute, BudDevelopmentAttribute });
+
+	const float MaxPointScale = *Algo::MaxElement(PointScaleAttribute);
+
+	const TSet<int32> HardPoints = CollectHardPoints(BranchFacade, PointFacade, PlantFacade, NjordPixelIndexAttribute);
 
 	TArray<float> MeshDivisionsGradientsForPoints;
 	TArray<float> DeltaModifiersForPoints;
 	TSet<int32> PointsToRemove = ComputePointGradients(
-		HullGradientAttribute,
-		MainTrunkGradientAttribute,
-		GroundGradientAttribute,
-		PointScaleGradientAttribute,
-		InLODParams,
-		InSharedData.HardPoints,
-		InSharedData.MaxPointScale,
+		HullGradientAttribute, 
+		MainTrunkGradientAttribute, 
+		GroundGradientAttribute, 
+		PointScaleGradientAttribute, 
+		MeshBuilderParams, 
+		HardPoints, 
+		MaxPointScale, 
 		MeshDivisionsGradientsForPoints,
 		DeltaModifiersForPoints
 	);
 
-	PerformPathSimplification(BranchFacade, PointFacade, InLODParams, InSharedData, DeltaModifiersForPoints, PointsToRemove);
+	PerformPathSimplification(BranchFacade, PointFacade, MeshBuilderParams, MaxPointScale, HardPoints, DeltaModifiersForPoints, PointsToRemove);
 
-	OutMeshedPoints.Init(true, PointFacade.GetElementCount());
-	for (const int32 PointIndex : PointsToRemove)
+	// Point removal may update curvate of the branch.
+	// Foliage instance pivot/attachment points need to be updated to compensate for that.
+	if (PointsToRemove.Num() > 0)
 	{
-		OutMeshedPoints[PointIndex] = false;
+		UpdateFoliagePivotPoints(PointsToRemove, Collection);
 	}
 
-	const TArray<int32> TargetMeshDivisions = ComputeMeshDivisions(BranchFacade, InLODParams, MeshDivisionsGradientsForPoints,
+	const TArray<int32> TargetMeshDivisions = ComputeMeshDivisions(BranchFacade, MeshBuilderParams, MeshDivisionsGradientsForPoints,
 		PointFacade.GetElementCount());
 
 	MeshesData.SetNum(BranchFacade.GetElementCount());
@@ -4478,12 +4215,9 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 
 	const FDisplacementData DisplacementData(MeshBuilderParams.DisplacementValues, DisplacementWidth, DisplacementHeight);
 
-	ParallelForTemplate(
-		TEXT("FPVMeshBuilder::GetLocalDynamicMeshData"),
+	ParallelFor(
 		BranchFacade.GetElementCount(),
-		MinParallelBranchBatchSize,
-		[&BranchFacade, &PlantFacade, &Collection, &InPlantProfileCollection, &MeshBuilderParams, &InLODParams, &OutMeshedPoints,
-			&TargetMeshDivisions, &DisplacementData, &MeshesData, MaxPointScale = InSharedData.MaxPointScale](const int32 PrimitiveIndex)
+		[&](const int32 PrimitiveIndex)
 			{
 				// Track where each surviving point sat in the branch's original list, so that meshing can emit an
 				// index that still resolves against the collection once the removed points are gone.
@@ -4495,7 +4229,7 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 				for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
 				{
 					const int32 PointIndex = BranchPoints[BranchPointIndex];
-					if (OutMeshedPoints[PointIndex])
+					if (!PointsToRemove.Contains(PointIndex))
 					{
 						PrimitivePoints.Add(PointIndex);
 						BranchLocalPointIndices.Add(BranchPointIndex);
@@ -4505,34 +4239,11 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 				const bool PrimitiveIsTrunk = PlantFacade.IsTrunkIndex(PrimitiveIndex);
 				const int32 GenerationNumber = PV::Facades::FTreeFacade::GetBranchGenerationNumber(Collection, PrimitiveIndex);
 
-				FLocalDynamicMeshData& BranchMeshData = MeshesData[PrimitiveIndex];
-				BranchMeshData.Vertices.Reset();
-				BranchMeshData.Triangles.Reset();
-				BranchMeshData.MaterialID = BranchFacade.GetBranchUVMaterial(PrimitiveIndex);
+				MeshesData[PrimitiveIndex].MaterialID = BranchFacade.GetBranchUVMaterial(PrimitiveIndex);
 
 				GenerateBranchMeshData(PrimitiveIsTrunk, GenerationNumber, PrimitiveIndex, PrimitivePoints, BranchLocalPointIndices, DisplacementData,
-					MeshBuilderParams, InLODParams, MaxPointScale, TargetMeshDivisions, Collection, InPlantProfileCollection, BranchMeshData);
-			},
-		EParallelForFlags::Unbalanced
-	);
-
-	TBitArray<> PointsWithGeometry(false, OutMeshedPoints.Num());
-	for (int32 BranchIndex = 0; BranchIndex < MeshesData.Num(); ++BranchIndex)
-	{
-		if (MeshesData[BranchIndex].Vertices.IsEmpty())
-		{
-			continue;
-		}
-
-		for (const int32 PointIndex : BranchFacade.GetPoints(BranchIndex))
-		{
-			if (PointsWithGeometry.IsValidIndex(PointIndex))
-			{
-				PointsWithGeometry[PointIndex] = true;
-			}
-		}
-	}
-	OutMeshedPoints.CombineWithBitwiseAND(PointsWithGeometry, EBitwiseOperatorFlags::MaintainSize);
+					MeshBuilderParams, TargetMeshDivisions, Collection, InPlantProfileCollection, MeshesData[PrimitiveIndex]);
+			});
 }
 
 bool FPVMeshBuilder::ExtractDisplacementData(const TObjectPtr<UTexture2D>& Texture, TArray<float>& OutValues, FString& OutError)

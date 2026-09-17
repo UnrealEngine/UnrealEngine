@@ -47,9 +47,9 @@ protected:
 	virtual bool SupportsFullDataCrc() const override { return true; }
 	// ~End UPCGData interface
 
-	// ~Begin UPVData interface
-	virtual UPVData* CloneWithCollection(FPCGContext* Context, FManagedArrayCollection&& InCollection) const override;
-	// ~End UPVData interface
+	// ~Begin UPCGSpatialData interface
+	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	// ~End UPCGSpatialData interface
 	
 	UPROPERTY()
 	TArray<TObjectPtr<UPVData>> GrowthDataElements;

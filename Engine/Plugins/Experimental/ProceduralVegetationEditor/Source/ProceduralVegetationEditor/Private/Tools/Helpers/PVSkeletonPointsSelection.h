@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -40,11 +40,7 @@ struct FSkeletonPointsSelection
 		}
 	};
 	
-	/**
-	 * @param InCollection The skeleton every selection index refers to. Must be valid, and is held shared because
-	 *                     the selection outlives the graph run that produced it.
-	 */
-	explicit FSkeletonPointsSelection(const TSharedPtr<const FManagedArrayCollection>& InCollection);
+	explicit FSkeletonPointsSelection(const FManagedArrayCollection* const InCollection);
 
 	void SelectPoint(int32 InBranchIndex, int32 InBranchPointIndex);
 
@@ -96,7 +92,7 @@ private:
 		EPointSelectionSmoothnessMethod SmoothnessMethod = EPointSelectionSmoothnessMethod::Linear
 	) const;
 
-	const TSharedPtr<const FManagedArrayCollection> Collection;
+	const FManagedArrayCollection* const Collection = nullptr;
 
 	FSelectedPoint PrimarySelectedPoint;
 	TArray<FSelectedPoint> SelectedPoints;
