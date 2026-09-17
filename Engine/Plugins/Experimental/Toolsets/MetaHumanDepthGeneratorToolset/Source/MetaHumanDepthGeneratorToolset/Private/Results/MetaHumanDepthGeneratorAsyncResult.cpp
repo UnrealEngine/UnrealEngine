@@ -26,3 +26,13 @@ void UMetaHumanGenerateDepthAsyncResult::Finish()
 		RemoveFromRoot();
 	}
 }
+
+void UMetaHumanGenerateDepthAsyncResult::RequestCancel()
+{
+	bCanceled = true;
+}
+
+bool UMetaHumanGenerateDepthAsyncResult::IsCancelRequested() const
+{
+	return bCanceled;
+}

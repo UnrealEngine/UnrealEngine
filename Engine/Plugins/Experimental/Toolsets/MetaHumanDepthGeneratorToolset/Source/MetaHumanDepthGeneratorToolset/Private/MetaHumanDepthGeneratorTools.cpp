@@ -110,16 +110,16 @@ static FString MakeFailure(const DepthGeneration::FDepthGenerationError& InError
 		break;
 
 	case DepthGeneration::EDepthGenerationErrorCode::Canceled:
+		Label = TEXT("Canceled");
+		Recovery = TEXT("Depth generation was canceled by the user before it finished and any incomplete depth frame output was cleaned up. Tell the user it was canceled. Do not retry or re-invoke this tool unless the user explicitly asks to run it again.");
+		break;
 	case DepthGeneration::EDepthGenerationErrorCode::PipelineFailed:
 	default:
-		// The service never reports Canceled from GenerateDepth - an aborted pipeline is already folded
-		// into PipelineFailed with a message naming the abort - so both map to the same documented label
-		// rather than inventing one the contract does not describe.
 		break;
 	}
 
 	const FString Detail = Recovery
-		? FString::Printf(TEXT("%s %s"), *InError.Message, Recovery)
+		? FString::Printf(TEXT("%s: %s"), *InError.Message, Recovery)
 		: InError.Message;
 
 	return MakeFailure(Label, Detail);
@@ -375,11 +375,17 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGeneratorTools::GenerateFoota
 
 	Result->Start();
 
+	FMetaHumanDepthGeneratorNotifier::FButtonInfo ButtonInfo = 
+	{
+		.Text = LOCTEXT("DepthGeneratingCancel", "Cancel Process"), 
+		.Delegate = FSimpleDelegate::CreateUObject(Result, &UMetaHumanGenerateDepthAsyncResult::RequestCancel)
+	};
+
 	// Only opened once the validation gate has passed. The rejections above resolve instantly, and a toast
 	// that appears and disappears in the same frame is noise rather than feedback; they are reported to the
 	// user through the tool call's own error instead.
 	TSharedRef<FMetaHumanDepthGeneratorNotifier> Notifier = FMetaHumanDepthGeneratorNotifier::Attach(
-		FText::Format(LOCTEXT("DepthGeneratingFmt", "Generating depth for {0}"), FText::FromString(CaptureName)));
+		FText::Format(LOCTEXT("DepthGeneratingFmt", "Generating depth for {0}"), FText::FromString(CaptureName)), MoveTemp(ButtonInfo));
 
 	// Keep the capture and its calibration alive across the async gap; the tool holds the only guaranteed
 	// reference for the duration of the call. These are released when the worker lambda is destroyed, so
@@ -416,11 +422,10 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGeneratorTools::GenerateFoota
 			};
 
 			// Wired so the pipeline stops promptly if a cancellation token is ever installed on the
-			// result; polling it is harmless while none is, because IsCanceled() reads false when no
-			// token has been installed. An aborted pipeline surfaces as [PipelineFailed] naming the abort.
+			// result; polling it is harmless. An aborted pipeline surfaces as [Canceled] naming the abort.
 			Callbacks.ShouldCancel = [Result]()
 			{
-				return Result->IsCanceled();
+				return Result->IsCanceled() || Result->IsCancelRequested();
 			};
 
 			// Safe off the game thread: the service marshals asset creation to the game thread itself.

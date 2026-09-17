@@ -57,7 +57,7 @@ public:
 	 * @return The RMS reprojection error and the created UCameraCalibration asset's object path on
 	 *         success; otherwise Error.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "MetaHuman|Calibration")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaHuman|Calibration")
 	static UMetaHumanCalibrateAsyncResult* GenerateCalibration(
 		UFootageCaptureData* CaptureData,
 		FCalibrationBoardConfig BoardConfig,
@@ -80,7 +80,7 @@ public:
 	 *                       ignored - see FCalibrationOptions.
 	 * @return The candidate frame indices and their count on success; otherwise Error.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "MetaHuman|Calibration")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaHuman|Calibration")
 	static UMetaHumanProposeFramesAsyncResult* ProposeCalibrationFrames(
 		UFootageCaptureData* CaptureData,
 		FCalibrationBoardConfig BoardConfig,

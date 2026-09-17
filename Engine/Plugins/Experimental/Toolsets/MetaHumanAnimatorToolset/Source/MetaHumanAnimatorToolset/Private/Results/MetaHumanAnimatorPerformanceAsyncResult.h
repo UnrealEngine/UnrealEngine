@@ -62,6 +62,9 @@ public:
 	void SetStageStartTimeSeconds(double InStageStartTimeSeconds);
 
 private:
+
+	void CancelPerformance();
+
 	TSharedPtr<FMetaHumanPerformanceNotifier> Notifier;
 	bool bFinished = false;
 	double StartTimeSeconds = 0.0;

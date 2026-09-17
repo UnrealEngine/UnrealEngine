@@ -8,6 +8,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAnimatorPerformanceAsyncResult)
 
+#define LOCTEXT_NAMESPACE "MetaHumanAnimatorPerformanceResult"
 
 namespace MetaHumanAnimatorToolsetPrivate
 {
@@ -322,7 +323,8 @@ void UMetaHumanPerformanceGenerationAsyncResult::StartNotifier()
 {
     if (Notifier.IsValid())
     {
-        Notifier->StartShowing();
+		Notifier->StartShowing();
+		Notifier->AttachButton(LOCTEXT("PerformanceCancel", "Cancel Process"), FSimpleDelegate::CreateUObject(this, &UMetaHumanPerformanceGenerationAsyncResult::CancelPerformance));
     }
 }
 
@@ -417,7 +419,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
         }
         else if (ClassifiedCode == EPerformanceErrorCode::PipelineAborted)
         {
-            CompletedValue.NextAction = TEXT("Processing was cancelled before it finished, so nothing is wrong with the inputs. Any Performance asset named in this result was created and is preserved, but its animation is incomplete. Tell the user it was cancelled; retrying with the same inputs is safe.");
+			CompletedValue.NextAction = TEXT("Processing was canceled by the user before it finished. Nothing is wrong with the inputs. Any Performance asset named in this result was created and is preserved, but its animation is incomplete. Tell the user it was canceled. Do not retry or re-invoke this tool unless the user explicitly asks to run it again.");
         }
         else
         {
@@ -565,3 +567,18 @@ void UMetaHumanPerformanceGenerationAsyncResult::Fail(EPerformanceErrorCode InEr
     }
     RemoveFromRoot();
 }
+
+void UMetaHumanPerformanceGenerationAsyncResult::CancelPerformance()
+{
+	if (bFinished)
+	{
+		return;
+	}
+
+	if (IsValid(Performance))
+	{
+		Performance->CancelPipeline();
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

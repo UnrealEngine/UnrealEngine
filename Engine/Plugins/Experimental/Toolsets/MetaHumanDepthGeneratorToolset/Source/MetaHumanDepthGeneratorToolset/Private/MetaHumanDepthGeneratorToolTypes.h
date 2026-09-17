@@ -77,10 +77,7 @@ struct FMetaHumanDepthGenerationOptions
 	FString DepthFrameOutputDirectory;
 };
 
-/**
- * Success payload for GenerateFootageDepth. Read the inherited Error string first. If Error is non-empty,
- * this payload is unusable and its fields must not be read. Valid only when Error is empty.
- */
+/** Success payload for GenerateFootageDepth; see the verb return contract for Error-before-Value handling. */
 USTRUCT(BlueprintType)
 struct FMetaHumanDepthGenerationResult
 {

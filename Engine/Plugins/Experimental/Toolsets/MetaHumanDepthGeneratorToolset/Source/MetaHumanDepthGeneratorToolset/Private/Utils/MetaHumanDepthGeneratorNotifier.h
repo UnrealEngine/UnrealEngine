@@ -27,6 +27,12 @@ private:
 
 public:
 
+	struct FButtonInfo
+	{
+		FText Text;
+		FSimpleDelegate Delegate;
+	};
+
 	/**
 	 * Creates the notifier and shows the pending toast.
 	 *
@@ -34,7 +40,7 @@ public:
 	 * available, as in a commandlet, this still returns a valid notifier that quietly does nothing, so
 	 * callers need no headless special case.
 	 */
-	static TSharedRef<FMetaHumanDepthGeneratorNotifier> Attach(const FText& InTitle);
+	static TSharedRef<FMetaHumanDepthGeneratorNotifier> Attach(const FText& InTitle, TOptional<FButtonInfo> InButtonInfo);
 
 	explicit FMetaHumanDepthGeneratorNotifier(const FText& InTitle, FPrivateToken);
 	~FMetaHumanDepthGeneratorNotifier();

@@ -26,6 +26,7 @@ public:
 	FMetaHumanPerformanceNotifier(const FMetaHumanPerformanceNotifier&) = delete;
 	FMetaHumanPerformanceNotifier& operator=(const FMetaHumanPerformanceNotifier&) = delete;
 
+	UE_API void AttachButton(const FText& InButtonName, FSimpleDelegate InButtonDelegate);
 	UE_API void StartShowing();
 
 private:

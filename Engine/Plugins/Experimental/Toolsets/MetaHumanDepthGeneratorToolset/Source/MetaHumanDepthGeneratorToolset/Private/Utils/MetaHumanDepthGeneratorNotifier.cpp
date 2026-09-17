@@ -27,6 +27,9 @@ public:
 	/** Game thread. Opens the pending toast, or does nothing when Slate is unavailable. */
 	void StartShowing();
 
+	/** Attaches a hyperlink button to the notification. */
+	void AttachButton(const FText& InButtonText, FSimpleDelegate InButtonDelegate);
+
 	/**
 	 * Records the latest processed count from any thread.
 	 *
@@ -92,12 +95,18 @@ private:
 	static constexpr double UpdateThrottleSeconds = 0.25;
 };
 
-TSharedRef<FMetaHumanDepthGeneratorNotifier> FMetaHumanDepthGeneratorNotifier::Attach(const FText& InTitle)
+TSharedRef<FMetaHumanDepthGeneratorNotifier> FMetaHumanDepthGeneratorNotifier::Attach(const FText& InTitle, TOptional<FButtonInfo> InButtonInfo)
 {
 	check(IsInGameThread());
 
 	TSharedRef<FMetaHumanDepthGeneratorNotifier> Notifier = MakeShared<FMetaHumanDepthGeneratorNotifier>(InTitle, FPrivateToken());
 	Notifier->Impl->StartShowing();
+
+	if (InButtonInfo.IsSet())
+	{
+		FButtonInfo ButtonInfo = MoveTemp(InButtonInfo.GetValue());
+		Notifier->Impl->AttachButton(ButtonInfo.Text, MoveTemp(ButtonInfo.Delegate));
+	}
 
 	return Notifier;
 }
@@ -196,6 +205,7 @@ FMetaHumanDepthGeneratorNotifier::FImpl::~FImpl()
 		if (InItem->GetCompletionState() == SNotificationItem::CS_Pending)
 		{
 			InItem->SetText(LOCTEXT("DepthAbandoned", "Depth generation ended without reporting a result."));
+			InItem->SetHyperlink(nullptr);
 			InItem->SetSubText(FText::GetEmpty());
 			InItem->SetCompletionState(SNotificationItem::CS_Fail);
 		}
@@ -241,6 +251,24 @@ void FMetaHumanDepthGeneratorNotifier::FImpl::StartShowing()
 		ActiveItem->SetCompletionState(SNotificationItem::CS_Pending);
 		ActiveItem->SetSubText(LOCTEXT("DepthStarting", "Starting..."));
 	}
+}
+
+void FMetaHumanDepthGeneratorNotifier::FImpl::AttachButton(const FText& InButtonText, FSimpleDelegate InButtonDelegate)
+{
+	check(IsInGameThread());
+
+	if (!ActiveItem.IsValid())
+	{
+		return;
+	}
+
+	SNotificationItem::ECompletionState CompletionState = ActiveItem->GetCompletionState();
+	if (CompletionState != SNotificationItem::CS_Pending)
+	{
+		return;
+	}
+
+	ActiveItem->SetHyperlink(InButtonDelegate, InButtonText);
 }
 
 bool FMetaHumanDepthGeneratorNotifier::FImpl::StoreProgress(int32 InCompletedFrameCount)
@@ -332,6 +360,7 @@ void FMetaHumanDepthGeneratorNotifier::FImpl::Finish(const FText& InMessage, boo
 
 	const double ElapsedSeconds = FPlatformTime::Seconds() - StartTime;
 
+	ActiveItem->SetCompletionState(bInSucceeded ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 	ActiveItem->SetText(InMessage);
 	ActiveItem->SetSubText(FText::Format(
 		LOCTEXT("DepthElapsedFmt", "{0} frames in {1}s."),
@@ -350,8 +379,11 @@ void FMetaHumanDepthGeneratorNotifier::FImpl::Finish(const FText& InMessage, boo
 			}
 		}), LOCTEXT("DepthOpenOutputLog", "Open Output Log"));
 	}
+	else
+	{
+		ActiveItem->SetHyperlink(nullptr);
+	}
 
-	ActiveItem->SetCompletionState(bInSucceeded ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 	ActiveItem->ExpireAndFadeout();
 	ActiveItem.Reset();
 }

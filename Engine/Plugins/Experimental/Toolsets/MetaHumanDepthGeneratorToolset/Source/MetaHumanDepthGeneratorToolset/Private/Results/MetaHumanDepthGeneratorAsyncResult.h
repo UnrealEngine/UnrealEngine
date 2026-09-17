@@ -50,7 +50,14 @@ public:
 	/** Releases the self-root taken in Start(). Idempotent. */
 	void Finish();
 
+	/** Requests cancel. */
+	void RequestCancel();
+
+	/** Returns whether the cancelation is requested */
+	bool IsCancelRequested() const;
+
 private:
 
 	bool bRooted = false;
+	std::atomic_bool bCanceled = false;
 };
