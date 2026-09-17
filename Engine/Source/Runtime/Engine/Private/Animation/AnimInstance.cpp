@@ -732,6 +732,8 @@ void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMoti
 		PendingDynamicResetTeleportType = ETeleportType::None;
 	}
 
+	DeltaSeconds = UpdateDeltaTime(DeltaSeconds);
+
 	if (const USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent())
 	{
 		/**
@@ -5045,6 +5047,11 @@ int32 UAnimInstance::GetSyncGroupIndexFromName(FName SyncGroupName) const
 bool UAnimInstance::HandleNotify(const FAnimNotifyEvent& AnimNotifyEvent)
 {
 	return false;
+}
+
+float UAnimInstance::UpdateDeltaTime(float DeltaSeconds)
+{
+	return DeltaSeconds;
 }
 
 bool UAnimInstance::IsRunningParallelEvaluation() const

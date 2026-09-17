@@ -1452,6 +1452,9 @@ public:
 	// Native override point executed when all Linked Animation Layers are initialized
 	ENGINE_API virtual void NativeLinkedAnimationLayersInitialized();
 
+	/** Implementable custom function to allow derived classes to modifiy the time step in UpdateAnimation */
+	ENGINE_API virtual float UpdateDeltaTime(float DeltaSeconds);
+
 	// Enable / Disable animation update. This is provided as an optimization to disable linked instances that aren't relevant. Disabling an instance whose graph is still evaluated will assert and causes issues.
 	void EnableUpdateAnimation(bool bEnable) { bUpdateAnimationEnabled = bEnable; }
 	bool IsUpdateAnimationEnabled() const { return bUpdateAnimationEnabled != 0; }
