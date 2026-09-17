@@ -15,6 +15,7 @@
 #include "MeshPartitionWorldUpdater.h" // FMeshPartitionWorldUpdater
 #include "MeshPartitionRuntimeCellTransformer.h" // MeshPartition::URuntimeCellTransformer
 #include "WorldPartition/WorldPartition.h" // UWorldPartition
+#include "Misc/App.h" // FApp::IsUnattended
 #include "Misc/MessageDialog.h" // FMessageDialog
 #include "Dialogs/Dialogs.h" // FSuppressableWarningDialog
 #include "Features/IModularFeatures.h" // IModularFeatures
@@ -343,18 +344,26 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 							NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Message", "Your editor world contains {0} unsaved Mesh Partition {0}|plural(one=modifier,other=modifiers). Any changes will not be reflected in PIE until you save them."),
 							PotentiallyDirtyModifiersCount);
 					}
-					const FText WarningTitle = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Title", "Unsaved Mesh Partition Changes");
-
-					FSuppressableWarningDialog::FSetupInfo SetupInfo(WarningMessage, WarningTitle, TEXT("MeshPartition_DirtyModifiersOrClustersPIEWarning"));
-					SetupInfo.ConfirmText = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_OK", "OK");
-					SetupInfo.CancelText = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Cancel", "Cancel");
-					SetupInfo.bDefaultToSuppressInTheFuture = false;
-
-					FSuppressableWarningDialog DirtyModifiersWarning(SetupInfo);
-					if (DirtyModifiersWarning.ShowModal() == FSuppressableWarningDialog::Cancel)
+					
+					if (FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript)
 					{
-						bCancelPIE = true;
-						return;
+						UE_LOGF(LogMegaMeshEditor, Warning, "Running unattended - proceeding without prompting (dialog suppressed): %ls", *WarningMessage.ToString());
+					}
+					else
+					{
+						const FText WarningTitle = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Title", "Unsaved Mesh Partition Changes");
+
+						FSuppressableWarningDialog::FSetupInfo SetupInfo(WarningMessage, WarningTitle, TEXT("MeshPartition_DirtyModifiersOrClustersPIEWarning"));
+						SetupInfo.ConfirmText = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_OK", "OK");
+						SetupInfo.CancelText = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Cancel", "Cancel");
+						SetupInfo.bDefaultToSuppressInTheFuture = false;
+
+						FSuppressableWarningDialog DirtyModifiersWarning(SetupInfo);
+						if (DirtyModifiersWarning.ShowModal() == FSuppressableWarningDialog::Cancel)
+						{
+							bCancelPIE = true;
+							return;
+						}
 					}
 				}
 			}
