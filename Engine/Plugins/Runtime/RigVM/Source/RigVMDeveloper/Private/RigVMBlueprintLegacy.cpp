@@ -26,6 +26,7 @@
 #include "RigVMModel/RigVMControllerActions.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Stats/StatsHierarchical.h"
 
@@ -492,12 +493,20 @@ void URigVMBlueprint::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 bool URigVMBlueprint::CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMRuntimeAsset* InAsset)
 {
 	// Copy Variables
+	TMap<FGuid, FRigVMGraphVariableDescription> RenamedVariables;
 	{
 		TArray<FRigVMGraphVariableDescription> Variables = InBlueprint->GetAssetVariables();
 		for (FRigVMGraphVariableDescription& Variable : Variables)
 		{
 			FRigVMExternalVariable ExternalVariable = Variable.ToExternalVariable();
 			const FName Name = InAsset->AddHostMemberVariableFromExternal(ExternalVariable, Variable.DefaultValue);
+			// A refused add returns NAME_None. Skip these so only truly renamed variables are recorded here
+			if (!Name.IsNone() && Name != Variable.Name)
+			{
+				FRigVMGraphVariableDescription& RenamedVariable = RenamedVariables.Add(Variable.Guid, Variable);
+				RenamedVariable.Name = Name;
+			}
+
 			InAsset->SetVariableCategory(Name, Variable.Category.ToString());
 			InAsset->SetVariableExposeOnSpawn(Name, Variable.bExposedOnSpawn);
 			InAsset->SetVariableExposeToCinematics(Name, Variable.bExposeToCinematics);
@@ -594,6 +603,42 @@ bool URigVMBlueprint::CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMR
 				{
 					BuildData->RegisterFunctionReference(FunctionReferenceNode->GetFunctionIdentifier(), FunctionReferenceNode);
 				}
+			}
+		}
+
+		// Update nodes that point to renamed variables by guid
+		for (URigVMGraph* Graph : Graphs)
+		{
+			if (RenamedVariables.IsEmpty())
+			{
+				break;
+			}
+
+			URigVMController* VariableNodeController = TargetClient->GetOrCreateController(Graph);
+			if (!VariableNodeController)
+			{
+				continue;
+			}
+
+			for (URigVMNode* Node : Graph->GetNodes())
+			{
+				const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
+				const FRigVMGraphVariableDescription* RenamedVariable = VariableNode ? RenamedVariables.Find(VariableNode->GetVariableGuid()) : nullptr;
+				if (!RenamedVariable)
+				{
+					continue;
+				}
+
+				constexpr bool bSetupUndoRedo = false;
+				constexpr bool bSetupOrphanPins = false;
+				VariableNodeController->RefreshVariableNode(
+					Node->GetFName(), 
+					RenamedVariable->Guid, 
+					RenamedVariable->Name,
+					RenamedVariable->CPPType, 
+					RenamedVariable->CPPTypeObject.Get(),
+					bSetupUndoRedo, 
+					bSetupOrphanPins);
 			}
 		}
 
