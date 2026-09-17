@@ -1032,6 +1032,13 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 
 		// Reset the character to set a face state and autorig with blend shapes
 		MetaHumanCharacterSubsystem->ResetCharacterFace(Character);
+
+		// Transient AutoRig retries are not test failures
+		AddExpectedMessage(TEXT("^Retry [0-9]+ on https://mh-uemhc-autorig-service\\.[^/ ]+/v1/autorigs[^ ]*( with response [45][0-9]{2})?$"),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedMessage(TEXT("^HttpRetry: Resetting log verbosity to [A-Za-z]+ due to requests being retried$"),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
 		MetaHumanCharacterSubsystem->RequestAutoRigging(Character, FMetaHumanCharacterAutoRiggingRequestParams
 														{
 															.RigType = EMetaHumanRigType::JointsAndBlendShapes,

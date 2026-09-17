@@ -118,6 +118,12 @@ BEGIN_DEFINE_SPEC(FDCCExportTest, "MetaHumanCreator.DCCExport.ExportCharacterFor
 		// Set up the TDS exchange code handler (from command line) so the blocking cloud requests below can authenticate
 		TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = UE::MetaHuman::TestUtils::MakeTDSScopedExchangeCodeHandler();
 
+		// Transient AutoRig retries are not test failures
+		AddExpectedMessage(TEXT("^Retry [0-9]+ on https://mh-uemhc-autorig-service\\.[^/ ]+/v1/autorigs[^ ]*( with response [45][0-9]{2})?$"),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedMessage(TEXT("^HttpRetry: Resetting log verbosity to [A-Za-z]+ due to requests being retried$"),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
 		// Rig the character (blocking) so it is ready for DCC export
 		FMetaHumanCharacterAutoRiggingRequestParams RiggingParams;
 		RiggingParams.bBlocking = true;
