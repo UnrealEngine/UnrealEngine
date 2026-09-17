@@ -1,0 +1,540 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
+
+#include "GraphDsl/DslForm.h"
+#include "GraphDsl/DslValueForms.h"
+#include "GraphDsl/GraphDslPropertyCodec.h"
+#include "Tests/GraphDslCodecTestObject.h"
+#include "Tests/GraphDslTestFixture.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+using namespace UE::GraphDsl;
+
+/**
+ * Tests the shared property codec's property mappings, default omission, all-or-nothing writes, and
+ * domain hooks. PCG graph round-trip tests provide broader integration coverage.
+ */
+BEGIN_DEFINE_SPEC(FGraphDslPropertyCodecSpec, "GraphDsl.Core.PropertyCodec", GraphDslTest::Flags)
+	UGraphDslCodecTestObject* Target = nullptr;
+
+	FProperty* Prop(const TCHAR* Name) const
+	{
+		return UGraphDslCodecTestObject::StaticClass()->FindPropertyByName(FName(Name));
+	}
+
+	bool Write(const TCHAR* Name, const FDslForm& Value, FString* OutError = nullptr)
+	{
+		FString Error;
+		const bool bOk = Props::WriteProperty(Target, Prop(Name), Value, Error);
+		if (OutError)
+		{
+			*OutError = Error;
+		}
+		return bOk;
+	}
+
+	Props::EReadResult Read(const TCHAR* Name, FDslForm& OutForm)
+	{
+		FString Error;
+		return Props::ReadProperty(Target, Prop(Name), GetDefault<UGraphDslCodecTestObject>(), OutForm, Error);
+	}
+END_DEFINE_SPEC(FGraphDslPropertyCodecSpec)
+
+void FGraphDslPropertyCodecSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		Target = NewObject<UGraphDslCodecTestObject>(GetTransientPackage());
+	});
+
+	Describe(TEXT("ScalarsAndDefaults"), [this]()
+	{
+		It(TEXT("round-trips scalars and omits values at the CDO default"), [this]()
+		{
+			FDslForm Form;
+			TestTrue(TEXT("untouched int is at default"), Read(TEXT("Count"), Form) == Props::EReadResult::AtDefault);
+
+			TestTrue(TEXT("write bool"), Write(TEXT("bFlag"), FDslForm::MakeBool(true)));
+			TestTrue(TEXT("write int"), Write(TEXT("Count"), FDslForm::MakeInt(42)));
+			TestTrue(TEXT("write float"), Write(TEXT("Scale"), FDslForm::MakeFloat(0.25)));
+			TestTrue(TEXT("write string"), Write(TEXT("Label"), FDslForm::MakeString(TEXT("hello there"))));
+			TestTrue(TEXT("write name"), Write(TEXT("Id"), FDslForm::MakeSymbol(TEXT("MyName"))));
+
+			TestTrue(TEXT("bool reads"), Read(TEXT("bFlag"), Form) == Props::EReadResult::Value && Form.bBoolValue);
+			TestTrue(TEXT("int reads"), Read(TEXT("Count"), Form) == Props::EReadResult::Value && Form.IntValue == 42);
+			TestTrue(TEXT("float reads"), Read(TEXT("Scale"), Form) == Props::EReadResult::Value && Form.FloatValue == 0.25);
+			TestTrue(TEXT("string reads"), Read(TEXT("Label"), Form) == Props::EReadResult::Value && Form.StringValue == TEXT("hello there"));
+			TestTrue(TEXT("name reads as symbol"), Read(TEXT("Id"), Form) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::Symbol && Form.StringValue == TEXT("MyName"));
+		});
+
+		It(TEXT("reads a name that cannot stand as a bare atom as a string"), [this]()
+		{
+			/** FName values use string literals when their text cannot be represented as a bare atom.
+			 * The rendering must still parse as one value. */
+			TestTrue(TEXT("write name"), Write(TEXT("Id"), FDslForm::MakeString(TEXT("My Name"))));
+			FDslForm Form;
+			TestTrue(TEXT("reads as a string"), Read(TEXT("Id"), Form) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::String && Form.StringValue == TEXT("My Name"));
+
+			const FString Text = FDslFormatter::FormatInline(Form);
+			TestEqual(TEXT("renders as a string literal"), Text, FString(TEXT("\"My Name\"")));
+			const TArray<FDslForm> Reparsed = GraphDslTest::ParseOk(Text);
+			if (TestEqual(TEXT("one atom"), Reparsed.Num(), 1))
+			{
+				TestTrue(TEXT("round-trips to the same form"), Reparsed[0].Equals(Form));
+			}
+		});
+
+		It(TEXT("reads an enum entry whose name spells a literal as a string"), [this]()
+		{
+			Target->Kind = EGraphDslCodecTestKind::Inf;
+			FDslForm Form;
+			TestTrue(TEXT("reads as a string"), Read(TEXT("Kind"), Form) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::String && Form.StringValue == TEXT("Inf"));
+
+			// The rendering must reparse as the same atom rather than as a float.
+			const TArray<FDslForm> Reparsed = GraphDslTest::ParseOk(FDslFormatter::FormatInline(Form));
+			if (TestEqual(TEXT("one atom"), Reparsed.Num(), 1))
+			{
+				TestTrue(TEXT("round-trips to the same form"), Reparsed[0].Equals(Form));
+			}
+			// Writing that same form back selects the entry it names.
+			Target->Kind = EGraphDslCodecTestKind::Normal;
+			TestTrue(TEXT("write entry"), Write(TEXT("Kind"), Form));
+			TestTrue(TEXT("entry selected"), Target->Kind == EGraphDslCodecTestKind::Inf);
+		});
+
+		It(TEXT("rejects an out-of-range integer without writing"), [this]()
+		{
+			FString Error;
+			TestFalse(TEXT("300 into a byte fails"), Write(TEXT("Byte"), FDslForm::MakeInt(300), &Error));
+			TestTrue(TEXT("names the range"), Error.Contains(TEXT("out of range")));
+			FDslForm Form;
+			TestTrue(TEXT("byte untouched"), Read(TEXT("Byte"), Form) == Props::EReadResult::AtDefault);
+		});
+	});
+
+	Describe(TEXT("StructsAndContainers"), [this]()
+	{
+		It(TEXT("round-trips a vector tuple and a generic struct form"), [this]()
+		{
+			TestTrue(TEXT("write vector"), Write(TEXT("Location"), FDslForm::MakeList({
+				FDslForm::MakeInt(1), FDslForm::MakeInt(2), FDslForm::MakeInt(3)})));
+			FDslForm Form;
+			// FVector components are doubles, so they read back as Float forms.
+			TestTrue(TEXT("vector reads as tuple"), Read(TEXT("Location"), Form) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::List && Form.Items.Num() == 3
+				&& Form.Items[2].Kind == EDslFormKind::Float && Form.Items[2].FloatValue == 3.0);
+
+			TestTrue(TEXT("write struct form"), Write(TEXT("Nested"), FDslForm::MakeList({
+				FDslForm::MakeSymbol(TEXT("struct")),
+				FDslForm::MakeSymbol(TEXT(":Count")), FDslForm::MakeInt(9),
+				FDslForm::MakeSymbol(TEXT(":Label")), FDslForm::MakeString(TEXT("x"))})));
+			TestTrue(TEXT("struct reads with non-default fields"), Read(TEXT("Nested"), Form) == Props::EReadResult::Value
+				&& Form.Items.Num() == 5 && Form.Items[0].StringValue == TEXT("struct"));
+		});
+
+		It(TEXT("carries a struct field's keyword as a name so the author's spelling survives"), [this]()
+		{
+			TestTrue(TEXT("write struct form"), Write(TEXT("Nested"), FDslForm::MakeList({
+				FDslForm::MakeSymbol(TEXT("struct")),
+				FDslForm::MakeSymbol(TEXT(":Count")), FDslForm::MakeInt(9),
+				FDslForm::MakeSymbol(TEXT(":Label")), FDslForm::MakeString(TEXT("x"))})));
+			FDslForm Form;
+			if (!TestTrue(TEXT("struct reads"), Read(TEXT("Nested"), Form) == Props::EReadResult::Value))
+			{
+				return;
+			}
+			// Struct field keywords carry external names.
+			for (int32 Index = 1; Index + 1 < Form.Items.Num(); Index += 2)
+			{
+				TestTrue(*FString::Printf(TEXT("%s is a name"), *Form.Items[Index].StringValue),
+					Form.Items[Index].bExternalName);
+			}
+			const TArray<FDslForm> Reparsed = GraphDslTest::ParseOk(FDslFormatter::FormatInline(Form));
+			if (TestEqual(TEXT("one form"), Reparsed.Num(), 1))
+			{
+				TestTrue(TEXT("round-trips to the same form"), Reparsed[0].Equals(Form));
+			}
+
+			/** Backticks keep a multi-word field name inside one keyword instead of splitting it into
+			 * separate atoms. */
+			const FDslForm Spaced = FDslForm::MakeList({
+				FDslForm::MakeSymbol(TEXT("struct")),
+				FDslForm::MakeExternalName(TEXT(":My Field")), FDslForm::MakeInt(9)});
+			const TArray<FDslForm> SpacedBack = GraphDslTest::ParseOk(FDslFormatter::FormatInline(Spaced));
+			if (!TestEqual(TEXT("one spaced form"), SpacedBack.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("is a struct form"), Values::IsStructForm(SpacedBack[0]));
+			TArray<TPair<FString, const FDslForm*>> Pairs;
+			if (TestTrue(TEXT("pairs parse"), Values::ParseStructPairs(SpacedBack[0], Pairs))
+				&& TestEqual(TEXT("one pair"), Pairs.Num(), 1))
+			{
+				TestEqual(TEXT("field name intact"), Pairs[0].Key, FString(TEXT("My Field")));
+				TestEqual(TEXT("field value intact"), Pairs[0].Value->IntValue, (int64)9);
+			}
+		});
+
+		It(TEXT("round-trips array, set, and map"), [this]()
+		{
+			TestTrue(TEXT("write array"), Write(TEXT("Values"), FDslForm::MakeArray({
+				FDslForm::MakeInt(1), FDslForm::MakeInt(2)})));
+			TestTrue(TEXT("write set"), Write(TEXT("Tags"), FDslForm::MakeArray({
+				FDslForm::MakeSymbol(TEXT("A")), FDslForm::MakeSymbol(TEXT("B"))})));
+			TestTrue(TEXT("write map"), Write(TEXT("Weights"), FDslForm::MakeList({
+				FDslForm::MakeSymbol(TEXT("map")),
+				FDslForm::MakeList({FDslForm::MakeString(TEXT("a")), FDslForm::MakeInt(1)}),
+				FDslForm::MakeList({FDslForm::MakeString(TEXT("b")), FDslForm::MakeInt(2)})})));
+
+			FDslForm Form;
+			TestTrue(TEXT("array reads"), Read(TEXT("Values"), Form) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::Array && Form.Items.Num() == 2);
+			TestTrue(TEXT("set reads"), Read(TEXT("Tags"), Form) == Props::EReadResult::Value && Form.Items.Num() == 2);
+			TestTrue(TEXT("map reads in order"), Read(TEXT("Weights"), Form) == Props::EReadResult::Value
+				&& Form.Items.Num() == 3 && Form.Items[1].Items[0].StringValue == TEXT("a"));
+		});
+
+	});
+
+	/** Fixed-size C arrays must round-trip every element because the scalar FProperty operations
+	 * address only one element at a time. */
+	Describe(TEXT("StaticArrays"), [this]()
+	{
+		It(TEXT("an untouched static array reads as at-default"), [this]()
+		{
+			FDslForm Form;
+			TestTrue(TEXT("untouched Slots is at default"), Read(TEXT("Slots"), Form) == Props::EReadResult::AtDefault);
+		});
+
+		It(TEXT("round-trips every element, including ones after an unchanged element 0"), [this]()
+		{
+			/** Element 0 remains at its default, ensuring default comparison inspects the later
+			 * non-default element. */
+			TestTrue(TEXT("write [0 5 0 0]"), Write(TEXT("Slots"), FDslForm::MakeArray({
+				FDslForm::MakeInt(0), FDslForm::MakeInt(5), FDslForm::MakeInt(0), FDslForm::MakeInt(0) })));
+			FDslForm Form;
+			TestTrue(TEXT("reads back all four elements"), Read(TEXT("Slots"), Form) == Props::EReadResult::Value
+				&& DescribeForm(Form) == TEXT("[0 5 0 0]"));
+		});
+
+		It(TEXT("a non-default element 0 does not hide the elements after it"), [this]()
+		{
+			// If only element 0 were written, this would read back as [9 0 0 0] with 5 lost.
+			TestTrue(TEXT("write [9 5 0 0]"), Write(TEXT("Slots"), FDslForm::MakeArray({
+				FDslForm::MakeInt(9), FDslForm::MakeInt(5), FDslForm::MakeInt(0), FDslForm::MakeInt(0) })));
+			FDslForm Form;
+			TestTrue(TEXT("reads back all four elements"), Read(TEXT("Slots"), Form) == Props::EReadResult::Value
+				&& DescribeForm(Form) == TEXT("[9 5 0 0]"));
+		});
+
+		It(TEXT("rejects an [array] literal with the wrong element count"), [this]()
+		{
+			FString Error;
+			TestFalse(TEXT("three elements for a 4-slot array fails"), Write(TEXT("Slots"), FDslForm::MakeArray({
+				FDslForm::MakeInt(1), FDslForm::MakeInt(2), FDslForm::MakeInt(3) }), &Error));
+			TestTrue(TEXT("names the expected count"), Error.Contains(TEXT("4 elements")));
+		});
+
+		It(TEXT("round-trips a static array of a non-POD struct element"), [this]()
+		{
+			/** Points exercises non-trivial elements whose nested struct writer also uses scratch
+			 * storage. CopySingleValue must keep that nested copy within the current element. */
+			TestTrue(TEXT("write [(0 0 0) (4 5 6)]"), Write(TEXT("Points"), FDslForm::MakeArray({
+				FDslForm::MakeList({ FDslForm::MakeInt(0), FDslForm::MakeInt(0), FDslForm::MakeInt(0) }),
+				FDslForm::MakeList({ FDslForm::MakeInt(4), FDslForm::MakeInt(5), FDslForm::MakeInt(6) }) })));
+			FDslForm Form;
+			const bool bShapeOk = Read(TEXT("Points"), Form) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::Array && Form.Items.Num() == 2
+				&& Form.Items[0].Kind == EDslFormKind::List && Form.Items[0].Items.Num() == 3
+				&& Form.Items[1].Kind == EDslFormKind::List && Form.Items[1].Items.Num() == 3;
+			if (TestTrue(TEXT("reads back as two 3-component vectors"), bShapeOk))
+			{
+				TestEqual(TEXT("element 0.x"), Form.Items[0].Items[0].FloatValue, 0.0);
+				TestEqual(TEXT("element 0.y"), Form.Items[0].Items[1].FloatValue, 0.0);
+				TestEqual(TEXT("element 0.z"), Form.Items[0].Items[2].FloatValue, 0.0);
+				TestEqual(TEXT("element 1.x"), Form.Items[1].Items[0].FloatValue, 4.0);
+				TestEqual(TEXT("element 1.y"), Form.Items[1].Items[1].FloatValue, 5.0);
+				TestEqual(TEXT("element 1.z"), Form.Items[1].Items[2].FloatValue, 6.0);
+			}
+		});
+
+		It(TEXT("keeps a static array intact when a later element fails to write"), [this]()
+		{
+			TestTrue(TEXT("seed"), Write(TEXT("Slots"), FDslForm::MakeArray({
+				FDslForm::MakeInt(1), FDslForm::MakeInt(2), FDslForm::MakeInt(3), FDslForm::MakeInt(4) })));
+			FString Error;
+			TestFalse(TEXT("write failed"), Write(TEXT("Slots"), FDslForm::MakeArray({
+				FDslForm::MakeInt(9), FDslForm::MakeInt(9), FDslForm::MakeInt(9),
+				FDslForm::MakeList({ FDslForm::MakeInt(1) }) }), &Error));
+			FDslForm Form;
+			TestTrue(TEXT("all four previous elements survive"), Read(TEXT("Slots"), Form) == Props::EReadResult::Value
+				&& DescribeForm(Form) == TEXT("[1 2 3 4]"));
+		});
+	});
+
+	// Failed multi-step writes must leave the current property value unchanged.
+	Describe(TEXT("FailureAtomicity"), [this]()
+	{
+		It(TEXT("keeps a vector tuple intact when a component fails to write"), [this]()
+		{
+			TestTrue(TEXT("seed vector"), Write(TEXT("Location"), FDslForm::MakeList({
+				FDslForm::MakeFloat(1.5), FDslForm::MakeFloat(2.5), FDslForm::MakeFloat(3.5)})));
+			FString Error;
+			TestFalse(TEXT("write failed"), Write(TEXT("Location"), FDslForm::MakeList({
+				FDslForm::MakeFloat(4.0), FDslForm::MakeFloat(5.0), FDslForm::MakeString(TEXT("x"))}), &Error));
+			FDslForm Form;
+			TestTrue(TEXT("vector kept its previous value"), Read(TEXT("Location"), Form) == Props::EReadResult::Value
+				&& DescribeForm(Form) == TEXT("(1.5 2.5 3.5)"));
+		});
+
+		It(TEXT("keeps a struct intact when a later field fails to write"), [this]()
+		{
+			TestTrue(TEXT("seed struct"), Write(TEXT("Nested"), FDslForm::MakeList({
+				FDslForm::MakeSymbol(TEXT("struct")),
+				FDslForm::MakeSymbol(TEXT(":Count")), FDslForm::MakeInt(45)})));
+			FString Error;
+			// :Label would apply, then :Count fails; neither may reach the live struct.
+			TestFalse(TEXT("write failed"), Write(TEXT("Nested"), FDslForm::MakeList({
+				FDslForm::MakeSymbol(TEXT("struct")),
+				FDslForm::MakeSymbol(TEXT(":Label")), FDslForm::MakeString(TEXT("applied")),
+				FDslForm::MakeSymbol(TEXT(":Count")), FDslForm::MakeString(TEXT("x"))}), &Error));
+			TestEqual(TEXT("count kept its previous value"), Target->Nested.Count, 45);
+			TestEqual(TEXT("label stayed at its default"), Target->Nested.Label, FString());
+		});
+
+		It(TEXT("keeps an array intact when a later element fails to write"), [this]()
+		{
+			TestTrue(TEXT("seed array"), Write(TEXT("Values"), FDslForm::MakeArray({
+				FDslForm::MakeInt(1), FDslForm::MakeInt(2)})));
+			FString Error;
+			// The first element would apply, the second is not an integer; the live array keeps both seeds.
+			TestFalse(TEXT("write failed"), Write(TEXT("Values"), FDslForm::MakeArray({
+				FDslForm::MakeInt(3), FDslForm::MakeList({FDslForm::MakeInt(1)})}), &Error));
+			FDslForm Form;
+			TestTrue(TEXT("array kept both previous elements"), Read(TEXT("Values"), Form) == Props::EReadResult::Value
+				&& DescribeForm(Form) == TEXT("[1 2]"));
+		});
+
+		It(TEXT("keeps a set intact and usable when a later element fails to write"), [this]()
+		{
+			TestTrue(TEXT("seed set"), Write(TEXT("Tags"), FDslForm::MakeArray({
+				FDslForm::MakeSymbol(TEXT("A")), FDslForm::MakeSymbol(TEXT("B"))})));
+			FString Error;
+			TestFalse(TEXT("failing write failed"), Write(TEXT("Tags"), FDslForm::MakeArray({
+				FDslForm::MakeSymbol(TEXT("C")), FDslForm::MakeList({FDslForm::MakeInt(1)})}), &Error));
+			FDslForm Form;
+			TestTrue(TEXT("set kept its previous elements"), Read(TEXT("Tags"), Form) == Props::EReadResult::Value
+				&& DescribeForm(Form) == TEXT("[A B]"));
+			// A rewrite proves the container hash survived the failed write intact.
+			TestTrue(TEXT("subsequent write succeeded"), Write(TEXT("Tags"), FDslForm::MakeArray({
+				FDslForm::MakeSymbol(TEXT("X")), FDslForm::MakeSymbol(TEXT("Y"))})));
+			TestTrue(TEXT("rewrite landed"), Read(TEXT("Tags"), Form) == Props::EReadResult::Value
+				&& DescribeForm(Form) == TEXT("[X Y]"));
+		});
+
+		It(TEXT("rejects a duplicate set element instead of writing a structurally invalid set"), [this]()
+		{
+			/** Rehash does not deduplicate a script set. Duplicate values must fail now rather than
+			 * collapse during later serialization and invalidate the recorded session state. */
+			TestTrue(TEXT("seed set"), Write(TEXT("Tags"), FDslForm::MakeArray({ FDslForm::MakeSymbol(TEXT("Keep")) })));
+			FString Error;
+			TestFalse(TEXT("duplicate element fails"), Write(TEXT("Tags"), FDslForm::MakeArray({
+				FDslForm::MakeSymbol(TEXT("X")), FDslForm::MakeSymbol(TEXT("X")) }), &Error));
+			TestTrue(TEXT("names the duplicate"), Error.Contains(TEXT("duplicate set element")));
+			FDslForm Form;
+			TestTrue(TEXT("previous value survives"), Read(TEXT("Tags"), Form) == Props::EReadResult::Value
+				&& DescribeForm(Form) == TEXT("[Keep]"));
+		});
+
+		It(TEXT("leaves the live map untouched when a later pair fails"), [this]()
+		{
+			TestTrue(TEXT("seed map"), Write(TEXT("Weights"), FDslForm::MakeList({
+				FDslForm::MakeSymbol(TEXT("map")),
+				FDslForm::MakeList({FDslForm::MakeString(TEXT("keep")), FDslForm::MakeInt(1)})})));
+			FString Error;
+			TestFalse(TEXT("duplicate key fails"), Write(TEXT("Weights"), FDslForm::MakeList({
+				FDslForm::MakeSymbol(TEXT("map")),
+				FDslForm::MakeList({FDslForm::MakeString(TEXT("x")), FDslForm::MakeInt(1)}),
+				FDslForm::MakeList({FDslForm::MakeString(TEXT("x")), FDslForm::MakeInt(2)})}), &Error));
+			TestTrue(TEXT("names the duplicate"), Error.Contains(TEXT("duplicate key")));
+			FDslForm Form;
+			TestTrue(TEXT("previous value survives"), Read(TEXT("Weights"), Form) == Props::EReadResult::Value
+				&& Form.Items.Num() == 2 && Form.Items[1].Items[0].StringValue == TEXT("keep"));
+		});
+	});
+
+	Describe(TEXT("DomainHooks"), [this]()
+	{
+		It(TEXT("routes a claimed struct through the hook in both directions at any depth"), [this]()
+		{
+			Props::FDslPropertyCodecHooks Hooks;
+			Hooks.IsCustomStruct = [](const UScriptStruct* Struct)
+			{
+				return Struct == FGraphDslCodecTestStruct::StaticStruct();
+			};
+			Hooks.WriteCustomStruct = [](const UScriptStruct*, void* StructPtr, const FDslForm& Value, FString& OutError)
+			{
+				FGraphDslCodecTestStruct* Typed = static_cast<FGraphDslCodecTestStruct*>(StructPtr);
+				if (Value.Kind != EDslFormKind::Int)
+				{
+					OutError = TEXT("hook expects an int");
+					return false;
+				}
+				Typed->Count = static_cast<int32>(Value.IntValue);
+				Typed->Label = TEXT("via-hook");
+				return true;
+			};
+			Hooks.ReadCustomStruct = [](const UScriptStruct*, const void* StructPtr, FDslForm& OutForm)
+			{
+				OutForm = FDslForm::MakeInt(static_cast<const FGraphDslCodecTestStruct*>(StructPtr)->Count);
+				return Props::EReadResult::Value;
+			};
+
+			FString Error;
+			TestTrue(TEXT("hook write"), Props::WriteProperty(Target, Prop(TEXT("Nested")), FDslForm::MakeInt(5), Error, &Hooks));
+			TestEqual(TEXT("hook applied"), Target->Nested.Label, FString(TEXT("via-hook")));
+
+			FDslForm Form;
+			// No default object: the claimed struct must still read through the hook.
+			TestTrue(TEXT("hook read"), Props::ReadProperty(Target, Prop(TEXT("Nested")), nullptr, Form, Error, &Hooks) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::Int && Form.IntValue == 5);
+
+			// Without hooks the same struct takes the generic mapping.
+			TestTrue(TEXT("generic read without hooks"), Read(TEXT("Nested"), Form) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::List);
+		});
+
+		It(TEXT("lets a claimed struct define its own at-default compare"), [this]()
+		{
+			Props::FDslPropertyCodecHooks Hooks;
+			Hooks.IsCustomStruct = [](const UScriptStruct* Struct)
+			{
+				return Struct == FGraphDslCodecTestStruct::StaticStruct();
+			};
+			Hooks.WriteCustomStruct = [](const UScriptStruct*, void*, const FDslForm&, FString&)
+			{
+				return true;
+			};
+			Hooks.ReadCustomStruct = [](const UScriptStruct*, const void* StructPtr, FDslForm& OutForm)
+			{
+				OutForm = FDslForm::MakeInt(static_cast<const FGraphDslCodecTestStruct*>(StructPtr)->Count);
+				return Props::EReadResult::Value;
+			};
+			// Count is the semantic payload; Label stands in for cached bytes the compare ignores.
+			Hooks.IsCustomStructAtDefault = [](const UScriptStruct* Struct, const void* StructPtr, const void* DefaultPtr) -> TOptional<bool>
+			{
+				if (Struct != FGraphDslCodecTestStruct::StaticStruct())
+				{
+					return TOptional<bool>();
+				}
+				return static_cast<const FGraphDslCodecTestStruct*>(StructPtr)->Count
+					== static_cast<const FGraphDslCodecTestStruct*>(DefaultPtr)->Count;
+			};
+
+			FString Error;
+			FDslForm Form;
+			const UGraphDslCodecTestObject* Defaults = GetDefault<UGraphDslCodecTestObject>();
+
+			Target->Nested.Label = TEXT("cache-noise");
+			TestTrue(TEXT("ignored-field drift alone reads at-default"),
+				Props::ReadProperty(Target, Prop(TEXT("Nested")), Defaults, Form, Error, &Hooks)
+					== Props::EReadResult::AtDefault);
+
+			Target->Nested.Count = 7;
+			TestTrue(TEXT("semantic change reads through the hook"),
+				Props::ReadProperty(Target, Prop(TEXT("Nested")), Defaults, Form, Error, &Hooks)
+					== Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::Int && Form.IntValue == 7);
+
+			// An unset verdict falls back to the standard property comparison.
+			Hooks.IsCustomStructAtDefault = [](const UScriptStruct*, const void*, const void*)
+			{
+				return TOptional<bool>();
+			};
+			Target->Nested = Defaults->Nested;
+			TestTrue(TEXT("unset verdict falls back to the standard comparison"),
+				Props::ReadProperty(Target, Prop(TEXT("Nested")), Defaults, Form, Error, &Hooks)
+					== Props::EReadResult::AtDefault);
+		});
+
+		It(TEXT("exposes the read side's at-default decision"), [this]()
+		{
+			/** Writers reuse IsPropertyAtDefault for omission. Hook results take precedence, and a
+			 * missing default is never equal. */
+			Props::FDslPropertyCodecHooks Hooks;
+			Hooks.IsCustomStructAtDefault = [](const UScriptStruct* Struct, const void* StructPtr, const void* DefaultPtr) -> TOptional<bool>
+			{
+				if (Struct != FGraphDslCodecTestStruct::StaticStruct())
+				{
+					return TOptional<bool>();
+				}
+				return static_cast<const FGraphDslCodecTestStruct*>(StructPtr)->Count
+					== static_cast<const FGraphDslCodecTestStruct*>(DefaultPtr)->Count;
+			};
+			const UGraphDslCodecTestObject* Defaults = GetDefault<UGraphDslCodecTestObject>();
+			const FProperty* Nested = Prop(TEXT("Nested"));
+			const void* Value = Nested->ContainerPtrToValuePtr<void>(Target);
+			const void* Default = Nested->ContainerPtrToValuePtr<void>(Defaults);
+
+			Target->Nested.Label = TEXT("cache-noise");
+			TestFalse(TEXT("cache drift is not at-default without the hook"),
+				Props::IsPropertyAtDefault(Nested, Value, Default));
+			TestTrue(TEXT("the hook verdict wins over the standard comparison"),
+				Props::IsPropertyAtDefault(Nested, Value, Default, &Hooks));
+			Target->Nested.Count = 7;
+			TestFalse(TEXT("a semantic change is not at-default"),
+				Props::IsPropertyAtDefault(Nested, Value, Default, &Hooks));
+			TestFalse(TEXT("no default pointer is never at-default"),
+				Props::IsPropertyAtDefault(Nested, Value, nullptr, &Hooks));
+			Target->Nested = Defaults->Nested;
+		});
+	});
+
+	Describe(TEXT("InstancedSelectorPairing"), [this]()
+	{
+		It(TEXT("skips the selector callback on a same-class rewrite and resets omitted fields"), [this]()
+		{
+			UGraphDslCodecTestSelectorOwner* Owner = NewObject<UGraphDslCodecTestSelectorOwner>(GetTransientPackage());
+			FProperty* Payload = UGraphDslCodecTestSelectorOwner::StaticClass()->FindPropertyByName(TEXT("Payload"));
+			auto MakeClassForm = [](UClass* Class, TArray<FDslForm> Extra)
+			{
+				TArray<FDslForm> Items;
+				Items.Add(FDslForm::MakeSymbol(FString::Printf(TEXT("class:%s"), *Class->GetPathName())));
+				Items.Append(MoveTemp(Extra));
+				return FDslForm::MakeList(MoveTemp(Items));
+			};
+			FString Error;
+
+			// The first write changes the class (null to payload), so the callback builds the instance.
+			TestTrue(TEXT("first write"), Props::WriteProperty(Owner, Payload,
+				MakeClassForm(UGraphDslCodecTestPayload::StaticClass(),
+					{ FDslForm::MakeSymbol(TEXT(":Amount")), FDslForm::MakeInt(3) }), Error));
+			TestEqual(TEXT("class change fires the callback"), Owner->SelectorCallbackCount, 1);
+
+			// A same-class rewrite skips the callback, and omitted fields land at class defaults.
+			TestTrue(TEXT("second write"), Props::WriteProperty(Owner, Payload,
+				MakeClassForm(UGraphDslCodecTestPayload::StaticClass(),
+					{ FDslForm::MakeSymbol(TEXT(":Amount")), FDslForm::MakeInt(5) }), Error));
+			TestEqual(TEXT("same-class rewrite skips the callback"), Owner->SelectorCallbackCount, 1);
+			TestNotNull(TEXT("instance survives"), Owner->Payload.Get());
+			TestEqual(TEXT("listed field applied"), Owner->Payload->Amount, 5);
+			TestFalse(TEXT("omitted field is the class default, not the factory value"),
+				Owner->Payload->bFactoryFlag);
+
+			// A genuine class switch still routes through the callback.
+			TestTrue(TEXT("variant write"), Props::WriteProperty(Owner, Payload,
+				MakeClassForm(UGraphDslCodecTestPayloadVariant::StaticClass(), {}), Error));
+			TestEqual(TEXT("class switch fires the callback"), Owner->SelectorCallbackCount, 2);
+			TestTrue(TEXT("variant installed"), Owner->Payload != nullptr
+				&& Owner->Payload->GetClass() == UGraphDslCodecTestPayloadVariant::StaticClass());
+		});
+	});
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
