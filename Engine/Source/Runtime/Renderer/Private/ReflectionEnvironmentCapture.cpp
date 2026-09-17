@@ -1280,7 +1280,7 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 		FRDGTexture* FilteredCube = FilterReflectionEnvironment(GraphBuilder, ShaderMap, ScratchCube, nullptr);
 
 		// Matches logic in UpdateSceneCaptureContents
-		if (PlatformSupportsDiffuseFromCapture(Scene.GetShaderPlatform()))
+		if (VolumeProxy->bSceneCaptureContributesDiffuse && PlatformSupportsDiffuseFromCapture(Scene.GetShaderPlatform()))
 		{
 			static auto* CVarDiffuseReference = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.SceneCapture.DiffuseIrradianceReference"));
 

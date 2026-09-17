@@ -70,7 +70,7 @@ public:
 
 		if ((Data4[3] & 0x1) == uint32(UAmbientLightingVolumeComponentShape::Sphere))
 		{
-			// Bounding sphere over the AABB.
+			// Bounding sphere over the ellipsoid.
 			return FMath::Max3(AsFloat(Data3[0]), AsFloat(Data3[1]), AsFloat(Data3[2]));
 		}
 

@@ -386,8 +386,14 @@ const FReflectionCaptureProxyBase* FReflectionEnvironmentSceneExtension::FindClo
 			// Choose the closest ReflectionCapture or record the first one found.
 			if (ClosestInfluencingCaptureIndex == INDEX_NONE || DistanceSquared < ClosestDistanceSquared)
 			{
-				ClosestDistanceSquared = DistanceSquared;
-				ClosestInfluencingCaptureIndex = CaptureIndex;
+				const FReflectionCaptureProxyBase* Proxy = ReflectionSceneData.RegisteredReflectionCaptures[CaptureIndex];
+
+				// The single capture per-primitive path this services only supports specular, so we should skip captures with no specular contribution
+				if (!Proxy->IsAmbientLightingVolume() || static_cast<const FAmbientLightingVolumeSceneProxy*>(Proxy)->bSceneCaptureContributesSpecular)
+				{
+					ClosestDistanceSquared = DistanceSquared;
+					ClosestInfluencingCaptureIndex = CaptureIndex;
+				}
 			}
 		}
 	}
@@ -541,14 +547,31 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 		EReflectionCaptureShaderFlags CaptureFlags = EReflectionCaptureShaderFlags::None;
 		if (CurrentCapture->IsAmbientLightingVolume())
 		{
-			EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::IsAmbientLightingVolume);
+			const FAmbientLightingVolumeSceneProxy* Proxy = static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture);
+			const bool bContributesSpecular = Proxy->bSceneCaptureContributesSpecular;
+			const bool bContributesDiffuse = Proxy->bSceneCaptureContributesDiffuse;
+
+			// A capture which contributes nothing should be culled earlier and not make it this far
+			checkSlow(bContributesSpecular || bContributesDiffuse);
+
+			if (bContributesSpecular)
+			{
+				EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::ContributesSpecular);
+			}
 
 			// Only ambient lighting volume captures convolve irradiance into their low mips, so only they can be sampled for diffuse; the
 			// per-volume checkbox then decides whether an eligible volume actually opts in. Baked captures never qualify.
-			if (static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->bSceneCaptureContributesDiffuse)
+			if (bContributesDiffuse)
 			{
 				EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::ContributesDiffuse);
 			}
+
+			EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::IsAmbientLightingVolume);
+		}
+		else
+		{
+			// ReflectionCapture components always contribute only specular
+			EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::ContributesSpecular);
 		}
 
 		const float ShapeAndFlagsValue = PackReflectionCaptureShapeAndFlags(CurrentCapture->Shape, CaptureFlags);

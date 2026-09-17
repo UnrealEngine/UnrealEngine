@@ -25,9 +25,9 @@ enum class EAmbientLightingVolumeBlendMode : uint8
 
 /**
  * The subset of component state the render thread mirrors and that a live proxy can absorb without being rebuilt.
- * Deliberately excludes anything a live proxy cannot absorb (bCaptureEnabled, Brightness, CaptureOffset, Guid,
- * SourceCubemap, SourceCubemapRotation) and anything the render thread owns (PackedIndex, SortedCaptureIndex,
- * the mobile uniform buffer).
+ * Deliberately excludes anything a live proxy cannot absorb (bSceneCaptureContributesSpecular/Diffuse, Brightness,
+ * CaptureOffset, Guid, SourceCubemap, SourceCubemapRotation) and anything the render thread owns (PackedIndex,
+ * SortedCaptureIndex, the mobile uniform buffer).
  */
 struct FAmbientLightingVolumeRenderData
 {
@@ -37,7 +37,7 @@ struct FAmbientLightingVolumeRenderData
 	/** Inclusive bound on the component's VolumeSortPriority, matching its ClampMin/ClampMax metadata. */
 	static constexpr int32 MaxAbsVolumeSortPriority			= 127;
 
-	FLinearColor					Tint					= FLinearColor::White;
+	FLinearColor					DiffuseTint				= FLinearColor::White;
 	FLinearColor					SpecularTint			= FLinearColor::White;
 	float							SoftTransitionDistance	= MinSoftTransitionDistance;
 	EAmbientLightingVolumeShape		VolumeShape				= EAmbientLightingVolumeShape::Box;
@@ -84,21 +84,20 @@ public:
 	class UAmbientLightingVolumeComponent* ComponentGT;
 
 	FTransform VolumeTransform;
-
 	EAmbientLightingVolumeShape VolumeShape;
 
-	FLinearColor Tint;
+	/* Skylight tint info */
+	bool bTintEnabled;
+	FLinearColor DiffuseTint;
 	FLinearColor SpecularTint;
-
+	uint8 BlendMode;
 	uint8 VolumeSortPriority;
 
-	/** Which of this volume's features are active. A single proxy may service tint, runtime capture, or both. */
-	bool bTintEnabled;
-	uint8 BlendMode;
-	bool bSceneCaptureEnabled;
+	/** Scene capture info */
+	bool bSceneCaptureContributesSpecular;
 	bool bSceneCaptureContributesDiffuse;
 
-	/** Source asset for a RuntimeCubemapCopy fill, null for any other fill mode or when none is assigned. */
-	UTextureCube* SourceCubemap;
+	/** Used for SpecifiedCubemap/RuntimeCubemapCopy mode only */
+	UTextureCube* SourceCubemap; // Can be null
 	float SourceCubemapRotation;
 };

@@ -160,9 +160,11 @@ void ReflectionEnvironmentSkyLighting(
 	inout FLightAccumulator DirectLighting)
 {
 	half3 SpecularTint = half3(1.0, 1.0, 1.0);
+	half3 DiffuseTint = half3(1.0, 1.0, 1.0);
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS
 	const FALVSample ALVSample = SampleAmbientLightingVolumesFromTile(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition);
 	SpecularTint = ALVSample.SpecularTint;
+	DiffuseTint = ALVSample.DiffuseTint;
 #endif
 
 	half IndirectIrradiance = GBuffer.IndirectIrradiance;
@@ -177,6 +179,7 @@ void ReflectionEnvironmentSkyLighting(
 			, IndirectIrradiance
 			, GridIndex
 			, SpecularTint
+			, DiffuseTint
 			, DirectLighting);
 
 	// Diffuse only: a static skylight has its diffuse baked into the lightmaps, but its specular and average brightness are still composited by AccumulateReflection above

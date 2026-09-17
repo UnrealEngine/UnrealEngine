@@ -32,9 +32,10 @@ namespace EReflectionCaptureShape
  */
 enum class EReflectionCaptureShaderFlags : uint32
 {
-	None				= 0,
-	ContributesDiffuse	= 1u << 2,
-	IsAmbientLightingVolume = 1u << 3,
+	None					= 0,
+	ContributesSpecular		= 1u << 2,
+	ContributesDiffuse		= 1u << 3,
+	IsAmbientLightingVolume = 1u << 4,
 };
 ENUM_CLASS_FLAGS(EReflectionCaptureShaderFlags);
 

@@ -61,7 +61,7 @@ FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent
 	}
 
 	FAmbientLightingVolumeRenderData Data;
-	Data.Tint							= SanitizeTint(Component.Tint);
+	Data.DiffuseTint					= SanitizeTint(Component.DiffuseTint);
 	Data.SpecularTint					= SanitizeTint(Component.SpecularTint);
 	Data.SoftTransitionDistance			= SanitizeSoftTransitionDistance(Component.SoftTransitionDistance);
 	Data.VolumeShape					= static_cast<EAmbientLightingVolumeShape>(ComponentShape);
@@ -74,7 +74,7 @@ FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent
 void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVolumeRenderData& InData)
 {
 	VolumeShape						= InData.VolumeShape;
-	Tint							= InData.Tint;
+	DiffuseTint						= InData.DiffuseTint;
 	SpecularTint					= InData.SpecularTint;
 	SoftTransitionDistance			= InData.SoftTransitionDistance;
 	VolumeSortPriority				= InData.VolumeSortPriority;
@@ -103,24 +103,37 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 			? EReflectionCaptureFillMode::RuntimeCubemapCopy
 			: EReflectionCaptureFillMode::RuntimeSceneCapture)
 	, ComponentGT(InComponent)
-	, bSceneCaptureEnabled(InComponent->CaptureSource != EAmbientLightingVolumeCaptureSource::None)
-	, bSceneCaptureContributesDiffuse(InComponent->bDiffuseFromCapture)
 {
-	// Initialize common reflection-capture settings
+	// Common reflection-capture settings
 	PackedIndex = INDEX_NONE;
 	SortedCaptureIndex = INDEX_NONE;
 
 	Brightness = InComponent->Brightness;
 	CaptureOffset = FVector3f(InComponent->CaptureOffset);
 
-	EncodedHDRCubemap = nullptr;			// A runtime capture has no baked encoded HDR cubemap.
+	EncodedHDRCubemap = nullptr;
 	EncodedHDRAverageBrightness = 1.0f;
 
-	const bool bUsingSourceCubemap = FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy;
-	SourceCubemap = (bUsingSourceCubemap && InComponent->Cubemap) ? InComponent->Cubemap.Get() : nullptr;
-	SourceCubemapRotation = FMath::DegreesToRadians(InComponent->SourceCubemapAngle);
+	// ALV specific scene capture settings
+	if (InComponent->CaptureSource != EAmbientLightingVolumeCaptureSource::None)
+	{
+		bSceneCaptureContributesSpecular = InComponent->bApplySpecular;
+		bSceneCaptureContributesDiffuse = InComponent->bApplyDiffuse;
+		
+		const bool bUsingSourceCubemap = (FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy);
+		SourceCubemap = (bUsingSourceCubemap && InComponent->Cubemap) ? InComponent->Cubemap.Get() : nullptr;
+		SourceCubemapRotation = FMath::DegreesToRadians(InComponent->SourceCubemapAngle);
+	}
+	else
+	{
+		bSceneCaptureContributesSpecular = false;
+		bSceneCaptureContributesDiffuse = false;
+		SourceCubemap = nullptr;
+		SourceCubemapRotation = 0.0f;
+	}
 
-	// Ordering matters: SetTransform derives InfluenceRadius from Shape, which ApplyRenderData establishes.
+	// ALV specific tint settings are initialized in ApplyRenderData.
+	// Order matters here, SetTransform must be called after ApplyRenderData to re-derive InfluenceRadius based on the volume shape.
 	ApplyRenderData(FAmbientLightingVolumeRenderData::FromComponent(*InComponent));
 	SetTransform(InComponent->GetComponentTransform().ToMatrixWithScale());
 

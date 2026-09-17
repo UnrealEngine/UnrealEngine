@@ -307,8 +307,9 @@ half ComputeMixingWeight(half IndirectIrradiance, half AverageBrightness, half R
 #define REFLECTION_CAPTURE_SHAPE_SPHERE					0
 #define REFLECTION_CAPTURE_SHAPE_BOX					1
 #define REFLECTION_CAPTURE_SHAPE_PLANE					2
-#define REFLECTION_CAPTURE_CONTRIBUTES_DIFFUSE			4
-#define REFLECTION_CAPTURE_IS_AMBIENT_LIGHTING_VOLUME	8
+#define REFLECTION_CAPTURE_CONTRIBUTES_SPECULAR			4
+#define REFLECTION_CAPTURE_CONTRIBUTES_DIFFUSE			8
+#define REFLECTION_CAPTURE_IS_AMBIENT_LIGHTING_VOLUME	16
 
 bool ReflectionCaptureIsSphereShaped(float4 CaptureProperties)
 {
@@ -328,6 +329,11 @@ bool ReflectionCaptureIsPlaneShaped(float4 CaptureProperties)
 bool ReflectionCaptureIsBoxOrPlaneShaped(float4 CaptureProperties)
 {
 	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_SHAPE_MASK) > 0;
+}
+
+bool ReflectionCaptureContributesSpecular(float4 CaptureProperties)
+{
+	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_CONTRIBUTES_SPECULAR) != 0;
 }
 
 bool ReflectionCaptureContributesDiffuse(float4 CaptureProperties)

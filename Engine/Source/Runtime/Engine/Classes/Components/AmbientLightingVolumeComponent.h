@@ -63,7 +63,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 
 	/** Tint applied to the diffuse sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Diffuse Tint", ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
-	FLinearColor Tint = FLinearColor::Gray;
+	FLinearColor DiffuseTint = FLinearColor::Gray;
 
 	/** Only applied when Lumen is disabled. Tint applied to the specular sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", DisplayName = "Specular Tint", ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
@@ -77,9 +77,24 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
 	int32 VolumeSortPriority = 0;
 
-	/** Where this volume's scene capture gets its content from, or None for no scene capture. */
+	/**
+	 * Where this volume's scene capture gets its content from, or None for no scene capture.
+	 * Captures will not be registered with the scene if bApplySpecular and bApplyDiffuse are both false.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture")
 	EAmbientLightingVolumeCaptureSource CaptureSource = EAmbientLightingVolumeCaptureSource::None;
+
+	/** Whether or not the scene capture contributes specular reflections. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None"))
+	bool bApplySpecular = true;
+
+	/**
+	 * Whether or not the scene capture should contribute diffuse irradiance. Requires an additional convolve step on the base cubemap.
+	 * Note that calculating diffuse irradiance requires capturing and/or uploading the specular cubemap, so enabling diffuse incurs some of the cost of the specular path even if specular is disabled.
+	 * Requires r.ReflectionCapture.DiffuseFromCapture=1 at cook time. Currently unsupported when Lumen is active.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None"))
+	bool bApplyDiffuse = true;
 
 	/** Cubemap to use for the scene capture if CaptureSource is set to SpecifiedCubemap. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap", EditConditionHides))
@@ -112,10 +127,6 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None", UIMin = ".5", UIMax = "4"))
 	float Brightness = 1.0f;
 
-	/** Whether or not the scene capture should also calculate and apply diffuse irradiance. Requires r.ReflectionCapture.DiffuseFromCapture=1 at cook time. Currently unsupported when Lumen is active. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None"))
-	bool bDiffuseFromCapture = true;
-
 	/** World space offset to apply before capturing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene Capture", AdvancedDisplay, meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::RuntimeCapture", EditConditionHides))
 	FVector CaptureOffset = FVector::ZeroVector;
@@ -124,12 +135,11 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY()
 	bool bUseRuntimeReflectionCapture_DEPRECATED = false;
 
-
 	/**
 	 * Sets the tint applied to this volume's diffuse sky lighting contribution.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sky Lighting Tint")
-	ENGINE_API void SetTint(FLinearColor NewValue);
+	ENGINE_API void SetDiffuseTint(FLinearColor NewValue);
 
 	/**
 	 * Sets the tint applied to this volume's specular sky lighting contribution.

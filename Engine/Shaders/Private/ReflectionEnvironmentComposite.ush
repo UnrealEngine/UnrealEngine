@@ -76,6 +76,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 		float3 CaptureVector = TranslatedWorldPosition - CaptureTranslatedWorldPosition;
 		float CaptureVectorLength = sqrt(dot(CaptureVector, CaptureVector));		
 
+		const bool bCaptureContributesSpecular = ReflectionCaptureContributesSpecular(CaptureProperties);
 #if DIFFUSE_FROM_CAPTURE
 		const bool bCaptureContributesDiffuse = ReflectionCaptureContributesDiffuse(CaptureProperties);
 
@@ -174,6 +175,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 			// Fade the capture in or out over time.
 			DistanceAlpha *= CaptureFade;
 
+			float SpecularAlpha = bCaptureContributesSpecular ? DistanceAlpha : 0.0f;
 #if DIFFUSE_FROM_CAPTURE
 			float DiffuseAlpha = bCaptureContributesDiffuse ? DistanceAlpha : 0.0f;
 #endif
@@ -203,16 +205,16 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 				}
 #endif
 
-				Sample.rgb *= DistanceAlpha * CaptureProperties.r * IndirectSpecularOcclusion * ImageBasedReflections.a;
-				Sample.a *= DistanceAlpha;
+				Sample.rgb *= SpecularAlpha * CaptureProperties.r * IndirectSpecularOcclusion * ImageBasedReflections.a;
+				Sample.a *= SpecularAlpha;
 
 				// Under operator (back to front)
 				ImageBasedReflections.rgb += Sample.rgb;
 				ImageBasedReflections.a *= 1 - Sample.a;
 
 				float AverageBrightness = CaptureOffsetAndAverageBrightness.w;
-				CompositedAverageBrightness.x += AverageBrightness * DistanceAlpha * CompositedAverageBrightness.y;
-				CompositedAverageBrightness.y *= 1 - DistanceAlpha;
+				CompositedAverageBrightness.x += AverageBrightness * SpecularAlpha * CompositedAverageBrightness.y;
+				CompositedAverageBrightness.y *= 1 - SpecularAlpha;
 
 #if DIFFUSE_FROM_CAPTURE
 				OutDiffuseIBL.rgb += DiffuseSample * (DiffuseAlpha * CaptureProperties.r * OutDiffuseIBL.a);

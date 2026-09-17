@@ -168,7 +168,11 @@ bool PlatformSupportsDiffuseFromCapture(FStaticShaderPlatform Platform)
 
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
-	if (Scene && Scene->HasAnyAmbientLightingVolume() && !SceneViewFamily.UseDebugViewPS())
+	// Check bIsReflectionCapture rather than bIsSceneCapture to specifically exclude ALVs from their own scene captures
+	if (Scene && Scene->HasAnyAmbientLightingVolume()
+		&& !SceneViewFamily.UseDebugViewPS()
+		&& SceneViewFamily.Views.Num()
+		&& !SceneViewFamily.Views[0]->bIsReflectionCapture)
 	{
 		return ProjectSupportsAmbientLightingVolumes(Scene->GetShaderPlatform()) && CVarAmbientLightingVolume.GetValueOnRenderThread();
 	}
@@ -254,7 +258,7 @@ void SetDummyAmbientLightingVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FVi
 =============================================================================*/
 
 /** Whether the volume's runtime reflection capture should be registered in the scene. */
-static bool ShouldRegisterAmbientLightingVolumeSceneCapture(const FAmbientLightingVolumeSceneProxy* VolumeProxy)
+static bool ShouldRegisterAmbientLightingVolumeSceneCapture(const FAmbientLightingVolumeSceneProxy* VolumeProxy, EShaderPlatform ShaderPlatform)
 {
 	static auto* CVarRuntimeCapture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowSceneCapture"));
 
@@ -264,7 +268,10 @@ static bool ShouldRegisterAmbientLightingVolumeSceneCapture(const FAmbientLighti
 		return false;
 	}
 
-	return VolumeProxy->bSceneCaptureEnabled && CVarRuntimeCapture && CVarRuntimeCapture->GetValueOnAnyThread() != 0;
+	const bool bContributesDiffuse = VolumeProxy->bSceneCaptureContributesDiffuse && PlatformSupportsDiffuseFromCapture(ShaderPlatform);
+
+	return (bContributesDiffuse || VolumeProxy->bSceneCaptureContributesSpecular)
+		&& CVarRuntimeCapture && CVarRuntimeCapture->GetValueOnAnyThread() != 0;
 }
 
 /** Whether a volume's skylight tint should be registered in Scene->AmbientLightingVolumes and applied to the scene. */
@@ -300,7 +307,7 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 
 	// Every runtime captured volume is a budget candidate and starts active in the consume paths; the budget loop in
 	// AllocateReflectionCaptures deactivates the over-budget subset and reactivates when back in budget.
-	if (ShouldRegisterAmbientLightingVolumeSceneCapture(VolumeProxy))
+	if (ShouldRegisterAmbientLightingVolumeSceneCapture(VolumeProxy, ShaderPlatform))
 	{
 		FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
 
@@ -996,7 +1003,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		FAmbientLightingVolumeSceneProxy* Proxy = Scene->AmbientLightingVolumes[VolumeIndex];
 
 		const bool bIsIdentity = (Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::Multiply))
-			&& Proxy->Tint.R == 1.0f && Proxy->Tint.G == 1.0f && Proxy->Tint.B == 1.0f
+			&& Proxy->DiffuseTint.R == 1.0f && Proxy->DiffuseTint.G == 1.0f && Proxy->DiffuseTint.B == 1.0f
 			&& Proxy->SpecularTint.R == 1.0f && Proxy->SpecularTint.G == 1.0f && Proxy->SpecularTint.B == 1.0f;
 
 		if (!Proxy->bTintEnabled || bIsIdentity)
@@ -1038,9 +1045,9 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		It->Data3[3] = AsUint32(Proxy->SoftTransitionDistance);
 
 		// Data4.xyz = Tint RGB, Data4.w = Volume shape
-		It->Data4[0] = AsUint32(Proxy->Tint.R);
-		It->Data4[1] = AsUint32(Proxy->Tint.G);
-		It->Data4[2] = AsUint32(Proxy->Tint.B);
+		It->Data4[0] = AsUint32(Proxy->DiffuseTint.R);
+		It->Data4[1] = AsUint32(Proxy->DiffuseTint.G);
+		It->Data4[2] = AsUint32(Proxy->DiffuseTint.B);
 
 		ensure(uint32(Proxy->VolumeShape) == 0 || uint32(Proxy->VolumeShape) == 1); // Only two shapes supported for now, but we can pack more bits in there if we need to.
 		ensure(uint32(Proxy->BlendMode) == 0 || uint32(Proxy->BlendMode) == 1);		// Only two shapes supported for now, but we can pack more bits in there if we need to.

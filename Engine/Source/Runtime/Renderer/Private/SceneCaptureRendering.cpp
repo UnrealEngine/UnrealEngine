@@ -1747,7 +1747,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		Transform.SetScale3D(FVector::OneVector);
 	}
 
-	bool bIsAmbientLightingVolumeRuntimeCapture = CaptureComponent->AmbientLightingVolumeComponent != nullptr;
+	const bool bIsAmbientLightingVolumeRuntimeCapture = CaptureComponent->AmbientLightingVolumeComponent != nullptr;
+	const bool bDoesRuntimeCaptureContributeDiffuse = bIsAmbientLightingVolumeRuntimeCapture && CaptureComponent->AmbientLightingVolumeComponent->bApplyDiffuse;
 
 	UTextureRenderTargetCube* TextureTarget = nullptr;
 	FTextureRenderTargetCubeResource* TextureRenderTarget = nullptr;
@@ -2106,6 +2107,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				, bGenerateMips
 				, GenerateMipsParams
 				, AmbientLightingVolumeComponent = CaptureComponent->AmbientLightingVolumeComponent
+				, bDoesRuntimeCaptureContributeDiffuse
 				, TimeSliceMask
 				, TimeSliceFirst
 			] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
@@ -2181,8 +2183,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				// wait on its next timeslice.
 				if (bIncludesLastFace && !ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed)
 				{
-					// Only generate diffuse irradiance mips if the rendering feature is enabled for the reflection pass.
-					if (PlatformSupportsDiffuseFromCapture(Inputs.Renderer->ShaderPlatform))
+					// Only generate diffuse irradiance mips if the rendering feature is enabled and the ambient lighting volume runtime capture opts in.
+					if (bDoesRuntimeCaptureContributeDiffuse && PlatformSupportsDiffuseFromCapture(Inputs.Renderer->ShaderPlatform))
 					{
 						if (CVarDiffuseIrradianceReference.GetValueOnRenderThread())
 						{

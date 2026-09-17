@@ -535,6 +535,7 @@ half AccumulateReflection(
 	half IndirectIrradiance, 
 	uint GridIndex, 
 	half3 SpecularTint,
+	half3 DiffuseTint,
 	inout FLightAccumulator DirectLighting)
 {
 	half3 SpecularIBLLighting = (half3)0.0f;
@@ -626,7 +627,7 @@ half AccumulateReflection(
 	}
 
 #if DIFFUSE_FROM_CAPTURE
-	DiffuseIBL.xyz *= DiffuseColor * GBuffer.GBufferAO;
+	DiffuseIBL.xyz *= DiffuseColor * GBuffer.GBufferAO * DiffuseTint;
 #endif
 
 	LightAccumulator_AddSplit(DirectLighting, DiffuseIBL.xyz, SpecularIBLLighting * SpecularTint, 0.0f, 1.0f, false);

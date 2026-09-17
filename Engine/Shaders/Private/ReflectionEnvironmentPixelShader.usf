@@ -645,17 +645,17 @@ void ReflectionEnvironmentSkyLighting(
 			#endif 
 			}
 
+		#if DIFFUSE_FROM_CAPTURE
+			DiffuseLighting += CaptureDiffuseLighting;
+		#endif
+
 		#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
-			DiffuseLighting *= ALVSample.DiffuseTint; // 0 when Lumen diffuse GI is used
+			// Tints sky diffuse (0 when Lumen diffuse GI is used) and capture diffuse
+			DiffuseLighting *= ALVSample.DiffuseTint;
 
 			#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
 			SpecularLighting *= ALVSample.SpecularTint; // Affects sky reflections.
 			#endif
-		#endif
-
-		#if DIFFUSE_FROM_CAPTURE
-			// The capture cubemap already carries the volume's own lighting, so it is not tinted again.
-			DiffuseLighting += CaptureDiffuseLighting;
 		#endif
 
 			FLightAccumulator Out = (FLightAccumulator)0;
