@@ -86,7 +86,7 @@ public:
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
-	RENDERCORE_API void FillParameters(FParameters& Parameters, const FLinearColor* Colors, int32 NumColors);
+	RENDERCORE_API static void FillParameters(FParameters& Parameters, const FLinearColor* Colors, int32 NumColors);
 };
 
 /**
