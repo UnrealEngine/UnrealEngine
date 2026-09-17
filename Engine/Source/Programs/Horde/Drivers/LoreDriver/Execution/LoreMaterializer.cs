@@ -268,7 +268,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// </summary>
 	public const string TypeName = "Lore";
 
-	internal const int CurrentStateVersion = 3;
+	internal const int CurrentStateVersion = 4;
 	internal enum TransactionStatus { Clean = 0, Dirty = 1 }
 
 	internal record WorkspaceFile(string ClientFile, string LocalFile);
@@ -422,6 +422,8 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		// Step 2a2: State version upgrade - force re-clone to pick up materializer fixes.
 		// Version 2→3: view hash comparison was broken (hash was overwritten before comparison),
 		// so workspaces may have stale files from old views. One-time re-clone to fix.
+		// Version 3→4: workspaces could hold files the synced revision had deleted, so builds
+		// compiled sources that no longer existed upstream. One-time re-clone to fix.
 		if (hasExistingRepo && previousState != null && previousState.Version < CurrentStateVersion)
 		{
 			_logger.LogInformation("State version upgrade ({OldVersion} -> {NewVersion}). Forcing clean clone.", previousState.Version, CurrentStateVersion);

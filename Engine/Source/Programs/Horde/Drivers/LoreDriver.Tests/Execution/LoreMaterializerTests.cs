@@ -276,9 +276,9 @@ namespace LoreDriver.Tests.Execution
 
 		[TestMethod]
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MSTEST0032:Assertion condition is always true", Justification = "")]
-		public void CurrentStateVersion_Is3()
+		public void CurrentStateVersion_Is4()
 		{
-			Assert.AreEqual(3, LoreMaterializer.CurrentStateVersion, "CurrentStateVersion should be 3");
+			Assert.AreEqual(4, LoreMaterializer.CurrentStateVersion, "CurrentStateVersion should be 4");
 		}
 
 		[TestMethod]
