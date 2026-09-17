@@ -224,6 +224,14 @@ type SearchState = {
    category?: string;
 }
 
+// Refreshes the agent list after modifying agents. This has to invalidate, as a plain update sends a
+// modifiedAfter cursor and is served from the server's agent cache, which is only rebuilt on a 30 second
+// timer - so the agents that were just modified are the ones missing from the response, and the change
+// doesn't show up in the table until a later poll. Invalidating rebuilds the cache and drops the cursor.
+function updateModifiedAgents() {
+   agentStore.update(false, true);
+}
+
 class LocalState {
 
    // agent update function params
@@ -235,7 +243,7 @@ class LocalState {
    @observable agentStatusFilter = new Set<string>();
 
    // table selection
-   selection: Selection = new Selection({ onSelectionChanged: () => { this.setAgentsSelectedCount(this.selection.getSelectedCount()); } });
+   selection: Selection = this.createSelection();
    currentSelection: AgentData[] = [];
    // number of agents selected for the button
    @observable agentsSelectedCount = 0;
@@ -259,11 +267,20 @@ class LocalState {
    @observable mouseX = 0;
    @observable mouseY = 0;
 
+   // key the selection on the agent id, so selected agents stay selected as the table refreshes
+   // and rows move around, rather than whatever agent now happens to be at the selected row index
+   private createSelection() {
+      return new Selection({
+         getKey: (item) => (item as AgentData).id,
+         onSelectionChanged: () => { this.setAgentsSelectedCount(this.selection.getSelectedCount()); }
+      });
+   }
+
    @action
    resetState() {
       this.agentFilter = "";
       this.filterExactMatch = false;
-      this.selection = new Selection({ onSelectionChanged: () => { this.setAgentsSelectedCount(this.selection.getSelectedCount()); } });
+      this.selection = this.createSelection();
       this.currentSelection = [];
       this.deleteAgentDialogIsOpen = false;
       this.searchState = {};
@@ -345,7 +362,7 @@ class LocalState {
          }
       }).catch(function (errors) {
       }).finally(function () {
-         agentStore.update();
+         updateModifiedAgents();
       });
    }
 
@@ -365,7 +382,7 @@ class LocalState {
          that.setEditCommentDialogOpen(false);
       }).catch(function (errors) {
       }).finally(function () {
-         agentStore.update();
+         updateModifiedAgents();
       });
    }
 
@@ -385,7 +402,7 @@ class LocalState {
          }
       }).catch(function (errors) {
       }).finally(function () {
-         agentStore.update();
+         updateModifiedAgents();
       });
    };
 
@@ -422,7 +439,7 @@ class LocalState {
          });
       }
 
-      agentStore.update();
+      updateModifiedAgents();
 
    };
 
@@ -464,7 +481,7 @@ class LocalState {
       }).finally(function () {
          that.selection.setAllSelected(false);
          that.currentSelection = [];
-         agentStore.update(false, true);
+         updateModifiedAgents();
       });
    };
 
@@ -1131,7 +1148,7 @@ class EditPoolsModalState {
       }).catch(function (errors) {
       }).finally(function () {
          that.setClose();
-         agentStore.update();
+         updateModifiedAgents();
       });
    }
 }
@@ -1319,7 +1336,7 @@ class SelectPoolsModalState {
       }).catch(function (errors) {
       }).finally(function () {
          that.setIsOpen(false);
-         agentStore.update();
+         updateModifiedAgents();
       });
    }
 }
@@ -1327,6 +1344,27 @@ class SelectPoolsModalState {
 const localState = new LocalState();
 const editPoolsModalState = new EditPoolsModalState();
 const selectPoolsModalState = new SelectPoolsModalState();
+
+// only offered from the right click context menu, as it acts on a single agent
+function openAgentAudit() {
+   if (localState.currentSelection?.length && localState.currentSelection[0].id) {
+
+      const href = `/audit/agent/${encodeURIComponent(localState.currentSelection[0].id)}`;
+      window.open(href, "_blank")
+   }
+}
+
+// only offered from the right click context menu, as it acts on a single agent
+function openAgentRemoteDesktop() {
+   if (localState.currentSelection?.length && localState.currentSelection[0].id) {
+      // @todo: this assumes the id is the ip, should have a private ip property on agents instead
+      let ip = localState.currentSelection[0].id;
+      if (ip.startsWith("10-")) {
+         ip = ip.replaceAll("-", ".")
+      }
+      window.open(`ugs://rdp?host=${ip}`, "_self")
+   }
+}
 
 // these are static and dont need to be re-init'd on every draw
 const agentSelectedProps: IContextualMenuProps = {
@@ -1360,6 +1398,12 @@ const agentSelectedProps: IContextualMenuProps = {
          else if (item.key === "editcomment") {
             localState.setEditCommentDialogOpen(true);
          }
+         else if (item.key === "shutdown") {
+            localState.setShutdownBuilderDialogOpen(true);
+         }
+         else if (item.key === "cancelleases") {
+            localState.setCancelLeasesDialogOpen(true);
+         }
 
       }
    },
@@ -1373,16 +1417,8 @@ const agentSelectedProps: IContextualMenuProps = {
          text: 'Disable',
       },
       {
-         key: 'audit',
-         text: 'Audit',
-      },
-      {
          key: 'editcomment',
          text: 'Edit Comment',
-      },
-      {
-         key: 'remotedesktop',
-         text: 'Remote Desktop',
       },
       {
          key: 'changePools',
@@ -1434,16 +1470,7 @@ const agentContextMenuProps: IContextualMenuItem[] = [
    {
       key: 'remotedesktop',
       text: 'Remote Desktop',
-      onClick: () => {
-         if (localState.currentSelection?.length && localState.currentSelection[0].id) {
-            // @todo: this assumes the id is the ip, should have a private ip property on agents instead
-            let ip = localState.currentSelection[0].id;
-            if (ip.startsWith("10-")) {
-               ip = ip.replaceAll("-", ".")
-            }
-            window.open(`ugs://rdp?host=${ip}`, "_self")
-         }
-      }
+      onClick: () => openAgentRemoteDesktop()
    },
    {
       key: 'editcomment',
@@ -1453,13 +1480,7 @@ const agentContextMenuProps: IContextualMenuItem[] = [
    {
       key: 'audit',
       text: 'Audit',
-      onClick: () => {
-         if (localState.currentSelection?.length && localState.currentSelection[0].id) {
-
-            const href = `/audit/agent/${encodeURIComponent(localState.currentSelection[0].id)}`;
-            window.open(href, "_blank")
-         }
-      }
+      onClick: () => openAgentAudit()
    },
    {
       key: 'editPools',
@@ -2635,6 +2656,7 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
                compact={true}
                setKey="set"
                items={agentItems}
+               getKey={(item: AgentData) => item.id}
                columns={localState.columnsState.filter(colState => { return colState.isChecked; }).map(colState => { return colState.columnDef!; })}
                selection={localState.selection}
                onRenderDetailsHeader={onRenderDetailsHeader}
