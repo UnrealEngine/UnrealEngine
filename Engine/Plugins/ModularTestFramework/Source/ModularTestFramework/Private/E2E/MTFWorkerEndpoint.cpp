@@ -16,8 +16,6 @@
 #include "IModularTestResolver.h"
 #include "MTFOpCaptureScope.h"
 #include "MTFPluginMount.h"
-#include "MTFTimeoutSettings.h"
-#include "MTFTimeoutTypes.h"
 #include "E2E/MTFWireSafety.h"
 #include "E2E/MTFWorkerLaunchStrategy.h"
 #include "Engine/Engine.h"
@@ -480,15 +478,21 @@ void FMTFWorkerEndpoint::Start(const FGuid& InSessionGuid, FName InRoleTag, cons
 
 			Instance = MakeShareable(new FMTFWorkerEndpoint(InSessionGuid, InRoleTag, InParentPid, bInWaitForConfig, WeakInWorld.Get()));
 
-			TArray<FModularTestUnresolvedPluginRef> StillUnresolved = Instance->MergeResolvedCompanions(RequestedCompanions, LoadedCompanions, /*bLogUnresolved=*/true);
+			for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Pair : LoadedCompanions)
+			{
+				Instance->TestCompanionPlugins.AddUnique(Pair.Value->GetResolvedName());
+			}
+
+			for (const FModularTestUnresolvedPluginRef& Requested : RequestedCompanions)
+			{
+				if (!LoadedCompanions.Contains(Requested))
+				{
+					UE_LOGF(LogMTFE2EProc, Warning, "Worker: companion '%ls' not resolved", *Requested.ToString());
+				}
+			}
 
 			Instance->BootMapURL = CapturedBootMapURL;
 			Instance->Activate();
-
-			if (!StillUnresolved.IsEmpty())
-			{
-				Instance->StartCompanionRetryTicker(MoveTemp(StillUnresolved));
-			}
 
 			bIsStartingInstance = false;
 		});
@@ -639,132 +643,8 @@ void FMTFWorkerEndpoint::DiscoverContentLanguageHandlers()
 #endif
 }
 
-TArray<FModularTestUnresolvedPluginRef> FMTFWorkerEndpoint::MergeResolvedCompanions(const TArray<FModularTestUnresolvedPluginRef>& RequestedCompanions, const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& LoadedCompanions, bool bLogUnresolved)
-{
-	for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Pair : LoadedCompanions)
-	{
-		TestCompanionPlugins.AddUnique(Pair.Value->GetResolvedName());
-	}
-
-	TestCompanionHandles.Append(LoadedCompanions);
-
-	TArray<FModularTestUnresolvedPluginRef> StillUnresolved;
-	for (const FModularTestUnresolvedPluginRef& Requested : RequestedCompanions)
-	{
-		if (LoadedCompanions.Contains(Requested))
-		{
-			continue;
-		}
-
-		if (bLogUnresolved)
-		{
-			UE_LOGF(LogMTFE2EProc, Warning, "Worker: companion '%ls' not resolved", *Requested.ToString());
-		}
-
-		StillUnresolved.Add(Requested);
-	}
-
-	return StillUnresolved;
-}
-
-void FMTFWorkerEndpoint::StartCompanionRetryTicker(TArray<FModularTestUnresolvedPluginRef> UnresolvedCompanions)
-{
-	for (const FModularTestUnresolvedPluginRef& Unresolved : UnresolvedCompanions)
-	{
-		CompanionsPendingRetry.AddUnique(Unresolved);
-	}
-
-	// Always refresh, even when merging into an already-running ticker: a companion added here gets the full budget, not whatever's left of an earlier batch's window.
-	CompanionRetryStartSeconds = FPlatformTime::Seconds();
-	CompanionRetryTimeoutSeconds = UMTFTimeoutSettings::Get()->CompanionRetrySeconds * UE::MTF::GetEffectiveTimeoutScale();
-
-	if (CompanionRetryHandle.IsValid())
-	{
-		return;
-	}
-
-	bCompanionRetryInFlight = false;
-
-	static constexpr float CompanionRetryTickIntervalSeconds = 2.0f;
-
-	TWeakPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> WeakSelf = AsWeak();
-	CompanionRetryHandle = FTSTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateLambda([WeakSelf](float DeltaTime) -> bool
-		{
-			TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
-			return Self.IsValid() && Self->CompanionRetryTick(DeltaTime);
-		}),
-		CompanionRetryTickIntervalSeconds);
-}
-
-bool FMTFWorkerEndpoint::CompanionRetryTick(float DeltaTime)
-{
-	UE_LOGF(LogMTFE2EProc, Log, "Worker: companion retry tick, %d pending, in-flight=%d, elapsed=%.1fs/%.1fs", CompanionsPendingRetry.Num(), bCompanionRetryInFlight, FPlatformTime::Seconds() - CompanionRetryStartSeconds, CompanionRetryTimeoutSeconds);
-
-	if (CompanionsPendingRetry.IsEmpty())
-	{
-		// FTSTicker unregisters this delegate on a false return, but never touches our own handle - reset it ourselves so StartCompanionRetryTicker's IsValid() guard doesn't wrongly think this ticker is still alive.
-		CompanionRetryHandle.Reset();
-		return false;
-	}
-
-	if (!UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - CompanionRetryStartSeconds > CompanionRetryTimeoutSeconds)
-	{
-		UE_LOGF(LogMTFE2EProc, Error, "Worker: giving up retrying %d unresolved companion(s)", CompanionsPendingRetry.Num());
-		CompanionsPendingRetry.Reset();
-		CompanionRetryHandle.Reset();
-		return false;
-	}
-
-	if (bCompanionRetryInFlight)
-	{
-		return true;
-	}
-
-	bCompanionRetryInFlight = true;
-
-	const uint32 DispatchedGeneration = CompanionRetryGeneration;
-	TWeakPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> WeakSelf = AsWeak();
-	UE::MTF::MountTestCompanions(CompanionsPendingRetry, [WeakSelf, DispatchedGeneration](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedCompanions)
-	{
-		check(IsInGameThread());
-
-		TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
-		if (!Self.IsValid())
-		{
-			return;
-		}
-
-		// Stale generation: a newer HandleReset/HandleConfigure already moved on and owns bCompanionRetryInFlight now; don't touch it or resurrect these handles into it.
-		if (Self->CompanionRetryGeneration != DispatchedGeneration)
-		{
-			return;
-		}
-
-		Self->bCompanionRetryInFlight = false;
-
-		const bool bAnyResolved = !LoadedCompanions.IsEmpty();
-		Self->CompanionsPendingRetry = Self->MergeResolvedCompanions(Self->CompanionsPendingRetry, LoadedCompanions, /*bLogUnresolved=*/false);
-
-		if (bAnyResolved)
-		{
-			Self->DiscoverContentLanguageHandlers();
-		}
-	},
-	[WeakSelf, DispatchedGeneration]()
-	{
-		TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
-		return !Self.IsValid() || Self->CompanionRetryGeneration != DispatchedGeneration;
-	},
-	TEXT("[ModularTestRunner.Worker.Retry]"));
-
-	return true;
-}
-
 FMTFWorkerEndpoint::~FMTFWorkerEndpoint()
 {
-	UE_LOGF(LogMTFE2EProc, Log, "Worker: endpoint destroyed, %d companion retries still pending", CompanionsPendingRetry.Num());
-
 	if (AdvertisementHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(AdvertisementHandle);
@@ -775,12 +655,6 @@ FMTFWorkerEndpoint::~FMTFWorkerEndpoint()
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(WatchdogHandle);
 		WatchdogHandle.Reset();
-	}
-
-	if (CompanionRetryHandle.IsValid())
-	{
-		FTSTicker::GetCoreTicker().RemoveTicker(CompanionRetryHandle);
-		CompanionRetryHandle.Reset();
 	}
 
 	// Kill before SafeRelease so Run()'s WeakEndpoint.Pin() + Publish can't race the endpoint teardown.
@@ -1480,10 +1354,6 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 			return false;
 		}
 
-		// Bumped here, on GameThread, not at message receipt: a prior generation's retry may still be in flight, and this must land before it can be mistaken for the new one.
-		++Self->CompanionRetryGeneration;
-		Self->bCompanionRetryInFlight = false;
-
 		// Reused warm slot: clear the prior suite's verdicts before this Configure's probe runs; Foreign lifetimes never receive Reset, so this is their only clear point.
 		Self->bContentUnavailable = false;
 		Self->MissingContent.Reset();
@@ -1514,14 +1384,20 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 			}
 
 			// Re-run discovery now that companions are mounted.
-			TArray<FModularTestUnresolvedPluginRef> StillUnresolved = Self->MergeResolvedCompanions(CompanionRefs, LoadedCompanions, /*bLogUnresolved=*/true);
+			for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Pair : LoadedCompanions)
+			{
+				Self->TestCompanionPlugins.AddUnique(Pair.Value->GetResolvedName());
+			}
+
+			for (const FModularTestUnresolvedPluginRef& Requested : CompanionRefs)
+			{
+				if (!LoadedCompanions.Contains(Requested))
+				{
+					UE_LOGF(LogMTFE2EProc, Warning, "Worker: companion '%ls' not resolved", *Requested.ToString());
+				}
+			}
 
 			Self->DiscoverContentLanguageHandlers();
-
-			if (!StillUnresolved.IsEmpty())
-			{
-				Self->StartCompanionRetryTicker(MoveTemp(StillUnresolved));
-			}
 
 			for (const TPair<FString, FString>& Override : CVarOverrides)
 			{
@@ -1754,9 +1630,6 @@ void FMTFWorkerEndpoint::HandleReset(const FMTFWorkerReset& Msg, const TSharedRe
 			return false;
 		}
 
-		// Bumped here, on GameThread, not at message receipt: a prior generation's retry may still be in flight, and this must land before it can be mistaken for the new one.
-		++Self->CompanionRetryGeneration;
-
 		const double StartTime = FPlatformTime::Seconds();
 
 		UWorld* World = nullptr;
@@ -1830,34 +1703,7 @@ void FMTFWorkerEndpoint::HandleReset(const FMTFWorkerReset& Msg, const TSharedRe
 		}
 		Self->AppliedCVarOverrideNames.Reset();
 
-		if (Self->CompanionRetryHandle.IsValid())
-		{
-			FTSTicker::GetCoreTicker().RemoveTicker(Self->CompanionRetryHandle);
-			Self->CompanionRetryHandle.Reset();
-		}
-
-		Self->CompanionsPendingRetry.Reset();
-		Self->bCompanionRetryInFlight = false;
-
 		Self->TestCompanionPlugins.Reset();
-
-		if (!Self->TestCompanionHandles.IsEmpty())
-		{
-			TArray<TSharedRef<IModularTestResolvedPluginHandle>> HandlesToRelease;
-			Self->TestCompanionHandles.GenerateValueArray(HandlesToRelease);
-			Self->TestCompanionHandles.Reset();
-
-			UE::MTF::UnmountTestCompanions(HandlesToRelease, [](TArray<FString> UnloadedNames, TArray<FModularTestUnloadPluginResult> Results)
-			{
-				for (const FModularTestUnloadPluginResult& Result : Results)
-				{
-					if (!Result.UnloadedNameOrError.HasValue())
-					{
-						UE_LOGF(LogMTFE2EProc, Error, "Worker: HandleReset failed to release companion '%ls': %ls", *Result.Handle->GetResolvedName(), *Result.UnloadedNameOrError.GetError().ToString());
-					}
-				}
-			});
-		}
 
 		Self->bConfigured.store(false, std::memory_order_release);
 		Self->bConfiguredAfterTravel = false;

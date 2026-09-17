@@ -19,7 +19,6 @@
 
 class FMTFWorkerLivenessRunnable;
 class FRunnableThread;
-class IModularTestResolvedPluginHandle;
 class UWorld;
 struct FMTFConnectToServer;
 struct FMTFHandshakeRequest;
@@ -81,12 +80,6 @@ private:
 
 	bool OrphanWatchdogTick(float DeltaTime);
 
-	// Returns requested companions still missing from LoadedCompanions.
-	TArray<FModularTestUnresolvedPluginRef> MergeResolvedCompanions(const TArray<FModularTestUnresolvedPluginRef>& RequestedCompanions, const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& LoadedCompanions, bool bLogUnresolved);
-
-	void StartCompanionRetryTicker(TArray<FModularTestUnresolvedPluginRef> UnresolvedCompanions);
-	bool CompanionRetryTick(float DeltaTime);
-
 	static TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Instance;
 	static bool bIsStartingInstance;
 
@@ -145,21 +138,6 @@ private:
 
 	// Companion plugin short-names parsed from -MTF.E2EWorker.TestCompanions=; consumed by DiscoverContentLanguageHandlers to scan Content/Python/Tests.
 	TArray<FString> TestCompanionPlugins;
-
-	// A remote resolver's handle owns the mounted content's lifetime; dropping it can unmount the
-	// companion. Retained until HandleReset explicitly releases them through UnmountTestCompanions.
-	TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> TestCompanionHandles;
-
-	// Companions still unresolved after the most recent MountTestCompanions attempt; retried on
-	// CompanionRetryHandle until resolved or CompanionRetryTimeoutSeconds elapses.
-	TArray<FModularTestUnresolvedPluginRef> CompanionsPendingRetry;
-	FTSTicker::FDelegateHandle CompanionRetryHandle;
-	double CompanionRetryStartSeconds = 0.0;
-	double CompanionRetryTimeoutSeconds = 0.0;
-	bool bCompanionRetryInFlight = false;
-
-	// Bumped on GameThread by HandleConfigure/HandleReset's own deferred continuation, never at message receipt, so it stays GameThread-only like everything else here; a retry captures this at dispatch and checks it again on completion so a stale async MountTestCompanions result can't write into a newer session.
-	uint32 CompanionRetryGeneration = 0;
 
 	// Re-executing a companion script redefines its @unreal.uclass types and queues Python reinstancing; each script runs once per process.
 	TSet<FString> ExecutedCompanionScripts;
