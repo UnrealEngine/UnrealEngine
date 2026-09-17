@@ -12,7 +12,8 @@ namespace UnrealToolbox
 	internal sealed record ToolUpdateRequest(string Operation, string ToolId, string? DeploymentId = null, int[]? WaitPids = null);
 
 	internal sealed record ToolUpdateResponse(bool Ok, string State, string Message, string? ToolId = null,
-		string? InstalledVersion = null, string? LatestVersion = null, string? DeploymentId = null, bool UpdateAvailable = false);
+		string? InstalledVersion = null, string? LatestVersion = null, string? DeploymentId = null, bool UpdateAvailable = false,
+		bool? CanInstall = null, string? InstallBlockReason = null);
 
 	internal static class ToolUpdateProtocol
 	{

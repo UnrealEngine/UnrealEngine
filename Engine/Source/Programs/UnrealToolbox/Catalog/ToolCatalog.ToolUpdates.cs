@@ -41,9 +41,10 @@ namespace UnrealToolbox
 				bool available = state.Current != null && state.LatestMarketplace is { IsCached: false }
 					&& state.LatestMarketplace.Id != state.Current.Id && !HasObservedLatestVersion(state)
 					&& String.IsNullOrWhiteSpace(state.LifecycleError) && !busy;
+				string? installBlockReason = GetFirstInstallBlockReason(item, busy);
 				ToolUpdateResponse status = new ToolUpdateResponse(true, busy ? "busy" : "ready", "Toolbox catalog status.",
 					request.ToolId, state.ObservedVersion ?? state.Current?.Version, state.LatestMarketplace?.Version,
-					state.LatestMarketplace?.Id.ToString(), available);
+					state.LatestMarketplace?.Id.ToString(), available, installBlockReason == null, installBlockReason);
 				if (request.Operation == "status")
 				{
 					return status;
@@ -149,6 +150,30 @@ namespace UnrealToolbox
 				}
 				return status with { State = "queued", Message = "Update queued. Installation will start after the supplied application processes exit.", UpdateAvailable = false };
 			}
+		}
+
+		// Catalog eligibility only. Download, package and install-location validation still happen during installation.
+		static string? GetFirstInstallBlockReason(Item item, bool busy)
+		{
+			ItemState state = item._state;
+			if (busy || state.IsSaving)
+			{
+				return "Wait for the current Toolbox operation to finish.";
+			}
+			if (state.SaveRecovery != null || IsMsiLifecycleBlocked(state) || !String.IsNullOrWhiteSpace(state.LifecycleError))
+			{
+				return state.LifecycleError ?? "Resolve the tool's recovery state in Toolbox first.";
+			}
+			if (state.Current != null)
+			{
+				return "This tool is already installed in Toolbox.";
+			}
+			if (state.LatestMarketplace is not { IsCached: false }
+				|| item.Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
+			{
+				return "No live installable deployment is available. Refresh the Toolbox catalog.";
+			}
+			return null;
 		}
 	}
 }

@@ -23,6 +23,31 @@ namespace UnrealToolbox.Tests
 		const string ToolName = "Test-Tool";
 		const string DeploymentId = "000000000000000000000002";
 
+		[Fact]
+		public void OlderStatusDoesNotImplyFirstInstallEligibility()
+		{
+			CliToolUpdateResponse? response = JsonSerializer.Deserialize<CliToolUpdateResponse>(
+				"""{"ok":true,"state":"ready","message":"Catalog status","toolId":"Test-Tool"}""",
+				CliToolUpdateProtocol.JsonOptions);
+			Assert.NotNull(response);
+			Assert.Null(response.CanInstall);
+			Assert.Null(response.InstallBlockReason);
+		}
+
+		[Fact]
+		public async Task CliPreservesFirstInstallEligibilityInJsonOutput()
+		{
+			using StringWriter output = new StringWriter();
+			int exitCode = await CliProgram.RunToolAsync(new[] { "status", ToolName },
+				(_, _) => Task.FromResult(new CliToolUpdateResponse(true, "ready", "Catalog status", ToolName,
+					LatestVersion: "2.0.0", DeploymentId: DeploymentId, CanInstall: true)), output);
+			Assert.Equal(0, exitCode);
+			using JsonDocument document = JsonDocument.Parse(output.ToString());
+			Assert.True(document.RootElement.GetProperty("canInstall").GetBoolean());
+			Assert.False(document.RootElement.GetProperty("updateAvailable").GetBoolean());
+			Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("installedVersion").ValueKind);
+		}
+
 		[Theory]
 		[InlineData("cli", true)]
 		[InlineData("cli/", true)]

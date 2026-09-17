@@ -75,7 +75,8 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		ToolCatalog CreateCatalog(bool manualInstall = true, bool installed = true, ILogger<ToolCatalog>? logger = null)
+		ToolCatalog CreateCatalog(bool manualInstall = true, bool installed = true, ILogger<ToolCatalog>? logger = null,
+			bool retiredOwnership = false, object? lifecycleIntent = null)
 		{
 			DirectoryReference currentDir = ManagedToolStorage.GetDeploymentDirectory(Path.Combine(_root.FullName, "Tools"),
 				new ToolId(ToolName), new ToolDeploymentId(BinaryId.Parse(CurrentId)));
@@ -85,20 +86,22 @@ namespace UnrealToolbox.Tests
 			FileReference.WriteAllText(configFile, JsonSerializer.Serialize(new
 			{
 				autoUpdate = false,
-				items = installed ? new[]
+				items = new[]
 				{
 					new
 					{
 						id = ToolName, name = ToolName, description = "test",
-						current = new { id = CurrentId, version = "1.0.0" },
+						current = installed ? new { id = CurrentId, version = "1.0.0" } : null,
 						currentMsiProductCode = ProductCode,
 						currentMsiIsManifest = true,
 						currentMsiManualInstall = manualInstall,
 						currentMsiRequiresElevation = false,
+						currentMsiRequiresToolbox = retiredOwnership,
+						msiLifecycleIntent = lifecycleIntent,
 						sourceKind = ToolSourceKind.Horde,
 						sourceDetail = "Test",
 					}
-				} : null,
+				},
 			}));
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test");
 			SynchronizationContext? previousContext = SynchronizationContext.Current;
@@ -194,9 +197,49 @@ namespace UnrealToolbox.Tests
 			ToolUpdateResponse response = catalog.HandleToolUpdate(new ToolUpdateRequest("status", ToolName));
 			Assert.True(response.Ok);
 			Assert.True(response.UpdateAvailable, response.ToString());
+			Assert.False(response.CanInstall);
 			Assert.Equal("1.0.0", response.InstalledVersion);
 			Assert.Equal(LatestId, response.DeploymentId);
 			Assert.Equal(0, _downloadCalls);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FirstInstallEligibilityRequiresLiveCatalogButNotAnInstalledManifest(bool cached)
+		{
+			await using ToolCatalog catalog = CreateCatalog(installed: false);
+			catalog.SetMarketplaceTools(new[] { MakeTool(cached: cached) });
+			string configPath = Path.Combine(_root.FullName, "Tools.json");
+			byte[] before = File.ReadAllBytes(configPath);
+			ToolUpdateResponse response = catalog.HandleToolUpdate(new ToolUpdateRequest("status", ToolName));
+			Assert.True(response.Ok);
+			Assert.Equal(!cached, response.CanInstall);
+			Assert.Equal(cached, response.InstallBlockReason != null);
+			Assert.Null(response.InstalledVersion);
+			Assert.False(response.UpdateAvailable);
+			Assert.Equal(LatestId, response.DeploymentId);
+			Assert.Equal(before, File.ReadAllBytes(configPath));
+			Assert.Null(Assert.Single(((IToolCatalog)catalog).Items).Pending);
+			Assert.Equal(0, _downloadCalls);
+			Assert.Equal(0, _installerCalls);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UninstalledRecoveryStateNeverBecomesFirstInstallEligibility(bool retiredOwnership)
+		{
+			await using ToolCatalog catalog = CreateCatalog(installed: false, retiredOwnership: retiredOwnership,
+				lifecycleIntent: retiredOwnership ? null : new { operation = MsiLifecycleOperation.Install });
+			catalog.SetMarketplaceTools(new[] { MakeTool() });
+			ToolUpdateResponse response = catalog.HandleToolUpdate(new ToolUpdateRequest("status", ToolName));
+			Assert.True(response.Ok);
+			Assert.False(response.CanInstall);
+			Assert.False(String.IsNullOrWhiteSpace(response.InstallBlockReason));
+			Assert.Null(response.InstalledVersion);
+			Assert.Equal(0, _downloadCalls);
+			Assert.Equal(0, _installerCalls);
 		}
 
 		[Fact]
@@ -473,6 +516,8 @@ namespace UnrealToolbox.Tests
 			ToolUpdateResponse status = await ToolUpdateProtocol.SendAsync(new ToolUpdateRequest("status", ToolName), pipeName, timeout.Token);
 			Assert.True(status.Ok);
 			Assert.Equal("busy", status.State);
+			Assert.False(status.CanInstall);
+			Assert.Contains("Wait", status.InstallBlockReason);
 			Assert.Equal(0, _downloadCalls);
 			catalog.UpdateMainThread();
 			Assert.Single(((IToolCatalog)catalog).Items).Cancel();
