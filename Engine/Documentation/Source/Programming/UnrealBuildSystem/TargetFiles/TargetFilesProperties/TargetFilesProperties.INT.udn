@@ -515,6 +515,8 @@ $ bPGOProfile (Boolean): Whether to enable Profile Guided Optimization (PGO) ins
 
 $ bPGOOptimize (Boolean): Whether to optimize this build with Profile Guided Optimization (PGO).
 
+$ bDevirtualizeFunctionCalls (Boolean): Enable virtual function calls devirtualization
+
 $ bCodeCoverage (Boolean): Whether the target requires code coverage compilation and linking.
 
 $ CodeCoverageFilterFiles (String): Optional Clang special-case-list ("src:<glob>" per line) limiting coverage instrumentation to matching files. Empty means instrument every linked module.
