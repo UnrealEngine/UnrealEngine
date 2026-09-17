@@ -43,9 +43,6 @@ private:
 	/** Returns the visibility for the Edit Condition Toggle present for parameters */
 	EVisibility GetEditConditionToggleVisibility();
 
-	/** Builds an identical custom row with the given visibility for the Edit Condition Toggle */
-	void CreateCustomRowWithEditConditionVisibility(IDetailPropertyRow& PropertyRow);
-
 	/** Builds the custom parameter groups category */
 	void CreateGroupsWidget(TSharedRef<IPropertyHandle> ParameterGroupsProperty, class IDetailCategoryBuilder& GroupsCategory);
 	void CreateParameterCollectionOverrideCategory(TSharedRef<IPropertyHandle> ParameterGroupsProperty, class IDetailLayoutBuilder& DetailLayout);

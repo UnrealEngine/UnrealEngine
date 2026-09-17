@@ -559,8 +559,6 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		PropertyRowOverrides.EditConditionValue = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::IsOverriddenExpression, StackParameterData->Parameter, LayerStateIndex));
 		PropertyRowOverrides.OnEditConditionValueChanged = FOnBooleanValueChanged::CreateSP(this, &SMaterialLayersFunctionsInstanceTreeItem::OnOverrideParameter, StackParameterData->Parameter);
 		PropertyRowOverrides.Visibility = TAttribute<EVisibility>(EVisibility::Visible);
-		const bool bEditingEnabled = Tree->IsEditable();
-		PropertyRowOverrides.CustomEditConditionVisibility = TAttribute<EVisibility>(bEditingEnabled ? EVisibility::Visible : EVisibility::HitTestInvisible);
 
 		IDetailTreeNode& Node = *StackParameterData->ParameterNode;
 		TSharedPtr<IPropertyHandle> PropertyHandle = Node.CreatePropertyHandle();
@@ -568,7 +566,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		IDetailPropertyRow& Row = *GeneratedRow.Get();
 
 		FMaterialPropertyHelpers::ConfigurePropertyRowForParameter(Row, StackParameterData->Parameter, PropertyHandle, MaterialEditorInstance, PropertyRowOverrides);
-		FMaterialPropertyHelpers::SetPropertyRowParameterWidget(Row, StackParameterData->Parameter, PropertyHandle, MaterialEditorInstance, PropertyRowOverrides);
+		FMaterialPropertyHelpers::SetPropertyRowParameterWidget(Row, StackParameterData->Parameter, PropertyHandle, MaterialEditorInstance);
 
 		FNodeWidgets NodeWidgets = Node.CreateNodeWidgets();
 		LeftSideWidget = SNew(SHorizontalBox)

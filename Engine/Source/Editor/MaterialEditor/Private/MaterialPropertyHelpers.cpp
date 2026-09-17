@@ -616,7 +616,7 @@ void FMaterialPropertyHelpers::ConfigurePropertyRowForParameter(IDetailPropertyR
 	PropertyRow.EditCondition(EditConditionValue, OnEditConditionValueChanged);
 }
 
-void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters, const FMaterialParameterPropertyRowOverrides& RowOverrides)
+void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters)
 {
 	bool bUseDefaultWidget = false;
 
@@ -624,12 +624,12 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 	if (UDEditorStaticComponentMaskParameterValue* CompMaskParam = Cast<UDEditorStaticComponentMaskParameterValue>(Parameter))
 	{
 		// Custom widget for static component masks
-		SetPropertyRowMaskParameterWidget(PropertyRow, Parameter, ParameterValueProperty, RowOverrides);
+		SetPropertyRowMaskParameterWidget(PropertyRow, Parameter, ParameterValueProperty);
 	}
 	else if (UDEditorTextureParameterValue* TextureParam = Cast<UDEditorTextureParameterValue>(Parameter))
 	{
 		// Custom widget for textures
-		SetPropertyRowTextureParameterWidget(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorParameters, RowOverrides);
+		SetPropertyRowTextureParameterWidget(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorParameters);
 	}
 	else if (UDEditorVectorParameterValue* VectorParam = Cast<UDEditorVectorParameterValue>(Parameter))
 	{
@@ -665,7 +665,7 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 		// Custom widget for channel masks
 		if (VectorParam->bIsUsedAsChannelMask)
 		{
-			SetPropertyRowVectorChannelMaskParameterWidget(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorParameters, RowOverrides);
+			SetPropertyRowVectorChannelMaskParameterWidget(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorParameters);
 		}
 		else
 		{
@@ -684,7 +684,7 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 		// Atlas position params handled separately
 		if (ScalarParam->AtlasData.bIsUsedAsAtlasPosition)
 		{
-			SetPropertyRowScalarAtlasPositionParameterWidget(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorParameters, RowOverrides);
+			SetPropertyRowScalarAtlasPositionParameterWidget(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorParameters);
 		}
 		else
 		{
@@ -711,7 +711,7 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 
 			if (!Enumeration.IsNull())
 			{
-				SetPropertyRowScalarEnumerationParameterWidget(PropertyRow, Parameter, ParameterValueProperty, Enumeration, RowOverrides);
+				SetPropertyRowScalarEnumerationParameterWidget(PropertyRow, Parameter, ParameterValueProperty, Enumeration);
 			}
 			else
 			{
@@ -761,7 +761,6 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 		};
 
 		PropertyRow.CustomWidget(true)
-			.EditConditionToggleVisibility(RowOverrides.CustomEditConditionVisibility)
 			.NameContent()
 			[
 				ParameterValueProperty->CreatePropertyNameWidget()
@@ -814,19 +813,17 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 				.ValueContent()
 				[
 					ValueWidget.ToSharedRef()
-				]
-				.EditConditionToggleVisibility(RowOverrides.CustomEditConditionVisibility);
+				];
 		}
 	}
 }
 
-void FMaterialPropertyHelpers::SetPropertyRowMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, const FMaterialParameterPropertyRowOverrides& RowOverrides)
+void FMaterialPropertyHelpers::SetPropertyRowMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty)
 {
 	TSharedPtr<SHorizontalBox> ValueHorizontalBox;
 
 	// Set up the custom widget
 	PropertyRow.CustomWidget()
-		.EditConditionToggleVisibility(RowOverrides.CustomEditConditionVisibility)
 		.NameContent()
 		[
 			ParameterValueProperty->CreatePropertyNameWidget()
@@ -875,7 +872,7 @@ void FMaterialPropertyHelpers::SetPropertyRowMaskParameterWidget(IDetailProperty
 	AddChannelWidgets(ParameterValueProperty->GetChildHandle("A"));
 }
 
-void FMaterialPropertyHelpers::SetPropertyRowVectorChannelMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters, const FMaterialParameterPropertyRowOverrides& RowOverrides)
+void FMaterialPropertyHelpers::SetPropertyRowVectorChannelMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters)
 {
 	// Combo box hooks for converting between our "enum" and colors
 	FOnGetPropertyComboBoxStrings GetMaskStrings = FOnGetPropertyComboBoxStrings::CreateStatic(&FMaterialPropertyHelpers::GetVectorChannelMaskComboBoxStrings);
@@ -885,7 +882,6 @@ void FMaterialPropertyHelpers::SetPropertyRowVectorChannelMaskParameterWidget(ID
 	// Widget replaces color picker with combo box
 	const bool bShowChildren = true;
 	PropertyRow.CustomWidget(bShowChildren)
-		.EditConditionToggleVisibility(RowOverrides.CustomEditConditionVisibility)
 		.NameContent()
 		[
 			ParameterValueProperty->CreatePropertyNameWidget()
@@ -908,7 +904,7 @@ void FMaterialPropertyHelpers::SetPropertyRowVectorChannelMaskParameterWidget(ID
 		];
 }
 
-void FMaterialPropertyHelpers::SetPropertyRowScalarAtlasPositionParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters, const FMaterialParameterPropertyRowOverrides& RowOverrides)
+void FMaterialPropertyHelpers::SetPropertyRowScalarAtlasPositionParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters)
 {
 	const FText ParameterName = FText::FromName(Parameter->ParameterInfo.Name);
 	UDEditorScalarParameterValue* AtlasParameter = Cast<UDEditorScalarParameterValue>(Parameter);
@@ -930,7 +926,6 @@ void FMaterialPropertyHelpers::SetPropertyRowScalarAtlasPositionParameterWidget(
 
 	// Set up the custom widget
 	PropertyRow.CustomWidget()
-		.EditConditionToggleVisibility(RowOverrides.CustomEditConditionVisibility)
 		.NameContent()
 		[
 			ParameterValueProperty->CreatePropertyNameWidget()
@@ -943,7 +938,7 @@ void FMaterialPropertyHelpers::SetPropertyRowScalarAtlasPositionParameterWidget(
 		];
 }
 
-void FMaterialPropertyHelpers::SetPropertyRowScalarEnumerationParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, const TSoftObjectPtr<UObject>& SoftEnumeration, const FMaterialParameterPropertyRowOverrides& RowOverrides)
+void FMaterialPropertyHelpers::SetPropertyRowScalarEnumerationParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, const TSoftObjectPtr<UObject>& SoftEnumeration)
 {
 	if (SoftEnumeration.IsNull())
 	{
@@ -952,7 +947,6 @@ void FMaterialPropertyHelpers::SetPropertyRowScalarEnumerationParameterWidget(ID
 
 	// Scalar parameters can present an enumeration combo box.
 	PropertyRow.CustomWidget()
-		.EditConditionToggleVisibility(RowOverrides.CustomEditConditionVisibility)
 		.NameContent()
 		[
 			ParameterValueProperty->CreatePropertyNameWidget()
@@ -963,7 +957,7 @@ void FMaterialPropertyHelpers::SetPropertyRowScalarEnumerationParameterWidget(ID
 		];
 }
 
-void FMaterialPropertyHelpers::SetPropertyRowTextureParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters, const FMaterialParameterPropertyRowOverrides& RowOverrides)
+void FMaterialPropertyHelpers::SetPropertyRowTextureParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters)
 {
 	TWeakObjectPtr<UMaterialExpressionTextureSampleParameter> SamplerExpression;
 
@@ -1011,7 +1005,6 @@ void FMaterialPropertyHelpers::SetPropertyRowTextureParameterWidget(IDetailPrope
 
 	// Set up the custom widget
 	PropertyRow.CustomWidget()
-		.EditConditionToggleVisibility(RowOverrides.CustomEditConditionVisibility)
 		.NameContent()
 		[
 			SAssignNew(NameVerticalBox, SVerticalBox)
@@ -1069,7 +1062,7 @@ void FMaterialPropertyHelpers::SetPropertyRowTextureParameterWidget(IDetailPrope
 	AddChannelNameWidgets(TextureParam->ChannelNames.A, Alpha);
 }
 
-void FMaterialPropertyHelpers::SetPropertyRowParameterCollectionParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, class UMaterialParameterCollection* BaseParameterCollection, TArray<TSharedRef<IPropertyHandle>>&& AllPropertyHandles, const FMaterialParameterPropertyRowOverrides& RowOverrides)
+void FMaterialPropertyHelpers::SetPropertyRowParameterCollectionParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, class UMaterialParameterCollection* BaseParameterCollection, TArray<TSharedRef<IPropertyHandle>>&& AllPropertyHandles)
 {
 	// Display the parameter collection's name on the widget.
 	ParameterValueProperty->SetPropertyDisplayName(FText::FromName(BaseParameterCollection->GetFName()));
@@ -1159,7 +1152,6 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterCollectionParameterWidget(
 
 	// Set up the custom widget
 	PropertyRow.CustomWidget()
-		.EditConditionToggleVisibility(RowOverrides.CustomEditConditionVisibility)
 		.NameContent()
 		[
 			ParameterValueProperty->CreatePropertyNameWidget()
