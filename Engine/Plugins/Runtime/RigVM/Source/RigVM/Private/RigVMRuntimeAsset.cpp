@@ -4,6 +4,7 @@
 
 #include "RigVMHost.h"
 #include "RigVMCore/RigVMMemoryStorage.h"
+#include "StructUtils/PropertyBag.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ObjectSaveContext.h"
@@ -804,22 +805,34 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.GetName());
 	Modify();
 	
-	TSet<FString> VariableNames;
-	for (int32 i=0; i<Variables.Num(); i++)
+	TSet<FName> ExistingPropertyNames;
+	for (int32 PropertyIndex = 0; PropertyIndex < Variables.Num(); PropertyIndex++)
 	{
-		const FProperty* Property = Variables.GetProperty(i);
-		if (Property->HasMetaData(FRigVMPropertyDescription::MD_DisplayName))
-		{
-			VariableNames.Add(Property->GetMetaData(FRigVMPropertyDescription::MD_DisplayName));
-		}
+		ExistingPropertyNames.Add(Variables.GetProperty(PropertyIndex)->GetFName());
 	}
-	
+
 	FString VariableName = InVariableToCreate.GetName().ToString();
 	FRigVMPropertyDescription::SanitizeName(VariableName, true);
-	int32 Index=1;
-	while (VariableNames.Contains(VariableName))
+
+	FString BaseName = VariableName;
+	int32 SuffixIndex = 1;
+
+	// A name already ending in _<number> counts on from that number, so Var_1 yields Var_2.
+	FString NameBeforeTrailingNumber;
+	FString TrailingNumber;
+	const bool bEndsInNumber = VariableName.Split(TEXT("_"), &NameBeforeTrailingNumber, &TrailingNumber, ESearchCase::CaseSensitive, ESearchDir::FromEnd)
+		&& !NameBeforeTrailingNumber.IsEmpty()
+		&& TrailingNumber.IsNumeric();
+	if (bEndsInNumber)
 	{
-		VariableName = FString::Printf(TEXT("%s_%d"), *InVariableToCreate.GetName().ToString(), Index++);
+		BaseName = NameBeforeTrailingNumber;
+		SuffixIndex = FCString::Atoi(*TrailingNumber) + 1;
+	}
+
+	// Compare in the bag's name space, so two names differing only by a space cannot land on one property.
+	while (ExistingPropertyNames.Contains(FInstancedPropertyBag::SanitizePropertyName(VariableName)))
+	{
+		VariableName = FString::Printf(TEXT("%s_%d"), *BaseName, SuffixIndex++);
 		FRigVMPropertyDescription::SanitizeName(VariableName, true);
 	}
 	
@@ -879,6 +892,9 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 	Variables.AddProperties({Description});
 	if (Variables.Num() == OldNumVariables)
 	{
+		UE_LOGF(LogRigVM, Warning,
+			"AddHostMemberVariableFromExternal: the property bag did not take variable '%ls'.",
+			*VariableName);
 		return NAME_None;
 	}
 
