@@ -29,6 +29,14 @@ public:
 	FUsdMetadataExportOptions MetadataOptions;
 
 	/**
+	 * If enabled, attributes that don't change during the animation (like normals or UVs) are written as a
+	 * single time sample instead of being repeated for every frame. Disable this if you always need a time sample
+	 * on every frame of the animation for every attribute.
+	 */
+	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Mesh options", AdvancedDisplay)
+	bool bSkipConstantValues = true;
+
+	/**
 	 * Whether to export any asset (StaticMesh, Material, etc.) even if the existing file already describes the same version of a compatible asset.
 	 * This is only checked when bReplaceIdentical is set on the asset export task. Otherwise we'll never overwrite files.
 	 */

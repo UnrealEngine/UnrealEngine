@@ -296,12 +296,15 @@ namespace UnrealToUsd
 	 * @param UsdPrim - Prim to receive the mesh data
 	 * @param StageForMaterialAssignments - Stage to use when authoring material assignments (we use this when we want to export the mesh to a payload
 	 * layer, but the material assignments to an asset layer)
+	 * @param bSkipConstantValues - Whether to write attributes that don't change during the animation (like normals, UVs or the topology) as a
+	 * single time sample, instead of repeating the same value for every frame
 	 * @return Whether the conversion was successful or not.
 	 */
 	USDUTILITIES_API bool ConvertGeometryCache(
 		const UGeometryCache* GeometryCache,
 		pxr::UsdPrim& UsdPrim,
-		UE::FUsdStage* StageForMaterialAssignments = nullptr
+		UE::FUsdStage* StageForMaterialAssignments = nullptr,
+		bool bSkipConstantValues = true
 	);
 
 	USDUTILITIES_API bool ConvertSkeletalMeshToStaticMesh(

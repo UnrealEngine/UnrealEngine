@@ -5006,18 +5006,65 @@ namespace UE::UsdGeometryCacheConversion::Private
 		return MoveTemp(FlattenedMeshData);
 	}
 
-	struct FGeometryCacheExportContext
+	// Emits Value as a time sample of Attribute, but skips the write entirely in case Value matches the sample
+	// we last emitted for that attribute. This is meant for attributes that are usually constant for the entire
+	// animation (like normals or UVs), which would otherwise have the same value repeated once per frame.
+	//
+	// Note that whenever a run of repeated values ends we must first re-emit the repeated value at the last time
+	// code it was still valid for: USD linearly interpolates float-based arrays of matching size, so without
+	// that we'd get interpolated values for every frame within the run instead of the actual value
+	template<typename ArrayType>
+	class TRepeatedTimeSampleSkipper
 	{
-		FGeometryCacheExportContext(const UGeometryCache& GeometryCache)
-			: SlotNames(GeometryCache.MaterialSlotNames)
+	public:
+		void Set(const pxr::UsdAttribute& Attribute, const ArrayType& Value, const pxr::UsdTimeCode TimeCode, bool bSkipConstantValues)
 		{
-			// The GeometryCache's EndFrame is exclusive since it's there to allow frame interpolation past the real last frame
-			InclusiveEndFrame = FMath::Max(GeometryCache.GetEndFrame(), GeometryCache.GetStartFrame() + 1);
-			FrameRate = FMath::RoundToFloat((GeometryCache.GetEndFrame() - GeometryCache.GetStartFrame()) / GeometryCache.CalculateDuration());
+			if (bSkipConstantValues && bHasLastValue && LastValue == Value)
+			{
+				PendingTimeCode = TimeCode;
+				bHasPendingTimeCode = true;
+				return;
+			}
+
+			if (bHasPendingTimeCode)
+			{
+				Attribute.Set(LastValue, PendingTimeCode);
+				bHasPendingTimeCode = false;
+			}
+
+			Attribute.Set(Value, TimeCode);
+
+			LastValue = Value;
+			bHasLastValue = true;
 		}
 
-		FGeometryCacheExportContext(const TArray<FName>& InSlotNames)
+	private:
+		ArrayType LastValue;
+		pxr::UsdTimeCode PendingTimeCode = pxr::UsdTimeCode::Default();
+		bool bHasLastValue = false;
+		bool bHasPendingTimeCode = false;
+	};
+
+	struct FGeometryCacheExportContext
+	{
+		FGeometryCacheExportContext(const UGeometryCache& GeometryCache, bool bInSkipConstantValues)
+			: SlotNames(GeometryCache.MaterialSlotNames)
+			, bSkipConstantValues(bInSkipConstantValues)
+		{
+			// The GeometryCache's EndFrame is inclusive: Its frame count is (EndFrame - StartFrame + 1),
+			// c.f. UGeometryCacheComponent::GetNumberOfFrames
+			InclusiveEndFrame = FMath::Max(GeometryCache.GetEndFrame(), GeometryCache.GetStartFrame());
+
+			// Leave FrameRate at zero for single-frame caches: There is no interval to derive a frame rate from,
+			// and we'd end up authoring a NaN as the stage's timeCodesPerSecond
+			const int32 NumIntervals = InclusiveEndFrame - GeometryCache.GetStartFrame();
+			const float Duration = GeometryCache.CalculateDuration();
+			FrameRate = NumIntervals > 0 && Duration > 0.0f ? FMath::RoundToFloat(NumIntervals / Duration) : 0.0f;
+		}
+
+		FGeometryCacheExportContext(const TArray<FName>& InSlotNames, bool bInSkipConstantValues = true)
 			: SlotNames(InSlotNames)
+			, bSkipConstantValues(bInSkipConstantValues)
 		{
 		}
 
@@ -5030,6 +5077,20 @@ namespace UE::UsdGeometryCacheConversion::Private
 		// values of the previous written timesample
 		pxr::VtArray<int> FaceVertexCounts;
 		pxr::VtArray<int> FaceVertexIndices;
+
+		// Whether to collapse runs of repeated values into a single time sample. This comes from the
+		// GeometryCache exporter option of the same name, or from the USD.LevelSequenceExport.SkipConstantValues
+		// cvar on the LevelSequence export paths
+		bool bSkipConstantValues = true;
+
+		// Note that we intentionally don't skip repeated values for the points attribute: A mesh with a single
+		// points time sample is not considered animated when read back, and so wouldn't generate a GeometryCache
+		// again
+		TRepeatedTimeSampleSkipper<pxr::VtVec3fArray> Normals;
+		TRepeatedTimeSampleSkipper<pxr::VtVec2fArray> UVs;
+		TRepeatedTimeSampleSkipper<pxr::VtVec3fArray> DisplayColors;
+		TRepeatedTimeSampleSkipper<pxr::VtFloatArray> DisplayOpacities;
+		TRepeatedTimeSampleSkipper<pxr::VtVec3fArray> Velocities;
 	};
 
 	class IUnrealMeshData
@@ -5351,7 +5412,7 @@ namespace UE::UsdGeometryCacheConversion::Private
 						Normals.push_back(UnrealToUsd::ConvertVectorFloat(StageInfo, VertexNormal));
 					}
 
-					NormalsAttribute.Set(Normals, TimeCode);
+					ExportContext.Normals.Set(NormalsAttribute, Normals, TimeCode, ExportContext.bSkipConstantValues);
 				}
 			}
 
@@ -5377,7 +5438,7 @@ namespace UE::UsdGeometryCacheConversion::Private
 						UVs.push_back(UnrealToUsd::ConvertVectorFloat(TexCoord));
 					}
 
-					PrimvarST.Set(UVs, TimeCode);
+					ExportContext.UVs.Set(PrimvarST.GetAttr(), UVs, TimeCode, ExportContext.bSkipConstantValues);
 				}
 			}
 
@@ -5405,8 +5466,8 @@ namespace UE::UsdGeometryCacheConversion::Private
 						DisplayOpacities.push_back(Color[3]);
 					}
 
-					DisplayColorPrimvar.Set(DisplayColors, TimeCode);
-					DisplayOpacityPrimvar.Set(DisplayOpacities, TimeCode);
+					ExportContext.DisplayColors.Set(DisplayColorPrimvar.GetAttr(), DisplayColors, TimeCode, ExportContext.bSkipConstantValues);
+					ExportContext.DisplayOpacities.Set(DisplayOpacityPrimvar.GetAttr(), DisplayOpacities, TimeCode, ExportContext.bSkipConstantValues);
 				}
 			}
 
@@ -5427,7 +5488,7 @@ namespace UE::UsdGeometryCacheConversion::Private
 						);
 					}
 
-					VelocitiesAttribute.Set(Velocities, TimeCode);
+					ExportContext.Velocities.Set(VelocitiesAttribute, Velocities, TimeCode, ExportContext.bSkipConstantValues);
 				}
 			}
 		}
@@ -5450,7 +5511,7 @@ namespace UE::UsdGeometryCacheConversion::Private
 						FaceVertexCounts.push_back(3);
 					}
 
-					if (ExportContext.FaceVertexCounts != FaceVertexCounts)
+					if (!ExportContext.bSkipConstantValues || ExportContext.FaceVertexCounts != FaceVertexCounts)
 					{
 						FaceCountsAttribute.Set(FaceVertexCounts, TimeCode);
 						ExportContext.FaceVertexCounts = FaceVertexCounts;
@@ -5472,7 +5533,7 @@ namespace UE::UsdGeometryCacheConversion::Private
 						FaceVertexIndices.push_back(MeshData.GetVertexIndex(Index));
 					}
 
-					if (ExportContext.FaceVertexIndices != FaceVertexIndices)
+					if (!ExportContext.bSkipConstantValues || ExportContext.FaceVertexIndices != FaceVertexIndices)
 					{
 						FaceVertexIndicesAttribute.Set(FaceVertexIndices, TimeCode);
 						ExportContext.FaceVertexIndices = FaceVertexIndices;
@@ -5574,7 +5635,12 @@ namespace UE::UsdGeometryCacheConversion::Private
 	}
 }	 // namespace UE::UsdGeometryCacheConversion::Private
 
-bool UnrealToUsd::ConvertGeometryCache(const UGeometryCache* GeometryCache, pxr::UsdPrim& UsdPrim, UE::FUsdStage* StageForMaterialAssignments)
+bool UnrealToUsd::ConvertGeometryCache(
+	const UGeometryCache* GeometryCache,
+	pxr::UsdPrim& UsdPrim,
+	UE::FUsdStage* StageForMaterialAssignments,
+	bool bSkipConstantValues
+)
 {
 	using namespace UE::UsdGeometryCacheConversion::Private;
 
@@ -5626,7 +5692,7 @@ bool UnrealToUsd::ConvertGeometryCache(const UGeometryCache* GeometryCache, pxr:
 	pxr::UsdPrim MaterialPrim = MaterialStage->OverridePrim(UsdPrim.GetPath());
 	pxr::UsdAttribute ExtentsAttr = TargetMesh ? TargetMesh.CreateExtentAttr() : pxr::UsdAttribute{};
 
-	FGeometryCacheExportContext ExportContext(*GeometryCache);
+	FGeometryCacheExportContext ExportContext(*GeometryCache, bSkipConstantValues);
 	const int32 StartFrame = GeometryCache->GetStartFrame();
 	const int32 EndFrame = ExportContext.InclusiveEndFrame;
 	int32 ActualStartFrame = -1;
@@ -5636,7 +5702,7 @@ bool UnrealToUsd::ConvertGeometryCache(const UGeometryCache* GeometryCache, pxr:
 		FGeometryCacheMeshData MeshData = GetFlattenedGeometryCacheMeshData(GeometryCache, FrameIndex - StartFrame);
 		// First frame of the animation cannot be empty otherwise the geometry cache translator would not be able to detect the animation
 		// It is allowed to have empty frames during or at the end of the animation, eg. for fluid sim or FX that disappear
-		const bool bIsValidFrame = MeshData.Positions.Num() > 0 || ActualStartFrame > 0;
+		const bool bIsValidFrame = MeshData.Positions.Num() > 0 || ActualStartFrame != -1;
 		if (bIsValidFrame)
 		{
 			if (ActualStartFrame == -1)
@@ -5658,7 +5724,10 @@ bool UnrealToUsd::ConvertGeometryCache(const UGeometryCache* GeometryCache, pxr:
 	// Configure time metadata for the stage
 	UE::FUsdStage UsdStage(MaterialStage);
 	UsdUtils::AddTimeCodeRangeToLayer(UsdStage.GetRootLayer(), ActualStartFrame, EndFrame);
-	UsdStage.SetTimeCodesPerSecond(ExportContext.FrameRate);
+	if (ExportContext.FrameRate > 0.0f)
+	{
+		UsdStage.SetTimeCodesPerSecond(ExportContext.FrameRate);
+	}
 
 	return true;
 }
@@ -5940,7 +6009,7 @@ bool UnrealToUsd::CreateSkeletalAnimationToMeshBaker(
 							  MaterialAssignments,
 							  UsdPrim,
 							  bHasVertexColors,
-							  ExportContext = FGeometryCacheExportContext(SlotNames),
+							  ExportContext = FGeometryCacheExportContext(SlotNames, bSkipConstantValues),
 							  LastValue = TOptional<TArray<FFinalSkinVertex>>(),
 							  LastTimeCode = -DBL_MAX,
 							  bSkipConstantValues](double UsdTimeCode) mutable

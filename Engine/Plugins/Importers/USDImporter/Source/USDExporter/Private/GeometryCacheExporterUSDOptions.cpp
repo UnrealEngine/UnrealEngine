@@ -10,6 +10,7 @@ void UsdUtils::AddAnalyticsAttributes(const UGeometryCacheExporterUSDOptions& Op
 {
 	UsdUtils::AddAnalyticsAttributes(Options.StageOptions, InOutAttributes);
 	UsdUtils::AddAnalyticsAttributes(Options.MeshAssetOptions, InOutAttributes);
+	InOutAttributes.Emplace(TEXT("SkipConstantValues"), Options.bSkipConstantValues);
 	InOutAttributes.Emplace(TEXT("ReExportIdenticalAssets"), Options.bReExportIdenticalAssets);
 }
 
@@ -17,4 +18,5 @@ void UsdUtils::HashForGeometryCacheExport(const UGeometryCacheExporterUSDOptions
 {
 	UsdUtils::HashForExport(Options.StageOptions, HashToUpdate);
 	UsdUtils::HashForMeshExport(Options.MeshAssetOptions, HashToUpdate);
+	HashToUpdate.Update(reinterpret_cast<const uint8*>(&Options.bSkipConstantValues), sizeof(Options.bSkipConstantValues));
 }

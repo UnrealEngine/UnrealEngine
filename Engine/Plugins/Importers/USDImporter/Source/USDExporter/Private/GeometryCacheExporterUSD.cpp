@@ -293,7 +293,7 @@ bool UGeometryCacheExporterUSD::ExportBinary(
 		AssetStage = UsdStage;
 	}
 
-	UnrealToUsd::ConvertGeometryCache(GeometryCache, RootPrim, &AssetStage);
+	UnrealToUsd::ConvertGeometryCache(GeometryCache, RootPrim, &AssetStage, Options->bSkipConstantValues);
 
 	if (UE::FUsdPrim AssetDefaultPrim = AssetStage.GetDefaultPrim())
 	{
