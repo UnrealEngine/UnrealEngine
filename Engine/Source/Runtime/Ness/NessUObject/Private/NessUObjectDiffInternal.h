@@ -69,8 +69,6 @@ struct FDiffObjectFilter
 	TSet<TPair<FName, FName>> IgnorePropertiesForStructs;
 	// Base class properties for which to ignore any diffs (more expensive to check)
 	TMap<FName, FName> IgnorePropertiesForBases;
-	// Cast flags for properties for which to ignore any diffs
-	uint64 IgnoreCastFlags = 0;//CASTCLASS_FMulticastInlineDelegateProperty|CASTCLASS_FMulticastSparseDelegateProperty;
 };
 
 using FDiffStructFunction = TFunction<bool(const void*, const void*, const FStructProperty*, struct FDiffObjectContext&)>;

@@ -2003,7 +2003,6 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 			DiffSettings.IgnoreStructs,
 			DiffSettings.IgnorePropertiesForStructs,
 			DiffSettings.IgnorePropertiesForBases,
-			DiffSettings.IgnoreCastFlags,
 		};
 
 		std::atomic<uint32> NumDiffs = 0;

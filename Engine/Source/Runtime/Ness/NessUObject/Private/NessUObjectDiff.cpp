@@ -109,7 +109,6 @@ static void AddDiff(FDiffObjectNode DiffNode, FDiffObjectContext& Ctx)
 static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, FDiffObjectContext& Ctx)
 {
 	const FDiffObjectFilter& Flt = Ctx.Filter;
-	const uint64 CastFlags = Property->GetCastFlags();
 	const FName PropertyName = Property->GetFName();
 	const UStruct* OwnerStruct = Property->GetOwnerStruct();
 
@@ -124,14 +123,7 @@ static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, 
 		return false;
 	};
 
-	// 1. Silence diffs for FProperty types missing a custom NessUObjectDiff implementation
-
-	if (CastFlags & Flt.IgnoreCastFlags)
-	{
-		return ReturnDiff(true);
-	}
-
-	// 2. Silence diffs for missing owner structs and unique runtime derived properties
+	// 1. Silence diffs for missing owner structs and unique runtime derived properties
 
 	if (Flt.IgnoreStructs.Contains(OwnerStruct->GetFName()))
 	{
@@ -143,14 +135,14 @@ static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, 
 		return ReturnDiff(true);
 	}
 
-	// 3. Silence diffs for unique runtime derived properties for some specific base classes
+	// 2. Silence diffs for unique runtime derived properties for some specific base classes
 
 	if (const FName* BaseName = Flt.IgnorePropertiesForBases.Find(PropertyName))
 	{
 		return ReturnDiff(IsChildOf(OwnerStruct, *BaseName));
 	}
 
-	// 4. Silence diffs for missing structs in struct properties (inside containers)
+	// 3. Silence diffs for missing structs in struct properties (inside containers)
 	
 	TArray<FName, TInlineAllocator<2>> StructNames;
 	if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))

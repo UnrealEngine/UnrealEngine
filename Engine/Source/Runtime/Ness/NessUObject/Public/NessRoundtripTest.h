@@ -63,8 +63,6 @@ struct FLinkerDiffSettings
 	TSet<TPair<FName, FName>> IgnorePropertiesForStructs;
 	// Base class properties for which to ignore any diffs (more expensive to check)
 	TMap<FName, FName> IgnorePropertiesForBases;
-	// Cast flags for properties for which to ignore any diffs
-	uint64 IgnoreCastFlags = 0;
 	// Extra diff functions for custom bound types
 	TMap<UScriptStruct*, FDiffStructFunction> DiffFunctions;
 };
