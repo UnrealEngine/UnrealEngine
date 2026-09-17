@@ -181,7 +181,6 @@ float4 DeviceEncodingOnlyCommonPS(
 
 		// This is different than the prior "gamma" curve adjustment (but reusing the variable).
 		// For displays set to a gamma colorspace.
-		// Note, MacOSX native output is raw gamma 2.2 not sRGB!
 		OutDeviceColor = pow( OutputGamutColor, InverseGamma.z );
 	}
 

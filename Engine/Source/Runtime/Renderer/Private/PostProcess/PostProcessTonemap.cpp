@@ -258,7 +258,7 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	float Gamma = CVarTonemapperGamma.GetValueOnRenderThread();
 
 	// In case gamma is unspecified, fall back to 2.2 which is the most common case
-	if ((PLATFORM_APPLE || OutputDeviceValue == EDisplayOutputFormat::SDR_ExplicitGammaMapping) && Gamma == 0.0f)
+	if ((OutputDeviceValue == EDisplayOutputFormat::SDR_ExplicitGammaMapping) && (Gamma == 0.0f))
 	{
 		Gamma = 2.2f;
 	}

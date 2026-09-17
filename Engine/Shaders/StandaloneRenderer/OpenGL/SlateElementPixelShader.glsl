@@ -103,20 +103,13 @@ vec3 ApplyGammaCorrection(vec3 LinearColor, float GammaCurveRatio)
 	// Apply "gamma" curve adjustment.
 	vec3 CorrectedColor = powScalar(LinearColor, GammaCurveRatio);
 
-#if PLATFORM_MAC
-	// Note, MacOSX native output is raw gamma 2.2 not sRGB!
-	//CorrectedColor = pow(CorrectedColor, 1.0/2.2);
-	CorrectedColor = LinearToSrgbBranching(CorrectedColor);
-#else
 #if USE_709
 	// Didn't profile yet if the branching version would be faster (different linear segment).
 	CorrectedColor = LinearTo709Branchless(CorrectedColor);
 #else
 	CorrectedColor = LinearToSrgbBranching(CorrectedColor);
 #endif
-	
-#endif
-	
+
 	return CorrectedColor;
 }
 
