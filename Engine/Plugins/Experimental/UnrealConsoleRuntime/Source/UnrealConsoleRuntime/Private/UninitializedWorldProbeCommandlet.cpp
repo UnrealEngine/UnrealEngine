@@ -127,6 +127,11 @@ namespace
 	void RunCheapSweep(UWorld* World)
 	{
 		ULevel* Level = World->PersistentLevel;
+		if (Level == nullptr)
+		{
+			ProbeLog(TEXT("sweep skipped: world has no persistent level"));
+			return;
+		}
 
 		// Class default objects: read a component default before any instance exists.
 		{
@@ -229,7 +234,7 @@ namespace
 			}
 
 			// The proper admission API, rather than appending to the array directly.
-			if (MeshActor != nullptr && Level != nullptr)
+			if (MeshActor != nullptr)
 			{
 				const int32 CountBefore = Level->Actors.Num();
 				const bool bAdded = Level->TryAddActorToList(MeshActor, /*bAddUnique*/ true);
