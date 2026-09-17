@@ -2132,12 +2132,18 @@ void FPropertyReplicationStateDescriptorBuilder::GetIrisPropertyTraits(FMemberPr
 		{
 			PropertyRepNotifyFunction = ObjectClass->FindFunctionByName(Property->RepNotifyFunc);
 
-			Traits |= Data->RepNotifyCondition == ELifetimeRepNotifyCondition::REPNOTIFY_OnChanged ? EMemberPropertyTraits::RepNotifyOnChanged : EMemberPropertyTraits::None;
-			Traits |= Data->RepNotifyCondition == ELifetimeRepNotifyCondition::REPNOTIFY_Always ? EMemberPropertyTraits::RepNotifyAlways : EMemberPropertyTraits::None;
-			Traits |= PropertyRepNotifyFunction->NumParms > 0 ? EMemberPropertyTraits::NeedPreviousState : EMemberPropertyTraits::None;
-
 			// We currently DO NOT support the random case where NumParms is more than one (MetaData?)
-			check(PropertyRepNotifyFunction->NumParms < 2)
+			if (PropertyRepNotifyFunction->NumParms < 2)
+			{
+				Traits |= Data->RepNotifyCondition == ELifetimeRepNotifyCondition::REPNOTIFY_OnChanged ? EMemberPropertyTraits::RepNotifyOnChanged : EMemberPropertyTraits::None;
+				Traits |= Data->RepNotifyCondition == ELifetimeRepNotifyCondition::REPNOTIFY_Always ? EMemberPropertyTraits::RepNotifyAlways : EMemberPropertyTraits::None;
+				Traits |= PropertyRepNotifyFunction->NumParms > 0 ? EMemberPropertyTraits::NeedPreviousState : EMemberPropertyTraits::None;
+			}
+			else
+			{
+				ensureMsgf(PropertyRepNotifyFunction->NumParms < 2, TEXT("OnRep for Property %s::%s is using an unsupported number of parameters. MetaData is not supported."), *GetNameSafe(ObjectClass), *GetNameSafe(Property));
+				PropertyRepNotifyFunction = nullptr;
+			}
 		}
 
 		CreateAndRegisterReplicationFragmentFunction = Data->CreateAndRegisterReplicationFragmentFunction;
