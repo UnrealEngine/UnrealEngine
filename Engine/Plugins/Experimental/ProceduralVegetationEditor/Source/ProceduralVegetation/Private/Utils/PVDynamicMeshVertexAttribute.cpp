@@ -45,7 +45,7 @@ namespace
 		bool bHasOverlay = InOverlay != nullptr;
 		Ar << bHasOverlay;
 
-		if (!bHasOverlay)
+		if (InOverlay == nullptr)
 		{
 			return;
 		}
