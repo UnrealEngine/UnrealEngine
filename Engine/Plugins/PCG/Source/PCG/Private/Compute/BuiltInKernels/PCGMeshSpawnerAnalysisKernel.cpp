@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Compute/BuiltInKernels/PCGSMSpawnerAnalysisKernel.h"
+#include "Compute/BuiltInKernels/PCGMeshSpawnerAnalysisKernel.h"
 
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/DataInterfaces/PCGHashTableDataInterface.h"
-#include "Compute/DataInterfaces/BuiltInKernels/PCGSMSpawnerAnalysisDataInterface.h"
+#include "Compute/DataInterfaces/BuiltInKernels/PCGMeshSpawnerAnalysisDataInterface.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSMSpawnerAnalysisKernel)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerAnalysisKernel)
 
 // GetNumCounterSlots caps slot counts against the largest stride; these are the strides it must cover.
 static_assert(PCGSMSpawnerAnalysisConstants::PositionStride <= PCGComputeConstants::MaxCounterSlotStride);

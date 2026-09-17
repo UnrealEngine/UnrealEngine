@@ -19,7 +19,7 @@
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
-#include "Elements/PCGStaticMeshSpawnerKernel.h"
+#include "Elements/PCGMeshSpawnerKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"

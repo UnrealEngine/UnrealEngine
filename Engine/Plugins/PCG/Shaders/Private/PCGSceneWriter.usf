@@ -3,7 +3,7 @@
 // Scene writer - injects the final instance data into the GPU Scene. Dispatched in the scene update timeline,
 // once per spawned primitive component, with one thread per instance allocated for that primitive.
 //
-// Reads the intermediate transform/custom-float buffers written by the spawner kernel (PCGStaticMeshSpawner.usf),
+// Reads the intermediate transform/custom-float buffers written by the spawner kernel (PCGMeshSpawner.usf),
 // starting at this primitive's offset (InInstanceOffset). The spawner may write fewer instances than were allocated
 // (points removed, selection misses, dropped hash keys), so threads past the primitive's written total - read from
 // the per-primitive counters at InWriteCounters[InPrimitiveCountersOffset + primitive] - initialize their instance

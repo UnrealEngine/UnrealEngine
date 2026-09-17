@@ -8,7 +8,7 @@
 #include "Components/PCGProceduralISMComponentDescriptor.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 
-#include "PCGStaticMeshSpawnerDataInterface.generated.h"
+#include "PCGMeshSpawnerDataInterface.generated.h"
 
 struct FPCGContext;
 

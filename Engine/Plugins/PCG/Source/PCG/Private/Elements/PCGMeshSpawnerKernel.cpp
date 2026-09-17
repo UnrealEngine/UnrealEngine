@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/PCGStaticMeshSpawnerKernel.h"
+#include "Elements/PCGMeshSpawnerKernel.h"
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
@@ -14,7 +14,7 @@
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/DataInterfaces/PCGInstanceDataInterface.h"
-#include "Compute/DataInterfaces/Elements/PCGStaticMeshSpawnerDataInterface.h"
+#include "Compute/DataInterfaces/Elements/PCGMeshSpawnerDataInterface.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
@@ -26,7 +26,7 @@
 #include "ShaderCompilerCore.h"
 #include "Engine/StaticMesh.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGStaticMeshSpawnerKernel)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerKernel)
 
 #define LOCTEXT_NAMESPACE "PCGStaticMeshSpawnerKernel"
 

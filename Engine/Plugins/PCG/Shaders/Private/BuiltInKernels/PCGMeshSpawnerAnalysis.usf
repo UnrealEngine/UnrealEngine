@@ -3,7 +3,7 @@
 // Dedicated analysis kernel for the Static Mesh Spawner: the first of the spawner's two GPU passes.
 // Counts how many instances land in each (mesh value, culling cell) bucket, and tracks per-bucket world bounds.
 // The results are read back to the CPU, which sizes the primitive components, builds per-cell instance ranges for
-// renderer culling, and computes the instance write offsets for the spawn pass (PCGStaticMeshSpawner.usf).
+// renderer culling, and computes the instance write offsets for the spawn pass (PCGMeshSpawner.usf).
 //
 // Counter storage has two modes, selected at runtime by the CellHashTable pin's element count (1 = dense placeholder):
 //  - Dense: one counter slot per (value, cell), slot = value * NumCellsTotal + linear cell id.
@@ -13,7 +13,7 @@
 //    bounds) don't allocate dense buffers. Keys are written on first insertion; untouched slots stay zero.
 //    If the table saturates the instance is dropped and the CPU raises a validation error on readback.
 //
-// The spawn pass (PCGStaticMeshSpawner.usf) resolves the same slot per point: dense recomputes the index;
+// The spawn pass (PCGMeshSpawner.usf) resolves the same slot per point: dense recomputes the index;
 // hashed receives this table through the pin and looks the key up.
 
 #define PCG_OUTPUT_TO_RAW_BUFFER {RawDataOutputEnabled}

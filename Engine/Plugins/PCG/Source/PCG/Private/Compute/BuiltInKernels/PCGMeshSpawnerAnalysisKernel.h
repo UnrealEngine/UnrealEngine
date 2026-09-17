@@ -4,7 +4,7 @@
 
 #include "Compute/BuiltInKernels/PCGAttributeAnalysisKernelBase.h"
 
-#include "PCGSMSpawnerAnalysisKernel.generated.h"
+#include "PCGMeshSpawnerAnalysisKernel.generated.h"
 
 namespace PCGSMSpawnerAnalysisConstants
 {
@@ -47,7 +47,7 @@ public:
 	virtual bool DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 #if WITH_EDITOR
-	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/BuiltInKernels/PCGSMSpawnerAnalysis.usf"); }
+	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/BuiltInKernels/PCGMeshSpawnerAnalysis.usf"); }
 	virtual FString GetEntryPoint() const override { return TEXT("PCGSMSpawnerAnalysisCS"); }
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 	virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const override;

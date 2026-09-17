@@ -72,7 +72,7 @@ FString UPCGSkinnedMeshSpawnerKernel::GetCookedSource(FPCGGPUCompilationContext&
 	TMap<FString, FStringFormatArg> Defines =
 	{
 		{ TEXT("ProduceOutputPoints"), GetProduceOutputPoints() ? 1 : 0 },
-		// Shares PCGStaticMeshSpawner.usf; the skinned spawner has no analysis kernel so the hash table path is always compiled out.
+		// Shares PCGMeshSpawner.usf; the skinned spawner has no analysis kernel so the hash table path is always compiled out.
 		{ TEXT("HasCellHashTable"), 0 },
 	};
 

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Static mesh spawner kernel: the second of the spawner's two GPU passes (after PCGSMSpawnerAnalysis.usf).
+// Static mesh spawner kernel: the second of the spawner's two GPU passes (after PCGMeshSpawnerAnalysis.usf).
 // Selects a primitive either using a primitive cumulative distribution function (CDF) or by an attribute, writes
 // each instance's transform and packed custom floats into intermediate buffers, and passes through points to output.
 

@@ -4,7 +4,7 @@
 
 #include "Compute/DataInterfaces/BuiltInKernels/PCGCountUniqueAttributeValuesDataInterface.h"
 
-#include "PCGSMSpawnerAnalysisDataInterface.generated.h"
+#include "PCGMeshSpawnerAnalysisDataInterface.generated.h"
 
 class FPCGSMSpawnerAnalysisDataInterfaceParameters;
 struct FStreamableHandle;

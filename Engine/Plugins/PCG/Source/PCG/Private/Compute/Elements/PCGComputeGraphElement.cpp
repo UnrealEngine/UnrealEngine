@@ -16,7 +16,7 @@
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
-#include "Elements/PCGStaticMeshSpawnerKernel.h"
+#include "Elements/PCGMeshSpawnerKernel.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"

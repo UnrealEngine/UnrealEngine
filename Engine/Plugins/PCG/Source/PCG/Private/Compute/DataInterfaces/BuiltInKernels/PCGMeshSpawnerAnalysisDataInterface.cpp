@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGSMSpawnerAnalysisDataInterface.h"
+#include "PCGMeshSpawnerAnalysisDataInterface.h"
 
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGParamData.h"
@@ -8,7 +8,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGDataDescription.h"
 #include "Compute/BuiltInKernels/PCGAttributeAnalysisKernelBase.h"
-#include "Compute/BuiltInKernels/PCGSMSpawnerAnalysisKernel.h"
+#include "Compute/BuiltInKernels/PCGMeshSpawnerAnalysisKernel.h"
 
 #include "GlobalRenderResources.h"
 #include "RenderGraphBuilder.h"
@@ -25,7 +25,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSMSpawnerAnalysisDataInterface)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerAnalysisDataInterface)
 
 void UPCGSMSpawnerAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
