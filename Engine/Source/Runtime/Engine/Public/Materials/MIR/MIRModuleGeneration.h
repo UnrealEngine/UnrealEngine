@@ -81,6 +81,10 @@ struct FAnalyzeModuleParams
 	// module reports using pixel depth offset.
 	bool bAllowPixelDepthOffset = true;
 
+	// True when translating a material editor graph node preview. Selects the Substrate material-preview
+	// export, which makes the base pass output the emissive channel the preview value flows through.
+	bool bIsMaterialGraphNodePreview = false;
+
 	// Required. Number of scalar slots available on each vertex interpolator page.
 	int32 NumVertexInterpolatorSlotsPerPage{};
 

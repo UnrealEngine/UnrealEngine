@@ -180,6 +180,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.BlendMode = Params.Material->GetBlendMode(),
 		.StaticParameters = Params.StaticParameters,
 		.PreviewExpression = Params.PreviewExpression,
+		.PreviewOutputIndex = Params.PreviewOutputIndex,
 		.Profile = MaterialInterface->GetTranslatorProfile(),
 		.bIsPreviewMaterial = Params.Material->IsPreview(),
 		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
@@ -234,6 +235,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.TargetInsights = Params.TargetInsights,
 		.bDefaultParametersHalf = BuildParams.bDefaultParametersHalf,
 		.bAllowPixelDepthOffset = Params.bAllowPixelDepthOffset,
+		.bIsMaterialGraphNodePreview = Params.PreviewExpression != nullptr,
 		.NumVertexInterpolatorSlotsPerPage = FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage,
 		.MaxNumVertexInterpolatorPages = FMaterialIRToHLSLTranslation::MaxNumVertexInterpolatorPages,
 	};

@@ -269,10 +269,7 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	UMaterialInterface* GetMaterialInterface() { return MaterialInterface; }
 	FMaterialCompilationOutput& GetMaterialCompilationOutput() { return *MaterialCompilationOutput; }
 
-	void ProcessSubstrateTreeAndTopology(
-		struct FMaterialShadingModelField& MaterialShadingModels,
-		UMaterialExpression* ExpressionToPreview,
-		bool& bDoClearFunctionStack);
+	void ProcessSubstrateTreeAndTopology(struct FMaterialShadingModelField& MaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool& bDoClearFunctionStack, int32 ExpressionPreviewOutputIndex = 0);
 
 	bool GenerateSubstrateTreeHLSLCode(bool bSubstrateFrontMaterialProvided);
 

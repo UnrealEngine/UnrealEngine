@@ -1385,7 +1385,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		AssignTempScope(TempChunks);
 
 		bool bDoClearFunctionStack = false;
-		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, Material->GetMaterialGraphNodePreviewExpression(), bDoClearFunctionStack);
+		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, Material->GetMaterialGraphNodePreviewExpression(), bDoClearFunctionStack, Material->GetMaterialGraphNodePreviewOutputIndex());
 
 		if (bDoClearFunctionStack)
 		{

@@ -12,6 +12,7 @@
 #include "Materials/MIR/MIRValues.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIR/MIRInternal.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
@@ -142,6 +143,9 @@ struct MIR::Internal::FModuleBuilder
 
 	// Preview expression input for the material editor preview.
 	FColorMaterialInput PreviewInput;
+
+	// Substrate previews compile the selected tree, but display its preview color through emissive.
+	bool bPreviewRootsSubstrateTree = false;
 
 	// Caller-owned allocator for FSubgraphContext instances. It remains alive through analysis,
 	// where deferred errors and value-source metadata read the context chains created here.
@@ -305,9 +309,9 @@ struct MIR::Internal::FModuleBuilder
 		}
 
 		bool bDoClearFunctionStack = false;
+		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, Params.PreviewExpression, bDoClearFunctionStack, Params.PreviewOutputIndex);
 
-		UMaterialExpression* MaterialGraphNodePreviewExpression = nullptr; // SUBSTRATE_TODO: per-node preview not yet implemented for MIR
-		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, MaterialGraphNodePreviewExpression, bDoClearFunctionStack);
+		bPreviewRootsSubstrateTree = PreviewInput.IsConnected() && SubstrateTranslatorData.FrontMaterialExpr == PreviewInput.Expression;
 	}
 
 	// Main step. It crawls the expression graph and calls the Build() function on each
@@ -349,6 +353,12 @@ struct MIR::Internal::FModuleBuilder
 			FMaterialInputDescription Input;
 			GetExpressionInputDescription(MP_MaterialAttributes, Input);
 			RequestInputValue(Input.Input);
+
+			// The node preview input is separate from the material attributes aggregate, so seed it explicitly.
+			if (PreviewInput.IsConnected())
+			{
+				RequestInputValue(&PreviewInput);
+			}
 		}
 		else
 		{
@@ -443,9 +453,10 @@ struct MIR::Internal::FModuleBuilder
 		// SubstrateFrontMaterial must always be registered when Substrate is enabled.
 		// Because GeneratePixelInputInitializerHLSLCode() unconditionally references it.
 		// Fall back to a default slab when no FrontMaterial or hidden conversion provided one.
+		// Numeric previews bypass hidden conversion and need the same fallback.
 		if (SubstrateTranslatorData.bSubstrateEnabled
 			&& !SubstrateTranslatorData.FrontMaterialExpr
-			&& !SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)
+			&& (!SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion || PreviewInput.IsConnected()))
 		{
 			MIR::FValueRef DefaultSlab = Emitter.SubstrateDefaultSlab();
 			Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &DefaultSlab, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
@@ -1020,14 +1031,21 @@ struct MIR::Internal::FModuleBuilder
 			MIR::FValue* PropertyValue = nullptr;
 
 			// Only evaluate expressions for properties that are active for the current blend mode.
-			// Inactive properties will skip expression evaluation and leave PropertyValue as nullptr. Then we fall through to the default value path below. 
+			// Inactive properties will skip expression evaluation and leave PropertyValue as nullptr. Then we fall through to the default value path below.
 			// SetMaterialOutput is still emitted so the shader variable is always initialized.
-			bool const bIsPropertyActive = (Property == MP_ShadingModel) || Emitter.MaterialInterface->IsPropertyActive(Property);
+			bool bIsPropertyActive = (Property == MP_ShadingModel) || Emitter.MaterialInterface->IsPropertyActive(Property);
+			if (PreviewInput.IsConnected())
+			{
+				// The node preview flows through the emissive channel and neutralizes the front material,
+				// regardless of what the underlying material has active.
+				bIsPropertyActive = Property == MP_EmissiveColor || (bIsPropertyActive && Property != MP_FrontMaterial);
+			}
 			if (bIsPropertyActive)
 			{
 				// If the material attributes value is valid, extract this property attribute from the material attributes aggregate value
 				// and manually flow it into the this property material expression input pin.
-				if (MaterialAttributesValue)
+				// The node preview value supersedes the aggregate's emissive slot when a preview is active.
+				if (MaterialAttributesValue && !(Property == MP_EmissiveColor && PreviewInput.IsConnected()))
 				{
 					// For Substrate hidden conversion (legacy materials), the aggregate's FrontMaterial slot is an empty default.
 					// Leave PropertyValue null so BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion fills it in below.
@@ -1057,6 +1075,11 @@ struct MIR::Internal::FModuleBuilder
 				// If this property is the emissive color and we're previewing the material, apply gamma correction to the previewed value.
 				if (Property == MP_EmissiveColor && PreviewInput.IsConnected())
 				{
+					if (PropertyValue->Type.IsSubstrateData())
+					{
+						PropertyValue = Emitter.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("$0.PreviewColor") }, MIR::FValueRef(PropertyValue));
+					}
+
 					MIR::FValue* Zero = Emitter.ConstantZero(MIR::EScalarKind::Float);
 
 					// Get preview expression back into gamma corrected space, as DrawTile does not do this adjustment.
@@ -1089,6 +1112,13 @@ struct MIR::Internal::FModuleBuilder
 				// does not default to (0,0) (as it should) but to the uncustomized texture coordinate. If we find a customized UV
 				// attribute with no value, simply don't emit it entirely. This will default to the default texture coordinates.
 				continue;
+			}
+			else if (Property == MP_FrontMaterial && PreviewInput.IsConnected())
+			{
+				// Node previews display through the Substrate material-preview export, which overrides the
+				// output with the emissive channel, so the front material is a null Substrate material like
+				// in the legacy translator's preview resource.
+				PropertyValue = Emitter.SubstrateDefaultSlab();
 			}
 			else if (Property == MP_FrontMaterial && PropertyValue == nullptr && SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)
 			{
@@ -1438,10 +1468,18 @@ struct MIR::Internal::FModuleBuilder
 	// Maps a material property to its source expression input, honoring preview expression overrides.
 	bool GetExpressionInputDescription(EMaterialProperty Property, FMaterialInputDescription& Input)
 	{
-		if (PreviewInput.IsConnected() && Property == MP_EmissiveColor)
+		if (Property == MP_EmissiveColor && PreviewInput.IsConnected())
 		{
 			Input.Type = UE::Shader::EValueType::Float3;
 			Input.Input = &PreviewInput;
+			return true;
+		}
+		else if (Property == MP_FrontMaterial && bPreviewRootsSubstrateTree)
+		{
+			// The previewed SubstrateData-typed node is the root of the Substrate tree.
+			Input.Type = UE::Shader::EValueType::Struct;
+			Input.Input = &PreviewInput;
+			Input.bUseConstant = false;
 			return true;
 		}
 		else
@@ -1471,6 +1509,19 @@ struct MIR::Internal::FModuleBuilder
 	// Some properties may be deactivated in the material, such as CustomizedUVx properties, or properties that are inactive for the material's blend mode.
 	bool PropertyIsActiveInMaterial(const EMaterialProperty Property)
 	{
+		// The node preview flows through the emissive channel and neutralizes the front material,
+		// regardless of what the underlying material has active.
+		if (PreviewInput.IsConnected())
+		{
+			if (Property == MP_EmissiveColor)
+			{
+				return true;
+			}
+			if (Property == MP_FrontMaterial)
+			{
+				return false;
+			}
+		}
 		if (!Emitter.MaterialInterface->IsPropertyActive(Property))
 		{
 			return false;

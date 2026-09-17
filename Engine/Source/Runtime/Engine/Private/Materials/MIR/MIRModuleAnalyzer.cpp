@@ -2264,7 +2264,9 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 
 		// SUBSTRATE_TODO export context
-		ESubstrateMaterialExport SubstrateMaterialExportType = ESubstrateMaterialExport::SME_None;
+		// Node previews display through the material-preview export, which makes the base pass output the
+		// emissive channel the preview value flows through (see PreviewInput in the module builder).
+		ESubstrateMaterialExport SubstrateMaterialExportType = Params.bIsMaterialGraphNodePreview ? ESubstrateMaterialExport::SME_MaterialPreview : ESubstrateMaterialExport::SME_None;
 		ESubstrateMaterialExportContext SubstrateMaterialExportContext = ESubstrateMaterialExportContext::SMEC_Opaque;
 		uint8 SubstrateMaterialExportLegacyBlendMode = BLEND_Opaque;
 
