@@ -452,6 +452,63 @@ TArrayView<const FRigElementKey> FRigUnit_PoseAsset_WorkData::FilterCurveItems(c
 	return Keys;
 }
 
+void FRigUnit_PoseAsset_WorkData::GetInfluencedItems(const UPoseAsset* InPoseAsset, int32 InPoseIndex,
+	const TArrayView<const FRigElementKey>& InItems, TArrayView<const FRigElementKey>& OutBoneKeys,
+	TArrayView<const FRigElementKey>& OutCurveKeys)
+{
+	check(InPoseAsset);
+
+	uint32 Hash = HashCombine(
+		GetTypeHash(InPoseIndex),
+		GetTypeHash(InPoseAsset),
+		GetTypeHash(InItems)
+	);
+
+	Hash = Hash == 0 ? 1 : Hash;
+
+	if (Hash != LastBoneHash || Hash != LastCurveHash)
+	{
+		LastBoneHash = LastCurveHash = Hash;
+		CachedBoneItems.Reset();
+		CachedCurveItems.Reset();
+
+		TArray<FPoseAssetInfluenceForPose> LocalSpaceInfluences;
+		InPoseAsset->GetTrackInfluencesForPose(InPoseIndex, LocalSpaceInfluences);
+
+		const TArray<FName>& BoneNames = InPoseAsset->GetTrackNames();
+		CachedBoneItems.Reserve(LocalSpaceInfluences.Num());
+		for (const FPoseAssetInfluenceForPose& Influence : LocalSpaceInfluences)
+		{
+			if (!BoneNames.IsValidIndex(Influence.TrackIndex))
+			{
+				continue;
+			}
+			const FRigElementKey BoneKey(BoneNames[Influence.TrackIndex], ERigElementType::Bone);
+			if (!InItems.IsEmpty() && !InItems.Contains(BoneKey))
+			{
+				continue;
+			}
+			CachedBoneItems.Add(BoneKey);
+		}
+
+		// a pose asset stores no per pose curve influences, so every curve it carries is reported
+		const TArray<FName> CurveNames = InPoseAsset->GetCurveFNames();
+		CachedCurveItems.Reserve(CurveNames.Num());
+		for (const FName& CurveName : CurveNames)
+		{
+			const FRigElementKey CurveKey(CurveName, ERigElementType::Curve);
+			if (!InItems.IsEmpty() && !InItems.Contains(CurveKey))
+			{
+				continue;
+			}
+			CachedCurveItems.Add(CurveKey);
+		}
+	}
+
+	OutBoneKeys = TArrayView<const FRigElementKey>(CachedBoneItems.GetData(), CachedBoneItems.Num());
+	OutCurveKeys = TArrayView<const FRigElementKey>(CachedCurveItems.GetData(), CachedCurveItems.Num());
+}
+
 bool FRigUnit_PoseAsset_WorkData::GetAnimationPose(const FControlRigExecuteContext& ExecuteContext, const UPoseAsset* InPoseAsset,
 	const URigHierarchy* InHierarchy, const TArrayView<const FPoseCurve>& InPoses, const TArrayView<const FRigElementKey>& InItems,
 	TArrayView<const FRigElementKey>& OutBoneKeys, TArray<FTransform>& OutBoneTransforms,
@@ -639,11 +696,6 @@ FRigUnit_PoseAssetGetBoneNames_Execute()
 // FRigUnit_PoseAssetGetInfluences
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Disable pvs static analysis warnings. The input hierarchy / items isn't visible to the analyzer here
-// so it gets to the conclusion
-#pragma warning(push)
-#pragma warning(disable:4068) // Disable unknown pragma (for non pvs builds)
-
 FRigUnit_PoseAssetGetInfluences_Execute()
 {
 	Bones.Reset();
@@ -654,52 +706,20 @@ FRigUnit_PoseAssetGetInfluences_Execute()
 		return;
 	}
 
-	const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
-	if (!Hierarchy)
-	{
-		return;
-	}
-	
 	const int32 PoseIndex = WorkData.ValidatePose(ExecuteContext, PoseAsset, PoseName, false);
 	if (PoseIndex == INDEX_NONE)
 	{
 		return;
 	}
 
-	WorkData.bFilterByInfluences = true;
-	WorkData.UpdateBoneHash(Hierarchy, PoseAsset, {}, Items);
-	WorkData.UpdateCurveHash(Hierarchy, PoseAsset, {}, Items);
-	TArray<FPoseAssetInfluenceForPose> LocalSpaceInfluences;
-	PoseAsset->GetTrackInfluencesForPose(PoseIndex, LocalSpaceInfluences);
+	TArrayView<const FRigElementKey> BonesView, CurvesView;
+	WorkData.GetInfluencedItems(PoseAsset, PoseIndex, Items, BonesView, CurvesView);
 
-	TArrayView<const FRigElementKey> BonesView = WorkData.FilterBoneItems(PoseAsset, Hierarchy, Items, LocalSpaceInfluences);
-	TArrayView<const FRigElementKey> CurvesView = WorkData.FilterCurveItems(PoseAsset, Hierarchy, Items);
-	
-	Bones.Reserve(BonesView.Num());
-	Curves.Reserve(CurvesView.Num());
-
-	for (int32 KeyIndex = 0; KeyIndex < BonesView.Num(); KeyIndex++) //-V621 //-V654
-	{
-		if (WorkData.TrackIndexPerBone[KeyIndex] == INDEX_NONE)
-		{
-			continue;
-		}
-		Bones.Add(BonesView[KeyIndex]);
-	}
-	for (int32 KeyIndex = 0; KeyIndex < CurvesView.Num(); KeyIndex++) //-V621 //-V654
-	{
-		if (WorkData.TrackIndexPerCurve[KeyIndex] == INDEX_NONE)
-		{
-			continue;
-		}
-		Curves.Add(CurvesView[KeyIndex]);
-	}
+	Bones.Append(BonesView.GetData(), BonesView.Num());
+	Curves.Append(CurvesView.GetData(), CurvesView.Num());
 
 	Success = true;
 }
-
-// Restore static analysis warnings
-#pragma warning(pop)
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 // FRigUnit_PoseAssetGetBoneIndex
