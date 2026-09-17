@@ -11,13 +11,17 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Entity.h"
+#include "EntityMassHelper.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
+#include "MassCommonFragments.h"
 #include "MassEntitySubsystem.h"
 #include "MeshEntityComponent.h"
 #include "SimulationEntity.h"
 #include "SimulationEntitySubsystem.h"
+#include "StructUtils/StructView.h"
 #include "Templates/Casts.h"
 #include "Tests/AutomationCommon.h"
 #include "TransformEntityComponent.h"
@@ -28,6 +32,8 @@ namespace SceneGraphTestFixtures
 
 /** Not smoke tests: those can run during engine pre-init, before UWorld::CreateWorld is safe to call. */
 constexpr EAutomationTestFlags WorldTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+/** Only the editor context can produce an editor-type world. */
+constexpr EAutomationTestFlags EditorWorldTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 
 /** Prebuilt engine asset, resolving to a real UStaticMesh so a mesh_component picks the static mesh implementation. */
 constexpr const TCHAR* CubeMeshAssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
@@ -68,15 +74,16 @@ struct FScopedBoolCVar
 };
 
 /**
- * A minimal game world whose SceneGraph simulation entity and Mass entity manager mirror the runtime setup, without loading a map.
+ * A minimal world whose SceneGraph simulation entity and Mass entity manager mirror the runtime setup, without loading a map.
+ * A game world by default; the editor-world variant covers the paths that only editor worlds keep.
  * Much lighter than the Verse Scene Graph smoke test map.
  */
 struct FSceneGraphGameWorldFixture
 {
 	/** Creates the test world and resolves the root simulation entity and the Mass entity manager; returns false (and reports an error) on failure. */
-	bool Initialize(FAutomationTestBase& Test)
+	bool Initialize(FAutomationTestBase& Test, const EWorldType::Type WorldType = EWorldType::Game)
 	{
-		if (!WorldWrapper.CreateTestWorld(EWorldType::Game))
+		if (!WorldWrapper.CreateTestWorld(WorldType))
 		{
 			Test.AddError(TEXT("Failed to create the test world"));
 			return false;
@@ -186,6 +193,58 @@ struct FSceneGraphGameWorldFixture
 	FTestWorldWrapper WorldWrapper;
 	verse::simulation_entity* RootEntity = nullptr;
 	FMassEntityManager* EntityManager = nullptr;
+};
+
+/** The shared game world plus the transform contributions the bridge scenarios build their entities from. */
+struct FSceneGraphMassTestFixture : public FSceneGraphGameWorldFixture
+{
+	/**
+	 * Adds the initial FTransformFragment contribution to a detached entity.
+	 * Needed again after every remove-from-parent: removing uninitializes the detached entity and resets its
+	 * accumulated Mass state, mirroring how components re-contribute through OnInitializedInternal on re-add.
+	 */
+	void AddTransformContribution(TNotNull<verse::entity*> Child)
+	{
+		FTransformFragment TransformFragment;
+		TransformFragment.SetTransform(InitialTransform);
+		UE::SceneGraphAPI::Mass::AddInitializationFragment(Child, FConstStructView::Make(TransformFragment));
+	}
+
+	/**
+	 * Creates a child entity with a Mass contribution (an initial FTransformFragment), detached from the scene.
+	 * CreateEntityNative parents and scene-adds the new entity immediately, so the child is removed from its parent right away,
+	 * mirroring the inventory flow (RemoveFromParentNative then AddEntitiesNative), and the contribution accumulates until the caller re-adds it to the scene.
+	 */
+	verse::entity* CreateContributingChild(FAutomationTestBase& Test)
+	{
+		verse::entity* Child = RootEntity->CreateEntityNative<verse::entity>();
+		if (!Child || !Child->RemoveFromParentNative())
+		{
+			Test.AddError(TEXT("Failed to create a detached child entity"));
+			return nullptr;
+		}
+		AddTransformContribution(Child);
+		return Child;
+	}
+
+	/** Creates a contributing child and adds it to the scene outside any processing window, so its Mass entity is built synchronously. */
+	verse::entity* CreateLiveChild(FAutomationTestBase& Test)
+	{
+		verse::entity* Child = CreateContributingChild(Test);
+		if (!Child)
+		{
+			return nullptr;
+		}
+		if (!RootEntity->AddEntitiesNative({ Child }) || !UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid())
+		{
+			Test.AddError(TEXT("Failed to build the Mass entity on the synchronous path"));
+			return nullptr;
+		}
+		return Child;
+	}
+
+	const FTransform InitialTransform{FQuat::Identity, FVector(100.0, 200.0, 300.0)};
+	const FTransform UpdatedTransform{FQuat::Identity, FVector(400.0, 500.0, 600.0)};
 };
 
 } // namespace SceneGraphTestFixtures
