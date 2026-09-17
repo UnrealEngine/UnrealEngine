@@ -1070,7 +1070,8 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 		const bool bFloor = (GraphData.Nodes[NodeBIdx].BoneName == FloorName);
 		const bool bFullPlant = (bFloor && Settings.bRunPlanting);
 		const ERelativeBodyNodeConstraintType BaseConstraintType = EdgeFrameData[EdgeIdx].ConstraintType = GraphData.Edges[EdgeIdx].ConstraintType;
-		
+
+		EdgeFrameData[EdgeIdx].EdgeIdx = EdgeIdx;
 		EdgeFrameData[EdgeIdx].bIsBaked = bUseBakedData;
 		EdgeFrameData[EdgeIdx].ConstraintType = (bFullPlant) ? ERelativeBodyNodeConstraintType::Full : BaseConstraintType;
 	}
@@ -1321,7 +1322,10 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 			}
 		}
 	}
-	
+
+	const TArray<FRelativeBodyNodeData>& GraphNodes = GraphData.Nodes;
+	const TArray<FRelativeBodyPairData>& GraphEdges = GraphData.Edges;
+	const TArray<FRelativeBodyEdgeNodeData>& GraphEdgeNodes = GraphData.EdgeNodes;
 	TArray<FVector> GluedBodyDelta;
 	GluedBodyDelta.SetNumZeroed(GluedBodies.Num());
 	for (int32 IterCount = 0; IterCount < Settings.IntersectPushOutIter; ++IterCount)
@@ -1451,6 +1455,32 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 						double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(GoalClosestPoint, TargetClosestPoint, UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
 						if (Dist > 0.0)
 						{
+							if (Settings.PushOutBlendIfSourceHasCollision<1.0)
+							{
+								int32 EdgeIndex = INDEX_NONE;
+								int32 BodyNodeIdx = NodeFrameData.IndexOfByPredicate(
+									[&TargetSkel, BodyName](const FNodeTargetFrameData& FrameNode)
+									{
+										FName TargetFrameNodeBoneName = (TargetSkel.BoneNames.IsValidIndex(FrameNode.TargetSkelIndex)) ? TargetSkel.BoneNames[FrameNode.TargetSkelIndex] : NAME_None;
+										return TargetFrameNodeBoneName == BodyName;
+									});
+								if (BodyNodeIdx != INDEX_NONE)
+								{
+									EdgeIndex = EdgeFrameData.IndexOfByPredicate(
+										[&GraphEdgeNodes, TargetNodeIdx, BodyNodeIdx](const FEdgeTargetFrameData& EdgeFrameData)
+										{
+											return (GraphEdgeNodes[2*EdgeFrameData.EdgeIdx].NodeIndex==TargetNodeIdx && GraphEdgeNodes[2*EdgeFrameData.EdgeIdx+1].NodeIndex==BodyNodeIdx) ||
+												   (GraphEdgeNodes[2*EdgeFrameData.EdgeIdx+1].NodeIndex==TargetNodeIdx && GraphEdgeNodes[2*EdgeFrameData.EdgeIdx].NodeIndex==BodyNodeIdx);
+										});
+								}
+								if (EdgeIndex != INDEX_NONE && EdgeFrameData[EdgeIndex].SourceCollisionDelta>0)
+								{
+									// Found the edge
+									// FVector RelativeScale = NodeFrameData[TargetNodeIdx].TargetOffsetTfm.GetScale3D()/NodeFrameData[TargetNodeIdx].SourceOffsetTfm.GetScale3D();
+									// Dist = FMath::Max(0, Dist - EdgeFrameData[EdgeIndex].SourceCollisionDelta*RelativeScale.Length());
+									Dist = Settings.PushOutBlendIfSourceHasCollision*Dist;
+								}
+							}
 							UpdateDelta += Dist * DeltaDir;
 							UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
 						}
@@ -1621,7 +1651,7 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 
 		FVector SurfaceA, SurfaceB, Direction;
 		double Dist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(SurfaceA, SurfaceB, Direction, SourceBoneTfmA, ScaledShapeA, SourceBoneTfmB, ScaledShapeB);
-
+		EdgeFrameData[EdgeIdx].SourceCollisionDelta = Dist;
 		// Convert world-space surface points into body-local space — same ComputeBodyTransform/InverseBodyTransform
 		// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.
 		FRelativeBodyTransform BodyTfmA, BodyTfmB;

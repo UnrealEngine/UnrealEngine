@@ -225,6 +225,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnablePropCollision = false;
 
+	// Whether to automatically adjusts the collision pair when the source already has a collision. It's character Body only for now, not for props
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
+	double PushOutBlendIfSourceHasCollision = 1.0;
+	
 	// TODO: Move to average delta-dir approach?
 	// Iteration count for the intersect push-out loop
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "10"))

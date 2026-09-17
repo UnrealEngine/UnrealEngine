@@ -248,12 +248,16 @@ struct FNodeTargetFrameData
 // Resolved edge data, currently used for user-edited effector edge-weight linkup
 struct FEdgeTargetFrameData
 {
+	// EdgeIndex
+	int32 EdgeIdx = INDEX_NONE;
 	// Runtime defined edge-weight
 	double Weight = 1.0;
 	// Runtime constraint-type (can override plane for floor planting) 
 	ERelativeBodyNodeConstraintType ConstraintType = ERelativeBodyNodeConstraintType::Full;
 	// Is this a baked edge
 	uint8 bIsBaked : 1 = false;
+	// Collision delta used for push out
+	double SourceCollisionDelta = 0.0;
 };
 
 // Holds per-node (mostly target) data we keep around between frames
