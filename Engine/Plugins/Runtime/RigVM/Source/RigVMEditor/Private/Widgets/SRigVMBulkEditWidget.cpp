@@ -663,6 +663,8 @@ bool SRigVMBulkEditWidget::ActivatePhase(int32 InID)
 		Phase->bIsActive = false;
 	}
 
+	TreeView->GetTreeView()->ClearSelection();
+
 	bool bResult = false;
 	if(const TSharedPtr<FRigVMTreePhase> Phase = FindPhase(InID))
 	{
@@ -677,7 +679,7 @@ bool SRigVMBulkEditWidget::ActivatePhase(int32 InID)
 
 	TreeView->OnPhaseChanged();
 
-	if(!PreviouslySelectedPath.IsEmpty())
+	if(!PreviouslySelectedPath.IsEmpty() && GetSelectedNodes().IsEmpty())
 	{
 		if(const TSharedPtr<FRigVMTreeNode> Node = GetActivePhase()->FindVisibleNode(PreviouslySelectedPath))
 		{
