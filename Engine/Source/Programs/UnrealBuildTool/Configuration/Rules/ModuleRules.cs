@@ -1228,6 +1228,7 @@ namespace UnrealBuildTool
 		/// `AutoRTFMMode.Disabled` and `AutoRTFMMode.Uninstrumented` according to
 		/// `bInjectAutoRTFMAttributeDisables`.
 		/// </summary>
+		[Obsolete("Deprecated, set AutoRTFM.DefaultMode instead. Uninstrumented is the mode this property's `true` reaches on its own, and Disabled is the mode it reaches together with bInjectAutoRTFMAttributeDisables. See Engine/Source/Runtime/AutoRTFM/Documentation/ModuleDefaults.md.")]
 		public bool bDisableAutoRTFMInstrumentation
 		{
 			get => AutoRTFM.DefaultMode != AutoRTFMMode.Enabled;
@@ -1242,6 +1243,7 @@ namespace UnrealBuildTool
 		/// A facade over `AutoRTFM.DefaultMode`, which is the property to set in new code. The two properties
 		/// being true together is `AutoRTFMMode.Disabled`.
 		/// </summary>
+		[Obsolete("Deprecated, set AutoRTFM.DefaultMode to AutoRTFMMode.Disabled instead. See Engine/Source/Runtime/AutoRTFM/Documentation/ModuleDefaults.md.")]
 		public bool bInjectAutoRTFMAttributeDisables
 		{
 			get => AutoRTFM.DefaultMode == AutoRTFMMode.Disabled;
@@ -1448,6 +1450,7 @@ namespace UnrealBuildTool
 		/// AutoRTFM external open -> closed mapping files.
 		/// A facade over `AutoRTFM.ExternalMappingFiles`, which is the list to add to in new code.
 		/// </summary>
+		[Obsolete("Deprecated, use AutoRTFM.ExternalMappingFiles instead. See Engine/Source/Runtime/AutoRTFM/Documentation/ExternalMappings.md.")]
 		public List<string> AutoRTFMExternalMappingFiles => AutoRTFM.ExternalMappingFiles;
 
 		/// <summary>
