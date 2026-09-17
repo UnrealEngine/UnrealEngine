@@ -27,8 +27,11 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/AlignedElement.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
+#include "Serialization/Archive.h"
+#include "Serialization/CompactBinary.h"
 #include "Templates/FunctionWithContext.h"
 
 namespace UE::DerivedData::Tool
@@ -71,11 +74,12 @@ FCommand MakeCopyCommand()
 			"\t-Target=Zen=(Type=Zen,ServerID=Backup)\n\n"
 			"-Filter and -FilterRate allow filtering keys from replays. Default inclusion rate is 100%.\n"
 			"Keys from -Key are always copied and are never filtered.")
-		.SetUsage("-Source=<GraphNameOrConfig> -Target=<StoreNameOrConfig> [-Replay=<Path>]* [-Key=<Bucket>/<Hash>]* [-Overwrite] [-Preview]")
+		.SetUsage("-Source=<GraphNameOrConfig> -Target=<StoreNameOrConfig> [-Replay=<Path>]* [-Key=<Bucket>/<Hash>]* [-WriteReplay=<Path>] [-Overwrite] [-Preview]")
 		.AddSwitch("Source=<GraphNameOrConfig>", "Source graph name or config.")
 		.AddSwitch("Target=<StoreNameOrConfig>", "Target store name or config. Supports multiple targets.")
 		.AddSwitch("Key=<Bucket>/<Hash>", "Key to copy from source to target(s). Supports multiple keys.")
 		.AddSwitch("Replay=<Path>", "Replay to copy from source to target(s). Supports multiple replays.")
+		.AddSwitch("WriteReplay=<Path>", "Replay to write containing every key that differs or is missing in any target.")
 		.AddSwitch("Filter=<Bucket>[@<Rate>][+...]", "Filter cache keys to copy. Rate is 0-100 percent.")
 		.AddSwitch("FilterRate=<Rate>", "Filter rate (0-100) to apply to keys not matched by a bucket or key filter.")
 		.AddSwitch("FilterSalt=<Salt>", "Filter salt when filtering cache keys with fractional match rates.")
@@ -437,6 +441,7 @@ struct FCopyParams
 	TArray<FString> TargetConfigs;
 	TArray<FCacheKey> Keys;
 	TArray<FString> Replays;
+	FString WriteReplayPath;
 	FCacheKeyFilter Filter;
 	uint32 ValueMemoryMB = 16'384;
 	bool bDebugSkipPut = false;
@@ -537,6 +542,30 @@ struct FCopyParams
 		}
 	}
 
+	if (const TCHAR* Remaining; FParse::Value(Options, TEXT("-WriteReplay="), OutParams.WriteReplayPath, /*bShouldStopOnSeparator*/ false, &Remaining))
+	{
+		if (FParse::Value(Remaining, TEXT("-WriteReplay="), Value))
+		{
+			UE_LOGFMT(LogDerivedDataTool, Error, "More than one '-WriteReplay' is not supported.");
+			bOk = false;
+		}
+		if (OutParams.WriteReplayPath.IsEmpty())
+		{
+			UE_LOGFMT(LogDerivedDataTool, Error, "Argument '-WriteReplay' requires the path of the replay file to write.");
+			bOk = false;
+		}
+		for (const FString& ReplayPath : OutParams.Replays)
+		{
+			if (FPaths::IsSamePath(ReplayPath, OutParams.WriteReplayPath))
+			{
+				UE_LOGFMT(LogDerivedDataTool, Error,
+					"Argument '-WriteReplay={ReplayPath}' must not write to a replay that is read by '-Replay'.",
+					OutParams.WriteReplayPath);
+				bOk = false;
+			}
+		}
+	}
+
 	const bool bDefaultMatch = !FParse::Value(Options, TEXT("-Filter="), Value) && !FParse::Value(Options, TEXT("-FilterKeys="), Value);
 	float FilterRate = bDefaultMatch ? 100.0f : 0.0f;
 	uint32 FilterSalt = 0;
@@ -565,6 +594,12 @@ struct FCopyParams
 	if (OutParams.SourceNameOrConfig.IsEmpty() && ((!OutParams.TargetConfigs.IsEmpty() && !OutParams.bPreview) || !OutParams.Keys.IsEmpty()))
 	{
 		UE_LOGFMT(LogDerivedDataTool, Error, "Argument '-Source' is required for non-preview copies or when individual keys are provided.");
+		bOk = false;
+	}
+
+	if (!OutParams.WriteReplayPath.IsEmpty() && OutParams.TargetConfigs.IsEmpty())
+	{
+		UE_LOGFMT(LogDerivedDataTool, Error, "Argument '-WriteReplay' requires at least one '-Target' to compare against.");
 		bOk = false;
 	}
 
@@ -741,6 +776,8 @@ struct FCopyContext
 	TUniquePtr<ICache> Source;
 	TArray<TUniquePtr<ICache>, TFixedAllocator<MaxCopyTargets>> Targets;
 	TArray<FStringView, TFixedAllocator<MaxCopyTargets>> TargetNames; // Views into FCopyParams::TargetConfigs
+
+	TUniquePtr<ICacheReplayWriter> ReplayWriter;
 
 	FCopyRequestBatchApi ScanRecordApi;
 	FCopyRequestBatchApi ScanValueApi;
@@ -1313,6 +1350,26 @@ struct FCopyKeyStatus
 		}
 	}
 	return Context.Targets.Num() == Context.Params.TargetConfigs.Num();
+}
+
+[[nodiscard]] static bool CreateCopyReplayWriter(FCopyContext& Context)
+{
+	if (Context.Params.WriteReplayPath.IsEmpty())
+	{
+		return true;
+	}
+
+	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*Context.Params.WriteReplayPath));
+	if (!Ar)
+	{
+		UE_LOGFMT(LogDerivedDataTool, Error, "Failed to create replay file '{ReplayPath}' to write.", Context.Params.WriteReplayPath);
+		return false;
+	}
+
+	Context.ReplayWriter = CreateReplayArchiveWriter(MoveTemp(Ar));
+	UE_LOGFMT(LogDerivedDataTool, Display,
+		"Writing keys that differ or are missing in the target(s) to replay '{ReplayPath}'.", Context.Params.WriteReplayPath);
+	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1966,6 +2023,97 @@ static void QueueForceOverwrite(FCopyContext& Context)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+static void WriteReplay(FCopyContext& Context)
+{
+	if (!Context.ReplayWriter)
+	{
+		return;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	const auto CalculateDiffersOrMissingMask = [](const FCopyFlags& Flags) -> uint32
+	{
+		return Flags.TargetDiffersMask.load(std::memory_order_relaxed) | Flags.TargetMissingMask.load(std::memory_order_relaxed);
+	};
+
+	struct FCopyWriteReplaySummary
+	{
+		int32 RecordKeyCount = 0;
+		int32 ValueInRecordCount = 0;
+		int32 ValueKeyCount = 0;
+		uint64 TotalRawSize = 0;
+	};
+	FCopyWriteReplaySummary Summary;
+
+	for (const TPair<FCacheBucket, TUniquePtr<FCopyBucket>>& BucketPair : Context.Buckets)
+	{
+		const FCopyBucket& Bucket = *BucketPair.Value;
+		for (const FProbingHashTable& RecordKeys : Bucket.RecordKeys)
+		{
+			for (const uint32 Index : RecordKeys)
+			{
+				const FCopyRecord& Record = Context.RecordTable[Index];
+				if (!CalculateDiffersOrMissingMask(Record.Flags))
+				{
+					continue;
+				}
+
+				TArray<FValueWithId> Values;
+				Values.Reserve(int32(Record.ValueCount));
+				for (uint32 ValueIndex = Record.ValueIndex, ValueIndexEnd = ValueIndex + Record.ValueCount; ValueIndex < ValueIndexEnd; ++ValueIndex)
+				{
+					const FCopyValueInRecord& Value = Context.ValueInRecordTable[ValueIndex];
+					Values.Emplace(Value.Id, Value.RawHash, Value.RawSize);
+					Summary.TotalRawSize += Value.RawSize;
+				}
+
+				++Summary.RecordKeyCount;
+				Summary.ValueInRecordCount += int32(Record.ValueCount);
+
+				const FCacheKey Key(Record.Bucket, Record.KeyHash);
+				const FCacheGetRequest Request{Record.Name, Key, ECachePolicy::Default | ECachePolicy::SkipData | ECachePolicy::SkipMeta, uint64(0)};
+				const FCacheGetResponse Response{Record.Name, FCacheRecord::CreateByMove(Key, FCbObject(), MoveTemp(Values)), uint64(0), EStatus::Ok};
+				Context.ReplayWriter->Write(TConstArrayView<FCacheGetRequest>(&Request, 1), TConstArrayView<FCacheGetResponse>(&Response, 1), EPriority::Normal);
+			}
+		}
+		for (const FProbingHashTable& ValueKeys : Bucket.ValueKeys)
+		{
+			for (const uint32 Index : ValueKeys)
+			{
+				const FCopyValue& Value = Context.ValueTable[Index];
+				if (!CalculateDiffersOrMissingMask(Value.Flags))
+				{
+					continue;
+				}
+
+				++Summary.ValueKeyCount;
+				Summary.TotalRawSize += Value.RawSize;
+
+				const FCacheKey Key{Value.Bucket, Value.KeyHash};
+				const FCacheGetValueRequest Request{Value.Name, Key, ECachePolicy::Default | ECachePolicy::SkipData, uint64(0)};
+				const FCacheGetValueResponse Response{Value.Name, Key, FValue(Value.RawHash, Value.RawSize), uint64(0), EStatus::Ok};
+				Context.ReplayWriter->Write(TConstArrayView<FCacheGetValueRequest>(&Request, 1), TConstArrayView<FCacheGetValueResponse>(&Response, 1), EPriority::Normal);
+			}
+		}
+	}
+
+	// Destroy the writer to flush and close the replay file before measuring and reporting its size.
+	Context.ReplayWriter.Reset();
+
+	const double EndTime = FPlatformTime::Seconds();
+	const FString& ReplayPath = Context.Params.WriteReplayPath;
+	const int64 ReplaySize = IFileManager::Get().FileSize(*ReplayPath);
+
+	UE_LOGFMT(LogDerivedDataTool, Display,
+		"Wrote {RecordKeyCount:L} record keys containing {ValueInRecordCount:L} values, and {ValueKeyCount:L} value keys, "
+		"referencing {TotalRawSize:L} bytes, to replay '{ReplayPath}' of {ReplaySize:L} bytes in {Duration:.3f}s.",
+		Summary.RecordKeyCount, Summary.ValueInRecordCount, Summary.ValueKeyCount, Summary.TotalRawSize,
+		ReplayPath, ReplaySize, EndTime - StartTime);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 static void DisplayGetSummary(const FCopySummaryByKeyType& Summary, FAnsiStringView BucketPrefix)
 {
 	const int32 TotalRecordKeyCount = Summary.Record.Present.KeyCount + Summary.Record.Differs.KeyCount + Summary.Record.Missing.KeyCount;
@@ -2117,6 +2265,11 @@ int32 Copy(const TCHAR* Tokens, const TCHAR* Options)
 		return 1;
 	}
 
+	if (!CreateCopyReplayWriter(Context))
+	{
+		return 1;
+	}
+
 	Context.MemoryLimit.MaxUsedMemory = uint64(Context.Params.ValueMemoryMB) * 1'048'576;
 	UE_LOGFMT(LogDerivedDataTool, Display, "Limiting memory for copied values to {ValueMemoryMB:L} MiB.", Context.Params.ValueMemoryMB);
 
@@ -2130,6 +2283,8 @@ int32 Copy(const TCHAR* Tokens, const TCHAR* Options)
 	{
 		ScanTargets(Context);
 	}
+
+	WriteReplay(Context);
 
 	if (Context.Progress.GetTotal > 0)
 	{
