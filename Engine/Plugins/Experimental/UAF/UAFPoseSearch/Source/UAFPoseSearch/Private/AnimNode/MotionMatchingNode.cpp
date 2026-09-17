@@ -287,11 +287,9 @@ void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context
 
 	if (!FMath::IsNearlyEqual(DesiredPlayRate, 1.f))
 	{
-		FUAFAnimNodePtr ChildPlayerNode = PlayerNode;
 		FUAFScalePlayRateNodeDesc PlayRateDesc;
 		PlayRateDesc.PlayRateMultiplier = DesiredPlayRate;
-		PlayerNode = MakeAnimNodeWithDesc<FUAFScalePlayRateNode>(Context, PlayRateDesc);
-		CastChecked<FUAFModifierAnimNode>(PlayerNode)->SetChild(Context, ChildPlayerNode);
+		PlayerNode = MakeAnimNodeWithDesc<FUAFScalePlayRateNode>(Context, PlayRateDesc, PlayerNode);
 	}
 
 	if (MotionMatchingState.SearchResult.bIsMirrored)
@@ -301,12 +299,10 @@ void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context
 		{
 			if (UMirrorDataTable* MirrorDataTable = CurrentResultDatabase->Schema->GetMirrorDataTable(MotionMatchingState.SearchResult.Role))
 			{
-				FUAFAnimNodePtr ChildPlayerNode = PlayerNode;
 				FUAFMirrorNodeDesc MirrorDesc;
 				MirrorDesc.bShouldMirror = true;
 				MirrorDesc.MirrorDataTable = MirrorDataTable;
-				PlayerNode = MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, MirrorDesc);
-				CastChecked<FUAFModifierAnimNode>(PlayerNode)->SetChild(Context, ChildPlayerNode);
+				PlayerNode = MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, MirrorDesc, PlayerNode);
 			}
 		}
 	}

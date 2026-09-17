@@ -4,7 +4,6 @@
 
 #include "Animation/MirrorDataTable.h"
 #include "Logging/StructuredLog.h"
-#include "UAF/AnimOps/UAFNullAnimOp.h"
 
 namespace UE::UAF
 {
@@ -24,12 +23,12 @@ namespace UE::UAF
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// FUAFMirrorNode
 
-	FUAFMirrorNode::FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData)
+	FUAFMirrorNode::FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData, const FUAFAnimNodePtr& Child)
 		: FUAFModifierAnimNode(Context)
 		, Data(&InData)
 	{
 		InitializeAs<FUAFMirrorNode>(Context);
-		InitializeModifier(Context, InData);
+		InitializeModifier(Context, InData, Child);
 
 		if (Data->MirrorDataTable)
 		{

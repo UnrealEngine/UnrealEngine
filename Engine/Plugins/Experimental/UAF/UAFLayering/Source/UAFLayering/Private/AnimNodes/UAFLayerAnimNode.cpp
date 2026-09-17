@@ -7,7 +7,6 @@
 #include "Logging/StructuredLog.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
-#include "UAF/AnimOps/UAFNullAnimOp.h"
 
 namespace UE::UAF::Layering
 {
@@ -89,13 +88,12 @@ namespace UE::UAF::Layering
 #if DO_CHECK
 	uint32 FUAFLayerNode::ValidateAnimOps(uint32 NumAnimOpInputs)
 	{
-		// Every layer wraps a single content child and uses a (2 in, 1 out) PostAnimOp (BlendTwo / BlendTwoPerValue / ApplyAdditive) 
+		// Every layer wraps a single content child and uses a (2 in, 1 out) PostAnimOp (BlendTwo / BlendTwoPerValue / ApplyAdditive)
 		// to combine that child's output with the previous layer's output left on the evaluation stack.
-		if (HasChild())
-		{
-			const FUAFAnimOp* PostOp = GetPostAnimOp();
-			ensureMsgf(PostOp && PostOp->GetNumInputs() == 2 && PostOp->GetNumOutputs() == 1, TEXT("Layer nodes must declare a (2 in, 1 out) PostAnimOp"));
-		}
+		// A layer always has a content child, so this checks every layer.
+		const FUAFAnimOp* PostOp = GetPostAnimOp();
+		ensureMsgf(PostOp && PostOp->GetNumInputs() == 2 && PostOp->GetNumOutputs() == 1, TEXT("Layer nodes must declare a (2 in, 1 out) PostAnimOp"));
+
 		return FUAFAnimNode::ValidateAnimOps(NumAnimOpInputs);
 	}
 #endif
@@ -122,11 +120,7 @@ namespace UE::UAF::Layering
 	{
 		InitializeAs<FUAFBlendLayerNode>(Context);
 
-		// If the layer content node was created successfully, add our animOp
-		if (HasChild())
-		{
-			SetPostAnimOp(&BlendOp);
-		}
+		SetPostAnimOp(&BlendOp);
 	}
 	
 	void FUAFBlendLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -149,11 +143,7 @@ namespace UE::UAF::Layering
 	{
 		InitializeAs<FUAFBlendPerValueLayerNode>(Context);
 
-		// If the layer content node was created successfully, add our animOp
-		if (HasChild())
-		{
-			SetPostAnimOp(&BlendOp);
-		}
+		SetPostAnimOp(&BlendOp);
 	}
 
 	void FUAFBlendPerValueLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -178,11 +168,7 @@ namespace UE::UAF::Layering
 	{
 		InitializeAs<FUAFAdditiveLayerNode>(Context);
 		
-		// If the layer content node was created successfully, add our animOp
-		if (HasChild())
-		{
-			SetPostAnimOp(&AdditiveOp);
-		}
+		SetPostAnimOp(&AdditiveOp);
 	}
 	
 	void FUAFAdditiveLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)

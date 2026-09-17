@@ -8,12 +8,12 @@
 
 namespace UE::UAF
 {
-	FUAFScalePlayRateNode::FUAFScalePlayRateNode(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateNodeDesc& Data)
+	FUAFScalePlayRateNode::FUAFScalePlayRateNode(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateNodeDesc& Data, const FUAFAnimNodePtr& Child)
 		: FUAFModifierAnimNode(Context)
 		, PlayRateMultiplier(Data.PlayRateMultiplier)
 	{
 		InitializeAs<FUAFScalePlayRateNode>(Context);
-		InitializeModifier(Context, Data);
+		InitializeModifier(Context, Data, Child);
 		
 		// have to sample the multiplier here because SetTimelineInitParams doesn't have a context
 		Multiplier = PlayRateMultiplier.GetValue(Context.GetVariablesOwner());

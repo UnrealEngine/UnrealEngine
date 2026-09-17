@@ -83,12 +83,9 @@ FUAFWarpToTargetNode::FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, 
 
 	Data = &InData;
 
-	if (HasChild())
-	{
-		PostAnimOp.SetDebugOwner(this);
+	PostAnimOp.SetDebugOwner(this);
 
-		SetPostAnimOp(&PostAnimOp);
-	}
+	SetPostAnimOp(&PostAnimOp);
 }
 
 void FUAFWarpToTargetNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)

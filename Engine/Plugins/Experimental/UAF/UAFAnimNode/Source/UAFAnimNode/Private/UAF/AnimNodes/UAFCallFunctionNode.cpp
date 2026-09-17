@@ -32,12 +32,12 @@ namespace UE::UAF
 		}
 	}
 
-	FUAFCallFunctionNode::FUAFCallFunctionNode(FUAFAnimGraphUpdateContext& Context, const FUAFCallFunctionNodeDesc& InDesc)
+	FUAFCallFunctionNode::FUAFCallFunctionNode(FUAFAnimGraphUpdateContext& Context, const FUAFCallFunctionNodeDesc& InDesc, const FUAFAnimNodePtr& Child)
 		: FUAFModifierAnimNode(Context)
 		, Desc(InDesc)
 	{
 		InitializeAs<FUAFCallFunctionNode>(Context);
-		InitializeModifier(Context, InDesc);
+		InitializeModifier(Context, InDesc, Child);
 	}
 
 	void FUAFCallFunctionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)

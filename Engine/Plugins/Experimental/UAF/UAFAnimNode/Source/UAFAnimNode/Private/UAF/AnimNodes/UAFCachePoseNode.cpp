@@ -15,21 +15,18 @@ namespace UE::UAF
 		InitializeAs<FUAFCachePoseNode>(Context);
 		InitializeModifier(Context, InDesc);
 
-		if (HasChild())
+		const FName CachedName = InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner());
+		CachePoseAnimOp.SetCachedPoseName(CachedName);
+		PushCachedPoseAnimOp.SetCachedPoseName(CachedName);
+
+		CachePoseOps.Add(&CachePoseAnimOp);
+		if (InDesc.bPushBackOntoStack)
 		{
-			const FName CachedName = InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner());
-			CachePoseAnimOp.SetCachedPoseName(CachedName);
-			PushCachedPoseAnimOp.SetCachedPoseName(CachedName);
-
-			CachePoseOps.Add(&CachePoseAnimOp);
-			if (InDesc.bPushBackOntoStack)
-			{
-				CachePoseOps.Add(&PushCachedPoseAnimOp);
-			}
-
-			CachePoseAnimOpsView = FUAFAnimOpArrayView::Make(CachePoseOps);
-			SetPostAnimOp(&CachePoseAnimOpsView);
+			CachePoseOps.Add(&PushCachedPoseAnimOp);
 		}
+
+		CachePoseAnimOpsView = FUAFAnimOpArrayView::Make(CachePoseOps);
+		SetPostAnimOp(&CachePoseAnimOpsView);
 	}
 
 #if UAF_TRACE_ENABLED

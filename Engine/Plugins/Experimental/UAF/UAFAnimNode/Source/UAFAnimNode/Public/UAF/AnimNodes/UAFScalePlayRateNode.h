@@ -33,7 +33,7 @@ namespace UE::UAF
 	{
 		typedef FUAFScalePlayRateNodeDesc DescType;
 		
-		UE_API FUAFScalePlayRateNode(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateNodeDesc& InData);
+		UE_API FUAFScalePlayRateNode(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);
 
 		// Sets the play rate
 		// This clears any existing bindings

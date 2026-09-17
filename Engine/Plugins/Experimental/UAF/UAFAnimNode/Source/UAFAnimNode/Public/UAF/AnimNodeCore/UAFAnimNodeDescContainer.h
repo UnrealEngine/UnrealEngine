@@ -22,8 +22,10 @@ namespace UE::UAF
 	public:
 		UE_NONCOPYABLE(TUAFAnimNodeDescContainer);	
 		
-		TUAFAnimNodeDescContainer(FUAFAnimGraphUpdateContext& Context, const BaseNodeType::DescType& InDesc)
-			: BaseNodeType(Context, SetDesc(InDesc))
+		// Forward the additional arguments to the wrapped node. A modifier receives its child through these arguments.
+		template<typename... ArgTypes>
+		TUAFAnimNodeDescContainer(FUAFAnimGraphUpdateContext& Context, const BaseNodeType::DescType& InDesc, ArgTypes&&... Args)
+			: BaseNodeType(Context, SetDesc(InDesc), Forward<ArgTypes>(Args)...)
 		{
 			this->template InitializeAs<TUAFAnimNodeDescContainer>(Context);
 		}
@@ -53,10 +55,11 @@ namespace UE::UAF
 	};
 	
 	// Make an Anim Node which will keep a copy of it's Desc inline, so the caller doesn't need to manage the Desc lifetime.
-	template<class AnimNodeType>
-	inline FUAFAnimNodePtr MakeAnimNodeWithDesc(FUAFAnimGraphUpdateContext& Context, const typename AnimNodeType::DescType& Desc)
+	// Forward the additional arguments to the node constructor. A modifier receives its child through these arguments.
+	template<class AnimNodeType, typename... ArgTypes>
+	inline FUAFAnimNodePtr MakeAnimNodeWithDesc(FUAFAnimGraphUpdateContext& Context, const typename AnimNodeType::DescType& Desc, ArgTypes&&... Args)
 	{
-		return MakeAnimNode< TUAFAnimNodeDescContainer<AnimNodeType> >(Context, Desc);
+		return MakeAnimNode< TUAFAnimNodeDescContainer<AnimNodeType> >(Context, Desc, Forward<ArgTypes>(Args)...);
 	}
 	
 }

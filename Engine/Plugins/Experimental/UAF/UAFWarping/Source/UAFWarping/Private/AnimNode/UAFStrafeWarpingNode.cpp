@@ -668,13 +668,10 @@ FUAFStrafeWarpingNode::FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context
 	InitializeAs<FUAFStrafeWarpingNode>(Context);
 	InitializeModifier(Context, Data);
 
-	if (HasChild())
-	{
-		PostAnimOp.SetDebugOwner(this);
-		PostAnimOp.SharedData = &Data;
+	PostAnimOp.SetDebugOwner(this);
+	PostAnimOp.SharedData = &Data;
 
-		SetPostAnimOp(&PostAnimOp);
-	}
+	SetPostAnimOp(&PostAnimOp);
 }
 
 void FUAFStrafeWarpingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
