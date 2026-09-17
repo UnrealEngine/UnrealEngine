@@ -176,6 +176,51 @@ bool UToolCallAsyncResult::IsCanceled() const
 		&& Context->CancellationToken->IsCanceled();
 }
 
+bool UToolCallAsyncResult::BeginCaptureStep()
+{
+#if WITH_EDITOR
+	check(IsInGameThread());
+	if (CaptureStep.IsSet())
+	{
+		return false;
+	}
+	const UE::ToolsetRegistry::FToolCallContext* Context = GetToolCallContext();
+	if (!Context)
+	{
+		UE_LOGF(
+			LogToolsetRegistry, Warning,
+			"'%ls' was asked for a capture step before a tool call context was installed; "
+			"the step runs uncaptured",
+			*GetClass()->GetName());
+		return false;
+	}
+	UTransactor* const Buffer = Context->CaptureBuffer.Get();
+	if (!Buffer)
+	{
+		return false;
+	}
+	CaptureStep.Emplace(Buffer);
+	if (!CaptureStep->IsActive())
+	{
+		// The override reports why it declined; leaving an inactive one set would make the
+		// caller pair an end against a redirect that was never installed.
+		CaptureStep.Reset();
+		return false;
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
+void UToolCallAsyncResult::EndCaptureStep()
+{
+#if WITH_EDITOR
+	check(IsInGameThread());
+	CaptureStep.Reset();
+#endif
+}
+
 void UToolCallAsyncResult::BroadcastOnCompleted()
 {
 	ensureAlways(IsInGameThread());

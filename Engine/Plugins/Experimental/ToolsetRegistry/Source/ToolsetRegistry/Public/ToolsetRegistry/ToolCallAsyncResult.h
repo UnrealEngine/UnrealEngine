@@ -9,6 +9,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Misc/NotNull.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
@@ -19,6 +20,7 @@
 #include "UObject/UnrealType.h"
 
 #include "ToolsetRegistry/ToolCallContext.h"
+#include "ToolsetRegistry/TransactionBufferOverride.h"
 
 #include "ToolCallAsyncResult.generated.h"
 
@@ -134,6 +136,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
 	UE_API bool IsCanceled() const;
 
+	/// Install this call's capture buffer for one step of the tool's work.
+	///
+	/// @returns true if this call opened a step and must close it with EndCaptureStep; false if
+	///   there was nothing to open, because the call has no buffer to capture into or because a
+	///   step is already open.
+	///
+	/// @note Game thread only.
+	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
+	UE_API bool BeginCaptureStep();
+
+	/// Take this call's capture buffer back out, ending the step BeginCaptureStep opened.
+	///
+	/// Only end a step that BeginCaptureStep opened for you: a false return can mean an
+	/// outer caller's step is already open, and ending that one leaves its remaining work
+	/// uncaptured. Ending with no step open does nothing.
+	///
+	/// @note Game thread only.
+	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
+	UE_API void EndCaptureStep();
+
 protected:
 	/// Broadcast that the result is complete if it hasn't already been completed.
 	///
@@ -197,6 +219,16 @@ private:
 	// with acquire, so a worker polling IsCanceled() either sees no context or sees one that
 	// is finished being written - no lock, and nothing to allocate.
 	std::atomic<bool> bToolCallContextInstalled{false};
+
+#if WITH_EDITOR
+	// The redirect held for the duration of one of the tool's steps, set between
+	// BeginCaptureStep and EndCaptureStep. At most one: a step is a span of game-thread time,
+	// and the tool cannot be in two of them at once.
+	//
+	// Per result rather than per registry, so overlapping calls each capture into their own
+	// buffer. A step left open by a driver that never resumed is released with this result.
+	TOptional<UE::ToolsetRegistry::FTransactionBufferOverride> CaptureStep;
+#endif
 
 public:
 	// Get the JSON schema for an async result class' value.
