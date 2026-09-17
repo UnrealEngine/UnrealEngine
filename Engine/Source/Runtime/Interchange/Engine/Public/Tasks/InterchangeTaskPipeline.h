@@ -9,6 +9,8 @@
 #include "Stats/Stats.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API INTERCHANGEENGINE_API
+
 namespace UE
 {
 	namespace Interchange
@@ -48,7 +50,7 @@ namespace UE
 				return PipelineBase.Get()->CanExecuteOnAnyThread(EInterchangePipelineTask::PostTranslator) ? EInterchangeTaskThread::AsyncThread : EInterchangeTaskThread::GameThread;
 			}
 
-			virtual void Execute() override;
+			UE_API virtual void Execute() override;
 		};
 
 		//We want to be sure any asset compilation is finish before calling subsequents tasks
@@ -96,3 +98,5 @@ namespace UE
 		};
 	} //ns Interchange
 }//ns UE
+
+#undef UE_API

@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "InterchangeTaskParsing.h"
+#include "Tasks/InterchangeTaskParsing.h"
 
 #include "Async/TaskGraphInterfaces.h"
 #include "CoreMinimal.h"
@@ -11,7 +11,7 @@
 #include "InterchangeTaskCompletion.h"
 #include "InterchangeTaskCreateSceneObjects.h"
 #include "InterchangeTaskImportObject.h"
-#include "InterchangeTaskPipeline.h"
+#include "Tasks/InterchangeTaskPipeline.h"
 #include "InterchangeTranslatorBase.h"
 #include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNode.h"

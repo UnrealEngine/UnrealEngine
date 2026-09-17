@@ -8,6 +8,8 @@
 #include "Stats/Stats.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API INTERCHANGEENGINE_API
+
 namespace UE
 {
 	namespace Interchange
@@ -36,7 +38,9 @@ namespace UE
 				return EInterchangeTaskThread::AsyncThread;
 			}
 
-			virtual void Execute();
+			UE_API virtual void Execute() override;
 		};
 	} //ns Interchange
 } //ns UE
+
+#undef UE_API

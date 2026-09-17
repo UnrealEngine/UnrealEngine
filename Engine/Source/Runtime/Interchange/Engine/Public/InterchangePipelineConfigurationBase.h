@@ -12,13 +12,20 @@
 
 #include "InterchangePipelineConfigurationBase.generated.h"
 
+#define UE_API INTERCHANGEENGINE_API
+
+namespace UE::Interchange
+{
+	class FImportAsyncHelper;
+}
+
 UENUM(BlueprintType)
 enum class EInterchangePipelineConfigurationDialogResult : uint8
 {
-	Cancel		UMETA(DisplayName = "Cancel"),
-	Import		UMETA(DisplayName = "Import"),
-	ImportAll	UMETA(DisplayName = "Import All"),
-	SaveConfig	UMETA(DisplayName = "Save Config"),
+	Cancel         UMETA(DisplayName = "Cancel"),
+	Import         UMETA(DisplayName = "Import"),
+	ImportAll      UMETA(DisplayName = "Import All"),
+	SaveConfig     UMETA(DisplayName = "Save Config"),
 };
 
 USTRUCT(BlueprintType)
@@ -44,7 +51,7 @@ public:
 	 * Non-virtual helper that allows Blueprint to implement an event-based function to implement ShowPipelineConfigurationDialog().
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Translator")
-	INTERCHANGEENGINE_API EInterchangePipelineConfigurationDialogResult ScriptedShowPipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
+	UE_API EInterchangePipelineConfigurationDialogResult ScriptedShowPipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
 		, TArray<UInterchangePipelineBase*>& OutPipelines
 		, UInterchangeSourceData* SourceData
 		, UInterchangeTranslatorBase* Translator
@@ -76,7 +83,7 @@ public:
 	 * Non-virtual helper that allows Blueprint to implement an event-based function to implement ShowScenePipelineConfigurationDialog().
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Translator")
-	INTERCHANGEENGINE_API EInterchangePipelineConfigurationDialogResult ScriptedShowScenePipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
+	UE_API EInterchangePipelineConfigurationDialogResult ScriptedShowScenePipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
 		, TArray<UInterchangePipelineBase*>& OutPipelines
 		, UInterchangeSourceData* SourceData
 		, UInterchangeTranslatorBase* Translator
@@ -109,7 +116,7 @@ public:
 	 * Non-virtual helper that allows Blueprint to implement an event-based function to implement ShowReimportPipelineConfigurationDialog().
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Translator")
-	INTERCHANGEENGINE_API EInterchangePipelineConfigurationDialogResult ScriptedShowReimportPipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
+	UE_API EInterchangePipelineConfigurationDialogResult ScriptedShowReimportPipelineConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
 		, TArray<UInterchangePipelineBase*>& OutPipelines
 		, UInterchangeSourceData* SourceData
 		, UInterchangeTranslatorBase* Translator
@@ -146,7 +153,7 @@ public:
 	 * Non-virtual helper that allows Blueprint to implement an event-based function to implement ShowTestPlanPipelineConfigurationDialog().
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Translator")
-	INTERCHANGEENGINE_API EInterchangePipelineConfigurationDialogResult ScriptedShowTestPlanConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
+	UE_API EInterchangePipelineConfigurationDialogResult ScriptedShowTestPlanConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
 		, TArray<UInterchangePipelineBase*>& OutPipelines
 		, UInterchangeSourceData* SourceData
 		, UInterchangeTranslatorBase* Translator
@@ -181,6 +188,17 @@ public:
 		return ShowPipelineDialog_Internal(DialogParams);
 	}
 
+	/**
+	 * Equivalent of the APIs above but only using the AsyncHelper to gather the context of the import
+	 * If the return value is not EInterchangePipelineConfigurationDialogResult::Cancel, AsyncHelper's 
+	 * Pipelines members are expected to be set.
+	 * @note: To the contrary to the methods above, no pre-translation has been performed before those
+	 *        methods are called and INTERCHANGE_INVALID_TASK_ID is added to AsyncHelper->TranslatorTasks.
+	 *        If the latter is not done the translation will be performed again.
+	 */
+	UE_API virtual EInterchangePipelineConfigurationDialogResult ShowPipelineConfigurationDialog(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper);
+	UE_API virtual EInterchangePipelineConfigurationDialogResult ShowTestPlanConfigurationDialog(TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper);
+
 protected:
 	struct FPipelineConfigurationDialogParams
 	{
@@ -203,3 +221,5 @@ protected:
 		return EInterchangePipelineConfigurationDialogResult::Cancel;
 	}
 };
+
+#undef UE_API
