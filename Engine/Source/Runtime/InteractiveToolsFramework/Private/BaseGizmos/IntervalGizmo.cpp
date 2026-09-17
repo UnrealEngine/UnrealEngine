@@ -279,9 +279,12 @@ void UIntervalGizmo::Shutdown()
 void UIntervalGizmo::Tick(float DeltaTime)
 {
 	EToolContextCoordinateSystem CoordSystem = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentCoordinateSystem();
-	check(CoordSystem == EToolContextCoordinateSystem::World || CoordSystem == EToolContextCoordinateSystem::Local)
-		bool bUseLocalAxes =
-		(GetGizmoManager()->GetContextQueriesAPI()->GetCurrentCoordinateSystem() == EToolContextCoordinateSystem::Local);
+	if (!ensureMsgf(CoordSystem == EToolContextCoordinateSystem::World || CoordSystem == EToolContextCoordinateSystem::Local,
+		TEXT("UIntervalGizmo only supports World and Local coordinate systems, falling back to Local")))
+	{
+		CoordSystem = EToolContextCoordinateSystem::Local;
+	}
+	bool bUseLocalAxes = (CoordSystem == EToolContextCoordinateSystem::Local);
 
 	// Update gizmo location.
 	{
