@@ -10,7 +10,6 @@
 #include "ProfilingDebugging/StringsTrace.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Trace/Config.h"
-#include "Trace/Detail/Channel.h"
 #include "Trace/Trace.inl"
 #include "UObject/NameTypes.h"
 
@@ -21,20 +20,17 @@
 #define UE_CSV_PROFILER_TRACE_FNAME 0 //UE_TRACE_ENABLED
 
 // Starts/stops CSV Profiler trace recording when the channel is enabled/disabled
-class FCsvChannel : public UE::Trace::FChannel
+void FCsvChannel::OnToggled(bool bNewState)
 {
-	virtual void OnToggled(bool bNewState) override
+	if (bNewState)
 	{
-		if (bNewState)
-		{
-			FCsvProfilerMinTrace::StartRecording();
-		}
-		else
-		{
-			FCsvProfilerMinTrace::StopRecording();
-		}
+		FCsvProfilerMinTrace::StartRecording();
 	}
-};
+	else
+	{
+		FCsvProfilerMinTrace::StopRecording();
+	}
+}
 
 UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(CsvChannel, FCsvChannel, "CSV Profiler Minimal Tracing", false)
 
@@ -337,8 +333,6 @@ void FCsvProfilerMinTrace::OutputBeginScope(uint64 Cycles, int32 CategoryIndex, 
 
 void FCsvProfilerMinTrace::OutputBeginScope(uint64 Cycles, int32 CategoryIndex, const FName& ScopeName)
 {
-	if (bool(CsvChannel))
-	{
 #if UE_CSV_PROFILER_TRACE_FNAME
 		auto ScopeNameRef = FStringTrace::GetNameRef(ScopeName);
 		UE_TRACE_MINIMAL_LOG(CsvProfilerMin, BeginScopeFName, CsvChannel)
@@ -352,7 +346,6 @@ void FCsvProfilerMinTrace::OutputBeginScope(uint64 Cycles, int32 CategoryIndex, 
 			<< BeginScope.CategoryIndex(CategoryIndex)
 			<< BeginScope.Name(reinterpret_cast<const ANSICHAR*>(*ScopeNameUtf8), int32(ScopeNameUtf8.NumBytesWithoutNull()));
 #endif
-	}
 }
 
 void FCsvProfilerMinTrace::OutputEndScope(uint64 Cycles, int32 CategoryIndex, const char* ScopeName)
@@ -365,8 +358,6 @@ void FCsvProfilerMinTrace::OutputEndScope(uint64 Cycles, int32 CategoryIndex, co
 
 void FCsvProfilerMinTrace::OutputEndScope(uint64 Cycles, int32 CategoryIndex, const FName& ScopeName)
 {
-	if (bool(CsvChannel))
-	{
 #if UE_CSV_PROFILER_TRACE_FNAME
 		auto ScopeNameRef = FStringTrace::GetNameRef(ScopeName);
 		UE_TRACE_MINIMAL_LOG(CsvProfilerMin, EndScopeFName, CsvChannel)
@@ -380,7 +371,6 @@ void FCsvProfilerMinTrace::OutputEndScope(uint64 Cycles, int32 CategoryIndex, co
 			<< EndScope.CategoryIndex(CategoryIndex)
 			<< EndScope.Name(reinterpret_cast<const ANSICHAR*>(*ScopeNameUtf8), int32(ScopeNameUtf8.NumBytesWithoutNull()));
 #endif
-	}
 }
 
 void FCsvProfilerMinTrace::OutputBeginExclusiveScope(uint64 Cycles, int32 CategoryIndex, const char* ScopeName)
@@ -411,8 +401,6 @@ void FCsvProfilerMinTrace::OutputCounter(uint64 Cycles, int32 CategoryIndex, con
 
 void FCsvProfilerMinTrace::OutputCounter(uint64 Cycles, int32 CategoryIndex, const FName& CounterName, uint8 OpType, int32 Value)
 {
-	if (bool(CsvChannel))
-	{
 #if UE_CSV_PROFILER_TRACE_FNAME
 		auto NameRef = FStringTrace::GetNameRef(CounterName);
 		UE_TRACE_MINIMAL_LOG(CsvProfilerMin, CounterInt32FName, CsvChannel)
@@ -430,7 +418,6 @@ void FCsvProfilerMinTrace::OutputCounter(uint64 Cycles, int32 CategoryIndex, con
 			<< CounterInt32.OpType(OpType)
 			<< CounterInt32.Value(Value);
 #endif
-	}
 }
 
 void FCsvProfilerMinTrace::OutputCounter(uint64 Cycles, int32 CategoryIndex, const char* CounterName, uint8 OpType, float Value)
@@ -445,8 +432,6 @@ void FCsvProfilerMinTrace::OutputCounter(uint64 Cycles, int32 CategoryIndex, con
 
 void FCsvProfilerMinTrace::OutputCounter(uint64 Cycles, int32 CategoryIndex, const FName& CounterName, uint8 OpType, float Value)
 {
-	if (bool(CsvChannel))
-	{
 #if UE_CSV_PROFILER_TRACE_FNAME
 		auto NameRef = FStringTrace::GetNameRef(CounterName);
 		UE_TRACE_MINIMAL_LOG(CsvProfilerMin, CounterFloatFName, CsvChannel)
@@ -464,7 +449,6 @@ void FCsvProfilerMinTrace::OutputCounter(uint64 Cycles, int32 CategoryIndex, con
 			<< CounterFloat.OpType(OpType)
 			<< CounterFloat.Value(Value);
 #endif
-	}
 }
 
 void FCsvProfilerMinTrace::OutputEvent(uint64 Cycles, int32 CategoryIndex, const FString& EventText)

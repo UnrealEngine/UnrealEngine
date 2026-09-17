@@ -8,6 +8,8 @@
 #include "Misc/Build.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "Trace/Config.h"
+#include "Trace/Detail/Channel.h"
+#include "Trace/Detail/Channel.inl"
 #include "Trace/Trace.h"
 
 // Whether to allow the CSV profiler minimal trace in shipping builds.
@@ -26,7 +28,12 @@ class FName;
 // The new minimal tracing for CSV Profiler.
 #if UE_CSV_PROFILER_TRACE_MINIMAL_ENABLED
 
-UE_TRACE_MINIMAL_CHANNEL_CUSTOM_EXTERN(CsvChannel, FCsvChannel)
+class FCsvChannel : public UE::Trace::FChannel
+{
+	virtual void OnToggled(bool bNewState) override;
+};
+
+UE_TRACE_MINIMAL_CHANNEL_CUSTOM_EXTERN(CsvChannel, FCsvChannel, CORE_API)
 
 struct FCsvProfilerMinTrace
 {
@@ -84,40 +91,76 @@ private:
 	FCsvProfilerMinTrace::OutputEndCapture();
 
 #define TRACE_MINIMAL_CSV_METADATA(Key, Value) \
-	FCsvProfilerMinTrace::OutputMetadata(Key, Value);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputMetadata(Key, Value); \
+}
 
 #define TRACE_MINIMAL_CSV_BEGIN_FRAME(FrameNumber) \
-	FCsvProfilerMinTrace::OutputBeginFrame(FrameNumber);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputBeginFrame(FrameNumber); \
+}
 
 #define TRACE_MINIMAL_CSV_END_FRAME(FrameNumber) \
-	FCsvProfilerMinTrace::OutputEndFrame(FrameNumber);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputEndFrame(FrameNumber); \
+}
 
 #define TRACE_MINIMAL_CSV_BEGIN_FRAME_RT(FrameNumberRT) \
-	FCsvProfilerMinTrace::OutputBeginFrameRT(FrameNumberRT);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputBeginFrameRT(FrameNumberRT); \
+}
 
 #define TRACE_MINIMAL_CSV_END_FRAME_RT(FrameNumberRT) \
-	FCsvProfilerMinTrace::OutputEndFrameRT(FrameNumberRT);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputEndFrameRT(FrameNumberRT); \
+}
 
 #define TRACE_MINIMAL_CSV_REGISTER_CATEGORY_STR(Index, CategoryName) \
-	FCsvProfilerMinTrace::OutputRegisterCategory(Index, CategoryName);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputRegisterCategory(Index, CategoryName); \
+}
 
 #define TRACE_MINIMAL_CSV_BEGIN_SCOPE(Cycles, CategoryIndex, ScopeName) \
-	FCsvProfilerMinTrace::OutputBeginScope(Cycles, CategoryIndex, ScopeName);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputBeginScope(Cycles, CategoryIndex, ScopeName); \
+}
 
 #define TRACE_MINIMAL_CSV_END_SCOPE(Cycles, CategoryIndex, ScopeName) \
-	FCsvProfilerMinTrace::OutputEndScope(Cycles, CategoryIndex, ScopeName);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputEndScope(Cycles, CategoryIndex, ScopeName); \
+}
 
 #define TRACE_MINIMAL_CSV_BEGIN_EXCLUSIVE_SCOPE(Cycles, CategoryIndex, ScopeName) \
-	FCsvProfilerMinTrace::OutputBeginExclusiveScope(Cycles, CategoryIndex, ScopeName);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputBeginExclusiveScope(Cycles, CategoryIndex, ScopeName); \
+}
 
 #define TRACE_MINIMAL_CSV_END_EXCLUSIVE_SCOPE(Cycles, CategoryIndex, ScopeName) \
-	FCsvProfilerMinTrace::OutputEndExclusiveScope(Cycles, CategoryIndex, ScopeName);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputEndExclusiveScope(Cycles, CategoryIndex, ScopeName); \
+}
 
 #define TRACE_MINIMAL_CSV_COUNTER(Cycles, CategoryIndex, StatName, OpType, Value) \
-	FCsvProfilerMinTrace::OutputCounter(Cycles, CategoryIndex, StatName, OpType, Value);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputCounter(Cycles, CategoryIndex, StatName, OpType, Value); \
+}
 
 #define TRACE_MINIMAL_CSV_EVENT(Cycles, CategoryIndex, EventText) \
-	FCsvProfilerMinTrace::OutputEvent(Cycles, CategoryIndex, EventText);
+if (UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(CsvChannel)) \
+{ \
+	FCsvProfilerMinTrace::OutputEvent(Cycles, CategoryIndex, EventText); \
+}
 
 #else // UE_CSV_PROFILER_TRACE_MINIMAL_ENABLED
 
