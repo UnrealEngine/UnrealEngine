@@ -122,7 +122,7 @@ has_collision<public><native> := interface<epic_internal>(has_mesh_part_support)
 # Temp workaround for no support for <native> interface members:
 
 @available{MinUploadedAtFNVersion := 4100}
-has_collision_impl<epic_internal><native><final> := class<epic_internal>():
+has_collision_impl<epic_internal><native> := class<final><epic_internal>():
     GetCollidableImpl<epic_internal><native>()<reads>:logic
     SetCollidableImpl<epic_internal><native>(In:logic):void
     GetCollisionMaterialImpl<epic_internal><native>()<reads>:collision_material

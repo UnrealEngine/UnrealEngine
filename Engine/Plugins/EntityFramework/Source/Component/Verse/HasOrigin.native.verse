@@ -18,5 +18,5 @@ has_origin<epic_internal><native> := interface<epic_internal>(has_mesh_part_supp
 
 @experimental
 @available{MinUploadedAtFNVersion := 4200}
-has_origin_impl<epic_internal><native><final> := class<epic_internal>():
+has_origin_impl<epic_internal><native> := class<final><epic_internal>():
     GetOriginImpl<epic_internal><native>()<reads><decides>:presentation_origin

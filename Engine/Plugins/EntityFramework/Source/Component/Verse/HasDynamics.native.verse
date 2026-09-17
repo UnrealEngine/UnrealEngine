@@ -82,7 +82,7 @@ has_dynamics<public><native> := interface<epic_internal>(has_mesh_part_support):
 
 # Temp workaround for no support for <native> interface members:
 @available{MinUploadedAtFNVersion := 4100}
-has_dynamics_impl<epic_internal><native><final> := class<epic_internal>():
+has_dynamics_impl<epic_internal><native> := class<final><epic_internal>():
     GetDynamicImpl<epic_internal><native>()<reads>:logic
     SetDynamicImpl<epic_internal><native>(In:logic):void
     ApplyLinearImpulseImpl<epic_internal><native>(LinearImpulse:vector3):void

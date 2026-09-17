@@ -196,7 +196,7 @@ has_ue_physics_properties<epic_internal><native> := interface<epic_internal>:
 
 # Temp workaround for no support for <native> interface members:
 @available{MinUploadedAtFNVersion := 4100}
-has_ue_physics_properties_impl<epic_internal><native><final> := class<predicts>():
+has_ue_physics_properties_impl<epic_internal><native> := class<final><predicts>():
     GetGravityEnabledImpl<epic_internal><native>()<reads>:logic
     SetGravityEnabledImpl<epic_internal><native>(In:logic):void
     GetGravityGroupIndexImpl<epic_internal><native>()<reads>:int
