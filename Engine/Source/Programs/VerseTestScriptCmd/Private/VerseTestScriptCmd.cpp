@@ -2149,6 +2149,7 @@ bool AnalyzeAssertValidOrInvalid(const Verse::SLocus& AssertLocus,
 
     // Run the semantic analyzer on the package.
     TOptional<TSRef<CSemanticProgram>> Program;
+    const int32 UserCodeStart = AssertProject->GetChildCount();
     ProcessTopLevelModules(*AssertSnippet, BuildContext);
     // FIXME! This should be applied as a VST filter from the toolchain snippet handler We're doing this
     // FIXME! here because ProcessTopLevelModules can rearrange the VST tree substantially and needs to
@@ -2184,11 +2185,18 @@ bool AnalyzeAssertValidOrInvalid(const Verse::SLocus& AssertLocus,
             LinkerResult = PBM->Link(BuildContext);
         }
 
+        // Release any packages created by this assert so incremental compilation cannot re-use them
+        // The children before `UserCodeStart` are shared built-in packages and must stay registered
+        TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+        Runtime->ReleasePackage(FULangConversionUtils::ULangStrToFName(AssertPackage->_Name));
+        for (int32 Index = UserCodeStart; Index < AssertProject->GetChildCount(); ++Index)
+        {
+            Runtime->ReleasePackage(
+                FULangConversionUtils::ULangStrToFName(AssertProject->GetChildren()[Index].As<Package>()->_Name));
+        }
         if (LinkerResult > ELinkerResult::Link_Success)
         {
-            ISolarisModule::Get().GetRuntime()->ReleasePackage(
-                FULangConversionUtils::ULangStrToFName(AssertPackage->_Name));
-            ISolarisModule::Get().GetRuntime()->DeleteAllLinkTasks();
+            Runtime->DeleteAllLinkTasks();
         }
 
         // Make sure the Unreal objects created by assembling/linking the program are cleaned up.
@@ -3071,6 +3079,19 @@ AUTORTFM_DISABLE bool CompileAssertProject(FVerseProjectContainer& ProjectContai
 // only run when using the BPVM.
 #if WITH_VERSE_BPVM
     ISolarisModule& SolarisModule = ISolarisModule::Get();
+
+    // Release any packages created by this assert so incremental compilation cannot re-use them
+    ON_SCOPE_EXIT
+    {
+        for (const FVersePackageContainer& Package : ProjectContainer.Packages)
+        {
+            SolarisModule.GetRuntime()->ReleasePackage(FName(Package.Name));
+        }
+
+        TraceLog("TRACE: Calling CollectGarbage with non-incremental purge.");
+        CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+    };
+
     TSharedRef<ISolarisIde> SolarisIde = SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig(Feature));
     TSharedRef<ISolIdeSourceProject> NewSourceProject = *ISolarisModule::Get().CreateProjectSource(
         ProjectName,
@@ -5123,6 +5144,21 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
 
                 const uLang::CUTF8String PackageName =
                     AssertProject->GetChildren().Last().As<Verse::Vst::Package>()->_Name;
+
+                // Release any packages created by this assert so incremental compilation cannot re-use them.
+                ON_SCOPE_EXIT
+                {
+                    TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+                    Runtime->ReleasePackage(FULangConversionUtils::ULangStrToFName(AssertPackage->_Name));
+                    for (int32 Index = UserCodeStart; Index < AssertProject->GetChildCount(); ++Index)
+                    {
+                        Runtime->ReleasePackage(FULangConversionUtils::ULangStrToFName(
+                            AssertProject->GetChildren()[Index].As<Verse::Vst::Package>()->_Name));
+                    }
+
+                    TraceLog("TRACE: Calling CollectGarbage with non-incremental purge.");
+                    CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+                };
 
                 // FIXME! This should be applied as a VST filter from the toolchain snippet handler We're doing this
                 // FIXME! here because ProcessTopLevelModules can rearrange the VST tree substantially and needs to
