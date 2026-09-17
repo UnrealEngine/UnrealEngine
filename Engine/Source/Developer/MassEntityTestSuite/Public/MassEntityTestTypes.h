@@ -95,6 +95,8 @@ namespace UE::Mass::Testing
 	 * Counts the removal-under-lock diagnostics FMassObserverManager::OnCompositionChanged emits while alive:
 	 * the buffered regime's log line and the illegal regime's testable ensure (a warning under FInProgressTestScope) share the counted wording.
 	 * Matched on the wording alone: the ensure's log category only exists outside Shipping and Test builds.
+	 * The counter is the detector, not a side channel: the buffered regime logs at Log verbosity, which no test harness turns into a failure.
+	 * A spec asserting silence has nothing else to check.
 	 */
 	struct FObserverLockDiagnosticCounter : public FOutputDevice
 	{
@@ -124,11 +126,12 @@ namespace UE::Mass::Testing
 		int32 GetCount()
 		{
 			GLog->FlushThreadedLogs();
-			return Count;
+			return Count.load();
 		}
 
 	private:
-		int32 Count = 0;
+		/** Testable ensures fire from worker threads too, and the device is serialized by GLog on the thread that flushes it. */
+		std::atomic<int32> Count = 0;
 		ELogVerbosity::Type PreviousVerbosity;
 	};
 }

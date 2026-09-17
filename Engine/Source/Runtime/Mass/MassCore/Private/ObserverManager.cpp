@@ -15,6 +15,7 @@
 #include "Mass/TestableEnsures.h"
 #include "MassProcessingThreadMark.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringBuilder.h"
 #include "MassLogging.h"
 
 
@@ -398,8 +399,8 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 		}
 	};
 
-	FMassElementBitSet OverlapBitSet = ObservedElements[OperationIndex].GetOverlap(CompositionDelta);
-	if (OverlapBitSet.IsEmpty())
+	// HasAny before the overlap: most composition changes touch no observed type, and every creation path lands here.
+	if (ObservedElements[OperationIndex].HasAny(CompositionDelta) == false)
 	{
 		if (Lock.IsValid())
 		{
@@ -411,18 +412,28 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 		}
 		return false;
 	}
+	FMassElementBitSet OverlapBitSet = ObservedElements[OperationIndex].GetOverlap(CompositionDelta);
 
-	auto DescribeOperation = [OperationIndex]()
+	auto DescribeOperation = [Operation]()
 		{
-			return LexToString(static_cast<EMassObservedOperationFlags>(1 << OperationIndex));
+			return UEnum::GetValueAsString(Operation);
 		};
+	// Struct names rather than DebugGetStringDesc: WITH_STRUCTUTILS_DEBUG compiles the latter out in Test builds, where the ensures below stay live.
 	auto DescribeTypes = [&OverlapBitSet]()
 		{
-#if WITH_STRUCTUTILS_DEBUG
-			return OverlapBitSet.DebugGetStringDesc();
-#else
-			return FString::Printf(TEXT("%d types"), OverlapBitSet.CountStoredTypes());
-#endif // WITH_STRUCTUTILS_DEBUG
+			TArray<const UScriptStruct*, TInlineAllocator<InlineAllocatorElementsForOverlapTypes>> Types;
+			OverlapBitSet.ExportTypes(Types);
+			TStringBuilder<256> Names;
+			for (const UScriptStruct* Type : Types)
+			{
+				Names << (Names.Len() > 0 ? TEXT(", ") : TEXT("")) << GetNameSafe(Type);
+			}
+			return FString(Names);
+		};
+	// ensureMsgf reports once per site, so without the owner the first manager to trip one silences every other, PIE worlds included.
+	auto DescribeOwner = [this]()
+		{
+			return GetPathNameSafe(EntityManager.GetOwner());
 		};
 
 	// set when the pending-creation filter below narrowed the caller's collection
@@ -491,8 +502,8 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 			if (Narrowing == ENarrowing::Unnarrowable)
 			{
 				ensureMsgf(false
-					, TEXT("%hs: %ls notification for %ls on a collection that cannot be narrowed to the entities not being created (out of date or reserved) - nothing is delivered")
-					, __FUNCTION__, *DescribeOperation(), *DescribeTypes());
+					, TEXT("%hs: %ls notification for %ls in %ls on a collection that cannot be narrowed to the entities not being created (out of date or reserved) - nothing is delivered")
+					, __FUNCTION__, *DescribeOperation(), *DescribeTypes(), *DescribeOwner());
 				return false;
 			}
 
@@ -519,8 +530,8 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 			// Observers cannot run here: the removal was raised while processing or off the game thread, which the synchronous API rejects.
 			// It is buffered whole and goes out at release, after the data is gone; a drain before that may send later Adds ahead of it.
 			testableEnsureMsgf(false
-				, "%hs: %ls notification for %ls raised %hs - the remove observers will run after the data is gone"
-				, __FUNCTION__, *DescribeOperation(), *DescribeTypes(), IsInGameThread() ? "while processing" : "off the game thread");
+				, "%hs: %ls notification for %ls in %ls raised %hs - the remove observers will run after the data is gone"
+				, __FUNCTION__, *DescribeOperation(), *DescribeTypes(), *DescribeOwner(), IsInGameThread() ? "while processing" : "off the game thread");
 		}
 		else
 		{
@@ -536,8 +547,8 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 				}
 				bBufferNarrowed = (Narrowing == ENarrowing::Narrowed);
 			}
-			UE_LOGF(LogMass, Log, "%hs: %ls notification for %ls raised while observers are %hs - the remove observers will not see the data being removed"
-				, __FUNCTION__, *DescribeOperation(), *DescribeTypes()
+			UE_LOGF(LogMass, Log, "%hs: %ls notification for %ls in %ls raised while observers are %hs - the remove observers will not see the data being removed"
+				, __FUNCTION__, *DescribeOperation(), *DescribeTypes(), *DescribeOwner()
 				, CreationContext ? "held by a creation context (notification dropped)" : "locked (notification deferred until after the removal)");
 			if (CreationContext)
 			{

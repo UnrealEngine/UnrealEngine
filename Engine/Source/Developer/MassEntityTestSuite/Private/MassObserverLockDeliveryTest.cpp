@@ -9,8 +9,6 @@
 #include "MassEntityTestTypes.h"
 #include "Misc/ScopeExit.h"
 
-#define LOCTEXT_NAMESPACE "MassTest"
-
 UE_DISABLE_OPTIMIZATION_SHIP
 
 namespace UE::Mass::Test::ObserverLockDelivery
@@ -730,5 +728,3 @@ IMPLEMENT_AI_INSTANT_TEST(FBufferedBatchRemovalLeavesOutEntitiesBeingCreated, "S
 } // namespace UE::Mass::Test::ObserverLockDelivery
 
 UE_ENABLE_OPTIMIZATION_SHIP
-
-#undef LOCTEXT_NAMESPACE
