@@ -461,7 +461,6 @@ void FSlateCachedElementData::Empty()
 	CachedElementLists.Empty();
 	CachedBatches.Empty();
 	CachedClipStates.Empty();
-	ReleaseRetiredClipStates();
 	ListsWithNewData.Empty();
 }
 
@@ -511,43 +510,13 @@ FSlateCachedClipState& FSlateCachedElementData::FindOrAddCachedClipState(const F
 	return CachedClipStates.Emplace_GetRef(FSlateCachedClipState(*RefClipState));
 }
 
-void FSlateCachedElementData::RetireCachedClipState(const FSlateCachedClipState& ClipState)
-{
-	RetiredClipStates.Add(ClipState);
-}
-
-void FSlateCachedElementData::ReleaseRetiredClipStates()
-{
-	if (RetiredClipStates.IsEmpty())
-	{
-		return;
-	}
-
-	FSlateCachedFastPathRenderingData* RetiredRenderingData = new FSlateCachedFastPathRenderingData;
-	RetiredRenderingData->CachedClipStates.Append(MoveTemp(RetiredClipStates));
-
-	if (FSlateApplicationBase::IsInitialized())
-	{
-		if (FSlateRenderer* SlateRenderer = FSlateApplicationBase::Get().GetRenderer())
-		{
-			SlateRenderer->DestroyCachedFastPathRenderingData(RetiredRenderingData);
-			return;
-		}
-	}
-
-	delete RetiredRenderingData;
-}
-
 void FSlateCachedElementData::CleanupUnusedClipStates()
 {
-	ReleaseRetiredClipStates();
-
 	for(int32 CachedStateIdx = 0; CachedStateIdx < CachedClipStates.Num();)
 	{
 		const FSlateCachedClipState& CachedState = CachedClipStates[CachedStateIdx];
 		if (CachedState.ClippingState.IsUnique())
 		{
-			RetireCachedClipState(CachedState);
 			CachedClipStates.RemoveAtSwap(CachedStateIdx);
 		}
 		else
@@ -698,7 +667,7 @@ void FSlateCachedElementList::DestroyCachedData()
 
 void FSlateCachedElementList::ClearCachedRenderBatches()
 {
-	// Drop batches and their vertex/index data so they regenerate. Cached clip states stay - draw elements point at them.
+	// Drop batches so they regenerate.
 	if (CachedRenderBatchIndices.Num())
 	{
 		ParentData->RemoveCachedRenderBatches(CachedRenderBatchIndices);
@@ -707,8 +676,24 @@ void FSlateCachedElementList::ClearCachedRenderBatches()
 
 	if (CachedRenderingData)
 	{
-		CachedRenderingData->Vertices.Reset();
-		CachedRenderingData->Indices.Reset();
+		FSlateCachedFastPathRenderingData* NewRenderingData = new FSlateCachedFastPathRenderingData;
+		NewRenderingData->CachedClipStates = MoveTemp(CachedRenderingData->CachedClipStates);
+
+		if (FSlateApplicationBase::IsInitialized())
+		{
+			if (FSlateRenderer* SlateRenderer = FSlateApplicationBase::Get().GetRenderer())
+			{
+				SlateRenderer->DestroyCachedFastPathRenderingData(CachedRenderingData);
+				CachedRenderingData = nullptr;
+			}
+		}
+		
+		if (CachedRenderingData)
+		{
+			delete CachedRenderingData;
+		}
+
+		CachedRenderingData = NewRenderingData;
 	}
 }
 
@@ -739,6 +724,11 @@ void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTra
 	{
 		FSlateCachedElementData* OwningData = List->GetOwningData();
 
+		// Discard previously cached rendering data first so the clip loop below and the element loop
+		// after it operate on the freshly swapped-in CachedRenderingData, not the block about to be
+		// handed off for deferred destruction.
+		List->ClearCachedRenderBatches();
+
 		// Paint pushes a widget's bounds clip around the whole of its OnPaint, so everything this list holds
 		// was drawn under a single clip state. Point it all at the state matching the widget's new position.
 		TArray<const FSlateClippingState*, TInlineAllocator<4>> OldClipStatePtrs;
@@ -757,7 +747,6 @@ void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTra
 				if (!OldClipStatePtrs.Contains(&CachedClipState.ClippingState.Get()))
 				{
 					OldClipStatePtrs.Add(&CachedClipState.ClippingState.Get());
-					OwningData->RetireCachedClipState(CachedClipState);
 				}
 				CachedClipState = OwningData->FindOrAddCachedClipState(&NewClipState.GetValue());
 				NewClipStatePtr = &CachedClipState.ClippingState.Get();
@@ -778,10 +767,6 @@ void FSlateCachedElementsHandle::ApplyRenderTransformDelta(const FSlateRenderTra
 				}
 			}
 		}, List->DrawElements);
-
-		// Discard previously cached rendering data otherwise the existing ones will stay
-		// and cause trailing effects.
-		List->ClearCachedRenderBatches();
 
 		// Make sure to add the entire list draw elements since we've updated the render transform on them.
 		// Otherwise the new render transform won't take affect.
