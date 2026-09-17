@@ -6,6 +6,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
+#include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "MassCharacterFragments.h"
 #include "MassCharacterPawnConfigRegistry.h"
@@ -245,7 +246,13 @@ void UMassCharacterComponent::SetupPawnReplicationFilterFragment() const
 					if (ReplicatedHandle.IsValid())
 					{
 						ReplicationFilterFragment->NetRefHandle = ReplicatedHandle;
-						ReplicationFilterFragment->OwningConnectionId = ReplicationSystem->GetOwningNetConnection(ReplicationFilterFragment->NetRefHandle);
+
+						// Actors with no net owner (every NPC) report InvalidConnectionId, which is 0.
+						// Translate it here so the stored value can never compare equal to a connection id.
+						const uint32 OwningConnection = ReplicationSystem->GetOwningNetConnection(ReplicationFilterFragment->NetRefHandle);
+						ReplicationFilterFragment->OwningConnectionId = (OwningConnection == UE::Net::InvalidConnectionId)
+							? FMassCharacterPawnReplicationFilterFragment::NoOwningConnectionId
+							: OwningConnection;
 						ReplicationFilterFragment->PawnSpawnTime.Reset();
 
 						if (const ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
@@ -276,7 +283,7 @@ void UMassCharacterComponent::InvalidateReplicationFilterFragment() const
 		if (FMassCharacterPawnReplicationFilterFragment* ReplicationFilterFragment = EntityManager.GetFragmentDataPtr<FMassCharacterPawnReplicationFilterFragment>(CharacterEntityHandle))
 		{
 			ReplicationFilterFragment->NetRefHandle = UE::Net::FNetRefHandle();
-			ReplicationFilterFragment->OwningConnectionId = 0;
+			ReplicationFilterFragment->OwningConnectionId = FMassCharacterPawnReplicationFilterFragment::NoOwningConnectionId;
 			ReplicationFilterFragment->PawnSpawnTime.Reset();
 		}
 	}

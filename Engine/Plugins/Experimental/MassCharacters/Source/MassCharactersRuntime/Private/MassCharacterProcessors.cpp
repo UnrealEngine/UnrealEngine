@@ -3,6 +3,7 @@
 #include "MassCharacterProcessors.h"
 
 #include "GameFramework/Character.h"
+#include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "MassActorSubsystem.h"
 #include "MassCharacterClientConfig.h"
@@ -713,6 +714,19 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 		const UE::Net::FNetRefHandle PCRefHandle = ReplicationBridge->GetReplicatedRefHandle(PCNetHandle);
 		const uint32 ConnectionId = ReplicationSystem->GetOwningNetConnection(PCRefHandle);
 
+		// A PC with no owning connection has nothing to replicate to. Skipping also keeps the map
+		// free of an entry keyed 0, which would otherwise match every unowned entity's
+		// OwningConnectionId below and force-replicate the whole population to a connection that
+		// does not exist.
+		if (ConnectionId == UE::Net::InvalidConnectionId)
+		{
+			UE_CLOGF(!bWarnedMissingOwningConnection, LogMassCharacters, Warning,
+				"PlayerController %ls has no owning net connection; skipping it as a replication viewer. Logged once per processor instance.",
+				*GetNameSafe(PlayerController));
+			bWarnedMissingOwningConnection = true;
+			continue;
+		}
+
 		FConnectionViewers& Viewers = ViewersByConnection.FindOrAdd(ConnectionId);
 		if (!Viewers.ConfigBearingPC.IsValid())
 		{
@@ -1162,7 +1176,7 @@ void UMassCharacterPawnReplicationFilterProcessor::CleanupStaleConnectionIds(FMa
 					// player force-ownership of entities their predecessor owned.
 					if (PendingRemovals.Contains(Fragment.OwningConnectionId))
 					{
-						Fragment.OwningConnectionId = 0;
+						Fragment.OwningConnectionId = FMassCharacterPawnReplicationFilterFragment::NoOwningConnectionId;
 					}
 				}
 			});

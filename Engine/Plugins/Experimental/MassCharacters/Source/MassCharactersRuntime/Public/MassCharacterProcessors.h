@@ -173,6 +173,9 @@ private:
 	TArray<FProximityCandidate> ProximityCandidates;
 	TSet<FMassEntityHandle> ForcedSet;
 	TArray<float> NonForcedSignificances;
+
+	/** Throttles the missing-owning-connection warning to one line per processor instance. */
+	bool bWarnedMissingOwningConnection = false;
 };
 
 

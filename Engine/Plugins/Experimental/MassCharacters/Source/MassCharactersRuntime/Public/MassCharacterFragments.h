@@ -325,7 +325,12 @@ struct FMassCharacterPawnReplicationFilterFragment : public FMassFragment
 	bool IsValid() const { return NetRefHandle.IsValid(); }
 	
 	UE::Net::FNetRefHandle NetRefHandle = UE::Net::FNetRefHandle();
-	uint32 OwningConnectionId = 0;
+	/** Stands in for "no owning client connection". Deliberately not UE::Net::InvalidConnectionId,
+	 *  which is 0 and would compare equal to a viewer entry keyed 0, making every unowned entity
+	 *  look like that viewer's own pawn. */
+	static constexpr uint32 NoOwningConnectionId = MAX_uint32;
+
+	uint32 OwningConnectionId = NoOwningConnectionId;
 	TMap<uint32 /*ClientConnectionId*/, double> PawnSpawnTime;
 
 	// Owner capsule (cm), captured at registration. Drives Z lift and angular-size compensation.
