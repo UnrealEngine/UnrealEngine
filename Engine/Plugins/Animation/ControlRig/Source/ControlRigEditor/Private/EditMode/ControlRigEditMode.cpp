@@ -2361,11 +2361,11 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect)
 {
 	const UControlRigEditModeSettings* Settings = GetSettings();
-	if (!Settings)
+	if (!Settings || !InViewportClient)
 	{
 		return false;
 	}
-	
+
 	//need to check for a zero frustum since ComponentIsTouchingSelectionFrustum will return true, selecting everything, when this is the case
 	// cf. FDragTool_ActorFrustumSelect::CalculateFrustum 
 	const bool bAreTopBottomMalformed = InFrustum.Planes[0].IsNearlyZero() && InFrustum.Planes[2].IsNearlyZero();
@@ -2387,11 +2387,9 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 	TMap<TWeakObjectPtr<UControlRig>, TBitArray<>> VisibleBonesPerRig;
 	if (bIsAssetEditor)
 	{
-		if (const FAnimationViewportClient* AnimViewportClient = static_cast<FAnimationViewportClient*>(InViewportClient))
-		{
-			BoneDrawMode = AnimViewportClient->GetBoneDrawMode();
-			BoneRadius = AnimViewportClient->GetBoneDrawSize();
-		}
+		const FAnimationViewportClient* AnimViewportClient = static_cast<const FAnimationViewportClient*>(InViewportClient);
+		BoneDrawMode = AnimViewportClient->GetBoneDrawMode();
+		BoneRadius = AnimViewportClient->GetBoneDrawSize();
 
 		// gather the drawn bones up front - the bone draw modes other than "All" derive visibility from the
 		// current selection, which is about to be cleared below
