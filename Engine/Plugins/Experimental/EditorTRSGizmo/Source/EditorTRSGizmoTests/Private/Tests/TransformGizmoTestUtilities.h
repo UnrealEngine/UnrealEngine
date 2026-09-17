@@ -78,9 +78,8 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		 * InReferencePosition. Both positions are in viewport pixels relative to the viewport centre, matching
 		 * FEditorProvider::WorldToPixel and the offsets accepted by FLocator.
 		 *
-		 * The result is verified by hit testing it. If another part would be hit instead, a fixed sequence of
-		 * alternative reference positions around InReferencePosition is tried, which walks the resolved point
-		 * along the part until one is reachable. Both the primary resolution and the fallback are deterministic.
+		 * The result is verified by hit testing it. If another part would be hit instead, alternative reference
+		 * directions around the gizmo are tried at the same distance.
 		 */
 		bool GetClickPositionForPart(const ETransformGizmoPartIdentifier InPartId, const FVector2D& InReferencePosition, FVector2D& OutClickPosition);
 

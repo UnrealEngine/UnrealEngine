@@ -262,6 +262,11 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			return false;
 		}
 
+		if (!TransformGizmo->GizmoViewContext || !TransformGizmo->HitTarget)
+		{
+			return false;
+		}
+
 		FVector2D PositionOffset = FVector2D::ZeroVector;
 		if (!this->Assert.IsTrue(GetViewportPositionOffset(PositionOffset), TEXT("Unable to resolve viewport position offset")))
 		{
@@ -272,14 +277,34 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		// would actually reach the part.
 		const auto TryReferencePosition = [this, TransformGizmo, InPartId, &PositionOffset, &OutClickPosition](const FVector2D& InCandidateReference) -> bool
 		{
-			const TOptional<FVector2D> AbsoluteClickPosition = TransformGizmo->GetClosestPointOnPartInViewport(InPartId, InCandidateReference + PositionOffset);
-
-			if (!AbsoluteClickPosition.IsSet())
+			const FRay ReferenceRay = TransformGizmo->GizmoViewContext->PixelToScreenRay(InCandidateReference + PositionOffset);
+			const TOptional<FVector> ClosestPoint = TransformGizmo->HitTarget->GetClosestPointOnPart(ReferenceRay, static_cast<uint32>(InPartId));
+			if (!ClosestPoint.IsSet())
 			{
 				return false;
 			}
 
-			const FVector2D CandidateClickPosition = AbsoluteClickPosition.GetValue() - PositionOffset;
+			FVector2D AbsoluteClickPosition = FVector2D::ZeroVector;
+			if (!TransformGizmo->GizmoViewContext->ScreenToPixel(
+				TransformGizmo->GizmoViewContext->WorldToScreen(ClosestPoint.GetValue()),
+				AbsoluteClickPosition))
+			{
+				return false;
+			}
+
+			const FInputDeviceRay DeviceRay(
+				TransformGizmo->GizmoViewContext->PixelToScreenRay(AbsoluteClickPosition),
+				AbsoluteClickPosition);
+			const FInputRayHit Hit = TransformGizmo->HitTarget->IsHit(DeviceRay);
+			if (!Hit.bHit || Hit.HitIdentifier != static_cast<uint32>(InPartId))
+			{
+				return false;
+			}
+
+			const FVector2D ResolvedClickPosition = AbsoluteClickPosition - PositionOffset;
+			const FVector2D CandidateClickPosition(
+				static_cast<int32>(ResolvedClickPosition.X),
+				static_cast<int32>(ResolvedClickPosition.Y));
 			if (GetHitPartAtViewportPosition(CandidateClickPosition) != InPartId)
 			{
 				return false;
@@ -295,20 +320,19 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			return true;
 		}
 
-		// The closest point is occluded by another part, or the part isn't reachable from this direction. Walk the
-		// resolved point along the part by offsetting the reference position, in a fixed order so that this stays
-		// reproducible. Widening rings of offsets keep the result as close to the requested position as possible.
-		static constexpr double FallbackRadii[] = { 32.0, 64.0, 128.0, 256.0, 512.0 };
-		static constexpr int32 NumFallbackDirections = 8;
-
-		for (const double FallbackRadius : FallbackRadii)
+		const TOptional<FVector2D> OriginPosition = GetGizmoOriginViewportPosition();
+		if (OriginPosition.IsSet())
 		{
-			for (int32 DirectionIndex = 0; DirectionIndex < NumFallbackDirections; ++DirectionIndex)
+			const FVector2D ReferenceOffset = InReferencePosition - OriginPosition.GetValue();
+			static constexpr int32 NumFallbackDirections = 16;
+			for (int32 DirectionIndex = 1; DirectionIndex < NumFallbackDirections; ++DirectionIndex)
 			{
 				const double AngleRad = (UE_DOUBLE_TWO_PI * DirectionIndex) / static_cast<double>(NumFallbackDirections);
-				const FVector2D Offset = FVector2D(FMath::Cos(AngleRad), FMath::Sin(AngleRad)) * FallbackRadius;
+				const FVector2D RotatedOffset(
+					ReferenceOffset.X * FMath::Cos(AngleRad) - ReferenceOffset.Y * FMath::Sin(AngleRad),
+					ReferenceOffset.X * FMath::Sin(AngleRad) + ReferenceOffset.Y * FMath::Cos(AngleRad));
 
-				if (TryReferencePosition(InReferencePosition + Offset))
+				if (TryReferencePosition(OriginPosition.GetValue() + RotatedOffset))
 				{
 					return true;
 				}
