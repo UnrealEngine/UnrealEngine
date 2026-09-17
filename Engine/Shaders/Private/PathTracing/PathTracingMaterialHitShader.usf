@@ -604,7 +604,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							// Handle special-case specular features
 							#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
 								Payload.SpecularProfileId = 0;
-								#if SUBSTRATE_COMPLEXSPECIALPATH
+								#if SUBSTRATE_COMPLEXPATH
 								if (BSDF_GETHASSPECPROFILE(BSDF))
 								{
 									Payload.SpecularProfileId = SLAB_SPECPROFILEID(BSDF);
