@@ -437,7 +437,12 @@ void FSoftObjectPath::SerializePath(FArchive& Ar)
 			// For paths in blueprints, the handling of redirects is only needed for editor (game does not save blueprints),
 			// and also even in editor we know the information is not yet ready during engine startup, so skip the PreSave
 			// for !GIsEditor || GIsInitialLoad.
-			if (GIsEditor && !GIsInitialLoad && UE::SoftObjectPath::IsPackageType(CollectType))
+			if (GIsEditor && UE::SoftObjectPath::IsPackageType(CollectType)
+				// Note we must not read from GIsIntialLoad if !IsPackkgeType(CollectType), because this function can be
+				// called from an AssetRegistry Task thread during EngineStartup, and race with the assignment of
+				// GIsInitialLoad. CollectType Is ESoftObjectPathCollectType::NonPackage in that case.
+				&& !GIsInitialLoad
+				)
 			{
 				PreSavePath(nullptr);
 			}
