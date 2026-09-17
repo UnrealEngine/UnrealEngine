@@ -1,17 +1,25 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PresetBrowser/PVGrowthPresetPreviewBuilder.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+
 #include "Containers/Map.h"
+
 #include "DataAssets/ProceduralVegetationGrowerPreset.h"
+
 #include "GeometryCollection/ManagedArrayCollection.h"
+
 #include "Implementations/PVGrower.h"
+
 #include "Serialization/ArchiveObjectCrc32.h"
+
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
+
 #include "UObject/SoftObjectPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
 
 namespace
@@ -34,9 +42,9 @@ namespace
 		}
 	};
 
-	// Growing is the expensive step of every preview, and TUniquePtr keeps each collection's address stable
-	// across map growth because visualizer components hold raw pointers into these entries.
-	TMap<FGrownCollectionKey, TUniquePtr<FManagedArrayCollection>> GrownCollectionCache;
+	// Growing is the expensive step of a preview. Shared, so clearing this cache cannot drop a collection a live
+	// preview is still using.
+	TMap<FGrownCollectionKey, TSharedPtr<FManagedArrayCollection>> GrownCollectionCache;
 
 	// What each visualizer was last handed. The component's own pointer cannot stand in for this: ClearCache
 	// frees the collection, and the allocator can hand the same address back to the next grow.
@@ -49,18 +57,18 @@ namespace
 		return FGrownCollectionKey{ FSoftObjectPath(Preset), Checksum.Crc32(const_cast<UProceduralVegetationGrowerPreset*>(Preset)) };
 	}
 
-	const FManagedArrayCollection* GetOrGrowCollection(const UProceduralVegetationGrowerPreset* Preset)
+	TSharedPtr<const FManagedArrayCollection> GetOrGrowCollection(const UProceduralVegetationGrowerPreset* Preset)
 	{
 		const FGrownCollectionKey Key = MakeGrownCollectionKey(Preset);
-		if (const TUniquePtr<FManagedArrayCollection>* Found = GrownCollectionCache.Find(Key))
+		if (const TSharedPtr<FManagedArrayCollection>* Found = GrownCollectionCache.Find(Key))
 		{
-			return Found->Get();
+			return *Found;
 		}
 
-		TUniquePtr<FManagedArrayCollection> Grown = MakeUnique<FManagedArrayCollection>();
+		TSharedPtr<FManagedArrayCollection> Grown = MakeShared<FManagedArrayCollection>();
 		FPVGrower::Grow(Preset->GrowthParams, *Grown, /*bUseSplitPoints*/true);
 
-		return GrownCollectionCache.Add(Key, MoveTemp(Grown)).Get();
+		return GrownCollectionCache.Add(Key, MoveTemp(Grown));
 	}
 }
 
@@ -71,15 +79,15 @@ void FPVGrowthPresetPreview::Regenerate(const UProceduralVegetationGrowerPreset*
 		return;
 	}
 
-	const FManagedArrayCollection* Collection = GetOrGrowCollection(Preset);
+	const TSharedPtr<const FManagedArrayCollection> Collection = GetOrGrowCollection(Preset);
 
 	// SetCollection rebuilds the dynamic mesh and every point instance unconditionally, and a hovered
 	// thumbnail re-renders every tick - only re-point the visualizer when the collection actually changed.
 	const FManagedArrayCollection** Applied = AppliedCollections.Find(VisualizerComponent);
-	if (Applied == nullptr || *Applied != Collection)
+	if (Applied == nullptr || *Applied != Collection.Get())
 	{
 		VisualizerComponent->SetCollection(Collection);
-		AppliedCollections.Add(VisualizerComponent, Collection);
+		AppliedCollections.Add(VisualizerComponent, Collection.Get());
 	}
 
 	// Only rebuilds when the mode actually flips, so this covers the collection-unchanged mode toggle.

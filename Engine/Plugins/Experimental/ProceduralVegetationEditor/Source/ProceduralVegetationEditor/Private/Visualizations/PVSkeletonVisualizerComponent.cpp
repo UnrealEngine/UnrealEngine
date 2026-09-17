@@ -72,14 +72,14 @@ UPVSkeletonVisualizerComponent::UPVSkeletonVisualizerComponent()
 	}
 }
 
-const FManagedArrayCollection* UPVSkeletonVisualizerComponent::GetCollection() const
+const TSharedPtr<const FManagedArrayCollection>& UPVSkeletonVisualizerComponent::GetCollection() const
 {
 	return SkeletonCollection;
 }
 
-void UPVSkeletonVisualizerComponent::SetCollection(const FManagedArrayCollection* const InSkeletonCollection)
+void UPVSkeletonVisualizerComponent::SetCollection(const TSharedPtr<const FManagedArrayCollection>& InSkeletonCollection)
 {
-	if (InSkeletonCollection == nullptr)
+	if (!InSkeletonCollection.IsValid())
 	{
 		return;
 	}
@@ -90,11 +90,11 @@ void UPVSkeletonVisualizerComponent::SetCollection(const FManagedArrayCollection
 
 void UPVSkeletonVisualizerComponent::RebuildSkeleton()
 {
-	if (!SkeletonCollection)
+	if (!SkeletonCollection.IsValid())
 	{
 		return;
 	}
-	
+
 	const PV::Facades::FBranchFacade BranchFacade(*SkeletonCollection);
 	const PV::Facades::FPointFacade PointFacade(*SkeletonCollection);
 	if (!BranchFacade.IsValid() || !PointFacade.IsValid())

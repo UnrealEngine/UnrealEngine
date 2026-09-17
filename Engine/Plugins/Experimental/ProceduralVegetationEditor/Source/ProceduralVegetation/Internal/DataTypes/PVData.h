@@ -1,11 +1,13 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "PCGContext.h"
 
 #include "Data/PCGSpatialData.h"
+
 #include "Engine/EngineTypes.h"
+
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "PVData.generated.h"
@@ -210,7 +212,7 @@ struct FPVDebugSettings
 
 struct FPVVisualizationCollection
 {
-	FManagedArrayCollection Collection;
+	TSharedPtr<FManagedArrayCollection> Collection;
 	TArray<FPVVisualizationSettings> VisualizationSettings;
 };
 
@@ -260,6 +262,11 @@ public:
 		{
 			ManagedResources.AddUnique(InResource);
 		}
+	}
+
+	const TArray<TObjectPtr<const UObject>>& GetManagedResources() const
+	{
+		return ManagedResources;
 	}
 
 	// Copies this data as the SAME concrete type, taking ownership of InCollection as the new primary collection and

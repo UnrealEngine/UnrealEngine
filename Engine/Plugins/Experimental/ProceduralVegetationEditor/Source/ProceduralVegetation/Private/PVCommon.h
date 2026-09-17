@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
 #include "Data/Registry/PCGDataTypeIdentifier.h"
 
 namespace PV::Types
@@ -38,9 +39,24 @@ namespace PV::Pins
 	const FName MeshBuilderSkeletonShapingInputLabel = TEXT("SkeletonShaping");
 	const FName MeshBuilderBranchRadiusInputLabel    = TEXT("BranchRadius");
 	const FName MeshBuilderProfileDetailsInputLabel  = TEXT("ProfileDetails");
+	/** Kept so the Mesher can rename the pin to MeshBuilderLODsInputLabel. */
 	const FName MeshBuilderMeshDetailsInputLabel     = TEXT("MeshDetails");
+	const FName MeshBuilderLODsInputLabel            = TEXT("LODs");
 	const FName MeshBuilderMaterialDetailsInputLabel = TEXT("MaterialDetails");
 	const FName MeshBuilderDisplacementInputLabel    = TEXT("Displacement");
+
+	/** Output pins the LOD Tier Splitter declares. Lowering this drops the edges past the new limit. */
+	inline constexpr int32 MaxTierPins = 8;
+
+	/**
+	 * Builds the output pin label for one tier. Changing the format breaks saved graphs without a migration.
+	 * @param InTierIndex Zero-based index of the tier in the settings' array.
+	 * @return The tier's pin label.
+	 */
+	inline FName MakeTierPinLabel(const int32 InTierIndex)
+	{
+		return FName(*FString::Printf(TEXT("Tier %d"), InTierIndex + 1));
+	}
 }
 
 namespace PV::NodeColors
@@ -52,7 +68,7 @@ namespace PV::NodeColors
 	inline const FLinearColor Mesh                  = FLinearColor(FColor::FromHex(TEXT("7DEDF1FF")));
 	inline const FLinearColor Seed                  = FLinearColor(FColor::FromHex(TEXT("EFB09EFF")));
 	inline const FLinearColor Subgraph              = FLinearColor(FColor::FromHex(TEXT("E55348FF")));
-	inline const FLinearColor BoneReduction         = FLinearColor(FColor::FromHex(TEXT("E640C4FF")));
+	inline const FLinearColor BoneBuilder           = FLinearColor(FColor::FromHex(TEXT("E640C4FF")));
 	inline const FLinearColor Development           = FLinearColor(FColor::Black);
 }
 

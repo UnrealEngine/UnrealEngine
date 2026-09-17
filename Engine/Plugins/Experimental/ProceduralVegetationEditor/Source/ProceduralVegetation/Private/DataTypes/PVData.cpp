@@ -1,11 +1,17 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataTypes/PVData.h"
+
 #include "PCGContext.h"
+
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
+
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PVAttributesHelper.h"
+
 #include "Serialization/ArchiveCrc32.h"
+
 #include "UObject/Package.h"
 
 UPVData::UPVData(const FObjectInitializer& ObjectInitializer)
@@ -27,10 +33,10 @@ void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	{
 		// Implementation note: metadata not supported at this point.
 
-		FString ClassName = StaticClass()->GetPathName();
+		FString ClassName = GetClass()->GetPathName();
 
 		Ar << ClassName;
-		Ar << *Collection;
+		PV::AttributesHelper::AddCollectionToCrc(*Collection, Ar);
 #if WITH_EDITOR
 		Ar << DebugSettings;
 #endif
@@ -70,10 +76,9 @@ UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 
 UPVData* UPVData::CloneWithCollection(FPCGContext* Context, FManagedArrayCollection&& InCollection) const
 {
-	// Construct the most-derived class of `this` so subtypes that add no payload need no override.
 	UPVData* NewProceduralVegetationData = FPCGContext::NewObject_AnyThread<UPVData>(Context, GetTransientPackage(), GetClass());
-
 	NewProceduralVegetationData->Initialize(MoveTemp(InCollection));
+	NewProceduralVegetationData->ManagedResources = ManagedResources;
 
 #if WITH_EDITOR
 	NewProceduralVegetationData->DebugSettings = DebugSettings;
@@ -85,7 +90,8 @@ UPVData* UPVData::CloneWithCollection(FPCGContext* Context, FManagedArrayCollect
 #if WITH_EDITORONLY_DATA
 void UPVData::AddVisualizationCollection(FManagedArrayCollection InCollection, TArray<FPVVisualizationSettings> InVisualizationSettings)
 {
-	VisualizationCollections.Emplace(MoveTemp(InCollection), MoveTemp(InVisualizationSettings));
+	VisualizationCollections.Emplace(MakeShared<FManagedArrayCollection>(MoveTemp(InCollection)),
+		MoveTemp(InVisualizationSettings));
 }
 
 void UPVData::SetDebugSettings(const FPVDebugSettings& InSettings) const
