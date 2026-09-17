@@ -304,11 +304,6 @@ private:
 	static void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& RuntimeErrorText);
 	FDelegateHandle VerseRuntimeErrorDelegateHandle;
 
-	// This is subscribed to `OnVerseRuntimeWarning` and just prints the runtime warning itself to the log.
-	// Clients who specifically want to report Verse runtime warnings should subscribe to `OnVerseRuntimeWarning`.
-	static void HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& RuntimeErrorText);
-	FDelegateHandle VerseRuntimeWarningDelegateHandle;
-
 	// Produces the fully-formatted runtime error text (diagnostic + message + callstack) for a runtime diagnostic.
 	static FString GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& Callstack);
 

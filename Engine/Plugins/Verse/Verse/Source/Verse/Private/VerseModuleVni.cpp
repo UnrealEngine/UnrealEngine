@@ -77,11 +77,6 @@ EVerseFalse Verse_Verse_org_Verse_module_impl::Err(verse::string const& Message)
 	return verse::Verse::Err(Message);
 }
 
-void Verse_Verse_org_Verse_module_impl::Warn(verse::string const& Message)
-{
-	return verse::Verse::Warn(Message);
-}
-
 TOptional<int64> Verse_Verse_org_Verse_module_impl::Ceil(double Val)
 {
 	return verse::Verse::Ceil(Val);

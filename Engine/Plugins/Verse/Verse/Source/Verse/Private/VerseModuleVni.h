@@ -58,9 +58,6 @@ public:
 	UFUNCTION(Verse = (verse_callable))
 	static EVerseFalse Err(verse::string const& Message);
 
-	UFUNCTION(Verse = (verse_callable))
-	static void Warn(verse::string const& Message);
-
 	UFUNCTION(Verse = (verse_callable, decides))
 	static TOptional<int64> Ceil(double Val);
 

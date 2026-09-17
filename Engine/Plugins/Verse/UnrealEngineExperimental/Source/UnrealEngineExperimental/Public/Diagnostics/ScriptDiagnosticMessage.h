@@ -81,23 +81,6 @@ struct FOnVerseRuntimeErrorMessage
 };
 
 USTRUCT()
-struct FOnVerseRuntimeWarningMessage
-{
-	GENERATED_BODY()
-
-	FOnVerseRuntimeWarningMessage() : Timestamp(0), MessageStr() {}
-	FOnVerseRuntimeWarningMessage(const FText& InMessage, const FDateTime InTimestamp = FDateTime::UtcNow()) : Timestamp(InTimestamp), MessageStr(InMessage) {}
-
-	UPROPERTY()
-	FDateTime Timestamp;
-
-	UPROPERTY()
-	FText MessageStr;
-
-	static UE_API FOnVerseRuntimeMessageDelegate MessageDelegate;
-};
-
-USTRUCT()
 struct FOnUnrecoverableErrorMessage
 {
 	GENERATED_BODY()

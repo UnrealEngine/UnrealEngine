@@ -469,7 +469,6 @@ void FSolarisModule::StartupModule()
 	// NOTE: (yiliang.siew) This is assuming that `VerseNative` will be unloaded _after_ Solaris on shutdown.
 	// Or that no Verse runtime error will happen when `VerseNative` is already unloaded.
 	VerseRuntimeErrorDelegateHandle = FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddStatic(FSolarisModule::HandleVerseRuntimeError);
-	VerseRuntimeWarningDelegateHandle = FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.AddStatic(FSolarisModule::HandleVerseRuntimeWarning);
 	FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.BindStatic(&FSolarisModule::GetVerseRuntimeLog);
 
 	// Create runtime object
@@ -564,7 +563,6 @@ void FSolarisModule::ShutdownModule()
 	FCoreDelegates::GameSessionIDChanged.RemoveAll(this);
 
 	FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(VerseRuntimeErrorDelegateHandle);
-	FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Remove(VerseRuntimeWarningDelegateHandle);
 	FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.Unbind();
 
 	FPackageName::OnContentPathMounted().RemoveAll(this);
@@ -3604,11 +3602,6 @@ void FSolarisModule::HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic, co
 {
 	// The runtime error text is captured and formatted at the raise site (before the abort unwinds the stack) and passed in here.
 	UE_LOGF(LogVerseRuntime, Error, "%ls", *RuntimeErrorText);
-}
-
-void FSolarisModule::HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic, const FText&, const FString& RuntimeErrorText)
-{
-	UE_LOGF(LogVerseRuntime, Warning, "%ls", *RuntimeErrorText);
 }
 
 #if WITH_VERSE_COMPILER

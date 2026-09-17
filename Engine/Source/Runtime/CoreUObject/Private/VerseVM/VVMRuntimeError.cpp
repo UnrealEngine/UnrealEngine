@@ -194,14 +194,6 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 }
 #endif
 
-void RaiseVerseRuntimeWarning(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
-{
-	// The warning does not stop execution, so no transactional code is needed. Warnings only ever originate in
-	// native code, so the reporting side can source their callstack itself.
-	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, {});
-	FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
-}
-
 } // namespace Verse
 
 #if !WITH_VERSE_VM
@@ -209,5 +201,4 @@ FVerseUnwindRuntimeErrorHandler FVerseRuntimeErrorDelegates::OnUnwindRuntimeErro
 #endif
 
 FVerseRuntimeReportHandler FVerseRuntimeErrorDelegates::OnVerseRuntimeError;
-FVerseRuntimeReportHandler FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning;
 FVerseRuntimeErrorTextProvider FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider;

@@ -151,8 +151,7 @@ struct SRuntimeErrorInfo
 };
 
 // Resolves the diagnostic name an assert may name to its `ERuntimeDiagnostic` value. Names are written
-// without the `ErrRuntime_` prefix most enumerators carry; `ErrorRequested` and `WarningRequested` have no
-// prefix and are spelled in full.
+// without the `ErrRuntime_` prefix most enumerators carry; `ErrorRequested` prefix is spelled in full.
 ::TOptional<Verse::ERuntimeDiagnostic> FindRuntimeDiagnosticByName(const uLang::CUTF8String& Name)
 {
     const uLang::CUTF8StringView Prefix("ErrRuntime_");
@@ -238,9 +237,6 @@ struct SState
 
     // The formatted runtime error text delivered with the last runtime error. Persists across asserts.
     FString LastRuntimeErrorText;
-
-    // The formatted text delivered with the last runtime warning (for the warning-path test). Persists across asserts.
-    FString LastRuntimeWarningText;
 
     // The loaded source project
     ::TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSourceProject;
@@ -640,14 +636,6 @@ void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic,
     {
         AlwaysLog(uLang::ELogVerbosity::Error, "Failed to send Verse runtime error report!");
     }
-}
-
-void HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic /*Diagnostic*/,
-                               const FText& /*Message*/,
-                               const FString& RuntimeErrorText)
-{
-    // Retain the warning text (captured at the raise site) so a follow-up assert can verify it.
-    GState.LastRuntimeWarningText = RuntimeErrorText;
 }
 
 AUTORTFM_OPEN
@@ -8089,8 +8077,6 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
         FDelegateHandle VerseRuntimeErrorDelegateHandle =
             FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddStatic(uLang::HandleVerseRuntimeError);
-        FDelegateHandle VerseRuntimeWarningDelegateHandle =
-            FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.AddStatic(uLang::HandleVerseRuntimeWarning);
 
         GState.bUpdateLocalizationReferenceFiles = CmdLine._Switches.Contains("-update-localization-reference-files");
 
@@ -8348,7 +8334,6 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
             }
 
             FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(VerseRuntimeErrorDelegateHandle);
-            FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Remove(VerseRuntimeWarningDelegateHandle);
 
             if (VerseProfileEventDelegateHandle.IsValid())
             {
@@ -8604,61 +8589,6 @@ TOptional<EVerseTrue> TestComputationLimitHasValidCallstack()
     // clang-format on
 
     return bIsValid ? TOptional{EVerseTrue::Value} : NullOpt;
-}
-
-// Silently raises a runtime warning; returns true if the warning text contained a valid callstack.
-bool TestRuntimeWarningCallstack()
-{
-    FCaptureWarningContext WarningContext;
-    RAISE_VERSE_RUNTIME_WARNING_FORMAT(::Verse::ERuntimeDiagnostic::WarningRequested,
-                                       TEXT("Runtime warning for callstack test"));
-
-    // clang-format off
-
-    /*
-    ---------- Verse VM ----------
-
-    WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)
-
-    Truncated callstack follows:
-	    (/Verse.org/Tests/VerseTestScriptCmd:)TestRuntimeWarningCallstack	(Source: Unknown source location.)
-	    (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	(Source: RuntimeWarningCallstack.versetest(7,1, 8,2))
-	    (/Verse.org/VerseTests/_TestScript:)assert0	(Source: RuntimeWarningCallstack.versetest(10,1, 11,2))
-
-    ---------- BPVM, with AutoRTFM ----------
-
-    WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)
-
-    Truncated callstack follows:
-        (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	(Source: RuntimeWarningCallstack.versetest(7,32, 8,33))
-        (/Verse.org/VerseTests/_TestScript:)assert0	(Source: RuntimeWarningCallstack.versetest(9,1, 10,2))
-
-    ---------- BPVM, without AutoRTFM ----------
-
-    WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)
-
-    Truncated callstack follows:
-        (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	(Source: RuntimeWarningCallstack.versetest(7,32, 8,33))
-	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0, 0,0))
-    */
-
-    bool bIsValid = WarningContext.HasWarningSubstring(TEXT("WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)"));
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("Truncated callstack follows:"));
-
-    // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
-#if WITH_VERSE_VM
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/Tests/VerseTestScriptCmd:)TestRuntimeWarningCallstack\t(Source: Unknown source location.)"));
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack\t(Source: RuntimeWarningCallstack.versetest("));
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests/_TestScript:)assert0\t(Source: RuntimeWarningCallstack.versetest("));
-#else
-    // The assert0 frame's source differs when AutoRTFM is off (real source vs Unknown), so only its function is checked.
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack\t(Source: RuntimeWarningCallstack.versetest("));
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("TestScript:)assert0"));
-#endif
-
-    // clang-format on
-
-    return bIsValid;
 }
 
 EVerseFalse DebugUnreachable()

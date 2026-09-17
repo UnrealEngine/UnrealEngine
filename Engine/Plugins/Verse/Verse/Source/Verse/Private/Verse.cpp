@@ -7,18 +7,18 @@
 #include "IVerseModule.h"
 #include "LocalizableMessage.h"
 #include "LocalizableMessageProcessor.h"
+#include "Localization/VerseMessage.h"
+#include "Localization/VerseLocalizationProcessor.h"
+#include "Localization/VerseLocalizableMessage.h"
 #include "LocalizationContext.h"
 #include "Misc/CoreDelegates.h"
 #include "uLang/Common/Misc/MathUtils.h"
 #include "UObject/Object.h"
-#include "VerseVM/VVMRuntimeError.h"
 #include "VerseString.h"
 #include "VerseType.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMFloatPrinting.h"
-#include "Localization/VerseMessage.h"
-#include "Localization/VerseLocalizationProcessor.h"
-#include "Localization/VerseLocalizableMessage.h"
+#include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_VERSE_VM
 #include "VerseVM/Inline/VVMContextImplInline.h"
@@ -46,11 +46,6 @@ namespace verse
 		{
 			RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrorRequested, TEXT("User Message: '%s'"), *VerseStringToFString(Message));
 			return EVerseFalse::Value;
-		}
-
-		void Warn(verse::string const& Message)
-		{
-			RAISE_VERSE_RUNTIME_WARNING_FORMAT(::Verse::ERuntimeDiagnostic::WarningRequested, TEXT("User Message: '%s'"), *VerseStringToFString(Message));
 		}
 
 		int64 GetIntegerOrRuntimeError(double Value)
