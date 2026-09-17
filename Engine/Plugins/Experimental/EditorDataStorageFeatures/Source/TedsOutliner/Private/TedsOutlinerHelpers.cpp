@@ -46,7 +46,13 @@ namespace UE::Editor::Outliner::Helpers
 	{
 		UTypedElementSelectionSet* GetLevelEditorSelectionSet()
 		{
-			TWeakPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorInstance();
+			FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+			if (!LevelEditorModule)
+			{
+				return nullptr;
+			}
+
+			TWeakPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance();
 			if (const TSharedPtr<ILevelEditor> LevelEditorPinned = LevelEditor.Pin())
 			{
 				return LevelEditorPinned->GetMutableElementSelectionSet();
@@ -268,8 +274,10 @@ namespace UE::Editor::Outliner::Helpers
 	
 	void RefreshLevelEditorOutliners()
 	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		LevelEditorModule.RefreshLevelEditorOutliners();
+		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+		{
+			LevelEditorModule->RefreshLevelEditorOutliners();
+		}
 	}
 	
 	bool OrderColumnGroup(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnGroup,
