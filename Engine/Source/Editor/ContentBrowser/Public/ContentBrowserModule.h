@@ -201,11 +201,9 @@ public:
 	FOnAssetPathChanged& GetOnAssetPathChanged() { return OnAssetPathChanged; }
 	FOnContentBrowserSettingChanged& GetOnContentBrowserSettingChanged() { return OnContentBrowserSettingChanged; }
 	FOnDeleteFolders& GetOnDeleteFolders() { return OnDeleteFolders; }
-	UE_DEPRECATED(6.0, "Use IAssetTools::RegisterIsAssetAccessRelevant instead.")
-	FOnContentBrowserCanShowAssetAccessMenu& GetOnContentBrowserCanShowAssetAccessMenu() { return OnContentBrowserCanShowAssetAccessMenu; }
 
-	UE_DEPRECATED(6.0, "GetOnContentBrowserCanShowSetAssetAccessMenu has been renamed to GetOnContentBrowserCanShowAssetAccessMenu.")
-	FOnContentBrowserCanShowAssetAccessMenu& GetOnContentBrowserCanShowSetAssetAccessMenu() { return OnContentBrowserCanShowAssetAccessMenu; }
+	UE_DEPRECATED(6.0, "Use IAssetTools::RegisterIsAssetAccessRelevant instead.")
+	FOnContentBrowserCanShowSetAssetAccessMenu& GetOnContentBrowserCanShowSetAssetAccessMenu() { return OnContentBrowserCanShowSetAssetAccessMenu; }
 
 	/** Override list of paths to select by default */
 	FDefaultSelectedPathsDelegate& GetDefaultSelectedPathsDelegate() { return DefaultSelectedPathsDelegate; }
@@ -321,5 +319,5 @@ private:
 	TUniquePtr<UE::Editor::ContentBrowser::Extension::IAssetSearchOverride> ActiveAssetSearchOverride = nullptr;
 
 	/** Deprecated and no longer consulted; asset access menu visibility follows IAssetTools::RegisterIsAssetAccessRelevant. */
-	FOnContentBrowserCanShowAssetAccessMenu OnContentBrowserCanShowAssetAccessMenu;
+	FOnContentBrowserCanShowSetAssetAccessMenu OnContentBrowserCanShowSetAssetAccessMenu;
 };
