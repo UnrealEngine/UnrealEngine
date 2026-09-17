@@ -29,6 +29,9 @@ struct FAnimNextVariableReference
 
 	FAnimNextVariableReference() = default;
 
+	UAF_API FAnimNextVariableReference(const FAnimNextVariableReference& InOther);
+	UAF_API FAnimNextVariableReference& operator=(const FAnimNextVariableReference& InOther);
+
 	// Construct a reference from an existing soft reference. NOTE: can load the object
 	//UAF_API static FAnimNextVariableReference FromSoftReference(const FAnimNextSoftVariableReference& InSoftReference);
 
@@ -95,16 +98,8 @@ struct FAnimNextVariableReference
 		return Name.IsNone();
 	}
 
-	// Set this reference to None
-	void Reset()
-	{
-		Name = NAME_None;
-		Object = nullptr;
-		CachedProperty = nullptr;
-#if WITH_EDITORONLY_DATA 
-		CachedGuid.Invalidate();		
-#endif // WITH_EDITORONLY_DATA
-	}
+	// Set this reference to None.
+	UAF_API void Reset();
 
 	// Check whether refers to a valid variable
 	UAF_API bool IsValid() const;
