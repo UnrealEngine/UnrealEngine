@@ -9,6 +9,7 @@
 #include "DeviceType.h"
 #include "Helper/Promise.h"
 #include "TaskPriorityQueue.h"
+#include <functional>
 #include <list>
 #include <memory>
 #include <vector>

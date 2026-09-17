@@ -6,6 +6,7 @@
 #include "Helper/DataUtil.h"
 #include "DeviceType.h"
 #include "Data/G_Collectible.h"
+#include <functional>
 
 #define UE_API TEXTUREGRAPHENGINE_API
 

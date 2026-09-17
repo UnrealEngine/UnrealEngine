@@ -6,6 +6,7 @@
 #include "TG_Signature.h"
 #include "TG_Pin.h"
 #include "TG_Variant.h"
+#include <functional>
 
 #include "TG_Node.generated.h"
 

@@ -7,6 +7,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "TextureGraphEngineGameInstance.h"
 #include "Modules/ModuleManager.h"
+#include <functional>
 #include "RHICommandList.h"
 #include "RHIDefinitions.h"
 #include "RenderUtils.h"

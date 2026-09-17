@@ -5,6 +5,7 @@
 #include "FxMat/MaterialManager.h"
 #include "Job/JobBatch.h"
 #include "TextureGraphEngine/Helper/MathUtils.h"
+#include <functional>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Maths_TwoInputs)
 

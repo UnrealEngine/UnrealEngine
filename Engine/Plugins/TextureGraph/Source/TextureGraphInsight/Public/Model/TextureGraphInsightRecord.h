@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include <functional>
 #include <vector>
 #include <unordered_map>
 
