@@ -165,7 +165,7 @@ private:
 		EditCondition = "MeshSourceMode == EModifierMeshSourceMode::StaticMesh", EditConditionHides))
 	int32 DesiredLOD = -1;
 
-	UPROPERTY(EditInstanceOnly, Category = Mesh, Meta = (UseComponentPicker, AllowAnyActor, 
+	UPROPERTY(EditInstanceOnly, Category = Mesh, Meta = (UseComponentPicker, 
 		AllowedClasses = "/Script/GeometryFramework.DynamicMeshComponent",
 		EditCondition = "MeshSourceMode == EModifierMeshSourceMode::DynamicMeshComponent", EditConditionHides))
 	FComponentReference MeshComponent;
