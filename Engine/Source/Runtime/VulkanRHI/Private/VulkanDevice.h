@@ -576,9 +576,6 @@ public:
 		return PipelineStateCache;
 	}
 
-	void NotifyDeletedGfxPipeline(class FVulkanGraphicsPipelineState* Pipeline);
-	void NotifyDeletedComputePipeline(class FVulkanComputePipelineState* Pipeline);
-
 	void VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name);
 	const FOptionalVulkanDeviceExtensions& GetOptionalExtensions() const
 	{

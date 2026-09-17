@@ -601,7 +601,7 @@ void ApplyStaticUniformBuffersOnContext(
 
 void FVulkanCommandListContext::RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState)
 {
-	FVulkanGraphicsPipelineState* Pipeline = ResourceCast(GraphicsState);
+	FVulkanGraphicsPipelineState* Pipeline = ResourceCast(GraphicsState)->GetPipelineState();
 
 	FVulkanPipelineStateCacheManager* PipelineStateCache = Device.GetPipelineStateCache();
 	PipelineStateCache->LRUTouch(Pipeline);
@@ -627,7 +627,7 @@ void FVulkanCommandListContext::RHISetGraphicsPipelineState(FRHIGraphicsPipeline
 		auto ApplyStaticUniformBuffers = [this, Pipeline](ShaderStage::EStage Stage)
 		{
 			const EShaderFrequency Frequency = ShaderStage::GetFrequencyForGfxStage(Stage);
-			const FVulkanShader* Shader = Pipeline->VulkanShaders[Stage];
+			const FVulkanShader* Shader = Pipeline->GetVulkanShader(Frequency);
 			const FRHIShader* ShaderRHI = RHIShaderFromVulkanShader(Shader, Frequency);
 			ApplyStaticUniformBuffersOnContext(*this, PendingGfxState->GetCurrentState(), ShaderRHI, Shader, Frequency, Stage);
 		};
@@ -649,7 +649,7 @@ void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineSt
 	AcquirePoolSetContainer();
 
 	//#todo-rco: Set PendingGfx to null
-	FVulkanComputePipelineState* ComputePipeline = ResourceCast(ComputePipelineState);
+	FVulkanComputePipelineState* ComputePipeline = ResourceCast(ComputePipelineState)->GetPipelineState();
 	PendingComputeState->SetComputePipeline(ComputePipeline);
 
 	ComputePipeline->FrameCounter.Set(GFrameNumberRenderThread);
@@ -658,7 +658,7 @@ void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineSt
 		*this,
 		PendingComputeState->GetCurrentState(),
 		ComputePipelineState->GetComputeShader(),
-		ResourceCast(ComputePipeline->GetComputeShader()),
+		ComputePipeline->GetComputeShader(),
 		SF_Compute,
 		ShaderStage::Compute
 	);

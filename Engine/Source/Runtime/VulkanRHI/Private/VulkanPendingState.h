@@ -58,7 +58,7 @@ public:
 
 	inline const FVulkanComputeShader* GetCurrentShader() const
 	{
-		return CurrentPipeline ? ResourceCast(CurrentPipeline->GetComputeShader()) : nullptr;
+		return CurrentPipeline ? CurrentPipeline->GetComputeShader() : nullptr;
 	}
 
 	FVulkanPackedUniformBufferState& GetUniformBuffers(uint8 Stage)
@@ -69,11 +69,6 @@ public:
 	inline void SetSamplerStateForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanSamplerState* Sampler)
 	{
 		CurrentState->SetSamplerState(DescriptorSet, BindingIndex, Sampler);
-	}
-
-	void NotifyDeletedPipeline(FVulkanComputePipelineState* Pipeline)
-	{
-		PipelineStates.Remove(Pipeline);
 	}
 
 	FVulkanComputePipelineDescriptorState& GetCurrentState()
@@ -122,14 +117,9 @@ public:
 		//FMemory::Memzero(PendingStreams);
 	}
 
-	const uint64 GetCurrentShaderKey(EShaderFrequency Frequency) const
-	{
-		return (CurrentPipeline ? CurrentPipeline->GetShaderKey(Frequency) : 0);
-	}
-
 	const uint64 GetCurrentShaderKey(ShaderStage::EStage Stage) const
 	{
-		return GetCurrentShaderKey(ShaderStage::GetFrequencyForGfxStage(Stage));
+		return (CurrentPipeline ? CurrentPipeline->GetShaderKey(Stage) : 0);
 	}
 
 	const FVulkanShader* GetCurrentShader(EShaderFrequency Frequency) const
@@ -230,11 +220,6 @@ public:
 		{
 			StencilRef = InStencilRef;
 		}
-	}
-
-	void NotifyDeletedPipeline(FVulkanGraphicsPipelineState* Pipeline)
-	{
-		PipelineStates.Remove(Pipeline);
 	}
 
 	FVulkanGraphicsPipelineDescriptorState& GetCurrentState()

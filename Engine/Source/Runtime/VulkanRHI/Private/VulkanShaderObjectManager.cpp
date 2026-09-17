@@ -841,17 +841,18 @@ void FVulkanShaderObjectManager::CreateLinkedShaderObjects(FVulkanGraphicsPipeli
 					CacheFrequencies.Add(Shader->Frequency);
 
 					const VkSpecializationInfo* SpecializationInfo = nullptr;
-					if (PipelineStateRef->SpecializationConstants[Stage].Num())
+					const FSpecializationContainerType& StageSpecializationConstants = PipelineStateRef->GetStageSpecializationConstants(Stage);
+					if (StageSpecializationConstants.Num())
 					{
-						checkf(PipelineStateRef->SpecializationConstants[Stage].Num() < GMaxNumSpecializationConstants,
+						checkf(StageSpecializationConstants.Num() < GMaxNumSpecializationConstants,
 							TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
 
-						CacheKey.SpecializationHashes[Stage] = GetArrayHash(PipelineStateRef->SpecializationConstants[Stage].GetData(), PipelineStateRef->SpecializationConstants[Stage].Num());
+						CacheKey.SpecializationHashes[Stage] = GetArrayHash(StageSpecializationConstants.GetData(), StageSpecializationConstants.Num());
 						SpecializationInfos[StagesUsed] = {
-							.mapEntryCount = (uint32)PipelineStateRef->SpecializationConstants[Stage].Num(),
+							.mapEntryCount = (uint32)StageSpecializationConstants.Num(),
 							.pMapEntries = GSpecializationMapEntries.GetData(),
-							.dataSize = PipelineStateRef->SpecializationConstants[Stage].NumBytes(),
-							.pData = PipelineStateRef->SpecializationConstants[Stage].GetData()
+							.dataSize = StageSpecializationConstants.NumBytes(),
+							.pData = StageSpecializationConstants.GetData()
 						};
 
 						SpecializationInfo = &SpecializationInfos[StagesUsed];

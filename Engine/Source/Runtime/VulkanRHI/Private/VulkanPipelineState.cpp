@@ -439,8 +439,8 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanShaders);
 
-	check(InGraphicsPipelineState && InGraphicsPipelineState->Layout && InGraphicsPipelineState->Layout->IsGfxLayout());
-	DescriptorSetsLayout = &InGraphicsPipelineState->Layout->GetDescriptorSetsLayout();
+	check(InGraphicsPipelineState && InGraphicsPipelineState->GetLayout().IsGfxLayout());
+	DescriptorSetsLayout = &InGraphicsPipelineState->GetLayout().GetDescriptorSetsLayout();
 
 	UsedSetsMask = 0;
 
@@ -457,26 +457,26 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 		StageHeaders[InStage] = &InShader->GetCodeHeader();
 	};
 
-	if (uint64 VertexShaderKey = InGraphicsPipelineState->GetShaderKey(SF_Vertex))
+	if (uint64 VertexShaderKey = InGraphicsPipelineState->GetShaderKey(ShaderStage::Vertex))
 	{
 		const FVulkanVertexShader* VertexShader = ShaderFactory.LookupShader<FVulkanVertexShader>(VertexShaderKey);
 		InitStage(VertexShader, ShaderStage::Vertex);
 	}
 
-	if (uint64 PixelShaderKey = InGraphicsPipelineState->GetShaderKey(SF_Pixel))
+	if (uint64 PixelShaderKey = InGraphicsPipelineState->GetShaderKey(ShaderStage::Pixel))
 	{
 		const FVulkanPixelShader* PixelShader = ShaderFactory.LookupShader<FVulkanPixelShader>(PixelShaderKey);
 		InitStage(PixelShader, ShaderStage::Pixel);
 	}
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-	if (uint64 MeshShaderKey = InGraphicsPipelineState->GetShaderKey(SF_Mesh))
+	if (uint64 MeshShaderKey = InGraphicsPipelineState->GetShaderKey(ShaderStage::Mesh))
 	{
 		const FVulkanMeshShader* MeshShader = ShaderFactory.LookupShader<FVulkanMeshShader>(MeshShaderKey);
 		InitStage(MeshShader, ShaderStage::Mesh);
 	}
 
-	if (uint64 TaskShaderKey = InGraphicsPipelineState->GetShaderKey(SF_Amplification))
+	if (uint64 TaskShaderKey = InGraphicsPipelineState->GetShaderKey(ShaderStage::Task))
 	{
 		const FVulkanTaskShader* TaskShader = ShaderFactory.LookupShader<FVulkanTaskShader>(TaskShaderKey);
 		InitStage(TaskShader, ShaderStage::Task);
@@ -484,7 +484,7 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 #endif
 
 #if VULKAN_SUPPORTS_GEOMETRY_SHADERS
-	if (uint64 GeometryShaderKey = InGraphicsPipelineState->GetShaderKey(SF_Geometry))
+	if (uint64 GeometryShaderKey = InGraphicsPipelineState->GetShaderKey(ShaderStage::Geometry))
 	{
 		const FVulkanGeometryShader* GeometryShader = ShaderFactory.LookupShader<FVulkanGeometryShader>(GeometryShaderKey);
 		InitStage(GeometryShader, ShaderStage::Geometry);
@@ -583,7 +583,7 @@ bool FVulkanGraphicsPipelineDescriptorState::InternalUpdateDescriptorSets(FVulka
 				FRHIShader* Shader = GraphicsPipelineState->GetShader(GetFrequencyForGfxStage((ShaderStage::EStage)Stage));
 				if (Shader && Shader->HasSpecializationConstants())
 				{
-					const uint32 SpecializationHash = GetTypeHash(GraphicsPipelineState->SpecializationConstants[Stage]);
+					const uint32 SpecializationHash = GetTypeHash(GraphicsPipelineState->GetStageSpecializationConstants(Stage));
 					SetDefaultDescriptorsForMissingBuffers(DSWriter[Stage], Shader, SpecializationHash);
 				}
 			}
@@ -764,7 +764,7 @@ TArray<uint32> FVulkanGraphicsPipelineDescriptorState::GetExcludedResources(uint
 	FRHIShader* RHIShader = GraphicsPipelineState->GetShader(GetFrequencyForGfxStage((ShaderStage::EStage)SetIndex));
 	if (RHIShader && RHIShader->HasSpecializationConstants())
 	{
-		const uint32 SpecializationHash = GetTypeHash(GraphicsPipelineState->SpecializationConstants[SetIndex]);
+		const uint32 SpecializationHash = GetTypeHash(GraphicsPipelineState->GetStageSpecializationConstants(SetIndex));
 
 		for (auto& Pair : RHIShader->GetSpecializationExclusions())
 		{

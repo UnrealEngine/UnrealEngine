@@ -380,7 +380,7 @@ public:
 	template <EShaderFrequency ShaderFrequency>
 	FVulkanRayTracingShader* CreateRayTracingShader(TArrayView<const uint8> Code, FVulkanDevice& Device);
 
-	void LookupGfxShaders(const uint64 InShaderKeys[ShaderStage::NumGraphicsStages], FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]) const;
+	void LookupGfxShaders(TConstArrayView<uint64> InShaderKeys, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]) const;
 
 	void OnDeleteShader(const FVulkanShader& Shader);
 

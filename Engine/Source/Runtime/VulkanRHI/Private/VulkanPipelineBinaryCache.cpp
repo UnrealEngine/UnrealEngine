@@ -1641,7 +1641,7 @@ VkPipeline FVulkanPipelineBinaryCacheManager::LinkComputePipeline(FVulkanCompute
 	checkfSlow(!FindPNext<VkPipelineCreateFlags2CreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO, InCreateInfo.pNext),
 		TEXT("VkPipelineCreateFlags2CreateInfo should not be added to pNext chain."));
 
-	FVulkanShader* Shader = ResourceCast(ComputePipelineState.GetComputeShader());
+	FVulkanShader* Shader = ComputePipelineState.GetComputeShader();
 	TArrayView<FVulkanShader*> ShaderView(&Shader, 1);
 
 	VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {

@@ -99,7 +99,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 				checkNoEntry();
 			case RRT_GraphicsPipelineState:
 			{
-				auto* Pipeline = static_cast<FVulkanGraphicsPipelineState*>(Resource);
+				FVulkanGraphicsPipelineState* Pipeline = static_cast<FVulkanWrappedGraphicsPipelineState*>(Resource)->GetPipelineState();
 					
 				if (IsPipelineUnused(Pipeline->FrameCounter, FrameLimit))
 				{
@@ -116,7 +116,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 			}
 			case RRT_ComputePipelineState:
 			{
-				auto* Pipeline = static_cast<FVulkanComputePipelineState*>(Resource);
+				FVulkanComputePipelineState* Pipeline = static_cast<FVulkanWrappedComputePipelineState*>(Resource)->GetPipelineState();
 				
 				if (IsPipelineUnused(Pipeline->FrameCounter, FrameLimit))
 				{
@@ -124,7 +124,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 					continue;
 				}
 					
-				ConditionallyAddShader(static_cast<FVulkanComputeShader*>(Pipeline->GetComputeShader()), Shaders, ShaderSet);
+				ConditionallyAddShader(Pipeline->GetComputeShader(), Shaders, ShaderSet);
 				break;
 			}
 			case RRT_RayTracingPipelineState:

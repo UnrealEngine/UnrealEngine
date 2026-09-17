@@ -1632,29 +1632,6 @@ const VkComponentMapping& FVulkanDevice::GetFormatComponentMapping(EPixelFormat 
 	return PixelFormatComponentMapping[UEFormat];
 }
 
-void FVulkanDevice::NotifyDeletedGfxPipeline(class FVulkanGraphicsPipelineState* Pipeline)
-{
-	//#todo-rco: Loop through all contexts!
-	if (ImmediateContext && ImmediateContext->PendingGfxState)
-	{
-		ImmediateContext->PendingGfxState->NotifyDeletedPipeline(Pipeline);
-	}
-}
-
-void FVulkanDevice::NotifyDeletedComputePipeline(class FVulkanComputePipelineState* Pipeline)
-{
-	//#todo-rco: Loop through all contexts!
-	if (ImmediateContext && ImmediateContext->PendingComputeState)
-	{
-		ImmediateContext->PendingComputeState->NotifyDeletedPipeline(Pipeline);
-	}
-
-	if (PipelineStateCache)
-	{
-		PipelineStateCache->NotifyDeletedComputePipeline(Pipeline);
-	}
-}
-
 void FVulkanDevice::VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name)
 {
 #if VULKAN_ENABLE_DRAW_MARKERS

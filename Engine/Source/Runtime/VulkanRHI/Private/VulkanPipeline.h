@@ -10,17 +10,17 @@
 #include "VulkanShaderResources.h"
 #include "VulkanDescriptorSets.h"
 #include "ShaderPipelineCache.h"
+#include "Templates/RefCounting.h"
 
 
 #define VULKAN_PSO_CACHE_DEBUG 0
 #define VULKAN_USE_SHADERKEYS 1
 class FVulkanDevice;
+class FVulkanComputePipelineState;
 class FVulkanGraphicsPipelineState;
-
 
 using FVulkanGraphicsPipelineStateLRU = TDoubleLinkedList<FVulkanGraphicsPipelineState*>;
 using FVulkanGraphicsPipelineStateLRUNode = FVulkanGraphicsPipelineStateLRU::TDoubleLinkedListNode;
-
 
 class FVulkanPSOKey : public TDataKey<FVulkanPSOKey, true> {};
 
@@ -31,28 +31,6 @@ static inline uint64 GetShaderKey(FRHIGraphicsShader* ShaderType)
 	FVulkanShader* BaseVulkanShader = static_cast<FVulkanShader*>(VulkanShader);
 	return BaseVulkanShader ? BaseVulkanShader->GetShaderKey() : 0;
 }
-
-inline uint64 GetShaderKeyForGfxStage(const FBoundShaderStateInput& BSI, ShaderStage::EStage Stage)
-{
-	switch (Stage)
-	{
-	case ShaderStage::Vertex:
-		return GetShaderKey<FVulkanVertexShader>(BSI.VertexShaderRHI);
-	case ShaderStage::Pixel:
-		return GetShaderKey<FVulkanPixelShader>(BSI.PixelShaderRHI);
-	case ShaderStage::Geometry:
-		return GetShaderKey<FVulkanGeometryShader>(BSI.GetGeometryShader());
-	case ShaderStage::Mesh:
-		return GetShaderKey<FVulkanMeshShader>(BSI.GetMeshShader());
-	case ShaderStage::Task:
-		return GetShaderKey<FVulkanTaskShader>(BSI.GetAmplificationShader());
-	default:
-		check(0);
-	}
-
-	return 0;
-}
-
 
 void GetVulkanGfxShaders(const FBoundShaderStateInput& BSI, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]);
 void GetVulkanGfxShaders(FVulkanDevice* Device, const FVulkanGraphicsPipelineState& GfxPipelineState, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]);
@@ -497,8 +475,6 @@ struct FGfxPipelineDesc
 };
 
 
-
-
 class FVulkanPipelineStateCacheManager
 {
 public:
@@ -512,8 +488,12 @@ public:
 
 	void RebuildCache();
 
-	FVulkanComputePipelineState* GetOrCreateComputePipeline(const FComputePipelineStateInitializer& Initializer);
-	void NotifyDeletedComputePipeline(FVulkanComputePipelineState* Pipeline);
+	FComputePipelineStateRHIRef GetOrCreateComputePipeline(const FComputePipelineStateInitializer& Initializer);
+
+	// Called by the RHI wrappers when they drop their reference to a cached pipeline state.
+	// Takes the caller's reference so the state can only be destroyed once the caller releases it, outside the cache lock.
+	void ReleaseGraphicsPipelineStateWrapper(const TRefCountPtr<FVulkanGraphicsPipelineState>& PipelineState);
+	void ReleaseComputePipelineStateWrapper(const TRefCountPtr<FVulkanComputePipelineState>& PipelineState);
 
 	VkResult CreateRayTracingPipeline(const VkRayTracingPipelineCreateInfoKHR& CreateInfo, bool bIsPartial, VkPipeline& OutPipeline);
 
@@ -535,8 +515,7 @@ private:
 	void DestroyCache();
 
 	FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer);
-	FVulkanComputePipelineState* RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer);
-	void NotifyDeletedGraphicsPSO(FRHIGraphicsPipelineState* PSO);
+	FComputePipelineStateRHIRef RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer);
 	bool CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 	bool CreateGfxPipelineFromLibrary(FVulkanGraphicsPipelineState& GraphicsPipelineState, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
@@ -568,7 +547,7 @@ private:
 
 
 	FRWLock ComputePipelineLock;
-	TMap<uint64, FVulkanComputePipelineState*> ComputePipelineEntries;
+	TMap<uint64, TRefCountPtr<FVulkanComputePipelineState>> ComputePipelineEntries;
 
 	template<typename TType>
 	class FScopedRWAccessor
@@ -611,7 +590,7 @@ private:
 
 
 	FCriticalSection GraphicsPSOLockedCS;
-	TMap<FVulkanPSOKey, FVulkanGraphicsPipelineState*> GraphicsPSOLockedMap;
+	TMap<FVulkanPSOKey, TRefCountPtr<FVulkanGraphicsPipelineState>> GraphicsPSOLockedMap;
 
 	
 	FCriticalSection LRUCS;
@@ -661,120 +640,187 @@ struct VulkanResourceFrameCounter
 };
 
 // Common pipeline class
-class FVulkanPipeline
+template <uint32 NumPipelineStages>
+class FVulkanCommonPipelineState : public FRefCountedObject
 {
 public:
-	FVulkanPipeline(FVulkanDevice* InDevice);
-	virtual ~FVulkanPipeline();
-
-	inline VkPipeline GetHandle() const
+	virtual ~FVulkanCommonPipelineState()
 	{
-		return Pipeline;
+		DeleteVkPipeline(false);
 	}
 
-	inline const FVulkanLayout& GetLayout() const
+	constexpr uint32 GetNumStages() const
 	{
-		return *Layout;
+		return NumPipelineStages;
 	}
-#if VULKAN_ENABLE_LRU_CACHE
-	inline void DeleteVkPipeline(bool ImmediateDestroy)
+
+	VkPipeline GetHandle() const
 	{
-		if (Pipeline != VK_NULL_HANDLE)
-		{
-			if (ImmediateDestroy)
-			{
-				VulkanRHI::vkDestroyPipeline(Device->GetHandle(), Pipeline, VULKAN_CPU_ALLOCATOR);
-			}
-			else
-			{
-				Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, Pipeline);
-			}
-			Pipeline = VK_NULL_HANDLE;
-		}
-	}
-#endif
-
-	VulkanResourceFrameCounter FrameCounter;
-	
-protected:
-	FVulkanDevice* Device;
-	VkPipeline Pipeline;
-	FVulkanLayout* Layout; /*owned by FVulkanPipelineStateCacheManager, do not delete yourself !*/
-
-	friend class FVulkanPipelineStateCacheManager;
-	friend class FVulkanGraphicsPipelineState;
-	friend class FVulkanComputePipelineDescriptorState;
-};
-
-class FVulkanComputePipelineState : public FVulkanPipeline, public FRHIComputePipelineState
-{
-public:
-	FVulkanComputePipelineState(FVulkanDevice* InDevice, const FComputePipelineStateInitializer& Initializer);
-	virtual ~FVulkanComputePipelineState();
-
-	const FVulkanShaderHeader& GetShaderCodeHeader() const
-	{
-		return ResourceCast(GetComputeShader())->GetCodeHeader();
+		return PipelineHandle.load(std::memory_order_relaxed);
 	}
 
 	const FVulkanLayout& GetLayout() const
 	{
 		return *Layout;
 	}
-
-	void Bind(FVulkanCommandBuffer& CommandBuffer);
 
 	bool UsesBindless() const
 	{
 		return bUsesBindless;
 	}
 
-	const FSpecializationContainerType& GetSpecializationConstants() const
+	FVulkanDevice& GetDevice() const
 	{
-		return SpecializationConstants;
+		return Device;
 	}
 
+	TConstArrayView<uint64> GetShaderKeys() const
+	{
+		return MakeConstArrayView(ShaderKeys);
+	}
+
+	uint64 GetShaderKey(uint32 StageIndex) const
+	{
+		check(StageIndex < NumPipelineStages);
+		return ShaderKeys[StageIndex];
+	}
+
+	const FVulkanShader* GetVulkanShader(EShaderFrequency Frequency) const
+	{
+		const ShaderStage::EStage Stage = ShaderStage::GetStageForFrequency(Frequency);
+		check(Stage < NumPipelineStages);
+		return VulkanShaders[Stage];
+	}
+
+	TStaticArray<FVulkanShader*, NumPipelineStages> GetShaderArray() const
+	{
+		TStaticArray<FVulkanShader*, NumPipelineStages> TempArray;
+		for (int32 ShaderIndex = 0; ShaderIndex < NumPipelineStages; ++ShaderIndex)
+		{
+			TempArray[ShaderIndex] = VulkanShaders[ShaderIndex];
+		}
+		return TempArray;
+	}
+
+	const FSpecializationContainerType& GetStageSpecializationConstants(uint32 StageIndex) const
+	{
+		check(StageIndex < NumPipelineStages);
+		return SpecializationConstants[StageIndex];
+	}
+
+	void DeleteVkPipeline(bool ImmediateDestroy)
+	{
+		VkPipeline CurrentPipeline = PipelineHandle.exchange(VK_NULL_HANDLE);
+		if (CurrentPipeline != VK_NULL_HANDLE)
+		{
+			if (ImmediateDestroy)
+			{
+				VulkanRHI::vkDestroyPipeline(Device.GetHandle(), CurrentPipeline, VULKAN_CPU_ALLOCATOR);
+			}
+			else
+			{
+				Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, CurrentPipeline);
+			}
+		}
+	}
+
+	VulkanResourceFrameCounter FrameCounter;
+	
 protected:
-	const bool bUsesBindless;
-	const FSpecializationContainerType SpecializationConstants;
+	explicit FVulkanCommonPipelineState(FVulkanDevice& InDevice)
+		: Device(InDevice)
+	{
+	}
+
+	FVulkanCommonPipelineState(FVulkanDevice& InDevice, FVulkanShader* InShader, const FSpecializationContainerType& InSpecializationConstants)
+		: Device(InDevice)
+		, bUsesBindless(InShader->UsesBindless())
+	{
+		static_assert(NumPipelineStages == 1, "Single shader constructor is only valid for single stage pipelines.");
+		check(InShader);
+		ShaderKeys[0] = InShader->GetShaderKey();
+		VulkanShaders[0] = InShader;
+		SpecializationConstants[0] = InSpecializationConstants;
+	}
+
+	FVulkanDevice& Device;
+	bool bUsesBindless = false;
+	std::atomic<VkPipeline> PipelineHandle = VK_NULL_HANDLE;
+	FVulkanLayout* Layout = nullptr; // owned by FVulkanPipelineStateCacheManager, do not delete
+
+	uint64 ShaderKeys[NumPipelineStages] = {};
+	TRefCountPtr<FVulkanShader> VulkanShaders[NumPipelineStages];
+	FSpecializationContainerType SpecializationConstants[NumPipelineStages];
+
+	// Number of RHI wrappers referencing this state, the cache entry is dropped when it reaches zero.
+	// Only modified while holding the lock
+	std::atomic<int32> NumWrappers = 0;
+
+	// Set when the cache drops this state while wrappers still reference it (RebuildCache).
+	// Only modified while holding the lock
+	bool bEvictedFromCache = false;
+
+	friend class FVulkanPipelineStateCacheManager;
+	friend class FVulkanGraphicsPipelineState;
+	friend class FVulkanComputePipelineDescriptorState;
+	friend class FVulkanWrappedGraphicsPipelineState;
+	friend class FVulkanWrappedComputePipelineState;
 };
 
-class FVulkanGraphicsPipelineState : public FRHIGraphicsPipelineState
+
+class FVulkanComputePipelineState : public FVulkanCommonPipelineState<ShaderStage::NumComputeStages>
+{
+	static constexpr uint32 ComputeShaderIndex = (uint32)ShaderStage::Compute;
+
+public:
+	FVulkanComputePipelineState(FVulkanDevice& InDevice, const FComputePipelineStateInitializer& Initializer);
+	virtual ~FVulkanComputePipelineState();
+
+	void Bind(FVulkanCommandBuffer& CommandBuffer);
+
+	FVulkanComputeShader* GetComputeShader() const
+	{
+		return static_cast<FVulkanComputeShader*>(VulkanShaders[ComputeShaderIndex].GetReference());
+	}
+
+	const FVulkanShaderHeader& GetShaderCodeHeader() const
+	{
+		return VulkanShaders[ComputeShaderIndex]->GetCodeHeader();
+	}
+
+	const FSpecializationContainerType& GetSpecializationConstants() const
+	{
+		return GetStageSpecializationConstants(ComputeShaderIndex);
+	}
+
+	// False when the Vulkan pipeline could not be created, mirrored on the RHI wrapper
+	bool IsValid() const
+	{
+		return bIsValid;
+	}
+
+private:
+	bool bIsValid = true;
+
+	friend class FVulkanPipelineStateCacheManager;
+};
+
+
+
+class FVulkanGraphicsPipelineState : public FVulkanCommonPipelineState<ShaderStage::NumGraphicsStages>
 {
 public:
-	FVulkanGraphicsPipelineState(FVulkanDevice* Device, const FGraphicsPipelineStateInitializer& PSOInitializer, const FGfxPipelineDesc& Desc, FVulkanPSOKey* Key);
-	~FVulkanGraphicsPipelineState();
+	FVulkanGraphicsPipelineState(FVulkanDevice& InDevice, const FGraphicsPipelineStateInitializer& PSOInitializer, const FGfxPipelineDesc& Desc, FVulkanPSOKey* Key);
+	virtual ~FVulkanGraphicsPipelineState();
 
 	const FVulkanVertexInputStateInfo& GetVertexInputState() const
 	{
 		return VertexInputState;
 	}
 
-	const FVulkanLayout& GetLayout() const
-	{
-		return *Layout;
-	}
-
 	void Bind(FVulkanCommandBuffer& CommandBuffer);
 
-	const uint64 GetShaderKey(EShaderFrequency Frequency) const
-	{
-		ShaderStage::EStage Stage = ShaderStage::GetStageForFrequency(Frequency);
-		return ShaderKeys[Stage];
-	}
-
-	const FVulkanShader* GetVulkanShader(EShaderFrequency Frequency) const
-	{
-		ShaderStage::EStage Stage = ShaderStage::GetStageForFrequency(Frequency);
-		return VulkanShaders[Stage];
-	}
-
-	VkPipeline GetVulkanPipeline() const
-	{
-		return PipelineHandle.load(std::memory_order_relaxed);
-	}
-
-	FRHIGraphicsShader* GetShader(EShaderFrequency Frequency) const override
+	FRHIGraphicsShader* GetShader(EShaderFrequency Frequency) const
 	{
 		switch (Frequency)
 		{
@@ -791,46 +837,19 @@ public:
 		}
 	}
 
-	TStaticArray<FVulkanShader*,ShaderStage::NumGraphicsStages> GetShaderArray() const
-	{
-		TStaticArray<FVulkanShader*, ShaderStage::NumGraphicsStages> TempArray;
-		for (int32 ShaderIndex = 0; ShaderIndex < ShaderStage::NumGraphicsStages; ++ShaderIndex)
-		{
-			TempArray[ShaderIndex] = VulkanShaders[ShaderIndex];
-		}
-		return TempArray;
-	}
-
 	VkPipeline GetPipelineLibrary(ShaderStage::EStage Stage);
 	void SetOptimizedPipeline(VkPipeline FastLinkedPipeline, VkPipeline OptimizedPipeline);
-	void DeleteVkPipeline(bool bImmediate);
 	void GetOrCreateShaderModules(TRefCountPtr<FVulkanShaderModule>(&ShaderModulesOUT)[ShaderStage::NumGraphicsStages], FVulkanShader* const* Shaders);
 	FVulkanShader::FSpirvCode GetPatchedSpirvCode(FVulkanShader* Shader);
 	void PurgeShaderModules(FVulkanShader*const* Shaders);
 
-	bool UsesBindless() const
-	{
-		return bUsesBindless;
-	}
-
 
 	bool								bHasInputAttachments = false;
-	bool								bIsRegistered = false;
-	bool								bUsesBindless = false;
 	uint8								MultiViewCount = 0;
-
-
-	uint64								ShaderKeys[ShaderStage::NumGraphicsStages];
 	TEnumAsByte<EPrimitiveType>			PrimitiveType;
 
-
-	std::atomic<VkPipeline> PipelineHandle;
 	FVulkanVertexInputStateInfo VertexInputState;
-	FVulkanLayout* Layout;
-	FVulkanDevice* Device;
 	const FGfxPipelineDesc Desc;
-	TRefCountPtr<FVulkanShader> VulkanShaders[ShaderStage::NumGraphicsStages];
-	FSpecializationContainerType SpecializationConstants[ShaderStage::NumGraphicsStages];
 	const FVulkanRenderPass* RenderPass;
 
 	FGraphEventRef InitializingEvent;
@@ -840,8 +859,6 @@ public:
 	uint32 PipelineCacheSize = UINT32_MAX;
 	uint64	PrecacheKey;// hash of elements relevant to the PSO cache
 	FVulkanPSOKey VulkanKey;
-
-	VulkanResourceFrameCounter FrameCounter;
 
 	// Handles to linked shader objects if they exist
 	TArray<VkShaderStageFlagBits, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> ShaderObjectStages;
@@ -891,14 +908,55 @@ inline VkRenderingInputAttachmentIndexInfo GetDefaultRenderingInputAttachmentInd
 }
 
 
+/**
+ * RHI facing pipeline state objects. Their lifetime is driven by the RHI deferred deletion queue,
+ * so the cache never hands out the same wrapper twice: every request gets a new wrapper around the
+ * shared, immediately ref-counted Vulkan state. Wrappers must be created while holding the lock of
+ * the cache container the state lives in.
+ */
+class FVulkanWrappedComputePipelineState : public FRHIComputePipelineState
+{
+public:
+	explicit FVulkanWrappedComputePipelineState(FVulkanComputePipelineState* InComputePipelineState);
+	~FVulkanWrappedComputePipelineState();
+
+	FVulkanComputePipelineState* GetPipelineState() const
+	{
+		return ComputePipelineState;
+	}
+
+private:
+	TRefCountPtr<FVulkanComputePipelineState> ComputePipelineState;
+};
+
+class FVulkanWrappedGraphicsPipelineState : public FRHIGraphicsPipelineState
+{
+public:
+	explicit FVulkanWrappedGraphicsPipelineState(FVulkanGraphicsPipelineState* InGraphicsPipelineState);
+	~FVulkanWrappedGraphicsPipelineState();
+
+	FVulkanGraphicsPipelineState* GetPipelineState() const
+	{
+		return GraphicsPipelineState;
+	}
+
+	FRHIGraphicsShader* GetShader(EShaderFrequency Frequency) const override
+	{
+		return GraphicsPipelineState->GetShader(Frequency);
+	}
+
+private:
+	TRefCountPtr<FVulkanGraphicsPipelineState> GraphicsPipelineState;
+};
+
 template<>
 struct TVulkanResourceTraits<class FRHIComputePipelineState>
 {
-	typedef class FVulkanComputePipelineState TConcreteType;
+	typedef class FVulkanWrappedComputePipelineState TConcreteType;
 };
 
 template<>
 struct TVulkanResourceTraits<FRHIGraphicsPipelineState>
 {
-	typedef FVulkanGraphicsPipelineState TConcreteType;
+	typedef FVulkanWrappedGraphicsPipelineState TConcreteType;
 };

@@ -207,11 +207,12 @@ FVulkanRayTracingShader* FVulkanShaderFactory::CreateRayTracingShader(TArrayView
 	return RetShader;
 }
 
-void FVulkanShaderFactory::LookupGfxShaders(const uint64 InShaderKeys[ShaderStage::NumGraphicsStages], FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]) const
+void FVulkanShaderFactory::LookupGfxShaders(TConstArrayView<uint64> InShaderKeys, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]) const
 {
+	check(InShaderKeys.Num() == ShaderStage::NumGraphicsStages);
 	for (int32 Idx = 0; Idx < ShaderStage::NumGraphicsStages; ++Idx)
 	{
-		uint64 ShaderKey = InShaderKeys[Idx];
+		const uint64 ShaderKey = InShaderKeys[Idx];
 		if (ShaderKey)
 		{
 			EShaderFrequency ShaderFrequency = ShaderStage::GetFrequencyForGfxStage((ShaderStage::EStage)Idx);
