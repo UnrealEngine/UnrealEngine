@@ -599,11 +599,6 @@ void verse::asset::InitNetAdapter()
 	}
 }
 
-UObject* verse::asset::Load()
-{
-	return Super::Load();
-}
-
 bool verse::asset::SyncLoad()
 {
 	return (Load() != nullptr);

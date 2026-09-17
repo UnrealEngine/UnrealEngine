@@ -88,6 +88,7 @@ public:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
+	UE_API virtual UObject* Load();
 	UE_API virtual TSharedPtr<FStreamableHandle> AsyncLoad(FStreamableDelegate DelegateToCall = FStreamableDelegate());
 
 	FSimpleMulticastDelegate& GetOnAssetPathNameReplicated() { return OnAssetPathNameReplicated; }
@@ -108,8 +109,6 @@ public:
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 protected:
-
-	UE_API virtual UObject* Load();
 
 	UE_API void UpdateSoftObjectPtr();
 
@@ -181,8 +180,6 @@ protected:
 
 	void OnPostWorldInitialized(UWorld* InWorld, const FWorldInitializationValues);
 	void OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld);
-
-	UE_API virtual UObject* Load() override;
 
 	// Verse API
 	UE_API bool SyncLoad();
