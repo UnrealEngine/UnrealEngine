@@ -2,16 +2,21 @@
 
 #include "PVGraftPaletteSettings.h"
 
-#include "ProceduralVegetationModule.h"
-#include "DataTypes/PVGrafterPaletteData.h"
+#include "PVCommon.h"
+#include "PVCustomVersion.h"
+
 #include "Data/PCGBasePointData.h"
+
+#include "DataTypes/PVGrafterPaletteData.h"
 #include "DataTypes/PVGrowthData.h"
+
 #include "Facades/PVMetaInfoFacade.h"
+
 #include "GeometryCollection/ManagedArrayCollection.h"
+
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVDistributionHelper.h"
-#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVGraftPaletteSettings"
 
@@ -91,20 +96,25 @@ void UPVGraftPaletteSettings::PostLoad()
 {
 	Super::PostLoad();
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
- 
-	if (GrafterInfos.Num())
+#if WITH_EDITORONLY_DATA
+	if (UserDataVersion < FPVCustomVersion::PaletteDeprecationsVersionGated)
 	{
-		GraftInfos.Empty();
-		for (int32 i = 0; i < GrafterInfos.Num(); i++)
-		{
-			GraftInfos.Emplace(false, GrafterInfos[i]);
-		}
-	}
-	
-	GrafterInfos.Empty();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (!GrafterInfos.IsEmpty())
+		{
+			GraftInfos.Empty(GrafterInfos.Num());
+			for (const FPVDistributionConditions& GrafterInfo : GrafterInfos)
+			{
+				GraftInfos.Emplace(false, GrafterInfo);
+			}
+		}
+
+		GrafterInfos.Empty();
+
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+#endif
 }
 
 bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
