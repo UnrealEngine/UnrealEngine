@@ -88,6 +88,7 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	ServiceProvider->RegisterService<IPreflightService>(PreflightService.ToSharedRef());
 	JiraService = MakeShared<FJiraService>(Parameters.JiraParameters, 512, ServiceProvider);
 	ServiceProvider->RegisterService<FJiraService>(JiraService.ToSharedRef());
+	ServiceProvider->RegisterService<IJqlQuerySource>(JiraService.ToSharedRef());
 	IntegrationService = MakeShared<FIntegrationService>(Parameters.IntegrationParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
 	UpdateService = MakeShared<FUpdateService>(Parameters.HordeParameters, Parameters.AutoUpdateParameters, ServiceProvider);

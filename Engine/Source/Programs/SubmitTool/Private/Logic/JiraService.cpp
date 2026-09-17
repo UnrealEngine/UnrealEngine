@@ -11,6 +11,8 @@
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
 #include "HttpModule.h"
+#include "PlatformHttp.h"
+#include "String/LexFromString.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Json.h"
 #include "Modules/ModuleManager.h"
@@ -24,6 +26,7 @@ FJiraService::FJiraService(const FJiraParameters& InJiraSettings, const int32 In
 	MaxResults(InMaxResults),
 	ServiceProvider(InServiceProvider)
 {
+	bLastBroadcastCredentialsState = CanQuery();
 	if(!Definition.ServerAddress.IsEmpty())
 	{
 		LoadJiraIssues();
@@ -162,7 +165,12 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 {
 	JiraRequest = nullptr;
 	bOngoingRequest = false;
-	TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
+	TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	if (!Provider)
+	{
+		return;
+	}
+	TSharedPtr<ICredentialsService> CredentialsService = Provider->GetService<ICredentialsService>();
 
 	if (!bSucceeded)
 	{
@@ -203,9 +211,12 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 						if (ArrVal->TryGetObject(IssueObject))
 						{
 							FJiraIssue Issue;
-							if(ParseJsonObject(IssueObject, Issue))
+							if(ParseIssue(*IssueObject, Definition.ServerAddress, Issue))
 							{
-								JiraIssues.Add(Issue.Key, Issue);
+								if (!JiraIssues.Contains(Issue.Key))
+								{
+									JiraIssues.Add(Issue.Key, Issue);
+								}
 							}
 							else
 							{
@@ -222,6 +233,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 					}
 
 					SaveJiraIssues();
+					BroadcastCredentialsStateIfChanged();
 				}
 			}
 		}
@@ -230,7 +242,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 			if (HttpResponse->GetResponseCode() == EHttpResponseCodes::Denied && !Definition.OAuthClientId.IsEmpty() && bAllowTokenRefresh)
 			{
 				UE_LOGF(LogSubmitToolDebug, Log, "Jira access token expired (401), attempting token refresh.");
-				RefreshOAuthToken([this, bFailSilently](bool bRefreshSucceeded)
+				RequestTokenRefresh([this, bFailSilently](bool bRefreshSucceeded)
 				{
 					if (bRefreshSucceeded)
 					{
@@ -239,7 +251,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 					else
 					{
 						UE_LOGF(LogSubmitTool, Error, "Jira token refresh failed, re-authentication required.");
-						ServiceProvider.Pin()->GetService<ICredentialsService>()->InvalidateCredentials();
+						InvalidateCredentials();
 						OnJiraIssuesRetrievedCallback.ExecuteIfBound(false);
 					}
 				});
@@ -262,15 +274,16 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 				UE_LOGF(LogSubmitTool, Error, "Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once.", HttpResponse->GetResponseCode());
 			}
 			CredentialsService->InvalidateCredentials();
+			bLastBroadcastCredentialsState = false; // not broadcast (server error), but the next successful reconnect must be
 		}
 	}
 
 	OnJiraIssuesRetrievedCallback.ExecuteIfBound(HttpResponse.IsValid() && EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()));
 }
 
-bool FJiraService::ParseJsonObject(const TSharedPtr<FJsonObject>* InJsonObject, FJiraIssue& OutJiraIssue) const
+bool FJiraService::ParseIssue(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InServerAddress, FJiraIssue& OutJiraIssue)
 {
-	if(InJsonObject->IsValid())
+	if(InJsonObject.IsValid())
 	{
 		FString Key{ "" };
 		FString Summary{ "" };
@@ -280,10 +293,10 @@ bool FJiraService::ParseJsonObject(const TSharedPtr<FJsonObject>* InJsonObject, 
 		FString StatusCategoryKey{ "" };
 		FString IssueTypeName{ "" };
 
-		InJsonObject->Get()->TryGetStringField(TEXT("key"), Key);
+		InJsonObject->TryGetStringField(TEXT("key"), Key);
 
 		const TSharedPtr<FJsonObject>* FieldsObject;
-		if(InJsonObject->Get()->TryGetObjectField(TEXT("fields"), FieldsObject))
+		if(InJsonObject->TryGetObjectField(TEXT("fields"), FieldsObject))
 		{
 			if(FieldsObject->IsValid())
 			{
@@ -328,9 +341,9 @@ bool FJiraService::ParseJsonObject(const TSharedPtr<FJsonObject>* InJsonObject, 
 			}
 		}
 
-		if(!Key.IsEmpty() && !this->JiraIssues.Contains(Key))
+		if(!Key.IsEmpty())
 		{
-			FString Link = Definition.ServerAddress + TEXT("/browse/") + Key;
+			const FString Link = TEXT("https://") + InServerAddress + TEXT("/browse/") + Key;
 			OutJiraIssue = FJiraIssue(Key, Summary, Link, Description, PriorityName, StatusName, StatusCategoryKey, IssueTypeName);
 			return true;
 		}
@@ -496,15 +509,27 @@ void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
 	HttpRequest->ProcessRequest();
 }
 
-void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
+void FJiraService::RequestTokenRefresh(TFunction<void(bool)> InCallback)
 {
-	TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
+	RefreshWaiters.Add(MoveTemp(InCallback));
+	if (bRefreshInProgress)
+	{
+		return;
+	}
+	bRefreshInProgress = true;
+	TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	if (!Provider)
+	{
+		CompleteTokenRefresh(false);
+		return;
+	}
+	TSharedPtr<ICredentialsService> CredentialsService = Provider->GetService<ICredentialsService>();
 	const TUniquePtr<FJiraToken>& Token = CredentialsService->GetJiraToken();
 
 	if (!Token.IsValid() || Token->Refresh_Token.IsEmpty())
 	{
 		UE_LOGF(LogSubmitTool, Warning, "No Jira refresh token available, re-authentication required.");
-		InCallback(false);
+		CompleteTokenRefresh(false);
 		return;
 	}
 
@@ -526,8 +551,16 @@ void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
 	FJsonSerializer::Serialize(RequestJson.ToSharedRef(), JsonWriter);
 	HttpRequest->SetContentAsString(BodyString);
 
-	HttpRequest->OnProcessRequestComplete().BindLambda([this, InCallback](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+	// The refresh request is not tracked by a member, so guard against the service being destroyed before it completes.
+	HttpRequest->OnProcessRequestComplete().BindLambda([WeakThis = AsWeak()](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
 	{
+		TSharedPtr<FJiraService> This = WeakThis.Pin();
+		TSharedPtr<FSubmitToolServiceProvider> Provider = This ? This->ServiceProvider.Pin() : nullptr;
+		if (!Provider)
+		{
+			return;
+		}
+
 		bool bSuccess = false;
 		if (!bSucceeded)
 		{
@@ -542,7 +575,7 @@ void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
 					FJiraToken NewToken;
 					if (FJsonObjectConverter::JsonObjectStringToUStruct<FJiraToken>(*HttpResponse->GetContentAsString(), &NewToken))
 					{
-						ServiceProvider.Pin()->GetService<ICredentialsService>()->SetJiraToken(MoveTemp(NewToken));
+						Provider->GetService<ICredentialsService>()->SetJiraToken(MoveTemp(NewToken));
 						UE_LOGF(LogSubmitTool, Log, "Jira access token refreshed successfully.");
 						bSuccess = true;
 					}
@@ -560,7 +593,7 @@ void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
 			}
 		}
 
-		InCallback(bSuccess);
+		This->CompleteTokenRefresh(bSuccess);
 	});
 
 	HttpRequest->ProcessRequest();
@@ -842,5 +875,237 @@ void FJiraService::CreateServiceDeskRequest_HttpRequestComplete(FHttpRequestPtr 
 	else
 	{
 		OnComplete.ExecuteIfBound(false);
+	}
+}
+
+void FJqlQueryOperation::Cancel()
+{
+	if (bCancelled)
+	{
+		return;
+	}
+	bCancelled = true;
+	OnComplete = nullptr;
+	if (FHttpRequestPtr Request = MoveTemp(CurrentRequest))
+	{
+		Request->CancelRequest();
+	}
+}
+
+void FJqlQueryOperation::Complete(const FJqlQueryResponse& InResponse)
+{
+	CurrentRequest.Reset();
+	if (TFunction<void(const FJqlQueryResponse&)> Callback = MoveTemp(OnComplete))
+	{
+		Callback(InResponse);
+	}
+}
+
+bool FJiraService::CanQuery() const
+{
+	TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	TSharedPtr<ICredentialsService> Credentials = Provider ? Provider->GetService<ICredentialsService>() : nullptr;
+	return !Definition.bDisableJira && Credentials && Credentials->HasJiraCredentials()
+		&& (Definition.OAuthClientId.IsEmpty() || Credentials->GetJiraToken().IsValid());
+}
+
+FString FJiraService::BuildSearchUrl(const FJiraParameters& InParameters, const FString& InJql, int32 InMaxResults, const TArray<FString>& InFields)
+{
+	FString BaseUrl = InParameters.OAuthClientId.IsEmpty()
+		? FString::Format(TEXT("https://{0}/rest/api/2/search"), { InParameters.ServerAddress })
+		: FString::Format(TEXT("https://api.atlassian.com/ex/jira/{0}/rest/api/2/search/jql"), { InParameters.CloudID });
+	return FString::Format(TEXT("{0}?maxResults={1}&jql={2}&fields={3}"), { BaseUrl, InMaxResults, FPlatformHttp::UrlEncode(InJql), FString::Join(InFields, TEXT(",")) });
+}
+
+TSharedPtr<FJqlQueryOperation> FJiraService::QueryJql(const FString& InJql, int32 InMaxResults, const TArray<FString>& InFields, TFunction<void(const FJqlQueryResponse&)> InOnComplete)
+{
+	TSharedRef<FJqlQueryOperation> Op = MakeShared<FJqlQueryOperation>();
+	Op->OnComplete = MoveTemp(InOnComplete);
+	if (FDateTime::UtcNow() < JqlCooldownUntil)
+	{
+		Op->Complete(FJqlQueryResponse::MakeError(TEXT("rate limited")));
+	}
+	else
+	{
+		SendJqlRequest(Op, InJql, InMaxResults, InFields, true);
+	}
+	return Op;
+}
+
+void FJiraService::SendJqlRequest(const TSharedRef<FJqlQueryOperation>& InOp, const FString& InJql, int32 InMaxResults, const TArray<FString>& InFields, bool bInAllowTokenRefresh)
+{
+	if (InOp->IsCancelled())
+	{
+		return;
+	}
+	if (!CanQuery())
+	{
+		InOp->Complete({ EJqlQueryResult::NoCredentials });
+		return;
+	}
+	TSharedPtr<ICredentialsService> Credentials = ServiceProvider.Pin()->GetService<ICredentialsService>();
+
+	FHttpRequestRef Request = FHttpModule::Get().CreateRequest();
+	InOp->CurrentRequest = Request;
+	// Ask for one extra issue so a full page can be told apart from exactly InMaxResults issues on servers that omit isLast.
+	Request->SetURL(BuildSearchUrl(Definition, InJql, InMaxResults + 1, InFields));
+	Request->SetVerb(TEXT("GET"));
+	Request->SetHeader(TEXT("Authorization"), Definition.OAuthClientId.IsEmpty()
+		? TEXT("Basic ") + Credentials->GetEncodedLoginString()
+		: TEXT("Bearer ") + Credentials->GetJiraToken()->Access_Token);
+
+	// The service may be destroyed before the response arrives; the operation outlives both and is the only thing that calls back.
+	Request->OnProcessRequestComplete().BindLambda([WeakThis = AsWeak(), Op = InOp, InJql, InMaxResults, InFields, bInAllowTokenRefresh](FHttpRequestPtr, FHttpResponsePtr HttpResponse, bool bSucceeded)
+	{
+		TSharedPtr<FJiraService> This = WeakThis.Pin();
+		if (Op->IsCancelled())
+		{
+			return;
+		}
+		if (!This)
+		{
+			Op->Complete({ EJqlQueryResult::Cancelled });
+			return;
+		}
+		Op->CurrentRequest.Reset();
+		if (!bSucceeded || !HttpResponse)
+		{
+			Op->Complete(FJqlQueryResponse::MakeError(TEXT("network error")));
+			return;
+		}
+
+		const int32 Code = HttpResponse->GetResponseCode();
+		if (Code == EHttpResponseCodes::Denied && !This->Definition.OAuthClientId.IsEmpty() && bInAllowTokenRefresh)
+		{
+			This->RequestTokenRefresh([WeakThis, Op, InJql, InMaxResults, InFields](bool bRefreshed)
+			{
+				TSharedPtr<FJiraService> This = WeakThis.Pin();
+				if (Op->IsCancelled())
+				{
+					return;
+				}
+				if (!This)
+				{
+					Op->Complete({ EJqlQueryResult::Cancelled });
+				}
+				else if (bRefreshed)
+				{
+					This->SendJqlRequest(Op, InJql, InMaxResults, InFields, false);
+				}
+				else
+				{
+					Op->Complete(FJqlQueryResponse::MakeError(TEXT("authentication failed")));
+					This->InvalidateCredentials();
+				}
+			});
+			return;
+		}
+		if (Code == EHttpResponseCodes::TooManyRequests)
+		{
+			int32 RetryAfter = 60;
+			int32 HeaderSeconds = 0;
+			if (LexTryParseString(HeaderSeconds, *HttpResponse->GetHeader(TEXT("Retry-After"))))
+			{
+				RetryAfter = FMath::Clamp(HeaderSeconds, 10, 600);
+			}
+			This->JqlCooldownUntil = FDateTime::UtcNow() + FTimespan::FromSeconds(RetryAfter);
+			UE_LOGF(LogSubmitTool, Warning, "Jira JQL request rate limited (429); retry in %d seconds.", RetryAfter);
+			Op->Complete(FJqlQueryResponse::MakeError(TEXT("rate limited")));
+			return;
+		}
+		if (!EHttpResponseCodes::IsOk(Code))
+		{
+			UE_LOGF(LogSubmitToolDebug, Log, "Jira JQL request failed with code %d: %ls", Code, *HttpResponse->GetContentAsString());
+			Op->Complete(FJqlQueryResponse::MakeError(DescribeHttpError(Code, HttpResponse->GetContentAsString())));
+			return;
+		}
+
+		FJqlQueryResponse Response;
+		ClassifySearchResponse(HttpResponse->GetContentAsString(), InMaxResults, This->Definition.ServerAddress, Response);
+		Op->Complete(Response);
+	});
+	Request->ProcessRequest();
+}
+
+FString FJiraService::DescribeHttpError(int32 InCode, const FString& InBody)
+{
+	FString Description = FString::Printf(TEXT("HTTP %d"), InCode);
+	TSharedPtr<FJsonObject> Root;
+	const TArray<TSharedPtr<FJsonValue>>* Messages = nullptr;
+	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(InBody), Root) && Root && Root->TryGetArrayField(TEXT("errorMessages"), Messages) && !Messages->IsEmpty())
+	{
+		FString Message;
+		if ((*Messages)[0].IsValid() && (*Messages)[0]->TryGetString(Message) && !Message.IsEmpty())
+		{
+			Description += TEXT(": ") + Message.Left(200);
+		}
+	}
+	return Description;
+}
+
+bool FJiraService::ClassifySearchResponse(const FString& InBody, int32 InMaxResults, const FString& InServerAddress, FJqlQueryResponse& OutResponse)
+{
+	OutResponse = FJqlQueryResponse::MakeError(TEXT("bad response"));
+	TSharedPtr<FJsonObject> Root;
+	const TArray<TSharedPtr<FJsonValue>>* Issues = nullptr;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(InBody), Root) || !Root || !Root->TryGetArrayField(TEXT("issues"), Issues))
+	{
+		return false;
+	}
+
+	TArray<FJiraIssue> ParsedIssues;
+	for (const TSharedPtr<FJsonValue>& Value : *Issues)
+	{
+		const TSharedPtr<FJsonObject>* Object;
+		FJiraIssue Issue;
+		if (!Value || !Value->TryGetObject(Object) || !ParseIssue(*Object, InServerAddress, Issue))
+		{
+			return false;
+		}
+		ParsedIssues.Add(MoveTemp(Issue));
+	}
+
+	// The enhanced search endpoint reports isLast; the legacy endpoint does not, so fall back to the page size.
+	bool bIsLast = ParsedIssues.Num() <= InMaxResults;
+	if (Root->HasField(TEXT("isLast")) && (!Root->HasTypedField<EJson::Boolean>(TEXT("isLast")) || !Root->TryGetBoolField(TEXT("isLast"), bIsLast)))
+	{
+		return false;
+	}
+	ParsedIssues.SetNum(FMath::Min(ParsedIssues.Num(), InMaxResults));
+
+	OutResponse.Result = EJqlQueryResult::Success;
+	OutResponse.Error.Empty();
+	OutResponse.Issues = MoveTemp(ParsedIssues);
+	OutResponse.bTruncated = !bIsLast;
+	return true;
+}
+
+void FJiraService::CompleteTokenRefresh(bool bInSuccess)
+{
+	bRefreshInProgress = false;
+	TArray<TFunction<void(bool)>> Waiters = MoveTemp(RefreshWaiters);
+	RefreshWaiters.Reset();
+	for (TFunction<void(bool)>& Waiter : Waiters)
+	{
+		Waiter(bInSuccess);
+	}
+}
+
+void FJiraService::InvalidateCredentials()
+{
+	if (TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin())
+	{
+		Provider->GetService<ICredentialsService>()->InvalidateCredentials();
+		BroadcastCredentialsStateIfChanged();
+	}
+}
+
+void FJiraService::BroadcastCredentialsStateIfChanged()
+{
+	const bool bAvailable = CanQuery();
+	if (bAvailable != bLastBroadcastCredentialsState)
+	{
+		bLastBroadcastCredentialsState = bAvailable;
+		JiraCredentialsStateChanged.Broadcast(bAvailable);
 	}
 }

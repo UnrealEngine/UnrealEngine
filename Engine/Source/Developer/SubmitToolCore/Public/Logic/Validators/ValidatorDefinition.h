@@ -15,7 +15,9 @@ enum class ETaskArea : uint8
 	Changelist =	1 << 0,
 	LocalFiles =	1 << 1,
 	ShelvedFiles =	1 << 2,
-
+	/// Not tied to any CL data: never invalidated by description, file or shelf changes, so it runs once per session
+	/// (at CL load or on Validate while not yet passed) unless the user forces it. Use for account-level checks.
+	Session =		1 << 3,
 
 	ShelveAndLocalFiles = LocalFiles | ShelvedFiles,
 	Everything =	UINT8_MAX
@@ -275,7 +277,7 @@ struct FValidatorDefinition
 	FString ToolTip;
 
 	///
-	///	Area this validator works on, if an area is updated, the validator state will be automatically resetted { Everything, LocalFiles, ShelvedFiles, LocalAndShelvedFiles, Changelist } 
+	///	Area this validator works on, if an area is updated, the validator state will be automatically resetted { Everything, LocalFiles, ShelvedFiles, LocalAndShelvedFiles, Changelist, Session } 
 	/// 
 	UPROPERTY()
 	ETaskArea TaskArea = ETaskArea::Everything;
@@ -564,6 +566,35 @@ struct FPreflightValidatorDefinition : public FValidatorDefinition
 	///
 	UPROPERTY()
 	FString ShelfFingerprintReportName = TEXT("preflight-shelf-fingerprint");
+};
+
+
+USTRUCT()
+struct FJiraQueryValidatorDefinition : public FValidatorDefinition
+{
+	GENERATED_BODY()
+
+	/// JQL executed as the current Jira user. The validator fails (warns) when the query returns at least one issue.
+	/// Skipped when Jira is not connected, when the query fails, or when SubmitTool runs headless (-validate).
+	/// Pair with TaskArea=Session so the query runs once per session rather than on every CL change.
+	UPROPERTY()
+	FString Jql;
+
+	/// Maximum issues returned on the first page; results are marked truncated when more exist.
+	UPROPERTY()
+	int32 MaxResults = 50;
+
+	/// Message for each issue, supporting $(IssueKey), $(IssueSummary), $(IssueStatus) and $(IssueUrl).
+	UPROPERTY()
+	FString IssueMessage = TEXT("$(IssueKey) - $(IssueSummary) ($(IssueStatus)) $(IssueUrl)");
+
+	/// Message when issues are found; $(IssueCountText) is "N" or "more than N" for truncated results.
+	UPROPERTY()
+	FString IssuesFoundMessage = TEXT("$(IssueCountText) matching Jira issue(s) found.");
+
+	/// Message when the query succeeds without matching issues.
+	UPROPERTY()
+	FString NoIssuesMessage = TEXT("No matching Jira issues.");
 };
 
 
