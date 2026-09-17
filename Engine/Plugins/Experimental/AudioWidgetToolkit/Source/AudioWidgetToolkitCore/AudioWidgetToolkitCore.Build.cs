@@ -14,6 +14,7 @@ public class AudioWidgetToolkitCore : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"SignalProcessing",
 				"Slate",
 				"SlateCore",
 			}
@@ -23,8 +24,8 @@ public class AudioWidgetToolkitCore : ModuleRules
 		(
 			new string[]
 			{
+				"AppFramework",
 				"InputCore",
-				"SignalProcessing",
 			}
 		);
 
