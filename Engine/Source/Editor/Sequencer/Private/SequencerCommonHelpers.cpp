@@ -859,6 +859,12 @@ void SequencerHelpers::BuildObjectBindingMenu(const TWeakPtr<FSequencer>& InWeak
 
 	MenuBuilder.BeginSection(TEXT("ObjectBindingActions"));
 	MenuBuilder.EndSection();
+
+	// Pop so this binding's extender does not fire again for later bindings built on the same menu builder
+	if (Extender.IsValid())
+	{
+		MenuBuilder.PopExtender();
+	}
 }
 
 TArray<TWeakObjectPtr<>> SequencerHelpers::GetSectionObjectsFromTrackAreaModels(const UE::Sequencer::FViewModelVariantIterator& InTrackAreaModels)

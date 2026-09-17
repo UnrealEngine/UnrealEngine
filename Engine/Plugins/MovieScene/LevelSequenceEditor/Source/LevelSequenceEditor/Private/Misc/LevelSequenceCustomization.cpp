@@ -336,10 +336,7 @@ void FLevelSequenceCustomization::ExtendObjectBindingContextMenu(FMenuBuilder& M
 			}
 		}
 
-		MenuBuilder.AddSubMenu(
-			LOCTEXT("BindingProperties", "Binding Properties"),
-			LOCTEXT("BindingPropertiesTooltip", "Modify the actor and object bindings for this track"),
-			FNewMenuDelegate::CreateRaw(this, &FLevelSequenceCustomization::AddBindingPropertiesSubMenu));
+		AddBindingPropertiesSubMenus(MenuBuilder, Sequencer, MovieScene, ObjectBindingID);
 
 		// Regular possessable
 		if (!bCustomBinding)
@@ -507,16 +504,55 @@ void FLevelSequenceCustomization::AddAssignActorSubMenu(FMenuBuilder& MenuBuilde
 	MenuBuilder.AddWidget(ActorPickerWidget, FText::GetEmpty(), true);
 }
 
-void FLevelSequenceCustomization::AddBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder)
+void FLevelSequenceCustomization::AddBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder, const FGuid InObjectBindingID)
 {
 	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
 		if (ULevelSequenceEditorSubsystem* SubSystem = GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>())
 		{
-			TSharedRef<SWidget> DetailsView = SubSystem->BuildBindingPropertiesDetailsWidget(Sequencer.ToSharedRef());
+			TSharedRef<SWidget> DetailsView = SubSystem->BuildBindingPropertiesDetailsWidget(Sequencer.ToSharedRef(), InObjectBindingID);
 			MenuBuilder.AddMenuSeparator();
 			MenuBuilder.AddWidget(DetailsView, FText::GetEmpty(), true);
 		}
+	}
+}
+
+void FLevelSequenceCustomization::AddBindingPropertiesSubMenus(FMenuBuilder& MenuBuilder
+	, const TSharedPtr<ISequencer>& InSequencer, UMovieScene* const InMovieScene, const FGuid InClickedBindingID)
+{
+	TArray<FGuid> SelectedBindingIDs;
+	TArray<FGuid> PossessableBindingIDs;
+
+	InSequencer->GetSelectedObjects(SelectedBindingIDs);
+	if (!SelectedBindingIDs.Contains(InClickedBindingID))
+	{
+		SelectedBindingIDs.Insert(InClickedBindingID, 0);
+	}
+
+	for (const FGuid& SelectedBindingID : SelectedBindingIDs)
+	{
+		if (InMovieScene->FindPossessable(SelectedBindingID))
+		{
+			PossessableBindingIDs.AddUnique(SelectedBindingID);
+		}
+	}
+
+	if (PossessableBindingIDs.IsEmpty())
+	{
+		return;
+	}
+
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("BindingProperties", "Binding Properties"),
+		LOCTEXT("BindingPropertiesTooltip", "Modify the actor and object bindings for this track"),
+		FNewMenuDelegate::CreateRaw(this, &FLevelSequenceCustomization::FillBindingPropertiesSubMenu, PossessableBindingIDs));
+}
+
+void FLevelSequenceCustomization::FillBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid> InObjectBindingIDs)
+{
+	for (const FGuid& ObjectBindingID : InObjectBindingIDs)
+	{
+		AddBindingPropertiesSubMenu(MenuBuilder, ObjectBindingID);
 	}
 }
 
@@ -721,7 +757,7 @@ void FLevelSequenceCustomization::ExtendObjectBindingSidebarMenu(FMenuBuilder& M
 
 	if (FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ObjectBindingID))
 	{
-		AddBindingPropertiesSubMenu(MenuBuilder);
+		AddBindingPropertiesSubMenu(MenuBuilder, ObjectBindingID);
 	}
 }
 

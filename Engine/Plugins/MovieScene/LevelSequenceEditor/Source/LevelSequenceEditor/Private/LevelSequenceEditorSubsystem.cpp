@@ -278,7 +278,11 @@ TSharedRef<IDetailCustomization> FMovieSceneBindingPropertyInfoListCustomization
 
 void FMovieSceneBindingPropertyInfoListCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	IDetailCategoryBuilder& SectionCategory = DetailBuilder.EditCategory("Binding Properties", FText(), ECategoryPriority::Important);
+	const FText ObjectDisplayName = MovieScene ? MovieScene->GetObjectDisplayName(BindingGuid) : FText();
+	const FText CategoryDisplayName = ObjectDisplayName.IsEmpty()
+		? LOCTEXT("BindingProperties", "Binding Properties")
+		: FText::Format(LOCTEXT("BindingPropertiesSectionName", "Binding Properties: {0}"), ObjectDisplayName);
+	IDetailCategoryBuilder& SectionCategory = DetailBuilder.EditCategory(TEXT("Binding Properties"), CategoryDisplayName, ECategoryPriority::Important);
 
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailBuilder.GetObjectsBeingCustomized(Objects);
@@ -724,24 +728,14 @@ void ULevelSequenceEditorSubsystem::OnSequencerCreated(TSharedRef<ISequencer> In
 	InSequencer->OnCloseEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::OnSequencerClosed);
 
 	CreatePlaybackDelegates(InSequencer);
-
-	// Create a new binding list that will be used with the sequencer that was just added
-	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(InSequencer);
-	if (!BindingPropertyInfoList)
-	{
-		UMovieSceneBindingPropertyInfoList* NewBindingPropertyInfoList = NewObject<UMovieSceneBindingPropertyInfoList>(this);
-		NewBindingPropertyInfoList->Sequencer = InSequencer;
-		BindingPropertyInfoLists.Add(NewBindingPropertyInfoList);
-	}
 }
 
 void ULevelSequenceEditorSubsystem::OnSequencerClosed(TSharedRef<ISequencer> InSequencer)
 {
-	const uint32 IndexToRemove = BindingPropertyInfoLists.IndexOfByPredicate([InSequencer](const TObjectPtr<UMovieSceneBindingPropertyInfoList>& List) { return List->Sequencer == InSequencer; });
-	if (IndexToRemove != INDEX_NONE)
-	{
-		BindingPropertyInfoLists.RemoveAt(IndexToRemove);
-	}
+	BindingPropertyInfoLists.RemoveAll([InSequencer](const TObjectPtr<UMovieSceneBindingPropertyInfoList>& InList)
+		{
+			return InList->Sequencer == InSequencer;
+		});
 
 	if (FSequencerPlaybackDelegateHandles* Handles = SequencerPlaybackDelegateHandles.Find(InSequencer))
 	{
@@ -2152,12 +2146,22 @@ void ULevelSequenceEditorSubsystem::RemoveInvalidBindings(const FMovieSceneBindi
 
 void ULevelSequenceEditorSubsystem::AddBindingPropertiesMenu(FMenuBuilder& MenuBuilder)
 {
-	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!Sequencer.IsValid())
 	{
-		TSharedRef<SWidget> DetailsView = BuildBindingPropertiesDetailsWidget(Sequencer.ToSharedRef());
-		MenuBuilder.AddMenuSeparator();
-		MenuBuilder.AddWidget(DetailsView, FText::GetEmpty(), true);
+		return;
 	}
+
+	TArray<FGuid> ObjectBindings;
+	Sequencer->GetSelectedObjects(ObjectBindings);
+	if (ObjectBindings.IsEmpty())
+	{
+		return;
+	}
+
+	TSharedRef<SWidget> DetailsView = BuildBindingPropertiesDetailsWidget(Sequencer.ToSharedRef(), ObjectBindings[0]);
+	MenuBuilder.AddMenuSeparator();
+	MenuBuilder.AddWidget(DetailsView, FText::GetEmpty(), true);
 }
 
 void ULevelSequenceEditorSubsystem::AddBindingPropertiesSidebar(FMenuBuilder& MenuBuilder)
@@ -2237,11 +2241,9 @@ void ULevelSequenceEditorSubsystem::FBindingPropertiesNotifyHook::NotifyPostChan
 	GEditor->EndTransaction();
 }
 
-TSharedRef<SWidget> ULevelSequenceEditorSubsystem::BuildBindingPropertiesDetailsWidget(TSharedRef<ISequencer> Sequencer)
+TSharedRef<SWidget> ULevelSequenceEditorSubsystem::BuildBindingPropertiesDetailsWidget(TSharedRef<ISequencer> Sequencer, FGuid ObjectBindingID)
 {
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-	if (ObjectBindings.IsEmpty())
+	if (!ObjectBindingID.IsValid())
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -2281,10 +2283,10 @@ TSharedRef<SWidget> ULevelSequenceEditorSubsystem::BuildBindingPropertiesDetails
 
 	TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 
-	AddBindingDetailCustomizations(DetailsView, Sequencer, ObjectBindings[0]);
+	AddBindingDetailCustomizations(DetailsView, Sequencer, ObjectBindingID);
 
-	RefreshBindingDetails(Sequencer, &DetailsView.Get(), ObjectBindings[0]);
-	DetailsView->OnFinishedChangingProperties().AddUObject(this, &ULevelSequenceEditorSubsystem::OnFinishedChangingLocators, Sequencer.ToWeakPtr(), DetailsView, ObjectBindings[0]);
+	RefreshBindingDetails(Sequencer, &DetailsView.Get(), ObjectBindingID);
+	DetailsView->OnFinishedChangingProperties().AddUObject(this, &ULevelSequenceEditorSubsystem::OnFinishedChangingLocators, Sequencer.ToWeakPtr(), DetailsView, ObjectBindingID);
 
 	return DetailsView;
 }
@@ -2299,7 +2301,7 @@ void ULevelSequenceEditorSubsystem::OnFinishedChangingLocators(const FPropertyCh
 		return;
 	}
 
-	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(Sequencer.ToSharedRef());
+	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(Sequencer.ToSharedRef(), ObjectBindingID);
 	if (!BindingPropertyInfoList)
 	{
 		return;
@@ -2680,9 +2682,12 @@ void ULevelSequenceEditorSubsystem::RebindComponent(const TArray<FMovieSceneBind
 	}
 }
 
-UMovieSceneBindingPropertyInfoList* ULevelSequenceEditorSubsystem::GetBindingPropertyInfoList(TSharedRef<ISequencer> Sequencer)
+UMovieSceneBindingPropertyInfoList* ULevelSequenceEditorSubsystem::GetBindingPropertyInfoList(TSharedRef<ISequencer> Sequencer, FGuid ObjectBindingID)
 {
-	TObjectPtr<UMovieSceneBindingPropertyInfoList>* BindingPropertyInfoListPtr = BindingPropertyInfoLists.FindByPredicate([Sequencer](const TObjectPtr<UMovieSceneBindingPropertyInfoList>& List) { return List->Sequencer == Sequencer; });
+	TObjectPtr<UMovieSceneBindingPropertyInfoList>* BindingPropertyInfoListPtr = BindingPropertyInfoLists.FindByPredicate([Sequencer, ObjectBindingID](const TObjectPtr<UMovieSceneBindingPropertyInfoList>& List)
+		{
+			return List->Sequencer == Sequencer && List->BindingGuid == ObjectBindingID;
+		});
 	if (BindingPropertyInfoListPtr)
 	{
 		return *BindingPropertyInfoListPtr;
@@ -2718,10 +2723,13 @@ void ULevelSequenceEditorSubsystem::RefreshBindingDetails(TSharedRef<ISequencer>
 		return;
 	}
 
-	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(Sequencer);
+	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(Sequencer, ObjectBindingID);
 	if (!BindingPropertyInfoList)
 	{
-		return;
+		BindingPropertyInfoList = NewObject<UMovieSceneBindingPropertyInfoList>(this);
+		BindingPropertyInfoList->Sequencer = Sequencer;
+		BindingPropertyInfoList->BindingGuid = ObjectBindingID;
+		BindingPropertyInfoLists.Add(BindingPropertyInfoList);
 	}
 
 	BindingPropertyInfoList->Bindings.Empty();
