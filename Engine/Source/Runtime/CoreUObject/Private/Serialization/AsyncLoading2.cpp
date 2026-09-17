@@ -780,6 +780,11 @@ struct FLoadedObjectRenamed
 {
 	int32 ObjectIndex;
 	UObject* Object;
+	/**
+	 * Captured by the thread performing the rename. Only that thread is ordered against the write in
+	 * UObjectBase::LowLevelRename, so the ALT must not read the name off Object when it flushes this entry.
+	 */
+	FName ObjectName;
 };
 
 struct FPackageRequest
@@ -2338,7 +2343,7 @@ public:
 		);
 	}
 
-	bool RemoveDeferredPublicExport(int32 ObjectIndex, UObject* Object)
+	bool RemoveDeferredPublicExport(int32 ObjectIndex, UObject* Object, FName ObjectName)
 	{
 		check(ObjectIndex >= 0);
 
@@ -2362,7 +2367,7 @@ public:
 					FPackageId PackageId = PublicExportKey.GetPackageId();
 					UE_ASYNC_PACKAGEID_DEBUG(PackageId);
 					FWriteLockedPackageRef PackageRef = FindPackageRefForWrite(PackageId);
-					PackageRef->RemovePublicExport(PublicExportKey.GetExportHash(), Object->GetFName());
+					PackageRef->RemovePublicExport(PublicExportKey.GetExportHash(), ObjectName);
 
 					// Allow this object to now be collectable
 					ObjectIndexToPublicExport.Remove(ObjectIndex);
@@ -12217,10 +12222,11 @@ void FAsyncLoadingThread2::NotifyRegistrationComplete()
 #if WITH_EDITOR
 void FAsyncLoadingThread2::OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName)
 {
-	UE_AUTORTFM_ONCOMMIT(this, Obj)
+	const FName ObjectName = Obj->GetFName();
+	UE_AUTORTFM_ONCOMMIT(this, Obj, ObjectName)
 	{
 		const int32 Index = GUObjectArray.ObjectToIndex(Obj);
-		DeferredLoadedObjectRenameQueue.Enqueue(Index, Obj);
+		DeferredLoadedObjectRenameQueue.Enqueue(Index, Obj, ObjectName);
 	};
 }
 #endif
@@ -12241,7 +12247,7 @@ void FAsyncLoadingThread2::FlushDeferredLoadedObjectRenameQueue()
 		// are in this call with an object that was renamed to be "back" in the export table we must have already marked the package 
 		// as not fully loaded. Thus, any load of the package will now either reload the removed export from disk or find the newly renamed 
 		// object instance in memory (if it is indeed an object being renamed back into the export table) and use that.
-		GlobalImportStore.RemoveDeferredPublicExport(RenamedObject.ObjectIndex, RenamedObject.Object);
+		GlobalImportStore.RemoveDeferredPublicExport(RenamedObject.ObjectIndex, RenamedObject.Object, RenamedObject.ObjectName);
 	}
 #endif
 }
