@@ -92,6 +92,10 @@ void FMainFrameHandler::ShowMainFrameWindow(TSharedRef<SWindow> Window, const bo
 
 void FMainFrameHandler::ShutDownEditor()
 {
+	// The editor is about to exit. Teardown closes the asset editors and panels, which can arm a deferred layout save that fires
+	// after the dock areas are dead. It would write an empty tab tree over the healthy layout written before calling this function.
+	FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(false);
+
 	FEditorDelegates::OnShutdownPostPackagesSaved.Broadcast();
 
 	// By this point we've opted to discard anything we didn't want to save, so disable the auto-save restore.
