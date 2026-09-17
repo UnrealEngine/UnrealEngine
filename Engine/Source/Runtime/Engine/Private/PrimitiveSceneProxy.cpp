@@ -974,6 +974,11 @@ void FPrimitiveSceneProxy::ApplyLateUpdateTransform(FRHICommandListBase& RHICmdL
 {
 	const FMatrix AdjustedLocalToWorld = LocalToWorld * LateUpdateTransform;
 	SetTransform(RHICmdList, AdjustedLocalToWorld, Bounds, LocalBounds, ActorPosition);
+
+	if (PrimitiveSceneInfo)
+	{
+		Scene->RequestGPUSceneUpdate(*PrimitiveSceneInfo, EPrimitiveDirtyState::ChangedTransform);
+	}
 }
 
 bool FPrimitiveSceneProxy::UseSingleSampleShadowFromStationaryLights() const 
