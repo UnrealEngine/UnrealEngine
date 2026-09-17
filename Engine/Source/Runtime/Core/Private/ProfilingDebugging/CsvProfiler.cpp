@@ -2656,7 +2656,6 @@ public:
 
 	FCsvProfilerThreadData(TOptional<ECsvTimeline::Type> InCsvTimeline = NullOpt)
 		: ThreadId(FPlatformTLS::GetCurrentThreadId())
-		, ThreadName(FThreadManager::GetThreadName(ThreadId))
 		, bIsTaskWorkerThread(LowLevelTasks::FScheduler::Get().IsWorkerThread())
 		, CsvTimeline(InCsvTimeline)
 		, DataProcessor(nullptr)
@@ -2820,6 +2819,11 @@ public:
 			((uint64)Events.GetAllocatedSize());
 	}
 
+	const FString& GetThreadName() const
+	{
+		return FThreadManager::GetThreadName(ThreadId);
+	}
+
 	CSV_PROFILER_INLINE const FCsvWaitStatName& GetWaitStatName() const
 	{
 		return WaitStatNameStack.Num() == 0 ? GDefaultWaitStatName : WaitStatNameStack.Last();
@@ -2844,7 +2848,6 @@ public:
 	TSingleProducerSingleConsumerList<FCsvEvent, 32> Events;
 
 	const uint32 ThreadId;
-	const FString ThreadName;
 	const bool bIsTaskWorkerThread;
 	TOptional<ECsvTimeline::Type> CsvTimeline;
 
@@ -2968,7 +2971,7 @@ public:
 		, LastProcessedTimestamp(0)
 		, RenderThreadId(InRenderThreadId)
 		, RHIThreadId(InRHIThreadId)
-		, StatProcessor(new FCsvThreadGroupStatProcessor(InWriter, InThreadData->ThreadName))
+		, StatProcessor(new FCsvThreadGroupStatProcessor(InWriter, InThreadData->GetThreadName()))
 	{
 		check(ThreadData->DataProcessor == nullptr);
 		ThreadData->DataProcessor = this;
