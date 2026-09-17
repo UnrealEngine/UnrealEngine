@@ -9,8 +9,10 @@
 #include "AutomationTestModule.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "UAFCompilationScope.h"
+#include "Component/AnimNextComponent.h"
 #include "Factories/Factory.h"
 #include "Module/AnimNextModule_EditorData.h"
+#include "Module/UAFSystemAssetData.h"
 #include "UObject/Class.h"
 #include "UAFTestBlueprintLibrary.generated.h"
 
@@ -315,6 +317,54 @@ public:
 			}
 		}
 		return FGuid();
+	}
+
+	// Test helper: assigns a System to a UAF component, mirroring what the asset wizard does when it authors an actor Blueprint.
+	UFUNCTION(BlueprintCallable, Category="UAFTest")
+	static bool SetUAFSystem(UUAFComponent* InComponent, UUAFSystem* InSystem)
+	{
+		if (InComponent == nullptr)
+		{
+			UE_LOGF(LogAnimation, Warning, "Invalid InComponent in UUAFTestBlueprintLibrary::SetUAFSystem")
+			return false;
+		}
+
+		if (InSystem == nullptr)
+		{
+			UE_LOGF(LogAnimation, Warning, "Invalid InSystem in UUAFTestBlueprintLibrary::SetUAFSystem")
+			return false;
+		}
+
+		if (InComponent->IsRegistered())
+		{
+			UE_LOGF(LogAnimation, Warning, "UUAFTestBlueprintLibrary::SetUAFSystem requires an unregistered component - %ls is already registered", *InComponent->GetPathName())
+			return false;
+		}
+
+		TInstancedStruct<FUAFSystemFactoryAsset> AssetData;
+		AssetData.InitializeAs<FUAFSystemFactoryAsset_System>(InSystem);
+		InComponent->SetAsset(MoveTemp(AssetData));
+
+		return true;
+	}
+
+	// Test helper: reads back the System assigned to a UAF component, so tests can assert the binding survived Blueprint compilation
+	UFUNCTION(BlueprintPure, Category="UAFTest")
+	static const UUAFSystem* GetUAFSystem(const UUAFComponent* InComponent)
+	{
+		if (InComponent == nullptr)
+		{
+			UE_LOGF(LogAnimation, Warning, "Invalid InComponent in UUAFTestBlueprintLibrary::GetUAFSystem")
+			return nullptr;
+		}
+
+		const TConstStructView<FUAFSystemFactoryAsset> AssetData = InComponent->GetAssetData();
+		if (AssetData.IsValid() && AssetData.GetScriptStruct()->IsChildOf<FUAFSystemFactoryAsset_System>())
+		{
+			return AssetData.Get<FUAFSystemFactoryAsset_System>().System.Get();
+		}
+
+		return nullptr;
 	}
 
 	UFUNCTION(BlueprintPure, Category="UAFTest", meta=(ScriptMethod))
