@@ -22,14 +22,20 @@ namespace UE::ChooserEditor
 	{
 		UObject* TransactionObject = InArgs.TransactionObject;
 		const UStruct* ParameterBaseType = InArgs.ParameterBaseType;
-		FInstancedStruct* Parameter = InArgs.Parameter;
 		TFunction<const IHasContextClass*()> GetContextOwner = InArgs.GetContextOwner;
 		TFunction<void()> BindingChanged = InArgs.BindingChanged;
 
+		TFunction<FInstancedStruct*()> GetParameterSlot = InArgs.GetParameter;
+		if (!GetParameterSlot)
+		{
+			GetParameterSlot = [Parameter = InArgs.Parameter]() { return Parameter; };
+		}
+
 		// Resolved on demand, since the parameter instance can change during the header widget lifetime
-		auto GetParameter = [Parameter]() -> FChooserParameterBase*
+		auto GetParameter = [GetParameterSlot]() -> FChooserParameterBase*
 			{
-				return Parameter ? Parameter->GetMutablePtr<FChooserParameterBase>() : nullptr;
+				FInstancedStruct* ParameterSlot = GetParameterSlot();
+				return ParameterSlot ? ParameterSlot->GetMutablePtr<FChooserParameterBase>() : nullptr;
 			};
 
 		return SNew(SComboButton)
@@ -99,14 +105,14 @@ namespace UE::ChooserEditor
 
 			return bHasErrors ?  ErrorMessage : LOCTEXT("Select value to Bind", "Select value to Bind");
 		})
-		.OnGetMenuContent_Lambda([TransactionObject, ParameterBaseType, Parameter, GetContextOwner, BindingChanged]()
+		.OnGetMenuContent_Lambda([TransactionObject, ParameterBaseType, GetParameterSlot, GetContextOwner, BindingChanged]()
 			{
 				FMenuBuilder MenuBuilder(true, MakeShared<FUICommandList>());
 
 				if (ParameterBaseType)
 				{
 					const IHasContextClass* ContextOwner = GetContextOwner ? GetContextOwner() : nullptr;
-					FObjectChooserWidgetFactories::CreateParametersMenu(ParameterBaseType, TransactionObject, ContextOwner, Parameter, MenuBuilder, BindingChanged);
+					FObjectChooserWidgetFactories::CreateParametersMenu(ParameterBaseType, TransactionObject, ContextOwner, GetParameterSlot(), MenuBuilder, BindingChanged);
 				}
 
 				return MenuBuilder.MakeWidget();

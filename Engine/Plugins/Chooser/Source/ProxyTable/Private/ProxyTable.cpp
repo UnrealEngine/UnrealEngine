@@ -2,8 +2,10 @@
 #include "ProxyTable.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "IChooserParameterStruct.h"
 #include "Logging/LogMacros.h"
 #include "Misc/StringBuilder.h"
+#include "OutputStructColumn.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ProxyTable)
@@ -11,6 +13,25 @@
 DEFINE_LOG_CATEGORY_STATIC(LogProxyTable,Log,All);
 
 #if WITH_EDITORONLY_DATA
+
+//////////////////////////////////////////////////////////////////////////////////////
+/// Proxy Struct Output
+
+bool FProxyStructOutput::ConvertDeprecatedBinding()
+{
+	// A binding is only meaningful if it names a property, or is bound directly to a context struct.
+	const bool bHasDeprecatedBinding = Binding_DEPRECATED.PropertyBindingChain.Num() > 0 || Binding_DEPRECATED.IsBoundToRoot;
+	if (OutputBinding.IsValid() || !bHasDeprecatedBinding)
+	{
+		return false;
+	}
+
+	OutputBinding.InitializeAs(FStructContextProperty::StaticStruct());
+	OutputBinding.GetMutable<FStructContextProperty>().Binding = Binding_DEPRECATED;
+	Binding_DEPRECATED = FChooserStructPropertyBinding();
+
+	return true;
+}
 
 //////////////////////////////////////////////////////////////////////////////////////
 /// Proxy Entry
@@ -182,6 +203,15 @@ void UProxyTable::PostLoad()
 {
 	Super::PostLoad();
 #if WITH_EDITORONLY_DATA
+	// Convert before BuildRuntimeData, so the converted bindings are what gets copied into RuntimeValues.
+	for (FProxyEntry& Entry : Entries)
+	{
+		for (FProxyStructOutput& StructOutput : Entry.OutputStructData)
+		{
+			StructOutput.ConvertDeprecatedBinding();
+		}
+	}
+
 	if (!GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 	{
 		BuildRuntimeData();
@@ -203,13 +233,17 @@ void UProxyTable::PostLoad()
 			/// compile any struct output property references
 			for (FProxyStructOutput& StructOutput : Entry.OutputStructData)
 			{
-				StructOutput.Binding.Compile(Entry.ProxyAsset);
-	#if WITH_EDITORONLY_DATA
-				if (!StructOutput.Binding.CompileMessage.IsEmpty())
+				if (FChooserParameterBase* OutputParameter = StructOutput.OutputBinding.GetMutablePtr<FChooserParameterBase>())
 				{
-					UE_LOGF(LogChooser, Error, "ProxyTable Struct Output Compile Error (%ls - %ls): %ls.", *GetName(), *Entry.ProxyAsset.GetName(), *StructOutput.Binding.CompileMessage.ToString());
+					OutputParameter->PostLoad();
+					OutputParameter->Compile(Entry.ProxyAsset, false);
+
+					FText CompileMessage;
+					if (OutputParameter->HasCompileErrors(CompileMessage))
+					{
+						UE_LOGF(LogChooser, Error, "ProxyTable Struct Output Compile Error (%ls - %ls): %ls.", *GetName(), *Entry.ProxyAsset.GetName(), *CompileMessage.ToString());
+					}
 				}
-	#endif
 			}
 		}
 		else
@@ -237,17 +271,13 @@ static void OutputStructData(const UProxyTable* ProxyTable, const FRuntimeProxyV
 		VALIDATE_CHOOSER_CONTEXT(EntryValueData.ProxyAsset, EntryValueData.ProxyAsset->ContextData, Context);
 
 		// copy each struct output value
-		void* TargetData = nullptr;
-		const UStruct* StructType = nullptr;
-		if (StructOutput.Binding.GetStructPtr(Context, TargetData, StructType))
+		if (const FChooserParameterStructBase* OutputParameter = StructOutput.OutputBinding.GetPtr<FChooserParameterStructBase>())
 		{
-			if (StructType == StructOutput.Value.GetScriptStruct())
+			// SetValue only writes on an exact type match, so a failure here is either an unresolved
+			// binding or a value whose type no longer matches the bound property.
+			if (!OutputParameter->SetValue(Context, StructOutput.Value))
 			{
-				StructOutput.Value.GetScriptStruct()->CopyScriptStruct(TargetData, StructOutput.Value.GetMemory());
-			}
-			else
-			{
-				UE_LOGF(LogChooser, Warning, "Proxy Table %ls Struct Output Type mismatch for Proxy Asset: %ls",
+				UE_LOGF(LogChooser, Warning, "Proxy Table %ls failed to write a Struct Output for Proxy Asset: %ls",
 					ToCStr(ProxyTable->GetName()), ToCStr(EntryValueData.ProxyAsset->GetName()));
 			}
 		}

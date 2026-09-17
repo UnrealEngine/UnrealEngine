@@ -16,12 +16,22 @@ USTRUCT()
 struct FProxyStructOutput
 {
 	GENERATED_BODY()
-	
-	UPROPERTY(EditAnywhere, Category = "Data")
-	FChooserStructPropertyBinding Binding;
-	
+
+	// Pre-parameter binding: a raw property access chain, which can only ever name a blueprint property. Converted into OutputBinding on load.
+	UPROPERTY()
+	FChooserStructPropertyBinding Binding_DEPRECATED;
+
+	// Where Value is written. Held as a chooser parameter so that every registered FChooserParameterStructBase implementation is available here
+	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterStructBase"), Category = "Data")
+	FInstancedStruct OutputBinding;
+
 	UPROPERTY(EditAnywhere, NoClear, Category = "Data")
 	FInstancedStruct Value;
+
+#if WITH_EDITORONLY_DATA
+	// Moves a pre-parameter Binding into OutputBinding. Returns true if it converted anything.
+	UE_API bool ConvertDeprecatedBinding();
+#endif
 };
 
 USTRUCT()
