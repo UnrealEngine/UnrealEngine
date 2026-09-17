@@ -9,6 +9,7 @@
 
 #include "EntityPrefab.generated.h"
 
+struct FAssetData;
 #if WITH_EDITOR
 class ITransactionObjectAnnotation;
 #endif
@@ -38,6 +39,9 @@ struct FEntityPrefabMetaData
 
 	UPROPERTY()
 	FVerseAccessSpecifier ConstructAccess;
+
+	/** Parses the EntityPrefabMetaData asset registry tag. Returns false when the tag is absent or unreadable. */
+	ENTITY_API static bool TryReadFromAssetData(const FAssetData& AssetData, FEntityPrefabMetaData& OutMetaData);
 };
 
 /**
@@ -53,6 +57,14 @@ class  UEntityPrefab : public UBlueprint
 
 	UPROPERTY()
 	FVerseAccessSpecifier ConstructAccess;
+
+	/**
+	 * Whether the generated class was <concrete> at the last save. The asset registry tag mirrors this instead of the
+	 * live class so a loaded prefab reports what its package header says. Unset until the first save.
+	 * NonTransactional: a save does not Modify(), so undo would otherwise roll it back behind the header on disk.
+	 */
+	UPROPERTY(NonTransactional)
+	TOptional<bool> bIsConcreteAtLastSave;
 
 public:
 	const FVerseAccessSpecifier& GetReadAccess() const { return ReadAccess; }
@@ -74,9 +86,14 @@ private:
 	ENTITY_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 public:
+	/** The concreteness captured at the last save, or the generated class's current concreteness for a prefab that has never been saved. */
+	ENTITY_API bool IsConcrete() const;
+
 	// Add extra required flags for prefabs
 	ENTITY_API virtual EBlueprintCompileOptions GetDefaultCompileOptions() const override;
+	ENTITY_API virtual void PostLoad() override;
 	ENTITY_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
+	ENTITY_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
 
 	ENTITY_API virtual void GeneratedClassPreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
 	ENTITY_API virtual void GeneratedClassPostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
@@ -94,7 +111,10 @@ public:
 
 private:
 
-	TOptional<FAssetRegistryTag> GetPrefabMetaDataTags(FAssetRegistryTagsContext Context) const;
+	FAssetRegistryTag GetPrefabMetaDataTag() const;
+
+	/** The value bIsConcreteAtLastSave had before the save in progress, put back if that save fails. */
+	TOptional<bool> IsConcreteBeforeSave;
 
 #endif // WITH_EDITOR
 

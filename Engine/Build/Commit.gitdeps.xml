@@ -89175,6 +89175,7 @@
     <File Name="Engine/Plugins/EntityFrameworkEditorTests/Content/__ExternalActors__/SceneGraphEditorWorkflows/EntityEditorWorkflowTest_EntityWithOwned/B/GP/O2GINYH4ZXSLV6W54R8GK3.uasset" Hash="24048d43d8eeae3b1409e753bb4f98fa0d05ca03" />
     <File Name="Engine/Plugins/EntityFrameworkEditorTests/Source/SceneGraphEditorWorkflows/Verse/SceneGraphEditorWorkflows.vmodule" Hash="adc83b19e793491b1c6ea0fd8b46cd9f32e592fc" />
     <File Name="Engine/Plugins/EntityFrameworkTests/Content/AnimationTest/TestAnimation.uasset" Hash="1fe0abd79546e477411861dad5a4d43e0cd16dd2" />
+    <File Name="Engine/Plugins/EntityFrameworkTests/Content/ConcreteSpecifier/Prefab_LegacyConcrete_DoNotResave.uasset" Hash="6eff002634782c7b7f34c25eea345cda626eb45e" />
     <File Name="Engine/Plugins/EntityFrameworkTests/Content/MaterialsTest/Material_MaterialsTest.uasset" Hash="cc541833525bb57e0c128a7f39d1c40f223534c2" />
     <File Name="Engine/Plugins/EntityFrameworkTests/Content/MaterialsTest/Prefab_MaterialsTest.uasset" Hash="6eff002634782c7b7f34c25eea345cda626eb45e" />
     <File Name="Engine/Plugins/EntityFrameworkTests/Content/ReplicationTest/Prefab_RepTest_Entity_WithRootObjects.uasset" Hash="bdd13210b14cf9e8a14fa55f12f7a195ec886f1b" />

@@ -16,6 +16,7 @@
 #include "EntityTestSuite.lambda_test_component_2.gen.h"
 #include "EntityTestSuite.test_prefab_component.gen.h"
 #include "EntityTestSuite.test_prefab_entity.gen.h"
+#include "EntityTestSuite.unset_property_component.gen.h"
 #include "EntityTestSuite.property_component.gen.h"
 #include "EntityTestSuite.test_entity.gen.h"
 #include "EntityTestSuite.derived_test_entity.gen.h"
@@ -546,6 +547,13 @@ class test_prefab_entity : public entity
 	TEST_PREFAB_ENTITY_BODY()
 public:
 	TVal<int64> TestInt;
+};
+
+class unset_property_component : public component
+{
+	UNSET_PROPERTY_COMPONENT_BODY()
+public:
+	TVal<int64> RequiredInt;
 };
 
 class property_component : public component

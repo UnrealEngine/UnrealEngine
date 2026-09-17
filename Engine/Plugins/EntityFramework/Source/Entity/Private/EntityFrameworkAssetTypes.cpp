@@ -239,19 +239,8 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 	void ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input, const FDefinition& Definition) const
 	{
 		FEntityPrefabMetaData PrefabMetaData;
-		bool bHasPrefabMetaData = false;
-		if (bEnableVerseEntityConcretePrefabReflection || bEnableVerseEntityPrefabAccessSpecifierReflection)
-		{
-			FString PrefabMetaDataStr;
-			if (Input.Asset.Data.GetTagValue(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve(), PrefabMetaDataStr))
-			{
-				FStringOutputDevice ErrorPipe;
-				const TCHAR* DeserializeResult = FEntityPrefabMetaData::StaticStruct()->ImportText(
-					*PrefabMetaDataStr, &PrefabMetaData, nullptr, PPF_None, &ErrorPipe,
-					FEntityPrefabMetaData::StaticStruct()->GetName());
-				bHasPrefabMetaData = (DeserializeResult != nullptr);
-			}
-		}
+		const bool bHasPrefabMetaData = (bEnableVerseEntityConcretePrefabReflection || bEnableVerseEntityPrefabAccessSpecifierReflection)
+			&& FEntityPrefabMetaData::TryReadFromAssetData(Input.Asset.Data, PrefabMetaData);
 
 		// In the absence of the appropriate metadata, default to old behavior of not marking prefabs as concrete
 		const bool bIsConcrete = bEnableVerseEntityConcretePrefabReflection
