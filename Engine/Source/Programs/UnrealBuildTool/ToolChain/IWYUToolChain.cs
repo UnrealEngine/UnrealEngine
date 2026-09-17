@@ -10,6 +10,7 @@ namespace UnrealBuildTool
 	{
 		private readonly List<string> CrossCompilingArguments = new();
 		private readonly string IWYUMappingFile;
+		private readonly FileItem IWYUMappingFileItem;
 		private readonly string RelativePathToIWYUDirectory = @"Binaries\ThirdParty\IWYU";
 		private readonly UnrealTargetPlatform TargetPlatform;
 		private readonly ISPCToolChain InnerToolChain;
@@ -39,7 +40,9 @@ namespace UnrealBuildTool
 			InnerToolChain = internalToolChain;
 
 			// set up the path to our toolchains
-			IWYUMappingFile = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, "ue_mapping.imp").ToNormalizedPath();
+			FileReference IWYUMappingFileLocation = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, "ue_mapping.imp");
+			IWYUMappingFileItem = FileItem.GetItemByFileReference(IWYUMappingFileLocation);
+			IWYUMappingFile = IWYUMappingFileLocation.ToNormalizedPath();
 			if (IWYUMappingFile == null)
 			{
 				throw new BuildException("It seems you don't have access to NotForLicensees folder.\n" +
@@ -144,6 +147,13 @@ namespace UnrealBuildTool
 
 			Arguments.Add("-Wno-delete-incomplete");
 			Arguments.Add("-Wno-unknown-warning-option");
+
+			// clang's MSVC driver only suppresses its default -fdelayed-template-parsing when /std: is spelled exactly like an
+			// entry in its HaveCxx20 list, which has "c++23" but not the "c++23preview" that Cpp23 emits. Delayed parsing leaves
+			// the body of any template this translation unit never instantiates unparsed, so iwyu cannot see the uses inside it
+			// and will not count them towards keeping an include.
+			// Drop this once the driver recognises the spelling (Clang 22+), or once Cpp23 stops emitting the preview form.
+			Arguments.Add("-fno-delayed-template-parsing");
 
 			if (TargetPlatform == UnrealTargetPlatform.Win64)
 			{
@@ -260,6 +270,8 @@ namespace UnrealBuildTool
 		{
 			FileItem fileItem = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
 
+			CompileAction.PrerequisiteItems.Add(IWYUMappingFileItem);
+
 			Arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
 			bool bIsHeaderCpp = SourceFile.HasExtension(".cpp") && SourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
 			if (SourceFile.HasExtension(".cpp") && !bIsHeaderCpp)
@@ -272,7 +284,11 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (SourceFile.Name != "SingleFile.cpp" && !SourceFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
+				// Module.<Module>.gen.<N>.cpp unity blobs are written asynchronously while the makefile is
+				// still being created, so reading their includes here can throw FileNotFoundException.
+				// Skipping them costs nothing: every include in such a blob is itself a .gen.cpp.
+				bool bIsUnityFile = SourceFile.Name.StartsWith(Unity.ModulePrefix, StringComparison.Ordinal);
+				if (SourceFile.Name != "SingleFile.cpp" && !bIsUnityFile && !SourceFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
 				{
 					foreach (string include in CompileEnvironment.MetadataCache.GetHeaderIncludes(SourceFile))
 					{
