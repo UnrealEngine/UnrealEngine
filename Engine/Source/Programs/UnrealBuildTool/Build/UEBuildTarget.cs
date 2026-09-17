@@ -6231,7 +6231,7 @@ namespace UnrealBuildTool
 		/// Creates a plugin instance from a reference to it
 		/// </summary>
 		/// <param name="Reference">Reference to the plugin</param>
-		/// <param name="ReferenceChain">Textual representation of the chain of references, for error reporting</param>
+		/// <param name="ReferenceChain">The chain of references for this plugin</param>
 		/// <param name="ExcludeFolders">Array of folder names to be excluded</param>
 		/// <param name="NameToInstance">Map from plugin name to instance of it</param>
 		/// <param name="NameToInfos">Map from plugin name to information</param>
@@ -6273,7 +6273,7 @@ namespace UnrealBuildTool
 									else
 									{
 										Logger.LogWarning("Failed to find specific version (v{RequestedVersion}) of plugin '{ReferenceName}' (referenced via {ReferenceChain}). Other versions exist, but the explicit version requested could not be found.",
-											Reference.RequestedVersion.Value, Reference.Name, ReferenceChain);
+											Reference.RequestedVersion.Value, Reference.Name, ReferenceChain.Format());
 									}
 								}
 								else
@@ -6296,26 +6296,26 @@ namespace UnrealBuildTool
 				// Check if the plugin is required for this platform
 				if (!Reference.IsEnabledForPlatform(Platform))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for platform {Platform}", Reference.Name, ReferenceChain, Platform);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for platform {Platform}", Reference.Name, ReferenceChain.Format(), Platform);
 					return null;
 				}
 
 				if (!Reference.IsEnabledForTargetConfiguration(Configuration))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for target configuration {Configuration}", Reference.Name, ReferenceChain, Configuration);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for target configuration {Configuration}", Reference.Name, ReferenceChain.Format(), Configuration);
 					return null;
 				}
 
 				if (!Reference.IsEnabledForTarget(TargetType))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for target {TargetType}", Reference.Name, ReferenceChain, TargetType);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}), not enabled for target {TargetType}", Reference.Name, ReferenceChain.Format(), TargetType);
 					return null;
 				}
 
 				// Disable any plugin reference which does not support the target platform
 				if (!Rules.bIncludePluginsForTargetPlatforms && !Reference.IsSupportedTargetPlatform(Platform))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to unsupported target platform.", Reference.Name, ReferenceChain);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to unsupported target platform.", Reference.Name, ReferenceChain.Format());
 					return null;
 				}
 
@@ -6334,8 +6334,7 @@ namespace UnrealBuildTool
 						}
 						else
 						{
-							Logger.LogWarning("Failed to find specific version (v{RequestedVersion}) of plugin '{ReferenceName}' (referenced via {ReferenceChain}). Other versions exist, but the explicit version requested could not be found.",
-								Reference.RequestedVersion.Value, Reference.Name, ReferenceChain);
+							Logger.LogWarning("Failed to find specific version (v{RequestedVersion}) of plugin '{ReferenceName}' (referenced via {ReferenceChain}). Other versions exist, but the explicit version requested could not be found.", Reference.RequestedVersion.Value, Reference.Name, ReferenceChain.Format());
 						}
 					}
 					else
@@ -6352,7 +6351,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						throw new BuildException("Unable to find plugin '{0}' (referenced via {1}). Install it and try again, or remove it from the required plugin list.", Reference.Name, ReferenceChain);
+						throw new BuildLogEventException("Unable to find plugin '{Plugin}' (referenced via {ReferenceChain}). Install it and try again, or remove it from the required plugin list.", Reference.Name, ReferenceChain.Format());
 					}
 				}
 
@@ -6360,20 +6359,20 @@ namespace UnrealBuildTool
 				if (!Rules.bIncludePluginsForTargetPlatforms && !Info.Descriptor.SupportsTargetPlatform(Platform))
 				{
 					LogValue PluginLogValue = LogValue.SourceFile(Info.File, Info.File.GetFileName());
-					throw new BuildLogEventException("{Plugin} is referenced via {ReferenceChain} with a mismatched 'SupportedTargetPlatforms' field. This will cause problems in packaged builds, because the .uplugin file will not be staged. Launch the editor to update references from your project file, or update references from other plugins manually.", PluginLogValue, ReferenceChain);
+					throw new BuildLogEventException("{Plugin} is referenced via {ReferenceChain} with a mismatched 'SupportedTargetPlatforms' field. This will cause problems in packaged builds, because the .uplugin file will not be staged. Launch the editor to update references from your project file, or update references from other plugins manually.", PluginLogValue, ReferenceChain.Format());
 				}
 
 				// Disable any plugin that requires the build platform
 				if (Info.Descriptor.bRequiresBuildPlatform && ShouldExcludePlugin(Info, ExcludeFolders))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to missing build platform", Reference.Name, ReferenceChain);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to missing build platform", Reference.Name, ReferenceChain.Format());
 					return null;
 				}
 
 				// Disable any plugins that aren't compatible with this program
 				if (Rules.Type == TargetType.Program && (Info.Descriptor.SupportedPrograms == null || !Info.Descriptor.SupportedPrograms.Contains(AppName)))
 				{
-					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to absence from supported programs list.", Reference.Name, ReferenceChain);
+					Logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to absence from supported programs list.", Reference.Name, ReferenceChain.Format());
 					return null;
 				}
 
@@ -6383,20 +6382,20 @@ namespace UnrealBuildTool
 					if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel == WarningLevel.Error)
 					{
 						LogValue PluginLogValue = LogValue.SourceFile(Info.File, Info.File.GetFileName());
-						throw new BuildLogEventException("Error: Plugin '{Plugin}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", PluginLogValue, ReferenceChain, TargetRulesFile.GetFileName());
+						throw new BuildLogEventException("Error: Plugin '{Plugin}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", PluginLogValue, ReferenceChain.Format(), TargetRulesFile.GetFileName());
 					}
 					else if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel == WarningLevel.Warning)
 					{
-						Logger.LogWarning("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", Reference.Name, ReferenceChain, TargetRulesFile.GetFileName());
+						Logger.LogWarning("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", Reference.Name, ReferenceChain.Format(), TargetRulesFile.GetFileName());
 					}
 					else if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel != WarningLevel.Off)
 					{
-						Logger.LogDebug("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", Reference.Name, ReferenceChain, TargetRulesFile.GetFileName());
+						Logger.LogDebug("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", Reference.Name, ReferenceChain.Format(), TargetRulesFile.GetFileName());
 					}
 				}
 
 				// Create the new instance and add it to the cache
-				Logger.LogTrace("Enabling plugin '{ReferenceName}' (referenced via {ReferenceChain})", Reference.Name, ReferenceChain);
+				Logger.LogTrace("Enabling plugin '{ReferenceName}' (referenced via {ReferenceChain})", Reference.Name, ReferenceChain.Format());
 				Instance = new UEBuildPlugin(Info, ReferenceChain);
 				Instance.bDescriptorReferencedExplicitly = !Reference.bOptional;
 				NameToInstance.Add(Info.Name, Instance);
@@ -6436,7 +6435,7 @@ namespace UnrealBuildTool
 								// This could be in a child plugin so scan thorugh those as well
 								if (!Module.RulesFile.IsUnderDirectory(Info.Directory) && !Info.ChildFiles.Any(ChildFile => Module.RulesFile.IsUnderDirectory(ChildFile.Directory)))
 								{
-									throw new BuildException("Plugin '{0}' (referenced via {1}) does not contain the '{2}' module, but lists it in '{3}'.", Info.Name, ReferenceChain, ModuleInfo.Name, Info.File);
+									throw new BuildLogEventException("Plugin '{PluginName}' (referenced via {ReferenceChain}) does not contain the '{ModuleName}' module, but lists it in '{PluginFile}'.", Info.Name, ReferenceChain.Format(), ModuleInfo.Name, Info.File);
 								}
 								Instance.bDescriptorNeededAtRuntime = true;
 								Instance.Modules.Add(Module);
@@ -6455,7 +6454,7 @@ namespace UnrealBuildTool
 						// Ignore any plugin dependency which is programmatically filtered out by the target
 						if (Rules.ShouldIgnorePluginDependency(Info, NextReference))
 						{
-							Logger.LogDebug("Ignoring plugin '{PluginName}' (referenced via {ReferencingPluginName}) due to it being filtered out by the target rules.", NextReference.Name, Info.Name);
+							Logger.LogDebug("Ignoring plugin '{PluginName}' (referenced via {ReferenceChain}) due to it being filtered out by the target rules.", NextReference.Name, ReferenceChain.Format());
 							continue;
 						}
 
@@ -6466,7 +6465,7 @@ namespace UnrealBuildTool
 							{
 								if (NextInstance.Dependencies == null)
 								{
-									throw new BuildException($"Found circular plugin dependency. {PluginReferenceChain} -> {NextReference.Name}");
+									throw new BuildException($"Found circular plugin dependency. {PluginReferenceChain.Format()} -> {NextReference.Name}");
 								}
 								Dependencies.UnionWith(NextInstance.Dependencies);
 							}
@@ -7548,7 +7547,7 @@ namespace UnrealBuildTool
 			UEBuildModuleCPP? CppModule = FindOrCreateModuleByName(ModuleName, ReferenceChain, Logger) as UEBuildModuleCPP;
 			if (CppModule == null)
 			{
-				throw new BuildException("'{0}' is not a C++ module (referenced via {1})", ModuleName, ReferenceChain);
+				throw new BuildLogEventException("'{ModuleName}' is not a C++ module (referenced via {ReferenceChain})", ModuleName, ReferenceChain.Format());
 			}
 			return CppModule;
 		}
