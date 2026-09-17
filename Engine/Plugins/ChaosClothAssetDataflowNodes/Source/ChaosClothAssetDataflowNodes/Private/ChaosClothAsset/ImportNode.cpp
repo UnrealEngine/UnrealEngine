@@ -4,8 +4,6 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothDataflowTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
-#include "ChaosClothAsset/CollectionClothSelectionFacade.h"
-#include "Chaos/CollectionPropertyFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -26,15 +24,9 @@ FChaosClothAssetImportNode::FChaosClothAssetImportNode(const UE::Dataflow::FNode
 void FChaosClothAssetImportNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	using namespace UE::Chaos::ClothAsset;
-	using namespace Chaos::Softs;
 
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
-		// Create a new cloth collection with its LOD 0
-		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
-		FCollectionClothFacade ClothFacade(ClothCollection);
-		ClothFacade.DefineSchema();
-
 		if (TObjectPtr<const UChaosClothAsset> InClothAsset = GetValue(Context, &ClothAsset))
 		{
 			bool bSetValue = true;
@@ -47,43 +39,33 @@ void FChaosClothAssetImportNode::Evaluate(UE::Dataflow::FContext& Context, const
 					{
 						// Can't create a loop
 						bSetValue = false;
-						Context.Warning(LOCTEXT("RecursiveAssetLoopDetails", "The source asset cannot be the same as the terminal asset."), this, Out);
+						Context.Error(LOCTEXT("RecursiveAssetLoopDetails", "The source asset cannot be the same as the terminal asset."), this, Out);
 					}
 				}
 			}
 
-			// Copy the cloth asset to this node's output collection
 			if (bSetValue)
 			{
 				const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections = InClothAsset->GetClothCollections();
 				if (ImportLod >= 0 && InClothCollections.Num() > ImportLod)
 				{
-					// Copy cloth
-					const FCollectionClothConstFacade InClothFacade(InClothCollections[ImportLod]);
-					ClothFacade.Initialize(InClothFacade);
-
-					// Copy properties
-					const FCollectionPropertyConstFacade InPropertyFacade(InClothCollections[ImportLod]);
-					if (InPropertyFacade.IsValid())
-					{
-						FCollectionPropertyMutableFacade PropertyFacade(ClothCollection);
-						PropertyFacade.DefineSchema();
-						constexpr bool bUpdateExistingPropertiesFalse = false; // There are no existing properties.
-						PropertyFacade.Append(InClothCollections[ImportLod].ToSharedPtr(), bUpdateExistingPropertiesFalse);
-					}
-
-					// Copy selections
-					const FCollectionClothSelectionConstFacade InSelectionFacade(InClothCollections[ImportLod]);
-					if (InSelectionFacade.IsValid())
-					{
-						FCollectionClothSelectionFacade SelectionFacade(ClothCollection);
-						SelectionFacade.DefineSchema();
-						constexpr bool bOverwriteExistingIfMismatchedTrue = true;
-						SelectionFacade.Append(InSelectionFacade, bOverwriteExistingIfMismatchedTrue);
-					}
+					// Whole copy so every facade (springs, selections, ...) comes across; a single LOD needs no index remapping
+					SetValue(Context, *InClothCollections[ImportLod], &Collection);
+					return;
 				}
+				Context.Warning(
+					FText::Format(
+						LOCTEXT("InvalidImportLodDetails", "No valid LOD {0} found for cloth asset {1}."),
+						ImportLod,
+						FText::FromString(InClothAsset->GetName()))
+					, this, Out
+				);
 			}
 		}
+
+		// Nothing was imported, still output a valid empty cloth collection
+		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
+		FCollectionClothFacade(ClothCollection).DefineSchema();
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 	}
 }
