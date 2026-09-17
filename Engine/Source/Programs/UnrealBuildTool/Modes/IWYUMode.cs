@@ -440,6 +440,10 @@ namespace UnrealBuildTool
 
 			string TargetName = $"{TargetDescriptors[0].Name}_{TargetDescriptors[0].Configuration}_{TargetDescriptors[0].Platform}";
 
+			// The value the compile environment gives PLATFORM_HEADER_NAME, needed to resolve includes written with the
+			// COMPILED_PLATFORM_HEADER macro family.
+			string PlatformHeaderName = UEBuildPlatform.GetBuildPlatform(TargetDescriptors[0].Platform).GetPlatformName();
+
 			// Calculate file paths filter to figure out which files that IWYU will run on
 			HashSet<string> ValidPaths = [];
 			Dictionary<string, UEBuildModule> PathToModule = [];
@@ -1191,38 +1195,6 @@ namespace UnrealBuildTool
 					Info.Includes.Add(SListViewEntry);
 					Infos.TryGetValue(SListViewEntry.Full, out SListViewEntry.Resolved);
 				}
-
-				foreach (IWYUMissingInclude MissingInclude in Info.MissingIncludes)
-				{
-					if (Info.TransitiveIncludes.Contains(MissingInclude.Full))
-					{
-						continue;
-					}
-					if (Infos.TryGetValue(MissingInclude.Full, out IWYUInfo? value) && value.Module != null)
-					{
-						// Prefer the public include IWYU already computed.
-						if (!String.IsNullOrEmpty(MissingInclude.Printable))
-						{
-							IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = MissingInclude.Printable, System = MissingInclude.System, Resolved = value, };
-							Info.Includes.Add(entry);
-						}
-						else
-						{
-							// Fallback for older .iwyu data that predates the Printable field.
-							string fixedPath = value.File.Replace('/', '\\');
-							foreach (DirectoryReference? Dir in value.Module.PublicIncludePaths.Union(value.Module.PrivateIncludePaths).Union(value.Module.PublicSystemIncludePaths))
-							{
-								if (fixedPath.StartsWith(Dir.FullName, StringComparison.Ordinal))
-								{
-									string printable = value.File.Substring(Dir.FullName.Length + 1);
-									IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
-									Info.Includes.Add(entry);
-									break;
-								}
-							}
-						}
-					}
-				}
 			});
 
 			// Resolving includes inside generated files.
@@ -1238,7 +1210,7 @@ namespace UnrealBuildTool
 			using TelemetrySpan parsingSkipped = UbtTracer.StartActiveSpan("ParsingSkippedHeaders");
 			int InfosCount = Infos.Count;
 			Logger.LogInformation($"Parsing included headers not supporting being compiled...");
-			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule);
+			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule, PlatformHeaderName);
 			Logger.LogInformation("Added {IWYUEntryCount} more read-only IWYU entries...", Infos.Count - InfosCount);
 
 			foreach ((IWYUInfo Info, IWYUInfo From) in IncludedInsideDecl.OrderBy(Kvp => Kvp.Key.File, StringComparer.Ordinal))
@@ -1258,6 +1230,47 @@ namespace UnrealBuildTool
 					Info.TransitiveIncludes.EnsureCapacity(300);
 					Info.TransitiveForwardDeclarations.EnsureCapacity(300);
 					CalculateTransitive(Info, Info, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
+				});
+			}
+
+			// Promote missing includes. This has to run after the transitive lists exist, because it skips
+			// an include that the file already gets transitively.
+			Logger.LogInformation($"Promoting missing includes...");
+			using (TelemetrySpan promoteMissing = UbtTracer.StartActiveSpan("PromoteMissingIncludes"))
+			{
+				Parallel2.ForEach(Infos.Values, Info =>
+				{
+					foreach (IWYUMissingInclude MissingInclude in Info.MissingIncludes)
+					{
+						if (Info.TransitiveIncludes.Contains(MissingInclude.Full))
+						{
+							continue;
+						}
+						if (Infos.TryGetValue(MissingInclude.Full, out IWYUInfo? value) && value.Module != null)
+						{
+							// Prefer the public include IWYU already computed.
+							if (!String.IsNullOrEmpty(MissingInclude.Printable))
+							{
+								IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = MissingInclude.Printable, System = MissingInclude.System, Resolved = value, };
+								Info.Includes.Add(entry);
+							}
+							else
+							{
+								// Fallback for older .iwyu data that predates the Printable field.
+								string fixedPath = value.File.Replace('/', '\\');
+								foreach (DirectoryReference? Dir in value.Module.PublicIncludePaths.Union(value.Module.PrivateIncludePaths).Union(value.Module.PublicSystemIncludePaths))
+								{
+									if (fixedPath.StartsWith(Dir.FullName, StringComparison.Ordinal))
+									{
+										string printable = value.File.Substring(Dir.FullName.Length + 1);
+										IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
+										Info.Includes.Add(entry);
+										break;
+									}
+								}
+							}
+						}
+					}
 				});
 			}
 
@@ -1376,12 +1389,12 @@ namespace UnrealBuildTool
 			if (bCompare)
 			{
 				using TelemetrySpan compareFiles = UbtTracer.StartActiveSpan("CompareFiles");
-				return CompareFiles(Infos, ValidPaths, PathToModule, NameToModule, Logger);
+				return CompareFiles(Infos, ValidPaths, PathToModule, NameToModule, PlatformHeaderName, Logger);
 			}
 			else
 			{
 				using TelemetrySpan updateFiles = UbtTracer.StartActiveSpan("UpdateFiles");
-				return UpdateFiles(Infos, ValidPaths, Logger);
+				return UpdateFiles(Infos, ValidPaths, PlatformHeaderName, Logger);
 			}
 		}
 
@@ -1467,7 +1480,63 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		static void ParseSkippedHeaders(Dictionary<string, IWYUInfo> SkippedHeaders, Dictionary<string, IWYUInfo> Infos, Dictionary<string, UEBuildModule> PathToModule, Dictionary<string, UEBuildModule> NameToModule)
+		/// <summary>
+		/// Expands an include written with the COMPILED_PLATFORM_HEADER macro family into the paths it can name.
+		/// Returns an empty array if the include does not use one of those macros.
+		/// PLATFORM_IS_EXTENSION is not known here, so both the non-extension form and the platform extension form are
+		/// returned, non-extension first. Callers should use the first one that resolves to a file that exists.
+		/// See COMPILED_PLATFORM_HEADER in Runtime/Core/Public/HAL/PreprocessorHelpers.h.
+		/// </summary>
+		internal static string[] GetCompiledPlatformHeaderCandidates(ReadOnlySpan<char> IncludeSpan, string PlatformHeaderName)
+		{
+			const string MacroName = "COMPILED_PLATFORM_HEADER";
+			int MacroIndex = IncludeSpan.IndexOf(MacroName);
+			if (MacroIndex == -1)
+			{
+				return [];
+			}
+
+			ReadOnlySpan<char> MacroSpan = IncludeSpan.Slice(MacroIndex + MacroName.Length);
+			int Open = MacroSpan.IndexOf('(');
+			int Close = MacroSpan.IndexOf(')');
+			if (Open == -1 || Close < Open)
+			{
+				return [];
+			}
+
+			ReadOnlySpan<char> Variant = MacroSpan.Slice(0, Open).Trim();
+			ReadOnlySpan<char> Arguments = MacroSpan.Slice(Open + 1, Close - Open - 1);
+
+			// COMPILED_PLATFORM_HEADER(Suffix) -> "Platform/PlatformSuffix" or "PlatformSuffix"
+			if (Variant.IsEmpty)
+			{
+				ReadOnlySpan<char> Suffix = Arguments.Trim();
+				return [$"{PlatformHeaderName}/{PlatformHeaderName}{Suffix}", $"{PlatformHeaderName}{Suffix}"];
+			}
+
+			// COMPILED_PLATFORM_HEADER_GENERATED(Suffix) -> "PlatformSuffix", never in a directory
+			if (Variant.SequenceEqual("_GENERATED"))
+			{
+				return [$"{PlatformHeaderName}{Arguments.Trim()}"];
+			}
+
+			// COMPILED_PLATFORM_HEADER_WITH_PREFIX(Prefix, Suffix) -> "Prefix/Platform/PlatformSuffix" or "Prefix/PlatformSuffix"
+			if (Variant.SequenceEqual("_WITH_PREFIX"))
+			{
+				int Comma = Arguments.IndexOf(',');
+				if (Comma == -1)
+				{
+					return [];
+				}
+				ReadOnlySpan<char> Prefix = Arguments.Slice(0, Comma).Trim();
+				ReadOnlySpan<char> Suffix = Arguments.Slice(Comma + 1).Trim();
+				return [$"{Prefix}/{PlatformHeaderName}/{PlatformHeaderName}{Suffix}", $"{Prefix}/{PlatformHeaderName}{Suffix}"];
+			}
+
+			return [];
+		}
+
+		static void ParseSkippedHeaders(Dictionary<string, IWYUInfo> SkippedHeaders, Dictionary<string, IWYUInfo> Infos, Dictionary<string, UEBuildModule> PathToModule, Dictionary<string, UEBuildModule> NameToModule, string PlatformHeaderName)
 		{
 			foreach (KeyValuePair<string, IWYUInfo> Kvp in SkippedHeaders)
 			{
@@ -1541,40 +1610,55 @@ namespace UnrealBuildTool
 							}
 							ReadOnlySpan<char> IncludeSpan = LineSpan.Slice("include".Length).TrimStart();
 							char LeadingIncludeChar = IncludeSpan[0];
-							if (LeadingIncludeChar == '"' || LeadingIncludeChar == '<')
+							bool IsSystemInclude = LeadingIncludeChar == '<';
+							string[] Candidates;
+							if (LeadingIncludeChar == '"' || IsSystemInclude)
 							{
 								ReadOnlySpan<char> Start = IncludeSpan.Slice(1);
-								int EndIndex = Start.IndexOf(LeadingIncludeChar == '"' ? '"' : '>');
+								int EndIndex = Start.IndexOf(IsSystemInclude ? '>' : '"');
 								ReadOnlySpan<char> FileSpan = Start.Slice(0, EndIndex);
-								string Include = FileSpan.ToString();
+								Candidates = [FileSpan.ToString()];
+							}
+							else
+							{
+								// Platform headers are included through a macro, and dropping those includes here
+								// truncates the include graph of every file above them.
+								Candidates = GetCompiledPlatformHeaderCandidates(IncludeSpan, PlatformHeaderName);
+							}
+
+							foreach (string Include in Candidates)
+							{
 								string? File = GetFullName(Include, Info.File, Info.Module, NameToModule);
-								if (File != null)
+								if (File == null)
 								{
-									IWYUInfo? IncludeInfo;
-									lock (Infos)
+									continue;
+								}
+
+								IWYUInfo? IncludeInfo;
+								lock (Infos)
+								{
+									if (!Infos.TryGetValue(File, out IncludeInfo))
 									{
-										if (!Infos.TryGetValue(File, out IncludeInfo))
+										if (!SkippedHeaders.TryGetValue(File, out IncludeInfo))
 										{
-											if (!SkippedHeaders.TryGetValue(File, out IncludeInfo))
-											{
-												IncludeInfo = new();
-												IncludeInfo.File = File;
-												NewSkippedHeaders.Add(File, IncludeInfo);
-												Infos.Add(File, IncludeInfo);
-											}
+											IncludeInfo = new();
+											IncludeInfo.File = File;
+											NewSkippedHeaders.Add(File, IncludeInfo);
+											Infos.Add(File, IncludeInfo);
 										}
 									}
-									if (IncludeInfo != null)
-									{
-										IWYUIncludeEntry Entry = new();
-										Entry.Full = File;
-										Entry.Printable = Include;
-										Entry.System = LeadingIncludeChar == '<';
-										Entry.Resolved = IncludeInfo;
-										Info.IncludesSeenInFile.Add(Entry);
-										Info.Includes.Add(Entry);
-									}
 								}
+								if (IncludeInfo != null)
+								{
+									IWYUIncludeEntry Entry = new();
+									Entry.Full = File;
+									Entry.Printable = Include;
+									Entry.System = IsSystemInclude;
+									Entry.Resolved = IncludeInfo;
+									Info.IncludesSeenInFile.Add(Entry);
+									Info.Includes.Add(Entry);
+								}
+								break;
 							}
 						}
 					}
@@ -1622,7 +1706,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		int UpdateFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, ILogger Logger)
+		int UpdateFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, string PlatformHeaderName, ILogger Logger)
 		{
 			SortedDictionary<string, List<string>>? sortedLog = null;
 			if (!bWrite)
@@ -1881,10 +1965,10 @@ namespace UnrealBuildTool
 						}
 						else if (IncludeSpan.IndexOf("COMPILED_PLATFORM_HEADER") != -1)
 						{
-							int Open = IncludeSpan.IndexOf('(') + 1;
-							int Close = IncludeSpan.IndexOf(')');
-							string ActualInclude = $"\"Windows/Windows{IncludeSpan.Slice(Open, Close - Open).ToString()}\"";
-							IncludesToAdd.Remove(ActualInclude);
+							foreach (string Candidate in GetCompiledPlatformHeaderCandidates(IncludeSpan, PlatformHeaderName))
+							{
+								IncludesToAdd.Remove($"\"{Candidate}\"");
+							}
 						}
 						else
 						{
@@ -2445,7 +2529,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static int CompareFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, Dictionary<string, UEBuildModule> PathToModule, Dictionary<string, UEBuildModule> NameToModule, ILogger Logger)
+		private static int CompareFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, Dictionary<string, UEBuildModule> PathToModule, Dictionary<string, UEBuildModule> NameToModule, string PlatformHeaderName, ILogger Logger)
 		{
 			Logger.LogInformation($"Comparing code files...");
 
@@ -2474,7 +2558,7 @@ namespace UnrealBuildTool
 					}
 				}
 			});
-			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule);
+			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule, PlatformHeaderName);
 
 			//List<ValueTuple<float, IWYUInfo>> RatioList = new();
 
