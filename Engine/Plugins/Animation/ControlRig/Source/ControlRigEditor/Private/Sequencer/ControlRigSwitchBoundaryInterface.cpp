@@ -2,14 +2,20 @@
 
 #include "Sequencer/ControlRigSwitchBoundaryInterface.h"
 
+#include "CoreGlobals.h"
+#include "Templates/UnrealTemplate.h"
 #include "ControlRig.h"
 #include "ControlRigSpaceChannelEditors.h"
+#include "ISequencer.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneFloatChannel.h"
+#include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "Rigs/RigHierarchyDefines.h"
 #include "Sequencer/ControlRigSequencerHelpers.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigSpaceChannel.h"
+#include "Tools/EvaluateSequencerTools.h"
 
 namespace
 {
@@ -17,6 +23,60 @@ namespace
 	{
 		return static_cast<FMovieSceneControlRigSpaceChannel*>(InBoundary.SwitchChannel);
 	}
+
+	// Evaluate the section at Frame and return the control's world transform there (in whatever space is active at Frame).
+	FTransform CaptureControlWorldAtFrame(UControlRig* InControlRig, ISequencer* InSequencer, FName InControlName, FFrameNumber InFrame)
+	{
+		URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
+		const FRigElementKey ControlKey(InControlName, ERigElementType::Control);
+		const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+		// Warped transform, matching the space subsystem (the constraint path uses unwarped).
+		const FMovieSceneInverseSequenceTransform LocalToRoot = InSequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+
+		FFrameTime GlobalTime(InFrame);
+		GlobalTime = LocalToRoot.TryTransformTime(GlobalTime).Get(GlobalTime);
+		FMovieSceneContext SceneContext = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), InSequencer->GetPlaybackStatus()).SetHasJumped(true);
+		// Evaluating the sequence can Modify() objects; keep those writes out of the active drag transaction (matches the constraint path).
+		{
+			TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+			InSequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(SceneContext);
+			InControlRig->Evaluate_AnyThread();
+		}
+		return Hierarchy->GetGlobalTransform(ControlKey);
+	}
+
+	// Key a supplied world transform at Frame in whatever space is currently active there (keeps world; keys full transform).
+	void KeyControlWorldInCurrentSpaceAtFrame(UControlRig* InControlRig, ISequencer* InSequencer, FName InControlName, FFrameNumber InFrame, const FTransform& InWorldTransform)
+	{
+		const FRigElementKey ControlKey(InControlName, ERigElementType::Control);
+		const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+		// Warped transform (matches the space subsystem; see CaptureControlWorldAtFrame).
+		const FMovieSceneInverseSequenceTransform LocalToRoot = InSequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+
+		FFrameTime GlobalTime(InFrame);
+		GlobalTime = LocalToRoot.TryTransformTime(GlobalTime).Get(GlobalTime);
+		FMovieSceneContext SceneContext = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), InSequencer->GetPlaybackStatus()).SetHasJumped(true);
+		// Evaluating the sequence can Modify() objects; keep those writes out of the active drag transaction. The keying below stays in it.
+		{
+			TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+			InSequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(SceneContext);
+			InControlRig->Evaluate_AnyThread();
+		}
+
+		FRigControlModifiedContext Context;
+		Context.SetKey = EControlRigSetKey::Always;
+		Context.LocalTime = TickResolution.AsSeconds(FFrameTime(InFrame));
+		Context.KeyMask = (uint32)EControlRigContextChannelToKey::AllTransform;
+		if (FRigControlElement* ControlElement = InControlRig->FindControl(InControlName))
+		{
+			UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(InWorldTransform, InControlRig, ControlElement, Context);
+		}
+	}
+}
+
+void FSpaceSwitchBoundaryInterface::OnSwitchDragBegin()
+{
+	KeepWorldScratch.Reset();
 }
 
 void FSpaceSwitchBoundaryInterface::GetSwitchChannels(UMovieSceneSection* InSection, TArray<FSwitchBoundaryChannel>& OutChannels)
@@ -92,9 +152,7 @@ void FSpaceSwitchBoundaryInterface::GetCompanionChannels(const FSwitchBoundaryCh
 		return;
 	}
 
-	// GetInfoAndNumFloatChannels is the canonical resolver: it returns the control's channel-map entry and the number of
-	// float channels its transform block occupies (derived from the control type), so this stays correct as control
-	// types evolve instead of duplicating the type->count table here.
+	// Canonical resolver: the control's channel-map entry and how many float channels its transform block occupies.
 	const TPair<const FChannelMapInfo*, int32> ControlChannels =
 		FControlRigSequencerHelpers::GetInfoAndNumFloatChannels(ControlRig, InBoundary.ControlName, CRSection);
 	const FChannelMapInfo* ChannelInfo = ControlChannels.Key;
@@ -163,8 +221,7 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 		return;
 	}
 
-	// The space channel key has NOT committed to InNewFrame yet at notify time (same assumption as the constraint
-	// path - evaluating at InOldFrame gives the still-current boundary), so read the boundary spaces at InOldFrame.
+	// Read the boundary's two spaces at InOldFrame (the switch key hasn't committed to InNewFrame yet).
 	FMovieSceneControlRigSpaceBaseKey SpaceAfter, SpaceBefore;
 	SpaceChannel->Evaluate(InOldFrame, SpaceAfter);
 	SpaceChannel->Evaluate(InOldFrame - 1, SpaceBefore);
@@ -173,25 +230,196 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 		return; // no boundary at the current position -> nothing to recompensate
 	}
 
-	// Two behaviours: the switch's own pair follows it verbatim (steps 1-2, inside the shared helper), while authored
-	// keys it sweeps past flip sides of the boundary and get re-expressed into the now-active space (step 0, below) so
-	// the control does not pop.
 	const bool bForward = InNewFrame > InOldFrame;
+	// Shared CVAR, same as constraints: 0 = impose the offset, 1 = keep the swept key's world, 2 = keep world + hold key.
+	const int32 Mode = GetSwitchBoundaryOccupiedLandingMode();
+
+	// Mode-2 keep-world scratch, keyed by control name (see the struct decl for the same-control caveat).
+	FKeepWorldScratch* Scratch = (Mode == 2) ? &KeepWorldScratch.FindOrAdd(InBoundary.ControlName) : nullptr;
+	if (Scratch)
+	{
+		// New drag of this key (anchor no longer continues): reset its scratch.
+		if (Scratch->Anchor.IsSet() && Scratch->Anchor.GetValue() != InOldFrame)
+		{
+			Scratch->DragStartFrame.Reset();
+			Scratch->bDragStartAuthored = false;
+			Scratch->DragStartWorld.Reset();
+		}
+		if (!Scratch->DragStartFrame.IsSet())
+		{
+			Scratch->DragStartFrame = InOldFrame;
+			// Whether the drag started on an authored frame (the remove branch below skips deleting the user's key there).
+			Scratch->bDragStartAuthored = bOldFrameAuthored;
+			// The drag-start world, for the hold key.
+			Scratch->DragStartWorld = CaptureControlWorldAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, InOldFrame);
+		}
+		Scratch->Anchor = InNewFrame;
+	}
 
 	TArray<FMovieSceneFloatChannel*> FloatChannels;
 	TArray<FMovieSceneDoubleChannel*> DoubleChannels;
 	GetCompanionChannels(InBoundary, FloatChannels, DoubleChannels);
 
-	// The shared helper relocates the pair and re-solves tangents; this lambda supplies step 0 - re-expressing the
-	// frames it reports as flipped into the space now active at them (per-frame, so an animated parent is not folded in).
+	// Recompensate the swept keys: mode 0 imposes here; modes 1/2 capture each swept world here for the deferred re-key below.
+	TArray<FFrameNumber> DeferredSweptFrames;
+	TArray<FTransform> DeferredSweptWorlds; // parallel to DeferredSweptFrames
 	RelocateSweptSwitchBoundaryPair(FloatChannels, DoubleChannels, InOldFrame, InNewFrame, bOldFrameAuthored, InCarriedPair,
-		[bForward, &SpaceAfter, &SpaceBefore, Section, &InSequencer, &InBoundary](const TArray<FFrameNumber>& FlipFrames)
+		[Mode, bForward, Section, &InSequencer, &InBoundary, &InCarriedPair, &FloatChannels, &DoubleChannels, &DeferredSweptFrames, &DeferredSweptWorlds](const TArray<FFrameNumber>& FlipFrames)
 		{
-			// Every crossed frame flips the same direction within one move: forward captures the after-space, backward
-			// the before-space, and re-keys into the space now active at the swept frames.
-			const FMovieSceneControlRigSpaceBaseKey& CaptureSpace = bForward ? SpaceAfter : SpaceBefore;
-			const FMovieSceneControlRigSpaceBaseKey& TargetSpace  = bForward ? SpaceBefore : SpaceAfter;
-			FControlRigSpaceChannelHelpers::RecompensateFramesIntoSpace(
-				Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, Section, FlipFrames, CaptureSpace, TargetSpace);
+			if (Mode == 0)
+			{
+				// Impose: snap each swept key to the boundary's inside value (T-1 forward, T backward). Both directions,
+				// unlike constraints - a space always has an offset, there is no off/free side.
+				TArray<FFrameNumber> Sorted = FlipFrames;
+				Sorted.Sort();
+				auto Impose = [&Sorted](auto* Channel, const auto& OrigOpt)
+				{
+					if (!Channel || !OrigOpt.IsSet()) { return; }
+					auto Data = Channel->GetData();
+					const auto Value = OrigOpt.GetValue();
+					for (const FFrameNumber& Frame : Sorted)
+					{
+						const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+						for (int32 K = 0; K < Times.Num(); ++K) { if (Times[K] == Frame) { Data.GetValues()[K] = Value; break; } }
+					}
+				};
+				for (int32 Index = 0; Index < FloatChannels.Num(); ++Index)
+				{
+					Impose(FloatChannels[Index], bForward
+						? (InCarriedPair.FloatT1.IsValidIndex(Index) ? InCarriedPair.FloatT1[Index] : TOptional<FMovieSceneFloatValue>())
+						: (InCarriedPair.FloatT.IsValidIndex(Index)  ? InCarriedPair.FloatT[Index]  : TOptional<FMovieSceneFloatValue>()));
+				}
+				for (int32 Index = 0; Index < DoubleChannels.Num(); ++Index)
+				{
+					Impose(DoubleChannels[Index], bForward
+						? (InCarriedPair.DoubleT1.IsValidIndex(Index) ? InCarriedPair.DoubleT1[Index] : TOptional<FMovieSceneDoubleValue>())
+						: (InCarriedPair.DoubleT.IsValidIndex(Index)  ? InCarriedPair.DoubleT[Index]  : TOptional<FMovieSceneDoubleValue>()));
+				}
+			}
+			else
+			{
+				// Modes 1/2: capture each swept key's world (pre-relocate), re-keyed after compensation below.
+				for (const FFrameNumber& Frame : FlipFrames)
+				{
+					DeferredSweptFrames.Add(Frame);
+					DeferredSweptWorlds.Add(CaptureControlWorldAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, Frame));
+				}
+			}
 		});
+
+	// Commit the switch key to InNewFrame (idempotent).
+	{
+		auto Data = SpaceChannel->GetData();
+		const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+		bool bAlreadyAtNew = false;
+		int32 OldIndex = INDEX_NONE;
+		for (int32 Index = 0; Index < Times.Num(); ++Index)
+		{
+			if (Times[Index] == InNewFrame) { bAlreadyAtNew = true; break; }
+			if (Times[Index] == InOldFrame) { OldIndex = Index; }
+		}
+		if (!bAlreadyAtNew && OldIndex != INDEX_NONE)
+		{
+			Data.MoveKey(OldIndex, InNewFrame);
+		}
+	}
+
+	// Compensate the boundary to keep world; keep the non-Parent (entered) side - T when it's non-Parent, else T-1.
+	const bool bCompPreviousTick = (SpaceAfter.SpaceType != EMovieSceneControlRigSpaceType::Parent);
+	CompensateAtBoundary(InBoundary, InNewFrame, bCompPreviousTick, InSequencer);
+
+	// Re-key each swept key's captured world into its now-active space (one evaluation per swept frame).
+	for (int32 Index = 0; Index < DeferredSweptFrames.Num(); ++Index)
+	{
+		const FFrameNumber Frame = DeferredSweptFrames[Index];
+		// Prune keys the full-transform re-key fabricates on channels that had none.
+		TArray<bool> FloatHadKey;
+		FloatHadKey.SetNum(FloatChannels.Num());
+		for (int32 C = 0; C < FloatChannels.Num(); ++C) { FloatHadKey[C] = FloatChannels[C] && FloatChannels[C]->GetData().GetTimes().Contains(Frame); }
+
+		KeyControlWorldInCurrentSpaceAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, Frame, DeferredSweptWorlds[Index]);
+
+		for (int32 C = 0; C < FloatChannels.Num(); ++C)
+		{
+			if (FloatHadKey[C] || !FloatChannels[C]) { continue; }
+			auto Data = FloatChannels[C]->GetData();
+			const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+			for (int32 K = 0; K < Times.Num(); ++K) { if (Times[K] == Frame) { Data.RemoveKey(K); break; } }
+		}
+	}
+
+	// Mode 2: also restore a hold key at the drag-start frame with the control's original world, if the drag net-swept a key.
+	if (Scratch && Scratch->DragStartFrame.IsSet())
+	{
+		const FFrameNumber StartFrame = Scratch->DragStartFrame.GetValue();
+		const FFrameNumber Lo = FMath::Min(StartFrame, InNewFrame);
+		const FFrameNumber Hi = FMath::Max(StartFrame, InNewFrame);
+		// Net-swept = a companion key strictly between the drag-start and current boundary (excluding the sub-tick pair).
+		auto IsSweptUserKey = [Lo, Hi, InNewFrame, StartFrame](FFrameNumber F) -> bool
+		{
+			return F > Lo && F < Hi && F != (InNewFrame - 1) && F != (StartFrame - 1);
+		};
+		bool bNetSwept = false;
+		for (const FMovieSceneFloatChannel* Channel : FloatChannels)
+		{
+			if (!Channel) { continue; }
+			for (const FFrameNumber& T : Channel->GetData().GetTimes()) { if (IsSweptUserKey(T)) { bNetSwept = true; break; } }
+			if (bNetSwept) { break; }
+		}
+		if (!bNetSwept)
+		{
+			for (const FMovieSceneDoubleChannel* Channel : DoubleChannels)
+			{
+				if (!Channel) { continue; }
+				for (const FFrameNumber& T : Channel->GetData().GetTimes()) { if (IsSweptUserKey(T)) { bNetSwept = true; break; } }
+				if (bNetSwept) { break; }
+			}
+		}
+
+		if (bNetSwept && Scratch->DragStartWorld.IsSet())
+		{
+			// Restore the hold key at the drag-start frame from its captured world.
+			KeyControlWorldInCurrentSpaceAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, StartFrame, Scratch->DragStartWorld.GetValue());
+
+			// Carry the drag-start key's original interp/tangents.
+			for (int32 Index = 0; Index < FloatChannels.Num(); ++Index)
+			{
+				FMovieSceneFloatChannel* Channel = FloatChannels[Index];
+				if (!Channel || !InCarriedPair.FloatT.IsValidIndex(Index) || !InCarriedPair.FloatT[Index].IsSet()) { continue; }
+				auto Data = Channel->GetData();
+				const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+				for (int32 K = 0; K < Times.Num(); ++K)
+				{
+					if (Times[K] == StartFrame)
+					{
+						FMovieSceneFloatValue& V = Data.GetValues()[K];
+						const FMovieSceneFloatValue& Orig = InCarriedPair.FloatT[Index].GetValue();
+						V.InterpMode = Orig.InterpMode; V.TangentMode = Orig.TangentMode; V.Tangent = Orig.Tangent;
+						break;
+					}
+				}
+			}
+		}
+		// Not net-swept: drop a hold key we added. Skip if the drag started on the user's authored frame, or if the drag-start
+		// frame is the boundary's own relocated pair (InNewFrame / InNewFrame-1) - removing there would destroy that pair.
+		else if (!Scratch->bDragStartAuthored && StartFrame != InNewFrame && StartFrame != InNewFrame - 1)
+		{
+			auto RemoveAt = [](auto* Channel, FFrameNumber Frame)
+			{
+				if (!Channel) { return; }
+				auto Data = Channel->GetData();
+				const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+				for (int32 K = 0; K < Times.Num(); ++K) { if (Times[K] == Frame) { Data.RemoveKey(K); return; } }
+			};
+			for (FMovieSceneFloatChannel* Channel : FloatChannels) { RemoveAt(Channel, StartFrame); }
+			for (FMovieSceneDoubleChannel* Channel : DoubleChannels) { RemoveAt(Channel, StartFrame); }
+		}
+	}
+
+	// Re-solve tangents on every channel we rewrote (deferred swept re-keys in modes 1/2, and the mode-2 hold key).
+	if (DeferredSweptFrames.Num() > 0 || (Scratch && Scratch->DragStartFrame.IsSet()))
+	{
+		for (FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel) { Channel->AutoSetTangents(); } }
+		for (FMovieSceneDoubleChannel* Channel : DoubleChannels) { if (Channel) { Channel->AutoSetTangents(); } }
+	}
 }
