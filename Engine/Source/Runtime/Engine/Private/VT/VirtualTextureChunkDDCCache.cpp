@@ -64,7 +64,12 @@ public:
 			{
 				FVirtualTextureFileHeader Header;
 				*Ar << Header;
-				if (Header.Magic == FVirtualTextureFileHeader::CurrentMagic &&
+				const int64 ExpectedFileSize = static_cast<int64>(sizeof(FVirtualTextureFileHeader)) + Chunk->SizeInBytes;
+				if (Ar->TotalSize() != ExpectedFileSize)
+				{
+					UE_LOGF(LogVTDiskCache, Log, "Found invalid existing VT DDC cache %ls, size %" INT64_FMT " but expected %" INT64_FMT ", deleting", *FinalFilename, Ar->TotalSize(), ExpectedFileSize);
+				}
+				else if (Header.Magic == FVirtualTextureFileHeader::CurrentMagic &&
 					Header.Version == FVirtualTextureFileHeader::CurrentVersion &&
 					Header.HashSize <= kMaxHashSize)
 				{
@@ -130,6 +135,7 @@ public:
 		}
 
 		// Write to Disk
+		bool bWriteSucceeded = false;
 		{
 			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*TempFilename, 0));
 			if (!Ar)
@@ -147,6 +153,15 @@ public:
 			const int64 ArchiveOffset = Ar->Tell();
 			check(ArchiveOffset == sizeof(FVirtualTextureFileHeader));
 			Ar->Serialize(const_cast<void*>(ChunkData), ChunkDataSize);
+			bWriteSucceeded = Ar->Close();
+		}
+
+		if (!bWriteSucceeded)
+		{
+			// A full disk or an IO error leaves a short file. Promoting it would hand the streaming file cache a chunk that ends early, so drop it and let a later request retry.
+			UE_LOGF(LogVTDiskCache, Warning, "Failed to write VT DDC cache file %ls, deleting the partial file", *TempFilename);
+			PlatformFile.DeleteFile(*TempFilename);
+			return;
 		}
 
 		if (PlatformFile.MoveFile(*FinalFilename, *TempFilename))
