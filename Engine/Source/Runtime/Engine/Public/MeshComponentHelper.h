@@ -22,16 +22,17 @@ public:
 template<class T>
 FMaterialRelevance FMeshComponentHelper::GetMaterialRelevance(const T& Component, EShaderPlatform InShaderPlatform)
 {
-	// Combine the material relevance for all materials.
+	// Combine the material relevance for all materials. Relevance is asset state, so query the source asset.
 	FMaterialRelevance Result;
 	for (int32 ElementIndex = 0; ElementIndex < Component.GetNumMaterials(); ElementIndex++)
 	{
-		UMaterialInterface const* MaterialInterface = Component.GetMaterial(ElementIndex);
-		if (!MaterialInterface)
+		IMaterial* Material = Component.GetMaterial(ElementIndex);
+		UMaterialInterface const* MaterialAsset = Material ? Material->GetSourceAsset() : nullptr;
+		if (!MaterialAsset)
 		{
-			MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+			MaterialAsset = UMaterial::GetDefaultMaterial(MD_Surface);
 		}
-		Result |= MaterialInterface->GetRelevance_Concurrent(InShaderPlatform);
+		Result |= MaterialAsset->GetRelevance_Concurrent(InShaderPlatform);
 	}
 
 	TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;

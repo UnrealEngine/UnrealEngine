@@ -20,7 +20,7 @@ class FSkinnedMeshComponentHelper
 {
 public:
 	template <typename T>
-	static UMaterialInterface* GetMaterial(const T& InComponent, int32 InMaterialIndex);
+	static IMaterial* GetMaterial(const T& InComponent, int32 InMaterialIndex);
 
 	template <typename T>
 	static void GetUsedMaterials(const T& InComponent, TArray<UMaterialInterface*>& OutMaterials, bool bInGetDebugMaterials);
@@ -105,8 +105,9 @@ int32 FSkinnedMeshComponentHelper::GetValidMinLOD(const T& InComponent, const in
 }
 
 template<class T>
-UMaterialInterface* FSkinnedMeshComponentHelper::GetMaterial(const T& InComponent, int32 InMaterialIndex)
+IMaterial* FSkinnedMeshComponentHelper::GetMaterial(const T& InComponent, int32 InMaterialIndex)
 {
+	// Components store overrides as TObjectPtr<UMaterialInterface>, scene proxy descs as IMaterial*.
 	if (InComponent.OverrideMaterials.IsValidIndex(InMaterialIndex) && InComponent.OverrideMaterials[InMaterialIndex])
 	{
 		return InComponent.OverrideMaterials[InMaterialIndex];
@@ -131,9 +132,10 @@ void FSkinnedMeshComponentHelper::GetUsedMaterials(const T& InComponent, TArray<
 		const int32 NumMaterials = FMath::Max(SkinnedAsset->GetMaterials().Num(), InComponent.OverrideMaterials.Num());
 		for (int32 MatIdx = 0; MatIdx < NumMaterials; ++MatIdx)
 		{
-			// GetMaterial will determine the correct material to use for this index.  
-			UMaterialInterface* MaterialInterface = InComponent.GetMaterial(MatIdx);
-			OutMaterials.Add(MaterialInterface);
+			// GetMaterial will determine the correct material to use for this index.
+			// The used-materials list feeds asset-keyed systems, so report the source asset.
+			IMaterial* Material = InComponent.GetMaterial(MatIdx);
+			OutMaterials.Add(Material ? Material->GetSourceAsset() : nullptr);
 		}
 
 		TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;

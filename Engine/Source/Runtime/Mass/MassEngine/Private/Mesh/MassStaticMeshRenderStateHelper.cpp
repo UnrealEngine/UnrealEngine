@@ -91,7 +91,10 @@ bool FMassBaseStaticMeshRenderStateHelper::ShouldCreateNaniteProxy(Nanite::FMate
 
 UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetMaterial(const int32 MaterialIndex, const bool bDoingNaniteMaterialAudit) const
 {
-	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
+	// Hand out the source asset: materials sharing an asset are indistinguishable to a
+	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
+	IMaterial* Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 bool FMassBaseStaticMeshRenderStateHelper::HasValidNaniteData() const
@@ -137,8 +140,7 @@ void FMassBaseStaticMeshRenderStateHelper::InitializeSceneProxyDescDynamicProper
 	Super::InitializeSceneProxyDescDynamicProperties();
 
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
-	TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials = GetOverrideMaterials();
-	SceneProxyDesc.OverrideMaterials = reinterpret_cast<TArrayView<TObjectPtr<UMaterialInterface>>&>(OverrideMaterials); // ugly cast, but just making it work for now. It would mean to change the SceneProxyDesc to fix this.
+	SceneProxyDesc.SetOverrideMaterials(GetOverrideMaterials());
 	SceneProxyDesc.NaniteResources = GetNaniteResources();
 	SceneProxyDesc.SetMaterialRelevance(GetMaterialRelevance(GetScene()->GetShaderPlatform()));
 	SceneProxyDesc.SetCollisionResponseToChannels(GetCollisionResponseToChannels());

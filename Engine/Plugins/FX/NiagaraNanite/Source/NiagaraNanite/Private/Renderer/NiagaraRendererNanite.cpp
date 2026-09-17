@@ -283,7 +283,7 @@ namespace NiagaraRendererNaniteLocal
 			OutDesc.StaticMesh						= StaticMesh;
 			OutDesc.NaniteResources					= StaticMesh->GetRenderData()->GetNaniteResources();
 			OutDesc.BodySetup						= StaticMesh->GetBodySetup();
-			OutDesc.OverrideMaterials				= MakeArrayView(OverrideMaterials);
+			OutDesc.SetOverrideMaterials(OverrideMaterials);
 			OutDesc.Scene							= Scene;
 			OutDesc.World							= World;
 			OutDesc.FeatureLevel					= Scene->GetFeatureLevel();

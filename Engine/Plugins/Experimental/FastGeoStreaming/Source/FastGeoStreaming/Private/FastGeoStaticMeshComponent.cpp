@@ -262,7 +262,10 @@ bool FFastGeoStaticMeshComponentBase::ShouldCreateNaniteProxy(Nanite::FMaterialA
 
 UMaterialInterface* FFastGeoStaticMeshComponentBase::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
-	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
+	// Hand out the source asset: materials sharing an asset are indistinguishable to a
+	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
+	IMaterial* Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 const FCollisionResponseContainer& FFastGeoStaticMeshComponentBase::GetCollisionResponseToChannels() const
@@ -352,7 +355,7 @@ void FFastGeoStaticMeshComponentBase::InitializeSceneProxyDescDynamicProperties(
 
 	// Initialize non-serialized properties
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
-	SceneProxyDesc.OverrideMaterials = OverrideMaterials;
+	SceneProxyDesc.SetOverrideMaterials(OverrideMaterials);
 	SceneProxyDesc.NaniteResources = GetNaniteResources();
 	SceneProxyDesc.BodySetup = GetBodySetup();
 	SceneProxyDesc.SetMaterialRelevance(GetMaterialRelevance(GetScene()->GetShaderPlatform()));

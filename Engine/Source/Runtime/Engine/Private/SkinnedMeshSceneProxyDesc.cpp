@@ -25,8 +25,17 @@
 #endif
 
 FSkinnedMeshSceneProxyDesc::FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component)
-{ 
+{
 	InitializeFromSkinnedMeshComponent(Component);
+}
+
+void FSkinnedMeshSceneProxyDesc::SetOverrideMaterials(TConstArrayView<TObjectPtr<UMaterialInterface>> InMaterials)
+{
+	OverrideMaterials.Reset(InMaterials.Num());
+	for (const TObjectPtr<UMaterialInterface>& Material : InMaterials)
+	{
+		OverrideMaterials.Add(Material);
+	}
 }
 
 void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinnedMeshComponent* InComponent)
@@ -89,7 +98,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	OverlayMaterial = InComponent->GetOverlayMaterial();
 	InComponent->GetMaterialSlotsOverlayMaterial(MaterialSlotsOverlayMaterial);
 	MeshDeformerInstances = &InComponent->GetMeshDeformerInstances();
-	OverrideMaterials = InComponent->OverrideMaterials;
+	SetOverrideMaterials(InComponent->OverrideMaterials);
 	SkinCacheUsage = InComponent->SkinCacheUsage;
 #if WITH_EDITOR
 	SectionIndexPreview = InComponent->GetSectionPreview();
@@ -178,7 +187,7 @@ UMaterialInterface* FSkinnedMeshSceneProxyDesc::GetOverlayMaterial() const
 	return OverlayMaterial;
 }
 
-UMaterialInterface* FSkinnedMeshSceneProxyDesc::GetMaterial(int32 MaterialIndex) const
+IMaterial* FSkinnedMeshSceneProxyDesc::GetMaterial(int32 MaterialIndex) const
 {
 	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
 }
@@ -191,9 +200,10 @@ void FSkinnedMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& O
 		const int32 NumMaterials = FMath::Max(GetSkinnedAsset()->GetMaterials().Num(), OverrideMaterials.Num() );
 		for( int32 MatIdx = 0; MatIdx < NumMaterials; ++MatIdx )
 		{
-			// GetMaterial will determine the correct material to use for this index.
-			UMaterialInterface* MaterialInterface = GetMaterial( MatIdx );
-			OutMaterials.Add( MaterialInterface );
+			// GetMaterial will determine the correct material to use for this index. This list feeds
+			// asset-keyed systems (ObjectCache, recompile tracking), so report the source asset.
+			IMaterial* Material = GetMaterial( MatIdx );
+			OutMaterials.Add( Material ? Material->GetSourceAsset() : nullptr );
 		}
 
 		bool bUseGlobalMeshOverlayMaterial = false;

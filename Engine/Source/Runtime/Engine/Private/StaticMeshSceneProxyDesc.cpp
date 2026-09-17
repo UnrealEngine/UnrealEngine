@@ -42,12 +42,21 @@ FStaticMeshSceneProxyDesc::FStaticMeshSceneProxyDesc(const UStaticMeshComponent*
 
 FStaticMeshSceneProxyDesc::~FStaticMeshSceneProxyDesc() = default;
 
+void FStaticMeshSceneProxyDesc::SetOverrideMaterials(TConstArrayView<TObjectPtr<UMaterialInterface>> InMaterials)
+{
+	OverrideMaterials.Reset(InMaterials.Num());
+	for (const TObjectPtr<UMaterialInterface>& Material : InMaterials)
+	{
+		OverrideMaterials.Add(Material);
+	}
+}
+
 void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticMeshComponent* InComponent)
 {
 	InitializeFromPrimitiveComponent(InComponent);
 
 	StaticMesh = InComponent->GetStaticMesh();
-	OverrideMaterials = const_cast<UStaticMeshComponent*>(InComponent)->OverrideMaterials;
+	SetOverrideMaterials(InComponent->OverrideMaterials);
 	OverlayMaterial = InComponent->GetOverlayMaterial();
 	OverlayMaterialMaxDrawDistance = InComponent->GetOverlayMaterialMaxDrawDistance();
 	InComponent->GetMaterialSlotsOverlayMaterial(MaterialSlotsOverlayMaterial);
@@ -118,7 +127,7 @@ void FStaticMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& Ou
 	FStaticMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
 }
 
-UMaterialInterface* FStaticMeshSceneProxyDesc::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit, bool bIgnoreNaniteOverrideMaterials) const
+IMaterial* FStaticMeshSceneProxyDesc::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit, bool bIgnoreNaniteOverrideMaterials) const
 {
 	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit, bIgnoreNaniteOverrideMaterials);
 }
@@ -213,7 +222,9 @@ bool FStaticMeshSceneProxyDesc::UseNaniteOverrideMaterials(bool bDoingMaterialAu
 
 UMaterialInterface* FStaticMeshSceneProxyDesc::GetNaniteAuditMaterial(int32 MaterialIndex) const
 {
-	return GetMaterial(MaterialIndex, true);
+	// The audit inspects asset state (blend modes, usage flags, shading models).
+	IMaterial* Material = GetMaterial(MaterialIndex, true);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 void FStaticMeshSceneProxyDesc::SetCollisionResponseToChannels(const FCollisionResponseContainer& InContainer)

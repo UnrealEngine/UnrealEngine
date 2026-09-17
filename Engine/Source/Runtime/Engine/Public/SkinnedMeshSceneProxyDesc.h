@@ -15,6 +15,7 @@
 
 #include "Components/ExternalMorphSet.h"
 
+class IMaterial;
 class USkinnedAsset;
 class UPhysicsAsset;
 class UMaterialInterface;
@@ -45,7 +46,8 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	ENGINE_API bool ShouldDrawDebugSkeleton() const;
 	ENGINE_API const TOptional<FLinearColor>& GetDebugDrawColor() const;
 	ENGINE_API void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const;
-	ENGINE_API UMaterialInterface* GetMaterial(int32 MaterialIndex) const;
+	// The runtime material for a slot. Anything the asset decides (blend mode, usage flags) is queried on GetSourceAsset().
+	ENGINE_API IMaterial* GetMaterial(int32 MaterialIndex) const;
 	ENGINE_API int32 GetBoneIndex( FName BoneName ) const;
 	UE_DEPRECATED(5.7, "Please use GetMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	ENGINE_API FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
@@ -91,7 +93,12 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	UMaterialInterface* OverlayMaterial = nullptr;
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 	const FMeshDeformerInstanceSet* MeshDeformerInstances = nullptr;
-	TArrayView<const TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	// Non-owning snapshot of the slot override materials; the producer keeps the objects alive.
+	TArray<IMaterial*> OverrideMaterials;
+
+	ENGINE_API void SetOverrideMaterials(TConstArrayView<TObjectPtr<UMaterialInterface>> InMaterials);
+
 	TArrayView<const ESkinCacheUsage> SkinCacheUsage{};
 	int32 PredictedLODLevel = 0;
 	int32 MinLODLevel = 0;

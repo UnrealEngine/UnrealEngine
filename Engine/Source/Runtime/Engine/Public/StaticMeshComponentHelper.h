@@ -53,7 +53,7 @@ public:
 	static void GetUsedRayTracingOnlyMaterials(const T& Component, TArray<UMaterialInterface*>& OutMaterials);
 
 	template<class T>
-	static UMaterialInterface* GetMaterial(const T& Component, int32 MaterialIndex, bool bDoingNaniteMaterialAudit = false, bool bIgnoreNaniteOverrideMaterials = false);
+	static IMaterial* GetMaterial(const T& Component, int32 MaterialIndex, bool bDoingNaniteMaterialAudit = false, bool bIgnoreNaniteOverrideMaterials = false);
 
 	template<class T>
 	static void GetUsedMaterials(const T& Component, TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials);
@@ -79,7 +79,30 @@ public:
 	template<class T, bool bAssumeRenderDataIsReady = false>
 	static FPrimitiveSceneProxy* CreateSceneProxy(T& Component, FStaticMeshComponentHelper::ESceneProxyCreationError* OutError = nullptr);
 
+	// Components store overrides as TObjectPtr<UMaterialInterface>, scene proxy descs as IMaterial*. Null = no override.
 	template<class T>
+	static IMaterial* GetOverrideMaterial(const T& Component, int32 MaterialIndex)
+	{
+		if constexpr (HasOverridesMaterialsMember<std::remove_reference_t<T>>)
+		{
+			if (Component.OverrideMaterials.IsValidIndex(MaterialIndex))
+			{
+				return Component.OverrideMaterials[MaterialIndex];
+			}
+		}
+		else
+		{
+			const auto& OverrideMaterials = Component.GetOverrideMaterials();
+			if (OverrideMaterials.IsValidIndex(MaterialIndex))
+			{
+				return OverrideMaterials[MaterialIndex];
+			}
+		}
+		return nullptr;
+	}
+
+	template<class T>
+	UE_DEPRECATED(5.9, "Override storage is IMaterial-typed on scene proxy descs; use GetOverrideMaterial(Component, MaterialIndex).")
 	static TConstArrayView<TObjectPtr<UMaterialInterface>> GetOverrideMaterials(const T& Component)
 	{
 		if constexpr (HasOverridesMaterialsMember<std::remove_reference_t<T>>)
@@ -98,33 +121,25 @@ void FStaticMeshComponentHelper::GetUsedRayTracingOnlyMaterials(const T& Compone
 {
 	TArray<UMaterialInterface*> RayTracingMaterials;
 
-	const auto& OverrideMaterials = GetOverrideMaterials(Component);
-
 	if (UStaticMesh* StaticMesh = Component.GetStaticMesh())
 	{
-		StaticMesh->GetUsedMaterials(RayTracingMaterials, [&Component, &OverrideMaterials](int32 MaterialIndex)
+		StaticMesh->GetUsedMaterials(RayTracingMaterials, [&Component](int32 MaterialIndex)
 		{
-			UMaterialInterface* OutMaterial = nullptr;
-
-			// If we have a base materials array, use that
-			if (OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
-			{
-				OutMaterial = OverrideMaterials[MaterialIndex];
-			}
-			// Otherwise get from static mesh
-			else if (Component.GetStaticMesh())
+			IMaterial* OutMaterial = GetOverrideMaterial(Component, MaterialIndex);
+			if (OutMaterial == nullptr && Component.GetStaticMesh())
 			{
 				OutMaterial = Component.GetStaticMesh()->GetMaterial(MaterialIndex);
 			}
 
-			if (OutMaterial)
+			// The used-materials list feeds asset-keyed systems, so report the source asset.
+			if (UMaterialInterface* SourceAsset = OutMaterial ? OutMaterial->GetSourceAsset() : nullptr)
 			{
 				//@note FH: temporary preemptive PostLoad until zenloader load ordering improvements
-				OutMaterial->ConditionalPostLoad();
+				SourceAsset->ConditionalPostLoad();
 
-				if (UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride())
+				if (SourceAsset->GetNaniteOverride())
 				{
-					return OutMaterial;
+					return SourceAsset;
 				}
 			}
 
@@ -140,33 +155,26 @@ void FStaticMeshComponentHelper::GetUsedRayTracingOnlyMaterials(const T& Compone
 }
 
 template<class T>
-UMaterialInterface* FStaticMeshComponentHelper::GetMaterial(const T& Component, int32 MaterialIndex, bool bDoingNaniteMaterialAudit, bool bIgnoreNaniteOverrideMaterials)
+IMaterial* FStaticMeshComponentHelper::GetMaterial(const T& Component, int32 MaterialIndex, bool bDoingNaniteMaterialAudit, bool bIgnoreNaniteOverrideMaterials)
 {
-	UMaterialInterface* OutMaterial = nullptr;
-
-	const auto& OverrideMaterials = GetOverrideMaterials(Component);
-
-	// If we have a base materials array, use that
-	if (OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
-	{
-		OutMaterial = OverrideMaterials[MaterialIndex];
-	}
-	// Otherwise get from static mesh
-	else if (Component.GetStaticMesh())
+	IMaterial* OutMaterial = GetOverrideMaterial(Component, MaterialIndex);
+	if (OutMaterial == nullptr && Component.GetStaticMesh())
 	{
 		OutMaterial = Component.GetStaticMesh()->GetMaterial(MaterialIndex);
 	}
 
-	// If we have a nanite override, use that
-	if (OutMaterial)
+	// PostLoad and the Nanite override live on the source asset.
+	if (UMaterialInterface* SourceAsset = OutMaterial ? OutMaterial->GetSourceAsset() : nullptr)
 	{
 		//@note FH: temporary preemptive PostLoad until zenloader load ordering improvements
-		OutMaterial->ConditionalPostLoad();
+		SourceAsset->ConditionalPostLoad();
 
 		if (!bIgnoreNaniteOverrideMaterials && Component.UseNaniteOverrideMaterials(bDoingNaniteMaterialAudit))
 		{
-			UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride();
-			OutMaterial = NaniteOverride != nullptr ? NaniteOverride : OutMaterial;
+			if (UMaterialInterface* NaniteOverride = SourceAsset->GetNaniteOverride())
+			{
+				OutMaterial = NaniteOverride;
+			}
 		}
 	}
 
@@ -178,7 +186,12 @@ void FStaticMeshComponentHelper::GetUsedMaterials(const T& Component, TArray<UMa
 {
 	if (Component.GetStaticMesh())
 	{
-		Component.GetStaticMesh()->GetUsedMaterials(OutMaterials, [&Component](int32 Index) { return Component.GetMaterial(Index); });
+		// The used-materials list feeds asset-keyed systems, so report the source asset.
+		Component.GetStaticMesh()->GetUsedMaterials(OutMaterials, [&Component](int32 Index)
+		{
+			IMaterial* Material = Component.GetMaterial(Index);
+			return Material ? Material->GetSourceAsset() : nullptr;
+		});
 
 		// For ray tracing if the mesh is using nanite override materials we need to include fallback materials as well
 		if (IsRayTracingAllowed() && Component.GetStaticMesh()->bSupportRayTracing && Component.UseNaniteOverrideMaterials(false))
@@ -261,14 +274,17 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 
 	for (FPSOPrecacheVertexFactoryDataPerMaterialIndex& VFsPerMaterial : VFTypesPerMaterialIndex)
 	{
-		UMaterialInterface* MaterialInterface = Component.GetMaterial(VFsPerMaterial.MaterialIndex);
-		if (MaterialInterface == nullptr)
+		// PSOs are decided by the asset; a material instance forwards PSO collection to its parent
+		// chain anyway (see UMaterialInstance::PrecachePSOs).
+		IMaterial* Material = Component.GetMaterial(VFsPerMaterial.MaterialIndex);
+		UMaterialInterface* MaterialAsset = Material ? Material->GetSourceAsset() : nullptr;
+		if (MaterialAsset == nullptr)
 		{
-			MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+			MaterialAsset = UMaterial::GetDefaultMaterial(MD_Surface);
 		}
 
 		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
-		ComponentParams.MaterialInterface = MaterialInterface;
+		ComponentParams.MaterialInterface = MaterialAsset;
 		ComponentParams.VertexFactoryDataList = VFsPerMaterial.VertexFactoryDataList;
 		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
 	}

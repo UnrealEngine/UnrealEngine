@@ -2676,8 +2676,8 @@ FStaticMeshSceneProxy::FRayTracingLODInfo::FRayTracingLODInfo(const FStaticMeshS
 			SectionInfo.Material = (bUseDefaultMaterial || UPSOPrecacheSettingsManager::GetFallbackMaterial() == nullptr) ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();
 		}
 
-		// If there isn't an applied material, fall back to the default material.
-		if(!SectionInfo.Material)
+		// Sections are built with a resolved asset; substitute otherwise.
+		if (SectionInfo.Material == nullptr || SectionInfo.Material->GetSourceAsset() == nullptr)
 		{
 			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);
 		}

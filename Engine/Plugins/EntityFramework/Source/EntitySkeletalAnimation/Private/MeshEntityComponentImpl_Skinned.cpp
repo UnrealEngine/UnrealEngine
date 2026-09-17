@@ -309,7 +309,10 @@ void FMeshEntityComponentImpl_Skinned::GetStreamingRenderAssetInfo(FStreamingTex
 	{
 		FPrimitiveMaterialInfo MaterialData;
 
-		MaterialData.Material = FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+		// TODO: FPrimitiveMaterialInfo is still UMaterialInterface-typed for now, so it takes the source asset,
+		// which is currently identical to the IMaterial as UMaterialInterface is the only implementer at the moment.
+		IMaterial* Material = FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+		MaterialData.Material = Material ? Material->GetSourceAsset() : nullptr;
 		MaterialData.UVChannelData = SkinnedAsset->GetUVChannelData(MaterialIndex);
 		MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
 
@@ -335,7 +338,7 @@ void FMeshEntityComponentImpl_Skinned::InitializeSceneProxyDescDynamicProperties
 	DestroyMeshObject();
 
 	GetMaterialsFromComponent(OverrideMaterials);
-	SceneProxyDesc.OverrideMaterials = OverrideMaterials;
+	SceneProxyDesc.SetOverrideMaterials(OverrideMaterials);
 	SceneProxyDesc.SkinCacheUsage = {};
 	SceneProxyDesc.MaterialRelevance = GetMaterialRelevance(GetScene()->GetShaderPlatform());
 	SceneProxyDesc.SkinnedAsset = GetSkinnedAsset();
@@ -533,7 +536,10 @@ void FMeshEntityComponentImpl_Skinned::UpdateRenderProxy(float DeltaTime)
 
 UMaterialInterface* FMeshEntityComponentImpl_Skinned::GetMaterial(int32 MaterialIndex) const
 {
-	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+	// Hand out the source asset: materials sharing an asset are indistinguishable to a
+	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
+	IMaterial* Material = FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 int32 FMeshEntityComponentImpl_Skinned::GetNumMaterials() const

@@ -85,7 +85,7 @@ void FStaticMeshStateStreamImpl::Render_OnCreate(const FStaticMeshStaticState& S
 
 	FStaticMeshSceneProxyDesc Desc;
 	Desc.StaticMesh = Mesh;
-	Desc.OverrideMaterials = const_cast<TArray<TObjectPtr<UMaterialInterface>>&>(Ds.GetOverrideMaterials());
+	Desc.SetOverrideMaterials(Ds.GetOverrideMaterials());
 	Desc.CustomPrimitiveData = &Object.CustomPrimitiveData;
 	Desc.Scene = &Scene;
 	Desc.FeatureLevel = Scene.GetFeatureLevel();

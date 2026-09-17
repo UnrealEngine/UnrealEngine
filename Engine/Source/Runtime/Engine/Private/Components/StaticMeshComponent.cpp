@@ -2933,7 +2933,10 @@ void UStaticMeshComponent::GetActorDescProperties(FPropertyPairsMap& PropertyPai
 
 UMaterialInterface* UStaticMeshComponent::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
-	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
+	// Hand out the source asset: materials sharing an asset are indistinguishable to a
+	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
+	IMaterial* Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 UMaterialInterface* UStaticMeshComponent::GetMaterial(int32 MaterialIndex) const

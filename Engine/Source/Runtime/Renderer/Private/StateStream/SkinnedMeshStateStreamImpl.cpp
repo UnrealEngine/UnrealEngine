@@ -142,7 +142,7 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 
 	FSkinnedMeshSceneProxyDesc Desc;
 	Desc.SkinnedAsset = SkinnedAsset;
-	Desc.OverrideMaterials = const_cast<TArray<TObjectPtr<UMaterialInterface>>&>(Ds.GetOverrideMaterials());
+	Desc.SetOverrideMaterials(Ds.GetOverrideMaterials());
 	Desc.CustomPrimitiveData = &Object.CustomPrimitiveData;
 	Desc.Scene = &Scene;
 	Desc.FeatureLevel = Scene.GetFeatureLevel();

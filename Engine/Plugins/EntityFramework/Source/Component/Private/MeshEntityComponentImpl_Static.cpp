@@ -103,7 +103,7 @@ void FMeshEntityComponentImpl_Static::InitializeSceneProxyDescDynamicProperties(
 		}
 
 		GetMaterialsFromComponent(OverrideMaterials);
-		SceneProxyDesc.OverrideMaterials = OverrideMaterials;
+		SceneProxyDesc.SetOverrideMaterials(OverrideMaterials);
 	}
 }
 
@@ -229,7 +229,10 @@ void FMeshEntityComponentImpl_Static::GetStreamingRenderAssetInfo(FStreamingText
 	{
 		FPrimitiveMaterialInfo MaterialData;
 
-		MaterialData.Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, false);
+		// TODO: FPrimitiveMaterialInfo is still UMaterialInterface-typed for now, so it takes the source asset,
+		// which is currently identical to the IMaterial as UMaterialInterface is the only implementer at the moment.
+		IMaterial* Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, false);
+		MaterialData.Material = Material ? Material->GetSourceAsset() : nullptr;
 		MaterialData.UVChannelData = StaticMesh->GetUVChannelData(MaterialIndex);
 		MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
 
@@ -314,7 +317,10 @@ bool FMeshEntityComponentImpl_Static::ShouldCreateNaniteProxy(Nanite::FMaterialA
 
 UMaterialInterface* FMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
-	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
+	// Hand out the source asset: materials sharing an asset are indistinguishable to a
+	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
+	IMaterial* Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 const Nanite::FResources* FMeshEntityComponentImpl_Static::GetNaniteResources() const

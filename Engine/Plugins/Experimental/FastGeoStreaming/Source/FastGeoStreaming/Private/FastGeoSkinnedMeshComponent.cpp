@@ -117,7 +117,7 @@ void FFastGeoSkinnedMeshComponentBase::InitializeSceneProxyDescDynamicProperties
 
 	// Initialize non-serialized properties
 	FSkinnedMeshSceneProxyDesc& SceneProxyDesc = GetSkinnedMeshSceneProxyDesc();
-	SceneProxyDesc.OverrideMaterials = OverrideMaterials;
+	SceneProxyDesc.SetOverrideMaterials(OverrideMaterials);
 	SceneProxyDesc.SkinCacheUsage = SkinCacheUsage;
 	SceneProxyDesc.MaterialRelevance = GetMaterialRelevance(GetScene()->GetShaderPlatform());
 	SceneProxyDesc.MeshObject = MeshObject;
@@ -260,7 +260,10 @@ void FFastGeoSkinnedMeshComponentBase::ForEachMaterial(TFunctionRef<void(UMateri
 
 UMaterialInterface* FFastGeoSkinnedMeshComponentBase::GetMaterial(int32 MaterialIndex) const
 {
-	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+	// Hand out the source asset: materials sharing an asset are indistinguishable to a
+	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
+	IMaterial* Material = FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 int32 FFastGeoSkinnedMeshComponentBase::GetNumMaterials() const

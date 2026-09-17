@@ -1534,12 +1534,13 @@ FSceneProxy::FFallbackLODInfo::FFallbackLODInfo(
 		FSectionInfo SectionInfo;
 
 		// Determine the material applied to this element of the LOD.
-		UMaterialInterface* Material = InProxyDesc.GetMaterial(Section.MaterialIndex, /*bDoingNaniteMaterialAudit*/ false, /*bIgnoreNaniteOverrideMaterials*/ true);
+		IMaterial* Material = InProxyDesc.GetMaterial(Section.MaterialIndex, /*bDoingNaniteMaterialAudit*/ false, /*bIgnoreNaniteOverrideMaterials*/ true);
 #if WITH_EDITORONLY_DATA
 		SectionInfo.MaterialIndex = Section.MaterialIndex;
 #endif
 
-		if (Material == nullptr)
+		// Sections are built with a resolved asset; substitute otherwise.
+		if (Material == nullptr || Material->GetSourceAsset() == nullptr)
 		{
 			Material = UMaterial::GetDefaultMaterial(MD_Surface);
 		}
@@ -2484,7 +2485,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	#endif
 
 		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material or hidden.
-		UMaterialInterface* ShadingMaterial = !MaterialSection.bHidden ? InMeshDesc.GetMaterial(UseMaterialIndex) : nullptr;
+		IMaterial* ShadingMaterial = !MaterialSection.bHidden ? InMeshDesc.GetMaterial(UseMaterialIndex) : nullptr;
 		//check(ShadingMaterial);
 		/*if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 		{
@@ -2492,34 +2493,38 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 			MaterialRelevance |= Material->GetRelevance(FeatureLevel);
 		}*/
 
-		bool bValidUsage = ShadingMaterial && ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh) && ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
+		// Usage flags are asset state; a null asset (no material, or one that has not resolved) falls back below.
+		UMaterialInterface* ShadingAsset = ShadingMaterial ? ShadingMaterial->GetSourceAsset() : nullptr;
 
-		if (MaterialSection.bHasVoxels && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Voxels))
+		bool bValidUsage = ShadingAsset && ShadingAsset->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh) && ShadingAsset->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
+
+		if (MaterialSection.bHasVoxels && ShadingAsset && !ShadingAsset->CheckMaterialUsage_Concurrent(MATUSAGE_Voxels))
 		{
 			bValidUsage = false;
 		}
 
-		if (MaterialSection.bHasCurves && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Curves))
+		if (MaterialSection.bHasCurves && ShadingAsset && !ShadingAsset->CheckMaterialUsage_Concurrent(MATUSAGE_Curves))
 		{
 			bValidUsage = false;
 		}
 
-		if (bHasAssemblies && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_NaniteAssemblies))
+		if (bHasAssemblies && ShadingAsset && !ShadingAsset->CheckMaterialUsage_Concurrent(MATUSAGE_NaniteAssemblies))
 		{
 			bValidUsage = false;
 		}
 
-		if (ShadingMaterial == nullptr || !bValidUsage || InMeshDesc.UsePSOPrecacheFallbackMaterial())
+		if (ShadingAsset == nullptr || !bValidUsage || InMeshDesc.UsePSOPrecacheFallbackMaterial())
 		{
 			UMaterialInterface* FallbackMaterial = (InMeshDesc.UsePSOPrecacheFallbackMaterial() && UPSOPrecacheSettingsManager::GetFallbackMaterial()) ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 			ShadingMaterial = MaterialSection.bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : FallbackMaterial;
+			ShadingAsset = ShadingMaterial->GetSourceAsset();
 		}
 
 		MaterialSection.ShadingMaterialProxy = ShadingMaterial->GetRenderProxy();
 
 		MaterialSection.LocalUVDensities = MaterialAudit.GetLocalUVDensities(UseMaterialIndex);
 
-		SectionNumTwoSidedTriangles += ShadingMaterial->IsTwoSided() ? MeshSection.NumTriangles : 0;
+		SectionNumTwoSidedTriangles += ShadingAsset->IsTwoSided() ? MeshSection.NumTriangles : 0;
 		SectionNumTriangles += MeshSection.NumTriangles;
 
 		//MaterialsInUse_GameThread.Add(ShadingMaterial);
@@ -2569,8 +2574,9 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 					UseMaterialIndex = FMath::Clamp(LODInfo->LODMaterialMap[SectionIndex], 0, SkinnedAsset->GetNumMaterials());
 				}
 
-				UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(UseMaterialIndex);
-				if (ShadingMaterial == nullptr)
+				IMaterial* ShadingMaterial = InMeshDesc.GetMaterial(UseMaterialIndex);
+				// Sections are built with a resolved asset; substitute otherwise.
+				if (ShadingMaterial == nullptr || ShadingMaterial->GetSourceAsset() == nullptr)
 				{
 					ShadingMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 				}

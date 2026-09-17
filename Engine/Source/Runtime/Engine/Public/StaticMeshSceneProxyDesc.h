@@ -5,6 +5,7 @@
 #include "PrimitiveSceneProxyDesc.h"
 #include "Components/StaticMeshComponent.h" // STATICMESH_ENABLE_DEBUG_RENDERING
 
+class IMaterial;
 class UBodySetup;
 class FTextureResource;
 struct FStaticMeshComponentLODInfo;
@@ -17,7 +18,11 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	ENGINE_API void InitializeFromStaticMeshComponent(const UStaticMeshComponent*);
 
-	TArrayView<TObjectPtr<UMaterialInterface>>	OverrideMaterials;
+	// Non-owning snapshot of the slot override materials; the producer keeps the objects alive.
+	TArray<IMaterial*> OverrideMaterials;
+
+	ENGINE_API void SetOverrideMaterials(TConstArrayView<TObjectPtr<UMaterialInterface>> InMaterials);
+
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 	TArray<UMaterialCacheVirtualTexture*> MaterialCacheTextures;
 
@@ -183,7 +188,8 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 	// End FPrimitiveSceneProxyDesc interface
 
-	ENGINE_API UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit = false, bool bIgnoreNaniteOverrideMaterials = false) const;
+	// The runtime material for a slot. Anything the asset decides (blend mode, usage flags) is queried on GetSourceAsset().
+	ENGINE_API IMaterial* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit = false, bool bIgnoreNaniteOverrideMaterials = false) const;
 	ENGINE_API int32 GetNumMaterials() const;
 
 	bool ShouldCreateMaterialCacheProxy() const;

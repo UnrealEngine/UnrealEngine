@@ -2106,7 +2106,10 @@ void USkinnedMeshComponent::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) c
 
 UMaterialInterface* USkinnedMeshComponent::GetMaterial(int32 MaterialIndex) const
 {
-	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+	// Hand out the source asset: materials sharing an asset are indistinguishable to a
+	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
+	IMaterial* Material = FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 int32 USkinnedMeshComponent::GetMaterialIndex(FName MaterialSlotName) const
