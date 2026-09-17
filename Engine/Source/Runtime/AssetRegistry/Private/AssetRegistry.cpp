@@ -8891,8 +8891,14 @@ void FAssetRegistryImpl::OnDirectoryRescanRequired(FInterfaceWriteScopeLock& Sco
 	{
 		FString& PackageNamePath = DirPathsAndPackageNames[DirIndex].Value;
 		FDirectoryResults& Result = Results[DirIndex];
-		EnumerateAssetsByPathNoTags(*PackageNamePath, [&Result](const FAssetData& AssetData)
+		EnumerateAssetsByPathNoTags(*PackageNamePath, [this, &Result](const FAssetData& AssetData)
 			{
+				// Keep assets located in cooked IoStore, FPackageName::IteratePackagesInDirectory function called below does not list assets located in IoStore
+				const FAssetPackageData* PackageData = State.GetAssetPackageData(AssetData.PackageName);
+				if (PackageData && PackageData->GetPackageLocation() == FPackageName::EPackageLocationFilter::IoDispatcher)
+				{
+					return true;
+				}
 				Result.RemovedLongPackageNames.Add(AssetData.PackageName);
 				return true;
 			}, true /* bRecursive */, true /* bIncludeOnlyOnDiskAssets */);
