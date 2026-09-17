@@ -1927,7 +1927,7 @@ private:
         return IrNode;
     }
 
-    TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode, const CExprIdentifierFunction& AstIdentifierFunction)
+    TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode, const CExprIdentifierFunction& AstIdentifierFunction, bool bCoerceResult)
     {
         const CFunction& PrototypeCalleeFunction = *AstIdentifierFunction._Function.GetPrototypeDefinition();
         // Native methods are required to implement the prototype of the base
@@ -2001,6 +2001,10 @@ private:
                 IrNode->bResultUsed = AstNode.bResultUsed;
                 IrNode->SetResolvedCalleeType(IrInstCalleeType);
                 IrNode->IrSetResultType(&IrInstCalleeType->GetReturnType());
+                if (!bCoerceResult)
+                {
+                    return IrNode;
+                }
                 return CoerceToType(Move(IrNode), AstResultType);
             }
         }
@@ -2022,6 +2026,10 @@ private:
                     Move(CoercedIrArgument.AsRef()));
                 IrNode->SetResolvedCalleeType(AstNode.GetResolvedCalleeType());
                 IrNode->SetResultType(&PrototypeCalleeType->GetReturnType());
+                if (!bCoerceResult)
+                {
+                    return IrNode;
+                }
                 if (TSPtr<CExpressionBase> CoercedIrNode = MaybeCoerceToType(
                     IrNode,
                     AstResultType))
@@ -2047,13 +2055,13 @@ private:
         return IrNode;
     }
 
-    TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode)
+    TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode, bool bCoerceResult = true)
     {
         const TSPtr<CExpressionBase>& AstCallee = AstNode.GetCallee();
         if (AstCallee->GetNodeType() == EAstNodeType::Identifier_Function)
         {
             const CExprIdentifierFunction& AstIdentifierFunction = static_cast<const CExprIdentifierFunction&>(*AstCallee);
-            return GenInvocation(AstNode, AstIdentifierFunction);
+            return GenInvocation(AstNode, AstIdentifierFunction, bCoerceResult);
         }
 
         const CFunctionType& CalleeType = AstCallee->GetResultType(_Program)->GetNormalType().AsChecked<CFunctionType>();
@@ -2706,7 +2714,27 @@ private:
         CScope* Scope = AstNode._Scope ? AstNode._Scope : _Scope;
         TGuardValue<CScope*> ScopeGuard(_Scope, Scope);
         TSRef<CExprSpawn> IrNode = NewIrNode<CExprSpawn>();
-        IrNode->SetExpr(GenNode(AstNode.Expr()));
+        if (AstNode.Expr() && AstNode.Expr()->GetNodeType() == EAstNodeType::Invoke_Invocation)
+        {
+            // The spawned invocation's value is never produced as the value of the `spawn`: that is the task,
+            // and the value is recovered (and coerced) from the task when awaited. A result coercion here
+            // would wrap the invocation, and the BPVM backend needs the body to be the bare invocation so
+            // that it can store the task through the spawn's destination.
+            CExprInvocation& AstInvocation = static_cast<CExprInvocation&>(*AstNode.Expr());
+            TGuardValue<const Vst::Node*> MappedVstNodeGuard(
+                _MappedVstNode,
+                AstInvocation.GetMappedVstNode() ? AstInvocation.GetMappedVstNode() : _MappedVstNode);
+            TSRef<CExpressionBase> IrInvocation = GenInvocation(AstInvocation, /*bCoerceResult*/ false);
+            IrInvocation->_Attributes = AstInvocation._Attributes;
+            IrInvocation->Effects = AstInvocation.Effects;
+            IrNode->SetExpr(Move(IrInvocation));
+        }
+        else
+        {
+            ULANG_ASSERTF(_TargetVM == SBuildParams::EWhichVM::VerseVM,
+                "Semantic analysis only admits a single invocation as the body of `spawn` outside the new VM");
+            IrNode->SetExpr(GenNode(AstNode.Expr()));
+        }
         IrNode->_Scope = AstNode._Scope;
         return IrNode;
     }
