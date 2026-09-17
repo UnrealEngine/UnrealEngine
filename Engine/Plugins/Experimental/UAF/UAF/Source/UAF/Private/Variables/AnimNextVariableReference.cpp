@@ -11,6 +11,7 @@
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
 #include "IAnimNextUncookedOnlyModule.h"
+#include "UObject/UObjectThreadContext.h"
 #endif // WITH_EDITOR
 
 #include "RigVMRuntimeAsset.h"
@@ -211,7 +212,16 @@ void FAnimNextVariableReference::PostSerialize(const FArchive& Ar)
 		}
 		else if (Name != NAME_None)
 		{
-			ValidateVariableNameAndGuid(Name, CachedGuid, Object, Ar.GetArchiveState().GetArchiveName());
+			// If the variable reference references a variable on the same asset - which is currently mid-load - we cannot validate safely.
+			// In that case skip validation as the reference and variable should not have been able to get out of sync in the first place.
+			const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+			const UObject* LoadingObject = SerializeContext ? SerializeContext->SerializedObject : nullptr;
+
+			const bool bIsLoadingSelfReference = Object && Object->IsA<UUAFRigVMAsset>() && LoadingObject && (LoadingObject == Object || LoadingObject->IsIn(Object));
+			if (!bIsLoadingSelfReference)
+			{
+				ValidateVariableNameAndGuid(Name, CachedGuid, Object, Ar.GetArchiveState().GetArchiveName());
+			}
 		}
 	}
 	else if (Ar.IsObjectReferenceCollector() && Ar.IsModifyingWeakAndStrongReferences() && Name != NAME_None)
