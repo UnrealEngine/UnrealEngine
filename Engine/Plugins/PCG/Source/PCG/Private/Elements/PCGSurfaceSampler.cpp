@@ -9,6 +9,8 @@
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGPin.h"
+#include "Compute/PCGKernelHelpers.h"
+#include "Compute/Elements/PCGSurfaceSamplerKernel.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSurfaceData.h"
 #include "Helpers/PCGAsync.h"
@@ -406,6 +408,16 @@ UPCGSurfaceSamplerSettings::UPCGSurfaceSamplerSettings()
 FText UPCGSurfaceSamplerSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("SurfaceSamplerNodeTooltip", "Generates points in two dimensional domain that sample the Surface input and lie within the Bounding Shape input.");
+}
+
+void UPCGSurfaceSamplerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+{
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
+
+	// The surface is the only input the kernel consumes. The Bounding Shape pin cannot be evaluated on the GPU and is rejected during kernel validation.
+	CreateParams.NodeInputPinsToWire = { PCGSurfaceSamplerConstants::SurfaceLabel };
+
+	PCGKernelHelpers::CreateKernel<UPCGSurfaceSamplerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 }
 #endif
 

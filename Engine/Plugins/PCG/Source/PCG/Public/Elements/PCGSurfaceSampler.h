@@ -120,6 +120,8 @@ public:
 	virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const override;
 	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins) override;
 	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 #endif
 	virtual bool UseSeed() const override { return true; }
 
@@ -131,25 +133,25 @@ protected:
 
 public:
 	/** Controls the grid cell size, down to a minimum size defined by the Point Extents. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin="0", PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin="0", PCG_OverridableCPUAndGPUWithReadback))
 	float PointsPerSquaredMeter = 0.1f;
 
 	/** Extents of the points to create (e.g. half their total size) */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_OverridableCPUAndGPUWithReadback))
 	FVector PointExtents = FVector(50.0f);
 
 	/** Controls how points are placed in their cell with 0 being in the center and 1 being anywhere inside the full cell size. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin="0", PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin="0", PCG_OverridableCPUAndGPUWithReadback))
 	float Looseness = 1.0f;
 
 	/** If no Bounding Shape input is provided, the actor bounds are used to limit the sample generation domain.
 	* This option allows ignoring the actor bounds and generating over the entire surface. Use with caution as this
 	* may generate a lot of points.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_OverridableCPUAndGPUWithReadback))
 	bool bUnbounded = false;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Points", meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Points", meta = (PCG_OverridableCPUAndGPU))
 	bool bApplyDensityToPoints = true;
 
 	/** Each PCG point represents a discretized, volumetric region of world space. The points' Steepness value [0.0 to
@@ -157,7 +159,7 @@ public:
 	 * increasing its influence over the density from the point's center up to two times the bounds. At 1, it will
 	 * represent a binary box function with the size of the point's bounds.
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Points", meta=(ClampMin="0", ClampMax="1", PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Points", meta=(ClampMin="0", ClampMax="1", PCG_OverridableCPUAndGPU))
 	float PointSteepness = 0.5f;
 
 #if WITH_EDITORONLY_DATA

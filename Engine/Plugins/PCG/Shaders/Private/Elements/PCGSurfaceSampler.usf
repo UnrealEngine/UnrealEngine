@@ -1,0 +1,105 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+[numthreads(64, 1, 1)]
+void PCGSurfaceSamplerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	if (ThreadIndex >= GetNumThreads().x) return;
+
+	uint OutDataIndex, OutElemIndex;
+	if (!Out_GetThreadData(ThreadIndex, OutDataIndex, OutElemIndex))
+	{
+		return;
+	}
+
+	if (ThreadIndex == 0)
+	{
+		const float3 PointExtents = SurfaceSampler_GetPointExtents();
+		Out_SetBoundsMin(OutDataIndex, OutElemIndex, -PointExtents);
+		Out_SetBoundsMax(OutDataIndex, OutElemIndex, PointExtents);
+		Out_SetSteepness(OutDataIndex, OutElemIndex, PointSteepness_GetOverridableValue());
+		Out_SetColor(OutDataIndex, OutElemIndex, float4(1.0f, 1.0f, 1.0f, 1.0f));
+	}
+
+	const uint CellCountX = SurfaceSampler_GetCellCountX();
+	if (CellCountX == 0)
+	{
+		Out_RemovePoint(OutDataIndex, OutElemIndex);
+		return;
+	}
+
+	// Cells are indexed in world space so that the sample pattern is stable as the sampling bounds move.
+	const uint2 LocalCell = uint2(OutElemIndex % CellCountX, OutElemIndex / CellCountX);
+	const int2 Cell = SurfaceSampler_GetCellMin() + int2(LocalCell);
+	uint Seed = ComputeSeed(GetSeed(), (uint)Cell.x, (uint)Cell.y);
+	const float Ratio = SurfaceSampler_GetRatio();
+	const float Chance = FRand(Seed);
+
+	if (Chance >= Ratio)
+	{
+		Out_RemovePoint(OutDataIndex, OutElemIndex);
+		return;
+	}
+
+	const float RandX = FRand(Seed);
+	const float RandY = FRand(Seed);
+	const float2 CellCorner = SurfaceSampler_GetGridOrigin() + float2(LocalCell) * SurfaceSampler_GetCellSize();
+	const float2 CellOffset = SurfaceSampler_GetInnerCellOffset() + float2(RandX, RandY) * SurfaceSampler_GetInnerCellSize();
+	float3 Position = float3(CellCorner + CellOffset, SurfaceSampler_GetPreProjectionDisplacement());
+
+	if (SurfaceSampler_GetNeedsLocalTransformation() != 0)
+	{
+		// Rotate the sample plane onto the surface plane, about the surface origin.
+		const float3 PreProjectionOrigin = SurfaceSampler_GetPreProjectionOrigin();
+		Position = PreProjectionOrigin + Quat_RotateVector(SurfaceSampler_GetPreProjectionRotation(), Position - PreProjectionOrigin);
+	}
+
+	// Project onto the surface. Landscape height only depends on the horizontal position, so the pre-projection height is discarded.
+	Position.z = Surface_GetHeight(Position);
+
+	float Density = 1.0f;
+
+	// Reject points which fall outside the sampler bounds.
+	if (SurfaceSampler_GetBoundsCheckEnabled() != 0)
+	{
+		const float3 BoundsMin = SurfaceSampler_GetBoundsMin();
+		const float3 BoundsMax = SurfaceSampler_GetBoundsMax();
+
+		bool bInsideBounds = IntersectAABB(Position, BoundsMin, BoundsMax);
+		if (bInsideBounds && SurfaceSampler_GetBoxCheckEnabled() != 0)
+		{
+			const float3 LocalPosition = mul(float4(Position, 1.0f), SurfaceSampler_GetWorldToLocal()).xyz;
+			bInsideBounds = all(LocalPosition >= SurfaceSampler_GetLocalBoundsMin()) && all(LocalPosition <= SurfaceSampler_GetLocalBoundsMax());
+		}
+
+		if (!bInsideBounds)
+		{
+			if (SurfaceSampler_GetKeepZeroDensityPoints() == 0)
+			{
+				Out_RemovePoint(OutDataIndex, OutElemIndex);
+				return;
+			}
+
+			Density = 0.0f;
+		}
+	}
+
+	if (bApplyDensityToPoints_GetOverridableValue())
+	{
+		Density *= (Ratio - Chance) / Ratio;
+	}
+
+	const float3 Normal = normalize(Surface_GetNormal(Position));
+	float3 TangentX = float3(Normal.z, 0.0f, -Normal.x);
+	const float TangentXLengthSquared = dot(TangentX, TangentX);
+	TangentX = (TangentXLengthSquared > 1e-8f) ? (TangentX * rsqrt(TangentXLengthSquared)) : float3(1.0f, 0.0f, 0.0f);
+
+	const float3 TangentY = normalize(cross(Normal, TangentX));
+	const FQuat Rotation = Quat_FromMatrix(float3x3(TangentX, TangentY, Normal));
+
+	Out_SetPosition(OutDataIndex, OutElemIndex, Position);
+	Out_SetRotation(OutDataIndex, OutElemIndex, Rotation);
+	Out_SetScale(OutDataIndex, OutElemIndex, float3(1.0f, 1.0f, 1.0f));
+	Out_SetDensity(OutDataIndex, OutElemIndex, Density);
+	Out_SetSeed(OutDataIndex, OutElemIndex, Seed);
+}
