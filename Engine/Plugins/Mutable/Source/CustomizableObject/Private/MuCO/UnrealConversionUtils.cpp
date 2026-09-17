@@ -1245,6 +1245,9 @@ namespace UnrealConversionUtils
 			Result
 		]()
 		{
+			Result->OverlayMaterial = SkeletalMesh->GetOverlayMaterial();
+			Result->OverlayMaterialMaxDrawDistance = SkeletalMesh->GetOverlayMaterialMaxDrawDistance();
+
 			Result->LODs.SetNum(LODEnd);
 			for (int32 LODIndex = LODBegin; LODIndex < LODEnd; ++LODIndex)
 			{

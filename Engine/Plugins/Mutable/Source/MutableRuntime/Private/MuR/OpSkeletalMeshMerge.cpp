@@ -152,5 +152,20 @@ namespace UE::Mutable::Private
 				}
 			}
 		}
+		
+		// Overlay Material
+		if (!Result.OverlayMaterial.Get())
+		{
+			Result.OverlayMaterial = AddedMesh.OverlayMaterial;
+			Result.OverlayMaterialMaxDrawDistance = AddedMesh.OverlayMaterialMaxDrawDistance;
+		}
+		else
+		{
+			if (AddedMesh.OverlayMaterial.Get())
+			{
+				UE_LOGF(LogMutableCore, Display, "Both meshes to be merged contain an OverlayMaterial so the one on the Base Mesh will be used for the result.");
+			}
+		}
+		
 	}	
 }

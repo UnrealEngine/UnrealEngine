@@ -41,7 +41,7 @@ namespace UE::Mutable::Private
 			New->ShadowPhysicsAsset = ShadowPhysicsAsset;
 			New->bEnablePerPolyCollision = bEnablePerPolyCollision;
 
-			// Shallow copy, LODs and Materials are not necesarily owned by the FSkeletalMesh.
+			// Shallow copy, LODs and Materials are not necessarily owned by the FSkeletalMesh.
 			New->LODs = LODs;	
 			New->MaterialSlotMaterials = MaterialSlotMaterials;
 
@@ -67,6 +67,9 @@ namespace UE::Mutable::Private
 			
 			New->SkeletalMeshAddress = SkeletalMeshAddress;
 
+			New->OverlayMaterial = OverlayMaterial;
+			New->OverlayMaterialMaxDrawDistance = OverlayMaterialMaxDrawDistance;
+
 			return New;
 		}
 
@@ -81,6 +84,9 @@ namespace UE::Mutable::Private
 		TPassthroughObjectPtr<USkeletalMeshLODSettings> LODSettings;
 		
 		TPassthroughObjectPtr<USkeleton> Skeleton;
+		
+		TPassthroughObjectPtr<UMaterialInterface> OverlayMaterial;
+		float OverlayMaterialMaxDrawDistance = 0.0f;
 
 		bool bEnablePerPolyCollision = false;
 

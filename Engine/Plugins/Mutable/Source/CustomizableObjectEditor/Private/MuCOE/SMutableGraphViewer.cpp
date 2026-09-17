@@ -89,6 +89,7 @@
 #include "MuT/NodeSurfaceConditional.h"
 #include "MuT/NodeMatrixConditional.h"
 #include "MuT/NodeMatrixSwitch.h"
+#include "MuT/NodeSkeletalMeshObjectReference.h"
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -667,6 +668,11 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		{
 			AddChildFunc(SkeletalMeshVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshObjectReference::GetStaticType())
+	{
+		// Nothing to show
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshNew::GetStaticType())

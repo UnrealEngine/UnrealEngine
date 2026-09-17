@@ -2675,7 +2675,10 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 		Component->SkeletalMesh->PostProcessAnimClass->PassthroughObject.Get() :
 		nullptr;
 	SkeletalMesh->SetPostProcessAnimBlueprint(PostProcessAnimBP);
-
+	
+	SkeletalMesh->SetOverlayMaterial(Component->SkeletalMesh->OverlayMaterial.Get());
+	SkeletalMesh->SetOverlayMaterialMaxDrawDistance(Component->SkeletalMesh->OverlayMaterialMaxDrawDistance);
+	
 	SkeletalMesh->SetShadowPhysicsAsset(Component->SkeletalMesh->ShadowPhysicsAsset.Get());
 
 	const bool bEnableRayTracingFix = EnableRayTracingFix == 2 || (EnableRayTracingFix == 1 && !SkeletalMesh->NeverStream);
