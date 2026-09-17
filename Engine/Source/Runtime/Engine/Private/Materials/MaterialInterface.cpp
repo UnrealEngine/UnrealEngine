@@ -16,6 +16,7 @@
 #include "Materials/MaterialSharedPrivate.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/ObjectSaveOverride.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
@@ -87,6 +88,14 @@ static FAutoConsoleVariableRef CVarStripUnusedDefaultTextures(
 	GShouldStripUnusedDefaultTextures,
 	TEXT("If enabled, unused Default textures will be discarded at cook time.\n"),
 	ECVF_ReadOnly);
+
+// Used to eliminate programmatic transient package dependencies to enable editor time validation private ones
+static bool GSkipSavingInlinedReferencesInEditor = true;
+static FAutoConsoleVariableRef CVarSkipSavingInlinedReferencesInEditor(
+	TEXT("r.Material.SkipSavingInlinedReferencesInEditor"),
+	GSkipSavingInlinedReferencesInEditor,
+	TEXT("If enabled, ReferencedDefaultTextures and all hard object references in the cached expression data are excluded from non-cook (editor) package saves.\n"),
+	ECVF_Default);
 #endif
 
 bool IsHairStrandsGeometrySupported(const EShaderPlatform Platform)
@@ -2593,6 +2602,49 @@ void UMaterialInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	if (ObjectSaveContext.IsCooking())
 	{
 		GShaderCompilerStats->IncrementMaterialCook();
+	}
+#endif // WITH_EDITOR
+}
+
+void UMaterialInterface::CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext)
+{
+	Super::CollectSaveOverrides(SaveContext);
+
+#if WITH_EDITOR
+	// ReferencedDefaultTextures and the cached expression data's FunctionInfos inline every default texture / material function reachable.
+	// Both are rebuilt by UpdateCachedExpressionData on every editor load and only consumed from disk by cooked packages.
+	// So mark them transient for non-cook saves. This keeps the inlined assets out of the uncooked package's direct imports, 
+	// which would otherwise fail the PKG_NotExternallyReferenceable save validation.
+	if (!SaveContext.IsCooking() && GSkipSavingInlinedReferencesInEditor && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		FObjectSaveOverride ObjSaveOverride;
+
+		auto AddTransientPropertyOverride = [&ObjSaveOverride](const UStruct* InOwner, FName InPropertyName)
+		{
+			if (FProperty* Property = FindFProperty<FProperty>(InOwner, InPropertyName))
+			{
+				FPropertySaveOverride PropOverride;
+				PropOverride.PropertyPath = FFieldPath(Property);
+				PropOverride.bMarkTransient = true;
+				ObjSaveOverride.PropOverrides.Add(MoveTemp(PropOverride));
+			}
+		};
+
+		AddTransientPropertyOverride(UMaterialInterface::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterialInterface, ReferencedDefaultTextures));
+		// The cached expression data properties below are not written into uncooked packages, but the reference collector
+		// pass UMaterialInterface::Serialize exposes all assets inside the CachedExpressionData as direct imports.
+		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, FunctionInfos));
+		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, ParameterCollectionInfos));
+		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, ReferencedTextureCollections));
+		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, ReferencedExternalCodeExpressionClasses));
+		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, NamedGrassTypes));
+		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, MaterialCacheTags));
+		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, MaterialLayers));
+
+		if (!ObjSaveOverride.PropOverrides.IsEmpty())
+		{
+			SaveContext.AddSaveOverride(this, MoveTemp(ObjSaveOverride));
+		}
 	}
 #endif // WITH_EDITOR
 }

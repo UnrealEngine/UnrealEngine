@@ -3798,6 +3798,10 @@ void UMaterialInstance::PostLoad()
 		}
 	}
 
+#if WITH_EDITOR
+	UpdateCachedData();
+#endif
+
 	for (UObject* Texture : ReferencedDefaultTextures)
 	{
 		if (Texture)
@@ -3811,9 +3815,6 @@ void UMaterialInstance::PostLoad()
 	FilterOutPlatformShadingModels(GMaxRHIShaderPlatform, ShadingModels);
 #endif
 
-#if WITH_EDITOR
-	UpdateCachedData();
-#endif
 
 	// called before we cache the uniform expression as a call to SubsurfaceProfileRT/SpecularProfileRT affects the data in there
 	PropagateDataToMaterialProxy();

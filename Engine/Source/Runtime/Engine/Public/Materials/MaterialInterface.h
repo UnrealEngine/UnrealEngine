@@ -1559,6 +1559,7 @@ public:
 #endif
 
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	ENGINE_API virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext) override;
 
 	/**
 	* Sort the texture streaming data by names to accelerate search. Only sorts if required.
