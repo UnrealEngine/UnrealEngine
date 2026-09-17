@@ -56,6 +56,16 @@
 	<Property Name="NessBuildPluginArgs" Value="-EnablePlugin=$(NessPlugins)"/>
 	<Property Name="NessRunPluginArgs" Value="-EnablePlugins=$(NessPlugins)"/>
 
+	<!-- The hooks the suite exercises are compiled out unless UE_WITH_NESS is defined, and it is off by default,
+	     so a target that does not opt in would otherwise be tested against stock serialization. Passing it here
+	     rather than expecting each target to set it keeps any project testable.
+
+	     TargetRules.GlobalDefinitions is [RequiresUniqueBuildEnvironment], which is why a Target.cs adding this
+	     define also has to leave the shared build environment. On the command line it is not a violation: UBT
+	     builds the baseline it compares against with the same arguments, so the define is present on both sides.
+	     A target that already defines it to 1 gets an identical, and therefore benign, redefinition. -->
+	<Property Name="NessBuildDefines" Value="-Define:UE_WITH_NESS=1"/>
+
 	<!-- RunCommandlet already supplies -abslog -stdout -CrashForUAT -unattended -NoLogTimes. -->
 	<Property Name="NessCommandletArgs" Value="$(NessRunPluginArgs) -assets=$(NessAssetSet)"/>
 	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) -skipassets=$(NessSkipAssets)" If="'$(NessSkipAssets)' != ''"/>
@@ -94,7 +104,7 @@
 		<Agent Name="Ness Compile $(ProjectName) $(EditorPlatform)" Type="$(CompileAgentType)">
 			<Node Name="$(CompileNodeName)">
 				<Compile Target="ShaderCompileWorker" Platform="$(EditorPlatform)" Configuration="Development"/>
-				<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(RootDir)/$(ProjectFile)" Configuration="Development" Arguments="$(NessBuildPluginArgs) $(AdditionalEditorCompileArgs)"/>
+				<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(RootDir)/$(ProjectFile)" Configuration="Development" Arguments="$(NessBuildPluginArgs) $(NessBuildDefines) $(AdditionalEditorCompileArgs)"/>
 			</Node>
 			<Label Category="$(CompileCategory)" Name="Ness Compile $(ProjectName) $(EditorPlatform)" Requires="$(CompileNodeName)"/>
 		</Agent>
