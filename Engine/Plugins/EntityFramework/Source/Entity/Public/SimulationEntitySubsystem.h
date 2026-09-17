@@ -10,6 +10,7 @@
 #define UE_API ENTITY_API
 
 class ASimulationEntity;
+class UNetDriver;
 
 // Owns the world's ASimulationEntity actor: spawns one no later than PostInitialize and caches a pointer to it.
 UCLASS(MinimalAPI)
@@ -28,8 +29,13 @@ public:
 	//~End of UWorldSubsystem interface
 
 private:
+	/** A world can start replicating long after its entities began simulating, as UGameInstance::EnableListenServer does. */
+	void OnStartReplicatingWorldForNetDriver(UWorld* World, UNetDriver* NetDriver);
+
 	UPROPERTY(Transient)
 	TObjectPtr<ASimulationEntity> SimulationEntityActor;
+
+	FDelegateHandle StartReplicatingWorldHandle;
 };
 
 #undef UE_API

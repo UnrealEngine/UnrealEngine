@@ -48,8 +48,11 @@ namespace UE::Net::EntityReplicationUtil
 	 */
 	ENTITY_API bool CanBeReplicated(verse::entity* Entity);
 
-	/** Adds the entity to the replication system and apply the settings from the replication_component */
-	ENTITY_API void StartReplicatingEntity(verse::entity* Entity, verse::replication_component* ReplicationComponent);
+	/** 
+	 * Adds the entity to the replication system and apply the settings from the replication_component
+	 * @return Return true if the entity was added or is already part of at least one Iris replication system
+	 */
+	ENTITY_API bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component* ReplicationComponent);
 
 	/** Adds the subobject and all child subobjects parented to it into the replication system. */
 	ENTITY_API void StartReplicatingSubObject(const verse::entity* Entity, verse::replication_component* RepComp, const UObject* Owner, UObject* SubObjectToReplicate, ELifetimeCondition NetCondition);

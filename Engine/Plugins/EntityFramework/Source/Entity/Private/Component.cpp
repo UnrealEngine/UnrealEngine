@@ -741,7 +741,7 @@ void component::NotifyBeginSimulation()
 		const UWorld* World = GetWorldOrOuterWorldInternal();
 		if (UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World))
 		{
-			if (replication_component* RepComp = Entity->GetComponentByType<replication_component>())
+			if (replication_component* RepComp = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<replication_component>(Entity))
 			{
 				UE::Net::FEntityNetAccess::StartReplicatingComponent(RepComp, this);
 			}

@@ -198,21 +198,21 @@ bool FReplicatedDataRegistry::SetSubObjectNetCondition(const UObject* SubObject,
 
 	if (!ParentKey)
 	{
-		ensure(false);
+		ensureMsgf(false, TEXT("Cannot set the net condition of SubObject: %s to %s because it was never registered with a parent"), *GetNameSafe(SubObject), *UEnum::GetValueAsString(NetCondition));
 		return false;
 	}
 
 	FSubObjectsOfParent* SubObjectList = ChildrenLists.FindByKey(*ParentKey);
 	if (!SubObjectList)
 	{
-		ensure(false);
+		ensureMsgf(false, TEXT("Cannot set the net condition of SubObject: %s to %s because its parent: %s has no subobject list"), *GetNameSafe(SubObject), *UEnum::GetValueAsString(NetCondition), *GetNameSafe(ParentKey->ResolveObjectPtr()));
 		return false;
 	}
 
 	FSubObjectEntry* SubObjectEntry = SubObjectList->Children.FindByKey(SubObject);
 	if (!SubObjectEntry)
 	{
-		ensure(false);
+		ensureMsgf(false, TEXT("Cannot set the net condition of SubObject: %s to %s because it is missing from the subobject list of its parent: %s"), *GetNameSafe(SubObject), *UEnum::GetValueAsString(NetCondition), *GetNameSafe(ParentKey->ResolveObjectPtr()));
 		return false;
 	}
 
@@ -306,8 +306,17 @@ void replication_component::PostEndSimulation()
 
 void replication_component::StartReplicationPostBeginSim()
 {
-	if (IsSimulating() && IsReplicationEnabled())
+	if (IsSimulating() && IsReplicationEnabled() && !bIsAddedToIris)
 	{
+		// Make sure all components are registered
+		for (TNonNullPtr<component> Component : Entity->GetComponents())
+		{
+			if (Component->IsSupportedForNetworking() && !ReplicatedDataRegistry.IsRegistered(Component))
+			{
+				AddReplicatedComponent(Component);
+			}
+		}
+
 		StartReplication();
 	}
 }
@@ -316,9 +325,10 @@ void replication_component::StartReplication()
 {
 	ensureMsgf(IsReplicationEnabled(), TEXT("StartReplication called on entity %s while their replication_component is disabled"), *GetNameSafe(Entity));
 
-	UE::Net::EntityReplicationUtil::StartReplicatingEntity(Entity, this);
-
-	bIsAddedToIris = true;
+	if (!bIsAddedToIris)
+	{
+		bIsAddedToIris = UE::Net::EntityReplicationUtil::StartReplicatingEntity(Entity, this);
+	}
 }
 
 void replication_component::StopReplication()
@@ -745,14 +755,24 @@ void replication_component::StartReplicatingComponent(component* Component)
 
 	UE_LOGF(LogNetEntity, Verbose, "%s: '%ls(0x%p)' in '%ls(0x%p)'", __FUNCTION__, *GetNameSafe(Component),Component, *GetNameSafe(Entity), Entity.Get().Get());
 
-	// Update the netcondition in case it changed between Initialize and BeginSimulation
 	const ELifetimeCondition NetCondition = Component->GetReplicationCondition();
-	const bool bNewCondition = ReplicatedDataRegistry.SetSubObjectNetCondition(Component, NetCondition);
+
+	const bool bWasRegistered = ReplicatedDataRegistry.IsRegistered(Component);
+	if (!bWasRegistered)
+	{
+		// A component might not be registered if it was initialized when the world did not have a NetDriver yet
+		AddReplicatedComponent(Component);
+	}
+	else
+	{
+		// Update the netcondition in case it changed between Initialize and BeginSimulation
+		ReplicatedDataRegistry.SetSubObjectNetCondition(Component, NetCondition);
+	}
 
 	if (ensure(Entity->IsSimulating()) && IsReplicationEnabled())
 	{
-		// If the entity is inside Begin simulation, the component was already added to Iris via PreBeginSimulation
-		if (!FEntityNetworkAccess::IsInsideBeginSimulation(Entity))
+		const bool bIsAlreadyInIris = bWasRegistered && FEntityNetworkAccess::IsInsideBeginSimulation(Entity);
+		if (!bIsAlreadyInIris)
 		{
 			UE::Net::EntityReplicationUtil::StartReplicatingSubObject(Entity, this, Entity, Component, NetCondition);
 		}

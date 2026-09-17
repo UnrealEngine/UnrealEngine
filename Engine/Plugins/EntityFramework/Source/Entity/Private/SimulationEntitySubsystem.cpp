@@ -6,6 +6,9 @@
 #include "HAL/IConsoleManager.h"
 #include "SimulationEntity.h"
 
+#include "Engine/NetDriver.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+
 static bool bDestroySimulationEntityActorOnWorldCleanup = true;
 static FAutoConsoleVariableRef CVarRollbackDestroySimulationEntityActorOnWorldCleanup(
 	TEXT("SceneGraph.DestroySimulationEntityActorOnWorldCleanup"), bDestroySimulationEntityActorOnWorldCleanup,
@@ -25,6 +28,21 @@ void USimulationEntitySubsystem::PostInitialize()
 	Super::PostInitialize();
 
 	GetOrCreateSimulationEntityActor();
+
+	StartReplicatingWorldHandle = UE::Net::FReplicationSystemUtil::OnStartReplicatingWorldForNetDriver.AddUObject(this, &USimulationEntitySubsystem::OnStartReplicatingWorldForNetDriver);
+}
+
+void USimulationEntitySubsystem::OnStartReplicatingWorldForNetDriver(UWorld* World, UNetDriver* NetDriver)
+{
+	if (World != GetWorld() || !NetDriver || NetDriver->NetDriverName != NAME_GameNetDriver)
+	{
+		return;
+	}
+
+	if (SimulationEntityActor)
+	{
+		SimulationEntityActor->StartReplicationForSimulatingEntities();
+	}
 }
 
 ASimulationEntity* USimulationEntitySubsystem::GetOrCreateSimulationEntityActor()
@@ -55,6 +73,9 @@ ASimulationEntity* USimulationEntitySubsystem::GetOrCreateSimulationEntityActor(
 void USimulationEntitySubsystem::PreDeinitialize()
 {
 	Super::PreDeinitialize();
+
+	UE::Net::FReplicationSystemUtil::OnStartReplicatingWorldForNetDriver.Remove(StartReplicatingWorldHandle);
+	StartReplicatingWorldHandle.Reset();
 
 	if (bDestroySimulationEntityActorOnWorldCleanup && SimulationEntityActor)
 	{

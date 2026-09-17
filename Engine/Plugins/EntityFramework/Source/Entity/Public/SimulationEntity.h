@@ -111,6 +111,9 @@ public:
 	// This should only ever be used if you need to add global services etc.
 	static UE_API verse::simulation_entity* GetRootSimulationEntity(TNotNull<const UWorld*> InWorld);
 
+	/** Starts replication for every entity that was already simulating when the world became replicated */
+	UE_API void StartReplicationForSimulatingEntities();
+
 	// Returns the most relevant simulation entity associated with a location.
 	static UE_API verse::simulation_entity* GetSimulationEntity(TNotNull<const UWorld*> InWorld, const FVector& InLocation);
 
