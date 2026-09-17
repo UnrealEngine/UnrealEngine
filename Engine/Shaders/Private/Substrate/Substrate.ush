@@ -3432,7 +3432,7 @@ FSubstrateData SubstrateSelectParameterBlending(FSubstrateData A, FSubstrateData
 	#endif
 }
 
-void SubstrateGetThinFilmF0F90(float NoV, float ThinFilmNormalizedThickness, float ThinFilmIOR, inout float3 OutF0, inout float3 OutF90)
+void SubstrateEvaluateThinFilmF0F90(float NoV, float ThinFilmNormalizedThickness, float ThinFilmIOR, inout float3 OutF0, inout float3 OutF90)
 {
 	const float3 F0 = OutF0;
 	const float3 F90 = OutF90;
@@ -3468,7 +3468,7 @@ FSubstrateThinFilmOutput SubstrateGetThinFilmF0F90(float NoV, float3 F0, float3 
 	FSubstrateThinFilmOutput Output;
 	Output.F0 = F0;
 	Output.F90 = F90;
-	SubstrateGetThinFilmF0F90(NoV, ThinFilmNormalizedThickness, ThinFilmIOR, Output.F0, Output.F90);
+	SubstrateEvaluateThinFilmF0F90(NoV, ThinFilmNormalizedThickness, ThinFilmIOR, Output.F0, Output.F90);
 	return Output;
 }
 
