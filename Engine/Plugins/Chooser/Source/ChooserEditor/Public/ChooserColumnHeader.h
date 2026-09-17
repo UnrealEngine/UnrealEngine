@@ -25,6 +25,11 @@ namespace UE::ChooserEditor
 		// The slot the chosen implementation is written into.
 		FInstancedStruct* Parameter = nullptr;
 
+		// Resolved on demand, and used in preference to Parameter when set. For callers whose slot
+		// can move while the widget lives - a details panel customization editing a property bag
+		// has its storage reallocated whenever the bag is rebuilt.
+		TFunction<FInstancedStruct*()> GetParameter;
+
 		// Resolved when the menu is opened rather than up front, for callers whose context
 		// owner depends on another value the user can still change.
 		TFunction<const IHasContextClass*()> GetContextOwner;
