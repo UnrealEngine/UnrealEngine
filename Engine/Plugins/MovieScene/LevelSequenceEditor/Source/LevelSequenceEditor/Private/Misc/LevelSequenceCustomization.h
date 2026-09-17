@@ -7,6 +7,8 @@
 #include "SequencerCustomizationManager.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+class UMovieScene;
+
 namespace UE::Sequencer
 {
 	class FObjectBindingModel;
@@ -49,7 +51,11 @@ private:
 	/** Object Binding Context Menu Extensions */
 	void ExtendObjectBindingContextMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FObjectBindingModel> ObjectBindingModel);
 	void AddAssignActorSubMenu(FMenuBuilder& MenuBuilder);
-	void AddBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder);
+	void AddBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder, const FGuid InObjectBindingID);
+	/** Adds a single Binding Properties submenu containing a details section for each selected possessable binding, matching the sidebar layout */
+	void AddBindingPropertiesSubMenus(FMenuBuilder& MenuBuilder
+		, const TSharedPtr<ISequencer>& InSequencer, UMovieScene* const InMovieScene, const FGuid InClickedBindingID);
+	void FillBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid> InObjectBindingIDs);
 	TSharedRef<SWidget> BuildActorPicker();
 
 	void AddActorsToBinding();

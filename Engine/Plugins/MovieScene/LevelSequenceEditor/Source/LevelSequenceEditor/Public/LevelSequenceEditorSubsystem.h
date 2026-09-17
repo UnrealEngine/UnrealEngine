@@ -93,6 +93,9 @@ public:
 
 	// The Sequencer that the Bindings are sourced from
 	TWeakPtr<ISequencer> Sequencer;
+
+	// The object binding that the Bindings are sourced from
+	FGuid BindingGuid;
 };
 
 /**
@@ -359,7 +362,7 @@ private:
 public:
 	UE_API void AddBindingPropertiesSidebar(FMenuBuilder& MenuBuilder);
 
-	UE_API TSharedRef<SWidget> BuildBindingPropertiesDetailsWidget(TSharedRef<ISequencer> Sequencer);
+	UE_API TSharedRef<SWidget> BuildBindingPropertiesDetailsWidget(TSharedRef<ISequencer> Sequencer, FGuid ObjectBindingID);
 	UE_API void RefreshBindingDetails(TSharedRef<ISequencer> Sequencer, IDetailsView* DetailsView, FGuid ObjectBindingID);
 
 	/* Creates a menu for changing or converting a binding type. If bConvert is true, it will only show types that state they are able to be converted to from the passed in bindings
@@ -377,7 +380,7 @@ private:
 	UE_API void GetRebindComponentNames(TArray<FName>& OutComponentNames);
 	UE_API void RebindComponentMenu(FMenuBuilder& MenuBuilder);
 
-	UMovieSceneBindingPropertyInfoList* GetBindingPropertyInfoList(TSharedRef<ISequencer> Sequencer);
+	UMovieSceneBindingPropertyInfoList* GetBindingPropertyInfoList(TSharedRef<ISequencer> Sequencer, FGuid ObjectBindingID);
 
 	UE_API void CreatePlaybackDelegates(TSharedRef<ISequencer> InSequencer);
 
