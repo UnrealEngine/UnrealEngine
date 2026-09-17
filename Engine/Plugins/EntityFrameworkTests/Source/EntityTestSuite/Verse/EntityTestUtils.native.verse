@@ -67,12 +67,6 @@ test_prefab_entity<native><epic_internal> := class<final_super>(entity):
     @editable
     TestInt<native><public>:int = 0
 
-# A component that keeps a prefab from being <concrete> until RequiredInt is given a value
-@hide_in_editor
-unset_property_component<native><epic_internal> := class<final_super>(component):
-    @editable
-    RequiredInt<native><public>:int
-
 property_component<native><epic_internal> := class<final_super>(component):
     @editable
     Integer<native><public>:int = 0

@@ -18,7 +18,6 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				[
-					"AssetRegistry",
 					"CoreUObject",
 					"Component",
 					"Engine",
@@ -36,8 +35,6 @@ namespace UnrealBuildTool.Rules
 					"Execution",
 					"IrisCore",
 					"NetCore",
-					"Projects",
-					"Solaris",
 					"uLangCore",
 					"Verse",
 					"VerseAssets",

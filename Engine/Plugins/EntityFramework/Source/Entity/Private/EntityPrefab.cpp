@@ -1,11 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityPrefab.h"
-#include "AssetRegistry/AssetData.h"
-#include "Entity.h"
-#include "Misc/StringOutputDevice.h"
 #if WITH_EDITOR
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Deque.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
@@ -19,15 +15,12 @@
 #include "IVerseAccessSpecifierProvider.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ITransactionObjectAnnotation.h"
-#include "Misc/PackagePath.h"
-#include "Misc/PackageSegment.h"
 #include "Misc/StringOutputDevice.h"
 #include "SimulationEntity.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/PropertyStateTracking.h"
-#include "UObject/SoftObjectPath.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityPrefab)
@@ -36,23 +29,6 @@ namespace EntityPrefabMetaData
 {
 	const FLazyName Name_EntityPrefabMetaDataAssetRegistryTag = "EntityPrefabMetaData";
 	const FLazyName Name_SimulationPrefabAssetRegistryTag = "SimulationPrefab";
-}
-
-bool FEntityPrefabMetaData::TryReadFromAssetData(const FAssetData& AssetData, FEntityPrefabMetaData& OutMetaData)
-{
-	FString TagValue;
-	if (!AssetData.GetTagValue(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve(), TagValue))
-	{
-		return false;
-	}
-
-	FStringOutputDevice ErrorPipe;
-	if (!StaticStruct()->ImportText(*TagValue, &OutMetaData, nullptr, PPF_None, &ErrorPipe, StaticStruct()->GetName()))
-	{
-		UE_LOGF(LogEntity, Warning, "Could not parse the EntityPrefabMetaData tag of '%ls': %ls", *AssetData.GetObjectPathString(), *ErrorPipe);
-		return false;
-	}
-	return true;
 }
 
 #if WITH_EDITOR
@@ -241,59 +217,17 @@ namespace EntityPrefabInternal
 
 		return bIsConcrete;
 	}
-
-	bool IsGeneratedClassConcrete(const UEntityPrefab& Prefab)
-	{
-		if (Prefab.GeneratedClass)
-		{
-			if (verse::entity* EntityCDO = Cast<verse::entity>(Prefab.GeneratedClass->GetDefaultObject()))
-			{
-				TSet<UObject*> VisitedObjects{ EntityCDO };
-				return IsObjectConcrete(*EntityCDO, VisitedObjects);
-			}
-		}
-		return false;
-	}
-
-	// Reads the concrete flag the prefab's package header was saved with, which is what the asset registry
-	// reports for the prefab while it is not loaded. A header without the tag reads as not concrete, exactly as
-	// the registry reports it. Unset when there is no header to read.
-	TOptional<bool> ReadIsConcreteFromPackageHeader(const UEntityPrefab& Prefab)
-	{
-		const UPackage* Package = Prefab.GetPackage();
-		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
-		if (!Package || Package->GetLoadedPath().IsEmpty() || !AssetRegistry)
-		{
-			return NullOpt;
-		}
-
-		// The registry's on-disk entry is the scanned header, so only an unscanned package needs the file read
-		FAssetData AssetData = AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(&Prefab), /*bIncludeOnlyOnDiskAssets*/ true);
-		if (!AssetData.IsValid())
-		{
-			IAssetRegistry::FLoadPackageRegistryData Header;
-			AssetRegistry->LoadPackageRegistryData(Package->GetLoadedPath().GetLocalFullPath(EPackageSegment::Header), Header);
-			if (const FAssetData* Found = Header.Data.FindByPredicate([&Prefab](const FAssetData& Data) { return Data.AssetName == Prefab.GetFName(); }))
-			{
-				AssetData = *Found;
-			}
-		}
-		if (!AssetData.IsValid())
-		{
-			UE_LOGF(LogEntity, Warning, "No package header entry found for prefab '%ls' to read its concrete flag from", *Prefab.GetPathName());
-			return NullOpt;
-		}
-
-		FEntityPrefabMetaData MetaData;
-		return FEntityPrefabMetaData::TryReadFromAssetData(AssetData, MetaData) && MetaData.bIsConcrete;
-	}
 }
 
 void UEntityPrefab::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
 
-	Context.AddTag(GetPrefabMetaDataTag());
+	TOptional<UObject::FAssetRegistryTag> MaybeTag = GetPrefabMetaDataTags(Context);
+	if (MaybeTag.IsSet())
+	{
+		Context.AddTag(MaybeTag.GetValue());
+	}
 
 	if (const UClass* Class = GeneratedClass.Get())
 	{
@@ -307,24 +241,9 @@ void UEntityPrefab::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	}
 }
 
-bool UEntityPrefab::IsConcrete() const
-{
-	return bIsConcreteAtLastSave.IsSet() ? bIsConcreteAtLastSave.GetValue() : EntityPrefabInternal::IsGeneratedClassConcrete(*this);
-}
-
 EBlueprintCompileOptions UEntityPrefab::GetDefaultCompileOptions() const
 {
 	return EBlueprintCompileOptions::IncludeCDOInReferenceReplacement | EBlueprintCompileOptions::UseDeltaSerializationDuringReinstancing | EBlueprintCompileOptions::DisableNativePropertyInitFastPath;
-}
-
-void UEntityPrefab::PostLoad()
-{
-	Super::PostLoad();
-
-	if (!bIsConcreteAtLastSave.IsSet())
-	{
-		bIsConcreteAtLastSave = EntityPrefabInternal::ReadIsConcreteFromPackageHeader(*this);
-	}
 }
 
 void UEntityPrefab::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
@@ -340,10 +259,6 @@ void UEntityPrefab::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 	{
 		FKismetEditorUtilities::CompileBlueprint(this, EBlueprintCompileOptions::SkipSave);
 
-		// Set before the exports serialize so the file and its header tag carry the same value
-		IsConcreteBeforeSave = bIsConcreteAtLastSave;
-		bIsConcreteAtLastSave = EntityPrefabInternal::IsGeneratedClassConcrete(*this);
-
 		// Update thumbnail in content browser
 		if (GetOutermost()->IsDirty())
 		{
@@ -355,29 +270,33 @@ void UEntityPrefab::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 	}
 }
 
-UObject::FAssetRegistryTag UEntityPrefab::GetPrefabMetaDataTag() const
+TOptional<UObject::FAssetRegistryTag> UEntityPrefab::GetPrefabMetaDataTags(FAssetRegistryTagsContext Context) const
 {
-	FEntityPrefabMetaData MetaData;
-	MetaData.bIsConcrete = IsConcrete();
-	MetaData.ReadAccess = ReadAccess;
-	MetaData.ConstructAccess = ConstructAccess;
-
-	FString Value;
-	FEntityPrefabMetaData::StaticStruct()->ExportText(Value, &MetaData, &MetaData, nullptr, 0, nullptr);
-
-	return FAssetRegistryTag(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve(), MoveTemp(Value), FAssetRegistryTag::TT_Hidden);
-}
-
-void UEntityPrefab::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
-{
-	Super::PostSaveRoot(ObjectSaveContext);
-
-	// Same condition PreSaveRoot captured under
-	if (!ObjectSaveContext.IsCooking() && !ObjectSaveContext.IsFromAutoSave() && !ObjectSaveContext.SaveSucceeded())
+	if (GeneratedClass)
 	{
-		bIsConcreteAtLastSave = IsConcreteBeforeSave;
+		if (verse::entity* EntityCDO = CastChecked<verse::entity>(GeneratedClass->GetDefaultObject()))
+		{
+			// Determine whether or not the entity prefab is <concrete>	
+			TSet<UObject*> VisitedObjects{ EntityCDO };
+			const bool bIsConcrete = EntityPrefabInternal::IsObjectConcrete(*EntityCDO, VisitedObjects);
+
+			// Store prefab metadata in asset tags
+			FEntityPrefabMetaData MetaData;
+			MetaData.bIsConcrete = bIsConcrete;
+			MetaData.ReadAccess = ReadAccess;
+			MetaData.ConstructAccess = ConstructAccess;
+
+			TStringBuilder<512> Builder;
+
+			FString Value;
+			FEntityPrefabMetaData::StaticStruct()->ExportText(Value, &MetaData, &MetaData, nullptr, 0, nullptr);
+			Builder << Value;
+
+			return FAssetRegistryTag(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve(), Builder.ToString(), FAssetRegistryTag::TT_Hidden);
+		}
 	}
-	IsConcreteBeforeSave.Reset();
+
+	return NullOpt;
 }
 
 void UEntityPrefab::GeneratedClassPreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)

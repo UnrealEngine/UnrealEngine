@@ -31,7 +31,6 @@
 #include "EntityTestSuite.lambda_test_component_2.gen.ipp"
 #include "EntityTestSuite.test_prefab_component.gen.ipp"
 #include "EntityTestSuite.test_prefab_entity.gen.ipp"
-#include "EntityTestSuite.unset_property_component.gen.ipp"
 #include "EntityTestSuite.property_component.gen.ipp"
 #include "EntityTestSuite.test_entity.gen.ipp"
 #include "EntityTestSuite.derived_test_entity.gen.ipp"
