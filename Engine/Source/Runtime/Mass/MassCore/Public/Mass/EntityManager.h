@@ -467,6 +467,9 @@ public:
 
 	UE_API void AddTagToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> TagType);
 	UE_API void RemoveTagFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> TagType);
+	/** Removes FromFragmentType from the entity and adds ToFragmentType. Neither tag needs to match the entity's
+	 *  current composition: a swap whose result equals the current composition is a no-op, and observers are notified
+	 *  only about the halves that actually change. */
 	UE_API void SwapTagsForEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> FromFragmentType, TNotNull<const UScriptStruct*> ToFragmentType);
 
 	/**
@@ -646,6 +649,8 @@ public:
 		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {}
 		, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
 
+	/** Moves every entity in EntityCollections to the archetype matching its current composition plus ElementsToAdd
+	 *  minus ElementsToRemove. An empty resulting composition is legal and resolves to the empty archetype. */
 	UE_API void BatchChangeCompositionForEntities(
 		TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
 		, const FMassElementBitSet& ElementsToAdd
@@ -741,13 +746,17 @@ public:
 	UE_API void BatchRemoveConstSharedFragmentFromEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassConstSharedFragmentBitSet& ToRemove);
 
 	/**
-	 * Adds elements indicated by InOutDescriptor to the entity indicated by EntityHandle. The function also figures out which elements
-	 * in InOutDescriptor are missing from the current composition of the given entity and then returns the resulting
-	 * delta via InOutDescriptor.
+	 * Adds elements indicated by InOutDescriptor to the entity indicated by EntityHandle. Sparse elements are routed
+	 * through sparse element storage while the regular elements drive the archetype change. On return InOutDescriptor
+	 * holds the delta: the elements the entity did not have before and that actually landed on it, which is also the
+	 * set observers get notified about.
 	 * If InOutDescriptor indicates shared fragments to be added the caller is required to provide matching values for the indicated
 	 * shared fragment types, via AddedSharedFragmentValues.
 	 */
 	UE_API void AddCompositionToEntity_GetDelta(FMassEntityHandle EntityHandle, FMassArchetypeCompositionDescriptor& InOutDescriptor, const FMassArchetypeSharedFragmentValues* AddedSharedFragmentValues = nullptr);
+	/** Removes elements indicated by InDescriptor from the entity. Sparse elements are removed via sparse element
+	 *  storage while the regular elements drive the archetype change; observers are notified only about the regular
+	 *  elements the entity actually had. */
 	UE_API void RemoveCompositionFromEntity(FMassEntityHandle EntityHandle, const FMassArchetypeCompositionDescriptor& InDescriptor);
 
 	UE_API FMassArchetypeCompositionDescriptor GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle) const;
@@ -772,7 +781,7 @@ public:
 
 	/** Copies values from FragmentInstanceList over to fragments of given entities collection. The caller is responsible
 	 *  for ensuring that the given entity archetype (FMassArchetypeEntityCollection .Archetype) does have given fragments.
-	 *  Failing this assumption will cause a check-fail. */
+	 *  Archetype-less collections (e.g. built from reserved entities) fail an ensure and are skipped. */
 	void BatchSetEntityFragmentValues(const FMassArchetypeEntityCollection& SparseEntities, TArrayView<const FInstancedStruct> FragmentInstanceList);
 
 	template<UE::Mass::CStructType TStruct>
@@ -829,6 +838,8 @@ public:
 		return *((FragmentType*)InternalGetFragmentDataChecked(EntityHandle, FragmentType::StaticStruct()));
 	}
 
+	/** @return a pointer to the entity's fragment of the given type, or null if EntityHandle does not name an active
+	 *  entity (stale or reserved handle) or the entity does not have the fragment. */
 	template<typename FragmentType>
 	FragmentType* GetFragmentDataPtr(FMassEntityHandle EntityHandle) const
 	{
@@ -842,7 +853,8 @@ public:
 	 *  CreateEntity(TConstArrayView<FInstancedStruct>,...) overload which sets initial values
 	 *  atomically. The two-step pattern (CreateEntity + GetFragmentDataStruct + mutate) is only
 	 *  safe when no processors are running (e.g., during BeginPlay or subsystem Initialize).
-	 *  @return an empty FStructView if the entity does not have the fragment. */
+	 *  @return an empty FStructView if EntityHandle does not name an active entity (stale or reserved handle)
+	 *  or the entity does not have the fragment. */
 	FStructView GetFragmentDataStruct(FMassEntityHandle EntityHandle, const UScriptStruct* FragmentType) const
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(FragmentType)
@@ -850,6 +862,8 @@ public:
 		return FStructView(FragmentType, static_cast<uint8*>(InternalGetFragmentDataPtr(EntityHandle, FragmentType)));
 	}
 
+	/** @return a pointer to the entity's const shared fragment of the given type, or null if EntityHandle does not
+	 *  name an active entity (stale or reserved handle) or the entity does not have the fragment. */
 	template<typename ConstSharedFragmentType>
 	ConstSharedFragmentType* GetConstSharedFragmentDataPtr(FMassEntityHandle EntityHandle) const
 	{
@@ -866,6 +880,8 @@ public:
 		return *TypePtr;
 	}
 
+	/** @return a view of the entity's const shared fragment of the given type; empty if EntityHandle does not name
+	 *  an active entity (stale or reserved handle) or the entity does not have the fragment. */
 	FConstStructView GetConstSharedFragmentDataStruct(FMassEntityHandle EntityHandle, const UScriptStruct* ConstSharedFragmentType) const
 	{
 		checkf(UE::Mass::IsA<FMassConstSharedFragment>(ConstSharedFragmentType)
@@ -886,6 +902,8 @@ public:
 		return InstancesOfType ? *InstancesOfType : TConstArrayView<FSharedStruct>();
 	}
 
+	/** @return a pointer to the entity's shared fragment of the given type, or null if EntityHandle does not name
+	 *  an active entity (stale or reserved handle) or the entity does not have the fragment. */
 	template<typename SharedFragmentType>
 	SharedFragmentType* GetSharedFragmentDataPtr(FMassEntityHandle EntityHandle) const
 	{
@@ -903,6 +921,8 @@ public:
 		return *TypePtr;
 	}
 
+	/** @return a view of the entity's shared fragment of the given type; empty if EntityHandle does not name
+	 *  an active entity (stale or reserved handle) or the entity does not have the fragment. */
 	FConstStructView GetSharedFragmentDataStruct(FMassEntityHandle EntityHandle, const UScriptStruct* SharedFragmentType) const
 	{
 		checkf(UE::Mass::IsA<FMassSharedFragment>(SharedFragmentType)
@@ -1940,14 +1960,18 @@ inline UE::Mass::FRelationManager& FMassEntityManager::GetRelationManager()
 
 inline bool FMassEntityManager::IsEntityValid(FMassEntityHandle EntityHandle) const
 {
-	// the storage treats the sentinel at index 0 as an ordinary entry; rejecting handles that name it is the manager's job
-	return (EntityHandle.Index != UE::Mass::Private::InvalidEntityIndex)
+	// the storage treats the sentinel at index 0 as an ordinary entry; rejecting handles that name it is the manager's job.
+	// IsSet() rather than a bare index test: freed and never-acquired slots store serial number 0, and only IsSet's
+	// serial check treats that state as unset.
+	return EntityHandle.IsSet()
 		&& GetEntityStorageInterface().IsValidHandle(EntityHandle);
 }
 
 inline bool FMassEntityManager::IsEntityActive(FMassEntityHandle EntityHandle) const
 {
-	return (EntityHandle.Index != UE::Mass::Private::InvalidEntityIndex)
+	// IsSet() rather than a bare index test, mirroring IsEntityValid above: how a storage implementation encodes
+	// index and serial number is its own business, and the handle's public API is the contract for "unset"
+	return EntityHandle.IsSet()
 		&& GetEntityStorageInterface().IsEntityActive(EntityHandle);
 }
 
