@@ -35,7 +35,6 @@ void UProceduralVegetationGrowthDataAsset::UpdateDataAsset()
 		FString FullPath = JsonDirectoryPath.Path / FileName;
 
 		FManagedArrayCollection Collection;
-		FString MetaJsonError;
 
 		if (PV::JSON::LoadGrowthDataJsonToCollection(Collection, FullPath, OutError))
 		{
