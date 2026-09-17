@@ -158,6 +158,12 @@ public:
 		return bIsPublic;
 	}
 
+	void InvalidateTags()
+	{
+		Tags.Reset();
+		bRetrievedTags = false;
+	}
+
 private:
 	FRigVMGraphFunctionIdentifier Identifier;
 	bool bIsPublic = true;
