@@ -151,7 +151,7 @@
     <File Name="Engine/Binaries/DotNET/Microsoft/PartnerCenterTool/PartnerCenterTool.exe" Hash="30dbe9b713174b728ef570d4d06c6106793a24df" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/NetworkProfiler.exe" Hash="61141679aaf0234dfe08339cc6cb9f1c48091d01" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/OidcToken/linux-x64/OidcToken" Hash="dec65b2889ed80d11be9936fcd646062b565102d" IsExecutable="true" />
-    <File Name="Engine/Binaries/DotNET/OidcToken/osx-arm64/OidcToken" Hash="a0a61e80dd8604233dc3cb45e4b6eb14b857c193" />
+    <File Name="Engine/Binaries/DotNET/OidcToken/osx-arm64/OidcToken" Hash="a0a61e80dd8604233dc3cb45e4b6eb14b857c193" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/OidcToken/osx-x64/OidcToken" Hash="481a42c971c620d7e3c4e4516002b8490758e7e1" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/OidcToken/portable/EpicGames.Core.dll" Hash="fc1101f7857f7f5d9eded873d647e8919be2e51b" />
     <File Name="Engine/Binaries/DotNET/OidcToken/portable/EpicGames.OIDC.dll" Hash="31e71a5735006246f40ca8a5b58bc681ab89d8d0" />
