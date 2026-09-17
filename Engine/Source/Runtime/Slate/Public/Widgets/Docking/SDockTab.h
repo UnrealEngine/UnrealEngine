@@ -280,6 +280,12 @@ public:
 	/** @return true if the tab can be closed right now. Example: Callback could ask user via dialog. */
 	SLATE_API bool CanCloseTab(bool bIgnoreLockedTabs) const;
 
+	/**
+	 * @return true if a close of this tab may be attempted, based solely on the tab's own state.
+	 * Doesn't run OnCanCloseTab, which may be interactive or have side effects.
+	 */
+	SLATE_API bool CanAttemptCloseTab(bool bIgnoreLockedTabs = false) const;
+
 	/** Requests that the tab be closed.  Tabs may prevent closing depending on their state */	
 	SLATE_API bool RequestCloseTab();
 

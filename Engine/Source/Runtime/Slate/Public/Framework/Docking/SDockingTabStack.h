@@ -317,7 +317,7 @@ private:
 	/** Only allow closing the tab well when the tab allows it. */
 	SLATE_API bool CanCloseForegroundTab() const;
 	
-	bool CanCloseTab(TSharedPtr<SDockTab> InTab) const;
+	bool CanAttemptCloseTab(TSharedPtr<SDockTab> InTab) const;
 
 	static int32 GetIncrementFromCloseTabsDirection(ECloseTabsDirection);
 

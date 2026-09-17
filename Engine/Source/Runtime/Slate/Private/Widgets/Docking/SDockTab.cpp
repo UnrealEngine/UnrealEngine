@@ -1067,9 +1067,23 @@ bool SDockTab::CanCloseTab() const
 
 bool SDockTab::CanCloseTab(bool bIgnoreLockedTabs) const
 {
-	// Check the below conditions separately and early out to prevent the OnCanCloseTab delegate
+	// Check the static conditions first and early out to prevent the OnCanCloseTab delegate
 	// from being called if we already know we cannot close the tab.
+	if (!CanAttemptCloseTab(bIgnoreLockedTabs))
+	{
+		return false;
+	}
 
+	if (OnCanCloseTab.IsBound() && !OnCanCloseTab.Execute())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool SDockTab::CanAttemptCloseTab(bool bIgnoreLockedTabs) const
+{
 	if (!bCanEverClose)
 	{
 		return false;
@@ -1089,11 +1103,6 @@ bool SDockTab::CanCloseTab(bool bIgnoreLockedTabs) const
 		}
 	}
 
-	if (OnCanCloseTab.IsBound() && !OnCanCloseTab.Execute())
-	{
-		return false;
-	}
-	
 	return true;
 }
 

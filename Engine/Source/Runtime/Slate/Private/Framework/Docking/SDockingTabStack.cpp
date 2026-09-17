@@ -799,7 +799,7 @@ TSharedRef<SWidget> SDockingTabStack::MakeContextMenu(const TSharedPtr<SDockTab>
 				FSlateIcon(),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &SDockingTabStack::CloseTab, InTab),
-					FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanCloseTab, InTab)
+					FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanAttemptCloseTab, InTab)
 				)
 			);
 
@@ -1369,12 +1369,14 @@ bool SDockingTabStack::CanHideTabWell() const
 
 bool SDockingTabStack::CanCloseForegroundTab() const
 {
-	return CanCloseTab(TabWell->GetForegroundTab());
+	return CanAttemptCloseTab(TabWell->GetForegroundTab());
 }
 
-bool SDockingTabStack::CanCloseTab(TSharedPtr<SDockTab> InTab) const
+bool SDockingTabStack::CanAttemptCloseTab(TSharedPtr<SDockTab> InTab) const
 {
-	return InTab.IsValid() && InTab->CanCloseTab();
+	// InTab->CanCloseTab can trigger interative UI with cancel option.
+	// Check if we can attempt the close.
+	return InTab.IsValid() && InTab->CanAttemptCloseTab();
 }
 
 int32 SDockingTabStack::GetIncrementFromCloseTabsDirection(ECloseTabsDirection Direction)
@@ -1413,7 +1415,7 @@ bool SDockingTabStack::CanCloseTabsInDirectionOfTab(TSharedPtr<SDockTab> InTab, 
 		for (int32 Index = TabIndex + Increment; Index >= 0 && Index < MyTabs.Num(); Index += Increment)
 		{
 			TSharedRef<SDockTab> Tab = MyTabs[Index];
-			if (Tab->CanCloseTab())
+			if (Tab->CanAttemptCloseTab())
 			{
 				return true;
 			}
@@ -1442,7 +1444,7 @@ bool SDockingTabStack::CanCloseAllButTab(TSharedPtr<SDockTab> InTab) const
 		for (int32 TabIndex = 0; TabIndex < MyTabs.Num(); ++TabIndex)
 		{
 			TSharedRef<SDockTab> Tab = MyTabs[TabIndex];
-			if (Tab != InTab && Tab->CanCloseTab())
+			if (Tab != InTab && Tab->CanAttemptCloseTab())
 			{
 				return true;
 			}
