@@ -112,6 +112,10 @@ namespace PCGAttractElement
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FAttractState() = default;
 		~FAttractState() = default;
+		FAttractState(const FAttractState&) = delete;
+		FAttractState& operator=(const FAttractState&) = delete;
+		FAttractState(FAttractState&&) = default;
+		FAttractState& operator=(FAttractState&&) = default;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const UPCGBasePointData* TargetData = nullptr;

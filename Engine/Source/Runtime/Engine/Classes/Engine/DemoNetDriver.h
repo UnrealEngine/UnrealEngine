@@ -112,6 +112,8 @@ struct FDemoSavedRepObjectState
 		const TSharedRef<const FRepLayout>& InRepLayout,
 		FRepStateStaticBuffer&& InPropertyData);
 
+	// Out of line: FRepStateStaticBuffer's destructor and move constructor are not exported.
+	ENGINE_API FDemoSavedRepObjectState(FDemoSavedRepObjectState&&);
 	ENGINE_API ~FDemoSavedRepObjectState();
 
 	TWeakObjectPtr<const UObject> Object;

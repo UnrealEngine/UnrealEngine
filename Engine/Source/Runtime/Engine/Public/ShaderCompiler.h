@@ -17,6 +17,7 @@
 #include "HAL/Runnable.h"
 #include "Templates/Atomic.h"
 #include "Templates/UniquePtr.h"
+#include "Templates/DontCopy.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "RHIDefinitions.h"
 #include "GBufferInfo.h"
@@ -926,7 +927,7 @@ public:
 
 private:
 	friend class FShaderJobCache;
-	FCriticalSection CompileStatsLock;
+	TDontCopy<FCriticalSection> CompileStatsLock;
 	TSparseArray<ShaderCompilerStats> CompileStats;
 
 	FShaderCompilerCounters Counters;

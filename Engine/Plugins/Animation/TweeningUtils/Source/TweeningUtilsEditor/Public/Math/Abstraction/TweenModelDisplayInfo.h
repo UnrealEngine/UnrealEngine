@@ -52,7 +52,7 @@ struct FTweenModelDisplayInfo
 };
 
 /** An association between a tween model and its UI display info. Useful for backing some UI, e.g. like combo button selection list. */
-struct FTweenModelUIEntry : FNoncopyable
+struct FTweenModelUIEntry
 {
 	TUniquePtr<FTweenModel> TweenModel;
 	FTweenModelDisplayInfo DisplayInfo;

@@ -16,6 +16,7 @@
 #include "Templates/Models.h"
 #include "Templates/TypeHash.h" // Definitions of GetTypeHash for primitive types must be visible when GetTypeHash for TOptional is defined
 #include "Templates/UnrealTemplate.h"
+#include "Traits/IsTriviallyRelocatable.h"
 #include <type_traits>
 
 class FArchive;
@@ -515,6 +516,9 @@ private:
 	// Set flag takes up no space if bIsUsingIntrusiveUnsetState, otherwise is zero-initialized to false
 	UE_NO_UNIQUE_ADDRESS std::conditional_t<bUsingIntrusiveUnsetState, UE::Core::Private::FEmpty, bool> bIsSet = {};
 };
+
+template <typename OptionalType>
+struct TIsTriviallyRelocatable<TOptional<OptionalType>> : TIsTriviallyRelocatable<OptionalType> {};
 
 template<typename OptionalType>
 FArchive& operator<<(FArchive& Ar, TOptional<OptionalType>& Optional)

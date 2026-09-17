@@ -839,12 +839,6 @@ namespace PyGenUtil
 	/** Stores the data needed by a runtime generated Python enum entry */
 	struct FGeneratedWrappedEnumEntry
 	{
-		FGeneratedWrappedEnumEntry() = default;
-		FGeneratedWrappedEnumEntry(FGeneratedWrappedEnumEntry&&) = delete;
-		FGeneratedWrappedEnumEntry(const FGeneratedWrappedEnumEntry&) = default;
-		FGeneratedWrappedEnumEntry& operator=(FGeneratedWrappedEnumEntry&&) = delete;
-		FGeneratedWrappedEnumEntry& operator=(const FGeneratedWrappedEnumEntry&) = default;
-
 		/** Array of deprecated aliases for this enum entry, if any */
 		TArray<FUTF8Buffer> EntryDeprecatedAliases;
 

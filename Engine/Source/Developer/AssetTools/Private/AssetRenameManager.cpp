@@ -2011,7 +2011,6 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 		FScopedSlowTask BuildingRelationshipSlowTask(2.9f, LOCTEXT("BranchingRenamedAssetsSlowTask", "Building a relationship between the renamed files in Revision Control..."));
 
 		ProgressStep = 2.9f / static_cast<float>(AssetsToRename.Num());
-		TMap<UPackage*, UPackage> PackagesToBranch;
 		TArray<FString> LongPackageNamesToCheckout;
 		for (const FAssetRenameDataWithReferencers& RenameData : AssetsToRename)
 		{

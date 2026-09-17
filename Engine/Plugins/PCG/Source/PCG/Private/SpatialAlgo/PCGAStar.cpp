@@ -54,6 +54,8 @@ namespace PCGSpatialAlgo::AStar
 	{}
 
 	FSearchState::~FSearchState() = default;
+	FSearchState::FSearchState(FSearchState&&) = default;
+	FSearchState& FSearchState::operator=(FSearchState&&) = default;
 
 namespace Helpers
 {

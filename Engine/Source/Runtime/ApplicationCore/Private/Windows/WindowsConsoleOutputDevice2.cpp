@@ -2956,7 +2956,7 @@ FWindowsConsoleOutputDevice2::FWindowsConsoleOutputDevice2()
 				{
 					FLogStringHighlight& NewEntry = LogStringHighlights.AddDefaulted_GetRef();
 
-					NewEntry.SearchString = StringAndColor[0].GetCharArray();
+					NewEntry.SearchString = StringAndColor[0];
 					NewEntry.Color = ColorStr;
 				}
 			}

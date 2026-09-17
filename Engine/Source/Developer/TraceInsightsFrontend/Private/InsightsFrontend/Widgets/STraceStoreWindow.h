@@ -7,6 +7,7 @@
 #include "Containers/Ticker.h"
 #include "Misc/FilterCollection.h"
 #include "Misc/TextFilter.h"
+#include "Templates/UniquePtr.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Views/SListView.h"
@@ -476,7 +477,8 @@ private:
 	bool bDisableFramerateThrottle = false;
 	bool bSetKeyboardFocusOnNextTick = false;
 
-	TArray<FTraceServerControl> ServerControls;
+	// Each control binds delegates and tasks to its own address.
+	TArray<TUniquePtr<FTraceServerControl>> ServerControls;
 
 #if PLATFORM_WINDOWS
 	void* AutoConnectEvent = nullptr;

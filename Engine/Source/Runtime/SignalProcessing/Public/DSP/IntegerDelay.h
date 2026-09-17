@@ -22,6 +22,11 @@ namespace Audio
 		// Destructor
 		SIGNALPROCESSING_API ~FIntegerDelay();
 
+		FIntegerDelay(const FIntegerDelay&) = delete;
+		FIntegerDelay& operator=(const FIntegerDelay&) = delete;
+		SIGNALPROCESSING_API FIntegerDelay(FIntegerDelay&&);
+		SIGNALPROCESSING_API FIntegerDelay& operator=(FIntegerDelay&&);
+
 		// Sets the current delay in samples. InDelay must be less than or equal to the InMaxDelaySamples set in the constructor.
 		SIGNALPROCESSING_API void SetDelayLengthSamples(int32 InNumDelaySamples);
 

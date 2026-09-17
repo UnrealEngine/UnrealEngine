@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditorTraceUtilities.h"
+#include "Templates/UniquePtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
@@ -136,7 +137,8 @@ private:
 
 	TSharedPtr<FSharedTraceStatusBarState> SharedState;
 
-	TArray<UE::Insights::FTraceServerControl> ServerControls;
+	// Each control binds delegates and tasks to its own address.
+	TArray<TUniquePtr<UE::Insights::FTraceServerControl>> ServerControls;
 
 	TArray<TSharedPtr<FTraceFileInfo>> Traces;
 

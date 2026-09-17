@@ -79,6 +79,10 @@ struct FPCGBlurIterState
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPCGBlurIterState() = default;
 	~FPCGBlurIterState() = default;
+	FPCGBlurIterState(const FPCGBlurIterState&) = delete;
+	FPCGBlurIterState& operator=(const FPCGBlurIterState&) = delete;
+	FPCGBlurIterState(FPCGBlurIterState&&) = default;
+	FPCGBlurIterState& operator=(FPCGBlurIterState&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TUniquePtr<const IPCGAttributeAccessor> InputAccessor;

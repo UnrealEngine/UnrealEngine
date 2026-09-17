@@ -105,8 +105,6 @@ namespace Audio
 			: SubmixPtr(SubmixWeakPtr)
 		{
 		}
-
-		UE_NONCOPYABLE(FChildSubmixInfo);
 	};
 
 	class FMixerSubmix

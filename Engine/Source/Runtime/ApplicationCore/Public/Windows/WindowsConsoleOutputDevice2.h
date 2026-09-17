@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/UnrealString.h"
 #include "Misc/OutputDeviceConsole.h"
 #include "UObject/NameTypes.h"
 
@@ -49,7 +50,7 @@ private:
 	struct FLogStringHighlight
 	{
 		/** The string to search for and highlight */
-		TStringBuilder<128> SearchString;
+		FString SearchString;
 
 		/** The 4 digit color code to highlight with */
 		const TCHAR* Color = nullptr;

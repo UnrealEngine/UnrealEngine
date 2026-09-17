@@ -52,6 +52,10 @@ struct FSearchState
 {
 	FSearchState();
 	~FSearchState();
+	FSearchState(const FSearchState&) = delete;
+	FSearchState& operator=(const FSearchState&) = delete;
+	FSearchState(FSearchState&&);
+	FSearchState& operator=(FSearchState&&);
 	/** Keep track of the point data for the search. */
 	const UPCGBasePointData* OriginatingPointData = nullptr;
 	

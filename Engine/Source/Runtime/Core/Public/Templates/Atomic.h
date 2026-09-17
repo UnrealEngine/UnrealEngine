@@ -7,6 +7,7 @@
 #include "Templates/IsIntegral.h"
 #include "Templates/IsTrivial.h"
 #include "Traits/IntType.h"
+#include "Traits/IsTriviallyRelocatable.h"
 #include <atomic>
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -587,4 +588,9 @@ private:
 	TAtomic(const TAtomic&) = delete;
 	TAtomic& operator=(TAtomic&&) = delete;
 	TAtomic& operator=(const TAtomic&) = delete;
+};
+
+template <typename T> struct TIsTriviallyRelocatable<TAtomic<T>>
+{
+	static inline constexpr bool Value = false;
 };

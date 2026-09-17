@@ -436,6 +436,9 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 			{
 				// EOS_PresenceModification_DeleteData
 				TArray<FTCHARToUTF8, TInlineAllocator<EOS_PRESENCE_DATA_MAX_KEYS>> Utf8Strings;
+				// RecordIds stores pointers into these converters, whose buffers may be inline.
+				// Reserve before constructing converters so those pointers remain valid.
+				Utf8Strings.Reserve(RemovedProperties.Num());
 				TArray<EOS_PresenceModification_DataRecordId, TInlineAllocator<EOS_PRESENCE_DATA_MAX_KEYS>> RecordIds;
 				int32 CurrentIndex = 0;
 				for (const FString& RemovedProperty : RemovedProperties)
@@ -665,6 +668,9 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 					{
 						// EOS_PresenceModification_DeleteData
 						TArray<FTCHARToUTF8, TInlineAllocator<EOS_PRESENCE_DATA_MAX_KEYS>> Utf8Strings;
+						// RecordIds stores pointers into these converters, whose buffers may be inline.
+						// Reserve before constructing converters so those pointers remain valid.
+						Utf8Strings.Reserve(Mutations.RemovedProperties.Num());
 						TArray<EOS_PresenceModification_DataRecordId, TInlineAllocator<EOS_PRESENCE_DATA_MAX_KEYS>> RecordIds;
 						int32 CurrentIndex = 0;
 						for (const FString& RemovedProperty : Mutations.RemovedProperties)

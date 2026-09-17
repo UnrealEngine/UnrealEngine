@@ -307,7 +307,7 @@ void FShaderCompilerStats::WriteStatSummary()
 	UE_LOGF(LogShaderCompilers, Display, "=== Shader Compilation stats%ls ===", AggregatedSuffix);
 	UE_LOGF(LogShaderCompilers, Display, "Shaders Compiled: %ls", *FormatNumber(TotalCompiled));
 
-	FScopeLock Lock(&CompileStatsLock);	// make a local copy for all the stats?
+	FScopeLock Lock(&CompileStatsLock.Get()); // make a local copy for all the stats?
 	UE_LOGF(LogShaderCompilers, Display, "Jobs assigned %ls, completed %ls (%ls)", 
 		*FormatNumber(Counters.JobsAssigned),
 		*FormatNumber(Counters.JobsCompleted),
@@ -477,7 +477,7 @@ void FShaderCompilerStats::GatherAnalytics(const FString& BaseName, TArray<FAnal
 {
 	const double TotalTimeAtLeastOneJobWasInFlight = GetTimeShaderCompilationWasActive();
 
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 
 	{
 		FString AttrName = BaseName + TEXT("ShadersCompiled");
@@ -556,7 +556,7 @@ void FShaderCompilerStats::GatherAnalytics(const FString& BaseName, TArray<FAnal
 
 uint32 FShaderCompilerStats::GetTotalShadersCompiled()
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	return (uint32)FMath::Max(0ll, Counters.JobsCompleted);
 }
 
@@ -608,7 +608,7 @@ static void AddToInterval(TArray<TInterval<double>>& Accumulator, const TInterva
 void FShaderCompilerStats::Aggregate(FShaderCompilerStats& Other)
 {
 	// note: intentionally not taking local lock as this should only ever be called on a local copy of the stats object
-	FScopeLock Lock(&Other.CompileStatsLock);
+	FScopeLock Lock(&Other.CompileStatsLock.Get());
 	Counters += Other.Counters;
 
 	for (TSparseArray<ShaderCompilerStats>::TConstIterator It(Other.CompileStats); It; ++It)
@@ -707,7 +707,7 @@ TSharedPtr<FJsonObject> FShaderCompilerStats::ToJson()
 
 void FShaderCompilerStats::WriteToCompactBinary(FCbWriter& Writer)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	Writer.AddBinary("Counters", &Counters, sizeof(Counters));
 
 	Writer.AddBinary("MaterialCounters", &MaterialCounters, sizeof(MaterialCounters));
@@ -792,7 +792,7 @@ void FShaderCompilerStats::WriteToCompactBinary(FCbWriter& Writer)
 
 void FShaderCompilerStats::ReadFromCompactBinary(FCbObjectView& Reader)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	FMemoryView CountersMem = Reader["Counters"].AsBinaryView();
 	check(CountersMem.GetSize() == sizeof(FShaderCompilerCounters));
 	Counters = *reinterpret_cast<const FShaderCompilerCounters*>(CountersMem.GetData());
@@ -890,7 +890,7 @@ void FShaderCompilerStats::ReadFromCompactBinary(FCbObjectView& Reader)
 
 void FShaderCompilerStats::RegisterLocalWorkerIdleTime(double IdleTime)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	Counters.AccumulatedLocalWorkerIdleTime += IdleTime;
 	Counters.TimesLocalWorkersWereIdle++;
 }
@@ -911,7 +911,7 @@ void FShaderCompilerStats::RegisterAssignedJob(FShaderCommonCompileJob& Job)
 	ensure(Job.TimeAddedToPendingQueue != 0.0);
 	Job.TimeAssignedToExecution = FPlatformTime::Seconds();
 
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	Counters.JobsAssigned++;
 	double TimeSpendPending = (Job.TimeAssignedToExecution - Job.TimeAddedToPendingQueue);
 	Counters.AccumulatedPendingTime += TimeSpendPending;
@@ -921,7 +921,7 @@ void FShaderCompilerStats::RegisterAssignedJob(FShaderCommonCompileJob& Job)
 TRACE_DECLARE_INT_COUNTER(Shaders_Compiled, TEXT("Shaders/Compiled"));
 void FShaderCompilerStats::RegisterFinishedJob(FShaderCommonCompileJob& Job)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 
 	bool bCompilationSkipped = Job.JobStatusPtr->WasCompilationSkipped();
 	if (!bCompilationSkipped)
@@ -1002,13 +1002,13 @@ void FShaderCompilerStats::RegisterJobBatch(int32 NumJobs, EExecutionType ExecTy
 {
 	if (ExecType == EExecutionType::Local)
 	{
-		FScopeLock Lock(&CompileStatsLock);
+		FScopeLock Lock(&CompileStatsLock.Get());
 		++Counters.LocalJobBatchesSeen;
 		Counters.TotalJobsReportedInLocalJobBatches += NumJobs;
 	}
 	else if (ExecType == EExecutionType::Distributed)
 	{
-		FScopeLock Lock(&CompileStatsLock);
+		FScopeLock Lock(&CompileStatsLock.Get());
 		++Counters.DistributedJobBatchesSeen;
 		Counters.TotalJobsReportedInDistributedJobBatches += NumJobs;
 	}
@@ -1020,14 +1020,14 @@ void FShaderCompilerStats::RegisterJobBatch(int32 NumJobs, EExecutionType ExecTy
 
 void FShaderCompilerStats::RegisterDistributedBuildStats(const FDistributedBuildStats& InStats)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	Counters.MaxRemoteAgents = FMath::Max(Counters.MaxRemoteAgents, InStats.MaxRemoteAgents);
 	Counters.MaxActiveAgentCores = FMath::Max(Counters.MaxActiveAgentCores, InStats.MaxActiveAgentCores);
 }
 
 void FShaderCompilerStats::RegisterWorkerDiagnostics(const FShaderCompileWorkerDiagnostics& InDiagnostics, FString&& InBatchLabel, int32 InBatchSize, uint32 InWorkerId)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	FWorkerDiagnosticsInfo& NewDiagnosticsInfo = WorkerDiagnostics.AddDefaulted_GetRef();
 	NewDiagnosticsInfo.WorkerDiagnosticsOutput = InDiagnostics;
 	NewDiagnosticsInfo.BatchLabel = MoveTemp(InBatchLabel);
@@ -1037,7 +1037,7 @@ void FShaderCompilerStats::RegisterWorkerDiagnostics(const FShaderCompileWorkerD
 
 void FShaderCompilerStats::RegisterMemoryViolation(const int64 InMemorySizeInBytes, const int32 InWorkerCount)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 
 	if (InMemorySizeInBytes < Counters.LargestViolationMemorySizeInBytes)
 		return;
@@ -1075,13 +1075,13 @@ void FShaderCompilerMaterialCounters::GatherAnalytics(TArray<FAnalyticsEventAttr
 
 void FShaderCompilerStats::IncrementMaterialCook()
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	MaterialCounters.NumMaterialsCooked++;
 }
 
 void FShaderCompilerStats::IncrementMaterialTranslated(double InTotalTime, double InTranslationOnlyTime, double InSerializeTime)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	MaterialCounters.MaterialTranslateCalls++;
 	MaterialCounters.MaterialTranslateTotalTimeSec += InTotalTime;
 	MaterialCounters.MaterialTranslateTranslationOnlyTimeSec += InTranslationOnlyTime;
@@ -1090,13 +1090,13 @@ void FShaderCompilerStats::IncrementMaterialTranslated(double InTotalTime, doubl
 
 void FShaderCompilerStats::IncrementMaterialCacheHit()
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	MaterialCounters.MaterialCacheHits++;
 }
 
 void FShaderCompilerStats::RegisterCookedShaders(uint32 NumCooked, float CompileTime, EShaderPlatform Platform, const FString MaterialPath, FString PermutationString)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	if(!CompileStats.IsValidIndex(Platform))
 	{
 		ShaderCompilerStats Stats;
@@ -1136,7 +1136,7 @@ void FShaderCompilerStats::RegisterCookedShaders(uint32 NumCooked, float Compile
 
 void FShaderCompilerStats::RegisterCompiledShaders(uint32 NumCompiled, EShaderPlatform Platform, const FString MaterialPath, FString PermutationString)
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	if (!CompileStats.IsValidIndex(Platform))
 	{
 		ShaderCompilerStats Stats;
@@ -1197,7 +1197,7 @@ uint32 FShaderCompilerStats::GetDDCHits() const
 
 double FShaderCompilerStats::GetTimeShaderCompilationWasActive()
 {
-	FScopeLock Lock(&CompileStatsLock);
+	FScopeLock Lock(&CompileStatsLock.Get());
 	double Sum = 0;
 	for (int32 Idx = 0; Idx < JobLifeTimeIntervals.Num(); ++Idx)
 	{

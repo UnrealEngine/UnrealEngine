@@ -47,6 +47,8 @@ public:
 		// Non-copyable
 		FActorSetContainerInstance(const FActorSetContainerInstance&) = delete;
 		FActorSetContainerInstance& operator=(const FActorSetContainerInstance&) = delete;
+		FActorSetContainerInstance(FActorSetContainerInstance&&) = default;
+		FActorSetContainerInstance& operator=(FActorSetContainerInstance&&) = default;
 
 		const FStreamingGenerationActorDescViewMap* ActorDescViewMap;
 		const TArray<const FWorldDataLayersActorDesc*>* DataLayerResolvers;

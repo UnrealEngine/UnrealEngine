@@ -641,7 +641,6 @@ private:
 		FDynamicMeshElementContextContainer ContextContainer;
 		TArray<FViewCommands, TInlineAllocator<4>> ViewCommandsPerView;
 		TArray<FDynamicPrimitive, SceneRenderingAllocator> DynamicPrimitives;
-		TArray<UE::Tasks::FPipe, SceneRenderingAllocator> DynamicPrimitiveTaskPipes;
 
 	} DynamicMeshElements;
 

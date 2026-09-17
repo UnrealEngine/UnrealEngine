@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
+#include "Containers/IndirectArray.h"
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "Misc/StringBuilder.h"
@@ -26,10 +27,18 @@ private:
 	using FInternalMap = TMap<FStringView, SIZE_T, TInlineSetAllocator<EntryCount>>;
 
 public:
+	// The map keys are views into Descriptions, which a copy would leave pointing at the source.
+	FGenericMemoryStats() = default;
+	FGenericMemoryStats(const FGenericMemoryStats&) = delete;
+	FGenericMemoryStats& operator=(const FGenericMemoryStats&) = delete;
+	FGenericMemoryStats(FGenericMemoryStats&&) = default;
+	FGenericMemoryStats& operator=(FGenericMemoryStats&&) = default;
+
 	void Add(const FStringView& InDescription, SIZE_T InValue)
 	{
-		const FStringView DescriptionView = Descriptions.Emplace_GetRef(InPlace, InDescription).ToView();
-		Data.FInternalMap::Add(DescriptionView, InValue);
+		TStringBuilder<StringLength>& Description = Descriptions[Descriptions.Add(new TStringBuilder<StringLength>())];
+		Description << InDescription;
+		Data.FInternalMap::Add(Description.ToView(), InValue);
 	}
 
 	SIZE_T* Find(const FStringView& InDescription)
@@ -52,7 +61,8 @@ public:
 	FInternalMap::TRangedForConstIterator end() const { return Data.end(); }
 
 private:
-	TArray<TStringBuilder<StringLength>, TInlineAllocator<EntryCount>> Descriptions;
+	// Descriptions never move, so the map may key on views into them.
+	TIndirectArray<TStringBuilder<StringLength>> Descriptions;
 
 	/** Wrapper on a TMap<TStringView> to allow passing both ANSI and TCHAR strings, for deprecation phase */
 	class FGenericMemoryStatsMap : public FInternalMap

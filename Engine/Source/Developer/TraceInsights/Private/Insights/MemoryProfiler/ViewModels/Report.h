@@ -83,9 +83,10 @@ struct FReportTypeConfig
 	TArray<FReportTypeGraphConfig> Graphs;
 
 	FReportTypeConfig() = default;
-
-private:
 	FReportTypeConfig(const FReportTypeConfig&) = delete;
+	FReportTypeConfig& operator=(const FReportTypeConfig&) = delete;
+	FReportTypeConfig(FReportTypeConfig&&) = default;
+	FReportTypeConfig& operator=(FReportTypeConfig&&) = default;
 };
 
 struct FReportConfig

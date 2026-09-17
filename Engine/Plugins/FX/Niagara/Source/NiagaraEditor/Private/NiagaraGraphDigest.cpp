@@ -1711,6 +1711,10 @@ FNiagaraCompilationNode::FNiagaraCompilationNode(ENodeType InNodeType, const UEd
 
 		const int32 PinCount = SourceNode->Pins.Num();
 
+		// Reserve before constructing these non-movable pins, matching the duplicate path.
+		InputPins.Reserve(PinCount);
+		OutputPins.Reserve(PinCount);
+
 		for (int32 PinIt = 0; PinIt < PinCount; ++PinIt)
 		{
 			const UEdGraphPin* Pin = SourceNode->Pins[PinIt];

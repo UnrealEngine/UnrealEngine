@@ -4750,9 +4750,8 @@ FDemoSavedRepObjectState::FDemoSavedRepObjectState(
 {
 }
 
-FDemoSavedRepObjectState::~FDemoSavedRepObjectState()
-{
-}
+FDemoSavedRepObjectState::FDemoSavedRepObjectState(FDemoSavedRepObjectState&&) = default;
+FDemoSavedRepObjectState::~FDemoSavedRepObjectState() = default;
 
 FDemoSavedPropertyState UDemoNetDriver::SavePropertyState() const
 {

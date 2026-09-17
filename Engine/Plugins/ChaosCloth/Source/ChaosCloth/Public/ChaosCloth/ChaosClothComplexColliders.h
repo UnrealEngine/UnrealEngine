@@ -6,6 +6,7 @@
 #include "Chaos/ArrayCollectionArray.h"
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
+#include "Containers/IndirectArray.h"
 
 namespace Chaos
 {
@@ -155,7 +156,8 @@ namespace Chaos
 				// Interpolated positions are on the SkinnedTriangleMesh
 			} SkinnedPositions;
 		};
-		TArray<FSkinnedTriangleMeshData> SkinnedTriangleMeshes;
+		// FSkinnedPositions registers the addresses of its own arrays, so elements must never move.
+		TIndirectArray<FSkinnedTriangleMeshData> SkinnedTriangleMeshes;
 		bool bSkipSkinnedTriangleMeshKinematicUpdate = false;
 		Softs::FSolverReal MinLODSize = 0.f;
 

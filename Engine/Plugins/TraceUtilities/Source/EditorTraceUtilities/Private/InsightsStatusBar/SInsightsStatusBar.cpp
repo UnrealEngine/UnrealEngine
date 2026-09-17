@@ -338,7 +338,7 @@ TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
 
 	if (ServerControls.IsEmpty())
 	{
-		ServerControls.Emplace(TEXT("127.0.0.1"), 0, FEditorTraceUtilitiesStyle::Get().GetStyleSetName());
+		ServerControls.Emplace(MakeUnique<UE::Insights::FTraceServerControl>(TEXT("127.0.0.1"), 0, FEditorTraceUtilitiesStyle::Get().GetStyleSetName()));
 	}
 
 	FMenuBuilder MenuBuilder(true, SharedState->CommandList);
@@ -550,7 +550,7 @@ TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
 				{
 					for (auto& ServerControl : ServerControls)
 					{
-						ServerControl.MakeMenu(MenuBuilder);
+						ServerControl->MakeMenu(MenuBuilder);
 					}
 				}),
 			false,

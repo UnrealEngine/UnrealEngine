@@ -56,7 +56,7 @@ namespace Chaos {
 
 	void FClothComplexColliders::AddSkinnedTriangleMesh(int32 Index, const TArray<int32>& MappedSubBones, const FImplicitObjectPtr& SkinnedTriangleMesh)
 	{
-		FSkinnedTriangleMeshData& NewData = SkinnedTriangleMeshes.AddDefaulted_GetRef();
+		FSkinnedTriangleMeshData& NewData = SkinnedTriangleMeshes[SkinnedTriangleMeshes.Add(new FSkinnedTriangleMeshData())];
 		NewData.Index = Index;
 		NewData.MappedSubBones = MappedSubBones;
 		NewData.SkinnedTriangleMesh = SkinnedTriangleMesh;

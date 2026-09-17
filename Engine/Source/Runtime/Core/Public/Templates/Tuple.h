@@ -16,6 +16,7 @@
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
+#include "Traits/IsTriviallyRelocatable.h"
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -933,6 +934,12 @@ inline constexpr UE::Core::Private::Tuple::TGetElementByIndex<Index> GetElementB
 
 template <typename Type>
 inline constexpr UE::Core::Private::Tuple::TGetElementByType<Type> GetElementByType;
+
+template <typename... Types>
+struct TIsTriviallyRelocatable<TTuple<Types...>>
+{
+	static inline constexpr bool Value = (TIsTriviallyRelocatable_V<Types> && ...);
+};
 
 template <UE::CSameAs<FArchive> ArchiveType, typename... Types>
 inline ArchiveType& operator<<(ArchiveType& Ar, TTuple<Types...>& Tuple)

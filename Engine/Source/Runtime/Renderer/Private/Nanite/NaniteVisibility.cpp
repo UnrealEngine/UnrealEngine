@@ -62,17 +62,8 @@ struct FNaniteVisibilityQuery
 		ShadingBinCount = ShadingPipelines->GetBinCount();
 		BinIndexTranslator = RasterPipelines->GetBinIndexTranslator();
 
-		RasterBinVisibility.SetNum(RasterBinCount);
-		for (uint32 RasterBinIndex = 0; RasterBinIndex < RasterBinCount; ++RasterBinIndex)
-		{
-			RasterBinVisibility[int32(RasterBinIndex)] = false;
-		}
-
-		ShadingBinVisibility.SetNum(ShadingBinCount);
-		for (uint32 ShadingBinIndex = 0; ShadingBinIndex < ShadingBinCount; ++ShadingBinIndex)
-		{
-			ShadingBinVisibility[int32(ShadingBinIndex)] = false;
-		}
+		RasterBinVisibility.Init(false, RasterBinCount);
+		ShadingBinVisibility.Init(false, ShadingBinCount);
 	}
 
 	void Finish()
@@ -125,8 +116,8 @@ struct FNaniteVisibilityQuery
 
 	UE::Tasks::FTask		CompletedEvent;
 	TArray<FConvexVolume, SceneRenderingAllocator> Views;
-	TArray<TAtomic<bool>, SceneRenderingAllocator> RasterBinVisibility;
-	TArray<TAtomic<bool>, SceneRenderingAllocator> ShadingBinVisibility;
+	FSceneBitArray RasterBinVisibility;
+	FSceneBitArray ShadingBinVisibility;
 	FSceneRendererPrimitiveBitArray VisibleCustomDepthPrimitives;
 
 	FNaniteVisibilityResults Results;

@@ -50,8 +50,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = LiveLink)
 	bool bEvaluateLiveLink;
 
-	TArray<ULiveLinkDataPreviewComponent> Visualizers;
-
 	/** The billboard component showing the actor's root position. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Components)
 	TObjectPtr<UBillboardComponent> BillboardComponent;

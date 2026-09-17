@@ -24,10 +24,10 @@ namespace Audio
 		SetDelayLengthSamples(InNumDelaySamples);
 	}
 
-
 	// Destructor
-	FIntegerDelay::~FIntegerDelay()
-	{}
+	FIntegerDelay::~FIntegerDelay() = default;
+	FIntegerDelay::FIntegerDelay(FIntegerDelay&&) = default;
+	FIntegerDelay& FIntegerDelay::operator=(FIntegerDelay&&) = default;
 
 	void FIntegerDelay::SetDelayLengthSamples(int32 InNumDelaySamples)
 	{

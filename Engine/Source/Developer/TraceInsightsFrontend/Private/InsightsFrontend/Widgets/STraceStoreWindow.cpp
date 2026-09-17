@@ -84,7 +84,7 @@ STraceStoreWindow::STraceStoreWindow()
 	SortMode = EColumnSortMode::Ascending;
 
 	// Add controls for the local server
-	ServerControls.Emplace(TEXT("127.0.0.1"), 0, FAppStyle::Get().GetStyleSetName());
+	ServerControls.Emplace(MakeUnique<FTraceServerControl>(TEXT("127.0.0.1"), 0, FAppStyle::Get().GetStyleSetName()));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1565,7 +1565,7 @@ void STraceStoreWindow::RefreshTraceList()
 			// two entries (the local and possibly a currently connected remote server)
 			if (!StoreBrowser->GetHost().Equals(TEXT("127.0.0.1")) && ServerControls.Num() == 1)
 			{
-				 ServerControls.Emplace(*StoreBrowser->GetHost(), StoreBrowser->GetStorePort(), FAppStyle::Get().GetStyleSetName());
+				 ServerControls.Emplace(MakeUnique<FTraceServerControl>(*StoreBrowser->GetHost(), StoreBrowser->GetStorePort(), FAppStyle::Get().GetStyleSetName()));
 			}
 
 			// Update the host text
@@ -2342,7 +2342,7 @@ TSharedRef<SWidget> STraceStoreWindow::MakeTraceListMenu()
 				{
 					for (auto& ServerControl : ServerControls)
 					{
-						ServerControl.MakeMenu(MenuBuilder);
+						ServerControl->MakeMenu(MenuBuilder);
 					}
 				}),
 			false,
