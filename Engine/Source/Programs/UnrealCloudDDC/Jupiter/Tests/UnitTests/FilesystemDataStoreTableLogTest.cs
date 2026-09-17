@@ -526,6 +526,64 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(0, await expiring.RunGarbageCollectionAsync(CancellationToken.None), "a second pass has nothing left to remove");
 		}
 
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task MixedSegmentSizesPreserveDeletesAndRecreationAsync(bool readAhead)
+		{
+			using FilesystemDataStoreTableLog log = CreateLog(segmentReadAhead: readAhead);
+			DataStorePartitionKey rewritten = MakeKey(0);
+			DataStorePartitionKey deleted = MakeKey(1);
+			await WriteSegmentAsync(log, (rewritten, MakePayload(1)), (deleted, MakePayload(2)));
+
+			// Five records put this segment above 128 KiB while each payload remains below the object size limit.
+			byte[] largePayload = new byte[32000];
+			largePayload.AsSpan().Fill(0x5a);
+			DataStoreSegmentId large = await WriteSegmentAsync(log, (rewritten, largePayload),
+				(MakeKey(2), largePayload), (MakeKey(3), largePayload), (MakeKey(4), largePayload),
+				(MakeKey(5), largePayload), (deleted, Array.Empty<byte>()));
+			Assert.IsTrue(new FileInfo(SegmentPath(log, large)).Length > 128 * 1024);
+			await WriteSegmentAsync(log, (rewritten, Array.Empty<byte>()));
+			await WriteSegmentAsync(log, (rewritten, MakePayload(7)));
+
+			Dictionary<DataStorePartitionKey, byte[]> resident = await ReplayAsync(log);
+			Assert.AreEqual(5, resident.Count);
+			Assert.IsFalse(resident.ContainsKey(deleted));
+			CollectionAssert.AreEqual(MakePayload(7), resident[rewritten]);
+			for (int i = 2; i <= 5; i++)
+			{
+				CollectionAssert.AreEqual(largePayload, resident[MakeKey(i)]);
+			}
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task BadLengthKeepsValidPrefixAndContinuesNextSegmentAsync(bool readAhead)
+		{
+			using FilesystemDataStoreTableLog log = CreateLog(segmentReadAhead: readAhead);
+			byte[] firstPayload = MakePayload(1);
+			DataStoreSegmentId bad = await WriteSegmentAsync(log, (MakeKey(0), firstPayload), (MakeKey(1), MakePayload(2)));
+			DataStoreSegmentId good = await WriteSegmentAsync(log, (MakeKey(2), MakePayload(3)));
+			using (FileStream stream = File.OpenWrite(SegmentPath(log, bad)))
+			using (BinaryWriter writer = new BinaryWriter(stream))
+			{
+				stream.Position = 16 + 24 + firstPayload.Length + 20;
+				writer.Write(-1);
+			}
+
+			List<DataStoreSegmentId> skipped = new List<DataStoreSegmentId>();
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries =
+				await ReadEntriesAsync(log, onSegmentSkipped: (id, _) => skipped.Add(id));
+			CollectionAssert.AreEqual(new[] { bad }, skipped);
+			Assert.AreEqual(2, entries.Count);
+			Assert.AreEqual(bad, entries[0].Segment);
+			Assert.AreEqual(MakeKey(0), entries[0].Key);
+			CollectionAssert.AreEqual(firstPayload, entries[0].Payload);
+			Assert.AreEqual(good, entries[1].Segment);
+			Assert.AreEqual(MakeKey(2), entries[1].Key);
+		}
+
 		private FilesystemDataStoreTableLog CreateLog(bool segmentReadAhead = true, TimeSpan? lastAccessCutoff = null)
 		{
 			DataStoreSettings settings = new DataStoreSettings { RootDir = _rootDir, SegmentReadAheadEnabled = segmentReadAhead };

@@ -341,4 +341,278 @@ namespace Jupiter.Tests.Unit
 			}
 		}
 	}
+
+	/// <summary>Exercises bounded reads, ownership and changes between stat and read on a real temporary file.</summary>
+	[TestClass]
+	public class SmallSegmentStreamTests
+	{
+		private const int BufferSize = 128 * 1024;
+
+		[TestMethod]
+		[DataRow(BufferSize - 1)]
+		[DataRow(BufferSize)]
+		[DataRow(BufferSize + 1)]
+		public async Task ThresholdPreservesEveryRecordAsync(int segmentLength)
+		{
+			byte[] data = MakeSegment(32000, 32000, 32000, segmentLength - 16 - 5 * 24 - 96000, 0);
+			Assert.AreEqual(segmentLength, data.Length);
+			await using TestSegmentStream stream = new TestSegmentStream(data);
+			List<(DataStorePartitionKey Key, byte[] Payload)> entries = await ReadAsync(stream);
+			Assert.AreEqual(5, entries.Count);
+			AssertEntries(entries, 32000, 32000, 32000, segmentLength - 16 - 5 * 24 - 96000, 0);
+		}
+
+		[TestMethod]
+		public async Task SmallSegmentHandlesShortReadsAsync()
+		{
+			await using TestSegmentStream stream = new TestSegmentStream(MakeSegment(3, 71, 0)) { MaxReadSize = 7 };
+			AssertEntries(await ReadAsync(stream), 3, 71, 0);
+		}
+
+		[TestMethod]
+		[DataRow(0)]
+		[DataRow(1)]
+		[DataRow(15)]
+		public async Task ShortHeaderRetainsEndOfStreamExceptionAsync(int length)
+		{
+			await using TestSegmentStream stream = new TestSegmentStream(MakeSegment()[..length]);
+			await Assert.ThrowsExactlyAsync<EndOfStreamException>(() => ReadAsync(stream));
+		}
+
+		[TestMethod]
+		[DataRow(0)]
+		[DataRow(4)]
+		public async Task BadMagicOrVersionRemainsInvalidAsync(int offset)
+		{
+			byte[] data = MakeSegment(3);
+			data[offset] ^= 0xff;
+			await using TestSegmentStream stream = new TestSegmentStream(data);
+			await Assert.ThrowsExactlyAsync<InvalidStreamException>(() => ReadAsync(stream));
+		}
+
+		[TestMethod]
+		public async Task ReservedHeaderBytesAreStillIgnoredAsync()
+		{
+			byte[] data = MakeSegment(3, 0);
+			data.AsSpan(8, 8).Fill(0xff);
+			await using TestSegmentStream stream = new TestSegmentStream(data);
+			AssertEntries(await ReadAsync(stream), 3, 0);
+		}
+
+		// These are characterization tests: the streaming reader drops an incomplete last record without reporting
+		// corruption. The optimization must not silently change the skip count used to accept a partition rebuild.
+		[TestMethod]
+		[DataRow(1)]
+		[DataRow(20)]
+		[DataRow(23)]
+		[DataRow(24)]
+		[DataRow(25)]
+		[DataRow(40)]
+		public async Task IncompleteTailRetainsCompletePrefixAsync(int tailBytes)
+		{
+			byte[] data = MakeSegment(3, 64);
+			await using TestSegmentStream stream = new TestSegmentStream(data[..(16 + 24 + 3 + tailBytes)]);
+			AssertEntries(await ReadAsync(stream), 3);
+		}
+
+		[TestMethod]
+		[DataRow(-1)]
+		[DataRow(Int32.MinValue)]
+		[DataRow(Int32.MaxValue)]
+		public async Task InvalidLengthRetainsCompletePrefixBeforeThrowingAsync(int length)
+		{
+			byte[] data = MakeSegment(3, 3);
+			System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(16 + 24 + 3 + 20), length);
+			await using TestSegmentStream stream = new TestSegmentStream(data);
+			await using DataStoreObjectStreamReader reader = CreateReader(stream);
+			List<(DataStorePartitionKey Key, byte[] Payload)> entries = new List<(DataStorePartitionKey, byte[])>();
+			await Assert.ThrowsExactlyAsync<InvalidStreamException>(async () =>
+			{
+				await foreach ((DataStorePartitionKey key, byte[] payload) in reader.GetObjectBuffersAsync(CancellationToken.None))
+				{
+					entries.Add((key, payload));
+				}
+			});
+			AssertEntries(entries, 3);
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task AppendBeforeReadReplaysEachEntryOnceAsync(bool growsBeyondLimit)
+		{
+			byte[] original = MakeSegment(3);
+			int[] sizes = growsBeyondLimit ? new[] { 3, 40000, 40000, 40000, 40000, 0 } : new[] { 3, 13, 0 };
+			byte[] complete = MakeSegment(sizes);
+			await using TestSegmentStream stream = new TestSegmentStream(original);
+			stream.BeforeFirstRead = file =>
+			{
+				file.Position = original.Length;
+				file.Write(complete.AsSpan(original.Length));
+				file.Position = 0;
+			};
+			AssertEntries(await ReadAsync(stream), sizes);
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task TruncationBeforeReadUsesStreamingBehaviorAsync(bool truncatesHeader)
+		{
+			await using TestSegmentStream stream = new TestSegmentStream(MakeSegment(3, 100));
+			stream.BeforeFirstRead = file => file.SetLength(truncatesHeader ? 8 : 16 + 24 + 3);
+			if (truncatesHeader)
+			{
+				await Assert.ThrowsExactlyAsync<EndOfStreamException>(() => ReadAsync(stream));
+			}
+			else
+			{
+				AssertEntries(await ReadAsync(stream), 3);
+			}
+		}
+
+		[TestMethod]
+		public async Task ReadFromCurrentPositionPreservesEmbeddedSegmentAsync()
+		{
+			byte[] segment = MakeSegment(3, 0);
+			byte[] data = new byte[7 + segment.Length];
+			segment.CopyTo(data, 7);
+			await using TestSegmentStream stream = new TestSegmentStream(data);
+			stream.Position = 7;
+			AssertEntries(await ReadAsync(stream), 3, 0);
+		}
+
+		[TestMethod]
+		public async Task CancellationBeforeReadIsObservedAsync()
+		{
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			cancellation.Cancel();
+			await using TestSegmentStream stream = new TestSegmentStream(MakeSegment());
+			await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => ReadAsync(stream, cancellation.Token));
+		}
+
+		[TestMethod]
+		public async Task CancellationDuringReadIsObservedAsync()
+		{
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			await using TestSegmentStream stream = new TestSegmentStream(MakeSegment(3));
+			stream.BeforeFirstRead = _ => cancellation.Cancel();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => ReadAsync(stream, cancellation.Token));
+		}
+
+		[TestMethod]
+		public async Task CancellationBetweenEntriesIsObservedAsync()
+		{
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			await using TestSegmentStream stream = new TestSegmentStream(MakeSegment(3, 3, 0));
+			await using DataStoreObjectStreamReader reader = CreateReader(stream);
+			await using IAsyncEnumerator<(DataStorePartitionKey Key, byte[] Payload)> entries = reader.GetObjectBuffersAsync(cancellation.Token).GetAsyncEnumerator();
+			Assert.IsTrue(await entries.MoveNextAsync());
+			cancellation.Cancel();
+			await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () => await entries.MoveNextAsync());
+		}
+
+		[TestMethod]
+		[Timeout(30000)]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task ReturnedEntriesOwnTheirBytesAfterDisposalAsync(bool abandon)
+		{
+			List<(DataStorePartitionKey Key, byte[] Payload)> retained = new List<(DataStorePartitionKey, byte[])>();
+			await using (TestSegmentStream stream = new TestSegmentStream(MakeSegment(32, 32, 0)))
+			await using (DataStoreObjectStreamReader reader = CreateReader(stream))
+			{
+				await foreach ((DataStorePartitionKey key, byte[] payload) in reader.GetObjectBuffersAsync(CancellationToken.None))
+				{
+					retained.Add((key, payload));
+					if (abandon)
+					{
+						break;
+					}
+				}
+			}
+
+			// Reuse the pool bucket and overwrite a subsequent segment; retained keys and payloads must survive.
+			byte[] replacement = MakeSegment(32, 32, 0);
+			replacement.AsSpan(16).Fill(0xff);
+			for (int i = 0; i < 3; i++)
+			{
+				using System.Buffers.IMemoryOwner<byte> owner = System.Buffers.MemoryPool<byte>.Shared.Rent(replacement.Length);
+				owner.Memory.Span.Fill(0xff);
+			}
+			AssertEntries(retained, abandon ? new[] { 32 } : new[] { 32, 32, 0 });
+		}
+
+		private static DataStoreObjectStreamReader CreateReader(FileStream stream)
+		{
+			return new DataStoreObjectStreamReader(stream, BufferSize, new KeyspaceId("test"), TableType.Blob, "00", DataStoreSegmentId.Zero);
+		}
+
+		private static async Task<List<(DataStorePartitionKey Key, byte[] Payload)>> ReadAsync(FileStream stream, CancellationToken cancellationToken = default)
+		{
+			await using DataStoreObjectStreamReader reader = CreateReader(stream);
+			List<(DataStorePartitionKey Key, byte[] Payload)> entries = new List<(DataStorePartitionKey, byte[])>();
+			await foreach ((DataStorePartitionKey key, byte[] payload) in reader.GetObjectBuffersAsync(cancellationToken))
+			{
+				entries.Add((key, payload));
+			}
+			return entries;
+		}
+
+		private static byte[] MakeSegment(params int[] payloadSizes)
+		{
+			using MemoryStream stream = new MemoryStream();
+			new CbObjectStreamHeader().WriteToStream(stream);
+			using BinaryWriter writer = new BinaryWriter(stream);
+			for (int i = 0; i < payloadSizes.Length; i++)
+			{
+				byte[] key = new byte[20];
+				key.AsSpan().Fill((byte)(i + 1));
+				writer.Write(key);
+				writer.Write(payloadSizes[i]);
+				byte[] payload = new byte[payloadSizes[i]];
+				payload.AsSpan().Fill((byte)(i + 11));
+				writer.Write(payload);
+			}
+			return stream.ToArray();
+		}
+
+		private static void AssertEntries(List<(DataStorePartitionKey Key, byte[] Payload)> entries, params int[] payloadSizes)
+		{
+			Assert.AreEqual(payloadSizes.Length, entries.Count);
+			for (int i = 0; i < entries.Count; i++)
+			{
+				byte[] key = new byte[20];
+				key.AsSpan().Fill((byte)(i + 1));
+				Assert.AreEqual(new DataStorePartitionKey(key), entries[i].Key);
+				byte[] payload = new byte[payloadSizes[i]];
+				payload.AsSpan().Fill((byte)(i + 11));
+				CollectionAssert.AreEqual(payload, entries[i].Payload);
+			}
+		}
+
+		/// <summary>Mutates the real file at a deterministic point between the length hint and the first read.</summary>
+		private sealed class TestSegmentStream : FileStream
+		{
+			public Action<FileStream>? BeforeFirstRead { get; set; }
+			public int MaxReadSize { get; set; } = Int32.MaxValue;
+
+			public TestSegmentStream(byte[] data)
+				: base(Path.Combine(Path.GetTempPath(), $"jupiter-direct-{Guid.NewGuid():N}.bulk"), FileMode.CreateNew,
+					FileAccess.ReadWrite, FileShare.ReadWrite, 1, FileOptions.Asynchronous | FileOptions.DeleteOnClose)
+			{
+				Write(data);
+				Position = 0;
+			}
+
+			public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+			{
+				Action<FileStream>? beforeRead = BeforeFirstRead;
+				BeforeFirstRead = null;
+				beforeRead?.Invoke(this);
+				return base.ReadAsync(buffer[..Math.Min(buffer.Length, MaxReadSize)], cancellationToken);
+			}
+		}
+	}
+
 }

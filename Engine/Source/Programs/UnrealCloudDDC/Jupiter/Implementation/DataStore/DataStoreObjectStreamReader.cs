@@ -20,7 +20,7 @@ public record CbObjectStreamHeader
 	private const uint CurrentVersion = 2;
 
 	/// <summary>Magic, version and two reserved uints.</summary>
-	private const int HeaderSize = 4 * sizeof(uint);
+	internal const int HeaderSize = 4 * sizeof(uint);
 
 	public CbObjectStreamHeader()
 	{
@@ -40,10 +40,19 @@ public record CbObjectStreamHeader
 
 	public static CbObjectStreamHeader ReadHeader(Stream s)
 	{
-		CbObjectStreamHeader header = new CbObjectStreamHeader();
-
 		Span<byte> buffer = stackalloc byte[HeaderSize];
 		s.ReadExactly(buffer);
+		ValidateHeader(buffer);
+		return new CbObjectStreamHeader();
+	}
+
+	/// <summary>Validates the header of a segment already read into memory.</summary>
+	internal static void ValidateHeader(ReadOnlySpan<byte> buffer)
+	{
+		if (buffer.Length < HeaderSize)
+		{
+			throw new EndOfStreamException("Incomplete cb object stream header");
+		}
 
 		// BinaryWriter, which is what wrote these, is little endian
 		uint magic = BinaryPrimitives.ReadUInt32LittleEndian(buffer);
@@ -52,10 +61,7 @@ public record CbObjectStreamHeader
 			throw new InvalidStreamException("Magic did not match, stream was not a cb object stream");
 		}
 
-		header.Magic = magic;
-
 		uint version = BinaryPrimitives.ReadUInt32LittleEndian(buffer[sizeof(uint)..]);
-		header.Version = version;
 
 		if (version != CurrentVersion)
 		{
@@ -63,8 +69,6 @@ public record CbObjectStreamHeader
 		}
 
 		// the remaining 2 uints are reserved and ignored
-
-		return header;
 	}
 
 	public uint Version { get; set; }
@@ -101,10 +105,55 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 	/// </summary>
 	internal const int DefaultEntryBatchSize = 64;
 
+	private const int EntryHeaderSize = DataStorePartitionKey.Length + sizeof(int);
+
 	private readonly int _entryBatchSize = Math.Clamp(entryBatchSize, 1, MaxEntriesInFlight);
 
 	public async IAsyncEnumerable<(DataStorePartitionKey, byte[])> GetObjectBuffersAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
+		cancellationToken.ThrowIfCancellationRequested();
+
+		// Most hydration segments fit in one read buffer. Decode those in the consumer's iterator to avoid a
+		// channel, parser task and tuple batches per file. The limit is independent of the largest segment.
+		long startPosition = fs.Position;
+		long remainingLength = fs.Length - startPosition;
+		if (remainingLength >= 0 && remainingLength <= bufferSize)
+		{
+			int length = (int)remainingLength;
+			using IMemoryOwner<byte> owner = MemoryPool<byte>.Shared.Rent(Math.Max(1, length));
+			Memory<byte> memory = owner.Memory[..length];
+			int bytesRead = await fs.ReadAtLeastAsync(memory, length, throwOnEndOfStream: false, cancellationToken);
+
+			// Length is only a hint: a writer may append or truncate on platforms where sharing does not exclude
+			// it. Probe EOF before yielding anything; a changed file can then be streamed from the original position
+			// without duplicating entries. A successful probe does not overwrite the buffered header.
+			if (bytesRead == length && await fs.ReadAsync(owner.Memory[..1], cancellationToken) == 0)
+			{
+				CbObjectStreamHeader.ValidateHeader(memory.Span);
+				int position = CbObjectStreamHeader.HeaderSize;
+				while (length - position >= EntryHeaderSize)
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					int payloadLength = ValidatePayloadLength(BinaryPrimitives.ReadInt32LittleEndian(memory.Span.Slice(position + DataStorePartitionKey.Length, sizeof(int))));
+					if (payloadLength > length - position - EntryHeaderSize)
+					{
+						// The streaming reader ignores an incomplete final record at EOF. Keep that behavior here;
+						// changing corruption reporting also affects whether a rebuilt partition can be published.
+						break;
+					}
+
+					DataStorePartitionKey key = new DataStorePartitionKey(memory.Span.Slice(position, DataStorePartitionKey.Length));
+					byte[] payload = memory.Slice(position + EntryHeaderSize, payloadLength).ToArray();
+					position += EntryHeaderSize + payloadLength;
+					yield return (key, payload);
+				}
+
+				yield break;
+			}
+
+			fs.Position = startPosition;
+		}
+
 		// Capacity in batches, so the entry ceiling stays at MaxEntriesInFlight however the entries are grouped.
 		int capacityInBatches = Math.Max(1, MaxEntriesInFlight / _entryBatchSize);
 		Channel<(DataStorePartitionKey, byte[])[]> entries = Channel.CreateBounded<(DataStorePartitionKey, byte[])[]>(new BoundedChannelOptions(capacityInBatches)
@@ -148,6 +197,17 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 				await ObserveAsync(parseTask);
 			}
 		}
+	}
+
+	/// <summary>Rejects negative and overflowing lengths before either parser slices a payload.</summary>
+	private int ValidatePayloadLength(int length)
+	{
+		if (length < 0 || length > Int32.MaxValue - EntryHeaderSize)
+		{
+			throw new InvalidStreamException($"Invalid payload size {length} for keyspace {keyspaceId} type {type} prefix {prefix} for segment {segmentId}");
+		}
+
+		return length;
 	}
 
 	/// <summary>Awaits a task only to observe its outcome - the caller is already unwinding for another reason.</summary>
@@ -218,7 +278,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 
 					MemoryReader reader = new MemoryReader(tempMemory.Memory[..usedInTempMemory]);
 					DataStorePartitionKey key = new DataStorePartitionKey(reader.ReadFixedLengthBytes(20));
-					int length = reader.ReadInt32();
+					int length = ValidatePayloadLength(reader.ReadInt32());
 					int payloadSize = 20 + 4 + length;
 					Debug.Assert(payloadSize <= FilesystemDataStoreTableLog.MaxObjectSize);
 
@@ -244,7 +304,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 				{
 					MemoryReader reader = new MemoryReader(mem);
 					DataStorePartitionKey key = new DataStorePartitionKey(reader.ReadFixedLengthBytes(20));
-					int length = reader.ReadInt32();
+					int length = ValidatePayloadLength(reader.ReadInt32());
 
 					int payloadSize = 20 + 4 + length;
 					Debug.Assert(payloadSize <= FilesystemDataStoreTableLog.MaxObjectSize);
