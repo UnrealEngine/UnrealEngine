@@ -10,6 +10,7 @@
 #include "Misc/SecureHash.h"
 #include "Misc/VarargsHelper.h"
 #include "Mac/CocoaThread.h"
+#include "Mac/CocoaThreadDiagnostics.h"
 #include "Misc/EngineVersion.h"
 #include "Mac/MacMallocZone.h"
 #include "Apple/ApplePlatformSymbolication.h"
@@ -19,6 +20,7 @@
 #include "GenericPlatform/GenericPlatformDriver.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/PlatformOutputDevices.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/ThreadManager.h"
@@ -50,6 +52,7 @@
 #include <notify.h>
 #include <uuid/uuid.h>
 #include <spawn.h>
+#include <signal.h>
 
 #include "Apple/ScopeAutoreleasePool.h"
 #include "Apple/AppleStringUtils.h"
@@ -2106,11 +2109,27 @@ static void PLCrashReporterHandler(siginfo_t* Info, ucontext_t* Uap, void* Conte
 	}
 }
 
+/** Recorded here so a crash report raised later in this handler attributes the terminating signal, not the assert it tripped. */
+static volatile sig_atomic_t GMacTerminationSignal = 0;
+static volatile sig_atomic_t GMacTerminationSignalCode = 0;
+static volatile sig_atomic_t GMacTerminationSignalSenderPid = 0;
+
 /**
  * Handles graceful termination. Gives time to exit gracefully, but second signal will quit immediately.
  */
 static void GracefulTerminationHandler(int32 Signal, siginfo_t* Info, void* Context)
 {
+	// Only async-signal-safe stores belong above the flushes below, which are not.
+	GMacTerminationSignal = Signal;
+	if (Info)
+	{
+		GMacTerminationSignalCode = Info->si_code;
+		if (Info->si_code == SI_USER)
+		{
+			GMacTerminationSignalSenderPid = Info->si_pid;
+		}
+	}
+
 	// make sure as much data is written to disk as possible
 	if (GLog)
 	{
@@ -2225,6 +2244,50 @@ void FMacPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrash
 FMacCrashContext::FMacCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage)
 	: FApplePlatformCrashContext(InType, InErrorMessage)
 {
+	const UE::Mac::Private::FCocoaThreadCallSnapshot CallState = UE::Mac::Private::CaptureCocoaThreadCallState();
+	CocoaThreadCallState = CallState.Value;
+	CocoaThreadCallWaitSeconds = CallState.GetWaitSeconds(FPlatformTime::Cycles64());
+}
+
+void FMacCrashContext::AddPlatformSpecificProperties() const
+{
+	AddCrashProperty(TEXT("CrashSignal"), Signal);
+	if (Info)
+	{
+		AddCrashProperty(TEXT("CrashSignalCode"), Info->si_code);
+		if (Info->si_code == SI_USER)
+		{
+			AddCrashProperty(TEXT("CrashSignalSenderPid"), Info->si_pid);
+		}
+		if (Signal == SIGSEGV || Signal == SIGBUS || Signal == SIGILL || Signal == SIGFPE)
+		{
+			AddCrashProperty(TEXT("CrashFaultAddress"), uint64(UPTRINT(Info->si_addr)));
+		}
+	}
+
+	const UE::Mac::Private::FCocoaThreadCallSnapshot CallState{CocoaThreadCallState};
+	AddCrashProperty(TEXT("CocoaThreadCallDepth"), CallState.GetDepth());
+	if (CallState.GetDepth() != 0)
+	{
+		AddCrashProperty(TEXT("CocoaThreadCallPhase"), uint32(CallState.GetPhase()));
+		AddCrashProperty(TEXT("CocoaThreadCallTarget"), CallState.IsMainThreadTarget() ? TEXT("Main") : TEXT("Game"));
+		AddCrashProperty(TEXT("CocoaThreadCallWait"), CallState.IsSynchronous());
+		AddCrashProperty(TEXT("CocoaThreadCallWaitMode"), uint32(CallState.GetWaitMode()));
+		if (CallState.IsSynchronous() && CocoaThreadCallWaitSeconds >= 0.0)
+		{
+			AddCrashProperty(TEXT("CocoaThreadCallWaitSeconds"), CocoaThreadCallWaitSeconds);
+		}
+	}
+
+	if (GMacTerminationSignal != 0)
+	{
+		AddCrashProperty(TEXT("TerminationSignal"), int32(GMacTerminationSignal));
+		AddCrashProperty(TEXT("TerminationSignalCode"), int32(GMacTerminationSignalCode));
+		if (GMacTerminationSignalSenderPid != 0)
+		{
+			AddCrashProperty(TEXT("TerminationSignalSenderPid"), int32(GMacTerminationSignalSenderPid));
+		}
+	}
 }
 
 void FMacCrashContext::CopyMinidump(char const* OutputPath, char const* InputPath) const
