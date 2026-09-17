@@ -3,9 +3,9 @@
 #include "UAF/AnimNodes/Montage/UAFMontagePlayerNode.h"
 
 #include "Animation/AnimMontage.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "Injection/UAFMontageComponent.h"
-#include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 
 namespace UE::UAF
 {
@@ -27,17 +27,9 @@ namespace UE::UAF
 		SCOPED_NAMED_EVENT(AnimNode_PreUpdate_UAFMontagePlayerNode, FColor::Blue);
 		
 		bool bValidAnimSetup = false;
-		if (!CachedMontageSlotContainer)
+		if (const FUAFMontageSlotData* SlotData = Context.FindScoped<FUAFMontageSlotData>())
 		{
-			// The slot container should never change during the lifetime of this node, so try and cache it.
-			// Skip modifiers, an upward search that starts on one walks back down into their child.
-			FUAFAnimNode* ParentNode = GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier);
-			CachedMontageSlotContainer = ParentNode ? ParentNode->FindInterface<IUAFMontageSlotContainerNode>() : nullptr;
-		}
-		
-		if (CachedMontageSlotContainer)
-		{
-			if (const FMontagePoseData* PoseData = CachedMontageSlotContainer->GetMontagePoseData(MontageInstanceID))
+			if (const FMontagePoseData* PoseData = SlotData->FindPoseData(MontageInstanceID))
 			{
 				if (PoseData->WeakAnimationSequence.IsValid())
 				{
