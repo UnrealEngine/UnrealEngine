@@ -1028,6 +1028,18 @@ public:
 		return !IsInGameThread() || IsProcessing();
 	}
 
+	/**
+	 * Authoritative answer to "may entity data be mutated synchronously right now, removals included?". True when no
+	 * deferred-command requirement is in effect (see RequiresDeferredCommands) and observers are either unlocked or
+	 * the active lock delivers removals before the data goes. A false result means mutations must be routed through
+	 * Defer().
+	 */
+	bool CanMutateSynchronously() const
+	{
+		return RequiresDeferredCommands() == false
+			&& (ObserverManager.IsLocked() == false || ObserverManager.DeliversRemovalsUnderLock());
+	}
+
 	FMassCommandBuffer& Defer() const
 	{
 		return *DeferredCommandBuffers[OpenedCommandBufferIndex].Get();
