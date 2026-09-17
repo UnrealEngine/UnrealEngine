@@ -4,6 +4,7 @@
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeCameraFactoryNode.h"
 #include "InterchangeGroomBindingFactoryNode.h"
+#include "InterchangeGroomCacheFactoryNode.h"
 #include "InterchangeGroomComponentFactoryNode.h"
 #include "InterchangeGroomFactoryNode.h"
 #include "InterchangeSceneComponentFactoryNodes.h"
@@ -16,6 +17,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
+#include "GroomCache.h"
 #include "GroomComponent.h"
 
 #if WITH_EDITORONLY_DATA
@@ -184,6 +186,16 @@ namespace UE::Interchange::Private
 								if (UGroomBindingAsset* GroomBindingAsset = Cast<UGroomBindingAsset>(ReferenceObject.TryLoad()))
 								{
 									GroomComponent->SetBindingAsset(GroomBindingAsset);
+								}
+							}
+							GroomComponentFactoryNode->GetGroomCacheDependencyUid(AssetUid);
+							if (const UInterchangeGroomCacheFactoryNode* GroomCacheFactoryNode = Cast<const UInterchangeGroomCacheFactoryNode>(NodeContainer->GetNode(AssetUid)))
+							{
+								FSoftObjectPath ReferenceObject;
+								GroomCacheFactoryNode->GetCustomReferenceObject(ReferenceObject);
+								if (UGroomCache* GroomCache = Cast<UGroomCache>(ReferenceObject.TryLoad()))
+								{
+									GroomComponent->SetGroomCache(GroomCache);
 								}
 							}
 						}

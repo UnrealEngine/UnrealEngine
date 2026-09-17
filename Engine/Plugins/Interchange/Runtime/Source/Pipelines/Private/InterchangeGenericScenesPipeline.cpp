@@ -391,6 +391,10 @@ void UInterchangeGenericLevelPipeline::SetUpComponentDependencies(UInterchangeAc
 				{
 					ActorFactoryNode->AddFactoryDependencyUid(AssetUid);
 				}
+				if (GroomComponentNode->GetGroomCacheDependencyUid(AssetUid))
+				{
+					ActorFactoryNode->AddFactoryDependencyUid(AssetUid);
+				}
 			}
 			TArray<FString> SubSceneComponentUids;
 			SceneComponentNode->GetComponentUids(SubSceneComponentUids);
@@ -654,6 +658,10 @@ void UInterchangeGenericLevelPipeline::CreateComponentFactoryNode(const UInterch
 		if (GroomComponentNode->GetGroomBindingDependencyUid(AssetUid))
 		{
 			GroomComponentFactoryNode->SetGroomBindingDependencyUid(AssetUid);
+		}
+		if (GroomComponentNode->GetGroomCacheDependencyUid(AssetUid))
+		{
+			GroomComponentFactoryNode->SetGroomCacheDependencyUid(AssetUid);
 		}
 
 		SceneComponentFactoryNode = GroomComponentFactoryNode;

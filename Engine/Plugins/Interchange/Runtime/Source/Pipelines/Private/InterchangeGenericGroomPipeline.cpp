@@ -30,6 +30,7 @@ namespace UE::InterchangeGroomPipeline::Private
 	{
 		FString NodeID = GroomNode->GetUniqueID();
 		FString FactoryNodeUid;
+		FString DisplayLabel = GroomNode->GetDisplayLabel();
 
 		UInterchangeFactoryBaseNode* FactoryNode = nullptr;
 		if (Type == EInterchangeGroomCacheImportType::None)
@@ -49,6 +50,7 @@ namespace UE::InterchangeGroomPipeline::Private
 
 			GroomCacheFactoryNode->SetCustomGroomCacheImportType(Type);
 			GroomCacheFactoryNode->SetAssetName(GroomNode->GetAssetName() + CacheType + Suffix);
+			DisplayLabel = GroomNode->GetDisplayLabel() + CacheType + Suffix;
 
 			int32 Value = 0;
 			if (GroomNode->GetCustomNumFrames(Value))
@@ -81,7 +83,7 @@ namespace UE::InterchangeGroomPipeline::Private
 			FactoryNode = GroomCacheFactoryNode;
 		}
 
-		InBaseNodeContainer->SetupNode(FactoryNode, FactoryNodeUid, GroomNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+		InBaseNodeContainer->SetupNode(FactoryNode, FactoryNodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 
 		UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(InBaseNodeContainer);
 		UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(FactoryNode, SourceNode);
@@ -93,6 +95,45 @@ namespace UE::InterchangeGroomPipeline::Private
 		GroomNode->AddTargetNodeUid(FactoryNode->GetUniqueID());
 
 		return FactoryNode;
+	}
+
+	// Assets a groom component needs to be able to display a single translated groom node
+	struct FGroomComponentAssets
+	{
+		FString GroomFactoryNodeUid;
+		FString GroomCacheFactoryNodeUid;
+	};
+
+	/**
+	 * Creates a groom component node parented to SceneNode, so that the level pipeline and the actor factory
+	 * spawn an actual UGroomComponent displaying the groom (and groom cache) that SceneNode instantiates.
+	 */
+	void CreateStandaloneGroomComponentNode(
+		UInterchangeBaseNodeContainer* InBaseNodeContainer,
+		UInterchangeSceneNode* SceneNode,
+		const FGroomComponentAssets& Assets
+	)
+	{
+		using namespace UE::Interchange::USD;
+
+		const FString ParentUid = SceneNode->GetUniqueID();
+		const FString UniqueId = ComponentPrefix + GroomPrefix + ParentUid;
+		if (InBaseNodeContainer->GetNode(UniqueId))
+		{
+			return;
+		}
+
+		UInterchangeGroomComponentNode* GroomComponentNode = NewObject<UInterchangeGroomComponentNode>(InBaseNodeContainer);
+		const FString DisplayLabel = TEXT("GroomComponent");
+
+		InBaseNodeContainer->SetupNode(GroomComponentNode, UniqueId, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentUid);
+		SceneNode->AddComponentUid(GroomComponentNode->GetUniqueID());
+
+		GroomComponentNode->SetGroomDependencyUid(Assets.GroomFactoryNodeUid);
+		if (!Assets.GroomCacheFactoryNodeUid.IsEmpty())
+		{
+			GroomComponentNode->SetGroomCacheDependencyUid(Assets.GroomCacheFactoryNodeUid);
+		}
 	}
 }
 
@@ -121,6 +162,9 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 		TArray<UInterchangeGroomNode*> GroomNodes;
 		InBaseNodeContainer->GetNodesOfType<UInterchangeGroomNode>(GroomNodes);
 
+		// Assets we generated for each translated groom node, so that we can spawn groom components for them further below
+		TMap<FString, FGroomComponentAssets> GroomNodeUidToAssets;
+
 		// Create groom factory nodes
 		for (const UInterchangeGroomNode* GroomNode : GroomNodes)
 		{
@@ -130,12 +174,15 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 				continue;
 			}
 
+			FGroomComponentAssets& Assets = GroomNodeUidToAssets.FindOrAdd(GroomNode->GetUniqueID());
+
 			if (bImportGrooms && PayloadKey->Type == EInterchangeGroomPayLoadType::STATIC)
 			{
 				UInterchangeGroomFactoryNode* GroomFactoryNode = Cast<UInterchangeGroomFactoryNode>(CreateGroomFactoryNode(InBaseNodeContainer, GroomNode, EInterchangeGroomCacheImportType::None));
 				if (GroomFactoryNode)
 				{
 					GroomFactoryNode->SetCustomGroupInterpolationSettings(GroupInterpolationSettings);
+					Assets.GroomFactoryNodeUid = GroomFactoryNode->GetUniqueID();
 				}
 			}
 			else
@@ -148,6 +195,7 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 					if (GroomFactoryNode)
 					{
 						GroomFactoryNode->SetCustomGroupInterpolationSettings(GroupInterpolationSettings);
+						Assets.GroomFactoryNodeUid = GroomFactoryNode->GetUniqueID();
 					}
 				}
 
@@ -160,7 +208,7 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 						continue;
 					}
 
-					auto InitializeGroomCacheFactoryNode = [this, InBaseNodeContainer, GroomNode, GroomFactoryNode](EInterchangeGroomCacheImportType CacheType)
+					auto InitializeGroomCacheFactoryNode = [this, InBaseNodeContainer, GroomNode, GroomFactoryNode, &Assets](EInterchangeGroomCacheImportType CacheType)
 					{
 						if (EnumHasAnyFlags(ImportGroomCacheType, CacheType))
 						{
@@ -193,6 +241,13 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 									GroomCacheFactoryNode->SetCustomEndFrame(FrameEnd);
 									GroomCacheFactoryNode->SetCustomNumFrames(FrameEnd - FrameStart + 1);
 								}
+
+								// A groom component can only play back a single cache, and the strands cache is the
+								// one we want to display, so it takes priority over the guides cache
+								if (Assets.GroomCacheFactoryNodeUid.IsEmpty() || CacheType == EInterchangeGroomCacheImportType::Strands)
+								{
+									Assets.GroomCacheFactoryNodeUid = GroomCacheFactoryNode->GetUniqueID();
+								}
 							}
 						}
 					};
@@ -201,6 +256,27 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 					InitializeGroomCacheFactoryNode(EInterchangeGroomCacheImportType::Guides);
 				}
 			}
+		}
+
+		// Spawn a groom component for every scene node that instantiates one of our grooms, so that grooms show
+		// up in the level when doing a scene import (analogous to how a mesh scene node spawns a mesh component)
+		TArray<UInterchangeSceneNode*> SceneNodes;
+		InBaseNodeContainer->GetNodesOfType<UInterchangeSceneNode>(SceneNodes);
+		for (UInterchangeSceneNode* SceneNode : SceneNodes)
+		{
+			FString AssetInstanceUid;
+			if (!SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
+			{
+				continue;
+			}
+
+			const FGroomComponentAssets* Assets = GroomNodeUidToAssets.Find(AssetInstanceUid);
+			if (!Assets || Assets->GroomFactoryNodeUid.IsEmpty())
+			{
+				continue;
+			}
+
+			CreateStandaloneGroomComponentNode(InBaseNodeContainer, SceneNode, *Assets);
 		}
 	}
 

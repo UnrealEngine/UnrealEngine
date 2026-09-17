@@ -35,3 +35,13 @@ bool UInterchangeGroomComponentFactoryNode::SetGroomBindingDependencyUid(const F
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(GroomBindingUid, FString);
 }
+
+bool UInterchangeGroomComponentFactoryNode::GetGroomCacheDependencyUid(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(GroomCacheUid, FString);
+}
+
+bool UInterchangeGroomComponentFactoryNode::SetGroomCacheDependencyUid(const FString& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(GroomCacheUid, FString);
+}

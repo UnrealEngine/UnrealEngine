@@ -128,8 +128,11 @@ namespace UE::InterchangeTaskParsing::Private
 					FactoryNode->SetDisplayLabel(FactoryNode->GetDisplayLabel() + NameIndexString);
 					if (FactoryNode->HasAttribute(UE::Interchange::FBaseNodeStaticData::AssetNameKey()))
 					{
-						//TextureFactorNodes automatically set up the AssetNames which then are used for asset creation:
-						FactoryNode->SetAssetName(FactoryNode->GetDisplayLabel());
+						//TextureFactorNodes automatically set up the AssetNames which then are used for asset creation.
+						//Note we must suffix the asset name itself and not the display label here, as nodes are free
+						//to have the two differ (e.g. UDIM texture factory nodes are named after the pretty asset name
+						//parsed out of the filename), and it's the asset name that we uniquified into NewName above
+						FactoryNode->SetAssetName(FactoryNode->GetAssetName() + NameIndexString);
 					}
 
 					AssetFullPath = NewName;

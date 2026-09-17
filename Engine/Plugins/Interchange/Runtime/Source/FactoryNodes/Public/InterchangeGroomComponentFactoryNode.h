@@ -36,9 +36,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | Groom")
 	UE_API bool SetGroomBindingDependencyUid(const FString& AttributeValue);
 
+	/** Get the groom cache asset to apply on the groom component */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | Groom")
+	UE_API bool GetGroomCacheDependencyUid(FString& AttributeValue) const;
+
+	/** Set the groom cache asset to apply on the groom component */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | Groom")
+	UE_API bool SetGroomCacheDependencyUid(const FString& AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(GroomUid);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(GroomBindingUid);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(GroomCacheUid);
 };
 
 #undef UE_API

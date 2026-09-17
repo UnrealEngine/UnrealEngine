@@ -5,8 +5,10 @@
 #include "SchemaHandlers/GroomSchemaHandler.h"
 
 #include "InterchangeUsdContext.h"
+#include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
+#include "UnrealUSDWrapper.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
 #include "USDGroomConversion.h"
@@ -14,6 +16,7 @@
 
 #include "Groom/InterchangeGroomPayloadData.h"
 #include "InterchangeGroomNode.h"
+#include "InterchangeSceneNode.h"
 
 #include "GroomCacheData.h"
 
@@ -104,6 +107,32 @@ namespace UE::Interchange::USD
 			static_assert((int)EGroomCacheAttributes::Color == (int)EInterchangeGroomCacheAttributes::Color);
 
 			AssetNode->SetCustomGroomCacheAttributes(static_cast<EInterchangeGroomCacheAttributes>(AnimInfo.Attributes));
+		}
+
+		// The entire subtree below the groom prim (BasisCurves, nested Xforms, etc.) was already baked into the
+		// HairDescription by ConvertGroomHierarchy, so mark those prims as handled to prevent the traversal from
+		// stepping into them and emitting scene nodes (and so, empty actors) for them
+		constexpr bool bTraverseInstanceProxies = true;
+		for (const UE::FUsdPrim& ChildPrim : Prim.GetFilteredChildren(bTraverseInstanceProxies))
+		{
+			UsdContext.HandledPrimInfo.FindOrAdd(ChildPrim.GetPrimPath());
+		}
+
+		// Display the groom as a standalone actor only if we're loading the matching purpose. Note how we still emit the
+		// groom asset node above regardless of purpose, as the groom may need to be bound to a mesh prim of another purpose
+		bool bPurposeIsLoaded = true;
+		if (UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings())
+		{
+			bPurposeIsLoaded = EnumHasAllFlags(static_cast<EUsdPurpose>(Settings->GeometryPurpose), IUsdPrim::GetPurpose(Prim));
+		}
+
+		if (bPurposeIsLoaded)
+		{
+			UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
+			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
+			{
+				SceneNode->SetCustomAssetInstanceUid(AssetNode->GetUniqueID());
+			}
 		}
 
 		return true;
