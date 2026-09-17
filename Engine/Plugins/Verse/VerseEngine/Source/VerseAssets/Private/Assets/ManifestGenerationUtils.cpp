@@ -1900,6 +1900,45 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 				, *Input.Indent[4]
 			);
 		}
+
+		// Typed facade over the string-keyed SetPredicts native.
+		/*	<# Writes MyVariable from <predicts> code. Make sure you have a rollback plan when using these methods because writes on the client are not sent to the server.
+			   In many scenarios this will be benign due to predicts running on both client and server, but in some scenarios the authoritative simulation may reject
+			   the premise in which this method is being called. (e.g. if this is within an if statement the server may not reach this code). In those scenarios
+			   the value won't be rolled back until the server sets the property again.
+			#>
+			SetPredictsMyVariable<epic_internal>(NewMyVariable:my_variable_type)<predicts><transacts>:void = SetPredicts("MyVariable", NewMyVariable)
+		*/
+		// SetPredicts drives plain property replication + OnPropertyChanged only. Types with a
+		// bespoke transport (Message: FastArray replicator; Object: per-client child-copy
+		// bookkeeping) or no value storage (Event) must not get a predicts facade.
+		const bool bTypeSupportsPredictsWrites =
+			Tag.Type == EPropertyInterface_VariableType::Boolean
+			|| Tag.Type == EPropertyInterface_VariableType::Integer
+			|| Tag.Type == EPropertyInterface_VariableType::Floating
+			|| Tag.Type == EPropertyInterface_VariableType::Structure;
+
+		if (Input.bProjectRequiresInternalAPI && bTypeSupportsPredictsWrites && !bUseGettersSetters
+			&& !Tag.bIsArray && !Tag.bIsConst && !Tag.bIsOwnedByInterface
+			&& !ReflectVariableParams.Type.IsEmpty())
+		{
+			FString DocText = FString::Printf(
+				TEXT("Writes %s from <predicts> code. Make sure you have a rollback plan when using these methods because writes on the client are not sent to the server.\n")
+				TEXT("In many scenarios this will be benign due to predicts running on both client and server, but in some scenarios the authoritative simulation may reject\n")
+				TEXT("the premise in which this method is being called. (e.g. if this is within an if statement the server may not reach this code). In those scenarios\n")
+				TEXT("the value won't be rolled back until the server sets the property again."),
+				*Tag.Name.ToString());
+			AddDocumentation(ClassStringBuilder, DocText, Input.Indent[1], Dependencies);
+
+			ClassStringBuilder.AppendFormat("%sSetPredicts%s<epic_internal>(New%s:%s)<predicts><transacts>:void = SetPredicts(\"%s\", New%s)\n"
+				, *Input.Indent[1]
+				, *ReflectVariableParams.Name
+				, *ReflectVariableParams.Name
+				, ReflectVariableParams.GetType()
+				, *ReflectVariableParams.Name
+				, *ReflectVariableParams.Name
+			);
+		}
 	}
 
 

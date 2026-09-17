@@ -24,6 +24,7 @@
 
 struct FEdGraphPinType;
 struct FPropertyInterfaceKey;
+struct FVerseValue;
 class AVersePerPlayerDataReplication;
 class APlayerController;
 class UPropertyInterface;
@@ -387,6 +388,14 @@ public:
 	VERSEASSETS_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	VERSEASSETS_API void OnPropertyChangedFromVerse(verse::string const& PropertyName);
+
+	/**
+	 * Scalar setters callable from <predicts> contexts, where plain Verse `set` is not legal.
+	 * On the server, the write replicates to clients through the normal per-client fan-out.
+	 * On a client replication copy, the write updates the local value only and never goes to the server.
+	 * A call with an unchanged value does nothing, so repeated calls during resimulation are safe.
+	 */
+	VERSEASSETS_API void SetPredicts(verse::string const& PropertyName, FVerseValue const& NewValue);
 
 	VERSEASSETS_API void CleanUpClientEntries();
 

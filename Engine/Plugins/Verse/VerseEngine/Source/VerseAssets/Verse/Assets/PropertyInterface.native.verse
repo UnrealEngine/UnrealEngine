@@ -15,3 +15,7 @@ parameterized_property_interface<native><epic_internal> := class<unique>(paramet
     UE5Class<epic_internal><native>:property_interface_UE5_definition
 
     OnPropertyChangedFromVerse<native><override>(PropertyName:string)<transacts>:void
+
+    @experimental
+    @doc("Implementation detail of the generated SetPredicts<PropertyName> functions; prefer those, which add compile-time name and type checking.")
+    SetPredicts<epic_internal><native>(PropertyName:string, NewValue:any)<predicts><transacts>:void

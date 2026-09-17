@@ -26,6 +26,9 @@
 #include "TimerManager.h"
 #include "UObject/PropertyOptional.h"
 #include "VerseAssetsModule.h"
+#include "VerseRuntimeType.h"
+#include "VerseValue.h"
+#include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseVM/VVMVerseClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerseParameterizedPropertyInterface)
@@ -778,6 +781,48 @@ void parameterized_property_interface::OnPropertyChangedFromVerse(verse::string 
 
 		OnPropertyChanged(Property);
 	}
+}
+
+void parameterized_property_interface::SetPredicts(verse::string const& PropertyName, FVerseValue const& NewValue)
+{
+#if WITH_VERSE_BPVM
+	FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName)));
+	if (!ensureMsgf(Property != nullptr, TEXT("SetPredicts: property [%s] on [%s] is missing; call ignored."),
+		*FString(PropertyName), *GetName()))
+	{
+		return;
+	}
+
+	// A Verse `any` property stores an FDynamicallyTypedValue, not raw value data, so the direct
+	// copy below would write the wrong representation.
+	if (!ensureMsgf(!CastField<FVerseDynamicProperty>(Property),
+			TEXT("SetPredicts: property [%s] on [%s] is dynamically typed, which is not supported; call ignored."), *FString(PropertyName), *GetName()))
+	{
+		return;
+	}
+
+	// FVerseValue and the property share a layout for every supported property kind (this is the
+	// inverse of FVerseValue::MakeFromProperty); a mismatched value type would copy the wrong layout.
+	if (!ensureMsgf(&NewValue.GetType() == &UE::Verse::GetRuntimeTypeFromProperty(Property),
+			TEXT("SetPredicts: value type does not match property [%s] on [%s]; call ignored."), *FString(PropertyName), *GetName()))
+	{
+		return;
+	}
+
+	void* Dest = Property->ContainerPtrToValuePtr<void>(this);
+
+	// skip if value is unchanged so repeated calls during resimulation are no-ops
+	if (Property->Identical(Dest, NewValue.GetDataPointer()))
+	{
+		return;
+	}
+
+	Property->CopySingleValue(Dest, NewValue.GetDataPointer());
+	MARK_PROPERTY_DIRTY(this, Property);
+	OnPropertyChanged(Property);
+#else
+	unimplemented();
+#endif
 }
 
 void parameterized_property_interface::OnPropertyChanged(const FProperty* VerseProperty)
