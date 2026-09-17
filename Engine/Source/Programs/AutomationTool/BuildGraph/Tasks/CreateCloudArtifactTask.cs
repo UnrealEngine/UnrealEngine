@@ -50,10 +50,16 @@ namespace AutomationTool.Tasks
 		public string BuildGroup { get; set; } = null!;
 
 		/// <summary>
-		/// The artifact type. Determines the permissions and expiration policy for the artifact.
+		/// The artifact type. Determines the Jupiter bucket, BST visibility, and retrieve query.
 		/// </summary>
 		[TaskParameter]
 		public string Type { get; set; } = null!;
+
+		/// <summary>
+		/// Optional Horde catalog type. Defaults to Type. Use when Type is not registered in Horde.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string HordeType { get; set; } = null!;
 
 		/// <summary>
 		/// Description for the artifact. Will be shown through the Horde dashboard.
@@ -242,6 +248,7 @@ namespace AutomationTool.Tasks
 
 			string name = String.IsNullOrEmpty(_parameters.Name) ? _parameters.HordeArtifactID : _parameters.Name;
 			ArtifactType type = new ArtifactType(_parameters.Type);
+			ArtifactType hordeType = String.IsNullOrEmpty(_parameters.HordeType) ? type : new ArtifactType(_parameters.HordeType);
 			string sanitizedHordeArtifactParam = ICloudStorage.SanitizeBucketValue(String.IsNullOrEmpty(_parameters.HordeArtifactID) ? name : _parameters.HordeArtifactID);
 			ArtifactName hordeArtifactID = new ArtifactName(sanitizedHordeArtifactParam);
 			List<string> metadataParam = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
@@ -708,7 +715,7 @@ namespace AutomationTool.Tasks
 
 				try
 				{
-					await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, type, streamIdTyped, commitId, metadata);
+					await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, hordeType, streamIdTyped, commitId, metadata);
 				}
 				catch (Exception ex)
 				{

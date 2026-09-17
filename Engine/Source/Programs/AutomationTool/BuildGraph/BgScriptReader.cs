@@ -1825,6 +1825,7 @@ namespace AutomationTool
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.Name), out string? name);
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.HordeArtifactID), out string? hordeArtifactID);
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.Type), out string? type);
+			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.HordeType), out string? hordeType);
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.Description), out string? description);
 			arguments.TryGetValue(nameof(CreateCloudArtifactTaskParameters.Metadata), out string? metadata);
 
@@ -1840,6 +1841,8 @@ namespace AutomationTool
 				return;
 			}
 
+			string graphType = String.IsNullOrEmpty(hordeType) ? type : hordeType;
+
 			string[] metadataArray = (metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 			List<string> metadataList =
 			[
@@ -1847,7 +1850,7 @@ namespace AutomationTool
 				"Backend=Zen"
 			];
 
-			BgArtifact artifact = new BgArtifact(artifactName, type, description, null, _enclosingNode!.Name, null, Array.Empty<string>(), metadataList.ToArray());
+			BgArtifact artifact = new BgArtifact(artifactName, graphType, description, null, _enclosingNode!.Name, null, Array.Empty<string>(), metadataList.ToArray());
 			_graph.Artifacts.Add(artifact);
 		}
 

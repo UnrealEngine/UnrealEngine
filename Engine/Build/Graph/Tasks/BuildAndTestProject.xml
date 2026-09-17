@@ -901,15 +901,15 @@
 						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" ManifestUrl="$(AsdPsdbManifestUrl)" RequireManifestUrl="$(PublishAsdPsdbs)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
 					</Node>
 
-					<!-- Publish SODB as its own cloud artifact (separate name from the staged build).
-					     Type staged-build until asd-sodb is registered on the Horde cluster. -->
+					<!-- Publish SODB as its own cloud artifact, not as part of the staged build. -->
 					<Do If="$(WithPlatformAsd) And $(PublishCloudArtifacts) And $(PublishAsdSodbCloudArtifact)">
 						<Property Name="AsdSodbDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB"/>
 						<Node Name="$(PlatformAsdSodbCloudArtifactNodeName)" Requires="$(PlatformGenerateSodbNodeName)">
 							<CreateCloudArtifact
 								Name="$(ProjectName)-$(TargetPlatform)-SODB"
 								BuildGroup="$(BuildVersion)"
-								Type="staged-build"
+								Type="asd-sodb"
+								HordeType="staged-build"
 								BaseDir="$(AsdSodbDir)"
 								Metadata="dashboard-category=ASD SODB;$(SharedCloudBuildMetadata)"
 								Project="$(TargetProject)"
