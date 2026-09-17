@@ -320,6 +320,13 @@ void FRigMapperPreviewViewModel::RefreshFromGraph()
 	if (!Graph)
 	{
 		Evaluator.SetDefinition(nullptr);
+
+		// The graph can disappear while isolate mode still has overrides applied to the target.
+		// Clear both the cached injection description and the target overrides before returning.
+		InjectedInputNames.Reset();
+		Evaluator.ClearTargetOverrides(TargetComponent.Get());
+		ForceRefreshPose(TargetComponent.Get());
+
 		LastValidationError.Reset();
 		return;
 	}
