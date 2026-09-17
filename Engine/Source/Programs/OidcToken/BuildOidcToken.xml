@@ -44,6 +44,26 @@
 		</Node>
 	</Agent>
 
+	<Agent Name="OidcToken Mac Arm64" Type="Mac">
+		<Node Name="Test OidcToken Mac Arm64">
+			<DotNet BaseDir="$(BaseDir)" Arguments="test" />
+		</Node>
+
+		<Property Name="OutputPath" Value="$(BaseOutputPath)/osx-arm64/" />
+		
+		<Node Name="Build OidcToken Mac Arm64" Requires="Test OidcToken Mac Arm64">
+			<DotNet BaseDir="$(BaseDir)" Arguments="publish -p:PublishProfile=PublishMacArm64" />
+		</Node>
+
+		<Node Name="Sign OidcToken Mac Arm64" Requires="Build OidcToken Mac Arm64">
+			<Sign Files="$(OutputPath)/OidcToken" />
+		</Node>
+
+		<Node Name="Tag OutputFilesMacArm64" Requires="Sign OidcToken Mac Arm64" Produces="#OutputFilesMacArm64">
+			<Tag Files="$(OutputPath)/..." With="#OutputFilesMacArm64" />
+		</Node>
+	</Agent>
+
 	<Agent Name="OidcToken Linux" Type="Linux">
 		<Node Name="Test OidcToken Linux">
 			<DotNet BaseDir="$(BaseDir)" Arguments="test" />
@@ -81,8 +101,8 @@
 	</Agent>
 	
 	<Agent Name="Submit OidcToken" Type="Win64">
-		<Node Name="Tag OutputFiles" Requires="#OutputFilesWin64;#OutputFilesMac;#OutputFilesLinux;#OutputFilesPortable" Produces="#OutputFiles">
-			<Tag With="#OutputFiles" Files="#OutputFilesWin64;#OutputFilesMac;#OutputFilesLinux;#OutputFilesPortable" />
+		<Node Name="Tag OutputFiles" Requires="#OutputFilesWin64;#OutputFilesMac;#OutputFilesMacArm64;#OutputFilesLinux;#OutputFilesPortable" Produces="#OutputFiles">
+			<Tag With="#OutputFiles" Files="#OutputFilesWin64;#OutputFilesMac;#OutputFilesMacArm64;#OutputFilesLinux;#OutputFilesPortable" />
 		</Node>
 		
 		<Node Name="Publish OidcToken" Requires="#OutputFiles">
