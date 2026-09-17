@@ -90,7 +90,7 @@ public:
 	bool bCanChangeResolution = true;
 
 	/** Whether the gizmo's axes remain aligned with world axes or rotate as the gizmo is transformed */
-	UPROPERTY(EditAnywhere, Category = Gizmo)
+	UPROPERTY(EditAnywhere, Category = Gizmo, meta = (ValidEnumValues = "World, Local"))
 	EToolContextCoordinateSystem GizmoCoordinateSystem = EToolContextCoordinateSystem::Local;
 
 	/** If Set Pivot Mode is active, the gizmo can be repositioned without moving the selected lattice points */
