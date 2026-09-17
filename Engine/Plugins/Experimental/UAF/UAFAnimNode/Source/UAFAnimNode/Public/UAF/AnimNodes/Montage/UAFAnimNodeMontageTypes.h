@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
+#include "UAF/AnimNodeCore/UAFScopedTypeId.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -56,16 +57,79 @@ namespace UE::UAF
 		}
 	};
 	
-	struct IUAFMontageSlotContainerNode
+	// Struct used to keep track of the relevant montage data per frame
+	struct FActiveMontageEntry
 	{
-		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("IUAFMontageSlotContainerNode"));
+		explicit FActiveMontageEntry(const int32 InInstanceID)
+			: InstanceID(InInstanceID)
+		{
+			bNewlyCreated = true;
+		}
 
-		virtual ~IUAFMontageSlotContainerNode() = default;
-		
-		virtual const FMontageBlendData* GetMontageBlendData(const int32 MontageInstanceID) = 0;
-		virtual const FMontagePoseData* GetMontagePoseData(const int32 MontageInstanceID) = 0;
+		// The montage instance ID. Used to identify the same montage instances across frames
+		const int32 InstanceID;
+
+		// Evaluation relevant data for this montage instance
+		FMontagePoseData EvalData = FMontagePoseData();
+
+		// Blend relevant data for this montage instance
+		FMontageBlendData BlendData = FMontageBlendData();
+
+		// The name of the montage, mainly used as debug information
+		FName MontageName = NAME_None;
+
+		// If this entry has been newly created and therefore needs a node to be created or it
+		bool bNewlyCreated = false;
+
+		// Flag is this entry is still relevant or can be removed
+		bool bSeenThisUpdate = false;
+
+		// The montage weight not normalized across all montages playing in the slot. Used for notify dispatch.
+		float MontageWeight = 0.0f;
 	};
-	
+
+	// The montage data for one slot
+	// The slot pushes it onto the update context during its PreUpdate and pops it in its PostUpdate and can be resolved with FindScoped.
+	struct FUAFMontageSlotData
+	{
+		static constexpr FUAFScopedTypeId TypeId = FUAFScopedTypeId::MakeFromString(TEXT("FUAFMontageSlotData"));
+
+		// Returns the blend data for the given montage instance, or nullptr when that montage is not active in this slot.
+		// Do not hold onto the pointer, it is invalidated when the owning slot rebuilds its entries.
+		[[nodiscard]] const FMontageBlendData* FindBlendData(const int32 MontageInstanceID) const
+		{
+			const FActiveMontageEntry* Entry = FindEntry(MontageInstanceID);
+			return Entry ? &Entry->BlendData : nullptr;
+		}
+
+		// Returns the pose data for the given montage instance, or nullptr when that montage is not active in this slot.
+		// Do not hold onto the pointer, it is invalidated when the owning slot rebuilds its entries.
+		[[nodiscard]] const FMontagePoseData* FindPoseData(const int32 MontageInstanceID) const
+		{
+			const FActiveMontageEntry* Entry = FindEntry(MontageInstanceID);
+			return Entry ? &Entry->EvalData : nullptr;
+		}
+		
+	private:
+		friend class FUAFMontageSlotNode;
+		
+		TArray<FActiveMontageEntry>& GetMontageEntries()
+		{
+			return ActiveMontages;
+		}
+
+		const FActiveMontageEntry* FindEntry(const int32 MontageInstanceID) const
+		{
+			return ActiveMontages.FindByPredicate([MontageInstanceID](const FActiveMontageEntry& Entry)
+			{
+				return Entry.InstanceID == MontageInstanceID;
+			});
+		}
+		
+		TArray<FActiveMontageEntry> ActiveMontages;
+	};
+
+
 	struct IUAFMontageTransitionNode 
 	{
 		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("IUAFMontageTransitionNode"));

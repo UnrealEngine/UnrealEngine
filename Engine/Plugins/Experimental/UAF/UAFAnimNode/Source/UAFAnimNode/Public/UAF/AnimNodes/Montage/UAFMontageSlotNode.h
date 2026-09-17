@@ -14,8 +14,6 @@
 
 #define UE_API UAFANIMNODE_API
 
-class USkeleton;
-
 namespace UE::UAF
 {
 	USTRUCT(DisplayName = "Montage Slot")
@@ -35,57 +33,21 @@ namespace UE::UAF
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 	
-	// Struct used to keep track of the relevant montage data per frame
-	struct FActiveMontageEntry
-	{
-		explicit FActiveMontageEntry(const int32 InInstanceID)
-			: InstanceID(InInstanceID)
-		{
-			bNewlyCreated = true;
-		}
-			
-		// The montage instance ID. Used to identify the same montage instances across frames
-		const int32 InstanceID;
-			
-		// Evaluation relevant data for this montage instance
-		FMontagePoseData EvalData = FMontagePoseData(); 
-			
-		// Blend relevant data for this montage instance
-		FMontageBlendData BlendData = FMontageBlendData();
-		
-		// The name of the montage, mainly used as debug information
-		FName MontageName = NAME_None;
-			
-		// If this entry has been newly created and therefore needs a node to be created or it
-		bool bNewlyCreated = false;
-			
-		// Flag is this entry is still relevant or can be removed
-		bool bSeenThisUpdate = false;
-		
-		// The montage weight not normalized across all montages playing in the slot. Used for notify dispatch.
-		float MontageWeight = 0.0f;
-	};
-	
-	// Montage slot anim node. 
+	// Montage slot anim node.
 	// Makes use of the transition system to handle multiple montages playing within the same slot
-	class FUAFMontageSlotNode : public FUAFAnimNode, public IUAFTransitionContainerNode, public IUAFMontageSlotContainerNode
+	class FUAFMontageSlotNode : public FUAFAnimNode, public IUAFTransitionContainerNode
 	{
 	public:
 		UE_API explicit FUAFMontageSlotNode(FUAFAnimGraphUpdateContext& Context, const FUAFMontageSlotNodeDesc& InData);
 		
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 		// IUAFTransitionContainerNode impl
 		UE_API virtual void NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode) override;
-		
-		// IUAFMontageSlotContainerNode impl
-		// Returns a pointer to the blend data within the tracked montage array. Do not hold onto this directly as the pointer may be dangling when the array is modified
-		virtual const FMontageBlendData* GetMontageBlendData(const int32 MontageInstanceID) override;
-		// Returns a pointer to the pose data within the tracked montage array. Do not hold onto this directly as the pointer may be dangling when the array is modified
-		virtual const FMontagePoseData* GetMontagePoseData(const int32 MontageInstanceID) override;
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
@@ -105,7 +67,7 @@ namespace UE::UAF
 		// Updates the anim node tree that represents all playing montages in this slot and their blend behavior
 		// Adds new montage player nodes if relevant and inserts them and their transition in the right place in the tree
 		void UpdateNodeTree(FUAFAnimGraphUpdateContext& Context);
-
+	
 	private:
 		static constexpr int32 SourceChildIndex = 0;
 		
@@ -121,8 +83,8 @@ namespace UE::UAF
 		// Desc data for this node
 		const FUAFMontageSlotNodeDesc& Data;
 		
-		// Active montage entries, used to provide montage nodes and blends with the relevant data
-		TArray<FActiveMontageEntry> TrackedMontageData;
+		// Contains this slot's active montage entries and is pushed onto the update context so the montage nodes and blends below us can read them
+		FUAFMontageSlotData MontageSlotData;
 
 		// Notify-only op that dispatches this slot's pre-filtered montage notifies, gathered from the montage component each update. 
 		FUAFAppendNotifiesAnimOp SlotNotifyDispatchOp;

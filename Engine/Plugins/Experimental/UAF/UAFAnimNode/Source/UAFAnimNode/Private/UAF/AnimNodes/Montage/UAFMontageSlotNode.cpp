@@ -56,12 +56,14 @@ namespace UE::UAF
 	void FUAFMontageSlotNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_FMontageSlotNode_PreUpdate, FColor::Red);
-		
+
+		Context.PushScoped(&MontageSlotData);
+
 		if (Data.SlotName.IsNone())
 		{
 			return;
 		}
-		
+
 		// Prune the top-level transition if it completed last update, nested transitions self-prune.
 		PruneTransitions();
 
@@ -71,7 +73,11 @@ namespace UE::UAF
 		// Create nodes that are required based on the updated montage data
 		UpdateNodeTree(Context);
 	}
-	
+
+	void FUAFMontageSlotNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+		Context.PopScoped(&MontageSlotData);
+	}
 
 	void FUAFMontageSlotNode::PruneTransitions()
 	{
@@ -101,6 +107,8 @@ namespace UE::UAF
 
 	void FUAFMontageSlotNode::UpdateMontageData(const FUAFAnimGraphUpdateContext& Context)
 	{
+		TArray<FActiveMontageEntry>& TrackedMontageData = MontageSlotData.GetMontageEntries();
+
 		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
 		FAnimNextModuleInstance* ModuleInstance = VariablesOwner ? VariablesOwner->GetRootInstance() : nullptr;
 		if (ModuleInstance == nullptr)
@@ -345,6 +353,8 @@ namespace UE::UAF
 	
 	void FUAFMontageSlotNode::UpdateNodeTree(FUAFAnimGraphUpdateContext& Context)
 	{
+		TArray<FActiveMontageEntry>& TrackedMontageData = MontageSlotData.GetMontageEntries();
+
 		for (FActiveMontageEntry& TrackedEntry : TrackedMontageData)
 		{
 			if (TrackedEntry.bNewlyCreated)
@@ -441,18 +451,13 @@ namespace UE::UAF
 				}
 			}
 		}
-	}	
-	
+	}
+
 	void* FUAFMontageSlotNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		if (Id == IUAFTransitionContainerNode::InterfaceId)
 		{
 			return static_cast<IUAFTransitionContainerNode*>(this);
-		}
-		
-		if (Id == IUAFMontageSlotContainerNode::InterfaceId)
-		{
-			return static_cast<IUAFMontageSlotContainerNode*>(this);
 		}
 		
 		return FUAFAnimNode::GetInterface(Id, VisitorStack);
@@ -464,26 +469,6 @@ namespace UE::UAF
 		Collector.AddPropertyReferencesWithStructARO(FUAFAppendNotifiesAnimOp::StaticStruct(), &That->SlotNotifyDispatchOp);
 	}
 
-	const FMontageBlendData* FUAFMontageSlotNode::GetMontageBlendData(const int32 MontageInstanceID)
-	{
-		const FActiveMontageEntry* MontageEntry = TrackedMontageData.FindByPredicate([MontageInstanceID](const FActiveMontageEntry& Entry)
-		{
-			return Entry.InstanceID == MontageInstanceID;
-		});
-		
-		return MontageEntry ? &MontageEntry->BlendData : nullptr;
-	}
-	
-	const FMontagePoseData* FUAFMontageSlotNode::GetMontagePoseData(const int32 MontageInstanceID)
-	{
-		const FActiveMontageEntry* MontageEntry = TrackedMontageData.FindByPredicate([MontageInstanceID](const FActiveMontageEntry& Entry)
-		{
-			return Entry.InstanceID == MontageInstanceID;
-		});
-		
-		return MontageEntry ? &MontageEntry->EvalData : nullptr;
-	}
-	
 	void FUAFMontageSlotNode::NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode)
 	{
 		bTransitionCompleted = true;

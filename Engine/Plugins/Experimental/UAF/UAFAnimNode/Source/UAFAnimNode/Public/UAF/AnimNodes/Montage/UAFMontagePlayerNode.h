@@ -11,8 +11,6 @@
 
 namespace UE::UAF
 {
-	struct IUAFMontageSlotContainerNode;
-
 	// Anim Node to decompress and play the animation sequences within montages
 	// Different from the regular SequencerPlayerNode since how much the animation advances each frame
 	// is provided externally by the Montage Advance instead of handled internally to the anim node.
@@ -37,7 +35,6 @@ namespace UE::UAF
 	private:
 		int32 MontageInstanceID = INDEX_NONE;
 		FName MontageName = NAME_None;
-		IUAFMontageSlotContainerNode* CachedMontageSlotContainer = nullptr;
 		FUAFDecompressAnimSequenceAnimOp DecompressAnimOp;
 	};
 }
