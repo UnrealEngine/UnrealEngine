@@ -44,22 +44,42 @@ class AgentStore {
     }
 
     @action
-    private _setAgents(data: AgentData[]) {
-        if (data.length !== 0) {
-            const toSet: AgentData[] = [...this._agents];
-            data.forEach(updatedAgent => {
-                const newUpdateIdx = toSet.findIndex(existingAgent => existingAgent.id === updatedAgent.id);
-                if (newUpdateIdx !== -1) {
-                    toSet[newUpdateIdx] = updatedAgent;
-                }
-                else {
-                    toSet.push(updatedAgent);
-                }
-            });            
-            this._agents = toSet.filter(a => true /*!!a.deleted*/);            
-        } else {
-            this._agents = [];
+    private _setAgentsUpdated() {
+        this.agentsUpdated++;
+    }
+
+    // Applies a response from getAgents. A response to a query with no modifiedAfter cursor is the
+    // authoritative set of live agents, so any agent missing from it has gone away. A delta response
+    // only carries the agents that changed since the cursor, so it is merged into what we already
+    // have, and an empty one means nothing changed rather than that there are no agents.
+    @action
+    private _setAgents(data: AgentData[], isDelta: boolean) {
+
+        if (!isDelta) {
+            this._agents = data.filter(agent => !agent.deleted);
+            this.agentsUpdated++;
+            return;
         }
+
+        if (!data.length) {
+            return;
+        }
+
+        const toSet: AgentData[] = [...this._agents];
+        const indexById = new Map<string, number>(toSet.map((agent, index) => [agent.id, index]));
+
+        data.forEach(updatedAgent => {
+            const existingIdx = indexById.get(updatedAgent.id);
+            if (existingIdx !== undefined) {
+                toSet[existingIdx] = updatedAgent;
+            }
+            else {
+                indexById.set(updatedAgent.id, toSet.length);
+                toSet.push(updatedAgent);
+            }
+        });
+
+        this._agents = toSet.filter(agent => !agent.deleted);
         this.agentsUpdated++;
     }
 
@@ -73,7 +93,9 @@ class AgentStore {
                 const load = agent.pools?.filter(p => !this._pools.find(pool => pool.id === p));
                 if (load?.length) {
                     this._pools = await backend.getPools()
-                }                
+                }
+
+                this._setAgentsUpdated();
 
                 resolve(agent);
             } catch (error) {
@@ -85,7 +107,7 @@ class AgentStore {
     categoryAgents = new Map<string, CategoryAgents>();
 
     private forceUpdate() {
-        this._setAgents([...this._agents]);
+        this._setAgentsUpdated();
     }
 
     getCategory(condition: string): CategoryAgents {
@@ -137,15 +159,20 @@ class AgentStore {
 
             this.inflight = true;
 
+            // take the next cursor before issuing the request rather than on completion, so that agents
+            // modified while it is in flight are returned by the following poll instead of being skipped
+            const requestTime = new Date();
+            const modifiedAfter = this.modifiedAfterDate;
+
             const filter = "id,name,sessionId,sessionExpiresAt,online,enabled,ephemeral,comment,version,forceVersion,pools,capabilities,leases,acl,updateTime,deleted,pendingConform,pendingFullConform,conformAttemptCount,lastConformTime,nextConformTime,lastShutdownReason,pendingShutdown,status";
             const promises: any[] = [];
-            promises.push(backend.getAgents({ includeDeleted: false, modifiedAfter: this.modifiedAfterDate?.toISOString(), filter:filter,invalidateCache:invalidateCache}));
+            promises.push(backend.getAgents({ includeDeleted: false, modifiedAfter: modifiedAfter?.toISOString(), filter:filter,invalidateCache:invalidateCache}));
             if (!slim) {
                 promises.push(backend.getPools());
             }
             Promise.all(promises).then(values => {
-                this.modifiedAfterDate = new Date();
-                this._setAgents(values[0]);
+                this.modifiedAfterDate = requestTime;
+                this._setAgents(values[0], !!modifiedAfter);
                 if (!slim) {
                     this._setPools(values[1]);
                 }
