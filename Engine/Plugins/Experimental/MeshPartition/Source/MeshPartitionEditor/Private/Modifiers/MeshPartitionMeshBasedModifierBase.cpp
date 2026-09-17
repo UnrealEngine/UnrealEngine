@@ -179,7 +179,6 @@ void UMeshBasedModifierBase::BP_SetStaticMesh(UStaticMesh* Mesh)
 
 void UMeshBasedModifierBase::BP_SetDynamicMeshComponent(UDynamicMeshComponent* DynamicMeshComponent)
 {
-	Modify();
 	SetMeshComponent(DynamicMeshComponent);
 }
 
@@ -273,14 +272,24 @@ bool UMeshBasedModifierBase::SetMeshComponent(UDynamicMeshComponent* DynamicMesh
 		return false;
 	}
 
-	MeshSourceMode = MeshPartition::EModifierMeshSourceMode::DynamicMeshComponent;
-
 	FComponentReference ComponentReference;
 	if (DynamicMeshComponent)
 	{
 		ComponentReference.PathToComponent = DynamicMeshComponent->GetPathName(GetOwner());
 	}
-	MeshComponent = ComponentReference;
+
+	const bool bMarkDirty = MeshSourceMode != EModifierMeshSourceMode::DynamicMeshComponent
+		|| MeshComponent.PathToComponent != ComponentReference.PathToComponent
+		|| MeshComponent.ComponentProperty != NAME_None;
+
+	if (bMarkDirty)
+	{
+		Modify();
+		
+		MeshSourceMode = EModifierMeshSourceMode::DynamicMeshComponent;
+		MeshComponent = ComponentReference;
+	}
+
 	UpdateMeshInstance();
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
 	return true;
