@@ -20,6 +20,8 @@ FBinkMovieStreamer::FBinkMovieStreamer()
 {
 	MovieViewport = MakeShareable(new FMovieViewport());
 	PlaybackType = MT_Normal;
+	bPlaylistFinishing = false;
+	bPlaylistOutroRequested.store(false, std::memory_order_relaxed);
 }
 
 FBinkMovieStreamer::~FBinkMovieStreamer()
@@ -40,7 +42,26 @@ bool FBinkMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnumAsByte<EMo
 	MovieIndex   = -1;
 	PlaybackType = inPlaybackType;
 	StoredMoviePaths = MoviePaths;
+
+	// Streamers are reused across plays, so a request left over from the previous playlist would end this one early.
+	bPlaylistFinishing = false;
+	PendingOutroMoviePath.Reset();
+	bPlaylistOutroRequested.store(false, std::memory_order_release);
+
 	return OpenNextMovie();
+}
+
+void FBinkMovieStreamer::RequestPlaylistOutro(const FString& OutroMoviePath)
+{
+	if (OutroMoviePath.IsEmpty())
+	{
+		return;
+	}
+
+	// The path must be visible to the movie thread before the flag it gates on, so the release store below publishes both.
+	PendingOutroMoviePath = OutroMoviePath;
+
+	bPlaylistOutroRequested.store(true, std::memory_order_release);
 }
 
 FString FBinkMovieStreamer::GetMovieName()
@@ -58,21 +79,54 @@ void FBinkMovieStreamer::ForceCompletion()
 	CloseMovie();
 }
 
+bool FBinkMovieStreamer::AdvanceAfterClipEnd()
+{
+	CloseMovie();
+
+	// The outro was the clip that just ended, so the playlist is done rather than looping back into it.
+	if (bPlaylistFinishing)
+	{
+		return true;
+	}
+
+	// Released at this boundary: append the caller's outro and play it once, in place of looping again.
+	if (bPlaylistOutroRequested.load(std::memory_order_acquire))
+	{
+		bPlaylistFinishing = true;
+
+		StoredMoviePaths.Add(PendingOutroMoviePath);
+		// OpenNextMovie increments MovieIndex, so use Num() - 2 to open the appended outro at Num() - 1.
+		MovieIndex = StoredMoviePaths.Num() - 2;
+		OpenNextMovie();
+
+		return false;
+	}
+
+	const int32 LastIndex = StoredMoviePaths.Num() - 1;
+
+	if (MovieIndex < LastIndex)
+	{
+		OpenNextMovie();
+
+		return false;
+	}
+
+	if (PlaybackType != MT_Normal)
+	{
+		MovieIndex = PlaybackType == MT_LoadingLoop ? StoredMoviePaths.Num() - 2 : -1;
+		OpenNextMovie();
+
+		return false;
+	}
+
+	return true;
+}
+
 bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 {
 	if (!bnk)
 	{
-		CloseMovie();
-		if (MovieIndex < StoredMoviePaths.Num() - 1)
-		{
-			OpenNextMovie();
-		}
-		else if (PlaybackType != MT_Normal)
-		{
-			MovieIndex = PlaybackType == MT_LoadingLoop ? StoredMoviePaths.Num() - 2 : -1;
-			OpenNextMovie();
-		}
-		else
+		if (AdvanceAfterClipEnd())
 		{
 			return true;
 		}
@@ -82,17 +136,7 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 	BinkHLGetInfo(bnk, &info);
 	if (info.PlaybackState == 3)
 	{
-		CloseMovie();
-		if (MovieIndex < StoredMoviePaths.Num() - 1)
-		{
-			OpenNextMovie();
-		}
-		else if (PlaybackType != MT_Normal)
-		{
-			MovieIndex = PlaybackType == MT_LoadingLoop ? StoredMoviePaths.Num() - 2 : -1;
-			OpenNextMovie();
-		}
-		else
+		if (AdvanceAfterClipEnd())
 		{
 			return true;
 		}
@@ -127,7 +171,11 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 		uint32 binkh = tex.GetReference()->GetSizeY();
 		bool is_hdr  = tex.GetReference()->GetFormat() != PF_B8G8R8A8;
 
-		if (bink_textures)
+		BINKHLINFO FrameInfo = {};
+		BinkHLGetInfo(bnk, &FrameInfo);
+		const bool bDecodedFrameReady = FrameInfo.TextureDrawFrame > 0 && FrameInfo.TextureDrawIndex < BINKMAXFRAMEBUFFERS;
+		const bool bPublishFrame = bink_textures != nullptr && bDecodedFrameReady;
+		if (bPublishFrame)
 		{
 			int32 tonemap, out_nits;
 			BinkGetHDRSettings(tonemap, out_nits);
@@ -142,9 +190,9 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 			bink_textures->SetRenderTarget(tex.GetReference(), ERenderTargetLoadAction::EClear);
 
 			bink_textures->Draw();
+			MovieViewport->SetTexture(Texture);
 		}
 
-		MovieViewport->SetTexture(Texture);
 	}
 
 	return false;
@@ -163,6 +211,8 @@ bool FBinkMovieStreamer::OpenNextMovie()
 {
 	MovieIndex++;
 	check(StoredMoviePaths.Num() > 0 && MovieIndex < StoredMoviePaths.Num());
+
+	UE_LOGF(LogBinkMoviePlayer, Log, "BinkOpenBegin clip=[%ls]", *GetMovieName());
 
 	U32 bufferMode  = (U32)(int)GetDefault<UBinkMoviePlayerSettings>()->BinkBufferMode;
 	U32 soundTrack  = (U32)(int)GetDefault<UBinkMoviePlayerSettings>()->BinkSoundTrack;
@@ -270,6 +320,11 @@ bool FBinkMovieStreamer::OpenNextMovie()
 
 void FBinkMovieStreamer::CloseMovie()
 {
+	if (bnk)
+	{
+		UE_LOGF(LogBinkMoviePlayer, Log, "BinkCloseBegin clip=[%ls]", *GetMovieName());
+	}
+
 	if (GetMoviePlayer() != nullptr)
 	{
 		BroadcastCurrentMovieClipFinished(GetMovieName());

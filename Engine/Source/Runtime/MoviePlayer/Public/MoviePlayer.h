@@ -2,14 +2,24 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
+#include "Math/IntPoint.h"
+#include "Containers/EnumAsByte.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
+#include "RHIResources.h"
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
 #include "Widgets/SWidget.h"
 #include "Slate/SlateTextures.h"
 
 #include "MoviePlayer.generated.h"
+
+class FRHICommandListBase;
+class SWindow;
 
 // In order for a platform to support early movie playback, the platform must support the rendering thread 
 // starting very early and support rendering as soon as it is started and the module containing the movie streamer for the platform must already be loaded
@@ -135,6 +145,11 @@ public:
 	 * already doing that job, so a streamer that also does it would be doing it twice, from a second thread.
 	 */
 	virtual bool SupportsDetachedHold() const { return true; }
+
+	/** Publish the outro path before the boundary thread's request flag; playback switches only at a clip boundary. */
+	virtual void RequestPlaylistOutro(const FString& OutroMoviePath)
+	{
+	}
 };
 
 
@@ -315,6 +330,11 @@ public:
 	 * PlayMovie and take their non-movie path if it is false.
 	 */
 	virtual bool IsDetachedBackgroundPresentActive() const { return false; }
+
+	/** The first game-thread request plays an outro at the next clip boundary; OnMovieClipFinished reports its completion. */
+	virtual void RequestPlaylistOutro(const FString& OutroMoviePath)
+	{
+	}
 };
 
 /** Creates the movie player */

@@ -31,17 +31,15 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
 
-static bool GMoviePlayerAllowDetachedHold = true;
-static FAutoConsoleVariableRef CVarMoviePlayerAllowDetachedHold(
+static TAutoConsoleVariable<bool> CVarMoviePlayerAllowDetachedHold(
 	TEXT("MoviePlayer.AllowDetachedHold"),
-	GMoviePlayerAllowDetachedHold,
+	true,
 	TEXT("Allow a held movie to keep presenting off the game thread while the game thread runs the normal engine loop. Set to 0 to make SetDetachedBackgroundPresent a no-op engine-side, so every caller falls back to the blocking spin without needing a game-side change."),
 	ECVF_Default);
 
-static float GMoviePlayerDetachedHoldMaxSeconds = 30.0f;
-static FAutoConsoleVariableRef CVarMoviePlayerDetachedHoldMaxSeconds(
+static TAutoConsoleVariable<float> CVarMoviePlayerDetachedHoldMaxSeconds(
 	TEXT("MoviePlayer.DetachedHoldMaxSeconds"),
-	GMoviePlayerDetachedHoldMaxSeconds,
+	30.0f,
 	TEXT("Max seconds a detached movie hold may run without a StopMovie before the movie player hands the backbuffer back to the game thread. Bounds the damage if whatever was meant to stop the movie never runs, so a failed travel shows a hitch instead of an endless movie. 0 disables the backstop."),
 	ECVF_Default);
 
@@ -434,7 +432,7 @@ bool FDefaultGameMoviePlayer::PlayMovie()
 				const bool bAttributesAllowHold = LoadingScreenAttributes.bWaitForManualStop && LoadingScreenAttributes.bAllowEngineTick;
 				const bool bStreamerAllowsHold = !ActiveMovieStreamer.IsValid() || ActiveMovieStreamer->SupportsDetachedHold();
 
-				if (!GMoviePlayerAllowDetachedHold)
+				if (!CVarMoviePlayerAllowDetachedHold.GetValueOnGameThread())
 				{
 					UE_LOGF(LogMoviePlayer, Warning, "Detached hold requested but MoviePlayer.AllowDetachedHold is 0; playing normally instead.");
 				}
@@ -461,7 +459,7 @@ bool FDefaultGameMoviePlayer::PlayMovie()
 			{
 				FScopeLock SyncMechanismLock(&SyncMechanismCriticalSection);
 
-				SyncMechanism = new FSlateLoadingSynchronizationMechanism(WidgetRenderer, ActiveMovieStreamer);
+				SyncMechanism = new FSlateLoadingSynchronizationMechanism(WidgetRenderer, ActiveMovieStreamer, bDetachedHoldActive && ActiveMovieStreamer.IsValid() && !LoadingScreenAttributes.WidgetLoadingScreen.IsValid());
 				SyncMechanism->Initialize();
 			}
 
@@ -516,6 +514,20 @@ bool FDefaultGameMoviePlayer::IsDetachedBackgroundPresentActive() const
 	return bDetachedHoldActive;
 }
 
+void FDefaultGameMoviePlayer::RequestPlaylistOutro(const FString& OutroMoviePath)
+{
+	check(IsInGameThread());
+
+	if (!ActiveMovieStreamer.IsValid())
+	{
+		UE_LOGF(LogMoviePlayer, Warning, "RequestPlaylistOutro([%ls]) called with no active movie streamer; nothing is playing, so there is no loop to release.", *OutroMoviePath);
+
+		return;
+	}
+
+	ActiveMovieStreamer->RequestPlaylistOutro(OutroMoviePath);
+}
+
 bool FDefaultGameMoviePlayer::IsMovieOwningBackBuffer() const
 {
 	// Where IsDetachedBackgroundPresentActive reports the mode, this reports whether the game thread must stay
@@ -543,7 +555,7 @@ bool FDefaultGameMoviePlayer::IsMovieOwningBackBuffer() const
 	{
 		RevokeReason = TEXT("EngineExitRequested");
 	}
-	else if (GMoviePlayerDetachedHoldMaxSeconds > 0.0f && (FPlatformTime::Seconds() - DetachedHoldStartTime) > (double)GMoviePlayerDetachedHoldMaxSeconds)
+	else if (CVarMoviePlayerDetachedHoldMaxSeconds.GetValueOnAnyThread() > 0.0f && (FPlatformTime::Seconds() - DetachedHoldStartTime) > (double)CVarMoviePlayerDetachedHoldMaxSeconds.GetValueOnAnyThread())
 	{
 		RevokeReason = TEXT("HoldTimedOut");
 	}
@@ -583,7 +595,7 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 		if (bDetachedHoldActive)
 		{
 			const double HoldSeconds = FPlatformTime::Seconds() - DetachedHoldStartTime;
-			const bool bHoldExpired = (GMoviePlayerDetachedHoldMaxSeconds > 0.0f) && (HoldSeconds > (double)GMoviePlayerDetachedHoldMaxSeconds);
+			const bool bHoldExpired = (CVarMoviePlayerDetachedHoldMaxSeconds.GetValueOnGameThread() > 0.0f) && (HoldSeconds > (double)CVarMoviePlayerDetachedHoldMaxSeconds.GetValueOnGameThread());
 			const bool bWindowGone = !MainWindow.IsValid() || bMainWindowClosed.Load();
 
 			if (!bUserCalledFinish && !bHoldExpired && !bWindowGone && !IsEngineExitRequested())
@@ -599,7 +611,7 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 				// rather than dropping into the blocking spin, which would trap the game thread after all.
 				bUserCalledFinish = true;
 
-				UE_LOGF(LogMoviePlayer, Warning, "Detached hold ran %.1fs without a StopMovie (MoviePlayer.DetachedHoldMaxSeconds=%.1f); tearing it down so the game thread resumes presenting.", HoldSeconds, GMoviePlayerDetachedHoldMaxSeconds);
+				UE_LOGF(LogMoviePlayer, Warning, "Detached hold ran %.1fs without a StopMovie (MoviePlayer.DetachedHoldMaxSeconds=%.1f); tearing it down so the game thread resumes presenting.", HoldSeconds, CVarMoviePlayerDetachedHoldMaxSeconds.GetValueOnGameThread());
 			}
 			else
 			{
@@ -1167,7 +1179,6 @@ void FMoviePlayerWidgetRenderer::DrawWindow(float DeltaTime)
 
 	FVector2D DrawSize = VirtualRenderWindow->GetClientSizeInScreen() / Scale;
 
-	FSlateApplication::Get().Tick(ESlateTickType::Time);
 
 	FGeometry WindowGeometry = FGeometry::MakeRoot(DrawSize, FSlateLayoutTransform(Scale));
 

@@ -6018,6 +6018,9 @@ void FEngineLoop::Tick()
 			GEngine->Tick(FApp::GetDeltaTime(), bIdleMode);
 		}
 
+		// Latch ownership before teardown so Slate cannot present a stale viewport when this tick skipped the scene render.
+		const bool bMovieOwnedBackBufferBeforeWait = FMoviePlayerProxy::IsMovieOwningBackBuffer();
+
 		// If a movie that is blocking the game thread has been playing,
 		// wait for it to finish before we continue to tick or tick again
 		// We do this right after GEngine->Tick() because that is where user code would initiate a load / movie.
@@ -6145,7 +6148,8 @@ void FEngineLoop::Tick()
 		if (FSlateApplication::IsInitialized() && !bIdleMode)
 		{
 			// A movie presenting off the game thread owns the backbuffer, so the game thread must not draw into it.
-			const bool bRenderingSuspended = GEngine->IsRenderingSuspended() || FMoviePlayerProxy::IsMovieOwningBackBuffer();
+			const bool bMovieOwnsBackBuffer = FMoviePlayerProxy::IsMovieOwningBackBuffer();
+			const bool bRenderingSuspended = GEngine->IsRenderingSuspended() || bMovieOwnedBackBufferBeforeWait || bMovieOwnsBackBuffer;
 
 			FMoviePlayerProxy::SetIsSlateThreadAllowed(false);
 			FSlateApplication::Get().Tick(bRenderingSuspended ? ESlateTickType::Time : ESlateTickType::TimeAndWidgets);

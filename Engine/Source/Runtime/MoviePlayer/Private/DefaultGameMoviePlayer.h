@@ -2,7 +2,11 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Templates/Atomic.h"
+#include "Templates/SharedPointer.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Stats/Stats.h"
 #include "Types/SlateStructs.h"
@@ -108,6 +112,7 @@ public:
 	virtual void BlockingFinished() override;
 	virtual void SetIsSlateThreadAllowed(bool bInIsSlateThreadAllowed) override;
 	virtual bool IsMovieOwningBackBuffer() const override;
+	virtual void RequestPlaylistOutro(const FString& OutroMoviePath) override;
 
 	/** FTickableObjectRenderThread interface */
 	virtual void Tick( FRHICommandListImmediate& RHICmdList, float DeltaTime ) override;

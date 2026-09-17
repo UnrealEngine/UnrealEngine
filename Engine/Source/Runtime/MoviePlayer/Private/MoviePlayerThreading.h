@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "Templates/Atomic.h"
+#include "Templates/SharedPointer.h"
 
 class FRunnable;
 class FMoviePlayerWidgetRenderer;
@@ -18,7 +20,7 @@ class FSlateLoadingSynchronizationMechanism
 public:
 	FSlateLoadingSynchronizationMechanism(
 		TSharedPtr<FMoviePlayerWidgetRenderer, ESPMode::ThreadSafe> InWidgetRenderer,
-		const TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe>& InMovieStreamer);
+		const TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe>& InMovieStreamer, bool bInRequireMovieFrame = false);
 	~FSlateLoadingSynchronizationMechanism();
 	
 	/** Sets up the locks in their proper initial state for running */
@@ -69,4 +71,6 @@ private:
 	TSharedPtr<FMoviePlayerWidgetRenderer, ESPMode::ThreadSafe> WidgetRenderer;
 	/** Holds the current MovieStreamer. */
 	TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> MovieStreamer;
+	/** Skip empty video updates to avoid a black flash, without pausing playback. */
+	const bool bRequireMovieFrame;
 };

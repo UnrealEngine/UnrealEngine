@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "DefaultGameMoviePlayer.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "DynamicRHI.h"
 
 FThreadSafeCounter FSlateLoadingSynchronizationMechanism::LoadingThreadInstanceCounter;
 
@@ -41,9 +42,10 @@ private:
 
 FSlateLoadingSynchronizationMechanism::FSlateLoadingSynchronizationMechanism(
 	TSharedPtr<FMoviePlayerWidgetRenderer, ESPMode::ThreadSafe> InWidgetRenderer, 
-	const TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe>& InMovieStreamer)
+	const TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe>& InMovieStreamer, bool bInRequireMovieFrame)
 	: WidgetRenderer(InWidgetRenderer)
 	, MovieStreamer(InMovieStreamer)
+	, bRequireMovieFrame(bInRequireMovieFrame)
 {
 }
 
@@ -162,10 +164,23 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 				MovieStreamer->TickPostEngine();
 			}
 
+			// Slate ticks take their own lock before the renderer lock on the game thread too.
+			if (!GDynamicRHI || !GDynamicRHI->RHIIsRenderingSuspended())
+			{
+				FSlateApplication::Get().Tick(ESlateTickType::Time);
+			}
+
 			FSlateRenderer* MainSlateRenderer = FSlateApplication::Get().GetRenderer();
 			FScopeLock ScopeLock(MainSlateRenderer->GetResourceCriticalSection());
 
-			WidgetRenderer->DrawWindow((float)DeltaTime);
+			// Prevent a black flash during video transitions; skipping an empty picture adds no pause to playback.
+			const TSharedPtr<ISlateViewport> MovieViewport = bRequireMovieFrame && MovieStreamer.IsValid() ? MovieStreamer->GetViewportInterface() : nullptr;
+			const bool bSkipMoviePaint = bRequireMovieFrame && (!MovieViewport.IsValid() || MovieViewport->GetViewportRenderTargetTexture() == nullptr);
+
+			if (!bSkipMoviePaint)
+			{
+				WidgetRenderer->DrawWindow((float)DeltaTime);
+			}
 
 			SetSlateDrawPassEnqueued();
 

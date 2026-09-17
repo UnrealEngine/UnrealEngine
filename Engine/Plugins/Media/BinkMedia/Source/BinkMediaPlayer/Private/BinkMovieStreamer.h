@@ -4,6 +4,8 @@
 
 #include "MoviePlayer.h"
 
+#include <atomic>
+
 struct BINK;        // forward declare (HBINK = struct BINK*)
 struct FBinkTextures; // opaque Bink GPU texture state
 
@@ -26,12 +28,16 @@ public:
 	virtual bool IsLastMovieInPlaylist() override;
 	virtual void Cleanup() override;
 	virtual FTextureRHIRef GetTexture() override { return Texture->IsValid() ? Texture->GetRHIRef() : nullptr; }
+	virtual void RequestPlaylistOutro(const FString& OutroMoviePath) override;
 
 	FOnCurrentMovieClipFinished OnCurrentMovieClipFinishedDelegate;
 	virtual FOnCurrentMovieClipFinished& OnCurrentMovieClipFinished() override { return OnCurrentMovieClipFinishedDelegate; }
 
 	bool OpenNextMovie();
 	void CloseMovie();
+
+	/** Picks the next clip after one ends. Returns true when the playlist is finished and Tick should report done. */
+	bool AdvanceAfterClipEnd();
 
 	TArray<FString> StoredMoviePaths;
 
@@ -41,6 +47,15 @@ public:
 
 	TEnumAsByte<EMoviePlaybackType> PlaybackType;
 	int32 MovieIndex;
+
+	/** Written by RequestPlaylistOutro before it sets the flag below, so the movie thread only reads it once published. */
+	FString PendingOutroMoviePath;
+
+	/** Set on the game thread by RequestPlaylistOutro, read on the movie thread at a clip boundary. */
+	std::atomic<bool> bPlaylistOutroRequested;
+
+	/** Movie thread only: the outro has been queued, so this playlist finishes on the next boundary instead of looping. */
+	bool bPlaylistFinishing;
 
 	struct BINK* bnk;           // HBINK handle
 	FBinkTextures* bink_textures; // render-thread GPU texture state (lazily created)
