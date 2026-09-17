@@ -6,9 +6,13 @@
 #include "HAL/IConsoleManager.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
+#include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+#include "Iris/ReplicationSystem/ObjectReferenceCache.h"
+#include "Iris/ReplicationSystem/NetBlob/NetRPC.h"
+#include "Iris/ReplicationSystem/NetBlob/NetRPCHandler.h"
 #include "Tests/EnsureScope.h"
 #include "Tests/CheckScope.h"
 #include "AutoRTFM.h"
@@ -542,6 +546,8 @@ namespace UE::Net::Private
 		}
 	}
 
+	
+
 	UE_NET_TEST_FIXTURE(FRPCTestFixture, TestOverCommitReliableRPCDirtiesObjectWhenMoreAttachmentsCanBeSent)
 	{
 		// Add a client
@@ -656,4 +662,81 @@ namespace UE::Net::Private
 		UE_NET_ASSERT_EQ(ClientObject->ClientRPCWithParamCalled, 0);
 	}
 #endif
+
+	// Hack to allow override target for TestServerRejectsRPCWithForgedTargetObject
+	class FNetObjectAttachmentAccessor : public FNetObjectAttachment
+	{
+		public:
+		static void OverrideObjectReference(FNetObjectAttachment* Attachment, const FNetObjectReference& InQueueOwnerReference, const FNetObjectReference& InTargetObjectReference)
+		{
+			reinterpret_cast<FNetObjectAttachmentAccessor*>(Attachment)->SetNetObjectReference(InQueueOwnerReference, InTargetObjectReference);
+		}
+	};
+
+	// A forged RPC with a root the connection owns but a target it doesn't
+	UE_NET_TEST_FIXTURE(FRPCTestFixture, TestServerRejectsRPCWithForgedTargetObject)
+	{
+		// Add a client whose connection owns the root object
+		FReplicationSystemTestClient* Client = CreateClient();
+		const uint32 AttackerConnectionId = Client->ConnectionIdOnServer;
+
+		UReplicationSystem* ServerReplicationSystem = Server->GetReplicationSystem();
+
+		// Root object owned by the connection
+		UTestReplicatedObjectWithRPC* OwnedObject = Server->CreateObject<UTestReplicatedObjectWithRPC>();
+		OwnedObject->Init(ServerReplicationSystem);
+		Server->ReplicationSystem->SetOwningNetConnection(OwnedObject->NetRefHandle, AttackerConnectionId);
+
+		// Forged target: an unowned object that is not a subobject of the root
+		UTestReplicatedObjectWithRPC* VictimObject = Server->CreateObject<UTestReplicatedObjectWithRPC>();
+		VictimObject->Init(ServerReplicationSystem);
+
+		// Register both objects
+		Server->UpdateAndSend({Client});
+
+		FObjectReferenceCache& ObjectReferenceCache = ServerReplicationSystem->GetReplicationSystemInternal()->GetObjectReferenceCache();
+		const FNetObjectReference OwnedObjectReference = ObjectReferenceCache.GetOrCreateObjectReference(OwnedObject, ServerReplicationSystem);
+		const FNetObjectReference VictimObjectReference = ObjectReferenceCache.GetOrCreateObjectReference(VictimObject, ServerReplicationSystem);
+
+		const UFunction* ServerRPCFunction = UTestReplicatedObjectWithRPC::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UTestReplicatedObjectWithRPC, ServerRPC));
+		UE_NET_ASSERT_NE(ServerRPCFunction, nullptr);
+
+		// Receive as if from the owning connection
+		FInternalNetSerializationContext InternalContext(ServerReplicationSystem);
+		FNetSerializationContext SerializationContext;
+		SerializationContext.SetInternalContext(&InternalContext);
+		SerializationContext.SetLocalConnectionId(AttackerConnectionId);
+
+		FNetRPCCallContext CallContext(SerializationContext, ServerReplicationSystem->GetReplicationSystemInternal()->GetForwardNetRPCCallMulticastDelegate());
+
+		auto CreateServerRPC = [ServerReplicationSystem, ServerRPCFunction](const FNetObjectReference& RootReference) -> TRefCountPtr<FNetRPC>
+		{
+			FNetBlobCreationInfo CreationInfo;
+			CreationInfo.Flags = ENetBlobFlags::Reliable;
+			return FNetRPC::Create(ServerReplicationSystem, CreationInfo, RootReference, ServerRPCFunction, nullptr);
+		};
+
+		// Forged RPC: owned root, unowned target
+		{
+			TRefCountPtr<FNetRPC> ForgedRPC = CreateServerRPC(OwnedObjectReference);
+			UE_NET_ASSERT_TRUE(ForgedRPC.IsValid());
+			FNetObjectAttachmentAccessor::OverrideObjectReference(ForgedRPC, OwnedObjectReference, VictimObjectReference);
+
+			ForgedRPC->CallFunction(CallContext);
+
+			UE_NET_ASSERT_FALSE(VictimObject->bServerRPCCalled);
+			UE_NET_ASSERT_FALSE(OwnedObject->bServerRPCCalled);
+		}
+
+		// A legitimate RPC on the owned root still executes
+		{
+			TRefCountPtr<FNetRPC> LegitimateRPC = CreateServerRPC(OwnedObjectReference);
+			UE_NET_ASSERT_TRUE(LegitimateRPC.IsValid());
+			FNetObjectAttachmentAccessor::OverrideObjectReference(LegitimateRPC, OwnedObjectReference, OwnedObjectReference);
+
+			LegitimateRPC->CallFunction(CallContext);
+
+			UE_NET_ASSERT_TRUE(OwnedObject->bServerRPCCalled);
+		}
+	}
 }
