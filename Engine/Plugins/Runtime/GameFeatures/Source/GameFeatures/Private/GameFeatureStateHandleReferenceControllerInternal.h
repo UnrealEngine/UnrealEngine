@@ -8,6 +8,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 class World;
 class FOutputDevice;
@@ -48,6 +49,6 @@ struct FGameFeatureStateHandleReferenceControllerInternal
 	TMap<FString, FGameFeatureStateRefCount> GFPReferenceCount;
 
 	/** Mapping of public StateHandles (GUIDs) to internal storage of our GFPs + PluginState */
-	FCriticalSection StateHandlesLock; // a lock for any time StateHandles is used to prevent other threads from causing issues
+	FTransactionallySafeCriticalSection StateHandlesLock; // a lock for any time StateHandles is used to prevent other threads from causing issues
 	TMap<FGuid, FGameFeatureStateHandleInternal> StateHandles;
 };

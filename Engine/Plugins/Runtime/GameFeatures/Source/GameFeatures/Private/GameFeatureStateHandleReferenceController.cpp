@@ -161,7 +161,7 @@ void FGameFeatureStateHandleReferenceController::RegisterNewStateHandle(const FG
 {
 	FGuid StateHandleId = StateHandle.GetUniqueId();
 
-	FScopeLock Lock(&Internal->StateHandlesLock);
+	UE::TScopeLock Lock(Internal->StateHandlesLock);
 	if (Internal->StateHandles.Contains(StateHandleId))
 	{
 		UE_LOGF(LogGameFeatureStateHandle, Error, "Registering a StateHandle that already exists, each StateHandle should be uniquely added");
@@ -177,7 +177,7 @@ void FGameFeatureStateHandleReferenceController::UnregisterStateHandle(const FGa
 {
 	if (!IsEngineExitRequested())
 	{
-		FScopeLock Lock(&Internal->StateHandlesLock);
+		UE::TScopeLock Lock(Internal->StateHandlesLock);
 		UE_LOGF(LogGameFeatureStateHandle, Verbose, "Unregistereing and invalidating StateHandle: %ls %i", *StateHandle.ToString(), Internal->StateHandles.Num());
 
 		Internal->StateHandles.Remove(StateHandle.GetUniqueId());
@@ -296,7 +296,7 @@ void FGameFeatureStateHandleReferenceController::AddOrUpdateReference(const FGui
 		return;
 	}
 
-	FScopeLock Lock(&Internal->StateHandlesLock);
+	UE::TScopeLock Lock(Internal->StateHandlesLock);
 	FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandleId);
 	if (InternalHandle == nullptr)
 	{
@@ -433,7 +433,7 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 
 	FString StateHandleOwner;
 	{
-		FScopeLock Lock(&Internal->StateHandlesLock);
+		UE::TScopeLock Lock(Internal->StateHandlesLock);
 		if (FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId()))
 		{
 			StateHandleOwner = InternalHandle->GetOwner();
@@ -486,7 +486,7 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 			EGameFeaturePluginState TransitionState;
 			EGameFeatureStateHandleOptions Options = EGameFeatureStateHandleOptions::None;
 			{
-				FScopeLock Lock(&Internal->StateHandlesLock);
+				UE::TScopeLock Lock(Internal->StateHandlesLock);
 				if (FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId()))
 				{
 					Options = InternalHandle->GetOptions();
@@ -710,7 +710,7 @@ void FGameFeatureStateHandleReferenceController::ResetGameFeatureStateHandle(con
 	}
 	else
 	{
-		FScopeLock Lock(&Internal->StateHandlesLock);
+		UE::TScopeLock Lock(Internal->StateHandlesLock);
 		if (FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId()))
 		{
 			const TArray<FString> Plugins = InternalHandle->GetPlugins();
@@ -732,7 +732,7 @@ void FGameFeatureStateHandleReferenceController::MergeGameFeatureStateHandle(con
 		return;
 	}
 
-	FScopeLock Lock(&Internal->StateHandlesLock);
+	UE::TScopeLock Lock(Internal->StateHandlesLock);
 	FGameFeatureStateHandleInternal* FromStateHandle = Internal->StateHandles.Find(From.GetUniqueId());
 	FGameFeatureStateHandleInternal* ToStateHandle   = Internal->StateHandles.Find(To.GetUniqueId());
 
@@ -758,7 +758,7 @@ int32 FGameFeatureStateHandleReferenceController::CompareAndLogGameFeatureDiffer
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GameFeatureStateHandle_CheckAndLogGameFeatureDifferences);
 
-	FScopeLock Lock(&Internal->StateHandlesLock);
+	UE::TScopeLock Lock(Internal->StateHandlesLock);
 
 	FGameFeatureStateHandleInternal* InternalHandleA = A.IsValid() ? Internal->StateHandles.Find(A.GetUniqueId()) : nullptr;
 	FGameFeatureStateHandleInternal* InternalHandleB = B.IsValid() ? Internal->StateHandles.Find(B.GetUniqueId()) : nullptr;
@@ -796,7 +796,7 @@ int32 FGameFeatureStateHandleReferenceController::CompareAndLogGameFeatureDiffer
 
 void FGameFeatureStateHandleReferenceControllerInternal::ListGameFeatureStateHandles(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
 {
-	FScopeLock Lock(&StateHandlesLock);
+	UE::TScopeLock Lock(StateHandlesLock);
 
 	Ar.Logf(TEXT("ListGameFeatureStateHandles StateHandles (Num=%i)"), StateHandles.Num());
 	for (const TPair<FGuid, FGameFeatureStateHandleInternal>& InternalStateHandle : StateHandles)
