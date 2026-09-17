@@ -6,6 +6,7 @@
 #include "IKeyArea.h"
 #include "Input/Reply.h"
 #include "ISequencer.h"
+#include "ITimeSlider.h"
 #include "Misc/FrameRate.h"
 #include "MovieSceneSection.h"
 #include "MVVM/CurveEditorExtension.h"
@@ -16,6 +17,7 @@
 #include "SequencerSettings.h"
 #include "ToolableTimeline/Caches/ChannelKeyRangeCache.h"
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "ToolableTimeline/Widgets/SToolableTimeline.h"
 
 #define LOCTEXT_NAMESPACE "ToolableTimelineUtils"
 
@@ -421,6 +423,23 @@ FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget)
 	}
 
 	return Reply;
+}
+
+bool HasTimelineMouseCapture(const FToolableTimeline& InTimeline)
+{
+	const TSharedPtr<SToolableTimeline> TimelineWidget = InTimeline.GetWidget();
+	if (!TimelineWidget.IsValid())
+	{
+		return false;
+	}
+
+	if (TimelineWidget->HasMouseCapture())
+	{
+		return true;
+	}
+
+	const TSharedPtr<ITimeSlider> TimeSliderWidget = TimelineWidget->GetTimeSliderWidget();
+	return TimeSliderWidget.IsValid() && TimeSliderWidget->HasMouseCapture();
 }
 
 bool IsSwitchChannel(const UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel)

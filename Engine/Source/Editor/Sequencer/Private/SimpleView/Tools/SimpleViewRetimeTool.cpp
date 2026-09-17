@@ -834,11 +834,10 @@ void FSimpleViewRetimeTool::OnDrag(const FMouseInputData& InMouseInput)
 		break;
 
 	case FSimpleViewRetimeDragOperation::EDragMode::MoveAnchor:
-		// Anchors are sorted once on mouse up to avoid unnecessary operations since it has no effect during drag
 		OnDrag_MoveAnchors(InMouseInput, /*bInAllAnchors=*/false);
 		if (!InMouseInput.PointerEvent.GetModifierKeys().IsShiftDown())
 		{
-			OnDrag_RetimeKeys(InMouseInput, /*bInAllKeys=*/false, bSnapEnabled);
+			OnDrag_RetimeKeys(InMouseInput, /*bInIgnoreAnchorInfluences=*/false, bSnapEnabled);
 		}
 		break;
 
@@ -846,7 +845,7 @@ void FSimpleViewRetimeTool::OnDrag(const FMouseInputData& InMouseInput)
 		OnDrag_MoveAnchors(InMouseInput, /*bInAllAnchors=*/true);
 		if (!InMouseInput.PointerEvent.GetModifierKeys().IsShiftDown())
 		{
-			OnDrag_RetimeKeys(InMouseInput, /*bInAllKeys=*/true, bSnapEnabled);
+			OnDrag_RetimeKeys(InMouseInput, /*bInIgnoreAnchorInfluences=*/true, bSnapEnabled);
 		}
 		break;
 
@@ -1015,7 +1014,6 @@ void FSimpleViewRetimeTool::OnDragEnd(const bool bInCommit)
 			// Apply the final key times without broadcasting, then remove any keys that were retimed on
 			// top of existing keys. Suppressing the notification until the duplicate-key cleanup is done
 			// keeps the whole commit to a single TrackValueChanged broadcast.
-			UpdateKeyTimeThrottle.NotifyActivity();
 			UpdateKeyTimes(Timeline, /*bInNotifyMovieSceneDataChanged=*/false);
 
 			RemoveDuplicateKeysForMovedKeys(MouseDownOp->GetChannelCache());
@@ -1179,7 +1177,6 @@ bool FSimpleViewRetimeTool::CreateInitialRangeMouseDownOperation(const FMouseInp
 void FSimpleViewRetimeTool::ResetDragOperation()
 {
 	UpdateKeyTimeThrottle.Reset();
-	UpdateKeyTimeThrottle.NotifyActivity();
 
 	ActiveTransaction.Reset();
 
@@ -1649,20 +1646,19 @@ void FSimpleViewRetimeTool::ApplyAnchorTimes(const TSharedRef<FToolableTimeline>
 	RetimeData->SetAnchorTimes(InNewAnchorTimes);
 }
 
-void FSimpleViewRetimeTool::ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply)
+void FSimpleViewRetimeTool::ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline)
 {
 	const bool bUseThrottledUpdates = InTimeline->GetTimelineSettings().Settings.bUseThrottledUpdates;
-	const bool bShouldApplyNow = !bUseThrottledUpdates || bInForceApply || UpdateKeyTimeThrottle.ShouldApply();
+	const bool bShouldApplyNow = !bUseThrottledUpdates || UpdateKeyTimeThrottle.ShouldApply();
 
-	// Throttle the expensive "apply" stage: Modify + SetKeyTime + Notify + Recache
+	// Throttle the expensive "apply" stage: Modify + SetKeyTime + Recache
 	if (!bShouldApplyNow)
 	{
 		return;
 	}
 
-	UpdateKeyTimeThrottle.NotifyActivity();
-
-	UpdateKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/bInForceApply);
+	UpdateKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/false);
+	UpdateKeyTimeThrottle.NotifyApplyComplete();
 }
 
 void FSimpleViewRetimeTool::RestoreInitialDragState(const TSharedRef<FToolableTimeline>& InTimeline)

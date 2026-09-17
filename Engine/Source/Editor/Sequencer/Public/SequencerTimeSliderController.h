@@ -11,6 +11,7 @@
 #include "Widgets/SWidget.h"
 #include "ITimeSlider.h"
 #include "ISequencerModule.h"
+#include "SequencerDragUpdateCoalescer.h"
 #include "TimeSliderArgs.h"
 
 class FSlateWindowElementList;
@@ -191,7 +192,7 @@ public:
 		TRange<float> HandleRangePx;
 		/** The style of the scrubber handle */
 		ESequencerScrubberStyle Style;
-		/** The style of the scrubber handle */
+		/** True when the current frame's extents should be drawn */
 		bool bDrawExtents;
 	};
 
@@ -316,11 +317,18 @@ protected:
 	/** Select every mark that starts on the same frame as the specified mark, so an Alt drag moves them together */
 	void SelectMarksAtSameStartFrame(const int32 InMarkIndex);
 
+	/** Reset the mark-drag coalescing state for a new drag. */
+	void ResetPendingMarkDrag();
+
+	/** Apply any accumulated mark-drag diff immediately and cancel the scheduled flush. */
+	void FlushPendingMarkDrag();
+
+	/** Apply the mark-drag diff to the selected marks and keys. */
+	void ApplyMarkDragDiff(const FFrameNumber& InDiffFrames);
+
 	void ResetMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 
-	/**
-	 * Fire the End delegate for any transactional drag currently in progress and clear MouseDragType.
-	 */
+	/** End a transactional drag in progress (playback range, selection range, or mark). Other drag types are untouched. */
 	void EndAnyInProgressTransactionalDrag();
 
 	/** @return True while a drag whose begin delegate opened a transaction is in progress */
@@ -826,6 +834,9 @@ protected:
 	/** Start frames this move drag last wrote per selected mark, compared each update to detect the
 	 * marks changing under a held drag */
 	TMap<int32, FFrameNumber> DragMarkedFrameStartFrames;
+
+	/** Coalesces mark-drag updates. Diffs route through Accumulate so none are lost to replacement. */
+	UE::Sequencer::TDragUpdateCoalescer<FFrameNumber> MarkDragCoalescer;
 
 	/** True while a mark range body drag carries the range's contents. The full view sets it when a
 	 * Shift drag crosses its threshold, and HandleDragMark then moves the captured sections and keys

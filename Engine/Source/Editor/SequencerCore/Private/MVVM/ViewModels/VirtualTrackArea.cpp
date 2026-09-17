@@ -16,19 +16,31 @@ namespace Sequencer
 
 FVirtualTrackArea::FVirtualTrackArea(const FTrackAreaViewModel& InTrackArea, SOutlinerView& InTreeView, const FGeometry& InTrackAreaGeometry)
 	: FTimeToPixel(InTrackAreaGeometry, InTrackArea.GetViewRange(), InTrackArea.GetTickResolution())
-	, TreeView(InTreeView)
+	, WeakTreeView(StaticCastSharedRef<SOutlinerView>(InTreeView.AsShared()))
 	, TrackAreaGeometry(InTrackAreaGeometry)
 {
 }
 
 float FVirtualTrackArea::PixelToVerticalOffset(float InPixel) const
 {
-	return TreeView.PhysicalToVirtual(InPixel);
+	const TSharedPtr<SOutlinerView> TreeView = WeakTreeView.Pin();
+	if (!TreeView.IsValid())
+	{
+		return InPixel;
+	}
+
+	return TreeView->PhysicalToVirtual(InPixel);
 }
 
 float FVirtualTrackArea::VerticalOffsetToPixel(float InOffset) const
 {
-	return TreeView.VirtualToPhysical(InOffset);
+	const TSharedPtr<SOutlinerView> TreeView = WeakTreeView.Pin();
+	if (!TreeView.IsValid())
+	{
+		return InOffset;
+	}
+
+	return TreeView->VirtualToPhysical(InOffset);
 }
 
 FVector2D FVirtualTrackArea::PhysicalToVirtual(FVector2D InPosition) const
@@ -54,7 +66,18 @@ FVector2D FVirtualTrackArea::GetPhysicalSize() const
 
 TSharedPtr<UE::Sequencer::FViewModel> FVirtualTrackArea::HitTestNode(float InPhysicalPosition) const
 {
-	return TreeView.HitTestNode(InPhysicalPosition);
+	const TSharedPtr<SOutlinerView> TreeView = WeakTreeView.Pin();
+	if (!TreeView.IsValid())
+	{
+		return nullptr;
+	}
+
+	return TreeView->HitTestNode(InPhysicalPosition);
+}
+
+bool FVirtualTrackArea::IsTreeViewValid() const
+{
+	return WeakTreeView.IsValid();
 }
 
 } // namespace Sequencer

@@ -465,6 +465,12 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 	const bool bIsScrubTimeCommandPressed = bIsLeftOrMiddleMouse
 		&& CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
 
+	// A press during a live captured drag is swallowed so it cannot disturb the drag
+	if (IsDragging() && HasAnyInputSurfaceMouseCapture(OwnerWidget))
+	{
+		return FReply::Handled();
+	}
+
 	// When a second button is pressed during a mark drag, ResetMouseDown ends the drag's "Set Mark" transaction,
 	// so finalize the contents drag first to land its final section notifications inside the transaction.
 	// Reset the operation or the release path would finalize it a second time.
@@ -671,6 +677,13 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
 	const FKey EffectingButton = InPointerEvent.GetEffectingButton();
 	const bool bIsNotRightMouse = EffectingButton != EKeys::RightMouseButton;
+
+	// No controller drag begins from a right press, so a right release must not settle a live
+	// drag or open a menu over it. A stale drag without capture falls through and settles below.
+	if (IsDragging() && EffectingButton == EKeys::RightMouseButton && HasAnyInputSurfaceMouseCapture(OwnerWidget))
+	{
+		return FReply::Handled();
+	}
 
 	UpdateScrubHoveredKeys();
 
@@ -1010,6 +1023,12 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 
 FReply FToolableTimeSliderController::OnMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
+	// A double click during a live captured drag is swallowed like the press above
+	if (IsDragging() && HasAnyInputSurfaceMouseCapture(OwnerWidget))
+	{
+		return FReply::Handled();
+	}
+
 	FReply OutReply = FReply::Unhandled();
 
 	// Give the active tool a chance to handle the event
@@ -1213,6 +1232,11 @@ void FToolableTimeSliderController::OnFocusLost(SWidget& OwnerWidget, const FFoc
 	{
 		ActiveTool->OnFocusLost(OwnerWidget, InFocusEvent);
 	}
+}
+
+bool FToolableTimeSliderController::HasAnyInputSurfaceMouseCapture(const SWidget& InEventWidget) const
+{
+	return InEventWidget.HasMouseCapture() || Utils::HasTimelineMouseCapture(Timeline);
 }
 
 TSharedPtr<SWidget> FToolableTimeSliderController::OpenContextMenu(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
@@ -1589,6 +1613,10 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 
 	LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
 	MouseDragType = DRAG_MARK;
+
+	// This drag is driven by KeyAndMarkDragOperation, clear anything the shared base path accumulated
+	ResetPendingMarkDrag();
+
 	TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
 	KeyAndMarkDragOperation = MakeUnique<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>>(InMouseInput
 		, GetViewRange()

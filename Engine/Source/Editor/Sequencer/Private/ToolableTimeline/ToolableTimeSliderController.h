@@ -187,6 +187,9 @@ protected:
 	/** Ends a scrub the caller is about to clear the drag state for. Does nothing when no scrub is in progress */
 	void EndAnyInProgressScrub();
 
+	/** True when the mouse capture a live drag needs sits on the event widget or on either timeline input surface. */
+	bool HasAnyInputSurfaceMouseCapture(const SWidget& InEventWidget) const;
+
 	/** Shared release handling for a zero-move click on a mark, mark range, or range edge. Requires
 	 * ActiveDragTarget to still identify that mark. Selects the mark unless the press already did (a
 	 * Ctrl/Shift release on an already-selected mark toggles it off instead), teleports the playhead
