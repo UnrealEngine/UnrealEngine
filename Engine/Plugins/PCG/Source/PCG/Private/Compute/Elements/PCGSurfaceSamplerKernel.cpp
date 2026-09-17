@@ -411,7 +411,7 @@ bool UPCGSurfaceSamplerKernel::PerformStaticValidation()
 	{
 		for (const UPCGEdge* Edge : SurfacePin->Edges)
 		{
-			const UPCGPin* UpstreamPin = Edge ? Edge->InputPin : nullptr;
+			const UPCGPin* UpstreamPin = Edge ? Edge->InputPin.Get() : nullptr;
 
 			// Reject pins which don't carry a Landscape.
 			if (UpstreamPin && !UpstreamPin->Properties.AllowedTypes.Intersects(EPCGDataType::Landscape))
