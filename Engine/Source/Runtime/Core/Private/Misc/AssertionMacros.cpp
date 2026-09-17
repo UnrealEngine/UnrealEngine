@@ -985,7 +985,7 @@ bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS CheckVerifyImpl(const ANSICHAR*
 #endif
 }
 
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
+static bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailedImpl(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr, void* ProgramCounter)
 {
 	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
 	if (((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != EnsureSerial) && FPlatformMisc::IsEnsureAllowed())
@@ -996,25 +996,35 @@ bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(
 		}
 
 		va_list Args = {};
-		const bool bResult = CheckVerifyImpl(File, Line, PLATFORM_RETURN_ADDRESS(), Expr, TEXT(""), Args);
+		const bool bResult = CheckVerifyImpl(File, Line, ProgramCounter, Expr, TEXT(""), Args);
 		return bResult && GEnsureBreakEnabled;
 	}
 
 	return false;
 }
 
+bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailedOnce(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
+{
+	return CheckEnsureFailedImpl(/*bAlways*/ false, bExecuted, File, Line, Expr, PLATFORM_RETURN_ADDRESS());
+}
+
+bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailedAlways(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
+{
+	return CheckEnsureFailedImpl(/*bAlways*/ true, bExecuted, File, Line, Expr, PLATFORM_RETURN_ADDRESS());
+}
+
 // Check done separately so we don't evaluate the var args if we're not expecting to process the ensure
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted)
+bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(const FStaticEnsureRecord* Ensure)
 {
 	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
-	return ((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != EnsureSerial) && FPlatformMisc::IsEnsureAllowed();
+	return ((Ensure->bAlways && GEnsureAlwaysEnabled) || Ensure->bExecuted.load(std::memory_order_relaxed) != EnsureSerial) && FPlatformMisc::IsEnsureAllowed();
 }
 
 AUTORTFM_OPEN
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION EnsureFailedV(std::atomic<uint8>& bExecuted, const UE::Assert::Private::FStaticEnsureRecord* Ensure, void* ProgramCounter, va_list Args)
+bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION EnsureFailedV(const UE::Assert::Private::FStaticEnsureRecord* Ensure, void* ProgramCounter, va_list Args)
 {
 	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
-	if (bExecuted.exchange(EnsureSerial, std::memory_order_release) == EnsureSerial && !(Ensure->bAlways && GEnsureAlwaysEnabled))
+	if (Ensure->bExecuted.exchange(EnsureSerial, std::memory_order_release) == EnsureSerial && !(Ensure->bAlways && GEnsureAlwaysEnabled))
 	{
 		return false;
 	}
@@ -1023,11 +1033,11 @@ bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION EnsureFailedV(std::atomic<uint8>& bExec
 	return bResult && GEnsureBreakEnabled;
 }
 
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS UE::Assert::Private::EnsureFailed(std::atomic<uint8>& bExecuted, const FStaticEnsureRecord* Ensure, ...)
+bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS UE::Assert::Private::EnsureFailed(const FStaticEnsureRecord* Ensure, ...)
 {
 	va_list Args;
 	va_start(Args, Ensure);
-	const bool bResult = EnsureFailedV(bExecuted, Ensure, PLATFORM_RETURN_ADDRESS(), Args);
+	const bool bResult = EnsureFailedV(Ensure, PLATFORM_RETURN_ADDRESS(), Args);
 	va_end(Args);
 
 	return bResult;

@@ -375,26 +375,14 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 		const ANSICHAR* File = nullptr;
 		int32 Line = 0;
 		bool bAlways = false;
-
-		// Workaround for https://developercommunity.visualstudio.com/t/Incorrect-warning-C4700-with-unrelated-s/10285950
-		constexpr FStaticEnsureRecord(
-			const TCHAR* InFormat,
-			const ANSICHAR* InExpression,
-			const ANSICHAR* InFile,
-			int32 InLine,
-			bool bInAlways)
-			: Format(InFormat)
-			, Expression(InExpression)
-			, File(InFile)
-			, Line(InLine)
-			, bAlways(bInAlways)
-		{
-		}
+		mutable std::atomic<uint8> bExecuted = 0;
 	};
 
-	AUTORTFM_OPEN CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
-	CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted);
-	CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS EnsureFailed(std::atomic<uint8>& bExecuted, const FStaticEnsureRecord* Ensure, ...);
+	AUTORTFM_OPEN CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailedOnce(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
+	AUTORTFM_OPEN CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailedAlways(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
+
+	CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailed(const FStaticEnsureRecord* Ensure);
+	CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS EnsureFailed(const FStaticEnsureRecord* Ensure, ...);
 
 	} // UE::Assert::Private
 
@@ -429,8 +417,7 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 		( \
 			LIKELY(!!(InExpression)) || \
 			( \
-				::UE::Assert::Private::CheckEnsureFailed( \
-					Always, \
+				UE_IF(Always, ::UE::Assert::Private::CheckEnsureFailedAlways, ::UE::Assert::Private::CheckEnsureFailedOnce)( \
 					::bGEnsureHasExecuted<FileLineHashForEnsure(__FILE__, __LINE__)>, \
 					__FILE__, \
 					__LINE__, \
@@ -446,9 +433,8 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 			[&]() UE_COLD UE_MINSIZE UE_DEBUG_SECTION \
 			{ \
 				UE_VALIDATE_FORMAT_STRING(InFormat, ##__VA_ARGS__); \
-				std::atomic<uint8>& bEnsureHasExecuted = ::bGEnsureHasExecuted < FileLineHashForEnsure(__FILE__, __LINE__) >; \
-				static constexpr ::UE::Assert::Private::FStaticEnsureRecord ENSURE_Static(InFormat, #InExpression, __builtin_FILE(), __builtin_LINE(), Always); \
-				if (::UE::Assert::Private::CheckEnsureFailed(Always, bEnsureHasExecuted) && ::UE::Assert::Private::EnsureFailed(bEnsureHasExecuted, &ENSURE_Static, ##__VA_ARGS__)) \
+				static const constinit ::UE::Assert::Private::FStaticEnsureRecord ENSURE_Static(InFormat, #InExpression, __builtin_FILE(), __builtin_LINE(), Always); \
+				if (::UE::Assert::Private::CheckEnsureFailed(&ENSURE_Static) && ::UE::Assert::Private::EnsureFailed(&ENSURE_Static, ##__VA_ARGS__)) \
 				{ \
 					PLATFORM_BREAK(); \
 				} \
@@ -456,10 +442,10 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 			}() \
 		)
 
-	#define ensure(           InExpression                ) UE_ENSURE_IMPL (false, InExpression)
-	#define ensureMsgf(       InExpression, InFormat, ... ) UE_ENSURE_IMPL2(false, InExpression, InFormat, ##__VA_ARGS__)
-	#define ensureAlways(     InExpression                ) UE_ENSURE_IMPL (true,  InExpression)
-	#define ensureAlwaysMsgf( InExpression, InFormat, ... ) UE_ENSURE_IMPL2(true,  InExpression, InFormat, ##__VA_ARGS__)
+	#define ensure(           InExpression                ) UE_ENSURE_IMPL (0, InExpression)
+	#define ensureMsgf(       InExpression, InFormat, ... ) UE_ENSURE_IMPL2(0, InExpression, InFormat, ##__VA_ARGS__)
+	#define ensureAlways(     InExpression                ) UE_ENSURE_IMPL (1, InExpression)
+	#define ensureAlwaysMsgf( InExpression, InFormat, ... ) UE_ENSURE_IMPL2(1, InExpression, InFormat, ##__VA_ARGS__)
 
 
 #else // DO_ENSURE && !USING_CODE_ANALYSIS
