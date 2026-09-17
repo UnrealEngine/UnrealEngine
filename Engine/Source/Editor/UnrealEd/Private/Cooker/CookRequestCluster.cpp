@@ -1050,6 +1050,13 @@ void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayVi
 		return;
 	}
 
+	// We declare that our ParallelFor tasks are in ParallelGameThread, so that systems that are owned without
+	// synchronization by the GameThread (e.g. AssetManager) can be read (but not written) in parallel by the
+	// FCookDependency::Function dependencies that they have registered.
+	// Having our tasks declare themselves as ParallelGameThread is only possible if our current thread that
+	// invokes the ParallelFor IsInGameThread.
+	check(IsInGameThread());
+
 	constexpr int32 CookIncrementalKeyParallelMinWork = 32;
 	if (ReadyVertices.Num() < CookIncrementalKeyParallelMinWork)
 	{
@@ -1175,9 +1182,12 @@ void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayVi
 	// In an instrumented build, validate the thread-safety of this parallel region with the race detector.
 	UE::Sanitizer::RaceDetector::FRaceDetectorScope RaceDetectorScope;
 #endif
+
 	ParallelFor(TEXT("CookComputeIncrementalKeys"), WorkItems.Num(), 1,
 		[&WorkItems](int32 Index)
 		{
+			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
+
 			const FKeyWorkItem& Item = WorkItems[Index];
 			Item.Artifacts->HasKeyMatch(Item.TargetPlatform, Item.GenerationHelper);
 		});

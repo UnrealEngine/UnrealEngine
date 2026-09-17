@@ -321,6 +321,11 @@ private:
 
 /**
  * Type of functions used in FCookDependency to append the hash values of arbitrary data.
+ * These functions are called from either IsInGameThread or IsInParallelGameThread. Since they are called
+ * from parallel threads, they should either use synchronization primitives, or for systems that are read/write
+ * exclusively from GameThread, they are free to read but not write the system's data. For robustness,
+ * the functions that rely on GameThread access should call Context.LogError and early exit if 
+ * !(IsInGameThread() || IsInParallelGameThread()).
  * 
  * @param Args Variable-length, variable-typed input data (e.g. names of files, configuration flags)
  *             that specify which hash data. The function should read this data using FCbFieldViewIterator
