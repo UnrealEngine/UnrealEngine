@@ -192,7 +192,7 @@ private:
 
 	void OnDrag_LatticeScaleLeft(const FMouseInputData& InMouseInput, const bool bInSnapToFrame);
 	void OnDrag_LatticeScaleRight(const FMouseInputData& InMouseInput, const bool bInSnapToFrame);
-	void OnDrag_LatticeMoveAnchors(const FMouseInputData& InMouseInput, const bool bInAllAnchors);
+	void OnDrag_LatticeMoveAnchors(const FMouseInputData& InMouseInput, const bool bInSnapToFrame);
 
 	void OnDrag_RetimeKeysFromAnchorTimes(const FMouseInputData& InMouseInput
 		, const TArray<FFrameTime>& InOriginalAnchorTimes
@@ -250,7 +250,7 @@ private:
 	void ApplyAnchorTimes(const TSharedRef<FToolableTimeline>& InTimeline
 		, const TArray<FFrameTime>& InNewAnchorTimes);
 
-	void ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply = false);
+	void ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline);
 	void RestoreInitialDragState(const TSharedRef<FToolableTimeline>& InTimeline);
 
 	void RemoveSelectedAnchors();

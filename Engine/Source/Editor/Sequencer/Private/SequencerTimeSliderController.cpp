@@ -22,7 +22,6 @@
 #include "Fonts/FontMeasure.h"
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Textures/SlateIcon.h"
 #include "Framework/Commands/UIAction.h"
@@ -40,7 +39,6 @@
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
 #include "SequencerUtilities.h"
-#include "Modules/ModuleManager.h"
 #include "Decorations/MovieSceneScalingAnchors.h"
 #include "Menus/SequencerMarkedFrameContextMenu.h"
 #include "MovieSceneSequence.h"
@@ -118,6 +116,12 @@ FSequencerTimeSliderController::FSequencerTimeSliderController( const FTimeSlide
 	{
 		Sequencer->OnGlobalTimeChanged().AddRaw(this, &FSequencerTimeSliderController::SetIsEvaluating);
 	}
+
+	// Bound once, every inline and flushed mark-drag apply routes through here
+	MarkDragCoalescer.SetApplyFunction([this](const FFrameNumber& InDiffFrames)
+		{
+			ApplyMarkDragDiff(InDiffFrames);
+		});
 }
 
 FSequencerTimeSliderController::~FSequencerTimeSliderController()
@@ -138,7 +142,13 @@ FFrameTime FSequencerTimeSliderController::SnapSequencerTime(FFrameTime InTime) 
 		return InTime;
 	}
 
-	if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return InTime;
+	}
+
+	if (SequencerSettings->GetForceWholeFrames())
 	{
 		if (Sequencer->GetScrubStyle() == ESequencerScrubberStyle::FrameBlock)
 		{
@@ -151,7 +161,7 @@ FFrameTime FSequencerTimeSliderController::SnapSequencerTime(FFrameTime InTime) 
 			InTime = FFrameRate::Snap(InTime, GetTickResolution(), GetDisplayRate());
 		}
 	}
-	if (Sequencer->GetSequencerSettings()->GetIsSnapEnabled())
+	if (SequencerSettings->GetIsSnapEnabled())
 	{
 		TViewModelPtr<IClockExtension> Clock = Sequencer->GetViewModel()->GetRootSequenceModel().ImplicitCast();
 		if (Clock.IsValid() && Clock->SupportsSnapping() && Clock->ShouldSnapFrameTime())
@@ -178,7 +188,8 @@ FFrameTime FSequencerTimeSliderController::ComputeScrubTimeFromMouse(const FGeom
 	
 	ScrubTime = SnapSequencerTime(ScrubTime);
 
-	if (Sequencer->GetSequencerSettings()->GetIsSnapEnabled() || MouseEvent.IsShiftDown())
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if ((SequencerSettings && SequencerSettings->GetIsSnapEnabled()) || MouseEvent.IsShiftDown())
 	{
 		// SnapTimeToNearestKey will return ScrubTime unmodified if there is no key within range.
 		ScrubTime = SnapTimeToNearestKey(MouseEvent, RangeToScreen, CursorPos.X, ScrubTime);
@@ -198,7 +209,8 @@ FFrameTime FSequencerTimeSliderController::ComputeFrameTimeFromMouse(const FGeom
 		return MouseValue * GetTickResolution();
 	}
 
-	if (CheckSnapping && Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (CheckSnapping && SequencerSettings && SequencerSettings->GetForceWholeFrames())
 	{
 		FFrameNumber        SnappedFrameNumber = (MouseValue * GetDisplayRate()).FloorToFrame();
 		FQualifiedFrameTime RoundedPlayFrame   = FQualifiedFrameTime(SnappedFrameNumber, GetDisplayRate());
@@ -472,8 +484,32 @@ void FSequencerTimeSliderController::DrawHorizontalTrackSeparatorLines(FSlateWin
 
 int32 FSequencerTimeSliderController::DrawScalingAnchors(const FGeometry& AllottedGeometry, const FScrubRangeToScreen& RangeToScreen, FSlateWindowElementList& OutDrawElements, int32 LayerId, const ESlateDrawEffect& DrawEffects) const
 {
-	UMovieSceneScalingAnchors* Anchors = WeakSequencer.Pin()->GetFocusedMovieSceneSequence()->GetMovieScene()->FindDecoration<UMovieSceneScalingAnchors>();
-	if (!Anchors || !WeakSequencer.Pin()->GetSequencerSettings()->GetShowScalingAnchors())
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return LayerId;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings || !SequencerSettings->GetShowScalingAnchors())
+	{
+		return LayerId;
+	}
+
+	const UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!FocusedSequence)
+	{
+		return LayerId;
+	}
+
+	const UMovieScene* const MovieScene = FocusedSequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return LayerId;
+	}
+
+	const UMovieSceneScalingAnchors* const Anchors = MovieScene->FindDecoration<UMovieSceneScalingAnchors>();
+	if (!Anchors)
 	{
 		return LayerId;
 	}
@@ -860,6 +896,12 @@ int32 FSequencerTimeSliderController::OnPaintTimeSlider( bool bMirrorLabels, con
 		return LayerId;
 	}
 
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return LayerId;
+	}
+
 	const bool bEnabled = bParentEnabled;
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
@@ -941,10 +983,22 @@ int32 FSequencerTimeSliderController::OnPaintTimeSlider( bool bMirrorLabels, con
 			FVector2f( HandleEnd - HandleStart, AllottedGeometry.Size.Y-1.f ),
 			FSlateLayoutTransform(FVector2f( HandleStart, 1.f )) );
 
-		FTimeWarpTrackExtension*   TimeWarpExtension   = Sequencer->GetViewModel()->GetRootSequenceModel()->GetSharedData()->CastDynamic<FTimeWarpTrackExtension>();
-		const FTimeWarpTrackModel* ActiveTimeWarpTrack = TimeWarpExtension ? TimeWarpExtension->GetActiveTimeWarpTrack() : nullptr;
+		const FTimeWarpTrackModel* ActiveTimeWarpTrack = nullptr;
+		const TViewModelPtr<FSequenceModel> RootSequenceModel = Sequencer->GetViewModel()->GetRootSequenceModel();
+		if (RootSequenceModel.IsValid())
+		{
+			const TSharedPtr<FSharedViewModelData> RootSharedData = RootSequenceModel->GetSharedData();
+			if (RootSharedData.IsValid())
+			{
+				FTimeWarpTrackExtension* const TimeWarpExtension = RootSharedData->CastDynamic<FTimeWarpTrackExtension>();
+				if (TimeWarpExtension)
+				{
+					ActiveTimeWarpTrack = TimeWarpExtension->GetActiveTimeWarpTrack();
+				}
+			}
+		}
 
-		const bool bIsWarped = (Sequencer->GetSequencerSettings()->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime && ActiveTimeWarpTrack != nullptr);
+		const bool bIsWarped = (SequencerSettings->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime && ActiveTimeWarpTrack != nullptr);
 		FLinearColor ScrubColor = bIsWarped
 			? FStyleColors::AccentOrange.GetSpecifiedColor()
 			: FStyleColors::AccentRed.GetSpecifiedColor();
@@ -1371,8 +1425,14 @@ int32 FSequencerTimeSliderController::DrawSubSequenceRangeMarkers(const FGeometr
 	static const FSlateBrush* LineBrushL(FAppStyle::GetBrush(TEXT("Sequencer.Timeline.PlayRange_L")));
 	static const FSlateBrush* LineBrushR(FAppStyle::GetBrush(TEXT("Sequencer.Timeline.PlayRange_R")));
 
-	const FLinearColor PlaybackRangeStartColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeStartColor();
-	const FLinearColor PlaybackRangeEndColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeEndColor();
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return LayerId;
+	}
+
+	const FLinearColor PlaybackRangeStartColor = SequencerSettings->GetPlaybackRangeStartColor();
+	const FLinearColor PlaybackRangeEndColor = SequencerSettings->GetPlaybackRangeEndColor();
 
 	FColor GreenTint(32, 128, 32);	// 120, 75, 50 (HSV)
 	FSlateDrawElement::MakeBox(
@@ -1451,8 +1511,14 @@ int32 FSequencerTimeSliderController::DrawSubSequenceRangeHashMarks(const FGeome
 		return LayerId;
 	}
 
-	const FLinearColor PlaybackRangeStartColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeStartColor();
-	const FLinearColor PlaybackRangeEndColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeEndColor();
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return LayerId;
+	}
+
+	const FLinearColor PlaybackRangeStartColor = SequencerSettings->GetPlaybackRangeStartColor();
+	const FLinearColor PlaybackRangeEndColor = SequencerSettings->GetPlaybackRangeEndColor();
 
 	// Hash applied to the left and right of the sequence bounds
 	FSlateDrawElement::MakeBox(
@@ -1494,6 +1560,10 @@ void FSequencerTimeSliderController::EndAnyInProgressTransactionalDrag()
 		TimeSliderArgs.OnSelectionRangeEndDrag.ExecuteIfBound();
 		break;
 	case DRAG_MARK:
+		// Flush any pending diff before the transaction closes
+		FlushPendingMarkDrag();
+		TimeSliderArgs.OnMarkEndDrag.ExecuteIfBound();
+		break;
 	case DRAG_MARK_START:
 	case DRAG_MARK_END:
 		TimeSliderArgs.OnMarkEndDrag.ExecuteIfBound();
@@ -1847,13 +1917,17 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp_MouseDragType(SWidget& Wi
 			// the mark's start frame
 			HandleDragMark_NoDragType(ClickedMarkIndex, /*bInForDragStart=*/false);
 
+			const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
 			const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 			const bool bSnapPlayTimeToMark = ModifierKeys.AreModifersDown(EModifierKey::Shift);
-			if (bSnapPlayTimeToMark || Sequencer->GetSequencerSettings()->GetSnapPlayTimeToPressedKey())
+			if (bSnapPlayTimeToMark || (SequencerSettings && SequencerSettings->GetSnapPlayTimeToPressedKey()))
 			{
 				// If middle mouse button down we don't evaluate on the time change
 				CommitScrubPosition(MarkedFrames[ClickedMarkIndex].GetStartFrame(), /*bIsScrubbing=*/false, /*bEvaluate*/!bHandleMiddleMouseButton);
 			}
+
+			// A release onto a mark still ends the scrubber movement
+			TimeSliderArgs.OnEndScrubberMovement.ExecuteIfBound();
 		}
 	}
 
@@ -1953,6 +2027,9 @@ FReply FSequencerTimeSliderController::OnMouseButtonDoubleClickImpl(SWidget& Wid
 	, const bool bInFromTimeSlider
 	, const bool bInTryMarkEditDialog)
 {
+	// Settle a stale transactional drag, clearing the type directly would leak its transaction
+	EndAnyInProgressTransactionalDrag();
+
 	MouseDragType = DRAG_NONE;
 	DragMarkedFrameIndex = INDEX_NONE;
 	DragMarkedFrameStartFrames.Empty();
@@ -2006,8 +2083,18 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl(SWidget& WidgetOwner
 	, const FPointerEvent& InPointerEvent
 	, const bool bInFromTimeSlider)
 {
+	// Cleared before any early out, a stale index would later hit an unrelated mark
+	HoverMarkIndex = INDEX_NONE;
+	HoverMarkedFrameRangeIndex = INDEX_NONE;
+
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	if (!Sequencer.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
 	{
 		return FReply::Unhandled();
 	}
@@ -2016,18 +2103,15 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl(SWidget& WidgetOwner
 	const bool bHandleRightMouseButton = InPointerEvent.IsMouseButtonDown(EKeys::RightMouseButton) && TimeSliderArgs.AllowZoom;
 	const bool bHandleMiddleMouseButton = InPointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
 
-	HoverMarkIndex = INDEX_NONE;
-	HoverMarkedFrameRangeIndex = INDEX_NONE;
-
 	if (bHandleRightMouseButton)
 	{
-		OnMouseMove_RightMouseDown(InGeometry, InPointerEvent, *Sequencer->GetSequencerSettings());
+		OnMouseMove_RightMouseDown(InGeometry, InPointerEvent, *SequencerSettings);
 	}
 	else if ((bHandleLeftMouseButton || bHandleMiddleMouseButton) && MouseDownPosition.IsSet())
 	{
 		const TRange<double> LocalViewRange = GetViewRange();
 		const FScrubRangeToScreen RangeToScreen(LocalViewRange, InGeometry.Size);
-		OnMouseMove_LeftAndMiddleMouseDown(InGeometry, InPointerEvent, bInFromTimeSlider, RangeToScreen, *Sequencer->GetSequencerSettings());
+		OnMouseMove_LeftAndMiddleMouseDown(InGeometry, InPointerEvent, bInFromTimeSlider, RangeToScreen, *SequencerSettings);
 	}
 	else if (bInFromTimeSlider)
 	{
@@ -2153,6 +2237,8 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			DragMarkedFrameIndex = HitMarkIndex;
 			bDragMarkMovesRangeContents = false;
 
+			ResetPendingMarkDrag();
+
 			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
 
 			// Alt (with no other modifier) also drags every mark that starts on the same frame.
@@ -2174,6 +2260,8 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 		{
 			MouseDragType = DRAG_MARK;
 			DragMarkedFrameIndex = HitMarkIndex;
+
+			ResetPendingMarkDrag();
 
 			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
 
@@ -2402,7 +2490,8 @@ void FSequencerTimeSliderController::CommitScrubPosition( FFrameTime NewValue, b
 		return;
 	}
 
-	const bool bIsWarped = Sequencer->GetSequencerSettings()->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime;
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	const bool bIsWarped = SequencerSettings && SequencerSettings->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime;
 	FTimeDomainOverride TimeDomainOverride = Sequencer->OverrideTimeDomain(bIsWarped ? ETimeDomain::Warped : ETimeDomain::Unwarped);
 
 	Sequencer->SnapSequencerTime(NewValue);
@@ -2417,7 +2506,7 @@ void FSequencerTimeSliderController::CommitScrubPosition( FFrameTime NewValue, b
 		FFrameTime LowerBound = (ViewRange.GetLowerBoundValue() * TickResolution).CeilToFrame();
 		FFrameTime UpperBound = (ViewRange.GetUpperBoundValue() * TickResolution).FloorToFrame();
 
-		if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+		if (SequencerSettings && SequencerSettings->GetForceWholeFrames())
 		{
 			LowerBound = FFrameRate::Snap(LowerBound, TickResolution, DisplayRate);
 			UpperBound = FFrameRate::Snap(UpperBound, TickResolution, DisplayRate);
@@ -2443,7 +2532,13 @@ FReply FSequencerTimeSliderController::OnMouseWheel(SWidget& OwnerWidget, const 
 
 		// If zooming on the current time, adjust mouse fractionX
 		const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-		if (Sequencer.IsValid() && Sequencer->GetSequencerSettings()->GetZoomPosition() == ESequencerZoomPosition::SZP_CurrentTime)
+		const USequencerSettings* SequencerSettings = nullptr;
+		if (Sequencer.IsValid())
+		{
+			SequencerSettings = Sequencer->GetSequencerSettings();
+		}
+
+		if (SequencerSettings && SequencerSettings->GetZoomPosition() == ESequencerZoomPosition::SZP_CurrentTime)
 		{
 			const double ScrubPosition = TimeSliderArgs.ScrubPosition.Get() / GetTickResolution();
 			if (GetViewRange().Contains(ScrubPosition))
@@ -2570,6 +2665,8 @@ int32 FSequencerTimeSliderController::OnPaintViewArea( const FGeometry& Allotted
 		LayerId = DrawSelectionRange(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, RangeToScreen, PaintArgs);
 	}
 
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+
 	if( Args.bDisplayTickLines )
 	{
 		static FLinearColor TickColor(0.f, 0.f, 0.f, 0.3f);
@@ -2592,7 +2689,6 @@ int32 FSequencerTimeSliderController::OnPaintViewArea( const FGeometry& Allotted
 
 		DrawTicks( OutDrawElements, LocalViewRange, RangeToScreen, DrawTickArgs );
 
-		const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
 		if (SequencerSettings && SequencerSettings->ShouldDrawHorizontalTrackSeparatorLines())
 		{
 			DrawHorizontalTrackSeparatorLines(OutDrawElements, DrawTickArgs);
@@ -2608,15 +2704,27 @@ int32 FSequencerTimeSliderController::OnPaintViewArea( const FGeometry& Allotted
 
 	LayerId = DrawVerticalFrames(AllottedGeometry, RangeToScreen, OutDrawElements, LayerId, DrawEffects);
 
-	FTimeWarpTrackExtension*   TimeWarpExtension   = Sequencer->GetViewModel()->GetRootSequenceModel()->GetSharedData()->CastDynamic<FTimeWarpTrackExtension>();
-	const FTimeWarpTrackModel* ActiveTimeWarpTrack = TimeWarpExtension ? TimeWarpExtension->GetActiveTimeWarpTrack() : nullptr;
+	const FTimeWarpTrackModel* ActiveTimeWarpTrack = nullptr;
+	const TViewModelPtr<FSequenceModel> RootSequenceModel = Sequencer->GetViewModel()->GetRootSequenceModel();
+	if (RootSequenceModel.IsValid())
+	{
+		const TSharedPtr<FSharedViewModelData> RootSharedData = RootSequenceModel->GetSharedData();
+		if (RootSharedData.IsValid())
+		{
+			FTimeWarpTrackExtension* const TimeWarpExtension = RootSharedData->CastDynamic<FTimeWarpTrackExtension>();
+			if (TimeWarpExtension)
+			{
+				ActiveTimeWarpTrack = TimeWarpExtension->GetActiveTimeWarpTrack();
+			}
+		}
+	}
 
 	FLinearColor TimeWarpColor = FStyleColors::AccentOrange.GetSpecifiedColor();
 
 	// If we have no active timewarp track, just draw the single scrub position
-	if (ActiveTimeWarpTrack == nullptr || Sequencer->GetSequencerSettings()->GetTimeWarpDisplayMode() != ESequencerTimeWarpDisplay::Both)
+	if (ActiveTimeWarpTrack == nullptr || !SequencerSettings || SequencerSettings->GetTimeWarpDisplayMode() != ESequencerTimeWarpDisplay::Both)
 	{
-		const bool bIsWarped = (Sequencer->GetSequencerSettings()->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime && ActiveTimeWarpTrack != nullptr);
+		const bool bIsWarped = (SequencerSettings && SequencerSettings->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime && ActiveTimeWarpTrack != nullptr);
 		FLinearColor ScrubColor = bIsWarped ? TimeWarpColor : FLinearColor::White;
 
 		FQualifiedFrameTime ScrubPosition = FQualifiedFrameTime(TimeSliderArgs.ScrubPosition.Get(), GetTickResolution());
@@ -3757,7 +3865,14 @@ FFrameTime FSequencerTimeSliderController::SnapTimeToNearestKey(const FPointerEv
 {
 	using namespace UE::Sequencer;
 
-	if (!WeakSequencer.IsValid())
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return InTime;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
 	{
 		return InTime;
 	}
@@ -3766,17 +3881,17 @@ FFrameTime FSequencerTimeSliderController::SnapTimeToNearestKey(const FPointerEv
 	{
 		ENearestKeyOption NearestKeyOption = ENearestKeyOption::NKO_None;
 
-		if (WeakSequencer.Pin()->GetSequencerSettings()->GetSnapPlayTimeToKeys() || MouseEvent.IsShiftDown())
+		if (SequencerSettings->GetSnapPlayTimeToKeys() || MouseEvent.IsShiftDown())
 		{
 			EnumAddFlags(NearestKeyOption, ENearestKeyOption::NKO_SearchKeys);
 		}
 
-		if (WeakSequencer.Pin()->GetSequencerSettings()->GetSnapPlayTimeToSections() || MouseEvent.IsShiftDown())
+		if (SequencerSettings->GetSnapPlayTimeToSections() || MouseEvent.IsShiftDown())
 		{
 			EnumAddFlags(NearestKeyOption, ENearestKeyOption::NKO_SearchSections);
 		}
 
-		if (WeakSequencer.Pin()->GetSequencerSettings()->GetSnapPlayTimeToMarkers() || MouseEvent.IsShiftDown())
+		if (SequencerSettings->GetSnapPlayTimeToMarkers() || MouseEvent.IsShiftDown())
 		{
 			EnumAddFlags(NearestKeyOption, ENearestKeyOption::NKO_SearchMarkers);
 		}
@@ -4041,11 +4156,33 @@ void FSequencerTimeSliderController::CaptureDragMarkedFrameStartFrames()
 	}
 }
 
+void FSequencerTimeSliderController::ResetPendingMarkDrag()
+{
+	MarkDragCoalescer.Reset();
+}
+
+void FSequencerTimeSliderController::FlushPendingMarkDrag()
+{
+	MarkDragCoalescer.Flush();
+}
+
 void FSequencerTimeSliderController::HandleDragMark(const FFrameNumber& InLastDiffFrame)
+{
+	// A zero diff moves nothing and must not consume the frame's one inline apply
+	if (InLastDiffFrame == 0)
+	{
+		return;
+	}
+
+	// Accumulate the incremental diff, a replaced diff would lose movement
+	MarkDragCoalescer.Accumulate(InLastDiffFrame);
+}
+
+void FSequencerTimeSliderController::ApplyMarkDragDiff(const FFrameNumber& InDiffFrames)
 {
 	using namespace UE::Sequencer;
 
-	if (InLastDiffFrame == 0)
+	if (InDiffFrames == 0)
 	{
 		return;
 	}
@@ -4080,8 +4217,8 @@ void FSequencerTimeSliderController::HandleDragMark(const FFrameNumber& InLastDi
 		// Same rigid translation MoveMarkToFrame performs, using the already-fetched array instead
 		// of re-executing the marks attribute getter once per mark per mouse move
 		const FMovieSceneMarkedFrame& DraggedMarkedFrame = MarkedFrames[Pair.Key];
-		const FFrameNumber NewStartFrame = DraggedMarkedFrame.GetStartFrame() + InLastDiffFrame;
-		const FFrameNumber NewEndFrame = DraggedMarkedFrame.GetEndFrame() + InLastDiffFrame;
+		const FFrameNumber NewStartFrame = DraggedMarkedFrame.GetStartFrame() + InDiffFrames;
+		const FFrameNumber NewEndFrame = DraggedMarkedFrame.GetEndFrame() + InDiffFrames;
 		TimeSliderArgs.OnSetMarkedFrame.ExecuteIfBound(Pair.Key, NewStartFrame, NewEndFrame);
 		Pair.Value = NewStartFrame;
 	}
@@ -4099,7 +4236,7 @@ void FSequencerTimeSliderController::HandleDragMark(const FFrameNumber& InLastDi
 		const TSet<UMovieSceneSection*> MovingSections = KeyHelperUtils::GetMovableSectionSet(RangeSections);
 		if (!MovingSections.IsEmpty())
 		{
-			KeyHelperUtils::TransformSectionSelection(*Sequencer, MovingSections, InLastDiffFrame, 1.f, false);
+			KeyHelperUtils::TransformSectionSelection(*Sequencer, MovingSections, InDiffFrames, 1.f, false);
 		}
 
 		// The keys resolve after the section transform, whose row rebuilds can replace the channel
@@ -4122,7 +4259,7 @@ void FSequencerTimeSliderController::HandleDragMark(const FFrameNumber& InLastDi
 
 	if (!SelectedKeys.IsEmpty())
 	{
-		KeyHelperUtils::TransformKeySelection(*Sequencer, SelectedKeys, InLastDiffFrame, 1.f, false);
+		KeyHelperUtils::TransformKeySelection(*Sequencer, SelectedKeys, InDiffFrames, 1.f, false);
 	}
 }
 

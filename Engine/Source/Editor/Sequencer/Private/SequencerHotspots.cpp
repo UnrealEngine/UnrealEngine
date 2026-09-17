@@ -309,30 +309,33 @@ void FKeyBarHotspot::UpdateOnHover(FTrackAreaViewModel& InTrackArea) const
 }
 TOptional<FFrameNumber> FKeyBarHotspot::GetTime() const
 {
-	FFrameNumber Time = 0;
-
-	if (LeadingKeys.Num())
+	if (LeadingKeys.IsEmpty() || !LeadingKeys.Last().Section)
 	{
-		TArrayView<const FSequencerSelectedKey> FirstKey(&LeadingKeys.Last(), 1);
-		TArrayView<FFrameNumber> FirstKeyTime(&Time, 1);
-		GetKeyTimes(FirstKey, FirstKeyTime);
+		return TOptional<FFrameNumber>();
 	}
+
+	FFrameNumber Time = 0;
+	TArrayView<const FSequencerSelectedKey> FirstKey(&LeadingKeys.Last(), 1);
+	TArrayView<FFrameNumber> FirstKeyTime(&Time, 1);
+	GetKeyTimes(FirstKey, FirstKeyTime);
 
 	return Time;
 }
 
 bool FKeyBarHotspot::PopulateContextMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtender> MenuExtender, FFrameTime MouseDownTime)
 {
-	TArrayView<const FSequencerSelectedKey> FirstKey(&LeadingKeys.Last(), 1);
-
-	if (FirstKey.Num() == 0 || !FirstKey[0].Section)
+	if (LeadingKeys.IsEmpty() || !LeadingKeys.Last().Section)
 	{
 		return false;
 	}
 
-	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
 
-	TSharedPtr<FSectionModel> SectionModel = Sequencer->GetNodeTree()->GetSectionModel(FirstKey[0].Section);
+	TSharedPtr<FSectionModel> SectionModel = Sequencer->GetNodeTree()->GetSectionModel(LeadingKeys.Last().Section);
 	if (!SectionModel)
 	{
 		return false;
@@ -342,7 +345,13 @@ bool FKeyBarHotspot::PopulateContextMenu(FMenuBuilder& MenuBuilder, TSharedPtr<F
 
 	TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
 	FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
-	SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+
+	const TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface();
+	if (SectionInterface.IsValid())
+	{
+		SectionInterface->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+	}
+
 	BuildDecorationContextMenu(MenuBuilder, SectionModel->GetSection(), ObjectBindingGuid, Sequencer);
 
 	return true;
@@ -355,24 +364,25 @@ FCursorReply FKeyBarHotspot::GetCursor() const
 
 void FKeyBarHotspot::HandleMouseSelection(FHotspotSelectionManager& SelectionManager)
 {
-	TArrayView<const FSequencerSelectedKey> FirstKey(&LeadingKeys.Last(), 1);
-
-	if (FirstKey.Num() == 0 || !FirstKey[0].Section)
+	if (LeadingKeys.IsEmpty() || !LeadingKeys.Last().Section)
 	{
 		return;
 	}
 
-	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
-	TSharedPtr<FSectionModel> SectionModel = Sequencer->GetNodeTree()->GetSectionModel(FirstKey[0].Section);
+	TSharedPtr<FSectionModel> SectionModel = Sequencer->GetNodeTree()->GetSectionModel(LeadingKeys.Last().Section);
 	if (!SectionModel)
 	{
 		return;
 	}
 
-	// Base-class only handles RMB selection so that the other handles and interactive controls
-	// that act as hotspots and still operate correctly with Left click
-	if (SectionModel && SelectionManager.MouseEvent->GetEffectingButton() == EKeys::RightMouseButton)
+	// Only handle RMB selection so Left click still reaches the handles and interactive controls
+	if (SelectionManager.MouseEvent->GetEffectingButton() == EKeys::RightMouseButton)
 	{
 		SelectionManager.SelectModelExclusive(SectionModel);
 	}
@@ -380,7 +390,7 @@ void FKeyBarHotspot::HandleMouseSelection(FHotspotSelectionManager& SelectionMan
 
 TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const FPointerEvent& MouseEvent)
 {
-	struct FKeyBarDrag : ISequencerEditToolDragOperation, UE::Sequencer::ISnapCandidate
+	struct FKeyBarDrag : FEditToolDragOperation, UE::Sequencer::ISnapCandidate
 	{
 		FFrameTime RelativeStartTime;
 
@@ -389,26 +399,26 @@ TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const F
 
 		TSet<FSequencerSelectedKey> AllKeys;
 
-		TSharedPtr<FKeyBarHotspot> Hotspot;
-		TUniquePtr<FScopedTransaction> Transaction;
 		TSet<UObject*> ModifiedObjects;
 		FSequencerSnapField SnapField;
 
 		FKeyBarDrag(TSharedPtr<FKeyBarHotspot> InHotspot, TSharedPtr<FSequencer> InSequencer)
-			: Hotspot(InHotspot)
+			: FEditToolDragOperation(*InSequencer)
 		{
-			AllKeys.Append(Hotspot->LeadingKeys);
-			AllKeys.Append(Hotspot->TrailingKeys);
+			AllKeys.Append(InHotspot->LeadingKeys);
+			AllKeys.Append(InHotspot->TrailingKeys);
 			FSequencerSelectedKey::AppendKeySelection(AllKeys, InSequencer->GetViewModel()->GetSelection()->KeySelection);
 
 			AllLinearKeys = AllKeys.Array();
 
 			SnapField = FSequencerSnapField(*InSequencer, *this);
-			SnapField.SetSnapToInterval(InSequencer->GetSequencerSettings()->GetForceWholeFrames());
+			SnapField.SetSnapToInterval(Settings && Settings->GetForceWholeFrames());
 		}
 
 		void OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const FVirtualTrackArea& VirtualTrackArea) override
 		{
+			ResetPendingDragUpdate();
+
 			RelativeStartTime = VirtualTrackArea.PixelToFrame(LocalMousePos.X);
 
 			// Cache off the starting times
@@ -438,6 +448,12 @@ TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const F
 		}
 		void OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const FVirtualTrackArea& VirtualTrackArea) override
 		{
+			// Coalesce the O(keys) Modify + SetKeyTimes + broadcast to a bounded per-frame cost
+			if (!ShouldApplyDragUpdate(MouseEvent, LocalMousePos, VirtualTrackArea))
+			{
+				return;
+			}
+
 			UE::MovieScene::FScopedSignedObjectModifyDefer Defer(true);
 
 			const FFrameTime NewTime = VirtualTrackArea.PixelToFrame(LocalMousePos.X);
@@ -456,9 +472,9 @@ TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const F
 				NewKeyTimes[Index] = NewTime + RelativeStartTimes[Index];
 			}
 
-			if (Hotspot.IsValid() && Hotspot->WeakSequencer.IsValid() && Hotspot->WeakSequencer.Pin()->GetSequencerSettings()->GetIsSnapEnabled())
+			if (Settings && Settings->GetIsSnapEnabled())
 			{
-				const float PixelSnapWidth = 20.f;
+				constexpr float PixelSnapWidth = 20.f;
 				const int32 SnapThreshold = VirtualTrackArea.PixelDeltaToFrame(PixelSnapWidth).FloorToFrame().Value;
 				if (TOptional<FSequencerSnapField::FSnapResult> SnappedTime = SnapField.Snap(NewKeyTimes, SnapThreshold))
 				{
@@ -480,10 +496,15 @@ TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const F
 		}
 		void OnEndDrag( const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const FVirtualTrackArea& VirtualTrackArea) override
 		{
+			ApplyReleaseDragUpdate(MouseEvent, LocalMousePos, VirtualTrackArea);
+
 			Transaction.Reset();
 		}
 		void OnDragAbandoned() override
 		{
+			// Cancel any coalesced update, it must not replay after the transaction closes
+			ResetPendingDragUpdate();
+
 			Transaction.Reset();
 		}
 		FCursorReply GetCursor() const override
@@ -499,7 +520,18 @@ TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const F
 			using namespace UE::Sequencer;
 
 			TSharedPtr<FChannelModel> Channel = Owner.ImplicitCast();
-			return Channel && !AllKeys.Contains(FSequencerSelectedKey(*Channel->GetSection(), Channel, KeyHandle));
+			if (!Channel.IsValid())
+			{
+				return false;
+			}
+
+			UMovieSceneSection* const Section = Channel->GetSection();
+			if (!Section)
+			{
+				return false;
+			}
+
+			return !AllKeys.Contains(FSequencerSelectedKey(*Section, Channel, KeyHandle));
 		}
 		bool AreSectionBoundsApplicable(UMovieSceneSection* Section) const override
 		{
@@ -507,7 +539,13 @@ TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const F
 		}
 	};
 
-	return MakeShared<FKeyBarDrag>(SharedThis(this), WeakSequencer.Pin());
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return nullptr;
+	}
+
+	return MakeShared<FKeyBarDrag>(SharedThis(this), Sequencer);
 }
 
 UMovieSceneSection* FSectionHotspotBase::GetSection() const
@@ -600,7 +638,13 @@ bool FSectionHotspotBase::PopulateContextMenu(FMenuBuilder& MenuBuilder, TShared
 
 		TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
 		FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
-		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+
+		const TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface();
+		if (SectionInterface.IsValid())
+		{
+			SectionInterface->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+		}
+
 		BuildDecorationContextMenu(MenuBuilder, ThisSection, ObjectBindingGuid, WeakSequencer.Pin());
 	}
 
@@ -637,7 +681,12 @@ void FSectionResizeHotspot::UpdateOnHover(FTrackAreaViewModel& InTrackArea) cons
 
 TSharedPtr<ISequencerEditToolDragOperation> FSectionResizeHotspot::InitiateDrag(const FPointerEvent& MouseEvent)
 {
-	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return nullptr;
+	}
+
 	TSharedPtr<FSequencerSelection> Selection = Sequencer->GetViewModel()->GetSelection();
 
 	if (!Selection->TrackArea.IsSelected(WeakSectionModel))
@@ -648,8 +697,8 @@ TSharedPtr<ISequencerEditToolDragOperation> FSectionResizeHotspot::InitiateDrag(
 		Selection->TrackArea.Select(WeakSectionModel);
 	}
 
-	const bool bIsSlipping = false;
-	return MakeShareable( new FResizeSection(*Sequencer, HandleType == Right, bIsSlipping) );
+	constexpr bool bIsSlipping = false;
+	return MakeShared<FResizeSection>(*Sequencer, HandleType == Right, bIsSlipping);
 }
 
 const FSlateBrush* FSectionResizeHotspot::GetCursorDecorator(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
@@ -694,9 +743,14 @@ bool FSectionEasingHandleHotspot::PopulateContextMenu(FMenuBuilder& MenuBuilder,
 
 TSharedPtr<ISequencerEditToolDragOperation> FSectionEasingHandleHotspot::InitiateDrag(const FPointerEvent& MouseEvent)
 {
-	UMovieSceneSection* Section = GetSection();
-	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-	return MakeShareable( new FManipulateSectionEasing(*static_cast<FSequencer*>(Sequencer.Get()), Section, HandleType == ESequencerEasingType::In) );
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return nullptr;
+	}
+
+	// A dead section still returns the easing operation, which no-ops safely
+	return MakeShared<FManipulateSectionEasing>(*Sequencer, GetSection(), HandleType == ESequencerEasingType::In);
 }
 
 const FSlateBrush* FSectionEasingHandleHotspot::GetCursorDecorator(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
@@ -717,7 +771,13 @@ bool FSectionEasingAreaHotspot::PopulateContextMenu(FMenuBuilder& MenuBuilder, T
 	{
 		TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
 		FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
-		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+
+		const TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface();
+		if (SectionInterface.IsValid())
+		{
+			SectionInterface->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+		}
+
 		BuildDecorationContextMenu(MenuBuilder, ThisSection, ObjectBindingGuid, Sequencer);
 	}
 

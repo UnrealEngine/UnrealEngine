@@ -324,8 +324,9 @@ int32 STrackAreaView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 
 		int32 DashLayer = LayerId + 1;
 
+		// Without a frame range the indicator spans the whole visible lane width
 		float DropMinX = 0.f;
-		float DropMaxX = TrackHeight;
+		float DropMaxX = AllottedGeometry.GetLocalSize().X;
 
 		if (DropFrameRange.IsSet())
 		{
@@ -639,7 +640,7 @@ void STrackAreaView::Tick( const FGeometry& AllottedGeometry, const double InCur
 		OnResized(SizeLastFrame.GetValue(), Size);
 	}
 
-	// Keep the last usable width so re-expanding after a collapse rescales from the pre collapse width
+	// Keep the last size with a usable width so re-expanding after a collapse rescales from the pre collapse width
 	if (Size.X >= 1.0)
 	{
 		SizeLastFrame = Size;

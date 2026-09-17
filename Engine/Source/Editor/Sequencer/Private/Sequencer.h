@@ -814,6 +814,15 @@ public:
 	/** Autoscrub to destination time */
 	void AutoScrubToTime(FFrameTime DestinationTime);
 
+	/** Drop any armed autoscrub target and set the playback status to Stopped. Does nothing when no target is armed. */
+	void CancelAutoScrub();
+
+	/** Queue a scrub position for deferred evaluation, dropping any armed autoscrub */
+	void QueuePendingScrubPosition(FFrameTime InScrubPosition);
+
+	/** Discard any scrub position queued for deferred evaluation */
+	void DiscardPendingScrubPosition();
+
 public:
 
 	//~ FGCObject Interface
@@ -978,7 +987,7 @@ public:
 	virtual void ObjectImplicitlyAdded(UObject* InObject) const override;
 	virtual void ObjectImplicitlyRemoved(UObject* InObject) const override;
 
-	/** Access the user-supplied settings object */
+	/** Access the settings object, which may be null. */
 	virtual USequencerSettings* GetSequencerSettings() const override { return Settings; }
 	virtual void SetSequencerSettings(USequencerSettings* InSettings) override;
 	virtual TSharedPtr<class ITimeSlider> GetTopTimeSliderWidget() const override;
@@ -1488,10 +1497,10 @@ private:
 
 	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> GetSimpleViewTimeline() const;
 
-	/** User-supplied settings object for this sequencer */
+	/** Settings object for this sequencer */
 	TObjectPtr<USequencerSettings> Settings;
 
-	/** User-supplied settings object for this sequencer */
+	/** Tracks settings object for this sequencer */
 	TObjectPtr<UMovieSceneTracksSettings> TracksSettings;
 
 	/** Command list for sequencer commands (Sequencer widgets only). */

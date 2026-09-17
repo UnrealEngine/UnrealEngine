@@ -17,6 +17,7 @@ struct FSequencerSelectedKey;
 
 namespace UE::Sequencer::ToolableTimeline
 {
+	class FToolableTimeline;
 	struct FChannelKeyCache;
 }
 
@@ -173,6 +174,9 @@ bool ShouldUseControlModifierToMoveKeys();
  *         unless the widget already holds the capture.
  */
 FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget);
+
+/** True while the timeline widget or its time slider holds the mouse capture that drives a drag */
+bool HasTimelineMouseCapture(const FToolableTimeline& InTimeline);
 
 /** @return True when the section carries exempt keys and the channel is its switch channel */
 bool IsSwitchChannel(const UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel);

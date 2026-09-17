@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SequencerDragUpdateCoalescer.h"
 #include "SimpleView/PollGateThrottle.h"
 #include "ToolableTimeline/Caches/ChannelKeyRangeCache.h"
 #include "ToolableTimeline/DragOperations/ToolableTimelineKeyAndMarkDragOperation.h"
@@ -82,7 +83,16 @@ protected:
 	virtual void OnDragAbandoned() override;
 	//~ End FToolableTimelineBaseTool
 
+	/** Recompute the dragged key times without applying them, and apply the dragged marked-frame times. */
+	void RecomputeDragResults(const TSharedRef<FToolableTimeline>& InTimeline, const FFrameTime& InDeltaTickTime);
+
+	/** Recompute with the drag delta and apply the key times if the throttle is open. Skips once the drag's capture is gone. */
+	void ApplyDragUpdate(const FFrameTime& InDeltaTickTime);
+
 	void StopDragIfPossible(const bool bInCommit = true);
+
+	/** True while the timeline widget or its time slider holds the mouse capture that drives a drag. */
+	bool HasTimelineMouseCapture() const;
 
 	int32 DrawFrameMovementIndicator(FMouseDrawInputData& MouseDrawInput
 		, const FFrameTime& InStartTick
@@ -91,14 +101,15 @@ protected:
 
 	void UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInNotifyMovieSceneDataChanged = true);
 
-	void ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply = false);
-
 	bool CalculateKeyBoundsTickSpan(FFrameTime& OutStartTick, FFrameTime& OutEndExclusiveTick) const;
 
 	/** Set when attempting to move a drag handle. */
 	mutable TOptional<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>> MouseDownOp;
 
 	FPollGateThrottle UpdateKeyTimeThrottle;
+
+	/** Coalesces drag deltas, keeping the newest for the pre-paint flush. */
+	TDragUpdateCoalescer<FFrameTime> DragUpdateCoalescer;
 };
 
 } // namespace UE::Sequencer::SimpleView

@@ -1258,30 +1258,44 @@ void FSequencer::Tick(float InDeltaTime)
 
 	if (AutoScrubTarget.IsSet())
 	{
-		const double ScrubSpeed = CVarAutoScrubSpeed->GetFloat();		// How fast to scrub at peak curve speed
-		const double AutoScrubExp = CVarAutoScrubCurveExponent->GetFloat();	// How long to ease in and out.  Bigger numbers allow for longer easing.
+		// How fast to scrub at peak curve speed
+		const double ScrubSpeed = CVarAutoScrubSpeed->GetFloat();
 
-		const double SecondsPerFrame = GetFocusedTickResolution().AsInterval() / ScrubSpeed;
-		const int32 TotalFrames = FMath::Abs(AutoScrubTarget.GetValue().DestinationTime.GetFrame().Value - AutoScrubTarget.GetValue().SourceTime.GetFrame().Value);
-		const double TargetSeconds = (double)TotalFrames * SecondsPerFrame;
-
-		double ElapsedSeconds = FPlatformTime::Seconds() - AutoScrubTarget.GetValue().StartTime;
-		float Alpha = ElapsedSeconds / TargetSeconds;
-		Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
-		int32 NewFrameNumber = FMath::InterpEaseInOut(AutoScrubTarget.GetValue().SourceTime.GetFrame().Value, AutoScrubTarget.GetValue().DestinationTime.GetFrame().Value, Alpha, AutoScrubExp);
-
-		FAutoScrubTarget CachedTarget = AutoScrubTarget.GetValue();
-
-		SetPlaybackStatus(EMovieScenePlayerStatus::Scrubbing);
-		PlayPosition.SetTimeBase(GetRootTickResolution(), GetRootTickResolution(), EMovieSceneEvaluationType::WithSubFrames);
-		SetLocalTimeDirectly(FFrameNumber(NewFrameNumber));
-
-		AutoScrubTarget = CachedTarget;
-
-		if (FMath::IsNearlyEqual(Alpha, 1.f, KINDA_SMALL_NUMBER))
+		// A non-positive speed cannot animate, so snap to the destination
+		if (ScrubSpeed <= 0.0)
 		{
-			SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
-			AutoScrubTarget.Reset();
+			SetPlaybackStatus(EMovieScenePlayerStatus::Scrubbing);
+			PlayPosition.SetTimeBase(GetRootTickResolution(), GetRootTickResolution(), EMovieSceneEvaluationType::WithSubFrames);
+			SetLocalTimeDirectly(FFrameTime(AutoScrubTarget.GetValue().DestinationTime.GetFrame()));
+			CancelAutoScrub();
+		}
+		else
+		{
+			// How long to ease in and out, bigger numbers allow for longer easing. Clamped positive.
+			const double AutoScrubExp = FMath::Max<double>(CVarAutoScrubCurveExponent->GetFloat(), KINDA_SMALL_NUMBER);
+
+			const double SecondsPerFrame = GetFocusedTickResolution().AsInterval() / ScrubSpeed;
+			const int32 TotalFrames = FMath::Abs(AutoScrubTarget.GetValue().DestinationTime.GetFrame().Value - AutoScrubTarget.GetValue().SourceTime.GetFrame().Value);
+			// Clamped to avoid a divide by zero when the target is the current frame
+			const double TargetSeconds = FMath::Max((double)TotalFrames * SecondsPerFrame, KINDA_SMALL_NUMBER);
+
+			double ElapsedSeconds = FPlatformTime::Seconds() - AutoScrubTarget.GetValue().StartTime;
+			float Alpha = ElapsedSeconds / TargetSeconds;
+			Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
+			int32 NewFrameNumber = FMath::InterpEaseInOut(AutoScrubTarget.GetValue().SourceTime.GetFrame().Value, AutoScrubTarget.GetValue().DestinationTime.GetFrame().Value, Alpha, AutoScrubExp);
+
+			FAutoScrubTarget CachedTarget = AutoScrubTarget.GetValue();
+
+			SetPlaybackStatus(EMovieScenePlayerStatus::Scrubbing);
+			PlayPosition.SetTimeBase(GetRootTickResolution(), GetRootTickResolution(), EMovieSceneEvaluationType::WithSubFrames);
+			SetLocalTimeDirectly(FFrameNumber(NewFrameNumber));
+
+			AutoScrubTarget = CachedTarget;
+
+			if (FMath::IsNearlyEqual(Alpha, 1.f, KINDA_SMALL_NUMBER))
+			{
+				CancelAutoScrub();
+			}
 		}
 	}
 
@@ -3843,11 +3857,8 @@ void FSequencer::SetGlobalTime(FFrameTime NewTime, bool bEvaluate)
 		}
 	}
 
-	if (AutoScrubTarget.IsSet())
-	{
-		SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
-		AutoScrubTarget.Reset();
-	}
+	// A direct global-time write supersedes an in-flight autoscrub
+	CancelAutoScrub();
 }
 
 void FSequencer::PlayTo(FMovieSceneSequencePlaybackParams PlaybackParams)
@@ -4187,7 +4198,21 @@ TOptional<float> FSequencer::CalculateAutoscrollEncroachment(double NewTime, flo
 
 void FSequencer::AutoScrubToTime(FFrameTime DestinationTime)
 {
+	// The autoscrub animation owns the scrub position now
+	PendingScrubPosition.Reset();
+
 	AutoScrubTarget = FAutoScrubTarget(DestinationTime, GetLocalTime().Time, FPlatformTime::Seconds());
+}
+
+void FSequencer::CancelAutoScrub()
+{
+	if (!AutoScrubTarget.IsSet())
+	{
+		return;
+	}
+
+	SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
+	AutoScrubTarget.Reset();
 }
 
 void FSequencer::SetPerspectiveViewportPossessionEnabled(bool bEnabled)
@@ -6258,6 +6283,9 @@ void FSequencer::OnScrubPositionChanged( FFrameTime NewScrubPosition, bool bScru
 			// When scrubbing, we animate auto-scrolled scrub position in Tick()
 			if (AutoscrubOffset.IsSet())
 			{
+				// Edge auto-scroll owns the scrub position now
+				PendingScrubPosition.Reset();
+				AutoScrubTarget.Reset();
 				return;
 			}
 		}
@@ -6269,16 +6297,32 @@ void FSequencer::OnScrubPositionChanged( FFrameTime NewScrubPosition, bool bScru
 	}
 	else if (bEvaluate)
 	{
-		// Evaluation can be expensive and we may receive multiple OnScrubPositionChanged events in
-		// a frame, so defer the evaluation until the next tick
-		PendingScrubPosition = MakeTuple(NewScrubPosition, TimeOperationDomain);
+		QueuePendingScrubPosition(NewScrubPosition);
 	}
 	else
 	{
+		// The direct set below owns the scrub position and takes over from any autoscrub
+		PendingScrubPosition.Reset();
+		AutoScrubTarget.Reset();
+
 		SetLocalTimeDirectly(NewScrubPosition, bEvaluate);
 	}
 }
 
+void FSequencer::QueuePendingScrubPosition(FFrameTime InScrubPosition)
+{
+	// A user scrub takes the playhead over from an in-flight autoscrub
+	AutoScrubTarget.Reset();
+
+	// Evaluation can be expensive and we may receive multiple scrub updates in a frame, so defer
+	// the evaluation until the next tick
+	PendingScrubPosition = MakeTuple(InScrubPosition, TimeOperationDomain);
+}
+
+void FSequencer::DiscardPendingScrubPosition()
+{
+	PendingScrubPosition.Reset();
+}
 
 void FSequencer::OnBeginScrubbing()
 {

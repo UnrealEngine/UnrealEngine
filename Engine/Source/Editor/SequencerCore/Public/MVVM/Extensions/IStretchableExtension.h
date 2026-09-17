@@ -50,6 +50,7 @@ struct FStretchScreenParameters
 
 	FVector2D LocalMousePos;
 
+	/** Optional, and may be a replayed drag update. Read only positions, the effecting button, and the modifier keys. */
 	const FPointerEvent* MouseEvent = nullptr;
 	const FVirtualTrackArea* VirtualTrackArea = nullptr;
 };
@@ -75,6 +76,7 @@ public:
 	virtual ~IStretchOperation() = default;
 
 	virtual void DoNotSnapTo(TSharedPtr<FViewModel> Model) = 0;
+	/** Register a stretch target. Reachable only during OnInitiateStretch. */
 	virtual bool InitiateStretch(TSharedPtr<FViewModel> Controller, TSharedPtr<IStretchableExtension> Target, int32 Priority, const FStretchParameters& InParams) = 0;
 };
 

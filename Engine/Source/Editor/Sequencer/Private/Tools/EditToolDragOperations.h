@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Input/CursorReply.h"
+#include "Input/Events.h"
 #include "Curves/KeyHandle.h"
+#include "SequencerDragUpdateCoalescer.h"
 #include "SequencerSelectedKey.h"
 #include "ISequencerEditTool.h"
 #include "SequencerHotspots.h"
@@ -75,6 +77,34 @@ protected:
 	/** Get the bounds within which the specified section can be resized based on its surrounding sections */
 	TRange<FFrameNumber> GetSectionBoundaries(const UMovieSceneSection* Section);
 
+	/** Returns true when the update should apply inline now, false after coalescing it for the pre-paint flush.
+	 * A coalesced update reaches OnDrag with every pressed-button query answering false, so OnDrag
+	 * must not branch on pressed buttons. */
+	bool ShouldApplyDragUpdate(const FPointerEvent& InPointerEvent
+		, const FVector2D& InLocalMousePosition, const UE::Sequencer::FVirtualTrackArea& InVirtualTrackArea);
+
+	/** Reset the coalescer for a new drag. */
+	void ResetPendingDragUpdate();
+
+	/** Replay OnDrag at the exact release state. Does nothing when the drag never updated. */
+	void ApplyReleaseDragUpdate(const FPointerEvent& InPointerEvent
+		, const FVector2D& InLocalMousePosition, const UE::Sequencer::FVirtualTrackArea& InVirtualTrackArea);
+
+private:
+
+	/** Snapshot of a coalesced drag update. The stored event keeps only positions, the effecting button, and modifiers. */
+	struct FPendingDragUpdate
+	{
+		FPointerEvent MouseEvent;
+		FVector2D LocalMousePos;
+		UE::Sequencer::FVirtualTrackArea VirtualTrackArea;
+	};
+
+	void ReplayOnDrag(const FPendingDragUpdate& InUpdate);
+
+	/** Coalesces drag updates, keeping the newest for the pre-paint flush. */
+	UE::Sequencer::TDragUpdateCoalescer<FPendingDragUpdate> DragUpdateCoalescer;
+
 protected:
 
 	/** Scoped transaction for this drag operation */
@@ -131,11 +161,11 @@ private:
 
 	struct FPreDragSectionData
 	{
-		/** Pointer to the ISequencerSection in the drag*/
-		ISequencerSection* SequencerSection;
+		/** Pointer to the ISequencerSection in the drag, null when the section has no model */
+		ISequencerSection* SequencerSection = nullptr;
 
 		/** Pointer to the movie section, this section is only valid during a drag operation*/
-		UMovieSceneSection * MovieSection;
+		UMovieSceneSection* MovieSection = nullptr;
 		/** The initial range of the section before it was resized */
 		TRange<FFrameNumber> InitialRange;
 		/** Array of all the channels in the section before it was resized */
@@ -219,7 +249,17 @@ protected:
 	/** Calls Modify on sections that own keys we're moving, as the need to be notified the data is about to change too. */
 	void ModifyNonSelectedSections();
 
+	/** Snap the play time to the dragged keys when they all sit on the same time.
+	 * Fetches the key times unless the caller provides them. */
+	void SnapPlayTimeToDraggedKey(const FPointerEvent& InPointerEvent, const TConstArrayView<FFrameNumber> InKeyTimes = TConstArrayView<FFrameNumber>());
+
 protected:
+	/** True after the drag's first full apply, so a zero-delta skip can never suppress it */
+	bool bAppliedFirstUpdate = false;
+
+	/** True when the left button was held as this drag began. Pinned then, replayed updates carry no pressed-button set. */
+	bool bLeftButtonDrag = false;
+
 	/** Array of models that we're moving. */
 	TSet<TWeakPtr<UE::Sequencer::IDraggableTrackAreaExtension>> DraggedItems;
 

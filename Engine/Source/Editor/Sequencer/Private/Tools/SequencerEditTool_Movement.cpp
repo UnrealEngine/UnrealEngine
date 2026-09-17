@@ -58,13 +58,11 @@ FReply FSequencerEditTool_Movement::OnMouseButtonDown(SWidget& OwnerWidget, cons
 		WeakDragTrackArea = StaticCastSharedRef<STrackAreaView>(OwnerWidget.AsShared());
 
 		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&GetEventTrackArea(OwnerWidget));
-
 		DelayedDrag = FDelayedDrag_Hotspot(VirtualTrackArea.CachedTrackAreaGeometry().AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton(), Hotspot);
 
-		USequencerSettings* Settings = Sequencer.GetSequencerSettings();
-
-		const bool bSnapPlayTimeToPressedKey = 
-			(Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToPressedKey()) || (MouseEvent.IsShiftDown() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton);
+		const USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
+		const bool bSnapPlayTimeToPressedKey = (Settings && Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToPressedKey())
+			|| (MouseEvent.IsShiftDown() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton);
 
 		if (bSnapPlayTimeToPressedKey)
 		{
@@ -104,8 +102,9 @@ FReply FSequencerEditTool_Movement::OnMouseMove(SWidget& OwnerWidget, const FGeo
 
 		if (DelayedDrag->IsDragging())
 		{
-			// If we're already dragging, just update the drag op if it exists
-			if (DragOperation.IsValid())
+			// If we're already dragging, just update the drag op if it exists.
+			// A capture-lost drag must not keep updating while its cleanup is deferred.
+			if (DragOperation.IsValid() && OwnerWidget.HasMouseCapture())
 			{
 				DragPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
@@ -578,8 +577,11 @@ bool FSequencerEditTool_Movement::CanDeactivate() const
 
 FString FSequencerEditTool_Movement::TimeToString(FFrameTime Time, bool IsDelta) const
 {
-	USequencerSettings* Settings = Sequencer.GetSequencerSettings();
-	check(Settings);
+	const USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
+	if (!Settings)
+	{
+		return FString();
+	}
 
 	// We don't use the Sequencer's Numeric Type interface as we want to show a "+" only for delta movement and not the absolute time.
 	EFrameNumberDisplayFormats DisplayFormat = Settings->GetTimeDisplayFormat();
