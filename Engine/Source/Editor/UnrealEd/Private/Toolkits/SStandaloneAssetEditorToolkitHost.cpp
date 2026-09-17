@@ -392,6 +392,8 @@ void SStandaloneAssetEditorToolkitHost::ShutdownToolkitHost()
 		HostTab->RequestCloseTab();
 	}
 
+	NotifyEditorClosing();
+
 	// Let the toolkit manager know that we're going away now
 	FToolkitManager::Get().OnToolkitHostDestroyed(this);
 	HostedToolkits.Reset();
@@ -470,11 +472,20 @@ void SStandaloneAssetEditorToolkitHost::OnTabClosed(TSharedRef<SDockTab> TabClos
 {
 	check(TabClosed == HostTabPtr.Pin());
 
-	EditorClosing.ExecuteIfBound();
+	NotifyEditorClosing();
 
 	MyTabManager->SetMenuMultiBox(nullptr, nullptr);
-	
+
 	SaveTabLocation();
+}
+
+void SStandaloneAssetEditorToolkitHost::NotifyEditorClosing()
+{
+	if (!bHasNotifiedEditorClosing)
+	{
+		bHasNotifiedEditorClosing = true;
+		EditorClosing.ExecuteIfBound();
+	}
 }
 
 void SStandaloneAssetEditorToolkitHost::OnTabRelocated()
