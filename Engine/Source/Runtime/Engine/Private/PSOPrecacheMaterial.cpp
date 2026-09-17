@@ -43,6 +43,7 @@ static FAutoConsoleVariableRef CVarPSOPrecacheKeepInMemoryForActiveMaterials(
 	TEXT("Mutually exlcusive with r.PSOPrecache.KeepInMemoryUntilUsed - if r.PSOPrecache.KeepInMemoryUntilUsed is set then caching will be ignored."),
 	ECVF_ReadOnly);
 
+int32 FPSOCollectorCreateManager::PSOCollectorCount[(int32)EShadingPath::Num] = {0,0};
 FPSOCollectorCreateManager::FPSOCollectorData FPSOCollectorCreateManager::PSOCollectors[(int32)EShadingPath::Num][FPSOCollectorCreateManager::MaxPSOCollectorCount] = {};
 
 int32 FPSOCollectorCreateManager::GetIndex(EShadingPath ShadingPath, const TCHAR* Name)

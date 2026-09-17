@@ -69,7 +69,7 @@ public:
 private:
 
 	// Have to used fixed size array instead of TArray because of order of initialization of static member variables
-	static inline int32 PSOCollectorCount[(uint32)EShadingPath::Num] = {0,0};
+	static ENGINE_API int32 PSOCollectorCount[(uint32)EShadingPath::Num];
 
 	struct FPSOCollectorData
 	{
