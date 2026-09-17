@@ -11,40 +11,44 @@ namespace UE::UAF
 {
 	struct FUAFAnimNodeDesc;
 	struct FUAFModifierAnimNodeDesc;
+	class FUAFNotifyInjectionSiteAnimNode;
 
 	/**
 	 * FUAFModifierAnimNode
 	 *
 	 * Base struct for modifier anim node instance data. Modifiers have a single child that they wrap.
+	 *
+	 * A modifier always holds a child once InitializeModifier has run.
+	 * If none is provided, a FUAFNullPoseNode is used instead.
 	 */
 	struct FUAFModifierAnimNode : public FUAFAnimNode
 	{
 		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("FUAFModifierAnimNode"));
-		
-		// Returns whether or not this modifier has a valid child
-		bool HasChild() const;
 
-		// Returns the modifier child, can be an invalid pointer if no child has been initialized
+		// Returns the modifier child
 		const FUAFAnimNodePtr& GetChild() const;
-		
-		// Public accessor to dynamically assign the child of this modifier after the modifier was constructed
-		// Nodes may want to override this if they need to update internal state when their child changes
-		UE_API virtual void SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child);
-		
+
 	protected:
 		UE_API explicit FUAFModifierAnimNode(FUAFAnimGraphUpdateContext& Context);
 
-		// Initializes the modifier with the specified child
-		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeDesc& ModifierData);
-		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeDesc>& Child);
+		// Initializes the modifier with the specified child.
+		// Child is optional. Pass a child when the caller has already built it, such as when a factory wraps an asset.
+		// The specified child takes priority over the Input in the description. Do not set both values.
+		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeDesc& ModifierData, const FUAFAnimNodePtr& Child = nullptr);
+		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeDesc>& ChildDesc, const FUAFAnimNodePtr& Child = nullptr);
 		UE_API void InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child);
-		
+
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 
-		// Sets the modifier child
-		void SetChild(const FUAFAnimNodePtr& NewChild);
+		// Set the child for this modifier
+		// A null value installs the null pose node, so the modifier keeps a pose for its AnimOps to consume
+		UE_API void SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& NewChild);
 
 	private:
+		// Allow FUAFNotifyInjectionSiteAnimNode to set the child after construction. It adds and removes modifiers in a live chain,
+		// and its notify description is not available during construction. It is the only caller that changes a child slot it does not own.
+		friend class FUAFNotifyInjectionSiteAnimNode;
+
 		// Hide base implementation in favor of a simpler API
 		using FUAFAnimNode::GetChildAt;
 		using FUAFAnimNode::GetFirstChild;
@@ -52,6 +56,9 @@ namespace UE::UAF
 		using FUAFAnimNode::AddChild;
 		using FUAFAnimNode::RemoveChild;
 		using FUAFAnimNode::RemoveChildAt;
+		using FUAFAnimNode::ReplaceChildren;
+		using FUAFAnimNode::ResetChildren;
+		using FUAFAnimNode::ReserveChildren;
 		using FUAFAnimNode::HasChildren;
 		using FUAFAnimNode::GetChildren;
 	};
@@ -59,19 +66,9 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline bool FUAFModifierAnimNode::HasChild() const
-	{
-		return GetFirstChild().IsValid();
-	}
-
 	inline const FUAFAnimNodePtr& FUAFModifierAnimNode::GetChild() const
 	{
 		return GetFirstChild();
-	}
-
-	inline void FUAFModifierAnimNode::SetChild(const FUAFAnimNodePtr& NewChild)
-	{
-		SetChildAt(0, NewChild);
 	}
 }
 

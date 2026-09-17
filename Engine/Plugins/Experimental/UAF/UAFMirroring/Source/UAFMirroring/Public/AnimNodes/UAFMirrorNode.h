@@ -66,7 +66,7 @@ namespace UE::UAF
 	public:
 		typedef FUAFMirrorNodeDesc DescType;
 
-		UE_API explicit FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData);
+		UE_API FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);
 
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		

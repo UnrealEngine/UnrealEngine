@@ -8,7 +8,6 @@
 #include "UAFAssetInstance.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
-#include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "UAF/Attributes/EngineAttributes.h"
 
 namespace UE::UAF
@@ -234,38 +233,29 @@ FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, co
 	InitializeAs<FUAFPoseHistoryNode>(Context);
 	InitializeModifier(Context, InData);
 
-	if (HasChild())
-	{
-		PoseHistory = MakeShared<UE::PoseSearch::FGenerateTrajectoryPoseHistory>();
+	PoseHistory = MakeShared<UE::PoseSearch::FGenerateTrajectoryPoseHistory>();
 
-		PreAnimOp.PoseHistory = PoseHistory;
-		PreAnimOp.SetDebugOwner(this);
+	PreAnimOp.PoseHistory = PoseHistory;
+	PreAnimOp.SetDebugOwner(this);
 
-		PostAnimOp.PoseHistory = PoseHistory;
-		PostAnimOp.CollectedBones = InData.Settings.CollectedBones;
-		PostAnimOp.CollectedCurves = InData.Settings.CollectedCurves;
-		PostAnimOp.bStoreScales = InData.Settings.bStoreScales;
-		PostAnimOp.PoseCount = InData.Settings.PoseCount;
-		PostAnimOp.SamplingInterval = InData.Settings.SamplingInterval;
-		PostAnimOp.SetDebugOwner(this);
+	PostAnimOp.PoseHistory = PoseHistory;
+	PostAnimOp.CollectedBones = InData.Settings.CollectedBones;
+	PostAnimOp.CollectedCurves = InData.Settings.CollectedCurves;
+	PostAnimOp.bStoreScales = InData.Settings.bStoreScales;
+	PostAnimOp.PoseCount = InData.Settings.PoseCount;
+	PostAnimOp.SamplingInterval = InData.Settings.SamplingInterval;
+	PostAnimOp.SetDebugOwner(this);
 
-		// Sort collected curves
-		PostAnimOp.CollectedCurves.Sort(FNameFastLess());
+	// Sort collected curves
+	PostAnimOp.CollectedCurves.Sort(FNameFastLess());
 
-		SetPreAnimOp(&PreAnimOp);
-		SetPostAnimOp(&PostAnimOp);
-	}
+	SetPreAnimOp(&PreAnimOp);
+	SetPostAnimOp(&PostAnimOp);
 }
 
 void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(AnimNode_Update_PoseHistory, FColor::Blue);
-
-	if (!HasChild())
-	{
-		// this should never happen...
-		return;
-	}
 
 	if (Data->Trajectory.IsValid())
 	{

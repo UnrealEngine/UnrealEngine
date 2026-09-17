@@ -15,28 +15,25 @@ namespace UE::UAF
 		InitializeAs<FUAFMakeAndCacheAdditivePoseNode>(Context);
 		InitializeModifier(Context, InDesc);
 
-		if (HasChild())
+		PushCachedPoseAnimOp.SetCachedPoseName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner()));
+		CacheAdditivePoseAnimOp.SetCachedPoseName(InDesc.AdditiveCachedPoseName.GetValue(Context.GetVariablesOwner()));
+
+		MakeDynamicAdditiveAnimOp.SetMeshSpaceAdditive(InDesc.bCreateMeshSpaceAdditive);
+
+		if (InDesc.bKeepPoseOnStack)
 		{
-			PushCachedPoseAnimOp.SetCachedPoseName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner()));
-			CacheAdditivePoseAnimOp.SetCachedPoseName(InDesc.AdditiveCachedPoseName.GetValue(Context.GetVariablesOwner()));
-
-			MakeDynamicAdditiveAnimOp.SetMeshSpaceAdditive(InDesc.bCreateMeshSpaceAdditive);
-
-			if (InDesc.bKeepPoseOnStack)
-			{
-				MakeAndCacheAnimOps.Add(&DuplicateSourceAnimOp);
-			}
-			MakeAndCacheAnimOps.Add(&PushCachedPoseAnimOp);
-			if (InDesc.CachedPoseMakeAdditiveRole == EUAFMakeDynamicAdditivePoseRole::Base)
-			{
-				MakeAndCacheAnimOps.Add(&SwapBaseAndSourceAnimOp);
-			}
-			MakeAndCacheAnimOps.Add(&MakeDynamicAdditiveAnimOp);
-			MakeAndCacheAnimOps.Add(&CacheAdditivePoseAnimOp);
-
-			MakeAndCacheAdditiveAnimOpsView = FUAFAnimOpArrayView::Make(MakeAndCacheAnimOps);
-			SetPostAnimOp(&MakeAndCacheAdditiveAnimOpsView);
+			MakeAndCacheAnimOps.Add(&DuplicateSourceAnimOp);
 		}
+		MakeAndCacheAnimOps.Add(&PushCachedPoseAnimOp);
+		if (InDesc.CachedPoseMakeAdditiveRole == EUAFMakeDynamicAdditivePoseRole::Base)
+		{
+			MakeAndCacheAnimOps.Add(&SwapBaseAndSourceAnimOp);
+		}
+		MakeAndCacheAnimOps.Add(&MakeDynamicAdditiveAnimOp);
+		MakeAndCacheAnimOps.Add(&CacheAdditivePoseAnimOp);
+
+		MakeAndCacheAdditiveAnimOpsView = FUAFAnimOpArrayView::Make(MakeAndCacheAnimOps);
+		SetPostAnimOp(&MakeAndCacheAdditiveAnimOpsView);
 	}
 
 #if UAF_TRACE_ENABLED

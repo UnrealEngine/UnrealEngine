@@ -111,10 +111,8 @@ namespace UE::UAF::CallFunctionNodeTests
 		{
 			FUAFAnimGraphUpdateContext Context(nullptr, &Instance, GCReferences, 0.0f);
 
-			Root = MakeAnimNode<FUAFCallFunctionNode>(Context, Desc);
-
 			FUAFAnimNodePtr Leaf = MakeAnimNode<FTestLeafNode>(Context, Trace);
-			static_cast<FUAFCallFunctionNode*>(Root.GetReference())->SetChild(Context, Leaf);
+			Root = MakeAnimNode<FUAFCallFunctionNode>(Context, Desc, Leaf);
 		}
 
 		void Update()

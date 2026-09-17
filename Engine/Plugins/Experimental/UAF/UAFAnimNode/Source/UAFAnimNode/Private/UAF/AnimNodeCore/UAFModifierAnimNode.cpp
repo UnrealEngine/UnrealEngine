@@ -4,7 +4,7 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
-#include "UAF/AnimOps/UAFNullAnimOp.h"
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
 
 namespace UE::UAF
 {
@@ -12,29 +12,36 @@ namespace UE::UAF
 		: FUAFAnimNode(Context)
 	{
 		// We reserve a child pointer to simplify the API into get/set
+		// InitializeModifier fills the slot, with the null pose node when nothing describes a child
 		AddChild(nullptr);
 		SetIsModifier(true);
 	}
 
-	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeDesc& ModifierData)
+	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeDesc& ModifierData, const FUAFAnimNodePtr& Child)
 	{
-		InitializeModifier(Context, ModifierData.Input);
+		InitializeModifier(Context, ModifierData.Input, Child);
 	}
 
-	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeDesc>& Child)
+	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeDesc>& ChildDesc, const FUAFAnimNodePtr& Child)
 	{
-		if (const FUAFAnimNodeDesc* ChildData = Child.GetPtr())
+		if (Child)
 		{
-			if (FUAFAnimNodePtr ChildInstance = ChildData->CreateInstance(Context))
-			{
-				SetChild(MoveTemp(ChildInstance));
-			}
+			// Only one of the two can describe the child. The child the caller built wins, because it can
+			// already hold state the desc cannot describe.
+			ensureMsgf(!ChildDesc.IsValid(), TEXT("A modifier received a child and a desc Input. The child wins and the desc Input is ignored."));
+
+			SetChild(Context, Child);
+			return;
 		}
 
-		if (!HasChild())
+		if (const FUAFAnimNodeDesc* ChildData = ChildDesc.GetPtr())
 		{
-			SetPostAnimOp(FUAFNullAnimOp::Get());
+			SetChild(Context, ChildData->CreateInstance(Context));
+			return;
 		}
+
+		// We don't have a child, set an empty one
+		SetChild(Context, nullptr);
 	}
 
 	void* FUAFModifierAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
@@ -43,46 +50,32 @@ namespace UE::UAF
 		{
 			return this;
 		}
-		
-		if (HasChild())
-		{
-			VisitorStack.Add(GetChild());
-		}
-		
+
+		VisitorStack.Add(GetChild());
+
 		return nullptr;
 	}
 
 	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child)
 	{
-		if (Child)
-		{
-			SetChild(Child);
-		}
-		else
-		{
-			SetPostAnimOp(FUAFNullAnimOp::Get());
-		}
+		// Always set our child, including when it is null. A null value releases the current child for a new parent.
+		SetChild(Context, Child);
 	}
-	
-	void FUAFModifierAnimNode::SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child)
+
+	void FUAFModifierAnimNode::SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& NewChild)
 	{
 #if DO_CHECK
 		checkf(!HasPreUpdated(), TEXT("SetChild(..) cannot be used after the node's PreUpdate has been called this frame."));
 #endif
-		// Always set the child even if null, this is needed so that we can relinquish ownership of a child to say a new parent
-		SetChild(Child);
 
-		if (Child)
+		if (NewChild)
 		{
-			// If we have a child and no op, operate as passthrough
-			if (GetPostAnimOp() == FUAFNullAnimOp::Get())
-			{
-				SetPostAnimOp(nullptr);
-			}
+			SetChildAt(0, NewChild);
+			return;
 		}
-		else
-		{
-			SetPostAnimOp(FUAFNullAnimOp::Get());
-		}
+
+		// A modifier AnimOp consumes the child pose. With nothing connected, the null pose node produces
+		// the empty pose that AnimOp reads, so no modifier has to test for a missing child.
+		SetChildAt(0, MakeAnimNode<FUAFNullPoseNode>(Context));
 	}
 }

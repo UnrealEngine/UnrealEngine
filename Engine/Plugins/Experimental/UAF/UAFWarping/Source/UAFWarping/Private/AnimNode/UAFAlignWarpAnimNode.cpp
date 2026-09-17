@@ -165,8 +165,6 @@ FUAFAlignWarpAnimNode::FUAFAlignWarpAnimNode(FUAFAnimGraphUpdateContext& Context
 
 	Data = &InData;
 
-	// Op is (1 in, 1 out): consumes the child subtree's pose (notify-spawned nodes receive
-	// theirs when the injection site nests them into its chain).
 	PostAnimOp.SetDebugOwner(this);
 	SetPostAnimOp(&PostAnimOp);
 

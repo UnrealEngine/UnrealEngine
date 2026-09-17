@@ -155,21 +155,17 @@ FUAFAnimNodePtr FUAFChooserPlayerNodeBase::CreateChildInstance(FUAFAnimGraphUpda
 
 		if (Settings.PlaybackRate != 1.0)
 		{
-			FUAFAnimNodePtr ChildInstance = Instance;
 			FUAFScalePlayRateNodeDesc PlayRateDesc;
 			PlayRateDesc.PlayRateMultiplier = Settings.PlaybackRate;
-			Instance = MakeAnimNodeWithDesc<FUAFScalePlayRateNode>(Context, PlayRateDesc);
-			CastChecked<FUAFModifierAnimNode>(Instance)->SetChild(Context, ChildInstance);
+			Instance = MakeAnimNodeWithDesc<FUAFScalePlayRateNode>(Context, PlayRateDesc, Instance);
 		}
 
 		if (Settings.bMirror && MirrorTable)
 		{
-			FUAFAnimNodePtr ChildInstance = Instance;
 			FUAFMirrorNodeDesc MirrorDesc;
 			MirrorDesc.bShouldMirror = Settings.bMirror;
 			MirrorDesc.MirrorDataTable = MirrorTable;
-			Instance = MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, MirrorDesc);
-			CastChecked<FUAFModifierAnimNode>(Instance)->SetChild(Context, ChildInstance);
+			Instance = MakeAnimNodeWithDesc<FUAFMirrorNode>(Context, MirrorDesc, Instance);
 		}
 
 		return Instance;
