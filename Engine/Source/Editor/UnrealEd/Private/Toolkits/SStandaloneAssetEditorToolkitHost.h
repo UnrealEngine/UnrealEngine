@@ -128,6 +128,8 @@ private:
 	void OnTabClosed(TSharedRef<SDockTab> TabClosed);
 	void OnTabRelocated();
 
+	void NotifyEditorClosing();
+
 	/** Saves this tab location into config to reopen properly */
 	void SaveTabLocation() const;
 
@@ -167,6 +169,9 @@ private:
 
 	/** Delegate to be called when this toolkit host is closing */
 	FAssetEditorClosing EditorClosing;
+
+	/** Whether EditorClosing has already been run, so that it is not run a second time */
+	bool bHasNotifiedEditorClosing = false;
 
 	/** The menu extenders to populate the main toolkit host menu with */
 	TArray< TSharedPtr<FExtender> > MenuExtenders;
