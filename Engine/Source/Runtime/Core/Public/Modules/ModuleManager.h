@@ -746,8 +746,8 @@ private:
 	/** Get all loaded modules linked into a particular merged library */
 	TArray<FName> GetLoadedModulesForLibrary(const FString& LibraryFilename) const;
 
-	/** Get all loaded merged libraries that depend on a particular shared merged library */
-	TArray<FName> GetLoadedLibrariesForSharedLibrary(const FString& LibraryFilename) const;
+	/** Get all loaded merged libraries that depend on a particular shared merged library, optionally ignoring libraries already pending unload */
+	TArray<FName> GetLoadedLibrariesForSharedLibrary(const FString& LibraryFilename, bool bIncludePendingUnload = true) const;
 
 	/** Get all shared library dependencies, loaded or not, for a particular merged library */
 	TArray<FName> GetAllSharedLibrariesForLibrary(const FString& LibraryFilename) const;

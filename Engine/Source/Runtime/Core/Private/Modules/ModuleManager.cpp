@@ -691,7 +691,13 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 		return true;
 	};
 
-	if (ModuleCount == 0 && CanUnloadLibrary())
+	const TArray<FName> DependentLibraries = GetLoadedLibrariesForSharedLibrary(LibraryToUnload, false);
+
+	if (ModuleCount == 0 && CanUnloadLibrary() && !DependentLibraries.IsEmpty())
+	{
+		UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: library '%ls' has no loaded modules but is still used by %d loaded libraries", *LibraryToUnload, DependentLibraries.Num());
+	}
+	else if (ModuleCount == 0 && CanUnloadLibrary())
 	{
 		UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: preparing unload for library '%ls'", *LibraryToUnload);
 
@@ -735,9 +741,9 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 		{
 			const FString& LibraryName = LibraryNameAndHandle.Key;
 			const TArray<FName> LoadedModules = GetLoadedModulesForLibrary(LibraryName);
-			const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
+			const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName, false);
 
-			if (LoadedModules.IsEmpty() && LoadedLibraries.IsEmpty())
+			if (LoadedModules.IsEmpty() && LoadedLibraries.IsEmpty() && !DelayUnloadLibraries.Contains(LibraryName))
 			{
 				UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: '%ls' is now unused", *LibraryName);
 
@@ -769,7 +775,7 @@ TArray<FName> FModuleManager::GetLoadedModulesForLibrary(const FString& LibraryF
 	return UsingModules;
 }
 
-TArray<FName> FModuleManager::GetLoadedLibrariesForSharedLibrary(const FString& LibraryFilename) const
+TArray<FName> FModuleManager::GetLoadedLibrariesForSharedLibrary(const FString& LibraryFilename, bool bIncludePendingUnload) const
 {
 	TArray<FName> UsingLibraries;
 
@@ -789,7 +795,7 @@ TArray<FName> FModuleManager::GetLoadedLibrariesForSharedLibrary(const FString& 
 		}
 
 		// Find out if this other active library depends on the library we're looking for.
-		if (!OtherLibraryFilename.IsEmpty())
+		if (!OtherLibraryFilename.IsEmpty() && (bIncludePendingUnload || !DelayUnloadLibraries.Contains(OtherLibraryFilename)))
 		{
 			for (const FString& Dependency : LibraryAndDependenciesPair.Value)
 			{
@@ -837,7 +843,7 @@ void FModuleManager::LogMergedLibraryUsage()
 		const FString& LibraryName = LibraryNameAndHandle.Key;
 		const TArray<FName> LoadedModules = GetLoadedModulesForLibrary(LibraryName);
 		const TArray<FName> SharedLibraries = GetAllSharedLibrariesForLibrary(LibraryName);
-		const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
+		const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName, true);
 
 		UE_LOGF(LogModuleManager, Log, "Merged library usage for '%ls'", *LibraryName);
 
