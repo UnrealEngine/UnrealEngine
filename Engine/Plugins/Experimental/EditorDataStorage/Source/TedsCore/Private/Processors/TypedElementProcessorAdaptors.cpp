@@ -4,6 +4,7 @@
 
 #include "DataStorage/Debug/Log.h"
 #include "DataStorage/Queries/Types.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/EntityView.h"
 #include "Mass/ExecutionContext.h"
@@ -236,6 +237,58 @@ namespace UE::Editor::DataStorage
 			}
 		};
 
+		/**
+		 * Deferred command to reconcile a subject's relations of one type against a target object set.
+		 * Keeps the relations that already match, destroys the stale ones and creates the missing ones.
+		 * Executes after the processor chunk loop, under ICoreProvider's normal write path.
+		 */
+		struct FSetRelationsCommand
+		{
+			RelationTypeHandle Type = InvalidRelationTypeHandle;
+			RowHandle Subject = InvalidRowHandle;
+			FRowHandleArray Objects;
+			ICoreProvider* CoreProvider = nullptr;
+
+			void operator()()
+			{
+				if (!CoreProvider || !CoreProvider->IsRowAssigned(Subject))
+				{
+					return;
+				}
+
+				// Sorted and unique so the membership checks below binary search.
+				Objects.MakeUnique();
+
+				// Relations are destroyed after the walk so the enumeration is never mutated underneath.
+				FRowHandleArray KeptObjects;
+				FRowHandleArray StaleObjects;
+				CoreProvider->ForEachRelationObject(Type, Subject, [this, &KeptObjects, &StaleObjects](RowHandle Object)
+				{
+					if (Objects.Contains(Object))
+					{
+						KeptObjects.Add(Object);
+					}
+					else
+					{
+						StaleObjects.Add(Object);
+					}
+				});
+				for (RowHandle Object : StaleObjects.GetRows())
+				{
+					CoreProvider->DestroyRelation(Type, Subject, Object);
+				}
+
+				Objects.Remove(KeptObjects.GetRows());
+				for (RowHandle Object : Objects.GetRows())
+				{
+					if (Object != Subject && CoreProvider->IsRowAssigned(Object))
+					{
+						CoreProvider->CreateRelation(Type, Subject, Object);
+					}
+				}
+			}
+		};
+
 		struct FMassContextCommon
 		{
 			FMassExecutionContext& Context;
@@ -376,6 +429,26 @@ namespace UE::Editor::DataStorage
 					.CommandData = InCommandData
 				};
 				Environment.PushCommands(MakeConstArrayView(&Command, 1));
+			}
+
+			void SetRelation(ICommonQueryContext& QueryContext, RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) const
+			{
+				FSetRelationObjectCommand Command;
+				Command.Type = Type;
+				Command.Target = Target;
+				Command.NewObject = NewObject;
+				Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				QueryContext.PushCommand(MoveTemp(Command));
+			}
+
+			void SetRelations(ICommonQueryContext& QueryContext, RelationTypeHandle Type, RowHandle Subject, FRowHandleArrayView Objects) const
+			{
+				FSetRelationsCommand Command;
+				Command.Type = Type;
+				Command.Subject = Subject;
+				Command.Objects.Append(Objects);
+				Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				QueryContext.PushCommand(MoveTemp(Command));
 			}
 
 			void* EmplaceObjectInScratch(size_t ObjectSize, size_t Alignment, void(* Construct)(void*, void*), void(* Destroy)(void*), void* SourceCommandContext) const
@@ -1347,15 +1420,8 @@ namespace UE::Editor::DataStorage
 			bool HasColumn(RowHandle Row, const UScriptStruct* ColumnType) const override { return Implementation.HasColumn(Row, ColumnType); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { if (HierarchyAccessInterface) { HierarchyAccessInterface->SetParentRow(*static_cast<IDirectQueryContext*>(this), Target, Parent); } }
-			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override
-			{
-				FSetRelationObjectCommand Command;
-				Command.Type = Type;
-				Command.Target = Target;
-				Command.NewObject = NewObject;
-				Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-				ICommonQueryContext::PushCommand(MoveTemp(Command));
-			}
+			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override { Implementation.SetRelation(*this, Type, Target, NewObject); }
+			virtual void SetRelations(RelationTypeHandle Type, RowHandle Subject, FRowHandleArrayView Objects) override { Implementation.SetRelations(*this, Type, Subject, Objects); }
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override
 			{
 				if (HierarchyAccessInterface)
@@ -1421,15 +1487,8 @@ namespace UE::Editor::DataStorage
 			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Rows, ColumnTypes); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { Implementation.SetParent(*static_cast<ISubqueryContext*>(this), Target, Parent); }
-			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override
-			{
-				FSetRelationObjectCommand Command;
-				Command.Type = Type;
-				Command.Target = Target;
-				Command.NewObject = NewObject;
-				Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-				ICommonQueryContext::PushCommand(MoveTemp(Command));
-			}
+			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override { Implementation.SetRelation(*this, Type, Target, NewObject); }
+			virtual void SetRelations(RelationTypeHandle Type, RowHandle Subject, FRowHandleArrayView Objects) override { Implementation.SetRelations(*this, Type, Subject, Objects); }
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override { Implementation.SetUnresolvedParent(*static_cast<ISubqueryContext*>(this), Target, ParentId, MappingDomain); }
 			virtual RowHandle GetParentRow(RowHandle Target) const override { return Implementation.GetParent(*static_cast<const ISubqueryContext*>(this), Target); }
 			void PushCommand(void (*CommandFunction)(void*), void* CommandData) override { return Implementation.PushCommand(CommandFunction, CommandData); }
@@ -1589,15 +1648,8 @@ namespace UE::Editor::DataStorage
 			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Rows, ColumnTypes); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { Implementation.SetParent(*static_cast<IQueryContext*>(this), Target, Parent); }
-			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override
-			{
-				FSetRelationObjectCommand Command;
-				Command.Type = Type;
-				Command.Target = Target;
-				Command.NewObject = NewObject;
-				Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-				ICommonQueryContext::PushCommand(MoveTemp(Command));
-			}
+			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override { Implementation.SetRelation(*this, Type, Target, NewObject); }
+			virtual void SetRelations(RelationTypeHandle Type, RowHandle Subject, FRowHandleArrayView Objects) override { Implementation.SetRelations(*this, Type, Subject, Objects); }
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override { Implementation.SetUnresolvedParent(*static_cast<IQueryContext*>(this), Target, ParentId, MappingDomain); }
 			virtual RowHandle GetParentRow(RowHandle Target) const override { return Implementation.GetParent(*static_cast<const IQueryContext*>(this), Target); }
 			void PushCommand(void (*CommandFunction)(void*), void* Context) override { return Implementation.PushCommand(CommandFunction, Context); }

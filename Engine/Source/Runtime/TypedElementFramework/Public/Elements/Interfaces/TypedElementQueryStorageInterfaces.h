@@ -8,6 +8,7 @@
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
+#include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Templates/Function.h"
@@ -130,6 +131,16 @@ namespace UE::Editor::DataStorage
 			RelationTypeHandle Type,
 			RowHandle Target,
 			RowHandle NewObject) = 0;
+
+		/**
+		 * Defers a relation reconcile until the end of the current chunk loop.
+		 * Destroys relations of this type where Subject is the subject and the object is not in Objects, then creates the
+		 * missing ones. Relations already matching an entry in Objects are kept, so their relation rows stay valid.
+		 * Pass an empty view to remove every relation of this type where Subject is the subject.
+		 * Safe to call from within a processor callback: the ICoreProvider work runs in a deferred command when the environment
+		 * flushes commands between tick phases, never while the callback executes.
+		 */
+		virtual void SetRelations(RelationTypeHandle Type, RowHandle Subject, FRowHandleArrayView Objects) = 0;
 
 		/** Returns the amount of time now and the last update in seconds. */
 		virtual float GetDeltaTimeSeconds() const = 0;

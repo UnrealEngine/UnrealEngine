@@ -1286,6 +1286,136 @@ namespace UE::Editor::DataStorage::Tests
 			});
 		});
 
+		// ===== SetRelations deferred API =====
+
+		Describe("SetRelations", [this]()
+		{
+			It("Reconcile from processor: keeps matching relations, destroys stale ones and creates missing ones", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_SRS_Reconcile"));
+				RowHandle Subject = CreateTestRow();
+				RowHandle Kept = CreateTestRow();
+				RowHandle Stale = CreateTestRow();
+				RowHandle Added = CreateTestRow();
+
+				const RowHandle KeptEdge = TedsInterface->CreateRelation(Type, Subject, Kept);
+				TedsInterface->CreateRelation(Type, Subject, Stale);
+
+				using namespace Queries;
+				QueryHandle Query = RegisterTestQuery(
+					Select()
+					.Where()
+						.All<FTestColumnB>()
+					.Compile());
+
+				TedsInterface->RunQuery(Query, CreateDirectQueryCallbackBinding(
+					[Type, Subject, Kept, Added](IDirectQueryContext& Context, const RowHandle* RowHandles)
+					{
+						for (uint32 i = 0; i < Context.GetRowCount(); ++i)
+						{
+							if (RowHandles[i] == Subject)
+							{
+								Context.SetRelations(Type, Subject, FRowHandleArrayView({ Kept, Added }, FRowHandleArrayView::EFlags::None));
+							}
+						}
+					}));
+
+				TestEqual("Matching relation keeps its row", TedsInterface->FindRelation(Type, Subject, Kept), KeptEdge);
+				TestFalse("Stale relation destroyed", TedsInterface->HasRelation(Type, Subject, Stale));
+				TestTrue("Missing relation created", TedsInterface->HasRelation(Type, Subject, Added));
+			});
+
+			It("Empty object set removes every relation of the subject", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_SRS_Clear"));
+				RowHandle Subject = CreateTestRow();
+				RowHandle First = CreateTestRow();
+				RowHandle Second = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Subject, First);
+				TedsInterface->CreateRelation(Type, Subject, Second);
+				TestTrue("Subject starts with objects", TedsInterface->HasRelationObject(Type, Subject));
+
+				using namespace Queries;
+				QueryHandle Query = RegisterTestQuery(
+					Select()
+					.Where()
+						.All<FTestColumnB>()
+					.Compile());
+
+				TedsInterface->RunQuery(Query, CreateDirectQueryCallbackBinding(
+					[Type, Subject](IDirectQueryContext& Context, const RowHandle* RowHandles)
+					{
+						for (uint32 i = 0; i < Context.GetRowCount(); ++i)
+						{
+							if (RowHandles[i] == Subject)
+							{
+								Context.SetRelations(Type, Subject, FRowHandleArrayView());
+							}
+						}
+					}));
+
+				TestFalse("Subject has no objects left", TedsInterface->HasRelationObject(Type, Subject));
+			});
+
+			It("Duplicates, the subject itself and reserved rows are skipped", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_SRS_Skip"));
+				RowHandle Subject = CreateTestRow();
+				RowHandle Object = CreateTestRow();
+				RowHandle Reserved = TedsInterface->ReserveRow();
+
+				using namespace Queries;
+				QueryHandle Query = RegisterTestQuery(
+					Select()
+					.Where()
+						.All<FTestColumnB>()
+					.Compile());
+
+				TedsInterface->RunQuery(Query, CreateDirectQueryCallbackBinding(
+					[Type, Subject, Object, Reserved](IDirectQueryContext& Context, const RowHandle* RowHandles)
+					{
+						for (uint32 i = 0; i < Context.GetRowCount(); ++i)
+						{
+							if (RowHandles[i] == Subject)
+							{
+								Context.SetRelations(Type, Subject, FRowHandleArrayView({ Object, Object, Subject, Reserved }, FRowHandleArrayView::EFlags::None));
+							}
+						}
+					}));
+
+				TArray<RowHandle> Objects;
+				TedsInterface->GetRelationObjects(Type, Subject, Objects);
+				TestEqual("Only the assigned object is related, once", Objects.Num(), 1);
+				TestTrue("Assigned object is related", TedsInterface->HasRelation(Type, Subject, Object));
+
+				// Materialize the reserved row so the fixture can clean it up with the other rows.
+				TedsInterface->AddRow(Reserved, TestTable);
+				Rows.Add(Reserved);
+			});
+
+			It("Invalid subject is a no-op: no crash and no relation created", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_SRS_InvalidSubject"));
+				RowHandle Object = CreateTestRow();
+
+				using namespace Queries;
+				QueryHandle Query = RegisterTestQuery(
+					Select()
+					.Where()
+						.All<FTestColumnB>()
+					.Compile());
+
+				TedsInterface->RunQuery(Query, CreateDirectQueryCallbackBinding(
+					[Type, Object](IDirectQueryContext& Context, const RowHandle*)
+					{
+						Context.SetRelations(Type, InvalidRowHandle, FRowHandleArrayView({ Object }, FRowHandleArrayView::EFlags::None));
+					}));
+
+				TestFalse("No relation created for invalid subject", TedsInterface->HasRelationSubject(Type, Object));
+			});
+		});
+
 		// ===== EHierarchyMode =====
 
 		Describe("HierarchyMode", [this]()
