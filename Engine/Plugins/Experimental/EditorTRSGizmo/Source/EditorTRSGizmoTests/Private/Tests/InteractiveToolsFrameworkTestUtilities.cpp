@@ -17,6 +17,7 @@
 #include "SLevelViewport.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/SViewport.h"
 
 namespace UE::Editor::InteractiveToolsFramework::Tests
 {
@@ -338,8 +339,19 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	FLevelEditorProvider::FLevelEditorProvider(const TSharedRef<ILevelEditor>& InLevelEditor)
 	{
 		LevelEditor = InLevelEditor;
-		ViewportWidgetPath = TEXT("<SLevelEditor>//<SAssetEditorViewportsOverlay>//<SViewport>");
-		ViewportLocator = By::Path(ViewportWidgetPath);
+		ViewportWidgetPath = TEXT("Active Level Editor SViewport");
+		ViewportLocator = By::WidgetLambda(
+			[LevelEditor = InLevelEditor](TArray<TSharedRef<SWidget>>& OutWidgets)
+			{
+				if (const TSharedPtr<SLevelViewport> ActiveViewport = LevelEditor->GetActiveViewportInterface())
+				{
+					if (const TSharedPtr<SViewport> ViewportWidget = ActiveViewport->GetViewportWidget().Pin())
+					{
+						OutWidgets.Add(ViewportWidget.ToSharedRef());
+					}
+				}
+			},
+			ViewportWidgetPath);
 
 		constexpr FLazyName LevelEditorTabName = "LevelEditor";
 		const TSharedPtr<SDockTab> LevelEditorTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(LevelEditorTabName));
