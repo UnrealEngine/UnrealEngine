@@ -5,16 +5,81 @@
 #include "Algo/TopologicalSort.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "IModularTestContentPreparer.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "ModularTestLog.h"
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
+#include "MTFPluginMountGameFeatureObserver.h"
 #include "MTFResolverWaterfall.h"
+
+const FName IModularTestContentPreparer::FeatureName(TEXT("ModularTestContentPreparer"));
 
 namespace UE::MTF
 {
+	bool IsTestCompanionPlugin(const IPlugin& Plugin)
+	{
+		if (!Plugin.GetDescriptor().bExplicitlyLoaded)
+		{
+			return false;
+		}
+
+		for (const FPluginReferenceDescriptor& DepRef : Plugin.GetDescriptor().Plugins)
+		{
+			if (DepRef.bEnabled && DepRef.Name == TEXT("ModularTestFramework"))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	bool PrepareTestCompanionContent(const IPlugin& Plugin, FString& OutError)
+	{
+		check(IsInGameThread());
+		OutError.Reset();
+
+		const TArray<IModularTestContentPreparer*> Preparers = IModularFeatures::Get()
+			.GetModularFeatureImplementations<IModularTestContentPreparer>(IModularTestContentPreparer::FeatureName);
+
+		for (int32 Index = 0; Index < Preparers.Num(); ++Index)
+		{
+			if (!Preparers[Index]->PrepareTestCompanion(Plugin, OutError))
+			{
+				if (OutError.IsEmpty())
+				{
+					OutError = FString::Printf(TEXT("content preparation failed for '%s'"), *Plugin.GetName());
+				}
+
+				// Undo whatever earlier preparers already did - the caller never learns which ones ran, so nothing else can.
+				for (int32 UndoIndex = 0; UndoIndex < Index; ++UndoIndex)
+				{
+					Preparers[UndoIndex]->ReleaseTestCompanion(Plugin);
+				}
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	void ReleaseTestCompanionContent(const IPlugin& Plugin)
+	{
+		check(IsInGameThread());
+
+		const TArray<IModularTestContentPreparer*> Preparers = IModularFeatures::Get()
+			.GetModularFeatureImplementations<IModularTestContentPreparer>(IModularTestContentPreparer::FeatureName);
+
+		for (IModularTestContentPreparer* Preparer : Preparers)
+		{
+			Preparer->ReleaseTestCompanion(Plugin);
+		}
+	}
+
 	void ResolvePlugins(const TArray<FModularTestUnresolvedPluginRef>& PluginNames, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled)
 	{
 		const TFunction<bool()> IsCancelledForWait = IsCancelled;
@@ -594,11 +659,16 @@ namespace UE::MTF
 		TFunction<bool()> IsCancelled,
 		const TCHAR* InLogContextPrefix)
 	{
+		check(IsInGameThread());
+
 		if (CompanionNames.IsEmpty())
 		{
 			OnComplete({});
 			return;
 		}
+
+		// Registers the GFP mount observer on first use, not at boot - a process that never touches MTF never pays for it at all.
+		UMTFPluginMountGameFeatureObserver::EnsureRegistered();
 
 		// Run all companions through the resolver waterfall in one batch.
 		// Resolvers own the root's load mechanism; validate its dependencies before discovery.
@@ -666,6 +736,18 @@ namespace UE::MTF
 						if (!bStaleRun)
 						{
 							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), Reason);
+						}
+
+						continue;
+					}
+
+					// Always validated, even for a stale run: skipping this would let a stale run mark a companion ready before its content was ever prepared.
+					if (!PrepareTestCompanionContent(*Plugin, BlockingReason))
+					{
+						UE_LOGF(LogModularTest, Error, "%ls TestCompanion '%ls' content is not ready: %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *BlockingReason);
+						if (!bStaleRun)
+						{
+							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), BlockingReason);
 						}
 
 						continue;
@@ -763,9 +845,12 @@ namespace UE::MTF
 			}
 
 			const TTuple<TSharedRef<IModularTestResolver>, TArray<TSharedRef<IModularTestResolvedPluginHandle>>>& PluginsToUnloadForResolver = State->PluginsToUnloadPerResolver[State->CurrentIndex];
+
 			PluginsToUnloadForResolver.Key->UnloadPlugins(PluginsToUnloadForResolver.Value,
 				[State](TArray<FModularTestUnloadPluginResult> Results) mutable
 				{
+					// A resolver's claimed success is not yet trustworthy here - UnmountTestCompanions's own OnComplete
+					// re-verifies IsMounted() before treating it as real; releasing content is deferred there too.
 					State->AllResults.Append(MoveTemp(Results));
 					State->NumPending -= State->PluginsToUnloadPerResolver[State->CurrentIndex].Value.Num();
 					State->CurrentIndex++;
@@ -832,13 +917,19 @@ namespace UE::MTF
 					}
 
 					const FString& UnloadedPluginName = Result.UnloadedNameOrError.GetValue();
+					TSharedPtr<IPlugin> Plugin = PM.FindPlugin(UnloadedPluginName);
 
-					if (TSharedPtr<IPlugin> Plugin = PM.FindPlugin(UnloadedPluginName);
-						Plugin && Plugin->IsMounted())
+					if (Plugin && Plugin->IsMounted())
 					{
 						UE_LOGF(LogModularTest, Error, "%ls Resolver claimed unload success for '%ls' but plugin is still mounted.", *LogPrefix, *UnloadedPluginName);
 						Result.UnloadedNameOrError = MakeError(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Error.StillMounted", "A resolver claimed it had unloaded this plugin, but it is still mounted."));
 						continue;
+					}
+
+					// Verified above, not just claimed by the resolver, so its content is safe to unroot now.
+					if (Plugin)
+					{
+						ReleaseTestCompanionContent(*Plugin);
 					}
 
 					UE_LOGF(LogModularTest, Display, "%ls Successfully unloaded TestCompanion '%ls'.", *LogPrefix, *UnloadedPluginName);

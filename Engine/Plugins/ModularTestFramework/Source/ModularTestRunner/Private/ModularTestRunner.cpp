@@ -457,20 +457,7 @@ bool FModularTestRunner::DoesEntryAllowSuite(const FModularTestConfigEntry& Entr
 
 bool FModularTestRunner::IsTestCompanionPlugin(const IPlugin& Plugin)
 {
-	if (!Plugin.GetDescriptor().bExplicitlyLoaded)
-	{
-		return false;
-	}
-
-	for (const FPluginReferenceDescriptor& DepRef : Plugin.GetDescriptor().Plugins)
-	{
-		if (DepRef.bEnabled && DepRef.Name == TEXT("ModularTestFramework"))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	return UE::MTF::IsTestCompanionPlugin(Plugin);
 }
 
 void FModularTestRunner::SortByDependencyOrder(TArray<FString>& InOutPluginNames, TMap<FString, TSet<FString>>* OutPluginDeps)

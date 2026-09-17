@@ -20,9 +20,11 @@ public class ModularTestVerse : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AssetRegistry",
 			"ModularTestRunner",
 			"Solaris",
 			"SolarisLoadCompiler",
+			"VerseVMCodeGen",
 			"Projects",
 			"uLangCore",
 		});

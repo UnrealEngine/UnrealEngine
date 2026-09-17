@@ -10,6 +10,7 @@
 #include "HAL/CriticalSection.h"
 #include "IModularTestResolver.h"
 #include "MTFAutomationShim.h"
+#include "MTFPluginMountGameFeatureObserver.h"
 #include "ModularTestLiveEvents.h"
 #include "ModularTestSuite.h"
 #include "ModularTestLog.h"
@@ -72,6 +73,7 @@ void FModularTestFrameworkModule::StartupModule()
 	FCoreDelegates::OnEnginePreExit.AddLambda([]()
 	{
 		FMTFWorkerEndpoint::StopBootstrapListener();
+		UMTFPluginMountGameFeatureObserver::Shutdown();
 	});
 
 	FString IgnoredRunFilter;
@@ -118,6 +120,7 @@ void FModularTestFrameworkModule::ShutdownModule()
 	Pool.Reset();
 #endif
 
+	UMTFPluginMountGameFeatureObserver::Shutdown();
 	FModularTestLiveEvents::Shutdown();
 }
 

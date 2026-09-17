@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestSelfTests.h"
+#include "IModularTestContentPreparer.h"
 #include "IModularTestDiscoveryProvider.h"
 #include "ModularTestResolverHandles.h"
 #include "E2E/MTFAcc_SuiteHooks.h"
@@ -647,6 +648,122 @@ void USelfTest_RequiredPluginGate::RunTest_Implementation(UModularTestSuite* Sui
 
 void USelfTest_DependencyMountPlan_Spec::Define()
 {
+	struct FScopedContentPreparer : IModularTestContentPreparer
+	{
+		FScopedContentPreparer()
+		{
+			IModularFeatures::Get().RegisterModularFeature(FeatureName, this);
+		}
+
+		~FScopedContentPreparer()
+		{
+			IModularFeatures::Get().UnregisterModularFeature(FeatureName, this);
+		}
+
+		bool PrepareTestCompanion(const IPlugin& Plugin, FString& OutError) override
+		{
+			PreparedPlugins.Add(Plugin.GetName());
+			OutError = Error;
+			return bSucceeds;
+		}
+
+		void ReleaseTestCompanion(const IPlugin& Plugin) override
+		{
+			ReleasedPlugins.Add(Plugin.GetName());
+		}
+
+		TArray<FString> PreparedPlugins;
+		TArray<FString> ReleasedPlugins;
+		FString Error;
+		bool bSucceeds = true;
+	};
+
+	Describe(TEXT("Requested companion content preparation"), [this]()
+	{
+		It(TEXT("runs only when requested and supports repeat preparation of that companion"), [this]()
+		{
+			FScopedContentPreparer Preparer;
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+			TEST_ASSERT_TRUE(TEXT("Registering a provider does not prepare anything"), Preparer.PreparedPlugins.IsEmpty());
+
+			FString Error;
+			TEST_ASSERT_TRUE(TEXT("First preparation succeeds"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_ASSERT_TRUE(TEXT("Repeated preparation succeeds"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_REQUIRE_EQUAL_INT(TEXT("Exactly two explicit calls"), Preparer.PreparedPlugins.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Only the requested companion is passed"), Preparer.PreparedPlugins[0], Plugin->GetName());
+			TEST_ASSERT_EQUAL_STRING(TEXT("Repeat names the same companion"), Preparer.PreparedPlugins[1], Plugin->GetName());
+		});
+
+		It(TEXT("propagates a preparation failure and does not invoke later providers"), [this]()
+		{
+			FScopedContentPreparer First;
+			FScopedContentPreparer Second;
+
+			// Modular features have no registration-order guarantee. Test short-circuiting
+			// in the actual dispatch order rather than imposing an unrelated ordering policy.
+			const TArray<IModularTestContentPreparer*> Registered = IModularFeatures::Get()
+				.GetModularFeatureImplementations<IModularTestContentPreparer>(IModularTestContentPreparer::FeatureName);
+			const bool bFirstRunsFirst = Registered.IndexOfByKey(&First) < Registered.IndexOfByKey(&Second);
+			FScopedContentPreparer& Failing = bFirstRunsFirst ? First : Second;
+			FScopedContentPreparer& Later = bFirstRunsFirst ? Second : First;
+			Failing.bSucceeds = false;
+			Failing.Error = TEXT("fixture import is not ready");
+
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+
+			FString Error;
+			TEST_ASSERT_FALSE(TEXT("Failure reaches the caller"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Original reason is preserved"), Error, Failing.Error);
+			TEST_ASSERT_TRUE(TEXT("Later provider is not called"), Later.PreparedPlugins.IsEmpty());
+		});
+
+		It(TEXT("names the companion when a rejecting provider supplies no diagnostic"), [this]()
+		{
+			FScopedContentPreparer Failing;
+			Failing.bSucceeds = false;
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+
+			FString Error;
+			TEST_ASSERT_FALSE(TEXT("Failure reaches the caller"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_ASSERT_TRUE(TEXT("Fallback identifies the companion"), Error.Contains(Plugin->GetName()));
+		});
+
+		It(TEXT("unregisters providers and clears an earlier failure on success"), [this]()
+		{
+			IModularFeatures& Features = IModularFeatures::Get();
+			const int32 OriginalCount = Features.GetModularFeatureImplementationCount(IModularTestContentPreparer::FeatureName);
+			{
+				FScopedContentPreparer Preparer;
+				TEST_ASSERT_EQUAL_INT(TEXT("Scoped provider is registered"), Features.GetModularFeatureImplementationCount(IModularTestContentPreparer::FeatureName), OriginalCount + 1);
+			}
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Scoped provider is removed"), Features.GetModularFeatureImplementationCount(IModularTestContentPreparer::FeatureName), OriginalCount);
+
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+			FString Error(TEXT("earlier failure"));
+			TEST_ASSERT_TRUE(TEXT("Preparation succeeds after unregister"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_ASSERT_TRUE(TEXT("Earlier error is cleared"), Error.IsEmpty());
+		});
+
+		It(TEXT("runs every registered provider's release, independent of preparation"), [this]()
+		{
+			FScopedContentPreparer Preparer;
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+			TEST_ASSERT_TRUE(TEXT("Registering a provider does not release anything"), Preparer.ReleasedPlugins.IsEmpty());
+
+			UE::MTF::ReleaseTestCompanionContent(*Plugin);
+			UE::MTF::ReleaseTestCompanionContent(*Plugin);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Exactly two release calls"), Preparer.ReleasedPlugins.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Only the requested companion is passed"), Preparer.ReleasedPlugins[0], Plugin->GetName());
+			TEST_ASSERT_TRUE(TEXT("Never prepared is not a precondition"), Preparer.PreparedPlugins.IsEmpty());
+		});
+	});
+
 	auto MakeFacts = [](bool bExplicitlyLoaded, TArray<FString> Dependencies)
 	{
 		UE::MTF::FMTFPluginMountFacts Facts;

@@ -33,6 +33,9 @@ public class ModularTestFramework : ModuleRules
 		// IPluginManager: worker bootstrap mounts test-companion plugins.
 		PrivateDependencyModuleNames.Add("Projects");
 
+		// GameFeatures: observes a plugin's PreMounting transition to mount its declared dependencies first.
+		PrivateDependencyModuleNames.Add("GameFeatures");
+
 		// EngineSettings: GameDefaultMap fallback when test author sets GameMode but not Map.
 		PrivateDependencyModuleNames.Add("EngineSettings");
 
