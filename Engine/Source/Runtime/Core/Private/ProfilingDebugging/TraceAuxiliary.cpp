@@ -103,6 +103,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.inl"
 
+#include <atomic>
+
 ////////////////////////////////////////////////////////////////////////////////
 /// Stats and logging
 ////////////////////////////////////////////////////////////////////////////////
@@ -224,7 +226,8 @@ private:
 
 	typedef TMap<uint32, FChannelEntry, TInlineSetAllocator<128>> ChannelSet;
 	ChannelSet CommandlineChannels;
-	bool bWorkerThreadStarted = false;
+	std::atomic<bool> bWorkerThreadStarted = false;
+	std::atomic<bool> bWorkerThreadStartRequested = false;
 	bool bTruncateFile = false;
 	bool bReadOnlyChannelsFrozen = false;
 	bool bHasPanicked = false;
@@ -318,23 +321,38 @@ void FTraceAuxiliaryImpl::ResetCommandlineChannels()
 ////////////////////////////////////////////////////////////////////////////////
 void FTraceAuxiliaryImpl::EnableChannels(const TCHAR* ChannelList, const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
 {
+	bool bAnyChannelEnabled = false;
 	if (ChannelList)
 	{
-		ForEachChannel(ChannelList, true, &FTraceAuxiliaryImpl::EnableChannel<const TCHAR*>, LogCategory, nullptr);
+		ForEachChannel(ChannelList, true, [&](FTraceAuxiliaryImpl* TraceAuxiliary, const TCHAR* ChannelName)
+		{
+			bAnyChannelEnabled |= TraceAuxiliary->EnableChannel(ChannelName, LogCategory);
+		});
+	}
+
+	if (bAnyChannelEnabled && UE::Trace::IsTailing())
+	{
+		StartWorkerThread();
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FTraceAuxiliaryImpl::EnableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutReason)
 {
+	bool bAnyChannelEnabled = false;
 	for (const auto ChannelId : ChannelIds)
 	{
 		FString DenyReason;
-		EnableChannel(ChannelId, LogTrace, &DenyReason);
+		bAnyChannelEnabled |= EnableChannel(ChannelId, LogTrace, &DenyReason);
 		if (OutReason && !DenyReason.IsEmpty())
 		{
 			OutReason->Add(ChannelId, DenyReason);
 		}
+	}
+
+	if (bAnyChannelEnabled && UE::Trace::IsTailing())
+	{
+		StartWorkerThread();
 	}
 }
 
@@ -1102,6 +1120,11 @@ void FTraceAuxiliaryImpl::FrameBasedUpdate()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Trace_Update);
 
+	if (GTraceAuxiliary.bWorkerThreadStartRequested.exchange(false, std::memory_order_relaxed))
+	{
+		GTraceAuxiliary.StartWorkerThread();
+	}
+
 #if TRACE_PRIVATE_ALLOW_TCP_CONTROL || TRACE_PRIVATE_FULL_ENABLED
 	UE::Trace::Update();
 #else
@@ -1383,13 +1406,26 @@ void FTraceAuxiliaryImpl::StartWorkerThread()
 {
 	const bool bIsForkSafe = !FForkProcessHelper::IsForkedChildProcess() || FForkProcessHelper::IsForkedMultithreadInstance();
 	const bool bShouldStart = GWorkerThreadConfig == EWorkerThreadConfig::OnDemand && bIsForkSafe;
-	if (!bWorkerThreadStarted && bShouldStart)
+	if (!bShouldStart || bWorkerThreadStarted.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+
+	// Defer off-thread requests to the frame pump so delegate removal stays on the
+	// game thread, without depending on TaskGraph being initialized.
+	if (!IsInGameThread())
+	{
+		bWorkerThreadStartRequested.store(true, std::memory_order_relaxed);
+		return;
+	}
+
+	// Claim startup before the new worker can invoke the connection callback.
+	if (!bWorkerThreadStarted.exchange(true, std::memory_order_relaxed))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_StartWorkerThread);
 		// Remove end frame delegate as we don't need it anymore
 		FCoreDelegates::OnEndFrame.Remove(EndFrameUpdateHandle);
 		UE::Trace::StartWorkerThread();
-		bWorkerThreadStarted = true;
 	}
 }
 
