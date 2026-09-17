@@ -25,6 +25,17 @@
 static const FLazyName FunctionReferenceNodeDataName = TEXT("FunctionReferenceNodeData");
 static const FLazyName PublicFunctionsPropertyName = TEXT("PublicGraphFunctions");
 
+// A reference living in the transient package (or under /Temp/) belongs to a throw away graph - a node
+// preview builds one just to draw a node - so it can never be resolved again once that graph is gone.
+static bool IsTransientFunctionReference(const TSoftObjectPtr<URigVMFunctionReferenceNode>& InReference)
+{
+	static const FString TransientPackagePrefix = GetTransientPackage()->GetPathName();
+	static const FString TempPrefix = TEXT("/Temp/");
+
+	const FString ReferenceString = InReference.ToString();
+	return ReferenceString.StartsWith(TransientPackagePrefix) || ReferenceString.StartsWith(TempPrefix);
+}
+
 // When the object system has been completely loaded, collect all the references between RigVM graphs 
 static FDelayedAutoRegisterHelper GRigVMBuildDataSingletonHelper(EDelayedRegisterRunPhase::EndOfEngineInit, []() -> void
 {
@@ -424,6 +435,14 @@ void URigVMBuildData::RegisterFunctionReference(const FRigVMGraphFunctionIdentif
 		return;
 	}
 
+	// ClearInvalidReferences() drops these again, but it only runs once a package is saved. A picker that
+	// previews a function never saves anything, so until then the preview would keep that function
+	// reported as used and any "unused functions" filter would stop hiding it.
+	if(!bIsRunningUnitTest && IsTransientFunctionReference(InReference))
+	{
+		return;
+	}
+
 	if(FRigVMFunctionReferenceArray* ReferenceEntry = GraphFunctionReferences.Find(FunctionGuid))
 	{
 		if(ReferenceEntry->FunctionReferences.Contains(InReference))
@@ -536,18 +555,9 @@ void URigVMBuildData::ClearInvalidReferences()
 	{
 		FRigVMFunctionReferenceArray* ReferencesEntry = &FunctionReferenceInfo.Value;
 
-		static FString sTransientPackagePrefix;
-		if(sTransientPackagePrefix.IsEmpty())
+		NumRemoved += ReferencesEntry->FunctionReferences.RemoveAll([](const TSoftObjectPtr<URigVMFunctionReferenceNode>& Referencer)
 		{
-			sTransientPackagePrefix = GetTransientPackage()->GetPathName();
-		}
-		static const FString sTempPrefix = TEXT("/Temp/");
-
-		NumRemoved += ReferencesEntry->FunctionReferences.RemoveAll([](TSoftObjectPtr<URigVMFunctionReferenceNode> Referencer)
-		{
-			// ignore keys / references within the transient package
-			const FString ReferencerString = Referencer.ToString();
-			return ReferencerString.StartsWith(sTransientPackagePrefix) || ReferencerString.StartsWith(sTempPrefix);
+			return IsTransientFunctionReference(Referencer);
 		});
 	}
 
