@@ -368,7 +368,8 @@ bool FMassProcessorDependencySolver::FResourceUsage::CanAccess(const TMassExecut
 	);
 }
 
-bool FMassProcessorDependencySolver::FResourceUsage::HasArchetypeConflict(TMassExecutionAccess<FResourceAccess> ElementAccess, const TArray<FMassArchetypeHandle>& InArchetypes) const
+bool FMassProcessorDependencySolver::FResourceUsage::HasArchetypeConflict(const TMassExecutionAccess<FResourceAccess>& ElementAccess
+	, const TArray<FMassArchetypeHandle>& InArchetypes) const
 {
 	using UE::Mass::Private::DoArchetypeContainersOverlap;
 

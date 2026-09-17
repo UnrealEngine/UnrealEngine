@@ -266,7 +266,7 @@ protected:
 		static bool CanAccess(const TMassExecutionAccess<TBitSet>& StoredElements, const TMassExecutionAccess<TBitSet>& TestedElements);
 
 		/** Determines whether any of the Elements' (i.e. Fragment, Tag,...) users operate on any of the archetypes given via InArchetypes */
-		bool HasArchetypeConflict(TMassExecutionAccess<FResourceAccess> ElementAccess, const TArray<FMassArchetypeHandle>& InArchetypes) const;
+		bool HasArchetypeConflict(const TMassExecutionAccess<FResourceAccess>& ElementAccess, const TArray<FMassArchetypeHandle>& InArchetypes) const;
 	};
 
 	/**
