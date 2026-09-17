@@ -191,7 +191,7 @@ struct MQTTCORE_API FMQTTSubscription
 	/** Gets the validity of the Subscription. */
 	bool IsValid() const;
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubscriptionMessage, const FMQTTClientMessage& /* InMessage */);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnSubscriptionMessage, const FMQTTClientMessage& /* InMessage */);
 	FOnSubscriptionMessage& OnSubscriptionMessage() { return OnSubscriptionMessageDelegate; }
 
 	EMQTTQualityOfService GetGrantedQoS() const { return GrantedQoS; }
