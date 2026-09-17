@@ -4516,6 +4516,14 @@ TSharedFuture<FString> FCsvProfiler::EndCapture(FGraphEventRef EventToSignal)
 
 	if (!IsCapturing())
 	{
+		FCsvCaptureCommand PendingCommand;
+		if (CommandQueue.Peek(PendingCommand) && PendingCommand.CommandType == ECsvCommandType::Start)
+		{
+			CommandQueue.Dequeue(PendingCommand);
+			UE_LOGF(LogCsvProfiler, Display, "EndCapture() called before the requested capture opened. Withdrawing request.");
+			return {};
+		}
+
 		UE_LOGF(LogCsvProfiler, Warning, "EndCapture() called, but no capture was in progress. Ignoring!");
 		return {};
 	}
@@ -5390,6 +5398,14 @@ bool FCsvProfiler::IsWritingFile() const
 	return GCsvProfilerIsWritingFile;
 }
 
+bool FCsvProfiler::IsStartCapturePending() const
+{
+	checkf(IsInGameThread(), TEXT("Cannot peek the capture command queue outside the game thread."));
+
+	FCsvCaptureCommand CurrentCommand;
+	return CommandQueue.Peek(CurrentCommand) && CurrentCommand.CommandType == ECsvCommandType::Start;
+}
+
 bool FCsvProfiler::IsEndCapturePending() const
 {
 	check(IsInGameThread());
@@ -5397,7 +5413,6 @@ bool FCsvProfiler::IsEndCapturePending() const
 	FCsvCaptureCommand CurrentCommand;
 	return CommandQueue.Peek(CurrentCommand) && CurrentCommand.CommandType == ECsvCommandType::Stop;
 }
-
 
 bool FCsvProfiler::IsWaitTrackingEnabledOnCurrentThread()
 {

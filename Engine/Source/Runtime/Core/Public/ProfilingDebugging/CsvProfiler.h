@@ -501,6 +501,7 @@ public:
 
 	/** Singleton interface */
 	CORE_API bool IsWritingFile() const;
+	CORE_API bool IsStartCapturePending() const;
 	CORE_API bool IsEndCapturePending() const;
 
 	CORE_API int32 GetCaptureFrameNumber() const;
