@@ -66,8 +66,10 @@ TAutoConsoleVariable<int32> CVarFilmGrainCacheTextureConstants(
 
 static TAutoConsoleVariable<int32> CVarBackbufferQuantizationDitheringOverride(
 	TEXT("r.BackbufferQuantizationDitheringOverride"), 0,
-	TEXT("Override the bitdepth in bits of each channel of the backbuffer targeted by the quantization dithering. ")
-	TEXT("Disabled by default. Instead is automatically found out by FSceneViewFamily::RenderTarget's pixel format of the backbuffer."),
+	TEXT("Override the bitdepth in bits of each channel of the backbuffer targeted by the quantization dithering.\n")
+	TEXT(" <0: disable quantization dithering\n")
+	TEXT("  0: automatically determine the bitdepth from FSceneViewFamily::RenderTarget's pixel format (default)\n")
+	TEXT(" >0: override the bitdepth"),
 	ECVF_RenderThreadSafe);
 
 const int32 GTonemapComputeTileSizeX = 8;
@@ -912,10 +914,11 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	CommonParameters.FilmWhiteClip = PostProcessSettings.FilmWhiteClip;
 
 	{
-		const bool bSupportsBackbufferQuantizationDithering = EDisplayOutputFormat(CommonParameters.OutputDevice.OutputDevice) != EDisplayOutputFormat::HDR_LinearNoToneCurve && EDisplayOutputFormat(CommonParameters.OutputDevice.OutputDevice) != EDisplayOutputFormat::HDR_LinearWithToneCurve;
+		const bool bSupportsBackbufferQuantizationDithering = EDisplayOutputFormat(CommonParameters.OutputDevice.OutputDevice) != EDisplayOutputFormat::HDR_LinearNoToneCurve
+			&& EDisplayOutputFormat(CommonParameters.OutputDevice.OutputDevice) != EDisplayOutputFormat::HDR_LinearWithToneCurve;
 		const int32 BitdepthOverride = CVarBackbufferQuantizationDitheringOverride.GetValueOnRenderThread();
 
-		if (!bSupportsBackbufferQuantizationDithering)
+		if (!bSupportsBackbufferQuantizationDithering || BitdepthOverride < 0)
 		{
 			CommonParameters.BackbufferQuantizationDithering = 0.0f;
 		}
