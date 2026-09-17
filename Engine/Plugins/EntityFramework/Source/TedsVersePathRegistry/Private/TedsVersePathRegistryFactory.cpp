@@ -91,8 +91,8 @@ void UTedsVersePathRegistryFactory::RegisterHierarchies(ICoreProvider& InDataSto
 	VersePathSubClassRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
 		.Name = VersePathSubClassRelationName,
 		.Traits = FTedsRelationTraits{
-			.Subject = {.bExclusive = true, .DestructionPolicy = EDP::CleanUp},
-			.Object = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.Subject = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.Object = {.bExclusive = true, .DestructionPolicy = EDP::CleanUp},
 			.HierarchyMode = EHierarchyMode::IntervalEncoded,
 			.IntervalGap = 1000,
 		},

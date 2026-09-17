@@ -7,6 +7,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Templates/SubclassOf.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Entity.h"
 #include "EntityTestUtils.h"
@@ -49,15 +50,15 @@ namespace FVersePathClassRowTests
 			return FPaths::ProjectIntermediateDir() / TEXT("SceneGraphTestsAutomation/");
 		}
 
-		/** Creates an empty prefab under a Verse-path-bearing plugin mount and tracks it for cleanup. */
-		UEntityPrefab* CreateTestPrefab(FString Name)
+		/** Creates a prefab under a Verse-path-bearing plugin mount and tracks it for cleanup. */
+		UEntityPrefab* CreateTestPrefabOfType(TSubclassOf<verse::entity> BaseType, FString Name)
 		{
 			FString PackageName;
 			MakeGloballyUniqueTestAssetPathName(TEXT("/SceneGraphTests"), PackageName, Name);
 
 			// Plain AddError instead of the ENTITY_TEST_* macros: those expand to a bare `return;`
 			// on failure, which does not compile in a pointer-returning helper.
-			UEntityPrefab* Prefab = UE::SceneGraphUtil::CreateEmptyPrefab(Name, PackageName);
+			UEntityPrefab* Prefab = UE::SceneGraphUtil::CreatePrefabOfType(BaseType, Name, PackageName);
 			if (!Prefab)
 			{
 				AddError(TEXT("Expecting prefab to be valid."));
@@ -77,6 +78,11 @@ namespace FVersePathClassRowTests
 				return nullptr;
 			}
 			return Prefab;
+		}
+
+		UEntityPrefab* CreateTestPrefab(FString Name)
+		{
+			return CreateTestPrefabOfType(verse::entity::StaticClass(), MoveTemp(Name));
 		}
 
 		FString NormalizedPathFor(const UEntityPrefab& Prefab) const
@@ -245,6 +251,37 @@ namespace FVersePathClassRowTests
 
 			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Prefab));
 			RemoveVersePathClassRow(*Storage, GranteePath);
+		});
+
+		It("CreateRetainsAllSiblingSubclassRelations", [this]()
+		{
+			UEntityPrefab* Parent = CreateTestPrefab(TEXT("SubclassParent"));
+			if (!Parent)
+			{
+				return;
+			}
+
+			TSubclassOf<verse::entity> ParentClass(Parent->GeneratedClass.Get());
+			UEntityPrefab* ChildA = CreateTestPrefabOfType(ParentClass, TEXT("SubclassChildA"));
+			UEntityPrefab* ChildB = CreateTestPrefabOfType(ParentClass, TEXT("SubclassChildB"));
+			if (!ChildA || !ChildB)
+			{
+				return;
+			}
+
+			const RowHandle ParentRow = CreateVersePathClassRow(*Storage, *ParentClass.Get());
+			const RowHandle ChildARow = CreateVersePathClassRow(*Storage, *ChildA->GeneratedClass.Get());
+			const RowHandle ChildBRow = CreateVersePathClassRow(*Storage, *ChildB->GeneratedClass.Get());
+			const RelationTypeHandle SubClassRelation = Storage->FindRelationType(VersePathSubClassRelationName);
+
+			ENTITY_TEST_TRUE(TEXT("Expecting the first child to remain related to the shared parent."),
+				Storage->HasRelation(SubClassRelation, ChildARow, ParentRow));
+			ENTITY_TEST_TRUE(TEXT("Expecting the second child to be related to the shared parent."),
+				Storage->HasRelation(SubClassRelation, ChildBRow, ParentRow));
+
+			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*ChildA));
+			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*ChildB));
+			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*Parent));
 		});
 
 		It("RenameMovesTheRow", [this]()
