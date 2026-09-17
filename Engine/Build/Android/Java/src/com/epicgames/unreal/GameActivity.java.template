@@ -922,65 +922,40 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
         return result;
     }
 
-    public boolean AndroidThunkJava_IsPackageInstalled(String packagename)
+	@SuppressWarnings("deprecation")
+	public boolean AndroidThunkJava_IsPackageInstalled(String packageName)
 	{
-		final Context context = getApplicationContext();
-        final PackageManager pm = context.getPackageManager();
-        try
+		if (packageName == null || packageName.length() == 0)
 		{
-            List<PackageInfo> apps = pm.getInstalledPackages(0);
-            for (PackageInfo packageInfo : apps) {
-				if (packageInfo.packageName.equals(packagename))
-				{
-					return true;
-				}
-            }
 			return false;
-        }
-		catch (Exception ignored)
-		{
-            // could have failed depending on bugs in Android version
-        }
+		}
 
-        // use fallback
-        BufferedReader bufferedReader = null;
-        try
+		final Context context = getApplicationContext();
+		final PackageManager packageManager = context.getPackageManager();
+		try
 		{
-            Process process = Runtime.getRuntime().exec("pm list packages");
-            bufferedReader = new BufferedReader(new InputStreamReader(process.getInputStream()));
-            String line;
-            while ((line = bufferedReader.readLine()) != null) {
-                final String linePackageName = line.substring(line.indexOf(':') + 1);
-				if (linePackageName.equals(packagename))
-				{
-		            try
-					{
-						bufferedReader.close();
-					}
-					catch (Exception e) {
-					}
-					return true;
-				}
-            }
-            bufferedReader.close();
-			bufferedReader = null;
-            process.waitFor();
-        }
-		catch (Exception e)
-		{
-            e.printStackTrace();
-        }
-        if (bufferedReader != null)
-        {
-            try
+			ApplicationInfo applicationInfo;
+
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
 			{
-                bufferedReader.close();
-            }
-            catch (Exception e) {
-            }
-        }
-		return false;
-    }
+				applicationInfo = packageManager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0));
+			}
+			else
+			{
+				applicationInfo = packageManager.getApplicationInfo(packageName, 0);
+			}
+
+			return applicationInfo != null && applicationInfo.enabled;
+		}
+		catch (PackageManager.NameNotFoundException e)
+		{
+			return false;
+		}
+		catch (RuntimeException e)
+		{
+			return false;
+		}
+	}
 
 	public String AndroidThunkJava_GetCommandLine()
 	{
