@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "ICharacterEditToolsEditorModule.h"
 
 // Core
 #include "Containers/Map.h"
@@ -108,6 +109,44 @@ namespace
 		return Options;
 	}
 }
+
+#if WITH_EDITOR
+void UCharacterMaterialEditConfig::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetupEditorData();
+}
+
+void UCharacterMaterialEditConfig::PostLoad()
+{
+	Super::PostLoad();
+	SetupEditorData();
+}
+
+void UCharacterMaterialEditConfig::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+	SetupEditorData();
+}
+
+void UCharacterMaterialEditConfig::PostEditImport()
+{
+	Super::PostEditImport();
+	SetupEditorData();
+}
+
+void UCharacterMaterialEditConfig::SetupEditorData()
+{
+	if (IsTemplate() || HasAnyFlags(RF_NeedLoad) || PropertyHierarchy)
+	{
+		return;
+	}
+	if (ICharacterEditToolsEditorModule* EditorModule = ICharacterEditToolsEditorModule::Get())
+	{
+		EditorModule->InitializeHierarchy(this);
+	}
+}
+#endif
 
 bool UCharacterMaterialEditConfig::IsPropertyBagBacked() const
 {

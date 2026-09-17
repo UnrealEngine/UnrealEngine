@@ -2,6 +2,7 @@
 
 // CoreUObject
 #include "UObject/Class.h"
+#include "ICharacterEditToolsEditorModule.h"
 #include "UObject/UObjectBase.h"
 
 // PropertyEditor
@@ -12,6 +13,8 @@
 
 // CharacterEditToolsEditor
 #include "Style/CharacterEditToolsEditorStyle.h"
+#include "MaterialEdit/CharacterMaterialEditPropertyBagSchema.h"
+#include "MaterialEdit/Customization/CharacterMaterialEditConfigCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditDirectMappingCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditMeshSlotCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditTextureSelectionMappingCustomization.h"
@@ -24,14 +27,26 @@
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditUVMappings.h"
 
-class FCharacterEditToolsEditorModule : public IModuleInterface
+class FCharacterEditToolsEditorModule : public ICharacterEditToolsEditorModule
 {
 public:
+	//~Begin ICharacterEditToolsEditorModule interface
+	virtual void InitializeHierarchy(TNotNull<UCharacterMaterialEditConfig*> Config) const override
+	{
+		GetDefault<UCharacterMaterialEditPropertyBagSchema>()->InitializeHierarchy(Config);
+	}
+	//~End ICharacterEditToolsEditorModule interface
+
 	virtual void StartupModule() override
 	{
+		SetEditorModule(this);
 		FCharacterEditToolsEditorStyle::Register();
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+			UCharacterMaterialEditConfig::StaticClass()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterMaterialEditConfigCustomization::MakeInstance));
+
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 			FCharacterMaterialMeshSlot::StaticStruct()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterMaterialEditMeshSlotCustomization::MakeInstance));
@@ -55,6 +70,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		SetEditorModule(nullptr);
 		FCharacterEditToolsEditorStyle::Unregister();
 
 		// StaticStruct() is unsafe once the UObject system has torn down, which can happen before module
@@ -63,6 +79,7 @@ public:
 		{
 			if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 			{
+				PropertyModule->UnregisterCustomPropertyTypeLayout(UCharacterMaterialEditConfig::StaticClass()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialMeshSlot::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialEditDirectMapping::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialEditUVMapping::StaticStruct()->GetFName());

@@ -40,6 +40,8 @@ public class CharacterEditToolsEditor : ModuleRules
 			"ContentBrowser",
 			"ImageCore",
 			"StructUtilsEditor",
+			"BlueprintGraph",
+			"DataHierarchyEditor",
 		});
 	}
 }

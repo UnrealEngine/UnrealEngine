@@ -77,9 +77,24 @@ class UCharacterMaterialEditConfig : public UObject
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	//~Begin UObject interface
+	virtual void PostInitProperties() override;
+	virtual void PostLoad() override;
+	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	virtual void PostEditImport() override;
+	//~End UObject interface
+#endif
+
 	/** Authored property bag whose generated struct is the mappings' source-side schema. */
-	UPROPERTY(EditAnywhere, Category = "Config", meta = (ChildRowFeatures = "Extended", EnableCategories))
+	UPROPERTY(EditAnywhere, Category = "Config", meta = (ChildRowFeatures = "Extended", EnableCategories, PropertyBagSchemaClass = "/Script/CharacterEditToolsEditor.CharacterMaterialEditPropertyBagSchema"))
 	FInstancedPropertyBag CustomPropertiesStruct;
+
+#if WITH_EDITORONLY_DATA
+	/** Editor-owned hierarchy layout. */
+	UPROPERTY(Instanced)
+	TObjectPtr<UObject> PropertyHierarchy;
+#endif
 
 	/** The mappings, one instanced UCharacterMaterialEditMapping subclass (direct / UV / texture-selection) each. */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Config")
@@ -103,6 +118,11 @@ public:
 
 	/** Leaves eligible to drive a texture selection: those tagged "TextureSelection", else every leaf. */
 	TArray<FName> GetTextureSelectionOptions() const;
+
+private:
+#if WITH_EDITOR
+	void SetupEditorData();
+#endif
 };
 
 /** Named material slots for authoring dropdowns and host-selected assembly material parents. */
