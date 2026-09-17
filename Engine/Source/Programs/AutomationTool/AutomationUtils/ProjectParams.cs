@@ -470,6 +470,7 @@ namespace AutomationTool
 			this.SkipStage = InParams.SkipStage;
 			this.RunChunkAssigner = InParams.RunChunkAssigner;
 			this.StopAfterChunkAssignment = InParams.StopAfterChunkAssignment;
+			this.SkipChunkAssignerLocalization = InParams.SkipChunkAssignerLocalization;
 			this.ChunkAssigner = InParams.ChunkAssigner;
 			this.AdditionalCommandlets = InParams.AdditionalCommandlets;
 			this.PreStaged = InParams.PreStaged;
@@ -699,6 +700,7 @@ namespace AutomationTool
             bool? SkipStage = null,
 			bool? RunChunkAssigner = null,
 			bool? StopAfterChunkAssignment = null,
+			bool? SkipChunkAssignerLocalization = null,
 			string ChunkAssigner = null,
 			List<KeyValuePair<string, string>> AdditionalCommandlets = null,
 			bool? Stage = null,
@@ -1003,6 +1005,7 @@ namespace AutomationTool
 			}
 			this.RunChunkAssigner = GetParamValueIfNotSpecified(Command, RunChunkAssigner, this.RunChunkAssigner, "RunChunkAssigner");
 			this.StopAfterChunkAssignment = GetParamValueIfNotSpecified(Command, StopAfterChunkAssignment, this.StopAfterChunkAssignment, "StopAfterChunkAssignment");
+			this.SkipChunkAssignerLocalization = GetParamValueIfNotSpecified(Command, SkipChunkAssignerLocalization, this.SkipChunkAssignerLocalization, "SkipLocalization");
 			this.ChunkAssigner = ParseParamValueIfNotSpecified(Command, ChunkAssigner, "ChunkAssigner", String.Empty);
 			if (!string.IsNullOrEmpty(this.ChunkAssigner))
 			{
@@ -1749,6 +1752,12 @@ namespace AutomationTool
 		/// </summary>
 		[Help("StopAfterChunkAssignment", "After OplogChunkAssigner runs, stop the build gracefully before the pak step. Requires -RunChunkAssigner. Intended for fast chunk-assignment iteration.")]
 		public bool StopAfterChunkAssignment { private set; get; }
+
+		/// <summary>
+		/// Staging: skip per-chunk localization generation (LocResChunker) during OplogChunkAssigner.
+		/// </summary>
+		[Help("SkipLocalization", "Skip per-chunk localization generation (LocResChunker) when OplogChunkAssigner runs")]
+		public bool SkipChunkAssignerLocalization { private set; get; }
 
 		/// <summary>
 		/// Staging: name of a custom chunk assigner.

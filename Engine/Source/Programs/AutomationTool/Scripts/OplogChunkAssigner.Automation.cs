@@ -102,7 +102,7 @@ namespace AutomationScripts.Oplog
 			string cookPlatform = SC.CookPlatform;
 			string cookDir = SC.PlatformCookDir.FullName;
 			string outputDir = Path.Combine(SC.MetadataDir.FullName, "ChunkManifest");
-			bool skipLocalization = false;
+			bool skipLocalization = Params.SkipChunkAssignerLocalization;
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);

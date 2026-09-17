@@ -74,7 +74,7 @@ static TMap<FString, int32> BuildNamedChunkNameToId(const FString& ConfigSection
 	return Result;
 }
 
-static int32 RunLocResChunker()
+static int32 RunLocResChunker(const FString& ProjectName)
 {
 	const TCHAR* CmdLine = FCommandLine::Get();
 
@@ -123,7 +123,6 @@ static int32 RunLocResChunker()
 
 	const TMap<FString, int32> NamedChunkNameToId = BuildNamedChunkNameToId(NamedPakChunkConfigSection, PlatformName, GameConfig);
 
-	const FString ProjectName = FPaths::GetBaseFilename(FPaths::GetProjectFilePath());
 	return UE::LocalizationChunking::GenerateLocalizationByChunk(CookDir, ProjectName, ChunkPackages, NamedChunkNameToId, GameConfig);
 }
 
@@ -136,22 +135,55 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Point the engine at the -project's directory before PreInit (before ProjectDir() is first cached) so that paths correctly resolved.
 	const FString CmdLine = FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr);
 	FString ProjectPath;
-	if (FParse::Value(*CmdLine, TEXT("project="), ProjectPath) && !ProjectPath.IsEmpty())
-	{
-		const FString ProjectFileDir = FPaths::GetPath(ProjectPath);
-		if (!ProjectFileDir.IsEmpty())
-		{
-			FPlatformMisc::SetOverrideProjectDir(FPaths::CreateStandardFilename(ProjectFileDir) / TEXT(""));
-		}
-	}
-	else
+	if (!FParse::Value(*CmdLine, TEXT("project="), ProjectPath) || ProjectPath.IsEmpty())
 	{
 		UE_LOGF(LogLocResChunker, Error, "No project set; pass -project=<Project.uproject> so its DefaultGame.ini can be read.");
 		return 1;
 	}
 
-	// Mount -project, load its config (UProjectPackagingSettings + named-chunk section), discover plugins (needed by FLocalizationChunkDataGenerator) and initialize ICU
-	if (int32 PreInitResult = GEngineLoop.PreInit(ArgC, ArgV))
+	const FString ProjectFileDir = FPaths::GetPath(ProjectPath);
+	if (!ProjectFileDir.IsEmpty())
+	{
+		FPlatformMisc::SetOverrideProjectDir(FPaths::CreateStandardFilename(ProjectFileDir) / TEXT(""));
+	}
+
+	// Derive the project name from the arg directly rather than FPaths::GetProjectFilePath(): we deliberately do
+	// NOT set the project file path (see below), so GetProjectFilePath() would be empty.
+	const FString ProjectName = FPaths::GetBaseFilename(ProjectPath);
+
+	// Boot the engine WITHOUT handing it the .uproject. Setting the project *file* path (which -project does) makes
+	// PreInit load the project descriptor (LaunchEngineLoop LoadProjectFile), and the PluginManager then hard-requires
+	// every plugin the project enables to exist on disk as a loose .uplugin
+	FString PreInitCmdLine;
+	for (int32 ArgIndex = 1; ArgIndex < ArgC; ++ArgIndex)
+	{
+		const FString Arg = ArgV[ArgIndex];
+		if (Arg.StartsWith(TEXT("-project="), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		if (!PreInitCmdLine.IsEmpty())
+		{
+			PreInitCmdLine += TEXT(" ");
+		}
+		int32 EqualsIndex = INDEX_NONE;
+		if (Arg.Contains(TEXT(" ")) && Arg.FindChar(TEXT('='), EqualsIndex))
+		{
+			// Re-quote the value of key=value args that contain spaces (OS argv splitting already stripped quotes).
+			PreInitCmdLine += FString::Printf(TEXT("%s=\"%s\""), *Arg.Left(EqualsIndex), *Arg.RightChop(EqualsIndex + 1));
+		}
+		else if (Arg.Contains(TEXT(" ")))
+		{
+			PreInitCmdLine += FString::Printf(TEXT("\"%s\""), *Arg);
+		}
+		else
+		{
+			PreInitCmdLine += Arg;
+		}
+	}
+
+	// Load config (UProjectPackagingSettings + named-chunk section), discover plugins (needed by FLocalizationChunkDataGenerator) and initialize ICU
+	if (int32 PreInitResult = GEngineLoop.PreInit(*PreInitCmdLine))
 	{
 		return PreInitResult;
 	}
@@ -162,7 +194,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	ModuleManager.LoadModule(TEXT("Localization"));
 	ModuleManager.LoadModule(TEXT("DeveloperToolSettings"));
 
-	const int32 Result = RunLocResChunker();
+	const int32 Result = RunLocResChunker(ProjectName);
 
 	GLog->Flush();
 	RequestEngineExit(TEXT("LocResChunker Exiting"));
