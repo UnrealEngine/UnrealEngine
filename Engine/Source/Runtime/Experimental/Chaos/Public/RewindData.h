@@ -10,6 +10,7 @@
 #include "Chaos/PBDJointConstraints.h"
 #include "Chaos/AABB.h"
 #include "Chaos/PhysicsProxyHandle.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
 
 #ifndef VALIDATE_REWIND_DATA
 #define VALIDATE_REWIND_DATA 0
@@ -2034,6 +2035,9 @@ public:
 	void SetResimFrame(int32 Frame) { ResimFrame = Frame; }
 	const bool IsResimCooldown() const { return (LatestFrame < ResimCooldownUntilFrame); }
 
+	/** Latest frame we have received a server state target for, in local frame numbers. Zero until any target has been received. */
+	const int32 GetLatestTargetFrame() const { return LatestTargetFrame; }
+
 	/** Called at the end of resim */
 	void EndResim();
 
@@ -2340,6 +2344,15 @@ private:
 	// Used to measure how long a resim takes in realtime and then wait that much before allowing to trigger a new resim
 	uint64 ResimStartCycleCounter = 0;
 	uint64 ResimPerformanceCooldownCycleCounter = 0;
+
+#if CSV_PROFILER_STATS
+	// LatestFrame at the previous resim, for the forward frames between resims stat
+	int32 LastResimFrame = INDEX_NONE;
+
+	// Mutable so counting can stay in AllowRewindToFrame, which knows which guard denied the request
+	mutable int32 ResimRejectedByCooldownSinceLastResim = 0;
+	mutable int32 ResimRejectedByGuardSinceLastResim = 0;
+#endif
 
 	// Used to block rewinding past a physics change we currently don't handle
 	int32 BlockResimFrame = INDEX_NONE;

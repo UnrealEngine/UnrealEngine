@@ -904,12 +904,18 @@ bool FRewindData::AllowRewindToFrame(int32 RewindFrame) const
 	// Don't perform a resimulation if we are currently under cooldown from a previous resimulation
 	if (LatestFrame < ResimCooldownUntilFrame)
 	{
+#if CSV_PROFILER_STATS
+		++ResimRejectedByCooldownSinceLastResim;
+#endif
 		return false;
 	}
 
 	// Stop resim from causing a performance collapse by taking longer to calculate than physics has moved forward in realtime
 	if (bGuardFromPerformanceCollapse && ResimPerformanceCooldownCycleCounter > FPlatformTime::Cycles64())
 	{
+#if CSV_PROFILER_STATS
+		++ResimRejectedByGuardSinceLastResim;
+#endif
 		return false;
 	}
 
@@ -1008,6 +1014,20 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 
 	// Start measuring resim time
 	ResimStartCycleCounter = FPlatformTime::Cycles64();
+
+#if CSV_PROFILER_STATS
+	// Reported as one batch per performed resim rather than a lone 1 on each denied frame
+	CSV_CUSTOM_STAT(NetworkPhysics, ResimulationRejectedByCooldown, ResimRejectedByCooldownSinceLastResim, ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT(NetworkPhysics, ResimulationRejectedByGuard, ResimRejectedByGuardSinceLastResim, ECsvCustomStatOp::Accumulate);
+	ResimRejectedByCooldownSinceLastResim = 0;
+	ResimRejectedByGuardSinceLastResim = 0;
+
+	if (LastResimFrame != INDEX_NONE)
+	{
+		CSV_CUSTOM_STAT(NetworkPhysics, ResimulationInterval, LatestFrame - LastResimFrame, ECsvCustomStatOp::Accumulate);
+	}
+	LastResimFrame = LatestFrame;
+#endif
 
 	QUICK_SCOPE_CYCLE_COUNTER(RewindToFrame);
 

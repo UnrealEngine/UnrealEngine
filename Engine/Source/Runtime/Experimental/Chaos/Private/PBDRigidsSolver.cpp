@@ -2515,8 +2515,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					if (MRewindData->AllowRewindToFrame(ResimStep))
 					{
+						// Paused around the replayed steps below, so this measures rewind and cleanup only
+						CSV_SCOPED_TIMING_STAT(NetworkPhysics, ResimulationOverhead);
+
 						SetIsResimming(true);
 						CurrentFrame = ResimStep;
+
+						CSV_CUSTOM_STAT(NetworkPhysics, ResimulationCount, 1, ECsvCustomStatOp::Accumulate);
+						CSV_CUSTOM_STAT(NetworkPhysics, ResimulationDepth, NumResimSteps, ECsvCustomStatOp::Accumulate);
+
+#if CSV_PROFILER_STATS
+						// Frames simulated past the newest server state, the lowest number of frames we can resimulate, i.e. the floor of ResimulationDepth
+						const int32 LatestTargetFrame = MRewindData->GetLatestTargetFrame();
+						if (LatestTargetFrame > 0)
+						{
+							CSV_CUSTOM_STAT(NetworkPhysics, ResimulationPredictedFrames, MRewindData->GetLatestFrame() - LatestTargetFrame, ECsvCustomStatOp::Accumulate);
+						}
+#endif
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 						const bool bIsCVDTracing = FChaosVisualDebuggerTrace::IsTracing();
@@ -2734,7 +2749,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 									// Run the advance but omit the game thread callbacks as we're executing during the physics tick
 									FSolverTasksPTOnly ImmediateTask(*this, PushData);
 									//ensure(bSolverHasFrozenGameThreadCallbacks == false);	//We don't support this for resim as it's very expensive and difficult to schedule
+#if CSV_PROFILER_STATS
+									// Pause ResimulationOverhead so that AdvanceSolver is only counted by its own ResimulationStep stat
+									FCsvProfiler::EndStat("ResimulationOverhead", CSV_CATEGORY_INDEX(NetworkPhysics));
+#endif
 									ImmediateTask.AdvanceSolver();
+#if CSV_PROFILER_STATS
+									FCsvProfiler::BeginStat("ResimulationOverhead", CSV_CATEGORY_INDEX(NetworkPhysics), "CSV_ResimulationOverhead");
+#endif
 									{
 										QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PostResimStep_Internal);
 										MRewindCallback->PostResimStep_Internal(TargetStep);

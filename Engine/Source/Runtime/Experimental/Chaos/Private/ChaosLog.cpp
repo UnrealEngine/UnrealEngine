@@ -21,3 +21,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 CSV_DEFINE_CATEGORY_MODULE(CHAOS_API, Chaos, true);
 CSV_DEFINE_CATEGORY_MODULE(CHAOS_API, PhysicsVerbose, false);
 CSV_DEFINE_CATEGORY_MODULE(CHAOS_API, PhysicsCounters, false);
+
+// Default on, so playtest captures carry these without being asked for in advance
+CSV_DEFINE_CATEGORY_MODULE(CHAOS_API, NetworkPhysics, true);

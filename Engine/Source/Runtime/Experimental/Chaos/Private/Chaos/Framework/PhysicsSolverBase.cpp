@@ -237,6 +237,21 @@ namespace Chaos
 		SCOPE_CYCLE_COUNTER(STAT_ChaosTick);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
 		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver);
+
+#if CSV_PROFILER_STATS
+		const bool bIsResimStep = Solver.IsResimming();
+		CSV_SCOPED_TIMING_STAT_CONDITIONAL(NetworkPhysics, ResimulationStep, bIsResimStep);
+		CSV_SCOPED_TIMING_STAT_CONDITIONAL(NetworkPhysics, SimulationStep, !bIsResimStep);
+		if (bIsResimStep)
+		{
+			CSV_CUSTOM_STAT(NetworkPhysics, ResimulationSteps, 1, ECsvCustomStatOp::Accumulate);
+		}
+		else
+		{
+			CSV_CUSTOM_STAT(NetworkPhysics, PhysicsStepsPerDispatch, 1, ECsvCustomStatOp::Accumulate);
+		}
+#endif
+
 		PHYSICS_CSV_CUSTOM_EXPENSIVE(PhysicsCounters, NumPendingSolverAdvanceTasks, NumPendingSolverAdvanceTasks, ECsvCustomStatOp::Max);
 		PHYS_SYNC_SCOPE("PhysSync_PT_AsyncTick");
 		PHYS_SYNC_BOOKMARK(TEXT("PhysSync PT AsyncTickBegin F:%" UINT64_FMT), GFrameCounter);
