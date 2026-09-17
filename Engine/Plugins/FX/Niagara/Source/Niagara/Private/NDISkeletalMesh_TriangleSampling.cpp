@@ -524,7 +524,9 @@ FORCEINLINE int32 UNiagaraDataInterfaceSkeletalMesh::RandomTriIndex<TNDISkelMesh
 	const FSkeletalMeshSamplingLODBuiltData& WholeMeshBuiltData = SamplingInfo.GetWholeMeshLODBuiltData(InstData->GetLODIndex());
 	if (WholeMeshBuiltData.AreaWeightedTriangleSampler.GetNumEntries() > 0 )
 	{
-		Tri = WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+		const float R1 = RandHelper.Rand(InstanceIndex);
+		const float R0 = RandHelper.Rand(InstanceIndex);
+		Tri = WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(R0, R1);
 	}
 	return Tri;
 }
@@ -550,7 +552,9 @@ FORCEINLINE int32 UNiagaraDataInterfaceSkeletalMesh::RandomTriIndex<TNDISkelMesh
 	int32 Tri = -1;
 	if (Accessor.SamplingRegionBuiltData->AreaWeightedSampler.GetNumEntries() > 0)
 	{
-		const int32 Idx = Accessor.SamplingRegionBuiltData->AreaWeightedSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+		const float R1 = RandHelper.Rand(InstanceIndex);
+		const float R0 = RandHelper.Rand(InstanceIndex);
+		const int32 Idx = Accessor.SamplingRegionBuiltData->AreaWeightedSampler.GetEntryIndex(R0, R1);
 		Tri = Accessor.SamplingRegionBuiltData->TriangleIndices[Idx] / 3;
 	}
 	return Tri;
@@ -586,13 +590,17 @@ FORCEINLINE int32 UNiagaraDataInterfaceSkeletalMesh::RandomTriIndex<TNDISkelMesh
 	int32 Tri = -1;
 	if ( InstData->SamplingRegionAreaWeightedSampler.GetNumEntries() > 0 )
 	{
-		const int32 RegionIdx = InstData->SamplingRegionAreaWeightedSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+		const float RegionR1 = RandHelper.Rand(InstanceIndex);
+		const float RegionR0 = RandHelper.Rand(InstanceIndex);
+		const int32 RegionIdx = InstData->SamplingRegionAreaWeightedSampler.GetEntryIndex(RegionR0, RegionR1);
 		const FSkeletalMeshSamplingInfo& SamplingInfo = Accessor.Mesh->GetSamplingInfo();
 		const FSkeletalMeshSamplingRegion& Region = SamplingInfo.GetRegion(InstData->SamplingRegionIndices[RegionIdx]);
 		const FSkeletalMeshSamplingRegionBuiltData& RegionBuiltData = SamplingInfo.GetRegionBuiltData(InstData->SamplingRegionIndices[RegionIdx]);
 		if (RegionBuiltData.AreaWeightedSampler.GetNumEntries() > 0)
 		{
-			const int32 Idx = RegionBuiltData.AreaWeightedSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+			const float R1 = RandHelper.Rand(InstanceIndex);
+			const float R0 = RandHelper.Rand(InstanceIndex);
+			const int32 Idx = RegionBuiltData.AreaWeightedSampler.GetEntryIndex(R0, R1);
 			Tri = RegionBuiltData.TriangleIndices[Idx] / 3;
 		}
 	}
@@ -713,7 +721,9 @@ void UNiagaraDataInterfaceSkeletalMesh::RandomTriangle(FVectorVMExternalFunction
 					for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 					{
 						RandHelper.GetAndAdvance();
-						OutTri.SetAndAdvance(WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(RandHelper.Rand(i), RandHelper.Rand(i)));
+						const float R1 = RandHelper.Rand(i);
+						const float R0 = RandHelper.Rand(i);
+						OutTri.SetAndAdvance(WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(R0, R1));
 						OutBary.SetAndAdvance(RandHelper.RandomBarycentricCoord(i));
 					}
 					return;
