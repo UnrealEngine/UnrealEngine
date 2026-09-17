@@ -5983,6 +5983,63 @@ struct FD3D12RayTracingGlobalResourceBinder
 		D3D12RayTracingScene->UpdateResidency(CommandContext, true);
 	}
 
+	void SetTexture(FRHITexture* Texture, uint32 Index)
+	{
+		AddReferencedTexture(Texture);
+	}
+
+	void SetSRV(FRHIShaderResourceView* RHISRV, uint32 Index)
+	{
+		FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveObject<FD3D12ShaderResourceView_RHI>(RHISRV, CommandContext.GetGPUIndex());
+		check(SRV != nullptr);
+
+		AddReferencedShaderResource(SRV->GetShaderResource());
+
+		if (FD3D12RayTracingScene* Scene = SRV->GetRayTracingScene())
+		{
+			AddRayTracingSceneReference(Scene);
+		}
+	}
+
+	void SetUAV(FRHIUnorderedAccessView* RHIUAV, uint32 Index)
+	{
+		FD3D12UnorderedAccessView* UAV = FD3D12CommandContext::RetrieveObject<FD3D12UnorderedAccessView_RHI>(RHIUAV, CommandContext.GetGPUIndex());
+		check(UAV != nullptr);
+
+		AddReferencedShaderResource(UAV->GetShaderResource());
+	}
+
+	void SetSampler(FRHISamplerState* RHISampler, uint32 Index)
+	{
+	}
+
+	void SetResourceCollection(FRHIResourceCollection* ResourceCollection, uint32 Index)
+	{
+		FD3D12ResourceCollection* D3D12ResourceCollection = FD3D12CommandContext::RetrieveObject<FD3D12ResourceCollection>(ResourceCollection, CommandContext.GetGPUIndex());
+		FD3D12ShaderResourceView* SRV = D3D12ResourceCollection ? D3D12ResourceCollection->GetShaderResourceView() : nullptr;
+		check(SRV != nullptr);
+
+		AddReferencedShaderResource(SRV->GetShaderResource());
+
+		for (FD3D12ShaderResourceView* MemberSRV : D3D12ResourceCollection->AllSrvs)
+		{
+			AddReferencedShaderResource(MemberSRV->GetShaderResource());
+
+			if (FD3D12RayTracingScene* Scene = MemberSRV->GetRayTracingScene())
+			{
+				AddRayTracingSceneReference(Scene);
+			}
+		}
+
+		for (FD3D12RHITextureReference* TextureReference : D3D12ResourceCollection->AllTextureReferences)
+		{
+			if (TextureReference)
+			{
+				AddReferencedTexture(TextureReference);
+			}
+		}
+	}
+
 	FD3D12Device* GetDevice()
 	{
 		return CommandContext.GetParentDevice();
@@ -6603,6 +6660,45 @@ static bool SetRayTracingShaderResources(
 		Binder);
 }
 
+static void BindStaticUniformBuffersForRayTracing(
+	FD3D12CommandContext& CommandContext,
+	const FD3D12RootSignature* GlobalRTRootSignature,
+	const FRHIShaderBindingLayout& ShaderBindingLayout,
+	const TArray<FRHIUniformBuffer*>& StaticUniformBuffers,
+	FD3D12RayTracingGlobalResourceBinder& ResourceBinder)
+{
+	const int8 StaticShaderBindingSlot = GlobalRTRootSignature->GetStaticShaderBindingSlot();
+	if (StaticShaderBindingSlot < 0)
+	{
+		return;
+	}
+
+	FD3D12Device* Device = CommandContext.GetParentDevice();
+
+	for (uint32 Index = 0; Index < ShaderBindingLayout.GetNumUniformBufferEntries(); ++Index)
+	{
+		const FRHIUniformBufferShaderBindingLayout& LayoutEntry = ShaderBindingLayout.GetUniformBufferEntry(Index);
+		const uint32 RootParameterSlotIndex = uint32(StaticShaderBindingSlot) + LayoutEntry.CBVResourceIndex;
+
+		FRHIUniformBuffer* UniformBuffer = StaticUniformBuffers[Index];
+		checkf(UniformBuffer, TEXT("Static uniform buffer at index %d is referenced in the shader binding layout but not provided in the last RHISetStaticUniformBuffers() command"), Index);
+
+		FD3D12UniformBuffer* D3D12UniformBuffer = FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(UniformBuffer, Device->GetGPUIndex());
+		if (D3D12UniformBuffer->ResourceLocation.GetGPUVirtualAddress())
+		{
+			const FD3D12ResourceLocation& ResourceLocation = D3D12UniformBuffer->ResourceLocation;
+			CommandContext.GraphicsCommandList()->SetComputeRootConstantBufferView(RootParameterSlotIndex, ResourceLocation.GetGPUVirtualAddress());
+			CommandContext.UpdateResidency(ResourceLocation.GetResource());
+		}
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		// Nested textures/SRVs/UAVs live in the uniform buffer resource table and are already referenced
+		// as bindless handles inside the CBV. Only residency needs to be updated for the dispatch.
+		UE::RHI::Private::SetAllUniformBufferResourcesForBindless(ResourceBinder, UniformBuffer);
+#endif
+	}
+}
+
 static void DispatchRays(FD3D12CommandContext& CommandContext,
 	const FRayTracingShaderBindings& GlobalBindings,
 	const FD3D12RayTracingPipelineState* Pipeline,
@@ -6725,6 +6821,8 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		FD3D12RayTracingGlobalResourceBinder ResourceBinder(CommandContext, *DescriptorCache);
 		bResourcesBound = SetRayTracingShaderResources(RayGenShader, GlobalRTRootSignature, GlobalBindings, ResourceBinder);
 
+		BindStaticUniformBuffersForRayTracing(CommandContext, GlobalRTRootSignature, ShaderBindingLayout, StaticUniformBuffers, ResourceBinder);
+
 		OptShaderTable->UpdateResidency(CommandContext);
 	}
 	else
@@ -6738,6 +6836,8 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		FD3D12RayTracingGlobalResourceBinder ResourceBinder(CommandContext, TransientDescriptorCache);
 		bResourcesBound = SetRayTracingShaderResources(RayGenShader, GlobalRTRootSignature, GlobalBindings, ResourceBinder);
 
+		BindStaticUniformBuffersForRayTracing(CommandContext, GlobalRTRootSignature, ShaderBindingLayout, StaticUniformBuffers, ResourceBinder);
+
 		if (OptShaderTable)
 		{
 			OptShaderTable->UpdateResidency(CommandContext);
@@ -6746,28 +6846,6 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 
 	// Bind diagnostic buffer to allow asserts in ray generation shaders
 	CommandContext.BindDiagnosticBuffer(GlobalRTRootSignature, ED3D12PipelineType::Compute);
-
-	int8 StaticShaderBindingSlot = GlobalRTRootSignature->GetStaticShaderBindingSlot();
-	if (StaticShaderBindingSlot >= 0)
-	{
-		for (uint32 Index = 0; Index < ShaderBindingLayout.GetNumUniformBufferEntries(); ++Index)
-		{
-			const FRHIUniformBufferShaderBindingLayout& LayoutEntry = ShaderBindingLayout.GetUniformBufferEntry(Index);
-			const uint32 RootParameterSlotIndex = uint32(StaticShaderBindingSlot) + LayoutEntry.CBVResourceIndex;
-
-			FRHIUniformBuffer* UniformBuffer = StaticUniformBuffers[Index];
-			checkf(UniformBuffer, TEXT("Static uniform buffer at index %d is referenced in the shader binding layout but not provided in the last RHISetStaticUniformBuffers() command"), Index);
-
-			FD3D12UniformBuffer* D3D12UniformBuffer = FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(UniformBuffer, Device->GetGPUIndex());
-			if (D3D12UniformBuffer->ResourceLocation.GetGPUVirtualAddress())
-			{
-				const FD3D12ResourceLocation& ResourceLocation = D3D12UniformBuffer->ResourceLocation;
-				CommandContext.GraphicsCommandList()->SetComputeRootConstantBufferView(RootParameterSlotIndex, ResourceLocation.GetGPUVirtualAddress());
-				
-				CommandContext.UpdateResidency(ResourceLocation.GetResource());
-			}
-		}
-	}
 
 	if (bResourcesBound)
 	{
