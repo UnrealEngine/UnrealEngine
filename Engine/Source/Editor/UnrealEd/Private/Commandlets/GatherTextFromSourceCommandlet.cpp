@@ -7,6 +7,7 @@
 #include "Async/ParallelFor.h"
 #include "GatherTextPathMatcher.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMath.h"
 #include "Internationalization/InternationalizationMetadata.h"
 #include "Internationalization/TextChar.h"
@@ -153,6 +154,8 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		GatheredSourceBasePath = UGatherTextCommandletBase::GetProjectBasePath();
 	}
 
+	const bool bUseOrderedPathMatcher = ShouldUseOrderedPathMatcher();
+
 	// SearchDirectoryPaths
 	TArray<FString> SearchDirectoryPaths;
 	GetPathArrayFromConfig(*SectionName, TEXT("SearchDirectoryPaths"), SearchDirectoryPaths, GatherTextConfigPath);
@@ -171,7 +174,8 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		}
 	}
 
-	if (SearchDirectoryPaths.Num() == 0)
+	// Ordered filters replace this key outright, so a migrated section carries no search directories at all.
+	if (!bUseOrderedPathMatcher && SearchDirectoryPaths.Num() == 0)
 	{
 		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "No search directory paths in section {section}.",
 			("section", *SectionName),
@@ -195,6 +199,37 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 				("section", *SectionName),
 				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
 			);
+		}
+	}
+
+	// PathFilters
+	TArray<FOrderedPathMatcher::FPathFilter> AuthoredPathFilters;
+	{
+		const bool bArePathFiltersValid = GetPathFiltersFromConfig(*SectionName, TEXT("PathFilters"), AuthoredPathFilters, GatherTextConfigPath);
+
+		if (bUseOrderedPathMatcher)
+		{
+			if (!bArePathFiltersValid || AuthoredPathFilters.IsEmpty())
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "Section {section} has no valid PathFilters entries, which the ordered path matcher requires.",
+					("section", *SectionName),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return -1;
+			}
+
+			const bool bHasInclude = AuthoredPathFilters.ContainsByPredicate([](const FOrderedPathMatcher::FPathFilter& PathFilter)
+			{
+				return PathFilter.FilterType == FOrderedPathMatcher::EPathFilterType::Include;
+			});
+			if (!bHasInclude)
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "Section {section} has only exclusions in PathFilters, so no directory would ever be searched.",
+					("section", *SectionName),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return -1;
+			}
 		}
 	}
 
@@ -233,21 +268,107 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 	}
 
 	TArray<FString> IncludePathFilters;
+	TArray<FOrderedPathMatcher::FPathFilter> CombinedPathFilters;
+
+	if (bUseOrderedPathMatcher)
+	{
+		CombinedPathFilters = AuthoredPathFilters;
+	}
+	else
+	{
+		IncludePathFilters = SearchDirectoryPaths;
+		NormalizeIncludePathFilters(IncludePathFilters);
+	}
+
+	if (bUseOrderedPathMatcher)
+	{
+		FGatherTextContext Context;
+		Context.CommandletClass = GetClass()->GetClassPathName();
+		Context.PreferredPathType = FGatherTextContext::EPreferredPathType::Root;
+		AppendAdditionalGatherPathFilters(Context, CombinedPathFilters);
+
+		for (FOrderedPathMatcher::FPathFilter& PathFilter : CombinedPathFilters)
+		{
+			if (PathFilter.FilterType == FOrderedPathMatcher::EPathFilterType::Include)
+			{
+				NormalizeIncludePathFilter(PathFilter.Pattern);
+			}
+		}
+	}
+	else
+	{
+		TArray<FString> InjectedIncludePaths;
+		TArray<FString> InjectedExcludePaths;
+
+		FGatherTextContext Context;
+		Context.CommandletClass = GetClass()->GetClassPathName();
+		Context.PreferredPathType = FGatherTextContext::EPreferredPathType::Root;
+
+		FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, InjectedIncludePaths, InjectedExcludePaths);
+
+		IncludePathFilters.Append(MoveTemp(InjectedIncludePaths));
+		ExcludePathFilters.Append(MoveTemp(InjectedExcludePaths));
+
+		NormalizeIncludePathFilters(IncludePathFilters);
+	}
+
+	TArray<FString> ScanRootFilters;
+	if (bUseOrderedPathMatcher)
+	{
+		for (const FOrderedPathMatcher::FPathFilter& PathFilter : CombinedPathFilters)
+		{
+			if (PathFilter.FilterType == FOrderedPathMatcher::EPathFilterType::Include)
+			{
+				ScanRootFilters.Add(PathFilter.Pattern);
+			}
+		}
+	}
+	else
+	{
+		ScanRootFilters = IncludePathFilters;
+	}
+
+	UE_LOGFMT(LogGatherTextFromSourceCommandlet, Display, "Section {section} is filtering source paths with the {matcher} matcher over {count} filters.",
+		("section", *SectionName),
+		("matcher", bUseOrderedPathMatcher ? TEXT("ordered") : TEXT("fuzzy")),
+		("count", bUseOrderedPathMatcher ? CombinedPathFilters.Num() : IncludePathFilters.Num() + ExcludePathFilters.Num()),
+		("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+	);
+
+	const FFuzzyPathMatcher FuzzyPathMatcher(IncludePathFilters, ExcludePathFilters);
+	const FOrderedPathMatcher OrderedPathMatcher(CombinedPathFilters);
+
 	TArray<FString> FilesToProcess;
-	GetFilesToProcess(SearchDirectoryPaths, UniqueSourceFileSearchFilters, IncludePathFilters, ExcludePathFilters, FilesToProcess, true);
+	GetFilesToProcess(DeriveScanRootsFromIncludeFilters(ScanRootFilters), UniqueSourceFileSearchFilters, [&](const FString& FilePath)
+	{
+		return bUseOrderedPathMatcher
+			? OrderedPathMatcher.TestPath(FilePath) == FOrderedPathMatcher::EPathMatch::Included
+			: FuzzyPathMatcher.TestPath(FilePath) == FFuzzyPathMatcher::EPathMatch::Included;
+	}, FilesToProcess);
 	CountFileTypes(FilesToProcess, EGatherSourcePasses::Mainpass);
-	
+
 	// Return if no source files were found
 	if( FilesToProcess.Num() == 0 )
 	{
 		FString SpecifiedDirectoriesString;
-		for (const FString& IncludePath : IncludePathFilters)
+		if (bUseOrderedPathMatcher)
 		{
-			SpecifiedDirectoriesString.Append(FString(SpecifiedDirectoriesString.IsEmpty() ? TEXT("") : TEXT("\n")) + FString::Printf(TEXT("+ %s"), *IncludePath));
+			for (const FOrderedPathMatcher::FPathFilter& PathFilter : AuthoredPathFilters)
+			{
+				const bool bIsInclude = PathFilter.FilterType == FOrderedPathMatcher::EPathFilterType::Include;
+				SpecifiedDirectoriesString.Append(FString(SpecifiedDirectoriesString.IsEmpty() ? TEXT("") : TEXT("\n")) + FString::Printf(TEXT("%s %s"), bIsInclude ? TEXT("+") : TEXT("-"), *PathFilter.Pattern));
+			}
 		}
-		for (const FString& ExcludePath : ExcludePathFilters)
+		else
 		{
-			SpecifiedDirectoriesString.Append(FString(SpecifiedDirectoriesString.IsEmpty() ? TEXT("") : TEXT("\n")) + FString::Printf(TEXT("- %s"), *ExcludePath));
+			for (const FString& IncludePath : IncludePathFilters)
+			{
+				SpecifiedDirectoriesString.Append(FString(SpecifiedDirectoriesString.IsEmpty() ? TEXT("") : TEXT("\n")) + FString::Printf(TEXT("+ %s"), *IncludePath));
+			}
+			for (const FString& ExcludePath : ExcludePathFilters)
+			{
+				SpecifiedDirectoriesString.Append(FString(SpecifiedDirectoriesString.IsEmpty() ? TEXT("") : TEXT("\n")) + FString::Printf(TEXT("- %s"), *ExcludePath));
+			}
 		}
 
 		FString SourceFileSearchFiltersString;
@@ -309,12 +430,28 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		double StartTime = FPlatformTime::Seconds();
 
 		TArray<FString> SearchDirectoryPathsPrepass;
-		TArray<FString> IncludePathFiltersPrepass;
 		TArray<FString> ExcludePathFiltersPrepass;
+		bool bPrepassPathsNeedNormalization = true;
 #if UE_IS_COOKED_EDITOR
 		// A cooked editor doesn't have the entire source available to parse, but still pre-pass any paths were were asked to search to collect any local macros
 		// TODO: If this becomes an issue then the cooker will have to export a serialized version of PrepassResults for us to load here
-		SearchDirectoryPathsPrepass = SearchDirectoryPaths;
+		if (bUseOrderedPathMatcher)
+		{
+			// Authored includes only: the injected ones never reached this pass, and an authored exclusion here would starve the main pass of macros.
+			for (const FOrderedPathMatcher::FPathFilter& PathFilter : AuthoredPathFilters)
+			{
+				if (PathFilter.FilterType == FOrderedPathMatcher::EPathFilterType::Include)
+				{
+					SearchDirectoryPathsPrepass.Add(PathFilter.Pattern);
+				}
+			}
+			// Already wildcard patterns; normalizing would wrongly force a trailing catch-all.
+			bPrepassPathsNeedNormalization = false;
+		}
+		else
+		{
+			SearchDirectoryPathsPrepass = SearchDirectoryPaths;
+		}
 #else	// UE_IS_COOKED_EDITOR
 		// We parse all files, since we do not have an include graph to know which are needed for main pass
 		SearchDirectoryPathsPrepass.Add(TEXT("%LOCENGINEROOT%Source"));
@@ -341,9 +478,34 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		SlowTask.ForceRefresh();
 #endif	// UE_IS_COOKED_EDITOR
 
+		TArray<FString> IncludePathFiltersPrepass = SearchDirectoryPathsPrepass;
+		if (bPrepassPathsNeedNormalization)
+		{
+			NormalizeIncludePathFilters(IncludePathFiltersPrepass);
+		}
+
+		TArray<FOrderedPathMatcher::FPathFilter> PathFiltersPrepass;
+		PathFiltersPrepass.Reserve(IncludePathFiltersPrepass.Num() + ExcludePathFiltersPrepass.Num());
+		for (const FString& IncludePathFilter : IncludePathFiltersPrepass)
+		{
+			PathFiltersPrepass.Emplace(IncludePathFilter, FOrderedPathMatcher::EPathFilterType::Include);
+		}
+		for (const FString& ExcludePathFilter : ExcludePathFiltersPrepass)
+		{
+			PathFiltersPrepass.Emplace(ExcludePathFilter, FOrderedPathMatcher::EPathFilterType::Exclude);
+		}
+
+		const FFuzzyPathMatcher FuzzyPathMatcherPrepass(IncludePathFiltersPrepass, ExcludePathFiltersPrepass);
+		const FOrderedPathMatcher OrderedPathMatcherPrepass(PathFiltersPrepass);
+
 		TArray<FString> FilesToProcessPrepass;
 		TArray<FString> FileNameFiltersPrepass = { TEXT("*.cpp"), TEXT("*.h"), TEXT(".inl") };
-		GetFilesToProcess(SearchDirectoryPathsPrepass, FileNameFiltersPrepass, IncludePathFiltersPrepass, ExcludePathFiltersPrepass, FilesToProcessPrepass, false);
+		GetFilesToProcess(DeriveScanRootsFromIncludeFilters(IncludePathFiltersPrepass), FileNameFiltersPrepass, [&](const FString& FilePath)
+		{
+			return bUseOrderedPathMatcher
+				? OrderedPathMatcherPrepass.TestPath(FilePath) == FOrderedPathMatcher::EPathMatch::Included
+				: FuzzyPathMatcherPrepass.TestPath(FilePath) == FFuzzyPathMatcher::EPathMatch::Included;
+		}, FilesToProcessPrepass);
 
 		SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("GatherTextCommandlet", "GatherFromSourcePrepassParse", "Parsing Nested Macros..."));
 		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
@@ -392,26 +554,8 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 	return 0;
 }
 
-void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& SearchDirectoryPaths, const TArray<FString>& FileNameFilters, TArray<FString>& IncludePathFilters, TArray<FString>& ExcludePathFilters, TArray<FString>& FilesToProcess, bool bAdditionalGatherPaths) const
+void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& ScanRoots, const TArray<FString>& FileNameFilters, TFunctionRef<bool(const FString&)> ShouldGatherFile, TArray<FString>& FilesToProcess) const
 {
-	// Build the final set of include/exclude paths to scan.
-	Algo::Transform(SearchDirectoryPaths, IncludePathFilters, [](const FString& SearchDirectoryPath)
-	{
-		const TCHAR LastChar = SearchDirectoryPath.Len() > 0 ? SearchDirectoryPath[SearchDirectoryPath.Len() - 1] : 0;
-		return (LastChar == TEXT('*') || LastChar == TEXT('?'))
-			? SearchDirectoryPath								// Already a wildcard
-			: FPaths::Combine(SearchDirectoryPath, TEXT("*"));	// Add a catch-all wildcard
-	});
-
-	if (bAdditionalGatherPaths)
-	{
-		FGatherTextContext Context;
-		Context.CommandletClass = GetClass()->GetClassPathName();
-		Context.PreferredPathType = FGatherTextContext::EPreferredPathType::Root;
-
-		FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
-	}
-
 	// Search in the root folder for each of the wildcard filters specified and build a list of files
 	{
 		class FFileMatch : public IPlatformFile::FDirectoryVisitor
@@ -419,16 +563,16 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 		public:
 			const UGatherTextFromSourceCommandlet* This;
 			const TArray<FString>& WildCards;
-			const FFuzzyPathMatcher& FuzzyPathMatcher;
+			TFunctionRef<bool(const FString&)> ShouldGatherFile;
 
 			UE::FMutex RootSourceFilesLock;
 			TArray<FString> RootSourceFiles;
 
-			FFileMatch(const UGatherTextFromSourceCommandlet* InThis, const TArray<FString>& InWildCards, const FFuzzyPathMatcher& InFuzzyPathMatcher)
+			FFileMatch(const UGatherTextFromSourceCommandlet* InThis, const TArray<FString>& InWildCards, TFunctionRef<bool(const FString&)> InShouldGatherFile)
 				: IPlatformFile::FDirectoryVisitor(EDirectoryVisitorFlags::ThreadSafe)
 				, This(InThis)
 				, WildCards(InWildCards)
-				, FuzzyPathMatcher(InFuzzyPathMatcher)
+				, ShouldGatherFile(InShouldGatherFile)
 			{
 				check(This);
 			}
@@ -453,8 +597,7 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 						}
 					}
 
-					// Skip paths that do not pass the "fuzzy path" filters.
-					if (bMatchesWildCard && FuzzyPathMatcher.TestPath(FullFilename) == FFuzzyPathMatcher::EPathMatch::Included)
+					if (bMatchesWildCard && ShouldGatherFile(FullFilename))
 					{
 						UE::TScopeLock ScopeLock(RootSourceFilesLock);
 						RootSourceFiles.Add(MoveTemp(FullFilename));
@@ -471,33 +614,10 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 			}
 		};
 
-		const FFuzzyPathMatcher FuzzyPathMatcher = FFuzzyPathMatcher(IncludePathFilters, ExcludePathFilters);
-		FFileMatch Visitor(this, FileNameFilters, FuzzyPathMatcher);
-		TSet<FString, FLocKeySetFuncs> ProcessedSearchDirectoryPaths;
-		for (const FString& IncludePathFilter : IncludePathFilters)
+		FFileMatch Visitor(this, FileNameFilters, ShouldGatherFile);
+		for (const FString& ScanRoot : ScanRoots)
 		{
-			constexpr FAsciiSet Wildcards("*?");
-
-			FString SearchDirectoryPath = IncludePathFilter;
-			if (const TCHAR* FirstWildcard = FAsciiSet::FindFirstOrEnd(*SearchDirectoryPath, Wildcards); *FirstWildcard != 0)
-			{
-				// Trim the wildcard from this search path
-				SearchDirectoryPath = SearchDirectoryPath.Left(UE_PTRDIFF_TO_INT32(FirstWildcard - *SearchDirectoryPath));
-				SearchDirectoryPath = FPaths::GetPath(MoveTemp(SearchDirectoryPath));
-			}
-			if (FPaths::IsRelative(SearchDirectoryPath))
-			{
-				SearchDirectoryPath = FPaths::ConvertRelativePathToFull(MoveTemp(SearchDirectoryPath));
-			}
-
-			bool bAlreadyProcessed = false;
-			ProcessedSearchDirectoryPaths.Add(SearchDirectoryPath, &bAlreadyProcessed);
-			if (bAlreadyProcessed)
-			{
-				continue;
-			}
-
-			IFileManager::Get().IterateDirectoryRecursively(*SearchDirectoryPath, Visitor);
+			IFileManager::Get().IterateDirectoryRecursively(*ScanRoot, Visitor);
 			FilesToProcess.Append(MoveTemp(Visitor.RootSourceFiles));
 			Visitor.RootSourceFiles.Reset();
 		}
@@ -506,6 +626,63 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 	// Remove duplicates
 	FilesToProcess.Sort();
 	FilesToProcess.SetNum(Algo::Unique(FilesToProcess));
+}
+
+void UGatherTextFromSourceCommandlet::NormalizeIncludePathFilter(FString& InOutIncludePathFilter)
+{
+	// An empty filter is left alone, since combining it with the wildcard would match every path.
+	if (InOutIncludePathFilter.IsEmpty())
+	{
+		return;
+	}
+
+	const TCHAR LastChar = InOutIncludePathFilter[InOutIncludePathFilter.Len() - 1];
+	if (LastChar != TEXT('*') && LastChar != TEXT('?'))
+	{
+		InOutIncludePathFilter = FPaths::Combine(InOutIncludePathFilter, TEXT("*"));
+	}
+}
+
+void UGatherTextFromSourceCommandlet::NormalizeIncludePathFilters(TArray<FString>& InOutIncludePathFilters)
+{
+	for (FString& IncludePathFilter : InOutIncludePathFilters)
+	{
+		NormalizeIncludePathFilter(IncludePathFilter);
+	}
+}
+
+TArray<FString> UGatherTextFromSourceCommandlet::DeriveScanRootsFromIncludeFilters(const TArray<FString>& IncludePathFilters)
+{
+	TArray<FString> ScanRoots;
+	TSet<FString, FLocKeySetFuncs> ProcessedSearchDirectoryPaths;
+
+	for (const FString& IncludePathFilter : IncludePathFilters)
+	{
+		constexpr FAsciiSet Wildcards("*?");
+
+		FString SearchDirectoryPath = IncludePathFilter;
+		if (const TCHAR* FirstWildcard = FAsciiSet::FindFirstOrEnd(*SearchDirectoryPath, Wildcards); *FirstWildcard != 0)
+		{
+			// Trim the wildcard from this search path
+			SearchDirectoryPath = SearchDirectoryPath.Left(UE_PTRDIFF_TO_INT32(FirstWildcard - *SearchDirectoryPath));
+			SearchDirectoryPath = FPaths::GetPath(MoveTemp(SearchDirectoryPath));
+		}
+		if (FPaths::IsRelative(SearchDirectoryPath))
+		{
+			SearchDirectoryPath = FPaths::ConvertRelativePathToFull(MoveTemp(SearchDirectoryPath));
+		}
+
+		bool bAlreadyProcessed = false;
+		ProcessedSearchDirectoryPaths.Add(SearchDirectoryPath, &bAlreadyProcessed);
+		if (bAlreadyProcessed)
+		{
+			continue;
+		}
+
+		ScanRoots.Add(MoveTemp(SearchDirectoryPath));
+	}
+
+	return ScanRoots;
 }
 
 void UGatherTextFromSourceCommandlet::GetParsables(TArray<FParsableDescriptor*>& Parsables, EGatherSourcePasses Pass, TArray<FParsedNestedMacro>& PrepassResults)

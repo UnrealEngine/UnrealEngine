@@ -8,6 +8,7 @@
 #include "Commandlets/GatherTextCommandletBase.h"
 #include "Internationalization/StringTableCore.h"
 #include "Misc/EnumClassFlags.h"
+#include "Templates/Function.h"
 #include "GatherTextFromSourceCommandlet.generated.h"
 
 class Error;
@@ -646,7 +647,7 @@ private:
 	static const FString MacroString_UI_COMMAND;
 	static const FString MacroString_UI_COMMAND_EXT;
 
-	void GetFilesToProcess(const TArray<FString>& SearchDirectoryPaths, const TArray<FString>& FileNameFilters, TArray<FString>& IncludePathFilters, TArray<FString>& ExcludePathFilters, TArray<FString>& FilesToProcess, bool bAdditionalGatherPaths) const;
+	void GetFilesToProcess(const TArray<FString>& ScanRoots, const TArray<FString>& FileNameFilters, TFunctionRef<bool(const FString&)> ShouldGatherFile, TArray<FString>& FilesToProcess) const;
 	void GetParsables(TArray<FParsableDescriptor*>& Parsables, EGatherSourcePasses Pass, TArray<FParsedNestedMacro>& PrepassResults);
 	void RunPass(EGatherSourcePasses Pass, bool ShouldGatherFromEditorOnlyData, const TArray<FString>& FilesToProcess, const FString& GatheredSourceBasePath, TArray<FParsedNestedMacro>& PrepassResults);
 
@@ -668,6 +669,17 @@ public:
 	//~ End UGatherTextCommandletBase  Interface
 
 	static void LogStats();
+
+	/** Appends the catch-all wildcard to an include filter that lacks one, which the delegate-injected filters bypass. */
+	static void NormalizeIncludePathFilter(FString& InOutIncludePathFilter);
+
+	static void NormalizeIncludePathFilters(TArray<FString>& InOutIncludePathFilters);
+
+	/**
+	 * Reduces include filters to the deduplicated set of absolute directories a recursive walk should start from.
+	 * Exclude filters are never passed here; they filter the files a walk visits rather than seeding one.
+	 */
+	static TArray<FString> DeriveScanRootsFromIncludeFilters(const TArray<FString>& IncludePathFilters);
 #undef LOC_DEFINE_REGION
 };
 
