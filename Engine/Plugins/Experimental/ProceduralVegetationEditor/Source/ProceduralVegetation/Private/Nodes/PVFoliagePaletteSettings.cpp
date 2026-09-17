@@ -6,26 +6,26 @@
 #include "PCGEdge.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
-#include "ProceduralVegetationModule.h"
 #include "PVCommon.h"
-#include "DataTypes/PVData.h"
-#include "DataTypes/PVMeshData.h"
-#include "Data/PCGBasePointData.h"
+#include "PVCustomVersion.h"
+
 #include "Data/PCGStaticMeshResourceData.h"
+
+#include "DataTypes/PVData.h"
 #include "DataTypes/PVFoliageData.h"
 #include "DataTypes/PVFoliagePaletteMeshData.h"
 
-#include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 
 #include "Facades/PVFoliageFacade.h"
+
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Helpers/PCGHelpers.h"
+
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
 #include "Helpers/PVDistributionHelper.h"
-#include "Implementations/PVFoliage.h"
- 
+
 #define LOCTEXT_NAMESPACE "PVFoliagePaletteSettings"
 
 namespace PVFoliagePalette
@@ -288,30 +288,30 @@ FPCGElementPtr UPVFoliagePaletteSettings::CreateElement() const
 {
 	return MakeShared<FPVFoliageElement>();
 }
- 
+
 void UPVFoliagePaletteSettings::PostLoad()
 {
 	Super::PostLoad();
 
+#if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
- 
-	if (bOverrideFoliage)
+	if (UserDataVersion < FPVCustomVersion::PaletteDeprecationsVersionGated)
 	{
-		if (FoliageInfos.Num() == 0)
+		if (bOverrideFoliage)
 		{
-			for (int32 i = 0; i < FoliageMeshes.Num(); i++)
+			if (FoliageInfos.Num() == 0)
 			{
-				// A legacy entry with no mesh took part in selection and spawned nothing, which is what
-				// bUseAsMask now means. IsNull tests the path; IsValid would test whether it is loaded,
-				// which at PostLoad time is false even for a good mesh.
-				FPVFoliageInfo& FoliageInfo = FoliageInfos.AddDefaulted_GetRef();
-				FoliageInfo.bUseAsMask = FoliageMeshes[i].IsNull();
-				FoliageInfo.Mesh = FoliageMeshes[i];
+				for (int32 i = 0; i < FoliageMeshes.Num(); i++)
+				{
+					FPVFoliageInfo& FoliageInfo = FoliageInfos.AddDefaulted_GetRef();
+					FoliageInfo.bUseAsMask = FoliageMeshes[i].IsNull();
+					FoliageInfo.Mesh = FoliageMeshes[i];
+				}
 			}
 		}
 	}
-
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 
 	// Entries authored before names existed have none, and an unnamed entry gets no pin. Duplicates are
 	// repaired here too, as a backstop for any that reached disk.

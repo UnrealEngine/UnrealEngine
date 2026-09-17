@@ -4,8 +4,11 @@
 #include "CoreMinimal.h"
 #include "PCGSettings.h"
 #include "PVRenderSettings.h"
+
 #include "DataTypes/PVData.h"
+
 #include "Helpers/PVUtilities.h"
+
 #include "PVBaseSettings.generated.h"
 
 UCLASS(BlueprintType, Abstract, HideCategories=(Debug, AssetInfo), ClassGroup = (Procedural))
@@ -41,7 +44,9 @@ public:
 	virtual void SetInspectionLocked(bool bInLocked) override { bLockInspection = bInLocked; }
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	
+
+	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+
 	virtual EPCGNodeToolStartBehavior GetNodeToolStartBehaviour() const override { return EPCGNodeToolStartBehavior::OnInspect; }
 #endif
 
@@ -50,6 +55,9 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	virtual bool HasExecutionDependencyPin() const override { return false; }
+
+	/** The version this node was loaded at, taken from FPVCustomVersion. */
+	virtual FGuid GetUserCustomVersionGuid() override;
 
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const;
