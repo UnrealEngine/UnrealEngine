@@ -20,7 +20,7 @@ struct FGaussianSplatCluster
 	uint   SplatCount;
 	uint   Level;
 	float  Error;
-	float  ParentError;
+	uint   ParentIndex;
 	uint   Padding;
 };
 

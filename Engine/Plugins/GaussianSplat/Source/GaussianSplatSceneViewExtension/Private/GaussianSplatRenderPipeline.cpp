@@ -152,8 +152,18 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatEmulateGLES31(
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatLOD(
 	TEXT("r.GaussianSplat.LOD"),
-	0,
-	TEXT("Visualize LOD level (default=0)"),
+	-1,
+	TEXT("Determines active LOD setting\n")
+	TEXT("-1: Screen-based LOD (default)\n")
+	TEXT(" 0: LOD Level 0\n")
+	TEXT(" 1: LOD Level 1\n")
+	TEXT(" X: LOD Level X"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarGaussianSplatErrorThreshold(
+	TEXT("r.GaussianSplat.ErrorThreshold"),
+	1.0f,
+	TEXT("Error Threshold for LOD in pixels (default=1)"),
 	ECVF_RenderThreadSafe);
 
 namespace
@@ -436,8 +446,9 @@ class FCullClustersCS : public FGlobalShader
 		SHADER_PARAMETER(float, PointScaleFactor)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGaussianSplatCluster>, ClusterBuffer)
 
-		// Debug
-		SHADER_PARAMETER(uint32, LOD)
+		// LOD data
+		SHADER_PARAMETER(int32, LOD)
+		SHADER_PARAMETER(float, ErrorThreshold)
 
 		// Output
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWClusterOutputBuffer)
@@ -1773,6 +1784,7 @@ static void RenderProxyInternal(
 			PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
 
 			PassParameters->LOD = CVarGaussianSplatLOD.GetValueOnRenderThread();
+			PassParameters->ErrorThreshold = CVarGaussianSplatErrorThreshold.GetValueOnRenderThread();
 
 			// Output
 			PassParameters->RWClusterOutputBuffer = GraphBuilder.CreateUAV(ClusterIndexBuffer, PF_R32_UINT);

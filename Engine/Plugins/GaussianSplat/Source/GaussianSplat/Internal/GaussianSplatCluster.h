@@ -14,7 +14,7 @@ struct FGaussianSplatCluster
 	uint32		Level;
 
 	float		Error;
-	float		ParentError;
+	uint32		ParentIndex;
 	uint32		Padding;
 };
 

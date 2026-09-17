@@ -24,7 +24,7 @@ namespace GaussianSplat
 				Cluster.SplatCount  = uint32(FMath::Min(MaxSplatsPerCluster, NumSplats - Offset));
 				Cluster.Level = 0;
 				Cluster.Error       = 0.0f;
-				Cluster.ParentError = TNumericLimits<float>::Max();
+				Cluster.ParentIndex = ~0u;
 			}
 		}
 	}

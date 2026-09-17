@@ -345,14 +345,14 @@ namespace GaussianSplat
 				ParentCluster.SplatOffset = uint32(SplatIndexBegin);
 				ParentCluster.SplatCount  = uint32(SplatCount);
 				ParentCluster.Error       = Error;
-				ParentCluster.ParentError = TNumericLimits<float>::Max();	// Root until the next level claims it
+				ParentCluster.ParentIndex = ~0u;
 				ParentCluster.Level       = OutLevel;
 				ComputeClusterBounds(Splats, ParentCluster);
 
-				// Propagate parent error for dynamic cut
+				// Assign parent index for LOD
 				for (int32 ChildClusterIndex = ChildClusterBegin; ChildClusterIndex < ChildClusterEnd; ++ChildClusterIndex)
 				{
-					Splats.Clusters[InClusterBegin + ChildClusterIndex].ParentError = Error;
+					Splats.Clusters[InClusterBegin + ChildClusterIndex].ParentIndex = OutClusterBegin + ParentClusterIndex;
 				}
 			}
 
