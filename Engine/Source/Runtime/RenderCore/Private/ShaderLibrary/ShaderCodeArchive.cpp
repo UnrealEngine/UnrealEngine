@@ -1767,7 +1767,12 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 			// only complain if we spent more than 1ms waiting
 			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime)
 			{
-				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d", WaitDuration * 1000.0, ShaderPreloadEntry.NumRefs, ShaderPreloadEntry.FramePreloadStarted, GFrameNumber);
+				const TArrayView<const FShaderHash> Hashes = SerializedShaders.GetShaderHashes();
+				const FShaderHash StalledShaderHash = Hashes.IsValidIndex(Index) ? Hashes[Index] : FShaderHash();
+
+				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, Library '%ls' (Id=0x%08X), Hash: %ls, LibraryShaderIndex=%d, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d"
+					, WaitDuration * 1000.0, *GetName(), GetId(), *LexToString(StalledShaderHash), Index
+					, ShaderPreloadEntry.NumRefs, ShaderPreloadEntry.FramePreloadStarted, GFrameNumber);
 			}
 		}
 	}
@@ -3150,7 +3155,11 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			// only complain if we spent more than 1ms waiting
 			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime)
 			{
-				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d", WaitDuration * 1000.0, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
+				const FShaderHash StalledShaderHash = Header.ShaderHashes.IsValidIndex(ShaderIndex) ? Header.ShaderHashes[ShaderIndex] : FShaderHash();
+
+				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, Library '%ls' (Id=0x%08X), Hash: %ls, LibraryShaderIndex=%d, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d"
+					, WaitDuration * 1000.0, *GetName(), GetId(), *LexToString(StalledShaderHash), ShaderIndex
+					, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
 			}
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderMiss, 1, ECsvCustomStatOp::Accumulate);
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderWaitTime, WaitDuration * 1000.0f, ECsvCustomStatOp::Accumulate);
