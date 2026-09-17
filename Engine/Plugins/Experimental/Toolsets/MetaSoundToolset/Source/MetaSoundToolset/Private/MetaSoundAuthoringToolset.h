@@ -26,7 +26,7 @@ class UMetaSoundAuthoringToolset : public UToolsetDefinition
 public:
 	
 	//~ Begin UToolsetDefinition interface
-	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const override;
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End UToolsetDefinition interface
 	
 	// ---------- Builder lifecycle ----------

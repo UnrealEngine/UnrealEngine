@@ -151,7 +151,7 @@ class UFileSystemToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
-	virtual UE_API TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const override;
+	virtual UE_API TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 
 	/**
 	 * Reads a range of lines without adding line numbers. The result contains at most 1 MiB of UTF-8 text.

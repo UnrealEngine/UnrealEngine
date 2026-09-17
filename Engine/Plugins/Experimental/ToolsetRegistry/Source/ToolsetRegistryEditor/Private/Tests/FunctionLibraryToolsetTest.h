@@ -7,6 +7,7 @@
 #include "Dom/JsonObject.h"
 #include "Kismet/KismetSystemLibrary.h"
 
+#include "Tests/ToolsetRegistryEditorTestPermissionProvider.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "FunctionLibraryToolsetTest.generated.h"
@@ -92,7 +93,7 @@ public:
 	// reset it at the start of each test so state cannot leak between them.
 	static inline TArray<FName> ToolsToHide;
 
-	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>&) const override
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>&) const override
 	{
 		return ToolsToHide;
 	}
@@ -138,10 +139,10 @@ public:
 		return InString;
 	}
 
-	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const override
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override
 	{
 		TArray<FName> Hidden;
-		const TSet<FString> Roles = Provider->GetGrantedRoles();
+		const TArray<FString> Roles = Provider->GetGrantedRoles();
 		if (Roles.Contains(TEXT("HidesToolA")))
 		{
 			Hidden.Add(GET_FUNCTION_NAME_CHECKED(UFakeToolsetWithProviderAwareHiddenTools, ToolA));
@@ -153,6 +154,35 @@ public:
 			Hidden.Add(GET_FUNCTION_NAME_CHECKED(UFakeToolsetWithProviderAwareHiddenTools, SharedTool));
 		}
 		return Hidden;
+	}
+};
+
+/**
+ * Fake Toolset that withholds itself in its entirety rather than tool by tool. Covers
+ * UToolsetDefinition::IsToolsetHidden and FFunctionLibraryToolset treating its answer as every
+ * tool withheld.
+ */
+UCLASS(Blueprintable, Hidden)
+class UFakeToolsetThatHidesItself : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Registration is rejected for a toolset with no tools, so this one has to own something. */
+	UFUNCTION(meta = (AICallable), Category=Fake)
+	static FString OnlyTool(const FString& InString)
+	{
+		return InString;
+	}
+
+	// Set by tests. Static because IsToolsetHidden is asked of the shared class default object;
+	// reset it at the start of each test so state cannot leak between them.
+	static inline bool bHidden = false;
+
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>&) const override
+	{
+		return bHidden;
 	}
 };
 

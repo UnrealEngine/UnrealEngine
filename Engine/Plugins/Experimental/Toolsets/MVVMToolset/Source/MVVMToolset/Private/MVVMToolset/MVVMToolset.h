@@ -312,6 +312,6 @@ public:
 
 	//~ Begin UToolsetDefinition
 	// Hides CreateViewModel (authors a new asset) when the host is restricted.
-	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const override;
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End UToolsetDefinition
 };

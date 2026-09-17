@@ -82,9 +82,7 @@ namespace UE::ToolsetRegistry
 		// Map of valid tool names to tool call objects.
 		TMap<FString, TSharedPtr<FObjectFunctionToolCall>> Tools;
 
-		// Tools the wrapped definition currently withholds, unioned across every registered
-		// permission provider. The answer depends on live host state, so it is asked for fresh
-		// on every call rather than cached.
+		// Tools the wrapped definition currently withholds.
 		UE_API TArray<FName> GetToolsToHide() const;
 
 		// Build the Tools map from Entry.Tools, resolving each FName key to a UFunction* via

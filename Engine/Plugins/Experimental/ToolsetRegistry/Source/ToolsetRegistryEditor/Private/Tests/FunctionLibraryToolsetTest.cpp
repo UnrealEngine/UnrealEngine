@@ -15,6 +15,7 @@
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/JsonConversion.h"
@@ -475,38 +476,26 @@ namespace
 		return HidingToolsetName + TEXT(".") + ToolName;
 	}
 
-	// Settable test double. Roles default empty, so a default-constructed instance is inert -
-	// UFakeToolsetWithHiddenTools::GetToolsToHide ignores the provider it's handed, so it only
-	// needs one to exist, since FFunctionLibraryToolset now asks once per registered provider and
-	// asks nobody when none are registered.
-	class FFakePermissionProvider : public UE::ToolsetRegistry::IToolsetPermissionProvider
-	{
-	public:
-		TSet<FString> Roles;
-
-		virtual TSet<FString> GetGrantedRoles() const override { return Roles; }
-		virtual bool IsRestricted() const override { return false; }
-	};
-
 	// Registers a provider for the scope's lifetime, so FFunctionLibraryToolset::GetToolsToHide
-	// actually calls into the definition under test instead of finding zero providers to ask.
+	// actually calls into the definition under test instead of finding zero providers to ask. Holds
+	// the provider strongly for that lifetime, since the registry's reference is weak.
 	class FScopedFakePermissionProvider
 	{
 	public:
-		explicit FScopedFakePermissionProvider(TSet<FString> Roles = {})
-			: Provider(MakeShared<FFakePermissionProvider>())
+		explicit FScopedFakePermissionProvider(TArray<FString> Roles = {})
+			: Provider(NewObject<UToolsetRegistryEditorTestPermissionProvider>())
 		{
 			Provider->Roles = MoveTemp(Roles);
-			UE::ToolsetRegistry::FToolsetRegistry::Get()->RegisterToolsetPermissionProvider(Provider);
+			UE::ToolsetRegistry::FToolsetRegistry::Get()->RegisterToolsetPermissionProvider(Provider.Get());
 		}
 
 		~FScopedFakePermissionProvider()
 		{
-			UE::ToolsetRegistry::FToolsetRegistry::Get()->UnregisterToolsetPermissionProvider(Provider);
+			UE::ToolsetRegistry::FToolsetRegistry::Get()->UnregisterToolsetPermissionProvider(Provider.Get());
 		}
 
 	private:
-		TSharedRef<FFakePermissionProvider> Provider;
+		TStrongObjectPtr<UToolsetRegistryEditorTestPermissionProvider> Provider;
 	};
 }
 
@@ -642,6 +631,46 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	TestFalse(TEXT("ToolB withheld by ProviderB"), ToolNames.Contains(Qualified(TEXT("ToolB"))));
 	TestFalse(TEXT("SharedTool withheld by both"), ToolNames.Contains(Qualified(TEXT("SharedTool"))));
 	TestTrue(TEXT("AlwaysVisibleTool withheld by neither"), ToolNames.Contains(Qualified(TEXT("AlwaysVisibleTool"))));
+	return true;
+}
+
+// A definition that withholds itself is treated as withholding every tool it has: the schema lists
+// none and none can be executed, while the toolset itself stays registered and enabled.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FFunctionLibraryToolsetTestHidingWholeToolset,
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.Hiding.WholeToolset",
+	ToolsetRegistryTest::Flags)
+
+	bool FFunctionLibraryToolsetTestHidingWholeToolset::RunTest(const FString& UnusedParameters)
+{
+	FScopedFakePermissionProvider ProviderGuard;
+	UFakeToolsetThatHidesItself::bHidden = false;
+	ON_SCOPE_EXIT { UFakeToolsetThatHidesItself::bHidden = false; };
+
+	const FString OnlyToolName(TEXT("OnlyTool"));
+	const FString QualifiedOnlyToolName(TEXT("ToolsetRegistryEditor.FakeToolsetThatHidesItself.OnlyTool"));
+
+	ToolsetRegistryContainer Container(UFakeToolsetThatHidesItself::StaticClass());
+	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
+	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
+
+	TestTrue(TEXT("Nothing withheld: tool is listed"),
+		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedOnlyToolName));
+
+	UFakeToolsetThatHidesItself::bHidden = true;
+	TestTrue(TEXT("Withheld: toolset is still enabled"), Toolset->IsEnabled());
+	TestTrue(TEXT("Withheld: schema lists no tools"), Toolset->GetJsonSchema().ListToolNames().IsEmpty());
+	AddCommand(
+		UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<TValueOrError<FString, FString>>(
+			Toolset->ExecuteTool(OnlyToolName, FakeToolsetInput),
+			[this](TValueOrError<FString, FString>&& Result) -> void
+			{
+				TestTrue(TEXT("Withheld: tool is not executable"), Result.HasError());
+			}));
+
+	UFakeToolsetThatHidesItself::bHidden = false;
+	TestTrue(TEXT("After releasing: tool is listed again"),
+		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedOnlyToolName));
 	return true;
 }
 

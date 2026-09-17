@@ -573,6 +573,6 @@ public:
 	//~ Begin UToolsetDefinition
 	// Hides the Blueprint-graph authoring tools (widget-variable toggling, delegate binding)
 	// when the host is restricted.
-	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const override;
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End UToolsetDefinition
 };

@@ -654,7 +654,7 @@ static void CollectReferencedMembers(UWidgetBlueprint* BP, UClass* OldClass, FNa
 } // Private namespace
 
 
-TArray<FName> UUMGToolSet::GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+TArray<FName> UUMGToolSet::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
 	if (!Provider->IsRestricted())
 	{

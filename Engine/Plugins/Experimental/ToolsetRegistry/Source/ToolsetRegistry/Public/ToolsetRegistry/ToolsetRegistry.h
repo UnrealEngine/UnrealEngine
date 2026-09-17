@@ -9,6 +9,8 @@
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/ScriptInterface.h"
+#include "UObject/WeakInterfacePtr.h"
 
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
@@ -142,17 +144,15 @@ namespace UE::ToolsetRegistry
 		UE_API TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(
 			TNotNull<const FProperty*> Property);
 
-		// Register a permission provider. A restricting host implements IToolsetPermissionProvider
-		// and registers here; toolsets ask about each registered provider through
-		// UToolsetDefinition::GetToolsToHide(Provider). Returns false if this exact provider
-		// (by identity) is already registered.
-		UE_API bool RegisterToolsetPermissionProvider(const TSharedRef<IToolsetPermissionProvider>& Provider);
+		// Register a permission provider for toolsets to consult. The registry does not keep the
+		// provider alive; the caller must. Returns false if null or already registered.
+		UE_API bool RegisterToolsetPermissionProvider(const TScriptInterface<IToolsetPermissionProvider>& Provider);
 
 		// Unregister a previously registered permission provider. Returns false if it wasn't found.
-		UE_API bool UnregisterToolsetPermissionProvider(const TSharedRef<IToolsetPermissionProvider>& Provider);
+		UE_API bool UnregisterToolsetPermissionProvider(const TScriptInterface<IToolsetPermissionProvider>& Provider);
 
-		// Returns every currently registered permission provider.
-		UE_API const TArray<TSharedRef<IToolsetPermissionProvider>>& GetToolsetPermissionProviders() const;
+		// Returns every live registered permission provider.
+		UE_API TArray<TScriptInterface<IToolsetPermissionProvider>> GetToolsetPermissionProviders() const;
 
 	private:
 		UE_API FToolsetRegistry();
@@ -160,6 +160,9 @@ namespace UE::ToolsetRegistry
 		// Calls SetNameFilters on every registered toolset, then broadcasts
 		// OnToolsetRegistryChanged. Called after any change to BlockedNames or AllowedNames.
 		void ApplyFiltersToAllToolsets();
+
+		// Cleanup permission providers that were garbage collected without being unregistered.
+		void CleanupGarbageCollectedPermissionProviders();
 
 		friend struct FToolsetRegistryTestFactory;
 		friend class ::FToolsetRegistryModule;
@@ -182,7 +185,7 @@ namespace UE::ToolsetRegistry
 		TMap<FString, TSharedPtr<FToolsetJsonConverter>> JsonConverters;
 
 		// The set of registered permission providers.
-		TArray<TSharedRef<IToolsetPermissionProvider>> PermissionProviders;
+		TArray<TWeakInterfacePtr<IToolsetPermissionProvider>> PermissionProviders;
 
 		// Callbacks to be called when the toolset registry changes.
 		FOnToolsetRegistryChanged OnToolsetRegistryChanged;

@@ -88,7 +88,7 @@ namespace
       }
 }
 
-TArray<FName> UMVVMToolset::GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+TArray<FName> UMVVMToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
 	if (!Provider->IsRestricted())
 	{

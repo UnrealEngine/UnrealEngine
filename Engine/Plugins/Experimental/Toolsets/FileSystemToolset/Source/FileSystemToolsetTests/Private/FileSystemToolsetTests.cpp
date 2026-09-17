@@ -4,6 +4,7 @@
 
 #include "FileSystemToolset.h"
 #include "FileSystemToolsetUtils.h"
+#include "FileSystemToolsetTestPermissionProvider.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -38,15 +39,6 @@
 namespace UE::FileSystemToolset::Tests
 {
 	const auto TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::CriticalPriority;
-
-	class FTestPermissionProvider : public UE::ToolsetRegistry::IToolsetPermissionProvider
-	{
-	public:
-		bool bRestricted = false;
-
-		virtual TSet<FString> GetGrantedRoles() const override { return {}; }
-		virtual bool IsRestricted() const override { return bRestricted; }
-	};
 
 	static bool WaitForAsyncCompletion(FAutomationTestBase& Test, UToolCallAsyncResult* Result)
 	{
@@ -218,10 +210,11 @@ void FFileSystemToolsetSpec::Define()
 		It("Hides every tool only for restricted providers.", [this]()
 		{
 			const UFileSystemToolset* Definition = GetDefault<UFileSystemToolset>();
-			const TSharedRef<UE::FileSystemToolset::Tests::FTestPermissionProvider> Provider = MakeShared<UE::FileSystemToolset::Tests::FTestPermissionProvider>();
-			TestTrue(TEXT("Unrestricted provider hides no tools"), Definition->GetToolsToHide(Provider).IsEmpty());
+			const TStrongObjectPtr<UFileSystemToolsetTestPermissionProvider> Provider(
+				NewObject<UFileSystemToolsetTestPermissionProvider>());
+			TestTrue(TEXT("Unrestricted provider hides no tools"), Definition->GetToolsToHide(Provider.Get()).IsEmpty());
 			Provider->bRestricted = true;
-			const TArray<FName> HiddenTools = Definition->GetToolsToHide(Provider);
+			const TArray<FName> HiddenTools = Definition->GetToolsToHide(Provider.Get());
 			int32 CallableToolCount = 0;
 			for (TFieldIterator<UFunction> Function(UFileSystemToolset::StaticClass()); Function; ++Function)
 			{
@@ -235,7 +228,7 @@ void FFileSystemToolsetSpec::Define()
 			TestTrue(TEXT("Callable tools found"), CallableToolCount > 0);
 			TestEqual(TEXT("Every callable tool is hidden exactly once"), HiddenTools.Num(), CallableToolCount);
 			Provider->bRestricted = false;
-			TestTrue(TEXT("Leaving restricted mode restores all tools"), Definition->GetToolsToHide(Provider).IsEmpty());
+			TestTrue(TEXT("Leaving restricted mode restores all tools"), Definition->GetToolsToHide(Provider.Get()).IsEmpty());
 		});
 
 		It("Removes tools from schemas and rejects registry calls until restrictions are removed.", [this]()
@@ -253,12 +246,13 @@ void FFileSystemToolsetSpec::Define()
 			}
 			TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry = UE::ToolsetRegistry::FToolsetRegistry::Create();
 			Registry->RegisterToolset(Toolset);
-			const TSharedRef<UE::FileSystemToolset::Tests::FTestPermissionProvider> Provider = MakeShared<UE::FileSystemToolset::Tests::FTestPermissionProvider>();
+			const TStrongObjectPtr<UFileSystemToolsetTestPermissionProvider> Provider(
+				NewObject<UFileSystemToolsetTestPermissionProvider>());
 			{
-				GlobalRegistry->RegisterToolsetPermissionProvider(Provider);
+				GlobalRegistry->RegisterToolsetPermissionProvider(Provider.Get());
 				ON_SCOPE_EXIT
 				{
-					GlobalRegistry->UnregisterToolsetPermissionProvider(Provider);
+					GlobalRegistry->UnregisterToolsetPermissionProvider(Provider.Get());
 				};
 				TestTrue(TEXT("Unrestricted provider preserves the schema"), Toolset->GetJsonSchema().ListToolNames() == OriginalToolNames);
 				Provider->bRestricted = true;

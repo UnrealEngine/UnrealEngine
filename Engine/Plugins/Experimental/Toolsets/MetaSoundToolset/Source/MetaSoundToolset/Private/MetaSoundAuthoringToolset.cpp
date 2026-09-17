@@ -119,9 +119,9 @@ namespace UE::MetaSoundToolset::Private
 	}
 }
 
-TArray<FName> UMetaSoundAuthoringToolset::GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+TArray<FName> UMetaSoundAuthoringToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
-	TArray<FName> Hidden = Super::GetToolsToHide(Provider);
+	TArray<FName> Hidden = Super::GetToolsToHide_Implementation(Provider);
 	
 	if (!UE::MetaSoundToolset::Private::IsRestrictedMode())
 	{

@@ -71,8 +71,15 @@ namespace UE::ToolsetRegistry
 		}
 
 		TArray<FName> Hidden;
-		for (const TSharedRef<IToolsetPermissionProvider>& Provider : Registry->GetToolsetPermissionProviders())
+		for (const TScriptInterface<IToolsetPermissionProvider>& Provider : Registry->GetToolsetPermissionProviders())
 		{
+			if (Definition->IsToolsetHidden(Provider))
+			{
+				TArray<FName> EveryTool;
+				Entry.Tools.GenerateKeyArray(EveryTool);
+				return EveryTool;
+			}
+
 			for (const FName& ToolName : Definition->GetToolsToHide(Provider))
 			{
 				Hidden.AddUnique(ToolName);

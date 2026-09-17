@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/ValueOrError.h"
+#include "UObject/ScriptInterface.h"
 
 #include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetPermissionProvider.h"
@@ -38,9 +39,19 @@ public:
 	// Bare tool names (UFUNCTION names) to hide from the agent right now, given one registered
 	// permission provider. Default: none. Called once per provider registered with
 	// FToolsetRegistry; overrides that don't care about permissions can ignore the parameter.
-	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Toolset", meta = (AIIgnore))
+	UE_API TArray<FName> GetToolsToHide(const TScriptInterface<IToolsetPermissionProvider>& Provider) const;
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 	{
 		return {};
+	}
+
+	// Whether to hide the whole toolset from the agent for the given permission provider. Default: false.
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Toolset", meta = (AIIgnore))
+	UE_API bool IsToolsetHidden(const TScriptInterface<IToolsetPermissionProvider>& Provider) const;
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+	{
+		return false;
 	}
 
 #if WITH_METADATA

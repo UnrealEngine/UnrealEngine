@@ -391,7 +391,7 @@ bool UToolCallAsyncResultFileSystemDirectoryList::SetValue(const FFileSystemDire
 	return MaybeBroadcastSuccessfulCompletion(FFileSystemDirectoryListResult(InValue), Value);
 }
 
-TArray<FName> UFileSystemToolset::GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+TArray<FName> UFileSystemToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
 	if (!Provider->IsRestricted())
 	{
