@@ -7039,16 +7039,7 @@ struct FConformCallsToParentFunctionUtils
 						UFunction* ResolvedFunction = FunctionEntryNode->FunctionReference.ResolveMember<UFunction>(SignatureClass);
 						UClass* MemberParentClass = FunctionEntryNode->FunctionReference.GetMemberParentClass();
 						UClass* BPParentClass = InBlueprint->ParentClass;
-
-						bool bIsSignatureClassAnAncestor = BPParentClass ? 
-							(BPParentClass->IsChildOf(MemberParentClass) || BPParentClass->ImplementsInterface(MemberParentClass)) 
-							: false;
-						if (!bIsSignatureClassAnAncestor && MemberParentClass && MemberParentClass->HasAnyClassFlags(CLASS_Interface))
-						{
-							bIsSignatureClassAnAncestor = InBlueprint->ImplementedInterfaces.ContainsByPredicate(
-								[MemberParentClass](const FBPInterfaceDescription& Desc) { return Desc.Interface == MemberParentClass; });
-						}
-
+						const bool bIsSignatureClassAnAncestor = BPParentClass ? (BPParentClass->IsChildOf(MemberParentClass) || BPParentClass->ImplementsInterface(MemberParentClass)) : false;
 						//Handle the case where  parent function is no longer part of the hierarchy.
 						if (!bIsSignatureClassAnAncestor)
 						{
