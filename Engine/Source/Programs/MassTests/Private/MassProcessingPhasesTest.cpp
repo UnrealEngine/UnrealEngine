@@ -1225,11 +1225,16 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Phase
 			}
 		});
 
-	for (int32 Index = 0; Index <= 2; ++Index)
 	{
-		Tick();
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		FExpectMassWarnings ExpectedDeferralWarning;
+
+		for (int32 Index = 0; Index <= 2; ++Index)
+		{
+			Tick();
+		}
+		WaitForCompletion();
 	}
-	WaitForCompletion();
 
 	// the deferred phase belongs to the boundary of the phase that displaced it, so it has to land after that
 	// phase ended and before the driver's next phase started - not merely "somewhere later"
@@ -1327,42 +1332,49 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Async
 			}
 		});
 
-	// deliberately no prerequisite between the two - the second task has to arrive while the first phase's tail
-	// is still in flight for the gate to engage
-	const FGraphEventRef FirstPhaseEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask()
-		.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase::PrePhysics, DeltaTime);
-	const FGraphEventRef SecondPhaseEvent = TGraphTask<FRecordingPhaseTickTask>::CreateTask()
-		.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase::StartPhysics, DeltaTime
-			, [&bDeferralObserved, &StartPhysicsStartCount, ReleaseTailEvent]()
-			{
-				// a deferred call returns without the phase having started; a direct one starts it inline.
-				// Only now may the first phase's graph finish - the overlap existed for the whole trigger.
-				bDeferralObserved = (StartPhysicsStartCount == 0);
-				ReleaseTailEvent->Trigger();
-			});
-
-	int32 PumpBudget = 30000;
-	while (PumpBudget-- > 0)
+	bool bFirstPhaseCompleted = false;
+	bool bSecondPhaseCompleted = false;
 	{
-		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-		if (FirstPhaseEvent->IsComplete() && SecondPhaseEvent->IsComplete())
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		FExpectMassWarnings ExpectedDeferralWarning;
+
+		// deliberately no prerequisite between the two - the second task has to arrive while the first phase's tail
+		// is still in flight for the gate to engage
+		const FGraphEventRef FirstPhaseEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask()
+			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase::PrePhysics, DeltaTime);
+		const FGraphEventRef SecondPhaseEvent = TGraphTask<FRecordingPhaseTickTask>::CreateTask()
+			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase::StartPhysics, DeltaTime
+				, [&bDeferralObserved, &StartPhysicsStartCount, ReleaseTailEvent]()
+				{
+					// a deferred call returns without the phase having started; a direct one starts it inline.
+					// Only now may the first phase's graph finish - the overlap existed for the whole trigger.
+					bDeferralObserved = (StartPhysicsStartCount == 0);
+					ReleaseTailEvent->Trigger();
+				});
+
+		int32 PumpBudget = 30000;
+		while (PumpBudget-- > 0)
 		{
-			break;
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			if (FirstPhaseEvent->IsComplete() && SecondPhaseEvent->IsComplete())
+			{
+				break;
+			}
+			FPlatformProcess::Sleep(0.001f);
 		}
-		FPlatformProcess::Sleep(0.001f);
+
+		// sampled before the waits below, which would otherwise make the two completion assertions tautological
+		bFirstPhaseCompleted = FirstPhaseEvent->IsComplete();
+		bSecondPhaseCompleted = SecondPhaseEvent->IsComplete();
+
+		// releases the blocked processor on the wedged path too, so the fixture's teardown wait can finish
+		ReleaseTailEvent->Trigger();
+		// the release above unblocks the tail, so both graphs can now be waited to completion. Teardown destroys the
+		// entity manager and stops the phase manager, and FPhaseCoordinator::Deinitialize ensures if a phase is still
+		// executing, so a task left in flight here would turn a failed CHECK into an unabsorbed ensure and a use-after-free
+		FTaskGraphInterface::Get().WaitUntilTaskCompletes(FirstPhaseEvent);
+		FTaskGraphInterface::Get().WaitUntilTaskCompletes(SecondPhaseEvent);
 	}
-
-	// sampled before the waits below, which would otherwise make the two completion assertions tautological
-	const bool bFirstPhaseCompleted = FirstPhaseEvent->IsComplete();
-	const bool bSecondPhaseCompleted = SecondPhaseEvent->IsComplete();
-
-	// releases the blocked processor on the wedged path too, so the fixture's teardown wait can finish
-	ReleaseTailEvent->Trigger();
-	// the release above unblocks the tail, so both graphs can now be waited to completion. Teardown destroys the
-	// entity manager and stops the phase manager, and FPhaseCoordinator::Deinitialize ensures if a phase is still
-	// executing, so a task left in flight here would turn a failed CHECK into an unabsorbed ensure and a use-after-free
-	FTaskGraphInterface::Get().WaitUntilTaskCompletes(FirstPhaseEvent);
-	FTaskGraphInterface::Get().WaitUntilTaskCompletes(SecondPhaseEvent);
 
 	INFO("The gate is expected to have deferred the overlapping call - the second phase must not start inside its own trigger");
 	CHECK(bDeferralObserved);
@@ -1415,14 +1427,19 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::SameP
 			GateDeferredEvent->DispatchSubsequents();
 		});
 
-	for (int32 Index = 0; Index <= 2; ++Index)
 	{
-		Tick();
-		// give the follow-up task a chance to run between ticks - it lands on the main game-thread queue
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		FExpectMassWarnings ExpectedDeferralWarning;
+
+		for (int32 Index = 0; Index <= 2; ++Index)
+		{
+			Tick();
+			// give the follow-up task a chance to run between ticks - it lands on the main game-thread queue
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		}
+		WaitForCompletion();
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 	}
-	WaitForCompletion();
-	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 
 	INFO("The re-requested phase is expected to have executed once per tick plus once from the follow-up task");
 	CHECK(PrePhysicsStartCount == TickIndex + 2);
@@ -1475,22 +1492,27 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Local
 			LocalCoordinator.ExecutePhaseDeferred(LocalCoordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics));
 		});
 
-	FGraphEventRef LocalQueueCompletionEvent;
-	for (int32 PhaseIndex = 0; PhaseIndex < int32(EMassProcessingPhase::MAX); ++PhaseIndex)
 	{
-		const FGraphEventArray Prerequisites = { LocalQueueCompletionEvent };
-		LocalQueueCompletionEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask(&Prerequisites)
-			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase(PhaseIndex), DeltaTime
-				, ENamedThreads::GameThread_Local);
-	}
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		FExpectMassWarnings ExpectedDeferralWarning;
 
-	// pumping ONLY the local queue is the point: the deferral this test causes has to resolve without anything
-	// servicing the main game-thread queue
-	if (LocalQueueCompletionEvent.IsValid())
-	{
-		FTaskGraphInterface::Get().ProcessUntilTasksComplete({ LocalQueueCompletionEvent }, ENamedThreads::GameThread_Local);
+		FGraphEventRef LocalQueueCompletionEvent;
+		for (int32 PhaseIndex = 0; PhaseIndex < int32(EMassProcessingPhase::MAX); ++PhaseIndex)
+		{
+			const FGraphEventArray Prerequisites = { LocalQueueCompletionEvent };
+			LocalQueueCompletionEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase(PhaseIndex), DeltaTime
+					, ENamedThreads::GameThread_Local);
+		}
+
+		// pumping ONLY the local queue is the point: the deferral this test causes has to resolve without anything
+		// servicing the main game-thread queue
+		if (LocalQueueCompletionEvent.IsValid())
+		{
+			FTaskGraphInterface::Get().ProcessUntilTasksComplete({ LocalQueueCompletionEvent }, ENamedThreads::GameThread_Local);
+		}
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread_Local);
 	}
-	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread_Local);
 
 	INFO("The phase is expected to have executed from the tick plus once per same-phase request kind");
 	CHECK(PrePhysicsStartCount == 3);
@@ -1548,20 +1570,25 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Local
 			LocalCoordinator.ExecutePhaseDeferred(Handle);
 		});
 
-	FGraphEventRef LocalQueueCompletionEvent;
-	for (int32 PhaseIndex = 0; PhaseIndex < int32(EMassProcessingPhase::MAX); ++PhaseIndex)
 	{
-		const FGraphEventArray Prerequisites = { LocalQueueCompletionEvent };
-		LocalQueueCompletionEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask(&Prerequisites)
-			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase(PhaseIndex), DeltaTime
-				, ENamedThreads::GameThread_Local);
-	}
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		FExpectMassWarnings ExpectedDeferralWarning;
 
-	if (LocalQueueCompletionEvent.IsValid())
-	{
-		FTaskGraphInterface::Get().ProcessUntilTasksComplete({ LocalQueueCompletionEvent }, ENamedThreads::GameThread_Local);
+		FGraphEventRef LocalQueueCompletionEvent;
+		for (int32 PhaseIndex = 0; PhaseIndex < int32(EMassProcessingPhase::MAX); ++PhaseIndex)
+		{
+			const FGraphEventArray Prerequisites = { LocalQueueCompletionEvent };
+			LocalQueueCompletionEvent = TGraphTask<FMassLLTPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase(PhaseIndex), DeltaTime
+					, ENamedThreads::GameThread_Local);
+		}
+
+		if (LocalQueueCompletionEvent.IsValid())
+		{
+			FTaskGraphInterface::Get().ProcessUntilTasksComplete({ LocalQueueCompletionEvent }, ENamedThreads::GameThread_Local);
+		}
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread_Local);
 	}
-	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread_Local);
 	const int32 CountAfterLocalPump = PrePhysicsStartCount;
 
 	// tick execution plus the probe's follow-up; the interloper's follow-up sits on the main queue
@@ -1616,13 +1643,18 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::SameP
 			}
 		});
 
-	for (int32 Index = 0; Index <= 2; ++Index)
 	{
-		Tick();
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		FExpectMassWarnings ExpectedDeferralWarning;
+
+		for (int32 Index = 0; Index <= 2; ++Index)
+		{
+			Tick();
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		}
+		WaitForCompletion();
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 	}
-	WaitForCompletion();
-	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 
 	// the chain has to advance at all...
 	INFO("The self-chaining phase is expected to have executed several extra times");

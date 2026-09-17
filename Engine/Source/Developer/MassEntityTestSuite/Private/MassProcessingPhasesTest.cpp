@@ -1715,6 +1715,9 @@ struct FPhaseOverlapDeferralTest : FReportingPhasesTestBase
 		}
 		UMassTestStaticCounterProcessor::StaticCounter = 0;
 
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		GetTestRunner().AddExpectedError(TEXT("is still executing - deferring it"), EAutomationExpectedErrorFlags::Contains, -1);
+
 		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
 
 		UE::Mass::FPhaseDescriptor CustomPhase;
@@ -1872,6 +1875,9 @@ struct FAsyncPhaseOverlapDeferralTest : FReportingPhasesTestBase
 		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
 		const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
 
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		GetTestRunner().AddExpectedError(TEXT("is still executing - deferring it"), EAutomationExpectedErrorFlags::Contains, -1);
+
 		// a worker-thread-capable payload holds PrePhysics' async tail open until the second task's trigger has
 		// returned and released it - the overlap window is deterministic, not a timing bet. The timeout is a
 		// wedge backstop only: with a working gate the release always comes first.
@@ -1998,6 +2004,9 @@ struct FSamePhaseGateDeferralTest : FReportingPhasesTestBase
 			return false;
 		}
 
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		GetTestRunner().AddExpectedError(TEXT("is still executing - deferring it"), EAutomationExpectedErrorFlags::Contains, -1);
+
 		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
 		const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
 
@@ -2076,6 +2085,9 @@ struct FLocalQueueSamePhaseDeferralTest : FReportingPhasesTestBase
 		{
 			return false;
 		}
+
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		GetTestRunner().AddExpectedError(TEXT("is still executing - deferring it"), EAutomationExpectedErrorFlags::Contains, -1);
 
 		// the local-queue driver shape: blocking execution, phases dispatched and pumped on GameThread_Local
 		PhaseManager->SetBlockMainThreadDuringProcessing(true);
@@ -2180,6 +2192,9 @@ struct FLocalQueueDriverStampTest : FReportingPhasesTestBase
 		}
 
 		PhaseManager->SetBlockMainThreadDuringProcessing(true);
+
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		GetTestRunner().AddExpectedError(TEXT("is still executing - deferring it"), EAutomationExpectedErrorFlags::Contains, -1);
 
 		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
 		const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
@@ -2291,6 +2306,9 @@ struct FSamePhaseChainBoundTest : FReportingPhasesTestBase
 			{
 				++PrePhysicsStartCount;
 			});
+		// the gate logs a production Warning for the first deferral it makes, which is this test's PASS path
+		GetTestRunner().AddExpectedError(TEXT("is still executing - deferring it"), EAutomationExpectedErrorFlags::Contains, -1);
+
 		Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([this](const float DeltaSeconds)
 			{
 				// re-request from EVERY execution's end (tick-driven, drained, and followed-up alike) while the budget lasts;
