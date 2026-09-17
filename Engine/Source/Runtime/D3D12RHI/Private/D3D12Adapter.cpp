@@ -538,6 +538,27 @@ FD3D12Adapter::FD3D12Adapter(FD3D12AdapterDesc& DescIn)
 	}
 }
 
+#if !PLATFORM_CPU_ARM_FAMILY && (PLATFORM_WINDOWS)
+// Convert structured exceptions during AGS device creation to AGS_FAILURE so the caller
+// can fall back to D3D12CreateDevice without AMD extensions.
+static AGSReturnCode SafeAgsCreateDevice(
+	AGSContext* Context,
+	const AGSDX12DeviceCreationParams* CreationParams,
+	const AGSDX12ExtensionParams* ExtensionParams,
+	AGSDX12ReturnedParams* ReturnedParams)
+{
+	__try
+	{
+		return agsDriverExtensionsDX12_CreateDevice(Context, CreationParams, ExtensionParams, ReturnedParams);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		UE_LOGF(LogD3D12RHI, Error, "agsDriverExtensionsDX12_CreateDevice threw an exception (0x%08X), falling back to D3D12CreateDevice without AMD extensions", GetExceptionCode());
+		return AGS_FAILURE;
+	}
+}
+#endif
+
 void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12Adapter::CreateRootDevice);
@@ -734,7 +755,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 
 		AGSDX12ReturnedParams DeviceCreationReturnedParams;
 		FMemory::Memzero(&DeviceCreationReturnedParams, sizeof(DeviceCreationReturnedParams));
-		AGSReturnCode DeviceCreation = agsDriverExtensionsDX12_CreateDevice(
+		AGSReturnCode DeviceCreation = SafeAgsCreateDevice(
 			FD3D12DynamicRHI::GetD3DRHI()->GetAmdAgsContext(),
 			&AmdDeviceCreationParams,
 			&AmdExtensionParams,
