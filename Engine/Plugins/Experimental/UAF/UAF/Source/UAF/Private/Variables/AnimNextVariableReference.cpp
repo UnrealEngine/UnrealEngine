@@ -2,6 +2,10 @@
 
 #include "Variables/AnimNextVariableReference.h"
 #include "AnimNextRigVMAsset.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
+#include "Templates/TypeHash.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 
 #if WITH_EDITOR
@@ -12,6 +16,30 @@
 #include "RigVMRuntimeAsset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableReference)
+
+namespace UE::UAF::Private
+{
+	// The mutex guards CachedProperty only. Parallel module ticks resolve the same reference at
+	// once, so the cached path needs a lock. Name, Object and CachedGuid change only while one
+	// thread owns the reference, so they need no lock.
+	//
+	// Shard the mutex by reference address so unrelated references do not interfere. Pad each
+	// shard to two cache lines, so adjacent-line prefetch does not create false sharing.
+	constexpr SIZE_T ShardAlignment = 2 * PLATFORM_CACHE_LINE_SIZE;
+	constexpr uint32 NumVariableCacheMutexes = 8;
+
+	struct alignas(ShardAlignment) FVariableCacheMutex
+	{
+		UE::FSharedMutex Mutex;
+	};
+
+	static FVariableCacheMutex GVariableCacheMutexes[NumVariableCacheMutexes];
+
+	static UE::FSharedMutex& GetVariableCacheMutex(const void* InReference)
+	{
+		return GVariableCacheMutexes[PointerHash(InReference) % NumVariableCacheMutexes].Mutex;
+	}
+}
 
 FAnimNextVariableReference FAnimNextVariableReference::FromProperty(const FProperty* InProperty, const UScriptStruct* InStruct)
 {
@@ -73,6 +101,47 @@ FAnimNextVariableReference::FAnimNextVariableReference(FName InName, FGuid InGui
 #else
 	check(Name != NAME_None);
 #endif // WITH_EDITORONLY_DATA
+}
+
+FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextVariableReference& InOther)
+	: Name(InOther.Name)
+	, Object(InOther.Object)
+	, CachedProperty(nullptr)	// Empty to avoid grabbing lock, will refresh when needed
+#if WITH_EDITORONLY_DATA
+	, CachedGuid(InOther.CachedGuid)
+#endif // WITH_EDITORONLY_DATA
+{
+}
+
+FAnimNextVariableReference& FAnimNextVariableReference::operator=(const FAnimNextVariableReference& InOther)
+{
+	if (this != &InOther)
+	{
+		Name = InOther.Name;
+		Object = InOther.Object;
+
+#if WITH_EDITORONLY_DATA
+		CachedGuid = InOther.CachedGuid;
+#endif // WITH_EDITORONLY_DATA
+
+		// Drop the cache for whatever this reference used to name.
+		UE::TUniqueLock UniqueLock(UE::UAF::Private::GetVariableCacheMutex(this));
+		CachedProperty.Reset();
+	}
+	return *this;
+}
+
+void FAnimNextVariableReference::Reset()
+{
+	Name = NAME_None;
+	Object = nullptr;
+
+#if WITH_EDITORONLY_DATA
+	CachedGuid.Invalidate();
+#endif // WITH_EDITORONLY_DATA
+
+	UE::TUniqueLock UniqueLock(UE::UAF::Private::GetVariableCacheMutex(this));
+	CachedProperty.Reset();
 }
 
 FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariableReference& InSoftReference)
@@ -220,6 +289,25 @@ bool FAnimNextVariableReference::IsValid() const
 
 const FProperty* FAnimNextVariableReference::ResolveProperty() const
 {
+	UE::FSharedMutex& CacheMutex = UE::UAF::Private::GetVariableCacheMutex(this);
+
+	{
+		UE::TSharedLock SharedLock(CacheMutex);
+		if (CachedProperty.IsResolved())
+		{
+			return CachedProperty.Get();
+		}
+	}
+
+	// The cache is cold or stale
+	UE::TUniqueLock UniqueLock(CacheMutex);
+
+	// Re-check. Another thread may have rebuilt the path while this one waited.
+	if (CachedProperty.IsResolved())
+	{
+		return CachedProperty.Get();
+	}
+
 	if (CachedProperty.IsPathToFieldEmpty() || CachedProperty.IsStale())
 	{
 		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object))
@@ -244,5 +332,6 @@ const FProperty* FAnimNextVariableReference::ResolveProperty() const
 			}
 		}
 	}
+
 	return CachedProperty.Get();
 }
