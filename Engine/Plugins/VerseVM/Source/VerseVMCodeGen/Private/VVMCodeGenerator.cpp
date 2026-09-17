@@ -6307,16 +6307,15 @@ public:
 		}
 	}
 
-	static VFunction& CompilePackage(
+	// Pass 1 - Bind definitions to placeholders in the environment so they can be referenced during body compilation in `CompilePackage`.
+	// This is separate from `CompilePackage` because packages in the same compilation unit (a dependency cycle) may reference
+	// each other's definitions in either direction, so every package in the unit must be prepared before any of them is compiled.
+	static void PreparePackage(
 		const FVmCodeGeneratorConfig& Config,
-		const uLang::CAstPackage* AstPackage,
 		const TArray<const uLang::CDefinition*>& Definitions,
 		CSymbolToResult& Environment,
-		TMap<const uLang::CScope*, FGlobalInitializer>& GlobalInitializers,
-		VPackage& Package,
-		VMutableArray& AllProcedures)
+		VPackage& Package)
 	{
-		// Pass 1 - Bind definitions to placeholders in the environment so they can be referenced during body compilation below.
 		/*
 		  [Extra placeholders]
 
@@ -6333,7 +6332,6 @@ public:
 		  gets unified with the "constructor wrapper" described above, since that's the common case for looking up the constructor
 		  function from the symbol table)
 		 */
-		TSet<const uLang::CModulePart*> ModuleParts;
 		for (const uLang::CDefinition* Definition : Definitions)
 		{
 			switch (Definition->GetKind())
@@ -6407,8 +6405,6 @@ public:
 				}
 				case uLang::CDefinition::EKind::Function:
 				{
-					ModuleParts.Add(Definition->_EnclosingScope.GetModulePart());
-
 					const uLang::CFunction& Function = static_cast<const uLang::CFunction&>(*Definition);
 
 					VRestValue FunctionValue(0);
@@ -6429,8 +6425,6 @@ public:
 				}
 				case uLang::CDefinition::EKind::Data:
 				{
-					ModuleParts.Add(Definition->_EnclosingScope.GetModulePart());
-
 					const uLang::CDataDefinition& Data = static_cast<const uLang::CDataDefinition&>(*Definition);
 
 					VRestValue DataValue(0);
@@ -6448,6 +6442,26 @@ public:
 				case uLang::CDefinition::EKind::TypeVariable:
 				default:
 					break;
+			}
+		}
+	}
+
+	static VFunction& CompilePackage(
+		const FVmCodeGeneratorConfig& Config,
+		const uLang::CAstPackage* AstPackage,
+		const TArray<const uLang::CDefinition*>& Definitions,
+		CSymbolToResult& Environment,
+		TMap<const uLang::CScope*, FGlobalInitializer>& GlobalInitializers,
+		VPackage& Package,
+		VMutableArray& AllProcedures)
+	{
+		TSet<const uLang::CModulePart*> ModuleParts;
+		for (const uLang::CDefinition* Definition : Definitions)
+		{
+			const uLang::CDefinition::EKind Kind = Definition->GetKind();
+			if (Kind == uLang::CDefinition::EKind::Function || Kind == uLang::CDefinition::EKind::Data)
+			{
+				ModuleParts.Add(Definition->_EnclosingScope.GetModulePart());
 			}
 		}
 
@@ -7048,6 +7062,11 @@ bool FVmCodeGenerator::ShouldCompileDefinition(const uLang::CSemanticProgram& Pr
 		default:
 			return false;
 	}
+}
+
+void FVmCodeGenerator::PreparePackage(const TArray<const uLang::CDefinition*>& Definitions, VPackage& Package)
+{
+	FVmCodeGeneratorImpl::PreparePackage(Config, Definitions, Outer, Package);
 }
 
 VFunction& FVmCodeGenerator::CompilePackage(

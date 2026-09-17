@@ -159,9 +159,14 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 
 	// Generate bytecode for compilation units (SCCs of packages) in dependency order.
 	TMap<const uLang::CScope*, Verse::FGlobalInitializer> GlobalInitializers;
+	TArray<TPair<const uLang::CAstPackage*, VPackage*>> SourcePackagesInUnit;
 	for (const uLang::CAstCompilationUnit* CompilationUnit : SemanticResult->GetIrProject()->OrderedCompilationUnits())
 	{
 		const uLang::EPackageRole Role = CompilationUnit->GetRole();
+
+		// Packages in the same unit may reference each other in either direction, so bind placeholders for all of them
+		// before compiling any bodies. Otherwise a reference into a not-yet-compiled sibling misses the symbol table.
+		SourcePackagesInUnit.Reset();
 		for (const uLang::CAstPackage* AstPackage : CompilationUnit->Packages())
 		{
 			const FUtf8StringView VersePackageName = FULangConversionUtils::ULangStringViewToFUtf8StringView(AstPackage->_Name.ToStringView());
@@ -198,8 +203,18 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 				NewPackage.RecordCells(Context);
 
 				TArray<const uLang::CDefinition*>& Definitions = DefinitionsPerPackage.FindOrAdd(AstPackage);
-				InitFunctions.AddValue(Context, CodeGenerator.CompilePackage(AstPackage, Definitions, GlobalInitializers, NewPackage, AllProcedures));
+				CodeGenerator.PreparePackage(Definitions, NewPackage);
+				SourcePackagesInUnit.Emplace(AstPackage, &NewPackage);
 			}
+		}
+
+		for (const TPair<const uLang::CAstPackage*, VPackage*>& SourcePackage : SourcePackagesInUnit)
+		{
+			const uLang::CAstPackage* AstPackage = SourcePackage.Key;
+			VPackage& NewPackage = *SourcePackage.Value;
+
+			FPackageScope PackageScope = Context.SetCurrentPackage(&NewPackage);
+			InitFunctions.AddValue(Context, CodeGenerator.CompilePackage(AstPackage, DefinitionsPerPackage.FindOrAdd(AstPackage), GlobalInitializers, NewPackage, AllProcedures));
 		}
 	}
 

@@ -240,6 +240,10 @@ public:
 	VERSEVMCODEGEN_API ~FVmCodeGenerator();
 
 	VERSEVMCODEGEN_API static bool ShouldCompileDefinition(const uLang::CSemanticProgram& Program, const uLang::CDefinition& Definition);
+
+	VERSEVMCODEGEN_API void PreparePackage(
+		const TArray<const uLang::CDefinition*>& Definitions,
+		VPackage& Package);
 	VERSEVMCODEGEN_API VFunction& CompilePackage(
 		const uLang::CAstPackage* AstPackage,
 		const TArray<const uLang::CDefinition*>& Definitions,
