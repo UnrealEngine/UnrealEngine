@@ -4697,7 +4697,10 @@ FConfigBranch& FConfigCacheIni::AddNewBranch(const FString& Filename)
 	if (FileAccess)
 	{
 		FileAccess->SetAsLoadTypeConfigSystem(*this, Branch->InMemoryFile);
-		FileAccess->OverrideFilenameToLoad = FName(FStringView(Filename));
+		// Do not set OverrideFilenameToLoad on the FConfigFile's FileAccess when adding branches, use the default
+		// behavior in FFile::GetFilenameToLoad() instead. The special case branches that need OverrideFilenameToLoad
+		// will add it at creation of the FConfigFile. Note that Filename (the branch's destination file) might be
+		// machine-specific and should not be used as the identifier for the ConfigFile the Branch affects.
 	}
 #endif
 	

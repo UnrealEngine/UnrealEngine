@@ -44,6 +44,12 @@ FName FFile::GetFilenameToLoad() const
 	{
 		return OverrideFilenameToLoad;
 	}
+	// Branch->IniName is used by FindBranch and is more authoritative for finding the ConfigFile than
+	// ConfigFile->Name.
+	if (ConfigFile->Branch && !ConfigFile->Branch->IniName.IsNone())
+	{
+		return ConfigFile->Branch->IniName;
+	}
 	return ConfigFile->Name;
 }
 

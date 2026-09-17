@@ -196,23 +196,8 @@ static FConfigFile* FindConfigCacheIniFile(FName ConfigPlatform, FName FileName)
 	// ForPlatform will return GConfig if ConfigPlatform is NAME_None
 	FConfigCacheIni* ConfigSystem = FConfigCacheIni::ForPlatform(ConfigPlatform);
 
-	// The ini files may have been recorded by fullpath or by shortname; search first for a fullpath match using
-	// FindConfigFile and if that fails search for the shortname match by iterating over all files in GConfig
-	FConfigFile* ConfigFile = ConfigSystem->FindConfigFile(FileName.ToString());
-	if (ConfigFile)
-	{
-		return ConfigFile;
-	}
-
-	for (const FString& ConfigFilename : ConfigSystem->GetFilenames())
-	{
-		ConfigFile = ConfigSystem->FindConfigFile(ConfigFilename);
-		if (ConfigFile->Name == FileName)
-		{
-			return ConfigFile;
-		}
-	}
-	return nullptr;
+	FConfigBranch* ConfigBranch = ConfigSystem->FindBranch(FileName, FileName.ToString());
+	return ConfigBranch ? &ConfigBranch->InMemoryFile : nullptr;
 }
 
 FString FCookConfigAccessTracker::GetValue(const FConfigAccessData& AccessData)
