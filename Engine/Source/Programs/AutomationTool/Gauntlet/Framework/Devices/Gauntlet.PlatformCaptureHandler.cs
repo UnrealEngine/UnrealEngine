@@ -38,6 +38,12 @@ namespace Gauntlet
 		/// </summary>
 		void Initialize(IEnumerable<string> Params);
 
+		/// <summary>
+		/// Nominal length in minutes of the capture being gathered next. Labels the results and may select how
+		/// they are judged.
+		/// </summary>
+		int CaptureDurationMinutes { get; set; }
+
 		/// <summary>True once a step has failed. The host should fail the test when this is set.</summary>
 		bool Failed { get; }
 
