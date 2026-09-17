@@ -4,6 +4,7 @@
 
 #include "Containers/BitArray.h"
 #include "Misc/StringOutputDevice.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "StructUtils/StructUtilsTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/FunctionFwd.h"
@@ -532,12 +533,56 @@ static_assert(sizeof(FBitSetContainer) == sizeof(FConstBitSetContainer)
 
 } // namespace FStructTypeBitSet
 
+namespace UE::StructUtils::Private
+{
+	struct FStructTypeDeathWatch;
+}
+
 /**
  * FStructTracker is a utility class used to track and map UStruct types to indices, which are used in bitsets.
  * It manages a mapping between UStruct instances and integer indices, allowing for efficient storage and querying
  * of types in a bitset
  *
  * The FStructTracker assigns an index to a given type the first time it encounters it
+ *
+ * Identity is the UStruct object: an index tracks the object, not its layout. A UUserDefinedStruct recompile
+ * mutates the object in place, so the index survives unchanged over a changed layout and nothing here notices;
+ * consumers caching layout by index are exposed. Not handled.
+ *
+ * Types are keyed by address, and each index records the address currently owning it. A lookup hit is validated by
+ * comparing the queried address with the index's owner.
+ *
+ * The type death watch - one process-wide listener on CoreUObject's object-deletion notification fanning out to every
+ * live tracker - is opt-in: the StructUtils.TypeDeathWatch console variable or EnableTypeDeathWatch(), one-way for the
+ * process. Armed, every destruction of a registered UStruct quarantines its index and clears the ownership before the
+ * memory can be recycled, so no lookup path resolves the stored weak pointer. Unarmed, only MarkStructTypeDead
+ * quarantines, ownership is never cleared, and from the first such quarantine on, hits additionally resolve the stored
+ * weak pointer to reject a recycled address; a type destroyed with no announcement at all still leaks its index to
+ * whatever type its recycled address is assigned to, which is the exposure arming exists to remove.
+ *
+ * Lookups (FindStructTypeIndex, FindOrAddStructTypeIndex's hit path) and availability reads (HasUnavailableTypes,
+ * IsStructTypeAvailable, GetUnavailableTypesMask, GetAvailabilityVersion) are lock-free. Every write happens under
+ * WriteLock, with one exception: GetBaseType's memoization, an idempotent same-value store. The invariant the
+ * lock-free readers rest on: the registration path (RegisterImplementation, revival included) is the only writer that
+ * reallocates or appends to state read without the lock; every other writer, the destruction watch above all, only
+ * ever stores into such state where it already exists (an owner slot, a bit in a mask word registration pre-sized,
+ * the flag bytes, the version word), stores a reader sees whole, and the one container it grows instead, the
+ * quarantine map, is read under the lock only. The watch runs wherever the engine routes
+ * UObject::ConditionalFinishDestroy for a UStruct: from the incremental purge, time-sliced across ticks with the
+ * garbage collection lock released, and from StaticAllocateObject's in-place object replacement, which the engine
+ * permits on the async loading thread; a lookup that does not itself hold the dying pointer cannot misresolve through
+ * it. A lock-free read concurrent with a registration on another thread remains the caller's responsibility to exclude.
+ *
+ * Delegates broadcast under WriteLock, after every state update, so listener bodies are serialized per tracker and
+ * observe the complete state they are told about; from the watch they also run under the tracker registry lock, the
+ * outer of the two. Code running under WriteLock - delegate listeners, and the caller-supplied BaseStructGetter, TypeValidation
+ * and RevivalValidation - must not register or dead-mark types on any tracker, nor construct or destroy trackers (including
+ * a first touch of a lazily constructed one); checked builds assert it for listeners. Such code may look types up as
+ * long as the lookup cannot register on a miss: FindStructTypeIndex and the bitsets' Contains overload taking a type
+ * pointer do not register; FindOrAddStructTypeIndex and everything built on it do - GetTypeIndex, GetTypeBitSet, Add,
+ * Remove, and the templated Contains<T>, whose first call for a given T registers it.
+ * Nothing therefore acquires the registry lock beneath a WriteLock, in or out of an AutoRTFM transaction, where the
+ * locks stay held until the transaction ends.
  *
  * Every exported boundary of this class that takes or returns a bitset container is deliberately typed at the
  * canonical inline size (FBitSetContainer/FConstBitSetContainer); bitsets with a non-canonical size interoperate
@@ -593,7 +638,7 @@ struct FStructTracker
 	 */
 	int32 Register(TNotNull<const UStruct*> InStructType)
 	{
-		return RegisterImplementation(InStructType, /*bCheckPrevious=*/true);
+		return RegisterImplementation(InStructType);
 	}
 
 	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
@@ -628,15 +673,56 @@ struct FStructTracker
 	 * Marks the given type as no longer available, quarantining its index. A quarantined index is never reused
 	 * for a different type, and registering a type with the same struct path (e.g. a brand new UScriptStruct
 	 * instance created for the type when its owning module gets reloaded) revives the original index.
-	 * Needs to be called while InStructType is still a valid object. Follows the same threading rules as type
-	 * registration (external synchronization required).
+	 * With the type death watch armed destruction quarantines automatically (see the class doc); calling this ahead
+	 * of it, e.g. at module unload, makes the type unavailable while it is still alive and resolvable, and with the
+	 * watch unarmed it is the only quarantine trigger. Needs to be called while InStructType is still a valid object.
+	 * Follows the same threading rules as type registration (external synchronization required).
 	 * @return the quarantined index, or INDEX_NONE if the type has never been registered with this tracker.
 	 */
 	UE_API int32 MarkStructTypeDead(TNotNull<const UStruct*> InStructType);
 
+	/** What one MarkStructTypesDeadIf call did. */
+	struct FDeadMarkSweepCounts
+	{
+		/** Available types the predicate matched, now quarantined pending revival. */
+		int32 NumQuarantined = 0;
+		/** Available entries whose types no longer resolved, now unavailable for good (see MarkStructTypesDeadIf). */
+		int32 NumLostEntriesRetired = 0;
+	};
+
 	/**
-	 * Checks whether the type at the given index is available, i.e. has not been marked dead.
-	 * Indices never dead-marked (including indices not registered yet) report as available.
+	 * Quarantines every available registered type the predicate matches, enumerating under WriteLock, so the sweep
+	 * cannot race a concurrent registration - the exclusion a caller-side enumeration would owe (see the class doc).
+	 * An available entry whose type no longer resolves even as unreachable is retired instead: made unavailable with
+	 * its ownership released, with no revival path, since the type died with nothing recording its struct path.
+	 * The predicate runs under WriteLock, and its WriteLock rules for caller-supplied callables apply (see the class
+	 * doc). A received type can be unreachable or garbage-marked but never past FinishDestroy - that resets the
+	 * serial number the stored weak pointer resolves by - so its name and outer chain are intact: within a purge no
+	 * destructor runs before every FinishDestroy has, so a resolvable type's outers still carry their names.
+	 * @param InPredicate - invoked for every available entry whose type still resolves; true quarantines it.
+	 * @return the number of types quarantined and of lost entries retired by this call.
+	 */
+	UE_API FDeadMarkSweepCounts MarkStructTypesDeadIf(TFunctionRef<bool(const UStruct&)> InPredicate);
+
+	/**
+	 * Sets the callable consulted before a quarantined index is revived: given the reincarnated type and the index,
+	 * false refuses the rebind - the index is retired for good and the reincarnation registers under a fresh index.
+	 * For owners whose per-index side state constrains what a revival may rebind (element classification); unset,
+	 * every same-path reincarnation revives. Runs under WriteLock with the caller-supplied-callable rules of the
+	 * class doc. Setting it replaces the previous value; not intended to toggle at runtime.
+	 */
+	UE_API void SetRevivalValidation(TFunction<bool(const UStruct&, int32)>&& InValidation);
+
+	/**
+	 * Arms the type death watch: from here on the destruction of any registered UStruct quarantines its index in
+	 * every live tracker (see the class doc). One-way for the process, idempotent, callable from any thread.
+	 * Also settable via the StructUtils.TypeDeathWatch console variable.
+	 */
+	static UE_API void EnableTypeDeathWatch();
+
+	/**
+	 * Checks whether the type at the given index is available, i.e. has not been quarantined by MarkStructTypeDead
+	 * or by its destruction. Indices never quarantined (including indices not registered yet) report as available.
 	 * @param StructTypeIndex - The index to test. Needs to be non-negative.
 	 * @return True if the type at the given index is available.
 	 */
@@ -646,7 +732,7 @@ struct FStructTracker
 	}
 
 	/**
-	 * Provides the bits of all the currently unavailable (dead-marked) type indices. Intended for masking
+	 * Provides the bits of all the currently unavailable (quarantined) type indices. Intended for masking
 	 * operations, like clearing dead bits from stored bitsets. The returned reference remains valid for the
 	 * tracker's lifetime and always reflects the current state.
 	 */
@@ -699,12 +785,23 @@ struct FStructTracker
 		StructTypesBitArray = CanonicalBitArray;
 	}
 
+	/**
+	 * Broadcast with a type and its index once a registration or a revival has completed every state update, on the
+	 * registering thread, under WriteLock: listener bodies are serialized per tracker and see the complete state,
+	 * debug names included, on both paths. Listeners maintaining index-keyed side state (classification bitsets etc.)
+	 * initialize the index's state here. A listener may look types up; it must not register or dead-mark types on any
+	 * tracker, nor construct or destroy trackers (see the class doc).
+	 */
 	FOnTypeRegistered OnTypeRegistered;
 
 	/**
-	 * Broadcast from MarkStructTypeDead, with the dead-marked type and its quarantined index, after the tracker's
-	 * state has been updated. Listeners maintaining index-keyed side state (classification bitsets etc.) use this
-	 * to clear the state held for the index; a later revival re-broadcasts OnTypeRegistered for it.
+	 * Broadcast with a type and its index once the index got quarantined, after the tracker's state has been updated,
+	 * under WriteLock: from MarkStructTypeDead with a live type, and from the destruction watch with a type past
+	 * FinishDestroy, whose pointer is valid only for the duration of the callback and only for identity and name reads.
+	 * The watch broadcasts mid-purge, under FUObjectArray's delete-listener lock and the tracker registry lock; the
+	 * dying type's ownership of its index is released right after the callback. Same listener rules
+	 * as OnTypeRegistered. Listeners maintaining index-keyed side state (classification bitsets etc.) use this to
+	 * clear the state held for the index; a later revival re-broadcasts OnTypeRegistered for it.
 	 */
 	FOnTypeDeadMarked OnTypeDeadMarked;
 
@@ -734,10 +831,7 @@ struct FStructTracker
 	 * Test seam forcing the availability version to an arbitrary value, e.g. to exercise the wrap-around
 	 * handling of version bumps. Debugging and testing purposes only.
 	 */
-	void DebugSetAvailabilityVersion(const uint32 InVersion)
-	{
-		AvailabilityVersion = InVersion;
-	}
+	UE_API void DebugSetAvailabilityVersion(const uint32 InVersion);
 
 	[[nodiscard]] UE_API const UStruct* DebugFindTypeByPartialName(const FString& PartialName) const;
 
@@ -748,41 +842,58 @@ protected:
 #endif // WITH_STRUCTUTILS_DEBUG
 
 protected:
-	UE_API int32 RegisterImplementation(TNotNull<const UStruct*> InStructType, const bool bCheckPrevious);
+	/**
+	 * Resolves InStructType to its index under WriteLock, registering or reviving it as needed and broadcasting
+	 * OnTypeRegistered when it does. Existence is re-probed under the lock, so the lock-free miss that brought a caller
+	 * here may turn into a hit.
+	 */
+	UE_API int32 RegisterImplementation(TNotNull<const UStruct*> InStructType);
 
-	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
-	int32 RegisterImplementation(const UStruct& InStructType, const bool bCheckPrevious)
+	UE_DEPRECATED(5.9, "Use overload taking TNotNull; the flag is ignored, existence is always re-probed")
+	int32 RegisterImplementation(TNotNull<const UStruct*> InStructType, const bool /*bCheckPrevious*/)
 	{
-		return RegisterImplementation(&InStructType, bCheckPrevious);
+		return RegisterImplementation(InStructType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull; the flag is ignored, existence is always re-probed")
+	int32 RegisterImplementation(const UStruct& InStructType, const bool /*bCheckPrevious*/)
+	{
+		return RegisterImplementation(&InStructType);
 	}
 
 	/**
-	 * Set whose element ids double as type indices. Elements are the types' pointer hashes, except when a pointer
-	 * hash collides with a stale entry at registration time - such entries get stored under a salted key and their
-	 * pointer hash is routed to the index via StructTypeHashAliases. Elements are never removed.
+	 * Set whose element ids double as type indices. Elements are the types' addresses, except when an address is
+	 * already a stale entry's at registration time - such entries get stored under a salted (odd) key and the address
+	 * is routed to the index via StructTypeAliases. Elements are never removed.
 	 */
-	TSet<uint32> StructTypeToIndexSet;
+	TSet<UPTRINT> StructTypeToIndexSet;
 	/** List of weak pointers to struct types, indexed by their assigned indices */
 	TArray<TWeakObjectPtr<const UStruct>, TInlineAllocator<64>> StructTypesList;
 	/**
-	 * Bits set for indices of types that have been marked dead via MarkStructTypeDead. The default, all-clear
-	 * state means every registered type is available.
+	 * The address currently owning each index, 0 for an index whose owner got destroyed and has not been revived.
+	 * A primary or alias hit is current only if the queried address equals the owner; revival transfers ownership
+	 * to the reincarnated type's address.
+	 */
+	TArray<UPTRINT, TInlineAllocator<64>> IndexOwnerAddresses;
+	/**
+	 * Bits set for quarantined indices, whether via MarkStructTypeDead or via the type's destruction. The default,
+	 * all-clear state means every registered type is available.
 	 */
 	FStructTypeBitSet::FBitSetContainer UnavailableTypesMask;
-	/** Maps struct paths of dead-marked types to their quarantined indices, pending potential revival. */
+	/** Maps struct paths of quarantined types to their indices, pending potential revival. */
 	TMap<FTopLevelAssetPath, int32> QuarantinedTypes;
 	/**
-	 * Secondary lookup routing pointer hashes to type indices whenever the primary lookup cannot. Entries of
+	 * Secondary lookup routing addresses to type indices whenever the primary lookup cannot. Entries of
 	 * StructTypeToIndexSet are never removed (element ids double as type indices), so this map serves:
-	 * (a) types revived from quarantine under a new pointer, whose new pointer hash gets routed to the original
-	 *     index, and
-	 * (b) types whose pointer hash collided with a stale primary entry at registration time (a freed struct's
-	 *     recycled address) and therefore got their primary entry stored under a salted key.
-	 * A single hash can accumulate multiple candidate indices over a process lifetime; consumers iterate all
-	 * candidates for the hash and pick the one whose stored weak pointer matches the queried type. Consulted
-	 * only when the primary lookup misses or fails its identity validation.
+	 * (a) types revived from quarantine at a new address, routed to their original index, and
+	 * (b) types whose address was a stale entry's at registration time (the dead type's memory got recycled) and
+	 *     therefore got their primary entry stored under a salted key.
+	 * Alias hits are validated against IndexOwnerAddresses like primary hits. Quarantining leaves the alias in place,
+	 * so a dead-marked salted type keeps resolving while alive; revival prunes it before routing the new address.
 	 */
-	TMultiMap<uint32, int32> StructTypeHashAliases;
+	TMap<UPTRINT, int32> StructTypeAliases;
+	/** Serializes every writer, see the class doc. TryReviveStructType and QuarantineStructType expect the caller to hold it. */
+	mutable FTransactionallySafeCriticalSection WriteLock;
 	/** See GetAvailabilityVersion for semantics. */
 	uint32 AvailabilityVersion = 1;
 	/** Hash used during serialization to detect mismatches */
@@ -790,22 +901,21 @@ protected:
 	/** Flag indicating whether this tracker is serializable */
 	uint32 bIsSerializable : 1 = true;
 	/**
-	 * Mirrors "UnavailableTypesMask has any bits set", maintained by dead-marking and revival. See HasUnavailableTypes.
-	 * Deliberately a standalone bool rather than a bitfield sharing a word with other flags, so a future cross-thread
-	 * contract can promote it to an atomic without unpacking a shared word. Same goes for bEverHadTypeDeadMarked.
+	 * Mirrors "UnavailableTypesMask has any bits set", maintained by quarantining and revival. See HasUnavailableTypes.
 	 */
 	bool bHasUnavailableTypes = false;
 	/**
-	 * Set the first time any type ever gets dead-marked on this tracker and never cleared afterwards (unlike
-	 * bHasUnavailableTypes, which drops back to false once the last dead type revives). While set, primary-lookup
-	 * hash hits get validated against the stored weak pointer, since a dead type's recycled address could otherwise
-	 * route an unrelated type to a stale entry. Deliberately a standalone bool, see bHasUnavailableTypes.
+	 * Set when an index gets quarantined while the type death watch is unarmed: its owner address will not be cleared
+	 * at destruction, so from then on hits must also resolve the stored weak pointer to reject a recycled address.
+	 * Sticky, since an entry quarantined before a later arming keeps its stale owner.
 	 */
-	bool bEverHadTypeDeadMarked = false;
+	bool bValidateHits = false;
 	/** Function to retrieve the base UStruct */
 	const FBaseStructGetter BaseStructGetter;
 	/** Function to perform additional type verification */
 	const FTypeValidation TypeVerification;
+	/** See SetRevivalValidation. Written under WriteLock, read only by the registration path under the same lock. */
+	TFunction<bool(const UStruct&, int32)> RevivalValidation;
 
 	/** Bumps the availability version, skipping over the reserved 0 value on wrap-around. */
 	void BumpAvailabilityVersion()
@@ -817,14 +927,45 @@ protected:
 	}
 
 	/**
-	 * Consulted on the registration miss path: if InStructType's struct path matches a quarantined entry, the
-	 * original index gets revived and rebound to InStructType.
+	 * Consulted on the registration miss path, under WriteLock: if InStructType's struct path matches a quarantined
+	 * entry, the original index gets revived, rebound to InStructType and re-broadcast via OnTypeRegistered.
 	 * @return the revived index, or INDEX_NONE if the type's path is not quarantined.
 	 */
-	int32 TryReviveStructType(TNotNull<const UStruct*> InStructType, const uint32 InPointerHash);
+	int32 TryReviveStructType(TNotNull<const UStruct*> InStructType, const UPTRINT InKey);
+
+	/**
+	 * Quarantines the given, currently available index of InStructType and broadcasts OnTypeDeadMarked, under
+	 * WriteLock. Shared by MarkStructTypeDead and the destruction watch; the latter passes a type past FinishDestroy,
+	 * so InStructType is only read for its path.
+	 * Name and outer live in UObjectBase, garbage collection keeps the outer reachable while the inner is, and within
+	 * a purge every FinishDestroy precedes every destructor, so the read is safe; the exit purge, where that phase
+	 * split does not hold, is skipped by the watch.
+	 */
+	void QuarantineStructType(TNotNull<const UStruct*> InStructType, const int32 StructTypeIndex);
+
+	/** @return the index the alias map routes Key to, provided Key still owns that index, INDEX_NONE otherwise. */
+	int32 FindAliasedIndex(const UPTRINT Key) const;
+
+	/** @return the index Key resolves to by ownership alone, primary or aliased, INDEX_NONE otherwise. See bValidateHits for when ownership alone is not enough. */
+	int32 FindIndexForAddress(const UPTRINT Key) const;
+
+	/** @return whether the hit at Index can be returned for InStructType; resolves the stored weak pointer only when bValidateHits demands it. */
+	bool ValidateHit(const int32 Index, TNotNull<const UStruct*> InStructType) const
+	{
+		return LIKELY(!bValidateHits) || StructTypesList[Index].GetEvenIfUnreachable() == InStructType;
+	}
+
+	/**
+	 * Called by the destruction watch for every UStruct past FinishDestroy. Quarantines the type's index if this
+	 * tracker holds it and it is still available, and releases the address's ownership of the index; a no-op for
+	 * types this tracker does not hold.
+	 */
+	void OnStructTypeDestroyed(TNotNull<const UStruct*> InStructType);
 
 private:
-	mutable const UStruct* BaseType;
+	friend struct UE::StructUtils::Private::FStructTypeDeathWatch;
+
+	mutable const UStruct* BaseType = nullptr;
 };
 
 /**

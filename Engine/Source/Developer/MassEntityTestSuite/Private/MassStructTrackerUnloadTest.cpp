@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "HAL/IConsoleManager.h"
 #include "MassEntityTestTypes.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "StructUtils/StructTypeBitSet.h"
@@ -27,6 +29,88 @@ struct FTestStructTracker : FStructTracker
 	{
 		// keep this throwaway tracker out of the global bitset serialization dictionary
 		bIsSerializable = false;
+	}
+
+	/**
+	 * Plants a quarantined, ownerless primary-map entry keyed by InRecyclingStruct's address and bound to a purged
+	 * type (a null weak pointer) quarantined under an unrelated path: the tracker state after a registered type of
+	 * that path got garbage-collected and InRecyclingStruct got allocated at its recycled address.
+	 * @return the planted stale entry's index.
+	 */
+	int32 PlantStaleEntryAt(TNotNull<const UStruct*> InRecyclingStruct)
+	{
+		return PlantQuarantinedEntryAt(InRecyclingStruct, FTopLevelAssetPath(TEXT("/PlantedStale"), TEXT("PlantedStaleType")));
+	}
+
+	/**
+	 * Like PlantStaleEntryAt, but quarantined under InReincarnation's own path: the state left behind when a type
+	 * got destroyed and its reincarnation was allocated at the very same address.
+	 */
+	int32 PlantDeadIncarnationAt(TNotNull<const UStruct*> InReincarnation)
+	{
+		return PlantQuarantinedEntryAt(InReincarnation, FTopLevelAssetPath(InReincarnation));
+	}
+
+	/**
+	 * Like PlantStaleEntryAt, but modelling the aftermath of the destruction happening with the death watch unarmed:
+	 * the entry still owns the recycled address, and hit validation is on, as the unwatched quarantine left it.
+	 */
+	int32 PlantUnwatchedStaleEntryAt(TNotNull<const UStruct*> InRecyclingStruct)
+	{
+		const int32 Index = PlantStaleEntryAt(InRecyclingStruct);
+		IndexOwnerAddresses[Index] = reinterpret_cast<UPTRINT>(static_cast<const UStruct*>(InRecyclingStruct));
+		bValidateHits = true;
+		return Index;
+	}
+
+	/** Like PlantDeadIncarnationAt, with the unwatched aftermath of PlantUnwatchedStaleEntryAt. */
+	int32 PlantUnwatchedDeadIncarnationAt(TNotNull<const UStruct*> InReincarnation)
+	{
+		const int32 Index = PlantDeadIncarnationAt(InReincarnation);
+		IndexOwnerAddresses[Index] = reinterpret_cast<UPTRINT>(static_cast<const UStruct*>(InReincarnation));
+		bValidateHits = true;
+		return Index;
+	}
+
+	/**
+	 * Plants an AVAILABLE entry whose type is gone (null weak pointer, ownership still held under a fabricated
+	 * key): the state a type destroyed with the watch unarmed and never dead-marked leaves behind, which only
+	 * MarkStructTypesDeadIf's retirement can make unavailable.
+	 * @return the planted lost entry's index.
+	 */
+	int32 PlantLostEntry()
+	{
+		static UPTRINT FabricatedKey = 0x7001;
+		FabricatedKey += 2;
+		const FSetElementId ElementId = StructTypeToIndexSet.Add(FabricatedKey);
+		checkf(StructTypesList.Num() == ElementId.AsInteger()
+			, TEXT("The planted state is only representative while set element ids double as type indices, the invariant RegisterImplementation asserts."));
+		const int32 Index = ElementId.AsInteger();
+		StructTypesList.Add(TWeakObjectPtr<const UStruct>());
+		IndexOwnerAddresses.Add(FabricatedKey);
+#if WITH_STRUCTUTILS_DEBUG
+		DebugStructTypeNamesList.Add(FName(TEXT("PlantedLostType")));
+#endif // WITH_STRUCTUTILS_DEBUG
+		return Index;
+	}
+
+	int32 PlantQuarantinedEntryAt(TNotNull<const UStruct*> InStruct, const FTopLevelAssetPath& QuarantinePath)
+	{
+		const FSetElementId ElementId = StructTypeToIndexSet.Add(reinterpret_cast<UPTRINT>(static_cast<const UStruct*>(InStruct)));
+		checkf(StructTypesList.Num() == ElementId.AsInteger()
+			, TEXT("The planted state is only representative while set element ids double as type indices, the invariant RegisterImplementation asserts."));
+		const int32 Index = ElementId.AsInteger();
+		StructTypesList.Add(TWeakObjectPtr<const UStruct>());
+		IndexOwnerAddresses.Add(0);
+		QuarantinedTypes.Add(QuarantinePath, Index);
+		UnavailableTypesMask.AddAtIndex(Index);
+		bHasUnavailableTypes = true;
+		BumpAvailabilityVersion();
+#if WITH_STRUCTUTILS_DEBUG
+		DebugStructTypeNamesList.Add(FName(TEXT("PlantedStaleType")));
+		DebugPathToIndexMap.Add(QuarantinePath, Index);
+#endif // WITH_STRUCTUTILS_DEBUG
+		return Index;
 	}
 };
 
@@ -74,6 +158,12 @@ struct FStructTrackerAvailabilityTestBase : FAITestBase
 {
 	FTestStructTracker Tracker;
 
+	/** These tests exercise destruction-driven quarantine, so they need the opt-in watch armed; arming is one-way and idempotent, and the unarmed paths are covered through the PlantUnwatched* seams. */
+	FStructTrackerAvailabilityTestBase()
+	{
+		FStructTracker::EnableTypeDeathWatch();
+	}
+
 	/**
 	 * Creates a transient UScriptStruct deriving from FMassFragment. By default the struct is rooted until
 	 * TearDown; pass bRootedUntilTearDown = false for structs whose genuine, GC-driven destruction is the point
@@ -94,6 +184,18 @@ struct FStructTrackerAvailabilityTestBase : FAITestBase
 		{
 			AddAutoDestroyObject(*NewStruct);
 		}
+		return NewStruct;
+	}
+
+	/**
+	 * Creates a struct rooted for the rest of the process. For types registered with a tracker that outlives the
+	 * test: a type in a process-wide tracker that gets destroyed later gets quarantined there for good, since nothing
+	 * ever re-registers a test type's path.
+	 */
+	UScriptStruct* CreatePermanentTestStruct(const FName StructName = FName())
+	{
+		UScriptStruct* NewStruct = CreateTestStruct(StructName, /*bRootedUntilTearDown=*/false);
+		NewStruct->AddToRoot();
 		return NewStruct;
 	}
 
@@ -219,8 +321,8 @@ IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.
 	const uint32 VersionAfterRevival = Tracker.GetAvailabilityVersion();
 
 	// The old instance is still alive under its retired name, but the index is owned by the revived instance now.
-	// The stale identity fails the primary hash hit's weak-pointer validation and misses the alias map (keyed by
-	// the revived pointer's hash), so dead-marking with it must be a no-op rather than re-quarantining the index.
+	// The retired address fails the ownership compare and has no alias, so dead-marking with it must be a no-op
+	// rather than re-quarantining the index.
 	AITEST_EQUAL("Dead-marking with the stale pointer is a no-op", Tracker.MarkStructTypeDead(StructA), (int32)INDEX_NONE);
 	AITEST_TRUE("The revived index stays available", Tracker.IsStructTypeAvailable(IndexA));
 	AITEST_FALSE("No unavailable types got introduced", Tracker.HasUnavailableTypes());
@@ -310,8 +412,9 @@ IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.
 {
 	FBitSetTestTracker& BitSetTracker = FTestAvailabilityBitSetStructTrackerWrapper::StructTracker;
 
-	UScriptStruct* StructA = CreateTestStruct();
-	UScriptStruct* StructB = CreateTestStruct();
+	// the file-local tracker outlives the test, so its types have to as well
+	UScriptStruct* StructA = CreatePermanentTestStruct();
+	UScriptStruct* StructB = CreatePermanentTestStruct();
 
 	FTestAvailabilityBitSet BitSet;
 	BitSet.Add(StructA);
@@ -327,7 +430,10 @@ IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.
 	AITEST_TRUE("The live type's bit survives the masking", BitSet.Contains(StructB));
 
 	// leave the file-local shared tracker with all its types available for any subsequent test using it
-	UScriptStruct* ReincarnatedStructA = CreateReincarnatedStruct(*StructA);
+	const FName OriginalName = StructA->GetFName();
+	const FName RetiredName = MakeUniqueObjectName(GetTransientPackage(), UScriptStruct::StaticClass(), TEXT("StructTrackerTestType_Retired"));
+	verify(StructA->Rename(*RetiredName.ToString(), /*NewOuter=*/nullptr, REN_NonTransactional | REN_DontCreateRedirectors));
+	UScriptStruct* ReincarnatedStructA = CreatePermanentTestStruct(OriginalName);
 	BitSetTracker.FindOrAddStructTypeIndex(ReincarnatedStructA);
 	AITEST_FALSE("The file-local tracker leaves the test with all types available", BitSetTracker.HasUnavailableTypes());
 
@@ -354,6 +460,380 @@ IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.
 	AITEST_TRUE("The revived index is available again", Tracker.IsStructTypeAvailable(Index));
 	AITEST_EQUAL("The revived index resolves to the replacement instance", Tracker.GetStructType(Index), (const UStruct*)ReplacementStruct);
 	AITEST_FALSE("No unavailable types remain after the revival", Tracker.HasUnavailableTypes());
+
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", UnannouncedDestructionQuarantines)
+{
+	UScriptStruct* StructA = CreateTestStruct();
+	const int32 IndexA = Tracker.FindOrAddStructTypeIndex(StructA);
+
+	const FName StructPathName = MakeUniqueObjectName(GetTransientPackage(), UScriptStruct::StaticClass(), TEXT("StructTrackerTestType"));
+	UScriptStruct* DoomedStruct = CreateTestStruct(StructPathName, /*bRootedUntilTearDown=*/false);
+	const int32 Index = Tracker.FindOrAddStructTypeIndex(DoomedStruct);
+	AITEST_TRUE("The registered type is available", Tracker.IsStructTypeAvailable(Index));
+
+	// nobody dead-marks: the destruction itself has to quarantine the index
+	DoomedStruct = nullptr;
+	CollectGarbage(RF_NoFlags);
+
+	AITEST_NULL("The tracker's weak entry goes null once the struct is destroyed", Tracker.GetStructType(Index));
+	AITEST_FALSE("The destruction quarantined the index", Tracker.IsStructTypeAvailable(Index));
+	AITEST_TRUE("The tracker reports unavailable types", Tracker.HasUnavailableTypes());
+	AITEST_TRUE("The unrelated type stays available", Tracker.IsStructTypeAvailable(IndexA));
+	AITEST_EQUAL("The unrelated type still resolves to its index", Tracker.FindStructTypeIndex(StructA), IndexA);
+
+	UScriptStruct* ReplacementStruct = CreateTestStruct(StructPathName);
+	AITEST_EQUAL("A fresh struct under the destroyed type's path revives the original index", Tracker.FindOrAddStructTypeIndex(ReplacementStruct), Index);
+	AITEST_TRUE("The revived index is available again", Tracker.IsStructTypeAvailable(Index));
+	AITEST_EQUAL("The revived index resolves to the replacement instance", Tracker.GetStructType(Index), (const UStruct*)ReplacementStruct);
+	AITEST_EQUAL("The replacement resolves to the revived index", Tracker.FindStructTypeIndex(ReplacementStruct), Index);
+	AITEST_FALSE("No unavailable types remain after the revival", Tracker.HasUnavailableTypes());
+
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", RecycledAddressOfDestroyedType)
+{
+	UScriptStruct* StructA = CreateTestStruct();
+	const int32 IndexA = Tracker.FindOrAddStructTypeIndex(StructA);
+
+	// the planted entry gives RecyclingStruct's address a primary hit on a quarantined, purged type, so every lookup
+	// below takes the recycled-address path
+	UScriptStruct* RecyclingStruct = CreateTestStruct();
+	const int32 StaleIndex = Tracker.PlantStaleEntryAt(RecyclingStruct);
+
+	AITEST_EQUAL("A lookup hitting the stale entry reports a miss rather than the stale index"
+		, Tracker.FindStructTypeIndex(RecyclingStruct), (int32)INDEX_NONE);
+
+	const int32 NumBeforeRegistration = Tracker.Num();
+	const int32 NewIndex = Tracker.FindOrAddStructTypeIndex(RecyclingStruct);
+	AITEST_NOT_EQUAL("Registration hitting the stale entry doesn't inherit the stale index", NewIndex, StaleIndex);
+	AITEST_EQUAL("The salted registration appends a new entry", Tracker.Num(), NumBeforeRegistration + 1);
+	AITEST_EQUAL("The new index is the appended entry's", NewIndex, NumBeforeRegistration);
+	AITEST_EQUAL("The new index resolves to the recycled-address type", Tracker.GetStructType(NewIndex), (const UStruct*)RecyclingStruct);
+	AITEST_TRUE("The new index is available", Tracker.IsStructTypeAvailable(NewIndex));
+	AITEST_NULL("The stale index keeps resolving to nothing", Tracker.GetStructType(StaleIndex));
+	AITEST_FALSE("The stale index stays quarantined", Tracker.IsStructTypeAvailable(StaleIndex));
+
+	// steady-state lookups route through the alias map (the salted registration left the address aliased)
+	AITEST_EQUAL("Repeated FindOrAddStructTypeIndex resolves to the new index", Tracker.FindOrAddStructTypeIndex(RecyclingStruct), NewIndex);
+	AITEST_EQUAL("FindStructTypeIndex resolves to the new index", Tracker.FindStructTypeIndex(RecyclingStruct), NewIndex);
+	AITEST_EQUAL("Register resolves to the new index", Tracker.Register(RecyclingStruct), NewIndex);
+
+	AITEST_EQUAL("The unrelated type still resolves to its index", Tracker.FindStructTypeIndex(StructA), IndexA);
+
+	// dead-marking the recycled-address type must quarantine its own index, not the stale one it collides with, and
+	// the type has to stay resolvable while alive, without the lookups reviving it
+	const uint32 VersionBeforeDeadMark = Tracker.GetAvailabilityVersion();
+	AITEST_EQUAL("Dead-marking the recycled-address type targets its own index", Tracker.MarkStructTypeDead(RecyclingStruct), NewIndex);
+	AITEST_FALSE("Its index is quarantined", Tracker.IsStructTypeAvailable(NewIndex));
+	AITEST_FALSE("The stale index is unaffected", Tracker.IsStructTypeAvailable(StaleIndex));
+	AITEST_EQUAL("The dead-marked type keeps resolving via FindStructTypeIndex", Tracker.FindStructTypeIndex(RecyclingStruct), NewIndex);
+	AITEST_EQUAL("The dead-marked type keeps resolving via FindOrAddStructTypeIndex", Tracker.FindOrAddStructTypeIndex(RecyclingStruct), NewIndex);
+	AITEST_EQUAL("The dead-marked type keeps resolving via Register", Tracker.Register(RecyclingStruct), NewIndex);
+	AITEST_FALSE("The lookups didn't revive the index", Tracker.IsStructTypeAvailable(NewIndex));
+	AITEST_EQUAL("The lookups didn't register anything", Tracker.Num(), NumBeforeRegistration + 1);
+	AITEST_EQUAL("The dead-mark bumped the version once", (int32)Tracker.GetAvailabilityVersion(), (int32)VersionBeforeDeadMark + 1);
+
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", RevivalAtRecycledAddress)
+{
+	UScriptStruct* StructA = CreateTestStruct();
+	const int32 IndexA = Tracker.FindOrAddStructTypeIndex(StructA);
+
+	// the planted entry is the reincarnation's own dead predecessor, allocated at the very address the reincarnation
+	// now occupies, so the revival has to rebind the primary entry rather than alias it
+	UScriptStruct* Reincarnation = CreateTestStruct();
+	const int32 DeadIndex = Tracker.PlantDeadIncarnationAt(Reincarnation);
+	AITEST_EQUAL("Before the revival the address doesn't resolve", Tracker.FindStructTypeIndex(Reincarnation), (int32)INDEX_NONE);
+
+	const int32 NumBeforeRevival = Tracker.Num();
+	AITEST_EQUAL("Register revives the predecessor's index", Tracker.Register(Reincarnation), DeadIndex);
+	AITEST_EQUAL("The revival didn't register a new entry", Tracker.Num(), NumBeforeRevival);
+	AITEST_TRUE("The revived index is available", Tracker.IsStructTypeAvailable(DeadIndex));
+	AITEST_FALSE("No unavailable types remain", Tracker.HasUnavailableTypes());
+	AITEST_EQUAL("The revived index resolves to the reincarnation", Tracker.GetStructType(DeadIndex), (const UStruct*)Reincarnation);
+	AITEST_EQUAL("FindStructTypeIndex resolves to the revived index", Tracker.FindStructTypeIndex(Reincarnation), DeadIndex);
+	AITEST_EQUAL("FindOrAddStructTypeIndex resolves to the revived index", Tracker.FindOrAddStructTypeIndex(Reincarnation), DeadIndex);
+	AITEST_EQUAL("The unrelated type still resolves to its index", Tracker.FindStructTypeIndex(StructA), IndexA);
+
+	return true;
+}
+
+/**
+ * The predicate sweep: dead-marks matching available types under the tracker's own lock, skips types already
+ * quarantined, and retires available entries whose types no longer resolve - unavailable for good, since a lost
+ * type recorded no path to revive under.
+ */
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", SweepDeadMarksByPredicateAndRetiresLostEntries)
+{
+	UScriptStruct* StructA = CreateTestStruct();
+	UScriptStruct* StructB = CreateTestStruct();
+	const int32 IndexA = Tracker.FindOrAddStructTypeIndex(StructA);
+	const int32 IndexB = Tracker.FindOrAddStructTypeIndex(StructB);
+	const int32 LostIndex = Tracker.PlantLostEntry();
+
+	const FStructTracker::FDeadMarkSweepCounts Counts = Tracker.MarkStructTypesDeadIf(
+		[StructA](const UStruct& Type) { return &Type == StructA; });
+	AITEST_EQUAL("One type is expected to be quarantined", Counts.NumQuarantined, 1);
+	AITEST_EQUAL("The lost entry is expected to be retired", Counts.NumLostEntriesRetired, 1);
+	AITEST_FALSE("The matched type's index is expected to be quarantined", Tracker.IsStructTypeAvailable(IndexA));
+	AITEST_TRUE("The unmatched type's index is expected to stay available", Tracker.IsStructTypeAvailable(IndexB));
+	AITEST_FALSE("The lost entry's index is expected to be unavailable", Tracker.IsStructTypeAvailable(LostIndex));
+
+	// quarantined entries are skipped, and the retired entry does not resurface: a repeat sweep is a no-op
+	const FStructTracker::FDeadMarkSweepCounts RepeatCounts = Tracker.MarkStructTypesDeadIf(
+		[](const UStruct&) { return true; });
+	AITEST_EQUAL("The repeat sweep quarantines only the remaining available type", RepeatCounts.NumQuarantined, 1);
+	AITEST_EQUAL("The repeat sweep retires nothing", RepeatCounts.NumLostEntriesRetired, 0);
+	AITEST_FALSE("The remaining type's index is expected to be quarantined now", Tracker.IsStructTypeAvailable(IndexB));
+
+	// a quarantined type still revives by path; the retired entry never does - its path was never recorded
+	UScriptStruct* ReincarnationA = CreateReincarnatedStruct(*StructA);
+	AITEST_EQUAL("The quarantined type's reincarnation revives its index", Tracker.FindOrAddStructTypeIndex(ReincarnationA), IndexA);
+	AITEST_TRUE("The revived index is available", Tracker.IsStructTypeAvailable(IndexA));
+	AITEST_FALSE("The retired index stays unavailable", Tracker.IsStructTypeAvailable(LostIndex));
+
+	return true;
+}
+
+/**
+ * The revival gate: a quarantined index whose reincarnation the bound validation refuses is retired for good - the
+ * reincarnation registers fresh, and dropping the quarantine entry keeps any later same-path reincarnation from
+ * reviving it either.
+ */
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", RevivalValidationRefusesAndRetires)
+{
+	UScriptStruct* StructA = CreateTestStruct();
+	const int32 IndexA = Tracker.FindOrAddStructTypeIndex(StructA);
+	AITEST_EQUAL("The type is expected to be dead-marked", Tracker.MarkStructTypeDead(StructA), IndexA);
+
+	const UStruct* SeenByGate = nullptr;
+	Tracker.SetRevivalValidation([&SeenByGate](const UStruct& Type, int32 /*Index*/)
+		{
+			SeenByGate = &Type;
+			return false;
+		});
+
+	UScriptStruct* Reincarnation = CreateReincarnatedStruct(*StructA);
+	const int32 FreshIndex = Tracker.FindOrAddStructTypeIndex(Reincarnation);
+	AITEST_EQUAL("The gate is expected to see the reincarnation", SeenByGate, (const UStruct*)Reincarnation);
+	AITEST_NOT_EQUAL("The refused reincarnation registers a fresh index", FreshIndex, IndexA);
+	AITEST_TRUE("The fresh index is available", Tracker.IsStructTypeAvailable(FreshIndex));
+	AITEST_FALSE("The refused index stays retired", Tracker.IsStructTypeAvailable(IndexA));
+
+	// with the gate cleared, normal revival resumes on the fresh index while the retired one stays out of reach
+	Tracker.SetRevivalValidation({});
+	AITEST_EQUAL("The fresh type is expected to be dead-marked", Tracker.MarkStructTypeDead(Reincarnation), FreshIndex);
+	UScriptStruct* SecondReincarnation = CreateReincarnatedStruct(*Reincarnation);
+	AITEST_EQUAL("A later same-path reincarnation revives the fresh index, not the retired one"
+		, Tracker.FindOrAddStructTypeIndex(SecondReincarnation), FreshIndex);
+	AITEST_FALSE("The retired index stays unavailable", Tracker.IsStructTypeAvailable(IndexA));
+
+	return true;
+}
+
+/**
+ * Registration with a pointer to a type past FinishDestroy but not yet freed must refuse rather than revive: the
+ * type's path still resolves, so the revival would rebind its quarantined index to an address about to be recycled,
+ * handing the index to whatever type is allocated there next. Automation-only: the fired ensure is expected here,
+ * and the Catch2 runner turns any fired ensure into a failure.
+ */
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", FinishDestroyedTypeDoesNotRevive)
+{
+	// The expected ensure reports as a multi-line error block (banner, blank line, callstack) that per-line
+	// expected-error patterns cannot cover, so its report is routed to warnings for this scope. Suppressed rather
+	// than counted, since the ensure reports once per session and a repeat run exercises the refusal silently.
+	IConsoleVariable* EnsuresAreErrors = IConsoleManager::Get().FindConsoleVariable(TEXT("core.EnsuresAreErrors"));
+	AITEST_NOT_NULL("core.EnsuresAreErrors is expected to exist", EnsuresAreErrors);
+	const int32 EnsureVerbosityRestore = EnsuresAreErrors->GetInt();
+	EnsuresAreErrors->Set(0, ECVF_SetByCode);
+	ON_SCOPE_EXIT { EnsuresAreErrors->Set(EnsureVerbosityRestore, ECVF_SetByCode); };
+	GetTestRunner().AddExpectedMessagePlain(TEXT("Ensure condition failed"), EAutomationExpectedMessageFlags::Contains, -1);
+
+	// Rooted for the process: the purge's destroy loop asserts its objects are not already FinishDestroyed, so the
+	// manually destroyed struct below must never become collectable.
+	UScriptStruct* DyingStruct = CreatePermanentTestStruct();
+	const int32 Index = Tracker.FindOrAddStructTypeIndex(DyingStruct);
+	AITEST_TRUE("The type is expected to register while alive", Index != INDEX_NONE);
+
+	// the same path the purge takes, without freeing the memory: the watch quarantines the index and releases the
+	// ownership, and the object keeps its name and outer
+	DyingStruct->ConditionalBeginDestroy();
+	DyingStruct->ConditionalFinishDestroy();
+
+	AITEST_FALSE("The destruction is expected to quarantine the index", Tracker.IsStructTypeAvailable(Index));
+	AITEST_EQUAL("The dying pointer is expected to no longer resolve", Tracker.FindStructTypeIndex(DyingStruct), (int32)INDEX_NONE);
+
+	AITEST_EQUAL("Registering the dying pointer is expected to refuse rather than revive"
+		, Tracker.FindOrAddStructTypeIndex(DyingStruct), (int32)INDEX_NONE);
+	AITEST_FALSE("The quarantine is expected to stand", Tracker.IsStructTypeAvailable(Index));
+
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", UnwatchedStaleOwnerHitRejected)
+{
+	// the planted entry still owns the recycled address (its type died with the watch unarmed, so nothing cleared
+	// the ownership); hit validation is what has to keep the address from inheriting the dead index
+	UScriptStruct* RecyclingStruct = CreateTestStruct();
+	const int32 StaleIndex = Tracker.PlantUnwatchedStaleEntryAt(RecyclingStruct);
+	AITEST_EQUAL("The stale entry does not resolve for the recycled address", Tracker.FindStructTypeIndex(RecyclingStruct), (int32)INDEX_NONE);
+
+	const int32 NewIndex = Tracker.FindOrAddStructTypeIndex(RecyclingStruct);
+	AITEST_NOT_EQUAL("Registration at the recycled address forks a fresh index instead of inheriting the stale one", NewIndex, StaleIndex);
+	AITEST_TRUE("The fresh index is available", Tracker.IsStructTypeAvailable(NewIndex));
+	AITEST_FALSE("The stale index stays quarantined", Tracker.IsStructTypeAvailable(StaleIndex));
+	AITEST_EQUAL("Steady-state lookups resolve to the fresh index", Tracker.FindStructTypeIndex(RecyclingStruct), NewIndex);
+	AITEST_EQUAL("Dead-marking the recycled-address type quarantines its own index", Tracker.MarkStructTypeDead(RecyclingStruct), NewIndex);
+
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", UnwatchedRevivalAtRecycledAddress)
+{
+	// same unwatched aftermath, but the reincarnation carries the dead predecessor's own path, so instead of forking
+	// the rejected hit has to fall through to a revival that rebinds the primary entry in place
+	UScriptStruct* Reincarnation = CreateTestStruct();
+	const int32 DeadIndex = Tracker.PlantUnwatchedDeadIncarnationAt(Reincarnation);
+	AITEST_EQUAL("The dead predecessor's entry does not resolve for the reincarnation", Tracker.FindStructTypeIndex(Reincarnation), (int32)INDEX_NONE);
+
+	const int32 NumBeforeRevival = Tracker.Num();
+	AITEST_EQUAL("Re-registration under the same path revives the original index", Tracker.FindOrAddStructTypeIndex(Reincarnation), DeadIndex);
+	AITEST_EQUAL("The revival didn't register a new entry", Tracker.Num(), NumBeforeRevival);
+	AITEST_TRUE("The revived index is available", Tracker.IsStructTypeAvailable(DeadIndex));
+	AITEST_EQUAL("Lookups resolve to the revived index", Tracker.FindStructTypeIndex(Reincarnation), DeadIndex);
+
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", DestructionOfSaltedType)
+{
+	UScriptStruct* StructA = CreateTestStruct();
+	const int32 IndexA = Tracker.FindOrAddStructTypeIndex(StructA);
+
+	// a salted registration resolves through the alias map; its destruction has to find it there and quarantine it
+	UScriptStruct* RecyclingStruct = CreateTestStruct(FName(), /*bRootedUntilTearDown=*/false);
+	const int32 StaleIndex = Tracker.PlantStaleEntryAt(RecyclingStruct);
+	const int32 SaltedIndex = Tracker.FindOrAddStructTypeIndex(RecyclingStruct);
+	AITEST_NOT_EQUAL("The type registered under a salted key", SaltedIndex, StaleIndex);
+	AITEST_TRUE("The salted index is available", Tracker.IsStructTypeAvailable(SaltedIndex));
+
+	RecyclingStruct = nullptr;
+	CollectGarbage(RF_NoFlags);
+
+	AITEST_FALSE("The destruction quarantined the salted index", Tracker.IsStructTypeAvailable(SaltedIndex));
+	AITEST_NULL("The salted index resolves to nothing", Tracker.GetStructType(SaltedIndex));
+	AITEST_TRUE("The unrelated type stays available", Tracker.IsStructTypeAvailable(IndexA));
+	AITEST_EQUAL("The unrelated type still resolves", Tracker.FindStructTypeIndex(StructA), IndexA);
+
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", InPlaceReplacementRevivesAtSameAddress)
+{
+	UScriptStruct* StructA = CreateTestStruct();
+	const int32 IndexA = Tracker.FindOrAddStructTypeIndex(StructA);
+
+	// creating a struct under a name already taken in the outer makes StaticAllocateObject destroy the incumbent
+	// (FinishDestroy included, which is where the watch fires) and construct the new object in the same memory: a
+	// genuine recycled address, reached deterministically
+	const FName StructPathName = MakeUniqueObjectName(GetTransientPackage(), UScriptStruct::StaticClass(), TEXT("StructTrackerTestType"));
+	UScriptStruct* Incumbent = CreateTestStruct(StructPathName, /*bRootedUntilTearDown=*/false);
+	const int32 Index = Tracker.FindOrAddStructTypeIndex(Incumbent);
+	const UPTRINT IncumbentAddress = reinterpret_cast<UPTRINT>(Incumbent);
+
+	UScriptStruct* Replacement = CreateTestStruct(StructPathName);
+	AITEST_EQUAL("The replacement occupies the incumbent's memory", reinterpret_cast<UPTRINT>(Replacement), IncumbentAddress);
+
+	AITEST_FALSE("The incumbent's destruction quarantined the index", Tracker.IsStructTypeAvailable(Index));
+	AITEST_EQUAL("The replacement revives the index through the primary entry", Tracker.FindOrAddStructTypeIndex(Replacement), Index);
+	AITEST_TRUE("The revived index is available", Tracker.IsStructTypeAvailable(Index));
+	AITEST_EQUAL("The revived index resolves to the replacement", Tracker.GetStructType(Index), (const UStruct*)Replacement);
+	AITEST_EQUAL("FindStructTypeIndex resolves the replacement", Tracker.FindStructTypeIndex(Replacement), Index);
+	AITEST_EQUAL("The unrelated type still resolves to its index", Tracker.FindStructTypeIndex(StructA), IndexA);
+
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", ListenersObserveCompleteState)
+{
+	// contract-conforming listeners: lookups only. Both delegates have to hand the listener a state that already
+	// answers for the index, on every path that broadcasts
+	int32 RegisteredCount = 0;
+	int32 DeadMarkedCount = 0;
+	bool bRegisteredStateComplete = true;
+	bool bDeadMarkedStateComplete = true;
+	Tracker.OnTypeRegistered.AddLambda([this, &RegisteredCount, &bRegisteredStateComplete](TNotNull<const UStruct*> Type, int32 Index)
+		{
+			++RegisteredCount;
+			bRegisteredStateComplete &= (Tracker.FindStructTypeIndex(Type) == Index)
+				&& (Tracker.GetStructType(Index) == Type)
+				&& Tracker.IsStructTypeAvailable(Index);
+#if WITH_STRUCTUTILS_DEBUG
+			// the identity state is complete before either broadcast site regardless; the debug name is what tells a
+			// broadcast issued mid-registration from one issued after every update, on the first-registration path
+			bRegisteredStateComplete &= (Tracker.DebugGetStructTypeName(Index) == Type->GetFName());
+#endif // WITH_STRUCTUTILS_DEBUG
+		});
+	Tracker.OnTypeDeadMarked.AddLambda([this, &DeadMarkedCount, &bDeadMarkedStateComplete](TNotNull<const UStruct*> Type, int32 Index)
+		{
+			++DeadMarkedCount;
+			// this tracker has no unwatched-quarantine history, so the validating lookup still resolves the dying type mid-callback
+			bDeadMarkedStateComplete &= (Tracker.FindStructTypeIndex(Type) == Index)
+				&& !Tracker.IsStructTypeAvailable(Index)
+				&& Tracker.HasUnavailableTypes();
+		});
+
+	// first registration
+	UScriptStruct* StructA = CreateTestStruct();
+	const int32 IndexA = Tracker.FindOrAddStructTypeIndex(StructA);
+	AITEST_EQUAL("Registration broadcast once", RegisteredCount, 1);
+	AITEST_TRUE("The registration listener saw complete state", bRegisteredStateComplete);
+
+	// dead-mark of a live type
+	AITEST_EQUAL("Dead-marking targets the index", Tracker.MarkStructTypeDead(StructA), IndexA);
+	AITEST_EQUAL("Dead-mark broadcast once", DeadMarkedCount, 1);
+	AITEST_TRUE("The dead-mark listener saw complete state", bDeadMarkedStateComplete);
+
+	// revival
+	UScriptStruct* ReincarnatedStructA = CreateReincarnatedStruct(*StructA);
+	AITEST_EQUAL("Revival returns the original index", Tracker.FindOrAddStructTypeIndex(ReincarnatedStructA), IndexA);
+	AITEST_EQUAL("Revival broadcast registration again", RegisteredCount, 2);
+	AITEST_TRUE("The revival listener saw complete state", bRegisteredStateComplete);
+
+	// destruction without a dead-mark
+	UScriptStruct* DoomedStruct = CreateTestStruct(FName(), /*bRootedUntilTearDown=*/false);
+	Tracker.FindOrAddStructTypeIndex(DoomedStruct);
+	AITEST_EQUAL("The doomed type's registration broadcast", RegisteredCount, 3);
+	AITEST_TRUE("The doomed type's registration listener saw complete state", bRegisteredStateComplete);
+	DoomedStruct = nullptr;
+	CollectGarbage(RF_NoFlags);
+	AITEST_EQUAL("The destruction broadcast a dead-mark", DeadMarkedCount, 2);
+	AITEST_TRUE("The destruction listener saw complete state, the dying type resolving", bDeadMarkedStateComplete);
+
+	Tracker.OnTypeRegistered.Clear();
+	Tracker.OnTypeDeadMarked.Clear();
+	return true;
+}
+
+IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.Mass.StructTracker.Availability", DestructionReachesEveryTracker)
+{
+	FTestStructTracker SecondTracker;
+
+	UScriptStruct* DoomedStruct = CreateTestStruct(FName(), /*bRootedUntilTearDown=*/false);
+	const int32 Index = Tracker.FindOrAddStructTypeIndex(DoomedStruct);
+	const int32 SecondIndex = SecondTracker.FindOrAddStructTypeIndex(DoomedStruct);
+
+	DoomedStruct = nullptr;
+	CollectGarbage(RF_NoFlags);
+
+	AITEST_FALSE("The first tracker quarantined the type", Tracker.IsStructTypeAvailable(Index));
+	AITEST_FALSE("The second tracker quarantined the type", SecondTracker.IsStructTypeAvailable(SecondIndex));
 
 	return true;
 }

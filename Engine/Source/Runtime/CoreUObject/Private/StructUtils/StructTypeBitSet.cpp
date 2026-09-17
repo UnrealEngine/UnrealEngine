@@ -2,8 +2,14 @@
 
 #include "StructUtils/StructTypeBitSet.h"
 #include "StructUtils/SharedStruct.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Serialization/Archive.h"
+#include "UObject/UObjectArray.h"
+#include "AutoRTFM.h"
+
+#include <atomic>
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogStructUtils, Warning, All);
@@ -58,6 +64,156 @@ namespace UE::StructUtils
 		SeenValues.Add({ KnobName, Value });
 		return true;
 	}
+
+	namespace Private
+	{
+#if DO_CHECK
+		/**
+		 * Depth of delegate broadcasts on this thread; non-zero means a listener is running. A single accessor, since
+		 * the macro instantiates a distinct variable per use site. Only the address is taken in the open; the
+		 * increments below are closed-code stores, so a transaction aborting mid-broadcast rolls the depth back along
+		 * with everything else the broadcast did.
+		 */
+		int32& ListenerDepth()
+		{
+			UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(int32, Depth);
+			return Depth;
+		}
+
+		struct FListenerScope
+		{
+			FListenerScope() { ++ListenerDepth(); }
+			~FListenerScope() { --ListenerDepth(); }
+		};
+
+		void CheckNotInListener(const TCHAR* Operation)
+		{
+			checkf(ListenerDepth() == 0, TEXT("%s from a FStructTracker delegate listener: listeners may look types up only, see FStructTracker's class doc."), Operation);
+		}
+#else
+		struct FListenerScope
+		{
+			FListenerScope() {}
+		};
+		FORCEINLINE void CheckNotInListener(const TCHAR*) {}
+#endif // DO_CHECK
+
+		/** Live trackers, so a destroyed type can be quarantined in every tracker holding it. */
+		struct FTrackerRegistry
+		{
+			// reached from NotifyUObjectDeleted, which StaticAllocateObject's in-place replacement runs inside a
+			// transaction
+			FTransactionallySafeCriticalSection Lock;
+			TArray<FStructTracker*> Trackers;
+
+			static FTrackerRegistry& Get()
+			{
+				static FTrackerRegistry Instance;
+				return Instance;
+			}
+		};
+
+		/**
+		 * True from the moment the death watch's listener is live. Stored after AddUObjectDeleteListener, so a
+		 * quarantine that reads it as armed is guaranteed the destruction of the quarantined type will be seen.
+		 */
+		static std::atomic<bool> GTypeDeathWatchArmed { false };
+
+		bool IsTypeDeathWatchArmed()
+		{
+			return GTypeDeathWatchArmed.load(std::memory_order_relaxed);
+		}
+
+		/**
+		 * Process-wide delete listener quarantining destroyed UStructs in every live tracker. Opt-in via
+		 * FStructTracker::EnableTypeDeathWatch or the StructUtils.TypeDeathWatch console variable; armed once,
+		 * stays armed for the process.
+		 */
+		struct FStructTypeDeathWatch final : public FUObjectArray::FUObjectDeleteListener
+		{
+			FStructTypeDeathWatch()
+			{
+				GUObjectArray.AddUObjectDeleteListener(this);
+				GTypeDeathWatchArmed.store(true, std::memory_order_relaxed);
+			}
+
+			virtual ~FStructTypeDeathWatch() override
+			{
+				GUObjectArray.RemoveUObjectDeleteListener(this);
+			}
+
+			static void EnsureRegistered()
+			{
+				static FStructTypeDeathWatch Instance;
+			}
+
+			virtual void NotifyUObjectDeleted(const UObjectBase* Object, int32 /*Index*/) override
+			{
+				// the exit purge frees every non-UField object, packages included, before it purges the UFields, so a
+				// dying struct's outer is already gone here; nothing gets recycled at exit either
+				if (GExitPurge)
+				{
+					return;
+				}
+				// every FinishDestroy notification of a purge precedes every destructor of that purge, so the class
+				// object is intact here even when it dies in the same purge
+				if (!Object->GetClass()->HasAnyCastFlag(CASTCLASS_UStruct))
+				{
+					return;
+				}
+				const UStruct* Struct = static_cast<const UStruct*>(Object);
+				// the registry lock is the outer lock: each tracker takes its WriteLock beneath it, and delegate listeners,
+				// which run under both, may not construct or destroy trackers (CheckNotInListener enforces it in checked
+				// builds), so the array is stable for the walk
+				FTrackerRegistry& Registry = FTrackerRegistry::Get();
+				UE::TScopeLock Lock(Registry.Lock);
+				for (FStructTracker* Tracker : Registry.Trackers)
+				{
+					Tracker->OnStructTypeDestroyed(Struct);
+				}
+			}
+
+			virtual void OnUObjectArrayShutdown() override
+			{
+				GUObjectArray.RemoveUObjectDeleteListener(this);
+			}
+		};
+
+		static FAutoConsoleVariable CVarTypeDeathWatch(
+			TEXT("StructUtils.TypeDeathWatch"),
+			false,
+			TEXT("Arms the struct-type death watch: the destruction of any registered UStruct then quarantines its ")
+			TEXT("index in every FStructTracker, at the cost of one delete-listener call per UObject destruction. ")
+			TEXT("One-way: setting it back to false does not disarm."),
+			FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+			{
+				if (Variable->GetBool())
+				{
+					FStructTypeDeathWatch::EnsureRegistered();
+				}
+			}));
+
+		UPTRINT ToAddress(const UStruct* InStructType)
+		{
+			return reinterpret_cast<UPTRINT>(InStructType);
+		}
+
+		void RegisterTracker(FStructTracker& Tracker)
+		{
+			CheckNotInListener(TEXT("Constructing a tracker"));
+			FTrackerRegistry& Registry = FTrackerRegistry::Get();
+			UE::TScopeLock Lock(Registry.Lock);
+			Registry.Trackers.Add(&Tracker);
+		}
+
+		void UnregisterTracker(FStructTracker& Tracker)
+		{
+			CheckNotInListener(TEXT("Destroying a tracker"));
+			FTrackerRegistry& Registry = FTrackerRegistry::Get();
+			UE::TScopeLock Lock(Registry.Lock);
+			Registry.Trackers.RemoveSingleSwap(&Tracker, EAllowShrinking::No);
+		}
+	} // namespace Private
 }
 
 namespace FBitSetSerializationDictionary
@@ -116,6 +272,7 @@ FStructTracker::FStructTracker(const FBaseStructGetter& InBaseStructGetter)
 			return InStruct != nullptr && InStruct->IsChildOf(GetBaseType());
 		})
 {
+	UE::StructUtils::Private::RegisterTracker(*this);
 }
 
 FStructTracker::FStructTracker(const UStruct* InBaseType, const FTypeValidation& InTypeVerification)
@@ -127,10 +284,12 @@ FStructTracker::FStructTracker(const UStruct* InBaseType, const FTypeValidation&
 			})
 	, BaseType(InBaseType)
 {
+	UE::StructUtils::Private::RegisterTracker(*this);
 }
 
 FStructTracker::~FStructTracker()
 {
+	UE::StructUtils::Private::UnregisterTracker(*this);
 	FBitSetSerializationDictionary::UnregisterTracker(*this);
 }
 
@@ -139,120 +298,113 @@ FORCEINLINE const UStruct* FStructTracker::GetBaseType() const
 	return BaseType ? BaseType : (BaseStructGetter ? (BaseType = BaseStructGetter()) : nullptr);
 }
 
-int32 FStructTracker::FindOrAddStructTypeIndex(TNotNull<const UStruct*> InStructType)
+void FStructTracker::EnableTypeDeathWatch()
 {
-	// Get existing index...
-	const uint32 Hash = PointerHash(InStructType);
-	const FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
-
-	if (LIKELY(ElementId.IsValidId()))
-	{
-		const int32 FoundIndex = ElementId.AsInteger();
-		// Once any type has ever been dead-marked, a hash hit can denote a stale entry: the hash maps a pointer,
-		// and a dead type's address can get recycled for an unrelated type. The stored weak pointer carries the
-		// serial number detecting that, so validate against it and treat a mismatch as a miss.
-		if (LIKELY(!bEverHadTypeDeadMarked) || StructTypesList[FoundIndex].GetEvenIfUnreachable() == InStructType)
-		{
-			return FoundIndex;
-		}
-	}
-
-	// A primary-lookup miss can still denote a known type routed via the alias map (a type revived from quarantine
-	// under a new pointer, or a type registered under a salted key due to a recycled-address hash collision).
-	// Consulting the aliases here keeps such types' steady-state lookups at a single extra map probe, rather than
-	// paying RegisterImplementation's type verification on every call.
-	if (StructTypeHashAliases.Num() > 0)
-	{
-		for (TMultiMap<uint32, int32>::TConstKeyIterator It(StructTypeHashAliases, Hash); It; ++It)
-		{
-			// aliases map a pointer hash; the stored weak pointers are the identity check
-			if (StructTypesList[It.Value()].GetEvenIfUnreachable() == InStructType)
-			{
-				return It.Value();
-			}
-		}
-	}
-
-	return RegisterImplementation(InStructType, /*bCheckExisting=*/false);
+	UE::StructUtils::Private::FStructTypeDeathWatch::EnsureRegistered();
 }
 
-int32 FStructTracker::RegisterImplementation(TNotNull<const UStruct*> InStructType, const bool bCheckExisting)
+void FStructTracker::SetRevivalValidation(TFunction<bool(const UStruct&, int32)>&& InValidation)
 {
-	if (!ensureMsgf(TypeVerification(InStructType)
-		, TEXT("Unable to register %s singe it fails the validation test.")
+	UE::TScopeLock Lock(WriteLock);
+	RevivalValidation = MoveTemp(InValidation);
+}
+
+int32 FStructTracker::FindOrAddStructTypeIndex(TNotNull<const UStruct*> InStructType)
+{
+	const UPTRINT Key = UE::StructUtils::Private::ToAddress(InStructType);
+	const int32 FoundIndex = FindIndexForAddress(Key);
+	if (LIKELY(FoundIndex != INDEX_NONE) && ValidateHit(FoundIndex, InStructType))
+	{
+		return FoundIndex;
+	}
+
+	return RegisterImplementation(InStructType);
+}
+
+int32 FStructTracker::RegisterImplementation(TNotNull<const UStruct*> InStructType)
+{
+	UE::StructUtils::Private::CheckNotInListener(TEXT("Registering a type"));
+
+	UE::TScopeLock Lock(WriteLock);
+
+	// the path still resolves past FinishDestroy, so the revival below would rebind the quarantined index to an
+	// address about to be recycled
+	if (!ensureMsgf(!InStructType->HasAnyFlags(RF_FinishDestroyed)
+		, TEXT("Refusing to register %s: it is past FinishDestroy and its address is about to be recycled.")
 		, *InStructType->GetName()))
 	{
 		return INDEX_NONE;
 	}
 
-	const uint32 Hash = PointerHash(InStructType);
-	if (bCheckExisting)
+	if (!ensureMsgf(TypeVerification(InStructType)
+		, TEXT("Unable to register %s since it fails the validation test.")
+		, *InStructType->GetName()))
 	{
-		const FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
-		if (ElementId.IsValidId())
-		{
-			const int32 FoundIndex = ElementId.AsInteger();
-			// see FindOrAddStructTypeIndex for why hash hits require validation once any type has ever been dead-marked
-			if (LIKELY(!bEverHadTypeDeadMarked) || StructTypesList[FoundIndex].GetEvenIfUnreachable() == InStructType)
-			{
-				return FoundIndex;
-			}
-		}
+		return INDEX_NONE;
 	}
 
-	// A primary-lookup miss can still denote a known type: either a type already routed via the alias map (revived
-	// under a new pointer, or registered under a salted key due to a recycled-address hash collision), or a
-	// quarantined type getting re-registered under a new pointer (e.g. after its owning module got reloaded),
-	// which revives its original index.
-	if (StructTypeHashAliases.Num() > 0)
+	// re-probed under the lock: the caller's lock-free miss can be stale by now
+	const UPTRINT Key = UE::StructUtils::Private::ToAddress(InStructType);
+	const FSetElementId ExistingId = StructTypeToIndexSet.FindId(Key);
+	if (ExistingId.IsValidId() && IndexOwnerAddresses[ExistingId.AsInteger()] == Key)
 	{
-		for (TMultiMap<uint32, int32>::TConstKeyIterator It(StructTypeHashAliases, Hash); It; ++It)
+		if (ValidateHit(ExistingId.AsInteger(), InStructType))
 		{
-			// aliases map a pointer hash; the stored weak pointers are the identity check
-			if (StructTypesList[It.Value()].GetEvenIfUnreachable() == InStructType)
-			{
-				return It.Value();
-			}
+			return ExistingId.AsInteger();
 		}
+		// The entry still owns this address but its type is gone: it was quarantined with the watch unarmed, so
+		// destruction cleared nothing. Release the ownership, or the entry would shadow the address's alias - and the
+		// destroyed-type path, which resolves by ownership alone - for good. A same-path reincarnation is unaffected:
+		// revival rebinds the ownership it needs.
+		IndexOwnerAddresses[ExistingId.AsInteger()] = 0;
 	}
+	const int32 AliasedIndex = FindAliasedIndex(Key);
+	if (AliasedIndex != INDEX_NONE && ValidateHit(AliasedIndex, InStructType))
+	{
+		return AliasedIndex;
+	}
+
+	// a quarantined type getting re-registered under a new object (e.g. after its owning module got reloaded)
+	// revives its original index
 	if (QuarantinedTypes.Num() > 0)
 	{
-		const int32 RevivedIndex = TryReviveStructType(InStructType, Hash);
+		const int32 RevivedIndex = TryReviveStructType(InStructType, Key);
 		if (RevivedIndex != INDEX_NONE)
 		{
 			return RevivedIndex;
 		}
 	}
 
-	// .. or create a new one. A freed struct's recycled address can make InStructType's pointer hash collide with
-	// a stale entry already in StructTypeToIndexSet, and stale entries cannot be removed since element ids double
-	// as type indices. In that case the new element gets stored under a salted key instead (keeping the new element
-	// id at the end of the set, so the index checks below hold), and the type's real pointer hash is routed to the
-	// new index via the alias map, consulted whenever the primary lookup misses or fails its identity validation.
-	uint32 SetKey = Hash;
-	const bool bHashOccupied = StructTypeToIndexSet.FindIdByHash(Hash, Hash).IsValidId();
-	if (UNLIKELY(bHashOccupied))
+	// A new type. Its address may be a stale entry's (the dead type's memory got recycled), and entries cannot be
+	// removed since element ids double as type indices, so the new element gets stored under a salted key (odd, hence
+	// never an address) and the address is routed to the new index via the alias map.
+	static_assert(alignof(UStruct) > 1, "salted keys rely on object addresses being even");
+	UPTRINT SetKey = Key;
+	const bool bKeyOccupied = ExistingId.IsValidId();
+	if (UNLIKELY(bKeyOccupied))
 	{
-		uint32 Salt = 0;
-		do
+		SetKey = Key | 1;
+		while (StructTypeToIndexSet.FindId(SetKey).IsValidId())
 		{
-			SetKey = HashCombine(SetKey, ++Salt);
-		} while (StructTypeToIndexSet.FindIdByHash(SetKey, SetKey).IsValidId());
+			SetKey += 2;
+		}
 	}
 
-	const FSetElementId ElementId = StructTypeToIndexSet.AddByHash(SetKey, SetKey);
+	const FSetElementId ElementId = StructTypeToIndexSet.Add(SetKey);
 	check(ElementId.IsValidId());
 
 	const int32 NewIndex = ElementId.AsInteger();
-	check(StructTypesList.Num() == NewIndex);
+	check(StructTypesList.Num() == NewIndex && IndexOwnerAddresses.Num() == NewIndex);
 	StructTypesList.Add(InStructType);
+	IndexOwnerAddresses.Add(Key);
+	// grown here so that quarantining, the writer that can run off the game thread, only ever sets a bit in an
+	// existing word while availability readers proceed unlocked
+	UnavailableTypesMask.PadToNum(NewIndex + 1, false);
 
-	if (UNLIKELY(bHashOccupied))
+	if (UNLIKELY(bKeyOccupied))
 	{
-		StructTypeHashAliases.Add(Hash, NewIndex);
+		StructTypeAliases.Add(Key, NewIndex);
 	}
-
-	OnTypeRegistered.Broadcast(InStructType, NewIndex);
 
 	if (bIsSerializable)
 	{
@@ -280,16 +432,11 @@ int32 FStructTracker::RegisterImplementation(TNotNull<const UStruct*> InStructTy
 	{
 		if (const int32* ExistingIndex = DebugPathToIndexMap.Find(NewTypePath))
 		{
-			// A replacement type is expected to be preceded by MarkStructTypeDead on the type it replaces, which
-			// quarantines the path and makes the new registration revive the original index. Getting here with an
-			// existing entry under the same path means that step was skipped and the path silently forks a second
-			// index. The incumbent is resolved even if already flagged unreachable - the typical unload-miss window
-			// has the outgoing struct garbage-flagged by the time its replacement registers. The diagnostic is
-			// best-effort though: once the old object has actually been purged its identity is gone and there is
-			// nothing left to compare against.
-			const UStruct* ExistingType = StructTypesList[*ExistingIndex].GetEvenIfUnreachable();
-			ensureMsgf(ExistingType == nullptr || ExistingType == InStructType
-				, TEXT("Registering %s while a type registered under the same struct path already occupies index %d. ")
+			// A mapped incumbent that still resolves is a live type nobody dead-marked, and the path is about to fork
+			// a second index. One whose weak pointer no longer resolves died without the watch armed to prune this
+			// entry, so re-registering its path is the legitimate revival case, not a fork.
+			ensureMsgf(!StructTypesList[*ExistingIndex].Get()
+				, TEXT("Registering %s while a live type registered under the same struct path occupies index %d. ")
 					TEXT("Dead-mark the type being replaced first, otherwise the path forks a second index.")
 				, *NewTypePath.ToString(), *ExistingIndex);
 		}
@@ -297,42 +444,58 @@ int32 FStructTracker::RegisterImplementation(TNotNull<const UStruct*> InStructTy
 	}
 #endif // WITH_STRUCTUTILS_DEBUG
 
+	{
+		UE::StructUtils::Private::FListenerScope ListenerScope;
+		OnTypeRegistered.Broadcast(InStructType, NewIndex);
+	}
+
 	return NewIndex;
 }
 
 
 int32 FStructTracker::FindStructTypeIndex(TNotNull<const UStruct*> InStructType) const
 {
-	const uint32 Hash = PointerHash(InStructType);
-	const FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
+	const int32 FoundIndex = FindIndexForAddress(UE::StructUtils::Private::ToAddress(InStructType));
+	return (FoundIndex != INDEX_NONE && ValidateHit(FoundIndex, InStructType)) ? FoundIndex : INDEX_NONE;
+}
 
+int32 FStructTracker::FindIndexForAddress(const UPTRINT Key) const
+{
+	const FSetElementId ElementId = StructTypeToIndexSet.FindId(Key);
 	if (LIKELY(ElementId.IsValidId()))
 	{
-		const int32 FoundIndex = ElementId.AsInteger();
-		// see FindOrAddStructTypeIndex for why hash hits require validation once any type has ever been dead-marked
-		if (LIKELY(!bEverHadTypeDeadMarked) || StructTypesList[FoundIndex].GetEvenIfUnreachable() == InStructType)
+		// The entry is only current while its index is still owned by this address: destruction of the owner clears
+		// the ownership (the destruction watch) and revival at another address transfers it, so a stale entry at a
+		// recycled or retired address fails this compare.
+		if (LIKELY(IndexOwnerAddresses[ElementId.AsInteger()] == Key))
 		{
-			return FoundIndex;
+			return ElementId.AsInteger();
 		}
 	}
+	// A primary miss (or a stale hit) can still denote a known type routed via the alias map: a type revived from
+	// quarantine at a new address, or a type registered under a salted key because its address was a stale entry's.
+	return FindAliasedIndex(Key);
+}
 
-	if (StructTypeHashAliases.Num() > 0)
+int32 FStructTracker::FindAliasedIndex(const UPTRINT Key) const
+{
+	if (const int32* AliasedIndex = StructTypeAliases.Find(Key))
 	{
-		for (TMultiMap<uint32, int32>::TConstKeyIterator It(StructTypeHashAliases, Hash); It; ++It)
+		// an alias is subject to the same ownership rule as a primary entry
+		if (IndexOwnerAddresses[*AliasedIndex] == Key)
 		{
-			// aliases map a pointer hash; the stored weak pointers are the identity check
-			if (StructTypesList[It.Value()].GetEvenIfUnreachable() == InStructType)
-			{
-				return It.Value();
-			}
+			return *AliasedIndex;
 		}
 	}
-
 	return INDEX_NONE;
 }
 
 int32 FStructTracker::MarkStructTypeDead(TNotNull<const UStruct*> InStructType)
 {
+	UE::StructUtils::Private::CheckNotInListener(TEXT("Dead-marking a type"));
+
+	UE::TScopeLock Lock(WriteLock);
+
 	const int32 StructTypeIndex = FindStructTypeIndex(InStructType);
 	if (StructTypeIndex == INDEX_NONE)
 	{
@@ -346,36 +509,120 @@ int32 FStructTracker::MarkStructTypeDead(TNotNull<const UStruct*> InStructType)
 		return StructTypeIndex;
 	}
 
+	QuarantineStructType(InStructType, StructTypeIndex);
+	return StructTypeIndex;
+}
+
+FStructTracker::FDeadMarkSweepCounts FStructTracker::MarkStructTypesDeadIf(TFunctionRef<bool(const UStruct&)> InPredicate)
+{
+	UE::StructUtils::Private::CheckNotInListener(TEXT("Sweep-dead-marking types"));
+
+	UE::TScopeLock Lock(WriteLock);
+
+	FDeadMarkSweepCounts Counts;
+	const int32 NumTypes = StructTypesList.Num();
+	for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
+	{
+		if (!IsStructTypeAvailable(TypeIndex))
+		{
+			continue;
+		}
+		// even-if-unreachable, so a garbage-marked type still headed for FinishDestroy gets a proper, revivable
+		// quarantine rather than falling into the retirement branch
+		if (const UStruct* Type = StructTypesList[TypeIndex].GetEvenIfUnreachable())
+		{
+			if (InPredicate(*Type))
+			{
+				QuarantineStructType(Type, TypeIndex);
+				++Counts.NumQuarantined;
+			}
+		}
+		else
+		{
+			// the type died with nothing announcing it, so there is no struct path to quarantine under: the index is
+			// retired for good, and releasing the ownership stops the recycled address resolving to it
+			UnavailableTypesMask.AddAtIndex(TypeIndex);
+			bHasUnavailableTypes = true;
+			IndexOwnerAddresses[TypeIndex] = 0;
+#if WITH_STRUCTUTILS_DEBUG
+			for (TMap<FTopLevelAssetPath, int32>::TIterator It = DebugPathToIndexMap.CreateIterator(); It; ++It)
+			{
+				if (It->Value == TypeIndex)
+				{
+					It.RemoveCurrent();
+					break;
+				}
+			}
+#endif // WITH_STRUCTUTILS_DEBUG
+			++Counts.NumLostEntriesRetired;
+		}
+	}
+	if (Counts.NumLostEntriesRetired > 0)
+	{
+		BumpAvailabilityVersion();
+	}
+	return Counts;
+}
+
+void FStructTracker::OnStructTypeDestroyed(TNotNull<const UStruct*> InStructType)
+{
+	UE::TScopeLock Lock(WriteLock);
+
+	// the object is past FinishDestroy, so its weak pointer no longer resolves; the address it owned is the identity,
+	// which is why this must be the ownership-only lookup: the validating one would reject the very hit it came for
+	const int32 StructTypeIndex = FindIndexForAddress(UE::StructUtils::Private::ToAddress(InStructType));
+	if (StructTypeIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (IsStructTypeAvailable(StructTypeIndex))
+	{
+		QuarantineStructType(InStructType, StructTypeIndex);
+	}
+	// the address is free to be recycled from here on; nothing may resolve through it again until a revival rebinds
+	// the index to a new owner
+	IndexOwnerAddresses[StructTypeIndex] = 0;
+}
+
+void FStructTracker::QuarantineStructType(TNotNull<const UStruct*> InStructType, const int32 StructTypeIndex)
+{
 	const FTopLevelAssetPath StructPath(InStructType);
-	if (ensureMsgf(StructPath.IsValid(), TEXT("Unable to quarantine %s since it's not a top-level object. Its index will remain unavailable, with no revival option.")
+	if (ensureMsgf(StructPath.IsValid(), TEXT("%s is not a top-level object, so its index cannot be quarantined for revival and stays unavailable for good.")
 		, *InStructType->GetPathName()))
 	{
 		QuarantinedTypes.Add(StructPath, StructTypeIndex);
 	}
 
-	// Drop the alias routing to this index, if any (a previous revival or a salted registration leaves at most one,
-	// which is what lets the loop stop at the first hit). An alias serves no purpose once the index is quarantined,
-	// and a stale one could hand the dead index to an unrelated type that lands on the recycled address.
-	for (TMultiMap<uint32, int32>::TIterator It = StructTypeHashAliases.CreateIterator(); It; ++It)
+	// the index's alias, if any, stays: it keeps a dead-marked salted type resolvable while alive, and the ownership
+	// compare on alias hits makes it inert once the owner dies
+	UnavailableTypesMask.AddAtIndex(StructTypeIndex);
+	bHasUnavailableTypes = true;
+	BumpAvailabilityVersion();
+
+	if (!UE::StructUtils::Private::IsTypeDeathWatchArmed())
+	{
+		// nothing will clear this index's owner address at destruction, see bValidateHits
+		bValidateHits = true;
+	}
+
+#if WITH_STRUCTUTILS_DEBUG
+	// by index, not by path: a type renamed while alive is quarantined under its current path and would otherwise
+	// leave its registration-time path stranded in the map
+	for (TMap<FTopLevelAssetPath, int32>::TIterator It = DebugPathToIndexMap.CreateIterator(); It; ++It)
 	{
 		if (It->Value == StructTypeIndex)
 		{
 			It.RemoveCurrent();
-			break;
 		}
 	}
+#endif // WITH_STRUCTUTILS_DEBUG
 
-	UnavailableTypesMask.AddAtIndex(StructTypeIndex);
-	bHasUnavailableTypes = true;
-	bEverHadTypeDeadMarked = true;
-	BumpAvailabilityVersion();
-
+	UE::StructUtils::Private::FListenerScope ListenerScope;
 	OnTypeDeadMarked.Broadcast(InStructType, StructTypeIndex);
-
-	return StructTypeIndex;
 }
 
-int32 FStructTracker::TryReviveStructType(TNotNull<const UStruct*> InStructType, const uint32 InPointerHash)
+int32 FStructTracker::TryReviveStructType(TNotNull<const UStruct*> InStructType, const UPTRINT InKey)
 {
 	const FTopLevelAssetPath StructPath(InStructType);
 	if (!StructPath.IsValid())
@@ -383,18 +630,28 @@ int32 FStructTracker::TryReviveStructType(TNotNull<const UStruct*> InStructType,
 		return INDEX_NONE;
 	}
 
-	int32 QuarantinedIndex = INDEX_NONE;
-	if (!QuarantinedTypes.RemoveAndCopyValue(StructPath, QuarantinedIndex))
+	const int32* FoundIndex = QuarantinedTypes.Find(StructPath);
+	if (FoundIndex == nullptr)
 	{
 		return INDEX_NONE;
 	}
+	const int32 QuarantinedIndex = *FoundIndex;
+
+	if (RevivalValidation && !RevivalValidation(*InStructType, QuarantinedIndex))
+	{
+		// The reincarnation is not the type this index held, by the owner's own measure: the index is retired for
+		// good - dropping the quarantine entry keeps a later same-path reincarnation from reviving it either - and
+		// the caller proceeds to a fresh registration.
+		QuarantinedTypes.Remove(StructPath);
+		return INDEX_NONE;
+	}
+	QuarantinedTypes.Remove(StructPath);
 
 	check(StructTypesList.IsValidIndex(QuarantinedIndex));
 
-	// Drop the alias still pointing at this index, if any (defensive - dead-marking already pruned it), keeping the
-	// invariant of at most one alias per index before adding the new one below; that same invariant lets the loop
-	// stop at the first hit.
-	for (TMultiMap<uint32, int32>::TIterator It = StructTypeHashAliases.CreateIterator(); It; ++It)
+	// drop the alias still pointing at this index, if any, keeping the invariant of at most one alias per index
+	// before adding the new one below
+	for (TMap<UPTRINT, int32>::TIterator It = StructTypeAliases.CreateIterator(); It; ++It)
 	{
 		if (It->Value == QuarantinedIndex)
 		{
@@ -402,10 +659,15 @@ int32 FStructTracker::TryReviveStructType(TNotNull<const UStruct*> InStructType,
 			break;
 		}
 	}
-	// The stale pointer-hash entry of the dead-marked type remains in StructTypeToIndexSet (element ids double
-	// as type indices, so entries are never removed). The new pointer gets routed to the original index via
-	// the alias map, consulted on the primary-lookup miss path.
-	StructTypeHashAliases.Add(InPointerHash, QuarantinedIndex);
+	// The dead type's primary entry stays (element ids double as type indices, so entries are never removed) but
+	// ownership of the index moves to the new address, so the retired address stops resolving. A reincarnation at a
+	// new address gets routed to the index via the alias map; one at the recycled address already hits the entry.
+	const FSetElementId PrimaryId = StructTypeToIndexSet.FindId(InKey);
+	if (!PrimaryId.IsValidId() || PrimaryId.AsInteger() != QuarantinedIndex)
+	{
+		StructTypeAliases.Add(InKey, QuarantinedIndex);
+	}
+	IndexOwnerAddresses[QuarantinedIndex] = InKey;
 
 	StructTypesList[QuarantinedIndex] = InStructType;
 	UnavailableTypesMask.RemoveAtIndex(QuarantinedIndex);
@@ -417,11 +679,14 @@ int32 FStructTracker::TryReviveStructType(TNotNull<const UStruct*> InStructType,
 	{
 		DebugStructTypeNamesList[QuarantinedIndex] = InStructType->GetFName();
 	}
+	DebugPathToIndexMap.Add(StructPath, QuarantinedIndex);
 #endif // WITH_STRUCTUTILS_DEBUG
 
-	// broadcast so that listeners maintaining index-keyed side state learn the index is live again, now bound
-	// to a new type instance
-	OnTypeRegistered.Broadcast(InStructType, QuarantinedIndex);
+	// listeners maintaining index-keyed side state learn the index is live again, now bound to a new type instance
+	{
+		UE::StructUtils::Private::FListenerScope ListenerScope;
+		OnTypeRegistered.Broadcast(InStructType, QuarantinedIndex);
+	}
 
 	return QuarantinedIndex;
 }
@@ -510,7 +775,9 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 				// published to the cache: type availability can change over the process lifetime (a quarantined
 				// type revives when its module reloads), and a cached INDEX_NONE would keep dropping that type's
 				// bit forever. An empty cache entry means "not built", so the next load retries the resolve and
-				// self-heals once the type is back.
+				// self-heals once the type is back. A published mapping is never invalidated by a later quarantine:
+				// indices are never rebound to a different path, so it stays correct and merely sets a bit at a
+				// quarantined index where a fresh resolve would drop it.
 				TArray<int32>& CachedBitMapping = FBitSetSerializationDictionary::GetOrCreateBitMapping(LoadedSerializationHash);
 				TArray<int32> LocalBitMapping;
 				const TArray<int32>* BitMapping = &CachedBitMapping;
@@ -586,17 +853,30 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 }
 
 #if WITH_STRUCTUTILS_DEBUG
+void FStructTracker::DebugSetAvailabilityVersion(const uint32 InVersion)
+{
+	UE::StructUtils::Private::CheckNotInListener(TEXT("Setting the availability version"));
+
+	UE::TScopeLock Lock(WriteLock);
+	AvailabilityVersion = InVersion;
+}
+
 void FStructTracker::DebugResetStructTypeMappingInfo()
 {
+	UE::StructUtils::Private::CheckNotInListener(TEXT("Resetting the type mapping"));
+
+	UE::TScopeLock Lock(WriteLock);
+
 	StructTypeToIndexSet.Reset();
 	StructTypesList.Reset();
+	IndexOwnerAddresses.Reset();
 	DebugStructTypeNamesList.Reset();
 	DebugPathToIndexMap.Reset();
 	UnavailableTypesMask.Reset();
 	bHasUnavailableTypes = false;
-	bEverHadTypeDeadMarked = false;
+	bValidateHits = false;
 	QuarantinedTypes.Reset();
-	StructTypeHashAliases.Reset();
+	StructTypeAliases.Reset();
 	// The serialization identity derives from the sequence of registered types, so a cleanly reset tracker winds
 	// the hash back to its initial state AND drops its registrations from the bitset serialization dictionary.
 	// Keeping either around would let archives saved before the reset take the same-tracker fast path on load and
