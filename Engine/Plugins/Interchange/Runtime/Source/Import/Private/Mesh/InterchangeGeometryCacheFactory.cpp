@@ -200,9 +200,42 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 	GeometryCacheFactoryNode->GetCustomOptimizeIndexBuffers(bOptimizeIndexBuffers);
 
 	FTransform GlobalOffsetTransform = FTransform::Identity;
+	bool bBakeMeshes = true;
 	if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(Arguments.NodeContainer))
 	{
 		CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
+		CommonPipelineDataFactoryNode->GetBakeMeshes(bBakeMeshes);
+	}
+
+	// A geometry cache aggregates every animated mesh of the source into a single asset, but the level pipeline spawns
+	// a single actor for it, on whichever scene node it associated this factory node with. That actor already carries
+	// that node's global transform, so the mesh data has to be baked relative to it: baking the full global transforms
+	// would apply the node's whole ancestor chain twice, once in the vertex data and once through the actor. We still
+	// need the transforms *between* that node and each mesh, otherwise every track would collapse onto it.
+	//
+	// When we are baking, there is no actor to compensate for (this is a plain asset import) and the mesh data is
+	// expected to carry the whole scene hierarchy, so we leave the root at identity and bake global transforms.
+	const UInterchangeSceneNode* RootSceneNode = nullptr;
+	if (!bBakeMeshes)
+	{
+		// Resolved through the container's scene node -> factory node registry rather than tracked on this factory
+		// node, so that the node we bake relative to can't drift away from the node the actor is spawned on
+		TArray<FString> TargetNodeUids;
+		GeometryCacheFactoryNode->GetTargetNodeUids(TargetNodeUids);
+		for (const FString& TargetNodeUid : TargetNodeUids)
+		{
+			if (Arguments.NodeContainer->GetAssociatedFactoryNodeUid(TargetNodeUid) == GeometryCacheFactoryNode->GetUniqueID())
+			{
+				RootSceneNode = Cast<const UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(TargetNodeUid));
+				break;
+			}
+		}
+	}
+
+	FTransform RootToWorldTransform = FTransform::Identity;
+	if (RootSceneNode)
+	{
+		RootSceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, RootToWorldTransform);
 	}
 
 	// Helper class to get the transform for a mesh at a given frame number
@@ -311,16 +344,18 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 				continue;
 			}
 
-			// Get the transform from the scene node
+			// Get the transform from the scene node, relative to the geometry cache root
 			FTransform SceneNodeGlobalTransform;
 			if (SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeGlobalTransform))
 			{
-				GlobalMeshTransform = SceneNodeGlobalTransform;
+				GlobalMeshTransform = SceneNodeGlobalTransform.GetRelativeTransform(RootToWorldTransform);
 			}
 
-			constexpr bool bBakeMeshes = true;
-			constexpr bool bBakePivotMeshes = false;
-			UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(GlobalMeshTransform, SceneNode, bBakeMeshes, bBakePivotMeshes);
+			// The geometric transform is always baked in, it is an offset of the mesh itself rather than part of the
+			// scene hierarchy
+			constexpr bool bBakeGeometricTransform = true;
+			constexpr bool bBakePivotTransform = false;
+			UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(GlobalMeshTransform, SceneNode, bBakeGeometricTransform, bBakePivotTransform);
 
 			// And get the mesh node which it references
 			FString MeshDependencyUid;
@@ -343,8 +378,15 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 		// Build the transform stack for the mesh
 		// The global mesh transform will be used as the default if there's no animated transforms
 		FAnimatedTransformStack TransformStack(GlobalMeshTransform);
-		if (TransformAnimationPayloadResults.Num() > 0)
+		if (TransformAnimationPayloadResults.Num() > 0 && SceneNode)
 		{
+			// The static path bakes the geometric transform via AddSceneNodeGeometricAndPivotToGlobalTransform, so
+			// push it here as the innermost transform to keep both paths equivalent
+			if (FTransform GeometricTransform; SceneNode->GetCustomGeometricTransform(GeometricTransform))
+			{
+				TransformStack.AddTransform(GeometricTransform);
+			}
+
 			// Add the local transform to the stack from leaf to root
 			const UInterchangeSceneNode* LoopNode = SceneNode;
 			while (LoopNode)
@@ -360,6 +402,16 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 					TransformStack.AddTransform(LocalTransform);
 				}
 				LoopNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(LoopNode->GetParentUid()));
+			}
+
+			// The stack now holds the mesh's global transform, so bring it back into the geometry cache root's space
+			// the same way the non-animated path above does. Note we can't just stop the walk at the root instead:
+			// the root is itself one of the mesh scene nodes, so it is not necessarily an ancestor of this mesh.
+			// The accumulated chain of local transforms doesn't include the global offset while RootToWorldTransform
+			// does, so re-apply the offset before undoing the root.
+			if (RootSceneNode)
+			{
+				TransformStack.AddTransform(GlobalOffsetTransform.GetRelativeTransform(RootToWorldTransform));
 			}
 		}
 
