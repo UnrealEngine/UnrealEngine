@@ -649,7 +649,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 		for (int32 EffectorIdxB=0; EffectorIdxB < NumEffectors; ++EffectorIdxB)
 		{
 			int32 NodeIdxB = EffectorIdxB + EffectorStartIdx;
-			if (NodeIdxA == NodeIdxB)
+			if (NodeIdxA == NodeIdxB || (NodeIdxB<NodeIdxA && !RelNodes[NodeIdxB].bForceFixed))
 			{
 				continue;
 			}
