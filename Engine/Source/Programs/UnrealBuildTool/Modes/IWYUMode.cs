@@ -5,9 +5,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using EpicGames.Core;
-using EpicGames.Core.Pools;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.ObjectPool;
 using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
@@ -618,7 +616,9 @@ namespace UnrealBuildTool
 			}
 
 			Dictionary<string, IWYUInfo> Infos = new();
-			ConcurrentBag<(IWYUInfo, List<IWYUIncludeEntry>)> GeneratedCppInfos = [];
+			// Only appended to by the single threaded registration pass below, so a plain list is enough and
+			// keeps the order the entries are processed in stable from run to run.
+			List<(IWYUInfo, List<IWYUIncludeEntry>)> GeneratedCppInfos = [];
 
 			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
 			{
@@ -699,8 +699,14 @@ namespace UnrealBuildTool
 				// First parse all iwyu files and add main entry to lookup (that is the last entry in each file)
 				Logger.LogInformation("Parsing {IWYUFileCount} .iwyu files...", TocContent.Count);
 				using TelemetrySpan parsingIwyu = UbtTracer.StartActiveSpan("ParsingIwyu");
-				Parallel2.ForEach(TocContent, (IWYUFilePath) =>
+
+				// Sort the toc to maintain determinism across runs.
+				TocContent.Sort(StringComparer.Ordinal);
+
+				IWYUFile?[] ParsedFiles = new IWYUFile?[TocContent.Count];
+				Parallel2.For(0, TocContent.Count, (Index) =>
 				{
+					string IWYUFilePath = TocContent[Index];
 					string? JsonContent = File.ReadAllText(IWYUFilePath);
 					if (JsonContent == null)
 					{
@@ -727,17 +733,7 @@ namespace UnrealBuildTool
 						}
 
 						IWYUFile.Name = IWYUFilePath;
-
-						IWYUInfo mainInfo = IWYUFile.Files.Last();
-						mainInfo.Source = IWYUFile;
-
-						lock (Infos)
-						{
-							if (!Infos.TryAdd(mainInfo.File, mainInfo))
-							{
-								Logger.LogWarning("Found {IWYUFilePath} multiple times, keeping first entry", mainInfo.File);
-							}
-						}
+						ParsedFiles[Index] = IWYUFile;
 					}
 					catch (Exception e)
 					{
@@ -747,27 +743,43 @@ namespace UnrealBuildTool
 						return;
 					}
 				});
+
+				// Single-threaded for determinism.
+				List<IWYUInfo> MainInfos = new(ParsedFiles.Length);
+				foreach (IWYUFile? ParsedFile in ParsedFiles)
+				{
+					if (ParsedFile == null)
+					{
+						continue;
+					}
+
+					IWYUInfo mainInfo = ParsedFile.Files.Last();
+					mainInfo.Source = ParsedFile;
+
+					if (Infos.TryAdd(mainInfo.File, mainInfo))
+					{
+						MainInfos.Add(mainInfo);
+					}
+					else
+					{
+						Logger.LogWarning("Found {IWYUFilePath} multiple times, keeping first entry", mainInfo.File);
+					}
+				}
 				parsingIwyu.End();
 
-				ConcurrentBag<(IWYUInfo mainInfo, List<IWYUInfo> generatedHeaders)> generatedHeadersToFixup = new();
+				List<(IWYUInfo mainInfo, List<IWYUInfo> generatedHeaders)> generatedHeadersToFixup = [];
 
 				// Now traverse main infos and find additional infos and fix them up
 				Logger.LogInformation($"Adding additional iwyu infos...");
-				IWYUInfo[] mainInfos = Infos.Values.ToArray();
-				Parallel2.ForEach(mainInfos, (mainInfo) =>
+
+				// Normalizing an info only writes to infos owned by the same .iwyu file, and no two .iwyu files
+				// share an info, so this pass is safe to run in parallel. The pass after it is not: it registers
+				// infos in Infos and merges include lists between infos owned by different .iwyu files.
+				Parallel2.ForEach(MainInfos, (mainInfo) =>
 				{
-					IWYUFile IWYUFile = mainInfo.Source!;
-
-					IWYUInfo? headerAsMain = null;
-					IWYUInfo? headerInCpp = null;
-					List<IWYUInfo>? generatedHeaders = null;
-					List<IWYUInfo>? generatedSourceFiles = null;
-
-					// Go through all infos in iwyu
-					foreach (IWYUInfo info in IWYUFile.Files)
+					foreach (IWYUInfo info in mainInfo.Source!.Files)
 					{
-						bool isCpp = info.File.EndsWith(".cpp", StringComparison.Ordinal);
-						info.IsCpp = isCpp;
+						info.IsCpp = info.File.EndsWith(".cpp", StringComparison.Ordinal);
 						info.Module = GetModule(info.File, PathToModule);
 
 						foreach (IWYUIncludeEntry entry in info.IncludesSeenInFile)
@@ -783,7 +795,27 @@ namespace UnrealBuildTool
 						{
 							break;
 						}
+					}
+				});
 
+				foreach (IWYUInfo mainInfo in MainInfos)
+				{
+					IWYUFile IWYUFile = mainInfo.Source!;
+
+					IWYUInfo? headerAsMain = null;
+					IWYUInfo? headerInCpp = null;
+					List<IWYUInfo>? generatedHeaders = null;
+					List<IWYUInfo>? generatedSourceFiles = null;
+
+					// Go through all infos in iwyu
+					foreach (IWYUInfo info in IWYUFile.Files)
+					{
+						if (info == mainInfo)
+						{
+							break;
+						}
+
+						bool isCpp = info.IsCpp;
 						bool isGeneratedCpp = isCpp && info.File.EndsWith(".gen.cpp", StringComparison.Ordinal);
 
 						if (!isGeneratedCpp && info.File.EndsWith(".ipp", StringComparison.Ordinal))
@@ -809,20 +841,17 @@ namespace UnrealBuildTool
 							info.Source = IWYUFile;
 						}
 
-						lock (Infos)
+						if (!Infos.TryAdd(info.File, info))
 						{
-							if (!Infos.TryAdd(info.File, info))
+							if (isHeader && !isGeneratedHeader)
 							{
-								if (isHeader && !isGeneratedHeader)
-								{
-									headerInCpp = info;
-									headerAsMain = Infos[info.File];
-									continue;
-								}
-								// TODO: Lots of .inl files here
-								//Logger.LogError($"Tried to add file {info.File}");
-								//Interlocked.Exchange(ref ReadSuccess, 0);
+								headerInCpp = info;
+								headerAsMain = Infos[info.File];
+								continue;
 							}
+							// TODO: Lots of .inl files here
+							//Logger.LogError($"Tried to add file {info.File}");
+							//Interlocked.Exchange(ref ReadSuccess, 0);
 						}
 
 						if (isGeneratedHeader)
@@ -847,7 +876,9 @@ namespace UnrealBuildTool
 						foreach (IWYUInfo generatedFile in generatedSourceFiles)
 						{
 							GeneratedCppInfos.Add((generatedFile, generatedFile.Includes));
-							generatedFile.Includes = generatedFile.IncludesSeenInFile;
+
+							// Copy instead of aliasing IncludesSeenInFile as later phases mutate it, which would be unsafe.
+							generatedFile.Includes = [.. generatedFile.IncludesSeenInFile];
 						}
 						if (mainInfo.IsCpp)
 						{
@@ -905,7 +936,7 @@ namespace UnrealBuildTool
 							}
 						}
 					}
-				});
+				}
 
 				// Generated headers will never be modified and will keep the includes seen in file.
 				// We also add all the includes the generated files have into the owning file
@@ -923,13 +954,15 @@ namespace UnrealBuildTool
 					{
 						foreach (IWYUIncludeEntry i in generatedHeader.Includes)
 						{
-							if (!exists.Contains(i))
+							// Add to exists as we go, otherwise two generated headers wanting the same include both add it.
+							if (exists.Add(i))
 							{
 								mainInfo.Includes.Add(i);
 							}
 						}
 
-						generatedHeader.Includes = generatedHeader.IncludesSeenInFile;
+						// Copy rather than alias, for the same reason as the generated source files above.
+						generatedHeader.Includes = [.. generatedHeader.IncludesSeenInFile];
 					}
 				});
 
@@ -1104,7 +1137,8 @@ namespace UnrealBuildTool
 
 					if (Entry.InsideDecl && Infos.TryGetValue(Entry.Full, out Entry.Resolved))
 					{
-						IncludedInsideDecl.TryAdd(Entry.Resolved, Info);
+						// Several files can include the same header inside a declaration. Keep the lowest one for determinism.
+						IncludedInsideDecl.AddOrUpdate(Entry.Resolved, Info, (_, Existing) => String.CompareOrdinal(Info.File, Existing.File) < 0 ? Info : Existing);
 						Info.Includes.Add(Entry);
 					}
 
@@ -1167,7 +1201,7 @@ namespace UnrealBuildTool
 					if (Infos.TryGetValue(MissingInclude.Full, out IWYUInfo? value) && value.Module != null)
 					{
 						// Prefer the public include IWYU already computed.
-						if (!string.IsNullOrEmpty(MissingInclude.Printable))
+						if (!String.IsNullOrEmpty(MissingInclude.Printable))
 						{
 							IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = MissingInclude.Printable, System = MissingInclude.System, Resolved = value, };
 							Info.Includes.Add(entry);
@@ -1207,7 +1241,7 @@ namespace UnrealBuildTool
 			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule);
 			Logger.LogInformation("Added {IWYUEntryCount} more read-only IWYU entries...", Infos.Count - InfosCount);
 
-			foreach ((IWYUInfo Info, IWYUInfo From) in IncludedInsideDecl)
+			foreach ((IWYUInfo Info, IWYUInfo From) in IncludedInsideDecl.OrderBy(Kvp => Kvp.Key.File, StringComparer.Ordinal))
 			{
 				if (Info.IncludesSeenInFile.Count != 0)
 				{
@@ -1216,16 +1250,14 @@ namespace UnrealBuildTool
 			}
 			parsingSkipped.End();
 
-			ObjectPool<StringBuilder> stacks = ObjectPool.Create<StringBuilder>();
 			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
 			using (TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists"))
 			{
 				Parallel2.ForEach(Infos.Values, Info =>
 				{
-					using ObjectPooled<StringBuilder> stack = stacks.UsingRented();
 					Info.TransitiveIncludes.EnsureCapacity(300);
 					Info.TransitiveForwardDeclarations.EnsureCapacity(300);
-					CalculateTransitive(Info, Info, stack, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
+					CalculateTransitive(Info, Info, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
 				});
 			}
 
@@ -1233,17 +1265,20 @@ namespace UnrealBuildTool
 			// And we need to promote the includes needed to the header since we can never modify the .gen.cpp file
 			Logger.LogInformation($"Transferring needed includes from .gen.cpp to owning file...");
 
+			// Calculate transitive includes for .gen.cpp/ipp files because they are not in Infos.Values list.
+			// This walks the include lists of the infos it reaches, so it has to be complete before the
+			// promotion below starts appending to them.
 			Parallel2.ForEach(GeneratedCppInfos, entry =>
 			{
 				IWYUInfo GeneratedCpp = entry.Item1;
-
-				// Calculate transitive includes for .gen.cpp/ipp files because they are not in Infos.Values list
-				StringBuilder stack = stacks.Get();
 				GeneratedCpp.TransitiveIncludes.EnsureCapacity(10);
 				GeneratedCpp.TransitiveForwardDeclarations.EnsureCapacity(10);
-				CalculateTransitive(GeneratedCpp, GeneratedCpp, stack, GeneratedCpp.TransitiveIncludes, GeneratedCpp.TransitiveForwardDeclarations, false);
-				stacks.Return(stack);
+				CalculateTransitive(GeneratedCpp, GeneratedCpp, GeneratedCpp.TransitiveIncludes, GeneratedCpp.TransitiveForwardDeclarations, false);
+			});
 
+			// Single threaded for determinism: every generated source file inlined into the same cpp resolves to that one cpp.
+			foreach ((IWYUInfo GeneratedCpp, List<IWYUIncludeEntry> NeededIncludes) in GeneratedCppInfos)
+			{
 				IWYUInfo? IncluderInfo = null;
 
 				// If there is only one file in .iwyu it means that .gen.cpp was compiled separately
@@ -1265,7 +1300,7 @@ namespace UnrealBuildTool
 
 					if (IncluderInfo == null)
 					{
-						return;
+						continue;
 					}
 				}
 				else // this .gen.cpp is inlined in a cpp..
@@ -1274,45 +1309,42 @@ namespace UnrealBuildTool
 
 					if (IncluderInfo == null)
 					{
-						return;
+						continue;
 					}
 				}
 
-				// Multiple .gen.cpp entries can resolve to the same IncluderInfo, so writes to IncluderInfo.Includes must be synchronized
-				lock (IncluderInfo!)
+				foreach (IWYUIncludeEntry Include in NeededIncludes)
 				{
-					foreach (IWYUIncludeEntry Include in entry.Item2)
+					// If file included by .gen.cpp (or file .gen.cpp is inlined into) does not see needed include, then we need to add it
+					if (IncluderInfo.TransitiveIncludes.Contains(Include.Full))
 					{
-						// If file included by .gen.cpp (or file .gen.cpp is inlined into) does not see needed include, then we need to add it
-						if (IncluderInfo.TransitiveIncludes.Contains(Include.Full))
-						{
-							continue;
-						}
+						continue;
+					}
 
-						bool isExcluded = Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Include.InPath(systemPath));
-						if (!isExcluded)
+					bool isExcluded = Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Include.InPath(systemPath));
+					if (!isExcluded)
+					{
+						if (Include.Resolved == null)
 						{
-							if (Include.Resolved == null)
-							{
-								Infos.TryGetValue(Include.Full, out Include.Resolved);
-							}
-							IncluderInfo.Includes.Add(Include);
+							Infos.TryGetValue(Include.Full, out Include.Resolved);
 						}
+						IncluderInfo.Includes.Add(Include);
 					}
 				}
-			});
+			}
 
 			if (!String.IsNullOrEmpty(PrintInfo))
 			{
 				PrintInfo = PrintInfo.Replace('\\', '/');
 				bool found = false;
-				foreach (IWYUInfo info in Infos.Values)
+				// Sort for determinism.
+				foreach (IWYUInfo info in Infos.Values.OrderBy(Info => Info.File, StringComparer.Ordinal))
 				{
 					if (info.File.Contains(PrintInfo, StringComparison.OrdinalIgnoreCase))
 					{
 						Logger.LogInformation("--- {IWYUFilePath} ---", info.File);
 						Logger.LogInformation($"  Transitive includes");
-						foreach (string TransitiveInclude in info.TransitiveIncludes)
+						foreach (string TransitiveInclude in info.TransitiveIncludes.Order(StringComparer.Ordinal))
 						{
 							Logger.LogInformation("    {TransitiveInclude}", TransitiveInclude);
 						}
@@ -1600,7 +1632,6 @@ namespace UnrealBuildTool
 
 			List<ValueTuple<IWYUInfo, List<string>>> UpdatedFiles = new(); // <FilePath>, <NewLines>
 			HashSet<IWYUFile> SkippedFiles = new();
-			int SkippedCount = 0;
 			int OutOfDateCount = 0;
 
 			Logger.LogInformation($"Updating code files (in memory)...");
@@ -2221,6 +2252,9 @@ namespace UnrealBuildTool
 				}
 			});
 
+			// Sort for determinism.
+			UpdatedFiles.Sort((a, b) => String.CompareOrdinal(a.Item1.File, b.Item1.File));
+
 			// Something went wrong processing code files.
 			if (ProcessSuccess == 0)
 			{
@@ -2301,7 +2335,7 @@ namespace UnrealBuildTool
 				{
 					// Check out files in batches. This can go quite crazy if there are lots of files.
 					// Should probably revisit this code to prevent 100s of p4 processes to start at once
-					Logger.LogInformation("Opening {ReadOnlyCount} files for edit in P4... ({SkippedCount} files skipped)", ReadOnlyFileInfos.Count, SkippedCount);
+					Logger.LogInformation("Opening {ReadOnlyCount} files for edit in P4...", ReadOnlyFileInfos.Count);
 					int ShowCount = 8;
 					foreach (IWYUInfo Info in ReadOnlyFileInfos)
 					{
@@ -2345,7 +2379,7 @@ namespace UnrealBuildTool
 			}
 
 			bool WriteSuccess = true;
-			Logger.LogInformation("Writing {WriteCount} files to disk...", UpdatedFiles.Count - SkippedCount);
+			Logger.LogInformation("Writing {WriteCount} files to disk...", UpdatedFiles.Count);
 
 			foreach ((IWYUInfo Info, List<string> NewLines) in UpdatedFiles)
 			{
@@ -2386,7 +2420,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Calculate all indirect transitive includes for a file. This list contains does not contain itself and will handle circular dependencies
 		/// </summary>
-		static void CalculateTransitive(IWYUInfo Root, IWYUInfo Info, StringBuilder Stack, HashSet<string> TransitiveIncludes, HashSet<string> TransitiveForwardDeclarations, bool UseSeenIncludes)
+		static void CalculateTransitive(IWYUInfo Root, IWYUInfo Info, HashSet<string> TransitiveIncludes, HashSet<string> TransitiveForwardDeclarations, bool UseSeenIncludes)
 		{
 			List<IWYUIncludeEntry> Includes = UseSeenIncludes ? Info.IncludesSeenInFile : Info.Includes;
 			foreach (IWYUIncludeEntry Include in Includes)
@@ -2401,7 +2435,7 @@ namespace UnrealBuildTool
 				TransitiveIncludes.Add(Key);
 				if (Include.Resolved != null)
 				{
-					CalculateTransitive(Root, Include.Resolved, Stack, TransitiveIncludes, TransitiveForwardDeclarations, UseSeenIncludes);
+					CalculateTransitive(Root, Include.Resolved, TransitiveIncludes, TransitiveForwardDeclarations, UseSeenIncludes);
 				}
 			}
 
@@ -2457,8 +2491,7 @@ namespace UnrealBuildTool
 				}
 
 				HashSet<string> SeenTransitiveIncludes = new();
-				StringBuilder stack = new();
-				CalculateTransitive(Info, Info, stack, SeenTransitiveIncludes, new HashSet<string>(), true);
+				CalculateTransitive(Info, Info, SeenTransitiveIncludes, new HashSet<string>(), true);
 
 				lock (InfosToCompare)
 				{
@@ -2471,7 +2504,7 @@ namespace UnrealBuildTool
 				}
 			});
 
-			Dictionary<string, long> FileToSize = new Dictionary<string, long>(AllSeenIncludes);
+			ConcurrentDictionary<string, long> FileToSize = new(AllSeenIncludes);
 
 			Logger.LogInformation($"Reading file sizes...");
 			Parallel2.ForEach(AllSeenIncludes, Info =>
@@ -2502,11 +2535,12 @@ namespace UnrealBuildTool
 				}
 			});
 
+			// List.Sort is unstable, so add a tiebreaker for determinism.
 			ByteSizeDiffList.Sort((a, b) =>
 			{
 				if (a.Item1 == b.Item1)
 				{
-					return 0;
+					return a.Item2.File.CompareTo(b.Item2.File, StringComparison.Ordinal);
 				}
 
 				if (a.Item1 < b.Item1)
@@ -2516,21 +2550,6 @@ namespace UnrealBuildTool
 
 				return -1;
 			});
-
-			string PrettySize(long Size)
-			{
-				if (Size > 1024 * 1024)
-				{
-					return (((float)Size) / (1024 * 1024)).ToString("0.00") + "mb";
-				}
-
-				if (Size > 1024)
-				{
-					return (((float)Size) / (1024)).ToString("0.00") + "kb";
-				}
-
-				return Size + "b";
-			}
 
 			int PrintCount = 20;
 
@@ -2561,9 +2580,9 @@ namespace UnrealBuildTool
 				Logger.LogInformation(
 					"{PaddedIWYUFilePath}   {OriginalSize} -> {OptimizedSize}  (Saved {SavedBytes} or {Percent:0.0}%)",
 					Name.PadRight(LongestName),
-					PrettySize(OptimizedSize + Saved).PadRight(8),
-					PrettySize(OptimizedSize).PadRight(8),
-					PrettySize(Saved).PadRight(7),
+					StringUtils.FormatBytesString(OptimizedSize + Saved).PadRight(8),
+					StringUtils.FormatBytesString(OptimizedSize).PadRight(8),
+					StringUtils.FormatBytesString(Saved).PadRight(7),
 					Percent);
 			}
 			Logger.LogInformation("");
@@ -2589,12 +2608,11 @@ namespace UnrealBuildTool
 			Writer.WriteString("Platform", Target.Platform.ToString());
 			Writer.WriteString("Configuration", Target.Configuration.ToString());
 			Writer.WriteString("EngineDir", Unreal.EngineDirectory.FullName);
-			Writer.WriteString("Timestamp", DateTime.UtcNow.ToString("o"));
 			Writer.WriteString("DeprecationDefine", DeprecationTag);
 
 			// Modules
 			Writer.WriteStartObject("Modules");
-			foreach (KeyValuePair<string, UEBuildModule> Kvp in NameToModule)
+			foreach (KeyValuePair<string, UEBuildModule> Kvp in NameToModule.OrderBy(Kvp => Kvp.Key, StringComparer.Ordinal))
 			{
 				UEBuildModule Module = Kvp.Value;
 				Writer.WriteStartObject(Kvp.Key);
@@ -2622,7 +2640,7 @@ namespace UnrealBuildTool
 
 			// Files
 			Writer.WriteStartObject("Files");
-			foreach (KeyValuePair<string, IWYUInfo> Kvp in Infos)
+			foreach (KeyValuePair<string, IWYUInfo> Kvp in Infos.OrderBy(Kvp => Kvp.Key, StringComparer.Ordinal))
 			{
 				IWYUInfo Info = Kvp.Value;
 				Writer.WriteStartObject(Kvp.Key);
@@ -2630,9 +2648,9 @@ namespace UnrealBuildTool
 				Writer.WriteString("Module", Info.Module?.Name ?? "");
 				Writer.WriteBoolean("IsCpp", Info.IsCpp);
 
-				// Includes (IWYU recommended)
+				// Includes (IWYU recommended). Sorted for determinism.
 				Writer.WriteStartArray("Includes");
-				foreach (IWYUIncludeEntry Include in Info.Includes)
+				foreach (IWYUIncludeEntry Include in Info.Includes.OrderBy(Include => Include.Full, StringComparer.Ordinal))
 				{
 					Writer.WriteStartObject();
 					Writer.WriteString("Full", Include.Full);
