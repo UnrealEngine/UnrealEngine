@@ -299,8 +299,18 @@ void FRigVMTreeFunctionIdentifierAssetNode::AddChildNode(const TSharedRef<FRigVM
 
 void FRigVMTreeFunctionIdentifierAssetNode::DirtyChildren()
 {
-	// no need to dirty things here
-	// since the content of this is set up using a push model
+	if(Children.IsSet())
+	{
+		for(const TSharedRef<FRigVMTreeNode>& Child : Children.GetValue())
+		{
+			if(const TSharedPtr<FRigVMTreeFunctionIdentifierNode> FunctionIdentifierNode = Cast<FRigVMTreeFunctionIdentifierNode>(Child))
+			{
+				FunctionIdentifierNode->InvalidateTags();
+			}
+		}
+	}
+
+	DirtyVisibleChildren();
 }
 
 bool FRigVMTreeEmptyFunctionRefGraphFilter::Filters(TSharedRef<FRigVMTreeNode>& InNode, const TSharedRef<FRigVMTreeContext>& InContext)
