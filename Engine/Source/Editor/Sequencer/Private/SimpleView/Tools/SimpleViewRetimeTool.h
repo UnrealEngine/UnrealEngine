@@ -286,6 +286,9 @@ private:
 	/**  */
 	void UpdateSelectionFromToolRange();
 
+	/** Returns true when a selected key still exists in its cached channel and sits outside the tool range */
+	bool IsAnySelectedKeyOutsideRange(const TSet<FSequencerSelectedKey>& InSelectedKeys, const TSet<FSequencerSelectedKey>& InRangeKeys) const;
+
 	/** The retiming data for this tool. This is a UObject for Undo/Redo purposes. */
 	TObjectPtr<USimpleViewRetimeData> RetimeData;
 
