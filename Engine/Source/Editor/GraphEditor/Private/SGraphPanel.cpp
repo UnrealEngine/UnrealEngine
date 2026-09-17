@@ -321,10 +321,10 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 			int32 ShadowLayerId = bSelected ? MaxLayerId : NodeShadowsLayerId;
 			int32 ChildLayerId = MaxLayerId;
 
-			// If a comment node, draw in the dedicated comment slots
+			// If a comment node, or any node sorting below the default depth, draw in the dedicated comment slots
 			{
 				UObject* NodeObj = ChildNode->GetObjectBeingDisplayed();
-				if (NodeObj && NodeObj->IsA(UEdGraphNode_Comment::StaticClass()))
+				if ((NodeObj && NodeObj->IsA(UEdGraphNode_Comment::StaticClass())) || ChildNode->GetSortDepth() < 0)
 				{
 					ShadowLayerId = CommentNodeShadowLayerId;
 					ChildLayerId = CommentNodeLayerId;
