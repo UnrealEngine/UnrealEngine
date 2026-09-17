@@ -6496,6 +6496,8 @@ private:
                     CUTF8String("Union %s requires a minimum of 1 variant (e.g. Number : int)", UnionName.AsCString()));
             }
 
+            const SEffectSet UnionEffects = GetEffectsFromAttributes(*MacroCallAst.Name(), EffectSets::Converges);
+
             TSet<CUTF8String> KnownVariantNames;
 
             for (int32_t VariantIdx = 0; VariantIdx < Members.Num(); ++VariantIdx)
@@ -6585,7 +6587,7 @@ private:
 
                 TSPtr<CExpressionBase> CapturedTypeAst = DefAst.ValueDomain();
 
-                EnqueueDeferredTask(Deferred_Type, [this, CapturedTypeAst, AnonField, CapturedVariantAst, &Union, &Variant]() mutable {
+                EnqueueDeferredTask(Deferred_Type, [this, CapturedTypeAst, AnonField, CapturedVariantAst, UnionEffects, &Union, &Variant]() mutable {
                         if (CapturedTypeAst)
                         {
                             TSRef<CExpressionBase> TypeRef = CapturedTypeAst.AsRef();
@@ -6602,18 +6604,8 @@ private:
                         PayloadElements.Add(Field.GetType() ? Field.GetType() : &_Program->_anyType);
                         const CTypeBase& ParamsType = *CFunctionType::GetOrCreateParamType(*_Program, Move(PayloadElements));
 
-                        TArray<const CClass*> EffectClasses;
-                        for (const SAttributeIdentiferSearchResult& Found :
-                             FindAllAttributeIdentifiersHack(Union._EffectAttributable, _Program->GetAllEffectClasses(), /*bReportDuplicates*/ false))
-                        {
-                            EffectClasses.Add(Found._Class);
-                        }
-                        const SEffectSet EffectSet = _Program->ConvertEffectClassesToEffectSet(
-                            EffectClasses, EffectSets::Converges, nullptr,
-                            _Context._Package->_UploadedAtFNVersion).GetValue();
-
                         const CFunctionType& CtorType = _Program->GetOrCreateFunctionType(
-                            ParamsType, Union, EffectSet,
+                            ParamsType, Union, UnionEffects,
                             /*bIsClosed*/ true, {}, /*bImplicitlySpecialized*/ false);
                         CapturedVariantAst->RefineResultType(&CtorType);
                         Variant._ConstructorType = &CtorType;

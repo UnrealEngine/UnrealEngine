@@ -1852,5 +1852,7 @@ assert_semantic_error(3512):
     F:type{_(:int)<closed><computes>:union1} = union1.X
     Y:F = 1
 
+assert_semantic_error(3565):
+    invalid_union := union<computes><converges>{ N : int }
 
 } # Verse VM Only
