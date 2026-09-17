@@ -269,6 +269,9 @@ struct FMaterialCachedExpressionData
 	/** Finds parameter by ParameterInfo and fills parameter value and properties in the given FMaterialParameterMetadata. */
 	ENGINE_API bool GetParameterValue(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& ParameterInfo, FMaterialParameterMetadata& OutResult) const;
 
+	/** Name of a texture parameter's default value, resolved from the soft path without loading. */
+	FName GetTextureValueName(int32 ParameterIndex) const;
+
 	/** Finds parameter by ParameterIndex and fills parameter value and properties in the given FMaterialParameterMetadata. */
 	void FillParameterMetadataByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const;
 

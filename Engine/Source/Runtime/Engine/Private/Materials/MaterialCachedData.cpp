@@ -1167,6 +1167,11 @@ bool FMaterialCachedExpressionData::GetParameterValue(EMaterialParameterType Typ
 	return false;
 }
 
+FName FMaterialCachedExpressionData::GetTextureValueName(int32 ParameterIndex) const
+{
+	return TextureValues[ParameterIndex].ToSoftObjectPath().GetAssetPath().GetAssetName();
+}
+
 const FGuid& FMaterialCachedExpressionData::GetExpressionGuid(EMaterialParameterType Type, int32 Index) const
 {
 #if WITH_EDITORONLY_DATA

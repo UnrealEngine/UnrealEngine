@@ -14,6 +14,7 @@
 #include "Misc/RuntimeErrors.h"
 #include "Misc/ScopeRWLock.h"
 #include "ObjectCacheEventSink.h"
+#include "MaterialCachedData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceDynamic)
 
@@ -261,13 +262,30 @@ void UMaterialInstanceDynamic::SetTextureParameterValue(FName ParameterName, UTe
 
 void UMaterialInstanceDynamic::SetTextureParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, UTexture* Value)
 {
-	// Save the texture renaming as it will be useful to remap the texture streaming data.
-	UTexture* RenamedTexture = NULL;
-	Super::GetTextureParameterValue(ParameterInfo, RenamedTexture);
+	FName PreviousTextureName;
 
-	if (Value && RenamedTexture && Value->GetFName() != RenamedTexture->GetFName())
+	// Check overrides first. Always loaded, so get value.
+	UTexture* OverriddenTexture = nullptr;
+	Super::GetTextureParameterValue(ParameterInfo, OverriddenTexture, /*bOveriddenOnly=*/true);
+	if (OverriddenTexture)
 	{
-		RenamedTextures.FindOrAdd(Value->GetFName()).AddUnique(RenamedTexture->GetFName());
+		PreviousTextureName = OverriddenTexture->GetFName();
+	}
+	else
+	{
+		// No override. Get the name only to avoid sync loads.
+		const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
+		const int32 ParamIndex = UsedCachedData.FindParameterIndex(
+			EMaterialParameterType::Texture, FMemoryImageMaterialParameterInfo(ParameterInfo));
+		if (ParamIndex != INDEX_NONE)
+		{
+			PreviousTextureName = UsedCachedData.GetTextureValueName(ParamIndex);
+		}
+	}
+
+	if (Value && !PreviousTextureName.IsNone() && Value->GetFName() != PreviousTextureName)
+	{
+		RenamedTextures.FindOrAdd(Value->GetFName()).AddUnique(PreviousTextureName);
 	}
 
 	SetTextureParameterValueInternal(ParameterInfo, Value);
