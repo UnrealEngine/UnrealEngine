@@ -17,26 +17,80 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 {
 	FScopedSlowTask SlowTask(15.f, FText());
 
+	if (!AcquireFromVM())
+	{
+		return;
+	}
+
+	RunConversion(SlowTask);
+}
+
+bool FRigVMCodeConverter::AcquireFromVM()
+{
 	if (!ensureMsgf(EditorAsset, TEXT("FRigVMCodeConverter: EditorAsset is null")))
 	{
 		bHasError = true;
-		return;
+		return false;
 	}
 	VM = EditorAsset->GetVM(true);
 	if (!ensureMsgf(VM, TEXT("FRigVMCodeConverter: VM is null for asset '%s'"), *EditorAsset->GetObject()->GetPathName()))
 	{
 		bHasError = true;
-		return;
+		return false;
 	}
 	if (!ensureMsgf(!VM->IsNativized(), TEXT("FRigVMCodeConverter: VM '%s' is already nativized"), *VM->GetPathName()))
 	{
 		bHasError = true;
-		return;
+		return false;
 	}
 
 	ByteCode = &VM->GetByteCode();
 	Instructions = ByteCode->GetInstructions();
 
+	// RunConversion reads the source through these members, so a function's own compilation data
+	// can be substituted without the conversion itself knowing which it came from.
+	if (VM->ExternalPropertyPaths.Num() != VM->ExternalPropertyPathDescriptions.Num())
+	{
+		VM->RefreshExternalPropertyPaths();
+	}
+	LiteralMemory = &VM->GetDefaultLiteralMemory();
+	WorkMemory = &VM->GetDefaultWorkMemory();
+	ExternalPropertyPaths = &VM->ExternalPropertyPaths;
+	SourceVariables = EditorAsset->GetAssetVariables();
+	SourceFunctions = VM->GetFunctions();
+
+	if (!ProcessDependency(VM->GetClass()))
+	{
+		return false;
+	}
+
+	Json = inja::json::object();
+
+	const FString PackagePath = EditorAsset->GetObject()->GetOutermost()->GetName();
+	PackageName = FPaths::GetCleanFilename(PackagePath);
+
+	Json["AssetName"] = ToJson(PackageName);
+	Json["PackagePath"] = ToJson(PackagePath);
+	Json["EditorObjectPathName"] = ToJson(EditorAsset->GetObject()->GetPathName());
+	Json["TargetModule"] = ToJson(Settings.TargetModule);
+	const UScriptStruct* ExecuteContextStruct = EditorAsset->GetRigVMClientHost()->GetRigVMExecuteContextStruct();
+	Json["PublicDataContextStruct"] = ToJson(ExecuteContextStruct->GetStructCPPName());
+	if (!ProcessDependency(ExecuteContextStruct))
+	{
+		return false;
+	}
+	Json["LocalizedRegistry"] = ToJson(VM->GetLocalizedRegistryAsString());
+
+	// Keys only the per-asset templates read; a shared function has no VM to describe.
+	const uint32 VMHash = VM->GetVMHash();
+	Json["VMHash"] = VMHash;
+	UE_LOGF(LogRigVMDeveloper, Display, "Converting VM '%ls' with hash %lu.", *VM->GetPathName(), VMHash);
+
+	return true;
+}
+
+void FRigVMCodeConverter::RunConversion(FScopedSlowTask& SlowTask)
+{
 	Blocks.Reserve(ByteCode->NumBranches());
 	for (int32 BranchIndex = 0; BranchIndex < ByteCode->NumBranches(); ++BranchIndex)
 	{
@@ -73,28 +127,6 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 		RunInstructionBranches.Add({First, Last}, Branch.Index);
 	}
 
-	if (!ProcessDependency(VM->GetClass()))
-	{
-		return;
-	}
-
-	Json = inja::json::object();
-
-	const FString PackagePath = InEditorAsset->GetObject()->GetOutermost()->GetName();
-	PackageName = FPaths::GetCleanFilename(PackagePath); 
-
-	Json["AssetName"] = ToJson(PackageName);
-	Json["PackagePath"] = ToJson(PackagePath);
-	Json["EditorObjectPathName"] = ToJson(InEditorAsset->GetObject()->GetPathName());
-	Json["TargetModule"] = ToJson(InSettings.TargetModule);
-	const UScriptStruct* ExecuteContextStruct = EditorAsset->GetRigVMClientHost()->GetRigVMExecuteContextStruct();
-	Json["PublicDataContextStruct"] = ToJson(ExecuteContextStruct->GetStructCPPName());
-	if (!ProcessDependency(ExecuteContextStruct))
-	{
-		return;
-	}
-	Json["LocalizedRegistry"] = ToJson(VM->GetLocalizedRegistryAsString()); 
-
 	// Task 1: Parse External Variables
 	if (SlowTask.ShouldCancel())
 	{
@@ -103,7 +135,7 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 	SlowTask.EnterProgressFrame(0.f, NSLOCTEXT("RigVMCodeConverter", "ParsingExternalVariables", "Parsing External Variables..."));
 	{
 		inja::json JsonVariables = inja::json::array();
-		const TArray<FRigVMGraphVariableDescription> Variables = EditorAsset->GetAssetVariables();
+		const TArray<FRigVMGraphVariableDescription>& Variables = SourceVariables;
 		const int32 MemoryTypeIndex = (int32)ERigVMMemoryType::External;
 		PromotedVariableArgumentNames.Reset();
 		PromotedVariableArgumentNames.Reserve(Variables.Num());
@@ -185,12 +217,6 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 	}
 
 	{
-		const uint32 VMHash = VM->GetVMHash();
-		Json["VMHash"] = VMHash;
-		UE_LOGF(LogRigVMDeveloper, Display, "Converting VM '%ls' with hash %lu.", *VM->GetPathName(), VMHash);
-	}
-
-	{
 		// Task 3: Parse Unique 2D Arrays
 		if (SlowTask.ShouldCancel())
 		{
@@ -198,14 +224,14 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 		}
 		SlowTask.EnterProgressFrame(1.f, NSLOCTEXT("RigVMCodeConverter", "ParseUnique2DArrays", "Parsing 2D Arrays..."));
 		{
-			const TArray<FRigVMMemoryStorageStruct*> MemoryStructsFor2DArrays = {
-				&VM->GetDefaultLiteralMemory(),
-				&VM->GetDefaultWorkMemory()
+			const TArray<const FRigVMMemoryStorageStruct*> MemoryStructsFor2DArrays = {
+				LiteralMemory,
+				WorkMemory
 			};
 			TSet<FString> Unique2DNativeTypes;
 			inja::json Json2DNativeTypes = inja::json::array();
 
-			for (FRigVMMemoryStorageStruct* MemoryStruct : MemoryStructsFor2DArrays)
+			for (const FRigVMMemoryStorageStruct* MemoryStruct : MemoryStructsFor2DArrays)
 			{
 				// A memory storage with no properties never initializes its bag, so null means empty here.
 				const UPropertyBag* PropertyBag = MemoryStruct->GetPropertyBagStruct();
@@ -261,7 +287,7 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 			return;
 		}
 		SlowTask.EnterProgressFrame(1.f, NSLOCTEXT("RigVMCodeConverter", "ParseLiteralMemory", "Parsing Literal Memory..."));
-		JsonMemory["Literal"] = ToJson(VM->GetDefaultLiteralMemory());
+		JsonMemory["Literal"] = ToJson(*LiteralMemory);
 
 		// Task 5: Parse Work Memory
 		if (SlowTask.ShouldCancel())
@@ -269,14 +295,9 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 			return;
 		}
 		SlowTask.EnterProgressFrame(1.f, NSLOCTEXT("RigVMCodeConverter", "ParseWorkMemory", "Parsing Work Memory..."));
-		JsonMemory["Work"] = ToJson(VM->GetDefaultWorkMemory());
-		
-		Json["Memory"] = JsonMemory;
+		JsonMemory["Work"] = ToJson(*WorkMemory);
 
-		if (VM->ExternalPropertyPaths.Num() != VM->ExternalPropertyPathDescriptions.Num())
-		{
-			VM->RefreshExternalPropertyPaths();
-		}
+		Json["Memory"] = JsonMemory;
 
 		// Task 6: Parse Property Paths
 		if (SlowTask.ShouldCancel())
@@ -286,9 +307,9 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 		SlowTask.EnterProgressFrame(1.f, NSLOCTEXT("RigVMCodeConverter", "ParsePropertyPaths", "Parsing Property Paths..."));
 		
 		const TArray<const TArray<FRigVMPropertyPath>*> PropertyPathArrays = {
-			&VM->GetDefaultLiteralMemory().GetPropertyPaths(),
-			&VM->GetDefaultWorkMemory().GetPropertyPaths(),
-			&VM->ExternalPropertyPaths
+			&LiteralMemory->GetPropertyPaths(),
+			&WorkMemory->GetPropertyPaths(),
+			ExternalPropertyPaths
 		};
 		
 		inja::json UniqueJsonPropertyPaths = inja::json::array();
@@ -329,7 +350,7 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 	{
 		FRigVMRegistry& Registry = FRigVMRegistry::Get();
 		
-		const TArray<const FRigVMFunction*>& Functions = VM->GetFunctions();
+		const TArray<const FRigVMFunction*>& Functions = SourceFunctions;
 		for (const FRigVMFunction* Function : Functions)
 		{
 			JsonFunctions.push_back(ToJson(Function));
@@ -348,7 +369,7 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 			}
 			
 			const FRigVMExecuteOp& ExecuteOp = ByteCode->GetOpAt<FRigVMExecuteOp>(Instruction);
-			const FRigVMFunction* LocalFunction = VM->GetFunctions()[ExecuteOp.CallableIndex];
+			const FRigVMFunction* LocalFunction = SourceFunctions[ExecuteOp.CallableIndex];
 			if (LocalFunction->Factory == nullptr)
 			{
 				continue;
@@ -504,16 +525,22 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 		// ------------------------------------------------------------------
 		TArray<FString> ShortNames;          // sanitized short name per callable index
 		TArray<uint32>  Hashes;              // FunctionHash per callable index
+		TArray<uint32>  HeaderHashes;        // hash of '<host path>:<function name>' per callable index
 		TArray<TArray<int32>> InnerCallables; // indices of callables invoked by each callable
 
 		ShortNames.SetNum(NumCallables);
 		Hashes.SetNum(NumCallables);
+		HeaderHashes.SetNum(NumCallables);
 		InnerCallables.SetNum(NumCallables);
 
 		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
 		{
 			const FRigVMCallableInfo* Callable = ByteCode->GetCallable(CallableIndex);
 			Hashes[CallableIndex] = Callable->FunctionHash;
+
+			// Callable->Name is FRigVMGraphFunctionHeader::GetHash() - the host path joined to the
+			// function name. Hashed from the string, not the FName, so it survives a new session.
+			HeaderHashes[CallableIndex] = GetTypeHash(Callable->Name.ToString());
 
 			// Derive the short name the same way ToJson does (strip package prefix).
 			FString ShortName = Callable->Name.ToString();
@@ -538,32 +565,19 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 		}
 
 		// ------------------------------------------------------------------
-		// Pre-pass 2: Build UniqueShortName — if multiple callables share
-		// the same base ShortName but have different FunctionHash values,
-		// disambiguate by appending _<HashHex8> (spec req 1).
+		// Pre-pass 2: Build UniqueShortName as '<ShortName>_<HeaderHash>_<FunctionHash>'.
+		//
+		// Always suffixed: this name is the identity a consumer computes from its own bytecode, so
+		// it cannot depend on what else the emitting asset happens to contain. The header hash keeps
+		// same-named functions from different assets apart; the content hash keeps two versions of
+		// one function apart.
 		// ------------------------------------------------------------------
-		// Map: base ShortName -> set of distinct hashes that use it
-		TMap<FString, TSet<uint32>> ShortNameToHashes;
-		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
-		{
-			ShortNameToHashes.FindOrAdd(ShortNames[CallableIndex]).Add(Hashes[CallableIndex]);
-		}
-
 		TArray<FString> UniqueShortNames;
 		UniqueShortNames.SetNum(NumCallables);
 		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
 		{
-			const TSet<uint32>& HashSet = ShortNameToHashes[ShortNames[CallableIndex]];
-			if (HashSet.Num() > 1)
-			{
-				// Collision: suffix with first 8 hex digits of the hash.
-				UniqueShortNames[CallableIndex] = FString::Printf(TEXT("%s_%08x"),
-					*ShortNames[CallableIndex], Hashes[CallableIndex]);
-			}
-			else
-			{
-				UniqueShortNames[CallableIndex] = ShortNames[CallableIndex];
-			}
+			UniqueShortNames[CallableIndex] = FString::Printf(TEXT("%s_%08x_%08x"),
+				*ShortNames[CallableIndex], HeaderHashes[CallableIndex], Hashes[CallableIndex]);
 		}
 
 		// ------------------------------------------------------------------
@@ -710,16 +724,14 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 			// 1. IsExtracted (bool) — whether this callable qualifies for nativization
 			JsonCallable["IsExtracted"] = IsExtracted[CallableIndex];
 
-			// 2. HashHex8 (FString) — first 8 lowercase hex digits of FunctionHash
-			const FString HashHex8 = FString::Printf(TEXT("%08x"), Hashes[CallableIndex]);
-			JsonCallable["HashHex8"] = ToJson(HashHex8);
+			// 2. HeaderHash — identity of the referenced function, independent of its content.
+			JsonCallable["HeaderHash"] = HeaderHashes[CallableIndex];
 
-			// 3. UniqueShortName (FString) — collision-safe short name
+			// 3. UniqueShortName (FString) — '<ShortName>_<HeaderHash>_<FunctionHash>'
 			JsonCallable["UniqueShortName"] = ToJson(UniqueShortNames[CallableIndex]);
 
-			// 4. TargetModule (FString) — per-callable module override or fallback
-			const FString* ModuleOverride = Settings.FunctionModuleOverrides.Find(UniqueShortNames[CallableIndex]);
-			JsonCallable["TargetModule"] = ToJson(ModuleOverride ? *ModuleOverride : Settings.TargetModule);
+			// 4. TargetModule (FString) — the module the generated code is placed in
+			JsonCallable["TargetModule"] = ToJson(Settings.TargetModule);
 
 			// 5. LiteralsNamespace (FString) — namespace for literal constants
 			JsonCallable["LiteralsNamespace"] = ToJson(UniqueShortNames[CallableIndex] + TEXT("_Literals"));
@@ -1222,7 +1234,7 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMInstruction& InInstruction)
 		case ERigVMOpCode::Execute:
 		{
 			const FRigVMExecuteOp& Op = ByteCode->GetOpAt<FRigVMExecuteOp>(InInstruction);
-			Function = VM->GetFunctions()[Op.CallableIndex];
+			Function = SourceFunctions[Op.CallableIndex];
 
 			if (const TSharedPtr<FRigVMFunction>* CustomFunctionPtr = InstructionToCustomFunction.Find(InInstruction.Index))
 			{
@@ -1397,7 +1409,9 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMInstruction& InInstruction)
 
 		TSharedPtr<FRigVMRegistryReadLock> ReadLock;
 		FRigVMRegistryHandle* Registry = nullptr;
-		if (VM->LocalizedRegistry.IsValid())
+		// A function's compilation data carries no registry, so there is no VM here to ask; the
+		// global registry already covers that case and is a superset of any localized one.
+		if (VM && VM->LocalizedRegistry.IsValid())
 		{
 			Registry = &VM->LocalizedRegistry->GetHandle_NoLock();
 		}
@@ -1698,28 +1712,14 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMOperand& InOperand, const ERi
 	if (InOperand.GetRegisterOffset() != INDEX_NONE)
 	{
 		const FRigVMPropertyPath* PropertyPath = nullptr;
-		switch (InOperand.GetMemoryType())
+		if (const TArray<FRigVMPropertyPath>* Paths = GetPropertyPathsByType(InOperand.GetMemoryType()))
 		{
-			case ERigVMMemoryType::Literal:
-			{
-				PropertyPath = &VM->GetDefaultLiteralMemory().GetPropertyPaths()[InOperand.GetRegisterOffset()];
-				break;
-			}
-			case ERigVMMemoryType::Work:
-			{
-				PropertyPath = &VM->GetDefaultWorkMemory().GetPropertyPaths()[InOperand.GetRegisterOffset()];
-				break;
-			}
-			case ERigVMMemoryType::External:
-			{
-				PropertyPath = &VM->ExternalPropertyPaths[InOperand.GetRegisterOffset()];
-				break;
-			}
-			default:
-			{
-				// debug properties should not have any property paths
-				checkNoEntry();
-			}
+			PropertyPath = &(*Paths)[InOperand.GetRegisterOffset()];
+		}
+		else
+		{
+			// debug properties should not have any property paths
+			checkNoEntry();
 		}
 
 		check(PropertyPath);
@@ -1774,7 +1774,9 @@ inja::json FRigVMCodeConverter::GetLazyBlocks(int32 InFirstInstruction, int32 In
 {
 	TSharedPtr<FRigVMRegistryReadLock> ReadLock;
 	FRigVMRegistryHandle* Registry = nullptr;
-	if (VM->LocalizedRegistry.IsValid())
+	// A function's compilation data carries no registry, so there is no VM here to ask; the
+	// global registry already covers that case and is a superset of any localized one.
+	if (VM && VM->LocalizedRegistry.IsValid())
 	{
 		Registry = &VM->LocalizedRegistry->GetHandle_NoLock();
 	}
@@ -1805,7 +1807,7 @@ inja::json FRigVMCodeConverter::GetLazyBlocks(int32 InFirstInstruction, int32 In
 		
 		const FRigVMExecuteOp& ExecuteOp = ByteCode->GetOpAt<FRigVMExecuteOp>(Instruction);
 		const FRigVMOperandArray& Operands = ByteCode->GetOperandsForOp(Instruction);
-		const FRigVMFunction* Function = VM->GetFunctions()[ExecuteOp.CallableIndex];
+		const FRigVMFunction* Function = SourceFunctions[ExecuteOp.CallableIndex];
 		check(Function->Arguments.Num() <= Operands.Num());
 
 		for (int32 ArgumentIndex = 0; ArgumentIndex < Function->Arguments.Num(); ArgumentIndex++)
@@ -2088,6 +2090,39 @@ inja::json FRigVMCodeConverter::GetNativePath(const UObject* InObject)
 	return ToJson(PathName);
 }
 
+const FRigVMMemoryStorageStruct* FRigVMCodeConverter::GetMemoryByType(ERigVMMemoryType InMemoryType) const
+{
+	switch (InMemoryType)
+	{
+		case ERigVMMemoryType::Literal:
+		{
+			return LiteralMemory;
+		}
+		case ERigVMMemoryType::Work:
+		{
+			return WorkMemory;
+		}
+		default:
+		{
+			// External has no storage struct and Debug memory cannot be nativized.
+			return nullptr;
+		}
+	}
+}
+
+const TArray<FRigVMPropertyPath>* FRigVMCodeConverter::GetPropertyPathsByType(ERigVMMemoryType InMemoryType) const
+{
+	if (InMemoryType == ERigVMMemoryType::External)
+	{
+		return ExternalPropertyPaths;
+	}
+	if (const FRigVMMemoryStorageStruct* Memory = GetMemoryByType(InMemoryType))
+	{
+		return &Memory->GetPropertyPaths();
+	}
+	return nullptr;
+}
+
 FString FRigVMCodeConverter::GetNativeTypeForOperand(const FRigVMOperand& InOperand, int32 InInstructionIndex) const
 {
 	FString CPPTypeString;
@@ -2095,15 +2130,14 @@ FString FRigVMCodeConverter::GetNativeTypeForOperand(const FRigVMOperand& InOper
 	{
 		if (InOperand.GetRegisterOffset() != INDEX_NONE)
 		{
-			const FRigVMPropertyPath& PropertyPath = VM->ExternalPropertyPaths[InOperand.GetRegisterOffset()];
+			const FRigVMPropertyPath& PropertyPath = (*ExternalPropertyPaths)[InOperand.GetRegisterOffset()];
 			FString ExtendedType;
 			FString BaseType = PropertyPath.GetTailProperty()->GetCPPType(&ExtendedType);
 			CPPTypeString = BaseType + ExtendedType;
 		}
 		else
 		{
-			const TArray<FRigVMGraphVariableDescription> Variables = EditorAsset->GetAssetVariables();
-			CPPTypeString = Variables[InOperand.GetRegisterIndex()].CPPType;
+			CPPTypeString = SourceVariables[InOperand.GetRegisterIndex()].CPPType;
 		}
 	}
 	else
@@ -2111,12 +2145,12 @@ FString FRigVMCodeConverter::GetNativeTypeForOperand(const FRigVMOperand& InOper
 		const FProperty* Property;
 		if (InOperand.GetRegisterOffset() != INDEX_NONE)
 		{
-			const FRigVMPropertyPath& PropertyPath = VM->GetDefaultMemoryByType(InOperand.GetMemoryType())->GetPropertyPaths()[InOperand.GetRegisterOffset()];
+			const FRigVMPropertyPath& PropertyPath = (*GetPropertyPathsByType(InOperand.GetMemoryType()))[InOperand.GetRegisterOffset()];
 			Property = PropertyPath.GetTailProperty();
 		}
 		else
 		{
-			Property = VM->GetDefaultMemoryByType(InOperand.GetMemoryType())->GetProperty(InOperand.GetRegisterIndex());
+			Property = GetMemoryByType(InOperand.GetMemoryType())->GetProperty(InOperand.GetRegisterIndex());
 
 			// we are within a callable - look up the callable for this instruction
 			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -2135,7 +2169,7 @@ FString FRigVMCodeConverter::GetNativeTypeForOperand(const FRigVMOperand& InOper
 								CallableArgument.ForwardedOperand.GetRegisterIndex() == InOperand.GetRegisterIndex())
 							{
 								const FRigVMOperand& InterfaceOperand = CallableArgument.InterfaceOperand;
-								Property = VM->GetDefaultMemoryByType(InterfaceOperand.GetMemoryType())->GetProperty(InterfaceOperand.GetRegisterIndex());
+								Property = GetMemoryByType(InterfaceOperand.GetMemoryType())->GetProperty(InterfaceOperand.GetRegisterIndex());
 								break;
 							}
 						}
@@ -2204,14 +2238,7 @@ TSharedPtr<FRigVMCodeOutput> FRigVMCodeConverter::Render(const TSharedPtr<FRigVM
 	}
 #endif
 
-	if (Output->Content.IsSet() && Settings.bWriteFiles)
-	{
-		if (!Output->Save())
-		{
-			UE_LOGF(LogRigVMDeveloper, Error, "Cannot write file '%ls'", *Output->FilePath);
-		}
-		Output->bSaved = true;
-	}
-	
+	// Rendering never touches disk. FRigVMCodeGenerator::GenerateAll writes the whole set at the
+	// end, once it knows every template rendered and every function the asset calls resolved.
 	return Output;
 }

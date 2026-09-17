@@ -70,6 +70,10 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = FRigVMCompileSettings)
 	bool bWarnAboutDuplicateEvents;
 
+	// Compile every public function the asset owns into a callable, not only the ones it calls.
+	UPROPERTY(Transient)
+	bool bCompileAllPublicFunctionsToCallables;
+
 	static FRigVMCompileSettings Fast(UScriptStruct* InExecuteContextStruct = nullptr)
 	{
 		FRigVMCompileSettings Settings(InExecuteContextStruct);
@@ -419,8 +423,15 @@ public:
 
 	struct FCompiledFunctionData
 	{
+		// Null for a public function compiled because the asset owns it rather than because
+		// something references it. Only variable remapping needs the node, and a function
+		// compiled by its owner has nothing to remap against.
 		const URigVMFunctionReferenceNode* FunctionReferenceNode;
 		const FRigVMFunctionCompilationData* CompilationData;
+
+		// The referenced function's header. Held here rather than reached through the reference
+		// node so the callable conversion works for both.
+		FRigVMGraphFunctionHeader Header;
 	};
 	
 	TMap<FString, FCompiledFunctionData> CompiledFunctions;

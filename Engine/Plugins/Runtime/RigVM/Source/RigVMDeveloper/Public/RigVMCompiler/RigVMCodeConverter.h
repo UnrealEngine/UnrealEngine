@@ -8,6 +8,8 @@
 
 #define UE_API RIGVMDEVELOPER_API
 
+struct FScopedSlowTask;
+
 /**
  * Settings for RigVM code conversion/nativization.
  */
@@ -29,20 +31,13 @@ struct FRigVMCodeConversionSettings
 	/** Optional path to write the intermediate JSON representation (for debugging). */
 	FString JsonFilePath;
 
-	/** If true, generated files are written to disk automatically. */
+	/** If true, GenerateAll writes the generated files to disk - but only if generation succeeded. */
 	bool bWriteFiles;
 
 	/** Defaults to true. When true, shared callable function files are emitted during nativization.
 	 *  Set to false to suppress shared function extraction and preserve the InvokeCallable bytecode
 	 *  path (e.g. for debuggable per-instruction stepping). */
 	bool bExtractCallables;
-
-	/**
-	 * Per-callable module placement overrides.
-	 * Maps a callable's ShortName (or hash-suffixed name) to a target module string.
-	 * When a callable is not present in this map, TargetModule is used as the fallback.
-	 */
-	TMap<FString, FString> FunctionModuleOverrides;
 };
 
 /**
@@ -118,7 +113,8 @@ public:
 	UE_API FString GetAssetName() const;
 
 	/**
-	 * Renders a template using the parsed JSON data.
+	 * Renders a template using the parsed JSON data. Does not write to disk - see
+	 * FRigVMCodeGenerator::GenerateAll, which writes the whole set once it knows it is complete.
 	 *
 	 * @param InTemplate The template to render.
 	 * @return The rendered output with content and metadata.
@@ -132,6 +128,16 @@ public:
 	const inja::json& GetJson() const { return Json; }
 
 private:
+
+	// ============================================================================
+	// Conversion Pipeline
+	// ============================================================================
+
+	/** Points the members below at an asset's VM and emits the per-asset-only JSON keys. */
+	UE_API bool AcquireFromVM();
+
+	/** Converts whatever the acquire step pointed at. Reads members only, never the source. */
+	UE_API void RunConversion(FScopedSlowTask& SlowTask);
 
 	// ============================================================================
 	// JSON Conversion Methods (Bytecode -> JSON)
@@ -272,6 +278,12 @@ private:
 	/** Resolves the C++ type string for an operand. */
 	UE_API FString GetNativeTypeForOperand(const FRigVMOperand& InOperand, int32 InInstructionIndex) const;
 
+	/** The memory storage backing a memory type, or null for types that cannot be nativized. */
+	UE_API const FRigVMMemoryStorageStruct* GetMemoryByType(ERigVMMemoryType InMemoryType) const;
+
+	/** The property paths backing a memory type, or null when there are none. */
+	UE_API const TArray<FRigVMPropertyPath>* GetPropertyPathsByType(ERigVMMemoryType InMemoryType) const;
+
 	/** Finds a UObject by its native path (cached lookup). */
 	template<typename T>
 	const T* FindObjectFromNativePath(const FString& InNativePath) const
@@ -312,6 +324,21 @@ private:
 
 	/** Direct reference to VM's bytecode. */
 	const FRigVMByteCode* ByteCode = nullptr;
+
+	/** Literal memory being converted. Owned by the VM today; a function will supply its own. */
+	const FRigVMMemoryStorageStruct* LiteralMemory = nullptr;
+
+	/** Work memory being converted. Owned by the VM today; a function will supply its own. */
+	const FRigVMMemoryStorageStruct* WorkMemory = nullptr;
+
+	/** External property paths being converted. */
+	const TArray<FRigVMPropertyPath>* ExternalPropertyPaths = nullptr;
+
+	/** External variables in operand register order. */
+	TArray<FRigVMGraphVariableDescription> SourceVariables;
+
+	/** Functions the bytecode calls, indexed by the operand's function index. */
+	TArray<const FRigVMFunction*> SourceFunctions;
 
 	/** All blocks (branches) including synthesized RunInstruction blocks. */
 	TArray<FRigVMBranchInfo> Blocks;
