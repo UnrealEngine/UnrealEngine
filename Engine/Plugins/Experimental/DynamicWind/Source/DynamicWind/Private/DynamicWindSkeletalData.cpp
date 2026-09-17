@@ -596,7 +596,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0x4E5B748C, 0x3D174266, 0xA95F03D1, 0xC82BA719);
+	FGuid AnalyzerVersion(0x4E5B748C, 0x3D174266, 0xA95F03D1, 0xC82BA123);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);
