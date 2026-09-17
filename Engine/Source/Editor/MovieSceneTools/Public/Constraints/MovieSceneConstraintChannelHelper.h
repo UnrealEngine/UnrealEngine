@@ -49,6 +49,10 @@ public:
 	TArray<FTransform> ChildLocals;
 	TArray<FTransform> ChildGlobals;
 	TArray<FTransform> SpaceGlobals;
+	// Per-frame OLD parent-to-world (child's parent space before baking), populated by
+	// ComputeLocalTransformsForBaking. Used by FConstraintBaker::Bake to route User/Break
+	// tangents through old -> world -> new parent space.
+	TArray<FTransform> OldParentGlobals;
 
 	UE_API FCompensationEvaluator(UTickableTransformConstraint* InConstraint);
 
@@ -79,6 +83,12 @@ public:
 	// Preserves the world pose sampled at InGlobalTime by re-expressing it into the space active at InLocalTime,
 	// sampling the space on the InLocalTime (write) side so a key compensated across a switch boundary lands correctly.
 	UE_API void ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InGlobalTime, const FFrameNumber& InLocalTime);
+	// Like ComputeCompensation, but the world pose to preserve is SUPPLIED (InWorldToPreserve) rather than sampled from
+	// the sequence. Evaluates the constraint state fresh at InFrame and expresses InWorldToPreserve into the space active
+	// there (constraint-aware: it folds in the constraint's offset, which the raw ComputeLocalTransforms path does not).
+	// Result is left in ChildLocals[0]. Used to preserve an existing key's world when a switch key sweeps it into the
+	// constraint space - the world must be captured before the switch commits, then re-expressed here afterwards.
+	UE_API void ComputeLocalToKeepWorld(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InFrame, const FTransform& InWorldToPreserve);
 	UE_API void ComputeLocalTransformsForBaking(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void CacheTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void ComputeCurrentTransforms(UWorld* InWorld);

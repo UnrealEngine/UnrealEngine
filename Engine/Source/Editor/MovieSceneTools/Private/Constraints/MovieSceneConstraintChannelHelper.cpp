@@ -327,6 +327,7 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 	ChildLocals.SetNum(NumFrames);
 	ChildGlobals.SetNum(NumFrames);
 	SpaceGlobals.SetNum(NumFrames);
+	OldParentGlobals.SetNum(NumFrames);
 
 	// get all constraints for evaluation
 	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
@@ -378,6 +379,11 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 			// store child transforms
 			ChildLocal = Handle->GetLocalTransform();
 			ChildGlobal = Handle->GetGlobalTransform();
+
+			// Tangent compensation: capture the OLD parent-to-world (the child's parent space
+			// before baking) from the still-constrained state, before ChildLocal is recomposed
+			// below into the post-bake space.
+			OldParentGlobals[Index] = ChildGlobal * Handle->GetLocalTransform().Inverse();
 
 			// store constraint/parent space global transform
 			if (const UTickableTransformConstraint* LastConstraint = GetLastActiveConstraint())
@@ -630,6 +636,102 @@ void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedP
 	{
 		const FTransform ChildLocal = ChildLocals[0];
 		Handle->SetGlobalTransform(ChildGlobals[0]);
+		Handle->PreEvaluate();
+		ChildLocals[0] = Handle->GetLocalTransform();
+		Handle->SetLocalTransform(ChildLocal);
+		Handle->PreEvaluate();
+	}
+}
+
+void FCompensationEvaluator::ComputeLocalToKeepWorld(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InFrame, const FTransform& InWorldToPreserve)
+{
+	using ConstraintPtr = TWeakObjectPtr<UTickableConstraint>;
+
+	// Result (and fallback if we can't resolve constraints): leave the supplied world as-is expressed as itself.
+	ChildLocals.SetNum(1);
+	ChildGlobals.SetNum(1);
+	SpaceGlobals.SetNum(1);
+	ChildGlobals[0] = InWorldToPreserve;
+	ChildLocals[0] = InWorldToPreserve;
+	if (!Handle)
+	{
+		return;
+	}
+
+	const TArray<ConstraintPtr> Constraints = GetHandleTransformConstraints(InWorld);
+	if (Constraints.IsEmpty())
+	{
+		return;
+	}
+
+	// find last active constraint on the write side (same helper ComputeCompensation uses)
+	auto GetLastActiveConstraint = [this, Constraints]()
+	{
+		const int32 LastActiveIndex = UE::TransformConstraintUtil::GetLastActiveConstraintIndex(Constraints);
+		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(Constraints[LastActiveIndex]) : nullptr;
+	};
+
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
+	static constexpr bool bSorted = true;
+	const TArray<ConstraintPtr> AllConstraints = Controller.GetAllConstraints(bSorted);
+
+	// avoid transacting when evaluating sequencer
+	TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+
+	UMovieScene* MovieScene = InSequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+
+	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
+	BakingWrapper.Start();
+
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = InSequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
+
+	auto EvaluateAt = [Handle = this->Handle, InSequencer, &AllConstraints, &BakingWrapper, &LocalToRootTransform](FFrameNumber InEvalFrame)
+	{
+		TOptional<FFrameTime> RootTime = LocalToRootTransform.TryTransformTime(InEvalFrame);
+		if (!RootTime)
+		{
+			return;
+		}
+		InEvalFrame = RootTime->GetFrame();
+
+		UMovieScene* MS = InSequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+		const FFrameRate TickResolution = MS->GetTickResolution();
+		const EMovieScenePlayerStatus::Type PlaybackStatus = InSequencer->GetPlaybackStatus();
+
+		const FMovieSceneEvaluationRange EvaluationRange = FMovieSceneEvaluationRange(FFrameTime(InEvalFrame), TickResolution);
+		const FMovieSceneContext Context = FMovieSceneContext(EvaluationRange, PlaybackStatus).SetHasJumped(true);
+
+		BakingWrapper.PreEvaluate(InEvalFrame);
+		InSequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+		UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
+		BakingWrapper.PostEvaluate(InEvalFrame);
+
+		if (Handle)
+		{
+			Handle->PreEvaluate();
+		}
+	};
+
+	// evaluate the write side so the constraint/space state at InFrame is live, then express the supplied world in it
+	EvaluateAt(InFrame);
+	ChildLocals[0] = Handle->GetLocalTransform();
+
+	BakingWrapper.Stop();
+
+	if (const UTickableTransformConstraint* LastConstraint = GetLastActiveConstraint())
+	{
+		SpaceGlobals[0] = LastConstraint->GetParentGlobalTransform();
+		TOptional<FTransform> Relative =
+			UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, ChildLocals[0], InWorldToPreserve);
+		if (Relative)
+		{
+			ChildLocals[0] = *Relative;
+		}
+	}
+	else // no active constraint on the write side -> parent space
+	{
+		const FTransform ChildLocal = ChildLocals[0];
+		Handle->SetGlobalTransform(InWorldToPreserve);
 		Handle->PreEvaluate();
 		ChildLocals[0] = Handle->GetLocalTransform();
 		Handle->SetLocalTransform(ChildLocal);

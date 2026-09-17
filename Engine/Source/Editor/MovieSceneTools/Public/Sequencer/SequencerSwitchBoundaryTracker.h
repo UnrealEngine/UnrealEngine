@@ -24,6 +24,15 @@ struct FMovieSceneDoubleChannel;
 struct ISwitchBoundaryInterface;
 
 /**
+ * Sequencer.SwitchBoundary.OccupiedLandingMode - how a switch key sweeping over a child key that enters the now-active
+ * space re-expresses it. Shared by both the constraint and space adapters:
+ *   0 = impose the boundary's local (the constraint offset, or the control's local in the target space);
+ *   1 = keep the swept key's world;
+ *   2 = keep world AND, if any key was net-swept, restore the child's original pose at the drag-start frame.
+ */
+MOVIESCENETOOLS_API int32 GetSwitchBoundaryOccupiedLandingMode();
+
+/**
  * One switch channel on a section (a Control Rig space-switch or constraint active channel) plus the identity
  * needed to find its companion transform channels. A boundary is a frame T where Eval(T) != Eval(T-1).
  */
@@ -50,16 +59,22 @@ struct FSwitchBoundaryPairValues
 	TArray<TOptional<FMovieSceneFloatValue>>  FloatT1;
 	TArray<TOptional<FMovieSceneDoubleValue>> DoubleT;
 	TArray<TOptional<FMovieSceneDoubleValue>> DoubleT1;
+
+	// The last NewFrame this boundary's switch key was moved to. A continuous drag re-broadcasts contiguous positions
+	// (each event's Frame == the previous event's NewFrame); a mismatch means the user released and grabbed a different
+	// key (e.g. the same constraint's Off key after its On key), so the frozen values above are stale and must be
+	// re-captured. Unset until the first move.
+	TOptional<FFrameNumber> ContiguityAnchor;
 };
 
 /**
- * Shared body of ISwitchBoundaryInterface::RecompensateTraversedFrames: rigidly relocates the switch's own
- * companion pair from (InOldFrame, InOldFrame-1) to (InNewFrame, InNewFrame-1) and re-solves tangents on the
- * touched channels. The subsystem-specific re-expression of the authored frames the switch swept past is
- * deferred to InReexpressFlippedFrames, which is invoked (with the frames that flipped sides of the boundary)
- * only when at least one frame flips. The caller resolves and guards its own section/switch channel, reads the
- * boundary state, and passes the companion channels in; this factors out the relocation the space and
- * constraint adapters would otherwise duplicate verbatim.
+ * Re-expresses the authored frames the switch swept past into the now-active state, and rigidly relocates the
+ * switch's own companion pair from (InOldFrame, InOldFrame-1) to (InNewFrame, InNewFrame-1). Tangents are re-solved
+ * on the touched channels. The subsystem-specific re-expression is deferred to InReexpressFlippedFrames, invoked
+ * (with the frames that flipped sides of the boundary) only when at least one frame flips. The caller resolves and
+ * guards its own section/switch channel, reads the boundary state, and passes the companion channels in. The
+ * constraint adapter additionally commits the switch key and recompensates the boundary (CompensateKey) after this
+ * returns; this helper only relocates the pair and re-expresses the swept frames.
  */
 MOVIESCENETOOLS_API void RelocateSweptSwitchBoundaryPair(
 	const TArray<FMovieSceneFloatChannel*>& InFloatChannels,
@@ -108,6 +123,9 @@ struct ISwitchBoundaryInterface
 	virtual void RecompensateTraversedFrames(const FSwitchBoundaryChannel& InBoundary,
 		FFrameNumber InOldFrame, FFrameNumber InNewFrame, bool bOldFrameAuthored,
 		const FSwitchBoundaryPairValues& InCarriedPair, const TSharedPtr<ISequencer>& InSequencer) = 0;
+
+	/** A new switch-key drag started; adapters drop any per-drag transient (keep-world) scratch. Default: no-op. */
+	virtual void OnSwitchDragBegin() {}
 };
 
 /**
@@ -192,13 +210,6 @@ private:
 	 */
 	void CompensateSection(UMovieSceneSection* InSection);
 
-	/**
-	 * Idempotently move a boundary's own companion T / T-1 pair to the switch key's new position; skips keys already
-	 * there so it never double-applies when a tool also moved the companion keys.
-	 */
-	void ReconcileMovedBoundary(const FSwitchBoundaryChannel& InCurrentBoundary,
-		FFrameNumber InOldFrame, FFrameNumber InNewFrame);
-
 	/** Whether an in-flight switch-key move (Route A) already owns this section's boundary this burst. */
 	bool IsCompanionBoundaryEditOwnedBySwitchMove(UMovieSceneSection* InSection) const;
 
@@ -236,4 +247,7 @@ private:
 
 	/** Guards the synchronous, in-transaction reactions from re-entering when their own key writes broadcast events. */
 	bool bReacting = false;
+
+	/** Set on the first new-grab of a drag burst so simultaneous multi-select keys clear the adapters' scratch only once. */
+	bool bNotifiedDragBeginThisBurst = false;
 };

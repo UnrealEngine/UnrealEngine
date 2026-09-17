@@ -10,6 +10,7 @@
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "CoreGlobals.h"
+#include "HAL/IConsoleManager.h"
 #include "CurveEditor.h"
 #include "CurveEditorSelection.h"
 #include "CurveEditorTypes.h"
@@ -21,6 +22,21 @@
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Sections/MovieSceneKeyExemptionsSection.h"
+
+// Shared by the constraint and space adapters (see GetSwitchBoundaryOccupiedLandingMode in the header). Default 2.
+static int32 GSwitchBoundaryOccupiedLandingMode = 2;
+static FAutoConsoleVariableRef CVarSwitchBoundaryOccupiedLandingMode(
+	TEXT("Sequencer.SwitchBoundary.OccupiedLandingMode"),
+	GSwitchBoundaryOccupiedLandingMode,
+	TEXT("How a switch key sweeping over a child key that enters the now-active space re-expresses it: 0 = impose the ")
+	TEXT("boundary's local (constraint offset / control's local in the target space); 1 = keep the swept key's world; ")
+	TEXT("2 = keep world AND, if any key was swept, restore the child's original pose at the drag-start frame."),
+	ECVF_Default);
+
+int32 GetSwitchBoundaryOccupiedLandingMode()
+{
+	return GSwitchBoundaryOccupiedLandingMode;
+}
 
 #define LOCTEXT_NAMESPACE "SequencerSwitchBoundaryTracker"
 
@@ -45,48 +61,6 @@ namespace UE::MovieSceneTools::SwitchBoundaryTrackerPrivate
 			{
 				OutKeys.Add(Data.GetHandle(Index), TPair<FFrameNumber, double>(Times[Index], static_cast<double>(Values[Index].Value)));
 			}
-		}
-	}
-
-	/** Move the key at InFromFrame to InToFrame; frame-based so it survives handle churn, no-op if none there.
-	 *  Any key already at the destination is removed first - MoveKey can't resolve collisions. */
-	template<typename ChannelType>
-	void MoveKeyAtFrameInChannel(ChannelType* InChannel, FFrameNumber InFromFrame, FFrameNumber InToFrame)
-	{
-		if (!InChannel || InFromFrame == InToFrame)
-		{
-			return;
-		}
-		auto Data = InChannel->GetData();
-
-		auto FindIndexAtFrame = [&Data](FFrameNumber InFrame) -> int32
-		{
-			const TArrayView<const FFrameNumber> Times = Data.GetTimes();
-			for (int32 Index = 0; Index < Times.Num(); ++Index)
-			{
-				if (Times[Index] == InFrame)
-				{
-					return Index;
-				}
-			}
-			return INDEX_NONE;
-		};
-
-		if (FindIndexAtFrame(InFromFrame) == INDEX_NONE)
-		{
-			return; // nothing to move here
-		}
-
-		const int32 Occupant = FindIndexAtFrame(InToFrame);
-		if (Occupant != INDEX_NONE)
-		{
-			Data.RemoveKey(Occupant);
-		}
-
-		const int32 FromIndex = FindIndexAtFrame(InFromFrame); // re-find: the removal above may have shifted indices
-		if (FromIndex != INDEX_NONE)
-		{
-			Data.MoveKey(FromIndex, InToFrame);
 		}
 	}
 
@@ -138,45 +112,6 @@ namespace UE::MovieSceneTools::SwitchBoundaryTrackerPrivate
 			if (Channel && Channel->GetData().GetTimes().Contains(InFrame))
 			{
 				return true;
-			}
-		}
-		return false;
-	}
-
-	/** True if any companion channel has a key strictly between InFrameA and InFrameB (order-independent), skipping
-	 *  InExcludeFrame. Catches a fast drag that jumps the switch key clean over an authored frame the endpoints miss. */
-	bool AnyCompanionChannelHasKeyStrictlyBetween(const TArray<FMovieSceneFloatChannel*>& InFloatChannels,
-		const TArray<FMovieSceneDoubleChannel*>& InDoubleChannels, FFrameNumber InFrameA, FFrameNumber InFrameB,
-		FFrameNumber InExcludeFrame)
-	{
-		const FFrameNumber Lo = FMath::Min(InFrameA, InFrameB);
-		const FFrameNumber Hi = FMath::Max(InFrameA, InFrameB);
-		for (FMovieSceneFloatChannel* Channel : InFloatChannels)
-		{
-			if (!Channel)
-			{
-				continue;
-			}
-			for (const FFrameNumber& Time : Channel->GetData().GetTimes())
-			{
-				if (Time > Lo && Time < Hi && Time != InExcludeFrame)
-				{
-					return true;
-				}
-			}
-		}
-		for (FMovieSceneDoubleChannel* Channel : InDoubleChannels)
-		{
-			if (!Channel)
-			{
-				continue;
-			}
-			for (const FFrameNumber& Time : Channel->GetData().GetTimes())
-			{
-				if (Time > Lo && Time < Hi && Time != InExcludeFrame)
-				{
-					return true;
-				}
 			}
 		}
 		return false;
@@ -444,9 +379,8 @@ void RelocateSweptSwitchBoundaryPair(
 		}
 	}
 
-	// 0) Recompensate authored keys the switch sweeps past: each flips sides of the boundary. Which frames flip is
-	//    subsystem-agnostic and computed here; re-expressing them into the now-active state is subsystem-specific, so
-	//    it is deferred to InReexpressFlippedFrames (the switch's own sub-tick pair is excluded).
+	// Collect the frames that flip sides of the boundary (excluding the switch's own sub-tick pair) and hand them to the
+	// subsystem callback to re-express.
 	{
 		TSet<FFrameNumber> CompanionTimes;
 		for (FMovieSceneFloatChannel* Channel : InFloatChannels)
@@ -841,49 +775,6 @@ void FSequencerSwitchBoundaryTracker::SnapshotSection(FTrackedSection& InOutTrac
 	InOutTracked.LastSignature = Section->GetSignature();
 }
 
-void FSequencerSwitchBoundaryTracker::ReconcileMovedBoundary(const FSwitchBoundaryChannel& InCurrentBoundary,
-	FFrameNumber InOldFrame, FFrameNumber InNewFrame)
-{
-	using namespace UE::MovieSceneTools::SwitchBoundaryTrackerPrivate;
-
-	if (InOldFrame == InNewFrame || !InCurrentBoundary.Owner)
-	{
-		return;
-	}
-
-	TArray<FMovieSceneFloatChannel*> FloatChannels;
-	TArray<FMovieSceneDoubleChannel*> DoubleChannels;
-	InCurrentBoundary.Owner->GetCompanionChannels(InCurrentBoundary, FloatChannels, DoubleChannels);
-
-	// Relocate the boundary pair (keys at OldFrame / OldFrame-1) to NewFrame / NewFrame-1 in each companion channel.
-	// Order the two moves by travel direction so a 1-tick move can't clobber its sibling.
-	const bool bForward = InNewFrame > InOldFrame;
-	auto MovePair = [bForward, InOldFrame, InNewFrame](auto* Channel)
-	{
-		if (bForward)
-		{
-			MoveKeyAtFrameInChannel(Channel, InOldFrame, InNewFrame);
-			MoveKeyAtFrameInChannel(Channel, InOldFrame - 1, InNewFrame - 1);
-		}
-		else
-		{
-			MoveKeyAtFrameInChannel(Channel, InOldFrame - 1, InNewFrame - 1);
-			MoveKeyAtFrameInChannel(Channel, InOldFrame, InNewFrame);
-		}
-	};
-
-	for (FMovieSceneFloatChannel* Channel : FloatChannels)
-	{
-		MovePair(Channel);
-		Channel->AutoSetTangents();
-	}
-	for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
-	{
-		MovePair(Channel);
-		Channel->AutoSetTangents();
-	}
-}
-
 void FSequencerSwitchBoundaryTracker::ProcessSection(FTrackedSection& InOutTracked)
 {
 	using namespace UE::MovieSceneTools::SwitchBoundaryTrackerPrivate;
@@ -997,6 +888,7 @@ void FSequencerSwitchBoundaryTracker::Tick()
 	// A switch-key move only owns Route B for the burst that produced it; that burst ends at this flush. Reset the
 	// claim so a later standalone companion edit (no switch-key move) compensates as usual.
 	SwitchKeyMovedSections.Reset();
+	bNotifiedDragBeginThisBurst = false;
 
 	// Prune sections whose UObject has gone away. Drop every per-section map keyed by this section - a section GC'd
 	// without an explicit UntrackSection would otherwise leak its frozen pair values under a stale FObjectKey.
@@ -1106,6 +998,29 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 	// event adopt the swept key's value. Resolved once for the same reason as AuthoredFrames; only its arrays mutate below.
 	FSwitchBoundaryPairValues& CarriedPair = BoundaryPairValues.FindOrAdd(FObjectKey(InSection)).FindOrAdd(IdKey);
 
+	// New-drag detection: a continuous drag re-broadcasts contiguous positions. If the incoming Frame doesn't continue the
+	// recorded anchor, the user grabbed a different key (or this is the first grab).
+	const bool bNewGrab = !InMovedItems.IsEmpty()
+		&& (!CarriedPair.ContiguityAnchor.IsSet() || CarriedPair.ContiguityAnchor.GetValue() != InMovedItems[0].Frame);
+	// A different key was grabbed: clear the stale pair + authored-frame set to re-freeze.
+	if (bNewGrab && CarriedPair.ContiguityAnchor.IsSet())
+	{
+		CarriedPair = FSwitchBoundaryPairValues();
+		AuthoredFrames.Reset();
+	}
+
+	// Drag begin: drop the adapters' per-drag keep-world scratch once per burst so it does not accumulate across drags. The
+	// bNewGrab gate keeps a continuing drag's scratch (incl. a mid-drag pause); the per-burst flag stops simultaneous
+	// multi-select keys from wiping each other's fresh scratch.
+	if (bNewGrab && !bNotifiedDragBeginThisBurst)
+	{
+		for (const TSharedRef<ISwitchBoundaryInterface>& Interface : Interfaces)
+		{
+			Interface->OnSwitchDragBegin();
+		}
+		bNotifiedDragBeginThisBurst = true;
+	}
+
 	// Snapshot the boundary's own pair (T at InFrame, T-1 at InFrame-1) into OutPair by GetCompanionChannels order.
 	// Only meaningful while InFrame still holds the switch's own T (a non-authored old frame).
 	auto ReadChannelValueAt = [](auto* InChannel, FFrameNumber InFrame, auto& OutOptional)
@@ -1205,26 +1120,17 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 			continue;
 		}
 
-		// Sweeping over animation (destination occupied, or the old frame held authored content) re-projects the swept
-		// keys into the now-active space; an empty move just relocates the boundary's own pair.
+		// Whether the destination frame already holds companion keys - used only to keep AuthoredFrames accurate below.
 		const bool bOldFrameAuthored    = AuthoredFrames.Contains(MoveEventItem.Frame);
 		const bool bDestinationOccupied = AnyCompanionChannelHasKeyAtFrame(FloatChannels, DoubleChannels, MoveEventItem.NewFrame);
-		// A single fast event can jump clean over an authored frame; detect the interior key so it still re-projects.
-		const bool bSweepsCompanionKey  = AnyCompanionChannelHasKeyStrictlyBetween(
-			FloatChannels, DoubleChannels, MoveEventItem.Frame, MoveEventItem.NewFrame, MoveEventItem.Frame - 1);
 
-		if (bDestinationOccupied || bOldFrameAuthored || bSweepsCompanionKey)
+		// Every switch-key move recompensates at the new boundary (constraint and space alike) - even a plain move, since the
+		// now-active parent/offset can differ there. RecompensateTraversedFrames detects swept keys itself.
+		if (Sequencer)
 		{
-			if (Sequencer)
-			{
-				CurrentBoundary->Owner->RecompensateTraversedFrames(
-					*CurrentBoundary, MoveEventItem.Frame, MoveEventItem.NewFrame, bOldFrameAuthored, CarriedPair, Sequencer);
-				bDidRecompensate = true;
-			}
-		}
-		else
-		{
-			ReconcileMovedBoundary(*CurrentBoundary, MoveEventItem.Frame, MoveEventItem.NewFrame);
+			CurrentBoundary->Owner->RecompensateTraversedFrames(
+				*CurrentBoundary, MoveEventItem.Frame, MoveEventItem.NewFrame, bOldFrameAuthored, CarriedPair, Sequencer);
+			bDidRecompensate = true;
 		}
 
 		// The boundary left the old frame; it now sits on authored content only when it landed on existing keys.
@@ -1233,6 +1139,12 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 		{
 			AuthoredFrames.Add(MoveEventItem.NewFrame);
 		}
+	}
+
+	// Record where this boundary's key ended up so the next call can tell a continuation from a fresh grab (checked above).
+	if (!InMovedItems.IsEmpty())
+	{
+		CarriedPair.ContiguityAnchor = InMovedItems.Last().NewFrame;
 	}
 
 	if (Sequencer)
@@ -1358,9 +1270,7 @@ void FSequencerSwitchBoundaryTracker::CompensateSection(UMovieSceneSection* InSe
 		TArray<FMovieSceneDoubleChannel*> DoubleChannels;
 		CurBoundary.Owner->GetCompanionChannels(CurBoundary, FloatChannels, DoubleChannels);
 
-		// No companion transform channels resolved (e.g. a control/constraint caught mid channel-proxy rebuild): there
-		// is nothing to compensate. Falling through would read this empty set as "both sides incomplete" and open a
-		// phantom transaction that drops the frozen pair - so skip the boundary until its channels resolve.
+		// No companion channels resolved (e.g. mid channel-proxy rebuild): skip this boundary until they resolve.
 		if (FloatChannels.Num() == 0 && DoubleChannels.Num() == 0)
 		{
 			continue;
