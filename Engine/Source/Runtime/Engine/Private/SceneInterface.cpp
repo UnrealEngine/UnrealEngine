@@ -2,6 +2,7 @@
 
 #include "SceneInterface.h"
 #include "RenderGraphBuilder.h"
+#include "RenderingThread.h"
 #include "SceneTypes.h"
 #include "SceneUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -174,7 +175,13 @@ public:
 	virtual void Release() override
 	{
 		// Server scenes are not tracked by the Renderer module; ReleaseScene expects Release to own the teardown.
-		delete this;
+		// Deletion is deferred to a render command so it stays ordered wrt  previously enqueued commands.
+		FNullScene* Scene = this;
+		ENQUEUE_RENDER_COMMAND(FReleaseNullScene)(
+			[Scene](FRHICommandListImmediate& RHICmdList)
+			{
+				delete Scene;
+			});
 	}
 
 	/**
