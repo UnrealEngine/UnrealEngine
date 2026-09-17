@@ -193,6 +193,7 @@ namespace PerfReportTool
 			width = new Optional<int>(element, "width", vars);
 			height = new Optional<int>(element, "height", vars);
 			stacked = new Optional<bool>(element, "stacked", vars);
+			stackedUnsorted = new Optional<bool>(element, "stackedUnsorted", vars);
 			showAverages = new Optional<bool>(element, "showAverages", vars);
 			showTotals = new Optional<bool>(element, "showTotals", vars);
 			filterOutZeros = new Optional<bool>(element, "filterOutZeros", vars);
@@ -236,6 +237,7 @@ namespace PerfReportTool
 			height.InheritFrom(baseSettings.height);
 			//additionalArgs.InheritFrom(baseSettings.additionalArgs);
 			stacked.InheritFrom(baseSettings.stacked);
+			stackedUnsorted.InheritFrom(baseSettings.stackedUnsorted);
 			showAverages.InheritFrom(baseSettings.showAverages);
 			showTotals.InheritFrom(baseSettings.showTotals);
 			filterOutZeros.InheritFrom(baseSettings.filterOutZeros);
@@ -272,6 +274,7 @@ namespace PerfReportTool
 		public Optional<int> height;
 		//public OptionalString additionalArgs;
 		public Optional<bool> stacked;
+		public Optional<bool> stackedUnsorted;
 		public Optional<bool> showAverages;
 		public Optional<bool> showTotals;
 		public Optional<bool> filterOutZeros;

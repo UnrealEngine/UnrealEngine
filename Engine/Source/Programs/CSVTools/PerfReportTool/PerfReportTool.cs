@@ -2246,6 +2246,7 @@ namespace PerfReportTool
 			int width = graphSettings.width.value;
 			int height = graphSettings.height.value;
 			bool stacked = graphSettings.stacked.value;
+			bool stackedUnsorted = graphSettings.stackedUnsorted.value;
 			bool showAverages = graphSettings.showAverages.value;
 			bool showTotals = graphSettings.showTotals.value;
 			bool filterOutZeros = graphSettings.filterOutZeros.value;
@@ -2349,6 +2350,7 @@ namespace PerfReportTool
 
 			AddConditionalFlag("interactive", interactive);
 			AddConditionalFlag("stacked", stacked);
+			AddConditionalFlag("stackedUnsorted", stacked && stackedUnsorted); // only meaningful when stacked
 			AddConditionalFlag("forceLegendSort", stacked); // based on the stacked flag
 			AddConditionalFlag("showAverages", showAverages);
 			AddConditionalFlag("showTotals", showTotals);
@@ -2446,6 +2448,7 @@ namespace PerfReportTool
 				if (graphParams.stacked)
 				{
 					graphParams.forceLegendSort = true;
+					graphParams.stackedUnsorted = graphSettings.stackedUnsorted.value;
 					if (graphSettings.mainStat.isSet)
 					{
 						graphParams.stackTotalStat = graphSettings.mainStat.value;
