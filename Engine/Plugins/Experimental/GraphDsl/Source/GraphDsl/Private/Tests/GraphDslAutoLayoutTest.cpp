@@ -10,7 +10,7 @@
 
 using namespace UE::GraphDsl;
 
-namespace
+namespace AutoLayoutTest
 {
 	// (bind Name (NodeType arg...)) with no position.
 	FDslForm MakeBind(const FString& Name, const FString& NodeType, TArray<FDslForm> NodeArgs = {})
@@ -42,14 +42,14 @@ void FGraphDslAutoLayoutSpec::Define()
 		It(TEXT("injects :!pos into the node form, not the bind list"), [this]()
 		{
 			TArray<FDslForm> Forms;
-			Forms.Add(MakeBind(TEXT("A"), TEXT("Source")));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("A"), TEXT("Source")));
 
 			InjectAutoLayout(Forms);
 
 			// The bind list itself keeps its three items (bind, name, node form) with no :!pos on it.
 			TestNull(TEXT("no :!pos on the bind list"), Forms[0].FindKeywordValue(TEXT(":!pos")));
 			// The node form carries the injected position.
-			const FDslForm& Node = NodeFormOf(Forms[0]);
+			const FDslForm& Node = AutoLayoutTest::NodeFormOf(Forms[0]);
 			const FDslForm* Pos = Node.FindKeywordValue(TEXT(":!pos"));
 			TestNotNull(TEXT(":!pos on the node form"), Pos);
 			if (Pos != nullptr)
@@ -64,8 +64,8 @@ void FGraphDslAutoLayoutSpec::Define()
 			 * reference scan skips the node form's head, so "Add" as a node type is not read as a
 			 * reference to bind "Add", and both binds land in column 0 (same X). */
 			TArray<FDslForm> Forms;
-			Forms.Add(MakeBind(TEXT("Add"), TEXT("Add"), { FDslForm::MakeInt(1) }));
-			Forms.Add(MakeBind(TEXT("B"), TEXT("Sink")));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("Add"), TEXT("Add"), { FDslForm::MakeInt(1) }));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("B"), TEXT("Sink")));
 
 			InjectAutoLayout(Forms);
 
@@ -83,9 +83,9 @@ void FGraphDslAutoLayoutSpec::Define()
 			 * exceed A's. (Two consumers keep A a global unit: a source feeding exactly one
 			 * consumer is absorbed and tucked beneath it in the same column instead.) */
 			TArray<FDslForm> Forms;
-			Forms.Add(MakeBind(TEXT("A"), TEXT("Source")));
-			Forms.Add(MakeBind(TEXT("B"), TEXT("Sink"), { FDslForm::MakeSymbol(TEXT("A")) }));
-			Forms.Add(MakeBind(TEXT("C"), TEXT("Sink"), { FDslForm::MakeSymbol(TEXT("A")) }));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("A"), TEXT("Source")));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("B"), TEXT("Sink"), { FDslForm::MakeSymbol(TEXT("A")) }));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("C"), TEXT("Sink"), { FDslForm::MakeSymbol(TEXT("A")) }));
 
 			InjectAutoLayout(Forms);
 
@@ -103,8 +103,8 @@ void FGraphDslAutoLayoutSpec::Define()
 			/** A feeds only B, so A is absorbed into B's unit and tucked one row beneath it:
 			 * same injected column, B on top. */
 			TArray<FDslForm> Forms;
-			Forms.Add(MakeBind(TEXT("A"), TEXT("Source")));
-			Forms.Add(MakeBind(TEXT("B"), TEXT("Sink"), { FDslForm::MakeSymbol(TEXT("A")) }));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("A"), TEXT("Source")));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("B"), TEXT("Sink"), { FDslForm::MakeSymbol(TEXT("A")) }));
 
 			InjectAutoLayout(Forms);
 
@@ -126,8 +126,8 @@ void FGraphDslAutoLayoutSpec::Define()
 			/** A -> B -> A: a cycle. The layered layout's SCC condensation lays the cycle out side
 			 * by side in document order: A at column 0, B one stride right, anchored at the origin. */
 			TArray<FDslForm> Forms;
-			Forms.Add(MakeBind(TEXT("A"), TEXT("N"), { FDslForm::MakeSymbol(TEXT("B")) }));
-			Forms.Add(MakeBind(TEXT("B"), TEXT("N"), { FDslForm::MakeSymbol(TEXT("A")) }));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("A"), TEXT("N"), { FDslForm::MakeSymbol(TEXT("B")) }));
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("B"), TEXT("N"), { FDslForm::MakeSymbol(TEXT("A")) }));
 
 			InjectAutoLayout(Forms);
 
@@ -147,14 +147,14 @@ void FGraphDslAutoLayoutSpec::Define()
 		It(TEXT("leaves an already-positioned bind untouched"), [this]()
 		{
 			TArray<FDslForm> Forms;
-			Forms.Add(MakeBind(TEXT("A"), TEXT("Source"), {
+			Forms.Add(AutoLayoutTest::MakeBind(TEXT("A"), TEXT("Source"), {
 				FDslForm::MakeSymbol(TEXT(":!pos")),
 				FDslForm::MakeArray({ FDslForm::MakeInt(500), FDslForm::MakeInt(600) }),
 			}));
 
 			InjectAutoLayout(Forms);
 
-			const FDslForm* Pos = NodeFormOf(Forms[0]).FindKeywordValue(TEXT(":!pos"));
+			const FDslForm* Pos = AutoLayoutTest::NodeFormOf(Forms[0]).FindKeywordValue(TEXT(":!pos"));
 			TestNotNull(TEXT("pos kept"), Pos);
 			if (Pos != nullptr && Pos->Items.Num() == 2)
 			{

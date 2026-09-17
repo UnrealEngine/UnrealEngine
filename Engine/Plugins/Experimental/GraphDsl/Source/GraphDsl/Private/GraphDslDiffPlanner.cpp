@@ -9,8 +9,6 @@
 
 namespace UE::GraphDsl
 {
-	using namespace UE::GraphDsl::Private;
-
 	namespace
 	{
 		FString ContainerName(const FDslForm& Form)
@@ -62,10 +60,10 @@ namespace UE::GraphDsl
 		bool BuildScopeModels(
 			const TArray<const FDslForm*>& BaseForms, const TArray<const FDslForm*>& NewForms,
 			const TSet<FDslName>& StatementHeads, bool bExecStatementBodies,
-			FScopeModel& OutBase, FScopeModel& OutNew, FString& OutReason)
+			Private::FScopeModel& OutBase, Private::FScopeModel& OutNew, FString& OutReason)
 		{
-			return FScopeModel::Build(BaseForms, StatementHeads, bExecStatementBodies, OutBase, OutReason)
-				&& FScopeModel::Build(NewForms, StatementHeads, bExecStatementBodies, OutNew, OutReason);
+			return Private::FScopeModel::Build(BaseForms, StatementHeads, bExecStatementBodies, OutBase, OutReason)
+				&& Private::FScopeModel::Build(NewForms, StatementHeads, bExecStatementBodies, OutNew, OutReason);
 		}
 
 		struct FParamDecl
@@ -111,10 +109,10 @@ namespace UE::GraphDsl
 
 		/** Only :default values may differ; every structural, ordering, spelling, and comment change
 		 * escalates so parameter declaration edits remain atomic. */
-		bool DiffParamsForms(const FString& EntryName, const FString& EntryHead, const FDslForm& Base, const FDslForm& New, FDeltaBuckets& OutBuckets)
+		bool DiffParamsForms(const FString& EntryName, const FString& EntryHead, const FDslForm& Base, const FDslForm& New, Private::FDeltaBuckets& OutBuckets)
 		{
-			if (!CommentsEqualShallow(Base, New) || Base.Items.Num() != New.Items.Num()
-				|| !CommentsEqualShallow(Base.Items[0], New.Items[0]))
+			if (!Private::CommentsEqualShallow(Base, New) || Base.Items.Num() != New.Items.Num()
+				|| !Private::CommentsEqualShallow(Base.Items[0], New.Items[0]))
 			{
 				return false;
 			}
@@ -125,7 +123,7 @@ namespace UE::GraphDsl
 				const FParamDecl NewDecl = SplitParamDecl(New.Items[Index]);
 				if (BaseDecl.bMalformed || NewDecl.bMalformed
 					|| !BaseDecl.Name.Equals(NewDecl.Name, ESearchCase::CaseSensitive)
-					|| !CommentsEqualShallow(*BaseDecl.Form, *NewDecl.Form))
+					|| !Private::CommentsEqualShallow(*BaseDecl.Form, *NewDecl.Form))
 				{
 					return false;
 				}
@@ -165,7 +163,7 @@ namespace UE::GraphDsl
 				{
 					// Case-only keyword rewrites escalate instead of relying on coarse map folding.
 					if (!BaseRest[PairIndex].Key.Equals(NewRest[PairIndex].Key, ESearchCase::CaseSensitive)
-						|| !FormIdenticalWithComments(*BaseRest[PairIndex].Value, *NewRest[PairIndex].Value))
+						|| !Private::FormIdenticalWithComments(*BaseRest[PairIndex].Value, *NewRest[PairIndex].Value))
 					{
 						return false; // a :type (or any other) change escalates
 					}
@@ -173,7 +171,7 @@ namespace UE::GraphDsl
 
 				const bool bChanged = (BaseDefault == nullptr) != (NewDefault == nullptr)
 					|| (BaseDefault != nullptr && NewDefault != nullptr
-						&& !FormIdenticalWithComments(*BaseDefault, *NewDefault));
+						&& !Private::FormIdenticalWithComments(*BaseDefault, *NewDefault));
 				if (!bChanged)
 				{
 					continue;
@@ -208,7 +206,7 @@ namespace UE::GraphDsl
 		bool bBaselineHadPositions)
 	{
 		FGraphDslEditPlan OutPlan;
-		FDeltaBuckets Buckets;
+		Private::FDeltaBuckets Buckets;
 
 		auto Escalate = [&OutPlan](FString Reason) -> FGraphDslEditPlan&
 		{
@@ -231,12 +229,12 @@ namespace UE::GraphDsl
 			for (const FDslForm& F : BaselineAnnotated) { Base.Add(&F); }
 			for (const FDslForm& F : NewForms) { New.Add(&F); }
 
-			FScopeModel BaseModel, NewModel;
+			Private::FScopeModel BaseModel, NewModel;
 			FString Reason;
 			FGraphDslEntryReconcile Reconcile;
 			bool bNeedsReconcile = false;
 			if (!BuildScopeModels(Base, New, StatementHeads, Info.bExecStatementBodies, BaseModel, NewModel, Reason)
-				|| !DiffScope(FString(), FString(), BaseModel, NewModel, ValueFormHeads, IsDeterminingKey, bBaselineHadPositions, Info.bExecStatementBodies, Info.bWireValueForms, Buckets, Reconcile, bNeedsReconcile, Reason))
+				|| !Private::DiffScope(FString(), FString(), BaseModel, NewModel, ValueFormHeads, IsDeterminingKey, bBaselineHadPositions, Info.bExecStatementBodies, Info.bWireValueForms, Buckets, Reconcile, bNeedsReconcile, Reason))
 			{
 				return Escalate(MoveTemp(Reason));
 			}
@@ -349,14 +347,14 @@ namespace UE::GraphDsl
 				bool bIdentical;
 				if (bBaselineHadPositions)
 				{
-					bIdentical = FormIdenticalWithComments(BaseEntry, NewEntry);
+					bIdentical = Private::FormIdenticalWithComments(BaseEntry, NewEntry);
 				}
 				else
 				{
 					TArray<FDslForm> DisplayBase;
 					DisplayBase.Add(BaseEntry);
 					RemoveMetaKeywordPairs(DisplayBase, Meta::PosToken);
-					bIdentical = FormIdenticalWithComments(DisplayBase[0], NewEntry);
+					bIdentical = Private::FormIdenticalWithComments(DisplayBase[0], NewEntry);
 				}
 				if (bIdentical)
 				{
@@ -379,11 +377,11 @@ namespace UE::GraphDsl
 			const int32 BaseBody = BodyStart(BaseEntry, StatementHeads, Info.bExecStatementBodies);
 			const int32 NewBody = BodyStart(NewEntry, StatementHeads, Info.bExecStatementBodies);
 			bool bSignatureChanged = (BaseBody != NewBody);
-			FDeltaBuckets ParamBuckets;
+			Private::FDeltaBuckets ParamBuckets;
 			for (int32 Index = 0; !bSignatureChanged && Index < BaseBody; ++Index)
 			{
 				// Signature comments can define boxes around the body and therefore affect the graph.
-				const bool bItemDiffers = !FormIdenticalWithComments(BaseEntry.Items[Index], NewEntry.Items[Index]);
+				const bool bItemDiffers = !Private::FormIdenticalWithComments(BaseEntry.Items[Index], NewEntry.Items[Index]);
 				if (!bItemDiffers)
 				{
 					continue;
@@ -414,13 +412,13 @@ namespace UE::GraphDsl
 
 			/** Build local buckets so an unclassifiable change discards every partial delta and reconcile
 			 * for this entry before emitting one ReLowerEntry. */
-			FScopeModel BaseModel, NewModel;
-			FDeltaBuckets EntryBuckets;
+			Private::FScopeModel BaseModel, NewModel;
+			Private::FDeltaBuckets EntryBuckets;
 			FString Reason;
 			FGraphDslEntryReconcile Reconcile;
 			bool bNeedsReconcile = false;
 			if (!BuildScopeModels(Base, New, StatementHeads, Info.bExecStatementBodies, BaseModel, NewModel, Reason)
-				|| !DiffScope(EntryName, EntryHead, BaseModel, NewModel, ValueFormHeads, IsDeterminingKey, bBaselineHadPositions, Info.bExecStatementBodies, Info.bWireValueForms, EntryBuckets, Reconcile, bNeedsReconcile, Reason))
+				|| !Private::DiffScope(EntryName, EntryHead, BaseModel, NewModel, ValueFormHeads, IsDeterminingKey, bBaselineHadPositions, Info.bExecStatementBodies, Info.bWireValueForms, EntryBuckets, Reconcile, bNeedsReconcile, Reason))
 			{
 				FGraphDslDelta D;
 				D.Kind = EGraphDslDeltaKind::ReLowerEntry;

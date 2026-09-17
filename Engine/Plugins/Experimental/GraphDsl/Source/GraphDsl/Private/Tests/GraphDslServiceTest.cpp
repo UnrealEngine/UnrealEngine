@@ -15,7 +15,7 @@
 
 using namespace UE::GraphDsl;
 
-namespace
+namespace ServiceTest
 {
 	// Minimal domain for service-owned container-head validation.
 	class FHeadDeclaringDomain : public IGraphDslDomain
@@ -85,7 +85,7 @@ void FGraphDslServiceSpec::Define()
 	{
 		It(TEXT("round-trips a document written then re-read"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceRoundTrip"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceRoundTrip"));
 
 			const FString Dsl = TEXT("(bind A (Source :value 1))\n(bind B (Sink :in A))\n");
 			TValueOrError<FGraphDslResult, FGraphDslError> WriteResult = Service->Write(*Domain, Fixture.Path, Dsl, FString());
@@ -110,7 +110,7 @@ void FGraphDslServiceSpec::Define()
 		It(TEXT("flags a result the caller can predict byte-for-byte"), [this]()
 		{
 			// The tool may omit canonical text only when it exactly matches the input.
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceDslMatches"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceDslMatches"));
 			TValueOrError<FGraphDslResult, FGraphDslError> First =
 				Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 			if (!TestTrue(TEXT("first write ok"), First.IsValid()))
@@ -147,7 +147,7 @@ void FGraphDslServiceSpec::Define()
 		It(TEXT("rejects a scope with an empty segment at every entry point"), [this]()
 		{
 			// Scope segments must be non-empty, and invalid syntax is rejected before domain routing.
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceScopeSpelling"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceScopeSpelling"));
 			for (const TCHAR* Scope : { TEXT("a//b"), TEXT("a/"), TEXT("/a") })
 			{
 				TValueOrError<FGraphDslResult, FGraphDslError> ReadResult = Service->Read(*Domain, Fixture.Path, Scope, false);
@@ -175,7 +175,7 @@ void FGraphDslServiceSpec::Define()
 	{
 		It(TEXT("injected position lands on the node form and survives Lower"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceAutoLayout"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceAutoLayout"));
 			// The reference forces distinct positions, proving generated :!pos metadata reached Lower.
 			const FString Dsl = TEXT("(bind A (Source :value 1))\n(bind B (Sink A))\n");
 			TValueOrError<FGraphDslResult, FGraphDslError> Write = Service->Write(*Domain, Fixture.Path, Dsl, FString());
@@ -204,8 +204,8 @@ void FGraphDslServiceSpec::Define()
 		It(TEXT("rejects a top-level head that is neither a container nor an entry"), [this]()
 		{
 			// A domain that declares container/entry heads makes the service's validation run.
-			FHeadDeclaringDomain HeadDomain;
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceBadHead"));
+			ServiceTest::FHeadDeclaringDomain HeadDomain;
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceBadHead"));
 			// "widget" is not among the declared graph/entry heads.
 			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Write(HeadDomain, Fixture.Path, TEXT("(widget 1 2)\n"), FString());
 			TestTrue(TEXT("write failed"), Result.HasError());
@@ -225,7 +225,7 @@ void FGraphDslServiceSpec::Define()
 			{
 				return;
 			}
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceRollback"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceRollback"));
 			Fixture.Asset->Nodes.Add(UGraphDslTestAsset::MakeTestNode(TEXT("Original"), TEXT("T")));
 
 			Domain->bFailNextLower = true;
@@ -247,7 +247,7 @@ void FGraphDslServiceSpec::Define()
 			{
 				return;
 			}
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceRaiseRollback"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceRaiseRollback"));
 			Fixture.Asset->Nodes.Add(UGraphDslTestAsset::MakeTestNode(TEXT("Original"), TEXT("T")));
 
 			// A verification failure after mutation must undo the completed Lower.
@@ -270,7 +270,7 @@ void FGraphDslServiceSpec::Define()
 			{
 				return;
 			}
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceVerifyRollback"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceVerifyRollback"));
 
 			// Seed through the service so an edit session exists.
 			TValueOrError<FGraphDslResult, FGraphDslError> Seed =
@@ -317,7 +317,7 @@ void FGraphDslServiceSpec::Define()
 	{
 		It(TEXT("surfaces domain warnings from Lower on the write result"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceWarnings"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceWarnings"));
 			Domain->PendingWarnings = { TEXT("edge X->Y could not be wired") };
 			TValueOrError<FGraphDslResult, FGraphDslError> Write = Service->Write(*Domain, Fixture.Path, TEXT("(bind A (T))\n"), FString());
 			TestTrue(TEXT("write ok"), Write.IsValid());
@@ -333,7 +333,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("warns when a write's comment has no form below it to attach to"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceDanglingComment"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceDanglingComment"));
 			// A dangling comment is dropped with a warning rather than silently disappearing.
 			TValueOrError<FGraphDslResult, FGraphDslError> Write = Service->Write(*Domain, 
 				Fixture.Path, TEXT("(bind A (T)\n; orphaned label\n)\n"), FString());
@@ -353,7 +353,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("surfaces a parse error on a write"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceParseWrite"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceParseWrite"));
 			// An unterminated form must refuse with the parse kind and a line number, not lower garbage.
 			TValueOrError<FGraphDslResult, FGraphDslError> Write = Service->Write(*Domain, 
 				Fixture.Path, TEXT("(bind A (T)"), FString());
@@ -370,7 +370,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("surfaces a parse error on an edit's patched document"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceParseEdit"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceParseEdit"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT("(bind A (Source :value 1))\n"));
 			if (Revision.IsEmpty())
 			{
@@ -391,7 +391,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("warns on a dangling comment introduced by a fast-path edit"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditDangling"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditDangling"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT("(bind A (Source :value 1))\n"));
 			if (Revision.IsEmpty())
 			{
@@ -420,7 +420,7 @@ void FGraphDslServiceSpec::Define()
 			{
 				return;
 			}
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditDanglingRebuild"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditDanglingRebuild"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT("(bind A (Source :value 1))\n"));
 			if (Revision.IsEmpty())
 			{
@@ -454,7 +454,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("drains granular-op warnings onto a fast-path edit result"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceOpWarnings"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceOpWarnings"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT("(bind A (Source :value 1))\n"));
 			if (Revision.IsEmpty()) { return; }
 
@@ -479,7 +479,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("an escalated edit returns both the Lower warnings and the accumulated op warnings"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEscalateWarnings"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEscalateWarnings"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT("(bind A (Source :value 1))\n"));
 			if (Revision.IsEmpty()) { return; }
 
@@ -510,7 +510,7 @@ void FGraphDslServiceSpec::Define()
 			{
 				return;
 			}
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceFailWarnings"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceFailWarnings"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT("(bind A (Source :value 1))\n"));
 			if (Revision.IsEmpty()) { return; }
 
@@ -525,7 +525,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("a coarse write never drains the op-warning buffer"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceCoarseNoDrain"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceCoarseNoDrain"));
 			Domain->PendingOpWarnings = { TEXT("granular-only warning") };
 			TValueOrError<FGraphDslResult, FGraphDslError> Write = Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 			TestTrue(TEXT("write ok"), Write.IsValid());
@@ -539,7 +539,7 @@ void FGraphDslServiceSpec::Define()
 	{
 		It(TEXT("clearing a key on an unknown node id fails; clearing a missing key succeeds"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceClearContract"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceClearContract"));
 			Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 
 			// Direct calls cover idempotence; the planner clears only keys present in the baseline.
@@ -562,7 +562,7 @@ void FGraphDslServiceSpec::Define()
 	{
 		It(TEXT("a successful write records a fresh session and invalidates old ones"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceSession"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceSession"));
 			// Read at both the empty scope and a named scope so the write must invalidate both.
 			Service->Read(*Domain, Fixture.Path, FString(), false);
 			Service->Read(*Domain, Fixture.Path, TEXT("SubGraph"), false);
@@ -587,7 +587,7 @@ void FGraphDslServiceSpec::Define()
 	{
 		It(TEXT("applies staged edits then re-lowers"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEdit"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEdit"));
 			// Seed with a write, then read to establish the baseline the edit anchors to.
 			Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 			TValueOrError<FGraphDslResult, FGraphDslError> Read = Service->Read(*Domain, Fixture.Path, FString(), false);
@@ -613,7 +613,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("errors when the asset was never read"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditNoRead"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditNoRead"));
 			const TArray<FDslTextEdit> Edits = { { TEXT("a"), TEXT("b"), false } };
 			TValueOrError<FGraphDslResult, FGraphDslError> Edit = Service->Edit(*Domain, Fixture.Path, Edits, TEXT("deadbeef"));
 			TestTrue(TEXT("errored"), Edit.HasError());
@@ -626,7 +626,7 @@ void FGraphDslServiceSpec::Define()
 		It(TEXT("keys sessions by the resolved asset path, not the caller's spelling"), [this]()
 		{
 			// Canonical asset paths prevent variant casing from leaving a stale session alive.
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceCaseKey"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceCaseKey"));
 			const FString VariantPath = Fixture.Path.ToUpper();
 
 			const FString Revision = SeedAndRead(VariantPath, TEXT("(bind A (Source :value 1))\n"));
@@ -646,7 +646,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("errors with a stale revision token"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditStale"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditStale"));
 			Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 			Service->Read(*Domain, Fixture.Path, FString(), false);
 			// Pass a wrong revision token; the caller-token check refuses it.
@@ -661,7 +661,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("rejects an empty revision token"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditEmptyRev"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditEmptyRev"));
 			Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 			Service->Read(*Domain, Fixture.Path, FString(), false);
 			// An empty revision cannot identify the Read on which the edit is based.
@@ -676,7 +676,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("reports stale when the asset changed behind the session"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditExternal"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditExternal"));
 			Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 			TValueOrError<FGraphDslResult, FGraphDslError> Read = Service->Read(*Domain, Fixture.Path, FString(), false);
 			TestTrue(TEXT("read ok"), Read.IsValid());
@@ -703,7 +703,7 @@ void FGraphDslServiceSpec::Define()
 			// A zero change counter selects hash-based staleness detection for the entire session.
 			Domain->bReportNoChangeCounter = true;
 
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditNoCounter"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditNoCounter"));
 			Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 			TValueOrError<FGraphDslResult, FGraphDslError> Read = Service->Read(*Domain, Fixture.Path, FString(), false);
 			TestTrue(TEXT("read ok"), Read.IsValid());
@@ -744,7 +744,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("round-trips an edit anchored to a scoped read"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditScoped"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceEditScoped"));
 			const FString ScopeName = TEXT("SubGraph");
 			// Sessions are keyed by scope even when the domain ignores it.
 			Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 7))\n"), ScopeName);
@@ -771,7 +771,7 @@ void FGraphDslServiceSpec::Define()
 		It(TEXT("matches quoted and plain scope spellings to one session"), [this]()
 		{
 			// Sessions key on the canonical quoted spelling, so a name with '/' stays addressable.
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceScopeCanonical"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceScopeCanonical"));
 			Service->Write(*Domain, Fixture.Path, TEXT("(bind A (Source :value 7))\n"), TEXT("My Graph"));
 			TValueOrError<FGraphDslResult, FGraphDslError> Read = Service->Read(*Domain, Fixture.Path, TEXT("`My Graph`"), false);
 			TestTrue(TEXT("quoted-scope read ok"), Read.IsValid());
@@ -797,7 +797,7 @@ void FGraphDslServiceSpec::Define()
 			{
 				return;
 			}
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceFastRaiseRollback"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceFastRaiseRollback"));
 			// Seed and read so an edit anchors. The baseline node value is 1.
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT("(bind A (Source :value 1))\n"));
 			if (Revision.IsEmpty()) { return; }
@@ -826,7 +826,7 @@ void FGraphDslServiceSpec::Define()
 			{
 				return;
 			}
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceFailedOpContext"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceFailedOpContext"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT("(bind A (Source :value 1))\n"));
 			if (Revision.IsEmpty()) { return; }
 
@@ -951,7 +951,7 @@ void FGraphDslServiceSpec::Define()
 	{
 		It(TEXT("renders one node type through the supplied domain"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceNodeSchema"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceNodeSchema"));
 			TValueOrError<FString, FGraphDslError> Schema = Service->NodeSchema(*Domain, Fixture.Path, TEXT("X"));
 			TestTrue(TEXT("schema ok"), Schema.IsValid());
 			if (Schema.IsValid())
@@ -964,7 +964,7 @@ void FGraphDslServiceSpec::Define()
 		It(TEXT("accepts a node type copied verbatim from DSL text, backticks included"), [this]()
 		{
 			// A call head copied from DSL output includes its backticks.
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceNodeSchemaBacktick"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceNodeSchemaBacktick"));
 			TValueOrError<FString, FGraphDslError> Bare = Service->NodeSchema(*Domain, Fixture.Path, TEXT("X"));
 			TValueOrError<FString, FGraphDslError> Quoted = Service->NodeSchema(*Domain, Fixture.Path, TEXT("`X`"));
 			TestTrue(TEXT("bare spelling ok"), Bare.IsValid());
@@ -977,7 +977,7 @@ void FGraphDslServiceSpec::Define()
 
 		It(TEXT("refuses an empty node type"), [this]()
 		{
-			FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceNodeSchemaEmpty"));
+			ServiceTest::FServiceTestAsset Fixture(TEXT("/Temp/GraphDslServiceNodeSchemaEmpty"));
 			TValueOrError<FString, FGraphDslError> Schema = Service->NodeSchema(*Domain, Fixture.Path, FString());
 			TestTrue(TEXT("errored"), Schema.HasError());
 			if (Schema.HasError())

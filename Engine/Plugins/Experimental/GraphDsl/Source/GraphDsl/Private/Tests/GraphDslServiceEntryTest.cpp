@@ -18,7 +18,7 @@
 
 using namespace UE::GraphDsl;
 
-namespace
+namespace ServiceEntryTest
 {
 	/**
 	 * In-memory domain for named `(group|cluster Name ...)` entries. It supports entry rebuilding,
@@ -535,7 +535,7 @@ namespace
 /** Service behavior for named top-level entries: rebuilding, created-node ID resolution,
  *  deletion, comment-box reconciliation, and positioned edit sessions. */
 BEGIN_DEFINE_SPEC(FGraphDslServiceEntrySpec, "GraphDsl.Service.Entries", GraphDslTest::Flags)
-	TSharedPtr<FEntryTestGraphDslDomain> Domain;
+	TSharedPtr<ServiceEntryTest::FEntryTestGraphDslDomain> Domain;
 	TUniquePtr<FGraphDslService> Service;
 
 	FString SeedAndRead(const FString& AssetPath, const TCHAR* Dsl)
@@ -628,7 +628,7 @@ void FGraphDslServiceEntrySpec::Define()
 	BeforeEach([this]()
 	{
 		Service = MakeUnique<FGraphDslService>();
-		Domain = MakeShared<FEntryTestGraphDslDomain>();
+		Domain = MakeShared<ServiceEntryTest::FEntryTestGraphDslDomain>();
 	});
 
 	AfterEach([this]()
@@ -648,7 +648,7 @@ void FGraphDslServiceEntrySpec::Define()
 
 		It(TEXT("dispatches an entry rebuild to the domain and stays on the fast path"), [this]()
 		{
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuild"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuild"));
 			const FString Revision = SeedAndRead(Fixture.Path, ModeDoc);
 			if (Revision.IsEmpty()) { return; }
 			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain, 
@@ -670,7 +670,7 @@ void FGraphDslServiceEntrySpec::Define()
 		It(TEXT("fails the edit when the entry rebuild fails"), [this]()
 		{
 			if (!RequireEditor()) { return; }
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuildFail"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuildFail"));
 			const FString Revision = SeedAndRead(Fixture.Path, ModeDoc);
 			if (Revision.IsEmpty()) { return; }
 			Domain->LowerEntryResult = EGraphDslOpResult::Failed;
@@ -686,7 +686,7 @@ void FGraphDslServiceEntrySpec::Define()
 
 		It(TEXT("escalates in place when the entry rebuild is not implemented"), [this]()
 		{
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuildEscalate"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuildEscalate"));
 			const FString Revision = SeedAndRead(Fixture.Path, ModeDoc);
 			if (Revision.IsEmpty()) { return; }
 			Domain->LowerEntryResult = EGraphDslOpResult::NotImplemented;
@@ -710,7 +710,7 @@ void FGraphDslServiceEntrySpec::Define()
 
 		It(TEXT("skips the entry rebuild when the name matches entries under two heads"), [this]()
 		{
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuildAmbiguous"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuildAmbiguous"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT(
 				"(group E\n"
 				"\t(bind m (Source :mode a :!pos [0 0])))\n"
@@ -742,7 +742,7 @@ void FGraphDslServiceEntrySpec::Define()
 	{
 		It(TEXT("resolves same-named created binds within their own entries"), [this]()
 		{
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryCreatedIds"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryCreatedIds"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT(
 				"(group A\n"
 				"\t(bind x (Sink :!pos [0 0])))\n"
@@ -775,7 +775,7 @@ void FGraphDslServiceEntrySpec::Define()
 		It(TEXT("resolves same-named created binds under different heads"), [this]()
 		{
 			// group E and cluster E share a name; only the head tells their created binds apart.
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryCreatedIdsHeads"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryCreatedIdsHeads"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT(
 				"(group E\n"
 				"\t(bind x (Sink :!pos [0 0])))\n"
@@ -809,7 +809,7 @@ void FGraphDslServiceEntrySpec::Define()
 	{
 		It(TEXT("forces the rebuild path for a tombstoned edit and warns on a missing target"), [this]()
 		{
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryTombstone"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryTombstone"));
 			const FString Revision = SeedAndRead(Fixture.Path, TEXT(
 				"(group A\n"
 				"\t(bind x (Source :v 1 :!pos [0 0])))\n"
@@ -879,7 +879,7 @@ void FGraphDslServiceEntrySpec::Define()
 
 		It(TEXT("hands the entry's stamped binds to the domain reconcile"), [this]()
 		{
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryReconcile"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryReconcile"));
 			const FString Revision = SeedAndRead(Fixture.Path, BoxDoc);
 			if (Revision.IsEmpty()) { return; }
 			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain, 
@@ -903,7 +903,7 @@ void FGraphDslServiceEntrySpec::Define()
 		It(TEXT("escalates or fails the edit as the domain reconcile answers"), [this]()
 		{
 			if (!RequireEditor()) { return; }
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryReconcileDispatch"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryReconcileDispatch"));
 			FString Revision = SeedAndRead(Fixture.Path, BoxDoc);
 			if (Revision.IsEmpty()) { return; }
 
@@ -953,7 +953,7 @@ void FGraphDslServiceEntrySpec::Define()
 			// Hash staleness compares raised text, so position drift is visible only via :!pos.
 			FlatDomain.bReportNoChangeCounter = true;
 
-			FEntryTestAsset Fixture(TEXT("/Temp/GraphDslPositionedSession"));
+			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslPositionedSession"));
 			TValueOrError<FGraphDslResult, FGraphDslError> Seeded = FlatService.Write(FlatDomain, 
 				Fixture.Path, TEXT("(bind A (Source :v 1 :!pos [1 2]))\n"), FString());
 			if (!TestTrue(TEXT("seed write"), Seeded.IsValid()))

@@ -9,7 +9,7 @@
 
 using namespace UE::GraphDsl;
 
-namespace
+namespace VocabularyTest
 {
 	// A named domain info carrying just a vocabulary; each case fills in the head lists it needs.
 	FGraphDslDomainInfo MakeInfo(const TCHAR* DomainName, TArray<FString> Vocabulary = TArray<FString>())
@@ -30,7 +30,7 @@ void FGraphDslVocabularySpec::Define()
 	{
 		It(TEXT("rejects a domain declaring a core-reserved head"), [this]()
 		{
-			const FGraphDslDomainInfo Info = MakeInfo(TEXT("BadReserved"), { TEXT("if") });
+			const FGraphDslDomainInfo Info = VocabularyTest::MakeInfo(TEXT("BadReserved"), { TEXT("if") });
 			FString Error;
 			const bool bOk = ValidateDomainVocabulary(Info, Error);
 			TestFalse(TEXT("rejected"), bOk);
@@ -40,14 +40,14 @@ void FGraphDslVocabularySpec::Define()
 		It(TEXT("compares vocabulary case-sensitively against the reserved heads"), [this]()
 		{
 			// Title Case dialect words are legal beside lowercase core keywords.
-			const FGraphDslDomainInfo Info = MakeInfo(TEXT("TitleCase"), { TEXT("If"), TEXT("Bind") });
+			const FGraphDslDomainInfo Info = VocabularyTest::MakeInfo(TEXT("TitleCase"), { TEXT("If"), TEXT("Bind") });
 			FString Error;
 			TestTrue(TEXT("Title Case beside a reserved head validates"), ValidateDomainVocabulary(Info, Error));
 		});
 
 		It(TEXT("rejects a container head that is a core-reserved head"), [this]()
 		{
-			FGraphDslDomainInfo Info = MakeInfo(TEXT("ReservedContainer"));
+			FGraphDslDomainInfo Info = VocabularyTest::MakeInfo(TEXT("ReservedContainer"));
 			Info.ContainerHeads = { TEXT("bind") };
 			FString Error;
 			TestFalse(TEXT("rejected"), ValidateDomainVocabulary(Info, Error));
@@ -60,25 +60,25 @@ void FGraphDslVocabularySpec::Define()
 			 *  from misclassifying an edit. */
 			FString Error;
 
-			FGraphDslDomainInfo StrayStatement = MakeInfo(TEXT("StrayStatement"), { TEXT("alpha") });
+			FGraphDslDomainInfo StrayStatement = VocabularyTest::MakeInfo(TEXT("StrayStatement"), { TEXT("alpha") });
 			StrayStatement.StatementHeads = { TEXT("output") };
 			TestFalse(TEXT("statement head outside Vocabulary rejected"), ValidateDomainVocabulary(StrayStatement, Error));
 			TestTrue(TEXT("names the head"), Error.Contains(TEXT("output")));
 
-			FGraphDslDomainInfo CaseDrift = MakeInfo(TEXT("CaseDrift"), { TEXT("Struct") });
+			FGraphDslDomainInfo CaseDrift = VocabularyTest::MakeInfo(TEXT("CaseDrift"), { TEXT("Struct") });
 			CaseDrift.ValueFormHeads = { TEXT("struct") };
 			TestFalse(TEXT("case-variant value-form head rejected (heads match case-sensitively)"), ValidateDomainVocabulary(CaseDrift, Error));
 
-			FGraphDslDomainInfo DoubleClaim = MakeInfo(TEXT("DoubleClaim"), { TEXT("output") });
+			FGraphDslDomainInfo DoubleClaim = VocabularyTest::MakeInfo(TEXT("DoubleClaim"), { TEXT("output") });
 			DoubleClaim.ContainerHeads = { TEXT("output") };
 			DoubleClaim.StatementHeads = { TEXT("output") };
 			TestFalse(TEXT("container+statement double claim rejected"), ValidateDomainVocabulary(DoubleClaim, Error));
 
-			FGraphDslDomainInfo PrefixOk = MakeInfo(TEXT("PrefixOk"), { TEXT("struct") });
+			FGraphDslDomainInfo PrefixOk = VocabularyTest::MakeInfo(TEXT("PrefixOk"), { TEXT("struct") });
 			PrefixOk.ValueFormHeads = { TEXT("struct"), TEXT("class:") };
 			TestTrue(TEXT("a ':'-terminated prefix entry needs no Vocabulary counterpart"), ValidateDomainVocabulary(PrefixOk, Error));
 
-			FGraphDslDomainInfo StrayDisplay = MakeInfo(TEXT("StrayDisplay"), { TEXT("alpha") });
+			FGraphDslDomainInfo StrayDisplay = VocabularyTest::MakeInfo(TEXT("StrayDisplay"), { TEXT("alpha") });
 			StrayDisplay.DisplayBlockHeads = { TEXT("stage") };
 			TestFalse(TEXT("display-block head outside Vocabulary rejected"), ValidateDomainVocabulary(StrayDisplay, Error));
 			TestTrue(TEXT("names the display head"), Error.Contains(TEXT("stage")));
@@ -87,7 +87,7 @@ void FGraphDslVocabularySpec::Define()
 		It(TEXT("rejects an empty value-form prefix"), [this]()
 		{
 			// A bare ":" would prefix-match every token.
-			FGraphDslDomainInfo EmptyPrefix = MakeInfo(TEXT("EmptyPrefix"));
+			FGraphDslDomainInfo EmptyPrefix = VocabularyTest::MakeInfo(TEXT("EmptyPrefix"));
 			EmptyPrefix.ValueFormHeads = { TEXT(":") };
 			FString Error;
 			TestFalse(TEXT("bare ':' rejected"), ValidateDomainVocabulary(EmptyPrefix, Error));
@@ -100,16 +100,16 @@ void FGraphDslVocabularySpec::Define()
 			 *  from declaring a keyword the dialect can never match. */
 			FString Error;
 
-			FGraphDslDomainInfo Typo = MakeInfo(TEXT("MetaTypo"));
+			FGraphDslDomainInfo Typo = VocabularyTest::MakeInfo(TEXT("MetaTypo"));
 			Typo.SupportedMetaKeywords = { TEXT("pos"), TEXT("nope") };
 			TestFalse(TEXT("unknown keyword rejected"), ValidateDomainVocabulary(Typo, Error));
 			TestTrue(TEXT("names the keyword"), Error.Contains(TEXT("nope")));
 
-			FGraphDslDomainInfo ServiceOwned = MakeInfo(TEXT("MetaId"));
+			FGraphDslDomainInfo ServiceOwned = VocabularyTest::MakeInfo(TEXT("MetaId"));
 			ServiceOwned.SupportedMetaKeywords = { TEXT("id") };
 			TestFalse(TEXT(":!id is service-owned, never a domain capability"), ValidateDomainVocabulary(ServiceOwned, Error));
 
-			FGraphDslDomainInfo Ok = MakeInfo(TEXT("MetaOk"));
+			FGraphDslDomainInfo Ok = VocabularyTest::MakeInfo(TEXT("MetaOk"));
 			Ok.SupportedMetaKeywords = { TEXT("pos"), TEXT("pinned"), TEXT("event") };
 			TestTrue(TEXT("the full appliable table validates"), ValidateDomainVocabulary(Ok, Error));
 		});

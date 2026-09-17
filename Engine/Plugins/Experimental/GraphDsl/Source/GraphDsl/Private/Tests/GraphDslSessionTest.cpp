@@ -8,7 +8,7 @@
 
 using namespace UE::GraphDsl;
 
-namespace
+namespace SessionTest
 {
 	FGraphDslSession MakeSession(const FString& AssetPath, const FString& Scope, const FString& Text)
 	{
@@ -31,7 +31,7 @@ void FGraphDslSessionSpec::Define()
 		It(TEXT("records and finds a session by asset path and scope"), [this]()
 		{
 			FGraphDslSessionManager Manager;
-			Manager.Record(MakeSession(TEXT("/Game/A"), TEXT(""), TEXT("(bind X (Node))")));
+			Manager.Record(SessionTest::MakeSession(TEXT("/Game/A"), TEXT(""), TEXT("(bind X (Node))")));
 			const FGraphDslSession* Found = Manager.Find(TEXT("/Game/A"), TEXT(""));
 			TestNotNull(TEXT("found"), Found);
 			TestNull(TEXT("other scope not found"), Manager.Find(TEXT("/Game/A"), TEXT("EventGraph")));
@@ -42,9 +42,9 @@ void FGraphDslSessionSpec::Define()
 		It(TEXT("InvalidateAsset kills every scope of the asset"), [this]()
 		{
 			FGraphDslSessionManager Manager;
-			Manager.Record(MakeSession(TEXT("/Game/A"), TEXT(""), TEXT("(a)")));
-			Manager.Record(MakeSession(TEXT("/Game/A"), TEXT("EventGraph"), TEXT("(b)")));
-			Manager.Record(MakeSession(TEXT("/Game/B"), TEXT(""), TEXT("(c)")));
+			Manager.Record(SessionTest::MakeSession(TEXT("/Game/A"), TEXT(""), TEXT("(a)")));
+			Manager.Record(SessionTest::MakeSession(TEXT("/Game/A"), TEXT("EventGraph"), TEXT("(b)")));
+			Manager.Record(SessionTest::MakeSession(TEXT("/Game/B"), TEXT(""), TEXT("(c)")));
 
 			Manager.InvalidateAsset(TEXT("/Game/A"));
 

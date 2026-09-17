@@ -14,7 +14,7 @@
 
 using namespace UE::GraphDsl;
 
-namespace
+namespace LayeredLayoutPropertyTest
 {
 	struct FCase
 	{
@@ -511,14 +511,14 @@ BEGIN_DEFINE_SPEC(FGraphDslLayeredLayoutPropertySpec, "GraphDsl.LayeredLayoutPro
 	// Runs one seed and stops the caller from reporting a cascade after the first failure.
 	bool RunSeed(int32 Seed, int32 MinNodes, int32 MaxNodes)
 	{
-		const FCase Case = GenerateCase(Seed, MinNodes, MaxNodes);
+		const LayeredLayoutPropertyTest::FCase Case = LayeredLayoutPropertyTest::GenerateCase(Seed, MinNodes, MaxNodes);
 		TArray<FIntPoint> Positions;
 		RunLayeredLayout(Case.Nodes, Case.Edges, &Case.ClusterParents, Positions);
 		TArray<FIntPoint> Second;
 		RunLayeredLayout(Case.Nodes, Case.Edges, &Case.ClusterParents, Second);
 		if (Positions != Second)
 		{
-			AddError(FString::Printf(TEXT("seed %d: nondeterministic output\n%s"), Seed, *DescribeCase(Case)));
+			AddError(FString::Printf(TEXT("seed %d: nondeterministic output\n%s"), Seed, *LayeredLayoutPropertyTest::DescribeCase(Case)));
 			return false;
 		}
 		// The nested overload must agree with the flat overload when no parent is present.
@@ -529,11 +529,11 @@ BEGIN_DEFINE_SPEC(FGraphDslLayeredLayoutPropertySpec, "GraphDsl.LayeredLayoutPro
 			if (Positions != Flat)
 			{
 				AddError(FString::Printf(TEXT("seed %d: nested overload with a flat table diverges from the flat overload\n%s"),
-					Seed, *DescribeCase(Case)));
+					Seed, *LayeredLayoutPropertyTest::DescribeCase(Case)));
 				return false;
 			}
 		}
-		const TArray<FString> Violations = CheckInvariants(Case, Positions);
+		const TArray<FString> Violations = LayeredLayoutPropertyTest::CheckInvariants(Case, Positions);
 		if (Violations.Num() > 0)
 		{
 			FString Detail;
@@ -542,7 +542,7 @@ BEGIN_DEFINE_SPEC(FGraphDslLayeredLayoutPropertySpec, "GraphDsl.LayeredLayoutPro
 				Detail += TEXT("  ") + Violations[Index] + TEXT("\n");
 			}
 			AddError(FString::Printf(TEXT("seed %d: %d violation(s)\n%s%s"),
-				Seed, Violations.Num(), *Detail, *DescribeCase(Case)));
+				Seed, Violations.Num(), *Detail, *LayeredLayoutPropertyTest::DescribeCase(Case)));
 			return false;
 		}
 		return true;
@@ -557,7 +557,7 @@ void FGraphDslLayeredLayoutPropertySpec::Define()
 		It(TEXT("checkers detect seeded violations"), [this]()
 		{
 			// Prove each checker detects a hand-built violation before relying on random cases.
-			FCase Case;
+			LayeredLayoutPropertyTest::FCase Case;
 			Case.Nodes.SetNum(3);
 			Case.Nodes[0].Cluster = 0;
 			Case.Nodes[1].Cluster = 1;
@@ -567,19 +567,19 @@ void FGraphDslLayeredLayoutPropertySpec::Define()
 
 			// Overlap: two default bodies at the same spot.
 			TArray<FIntPoint> Bad = { FIntPoint(0, 0), FIntPoint(100, 50), FIntPoint(5000, 0) };
-			TArray<FString> Violations = CheckInvariants(Case, Bad);
+			TArray<FString> Violations = LayeredLayoutPropertyTest::CheckInvariants(Case, Bad);
 			TestTrue(TEXT("overlap detected"),
 				Violations.ContainsByPredicate([](const FString& V) { return V.Contains(TEXT("bodies overlap")); }));
 
 			// Flow reversal: consumer left of producer.
 			Bad = { FIntPoint(1000, 0), FIntPoint(0, 600), FIntPoint(5000, 0) };
-			Violations = CheckInvariants(Case, Bad);
+			Violations = LayeredLayoutPropertyTest::CheckInvariants(Case, Bad);
 			TestTrue(TEXT("reversal detected"),
 				Violations.ContainsByPredicate([](const FString& V) { return V.Contains(TEXT("flow reversed")); }));
 
 			/** Membership leak: a foreign origin just inside a box's inflated rect (the
 			 * edge-touch class: body contact alone flips containment-derived membership). */
-			FCase Boxed;
+			LayeredLayoutPropertyTest::FCase Boxed;
 			Boxed.Nodes.SetNum(3);
 			Boxed.Nodes[0].Cluster = 0;
 			Boxed.Nodes[0].bBoxedCluster = true;
@@ -588,13 +588,13 @@ void FGraphDslLayeredLayoutPropertySpec::Define()
 			Boxed.Nodes[2].Cluster = 1;
 			Boxed.ClusterParents.Init(INDEX_NONE, 2);
 			Bad = { FIntPoint(0, 0), FIntPoint(0, 250), FIntPoint(280, 40) };
-			Violations = CheckInvariants(Boxed, Bad);
+			Violations = LayeredLayoutPropertyTest::CheckInvariants(Boxed, Bad);
 			TestTrue(TEXT("membership leak detected"),
 				Violations.ContainsByPredicate([](const FString& V) { return V.Contains(TEXT("membership leak")); }));
 
 			// Runaway coordinates.
 			Bad = { FIntPoint(0, 0), FIntPoint(900000, 0), FIntPoint(5000, 600) };
-			Violations = CheckInvariants(Case, Bad);
+			Violations = LayeredLayoutPropertyTest::CheckInvariants(Case, Bad);
 			TestTrue(TEXT("bound breach detected"),
 				Violations.ContainsByPredicate([](const FString& V) { return V.Contains(TEXT("exceeds bounds")); }));
 
@@ -602,7 +602,7 @@ void FGraphDslLayeredLayoutPropertySpec::Define()
 			Case.Nodes[2].bPinned = true;
 			Case.Nodes[2].Position = FIntPoint(7000, 0);
 			Bad = { FIntPoint(0, 0), FIntPoint(1000, 0), FIntPoint(5000, 0) };
-			Violations = CheckInvariants(Case, Bad);
+			Violations = LayeredLayoutPropertyTest::CheckInvariants(Case, Bad);
 			TestTrue(TEXT("pin move detected"),
 				Violations.ContainsByPredicate([](const FString& V) { return V.Contains(TEXT("pinned n2 moved")); }));
 		});
@@ -610,16 +610,16 @@ void FGraphDslLayeredLayoutPropertySpec::Define()
 		It(TEXT("accepts the documented example shapes"), [this]()
 		{
 			// The checker must accept representative chains, boxes, pins, and cycles.
-			auto Expect = [this](const TCHAR* What, const FCase& Case)
+			auto Expect = [this](const TCHAR* What, const LayeredLayoutPropertyTest::FCase& Case)
 			{
 				TArray<FIntPoint> Positions;
 				RunLayeredLayout(Case.Nodes, Case.Edges, &Case.ClusterParents, Positions);
-				const TArray<FString> Violations = CheckInvariants(Case, Positions);
+				const TArray<FString> Violations = LayeredLayoutPropertyTest::CheckInvariants(Case, Positions);
 				TestTrue(FString::Printf(TEXT("%s clean (first: %s)"), What,
 					Violations.Num() > 0 ? *Violations[0] : TEXT("-")), Violations.Num() == 0);
 			};
 
-			FCase Chain;
+			LayeredLayoutPropertyTest::FCase Chain;
 			Chain.Nodes.SetNum(3);
 			for (int32 Index = 0; Index < 3; ++Index)
 			{
@@ -630,7 +630,7 @@ void FGraphDslLayeredLayoutPropertySpec::Define()
 			Chain.ClusterParents.Init(INDEX_NONE, 3);
 			Expect(TEXT("chain"), Chain);
 
-			FCase BoxedRun;
+			LayeredLayoutPropertyTest::FCase BoxedRun;
 			BoxedRun.Nodes.SetNum(4);
 			BoxedRun.Nodes[0].Cluster = 0;
 			BoxedRun.Nodes[0].bBoxedCluster = true;
@@ -644,7 +644,7 @@ void FGraphDslLayeredLayoutPropertySpec::Define()
 			BoxedRun.ClusterParents.Init(INDEX_NONE, 3);
 			Expect(TEXT("boxed run"), BoxedRun);
 
-			FCase PinnedObstacle;
+			LayeredLayoutPropertyTest::FCase PinnedObstacle;
 			PinnedObstacle.Nodes.SetNum(3);
 			for (int32 Index = 0; Index < 3; ++Index)
 			{
@@ -656,7 +656,7 @@ void FGraphDslLayeredLayoutPropertySpec::Define()
 			PinnedObstacle.ClusterParents.Init(INDEX_NONE, 3);
 			Expect(TEXT("pinned obstacle"), PinnedObstacle);
 
-			FCase BoxCycle;
+			LayeredLayoutPropertyTest::FCase BoxCycle;
 			BoxCycle.Nodes.SetNum(4);
 			BoxCycle.Nodes[0].Cluster = 0;
 			BoxCycle.Nodes[0].bBoxedCluster = true;

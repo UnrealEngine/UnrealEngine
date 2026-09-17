@@ -15,7 +15,7 @@
 
 using namespace UE::GraphDsl;
 
-namespace
+namespace TestDomainFidelityTest
 {
 	// Second domain for verifying that one service instance handles multiple asset types.
 	class FSecondTestGraphDslDomain : public IGraphDslDomain
@@ -206,7 +206,7 @@ void FGraphDslTestDomainFidelitySpec::Define()
 		{
 			if (!RequireEditor()) { return; }
 			FTestGraphDslDomain FirstDomain;
-			FSecondTestGraphDslDomain SecondDomain;
+			TestDomainFidelityTest::FSecondTestGraphDslDomain SecondDomain;
 
 			TestKit::TGraphDslAssetFixture<UGraphDslTestAsset> FirstAsset(TEXT("/Temp/TwoDomainsFirst"));
 			TestKit::TGraphDslAssetFixture<UGraphDslSecondTestAsset> SecondAsset(TEXT("/Temp/TwoDomainsSecond"));

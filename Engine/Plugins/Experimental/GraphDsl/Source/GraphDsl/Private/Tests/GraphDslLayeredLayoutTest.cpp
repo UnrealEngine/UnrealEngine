@@ -11,7 +11,7 @@
 
 using namespace UE::GraphDsl;
 
-namespace
+namespace LayeredLayoutTest
 {
 	FLayeredLayoutNode Free(int32 Cluster = 0, bool bBoxed = false, bool bLonely = false)
 	{
@@ -48,7 +48,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("lays a nested box out INSIDE its parent's arrangement (';;' cluster parents)"), [this]()
 		{
 			// The nested box containing b is a rigid middle cell in the a -> b -> c chain.
-			TArray<FLayeredLayoutNode> Nodes = { Free(0, true), Free(1, true), Free(0, true) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(0, true), LayeredLayoutTest::Free(1, true), LayeredLayoutTest::Free(0, true) };
 			TArray<FLayeredLayoutEdge> Edges;
 			Edges.AddDefaulted_GetRef() = { 0, 1 };
 			Edges.AddDefaulted_GetRef() = { 1, 2 };
@@ -65,7 +65,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		 * links. These malformed inputs verify bounded, crash-free behavior rather than exact geometry. */
 		It(TEXT("tolerates a cluster id at MAX_int32 without corrupting the cluster table"), [this]()
 		{
-			TArray<FLayeredLayoutNode> Nodes = { Free(MAX_int32) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(MAX_int32) };
 			TArray<FLayeredLayoutEdge> Edges;
 			const TArray<int32> ClusterParents = { INDEX_NONE };
 			TArray<FIntPoint> Out;
@@ -75,7 +75,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 
 		It(TEXT("tolerates a huge cluster id without allocating a table that size"), [this]()
 		{
-			TArray<FLayeredLayoutNode> Nodes = { Free(200000000) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(200000000) };
 			TArray<FLayeredLayoutEdge> Edges;
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -85,7 +85,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("tolerates a negative cluster id on the core entry point"), [this]()
 		{
 			// The script-facing library clamps negative ids (tested separately); the core does not.
-			TArray<FLayeredLayoutNode> Nodes = { Free(-7) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(-7) };
 			TArray<FLayeredLayoutEdge> Edges;
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -94,7 +94,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 
 		It(TEXT("ignores an out-of-range ClusterParents hop instead of indexing out of bounds"), [this]()
 		{
-			TArray<FLayeredLayoutNode> Nodes = { Free(0, /*bBoxed*/ true) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(0, /*bBoxed*/ true) };
 			TArray<FLayeredLayoutEdge> Edges;
 			const TArray<int32> ClusterParents = { 5 }; // cluster 0's parent, 5, does not exist
 			TArray<FIntPoint> Out;
@@ -106,7 +106,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("treats a ClusterParents cycle as no relationship instead of folding every cluster away"), [this]()
 		{
 			// A parent cycle must not leave nodes without placement cells.
-			TArray<FLayeredLayoutNode> Nodes = { Free(0, true), Free(1, true), Free(2, true) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(0, true), LayeredLayoutTest::Free(1, true), LayeredLayoutTest::Free(2, true) };
 			TArray<FLayeredLayoutEdge> Edges;
 			const TArray<int32> ClusterParents = { 1, 2, 1 };
 			TArray<FIntPoint> Out;
@@ -123,7 +123,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("flows a chain left to right, its pure-source head tucked under the first consumer"), [this]()
 		{
 			// The single-consumer feeder a is absorbed beneath b.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {1, 2} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -135,7 +135,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("tucks dedicated feeders beneath their consumer"), [this]()
 		{
 			// Both single-consumer feeders tuck beneath c in document order.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			TArray<TPair<int32, int32>> Edges = { {0, 2}, {1, 2} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -147,7 +147,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("pulls a SHARED feeder next to its consumers (ALAP)"), [this]()
 		{
 			// The shared feeder c remains independent while a is absorbed beneath b.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {1, 3}, {2, 3}, {1, 4}, {2, 4} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -161,7 +161,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("lays a cross-unit cycle out side by side (SCC condensation)"), [this]()
 		{
 			// A two-cell cycle is condensed and placed side by side in document order.
-			TArray<FLayeredLayoutNode> Nodes = { Free(0, /*bBoxed*/ true), Free(1, /*bBoxed*/ true) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(0, /*bBoxed*/ true), LayeredLayoutTest::Free(1, /*bBoxed*/ true) };
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {1, 0} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -176,7 +176,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 			TArray<FLayeredLayoutNode> Nodes;
 			for (int32 Index = 0; Index < 10; ++Index)
 			{
-				Nodes.Add(Free(0, false, /*bLonely*/ true));
+				Nodes.Add(LayeredLayoutTest::Free(0, false, /*bLonely*/ true));
 			}
 			TArray<TPair<int32, int32>> Edges;
 			TArray<FIntPoint> Out;
@@ -187,7 +187,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 
 		It(TEXT("echoes a pinned node and places free nodes clear of it"), [this]()
 		{
-			TArray<FLayeredLayoutNode> Nodes = { Pinned(0, 100), Free(0, false, /*bLonely*/ true) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Pinned(0, 100), LayeredLayoutTest::Free(0, false, /*bLonely*/ true) };
 			TArray<TPair<int32, int32>> Edges;
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -199,9 +199,9 @@ void FGraphDslLayeredLayoutSpec::Define()
 		{
 			// The first pinned member anchors the box; unpinned members retain relative placement.
 			TArray<FLayeredLayoutNode> Nodes = {
-				Pinned(0, 600, /*Cluster*/ 0, /*bBoxed*/ true),
-				Free(0, /*bBoxed*/ true),
-				Free(1, false, /*bLonely*/ true),
+				LayeredLayoutTest::Pinned(0, 600, /*Cluster*/ 0, /*bBoxed*/ true),
+				LayeredLayoutTest::Free(0, /*bBoxed*/ true),
+				LayeredLayoutTest::Free(1, false, /*bLonely*/ true),
 			};
 			TArray<TPair<int32, int32>> Edges;
 			TArray<FIntPoint> Out;
@@ -215,10 +215,10 @@ void FGraphDslLayeredLayoutSpec::Define()
 		{
 			// The first pin anchors the box; later pins remain fixed and enlarge its obstacle bounds.
 			TArray<FLayeredLayoutNode> Nodes = {
-				Pinned(500, 600, /*Cluster*/ 0, /*bBoxed*/ true),
-				Free(0, /*bBoxed*/ true),
-				Pinned(500, 1200, /*Cluster*/ 0, /*bBoxed*/ true),
-				Free(1, false, /*bLonely*/ true),
+				LayeredLayoutTest::Pinned(500, 600, /*Cluster*/ 0, /*bBoxed*/ true),
+				LayeredLayoutTest::Free(0, /*bBoxed*/ true),
+				LayeredLayoutTest::Pinned(500, 1200, /*Cluster*/ 0, /*bBoxed*/ true),
+				LayeredLayoutTest::Free(1, false, /*bLonely*/ true),
 			};
 			TArray<TPair<int32, int32>> Edges;
 			TArray<FIntPoint> Out;
@@ -231,7 +231,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 
 		It(TEXT("is deterministic (same input, same output)"), [this]()
 		{
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {1, 3}, {2, 3} };
 			TArray<FIntPoint> First;
 			TArray<FIntPoint> Second;
@@ -246,7 +246,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("default-valued typed edges reproduce the plain-pair geometry"), [this]()
 		{
 			// Default typed edges must match the plain edge overload.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			TArray<TPair<int32, int32>> Pairs = { {0, 2}, {1, 2} };
 			TArray<FLayeredLayoutEdge> Typed;
 			for (const TPair<int32, int32>& Pair : Pairs)
@@ -266,7 +266,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		{
 			/** Heavy exec edges keep the statement chain straight while the shared data feeder
 			 * relocates beside its first consumer. */
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			TArray<FLayeredLayoutEdge> Edges;
 			{
 				FLayeredLayoutEdge& ExecA = Edges.AddDefaulted_GetRef();
@@ -300,7 +300,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("pin anchor offsets align pins instead of node origins"), [this]()
 		{
 			// Anchor offsets align connected pins rather than node origins.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			TArray<FLayeredLayoutEdge> Edges;
 			{
 				FLayeredLayoutEdge& First = Edges.AddDefaulted_GetRef();
@@ -322,7 +322,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("columns adopt their widest member's width, wide and narrow"), [this]()
 		{
 			// Column positions use the widest cell in each column, not a fixed stride.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			Nodes[0].Size = FIntPoint(500, 200);
 			Nodes[2].Size = FIntPoint(100, 200);
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {1, 2}, {2, 3}, {4, 0} };
@@ -339,14 +339,14 @@ void FGraphDslLayeredLayoutSpec::Define()
 		{
 			// Pinned obstacles gate only columns whose body ranges overlap in X.
 			{
-				TArray<FLayeredLayoutNode> Nodes = { Pinned(300, 0), Free(0, false, /*bLonely*/ true) };
+				TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Pinned(300, 0), LayeredLayoutTest::Free(0, false, /*bLonely*/ true) };
 				TArray<TPair<int32, int32>> Edges;
 				TArray<FIntPoint> Out;
 				RunLayeredLayout(Nodes, Edges, Out);
 				ExpectPos(TEXT("gap-zone pin does not gate column 0"), Out[1], FIntPoint(0, 0));
 			}
 			{
-				TArray<FLayeredLayoutNode> Nodes = { Pinned(200, 0), Free(0, false, /*bLonely*/ true) };
+				TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Pinned(200, 0), LayeredLayoutTest::Free(0, false, /*bLonely*/ true) };
 				TArray<TPair<int32, int32>> Edges;
 				TArray<FIntPoint> Out;
 				RunLayeredLayout(Nodes, Edges, Out);
@@ -357,7 +357,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("an absorbed feeder rides with its displaced consumer"), [this]()
 		{
 			// An absorbed feeder and consumer move below obstacles as one rigid unit.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Pinned(0, 0), Pinned(0, 250) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Pinned(0, 0), LayeredLayoutTest::Pinned(0, 250) };
 			TArray<TPair<int32, int32>> Edges = { {0, 1} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -368,9 +368,9 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("refuses a re-seat farther than the displacement cap"), [this]()
 		{
 			// Relaxation refuses a move when every clear position exceeds its distance cap.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Pinned(350, 1000),
-				Pinned(0, 400), Pinned(0, 650), Pinned(0, 900), Pinned(0, 1150),
-				Pinned(0, 1400), Pinned(0, 1650), Pinned(0, 1900) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Pinned(350, 1000),
+				LayeredLayoutTest::Pinned(0, 400), LayeredLayoutTest::Pinned(0, 650), LayeredLayoutTest::Pinned(0, 900), LayeredLayoutTest::Pinned(0, 1150),
+				LayeredLayoutTest::Pinned(0, 1400), LayeredLayoutTest::Pinned(0, 1650), LayeredLayoutTest::Pinned(0, 1900) };
 			TArray<TPair<int32, int32>> Edges = { {0, 1} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -381,9 +381,9 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("a walled-out single-consumer feeder is absorbed and travels WITH its consumer"), [this]()
 		{
 			// A tucked pair clears a full pin wall as one unit without crossing wires.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(),
-				Pinned(350, 0), Pinned(350, 250), Pinned(350, 500), Pinned(350, 750),
-				Pinned(0, 400), Pinned(0, 650), Pinned(0, 900), Pinned(0, 1150), Pinned(0, 1400) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(),
+				LayeredLayoutTest::Pinned(350, 0), LayeredLayoutTest::Pinned(350, 250), LayeredLayoutTest::Pinned(350, 500), LayeredLayoutTest::Pinned(350, 750),
+				LayeredLayoutTest::Pinned(0, 400), LayeredLayoutTest::Pinned(0, 650), LayeredLayoutTest::Pinned(0, 900), LayeredLayoutTest::Pinned(0, 1150), LayeredLayoutTest::Pinned(0, 1400) };
 			TArray<TPair<int32, int32>> Edges = { {0, 1} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -395,9 +395,9 @@ void FGraphDslLayeredLayoutSpec::Define()
 		{
 			/** Compaction may cross an unrelated cycle member's column when their rows do not overlap.
 			 * Pins use separate clusters so they remain obstacles rather than box members. */
-			TArray<FLayeredLayoutNode> Nodes = { Free(0, /*bBoxed*/ true), Free(1, /*bBoxed*/ true),
-				Free(2), Pinned(350, 300, /*Cluster*/ 3), Pinned(350, -400, /*Cluster*/ 4),
-				Pinned(1050, -700, /*Cluster*/ 5) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(0, /*bBoxed*/ true), LayeredLayoutTest::Free(1, /*bBoxed*/ true),
+				LayeredLayoutTest::Free(2), LayeredLayoutTest::Pinned(350, 300, /*Cluster*/ 3), LayeredLayoutTest::Pinned(350, -400, /*Cluster*/ 4),
+				LayeredLayoutTest::Pinned(1050, -700, /*Cluster*/ 5) };
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {1, 0}, {0, 2}, {0, 5} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -410,8 +410,8 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("compaction never slides a unit left of its producer"), [this]()
 		{
 			// Relaxation moves a consumer to the nearest clear row without crossing its producer.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free(),
-				Pinned(350, 0), Pinned(350, 250) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(),
+				LayeredLayoutTest::Pinned(350, 0), LayeredLayoutTest::Pinned(350, 250) };
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {0, 2} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -423,7 +423,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("a bypass edge reserves its lane; the chain under it drops a row"), [this]()
 		{
 			// A long bypass edge reserves a lane and pushes the intermediate chain below it.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {0, 2}, {2, 3}, {3, 1} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -437,7 +437,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		{
 			// Recursive box layout applies the same feeder absorption as the outer layout.
 			TArray<FLayeredLayoutNode> Nodes = {
-				Free(0, /*bBoxed*/ true), Free(0, /*bBoxed*/ true), Free(0, /*bBoxed*/ true) };
+				LayeredLayoutTest::Free(0, /*bBoxed*/ true), LayeredLayoutTest::Free(0, /*bBoxed*/ true), LayeredLayoutTest::Free(0, /*bBoxed*/ true) };
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {1, 2} };
 			TArray<FIntPoint> Out;
 			RunLayeredLayout(Nodes, Edges, Out);
@@ -451,8 +451,8 @@ void FGraphDslLayeredLayoutSpec::Define()
 		{
 			// Recursive relaxation aligns x and y with their respective sources despite document order.
 			TArray<FLayeredLayoutNode> Nodes = {
-				Free(0, /*bBoxed*/ true), Free(0, /*bBoxed*/ true), Free(0, /*bBoxed*/ true),
-				Free(0, /*bBoxed*/ true), Free(0, /*bBoxed*/ true) };
+				LayeredLayoutTest::Free(0, /*bBoxed*/ true), LayeredLayoutTest::Free(0, /*bBoxed*/ true), LayeredLayoutTest::Free(0, /*bBoxed*/ true),
+				LayeredLayoutTest::Free(0, /*bBoxed*/ true), LayeredLayoutTest::Free(0, /*bBoxed*/ true) };
 			// z=0, a=1, b=2, x=3, y=4.
 			TArray<TPair<int32, int32>> Edges = { {0, 1}, {0, 2}, {2, 3}, {1, 4} };
 			TArray<FIntPoint> Out;
@@ -468,7 +468,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("pulls a source-less cell right across a fat column to hug its consumers"), [this]()
 		{
 			// Slack relocation moves a shared feeder across unused space in a wide column.
-			TArray<FLayeredLayoutNode> Nodes = { Free(), Free(), Free(), Free() };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free(), LayeredLayoutTest::Free() };
 			Nodes[0].Size = FIntPoint(600, 200);
 			// Node 0 remains independent; feeder 1 serves both consumers.
 			TArray<TPair<int32, int32>> Edges = { {0, 2}, {0, 3}, {1, 2}, {1, 3} };
@@ -483,7 +483,7 @@ void FGraphDslLayeredLayoutSpec::Define()
 		It(TEXT("a tall node claims its own height of clearance in the stack"), [this]()
 		{
 			// Tall nodes advance the next row by their height plus VerticalGap.
-			TArray<FLayeredLayoutNode> Nodes = { Free(0, false, /*bLonely*/ true), Free(0, false, /*bLonely*/ true) };
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(0, false, /*bLonely*/ true), LayeredLayoutTest::Free(0, false, /*bLonely*/ true) };
 			Nodes[0].Size = FIntPoint(250, 400);
 			TArray<TPair<int32, int32>> Edges;
 			TArray<FIntPoint> Out;
