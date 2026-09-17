@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CollapseAllVisibility, ConstrainMode, DetailsHeader, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, FontIcon, IColumn, Icon, IDetailsListProps, ProgressIndicator, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
+import { CollapseAllVisibility, ConstrainMode, DetailsHeader, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, FontIcon, IColumn, Icon, IDetailsListProps, IStackStyles, ProgressIndicator, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -649,7 +649,7 @@ const StepsPanelInner: React.FC<{ jobDetails: JobDetailsV2, depStepId?: string }
 
 export const StepsPanelV2: React.FC<{ jobDetails: JobDetailsV2, depStepId?: string }> = observer(({ jobDetails, depStepId }) => {
 
-   const { hordeClasses } = getHordeStyling();
+   const { hordeClasses, modeColors } = getHordeStyling();
 
    jobDetails.subscribe();
 
@@ -667,12 +667,24 @@ export const StepsPanelV2: React.FC<{ jobDetails: JobDetailsV2, depStepId?: stri
       stepsName = `Steps (Batch ${batchFilter})`;
    }
 
+   // Pin the header so filtering stays reachable in a long step list. Overview only: this panel is reused as the step-detail Dependencies list.
+   const stickyHeaderStyles: IStackStyles | undefined = depStepId ? undefined : {
+      root: {
+         position: "sticky",
+         top: 0,
+         zIndex: 2,
+         background: modeColors.content,
+         // Cancel the card's 30px side padding (hordeClasses.raised) so the plate spans its full width.
+         margin: "0 -30px",
+         padding: "12px 30px"
+      }
+   };
 
    return (<Stack id={sideRail.url} styles={{ root: { paddingTop: 18, paddingRight: 12 } }}>
       <Stack className={hordeClasses.raised}>
          <Stack tokens={{ childrenGap: 12 }}>
             <Stack>
-               <Stack horizontal verticalAlign="center">
+               <Stack horizontal verticalAlign="center" styles={stickyHeaderStyles}>
                   <Stack>
                      <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>{depStepId ? "Dependencies" : stepsName}</Text>
                   </Stack>

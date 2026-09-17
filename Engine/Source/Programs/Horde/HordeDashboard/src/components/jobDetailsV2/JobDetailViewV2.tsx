@@ -2,7 +2,7 @@
 
 import { mergeStyleSets, Pivot, PivotItem, Spinner, SpinnerSize, Stack } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { GetJobsTabResponse } from "../../backend/Api";
 import { useWindowSize } from "../../base/utilities/hooks";
@@ -331,17 +331,28 @@ const ScrollRestore: React.FC<{ jobDetails: JobDetailsV2, scrollRef: React.RefOb
 
    const location = useLocation();
 
-   if (!scrollRef?.current) {
-      return null;
-   }
+   // Attempt to preserve scroll position when clearing a filter chip
+   const view = `${location.pathname}|${new URLSearchParams(location.search).get("step") ?? ""}`;
+   const lastView = useRef<string | undefined>(undefined);
 
-   try {
-      if (!location.hash) {
-         scrollRef.current.scrollTop = 0;
+   // After commit, not during render: scrollRef is null on the first render, so a render-phase reset would instead fire on whatever re-rendered next -- typically the first filter clear.
+   useLayoutEffect(() => {
+
+      if (lastView.current === view) {
+         return;
       }
-   } catch (message) {
-      console.error(message);
-   }
+
+      lastView.current = view;
+
+      try {
+         if (!location.hash && scrollRef.current) {
+            scrollRef.current.scrollTop = 0;
+         }
+      } catch (message) {
+         console.error(message);
+      }
+
+   }, [view, location.hash, scrollRef]);
 
    return null;
 }
