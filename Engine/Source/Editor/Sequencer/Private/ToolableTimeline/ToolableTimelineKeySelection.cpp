@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolableTimelineKeySelection.h"
+#include "Channels/MovieSceneChannel.h"
 #include "CurveEditor.h"
 #include "CurveEditorSelection.h"
 #include "ISequencer.h"
@@ -92,7 +93,7 @@ TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditorSelection(const TMap
 	return OutKeys;
 }
 
-TSet<FSequencerSelectedKey> FilterSelectedKeysToCachedChannels(const FToolableTimeline& InTimeline
+TSet<FSequencerSelectedKey> RemapSelectedKeysToCachedChannels(const FToolableTimeline& InTimeline
 	, const TSet<FSequencerSelectedKey>& InSelectedKeys)
 {
 	if (InSelectedKeys.IsEmpty())
@@ -105,23 +106,61 @@ TSet<FSequencerSelectedKey> FilterSelectedKeysToCachedChannels(const FToolableTi
 	TSet<TSharedPtr<FChannelModel>> CachedChannelModels;
 	CachedChannelModels.Reserve(WeakChannelModels.Num());
 
+	TMap<UMovieSceneSection*, TArray<TSharedPtr<FChannelModel>>> SectionToChannelModels;
+
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : WeakChannelModels)
 	{
 		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
-		if (ChannelModel.IsValid())
+		if (!ChannelModel.IsValid())
 		{
-			CachedChannelModels.Add(ChannelModel);
+			continue;
+		}
+
+		CachedChannelModels.Add(ChannelModel);
+
+		if (UMovieSceneSection* const Section = ChannelModel->GetSection())
+		{
+			SectionToChannelModels.FindOrAdd(Section).Add(ChannelModel);
 		}
 	}
 
 	TSet<FSequencerSelectedKey> OutKeys;
 	OutKeys.Reserve(InSelectedKeys.Num());
 
+	TArray<FKeyHandle> ChannelHandlesScratch;
+
 	for (const FSequencerSelectedKey& SelectedKey : InSelectedKeys)
 	{
 		if (CachedChannelModels.Contains(SelectedKey.WeakChannel.Pin()))
 		{
 			OutKeys.Add(SelectedKey);
+			continue;
+		}
+
+		// A rebuild can replace a key's channel model while its section and key handle live on, so find
+		// the rebuilt model through them. A key handle belongs to exactly one channel.
+		const TArray<TSharedPtr<FChannelModel>>* const SectionChannelModels = SectionToChannelModels.Find(SelectedKey.Section);
+		if (!SectionChannelModels)
+		{
+			continue;
+		}
+
+		for (const TSharedPtr<FChannelModel>& ChannelModel : *SectionChannelModels)
+		{
+			FMovieSceneChannel* const Channel = ChannelModel->GetChannel();
+			if (!Channel)
+			{
+				continue;
+			}
+
+			ChannelHandlesScratch.Reset();
+			Channel->GetKeys(TRange<FFrameNumber>::All(), /*OutKeyTimes=*/nullptr, &ChannelHandlesScratch);
+
+			if (ChannelHandlesScratch.Contains(SelectedKey.KeyHandle))
+			{
+				OutKeys.Add(FSequencerSelectedKey(*SelectedKey.Section, ChannelModel, SelectedKey.KeyHandle));
+				break;
+			}
 		}
 	}
 
@@ -695,16 +734,16 @@ bool FToolableTimelineKeySelection::ReconcileSelectedKeys(const TSet<FSequencerS
 		return false;
 	}
 
+	// Sequencer's key selection is not mirrored while the full view is active, so on the way into simple
+	// view it holds the newest copy and wins over the mirrored set
+	TSet<FSequencerSelectedKey> ReconciledKeys = RemapSelectedKeysToCachedChannels(Timeline, BuildSelectedKeysFromSequencer());
+
 	// Sequencer's selection commands write straight to its global FKeySelection, and its change
 	// broadcast forbids mutating that selection from inside a handler, so the mirrored set can only be
-	// filtered down to the rendered keys and Sequencer's copy only emptied here, against a current cache
-	TSet<FSequencerSelectedKey> ReconciledKeys = FilterSelectedKeysToCachedChannels(Timeline, InPreviousSelectedKeys);
-
-	// Sequencer's key selection is not mirrored while the full view is active, so on the way into simple
-	// view it holds the only copy
+	// reconciled against the rendered channels and Sequencer's copy only emptied here, against a current cache
 	if (ReconciledKeys.IsEmpty())
 	{
-		ReconciledKeys = FilterSelectedKeysToCachedChannels(Timeline, BuildSelectedKeysFromSequencer());
+		ReconciledKeys = RemapSelectedKeysToCachedChannels(Timeline, InPreviousSelectedKeys);
 	}
 
 	// The Curve Editor keeps its own selection across the rebuild, so it is the last source left

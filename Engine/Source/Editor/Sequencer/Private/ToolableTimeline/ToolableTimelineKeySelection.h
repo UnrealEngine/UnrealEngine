@@ -61,7 +61,7 @@ public:
 	bool SelectKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInAddToSelection = false);
 	bool SelectKeysUnderMouse(const FMouseInputData& InMouseInput, const bool bInAddToSelection = false);
 
-	/** Filters a pre-recache selection down to the rebuilt channel cache and re-establishes the Sequencer and Curve Editor sync */
+	/** Reconciles a pre-recache selection against the rebuilt channel cache, remapping keys onto replaced channel models by section and key handle, and re-establishes the Sequencer and Curve Editor sync */
 	bool ReconcileSelectedKeys(const TSet<FSequencerSelectedKey>& InPreviousSelectedKeys);
 
 	void SyncSelectionToSequencerAndCurveEditor();

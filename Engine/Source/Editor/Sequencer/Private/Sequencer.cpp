@@ -2474,7 +2474,19 @@ void FSequencer::TransformSelection(FFrameTime InDeltaTime, float InScale)
 	}
 
 	TSet<FSequencerSelectedKey> SelectedKeys;
-	FSequencerSelectedKey::AppendKeySelection(SelectedKeys, GetSelection().KeySelection);
+
+	// Simple view owns the key selection and keeps Sequencer's global copy empty, so transform its keys
+	const TSharedPtr<SimpleView::FSimpleViewTimeline> SimpleViewTimeline = IsSimpleView() ? GetSimpleViewTimeline() : nullptr;
+	if (SimpleViewTimeline.IsValid())
+	{
+		SelectedKeys = SimpleViewTimeline->GetKeySelection().GetSelectedKeys();
+	}
+
+	// On the way into simple view the timeline set is not reconciled yet and Sequencer holds the only copy
+	if (SelectedKeys.IsEmpty())
+	{
+		FSequencerSelectedKey::AppendKeySelection(SelectedKeys, GetSelection().KeySelection);
+	}
 
 	TSet<TSharedPtr<FChannelModel>> AllChannels;
 	SequencerHelpers::GetAllChannels(RootSequenceModel, AllChannels);

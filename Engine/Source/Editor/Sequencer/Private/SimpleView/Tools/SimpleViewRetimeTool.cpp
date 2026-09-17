@@ -1,12 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimpleViewRetimeTool.h"
+#include "Channels/MovieSceneChannel.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/InputState.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 #include "SimpleView/SimpleViewCommands.h"
@@ -389,7 +391,68 @@ void FSimpleViewRetimeTool::OnChannelModelsRecached()
 		RetimeData->ClearAnchorHighlights();
 	}
 
-	UpdateSelectionFromToolRange();
+	if (!IsValidToolRange(GetToolRange()))
+	{
+		return;
+	}
+
+	// The range stays authoritative unless a selected key was deliberately moved outside it, so keys
+	// added or restored inside the range are picked up and an emptied range still clears. Dead handles
+	// the reconcile carried over never count as moved, so they cannot wedge the reselect off.
+	FToolableTimelineKeySelection& KeySelection = GetTimelineChecked()->GetKeySelection();
+	const TSet<FSequencerSelectedKey>& SelectedKeys = KeySelection.GetSelectedKeys();
+
+	const TSet<FSequencerSelectedKey> RangeKeys = GetToolRangeKeys();
+	const bool bSelectionEscapedRange = IsAnySelectedKeyOutsideRange(SelectedKeys, RangeKeys);
+	if (!bSelectionEscapedRange)
+	{
+		KeySelection.SetSelectedAndHoveredKeys(RangeKeys);
+	}
+}
+
+bool FSimpleViewRetimeTool::IsAnySelectedKeyOutsideRange(const TSet<FSequencerSelectedKey>& InSelectedKeys, const TSet<FSequencerSelectedKey>& InRangeKeys) const
+{
+	// One handle set per channel, built only for keys that miss the range set, so the common
+	// all-inside case costs a hash probe per key and nothing else
+	TMap<TSharedPtr<FChannelModel>, TSet<FKeyHandle>> HandlesByModel;
+	TArray<FKeyHandle> HandlesScratch;
+
+	for (const FSequencerSelectedKey& SelectedKey : InSelectedKeys)
+	{
+		if (InRangeKeys.Contains(SelectedKey))
+		{
+			continue;
+		}
+
+		const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		FMovieSceneChannel* const Channel = ChannelModel->GetChannel();
+		if (!Channel)
+		{
+			continue;
+		}
+
+		TSet<FKeyHandle>* KeyHandles = HandlesByModel.Find(ChannelModel);
+		if (!KeyHandles)
+		{
+			HandlesScratch.Reset();
+			Channel->GetKeys(TRange<FFrameNumber>::All(), /*OutKeyTimes=*/nullptr, &HandlesScratch);
+
+			KeyHandles = &HandlesByModel.Add(ChannelModel);
+			KeyHandles->Append(HandlesScratch);
+		}
+
+		if (KeyHandles->Contains(SelectedKey.KeyHandle))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 FReply FSimpleViewRetimeTool::OnMouseButtonDoubleClick(SWidget& OwnerWidget
