@@ -21,7 +21,7 @@ namespace ObjectTrackingRules
 	{
 		TSoftClassPtr<AActor> ActorClass;
 		FString Category;
-		float SamplingDistanceSq = 0.0f;
+		float SamplingDistance = 0.0f;
 	};
 
 	// Global registry of active rule sets.
@@ -58,6 +58,11 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	//~ End USubsystem Interface.
+
+	// Registers an Actor for tracking. Its location will be sampled and emitted to the trace automatically when it moves more than SamplingDistance.
+	// If no name override is provided, the Actor's GetName is used.
+	// Can only be called from the game thread.
+	OBJECTTRACKING_API void TrackActor(const AActor* InActor, const float SamplingDistance, const FStringView Category, const TOptional<FStringView> Name = TOptional<FStringView>{});
 #endif // UE_TRACE_OBJECT_TRACKING_ENABLED
 
 private:
@@ -66,12 +71,16 @@ private:
 
 	struct FTrackedActor
 	{
-		TWeakObjectPtr<AActor> Actor;
+		TWeakObjectPtr<const AActor> Actor;
 		FString Category;
 		FVector LastSampledLocation = FVector::ZeroVector;
 		float SamplingDistanceSq = 0.0f;
-		bool bRegistered : 1 = false;
+
+		// Whether the actor was sampled at least once. Determines whether LastSampledLocation is valid or not
 		bool bHasSample : 1 = false;
+
+		// Whether this tracked Actor was registered manually by a caller, as opposed to being auto-tracked via matching rules
+		bool bManuallyRegistered : 1 = false;
 	};
 
 	void OnWorldPostActorTick(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds);
@@ -86,7 +95,7 @@ private:
 	void UnbindActorHandlers(UWorld* InWorld);
 
 	// Tracks InActor if it matches an active rule and isn't already tracked.
-	void ConsiderActor(AActor* InActor);
+	void ConsiderActor(const AActor* InActor);
 
 	// Stops tracking an Actor.
 	void RemoveTrackedActor(uint64 InObjectId);
@@ -101,7 +110,8 @@ private:
 	void UpdateActorPositions();
 
 	const ObjectTrackingRules::FResolvedRule* MatchRule(const AActor* InActor) const;
-	void TrackActor(AActor* InActor, const ObjectTrackingRules::FResolvedRule& InRule);
+	TOptional<uint64> TrackActorFromRule(const AActor* InActor, const ObjectTrackingRules::FResolvedRule& InRule);
+	TOptional<uint64> TrackActorInternal(const AActor* InActor, const float SamplingDistance, const FStringView Category, const TOptional<FStringView> Name = TOptional<FStringView>{}, const bool bIsExternal = false);
 
 	FDelegateHandle SpawnedHandle;
 	FDelegateHandle DestroyedHandle;

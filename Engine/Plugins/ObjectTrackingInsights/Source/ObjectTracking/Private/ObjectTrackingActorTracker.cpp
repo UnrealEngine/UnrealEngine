@@ -121,7 +121,7 @@ void UObjectTrackingActorTracker::OnWorldPostActorTick(UWorld* InWorld, ELevelTi
 
 	if (!FObjectTrackingTrace::IsTracing())
 	{
-		if (SpawnedHandle.IsValid() || TrackedActors.Num() > 0)
+		if (SpawnedHandle.IsValid())
 		{
 			// Channel off, clear everything
 			StopTracking();
@@ -149,11 +149,14 @@ void UObjectTrackingActorTracker::StopTracking()
 
 	UnbindActorHandlers(World);
 
-	for (const TPair<uint64, FTrackedActor>& Pair : TrackedActors)
+	for (TMap<uint64, FTrackedActor>::TIterator It(TrackedActors); It; ++It)
 	{
-		UE_TRACE_OBJECT_UNREGISTER(World, Pair.Key);
+		if (!It.Value().bManuallyRegistered)
+		{
+			UE_TRACE_OBJECT_UNREGISTER(World, It.Key());
+			It.RemoveCurrent();
+		}
 	}
-	TrackedActors.Empty();
 	UpdateCursor = 0;
 
 	// Clear CachedRulesSerial to force ApplyRules to rebuild the set when tracing turns back on
@@ -183,16 +186,42 @@ const ObjectTrackingRules::FResolvedRule* UObjectTrackingActorTracker::MatchRule
 	return Best;
 }
 
-void UObjectTrackingActorTracker::TrackActor(AActor* InActor, const ObjectTrackingRules::FResolvedRule& InRule)
+void UObjectTrackingActorTracker::TrackActor(const AActor* InActor, const float SamplingDistance, const FStringView Category, const TOptional<FStringView> Name /*= TOptional<FStringView>{}*/)
 {
-	const uint64 ObjectId = FObjectTrace::GetObjectId(InActor);
-	FTrackedActor& TrackedActor = TrackedActors.Add(ObjectId);
-	TrackedActor.Actor = InActor;
-	TrackedActor.Category = InRule.Category;
-	TrackedActor.SamplingDistanceSq = InRule.SamplingDistanceSq;
+	TrackActorInternal(InActor, SamplingDistance, Category, Name, true);
 }
 
-void UObjectTrackingActorTracker::ConsiderActor(AActor* InActor)
+TOptional<uint64> UObjectTrackingActorTracker::TrackActorFromRule(const AActor* InActor, const ObjectTrackingRules::FResolvedRule& InRule)
+{
+	return TrackActorInternal(InActor, InRule.SamplingDistance, InRule.Category);
+}
+
+TOptional<uint64> UObjectTrackingActorTracker::TrackActorInternal(const AActor* InActor, const float SamplingDistance, const FStringView Category, const TOptional<FStringView> Name, const bool bIsExternal)
+{
+	if (!InActor)
+	{
+		return {};
+	}
+
+	const uint64 ObjectId = FObjectTrace::GetObjectId(InActor);
+
+	FTrackedActor& TrackedActor = TrackedActors.FindOrAdd(ObjectId);
+	if (TrackedActor.bManuallyRegistered && !bIsExternal)
+	{
+		return {}; // Trying to auto-register an Actor that was already manually registered, skip the automatic registration
+	}
+
+	TrackedActor.Actor = InActor;
+	TrackedActor.Category = Category;
+	TrackedActor.SamplingDistanceSq = SamplingDistance * SamplingDistance;
+	TrackedActor.bManuallyRegistered |= bIsExternal;
+
+	UE_TRACE_OBJECT_REGISTER(GetWorld(), ObjectId, Name.IsSet() ? Name.GetValue() : InActor->GetName(), Category);
+
+	return ObjectId;
+}
+
+void UObjectTrackingActorTracker::ConsiderActor(const AActor* InActor)
 {
 	if (!IsValid(InActor))
 	{
@@ -201,10 +230,7 @@ void UObjectTrackingActorTracker::ConsiderActor(AActor* InActor)
 
 	if (const ObjectTrackingRules::FResolvedRule* Rule = MatchRule(InActor))
 	{
-		if (!TrackedActors.Contains(FObjectTrace::GetObjectId(InActor)))
-		{
-			TrackActor(InActor, *Rule);
-		}
+		TrackActorFromRule(InActor, *Rule);
 	}
 }
 
@@ -317,12 +343,15 @@ void UObjectTrackingActorTracker::ApplyRules()
 	{
 		UnbindActorHandlers(World);
 
-		// No active rules: unregister everything and skip the full-world sweep below.
-		for (const TPair<uint64, FTrackedActor>& Pair : TrackedActors)
+		// No active rules: unregister every auto-added actor and skip the full-world sweep below.
+		for (TMap<uint64, FTrackedActor>::TIterator It(TrackedActors); It; ++It)
 		{
-			UE_TRACE_OBJECT_UNREGISTER(World, Pair.Key);
+			if (!It.Value().bManuallyRegistered)
+			{
+				UE_TRACE_OBJECT_UNREGISTER(World, It.Key());
+				It.RemoveCurrent();
+			}
 		}
-		TrackedActors.Empty();
 		return;
 	}
 
@@ -343,27 +372,20 @@ void UObjectTrackingActorTracker::ApplyRules()
 			continue;
 		}
 
-		const uint64 ObjectId = FObjectTrace::GetObjectId(Actor);
-		if (FTrackedActor* Existing = TrackedActors.Find(ObjectId))
+		if (const TOptional<uint64> ObjectId = TrackActorFromRule(Actor, *MatchedRule))
 		{
-			if (!Existing->Category.Equals(MatchedRule->Category, ESearchCase::CaseSensitive))
-			{
-				// Category changed: force a re-register to update the description
-				Existing->bRegistered = false;
-			}
-			Existing->Category = MatchedRule->Category;
-			Existing->SamplingDistanceSq = MatchedRule->SamplingDistanceSq;
+			MatchedActors.Add(*ObjectId);
 		}
-		else
-		{
-			TrackActor(Actor, *MatchedRule);
-		}
-		MatchedActors.Add(ObjectId);
 	}
 
 	// Unregister actors no longer covered by any rule
 	for (TMap<uint64, FTrackedActor>::TIterator It(TrackedActors); It; ++It)
 	{
+		if (It.Value().bManuallyRegistered)
+		{
+			continue; // Don't auto-remove Actors that were manually registered by an external caller
+		}
+
 		if (!MatchedActors.Contains(It.Key()))
 		{
 			UE_TRACE_OBJECT_UNREGISTER(World, It.Key());
@@ -394,7 +416,7 @@ void UObjectTrackingActorTracker::UpdateActorPositions()
 		const uint64 ObjectId = It.Key();
 		FTrackedActor& TrackedActor = It.Value();
 
-		AActor* Actor = TrackedActor.Actor.Get();
+		const AActor* Actor = TrackedActor.Actor.Get();
 		if (!Actor)
 		{
 			// Actors should normally be removed through OnActorDestroyed or OnPreLevelRemovedFromWorld. Clean up if something slips through.
@@ -410,12 +432,6 @@ void UObjectTrackingActorTracker::UpdateActorPositions()
 		if (OffsetFromStart >= MaxThisFrame)
 		{
 			continue;
-		}
-
-		if (!TrackedActor.bRegistered)
-		{
-			UE_TRACE_OBJECT_REGISTER(World, ObjectId, Actor->GetName(), TrackedActor.Category);
-			TrackedActor.bRegistered = true;
 		}
 
 		const FVector Location = Actor->GetActorLocation();

@@ -26,7 +26,7 @@ void UGameFeatureAction_TrackObjects::OnGameFeatureActivating(FGameFeatureActiva
 		ObjectTrackingRules::FResolvedRule& Rule = Rules.AddDefaulted_GetRef();
 		Rule.ActorClass = Entry.ActorClass;
 		Rule.Category = Entry.Category;
-		Rule.SamplingDistanceSq = Entry.SamplingDistance * Entry.SamplingDistance;
+		Rule.SamplingDistance = Entry.SamplingDistance;
 	}
 
 	if (Rules.Num() > 0)
