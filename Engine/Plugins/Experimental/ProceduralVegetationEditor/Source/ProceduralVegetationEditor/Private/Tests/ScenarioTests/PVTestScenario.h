@@ -1,10 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "CoreMinimal.h"
-
 #include "Engine/DataAsset.h"
-
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "PVTestScenario.generated.h"
@@ -58,11 +56,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Test Scenario")
 	TSoftObjectPtr<UProceduralVegetation> ProceduralVegetationAsset;
-
-	UPROPERTY(EditAnywhere, Category="Test Scenario", meta=(Tooltip=
-		"Turns off the check that this graph produced a LOD with geometry. Set it on a scenario that has no mesh on purpose. Per-pin coverage errors still apply."
-		))
-	bool bAllowNoMeshCoverage = false;
 
 	UPROPERTY(VisibleAnywhere, Category="Test Scenario Result")
 	TMap<FPVPinResultKey, FManagedArrayCollection> ExecutionResults;

@@ -1,23 +1,38 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "GeometryCollection/ManagedArrayCollection.h"
-
-#include "Helpers/PVMeshSkinning.h"
-
-#include "Tests/PVLODTestFixtures.h"
 #include "Tests/PVTestsCommon.h"
-
+#include "Helpers/PVMeshSkinning.h"
+#include "Facades/PVAttributesNames.h"
 #include "Utils/PVAttributes.h"
+
+#include "GeometryCollection/ManagedArrayCollection.h"
 
 namespace PVMeshImportTest
 {
-	// Builds the same bind pose and per-vertex attributes PVMeshImport does, with no UStaticMesh asset.
-	using PVTestFixtures::BuildBoundMeshData;
+	const FName VertexPositionAttributeName(TEXT("Vertex"));
+
+	// Mirrors the bind-pose snapshot and per-vertex bind attributes PVMeshImport produces,
+	// without needing a real UStaticMesh asset.
+	void BuildBoundMeshData(const FManagedArrayCollection& InSkeleton, const TArray<FVector3f>& InVertices, FManagedArrayCollection& OutMeshData)
+	{
+		OutMeshData.AddElements(InVertices.Num(), PV::GroupNames::VerticesGroup);
+		TManagedArray<FVector3f>& VertexArray = OutMeshData.AddAttribute<FVector3f>(VertexPositionAttributeName, PV::GroupNames::VerticesGroup);
+		for (int32 VertexIndex = 0; VertexIndex < InVertices.Num(); ++VertexIndex)
+		{
+			VertexArray[VertexIndex] = InVertices[VertexIndex];
+		}
+
+		TArray<PV::MeshSkinning::FSkeletonFrame> Frames;
+		TMap<int32, int32> BudMap;
+		PV::MeshSkinning::ComputeSkeletonFrames(InSkeleton, Frames, BudMap);
+		PV::MeshSkinning::WriteBindPose(Frames, OutMeshData);
+		PV::MeshSkinning::BindVertices(InSkeleton, Frames, InVertices, OutMeshData);
+	}
 
 	// Places one test vertex a fixed lateral distance from each skeleton point, so radial deformation is observable.
-	static TArray<FVector3f> MakeTestVertices(const FManagedArrayCollection& InSkeleton)
+	TArray<FVector3f> MakeTestVertices(const FManagedArrayCollection& InSkeleton)
 	{
 		const PV::FPointPositionAttributeConstView Positions = PV::FPointPositionAttribute::FindAttribute(InSkeleton);
 		TArray<FVector3f> Vertices;
@@ -32,7 +47,7 @@ namespace PVMeshImportTest
 		return Vertices;
 	}
 
-	static bool AllFinite(const TArray<FVector3f>& InValues)
+	bool AllFinite(const TArray<FVector3f>& InValues)
 	{
 		for (const FVector3f& Value : InValues)
 		{
@@ -50,7 +65,7 @@ namespace PVMeshImportTest
 // Deforming against the identical (unedited) skeleton must reconstruct the original vertices.
 PV_MESHIMPORT_TEST(DeformIdentityRoundTrip)
 {
-	const TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
+	TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
 	const TArray<FVector3f> Vertices = PVMeshImportTest::MakeTestVertices(*Skeleton);
 	UTEST_TRUE("Have test vertices", Vertices.Num() > 0);
 
@@ -75,7 +90,7 @@ PV_MESHIMPORT_TEST(DeformIdentityRoundTrip)
 // Translating every skeleton point should translate the mesh rigidly by the same offset.
 PV_MESHIMPORT_TEST(DeformTranslation)
 {
-	const TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
+	TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
 	const TArray<FVector3f> Vertices = PVMeshImportTest::MakeTestVertices(*Skeleton);
 
 	FManagedArrayCollection MeshData;
@@ -85,7 +100,7 @@ PV_MESHIMPORT_TEST(DeformTranslation)
 	FManagedArrayCollection Translated;
 	Skeleton->CopyTo(&Translated);
 	{
-		const PV::FPointPositionAttributeView Positions = PV::FPointPositionAttribute::GetAttribute(Translated);
+		PV::FPointPositionAttributeView Positions = PV::FPointPositionAttribute::GetAttribute(Translated);
 		for (int32 PointIndex = 0; PointIndex < Positions.Num(); ++PointIndex)
 		{
 			Positions[PointIndex] = Positions[PointIndex] + Offset;
@@ -107,7 +122,7 @@ PV_MESHIMPORT_TEST(DeformTranslation)
 // Doubling PointScale should push vertices radially outward (radial offset scales with PointScale).
 PV_MESHIMPORT_TEST(DeformRadiusScaling)
 {
-	const TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
+	TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
 	const TArray<FVector3f> Vertices = PVMeshImportTest::MakeTestVertices(*Skeleton);
 
 	FManagedArrayCollection MeshData;
@@ -116,7 +131,7 @@ PV_MESHIMPORT_TEST(DeformRadiusScaling)
 	FManagedArrayCollection Scaled;
 	Skeleton->CopyTo(&Scaled);
 	{
-		const PV::FPointScaleAttributeView Scales = PV::FPointScaleAttribute::GetAttribute(Scaled);
+		PV::FPointScaleAttributeView Scales = PV::FPointScaleAttribute::GetAttribute(Scaled);
 		for (int32 PointIndex = 0; PointIndex < Scales.Num(); ++PointIndex)
 		{
 			Scales[PointIndex] = FMath::Max(Scales[PointIndex], 1.0f) * 2.0f;
@@ -150,7 +165,7 @@ PV_MESHIMPORT_TEST(DeformRadiusScaling)
 // vertices fall back to their bind positions (graceful degradation).
 PV_MESHIMPORT_TEST(DeformGracefulRemoval)
 {
-	const TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
+	TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
 	const TArray<FVector3f> Vertices = PVMeshImportTest::MakeTestVertices(*Skeleton);
 
 	FManagedArrayCollection MeshData;
@@ -160,7 +175,7 @@ PV_MESHIMPORT_TEST(DeformGracefulRemoval)
 	FManagedArrayCollection Renumbered;
 	Skeleton->CopyTo(&Renumbered);
 	{
-		const PV::FPointBudNumberAttributeView BudNumbers = PV::FPointBudNumberAttribute::GetAttribute(Renumbered);
+		PV::FPointBudNumberAttributeView BudNumbers = PV::FPointBudNumberAttribute::GetAttribute(Renumbered);
 		for (int32 PointIndex = 0; PointIndex < BudNumbers.Num(); ++PointIndex)
 		{
 			BudNumbers[PointIndex] = BudNumbers[PointIndex] + 1000000;
@@ -183,7 +198,7 @@ PV_MESHIMPORT_TEST(DeformGracefulRemoval)
 // finite frame for every point without reading a fused child's point-0 raw value.
 PV_MESHIMPORT_TEST(FusedFramesValid)
 {
-	const TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
+	TSharedRef<FManagedArrayCollection> Skeleton = PVMockTreeCollection::CreateCollection();
 
 	TArray<PV::MeshSkinning::FSkeletonFrame> Frames;
 	TMap<int32, int32> BudMap;

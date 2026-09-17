@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "IShrinkableFacade.h"
-
 #include "GeometryCollection/ManagedArrayAccessor.h"
 
 namespace PV::Facades
@@ -83,6 +82,10 @@ namespace PV::Facades
 		const TManagedArray<int32>& GetBranchHierarchyNumbers() const;
 
 		void SetBranchHierarchyNumber(int32 Index, int32 InBranchHierarchyNumber);
+
+		int32 GetBranchSimulationGroupIndex(int32 Index) const;
+		
+		void SetBranchSimulationGroupIndex(int32 Index, int32 InLogicalDepth);
 
 		void SetTrunkMaterialPath(const FString& InPath);
 
@@ -183,6 +186,7 @@ namespace PV::Facades
 		TManagedArrayAccessor<TArray<int32>> BranchFoliageIDs;
 		TManagedArrayAccessor<int32> BranchUVMaterial;
 		TManagedArrayAccessor<int32> BranchHierarchyNumber;
+		TManagedArrayAccessor<int32> BranchSimulationGroupIndex;
 		TManagedArrayAccessor<FString> TrunkMaterialPathAttribute;
 		TManagedArrayAccessor<TArray<FVector2f>> TrunkURangeAttribute;
 		TManagedArrayAccessor<int32> BranchParentNumbers;

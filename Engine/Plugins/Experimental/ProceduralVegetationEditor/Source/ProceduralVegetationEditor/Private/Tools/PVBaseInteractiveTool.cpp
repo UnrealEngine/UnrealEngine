@@ -119,11 +119,6 @@ const TSharedPtr<FManagedArrayCollection>& UPVBaseInteractiveTool::GetCollection
 	return InputData != nullptr ? InputData->GetSharedCollection() : NullData;
 }
 
-const UPVData* UPVBaseInteractiveTool::GetInputData() const
-{
-	return InputData;
-}
-
 void UPVBaseInteractiveTool::OnGraphExecuted(
 	IPCGBaseSubsystem* InSubsystem,
 	IPCGGraphExecutionSource* InExecutionSource,

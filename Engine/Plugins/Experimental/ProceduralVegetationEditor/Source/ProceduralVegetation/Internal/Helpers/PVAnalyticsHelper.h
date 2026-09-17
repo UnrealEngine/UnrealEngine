@@ -3,8 +3,6 @@
 
 #include "CoreMinimal.h"
 
-#include "DataTypes/PVLODData.h"
-
 struct FManagedArrayCollection;
 struct FPVExportParams;
 class FProperty;
@@ -19,17 +17,7 @@ namespace PV::Analytics
 	void SendMaterialChangeEvent(FString InMatPath);
 	void SendFoliageMeshChangeEvent(FString InFoliageMeshPath);
 	void SendWindSettingsChangeEvent(FString InPath);
-	/**
-	 * Builds the attribute set shared by the export started and export finished events. Mesh and foliage counters
-	 * are reported for LOD 0, alongside whole-chain totals.
-	 * @param InOriginalSkeleton The exported data's original pre-meshing skeleton. Only read when InLODs is empty.
-	 * @param InExportParam      The export node's settings.
-	 * @param InLODs             The LODs being exported, LOD 0 first.
-	 */
-	TArray<FAnalyticsEventAttribute> PROCEDURALVEGETATION_API GatherExportCommonAttributes(
-		const FManagedArrayCollection& InOriginalSkeleton,
-		const FPVExportParams& InExportParam,
-		TConstArrayView<FPVLODData> InLODs);
+	TArray<FAnalyticsEventAttribute> PROCEDURALVEGETATION_API GatherExportCommonAttributes(const FManagedArrayCollection& InCollection, const FPVExportParams& InExportParam);
 	void PROCEDURALVEGETATION_API SendExportStartEvent(const TArray<FAnalyticsEventAttribute>& InCommonAttributes);
 
 	enum class EExportResult

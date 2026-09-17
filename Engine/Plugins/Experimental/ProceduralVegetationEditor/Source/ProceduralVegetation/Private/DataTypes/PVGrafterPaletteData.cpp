@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataTypes/PVGrafterPaletteData.h"
 
@@ -15,6 +15,10 @@ void UPVGrafterPaletteData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	
 	if (bFullDataCrc)
 	{
+		FString ClassName = StaticClass()->GetPathName();
+
+		Ar << ClassName;
+		
 		int32 Num = GrowthDataElements.Num();
 		Ar << Num;
 		
@@ -35,10 +39,11 @@ void UPVGrafterPaletteData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	}
 }
 
-UPVData* UPVGrafterPaletteData::CloneWithCollection(FPCGContext* Context, FManagedArrayCollection&& InCollection) const
+// UPVData::CopyInternal allocates UPVData and copies only Collection — override to produce the correct type and preserve GrowthDataElements.
+UPCGSpatialData* UPVGrafterPaletteData::CopyInternal(FPCGContext* Context) const
 {
-	UPVData* NewData = Super::CloneWithCollection(Context, MoveTemp(InCollection));
-	CastChecked<UPVGrafterPaletteData>(NewData)->GrowthDataElements = GrowthDataElements;
-
+	UPVGrafterPaletteData* NewData = FPCGContext::NewObject_AnyThread<UPVGrafterPaletteData>(Context);
+	TArray<TObjectPtr<UPVData>> Elements = GrowthDataElements;
+	NewData->Initialize(MoveTemp(Elements));
 	return NewData;
 }

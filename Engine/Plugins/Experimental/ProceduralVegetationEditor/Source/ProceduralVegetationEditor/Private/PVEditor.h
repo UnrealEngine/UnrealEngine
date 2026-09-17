@@ -73,10 +73,6 @@ private:
 
 	const UPVData* GetDataFromPin(const UPCGPin* InPin);
 
-	const UPVData* GetInspectedPVData();
-
-	void RefreshViewportScene();
-
 	void OnGraphExecuted(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InExecutionSource,
 	EPCGGenerationStatus InGenerationStatus);
 
@@ -110,8 +106,6 @@ private:
 
 	void UpdateCollectionSpreadSheet();
 
-	int32 GetSelectedLODIndex(int32 InNumLODs) const;
-
 	void GatherStats(TArray<FText>& OverlayStats);
 	void UpdateStats();
 
@@ -136,10 +130,7 @@ private:
 	TArray<TObjectPtr<UPCGEditorGraphNodeBase>> SelectedNodes;
 
 	TSharedPtr<SCollectionSpreadSheetWidget> CollectionSpreadSheetWidget;
-
 	TSharedPtr<FManagedArrayCollection> CollectionBeingInspected = nullptr;
-
-	TWeakObjectPtr<const UPVData> DataBeingInspected = nullptr;
 
 	FDateTime SessionStartTime;
 };
