@@ -490,6 +490,20 @@ public:
 				// Only quit if Quit is the actual last element in the array.
 				if (AutomationCommand == EAutomationCommand::Quit || AutomationCommand == EAutomationCommand::SoftQuit)
 				{
+					if (AutomationController->ReportsHaveErrors())
+					{
+						UE_LOGF(LogAutomationCommandLine, Display, "%d of %d test case(s) failed with %d error(s)",
+							AutomationController->NumReportsWithErrors(), TestCount, AutomationController->GetErrorTotal());
+					}
+					else if (Errors.Num())
+					{
+						UE_LOGF(LogAutomationCommandLine, Display, "Failed with %d automation infrastructure error(s)", Errors.Num());
+					}
+					else
+					{
+						UE_LOGF(LogAutomationCommandLine, Display, "All %d test case(s) passed", TestCount);
+					}
+
 					if (!GIsCriticalError)
 					{
 						if (AutomationController->ReportsHaveErrors() || Errors.Num())

@@ -1097,6 +1097,9 @@ void FAutomationControllerManager::ProcessResults()
 	bHasWarning = false;
 	bHasLogs = false;
 
+	ReportsWithErrorsCount = 0;
+	ErrorTotal = 0;
+
 	TArray< TSharedPtr< IAutomationReport > > TestReports = GetEnabledReports();
 
 	if ( TestReports.Num() )
@@ -1237,6 +1240,19 @@ void FAutomationControllerManager::CheckChildResult(TSharedPtr<IAutomationReport
 			}
 		}
 	}
+
+	if ( ChildReports.Num() == 0 && InReport->IsEnabled() )
+	{
+		int32 ClustersWithErrors = 0;
+		for ( int32 ClusterIndex = 0; ClusterIndex < GetNumDeviceClusters(); ++ClusterIndex )
+		{
+			const FAutomationTestResults& TestResults = InReport->GetResults(ClusterIndex, CurrentTestPass);
+
+			ClustersWithErrors += (TestResults.GetErrorTotal() > 0);
+			ErrorTotal += TestResults.GetErrorTotal();
+		}
+		ReportsWithErrorsCount += (ClustersWithErrors > 0);
+	}
 }
 
 void FAutomationControllerManager::SetControllerStatus(EAutomationControllerModuleState::Type InAutomationTestState)
@@ -1310,6 +1326,9 @@ void FAutomationControllerManager::UpdateTests()
 					check(Report.IsValid());
 
 					bHasErrors = true;
+
+					++ReportsWithErrorsCount;
+					++ErrorTotal;
 
 					FAutomationTestResults TestResults;
 					TestResults.State = EAutomationState::Fail;

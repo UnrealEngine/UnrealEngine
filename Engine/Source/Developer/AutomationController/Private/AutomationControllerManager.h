@@ -188,6 +188,16 @@ public:
 		return bHasLogs;
 	}
 
+	virtual const int32 NumReportsWithErrors() const override
+	{
+		return ReportsWithErrorsCount;
+	}
+
+	virtual const int32 GetErrorTotal() const override
+	{
+		return ErrorTotal;
+	}
+
 	virtual void ClearAutomationReports() override
 	{
 		ReportManager.Empty();
@@ -386,6 +396,12 @@ private:
 
 	/** Which grouping flags are enabled */
 	uint32 DeviceGroupFlags = 0;
+
+	/** How many test cases reported at least one error */
+	int32 ReportsWithErrorsCount = 0;
+
+	/** How many errors were reported across all tests */
+	int32 ErrorTotal = 0;
 
 	/** Whether to include developer content in the automation tests */
 	bool bDeveloperDirectoryIncluded = false;

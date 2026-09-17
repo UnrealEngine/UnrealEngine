@@ -385,6 +385,20 @@ public:
 	virtual const bool ReportsHaveLogs() const = 0;
 
 	/**
+	 * Get the number of test cases that reported at least one error.
+	 *
+	 * @return the number of reports with errors.
+	 */
+	virtual const int32 NumReportsWithErrors() const = 0;
+
+	/**
+	 * Get the number of errors accumulated across all the test results.
+	 *
+	 * @return the total error count.
+	 */
+	virtual const int32 GetErrorTotal() const = 0;
+
+	/**
 	 * Remove results from the automation controller module.
 	 */
 	virtual void ClearAutomationReports() = 0;
