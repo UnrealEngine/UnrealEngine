@@ -128,6 +128,10 @@ namespace ERigVMCookVersion
 		// before this change mixed the two layouts and asserted on a property index in the cooked editor.
 		CompilerOwnedForeignFunctionStorage,
 
+		// A function's Operands no longer carry the external variables it never reads, so FunctionHash
+		// stops depending on which asset compiled the function; rebuild cooked rigs against the new hashes.
+		FunctionCompilationHashIgnoresUnusedVariables,
+
 		LatestVersion
 	};
 }

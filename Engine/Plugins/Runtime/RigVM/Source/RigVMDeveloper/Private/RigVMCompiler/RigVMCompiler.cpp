@@ -95,6 +95,7 @@ FRigVMCompileSettings::FRigVMCompileSettings()
 	, ASTErrorsAsNotifications(false)
 	, bWarnAboutDeprecatedNodes(false)
 	, bWarnAboutDuplicateEvents(false)
+	, bCompileAllPublicFunctionsToCallables(false)
 {
 }
 
@@ -1229,7 +1230,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 #if WITH_EDITOR
 	// During cooking, compile all public functions
-	if (IsRunningCookCommandlet())
+	if (IsRunningCookCommandlet() || Settings.bCompileAllPublicFunctionsToCallables)
 	{
 		if (!CurrentlyCompilingFunctionNode)
 		{
@@ -1243,7 +1244,29 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 						if (FRigVMGraphFunctionData* FunctionData = LibraryNode->GetFunctionHeader().GetFunctionData())
 						{
 							TArray<FRigVMExternalVariable> FunctionVariables = LibraryNode->GetExternalVariables();
-							CompileFunction(WorkData.Settings, LibraryNode, InController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
+							const bool bFunctionCompiled = CompileFunction(WorkData.Settings, LibraryNode, InController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
+
+							// CompileFunction has early returns that report nothing, and a function
+							// nobody references has no node to report against later, so without this
+							// it would go missing from the nativized output on a successful compile.
+							// Cooking tolerated a failure here before and still does.
+							if (!bFunctionCompiled && Settings.bCompileAllPublicFunctionsToCallables)
+							{
+								static const FString FunctionCompileErrorMessage =
+									TEXT("Public function @@ is owned by this asset but could not be compiled.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, LibraryNode, FunctionCompileErrorMessage);
+								bEncounteredGraphError = true;
+							}
+
+							// Cooking must not keep these: an entry here skips the path below, which is
+							// where shared argument operands are patched and a same-package reference
+							// picks up the caller's external variables.
+							if (Settings.bCompileAllPublicFunctionsToCallables && FunctionData->CompilationData.IsValid())
+							{
+								const FRigVMGraphFunctionHeader& Header = LibraryNode->GetFunctionHeader();
+								CurrentCompiledFunctions.FindOrAdd(Header.GetHash(),
+									{nullptr, &FunctionData->CompilationData, Header});
+							}
 						}
 					}
 				}
@@ -1421,7 +1444,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							if (bSuccessfullCompilation || CompilationData->IsValid())
 							{
 								CompileTarget->PatchSharedArgumentOperandsIfRequired();
-								CurrentCompiledFunctions.Add(FunctionHash, {ReferenceNode, CompilationData});
+								CurrentCompiledFunctions.Add(FunctionHash, {ReferenceNode, CompilationData, ReferenceNode->GetReferencedFunctionHeader()});
 							}
 							else
 							{
@@ -2349,7 +2372,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 		if (CVarRigVMCompileFunctionsToCallables->GetBool())
 		{
-			const FRigVMGraphFunctionHeader& Header = Pair.Value.FunctionReferenceNode->GetReferencedFunctionHeader();
+			const FRigVMGraphFunctionHeader& Header = Pair.Value.Header;
 
 			// convert this function to a callable
 			FRigVMCallableInfo Callable;
@@ -2411,11 +2434,8 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			// compile the callable of the top level function
 			if (bAllArgumentsValid)
 			{
-				if (!Pair.Value.FunctionReferenceNode)
-				{
-					return false;
-				}
-
+				// A null reference node is expected for a public function the asset owns: nothing
+				// references it, so there is no remapping to do and its own variables are correct.
 				if (!CompileCallable(WorkData, OutVM, OutVMContext, &Callable, Header, Pair.Value.CompilationData, Pair.Value.FunctionReferenceNode))
 				{
 					return false;
@@ -2881,6 +2901,27 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 						OutFunctionCompilationData->ExternalRegisterIndexToVariable.Add(Pair.Value.GetRegisterIndex(), *VariableName);
 					}
 				}
+			}
+		}
+
+		// Operands carries a Variable:: entry per external variable the compiling context supplied.
+		// Narrow to the registers the bytecode actually reads, the same set
+		// ExternalRegisterIndexToVariable above is already narrowed to.
+		{
+			static const FString VariablePrefix = TEXT("Variable::");
+			TArray<FString> UnusedVariableKeys;
+			for (const TPair<FString, FRigVMOperand>& Pair : OutFunctionCompilationData->Operands)
+			{
+				if (Pair.Value.GetMemoryType() == ERigVMMemoryType::External &&
+					Pair.Key.StartsWith(VariablePrefix) &&
+					!UsedExternalVariableRegisters.Contains(Pair.Value.GetRegisterIndex()))
+				{
+					UnusedVariableKeys.Add(Pair.Key);
+				}
+			}
+			for (const FString& Key : UnusedVariableKeys)
+			{
+				OutFunctionCompilationData->Operands.Remove(Key);
 			}
 		}
 

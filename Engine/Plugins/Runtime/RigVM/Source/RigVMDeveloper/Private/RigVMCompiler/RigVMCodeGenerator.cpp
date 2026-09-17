@@ -3,14 +3,143 @@
 #include "RigVMCompiler/RigVMCodeGenerator.h"
 #include "AssetRegistry/AssetData.h"
 #include "RigVMCompiler/RigVMCodeEnvironment.h"
+#include "HAL/FileManager.h"
 #include "HAL/FileManagerGeneric.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopedSlowTask.h"
 #include "RigVMDeveloperModule.h"
+#include "RigVMRuntimeAsset.h"
+#include "RigVMModel/RigVMClient.h"
+#include "RigVMModel/RigVMGraph.h"
+#include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Modules/ModuleManager.h"
+
+namespace UE::RigVM::CodeGeneration::Private
+{
+	// True for '<Function>_<HeaderHash>_<ContentHash>', the name a nativized function is generated
+	// under. Lets a node left pointing at a nativized struct be told apart from one that is
+	// unresolved for any other reason.
+	static bool LooksLikeNativizedName(const FString& InName)
+	{
+		TArray<FString> Parts;
+		InName.ParseIntoArray(Parts, TEXT("_"));
+		if (Parts.Num() < 3)
+		{
+			return false;
+		}
+
+		auto IsLowercaseHex8 = [](const FString& InPart)
+		{
+			if (InPart.Len() != 8)
+			{
+				return false;
+			}
+			for (const TCHAR Character : InPart)
+			{
+				const bool bIsHexDigit =
+					(Character >= TEXT('0') && Character <= TEXT('9')) ||
+					(Character >= TEXT('a') && Character <= TEXT('f'));
+				if (!bIsHexDigit)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		return IsLowercaseHex8(Parts.Last()) && IsLowercaseHex8(Parts[Parts.Num() - 2]);
+	}
+
+	// Says why nativization cannot proceed in terms of the asset, not of the compiler.
+	//
+	// The compiler's own account of an unresolvable pin type is a guess about a missing plugin, and
+	// the message that actually names the missing struct comes from package deserialization - so it
+	// is a Warning, in an unrelated log category, and absent from every run after the one that
+	// loaded the asset. Both facts below survive a failed compile, because both come from the model
+	// rather than from bytecode.
+	static void ReportNativizationBlockers(IRigVMEditorAssetInterface* InEditorAsset, const FString& InAssetPathName)
+	{
+		const FRigVMClient* Client = InEditorAsset->GetRigVMClient();
+		if (Client == nullptr)
+		{
+			return;
+		}
+
+		const FString AssetPackagePath = FSoftObjectPath(InAssetPathName).GetLongPackageName();
+
+		TArray<FString> UnresolvedNativizedNodes;
+		TArray<FString> UnresolvedOtherNodes;
+		TSet<FString> ForeignFunctionHosts;
+
+		for (const URigVMGraph* Graph : Client->GetAllModels(true, true))
+		{
+			if (Graph == nullptr)
+			{
+				continue;
+			}
+
+			for (const URigVMNode* Node : Graph->GetNodes())
+			{
+				if (const URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
+				{
+					const FString HostPath =
+						ReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetHostPath().ToString();
+					const FString HostPackagePath = FSoftObjectPath(HostPath).GetLongPackageName();
+					if (!HostPackagePath.IsEmpty() && HostPackagePath != AssetPackagePath)
+					{
+						ForeignFunctionHosts.Add(HostPackagePath);
+					}
+					continue;
+				}
+
+				// Unit nodes only. Dispatch, entry, return and library nodes all have no script
+				// struct by design, so a null one there means nothing.
+				const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node);
+				if (UnitNode && UnitNode->GetScriptStruct() == nullptr)
+				{
+					if (LooksLikeNativizedName(Node->GetName()))
+					{
+						UnresolvedNativizedNodes.Add(Node->GetNodePath());
+					}
+					else
+					{
+						UnresolvedOtherNodes.Add(Node->GetNodePath());
+					}
+				}
+			}
+		}
+
+		for (const FString& NodePath : UnresolvedNativizedNodes)
+		{
+			UE_LOGF(LogRigVMDeveloper, Error,
+				"  Node '%ls' is a nativized function struct that is not compiled into this build. "
+				"Nativize the asset that owns it and rebuild the target module, or replace the node "
+				"with the original function.",
+				*NodePath);
+		}
+
+		for (const FString& NodePath : UnresolvedOtherNodes)
+		{
+			UE_LOGF(LogRigVMDeveloper, Error, "  Node '%ls' could not resolve its function.", *NodePath);
+		}
+
+		if (!ForeignFunctionHosts.IsEmpty())
+		{
+			TArray<FString> SortedHosts = ForeignFunctionHosts.Array();
+			SortedHosts.Sort();
+			UE_LOGF(LogRigVMDeveloper, Error,
+				"  '%ls' uses functions owned by: %ls. Those assets have to be nativized and compiled "
+				"in before this one can be.",
+				*InAssetPathName, *FString::Join(SortedHosts, TEXT(", ")));
+		}
+	}
+}
 
 FAutoConsoleCommand FCmdRigVMGenerateCode
 (
@@ -134,17 +263,57 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 		// Temporarily disable nativization and force a recompile to ensure
 		// canonical bytecode (no nativized substitutions) for code generation.
 		const int32 PreviousNativizationLevel = CVarRigVMEnableNativizedVMs->GetInt();
-		if (PreviousNativizationLevel > 0)
+		CVarRigVMEnableNativizedVMs->Set(0);
+
+		FRigVMCompileSettings& CompileSettings = EditorAsset->GetVMCompileSettings();
+
+		// The recompile also turns every public function the asset owns into a callable, so the
+		// asset emits code for all of them rather than only the ones it happens to call.
+		const bool bPreviousCompileAllPublicFunctions = CompileSettings.bCompileAllPublicFunctionsToCallables;
+		CompileSettings.bCompileAllPublicFunctionsToCallables = true;
+
+		// GetAssetStatus() cannot be trusted here: with the asset unopened nothing binds
+		// ASTSettings.ReportDelegate, so a failed compile never sets bErrorsDuringCompilation and
+		// RecompileVM marks the asset up to date. Bind our own, chaining to whatever was there.
+		const FRigVMReportDelegate PreviousReportDelegate = CompileSettings.ASTSettings.ReportDelegate;
+		bool bCompileReportedErrors = false;
+		CompileSettings.ASTSettings.ReportDelegate = FRigVMReportDelegate::CreateLambda(
+			[&bCompileReportedErrors, PreviousReportDelegate]
+			(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+			{
+				if (InSeverity == EMessageSeverity::Error)
+				{
+					bCompileReportedErrors = true;
+				}
+				(void)PreviousReportDelegate.ExecuteIfBound(InSeverity, InSubject, InMessage);
+			});
+
+		ON_SCOPE_EXIT
 		{
-			CVarRigVMEnableNativizedVMs->Set(0);
+			CompileSettings.ASTSettings.ReportDelegate = PreviousReportDelegate;
+			CompileSettings.bCompileAllPublicFunctionsToCallables = bPreviousCompileAllPublicFunctions;
+			CVarRigVMEnableNativizedVMs->Set(PreviousNativizationLevel);
 			EditorAsset->RecompileVM();
+		};
+
+		EditorAsset->RecompileVM();
+
+		// A failed compile still leaves a VM behind - an empty one, hash 0, with no entries and no
+		// callables. Every check downstream is about generation, so without this the command renders
+		// that empty VM into a complete-looking set of files: a nativized VM that claims hash 0,
+		// dispatches no entry, and types its work memory as FPropertyBagMissingStruct.
+		if (bCompileReportedErrors || EditorAsset->GetAssetStatus() == ERigVMAssetStatus::RVMA_Error)
+		{
+			UE_LOGF(LogRigVMDeveloper, Error,
+				"Cannot nativize '%ls' - it does not compile. Nothing was written.", *AssetPathName);
+			UE::RigVM::CodeGeneration::Private::ReportNativizationBlockers(EditorAsset, AssetPathName);
+			return;
 		}
 
 		const TSharedPtr<FRigVMCodeConverter> Converter = MakeShared<FRigVMCodeConverter>(EditorAsset, Settings);
 
 		if (SlowTask.ShouldCancel())
 		{
-			CVarRigVMEnableNativizedVMs->Set(PreviousNativizationLevel);
 			return;
 		}
 		SlowTask.EnterProgressFrame(1.f, NSLOCTEXT("RigVMCodeGenerator", "GeneratingCode", "Generating Code..."));
@@ -157,7 +326,8 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 			UE_LOGF(LogRigVMDeveloper, Display, "Json data -> '%ls'", *Settings.JsonFilePath)
 		}
 			
-		TArray<TSharedPtr<FRigVMCodeOutput>> Outputs = FRigVMCodeGenerator(Language).GenerateAll(Converter);
+		FRigVMCodeGenerator Generator(Language);
+		TArray<TSharedPtr<FRigVMCodeOutput>> Outputs = Generator.GenerateAll(Converter);
 		for (const TSharedPtr<FRigVMCodeOutput>& Output : Outputs)
 		{
 			if (!Output.IsValid())
@@ -173,17 +343,14 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 			{
 				UE_LOGF(LogRigVMDeveloper, Display, "Template '%ls' -> '%ls'", *Output->Name, *Output->FilePath)
 			}
+			else if (Generator.DidGenerationFail())
+			{
+				UE_LOGF(LogRigVMDeveloper, Warning, "Template '%ls' rendered but was not written.", *Output->Name)
+			}
 			else
 			{
 				UE_LOGF(LogRigVMDeveloper, Display, "Template '%ls' -> '%ls'\n\n%ls", *Output->Name, *Output->FilePath, *Output->Content.GetValue())
 			}
-		}
-
-		// Restore nativization level and recompile if we changed it.
-		if (PreviousNativizationLevel > 0)
-		{
-			CVarRigVMEnableNativizedVMs->Set(PreviousNativizationLevel);
-			EditorAsset->RecompileVM();
 		}
 	})
 );
@@ -271,11 +438,6 @@ FRigVMCodeGenerator::FRigVMCodeGenerator(ERigVMCodeLanguage::Type InLanguage)
 	}
 }
 
-int32 FRigVMCodeGenerator::NumTemplates() const
-{
-	return CodeTemplates.Num();
-}
-
 const TSharedPtr<FRigVMCodeTemplate>& FRigVMCodeGenerator::GetTemplate(const FString& InName) const
 {
 	for (const TSharedPtr<FRigVMCodeTemplate>& CodeTemplate : CodeTemplates)
@@ -314,6 +476,8 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateAll(const TSha
 {
 	TArray<TSharedPtr<FRigVMCodeOutput>> Outputs;
 
+	bGenerationFailed = false;
+
 	// Generate shared callable functions first (inner callables before outer)
 	// so they are available when outer callables or per-asset files reference them.
 	TArray<TSharedPtr<FRigVMCodeOutput>> SharedOutputs = GenerateSharedFunctions(InConverter);
@@ -332,9 +496,71 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateAll(const TSha
 		const FString Message = FString::Printf(TEXT("Generating code for template '%s'..."), *CodeTemplate->Name);
 		UE_LOGF(LogRigVMDeveloper, Display, "%ls", *Message);
 		SlowTask.EnterProgressFrame(0.f, FText::FromString(Message));
-		Outputs.Add(Generate(InConverter, CodeTemplate));
+
+		const TSharedPtr<FRigVMCodeOutput> Output = Generate(InConverter, CodeTemplate);
+		if (!Output.IsValid() || !Output->Content.IsSet())
+		{
+			bGenerationFailed = true;
+		}
+		Outputs.Add(Output);
 		SlowTask.EnterProgressFrame(1.f);
 	}
+
+	// Everything above rendered into memory. Write only now, and only if the whole set is good.
+	// A partial set is worse than none: the asset's VM header includes a nativized header per
+	// callable, so one missing function makes the generated code fail to compile - and the files
+	// that did land look to the next run like a function already nativized.
+	if (InConverter.IsValid() && InConverter->Settings.bWriteFiles)
+	{
+		if (bGenerationFailed)
+		{
+			UE_LOGF(LogRigVMDeveloper, Error,
+				"Generation failed - nothing was written to '%ls'. Any files already there are from "
+				"an earlier run and were left untouched.",
+				*InConverter->Settings.OutputFolder);
+		}
+		else
+		{
+			// Track what this run brings into existence so a write that fails part-way can take it
+			// back. Files that were already there are left alone: the same UniqueShortName means the
+			// same content, so overwriting one changed nothing worth restoring.
+			TArray<TSharedPtr<FRigVMCodeOutput>> CreatedOutputs;
+			for (const TSharedPtr<FRigVMCodeOutput>& Output : Outputs)
+			{
+				if (!Output.IsValid() || !Output->Content.IsSet())
+				{
+					continue;
+				}
+
+				const bool bExistedBeforeThisRun = FPaths::FileExists(Output->FilePath);
+				Output->bSaved = Output->Save();
+				if (!Output->bSaved.GetValue())
+				{
+					bGenerationFailed = true;
+					UE_LOGF(LogRigVMDeveloper, Error, "Cannot write file '%ls'", *Output->FilePath);
+					break;
+				}
+
+				if (!bExistedBeforeThisRun)
+				{
+					CreatedOutputs.Add(Output);
+				}
+			}
+
+			if (bGenerationFailed)
+			{
+				for (const TSharedPtr<FRigVMCodeOutput>& CreatedOutput : CreatedOutputs)
+				{
+					IFileManager::Get().Delete(*CreatedOutput->FilePath, false, true);
+					CreatedOutput->bSaved = false;
+				}
+				UE_LOGF(LogRigVMDeveloper, Error,
+					"Writing failed part-way - removed the %d file(s) this run created in '%ls'.",
+					CreatedOutputs.Num(), *InConverter->Settings.OutputFolder);
+			}
+		}
+	}
+
 	return Outputs;
 }
 
@@ -422,23 +648,91 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 
 	FScopedSlowTask SlowTask(static_cast<float>(ExtractedCallables.Num()), FText());
 
+	// A function is nativized by the asset that owns it, never by an asset that merely calls it.
+	// Otherwise the same function is emitted once per consumer, each rendered from a different
+	// asset's document, and "nativized once" stops being true.
+	const FString AssetPackagePath = FString(UTF8_TO_TCHAR(
+		InConverter->GetJson().value("PackagePath", std::string()).c_str()));
+
 	for (const FCallableSortEntry& Entry : ExtractedCallables)
 	{
 		const inja::json& Callable = CallablesArray[Entry.Index];
 		const uint32 FunctionHash = Callable.value("FunctionHash", 0u);
+		const uint32 HeaderHash = Callable.value("HeaderHash", 0u);
 		const std::string ShortNameStd = Callable.value("UniqueShortName", std::string());
 		const FString UniqueShortName = FString(UTF8_TO_TCHAR(ShortNameStd.c_str()));
+
+		// Identity is the pair, not the content hash alone: two assets can define byte-identical
+		// functions under different names, and those stay separate files.
+		const uint32 CallableIdentity = HashCombine(HeaderHash, FunctionHash);
+
+		// The callable's name is '<host object path>:<function name>', so the owning package is
+		// everything before the object name.
+		const FString CallableName = FString(UTF8_TO_TCHAR(Callable.value("Name", std::string()).c_str()));
+		FString OwningPackagePath = CallableName;
+		OwningPackagePath.Split(TEXT("."), &OwningPackagePath, nullptr);
+
+		if (!AssetPackagePath.IsEmpty() && !OwningPackagePath.IsEmpty() && OwningPackagePath != AssetPackagePath)
+		{
+			// UniqueShortName carries both hashes, so a file under that name necessarily holds the
+			// content this asset's bytecode expects - the name is the whole content check. What the
+			// name cannot express is a file emitted by an older generator or schema, so confirm the
+			// two version constants the template writes for exactly this purpose.
+			// Both halves have to be there - the generated VM needs the body's translation unit, so
+			// a lone header is not a nativized function.
+			const FString ExpectedHeader = FPaths::Combine(ConvSettings.OutputFolder,
+				UniqueShortName + TEXT("_NativizedFn.h"));
+			const FString ExpectedBody = FPaths::Combine(ConvSettings.OutputFolder,
+				UniqueShortName + TEXT("_NativizedFn.cpp"));
+			FString ExistingContent;
+			if (!FFileHelper::LoadFileToString(ExistingContent, *ExpectedHeader) ||
+				!FPaths::FileExists(ExpectedBody))
+			{
+				bGenerationFailed = true;
+				UE_LOGF(LogRigVMDeveloper, Error,
+					"Function '%ls' is owned by '%ls' and has not been nativized. Nativize that asset "
+					"first - this asset only emits code for the functions it owns.",
+					*UniqueShortName, *OwningPackagePath);
+			}
+			else
+			{
+				const int32 ObjectVersion = Callable.value("RigVMObjectVersion", 0);
+				const FString ExpectedCodeGen = FString::Printf(
+					TEXT("CodeGenVersion = %u;"), static_cast<uint32>(CurrentCodeGenVersion));
+				const FString ExpectedObjectVersion = FString::Printf(
+					TEXT("RigVMObjectVersion = %d;"), ObjectVersion);
+
+				if (ExistingContent.Contains(ExpectedCodeGen) && ExistingContent.Contains(ExpectedObjectVersion))
+				{
+					UE_LOGF(LogRigVMDeveloper, Display,
+						UTF8TEXT("  Skipping '%ls' - owned by '%ls', already nativized."),
+						*UniqueShortName, *OwningPackagePath);
+				}
+				else
+				{
+					bGenerationFailed = true;
+					UE_LOGF(LogRigVMDeveloper, Error,
+						"Function '%ls' is owned by '%ls' and was nativized by an older generator or "
+						"schema (expected CodeGenVersion %u, RigVMObjectVersion %d). Re-nativize that "
+						"asset first.",
+						*UniqueShortName, *OwningPackagePath,
+						static_cast<uint32>(CurrentCodeGenVersion), ObjectVersion);
+				}
+			}
+			SlowTask.EnterProgressFrame(1.f);
+			continue;
+		}
 
 		const FString Message = FString::Printf(
 			TEXT("Generating shared function '%s' (hash 0x%08X)..."), *UniqueShortName, FunctionHash);
 		UE_LOGF(LogRigVMDeveloper, Display, "%ls", *Message);
 		SlowTask.EnterProgressFrame(0.f, FText::FromString(Message));
 
-		// Skip if this hash was already generated earlier in this session (lazy generation).
-		if (GeneratedCallableMap.Contains(FunctionHash))
+		// Skip if this function was already generated earlier in this session (lazy generation).
+		if (GeneratedCallableMap.Contains(CallableIdentity))
 		{
 			UE_LOGF(LogRigVMDeveloper, Display,
-				UTF8TEXT("  Skipping — already generated as '%ls'."), *GeneratedCallableMap[FunctionHash]);
+				UTF8TEXT("  Skipping — already generated as '%ls'."), *GeneratedCallableMap[CallableIdentity]);
 			SlowTask.EnterProgressFrame(1.f);
 			continue;
 		}
@@ -624,16 +918,6 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 			}
 #endif
 
-			// Write to disk if configured.
-			if (Output->Content.IsSet() && ConvSettings.bWriteFiles)
-			{
-				Output->bSaved = Output->Save();
-				if (!Output->bSaved)
-				{
-					UE_LOGF(LogRigVMDeveloper, Error, "Cannot write file '%ls'", *Output->FilePath);
-				}
-			}
-
 			return Output;
 		};
 
@@ -646,7 +930,11 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 		// Only add to the map if both outputs rendered valid content.
 		if (HeaderOutput->Content.IsSet() && BodyOutput->Content.IsSet())
 		{
-			GeneratedCallableMap.Add(FunctionHash, UniqueShortName);
+			GeneratedCallableMap.Add(CallableIdentity, UniqueShortName);
+		}
+		else
+		{
+			bGenerationFailed = true;
 		}
 
 		SlowTask.EnterProgressFrame(1.f);

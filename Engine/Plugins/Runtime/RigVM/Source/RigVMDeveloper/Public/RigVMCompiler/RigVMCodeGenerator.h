@@ -91,9 +91,6 @@ public:
 	 */
 	UE_API FRigVMCodeGenerator(ERigVMCodeLanguage::Type InLanguage);
 
-	/** Returns the number of discovered templates. */
-	UE_API int32 NumTemplates() const;
-
 	/**
 	 * Retrieves a template by name.
 	 *
@@ -127,48 +124,41 @@ public:
 	 * followed by per-asset template files. This satisfies topological ordering so that
 	 * inner callables are available before outer callables that reference them.
 	 *
+	 * Generation is all-or-nothing. Rendering never touches disk; the whole set is written at the
+	 * end, and only if every template rendered and every function the asset calls resolved. A write
+	 * that fails part-way removes the files it created, so a broken run cannot leave behind output
+	 * that the next run mistakes for a function already nativized. Query DidGenerationFail() to
+	 * distinguish "rendered but deliberately not written" from a write=0 preview.
+	 *
 	 * @param InConverter The converter containing parsed bytecode as JSON.
 	 * @return Array of rendered outputs: shared function files first, then per-asset files.
 	 */
 	UE_API TArray<TSharedPtr<FRigVMCodeOutput>> GenerateAll(const TSharedPtr<FRigVMCodeConverter>& InConverter);
 
+	/** True if the last GenerateAll hit an error and left no file behind that it created. */
+	bool DidGenerationFail() const { return bGenerationFailed; }
+
 	/**
 	 * Generates shared (extracted) callable function files (.h/.cpp pairs).
 	 *
 	 * For each callable in the converter's JSON where IsExtracted is true, this method:
-	 * 1. Checks GeneratedCallableMap — skips if the FunctionHash was already generated (lazy).
+	 * 1. Checks GeneratedCallableMap — skips if this function was already generated (lazy).
 	 * 2. Builds a per-callable JSON context with Callables narrowed to a single entry.
 	 * 3. Renders SharedFnHeader.template and SharedFnBody.template into a .h/.cpp pair.
-	 * 4. Records FunctionHash → UniqueShortName in GeneratedCallableMap.
+	 * 4. Records the callable identity → UniqueShortName in GeneratedCallableMap.
+	 *
+	 * Only functions this asset owns are emitted. A function owned elsewhere must already be on
+	 * disk under its UniqueShortName, which carries both the header and content hash, so a name
+	 * this asset can compute from its own bytecode never resolves to content it did not expect.
 	 *
 	 * Callables are sorted topologically (inner-first): by FirstInstruction descending,
 	 * then by instruction range size ascending. This ensures nested callables are
 	 * generated before the callables that contain them.
 	 *
-	 * FunctionModuleOverrides affect per-callable TargetModule metadata (used by
-	 * templates for UE_API macros) but do not change the filesystem output path.
-	 *
 	 * @param InConverter The converter containing parsed bytecode as JSON.
 	 * @return Array of rendered outputs (two per unique extracted callable: header + body).
 	 */
 	UE_API TArray<TSharedPtr<FRigVMCodeOutput>> GenerateSharedFunctions(const TSharedPtr<FRigVMCodeConverter>& InConverter);
-
-	/**
-	 * Returns the map of already-generated callables for this session.
-	 * Maps FunctionHash → UniqueShortName. Callers use this to skip
-	 * re-generating files whose validity key has not changed.
-	 *
-	 * @return Const reference to the generated callable map.
-	 */
-	const TMap<uint32, FString>& GetGeneratedCallableMap() const { return GeneratedCallableMap; }
-
-	/**
-	 * Returns the mutable map of already-generated callables for this session.
-	 * The generation pass inserts new entries as files are emitted.
-	 *
-	 * @return Mutable reference to the generated callable map.
-	 */
-	TMap<uint32, FString>& GetGeneratedCallableMap() { return GeneratedCallableMap; }
 
 private:
 
@@ -179,11 +169,14 @@ private:
 	TArray<TSharedPtr<FRigVMCodeTemplate>> CodeTemplates;
 
 	/**
-	 * Maps FunctionHash → UniqueShortName for callables already generated in this session.
-	 * Used by the generation pass to lazily skip re-generating files whose validity key
-	 * (FunctionHash, RigVMObjectVersion, CodeGenVersion) has not changed.
+	 * Maps HashCombine(HeaderHash, FunctionHash) → UniqueShortName for callables already generated
+	 * in this session. Keyed on the pair rather than the content hash alone so two assets defining
+	 * byte-identical functions under different names still get a file each.
 	 */
 	TMap<uint32, FString> GeneratedCallableMap;
+
+	/** Set by GenerateAll when any template failed to render or any called function was missing. */
+	bool bGenerationFailed = false;
 };
 
 #undef UE_API
