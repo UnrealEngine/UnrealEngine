@@ -2,20 +2,26 @@
 
 #include "UninitializedWorldProbeCommandlet.h"
 
+#include "AssetCompilingManager.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Engine/WorldInitializationValues.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Logging/LogMacros.h"
+#include "Materials/MaterialInterface.h"
 #include "Math/Transform.h"
 #include "Math/Vector.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWorldProbe, Display, All);
@@ -114,6 +120,174 @@ namespace
 			ProbeLog(FString::Printf(TEXT("%s.root=null"), Label));
 		}
 	}
+
+	// Low-cost checks that need no initialized world, each reporting the state a call produced rather
+	// than its return value. FinishSpawning and DestroyActor go last because both may fault, and a fault
+	// would otherwise take the preceding results with it.
+	void RunCheapSweep(UWorld* World)
+	{
+		ULevel* Level = World->PersistentLevel;
+
+		// Class default objects: read a component default before any instance exists.
+		{
+			const AStaticMeshActor* CDO = GetDefault<AStaticMeshActor>();
+			ProbeLog(FString::Printf(TEXT("sweep.cdo=%s"), *DescribeObject(CDO)));
+			const UStaticMeshComponent* CDOMesh = CDO != nullptr ? CDO->GetStaticMeshComponent() : nullptr;
+			ProbeLog(FString::Printf(TEXT("sweep.cdo_component_default=%s"), *DescribeObject(CDOMesh)));
+			if (CDOMesh != nullptr)
+			{
+				ProbeLog(FString::Printf(TEXT("sweep.cdo_component_mobility=%d bVisible=%s"),
+					static_cast<int32>(CDOMesh->Mobility), BoolText(CDOMesh->GetVisibleFlag())));
+			}
+		}
+
+		// Modify plus package dirty flag.
+		{
+			AActor* Light = FindObject<AActor>(Level, TEXT("DirectionalLight_0"));
+			if (Light != nullptr)
+			{
+				UPackage* Package = Light->GetPackage();
+				Package->SetDirtyFlag(false);
+				ProbeLog(FString::Printf(TEXT("sweep.dirty_before=%s"), BoolText(Package->IsDirty())));
+				const bool bModified = Light->Modify();
+				ProbeLog(FString::Printf(TEXT("sweep.Modify_returned=%s"), BoolText(bModified)));
+				ProbeLog(FString::Printf(TEXT("sweep.dirty_after=%s"), BoolText(Package->IsDirty())));
+				// Leave the in-memory package clean; nothing here is ever saved.
+				Package->SetDirtyFlag(false);
+			}
+			else
+			{
+				ProbeLog(TEXT("sweep.Modify=<DirectionalLight_0 not found in this map>"));
+			}
+		}
+
+		// Soft object path resolution.
+		{
+			const FSoftObjectPath SoftPath(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+			UObject* Resolved = SoftPath.TryLoad();
+			ProbeLog(FString::Printf(TEXT("sweep.softpath_resolved=%s"), *DescribeObject(Resolved)));
+		}
+
+		// Asset compilation barrier. The Cube arrives already built, so a DUPLICATE is the only way to
+		// create work that must actually be done.
+		{
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			ProbeLog(FString::Printf(TEXT("sweep.cube_is_compiling=%s"),
+				Cube != nullptr ? BoolText(Cube->IsCompiling()) : TEXT("<no cube>")));
+
+			if (Cube != nullptr)
+			{
+				UStaticMesh* Duplicate = DuplicateObject<UStaticMesh>(Cube, GetTransientPackage(), TEXT("ProbeCubeDuplicate"));
+				ProbeLog(FString::Printf(TEXT("sweep.duplicate=%s"), *DescribeObject(Duplicate)));
+				if (Duplicate != nullptr)
+				{
+					ProbeLog(FString::Printf(TEXT("sweep.duplicate_is_compiling_immediately=%s"),
+						BoolText(Duplicate->IsCompiling())));
+					FAssetCompilingManager::Get().FinishAllCompilation();
+					ProbeLog(TEXT("sweep.FinishAllCompilation returned"));
+					ProbeLog(FString::Printf(TEXT("sweep.duplicate_is_compiling_after_finish=%s"),
+						BoolText(Duplicate->IsCompiling())));
+					ProbeLog(FString::Printf(TEXT("sweep.duplicate_triangles=%d"),
+						Duplicate->GetNumTriangles(0)));
+				}
+			}
+		}
+
+		// Static mesh binding, material assignment, and component attachment on a fresh actor.
+		{
+			AStaticMeshActor* MeshActor = NewObject<AStaticMeshActor>(Level, AStaticMeshActor::StaticClass(),
+				TEXT("ProbeSweepMeshActor"), RF_Transactional);
+			UStaticMeshComponent* MeshComponent = MeshActor != nullptr ? MeshActor->GetStaticMeshComponent() : nullptr;
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+
+			if (MeshComponent != nullptr && Cube != nullptr)
+			{
+				// A NewObject StaticMeshActor's component is Static by default, which refuses SetStaticMesh
+				// once registered; set it here while still unregistered.
+				const bool bSetMesh = MeshComponent->SetStaticMesh(Cube);
+				ProbeLog(FString::Printf(TEXT("sweep.SetStaticMesh_returned=%s"), BoolText(bSetMesh)));
+				ProbeLog(FString::Printf(TEXT("sweep.mesh_after_set=%s"), *DescribeObject(MeshComponent->GetStaticMesh())));
+
+				UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr,
+					TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+				ProbeLog(FString::Printf(TEXT("sweep.material_loaded=%s"), *DescribeObject(Material)));
+				if (Material != nullptr)
+				{
+					MeshComponent->SetMaterial(0, Material);
+					ProbeLog(FString::Printf(TEXT("sweep.material_after_set=%s"),
+						*DescribeObject(MeshComponent->GetMaterial(0))));
+				}
+
+				// Component attachment between two components.
+				USceneComponent* Extra = NewObject<USceneComponent>(MeshActor, USceneComponent::StaticClass(),
+					TEXT("ProbeAttachChild"));
+				if (Extra != nullptr)
+				{
+					Extra->SetupAttachment(MeshComponent);
+					ProbeLog(FString::Printf(TEXT("sweep.attach_parent=%s"), *DescribeObject(Extra->GetAttachParent())));
+				}
+			}
+
+			// The proper admission API, rather than appending to the array directly.
+			if (MeshActor != nullptr && Level != nullptr)
+			{
+				const int32 CountBefore = Level->Actors.Num();
+				const bool bAdded = Level->TryAddActorToList(MeshActor, /*bAddUnique*/ true);
+				ProbeLog(FString::Printf(TEXT("sweep.TryAddActorToList=%s count %d -> %d"),
+					BoolText(bAdded), CountBefore, Level->Actors.Num()));
+				const bool bAddedTwice = Level->TryAddActorToList(MeshActor, /*bAddUnique*/ true);
+				ProbeLog(FString::Printf(TEXT("sweep.TryAddActorToList_again=%s count=%d"),
+					BoolText(bAddedTwice), Level->Actors.Num()));
+			}
+
+			// Image encoding is the only CPU-only cell in the render group. Loading by name avoids adding
+			// an ImageWrapper build dependency; it proves the module comes up, not that an encode succeeds.
+			{
+				IModuleInterface* ImageWrapper = FModuleManager::Get().LoadModule(TEXT("ImageWrapper"));
+				ProbeLog(FString::Printf(TEXT("sweep.ImageWrapper_module_loaded=%s"),
+					BoolText(ImageWrapper != nullptr)));
+			}
+
+			// FinishSpawning by hand, then destroy. Both may fault, so they go last.
+			if (MeshActor != nullptr)
+			{
+				ProbeLog(TEXT("about to call FinishSpawning by hand - may fault"));
+				MeshActor->FinishSpawning(FTransform::Identity);
+				ProbeLog(TEXT("RESULT|FinishSpawning returned without faulting"));
+				LogActorIdentity(MeshActor, Level, TEXT("sweep.after_finish_spawning"));
+
+				const int32 GCListBefore = Level->ActorsForGC.Num();
+				const int32 SlotIndex = Level->Actors.Find(MeshActor);
+
+				ProbeLog(TEXT("about to call DestroyActor on the NewObject actor - may fault"));
+				const bool bDestroyed = World->DestroyActor(MeshActor);
+				ProbeLog(FString::Printf(TEXT("RESULT|DestroyActor returned %s"), BoolText(bDestroyed)));
+
+				// Num() cannot show a removal: UWorld::RemoveActor nulls the slot to preserve indices
+				// rather than compacting the array. Report the observables that do change.
+				ProbeLog(FString::Printf(TEXT("sweep.Actors.Num after destroy=%d (expected unchanged)"),
+					Level->Actors.Num()));
+				ProbeLog(FString::Printf(TEXT("sweep.destroyed_slot_is_null=%s"),
+					SlotIndex != INDEX_NONE ? BoolText(Level->Actors[SlotIndex] == nullptr) : TEXT("<actor was not in the array>")));
+				ProbeLog(FString::Printf(TEXT("sweep.still_findable_in_array=%s"),
+					BoolText(Level->Actors.Contains(MeshActor))));
+				ProbeLog(FString::Printf(TEXT("sweep.ActorsForGC %d -> %d"), GCListBefore, Level->ActorsForGC.Num()));
+
+				int32 IteratorCountAfterDestroy = 0;
+				bool bStillIterable = false;
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					++IteratorCountAfterDestroy;
+					if (*It == MeshActor)
+					{
+						bStillIterable = true;
+					}
+				}
+				ProbeLog(FString::Printf(TEXT("sweep.post_destroy_iterator_count=%d stillIterable=%s"),
+					IteratorCountAfterDestroy, BoolText(bStillIterable)));
+			}
+		}
+	}
 }
 
 int32 UUninitializedWorldProbeCommandlet::Main(const FString& Params)
@@ -125,6 +299,7 @@ int32 UUninitializedWorldProbeCommandlet::Main(const FString& Params)
 	const bool bSkipSpawnActor = FParse::Param(*Params, TEXT("SkipSpawnActor"));
 	const bool bTestInitWorld = FParse::Param(*Params, TEXT("TestInitWorld"));
 	const bool bMinimalInit = FParse::Param(*Params, TEXT("MinimalInit"));
+	const bool bSweep = FParse::Param(*Params, TEXT("Sweep"));
 
 	ProbeLog(FString::Printf(TEXT("map=%s GEngine=%s GIsEditor=%s clearGIsEditor=%s"),
 		*MapName, GEngine != nullptr ? TEXT("valid") : TEXT("null"), BoolText(GIsEditor), BoolText(bClearGIsEditor)));
@@ -182,13 +357,20 @@ int32 UUninitializedWorldProbeCommandlet::Main(const FString& Params)
 		LogWorldState(World, TEXT("after InitWorld"));
 	}
 
+	ULevel* Level = World->PersistentLevel;
+
 	if (bSkipSpawnActor)
 	{
-		ProbeLog(TEXT("PASS state recorded, spawn skipped"));
+		ProbeLog(TEXT("spawn skipped"));
+
+		if (bSweep)
+		{
+			RunCheapSweep(World);
+		}
+
+		ProbeLog(TEXT("PASS state recorded"));
 		return 0;
 	}
-
-	ULevel* Level = World->PersistentLevel;
 
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.OverrideLevel = Level;
@@ -235,6 +417,13 @@ int32 UUninitializedWorldProbeCommandlet::Main(const FString& Params)
 	}
 	ProbeLog(FString::Printf(TEXT("post-spawn TActorIterator count=%d foundSpawnedActor=%s"),
 		PostSpawnCount, BoolText(bFoundSpawnedActor)));
+
+	// Last, so that FinishSpawning and DestroyActor faulting cannot cost us the spawn results above, and
+	// so the actors the sweep adds cannot perturb the counts they were measured against.
+	if (bSweep)
+	{
+		RunCheapSweep(World);
+	}
 
 	ProbeLog(TEXT("PASS spawn completed"));
 	return 0;

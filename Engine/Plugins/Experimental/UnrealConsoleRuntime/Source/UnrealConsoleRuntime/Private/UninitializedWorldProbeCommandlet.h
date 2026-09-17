@@ -33,6 +33,11 @@
  *   -SkipSpawnActor   record state only; do not call SpawnActor
  *   -TestInitWorld    additionally call UWorld::InitWorld and re-read the state afterwards
  *   -MinimalInit      with -TestInitWorld, disable the optional init stages via FWorldInitializationValues
+ *   -Sweep            additionally run the cheap-capability sweep: class defaults, Modify against the
+ *                     package dirty flag, soft object paths, the asset compile barrier, SetStaticMesh and
+ *                     SetMaterial returns against actual state, component attachment,
+ *                     ULevel::TryAddActorToList, ImageWrapper load, FinishSpawning and DestroyActor.
+ *                     Runs last, because the last two may fault.
  */
 UCLASS()
 class UUninitializedWorldProbeCommandlet : public UCommandlet
