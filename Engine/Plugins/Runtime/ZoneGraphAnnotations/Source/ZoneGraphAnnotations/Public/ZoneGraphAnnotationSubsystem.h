@@ -5,6 +5,7 @@
 #include "StructUtils/InstancedStructContainer.h"
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphAnnotationTypes.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "Misc/MTAccessDetector.h"
 #include "Misc/SpinLock.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -134,7 +135,12 @@ protected:
 	UPROPERTY(Transient)
 	FInstancedStructContainer Events[2];
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(EventsDetector);
+	
+#if UE_WITH_TRANSACTIONAL_EXECUTION
+	UE::FTransactionallySafeMutex EventsLock;
+#else
 	UE::FSpinLock EventsLock;
+#endif
 
 	/** Lookup table from tag index to Annotation */
 	UPROPERTY(Transient)
