@@ -66,6 +66,7 @@ public class BuildStorageTool : ModuleRules
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Mac/zen");
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Mac/zenserver");
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/DotNET/OidcToken/osx-x64/OidcToken");
+			RuntimeDependencies.Add("$(EngineDir)/Binaries/DotNET/OidcToken/osx-arm64/OidcToken");
 		}
 
 		RuntimeDependencies.Add("$(EngineDir)/Content/Editor/Slate/...*.svg", StagedFileType.UFS);
