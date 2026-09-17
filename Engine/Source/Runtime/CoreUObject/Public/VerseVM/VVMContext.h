@@ -66,7 +66,7 @@ struct AUTORTFM_DISABLE FContext
 
 	AUTORTFM_ENABLE FContext& operator=(const FContext&) = default;
 
-	EIsInHandshake IsInHandshake() const
+	AUTORTFM_ENABLE EIsInHandshake IsInHandshake() const
 	{
 		return (EncodedWord & IsInHandshakeBit) ? EIsInHandshake::Yes : EIsInHandshake::No;
 	}
@@ -160,7 +160,7 @@ protected:
 		CheckBaseInvariants();
 	}
 
-	AUTORTFM_OPEN void CheckBaseInvariants() const
+	AUTORTFM_ENABLE void CheckBaseInvariants() const
 	{
 		checkSlow(GetImpl()->IsLive() || IsInHandshake() == EIsInHandshake::Yes);
 	}
@@ -595,7 +595,7 @@ protected:
 	{
 		CheckAccessInvariants();
 	}
-	AUTORTFM_OPEN void CheckAccessInvariants() const
+	AUTORTFM_ENABLE void CheckAccessInvariants() const
 	{
 		checkSlow(GetImpl()->HasAccess() || IsInHandshake() == EIsInHandshake::Yes);
 	}
@@ -731,7 +731,7 @@ protected:
 		CheckRunningInvariants();
 	}
 
-	AUTORTFM_OPEN void CheckRunningInvariants() const
+	AUTORTFM_ENABLE void CheckRunningInvariants() const
 	{
 		checkSlow(IsInHandshake() == EIsInHandshake::No);
 	}
@@ -781,7 +781,7 @@ struct AUTORTFM_DISABLE FAllocationContext : FAccessContext
 	// We don't want AllocationContexts to be coerced from AccessContexts, because AllocationContexts have higher privilege (they can allocate).
 	FAllocationContext(const FAccessContext&) = delete;
 
-	AUTORTFM_OPEN ~FAllocationContext()
+	AUTORTFM_ENABLE ~FAllocationContext()
 	{
 		CheckInvariants();
 	}
@@ -849,12 +849,12 @@ protected:
 		CheckAllocationInvariants();
 	}
 
-	AUTORTFM_OPEN void CheckAllocationInvariants() const
+	AUTORTFM_ENABLE void CheckAllocationInvariants() const
 	{
 		checkSlow(IsInHandshake() == EIsInHandshake::No);
 	}
 
-	void CheckInvariants() const
+	AUTORTFM_ENABLE void CheckInvariants() const
 	{
 		CheckBaseInvariants();
 		CheckAccessInvariants();

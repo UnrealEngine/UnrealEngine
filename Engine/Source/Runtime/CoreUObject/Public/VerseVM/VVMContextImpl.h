@@ -236,12 +236,12 @@ struct AUTORTFM_DISABLE FContextImpl
 
 	COREUOBJECT_API FStoppedWorld StopTheWorld();
 
-	bool IsLive() const
+	AUTORTFM_ENABLE bool IsLive() const
 	{
 		return LifecycleState != EContextLifecycleState::Free;
 	}
 
-	bool HasAccess() const
+	AUTORTFM_ENABLE bool HasAccess() const
 	{
 		return State.load(std::memory_order_relaxed) & HasAccessBit;
 	}
