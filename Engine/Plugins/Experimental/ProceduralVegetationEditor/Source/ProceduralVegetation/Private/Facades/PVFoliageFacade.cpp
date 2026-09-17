@@ -1,15 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "Facades/PVFoliageFacade.h"
- 
-#include "ProceduralVegetationModule.h"
+
 #include "PVFacadeCommon.h"
 #include "PVFoliageAttributesNames.h"
-#include "VisualizeTexture.h"
+
 #include "Chaos/Deformable/MuscleActivationConstraints.h"
+
 #include "Facades/PVAttributesNames.h"
+
 #include "Implementations/PVFoliage.h"
- 
+
 namespace PV::Facades
 {
 	FFoliageFacade::FFoliageFacade(FManagedArrayCollection& InCollection, int32 InitialSize)
@@ -39,6 +40,7 @@ namespace PV::Facades
 		, ConditionHeightAttribute(InCollection, FoliageAttributeNames::FoliageConditionHeight, GroupNames::FoliageGroup)
 		, ConditionGenerationAttribute(InCollection, FoliageAttributeNames::FoliageConditionGeneration, GroupNames::FoliageGroup)
 		, ParentBoneIdsAttribute(InCollection, FoliageAttributeNames::FoliageParentBoneID, GroupNames::FoliageGroup)
+		, InstanceIdsAttribute(InCollection, FoliageAttributeNames::FoliageInstanceID, GroupNames::FoliageGroup)
 		, FoliageIdsAttribute(InCollection, AttributeNames::BranchFoliageIDs, GroupNames::BranchGroup)
 		, FoliagePathAttribute(InCollection, AttributeNames::FoliagePath, GroupNames::DetailsGroup)
 	{
@@ -72,6 +74,7 @@ namespace PV::Facades
 		, ConditionHeightAttribute(InCollection, FoliageAttributeNames::FoliageConditionHeight, GroupNames::FoliageGroup)
 		, ConditionGenerationAttribute(InCollection, FoliageAttributeNames::FoliageConditionGeneration, GroupNames::FoliageGroup)
 		, ParentBoneIdsAttribute(InCollection, FoliageAttributeNames::FoliageParentBoneID, GroupNames::FoliageGroup)
+		, InstanceIdsAttribute(InCollection, FoliageAttributeNames::FoliageInstanceID, GroupNames::FoliageGroup)
 		, FoliageIdsAttribute(InCollection, AttributeNames::BranchFoliageIDs, GroupNames::BranchGroup)
 		, FoliagePathAttribute(InCollection, AttributeNames::FoliagePath, GroupNames::DetailsGroup)
 	{
@@ -124,6 +127,7 @@ namespace PV::Facades
 		ConditionHeightAttribute.Add();
 		ConditionGenerationAttribute.Add();
 		ParentBoneIdsAttribute.Add();
+		InstanceIdsAttribute.AddAndFill(INDEX_NONE);
 		FoliageIdsAttribute.Add();
 		FoliagePathAttribute.Add();
 	}
@@ -137,7 +141,7 @@ namespace PV::Facades
 			UpVectorsAttribute.IsValid() && NormalVectorsAttribute.IsValid() && ScalesAttribute.IsValid() && LengthFromRootAttribute.IsValid() &&
 			FoliageIdsAttribute.IsValid() && ParentBoneIdsAttribute.IsValid() && ConditionTipAttribute.IsValid() && ConditionLightAttribute.IsValid() && 
 			ConditionUpAlignmentAttribute.IsValid() && ConditionHealthAttribute.IsValid() && ConditionScaleAttribute.IsValid() && 
-			ConditionHeightAttribute.IsValid() && ConditionGenerationAttribute.IsValid();
+			ConditionHeightAttribute.IsValid() && ConditionGenerationAttribute.IsValid() && InstanceIdsAttribute.IsValid();
 	}
  
 	FFoliageEntryData FFoliageFacade::GetFoliageEntry(int32 Index) const
@@ -213,6 +217,11 @@ namespace PV::Facades
 			{
 				ReturnData.ParentBoneID = ParentBoneIdsAttribute.Get()[Index];
 			}
+
+			if (InstanceIdsAttribute.IsValidIndex(Index))
+			{
+				ReturnData.InstanceID = InstanceIdsAttribute.Get()[Index];
+			}
 		}
 		return ReturnData;
 	}
@@ -256,6 +265,167 @@ namespace PV::Facades
 		}
 	}
  
+	int32 FFoliageFacade::GetInstanceID(int32 Index) const
+	{
+		if (InstanceIdsAttribute.IsValid() && InstanceIdsAttribute.IsValidIndex(Index))
+		{
+			return InstanceIdsAttribute[Index];
+		}
+
+		return INDEX_NONE;
+	}
+
+	void FFoliageFacade::SetInstanceID(int32 Index, int32 Input)
+	{
+		check(!IsConst());
+		if (IsValid() && InstanceIdsAttribute.IsValidIndex(Index))
+		{
+			InstanceIdsAttribute.ModifyAt(Index, Input);
+		}
+	}
+
+	int32 FFoliageFacade::GetNextInstanceID() const
+	{
+		if (!InstanceIdsAttribute.IsValid())
+		{
+			return 0;
+		}
+
+		const TManagedArray<int32>& InstanceIDs = InstanceIdsAttribute.Get();
+		int32 NextInstanceID = 0;
+		for (int32 Index = 0; Index < InstanceIDs.Num(); ++Index)
+		{
+			NextInstanceID = FMath::Max(NextInstanceID, InstanceIDs[Index] + 1);
+		}
+
+		return NextInstanceID;
+	}
+
+	void FFoliageFacade::BuildInstanceIDLookup(TArray<int32>& OutInstanceIDToIndex) const
+	{
+		OutInstanceIDToIndex.Reset();
+
+		if (!InstanceIdsAttribute.IsValid())
+		{
+			return;
+		}
+
+		const TManagedArray<int32>& InstanceIDs = InstanceIdsAttribute.Get();
+		const int32 NumEntries = InstanceIDs.Num();
+
+		int32 MaxInstanceID = INDEX_NONE;
+		for (int32 Index = 0; Index < NumEntries; ++Index)
+		{
+			MaxInstanceID = FMath::Max(MaxInstanceID, InstanceIDs[Index]);
+		}
+
+		if (MaxInstanceID < 0)
+		{
+			return;
+		}
+
+		OutInstanceIDToIndex.Init(INDEX_NONE, MaxInstanceID + 1);
+		for (int32 Index = 0; Index < NumEntries; ++Index)
+		{
+			const int32 InstanceID = InstanceIDs[Index];
+			if (InstanceID >= 0)
+			{
+				OutInstanceIDToIndex[InstanceID] = Index;
+			}
+		}
+	}
+
+	int32 FFoliageFacade::AppendEntriesFrom(
+		const FFoliageFacade& Source,
+		TConstArrayView<int32> SourceIndices,
+		int32 NameIdOffset)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Facades::FFoliageFacade::AppendEntriesFrom);
+
+		check(!IsConst());
+		if (!IsValid() || !Source.IsValid() || SourceIndices.IsEmpty())
+		{
+			return INDEX_NONE;
+		}
+
+		if (!ensureMsgf(&Source.ConstCollection != &ConstCollection, TEXT("AppendEntriesFrom cannot append a collection onto itself")))
+		{
+			return INDEX_NONE;
+		}
+
+		const int32 NumSourceEntries = Source.NameIdsAttribute.Num();
+		for (const int32 SourceIndex : SourceIndices)
+		{
+			if (!ensureMsgf(SourceIndex >= 0 && SourceIndex < NumSourceEntries,
+				TEXT("AppendEntriesFrom got out of range source index %d"), SourceIndex))
+			{
+				return INDEX_NONE;
+			}
+		}
+
+		const int32 NumToAppend = SourceIndices.Num();
+		const int32 FirstIndex = Collection->AddElements(NumToAppend, GroupNames::FoliageGroup);
+
+		const TManagedArray<int32>& SourceNameIds = Source.NameIdsAttribute.Get();
+		const TManagedArray<int32>& SourceBranchIds = Source.BranchIdsAttribute.Get();
+		const TManagedArray<FVector3f>& SourcePivotPoints = Source.PivotPointsAttribute.Get();
+		const TManagedArray<FVector3f>& SourceUpVectors = Source.UpVectorsAttribute.Get();
+		const TManagedArray<FVector3f>& SourceNormalVectors = Source.NormalVectorsAttribute.Get();
+		const TManagedArray<float>& SourceScales = Source.ScalesAttribute.Get();
+		const TManagedArray<float>& SourceLengthFromRoots = Source.LengthFromRootAttribute.Get();
+		const TManagedArray<float>& SourceConditionLights = Source.ConditionLightAttribute.Get();
+		const TManagedArray<float>& SourceConditionScales = Source.ConditionScaleAttribute.Get();
+		const TManagedArray<float>& SourceConditionTips = Source.ConditionTipAttribute.Get();
+		const TManagedArray<float>& SourceConditionUpAlignments = Source.ConditionUpAlignmentAttribute.Get();
+		const TManagedArray<float>& SourceConditionHealths = Source.ConditionHealthAttribute.Get();
+		const TManagedArray<float>& SourceConditionHeights = Source.ConditionHeightAttribute.Get();
+		const TManagedArray<float>& SourceConditionGenerations = Source.ConditionGenerationAttribute.Get();
+		const TManagedArray<int32>& SourceParentBoneIds = Source.ParentBoneIdsAttribute.Get();
+		const TManagedArray<int32>& SourceInstanceIds = Source.InstanceIdsAttribute.Get();
+
+		TManagedArray<int32>& NameIds = NameIdsAttribute.Modify();
+		TManagedArray<int32>& BranchIds = BranchIdsAttribute.Modify();
+		TManagedArray<FVector3f>& PivotPoints = PivotPointsAttribute.Modify();
+		TManagedArray<FVector3f>& UpVectors = UpVectorsAttribute.Modify();
+		TManagedArray<FVector3f>& NormalVectors = NormalVectorsAttribute.Modify();
+		TManagedArray<float>& Scales = ScalesAttribute.Modify();
+		TManagedArray<float>& LengthFromRoots = LengthFromRootAttribute.Modify();
+		TManagedArray<float>& ConditionLights = ConditionLightAttribute.Modify();
+		TManagedArray<float>& ConditionScales = ConditionScaleAttribute.Modify();
+		TManagedArray<float>& ConditionTips = ConditionTipAttribute.Modify();
+		TManagedArray<float>& ConditionUpAlignments = ConditionUpAlignmentAttribute.Modify();
+		TManagedArray<float>& ConditionHealths = ConditionHealthAttribute.Modify();
+		TManagedArray<float>& ConditionHeights = ConditionHeightAttribute.Modify();
+		TManagedArray<float>& ConditionGenerations = ConditionGenerationAttribute.Modify();
+		TManagedArray<int32>& ParentBoneIds = ParentBoneIdsAttribute.Modify();
+		TManagedArray<int32>& InstanceIds = InstanceIdsAttribute.Modify();
+
+		for (int32 Offset = 0; Offset < NumToAppend; ++Offset)
+		{
+			const int32 SourceIndex = SourceIndices[Offset];
+			const int32 TargetIndex = FirstIndex + Offset;
+
+			NameIds[TargetIndex] = SourceNameIds[SourceIndex] + NameIdOffset;
+			BranchIds[TargetIndex] = SourceBranchIds[SourceIndex];
+			PivotPoints[TargetIndex] = SourcePivotPoints[SourceIndex];
+			UpVectors[TargetIndex] = SourceUpVectors[SourceIndex];
+			NormalVectors[TargetIndex] = SourceNormalVectors[SourceIndex];
+			Scales[TargetIndex] = SourceScales[SourceIndex];
+			LengthFromRoots[TargetIndex] = SourceLengthFromRoots[SourceIndex];
+			ConditionLights[TargetIndex] = SourceConditionLights[SourceIndex];
+			ConditionScales[TargetIndex] = SourceConditionScales[SourceIndex];
+			ConditionTips[TargetIndex] = SourceConditionTips[SourceIndex];
+			ConditionUpAlignments[TargetIndex] = SourceConditionUpAlignments[SourceIndex];
+			ConditionHealths[TargetIndex] = SourceConditionHealths[SourceIndex];
+			ConditionHeights[TargetIndex] = SourceConditionHeights[SourceIndex];
+			ConditionGenerations[TargetIndex] = SourceConditionGenerations[SourceIndex];
+			ParentBoneIds[TargetIndex] = SourceParentBoneIds[SourceIndex];
+			InstanceIds[TargetIndex] = SourceInstanceIds[SourceIndex];
+		}
+
+		return FirstIndex;
+	}
+
 	const TArray<int32>& FFoliageFacade::GetFoliageEntryIdsForBranch(int32 Index) const
 	{
 		if (FoliageIdsAttribute.IsValid() && FoliageIdsAttribute.IsValidIndex(Index))
@@ -289,7 +459,8 @@ namespace PV::Facades
 			ConditionGenerationAttribute.Modify()[NewIndex] = InputData.ConditionGeneration;
 
 			ParentBoneIdsAttribute.Modify()[NewIndex] = InputData.ParentBoneID;
- 
+			InstanceIdsAttribute.Modify()[NewIndex] = InputData.InstanceID;
+
 			return NewIndex;
 		}
 		return INDEX_NONE;
@@ -315,6 +486,7 @@ namespace PV::Facades
 			ConditionHeightAttribute.ModifyAt(Index, InputData.ConditionHeight);
 			ConditionGenerationAttribute.ModifyAt(Index, InputData.ConditionGeneration);
 			ParentBoneIdsAttribute.ModifyAt(Index, InputData.ParentBoneID);
+			InstanceIdsAttribute.ModifyAt(Index, InputData.InstanceID);
 		}
 	}
  
@@ -391,7 +563,7 @@ namespace PV::Facades
  
 			if (FoliageInfoTipAttribute.IsValidIndex(Index))
 			{
-				ReturnData.Attributes.Tip = (bool)FoliageInfoTipAttribute.Get()[Index];
+				ReturnData.Attributes.Tip = static_cast<bool>(FoliageInfoTipAttribute.Get()[Index]);
 			}
  
 			if (FoliageInfoHealthAttribute.IsValidIndex(Index))
@@ -508,8 +680,8 @@ namespace PV::Facades
 			FoliageInfoNamesAttribute.ModifyAt(Index, Input);
 		}
 	}
- 
-	const FString FFoliageFacade::GetFoliageName(const int32 Index) const
+
+	FString FFoliageFacade::GetFoliageName(const int32 Index) const
 	{
 		if (FoliageInfoNamesAttribute.IsValid() && FoliageInfoNamesAttribute.IsValidIndex(Index))
 		{
@@ -605,8 +777,8 @@ namespace PV::Facades
 	void FFoliageFacade::SetFoliagePath(const FString InPath)
 	{
 		check(!IsConst());
- 
-		int32 NumElements = Collection->NumElements(GroupNames::DetailsGroup);
+
+		const int32 NumElements = Collection->NumElements(GroupNames::DetailsGroup);
  
 		if (NumElements == 0)
 		{
@@ -650,6 +822,7 @@ namespace PV::Facades
 			ConditionHeightAttribute.ModifyAt(ToIndex, ConditionHeightAttribute[FromIndex]);
 			ConditionGenerationAttribute.ModifyAt(ToIndex, ConditionGenerationAttribute[FromIndex]);
 			ParentBoneIdsAttribute.ModifyAt(ToIndex, ParentBoneIdsAttribute[FromIndex]);
+			InstanceIdsAttribute.ModifyAt(ToIndex, InstanceIdsAttribute[FromIndex]);
 		}
 	}
  
@@ -758,5 +931,15 @@ namespace PV::Facades
 	void FFoliageFacade::SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex)
 	{
 		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(LengthFromRootAttribute, InputArray, StartIndex);
+	}
+
+	const TManagedArray<int32>& FFoliageFacade::GetInstanceIDs() const
+	{
+		return InstanceIdsAttribute.Get();
+	}
+
+	void FFoliageFacade::SetInstanceIDsFromIndex(const TArray<int32>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(InstanceIdsAttribute, InputArray, StartIndex);
 	}
 }

@@ -4,26 +4,26 @@
 
 #include "Exporter/PVExportHelper.h"
 
+#include <atomic>
+
 #include "DynamicWindImportData.h"
 #include "MaterialDomain.h"
-#include "MeshDescriptionToDynamicMesh.h"
 #include "ProceduralVegetationModule.h"
-#include "StaticMeshOperations.h"
+#include "SkeletalMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "UDynamicMesh.h"
-#include "Utils/PVAttributes.h"
 
 #include "Animation/Skeleton.h"
 
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
 
 #include "AssetUtils/MeshDescriptionUtil.h"
 
-#include "ConversionUtils/SceneComponentToDynamicMesh.h"
+#include "Async/ParallelFor.h"
 
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
-#include "DynamicMesh/MeshTransforms.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -31,14 +31,12 @@
 #include "Exporter/PVAssetHelpers.h"
 
 #include "Facades/PVBoneFacade.h"
-#include "Facades/PVBranchFacade.h"
-#include "Helpers/PVAttributesHelper.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 
-#include "GeometryCollection/GeometryCollection.h"
-#include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
-
+#include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVMeshBuffer.h"
+#include "Helpers/PVPlantTraversalHelper.h"
 #include "Helpers/PVUtilities.h"
 
 #include "Materials/Material.h"
@@ -50,29 +48,32 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#include "Utils/PVAttributes.h"
+
 #define LOCTEXT_NAMESPACE "PVExportHelper"
 
 namespace PV::Export::Internal
 {
-	FString ResolveGeneratedMeshParentPath(const FString& FoliageInstancePackagePath, const FString& ExportMeshPackageName)
+	int32 GetMaxMaterialID(const UE::Geometry::FDynamicMesh3& InMesh)
 	{
-		const FString LongFoliagePackagePath = FPackageName::GetLongPackagePath(FoliageInstancePackagePath);
-
-		if (!Utilities::IsEngineContentPath(FoliageInstancePackagePath))
+		if (!InMesh.HasAttributes() || !InMesh.Attributes()->HasMaterialID())
 		{
-			return LongFoliagePackagePath;
+			return INDEX_NONE;
 		}
 
-		const FString ExportParent = FPackageName::GetLongPackagePath(ExportMeshPackageName);
-		const FString ExportShortName = FPackageName::GetShortName(ExportMeshPackageName);
+		const UE::Geometry::FDynamicMeshMaterialAttribute& MaterialIDs = *InMesh.Attributes()->GetMaterialID();
 
-		FString RelativeEngineDir = LongFoliagePackagePath;
-		RelativeEngineDir.RemoveFromStart(TEXT("/"));
-
-		return FPaths::Combine(ExportParent, ExportShortName + TEXT("_NaniteParts"), RelativeEngineDir);
+		int32 MaxMaterialID = INDEX_NONE;
+		for (const int32 TriangleID : InMesh.TriangleIndicesItr())
+		{
+			MaxMaterialID = FMath::Max(MaxMaterialID, MaterialIDs.GetValue(TriangleID));
+		}
+		return MaxMaterialID;
 	}
 
-	TArray<FSoftObjectPath> GetMaterialsFromCollection(const FGeometryCollection& Collection)
+	TArray<FSoftObjectPath> ResolveMaterialSlots(const TConstArrayView<FSoftObjectPath> InMaterialPaths, const int32 InMaxMaterialID)
 	{
 		TObjectPtr<UMaterialInterface> DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 		if (!DefaultMaterial)
@@ -81,32 +82,45 @@ namespace PV::Export::Internal
 		}
 		check(DefaultMaterial);
 
-		const TManagedArray<FString>* MaterialsArray = Collection.FindAttribute<FString>("MaterialPath", FGeometryCollection::MaterialGroup);
-		TArray<FSoftObjectPath> Materials;
-		if (MaterialsArray)
+		const FSoftObjectPath DefaultMaterialPath(DefaultMaterial);
+
+		const int32 MinNumSlots = FMath::Max(InMaxMaterialID + 1, 1);
+
+		TArray<FSoftObjectPath> Slots;
+		Slots.Reserve(FMath::Max(InMaterialPaths.Num(), MinNumSlots));
+		for (const FSoftObjectPath& MaterialPath : InMaterialPaths)
 		{
-			for (const FString& MaterialPath : *MaterialsArray)
-			{
-				if (const TObjectPtr<UMaterialInterface> Material = LoadObject<UMaterialInterface>(nullptr, *MaterialPath, {},
-					LOAD_NoWarn | LOAD_Quiet))
-				{
-					Materials.Add(Material);
-				}
-				else
-				{
-					Materials.Add(DefaultMaterial);
-				}
-			}
+			const TObjectPtr<UMaterialInterface> Material = MaterialPath.IsNull()
+				? nullptr
+				: LoadObject<UMaterialInterface>(nullptr, *MaterialPath.ToString(), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			Slots.Add(Material ? MaterialPath : DefaultMaterialPath);
 		}
 
-		// Fill with default material for missing materials
-		const int32* MaxMaterialIDPtr = Algo::MaxElement(Collection.MaterialID);
-		const int32 MaxMaterialID = (MaxMaterialIDPtr == nullptr || *MaxMaterialIDPtr == INDEX_NONE) ? 0 : *MaxMaterialIDPtr;
-		for (int32 MaterialIndex = Materials.Num(); MaterialIndex <= MaxMaterialID; ++MaterialIndex)
+		for (int32 SlotIndex = Slots.Num(); SlotIndex < MinNumSlots; ++SlotIndex)
 		{
-			Materials.Add(DefaultMaterial);
+			Slots.Add(DefaultMaterialPath);
 		}
-		return Materials;
+		return Slots;
+	}
+
+	void GetMeshMaterials(const TObjectPtr<UObject> InMeshObject, TArray<FSoftObjectPath>& OutMaterials)
+	{
+		if (const TObjectPtr<UStaticMesh> StaticMesh = Cast<UStaticMesh>(InMeshObject))
+		{
+			OutMaterials.Reserve(OutMaterials.Num() + StaticMesh->GetStaticMaterials().Num());
+			for (const FStaticMaterial& StaticMaterial : StaticMesh->GetStaticMaterials())
+			{
+				OutMaterials.Add(StaticMaterial.MaterialInterface);
+			}
+		}
+		else if (const TObjectPtr<USkeletalMesh> SkeletalMesh = Cast<USkeletalMesh>(InMeshObject))
+		{
+			OutMaterials.Reserve(OutMaterials.Num() + SkeletalMesh->GetMaterials().Num());
+			for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMesh->GetMaterials())
+			{
+				OutMaterials.Add(SkeletalMaterial.MaterialInterface);
+			}
+		}
 	}
 
 	TSharedPtr<FMeshDescription> GetMeshDescriptionFromMesh(const TObjectPtr<UObject> MeshObject, TArray<FSoftObjectPath>& Materials)
@@ -133,10 +147,7 @@ namespace PV::Export::Internal
 			}
 			if (MeshDescription)
 			{
-				for (const FStaticMaterial& StaticMaterial : StaticMesh->GetStaticMaterials())
-				{
-					Materials.Add(StaticMaterial.MaterialInterface);
-				}
+				GetMeshMaterials(MeshObject, Materials);
 			}
 		}
 		else if (const TObjectPtr<USkeletalMesh> SkeletalMesh = Cast<USkeletalMesh>(MeshObject))
@@ -153,10 +164,7 @@ namespace PV::Export::Internal
 			}
 			if (MeshDescription)
 			{
-				for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMesh->GetMaterials())
-				{
-					Materials.Add(SkeletalMaterial.MaterialInterface);
-				}
+				GetMeshMaterials(MeshObject, Materials);
 			}
 		}
 
@@ -166,25 +174,34 @@ namespace PV::Export::Internal
 	}
 
 	bool GetFoliageInstances(
-		const FManagedArrayCollection& InCollection,
+		const FManagedArrayCollection& InRefinedSkeleton,
+		const FManagedArrayCollection& InOriginalSkeleton,
 		TArray<FSoftObjectPath>& OutFoliagePaths,
 		TArray<TArray<FTransform>>& OutInstanceTransforms,
 		const TArray<Facades::FBoneNode>* const InBones,
-		TArray<TArray<int32>>* OutInstancesParentBones
+		TArray<TArray<int32>>* OutInstancesParentBones,
+		TArray<TArray<int32>>* OutInstanceIDs
 	)
 	{
-		const Facades::FFoliageFacade FoliageFacade(InCollection);
-		const FFoliageNameAttributeConstView FoliageNames = FFoliageNameAttribute::FindAttribute(InCollection);
-		const FFoliageNameIDAttributeConstView FoliageNameID = FFoliageNameIDAttribute::FindAttribute(InCollection);
+		const Facades::FFoliageFacade FoliageFacade(InRefinedSkeleton);
+		const FFoliageNameAttributeConstView FoliageNames = FFoliageNameAttribute::FindAttribute(InRefinedSkeleton);
+		const FFoliageNameIDAttributeConstView FoliageNameID = FFoliageNameIDAttribute::FindAttribute(InRefinedSkeleton);
 		if (!FoliageNames.IsValid() || !FoliageNameID.IsValid())
 		{
 			return false;
 		}
 
-		const FFoliageBranchIDAttributeConstView FoliageBranchID = FFoliageBranchIDAttribute::FindAttribute(InCollection);
-		const FFoliageLengthFromRootAttributeConstView FoliageLengthFromRoot = FFoliageLengthFromRootAttribute::FindAttribute(InCollection);
+		const FFoliageBranchIDAttributeConstView FoliageBranchID = FFoliageBranchIDAttribute::FindAttribute(InRefinedSkeleton);
+		const FFoliageLengthFromRootAttributeConstView FoliageLengthFromRoot = FFoliageLengthFromRootAttribute::FindAttribute(InRefinedSkeleton);
 
-		const FPointLengthFromRootAttributeConstView PointLengthFromRoot = FPointLengthFromRootAttribute::FindAttribute(InCollection);
+		const bool bCanResolveParentBones = FoliageBranchID.IsValid() && FoliageLengthFromRoot.IsValid();
+		UE_CLOGF(!bCanResolveParentBones && InBones != nullptr, LogProceduralVegetation, Warning,
+			"Foliage carries no branch id or length from root, so its instances cannot be parented to a bone.");
+
+		const FPointLengthFromRootAttributeConstView PointLengthFromRoot = FPointLengthFromRootAttribute::FindAttribute(InOriginalSkeleton);
+
+		const FFoliageInstanceIDAttributeConstView FoliageInstanceIDs = FFoliageInstanceIDAttribute::FindAttribute(InRefinedSkeleton);
+
 		if (InBones != nullptr && OutInstancesParentBones != nullptr
 			&& (!FoliageBranchID.IsValid() || !FoliageLengthFromRoot.IsValid() || !PointLengthFromRoot.IsValid()))
 		{
@@ -197,10 +214,18 @@ namespace PV::Export::Internal
 		{
 			OutInstancesParentBones->Reserve(FoliageNames.Num());
 		}
+		if (OutInstanceIDs)
+		{
+			OutInstanceIDs->Reserve(FoliageNames.Num());
+		}
 
 		// Instances that resolve no bone still need an entry, so that the parent bones stay parallel with
 		// the transforms; callers index the two in lockstep.
 		const int32 FallbackParentBone = (InBones && !InBones->IsEmpty()) ? (*InBones)[0].BoneIndex : INDEX_NONE;
+
+		const bool bHasPointAnchors = PointLengthFromRoot.IsValid();
+		UE_CLOGF(!bHasPointAnchors && InBones != nullptr, LogProceduralVegetation, Warning,
+			"The original skeleton carries no point length from root, so foliage instances will be parented to their nearest bone.");
 
 		for (int32 FoliageIndex = 0; FoliageIndex < FoliageNames.Num(); ++FoliageIndex)
 		{
@@ -209,10 +234,11 @@ namespace PV::Export::Internal
 			{
 				continue;
 			}
-			
+
 			OutFoliagePaths.Add(MeshObject);
 			TArray<FTransform> InstanceTransforms;
 			TArray<int32> ParentBones;
+			TArray<int32> InstanceIDs;
 			for (int32 FoliageInstanceIndex = 0; FoliageInstanceIndex < FoliageNameID.Num(); ++FoliageInstanceIndex)
 			{
 				if (FoliageIndex != FoliageNameID[FoliageInstanceIndex])
@@ -227,7 +253,12 @@ namespace PV::Export::Internal
 				}
 				InstanceTransforms.Add(Transform);
 
-				if (InBones && OutInstancesParentBones)
+				if (OutInstanceIDs)
+				{
+					InstanceIDs.Add(FoliageInstanceIDs.IsValid() ? FoliageInstanceIDs[FoliageInstanceIndex] : INDEX_NONE);
+				}
+
+				if (InBones && OutInstancesParentBones && bCanResolveParentBones)
 				{
 					const int32 BranchIndex = FoliageBranchID[FoliageInstanceIndex];
 					const float FoliageLFR = FoliageLengthFromRoot[FoliageInstanceIndex];
@@ -236,10 +267,10 @@ namespace PV::Export::Internal
 					bool bGreaterThanLastPoint = false;
 					int32 LastBoneIndex = INDEX_NONE;
 
-					for (int32 BoneIndex = 0; BoneIndex < InBones->Num(); ++BoneIndex)
+					for (int32 BoneIndex = 0; bHasPointAnchors && BoneIndex < InBones->Num(); ++BoneIndex)
 					{
 						const Facades::FBoneNode& Bone = (*InBones)[BoneIndex];
-						if (Bone.BranchIndex != BranchIndex || Bone.PointIndex == INDEX_NONE)
+						if (Bone.BranchIndex != BranchIndex || !PointLengthFromRoot.IsValidIndex(Bone.PointIndex))
 						{
 							continue;
 						}
@@ -309,217 +340,121 @@ namespace PV::Export::Internal
 			{
 				OutInstancesParentBones->Add(MoveTemp(ParentBones));
 			}
+			if (OutInstanceIDs)
+			{
+				OutInstanceIDs->Add(MoveTemp(InstanceIDs));
+			}
 		}
 
 		return true;
 	}
 
-	TArray<UE::AnimationCore::FBoneWeights> GetVertexBoneWeights(
-		const FManagedArrayCollection& InCollection,
-		const TArray<Facades::FBoneNode>& InBones,
-		const float BlendStiffness
-	)
+	void AppendFoliagePaletteMaterials(const FManagedArrayCollection& InRefinedSkeleton, TArray<FSoftObjectPath>& OutMaterialSlots)
 	{
-		using namespace UE::AnimationCore;
-		
-		constexpr int32 MaxBoneCount = 2;
-
-		const PV::FVerticesBranchIdsAttributeConstView VertexBranchIds = PV::FVerticesBranchIdsAttribute::GetAttribute(InCollection);
-		const PV::FVerticesBranchPointIdsAttributeConstView VertexBranchPointIds = PV::FVerticesBranchPointIdsAttribute::GetAttribute(InCollection);
-
-		const int32 NumVertices = InCollection.NumElements(FGeometryCollection::VerticesGroup);
-
-		const FBranchPointsAttributeConstView BranchPoints = FBranchPointsAttribute::GetAttribute(InCollection);
-		const FPointLengthFromRootAttributeConstView PointLengthFromRoot = FPointLengthFromRootAttribute::GetAttribute(InCollection);
-
-		const int32 NumBranches = BranchPoints.Num();
-
-		FBoneWeightsSettings Settings;
-		Settings.SetNormalizeType(EBoneWeightNormalizeType::Always);
-		Settings.SetMaxWeightCount(MaxBoneCount);
-
-		// Candidate bones for a point are its own branch's bones, sorted by LFR. The chain is not
-		// followed across branch boundaries; cross-branch junctions are handled by clamping below.
-		TArray<TArray<int32>> BonesPerBranch;
-		BonesPerBranch.SetNum(NumBranches);
-		for (int32 BoneIndex = 0; BoneIndex < InBones.Num(); ++BoneIndex)
+		const FFoliageNameAttributeConstView FoliageNames = FFoliageNameAttribute::FindAttribute(InRefinedSkeleton);
+		if (!FoliageNames.IsValid())
 		{
-			const Facades::FBoneNode& Bone = InBones[BoneIndex];
-			if (PointLengthFromRoot.IsValidIndex(Bone.PointIndex) && BonesPerBranch.IsValidIndex(Bone.BranchIndex))
-			{
-				BonesPerBranch[Bone.BranchIndex].Add(BoneIndex);
-			}
-		}
-		for (TArray<int32>& BranchBones : BonesPerBranch)
-		{
-			BranchBones.Sort([&](int32 A, int32 B)
-				{
-					return PointLengthFromRoot[InBones[A].PointIndex] < PointLengthFromRoot[InBones[B].PointIndex];
-				});
+			return;
 		}
 
-		// A bone drives the segment from its own point up to its child's point, so anchor each bone
-		// at that segment's midpoint (not at its joint). Bracketing points between consecutive
-		// anchors puts a bone's peak influence in the middle of its segment and only ~half at the
-		// joints, so rotating a bone barely affects vertices below it.
-		TArray<TArray<float>> AnchorPerBranch;
-		AnchorPerBranch.SetNum(NumBranches);
-		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+		TArray<FSoftObjectPath> MeshMaterials;
+		for (int32 FoliageIndex = 0; FoliageIndex < FoliageNames.Num(); ++FoliageIndex)
 		{
-			const TArray<int32>& Bones = BonesPerBranch[BranchIndex];
-			TArray<float>& Anchors = AnchorPerBranch[BranchIndex];
-			Anchors.SetNumUninitialized(Bones.Num());
-			if (Bones.IsEmpty())
-			{
-				continue;
-			}
+			const TObjectPtr<UObject> MeshObject =
+				LoadObject<UObject>(nullptr, *FoliageNames[FoliageIndex], {}, LOAD_NoWarn | LOAD_Quiet);
 
-			// A branch with no points has no tip length, so the last bone ends where it starts.
-			const TArray<int32>& Points = BranchPoints[BranchIndex];
-			const int32 TipPointIndex = Points.IsEmpty() ? INDEX_NONE : Points.Last();
-			const float TipLFR = PointLengthFromRoot.IsValidIndex(TipPointIndex) ? PointLengthFromRoot[TipPointIndex] : 0.0f;
-			for (int32 i = 0; i < Bones.Num(); ++i)
+			MeshMaterials.Reset();
+			GetMeshMaterials(MeshObject, MeshMaterials);
+			for (const FSoftObjectPath& MaterialPath : MeshMaterials)
 			{
-				const float SegStart = PointLengthFromRoot[InBones[Bones[i]].PointIndex];
-				const float SegEnd = (i + 1 < Bones.Num())
-					? PointLengthFromRoot[InBones[Bones[i + 1]].PointIndex]
-					: FMath::Max(TipLFR, SegStart);
-				Anchors[i] = 0.5f * (SegStart + SegEnd);
+				if (!MaterialPath.IsNull())
+				{
+					OutMaterialSlots.AddUnique(MaterialPath);
+				}
 			}
 		}
-
-		// Safety net for points on a branch that has no bones at all.
-		const int32 FallbackBoneIndex = InBones.IsEmpty() ? INDEX_NONE : InBones[0].BoneIndex;
-
-		// Build a normalized FBoneWeights from raw (bone, weight) pairs. Raw weights are scaled by
-		// their max to dodge the [0,1] clamp in FBoneWeight; Settings re-normalizes to sum 1 and
-		// keeps the strongest MaxBoneInfluences.
-		auto MakeWeights = [&Settings](const TArray<TPair<FBoneIndexType, float>>& Raw) -> FBoneWeights
-			{
-				float MaxWeight = 0.0f;
-				for (const TPair<FBoneIndexType, float>& Entry : Raw)
-				{
-					MaxWeight = FMath::Max(MaxWeight, Entry.Value);
-				}
-				if (MaxWeight <= 0.0f)
-				{
-					return {};
-				}
-
-				TArray<FBoneWeight, TInlineAllocator<8>> BoneWeights;
-				for (const TPair<FBoneIndexType, float>& Entry : Raw)
-				{
-					if (Entry.Value > 0.0f)
-					{
-						BoneWeights.Add(FBoneWeight(Entry.Key, Entry.Value / MaxWeight));
-					}
-				}
-				return FBoneWeights::Create(BoneWeights, Settings);
-			};
-
-		// Weights for one point on a branch, blended across that branch's own bones by length from
-		// root. Keyed by branch so a fused junction point yields distinct weights per owning branch
-		// rather than the single shared set that caused the cross-branch skinning artifacts.
-		auto ComputeWeightsForBranchPoint = [&](const int32 BranchIndex, const float PointLFR) -> FBoneWeights
-			{
-				TArray<TPair<FBoneIndexType, float>> Influences;
-
-				const bool bHasBranchBones = BonesPerBranch.IsValidIndex(BranchIndex) && !BonesPerBranch[BranchIndex].IsEmpty();
-				if (!bHasBranchBones)
-				{
-					if (FallbackBoneIndex != INDEX_NONE)
-					{
-						Influences.Emplace(static_cast<FBoneIndexType>(FallbackBoneIndex), 1.0f);
-					}
-					return MakeWeights(Influences);
-				}
-
-				const TArray<int32>& Bones = BonesPerBranch[BranchIndex];
-				const TArray<float>& Anchors = AnchorPerBranch[BranchIndex];
-
-				// First anchor at or past the point's LFR; the bracket is [Upper - 1, Upper].
-				int32 Upper = 0;
-				while (Upper < Anchors.Num() && PointLFR > Anchors[Upper])
-				{
-					++Upper;
-				}
-
-				if (Upper == 0 || Upper == Anchors.Num())
-				{
-					// Before the first / after the last anchor (incl. cross-branch junction): clamp to nearest.
-					const int32 NearestBone = Upper == 0 ? Bones[0] : Bones.Last();
-					Influences.Emplace(static_cast<FBoneIndexType>(InBones[NearestBone].BoneIndex), 1.0f);
-				}
-				else
-				{
-					const int32 StartIndex = FMath::Max(0, Upper);
-					const int32 EndIndex = FMath::Max(0, StartIndex - MaxBoneCount + 1);
-					for (int32 i = StartIndex; i >= EndIndex; --i)
-					{
-						const int32 BoneIndex = Bones[i];
-
-						const float StartAnchor = PointLengthFromRoot[InBones[BoneIndex].PointIndex];
-						const float EndAnchor = Anchors[i];
-						const float SegLen = FMath::Max((EndAnchor - StartAnchor) * 2.0f, UE_KINDA_SMALL_NUMBER);
-
-						const float Dist = FMath::Max(FMath::Abs(PointLFR - Anchors[i]) / SegLen, UE_KINDA_SMALL_NUMBER);
-						const float StiffenedWeight = FMath::Square(1.0f / FMath::Lerp(Dist, Dist * Dist, BlendStiffness));
-						Influences.Emplace(static_cast<FBoneIndexType>(InBones[BoneIndex].BoneIndex), StiffenedWeight);
-					}
-				}
-
-				return MakeWeights(Influences);
-			};
-		
-		// Precompute weights per (branch, branch-local point). A fused junction point is processed
-		// once per branch that contains it, each against that branch's own bones, so a vertex can
-		// resolve to the weights of the branch it actually belongs to.
-		TArray<TArray<FBoneWeights>> BranchPointBoneWeights;
-		BranchPointBoneWeights.SetNum(NumBranches);
-		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
-		{
-			if (!BranchPoints.IsValidIndex(BranchIndex))
-			{
-				continue;
-			}
-			const TArray<int32>& Points = BranchPoints[BranchIndex];
-			TArray<FBoneWeights>& BranchWeights = BranchPointBoneWeights[BranchIndex];
-			BranchWeights.SetNum(Points.Num());
-			for (int32 LocalPointIndex = 0; LocalPointIndex < Points.Num(); ++LocalPointIndex)
-			{
-				const int32 GlobalPointIndex = Points[LocalPointIndex];
-				const float Lfr = PointLengthFromRoot.IsValidIndex(GlobalPointIndex) ? PointLengthFromRoot[GlobalPointIndex] : 0.0f;
-				BranchWeights[LocalPointIndex] = ComputeWeightsForBranchPoint(BranchIndex, Lfr);
-			}
-		}
-
-		// Resolve each vertex to the weights of its own branch's point. VertexBranchIds/PointIds come
-		// straight from the mesh builder, so a vertex at a fused junction maps to the branch it was
-		// built from rather than to a single shared point.
-		TArray<FBoneWeights> VertexBoneAssignments;
-		VertexBoneAssignments.Init({}, NumVertices);
-		ParallelFor(
-			NumVertices,
-			[&](const int32 VertexIndex)
-				{
-					const int32 BranchIndex = VertexBranchIds[VertexIndex];
-					const int32 LocalPointIndex = VertexBranchPointIds[VertexIndex];
-					if (BranchPointBoneWeights.IsValidIndex(BranchIndex) && BranchPointBoneWeights[BranchIndex].IsValidIndex(LocalPointIndex))
-					{
-						VertexBoneAssignments[VertexIndex] = BranchPointBoneWeights[BranchIndex][LocalPointIndex];
-					} 
-					else
-					{
-						ensureMsgf(false, TEXT("No weight assigned to vertex index %d with point %d of branch %d"), VertexIndex, BranchIndex,
-							LocalPointIndex);
-					}
-				}
-		);
-
-		return VertexBoneAssignments;
 	}
 
-	void AddCollisionToStaticMesh(const FManagedArrayCollection& Collection, const TObjectPtr<UStaticMesh> ExportMesh)
+	EMeshSkinWeightsResult ApplyMeshSkinWeights(
+		const UE::Geometry::FDynamicMesh3& InMesh,
+		const int32 InVertexOffset,
+		const int32 InNumBones,
+		PV::Export::FPVMeshBuffer& InOutBuffer,
+		int32& OutNumUnskinnedVertices
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::Internal::ApplyMeshSkinWeights);
+
+		OutNumUnskinnedVertices = 0;
+
+		check(InOutBuffer.NumVertices() >= InVertexOffset + InMesh.VertexCount());
+
+		const UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* const SkinWeights = InMesh.HasAttributes()
+			? InMesh.Attributes()->GetSkinWeightsAttribute(FSkeletalMeshAttributes::DefaultSkinWeightProfileName)
+			: nullptr;
+		if (SkinWeights == nullptr)
+		{
+			return EMeshSkinWeightsResult::Missing;
+		}
+
+		std::atomic<int32> NumUnskinnedVertices = 0;
+		const auto SetVertexWeights = [SkinWeights, InNumBones, &InOutBuffer, &NumUnskinnedVertices]
+			(const int32 InVertexID, const int32 InBufferIndex)
+			{
+				UE::AnimationCore::FBoneWeights Weights;
+				SkinWeights->GetValue(InVertexID, Weights);
+
+				if (Weights.Num() == 0)
+				{
+					NumUnskinnedVertices.fetch_add(1, std::memory_order_relaxed);
+					return;
+				}
+
+				for (int32 WeightIndex = 0; WeightIndex < Weights.Num(); ++WeightIndex)
+				{
+					if (Weights[WeightIndex].GetBoneIndex() >= InNumBones)
+					{
+						NumUnskinnedVertices.fetch_add(1, std::memory_order_relaxed);
+						return;
+					}
+				}
+				InOutBuffer.SetVertexBoneWeights(InBufferIndex, Weights.ToArrayView());
+			};
+
+		if (InMesh.IsCompactV())
+		{
+			ParallelFor(
+				InMesh.VertexCount(),
+				[&SetVertexWeights, InVertexOffset](const int32 VertexID)
+					{
+						SetVertexWeights(VertexID, InVertexOffset + VertexID);
+					}
+			);
+		}
+		else
+		{
+			TArray<int32> VertexIDs;
+			VertexIDs.Reserve(InMesh.VertexCount());
+			for (const int32 VertexID : InMesh.VertexIndicesItr())
+			{
+				VertexIDs.Add(VertexID);
+			}
+
+			ParallelFor(
+				VertexIDs.Num(),
+				[&SetVertexWeights, &VertexIDs, InVertexOffset](const int32 Index)
+					{
+						SetVertexWeights(VertexIDs[Index], InVertexOffset + Index);
+					}
+			);
+		}
+
+		OutNumUnskinnedVertices = NumUnskinnedVertices.load(std::memory_order_relaxed);
+
+		return OutNumUnskinnedVertices > 0 ? EMeshSkinWeightsResult::PartiallyApplied : EMeshSkinWeightsResult::Applied;
+	}
+
+	void AddCollisionToStaticMesh(const UE::Geometry::FDynamicMesh3& InMesh, const TObjectPtr<UStaticMesh> ExportMesh)
 	{
 		// TODO: Create 2 convex elements. One for trunk, one for canopy (child branches end points)
 		UBodySetup* BodySetup = ExportMesh->GetBodySetup();
@@ -532,12 +467,11 @@ namespace PV::Export::Internal
 			BodySetup->RemoveSimpleCollision();
 		}
 
-		const TManagedArray<FVector3f>& MeshVertices = Collection.GetAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 		TArray<FVector> Vertices;
-		Vertices.SetNum(MeshVertices.Num());
-		for (int32 VertexID = 0; VertexID < MeshVertices.Num(); VertexID++)
+		Vertices.Reserve(InMesh.VertexCount());
+		for (const int32 VertexID : InMesh.VertexIndicesItr())
 		{
-			Vertices[VertexID] = FVector(MeshVertices[VertexID]);
+			Vertices.Add(InMesh.GetVertex(VertexID));
 		}
 
 		FKConvexElem ConvexElem;
@@ -556,7 +490,7 @@ namespace PV::Export::Internal
 		const FManagedArrayCollection& Collection,
 		const EPVCollisionGeneration& CollisionGeneration,
 		UPhysicsAsset* PhysicsAsset,
-		TArray<Facades::FBoneNode> InBones
+		TConstArrayView<Facades::FBoneNode> InBones
 	)
 	{
 		if (!PhysicsAsset)
@@ -568,38 +502,47 @@ namespace PV::Export::Internal
 		TArray<TObjectPtr<USkeletalBodySetup>> SkeletalBodySetups;
 
 		TArray<Facades::FBoneNode> ReducedBones;
-		Facades::FBoneFacade BoneFacade = Facades::FBoneFacade(Collection);
-		Facades::FPointFacade PointFacade = Facades::FPointFacade(Collection);
-		Facades::FPlantFacade PlantFacade = Facades::FPlantFacade(Collection);
+		const Facades::FBoneFacade BoneFacade = Facades::FBoneFacade(Collection);
+		const Facades::FPointFacade PointFacade = Facades::FPointFacade(Collection);
+		const Facades::FPlantFacade PlantFacade = Facades::FPlantFacade(Collection);
 
-		BoneFacade.CreateBoneData(ReducedBones, 1.0, false);
+		BoneFacade.CreateBoneData(ReducedBones, /*InReductionStrength=*/1.0f, /*InMaxBoneArcLength=*/0.0f);
+
+		TArray<int32> BoneIndexByPoint;
+		BoneIndexByPoint.Init(INDEX_NONE, PointFacade.GetElementCount());
+		for (int32 BoneIndex = 0; BoneIndex < InBones.Num(); ++BoneIndex)
+		{
+			if (BoneIndexByPoint.IsValidIndex(InBones[BoneIndex].PointIndex))
+			{
+				BoneIndexByPoint[InBones[BoneIndex].PointIndex] = BoneIndex;
+			}
+		}
 
 		for (const Facades::FBoneNode& Node : ReducedBones)
 		{
 			USkeletalBodySetup* BodySetup = NewObject<USkeletalBodySetup>(PhysicsAsset);
 
-			auto MappedBone = InBones.FindByPredicate([Node](const Facades::FBoneNode& IterNode)
-				{
-					return Node.PointIndex == IterNode.PointIndex;
-				});
-
-			if (!MappedBone)
+			const int32 MappedBoneIndex = BoneIndexByPoint.IsValidIndex(Node.PointIndex)
+				? BoneIndexByPoint[Node.PointIndex]
+				: INDEX_NONE;
+			if (!InBones.IsValidIndex(MappedBoneIndex))
 			{
 				UE_LOGF(LogProceduralVegetation, Log, "MappedBone not found for BodySetup");
 				continue;
 			}
 
-			if (!InBones.IsValidIndex(MappedBone->ParentBoneIndex))
+			const Facades::FBoneNode& MappedBone = InBones[MappedBoneIndex];
+			if (!InBones.IsValidIndex(MappedBone.ParentBoneIndex))
 			{
-				UE_LOGF(LogProceduralVegetation, Log, "MapedBone not found for BodySetup");
+				UE_LOGF(LogProceduralVegetation, Log, "MappedBone parent not found for BodySetup");
 				continue;
 			}
 
-			bool bTrunk = PlantFacade.IsTrunkIndex(Node.BranchIndex);
+			const bool bTrunk = PlantFacade.IsTrunkIndex(Node.BranchIndex);
 
 			if (bTrunk || CollisionGeneration == EPVCollisionGeneration::AllGenerations)
 			{
-				BodySetup->BoneName = MappedBone->BoneName;
+				BodySetup->BoneName = MappedBone.BoneName;
 
 				FKSphylElem Element;
 
@@ -615,7 +558,7 @@ namespace PV::Export::Internal
 					}
 				}
 
-				float Length = FVector::Dist(Node.AbsolutePosition, BasePosition);
+				const float Length = FVector::Dist(Node.AbsolutePosition, BasePosition);
 				Element.Length = Length;
 				Element.Radius = Radius * 1.25f;
 
@@ -643,112 +586,252 @@ namespace PV::Export::Internal
 		PhysicsAsset->UpdateBoundsBodiesArray();
 	}
 
-	void BuildWindImportData(
-		FDynamicWindSkeletalImportData& OutImportData,
-		const FManagedArrayCollection& Collection,
-		const TArray<PV::Facades::FBoneNode>& Bones
-	)
+	TArray<int32> ComputeBranchSimulationGroups(const FManagedArrayCollection& InSkeleton)
 	{
-		const FBranchSimulationGroupIndexAttributeConstView SimulationGroupIndices = FBranchSimulationGroupIndexAttribute::GetAttribute(Collection);
-		const PV::FPointEffectiveRadiusAttributeConstView EffectiveRadius = PV::FPointEffectiveRadiusAttribute::FindAttribute(Collection);
-		const PV::FBranchRootEffectiveRadiusAttributeConstView BranchRootEffectiveRadius = PV::FBranchRootEffectiveRadiusAttribute::FindAttribute(Collection);
-		const PV::FPointScaleAttributeConstView PointScale = PV::FPointScaleAttribute::GetAttribute(Collection);
-		const PV::FPointLengthFromRootAttributeConstView LengthFromRoot = PV::FPointLengthFromRootAttribute::GetAttribute(Collection);
-		const PV::Facades::FBranchFacade BranchFacade(Collection);
-		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
-		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
-		bool bLoggedRadiusFallback = false;
+		using namespace PV::PlantTraversalHelper;
 
-		// A branch's ring 0 shares its point index with the parent ring it fuses to.
-		auto ResolveBranchRootRadiusM = [&BranchRootEffectiveRadius, &PointScale, &BranchPointsAttribute, &BranchParentNumberAttribute]
-			(const int32 BranchIndex) -> float
+		const FPointScaleAttributeConstView PointScales = FPointScaleAttribute::FindAttribute(InSkeleton);
+		const FBranchPointsAttributeConstView BranchPoints = FBranchPointsAttribute::FindAttribute(InSkeleton);
+		const FBranchParentNumberAttributeConstView BranchParentNumbers = FBranchParentNumberAttribute::FindAttribute(InSkeleton);
+		const FBranchNumberAttributeConstView BranchNumbers = FBranchNumberAttribute::FindAttribute(InSkeleton);
+
+		TArray<int32> SimulationGroups;
+		if (!ValidateAttributeCollection(PointScales, BranchPoints, BranchParentNumbers, BranchNumbers))
 		{
-			if (BranchRootEffectiveRadius.IsValidIndex(BranchIndex) && BranchRootEffectiveRadius[BranchIndex] > 0.0f)
+			UE_LOGF(LogProceduralVegetation, Warning,
+				"The skeleton carries no branch topology to group for wind, so the exported mesh gets no wind joints.");
+			return SimulationGroups;
+		}
+
+		const int32 NumBranches = BranchPoints.Num();
+
+		TArray<float> BranchRootScales;
+		BranchRootScales.Reserve(NumBranches);
+
+		TBitArray<> PointlessBranches(false, NumBranches);
+
+		float MinScale = TNumericLimits<float>::Max();
+		float MaxScale = TNumericLimits<float>::Min();
+
+		int32 NumPointlessBranches = 0;
+		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+		{
+			if (BranchPoints[BranchIndex].IsEmpty())
 			{
-				return BranchRootEffectiveRadius[BranchIndex] * 0.01f;
+				++NumPointlessBranches;
+				PointlessBranches[BranchIndex] = true;
+				BranchRootScales.Add(0.0f);
+				continue;
 			}
 
-			return PV::AttributesHelper::GetBranchPointScale(
-				PointScale, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0) * 0.01f;
-		};
+			const float RootScale =
+				AttributesHelper::GetBranchPointScale(PointScales, BranchPoints, BranchParentNumbers, BranchIndex, 0);
+			BranchRootScales.Add(RootScale);
 
-		// EffectiveRadius is preferred where it carries a usable value, but the attribute can be present and still
-		// hold zero for a given point. Selecting on IsValidIndex alone then exports that zero and discards the
-		// authored PointScale sitting beside it, which is how a fully authored bone ends up with no section at all.
-		// Select on the VALUE, so a zero effective radius falls through to the authored scale.
-		auto ResolveAuthoredRadiusM = [&EffectiveRadius, &PointScale](const int32 PointIndex) -> float
-		{
-			const float EffectiveCm = EffectiveRadius.IsValidIndex(PointIndex) ? EffectiveRadius[PointIndex] : 0.0f;
-			const float ScaleCm = PointScale.IsValidIndex(PointIndex) ? PointScale[PointIndex] : 0.0f;
-			return (EffectiveCm > 0.0f ? EffectiveCm : ScaleCm) * 0.01f;
-		};
+			MinScale = FMath::Min(MinScale, RootScale);
+			MaxScale = FMath::Max(MaxScale, RootScale);
+		}
 
-		for (const PV::Facades::FBoneNode& Bone : Bones)
+		UE_CLOGF(NumPointlessBranches > 0, LogProceduralVegetation, Warning,
+			"%i of %i branches carry no points, so they take the thinnest wind simulation group.",
+			NumPointlessBranches, NumBranches);
+
+		const UE::Math::TVector2<float> InputRange(MinScale, MaxScale);
+		const UE::Math::TVector2<float> OutputRange(1.0f, 0.0f);
+		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
 		{
-			if (Bone.BranchIndex == INDEX_NONE)
+			BranchRootScales[BranchIndex] = PointlessBranches[BranchIndex]
+				? OutputRange.X
+				: FMath::GetMappedRangeValueClamped(InputRange, OutputRange, BranchRootScales[BranchIndex]);
+		}
+
+		const FBranchNumberToIndexTable BranchNumberToIndex(BranchNumbers);
+		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+		{
+			if (PointlessBranches[BranchIndex])
 			{
 				continue;
 			}
 
-			const int32 SimulationGroupIndex = SimulationGroupIndices[Bone.BranchIndex];
-			const int32 ParentBoneIndex = Bone.ParentBoneIndex;
+			const int32 ParentIndex = GetBranchParentIndex(BranchParentNumbers, BranchNumberToIndex, BranchIndex);
+			if (BranchRootScales.IsValidIndex(ParentIndex) && ParentIndex > 0 && !PointlessBranches[ParentIndex])
+			{
+				BranchRootScales[ParentIndex] = FMath::Min(BranchRootScales[BranchIndex], BranchRootScales[ParentIndex]);
+			}
+		}
 
-			FDynamicWindJointImportData Joint;
-			Joint.JointName = Bone.BoneName;
-			Joint.SimulationGroupIndex = SimulationGroupIndex;
+		SimulationGroups.Reserve(NumBranches);
+		for (const float RootScale : BranchRootScales)
+		{
+			SimulationGroups.Add(FMath::RoundToInt32(RootScale * 2.0f));
+		}
+
+		return SimulationGroups;
+	}
+
+	TArray<FJointRadiusProfile> ComputeJointRadiusProfiles(
+		const FManagedArrayCollection& InSkeleton,
+		const TConstArrayView<PV::Facades::FBoneNode> InBones
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::Internal::ComputeJointRadiusProfiles);
+
+		using namespace PV::PlantTraversalHelper;
+
+		constexpr float CmToM = 0.01f;
+
+		TArray<FJointRadiusProfile> Profiles;
+
+		const FPointEffectiveRadiusAttributeConstView EffectiveRadii = FPointEffectiveRadiusAttribute::FindAttribute(InSkeleton);
+		const FBranchRootEffectiveRadiusAttributeConstView BranchRootEffectiveRadii =
+			FBranchRootEffectiveRadiusAttribute::FindAttribute(InSkeleton);
+		const FPointScaleAttributeConstView PointScales = FPointScaleAttribute::FindAttribute(InSkeleton);
+		const FPointLengthFromRootAttributeConstView LengthFromRoot = FPointLengthFromRootAttribute::FindAttribute(InSkeleton);
+		const FBranchPointsAttributeConstView BranchPoints = FBranchPointsAttribute::FindAttribute(InSkeleton);
+		const FBranchParentNumberAttributeConstView BranchParentNumbers = FBranchParentNumberAttribute::FindAttribute(InSkeleton);
+
+		if (!ValidateAttributeCollection(PointScales, LengthFromRoot, BranchPoints, BranchParentNumbers))
+		{
+			UE_LOGF(LogProceduralVegetation, Warning,
+				"The skeleton carries no ring data to profile, so the exported wind joints get no authored structural radius.");
+			return Profiles;
+		}
+
+		// A branch's ring 0 shares its point index with the parent ring it fuses to.
+		const auto ResolveBranchRootRadiusM =
+			[&BranchRootEffectiveRadii, &PointScales, &BranchPoints, &BranchParentNumbers](const int32 InBranchIndex) -> float
+			{
+				if (BranchRootEffectiveRadii.IsValidIndex(InBranchIndex) && BranchRootEffectiveRadii[InBranchIndex] > 0.0f)
+				{
+					return BranchRootEffectiveRadii[InBranchIndex] * CmToM;
+				}
+
+				// The fallback extrapolation is calibrated to ring spacing, so it over-extrapolates on the canonical skeleton.
+				return AttributesHelper::GetBranchPointScale(
+					PointScales, BranchPoints, BranchParentNumbers, InBranchIndex, 0) * CmToM;
+			};
+
+		// A present EffectiveRadius attribute can still hold zero, so select on the value, not the index.
+		const auto ResolveAuthoredRadiusM = [&EffectiveRadii, &PointScales](const int32 InPointIndex) -> float
+			{
+				const float EffectiveCm = EffectiveRadii.IsValidIndex(InPointIndex) ? EffectiveRadii[InPointIndex] : 0.0f;
+				const float ScaleCm = PointScales.IsValidIndex(InPointIndex) ? PointScales[InPointIndex] : 0.0f;
+				return (EffectiveCm > 0.0f ? EffectiveCm : ScaleCm) * CmToM;
+			};
+
+		TArray<int32> BranchLocalIndexByPoint;
+		BranchLocalIndexByPoint.Init(INDEX_NONE, PointScales.Num());
+		for (int32 BranchIndex = 0; BranchIndex < BranchPoints.Num(); ++BranchIndex)
+		{
+			const TArray<int32>& BranchPointIndices = BranchPoints[BranchIndex];
+			for (int32 LocalIndex = 0; LocalIndex < BranchPointIndices.Num(); ++LocalIndex)
+			{
+				if (BranchLocalIndexByPoint.IsValidIndex(BranchPointIndices[LocalIndex]))
+				{
+					BranchLocalIndexByPoint[BranchPointIndices[LocalIndex]] = LocalIndex;
+				}
+			}
+		}
+
+		// A junction ring belongs to both branches it joins, so the cached local index only stands in for a search once confirmed.
+		const auto FindBranchLocalIndex =
+			[&BranchPoints, &BranchLocalIndexByPoint](const int32 InBranchIndex, const int32 InPointIndex) -> int32
+			{
+				const TArray<int32>& BranchPointIndices = BranchPoints[InBranchIndex];
+				const int32 CachedIndex = BranchLocalIndexByPoint.IsValidIndex(InPointIndex)
+					? BranchLocalIndexByPoint[InPointIndex]
+					: INDEX_NONE;
+
+				return (BranchPointIndices.IsValidIndex(CachedIndex) && BranchPointIndices[CachedIndex] == InPointIndex)
+					? CachedIndex
+					: BranchPointIndices.Find(InPointIndex);
+			};
+
+		// RecreateOriginalSkeleton orders branch points by length from root, so the next ring along is the next strictly longer entry.
+		const auto FindNextPointIndex =
+			[&BranchPoints, &LengthFromRoot, &FindBranchLocalIndex](const int32 InBranchIndex, const int32 InPointIndex) -> int32
+			{
+				const int32 LocalIndex = FindBranchLocalIndex(InBranchIndex, InPointIndex);
+				if (LocalIndex == INDEX_NONE || !LengthFromRoot.IsValidIndex(InPointIndex))
+				{
+					return INDEX_NONE;
+				}
+
+				const TArray<int32>& BranchPointIndices = BranchPoints[InBranchIndex];
+				for (int32 NextLocalIndex = LocalIndex + 1; NextLocalIndex < BranchPointIndices.Num(); ++NextLocalIndex)
+				{
+					const int32 CandidatePointIndex = BranchPointIndices[NextLocalIndex];
+					if (LengthFromRoot.IsValidIndex(CandidatePointIndex)
+						&& LengthFromRoot[CandidatePointIndex] > LengthFromRoot[InPointIndex])
+					{
+						return CandidatePointIndex;
+					}
+				}
+
+				return INDEX_NONE;
+			};
+
+		Profiles.Reserve(InBones.Num());
+
+		int32 NumBonesWithoutProfile = 0;
+		for (const PV::Facades::FBoneNode& Bone : InBones)
+		{
+			FJointRadiusProfile& Profile = Profiles.AddDefaulted_GetRef();
+
+			if (Bone.PointIndex == INDEX_NONE
+				|| !BranchPoints.IsValidIndex(Bone.BranchIndex)
+				|| !InBones.IsValidIndex(Bone.ParentBoneIndex))
+			{
+				++NumBonesWithoutProfile;
+				continue;
+			}
+
+			const auto AddSample = [&Profile](const float InDistanceM, const float InRadiusM)
+				{
+					if (!FMath::IsFinite(InDistanceM) || !FMath::IsFinite(InRadiusM) || InRadiusM <= 0.0f)
+					{
+						return;
+					}
+
+					if (!Profile.SampleDistancesM.IsEmpty() && InDistanceM <= Profile.SampleDistancesM.Last())
+					{
+						return;
+					}
+
+					Profile.SampleDistancesM.Add(InDistanceM);
+					Profile.RadiusSamplesM.Add(InRadiusM);
+				};
+
+			const PV::Facades::FBoneNode& ParentBone = InBones[Bone.ParentBoneIndex];
+			const int32 NextPointIndex = FindNextPointIndex(Bone.BranchIndex, Bone.PointIndex);
 
 			int32 StartPointIndex = INDEX_NONE;
 			int32 EndPointIndex = INDEX_NONE;
 			bool bParentInSameBranch = false;
 
-			if (Bone.PointIndex != INDEX_NONE && LengthFromRoot.IsValidIndex(Bone.PointIndex))
+			if (LengthFromRoot.IsValidIndex(Bone.PointIndex))
 			{
-				const PV::Facades::FBoneNode* ParentBone = Bones.IsValidIndex(ParentBoneIndex) ? &Bones[ParentBoneIndex] : nullptr;
-
-				bParentInSameBranch = ParentBone != nullptr
-					&& ParentBone->BranchIndex == Bone.BranchIndex
-					&& ParentBone->PointIndex != INDEX_NONE
-					&& LengthFromRoot.IsValidIndex(ParentBone->PointIndex);
+				bParentInSameBranch = ParentBone.BranchIndex == Bone.BranchIndex
+					&& ParentBone.PointIndex != INDEX_NONE
+					&& LengthFromRoot.IsValidIndex(ParentBone.PointIndex);
 
 				if (bParentInSameBranch)
 				{
-					StartPointIndex = ParentBone->PointIndex;
+					StartPointIndex = ParentBone.PointIndex;
 					EndPointIndex = Bone.PointIndex;
 				}
-				else
+				else if (NextPointIndex != INDEX_NONE)
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(Bone.BranchIndex);
-					float NearestDelta = TNumericLimits<float>::Max();
-					for (const int32 CandidatePointIndex : BranchPoints)
-					{
-						if (CandidatePointIndex == Bone.PointIndex || !LengthFromRoot.IsValidIndex(CandidatePointIndex))
-						{
-							continue;
-						}
-
-						const float Delta = LengthFromRoot[CandidatePointIndex] - LengthFromRoot[Bone.PointIndex];
-						if (Delta > 0.0f && Delta < NearestDelta)
-						{
-							NearestDelta = Delta;
-							EndPointIndex = CandidatePointIndex;
-						}
-					}
-
-					if (EndPointIndex != INDEX_NONE)
-					{
-						StartPointIndex = Bone.PointIndex;
-					}
+					StartPointIndex = Bone.PointIndex;
+					EndPointIndex = NextPointIndex;
 				}
 			}
 
-			const bool bBranchRoot = StartPointIndex != INDEX_NONE
-				&& !bParentInSameBranch
-				&& Bones.IsValidIndex(ParentBoneIndex);
+			// A bone whose parent sits on another branch grows out of a junction, so its section starts at the fused root ring.
+			const bool bBranchRoot = StartPointIndex != INDEX_NONE && !bParentInSameBranch;
 
-			// The segment's end radii seed the two-sample profile below when the branch carries no
-			// intermediate rings, so they outlive the block that resolves them.
-			float AuthoredRadiusStartM = 0.0f;
-			float AuthoredRadiusEndM = 0.0f;
+			float RadiusStartM = 0.0f;
+			float RadiusEndM = 0.0f;
 
 			if (StartPointIndex != INDEX_NONE && EndPointIndex != INDEX_NONE)
 			{
@@ -756,103 +839,303 @@ namespace PV::Export::Internal
 
 				if (bBranchRoot)
 				{
-					const float BindSpanM = FVector::Distance(Bone.AbsolutePosition, Bones[ParentBoneIndex].AbsolutePosition) * 0.01f;
-					Joint.AuthoredSegmentLengthM = (BindSpanM > UE_KINDA_SMALL_NUMBER) ? BindSpanM : AuthoredSpanM;
+					const float BindSpanM = FVector::Distance(Bone.AbsolutePosition, ParentBone.AbsolutePosition) * CmToM;
+					Profile.SegmentLengthM = (BindSpanM > UE_KINDA_SMALL_NUMBER) ? BindSpanM : AuthoredSpanM;
 				}
 				else
 				{
-					Joint.AuthoredSegmentLengthM = AuthoredSpanM;
+					Profile.SegmentLengthM = AuthoredSpanM;
 				}
 
-				AuthoredRadiusStartM = bBranchRoot
+				RadiusStartM = bBranchRoot
 					? ResolveBranchRootRadiusM(Bone.BranchIndex)
 					: ResolveAuthoredRadiusM(StartPointIndex);
-				AuthoredRadiusEndM = ResolveAuthoredRadiusM(EndPointIndex);
+
+				// The branch-root segment ends at the bone, not at the next ring that only proves the bone is off the tip.
+				RadiusEndM = ResolveAuthoredRadiusM(Bone.PointIndex);
 			}
 
-			if (Joint.AuthoredSegmentLengthM > 0.0f)
+			if (FMath::IsFinite(Profile.SegmentLengthM) && Profile.SegmentLengthM > 0.0f)
 			{
-				if (bBranchRoot)
+				if (!bBranchRoot)
 				{
-					Joint.AuthoredSampleDistancesM = { 0.0f, Joint.AuthoredSegmentLengthM };
-					Joint.AuthoredRadiusSamplesM = { AuthoredRadiusStartM, AuthoredRadiusEndM };
-				}
+					const TArray<int32>& BranchPointIndices = BranchPoints[Bone.BranchIndex];
+					const float StartDistanceM = LengthFromRoot[StartPointIndex];
+					const float EndDistanceM = StartDistanceM + Profile.SegmentLengthM;
+					const int32 StartLocalIndex = FindBranchLocalIndex(Bone.BranchIndex, StartPointIndex);
 
-				const float StartDistanceM = bBranchRoot ? 0.0f : LengthFromRoot[StartPointIndex];
-				const float EndDistanceM = StartDistanceM + Joint.AuthoredSegmentLengthM;
-				const TArray<int32>& BranchPoints = BranchFacade.GetPoints(Bone.BranchIndex);
-
-				for (const int32 PointIndex : BranchPoints)
-				{
-					if (bBranchRoot)
+					for (int32 LocalIndex = FMath::Max(StartLocalIndex, 0); LocalIndex < BranchPointIndices.Num(); ++LocalIndex)
 					{
-						break;
-					}
-
-					if (LengthFromRoot.IsValidIndex(PointIndex)
-						&& LengthFromRoot[PointIndex] >= StartDistanceM
-						&& LengthFromRoot[PointIndex] <= EndDistanceM)
-					{
-						Joint.AuthoredSampleDistancesM.Add(LengthFromRoot[PointIndex] - StartDistanceM);
-						Joint.AuthoredRadiusSamplesM.Add(ResolveAuthoredRadiusM(PointIndex));
-					}
-				}
-
-				if (Joint.AuthoredRadiusSamplesM.Num() < 2)
-				{
-					Joint.AuthoredSampleDistancesM = { 0.0f, Joint.AuthoredSegmentLengthM };
-					Joint.AuthoredRadiusSamplesM = { AuthoredRadiusStartM, AuthoredRadiusEndM };
-				}
-			}
-
-			if (Joint.AuthoredSegmentLengthM <= 0.0f
-				&& Bone.PointIndex != INDEX_NONE
-				&& Bones.IsValidIndex(ParentBoneIndex))
-			{
-				const float OwnRadiusM = BranchFacade.IsTrunk(Bone.BranchIndex)
-					? ResolveAuthoredRadiusM(Bone.PointIndex)
-					: ResolveBranchRootRadiusM(Bone.BranchIndex);
-
-				const TArray<int32>& BranchPoints = BranchFacade.GetPoints(Bone.BranchIndex);
-				float NextPointSpanM = TNumericLimits<float>::Max();
-
-				if (LengthFromRoot.IsValidIndex(Bone.PointIndex))
-				{
-					for (const int32 PointIndex : BranchPoints)
-					{
-						if (PointIndex != Bone.PointIndex && LengthFromRoot.IsValidIndex(PointIndex))
+						const int32 PointIndex = BranchPointIndices[LocalIndex];
+						if (!LengthFromRoot.IsValidIndex(PointIndex))
 						{
-							const float DeltaM = LengthFromRoot[PointIndex] - LengthFromRoot[Bone.PointIndex];
-							if (DeltaM > 0.0f)
-							{
-								NextPointSpanM = FMath::Min(NextPointSpanM, DeltaM);
-							}
+							continue;
+						}
+
+						if (LengthFromRoot[PointIndex] > EndDistanceM)
+						{
+							break;
+						}
+
+						if (LengthFromRoot[PointIndex] >= StartDistanceM)
+						{
+							AddSample(LengthFromRoot[PointIndex] - StartDistanceM, ResolveAuthoredRadiusM(PointIndex));
 						}
 					}
 				}
 
-				const float BindSpanM = FVector::Distance(
-					Bone.AbsolutePosition, Bones[ParentBoneIndex].AbsolutePosition) * 0.01f;
-				const float SpanM = (NextPointSpanM < TNumericLimits<float>::Max())
-					? NextPointSpanM
-					: BindSpanM;
-
-				if (OwnRadiusM > 0.0f && SpanM > UE_KINDA_SMALL_NUMBER)
+				if (Profile.RadiusSamplesM.Num() < 2)
 				{
-					Joint.AuthoredSegmentLengthM = SpanM;
-					Joint.AuthoredSampleDistancesM = { 0.0f, SpanM };
-					Joint.AuthoredRadiusSamplesM = { OwnRadiusM, OwnRadiusM };
+					Profile.SampleDistancesM.Reset(2);
+					Profile.RadiusSamplesM.Reset(2);
+					AddSample(0.0f, RadiusStartM);
+					AddSample(Profile.SegmentLengthM, RadiusEndM);
+				}
+			}
+			else
+			{
+				// A bone never sits on a child branch's fused ring 0, so only a branch's root bone starts at the junction radius.
+				const float OwnRadiusM = ResolveAuthoredRadiusM(Bone.PointIndex);
+				const float FallbackEndRadiusM = (OwnRadiusM > 0.0f) ? OwnRadiusM : ResolveBranchRootRadiusM(Bone.BranchIndex);
+				const float FallbackStartRadiusM = bParentInSameBranch
+					? FallbackEndRadiusM
+					: ResolveBranchRootRadiusM(Bone.BranchIndex);
+
+				const float SpanM = (NextPointIndex != INDEX_NONE)
+					? LengthFromRoot[NextPointIndex] - LengthFromRoot[Bone.PointIndex]
+					: FVector::Distance(Bone.AbsolutePosition, ParentBone.AbsolutePosition) * CmToM;
+
+				if (FallbackEndRadiusM > 0.0f && SpanM > UE_KINDA_SMALL_NUMBER)
+				{
+					Profile.SegmentLengthM = SpanM;
+					AddSample(0.0f, FallbackStartRadiusM);
+					AddSample(SpanM, FallbackEndRadiusM);
 				}
 			}
 
-			if (Joint.AuthoredSegmentLengthM <= 0.0f && !bLoggedRadiusFallback)
+			if (Profile.RadiusSamplesM.Num() < 2)
 			{
-				UE_LOGF(LogProceduralVegetation, Warning, "PVE DynamicWind export: authored structural radius/segment data unavailable for one or more bones; using fallback.");
-				bLoggedRadiusFallback = true;
+				Profile.SegmentLengthM = 0.0f;
+				Profile.SampleDistancesM.Reset();
+				Profile.RadiusSamplesM.Reset();
+				++NumBonesWithoutProfile;
+			}
+		}
+
+		UE_CLOGF(NumBonesWithoutProfile > 0, LogProceduralVegetation, Warning,
+			"%i of %i bones carry no usable authored radius data, so their wind sections are derived from the mesh instead.",
+			NumBonesWithoutProfile, InBones.Num());
+
+		return Profiles;
+	}
+
+	void BuildWindImportData(
+		FDynamicWindSkeletalImportData& OutImportData,
+		const TConstArrayView<int32> InBranchSimulationGroups,
+		const TConstArrayView<PV::Facades::FBoneNode> InBones,
+		const TConstArrayView<FJointRadiusProfile> InJointRadiusProfiles
+	)
+	{
+		OutImportData.Joints.Reset(InBones.Num());
+
+		for (int32 BoneIndex = 0; BoneIndex < InBones.Num(); ++BoneIndex)
+		{
+			const PV::Facades::FBoneNode& Bone = InBones[BoneIndex];
+			if (!InBranchSimulationGroups.IsValidIndex(Bone.BranchIndex))
+			{
+				continue;
 			}
 
-			OutImportData.Joints.Add(MoveTemp(Joint));
+			FDynamicWindJointImportData& Joint = OutImportData.Joints.AddDefaulted_GetRef();
+			Joint.JointName = Bone.BoneName;
+			Joint.SimulationGroupIndex = InBranchSimulationGroups[Bone.BranchIndex];
+
+			if (InJointRadiusProfiles.IsValidIndex(BoneIndex))
+			{
+				const FJointRadiusProfile& Profile = InJointRadiusProfiles[BoneIndex];
+				Joint.AuthoredSegmentLengthM = Profile.SegmentLengthM;
+				Joint.AuthoredSampleDistancesM = Profile.SampleDistancesM;
+				Joint.AuthoredRadiusSamplesM = Profile.RadiusSamplesM;
+			}
 		}
+	}
+
+	FFoliageBoneTable BuildFoliageBoneTable(
+		const int32 InNumPlantBones,
+		const TArray<TArray<FTransform>>& InInstanceTransforms,
+		const TArray<TArray<int32>>& InParentBones,
+		const TArray<TArray<int32>>& InInstanceIDs
+	)
+	{
+		check(InInstanceTransforms.Num() == InParentBones.Num());
+
+		int32 NumInstances = 0;
+		for (const TArray<int32>& EntryParents : InParentBones)
+		{
+			NumInstances += EntryParents.Num();
+		}
+
+		FFoliageBoneTable Table;
+		Table.ParentBones.Reserve(NumInstances);
+		Table.Transforms.Reserve(NumInstances);
+		Table.BoneByInstanceID.Reserve(NumInstances);
+
+		bool bAllIdentified = NumInstances > 0;
+		for (int32 EntryIndex = 0; EntryIndex < InParentBones.Num(); ++EntryIndex)
+		{
+			const TArray<int32>& EntryParents = InParentBones[EntryIndex];
+			const TArray<FTransform>& EntryTransforms = InInstanceTransforms[EntryIndex];
+			check(EntryTransforms.Num() == EntryParents.Num());
+
+			for (int32 InstanceIndex = 0; InstanceIndex < EntryParents.Num(); ++InstanceIndex)
+			{
+				const int32 BoneIndex = InNumPlantBones + Table.ParentBones.Num();
+				Table.ParentBones.Add(EntryParents[InstanceIndex]);
+
+				Table.Transforms.Add(EntryTransforms[InstanceIndex]);
+
+				const int32 InstanceID = InInstanceIDs.IsValidIndex(EntryIndex)
+					&& InInstanceIDs[EntryIndex].IsValidIndex(InstanceIndex)
+					? InInstanceIDs[EntryIndex][InstanceIndex]
+					: INDEX_NONE;
+
+				if (InstanceID == INDEX_NONE || Table.BoneByInstanceID.Contains(InstanceID))
+				{
+					bAllIdentified = false;
+					continue;
+				}
+				Table.BoneByInstanceID.Add(InstanceID, BoneIndex);
+			}
+		}
+
+		Table.bAllIdentified = bAllIdentified;
+		return Table;
+	}
+
+	TArray<FTransform> BuildPlantBoneWorldTransforms(const TConstArrayView<Facades::FBoneNode> InBoneNodes)
+	{
+		TArray<FTransform> PlantBoneWorldTransforms;
+		PlantBoneWorldTransforms.SetNum(InBoneNodes.Num());
+
+		for (const Facades::FBoneNode& BoneNode : InBoneNodes)
+		{
+			FTransform BoneTransform = BoneNode.BoneTransform;
+			if (BoneNode.ParentBoneIndex != INDEX_NONE)
+			{
+				BoneTransform = BoneTransform * FTransform(InBoneNodes[BoneNode.ParentBoneIndex].AbsolutePosition);
+			}
+			PlantBoneWorldTransforms[BoneNode.BoneIndex] = BoneTransform;
+		}
+
+		return PlantBoneWorldTransforms;
+	}
+
+	void SeedChainBones(
+		const TConstArrayView<Facades::FBoneNode> InBoneNodes,
+		const TConstArrayView<FTransform> InPlantBoneTransforms,
+		const FFoliageBoneTable& InFoliageBones,
+		FPVMeshBuffer& OutBuffer
+	)
+	{
+		check(InPlantBoneTransforms.Num() == InBoneNodes.Num());
+
+		const int32 NumPlantBones = InBoneNodes.Num();
+		OutBuffer.SetNumBones(NumPlantBones + InFoliageBones.Num());
+
+		for (const Facades::FBoneNode& BoneNode : InBoneNodes)
+		{
+			OutBuffer.SetBoneName(BoneNode.BoneIndex, BoneNode.BoneName.ToString());
+			OutBuffer.SetBoneParent(BoneNode.BoneIndex, BoneNode.ParentBoneIndex);
+			OutBuffer.SetBoneTransform(BoneNode.BoneIndex, InPlantBoneTransforms[BoneNode.BoneIndex]);
+		}
+
+		for (int32 FoliageBoneIndex = 0; FoliageBoneIndex < InFoliageBones.Num(); ++FoliageBoneIndex)
+		{
+			const int32 BoneIndex = NumPlantBones + FoliageBoneIndex;
+			OutBuffer.SetBoneName(BoneIndex, FString::Printf(TEXT("Foliage_%d"), BoneIndex));
+			OutBuffer.SetBoneParent(BoneIndex, InFoliageBones.ParentBones[FoliageBoneIndex]);
+			OutBuffer.SetBoneTransform(BoneIndex, InFoliageBones.Transforms[FoliageBoneIndex]);
+		}
+	}
+
+	int32 ResolveFoliageInstanceBones(
+		const FFoliageBoneTable& InTable,
+		const int32 InNumPlantBones,
+		TArray<TArray<FTransform>>& InOutInstanceTransforms,
+		const TArray<TArray<int32>>& InInstanceIDs,
+		TArray<TArray<int32>>& OutInstanceBones
+	)
+	{
+		OutInstanceBones.Reset();
+		OutInstanceBones.SetNum(InOutInstanceTransforms.Num());
+
+		int32 NumInstances = 0;
+		for (const TArray<FTransform>& EntryTransforms : InOutInstanceTransforms)
+		{
+			NumInstances += EntryTransforms.Num();
+		}
+
+		const bool bCanBindByOrdinal = !InTable.bAllIdentified && NumInstances == InTable.Num();
+
+		int32 NumDropped = 0;
+		int32 FlatOrdinal = 0;
+		for (int32 EntryIndex = 0; EntryIndex < InOutInstanceTransforms.Num(); ++EntryIndex)
+		{
+			TArray<FTransform>& EntryTransforms = InOutInstanceTransforms[EntryIndex];
+			TArray<int32>& EntryBones = OutInstanceBones[EntryIndex];
+			EntryBones.Reserve(EntryTransforms.Num());
+
+			int32 NumKept = 0;
+			for (int32 InstanceIndex = 0; InstanceIndex < EntryTransforms.Num(); ++InstanceIndex, ++FlatOrdinal)
+			{
+				const int32 InstanceID = InInstanceIDs.IsValidIndex(EntryIndex)
+					&& InInstanceIDs[EntryIndex].IsValidIndex(InstanceIndex)
+					? InInstanceIDs[EntryIndex][InstanceIndex]
+					: INDEX_NONE;
+
+				int32 BoneIndex = INDEX_NONE;
+				if (const int32* const Found = InTable.BoneByInstanceID.Find(InstanceID))
+				{
+					BoneIndex = *Found;
+				}
+				else if (bCanBindByOrdinal && FlatOrdinal < InTable.Num())
+				{
+					BoneIndex = InNumPlantBones + FlatOrdinal;
+				}
+
+				if (BoneIndex == INDEX_NONE)
+				{
+					++NumDropped;
+					continue;
+				}
+
+				EntryTransforms[NumKept++] = MoveTemp(EntryTransforms[InstanceIndex]);
+				EntryBones.Add(BoneIndex);
+			}
+
+			EntryTransforms.SetNum(NumKept, EAllowShrinking::No);
+		}
+
+		return NumDropped;
+	}
+
+	int32 ResolveFoliageBindBones(
+		const FFoliageBoneTable& InTable,
+		const int32 InNumPlantBones,
+		const bool bInCreateDedicatedBones,
+		const TArray<TArray<int32>>& InInstanceParentBones,
+		const TArray<TArray<int32>>& InInstanceIDs,
+		TArray<TArray<FTransform>>& InOutInstanceTransforms,
+		TArray<TArray<int32>>& OutBindBones
+	)
+	{
+		if (!bInCreateDedicatedBones)
+		{
+			OutBindBones = InInstanceParentBones;
+			return 0;
+		}
+
+		return ResolveFoliageInstanceBones(InTable, InNumPlantBones, InOutInstanceTransforms, InInstanceIDs, OutBindBones);
 	}
 }
 
@@ -898,6 +1181,7 @@ namespace PV::Export
 		const bool bBuildNaniteAssemblies = EnumHasAnyFlags(ExportMeshStageMask, EExportMeshStageMask::BuildNaniteAssemblies);
 		const bool bExportSkeletalMesh = EnumHasAnyFlags(ExportMeshStageMask, EExportMeshStageMask::ExportSkeletalMesh);
 		const bool bAddCollision = EnumHasAnyFlags(ExportMeshStageMask, EExportMeshStageMask::AddCollision);
+		const bool bImportDynamicWind = EnumHasAnyFlags(ExportMeshStageMask, EExportMeshStageMask::ImportDynamicWind);
 
 		switch (InStage)
 		{
@@ -914,7 +1198,7 @@ namespace PV::Export
 		case EExportMeshStage::BuildingNaniteAssemblies:
 			return bBuildNaniteAssemblies ? 3.f : 0.f;
 		case EExportMeshStage::ImportingDynamicWind:
-			return bExportSkeletalMesh ? 0.1f : 0.f;
+			return bImportDynamicWind ? 0.1f : 0.f;
 		case EExportMeshStage::BuildingMesh:
 			return bBuildNaniteAssemblies ? 3.f : 4.f;
 		case EExportMeshStage::Complete:
@@ -974,7 +1258,7 @@ namespace PV::Export
 		case EExportMeshStage::BuildingNaniteAssemblies:
 			return EnumHasAnyFlags(ExportMeshStageMask, EExportMeshStageMask::BuildNaniteAssemblies);
 		case EExportMeshStage::ImportingDynamicWind:
-			return EnumHasAnyFlags(ExportMeshStageMask, EExportMeshStageMask::ExportSkeletalMesh);
+			return EnumHasAnyFlags(ExportMeshStageMask, EExportMeshStageMask::ImportDynamicWind);
 		case EExportMeshStage::BuildingMesh:
 			return true;
 		case EExportMeshStage::Complete:
@@ -985,6 +1269,7 @@ namespace PV::Export
 
 		return false;
 	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

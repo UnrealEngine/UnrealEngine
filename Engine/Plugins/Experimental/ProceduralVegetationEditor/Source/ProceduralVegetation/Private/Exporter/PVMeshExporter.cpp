@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_EDITOR
 
@@ -7,23 +7,25 @@
 #include "DynamicWindImportData.h"
 #include "DynamicWindSkeletalData.h"
 #include "EngineAnalytics.h"
-#include "Facades/PVAttributesNames.h"
 #include "MaterialDomain.h"
-#include "MeshDescriptionToDynamicMesh.h"
 #include "ProceduralVegetation.h"
-#include "ProceduralVegetationLink.h"
 #include "ProceduralVegetationModule.h"
-#include "Helpers/PVMeshBuffer.h"
 #include "PVWindSettings.h"
 #include "RenderUtils.h"
-#include "StaticMeshResources.h"
+#include "SkeletalMeshAttributes.h"
 
 #include "Animation/Skeleton.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 
+#include "DataTypes/PVLODData.h"
+
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "Engine/StaticMesh.h"
 
 #include "Exporter/PVAssetHelpers.h"
@@ -31,20 +33,21 @@
 #include "Exporter/PVExportHelper.h"
 #include "Exporter/PVNaniteAssemblyBuilder.h"
 
+#include "Facades/PVAttributesNames.h"
 #include "Facades/PVBoneFacade.h"
 
-#include "Generators/MeshShapeGenerator.h"
-
-#include "GeometryCollection/GeometryCollection.h"
-#include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
-
-#include "HAL/FileManager.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "Helpers/PVAnalyticsHelper.h"
+#include "Helpers/PVMeshBuffer.h"
+
+#include "Implementations/PVBoneBuilder.h"
 
 #include "Params/PVExportParams.h"
 
 #include "PhysicsEngine/PhysicsAsset.h"
+
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "UObject/Package.h"
 
@@ -52,9 +55,39 @@
 
 namespace PV::Export
 {
+	class FPVLODProgressReporter
+	{
+	public:
+		FPVLODProgressReporter(FExportProgressHandler& InHandler, const FStatusReportCallback& InStatusReportCallback);
+
+		~FPVLODProgressReporter();
+
+		UE_NONCOPYABLE(FPVLODProgressReporter)
+
+		void SetNumLODs(int32 InNumLODs);
+
+		void BeginLOD(int32 InLODIndex);
+
+		void UpdateStage(EExportMeshStage InStage, float InInitialStageProgress = 0.0f);
+
+		bool UpdateStageProgress(float InStageProgress);
+
+	private:
+		bool ReportProgress(const FText& InStageText, float InStageProgress);
+
+		FExportProgressHandler& Handler;
+		FStatusReportCallback StatusReportCallback;
+
+		int32 NumLODs = 1;
+		int32 CurrentLODIndex = 0;
+		float ReportedProgress = 0.0f;
+	};
+
 	struct FPVExportOptions
 	{
 		bool bShouldExportFoliage = true;
+
+		bool bCreateFoliageBones = true;
 
 		struct
 		{
@@ -66,132 +99,494 @@ namespace PV::Export
 		bool bEnableCollision = true;
 		EPVCollisionGeneration CollisionGeneration = EPVCollisionGeneration::AllGenerations;
 
+		bool bAddDynamicWind = true;
+
 		TObjectPtr<const UPVWindSettings> WindSettings = nullptr;
 
 		TObjectPtr<UPhysicsAsset> PhysicsAsset = nullptr;
 	};
 
-	static bool ExportCollectionToStaticMesh(
-		TObjectPtr<UStaticMesh> ExportMesh,
-		const FManagedArrayCollection& Collection,
-		FPVExportOptions ExportOptions,
-		TArray<UPackage*>& OutModifiedPackages,
-		FExportProgressHandler& ExportProgressHandler
-	)
+	namespace
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionToStaticMesh);
-
-		FPVMeshBuffer VegetationMesh;
-		VegetationMesh.DisableBones();
-
-		TUniquePtr<FGeometryCollection> InGeometryCollection(Collection.NewCopy<FGeometryCollection>());
-
-		TArray<FSoftObjectPath> FoliagePaths;
-		TArray<TArray<FTransform>> FoliageInstanceTransforms;
-		bool bHasFoliage = Internal::GetFoliageInstances(Collection, FoliagePaths, FoliageInstanceTransforms);
-		bHasFoliage &= FoliagePaths.Num() > 0 && FoliageInstanceTransforms.Num() > 0;
-
-		ExportProgressHandler.UpdateStage(EExportMeshStage::InitializingExportMesh);
+		void ZeroReductionSettings(FSkeletalMeshLODInfo& InOutLODInfo)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::InitializingExportMesh);
+			InOutLODInfo.ReductionSettings.NumOfTrianglesPercentage = 1.0f;
+			InOutLODInfo.ReductionSettings.MaxNumOfTriangles = TNumericLimits<uint32>::Max();
+			InOutLODInfo.ReductionSettings.MaxNumOfTrianglesPercentage = TNumericLimits<uint32>::Max();
+			InOutLODInfo.ReductionSettings.NumOfVertPercentage = 1.0f;
+			InOutLODInfo.ReductionSettings.MaxNumOfVerts = TNumericLimits<uint32>::Max();
+			InOutLODInfo.ReductionSettings.MaxNumOfVertsPercentage = TNumericLimits<uint32>::Max();
+			InOutLODInfo.ReductionSettings.MaxDeviationPercentage = 0.0f;
+		}
+
+		bool IsPerLODStage(const EExportMeshStage InStage)
+		{
+			switch (InStage)
+			{
+			case EExportMeshStage::InitializingExportMesh:
+			case EExportMeshStage::CreatingSkeleton:
+			case EExportMeshStage::AddingCollision:
+			case EExportMeshStage::CombiningMeshes:
+			case EExportMeshStage::CopyingMeshDataToOutputMesh:
+				return true;
+			default:
+				return false;
+			}
+		}
+
+		float ResolveLODScreenSize(const int32 InLODIndex, const float InPreviousScreenSize)
+		{
+			if (InLODIndex == 0)
+			{
+				return 1.0f;
+			}
+
+			const float AutoScreenSize = FMath::Pow(0.75f, static_cast<float>(InLODIndex));
+			return FMath::Clamp(AutoScreenSize, 0.0f, FMath::Max(InPreviousScreenSize - 0.01f, 0.0f));
+		}
+
+		enum class EFoliageBoneMode
+		{
+			None,
+			BindToExisting,
+		};
+
+		bool AppendFoliageMeshes(
+			const TArray<FSoftObjectPath>& InFoliagePaths,
+			const TArray<TArray<FTransform>>& InInstanceTransforms,
+			const EFoliageBoneMode InBoneMode,
+			const TArray<TArray<int32>>* const InInstanceBoneIndices,
+			const int32 InNumInstances,
+			FPVMeshBuffer& InOutBuffer
+		)
+		{
+			if (InBoneMode == EFoliageBoneMode::BindToExisting && !InInstanceBoneIndices)
+			{
+				ensureMsgf(false, TEXT("Foliage was asked to bind to existing bones without any bone indices."));
+				return false;
+			}
+
+			const TArray<TArray<int32>>* const InInstanceParentBones =
+				InBoneMode == EFoliageBoneMode::BindToExisting ? InInstanceBoneIndices : nullptr;
+			TArray<FTransform> FoliageTransforms;
+			FoliageTransforms.Reserve(InNumInstances);
+			TArray<TSharedPtr<FMeshDescription>> FoliageMeshes;
+			FoliageMeshes.Reserve(InNumInstances);
+			TArray<TArray<FSoftObjectPath>> FoliageMaterials;
+			FoliageMaterials.Reserve(InNumInstances);
+			TArray<int32> FoliageParentBones;
+			if (InInstanceParentBones)
+			{
+				FoliageParentBones.Reserve(InNumInstances);
+			}
+
+			for (int32 Index = 0; Index < InFoliagePaths.Num(); ++Index)
+			{
+				const TObjectPtr<UObject> MeshObject = InFoliagePaths[Index].TryLoad(nullptr, static_cast<ELoadFlags>(LOAD_NoWarn | LOAD_Quiet));
+				TArray<FSoftObjectPath> CurrentFoliageMaterials;
+				const TSharedPtr<FMeshDescription> FoliageMeshDescription =
+					Internal::GetMeshDescriptionFromMesh(MeshObject, CurrentFoliageMaterials);
+				if (!FoliageMeshDescription)
+				{
+					continue;
+				}
+
+				if (InInstanceParentBones
+					&& (!InInstanceParentBones->IsValidIndex(Index)
+						|| (*InInstanceParentBones)[Index].Num() != InInstanceTransforms[Index].Num()))
+				{
+					ensureMsgf(false, TEXT("Foliage instance transforms and parent bones are out of sync for foliage %d, aborting export."), Index);
+					return false;
+				}
+
+				for (int32 FoliageInstanceIndex = 0; FoliageInstanceIndex < InInstanceTransforms[Index].Num(); ++FoliageInstanceIndex)
+				{
+					FoliageTransforms.Add(InInstanceTransforms[Index][FoliageInstanceIndex]);
+					FoliageMeshes.Add(FoliageMeshDescription);
+					FoliageMaterials.Add(CurrentFoliageMaterials);
+					if (InInstanceParentBones)
+					{
+						FoliageParentBones.Add((*InInstanceParentBones)[Index][FoliageInstanceIndex]);
+					}
+				}
+			}
+
+			if (FoliageMeshes.IsEmpty())
+			{
+				return true;
+			}
 
 			FAppendFromMeshOptions Options;
 			Options.bCopyBones = false;
 			Options.bCreateDefaultBoneHierarchy = false;
-			Options.SetMaterials(Internal::GetMaterialsFromCollection(*InGeometryCollection));
-
-			if (!ExportProgressHandler.UpdateStageProgress(0.2f))
+			if (InInstanceParentBones)
 			{
+				Options.BoneParentCopyBehavior = EBoneParentCopyBehavior::UseBoneParents;
+				Options.BoneParents = MoveTemp(FoliageParentBones);
+			}
+			Options.InstanceTransforms = MoveTemp(FoliageTransforms);
+			Options.InstanceMaterials = MoveTemp(FoliageMaterials);
+			InOutBuffer.AppendFromMeshDescriptions(FoliageMeshes, Options);
+
+			return true;
+		}
+
+		FAppendFromMeshOptions MakeLODAppendOptions(const FPVExportSource& InSource, const FPVExportLODSource& InLODSource, FPVMeshBuffer& InOutBuffer)
+		{
+			for (const FSoftObjectPath& MaterialSlot : InSource.MaterialSlots)
+			{
+				InOutBuffer.AddUniqueMaterial(MaterialSlot);
+			}
+
+			FAppendFromMeshOptions Options;
+			Options.bCopyBones = false;
+			Options.bCreateDefaultBoneHierarchy = false;
+			Options.BoneParentCopyBehavior = EBoneParentCopyBehavior::CreateRootBones;
+			Options.SetMaterials(InLODSource.MaterialPaths);
+			return Options;
+		}
+
+		int32 FindNonDenseBoneIndex(const TConstArrayView<Facades::FBoneNode> InBones)
+		{
+			for (int32 BoneIndex = 0; BoneIndex < InBones.Num(); ++BoneIndex)
+			{
+				if (InBones[BoneIndex].BoneIndex != BoneIndex)
+				{
+					return BoneIndex;
+				}
+			}
+
+			return INDEX_NONE;
+		}
+
+		bool NeedsBoneFallback(const FPVExportSource& InSource)
+		{
+			const TArray<Facades::FBoneNode> BoneNodes = Facades::FBoneFacade(*InSource.OriginalSkeleton).GetBoneDataFromCollection();
+			if (BoneNodes.IsEmpty())
+			{
+				return true;
+			}
+
+			const int32 NonDensePosition = FindNonDenseBoneIndex(BoneNodes);
+			if (NonDensePosition != INDEX_NONE)
+			{
+				UE_LOGF(LogProceduralVegetation, Warning,
+					"Bone at position %i of the incoming skeleton reports index %i, so its skin weights cannot be trusted. "
+					"Rebuilding the whole bone set; add a Bone Builder node upstream to control it.",
+					NonDensePosition, BoneNodes[NonDensePosition].BoneIndex);
+				return true;
+			}
+
+			for (const FPVExportLODSource& LODSource : InSource.LODs)
+			{
+				const UE::Geometry::FDynamicMesh3& Mesh = *LODSource.LODData->Mesh;
+				if (!Mesh.HasAttributes()
+					|| Mesh.Attributes()->GetSkinWeightsAttribute(FSkeletalMeshAttributes::DefaultSkinWeightProfileName) == nullptr)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		bool BuildFallbackBonesAndSkinning(
+			const FPVExportSource& InSource,
+			FManagedArrayCollection& OutSkeleton,
+			TArray<FPVLODData>& OutLODs,
+			FPVExportSource& OutSource
+		)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::BuildFallbackBonesAndSkinning);
+
+			UE_LOGF(LogProceduralVegetation, Log,
+				"The mesh data reaching export carries no usable bone set or no skin weights; building them with default "
+				"settings. Add a Bone Builder node upstream to control bone reduction per tier.");
+
+			const FPVLODData& SourceLOD = *InSource.LODs[0].LODData;
+
+			OutSkeleton = *InSource.OriginalSkeleton;
+			if (!OutSkeleton.HasGroup(PV::GroupNames::PointGroup) || OutSkeleton.NumElements(PV::GroupNames::PointGroup) == 0)
+			{
+				if (!FPVBoneBuilder::RecreateOriginalSkeleton(SourceLOD.GetSkeletonCollection(), OutSkeleton))
+				{
+					UE_LOGF(LogProceduralVegetation, Error, "Failed to export skeletal mesh: no skeleton could be recreated from the source LOD.");
+					return false;
+				}
+			}
+
+			if (!FPVBoneBuilder::CreateBones(OutSkeleton, FPVBoneBuilderParams()))
+			{
+				UE_LOGF(LogProceduralVegetation, Error, "Failed to export skeletal mesh: no bones could be created from the growth data.");
 				return false;
 			}
 
-			VegetationMesh.AppendFromGeometryCollection(*InGeometryCollection, Options);
+			OutLODs.Reserve(InSource.NumLODs());
+			for (const FPVExportLODSource& LODSource : InSource.LODs)
+			{
+				FPVLODData& LOD = OutLODs.Add_GetRef(*LODSource.LODData);
+				LOD.UnshareMesh();
+			}
 
-			if (!ExportProgressHandler.UpdateStageProgress(1.f))
+			if (!FPVBoneBuilder::SkinLODs(OutSkeleton, OutLODs))
+			{
+				UE_LOGF(LogProceduralVegetation, Warning, "Not every LOD could be skinned; the ones that failed will render unskinned.");
+			}
+
+			OutSource.OriginalSkeleton = &OutSkeleton;
+			OutSource.MaterialSlots = InSource.MaterialSlots;
+			OutSource.LODs.Reserve(OutLODs.Num());
+			for (int32 LODIndex = 0; LODIndex < OutLODs.Num(); ++LODIndex)
+			{
+				FPVExportLODSource& LODSource = OutSource.LODs.AddDefaulted_GetRef();
+				LODSource.LODData = &OutLODs[LODIndex];
+				LODSource.MaterialPaths = InSource.LODs[LODIndex].MaterialPaths;
+			}
+
+			return true;
+		}
+	}
+
+	FPVLODProgressReporter::FPVLODProgressReporter(FExportProgressHandler& InHandler, const FStatusReportCallback& InStatusReportCallback)
+		: Handler(InHandler)
+		, StatusReportCallback(InStatusReportCallback)
+	{
+		Handler.OnExportProgressUpdate.BindRaw(this, &FPVLODProgressReporter::ReportProgress);
+	}
+
+	FPVLODProgressReporter::~FPVLODProgressReporter()
+	{
+		Handler.OnExportProgressUpdate.Unbind();
+	}
+
+	void FPVLODProgressReporter::SetNumLODs(const int32 InNumLODs)
+	{
+		NumLODs = FMath::Max(InNumLODs, 1);
+		CurrentLODIndex = FMath::Min(CurrentLODIndex, NumLODs - 1);
+	}
+
+	void FPVLODProgressReporter::BeginLOD(const int32 InLODIndex)
+	{
+		CurrentLODIndex = FMath::Clamp(InLODIndex, 0, NumLODs - 1);
+	}
+
+	void FPVLODProgressReporter::UpdateStage(const EExportMeshStage InStage, const float InInitialStageProgress)
+	{
+		Handler.UpdateStage(InStage, InInitialStageProgress);
+	}
+
+	bool FPVLODProgressReporter::UpdateStageProgress(const float InStageProgress)
+	{
+		return Handler.UpdateStageProgress(InStageProgress);
+	}
+
+	bool FPVLODProgressReporter::ReportProgress(const FText& InStageText, const float InStageProgress)
+	{
+		const bool bIsPerLODStage = IsPerLODStage(Handler.GetCurrentStage());
+		const int32 SliceIndex = bIsPerLODStage ? CurrentLODIndex : NumLODs - 1;
+
+		ReportedProgress = FMath::Max(ReportedProgress, (SliceIndex + InStageProgress) / NumLODs);
+
+		if (!bIsPerLODStage || NumLODs == 1)
+		{
+			return StatusReportCallback(InStageText, ReportedProgress);
+		}
+
+		return StatusReportCallback(
+			FText::Format(LOCTEXT("ExportMeshStatus_LODSuffix", "{0} (LOD {1}/{2})"), InStageText, CurrentLODIndex + 1, NumLODs),
+			ReportedProgress
+		);
+	}
+
+	bool FPVExportSource::IsValid() const
+	{
+		if (OriginalSkeleton == nullptr || LODs.IsEmpty())
+		{
+			return false;
+		}
+
+		for (const FPVExportLODSource& LODSource : LODs)
+		{
+			if (LODSource.LODData == nullptr || !LODSource.LODData->IsValid())
 			{
 				return false;
 			}
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::AddingCollision);
-		{
-			if (ExportOptions.bEnableCollision)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::AddingCollision);
+		return true;
+	}
 
-				// TODO: Can be optimized
-				Internal::AddCollisionToStaticMesh(Collection, ExportMesh);
-				if (!ExportProgressHandler.UpdateStageProgress(1.f))
+	int32 FPVExportSource::NumLODs() const
+	{
+		return LODs.Num();
+	}
+
+	bool BuildExportSource(
+		const FManagedArrayCollection& InOriginalSkeleton,
+		const TConstArrayView<FPVLODData> InLODs,
+		const bool bInMergesFoliageGeometry,
+		FPVExportSource& OutSource
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::BuildExportSource);
+
+		FPVExportSource Source;
+		Source.OriginalSkeleton = &InOriginalSkeleton;
+		Source.LODs.Reserve(InLODs.Num());
+
+		for (int32 LODIndex = 0; LODIndex < InLODs.Num(); ++LODIndex)
+		{
+			const FPVLODData& LOD = InLODs[LODIndex];
+			if (!LOD.IsValid())
+			{
+				UE_LOGF(LogProceduralVegetation, Error, "Cannot export LOD %i: it carries no mesh or no skeleton.", LODIndex);
+				return false;
+			}
+
+			FPVExportLODSource& LODSource = Source.LODs.AddDefaulted_GetRef();
+			LODSource.LODData = &LOD;
+			LODSource.MaterialPaths = Internal::ResolveMaterialSlots(LOD.MaterialPaths, Internal::GetMaxMaterialID(*LOD.Mesh));
+
+			for (const FSoftObjectPath& MaterialPath : LODSource.MaterialPaths)
+			{
+				Source.MaterialSlots.AddUnique(MaterialPath);
+			}
+		}
+
+		if (bInMergesFoliageGeometry)
+		{
+			for (const FPVExportLODSource& LODSource : Source.LODs)
+			{
+				Internal::AppendFoliagePaletteMaterials(LODSource.LODData->GetSkeletonCollection(), Source.MaterialSlots);
+			}
+		}
+
+		if (!Source.IsValid())
+		{
+			return false;
+		}
+
+		OutSource = MoveTemp(Source);
+		return true;
+	}
+
+	static bool ExportToStaticMesh(
+		const TObjectPtr<UStaticMesh> ExportMesh,
+		const FPVExportSource& Source,
+		const FPVExportOptions& ExportOptions,
+		TArray<UPackage*>& OutModifiedPackages,
+		TArray<FText>& OutWarnings,
+		FPVLODProgressReporter& ExportProgress
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportToStaticMesh);
+
+		const int32 NumLODs = Source.NumLODs();
+		ExportMesh->SetNumSourceModels(NumLODs);
+		ExportProgress.SetNumLODs(NumLODs);
+
+		TArray<FSoftObjectPath> AssemblyFoliagePaths;
+		TArray<TArray<FTransform>> AssemblyFoliageTransforms;
+
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			ExportProgress.BeginLOD(LODIndex);
+
+			const FPVExportLODSource& LODSource = Source.LODs[LODIndex];
+			const FPVLODData& LOD = *LODSource.LODData;
+
+			FPVMeshBuffer VegetationMesh;
+			VegetationMesh.DisableBones();
+
+			const bool bGatherFoliage = ExportOptions.bShouldExportFoliage
+				&& (LODIndex == 0 || !ExportOptions.Nanite.bBuildAssemblies);
+
+			TArray<FSoftObjectPath> FoliagePaths;
+			TArray<TArray<FTransform>> FoliageInstanceTransforms;
+			bool bHasFoliage = false;
+			if (bGatherFoliage)
+			{
+				bHasFoliage = Internal::GetFoliageInstances(
+					LOD.GetSkeletonCollection(),
+					*Source.OriginalSkeleton,
+					FoliagePaths,
+					FoliageInstanceTransforms
+				);
+				bHasFoliage &= !FoliagePaths.IsEmpty() && !FoliageInstanceTransforms.IsEmpty();
+			}
+
+			if (LODIndex == 0 && bHasFoliage && ExportOptions.Nanite.bBuildAssemblies)
+			{
+				AssemblyFoliagePaths = MoveTemp(FoliagePaths);
+				AssemblyFoliageTransforms = MoveTemp(FoliageInstanceTransforms);
+			}
+
+			ExportProgress.UpdateStage(EExportMeshStage::InitializingExportMesh);
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::InitializingExportMesh);
+
+				const FAppendFromMeshOptions Options = MakeLODAppendOptions(Source, LODSource, VegetationMesh);
+
+				if (!ExportProgress.UpdateStageProgress(0.2f))
+				{
+					return false;
+				}
+
+				VegetationMesh.AppendFromDynamicMesh(*LOD.Mesh, Options);
+
+				if (!ExportProgress.UpdateStageProgress(1.f))
 				{
 					return false;
 				}
 			}
-		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::CombiningMeshes);
-		{
-			if (!ExportOptions.Nanite.bBuildAssemblies && ExportOptions.bShouldExportFoliage)
+			if (LODIndex == 0 && ExportOptions.bEnableCollision)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CombiningMeshes);
-
-				const int32 NumInstances = Collection.NumElements(GroupNames::FoliageGroup);
-
-				TArray<FTransform> FoliageTransforms;
-				FoliageTransforms.Reserve(NumInstances);
-				TArray<TSharedPtr<FMeshDescription>> FoliageMeshes;
-				FoliageMeshes.Reserve(NumInstances);
-				TArray<TArray<FSoftObjectPath>> FoliageMaterials;
-				FoliageMaterials.Reserve(NumInstances);
-
-				for (int32 Index = 0; Index < FoliagePaths.Num(); ++Index)
+				ExportProgress.UpdateStage(EExportMeshStage::AddingCollision);
 				{
-					TObjectPtr<UObject> MeshObject = FoliagePaths[Index].TryLoad(nullptr, static_cast<ELoadFlags>(LOAD_NoWarn | LOAD_Quiet));
-					TArray<FSoftObjectPath> CurrentFoliageMaterials;
-					if (TSharedPtr<FMeshDescription> FoliageMeshDescription = Internal::GetMeshDescriptionFromMesh(MeshObject, CurrentFoliageMaterials))
+					TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::AddingCollision);
+
+					// TODO: Can be optimized
+					Internal::AddCollisionToStaticMesh(*LOD.Mesh, ExportMesh);
+					if (!ExportProgress.UpdateStageProgress(1.f))
 					{
-						for (int32 FoliageInstanceIndex = 0; FoliageInstanceIndex < FoliageInstanceTransforms[Index].Num(); ++FoliageInstanceIndex)
-						{
-							FoliageTransforms.Add(FoliageInstanceTransforms[Index][FoliageInstanceIndex]);
-							FoliageMeshes.Add(FoliageMeshDescription);
-							FoliageMaterials.Add(CurrentFoliageMaterials);
-						}
+						return false;
 					}
 				}
-
-				if (!ExportProgressHandler.UpdateStageProgress(0.5f))
-				{
-					return false;
-				}
-
-				if (bHasFoliage)
-				{
-					FAppendFromMeshOptions Options;
-					Options.bCopyBones = false;
-					Options.bCreateDefaultBoneHierarchy = false;
-					Options.InstanceTransforms = MoveTemp(FoliageTransforms);
-					Options.InstanceMaterials = MoveTemp(FoliageMaterials);
-					VegetationMesh.AppendFromMeshDescriptions(FoliageMeshes, Options);
-				}
-
-				if (!ExportProgressHandler.UpdateStageProgress(1.f))
-				{
-					return false;
-				}
 			}
-		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::CopyingMeshDataToOutputMesh);
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CopyingMeshDataToOutputMesh);
-
-			VegetationMesh.CopyToStaticMesh(ExportMesh, 0);
-			if (!ExportProgressHandler.UpdateStageProgress(1.f))
+			ExportProgress.UpdateStage(EExportMeshStage::CombiningMeshes);
 			{
-				return false;
+				if (!ExportOptions.Nanite.bBuildAssemblies && ExportOptions.bShouldExportFoliage && bHasFoliage)
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CombiningMeshes);
+
+					if (!AppendFoliageMeshes(FoliagePaths, FoliageInstanceTransforms, EFoliageBoneMode::None, nullptr,
+						LOD.NumFoliageInstances(), VegetationMesh))
+					{
+						return false;
+					}
+
+					if (!ExportProgress.UpdateStageProgress(1.f))
+					{
+						return false;
+					}
+				}
+			}
+
+			ExportProgress.UpdateStage(EExportMeshStage::CopyingMeshDataToOutputMesh);
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CopyingMeshDataToOutputMesh);
+
+				VegetationMesh.CopyToStaticMesh(ExportMesh, LODIndex);
+				if (!ExportProgress.UpdateStageProgress(1.f))
+				{
+					return false;
+				}
 			}
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::BuildingNaniteAssemblies);
+		ExportProgress.UpdateStage(EExportMeshStage::BuildingNaniteAssemblies);
 		{
 			if (ExportOptions.Nanite.bBuildAssemblies && ExportOptions.bShouldExportFoliage)
 			{
@@ -199,12 +594,12 @@ namespace PV::Export
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::BuildingNaniteAssemblies);
 
-					if (bHasFoliage)
+					if (!AssemblyFoliagePaths.IsEmpty())
 					{
 						FPVNaniteAssemblyBuilderOptions Options;
-						Options.PartInstances = FoliageInstanceTransforms;
+						Options.PartInstances = MoveTemp(AssemblyFoliageTransforms);
 
-						FPVNaniteAssemblyBuilder AssemblyBuilder(ExportMesh, FoliagePaths, Options);
+						FPVNaniteAssemblyBuilder AssemblyBuilder(ExportMesh, AssemblyFoliagePaths, Options);
 						if (!AssemblyBuilder.Build())
 						{
 							return false;
@@ -212,7 +607,7 @@ namespace PV::Export
 						OutModifiedPackages.Append(AssemblyBuilder.GetCreatedPackages());
 					}
 
-					if (!ExportProgressHandler.UpdateStageProgress(1.f))
+					if (!ExportProgress.UpdateStageProgress(1.f))
 					{
 						return false;
 					}
@@ -225,7 +620,7 @@ namespace PV::Export
 			}
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::BuildingMesh);
+		ExportProgress.UpdateStage(EExportMeshStage::BuildingMesh);
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::BuildingMesh);
 
@@ -234,6 +629,7 @@ namespace PV::Export
 				FStaticMeshSourceModel& SourceModel = ExportMesh->GetSourceModel(ModelIndex);
 				SourceModel.BuildSettings.bRecomputeNormals = false;
 				SourceModel.BuildSettings.bRecomputeTangents = false;
+				SourceModel.ReductionSettings = FMeshReductionSettings();
 			}
 
 			FMeshNaniteSettings& NaniteSettings = ExportMesh->GetNaniteSettings();
@@ -241,208 +637,289 @@ namespace PV::Export
 			NaniteSettings.ShapePreservation = ExportOptions.Nanite.ShapePreservation;
 			ExportMesh->Build(true);
 
-			if (!ExportProgressHandler.UpdateStageProgress(1.f))
+			if (!ExportProgress.UpdateStageProgress(1.f))
 			{
 				return false;
 			}
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::Complete, 1.f);
+		ExportProgress.UpdateStage(EExportMeshStage::Complete, 1.f);
 		return true;
 	}
 
-
-	static bool ExportCollectionToSkeletalMesh(
-		TObjectPtr<USkeletalMesh> ExportMesh,
-		const FManagedArrayCollection& Collection,
-		FPVExportOptions ExportOptions,
+	static bool ExportToSkeletalMesh(
+		const TObjectPtr<USkeletalMesh> ExportMesh,
+		const FPVExportSource& Source,
+		const FPVExportOptions& ExportOptions,
 		TArray<UPackage*>& OutModifiedPackages,
-		FExportProgressHandler& ExportProgressHandler
+		TArray<FText>& OutWarnings,
+		FPVLODProgressReporter& ExportProgress
 	)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionToSkeletalMesh);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportToSkeletalMesh);
 
-		constexpr float BlendStiffness = 0.2f;
+		FManagedArrayCollection FallbackSkeleton;
+		TArray<FPVLODData> FallbackLODs;
+		FPVExportSource FallbackSource;
 
-		FPVMeshBuffer VegetationMesh;
-		VegetationMesh.DisableBones();
-
-		TUniquePtr<FGeometryCollection> CopyCollection(Collection.NewCopy<FGeometryCollection>());
-
-		Facades::FBoneFacade BoneFacade = Facades::FBoneFacade(*CopyCollection);
-		TArray<Facades::FBoneNode> BoneNodes = BoneFacade.GetBoneDataFromCollection();
-		if (BoneNodes.IsEmpty())
+		const bool bNeedsFallback = NeedsBoneFallback(Source);
+		if (bNeedsFallback && !BuildFallbackBonesAndSkinning(Source, FallbackSkeleton, FallbackLODs, FallbackSource))
 		{
-			BoneFacade.CreateBoneData(BoneNodes, 0);
+			return false;
 		}
+		const FPVExportSource& ExportSource = bNeedsFallback ? FallbackSource : Source;
+
+		const TArray<Facades::FBoneNode> BoneNodes = Facades::FBoneFacade(*ExportSource.OriginalSkeleton).GetBoneDataFromCollection();
 		if (BoneNodes.IsEmpty())
 		{
-			// Everything below skins to these bones, and foliage instances resolve their parent against
-			// them, so an empty skeleton cannot produce a usable skeletal mesh.
 			UE_LOGF(LogProceduralVegetation, Error, "Failed to export skeletal mesh: no bones could be created from the growth data.");
 			return false;
 		}
-		for (int32 BoneIndex = 0; BoneIndex < BoneNodes.Num(); BoneIndex++)
+
+		if (const int32 NonDensePosition = FindNonDenseBoneIndex(BoneNodes); NonDensePosition != INDEX_NONE)
 		{
-			BoneNodes[BoneIndex].BoneIndex = BoneIndex;
+			UE_LOGF(LogProceduralVegetation, Error,
+				"Failed to export skeletal mesh: bone at position %i reports index %i, so the plant bones are not the dense "
+				"prefix skin weights and foliage bones address.",
+				NonDensePosition, BoneNodes[NonDensePosition].BoneIndex);
+			return false;
 		}
 
-		TArray<FSoftObjectPath> FoliagePaths;
-		TArray<TArray<FTransform>> FoliageInstanceTransforms;
-		TArray<TArray<int32>> FoliageInstancesParentBones;
-		Internal::GetFoliageInstances(Collection, FoliagePaths, FoliageInstanceTransforms, &BoneNodes, &FoliageInstancesParentBones);
+		const int32 NumPlantBones = BoneNodes.Num();
+		const int32 NumLODs = ExportSource.NumLODs();
+		ExportMesh->SetNumSourceModels(NumLODs);
+		ExportProgress.SetNumLODs(NumLODs);
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::InitializingExportMesh);
+		TArray<FSoftObjectPath> AssemblyFoliagePaths;
+		TArray<TArray<FTransform>> AssemblyFoliageTransforms;
+		TArray<TArray<int32>> AssemblyFoliageBindBones;
+
+		const TArray<FTransform> PlantBoneWorldTransforms = Internal::BuildPlantBoneWorldTransforms(BoneNodes);
+
+		const bool bWillMergeFoliage = ExportOptions.bShouldExportFoliage && !ExportOptions.Nanite.bBuildAssemblies;
+
+		const bool bWillCreateFoliageBones = ExportOptions.bShouldExportFoliage && ExportOptions.bCreateFoliageBones;
+
+		TArray<FSoftObjectPath> SourceFoliagePaths;
+		TArray<TArray<FTransform>> SourceFoliageTransforms;
+		TArray<TArray<int32>> SourceFoliageParentBones;
+		TArray<TArray<int32>> SourceFoliageInstanceIDs;
+		Internal::FFoliageBoneTable FoliageBoneTable;
+		if (bWillCreateFoliageBones)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::InitializingExportMesh);
-
-			FAppendFromMeshOptions Options;
-			Options.bCopyBones = false;
-			Options.bCreateDefaultBoneHierarchy = false;
-			Options.SetMaterials(Internal::GetMaterialsFromCollection(*CopyCollection));
-
-			if (!ExportProgressHandler.UpdateStageProgress(0.2f))
-			{
-				return false;
-			}
-
-			VegetationMesh.AppendFromGeometryCollection(*CopyCollection, Options);
-
-			if (!ExportProgressHandler.UpdateStageProgress(1.f))
-			{
-				return false;
-			}
-		}
-
-		ExportProgressHandler.UpdateStage(EExportMeshStage::CreatingSkeleton);
-		{
-			VegetationMesh.SetNumBones(BoneNodes.Num());
-			for (const Facades::FBoneNode& BoneNode : BoneNodes)
-			{
-				VegetationMesh.SetBoneName(BoneNode.BoneIndex, BoneNode.BoneName.ToString());
-				VegetationMesh.SetBoneParent(BoneNode.BoneIndex, BoneNode.ParentBoneIndex);
-				FTransform BoneTransform = BoneNode.BoneTransform;
-				if (BoneNode.ParentBoneIndex != INDEX_NONE)
-				{
-					BoneTransform = BoneTransform * FTransform(BoneNodes[BoneNode.ParentBoneIndex].AbsolutePosition);
-				}
-				VegetationMesh.SetBoneTransform(BoneNode.BoneIndex, BoneTransform);
-			}
-
-			if (!ExportProgressHandler.UpdateStageProgress(0.2f))
-			{
-				return false;
-			}
-
-			const TArray<UE::AnimationCore::FBoneWeights> VertexWeights = Internal::GetVertexBoneWeights(Collection, BoneNodes, BlendStiffness);
-			ParallelFor(
-				VegetationMesh.NumVertices(),
-				[&](const int32 VertexIndex)
-					{
-						VegetationMesh.SetVertexBoneWeights(VertexIndex, VertexWeights[VertexIndex].ToArrayView());
-					}
+			Internal::GetFoliageInstances(
+				ExportSource.LODs[0].LODData->GetSkeletonCollection(),
+				*ExportSource.OriginalSkeleton,
+				SourceFoliagePaths,
+				SourceFoliageTransforms,
+				&BoneNodes,
+				&SourceFoliageParentBones,
+				&SourceFoliageInstanceIDs
 			);
 
-			if (!ExportProgressHandler.UpdateStageProgress(0.5f))
-			{
-				return false;
-			}
+			FoliageBoneTable = Internal::BuildFoliageBoneTable(
+				PlantBoneWorldTransforms.Num(), SourceFoliageTransforms, SourceFoliageParentBones, SourceFoliageInstanceIDs);
 
-			if (ExportOptions.PhysicsAsset)
-			{
-				// TODO: Can be optimized
-				Internal::SetupPhysicAsset(Collection, ExportOptions.CollisionGeneration, ExportOptions.PhysicsAsset, BoneNodes);
-			}
-
-			if (!ExportProgressHandler.UpdateStageProgress(1.f))
-			{
-				return false;
-			}
+			UE_CLOGF(FoliageBoneTable.Num() > 0 && !FoliageBoneTable.bAllIdentified, LogProceduralVegetation, Warning,
+				"%i of the source LOD's %i foliage instances carry no unique instance id and bind to their bones by ordinal.",
+				FoliageBoneTable.Num() - FoliageBoneTable.BoneByInstanceID.Num(), FoliageBoneTable.Num());
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::CombiningMeshes);
+		float PreviousScreenSize = 1.0f;
+
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
-			if (!ExportOptions.Nanite.bBuildAssemblies && ExportOptions.bShouldExportFoliage)
+			ExportProgress.BeginLOD(LODIndex);
+
+			const FPVExportLODSource& LODSource = ExportSource.LODs[LODIndex];
+			const FPVLODData& LOD = *LODSource.LODData;
+
+			FPVMeshBuffer VegetationMesh;
+
+			const bool bGatherFoliage = ExportOptions.bShouldExportFoliage
+				&& (LODIndex == 0 || !ExportOptions.Nanite.bBuildAssemblies);
+
+			TArray<FSoftObjectPath> FoliagePaths;
+			TArray<TArray<FTransform>> FoliageInstanceTransforms;
+			TArray<TArray<int32>> FoliageInstancesParentBones;
+			TArray<TArray<int32>> FoliageInstanceIDs;
+			if (bGatherFoliage)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CombiningMeshes);
-
-				const int32 NumInstances = Collection.NumElements(GroupNames::FoliageGroup);
-
-				TArray<FTransform> FoliageTransforms;
-				FoliageTransforms.Reserve(NumInstances);
-				TArray<int32> FoliageParentBones;
-				FoliageParentBones.Reserve(NumInstances);
-				TArray<TSharedPtr<FMeshDescription>> FoliageMeshes;
-				FoliageMeshes.Reserve(NumInstances);
-				TArray<TArray<FSoftObjectPath>> FoliageMaterials;
-				FoliageMaterials.Reserve(NumInstances);
-
-				for (int32 Index = 0; Index < FoliagePaths.Num(); ++Index)
+				if (LODIndex == 0 && bWillCreateFoliageBones)
 				{
-					TObjectPtr<UObject> MeshObject = FoliagePaths[Index].TryLoad(nullptr, static_cast<ELoadFlags>(LOAD_NoWarn | LOAD_Quiet));
-					TArray<FSoftObjectPath> CurrentFoliageMaterials;
-					if (TSharedPtr<FMeshDescription> FoliageMeshDescription = Internal::GetMeshDescriptionFromMesh(MeshObject, CurrentFoliageMaterials))
-					{
-						if (!FoliageInstancesParentBones.IsValidIndex(Index)
-							|| FoliageInstancesParentBones[Index].Num() != FoliageInstanceTransforms[Index].Num())
-						{
-							ensureMsgf(false, TEXT("Foliage instance transforms and parent bones are out of sync for foliage %d, aborting export."), Index);
-							return false;
-						}
+					FoliagePaths = MoveTemp(SourceFoliagePaths);
+					FoliageInstanceTransforms = MoveTemp(SourceFoliageTransforms);
+					FoliageInstancesParentBones = MoveTemp(SourceFoliageParentBones);
+					FoliageInstanceIDs = MoveTemp(SourceFoliageInstanceIDs);
+				}
+				else
+				{
+					Internal::GetFoliageInstances(
+						LOD.GetSkeletonCollection(),
+						*ExportSource.OriginalSkeleton,
+						FoliagePaths,
+						FoliageInstanceTransforms,
+						&BoneNodes,
+						&FoliageInstancesParentBones,
+						&FoliageInstanceIDs
+					);
+				}
+			}
+			const bool bHasFoliage = !FoliagePaths.IsEmpty() && !FoliageInstanceTransforms.IsEmpty();
 
-						for (int32 FoliageInstanceIndex = 0; FoliageInstanceIndex < FoliageInstanceTransforms[Index].Num(); ++FoliageInstanceIndex)
-						{
-							FoliageTransforms.Add(FoliageInstanceTransforms[Index][FoliageInstanceIndex]);
-							FoliageMeshes.Add(FoliageMeshDescription);
-							FoliageMaterials.Add(CurrentFoliageMaterials);
-							FoliageParentBones.Add(FoliageInstancesParentBones[Index][FoliageInstanceIndex]);
-						}
+			if (LODIndex == 0 && bHasFoliage && ExportOptions.Nanite.bBuildAssemblies)
+			{
+				const int32 NumDropped = Internal::ResolveFoliageBindBones(FoliageBoneTable, NumPlantBones,
+					ExportOptions.bCreateFoliageBones, FoliageInstancesParentBones, FoliageInstanceIDs,
+					FoliageInstanceTransforms, AssemblyFoliageBindBones);
+
+				if (NumDropped > 0)
+				{
+					const FText Warning = FText::Format(
+						LOCTEXT("AssemblyFoliageInstancesDropped",
+							"{0} Nanite assembly foliage instances resolved no bone and were not exported."), NumDropped);
+					OutWarnings.Add(Warning);
+					UE_LOGF(LogProceduralVegetation, Error, "%ls", *Warning.ToString());
+				}
+
+				AssemblyFoliagePaths = MoveTemp(FoliagePaths);
+				AssemblyFoliageTransforms = MoveTemp(FoliageInstanceTransforms);
+			}
+
+			ExportProgress.UpdateStage(EExportMeshStage::InitializingExportMesh);
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::InitializingExportMesh);
+
+				Internal::SeedChainBones(BoneNodes, PlantBoneWorldTransforms, FoliageBoneTable, VegetationMesh);
+
+				const FAppendFromMeshOptions Options = MakeLODAppendOptions(ExportSource, LODSource, VegetationMesh);
+
+				if (!ExportProgress.UpdateStageProgress(0.2f))
+				{
+					return false;
+				}
+
+				VegetationMesh.AppendFromDynamicMesh(*LOD.Mesh, Options);
+
+				if (!ExportProgress.UpdateStageProgress(1.f))
+				{
+					return false;
+				}
+			}
+
+			ExportProgress.UpdateStage(EExportMeshStage::CreatingSkeleton);
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CreatingSkeleton);
+
+				int32 NumUnskinnedVertices = 0;
+				const Internal::EMeshSkinWeightsResult SkinWeightsResult =
+					Internal::ApplyMeshSkinWeights(*LOD.Mesh, 0, NumPlantBones, VegetationMesh, NumUnskinnedVertices);
+
+				if (SkinWeightsResult == Internal::EMeshSkinWeightsResult::Missing)
+				{
+					const FText Warning = FText::Format(
+						LOCTEXT("LODCarriesNoSkinWeights",
+							"LOD {0} carries no skin weights, so the whole LOD renders unskinned and will not move with the "
+							"skeleton or the wind."),
+						LODIndex);
+					OutWarnings.Add(Warning);
+					UE_LOGF(LogProceduralVegetation, Error, "%ls", *Warning.ToString());
+				}
+				else if (SkinWeightsResult == Internal::EMeshSkinWeightsResult::PartiallyApplied)
+				{
+					const FText Warning = FText::Format(
+						LOCTEXT("LODVerticesLeftUnskinned",
+							"LOD {0} has {1} of its {2} vertices with no usable skin weights, either naming a bone the {3} bone "
+							"reference skeleton does not have or resolving to none at all, so they were left unskinned."),
+						LODIndex, NumUnskinnedVertices, LOD.Mesh->VertexCount(), NumPlantBones);
+					OutWarnings.Add(Warning);
+					UE_LOGF(LogProceduralVegetation, Error, "%ls", *Warning.ToString());
+				}
+
+				if (!ExportProgress.UpdateStageProgress(0.5f))
+				{
+					return false;
+				}
+
+				if (LODIndex == 0 && ExportOptions.PhysicsAsset)
+				{
+					// TODO: Can be optimized
+					Internal::SetupPhysicAsset(*ExportSource.OriginalSkeleton, ExportOptions.CollisionGeneration, ExportOptions.PhysicsAsset,
+						BoneNodes);
+				}
+
+				if (!ExportProgress.UpdateStageProgress(1.f))
+				{
+					return false;
+				}
+			}
+
+			ExportProgress.UpdateStage(EExportMeshStage::CombiningMeshes);
+			{
+				if (bWillMergeFoliage && bHasFoliage)
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CombiningMeshes);
+
+					TArray<TArray<int32>> FoliageInstanceBones;
+					const int32 NumDropped = Internal::ResolveFoliageBindBones(FoliageBoneTable, NumPlantBones,
+						ExportOptions.bCreateFoliageBones, FoliageInstancesParentBones, FoliageInstanceIDs,
+						FoliageInstanceTransforms, FoliageInstanceBones);
+
+					if (NumDropped > 0)
+					{
+						const FText Warning = FText::Format(
+							LOCTEXT("FoliageInstancesDropped",
+								"LOD {0} carries {1} foliage instances the source LOD has no bone for, so they were not "
+								"exported. Foliage a coarser LOD holds must also exist on the source LOD."),
+							LODIndex, NumDropped);
+						OutWarnings.Add(Warning);
+						UE_LOGF(LogProceduralVegetation, Error, "%ls", *Warning.ToString());
+					}
+
+					if (!AppendFoliageMeshes(FoliagePaths, FoliageInstanceTransforms, EFoliageBoneMode::BindToExisting,
+						&FoliageInstanceBones, LOD.NumFoliageInstances(), VegetationMesh))
+					{
+						return false;
+					}
+
+					if (!ensureMsgf(VegetationMesh.NumBones() == NumPlantBones + FoliageBoneTable.Num(),
+						TEXT("LOD %d changed the chain's bone count from %d to %d, which would corrupt the shared reference skeleton."),
+						LODIndex, NumPlantBones + FoliageBoneTable.Num(), VegetationMesh.NumBones()))
+					{
+						return false;
+					}
+
+					if (!ExportProgress.UpdateStageProgress(1.f))
+					{
+						return false;
 					}
 				}
+			}
 
-				if (!ExportProgressHandler.UpdateStageProgress(1.f))
+			ExportProgress.UpdateStage(EExportMeshStage::CopyingMeshDataToOutputMesh);
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CopyingMeshDataToOutputMesh);
+
+				VegetationMesh.CopyToSkeletalMesh(ExportMesh, LODIndex);
+
+				PreviousScreenSize = ResolveLODScreenSize(LODIndex, PreviousScreenSize);
+
+				if (FSkeletalMeshLODInfo* const LODInfo = ExportMesh->GetLODInfo(LODIndex))
 				{
-					return false;
+					ZeroReductionSettings(*LODInfo);
+					LODInfo->ScreenSize.Default = PreviousScreenSize;
 				}
 
-				FAppendFromMeshOptions Options;
-				Options.bCopyBones = false;
-				Options.bCreateDefaultBoneHierarchy = true;
-				Options.BoneParentCopyBehavior = EBoneParentCopyBehavior::UseBoneParents;
-				Options.BoneParents = MoveTemp(FoliageParentBones);
-				Options.InstanceTransforms = MoveTemp(FoliageTransforms);
-				Options.InstanceMaterials = MoveTemp(FoliageMaterials);
-				Options.BoneNamePrefix = "Foliage";
-				VegetationMesh.AppendFromMeshDescriptions(FoliageMeshes, Options);
-
-				if (!ExportProgressHandler.UpdateStageProgress(1.f))
+				if (!ExportProgress.UpdateStageProgress(1.f))
 				{
 					return false;
 				}
 			}
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::CopyingMeshDataToOutputMesh);
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CopyingMeshDataToOutputMesh);
+		ExportMesh->GetSkeleton()->RecreateBoneTree(ExportMesh);
 
-			VegetationMesh.CopyToSkeletalMesh(ExportMesh, 0);
-
-			if (!ExportProgressHandler.UpdateStageProgress(0.7f))
-			{
-				return false;
-			}
-
-			TObjectPtr<USkeleton> Skeleton = ExportMesh->GetSkeleton();
-			Skeleton->RecreateBoneTree(ExportMesh);
-
-			if (!ExportProgressHandler.UpdateStageProgress(1.f))
-			{
-				return false;
-			}
-		}
-
-		ExportProgressHandler.UpdateStage(EExportMeshStage::BuildingNaniteAssemblies);
+		ExportProgress.UpdateStage(EExportMeshStage::BuildingNaniteAssemblies);
 		{
 			if (ExportOptions.Nanite.bBuildAssemblies && ExportOptions.bShouldExportFoliage)
 			{
@@ -450,18 +927,21 @@ namespace PV::Export
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::BuildingNaniteAssemblies);
 
-					FPVNaniteAssemblyBuilderOptions Options;
-					Options.PartInstances = MoveTemp(FoliageInstanceTransforms);
-					Options.PartBoneParents = MoveTemp(FoliageInstancesParentBones);
-
-					FPVNaniteAssemblyBuilder AssemblyBuilder(ExportMesh, FoliagePaths, Options);
-					if (!AssemblyBuilder.Build())
+					if (!AssemblyFoliagePaths.IsEmpty())
 					{
-						return false;
-					}
-					OutModifiedPackages.Append(AssemblyBuilder.GetCreatedPackages());
+						FPVNaniteAssemblyBuilderOptions Options;
+						Options.PartInstances = MoveTemp(AssemblyFoliageTransforms);
+						Options.PartBoneParents = MoveTemp(AssemblyFoliageBindBones);
 
-					if (!ExportProgressHandler.UpdateStageProgress(1.f))
+						FPVNaniteAssemblyBuilder AssemblyBuilder(ExportMesh, AssemblyFoliagePaths, Options);
+						if (!AssemblyBuilder.Build())
+						{
+							return false;
+						}
+						OutModifiedPackages.Append(AssemblyBuilder.GetCreatedPackages());
+					}
+
+					if (!ExportProgress.UpdateStageProgress(1.f))
 					{
 						return false;
 					}
@@ -474,43 +954,61 @@ namespace PV::Export
 			}
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::ImportingDynamicWind);
+		if (ExportOptions.bAddDynamicWind)
 		{
-			const bool bWindDataExist = ExportMesh->HasAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass());
-			const bool bOverwriteWindSettings = ExportOptions.WindSettings ? ExportOptions.WindSettings->bOverwriteExisting : false;
+			ExportProgress.UpdateStage(EExportMeshStage::ImportingDynamicWind);
 
-			FDynamicWindSkeletalImportData ImportData;
-			Internal::BuildWindImportData(ImportData, *CopyCollection, BoneNodes);
-
-			if (ExportOptions.WindSettings)
+			const TArray<int32> BranchSimulationGroups = Internal::ComputeBranchSimulationGroups(*ExportSource.OriginalSkeleton);
+			if (BranchSimulationGroups.IsEmpty())
 			{
-				ImportData.SimulationGroups = ExportOptions.WindSettings->SimulationGroupData;
+				const FText Warning = FText::Format(
+					LOCTEXT("NoBranchSimulationGroups",
+						"\"{0}\" was exported without wind data, because its skeleton yielded no branch simulation groups."),
+					FText::FromString(ExportMesh->GetName()));
+				OutWarnings.Add(Warning);
+				UE_LOGF(LogProceduralVegetation, Error, "%ls", *Warning.ToString());
 			}
-
-			if (bWindDataExist && !bOverwriteWindSettings)
+			else
 			{
-				if (
-					UDynamicWindSkeletalData* WindSkeletalData = Cast<UDynamicWindSkeletalData>(
-						ExportMesh->GetAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass())
-					)
-				)
+				const bool bWindDataExist = ExportMesh->HasAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass());
+				const bool bOverwriteWindSettings = ExportOptions.WindSettings ? ExportOptions.WindSettings->bOverwriteExisting : false;
+
+				const TArray<Internal::FJointRadiusProfile> JointRadiusProfiles =
+					Internal::ComputeJointRadiusProfiles(*ExportSource.OriginalSkeleton, BoneNodes);
+
+				FDynamicWindSkeletalImportData ImportData;
+				Internal::BuildWindImportData(ImportData, BranchSimulationGroups, BoneNodes, JointRadiusProfiles);
+
+				if (ExportOptions.WindSettings)
 				{
-					ImportData.SimulationGroups = WindSkeletalData->SimulationGroups;
+					ImportData.SimulationGroups = ExportOptions.WindSettings->SimulationGroupData;
+				}
+
+				if (bWindDataExist && !bOverwriteWindSettings)
+				{
+					if (
+						UDynamicWindSkeletalData* WindSkeletalData = Cast<UDynamicWindSkeletalData>(
+							ExportMesh->GetAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass())
+						)
+					)
+					{
+						ImportData.SimulationGroups = WindSkeletalData->SimulationGroups;
+					}
+				}
+
+				if (!DynamicWind::ImportSkeletalData(*ExportMesh, ImportData))
+				{
+					UE_LOGF(LogProceduralVegetation, Warning, "Failed to build wind data");
 				}
 			}
 
-			if (!DynamicWind::ImportSkeletalData(*ExportMesh, ImportData))
-			{
-				UE_LOGF(LogProceduralVegetation, Warning, "Failed to build wind data");
-			}
-
-			if (!ExportProgressHandler.UpdateStageProgress(1.f))
+			if (!ExportProgress.UpdateStageProgress(1.f))
 			{
 				return false;
 			}
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::BuildingMesh);
+		ExportProgress.UpdateStage(EExportMeshStage::BuildingMesh);
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::BuildingMesh);
 
@@ -520,7 +1018,7 @@ namespace PV::Export
 				SourceModel.BuildSettings.bRecomputeNormals = false;
 				SourceModel.BuildSettings.bRecomputeTangents = false;
 				SourceModel.BuildSettings.BoneInfluenceLimit = 2;
-				SourceModel.BuildSettings.bOptimizeForInstancing = true;
+				SourceModel.BuildSettings.bOptimizeForInstancing = !ExportOptions.Nanite.bBuildAssemblies;
 			}
 
 			FMeshNaniteSettings NaniteSettings = ExportMesh->GetNaniteSettings();
@@ -529,33 +1027,35 @@ namespace PV::Export
 			ExportMesh->SetNaniteSettings(NaniteSettings);
 			ExportMesh->Build();
 
-			if (!ExportProgressHandler.UpdateStageProgress(1.f))
+			if (!ExportProgress.UpdateStageProgress(1.f))
 			{
 				return false;
 			}
 		}
 
-		ExportProgressHandler.UpdateStage(EExportMeshStage::Complete, 1.f);
+		ExportProgress.UpdateStage(EExportMeshStage::Complete, 1.f);
 		return true;
 	}
 
 	EExportResult ExportCollectionAsMesh(
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
-		const FManagedArrayCollection& Collection,
 		const TObjectPtr<UPVExportEntry>& ExportEntry,
 		TArray<FString>& OutCreatedAssets,
+		TArray<FText>& OutWarnings,
 		const FStatusReportCallback& StatusReportCallback
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionAsMesh);
 
 		const FPVExportParams& ExportParams = ExportEntry->Settings->ExportSettings;
+		const FManagedArrayCollection& Collection = *ExportEntry->OutputCollection;
+		const TConstArrayView<FPVLODData> InLODs = ExportEntry->LODs;
 
 		TArray<UPackage*> ModifiedPackages;
 
 		const FDateTime ExportStartTime = FDateTime::Now();
 
-		TArray<FAnalyticsEventAttribute> AnalyticsEventAttribute = Analytics::GatherExportCommonAttributes(Collection, ExportParams);
+		TArray<FAnalyticsEventAttribute> AnalyticsEventAttribute = Analytics::GatherExportCommonAttributes(Collection, ExportParams, InLODs);
 		Analytics::SendExportStartEvent(AnalyticsEventAttribute);
 
 		const auto ExitWithResult = [&](EExportResult InResult) -> EExportResult
@@ -597,6 +1097,36 @@ namespace PV::Export
 				return ExitWithResult(EExportResult::Fail);
 			};
 
+		if (InLODs.IsEmpty())
+		{
+			UE_LOGF(LogProceduralVegetation, Error,
+				"Cannot export \"%ls\": the mesh data reaching export carries no LODs. Connect a Mesh Builder node upstream.",
+				*ExportParams.MeshName.ToString());
+			return ExitWithResult(EExportResult::Fail);
+		}
+
+		const bool bShouldExportFoliage = ExportEntry->bExportFoliage;
+		const bool bEnableNanite = ExportParams.bEnableNanite && PV::Utilities::IsNaniteSupported();
+		const bool bCreateNaniteFoliage = bEnableNanite && ExportParams.bCreateNaniteFoliage && NaniteAssembliesSupported();
+
+		const bool bMergesFoliageGeometry = bShouldExportFoliage && !bCreateNaniteFoliage;
+
+		TConstArrayView<FPVLODData> ExportedLODs = InLODs;
+		if (bEnableNanite && InLODs.Num() > 1)
+		{
+			UE_LOGF(LogProceduralVegetation, Log,
+				"Nanite is enabled on \"%ls\", so only the source LOD of its %i authored LODs was written. Use a LOD Tier "
+				"Splitter node to export a separate non-Nanite tier carrying the whole chain.",
+				*ExportParams.MeshName.ToString(), InLODs.Num());
+			ExportedLODs = InLODs.Left(1);
+		}
+
+		FPVExportSource Source;
+		if (!BuildExportSource(Collection, ExportedLODs, bMergesFoliageGeometry, Source))
+		{
+			return ExitWithResult(EExportResult::Fail);
+		}
+
 		PV::Utilities::EGetValidAssetPathResult AssetPathResult;
 
 		FString MeshName = ExportParams.MeshName.ToString();
@@ -607,12 +1137,22 @@ namespace PV::Export
 			return ExitWithAssetPathResult(AssetPathResult);
 		}
 
-		const bool bShouldExportFoliage = ExportEntry->bExportFoliage;
-		const bool bEnableNanite = ExportParams.bEnableNanite && PV::Utilities::IsNaniteSupported();
-		const bool bCreateNaniteFoliage = bEnableNanite && ExportParams.bCreateNaniteFoliage && NaniteAssembliesSupported();
+		const bool bEnableCollision = ExportParams.ExportMeshType == EPVExportMeshType::StaticMesh
+			? ExportParams.bCollision
+			: ExportParams.IsCollisionEnable();
+
+		const bool bAddDynamicWind = ExportParams.ExportMeshType == EPVExportMeshType::SkeletalMesh
+			&& ExportParams.bAddDynamicWind;
+
+		FPVExportOptions Options;
+		Options.bShouldExportFoliage = bShouldExportFoliage;
+		Options.bCreateFoliageBones = ExportParams.bCreateFoliageBones;
+		Options.Nanite.bEnable = bEnableNanite;
+		Options.Nanite.bBuildAssemblies = bCreateNaniteFoliage;
+		Options.Nanite.ShapePreservation = ExportParams.NaniteShapePreservation;
+		Options.bEnableCollision = bEnableCollision;
 
 		FExportProgressHandler ExportProgressHandler;
-		ExportProgressHandler.OnExportProgressUpdate.BindLambda(StatusReportCallback);
 		if (bCreateNaniteFoliage)
 		{
 			EnumAddFlags(ExportProgressHandler.ExportMeshStageMask, EExportMeshStageMask::BuildNaniteAssemblies);
@@ -621,12 +1161,18 @@ namespace PV::Export
 		{
 			EnumAddFlags(ExportProgressHandler.ExportMeshStageMask, EExportMeshStageMask::ExportSkeletalMesh);
 		}
-		if (ExportParams.IsCollisionEnable())
+		if (bAddDynamicWind)
+		{
+			EnumAddFlags(ExportProgressHandler.ExportMeshStageMask, EExportMeshStageMask::ImportDynamicWind);
+		}
+		if (bEnableCollision)
 		{
 			EnumAddFlags(ExportProgressHandler.ExportMeshStageMask, EExportMeshStageMask::AddCollision);
 		}
 
 		ExportProgressHandler.Initialize();
+
+		FPVLODProgressReporter ExportProgress(ExportProgressHandler, StatusReportCallback);
 
 		if (ExportParams.ExportMeshType == EPVExportMeshType::StaticMesh)
 		{
@@ -636,13 +1182,7 @@ namespace PV::Export
 				Utilities::NewObjectFlags
 			);
 
-			FPVExportOptions Options;
-			Options.bShouldExportFoliage = bShouldExportFoliage;
-			Options.Nanite.bEnable = bEnableNanite;
-			Options.Nanite.bBuildAssemblies = bCreateNaniteFoliage;
-			Options.Nanite.ShapePreservation = ExportParams.NaniteShapePreservation;
-			Options.bEnableCollision = ExportParams.bCollision;
-			if (!PV::Export::ExportCollectionToStaticMesh(ExportMesh, Collection, Options, ModifiedPackages, ExportProgressHandler))
+			if (!PV::Export::ExportToStaticMesh(ExportMesh, Source, Options, ModifiedPackages, OutWarnings, ExportProgress))
 			{
 				ExportMesh->MarkAsGarbage();
 				return ExitWithResult(EExportResult::Cancelled);
@@ -700,16 +1240,12 @@ namespace PV::Export
 				PhysicsAsset->SetPreviewMesh(ExportMesh, false);
 			}
 
-			FPVExportOptions Options;
-			Options.bShouldExportFoliage = bShouldExportFoliage;
-			Options.Nanite.bEnable = bEnableNanite;
-			Options.Nanite.bBuildAssemblies = bCreateNaniteFoliage;
-			Options.Nanite.ShapePreservation = ExportParams.NaniteShapePreservation;
-			Options.bEnableCollision = ExportParams.IsCollisionEnable();
 			Options.CollisionGeneration = ExportParams.CollisionGeneration;
-			Options.WindSettings = ExportParams.WindSettings;
+			Options.bAddDynamicWind = bAddDynamicWind;
+			Options.WindSettings = bAddDynamicWind ? ExportParams.WindSettings : nullptr;
 			Options.PhysicsAsset = PhysicsAsset;
-			if (!PV::Export::ExportCollectionToSkeletalMesh(ExportMesh, Collection, Options, ModifiedPackages, ExportProgressHandler))
+
+			if (!PV::Export::ExportToSkeletalMesh(ExportMesh, Source, Options, ModifiedPackages, OutWarnings, ExportProgress))
 			{
 				ExportMesh->SetSkeleton(nullptr);
 				if (PhysicsAsset)

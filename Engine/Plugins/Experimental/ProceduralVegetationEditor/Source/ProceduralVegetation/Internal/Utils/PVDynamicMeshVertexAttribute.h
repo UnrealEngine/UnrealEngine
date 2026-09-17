@@ -1,11 +1,13 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "DynamicMesh/DynamicMesh3.h"
-#include "DynamicMesh/DynamicVertexAttribute.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "DynamicMesh/DynamicVertexAttribute.h"
 
-#include "GeometryCollection/GeometryCollection.h" // Needed for CopyAttributeToCollection
+#include "GeometryCollection/GeometryCollection.h"
+
+class FArchiveCrc32;
 
 namespace PV
 {
@@ -200,4 +202,26 @@ public:
 		}
 	}
 };
+
+/** Per-vertex branch ids on a meshed FDynamicMesh3. The names match the collection-side attributes. */
+extern const TDynamicMeshVertexAttributeDefinition<int32> MeshVertexBranchIdsAttribute;
+extern const TDynamicMeshVertexAttributeDefinition<int32> MeshVertexBranchPointIdsAttribute;
+}
+
+namespace PV::DynamicMeshAttributes
+{
+/**
+ * Hashes every known PV attribute attached to InMesh into Ar. Nothing else hashing the mesh reaches them.
+ * @param InMesh Mesh whose attached PV attributes are hashed.
+ * @param Ar Archive accumulating the CRC.
+ */
+void AddAttachedAttributesToCrc(const UE::Geometry::FDynamicMesh3& InMesh, FArchiveCrc32& Ar);
+
+/**
+ * Hashes InMesh into Ar: positions, triangles, groups, the UV, normal, colour and material id attributes, and
+ * every attached PV attribute.
+ * @param InMesh Mesh to hash.
+ * @param Ar Archive accumulating the CRC.
+ */
+void AddMeshToCrc(const UE::Geometry::FDynamicMesh3& InMesh, FArchiveCrc32& Ar);
 }
