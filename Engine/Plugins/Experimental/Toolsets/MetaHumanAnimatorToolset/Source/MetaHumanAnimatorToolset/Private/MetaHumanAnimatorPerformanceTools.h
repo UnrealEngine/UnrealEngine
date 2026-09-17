@@ -53,7 +53,7 @@ public:
 	 * supplied footage.
 	 * WORKFLOW: call InspectFootageForPerformance(Footage) first, unless the user already gave
 	 * you everything you need. Select InputType from those facts:
-	 *   DepthSequenceCount > 0 && bDepthSolveAvailable -> DepthFootage. Params.Identity REQUIRED.
+	 *   DepthSequenceCount >= 2 && bDepthSolveAvailable -> DepthFootage. Params.Identity REQUIRED.
 	 *   Views not empty                                -> MonoFootage. Params.CameraIndex = a
 	 *                                                      selected Views[].Index. Face and body
 	 *                                                      solving both run WITHOUT an Identity;

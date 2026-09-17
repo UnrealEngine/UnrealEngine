@@ -360,6 +360,13 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
             Result->Fail(EPerformanceErrorCode::DepthSolveUnavailable, TEXT("Depth solving capability is unavailable."), TEXT("Enable the depth capability or select MonoFootage or Audio."));
             return Result;
         }
+
+        if (Footage->DepthSequences.Num() < 2)
+        {
+            Result->Fail(EPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least two depth sequences for the EDA workflow."), TEXT("Provide footage with at least two depth sequences, or select MonoFootage or Audio."));
+            return Result;
+        }
+
     }
     else if (Params.InputType == EPerformanceRequestedInputType::Unknown)
     {
@@ -638,6 +645,11 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     if (ResolvedType == EDataInputType::DepthFootage && !MetaHumanAnimatorToolsetPrivate::IsDepthSolveAvailable())
     {
         Result->Fail(EPerformanceErrorCode::DepthSolveUnavailable, TEXT("Depth solving capability is unavailable for this Performance."), TEXT("Do not request DepthFootage, or enable the depth capability."));
+        return Result;
+    }
+    if (ResolvedType == EDataInputType::DepthFootage && Footage->DepthSequences.Num() < 2)
+    {
+        Result->Fail(EPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least two depth sequences for the EDA workflow."), TEXT("Provide footage with at least two depth sequences, or select MonoFootage or Audio."));
         return Result;
     }
     if (ResolvedType == EDataInputType::DepthFootage && !IsValid(Params.Identity) && !IsValid(Performance->Identity))
