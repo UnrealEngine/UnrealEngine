@@ -224,7 +224,7 @@ TestPhysicsHook<epic_internal> := module:
 
     @experimental
     @available{MinUploadedAtFNVersion := 4300}
-    hit_history_entry<final> := class<epic_internal>():
+    hit_history_entry := class<final><epic_internal>():
         Type:hit_history_type
         Hit:collision_hit
 
@@ -243,7 +243,7 @@ TestPhysicsHook<epic_internal> := module:
         return "Unknown overlap_history_type"
 
     @experimental
-    overlap_history_entry<final> := class<epic_internal>():
+    overlap_history_entry := class<final><epic_internal>():
         Type:overlap_history_type
         Hit:overlap_hit
 
