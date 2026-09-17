@@ -953,6 +953,37 @@ struct  HFKRigBoneProxy : public HHitProxy
 
 IMPLEMENT_HIT_PROXY(HFKRigBoneProxy, HHitProxy)
 
+//Hit proxy for the null axes drawn by FControlRigEditMode::Render.
+struct HRigNullProxy : public HHitProxy
+{
+	DECLARE_HIT_PROXY()
+
+	FRigElementKey NullKey;
+	TObjectPtr<UControlRig> ControlRig;
+
+	HRigNullProxy()
+		: HHitProxy(HPP_Foreground)
+		, ControlRig(nullptr)
+	{}
+
+	HRigNullProxy(const FRigElementKey& InNullKey, UControlRig* InControlRig)
+		: HHitProxy(HPP_Foreground)
+		, NullKey(InNullKey)
+		, ControlRig(InControlRig)
+	{
+	}
+
+	// HHitProxy interface
+	virtual EMouseCursor::Type GetMouseCursor() override { return EMouseCursor::Crosshairs; }
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		Collector.AddReferencedObject(ControlRig);
+	}
+	// End of HHitProxy interface
+};
+
+IMPLEMENT_HIT_PROXY(HRigNullProxy, HHitProxy)
+
 
 TSet<FName> FControlRigEditMode::GetActiveControlsFromSequencer(UControlRig* ControlRig)
 {
@@ -1180,25 +1211,42 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 			const float AxisScale = GetAxesOnSelectionScale();
 			const float AxisThickness = GetAxesOnSelectionThickness();
 
-			if (bIsEditorWorld && (IsDisplayNullsEnabled() || ControlRig->IsConstructionModeEnabled()))
+			if (PDI &&
+				bIsEditorWorld &&
+				(IsDisplayNullsEnabled() || ControlRig->IsConstructionModeEnabled()))
 			{
-				TArray<FTransform> SpaceTransforms;
-				TArray<FTransform> SelectedSpaceTransforms;
-				Hierarchy->ForEach<FRigNullElement>([&SpaceTransforms, &SelectedSpaceTransforms, Hierarchy](FRigNullElement* NullElement) -> bool
+				// Nulls go straight to the PDI rather than through ControlRig->DrawInterface: that is a deferred
+				// instruction list with no hit proxy support, so nulls drawn through it cannot be clicked.
+				static const FLinearColor SelectedNullColor(1.0f, 0.34f, 0.0f, 1.0f);
+				const bool bHitTesting = PDI->IsHitTesting();
+				const float Scale = AxisScale;
+				const float Thickness = AxisThickness;
+				PDI->AddReserveLines(SDPG_Foreground, Hierarchy->Num(ERigElementType::Null) * 3, false, Thickness > SMALL_NUMBER);
+
+				Hierarchy->ForEach<FRigNullElement>([Hierarchy, PDI, ControlRig, ComponentTransform, Scale, Thickness, bHitTesting](FRigNullElement* NullElement) -> bool
 				{
-					if (Hierarchy->IsSelected(NullElement->GetIndex()))
+					const FTransform ElementTransform = Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal) * ComponentTransform;
+					const bool bIsSelected = Hierarchy->IsSelected(NullElement->GetIndex());
+					const FLinearColor ColorX = bIsSelected ? SelectedNullColor : FLinearColor::Red;
+					const FLinearColor ColorY = bIsSelected ? SelectedNullColor : FLinearColor::Green;
+					const FLinearColor ColorZ = bIsSelected ? SelectedNullColor : FLinearColor::Blue;
+
+					if (bHitTesting)
 					{
-						SelectedSpaceTransforms.Add(Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal));
+						PDI->SetHitProxy(new HRigNullProxy(NullElement->GetKey(), ControlRig));
 					}
-					else
+
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), ColorX, SDPG_Foreground, Thickness);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), ColorY, SDPG_Foreground, Thickness);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), ColorZ, SDPG_Foreground, Thickness);
+
+					if (bHitTesting)
 					{
-						SpaceTransforms.Add(Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal));
+						PDI->SetHitProxy(nullptr);
 					}
+
 					return true;
 				});
-
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, AxisScale, AxisThickness);
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), AxisScale, AxisThickness);
 			}
 
 			const bool bDisplayAxesOnSelection = IsDisplayAxesOnSelectionEnabled();
@@ -1919,6 +1967,41 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 			return true;
 		}
 	}
+	else if (HRigNullProxy* NullProxy = HitProxyCast<HRigNullProxy>(HitProxy))
+	{
+		if (UControlRig* ControlRig = NullProxy->ControlRig)
+		{
+			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+			if (Hierarchy && Hierarchy->Contains(NullProxy->NullKey))
+			{
+				FScopedTransaction ScopedTransaction(LOCTEXT("SelectNullTransaction", "Select Null"), !AreEditingControlRigDirectly() && !GIsTransacting);
+
+				if (Click.IsShiftDown())
+				{
+					SetRigElementSelection(ControlRig, ERigElementType::Null, NullProxy->NullKey.Name, true);
+				}
+				else if (Click.IsControlDown())
+				{
+					const bool bIsSelected = Hierarchy->IsSelected(NullProxy->NullKey);
+					SetRigElementSelection(ControlRig, ERigElementType::Null, NullProxy->NullKey.Name, !bIsSelected);
+				}
+				else
+				{
+					// mirrors the marquee: a plain click replaces whatever the viewport is able to select,
+					// not just the controls
+					ClearRigElementSelection(ValidControlTypeMask() | (uint32)ERigElementType::Bone | (uint32)ERigElementType::Null | (uint32)ERigElementType::Socket);
+					SetRigElementSelection(ControlRig, ERigElementType::Null, NullProxy->NullKey.Name, true);
+				}
+
+				if (Click.GetKey() == EKeys::RightMouseButton)
+				{
+					OpenContextMenu(InViewportClient);
+				}
+
+				return true;
+			}
+		}
+	}
 	else if (HPersonaBoneHitProxy* BoneHitProxy = HitProxyCast<HPersonaBoneHitProxy>(HitProxy))
 	{
 		if (RuntimeControlRigs.Num() > 0)
@@ -2020,7 +2103,7 @@ void FControlRigEditMode::OpenContextMenu(FEditorViewportClient* InViewportClien
 }
 
 
-bool IntersectsBox( AActor& InActor, const FBox& InBox, FLevelEditorViewportClient* LevelViewportClient, bool bUseStrictSelection )
+bool IntersectsBox( AActor& InActor, const FBox& InBox, const TArray<FName>& InHiddenLayers, const FEngineShowFlags& InShowFlags, bool bUseStrictSelection )
 {
 	bool bActorHitByBox = false;
 	if (InActor.IsHiddenEd())
@@ -2028,12 +2111,11 @@ bool IntersectsBox( AActor& InActor, const FBox& InBox, FLevelEditorViewportClie
 		return false;
 	}
 
-	const TArray<FName>& HiddenLayers = LevelViewportClient->ViewHiddenLayers;
 	bool bActorIsVisible = true;
 	for ( auto Layer : InActor.Layers )
 	{
 		// Check the actor isn't in one of the layers hidden from this viewport.
-		if( HiddenLayers.Contains( Layer ) )
+		if( InHiddenLayers.Contains( Layer ) )
 		{
 			return false;
 		}
@@ -2045,31 +2127,149 @@ bool IntersectsBox( AActor& InActor, const FBox& InBox, FLevelEditorViewportClie
 		UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
 		if (PrimitiveComponent && PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsVisibleInEditor())
 		{
-			if (PrimitiveComponent->IsShown(LevelViewportClient->EngineShowFlags) && PrimitiveComponent->ComponentIsTouchingSelectionBox(InBox, false, bUseStrictSelection))
+			if (PrimitiveComponent->IsShown(InShowFlags) && PrimitiveComponent->ComponentIsTouchingSelectionBox(InBox, false, bUseStrictSelection))
 			{
 				return true;
 			}
 		}
 	}
-	
+
 	return false;
+}
+
+namespace ControlRigEditMode::MarqueeSelection
+{
+
+/**
+ * Returns the bones the viewport is currently drawing. Marquee selection has to be limited to those: the bone
+ * draw mode defaults to "Selected", so testing the whole hierarchy lets a marquee pick up bones that aren't
+ * visible at all - for example when dragging a box around a couple of sockets.
+ * This mirrors the filtering done in FControlRigEditorEditMode::Render.
+ */
+static void GetVisibleBones(URigHierarchy* InHierarchy, const EBoneDrawMode::Type InBoneDrawMode, TBitArray<>& OutVisibleBones)
+{
+	OutVisibleBones.Init(false, InHierarchy->Num());
+
+	if (InBoneDrawMode == EBoneDrawMode::None)
+	{
+		return;
+	}
+
+	const TArray<FRigBoneElement*>& Bones = InHierarchy->GetBoneElements();
+
+	if (InBoneDrawMode == EBoneDrawMode::All)
+	{
+		for (const FRigBoneElement* Bone : Bones)
+		{
+			OutVisibleBones[Bone->GetIndex()] = true;
+		}
+		return;
+	}
+
+	// every remaining mode draws the selected bones and - depending on the mode - their parents and / or children
+	const bool bDrawParents = InBoneDrawMode == EBoneDrawMode::SelectedAndParents || InBoneDrawMode == EBoneDrawMode::SelectedAndParentsAndChildren;
+	const bool bDrawChildren = InBoneDrawMode == EBoneDrawMode::SelectedAndChildren || InBoneDrawMode == EBoneDrawMode::SelectedAndParentsAndChildren;
+
+	for (const FRigBoneElement* Bone : Bones)
+	{
+		const int32 BoneIndex = Bone->GetIndex();
+		if (!InHierarchy->IsSelected(BoneIndex))
+		{
+			continue;
+		}
+
+		OutVisibleBones[BoneIndex] = true;
+
+		if (bDrawParents)
+		{
+			for (int32 ParentIndex = InHierarchy->GetFirstParent(BoneIndex); ParentIndex != INDEX_NONE; ParentIndex = InHierarchy->GetFirstParent(ParentIndex))
+			{
+				OutVisibleBones[ParentIndex] = true;
+			}
+		}
+
+		if (bDrawChildren)
+		{
+			for (const int32 ChildIndex : InHierarchy->GetChildren(BoneIndex, true))
+			{
+				OutVisibleBones[ChildIndex] = true;
+			}
+		}
+	}
+}
+
+/**
+ * Collects every socket whose glyph falls into the marquee region. Sockets are drawn as three axis lines (see
+ * FControlRigEditMode::Render), so the very same three segments are used for the intersection test - that way
+ * what the marquee picks up matches what the user sees.
+ */
+static void GetSocketsInRegion(
+	URigHierarchy* InHierarchy,
+	const FTransform& InComponentTransform,
+	const float InAxisScale,
+	TFunctionRef<bool(const FVector&, const FVector&)> InIntersectsSegment,
+	TArray<FRigElementKey>& OutKeys)
+{
+	for (const FRigSocketElement* Socket : InHierarchy->GetSocketElements())
+	{
+		const FTransform SocketTransform = InHierarchy->GetGlobalTransform(Socket->GetIndex()) * InComponentTransform;
+		const FVector Origin = SocketTransform.GetTranslation();
+
+		const bool bIntersects =
+			InIntersectsSegment(Origin, SocketTransform.TransformPosition(FVector(InAxisScale, 0.f, 0.f))) ||
+			InIntersectsSegment(Origin, SocketTransform.TransformPosition(FVector(0.f, InAxisScale, 0.f))) ||
+			InIntersectsSegment(Origin, SocketTransform.TransformPosition(FVector(0.f, 0.f, InAxisScale)));
+
+		if (bIntersects)
+		{
+			OutKeys.AddUnique(Socket->GetKey());
+		}
+	}
+}
+
 }
 
 bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 {
 	const UControlRigEditModeSettings* Settings = GetSettings();
-	FLevelEditorViewportClient* LevelViewportClient = GCurrentLevelEditingViewportClient;
-	if (LevelViewportClient->IsInGameView() == true || !IsDisplayControlsEnabled())
+
+	// ortho viewports marquee via a box rather than a frustum (cf. UFrustumSelectInteraction::CanBeginClickDragSequence),
+	// so the asset editor viewports end up here as well - and those are not level editor clients
+	FEditorViewportClient* ViewportClient = Owner ? Owner->GetFocusedViewportClient() : nullptr;
+	const bool bIsAssetEditor = ViewportClient && !ViewportClient->IsLevelEditorClient();
+
+	TArray<FName> HiddenLayers;
+	if (!bIsAssetEditor)
+	{
+		FLevelEditorViewportClient* LevelViewportClient = GCurrentLevelEditingViewportClient;
+		if (!LevelViewportClient)
+		{
+			return FEdMode::BoxSelect(InBox, InSelect);
+		}
+		ViewportClient = LevelViewportClient;
+		HiddenLayers = LevelViewportClient->ViewHiddenLayers;
+	}
+
+	if (ViewportClient->IsInGameView() == true || !IsDisplayControlsEnabled())
 	{
 		return  FEdMode::BoxSelect(InBox, InSelect);
 	}
 	const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
-	const bool bShiftDown = LevelViewportClient->Viewport->KeyState(EKeys::LeftShift) || LevelViewportClient->Viewport->KeyState(EKeys::RightShift);
+	const bool bShiftDown = ViewportClient->Viewport->KeyState(EKeys::LeftShift) || ViewportClient->Viewport->KeyState(EKeys::RightShift);
 	if (!bShiftDown)
 	{
-		ClearRigElementSelection(ValidControlTypeMask());
+		// in the asset editor the marquee picks up hierarchy elements as well, so those have to be cleared too -
+		// otherwise successive marquees keep accumulating sockets. Bones and nulls are cleared here as well
+		// even though only FrustumSelect can re-select them, so that an ortho marquee cannot leave one behind
+		// to be dragged along with the new selection.
+		uint32 TypesToClear = ValidControlTypeMask();
+		if (bIsAssetEditor)
+		{
+			TypesToClear |= (uint32)ERigElementType::Bone | (uint32)ERigElementType::Null | (uint32)ERigElementType::Socket;
+		}
+		ClearRigElementSelection(TypesToClear);
 	}
 
 	// Select all actors that are within the selection box area.  Be aware that certain modes do special processing below.
@@ -2088,7 +2288,7 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 						continue;
 					}
 
-					if (IntersectsBox(*ShapeActor, InBox, LevelViewportClient, bStrictDragSelection))
+					if (IntersectsBox(*ShapeActor, InBox, HiddenLayers, ViewportClient->EngineShowFlags, bStrictDragSelection))
 					{
 						TArray<FRigElementKey>& Controls = ControlsToSelect.FindOrAdd(ControlRig.Get());
 						Controls.AddUnique(ShapeActor->GetElementKey());
@@ -2098,14 +2298,57 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 		}
 	}
 
-	const bool bSomethingSelected = !ControlsToSelect.IsEmpty();
+	bool bSomethingSelected = !ControlsToSelect.IsEmpty();
 	if (bSomethingSelected)
 	{
 		static constexpr bool bSelected = true;
 		SetRigElementsSelectionInternal(ControlsToSelect, bSelected);
+	}
+
+	if (bIsAssetEditor)
+	{
+		const float AxisScale = GetAxesOnSelectionScale();
+		if (AxisScale > SMALL_NUMBER)
+		{
+			for (TWeakObjectPtr<UControlRig> WeakControlRig : RuntimeControlRigs)
+			{
+				if (UControlRig* ControlRig = WeakControlRig.Get())
+				{
+					if (IsDisplaySocketsEnabled() || ControlRig->IsConstructionModeEnabled())
+					{
+						if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+						{
+							FTransform ComponentTransform = FTransform::Identity;
+							if (!AreEditingControlRigDirectly())
+							{
+								ComponentTransform = GetHostingSceneComponentTransform(ControlRig);
+							}
+
+							TArray<FRigElementKey> SocketsToSelect;
+							ControlRigEditMode::MarqueeSelection::GetSocketsInRegion(Hierarchy, ComponentTransform, AxisScale,
+								[&InBox](const FVector& InStart, const FVector& InEnd)
+								{
+									return FMath::LineBoxIntersection(InBox, InStart, InEnd, InEnd - InStart);
+								},
+								SocketsToSelect);
+
+							for (const FRigElementKey& SocketKey : SocketsToSelect)
+							{
+								bSomethingSelected = true;
+								SetRigElementSelection(ControlRig, ERigElementType::Socket, SocketKey.Name, true);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (bSomethingSelected)
+	{
 		return true;
 	}
-	
+
 	ScopedTransaction.Cancel();
 	//if only selecting controls return true to stop any more selections
 	if (Settings && Settings->bOnlySelectRigControls)
@@ -2133,11 +2376,52 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 		return Settings->bOnlySelectRigControls;
 	}
 
+	const EWorldType::Type WorldType = InViewportClient->GetWorld()->WorldType;
+	const bool bIsAssetEditor =
+		(WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview) &&
+			!InViewportClient->IsLevelEditorClient();
+
+	// bones, nulls and sockets are only drawn (and thus only selectable) in the asset editor viewport
+	float BoneRadius = 1;
+	EBoneDrawMode::Type BoneDrawMode = EBoneDrawMode::None;
+	TMap<TWeakObjectPtr<UControlRig>, TBitArray<>> VisibleBonesPerRig;
+	if (bIsAssetEditor)
+	{
+		if (const FAnimationViewportClient* AnimViewportClient = static_cast<FAnimationViewportClient*>(InViewportClient))
+		{
+			BoneDrawMode = AnimViewportClient->GetBoneDrawMode();
+			BoneRadius = AnimViewportClient->GetBoneDrawSize();
+		}
+
+		// gather the drawn bones up front - the bone draw modes other than "All" derive visibility from the
+		// current selection, which is about to be cleared below
+		if (BoneDrawMode != EBoneDrawMode::None)
+		{
+			for (TWeakObjectPtr<UControlRig> WeakControlRig : RuntimeControlRigs)
+			{
+				if (UControlRig* ControlRig = WeakControlRig.Get())
+				{
+					if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+					{
+						ControlRigEditMode::MarqueeSelection::GetVisibleBones(Hierarchy, BoneDrawMode, VisibleBonesPerRig.FindOrAdd(WeakControlRig));
+					}
+				}
+			}
+		}
+	}
+
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
 	const bool bShiftDown = InViewportClient->Viewport->KeyState(EKeys::LeftShift) || InViewportClient->Viewport->KeyState(EKeys::RightShift);
 	if (!bShiftDown)
 	{
-		ClearRigElementSelection(ValidControlTypeMask());
+		// in the asset editor the marquee picks up hierarchy elements as well, so those have to be cleared too -
+		// otherwise successive marquees keep accumulating bones, nulls and sockets
+		uint32 TypesToClear = ValidControlTypeMask();
+		if (bIsAssetEditor)
+		{
+			TypesToClear |= (uint32)ERigElementType::Bone | (uint32)ERigElementType::Null | (uint32)ERigElementType::Socket;
+		}
+		ClearRigElementSelection(TypesToClear);
 	}
 
 	TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>> ControlsToSelect;
@@ -2152,21 +2436,8 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 		SetRigElementsSelectionInternal(ControlsToSelect, bSelected);
 	}
 
-	EWorldType::Type WorldType = InViewportClient->GetWorld()->WorldType;
-	const bool bIsAssetEditor =
-		(WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview) &&
-			!InViewportClient->IsLevelEditorClient();
-
 	if (bIsAssetEditor)
 	{
-		float BoneRadius = 1;
-		EBoneDrawMode::Type BoneDrawMode = EBoneDrawMode::None;
-		if (const FAnimationViewportClient* AnimViewportClient = static_cast<FAnimationViewportClient*>(InViewportClient))
-		{
-			BoneDrawMode = AnimViewportClient->GetBoneDrawMode();
-			BoneRadius = AnimViewportClient->GetBoneDrawSize();
-		}
-
 		if(BoneDrawMode != EBoneDrawMode::None)
 		{
 			for(TWeakObjectPtr<UControlRig> WeakControlRig : RuntimeControlRigs)
@@ -2175,12 +2446,20 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 				{
 					if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 					{
+						const TBitArray<>& VisibleBones = VisibleBonesPerRig.FindOrAdd(WeakControlRig);
 						const TArray<FRigBoneElement*>& Bones = Hierarchy->GetBoneElements();
 						for(int32 Index = 0; Index < Bones.Num(); Index++)
 						{
 							const FRigBoneElement* Bone = Cast<FRigBoneElement>(Bones[Index]);
 
 							const int32 BoneIndex = Bone->GetIndex();
+
+							// don't let the marquee pick up bones the viewport isn't drawing
+							if(!VisibleBones.IsValidIndex(BoneIndex) || !VisibleBones[BoneIndex])
+							{
+								continue;
+							}
+
 							const TArray<int32> Children = Hierarchy->GetChildren(BoneIndex);
 
 							const FVector Start = Hierarchy->GetGlobalTransform(BoneIndex).GetLocation();
@@ -2254,6 +2533,42 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 							{
 								bSomethingSelected = true;
 								SetRigElementSelection(ControlRig, ERigElementType::Null, Nulls[Index]->GetFName(), true);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		const float AxisScale = GetAxesOnSelectionScale();
+		if(AxisScale > SMALL_NUMBER)
+		{
+			for(TWeakObjectPtr<UControlRig> WeakControlRig : RuntimeControlRigs)
+			{
+				if(UControlRig* ControlRig = WeakControlRig.Get())
+				{
+					if (IsDisplaySocketsEnabled() || ControlRig->IsConstructionModeEnabled())
+					{
+						if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+						{
+							FTransform ComponentTransform = FTransform::Identity;
+							if (!AreEditingControlRigDirectly())
+							{
+								ComponentTransform = GetHostingSceneComponentTransform(ControlRig);
+							}
+
+							TArray<FRigElementKey> SocketsToSelect;
+							ControlRigEditMode::MarqueeSelection::GetSocketsInRegion(Hierarchy, ComponentTransform, AxisScale,
+								[&InFrustum](const FVector& InStart, const FVector& InEnd)
+								{
+									return InFrustum.IntersectLineSegment(InStart, InEnd);
+								},
+								SocketsToSelect);
+
+							for(const FRigElementKey& SocketKey : SocketsToSelect)
+							{
+								bSomethingSelected = true;
+								SetRigElementSelection(ControlRig, ERigElementType::Socket, SocketKey.Name, true);
 							}
 						}
 					}
@@ -7105,7 +7420,9 @@ bool FControlRigEditMode::IsViewportHitProxySelectable(HHitProxy* const InHitPro
 		return false;
 	}
 
-	if (InHitProxy->IsA(HWidgetAxis::StaticGetType()) || InHitProxy->IsA(HFKRigBoneProxy::StaticGetType()))
+	if (InHitProxy->IsA(HWidgetAxis::StaticGetType()) ||
+		InHitProxy->IsA(HFKRigBoneProxy::StaticGetType()) ||
+		InHitProxy->IsA(HRigNullProxy::StaticGetType()))
 	{
 		return true;
 	}
