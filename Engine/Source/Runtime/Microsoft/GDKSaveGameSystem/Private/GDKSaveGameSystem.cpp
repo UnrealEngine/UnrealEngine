@@ -47,6 +47,14 @@ static FAutoConsoleVariableRef CVarGDKSaveGameUnattendedInitTimeoutSeconds(
 	TEXT("Unattended-only: how long to wait for provider init before cancelling it, to avoid hanging when no one can resolve stale-save UI. 0 disables."),
 	ECVF_Default
 );
+
+static bool GGDKSaveGameUnattendedDisableSaves = false;
+static FAutoConsoleVariableRef CVarGDKSaveGameUnattendedDisableSaves(
+	TEXT("GDK.SaveGame.UnattendedDisableSaves"),
+	GGDKSaveGameUnattendedDisableSaves,
+	TEXT("Unattended-only: skip the GDK save API entirely. Avoids the cloud sync dialog, which cannot be answered when no user is present."),
+	ECVF_Default
+);
 #endif
 
 
@@ -107,6 +115,16 @@ UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId P
 	return AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
 		[this, PlatformUserId]
 		{
+#if !UE_BUILD_SHIPPING
+			// leaving the provider null makes every save operation report not-found, which is the
+			// existing behaviour when no provider could be created
+			if (GGDKSaveGameUnattendedDisableSaves && FApp::IsUnattended())
+			{
+				UE_LOGF(LogGDKSaveGame, Log, "Skipping save provider init - disabled by GDK.SaveGame.UnattendedDisableSaves");
+				return;
+			}
+#endif
+
 			const FGDKUserHandle User = IGDKRuntimeModule::Get().GetUserHandleByPlatformId(PlatformUserId);
 			if (!User.IsValid())
 			{
