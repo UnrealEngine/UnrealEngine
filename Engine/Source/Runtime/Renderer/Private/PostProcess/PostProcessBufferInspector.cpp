@@ -5,6 +5,8 @@
 #include "PostProcess/PostProcessBufferInspector.h"
 #include "SceneTextureParameters.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneViewState.h"
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
 
@@ -27,10 +29,10 @@ void ProcessPixelInspectorRequests(
 	const FPixelInspectorParameters& Parameters,
 	const FIntRect SceneColorViewRect)
 {
-	const FSceneViewFamily& ViewFamily = *(View.Family);
-	const int32 ViewUniqueId = View.State->GetViewKey();
+	FScene* Scene = static_cast<FScene*>(View.Family->Scene);
+	const int32 ViewUniqueId = GetSceneViewState(View)->GetViewKey();
 
-	FPixelInspectorData& PixelInspectorData = static_cast<FScene*>(ViewFamily.Scene)->PixelInspectorData;
+	FPixelInspectorData& PixelInspectorData = Scene->PixelInspectorData;
 	TArray<FVector2D> ProcessRequests;
 
 	// Process all request for this view.

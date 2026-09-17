@@ -714,7 +714,7 @@ namespace ShaderPrint
 		bIsDrawLocked = false;
 	}
 
-	FShaderPrintSetup::FShaderPrintSetup(FSceneView const& View)
+	FShaderPrintSetup::FShaderPrintSetup(const FViewInfo& View)
 	{
 		bEnabled = IsEnabled() && IsSupported(View.GetShaderPlatform()) && View.Family->EngineShowFlags.ShaderPrint;
 
@@ -729,7 +729,11 @@ namespace ShaderPrint
 		MaxStateCount = bEnabled ? GetMaxWidgetCount() : 0;
 		MaxLineCount = bEnabled ? GetMaxLineCount() : 0;
 		MaxTriangleCount = bEnabled ? GetMaxTriangleCount() : 0;
-		bIsDrawLocked = View.State ? ((const FSceneViewState*)View.State)->ShaderPrintStateData.bIsLocked : false;
+		bIsDrawLocked = false;
+		if (const FSceneViewState* ViewState = GetSceneViewState(View))
+		{
+			bIsDrawLocked = ViewState->ShaderPrintStateData.bIsLocked;
+		}
 	}
 
 	static uint32 GetRequestedEntryBufferSizeInUint(const FShaderPrintSetup& In)

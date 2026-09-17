@@ -170,7 +170,7 @@ bool IsMotionBlurScatterRequired(const FViewInfo& View, const FScreenPassTexture
 	const bool bIsScatterRequiredByVelocityLength = VelocityMaxInTiles > TileDistanceMaxGathered;
 
 	// Cinematic is paused.
-	const bool bInPausedCinematic = (ViewState && ViewState->SequencerState == ESS_Paused);
+	const bool bInPausedCinematic = (ViewState && ViewState->GetSequencerState() == ESS_Paused);
 
 	// Use the scatter approach if requested by cvar or we're in a paused cinematic (higher quality).
 	const bool bIsScatterRequiredByUser = CVarMotionBlurScatter.GetValueOnRenderThread() == 1 || bInPausedCinematic;
@@ -1303,7 +1303,7 @@ FScreenPassTextureSlice AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, co
 				Canvas.DrawShadowedString(X, Y += YStep, TEXT("Paused, r.VelocityTest, Parallel:"), GetStatsFont(), FLinearColor(1, 1, 0));
 				Canvas.DrawShadowedString(X + ColumnWidth, Y, *Line, GetStatsFont(), FLinearColor(1, 1, 0));
 
-				const FSceneViewState* SceneViewState = (const FSceneViewState*)View.State;
+				const FSceneViewState* SceneViewState = GetSceneViewState(View);
 
 				Line = FString::Printf(TEXT("View=%.4x PrevView=%.4x"),
 					View.ViewMatrices.GetWorldToView().ComputeHash() & 0xffff,

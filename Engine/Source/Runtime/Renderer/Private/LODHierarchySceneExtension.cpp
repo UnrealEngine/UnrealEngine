@@ -69,7 +69,7 @@ void FLODHierarchySceneExtension::UpdateNodeSceneInfo(FPrimitiveComponentId Node
 
 void FLODHierarchySceneExtension::ClearVisibilityState(FViewInfo& View)
 {
-	if (FSceneViewState* ViewState = (FSceneViewState*)View.State)
+	if (FSceneViewState* ViewState = GetSceneViewState(View))
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		// Skip update logic when frozen
@@ -99,7 +99,7 @@ void FLODHierarchySceneExtension::ClearVisibilityState(FViewInfo& View)
 
 void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Tasks::FTaskEvent& FlushCachedShadowsTaskEvent)
 {
-	if (FSceneViewState* ViewState = (FSceneViewState*)View.State)
+	if (FSceneViewState* ViewState = GetSceneViewState(View))
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		// Skip update logic when frozen

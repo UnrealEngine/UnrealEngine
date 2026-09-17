@@ -4258,22 +4258,23 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 
 		const FSceneViewState::FProjectedShadowKey OpaqueKey(PrimitiveSceneInfo->PrimitiveComponentId, LightSceneInfo->Proxy->GetLightComponentId(), INDEX_NONE, false);
 
+		auto IsShadowOccluded = [&View, NumBufferedFrames](const FSceneViewState::FProjectedShadowKey& InKey)
+			{
+				if (View.bIgnoreExistingQueries)
+				{
+					return false;
+				}
+
+				FSceneViewState* ViewState = GetSceneViewState(View);
+				return ViewState && ViewState->IsShadowOccluded(InKey, NumBufferedFrames);
+			};
+
 		// Check if the shadow and preshadow are occluded.
-		const bool bOpaqueShadowIsOccluded = 
-			!bCreateOpaqueObjectShadow ||
-			(
-				!View.bIgnoreExistingQueries &&	View.State &&
-				((FSceneViewState*)View.State)->IsShadowOccluded(OpaqueKey, NumBufferedFrames)
-			);
+		const bool bOpaqueShadowIsOccluded = !bCreateOpaqueObjectShadow || IsShadowOccluded(OpaqueKey);
 
 		const FSceneViewState::FProjectedShadowKey TranslucentKey(PrimitiveSceneInfo->PrimitiveComponentId, LightSceneInfo->Proxy->GetLightComponentId(), INDEX_NONE, true);
 
-		const bool bTranslucentShadowIsOccluded = 
-			!bCreateTranslucentObjectShadow ||
-			(
-				!View.bIgnoreExistingQueries && View.State &&
-				((FSceneViewState*)View.State)->IsShadowOccluded(TranslucentKey, NumBufferedFrames)
-			);
+		const bool bTranslucentShadowIsOccluded = !bCreateTranslucentObjectShadow || IsShadowOccluded(TranslucentKey);
 
 		// if subject doesn't render in the main pass, it's never considered visible
 		// (in this case, there will be no need to generate any preshadows for the subject)
@@ -5458,14 +5459,13 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 					bool bShadowIsOccluded = false;
 
 					// Skip occlusion result if using VSM - can result in incorrectly cached pages otherwise.
-					if (!View.bIgnoreExistingQueries && View.State && !ProjectedShadowInfo.HasVirtualShadowMap())
+					if (!View.bIgnoreExistingQueries && !ProjectedShadowInfo.HasVirtualShadowMap())
 					{
-						// Check if the shadow is occluded.
-						bShadowIsOccluded =
-							((FSceneViewState*)View.State)->IsShadowOccluded(
-							FSceneViewState::FProjectedShadowKey(ProjectedShadowInfo),
-							NumBufferedFrames
-							);
+						if (const FSceneViewState* ViewState = GetSceneViewState(View))
+						{
+							// Check if the shadow is occluded.
+							bShadowIsOccluded = ViewState->IsShadowOccluded(FSceneViewState::FProjectedShadowKey(ProjectedShadowInfo), NumBufferedFrames);
+						}
 					}
 
 					// The shadow is visible if it is view relevant and unoccluded.

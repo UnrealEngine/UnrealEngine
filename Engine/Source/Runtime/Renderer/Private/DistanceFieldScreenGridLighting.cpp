@@ -79,7 +79,8 @@ FVector2f GetJitterOffset(const FViewInfo& View)
 {
 	if (GAOUseJitter && DistanceFieldAOUseHistory(View))
 	{
-		return JitterOffsets[View.GetDistanceFieldTemporalSampleIndex()] * GConeTraceDownsampleFactor;
+		const uint32 Index = View.ViewState ? View.ViewState->GetDistanceFieldTemporalSampleIndex() : 0;
+		return JitterOffsets[Index] * GConeTraceDownsampleFactor;
 	}
 
 	return FVector2f(0, 0);
@@ -281,7 +282,7 @@ void PostProcessBentNormalAOScreenGrid(
 	FRDGTextureRef DistanceFieldNormal,
 	FRDGTextureRef& BentNormalOutput)
 {
-	FSceneViewState* ViewState = (FSceneViewState*)View.State;
+	FSceneViewState* ViewState = GetSceneViewState(View);
 	FIntRect* DistanceFieldAOHistoryViewRect = ViewState ? &ViewState->DistanceFieldAOHistoryViewRect : nullptr;
 	TRefCountPtr<IPooledRenderTarget>* BentNormalHistoryState = ViewState ? &ViewState->DistanceFieldAOHistoryRT : NULL;
 

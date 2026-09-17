@@ -1043,9 +1043,12 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 			Views[0]->AntiAliasingMethod = SourceView.AntiAliasingMethod;
 			Views[0]->PrimaryScreenPercentageMethod = SourceView.PrimaryScreenPercentageMethod;
 
-			if (Views[0]->State && SourceView.State)
+			if (FSceneViewState* ViewState = GetSceneViewState(*Views[0]))
 			{
-				((FSceneViewState*)Views[0]->State)->TemporalAASampleIndex = ((const FSceneViewState*)SourceView.State)->TemporalAASampleIndex;
+				if (const FSceneViewState* SourceViewState = GetSceneViewState(SourceView))
+				{
+					ViewState->TemporalAASampleIndex = SourceViewState->TemporalAASampleIndex;
+				}
 			}
 		}
 
@@ -1512,20 +1515,20 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 
 		SceneRenderer->ViewFamily.SceneCaptureCompositeMode = CaptureComponent->CompositeMode;
 
-		// Need view state interface to be allocated for Lumen, as it requires persistent data.  This means
+		// Need view state to be allocated for Lumen, as it requires persistent data.  This means
 		// "bCaptureEveryFrame" or "bAlwaysPersistRenderingState" must be enabled.
-		FSceneViewStateInterface* ViewStateInterface = CaptureComponent->GetViewState(0);
+		FSceneViewState* ViewState = GetSceneViewState(CaptureComponent->GetViewState(0));
 
-		if (ViewStateInterface &&
+		if (ViewState &&
 			(SceneRenderer->Views[0].FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen ||
 			 SceneRenderer->Views[0].FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen))
 		{
 			// It's OK to call these every frame -- they are no-ops if the correct data is already there
-			ViewStateInterface->AddLumenSceneData(this, SceneRenderer->Views[0].FinalPostProcessSettings.LumenSurfaceCacheResolution);
+			ViewState->AddLumenSceneData(this, SceneRenderer->Views[0].FinalPostProcessSettings.LumenSurfaceCacheResolution);
 		}
-		else if (ViewStateInterface)
+		else if (ViewState)
 		{
-			ViewStateInterface->RemoveLumenSceneData(this);
+			ViewState->RemoveLumenSceneData(this);
 		}
 
 		// Reset scene capture's camera cut.
@@ -2083,20 +2086,20 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 
 		FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
 
-		// Need view state interface to be allocated for Lumen, as it requires persistent data.  This means
+		// Need view state to be allocated for Lumen, as it requires persistent data.  This means
 		// "bCaptureEveryFrame" or "bAlwaysPersistRenderingState" must be enabled.
-		FSceneViewStateInterface* ViewStateInterface = CaptureComponent->GetViewState(0);
+		FSceneViewState* ViewState = GetSceneViewState(CaptureComponent->GetViewState(0));
 
-		if (ViewStateInterface &&
+		if (ViewState &&
 			(SceneRenderer->Views[0].FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen ||
 				SceneRenderer->Views[0].FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen))
 		{
 			// It's OK to call these every frame -- they are no-ops if the correct data is already there
-			ViewStateInterface->AddLumenSceneData(this, SceneRenderer->Views[0].FinalPostProcessSettings.LumenSurfaceCacheResolution);
+			ViewState->AddLumenSceneData(this, SceneRenderer->Views[0].FinalPostProcessSettings.LumenSurfaceCacheResolution);
 		}
-		else if (ViewStateInterface)
+		else if (ViewState)
 		{
-			ViewStateInterface->RemoveLumenSceneData(this);
+			ViewState->RemoveLumenSceneData(this);
 		}
 
 		SceneRenderBuilder.AddRenderer(SceneRenderer,

@@ -553,6 +553,11 @@ private:
 	virtual ~FSceneViewState();
 
 public:
+	double GetLastRenderTime() const
+	{
+		return LastRenderTime;
+	}
+
 	// called every frame after the view state was updated
 	void UpdateLastRenderTime(const FSceneViewFamily& Family)
 	{
@@ -580,7 +585,7 @@ public:
 		}
 #endif
 
-		TemporalLODState.UpdateTemporalLODTransition(View, LastRenderTime);
+		TemporalLODState.UpdateTemporalLODTransition(View, GetLastRenderTime());
 	}
 
 	/** 
@@ -759,10 +764,6 @@ public:
 		}
 		return nullptr;
 	}
-
-	virtual void ActivateFrozenViewMatrices(FSceneView& SceneView) override;
-
-	virtual void RestoreUnfrozenViewMatrices(FSceneView& SceneView) override;
 #endif
 
 	virtual FTemporalLODState& GetTemporalLODState() override
@@ -777,7 +778,7 @@ public:
 
 	float GetTemporalLODTransition() const override
 	{
-		return TemporalLODState.GetTemporalLODTransition(LastRenderTime);
+		return TemporalLODState.GetTemporalLODTransition(GetLastRenderTime());
 	}
 
 	uint32 GetViewKey() const override
@@ -803,7 +804,7 @@ public:
 		SequencerState = InSequencerState;
 	}
 
-	virtual ESequencerState GetSequencerState() override
+	virtual ESequencerState GetSequencerState() const override
 	{
 		return SequencerState;
 	}
@@ -834,3 +835,18 @@ public:
 	virtual void SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override final;
 	virtual void SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override final;
 };
+
+inline FSceneViewState* GetSceneViewState(FSceneViewStateInterface* InState)
+{
+	return static_cast<FSceneViewState*>(InState);
+}
+
+inline const FSceneViewState* GetSceneViewState(const FSceneViewStateInterface* InState)
+{
+	return static_cast<const FSceneViewState*>(InState);
+}
+
+inline FSceneViewState* GetSceneViewState(const FSceneView& View)
+{
+	return GetSceneViewState(View.State);
+}

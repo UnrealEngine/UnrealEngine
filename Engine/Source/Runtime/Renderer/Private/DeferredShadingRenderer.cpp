@@ -2338,7 +2338,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	#if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		const bool bIsViewFrozen = false;
 	#else
-		const bool bIsViewFrozen = Views[0].State && ((FSceneViewState*)Views[0].State)->bIsFrozen;
+		const FSceneViewState* FirstViewState = GetSceneViewState(Views[0]);
+		const bool bIsViewFrozen = FirstViewState && FirstViewState->bIsFrozen;
 	#endif
 
 	

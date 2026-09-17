@@ -764,7 +764,7 @@ public:
 
 	virtual ISceneViewFamilyScreenPercentage* Fork_AnyThread(const class FSceneViewFamily& ForkedViewFamily) const override
 	{
-		if (ForkedViewFamily.Views[0]->State)
+		if (GetSceneViewState(*ForkedViewFamily.Views[0]))
 		{
 			return new FScreenPercentageHellDriver(ForkedViewFamily);
 		}
@@ -779,8 +779,7 @@ public:
 
 		uint32 FrameId = 0;
 
-		const FSceneViewState* ViewState = static_cast<const FSceneViewState*>(ViewFamily.Views[0]->State);
-		if (ViewState)
+		if (const FSceneViewState* ViewState = GetSceneViewState(*ViewFamily.Views[0]))
 		{
 			FrameId = ViewState->GetFrameIndex(8);
 		}
@@ -915,10 +914,9 @@ bool IsHMDHiddenAreaMaskActive()
  * Initialization constructor. Passes all parameters to FSceneView constructor
  */
 FViewInfo::FViewInfo(const FSceneViewInitOptions& InitOptions)
-	:	FSceneView(InitOptions)
-	,	IndividualOcclusionQueries((FSceneViewState*)InitOptions.SceneViewStateInterface, 1, bIsInstancedStereoEnabled ? 2 : 1)
-	,	GroupedOcclusionQueries((FSceneViewState*)InitOptions.SceneViewStateInterface, FOcclusionQueryBatcher::OccludedPrimitiveQueryBatchSize, bIsInstancedStereoEnabled ? 2 : 1)
-	,	CustomVisibilityQuery(nullptr)
+	: FSceneView(InitOptions)
+	, IndividualOcclusionQueries(1, bIsInstancedStereoEnabled ? 2 : 1)
+	, GroupedOcclusionQueries(FOcclusionQueryBatcher::OccludedPrimitiveQueryBatchSize, bIsInstancedStereoEnabled ? 2 : 1)
 {
 	Init();
 }
@@ -928,16 +926,20 @@ FViewInfo::FViewInfo(const FSceneViewInitOptions& InitOptions)
  * @param InView - copy to init with
  */
 FViewInfo::FViewInfo(const FSceneView* InView)
-	:	FSceneView(*InView)
-	,	IndividualOcclusionQueries((FSceneViewState*)InView->State,1, bIsInstancedStereoEnabled ? 2 : 1)
-	,	GroupedOcclusionQueries((FSceneViewState*)InView->State,FOcclusionQueryBatcher::OccludedPrimitiveQueryBatchSize, bIsInstancedStereoEnabled ? 2 : 1)
-	,	CustomVisibilityQuery(nullptr)
+	: FSceneView(*InView)
+	, IndividualOcclusionQueries(1, bIsInstancedStereoEnabled ? 2 : 1)
+	, GroupedOcclusionQueries(FOcclusionQueryBatcher::OccludedPrimitiveQueryBatchSize, bIsInstancedStereoEnabled ? 2 : 1)
 {
 	Init();
 }
 
 void FViewInfo::Init()
 {
+	ViewState = GetSceneViewState(State);
+
+	IndividualOcclusionQueries.SetViewState(ViewState);
+	GroupedOcclusionQueries.SetViewState(ViewState);
+
 	ViewRect = FIntRect(0, 0, 0, 0);
 
 	CachedViewUniformShaderParameters = nullptr;
@@ -1009,7 +1011,6 @@ void FViewInfo::Init()
 
 	ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
-	ViewState = (FSceneViewState*)State;
 	bHMDHiddenAreaMaskActive = IsHMDHiddenAreaMaskActive();
 	bUseComputePasses = IsPostProcessingWithComputeEnabled(FeatureLevel);
 	bHasCustomDepthPrimitives = false;
@@ -1190,7 +1191,8 @@ bool FViewInfo::VerifyMembersChecks() const
 {
 	FSceneView::VerifyMembersChecks();
 
-	check(ViewState == State);
+	// State is the game half that the view was given; ViewState is the render half resolved from it in Init().
+	check(ViewState == GetSceneViewState(State));
 
 	return true;
 }
@@ -2470,16 +2472,16 @@ FInt32Range FViewInfo::GetDynamicMeshElementRange(FPersistentPrimitiveIndex Scen
 
 FRDGTextureRef FViewInfo::GetVolumetricCloudTexture(FRDGBuilder& GraphBuilder) const
 {
-	if (State)
+	if (ViewState)
 	{
-		return State->GetVolumetricCloudTexture(GraphBuilder);
+		return ViewState->GetVolumetricCloudTexture(GraphBuilder);
 	}
 	return nullptr;
 }
 
 FSceneViewState* FViewInfo::GetEyeAdaptationViewState() const
 {
-	return static_cast<FSceneViewState*>(EyeAdaptationViewState);
+	return GetSceneViewState(EyeAdaptationViewState);
 }
 
 FRDGPooledBuffer* FViewInfo::GetEyeAdaptationBuffer(FRDGBuilder& GraphBuilder) const
@@ -2521,7 +2523,7 @@ bool FViewInfo::ShouldUpdateEyeAdaptationBuffer() const
 	check(EyeAdaptationViewState);
 
 	// If this view owns its eye adaptation view state (equal to main view state), it should update
-	if (EyeAdaptationViewState == reinterpret_cast<const FSceneViewStateInterface*>(ViewState))
+	if (EyeAdaptationViewState == State)
 	{
 		return true;
 	}
@@ -3202,13 +3204,13 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 
 #if !UE_BUILD_SHIPPING
 	// Validate the views
-	TSet<FSceneViewStateInterface*> UniqueViewStates;
+	TSet<FSceneViewState*> UniqueViewStates;
 	for (FViewInfo* View : AllViews)
 	{
-		if (View->State != nullptr)
+		if (FSceneViewState* ViewState = GetSceneViewState(*View))
 		{
-			checkf(!UniqueViewStates.Contains(View->State), TEXT("2 views sharing a view state is currently forbidden, please make sure each FViewInfo is using a separate FSceneViewStateInterface or none at all"));
-			UniqueViewStates.Add(View->State);
+			checkf(!UniqueViewStates.Contains(ViewState), TEXT("2 views sharing a view state is currently forbidden, please make sure each FViewInfo is using a separate FSceneViewState or none at all"));
+			UniqueViewStates.Add(ViewState);
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
@@ -4547,8 +4549,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				const FScreenPassRenderTarget Output(ViewFamilyTexture, View.UnconstrainedViewRect, ERenderTargetLoadAction::ELoad);
 
 				// display a message saying we're frozen
-				FSceneViewState* ViewState = (FSceneViewState*)View.State;
-				bool bIsFrozen = ViewState && (ViewState->bIsFrozen);
+				FSceneViewState* ViewState = GetSceneViewState(View);
+				bool bIsFrozen = ViewState && ViewState->bIsFrozen;
 				bool bLocked = View.bIsLocked;
 				const bool bStereoView = IStereoRendering::IsStereoEyeView(View);
 				const bool bGPUSkinCacheVisualzationMode = SkinCache && ViewFamily.EngineShowFlags.VisualizeGPUSkinCache && View.CurrentGPUSkinCacheVisualizationMode != NAME_None;
@@ -4859,8 +4861,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		// update freezing info
-		FSceneViewState* ViewState = (FSceneViewState*)View.State;
-		if (ViewState)
+		if (FSceneViewState* ViewState = GetSceneViewState(View))
 		{
 			// if we're finished freezing, now we are frozen
 			if (ViewState->bIsFreezing)

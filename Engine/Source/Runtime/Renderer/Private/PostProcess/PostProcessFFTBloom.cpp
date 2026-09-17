@@ -732,7 +732,7 @@ FFFTBloomOutput AddFFTBloomPass(
 
 	FFFTBloomIntermediates Intermediates;
 	{
-		FSceneViewState* ViewState = (FSceneViewState*)View.State;
+		FSceneViewState* ViewState = GetSceneViewState(View);
 		check(ViewState);
 
 		const auto& PPSettings = View.FinalPostProcessSettings;

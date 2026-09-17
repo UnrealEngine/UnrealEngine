@@ -717,7 +717,7 @@ FLightClipBoxParameters GetLightClipBoxParameters(const FSceneView& View, const 
 	return Out;
 }
 
-FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas, uint32 LightFlags)
+FDeferredLightUniformStruct GetDeferredLightParameters(const FViewInfo& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas, uint32 LightFlags)
 {
 	FDeferredLightUniformStruct Out;
 
@@ -798,7 +798,7 @@ FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, c
 }
 
 FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
-	const FSceneView& View,
+	const FViewInfo& View,
 	const FSimpleLightEntry& SimpleLight,
 	const FVector& LightWorldPosition)
 {
@@ -844,7 +844,7 @@ FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
 	return Out;
 }
 FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
-	const FSceneView& View,
+	const FViewInfo& View,
 	const FSimpleLightEntry& SimpleLight,
 	const FSimpleLightPerViewEntry& SimpleLightPerViewData)
 {

@@ -12,7 +12,7 @@
 class FLumenSceneData;
 class FLumenSceneExtension;
 class FPrimitiveSceneInfo;
-class FSceneViewStateInterface;
+class FSceneViewState;
 class FViewInfo;
 
 struct FLumenSceneDataKey
@@ -67,7 +67,7 @@ public:
 
 	void InvalidateSurfaceCacheForPrimitive(FPrimitiveSceneInfo* InPrimitive);
 	FLumenSceneData* FindLumenSceneData(uint32 ViewKey, uint32 GPUIndex) const;
-	void RemoveViewLumenSceneData_RenderThread(FSceneViewStateInterface* ViewState);
+	void RemoveViewLumenSceneData_RenderThread(FSceneViewState* ViewState);
 
 	FLumenSceneDataIterator GetLumenSceneDataIterator() const
 	{

@@ -1402,7 +1402,7 @@ namespace RayTracing
 		const bool bGameView = View.bIsGameView || View.Family->EngineShowFlags.Game;
 		const ERayTracingProxyType ActiveRayTracingProxyTypes = TaskData.ActiveRayTracingProxyTypes;
 
-		const bool bPerformRayTracing = View.State != nullptr && !View.bIsReflectionCapture && View.IsRayTracingAllowedForView();
+		const bool bPerformRayTracing = GetSceneViewState(View) != nullptr && !View.bIsReflectionCapture && View.IsRayTracingAllowedForView();
 
 		if (bPerformRayTracing)
 		{

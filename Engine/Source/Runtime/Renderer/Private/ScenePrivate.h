@@ -174,7 +174,6 @@ class FCachedShadowMapData;
 class FSceneViewFamily;
 class FInstanceCullingOcclusionQueryRenderer;
 class IPrimitiveTransformUpdater;
-class FSceneViewStateInterface;
 class FGPUSceneWriteDelegate;
 struct FPersistentPrimitiveIndex;
 struct FDeferredDecalUpdateParams;
@@ -1350,7 +1349,7 @@ private:
 	[[nodiscard]] virtual IPrimitiveTransformUpdater* CreatePrimitiveTransformUpdater(int32 MaxPrimitives) override;
 	virtual void UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* PrimitiveTransformUpdater) override;
 	
-	void RemoveViewState_RenderThread(FSceneViewStateInterface*);
+	void RemoveViewState_RenderThread(FSceneViewState* ViewState);
 
 	/**
 	 * Adds a primitive to the scene.  Called in the rendering thread by AddPrimitive.

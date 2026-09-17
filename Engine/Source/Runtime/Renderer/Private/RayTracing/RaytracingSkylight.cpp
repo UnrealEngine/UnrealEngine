@@ -187,7 +187,7 @@ void SetupSkyLightVisibilityRaysParameters(
 	FSkyLightVisibilityRaysData* OutSkyLightVisibilityRaysData)
 {
 	// Get the Scene View State
-	FSceneViewState* SceneViewState = (FSceneViewState*)View.State;
+	FSceneViewState* SceneViewState = GetSceneViewState(View);
 
 	FRDGBufferRef SkyLightVisibilityRaysBuffer = nullptr;
 	FIntVector SkyLightVisibilityRaysDimensions;
@@ -609,8 +609,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 
 	for (FViewInfo& View : Views)
 	{
-		FSceneViewState* SceneViewState = (FSceneViewState*)View.State;
-		if (SceneViewState != nullptr)
+		if (FSceneViewState* SceneViewState = GetSceneViewState(View))
 		{
 			if (CVarRayTracingSkyLightDecoupleSampleGeneration.GetValueOnRenderThread() == 1)
 			{

@@ -1412,7 +1412,7 @@ void AddSubsurfaceViewPass(
 	FRHISamplerState* BilinearBorderSampler = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Border>::GetRHI();
 
 	//History texture
-	FSceneViewState* ViewState = (FSceneViewState*)View.State;
+	FSceneViewState* ViewState = GetSceneViewState(View);
 	TRefCountPtr<IPooledRenderTarget>* QualityHistoryState = ViewState ? &ViewState->SubsurfaceScatteringQualityHistoryRT : NULL;
 
 	//allocate/reallocate the quality history texture. 

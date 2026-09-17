@@ -395,9 +395,9 @@ static FSSAOShaderParameters GetSSAOShaderParameters(
 
 	FVector2D TemporalOffset(0.0f, 0.0f);
 
-	if (View.State)
+	if (View.ViewState)
 	{
-		TemporalOffset = (View.State->GetCurrentTemporalAASampleIndex() % 8) * FVector2D(2.48f, 7.52f) / (float)RandomizationSize.X;
+		TemporalOffset = (View.ViewState->GetCurrentTemporalAASampleIndex() % 8) * FVector2D(2.48f, 7.52f) / (float)RandomizationSize.X;
 	}
 	const float HzbStepMipLevelFactorValue = FMath::Clamp(FSSAOHelper::GetAmbientOcclusionStepMipLevelFactor(), 0.0f, 100.0f);
 	const float InvAmbientOcclusionDistance = 1.0f / FMath::Max(Settings.AmbientOcclusionDistance_DEPRECATED, KINDA_SMALL_NUMBER);
@@ -429,7 +429,7 @@ static FGTAOShaderParameters GetGTAOShaderParameters(const FViewInfo& View, FInt
 {
 	const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
 
-	const FSceneViewState* ViewState = static_cast<const FSceneViewState*>(View.State);
+	const FSceneViewState* ViewState = GetSceneViewState(View);
 
 	uint32 Frame = 0;
 	if (ViewState && (CVarGTAOPauseJitter.GetValueOnRenderThread() != 1))

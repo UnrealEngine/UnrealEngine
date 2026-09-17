@@ -1403,7 +1403,7 @@ public:
 	void SetParameters(
 		FRHIBatchedShaderParameters& BatchedParameters,
 		int32 ViewIndex,
-		const FSceneView& View,
+		const FViewInfo& View,
 		const FProjectedShadowInfo* ShadowInfo,
 		bool bUseLightFunctionAtlas)
 	{
@@ -1467,7 +1467,7 @@ public:
 	void SetParameters(
 		FRHIBatchedShaderParameters& BatchedParameters,
 		int32 ViewIndex,
-		const FSceneView& View,
+		const FViewInfo& View,
 		const FProjectedShadowInfo* ShadowInfo,
 		bool bUseLightFunctionAtlas)
 	{
@@ -1535,7 +1535,7 @@ public:
 	void SetParameters(
 		FRHIBatchedShaderParameters& BatchedParameters,
 		int32 ViewIndex,
-		const FSceneView& View,
+		const FViewInfo& View,
 		const FProjectedShadowInfo* ShadowInfo,
 		bool bUseLightFunctionAtlas)
 	{
@@ -1726,7 +1726,7 @@ public:
 	void SetParameters(
 		FRHIBatchedShaderParameters& BatchedParameters,
 		int32 ViewIndex,
-		const FSceneView& View,
+		const FViewInfo& View,
 		const FProjectedShadowInfo* ShadowInfo,
 		bool bUseLightFunctionAtlas)
 	{
@@ -1781,7 +1781,7 @@ public:
 	void SetParameters(
 		FRHIBatchedShaderParameters& BatchedParameters,
 		int32 ViewIndex,
-		const FSceneView& View,
+		const FViewInfo& View,
 		const FProjectedShadowInfo* ShadowInfo,
 		bool bUseLightFunctionAtlas)
 	{

@@ -15,6 +15,7 @@
 #include "FXSystem.h"
 #include "Renderer/ViewSnapshotCache.h"
 #include "SceneViewState.h"
+#include "SceneView.h"
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -223,7 +224,7 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 		// Use new static view state for second view
 		if (ViewIndex == 1)
 		{
-			FSceneViewState* SourceViewState = InFamily.Views[0]->State->GetConcreteViewState();
+			FSceneViewState* SourceViewState = GetSceneViewState(*InFamily.Views[0]);
 			
 			if (SourceViewState->SplitScreenDebugViewState == nullptr)
 			{

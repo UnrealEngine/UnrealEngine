@@ -6,6 +6,7 @@
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
+#include "SceneViewState.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LumenSceneData.h"
 #include "LumenSceneExtension.h"
@@ -256,7 +257,7 @@ bool Lumen::IsLumenFeatureAllowedForView(const FScene* Scene, const FSceneView& 
 		// Don't update scene lighting for secondary views
 		&& !View.bIsPlanarReflection
 		&& !View.bIsReflectionCapture
-		&& View.State
+		&& GetSceneViewState(View)
 		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracing(*View.Family) || IsSoftwareRayTracingSupported(View.GetShaderPlatform()));
 }
 

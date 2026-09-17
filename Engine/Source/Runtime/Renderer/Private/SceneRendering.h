@@ -393,11 +393,15 @@ public:
 	/** The maximum number of consecutive previously occluded primitives which will be combined into a single occlusion query. */
 	enum { OccludedPrimitiveQueryBatchSize = 16 };
 
+	FOcclusionQueryBatcher() = delete;
+
 	/** Initialization constructor. */
-	FOcclusionQueryBatcher(class FSceneViewState* ViewState, uint32 InMaxBatchedPrimitives, uint32 InNumInstances);
+	FOcclusionQueryBatcher(uint32 InMaxBatchedPrimitives, uint32 InNumInstances);
 
 	/** Destructor. */
 	~FOcclusionQueryBatcher();
+
+	void SetViewState(FSceneViewState* ViewState);
 
 	/** @returns True if the batcher has any outstanding batches, otherwise false. */
 	bool HasBatches(void) const { return (NumBatchedPrimitives > 0); }
@@ -427,16 +431,16 @@ private:
 	TArray<FOcclusionBatch,SceneRenderingAllocator> BatchOcclusionQueries;
 
 	/** The batch new primitives are being added to. */
-	FOcclusionBatch* CurrentBatchOcclusionQuery;
+	FOcclusionBatch* CurrentBatchOcclusionQuery = nullptr;
 
 	/** The maximum number of primitives in a batch. */
 	const uint32 MaxBatchedPrimitives;
 
 	/** The number of primitives in the current batch. */
-	uint32 NumBatchedPrimitives;
+	uint32 NumBatchedPrimitives = 0;
 
 	/** The pool to allocate occlusion queries from. */
-	FFrameBasedOcclusionQueryPool* OcclusionQueryPool;
+	FFrameBasedOcclusionQueryPool* OcclusionQueryPool = nullptr;
 
 	/** The number of instances for instanced stereo rendering */
 	uint32 NumInstances;
@@ -1441,7 +1445,7 @@ public:
 	float MaterialMaxEmissiveValue;
 
 	/** Custom visibility query for view */
-	ICustomVisibilityQuery* CustomVisibilityQuery;
+	ICustomVisibilityQuery* CustomVisibilityQuery = nullptr;
 
 	const FTexture2DResource* FFTBloomKernelTexture = nullptr;
 	const FTexture2DResource* FilmGrainTexture = nullptr;
@@ -1781,6 +1785,10 @@ private:
 	void CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArray, int32 NumCascades) const;
 };
 
+inline FSceneViewState* GetSceneViewState(const FViewInfo& View)
+{
+	return View.ViewState;
+}
 
 /**
  * Masks indicating for which views a primitive needs to have a certain operation on.

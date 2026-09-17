@@ -545,7 +545,7 @@ void CreateHairStrandsBookmarkParameters(FScene* Scene, FViewInfo& View, FHairSt
 	Out.Instances				= &Scene->HairStrandsSceneData.RegisteredProxies;
 	Out.View					= &View;
 	Out.ViewRect				= View.ViewRect;
-	Out.ViewUniqueID			= View.ViewState ? View.ViewState->UniqueID : ~0;
+	Out.ViewUniqueID			= View.ViewState ? View.ViewState->GetViewKey() : ~0;
 	Out.SceneColorTexture		= nullptr;
 	Out.SceneDepthTexture		= nullptr;
 	Out.Scene					= Scene;

@@ -1333,7 +1333,7 @@ bool FViewInfo::UpdatePrimitiveFadingState(const FPrimitiveSceneInfo* PrimitiveS
 
 	if (!PotentiallyFadingPrimitiveMap.AccessCorrespondingBit(PrimitiveBit))
 	{
-		FPrimitiveFadingState& FadingState = ((FSceneViewState*)State)->PrimitiveFadingStates.FindOrAdd(PrimitiveSceneInfo->PrimitiveComponentId);
+		FPrimitiveFadingState& FadingState = ViewState->PrimitiveFadingStates.FindOrAdd(PrimitiveSceneInfo->PrimitiveComponentId);
 		UpdatePrimitiveFadingStateHelper(FadingState, *this, bFadingIn);
 		FRHIUniformBuffer* UniformBuffer = FadingState.UniformBuffer;
 		bStillFading = UniformBuffer != nullptr;
@@ -1637,7 +1637,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bIsAVBOITExtinctionEnabled = AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform());
 
 	int32 NumVisibleStaticMeshElements = 0;
-	const FSceneViewState* ViewState = (FSceneViewState*)View.State;
+	const FSceneViewState* ViewState = GetSceneViewState(View);
 	const bool bMobileMaskedInEarlyPass = (ShadingPath == EShadingPath::Mobile) && Scene.EarlyZPassMode == DDM_MaskedOnly;
 	const bool bMobileBasePassAlwaysUsesCSM = (ShadingPath == EShadingPath::Mobile) && MobileBasePassAlwaysUsesCSM(Scene.GetShaderPlatform());
 	const bool bVelocityPassWritesDepth = Scene.EarlyZPassMode == DDM_AllOpaqueNoVelocity;
@@ -3798,9 +3798,9 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 		}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		for (FViewInfo* View : Views)
+		for (const FViewInfo* View : Views)
 		{
-			auto* ViewState = static_cast<FSceneViewState*>(View->State);
+			const FSceneViewState* ViewState = GetSceneViewState(*View);
 
 			// Frozen matrices require modifying the view matrices which does not support the async path.
 			if (ViewState && ViewState->bIsFrozen)
@@ -3913,7 +3913,7 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 			{
 				MaxQueriesPerTask = GOcclusionCullMaxQueriesPerTask;
 			}
-			else if (FSceneViewState* ViewState = static_cast<FSceneViewState*>(Views[ViewIndex]->State))
+			else if (FSceneViewState* ViewState = GetSceneViewState(*Views[ViewIndex]))
 			{
 				MaxQueriesPerTask = FMath::DivideAndRoundUp(ViewState->Occlusion.NumRequestedQueries, FMath::Max(1u, NumWorkerThreads) * NumOcclusionCullTasksPerThread);
 			}
@@ -3951,7 +3951,7 @@ FVisibilityViewPacket::FVisibilityViewPacket(FVisibilityTaskData& InTaskData, FS
 	, TaskConfig(TaskData.TaskConfig)
 	, Scene(InScene)
 	, View(InView)
-	, ViewState(static_cast<FSceneViewState*>(View.ViewState))
+	, ViewState(GetSceneViewState(InView))
 	, ViewIndex(InViewIndex)
 	, ViewElementPDI(&View, nullptr, nullptr)
 {
@@ -5092,7 +5092,7 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 		FViewInfo& View = *Views[ViewIndex];
 
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		FSceneViewState* ViewState = static_cast<FSceneViewState*>(View.State);
+		FSceneViewState* ViewState = GetSceneViewState(View);
 
 		// if we are freezing the scene, then remember the primitives that are rendered.
 		if (ViewState && ViewState->bIsFreezing)
@@ -5120,6 +5120,30 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 	}
 }
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+static void ActivateFrozenViewMatrices(FViewInfo& ViewInfo, FSceneViewState* ViewState)
+{
+	if (ViewState && ViewState->bIsFrozen)
+	{
+		check(ViewState->bIsFrozenViewMatricesCached);
+
+		Swap(ViewInfo.ViewMatrices, ViewState->CachedViewMatrices);
+		ViewState->bIsFrozenViewMatricesCached = false;
+	}
+}
+
+static void RestoreUnfrozenViewMatrices(FViewInfo& ViewInfo, FSceneViewState* ViewState)
+{
+	if (ViewState && ViewState->bIsFrozen)
+	{
+		check(!ViewState->bIsFrozenViewMatricesCached);
+
+		Swap(ViewInfo.ViewMatrices, ViewState->CachedViewMatrices);
+		ViewState->bIsFrozenViewMatricesCached = true;
+	}
+}
+#endif
+
 void FVisibilityTaskData::ProcessRenderThreadTasks()
 {
 	SCOPE_CYCLE_COUNTER(STAT_ViewVisibilityTime);
@@ -5137,10 +5161,7 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
 		#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (ViewPacket.ViewState)
-			{
-				ViewPacket.ViewState->ActivateFrozenViewMatrices(ViewPacket.View);
-			}
+			ActivateFrozenViewMatrices(ViewPacket.View, ViewPacket.ViewState);
 		#endif
 
 			ViewPacket.BeginInitVisibility();
@@ -5190,10 +5211,7 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
-			if (ViewPacket.ViewState)
-			{
-				ViewPacket.ViewState->RestoreUnfrozenViewMatrices(ViewPacket.View);
-			}
+			RestoreUnfrozenViewMatrices(ViewPacket.View, ViewPacket.ViewState);
 		}
 	#endif
 	}
@@ -5817,8 +5835,8 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 			}
 
 			// determine if we are initializing or we should reset the persistent state
-			const float DeltaTime = View.Family->Time.GetRealTimeSeconds() - ViewState->LastRenderTime;
-			const bool bFirstFrameOrTimeWasReset = DeltaTime < -0.0001f || ViewState->LastRenderTime < 0.0001f;
+			const float DeltaTime = View.Family->Time.GetRealTimeSeconds() - ViewState->GetLastRenderTime();
+			const bool bFirstFrameOrTimeWasReset = DeltaTime < -0.0001f || ViewState->GetLastRenderTime() < 0.0001f;
 			const bool bIsLargeCameraMovement = IsLargeCameraMovement(
 				View,
 				ViewState->PrevFrameViewInfo.ViewMatrices.GetWorldToView(),
@@ -5903,7 +5921,7 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 
 			// detect conditions where we should reset occlusion queries
 			if (bFirstFrameOrTimeWasReset || 
-				ViewState->LastRenderTime + GEngine->PrimitiveProbablyVisibleTime < View.Family->Time.GetRealTimeSeconds() ||
+				ViewState->GetLastRenderTime() + GEngine->PrimitiveProbablyVisibleTime < View.Family->Time.GetRealTimeSeconds() ||
 				View.bCameraCut ||
 				View.bForceCameraVisibilityReset ||
 				IsLargeCameraMovement(
@@ -6212,9 +6230,9 @@ void FSceneRenderer::PostVisibilityFrameSetup(FILCUpdatePrimTaskData*& OutILCTas
 		{		
 			FViewInfo& View = Views[ViewIndex];
 
-			if (View.State)
+			if (FSceneViewState* ViewState = GetSceneViewState(View))
 			{
-				((FSceneViewState*)View.State)->TrimHistoryRenderTargets(Scene);
+				ViewState->TrimHistoryRenderTargets(Scene);
 			}
 		}
 	}

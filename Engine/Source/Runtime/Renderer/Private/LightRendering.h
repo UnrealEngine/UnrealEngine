@@ -51,20 +51,20 @@ extern FContactShadowParameters GetContactShadowParameters(const FLightSceneProx
 extern float GetLightFadeFactor(const FSceneView& View, const FLightSceneProxy* Proxy);
 
 extern uint32 GetShadowedBits(const FSceneView& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas = false);
-extern FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas=false, uint32 LightFlags=0);
+extern FDeferredLightUniformStruct GetDeferredLightParameters(const FViewInfo& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas=false, uint32 LightFlags=0);
 
 inline void SetDeferredLightParameters(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	const TShaderUniformBufferParameter<FDeferredLightUniformStruct>& DeferredLightUniformBufferParameter, 
 	const FLightSceneInfo* LightSceneInfo,
-	const FSceneView& View,
+	const FViewInfo& View,
 	bool bUseLightFunctionAtlas)
 {
 	SetUniformBufferParameterImmediate(BatchedParameters, DeferredLightUniformBufferParameter, GetDeferredLightParameters(View, *LightSceneInfo, bUseLightFunctionAtlas));
 }
 
 extern FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
-	const FSceneView& View,
+	const FViewInfo& View,
 	const FSimpleLightEntry& SimpleLight,
 	const FSimpleLightPerViewEntry &SimpleLightPerViewData);
 
@@ -73,7 +73,7 @@ inline void SetSimpleDeferredLightParameters(
 	const TShaderUniformBufferParameter<FDeferredLightUniformStruct>& DeferredLightUniformBufferParameter, 
 	const FSimpleLightEntry& SimpleLight,
 	const FSimpleLightPerViewEntry &SimpleLightPerViewData,
-	const FSceneView& View)
+	const FViewInfo& View)
 {
 	FDeferredLightUniformStruct DeferredLightUniformsValue = GetSimpleDeferredLightParameters(View, SimpleLight, SimpleLightPerViewData);
 	SetUniformBufferParameterImmediate(BatchedParameters, DeferredLightUniformBufferParameter, DeferredLightUniformsValue);

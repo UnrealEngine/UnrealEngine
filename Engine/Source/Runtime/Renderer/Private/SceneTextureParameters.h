@@ -40,4 +40,4 @@ END_SHADER_PARAMETER_STRUCT()
 FSceneLightingChannelParameters GetSceneLightingChannelParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef LightingChannelsTexture);
 
 /** Returns a render graph buffer resource reference onto the eye adaptation or fallback. */
-RENDERER_API FRDGBufferRef GetEyeAdaptationBuffer(FRDGBuilder& GraphBuilder, const FSceneView& View);
+RENDERER_API FRDGBufferRef GetEyeAdaptationBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View);

@@ -153,10 +153,12 @@ public:
 	virtual const FViewMatrices* GetFrozenViewMatrices() const = 0;
 
 	/** If frozen view matrices are available, set those as active on the SceneView */
-	virtual void ActivateFrozenViewMatrices(FSceneView& SceneView) = 0;
+	UE_DEPRECATED(6.0, "ActivateFrozenViewMatrices is now internal to the renderer.")
+	void ActivateFrozenViewMatrices(FSceneView& SceneView) {}
 
 	/** If frozen view matrices were set, restore the previous view matrices */
-	virtual void RestoreUnfrozenViewMatrices(FSceneView& SceneView) = 0;
+	UE_DEPRECATED(6.0, "RestoreUnfrozenViewMatrices is now internal to the renderer.")
+	void RestoreUnfrozenViewMatrices(FSceneView& SceneView) {}
 #endif
 	// rest some state (e.g. FrameIndexMod8, TemporalAASampleIndex) to make the rendering [more] deterministic
 	virtual void ResetViewState() = 0;
@@ -204,7 +206,7 @@ public:
 
 	virtual void SetSequencerState(ESequencerState InSequencerState) = 0;
 
-	virtual ESequencerState GetSequencerState() = 0;
+	virtual ESequencerState GetSequencerState() const = 0;
 
 	/** Returns the current PreExposure value. PreExposure is a custom scale applied to the scene color to prevent buffer overflow. */
 	virtual float GetPreExposure() const = 0;

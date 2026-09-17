@@ -389,7 +389,7 @@ struct FCachedLUTSettings
 		// when color grading is disabled and Settings is FPostProcessSettings::GetDefault().
 		UPDATE_CACHE_SETTINGS(TonemappingMethod, GetTonemappingMethod(View.FinalPostProcessSettings), bHasChanged);
 		GetCombineLUTParameters(GraphBuilder, View, Settings, bColorGradingEnabled, Textures, Weights, BlendCount, bHasChanged);
-		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
+		UPDATE_CACHE_SETTINGS(UniqueID, GetSceneViewState(View) ? GetSceneViewState(View)->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(bUseFloatOutput, bInUseFloatOutput, bHasChanged);
 		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
@@ -637,7 +637,7 @@ struct FCachedInnerLUTSettings
 	{
 		bool bHasChanged = false;
 		GetInnerLUTParameters(GraphBuilder, View, bHasChanged);
-		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
+		UPDATE_CACHE_SETTINGS(UniqueID, GetSceneViewState(View) ? GetSceneViewState(View)->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(bUseCompute, View.bUseComputePasses, bHasChanged);
 		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));

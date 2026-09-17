@@ -487,7 +487,7 @@ inline FScene::FPrimitiveSceneProxyType::FPrimitiveSceneProxyType(const FPrimiti
 {
 }
 
-void FScene::RemoveViewState_RenderThread(FSceneViewStateInterface* ViewState)
+void FScene::RemoveViewState_RenderThread(FSceneViewState* ViewState)
 {
 	for (int32 ViewStateIndex = 0; ViewStateIndex < ViewStates.Num(); ViewStateIndex++)
 	{
@@ -5673,7 +5673,7 @@ void FRendererModule::UpdateStaticDrawListsForMaterials(const TArray<const FMate
 
 FSceneViewStateInterface* FRendererModule::AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget)
 {
-	return new FSceneViewState(ShaderPlatform, (FSceneViewState*)ShareOriginTarget);
+	return new FSceneViewState(ShaderPlatform, GetSceneViewState(ShareOriginTarget));
 }
 
 TUniquePtr<ISceneRenderBuilder> FRendererModule::CreateSceneRenderBuilder(FSceneInterface* SceneInterface)

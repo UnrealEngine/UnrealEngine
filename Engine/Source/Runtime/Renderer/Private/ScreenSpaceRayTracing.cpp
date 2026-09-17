@@ -100,7 +100,7 @@ bool ShouldRenderScreenSpaceReflections(const FViewInfo& View)
 		return false;
 	}
 
-	if(!View.State)
+	if (!GetSceneViewState(View))
 	{
 		// not view state (e.g. thumbnail rendering?), no HZB (no screen space reflections or occlusion culling)
 		return false;
@@ -131,7 +131,7 @@ bool IsSSRTemporalPassRequired(const FViewInfo& View)
 {
 	check(ShouldRenderScreenSpaceReflections(View) || ShouldRenderScreenSpaceReflectionsWater(View));
 
-	if (!View.State)
+	if (!GetSceneViewState(View))
 	{
 		return false;
 	}

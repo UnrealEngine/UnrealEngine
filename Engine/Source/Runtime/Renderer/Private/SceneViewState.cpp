@@ -989,28 +989,3 @@ void FSceneViewState::ClearMIDPool(FStringView MidParentRootPath)
 	MIDPool.SetNum(RemoveNum);
 }
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-void FSceneViewState::ActivateFrozenViewMatrices(FSceneView& SceneView)
-{
-	auto* ViewState = static_cast<FSceneViewState*>(SceneView.State);
-	if (ViewState->bIsFrozen)
-	{
-		check(ViewState->bIsFrozenViewMatricesCached);
-
-		Swap(SceneView.ViewMatrices, ViewState->CachedViewMatrices);
-		ViewState->bIsFrozenViewMatricesCached = false;
-	}
-}
-
-void FSceneViewState::RestoreUnfrozenViewMatrices(FSceneView& SceneView)
-{
-	auto* ViewState = static_cast<FSceneViewState*>(SceneView.State);
-	if (ViewState->bIsFrozen)
-	{
-		check(!ViewState->bIsFrozenViewMatricesCached);
-
-		Swap(SceneView.ViewMatrices, ViewState->CachedViewMatrices);
-		ViewState->bIsFrozenViewMatricesCached = true;
-	}
-}
-#endif

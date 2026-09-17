@@ -71,7 +71,7 @@ FLumenSceneData* FLumenSceneExtension::FindLumenSceneData(uint32 ViewKey, uint32
 	return DefaultLumenSceneData;
 }
 
-void FLumenSceneExtension::RemoveViewLumenSceneData_RenderThread(FSceneViewStateInterface* ViewState)
+void FLumenSceneExtension::RemoveViewLumenSceneData_RenderThread(FSceneViewState* ViewState)
 {
 	FLumenSceneDataKey ByViewKey = { ViewState->GetViewKey(), (uint32)INDEX_NONE };
 	FLumenSceneData* const* Found = PerViewOrGPULumenSceneData.Find(ByViewKey);

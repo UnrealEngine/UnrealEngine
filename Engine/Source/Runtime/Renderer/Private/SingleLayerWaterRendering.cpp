@@ -397,7 +397,7 @@ bool ShouldRenderScreenSpaceReflectionsWater(const FViewInfo& View)
 		|| !View.Family->EngineShowFlags.Lighting
 		|| (!bSSROverride && !bSSRDefault)
 		|| HasRayTracedOverlay(*View.Family)
-		|| !View.State /*no view state(e.g.thumbnail rendering ? ), no HZB(no screen space reflections or occlusion culling)*/
+		|| !GetSceneViewState(View) /*no view state(e.g.thumbnail rendering ? ), no HZB(no screen space reflections or occlusion culling)*/
 		|| View.bIsReflectionCapture)
 	{
 		return false;

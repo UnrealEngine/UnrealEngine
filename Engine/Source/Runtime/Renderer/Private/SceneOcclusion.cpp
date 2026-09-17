@@ -454,17 +454,20 @@ void FFrameBasedOcclusionQueryPool::AdvanceFrame(uint32 InOcclusionFrameCounter,
 	FrameQueries[CurrentFrameIndex].OcclusionFrameCounter = OcclusionFrameCounter;
 }
 
-FOcclusionQueryBatcher::FOcclusionQueryBatcher(class FSceneViewState* ViewState,uint32 InMaxBatchedPrimitives, uint32 InNumInstances)
-:	CurrentBatchOcclusionQuery(NULL)
-,	MaxBatchedPrimitives(InMaxBatchedPrimitives)
-,	NumBatchedPrimitives(0)
-,	OcclusionQueryPool(ViewState ? &ViewState->PrimitiveOcclusionQueryPool : NULL)
+FOcclusionQueryBatcher::FOcclusionQueryBatcher(uint32 InMaxBatchedPrimitives, uint32 InNumInstances)
+:	MaxBatchedPrimitives(InMaxBatchedPrimitives)
 ,	NumInstances(InNumInstances)
-{}
+{
+}
 
 FOcclusionQueryBatcher::~FOcclusionQueryBatcher()
 {
 	check(!BatchOcclusionQueries.Num());
+}
+
+void FOcclusionQueryBatcher::SetViewState(FSceneViewState* ViewState)
+{
+	OcclusionQueryPool = ViewState ? &ViewState->PrimitiveOcclusionQueryPool : nullptr;
 }
 
 void FOcclusionQueryBatcher::Flush(FRHICommandList& RHICmdList)
@@ -589,7 +592,7 @@ static bool AllocateProjectedShadowOcclusionQuery(
 
 	if (bIssueQuery)
 	{
-		FSceneViewState* ViewState = (FSceneViewState*)View.State;
+		FSceneViewState* ViewState = GetSceneViewState(View);
 
 		// Allocate an occlusion query for the primitive from the occlusion query pool.
 		FSceneViewState::FProjectedShadowKey Key(ProjectedShadowInfo);
@@ -711,7 +714,7 @@ static void ExecuteProjectedShadowOcclusionQuery(FRHICommandList& RHICmdList, ui
 
 static bool AllocatePlanarReflectionOcclusionQuery(const FViewInfo& View, const FPlanarReflectionSceneProxy* SceneProxy, int32 NumBufferedFrames, FRHIRenderQuery*& OcclusionQuery)
 {
-	FSceneViewState* ViewState = (FSceneViewState*)View.State;
+	FSceneViewState* ViewState = GetSceneViewState(View);
 	
 	bool bAllowBoundsTest = false;
 	
@@ -818,7 +821,7 @@ void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& Q
 		}
 
 		FViewOcclusionQueries& ViewQuery = QueriesPerView[ViewIndex];
-		FSceneViewState* ViewState = (FSceneViewState*)View.State;
+		FSceneViewState* ViewState = GetSceneViewState(View);
 		const FSceneViewFamily& ViewFamily = *View.Family;
 
 		if (ViewState && !View.bDisableQuerySubmissions)
@@ -964,7 +967,7 @@ static void BeginOcclusionTests(
 	SCOPE_CYCLE_COUNTER(STAT_BeginOcclusionTestsTime);
 	SCOPED_DRAW_EVENT(RHICmdList, BeginOcclusionTests);
 
-	FSceneViewState* ViewState = (FSceneViewState*)View.State;
+	FSceneViewState* ViewState = GetSceneViewState(View);
 	SCOPED_GPU_MASK(RHICmdList, View.GPUMask);
 
 	FGraphicsPipelineStateInitializer StackGraphicsPSOInit;
@@ -1225,7 +1228,7 @@ void FDeferredShadingSceneRenderer::RenderOcclusion(
 					NumQueriesForBatch += ViewQuery.ReflectionQueries.Num();
 
 					FViewInfo& View = Views[ViewIndex];
-					FSceneViewState* ViewState = (FSceneViewState*)View.State;
+					FSceneViewState* ViewState = GetSceneViewState(View);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 					if (!ViewState->bIsFrozen)
 #endif
@@ -1282,7 +1285,7 @@ DECLARE_CYCLE_STAT(TEXT("OcclusionSubmittedFence Wait"), STAT_OcclusionSubmitted
 
 static uint32 GetViewStateUniqueID(const FSceneRenderer* SceneRenderer)
 {
-	return SceneRenderer->Views.Num() && SceneRenderer->Views[0].ViewState ? SceneRenderer->Views[0].ViewState->UniqueID : 0;
+	return SceneRenderer->Views.Num() && SceneRenderer->Views[0].ViewState ? SceneRenderer->Views[0].ViewState->GetViewKey() : 0;
 }
 
 void FSceneRenderer::FenceOcclusionTests(FRDGBuilder& GraphBuilder)

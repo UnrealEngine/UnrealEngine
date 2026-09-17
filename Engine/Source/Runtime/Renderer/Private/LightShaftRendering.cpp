@@ -482,9 +482,9 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLightShaftOcclusion(
 							Output.UpdateVisualizeTextureExtent();
 						}
 
-						if (View.State)
+						if (FSceneViewState* ViewState = GetSceneViewState(View))
 						{
-							TemporalHistory = &static_cast<FSceneViewState*>(View.State)->LightShaftOcclusionHistory;
+							TemporalHistory = &ViewState->LightShaftOcclusionHistory;
 						}
 
 						FScreenPassTexture LightShafts = AddLightShaftSetupPass(
@@ -611,9 +611,8 @@ void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
 							const FLightShaftPixelShaderParameters LightShaftParameters = GetLightShaftParameters(View, LightSceneInfo, SceneViewport, LightShaftViewport);
 							FTemporalAAHistory* TemporalHistory = nullptr;
 
-							if (View.State)
+							if (FSceneViewState* ViewState = GetSceneViewState(View))
 							{
-								FSceneViewState* ViewState = static_cast<FSceneViewState*>(View.State);
 								TUniquePtr<FTemporalAAHistory>* Entry = ViewState->LightShaftBloomHistoryRTs.Find(LightSceneProxy.GetLightComponentId());
 								if (Entry == nullptr)
 								{

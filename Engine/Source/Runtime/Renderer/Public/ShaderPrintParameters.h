@@ -111,7 +111,7 @@ namespace ShaderPrint
 		/** Construct with shader print disabled setup. */
 		FShaderPrintSetup() = default;
 		/** Construct with view and system defaults. */
-		RENDERER_API FShaderPrintSetup(FSceneView const& InView);
+		FShaderPrintSetup(const FViewInfo& InView);
 		/** Construct with view rectangle and system defaults. */
 		RENDERER_API FShaderPrintSetup(FIntRect InViewRect);
 

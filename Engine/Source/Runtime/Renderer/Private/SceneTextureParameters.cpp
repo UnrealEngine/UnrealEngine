@@ -74,7 +74,7 @@ FSceneLightingChannelParameters GetSceneLightingChannelParameters(FRDGBuilder& G
 	return Parameters;
 }
 
-FRDGBufferRef GetEyeAdaptationBuffer(FRDGBuilder& GraphBuilder, const FSceneView& View)
+FRDGBufferRef GetEyeAdaptationBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	if (View.HasValidEyeAdaptationBuffer())
 	{

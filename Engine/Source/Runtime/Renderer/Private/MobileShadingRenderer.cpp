@@ -3336,9 +3336,9 @@ int32 FMobileSceneRenderer::ComputeNumOcclusionQueriesToBatch() const
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		const FViewInfo& View = Views[ViewIndex];
-		const FSceneViewState* ViewState = (FSceneViewState*)View.State;
+		const FSceneViewState* ViewState = GetSceneViewState(View);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (!ViewState || (!ViewState->bIsFrozen))
+		if (!ViewState || !ViewState->bIsFrozen)
 #endif
 		{
 			NumQueriesForBatch += View.IndividualOcclusionQueries.GetNumBatchOcclusionQueries();
