@@ -135,16 +135,20 @@ FConvexVolume FCameraRectangle::FrustumAsConvexVolume() const
 	if (!CameraState.bIsOrthographic)
 	{
 		FVector CamPoint = CameraState.Position;
+		// Scale directions to unit forward depth to keep the cross products above the normalization tolerance
+		const double PlaneDistance = -SelectionDomain.Plane.DistanceTo(CamPoint);
 		FVector WorldDir[4];
 		for (int32 i = 0; i < 4; i++)
 		{
-			WorldDir[i] = (BoxPoint[i] - CamPoint).GetSafeNormal();
+			WorldDir[i] = (BoxPoint[i] - CamPoint) / PlaneDistance;
 		}
-		// Use the camera position and the selection box to create the bounding planes
-		FPlane TopPlane(BoxPoint[0], BoxPoint[1], CamPoint); // Top Plane
-		FPlane RightPlane(BoxPoint[1], BoxPoint[2], CamPoint); // Right Plane
-		FPlane BottomPlane(BoxPoint[2], BoxPoint[3], CamPoint); // Bottom Plane
-		FPlane LeftPlane(BoxPoint[3], BoxPoint[0], CamPoint); // Left Plane
+		// Camera axes keep side plane normals valid for narrow selection rectangles
+		const FVector Up = CameraState.Up();
+		const FVector Right = CameraState.Right();
+		FPlane TopPlane(CamPoint, (WorldDir[0] ^ Up).GetSafeNormal());
+		FPlane RightPlane(CamPoint, (WorldDir[1] ^ Right).GetSafeNormal());
+		FPlane BottomPlane(CamPoint, (Up ^ WorldDir[2]).GetSafeNormal());
+		FPlane LeftPlane(CamPoint, (Right ^ WorldDir[3]).GetSafeNormal());
 
 		// Near plane is the selection plane flipped, as the convex construction wants the planes to be oriented away from the volume
 		FPlane NearPlane(-SelectionDomain.Plane.Normal, -SelectionDomain.Plane.Constant);
