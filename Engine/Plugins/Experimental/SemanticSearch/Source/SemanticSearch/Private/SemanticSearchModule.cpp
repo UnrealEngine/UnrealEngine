@@ -14,14 +14,19 @@
 #include "EmbeddingProviders/OpenAIEmbeddingProvider.h"
 #include "Async/Async.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Containers/StripedMap.h"
+#include "Containers/StripedSet.h"
 #include "Editor.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Optional.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "HAL/ConsoleManager.h"
 #include "HttpModule.h"
 #include "Misc/Paths.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
@@ -1486,29 +1491,41 @@ void FSemanticSearchModule::SaveIndex()
 		return;
 	}
 
-	// Collect all candidate asset IDs and their package hashes on the game thread,
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSemanticSearchModule::SaveIndex);
+
+	// Collect all candidate asset IDs and their package hashes in parallel,
 	// then filter to indexed assets via ContainsAsync on the consumer thread.
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
-	TArray<int64> CandidateIDs;
-	TMap<int64, FIoHash> AllHashes;
-	// Also collect currently-valid IDs in indexed folders so we can purge stale pre-processor
-	// failures in the same pass — avoids a second AR enumeration.
-	TSet<int64> IndexedFolderIDs;
-	AssetRegistry.EnumerateAllAssets([&CandidateIDs, &AllHashes, &IndexedFolderIDs, &AssetRegistry](const FAssetData& AssetData)
+	constexpr uint32 BucketCount = 16;
+	TSharedRef<TStripedMap<BucketCount, int64, TOptional<FIoHash>>, ESPMode::ThreadSafe> AllHashes =
+		MakeShared<TStripedMap<BucketCount, int64, TOptional<FIoHash>>, ESPMode::ThreadSafe>();
+
+	// Also collect currently-valid IDs in indexed folders so we can purge stale pre-processor failures in the same pass - avoids a second AR enumeration.
+	TUniquePtr<TStripedSet<BucketCount, int64>> IndexedFolderIDs = MakeUnique<TStripedSet<BucketCount, int64>>();
+	AssetRegistry.EnumerateAllAssets([&AllHashes, &IndexedFolderIDs, &AssetRegistry](const FAssetData& AssetData)
 	{
 		const int64 ID = GetAssetIndexID(AssetData);
-		CandidateIDs.Add(ID);
 		TOptional<FAssetPackageData> PkgData = AssetRegistry.GetAssetPackageDataCopy(AssetData.PackageName);
+		TOptional<FIoHash> Hash;
 		if (PkgData)
 		{
-			AllHashes.Add(ID, PkgData->GetPackageSavedHash());
+			Hash = PkgData->GetPackageSavedHash();
 		}
+		// Assets without package data must still participate in the contains query.
+		AllHashes->Add(ID, MoveTemp(Hash));
 		if (!AssetData.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(AssetData))
 		{
-			IndexedFolderIDs.Add(ID);
+			IndexedFolderIDs->Add(ID);
 		}
 		return true;
+	}, UE::AssetRegistry::EEnumerateAssetsFlags::Parallel);
+
+	TArray<int64> CandidateIDs;
+	CandidateIDs.Reserve(AllHashes->Num());
+	AllHashes->ForEach([&CandidateIDs](const TPair<int64, TOptional<FIoHash>>& Pair)
+	{
+		CandidateIDs.Add(Pair.Key);
 	});
 
 	// Drop pre-processor-failed IDs whose assets no longer exist in indexed folders (deletions /
@@ -1517,7 +1534,10 @@ void FSemanticSearchModule::SaveIndex()
 	// game-thread callback. Since the consumer processes its mutation queue in FIFO order, Purge
 	// is guaranteed to run before Save serializes the set. If the order of enqueuing ever flips,
 	// the sidecar could serialize stale entries — keep Purge before ContainsAsync.
-	FHybridSearchIndex::Get().PurgePreProcessorFailedNotIn(MoveTemp(IndexedFolderIDs));
+	Index.PurgePreProcessorFailedNotIn([IndexedFolderIDs = MoveTemp(IndexedFolderIDs)](int64 ID)
+	{
+		return IndexedFolderIDs->Contains(ID);
+	});
 
 	Index.ContainsAsync(MoveTemp(CandidateIDs),
 		[AllHashes = MoveTemp(AllHashes)](TSet<int64>&& ContainedIDs)
@@ -1526,10 +1546,13 @@ void FSemanticSearchModule::SaveIndex()
 			PackageHashes.Reserve(ContainedIDs.Num());
 			for (int64 ID : ContainedIDs)
 			{
-				if (const FIoHash* Hash = AllHashes.Find(ID))
+				AllHashes->FindAndApply(ID, [ID, &PackageHashes](const TOptional<FIoHash>& Hash)
 				{
-					PackageHashes.Add(ID, *Hash);
-				}
+					if (Hash)
+					{
+						PackageHashes.Add(ID, Hash.GetValue());
+					}
+				});
 			}
 
 			const FString IndexPath = GetSavedIndexPath();

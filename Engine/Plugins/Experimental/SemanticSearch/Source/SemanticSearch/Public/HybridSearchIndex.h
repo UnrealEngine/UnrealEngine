@@ -123,6 +123,12 @@ public:
 	 */
 	SEMANTICSEARCH_API void PurgePreProcessorFailedNotIn(TSet<int64> ValidIDs);
 
+	/**
+	 * Purge pre-processor-failed IDs for which IsValidID returns false.
+	 * The predicate runs on the consumer thread and must own any captured data needed there.
+	 */
+	SEMANTICSEARCH_API void PurgePreProcessorFailedNotIn(TUniqueFunction<bool(int64)> IsValidID);
+
 	/** Remove a single asset from both indices. */
 	SEMANTICSEARCH_API void Remove(FAssetData Asset);
 
@@ -296,7 +302,7 @@ private:
 
 	void MarkFailedDirect(int64 AssetID, EAssetIndexFailureReason Reason);
 	void ClearFailedStateDirect(int64 AssetID);
-	void PurgePreProcessorFailedNotInDirect(const TSet<int64>& ValidIDs);
+	void PurgePreProcessorFailedNotInDirect(TFunctionRef<bool(int64)> IsValidID);
 
 	void SearchDirect(
 		FString QueryText,

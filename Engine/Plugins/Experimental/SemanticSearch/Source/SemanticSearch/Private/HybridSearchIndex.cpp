@@ -66,7 +66,7 @@ struct FMutationClearFailed
 
 struct FMutationPurgePreProcessorFailedNotIn
 {
-	TSet<int64> ValidIDs;
+	TUniqueFunction<bool(int64)> IsValidID;
 };
 
 struct FMutationRemoveAsset
@@ -321,8 +321,17 @@ void FHybridSearchIndex::ClearFailedState(int64 AssetId)
 
 void FHybridSearchIndex::PurgePreProcessorFailedNotIn(TSet<int64> ValidIDs)
 {
+	PurgePreProcessorFailedNotIn([ValidIDs = MoveTemp(ValidIDs)](int64 ID)
+	{
+		return ValidIDs.Contains(ID);
+	});
+}
+
+void FHybridSearchIndex::PurgePreProcessorFailedNotIn(TUniqueFunction<bool(int64)> IsValidID)
+{
+	check(IsValidID);
 	QueueData->PendingMutations.Enqueue(
-		FPendingMutation(TInPlaceType<FMutationPurgePreProcessorFailedNotIn>{}, MoveTemp(ValidIDs)));
+		FPendingMutation(TInPlaceType<FMutationPurgePreProcessorFailedNotIn>{}, MoveTemp(IsValidID)));
 	EnsureProcessingTask();
 }
 
@@ -642,7 +651,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			// Pair each batched MarkFailed with its reason so the consumer routes to the right set.
 			TArray<TPair<int64, EAssetIndexFailureReason>> BatchMarkFailed;
 			TArray<int64> BatchClearFailedIDs;
-			TArray<TSet<int64>> BatchPurgePreProcValidSets;
+			TArray<TUniqueFunction<bool(int64)>> BatchPurgePreProcessorPredicates;
 			TArray<FMutationSave> DeferredSaves;
 
 			auto ResetBatches = [&]()
@@ -658,7 +667,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				BatchAddQuantizedKeywords.Reset();
 				BatchMarkFailed.Reset();
 				BatchClearFailedIDs.Reset();
-				BatchPurgePreProcValidSets.Reset();
+				BatchPurgePreProcessorPredicates.Reset();
 			};
 
 			for (FPendingMutation& MutationCommand : Mutations)
@@ -737,7 +746,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				}
 				else if (FMutationPurgePreProcessorFailedNotIn* Purge = MutationCommand.TryGet<FMutationPurgePreProcessorFailedNotIn>())
 				{
-					BatchPurgePreProcValidSets.Add(MoveTemp(Purge->ValidIDs));
+					BatchPurgePreProcessorPredicates.Add(MoveTemp(Purge->IsValidID));
 				}
 			}
 
@@ -788,11 +797,11 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				bChanged = true;
 			}
 
-			if (BatchPurgePreProcValidSets.Num() > 0)
+			if (BatchPurgePreProcessorPredicates.Num() > 0)
 			{
-				for (const TSet<int64>& ValidIDs : BatchPurgePreProcValidSets)
+				for (const TUniqueFunction<bool(int64)>& IsValidID : BatchPurgePreProcessorPredicates)
 				{
-					PurgePreProcessorFailedNotInDirect(ValidIDs);
+					PurgePreProcessorFailedNotInDirect(IsValidID);
 				}
 				bChanged = true;
 			}
@@ -1010,11 +1019,11 @@ void FHybridSearchIndex::ClearFailedStateDirect(int64 AssetID)
 	PreProcessorFailedAssets.Remove(AssetID);
 }
 
-void FHybridSearchIndex::PurgePreProcessorFailedNotInDirect(const TSet<int64>& ValidIDs)
+void FHybridSearchIndex::PurgePreProcessorFailedNotInDirect(TFunctionRef<bool(int64)> IsValidID)
 {
 	for (auto It = PreProcessorFailedAssets.CreateIterator(); It; ++It)
 	{
-		if (!ValidIDs.Contains(*It))
+		if (!IsValidID(*It))
 		{
 			It.RemoveCurrent();
 		}
