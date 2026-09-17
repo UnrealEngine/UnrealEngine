@@ -1158,7 +1158,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		if (View.ViewState)
 		{
 			const bool bLumen = View.ViewState
-				&& (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod != EReflectionsMethod::Lumen);
+				&& (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen);
 			const bool bMegaLights = View.ViewState && MegaLights::IsEnabled(ViewFamily);
 
 			if (!bLumen)
