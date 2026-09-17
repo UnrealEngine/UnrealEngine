@@ -15,6 +15,7 @@
 #include "Logging/StructuredLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/App.h"
+#include "Misc/AutomationTestPerfCapture.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
@@ -24,6 +25,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/MiscTrace.h"
 
 DEFINE_LOG_CATEGORY(LogLatentCommands);
@@ -1448,11 +1450,39 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 
 		OnTestStartEvent.Broadcast(CurrentTest);
 
+#if CSV_PROFILER
+		const int32 LatentCommandCountBeforeTest = LatentCommands.Num();
+
+		TSharedPtr<IAutomationLatentCommand> PerfCsvBeginCommand;
+		if (!!(RequestedTestFilter & NonSmokeTestFlags) && UE::AutomationTest::PerfCapture::IsEnabled())
+		{
+			PerfCsvBeginCommand = UE::AutomationTest::PerfCapture::CreateBeginCommand(InFullTestPath);
+			EnqueueLatentCommand(PerfCsvBeginCommand);
+		}
+#endif
+
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("AutomationTest %s"), *CurrentTest->GetBeautifiedTestName()));
 			// Run the test!
 			bTestSuccessful = CurrentTest->RunTest(Parameters);
 		}
+
+#if CSV_PROFILER
+		if (PerfCsvBeginCommand.IsValid())
+		{
+			const int32 BeginCommandIndex = LatentCommands.IndexOfByKey(PerfCsvBeginCommand);
+			if (BeginCommandIndex != INDEX_NONE && LatentCommands.Num() == LatentCommandCountBeforeTest + 1)
+			{
+				// Capture would span only the handshake itself if the test ran to completion inline.
+				LatentCommands.RemoveAt(BeginCommandIndex, EAllowShrinking::No);
+				UE::AutomationTest::PerfCapture::Abandon();
+			}
+			else
+			{
+				EnqueueLatentCommand(UE::AutomationTest::PerfCapture::CreateEndCommand());
+			}
+		}
+#endif
 
 #if UE_AUTORTFM
 		const bool bTestWithAutoRTFM = !!(CurrentTest->GetTestFlags() & EAutomationTestFlags::SupportsAutoRTFM);
@@ -1541,6 +1571,12 @@ bool FAutomationTestFramework::InternalStopTest(FAutomationTestExecutionInfo& Ou
 			UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *CurrentTestFullPath);
 		}
 	}
+
+#if CSV_PROFILER
+	// Reached with a capture still outstanding when the end command never ran.
+	// Happens whenever the queue is discarded rather than drained (test timeout, new test starting over this one).
+	UE::AutomationTest::PerfCapture::Abandon();
+#endif
 
 	// Fill out the provided execution info with the info from the test
 	CurrentTest->GetExecutionInfo( OutExecutionInfo );
