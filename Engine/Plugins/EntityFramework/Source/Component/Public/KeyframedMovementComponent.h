@@ -272,7 +272,7 @@ private:
 	};
 
 	void PostRepNotifies() override;
-	void OnRep__PendingCommand();
+	COMPONENT_API void OnRep__PendingCommand();
 
 	void SetAnimationTickEnabled(const bool bAnimationEnabled);
 	bool HasAuthority() const;
