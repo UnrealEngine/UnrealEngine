@@ -63,7 +63,7 @@ int32 GDebugRemoteObjectSerialization = 0;
 static FAutoConsoleVariableRef CVarDebugRemoteObjectSerialization(
 	TEXT("ro.DebugRemoteObjectSerialization"),
 	GDebugRemoteObjectSerialization,
-	TEXT("Whether to dump detailed remote object serialization stats to log"));
+	TEXT("Remote object serialization debug logging verbosity. Setting this cvar to 1 dumps only high level stats. 2 dumps detailed property stats."));
 
 #endif // UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
 
@@ -361,6 +361,11 @@ protected:
 		UE_LOGF(LogRemoteSerialization, Log, "%ls Object Data stats for %ls %ls (Object Data total: %d, total: %lld):", *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
 		UE_LOGF(LogRemoteSerialization, Log, "  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)", NameTableSize, (int32)ObjectData.Tables.GetNumNames(), (int32)ObjectData.Tables.GetNumIds(), (int32)ObjectData.Tables.GetNumPathNames());
 
+		if (GDebugRemoteObjectSerialization < 2)
+		{
+			return;
+		}
+
 		TArray<FString> SortedPathNames;
 		for (const FPackedRemoteObjectPathName& PathName : ObjectData.Tables.GetPathNames())
 		{
@@ -455,7 +460,7 @@ public:
 #if UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
 	void SetSerializationScope(const TCHAR* InScope)
 	{
-		if (GDebugRemoteObjectSerialization)
+		if (GDebugRemoteObjectSerialization > 1)
 		{
 			SerializationScope = InScope;
 		}
@@ -463,7 +468,7 @@ public:
 
 	virtual void Serialize(void* Data, int64 Num) override
 	{
-		if (!GDebugRemoteObjectSerialization)
+		if (GDebugRemoteObjectSerialization < 2)
 		{
 			T::Serialize(Data, Num);
 		}
