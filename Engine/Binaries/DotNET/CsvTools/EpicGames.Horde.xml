@@ -25675,6 +25675,51 @@
             If no merge information is available, only the current stream state is available.
             </summary>
         </member>
+        <member name="T:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest">
+            <summary>
+            Request to create a new issue on an external issue tracker for a test automation issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest.TestIssueId">
+            <summary>
+            The test issue this external issue should reference
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest.StreamId">
+            <summary>
+            StreamId of a stream with this issue, used to resolve the external project and for permission checks
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest.Summary">
+            <summary>
+            Summary text for external issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest.ProjectId">
+            <summary>
+            External issue project id
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest.ComponentId">
+            <summary>
+            External issue component id
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest.IssueTypeId">
+            <summary>
+            External issue type id
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest.Description">
+            <summary>
+            Optional description text for external issue
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.CreateTestIssueExternalIssueRequest.HordeIssueLink">
+            <summary>
+            Optional link back to the test issue on Horde
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Jobs.TestData.PatchTestIssueRequest">
             <summary>
             Patch Request for test issue
