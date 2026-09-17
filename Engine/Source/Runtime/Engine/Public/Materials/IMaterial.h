@@ -2,12 +2,19 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 
 class FMaterialRenderProxy;
 class UMaterialInterface;
 class UObject;
+class UTexture;
+enum EShaderPlatform : uint16;
+namespace EMaterialQualityLevel { enum Type : uint8; }
 struct FMaterialCachedTexturesSamplingInfo;
+struct FMeshUVChannelInfo;
 
 /**
  * What a scene proxy needs from a material at runtime, independent of the object providing it.
@@ -47,4 +54,10 @@ public:
 
 	/** Textures this material samples and at what density; depends on its texture parameter values. */
 	virtual TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const = 0;
+
+	/** The textures this material currently samples; reflects texture parameter values. */
+	virtual void GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel = TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform> InSpecificShaderPlatform = TOptional<EShaderPlatform>()) const = 0;
+
+	/** Streaming density for a sampled texture; a dynamic instance remaps densities for textures swapped in by texture parameters. */
+	virtual float GetTextureDensity(FName TextureName, const FMeshUVChannelInfo& UVChannelData) const = 0;
 };
