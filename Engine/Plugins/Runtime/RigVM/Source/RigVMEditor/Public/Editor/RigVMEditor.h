@@ -188,6 +188,8 @@ public:
 	virtual bool IsDetailsPanelEditingGlobalOptions() const = 0;
 	virtual bool IsDetailsPanelEditingClassDefaults() const = 0;
 
+	virtual bool HasClassDefaults() const = 0;
+
 	/** Suppresses rebuilds of the details panel - raise this while the details panel itself is driving a change */
 	virtual bool& GetSuspendDetailsPanelRefreshFlag() = 0;
 

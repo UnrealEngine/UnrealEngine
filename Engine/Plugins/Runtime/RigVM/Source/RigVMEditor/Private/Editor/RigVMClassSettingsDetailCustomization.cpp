@@ -72,8 +72,11 @@ void FRigVMClassSettingsDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 
 void FRigVMClassSettingsDetailCustomization::CustomizeSettings(IDetailLayoutBuilder& DetailLayout, TSharedPtr<IRigVMEditor> Editor, FRigVMEditorAssetInterfacePtr Asset)
 {
-	DetailLayout.HideCategory(TEXT("Default"));
-	
+	if (Editor->HasClassDefaults())
+	{
+		DetailLayout.HideCategory(TEXT("Default"));
+	}
+
 	// Rig Graph Display Settings
 	IDetailCategoryBuilder& UserInterfaceCategory = DetailLayout.EditCategory("User Interface", LOCTEXT("UserInterfaceCategory", "User Interface"));
 	{
