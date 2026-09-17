@@ -19,24 +19,15 @@ namespace UE::Editor::DataStorage
 		virtual void GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, RowHandle Row) const override;
 	};
 
-	class FUncachedLightsWidgetSorter final : public FColumnSorterInterface
+	class FUncachedLightsWidgetSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, FTypedElementUObjectColumn>
 	{
 	public:
-		virtual ESortType GetSortType() const override;
-		
 		virtual FText GetShortName() const override;
 		virtual FName GetIdentifier() const override;
-
-		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
 		
-		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
-
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override;
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override;
-		virtual const UScriptStruct* GetScratchType() const override;
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override;
+	protected:
+		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, 
+			const FTypedElementUObjectColumn* ObjectColumn, uint32 ByteIndex) const override;
 	};
 }
 

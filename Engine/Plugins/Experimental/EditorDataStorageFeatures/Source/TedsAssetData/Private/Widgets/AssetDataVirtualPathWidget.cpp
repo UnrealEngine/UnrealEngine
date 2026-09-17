@@ -15,90 +15,67 @@
 
 namespace UE::Editor::DataStorage
 {
-	int32 FAssetDataVirtualPathWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	void FAssetDataVirtualPathWidgetSorter::OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+		const FVirtualPathColumn_Experimental* VirtualPathColumn, const FAssetPathColumn_Experimental* AssetPathColumn, 
+		FAssetDataVirtualPathScratch& OutScratch) const
 	{
-		FString LeftPath;
-		bool bLeftPathFound = ExtractString(LeftPath, Storage, Left);
-		FString RightPath;
-		bool bRightPathFound = ExtractString(RightPath, Storage, Right);
+		FString Label;
+		if (ExtractString(Label, Storage, Row, VirtualPathColumn, AssetPathColumn))
+		{
+			OutScratch.SortKey = Label;
+		}
+	}
+	
+	int32 FAssetDataVirtualPathWidgetSorter::OnCompare(const ICoreProvider& Storage, RowHandle Left,
+		const FAssetDataVirtualPathScratch& LeftScratch, RowHandle Right,
+		const FAssetDataVirtualPathScratch& RightScratch) const
+	{
+		const bool bLeftFound = !LeftScratch.SortKey.IsEmpty();
+		const bool bRightFound = !RightScratch.SortKey.IsEmpty();
 
-		return (bLeftPathFound && bRightPathFound) 
-			? LeftPath.Compare(RightPath, ESearchCase::IgnoreCase)
-			: (static_cast<int32>(bLeftPathFound) - static_cast<int32>(bRightPathFound));
+		return (bLeftFound && bRightFound)
+			? LeftScratch.SortKey.Compare(RightScratch.SortKey, ESearchCase::IgnoreCase)
+			: (static_cast<int32>(bRightFound) - static_cast<int32>(bLeftFound));
 	}
 
-	FPrefixInfo FAssetDataVirtualPathWidgetSorter::CalculatePrefix(
-		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	FPrefixInfo FAssetDataVirtualPathWidgetSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+		const FAssetDataVirtualPathScratch& Scratch, uint32 ByteIndex) const
 	{
-		FString Path;
-		return ExtractString(Path, Storage, Row) 
-			? CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Path))
+		return !Scratch.SortKey.IsEmpty() ? 
+			CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Scratch.SortKey))
 			: FPrefixInfo{};
 	}
 
-	bool FAssetDataVirtualPathWidgetSorter::ExtractString(FString& Result, const ICoreProvider& Storage, RowHandle Row) const
+	bool FAssetDataVirtualPathWidgetSorter::ExtractString(FString& Result, const ICoreProvider& Storage, RowHandle Row,
+		const FVirtualPathColumn_Experimental* VirtualPathColumn, const FAssetPathColumn_Experimental* AssetPathColumn) const
 	{
-		bool bIsAsset = Storage.HasColumns<FAssetTag>(Row);
-		if (bIsAsset)
+		const TableHandle Table = Storage.FindTable(Row);
+		const bool bIsAsset = Storage.TableHasColumns<FAssetTag>(Table);
+		if (bIsAsset && VirtualPathColumn)
 		{
-			if (const FVirtualPathColumn_Experimental* VirtualPathColumn = Storage.GetColumn<FVirtualPathColumn_Experimental>(Row))
+			if (!VirtualPathColumn->VirtualPath.IsNone())
 			{
-				if (!VirtualPathColumn->VirtualPath.IsNone())
-				{
-					Result = VirtualPathColumn->VirtualPath.ToString();
-					Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
-				}
-				return true;
+				Result = VirtualPathColumn->VirtualPath.ToString();
+				Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
 			}
+			return true;
 		}
-		else
+		if (!bIsAsset && AssetPathColumn)
 		{
-			if (const FAssetPathColumn_Experimental* AssetPathColumn = Storage.GetColumn<FAssetPathColumn_Experimental>(Row))
+			if (!AssetPathColumn->Path.IsNone())
 			{
-				if (!AssetPathColumn->Path.IsNone())
-				{
-					Result = AssetPathColumn->Path.ToString();
-					Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
-					Result = TedsAssetDataHelper::RemoveAllFromLastSlash(Result);
-				}
-				return true;
+				Result = AssetPathColumn->Path.ToString();
+				Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
+				Result = TedsAssetDataHelper::RemoveAllFromLastSlash(Result);
 			}
+			return true;
 		}
 		return false;
 	}
 
-	int32 FAssetDataVirtualPathWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
-		RowHandle Right, FScratchEntry RightScratch) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-		return 0;
-	}
-
-	FPrefixInfo FAssetDataVirtualPathWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
-		FScratchEntry Scratch, uint32 ByteIndex) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-		return FPrefixInfo{};
-	}
-
-	const UScriptStruct* FAssetDataVirtualPathWidgetSorter::GetScratchType() const
-	{
-		return nullptr;
-	}
-
-	void FAssetDataVirtualPathWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows,
-		FStructArrayView Scratch) const
-	{
-	}
-
-	FColumnSorterInterface::ESortType FAssetDataVirtualPathWidgetSorter::GetSortType() const
-	{
-		return ESortType::HybridSort;
-	}
-
 	FText FAssetDataVirtualPathWidgetSorter::GetShortName() const
 	{
-		return FText::GetEmpty();
+		return NSLOCTEXT("AssetDataVirtualPathWidget", "AssetDataVirtualPathWidgetSorter", "Asset Virtual Path Sorter");
 	}
 
 	FName FAssetDataVirtualPathWidgetSorter::GetIdentifier() const

@@ -2,30 +2,45 @@
 
 #pragma once
 
+#include "TedsAssetDataColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
 #include "AssetDataVirtualPathWidget.generated.h"
 
+USTRUCT()
+struct FAssetDataVirtualPathScratch
+{
+	GENERATED_BODY()
+		
+	FString SortKey;
+};
+
 namespace UE::Editor::DataStorage
 {
-	class FAssetDataVirtualPathWidgetSorter final : public FColumnSorterInterface
+	class FAssetDataVirtualPathWidgetSorter final 
+		: public TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FAssetDataVirtualPathScratch, 
+			FVirtualPathColumn_Experimental, FAssetPathColumn_Experimental>
 	{
 	public:
-		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
-		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override;
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override;
-		virtual const UScriptStruct* GetScratchType() const override;
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override;
-		virtual ESortType GetSortType() const override;
 		virtual FText GetShortName() const override;
 		virtual FName GetIdentifier() const override;
+		
+	protected:
+		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+			const FVirtualPathColumn_Experimental* VirtualPathColumn, const FAssetPathColumn_Experimental* AssetPathColumn, 
+			FAssetDataVirtualPathScratch& OutScratch) const override;
+
+		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left,
+			const FAssetDataVirtualPathScratch& LeftScratch, RowHandle Right,
+			const FAssetDataVirtualPathScratch& RightScratch) const override;
+
+		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+			const FAssetDataVirtualPathScratch& Scratch, uint32 ByteIndex) const override;
 
 	private:
-		bool ExtractString(FString& Result, const ICoreProvider& Storage, RowHandle Row) const;
+		bool ExtractString(FString& Result, const ICoreProvider& Storage, RowHandle Row, 
+			const FVirtualPathColumn_Experimental* VirtualPathColumn, const FAssetPathColumn_Experimental* AssetPathColumn) const;
 	};
 }
 

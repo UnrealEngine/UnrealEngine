@@ -9,6 +9,14 @@
 
 #include "TypedElementPrefabWidget.generated.h"
 
+USTRUCT()
+struct FPrefabScratch
+{
+	GENERATED_BODY()
+		
+	FString SortKey;
+};
+
 /*
  * Widget for the Outliner that shows if the object attached to a row is a Prefab, otherwise shows the Type of the object'
  * (fall back to FTYpedElementTypeInfoWidgetConstructor)

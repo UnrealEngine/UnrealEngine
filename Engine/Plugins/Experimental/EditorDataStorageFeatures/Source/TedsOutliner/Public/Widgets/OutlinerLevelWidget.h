@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -11,22 +12,33 @@
 
 #define UE_API TEDSOUTLINER_API
 
+USTRUCT()
+struct FLevelSortScratch
+{
+	GENERATED_BODY()
+		
+	FString SortKey;
+};
+
 namespace UE::Editor::DataStorage
 {
-	class FLevelWidgetSorter final : public FColumnSorterInterface
+	class FLevelWidgetSorter final 
+		: public TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FLevelSortScratch, FTypedElementPackageReference>
 	{
 	public:
-		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
-		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override;
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override;
-		virtual const UScriptStruct* GetScratchType() const override;
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override;
-		virtual ESortType GetSortType() const override;
 		virtual FText GetShortName() const override;
 		virtual FName GetIdentifier() const override;
+		
+	protected:
+		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+			const FTypedElementPackageReference* Column, FLevelSortScratch& OutScratch) const override;
+
+		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left,
+			const FLevelSortScratch& LeftScratch, RowHandle Right,
+			const FLevelSortScratch& RightScratch) const override;
+
+		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+			const FLevelSortScratch& Scratch, uint32 ByteIndex) const override;
 	};
 	
 	class FLevelWidgetSearcher final : public FColumnSearcherInterface

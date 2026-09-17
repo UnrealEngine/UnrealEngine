@@ -19,14 +19,20 @@
 namespace UE::Editor::DataStorage
 {
 	// Helper to extract the Short name from the package row
+	FString GetLevelNameFromPackageRow(const ICoreProvider& Storage, RowHandle PackageRow)
+	{
+		if (const FTypedElementPackagePathColumn* PackagePathColumn = Storage.GetColumn<FTypedElementPackagePathColumn>(PackageRow))
+		{
+			return FPackageName::GetShortName(PackagePathColumn->Path);
+		}
+		return FString();
+	}
+	
 	FString GetLevelName(const ICoreProvider& Storage, RowHandle Row)
 	{
 		if (const FTypedElementPackageReference* PackageRefColumn = Storage.GetColumn<FTypedElementPackageReference>(Row))
 		{
-			if (const FTypedElementPackagePathColumn* PackagePathColumn = Storage.GetColumn<FTypedElementPackagePathColumn>(PackageRefColumn->Row))
-			{
-				return FPackageName::GetShortName(PackagePathColumn->Path);
-			}
+			return GetLevelNameFromPackageRow(Storage, PackageRefColumn->Row);
 		}
 		return FString();
 	}
@@ -40,43 +46,26 @@ namespace UE::Editor::DataStorage
 	{
 		return "TedsOutliner.Level";
 	}
-    
-	int32 FLevelWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
-		RowHandle Right, FScratchEntry RightScratch) const
+	
+	void FLevelWidgetSorter::OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+		const FTypedElementPackageReference* Column, FLevelSortScratch& OutScratch) const
 	{
-		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-		return 0;
+		if (Column != nullptr)
+		{
+			OutScratch.SortKey = GetLevelNameFromPackageRow(Storage, Column->Row);
+		}
 	}
 
-	FPrefixInfo FLevelWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-		uint32 ByteIndex) const
+	int32 FLevelWidgetSorter::OnCompare(const ICoreProvider& Storage, RowHandle Left,
+		const FLevelSortScratch& LeftScratch, RowHandle Right, const FLevelSortScratch& RightScratch) const
 	{
-		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-		return FPrefixInfo{};
+		return LeftScratch.SortKey.Compare(RightScratch.SortKey);
 	}
 
-	const UScriptStruct* FLevelWidgetSorter::GetScratchType() const
+	FPrefixInfo FLevelWidgetSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
+		const FLevelSortScratch& Scratch, uint32 ByteIndex) const
 	{
-		return nullptr;
-	}
-
-	void FLevelWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
-	{
-	}
-
-	FColumnSorterInterface::ESortType FLevelWidgetSorter::GetSortType() const
-	{
-		return ESortType::HybridSort;
-	}
-
-	int32 FLevelWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
-	{
-		return GetLevelName(Storage, Left).Compare(GetLevelName(Storage, Right));
-	}
-
-	FPrefixInfo FLevelWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
-	{
-		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseSensitive{}, GetLevelName(Storage, Row)));
+		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseSensitive{}, Scratch.SortKey));
 	}
 	
 	void FLevelWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, RowHandle Row) const

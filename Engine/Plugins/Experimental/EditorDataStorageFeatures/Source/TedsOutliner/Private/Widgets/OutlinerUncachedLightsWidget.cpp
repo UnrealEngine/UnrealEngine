@@ -40,11 +40,6 @@ namespace UE::Editor::DataStorage
 			}
 		}
 	}
-
-	FColumnSorterInterface::ESortType FUncachedLightsWidgetSorter::GetSortType() const
-	{
-		return ESortType::FixedSize64;
-	}
 	
 	FText FUncachedLightsWidgetSorter::GetShortName() const
 	{
@@ -56,50 +51,19 @@ namespace UE::Editor::DataStorage
 		return "TedsOutliner.UncachedLights";
 	}
 
-	int32 FUncachedLightsWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	FPrefixInfo FUncachedLightsWidgetSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, 
+		const FTypedElementUObjectColumn* ObjectColumn, uint32 ByteIndex) const
 	{
-		return 0;
-	}
-
-	FPrefixInfo FUncachedLightsWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
-	{
-		if (Storage.HasColumns<FTedsActorUncachedLightsTag>(Row))
+		if (ObjectColumn && Storage.HasColumns<FTedsActorUncachedLightsTag>(Row))
 		{
-			if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row))
+			const int32 Count = GetNumUncachedLightsFromObjColumn(ObjectColumn);
+			if (Count > 0)
 			{
-				const int32 Count = GetNumUncachedLightsFromObjColumn(ObjectColumn);
-				if (Count > 0)
-				{
-					return CreateSortPrefix(ByteIndex, Count);
-				}
+				return CreateSortPrefix(ByteIndex, Count);
 			}
 		}
 		
 		return CreateSortPrefix(ByteIndex, -1);
-	}
-
-	int32 FUncachedLightsWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
-		RowHandle Right, FScratchEntry RightScratch) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-		return 0;
-	}
-
-	FPrefixInfo FUncachedLightsWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
-		FScratchEntry Scratch, uint32 ByteIndex) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-		return FPrefixInfo{};
-	}
-
-	const UScriptStruct* FUncachedLightsWidgetSorter::GetScratchType() const
-	{
-		return nullptr;
-	}
-
-	void FUncachedLightsWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows,
-		FStructArrayView Scratch) const
-	{
 	}
 }
 

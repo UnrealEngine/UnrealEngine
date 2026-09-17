@@ -24,24 +24,9 @@ namespace UE::Editor::DataStorage::Private
 	// Column Sorter
 	//
 
-	class FFavoriteWidgetSorter final : public FColumnSorterInterface
+	class FFavoriteWidgetSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64>
 	{
 	public:
-		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
-		{
-			return 0;
-		}
-
-		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
-		{
-			return CreateSortPrefix(ByteIndex, static_cast<int32>(!Storage.HasColumns<FFavoriteTag>(Row)));
-		}
-
-		virtual ESortType GetSortType() const override
-		{
-			return ESortType::FixedSize64;
-		}
-
 		virtual FText GetShortName() const override
 		{
 			return LOCTEXT("FavoriteWidgetSorter", "Favorite Sorter");
@@ -52,27 +37,10 @@ namespace UE::Editor::DataStorage::Private
 			return "UnifiedFavorites.Favorite";
 		}
 
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override
+	protected:
+		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
 		{
-			checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-			return 0;
-		}
-
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override
-		{
-			checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-			return FPrefixInfo{};
-		}
-
-		virtual const UScriptStruct* GetScratchType() const override
-		{
-			return nullptr;
-		}
-
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override
-		{
+			return CreateSortPrefix(ByteIndex, static_cast<int32>(!Storage.HasColumns<FFavoriteTag>(Row)));
 		}
 	};
 

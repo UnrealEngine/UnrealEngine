@@ -49,43 +49,11 @@ namespace TypedElementPrefabWidgetHelpers
 	}
 
 	// Similar to FTypeInfoWidgetSorter but sorts on the same Verse-cased strings shown in the row widget.
-	class FTypedElementPrefabWidgetSorter final : public FColumnSorterInterface
+	class FTypedElementPrefabWidgetSorter final 
+		: public TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FPrefabScratch, FPrefabColumn, 
+		FTypedElementTypeInfoDisplayOverrideColumn, FTypedElementClassTypeInfoColumn>
 	{
-	private:
-
-		// Return same string as the visible text in FTypedElementPrefabWidgetConstructor::CreateWidget
-		FString GetLabel(const ICoreProvider& DataStorage, RowHandle TargetRow) const
-		{
-			// We don't need to consider the root superclass case here since it won't be sorted against other rows
-			if (const FPrefabColumn* PrefabColumn = DataStorage.GetColumn<FPrefabColumn>(TargetRow))
-			{
-				if (IsValid(PrefabColumn->Prefab))
-				{
-					return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabColumn->Prefab).ToString();
-				}
-			}
-			if (const FTypedElementTypeInfoDisplayOverrideColumn* DisplayOverride = DataStorage.GetColumn<FTypedElementTypeInfoDisplayOverrideColumn>(TargetRow))
-			{
-				return DisplayOverride->TypeDisplayName.ToString();
-			}
-
-			const FTypedElementClassTypeInfoColumn* const Column = DataStorage.GetColumn<FTypedElementClassTypeInfoColumn>(TargetRow);
-			if (Column)
-			{
-				if (TObjectPtr<const UClass> TypeInfoPtr = Column->TypeInfo.Get())
-				{
-					return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(TypeInfoPtr).ToString();
-				}
-			}
-
-			return FString("");
-		}
-
-		virtual ESortType GetSortType() const override
-		{
-			return FColumnSorterInterface::ESortType::HybridSort;
-		}
-
+	public: 
 		virtual FText GetShortName() const override
 		{
 			return LOCTEXT("FTypedElementPrefabWidgetSorter", "PrefabSorter");
@@ -95,41 +63,49 @@ namespace TypedElementPrefabWidgetHelpers
 		{
 			return "EntityEditor.Prefab";
 		}
-
-		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
+		
+	protected:
+		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const FPrefabScratch& LeftScratch, 
+			RowHandle Right, const FPrefabScratch& RightScratch) const override
 		{
-			const FString LeftString = GetLabel(Storage, Left);
-			const FString RightString = GetLabel(Storage, Right);
-			return FCString::Strcmp(*LeftString, *RightString);
+			return LeftScratch.SortKey.Compare(RightScratch.SortKey, ESearchCase::IgnoreCase);
 		}
 
-		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
+		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, const FPrefabScratch& Scratch, uint32 ByteIndex) const override
 		{
-			const FString LabelString = GetLabel(Storage, Row);
-			return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, LabelString));
+			return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Scratch.SortKey));
 		}
-
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override
+		
+		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row, const FPrefabColumn* PrefabColumn, 
+			const FTypedElementTypeInfoDisplayOverrideColumn* DisplayOverride, const FTypedElementClassTypeInfoColumn* TypeInfoColumn,
+			FPrefabScratch& OutScratch) const override
 		{
-			checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-			return 0;
+			OutScratch.SortKey = GetLabel(Storage, Row, PrefabColumn, DisplayOverride, TypeInfoColumn);
 		}
-
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override
+		
+	private:
+		// Return same string as the visible text in FTypedElementPrefabWidgetConstructor::CreateWidget
+		FString GetLabel(const ICoreProvider& DataStorage, RowHandle TargetRow, const FPrefabColumn* PrefabColumn, 
+			const FTypedElementTypeInfoDisplayOverrideColumn* DisplayOverride, const FTypedElementClassTypeInfoColumn* TypeInfoColumn) const
 		{
-			checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-			return FPrefixInfo{};
-		}
+			// We don't need to consider the root superclass case here since it won't be sorted against other rows
+			if (PrefabColumn && IsValid(PrefabColumn->Prefab))
+			{
+				return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabColumn->Prefab).ToString();
+			}
+			if (DisplayOverride)
+			{
+				return DisplayOverride->TypeDisplayName.ToString();
+			}
+			if (TypeInfoColumn)
+			{
+				if (TObjectPtr<const UClass> TypeInfoPtr = TypeInfoColumn->TypeInfo.Get())
+				{
+					return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(TypeInfoPtr).ToString();
+				}
+			}
 
-		virtual const UScriptStruct* GetScratchType() const override
-		{
-			return nullptr;
-		}
-
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override
-		{
+			return FString();
 		}
 	};
 }

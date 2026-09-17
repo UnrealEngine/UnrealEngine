@@ -16,42 +16,9 @@ namespace UE::Editor::DataStorage
 	// FRowHandleSorter
 	//
 
-	int32 FRowHandleSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
-	{
-		return (Left > Right) - (Left < Right);
-	}
-
-	FPrefixInfo FRowHandleSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	FPrefixInfo FRowHandleSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
 	{
 		return CreateSortPrefix(ByteIndex, Row);
-	}
-
-	int32 FRowHandleSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
-		RowHandle Right, FScratchEntry RightScratch) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-		return 0;
-	}
-
-	FPrefixInfo FRowHandleSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-		uint32 ByteIndex) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-		return FPrefixInfo{};
-	}
-
-	const UScriptStruct* FRowHandleSorter::GetScratchType() const
-	{
-		return nullptr;
-	}
-
-	void FRowHandleSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
-	{
-	}
-
-	FColumnSorterInterface::ESortType FRowHandleSorter::GetSortType() const
-	{
-		return ESortType::FixedSize64;
 	}
 
 	FText FRowHandleSorter::GetShortName() const

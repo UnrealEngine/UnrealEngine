@@ -26,41 +26,7 @@ namespace UE::Editor::DataStorage
 		return "TedsOutliner.Unsaved";
 	}
 
-	int32 FUnsavedWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
-		RowHandle Right, FScratchEntry RightScratch) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-		return 0;
-	}
-
-	FPrefixInfo FUnsavedWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-		uint32 ByteIndex) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-		return FPrefixInfo{};
-	}
-
-	const UScriptStruct* FUnsavedWidgetSorter::GetScratchType() const
-	{
-		return nullptr;
-	}
-
-	void FUnsavedWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
-	{
-	}
-
-	FColumnSorterInterface::ESortType FUnsavedWidgetSorter::GetSortType() const
-	{
-		return ESortType::FixedSize64;
-	}
-
-	int32 FUnsavedWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
-	{
-		return 0;
-	}
-
-	FPrefixInfo FUnsavedWidgetSorter::CalculatePrefix(
-		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	FPrefixInfo FUnsavedWidgetSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
 	{
 		return CreateSortPrefix(ByteIndex, Storage.HasColumns<FTedsPackageDirtyTag>(Row));
 	}

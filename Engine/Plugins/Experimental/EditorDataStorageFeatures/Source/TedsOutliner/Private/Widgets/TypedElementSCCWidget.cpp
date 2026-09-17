@@ -32,75 +32,38 @@ namespace UE::Editor::DataStorage
 		return "TedsOutliner.SourceControl";
 	}
 
-	int32 FSCCWidgetSorter::CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch,
-		RowHandle Right, FScratchEntry RightScratch) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-		return 0;
-	}
-
-	FPrefixInfo FSCCWidgetSorter::CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-		uint32 ByteIndex) const
-	{
-		checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-		return FPrefixInfo{};
-	}
-
-	const UScriptStruct* FSCCWidgetSorter::GetScratchType() const
-	{
-		return nullptr;
-	}
-
-	void FSCCWidgetSorter::CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const
-	{
-	}
-
-	FColumnSorterInterface::ESortType FSCCWidgetSorter::GetSortType() const
-	{
-		return ESortType::FixedSize64;
-	}
-
-	int32 FSCCWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
-	{
-		return 0;
-	}
-
-	FPrefixInfo FSCCWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	FPrefixInfo FSCCWidgetSorter::OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, 
+		const FTypedElementPackageReference* PackageRefColumn, uint32 ByteIndex) const
 	{
 		int32 PathStatus = 0;
-		const ESccSortCategories RowSortCategory = ExtractSortInformation(Storage, Row);
+		ESccSortCategories RowSortCategory = ESccSortCategories::None;
 
-		if(RowSortCategory == ESccSortCategories::HasStatus)
+		if(PackageRefColumn)
 		{
-			if (const FTypedElementPackageReference* PathRow = Storage.GetColumn<FTypedElementPackageReference>(Row))
+			if (const FSccStateColumn* State = Storage.GetColumn<FSccStateColumn>(PackageRefColumn->Row))
 			{
-				if (const FSccStateColumn* State = Storage.GetColumn<FSccStateColumn>(PathRow->Row))
-				{
-					PathStatus = static_cast<int32>(State->Modification);
-				}
+				PathStatus = static_cast<int32>(State->Modification);
+				RowSortCategory = ExtractSortInformation(State);
 			}
 		}
 		return CreateSortPrefix(ByteIndex, static_cast<int32>(RowSortCategory), PathStatus);
 	}
 
-	const ESccSortCategories FSCCWidgetSorter::ExtractSortInformation(const ICoreProvider& Storage, RowHandle Row) const
+	const ESccSortCategories FSCCWidgetSorter::ExtractSortInformation(const FSccStateColumn* StateColumn) const
 	{
-		if (const FTypedElementPackageReference* PathRow = Storage.GetColumn<FTypedElementPackageReference>(Row))
+		if (StateColumn && StateColumn->Modification != ESCCModification::None)
 		{
-			const FSccStateColumn* State = Storage.GetColumn<FSccStateColumn>(PathRow->Row);
-			if (State && State->Modification != ESCCModification::None)
-			{
-				return ESccSortCategories::HasStatus;
-			}
-			if (State && State->bIsLocked)
-			{
-				return ESccSortCategories::LockedByUser;
-			}
-			if (State && State->bIsExternallyLocked)
-			{
-				return ESccSortCategories::ExternallyLocked;
-			}
+			return ESccSortCategories::HasStatus;
 		}
+		if (StateColumn && StateColumn->bIsLocked)
+		{
+			return ESccSortCategories::LockedByUser;
+		}
+		if (StateColumn && StateColumn->bIsExternallyLocked)
+		{
+			return ESccSortCategories::ExternallyLocked;
+		}
+
 		return ESccSortCategories::None;
 	}
 }

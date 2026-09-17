@@ -112,55 +112,40 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		return Row;
 	}
 
-	class FPlaceholderFixupRowLabelSorter final : public FColumnSorterInterface
+	class FPlaceholderFixupRowLabelSorter final 
+		: public TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FPlaceholderFixupRowLabelScratch>
 	{
 	public:
-		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
-		{
-			FString LeftLabel;
-			const bool bLeftFound = ExtractLabel(Storage, Left, LeftLabel);
-			FString RightLabel;
-			const bool bRightFound = ExtractLabel(Storage, Right, RightLabel);
-
-			return (bLeftFound && bRightFound)
-				? LeftLabel.Compare(RightLabel, ESearchCase::IgnoreCase)
-				: (static_cast<int32>(bLeftFound) - static_cast<int32>(bRightFound));
-		}
-
-		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
+		virtual FText GetShortName() const override { return LOCTEXT("InstanceDataObjectFixupRowLabelSorter", "IDO Fixup Row Label Sorter"); }
+		virtual FName GetIdentifier() const override { return "InstanceDataObjectFixupTool.RowLabel"; }
+	protected:
+		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row, FPlaceholderFixupRowLabelScratch& OutScratch) const override
 		{
 			FString Label;
-			return ExtractLabel(Storage, Row, Label)
-				? CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Label))
+			if (ExtractLabel(Storage, Row, Label))
+			{
+				OutScratch.SortKey = Label;
+			}
+		}
+		
+		virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, 
+			const FPlaceholderFixupRowLabelScratch& Scratch, uint32 ByteIndex) const override
+		{
+			return !Scratch.SortKey.IsEmpty() ? 
+				CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Scratch.SortKey))
 				: FPrefixInfo{};
 		}
-
-		virtual int32 CachedCompare(const ICoreProvider& Storage, RowHandle Left, FScratchEntry LeftScratch, RowHandle Right,
-			FScratchEntry RightScratch) const override
+		
+		virtual int32 OnCompare(const ICoreProvider& Storage, RowHandle Left, const FPlaceholderFixupRowLabelScratch& LeftScratch, 
+			RowHandle Right, const FPlaceholderFixupRowLabelScratch& RightScratch) const override
 		{
-			checkf(false, TEXT("A sorter without a scratch type is only ever compared through the version that takes no scratch."));
-			return 0;
-		}
+			const bool bLeftFound = !LeftScratch.SortKey.IsEmpty();
+			const bool bRightFound = !RightScratch.SortKey.IsEmpty();
 
-		virtual FPrefixInfo CachedCalculatePrefix(const ICoreProvider& Storage, RowHandle Row, FScratchEntry Scratch,
-			uint32 ByteIndex) const override
-		{
-			checkf(false, TEXT("A sorter without a scratch type only ever calculates prefixes through the version that takes no scratch."));
-			return FPrefixInfo{};
+			return (bLeftFound && bRightFound)
+				? LeftScratch.SortKey.Compare(RightScratch.SortKey, ESearchCase::IgnoreCase)
+				: (static_cast<int32>(bRightFound) - static_cast<int32>(bLeftFound));
 		}
-
-		virtual const UScriptStruct* GetScratchType() const override
-		{
-			return nullptr;
-		}
-
-		virtual void CacheRows(const ICoreProvider& Storage, TConstArrayView<RowHandle> Rows, FStructArrayView Scratch) const override
-		{
-		}
-
-		virtual ESortType GetSortType() const override { return ESortType::HybridSort; }
-		virtual FText GetShortName() const override { return FText::GetEmpty(); }
-		virtual FName GetIdentifier() const override { return "InstanceDataObjectFixupTool.RowLabel"; }
 
 	private:
 		bool ExtractLabel(const ICoreProvider& Storage, RowHandle Row, FString& OutLabel) const

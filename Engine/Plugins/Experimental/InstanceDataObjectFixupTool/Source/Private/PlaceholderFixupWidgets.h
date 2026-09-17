@@ -8,6 +8,14 @@
 #include "PlaceholderFixupWidgets.generated.h"
 
 USTRUCT()
+struct FPlaceholderFixupRowLabelScratch
+{
+	GENERATED_BODY()
+		
+	FString SortKey;
+};
+
+USTRUCT()
 struct FPlaceholderFixupRowLabelWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
