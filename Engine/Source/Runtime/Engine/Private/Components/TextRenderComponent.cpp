@@ -947,10 +947,6 @@ void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		}
 		bNeedsToUpdateRayTracingCache = false;
 	}
-	else
-	{
-		RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
-	}
 
 	RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
 	RayTracingInstance.Geometry = &RayTracingGeometry;

@@ -298,24 +298,20 @@ private:
 	T& DrawListStorage;
 };
 
+/**
+ * Collects dynamic ray tracing mesh commands into task-local storage. 
+ * Commands belonging to a single instance are appended contiguously, so the caller records the resulting [Base, Base + Num) range and emits the shader bindings afterwards.
+ */
 class FDynamicRayTracingMeshCommandContext : public FRayTracingMeshCommandContext
 {
 public:
 	FDynamicRayTracingMeshCommandContext
 	(
 		FDynamicRayTracingMeshCommandStorage& InDynamicCommandStorage,
-		FRayTracingShaderBindingDataOneFrameArray& InShaderBindings,
-		const FRHIRayTracingGeometry* InRayTracingGeometry,
-		uint32 InGeometrySegmentIndex,
-		bool bInDynamicRayTracingGeometry,
-		FRayTracingSBTAllocation* InSBTAllocation
+		uint32 InGeometrySegmentIndex
 	)
 		: DynamicCommandStorage(InDynamicCommandStorage)
-		, ShaderBindings(InShaderBindings)
-		, RayTracingGeometry(InRayTracingGeometry)
 		, GeometrySegmentIndex(InGeometrySegmentIndex)
-		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
-		, SBTAllocation(InSBTAllocation)
 	{}
 
 	virtual FRayTracingMeshCommand& AddCommand(const FRayTracingMeshCommand& Initializer) override final
@@ -326,18 +322,28 @@ public:
 		return NewCommand;
 	}
 
-	RENDERER_API virtual void FinalizeCommand(FRayTracingMeshCommand& RayTracingMeshCommand) override final;
+	virtual void FinalizeCommand(FRayTracingMeshCommand& RayTracingMeshCommand) override final
+	{
+		check(GeometrySegmentIndex == RayTracingMeshCommand.GeometrySegmentIndex);
+	}
 
 private:
 	FDynamicRayTracingMeshCommandStorage& DynamicCommandStorage;
-	FRayTracingShaderBindingDataOneFrameArray& ShaderBindings;
-
-	const FRHIRayTracingGeometry* RayTracingGeometry;
 	uint32 GeometrySegmentIndex;
-	bool bDynamicRayTracingGeometry;
-
-	FRayTracingSBTAllocation* SBTAllocation;
 };
+
+/**
+ * Emits the ray tracing shader bindings for a contiguous range of dynamic ray tracing mesh commands.
+ * Mirrors FPrimitiveSceneInfo::CacheRayTracingShaderBindingData, which does the same job for cached static instances.
+ */
+RENDERER_API void EmitDynamicRayTracingShaderBindings(
+	const FDynamicRayTracingMeshCommandStorage& CommandStorage,
+	int32 BaseCommandIndex,
+	int32 NumCommands,
+	const FRHIRayTracingGeometry* RayTracingGeometry,
+	bool bDynamicRayTracingGeometry,
+	const FRayTracingSBTAllocation& SBTAllocation,
+	FRayTracingShaderBindingDataOneFrameArray& OutShaderBindings);
 
 class FRayTracingShaderCommand
 {

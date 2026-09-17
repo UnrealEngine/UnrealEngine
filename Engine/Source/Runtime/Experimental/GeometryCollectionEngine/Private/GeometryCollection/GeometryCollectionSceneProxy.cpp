@@ -689,12 +689,8 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 			PartInstanceTransforms[TransformIndex] = FMatrix(DynamicData->Transforms[TransformIndex]) * LocalToWorld;
 		}
 
-		bool bInstanceMaskAndFlagsDirty = false;
-
 		if (SectionArray.Num() != CachedPartRayTracingMaterials.Num())
 		{
-			bInstanceMaskAndFlagsDirty = true;
-
 			CachedPartRayTracingMaterials.Reset();
 			CachedPartRayTracingMaterials.Reserve(SectionArray.Num());
 
@@ -719,7 +715,6 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 			RayTracingInstance.Geometry = &RayTracingResources.PartGeometries[SectionIndex];
 			RayTracingInstance.InstanceTransformsView = MakeConstArrayView(&PartInstanceTransforms[Section.TransformIndex], 1);
 			RayTracingInstance.MaterialsView = MakeConstArrayView(&CachedPartRayTracingMaterials[SectionIndex], 1);
-			RayTracingInstance.bInstanceMaskAndFlagsDirty = bInstanceMaskAndFlagsDirty;
 
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
