@@ -20,8 +20,9 @@ IDENTITY_TEST_CASE("Verify calling Identity CreateUniquePlayerId from Binary Dat
 	PlayerGUIDString = PlayerGUID.ToString();
 	int32 NumUsersToImplicitLogin = 0;
 
+	// using PlayerGUIDString.Len() and not NumBytesWithoutNull because CreateUniquePlayerId specifically requires 32 bytes of data on windows and an FGuid string is 32 *characters*
 	GetLoginPipeline(NumUsersToImplicitLogin)
-		.EmplaceStep<FIdentityCreateUniquePlayerIdFromBinaryDataStep>((uint8*)PlayerGUIDString.GetCharArray().GetData(), PlayerGUIDString.Len());
+		.EmplaceStep<FIdentityCreateUniquePlayerIdFromBinaryDataStep>((uint8*)const_cast<TCHAR*>(*PlayerGUIDString), PlayerGUIDString.Len());
 
 	RunToCompletion();
 }

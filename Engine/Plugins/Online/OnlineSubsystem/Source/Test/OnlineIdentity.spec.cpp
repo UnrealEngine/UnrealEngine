@@ -643,7 +643,8 @@ void FOnlineIdentitySpec::Define()
 						FPlatformMisc::CreateGuid(PlayerGUID);
 						PlayerGUIDString = PlayerGUID.ToString();
 
-						FUniqueNetIdPtr UniquePlayerId = OnlineIdentity->CreateUniquePlayerId((uint8*)PlayerGUIDString.GetCharArray().GetData(), PlayerGUIDString.Len());
+						// using PlayerGUIDString.Len() and not NumBytesWithoutNull because CreateUniquePlayerId specifically requires 32 bytes of data on windows and an FGuid string is 32 *characters*
+						FUniqueNetIdPtr UniquePlayerId = OnlineIdentity->CreateUniquePlayerId((uint8*)const_cast<TCHAR*>(*PlayerGUIDString), PlayerGUIDString.Len());
 
 						if (UniquePlayerId.IsValid())
 						{
@@ -662,7 +663,7 @@ void FOnlineIdentitySpec::Define()
 						FPlatformMisc::CreateGuid(PlayerGUID);
 						PlayerGUIDString = PlayerGUID.ToString();
 
-						FUniqueNetIdPtr UniquePlayerId = OnlineIdentity->CreateUniquePlayerId((uint8*)PlayerGUIDString.GetCharArray().GetData(), 0);
+						FUniqueNetIdPtr UniquePlayerId = OnlineIdentity->CreateUniquePlayerId((uint8*)const_cast<TCHAR*>(*PlayerGUIDString), 0);
 
 						TestEqual("Verify that UniquePlayerId is not valid", UniquePlayerId.IsValid(), false);
 					});

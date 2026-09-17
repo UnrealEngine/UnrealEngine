@@ -574,7 +574,7 @@ int32 UDumpAssetCommandlet::Main(const FString& Params)
 	// a .json file, breaking up per line to overcome internal buffer limits for large outputs
 	if (FParse::Param(Cmd, TEXT("stdout")))
 	{
-		const FString WholeJson(FUtf8StringView((const UTF8CHAR*)FinalJson.GetCharArray().GetData(), FinalJson.Len()));
+		const FString WholeJson((FUtf8StringView(FinalJson)));
 		TArray<FString> Lines;
 		WholeJson.ParseIntoArrayLines(Lines, /*CullEmpty*/ false);
 		for (const FString& Line : Lines)
@@ -601,7 +601,7 @@ int32 UDumpAssetCommandlet::Main(const FString& Params)
 		return 1;
 	}
 	// FinalJson is already UTF-8 bytes — write them straight to disk.
-	Writer->Serialize((void*)FinalJson.GetCharArray().GetData(), FinalJson.Len());
+	Writer->Serialize(const_cast<UTF8CHAR*>(*FinalJson), FinalJson.Len());
 	const bool bWriteFailed = Writer->IsError();
 	const bool bCloseFailed = !Writer->Close();
 	if (bWriteFailed || bCloseFailed)
