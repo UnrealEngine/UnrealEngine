@@ -119,7 +119,7 @@ bool FMetaHumanPluginResourceLoader::ResolveDataLoadingPath(const char* InBasePa
 
 	if (ResolvedPath.IsEmpty())
 	{
-		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Unable to resolve a file path for {0} and {1}", BasePath, AppendPath);
+		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Unable to resolve a file path for {BasePath} and {AppendPath}", BasePath, AppendPath);
 		return false;
 	}
 	

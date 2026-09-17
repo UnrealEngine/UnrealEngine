@@ -131,7 +131,7 @@ namespace UE::PixelStreaming2
 
 		if (ValueVariant.GetIndex() != StatVariant.GetIndex())
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Attempted to assign a {0} to a {1} stat!. The operation wasn't successful!", Private::GetStatVariantTypeName(ValueVariant), Private::GetStatVariantTypeName(StatVariant));
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Attempted to assign a {ValueType} to a {StatType} stat!. The operation wasn't successful!", Private::GetStatVariantTypeName(ValueVariant), Private::GetStatVariantTypeName(StatVariant));
 			return false;
 		}
 

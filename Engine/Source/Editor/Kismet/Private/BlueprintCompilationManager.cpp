@@ -1983,12 +1983,12 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 	SlowTask.EnterProgressFrame();
 
-	UE_LOGFMT(LogBlueprint, Display, "Finished compiling {0} Blueprint(s):", CurrentlyCompilingBPs.Num());
+	UE_LOGFMT(LogBlueprint, Display, "Finished compiling {BlueprintCount} Blueprint(s):", CurrentlyCompilingBPs.Num());
 	for (const FCompilerData& CompilerData : CurrentlyCompilingBPs)
 	{
-		UE_LOGFMT(LogBlueprint, Display, "\t{0}", CompilerData.BP->GetFullName());
+		UE_LOGFMT(LogBlueprint, Display, "\t{Blueprint}", CompilerData.BP->GetFullName());
 	}
-	UE_LOGFMT(LogBlueprint, Display, "\tTime Compiling: {0} ms. Time Reinstancing: {1} ms.", TimeCompiling * 1000.0, TimeReinstancing * 1000.0);
+	UE_LOGFMT(LogBlueprint, Display, "\tTime Compiling: {CompileMS} ms. Time Reinstancing: {ReinstanceMS} ms.", TimeCompiling * 1000.0, TimeReinstancing * 1000.0);
 
 	VerifyNoQueuedRequests(CurrentlyCompilingBPs);
 }
@@ -2196,8 +2196,8 @@ void FBlueprintCompilationManagerImpl::FlushReinstancingQueueImpl(bool bFindAndR
 	FBlueprintSupport::ValidateNoExternalRefsToSkeletons();
 #endif
 
-	UE_LOGFMT(LogBlueprint, Display, "Finished reinstancing for {0} class(es):", NumClassesToReinstance);
-	UE_LOGFMT(LogBlueprint, Display, "\tTime Reinstancing: {0} ms.", TimeReinstancing * 1000.0);
+	UE_LOGFMT(LogBlueprint, Display, "Finished reinstancing for {ClassCount} class(es):", NumClassesToReinstance);
+	UE_LOGFMT(LogBlueprint, Display, "\tTime Reinstancing: {ReinstanceMS} ms.", TimeReinstancing * 1000.0);
 }
 
 bool FBlueprintCompilationManagerImpl::HasBlueprintsToCompile() const

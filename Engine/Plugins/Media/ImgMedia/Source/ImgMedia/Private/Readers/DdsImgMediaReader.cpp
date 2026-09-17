@@ -383,7 +383,7 @@ bool FDdsImgMediaReader::GetFrameInfo(const FString& ImagePath, FImgMediaFrameIn
 	TUniquePtr<UE::DDS::FDDSFile> DDS = Reader.ReadHeaderAndPrepare();
 	if (!DDS.IsValid())
 	{
-		UE_LOGFMT(LogImgMedia, Warning, "FDdsImgMediaReader: Failed to load image {0}", ImagePath);
+		UE_LOGFMT(LogImgMedia, Warning, "FDdsImgMediaReader: Failed to load image {ImagePath}", ImagePath);
 		return false;
 	}
 
@@ -391,7 +391,7 @@ bool FDdsImgMediaReader::GetFrameInfo(const FString& ImagePath, FImgMediaFrameIn
 	bool bIsBlockCompressed;
 	if (!ImgMedia::DDS::GetMediaTextureSampleFormat(DDS->DXGIFormat, SampleFormat, bIsBlockCompressed))
 	{
-		UE_LOGFMT(LogImgMedia, Error, "FDdsImgMediaReader: Texture format {0} is not currently supported.", UE::DDS::DXGIFormatGetName(DDS->DXGIFormat));
+		UE_LOGFMT(LogImgMedia, Error, "FDdsImgMediaReader: Texture format {Format} is not currently supported.", UE::DDS::DXGIFormatGetName(DDS->DXGIFormat));
 		return false;
 	}
 

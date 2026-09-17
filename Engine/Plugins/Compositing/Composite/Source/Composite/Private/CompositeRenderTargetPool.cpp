@@ -94,7 +94,7 @@ bool FCompositeRenderTargetPool::ConditionalAcquireTarget(const UObject* InAssig
 {
 	if (InSize.X <= 0 || InSize.Y <= 0)
 	{
-		UE_LOGFMT(LogComposite, Verbose, "Requested render target size of {0}x{1} is invalid.", InSize.X, InSize.Y);
+		UE_LOGFMT(LogComposite, Verbose, "Requested render target size of {Width}x{Height} is invalid.", InSize.X, InSize.Y);
 		return false;
 	}
 

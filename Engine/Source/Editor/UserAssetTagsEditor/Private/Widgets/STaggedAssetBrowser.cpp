@@ -303,7 +303,7 @@ void STaggedAssetBrowser::ApplyFilterExtensions()
 					}
 					else
 					{
-						UE_LOGFMT(LogUserAssetTags, Warning, "While fixing up the section linkage, no section with name {0} was found among the new copied sections. Filter won't work with sections correctly.", SectionAssociation->Section->GetSectionName());
+						UE_LOGFMT(LogUserAssetTags, Warning, "While fixing up the section linkage, no section with name {SectionName} was found among the new copied sections. Filter won't work with sections correctly.", SectionAssociation->Section->GetSectionName());
 					}
 				}
 			}

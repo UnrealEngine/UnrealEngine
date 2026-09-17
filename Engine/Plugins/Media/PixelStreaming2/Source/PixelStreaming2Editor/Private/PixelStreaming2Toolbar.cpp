@@ -815,11 +815,11 @@ namespace UE::EditorPixelStreaming2
 				switch (FileType)
 				{
 					case EFileType::Certificate:
-						UE_LOGFMT(LogPixelStreaming2Editor, Display, "Selecting certificate: {0}", OutFilename);
+						UE_LOGFMT(LogPixelStreaming2Editor, Display, "Selecting certificate: {FileName}", OutFilename);
 						SetSSLCertificatePath(OutFilename);
 						break;
 					case EFileType::PrivateKey:
-						UE_LOGFMT(LogPixelStreaming2Editor, Display, "Selecting private key: {0}", OutFilename);
+						UE_LOGFMT(LogPixelStreaming2Editor, Display, "Selecting private key: {FileName}", OutFilename);
 						SetSSLPrivateKeyPath(OutFilename);
 						break;
 					default:

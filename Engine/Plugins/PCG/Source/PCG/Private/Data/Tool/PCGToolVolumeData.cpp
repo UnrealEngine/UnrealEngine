@@ -213,7 +213,7 @@ UBrushComponent* FPCGInteractiveToolWorkingData_Volume::FindMatchingBrushCompone
 
 	if (AllBrushComponents.Num() > 1 && MatchingComponent != nullptr)
 	{
-		UE_LOGFMT(LogPCG, Warning, "More than one brush component found. Choosing the first available: {0}", MatchingComponent->GetName());
+		UE_LOGFMT(LogPCG, Warning, "More than one brush component found. Choosing the first available: {Component}", MatchingComponent->GetName());
 	}
 
 	return MatchingComponent;
@@ -274,7 +274,7 @@ UBoxComponent* FPCGInteractiveToolWorkingData_Volume::FindBoxComponent(const FPC
 
 	if (AllBoxComponents.Num() > 1 && MatchingComponent != nullptr)
 	{
-		UE_LOGFMT(LogPCG, Warning, "More than one box component found. Choosing the first available: {0}", MatchingComponent->GetName());
+		UE_LOGFMT(LogPCG, Warning, "More than one box component found. Choosing the first available: {Component}", MatchingComponent->GetName());
 	}
 
 	return MatchingComponent;

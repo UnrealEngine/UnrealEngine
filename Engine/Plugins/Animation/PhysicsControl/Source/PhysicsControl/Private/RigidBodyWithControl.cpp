@@ -1249,7 +1249,7 @@ void FAnimNode_RigidBodyWithControl::TransformConstraintsToMatchSkeletalMesh(
 			const FString AuthoredSkeletalMeshName = 
 				(PhysicsAssetAuthoredSkeletalMesh) ? PhysicsAssetAuthoredSkeletalMesh->GetName() : FString("UNDEFINED");
 			UE_LOGFMT(LogPhysicsControl, Log,
-				"Modify Constraint parent transforms to match the current skeleton \"{0}\". Settings: Authored Skeleton {1}, Position set from {2}, Orientation set from {3}",
+				"Modify Constraint parent transforms to match the current skeleton \"{SkeletalMesh}\". Settings: Authored Skeleton {AuthoredSkeleton}, Position set from {PositionBehavior}, Orientation set from {OrientationBehavior}",
 				SkeletalMeshAsset->GetName(), AuthoredSkeletalMeshName, MapConstraintsBehaviorTypeToString(PositionBehavior), MapConstraintsBehaviorTypeToString(OrientationBehavior));
 #endif
 
@@ -1267,7 +1267,7 @@ void FAnimNode_RigidBodyWithControl::TransformConstraintsToMatchSkeletalMesh(
 				if (!bCurrentSuccess)
 				{
 					UE_LOGFMT(LogPhysicsControl, Verbose,
-						"Skipping constraint {0} - {1}: bone not found in skeletal mesh \"{2}\".",
+						"Skipping constraint {ChildBone} - {ParentBone}: bone not found in skeletal mesh \"{SkeletalMesh}\".",
 						ChildBoneName.ToString(), ParentBoneName.ToString(),
 						SkeletalMeshAsset->GetName());
 					continue;
@@ -1285,7 +1285,7 @@ void FAnimNode_RigidBodyWithControl::TransformConstraintsToMatchSkeletalMesh(
 					if (!bAuthoredSuccess)
 					{
 						UE_LOGFMT(LogPhysicsControl, Verbose,
-							"Skipping constraint {0} - {1}: bone not found in authored skeletal mesh \"{2}\".",
+							"Skipping constraint {ChildBone} - {ParentBone}: bone not found in authored skeletal mesh \"{SkeletalMesh}\".",
 							ChildBoneName.ToString(), ParentBoneName.ToString(),
 							PhysicsAssetAuthoredSkeletalMesh->GetName());
 						continue;
@@ -1329,7 +1329,7 @@ void FAnimNode_RigidBodyWithControl::TransformConstraintsToMatchSkeletalMesh(
 
 #if !NO_LOGGING
 				UE_LOGFMT(LogPhysicsControl, Log,
-					"Constraint {0} - {1}  - transform relative to parent was {2} now {3}.",
+					"Constraint {ChildBone} - {ParentBone}  - transform relative to parent was {PreviousTransform} now {NewTransform}.",
 					ChildBoneName.ToString(),
 					ParentBoneName.ToString(),
 					LogPreviousConstraintTransformRelParent.ToString(),

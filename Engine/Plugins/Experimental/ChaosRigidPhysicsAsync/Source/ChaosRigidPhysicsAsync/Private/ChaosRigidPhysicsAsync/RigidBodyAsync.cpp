@@ -468,7 +468,7 @@ namespace Chaos::Rigids::Async
 			// to be sent back to the GT (this is also true for various properties like EtherDrag, and not just on Statics).
 			UE_LOGFMT(
 				LogRigidPhysics, Error, 
-				"InitTransform and UpdateTransform on Static or Kinematic Body '{0}' not supported on the Physics Thread. Transform would diverge from Game Thread.", 
+				"InitTransform and UpdateTransform on Static or Kinematic Body '{Body}' not supported on the Physics Thread. Transform would diverge from Game Thread.", 
 				*GetDebugName()
 				);
 			return;

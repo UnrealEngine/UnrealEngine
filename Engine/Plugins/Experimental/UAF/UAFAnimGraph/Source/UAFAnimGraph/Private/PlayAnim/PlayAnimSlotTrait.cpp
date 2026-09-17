@@ -168,7 +168,7 @@ namespace UE::UAF
 						{
 							if (OwnerGraphInstance->UsesAnimationGraph(AnimationGraph) && OwnerGraphInstance->UsesEntryPoint(EntryPoint))
 							{
-								UE_LOGFMT(LogAnimation, Warning, "Ignoring PlayAnim request for {0}, re-entrancy detected", AnimationGraph->GetFName());
+								UE_LOGFMT(LogAnimation, Warning, "Ignoring PlayAnim request for {AnimationGraph}, re-entrancy detected", AnimationGraph->GetFName());
 								return;
 							}
 

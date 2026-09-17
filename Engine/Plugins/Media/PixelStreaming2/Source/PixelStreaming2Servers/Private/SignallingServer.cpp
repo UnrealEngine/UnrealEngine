@@ -129,7 +129,7 @@ namespace UE::PixelStreaming2Servers
 			AllowedClientIPs.Add(NormalizedIP);
 		}
 
-		UE_LOGFMT(LogPixelStreaming2Servers, Log, "Allowing WebSocket connections from client IP '{0}' without an origin match.", NormalizedIP);
+		UE_LOGFMT(LogPixelStreaming2Servers, Log, "Allowing WebSocket connections from client IP '{ClientIP}' without an origin match.", NormalizedIP);
 	}
 
 	void FSignallingServer::RemoveAllowedClientIP(const FString& InClientIP)
@@ -144,7 +144,7 @@ namespace UE::PixelStreaming2Servers
 
 		if (bHadOverride)
 		{
-			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Removed origin filtering override for client IP '{0}'.", NormalizedIP);
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Removed origin filtering override for client IP '{ClientIP}'.", NormalizedIP);
 		}
 	}
 
@@ -197,7 +197,7 @@ namespace UE::PixelStreaming2Servers
 			}
 		}
 
-		UE_LOGFMT(LogPixelStreaming2Servers, Warning, "Rejected WebSocket connection from origin '{0}' (client IP: {1}). Allowed origins: [{2}]", Origin, ClientIP, FString::Join(AllowedOrigins, TEXT(", ")));
+		UE_LOGFMT(LogPixelStreaming2Servers, Warning, "Rejected WebSocket connection from origin '{Origin}' (client IP: {ClientIP}). Allowed origins: [{AllowedOrigins}]", Origin, ClientIP, FString::Join(AllowedOrigins, TEXT(", ")));
 		return EWebsocketConnectionFilterResult::ConnectionRefused;
 	}
 
@@ -221,7 +221,7 @@ namespace UE::PixelStreaming2Servers
 					AllowedOrigin += TEXT(":*");
 				}
 			}
-			UE_LOGFMT(LogPixelStreaming2Servers, Log, "CORS filtering enabled. Allowed origins: {0}", AllowedOriginsArg);
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "CORS filtering enabled. Allowed origins: {AllowedOrigins}", AllowedOriginsArg);
 		}
 
 		// Parse IPv6 setting — players WS gets dual-stack, streamers WS stays IPv4-only
@@ -517,7 +517,7 @@ namespace UE::PixelStreaming2Servers
 
 		if (auto* Handler = StreamerMessageHandlers.Find(MsgType))
 		{
-			UE_LOGFMT(LogPixelStreaming2Servers, Log, "From Streamer id={0}: {1}", ConnectionId, Msg);
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "From Streamer id={ConnectionId}: {Message}", ConnectionId, Msg);
 			Handler->Execute(ConnectionId, JSONObj);
 		}
 		else
@@ -532,7 +532,7 @@ namespace UE::PixelStreaming2Servers
 
 			// As message are going to the player they don't actually need the playerId field, the field exists only so we know who to send it to.
 			JSONObj->RemoveField(TEXT("playerId"));
-			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Forwarding from Streamer [{0}] to Player [{1}]: {2}", ConnectionId, PlayerConnectionId, Msg);
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Forwarding from Streamer [{ConnectionId}] to Player [{PlayerConnectionId}]: {Message}", ConnectionId, PlayerConnectionId, Msg);
 			SendPlayerMessage(PlayerConnectionId, JSONObj, false /* don't log outgoing message as we just did it here */);
 		}
 	}
@@ -563,7 +563,7 @@ namespace UE::PixelStreaming2Servers
 
 		if (auto* Handler = PlayerMessageHandlers.Find(MsgType))
 		{
-			UE_LOGFMT(LogPixelStreaming2Servers, Log, "From Player id={0}: {1}", ConnectionId, Msg);
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "From Player id={ConnectionId}: {Message}", ConnectionId, Msg);
 			Handler->Execute(ConnectionId, JSONObj);
 		}
 		else
@@ -573,17 +573,17 @@ namespace UE::PixelStreaming2Servers
 				TArray<FString> StreamerConnections = StreamersWS->GetConnectionNames();
 				if (StreamerConnections.Num() == 0)
 				{
-					UE_LOGFMT(LogPixelStreaming2Servers, Error, "Player {0} sent a message, but no streamers were connected", ConnectionId);
+					UE_LOGFMT(LogPixelStreaming2Servers, Error, "Player {ConnectionId} sent a message, but no streamers were connected", ConnectionId);
 					return;
 				}
 
-				UE_LOGFMT(LogPixelStreaming2Servers, Log, "Player {0} attempted to send an outgoing message without having subscribed first. Defaulting to {1}", ConnectionId, StreamerConnections[0]);
+				UE_LOGFMT(LogPixelStreaming2Servers, Log, "Player {ConnectionId} attempted to send an outgoing message without having subscribed first. Defaulting to {StreamerConnectionId}", ConnectionId, StreamerConnections[0]);
 				SubscribePlayer(ConnectionId, StreamerConnections[0]);
 			}
 
 			// Add player id to any messages going to streamer so streamer knows who sent it
 			JSONObj->SetStringField(TEXT("playerId"), FString::FromInt(ConnectionId));
-			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Forwarding from Player [{0}] to Streamer [{1}]: {2}", ConnectionId, PlayerSubscriptions[ConnectionId], Msg);
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Forwarding from Player [{ConnectionId}] to Streamer [{StreamerConnectionId}]: {Message}", ConnectionId, PlayerSubscriptions[ConnectionId], Msg);
 			SendStreamerMessage(PlayerSubscriptions[ConnectionId], JSONObj, false /* don't log outgoing message as we just did it here */);
 		}
 	}

@@ -90,7 +90,7 @@ static void RegenerateSkeletonFromScratch(USkeletalMesh* InSkelMesh)
 	if (UE::InterchangeDNA::Private::IsCompanionSharedByAnotherMesh(InSkelMesh, TEXT("Skeleton"), Skeleton, OtherMeshPath))
 	{
 		UE_LOGFMT(LogInterchangeDNA, Warning,
-			"DNA Generate: skeleton '{0}' is shared by another skeletal mesh ('{1}'); skipping from-scratch "
+			"DNA Generate: skeleton '{Skeleton}' is shared by another skeletal mesh ('{OtherMesh}'); skipping from-scratch "
 			"regeneration to avoid invalidating its bindings. Stale joints/curves may persist.",
 			*Skeleton->GetName(), *OtherMeshPath);
 		return;
@@ -149,7 +149,7 @@ static void RegeneratePhysicsAssetFromScratch(USkeletalMesh* InSkelMesh)
 	if (UE::InterchangeDNA::Private::IsCompanionSharedByAnotherMesh(InSkelMesh, TEXT("PhysicsAsset"), PhysicsAsset, OtherMeshPath))
 	{
 		UE_LOGFMT(LogInterchangeDNA, Warning,
-			"DNA Generate: PhysicsAsset '{0}' is shared by another skeletal mesh ('{1}'); skipping from-scratch "
+			"DNA Generate: PhysicsAsset '{PhysicsAsset}' is shared by another skeletal mesh ('{OtherMesh}'); skipping from-scratch "
 			"regeneration to avoid invalidating its bodies/constraints. Stale bodies may persist.",
 			*PhysicsAsset->GetName(), *OtherMeshPath);
 		return;
@@ -171,7 +171,7 @@ static void RegeneratePhysicsAssetFromScratch(USkeletalMesh* InSkelMesh)
 	if (!bSuccess)
 	{
 		UE_LOGFMT(LogInterchangeDNA, Error,
-			"DNA Generate: failed to regenerate PhysicsAsset '{0}' from mesh '{1}': {2}",
+			"DNA Generate: failed to regenerate PhysicsAsset '{PhysicsAsset}' from mesh '{Mesh}': {Error}",
 			*PhysicsAsset->GetName(), *InSkelMesh->GetName(), *ErrorMessage.ToString());
 		return;
 	}

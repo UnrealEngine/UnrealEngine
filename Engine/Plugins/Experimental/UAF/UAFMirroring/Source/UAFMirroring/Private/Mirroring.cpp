@@ -309,7 +309,7 @@ namespace UE::UAF
 
 				if (MirroredRootLODBoneIndex == INVALID_BONE_INDEX)
 				{
-					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Failed to find LOD Bone index ({0}) for Mesh Bone Index ({1}) for a mirrored root bone. This is invalid.", MirroredRootLODBoneIndex, MirrorRootMeshBoneIndex);
+					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Failed to find LOD Bone index ({LODBoneIndex}) for Mesh Bone Index ({MeshBoneIndex}) for a mirrored root bone. This is invalid.", MirroredRootLODBoneIndex, MirrorRootMeshBoneIndex);
 					return;
 				}
 				
@@ -318,13 +318,13 @@ namespace UE::UAF
 
 				if (TargetParentLODBoneIndex != INVALID_BONE_INDEX)
 				{
-					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Found parent bone index ({0}) for root bone index ({1}). This is invalid.", TargetParentLODBoneIndex, RootMeshBoneIndex);
+					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Found parent bone index ({ParentBoneIndex}) for root bone index ({RootBoneIndex}). This is invalid.", TargetParentLODBoneIndex, RootMeshBoneIndex);
 					return;
 				}
 
 				if (SourceParentLODBoneIndex != INVALID_BONE_INDEX)
 				{
-					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Found parent bone index ({0}) for mirrored root bone index ({1}). This is invalid.", TargetParentLODBoneIndex, RootMeshBoneIndex);
+					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Found parent bone index ({ParentBoneIndex}) for mirrored root bone index ({RootBoneIndex}). This is invalid.", TargetParentLODBoneIndex, RootMeshBoneIndex);
 					return;
 				}
 

@@ -39,7 +39,7 @@ namespace UE::UAF
 		
 		if (Data.SlotName.IsNone())
 		{
-			UE_LOGFMT(LogAnimation, Warning, "FUAFMontageSlotNode:: No slot name set. Host Object: [{0}]", GetNameSafe(Context.GetHostObject()));
+			UE_LOGFMT(LogAnimation, Warning, "FUAFMontageSlotNode:: No slot name set. Host Object: [{HostObject}]", GetNameSafe(Context.GetHostObject()));
 		}
 	}
 	

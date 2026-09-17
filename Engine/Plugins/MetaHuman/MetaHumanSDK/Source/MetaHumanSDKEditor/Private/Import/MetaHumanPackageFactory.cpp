@@ -66,7 +66,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 
 	if (!ArchiveFile)
 	{
-		UE_LOGFMT(LogMetaHumanSDK, Error, "Can not open the requested archive file {0}", Filename);
+		UE_LOGFMT(LogMetaHumanSDK, Error, "Can not open the requested archive file {Filename}", Filename);
 		return nullptr;
 	}
 

@@ -249,7 +249,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FMediaTil
 	if (!LayerName.IsEmpty())
 	{
 		UE_LOGFMT(LogImgMedia, Warning,
-			"GPU reader does not support EXR layer selection (layer '{0}'). Falling back to CPU reader.",
+			"GPU reader does not support EXR layer selection (layer '{LayerName}'). Falling back to CPU reader.",
 			LayerName);
 		bFallBackToCPU.store(true, std::memory_order_release);
 		

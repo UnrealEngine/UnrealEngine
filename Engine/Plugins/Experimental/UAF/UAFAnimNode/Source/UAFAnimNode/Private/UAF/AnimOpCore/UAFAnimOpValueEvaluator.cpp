@@ -186,7 +186,7 @@ namespace UE::UAF
 		{
 			// For now, we only allow writing to a cached pose once per eval pass - if an entry under that name already exists we emit a warning.
 			// If we identify a genuine use case to allow multi-writes to the same cached pose name within a frame we can revisit this limitation
-			UE_LOGFMT(LogAnimation, Warning, "A cached pose with the name {0} has already been written this frame - cannot write again", InPoseName);
+			UE_LOGFMT(LogAnimation, Warning, "A cached pose with the name {PoseName} has already been written this frame - cannot write again", InPoseName);
 		}
 		else
 		{

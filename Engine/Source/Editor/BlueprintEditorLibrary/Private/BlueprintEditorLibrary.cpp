@@ -1535,7 +1535,7 @@ void UBlueprintEditorLibrary::ChangeMemberVariableType(UBlueprint* Blueprint, co
 	{
 		UE_LOGFMT(
 			LogBlueprintEditorLib, Warning, 
-			"Maps and sets cannot be replicated - {0} has had its replication settings cleared", 
+			"Maps and sets cannot be replicated - {VariableName} has had its replication settings cleared", 
 			VariableName);
 
 		Variable.PropertyFlags &= ~CPF_Net;
@@ -2211,7 +2211,7 @@ bool UBlueprintEditorLibrary::Generic_AddMemberVariableWithValue(UBlueprint* Blu
 	if(!bGotDefaultValue)
 	{
 		UE_LOGFMT(LogBlueprintEditorLib, Warning, 
-			"Could not export the provided default value, variable {0} added to {1} will have incorrect default", 
+			"Could not export the provided default value, variable {MemberName} added to {Blueprint} will have incorrect default", 
 			MemberName, Blueprint->GetPathName());
 	}
 

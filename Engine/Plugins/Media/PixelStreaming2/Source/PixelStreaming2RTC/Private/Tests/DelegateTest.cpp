@@ -103,7 +103,7 @@ void UPixelStreaming2DynamicDelegateTest::Destroy()
 		{
 			if (const auto& Value = DelegateTest.Value; !Value->bWasCalledExpectedTimes(true))
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} was called {1} times.", Value->Name, Value->CallCount);
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "{Name} was called {CallCount} times.", Value->Name, Value->CallCount);
 			}
 		}
 		
@@ -201,7 +201,7 @@ namespace UE::PixelStreaming2
 			{
 				if (const auto& Value = DelegateTest.Value; !Value->bWasCalledExpectedTimes(true))
 				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} was called {1} times.", Value->Name, Value->CallCount);
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "{Name} was called {CallCount} times.", Value->Name, Value->CallCount);
 				}
 			}
 		}

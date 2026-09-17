@@ -112,12 +112,12 @@ namespace UE::PixelStreaming2
 			{
 				if (!bGreaterThanMin)
 				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} Expected Value {1} not greater than {2}", Name, ExpectedCallCount.Min, CallCount);
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "{Name} Expected Value {ExpectedMin} not greater than {CallCount}", Name, ExpectedCallCount.Min, CallCount);
 				}
 
 				if (!bLessThanMax)
 				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} Expected Value {1} not less than {2}", Name, ExpectedCallCount.Max, CallCount);
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "{Name} Expected Value {ExpectedMax} not less than {CallCount}", Name, ExpectedCallCount.Max, CallCount);
 				}
 			}
 
@@ -179,7 +179,7 @@ namespace UE::PixelStreaming2
 
 			if (!bCheckSuccess)
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} expected Value do not match actual values", Name);
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "{Name} expected Value do not match actual values", Name);
 			}
 
 			bCallbackMatchesExpectedValues &= bCheckSuccess;
@@ -321,10 +321,10 @@ private:
 	template <typename... Args>
 	void DynamicDelegateCalled(FString InName, Args... InActualValues)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "{0} was called", InName);
+		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "{Name} was called", InName);
 		if (!IsInGameThread())
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} was not called on the game thread", InName);
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "{Name} was not called on the game thread", InName);
 		}
 		
 		TSharedPtr<UE::PixelStreaming2::FSingleDelegateTestBase>* DelegateTest = DelegatesMap.Find(InName);
@@ -335,7 +335,7 @@ private:
 		}
 		else
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "unknown Delegate Test {0}", InName);
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "unknown Delegate Test {Name}", InName);
 		}
 	}
 };

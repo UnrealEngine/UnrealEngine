@@ -225,7 +225,7 @@ namespace UE::PixelStreaming2
 						return FPixelCaptureCapturerRHIToI420CPU::Create({ .OutputResolution = OutputResolution, .bIsSRGB = bIsSRGB });
 					}
 				default:
-					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({0}) for RHI input format", FinalFormat);
+					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({FinalFormat}) for RHI input format", FinalFormat);
 					return nullptr;
 			}
 		}
@@ -238,7 +238,7 @@ namespace UE::PixelStreaming2
 				case PixelCaptureBufferFormat::FORMAT_I420:
 					return FPixelCaptureCapturerI420::Create();
 				default:
-					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({0}) for I420 input format", FinalFormat);
+					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({FinalFormat}) for I420 input format", FinalFormat);
 					return nullptr;
 			}
 		}
@@ -249,7 +249,7 @@ namespace UE::PixelStreaming2
 				case PixelCaptureBufferFormat::FORMAT_RHI:
 					return FPixelCaptureCapturerNV12ToRHI::Create();
 				default:
-					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({0}) for NV12 input format", FinalFormat);
+					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({FinalFormat}) for NV12 input format", FinalFormat);
 					return nullptr;
 			}
 		}

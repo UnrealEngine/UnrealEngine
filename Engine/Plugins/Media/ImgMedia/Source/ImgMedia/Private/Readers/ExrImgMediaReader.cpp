@@ -198,7 +198,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 			const FString& FirstImage = Loader->GetImagePath(FrameId);
 			if (!ResolveLayer(FirstImage))
 			{
-				UE_LOGFMT(LogImgMedia, Error, "Failed to resolve EXR layer '{0}'", LayerName);
+				UE_LOGFMT(LogImgMedia, Error, "Failed to resolve EXR layer '{LayerName}'", LayerName);
 				return false;
 			}
 		}
@@ -298,7 +298,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 					}
 					else
 					{
-						UE_LOGFMT(LogImgMedia, Error, "Could not load {0}", Image);
+						UE_LOGFMT(LogImgMedia, Error, "Could not load {Image}", Image);
 					}
 				}
 				else
@@ -316,7 +316,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 					}
 					else
 					{
-						UE_LOGFMT(LogImgMedia, Error, "Could not load {0}", Image);
+						UE_LOGFMT(LogImgMedia, Error, "Could not load {Image}", Image);
 					}
 				}
 			}
@@ -456,7 +456,7 @@ bool FExrImgMediaReader::ResolveLayer(const FString& ImagePath)
 
 		if (AllMatches.Num() > 1)
 		{
-			UE_LOGFMT(LogImgMedia, Warning, "EXR layer wildcard '{0}' matched {1} layers in {2}; using first alphabetical match '{3}'",
+			UE_LOGFMT(LogImgMedia, Warning, "EXR layer wildcard '{LayerName}' matched {MatchCount} layers in {ImagePath}; using first alphabetical match '{FirstMatch}'",
 				LayerName, AllMatches.Num(), ImagePath, AllMatches[0]);
 		}
 
@@ -478,10 +478,10 @@ bool FExrImgMediaReader::ResolveLayer(const FString& ImagePath)
 
 	if (!bFound)
 	{
-		UE_LOGFMT(LogImgMedia, Error, "EXR layer '{0}' not found in {1}. Available layers (set LayerName to the quoted value, or leave empty for the default):", LayerName, ImagePath);
+		UE_LOGFMT(LogImgMedia, Error, "EXR layer '{LayerName}' not found in {ImagePath}. Available layers (set LayerName to the quoted value, or leave empty for the default):", LayerName, ImagePath);
 		for (const TPair<FString, TArray<FString>>& Pair : LayerMap)
 		{
-			UE_LOGFMT(LogImgMedia, Warning, "  '{0}' with channels: {1}{2}",
+			UE_LOGFMT(LogImgMedia, Warning, "  '{LayerName}' with channels: {Channels}{DefaultSuffix}",
 				Pair.Key,
 				FString::Join(Pair.Value, TEXT(", ")),
 				Pair.Key.IsEmpty() ? FString(TEXT(" (default)")) : FString());
@@ -549,7 +549,7 @@ bool FExrImgMediaReader::ResolveLayer(const FString& ImagePath)
 		if (Suffixes.Num() > 3) ResolvedChannelA = MakeFullChannelName(Suffixes[3]);
 	}
 
-	UE_LOGFMT(LogImgMedia, Log, "EXR layer resolved: '{0}' -> R='{1}', G='{2}', B='{3}', A='{4}'",
+	UE_LOGFMT(LogImgMedia, Log, "EXR layer resolved: '{LayerName}' -> R='{ChannelR}', G='{ChannelG}', B='{ChannelB}', A='{ChannelA}'",
 		LayerName.IsEmpty() ? FString(TEXT("(default)")) : LayerName,
 		ResolvedChannelR, ResolvedChannelG, ResolvedChannelB, ResolvedChannelA);
 

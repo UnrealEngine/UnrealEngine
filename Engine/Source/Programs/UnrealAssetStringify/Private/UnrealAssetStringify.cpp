@@ -119,7 +119,7 @@ Example:
 	UnrealAssetStringify.exe -s="D:\Output\A.json" -f "D:\Path\To\A.uasset"
 	UnrealAssetStringify.exe --batch="D:\temp\batch.json"
 	UnrealAssetStringify.exe --daemon   (then feed asset paths on stdin))");
-	UE_LOGFMT(LogUnrealAssetStringify, Display, "{0}", Usage);
+	UE_LOGFMT(LogUnrealAssetStringify, Display, "{Usage}", Usage);
 }
 
 // Collects every UObject created during a span of work (defined below); referenced by
@@ -246,7 +246,7 @@ bool UE::Private::TryInferPackageName(FStringView Filename, FString& OutResult)
 			check(FPackageName::IsValidLongPackageName(OutResult, true));
 			return true;
 		}
-		UE_LOGFMT(LogUnrealAssetStringify, Error, "Failed to infer package name: {0}", ErrorMessage);
+		UE_LOGFMT(LogUnrealAssetStringify, Error, "Failed to infer package name: {Error}", ErrorMessage);
 	}
 	return false;
 }
@@ -418,7 +418,7 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 	{
 		if(!IFileManager::Get().FileExists(*FString(Filename)))
 		{
-			UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not find file: \"{0}\"", Filename);
+			UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not find file: \"{File}\"", Filename);
 			return EReturnCodes::MissingFile;
 		}
 
@@ -427,14 +427,14 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 		FLinkerLoad* Linker = FLinkerLoad::CreateLinker(LoadContext, Package, PackagePath, LOAD_NoVerify|LOAD_DisableEngineVersionChecks);
 		if(!Linker)
 		{
-			UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not read file as a uasset: {0}", Filename);
+			UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not read file as a uasset: {File}", Filename);
 			return EReturnCodes::BadAsset;
 		}
 		if((Linker->Summary.GetPackageFlags() & PKG_Cooked) != 0)
 		{
 			// we can't load cooked packages yet because the cooked format is not interpretable
 			// without the native code:
-			UE_LOGFMT(LogUnrealAssetStringify, Warning, "Cannot load {0} because it has been cooked and does not have tagged data", Filename);
+			UE_LOGFMT(LogUnrealAssetStringify, Warning, "Cannot load {File} because it has been cooked and does not have tagged data", Filename);
 			return EReturnCodes::Cooked;
 		}
 		// GetPackageName isn't going to work for us, but we can rename the package to the one
@@ -459,7 +459,7 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 			else
 			{
 				UE_LOGFMT(LogUnrealAssetStringify, Error,
-					"Cannot infer package name for {0} consider resaving the asset to add an explicit package name", Filename);
+					"Cannot infer package name for {File} consider resaving the asset to add an explicit package name", Filename);
 				return EReturnCodes::BadPackageName;
 			}
 		}
@@ -593,7 +593,7 @@ UE::Private::EReturnCodes UE::Private::SaveStringifiedJson(
 	if(IFileManager::Get().FileExists(*OutDestinationFile) && !bForce)
 	{
 		UE_LOGFMT(LogUnrealAssetStringify, Error,
-			"Output file already exists: {0} (use --force / -f to overwrite)", OutDestinationFile);
+			"Output file already exists: {File} (use --force / -f to overwrite)", OutDestinationFile);
 		return EReturnCodes::FileAlreadyExists;
 	}
 
@@ -601,7 +601,7 @@ UE::Private::EReturnCodes UE::Private::SaveStringifiedJson(
 	if(!FileArchive) // failed to create a file
 	{
 		UE_LOGFMT(LogUnrealAssetStringify, Error,
-			"Failed to create result file {0}", OutDestinationFile);
+			"Failed to create result file {File}", OutDestinationFile);
 		return EReturnCodes::CouldNotCreateResultFile;
 	}
 
@@ -609,11 +609,11 @@ UE::Private::EReturnCodes UE::Private::SaveStringifiedJson(
 	if(FileArchive->IsError()) // error during writing, likely disk space
 	{
 		UE_LOGFMT(LogUnrealAssetStringify, Error,
-			"Failed to write result file {0}", OutDestinationFile);
+			"Failed to write result file {File}", OutDestinationFile);
 		return EReturnCodes::CouldNotWriteResultFile;
 	}
 	UE_LOGFMT(LogUnrealAssetStringify, Display,
-		"Wrote result file: {0}", OutDestinationFile);
+		"Wrote result file: {File}", OutDestinationFile);
 	return EReturnCodes::Success;
 }
 
@@ -650,7 +650,7 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 	FString JsonText;
 	if(!FFileHelper::LoadFileToString(JsonText, *BatchFilePath))
 	{
-		UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not read batch file: {0}", BatchFilePath);
+		UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not read batch file: {File}", BatchFilePath);
 		return (int32)UE::Private::EReturnCodes::BadCommandlineArgs;
 	}
 
@@ -658,7 +658,7 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
 	if(!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 	{
-		UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not parse batch file as JSON: {0}", BatchFilePath);
+		UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not parse batch file as JSON: {File}", BatchFilePath);
 		return (int32)UE::Private::EReturnCodes::BadCommandlineArgs;
 	}
 
@@ -680,7 +680,7 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 	const TArray<TSharedPtr<FJsonValue>>* CommandsArray;
 	if(!Root->TryGetArrayField(TEXT("Commands"), CommandsArray))
 	{
-		UE_LOGFMT(LogUnrealAssetStringify, Error, "Batch file missing \"Commands\" array: {0}", BatchFilePath);
+		UE_LOGFMT(LogUnrealAssetStringify, Error, "Batch file missing \"Commands\" array: {File}", BatchFilePath);
 		return (int32)UE::Private::EReturnCodes::BadCommandlineArgs;
 	}
 
@@ -690,7 +690,7 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 		const TSharedPtr<FJsonObject>* CommandObj;
 		if(!CommandValue->TryGetObject(CommandObj))
 		{
-			UE_LOGFMT(LogUnrealAssetStringify, Error, "Command {0} is not a JSON object", CommandIndex);
+			UE_LOGFMT(LogUnrealAssetStringify, Error, "Command {CommandIndex} is not a JSON object", CommandIndex);
 			return (int32)UE::Private::EReturnCodes::BadCommandlineArgs;
 		}
 
@@ -698,7 +698,7 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 		if(!(*CommandObj)->TryGetStringField(TEXT("InputAsset"), InputAsset))
 		{
 			UE_LOGFMT(LogUnrealAssetStringify, Error,
-				"Command {0} missing \"InputAsset\" field", CommandIndex);
+				"Command {CommandIndex} missing \"InputAsset\" field", CommandIndex);
 			return (int32)UE::Private::EReturnCodes::BadCommandlineArgs;
 		}
 		// OutputJson is optional. When present it is an explicit save path for this
@@ -728,7 +728,7 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 		GUObjectArray.RemoveUObjectCreateListener(&Collector);
 
 		// Stringify didn't crash, report progress:
-		UE_LOGFMT(LogUnrealAssetStringify, Display, "Stringified '{1}' (result {0})", Ret, CommandArgs.Filename);
+		UE_LOGFMT(LogUnrealAssetStringify, Display, "Stringified '{Asset}' (result {Result})", CommandArgs.Filename, Ret);
 
 		// Move the asset's created objects aside (and run the low-frequency GC if the
 		// object array has grown large) so the next command starts clean:
@@ -740,13 +740,13 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 			// crashes obviously will force the caller to retry or skip - but 
 			// failures to write files are harmless:
 			UE_LOGFMT(LogUnrealAssetStringify, Warning,
-				"Command {0} ({1}) failed with code {2}; continuing with next asset.",
+				"Command {CommandIndex} ({Asset}) failed with code {Result}; continuing with next asset.",
 				CommandIndex, CommandArgs.Filename, Ret);
 		}
 		++CommandIndex;
 	}
 
-	UE_LOGFMT(LogUnrealAssetStringify, Display, "Batch complete: {0} asset(s) processed", CommandIndex);
+	UE_LOGFMT(LogUnrealAssetStringify, Display, "Batch complete: {AssetCount} asset(s) processed", CommandIndex);
 	return (int32)UE::Private::EReturnCodes::Success;
 }
 
@@ -887,7 +887,7 @@ int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InAr
 				!ReqObj->TryGetStringField(TEXT("InputAsset"), InputAsset) || InputAsset.IsEmpty())
 			{
 				UE_LOGFMT(LogUnrealAssetStringify, Error,
-					"Daemon request {0} is not a valid JSON object with InputAsset", RequestIndex);
+					"Daemon request {RequestIndex} is not a valid JSON object with InputAsset", RequestIndex);
 				WriteResultHeader(UTF8TEXT("Error"), Line, FString(), (int32)EReturnCodes::BadCommandlineArgs,
 					0, UTF8TEXT("BadRequest"), FString());
 				fflush(stdout);
@@ -959,7 +959,7 @@ int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InAr
 		fflush(stdout);
 
 		const int32 RetCode = (int32)Ret;
-		UE_LOGFMT(LogUnrealAssetStringify, Display, "Stringified '{1}' (result {0})", RetCode, InputAsset);
+		UE_LOGFMT(LogUnrealAssetStringify, Display, "Stringified '{Asset}' (result {Result})", InputAsset, RetCode);
 
 		// Move the asset's created objects aside (and GC if the array has grown large) so
 		// the next request starts clean and the daemon's UObject growth stays bounded.
@@ -968,7 +968,7 @@ int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InAr
 		++RequestIndex;
 	}
 
-	UE_LOGFMT(LogUnrealAssetStringify, Display, "Daemon shutting down: {0} request(s) processed", RequestIndex);
+	UE_LOGFMT(LogUnrealAssetStringify, Display, "Daemon shutting down: {RequestCount} request(s) processed", RequestIndex);
 	return (int32)EReturnCodes::Success;
 }
 
@@ -1119,7 +1119,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		// so we can put them back into the bootstrap cache (see helper comment).
 		const int32 Snapshotted = SnapshotCoreRedirectSections();
 		UE_LOGFMT(LogUnrealAssetStringify, Verbose,
-			"Snapshotted {0} CoreRedirect entries across {1} ini(s) for bootstrap round-trip",
+			"Snapshotted {EntryCount} CoreRedirect entries across {IniCount} ini(s) for bootstrap round-trip",
 			Snapshotted, GSavedCoreRedirectSections.Num());
 	});
 	// disable localization display string support, it is expensive to initialize:
@@ -1150,7 +1150,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		// this, cached runs miss the redirects and produce non-deterministic output.
 		const int32 Restored = RestoreCoreRedirectSections();
 		UE_LOGFMT(LogUnrealAssetStringify, Display,
-			"Re-injected {0} CoreRedirect entries into the bootstrap cache for deterministic resolution",
+			"Re-injected {EntryCount} CoreRedirect entries into the bootstrap cache for deterministic resolution",
 			Restored);
 		// Concurrently launched processes can all reach here (each found no cache at
 		// startup), so write to a process-unique temp file and rename it into place --

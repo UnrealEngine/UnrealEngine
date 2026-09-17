@@ -184,7 +184,7 @@ namespace UE::PixelStreaming2
 		
 		if (CurrentSignallingServerURL.IsEmpty())
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Attempted to start streamer ({0}) but no signalling server URL has been set. Use Streamer->SetConnectionURL(URL) or -PixelStreamingConnectionURL=", StreamerId);
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Attempted to start streamer ({StreamerId}) but no signalling server URL has been set. Use Streamer->SetConnectionURL(URL) or -PixelStreamingConnectionURL=", StreamerId);
 			return;
 		}
 
@@ -226,7 +226,7 @@ namespace UE::PixelStreaming2
 
 		if (const EpicRtcErrorCode Result = EpicRtcConference->CreateSession(SessionConfig, EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session. CreateSession returned {0}", *ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session. CreateSession returned {Result}", *ToString(Result));
 			StreamState = EStreamState::Disconnected;
 			return;
 		}
@@ -234,7 +234,7 @@ namespace UE::PixelStreaming2
 		// TODO (william.belcher): This should move to OnSessionStateUpdate(EpicRtcSessionState::New) once EpicRtc starts broadcasting that state
 		if (const EpicRtcErrorCode Result = EpicRtcSession->Connect(); Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned {0}", ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned {Result}", ToString(Result));
 			StreamState = EStreamState::Disconnected;
 			return;
 		}
@@ -722,7 +722,7 @@ namespace UE::PixelStreaming2
 		const EpicRtcErrorCode					 Result = EpicRtcRoom->GetConnection(ConnectionInterface.GetInitReference());
 		if (Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::RefreshStreamBitrate: Failed to get connection interface. GetConnection returned {0}", *ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::RefreshStreamBitrate: Failed to get connection interface. GetConnection returned {Result}", *ToString(Result));
 			return;
 		}
 
@@ -791,7 +791,7 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::DeletePlayerSession(Participant [{0}])", PlayerId);
+		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::DeletePlayerSession(Participant [{PlayerId}])", PlayerId);
 
 		// FIXME (RTCP-7928): EpicRtc currently isn't broadcasting a stopped track state for remote track
 		if (ParticipantToDelete->VideoSink)
@@ -861,7 +861,7 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnDataTrackOpen(FString PlayerId)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnDataTrackOpen(Participant [{0}])", PlayerId);
+		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnDataTrackOpen(Participant [{PlayerId}])", PlayerId);
 
 		// Only time we automatically make a new peer the input controlling host is if they are the first peer (and not the SFU).
 		const bool HostControlsInput = GetEnumFromCVar<EInputControllerMode>(UPixelStreaming2PluginSettings::CVarInputController) == EInputControllerMode::Host;
@@ -892,7 +892,7 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnDataTrackClosed(FString PlayerId)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnDataTrackClosed(Participant [{0}])", PlayerId);
+		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnDataTrackClosed(Participant [{PlayerId}])", PlayerId);
 
 		TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId);
 
@@ -960,7 +960,7 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnAudioTrackOpen(FString PlayerId, bool bIsRemote)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnAudioTrackOpen(Participant [{0}], IsRemote [{1}])", PlayerId, bIsRemote);
+		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnAudioTrackOpen(Participant [{PlayerId}], IsRemote [{IsRemote}])", PlayerId, bIsRemote);
 
 		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
 		{
@@ -1002,7 +1002,7 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnVideoTrackOpen(FString PlayerId, bool bIsRemote)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackOpen(Participant [{0}], IsRemote [{1}])", PlayerId, bIsRemote);
+		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackOpen(Participant [{PlayerId}], IsRemote [{IsRemote}])", PlayerId, bIsRemote);
 
 		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
 		{
@@ -1024,7 +1024,7 @@ namespace UE::PixelStreaming2
 		bool bCallDelegate = false;
 		if (bIsRemote)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackClosed Clear VideoSink (Participant [{0}], IsRemote [{1}])", PlayerId, bIsRemote);
+			UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackClosed Clear VideoSink (Participant [{PlayerId}], IsRemote [{IsRemote}])", PlayerId, bIsRemote);
 			if (TSharedPtr<FEpicRtcVideoSink> VideoSink = Participant->VideoSink)
 			{
 				bCallDelegate = !Participant->BroadcastRemoteVideoTrackClosed.Trigger();
@@ -1377,7 +1377,7 @@ namespace UE::PixelStreaming2
 				EpicRtcErrorCode Result = EpicRtcSession->CreateRoom(RoomConfig, EpicRtcRoom.GetInitReference());
 				if (Result != EpicRtcErrorCode::Ok)
 				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc room. CreateRoom returned {0}", ToString(Result));
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc room. CreateRoom returned {Result}", ToString(Result));
 					break;
 				}
 
@@ -1385,7 +1385,7 @@ namespace UE::PixelStreaming2
 				Result = EpicRtcRoom->GetConnection(ConnectionInterface.GetInitReference());
 				if (Result != EpicRtcErrorCode::Ok)
 				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to get connection interface. GetConnection returned {0}", *ToString(Result));
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to get connection interface. GetConnection returned {Result}", *ToString(Result));
 					break;
 				}
 
@@ -1497,7 +1497,7 @@ namespace UE::PixelStreaming2
 					Result = ConnectionInterface->AddVideoSource(RtcVideoSource);
 					if (Result != EpicRtcErrorCode::Ok)
 					{
-						UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to add video source. AddVideoSource returned {0}", *ToString(Result));
+						UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to add video source. AddVideoSource returned {Result}", *ToString(Result));
 						break;
 					}
 				}
@@ -1535,7 +1535,7 @@ namespace UE::PixelStreaming2
 					Result = ConnectionInterface->AddAudioSource(RtcAudioSource);
 					if (Result != EpicRtcErrorCode::Ok)
 					{
-						UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to add audio source. AddAudioSource returned {0}", *ToString(Result));
+						UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate: Failed to add audio source. AddAudioSource returned {Result}", *ToString(Result));
 						break;
 					}
 				}
@@ -1669,7 +1669,7 @@ namespace UE::PixelStreaming2
 				}
 				else if (Result != EpicRtcErrorCode::Ok)
 				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect EpicRtcSession. Disconnect returned {0}", *ToString(Result));
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect EpicRtcSession. Disconnect returned {Result}", *ToString(Result));
 				}
 
 				break;
@@ -1729,7 +1729,7 @@ namespace UE::PixelStreaming2
 		EpicRtcErrorCode						 Result = EpicRtcRoom->GetConnection(ConnectionInterface.GetInitReference());
 		if (Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to get connection interface. GetConnection returned {0}", *ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to get connection interface. GetConnection returned {Result}", *ToString(Result));
 			return;
 		}
 
@@ -1756,7 +1756,7 @@ namespace UE::PixelStreaming2
 			Result = ConnectionInterface->AddDataSource(ToEpicRtcStringView(Utf8ParticipantId), RecvDataSource);
 			if (Result != EpicRtcErrorCode::Ok)
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add recv data source. AddDataSource returned {0}", *ToString(Result));
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add recv data source. AddDataSource returned {Result}", *ToString(Result));
 				return;
 			}
 
@@ -1774,7 +1774,7 @@ namespace UE::PixelStreaming2
 			Result = ConnectionInterface->AddDataSource(ToEpicRtcStringView(Utf8ParticipantId), SendDataSource);
 			if (Result != EpicRtcErrorCode::Ok)
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add send data source. AddDataSource returned {0}", *ToString(Result));
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add send data source. AddDataSource returned {Result}", *ToString(Result));
 				return;
 			}
 		}
@@ -1790,7 +1790,7 @@ namespace UE::PixelStreaming2
 			Result = ConnectionInterface->AddDataSource(ToEpicRtcStringView(Utf8ParticipantId), DataSource);
 			if (Result != EpicRtcErrorCode::Ok)
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add data source. AddDataSource returned {0}", *ToString(Result));
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to add data source. AddDataSource returned {Result}", *ToString(Result));
 				return;
 			}
 		}
@@ -1798,7 +1798,7 @@ namespace UE::PixelStreaming2
 		Result = ConnectionInterface->SetConnectionRates(ToEpicRtcStringView(Utf8ParticipantId), GetBitrates(true /* bIncludeStartBitrate */));
 		if (Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to set connection rates. SetConnectionRates returned {0}", *ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to set connection rates. SetConnectionRates returned {Result}", *ToString(Result));
 			return;
 		}
 
@@ -1813,7 +1813,7 @@ namespace UE::PixelStreaming2
 		Result = ConnectionInterface->SetPreferredVideoCodecs(ToEpicRtcStringView(Utf8ParticipantId), VideoCodecInfoArray);
 		if (Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to set preferred video codecs. SetPreferredVideoCodecs returned {0}", *ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to set preferred video codecs. SetPreferredVideoCodecs returned {Result}", *ToString(Result));
 			return;
 		}
 
@@ -1821,7 +1821,7 @@ namespace UE::PixelStreaming2
 		Result = ConnectionInterface->StartNegotiation(ToEpicRtcStringView(Utf8ParticipantId));
 		if (Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to start negotiation. StartNegotiation returned {0}", *ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to start negotiation. StartNegotiation returned {Result}", *ToString(Result));
 			return;
 		}
 
@@ -1852,7 +1852,7 @@ namespace UE::PixelStreaming2
 		const FString AudioTrackId = ToString(AudioTrack->GetId());
 		const bool	  bIsRemote = static_cast<bool>(AudioTrack->IsRemote());
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnAudioTrackUpdate(Participant [{0}], AudioTrack [{1}], IsRemote [{2}])", ParticipantId, AudioTrackId, bIsRemote);
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnAudioTrackUpdate(Participant [{ParticipantId}], AudioTrack [{AudioTrackId}], IsRemote [{IsRemote}])", ParticipantId, AudioTrackId, bIsRemote);
 
 		AudioTrackPlayerIdMap.Add(reinterpret_cast<uintptr_t>(AudioTrack), ParticipantId);
 		if (ParticipantId == StreamerId)
@@ -1890,7 +1890,7 @@ namespace UE::PixelStreaming2
 		const FString VideoTrackId = ToString(VideoTrack->GetId());
 		const bool	  bIsRemote = static_cast<bool>(VideoTrack->IsRemote());
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnVideoTrackUpdate(Participant [{0}], VideoTrack [{1}], IsRemote[{2}])", ParticipantId, VideoTrackId, bIsRemote);
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnVideoTrackUpdate(Participant [{ParticipantId}], VideoTrack [{VideoTrackId}], IsRemote[{IsRemote}])", ParticipantId, VideoTrackId, bIsRemote);
 
 		VideoTrackPlayerIdMap.Add(reinterpret_cast<uintptr_t>(VideoTrack), ParticipantId);
 		if (ParticipantId == StreamerId)
@@ -1922,7 +1922,7 @@ namespace UE::PixelStreaming2
 	{
 		FString ParticipantId = ToString(ParticipantInterface->GetId());
 		FString DataTrackId = ToString(DataTrack->GetId());
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnDataTrackUpdate(Participant [{0}], DataTrack [{1}])", ParticipantId, DataTrackId);
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnDataTrackUpdate(Participant [{ParticipantId}], DataTrack [{DataTrackId}])", ParticipantId, DataTrackId);
 
 		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
 		{
@@ -2065,11 +2065,11 @@ namespace UE::PixelStreaming2
 		if (!bFoundPlayer)
 		{
 			// Not finding a player is expected as OnAudioTrackState will happen for OnAudioTrackUpdate during track addition
-			UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnAudioTrackState(Cannot to find a player for audio track [{0}])", AudioTrackId);
+			UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnAudioTrackState(Cannot to find a player for audio track [{AudioTrackId}])", AudioTrackId);
 			return;
 		}
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnAudioTrackState(AudioTrack=[{0}], Player=[{1}], State=[{2}])", AudioTrackId, PlayerId, ToString(State));
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnAudioTrackState(AudioTrack=[{AudioTrackId}], Player=[{PlayerId}], State=[{State}])", AudioTrackId, PlayerId, ToString(State));
 		if (State == EpicRtcTrackState::Stopped)
 		{
 			AudioTrackPlayerIdMap.Remove(reinterpret_cast<uintptr_t>(AudioTrack));
@@ -2153,11 +2153,11 @@ namespace UE::PixelStreaming2
 		if (!bFoundPlayer)
 		{
 			// Not finding a player is expected as OnVideoTrackState will happen for OnVideoTrackUpdate during track addition
-			UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackState(Cannot to find a player for video track [{0}])", VideoTrackId);
+			UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackState(Cannot to find a player for video track [{VideoTrackId}])", VideoTrackId);
 			return;
 		}
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnVideoTrackState(VideoTrack=[{0}], Player=[{1}], State=[{2}])", VideoTrackId, PlayerId, ToString(State));
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnVideoTrackState(VideoTrack=[{VideoTrackId}], Player=[{PlayerId}], State=[{State}])", VideoTrackId, PlayerId, ToString(State));
 		if (State == EpicRtcTrackState::Stopped)
 		{
 			VideoTrackPlayerIdMap.Remove(reinterpret_cast<uintptr_t>(VideoTrack));
@@ -2182,11 +2182,11 @@ namespace UE::PixelStreaming2
 
 		if (!bFoundPlayer)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnDataTrackState(Failed to find a player for data track [{0}])", DataTrackId);
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnDataTrackState(Failed to find a player for data track [{DataTrackId}])", DataTrackId);
 			return;
 		}
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnDataTrackState(DataTrack=[{0}], Player=[{1}], State=[{2}])", DataTrackId, PlayerId, ToString(State));
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnDataTrackState(DataTrack=[{DataTrackId}], Player=[{PlayerId}], State=[{State}])", DataTrackId, PlayerId, ToString(State));
 		if (State == EpicRtcTrackState::Active)
 		{
 			OnDataTrackOpen(PlayerId);

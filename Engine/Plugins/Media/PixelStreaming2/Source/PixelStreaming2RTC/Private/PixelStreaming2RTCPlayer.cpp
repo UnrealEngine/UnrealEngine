@@ -273,13 +273,13 @@ namespace UE::PixelStreaming2
 		{
 			if (const EpicRtcErrorCode Result = SafeConference->CreateSession(SessionConfig, EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session, CreateSession returned: {0}", ToString(Result));
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session, CreateSession returned: {Result}", ToString(Result));
 				return false;
 			}
 
 			if (const EpicRtcErrorCode Result = EpicRtcSession->Connect(); Result != EpicRtcErrorCode::Ok)
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned: {0}", ToString(Result));
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned: {Result}", ToString(Result));
 				return false;
 			}
 		}
@@ -343,7 +343,7 @@ namespace UE::PixelStreaming2
 		FUtf8String Reason = TEXT("FPixelStreaming2RTCStreamPlayer::Close");
 		if (const EpicRtcErrorCode Result = SafeSession->Disconnect(ToEpicRtcStringView(Reason)); Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect EpicRtcSession. Disconnect returned {0}", ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect EpicRtcSession. Disconnect returned {Result}", ToString(Result));
 			return;
 		}
 
@@ -419,7 +419,7 @@ namespace UE::PixelStreaming2
 				SessionState = StateUpdate;
 				break;
 			default:
-				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "OnSessionStateUpdate received unknown EpicRtcSessionState: {0}", static_cast<int>(StateUpdate));
+				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "OnSessionStateUpdate received unknown EpicRtcSessionState: {State}", static_cast<int>(StateUpdate));
 				break;
 		}
 	}
@@ -452,7 +452,7 @@ namespace UE::PixelStreaming2
 		{
 			if (!Streamers.Contains(TargetStreamerId))
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Streamer list [{0}] doesn't contain target streamer [{1}]!", FString::Join(Streamers, TEXT(",")), TargetStreamerId);
+				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Streamer list [{Streamers}] doesn't contain target streamer [{TargetStreamerId}]!", FString::Join(Streamers, TEXT(",")), TargetStreamerId);
 				return;
 			}
 		}
@@ -488,7 +488,7 @@ namespace UE::PixelStreaming2
 
 		if (const EpicRtcErrorCode Result = EpicRtcSession->CreateRoom(RoomConfig, EpicRtcRoom.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc room. CreateRoom returned: {0}", ToString(Result));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc room. CreateRoom returned: {Result}", ToString(Result));
 			return;
 		}
 
@@ -504,7 +504,7 @@ namespace UE::PixelStreaming2
 	void FPixelStreaming2RTCStreamPlayer::OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant)
 	{
 		FString ParticipantId = ToString(Participant->GetId());
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "Player ({0}) joined", ParticipantId);
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "Player ({ParticipantId}) joined", ParticipantId);
 	}
 
 	void FPixelStreaming2RTCStreamPlayer::OnRoomLeftUpdate(const EpicRtcStringView ParticipantId)
@@ -516,7 +516,7 @@ namespace UE::PixelStreaming2
 		FString ParticipantId = ToString(Participant->GetId());
 		FString AudioTrackId = ToString(InAudioTrack->GetId());
 
-		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FPixelStreaming2RTCStreamPlayer::OnAudioTrackUpdate(Participant [{0}], AudioTrack [{1}])", ParticipantId, AudioTrackId);
+		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FPixelStreaming2RTCStreamPlayer::OnAudioTrackUpdate(Participant [{ParticipantId}], AudioTrack [{AudioTrackId}])", ParticipantId, AudioTrackId);
 		if (InAudioTrack->IsRemote())
 		{
 			// We received a remote track. We should now create a sink to handle receiving the frames.
@@ -544,7 +544,7 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FPixelStreaming2RTCStreamPlayer::OnVideoTrackUpdate(Participant [{0}], VideoTrack [{1}])", ParticipantId, VideoTrackId);
+		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FPixelStreaming2RTCStreamPlayer::OnVideoTrackUpdate(Participant [{ParticipantId}], VideoTrack [{VideoTrackId}])", ParticipantId, VideoTrackId);
 		if (InVideoTrack->IsRemote())
 		{
 			// We received a remote track. We should now create a sink to handle receiving the frames.

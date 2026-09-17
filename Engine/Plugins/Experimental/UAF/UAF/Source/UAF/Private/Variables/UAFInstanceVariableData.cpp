@@ -702,7 +702,7 @@ EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVaria
 	// mutable view into it; use GetVariable to read Input values
 	if (IsInputDomainVariable(InVariable))
 	{
-		UE_LOGFMT(LogAnimation, Warning, "AccessVariable: '{0}' is an Input variable and cannot be accessed for writing from inside UAF", InVariable.GetName());
+		UE_LOGFMT(LogAnimation, Warning, "AccessVariable: '{Variable}' is an Input variable and cannot be accessed for writing from inside UAF", InVariable.GetName());
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
@@ -722,7 +722,7 @@ EPropertyBagResult FUAFInstanceVariableData::SetVariable(const FAnimNextVariable
 	// silent miss.
 	if (IsInputDomainVariable(ResolveNameOnlyInputVariable(InVariable)))
 	{
-		UE_LOGFMT(LogAnimation, Warning, "SetVariable: '{0}' is an Input variable and cannot be written from inside UAF", InVariable.GetName());
+		UE_LOGFMT(LogAnimation, Warning, "SetVariable: '{Variable}' is an Input variable and cannot be written from inside UAF", InVariable.GetName());
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }

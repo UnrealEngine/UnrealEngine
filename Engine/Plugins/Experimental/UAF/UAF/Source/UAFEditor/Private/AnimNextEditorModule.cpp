@@ -1783,17 +1783,17 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 							}
 							else
 							{
-								UE_LOGFMT(LogAnimation, Warning, "Could not find a valid entry for [{0}] in [{1}]", VariableNode->GetVariableName(), EditorData->GetFName());
+								UE_LOGFMT(LogAnimation, Warning, "Could not find a valid entry for [{Variable}] in [{EditorData}]", VariableNode->GetVariableName(), EditorData->GetFName());
 							}
 						}
 						else
 						{
-							UE_LOGFMT(LogAnimation, Warning, "Could not resolve valid editor data for [{0}]", VariableNode->GetVariableName());
+							UE_LOGFMT(LogAnimation, Warning, "Could not resolve valid editor data for [{Variable}]", VariableNode->GetVariableName());
 						}
 					}
 					else
 					{
-						UE_LOGFMT(LogAnimation, Warning, "Could not resolve variable GUID for [{0}]", VariableNode->GetVariableName());
+						UE_LOGFMT(LogAnimation, Warning, "Could not resolve variable GUID for [{Variable}]", VariableNode->GetVariableName());
 					}
 					
 				}

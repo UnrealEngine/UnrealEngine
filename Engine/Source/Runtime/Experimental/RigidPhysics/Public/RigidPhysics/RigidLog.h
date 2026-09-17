@@ -16,7 +16,7 @@ namespace UE::Physics::Private
 	{
 		// This warning means a function is being called in a context where it is not supported.
 		// E.g., Calling SetMass from the physics thread.
-		UE_LOGFMT(LogRigidPhysics, Warning, "{0} not supported on {1}", FuncName, TypeName);
+		UE_LOGFMT(LogRigidPhysics, Warning, "{Function} not supported on {Type}", FuncName, TypeName);
 	}
 } // namespace UE::Physics::Private
 

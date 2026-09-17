@@ -836,7 +836,7 @@ void FHttpRequestCommon::LogContent(bool bShouldLogDetails, const IHttpBase& Htt
 		return;
 	}
 
-	UE_LOGFMT(LogHttp, Warning, "{0} Content({1}):", bIsResponse ? TEXT("Response") : TEXT("Request"), FText::AsMemory(HttpBase.GetContentLength(), EMemoryUnitStandard::IEC).ToString());
+	UE_LOGFMT(LogHttp, Warning, "{Direction} Content({ContentLength}):", bIsResponse ? TEXT("Response") : TEXT("Request"), FText::AsMemory(HttpBase.GetContentLength(), EMemoryUnitStandard::IEC).ToString());
 
 	FUtf8StringView ResponseStringView(reinterpret_cast<const UTF8CHAR*>(Content.GetData()), Content.Num());
 	int32 StartPos = 0;

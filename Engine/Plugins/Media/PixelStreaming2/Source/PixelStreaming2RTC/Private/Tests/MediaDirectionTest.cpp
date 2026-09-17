@@ -81,7 +81,7 @@ namespace UE::PixelStreaming2
 			}
 			else
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "DoMediaDirectionTest called with invalid media type: {0}", static_cast<uint8>(Media));
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "DoMediaDirectionTest called with invalid media type: {MediaType}", static_cast<uint8>(Media));
 				return;
 			}
 
@@ -136,7 +136,7 @@ namespace UE::PixelStreaming2
 					break;
 				}
 				default:
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "DoMediaDirectionTest called with invalid media direction: {0}", static_cast<uint8>(Direction));
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "DoMediaDirectionTest called with invalid media direction: {MediaDirection}", static_cast<uint8>(Direction));
 					checkNoEntry();
 					break;
 			}

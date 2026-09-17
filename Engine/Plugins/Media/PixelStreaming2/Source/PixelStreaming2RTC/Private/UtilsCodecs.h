@@ -193,7 +193,7 @@ namespace UE::PixelStreaming2
 		TOptional<FString> ProfileString = H264ProfileLevelToString(Profile, Level);
 		if (!ProfileString.IsSet())
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Unable to create H264 profile string from profile ({0}) and level ({1})", StaticEnum<EH264Profile>()->GetNameStringByValue((int32)Profile), H264LevelToString(Level));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Unable to create H264 profile string from profile ({Profile}) and level ({Level})", StaticEnum<EH264Profile>()->GetNameStringByValue((int32)Profile), H264LevelToString(Level));
 			return nullptr;
 		}
 

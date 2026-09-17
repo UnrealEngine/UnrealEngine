@@ -1428,7 +1428,7 @@ void FVariablesOutlinerMode::Paste() const
 				}
 				else
 				{
-					UE_LOGFMT(LogAnimation, Warning, "Pasted variable '{0}' has scope '{1}' which this asset type cannot declare; it keeps the default scope.",
+					UE_LOGFMT(LogAnimation, Warning, "Pasted variable '{Variable}' has scope '{Scope}' which this asset type cannot declare; it keeps the default scope.",
 						VariableData.ParameterName, UEnum::GetValueAsString(VariableData.Scope));
 				}
 

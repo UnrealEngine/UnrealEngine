@@ -65,7 +65,7 @@ TFuture<bool> FMetaHumanAssetUpdateHandler::Enqueue(const FMetaHumanImportDescri
 		Instance = MakeUnique<FMetaHumanAssetUpdateHandlerImpl>();
 	}
 
-	UE_LOGFMT(LogMetaHumanSDK, Verbose, "FMetaHumanAssetUpdateHandler: Enqueuing import of {0}", ImportDescription.CharacterName);
+	UE_LOGFMT(LogMetaHumanSDK, Verbose, "FMetaHumanAssetUpdateHandler: Enqueuing import of {CharacterName}", ImportDescription.CharacterName);
 	TSharedPtr<TPromise<bool>> Promise = MakeShared<TPromise<bool>>();
 	TFuture<bool> Future = Promise->GetFuture();
 	Instance->ImportQueue.Enqueue({ImportDescription, Promise});

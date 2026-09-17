@@ -76,13 +76,13 @@ bool UPixelStreaming2Peer::Connect(const FString& Url)
 
 	if (const EpicRtcErrorCode Result = EpicRtcConference->CreateSession(SessionConfig, EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session, CreateSession returned: {0}", UE::PixelStreaming2::ToString(Result));
+		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session, CreateSession returned: {Result}", UE::PixelStreaming2::ToString(Result));
 		return false;
 	}
 
 	if (const EpicRtcErrorCode Result = EpicRtcSession->Connect(); Result != EpicRtcErrorCode::Ok)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned: {0}", UE::PixelStreaming2::ToString(Result));
+		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned: {Result}", UE::PixelStreaming2::ToString(Result));
 		return false;
 	}
 	return true;
@@ -150,7 +150,7 @@ bool UPixelStreaming2Peer::Disconnect(const FString& OptionalReason)
 	EpicRtcErrorCode Result = EpicRtcSession->Disconnect(UE::PixelStreaming2::ToEpicRtcStringView(Reason));
 	if (Result != EpicRtcErrorCode::Ok)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect EpicRtcSession. Disconnect returned {0}", UE::PixelStreaming2::ToString(Result));
+		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect EpicRtcSession. Disconnect returned {Result}", UE::PixelStreaming2::ToString(Result));
 		return false;
 	}
 
@@ -196,7 +196,7 @@ bool UPixelStreaming2Peer::Subscribe(const FString& StreamerId)
 	EpicRtcErrorCode Result = EpicRtcSession->CreateRoom(RoomConfig, EpicRtcRoom.GetInitReference());
 	if (Result != EpicRtcErrorCode::Ok)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc room. CreateRoom returned: {0}", UE::PixelStreaming2::ToString(Result));
+		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc room. CreateRoom returned: {Result}", UE::PixelStreaming2::ToString(Result));
 		return false;
 	}
 
@@ -280,7 +280,7 @@ void UPixelStreaming2Peer::OnSessionStateUpdate(const EpicRtcSessionState StateU
 			SessionState = StateUpdate;
 			break;
 		default:
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "OnSessionStateUpdate received unknown EpicRtcSessionState: {0}", static_cast<int>(StateUpdate));
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "OnSessionStateUpdate received unknown EpicRtcSessionState: {State}", static_cast<int>(StateUpdate));
 			break;
 	}
 }

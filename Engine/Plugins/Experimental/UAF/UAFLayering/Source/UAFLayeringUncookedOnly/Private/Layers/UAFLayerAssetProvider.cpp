@@ -248,7 +248,7 @@ void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 			}
 			else
 			{
-				UE_LOGFMT(LogAnimation, Error, "Object type {0} in Layer {1} is not supported for AnimNodes", GetNameSafe(LayerAsset->GetClass()), OuterLayer->GetLayerName());
+				UE_LOGFMT(LogAnimation, Error, "Object type {ObjectType} in Layer {LayerName} is not supported for AnimNodes", GetNameSafe(LayerAsset->GetClass()), OuterLayer->GetLayerName());
 			}
 		}
 

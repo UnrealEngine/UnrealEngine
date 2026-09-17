@@ -79,7 +79,7 @@ void FCatSoundWaveContainerData::Update(const UCatSoundWaveContainer& SoundWaveC
 		if (!Entries[Idx].SoundWave.IsValid())
 		{
 			UE_LOGFMT(LogCatSoundWaveContainer, Warning,
-				"Invalid or null asset in CAT SoundWaveContainer at Entry[{0}] ({1})",
+				"Invalid or null asset in CAT SoundWaveContainer at Entry[{EntryIndex}] ({Container})",
 				Idx, SoundWaveContainer.GetFName());
 		}
 	}
@@ -115,7 +115,7 @@ FCatSoundWaveContainerData::FEntry::FEntry(const Audio::FProxyDataInitParams& In
 	if (!ensure(SoundWave))
 	{
 		UE_LOGFMT(LogCatSoundWaveContainer, Error,
-			"Asset in CAT SoundWaveContainer is not a SoundWave proxy: {0}",
+			"Asset in CAT SoundWaveContainer is not a SoundWave proxy: {Asset}",
 			Entry.SoundWave->GetFName());
 	}
 }

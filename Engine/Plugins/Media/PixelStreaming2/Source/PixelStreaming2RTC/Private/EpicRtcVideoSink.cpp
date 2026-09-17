@@ -112,7 +112,7 @@ namespace UE::PixelStreaming2
 		}
 		else
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Received an EpicRtcVideoFrame with an unhandled buffer format. Expected EpicRtcPixelFormat::I420 or EpicRtcPixelFormat::Native! Received: {0}", ToString(BufferFormat));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Received an EpicRtcVideoFrame with an unhandled buffer format. Expected EpicRtcPixelFormat::I420 or EpicRtcPixelFormat::Native! Received: {BufferFormat}", ToString(BufferFormat));
 		}
 	}
 

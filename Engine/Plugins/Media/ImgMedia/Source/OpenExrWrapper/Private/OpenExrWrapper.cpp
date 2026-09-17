@@ -288,7 +288,7 @@ FExrInputFile::FExrInputFile(const FString& FilePath, uint16 ThreadCount)
 	}
 	catch (std::exception const& Exception)
 	{
-		UE_LOGFMT(LogOpenEXRWrapper, Error, "Cannot load EXR file: {0}", Exception.what());
+		UE_LOGFMT(LogOpenEXRWrapper, Error, "Cannot load EXR file: {Error}", Exception.what());
 		InputFile = nullptr;
 	}
 }
@@ -472,7 +472,7 @@ void FExrInputFile::ReadPixels(
 	catch (std::exception const& Exception)
 	{
 		const ANSICHAR* FileName = InputFile ? ((Imf::InputFile*)InputFile)->fileName() : "";
-		UE_LOGFMT(LogOpenEXRWrapper, Error, "Cannot read EXR file: {0} ({1})",
+		UE_LOGFMT(LogOpenEXRWrapper, Error, "Cannot read EXR file: {FileName} ({Error})",
 			FileName,
 			Exception.what());
 	}

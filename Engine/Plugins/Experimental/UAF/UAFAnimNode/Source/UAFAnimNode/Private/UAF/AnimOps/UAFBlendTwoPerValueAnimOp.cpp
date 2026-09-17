@@ -136,7 +136,7 @@ namespace UE::UAF
 					FPoseValueBundleStack EmptyBundle(AnimOpEvaluationContext.GetNamedSet());
 					Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
 					UE_LOGFMT(LogAnimation, Error,
-						"FUAFBlendTwoPerValueAnimOp::EvaluateValues: Inputs do not share the same space. Input A [{0}] - Input B [{1}]. Returning a ref pose instead.",
+						"FUAFBlendTwoPerValueAnimOp::EvaluateValues: Inputs do not share the same space. Input A [{SpaceA}] - Input B [{SpaceB}]. Returning a ref pose instead.",
 						InputA.GetValueSpace().ToString(), InputB.GetValueSpace().ToString());
 					return;
 				}

@@ -497,10 +497,10 @@ void FRewindDebuggerTrajectory::BuildTrajectorySkeletalMeshInfoList(const IGamep
 				if (!OutSkeletalMeshInfos.IsValidIndex(SkelMeshCmpIndex))
 				{
 					OutSkeletalMeshInfos.Push(*SkeletalMeshInfo);
-					// UE_LOGFMT(LogTemp, Warning, "[{0}] - Skel Mesh Info START - \nStarting:{1}", SkelMeshCmpIndex, SkeletalMeshObjectInfo->PathName);
+					// UE_LOGFMT(LogTemp, Warning, "[{ComponentIndex}] - Skel Mesh Info START - \nStarting:{PathName}", SkelMeshCmpIndex, SkeletalMeshObjectInfo->PathName);
 
 					const FObjectInfo* SkeletonObjectInfo = InGameplayProvider->FindObjectInfo(SkeletalMeshInfo->SkeletonId);
-					// UE_LOGFMT(LogTemp, Warning, "[{0}] - Skeleton Info START - \nStarting:{1}", SkelMeshCmpIndex, SkeletonObjectInfo != nullptr? SkeletonObjectInfo->PathName : static_cast<const TCHAR*>(TEXT("")));
+					// UE_LOGFMT(LogTemp, Warning, "[{ComponentIndex}] - Skeleton Info START - \nStarting:{PathName}", SkelMeshCmpIndex, SkeletonObjectInfo != nullptr? SkeletonObjectInfo->PathName : static_cast<const TCHAR*>(TEXT("")));
 				}
 				else
 				{
@@ -512,7 +512,7 @@ void FRewindDebuggerTrajectory::BuildTrajectorySkeletalMeshInfoList(const IGamep
 					
 					if (!bSameMesh)
 					{
-						UE_LOGFMT(LogTemp, Warning, "[{0}] - Skel Mesh Info Changed - \nPrev:{1}\nNew:{2}\nName:{3}", SkelMeshCmpIndex, PrevMeshInfo.Id, SkeletalMeshInfo->Id, SkeletalMeshObjectInfo->PathName);
+						UE_LOGFMT(LogTemp, Warning, "[{ComponentIndex}] - Skel Mesh Info Changed - \nPrev:{PreviousId}\nNew:{NewId}\nName:{PathName}", SkelMeshCmpIndex, PrevMeshInfo.Id, SkeletalMeshInfo->Id, SkeletalMeshObjectInfo->PathName);
 						OutSkeletalMeshInfos[SkelMeshCmpIndex] = *SkeletalMeshInfo;
 						
 						// If mesh changes is fine but not if the skeleton changes!
@@ -522,7 +522,7 @@ void FRewindDebuggerTrajectory::BuildTrajectorySkeletalMeshInfoList(const IGamep
 					if (!bSameSkeleton)
 					{
 						const FObjectInfo* SkeletonObjectInfo = InGameplayProvider->FindObjectInfo(SkeletalMeshInfo->SkeletonId);
-						UE_LOGFMT(LogTemp, Warning, "[{0}] - Skeleton Info Changed - \nPrev:{1}\nNew:{2}\nName:{3}", SkelMeshCmpIndex, PrevMeshInfo.SkeletonId, SkeletalMeshInfo->SkeletonId, SkeletonObjectInfo != nullptr ? SkeletonObjectInfo->PathName : static_cast<const TCHAR*>(TEXT("")));
+						UE_LOGFMT(LogTemp, Warning, "[{ComponentIndex}] - Skeleton Info Changed - \nPrev:{PreviousSkeletonId}\nNew:{NewSkeletonId}\nName:{PathName}", SkelMeshCmpIndex, PrevMeshInfo.SkeletonId, SkeletalMeshInfo->SkeletonId, SkeletonObjectInfo != nullptr ? SkeletonObjectInfo->PathName : static_cast<const TCHAR*>(TEXT("")));
 					}
 				}
 

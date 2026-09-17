@@ -309,7 +309,7 @@ namespace UE::PixelStreaming2
 		{
 			if ((*bCheck.Get()) != bExpectedValue)
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} failed. Expected [{1}] but got [{2}]", CheckName, bExpectedValue, *bCheck.Get());
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "{CheckName} failed. Expected [{Expected}] but got [{Actual}]", CheckName, bExpectedValue, *bCheck.Get());
 			}
 			return true;
 		}
@@ -365,7 +365,7 @@ namespace UE::PixelStreaming2
 		const double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Timed out waiting for lambda [{0}] to return true.", CheckName);
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Timed out waiting for lambda [{CheckName}] to return true.", CheckName);
 			return true;
 		}
 

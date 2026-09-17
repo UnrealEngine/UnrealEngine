@@ -46,7 +46,7 @@ namespace UE::UAF
 		else
 		{
 			SetPostAnimOp(FUAFNullAnimOp::Get());
-			UE_LOGFMT(LogAnimation, Error, "FUAFMakeDynamicAdditiveNode - Both Base and Source inputs are required. Host Object: [{0}]", GetNameSafe(Context.GetHostObject()));
+			UE_LOGFMT(LogAnimation, Error, "FUAFMakeDynamicAdditiveNode - Both Base and Source inputs are required. Host Object: [{HostObject}]", GetNameSafe(Context.GetHostObject()));
 		}
 	}
 

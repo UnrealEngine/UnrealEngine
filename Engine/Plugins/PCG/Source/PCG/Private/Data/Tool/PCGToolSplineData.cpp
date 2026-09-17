@@ -157,7 +157,7 @@ USplineComponent* FPCGInteractiveToolWorkingData_Spline::FindMatchingSplineCompo
 
 	if (AllSplineComponents.Num() > 1 && MatchingSplineComponent != nullptr)
 	{
-		UE_LOGFMT(LogPCG, Warning, "More than one spline component found. Choosing the first available: {0}", MatchingSplineComponent->GetName());
+		UE_LOGFMT(LogPCG, Warning, "More than one spline component found. Choosing the first available: {Component}", MatchingSplineComponent->GetName());
 	}
 
 	return MatchingSplineComponent;
@@ -263,7 +263,7 @@ USplineComponent* FPCGInteractiveToolWorkingData_SplineSurface::FindMatchingSpli
 
 	if (AllClosedSplineComponents.Num() > 1 && MatchingSplineComponent != nullptr)
 	{
-		UE_LOGFMT(LogPCG, Warning, "More than one spline component found. Choosing the first available: {0}", MatchingSplineComponent->GetName());
+		UE_LOGFMT(LogPCG, Warning, "More than one spline component found. Choosing the first available: {Component}", MatchingSplineComponent->GetName());
 	}
 
 	return MatchingSplineComponent;

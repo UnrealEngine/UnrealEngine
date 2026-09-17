@@ -28,7 +28,7 @@ void UPixelCaptureMediaCapture::OnRHIResourceCaptured_AnyThread(
 	TSharedPtr<IPixelCaptureOutputFrame> OutputFrame;
 	if (!OutputFrames.RemoveAndCopyValue(BaseData.SourceFrameNumberRenderThread, OutputFrame) || !OutputFrame)
 	{
-		UE_LOGFMT(LogPixelCapture, Warning, "UPixelCaptureMediaCapture::OnRHIResourceCaptured_AnyThread: No output frame set for frame number {0}!", BaseData.SourceFrameNumberRenderThread);
+		UE_LOGFMT(LogPixelCapture, Warning, "UPixelCaptureMediaCapture::OnRHIResourceCaptured_AnyThread: No output frame set for frame number {FrameNumber}!", BaseData.SourceFrameNumberRenderThread);
 		return;
 	}
 
@@ -56,7 +56,7 @@ void UPixelCaptureMediaCapture::OnFrameCaptured_AnyThread(
 	TSharedPtr<IPixelCaptureOutputFrame> OutputFrame;
 	if (!OutputFrames.RemoveAndCopyValue(BaseData.SourceFrameNumberRenderThread, OutputFrame) || !OutputFrame)
 	{
-		UE_LOGFMT(LogPixelCapture, Warning, "UPixelCaptureMediaCapture::OnFrameCaptured_AnyThread: No output frame set for frame number {0}!", BaseData.SourceFrameNumberRenderThread);
+		UE_LOGFMT(LogPixelCapture, Warning, "UPixelCaptureMediaCapture::OnFrameCaptured_AnyThread: No output frame set for frame number {FrameNumber}!", BaseData.SourceFrameNumberRenderThread);
 		return;
 	}
 

@@ -1265,7 +1265,7 @@ bool TVideoEncoderLibVpxVP9<TResource>::PopulateCodecSpecific(FCodecSpecificInfo
 			});
 		if (FoundLayer == nullptr)
 		{
-			// UE_LOGFMT(LogPixelStreamingEpicRtc, Error, "Encoder produced a frame for layer S{0}T{1} that wasn't requested", LayerId.spatial_layer_id, LayerId.temporal_layer_id);
+			// UE_LOGFMT(LogPixelStreamingEpicRtc, Error, "Encoder produced a frame for layer S{SpatialLayerId}T{TemporalLayerId} that wasn't requested", LayerId.spatial_layer_id, LayerId.temporal_layer_id);
 			return false;
 		}
 
@@ -1793,7 +1793,7 @@ void TVideoEncoderLibVpxVP9<TResource>::MaybeRewrapRawWithFormat(const vpx_img_f
 	}
 	else if (RawImage->fmt != Format)
 	{
-		// UE_LOGFMT(LogPixelStreamingEpicRtc, Log, "Switching VP9 encoder pixel format to {0}", Format == VPX_IMG_FMT_NV12 ? "NV12" : "I420");
+		// UE_LOGFMT(LogPixelStreamingEpicRtc, Log, "Switching VP9 encoder pixel format to {Format}", Format == VPX_IMG_FMT_NV12 ? "NV12" : "I420");
 		::vpx_img_free(RawImage.Get());
 		RawImage = TUniquePtr<vpx_image_t, LibVpxUtil::FImageDeleter>(::vpx_img_wrap(nullptr, Format, this->AppliedConfig.Width, this->AppliedConfig.Height, 1, nullptr), LibVpxUtil::FImageDeleter());
 	}

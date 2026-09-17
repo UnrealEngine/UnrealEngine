@@ -50,7 +50,7 @@ namespace UE::UAF
 		{
 			// Without base we provide a null op instead
 			SetPostAnimOp(FUAFNullAnimOp::Get());
-			UE_LOGFMT(LogAnimation, Error, "FUAFApplyAdditiveNode - No valid base input provided. Host Object: [{0}]", GetNameSafe(Context.GetHostObject()));
+			UE_LOGFMT(LogAnimation, Error, "FUAFApplyAdditiveNode - No valid base input provided. Host Object: [{HostObject}]", GetNameSafe(Context.GetHostObject()));
 		}
 	
 	}

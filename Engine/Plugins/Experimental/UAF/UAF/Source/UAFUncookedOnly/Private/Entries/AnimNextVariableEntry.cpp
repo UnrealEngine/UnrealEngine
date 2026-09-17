@@ -44,14 +44,14 @@ bool UAnimNextVariableEntry::SetVariableScope(EUAFVariableScope InScope, bool bS
 
 	if(Binding.BindingData.IsValid() && InScope != EUAFVariableScope::Input)
 	{
-		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetVariableScope: variable '{0}' has a binding and can only be Input scope; clear the binding before changing scope.", ParameterName);
+		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetVariableScope: variable '{Variable}' has a binding and can only be Input scope; clear the binding before changing scope.", ParameterName);
 		return false;
 	}
 
 	const UUAFRigVMAssetEditorData* EditorData = GetTypedOuter<UUAFRigVMAssetEditorData>();
 	if(EditorData == nullptr || !EditorData->CanDeclareVariableScope(InScope))
 	{
-		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetVariableScope: Scope '{0}' is not allowed on asset type '{1}' (variable '{2}')",
+		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetVariableScope: Scope '{Scope}' is not allowed on asset type '{AssetType}' (variable '{Variable}')",
 			UEnum::GetValueAsString(InScope), EditorData ? EditorData->GetOuter()->GetClass()->GetName() : FString(TEXT("unknown")), ParameterName);
 		return false;
 	}
@@ -197,7 +197,7 @@ void UAnimNextVariableEntry::SetBindingType(UScriptStruct* InBindingTypeStruct, 
 	// A binding may only exist on an Input-scope variable (a bound variable is an external input).
 	if(InBindingTypeStruct != nullptr && Scope != EUAFVariableScope::Input)
 	{
-		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetBindingType: variable '{0}' must be Input scope before it can be bound.", ParameterName);
+		UE_LOGFMT(LogAnimation, Warning, "UAnimNextVariableEntry::SetBindingType: variable '{Variable}' must be Input scope before it can be bound.", ParameterName);
 		return;
 	}
 
@@ -223,7 +223,7 @@ void UAnimNextVariableEntry::SetBinding(TInstancedStruct<FAnimNextVariableBindin
 	// A binding may only exist on an Input-scope variable (a bound variable is an external input).
 	if(InBinding.IsValid() && Scope != EUAFVariableScope::Input)
 	{
-		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::SetBinding: variable '{0}' must be Input scope before it can be bound.", ParameterName);
+		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::SetBinding: variable '{Variable}' must be Input scope before it can be bound.", ParameterName);
 		return;
 	}
 
@@ -329,7 +329,7 @@ void UAnimNextVariableEntry::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				UE_LOGFMT(LogAnimation, Warning, "Variable '{0}' on asset type '{1}' has a binding, but this asset type cannot declare Input-scope variables. The asset will not compile until the binding is cleared or the variable is moved to an asset that supports Input variables.",
+				UE_LOGFMT(LogAnimation, Warning, "Variable '{Variable}' on asset type '{AssetType}' has a binding, but this asset type cannot declare Input-scope variables. The asset will not compile until the binding is cleared or the variable is moved to an asset that supports Input variables.",
 					GetVariableName(), EditorData->GetClass()->GetName());
 			}
 		}

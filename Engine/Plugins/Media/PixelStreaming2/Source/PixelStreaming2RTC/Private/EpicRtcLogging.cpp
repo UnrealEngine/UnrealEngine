@@ -92,7 +92,7 @@ namespace UE::PixelStreaming2
 	#define EPICRTC_LOG(LogLevel, LogString)                                                                                                                \
 		if (!LogManipulator || (LogManipulator && !LogManipulator->IsFiltered(ELogVerbosity::LogLevel, LogString)))                                         \
 		{                                                                                                                                                   \
-			UE_LOGFMT(LogPixelStreaming2EpicRtc, LogLevel, "{0}", LogManipulator ? LogManipulator->Censor(ELogVerbosity::LogLevel, LogString) : LogString); \
+			UE_LOGFMT(LogPixelStreaming2EpicRtc, LogLevel, "{Message}", LogManipulator ? LogManipulator->Censor(ELogVerbosity::LogLevel, LogString) : LogString); \
 		}
 
 		switch (Message._level)

@@ -903,7 +903,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& I
 								InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
 							}))
 							{
-								UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input pose variable: '{0}'", SystemInputBinding.Variable.GetName());
+								UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input pose variable: '{Variable}'", SystemInputBinding.Variable.GetName());
 							}
 						}
 					}
@@ -927,7 +927,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& I
 								InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(TWeakObjectPtr<USkeletalMeshComponent>(Component));
 							}))
 							{
-								UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input component pose variable: '{0}'", ComponentInputBinding.Variable.GetName());
+								UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input component pose variable: '{Variable}'", ComponentInputBinding.Variable.GetName());
 							}
 						}
 					}
@@ -949,7 +949,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& I
 							InValueBundle.SetAsRefPose();
 						}))
 						{
-							UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Failed to reset value bundle to ref-pose variable: '{0}'", Variable.GetName());
+							UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Failed to reset value bundle to ref-pose variable: '{Variable}'", Variable.GetName());
 						}
 					}
 				});
@@ -1111,7 +1111,7 @@ void UUAFComponent::SetupInputOutput()
 						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
 					}))
 					{
-						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind system input pose variable: '{0}'", InputBinding.Variable.GetName());
+						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind system input pose variable: '{Variable}'", InputBinding.Variable.GetName());
 					}
 				}
 			}
@@ -1125,7 +1125,7 @@ void UUAFComponent::SetupInputOutput()
 						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(TWeakObjectPtr<USkeletalMeshComponent>(Component));
 					}))
 					{
-						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind component input pose variable: '{0}'", InputBinding.Variable.GetName());
+						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind component input pose variable: '{Variable}'", InputBinding.Variable.GetName());
 					}
 				}
 			}

@@ -1235,7 +1235,7 @@ static bool GetSkeletalMeshLOD(
 	}
 	else
 	{
-		UE_LOGFMT(LogHairStrands, Error, "Skeletal mesh {0} has no render data. Can't build groom binding {1}.", SkeletalMesh->GetPathName(), Binding->GetPathName());
+		UE_LOGFMT(LogHairStrands, Error, "Skeletal mesh {SkeletalMesh} has no render data. Can't build groom binding {Binding}.", SkeletalMesh->GetPathName(), Binding->GetPathName());
 		return false;
 	}
 
@@ -1348,7 +1348,7 @@ void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Con
 			}
 			else
 			{
-				UE_LOGFMT(LogHairStrands, Error, "[Groom] The binding asset ({0}) couldn't be built. This binding asset won't be used.", GetName());
+				UE_LOGFMT(LogHairStrands, Error, "[Groom] The binding asset ({Binding}) couldn't be built. This binding asset won't be used.", GetName());
 			}
 	
 			// 2. Release existing resources data

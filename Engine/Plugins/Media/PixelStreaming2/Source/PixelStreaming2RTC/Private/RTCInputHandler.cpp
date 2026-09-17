@@ -581,7 +581,7 @@ namespace UE::PixelStreaming2
 
 		if (Ar.TotalSize() < static_cast<int64>(2 + StringLength * sizeof(TCHAR)))
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::HandleOnTextboxEntry: Malformed message. Descriptor length of {0} characters exceeds remaining message size", StringLength);
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::HandleOnTextboxEntry: Malformed message. Descriptor length of {DescriptorLength} characters exceeds remaining message size", StringLength);
 			return;
 		}
 
@@ -592,7 +592,7 @@ namespace UE::PixelStreaming2
 		// Null terminate
 		Descriptor.GetCharArray()[StringLength] = TEXT('\0');
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "Command: {0}", Descriptor);
+		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "Command: {Descriptor}", Descriptor);
 
 		// Iterate each command handler and see if the command we got matches any of the bound command names.
 		for (auto& CommandHandlersPair : CommandHandlers)
@@ -625,7 +625,7 @@ namespace UE::PixelStreaming2
 
 		if (Ar.TotalSize() < static_cast<int64>(2 + StringLength * sizeof(TCHAR)))
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::OnUIInteraction: Malformed message. Descriptor length of {0} characters exceeds remaining message size", StringLength);
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::OnUIInteraction: Malformed message. Descriptor length of {DescriptorLength} characters exceeds remaining message size", StringLength);
 			return;
 		}
 
@@ -636,7 +636,7 @@ namespace UE::PixelStreaming2
 		// Null terminate
 		Descriptor.GetCharArray()[StringLength] = TEXT('\0');
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FRTCInputHandler::OnUIInteraction({0})", Descriptor);
+		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FRTCInputHandler::OnUIInteraction({Descriptor})", Descriptor);
 		InputComponents.Apply([Descriptor](uintptr_t Key, UPixelStreaming2Input* Value) { 
 			Value->OnInputEvent.Broadcast(Descriptor); 
 		});
@@ -658,7 +658,7 @@ namespace UE::PixelStreaming2
 
 		if (Ar.TotalSize() < static_cast<int64>(2 + StringLength * sizeof(TCHAR)))
 		{
-		UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::HandleOnTextboxEntry: Malformed message. Descriptor length of {0} characters exceeds remaining message size", StringLength);
+		UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FRTCInputHandler::HandleOnTextboxEntry: Malformed message. Descriptor length of {DescriptorLength} characters exceeds remaining message size", StringLength);
 			return;
 		}
 

@@ -76,7 +76,7 @@ namespace UE::PixelStreaming2
 
 		const FString StatString = ::Visit(StatStringVisitor, StatVariant);
 
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "[{0}]({1}) = {2}", PlayerId, StatName.ToString(), StatString);
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "[{PlayerId}]({StatName}) = {StatValue}", PlayerId, StatName.ToString(), StatString);
 	}
 
 #if PLATFORM_ANDROID

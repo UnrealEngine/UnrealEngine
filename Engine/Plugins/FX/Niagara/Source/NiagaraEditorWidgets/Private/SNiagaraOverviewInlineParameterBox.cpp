@@ -352,19 +352,19 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 {
 	if(!ensure(FunctionInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic))
 	{
-		UE_LOGFMT(LogNiagaraEditor, Verbose, "Wrong input configuration for {0}", __FUNCTION__);
+		UE_LOGFMT(LogNiagaraEditor, Verbose, "Wrong input configuration for {Function}", __FUNCTION__);
 		return SNullWidget::NullWidget;
 	}
 	
 	if(!ensure(FunctionInput->GetInputFunctionCallNode().GetScriptData() != nullptr))
 	{
-		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid dynamic input script {0}", __FUNCTION__);
+		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid dynamic input script {Function}", __FUNCTION__);
 		return SNullWidget::NullWidget;
 	}
 
 	if(!ensure(FunctionInput->GetDynamicInputNode() != nullptr && FunctionInput->GetDynamicInputNode()->GetScriptData() != nullptr))
 	{
-		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid dynamic input script {0}", __FUNCTION__);
+		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid dynamic input script {Function}", __FUNCTION__);
 		return SNullWidget::NullWidget;
 	}
 

@@ -109,7 +109,7 @@ IPixelStreaming2StreamerFactory* IPixelStreaming2StreamerFactory::Get(const FStr
 		}
 	}
 
-	UE_LOGFMT(LogPixelStreaming2Core, Warning, "No streamer factory implementation for {0} found. Streamers set to this type will not do anything.", *InType);
+	UE_LOGFMT(LogPixelStreaming2Core, Warning, "No streamer factory implementation for {Type} found. Streamers set to this type will not do anything.", *InType);
 	static UE::PixelStreaming2::FDummyStreamerFactory DummyFactory = UE::PixelStreaming2::FDummyStreamerFactory();
 	return &DummyFactory;
 }

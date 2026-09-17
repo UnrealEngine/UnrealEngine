@@ -286,11 +286,11 @@ bool UChaosDebugDrawSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 		if (bCreateDebugDraw)
 		{
-			UE_LOGFMT(LogChaosDD, Log, "Creating Chaos Debug Draw Scene for world {0}",World->GetName());
+			UE_LOGFMT(LogChaosDD, Log, "Creating Chaos Debug Draw Scene for world {World}",World->GetName());
 		}
 		else
 		{
-			UE_LOGFMT(LogChaosDD, Verbose, "Not creating Chaos Debug Draw Scene for world {0}", World->GetName());
+			UE_LOGFMT(LogChaosDD, Verbose, "Not creating Chaos Debug Draw Scene for world {World}", World->GetName());
 		}
 		
 		return bCreateDebugDraw;
@@ -542,7 +542,7 @@ void UChaosDebugDrawSubsystem::RenderFrame(FChaosDDRenderer& Renderer, const Cha
 
 	if (bDebugDrawEnabled && Frame.IsValid() && (Frame->GetNumCommands() + Frame->GetNumLatentCommands() > 0))
 	{
-		UE_LOGFMT(LogChaosDD, VeryVerbose, "Render {0} {1}+{2} Commands", Frame->GetName(), Frame->GetNumCommands(), Frame->GetNumLatentCommands());
+		UE_LOGFMT(LogChaosDD, VeryVerbose, "Render {Frame} {CommandCount}+{LatentCommandCount} Commands", Frame->GetName(), Frame->GetNumCommands(), Frame->GetNumLatentCommands());
 
 		// Render the legacy commands
 		Frame->VisitLatentCommands(

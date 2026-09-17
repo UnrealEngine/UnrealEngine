@@ -2971,7 +2971,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 
 		if (SourceMeshData->IsValid() && !SourceMeshData->IsLODValid(In.SourceMeshLOD))
 		{
-			UE_LOGFMT(LogHairStrands, Error, "[Groom] Binding asset could not be built. Source mesh LOD {0} is not valid.", In.SourceMeshLOD);
+			UE_LOGFMT(LogHairStrands, Error, "[Groom] Binding asset could not be built. Source mesh LOD {SourceMeshLOD} is not valid.", In.SourceMeshLOD);
 			return false;
 		}
 
@@ -2979,7 +2979,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 		{
 			if (!TargetMeshData->IsLODValid(MeshLODIndex))
 			{
-				UE_LOGFMT(LogHairStrands, Error, "[Groom] Binding asset could not be built. Target mesh LOD {0} is not valid.", MeshLODIndex);
+				UE_LOGFMT(LogHairStrands, Error, "[Groom] Binding asset could not be built. Target mesh LOD {TargetMeshLOD} is not valid.", MeshLODIndex);
 				return false;
 			}
 		}
@@ -3006,7 +3006,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 		FHairStrandsDatas GuidesDataSource;
 		if (!In.GroomAsset->GetHairStrandsDatas(InGroupIndex, StrandsDataSource, GuidesDataSource))
 		{
-			UE_LOGFMT(LogHairStrands, Error, "[Groom] Binding asset could not be built. Failed to read from {0}", In.GroomAsset->GetFullName());
+			UE_LOGFMT(LogHairStrands, Error, "[Groom] Binding asset could not be built. Failed to read from {GroomAsset}", In.GroomAsset->GetFullName());
 			return false;
 		}
 #else

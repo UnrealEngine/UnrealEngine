@@ -22,7 +22,7 @@ namespace UE::UAF::Layering
 		if (!LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid())
 		{
 			UE_LOGFMT(LogAnimation, Error,
-				"Layer stack [{0}] doesn't have valid AnimNode data. Check the asset to see if the used layer content is supported and Generation Mode is set to create AnimNode data.",
+				"Layer stack [{LayerStack}] doesn't have valid AnimNode data. Check the asset to see if the used layer content is supported and Generation Mode is set to create AnimNode data.",
 				GetNameSafe(LayerStack));
 			return MakeAnimNode<FUAFNullPoseNode>(Context);
 		}

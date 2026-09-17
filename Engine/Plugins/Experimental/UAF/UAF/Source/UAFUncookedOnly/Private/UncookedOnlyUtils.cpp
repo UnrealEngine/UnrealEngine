@@ -2577,7 +2577,7 @@ void FUtils::EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorDa
 			FNotificationInfo Notification(FText::FromString(ErrorMessage));
 			Notification.ExpireDuration = 3.0f;
 			FSlateNotificationManager::Get().AddNotification(Notification);
-			UE_LOGFMT(LogAnimation, Error, "{0}", ErrorMessage);
+			UE_LOGFMT(LogAnimation, Error, "{Error}", ErrorMessage);
 		}
 	}
 }

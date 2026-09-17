@@ -2309,7 +2309,7 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 	int32 ProfileIndex = 0;
 	if (!ImportDataDest.AlternateInfluenceProfileNames.Find(ProfileNameDest.ToString(), ProfileIndex))
 	{
-		UE_LOGFMT(LogLODUtilities, Display, "Can't update alternative profile {ProfileName} on {SkeletalMesh} at LOD {0}. Profile doesn't exist.",
+		UE_LOGFMT(LogLODUtilities, Display, "Can't update alternative profile {ProfileName} on {SkeletalMesh} at LOD {LOD}. Profile doesn't exist.",
 			ProfileNameDest, SkeletalMeshDest->GetName(), LODIndexDest);
 		return false;
 	}
@@ -2322,7 +2322,7 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 	// Double-check the mesh has the same structure.
 	if (!IsSameImportMeshStructure(ImportDataSrc, ImportDataDest))
 	{
-		UE_LOGFMT(LogLODUtilities, Warning, "Can't update alternative profile {ProfileName} on {SkeletalMesh} at LOD {0}. Profile source mesh and the base mesh are different.",
+		UE_LOGFMT(LogLODUtilities, Warning, "Can't update alternative profile {ProfileName} on {SkeletalMesh} at LOD {LOD}. Profile source mesh and the base mesh are different.",
 			ProfileNameDest, SkeletalMeshDest->GetName(), LODIndexDest);
 		return false;
 	}

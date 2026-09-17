@@ -91,7 +91,7 @@ namespace UE::PixelStreaming2Input
 		TSharedPtr<IPixelStreaming2InputMessage> Message = ToStreamerProtocol->Find(MessageType);
 		if (!Message)
 		{
-			UE_LOGFMT(LogPixelStreaming2Input, Error, "No message type called [{0}] was found in ToStreamer protocol!", MessageType);
+			UE_LOGFMT(LogPixelStreaming2Input, Error, "No message type called [{MessageType}] was found in ToStreamer protocol!", MessageType);
 			return [](FString, FMemoryReader) {};
 		}
 
@@ -184,7 +184,7 @@ namespace UE::PixelStreaming2Input
 				return FNullOpt(0);
 			 }(Message.Type);
 			 
-			UE_LOGFMT(LogPixelStreaming2Input, Verbose, "Processing message [{0}] after [{1}] milliseconds", MessageName.IsSet() ? MessageName.GetValue() : FString::FromInt(Message.Type), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Message.EnqueueCycles));
+			UE_LOGFMT(LogPixelStreaming2Input, Verbose, "Processing message [{MessageName}] after [{Milliseconds}] milliseconds", MessageName.IsSet() ? MessageName.GetValue() : FString::FromInt(Message.Type), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Message.EnqueueCycles));
 			FMemoryReader Ar(Message.Data);
 			(*Message.Handler)(Message.SourceId, Ar);
 		}

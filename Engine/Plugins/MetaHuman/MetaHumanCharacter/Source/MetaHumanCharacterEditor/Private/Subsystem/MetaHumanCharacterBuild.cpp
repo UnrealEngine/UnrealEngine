@@ -114,11 +114,11 @@ namespace UE::MetaHuman::Build
 
 		if (InState == SNotificationItem::ECompletionState::CS_Fail)
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "{0}", InMessage.ToString());
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "{Message}", InMessage.ToString());
 		}
 		else
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "{0}", InMessage.ToString());
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "{Message}", InMessage.ToString());
 		}
 
 		return NotificationItem;
@@ -1085,7 +1085,7 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 							|| FoundObject->HasAnyInternalFlags(EInternalObjectFlags::Garbage))
 						{
 							UE_LOGFMT(LogMetaHumanCharacterEditor, Verbose,
-								"DuplicateDepedenciesToNewRoot: cannot reuse Common asset {0} — existing up-to-date target is pending destruction; aborting Assemble.",
+								"DuplicateDepedenciesToNewRoot: cannot reuse Common asset {Asset} — existing up-to-date target is pending destruction; aborting Assemble.",
 								*DependencyAsset->GetName());
 							return false;
 						}

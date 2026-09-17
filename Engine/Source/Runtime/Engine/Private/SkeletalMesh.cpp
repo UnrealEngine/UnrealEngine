@@ -5136,20 +5136,20 @@ bool USkeletalMesh::RenameMorphTarget(FName InOldName, FName InNewName)
 	FText Reason;
 	if(!InOldName.IsValidObjectName(Reason) || !InNewName.IsValidObjectName(Reason))
 	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {0} to {1}. {2}", InOldName, InNewName, Reason.ToString());
+		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. {Reason}", InOldName, InNewName, Reason.ToString());
 		return false;
 	}
 
 	if(FindObject<UObject>(this, *InNewName.ToString()))
 	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {0} to {1}. Destination object already exists.", InOldName, InNewName);
+		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Destination object already exists.", InOldName, InNewName);
 		return false;
 	}
 	
 	UMorphTarget* MorphTarget = FindMorphTarget(InOldName);
 	if(MorphTarget == nullptr)
 	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {0} to {1}. Could not find morph target.", InOldName, InNewName);
+		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Could not find morph target.", InOldName, InNewName);
 		return false;
 	}
 

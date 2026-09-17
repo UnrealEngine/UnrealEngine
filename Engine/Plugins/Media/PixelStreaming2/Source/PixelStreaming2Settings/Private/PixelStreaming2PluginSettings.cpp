@@ -25,7 +25,7 @@ namespace
 			else
 			{
 				FString ConsoleObjectName = IConsoleManager::Get().FindConsoleObjectName(InConsoleVariable);
-				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Invalid value {0} received for enum {1} of type {2}", ConsoleString, ConsoleObjectName, StaticEnum<TEnumType>()->GetName());
+				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Invalid value {Value} received for enum {CVarName} of type {EnumType}", ConsoleString, ConsoleObjectName, StaticEnum<TEnumType>()->GetName());
 				InConsoleVariable->Set(*InConsoleVariable->GetDefaultValue(), ECVF_SetByConsole);
 			}
 		}
@@ -47,7 +47,7 @@ namespace
 			FString Codec = CodecCVar->GetString();
 			if (Codec != TEXT("H264") && Codec != TEXT("VP8"))
 			{
-				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Selected codec doesn't support simulcast! Resetting default codec to {0}", CodecCVar->GetDefaultValue());
+				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Selected codec doesn't support simulcast! Resetting default codec to {DefaultCodec}", CodecCVar->GetDefaultValue());
 				CodecCVar->Set(*CodecCVar->GetDefaultValue(), ECVF_SetByConsole);
 			}
 		}
@@ -57,7 +57,7 @@ namespace
 		if ((Codec == TEXT("H264") || Codec == TEXT("VP8"))
 			&& (ScalabilityMode != TEXT("L1T1") && ScalabilityMode != TEXT("L1T2") && ScalabilityMode != TEXT("L1T3")))
 		{
-			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Selected codec doesn't support the {0} scalability mode! Resetting scalability mode to {1}", ScalabilityMode, ScalabilityModeCVar->GetDefaultValue());
+			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Selected codec doesn't support the {ScalabilityMode} scalability mode! Resetting scalability mode to {DefaultScalabilityMode}", ScalabilityMode, ScalabilityModeCVar->GetDefaultValue());
 			ScalabilityModeCVar->Set(*ScalabilityModeCVar->GetDefaultValue(), ECVF_SetByConsole);
 		}
 	}
@@ -85,7 +85,7 @@ namespace
 
 		if (!bValid)
 		{
-			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "\"{0}\" isn't a registered streamer type. Valid types: [{1}]. Restoring to \"{2}\"", SpecifiedFactory, FString::Join(AvailableFactoryTypes, TEXT(",")), CVar->GetDefaultValue());
+			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "\"{StreamerType}\" isn't a registered streamer type. Valid types: [{ValidTypes}]. Restoring to \"{DefaultType}\"", SpecifiedFactory, FString::Join(AvailableFactoryTypes, TEXT(",")), CVar->GetDefaultValue());
 			CVar->SetWithCurrentPriority(*CVar->GetDefaultValue());
 		}
 	}
@@ -840,7 +840,7 @@ EPortAllocatorFlags UPixelStreaming2PluginSettings::GetPortAllocationFlags()
 		}
 		else
 		{
-			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Unknown port allocator flag: {0}", Flag);
+			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Unknown port allocator flag: {Flag}", Flag);
 		}
 		OptionCount--;
 	}
@@ -1055,7 +1055,7 @@ void UPixelStreaming2PluginSettings::VerifyVideoSettings()
 	{
 		if (CodecString != TEXT("H264") && CodecString != TEXT("VP8"))
 		{
-			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Default codec ({0}) doesn't support simulcast! Resetting default codec to H.264", CodecString);
+			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Default codec ({Codec}) doesn't support simulcast! Resetting default codec to H.264", CodecString);
 			CodecStrProperty->SetPropertyValue_InContainer(this, TEXT("H264"));
 		}
 	}
@@ -1064,7 +1064,7 @@ void UPixelStreaming2PluginSettings::VerifyVideoSettings()
 	if ((CodecString == TEXT("H264") || CodecString == TEXT("VP8"))
 		&& (ScalabilityModeString != TEXT("L1T1") && ScalabilityModeString != TEXT("L1T2") && ScalabilityModeString != TEXT("L1T3")))
 	{
-		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Default codec ({0}) doesn't support the {1} scalability mode! Resetting scalability mode to L1T1", CodecString, ScalabilityModeString);
+		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Default codec ({Codec}) doesn't support the {ScalabilityMode} scalability mode! Resetting scalability mode to L1T1", CodecString, ScalabilityModeString);
 		ScalabilityModeStrProperty->SetPropertyValue_InContainer(this, TEXT("L1T1"));
 	}
 
@@ -1079,7 +1079,7 @@ void UPixelStreaming2PluginSettings::SetCVarAndPropertyFromValue(const FString& 
 	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
 	if (!CVar)
 	{
-		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Failed to find CVar: {0}", CVarName);
+		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Failed to find CVar: {CVarName}", CVarName);
 		return;
 	}
 
@@ -1087,7 +1087,7 @@ void UPixelStreaming2PluginSettings::SetCVarAndPropertyFromValue(const FString& 
 	{
 		CVar->Set(FCString::Atoi(*Value), ECVF_SetByCommandline);
 		ByteProperty->SetPropertyValue_InContainer(this, FCString::Atoi(*Value));
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), FCString::Atoi(*Value));
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] and Property [{PropertyName}] to [{Value}] from command line", CVarName, Property->GetNameCPP(), FCString::Atoi(*Value));
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
@@ -1100,11 +1100,11 @@ void UPixelStreaming2PluginSettings::SetCVarAndPropertyFromValue(const FString& 
 			int64*			  PropertyAddress = EnumProperty->ContainerPtrToValuePtr<int64>(this);
 			*PropertyAddress = EnumProperty->GetEnum()->GetValueByIndex(EnumIndex);
 
-			UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), EnumProperty->GetEnum()->GetNameStringByIndex(EnumIndex));
+			UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] and Property [{PropertyName}] to [{Value}] from command line", CVarName, Property->GetNameCPP(), EnumProperty->GetEnum()->GetNameStringByIndex(EnumIndex));
 		}
 		else
 		{
-			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "{0} is not a valid enum value for {1}", Value, EnumProperty->GetEnum()->CppType);
+			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "{Value} is not a valid enum value for {EnumType}", Value, EnumProperty->GetEnum()->CppType);
 		}
 	}
 	else if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
@@ -1120,31 +1120,31 @@ void UPixelStreaming2PluginSettings::SetCVarAndPropertyFromValue(const FString& 
 		}
 		CVar->Set(bValue, ECVF_SetByCommandline);
 		BoolProperty->SetPropertyValue_InContainer(this, bValue);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), bValue);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] and Property [{PropertyName}] to [{Value}] from command line", CVarName, Property->GetNameCPP(), bValue);
 	}
 	else if (FIntProperty* IntProperty = CastField<FIntProperty>(Property))
 	{
 		CVar->Set(FCString::Atoi(*Value), ECVF_SetByCommandline);
 		IntProperty->SetPropertyValue_InContainer(this, FCString::Atoi(*Value));
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), FCString::Atoi(*Value));
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] and Property [{PropertyName}] to [{Value}] from command line", CVarName, Property->GetNameCPP(), FCString::Atoi(*Value));
 	}
 	else if (FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
 	{
 		CVar->Set(FCString::Atof(*Value), ECVF_SetByCommandline);
 		FloatProperty->SetPropertyValue_InContainer(this, FCString::Atof(*Value));
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [{2}] from command line", CVarName, Property->GetNameCPP(), FCString::Atof(*Value));
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] and Property [{PropertyName}] to [{Value}] from command line", CVarName, Property->GetNameCPP(), FCString::Atof(*Value));
 	}
 	else if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
 	{
 		CVar->Set(*Value, ECVF_SetByCommandline);
 		StringProperty->SetPropertyValue_InContainer(this, *Value);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [\"{2}\"] from command line", CVarName, Property->GetNameCPP(), Value);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] and Property [{PropertyName}] to [\"{Value}\"] from command line", CVarName, Property->GetNameCPP(), Value);
 	}
 	else if (FNameProperty* NameProperty = CastField<FNameProperty>(Property))
 	{
 		CVar->Set(*Value, ECVF_SetByCommandline);
 		NameProperty->SetPropertyValue_InContainer(this, FName(*Value));
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [\"{2}\"] from command line", CVarName, Property->GetNameCPP(), Value);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] and Property [{PropertyName}] to [\"{Value}\"] from command line", CVarName, Property->GetNameCPP(), Value);
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -1157,7 +1157,7 @@ void UPixelStreaming2PluginSettings::SetCVarAndPropertyFromValue(const FString& 
 		TArray<FString>& Array = *ArrayProperty->ContainerPtrToValuePtr<TArray<FString>>(this);
 		Array = StringArray;
 
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] and Property [{1}] to [\"{2}\"] from command line", CVarName, Property->GetNameCPP(), Value);
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] and Property [{PropertyName}] to [\"{Value}\"] from command line", CVarName, Property->GetNameCPP(), Value);
 	}
 }
 
@@ -1166,53 +1166,53 @@ void UPixelStreaming2PluginSettings::SetCVarFromProperty(const FString& CVarName
 	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
 	if (!CVar)
 	{
-		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Failed to find CVar: {0}", CVarName);
+		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Failed to find CVar: {CVarName}", CVarName);
 		return;
 	}
 
 	if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property); ByteProperty != NULL && ByteProperty->Enum != NULL)
 	{
 		CVar->Set(ByteProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, ByteProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] to [{Value}] from Property [{PropertyName}]", CVarName, ByteProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
 		void* PropertyAddress = EnumProperty->ContainerPtrToValuePtr<void>(this);
 		int64 CurrentValue = EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(PropertyAddress);
 		CVar->Set(*EnumProperty->GetEnum()->GetNameStringByValue(CurrentValue), ECVF_SetByProjectSetting);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, EnumProperty->GetEnum()->GetNameStringByValue(CurrentValue), Property->GetNameCPP());
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] to [{Value}] from Property [{PropertyName}]", CVarName, EnumProperty->GetEnum()->GetNameStringByValue(CurrentValue), Property->GetNameCPP());
 	}
 	else if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
 	{
 		CVar->Set(BoolProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, BoolProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] to [{Value}] from Property [{PropertyName}]", CVarName, BoolProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FIntProperty* IntProperty = CastField<FIntProperty>(Property))
 	{
 		CVar->Set(IntProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, IntProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] to [{Value}] from Property [{PropertyName}]", CVarName, IntProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
 	{
 		CVar->Set(FloatProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [{1}] from Property [{2}]", CVarName, FloatProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] to [{Value}] from Property [{PropertyName}]", CVarName, FloatProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
 	{
 		CVar->Set(*StringProperty->GetPropertyValue_InContainer(this), ECVF_SetByProjectSetting);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [\"{1}\"] from Property [{2}]", CVarName, StringProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] to [\"{Value}\"] from Property [{PropertyName}]", CVarName, StringProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FNameProperty* NameProperty = CastField<FNameProperty>(Property))
 	{
 		CVar->Set(*NameProperty->GetPropertyValue_InContainer(this).ToString(), ECVF_SetByProjectSetting);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [\"{1}\"] from Property [{2}]", CVarName, NameProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] to [\"{Value}\"] from Property [{PropertyName}]", CVarName, NameProperty->GetPropertyValue_InContainer(this), Property->GetNameCPP());
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
 		// TODO (william.belcher): Only FString array properties are currently supported
 		TArray<FString> Array = *ArrayProperty->ContainerPtrToValuePtr<TArray<FString>>(this);
 		CVar->Set(*FString::Join(Array, TEXT(",")), ECVF_SetByProjectSetting);
-		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{0}] to [\"{1}\"] from Property [{2}]", CVarName, FString::Join(Array, TEXT(",")), Property->GetNameCPP());
+		UE_LOGFMT(LogPixelStreaming2Settings, Log, "Setting CVar [{CVarName}] to [\"{Value}\"] from Property [{PropertyName}]", CVarName, FString::Join(Array, TEXT(",")), Property->GetNameCPP());
 	}
 }
 
@@ -1308,7 +1308,7 @@ void UPixelStreaming2PluginSettings::ValidateCommandLineArgs()
 
 		if (!bValidArg)
 		{
-			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Unknown PixelStreaming command line arg: {0}", CurrentCommandLineArg);
+			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Unknown PixelStreaming command line arg: {Arg}", CurrentCommandLineArg);
 		}
 	}
 }
@@ -1406,7 +1406,7 @@ void UPixelStreaming2PluginSettings::ParseLegacyCommandlineArgs()
 			{
 				int32 ScaledQuality = 100.0f * (1.0f - (FMath::Clamp<int32>(MinQP, 0, 51) / 51.0f));
 				SetCVarAndPropertyFromValue(NewCVarString, Property, FString::Printf(TEXT("%d"), ScaledQuality));
-				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingEncoderMinQp is a legacy setting, converted to PixelStreamingEncoderMaxQuality={0}", CVarEncoderMaxQuality.GetValueOnAnyThread());
+				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingEncoderMinQp is a legacy setting, converted to PixelStreamingEncoderMaxQuality={MaxQuality}", CVarEncoderMaxQuality.GetValueOnAnyThread());
 				continue;
 			}
 		}
@@ -1417,7 +1417,7 @@ void UPixelStreaming2PluginSettings::ParseLegacyCommandlineArgs()
 			{
 				int32 ScaledQuality = 100.0f * (1.0f - (FMath::Clamp<int32>(MaxQP, 0, 51) / 51.0f));
 				SetCVarAndPropertyFromValue(NewCVarString, Property, FString::Printf(TEXT("%d"), ScaledQuality));
-				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingEncoderMaxQp is a legacy setting, converted to PixelStreamingEncoderMinQuality={0}", CVarEncoderMinQuality.GetValueOnAnyThread());
+				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingEncoderMaxQp is a legacy setting, converted to PixelStreamingEncoderMinQuality={MinQuality}", CVarEncoderMinQuality.GetValueOnAnyThread());
 				continue;
 			}
 		}
@@ -1436,7 +1436,7 @@ void UPixelStreaming2PluginSettings::ParseLegacyCommandlineArgs()
 			{
 				FString LegacyUrl = TEXT("ws://") + SignallingServerIP + TEXT(":") + SignallingServerPort;
 				SetCVarAndPropertyFromValue(NewCVarString, Property, LegacyUrl);
-				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingIP and PixelStreamingPort are legacy settings converted to -PixelStreamingConnectionURL={0}", CVarConnectionURL.GetValueOnAnyThread());
+				UE_LOGFMT(LogPixelStreaming2Settings, Warning, "PixelStreamingIP and PixelStreamingPort are legacy settings converted to -PixelStreamingConnectionURL={ConnectionURL}", CVarConnectionURL.GetValueOnAnyThread());
 			}
 
 			continue;
@@ -1456,7 +1456,7 @@ void UPixelStreaming2PluginSettings::ParseLegacyCommandlineArgs()
 			continue;
 		}
 
-		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "{0} is a legacy setting and has been converted to {1}", ConsoleVariableToCommandArgParam(LegacyCVarString), ConsoleVariableToCommandArgParam(NewCVarString));
+		UE_LOGFMT(LogPixelStreaming2Settings, Warning, "{LegacySetting} is a legacy setting and has been converted to {NewSetting}", ConsoleVariableToCommandArgParam(LegacyCVarString), ConsoleVariableToCommandArgParam(NewCVarString));
 	}
 
 	ParseLegacyCommandLineOption(TEXT("PixelStreamingDebugDumpFrame"), CVarEncoderDebugDumpFrame);

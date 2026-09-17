@@ -195,7 +195,7 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 			return ScriptVariable->Variable;
 		}
 
-		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid hierarchy script parameter encountered. A refresh to the hierarchy script data of script {0} should fix this. Skipping for now.", OwningFunctionCallNode->FunctionScript->GetPathName());
+		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid hierarchy script parameter encountered. A refresh to the hierarchy script data of script {Script} should fix this. Skipping for now.", OwningFunctionCallNode->FunctionScript->GetPathName());
 		return FNiagaraVariable();		
 	});
 

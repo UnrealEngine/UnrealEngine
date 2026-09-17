@@ -308,7 +308,7 @@ namespace UE::PixelStreaming2
 
 	void FPixelStreaming2Module::InitDefaultStreamer()
 	{
-		UE_LOGFMT(LogPixelStreaming2, Log, "Initializing default streamer. ID: [{0}], Type: [{1}]", GetDefaultStreamerID(), UPixelStreaming2PluginSettings::CVarDefaultStreamerType.GetValueOnAnyThread());
+		UE_LOGFMT(LogPixelStreaming2, Log, "Initializing default streamer. ID: [{StreamerId}], Type: [{StreamerType}]", GetDefaultStreamerID(), UPixelStreaming2PluginSettings::CVarDefaultStreamerType.GetValueOnAnyThread());
 		DefaultStreamer = CreateStreamer(GetDefaultStreamerID(), UPixelStreaming2PluginSettings::CVarDefaultStreamerType.GetValueOnAnyThread());
 	}
 } // namespace UE::PixelStreaming2

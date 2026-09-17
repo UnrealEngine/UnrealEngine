@@ -143,7 +143,7 @@ namespace UE::PixelStreaming2
 		Audio::FSoundWavePCMWriter Writer;
 		FString					   FilePath = TEXT("");
 		Writer.SynchronouslyWriteToWavFile(DebugDumpAudioBuffer, TEXT("PixelStreamingMixedAudio"), TEXT(""), &FilePath);
-		UE_LOGFMT(LogPixelStreaming2, Log, "Saving audio sample to: {0}", FilePath);
+		UE_LOGFMT(LogPixelStreaming2, Log, "Saving audio sample to: {FilePath}", FilePath);
 		DebugDumpAudioBuffer.Reset();
 	}
 

@@ -24,7 +24,7 @@ namespace UE::UAF::LayeringEditor
 		UUAFLayerStack* LayerStack = Cast<UUAFLayerStack>(InViewportContext.OutlinerObject);
 		if (!LayerStack)
 		{
-			UE_LOGFMT(LogAnimation, Warning, "Workspace Preview: OutlinerObject was null or not of the expected type: {0}", GetNameSafe(UUAFLayerStack::StaticClass()));
+			UE_LOGFMT(LogAnimation, Warning, "Workspace Preview: OutlinerObject was null or not of the expected type: {ExpectedType}", GetNameSafe(UUAFLayerStack::StaticClass()));
 			return;
 		}
 
@@ -48,7 +48,7 @@ namespace UE::UAF::LayeringEditor
 			const FUAFAnimNodeDescEx AnimNode = FUAFAnimNodeDescEx::Make(LayerStackDesc, {});
 			if (!AnimNode.IsValid())
 			{
-				UE_LOGFMT(LogAnimation, Warning, "Workspace Preview: Failed to build an anim node to run {0}", GetNameSafe(LayerStack));
+				UE_LOGFMT(LogAnimation, Warning, "Workspace Preview: Failed to build an anim node to run {LayerStack}", GetNameSafe(LayerStack));
 				return;
 			}
 
@@ -59,7 +59,7 @@ namespace UE::UAF::LayeringEditor
 			GraphVariableSystem = LoadObject<UUAFSystem>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
 			if (!GraphVariableSystem)
 			{
-				UE_LOGFMT(LogAnimation, Warning, "Workspace Preview: Failed to load a UAF system to run {0}", GetNameSafe(LayerStack));
+				UE_LOGFMT(LogAnimation, Warning, "Workspace Preview: Failed to load a UAF system to run {LayerStack}", GetNameSafe(LayerStack));
 				return;
 			}
 

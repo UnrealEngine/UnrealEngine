@@ -44,7 +44,7 @@ TSharedPtr<FHierarchyElementViewModel> UTaggedAssetBrowserConfigurationHierarchy
 		return UserAssetTagsEditorModule.GetConfigurationHierarchyViewModelFactories()[Element->GetClass()].Execute(Element, Parent, this);
 	}
 
-	UE_LOGFMT(LogUserAssetTags, Display, "No custom view model was specified for hierarchy element type {0}. Falling back to default view model. Alternatively, you can register a view model using FUserAssetTagsEditorModule::RegisterConfigurationHierarchyElementViewModel.", Element->GetClass()->GetDisplayNameText().ToString());
+	UE_LOGFMT(LogUserAssetTags, Display, "No custom view model was specified for hierarchy element type {ElementType}. Falling back to default view model. Alternatively, you can register a view model using FUserAssetTagsEditorModule::RegisterConfigurationHierarchyElementViewModel.", Element->GetClass()->GetDisplayNameText().ToString());
 	return nullptr;
 }
 
@@ -111,7 +111,7 @@ TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> UTaggedAssetBrowserConfigurat
 	{
 		if(StandaloneConfigurationAssets.Num() > 1)
 		{
-			UE_LOGFMT(LogUserAssetTags, Warning, "Encountered multiple standalone configurations with profile name {0}. Selecting first one, which might be wrong.", ConfigurationAsset->ProfileName);
+			UE_LOGFMT(LogUserAssetTags, Warning, "Encountered multiple standalone configurations with profile name {ProfileName}. Selecting first one, which might be wrong.", ConfigurationAsset->ProfileName);
 		}
 		
 		TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> Result = Cast<UTaggedAssetBrowserConfiguration>(StandaloneConfigurationAssets[0].GetAsset())->StandaloneData.ExtensionFilterClasses;
@@ -125,7 +125,7 @@ TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> UTaggedAssetBrowserConfigurat
 		
 			if(Candidate->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
 			{
-				UE_LOGFMT(LogUserAssetTags, Warning, "Abstract or deprecated class found in list of valid extension filter classes in {0}", Candidate->GetName());
+				UE_LOGFMT(LogUserAssetTags, Warning, "Abstract or deprecated class found in list of valid extension filter classes in {ClassName}", Candidate->GetName());
 				return true;
 			}
 
