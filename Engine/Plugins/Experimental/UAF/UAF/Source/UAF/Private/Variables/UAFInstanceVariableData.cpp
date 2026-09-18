@@ -123,6 +123,23 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 		}
 	}
 
+	// Share an ancestor's container when one exists. A host allocated with overrides
+	// (e.g. RunGraph's Override Variables) holds the override container for this source,
+	// and a locally created container would shadow it during resolution.
+	if (!NewVariables.IsValid())
+	{
+		const FUAFAssetInstance* CurrentHostInstance = InInstance.GetHost();
+		while (CurrentHostInstance)
+		{
+			if (const int32* SetIndexPtr = CurrentHostInstance->Variables.AllSharedVariableContainersMap.Find(InAsset))
+			{
+				NewVariables = CurrentHostInstance->Variables.AllSharedVariableContainers[*SetIndexPtr].Pin();
+				break;
+			}
+			CurrentHostInstance = CurrentHostInstance->GetHost();
+		}
+	}
+
 	// Reuse (or create) the module-wide shared container for this source. The instance
 	// co-owns the container.
 	if (!NewVariables.IsValid())
