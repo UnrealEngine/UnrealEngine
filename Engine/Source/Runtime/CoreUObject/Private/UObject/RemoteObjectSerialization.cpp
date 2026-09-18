@@ -1314,14 +1314,35 @@ void GatherObjectsToSerialize(TArray<UObject*>& OutObjectsToSerialize, UObject* 
 
 	checkf(OutObjectsToSerialize.Contains(InObject), TEXT("Requested object %s will NOT be serialized"), *InObject->GetPathName());
 
-#if UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
-	// We are doing an aggressive warning log here because these missing reference issues are hard to track down:
-	TArray<UObject*> AllSubobjects;
-	GetObjectsWithOuter(InObject, AllSubobjects);
-	AllSubobjects.RemoveAll([&OutObjectsToSerialize](UObject* SubObj) { return OutObjectsToSerialize.Contains(SubObj); });
+#if UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION 
+	if (bExcludeGarbage)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(VerifyRemoteSubobjects);
 
-	auto WrappedGetNameSafe = [](const UObject* O) { return FString::Printf(TEXT("%s (%s)"), *GetNameSafe(O), *(FObjectPtr{ const_cast<UObject*>(O) }.GetRemoteId().ToString())); };
-	UE_CLOGF(!AllSubobjects.IsEmpty(), LogRemoteSerialization, Warning, "SerializeObjectData for %ls will not serialize all of its SubObjects. Missed:\n  %ls", *GetNameSafe(InObject), *FString::JoinBy(AllSubobjects, TEXT(", "), WrappedGetNameSafe));
+		// When bExcludeGarbage is true GetObjectsWithOuter skips garbage subobjects (including subobjects of garbage subobjects that are not garbage themselves)
+		// Whether this is what we want or not is still tbd (it's very unlikely to happen in real world scenarios though) but warn if any non-garbage subobjects have been stranded
+		TArray<UObject*> StrandedSubobjects;
+		GetObjectsWithOuter(RootObject, StrandedSubobjects, GetObjectsFlags);
+		StrandedSubobjects.RemoveAll([&OutObjectsToSerialize](UObject* Subobject)
+			{
+				return Subobject->HasAnyFlags(EObjectFlags::RF_MirroredGarbage) || OutObjectsToSerialize.Contains(Subobject);
+			});
+
+		auto DescribeStrandedSubobject = [](UObject* Subobject)
+			{
+				UObject* GarbageOuter = Subobject;
+				while (GarbageOuter && !GarbageOuter->HasAnyFlags(EObjectFlags::RF_MirroredGarbage))
+				{
+					GarbageOuter = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(GarbageOuter);
+				}
+				return FString::Printf(TEXT("%s (%s) under garbage %s"), *GetNameSafe(Subobject),
+					*FObjectPtr{ Subobject }.GetRemoteId().ToString(), *GetNameSafe(GarbageOuter));
+			};
+
+		UE_CLOGF(!StrandedSubobjects.IsEmpty(), LogRemoteSerialization, Warning,
+			"Migration payload for %ls drops non-garbage subobjects stranded under pruned garbage:\n  %ls",
+			*GetNameSafe(InObject), *FString::JoinBy(StrandedSubobjects, TEXT(", "), DescribeStrandedSubobject));
+	}
 #endif
 }
 
