@@ -1356,7 +1356,10 @@ FString FVersePathRegistry::GenerateComponentNameForBlueprintPrefab(const UClass
 
 FString FVersePathRegistry::GenerateEntityNameForBlueprintPrefab(const UObject* EntityInstance)
 {
-	return FString::Printf(TEXT("generated_'%s'"), *EntityInstance->GetName());
+	// Entity names can be unicode and versepaths only support a narrow ASCII range (0x20-0x7E)
+	FString EntityName = EntityInstance->GetName();
+	const uint32 EntityNameHash = CityHash32((const char*)*EntityName, (uint32)EntityName.NumBytesWithoutNull());
+	return FString::Printf(TEXT("generated_entity'%08u'"), EntityNameHash);
 }
 
 void FVersePathRegistry::RegisterCompilationPayload(FName VersePackagePath, UVersePathRegistryPayload* Payload)
