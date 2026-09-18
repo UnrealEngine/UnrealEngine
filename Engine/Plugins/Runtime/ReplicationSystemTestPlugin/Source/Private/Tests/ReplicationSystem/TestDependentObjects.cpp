@@ -1082,6 +1082,153 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNestedCreatio
 	}
 }
 
+// Two objects joined only by a creation dependency and given the same priority. A creation dependency
+// orders the pair while the parent is still unsent, but once both are created nothing does: they carry
+// equal scheduling priorities and the scheduler's partial sort is not stable, so their relative order
+// becomes a function of whatever else happens to be scheduled in the same frame.
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreationDependencyEqualPriorityCreationOrder)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedSubObjectOrderObject* ServerParent = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+	UReplicatedSubObjectOrderObject* ServerChild = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+
+	Bridge->AddCreationDependencyLink(ServerParent->NetRefHandle, ServerChild->NetRefHandle);
+
+	ReplicationSystem->SetStaticPriority(ServerParent->NetRefHandle, 1.0f);
+	ReplicationSystem->SetStaticPriority(ServerChild->NetRefHandle, 1.0f);
+
+	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
+
+	Server->UpdateAndSend({Client});
+
+	UReplicatedSubObjectOrderObject* ClientParent = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerParent->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientChild = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerChild->NetRefHandle));
+
+	UE_NET_ASSERT_NE(ClientParent, nullptr);
+	UE_NET_ASSERT_NE(ClientChild, nullptr);
+
+	// The creation dependency must place the parent first, even with equal priorities.
+	UE_NET_ASSERT_LT(ClientParent->LastRepOrderCounter, ClientChild->LastRepOrderCounter);
+}
+
+// Same pair, but other unrelated objects are dirty in the same frame. The creation dependency's ordering
+// must not depend on how many other objects are competing for the packet.
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreationDependencyEqualPriorityCreationOrderWithUnrelatedObjects)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedSubObjectOrderObject* ServerParent = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+	UReplicatedSubObjectOrderObject* ServerChild = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+
+	Bridge->AddCreationDependencyLink(ServerParent->NetRefHandle, ServerChild->NetRefHandle);
+
+	ReplicationSystem->SetStaticPriority(ServerParent->NetRefHandle, 1.0f);
+	ReplicationSystem->SetStaticPriority(ServerChild->NetRefHandle, 1.0f);
+
+	// Unrelated objects sharing the same priority, replicating in the same frame as the pair.
+	TArray<UReplicatedSubObjectOrderObject*> Unrelated;
+	for (int32 It = 0; It < 4; ++It)
+	{
+		UReplicatedSubObjectOrderObject* Object = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+		ReplicationSystem->SetStaticPriority(Object->NetRefHandle, 1.0f);
+		Unrelated.Add(Object);
+	}
+
+	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
+
+	Server->UpdateAndSend({Client});
+
+	UReplicatedSubObjectOrderObject* ClientParent = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerParent->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientChild = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerChild->NetRefHandle));
+
+	UE_NET_ASSERT_NE(ClientParent, nullptr);
+	UE_NET_ASSERT_NE(ClientChild, nullptr);
+
+	UE_NET_ASSERT_LT(ClientParent->LastRepOrderCounter, ClientChild->LastRepOrderCounter);
+}
+
+// Internal index carries no relation to a creation dependency, so a child created before its parent - and therefore
+// holding the lower index - must still be applied after it. Guards against ordering the pair by index.
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreationDependencyInitialStateOrderWhenChildHasLowerRepIndex)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Child first, so it gets the lower internal index.
+	UReplicatedSubObjectOrderObject* ServerChild = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+	UReplicatedSubObjectOrderObject* ServerParent = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+
+	Bridge->AddCreationDependencyLink(ServerParent->NetRefHandle, ServerChild->NetRefHandle);
+
+	ReplicationSystem->SetStaticPriority(ServerParent->NetRefHandle, 1.0f);
+	ReplicationSystem->SetStaticPriority(ServerChild->NetRefHandle, 1.0f);
+
+	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
+
+	Server->UpdateAndSend({Client});
+
+	UReplicatedSubObjectOrderObject* ClientParent = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerParent->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientChild = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerChild->NetRefHandle));
+
+	UE_NET_ASSERT_NE(ClientParent, nullptr);
+	UE_NET_ASSERT_NE(ClientChild, nullptr);
+
+	UE_NET_ASSERT_LT(ClientParent->LastRepOrderCounter, ClientChild->LastRepOrderCounter);
+}
+
+// A chain and a fan-in, all created in one frame with equal priorities and declared in an order that does not match the
+// dependencies. Every object must still be applied after all of the objects its creation dependencies name.
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreationDependencyInitialStateOrdersChainAndMultipleParents)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Created in reverse dependency order so read order cannot accidentally satisfy the constraints.
+	UReplicatedSubObjectOrderObject* ServerGrandChild = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+	UReplicatedSubObjectOrderObject* ServerChild = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+	UReplicatedSubObjectOrderObject* ServerSecondParent = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+	UReplicatedSubObjectOrderObject* ServerParent = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+
+	// Chain: Parent -> Child -> GrandChild. Fan-in: GrandChild also depends on SecondParent.
+	Bridge->AddCreationDependencyLink(ServerParent->NetRefHandle, ServerChild->NetRefHandle);
+	Bridge->AddCreationDependencyLink(ServerChild->NetRefHandle, ServerGrandChild->NetRefHandle);
+	Bridge->AddCreationDependencyLink(ServerSecondParent->NetRefHandle, ServerGrandChild->NetRefHandle);
+
+	for (UReplicatedSubObjectOrderObject* Object : { ServerParent, ServerSecondParent, ServerChild, ServerGrandChild })
+	{
+		ReplicationSystem->SetStaticPriority(Object->NetRefHandle, 1.0f);
+	}
+
+	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
+
+	Server->UpdateAndSend({Client});
+
+	UReplicatedSubObjectOrderObject* ClientParent = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerParent->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientSecondParent = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSecondParent->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientChild = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerChild->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientGrandChild = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerGrandChild->NetRefHandle));
+
+	UE_NET_ASSERT_NE(ClientParent, nullptr);
+	UE_NET_ASSERT_NE(ClientSecondParent, nullptr);
+	UE_NET_ASSERT_NE(ClientChild, nullptr);
+	UE_NET_ASSERT_NE(ClientGrandChild, nullptr);
+
+	UE_NET_ASSERT_LT(ClientParent->LastRepOrderCounter, ClientChild->LastRepOrderCounter);
+	UE_NET_ASSERT_LT(ClientChild->LastRepOrderCounter, ClientGrandChild->LastRepOrderCounter);
+	UE_NET_ASSERT_LT(ClientSecondParent->LastRepOrderCounter, ClientGrandChild->LastRepOrderCounter);
+}
+
 UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestBasicCreationDependencyFiltering)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;

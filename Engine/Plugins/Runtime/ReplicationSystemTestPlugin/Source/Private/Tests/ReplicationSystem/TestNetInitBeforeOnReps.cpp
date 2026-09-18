@@ -428,4 +428,96 @@ UE_NET_TEST_FIXTURE(FNetInitBeforeOnRepsTestFixture, Trait_SubsequentUpdateKeeps
 	}
 }
 
+//------------------------------------------------------------------------
+// Trait ordering across two root objects
+//
+// The trait's guarantee - every subobject net-initialized, and PostInitSubObjects run, before any OnRep - is scoped to a
+// single root object's batch. Two root objects are flushed as separate batches, so a subobject arriving on one root is
+// only net-initialized before the other root's OnReps if that root's batch happens to be flushed first. A creation
+// dependency does not supply that ordering: it only orders the pair while the parent is still unsent, and once both are
+// created the two carry equal scheduling priorities.
+//------------------------------------------------------------------------
+
+// Both roots replicate for the first time in the same frame, so the creation dependency is still in force.
+UE_NET_TEST_FIXTURE(FNetInitBeforeOnRepsTestFixture, Trait_CreationDependencyOrdersInitialStateAcrossRootObjects)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UTestReplicatedObjectWithCallbackOrder* ServerParent = CreateServerRootObject(Client, true, 0);
+	UTestReplicatedObjectWithCallbackOrder* ServerChild = CreateServerRootObject(Client, true, 1);
+
+	Server->GetReplicationBridge()->AddCreationDependencyLink(ServerParent->NetRefHandle, ServerChild->NetRefHandle);
+
+	Server->ReplicationSystem->SetStaticPriority(ServerParent->NetRefHandle, 1.0f);
+	Server->ReplicationSystem->SetStaticPriority(ServerChild->NetRefHandle, 1.0f);
+
+	Server->UpdateAndSend({Client});
+
+	UTestReplicatedObjectWithCallbackOrder* ClientParent = GetClientObject(Client, ServerParent);
+	UTestReplicatedObjectWithCallbackOrder* ClientChild = GetClientObject(Client, ServerChild);
+
+	UE_NET_ASSERT_NE(ClientParent, nullptr);
+	UE_NET_ASSERT_NE(ClientChild, nullptr);
+	UE_NET_ASSERT_TRUE(ClientObjectDataAlwaysNetInitSubObjectsBeforeRoot(Client, ServerParent->NetRefHandle));
+	UE_NET_ASSERT_TRUE(ClientObjectDataAlwaysNetInitSubObjectsBeforeRoot(Client, ServerChild->NetRefHandle));
+
+	// The creation dependency puts the parent's batch first while it is still unsent.
+	UE_NET_ASSERT_LT(ClientParent->NetInitOrder, ClientChild->NetInitOrder);
+}
+
+// The trait is batch-scoped, and stays batch-scoped when several root objects replicate together: each root's subobjects
+// are net-initialized before that root's own OnReps, and nothing is promised about one root's callbacks relative to
+// another's. Ordering the batches themselves is the scheduler's business, not the trait's.
+UE_NET_TEST_FIXTURE(FNetInitBeforeOnRepsTestFixture, Trait_SubObjectNetInitPrecedesOwnRootOnRepWithMultipleRootObjects)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UTestReplicatedObjectWithCallbackOrder* ServerParent = CreateServerRootObject(Client, true, 0);
+	UTestReplicatedObjectWithCallbackOrder* ServerChild = CreateServerRootObject(Client, true, 1);
+
+	Server->GetReplicationBridge()->AddCreationDependencyLink(ServerParent->NetRefHandle, ServerChild->NetRefHandle);
+
+	Server->ReplicationSystem->SetStaticPriority(ServerParent->NetRefHandle, 1.0f);
+	Server->ReplicationSystem->SetStaticPriority(ServerChild->NetRefHandle, 1.0f);
+
+	// Get both roots created and confirmed so no creation dependency remains unsent.
+	Server->UpdateAndSend({Client});
+	Server->UpdateAndSend({Client});
+
+	UTestReplicatedObjectWithCallbackOrder* ClientParent = GetClientObject(Client, ServerParent);
+	UTestReplicatedObjectWithCallbackOrder* ClientChild = GetClientObject(Client, ServerChild);
+
+	UE_NET_ASSERT_NE(ClientParent, nullptr);
+	UE_NET_ASSERT_NE(ClientChild, nullptr);
+
+	ClientParent->ResetRecordedCallbacks();
+	ClientChild->ResetRecordedCallbacks();
+
+	// One packet delivers a new subobject to each root, plus a property change on each root that fires an OnRep.
+	UTestReplicatedObjectWithCallbackOrder* ServerParentSubObject = CreateServerSubObject(ServerParent, true, 0);
+	UTestReplicatedObjectWithCallbackOrder* ServerChildSubObject = CreateServerSubObject(ServerChild, true, 1);
+	ServerParent->IntDWithOnRep = RootIntDBase + 0x10;
+	ServerChild->IntDWithOnRep = RootIntDBase + 0x11;
+
+	Server->UpdateAndSend({Client});
+
+	UTestReplicatedObjectWithCallbackOrder* ClientParentSubObject = GetClientObject(Client, ServerParentSubObject);
+	UTestReplicatedObjectWithCallbackOrder* ClientChildSubObject = GetClientObject(Client, ServerChildSubObject);
+
+	UE_NET_ASSERT_NE(ClientParentSubObject, nullptr);
+	UE_NET_ASSERT_NE(ClientChildSubObject, nullptr);
+
+	UE_NET_ASSERT_EQ(ClientParentSubObject->NetInitCount, 1);
+	UE_NET_ASSERT_EQ(ClientChildSubObject->NetInitCount, 1);
+	UE_NET_ASSERT_EQ(ClientParent->RepNotifyCount, 1);
+	UE_NET_ASSERT_EQ(ClientChild->RepNotifyCount, 1);
+
+	// Each root's own subobject is net-initialized, and PostInitSubObjects run, before that root's OnReps.
+	UE_NET_ASSERT_LT(ClientParentSubObject->NetInitOrder, ClientParent->RepNotifyOrder);
+	UE_NET_ASSERT_LT(ClientParentSubObject->PostInitSubObjectsOrder, ClientParent->RepNotifyOrder);
+
+	UE_NET_ASSERT_LT(ClientChildSubObject->NetInitOrder, ClientChild->RepNotifyOrder);
+	UE_NET_ASSERT_LT(ClientChildSubObject->PostInitSubObjectsOrder, ClientChild->RepNotifyOrder);
+}
+
 } // end namespace UE::Net::Private
