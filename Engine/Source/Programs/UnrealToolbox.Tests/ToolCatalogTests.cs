@@ -11807,6 +11807,147 @@ namespace UnrealToolbox.Tests
 			Assert.Null(item.Current);
 		}
 
+		[Theory]
+		[InlineData(1602, true)]
+		[InlineData(1602, false)]
+		[InlineData(1603, false)]
+		[InlineData(1618, false)]
+		public async Task CompletedFailedManifestMsiUninstallCanRetryBeforeAndAfterRestart(int exitCode, bool cancelled)
+		{
+			ToolId toolId = new ToolId("manifest-msi-retry-failed-uninstall");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000178"));
+			WriteState(new PersistedToolState(toolId, deploymentId, CurrentMsiProductCode: ManifestProductCode,
+				CurrentMsiManualInstall: false, CurrentMsiRequiresElevation: false));
+			DirectoryReference directory = CreateManagedStagingDirectory(toolId, deploymentId);
+			WriteManifestMsi(directory.ToDirectoryInfo(), "Toolbox.json", "declared.msi", ManifestProductCode);
+			bool registered = true;
+			int runnerCalls = 0;
+			int cleanupCalls = 0;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				if (Interlocked.Increment(ref runnerCalls) <= 2)
+				{
+					return Task.FromResult(new MsiProcessResult(true, true, cancelled, exitCode, null));
+				}
+				registered = false;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader unusedReader = (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				throw new InvalidOperationException("Removal must use persisted MSI identity.");
+			};
+			await using (ToolCatalog catalog = CreateCatalogWithMsiSeams(runner, unusedReader, _ => registered,
+				() => true, () => TestSystemMsiExecPath, () => Interlocked.Increment(ref cleanupCalls)))
+			{
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				item.Uninstall();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+				catalog.UpdateMainThread();
+				Assert.Equal(deploymentId, item.Current?.Id);
+				Assert.True(item.Pending?.Failed);
+				Assert.Equal(cancelled ? "Uninstall cancelled." : $"Uninstall failed ({exitCode}).", item.Pending?.Message);
+				Assert.Null(item.LifecycleError);
+				Assert.Equal(0, cleanupCalls);
+				Assert.Equal(1, runnerCalls);
+				item.Uninstall();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+				catalog.UpdateMainThread();
+				Assert.Equal(2, runnerCalls);
+				Assert.Equal(deploymentId, item.Current?.Id);
+				Assert.True(item.Pending?.Failed);
+				using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+				JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+				Assert.False(savedItem.TryGetProperty("msiLifecycleIntent", out _));
+				Assert.Equal(ManifestProductCode, savedItem.GetProperty("currentMsiProductCode").GetString());
+			}
+			await using (ToolCatalog restarted = CreateCatalogWithMsiSeams(runner, unusedReader, _ => registered,
+				() => true, () => TestSystemMsiExecPath, () => Interlocked.Increment(ref cleanupCalls)))
+			{
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)restarted).Items);
+				Assert.Equal(deploymentId, item.Current?.Id);
+				Assert.Null(item.LifecycleError);
+				item.Uninstall();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(restarted, toolId));
+				restarted.UpdateMainThread();
+				Assert.Null(item.Current);
+				Assert.Equal(3, runnerCalls);
+				Assert.Equal(1, cleanupCalls);
+			}
+		}
+
+		[Theory]
+		[InlineData("success-but-installed")]
+		[InlineData("reboot-required")]
+		[InlineData("unexpected-exit")]
+		[InlineData("terminal-unobserved")]
+		[InlineData("process-failure")]
+		[InlineData("product-changed")]
+		[InlineData("context-changed")]
+		[InlineData("user-changed")]
+		[InlineData("query-failed")]
+		[InlineData("ambiguous")]
+		[InlineData("save-failed")]
+		public async Task UncertainManifestMsiUninstallRemainsBlocked(string outcome)
+		{
+			ToolId toolId = new ToolId("manifest-msi-uncertain-uninstall");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000178"));
+			WriteState(new PersistedToolState(toolId, deploymentId, CurrentMsiProductCode: ManifestProductCode,
+				CurrentMsiManualInstall: false, CurrentMsiRequiresElevation: false));
+			DirectoryReference directory = CreateManagedStagingDirectory(toolId, deploymentId);
+			WriteManifestMsi(directory.ToDirectoryInfo(), "Toolbox.json", "declared.msi", ManifestProductCode);
+			int runnerCalls = 0;
+			int writes = 0;
+			MsiProductInstance original = new MsiProductInstance(ManifestProductCode, MsiInstallContext.UserUnmanaged, "S-1-5-21-1000");
+			MsiProductResolver resolver = (_, _, _, _) =>
+			{
+				if (runnerCalls > 0)
+				{
+					return outcome switch
+					{
+						"product-changed" => new MsiProductResolution(MsiProductResolutionStatus.Installed, original with { ProductCode = PreviousManifestProductCode }),
+						"context-changed" => new MsiProductResolution(MsiProductResolutionStatus.Installed, original with { Context = MsiInstallContext.UserManaged }),
+						"user-changed" => new MsiProductResolution(MsiProductResolutionStatus.Installed, original with { UserSid = "S-1-5-21-2000" }),
+						"query-failed" => new MsiProductResolution(MsiProductResolutionStatus.QueryFailed, null),
+						"ambiguous" => new MsiProductResolution(MsiProductResolutionStatus.Ambiguous, null),
+						_ => new MsiProductResolution(MsiProductResolutionStatus.Installed, original),
+					};
+				}
+				return new MsiProductResolution(MsiProductResolutionStatus.Installed, original);
+			};
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				Interlocked.Increment(ref runnerCalls);
+				int exitCode = outcome switch { "success-but-installed" => 0, "reboot-required" => 3010, "unexpected-exit" => 1, _ => 1603 };
+				return Task.FromResult(new MsiProcessResult(true, outcome != "terminal-unobserved", false, exitCode,
+					outcome == "process-failure" ? new IOException("Result unavailable") : null));
+			};
+			CatalogStateWriter writer = (file, data, _) =>
+			{
+				if (Interlocked.Increment(ref writes) > 1 && outcome == "save-failed")
+				{
+					throw new IOException("Cannot save terminal result");
+				}
+				FileReference.WriteAllBytes(file, data);
+				return Task.CompletedTask;
+			};
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(runner, (FileReference _, out string productCode) =>
+			{
+				productCode = String.Empty;
+				return false;
+			}, _ => true, () => true, () => TestSystemMsiExecPath, stateWriter: writer, msiProductResolver: resolver);
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+			Assert.NotNull(item.Current);
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			Assert.True(Assert.Single(document.RootElement.GetProperty("items").EnumerateArray()).TryGetProperty("msiLifecycleIntent", out _));
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.Equal(1, runnerCalls);
+		}
+
 		[Fact]
 		public async Task SuccessfulManifestMsiUninstallClearsCompleteLifecycleState()
 		{

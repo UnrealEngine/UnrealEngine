@@ -736,6 +736,15 @@ namespace UnrealToolbox
 					return new ToolUninstallResult(false, MsiProcessStarted: true, ErrorKind: ToolboxTelemetryErrorKind.MsiFailed, ExitCode: result.ExitCode);
 				}
 				bool productIsRegistered = postUninstallResolution.Status == MsiProductResolutionStatus.Installed && postUninstallResolution.Instance != null;
+				if (productIsRegistered && postUninstallResolution.Instance == preUninstallResolution.Instance
+					&& result.ExitCode is 1602 or 1603 or 1618)
+				{
+					// A completed failure leaves this installation available for repair or retry.
+					// Retain the deployment and report the failure without claiming file integrity.
+					operationContext.PrimaryFailure = operationContext.GetFailure(result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : GetMsiFailureKind(result.ExitCode), ToolboxTelemetryFailureStage.DeploymentApplication);
+					await ClearMsiLifecycleIntentAsync(item);
+					ReconcileManifestMsiResolution(item, postUninstallResolution, clearWhenNotInstalled: false);
+				}
 				if (result.Cancelled)
 				{
 					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Uninstall cancelled.", current);
