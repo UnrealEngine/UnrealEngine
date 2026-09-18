@@ -812,9 +812,11 @@ namespace ConsumeAllMpmcQueueTests
 
 		void ProduceItem(T Value)
 		{
-			// `acquire`/`release` to keep `Queue` usage inside the scope
-			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_acquire) >= 0);
-			Queue.load(std::memory_order_relaxed)->Enqueue(MoveTemp(Value));
+			// `seq_cst`: producers write `SubscribingThreadsNum` then read `Queue`, while the consumer writes `Queue` then reads
+			// `SubscribingThreadsNum` (Dekker's pattern). Anything weaker allows both sides to read stale values (store buffering),
+			// letting the consumer delete the queue this producer is still enqueueing into
+			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_seq_cst) >= 0);
+			Queue.load(std::memory_order_seq_cst)->Enqueue(MoveTemp(Value));
 			// `release` to "synchonise-with" other threads
 			verify(SubscribingThreadsNum.fetch_sub(1, std::memory_order_release) >= 1);
 		}
@@ -822,8 +824,8 @@ namespace ConsumeAllMpmcQueueTests
 		template<typename F>
 		void ConsumeAllFifo(const F& Consumer)
 		{
-			// `acquire` to make it "happen-before" reading `SubscribingThreadsNum`
-			FQueue* LocalQueue = Queue.exchange(new FQueue, std::memory_order_acquire);
+			// `seq_cst` to pair with the producers' Dekker handshake in `ProduceItem`
+			FQueue* LocalQueue = Queue.exchange(new FQueue, std::memory_order_seq_cst);
 
 			T Value;
 			bool bHasValue = false;
@@ -836,7 +838,7 @@ namespace ConsumeAllMpmcQueueTests
 				{
 					Consumer(MoveTemp(Value));
 				}
-			} while (bHasValue || SubscribingThreadsNum.load(std::memory_order_relaxed) != 0);
+			} while (bHasValue || SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0);
 
 			delete LocalQueue;
 		}
@@ -859,9 +861,11 @@ namespace ConsumeAllMpmcQueueTests
 
 		void ProduceItem(T Value)
 		{
-			// `acquire`/`release` to keep `Queue` usage inside the scope
-			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_acquire) >= 0);
-			Queue.load(std::memory_order_relaxed)->Enqueue(MoveTemp(Value));
+			// `seq_cst`: producers write `SubscribingThreadsNum` then read `Queue`, while the consumer writes `Queue` then reads
+			// `SubscribingThreadsNum` (Dekker's pattern). Anything weaker allows both sides to read stale values (store buffering),
+			// letting the consumer delete the queue this producer is still enqueueing into
+			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_seq_cst) >= 0);
+			Queue.load(std::memory_order_seq_cst)->Enqueue(MoveTemp(Value));
 			// `release` to "synchonise-with" other threads
 			verify(SubscribingThreadsNum.fetch_sub(1, std::memory_order_release) >= 1);
 		}
@@ -869,8 +873,8 @@ namespace ConsumeAllMpmcQueueTests
 		template<typename F>
 		void ConsumeAllFifo(const F& Consumer)
 		{
-			// `acquire` to make it "happen-before" reading `SubscribingThreadsNum`
-			TMpscQueue<T>* LocalQueue = Queue.exchange(new TMpscQueue<T>, std::memory_order_acquire);
+			// `seq_cst` to pair with the producers' Dekker handshake in `ProduceItem`
+			TMpscQueue<T>* LocalQueue = Queue.exchange(new TMpscQueue<T>, std::memory_order_seq_cst);
 
 			TOptional<T> Value;
 			// it's possible that a queue is exchanged and depleted after a producer has gotten the queue but before it has finished enqueuing. 
@@ -882,7 +886,7 @@ namespace ConsumeAllMpmcQueueTests
 				{
 					Consumer(MoveTemp(Value.GetValue()));
 				}
-			} while (Value.IsSet() || SubscribingThreadsNum.load(std::memory_order_relaxed) != 0);
+			} while (Value.IsSet() || SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0);
 
 			delete LocalQueue;
 		}
@@ -907,9 +911,11 @@ namespace ConsumeAllMpmcQueueTests
 
 		void ProduceItem(T* Value)
 		{
-			// `acquire`/`release` to keep `Queue` usage inside the scope
-			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_acquire) >= 0);
-			ensureAlways(Queue.load(std::memory_order_relaxed)->PushIfNotClosed(MoveTemp(Value)));
+			// `seq_cst`: producers write `SubscribingThreadsNum` then read `Queue`, while the consumer writes `Queue` then reads
+			// `SubscribingThreadsNum` (Dekker's pattern). Anything weaker allows both sides to read stale values (store buffering),
+			// letting the consumer delete the queue this producer is still enqueueing into
+			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_seq_cst) >= 0);
+			ensureAlways(Queue.load(std::memory_order_seq_cst)->PushIfNotClosed(MoveTemp(Value)));
 			// `release` to "synchonise-with" other threads
 			verify(SubscribingThreadsNum.fetch_sub(1, std::memory_order_release) >= 1);
 		}
@@ -917,12 +923,12 @@ namespace ConsumeAllMpmcQueueTests
 		template<typename F>
 		void ConsumeAllFifo(const F& Consumer)
 		{
-			// `acquire` to make it "happen-before" reading `SubscribingThreadsNum`
-			FQueue* LocalQueue = Queue.exchange(new FQueue, std::memory_order_acquire);
+			// `seq_cst` to pair with the producers' Dekker handshake in `ProduceItem`
+			FQueue* LocalQueue = Queue.exchange(new FQueue, std::memory_order_seq_cst);
 
 			// wait for all producers to finish enqueuing to this queue instance before closing it, because enqueuing to a closed queue would fail
-			// `acquire` to make it "happen-before" dequeueing
-			while (SubscribingThreadsNum.load(std::memory_order_acquire) != 0)
+			// `seq_cst` to pair with the producers' Dekker handshake, and to make it "happen-before" dequeueing
+			while (SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0)
 			{
 				FPlatformProcess::Yield();
 			}
@@ -957,9 +963,11 @@ namespace ConsumeAllMpmcQueueTests
 
 		void ProduceItem(T Value)
 		{
-			// `acquire`/`release` to keep `Queue` usage inside the scope
-			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_acquire) >= 0);
-			ensureAlways(Queue.load(std::memory_order_relaxed)->Enqueue(MoveTemp(Value)));
+			// `seq_cst`: producers write `SubscribingThreadsNum` then read `Queue`, while the consumer writes `Queue` then reads
+			// `SubscribingThreadsNum` (Dekker's pattern). Anything weaker allows both sides to read stale values (store buffering),
+			// letting the consumer delete the queue this producer is still enqueueing into
+			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_seq_cst) >= 0);
+			ensureAlways(Queue.load(std::memory_order_seq_cst)->Enqueue(MoveTemp(Value)));
 			// `release` to "synchonise-with" other threads
 			verify(SubscribingThreadsNum.fetch_sub(1, std::memory_order_release) >= 1);
 		}
@@ -967,12 +975,12 @@ namespace ConsumeAllMpmcQueueTests
 		template<typename F>
 		void ConsumeAllFifo(const F& Consumer)
 		{
-			// `acquire` to make it "happen-before" reading `SubscribingThreadsNum`
-			FQueue* LocalQueue = Queue.exchange(new FQueue, std::memory_order_acquire);
+			// `seq_cst` to pair with the producers' Dekker handshake in `ProduceItem`
+			FQueue* LocalQueue = Queue.exchange(new FQueue, std::memory_order_seq_cst);
 
 			// wait for all producers to finish enqueuing to this queue instance before closing it, because enqueuing to a closed queue would fail
-			// `acquire` to make it "happen-before" dequeueing
-			while (SubscribingThreadsNum.load(std::memory_order_acquire) != 0)
+			// `seq_cst` to pair with the producers' Dekker handshake, and to make it "happen-before" dequeueing
+			while (SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0)
 			{
 				FPlatformProcess::Yield();
 			}
@@ -1024,6 +1032,7 @@ namespace ConsumeAllMpmcQueueTests
 					check(Total == Num * (Num + 1) / 2);
 				}
 			));
+			Producers.Last()->SetDebugName(TEXT("ConsumeAllMpmcQueueTest.TestPerf.Producer"));
 		}
 
 		uint64 Produced = Num * (Num + 1) / 2 * ProducersNum;
