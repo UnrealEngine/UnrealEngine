@@ -220,6 +220,7 @@ APCGWorldActor* APCGWorldActor::CreatePCGWorldActor(UWorld* InWorld)
 
 		if (PCGActor)
 		{
+			PCGActor->bTreatEditorViewportAsGenerationSource = true;
 			PCGActor->SetFlags(RF_Transactional);
 			PCGActor->RegisterToSubsystem();
 		}
