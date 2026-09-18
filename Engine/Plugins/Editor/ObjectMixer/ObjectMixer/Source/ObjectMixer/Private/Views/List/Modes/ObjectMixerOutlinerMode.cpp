@@ -57,6 +57,7 @@
 #include "Styling/StyleColors.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
 #include "ToolMenus.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Views/List/RowTypes/ObjectMixerEditorListRowContainer.h"
 #include "Views/List/RowTypes/ObjectMixerEditorListRowUObject.h"
 #include "Widgets/Input/SButton.h"
@@ -2737,6 +2738,14 @@ FSceneOutlinerDragValidationInfo FObjectMixerOutlinerMode::ValidateDrop(const IS
 		}
 	}
 
+	// Every drop target below is validated against the world's folders and level instances, and a stale
+	// mode can outlive its world, so reject the drop rather than validating against nothing.
+	const TStrongObjectPtr<UWorld> World = RepresentingWorld.Pin();
+	if (!World)
+	{
+		return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::IncompatibleGeneric, FText());
+	}
+
 	if (Payload.Has<FFolderTreeItem>())
 	{
 		FFolder::FRootObject TargetRootObject = DropTarget.GetRootObject();
@@ -2762,7 +2771,7 @@ FSceneOutlinerDragValidationInfo FObjectMixerOutlinerMode::ValidateDrop(const IS
 		}
 
 		const ILevelInstanceInterface* LevelInstanceTarget = Cast<ILevelInstanceInterface>(ActorTarget);
-		const ULevelInstanceSubsystem* LevelInstanceSubsystem = RepresentingWorld->GetSubsystem<ULevelInstanceSubsystem>();
+		const ULevelInstanceSubsystem* LevelInstanceSubsystem = World->GetSubsystem<ULevelInstanceSubsystem>();
 		if (LevelInstanceTarget)
 		{
 			check(LevelInstanceSubsystem);
@@ -2925,7 +2934,7 @@ FSceneOutlinerDragValidationInfo FObjectMixerOutlinerMode::ValidateDrop(const IS
 					const FString DstFolderPath = DestinationPath.IsNone() ? FString() : DestinationPath.ToString();
 					const FString NewPath = DstFolderPath / LeafName;
 
-					if (FActorFolders::Get().ContainsFolder(*RepresentingWorld, FFolder(DestinationRootObject, FName(*NewPath))))
+					if (FActorFolders::Get().ContainsFolder(*World, FFolder(DestinationRootObject, FName(*NewPath))))
 					{
 						// The folder already exists
 						FFormatNamedArguments Args;
@@ -2948,7 +2957,7 @@ FSceneOutlinerDragValidationInfo FObjectMixerOutlinerMode::ValidateDrop(const IS
 
 		if (Payload.Has<FActorTreeItem>())
 		{
-			const ULevelInstanceSubsystem* LevelInstanceSubsystem = RepresentingWorld->GetSubsystem<ULevelInstanceSubsystem>();
+			const ULevelInstanceSubsystem* LevelInstanceSubsystem = World->GetSubsystem<ULevelInstanceSubsystem>();
 			// Iterate over all the actors that have been dragged
 			for (const TWeakObjectPtr<AActor>& WeakActor : Payload.GetData<TWeakObjectPtr<AActor>>(ObjectMixerOutliner::FWeakActorSelector()))
 			{
@@ -3307,23 +3316,38 @@ void FObjectMixerOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const 
 
 FFolder FObjectMixerOutlinerMode::CreateNewFolder()
 {
-	const FScopedTransaction Transaction(LOCTEXT("UndoAction_CreateFolder", "Create Folder"));
-	TArray<FFolder> SelectedFolders = SceneOutliner->GetSelection().GetData<FFolder>(ObjectMixerOutliner::FFolderPathSelector());
-	const FFolder NewFolderName = FActorFolders::Get().GetDefaultFolderForSelection(*RepresentingWorld, &SelectedFolders);
-	FActorFolders::Get().CreateFolderContainingSelection(*RepresentingWorld, NewFolderName);
+	if (TStrongObjectPtr<UWorld> World = RepresentingWorld.Pin())
+	{
+		const FScopedTransaction Transaction(LOCTEXT("UndoAction_CreateFolder", "Create Folder"));
+		TArray<FFolder> SelectedFolders = SceneOutliner->GetSelection().GetData<FFolder>(ObjectMixerOutliner::FFolderPathSelector());
+		const FFolder NewFolderName = FActorFolders::Get().GetDefaultFolderForSelection(*World, &SelectedFolders);
+		FActorFolders::Get().CreateFolderContainingSelection(*World, NewFolderName);
 
-	return NewFolderName;
+		return NewFolderName;
+	}
+
+	return FFolder();
 }
 
 FFolder FObjectMixerOutlinerMode::GetFolder(const FFolder& ParentPath, const FName& LeafName)
 {
 	// Return a unique folder under the provided parent path & root object and using the provided leaf name
-	return FActorFolders::Get().GetFolderName(*RepresentingWorld, ParentPath, LeafName);
+	if (TStrongObjectPtr<UWorld> World = RepresentingWorld.Pin())
+	{
+		return FActorFolders::Get().GetFolderName(*World, ParentPath, LeafName);
+	}
+
+	return FFolder();
 }
 
 bool FObjectMixerOutlinerMode::CreateFolder(const FFolder& NewPath)
 {
-	return FActorFolders::Get().CreateFolder(*RepresentingWorld, NewPath);
+	if (TStrongObjectPtr<UWorld> World = RepresentingWorld.Pin())
+	{
+		return FActorFolders::Get().CreateFolder(*World, NewPath);
+	}
+
+	return false;
 }
 
 bool FObjectMixerOutlinerMode::ReparentItemToFolder(const FFolder& FolderPath, const FSceneOutlinerTreeItemPtr& Item)
@@ -3689,6 +3713,14 @@ void FObjectMixerOutlinerMode::OnEditCopyActorsEnd()
 
 void FObjectMixerOutlinerMode::OnEditPasteActorsBegin()
 {
+	// This mode stays subscribed to the editor-wide paste delegates for as long as the module keeps its
+	// list model alive, which outlives the tab being closed. Without a world there is no folder to paste
+	// into, and PasteFoldersEnd() tolerates never having seen a matching Begin().
+	if (!RepresentingWorld.IsValid())
+	{
+		return;
+	}
+
 	// Only a callback in actor browsing mode
 	const TArray<FName> FolderPaths = SceneOutliner->GetClipboardPasteFolders();
 	SceneOutliner->PasteFoldersBegin(FolderPaths);
@@ -3702,6 +3734,12 @@ void FObjectMixerOutlinerMode::OnEditPasteActorsEnd()
 
 void FObjectMixerOutlinerMode::OnDuplicateActorsBegin()
 {
+	// See OnEditPasteActorsBegin() - a mode with no world has nothing to duplicate folders into.
+	if (!RepresentingWorld.IsValid())
+	{
+		return;
+	}
+
 	// Only a callback in actor browsing mode
 	FFolder::FRootObject CommonRootObject;
 	TArray<FName> SelectedFolderPaths;
