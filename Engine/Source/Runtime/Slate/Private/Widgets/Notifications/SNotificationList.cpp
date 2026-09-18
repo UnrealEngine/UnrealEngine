@@ -167,7 +167,10 @@ public:
 		bool bIsFadingOut = FadeAnimation.IsInReverse();
 		if (bAutoExpire)
 		{
-			InternalTime += InDeltaTime;
+			// A frame that stalled reports the whole stall as its delta, which would use up the display time of a notification
+			// created during or shortly before the stall in a single tick
+			constexpr float MaxDeltaTimePerUpdate = 0.125f;
+			InternalTime += FMath::Min(InDeltaTime, MaxDeltaTimePerUpdate);
 
 			if (!bIsFadingOut && 
 				InternalTime > (FadeInDuration.Get() + ExpireDuration.Get()))
