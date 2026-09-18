@@ -1396,14 +1396,37 @@ namespace Gauntlet
 			{
 				if (IsAPK)
 				{
-					// we need to ununstall then install the apk - don't care if it fails, may have been deleted
-					string AdbCommand = string.Format("uninstall {0}", PackageName);
-					AdbResult = RunAdbDeviceCommand(AdbCommand);
-
 					Log.Info("Installing {0} to {1}", SourcePath, Name);
 
-					AdbCommand = string.Format("install {0}", QuotedSourcePath);
-					AdbResult = RunAdbDeviceCommand(AdbCommand, TimeoutSec: GetTransferTimeout(SourcePath));
+					// -InstallInPlace: `install -r` keeps the package (and /sdcard/Android/data/<pkg>) in place, preserving
+					// the multi-GB on-demand content cache that a plain uninstall+install wipes - which otherwise forces a
+					// full CDN re-download at next boot. Bare opt-in flag from the iterate workflow's Run Client step.
+					bool InstallInPlace = Globals.Params.ParseParam("InstallInPlace");
+
+					if (InstallInPlace)
+					{
+						AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(SourcePath));
+
+						// -r fails when the new APK can't update the installed one (signing-key change, downgrade, first
+						// switch off the stock build); fall back to the clean uninstall+install.
+						if (AdbResult.ExitCode != 0)
+						{
+							LogToHost("[Run Client] In-place install (install -r) rejected; falling back to uninstall+install - cache wiped, expect a one-time re-download at boot", LogEventType.Console);
+							Log.Info("In-place install failed ({0}); falling back to uninstall + install", AdbResult.Output.ToString().Trim());
+							InstallInPlace = false;
+						}
+						else
+						{
+							LogToHost("[Run Client] Installed in place (install -r); on-device content cache preserved", LogEventType.Console);
+						}
+					}
+
+					if (!InstallInPlace)
+					{
+						// uninstall then install - don't care if the uninstall fails, may have been deleted
+						RunAdbDeviceCommand(string.Format("uninstall {0}", PackageName));
+						AdbResult = RunAdbDeviceCommand(string.Format("install {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(SourcePath));
+					}
 
 					if (AdbResult.ExitCode != 0)
 					{
