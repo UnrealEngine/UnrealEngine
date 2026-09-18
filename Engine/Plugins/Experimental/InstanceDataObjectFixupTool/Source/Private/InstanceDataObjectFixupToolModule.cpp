@@ -265,7 +265,7 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 		{
 			RegisterLoosePropertyTabSpawner();
 
-			if (Factory)
+			if (Storage && Factory)
 			{
 				Factory->RegisterLoosePropertyToolQueries(*Storage);
 			}
@@ -274,7 +274,7 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 		{
 			UnregisterLoosePropertyTabSpawner();
 
-			if (Factory)
+			if (Storage && Factory)
 			{
 				Factory->UnregisterLoosePropertyToolQueries(*Storage);
 			}
@@ -291,7 +291,7 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 		{
 			RegisterPlaceholderTabSpawner();
 
-			if (Factory)
+			if (Storage && Factory)
 			{
 				Factory->RegisterPlaceholderToolQueries(*Storage);
 
@@ -302,7 +302,7 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 		{
 			UnregisterPlaceholderTabSpawner();
 
-			if (Factory)
+			if (Storage && Factory)
 			{
 				Factory->UnregisterPlaceholderToolQueries(*Storage);
 			}
