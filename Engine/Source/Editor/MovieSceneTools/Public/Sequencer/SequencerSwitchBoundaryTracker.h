@@ -28,7 +28,8 @@ struct ISwitchBoundaryInterface;
  * space re-expresses it. Shared by both the constraint and space adapters:
  *   0 = impose the boundary's local (the constraint offset, or the control's local in the target space);
  *   1 = keep the swept key's world;
- *   2 = keep world AND, if any key was net-swept, restore the child's original pose at the drag-start frame.
+ *   2 = keep world AND, if any key was net-swept, restore the child's original pose at the drag-start frame;
+ *   3 = like 2, but the moving boundary also keeps the child's existing world at each frame (the offset changes).
  */
 MOVIESCENETOOLS_API int32 GetSwitchBoundaryOccupiedLandingMode();
 

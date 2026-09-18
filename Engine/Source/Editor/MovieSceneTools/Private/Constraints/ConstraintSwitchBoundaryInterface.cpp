@@ -215,10 +215,15 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 	TArray<FMovieSceneDoubleChannel*> DoubleChannels;
 	GetCompanionChannels(InBoundary, FloatChannels, DoubleChannels);
 
+	// Whether the drag landed the boundary on a pre-existing companion key (checked before relocate writes the pair there).
+	bool bLandedOnKey = false;
+	for (const FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel && Channel->GetData().GetTimes().Contains(InNewFrame)) { bLandedOnKey = true; break; } }
+	for (const FMovieSceneDoubleChannel* Channel : DoubleChannels) { if (Channel && Channel->GetData().GetTimes().Contains(InNewFrame)) { bLandedOnKey = true; break; } }
+
 	// Keep-world scratch, keyed by child hash (see the struct decl for the same-constraint caveat).
 	FKeepWorldScratch& Scratch = KeepWorldScratch.FindOrAdd(InBoundary.ChildHash);
 
-	// Keep-world modes (1/2): stash the destination key's ORIGINAL world before CompensateKey rewrites it, so a later sweep
+	// Keep-world modes (1/2/3): stash the destination key's ORIGINAL world before CompensateKey rewrites it, so a later sweep
 	// re-expresses the authored world, not the offset.
 	if (GetSwitchBoundaryOccupiedLandingMode() != 0)
 	{
@@ -275,6 +280,27 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		}
 
 		Scratch.Anchor = InNewFrame;
+	}
+
+	// Mode 3: sample the child's existing world at the boundary's own frames now (pre-commit), re-keyed after compensation below.
+	TOptional<FTransform> BoundaryWorldNew, BoundaryWorldPrev;
+	if (GetSwitchBoundaryOccupiedLandingMode() == 3)
+	{
+		if (UTickableTransformConstraint* BoundaryConstraint = ResolveConstraint(InBoundary))
+		{
+			UWorld* BoundaryWorld = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+			FCompensationEvaluator BoundaryEvaluator(BoundaryConstraint);
+			TArray<FFrameNumber> BoundaryFrames;
+			BoundaryFrames.Add(InNewFrame - 1);
+			BoundaryFrames.Add(InNewFrame);
+			FCompensationEvaluator::FEvalParameters BoundaryParams(InSequencer, BoundaryFrames);
+			BoundaryEvaluator.ComputeLocalTransforms(BoundaryWorld, BoundaryParams);
+			if (BoundaryEvaluator.ChildGlobals.Num() == 3) // [InNewFrame-2 seed, InNewFrame-1, InNewFrame]
+			{
+				BoundaryWorldPrev = BoundaryEvaluator.ChildGlobals[1];
+				BoundaryWorldNew = BoundaryEvaluator.ChildGlobals[2];
+			}
+		}
 	}
 
 	// Swept keys' pre-commit worlds, re-expressed into the now-active constraint space in the deferred block below.
@@ -363,7 +389,7 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 				return;
 			}
 
-			// Keep-world (modes 1/2), entering AND leaving: capture each swept key's authored world now (pre-commit) and
+			// Keep-world (modes 1/2/3), entering AND leaving: capture each swept key's authored world now (pre-commit) and
 			// re-express it in the deferred block after CompensateKey, so that compensation can't clobber a landed-on key.
 			{
 				UWorld* CaptureWorld = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
@@ -465,8 +491,54 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		}
 	}
 
-	// Mode 2: also restore a hold key at the drag-start frame from its captured world, if the drag net-swept a key.
-	if (GetSwitchBoundaryOccupiedLandingMode() == 2 && Scratch.DragStartFrame.IsSet())
+	// Mode 3: re-express the boundary's own pair to the child's existing world on each sub-tick side (keeps world, offset changes).
+	if (GetSwitchBoundaryOccupiedLandingMode() == 3 && (BoundaryWorldNew.IsSet() || BoundaryWorldPrev.IsSet()))
+	{
+		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+		UTickableTransformConstraint* Constraint = ResolveConstraint(InBoundary);
+		UTransformableHandle* ChildHandle = Constraint ? Constraint->ChildTRSHandle.Get() : nullptr;
+		if (World && Constraint && ChildHandle)
+		{
+			auto RemoveKeyAtFrame = [](auto* Channel, FFrameNumber Frame)
+			{
+				if (!Channel) { return; }
+				auto Data = Channel->GetData();
+				const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+				for (int32 K = 0; K < Times.Num(); ++K) { if (Times[K] == Frame) { Data.RemoveKey(K); return; } }
+			};
+			const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+			const EMovieSceneTransformChannel ChannelsToKey = Constraint->GetChannelsToKey();
+			const FFrameNumber PairFrames[2] = { InNewFrame, InNewFrame - 1 };
+			const TOptional<FTransform> PairWorlds[2] = { BoundaryWorldNew, BoundaryWorldPrev };
+			for (int32 B = 0; B < 2; ++B)
+			{
+				if (!PairWorlds[B].IsSet()) { continue; }
+				const FFrameNumber Frame = PairFrames[B];
+				// Skip a frame the deferred swept loop already re-keyed to the same world (backward drag lands the boundary on a swept key).
+				if (DeferredFrames.Contains(Frame)) { continue; }
+				TArray<bool> FloatHadKey, DoubleHadKey;
+				FloatHadKey.SetNum(FloatChannels.Num());
+				DoubleHadKey.SetNum(DoubleChannels.Num());
+				for (int32 C = 0; C < FloatChannels.Num(); ++C) { FloatHadKey[C] = FloatChannels[C] && FloatChannels[C]->GetData().GetTimes().Contains(Frame); }
+				for (int32 C = 0; C < DoubleChannels.Num(); ++C) { DoubleHadKey[C] = DoubleChannels[C] && DoubleChannels[C]->GetData().GetTimes().Contains(Frame); }
+
+				FCompensationEvaluator Evaluator(Constraint);
+				Evaluator.ComputeLocalToKeepWorld(World, InSequencer, Frame, PairWorlds[B].GetValue());
+				if (Evaluator.ChildLocals.Num() != 1) { continue; }
+
+				TArray<FFrameNumber> WriteFrames; WriteFrames.Add(Frame);
+				TArray<FTransform> WriteLocals; WriteLocals.Add(Evaluator.ChildLocals[0]);
+				ChildHandle->AddTransformKeys(WriteFrames, WriteLocals, ChannelsToKey, TickResolution, Section);
+
+				for (int32 C = 0; C < FloatChannels.Num(); ++C) { if (!FloatHadKey[C]) { RemoveKeyAtFrame(FloatChannels[C], Frame); } }
+				for (int32 C = 0; C < DoubleChannels.Num(); ++C) { if (!DoubleHadKey[C]) { RemoveKeyAtFrame(DoubleChannels[C], Frame); } }
+			}
+		}
+	}
+
+	// Mode 2/3: also restore a hold key at the drag-start frame (mode 2 when the drag swept/landed on a key, mode 3 always).
+	const int32 HoldMode = GetSwitchBoundaryOccupiedLandingMode();
+	if ((HoldMode == 2 || HoldMode == 3) && Scratch.DragStartFrame.IsSet())
 	{
 		const FFrameNumber StartFrame = Scratch.DragStartFrame.GetValue();
 		const FFrameNumber Lo = FMath::Min(StartFrame, InNewFrame);
@@ -493,7 +565,10 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 			}
 		}
 
-		if (bNetSwept && Scratch.DragStartWorld.IsSet())
+		// Add the hold key when the drag swept past a key, landed on one, or in mode 3 always (never at the boundary's own pair).
+		const bool bAtBoundaryPair = (StartFrame == InNewFrame || StartFrame == InNewFrame - 1);
+		const bool bShouldHold = !bAtBoundaryPair && (HoldMode == 3 || bNetSwept || bLandedOnKey);
+		if (bShouldHold && Scratch.DragStartWorld.IsSet())
 		{
 			// Restore the hold key at the drag-start frame from its captured world (keep world, not the raw local).
 			UWorld* HoldWorld = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
@@ -542,9 +617,9 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 				}
 			}
 		}
-		// Not net-swept: drop a hold key we added. Skip if the drag started on the user's authored frame, or if the drag-start
-		// frame is the boundary's own relocated pair (InNewFrame / InNewFrame-1) - removing there would destroy that pair.
-		else if (!Scratch.bDragStartAuthored && StartFrame != InNewFrame && StartFrame != InNewFrame - 1)
+		// Otherwise drop a hold key we added (mode 2 only - mode 3 always holds). Skip on the drag's authored start frame,
+		// or when the drag-start frame is the boundary's own relocated pair.
+		else if (HoldMode != 3 && !Scratch.bDragStartAuthored && !bAtBoundaryPair)
 		{
 			auto RemoveAt = [](auto* Channel, FFrameNumber Frame)
 			{
@@ -558,8 +633,8 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		}
 	}
 
-	// Re-solve tangents on every channel we rewrote (deferred swept re-keys in modes 1/2, and the mode-2 hold key).
-	if (DeferredFrames.Num() > 0 || (GetSwitchBoundaryOccupiedLandingMode() == 2 && Scratch.DragStartFrame.IsSet()))
+	// Re-solve tangents on every channel we rewrote (deferred/boundary re-keys in modes 1/2/3, and the mode 2/3 hold key).
+	if (DeferredFrames.Num() > 0 || ((GetSwitchBoundaryOccupiedLandingMode() == 2 || GetSwitchBoundaryOccupiedLandingMode() == 3) && Scratch.DragStartFrame.IsSet()))
 	{
 		for (FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel) { Channel->AutoSetTangents(); } }
 		for (FMovieSceneDoubleChannel* Channel : DoubleChannels) { if (Channel) { Channel->AutoSetTangents(); } }

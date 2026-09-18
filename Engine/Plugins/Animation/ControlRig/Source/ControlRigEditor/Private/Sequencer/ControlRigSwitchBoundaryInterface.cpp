@@ -231,11 +231,11 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 	}
 
 	const bool bForward = InNewFrame > InOldFrame;
-	// Shared CVAR, same as constraints: 0 = impose the offset, 1 = keep the swept key's world, 2 = keep world + hold key.
+	// Shared CVAR, same as constraints: 0 = impose offset, 1 = keep swept world, 2 = keep world + hold key, 3 = 2 + boundary keeps existing world.
 	const int32 Mode = GetSwitchBoundaryOccupiedLandingMode();
 
-	// Mode-2 keep-world scratch, keyed by control name (see the struct decl for the same-control caveat).
-	FKeepWorldScratch* Scratch = (Mode == 2) ? &KeepWorldScratch.FindOrAdd(InBoundary.ControlName) : nullptr;
+	// Mode 2/3 keep-world scratch (hold key), keyed by control name (see the struct decl for the same-control caveat).
+	FKeepWorldScratch* Scratch = (Mode == 2 || Mode == 3) ? &KeepWorldScratch.FindOrAdd(InBoundary.ControlName) : nullptr;
 	if (Scratch)
 	{
 		// New drag of this key (anchor no longer continues): reset its scratch.
@@ -260,7 +260,20 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 	TArray<FMovieSceneDoubleChannel*> DoubleChannels;
 	GetCompanionChannels(InBoundary, FloatChannels, DoubleChannels);
 
-	// Recompensate the swept keys: mode 0 imposes here; modes 1/2 capture each swept world here for the deferred re-key below.
+	// Whether the drag landed the boundary on a pre-existing companion key (checked before relocate writes the pair there).
+	bool bLandedOnKey = false;
+	for (const FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel && Channel->GetData().GetTimes().Contains(InNewFrame)) { bLandedOnKey = true; break; } }
+	for (const FMovieSceneDoubleChannel* Channel : DoubleChannels) { if (Channel && Channel->GetData().GetTimes().Contains(InNewFrame)) { bLandedOnKey = true; break; } }
+
+	// Mode 3: sample the child's existing world at the boundary's own frames now (pre-commit), re-keyed after compensation below.
+	TOptional<FTransform> BoundaryWorldNew, BoundaryWorldPrev;
+	if (Mode == 3)
+	{
+		BoundaryWorldNew = CaptureControlWorldAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, InNewFrame);
+		BoundaryWorldPrev = CaptureControlWorldAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, InNewFrame - 1);
+	}
+
+	// Recompensate the swept keys: mode 0 imposes here; modes 1/2/3 capture each swept world here for the deferred re-key below.
 	TArray<FFrameNumber> DeferredSweptFrames;
 	TArray<FTransform> DeferredSweptWorlds; // parallel to DeferredSweptFrames
 	RelocateSweptSwitchBoundaryPair(FloatChannels, DoubleChannels, InOldFrame, InNewFrame, bOldFrameAuthored, InCarriedPair,
@@ -298,7 +311,7 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 			}
 			else
 			{
-				// Modes 1/2: capture each swept key's world (pre-relocate), re-keyed after compensation below.
+				// Modes 1/2/3: capture each swept key's world (pre-relocate), re-keyed after compensation below.
 				for (const FFrameNumber& Frame : FlipFrames)
 				{
 					DeferredSweptFrames.Add(Frame);
@@ -348,7 +361,32 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 		}
 	}
 
-	// Mode 2: also restore a hold key at the drag-start frame with the control's original world, if the drag net-swept a key.
+	// Mode 3: re-key the boundary's own pair to the child's existing world on each sub-tick side (keeps world, offset changes).
+	if (Mode == 3)
+	{
+		auto RekeyBoundaryWorld = [Section, &InSequencer, &InBoundary, &FloatChannels, &DeferredSweptFrames](FFrameNumber Frame, const TOptional<FTransform>& World)
+		{
+			// Skip a frame the deferred swept loop already re-keyed to the same world (backward drag lands the boundary on a swept key).
+			if (!World.IsSet() || DeferredSweptFrames.Contains(Frame)) { return; }
+			TArray<bool> FloatHadKey;
+			FloatHadKey.SetNum(FloatChannels.Num());
+			for (int32 C = 0; C < FloatChannels.Num(); ++C) { FloatHadKey[C] = FloatChannels[C] && FloatChannels[C]->GetData().GetTimes().Contains(Frame); }
+
+			KeyControlWorldInCurrentSpaceAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, Frame, World.GetValue());
+
+			for (int32 C = 0; C < FloatChannels.Num(); ++C)
+			{
+				if (FloatHadKey[C] || !FloatChannels[C]) { continue; }
+				auto Data = FloatChannels[C]->GetData();
+				const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+				for (int32 K = 0; K < Times.Num(); ++K) { if (Times[K] == Frame) { Data.RemoveKey(K); break; } }
+			}
+		};
+		RekeyBoundaryWorld(InNewFrame, BoundaryWorldNew);
+		RekeyBoundaryWorld(InNewFrame - 1, BoundaryWorldPrev);
+	}
+
+	// Mode 2/3: also restore a hold key at the drag-start frame with the control's original world, if the drag net-swept a key.
 	if (Scratch && Scratch->DragStartFrame.IsSet())
 	{
 		const FFrameNumber StartFrame = Scratch->DragStartFrame.GetValue();
@@ -376,7 +414,10 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 			}
 		}
 
-		if (bNetSwept && Scratch->DragStartWorld.IsSet())
+		// Add the hold key when the drag swept past a key, landed on one, or in mode 3 always (never at the boundary's own pair).
+		const bool bAtBoundaryPair = (StartFrame == InNewFrame || StartFrame == InNewFrame - 1);
+		const bool bShouldHold = !bAtBoundaryPair && (Mode == 3 || bNetSwept || bLandedOnKey);
+		if (bShouldHold && Scratch->DragStartWorld.IsSet())
 		{
 			// Restore the hold key at the drag-start frame from its captured world.
 			KeyControlWorldInCurrentSpaceAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, StartFrame, Scratch->DragStartWorld.GetValue());
@@ -400,9 +441,9 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 				}
 			}
 		}
-		// Not net-swept: drop a hold key we added. Skip if the drag started on the user's authored frame, or if the drag-start
-		// frame is the boundary's own relocated pair (InNewFrame / InNewFrame-1) - removing there would destroy that pair.
-		else if (!Scratch->bDragStartAuthored && StartFrame != InNewFrame && StartFrame != InNewFrame - 1)
+		// Otherwise drop a hold key we added (mode 2 only - mode 3 always holds). Skip on the drag's authored start frame,
+		// or when the drag-start frame is the boundary's own relocated pair.
+		else if (Mode != 3 && !Scratch->bDragStartAuthored && !bAtBoundaryPair)
 		{
 			auto RemoveAt = [](auto* Channel, FFrameNumber Frame)
 			{
@@ -416,7 +457,7 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 		}
 	}
 
-	// Re-solve tangents on every channel we rewrote (deferred swept re-keys in modes 1/2, and the mode-2 hold key).
+	// Re-solve tangents on every channel we rewrote (deferred/boundary re-keys in modes 1/2/3, and the mode 2/3 hold key).
 	if (DeferredSweptFrames.Num() > 0 || (Scratch && Scratch->DragStartFrame.IsSet()))
 	{
 		for (FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel) { Channel->AutoSetTangents(); } }
