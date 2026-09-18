@@ -56,6 +56,7 @@ void SRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InV
 	SuperArgs.OnMouseButtonClick(Delegates.OnMouseButtonClick);
 	SuperArgs.OnMouseButtonDoubleClick(Delegates.OnMouseButtonDoubleClick);
 	SuperArgs.OnSetExpansionRecursive(Delegates.OnSetExpansionRecursive);
+	SuperArgs.OnIsSelectableOrNavigable(this, &SRigHierarchyTreeView::IsElementSelectable);
 	SuperArgs.HighlightParentNodesForSelection(true);
 	SuperArgs.AllowInvisibleItemSelection(true);  //without this we deselect everything when we filter or we collapse
 	
@@ -951,6 +952,16 @@ TArray<FRigHierarchyKey> SRigHierarchyTreeView::GetSelectedKeys() const
 		Keys.Add(SelectedElement->Key);
 	}
 	return Keys;
+}
+
+bool SRigHierarchyTreeView::IsElementSelectable(TSharedPtr<FRigHierarchyTreeElement> InElement) const
+{
+	if (!InElement.IsValid() || !Delegates.OnRigTreeIsItemVisible.IsBound())
+	{
+		return true;
+	}
+
+	return InElement->FilterResult == ERigTreeFilterResult::Shown;
 }
 
 const TSharedPtr<FRigHierarchyTreeElement>* SRigHierarchyTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const

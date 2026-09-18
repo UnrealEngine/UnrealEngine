@@ -112,6 +112,9 @@ public:
 	const TArray<TSharedPtr<FRigHierarchyTreeElement>>& GetRootElements() const { return RootElements; }
 	FRigHierarchyTreeDelegates& GetRigTreeDelegates() { return Delegates; }
 
+	/** Returns true if the element can be selected. */
+	bool IsElementSelectable(TSharedPtr<FRigHierarchyTreeElement> InElement) const;
+
 	/** Given a position, return the item under that position. If nothing is there, return null. */
 	const TSharedPtr<FRigHierarchyTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
 
