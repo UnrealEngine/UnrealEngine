@@ -190,12 +190,12 @@ void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 
 							for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
 							{
-								if (Cards.ImportedMesh)
+								if (Cards.GetMesh())
 								{
 									Asset.Details.CardMeshCount += 1;
-									if (Cards.ImportedMesh->GetNumLODs())
+									if (Cards.GetMesh()->GetNumLODs())
 									{
-										Asset.Details.CardMeshVertices += Cards.ImportedMesh->GetNumVertices(0);
+										Asset.Details.CardMeshVertices += Cards.GetMesh()->GetNumVertices(0);
 									}
 									for (const TObjectPtr<UTexture2D>& Texture : Cards.Textures.Textures)
 									{
@@ -209,12 +209,12 @@ void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 							}
 							for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
 							{
-								if (Meshes.ImportedMesh)
+								if (Meshes.GetMesh())
 								{
 									Asset.Details.VolumeMeshCount += 1;
-									if (Meshes.ImportedMesh->GetNumLODs())
+									if (Meshes.GetMesh()->GetNumLODs())
 									{
-										Asset.Details.VolumeMeshVertices += Meshes.ImportedMesh->GetNumVertices(0);
+										Asset.Details.VolumeMeshVertices += Meshes.GetMesh()->GetNumVertices(0);
 									}
 									for (const TObjectPtr<UTexture2D>& Texture : Meshes.Textures.Textures)
 									{

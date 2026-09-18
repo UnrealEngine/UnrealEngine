@@ -1215,7 +1215,7 @@ namespace UE::MetaHuman::Private
 
 		for (const FHairGroupsMeshesSourceDescription& HelmetDesc : HelmetsArray)
 		{
-			if (UStaticMesh* Mesh = HelmetDesc.ImportedMesh)
+			if (UStaticMesh* Mesh = HelmetDesc.GetMesh())
 			{
 				if (LODsCoveredByCards.Contains(HelmetDesc.LODIndex))
 				{
@@ -1917,7 +1917,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			TArray<FHairGroupsMeshesSourceDescription>& HelmetsArray = NewGroom->GetHairGroupsMeshes();
 			for (FHairGroupsMeshesSourceDescription& HelmetDesc : HelmetsArray)
 			{
-				if (UStaticMesh* OriginalHelmetMesh = HelmetDesc.ImportedMesh)
+				if (UStaticMesh* OriginalHelmetMesh = HelmetDesc.GetMesh())
 				{
 					UStaticMesh* DuplicatedHelmetMesh = DuplicateObject<UStaticMesh>(
 						OriginalHelmetMesh,

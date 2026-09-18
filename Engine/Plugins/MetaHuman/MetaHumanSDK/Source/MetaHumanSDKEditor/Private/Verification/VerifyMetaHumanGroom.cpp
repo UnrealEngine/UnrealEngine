@@ -532,12 +532,12 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	Args.Add(TEXT("GroupIndex"), MeshesDescription.GroupIndex);
 
 	// Helmet does not have any mesh data associated
-	if (!MeshesDescription.ImportedMesh)
+	if (!MeshesDescription.GetMesh())
 	{
 		return;
 	}
 
-	const TObjectPtr<class UStaticMesh>& HairMesh = MeshesDescription.ImportedMesh;
+	const TObjectPtr<class UStaticMesh>& HairMesh = MeshesDescription.GetMesh();
 	Args.Add(TEXT("MeshName"), FText::FromName(HairMesh.GetFName()));
 
 	// 3016 helmet mesh not aligned with strand data - get extents and check overlap is 70% of the smallest volume

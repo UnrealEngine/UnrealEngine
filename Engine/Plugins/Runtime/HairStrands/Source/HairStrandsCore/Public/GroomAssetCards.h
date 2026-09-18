@@ -129,8 +129,10 @@ struct FHairGroupsCardsSourceDescription
 	UPROPERTY(EditAnywhere, Category = "CardsSource")
 	EHairCardsGuideType GuideType;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "CardsSource", meta = (DisplayName = "Mesh"))
 	TObjectPtr<UStaticMesh> ImportedMesh = nullptr;
+#endif
 
 	UPROPERTY(EditAnywhere, Category = "CardsSource")
 	FHairGroupCardsTextures Textures;

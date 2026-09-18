@@ -252,9 +252,9 @@ static void ProcessSkeletalMeshes(
 				// Cards - Duplicate all cards static meshes (prior to deformation)
 				for (FHairGroupsCardsSourceDescription& Desc : NewGroom->GetHairGroupsCards())
 				{
-					if (Desc.ImportedMesh)
+					if (Desc.GetMesh())
 					{
-						Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.ImportedMesh, OuterForGeneratedObjects);
+						Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.GetMesh(), OuterForGeneratedObjects);
 						GroomBuiltData.Metadata.Emplace(Desc.ImportedMesh, TEXT("Grooms"), Desc.ImportedMesh->GetName());
 					}
 				}
@@ -262,9 +262,9 @@ static void ProcessSkeletalMeshes(
 				// Meshes - Duplicate all cards static meshes (prior to deformation)
 				for (FHairGroupsMeshesSourceDescription& Desc : NewGroom->GetHairGroupsMeshes())
 				{
-					if (Desc.ImportedMesh)
+					if (Desc.GetMesh())
 					{
-						Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.ImportedMesh, OuterForGeneratedObjects);
+						Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.GetMesh(), OuterForGeneratedObjects);
 						GroomBuiltData.Metadata.Emplace(Desc.ImportedMesh, TEXT("Grooms"), Desc.ImportedMesh->GetName());
 					}
 				}

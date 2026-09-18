@@ -8,7 +8,6 @@
 
 FHairGroupsMeshesSourceDescription::FHairGroupsMeshesSourceDescription()
 {
-	 ImportedMesh = nullptr;
 	 MaterialSlotName = NAME_None;
 	 GroupIndex = 0;
 	 LODIndex = -1;
@@ -20,7 +19,16 @@ bool FHairGroupsMeshesSourceDescription::operator==(const FHairGroupsMeshesSourc
 		GroupIndex == A.GroupIndex && 
 		LODIndex == A.LODIndex &&
 		MaterialSlotName == A.MaterialSlotName &&
-		ImportedMesh == A.ImportedMesh;
+		GetMesh() == A.GetMesh();
+}
+
+UStaticMesh* FHairGroupsMeshesSourceDescription::GetMesh() const
+{
+#if WITH_EDITORONLY_DATA
+	return ImportedMesh;
+#else
+	return nullptr;
+#endif
 }
 
 FString FHairGroupsMeshesSourceDescription::GetMeshKey() const

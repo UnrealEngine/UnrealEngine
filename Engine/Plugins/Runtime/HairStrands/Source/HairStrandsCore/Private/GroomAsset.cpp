@@ -1518,7 +1518,9 @@ void UGroomAsset::PostLoad()
 		{
 			Group.bInvertUV = true;
 			Group.SourceType_DEPRECATED = EHairCardsSourceType::Imported;
+			#if WITH_EDITORONLY_DATA
 			Group.ImportedMesh = Group.ProceduralMesh_DEPRECATED;
+			#endif
 			Group.ProceduralMesh_DEPRECATED = nullptr;
 			Group.ImportedMeshKey = FString();
 		}

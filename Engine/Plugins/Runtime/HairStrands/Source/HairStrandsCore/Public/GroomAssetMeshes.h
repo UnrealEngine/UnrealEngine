@@ -29,8 +29,10 @@ struct FHairGroupsMeshesSourceDescription
 	UPROPERTY()
 	FName MaterialSlotName;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "MeshSettings", meta = (ToolTip = "Mesh settings"))
-	TObjectPtr<class UStaticMesh> ImportedMesh;
+	TObjectPtr<UStaticMesh> ImportedMesh = nullptr;
+#endif
 
 	UPROPERTY(EditAnywhere, Category = "MeshesSource")
 	FHairGroupCardsTextures Textures;
@@ -48,6 +50,7 @@ struct FHairGroupsMeshesSourceDescription
 
 	UE_API bool operator==(const FHairGroupsMeshesSourceDescription& A) const;
 
+	UE_API UStaticMesh* GetMesh() const;
 	UE_API FString GetMeshKey() const;
 	UE_API bool HasMeshChanged() const;
 	UE_API void UpdateMeshKey();

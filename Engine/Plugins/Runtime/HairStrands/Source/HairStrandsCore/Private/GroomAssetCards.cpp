@@ -36,7 +36,7 @@ bool FHairGroupsCardsSourceDescription::operator==(const FHairGroupsCardsSourceD
 		MaterialSlotName == A.MaterialSlotName &&
 		GroupIndex == A.GroupIndex &&
 		LODIndex == A.LODIndex &&
-		ImportedMesh == A.ImportedMesh;
+		GetMesh() == A.GetMesh();
 }
 
 FString FHairGroupsCardsSourceDescription::GetMeshKey() const
