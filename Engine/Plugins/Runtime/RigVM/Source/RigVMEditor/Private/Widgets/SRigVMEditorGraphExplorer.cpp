@@ -1556,7 +1556,7 @@ void SRigVMEditorGraphExplorer::OnCopy()
 	const FString OutputString = GetElementCopyText(Selection[0]);
 	if (!OutputString.IsEmpty())
 	{
-		FPlatformApplicationMisc::ClipboardCopy(OutputString.GetCharArray().GetData());
+		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
 	}
 }
 
@@ -1757,7 +1757,7 @@ bool SRigVMEditorGraphExplorer::CanPasteVariable() const
 	{
 		FBPVariableDescription Description;
 		FStringOutputDevice Errors;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(TEXT("BPVar"));
+		const TCHAR* Import = *ClipboardText + FCString::Strlen(TEXT("BPVar"));
 		FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, 0, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 
 		return Errors.IsEmpty();
@@ -1768,7 +1768,7 @@ bool SRigVMEditorGraphExplorer::CanPasteVariable() const
 		FRigVMGraphVariableDescription Description;
 
 		FStringOutputDevice Errors;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(TEXT("RigVMVar"));
+		const TCHAR* Import = *ClipboardText + FCString::Strlen(TEXT("RigVMVar"));
 		FRigVMGraphVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, 0, &Errors, FRigVMGraphVariableDescription::StaticStruct()->GetName());
 
 		return Errors.IsEmpty();
@@ -1802,7 +1802,7 @@ void SRigVMEditorGraphExplorer::PasteLocalVariableFromText(const FString& InText
 	{
 		FStringOutputDevice Errors;
 		FBPVariableDescription Description;
-		const TCHAR* Import = InText.GetCharArray().GetData() + FCString::Strlen(TEXT("BPVar"));
+		const TCHAR* Import = *InText + FCString::Strlen(TEXT("BPVar"));
 		FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, PPF_None, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 		if (Errors.IsEmpty())
 		{
@@ -1814,7 +1814,7 @@ void SRigVMEditorGraphExplorer::PasteLocalVariableFromText(const FString& InText
 	{
 		FStringOutputDevice Errors;
 		FRigVMGraphVariableDescription Description;
-		const TCHAR* Import = InText.GetCharArray().GetData() + FCString::Strlen(TEXT("RigVMVar"));
+		const TCHAR* Import = *InText + FCString::Strlen(TEXT("RigVMVar"));
 		FRigVMGraphVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, PPF_None, &Errors, FRigVMGraphVariableDescription::StaticStruct()->GetName());
 		if (Errors.IsEmpty())
 		{
