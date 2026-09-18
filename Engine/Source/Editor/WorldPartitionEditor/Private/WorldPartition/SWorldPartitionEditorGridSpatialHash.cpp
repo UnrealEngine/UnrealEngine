@@ -205,6 +205,7 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 			FSlateFontInfo CoordsFont;
 			FVector2D DefaultCoordTextSize;
 			bool bNeedsGradient = true;
+			int32 FittedFontSize = 8;
 			// Use top-left coordinate as default coord text
 			const FString DefaultCoordText(FString::Printf(TEXT("(%lld,%lld)"), TopLeftW.X / EffectiveCellSize, TopLeftW.Y / EffectiveCellSize));
 			for(int32 DesiredFontSize = 24; DesiredFontSize >= 8; DesiredFontSize -= 2)
@@ -215,6 +216,7 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 				if (CellScreenSize > DefaultCoordTextSize.X)
 				{
 					bNeedsGradient = (DesiredFontSize == 8);
+					FittedFontSize = DesiredFontSize;
 					break;
 				}
 			}
@@ -223,7 +225,12 @@ int32 SWorldPartitionEditorGridSpatialHash::PaintGrid(const FGeometry& AllottedG
 			{
 				static float GradientDistance = WantedCellScreenSize;
 				float ColorGradient = bNeedsGradient ? FMath::Min((CellScreenSize - DefaultCoordTextSize.X) / GradientDistance, 1.0f) : 1.0f;
-				const FLinearColor CoordTextColor(1.0f, 1.0f, 1.0f, ColorGradient);
+				const FLinearColor CoordTextColor(1.0f, 1.0f, 1.0f, ColorGradient * CellCoordsOpacity);
+
+				constexpr double CellFillRatio = 0.9;
+				const double CoordTextWidth = FMath::Max(DefaultCoordTextSize.X, 1.0);
+				const int32 MaxFontSizeForCell = FMath::Max(FMath::FloorToInt32(FittedFontSize * CellFillRatio * (CellScreenSize / CoordTextWidth)), FittedFontSize);
+				CoordsFont = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Clamp(FMath::RoundToInt32(FittedFontSize * CellCoordsScale), 1, MaxFontSizeForCell));
 
 				for (int64 y = TopLeftW.Y; y < BottomRightW.Y; y += EffectiveCellSize)
 				{

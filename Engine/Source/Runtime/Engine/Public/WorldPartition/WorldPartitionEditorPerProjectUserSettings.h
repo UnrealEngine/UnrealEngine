@@ -72,6 +72,8 @@ public:
 		, bHideLevelInstanceContent(true)
 		, bDisableLoadingOfLastLoadedRegions(false)
 		, MinimapUnloadedOpacity(0.66f)
+		, CellCoordsOpacity(1.0f)
+		, CellCoordsScale(1.0f)
 #endif
 	{}
 
@@ -128,6 +130,34 @@ public:
 		if (MinimapUnloadedOpacity != InMinimapUnloadedOpacity)
 		{
 			MinimapUnloadedOpacity = InMinimapUnloadedOpacity;
+			SaveConfig();
+		}
+	}
+
+	float GetCellCoordsOpacity() const
+	{
+		return CellCoordsOpacity;
+	}
+
+	void SetCellCoordsOpacity(float InCellCoordsOpacity)
+	{
+		if (CellCoordsOpacity != InCellCoordsOpacity)
+		{
+			CellCoordsOpacity = InCellCoordsOpacity;
+			SaveConfig();
+		}
+	}
+
+	float GetCellCoordsScale() const
+	{
+		return CellCoordsScale;
+	}
+
+	void SetCellCoordsScale(float InCellCoordsScale)
+	{
+		if (CellCoordsScale != InCellCoordsScale)
+		{
+			CellCoordsScale = InCellCoordsScale;
 			SaveConfig();
 		}
 	}
@@ -207,6 +237,14 @@ private:
 
 	UPROPERTY(config, EditAnywhere, Category = Default, meta = (ClampMin=0.0, ClampMax=1.0))
 	float MinimapUnloadedOpacity;
+
+	/** Opacity of the grid cell coordinates, combined with the fade applied as cells approach the minimum readable size. */
+	UPROPERTY(config, EditAnywhere, Category = Default, meta = (ClampMin=0.0, ClampMax=1.0))
+	float CellCoordsOpacity;
+
+	/** Multiplier applied to the font size range the grid cell coordinates are picked from, so they stay legible at any display scale. */
+	UPROPERTY(config, EditAnywhere, Category = Default, meta = (ClampMin=0.5, ClampMax=2.0))
+	float CellCoordsScale;
 
 	UPROPERTY(config)
 	TMap<TSoftObjectPtr<UWorld>, FWorldPartitionPerWorldSettings> PerWorldEditorSettings;

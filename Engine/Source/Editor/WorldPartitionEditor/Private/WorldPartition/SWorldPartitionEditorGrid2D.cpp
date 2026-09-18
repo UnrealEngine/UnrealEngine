@@ -380,6 +380,39 @@ TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateUnloadedOpaci
 		.IsEnabled(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::IsMiniMapUnloadedOpacityEnabled);
 }
 
+TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateCellCoordsOpacitySlider() const
+{
+	// Never allow a fully transparent value, otherwise the enabled Coordinates toggle looks broken.
+	const float OpacityMinValue = 0.1f;
+	const float OpacityMaxValue = 1.0f;
+
+	return
+		SNew(SSlider)
+		.ToolTipText(LOCTEXT("CellCoordsOpacityToolTip", "Adjust the opacity of the grid cell coordinates."))
+		.MinValue(OpacityMinValue)
+		.MaxValue(OpacityMaxValue)
+		.Value(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::GetCellCoordsOpacity)
+		.OnValueChanged(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SetCellCoordsOpacity)
+		.OnMouseCaptureEnd(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SaveCellCoordsOpacityUserSetting)
+		.IsEnabled(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::AreCellCoordsOptionsEnabled);
+}
+
+TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateCellCoordsScaleSlider() const
+{
+	const float ScaleMinValue = 0.5f;
+	const float ScaleMaxValue = 2.0f;
+
+	return
+		SNew(SSlider)
+		.ToolTipText(LOCTEXT("CellCoordsScaleToolTip", "Adjust the display size of the grid cell coordinates. Larger sizes require zooming closer before the coordinates fit inside a cell."))
+		.MinValue(ScaleMinValue)
+		.MaxValue(ScaleMaxValue)
+		.Value(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::GetCellCoordsScale)
+		.OnValueChanged(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SetCellCoordsScale)
+		.OnMouseCaptureEnd(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SaveCellCoordsScaleUserSetting)
+		.IsEnabled(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::AreCellCoordsOptionsEnabled);
+}
+
 TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateOptionsMenu() const
 {
 	static const FName MenuName(TEXT("WorldPartition.OptionsMenu"));
@@ -397,6 +430,13 @@ TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateOptionsMenu()
 	FToolMenuSection& SectionMinimap = OptionsMenu->AddSection(SectionMinimapName, LOCTEXT("WorldPartitionOptionsMenuMinimap", "Minimap"));
 	static const FName SliderUnloadedOpacityName(TEXT("UnloadedOpacity"));
 	SectionMinimap.AddEntry(FToolMenuEntry::InitWidget(SliderUnloadedOpacityName, GenerateUnloadedOpacitySlider(), LOCTEXT("UnloadedOpacity", "Unloaded Opacity"), true));	
+
+	static const FName SectionCoordinatesName("Options.Coordinates");
+	FToolMenuSection& SectionCoordinates = OptionsMenu->AddSection(SectionCoordinatesName, LOCTEXT("WorldPartitionOptionsMenuCoordinates", "Coordinates"));
+	static const FName SliderCellCoordsOpacityName("CellCoordsOpacity");
+	SectionCoordinates.AddEntry(FToolMenuEntry::InitWidget(SliderCellCoordsOpacityName, GenerateCellCoordsOpacitySlider(), LOCTEXT("CellCoordsOpacity", "Opacity"), true));
+	static const FName SliderCellCoordsScaleName("CellCoordsScale");
+	SectionCoordinates.AddEntry(FToolMenuEntry::InitWidget(SliderCellCoordsScaleName, GenerateCellCoordsScaleSlider(), LOCTEXT("CellCoordsSize", "Size"), true));
 
 	return UToolMenus::Get()->GenerateWidget(MenuName, FToolMenuContext(CommandList));
 }
@@ -466,7 +506,10 @@ SWorldPartitionEditorGrid2D::SWorldPartitionEditorGrid2D()
 	FWorldBrowserModule& WorldBrowserModule = FModuleManager::LoadModuleChecked<FWorldBrowserModule>("WorldBrowser");
 	WorldBrowserModule.OnShutdown().AddLambda([](){ FEditorCommands::Unregister(); });
 
-	MiniMapUnloadedOpacity = GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetMinimapUnloadedOpacity();
+	const UWorldPartitionEditorPerProjectUserSettings* Settings = GetDefault<UWorldPartitionEditorPerProjectUserSettings>();
+	MiniMapUnloadedOpacity = Settings->GetMinimapUnloadedOpacity();
+	CellCoordsOpacity = Settings->GetCellCoordsOpacity();
+	CellCoordsScale = Settings->GetCellCoordsScale();
 }
 
 SWorldPartitionEditorGrid2D::~SWorldPartitionEditorGrid2D()
@@ -672,6 +715,26 @@ void SWorldPartitionEditorGrid2D::BindCommands()
 void SWorldPartitionEditorGrid2D::SaveMiniMapUnloadedOpacityUserSetting()
 {
 	GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->SetMinimapUnloadedOpacity(MiniMapUnloadedOpacity);
+}
+
+void SWorldPartitionEditorGrid2D::SaveCellCoordsOpacityUserSetting()
+{
+	GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->SetCellCoordsOpacity(CellCoordsOpacity);
+}
+
+void SWorldPartitionEditorGrid2D::SaveCellCoordsScaleUserSetting()
+{
+	GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->SetCellCoordsScale(CellCoordsScale);
+}
+
+bool SWorldPartitionEditorGrid2D::AreCellCoordsOptionsEnabled() const
+{
+	if (!GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetShowCellCoords())
+	{
+		return false;
+	}
+
+	return GetWorldPartition()->IsStreamingEnabled();
 }
 
 bool SWorldPartitionEditorGrid2D::IsMiniMapUnloadedOpacityEnabled() const

@@ -77,6 +77,8 @@ protected:
 		EVisibility IsOptionsMenuVisible() const;
 		
 		TSharedRef<SWidget> GenerateUnloadedOpacitySlider() const;
+		TSharedRef<SWidget> GenerateCellCoordsOpacitySlider() const;
+		TSharedRef<SWidget> GenerateCellCoordsScaleSlider() const;
 
 		TSharedRef<SWidget> GenerateOptionsMenu() const;
 		TSharedRef<SWidget> GenerateShowMenu() const;
@@ -237,6 +239,36 @@ protected:
 	float MiniMapUnloadedOpacity;
 	FBox2D WorldMiniMapBounds;
 	FSlateBrush WorldMiniMapBrush;
+
+	// Grid cell coordinates
+	void SaveCellCoordsOpacityUserSetting();
+	void SaveCellCoordsScaleUserSetting();
+
+	/** Both coordinate sliders are meaningless unless the coordinates are actually being drawn. */
+	bool AreCellCoordsOptionsEnabled() const;
+
+	float GetCellCoordsOpacity() const
+	{
+		return CellCoordsOpacity;
+	}
+
+	void SetCellCoordsOpacity(float InOpacity)
+	{
+		CellCoordsOpacity = InOpacity;
+	}
+
+	float GetCellCoordsScale() const
+	{
+		return CellCoordsScale;
+	}
+
+	void SetCellCoordsScale(float InScale)
+	{
+		CellCoordsScale = InScale;
+	}
+
+	float CellCoordsOpacity;
+	float CellCoordsScale;
 
 	// Profiling
 	mutable double TickTime;
