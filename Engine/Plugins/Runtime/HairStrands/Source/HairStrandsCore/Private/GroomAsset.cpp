@@ -1767,6 +1767,22 @@ static bool IsStrandsLODAttributes(const FName PropertyName)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, GlobalInterpolation);
 }
 
+// Ensure the groom asset as at least one LOD (a groom requires at least one LOD)
+static bool RestoreEmptyLODs(TArray<FHairGroupsLOD>& InOutGroupsLOD)
+{
+	bool bRestored = false;
+	const FHairGroupsLOD Default = FHairGroupsLOD::GetDefault();
+	for (FHairGroupsLOD& GroupLOD : InOutGroupsLOD)
+	{
+		if (GroupLOD.LODs.IsEmpty())
+		{
+			GroupLOD.LODs = Default.LODs;
+			bRestored = true;
+		}
+	}
+	return bRestored;
+}
+
 static bool IsRiggingSettings(const FName PropertyName)
 {
 	return
@@ -1842,6 +1858,13 @@ void UGroomAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 		IsStrandsLODAttributes(PropertyName) || 
 		IsCardsAttributes(PropertyName) || 
 		IsMeshesAttributes(PropertyName);
+
+	// Insure that each group has at least one LOD prior to rebuilding the groom data
+	if (bNeedRebuildDerivedData && RestoreEmptyLODs(GetHairGroupsLOD()))
+	{
+		UE_LOGF(LogHairStrands, Warning, "[Groom] %ls: a hair group had no LOD left. LOD 0 has been restored.", *GetName());
+	}
+
 	if (bNeedRebuildDerivedData)
 	{
 		CacheDerivedDatas();
