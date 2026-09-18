@@ -600,14 +600,6 @@ void ALevelEntity::PreSave(FObjectPreSaveContext ObjectSaveContext)
 				});
 		}
 
-#if WITH_EDITORONLY_DATA
-		if (!bShouldSave)
-		{
-			// Also consider the level entity's packed entities.
-			bShouldSave = !GetLevelEntity()->GetPackedEntities().IsEmpty();
-		}
-#endif // WITH_EDITORONLY_DATA
-
 		if (!bShouldSave)
 		{
 			SetFlags(RF_Transient);

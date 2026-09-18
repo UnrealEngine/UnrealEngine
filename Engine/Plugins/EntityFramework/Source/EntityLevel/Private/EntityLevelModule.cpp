@@ -5,7 +5,6 @@
 #include "EntityProxyActor.h"
 #include "LevelEntity.h"
 #include "Modules/ModuleManager.h"
-#include "PackedEntityPacking.h"
 
 
 // Note: Just to be on the safe side, I'm temporarily changing this to inherit from IModuleInterface instead of IEntityCoreModule
@@ -52,20 +51,11 @@ void FEntityLevelModule::StartupModule()
 		}
 		return FTypedElementHandle();
 	});
-
-	#endif
-
-	#if WITH_EDITORONLY_DATA
-	UE::EntityPacking::RegisterPackedEntityPacking();
 	#endif
 }
 
 void FEntityLevelModule::ShutdownModule()
 {
-	#if WITH_EDITORONLY_DATA
-	UE::EntityPacking::UnregisterPackedEntityPacking();
-	#endif
-
 	#if WITH_EDITOR
 	// Passing nullptr here clears our handler
 	UE::EntityTypedElementSupport::Private::RegisterEntitySelectionElementGetter(nullptr);
