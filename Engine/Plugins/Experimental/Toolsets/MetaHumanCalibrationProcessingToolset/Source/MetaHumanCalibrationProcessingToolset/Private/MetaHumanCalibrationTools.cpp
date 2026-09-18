@@ -121,6 +121,13 @@ namespace UE::MetaHumanCalibrationToolset::Private
 				TEXT("BoardConfig is invalid: square counts must be >= 1 and square size must be > 0 cm."));
 		}
 
+		if (InBoardConfig.BoardPatternWidth == InBoardConfig.BoardPatternHeight
+			|| (InBoardConfig.BoardPatternWidth % 2 == InBoardConfig.BoardPatternHeight % 2))
+		{
+			return FGateResult::Fail(ErrorLabel::InvalidBoardConfig,
+				TEXT("BoardConfig is symmetrical (both dimensions have the same parity or are equal). Symmetrical chessboards cause 180-degree orientation ambiguity and stereo calibration failure. Use an asymmetric board with one odd and one even dimension (e.g. 11x16)."));
+		}
+
 		// Region sanity for both cameras (Min in [0,1], Max in [0,1], Min < Max).
 		auto CheckRegion = [](const FCalibrationRegionOfInterest& R, const TCHAR* Which) -> TOptional<FString>
 		{

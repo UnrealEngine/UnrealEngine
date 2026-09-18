@@ -50,7 +50,7 @@ public:
 	 * @param CaptureData    The stereo UFootageCaptureData asset to calibrate (footage containing a
 	 *                       calibration chessboard).
 	 * @param BoardConfig    The real chessboard used to record the footage - see FCalibrationBoardConfig.
-	 *                       REQUIRED; do NOT guess or pass an empty object.
+	 *                       REQUIRED; do NOT guess or pass an empty or symmetrical board.
 	 * @param Options        FCalibrationOptions tuning; see its per-property docs for defaults. Do not
 	 *                       replace omitted numeric fields with zero. SelectedFrames is REQUIRED here -
 	 *                       do NOT pass {} or an empty array.
@@ -74,7 +74,7 @@ public:
 	 *
 	 * @param CaptureData    The stereo UFootageCaptureData asset to scan for candidate frames.
 	 * @param BoardConfig    The real chessboard used to record the footage - see FCalibrationBoardConfig.
-	 *                       REQUIRED; do NOT guess or pass an empty object.
+	 *                       REQUIRED; do NOT guess or pass an empty or symmetrical board.
 	 * @param Options        Optional FCalibrationOptions tuning; pass {} for defaults. Only
 	 *                       MaximumEdgeBlurPercent and RegionCameraA/B apply here; the other fields are
 	 *                       ignored - see FCalibrationOptions.

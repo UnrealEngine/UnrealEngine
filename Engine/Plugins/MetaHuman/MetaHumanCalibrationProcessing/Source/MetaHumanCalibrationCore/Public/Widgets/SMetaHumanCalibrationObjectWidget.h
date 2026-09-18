@@ -9,6 +9,8 @@
 #include "Modules/ModuleManager.h"
 
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 
 template<class FObjectType>
 class SMetaHumanCalibrationObjectWidget : public SCompoundWidget
@@ -16,21 +18,25 @@ class SMetaHumanCalibrationObjectWidget : public SCompoundWidget
 public:
 
 	DECLARE_DELEGATE_OneParam(FOnObjectChanged, const FPropertyChangedEvent&);
+	DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnGetHeaderWidget);
 
 	SLATE_BEGIN_ARGS(SMetaHumanCalibrationObjectWidget)
 		: _Object(nullptr)
 		, _OnObjectChanged(nullptr)
+		, _OnGetHeaderWidget(nullptr)
 		{
 		}
 
 		SLATE_ARGUMENT(TWeakObjectPtr<FObjectType>, Object)
 		SLATE_EVENT(FOnObjectChanged, OnObjectChanged)
+		SLATE_EVENT(FOnGetHeaderWidget, OnGetHeaderWidget)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs)
 	{
 		check(InArgs._Object.Get());
 		OnObjectChanged = InArgs._OnObjectChanged;
+		OnGetHeaderWidget = InArgs._OnGetHeaderWidget;
 
 		FDetailsViewArgs DetailsViewArgs;
 		DetailsViewArgs.bLockable = false;
@@ -43,12 +49,26 @@ public:
 			FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
+		TSharedRef<SWidget> HeaderWidget = OnGetHeaderWidget.IsBound()
+			? OnGetHeaderWidget.Execute()
+			: SNullWidget::NullWidget;
+
 		ChildSlot
 			[
-				SNew(SScrollBox)
-				+ SScrollBox::Slot()
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
-					DetailsView->AsShared()
+					HeaderWidget
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					SNew(SScrollBox)
+					+ SScrollBox::Slot()
+					[
+						DetailsView->AsShared()
+					]
 				]
 			];
 
@@ -76,5 +96,6 @@ private:
 	}
 
 	FOnObjectChanged OnObjectChanged;
+	FOnGetHeaderWidget OnGetHeaderWidget;
 	TSharedPtr<IDetailsView> DetailsView;
 };

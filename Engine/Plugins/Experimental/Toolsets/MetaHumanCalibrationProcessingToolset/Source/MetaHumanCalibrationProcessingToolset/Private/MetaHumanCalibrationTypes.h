@@ -75,6 +75,8 @@ struct FCalibrationRegionOfInterest
  * The physical chessboard used to record the calibration footage: the board's square counts plus the
  * size of one square in centimeters. REQUIRED - a wrong board makes the solve or detection fail, or
  * silently produce garbage. Do NOT guess; if the dimensions are unknown, ask the user.
+ * Must be asymmetric with mixed parity: one dimension odd, one even (e.g. 11x16). Equal or same-parity
+ * dimensions (e.g. 10x10, 11x9) fail.
  */
 USTRUCT(BlueprintType)
 struct FCalibrationBoardConfig

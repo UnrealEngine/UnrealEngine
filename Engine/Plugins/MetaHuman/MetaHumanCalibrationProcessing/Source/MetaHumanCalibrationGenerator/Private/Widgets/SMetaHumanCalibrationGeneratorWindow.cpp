@@ -34,6 +34,10 @@
 
 #include "Misc/MessageDialog.h"
 
+#include "SWarningOrErrorBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Layout/Visibility.h"
+
 #define LOCTEXT_NAMESPACE "SMetaHumanCalibrationGeneratorWindow"
 
 namespace UE::MetaHuman::Private
@@ -905,7 +909,8 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterConfigTabSpawner(TSharedRef<F
 
 		ConfigTab = SNew(SMetaHumanCalibrationConfigWidget)
 			.Object(State->Config.Get())
-			.OnObjectChanged(this, &SMetaHumanCalibrationGeneratorWindow::OnDetailsPropertyChanged);
+			.OnObjectChanged(this, &SMetaHumanCalibrationGeneratorWindow::OnDetailsPropertyChanged)
+			.OnGetHeaderWidget(this, &SMetaHumanCalibrationGeneratorWindow::GenerateSymmetricalBoardWarningIfNeeded);
 
 		DockTab->SetContent(
 			ConfigTab.ToSharedRef()
@@ -918,6 +923,39 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterConfigTabSpawner(TSharedRef<F
 		.SetDisplayName(LOCTEXT("ConfigTabSpawner", "Config"));
 
 	InWorkspaceItem->AddItem(TabSpawnerEntry.AsShared());
+}
+
+TSharedRef<SWidget> SMetaHumanCalibrationGeneratorWindow::GenerateSymmetricalBoardWarningIfNeeded() const
+{
+	const FText SymmetricalWarningMessage =
+		LOCTEXT("SymmetricalChessboardWarning", "The specified chessboard pattern is symmetrical. Symmetrical patterns can lead to 180-degree orientation ambiguity and stereo calibration failure. Consider using an asymmetric pattern (an odd number of corners along one dimension and an even number along the other).");
+
+	return SNew(SWarningOrErrorBox)
+		.MessageStyle(EMessageStyle::Warning)
+		.Padding(10.0f)
+		.Message(SymmetricalWarningMessage)
+		.Visibility_Lambda([this]() -> EVisibility
+		{
+			return IsSymmetricalBoardPattern() ? EVisibility::Visible : EVisibility::Collapsed;
+		});
+}
+
+bool SMetaHumanCalibrationGeneratorWindow::IsSymmetricalBoardPattern() const
+{
+	if (!State || !State->Config.IsValid())
+	{
+		return false;
+	}
+
+	const int32 Width = State->Config->BoardPatternWidth;
+	const int32 Height = State->Config->BoardPatternHeight;
+
+	if (Width <= 0 || Height <= 0)
+	{
+		return false;
+	}
+
+	return (Width == Height) || (Width % 2 == Height % 2);
 }
 
 FReply SMetaHumanCalibrationGeneratorWindow::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
