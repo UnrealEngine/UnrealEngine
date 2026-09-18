@@ -133,6 +133,10 @@ class AOnlineBeacon : public AActor, public FNetworkNotify
 	/** Beacon cleanup and net driver destruction */
 	ONLINESUBSYSTEMUTILS_API virtual void DestroyBeacon();
 
+	/** Reason and message of the most recent OnFailure(Reason, Message), for FOnHostConnectionFailure listeners that receive no arguments. */
+	EBeaconFailureReason GetLastFailureReason() const { return LastFailureReason; }
+	const FString& GetLastFailureMessage() const { return LastFailureMessage; }
+
 protected:
 
 	ONLINESUBSYSTEMUTILS_API void CleanupNetDriver();
@@ -167,4 +171,7 @@ protected:
 
 	/** overridden to return that player controllers are capable of RPCs */
 	ONLINESUBSYSTEMUTILS_API virtual bool HasNetOwner() const override;
+
+	EBeaconFailureReason LastFailureReason = EBeaconFailureReason::Unknown;
+	FString LastFailureMessage;
 };

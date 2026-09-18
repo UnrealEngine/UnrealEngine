@@ -93,6 +93,8 @@ void AOnlineBeacon::OnFailure()
 
 void AOnlineBeacon::OnFailure(EBeaconFailureReason Reason, FStringView ErrorMessage)
 {
+	LastFailureReason = Reason;
+	LastFailureMessage = FString(ErrorMessage);
 	UE_LOGF(LogBeacon, Verbose, "Online Beacon Failure: %ls. %ls", LexToString(Reason), ErrorMessage.IsEmpty() ? TEXT("") : ErrorMessage.GetData());
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OnFailure();
