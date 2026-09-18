@@ -2,6 +2,7 @@
 
 #include "AITestsCommon.h"
 #include "Mass/ModuleElementLedger.h"
+#include "MassLedgerSweepTestBase.h"
 #include "MassLogging.h"
 #include "MassSystem.h"
 #include "MassUnloadingTestUtils.h"
@@ -21,8 +22,8 @@ namespace FMassLedgerSystemTrackerSweepTest
 namespace MassLedger = UE::Mass::ModuleElementLedger;
 namespace UnloadingModule = UE::Mass::Test::UnloadingModule;
 
-/** Shared surface for the tests that simulate unloads of the fodder package on the live ledger. */
-struct FFodderSweepTestBase : FAITestBase
+/** System-tracker-specific surface on top of the shared fodder-sweep base. */
+struct FSystemTrackerSweepTestBase : UE::Mass::Test::FFodderSweepTestBase
 {
 	/** @return whether the static subsystem wrapper registry still holds a resolved entry for the given class. */
 	static bool RegistryHasEntryFor(const UClass* SubsystemClass)
@@ -36,32 +37,6 @@ struct FFodderSweepTestBase : FAITestBase
 		}
 		return false;
 	}
-
-	/**
-	 * Restores the fodder package's ledger record, which every sweep drops for the packages it swept.
-	 * @return whether the package is Mass-relevant afterwards. A seen package with no record is skipped as Mass-free
-	 * without running a single participant or emitting any diagnostic, so callers assert on this instead of trusting
-	 * the sweep call that follows.
-	 */
-	[[nodiscard]] static bool EnsureFodderPackageIsMassRelevant(const FName FodderPackageName)
-	{
-		if (MassLedger::IsPackageMassRelevant(FodderPackageName) == false)
-		{
-			UnloadingModule::BroadcastRegisteredFor(UnloadingModule::ModuleName);
-		}
-		return MassLedger::IsPackageMassRelevant(FodderPackageName);
-	}
-
-	/**
-	 * Suppresses the sparse-element gap report an InstanceData-stage purge will make once a participant of that stage
-	 * exists - EModuleUnloadStage::InstanceData documents that none does yet. Suppressed rather than counted: how many
-	 * live entity managers report depends on the host.
-	 */
-	void SuppressSparseElementGapReport()
-	{
-		GetTestRunner().AddExpectedMessagePlain(TEXT("entities holding the dying types purely as sparse elements are not purged")
-			, EAutomationExpectedMessageFlags::Contains, -1);
-	}
 };
 
 /**
@@ -71,7 +46,7 @@ struct FFodderSweepTestBase : FAITestBase
  * one - the quarantine contract the dead-marking exists to honor. The fodder module is not a link dependency, so
  * its types are reached by name.
  */
-struct FLedger_SystemTrackerSweepDeadMarksWrapper : FFodderSweepTestBase
+struct FLedger_SystemTrackerSweepDeadMarksWrapper : FSystemTrackerSweepTestBase
 {
 	virtual bool InstantTest() override
 	{
@@ -142,7 +117,7 @@ IMPLEMENT_AI_INSTANT_TEST(FLedger_SystemTrackerSweepDeadMarksWrapper, "System.Ma
  * FLedger_SystemTrackerSweepDeadMarksWrapper, which only a first sweep in the process can observe. The name orders
  * this after that test so it keeps meeting a live index, but neither test depends on the ordering.
  */
-struct FLedger_SystemTrackerSweepRepeatKeepsQuarantine : FFodderSweepTestBase
+struct FLedger_SystemTrackerSweepRepeatKeepsQuarantine : FSystemTrackerSweepTestBase
 {
 	virtual bool InstantTest() override
 	{
@@ -196,7 +171,7 @@ IMPLEMENT_AI_INSTANT_TEST(FLedger_SystemTrackerSweepRepeatKeepsQuarantine
  * mid-sweep removals stop running from the next stage on, a mid-sweep registration sits the in-flight sweep out,
  * and the completed sweep compacts both parked lists so the next sweep sees only the survivors.
  */
-struct FLedger_MisbehavingParticipantCompaction : FFodderSweepTestBase
+struct FLedger_MisbehavingParticipantCompaction : FSystemTrackerSweepTestBase
 {
 	virtual bool InstantTest() override
 	{

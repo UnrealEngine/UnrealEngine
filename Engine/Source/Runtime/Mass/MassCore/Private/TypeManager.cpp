@@ -8,9 +8,7 @@
 #include "Mass/TestableEnsures.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/EntityRelations.h"
-#include "HAL/CriticalSection.h"
 #include "Misc/MTAccessDetector.h"
-#include "Misc/ScopeLock.h"
 #include "UObject/Package.h"
 
 
@@ -72,30 +70,13 @@ namespace UE::Mass
 		 * Registers the module-unload participant that, at the TypeInvalidation stage, drops static type
 		 * registrations of unloading packages - covering registrants whose RAII handle lives in a static and so
 		 * never runs its destructor in a merged-modules unload. An entry already dead at sweep time is dropped
-		 * too. Same re-attempt semantics as EnsureSystemTypeUnloadParticipant, registered alongside it from
+		 * too. Same re-attempt semantics as RegisterSystemTypeUnloadParticipant, registered alongside it from
 		 * RegisterBuiltInTypes.
 		 */
-		void EnsureStaticTypeRegistryUnloadParticipant()
+		void RegisterStaticTypeRegistryUnloadParticipant()
 		{
-			// locked check-then-register: keeps the retry-after-rejection semantics without giving up the
-			// exactly-once guarantee a plain magic static had
-			static FCriticalSection LatchCS;
-			static FModuleUnloadParticipantHandle Handle;
-			UE::TScopeLock ScopeLock(LatchCS);
-			// generation-checked, not just IsValid: a handle stranded by a ledger retire/revive cycle stops passing
-			// the currency check, and the re-registration below is what brings the participant back after a revival
-			if (ModuleElementLedger::IsParticipantRegistrationCurrent(Handle))
-			{
-				return;
-			}
-			// once the OnPreExit retirement has landed there is nothing to re-register with: the attempt would only
-			// revive-and-ensure a husk, on every call
-			if (FModuleElementLedger::IsRetiredAtExit())
-			{
-				return;
-			}
-			Handle.Reset();
-			Handle = ModuleElementLedger::RegisterUnloadParticipant(
+			static FLatchedUnloadParticipant Participant;
+			Participant.Register(
 				[](const EModuleUnloadStage Stage, const FModuleUnloadContext& Context)
 				{
 					if (Stage != EModuleUnloadStage::TypeInvalidation)
@@ -258,11 +239,13 @@ namespace UE::Mass
 			}
 		}
 
-		// The wrapper drain below is what puts this manager's subsystem types into FMassSystemBitSet, so the
-		// participant that invalidates those indices on module unload has to be in place first. Both registrations
-		// are process-wide no-ops after the first manager through here succeeds.
-		UE::Mass::EnsureSystemTypeUnloadParticipant();
-		UE::Mass::Private::EnsureStaticTypeRegistryUnloadParticipant();
+		// The wrapper drain below puts this manager's subsystem types into FMassSystemBitSet, so the invalidation
+		// participant has to be registered first.
+		// The element-tracker registration is a backstop for hosts where FElementBitSet::OnModuleInitialized never ran.
+		// All three are process-wide no-ops after the first manager through here succeeds.
+		UE::Mass::RegisterSystemTypeUnloadParticipant();
+		UE::Mass::RegisterElementTypeUnloadParticipant();
+		UE::Mass::Private::RegisterStaticTypeRegistryUnloadParticipant();
 
 		// this manager's own sweep: prunes the per-manager type state at TypeInvalidation
 		if (ModuleElementLedger::IsParticipantRegistrationCurrent(InstanceUnloadParticipantHandle) == false)

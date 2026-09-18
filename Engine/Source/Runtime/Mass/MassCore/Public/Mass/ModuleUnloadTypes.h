@@ -31,9 +31,12 @@ enum class EModuleUnloadStage : uint8
 	SafePoint,
 	/**
 	 * Per-entity and per-archetype instance data of the dying types gets purged while the types are still valid.
-	 * Obligation on any future participant of this stage (none exists yet): run the purge with observer
+	 * Obligations on any future participant of this stage (none exists yet): run the purge with observer
 	 * notifications suppressed, and do not assume notification quiescence at broadcast time - the SafePoint
 	 * deferral covers a phase in flight, nothing more.
+	 * Such a participant must also subscribe FElementBitSet to the element tracker's OnTypeDeadMarked, clearing a
+	 * quarantined index's per-category and aggregate classification bits together; until then they stay set, since
+	 * unpurged compositions still carry the index.
 	 */
 	InstanceData,
 	/** Registration-level state (processor lists, phase configs, observer pipelines) gets swept. */

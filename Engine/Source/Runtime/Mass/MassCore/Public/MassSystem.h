@@ -71,7 +71,7 @@ namespace UE::Mass
 	 * with no static wrappers anywhere, since a declare-only module still populates FMassSystemBitSet through
 	 * requirement resolution.
 	 */
-	UE_API void EnsureSystemTypeUnloadParticipant();
+	UE_API void RegisterSystemTypeUnloadParticipant();
 } // namespace UE::Mass
 
 /**

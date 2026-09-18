@@ -16,10 +16,13 @@
 
 #include <atomic>
 
+struct FStructTracker;
+
 /**
- * Test-and-diagnostics seams for the module-element ledger: a scoped swap of the process-global instance, a
- * deterministic injection point inside ProcessScriptPackage, and a callback-duration watchdog. On in development
- * configurations, compiled out of Shipping and Test.
+ * The module-element ledger's non-public shared surface: test-and-diagnostics seams (a scoped swap of the
+ * process-global instance, a deterministic injection point inside ProcessScriptPackage, and a callback-duration
+ * watchdog - on in development configurations, compiled out of Shipping and Test), and the production sweep body
+ * the per-tracker unload participants share.
  */
 #ifndef UE_WITH_MASS_TYPE_LEDGER_DEBUG
 #define UE_WITH_MASS_TYPE_LEDGER_DEBUG (!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
@@ -362,4 +365,21 @@ private:
 };
 #endif // UE_WITH_MASS_TYPE_LEDGER_DEBUG
 
+namespace Private
+{
+	/**
+	 * Dead-marks every type in the given tracker whose defining package the context is unloading, quarantining its
+	 * bitset index so a later type at the recycled address cannot inherit it and a reload of the module revives it.
+	 * Also permanently retires every available entry whose type no longer resolves, whichever package's unload it
+	 * dates from - unavailable with no revival path, reported once per lost entry, with the availability version
+	 * bumped.
+	 * The one TypeInvalidation-stage sweep body shared by the trackers' unload participants.
+	 * @param Tracker - the tracker to sweep.
+	 * @param Context - the unload event.
+	 * Package names are matched, which stays correct on the conservative path where the precomputed sets are empty.
+	 * @param TypeKindForLog - what to call the tracker's types in diagnostics, e.g. TEXT("element").
+	 */
+	void QuarantineUnloadingTrackerTypes(FStructTracker& Tracker, const FModuleUnloadContext& Context
+		, const TCHAR* TypeKindForLog);
+} // namespace Private
 } // namespace UE::Mass

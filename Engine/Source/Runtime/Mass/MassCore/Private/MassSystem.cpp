@@ -5,9 +5,7 @@
 #include "Mass/ModuleElementLedger.h"
 #include "ModuleElementLedgerImpl.h"
 #include "Mass/TestableEnsures.h"
-#include "HAL/CriticalSection.h"
 #include "MassLogging.h"
-#include "Misc/ScopeLock.h"
 #include "UObject/Package.h"
 
 DEFINE_TYPEBITSET(FMassSystemBitSet);
@@ -121,7 +119,7 @@ namespace UE::Mass
 		Pending.Reset();
 
 		// something got resolved, so from here on an unload of its module has to be swept
-		EnsureSystemTypeUnloadParticipant();
+		RegisterSystemTypeUnloadParticipant();
 	}
 
 	TConstArrayView<FStaticSubsystemWrapperEntry> GetStaticSubsystemWrappers()
@@ -131,28 +129,12 @@ namespace UE::Mass
 		return Private::GetResolvedSubsystemWrapperRegistry();
 	}
 
-	void EnsureSystemTypeUnloadParticipant()
+	void RegisterSystemTypeUnloadParticipant()
 	{
 		// One process-wide registration; not from the wrapper macro's static initializer, where creating the
-		// ledger under the loader lock fails the DLL load. Re-attempted on every call because the ledger can
-		// reject a registration (retiring, off-game-thread); the lock keeps the retry exactly-once.
-		static FCriticalSection LatchCS;
-		static FModuleUnloadParticipantHandle Handle;
-		UE::TScopeLock ScopeLock(LatchCS);
-		// generation-checked, not just IsValid: a handle stranded by a ledger retire/revive cycle stops passing
-		// the currency check, and the re-registration below is what brings the participant back after a revival
-		if (ModuleElementLedger::IsParticipantRegistrationCurrent(Handle))
-		{
-			return;
-		}
-		// once the OnPreExit retirement has landed there is nothing to re-register with: the attempt would only
-		// revive-and-ensure a husk, on every call
-		if (FModuleElementLedger::IsRetiredAtExit())
-		{
-			return;
-		}
-		Handle.Reset();
-		Handle = ModuleElementLedger::RegisterUnloadParticipant(
+		// ledger under the loader lock fails the DLL load.
+		static FLatchedUnloadParticipant Participant;
+		Participant.Register(
 			[](const EModuleUnloadStage Stage, const FModuleUnloadContext& Context)
 			{
 				if (Stage != EModuleUnloadStage::TypeInvalidation)
@@ -182,25 +164,9 @@ namespace UE::Mass
 						, __FUNCTION__, NumRemoved);
 				}
 
-				// Quarantines the FMassSystemBitSet index of every wrapper struct defined by an unloading package:
-				// the tracker's primary entry is keyed on the struct's pointer hash, and a later UScriptStruct on
-				// the recycled address would inherit the dead wrapper's index, resolving to the wrong subsystem.
-				// Matching by package name keeps this correct on the conservative path, where the precomputed sets
-				// are empty. TypeInvalidation runs last: the earlier stages still need these indices resolvable.
-				FStructTracker& SystemTracker = FMassSystemBitSetStructTrackerWrapper::StructTracker;
-				const int32 NumTypes = SystemTracker.Num();
-				for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
-				{
-					const UStruct* Type = SystemTracker.GetStructType(TypeIndex);
-					// runtime-fabricated FGenericSystemWrapper subclasses live in the transient package, which never
-					// appears in an unload event, so they need no explicit exclusion here
-					if (Type && Context.IsUnloading(Type->GetPackage()->GetFName()))
-					{
-						SystemTracker.MarkStructTypeDead(Type);
-						UE_LOGF(LogMass, Log, "%s: dead-marked system type %ls of unloading package %ls"
-							, __FUNCTION__, *Type->GetName(), *Type->GetPackage()->GetName());
-					}
-				}
+				// the tracker's death watch is opt-in and off by default, so this sweep is the only quarantine trigger here
+				Private::QuarantineUnloadingTrackerTypes(FMassSystemBitSetStructTrackerWrapper::StructTracker
+					, Context, TEXT("system"));
 			}
 			, TEXT("MassSystemTypeTracker"));
 	}

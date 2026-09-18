@@ -20,6 +20,7 @@
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "StructUtils/StructTypeBitSet.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -1674,5 +1675,74 @@ void FlushDeferredSweep()
 }
 
 } // namespace ModuleElementLedger
+
+FLatchedUnloadParticipant::~FLatchedUnloadParticipant()
+{
+	Unregister();
+}
+
+void FLatchedUnloadParticipant::Register(FModuleUnloadParticipantFunction&& Callback, const FName DebugName)
+{
+	UE::TScopeLock ScopeLock(LatchCS);
+	// generation-checked, not just IsValid: a handle stranded by a ledger retire/revive cycle stops passing the
+	// currency check, and the re-registration below is what brings the participant back after a revival
+	if (ModuleElementLedger::IsParticipantRegistrationCurrent(Handle))
+	{
+		return;
+	}
+	if (FModuleElementLedger::IsRetiredAtExit())
+	{
+		return;
+	}
+	Handle = ModuleElementLedger::RegisterUnloadParticipant(MoveTemp(Callback), DebugName);
+}
+
+void FLatchedUnloadParticipant::Unregister()
+{
+	UE::TScopeLock ScopeLock(LatchCS);
+	ModuleElementLedger::UnregisterUnloadParticipant(Handle);
+}
+
+namespace Private
+{
+
+void QuarantineUnloadingTrackerTypes(FStructTracker& Tracker, const FModuleUnloadContext& Context, const TCHAR* TypeKindForLog)
+{
+	// Runtime-minted types live in the transient package, which never appears in an unload event, so they need no exclusion.
+	// Names are collected in the predicate and logged after, keeping log I/O outside the tracker's write lock.
+	// The predicate only sees available entries, so no line restates an earlier event's quarantine.
+	TArray<FString, TInlineAllocator<8>> DeadMarkedNames;
+	const bool bLogDeadMarks = UE_LOG_ACTIVE(LogMass, Log);
+	const FStructTracker::FDeadMarkSweepCounts Counts = Tracker.MarkStructTypesDeadIf(
+		[&Context, &DeadMarkedNames, bLogDeadMarks](const UStruct& Type)
+		{
+			if (!Context.IsUnloading(Type.GetPackage()->GetFName()))
+			{
+				return false;
+			}
+			if (bLogDeadMarks)
+			{
+				DeadMarkedNames.Add(Type.GetPathName());
+			}
+			return true;
+		});
+	UE_SUPPRESS(LogMass, Log,
+		for (const FString& DeadMarkedName : DeadMarkedNames)
+		{
+			UE_LOGF(LogMass, Log, "ModuleUnload: dead-marked %ls type %ls", TypeKindForLog, *DeadMarkedName);
+		});
+	UE_SUPPRESS(LogMass, Warning,
+		if (Counts.NumLostEntriesRetired > 0)
+		{
+			// Retirement makes these entries unavailable, so the report fires once per lost entry for the process, not
+			// once per unload event.
+			// The loss cannot be attributed to a package: the type is gone and recorded no path.
+			UE_LOGF(LogMass, Warning, "ModuleUnload: retired %d %ls-tracker index(es) whose types were destroyed with "
+				"nothing announcing it; the indices are unavailable from here on and do not revive."
+				, Counts.NumLostEntriesRetired, TypeKindForLog);
+		});
+}
+
+} // namespace Private
 
 } // namespace UE::Mass

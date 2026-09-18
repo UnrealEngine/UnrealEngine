@@ -108,14 +108,18 @@ namespace UE::Mass
 			return EElementType::MAX;
 		}
 
-		static void OnTypeRegistered(const TNotNull<const UStruct*> Type, int32 Index);
+		static UE_API void OnTypeRegistered(const TNotNull<const UStruct*> Type, int32 Index);
+
+		/**
+		 * Whether binding the given type to the given element index would agree with the index's current
+		 * classification: same category, same sparseness, or an index these tables have never classified.
+		 * Backs the element tracker's revival gate and the tripwires in OnTypeRegistered.
+		 */
+		static UE_API bool IsClassificationConsistent(const TNotNull<const UStruct*> Type, const int32 Index);
 
 		static UE_API void OnModuleInitialized();
 
-		static void OnModuleShutdown()
-		{
-			FElementBitSetBaseStructTrackerWrapper::StructTracker.OnTypeRegistered.Remove(OnTypeRegisteredDelegateHandle);
-		}
+		static UE_API void OnModuleShutdown();
 
 		static const FElementBitSet& GetAllFragmentsAndTags()
 		{
@@ -241,6 +245,21 @@ namespace UE::Mass
 	DECLARE_NEWTYPEBITSET(FConstSharedFragmentBitSet, FMassConstSharedFragment, EElementType::ConstSharedFragment);
 
 	#undef DECLARE_NEWTYPEBITSET
+
+	/**
+	 * Registers the module-unload participant that, at the TypeInvalidation stage, dead-marks every tracked element
+	 * type defined by an unloading package, quarantining its element-bitset index so a later type at the recycled
+	 * address cannot inherit it and a reload of the module revives it.
+	 * Process-wide and process-lifetime.
+	 * A no-op once a registration has succeeded, re-attempted after a rejected one.
+	 * Registered by FElementBitSet::OnModuleInitialized - element indices are minted from module load onwards, well
+	 * before any type manager runs - and never released: every ShutdownModule of a merged-library unmount runs
+	 * before the removal broadcast that drives the sweep.
+	 * The type manager's built-in-type registration is the backstop for hosts where FElementBitSet::OnModuleInitialized
+	 * never runs.
+	 * On that path FElementBitSet's classification bookkeeping is not subscribed, and stays empty.
+	 */
+	UE_API void RegisterElementTypeUnloadParticipant();
 } // namespace UE::Mass
 
 using FMassElementBitSet = UE::Mass::FElementBitSet;

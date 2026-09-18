@@ -9,6 +9,7 @@
 #include "Logging/LogMacros.h"
 #include "Mass/TestableEnsures.h"
 #include "Misc/NotNull.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -270,3 +271,34 @@ namespace UE::Mass::ModuleElementLedger
 	 */
 	MASSCORE_API bool IsParticipantRegistrationCurrent(const FModuleUnloadParticipantHandle& Handle);
 } // namespace UE::Mass::ModuleElementLedger
+
+namespace UE::Mass
+{
+	/**
+	 * One process-lifetime unload-participant registration behind a latch, for the static instances the
+	 * per-tracker sweeps keep.
+	 * Register registers the callback once and re-attempts after a rejected registration (retiring, off-game-thread)
+	 * or a ledger retire/revive cycle, from any thread, exactly-once under its lock.
+	 * It is a no-op once the OnPreExit retirement has landed, when re-registering would only revive a husk.
+	 */
+	class FLatchedUnloadParticipant
+	{
+	public:
+		/**
+		 * Unregisters, upholding the callback-outlives-registration contract for non-static instances.
+		 * A static instance must be function-local: constructed at first call, it is destroyed at static teardown
+		 * before the ledger's own namespace-scope statics, which this destructor reads.
+		 */
+		MASSCORE_API ~FLatchedUnloadParticipant();
+
+		/** Registers the callback if no current registration exists. Callback and DebugName are only consumed when it does. */
+		MASSCORE_API void Register(FModuleUnloadParticipantFunction&& Callback, FName DebugName);
+
+		/** Unregisters the current registration, if any. Safe against a ledger that is already gone. */
+		MASSCORE_API void Unregister();
+
+	private:
+		FTransactionallySafeCriticalSection LatchCS;
+		FModuleUnloadParticipantHandle Handle;
+	};
+} // namespace UE::Mass
