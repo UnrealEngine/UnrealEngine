@@ -57,6 +57,16 @@ namespace
 			ToolName, *Object->GetPathName()));
 	}
 
+	// Names the ChildActorTemplate so a refused caller has a supported route to take.
+	void RaiseChildActorError(const TCHAR* ToolName, const UObject* Object)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%s: '%s' belongs to a child actor; per-instance edits are disabled by ")
+			TEXT("cac.ExperimentalAllowPerInstanceChildActorProperties and would not persist. Set the ")
+			TEXT("property on the owning ChildActorComponent's ChildActorTemplate instead."),
+			ToolName, *Object->GetPathName()));
+	}
+
 	// For ArrayDim > 1 PropertyToJsonData always yields an array of exactly that many entries, read
 	// from the address given, so a leaf element is converted from the array's base and indexed out.
 	// LeafStaticArrayIndex carries that index; ElementIndices cannot, being keyed by short name.
@@ -404,6 +414,12 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	if (!IsValid(Object))
 	{
 		RaiseDestroyedError(TEXT("SetObjectProperties"), Object);
+		return false;
+	}
+	// Ahead of any parsing or writing, so a refused call leaves the object untouched.
+	if (IsPerInstanceChildActorEditingBlocked(Object))
+	{
+		RaiseChildActorError(TEXT("SetObjectProperties"), Object);
 		return false;
 	}
 
