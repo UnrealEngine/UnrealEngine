@@ -1090,18 +1090,6 @@ public:
 
 
 
-// ***** VK_KHR_get_memory_requirements2
-class FVulkanKHRGetMemoryRequirements2Extension : public FVulkanDeviceExtension
-{
-public:
-
-	FVulkanKHRGetMemoryRequirements2Extension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_1)
-	{}
-};
-
-
-
 // ***** VK_KHR_buffer_device_address
 class FVulkanKHRBufferDeviceAddressExtension : public FVulkanDeviceExtension
 {
@@ -3035,7 +3023,6 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTFragmentDensityMap2Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTFragmentDensityMapOffsetExtension)
 	ADD_CUSTOM_EXTENSION(FVulkanKHRMultiviewExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanKHRGetMemoryRequirements2Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorIndexingExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTHostQueryResetExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTSubgroupSizeControlExtension);
