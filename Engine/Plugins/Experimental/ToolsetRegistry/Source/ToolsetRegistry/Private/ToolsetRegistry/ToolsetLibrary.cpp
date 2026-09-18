@@ -34,6 +34,16 @@ namespace
 			TEXT("%s: '%s' has been destroyed; query for a current one instead of reusing this reference."),
 			ToolName, *Object->GetPathName()));
 	}
+
+	// Names the ChildActorTemplate so a refused caller has a supported route to take.
+	void RaiseChildActorError(const TCHAR* ToolName, const UObject* Object)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%s: '%s' belongs to a child actor; per-instance edits are disabled by ")
+			TEXT("cac.ExperimentalAllowPerInstanceChildActorProperties and would not persist. Set the ")
+			TEXT("property on the owning ChildActorComponent's ChildActorTemplate instead."),
+			ToolName, *Object->GetPathName()));
+	}
 }
 
 FString UToolsetLibrary::ListStructProperties(
@@ -123,6 +133,12 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	if (!IsValid(Object))
 	{
 		RaiseDestroyedError(TEXT("SetObjectProperties"), Object);
+		return false;
+	}
+	// Ahead of any parsing or writing, so a refused call leaves the object untouched.
+	if (IsPerInstanceChildActorEditingBlocked(Object))
+	{
+		RaiseChildActorError(TEXT("SetObjectProperties"), Object);
 		return false;
 	}
 

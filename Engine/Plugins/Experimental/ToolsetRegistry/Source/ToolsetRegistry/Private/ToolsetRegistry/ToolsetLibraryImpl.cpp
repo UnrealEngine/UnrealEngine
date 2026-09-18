@@ -2,8 +2,11 @@
 
 #include "ToolsetLibraryImpl.h"
 
+#include "Components/ActorComponent.h"
+#include "Components/ChildActorComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "GameFramework/Actor.h"
 #include "JsonObjectStructInterface.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/PropertyAccessUtil.h"
@@ -778,6 +781,25 @@ bool ImportPropertyWithNotify(
 	}
 
 	return EmitValueSet(NewJson, Property, PropertyMemory, Ctx);
+}
+
+bool IsPerInstanceChildActorEditingBlocked(const UObject* Object)
+{
+	if (UChildActorComponent::ExperimentalAllowPerInstanceChildActorProperties())
+	{
+		return false;
+	}
+
+	const AActor* Actor = Cast<AActor>(Object);
+	if (!Actor)
+	{
+		if (const UActorComponent* Component = Cast<UActorComponent>(Object))
+		{
+			Actor = Component->GetOwner();
+		}
+	}
+
+	return Actor && Actor->IsChildActor();
 }
 
 }  // namespace UE::ToolsetRegistry::Internal
