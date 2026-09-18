@@ -13,6 +13,7 @@
 #include "ScopedTransaction.h"
 
 #include "Kismet/KismetSystemLibrary.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonObjectConverter.h"
@@ -46,6 +47,11 @@ UNiagaraSystem* UNiagaraToolset_System::CreateNiagaraSystem(FString AssetName, F
 	if (!FPackageName::IsValidLongPackageName(PackageName))
 	{
 		Error(TEXT("Asset Path and Asset Name do not form a valid package name."));
+		return nullptr;
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(AssetPath))
+	{
 		return nullptr;
 	}
 
@@ -454,7 +460,7 @@ FNiagaraExt_StackInputValue UNiagaraToolset_System::SetStackInputData(const FNia
 namespace
 {
 	// Flattens a Context.Errors array into a single newline-delimited FString so it can be
-	// carried through UToolCallAsyncResult::SetError. Empty when there are no errors.
+	// carried through UAsyncFunctionResult::SetError. Empty when there are no errors.
 	FString FormatContextErrors(const TArray<FText>& Errors)
 	{
 		if (Errors.IsEmpty())

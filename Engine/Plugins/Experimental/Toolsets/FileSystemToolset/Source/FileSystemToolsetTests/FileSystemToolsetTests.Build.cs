@@ -13,6 +13,7 @@ public class FileSystemToolsetTests : ModuleRules
 			new string[]
 			{
 				"AssetTools",
+				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"DevHttp",

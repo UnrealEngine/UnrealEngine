@@ -40,7 +40,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "EditorAppToolset.h"
 #include "EditorAppToolsetTestUtilities.h"
-#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -772,10 +772,10 @@ void FEditorAppToolsetSpec::Define()
 		const FString TestAsset = GameAssets[0].GetSoftObjectPath().ToString();
 		TArray<FString> OriginalSelection = UEditorAppToolset::GetSelectedAssets();
 
-		UToolCallAsyncResultVoid* Result = UEditorAppToolset::SelectAssets({TestAsset});
+		UAsyncFunctionResultVoid* Result = UEditorAppToolset::SelectAssets({TestAsset});
 		if (!TestNotNull(TEXT("Result"), Result)) return;
 
-		TStrongObjectPtr<UToolCallAsyncResultVoid> StrongResult(Result);
+		TStrongObjectPtr<UAsyncFunctionResultVoid> StrongResult(Result);
 		AddCommand(new FFunctionLatentCommand(
 			[this, StrongResult, TestAsset, OriginalSelection]() mutable -> bool
 			{
@@ -1023,7 +1023,7 @@ void FEditorAppToolsetSpec::Define()
 			return;
 		}
 
-		UToolCallAsyncResultVoid* Result = UEditorAppToolset::StopPIE();
+		UAsyncFunctionResultVoid* Result = UEditorAppToolset::StopPIE();
 		if (!TestNotNull("Result", Result))
 		{
 			return;

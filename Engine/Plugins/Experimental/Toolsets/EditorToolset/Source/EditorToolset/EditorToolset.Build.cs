@@ -20,6 +20,7 @@ public class EditorToolset : ModuleRules
 			{
 				"AssetRegistry",
 				"AssetTools",
+				"AsyncFunctionResult",
 				"BlueprintEditorLibrary",
 				"BlueprintGraph",
 				"CollectionManager",

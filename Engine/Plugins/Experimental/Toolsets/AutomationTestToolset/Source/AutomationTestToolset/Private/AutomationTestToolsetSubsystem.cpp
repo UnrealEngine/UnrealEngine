@@ -103,13 +103,13 @@ void UAutomationTestToolsetSubsystem::RequestWorkerDiscovery()
 	bWorkersRequested = false;
 }
 
-void UAutomationTestToolsetSubsystem::SetPendingDiscoveryResult(UToolCallAsyncResultBool* InResult)
+void UAutomationTestToolsetSubsystem::SetPendingDiscoveryResult(UAsyncFunctionResultBool* InResult)
 {
 	if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
 	{
 		PendingDiscoveryResult->SetError(TEXT("Superseded by new discovery request"));
 	}
-	PendingDiscoveryResult = TStrongObjectPtr<UToolCallAsyncResultBool>(InResult);
+	PendingDiscoveryResult = TStrongObjectPtr<UAsyncFunctionResultBool>(InResult);
 }
 
 void UAutomationTestToolsetSubsystem::SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames)

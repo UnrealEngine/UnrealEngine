@@ -20,6 +20,7 @@ public class ToolsetRegistry : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"Core",
 			}
 			);

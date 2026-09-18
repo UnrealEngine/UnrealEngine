@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Niagara",
 					"NiagaraCore",
+					"AsyncFunctionResult",
 					"ToolsetRegistry",
 					"ToolsetRegistryEditor",
 					"NiagaraBlueprintNodes",

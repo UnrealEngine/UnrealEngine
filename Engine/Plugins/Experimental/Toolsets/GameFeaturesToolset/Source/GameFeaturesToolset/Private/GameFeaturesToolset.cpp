@@ -14,7 +14,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
-#include "ToolsetRegistry/ToolCallAsyncResultBool.h"
+#include "AsyncFunctionResult/AsyncFunctionResultBool.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeaturesToolset)
@@ -99,7 +99,7 @@ namespace UE::GameFeaturesToolset::Private
 	static FGameFeaturePluginChangeStateComplete MakeTransitionCompleteDelegate(
 		const FString& Verb,
 		const FString& PluginName,
-		const TStrongObjectPtr<UToolCallAsyncResultBool>& Result)
+		const TStrongObjectPtr<UAsyncFunctionResultBool>& Result)
 	{
 		return FGameFeaturePluginChangeStateComplete::CreateLambda(
 			[Verb, PluginName, StrongResult = Result](
@@ -119,9 +119,9 @@ namespace UE::GameFeaturesToolset::Private
 	}
 
 	// A result already completed with a failure, for the paths that cannot start a transition at all.
-	static UToolCallAsyncResultBool* MakeFailedResult(const FString& Error)
+	static UAsyncFunctionResultBool* MakeFailedResult(const FString& Error)
 	{
-		TStrongObjectPtr<UToolCallAsyncResultBool> Result(NewObject<UToolCallAsyncResultBool>());
+		TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
 		Result->SetError(Error);
 		return Result.Get();
 	}
@@ -374,7 +374,7 @@ UGameFeaturesToolset::GetGameFeatureState(const FString& PluginName)
 	return ToGFPState(State);
 }
 
-UToolCallAsyncResultBool* UGameFeaturesToolset::RequestActivateGameFeature(const FString& PluginName)
+UAsyncFunctionResultBool* UGameFeaturesToolset::RequestActivateGameFeature(const FString& PluginName)
 {
 	using namespace UE::GameFeaturesToolset::Private;
 	UGameFeaturesSubsystem* Subsystem = nullptr;
@@ -386,7 +386,7 @@ UToolCallAsyncResultBool* UGameFeaturesToolset::RequestActivateGameFeature(const
 	}
 	check(Subsystem);
 
-	TStrongObjectPtr<UToolCallAsyncResultBool> Result(NewObject<UToolCallAsyncResultBool>());
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
 	Subsystem->LoadAndActivateGameFeaturePlugin(
 		PluginURL,
 		MakeTransitionCompleteDelegate(TEXT("Activate"), PluginName, Result));
@@ -394,7 +394,7 @@ UToolCallAsyncResultBool* UGameFeaturesToolset::RequestActivateGameFeature(const
 	return Result.Get();
 }
 
-UToolCallAsyncResultBool* UGameFeaturesToolset::RequestLoadGameFeature(const FString& PluginName)
+UAsyncFunctionResultBool* UGameFeaturesToolset::RequestLoadGameFeature(const FString& PluginName)
 {
 	using namespace UE::GameFeaturesToolset::Private;
 	UGameFeaturesSubsystem* Subsystem = nullptr;
@@ -406,7 +406,7 @@ UToolCallAsyncResultBool* UGameFeaturesToolset::RequestLoadGameFeature(const FSt
 	}
 	check(Subsystem);
 
-	TStrongObjectPtr<UToolCallAsyncResultBool> Result(NewObject<UToolCallAsyncResultBool>());
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
 	Subsystem->LoadGameFeaturePlugin(
 		PluginURL,
 		MakeTransitionCompleteDelegate(TEXT("Load"), PluginName, Result));
@@ -414,7 +414,7 @@ UToolCallAsyncResultBool* UGameFeaturesToolset::RequestLoadGameFeature(const FSt
 	return Result.Get();
 }
 
-UToolCallAsyncResultBool* UGameFeaturesToolset::RequestDeactivateGameFeature(
+UAsyncFunctionResultBool* UGameFeaturesToolset::RequestDeactivateGameFeature(
 	const FString& PluginName)
 {
 	using namespace UE::GameFeaturesToolset::Private;
@@ -427,7 +427,7 @@ UToolCallAsyncResultBool* UGameFeaturesToolset::RequestDeactivateGameFeature(
 	}
 	check(Subsystem);
 
-	TStrongObjectPtr<UToolCallAsyncResultBool> Result(NewObject<UToolCallAsyncResultBool>());
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
 	Subsystem->DeactivateGameFeaturePlugin(
 		PluginURL,
 		MakeTransitionCompleteDelegate(TEXT("Deactivate"), PluginName, Result));
@@ -435,7 +435,7 @@ UToolCallAsyncResultBool* UGameFeaturesToolset::RequestDeactivateGameFeature(
 	return Result.Get();
 }
 
-UToolCallAsyncResultBool* UGameFeaturesToolset::RequestUnloadGameFeature(
+UAsyncFunctionResultBool* UGameFeaturesToolset::RequestUnloadGameFeature(
 	const FString& PluginName,
 	bool bKeepRegistered)
 {
@@ -449,7 +449,7 @@ UToolCallAsyncResultBool* UGameFeaturesToolset::RequestUnloadGameFeature(
 	}
 	check(Subsystem);
 
-	TStrongObjectPtr<UToolCallAsyncResultBool> Result(NewObject<UToolCallAsyncResultBool>());
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
 	Subsystem->UnloadGameFeaturePlugin(
 		PluginURL,
 		MakeTransitionCompleteDelegate(TEXT("Unload"), PluginName, Result),

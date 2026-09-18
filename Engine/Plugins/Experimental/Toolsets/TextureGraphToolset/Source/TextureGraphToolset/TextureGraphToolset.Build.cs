@@ -16,6 +16,7 @@ public class TextureGraphToolset : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
+			"AsyncFunctionResult",
 			"Core",
 			"CoreUObject",
 			"Engine",

@@ -17,6 +17,7 @@
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
 #include "Misc/PackageName.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -273,6 +274,14 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationTools::GenerateCalibration(
 	if (!Gate.bOk)
 	{
 		Result->SetError(Gate.Message);
+		return Result;
+	}
+
+	// Empty PackagePath falls back to the input capture asset's own (already-valid) folder in
+	// BuildRawOptions, so only a caller-supplied path needs to be checked here.
+	if (!Options.PackagePath.IsEmpty() && !UToolsetLibrary::ValidateAssetPath(Options.PackagePath))
+	{
+		Result->SetError(TEXT("PackagePath is outside this project's valid asset roots."));
 		return Result;
 	}
 

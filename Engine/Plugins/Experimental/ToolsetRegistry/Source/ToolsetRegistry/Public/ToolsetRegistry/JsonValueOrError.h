@@ -81,6 +81,13 @@ namespace UE::ToolsetRegistry
 		/// from JsonStringOrError.
 		UE_API static FJsonValueOrError FromJsonStringOrError(
 			const TValueOrError<FString, FString>& JsonStringOrError);
+
+		/// Convert from the generic value-or-error produced by
+		/// UAsyncFunctionResultFutureHandler::GetValueAsJson(). TValueOrError's move constructor
+		/// isn't inherited (it would collide with FJsonValueOrError's own), so this can't happen
+		/// implicitly.
+		UE_API static FJsonValueOrError FromGenericValueOrError(
+			TValueOrError<TSharedPtr<FJsonValue>, FString>&& Generic);
 	};
 }  // namespace UE::ToolsetRegistry
 

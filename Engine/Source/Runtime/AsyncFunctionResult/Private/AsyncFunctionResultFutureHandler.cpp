@@ -1,36 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
 
 #include "CoreGlobals.h"
 #include "Misc/AssertionMacros.h"
 
-#include "ToolsetRegistry/JsonConversion.h"
+const FString UAsyncFunctionResultFutureHandler::CanceledError(TEXT("Canceled"));
 
-const FString UToolCallAsyncResultFutureHandler::CanceledError(TEXT("Canceled"));
-
-UToolCallAsyncResultFutureHandler::~UToolCallAsyncResultFutureHandler()
+UAsyncFunctionResultFutureHandler::~UAsyncFunctionResultFutureHandler()
 {
 	Unsubscribe(true);
 }
 
-TFuture<UE::ToolsetRegistry::FJsonValueOrError>
-UToolCallAsyncResultFutureHandler::GetValueAsJson()
+TFuture<TValueOrError<TSharedPtr<FJsonValue>, FString>>
+UAsyncFunctionResultFutureHandler::GetValueAsJson()
 {
 	check(!bRetrievedFuture);
 	bRetrievedFuture = true;
 	// Hold a strong reference to this object within the future so that it can't be garbage
 	// collected until the future is complete.
-	TStrongObjectPtr<UToolCallAsyncResultFutureHandler> This(this);
+	TStrongObjectPtr<UAsyncFunctionResultFutureHandler> This(this);
 	return ResultPromise.GetFuture().Next(
-		[This](UE::ToolsetRegistry::FJsonValueOrError&& Result) ->
-			UE::ToolsetRegistry::FJsonValueOrError
+		[This](TValueOrError<TSharedPtr<FJsonValue>, FString>&& Result) ->
+			TValueOrError<TSharedPtr<FJsonValue>, FString>
 		{
 			return Result;
 		});
 }
 
-void UToolCallAsyncResultFutureHandler::Subscribe(UToolCallAsyncResult* ResultIn)
+void UAsyncFunctionResultFutureHandler::Subscribe(UAsyncFunctionResult* ResultIn)
 {
 	check(IsInGameThread());
 	check(ResultIn);
@@ -40,12 +38,12 @@ void UToolCallAsyncResultFutureHandler::Subscribe(UToolCallAsyncResult* ResultIn
 	Result->BroadcastOnCompletedIfComplete();
 }
 
-void UToolCallAsyncResultFutureHandler::Unsubscribe()
+void UAsyncFunctionResultFutureHandler::Unsubscribe()
 {
 	Unsubscribe(false);
 }
 
-void UToolCallAsyncResultFutureHandler::Unsubscribe(bool bIsDestructing)
+void UAsyncFunctionResultFutureHandler::Unsubscribe(bool bIsDestructing)
 {
 	check(IsInGameThread());
 	// Cancel the promise if it was never fulfilled.
@@ -61,7 +59,7 @@ void UToolCallAsyncResultFutureHandler::Unsubscribe(bool bIsDestructing)
 	Result = nullptr;
 }
 
-void UToolCallAsyncResultFutureHandler::OnCompleted(UToolCallAsyncResult* ResultIn)
+void UAsyncFunctionResultFutureHandler::OnCompleted(UAsyncFunctionResult* ResultIn)
 {
 	check(IsInGameThread());
 	check(Result == ResultIn);
@@ -80,12 +78,11 @@ void UToolCallAsyncResultFutureHandler::OnCompleted(UToolCallAsyncResult* Result
 	Unsubscribe();
 }
 
-TStrongObjectPtr<UToolCallAsyncResultFutureHandler>
-UToolCallAsyncResultFutureHandler::Create(TObjectPtr<UToolCallAsyncResult> Result)
+TStrongObjectPtr<UAsyncFunctionResultFutureHandler>
+UAsyncFunctionResultFutureHandler::Create(TObjectPtr<UAsyncFunctionResult> Result)
 {
-	UToolCallAsyncResultFutureHandler* OnCompletedHandler =
-		NewObject<UToolCallAsyncResultFutureHandler>();
+	UAsyncFunctionResultFutureHandler* OnCompletedHandler =
+		NewObject<UAsyncFunctionResultFutureHandler>();
 	OnCompletedHandler->Subscribe(Result);
-	return TStrongObjectPtr<UToolCallAsyncResultFutureHandler>(OnCompletedHandler);
+	return TStrongObjectPtr<UAsyncFunctionResultFutureHandler>(OnCompletedHandler);
 }
-

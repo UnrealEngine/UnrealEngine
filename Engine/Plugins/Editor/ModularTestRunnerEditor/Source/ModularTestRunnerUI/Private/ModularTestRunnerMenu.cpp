@@ -5,6 +5,7 @@
 #if WITH_MODULAR_TEST_RUNNER
 
 #include "AIAssistantInstance.h"
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
 #include "Containers/Ticker.h"
 #include "Dom/JsonValue.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -16,7 +17,6 @@
 #include "ModularTestLog.h"
 #include "SourceCodeNavigation.h"
 #include "TestItems.h"
-#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "UObject/StrongObjectPtr.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestRunnerWindow"
@@ -148,7 +148,7 @@ namespace ModularTestRunnerMenu
 
 	void SendAIAssistantMessage(const TSharedRef<FAskAIAssistantRequest>& Request, const FString& ConversationId)
 	{
-		UToolCallAsyncResultString* Result = UAIAssistantInstance::SendTextMessage(
+		UAsyncFunctionResultString* Result = UAIAssistantInstance::SendTextMessage(
 			ConversationId, Request->VisiblePrompt.ToString(), Request->HiddenContext);
 		if (!Result)
 		{
@@ -156,11 +156,11 @@ namespace ModularTestRunnerMenu
 			return;
 		}
 
-		TStrongObjectPtr<UToolCallAsyncResultString> StrongResult(Result);
-		TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Handler = UToolCallAsyncResultFutureHandler::Create(Result);
+		TStrongObjectPtr<UAsyncFunctionResultString> StrongResult(Result);
+		TStrongObjectPtr<UAsyncFunctionResultFutureHandler> Handler = UAsyncFunctionResultFutureHandler::Create(Result);
 
 		Handler->GetValueAsJson().Next(
-			[StrongResult, Handler](const UE::ToolsetRegistry::FJsonValueOrError& Value)
+			[StrongResult, Handler](const TValueOrError<TSharedPtr<FJsonValue>, FString>& Value)
 			{
 				if (Value.HasError())
 				{
@@ -171,18 +171,18 @@ namespace ModularTestRunnerMenu
 
 	void CreateAIAssistantConversation(const TSharedRef<FAskAIAssistantRequest>& Request)
 	{
-		UToolCallAsyncResultString* Result = UAIAssistantInstance::CreateConversation(FString(), FString());
+		UAsyncFunctionResultString* Result = UAIAssistantInstance::CreateConversation(FString(), FString());
 		if (!Result)
 		{
 			UE_LOGF(LogModularTest, Warning, "Ask AI Assistant: CreateConversation returned null (assistant panel unavailable).");
 			return;
 		}
 
-		TStrongObjectPtr<UToolCallAsyncResultString> StrongResult(Result);
-		TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Handler = UToolCallAsyncResultFutureHandler::Create(Result);
+		TStrongObjectPtr<UAsyncFunctionResultString> StrongResult(Result);
+		TStrongObjectPtr<UAsyncFunctionResultFutureHandler> Handler = UAsyncFunctionResultFutureHandler::Create(Result);
 
 		Handler->GetValueAsJson().Next(
-			[Request, StrongResult, Handler](const UE::ToolsetRegistry::FJsonValueOrError& Value)
+			[Request, StrongResult, Handler](const TValueOrError<TSharedPtr<FJsonValue>, FString>& Value)
 			{
 				if (Value.HasError())
 				{

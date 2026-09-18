@@ -13,7 +13,7 @@
 #include "SourceControlHelpers.h"
 #include "Templates/SharedPointer.h"
 #include "Tests/GameFeaturePluginTestHelper.h"
-#include "ToolsetRegistry/ToolCallAsyncResultBool.h"
+#include "AsyncFunctionResult/AsyncFunctionResultBool.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -59,7 +59,7 @@ void ExpectException()
 // Ensure a transition tool handed back a result that has already failed, rather than a pending
 // result for work that never started. The result is the only failure channel for these tools, so
 // the reason has to arrive on it rather than as a raised script error.
-void ExpectAlreadyFailed(UToolCallAsyncResultBool* Result, const FString& ExpectedError)
+void ExpectAlreadyFailed(UAsyncFunctionResultBool* Result, const FString& ExpectedError)
 {
 	if (!TestNotNull(TEXT("Result"), Result))
 	{
@@ -182,7 +182,7 @@ void TearDownSyntheticPlugin(const FDoneDelegate& Done)
 }
 
 // Ensure a completed transition reported success rather than an error.
-void ExpectTransitionSucceeded(const FString& What, UToolCallAsyncResultBool* Result)
+void ExpectTransitionSucceeded(const FString& What, UAsyncFunctionResultBool* Result)
 {
 	if (!TestNotNull(*FString::Printf(TEXT("%s result"), *What), Result))
 	{
@@ -192,7 +192,7 @@ void ExpectTransitionSucceeded(const FString& What, UToolCallAsyncResultBool* Re
 	TestTrue(*FString::Printf(TEXT("%s value"), *What), Result->Value);
 }
 
-using FTransitionCall = TFunction<UToolCallAsyncResultBool*(const FString&)>;
+using FTransitionCall = TFunction<UAsyncFunctionResultBool*(const FString&)>;
 
 // Runs two transitions in sequence against the synthetic plugin, asserting each reports success,
 // then completes the test. A single latent command advances every step, so nothing is enqueued from
@@ -214,7 +214,7 @@ void RunTransitionPair(
 	struct FTransitionPairState
 	{
 		int32 Step = 0;
-		TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+		TStrongObjectPtr<UAsyncFunctionResultBool> Result;
 		FDateTime Deadline;
 	};
 
@@ -529,7 +529,7 @@ void FGameFeaturesToolsetSpec::Define()
 	{
 		It(TEXT("Nonexistent plugin produces an already-failed result"), [this]()
 		{
-			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			TStrongObjectPtr<UAsyncFunctionResultBool> Result;
 			ExceptionHandler->CaptureErrorsIn([&Result]()
 			{
 				Result.Reset(UGameFeaturesToolset::RequestActivateGameFeature(TEXT("UnknownTestPluginXYZ123")));
@@ -543,7 +543,7 @@ void FGameFeaturesToolsetSpec::Define()
 	{
 		It(TEXT("Nonexistent plugin produces an already-failed result"), [this]()
 		{
-			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			TStrongObjectPtr<UAsyncFunctionResultBool> Result;
 			ExceptionHandler->CaptureErrorsIn([&Result]()
 			{
 				Result.Reset(UGameFeaturesToolset::RequestLoadGameFeature(TEXT("UnknownTestPluginXYZ123")));
@@ -557,7 +557,7 @@ void FGameFeaturesToolsetSpec::Define()
 	{
 		It(TEXT("Nonexistent plugin produces an already-failed result"), [this]()
 		{
-			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			TStrongObjectPtr<UAsyncFunctionResultBool> Result;
 			ExceptionHandler->CaptureErrorsIn([&Result]()
 			{
 				Result.Reset(UGameFeaturesToolset::RequestDeactivateGameFeature(TEXT("UnknownTestPluginXYZ123")));
@@ -571,7 +571,7 @@ void FGameFeaturesToolsetSpec::Define()
 	{
 		It(TEXT("Nonexistent plugin produces an already-failed result"), [this]()
 		{
-			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			TStrongObjectPtr<UAsyncFunctionResultBool> Result;
 			ExceptionHandler->CaptureErrorsIn([&Result]()
 			{
 				Result.Reset(UGameFeaturesToolset::RequestUnloadGameFeature(TEXT("UnknownTestPluginXYZ123")));
@@ -582,7 +582,7 @@ void FGameFeaturesToolsetSpec::Define()
 
 		It(TEXT("Nonexistent plugin produces an already-failed result when keeping it registered"), [this]()
 		{
-			TStrongObjectPtr<UToolCallAsyncResultBool> Result;
+			TStrongObjectPtr<UAsyncFunctionResultBool> Result;
 			ExceptionHandler->CaptureErrorsIn([&Result]()
 			{
 				Result.Reset(UGameFeaturesToolset::RequestUnloadGameFeature(TEXT("UnknownTestPluginXYZ123"), /*bKeepRegistered=*/true));

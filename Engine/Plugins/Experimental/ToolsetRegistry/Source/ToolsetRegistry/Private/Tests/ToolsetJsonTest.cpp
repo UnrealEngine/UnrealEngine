@@ -11,7 +11,7 @@
 #include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "Tests/ToolCallAsyncResultTest.h"
 #include "Tests/ToolCallTestHelpers.h"
 
@@ -112,8 +112,8 @@ void FToolsetJsonSpec::Define()
 
 	It(TEXT("Converts ToolCallAsyncResult to JSON"), [this]()
 	{
-		TObjectPtr<UToolCallAsyncResultString> ToolCallAsyncResult =
-			NewObject<UToolCallAsyncResultString>();
+		TObjectPtr<UAsyncFunctionResultString> ToolCallAsyncResult =
+			NewObject<UAsyncFunctionResultString>();
 		ToolCallAsyncResult->SetValue(TEXT("hello world"));
 
 		FToolsetJsonTest TestIn;

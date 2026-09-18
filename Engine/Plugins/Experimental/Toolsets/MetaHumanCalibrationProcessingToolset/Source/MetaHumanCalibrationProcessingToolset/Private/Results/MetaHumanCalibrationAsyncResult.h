@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 
 #include "MetaHumanCalibrationTypes.h"
 
@@ -23,7 +23,7 @@
  * UCameraCalibration asset's object path on success.
  */
 UCLASS()
-class UMetaHumanCalibrateAsyncResult : public UToolCallAsyncResult
+class UMetaHumanCalibrateAsyncResult : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
@@ -60,7 +60,7 @@ private:
  * Read-only; creates no asset.
  */
 UCLASS()
-class UMetaHumanProposeFramesAsyncResult : public UToolCallAsyncResult
+class UMetaHumanProposeFramesAsyncResult : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 

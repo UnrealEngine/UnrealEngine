@@ -16,9 +16,9 @@
 class AActor;
 class UEdGraph;
 class UObject;
+class UAsyncFunctionResultVoid;
 class UToolCallAsyncResultImage;
 class UToolCallAsyncResultImageArray;
-class UToolCallAsyncResultVoid;
 
 /**
  * Severity of an editor notification toast. Maps directly onto Slate's
@@ -527,7 +527,7 @@ public:
 	 * @param AssetPaths The object paths of the assets to select. Bare package paths are also accepted.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static UToolCallAsyncResultVoid* SelectAssets(const TArray<FString>& AssetPaths);
+	static UAsyncFunctionResultVoid* SelectAssets(const TArray<FString>& AssetPaths);
 
 	/*
 	 * Gets the current path of the active content browser.
@@ -636,14 +636,14 @@ public:
 	 *   spawn transform override, warmup duration. See FPIESessionOptions.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static UToolCallAsyncResultVoid* StartPIE(const FPIESessionOptions& Options);
+	static UAsyncFunctionResultVoid* StartPIE(const FPIESessionOptions& Options);
 
 	/*
 	 * Stops the currently running play session (PIE or Simulate).
 	 * Raises an error if no play session is running.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static UToolCallAsyncResultVoid* StopPIE();
+	static UAsyncFunctionResultVoid* StopPIE();
 
 	/*
 	 * Returns whether a Play In Editor session is currently running.

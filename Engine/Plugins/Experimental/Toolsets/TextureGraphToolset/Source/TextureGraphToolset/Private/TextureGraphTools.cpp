@@ -25,7 +25,7 @@
 #include "Job/JobBatch.h"
 #include "Model/ModelObject.h"
 #include "Model/Mix/MixUpdateCycle.h"
-#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -944,9 +944,9 @@ bool UTextureGraphTools::SetOutputSettings(UTG_Node* OutputNode, FName BaseName,
 // Evaluation and export
 // -------------------------------------------------------------------------
 
-UToolCallAsyncResultVoid* UTextureGraphTools::ExportTextureGraph(UTextureGraph* Graph, const FString& OutputFolder)
+UAsyncFunctionResultVoid* UTextureGraphTools::ExportTextureGraph(UTextureGraph* Graph, const FString& OutputFolder)
 {
-	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 
 	if (!Graph)
 	{
@@ -970,7 +970,7 @@ UToolCallAsyncResultVoid* UTextureGraphTools::ExportTextureGraph(UTextureGraph* 
 
 	const int32 ExpectedCount = CollectOutputTitleNames(Graph->TextureGraph).Num();
 
-	TStrongObjectPtr<UToolCallAsyncResultVoid> ResultPin(Result);
+	TStrongObjectPtr<UAsyncFunctionResultVoid> ResultPin(Result);
 	TStrongObjectPtr<UTextureGraph> GraphPin(Graph);
 
 	FExportSettings Settings;

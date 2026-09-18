@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MetaSoundToolsetTypes.h"
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "MetaSoundDiscoveryToolset.generated.h"
@@ -16,7 +16,7 @@
  * described exactly as it would be if the tool returned it directly.
  */
 UCLASS(MinimalAPI)
-class UMetaSoundToolsetNodeClassSearchAsyncResult : public UToolCallAsyncResult
+class UMetaSoundToolsetNodeClassSearchAsyncResult : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 

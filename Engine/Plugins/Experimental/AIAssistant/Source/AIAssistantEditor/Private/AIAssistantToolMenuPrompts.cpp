@@ -10,9 +10,9 @@
 #include "ToolMenuMisc.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
-#include "ToolsetRegistry/JsonValueOrError.h"
-#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "Templates/ValueOrError.h"
 #include "UObject/StrongObjectPtr.h"
 
 #define LOCTEXT_NAMESPACE "FAIAssistantToolMenuPrompts"
@@ -94,7 +94,7 @@ void FToolMenuPrompts::BuildSection(UToolMenu& InMenu, const TSharedRef<IEditorA
 
 void FToolMenuPrompts::SendPrompt(const FName InEntryName, const FEditorAIPromptRequest& InRequest)
 {
-	UToolCallAsyncResultString* Result = UAIAssistantInstance::SendTextMessage(
+	UAsyncFunctionResultString* Result = UAIAssistantInstance::SendTextMessage(
 		FString(),
 		InRequest.VisiblePrompt.ToString(),
 		InRequest.HiddenContext
@@ -106,9 +106,9 @@ void FToolMenuPrompts::SendPrompt(const FName InEntryName, const FEditorAIPrompt
 		return;
 	}
 
-	TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Handler = UToolCallAsyncResultFutureHandler::Create(Result);
+	TStrongObjectPtr<UAsyncFunctionResultFutureHandler> Handler = UAsyncFunctionResultFutureHandler::Create(Result);
 	Handler->GetValueAsJson().Next(
-		[InEntryName, Handler](UE::ToolsetRegistry::FJsonValueOrError&& ValueOrError)
+		[InEntryName, Handler](TValueOrError<TSharedPtr<FJsonValue>, FString>&& ValueOrError)
 		{
 			if (!ValueOrError.HasError())
 			{
@@ -116,7 +116,7 @@ void FToolMenuPrompts::SendPrompt(const FName InEntryName, const FEditorAIPrompt
 			}
 
 			const FString& Error = ValueOrError.GetError();
-			if (Error != UToolCallAsyncResultFutureHandler::CanceledError)
+			if (Error != UAsyncFunctionResultFutureHandler::CanceledError)
 			{
 				UE_LOGF(LogAIAssistant, Warning, "Menu prompt '%ls' could not be sent. %ls", *InEntryName.ToString(), *Error);
 			}

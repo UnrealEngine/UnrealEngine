@@ -26,6 +26,8 @@
 #include "Templates/RefCounting.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "ToolsetRegistry/ToolCallContext.h"
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::FileSystemToolset::Tests::Download
@@ -137,9 +139,9 @@ namespace UE::FileSystemToolset::Tests::Download
 
 	struct FDownloadSuccessState
 	{
-		FDownloadSuccessState(FAutomationTestBase* InTest, UToolCallAsyncResultVoid* InResult, const FString& InDestinationPath, const TArray<uint8>& InExpectedBytes) : Test(InTest), Result(InResult), DestinationPath(InDestinationPath), ExpectedBytes(InExpectedBytes), Deadline(FPlatformTime::Seconds() + 5.0) {}
+		FDownloadSuccessState(FAutomationTestBase* InTest, UAsyncFunctionResultVoid* InResult, const FString& InDestinationPath, const TArray<uint8>& InExpectedBytes) : Test(InTest), Result(InResult), DestinationPath(InDestinationPath), ExpectedBytes(InExpectedBytes), Deadline(FPlatformTime::Seconds() + 5.0) {}
 		FAutomationTestBase* Test;
-		TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
+		TStrongObjectPtr<UAsyncFunctionResultVoid> Result;
 		FString DestinationPath;
 		TArray<uint8> ExpectedBytes;
 		double Deadline;
@@ -207,7 +209,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFileSystemToolsetDownloadUrlSchemeTest, "AIAss
 
 bool FFileSystemToolsetDownloadUrlSchemeTest::RunTest(const FString& Parameters)
 {
-	const UToolCallAsyncResultVoid* Result = UFileSystemToolset::DownloadUrl(TEXT("http://example.com/"), UE::FileSystemToolset::Tests::Download::MakeDestinationPath(), false);
+	const UAsyncFunctionResultVoid* Result = UFileSystemToolset::DownloadUrl(TEXT("http://example.com/"), UE::FileSystemToolset::Tests::Download::MakeDestinationPath(), false);
 	TestTrue(TEXT("Result is complete"), Result->bIsComplete);
 	TestEqual(TEXT("Error"), Result->Error, FString(TEXT("URL must use HTTPS.")));
 	return true;
@@ -217,7 +219,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFileSystemToolsetDownloadUrlLocalhostTest, "AI
 
 bool FFileSystemToolsetDownloadUrlLocalhostTest::RunTest(const FString& Parameters)
 {
-	const UToolCallAsyncResultVoid* Result = UFileSystemToolset::DownloadUrl(TEXT("https://localhost/"), UE::FileSystemToolset::Tests::Download::MakeDestinationPath(), false);
+	const UAsyncFunctionResultVoid* Result = UFileSystemToolset::DownloadUrl(TEXT("https://localhost/"), UE::FileSystemToolset::Tests::Download::MakeDestinationPath(), false);
 	TestTrue(TEXT("Result is complete"), Result->bIsComplete);
 	TestEqual(TEXT("Error"), Result->Error, FString(TEXT("URL host resolves to a blocked address.")));
 	return true;
@@ -229,7 +231,7 @@ bool FFileSystemToolsetDownloadUrlExistingDestinationTest::RunTest(const FString
 {
 	const FString DestinationPath = UE::FileSystemToolset::Tests::Download::MakeDestinationPath();
 	TestTrue(TEXT("Destination written"), FFileHelper::SaveStringToFile(TEXT("original"), *DestinationPath));
-	const UToolCallAsyncResultVoid* Result = UFileSystemToolset::DownloadUrl(TEXT("https://8.8.8.8/download"), DestinationPath, false);
+	const UAsyncFunctionResultVoid* Result = UFileSystemToolset::DownloadUrl(TEXT("https://8.8.8.8/download"), DestinationPath, false);
 	TestTrue(TEXT("Overwrite rejected"), Result->Error.Contains(TEXT("Set bOverwrite to true"), ESearchCase::CaseSensitive));
 	IFileManager::Get().Delete(*DestinationPath);
 	return true;
@@ -312,7 +314,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFileSystemToolsetDownloadUrlCancellationTest, 
 
 bool FFileSystemToolsetDownloadUrlCancellationTest::RunTest(const FString& Parameters)
 {
-	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
 	UE::ToolsetRegistry::FToolCallContext Context;
 	Context.CancellationToken = CancellationSource;
@@ -333,7 +335,7 @@ bool FFileSystemToolsetDownloadUrlCancellationBeforeReplacementTest::RunTest(con
 {
 	const FString DestinationPath = UE::FileSystemToolset::Tests::Download::MakeDestinationPath();
 	TestTrue(TEXT("Original destination written"), FFileHelper::SaveStringToFile(TEXT("original"), *DestinationPath));
-	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
 	UE::ToolsetRegistry::FToolCallContext Context;
 	Context.CancellationToken = CancellationSource;
@@ -387,7 +389,7 @@ bool FFileSystemToolsetDownloadUrlCancellationAfterReplacementClaimTest::RunTest
 	}).Get();
 	TestTrue(TEXT("Replacement succeeded"), WriteError.IsEmpty());
 	TestTrue(TEXT("Write claimed completion"), bWriteClaimedCompletion);
-	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
 	UE::ToolsetRegistry::FToolCallContext Context;
 	Context.CancellationToken = CancellationSource;
@@ -414,7 +416,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFileSystemToolsetDownloadUrlDnsTimeoutTest, "A
 
 bool FFileSystemToolsetDownloadUrlDnsTimeoutTest::RunTest(const FString& Parameters)
 {
-	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CompletionClaimed = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
 	TestFalse(TEXT("Timeout stops polling"), UE::FileSystemToolset::Private::PollAddressResolution(CompletionClaimed, FPlatformTime::Seconds() - 1.0, *Result));
 	TestTrue(TEXT("Completion claimed"), CompletionClaimed->load());
@@ -472,7 +474,7 @@ bool FFileSystemToolsetDownloadUrlAddressResolutionTest::RunTest(const FString& 
 		UE::FileSystemToolset::Private::SetDownloadHttpClientForTesting(nullptr);
 	};
 	const FString DestinationPath = UE::FileSystemToolset::Tests::Download::MakeDestinationPath();
-	TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
+	TStrongObjectPtr<UAsyncFunctionResultVoid> Result;
 	{
 #if PLATFORM_WINDOWS
 		// A non-numeric hostname must not translate an unrelated prior Win32/Winsock error.

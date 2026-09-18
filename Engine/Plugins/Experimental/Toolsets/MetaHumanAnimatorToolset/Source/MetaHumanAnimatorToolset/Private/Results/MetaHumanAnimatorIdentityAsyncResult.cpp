@@ -11,7 +11,7 @@
 void UMetaHumanIdentityAsyncResultBase::AttachIdentity(UMetaHumanIdentity* InIdentity)
 {
 	// This result roots itself for the operation's lifetime. Nothing upstream keeps it alive: the tool call machinery
-	// hands it to a UToolCallAsyncResultFutureHandler that stores it in a plain TObjectPtr with no UPROPERTY, which is
+	// hands it to a UAsyncFunctionResultFutureHandler that stores it in a plain TObjectPtr with no UPROPERTY, which is
 	// not a GC reference. A verb that resolves inside its own call would survive regardless, but one that waits on an
 	// external service can otherwise be collected before its completion callback runs. ReleaseRetainedObjects undoes this.
 	AddToRoot();

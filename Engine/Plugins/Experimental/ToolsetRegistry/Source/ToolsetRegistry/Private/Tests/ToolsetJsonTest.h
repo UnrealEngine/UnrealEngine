@@ -7,7 +7,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/UnrealType.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 
 #include "ToolsetJsonTest.generated.h"
 
@@ -46,7 +46,7 @@ struct FToolsetJsonTest
 	GENERATED_BODY()
 public:
 	UPROPERTY()
-	TObjectPtr<UToolCallAsyncResult> TestToolCallAsyncResult;
+	TObjectPtr<UAsyncFunctionResult> TestToolCallAsyncResult;
 };
 
 // ---------------------------------------------------------------------------

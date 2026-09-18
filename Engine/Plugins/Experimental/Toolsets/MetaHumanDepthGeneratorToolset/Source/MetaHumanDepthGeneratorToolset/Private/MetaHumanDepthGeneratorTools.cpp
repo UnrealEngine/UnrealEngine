@@ -16,6 +16,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
@@ -187,6 +188,14 @@ static bool AreOutputPathsValid(const FMetaHumanDepthGenerationOptions& InOption
 	{
 		OutReason = FString::Printf(
 			TEXT("DepthAssetPackagePath '%s' is not a UE content folder. Pass a mounted content path such as /Game/Footage, not a filesystem directory."),
+			*InOptions.DepthAssetPackagePath);
+		return false;
+	}
+
+	if (!InOptions.DepthAssetPackagePath.IsEmpty() && !UToolsetLibrary::ValidateAssetPath(InOptions.DepthAssetPackagePath))
+	{
+		OutReason = FString::Printf(
+			TEXT("DepthAssetPackagePath '%s' is outside this project's valid asset roots."),
 			*InOptions.DepthAssetPackagePath);
 		return false;
 	}

@@ -10,8 +10,8 @@
 
 #include <atomic>
 
-class UToolCallAsyncResult;
-class UToolCallAsyncResultVoid;
+class UAsyncFunctionResult;
+class UAsyncFunctionResultVoid;
 struct FAddressInfoResult;
 
 namespace UE
@@ -43,16 +43,16 @@ namespace UE::FileSystemToolset::Private
 	FILESYSTEMTOOLSET_API FHttpClientParams MakeDownloadHttpClientParams();
 	void InitializeDownloadHttpClient();
 	void ShutdownDownloadHttpClient();
-	FILESYSTEMTOOLSET_API bool PollAddressResolution(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, double DeadlineSeconds, UToolCallAsyncResult& InOutResult);
-	FILESYSTEMTOOLSET_API bool PollRequestCancellation(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, TFunctionRef<void()> CancelRequest, UToolCallAsyncResult& InOutResult);
+	FILESYSTEMTOOLSET_API bool PollAddressResolution(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, double DeadlineSeconds, UAsyncFunctionResult& InOutResult);
+	FILESYSTEMTOOLSET_API bool PollRequestCancellation(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, TFunctionRef<void()> CancelRequest, UAsyncFunctionResult& InOutResult);
 	void RaiseFileSystemError(const FString& Message);
-	void SetAsyncError(UToolCallAsyncResult& Result, const FString& Message);
+	void SetAsyncError(UAsyncFunctionResult& Result, const FString& Message);
 	bool TryPrepareFileForWrite(const FString& FullPath, FString& OutError);
 	bool MoveTemporaryFile(const FString& FullPath, const FString& TemporaryPath, bool bFileExists, FString& OutError);
 	FILESYSTEMTOOLSET_API bool TryResolvePath(const FString& Path, bool bRequireWritable, FString& OutFullPath);
 	FILESYSTEMTOOLSET_API FString WriteDownloadFile(const FString& FullPath, TArray<uint8>&& ContentBytes, bool bOverwrite, const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, bool& bOutCompletionClaimed);
 #if WITH_DEV_AUTOMATION_TESTS
-	FILESYSTEMTOOLSET_API void QueueDownloadResultForTesting(UToolCallAsyncResultVoid& Result, FString Error);
+	FILESYSTEMTOOLSET_API void QueueDownloadResultForTesting(UAsyncFunctionResultVoid& Result, FString Error);
 	FILESYSTEMTOOLSET_API void SetDownloadHttpClientForTesting(IHttpClient* HttpClient);
 	FILESYSTEMTOOLSET_API void SetDownloadAddressInfoForTesting(const FAddressInfoResult* AddressInfo);
 #endif

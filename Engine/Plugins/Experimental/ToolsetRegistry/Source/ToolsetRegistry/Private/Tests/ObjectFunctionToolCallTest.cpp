@@ -308,7 +308,7 @@ void FObjectFunctionToolCallTest::Define()
 						TestEqual(
 							TEXT("Error Matches"),
 							ToolCallResult.GetError(),
-							TEXT("Broken failed to return a UToolCallAsyncResult instance."));
+							TEXT("Broken failed to return a UAsyncFunctionResult instance."));
 					}));
 		});
 	});
@@ -331,7 +331,7 @@ void FObjectFunctionToolCallTest::Define()
 			}
 
 			// A synchronous tool has no channel to read the token through - dispatch installs it
-			// on the UToolCallAsyncResult an asynchronous tool returns, and this one returns a
+			// on the UAsyncFunctionResult an asynchronous tool returns, and this one returns a
 			// float - so an already-canceled token must not change its behaviour.
 			FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
 			Source->Cancel();
@@ -459,7 +459,7 @@ void FObjectFunctionToolCallTest::Define()
 
 			// Returning here does not abandon Pending: the only way this is null is that the tool
 			// returned no result, which Execute answers with an already-fulfilled error future.
-			UToolCallAsyncResultString* Result = UToolCallFakeClass::LastPendingAsyncResult.Get();
+			UAsyncFunctionResultString* Result = UToolCallFakeClass::LastPendingAsyncResult.Get();
 			if (!TestNotNull(TEXT("tool returned an async result"), Result))
 			{
 				return;

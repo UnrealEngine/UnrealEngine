@@ -27,6 +27,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraToolset_Blueprint)
 
@@ -57,7 +58,8 @@ UBlueprint* UNiagaraToolset_Blueprint::CreateNewBPAsset_Internal(const FString& 
 		PackageName = NewAssetPath;
 	}
 
-	if (FPackageName::IsValidLongPackageName(PackageName))
+	if (FPackageName::IsValidLongPackageName(PackageName) &&
+		UToolsetLibrary::ValidateAssetPath(FPackageName::GetLongPackagePath(PackageName)))
 	{
 		//Construct our new wrapper BP.
 		if (UPackage* NewAssetPackage = CreatePackage(*PackageName))

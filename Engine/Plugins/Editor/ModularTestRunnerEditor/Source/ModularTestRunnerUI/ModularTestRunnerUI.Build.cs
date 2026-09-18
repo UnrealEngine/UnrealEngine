@@ -32,6 +32,7 @@ public class ModularTestRunnerUI : ModuleRules
 			"ToolWidgets",
 			"ApplicationCore",
 			"AIAssistantEditor",
+			"AsyncFunctionResult",
 			"ToolsetRegistry",
 			"ModularTestToolset"
 		]);

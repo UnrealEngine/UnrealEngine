@@ -9,7 +9,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogGameFeaturesToolset, Log, All);
 
-class UToolCallAsyncResultBool;
+class UAsyncFunctionResultBool;
 
 /// Simplified Game Feature Plugin state for AI tools.
 /// Maps the engine's ~34 internal states to user-facing
@@ -120,7 +120,7 @@ public:
 	 * @return True once the plugin is active, or an error describing why it could not be.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
-	static UToolCallAsyncResultBool* RequestActivateGameFeature(const FString& PluginName);
+	static UAsyncFunctionResultBool* RequestActivateGameFeature(const FString& PluginName);
 
 	/**
 	 * Requests load of a Game Feature Plugin without activating it. Use RequestActivateGameFeature
@@ -129,7 +129,7 @@ public:
 	 * @return True once the plugin is loaded, or an error describing why it could not be.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
-	static UToolCallAsyncResultBool* RequestLoadGameFeature(const FString& PluginName);
+	static UAsyncFunctionResultBool* RequestLoadGameFeature(const FString& PluginName);
 
 	/**
 	 * Requests deactivation of a Game Feature Plugin, which leaves it loaded.
@@ -137,7 +137,7 @@ public:
 	 * @return True once the plugin is deactivated, or an error describing why it could not be.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
-	static UToolCallAsyncResultBool* RequestDeactivateGameFeature(const FString& PluginName);
+	static UAsyncFunctionResultBool* RequestDeactivateGameFeature(const FString& PluginName);
 
 	/**
 	 * Requests unload of a Game Feature Plugin, taking it out of the Loaded state.
@@ -148,7 +148,7 @@ public:
 	 * @return True once the plugin is unloaded, or an error describing why it could not be.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
-	static UToolCallAsyncResultBool* RequestUnloadGameFeature(const FString& PluginName, bool bKeepRegistered = false);
+	static UAsyncFunctionResultBool* RequestUnloadGameFeature(const FString& PluginName, bool bKeepRegistered = false);
 
 	/**
 	 * Reads the editable metadata on a Game Feature Plugin's .uplugin descriptor.

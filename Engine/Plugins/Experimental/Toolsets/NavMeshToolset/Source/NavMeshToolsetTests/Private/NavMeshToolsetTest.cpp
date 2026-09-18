@@ -7,7 +7,7 @@
 #include "NavigationSystem.h"
 #include "NavMeshToolset.h"
 #include "NavMeshToolsetTestEnvironment.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -371,7 +371,7 @@ void FNavMeshToolsetSpec::Define()
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				// Toolsets register under "<ModuleName>.<ClassName>".
-				UToolCallAsyncResultString* const Result =
+				UAsyncFunctionResultString* const Result =
 					UToolsetRegistry::ExecuteTool(TEXT("NavMeshToolset.NavMeshToolset"), TEXT("ListWorlds"), TEXT("{}"));
 				if (TestNotNull(TEXT("Result object"), Result))
 				{

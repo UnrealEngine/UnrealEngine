@@ -16,7 +16,9 @@ public class MetaHumanCalibrationProcessingToolset : ModuleRules
 		{
 			"CoreUObject",
 			"Engine",
+			"AsyncFunctionResult",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 			"MetaHumanCalibrationGenerator",
 			"MetaHumanCalibrationCore",
 			"CaptureDataCore",

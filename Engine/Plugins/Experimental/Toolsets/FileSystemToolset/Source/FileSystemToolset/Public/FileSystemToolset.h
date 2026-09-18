@@ -4,7 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetImage.h"
@@ -101,7 +101,7 @@ struct FFileSystemDirectoryListResult
 
 /** Async result for a text file range. */
 UCLASS(BlueprintType, MinimalAPI)
-class UToolCallAsyncResultFileSystemTextRead : public UToolCallAsyncResult
+class UToolCallAsyncResultFileSystemTextRead : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
@@ -115,7 +115,7 @@ public:
 
 /** Async result for a directory range. */
 UCLASS(BlueprintType, MinimalAPI)
-class UToolCallAsyncResultFileSystemDirectoryList : public UToolCallAsyncResult
+class UToolCallAsyncResultFileSystemDirectoryList : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
@@ -239,7 +239,7 @@ public:
 	 * @param bOverwrite Whether an existing file can be replaced.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "FileSystemToolset")
-	static UE_API UToolCallAsyncResultVoid* DownloadUrl(const FString& Url, const FString& DestinationPath, bool bOverwrite);
+	static UE_API UAsyncFunctionResultVoid* DownloadUrl(const FString& Url, const FString& DestinationPath, bool bOverwrite);
 
 	/**
 	 * Deletes one file.

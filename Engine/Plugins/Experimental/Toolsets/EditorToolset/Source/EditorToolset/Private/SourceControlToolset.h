@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "SourceControlToolset.generated.h"
@@ -51,7 +51,7 @@ struct FAssetRevisionInfo
 
 /** Async tool call result that completes with a revision history list. */
 UCLASS(BlueprintType)
-class UToolCallAsyncResultAssetRevisions : public UToolCallAsyncResult
+class UToolCallAsyncResultAssetRevisions : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
@@ -123,7 +123,7 @@ public:
 	 * @return The content path of the loaded revision.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
-	static UToolCallAsyncResultString* LoadAssetRevision(
+	static UAsyncFunctionResultString* LoadAssetRevision(
 		const FString& AssetPath, const FString& Revision);
 
 	/**
@@ -144,7 +144,7 @@ public:
 	 *         Perforce changelist number as a string).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SourceControlToolset")
-	static UToolCallAsyncResultString* CreateChangelist(
+	static UAsyncFunctionResultString* CreateChangelist(
 		const TArray<FString>& AssetPaths, const FString& Description);
 
 	/**
