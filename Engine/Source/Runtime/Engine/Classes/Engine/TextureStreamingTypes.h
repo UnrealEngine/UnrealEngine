@@ -12,6 +12,7 @@
 #include "SceneTypes.h"
 #include "TextureStreamingTypes.generated.h"
 
+class IMaterial;
 class IPrimitiveComponent;
 class ULevel;
 class UMaterialInterface;
@@ -189,7 +190,7 @@ struct FPrimitiveMaterialInfo
 	FPrimitiveMaterialInfo() : Material(nullptr), UVChannelData(nullptr), PackedRelativeBox(0) {}
 
 	// The material
-	const UMaterialInterface* Material;
+	const IMaterial* Material;
 
 	// The mesh UV channel data
 	const FMeshUVChannelInfo* UVChannelData;

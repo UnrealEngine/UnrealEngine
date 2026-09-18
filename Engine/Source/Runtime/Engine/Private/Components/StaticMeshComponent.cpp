@@ -1173,14 +1173,16 @@ bool UStaticMeshComponent::BuildTextureStreamingDataImpl(ETextureStreamingBuildT
 				for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
 				{
 					FPrimitiveMaterialInfo MaterialData;
-					if (GetMaterialStreamingData(MaterialIndex, MaterialData) && UsedMaterials.Contains(MaterialData.Material))
+					if (GetMaterialStreamingData(MaterialIndex, MaterialData) && MaterialData.Material)
 					{
-						check(MaterialData.Material);
+						// A component slot only holds UMaterialInterface, so the source asset is the material
+						// itself (and what GetUsedMaterials lists).
+						const UMaterialInterface* MaterialAsset = MaterialData.Material->GetSourceAsset();
 
 						// Sometimes there is missing data because the fallback density is 0
-						if (MaterialData.Material->UseAnyStreamingTexture() && MaterialData.UVChannelData->LocalUVDensities[0] > 0)
+						if (MaterialAsset && UsedMaterials.Contains(MaterialAsset) && MaterialAsset->UseAnyStreamingTexture() && MaterialData.UVChannelData->LocalUVDensities[0] > 0)
 						{
-							bBuildDataValid = false; 
+							bBuildDataValid = false;
 							break;
 						}
 					}

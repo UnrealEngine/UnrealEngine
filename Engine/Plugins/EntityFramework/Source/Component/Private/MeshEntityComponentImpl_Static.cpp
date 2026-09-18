@@ -228,11 +228,7 @@ void FMeshEntityComponentImpl_Static::GetStreamingRenderAssetInfo(FStreamingText
 	for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
 	{
 		FPrimitiveMaterialInfo MaterialData;
-
-		// TODO: FPrimitiveMaterialInfo is still UMaterialInterface-typed for now, so it takes the source asset,
-		// which is currently identical to the IMaterial as UMaterialInterface is the only implementer at the moment.
-		IMaterial* Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, false);
-		MaterialData.Material = Material ? Material->GetSourceAsset() : nullptr;
+		MaterialData.Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, false);
 		MaterialData.UVChannelData = StaticMesh->GetUVChannelData(MaterialIndex);
 		MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
 
