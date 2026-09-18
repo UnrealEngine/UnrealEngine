@@ -82,7 +82,7 @@ namespace UE::Composite::Private
 		const bool bMinifying = bMipFilter
 			&& bFormatSupportsMipChain
 			&& ViewSize.X > 0 && ViewSize.Y > 0
-			&& (ScaleUV.X > 1.0f + UE_KINDA_SMALL_NUMBER || ScaleUV.Y > 1.0f + UE_KINDA_SMALL_NUMBER);
+			&& (FMath::Abs(Transform.ScaleUV.X) > 1.0f + UE_KINDA_SMALL_NUMBER || FMath::Abs(Transform.ScaleUV.Y) > 1.0f + UE_KINDA_SMALL_NUMBER);
 		if (bMinifying)
 		{
 			// Build mips over the ViewRect only: the input is usually a sub-rect of a larger pooled texture whose
@@ -120,11 +120,11 @@ namespace UE::Composite::Private
 			FScreenPassTextureViewport(SampledInput),
 			FScreenTransform::ETextureBasis::ViewportUV,
 			FScreenTransform::ETextureBasis::TextureUV);
-		Parameters->ScaleUV = ScaleUV;
-		Parameters->Translation = Translation;
-		Parameters->RotationRadians = RotationRadians;
-		Parameters->Pivot = Pivot;
-		Parameters->AspectRatio = AspectRatio;
+		Parameters->ScaleUV = Transform.ScaleUV;
+		Parameters->Translation = Transform.Translation;
+		Parameters->RotationRadians = Transform.RotationRadians;
+		Parameters->Pivot = Transform.Pivot;
+		Parameters->AspectRatio = Transform.AspectRatio;
 		Parameters->bCropToFrame = bCropToFrame ? 1u : 0u;
 		Parameters->bInvertedAlpha = Metadata.bInvertedAlpha ? 1u : 0u;
 		Parameters->CropInsets = CropInsets;
@@ -197,10 +197,11 @@ void UCompositePassTransform2D::SetEnableUniformManualScale(bool InValue)
 
 void UCompositePassTransform2D::SetUniformManualScale(float InValue)
 {
-	UniformManualScale = ClampSignedManualScale(InValue);
-	// Rescale both axes proportionally, preserving the current non-uniform aspect.
-	const float PreviousAverage = (ManualScale.X + ManualScale.Y) * 0.5f;
-	const float Ratio = FMath::IsNearlyZero(PreviousAverage) ? 1.0f : UniformManualScale / PreviousAverage;
+	// Uniform editing controls magnitude; signs belong to the per-axis scale/flip controls. Normalize
+	// direct writes first so zero axes cannot make the proxy uneditable or destabilize the ratio.
+	SetManualScale(ManualScale);
+	const float TargetMagnitude = FMath::Clamp(FMath::Abs(InValue), MinManualScale, MaxManualScale);
+	const float Ratio = TargetMagnitude / GetUniformManualScale();
 	SetManualScale(ManualScale * Ratio);
 }
 
@@ -209,7 +210,6 @@ void UCompositePassTransform2D::SetManualScale(FVector2f InValue)
 	ManualScale.X = ClampSignedManualScale(InValue.X);
 	ManualScale.Y = ClampSignedManualScale(InValue.Y);
 	UniformManualScale = GetUniformManualScale();
-	CachedScaleUV.Reset();
 }
 
 #if WITH_EDITOR
@@ -236,36 +236,29 @@ void UCompositePassTransform2D::PostEditChangeProperty(FPropertyChangedEvent& Pr
 
 UCompositePassTransform2D::~UCompositePassTransform2D() = default;
 
+UE::Composite::FTransform2D UCompositePassTransform2D::GetTransform() const
+{
+	return { Pivot, CalculateScale(), -FMath::DegreesToRadians(RotationAngle), Translation, CalculatePlateAspectRatio() };
+}
+
 FCompositeCorePassProxy* UCompositePassTransform2D::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite::Private;
 
-	// Use cached value from GetIsActive() if available, otherwise compute fresh.
-	const FVector2f ScaleUV = CachedScaleUV.IsSet() ? CachedScaleUV.GetValue() : CalculateScale();
-	CachedScaleUV.Reset();
-
 	FTransform2DPassProxy* Proxy = InFrameAllocator.Create<FTransform2DPassProxy>(FPassInputDeclArray{ InputDecl });
-	Proxy->ScaleUV = ScaleUV;
-	Proxy->Translation = Translation;
-	Proxy->RotationRadians = -FMath::DegreesToRadians(RotationAngle);
-	Proxy->Pivot = Pivot;
+	Proxy->Transform = GetTransform();
 	Proxy->bCropToFrame = bCropToFrame;
 	Proxy->CropInsets = CropInsets;
 	Proxy->CropSoftnessPerSide = CropSoftnessPerSide;
 	Proxy->CropFalloff = CropFalloff;
 	Proxy->bMipFilter = bMipFilter;
 
-	// Compute aspect ratio for rotation correction.
-	Proxy->AspectRatio = CalculatePlateAspectRatio();
-
 	return Proxy;
 }
 
 bool UCompositePassTransform2D::GetIsActive() const
 {
-	CachedScaleUV = CalculateScale();
-
-	const bool bHasScale = !CachedScaleUV.GetValue().Equals(FVector2f::One(), UE_SMALL_NUMBER);
+	const bool bHasScale = !CalculateScale().Equals(FVector2f::One(), UE_SMALL_NUMBER);
 	const bool bHasRotation = !FMath::IsNearlyZero(RotationAngle, UE_SMALL_NUMBER);
 	const bool bHasTranslation = !Translation.IsNearlyZero(UE_SMALL_NUMBER);
 	// Crop insets and feather are visible even with an identity transform (letterbox / soft vignette).
@@ -389,37 +382,23 @@ void UCompositePassTransform2D::EnsureManualScaleMode()
 	ManualScale = FVector2f(
 		FMath::Clamp(FMath::SafeDivide(ResidualScaleUV.X, CurrentScaleUV.X), MinManualScale, MaxManualScale),
 		FMath::Clamp(FMath::SafeDivide(ResidualScaleUV.Y, CurrentScaleUV.Y), MinManualScale, MaxManualScale));
-	UniformManualScale = (ManualScale.X + ManualScale.Y) * 0.5f;
+	UniformManualScale = GetUniformManualScale();
 }
 
 void UCompositePassTransform2D::FlipHorizontal()
 {
-	Modify();
 	EnsureManualScaleMode();
-	ManualScale.X = -ManualScale.X;
+	SetManualScale(FVector2f(-ManualScale.X, ManualScale.Y));
 	// Uniform stays valid only while both axes share a sign; a single-axis flip usually breaks that.
 	bEnableUniformManualScale = bEnableUniformManualScale && ((ManualScale.X < 0.0f) == (ManualScale.Y < 0.0f));
-
-#if WITH_EDITOR
-	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale));
-	FPropertyChangedEvent ChangedEvent(Property, EPropertyChangeType::ValueSet);
-	PostEditChangeProperty(ChangedEvent);
-#endif
 }
 
 void UCompositePassTransform2D::FlipVertical()
 {
-	Modify();
 	EnsureManualScaleMode();
-	ManualScale.Y = -ManualScale.Y;
+	SetManualScale(FVector2f(ManualScale.X, -ManualScale.Y));
 	// Uniform stays valid only while both axes share a sign; a single-axis flip usually breaks that.
 	bEnableUniformManualScale = bEnableUniformManualScale && ((ManualScale.X < 0.0f) == (ManualScale.Y < 0.0f));
-
-#if WITH_EDITOR
-	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale));
-	FPropertyChangedEvent ChangedEvent(Property, EPropertyChangeType::ValueSet);
-	PostEditChangeProperty(ChangedEvent);
-#endif
 }
 
 float UCompositePassTransform2D::CalculatePlateAspectRatio() const

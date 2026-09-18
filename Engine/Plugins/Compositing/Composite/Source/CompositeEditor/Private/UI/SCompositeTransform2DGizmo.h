@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "Passes/CompositeTransform2D.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FScopedTransaction;
+class FCompositeTransform2DEditSession;
 class IAssetViewport;
 class SCanvas;
 class UCompositePassTransform2D;
@@ -40,22 +42,39 @@ public:
 	/** Gizmo handle identifiers. Corner order matches GetCornerInputUV. */
 	enum class EHandle : uint8
 	{
+		/** Top-left frame corner for scaling or rotation. */
 		TopLeft = 0,
+		/** Top-right frame corner for scaling or rotation. */
 		TopRight,
+		/** Bottom-right frame corner for scaling or rotation. */
 		BottomRight,
+		/** Bottom-left frame corner for scaling or rotation. */
 		BottomLeft,
+		/** Top frame edge for crop or feather adjustments. */
 		EdgeTop,
+		/** Right frame edge for crop or feather adjustments. */
 		EdgeRight,
+		/** Bottom frame edge for crop or feather adjustments. */
 		EdgeBottom,
+		/** Left frame edge for crop or feather adjustments. */
 		EdgeLeft,
+		/** Center translation handle. */
 		Center,
+		/** Rotation handle above the frame. */
 		Rotation,
-		CenterScale,   // Box around the center: drag to scale uniformly from the image center. Also hosts the crosshair-arm dispatch.
-		CrosshairX,    // Horizontal crosshair arm: drag to translate along the frame's local X axis only.
-		CrosshairY,    // Vertical crosshair arm: drag to translate along the frame's local Y axis only.
-		BoxScaleX,     // Left/right box edge: drag to scale the X axis only, from the image center.
-		BoxScaleY,     // Top/bottom box edge: drag to scale the Y axis only, from the image center.
+		/** Center box for uniform scaling; also hosts crosshair-arm hit testing. */
+		CenterScale,
+		/** Crosshair arm for translation along the frame's local X axis. */
+		CrosshairX,
+		/** Crosshair arm for translation along the frame's local Y axis. */
+		CrosshairY,
+		/** Left/right box edge for X-axis scaling from the image center. */
+		BoxScaleX,
+		/** Top/bottom box edge for Y-axis scaling from the image center. */
+		BoxScaleY,
 	};
+
+	/** Number of handle identifiers used to size per-handle storage. */
 	static constexpr int32 NumHandles = 15;
 
 	/** True for the four corner (scale) handles. */
@@ -73,6 +92,7 @@ public:
 	SLATE_BEGIN_ARGS(SCompositeTransform2DGizmo) { }
 	SLATE_END_ARGS()
 
+	/** Build the overlay and its controls for the specified transform pass. */
 	void Construct(const FArguments& InArgs, UCompositePassTransform2D* InPass);
 
 	/** Shows the gizmo for the given pass on the active level viewport, replacing any existing gizmo. No-op if it is already shown for that pass. */
@@ -84,20 +104,26 @@ public:
 	/** Pass currently displayed by the active gizmo, or nullptr. */
 	static UCompositePassTransform2D* GetActivePass();
 
-	/** Maps a source-frame UV through the given pass's transform to output viewport UV — the inverse of the shader's sampling chain. */
-	static FVector2f InputUVToOutputUV(const UCompositePassTransform2D& InPass, const FVector2f& InInputUV);
-
-	/** Maps an output viewport UV to source-frame UV through the given pass's transform — the shader's sampling chain. */
-	static FVector2f OutputUVToInputUV(const UCompositePassTransform2D& InPass, const FVector2f& InOutputUV);
-
 	//~ Begin SWidget interface
+	/** Refresh overlay geometry, visibility, and modifier-dependent interaction state. */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	/** Draw the transformed frame, crop and feather guides, and interaction feedback. */
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	// Grab-anywhere translate: while Ctrl is held the root becomes hit-testable (see Tick) and a
-	// left-drag anywhere in the viewport drives Translation — for when the frame is offscreen.
+
+	/** Begin a modifier-driven interaction from empty viewport space, including grab-anywhere translation. */
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	/** Update the pending or active empty-space drag from pointer movement. */
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	/** Complete an empty-space drag or forward a pending Ctrl-click to viewport selection. */
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	/** Finalize the current interaction when the overlay loses mouse capture. */
+	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+
+	/** Choose the cursor for the current pointer position and interaction mode. */
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 	//~ End SWidget interface
 
@@ -207,31 +233,10 @@ private:
 	/** Resolves the central-cluster sub-handle at a local widget position (arm / box / unset), in frame-local space. */
 	TOptional<EHandle> ResolveCentralClusterHit(const FVector2f& InLocalPos) const;
 
-	/** Maps a source-frame UV to output viewport UV — the inverse of the shader's sampling transform. */
-	FVector2f InputUVToOutputUV(const FVector2f& InInputUV) const;
+	/** Evaluated transform cached for the current paint/input update. */
+	const UE::Composite::FTransform2D& GetTransform() const;
 
-	/** Maps an output viewport UV into pre-scale frame space (translation, pivot, aspect and rotation removed). Scale is the only remaining factor. */
-	FVector2f OutputUVToFrameSpace(const FVector2f& InOutputUV) const;
-
-	/** As above, but with an explicit user-facing translation (used mid-drag, when the pass's live translation is being rewritten). */
-	FVector2f OutputUVToFrameSpace(const FVector2f& InOutputUV, const FVector2f& InUserTranslation) const;
-
-	/** Converts a frame-space delta to an output viewport UV delta (rotation + aspect only — no translation/pivot). */
-	FVector2f FrameDeltaToOutputDelta(const FVector2f& InFrameDelta) const;
-
-	/** Maps an output viewport UV to source-frame UV — the shader's full sampling chain. */
-	FVector2f OutputUVToInputUV(const FVector2f& InOutputUV) const;
-
-	/** Transform math cores taking the pass's scale and aspect explicitly, so the member overloads can reuse
-	 *  one cached scale/aspect across a paint instead of recomputing both per call. */
-	static FVector2f InputUVToOutputUV(const UCompositePassTransform2D& InPass, const FVector2f& InInputUV, const FVector2f& InScaleUV, float InAspectRatio);
-	static FVector2f OutputUVToInputUV(const UCompositePassTransform2D& InPass, const FVector2f& InOutputUV, const FVector2f& InScaleUV, float InAspectRatio);
-
-	/** Pass scale / plate aspect, cached per frame. Both walk the pass's outer chain and are queried many times per paint. */
-	FVector2f GetScaleUV() const;
-	float GetAspectRatio() const;
-
-	/** Clears the per-frame scale/aspect cache; called each Tick and at drag-handler entry. */
+	/** Clears the evaluated transform cache; called each Tick and at drag-handler entry. */
 	void InvalidateTransformCache() const;
 
 	/** Slot position (top-left corner) for a handle widget, in local widget coordinates. */
@@ -255,11 +260,12 @@ private:
 	/** Slot position (top-left corner) for the help "?" button widget, in local widget coordinates. */
 	FVector2D GetHelpButtonSlotPosition() const;
 
-	/** Raises PostEditChangeProperty on the pass for the named property, and (on the final change) keys it in Sequencer. */
-	void NotifyPropertyChanged(const FName& InPropertyName, bool bInFinal) const;
+	/** Notify through the active edit session and invalidate evaluated geometry. */
+	void NotifyPropertyChanged(const FName& InPropertyName);
 
-	/** Keys the given (transform-value) property on the pass in any active Sequencer, honoring the auto-key setting. */
-	void KeyPropertyInSequencer(FProperty* InProperty) const;
+	/** Run a discrete command with the same transaction/notification/keying path as a drag. */
+	void ApplyEdit(const FText& Description,
+		TFunctionRef<void(UCompositePassTransform2D&, FCompositeTransform2DEditSession&)> Edit);
 
 	/** Replays a Ctrl-click as the viewport's normal selection (hit-proxy → ProcessClick), so an empty-space Ctrl-click selects/deselects instead of being consumed as a transform. */
 	void ForwardCtrlClickToViewport();
@@ -372,8 +378,13 @@ private:
 	/** Handle currently being dragged, unset when idle. */
 	TOptional<EHandle> ActiveHandle;
 
-	/** Undo transaction covering the active drag. */
-	TUniquePtr<FScopedTransaction> DragTransaction;
+	/** Transaction, property finalization, and auto-key for the active drag. */
+	TUniquePtr<FCompositeTransform2DEditSession> DragEdit;
+
+	/** Capture owned by this interaction (including a pending Ctrl-click), released on teardown. */
+	TWeakPtr<SWidget> CaptureWidget;
+	uint32 CaptureUserIndex = 0;
+	uint32 CapturePointerIndex = 0;
 
 	/** Mouse position at drag start, in local widget coordinates. */
 	FVector2f DragStartLocalPos = FVector2f::ZeroVector;
@@ -478,9 +489,6 @@ private:
 	/** Locked translate axis: INDEX_NONE undecided, 0 = X, 1 = Y. */
 	int32 TranslateLockedAxis = INDEX_NONE;
 
-	/** Name of the last property updated during the drag, notified as final on release. */
-	FName LastDraggedPropertyName;
-
 	/** True once a softness drag has cycled the crop falloff via right-click; gates showing the falloff name in the drag readout. Reset each drag start. */
 	bool bFalloffCycledThisDrag = false;
 
@@ -493,8 +501,7 @@ private:
 	/** Seconds remaining to show the pivot crosshair after the pivot last changed (fades out, so it appears while adjusting Pivot). */
 	float PivotCrosshairFade = 0.0f;
 
-	/** Per-frame cache of the pass's scale/aspect; mutable so the const paint/query paths can populate it.
+	/** Per-frame cache of the pass's evaluated transform; mutable so the const paint/query paths can populate it.
 	 *  Invalidated each Tick and at OnHandleDragged entry. */
-	mutable TOptional<FVector2f> CachedScaleUV;
-	mutable TOptional<float> CachedAspectRatio;
+	mutable TOptional<UE::Composite::FTransform2D> CachedTransform;
 };
