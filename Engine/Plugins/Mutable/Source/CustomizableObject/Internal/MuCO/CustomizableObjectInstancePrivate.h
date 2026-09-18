@@ -23,6 +23,7 @@ namespace UE::Mutable::Private
 	class FPhysicsBody;
 	class FMesh;
 	class FAnimClass;
+	class FSkeletalMesh;
 }
 
 struct FMutableModelImageProperties;
@@ -274,23 +275,23 @@ public:
 };
 
 
-UE_API UPhysicsAsset* GetOrBuildMainPhysicsAsset(const TSharedRef<FUpdateContextPrivate>& Context, TObjectPtr<UPhysicsAsset> TamplateAsset, const UE::Mutable::Private::FPhysicsBody* PhysicsBody, bool bDisableCollisionBetweenAssets, int32 ComponentIndex);
+UE_API UPhysicsAsset* GetOrBuildMainPhysicsAsset(TObjectPtr<UPhysicsAsset> TamplateAsset, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, bool bDisableCollisionBetweenAssets);
 
 UE_API USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, bool& bOutCreatedNewSkeleton);
 
-UE_API void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const TSharedPtr<FInstanceUpdateData::FComponent>& Component);
+UE_API void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API void BuildOrCopyClothingData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const UModelResources& CustomizableObjectInstance, int32 InstanceComponentIndex);
+UE_API void BuildOrCopyClothingData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, int32 ComponentIndex);
+UE_API bool BuildSkeletonData(UCustomizableObject& CustomizableObject, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API void BuildMeshSockets(USkeletalMesh* SkeletalMesh, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& MutableMesh);
+UE_API void BuildMeshSockets(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, UCustomizableObjectInstance* CustomizableObjectInstance, int32 ComponentIndex);
+UE_API bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, int32 ComponentIndex);
 
-UE_API void BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, int32 ComponentIndex);
+UE_API void BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, int32 ComponentIndex);
 
-UE_API void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, int32 ComponentIndex);
+UE_API void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, int32 ComponentIndex);
 
 UE_API UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& Context);
 

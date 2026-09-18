@@ -133,14 +133,6 @@ struct FInstanceUpdateData
 		/** Range in the Surfaces array */
 		uint16 FirstSurface = 0;
 		uint16 SurfaceCount = 0;
-
-		/** Range in the external Bones array */
-		uint32 FirstActiveBone = 0;
-		uint32 ActiveBoneCount = 0;
-
-		/** Range in the external Bones array */
-		uint32 FirstBoneMap = 0;
-		uint32 BoneMapCount = 0;
 	};
 
 	struct FOverrideMaterial
@@ -155,14 +147,6 @@ struct FInstanceUpdateData
 		FName SlotName;
 		
 		uint32 MaterialIndex = INDEX_NONE;
-	};
-
-	struct FBone
-	{
-		FName BoneName;
-		FMatrix44f MatrixWithScale;
-
-		bool operator==(const FName& OtherBoneName) const { return BoneName == OtherBoneName; };
 	};
 
 	struct FComponent
@@ -187,8 +171,6 @@ struct FInstanceUpdateData
 
 		UE::Mutable::Private::FAnimClassId AnimClassId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
-
-		TArray<FBone> BonePose;
 		
 		/** Skeletal Mesh with all Materials already set. */
 		TStrongObjectPtr<USkeletalMesh> SkeletalMeshObject;
@@ -204,10 +186,6 @@ struct FInstanceUpdateData
 	TArray<TSharedRef<FMaterial>> Materials;
 	TArray<TSharedRef<FSurface>> Surfaces;
 	TArray<TSharedRef<FImage>> Images;
-
-	TArray<FName> ActiveBones;
-	TArray<FName> BoneMaps;
-	
 
 	/** Key is the Component Name. Value is the final Morph Target data to copy into the Skeletal Mesh. */
 	TMap<UE::Mutable::Private::FComponentId, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
@@ -269,9 +247,6 @@ public:
 	  * @return true if the mesh is new or new to this instance (e.g. mesh cached by another instance). */
 	TArray<bool> MeshChangedPerInstanceComponent;
 
-	/** List of component names. Key is the FComponentId. */
-	TArray<FName> ComponentNames;
-
 	/** Outcome of building a resource in this update. The flags are part of the outcome, not just the object: a texture
 	 * whose mips were patched into a reused one is not a stable resource, and the second material to ask for it has to
 	 * know that as much as the first one did. */
@@ -300,15 +275,6 @@ public:
 	/** Resource cache of the object being updated, held for the duration of the update. */
 	TSharedPtr<FGeneratedResourceCache> ResourceCache;
 	
-	/** Calculated at runtime. */
-	TMap<FName, uint8> FirstLODAvailable;
-	
-	/** Calculated at runtime. */
-	TMap<FName, uint8> NumLODsAvailable;
-
-	/** Calculated at runtime. */
-	TMap<FName, uint8> FirstResidentLOD;
-
 	TMap<UE::Mutable::Private::FImageId, TUniquePtr<FTexturePlatformData>> ImageToPlatformDataMap;
 	
 	/** If a InstanceUsage is in this array it means that its AttachParent has been modified (USkeletalMesh changed, UMaterial changed...). */

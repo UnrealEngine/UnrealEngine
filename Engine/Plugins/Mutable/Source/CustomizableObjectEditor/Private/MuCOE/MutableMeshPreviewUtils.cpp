@@ -384,20 +384,18 @@ namespace MutableMeshPreviewUtils
 			// Find how many bones the BoneMap could have
 			const int32 NumBonesInBoneMap = !InMutableMesh->GetBoneMap().IsEmpty() ? InMutableMesh->GetBoneMap().Num() : InMutableMesh->GetBonePoseCount();
 			
-			// Fill the BoneMap with zeros
-			TArray<FName> BoneMap;
-			BoneMap.Init(FName("Root"), FMath::Max(NumBonesInBoneMap, 1));
+			// Fill the BoneMap with the root bone
+			TArray<FBoneIndexType> BoneMap;
+			BoneMap.Init(0, FMath::Max(NumBonesInBoneMap, 1));
 
 			FSkeletalMeshLODRenderData& LODResource = OutSkeletalMesh->GetResourceForRendering()->LODRenderData[0];
-			
+
 			// Load buffer data found on the mutable model onto the out skeletal mesh
 			// It includes vertex and index buffers
 			const bool bWasSetupSuccessful = UE::Mutable::Private::SkeletalMeshConversionUtils::SetupRenderSections(
 				LODResource,
 				InMutableMesh,
-				OutSkeletalMesh->GetRefSkeleton(),
-				BoneMap,
-				0);
+				BoneMap);
 
 			if (!bWasSetupSuccessful)
 			{

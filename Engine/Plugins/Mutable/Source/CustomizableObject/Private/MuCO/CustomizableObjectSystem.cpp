@@ -245,12 +245,6 @@ void FUpdateContextPrivate::Init(bool bUseCommitedDescriptor)
 		CapturedDescriptorHash = FDescriptorHash(CapturedDescriptor);
 	}
 
-	if (const UModelResources* ModelResources = StrongObject->GetPrivate()->GetModelResources())
-	{
-		ComponentNames = ModelResources->ComponentNamesPerObjectComponent;
-
-	}
-	
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
 	UCustomizableObjectSystemPrivate* SystemPrivate = System->GetPrivate();
 
@@ -1676,67 +1670,7 @@ namespace impl
 	}
 	
 	
-	// This runs in a worker thread
-	void Task_Mutable_PrepareSkeletonData(const TSharedRef<FUpdateContextPrivate>& OperationData)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(Subtask_Mutable_PrepareSkeletonData);
-
-		if (OperationData->bIsUpdateAborted)
-		{
-			return;	
-		}
-		
-		for (const TSharedRef<FInstanceUpdateData::FComponent>& Component : OperationData->InstanceUpdateData.Components)
-		{
-			for (int32 LODIndex = 0; LODIndex < Component->LODCount; ++LODIndex)
-			{
-				TSharedRef<FInstanceUpdateData::FLOD>& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-				UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh = LOD->Mesh;
-				if (!Mesh || Mesh->IsReference())
-				{
-					continue;
-				}
-
-				if (!Mesh->GetSkeleton())
-				{
-					continue;
-				}
-
-				const TArray<FName>& BoneNames = Mesh->GetSkeleton()->BoneNames;
-
-				// Append BoneMap to the array of BoneMaps
-				const TArray<UE::Mutable::Private::FBoneIdOrIndex>& BoneMap = Mesh->GetBoneMap();
-				LOD->FirstBoneMap = OperationData->InstanceUpdateData.BoneMaps.Num();
-				LOD->BoneMapCount = BoneMap.Num();
-				
-				for (UE::Mutable::Private::FBoneIdOrIndex Bone : BoneMap)
-				{
-					OperationData->InstanceUpdateData.BoneMaps.Add(BoneNames[Bone.Index]);
-				}
-
-				// Add active bone indices and poses
-				LOD->FirstActiveBone = OperationData->InstanceUpdateData.ActiveBones.Num();
-				LOD->ActiveBoneCount = Mesh->GetBonePoseCount();
-				for (uint32 BoneIndex = 0; BoneIndex < LOD->ActiveBoneCount; ++BoneIndex)
-				{
-					FName BoneName = BoneNames[Mesh->GetBonePoseId(BoneIndex).Index];
-
-					OperationData->InstanceUpdateData.ActiveBones.Add(BoneName);
-
-					if (!Component->BonePose.FindByKey(BoneName))
-					{
-						FTransform3f Transform;
-						Mesh->GetBonePoseTransform(BoneIndex, Transform);
-						Component->BonePose.Add({ BoneName,Transform.Inverse().ToMatrixWithScale() });
-					}
-				}
-			}
-		}
-	}
-
-	
-	void Subtask_Mutable_PrepareRealTimeMorphData(const TSharedRef<FUpdateContextPrivate>& OperationData) 
+	void Subtask_Mutable_PrepareRealTimeMorphData(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildMorphTargetsData);
 
@@ -1750,15 +1684,18 @@ namespace impl
 			TSharedRef<FInstanceUpdateData::FComponent>& Component = OperationData->InstanceUpdateData.Components[ComponentIndex];
 			check(Component->Id != INDEX_NONE);
 
-			const FName ComponentName = OperationData->ComponentNames[Component->Id];
-			
+			if (!Component->SkeletalMesh)
+			{
+				continue;
+			}
+
 			FSkeletalMeshMorphTargets& ComponentMorphTargets = UpdateData.RealTimeMorphTargets.Add(Component->Id);
 
 			// Allocate Morph data for used morphs.
-			const int32 NumLODsAvailable = OperationData->NumLODsAvailable[ComponentName];
+			const int32 NumLODsAvailable = Component->LODCount; // Cannot use SkeletalMesh->LODs.Num() because LODs with no geometry are not added to the UpdateData.LODs array.
 	
 			// Register all mesh morphs, resident and non-resident LODs.
-			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < NumLODsAvailable; ++LODIndex)
+			for (int32 LODIndex = Component->SkeletalMesh->FirstLODAvailable; LODIndex < NumLODsAvailable; ++LODIndex)
 			{
 				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = UpdateData.LODs[Component->FirstLOD + LODIndex];
 
@@ -1790,7 +1727,7 @@ namespace impl
 			}
 
 			// Reconstruct and add the morph data for the resident LODs.
-			for (int32 LODIndex = OperationData->FirstResidentLOD[ComponentName]; LODIndex < NumLODsAvailable; ++LODIndex)
+			for (int32 LODIndex = Component->SkeletalMesh->FirstLODResident; LODIndex < NumLODsAvailable; ++LODIndex)
 			{
 				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = UpdateData.LODs[Component->FirstLOD + LODIndex];
 
@@ -1840,11 +1777,15 @@ namespace impl
 		for (int32 ComponentIndex = 0; ComponentIndex < OperationData->InstanceUpdateData.Components.Num(); ++ComponentIndex)
 		{
 			TSharedRef<FInstanceUpdateData::FComponent>& Component = OperationData->InstanceUpdateData.Components[ComponentIndex];
-			const FName& ComponentName = OperationData->ComponentNames[Component->Id];
+
+			if (!Component->SkeletalMesh)
+			{
+				continue;
+			}
 
 			const int32 ComponentFirstSurfaceIndex = OperationData->InstanceUpdateData.Surfaces.Num();
 
-			for (int32 MutableLODIndex = OperationData->FirstLODAvailable[ComponentName]; MutableLODIndex < Component->LODCount; ++MutableLODIndex)
+			for (int32 MutableLODIndex = Component->SkeletalMesh->FirstLODAvailable; MutableLODIndex < Component->LODCount; ++MutableLODIndex)
 			{
 				TSharedRef<FInstanceUpdateData::FLOD>& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD + MutableLODIndex];
 
@@ -2187,12 +2128,6 @@ namespace impl
 		{
 			TSharedRef<FInstanceUpdateData::FComponent>& Component = OperationData->InstanceUpdateData.Components[ComponentIndex];
 
-			const FName ComponentName = OperationData->ComponentNames[Component->Id];
-			
-			uint8& FirstLODAvailable = OperationData->FirstLODAvailable.FindOrAdd(ComponentName, 0);
-			uint8& NumLODsAvailable = OperationData->NumLODsAvailable.FindOrAdd(ComponentName, 0);
-			uint8& FirstResidentLOD = OperationData->FirstResidentLOD.FindOrAdd(ComponentName, 0);
-
 			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh = Component->SkeletalMesh;
 			if (!SkeletalMesh)
 			{
@@ -2223,12 +2158,8 @@ namespace impl
 				continue;
 			}
 
-			FirstLODAvailable = SkeletalMesh->FirstLODAvailable;
-			NumLODsAvailable = SkeletalMesh->LODs.Num();
-			FirstResidentLOD = SkeletalMesh->FirstLODResident;
-			
 			Component->FirstLOD = OperationData->InstanceUpdateData.LODs.Num();
-			Component->LODCount = NumLODsAvailable;
+			Component->LODCount = SkeletalMesh->LODs.Num();
 
 			// If the LOD is not generated we still add an empty one to keep indexes aligned.
 			OperationData->InstanceUpdateData.LODs.Reserve(Component->FirstLOD + Component->LODCount);
@@ -2237,7 +2168,7 @@ namespace impl
 				OperationData->InstanceUpdateData.LODs.Add(MakeShared<FInstanceUpdateData::FLOD>());
 			}
 			
-			for (int32 LODIndex = FirstLODAvailable; LODIndex < Component->LODCount; ++LODIndex)
+			for (int32 LODIndex = SkeletalMesh->FirstLODAvailable; LODIndex < Component->LODCount; ++LODIndex)
 			{
 				MUTABLE_CPUPROFILER_SCOPE(GetMesh);
 
@@ -2923,21 +2854,13 @@ namespace impl
 		},
 		{ Mutable_GetSurfacesTask });
 
-		UE::Tasks::FTask Mutable_PrepareSkeletonDataTask = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
-		TEXT("Task_Mutable_PrepareSkeletonData"),
-		[Operation]()
-		{
-			Task_Mutable_PrepareSkeletonData(Operation);
-		},
-		{ Mutable_GetMaterialsTask });
-
 		UE::Tasks::FTask Mutable_UpdateParameterRelevancy = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_UpdateParameterRelevancy"),
 		[Operation]()
 		{
 			Task_Mutable_UpdateParameterRelevancy(Operation);
 		},
-		{Mutable_PrepareSkeletonDataTask});
+		{Mutable_GetMaterialsTask});
 		
 		UE::Tasks::FTask Mutable_GetImageDescriptors_Task = SystemPrivate->MutableTaskGraph->AddMutableThreadTask(
 		TEXT("Task_Mutable_GetImageDescriptors"),

@@ -10,6 +10,10 @@
 #include "MuR/TVariant.h"
 
 #include "MuR/MutableMeshUVChannelInfo.h"
+#include "MuR/Mesh.h"
+
+#include "Math/Matrix.h"
+#include "UObject/NameTypes.h"
 
 #include "Math/BoxSphereBounds.h"
 
@@ -24,6 +28,54 @@ namespace UE::Mutable::Private
 	class FAnimClass;
 	class FLOD;
 	class FMaterial;
+
+	/** Data of a single LOD in FSkeletalMeshInitialGenerationData. */
+	struct FSkeletalMeshLODInitialGenerationData
+	{
+		/** Range in the FSkeletalMeshInitialGenerationData::ActiveBones array */
+		uint32 FirstActiveBone = 0;
+		uint32 ActiveBoneCount = 0;
+
+		/** Range in the FSkeletalMeshInitialGenerationData::BoneMaps array */
+		uint32 FirstBoneMap = 0;
+		uint32 BoneMapCount = 0;
+	};
+
+	/** Data of an FSkeletalMesh gathered from the meshes of its LODs during the initial generation.
+	  *
+	  * Built at conversion time so that the USkeletalMesh generation does not have to inspect the meshes. */
+	struct FSkeletalMeshInitialGenerationData
+	{
+		/** Data of each LOD. Indexed by LOD index. Only LODs from FirstLODAvailable onwards are filled. */
+		TArray<FSkeletalMeshLODInitialGenerationData> LODs;
+
+		/** Unique names of all bones required by the meshes of the available LODs. */
+		TArray<FName> GlobalBoneNames;
+
+		/** Inverse of the transform of each one of the GlobalBoneNames. 1:1 with GlobalBoneNames. */
+		TArray<FMatrix44f> BonePoses;
+
+		/** Bones required by each LOD, as indices to GlobalBoneNames. Ranges are defined by the LODs array. */
+		TArray<uint16> ActiveBones;
+
+		/** Bones referenced by the LODs' surfaces, as indices to GlobalBoneNames. Ranges are defined by the LODs array. */
+		TArray<uint16> BoneMaps;
+
+		/** Skeletons used by the meshes of the available LODs. To be merged into the final skeleton. */
+		TArray<TPassthroughObjectPtr<USkeleton>> SkeletonObjects;
+
+		/** Sockets of the meshes of the available LODs. Unique by name. */
+		TArray<FMeshSocket> Sockets;
+
+		/** Physics assets used by the meshes of the available LODs. */
+		TArray<TPassthroughObjectPtr<UPhysicsAsset>> PhysicsAssets;
+
+		/** Physics bodies of the meshes of the available LODs, merged into a single body. */
+		TManagedPtr<const FPhysicsBody> PhysicsBody;
+
+		/** Asset user data of the meshes of the available LODs. */
+		TArray<TPassthroughObjectPtr<UAssetUserData>> AssetUserData;
+	};
 
 	class FSkeletalMesh : public FResource
 	{
@@ -63,6 +115,8 @@ namespace UE::Mutable::Private
 			New->LODSettings = LODSettings;
 			New->Skeleton = Skeleton;
 
+			New->InitialGenerationData = InitialGenerationData;
+
 			New->Name = Name;
 			
 			New->SkeletalMeshAddress = SkeletalMeshAddress;
@@ -101,7 +155,7 @@ namespace UE::Mutable::Private
 		uint8 FirstLODAvailable = MAX_uint8; // TODO SKMPIN SKO Only
 		uint8 FirstLODResident = MAX_uint8; // TODO SKMPIN SKO Only
 
-		/** Bounds measured on the highest detail resident LOD at conversion time. Left zeroed when no resident LOD
+		/** Bounds measured on the lowest detail resident LOD at conversion time. Left zeroed when no resident LOD
 		  * carried vertex data. */
 		FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
 
@@ -115,6 +169,9 @@ namespace UE::Mutable::Private
 		FName Name; // TODO SKMPIN SKO Only
 
 		FOperation::ADDRESS SkeletalMeshAddress = 0; // TODO: Temp SKMPIN SKO Only.
+
+		/** Data required to build the final USkeletalMesh. Only filled during the initial generation. */
+		FSkeletalMeshInitialGenerationData InitialGenerationData; // TODO SKMPIN SKO Only
 	};
 }
 

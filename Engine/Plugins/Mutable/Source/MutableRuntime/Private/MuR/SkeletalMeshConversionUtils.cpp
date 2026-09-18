@@ -271,9 +271,7 @@ namespace SkeletalMeshConversionUtils
 	bool SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
 		const FMesh* InMutableMesh,
-		const FReferenceSkeleton& InRefSkeleton,
-		const TArray<FName>& InBoneMap,
-		const int32 InFirstBoneMapIndex)
+		TConstArrayView<FBoneIndexType> InBoneMap)
 	{
 		check(InMutableMesh);
 
@@ -327,24 +325,10 @@ namespace SkeletalMeshConversionUtils
 			Section.bCastShadow = InMutableMesh->Surfaces[SurfaceIndex].bCastShadow;
 			Section.bRecomputeTangent = InMutableMesh->Surfaces[SurfaceIndex].bRecomputeTangent;
 
-			// InBoneMaps may contain BoneMaps from other sections. Copy the bones belonging to this mesh.
-			FirstBone += InFirstBoneMapIndex;
-
+			// InBoneMap contains the bones of all the sections of this LOD. Copy the bones belonging to this section.
 			if (InBoneMap.IsValidIndex(FirstBone + BoneCount - 1))
 			{
-				Section.BoneMap.Reserve(BoneCount);
-				for (int32 BoneMapIndex = 0; BoneMapIndex < BoneCount; ++BoneMapIndex, ++FirstBone)
-				{
-					const int32 BoneIndex = InRefSkeleton.FindBoneIndex(InBoneMap[FirstBone]);
-					if (BoneIndex != INDEX_NONE)
-					{
-						Section.BoneMap.Add(BoneIndex);
-					}
-					else
-					{
-						Section.BoneMap.Add(0);
-					}
-				}
+				Section.BoneMap.Append(&InBoneMap[FirstBone], BoneCount);
 			}
 			else
 			{
@@ -1303,11 +1287,6 @@ namespace SkeletalMeshConversionUtils
 
 		bool bHasVertexColors = false;
 
-		// Skeleton 
-		int32 NumBonesBoneMap = 0;
-		TArray<const FSkeleton*> SkeletonsToMerge;
-		TArray<FName> BoneNames;
-
 		TArray<FSourceMeshBuffers> SourceBuffersByType;
 
 		TArray<FName> MorphNames;
@@ -1369,8 +1348,6 @@ namespace SkeletalMeshConversionUtils
 
 			Result.NumVerticesPerMesh[MeshIndex] = Mesh->GetVertexCount();
 			Result.NumIndicesPerMesh[MeshIndex] = Mesh->GetIndexCount();
-
-			Result.NumBonesBoneMap += Mesh->BoneMap.Num();
 
 			const FMeshBufferSet& VertexBuffers = Mesh->GetVertexBuffers();
 			Result.bIsDescriptor = Result.bIsDescriptor || VertexBuffers.IsDescriptor();
@@ -1466,16 +1443,6 @@ namespace SkeletalMeshConversionUtils
 				Result.NumMeshToMeshVertexData += Mesh->ClothSections[0].Data.Num();
 			}
 
-			const int32 NumSkeletons = Result.SkeletonsToMerge.Num();
-			int32 SkeletonIndex = Result.SkeletonsToMerge.AddUnique(Mesh->Skeleton.Get());
-			if (SkeletonIndex == NumSkeletons)
-			{
-				const int32 NumBones = Mesh->Skeleton->GetNumBones();
-				for (FName BoneName : Mesh->Skeleton->BoneNames)
-				{
-					Result.BoneNames.AddUnique(BoneName);
-				}
-			}
 		}
 
 		if (Result.NumVertices > MAX_uint16)
@@ -1694,7 +1661,7 @@ namespace SkeletalMeshConversionUtils
 		}
 	}
 	
-	void MergeLODMeshesForConversion(FMesh* Result, TArray<TManagedPtr<const FMesh>>& Meshes, bool bIsInitialGeneration)
+	void MergeLODMeshesForConversion(FMesh* Result, TArray<TManagedPtr<const FMesh>>& Meshes)
 	{
 		FSkeletalMeshConversionInfo SkeletalMeshConversionInfo = GatherCommonBuffersInfo(Meshes);
 
@@ -2288,252 +2255,376 @@ namespace SkeletalMeshConversionUtils
 				LastBoneMapIndex += Mesh->BoneMap.Num();
 			}
 		}
+	}
 
-		// Skeleton, Pose, BoneMaps, PhysicsBodies, etc.
-		if (bIsInitialGeneration)
+	/** Appends InPhysicsBody to OutPhysicsBody removing Bodies that are equal and their properties are identical.
+	  * @return true if OutPhysicsBody was modified.
+	  */
+	static bool AppendPhysicsBodiesUnique(FPhysicsBody& OutPhysicsBody, const FPhysicsBody& InPhysicsBody)
+	{
+		TArray<FName>& OutBones = OutPhysicsBody.BodiesBoneNames;
+		TArray<FPhysicsBodyAggregate>& OutBodies = OutPhysicsBody.Bodies;
+
+		const TArray<FName>& InBones = InPhysicsBody.BodiesBoneNames;
+		const TArray<FPhysicsBodyAggregate>& InBodies = InPhysicsBody.Bodies;
+
+		const int32 InBodyCount = InPhysicsBody.GetBodyCount();
+
+		bool bModified = false;
+
+		for (int32 InBodyIndex = 0; InBodyIndex < InBodyCount; ++InBodyIndex)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(MergeLODMeshes_InitialGenerationOnly);
+			const int32 FoundIndex = OutBones.Find(InBones[InBodyIndex]);
 
-			Result->BoneMap.Reserve(SkeletalMeshConversionInfo.NumBonesBoneMap);
-			Result->BonePoses.Reserve(SkeletalMeshConversionInfo.BoneNames.Num());
-
-			TManagedPtr<FSkeleton> ResultSkeleton;
-			TArray<int32> RemappedBoneIndices;
-			RemappedBoneIndices.SetNumUninitialized(SkeletalMeshConversionInfo.BoneNames.Num());
-
-			TManagedPtr<FPhysicsBody> ResultPhysicsBody;
-
-			for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+			if (FoundIndex == INDEX_NONE)
 			{
-				const TManagedPtr<const FMesh>& Mesh = Meshes[MeshIndex];
+				OutBones.Add(InBones[InBodyIndex]);
+				OutBodies.Add(InBodies[InBodyIndex]);
+
+				bModified |= true;
+
+				continue;
+			}
+
+			for (const FSphereBody& Body : InBodies[InBodyIndex].Spheres)
+			{
+				const int32 NumBeforeAddition = OutBodies[FoundIndex].Spheres.Num();
+				bModified |= NumBeforeAddition == OutBodies[FoundIndex].Spheres.AddUnique(Body);
+			}
+
+			for (const FBoxBody& Body : InBodies[InBodyIndex].Boxes)
+			{
+				const int32 NumBeforeAddition = OutBodies[FoundIndex].Boxes.Num();
+				bModified |= NumBeforeAddition == OutBodies[FoundIndex].Boxes.AddUnique(Body);
+			}
+
+			for (const FSphylBody& Body : InBodies[InBodyIndex].Sphyls)
+			{
+				const int32 NumBeforeAddition = OutBodies[FoundIndex].Sphyls.Num();
+				bModified |= NumBeforeAddition == OutBodies[FoundIndex].Sphyls.AddUnique(Body);
+			}
+
+			for (const FTaperedCapsuleBody& Body : InBodies[InBodyIndex].TaperedCapsules)
+			{
+				const int32 NumBeforeAddition = OutBodies[FoundIndex].TaperedCapsules.Num();
+				bModified |= NumBeforeAddition == OutBodies[FoundIndex].TaperedCapsules.AddUnique(Body);
+			}
+
+			for (const FConvexBody& Body : InBodies[InBodyIndex].Convex)
+			{
+				const int32 NumBeforeAddition = OutBodies[FoundIndex].Convex.Num();
+				bModified |= NumBeforeAddition == OutBodies[FoundIndex].Convex.AddUnique(Body);
+			}
+		}
+
+		return bModified;
+	}
+
+	void PrepareInitialGenerationData(FSkeletalMesh& SkeletalMesh)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(PrepareInitialGenerationData);
+
+		FSkeletalMeshInitialGenerationData& InitialGenerationData = SkeletalMesh.InitialGenerationData;
+
+		const int32 NumLODs = SkeletalMesh.LODs.Num();
+		const int32 FirstLODAvailable = SkeletalMesh.FirstLODAvailable;
+
+		InitialGenerationData.LODs.Reset();
+		InitialGenerationData.LODs.SetNum(NumLODs);
+		InitialGenerationData.GlobalBoneNames.Reset();
+		InitialGenerationData.BonePoses.Reset();
+		InitialGenerationData.ActiveBones.Reset();
+		InitialGenerationData.BoneMaps.Reset();
+		InitialGenerationData.SkeletonObjects.Reset();
+		InitialGenerationData.Sockets.Reset();
+		InitialGenerationData.PhysicsAssets.Reset();
+		InitialGenerationData.PhysicsBody = nullptr;
+		InitialGenerationData.AssetUserData.Reset();
+
+		// Meshes without geometry do not contribute to the generation data. Same criteria as the one used when merging
+		// the meshes of a LOD, so that the gathered BoneMaps ranges match the BoneMapIndex of the merged surfaces.
+		// See MergeLODMeshesForConversion.
+		auto GetGatherableMesh = [](const TManagedPtr<const FMesh>& Mesh) -> const FMesh*
+			{
+				if (!Mesh)
+				{
+					return nullptr;
+				}
+
+				check(!Mesh->IsReference());
+
+				return Mesh->GetVertexCount() && Mesh->GetIndexCount() ? Mesh.Get() : nullptr;
+			};
+
+		// First pass. Count the amount of bones to be gathered to allocate all arrays once.
+		int32 NumBoneMaps = 0;
+		int32 NumBonePoses = 0;
+		int32 EstimatedNumBonePoses = 0;
+
+		for (int32 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
+		{
+			const TManagedPtr<const FLOD>& LOD = SkeletalMesh.LODs[LODIndex];
+			if (!LOD)
+			{
+				continue;
+			}
+
+			int32 NumBonePosesInLOD = 0;
+
+			for (const TManagedPtr<const FMesh>& MeshPtr : LOD->Meshes)
+			{
+				const FMesh* Mesh = GetGatherableMesh(MeshPtr);
+				if (!Mesh || !Mesh->Skeleton)
+				{
+					continue;
+				}
+
+				NumBoneMaps += Mesh->BoneMap.Num();
+				NumBonePosesInLOD += Mesh->BonePoses.Num();
+				EstimatedNumBonePoses = FMath::Max(EstimatedNumBonePoses, Mesh->BonePoses.Num());
+			}
+
+			NumBonePoses += NumBonePosesInLOD;
+		}
+
+		InitialGenerationData.BoneMaps.Reserve(NumBoneMaps);
+		InitialGenerationData.ActiveBones.Reserve(NumBonePoses);
+
+		// Meshes usually share a substantial part of their bone hierarchy. 
+		// Double the number of bones of the Mesh with the higher count for the final estimate. 
+		EstimatedNumBonePoses = EstimatedNumBonePoses * 2;
+
+		InitialGenerationData.GlobalBoneNames.Reserve(EstimatedNumBonePoses);
+
+		// Index of each bone name in the GlobalBoneNames array.
+		TMap<FName, uint16> BoneNameToGlobalBone;
+		BoneNameToGlobalBone.Reserve(EstimatedNumBonePoses);
+
+		// Auxiliary arrays, 1:1 with GlobalBoneNames. Used to keep the pose of the mesh with the highest priority,
+		// and to know if a bone has already been added to the active bones of the current LOD.
+		TArray<FTransform3f> BoneTransforms;
+		TArray<int8> BonePosePriorities;
+		TArray<EBoneUsageFlags> BonePoseUsageFlags;
+		TArray<int32> BoneLastLOD;
+
+		BoneTransforms.Reserve(EstimatedNumBonePoses);
+		BonePosePriorities.Reserve(EstimatedNumBonePoses);
+		BonePoseUsageFlags.Reserve(EstimatedNumBonePoses);
+		BoneLastLOD.Reserve(EstimatedNumBonePoses);
+
+		// Physics bodies of all the meshes, merged into a single body.
+		TManagedPtr<FPhysicsBody> PhysicsBody;
+
+		// Bodies already merged into PhysicsBody. Meshes, specially the ones of different LODs, often share the same body.
+		TSet<const FPhysicsBody*> MergedPhysicsBodies;
+
+		// Same criteria as the one used when merging the meshes of a LOD. See MergeLODMeshesForConversion.
+		auto ComputeBoneMergePriority = [](EBoneUsageFlags BoneUsageFlags)
+			{
+				return (EnumHasAnyFlags(BoneUsageFlags, EBoneUsageFlags::Skinning) ? 1 : 0) +
+					(EnumHasAnyFlags(BoneUsageFlags, EBoneUsageFlags::Reshaped) ? 1 : 0);
+			};
+
+		// Second pass. Gather the bone maps, active bones and bone poses.
+		for (int32 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
+		{
+			const TManagedPtr<const FLOD>& LOD = SkeletalMesh.LODs[LODIndex];
+			if (!LOD)
+			{
+				continue;
+			}
+
+			const int32 FirstBoneMap = InitialGenerationData.BoneMaps.Num();
+			const int32 FirstActiveBone = InitialGenerationData.ActiveBones.Num();
+
+			for (const TManagedPtr<const FMesh>& MeshPtr : LOD->Meshes)
+			{
+				const FMesh* Mesh = GetGatherableMesh(MeshPtr);
 				if (!Mesh)
 				{
 					continue;
 				}
 
-				if (!Mesh->GetVertexCount() || !Mesh->GetIndexCount())
-				{
-					continue;
-				}
-
-				if (!Mesh->Skeleton)
-				{
-					check(false);
-					continue;
-				}
-
-				// Skeleton
-				//---------------------------
+				// Add the skeletons to be merged into the final skeleton
 				for (const TPassthroughObjectPtr<USkeleton>& SkeletonObject : Mesh->SkeletonObjects)
 				{
-					Result->SkeletonObjects.AddUnique(SkeletonObject);
+					InitialGenerationData.SkeletonObjects.AddUnique(SkeletonObject);
 				}
 
-				if (!ResultSkeleton)
+				// Add sockets. Same criteria as the one used when merging the meshes of a LOD.
+				for (const FMeshSocket& Socket : Mesh->Sockets)
 				{
-					ResultSkeleton = MakeManaged<FSkeleton>();
-					Result->Skeleton = ResultSkeleton;
+					FMeshSocket* FoundSocket = InitialGenerationData.Sockets.FindByPredicate(
+						[SocketName = Socket.SocketName](const FMeshSocket& Other) { return Other.SocketName == SocketName; });
 
-					ResultSkeleton->BoneNames.Reserve(SkeletalMeshConversionInfo.BoneNames.Num());
-					ResultSkeleton->BoneNames.Append(Mesh->Skeleton->BoneNames);
-
-					ResultSkeleton->BoneParents.Reserve(SkeletalMeshConversionInfo.BoneNames.Num());
-					ResultSkeleton->BoneParents.Append(Mesh->Skeleton->BoneParents);
-
-					Result->BoneMap.Append(Mesh->BoneMap);
-					Result->BonePoses.Append(Mesh->BonePoses);
-				}
-				else
-				{
-					// Merge Skeleton
-					//---------------------------
+					if (!FoundSocket)
 					{
-						MUTABLE_CPUPROFILER_SCOPE(MergeSkeleton);
-						MergeSkeletons(*ResultSkeleton.Get(), *Mesh->Skeleton.Get(), RemappedBoneIndices);
+						InitialGenerationData.Sockets.Add(Socket);
 					}
-
-					// BoneMap Remap
-					//---------------------------
+					else if (FoundSocket->Priority < Socket.Priority)
 					{
-						MUTABLE_CPUPROFILER_SCOPE(UpdateBoneMap);
-						const int32 NumBonesBoneMap = Mesh->BoneMap.Num();
-
-						const TArray<FBoneIdOrIndex>& OtherBoneMap = Mesh->BoneMap;
-
-						// Remap BoneMap to new skeleton
-						for (int32 BoneIndex = 0; BoneIndex < NumBonesBoneMap; ++BoneIndex)
-						{
-							Result->BoneMap.Add({ .Index = RemappedBoneIndices[OtherBoneMap[BoneIndex].Index] });
-						}
-					}
-
-
-					// Pose
-					//---------------------------
-					{
-						MUTABLE_CPUPROFILER_SCOPE(Merge Pose);
-
-
-						// Add or override bone poses
-						for (const FMesh::FBonePose& SecondBonePose : Mesh->BonePoses)
-						{
-							const int32 RemappedBoneIndex = RemappedBoneIndices[SecondBonePose.BoneId.Index];
-							const int32 ResultBonePoseIndex = Result->FindBonePoseByBoneIndex(RemappedBoneIndex);
-
-							if (ResultBonePoseIndex != INDEX_NONE)
-							{
-								FMesh::FBonePose& ResultBonePose = Result->BonePoses[ResultBonePoseIndex];
-
-								// TODO: Not sure how to tune this priority, review it.
-								// For now use a similar strategy as before. 
-								auto ComputeBoneMergePriority = [](const FMesh::FBonePose& BonePose)
-									{
-										return (EnumHasAnyFlags(BonePose.BoneUsageFlags, EBoneUsageFlags::Skinning) ? 1 : 0) +
-											(EnumHasAnyFlags(BonePose.BoneUsageFlags, EBoneUsageFlags::Reshaped) ? 1 : 0);
-									};
-
-								const int32 ResultBonePriority = ComputeBoneMergePriority(ResultBonePose);
-								const int32 SecondBonePriority = ComputeBoneMergePriority(SecondBonePose);
-
-								if (ResultBonePriority < SecondBonePriority ||
-									(ResultBonePriority == SecondBonePriority && ResultBonePose.BonePosePriority < SecondBonePose.BonePosePriority))
-								{
-									//ResultBonePose.BoneName = SecondBonePose.BoneName;
-									ResultBonePose.BoneTransform = SecondBonePose.BoneTransform;
-									ResultBonePose.BonePosePriority = SecondBonePose.BonePosePriority;
-
-									// Merge usage flags
-									EnumAddFlags(ResultBonePose.BoneUsageFlags, SecondBonePose.BoneUsageFlags);
-								}
-							}
-							else
-							{
-								FMesh::FBonePose NewPose = SecondBonePose;
-								NewPose.BoneId.Index = RemappedBoneIndex;
-								Result->BonePoses.Add(NewPose);
-							}
-						}
+						*FoundSocket = Socket;
 					}
 				}
 
-
-				// Sockets
-				//---------------------------
+				// Add physics assets and asset user data
+				for (const TPassthroughObjectPtr<UPhysicsAsset>& PhysicsAsset : Mesh->PhysicsAssets)
 				{
-					MUTABLE_CPUPROFILER_SCOPE(Sockets);
-
-					for (const FMeshSocket& Socket : Mesh->Sockets)
-					{
-
-						FMeshSocket* Found = Result->Sockets.FindByPredicate(
-							[SocketName = Socket.SocketName](const FMeshSocket& OtherSocket) { return OtherSocket.SocketName == SocketName; });
-
-						if (!Found)
-						{
-							Result->Sockets.Add(Socket);
-						}
-						else if (Found->Priority < Socket.Priority)
-						{
-							*Found = Socket;
-						}
-					}
+					InitialGenerationData.PhysicsAssets.AddUnique(PhysicsAsset);
 				}
 
-				// PhysicsBodies
-				//---------------------------
+				for (const TPassthroughObjectPtr<UAssetUserData>& AssetUserData : Mesh->AssetUserData)
 				{
-					MUTABLE_CPUPROFILER_SCOPE(PhysicsBodies);
+					InitialGenerationData.AssetUserData.AddUnique(AssetUserData);
+				}
 
-					// Append PhysicsAssets
-					for (const TPassthroughObjectPtr<UPhysicsAsset>& PhysicsAsset : Mesh->PhysicsAssets)
+				// Merge the physics body into the physics body of the SkeletalMesh. Merging a body already merged does
+				// not add anything to it, skip it.
+				if (TManagedPtr<const FPhysicsBody> MeshPhysicsBody = Mesh->GetPhysicsBody())
+				{
+					bool bAlreadyMerged = false;
+					MergedPhysicsBodies.Add(MeshPhysicsBody.Get(), &bAlreadyMerged);
+
+					if (!bAlreadyMerged)
 					{
-						Result->PhysicsAssets.AddUnique(PhysicsAsset);
-					}
-
-					// Appends InPhysicsBody to OutPhysicsBody removing Bodies that are equal and their properties are identical.
-					auto AppendPhysicsBodiesUnique = [](FPhysicsBody& OutPhysicsBody, const FPhysicsBody& InPhysicsBody) -> bool
+						if (PhysicsBody)
 						{
-							TArray<FName>& OutBones = OutPhysicsBody.BodiesBoneNames;
-							TArray<FPhysicsBodyAggregate>& OutBodies = OutPhysicsBody.Bodies;
-
-							const TArray<FName>& InBones = InPhysicsBody.BodiesBoneNames;
-							const TArray<FPhysicsBodyAggregate>& InBodies = InPhysicsBody.Bodies;
-
-							const int32 InBodyCount = InPhysicsBody.GetBodyCount();
-							const int32 OutBodyCount = OutPhysicsBody.GetBodyCount();
-
-							bool bModified = false;
-
-							for (int32 InBodyIndex = 0; InBodyIndex < InBodyCount; ++InBodyIndex)
-							{
-								const int32 FoundIndex = OutBones.Find(InBones[InBodyIndex]);
-
-								if (FoundIndex == INDEX_NONE)
-								{
-									OutBones.Add(InBones[InBodyIndex]);
-									OutBodies.Add(InBodies[InBodyIndex]);
-
-									bModified |= true;
-
-									continue;
-								}
-
-								for (const FSphereBody& Body : InBodies[InBodyIndex].Spheres)
-								{
-									const int32 NumBeforeAddition = OutBodies[FoundIndex].Spheres.Num();
-									bModified |= NumBeforeAddition == OutBodies[FoundIndex].Spheres.AddUnique(Body);
-								}
-
-								for (const FBoxBody& Body : InBodies[InBodyIndex].Boxes)
-								{
-									const int32 NumBeforeAddition = OutBodies[FoundIndex].Boxes.Num();
-									bModified |= NumBeforeAddition == OutBodies[FoundIndex].Boxes.AddUnique(Body);
-								}
-
-								for (const FSphylBody& Body : InBodies[InBodyIndex].Sphyls)
-								{
-									const int32 NumBeforeAddition = OutBodies[FoundIndex].Sphyls.Num();
-									bModified |= NumBeforeAddition == OutBodies[FoundIndex].Sphyls.AddUnique(Body);
-								}
-
-								for (const FTaperedCapsuleBody& Body : InBodies[InBodyIndex].TaperedCapsules)
-								{
-									const int32 NumBeforeAddition = OutBodies[FoundIndex].TaperedCapsules.Num();
-									bModified |= NumBeforeAddition == OutBodies[FoundIndex].TaperedCapsules.AddUnique(Body);
-								}
-
-								for (const FConvexBody& Body : InBodies[InBodyIndex].Convex)
-								{
-									const int32 NumBeforeAddition = OutBodies[FoundIndex].Convex.Num();
-									bModified |= NumBeforeAddition == OutBodies[FoundIndex].Convex.AddUnique(Body);
-								}
-							}
-
-							return bModified;
-						};
-
-					if (Mesh->GetPhysicsBody())
-					{
-						if (ResultPhysicsBody)
-						{
-							ResultPhysicsBody->bBodiesModified =
-								AppendPhysicsBodiesUnique(*ResultPhysicsBody, *Mesh->GetPhysicsBody()) ||
-								ResultPhysicsBody->bBodiesModified || Mesh->GetPhysicsBody()->bBodiesModified;
+							PhysicsBody->bBodiesModified =
+								AppendPhysicsBodiesUnique(*PhysicsBody.Get(), *MeshPhysicsBody.Get()) ||
+								PhysicsBody->bBodiesModified || MeshPhysicsBody->bBodiesModified;
 						}
 						else
 						{
-							ResultPhysicsBody = Mesh->GetPhysicsBody()->Clone();
-							Result->SetPhysicsBody(ResultPhysicsBody);
+							PhysicsBody = MeshPhysicsBody->Clone();
 						}
 					}
 				}
 
-				// Streamed Resources
-				const int32 NumAsserUserData = Mesh->AssetUserData.Num();
-				for (int32 Index = 0; Index < NumAsserUserData; ++Index)
+				const FSkeleton* Skeleton = Mesh->Skeleton.Get();
+				if (!Skeleton)
 				{
-					Result->AssetUserData.AddUnique(Mesh->AssetUserData[Index]);
+					continue;
 				}
+
+				const TArray<FName>& BoneNames = Skeleton->BoneNames;
+
+				// Add active bones and poses
+				for (const FMesh::FBonePose& BonePose : Mesh->BonePoses)
+				{
+					const FName BoneName = BoneNames[BonePose.BoneId.Index];
+
+					const uint16* FoundGlobalBone = BoneNameToGlobalBone.Find(BoneName);
+					if (!FoundGlobalBone)
+					{
+						check(InitialGenerationData.GlobalBoneNames.Num() < MAX_uint16);
+						const uint16 GlobalBone = static_cast<uint16>(InitialGenerationData.GlobalBoneNames.Num());
+
+						BoneNameToGlobalBone.Add(BoneName, GlobalBone);
+
+						InitialGenerationData.GlobalBoneNames.Add(BoneName);
+						InitialGenerationData.ActiveBones.Add(GlobalBone);
+
+						BoneTransforms.Add(BonePose.BoneTransform);
+						BonePosePriorities.Add(BonePose.BonePosePriority);
+						BonePoseUsageFlags.Add(BonePose.BoneUsageFlags);
+						BoneLastLOD.Add(LODIndex);
+
+						continue;
+					}
+
+					const uint16 GlobalBone = *FoundGlobalBone;
+
+					// A bone may be used by more than one mesh of the LOD. Add it to the active bones only once.
+					if (BoneLastLOD[GlobalBone] != LODIndex)
+					{
+						BoneLastLOD[GlobalBone] = LODIndex;
+						InitialGenerationData.ActiveBones.Add(GlobalBone);
+					}
+
+					// Keep the pose of the mesh with the highest priority.
+					const int32 GlobalBonePriority = ComputeBoneMergePriority(BonePoseUsageFlags[GlobalBone]);
+					const int32 BonePriority = ComputeBoneMergePriority(BonePose.BoneUsageFlags);
+
+					if (GlobalBonePriority < BonePriority ||
+						(GlobalBonePriority == BonePriority && BonePosePriorities[GlobalBone] < BonePose.BonePosePriority))
+					{
+						BoneTransforms[GlobalBone] = BonePose.BoneTransform;
+						BonePosePriorities[GlobalBone] = BonePose.BonePosePriority;
+						EnumAddFlags(BonePoseUsageFlags[GlobalBone], BonePose.BoneUsageFlags);
+					}
+				}
+
+				// Append the BoneMap of the mesh to the BoneMaps of the LOD. All bones in the BoneMap are expected
+				// to be part of the pose of the mesh, and therefore already added to the global bones.
+				for (FBoneIdOrIndex Bone : Mesh->BoneMap)
+				{
+					const uint16* FoundGlobalBone = BoneNameToGlobalBone.Find(BoneNames[Bone.Index]);
+					check(FoundGlobalBone);
+
+					InitialGenerationData.BoneMaps.Add(FoundGlobalBone ? *FoundGlobalBone : 0);
+				}
+			}
+
+			FSkeletalMeshLODInitialGenerationData& LODData = InitialGenerationData.LODs[LODIndex];
+			LODData.FirstBoneMap = FirstBoneMap;
+			LODData.BoneMapCount = InitialGenerationData.BoneMaps.Num() - FirstBoneMap;
+			LODData.FirstActiveBone = FirstActiveBone;
+			LODData.ActiveBoneCount = InitialGenerationData.ActiveBones.Num() - FirstActiveBone;
+		}
+
+		InitialGenerationData.PhysicsBody = PhysicsBody;
+
+		// Compute the final pose of each bone. Done once all poses are resolved to avoid inverting overridden poses.
+		const int32 NumGlobalBones = BoneTransforms.Num();
+
+		InitialGenerationData.BonePoses.SetNumUninitialized(NumGlobalBones);
+		for (int32 GlobalBone = 0; GlobalBone < NumGlobalBones; ++GlobalBone)
+		{
+			InitialGenerationData.BonePoses[GlobalBone] = BoneTransforms[GlobalBone].Inverse().ToMatrixWithScale();
+		}
+
+		{
+			MUTABLE_CPUPROFILER_SCOPE(PrepareInitialGenerationData_Bounds);
+
+			// Measured on the lowest detail resident LOD. Non resident LODs are streamed in later on, so
+			// their meshes carry no vertex data to measure.
+			for (int32 LODIndex = NumLODs - 1; LODIndex >= SkeletalMesh.FirstLODResident; --LODIndex)
+			{
+				const TManagedPtr<const FLOD>& LOD = SkeletalMesh.LODs[LODIndex];
+				if (!LOD)
+				{
+					continue;
+				}
+
+				// Init instead of ForceInit, so that the origin is not part of the bounds. Measured the
+				// same way the Skeletal Mesh importer does.
+				FBox BoundingBox;
+				BoundingBox.Init();
+
+				for (const TManagedPtr<const FMesh>& MeshPtr : LOD->Meshes)
+				{
+					const FMesh* Mesh = GetGatherableMesh(MeshPtr);
+					if (!Mesh)
+					{
+						continue;
+					}
+					const int32 NumVertices = Mesh->GetVertexCount();
+
+					MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> PositionIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+					if (NumVertices == 0 || !PositionIter.ptr())
+					{
+						continue;
+					}
+
+					TConstArrayView<FVector3f> PositionsView(reinterpret_cast<const FVector3f*>(PositionIter.ptr()), NumVertices);
+					for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+					{
+						BoundingBox += FVector(PositionsView[VertexIndex]);
+					}
+				}
+
+				SkeletalMesh.Bounds = FBoxSphereBounds(BoundingBox);
+				break;
 			}
 		}
 	}

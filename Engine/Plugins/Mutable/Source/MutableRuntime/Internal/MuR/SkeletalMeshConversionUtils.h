@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Misc/Optional.h"
+#include "BoneIndices.h"
 
 
 #define UE_API MUTABLERUNTIME_API 
@@ -19,7 +20,6 @@
 
 class USkeletalMesh;
 class FSkeletalMeshLODRenderData;
-struct FReferenceSkeleton;
 struct FMorphTargetLODModel;
 struct FMorphTargetCompressedLODModel;
 
@@ -43,16 +43,13 @@ namespace SkeletalMeshConversionUtils
 	 * Prepares the render sections found on the InSkeletalMesh and sets them up accordingly what the InMutableMesh requires
 	 * @param LODResource - LODRenderData whose sections are ought to be updated
 	 * @param InMutableMesh - Mutable mesh to be used as reference for the section data update on the Skeletal Mesh
-	 * @param InBoneMap - Bones to be set as part of the sections.
-	 * @param InFirstBoneMapIndex - Index to the first BoneMap bone that belongs to this LODResource.
+	 * @param InBoneMap - Bones of this LODResource, as reference skeleton bone indices, to be set as part of the sections.
 	 * @return True if the operation was succesfull, false otherwise.
 	 */
 	UE_API bool SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
 		const FMesh* InMutableMesh,
-		const FReferenceSkeleton& InRefSkeleton,
-		const TArray<FName>& InBoneMap,
-		const int32 InFirstBoneMapIndex);
+		TConstArrayView<FBoneIndexType> InBoneMap);
 
 	/** Initializes the LODResource's VertexBuffers with dummy data to prepare it for streaming.
 	 * @param LODResource - LODRenderData to update
@@ -145,8 +142,10 @@ namespace SkeletalMeshConversionUtils
 	 */
 	UE_API void UpdateSkeletalMeshLODRenderDataBuffersSize(FSkeletalMeshLODRenderData& LODResource);
 
-	/** Merge multiple meshes into one new mesh. */
-	UE_API void MergeLODMeshesForConversion(FMesh* Result, TArray<TManagedPtr<const FMesh>>& Meshes, bool bIsInitialGeneration);
+	/** 
+	 * Merge multiple meshes into one new mesh. Only the data required to build the final render data is merged.
+	 * Note: Does not merge Skeleton data. */
+	void MergeLODMeshesForConversion(FMesh* Result, TArray<TManagedPtr<const FMesh>>& Meshes);
 
 	/** */
 	UE_API bool InitSkeletalMeshLODRenderData(
@@ -156,6 +155,12 @@ namespace SkeletalMeshConversionUtils
 		bool bIsStreaming,
 		bool& bOutMarkRenderStateDirty,
 		const TConstArrayView<int32>& RenderToMutableSectionIndexMap);
+	/**
+	 * Gather the data required to build the final USkeletalMesh (active bones, bone maps and bone poses) from the meshes
+	 * of the available LODs of the given SkeletalMesh and store it in its FSkeletalMeshInitialGenerationData.
+	 * @param SkeletalMesh - SkeletalMesh whose InitialGenerationData will be filled. Previous data, if any, is discarded.
+	 */
+	UE_API void PrepareInitialGenerationData(FSkeletalMesh& SkeletalMesh);
 
 	// SkinWeightProfiles
 	UE_API void InitSkinWeightProfiles(
