@@ -12,6 +12,11 @@ class FFrameGrabber;
 class IImageWrapper;
 class FRemoteSessionInputChannel;
 
+namespace UE::PixelStreaming2Servers
+{
+	class IServer;
+}
+
 
 // BH-RULE: AllowPixelStreamingClient grants the connected peer's address a PixelStreaming Origin filter bypass.
 // This is an accepted trade-off, not a defect: the client sends the same Origin as a browser dialling the same
@@ -53,6 +58,16 @@ protected:
 	/* Clears any address added by AllowPixelStreamingClient. */
 	void			RevokePixelStreamingClient();
 
+	/* Stands up a signalling server and starts the default streamer, for hosts launched from -game clients. */
+	void			StartStandalonePixelStreaming();
+
+	/* Stops the streamer and signalling server started by StartStandalonePixelStreaming. */
+	void			StopStandalonePixelStreaming();
+
+	/* Player endpoint port to advertise to the client, from whichever side owns the signalling server.
+	   Returns 0 when this build cannot host PixelStreaming, so there is nothing to advertise. */
+	int32			GetPixelStreamingViewerPort() const;
+
 	TSharedPtr<IBackChannelSocketConnection> Listener;
 
 	/** Saved information about the editor and viewport we possessed, so we can restore it after exiting VR mode */
@@ -66,4 +81,7 @@ protected:
 
 	/** Address added to the signalling server's bypass list, kept so teardown can drop the same value */
 	FString AllowedPixelStreamingClientIP;
+
+	/** Signalling server this host launched itself; only valid when no editor module supplied one */
+	TSharedPtr<UE::PixelStreaming2Servers::IServer> OwnedSignallingServer;
 };
