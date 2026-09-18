@@ -46,6 +46,7 @@
 #include <atomic>
 
 class FDistanceFieldVolumeData;
+class FStaticMeshRenderData;
 class UBodySetup;
 class USimpleConstructionScript;
 
@@ -518,7 +519,7 @@ public:
 	}
 
 	/** Initializes all rendering resources. */
-	void InitResources(UStaticMesh* Parent, int32 LODIndex);
+	void InitResources(UStaticMesh* Parent, int32 LODIndex, FStaticMeshRenderData* RenderData);
 
 	/** Releases all rendering resources. */
 	void ReleaseResources();
@@ -720,7 +721,7 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 
 	ENGINE_API virtual ~FStaticMeshRayTracingProxyLOD();
 
-	void InitResources(UStaticMesh* Owner, int32 LODIndex);
+	void InitResources(UStaticMesh* Owner, int32 LODIndex, FStaticMeshRenderData* RenderData);
 	void ReleaseResources();
 
 	void Serialize(FArchive& Ar, UObject* Owner, int32 Index);
@@ -764,7 +765,7 @@ struct FStaticMeshRayTracingProxy
 
 	~FStaticMeshRayTracingProxy();
 
-	void InitResources(UStaticMesh* Owner);
+	void InitResources(UStaticMesh* Owner, FStaticMeshRenderData* RenderData);
 	void ReleaseResources();
 
 	void Serialize(FArchive& Ar, UObject* Owner, FStaticMeshRenderData* RenderData, bool bCooked);
