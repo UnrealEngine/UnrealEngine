@@ -20,8 +20,10 @@ namespace UE::Private::StringBuilder
 			UE::Private::StringBuilder::Resolve(Ptr);
 		};
 
-	// This unusual construct allows a forward-declared TStringBuilderBase to pass
-	// the concept check but a forward-declared derived class to fail to compile.
+	// This unusual construct allows a forward-declared TStringBuilderBase to pass the concept check, because
+	// Resolve accepts it by identity conversion and so short-circuits, while any other forward-declared class
+	// fails to compile.  UE::CCompleteType is never false - it is true or a hard error - so the second disjunct
+	// rejects incomplete types by diagnosing them rather than by answering.
 	template <typename T>
 	concept CStringBuilderImpl = CDerivedFromStringBuilder<T> || !UE::CCompleteType<T>;
 }
