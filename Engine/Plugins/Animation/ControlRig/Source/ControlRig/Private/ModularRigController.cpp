@@ -1805,16 +1805,24 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 
 	for (const  FRigElementKeyRedirector::FKeyPair& Pair : OriginalConnectionMap)
 	{
+		if (Pair.Value.IsEmpty())
+		{
+			continue;
+		}
+
+		TArray<FRigElementKey> NewTargetKeys;
+		NewTargetKeys.Reserve(Pair.Value.Num());
+
 		for(const FRigElementKey& Target : Pair.Value)
 		{
-			FString OriginalTargetName = Target.Name.ToString();
-			FString NewTargetName = MirrorName(OriginalTargetName, InSettings);
-			FRigElementKey NewTargetKey(*NewTargetName, Target.Type);
-
-			const FRigHierarchyModulePath NewConnectorPath(NewModuleName.ToString(), Pair.Key.Name.ToString());
-			FRigElementKey NewConnectorKey(NewConnectorPath.GetPathFName(), ERigElementType::Connector);
-			ConnectConnectorToElement(NewConnectorKey, NewTargetKey, bSetupUndo, false, false);
+			const FString OriginalTargetName = Target.Name.ToString();
+			const FString NewTargetName = MirrorName(OriginalTargetName, InSettings);
+			NewTargetKeys.Emplace(*NewTargetName, Target.Type);
 		}
+
+		const FRigHierarchyModulePath NewConnectorPath(NewModuleName.ToString(), Pair.Key.Name.ToString());
+		const FRigElementKey NewConnectorKey(NewConnectorPath.GetPathFName(), ERigElementType::Connector);
+		ConnectConnectorToElements(NewConnectorKey, NewTargetKeys, bSetupUndo, false, false);
 	}
 
 	for (const TPair<FName, FString>& Pair : OriginalBindings)
