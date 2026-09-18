@@ -4034,6 +4034,9 @@ private:
 
 	FNaniteTranslucencyContext TranslucencyContext;
 
+	// Fills the translucency bins. RDG only syncs setup tasks at graph compile.
+	UE::Tasks::FTask RasterSetupTask;
+
 	const FExplicitChunkDrawInfo* ExplicitChunkDrawInfo = nullptr;
 
 	void PrepareRasterizerPasses(
@@ -5394,7 +5397,7 @@ void FRenderer::PrepareRasterizerPasses(
 
 	const bool bUseSetupCache = UseRasterSetupCache();
 
-	GraphBuilder.AddSetupTask(
+	RasterSetupTask = GraphBuilder.AddSetupTask(
 	[
 		&Context,
 		&RasterPipelines,
@@ -7320,6 +7323,12 @@ void FRenderer::DrawGeometry(
 	RasterBinDataBuffer = /*PostPassBinning.DataBuffer ? PostPassBinning.DataBuffer :*/ MainPassBinning.DataBuffer;
 	RasterBinArgsBuffer = /*PostPassBinning.IndirectArgs ? PostPassBinning.IndirectArgs :*/ MainPassBinning.IndirectArgs;
 	RasterGroupMetaBuffer = MainPassBinning.GroupMetaBuffer;
+
+	if (NaniteTranslucencySupported())
+	{
+		// Don't copy the bins out from under the setup task still appending them (retracts and runs in place if not started).
+		RasterSetupTask.Wait();
+	}
 
 	TranslucencyContext = DispatchContext.TranslucencyContext;
 
