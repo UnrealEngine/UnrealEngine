@@ -337,16 +337,19 @@ private:
 #endif
 
 public:
-	/** Whether this package has been fully loaded (aka had all it's exports created) at some point. */
-	mutable uint8 bHasBeenFullyLoaded:1;
+	/** Whether this package has been fully loaded (aka had all it's exports created) at some point.
+        *   Note: This flag is accessed on different threads, do not mix with other bitfields above as the value returned might get corrupted.
+        */
+	mutable bool bHasBeenFullyLoaded{ false };
 
 	/**
 	 * Whether this package can be imported, i.e. its package name is a package that exists on disk.
 	 * Note: This includes all normal packages where the Name matches the FileName
 	 * and localized packages shadowing an existing source package,
 	 * but excludes level streaming packages with /Temp/ names.
+	 * Note: This flag is accessed on different threads, do not mix with other bitfields above as the value returned might get corrupted.
 	 */
-	uint8 bCanBeImported:1;
+	bool bCanBeImported{ false };
 
 #if WITH_EDITORONLY_DATA
 	/** True if this packages has been cooked for the editor / opened cooked by the editor
