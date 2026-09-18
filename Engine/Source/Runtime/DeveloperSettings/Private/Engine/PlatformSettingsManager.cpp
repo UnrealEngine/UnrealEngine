@@ -40,12 +40,23 @@ UPlatformSettings* UPlatformSettingsManager::GetSettingsForPlatform(TSubclassOf<
 {
 	check(SettingsClass != nullptr);
 
-	FPlatformSettingsInstances& Record = SettingsMap.FindOrAdd(SettingsClass);
+	auto ResolveSlot = [this, DesiredPlatformIniName](FPlatformSettingsInstances& Record) -> TObjectPtr<UPlatformSettings>&
+	{
+		return (DesiredPlatformIniName == IniPlatformName) ? Record.PlatformInstance : Record.OtherPlatforms.FindOrAdd(DesiredPlatformIniName);
+	};
 
-	TObjectPtr<UPlatformSettings>& Result = (DesiredPlatformIniName == IniPlatformName) ? Record.PlatformInstance : Record.OtherPlatforms.FindOrAdd(DesiredPlatformIniName);
+	if (TObjectPtr<UPlatformSettings> ExistingResult = ResolveSlot(SettingsMap.FindOrAdd(SettingsClass)); ExistingResult != nullptr)
+	{
+		return ExistingResult;
+	}
+
+	TStrongObjectPtr<UPlatformSettings> NewSettings = CreateSettingsObjectForPlatform(SettingsClass, DesiredPlatformIniName);
+
+	TObjectPtr<UPlatformSettings>& Result = ResolveSlot(SettingsMap.FindOrAdd(SettingsClass));
 	if (Result == nullptr)
 	{
-		Result = CreateSettingsObjectForPlatform(SettingsClass, DesiredPlatformIniName);
+		NewSettings->AddToRoot();
+		Result = NewSettings.Get();
 	}
 	return Result;
 }
@@ -61,11 +72,10 @@ FName UPlatformSettingsManager::GetCurrentPlatformName() const
 	return IniPlatformName;
 }
 
-UPlatformSettings* UPlatformSettingsManager::CreateSettingsObjectForPlatform(TSubclassOf<UPlatformSettings> SettingsClass, FName TargetIniPlatformName) const
+TStrongObjectPtr<UPlatformSettings> UPlatformSettingsManager::CreateSettingsObjectForPlatform(TSubclassOf<UPlatformSettings> SettingsClass, FName TargetIniPlatformName) const
 {
 	const FString PlatformSettingsName = SettingsClass->GetName() + TEXT("_") + TargetIniPlatformName.ToString();
-	UPlatformSettings* PlatformSettingsForThisClass = NewObject<UPlatformSettings>(GetTransientPackage(), SettingsClass, FName(*PlatformSettingsName));
-	PlatformSettingsForThisClass->AddToRoot();
+	TStrongObjectPtr<UPlatformSettings> PlatformSettingsForThisClass(NewObject<UPlatformSettings>(GetTransientPackage(), SettingsClass, FName(*PlatformSettingsName)));
 	PlatformSettingsForThisClass->ConfigPlatformName = TargetIniPlatformName;
 	PlatformSettingsForThisClass->ConfigPlatformNameStr = TargetIniPlatformName.ToString();
 

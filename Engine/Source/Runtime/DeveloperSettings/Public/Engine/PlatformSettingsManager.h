@@ -14,6 +14,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "PlatformSettingsManager.generated.h"
@@ -93,8 +94,8 @@ public:
 #endif
 
 private:
-	// Creates a settings object for the specified class and platform
-	DEVELOPERSETTINGS_API UPlatformSettings* CreateSettingsObjectForPlatform(TSubclassOf<UPlatformSettings> SettingsClass, FName TargetIniPlatformName) const;
+	// Creates a settings object for the specified class and platform.
+	DEVELOPERSETTINGS_API TStrongObjectPtr<UPlatformSettings> CreateSettingsObjectForPlatform(TSubclassOf<UPlatformSettings> SettingsClass, FName TargetIniPlatformName) const;
 
 
 private:
