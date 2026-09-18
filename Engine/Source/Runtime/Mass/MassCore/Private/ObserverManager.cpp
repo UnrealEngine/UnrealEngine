@@ -684,7 +684,14 @@ void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& Proc
 	const UE::Mass::FProcessingThreadScope ProcessingThreadMark(*ProcessingContext.GetEntityManager());
 
 	// @todo maybe we could make this type configurable, so that project-specific code can extend it?
-	FMassObserverExecutionContext& RuntimeObserverContext = ProcessingContext.AuxData.InitializeAs<FMassObserverExecutionContext>(MoveTemp(ObserverContext));
+	ProcessingContext.AuxData.InitializeAs<FMassObserverExecutionContext>(MoveTemp(ObserverContext));
+
+	// The execution context holds its own copy of the aux data, taken when GetExecutionContext creates it.
+	// Refresh that copy for this notification and iterate it, so the processors read the type the iterator is on.
+	// InitializeAs and SetAuxData both reuse the existing buffer once it holds this struct type, so no allocation after the first notification.
+	FMassExecutionContext& ExecutionContext = ProcessingContext.GetExecutionContext();
+	ExecutionContext.SetAuxData(ProcessingContext.AuxData);
+	FMassObserverExecutionContext& RuntimeObserverContext = ExecutionContext.GetMutableAuxData().GetMutable<FMassObserverExecutionContext>();
 
 	using UE::Mass::ObserverManager::Tweakables::InlineAllocatorElementsForOverlapTypes;
 

@@ -6,6 +6,7 @@
 #include "MassEntityTestTypes.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/ObserverNotificationTypes.h"
+#include "Mass/ObserverProcessor.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -183,6 +184,53 @@ struct FBatchDestroy_EmptyAndAllStaleInput : FBatchDestroyTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FBatchDestroy_EmptyAndAllStaleInput, "System.Mass.Coverage.BatchDestroy.EmptyAndAllStaleInput");
+
+
+/**
+ * One BatchDestroyEntities call over two archetypes notifies the removal observers once per archetype through a single processing context.
+ * Each notification must reach the processors with its own types in operation, the later archetype carrying more observed types than the first.
+ */
+struct FBatchDestroy_TypesInOperationFollowEachArchetype : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		TArray<TArray<const UScriptStruct*>> TypesPerRun;
+		TArray<const UScriptStruct*> CurrentTypePerRun;
+		UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		ObserverProcessor->ExecutionFunction = [&TypesPerRun, &CurrentTypePerRun](FMassEntityManager&, FMassExecutionContext& Context)
+		{
+			TArray<const UScriptStruct*>& Types = TypesPerRun.AddDefaulted_GetRef();
+			const UScriptStruct*& CurrentType = CurrentTypePerRun.AddDefaulted_GetRef();
+			if (const FMassObserverExecutionContext* ObserverContext = Context.GetAuxData().GetPtr<FMassObserverExecutionContext>())
+			{
+				Types.Append(ObserverContext->GetTypesInOperation());
+				CurrentType = ObserverContext->IsValid() ? ObserverContext->GetCurrentType() : nullptr;
+			}
+		};
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FTestFragment_Int::StaticStruct(), EMassObservedOperationFlags::Remove, ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::Remove, ObserverProcessor);
+
+		// The archetype with the single observed type first, so the second notification carries more types than the first.
+		TArray<FMassEntityHandle> Entities;
+		Entities.Add(EntityManager->CreateEntity(IntsArchetype));
+		Entities.Add(EntityManager->CreateEntity(FloatsIntsArchetype));
+		EntityManager->BatchDestroyEntities(Entities);
+
+		AITEST_EQUAL("The observer runs once per archetype", TypesPerRun.Num(), 2);
+		AITEST_EQUAL("The ints archetype reports its one observed type", TypesPerRun[0].Num(), 1);
+		AITEST_TRUE("The ints archetype reports the int fragment", TypesPerRun[0].Contains(FTestFragment_Int::StaticStruct()));
+		AITEST_EQUAL("The floats and ints archetype reports both observed types", TypesPerRun[1].Num(), 2);
+		AITEST_TRUE("The floats and ints archetype reports the float fragment", TypesPerRun[1].Contains(FTestFragment_Float::StaticStruct()));
+		AITEST_EQUAL("The ints archetype reports a valid current type", CurrentTypePerRun[0], FTestFragment_Int::StaticStruct());
+		AITEST_NOT_NULL("The floats and ints archetype reports a valid current type", CurrentTypePerRun[1]);
+		AITEST_TRUE("The floats and ints archetype's current type is one of its observed types", TypesPerRun[1].Contains(CurrentTypePerRun[1]));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FBatchDestroy_TypesInOperationFollowEachArchetype, "System.Mass.Coverage.BatchDestroy.TypesInOperationFollowEachArchetype");
 
 } // namespace UE::Mass::Test::Coverage
 
