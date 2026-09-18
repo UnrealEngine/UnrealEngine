@@ -10,6 +10,7 @@
 class FVirtualShadowMapArray;
 class FViewFamilyInfo;
 class FSceneInstanceCullingQuery;
+class FAVBOITExtinctionPassUniformParameters;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRasterParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>,			OutDepthBuffer)
@@ -67,6 +68,8 @@ struct FRasterContext
 	FRDGTextureRef		VisBuffer64;
 	FRDGTextureRef		DbgBuffer64;
 	FRDGTextureRef		DbgBuffer32;
+
+	TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> ExtinctionPassUniformBuffer = nullptr;
 
 	bool				VisualizeActive : 1;
 	bool				VisualizeModeOverdraw : 1;
@@ -163,6 +166,8 @@ struct FConfiguration
 	uint32 bIsReflectionCapture : 1;
 	uint32 bIsLumenCapture : 1;
 	uint32 bIsMaterialCache : 1;
+	uint32 bExtinctionSplat : 1;
+	uint32 bExtinctionForceSoftware : 1;
 	uint32 bIsGameView : 1;
 	uint32 bEditorShowFlag : 1;
 	uint32 bGameShowFlag : 1;

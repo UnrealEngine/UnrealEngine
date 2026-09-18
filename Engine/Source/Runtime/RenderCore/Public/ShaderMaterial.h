@@ -189,6 +189,10 @@ struct FShaderMaterialPropertyDefines
 
 	uint8 PROJECT_AVBOIT : 1;
 
+	// Base pass PS permutation flag (FBasePassPS::FSupportAVBOITDim). Only the AVBOIT permutation writes the
+	// weighted-accumulation MRTs, so the layout must gate on this too - not just the per-material PROJECT_AVBOIT.
+	uint8 PERMUTATION_SUPPORTS_AVBOIT : 1;
+
 	uint8 DUAL_SOURCE_COLOR_BLENDING_ENABLED : 1;
 
 	uint8 IS_MATERIAL_SHADER : 1;

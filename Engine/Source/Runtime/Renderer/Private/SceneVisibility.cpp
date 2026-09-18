@@ -1634,7 +1634,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bIsLumenTranslucencyRadianceCacheEnabled = ShouldRenderLumenDiffuseGI(&Scene, View);
 	const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
 	const bool bIsFrontLayerTranslucencyEnabled = ShouldRenderFrontLayerTranslucency(View);
-	const bool bIsAVBOITExtinctionEnabled = AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform());
+	const bool bIsAVBOITExtinctionEnabled = AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()) && AVBOIT::IsNonNaniteTranslucencyEnabled();
 
 	int32 NumVisibleStaticMeshElements = 0;
 	const FSceneViewState* ViewState = GetSceneViewState(View);
@@ -2728,7 +2728,7 @@ static void ComputeDynamicMeshRelevance(
 			View.NumVisibleDynamicMeshElements[EMeshPass::Distortion] += NumElements;
 		}
 
-		if (AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()))
+		if (AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()) && AVBOIT::IsNonNaniteTranslucencyEnabled())
 		{
 			PassMask.Set(EMeshPass::AVBOITExtinction);
 			View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITExtinction] += NumElements;

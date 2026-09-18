@@ -69,7 +69,10 @@ void IntegrateCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		RGBSum += AVBOITUnpackExtinctionRGB(RGBExtinction[uint3(GridCoord, Slice)]);
 	#endif
 
-		float3 Transmittance = exp(-(ScalarSum.xxx + RGBSum));
+		// Genuine camera-to-slice transmittance from the accumulated extinction. The early-out zero test below
+		// uses THIS value; the overflow-clamped Transmittance is only for the resolve LUT.
+		const float3 GenuineTransmittance = exp(-(ScalarSum.xxx + RGBSum));
+		float3 Transmittance = GenuineTransmittance;
 
 		// A saturated word means an unknown amount of extinction was lost:
 		// clamp transmittance to zero from the overflow slice onward.
@@ -82,7 +85,14 @@ void IntegrateCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		Transmittance.g = Slice >= RGBOverflowSlice.g ? 0.0f : Transmittance.g;
 		Transmittance.b = Slice >= RGBOverflowSlice.b ? 0.0f : Transmittance.b;
 
-		if (ZeroSlice == AVBOIT_NO_ZERO_SLICE && max3(Transmittance.r, Transmittance.g, Transmittance.b) <= EarlyOutThreshold)
+		// Detect the zero-transmittance (early-out) slice from the GENUINE integral, never the overflow-clamped
+		// Transmittance. The overflow clamp assumes maximum occlusion to stop light leaking in the resolve, but
+		// that is anti-conservative for culling: a dense stack of thin translucent surfaces saturates the 8-bit
+		// extinction words at a NEAR slice, so the clamped transmittance reports "fully opaque" in front of
+		// filigree that is still visible, and the early-out plane would punch that content through to the
+		// background (blocky froxel-aligned holes). The genuine integral only crosses the threshold once enough
+		// real extinction has actually accumulated, so culling behind it is safe.
+		if (ZeroSlice == AVBOIT_NO_ZERO_SLICE && max3(GenuineTransmittance.r, GenuineTransmittance.g, GenuineTransmittance.b) <= EarlyOutThreshold)
 		{
 			ZeroSlice = Slice;
 		}
@@ -153,14 +163,17 @@ void EarlyOutSpawnCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// physical slice. PhysicalToVirtual stores the group's first finest virtual slice; the group spans 2^Shift finest slices
 	// (Shift encoded in the warp LUT, 0 on the CPU path), so the far end is VirtualSlice + 2^Shift, not VirtualSlice + 1.
 	const uint ZeroPhysical = min(MaxZeroSlice, uint(GridSize.z) - 1);
-	uint VirtualSlice = PhysicalToVirtual[ZeroPhysical];
-	// PhysicalToVirtual is only written for occupied physical slices. A zero-transmittance crossing can land on the
-	// unmapped bleed slice one past the last occupied group (the linear splat writes Slice0 + 1), where the entry is the
-	// cleared sentinel 0. Step back to the previous, occupied slice so we reconstruct the far end of real content instead
-	// of the near plane - otherwise the tile writes near-plane depth and HiZ over-culls all translucency behind it.
-	if (VirtualSlice == 0 && ZeroPhysical > 0)
+	const uint VirtualSlice = PhysicalToVirtual[ZeroPhysical];
+
+	// PhysicalToVirtual is written only for occupied physical slices and is cleared to 0 elsewhere, so an
+	// unmapped slice reads back virtual slice 0 == the near plane. With the genuine-transmittance zero test in
+	// IntegrateCS the crossing lands on a genuinely opaque (occupied) slice, but guard anyway: a near-plane
+	// reading would place the cull plane in front of visible translucency and punch the tile through to the
+	// background. Skip it - a missed cull is correct, an over-cull is not. (Do NOT walk back toward a nearer
+	// occupied slice: that moves the plane nearer, i.e. the wrong direction, and over-culls.)
+	if (VirtualSlice == 0)
 	{
-		VirtualSlice = PhysicalToVirtual[ZeroPhysical - 1];
+		return;
 	}
 	const uint WarpShift = (DepthWarpLUT[min(VirtualSlice, uint(GridSize.w) - 1)] >> AVBOIT_WARP_SHIFT_OFFSET) & AVBOIT_WARP_SHIFT_MASK;
 	const float SceneDepth = AVBOITDepthFromVirtualSlice(float(VirtualSlice + (1u << WarpShift)), DepthCurve);

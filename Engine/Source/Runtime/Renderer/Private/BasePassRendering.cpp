@@ -2537,6 +2537,7 @@ FBasePassMeshProcessor::FBasePassMeshProcessor(
 		&& AVBOIT::ShouldApplyToTranslucencyPass(InTranslucencyPassType)
 		&& InViewIfDynamicMeshCommand && InViewIfDynamicMeshCommand->bIsViewInfo
 		&& AVBOIT::IsEnabled(*(const FViewInfo*)InViewIfDynamicMeshCommand)
+		&& AVBOIT::IsNonNaniteTranslucencyEnabled()
 		&& !EnumHasAnyFlags(Flags, EFlags::ForceDisableAVBOIT))
 	, bEnableReceiveDecalOutput((Flags & EFlags::CanUseDepthStencil) == EFlags::CanUseDepthStencil)
 	, EarlyZPassMode(Scene ? Scene->EarlyZPassMode : DDM_None)

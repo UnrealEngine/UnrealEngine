@@ -62,13 +62,37 @@ void RenderTranslucency(
 	const FNaniteTranslucencyContext& TranslucencyContext
 );
 
-// AVBOIT extinction splat: replays the translucent raster bins at the froxel grid resolution 
+// AVBOIT extinction splat: replays the translucent raster bins at the froxel grid resolution
 // with the extinction shaders, accumulating into the froxel volume through UAV atomics.
 void RenderTranslucencyExtinction(
 	FRDGBuilder& GraphBuilder,
 	const FSceneRenderer& SceneRenderer,
 	FViewInfo& View,
 	TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> ExtinctionPassUniformBuffer,
+	const FRasterResults& RasterResults
+);
+
+// AVBOIT extinction splat, software (compute) rasterizer path: a dedicated Nanite cull at froxel-grid
+// resolution routes translucent clusters through the SW rasterizer's EXTINCTION_SPLAT permutation, which
+// evaluates the material and splats extinction into the froxel volume. Coarser LODs (grid resolution) make
+// this far cheaper than the hardware bin-replay path for tiny/sub-pixel triangles. Gated by UseNaniteSWExtinction().
+void RenderTranslucencyExtinctionSW(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	FViewInfo& View,
+	TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> ExtinctionPassUniformBuffer
+);
+
+// True when r.AVBOIT.NaniteSWExtinction selects the software extinction rasterizer over the hardware bin replay.
+bool UseNaniteSWExtinction();
+
+// On-screen SW/HW cluster split of the translucent extinction population, via ShaderPrint. Scoped to the raster
+// groups backing the cull's translucent bins (opaque clusters share the group meta), so it stays consistent with
+// the extinction overlay and works in every mode - pass the extinction cull's results in the SW/hybrid modes, or
+// the main cull's results in the HW-only mode. Self-gates on r.AVBOIT.NaniteSWExtinction.ShowStats.
+void AddNaniteExtinctionStats(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
 	const FRasterResults& RasterResults
 );
 

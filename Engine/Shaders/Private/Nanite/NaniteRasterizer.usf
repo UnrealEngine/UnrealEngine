@@ -798,7 +798,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 			if (!Raster.bSinglePage)
 			{
 				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader, FCachedPageTable > NaniteWritePixel;
+				FNaniteRasterWritePixelCached NaniteWritePixel;
 				NaniteWritePixel.Raster = Raster;
 				NaniteWritePixel.Shader = MaterialShader;
 				NaniteWritePixel.PixelValue = PixelValue;
@@ -809,7 +809,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		#endif
 			{
 				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader > NaniteWritePixel;
+				FNaniteRasterWritePixel NaniteWritePixel;
 				NaniteWritePixel.Raster = Raster;
 				NaniteWritePixel.Shader = MaterialShader;
 				NaniteWritePixel.PixelValue = PixelValue;
@@ -884,7 +884,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 			if (!Raster.bSinglePage)
 			{
 				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader, FCachedPageTable > NaniteWritePixel;
+				FNaniteRasterWritePixelCached NaniteWritePixel;
 				NaniteWritePixel.Raster = Raster;
 				NaniteWritePixel.Shader = MaterialShader;
 				NaniteWritePixel.PixelValue = PixelValue;
@@ -895,7 +895,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		#endif
 			{
 				// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
-				TNaniteWritePixel< FMaterialShader > NaniteWritePixel;
+				FNaniteRasterWritePixel NaniteWritePixel;
 				NaniteWritePixel.Raster = Raster;
 				NaniteWritePixel.Shader = MaterialShader;
 				NaniteWritePixel.PixelValue = PixelValue;

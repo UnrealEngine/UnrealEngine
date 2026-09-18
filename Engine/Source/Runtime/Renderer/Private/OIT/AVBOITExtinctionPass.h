@@ -19,6 +19,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAVBOITExtinctionPassUniformParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWScalarExtinction)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWRGBExtinction)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWOverflowSlice)
+	// Debug-only per-froxel SW/HW splat marker (r.AVBOIT.Visualize raster-mode overlay)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWRasterModeMarker)
+	SHADER_PARAMETER(uint32, RWRasterModeMarkerEnabled)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 // Slim material shaders that evaluate opacity only and splat extinction into the froxel volume. 

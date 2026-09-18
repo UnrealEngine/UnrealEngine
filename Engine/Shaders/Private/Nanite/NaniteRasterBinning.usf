@@ -412,22 +412,39 @@ void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags Ma
 
 	// TODO: Consider resolving RasterGroup in here
 
-	if (MinSupportedWaveSize < 32 && MaterialFlags.bPixelProgrammable)
+	const bool bExtinctionSplat = (RenderFlags & NANITE_RENDER_FLAG_EXTINCTION_SPLAT) != 0u;
+	const bool bExtinctionForceSW = (RenderFlags & NANITE_RENDER_FLAG_EXTINCTION_FORCE_SW) != 0u;
+
+	const bool bSWPixelProgrammable = MaterialFlags.bPixelProgrammable || (bExtinctionSplat && MaterialFlags.bTranslucent);
+	const bool bSWPixelProgrammableViable = !(MinSupportedWaveSize < 32 && bSWPixelProgrammable);
+
+	if (!bSWPixelProgrammableViable)
 	{
-		// SW pixel programmable path requires wave size >= 32. Fall back to HW raster when that is not guaranteed.
+		// Fall back to HW raster when the >= 32 wave size is not guaranteed.
 		bSoftware = false;
 	}
 
-	if (!MaterialFlags.bNoDerivativeOps)
+	if (!MaterialFlags.bNoDerivativeOps && !bExtinctionSplat)
 	{
 		// Materials requiring finite differences must run the HW path (SW lanes are processing random triangles)
 		bSoftware = false;
 	}
-	
+
 	if (MaterialFlags.bTranslucent)
 	{
-		// Translucency is currently only supported with hardware raster
-		bSoftware = false;
+		if (!bExtinctionSplat)
+		{
+			// Translucency is otherwise only supported with hardware raster.
+			bSoftware = false;
+		}
+		else if (bExtinctionForceSW && bSWPixelProgrammableViable)
+		{
+			// Force-SW mode: every translucent cluster runs the SW EXTINCTION_SPLAT permutation, no HW replay.
+			bSoftware = true;
+		}
+		// else (hybrid): keep the size-based split from above - small clusters run the SW EXTINCTION_SPLAT
+		// permutation, large (HW-classified) clusters are HW-replayed from this cull's grid bins. When SW isn't
+		// wave-viable bSoftware was already forced false above, so those clusters fall to the HW replay.
 	}
 
 #if FORCE_BATCHING

@@ -728,7 +728,8 @@ struct FNaniteRasterMaterialCacheKey
 			uint32 bIsDisplacementFallback		: 1;
 			uint32 bUseWorkGraphSW				: 1;
 			uint32 bUseWorkGraphHW				: 1;
-			uint32 Unused						: 11;
+			uint32 bExtinctionSplat				: 1;
+			uint32 Unused						: 10;
 		};
 
 		uint32 Packed = 0;
@@ -776,6 +777,10 @@ struct FNaniteRasterMaterialCache
 	TOptional<uint32> MaterialBitFlags;
 	TOptional<FDisplacementScaling> DisplacementScaling;
 	TOptional<FDisplacementFadeRange> DisplacementFadeRange;
+
+	// AVBOIT: whether ClusterComputeShader is the EXTINCTION_SPLAT permutation (only ever fetched from a real
+	// translucent material - the default/fixed material never compiles it).
+	bool bExtinctionSplatShader = false;
 
 	bool bFinalized = false;
 };

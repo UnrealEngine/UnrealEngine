@@ -47,6 +47,7 @@ enum class EAVBOITFlags : uint32
 	DebugMul	= AVBOIT_FLAG_DEBUG_MUL,
 	DebugSlice	= AVBOIT_FLAG_DEBUG_SLICE,
 	WaveMerge	= AVBOIT_FLAG_WAVE_MERGE,
+	ChromaSkew	= AVBOIT_FLAG_CHROMA_SKEW,
 };
 ENUM_CLASS_FLAGS(EAVBOITFlags);
 
@@ -83,6 +84,11 @@ struct FAVBOITViewResources
 	FRDGBufferRef PhysicalToVirtual = nullptr;		// Buffer<uint>, PhysicalSliceCount entries
 	FRDGBufferRef OccupancyStats = nullptr;			// Buffer<uint> x4: occupied, used physical, iterations, effective virtual count (GPU-written or CPU-uploaded; HUD reads this)
 
+	// Per-froxel-column software/hardware extinction splat marker (debug only, allocated when
+	// r.AVBOIT.Visualize selects the raster-mode overlay). Bit 0 = software splat touched the
+	// column, bit 1 = hardware replay touched it. Null when the overlay is inactive.
+	FRDGTextureRef RasterModeMarker = nullptr;		// Texture2D<uint>, grid resolution
+
 	// Weighted accumulation targets for the current translucency bucket
 	// (created by BeginAccumulation, consumed by AddResolvePass).
 	FRDGTextureRef AccumColor = nullptr;			// MRT0: sum(Ci * wi), premultiplied
@@ -101,9 +107,22 @@ namespace AVBOIT
 	// Whether AVBOIT base pass shader permutations compile for this platform (r.AVBOIT.Support, read-only).
 	bool IsSupportedForProject(EShaderPlatform Platform);
 
+	// r.AVBOIT.CompositeBackChromatic. When the main translucency pass composites straight back into
+	// scene color, this selects the per-channel (true) vs folded-monochrome (false) transmittance path.
+	bool ShouldCompositeBackChromatic();
+
+	// r.AVBOIT.ChromaSkew. Memory-constrained mode (Drobot 2025, p.132): drop the RGB froxel volume and
+	// recover colored transmittance at resolve from the per-pixel accumulated RGB extinction (luma-
+	// normalized chromaticity skew, monochrome background). Mutually exclusive with the RGB volume.
+	bool IsChromaSkewEnabled();
+
 	// Runtime global toggle (r.AVBOIT) plus per-view validity.
 	bool IsEnabled(const FViewInfo& View);
 	bool IsEnabledForView(const FSceneViewFamily& ViewFamily, EShaderPlatform Platform);
+
+	// Per-path opt-in (r.AVBOIT.Nanite / r.AVBOIT.NonNanite): either path can accumulate while the other renders conventionally.
+	bool IsNaniteTranslucencyEnabled();
+	bool IsNonNaniteTranslucencyEnabled();
 
 	// Buckets AVBOIT takes over. Modulate and holdout buckets keep their stock behavior.
 	bool ShouldApplyToTranslucencyPass(ETranslucencyPass::Type TranslucencyPass);
@@ -143,24 +162,37 @@ namespace AVBOIT
 
 	// Creates the cleared per-bucket accumulation MRTs sized to the translucency
 	// target. Callers must skip this (and the resolve) for buckets with no mesh
-	// draws — empty buckets pay neither the clears nor the resolve.
+	// draws - empty buckets pay neither the clears nor the resolve.
 	void BeginAccumulation(FRDGBuilder& GraphBuilder, FViewInfo& View, FIntPoint Extent);
 
 	// Composites the accumulated bucket onto scene color (dual source blend:
 	// Target = Accum * (1 - T) / N + Target * T). Consumes the accumulation targets.
 	void AddResolveToSceneColorPass(FRDGBuilder& GraphBuilder, FViewInfo& View, FRDGTextureRef SceneColorTexture);
 
-	// Writes the resolved bucket into a separate translucency color target
-	// (RGB = premultiplied color, A = 1) and the per-channel transmittance into
-	// a modulate target, so the downstream composition keeps chromatic
-	// attenuation. Consumes the accumulation targets.
+	// Writes the resolved bucket into a separate color target (RT0) and per-channel transmittance into a modulate
+	// target, keeping chromatic attenuation downstream. BackgroundTexture (optional) is a disabled path's
+	// pre-resolve snapshot the AVBOIT layer composites over. Consumes the accumulation targets.
 	void AddResolveToSeparateTargetPass(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
 		FRDGTextureRef TargetTexture,
 		FRDGTextureRef ModulateTexture,
 		ERenderTargetLoadAction ModulateLoadAction,
-		FIntRect ScaledViewRect);
+		FIntRect ScaledViewRect,
+		FRDGTextureRef BackgroundTexture = nullptr);
+
+	// Single-target variant for composite-back-to-scene-color when chromatic compose is disabled: RGB = premult
+	// color, A = average (monochrome) T, no modulate texture. BackgroundTexture (optional) as above.
+	void AddResolveToSeparateTargetMonochromePass(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		FRDGTextureRef TargetTexture,
+		FIntRect ScaledViewRect,
+		FRDGTextureRef BackgroundTexture = nullptr);
+
+	// Whether r.AVBOIT.Visualize selects the extinction raster-mode overlay. Read at resource-init time
+	// to allocate the per-froxel SW/HW splat marker (RasterModeMarker) that the overlay reads later.
+	bool IsRasterModeVisualizeActive();
 
 	// r.AVBOIT.Visualize overlays (slice viewers, transmittance curve at cursor,
 	// warp LUT, zero-transmittance heatmap, stats HUD).

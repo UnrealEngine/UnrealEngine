@@ -26,3 +26,16 @@
 #define AVBOIT_FLAG_DEBUG_MUL       0x20u
 #define AVBOIT_FLAG_DEBUG_SLICE     0x40u
 #define AVBOIT_FLAG_WAVE_MERGE      0x80u
+#define AVBOIT_FLAG_CHROMA_SKEW     0x100u
+
+// r.AVBOIT.Visualize modes.
+#define AVBOIT_VIS_STATS            1
+#define AVBOIT_VIS_EXTINCTION       2
+#define AVBOIT_VIS_LUT              3
+#define AVBOIT_VIS_ZERODEPTH        4
+#define AVBOIT_VIS_CURVE            5
+#define AVBOIT_VIS_WARP             6
+#define AVBOIT_VIS_WEIGHT           7
+#define AVBOIT_VIS_ACCUM            8
+#define AVBOIT_VIS_RESOLVE          9
+#define AVBOIT_VIS_RASTERMODE       10

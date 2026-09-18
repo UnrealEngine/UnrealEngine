@@ -15,13 +15,15 @@
 #define AVBOIT_PARAMETERS_LOOSE 1
 #include "AVBOITCommon.ush"
 
-int4 GridSize;			// XY = Froxel Grid, Z = Physical Slices, W = Virtual Slices
+int4 GridSize;				// XY = Froxel Grid, Z = Physical Slices, W = Virtual Slices
 float4 DepthCurve;
 uint AVBOITFlagsValue;
 float SampleBias;
 float4 SVPositionToGridUV;
-int4 VisualizeParams;	// X = Mode, Y = Slice, Z = Frame Number, W = Pixel Size
-int4 StatsParams;		// X = Occupied Virtual, Y = Used Physical, Z = Adaptive Iterations, W = RGB volume active
+int4 VisualizeParams;		// X = Mode, Y = Slice, Z = Frame Number, W = Pixel Size
+int4 StatsParams;			// X = Occupied Virtual, Y = Used Physical, Z = Adaptive Iterations, W = RGB volume active
+uint4 VolumeMemoryBytes;	// X = scalar extinction, Y = RGB extinction, Z = transmittance LUT, W = auxiliary
+uint AccumMemoryBytes;		// one screen-sized accumulation MRT; the resolve uses three
 float2 DepthRange;
 int2 ViewRectMin;
 Texture3D<uint> ScalarExtinction;
@@ -37,6 +39,7 @@ Texture2D DebugAccumExtinction;
 Buffer<uint> DepthWarpLUT;
 Buffer<uint> PhysicalToVirtual;
 Buffer<uint> OccupancyStats;	// [0] occupied, [1] used physical, [2] iterations, [3] effective virtual count
+Texture2D<uint> RasterModeMarker;	// per froxel column: bit0 = software splat, bit1 = hardware replay
 
 // Loose-parameter aliases for the names the scope-dependent helpers would normally provide.
 #define AVBOITGridSize GridSize
@@ -87,16 +90,6 @@ void AddOutlineSS(inout FShaderPrintContext Ctx, float2 MinPos, float2 MaxPos, f
 #define AVBOITTransmittanceLUT TransmittanceLUT
 #define AVBOITTransmittanceSampler TransmittanceSampler
 
-#define AVBOIT_VIS_STATS       1
-#define AVBOIT_VIS_EXTINCTION  2
-#define AVBOIT_VIS_LUT         3
-#define AVBOIT_VIS_ZERODEPTH   4
-#define AVBOIT_VIS_CURVE       5
-#define AVBOIT_VIS_WARP        6
-#define AVBOIT_VIS_WEIGHT      7
-#define AVBOIT_VIS_ACCUM       8
-#define AVBOIT_VIS_RESOLVE     9
-
 // Base pass mapping: depth -> virtual slice -> warp -> biased physical coordinate -> LUT sample
 // (see AVBOITSampleTransmittance).
 float3 SampleWeightAtDepth(float2 FullResPixel, float SceneDepth)
@@ -144,6 +137,17 @@ float GetScalarExtinction8(uint3 Coord)
 	return float((Word >> ((Coord.z & 3) * 8)) & 0xFFu) / 255.0f;
 }
 
+// One "label : N.NN MiB" row for the memory breakdown. The size value is always the
+// same neutral yellow (a reported number, not an actionable status); LabelColor carries
+// the hierarchy instead - subtotals vs. their indented components vs. the grand total.
+void PrintMiB(inout FShaderPrintContext Ctx, FShaderPrintText Label, uint Bytes, FFontColor LabelColor)
+{
+	Print(Ctx, Label, LabelColor);
+	Print(Ctx, float(Bytes) / (1024.0f * 1024.0f), FontYellow, 8, 2);
+	Print(Ctx, TEXT(" MiB"), FontWhite);
+	Newline(Ctx);
+}
+
 // One PS invocation (the top-left view pixel) owns all ShaderPrint output so text and line primitives are emitted exactly once per frame.
 void PrintOverlay(uint2 PixelCoord)
 {
@@ -155,6 +159,10 @@ void PrintOverlay(uint2 PixelCoord)
 	const int Mode = VisualizeParams.x;
 	const int PhysicalSliceCount = AVBOITGridSize.z;
 	const int VirtualSliceCount = AVBOITGridSize.w;
+
+	// Y (screen px) of the occupancy bar. Non-stats modes keep it under the header; stats
+	// mode overwrites this to sit inline under the slice stats (captured below).
+	float StatsBarY = 170.0f;
 
 	FShaderPrintContext Context = InitShaderPrintContext(true, uint2(50, 60));
 
@@ -168,6 +176,7 @@ void PrintOverlay(uint2 PixelCoord)
 	if (Mode == AVBOIT_VIS_WEIGHT)      { Print(Context, TEXT("Base Pass Weight Probe (T at scene depth)"), FontEmerald); }
 	if (Mode == AVBOIT_VIS_ACCUM)       { Print(Context, TEXT("Accum: Color | Norm | Transmittance"), FontEmerald); }
 	if (Mode == AVBOIT_VIS_RESOLVE)     { Print(Context, TEXT("Resolve Probe (recomputed, bypasses blend)"), FontEmerald); }
+	if (Mode == AVBOIT_VIS_RASTERMODE)  { Print(Context, TEXT("Extinction Raster Mode (green=SW red=HW yellow=both)"), FontEmerald); }
 	Newline(Context);
 
 	Print(Context, TEXT("Grid           : "), FontWhite);
@@ -184,8 +193,11 @@ void PrintOverlay(uint2 PixelCoord)
 	// them GPU-side (the CPU never sees them); the CPU path uploads the same
 	// layout. [0] occupied, [1] used physical, [2] iterations, [3] effective
 	// virtual slice count after adaptive halving.
+	//
+	// The leading value is the CONFIGURED virtual resolution (GridSize.w); the
+	// adaptive-reduced count [3] belongs on the Adaptive line below, not here.
 	Print(Context, TEXT("Virtual slices : "), FontWhite);
-	Print(Context, OccupancyStats[3], FontYellow, 5, 0);
+	Print(Context, VirtualSliceCount, FontYellow, 5, 0);
 	Print(Context, TEXT(" occupied "), FontWhite);
 	Print(Context, OccupancyStats[0], FontYellow, 4, 0);
 	Print(Context, TEXT(" -> physical "), FontWhite);
@@ -193,13 +205,18 @@ void PrintOverlay(uint2 PixelCoord)
 	Newline(Context);
 
 	Print(Context, TEXT("Adaptive       : "), FontWhite);
-	if (AVBOITFlags & AVBOIT_FLAG_ADAPTIVE) { Print(Context, TEXT("ON ("), FontEmerald); Print(Context, OccupancyStats[2], FontYellow, 2, 0); Print(Context, TEXT("iterations)"), FontEmerald); }
+	if (AVBOITFlags & AVBOIT_FLAG_ADAPTIVE) { Print(Context, TEXT("ON ("), FontEmerald); Print(Context, OccupancyStats[2], FontYellow, 2, 0); Print(Context, TEXT(" iterations, effective virtual "), FontEmerald); Print(Context, OccupancyStats[3], FontYellow, 5, 0); Print(Context, TEXT(")"), FontEmerald); }
 	else                                    { Print(Context, TEXT("OFF"), FontRed); }
 	Newline(Context);
 
 	Print(Context, TEXT("RGB volume     : "), FontWhite);
 	if (StatsParams.w != 0) { Print(Context, TEXT("ON"), FontEmerald); }
 	else                    { Print(Context, TEXT("OFF"), FontRed); }
+	Newline(Context);
+
+	Print(Context, TEXT("Chroma skew    : "), FontWhite);
+	if (AVBOITFlags & AVBOIT_FLAG_CHROMA_SKEW) { Print(Context, TEXT("ON"), FontEmerald); }
+	else                                       { Print(Context, TEXT("OFF"), FontRed); }
 	Newline(Context);
 
 	Print(Context, TEXT("Depth range    : "), FontWhite);
@@ -209,22 +226,72 @@ void PrintOverlay(uint2 PixelCoord)
 	Print(Context, TEXT("cm"), FontWhite);
 	Newline(Context);
 
+	// The occupancy bar visualizes slice usage, so it belongs with the slice stats: anchor
+	// it here (right under the stat lines) and reserve a row so the memory breakdown prints
+	// below it rather than the bar dangling under the memory.
+	if (Mode == AVBOIT_VIS_STATS)
+	{
+		StatsBarY = Context.Pos.y * float(Context.Config.Resolution.y) + 2.0f;
+		Context.Pos.y += 18.0f / float(Context.Config.Resolution.y);
+	}
+
+	// GPU memory breakdown, sized from the resources actually allocated for the current
+	// settings (RGB volume, LUT precision, adaptive virtual slices, pixel size). Two
+	// groups sum to the grand total: the persistent froxel volume (with its components
+	// indented under its subtotal) and the transient screen-sized accumulation MRTs. The
+	// RGB component reads 0 when the volume is dropped (chroma skew / monochrome), showing
+	// the memory that mode saves.
+	if (Mode == AVBOIT_VIS_STATS)
+	{
+		const uint VolumeTotalBytes = VolumeMemoryBytes.x + VolumeMemoryBytes.y + VolumeMemoryBytes.z + VolumeMemoryBytes.w;
+		const uint AccumTotalBytes = AccumMemoryBytes * 3u;	// three screen-sized MRTs, transient per bucket
+		const uint GrandTotalBytes = VolumeTotalBytes + AccumTotalBytes;
+
+		Newline(Context);
+		Print(Context, TEXT("GPU memory:"), FontEmerald);
+		Newline(Context);
+
+		// Group subtotals are white; their components sit one indent deeper in dim silver
+		// so it is obvious which rows roll up into which subtotal.
+		PrintMiB(Context, TEXT("  Froxel volume : "), VolumeTotalBytes,   FontWhite);
+		PrintMiB(Context, TEXT("    Scalar ext  : "), VolumeMemoryBytes.x, FontSilver);
+		PrintMiB(Context, TEXT("    RGB ext     : "), VolumeMemoryBytes.y, FontSilver);
+		PrintMiB(Context, TEXT("    Transmit LUT: "), VolumeMemoryBytes.z, FontSilver);
+		PrintMiB(Context, TEXT("    Auxiliary   : "), VolumeMemoryBytes.w, FontSilver);
+		PrintMiB(Context, TEXT("  Accum MRTs x3 : "), AccumTotalBytes,     FontWhite);
+
+		// Divider + emerald label mark the grand total (Froxel volume + Accum MRTs).
+		Print(Context, TEXT("  ------------------------"), FontSilver);
+		Newline(Context);
+		PrintMiB(Context, TEXT("  Total         : "), GrandTotalBytes,     FontEmerald);
+	}
+
 	const float2 GraphSize = float2(512.0f, 200.0f);
 	const float2 GraphOrigin = float2(50.0f, Mode == AVBOIT_VIS_CURVE ? 330.0f : 220.0f);
 
-	// Dark panel behind the overlay
+	// Stats mode grew by the memory breakdown; anchor the panel to the live text cursor
+	// (normalized -> pixels) so it wraps all content regardless of the font size.
+	const float StatsContentBottom = Context.Pos.y * float(Context.Config.Resolution.y) + 8.0f;
+
+	// Dark panel behind the overlay. Stats mode is taller to hold the memory breakdown.
 	{
 		float PanelBottom = 195.0f;
-		if (Mode == AVBOIT_VIS_CURVE || Mode == AVBOIT_VIS_WARP)
+		if (Mode == AVBOIT_VIS_STATS)
+		{
+			PanelBottom = StatsContentBottom + 6.0f;
+		}
+		else if (Mode == AVBOIT_VIS_CURVE || Mode == AVBOIT_VIS_WARP)
 		{
 			PanelBottom = GraphOrigin.y + GraphSize.y + 15.0f;
 		}
 		AddFilledQuadSS(Context, float2(40.0f, 45.0f), float2(630.0f, PanelBottom), float4(0.0f, 0.0f, 0.0f, 0.7f));
 	}
 
-	// Occupancy bar: occupied virtual slices vs the physical budget.
+	// Occupancy bar: occupied virtual slices vs the physical budget. In stats mode it
+	// sits inline under the slice stats (above the memory breakdown); other modes keep
+	// it directly under the header.
 	{
-		const float2 BarOrigin = float2(50.0f, 170.0f);
+		const float2 BarOrigin = float2(50.0f, StatsBarY);
 		const float2 BarSize = float2(256.0f, 12.0f);
 		const float OccupancyRatio = float(OccupancyStats[0]) / float(max(PhysicalSliceCount, 1));
 		const float Occupancy = saturate(OccupancyRatio);
@@ -439,6 +506,21 @@ void VisualizePS(
 			Norm.g > 1e-5f ? OneMinusT.g / Norm.g : 1.0f,
 			Norm.b > 1e-5f ? OneMinusT.b / Norm.b : 1.0f);
 		OutColor = float4(Color * Scale, dot(Transmittance, 1.0f / 3.0f));
+	}
+
+	if (Mode == AVBOIT_VIS_RASTERMODE)
+	{
+		// Spatial map of where the Nanite extinction cull ran in software vs hardware, at froxel-column
+		// resolution. Bit 0 = software (Nanite compute) splatted this column; bit 1 = hardware bin replay
+		// (Nanite large clusters) touched it.
+		const uint RasterMode = RasterModeMarker[GridCoord];
+		if (RasterMode != 0)
+		{
+			const bool bSoftware = (RasterMode & 1u) != 0;
+			const bool bHardware = (RasterMode & 2u) != 0;
+			const float3 Tint = float3(bHardware ? 1.0f : 0.0f, bSoftware ? 1.0f : 0.0f, 0.0f);
+			OutColor = float4(Tint, 0.15f);
+		}
 	}
 
 	// Froxel grid lines for the texture-viewer modes.

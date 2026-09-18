@@ -1,8 +1,8 @@
-# AVBOIT — Adaptive Voxel-Based Order Independent Transparency
+# AVBOIT - Adaptive Voxel-Based Order Independent Transparency
 
 Implementation of "Adaptive Voxel-Based Order Independent Transparency" (Michal Drobot,
 Advances in Real-Time Rendering, SIGGRAPH 2025) for both Nanite and non-Nanite translucency.
-No raster-ordered views (ROVs) are used anywhere — the technique is built entirely on plain
+No raster-ordered views (ROVs) are used anywhere - the technique is built entirely on plain
 UAV atomics, which is what distinguishes it from the existing `r.OIT.SortedPixels` MLAB path.
 `r.OIT.Method` selects the technique at runtime (0 = none, 1 = AVBOIT [default], 2 = MLAB);
 each falls back to standard sorted translucency when its project/platform support is missing.
@@ -13,17 +13,17 @@ Transparency composition needs, per event i at depth z_i, the transmittance inte
 everything in front of it: prod_{j: z_j < z_i} (1 - a_j). AVBOIT approximates that integral
 with a camera-aligned froxel volume:
 
-1. **Adaptive depth curve** — a logarithmic slice distribution over [near, far] is built per
+1. **Adaptive depth curve** - a logarithmic slice distribution over [near, far] is built per
    frame. Occupancy of *virtual* slices (up to `r.AVBOIT.VirtualSlices`) is marked from the
-   view-space depth ranges of visible translucent geometry — per-instance GPUScene bounds on
-   the GPU by default (`r.AVBOIT.GPUOccupancy`), or per-primitive bounds on the CPU — and a
+   view-space depth ranges of visible translucent geometry - per-instance GPUScene bounds on
+   the GPU by default (`r.AVBOIT.GPUOccupancy`), or per-primitive bounds on the CPU - and a
    prefix sum compacts occupied virtual slices into at most `r.AVBOIT.PhysicalSlices` physical
    slices, producing a 1D **depth-warp LUT**. The GPU build keeps the curve at the finest
    virtual resolution and encodes its halving level as shift bits in each LUT entry
    (`AVBOITDefinitions.h`), so no CPU readback is needed. Empty depth ranges cost neither
    memory nor integration time, and effective slice density adapts to where transparent
    content actually is.
-2. **Extinction splat prepass** — all translucent draws render at reduced resolution
+2. **Extinction splat prepass** - all translucent draws render at reduced resolution
    (`r.AVBOIT.PixelSize`, default 1/8th) with a slim material shader that evaluates opacity
    only and splats extinction (-log(1-a)) into the froxel volume with `InterlockedAdd`:
    - scalar events: 8-bit fixed point, 4 slices packed per uint32 (one atomic per splat,
@@ -36,27 +36,27 @@ with a camera-aligned froxel volume:
    - wave merge (`r.AVBOIT.WaveMergeSplat`, SM6): lanes targeting the same froxel word sum
      their contributions and issue a single atomic, cutting contention under stacked
      particle overdraw; the merged add is bit-identical to per-fragment atomics.
-3. **Integration** — a compute pass walks each froxel column front to back, merging scalar +
+3. **Integration** - a compute pass walks each froxel column front to back, merging scalar +
    RGB extinction, and writes a 3D **transmittance integral LUT** (RGBA8: rgb = per-channel
    transmittance). It also emits the slice at which transmittance reaches ~zero.
-4. **Zero-transmittance early-out** — a compute pass conservatively reduces the
+4. **Zero-transmittance early-out** - a compute pass conservatively reduces the
    zero-transmittance slice per 16x16 screen tile and emits one quad per tile; the quads are
    drawn (depth-write) into scene depth right before translucency (after everything else has
    sampled depth), so HiZ kills every translucent pixel behind fully opaque smoke.
-5. **Translucent base pass** — translucent draws render in *any* order at full resolution.
+5. **Translucent base pass** - translucent draws render in *any* order at full resolution.
    Each pixel samples the LUT at its depth (with a -2 slice bias in warped space to avoid
    self-occlusion) and outputs to three additive MRTs:
    - MRT0: C_i * w_i (premultiplied color, weighted by sampled transmittance w_i = T(z_i))
    - MRT1: a_i * w_i (normalization denominator)
    - MRT2: -log(1 - a_i) (full-resolution accumulated extinction, RGB for colored glass)
-6. **Resolve** — a fullscreen pass composites onto scene color:
+6. **Resolve** - a fullscreen pass composites onto scene color:
    `C = Accum * (1 - T) / max(N, eps) + SceneColor * T`, with `T = exp(-AccumExt)` per
    channel. When N ~ 0 (pure additive content) the normalization is skipped and MRT0 is
-   added directly — additive events carry their own T(z_i) weight from step 5.
+   added directly - additive events carry their own T(z_i) weight from step 5.
    Inline buckets composite with dual source blending (chromatic T as the
    destination factor); separate-translucency buckets write the resolved color
    plus a per-channel transmittance modulate texture, which the standard
-   composition applies as `Scene * modulate.rgb + color.rgb` — chroma preserved
+   composition applies as `Scene * modulate.rgb + color.rgb` - chroma preserved
    on both paths.
 
 ## Pass placement (FDeferredShadingSceneRenderer)
@@ -100,7 +100,7 @@ the accumulation targets, their clears and the resolve entirely; simple/view ele
 conventional blending on the color target and need none of it. Views that composite the
 separate color texture straight back to scene color (underwater / downsampled translucency)
 resolve directly onto that local target with the same dual-source blend as the inline
-path — their composition has no modulate input, so the separate color + modulate pair is
+path - their composition has no modulate input, so the separate color + modulate pair is
 neither needed nor correct there.
 
 ## Nanite vs non-Nanite
@@ -114,8 +114,28 @@ Both paths share the froxel volume, the LUT, the base-pass MRT layout and the re
   PS compiled against `FNaniteTranslucencyFactory` (vertex-shader cluster path).
 - **Sampling/accumulation**: Nanite translucency renders through the standard translucent
   base pass PS with `FNaniteTranslucencyFactory`, and the LUT lives in
-  `FTranslucentBasePassUniformParameters` — so a single `TBasePassPS` permutation
+  `FTranslucentBasePassUniformParameters` - so a single `TBasePassPS` permutation
   (`FSupportAVBOITDim`) covers both.
+
+### Per-path opt-in and mixed buckets
+
+`r.AVBOIT.Nanite` / `r.AVBOIT.NonNanite` gate each path independently, so a single bucket can
+contain one AVBOIT path and one conventional (No-OIT) path. The two paths share the bucket
+but bind their own targets: the enabled path accumulates into the MRTs, the disabled path
+blends into the shared color target with its normal translucent blend (`GetTranslucentBlendState`,
+so it is bit-identical to No-OIT - premultiplied color, transmittance in alpha). Because the
+color target clears to `(0,0,0,1)` (alpha = transmittance = 1 where nothing drew), the disabled
+path's transmittance lives correctly in RT0.a.
+
+The resolve would otherwise overwrite that conventional content, so when both a disabled and an
+enabled path are present in the bucket the target is snapshotted before the resolve and passed
+in as `BackgroundColor`. The resolve composites the AVBOIT layer over it (AVBOIT in front):
+`RT0.rgb = ResolvedColor + Background.rgb * T_avboit`, and the combined attenuation
+`T_conv * T_avboit` is carried so the conventional layer still darkens the background
+(`RT0.a = Background.a` with `T_avboit` in the modulate texture; folded into RT0.a in the
+monochrome composite-back path). With no disabled path present, `BackgroundColor` is the
+`(0,0,0,1)` system dummy and the composite degenerates exactly to the plain resolve, keeping the
+pure-AVBOIT path unchanged.
 
 ## Resources (per view, transient RDG)
 
@@ -136,13 +156,16 @@ Both paths share the froxel volume, the LUT, the base-pass MRT layout and the re
 | CVar | Default | Meaning |
 |---|---|---|
 | `r.OIT.Method` | 1 | OIT technique: 0 = none, 1 = AVBOIT, 2 = MLAB sorted pixels (recreates render state on change) |
-| `r.AVBOIT.Support` | 0 | Project opt-in compiling the AVBOIT shader permutations (read-only) |
-| — | — | Each method falls back to standard sorted translucency when its project/platform support is missing. |
+| `r.AVBOIT.Support` | 1 | Compiles the AVBOIT shader permutations, enabled by default (read-only) |
+| `r.AVBOIT.Nanite` | 1 | Apply AVBOIT to Nanite translucency; 0 = conventional blending for Nanite |
+| `r.AVBOIT.NonNanite` | 0 | Apply AVBOIT to non-Nanite translucency; 1 = opt in (both paths off = standard translucency) |
+| - | - | Each method falls back to standard sorted translucency when its project/platform support is missing. |
 | `r.AVBOIT.PixelSize` | 8 | Froxel XY footprint in pixels |
 | `r.AVBOIT.PhysicalSlices` | 128 | Physical froxel slice count (multiple of 4) |
 | `r.AVBOIT.VirtualSlices` | 2048 | Max virtual slices for the adaptive warp |
 | `r.AVBOIT.Adaptive` | 1 | 0 = plain VBOIT log curve, 1 = adaptive depth warp |
 | `r.AVBOIT.RGB` | 1 | Chromatic (colored) transmittance volume |
+| `r.AVBOIT.ChromaSkew` | 0 | Memory-constrained colored transmittance (Drobot 2025 p.132): drop the RGB volume, recover hue at resolve from accumulated RGB extinction. Overrides `r.AVBOIT.RGB` |
 | `r.AVBOIT.MaxDistance` | 20000 | Far plane clamp for the depth curve (cm) |
 | `r.AVBOIT.DepthDistributionScale` | 32 | Log curve linearization factor |
 | `r.AVBOIT.SampleBias` | -2.0 | Slice bias at LUT sample (self-occlusion avoidance) |
@@ -163,7 +186,7 @@ Both paths share the froxel volume, the LUT, the base-pass MRT layout and the re
 3. Transmittance LUT slice viewer (interactive slice slider).
 4. Zero-transmittance depth heatmap + early-out tile overlay.
 5. Transmittance curve at cursor: T(z) graph along the hovered pixel's froxel column with
-   virtual/physical slice markers — the paper's inspection harness.
+   virtual/physical slice markers - the paper's inspection harness.
 6. Depth-warp LUT: virtual->physical mapping curve and occupied ranges.
 7. Base pass weight probe: the LUT sampled at scene depth, full resolution.
 8. Accumulation targets side by side (color | normalization | transmittance).
@@ -182,7 +205,7 @@ term. This is inherent to every transmittance-integral OIT (MBOIT/WBOIT/AVBOIT)
 and is the reason the paper treats refraction/distortion as a separate
 accumulation pass weighted by the transmittance integral (see future work).
 Symptom to look for: surfaces degenerate to flat tint filters with no visible
-specular. Diagnose with `r.AVBOIT.DebugWeightOutput 2` — if the background is
+specular. Diagnose with `r.AVBOIT.DebugWeightOutput 2` - if the background is
 visible inside the lit color term, the material self-composites.
 
 ## Known approximations / future work
@@ -195,5 +218,3 @@ visible inside the lit color term, the material self-composites.
 - The paper's per-word carry-over guard bits (10-bit fields for 8-bit values) are used for
   the RGB volume; the scalar volume accepts rare inter-word carry (saturation makes it
   benign past the overflow slice).
-- Chromaticity skew for memory-constrained platforms (paper bonus slides) is not implemented;
-  we always use the split scalar/RGB volumes.

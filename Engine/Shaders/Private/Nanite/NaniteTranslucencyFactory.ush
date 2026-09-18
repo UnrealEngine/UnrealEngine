@@ -5,6 +5,11 @@
 #pragma message("UESHADERMETADATA_VERSION 0D21601A-4F76-42D0-BCAB-32B7ECC7AB54")
 
 #if AVBOIT_EXTINCTION_PASS
+
+// Marks the extinction splat as coming from the Nanite hardware bin replay (this factory), so the raster-mode
+// debug overlay tags those froxels hardware (bit 1) while the non-Nanite mesh pass, which shares the splat, does not.
+#define AVBOIT_EXTINCTION_NANITE_HW 1
+
 // The AVBOIT extinction splat prepass binds its own uniform buffer instead of the full translucent base pass (see FAVBOITExtinctionPassUniformParameters).
 #define InViews AVBOITExtinctionPass.NaniteTranslucency.InViews
 #define RasterGroupMeta AVBOITExtinctionPass.NaniteTranslucency.RasterGroupMeta

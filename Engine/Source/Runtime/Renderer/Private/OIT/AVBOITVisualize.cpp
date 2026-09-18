@@ -5,7 +5,7 @@
 
 	r.AVBOIT.Visualize modes:
 
-	  1 = Stats HUD (grid config, adaptive warp stats, memory, legend)
+	  1 = Stats HUD (grid config, adaptive warp stats, GPU memory breakdown, legend)
 	  2 = Extinction slice viewer (r.AVBOIT.Visualize.Slice, scalar + RGB)
 	  3 = Transmittance LUT slice viewer (r.AVBOIT.Visualize.Slice)
 	  4 = Zero-transmittance depth heatmap (early-out coverage)
@@ -30,14 +30,16 @@ static TAutoConsoleVariable<int32> CVarAVBOITVisualize(
 	0,
 	TEXT("AVBOIT debug overlays:\n")
 	TEXT(" 0: off\n")
-	TEXT(" 1: stats HUD\n")
+	TEXT(" 1: stats HUD (grid, adaptive warp, GPU memory breakdown)\n")
 	TEXT(" 2: extinction slice viewer (r.AVBOIT.Visualize.Slice)\n")
 	TEXT(" 3: transmittance LUT slice viewer (r.AVBOIT.Visualize.Slice)\n")
 	TEXT(" 4: zero-transmittance depth heatmap\n")
 	TEXT(" 5: transmittance curve at mouse cursor\n")
 	TEXT(" 6: depth-warp LUT (virtual -> physical)\n")
 	TEXT(" 7: base pass weight probe (LUT sampled at scene depth, full res)\n")
-	TEXT(" 8: accumulation targets (color | norm | transmittance)"),
+	TEXT(" 8: accumulation targets (color | norm | transmittance)\n")
+	TEXT(" 9: resolve probe (recomputed, bypasses blend)\n")
+	TEXT(" 10: extinction raster mode (green = software splat, red = hardware replay, yellow = both)"),
 	ECVF_RenderThreadSafe
 );
 
@@ -63,6 +65,8 @@ class FAVBOITVisualizePS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, SVPositionToGridUV)
 		SHADER_PARAMETER(FIntVector4, VisualizeParams)		// X = Mode, Y = Slice, Z = Frame Number, W = Pixel Size
 		SHADER_PARAMETER(FIntVector4, StatsParams)			// X = Occupied Virtual, Y = Used Physical, Z = Adaptive Iterations, W = RGB volume active
+		SHADER_PARAMETER(FUintVector4, VolumeMemoryBytes)	// X = scalar extinction, Y = RGB extinction, Z = transmittance LUT, W = auxiliary (overflow/zero-slice/warp buffers)
+		SHADER_PARAMETER(uint32, AccumMemoryBytes)			// one screen-sized accumulation MRT; the resolve uses three
 		SHADER_PARAMETER(FVector2f, DepthRange)				// near / far of the froxel curve
 		SHADER_PARAMETER(FIntPoint, ViewRectMin)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, ScalarExtinction)
@@ -78,6 +82,7 @@ class FAVBOITVisualizePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, DepthWarpLUT)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, PhysicalToVirtual)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, OccupancyStats)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, RasterModeMarker)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -97,6 +102,11 @@ IMPLEMENT_GLOBAL_SHADER(FAVBOITVisualizePS, "/Engine/Private/AVBOIT/AVBOITVisual
 
 namespace AVBOIT
 {
+
+bool IsRasterModeVisualizeActive()
+{
+	return CVarAVBOITVisualize.GetValueOnRenderThread() == AVBOIT_VIS_RASTERMODE;
+}
 
 void AddVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMinimalSceneTextures& SceneTextures, FRDGTextureRef SceneColorTexture)
 {
@@ -147,6 +157,28 @@ void AddVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, co
 		Resources.UsedPhysicalSlices,
 		Resources.AdaptiveIterations,
 		Resources.RGBExtinction != nullptr ? 1 : 0);
+
+	// GPU memory breakdown for the stats HUD, read straight from the live resource
+	// descriptors so it always reflects the settings currently in force (RGB volume,
+	// high-precision LUT, adaptive virtual-slice count, pixel size, chroma skew, ...).
+	auto TextureBytes = [](FRDGTextureRef Texture) -> uint64 { return Texture ? Texture->Desc.CalcMemorySizeEstimate() : 0; };
+	auto BufferBytes = [](FRDGBufferRef Buffer) -> uint64 { return Buffer ? uint64(Buffer->Desc.GetSize()) : 0; };
+	const uint64 AuxiliaryBytes =
+		TextureBytes(Resources.OverflowSlice) +
+		TextureBytes(Resources.ZeroTransmittanceSlice) +
+		BufferBytes(Resources.DepthWarpLUT) +
+		BufferBytes(Resources.PhysicalToVirtual) +
+		BufferBytes(Resources.OccupancyStats);
+
+	PassParameters->VolumeMemoryBytes = FUintVector4(
+		uint32(TextureBytes(Resources.ScalarExtinction)),
+		uint32(TextureBytes(Resources.RGBExtinction)),
+		uint32(TextureBytes(Resources.TransmittanceLUT)),
+		uint32(AuxiliaryBytes));
+
+	// The accumulation MRTs are transient (per translucency bucket); the retained debug
+	// copy mirrors their footprint. Zero until the first bucket resolves this frame.
+	PassParameters->AccumMemoryBytes = uint32(TextureBytes(Resources.DebugAccumColor));
 	PassParameters->DepthRange = FVector2f(Resources.NearPlane, Resources.FarPlane);
 	PassParameters->ViewRectMin = View.ViewRect.Min;
 	PassParameters->ScalarExtinction = Resources.ScalarExtinction;
@@ -154,6 +186,7 @@ void AddVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, co
 	PassParameters->OverflowSlice = Resources.OverflowSlice;
 	PassParameters->ZeroTransmittanceSlice = Resources.ZeroTransmittanceSlice;
 	PassParameters->PhysicalToVirtual = GraphBuilder.CreateSRV(Resources.PhysicalToVirtual, PF_R32_UINT);
+	PassParameters->RasterModeMarker = Resources.RasterModeMarker ? Resources.RasterModeMarker : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
 
 	TShaderMapRef<FAVBOITVisualizePS> PixelShader(View.ShaderMap);

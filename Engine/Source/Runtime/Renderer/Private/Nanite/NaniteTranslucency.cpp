@@ -2,6 +2,7 @@
 
 #include "NaniteTranslucency.h"
 #include "NaniteCullRaster.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "OIT/AVBOIT.h"
 #include "OIT/AVBOITExtinctionPass.h"
 #include "Rendering/NaniteStreamingManager.h"
@@ -18,6 +19,7 @@
 #include "SystemTextures.h"
 #include "ShadowRendering.h"
 #include "TranslucentRendering.h"
+#include "ShaderPrintParameters.h"
 
 static TAutoConsoleVariable<int32> CVarNaniteMeshShaderTranslucency(
 	TEXT("r.Nanite.MeshShaderTranslucency"),
@@ -25,6 +27,32 @@ static TAutoConsoleVariable<int32> CVarNaniteMeshShaderTranslucency(
 	TEXT("If available, use mesh shaders for hardware translucency."),
 	ECVF_RenderThreadSafe
 );
+
+static TAutoConsoleVariable<int32> CVarAVBOITNaniteSWExtinction(
+	TEXT("r.AVBOIT.NaniteSWExtinction"),
+	2,
+	TEXT("AVBOIT: how Nanite translucent extinction is splatted into the froxel volume.\n")
+	TEXT(" 0: Replay the main-pass translucent raster bins through the hardware rasterizer (RenderTranslucencyExtinction).\n")
+	TEXT(" 1: Dedicated cull at froxel-grid resolution, every translucent cluster splats via software (compute).\n")
+	TEXT(" 2: Dedicated grid-resolution cull, hybrid - small clusters splat via software, large clusters are HW-replayed from the grid bins."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarAVBOITNaniteSWExtinctionShowStats(
+	TEXT("r.AVBOIT.NaniteSWExtinction.ShowStats"),
+	0,
+	TEXT("AVBOIT: when the Nanite extinction cull runs (r.AVBOIT.NaniteSWExtinction 1/2), print the software vs\n")
+	TEXT("hardware translucent cluster counts of that cull on screen through ShaderPrint."),
+	ECVF_RenderThreadSafe
+);
+
+namespace Nanite
+{
+	bool UseNaniteSWExtinction()
+	{
+		return CVarAVBOITNaniteSWExtinction.GetValueOnRenderThread() != 0;
+	}
+}
 
 bool UseNaniteMeshShader(EShaderPlatform ShaderPlatform)
 {
@@ -151,6 +179,32 @@ class FTranscodeRasterizerArgs_CS : public FNaniteGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FTranscodeRasterizerArgs_CS, "/Engine/Private/Nanite/NaniteTranslucency.usf", "TranscodeRasterizerArgs", SF_Compute);
 
+class FAVBOITNaniteExtinctionStatsCS : public FNaniteGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAVBOITNaniteExtinctionStatsCS);
+	SHADER_USE_PARAMETER_STRUCT(FAVBOITNaniteExtinctionStatsCS, FNaniteGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterGroupMeta>, RasterGroupMeta)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TranslucentGroups)
+		SHADER_PARAMETER(uint32, TranslucentGroupCount)
+		SHADER_PARAMETER(FUintVector2, PrintPosition)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportNanite(Parameters.Platform) && ShaderPrint::IsSupported(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FAVBOITNaniteExtinctionStatsCS, "/Engine/Private/AVBOIT/AVBOITNaniteStats.usf", "MainCS", SF_Compute);
+
 namespace Nanite
 {
 
@@ -231,8 +285,8 @@ void RenderTranslucency(
 
 	const bool bShowDrawEvents = GShowMaterialDrawEvents != 0;
 
-	// AVBOIT buckets accumulate additively into the weighted MRTs instead of blending per material.
-	const bool bAVBOIT = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid();
+	// AVBOIT accumulates additively into the weighted MRTs. Per-path (r.AVBOIT.Nanite): off = conventional blending.
+	const bool bAVBOIT = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid() && AVBOIT::IsNaniteTranslucencyEnabled();
 
 	// Transcode the indirect arguments when the input and output indirect layouts differ
 	if (RasterHardwarePath != HardwarePath)
@@ -694,6 +748,183 @@ void RenderTranslucencyExtinction(
 				RHICmdList.DrawPrimitiveIndirect(PassParameters->NaniteIndirectArgs->GetIndirectRHICallBuffer(), TranslucencyBin.IndirectOffset + 16);
 			}
 		});
+}
+
+void AddNaniteExtinctionStats(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
+	const FRasterResults& RasterResults)
+{
+	if (CVarAVBOITNaniteSWExtinctionShowStats.GetValueOnRenderThread() == 0)
+	{
+		return;
+	}
+
+	// The cull rasterizes opaque clusters into the same group meta as the translucent ones, so scope the
+	// readout to just the groups backing the translucent bins: that keeps it translucent-only and consistent
+	// with the extinction overlay. The bins exist whether the clusters route to the SW compute splat or the HW
+	// bin replay, so this works in every mode - including HW-only (r.AVBOIT.NaniteSWExtinction 0), where the
+	// bins come from the main cull rather than a dedicated extinction cull.
+	const FNaniteTranslucencyContext& TranslucencyContext = RasterResults.TranslucencyContext;
+	if (RasterResults.RasterGroupMeta == nullptr || TranslucencyContext.TranslucencyBins.Num() == 0)
+	{
+		return;
+	}
+
+	TArray<uint32, TInlineAllocator<16>> TranslucentGroups;
+	for (const FNaniteTranslucencyBin& TranslucencyBin : TranslucencyContext.TranslucencyBins)
+	{
+		TranslucentGroups.AddUnique(TranslucencyBin.RasterGroup);
+	}
+
+	ShaderPrint::SetEnabled(true);
+	ShaderPrint::RequestSpaceForCharacters(512);
+	ShaderPrint::RequestSpaceForLines(64);
+
+	if (!ShaderPrint::IsEnabled(View.ShaderPrintData))
+	{
+		return;
+	}
+
+	FRDGBufferRef TranslucentGroupsBuffer = CreateStructuredBuffer(
+		GraphBuilder,
+		TEXT("AVBOIT.Nanite.ExtinctionStatGroups"),
+		sizeof(uint32),
+		TranslucentGroups.Num(),
+		TranslucentGroups.GetData(),
+		sizeof(uint32) * TranslucentGroups.Num());
+
+	FAVBOITNaniteExtinctionStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAVBOITNaniteExtinctionStatsCS::FParameters>();
+	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
+	PassParameters->RasterGroupMeta = GraphBuilder.CreateSRV(RasterResults.RasterGroupMeta);
+	PassParameters->TranslucentGroups = GraphBuilder.CreateSRV(TranslucentGroupsBuffer);
+	PassParameters->TranslucentGroupCount = TranslucentGroups.Num();
+	PassParameters->PrintPosition = FUintVector2(50, 350);
+
+	TShaderMapRef<FAVBOITNaniteExtinctionStatsCS> ComputeShader(View.ShaderMap);
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("AVBOIT::NaniteExtinctionStats"),
+		ComputeShader,
+		PassParameters,
+		FIntVector(1, 1, 1));
+}
+
+void RenderTranslucencyExtinctionSW(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	FViewInfo& View,
+	TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> ExtinctionPassUniformBuffer)
+{
+	if (!NaniteTranslucencySupported() || !View.AVBOIT.IsValid())
+	{
+		return;
+	}
+
+	FScene& Scene = *SceneRenderer.Scene;
+
+	const FIntPoint GridSizeXY = View.AVBOIT.GridSizeXY;
+	const FIntRect GridViewRect(FIntPoint::ZeroValue, GridSizeXY);
+	if (GridSizeXY.X <= 0 || GridSizeXY.Y <= 0)
+	{
+		return;
+	}
+
+	RDG_EVENT_SCOPE(GraphBuilder, "AVBOIT::ExtinctionSplat(Nanite SW) %dx%d", GridSizeXY.X, GridSizeXY.Y);
+
+	// Grid-resolution packed view: same projection as the main view (NDC is resolution independent) but the raster
+	// viewport is the froxel grid, so the SW rasterizer's pixel position IS the froxel grid coordinate. Rendering at
+	// grid resolution also drives Nanite LOD selection coarser, which is the whole point - far fewer micro-triangles
+	// than the full-resolution hardware replay path.
+	Nanite::FPackedViewParams ViewParams = Nanite::CreateViewParamsFromViewInfo(
+		View,
+		GridSizeXY,
+		NANITE_VIEW_FLAG_NEAR_CLIP,
+		/* StreamingPriorityCategory = */ 3,
+		/* MinBoundsRadius = */ 0.0f,
+		/* MaxPixelsPerEdgeMultipler = */ 1.0f,
+		/* InHZBTestViewRect = */ nullptr);
+	ViewParams.ViewRect = GridViewRect;
+
+	Nanite::FPackedViewArray* NaniteViews = Nanite::FPackedViewArray::Create(GraphBuilder, Nanite::CreatePackedView(ViewParams));
+
+	Nanite::FSharedContext SharedContext{};
+	SharedContext.FeatureLevel   = Scene.GetFeatureLevel();
+	SharedContext.ShaderPlatform = Scene.GetShaderPlatform();
+	SharedContext.ShaderMap      = GetGlobalShaderMap(SharedContext.ShaderPlatform);
+	SharedContext.Pipeline       = Nanite::ERasterPipeline::Primary;
+
+	// A visbuffer-mode context at grid resolution. The extinction permutation never writes the visbuffer (it splats
+	// into the froxel volume via the static extinction uniform buffer), but the raster context still owns the small
+	// grid-sized vis/depth targets that the shared SW raster parameter struct binds.
+	const Nanite::FRasterContextInitParams RasterInitParams =
+	{
+		.TextureSize = GridSizeXY,
+		.TextureRect = GridViewRect,
+		.RasterMode  = Nanite::EOutputBufferMode::VisBuffer,
+		.bAsyncCompute = false,
+	};
+
+	Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
+		GraphBuilder,
+		SharedContext,
+		SceneRenderer.ViewFamily,
+		RasterInitParams);
+
+	// Bind the froxel-volume extinction uniform buffer so the EXTINCTION_SPLAT SW permutation resolves its atomics.
+	RasterContext.ExtinctionPassUniformBuffer = ExtinctionPassUniformBuffer;
+
+	// r.AVBOIT.NaniteSWExtinction: 1 = force every translucent cluster onto the SW splat; 2 = hybrid (SW for small
+	// clusters, HW replay of the grid bins for large ones). Only these two values reach here (UseNaniteSWExtinction
+	// gates the caller), so anything other than 2 is the force-SW mode.
+	const bool bHybridExtinction = CVarAVBOITNaniteSWExtinction.GetValueOnRenderThread() == 2;
+	const bool bShowStats = CVarAVBOITNaniteSWExtinctionShowStats.GetValueOnRenderThread() != 0;
+
+	Nanite::FConfiguration CullingConfig = { 0 };
+	CullingConfig.SetViewFlags(View);
+	CullingConfig.bExtinctionSplat = true;
+	CullingConfig.bExtinctionForceSoftware = !bHybridExtinction;
+	CullingConfig.bPrimaryContext  = false;
+	CullingConfig.bUpdateStreaming = false; // the primary cull already issued streaming requests for this view this frame
+
+	TUniquePtr<Nanite::IRenderer> NaniteRenderer = Nanite::IRenderer::Create(
+		GraphBuilder,
+		Scene,
+		View,
+		View.GetSceneUniforms(),
+		SharedContext,
+		RasterContext,
+		CullingConfig,
+		GridViewRect,
+		/* PrevHZB = */ nullptr);
+
+	// Rasterizing runs the SW extinction splat as a side effect (froxel-volume UAV writes); the visbuffer output is
+	// discarded. Translucent bins live in the BasePass Nanite raster pipelines.
+	Nanite::FRasterResults ExtinctionResults;
+	NaniteRenderer->DrawGeometry(
+		Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass),
+		ExtinctionResults.VisibilityQuery,
+		*NaniteViews);
+
+	// Both the hybrid replay and the on-screen stats read this cull's own bins/group meta.
+	if (bHybridExtinction || bShowStats)
+	{
+		NaniteRenderer->ExtractResults(ExtinctionResults);
+	}
+
+	if (bHybridExtinction)
+	{
+		// Large (HW-classified) translucent clusters carry no visbuffer output and were not splatted by the SW
+		// dispatch above. Replay them into the froxel volume from this cull's own grid-resolution bins/args - the
+		// same HW extinction path as the main-pass replay, but far cheaper here because the grid LODs are coarse.
+		// A no-op if the size heuristic sent everything to SW (TranslucencyBins empty -> early return in the replay).
+		RenderTranslucencyExtinction(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer, ExtinctionResults);
+	}
+
+	if (bShowStats)
+	{
+		AddNaniteExtinctionStats(GraphBuilder, View, ExtinctionResults);
+	}
 }
 
 } // Nanite

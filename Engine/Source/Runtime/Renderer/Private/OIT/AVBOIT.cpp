@@ -30,10 +30,26 @@ DECLARE_GPU_STAT(AVBOIT);
 
 static TAutoConsoleVariable<int32> CVarAVBOITSupport(
 	TEXT("r.AVBOIT.Support"),
-	0,
-	TEXT("Whether the AVBOIT shader permutations are compiled (project opt-in). Read-only, requires restart.\n")
+	1,
+	TEXT("Whether the AVBOIT shader permutations are compiled (enabled by default). Read-only, requires restart.\n")
 	TEXT("With this off, r.OIT.Method 1 falls back to standard sorted translucency."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
+// Per-path runtime opt-in. Either path can use OIT while the other renders conventionally; both off falls back to
+// standard translucency. Default: Nanite on, non-Nanite off.
+static TAutoConsoleVariable<int32> CVarAVBOITNanite(
+	TEXT("r.AVBOIT.Nanite"),
+	1,
+	TEXT("Apply AVBOIT to Nanite translucency (1 = on, default). When off, Nanite translucency uses conventional blending."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarAVBOITNonNanite(
+	TEXT("r.AVBOIT.NonNanite"),
+	0,
+	TEXT("Apply AVBOIT to non-Nanite translucency (0 = off, default). When off, non-Nanite translucency uses conventional blending."),
+	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarAVBOITPixelSize(
@@ -124,7 +140,7 @@ static TAutoConsoleVariable<int32> CVarAVBOITAsyncCompute(
 
 static TAutoConsoleVariable<int32> CVarAVBOITWaveMergeSplat(
 	TEXT("r.AVBOIT.WaveMergeSplat"),
-	1,
+	0,
 	TEXT("Merge extinction splat contributions across wave lanes that target the same froxel word before the atomic (SM6 wave ops). Reduces atomic contention under heavy particle overdraw."),
 	ECVF_RenderThreadSafe
 );
@@ -134,6 +150,29 @@ static TAutoConsoleVariable<int32> CVarAVBOITGPUOccupancy(
 	1,
 	TEXT("Build the adaptive depth-warp occupancy on the GPU from per-instance GPUScene bounds (tighter slice allocation for instanced content, no CPU marking loop).\n")
 	TEXT("0 falls back to the CPU primitive-bounds path for A/B comparison. Only applies when r.AVBOIT.Adaptive is on."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarAVBOITCompositeBackChromatic(
+	TEXT("r.AVBOIT.CompositeBackChromatic"),
+	1,
+	TEXT("How the immediate composite-back path (main translucency drawn to a separate target and composited straight back\n")
+	TEXT("to scene color, e.g. downsampled translucency with AllowTranslucencyAfterDOF off) applies AVBOIT transmittance.\n")
+	TEXT(" 1: Chromatic. Compose into a fresh scene color reading real scene color + the per-channel modulate texture\n")
+	TEXT("    (Scene*T + Color per channel) then copy back. Keeps colored transmittance; costs one extra full-res copy.\n")
+	TEXT(" 0: Monochrome. Fold per-channel transmittance to a single alpha and use the in-place single-source blend.\n")
+	TEXT("    Cheaper, but tinted glass attenuates the background achromatically in this path only."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarAVBOITChromaSkew(
+	TEXT("r.AVBOIT.ChromaSkew"),
+	0,
+	TEXT("Memory-constrained colored transmittance (Drobot 2025, \"Adaptive Voxel-Based OIT\", p.132).\n")
+	TEXT("Drops the RGB froxel volume (monochrome transmittance integral) and instead recovers color at\n")
+	TEXT("resolve from the per-pixel accumulated RGB extinction: the resolved transparency is tinted by the\n")
+	TEXT("luma-normalized transmittance chromaticity while the background is attenuated monochromatically.\n")
+	TEXT("Cheaper than the full RGB volume; cannot resolve depth-dependent color occlusion. Overrides r.AVBOIT.RGB."),
 	ECVF_RenderThreadSafe
 );
 
@@ -158,13 +197,34 @@ bool IsSupportedForProject(EShaderPlatform Platform)
 	return DoesProjectSupportAVBOIT(Platform);
 }
 
+bool ShouldCompositeBackChromatic()
+{
+	return CVarAVBOITCompositeBackChromatic.GetValueOnRenderThread() != 0;
+}
+
+bool IsChromaSkewEnabled()
+{
+	return CVarAVBOITChromaSkew.GetValueOnRenderThread() != 0;
+}
+
+bool IsNaniteTranslucencyEnabled()
+{
+	return CVarAVBOITNanite.GetValueOnAnyThread() != 0;
+}
+
+bool IsNonNaniteTranslucencyEnabled()
+{
+	return CVarAVBOITNonNanite.GetValueOnAnyThread() != 0;
+}
+
 bool IsEnabledForView(const FSceneViewFamily& ViewFamily, EShaderPlatform Platform)
 {
 	// AnyThread: called from parallel relevance tasks as well as the render thread.
 	return OIT::GetMethod() == EOITMethod::AVBOIT
 		&& IsSupportedForProject(Platform)
 		&& ViewFamily.EngineShowFlags.Translucency
-		&& !ViewFamily.UseDebugViewPS();
+		&& !ViewFamily.UseDebugViewPS()
+		&& (IsNaniteTranslucencyEnabled() || IsNonNaniteTranslucencyEnabled());	// Both paths off = fall back to standard translucency.
 }
 
 bool IsEnabled(const FViewInfo& View)
@@ -369,7 +429,14 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	Resources.Flags = EAVBOITFlags::Enabled;
 
 	const bool bAdaptive = CVarAVBOITAdaptive.GetValueOnRenderThread() != 0;
-	const bool bRGB = CVarAVBOITRGB.GetValueOnRenderThread() != 0;
+	// Chromaticity skew is the memory-constrained alternative to the RGB volume: it keeps the
+	// froxel transmittance integral monochrome and recovers color at resolve, so it overrides r.AVBOIT.RGB.
+	const bool bChromaSkew = CVarAVBOITChromaSkew.GetValueOnRenderThread() != 0;
+	const bool bRGB = !bChromaSkew && CVarAVBOITRGB.GetValueOnRenderThread() != 0;
+	if (bChromaSkew)
+	{
+		Resources.Flags |= EAVBOITFlags::ChromaSkew;
+	}
 	if (bRGB)
 	{
 		Resources.Flags |= EAVBOITFlags::RGB;
@@ -547,23 +614,24 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 
 	const ETextureCreateFlags VolumeFlags = TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling | TexCreate_ReduceMemoryWithTilingMode;
 
+	// Clear the extinction/overflow volumes on the graphics queue, even when async compute is enabled.
 	Resources.ScalarExtinction = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create3D(FIntVector(GridSizeXY.X, GridSizeXY.Y, PhysicalSliceCount / 4), PF_R32_UINT, FClearValueBinding::None, VolumeFlags),
 		TEXT("AVBOIT.ScalarExtinction"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Resources.ScalarExtinction), 0u, GetComputePassFlags());
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Resources.ScalarExtinction), 0u, ERDGPassFlags::Compute);
 
 	if (bRGB)
 	{
 		Resources.RGBExtinction = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create3D(FIntVector(GridSizeXY.X, GridSizeXY.Y, PhysicalSliceCount), PF_R32_UINT, FClearValueBinding::None, VolumeFlags),
 			TEXT("AVBOIT.RGBExtinction"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Resources.RGBExtinction), 0u, GetComputePassFlags());
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Resources.RGBExtinction), 0u, ERDGPassFlags::Compute);
 	}
 
 	Resources.OverflowSlice = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2DArray(GridSizeXY, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV, 4),
 		TEXT("AVBOIT.OverflowSlice"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Resources.OverflowSlice), 0xFFFFFFFFu, GetComputePassFlags());
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Resources.OverflowSlice), 0xFFFFFFFFu, ERDGPassFlags::Compute);
 
 	const EPixelFormat LUTFormat = CVarAVBOITHighPrecisionLUT.GetValueOnRenderThread() != 0 ? PF_FloatRGBA : PF_R8G8B8A8;
 	Resources.TransmittanceLUT = GraphBuilder.CreateTexture(
@@ -573,6 +641,16 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	Resources.ZeroTransmittanceSlice = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(GridSizeXY, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV),
 		TEXT("AVBOIT.ZeroTransmittanceSlice"));
+
+	// Debug-only per-froxel SW/HW splat marker. Allocated (and cleared to 0) only while the raster-mode
+	// overlay is selected, so the splat write and this texture cost nothing during normal rendering.
+	if (IsRasterModeVisualizeActive())
+	{
+		Resources.RasterModeMarker = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(GridSizeXY, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("AVBOIT.RasterModeMarker"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Resources.RasterModeMarker), 0u, ERDGPassFlags::Compute);
+	}
 
 	// Full resolution SvPosition (view rect relative) -> froxel grid UV.
 	const FVector2f GridFullResSize(GridSizeXY.X * Resources.PixelSize, GridSizeXY.Y * Resources.PixelSize);
@@ -823,14 +901,29 @@ void RenderExtinctionPrepass(
 	TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> ExtinctionPassUniformBuffer =
 		CreateAVBOITExtinctionPassUniformBuffer(GraphBuilder, SceneRenderer.Scene, View, ViewIndex, NaniteRasterResults);
 
-	// Non-Nanite translucent draws (EMeshPass::AVBOITExtinction).
-	RenderAVBOITExtinctionMeshPass(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer);
-
-	// Nanite translucent raster bins, replayed at the froxel grid resolution.
-	const Nanite::FRasterResults* NaniteRaster = NaniteRasterResults.IsValidIndex(ViewIndex) ? &NaniteRasterResults[ViewIndex] : nullptr;
-	if (NaniteRaster)
+	// Non-Nanite splat (EMeshPass::AVBOITExtinction); only when non-Nanite OIT is on, else it stays out of the shared volume.
+	if (IsNonNaniteTranslucencyEnabled())
 	{
-		Nanite::RenderTranslucencyExtinction(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer, *NaniteRaster);
+		RenderAVBOITExtinctionMeshPass(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer);
+	}
+
+	// Nanite translucent extinction splat. Two paths, selected by r.AVBOIT.NaniteSWExtinction:
+	//  - SW (compute) rasterizer: a dedicated grid-resolution cull that routes translucent clusters through the
+	//    EXTINCTION_SPLAT permutation. Independent of the main cull's raster results, so it runs even without them.
+	//  - HW replay (default): replays the main cull's translucent raster bins at grid resolution.
+	if (IsNaniteTranslucencyEnabled())
+	{
+		if (Nanite::UseNaniteSWExtinction())
+		{
+			Nanite::RenderTranslucencyExtinctionSW(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer);
+		}
+		else if (NaniteRasterResults.IsValidIndex(ViewIndex))
+		{
+			Nanite::RenderTranslucencyExtinction(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer, NaniteRasterResults[ViewIndex]);
+
+			// HW-only extinction has no dedicated cull, so its stats come from the main cull's translucent bins.
+			Nanite::AddNaniteExtinctionStats(GraphBuilder, View, NaniteRasterResults[ViewIndex]);
+		}
 	}
 
 	AddIntegrationPass(GraphBuilder, View);
@@ -884,12 +977,16 @@ class FAVBOITResolvePS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FAVBOITResolvePS, FGlobalShader);
 
 	class FSeparateTargetDim : SHADER_PERMUTATION_BOOL("PERMUTATION_SEPARATE_TARGET");
-	using FPermutationDomain = TShaderPermutationDomain<FSeparateTargetDim>;
+	class FMonoAlphaDim : SHADER_PERMUTATION_BOOL("PERMUTATION_MONO_ALPHA");
+	class FChromaSkewDim : SHADER_PERMUTATION_BOOL("PERMUTATION_CHROMA_SKEW");
+	class FHasBackgroundDim : SHADER_PERMUTATION_BOOL("PERMUTATION_HAS_BACKGROUND");
+	using FPermutationDomain = TShaderPermutationDomain<FSeparateTargetDim, FMonoAlphaDim, FChromaSkewDim, FHasBackgroundDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AccumColor)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AccumNorm)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AccumExtinction)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BackgroundColor)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -908,7 +1005,9 @@ static void AddResolvePassInternal(
 	FRDGTextureRef ModulateTexture,
 	ERenderTargetLoadAction ModulateLoadAction,
 	FIntRect ViewRect,
-	bool bSeparateTarget
+	bool bSeparateTarget,
+	bool bMonoAlpha,
+	FRDGTextureRef BackgroundTexture
 )
 {
 	FAVBOITViewResources& Resources = View.AVBOIT;
@@ -918,27 +1017,38 @@ static void AddResolvePassInternal(
 	PassParameters->AccumColor = Resources.AccumColor;
 	PassParameters->AccumNorm = Resources.AccumNorm;
 	PassParameters->AccumExtinction = Resources.AccumExtinction;
+	// With no background the shader uses a constant (0,0,0,1) via FHasBackgroundDim; the dummy is bound only to
+	// satisfy RDG (a full-res Load of it reads back 0 and would wipe the opaque background).
+	const bool bHasBackground = BackgroundTexture != nullptr;
+	PassParameters->BackgroundColor = bHasBackground ? BackgroundTexture : GSystemTextures.GetBlackAlphaOneDummy(GraphBuilder);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(TargetTexture, ERenderTargetLoadAction::ELoad);
-	if (bSeparateTarget)
+	// Mono mode folds per-channel T into RT0.a and binds a single target (no modulate).
+	if (bSeparateTarget && !bMonoAlpha)
 	{
 		check(ModulateTexture);
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(ModulateTexture, ModulateLoadAction);
 	}
 
+	const bool bChromaSkew = IsChromaSkewEnabled();
+
 	FAVBOITResolvePS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FAVBOITResolvePS::FSeparateTargetDim>(bSeparateTarget);
+	PermutationVector.Set<FAVBOITResolvePS::FMonoAlphaDim>(bMonoAlpha);
+	PermutationVector.Set<FAVBOITResolvePS::FChromaSkewDim>(bChromaSkew);
+	PermutationVector.Set<FAVBOITResolvePS::FHasBackgroundDim>(bHasBackground);
 	TShaderMapRef<FAVBOITResolvePS> PixelShader(View.ShaderMap, PermutationVector);
 
-	// Scene color mode: Target = Add + Target * Src1Color (per-channel RGB transmittance via dual source blending).
-	// Separate target mode: replace (rgb = premultiplied color, a = monochrome transmittance).
-	FRHIBlendState* BlendState = bSeparateTarget
+	// Scene color: Target = Add + Target * Src1Color (per-channel T via dual-source blend). Separate/mono: replace
+	// (conventional content is composited from the BackgroundColor snapshot in-shader, so the opaque write is safe).
+	FRHIBlendState* BlendState = (bSeparateTarget || bMonoAlpha)
 		? TStaticBlendState<>::GetRHI()
 		: TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_Source1Color, BO_Add, BF_Zero, BF_One>::GetRHI();
 
+	const TCHAR* ModeName = bMonoAlpha ? TEXT("(SeparateMono)") : (bSeparateTarget ? TEXT("(Separate)") : TEXT("(SceneColor)"));
 	FPixelShaderUtils::AddFullscreenPass<FAVBOITResolvePS>(
 		GraphBuilder,
 		View.ShaderMap,
-		RDG_EVENT_NAME("AVBOIT::Resolve%s %dx%d", bSeparateTarget ? TEXT("(Separate)") : TEXT("(SceneColor)"), ViewRect.Width(), ViewRect.Height()),
+		RDG_EVENT_NAME("AVBOIT::Resolve%s %dx%d", ModeName, ViewRect.Width(), ViewRect.Height()),
 		PixelShader,
 		PassParameters,
 		ViewRect,
@@ -952,7 +1062,8 @@ static void AddResolvePassInternal(
 
 void AddResolveToSceneColorPass(FRDGBuilder& GraphBuilder, FViewInfo& View, FRDGTextureRef SceneColorTexture)
 {
-	AddResolvePassInternal(GraphBuilder, View, SceneColorTexture, nullptr, ERenderTargetLoadAction::ENoAction, View.ViewRect, false);
+	// Scene-color path composites over the target via the dual-source blend, so no separate background snapshot.
+	AddResolvePassInternal(GraphBuilder, View, SceneColorTexture, nullptr, ERenderTargetLoadAction::ENoAction, View.ViewRect, false, false, nullptr);
 }
 
 void AddResolveToSeparateTargetPass(
@@ -961,9 +1072,21 @@ void AddResolveToSeparateTargetPass(
 	FRDGTextureRef TargetTexture,
 	FRDGTextureRef ModulateTexture,
 	ERenderTargetLoadAction ModulateLoadAction,
-	FIntRect ScaledViewRect)
+	FIntRect ScaledViewRect,
+	FRDGTextureRef BackgroundTexture)
 {
-	AddResolvePassInternal(GraphBuilder, View, TargetTexture, ModulateTexture, ModulateLoadAction, ScaledViewRect, true);
+	AddResolvePassInternal(GraphBuilder, View, TargetTexture, ModulateTexture, ModulateLoadAction, ScaledViewRect, true, false, BackgroundTexture);
+}
+
+void AddResolveToSeparateTargetMonochromePass(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
+	FRDGTextureRef TargetTexture,
+	FIntRect ScaledViewRect,
+	FRDGTextureRef BackgroundTexture)
+{
+	// Single-target: RT0 = (premult color, a = average T). No modulate texture, so the composite stays in-place.
+	AddResolvePassInternal(GraphBuilder, View, TargetTexture, nullptr, ERenderTargetLoadAction::ENoAction, ScaledViewRect, true, true, BackgroundTexture);
 }
 
 } // namespace AVBOIT

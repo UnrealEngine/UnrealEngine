@@ -38,6 +38,8 @@
 #include "MaterialCache/MaterialCache.h"
 #include "SceneViewState.h"
 #include "Nanite/NaniteFeedback.h"
+#include "OIT/AVBOIT.h"
+#include "OIT/AVBOITExtinctionPass.h"
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("CullingContexts"), STAT_NaniteCullingContexts, STATGROUP_Nanite);
 
@@ -1435,6 +1437,7 @@ BEGIN_SHADER_PARAMETER_STRUCT( FRasterizePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE( FRasterParameters, RasterParameters )
 
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRasterUniformParameters, NaniteRaster)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAVBOITExtinctionPassUniformParameters, AVBOITExtinctionPass)
 
 	SHADER_PARAMETER(FUintVector4, PassData)
 
@@ -1537,7 +1540,8 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 	class FSplineDeformDim : SHADER_PERMUTATION_BOOL("USE_SPLINEDEFORM");
 	class FSkinningDim : SHADER_PERMUTATION_BOOL("USE_SKINNING");
 	class FFixedDisplacementFallbackDim : SHADER_PERMUTATION_BOOL("FIXED_DISPLACEMENT_FALLBACK");
-	
+	class FExtinctionSplatDim : SHADER_PERMUTATION_BOOL("EXTINCTION_SPLAT");
+
 	using FPermutationDomain = TShaderPermutationDomain<
 		FDepthOnlyDim,
 		FTwoSidedDim,
@@ -1552,7 +1556,8 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		FCurvesDim,
 		FSplineDeformDim,
 		FSkinningDim,
-		FFixedDisplacementFallbackDim
+		FFixedDisplacementFallbackDim,
+		FExtinctionSplatDim
 	>;
 
 	using FParameters = FRasterizePassParameters;
@@ -1589,7 +1594,8 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			return false;
 		}
 
-		if (!ShouldCompileProgrammablePermutation(
+		if (!PermutationVector.Get<FExtinctionSplatDim>() &&
+			!ShouldCompileProgrammablePermutation(
 				Parameters.MaterialParameters,
 				PermutationVector.Get<FVertexProgrammableDim>(),
 				PermutationVector.Get<FPixelProgrammableDim>(),
@@ -1678,6 +1684,46 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			}
 		}
 
+		if (PermutationVector.Get<FExtinctionSplatDim>())
+		{
+			// Extinction splat only applies to pixel-programmable translucent surfaces (non-additive). It has no
+			// depth-only / visualize / VSM / material-cache / voxel / curve variants, and never runs the fixed
+			// displacement fallback. Mirror the mesh extinction pass compile predicate (ShouldCompileAVBOITExtinctionShaders).
+			if (!AVBOIT::IsSupportedForProject(Parameters.Platform) ||
+				!PermutationVector.Get<FPixelProgrammableDim>() ||
+				PermutationVector.Get<FDepthOnlyDim>() ||
+				PermutationVector.Get<FVisualizeDim>() ||
+				PermutationVector.Get<FVirtualTextureTargetDim>() ||
+				PermutationVector.Get<FMaterialCacheDim>() ||
+				PermutationVector.Get<FVoxelsDim>() ||
+				PermutationVector.Get<FCurvesDim>() ||
+				PermutationVector.Get<FFixedDisplacementFallbackDim>())
+			{
+				return false;
+			}
+
+			// Only real (non-default) translucent, non-additive surface materials splat extinction. The default/fixed
+			// material never requests this permutation (the fixed path is narrowly gated on bPixelProgrammable), so
+			// don't compile it there - otherwise relaxing the programmable gate above would add a useless permutation.
+			if (Parameters.MaterialParameters.bIsDefaultMaterial ||
+				!IsTranslucentBlendMode(Parameters.MaterialParameters) ||
+				Parameters.MaterialParameters.BlendMode == BLEND_Additive ||
+				Parameters.MaterialParameters.MaterialDomain != MD_Surface)
+			{
+				return false;
+			}
+
+			// The extinction splat forces the pixel-programmable SW path on translucent materials regardless of the
+			// narrow IsPixelProgrammable() (which, for translucent, is driven only by pixel depth offset - they are
+			// never masked). ShouldCompileComputePermutation would reject such a material (its bValidMaterial
+			// requires default or narrow-programmable), so validate the remaining platform / quality requirements
+			// here and return instead of deferring to it.
+			return
+				DoesPlatformSupportNanite(Parameters.Platform) &&
+				DoesMaterialQualitySupportNanite(Parameters.Platform, Parameters.MaterialParameters.QualityLevel) &&
+				Parameters.MaterialParameters.bIsUsedWithNanite;
+		}
+
 		return FNaniteMaterialShader::ShouldCompileComputePermutation(Parameters);
 	}
 
@@ -1710,6 +1756,12 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		{
 			// Using *AndCompileArgument because there's some validation happening in the shader compiler to make sure we're using the expected uniform buffer
 			OutEnvironment.SetDefineAndCompileArgument(TEXT("SHADER_USES_ONLY_VERTEX_DATA"), true);
+		}
+
+		if (PermutationVector.Get<FExtinctionSplatDim>())
+		{
+			const bool bWaveMergeSupported = FDataDrivenShaderPlatformInfo::GetSupportsWaveOperations(Parameters.Platform) != ERHIFeatureSupport::Unsupported;
+			OutEnvironment.SetDefine(TEXT("AVBOIT_WAVE_MERGE_SUPPORTED"), bWaveMergeSupported ? 1 : 0);
 		}
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_CheckForDerivativeOps);
@@ -2272,6 +2324,11 @@ struct FRasterizerPass
 	bool bUseWorkGraphSW = false;
 	bool bUseWorkGraphHW = false;
 
+	// AVBOIT: set only when ClusterComputeShader was successfully fetched as the EXTINCTION_SPLAT permutation from
+	// the real translucent material. The default/fixed material never compiles that permutation, so this must never
+	// be inferred from the render mode alone (see FMicropolyRasterizeCS::ShouldCompilePermutation).
+	bool bExtinctionSplatShader = false;
+
 	uint32 RasterBin = ~uint32(0u);
 	uint32 RasterGroup = ~uint32(0u);
 
@@ -2615,6 +2672,7 @@ void SetupPermutationVectors(
 	bool bVisualizeActive,
 	bool bHasVirtualShadowMapArray,
 	bool bIsMaterialCache,
+	bool bExtinctionSplat,
 	FHWRasterizeVS::FPermutationDomain& PermutationVectorVS,
 	FHWRasterizeMS::FPermutationDomain& PermutationVectorMS,
 	FHWRasterizePS::FPermutationDomain& PermutationVectorPS,
@@ -2646,6 +2704,7 @@ void SetupPermutationVectors(
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVisualizeDim>(bEnableVisualize);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVirtualTextureTargetDim>(bHasVirtualShadowMapArray);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
+	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FExtinctionSplatDim>(bExtinctionSplat);
 
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FTessellationDim>(true);
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FPatchesDim>(true); // Patches
@@ -2653,6 +2712,7 @@ void SetupPermutationVectors(
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FVisualizeDim>(bEnableVisualize);
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FVirtualTextureTargetDim>(bHasVirtualShadowMapArray);
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
+	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FExtinctionSplatDim>(false);
 }
 
 static void GetMaterialShaderTypes(
@@ -2670,6 +2730,7 @@ static void GetMaterialShaderTypes(
 	bool bUseWorkGraphSW,
 	bool bUseWorkGraphHW,
 	bool bIsMaterialCache,
+	bool bExtinctionSplat,
 	FHWRasterizeVS::FPermutationDomain& PermutationVectorVS,
 	FHWRasterizeMS::FPermutationDomain& PermutationVectorMS,
 	FHWRasterizePS::FPermutationDomain& PermutationVectorPS,
@@ -2758,6 +2819,10 @@ static void GetMaterialShaderTypes(
 	}
 
 	// Programmable micropoly features
+	// AVBOIT: the extinction splat evaluates the real material's opacity in the SW cluster shader, so that shader
+	// needs the pixel-programmable SW path (customized UVs / interpolants) even for translucent materials that are
+	// not otherwise pixel-programmable.
+	const bool bClusterPixelProgrammable = bPixelProgrammable || bExtinctionSplat;
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTessellationDim>(bDisplacement);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPatchesDim>(false);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
@@ -2766,11 +2831,12 @@ static void GetMaterialShaderTypes(
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(bSplineMesh);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(bSkinnedMesh);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(bVertexProgrammable);
-	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(bPixelProgrammable);
+	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(bClusterPixelProgrammable);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
+	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FExtinctionSplatDim>(bExtinctionSplat);
 
-	if (bVertexProgrammable || bPixelProgrammable)
+	if (bVertexProgrammable || bClusterPixelProgrammable)
 	{
 		if (bUseWorkGraphSW)
 		{
@@ -2848,6 +2914,7 @@ void CollectRasterPSOInitializersForPermutation(
 		false, /* bUseWorkGraphSW */
 		false, /* bUseWorkGraphHW */
 		false, /* bMaterialCache, TODO[MP]: Material cache PSO collection */
+		false, /* bExtinctionSplat: compute-only, not part of PSO collection */
 		PermutationVectorVS,
 		PermutationVectorMS,
 		PermutationVectorPS,
@@ -2857,7 +2924,7 @@ void CollectRasterPSOInitializersForPermutation(
 		NonProgrammableShaderTypes,
 		PatchShaderTypes
 	);
-	
+
 	// Retrieve shaders from default material for fixed function vertex or pixel shaders
 	const FMaterialResource* FixedMaterialResource = UMaterial::GetDefaultMaterial(MD_Surface)->GetMaterialResource(Material.GetShaderPlatform(), Material.GetQualityLevel());
 	check(FixedMaterialResource);
@@ -3123,6 +3190,7 @@ void CollectRasterPSOInitializersForPipeline(
 		bVisualizeActive,
 		Variant.bHasVirtualShadowMapArray,
 		Variant.bIsMaterialCache,
+		/* bExtinctionSplat */ false,	// PSO precache is HW-pipeline only; the extinction splat is a compute (SW raster) permutation.
 		PermutationVectorVS,
 		PermutationVectorMS,
 		PermutationVectorPS,
@@ -4075,6 +4143,8 @@ private:
 
 	inline bool IsMaterialCache() const { return RenderFlags & NANITE_RENDER_FLAG_IS_MATERIAL_CACHE; }
 
+	inline bool IsExtinctionSplat() const { return RenderFlags & NANITE_RENDER_FLAG_EXTINCTION_SPLAT; }
+
 	inline bool IsDebuggingEnabled() const
 	{
 		return DebugFlags != 0 || (RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u;
@@ -4164,6 +4234,8 @@ FRenderer::FRenderer(
 	RenderFlags |= Configuration.bIsReflectionCapture			? NANITE_RENDER_FLAG_IS_REFLECTION_CAPTURE : 0u;
 	RenderFlags |= Configuration.bIsLumenCapture				? NANITE_RENDER_FLAG_IS_LUMEN_CAPTURE : 0u;
 	RenderFlags |= Configuration.bIsMaterialCache				? NANITE_RENDER_FLAG_IS_MATERIAL_CACHE : 0u;
+	RenderFlags |= Configuration.bExtinctionSplat				? NANITE_RENDER_FLAG_EXTINCTION_SPLAT : 0u;
+	RenderFlags |= Configuration.bExtinctionForceSoftware		? NANITE_RENDER_FLAG_EXTINCTION_FORCE_SW : 0u;
 	RenderFlags |= Configuration.bIsGameView					? NANITE_RENDER_FLAG_IS_GAME_VIEW : 0u;
 	RenderFlags |= Configuration.bGameShowFlag					? NANITE_RENDER_FLAG_GAME_SHOW_FLAG_ENABLED : 0u;
 #if WITH_EDITOR
@@ -5239,6 +5311,7 @@ void FRenderer::PrepareRasterizerPasses(
 
 	const bool bHasVirtualShadowMap	= IsUsingVirtualShadowMap();
 	const bool bIsMaterialCache		= IsMaterialCache();
+	const bool bExtinctionSplat		= IsExtinctionSplat();
 	const bool bBundleEmulation		= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 
 	Context.FixedMaterialProxy	= UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
@@ -5262,6 +5335,7 @@ void FRenderer::PrepareRasterizerPasses(
 	}
 
 	Context.SWShaderBundle = nullptr;
+	Context.SWShaderBundleAsync = nullptr;
 	Context.SWShaderBundleAsync = nullptr;
 	Context.HWShaderBundle = nullptr;
 
@@ -5346,6 +5420,7 @@ void FRenderer::PrepareRasterizerPasses(
 		HardwarePath,
 		bHasVirtualShadowMap,
 		bIsMaterialCache,
+		bExtinctionSplat,
 		bBindless,
 		Scene = &Scene
 	]
@@ -5370,6 +5445,7 @@ void FRenderer::PrepareRasterizerPasses(
 			VisualizeActive,
 			bHasVirtualShadowMap,
 			bIsMaterialCache,
+			bExtinctionSplat,
 			PermutationVectorVS,
 			PermutationVectorMS,
 			PermutationVectorPS,
@@ -5428,7 +5504,12 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
-			
+
+			// AVBOIT: the fixed (default) material never compiles the extinction splat permutation - only real
+			// translucent surface materials do - so this path always requests the regular SW raster shader.
+			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FExtinctionSplatDim>(false);
+			RasterizerPass.bExtinctionSplatShader = false;
+
 			const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
 			RasterizerPass.ClusterComputeShader = GetMicropolyRasterizeShader(FixedMaterialShaderMap, PermutationVectorCS_Cluster, ShaderFrequencyCS);
 			check(!RasterizerPass.ClusterComputeShader.IsNull());
@@ -5484,6 +5565,8 @@ void FRenderer::PrepareRasterizerPasses(
 			RasterizerPass.bCastShadow = MaterialBitFlags & NANITE_MATERIAL_FLAG_CAST_SHADOW;
 			RasterizerPass.bVertexUVs = MaterialBitFlags & NANITE_MATERIAL_FLAG_VERTEX_UVS;
 
+			const bool bExtinctionSplatPass = bExtinctionSplat && RasterizerPass.bTranslucent;
+
 			if (RasterMaterialCache.bFinalized)
 			{
 				RasterizerPass.VertexMaterialProxy = RasterMaterialCache.VertexMaterialProxy;
@@ -5494,11 +5577,12 @@ void FRenderer::PrepareRasterizerPasses(
 				RasterizerPass.RasterMeshShader = RasterMaterialCache.RasterMeshShader;
 				RasterizerPass.ClusterComputeShader = RasterMaterialCache.ClusterComputeShader;
 				RasterizerPass.PatchComputeShader = RasterMaterialCache.PatchComputeShader;
+				RasterizerPass.bExtinctionSplatShader = RasterMaterialCache.bExtinctionSplatShader;
 				RasterizerPass.VertexMaterial = RasterMaterialCache.VertexMaterial;
 				RasterizerPass.PixelMaterial = RasterMaterialCache.PixelMaterial;
 				RasterizerPass.ComputeMaterial = RasterMaterialCache.ComputeMaterial;
 			}
-			else if (RasterizerPass.bVertexProgrammable || RasterizerPass.bPixelProgrammable)
+			else if (RasterizerPass.bVertexProgrammable || RasterizerPass.bPixelProgrammable || bExtinctionSplatPass)
 			{
 				FMaterialShaderTypes ProgrammableShaderTypes;
 				FMaterialShaderTypes NonProgrammableShaderTypes;
@@ -5518,6 +5602,7 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.bUseWorkGraphSW,
 					RasterizerPass.bUseWorkGraphHW,
 					bIsMaterialCache,
+					bExtinctionSplatPass,
 					PermutationVectorVS,
 					PermutationVectorMS,
 					PermutationVectorPS,
@@ -5573,6 +5658,10 @@ void FRenderer::PrepareRasterizerPasses(
 							{
 								RasterizerPass.ComputeMaterialProxy = ProgrammableRasterProxy;
 								RasterizerPass.ComputeMaterial = Material;
+
+								// AVBOIT: the shader types were requested with the extinction splat permutation, and this
+								// material provided them, so this pass can splat into the froxel volume.
+								RasterizerPass.bExtinctionSplatShader = bExtinctionSplatPass;
 							}
 
 							break;
@@ -5777,7 +5866,10 @@ void FRenderer::PrepareRasterizerPasses(
 				RasterMaterialCacheKey.bSkinnedMesh = RasterEntry.RasterPipeline.bSkinnedMesh;
 				RasterMaterialCacheKey.bIsDisplacementFallback = RasterEntry.RasterPipeline.bIsDisplacementFallback;
 				RasterMaterialCacheKey.bUseWorkGraphSW = RasterizerPass.bUseWorkGraphSW;
-				RasterMaterialCacheKey.bUseWorkGraphHW = RasterizerPass.bUseWorkGraphHW;;
+				RasterMaterialCacheKey.bUseWorkGraphHW = RasterizerPass.bUseWorkGraphHW;
+				// AVBOIT: the extinction cull resolves different shaders (EXTINCTION_SPLAT) for the same raster
+				// pipeline as the main visbuffer cull, and otherwise produces an identical key - keep them apart.
+				RasterMaterialCacheKey.bExtinctionSplat = bExtinctionSplat;
 			}
 
 			FNaniteRasterMaterialCache  EmptyCache;
@@ -5800,11 +5892,13 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.bHidden = true;
 				}
 			}
-			else if (bDisableProgrammable || RasterizerPass.bTranslucent)
+			else if (bDisableProgrammable || (RasterizerPass.bTranslucent && !bExtinctionSplat))
 			{
 				// If programmable is disabled, hide all programmable bins
 				// Raster binning will remap from these bins to appropriate fixed function bins.
 				// Translucency will also just be skipped using the same mechanism.
+				// AVBOIT: the dedicated extinction cull keeps translucent bins active so their SW compute
+				// shaders (EXTINCTION_SPLAT permutation) build and dispatch instead of being deferred.
 				RasterizerPass.bHidden = true;
 			}
 
@@ -5870,6 +5964,8 @@ void FRenderer::PrepareRasterizerPasses(
 					check(ComputeShaderMap);
 
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPatchesDim>(false);
+					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTessellationDim>(false);
+					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(false);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
@@ -5877,6 +5973,14 @@ void FRenderer::PrepareRasterizerPasses(
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVoxelsDim>(RasterizerPass.RasterPipeline.bVoxel);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FCurvesDim>(RasterizerPass.RasterPipeline.bCurve);
+
+					// AVBOIT: this is the fallback fill - the real material's shaders could not be fetched, so the shader
+					// map below is the fixed (default) material's, which never compiles the extinction splat permutation
+					// (FMicropolyRasterizeCS::ShouldCompilePermutation rejects the default material, and anything that is
+					// not a non-additive translucent surface). Request the regular SW raster shader instead; the pass is
+					// excluded from the extinction splat dispatch below, so it contributes nothing this frame.
+					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FExtinctionSplatDim>(false);
+					RasterizerPass.bExtinctionSplatShader = false;
 
 					const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
 					RasterizerPass.ClusterComputeShader = GetMicropolyRasterizeShader(ComputeShaderMap, PermutationVectorCS_Cluster, ShaderFrequencyCS);
@@ -5928,6 +6032,7 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.RasterMaterialCache->RasterMeshShader = RasterizerPass.RasterMeshShader;
 					RasterizerPass.RasterMaterialCache->ClusterComputeShader = RasterizerPass.ClusterComputeShader;
 					RasterizerPass.RasterMaterialCache->PatchComputeShader = RasterizerPass.PatchComputeShader;
+					RasterizerPass.RasterMaterialCache->bExtinctionSplatShader = RasterizerPass.bExtinctionSplatShader;
 					RasterizerPass.RasterMaterialCache->VertexMaterial = RasterizerPass.VertexMaterial;
 					RasterizerPass.RasterMaterialCache->PixelMaterial = RasterizerPass.PixelMaterial;
 					RasterizerPass.RasterMaterialCache->ComputeMaterial = RasterizerPass.ComputeMaterial;
@@ -5984,7 +6089,18 @@ void FRenderer::PrepareRasterizerPasses(
 						// Build dispatch list indirections
 						if (RasterizerPass.bTranslucent)
 						{
-							// Intentionally skip indirections if translucent
+							if (bExtinctionSplat && RasterizerPass.bExtinctionSplatShader)
+							{
+								// AVBOIT: SW-classified translucent clusters splat via the EXTINCTION_SPLAT compute
+								// permutation here. HW-classified (large) clusters get no dispatch - they carry no
+								// visbuffer output and are instead replayed from the translucency bins below by
+								// RenderTranslucencyExtinction, using this cull's grid-resolution indirect args.
+								// Without the splat permutation (material shaders still compiling, or the material
+								// never compiles it) the pass holds a visbuffer-writing raster shader instead, so it
+								// must not be dispatched here - this bin simply does not accumulate this frame.
+								Context.Dispatches_SW_Triangles.Indirections.Emplace(GroupIndex);
+							}
+							// else: Intentionally skip indirections if translucent (deferred to the mesh translucency pass)
 						}
 						else if (RasterizerPass.bDisplacement)
 						{
@@ -6013,6 +6129,9 @@ void FRenderer::PrepareRasterizerPasses(
 				}
 			}
 
+			// Populate the translucency bins. The normal path feeds the deferred mesh-based translucency pass; the
+			// extinction cull instead uses these bins to HW-replay its large (HW-classified) translucent clusters
+			// into the froxel volume (RenderTranslucencyExtinction), while small clusters already splat via SW above.
 			if (RasterizerPass.bTranslucent && RasterizerPass.RasterPipeline.TranslucencyPassData.IsValid())
 			{
 				FNaniteTranslucencyBin& TranslucencyBin = Context.TranslucencyContext.TranslucencyBins.Emplace_GetRef();
@@ -6186,6 +6305,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 		auto* RasterPassParameters = GraphBuilder.AllocParameters<FRasterizePassParameters>();
 
 		RasterPassParameters->NaniteRaster				= DispatchContext.RasterUniformBuffer;
+		RasterPassParameters->AVBOITExtinctionPass		= RasterContext.ExtinctionPassUniformBuffer;
 		RasterPassParameters->ClusterPageData			= GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 		RasterPassParameters->HierarchyBuffer			= GStreamingManager.GetHierarchySRV(GraphBuilder);
 		RasterPassParameters->Scene						= SceneUniformBuffer;

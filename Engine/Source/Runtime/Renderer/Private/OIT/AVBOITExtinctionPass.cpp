@@ -244,6 +244,18 @@ TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> CreateAVBOITExtinct
 	PassParameters.RWRGBExtinction = GraphBuilder.CreateUAV(RGBExtinction);
 	PassParameters.RWOverflowSlice = GraphBuilder.CreateUAV(Resources.OverflowSlice);
 
+	// Debug SW/HW splat marker. Present only when the raster-mode overlay is active; otherwise bind a
+	// throwaway 1x1 UAV and disable the write so the splat path is unaffected.
+	FRDGTextureRef RasterModeMarker = Resources.RasterModeMarker;
+	PassParameters.RWRasterModeMarkerEnabled = RasterModeMarker != nullptr ? 1u : 0u;
+	if (!RasterModeMarker)
+	{
+		RasterModeMarker = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("AVBOIT.RasterModeMarker.Placeholder"));
+	}
+	PassParameters.RWRasterModeMarker = GraphBuilder.CreateUAV(RasterModeMarker);
+
 	return GraphBuilder.CreateUniformBuffer(&PassParameters);
 }
 

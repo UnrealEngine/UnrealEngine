@@ -1601,7 +1601,10 @@ static void RenderTranslucencyViewInner(
 	// When true, the caller draws the view/editor elements itself after its resolve (AVBOIT separate path) and receives the
 	// pass-parameters template via OutDeferredElementsTemplate; the in-place element pass is skipped.
 	bool bDeferMeshElements = false,
-	FTranslucentBasePassParameters** OutDeferredElementsTemplate = nullptr)
+	FTranslucentBasePassParameters** OutDeferredElementsTemplate = nullptr,
+	// Set true when a disabled AVBOIT path rendered conventionally while the enabled path accumulated, so the
+	// caller snapshots the color target and the resolve composites over it.
+	bool* OutHasConventionalBackground = nullptr)
 {
 	if (!View.ShouldRenderView())
 	{
@@ -1670,24 +1673,51 @@ static void RenderTranslucencyViewInner(
 	// zero, so it arbitrarily uses the first element.
 	PassParameters->VirtualShadowMapSamplingParameters = SceneRenderer.VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, View.CustomRenderPass == nullptr ? ViewIndex : 0);
 
-	// AVBOIT buckets render into the weighted accumulation MRTs. Scene color is only touched by the resolve pass afterwards.
-	// Buckets with no mesh draws skip the accumulation targets, their clears and the resolve entirely. Simple/view elements 
-	// use conventional blending on the color target and need none of it.
-	const bool bBucketHasMeshDraws =
-		View.ParallelMeshDrawCommandPasses[TranslucencyPassToMeshPass(TranslucencyPass)] != nullptr
-		|| (NaniteRasterResults.IsValidIndex(ViewIndex) && NaniteRasterResults[ViewIndex].TranslucencyContext.TranslucencyBins.Num() > 0);
-	const bool bAVBOIT = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid() && bBucketHasMeshDraws;
-	if (bAVBOIT)
+	// Per-path AVBOIT: enabled path accumulates into the MRTs, disabled path blends into scene color as the background.
+	const bool bAVBOITActive = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid();
+	const bool bHasNonNaniteDraws = View.ParallelMeshDrawCommandPasses[TranslucencyPassToMeshPass(TranslucencyPass)] != nullptr;
+	const bool bHasNaniteDraws = NaniteRasterResults.IsValidIndex(ViewIndex) && NaniteRasterResults[ViewIndex].TranslucencyContext.TranslucencyBins.Num() > 0;
+	const bool bAVBOITNonNanite = bAVBOITActive && bHasNonNaniteDraws && AVBOIT::IsNonNaniteTranslucencyEnabled();
+	const bool bAVBOITNanite = bAVBOITActive && bHasNaniteDraws && AVBOIT::IsNaniteTranslucencyEnabled();
+
+	// AVBOIT modulate bucket: only the conventional path draws here; skip the accumulating path (its transmittance is
+	// already in the modulate texture) to avoid double attenuation.
+	const bool bIsModulatePass = TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandardModulate || TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterDOFModulate;
+	const bool bAVBOITModulateBucket = bIsModulatePass && View.AVBOIT.IsValid();
+	const bool bSkipNonNaniteDraws = bAVBOITModulateBucket && AVBOIT::IsNonNaniteTranslucencyEnabled();
+	const bool bSkipNaniteDraws = bAVBOITModulateBucket && AVBOIT::IsNaniteTranslucencyEnabled();
+
+	// True when one path accumulates and the other blends conventionally, so the resolve must composite over it.
+	if (OutHasConventionalBackground)
+	{
+		const bool bConventionalNonNanite = bHasNonNaniteDraws && !bAVBOITNonNanite;
+		const bool bConventionalNanite = bHasNaniteDraws && !bAVBOITNanite;
+		*OutHasConventionalBackground = (bAVBOITNonNanite || bAVBOITNanite) && (bConventionalNonNanite || bConventionalNanite);
+	}
+
+	// Bind color targets: accumulation MRTs (AVBOIT) or scene color.
+	auto BindColorTargets = [&View, &SceneColorTexture](FTranslucentBasePassParameters* Params, bool bAccumulate)
+	{
+		if (bAccumulate)
+		{
+			Params->RenderTargets[0] = FRenderTargetBinding(View.AVBOIT.AccumColor, ERenderTargetLoadAction::ELoad);
+			Params->RenderTargets[1] = FRenderTargetBinding(View.AVBOIT.AccumNorm, ERenderTargetLoadAction::ELoad);
+			Params->RenderTargets[2] = FRenderTargetBinding(View.AVBOIT.AccumExtinction, ERenderTargetLoadAction::ELoad);
+		}
+		else
+		{
+			Params->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture.Target, ERenderTargetLoadAction::ELoad);
+			Params->RenderTargets[1] = FRenderTargetBinding();	// Unbind extra MRTs (struct may be a copy of an accumulation binding).
+			Params->RenderTargets[2] = FRenderTargetBinding();
+		}
+	};
+
+	// Allocate accumulation targets once if either path participates.
+	if (bAVBOITNonNanite || bAVBOITNanite)
 	{
 		AVBOIT::BeginAccumulation(GraphBuilder, View, SceneColorTexture.Target->Desc.Extent);
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(View.AVBOIT.AccumColor, ERenderTargetLoadAction::ELoad);
-		PassParameters->RenderTargets[1] = FRenderTargetBinding(View.AVBOIT.AccumNorm, ERenderTargetLoadAction::ELoad);
-		PassParameters->RenderTargets[2] = FRenderTargetBinding(View.AVBOIT.AccumExtinction, ERenderTargetLoadAction::ELoad);
 	}
-	else
-	{
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture.Target, ERenderTargetLoadAction::ELoad);
-	}
+	BindColorTargets(PassParameters, bAVBOITNonNanite);
 	if (TranslucencyPass != ETranslucencyPass::TPT_TranslucencyAfterMotionBlur)
 	{
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
@@ -1703,7 +1733,10 @@ static void RenderTranslucencyViewInner(
 
 	const EMeshPass::Type MeshPass = TranslucencyPassToMeshPass(TranslucencyPass);
 
-	if (auto* Pass = View.ParallelMeshDrawCommandPasses[MeshPass])
+	// bSkipNonNaniteDraws: this is the AVBOIT modulate bucket and the non-Nanite path is accumulating, so its colored
+	// transmittance is already in the AVBOIT modulate texture - drop its modulate draws to avoid double attenuation.
+	FParallelMeshDrawCommandPass* Pass = bSkipNonNaniteDraws ? nullptr : View.ParallelMeshDrawCommandPasses[MeshPass];
+	if (Pass)
 	{
 		Pass->BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
@@ -1745,8 +1778,18 @@ static void RenderTranslucencyViewInner(
 		InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 	}
 
-	if (NaniteRaster)
+	// bSkipNaniteDraws: AVBOIT modulate bucket with the Nanite path accumulating - its colored transmittance is already
+	// in the AVBOIT modulate texture, so skip the Nanite modulate draws to avoid double attenuation.
+	if (NaniteRaster && !bSkipNaniteDraws)
 	{
+		// Nanite always gets its own parameter struct: the non-Nanite pass is a parallel dispatch whose deferred draw
+		// reads PassParameters at execute time, and the Nanite manual pass re-applies cached render targets. Sharing one
+		// binding struct (when participation matches) lets RDG merge the two into a single renderpass and corrupts the
+		// accumulation, so copy unconditionally and bind this path's targets.
+		FTranslucentBasePassParameters* NanitePassParameters = GraphBuilder.AllocParameters<FTranslucentBasePassParameters>();
+		*NanitePassParameters = *PassParameters;
+		BindColorTargets(NanitePassParameters, bAVBOITNanite);
+
 		Nanite::RenderTranslucency(
 			GraphBuilder,
 			SceneRenderer,
@@ -1757,7 +1800,7 @@ static void RenderTranslucencyViewInner(
 			SceneColorTexture,
 			SceneColorLoadAction,
 			SceneDepthTexture,
-			PassParameters,
+			NanitePassParameters,
 			BasePassParameters,
 			TranslucencyPass,
 			NaniteRaster->RasterBinArgs,
@@ -1872,13 +1915,46 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 
 			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeparateTranslucency);
 
-			// Both OIT techniques handle colored transmittance themselves, so the dual-blend modulate buckets must not run on top (double attenuation).
-			const bool bRenderTranslucencyViewInner = (OIT::IsSortedPixelsEnabled(View) || View.AVBOIT.IsValid()) ? !bIsModulate : true;
+			// OIT/AVBOIT accumulating objects own their colored transmittance, so skip the modulate bucket for them.
+			// AVBOIT still runs it for a conventionally-rendered path (one cvar off); with both paths accumulating
+			// there is no conventional content, so it is skipped.
+			bool bRenderTranslucencyViewInner;
+			if (View.AVBOIT.IsValid())
+			{
+				const bool bBothPathsAccumulate = AVBOIT::IsNaniteTranslucencyEnabled() && AVBOIT::IsNonNaniteTranslucencyEnabled();
+				bRenderTranslucencyViewInner = bIsModulate ? !bBothPathsAccumulate : true;
+			}
+			else if (OIT::IsSortedPixelsEnabled(View))
+			{
+				bRenderTranslucencyViewInner = !bIsModulate;
+			}
+			else
+			{
+				bRenderTranslucencyViewInner = true;
+			}
 			if (bRenderTranslucencyViewInner)
 			{
 				// AVBOIT's separate resolve replaces the color target, so defer the view/editor elements and draw them on top after the resolve.
 				const bool bDeferMeshElements = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid();
 				FTranslucentBasePassParameters* DeferredElementsTemplate = nullptr;
+				bool bHasConventionalBackground = false;
+
+				// AVBOIT: load the parent pass's modulate texture so the conventional path multiplies into it
+				// (final modulate = T_conventional * T_AVBOIT).
+				FRDGTextureMSAA ViewInnerColorTexture = SeparateTranslucencyColorTexture;
+				ERenderTargetLoadAction ViewInnerColorLoadAction = SeparateTranslucencyColorLoadAction;
+				if (bIsModulate && View.AVBOIT.IsValid())
+				{
+					const ETranslucencyPass::Type ParentPass = (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandardModulate)
+						? ETranslucencyPass::TPT_TranslucencyStandard
+						: ETranslucencyPass::TPT_TranslucencyAfterDOF;
+					const FRDGTextureMSAA AVBOITModulate = OutTranslucencyResourceMap->Get(ViewIndex, ParentPass).ColorModulateTexture;
+					if (AVBOITModulate.Target)
+					{
+						ViewInnerColorTexture = AVBOITModulate;
+						ViewInnerColorLoadAction = ERenderTargetLoadAction::ELoad;
+					}
+				}
 
 				RenderTranslucencyViewInner(
 					GraphBuilder,
@@ -1886,8 +1962,8 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 					View, ViewIndex,
 					SeparateTranslucencyViewport,
 					SeparateTranslucencyDimensions.Scale,
-					SeparateTranslucencyColorTexture,
-					SeparateTranslucencyColorLoadAction,
+					ViewInnerColorTexture,
+					ViewInnerColorLoadAction,
 					SeparateTranslucencyDepthTexture.Target,
 					CreateTranslucentBasePassUniformBuffer(GraphBuilder, Scene, View, ViewIndex, TranslucentLightingVolumeTextures, SceneColorCopyTexture, SceneTextureSetupMode, bLumenGIEnabled, OITData, NaniteRasterResults, TranslucencyPass),
 					TranslucencyPass,
@@ -1896,7 +1972,8 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 					InstanceCullingManager,
 					NaniteRasterResults,
 					bDeferMeshElements,
-					&DeferredElementsTemplate);
+					&DeferredElementsTemplate,
+					&bHasConventionalBackground);
 
 				{
 					FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
@@ -1905,39 +1982,64 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 					TranslucencyPassResources.DepthTexture = SharedDepthTexture;
 				}
 
-				// The bucket accumulated into the weighted MRTs; write the resolved color into the separate translucency texture and
-				// the per-channel transmittance into a modulate texture so the downstream composition keeps chromatic attenuation.
+				// The bucket accumulated into the weighted MRTs; resolve it into the separate translucency texture.
 				if (AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.HasAccumulationTargets())
 				{
-					const bool bFirstAVBOITView = AVBOITModulateTexture.Target == nullptr;
-					if (bFirstAVBOITView)
+					// Snapshot the disabled path's conventional content before the resolve overwrites the target, so the
+					// resolve composites over it instead of wiping it. Null when both paths accumulated.
+					FRDGTextureRef BackgroundSnapshot = nullptr;
+					if (bHasConventionalBackground)
 					{
-						ETranslucencyPass::Type ModulateNamePass = TranslucencyPass;
-
-						if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterDOF)
-						{
-							ModulateNamePass = ETranslucencyPass::TPT_TranslucencyAfterDOFModulate;
-						}
-						else if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandard)
-						{
-							ModulateNamePass = ETranslucencyPass::TPT_TranslucencyStandardModulate;
-						}
-
-						AVBOITModulateTexture = CreatePostDOFTranslucentTexture(GraphBuilder, ModulateNamePass, SeparateTranslucencyDimensions, true /*bIsModulate*/, Scene->GetShaderPlatform());
+						BackgroundSnapshot = GraphBuilder.CreateTexture(SeparateTranslucencyColorTexture.Target->Desc, TEXT("AVBOIT.ConventionalBackground"));
+						AddCopyTexturePass(GraphBuilder, SeparateTranslucencyColorTexture.Target, BackgroundSnapshot, ScaledViewRect.Min, ScaledViewRect.Min, ScaledViewRect.Size());
 					}
 
-					AVBOIT::AddResolveToSeparateTargetPass(
-						GraphBuilder,
-						View,
-						SeparateTranslucencyColorTexture.Target,
-						AVBOITModulateTexture.Target,
-						// Under fork-and-join multi-GPU each GPU holds its own copy of the forked modulate texture and passes are
-						// GPU-masked per view, so every view must re-clear it - mirror the color-target load action above.
-						(bFirstAVBOITView || View.Family->bMultiGPUForkAndJoin) ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad,
-						ScaledViewRect);
+					// Composite-back with r.AVBOIT.CompositeBackChromatic=0: fold per-channel T into RT0.a and skip the
+					// modulate texture so the in-place single-source composite attenuates monochromatically. Otherwise
+					// (chromatic separate/post-DOF path) keep the per-channel modulate texture.
+					const bool bUseMonochromeCompositeBack = bCompositeBackToSceneColor && !AVBOIT::ShouldCompositeBackChromatic();
+					if (bUseMonochromeCompositeBack)
+					{
+						AVBOIT::AddResolveToSeparateTargetMonochromePass(
+							GraphBuilder,
+							View,
+							SeparateTranslucencyColorTexture.Target,
+							ScaledViewRect,
+							BackgroundSnapshot);
+					}
+					else
+					{
+						const bool bFirstAVBOITView = AVBOITModulateTexture.Target == nullptr;
+						if (bFirstAVBOITView)
+						{
+							ETranslucencyPass::Type ModulateNamePass = TranslucencyPass;
 
-					FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
-					TranslucencyPassResources.ColorModulateTexture = AVBOITModulateTexture;
+							if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterDOF)
+							{
+								ModulateNamePass = ETranslucencyPass::TPT_TranslucencyAfterDOFModulate;
+							}
+							else if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandard)
+							{
+								ModulateNamePass = ETranslucencyPass::TPT_TranslucencyStandardModulate;
+							}
+
+							AVBOITModulateTexture = CreatePostDOFTranslucentTexture(GraphBuilder, ModulateNamePass, SeparateTranslucencyDimensions, true /*bIsModulate*/, Scene->GetShaderPlatform());
+						}
+
+						AVBOIT::AddResolveToSeparateTargetPass(
+							GraphBuilder,
+							View,
+							SeparateTranslucencyColorTexture.Target,
+							AVBOITModulateTexture.Target,
+							// Under fork-and-join multi-GPU each GPU holds its own copy of the forked modulate texture and passes are
+							// GPU-masked per view, so every view must re-clear it - mirror the color-target load action above.
+							(bFirstAVBOITView || View.Family->bMultiGPUForkAndJoin) ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad,
+							ScaledViewRect,
+							BackgroundSnapshot);
+
+						FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
+						TranslucencyPassResources.ColorModulateTexture = AVBOITModulateTexture;
+					}
 				}
 
 				// Composite the deferred view/editor elements on top of the resolved separate-translucency color.
@@ -2013,8 +2115,17 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 
 				FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
 
+				// Chromatic composite-back (r.AVBOIT.CompositeBackChromatic=1): the AVBOIT modulate texture carries
+				// per-channel transmittance, which the hardware single-source dest blend of ComposeToExistingSceneColor
+				// cannot apply. Compose into a fresh scene color instead (reads real scene color, applies
+				// Scene * color.a * modulate.rgb + color.rgb per channel), then copy it back over scene color in place -
+				// composing in place is impossible because the shader samples scene color while writing it.
+				const bool bChromaticAVBOITCompositeBack = View.AVBOIT.IsValid() && AVBOIT::ShouldCompositeBackChromatic();
+
 				FTranslucencyComposition TranslucencyComposition;
-				TranslucencyComposition.Operation = FTranslucencyComposition::EOperation::ComposeToExistingSceneColor;
+				TranslucencyComposition.Operation = bChromaticAVBOITCompositeBack
+					? FTranslucencyComposition::EOperation::ComposeToNewSceneColor
+					: FTranslucencyComposition::EOperation::ComposeToExistingSceneColor;
 				TranslucencyComposition.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, FScreenPassTexture(SceneTextures.Color.Target, View.ViewRect));
 				TranslucencyComposition.SceneDepth = FScreenPassTexture(SceneTextures.Depth.Resolve, View.ViewRect);
 				TranslucencyComposition.OutputViewport = FScreenPassTextureViewport(SceneTextures.Depth.Resolve, View.ViewRect);
@@ -2023,7 +2134,14 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 					GraphBuilder, View, TranslucencyPassResources);
 
 				ensure(View.ViewRect == UpscaledTranslucency.ViewRect);
-				ensure(UpscaledTranslucency.Texture == SceneTextures.Color.Target);
+				if (bChromaticAVBOITCompositeBack)
+				{
+					AddCopyTexturePass(GraphBuilder, UpscaledTranslucency.Texture, SceneTextures.Color.Target, View.ViewRect.Min, View.ViewRect.Min, View.ViewRect.Size());
+				}
+				else
+				{
+					ensure(UpscaledTranslucency.Texture == SceneTextures.Color.Target);
+				}
 
 				//Invalidate.
 				TranslucencyPassResources = FTranslucencyPassResources();
@@ -2138,6 +2256,13 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			if (OITData.PassType & OITPass_SeparateTranslucency)
 			{
 				OIT::AddOITComposePass(GraphBuilder, View, OITData, SeparateTranslucencyColorTexture.Target);
+			}
+
+			// This branch composites the local color texture straight back to scene color and its composition has no modulate input, so resolve the 
+			// accumulation directly onto the local target (same dual-source blend as the scene color path) instead of the separate color + modulate pair.
+			if (AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.HasAccumulationTargets())
+			{
+				AVBOIT::AddResolveToSceneColorPass(GraphBuilder, View, SeparateTranslucencyColorTexture.Target);
 			}
 
 			::AddResolveSceneDepthPass(GraphBuilder, View, SeparateTranslucencyDepthTexture);
