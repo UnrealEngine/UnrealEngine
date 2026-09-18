@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Data.Common;
 using HordeServer.Analytics;
 using HordeServer.Plugins;
 
@@ -42,9 +43,94 @@ namespace HordeServer
 		public int MaxQueueSize { get; set; } = 100_000;
 
 		/// <summary>
-		/// Database name to use for telemetry tables.
+		/// Database name to use for telemetry tables when neither the connection string nor the
+		/// event's schema names one. See <see cref="ResolveDatabaseName"/> for the full precedence.
 		/// </summary>
 		public string DefaultDatabaseName { get; set; } = "horde_telemetry";
+
+		/// <summary>
+		/// Memoized <see cref="ParseConnectionStringDatabase"/> result, paired with the
+		/// <see cref="ConnectionString"/> it came from. The pairing is what makes the memo
+		/// self-invalidating, and it has to: a config built in code never runs <see cref="PostLoad"/>, so
+		/// a memo holding only the result would serve a stale database for the object's lifetime.
+		/// </summary>
+		volatile ConnectionStringDatabaseMemo? _connectionStringDatabaseMemo;
+
+		/// <summary>
+		/// Database named by the <c>Database</c> key in <see cref="ConnectionString"/>, or null when it
+		/// names none. Memoized so the ingest path does not re-parse per event. Internal because it
+		/// describes the connection rather than configuring it; the only consumer is the sink.
+		/// </summary>
+		internal string? ConnectionStringDatabase
+		{
+			get
+			{
+				string connectionString = ConnectionString;
+
+				ConnectionStringDatabaseMemo? memo = _connectionStringDatabaseMemo;
+				if (memo == null || !String.Equals(memo.ConnectionString, connectionString, StringComparison.Ordinal))
+				{
+					// Re-parsing is idempotent, so a race here costs a redundant parse. Publishing the memo
+					// as one object keeps a database from being seen against a string it didn't come from.
+					memo = new ConnectionStringDatabaseMemo(connectionString, ParseConnectionStringDatabase(connectionString));
+					_connectionStringDatabaseMemo = memo;
+				}
+				return memo.Database;
+			}
+		}
+
+		/// <summary>
+		/// Resolves the database a table lives in. Precedence, highest first:
+		/// <list type="number">
+		/// <item><description><see cref="ConnectionStringDatabase"/> — wins outright. ClickHouse deployments
+		/// commonly scope credentials to a single database, so a database the server is explicitly
+		/// connected to overrides anything a schema asks for.</description></item>
+		/// <item><description><paramref name="schemaName"/>, the database the event's schema asks for.</description></item>
+		/// <item><description><see cref="DefaultDatabaseName"/>.</description></item>
+		/// </list>
+		/// </summary>
+		/// <param name="schemaName">Database requested by the schema, or null/empty when it names none.</param>
+		public string ResolveDatabaseName(string? schemaName)
+		{
+			string? connectionDatabase = ConnectionStringDatabase;
+			if (!String.IsNullOrEmpty(connectionDatabase))
+			{
+				return connectionDatabase;
+			}
+			return String.IsNullOrEmpty(schemaName) ? DefaultDatabaseName : schemaName;
+		}
+
+		/// <summary>
+		/// Extracts the <c>Database</c> key from a connection string, or null when it is absent or empty.
+		/// Parses via <see cref="DbConnectionStringBuilder"/> rather than searching the raw text so quoted
+		/// and escaped values are read the way the driver reads them, and looks the key up directly rather
+		/// than through <c>ClickHouseConnectionStringBuilder.Database</c> so an absent key stays
+		/// distinguishable from the driver's implicit <c>default</c>.
+		/// </summary>
+		static string? ParseConnectionStringDatabase(string connectionString)
+		{
+			if (String.IsNullOrEmpty(connectionString))
+			{
+				return null;
+			}
+
+			try
+			{
+				// Keys on DbConnectionStringBuilder are case-insensitive, so "database=" matches too
+				DbConnectionStringBuilder builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+				if (builder.TryGetValue("Database", out object? value))
+				{
+					string? database = value?.ToString();
+					return String.IsNullOrEmpty(database) ? null : database;
+				}
+			}
+			catch (ArgumentException)
+			{
+				// Malformed connection string; opening the connection reports it properly
+			}
+
+			return null;
+		}
 
 		/// <summary>
 		/// Batch size for bulk inserts.
@@ -105,6 +191,11 @@ namespace HordeServer
 		/// <inheritdoc/>
 		public void PostLoad(PluginConfigOptions configOptions)
 		{
+			// Prime the memo so the first telemetry event after a config load doesn't pay for the parse
+			_connectionStringDatabaseMemo = new ConnectionStringDatabaseMemo(ConnectionString, ParseConnectionStringDatabase(ConnectionString));
 		}
+
+		/// <summary>A parsed connection-string database, paired with the string it was parsed from.</summary>
+		sealed record class ConnectionStringDatabaseMemo(string ConnectionString, string? Database);
 	}
 }

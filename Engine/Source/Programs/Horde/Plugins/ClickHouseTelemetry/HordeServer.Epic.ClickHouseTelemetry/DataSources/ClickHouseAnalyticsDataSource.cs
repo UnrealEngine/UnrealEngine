@@ -30,9 +30,9 @@ namespace HordeServer.DataSources
 		public ClickHouseAnalyticsDataSource(IOptionsMonitor<ClickHouseTelemetryConfig> config, IAuthenticationProvider<ClickHouseTelemetryConfig> authProvider)
 		{
 			_config = config;
-			// Schema-less tables are qualified with the sink's default database, so reads target the
-			// database the sink wrote to regardless of the connection string's database
-			_dialect = new ClickHouseSqlDialect(() => config.CurrentValue.DefaultDatabaseName);
+			// Reads go through the same database resolution the sink writes through, so queries land on
+			// the database the data is actually in
+			_dialect = new ClickHouseSqlDialect(schemaName => config.CurrentValue.ResolveDatabaseName(schemaName));
 			_httpClient = ClickHouseHttpClientFactory.Create(authProvider);
 		}
 

@@ -70,8 +70,14 @@ namespace HordeServer.ClickHouseTelemetry
 			// Detect table/database relocation. When either changes, we don't touch the
 			// old table — admins were warned and explicitly accept history being left
 			// behind. The sink will create the new table on first event of the new version.
+			// Compare resolved databases rather than raw schema names: when the connection string pins a
+			// database, editing SchemaName doesn't move the table, and reporting it as a relocation would
+			// warn about history loss that isn't happening.
 			bool tableNameChanged = !String.Equals(current.TableName, proposedTableName, StringComparison.Ordinal);
-			bool schemaNameChanged = !String.Equals(current.SchemaName ?? "", proposedSchemaName ?? "", StringComparison.Ordinal);
+			bool schemaNameChanged = !String.Equals(
+				_globalConfig.CurrentValue.ResolveDatabaseName(current.SchemaName),
+				_globalConfig.CurrentValue.ResolveDatabaseName(proposedSchemaName),
+				StringComparison.Ordinal);
 			if (tableNameChanged || schemaNameChanged)
 			{
 				string oldQualified = QualifiedName(current.SchemaName, current.TableName);
@@ -182,8 +188,8 @@ namespace HordeServer.ClickHouseTelemetry
 				throw new InvalidOperationException("ClickHouse connection string is not configured; cannot apply schema migration.");
 			}
 
-			string effectiveSchemaName = plan.SchemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
-			string quotedTableName = _dialect.FormatTableName(effectiveSchemaName, plan.TableName);
+			string databaseName = _globalConfig.CurrentValue.ResolveDatabaseName(plan.SchemaName);
+			string quotedTableName = _dialect.FormatTableName(databaseName, plan.TableName);
 
 			// We can disable both for the following reasons:
 			// - The dispose is handled via the HttpClient when provided a nested handler: https://source.dot.net/#System.Net.Http/System/Net/Http/HttpClient.cs,146
@@ -298,11 +304,10 @@ namespace HordeServer.ClickHouseTelemetry
 			return column.IsNullable ? $"{baseLabel}?" : baseLabel;
 		}
 
-		/// <summary>Pretty database.table for warning text. Falls back to default DB when schema is null.</summary>
+		/// <summary>Pretty database.table for warning text, naming the database the table actually resolves to.</summary>
 		string QualifiedName(string? schemaName, string tableName)
 		{
-			string db = schemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
-			return $"{db}.{tableName}";
+			return $"{_globalConfig.CurrentValue.ResolveDatabaseName(schemaName)}.{tableName}";
 		}
 	}
 }

@@ -42,6 +42,7 @@ namespace HordeServer.ClickHouseTelemetry
 		readonly ConcurrentDictionary<string, bool> _tableExistsCache = new();
 		readonly ConcurrentDictionary<string, bool> _databaseExistsCache = new();
 		readonly ConcurrentDictionary<string, Task> _tableEnsureTasks = new();
+		readonly ConcurrentDictionary<string, bool> _databaseOverrideWarnings = new();
 		readonly ConcurrentQueue<QueuedEvent> _eventQueue = new();
 		readonly IDisposable? _configChangeSubscription;
 
@@ -129,6 +130,15 @@ namespace HordeServer.ClickHouseTelemetry
 				_connection = connection;
 				_connectedConnectionString = connectionString;
 				_logger.LogInformation("Connected to ClickHouse at {ConnectionString}", SanitizeConnectionString(connectionString));
+
+				// A successful open proves the connection string's database exists, so mark it known and
+				// skip the CREATE DATABASE for it - deployments that scope credentials to one database
+				// are usually not allowed to issue that statement at all.
+				string? connectionDatabase = _globalConfig.CurrentValue.ConnectionStringDatabase;
+				if (!String.IsNullOrEmpty(connectionDatabase))
+				{
+					_databaseExistsCache[connectionDatabase] = true;
+				}
 			}
 			catch (Exception ex)
 			{
@@ -208,14 +218,29 @@ namespace HordeServer.ClickHouseTelemetry
 			// connection string - a credential rotation via config reload never breaks an established
 			// HTTP connection by itself, it just makes every request fail. Events keep buffering
 			// (bounded) meanwhile.
-			if (_connection == null || _connection.State != System.Data.ConnectionState.Open
-				|| !String.Equals(_connectedConnectionString, _globalConfig.CurrentValue.ConnectionString, StringComparison.Ordinal))
+			bool connectionStringChanged = !String.Equals(_connectedConnectionString, _globalConfig.CurrentValue.ConnectionString, StringComparison.Ordinal);
+			if (_connection == null || _connection.State != System.Data.ConnectionState.Open || connectionStringChanged)
 			{
 				if (_connection != null)
 				{
 					await _connection.DisposeAsync();
 					_connection = null;
 				}
+
+				// A new connection string can name a different host, so what the exists-caches record was
+				// learned from a server we may no longer be talking to. Keeping it lets
+				// EnsureTableExistsFromSchema short-circuit forever: no CREATE TABLE is issued against the
+				// new server and every insert fails on DESCRIBE TABLE. Reconnecting to the same string
+				// keeps its caches, since the server is unchanged.
+				//
+				// Narrow window left open: a task that finished its DDL just before this clear writes its
+				// entry just after it, and that one table keeps the stale skip.
+				if (connectionStringChanged)
+				{
+					_tableExistsCache.Clear();
+					_databaseExistsCache.Clear();
+				}
+
 				if (_connectionHttpClient == null || !await TryConnectAsync(cancellationToken))
 				{
 					return;
@@ -618,7 +643,12 @@ namespace HordeServer.ClickHouseTelemetry
 				return;
 			}
 
-			string sql = UnstructuredTelemetry.GetCreateTableSql(_globalConfig.CurrentValue.DefaultDatabaseName);
+			// The raw table has no schema of its own, so it resolves to the connection string's database
+			// when there is one and DefaultDatabaseName otherwise
+			string databaseName = _globalConfig.CurrentValue.ResolveDatabaseName(null);
+			await EnsureDatabaseExistsInternalAsync(databaseName, cancellationToken);
+
+			string sql = UnstructuredTelemetry.GetCreateTableSql(databaseName);
 
 			using ClickHouseCommand cmd = _connection.CreateCommand();
 
@@ -628,21 +658,66 @@ namespace HordeServer.ClickHouseTelemetry
 
 			await cmd.ExecuteNonQueryAsync(cancellationToken);
 
-			_tableExistsCache[UnstructuredTelemetry.TableName] = true;
-			_logger.LogInformation("Ensured unstructured telemetry table exists: {TableName}", UnstructuredTelemetry.TableName);
+			_tableExistsCache[GetTableCacheKey(databaseName, UnstructuredTelemetry.TableName)] = true;
+			_logger.LogInformation("Ensured unstructured telemetry table exists: {DatabaseName}.{TableName}", databaseName, UnstructuredTelemetry.TableName);
 		}
 
 		/// <summary>
-		/// Ensures table exists based on ITelemetrySchema (fire-and-forget)
+		/// Key for <see cref="_tableExistsCache"/> and <see cref="_tableEnsureTasks"/>. The resolved database is
+		/// part of the key so retargeting the database - by editing the connection string's <c>Database</c> or
+		/// <c>DefaultDatabaseName</c> - creates the table in the new database instead of trusting an entry that
+		/// was made against the previous one.
+		/// </summary>
+		static string GetTableCacheKey(string databaseName, string tableName)
+		{
+			return $"{databaseName}.{tableName}";
+		}
+
+		/// <summary>
+		/// Logs once per schema when the connection string's database overrides the one the schema asked
+		/// for. The override is deliberate, but worth saying out loud: two schemas sharing a TableName
+		/// resolve to a single table under a pinned database, so the second skips creation and any ALTER,
+		/// and InsertBatchAsync drops every column that table does not have. Keyed on EventName - the
+		/// schema's identity, and a string that already exists, so this costs no allocation per event.
+		/// </summary>
+		void WarnOnceOnDatabaseOverride(ITelemetrySchema schema, string databaseName)
+		{
+			if (String.IsNullOrEmpty(schema.SchemaName) || String.Equals(schema.SchemaName, databaseName, StringComparison.Ordinal))
+			{
+				return;
+			}
+
+			if (_databaseOverrideWarnings.TryAdd(schema.EventName, true))
+			{
+				_logger.LogWarning("Schema {EventName} requests database {RequestedDatabase}, but the connection string pins {DatabaseName}; table {TableName} resolves there instead. Any other schema using that table name resolves to the same table, and columns it does not have are dropped on insert.",
+					schema.EventName, schema.SchemaName, databaseName, schema.TableName);
+			}
+		}
+
+		/// <summary>
+		/// Ensures table exists based on ITelemetrySchema (fire-and-forget).
+		///
+		/// A database in the connection string overrides the schema's own; otherwise the schema decides.
+		/// Admin-authored schemas leave SchemaName null on purpose (the field is optional in the authoring
+		/// form), so those fall back to the configured default database and land somewhere sensible instead
+		/// of being silently skipped.
 		/// </summary>
 		void EnsureTableExistsFromSchema(ITelemetrySchema schema)
 		{
+			string databaseName = _globalConfig.CurrentValue.ResolveDatabaseName(schema.SchemaName);
+
+			// Warned before the AutoCreateTables check because the override redirects inserts, not just
+			// DDL: with auto-create off the table is hand-managed, and InsertBatchAsync still drops the
+			// columns it lacks. Warning on the create path alone would miss exactly those deployments.
+			WarnOnceOnDatabaseOverride(schema, databaseName);
+
 			if (!_globalConfig.CurrentValue.AutoCreateTables)
 			{
 				return;
 			}
 
-			if (_tableExistsCache.ContainsKey(schema.TableName))
+			string cacheKey = GetTableCacheKey(databaseName, schema.TableName);
+			if (_tableExistsCache.ContainsKey(cacheKey))
 			{
 				return;
 			}
@@ -650,23 +725,23 @@ namespace HordeServer.ClickHouseTelemetry
 			// One in-flight creation per table. After a failure the entry lingers briefly before being
 			// removed, so retries are paced instead of issuing one CREATE TABLE per queued event against
 			// a server that is already refusing them.
-			_tableEnsureTasks.GetOrAdd(schema.TableName, key => Task.Run(async () =>
+			_tableEnsureTasks.GetOrAdd(cacheKey, key => Task.Run(async () =>
 			{
 				try
 				{
-					await EnsureTableExistsFromSchemaAsync(schema, CancellationToken.None);
+					await EnsureTableExistsFromSchemaAsync(schema, databaseName, CancellationToken.None);
 				}
 				catch (Exception ex)
 				{
-					_logger.LogError(ex, "Failed to create table {TableName}", schema.TableName);
+					_logger.LogError(ex, "Failed to create table {TableName} in database {DatabaseName}", schema.TableName, databaseName);
 				}
 				finally
 				{
-					if (!_tableExistsCache.ContainsKey(schema.TableName))
+					if (!_tableExistsCache.ContainsKey(key))
 					{
 						await Task.Delay(TimeSpan.FromSeconds(30.0));
 					}
-					_tableEnsureTasks.TryRemove(schema.TableName, out _);
+					_tableEnsureTasks.TryRemove(key, out _);
 				}
 			}));
 		}
@@ -689,17 +764,13 @@ namespace HordeServer.ClickHouseTelemetry
 			}
 		}
 
-		async Task EnsureTableExistsFromSchemaAsync(ITelemetrySchema schema, CancellationToken cancellationToken)
+		async Task EnsureTableExistsFromSchemaAsync(ITelemetrySchema schema, string databaseName, CancellationToken cancellationToken)
 		{
 			if (_connection == null)
 			{
 				return;
 			}
 
-			// Admin-authored schemas leave SchemaName null on purpose (the field is optional
-			// in the authoring form). Fall back to the configured default database so those
-			// tables land somewhere sensible instead of being silently skipped.
-			string databaseName = schema.SchemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
 			string quotedTableName = _dialect.FormatTableName(databaseName, schema.TableName);
 
 			await EnsureDatabaseExistsInternalAsync(databaseName, cancellationToken);
@@ -714,8 +785,8 @@ namespace HordeServer.ClickHouseTelemetry
 
 			await cmd.ExecuteNonQueryAsync(cancellationToken);
 
-			_tableExistsCache[schema.TableName] = true;
-			_logger.LogInformation("Ensured table {TableName} exists ({ColumnCount} columns)", schema.TableName, schema.Columns.Count);
+			_tableExistsCache[GetTableCacheKey(databaseName, schema.TableName)] = true;
+			_logger.LogInformation("Ensured table {TableName} exists in database {DatabaseName} ({ColumnCount} columns)", schema.TableName, databaseName, schema.Columns.Count);
 		}
 
 		/// <summary>
@@ -740,8 +811,8 @@ namespace HordeServer.ClickHouseTelemetry
 
 			List<string> columnList = allColumns.ToList();
 
-			string effectiveSchemaName = schemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
-			string destinationTable = _dialect.FormatTableName(effectiveSchemaName, tableName);
+			string databaseName = _globalConfig.CurrentValue.ResolveDatabaseName(schemaName);
+			string destinationTable = _dialect.FormatTableName(databaseName, tableName);
 
 			// Query the table to get actual column names
 			List<string> tableColumns = await GetTableColumnsAsync(destinationTable, cancellationToken);

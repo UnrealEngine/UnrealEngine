@@ -78,7 +78,7 @@ namespace HordeServer.Analytics.Schemas
 		/// </summary>
 		/// <param name="eventName">Telemetry event name. Caller must validate non-empty.</param>
 		/// <param name="tableName">Optional table name override. Defaults to the event name lowercased with dots replaced by underscores.</param>
-		/// <param name="schemaName">Optional schema/database name. Null falls through to the sink's DefaultDatabaseName at write time.</param>
+		/// <param name="schemaName">Optional schema/database name. Null falls through to the sink's database resolution at write time, and a database named in the sink's connection string overrides it either way.</param>
 		/// <param name="samplePayload">A JSON object representing one example of the event payload. Caller must verify ValueKind == Object.</param>
 		/// <returns>Inference result with proposal, nested proposals, and warnings.</returns>
 		public InferenceResult Infer(string eventName, string? tableName, string? schemaName, JsonElement samplePayload)

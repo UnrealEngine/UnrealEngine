@@ -854,7 +854,7 @@ namespace HordeServer.Analytics.Controllers
 		/// <summary>Optional table name. Defaults to a snake_case form of the event name.</summary>
 		public string? TableName { get; set; }
 
-		/// <summary>Optional schema/database name. Null falls through to the sink's DefaultDatabaseName.</summary>
+		/// <summary>Optional schema/database name. Null falls through to the sink's database resolution, and a database named in the sink's connection string overrides it either way.</summary>
 		public string? SchemaName { get; set; }
 
 		/// <summary>A single sample JSON payload representing one example of the event. Must be a JSON object.</summary>

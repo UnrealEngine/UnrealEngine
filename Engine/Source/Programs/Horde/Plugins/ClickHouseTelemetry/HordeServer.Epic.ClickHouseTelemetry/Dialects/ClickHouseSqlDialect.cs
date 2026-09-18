@@ -15,25 +15,26 @@ namespace HordeServer.Dialects
 		/// </summary>
 		public const string DialectIdentifier = "ClickHouse";
 
-		readonly Func<string?>? _defaultDatabaseName;
+		readonly Func<string?, string?>? _resolveDatabaseName;
 
 		/// <summary>
-		/// Constructs a dialect which renders schema-less table names unqualified, resolving against the
-		/// connection's database. Used by writers which always pass an explicit database.
+		/// Constructs a dialect which uses the caller's schema name verbatim, rendering schema-less table
+		/// names unqualified so they resolve against the connection's database. Used by writers, which
+		/// resolve the database themselves before formatting because they also need it for DDL.
 		/// </summary>
 		public ClickHouseSqlDialect()
 		{
 		}
 
 		/// <summary>
-		/// Constructs a dialect which qualifies schema-less table names with a default database. Readers use
-		/// this with the sink's <c>DefaultDatabaseName</c> so queries target the database the sink wrote to,
-		/// independent of the database named in the connection string.
+		/// Constructs a dialect which routes every table reference through a database resolver. Readers use
+		/// this with <c>ClickHouseTelemetryConfig.ResolveDatabaseName</c> so queries land on the same
+		/// database the sink wrote to, including when the connection string pins one.
 		/// </summary>
-		/// <param name="defaultDatabaseName">Provider for the fallback database name; read per call so config reloads apply.</param>
-		public ClickHouseSqlDialect(Func<string?> defaultDatabaseName)
+		/// <param name="resolveDatabaseName">Maps the caller's schema name to the database to query; invoked per call so config reloads apply.</param>
+		public ClickHouseSqlDialect(Func<string?, string?> resolveDatabaseName)
 		{
-			_defaultDatabaseName = defaultDatabaseName;
+			_resolveDatabaseName = resolveDatabaseName;
 		}
 
 		/// <inheritdoc/>
@@ -63,15 +64,14 @@ namespace HordeServer.Dialects
 			// which ClickHouse parses as a database.table separator and chokes on. The dialect projects the
 			// logical name to a physical name by replacing in-name dots with underscores so the FROM clause
 			// is plain "schema.table_name" — no backticks, no driver-specific quoting, no parser ambiguity.
-			// The schema/database separator dot between schemaName and tableName is preserved. Schema-less
-			// tables fall back to the configured default database when one was supplied, matching where the
-			// telemetry sink creates them; otherwise they resolve against the connection's database.
+			// The schema/database separator dot between schemaName and tableName is preserved. When a
+			// resolver was supplied it decides the database outright — it owns the precedence between the
+			// connection string, the requested schema, and the configured default — matching where the
+			// telemetry sink creates the table. Without one, an empty schema leaves the table unqualified
+			// so it resolves against the connection's database.
 			string physicalTableName = tableName.Replace('.', '_');
-			if (String.IsNullOrEmpty(schemaName))
-			{
-				schemaName = _defaultDatabaseName?.Invoke();
-			}
-			return String.IsNullOrEmpty(schemaName) ? physicalTableName : $"{schemaName}.{physicalTableName}";
+			string? databaseName = (_resolveDatabaseName == null) ? schemaName : _resolveDatabaseName(schemaName);
+			return String.IsNullOrEmpty(databaseName) ? physicalTableName : $"{databaseName}.{physicalTableName}";
 		}
 
 		/// <summary>
