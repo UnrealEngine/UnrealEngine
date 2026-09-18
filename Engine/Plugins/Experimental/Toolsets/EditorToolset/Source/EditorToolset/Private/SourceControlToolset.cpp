@@ -122,10 +122,10 @@ FAssetSourceControlState USourceControlToolset::GetAssetSourceControlState(const
 	return Result;
 }
 
-UAsyncFunctionResultString* USourceControlToolset::LoadAssetRevision(
+UToolCallAsyncResultString* USourceControlToolset::LoadAssetRevision(
 	const FString& AssetPath, const FString& Revision)
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	UToolCallAsyncResultString* AsyncResult = NewObject<UToolCallAsyncResultString>();
 
 	if (!ValidateAssetPath(AssetPath))
 	{
@@ -152,7 +152,7 @@ UAsyncFunctionResultString* USourceControlToolset::LoadAssetRevision(
 	}
 
 	// Hold a strong ref so the AsyncResult survives until the completion delegate fires.
-	TStrongObjectPtr<UAsyncFunctionResultString> ResultRef(AsyncResult);
+	TStrongObjectPtr<UToolCallAsyncResultString> ResultRef(AsyncResult);
 
 	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp =
 		ISourceControlOperation::Create<FUpdateStatus>();
@@ -320,10 +320,10 @@ UToolCallAsyncResultAssetRevisions* USourceControlToolset::ListAssetRevisions(
 	return AsyncResult;
 }
 
-UAsyncFunctionResultString* USourceControlToolset::CreateChangelist(
+UToolCallAsyncResultString* USourceControlToolset::CreateChangelist(
 	const TArray<FString>& AssetPaths, const FString& Description)
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	UToolCallAsyncResultString* AsyncResult = NewObject<UToolCallAsyncResultString>();
 
 	if (Description.IsEmpty())
 	{
@@ -390,7 +390,7 @@ UAsyncFunctionResultString* USourceControlToolset::CreateChangelist(
 		LocalFiles.Add(LocalPath);
 	}
 
-	TStrongObjectPtr<UAsyncFunctionResultString> ResultRef(AsyncResult);
+	TStrongObjectPtr<UToolCallAsyncResultString> ResultRef(AsyncResult);
 
 	TSharedRef<FNewChangelist, ESPMode::ThreadSafe> NewOp =
 		ISourceControlOperation::Create<FNewChangelist>();

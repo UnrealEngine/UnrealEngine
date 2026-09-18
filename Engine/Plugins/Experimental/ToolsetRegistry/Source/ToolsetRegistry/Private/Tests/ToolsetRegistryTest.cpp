@@ -19,7 +19,7 @@
 #include "ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistryTestFactory.h"
 #include "ToolsetRegistry/DelegateHandle.h"
-#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "FakeToolset.h"
@@ -709,14 +709,14 @@ namespace UE::ToolsetRegistry
 			TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolResult =
 				Toolset->AddFakeToolCall(TEXT("Tool"));
 
-			TStrongObjectPtr<UAsyncFunctionResultString> ParentCall(
-				NewObject<UAsyncFunctionResultString>());
+			TStrongObjectPtr<UToolCallAsyncResultString> ParentCall(
+				NewObject<UToolCallAsyncResultString>());
 			const FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
 			FToolCallContext ParentContext;
 			ParentContext.CancellationToken = Source;
 			ParentCall->SetToolCallContext(ParentContext);
 
-			UAsyncFunctionResultString* SubCall = UToolsetRegistry::ExecuteTool(
+			UToolCallAsyncResultString* SubCall = UToolsetRegistry::ExecuteTool(
 				TEXT("ParentCallFake"), TEXT("Tool"), TEXT("{}"), ParentCall.Get());
 			if (TestNotNull(TEXT("the sub-call returned a result"), SubCall))
 			{
@@ -757,7 +757,7 @@ namespace UE::ToolsetRegistry
 			TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolResult =
 				Toolset->AddFakeToolCall(TEXT("Tool"));
 
-			UAsyncFunctionResultString* Standalone = UToolsetRegistry::ExecuteTool(
+			UToolCallAsyncResultString* Standalone = UToolsetRegistry::ExecuteTool(
 				TEXT("StandaloneFake"), TEXT("Tool"), TEXT("{}"), nullptr);
 			// Completed ahead of the assertions rather than after them: none of them need the call
 			// still pending, and a handle carrying the tool's own value is what witnesses that

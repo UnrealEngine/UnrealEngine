@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Pipeline/PipelineData.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 
 #include "MetaHumanAnimatorPerformanceTypes.h"
 
@@ -17,7 +17,7 @@ class FMetaHumanPerformanceNotifier;
 /** Async result envelope for generation. The framework resolves the complete Value or a terminal classified error in the same model call. */
 //~ Retains target/config UObject references and owns stage-event subscription lifetime. Subscribe before StartPipeline; tear down on success and on failure.
 UCLASS(BlueprintType)
-class UMetaHumanPerformanceGenerationAsyncResult : public UAsyncFunctionResult
+class UMetaHumanPerformanceGenerationAsyncResult : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 
@@ -43,7 +43,7 @@ public:
 	 * error contract and the text the model actually receives cannot drift apart.
 	 *
 	 * InNextAction is folded into the composed message rather than stored on Value: the tool call transport
-	 * discards Value entirely once the base Error string is set (UAsyncFunctionResult::GetValueAsJson returns
+	 * discards Value entirely once the base Error string is set (UToolCallAsyncResult::GetValueAsJson returns
 	 * null while Error is non-empty), so anything written to Value here would never reach the caller.
 	 *
 	 * @param InErrorCode  Classified cause; supplies the bracket label.

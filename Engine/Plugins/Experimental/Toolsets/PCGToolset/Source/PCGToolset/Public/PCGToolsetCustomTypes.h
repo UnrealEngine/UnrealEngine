@@ -5,7 +5,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "PCGVolume.h"
 #include "PCGGraph.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "PCGToolsetCustomTypes.generated.h"
 
 USTRUCT()
@@ -177,7 +177,7 @@ struct FPCGNodeExecutionMessage
 };
 
 UCLASS()
-class UPCGExecuteGraphInstanceAsyncResult : public UAsyncFunctionResult
+class UPCGExecuteGraphInstanceAsyncResult : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 

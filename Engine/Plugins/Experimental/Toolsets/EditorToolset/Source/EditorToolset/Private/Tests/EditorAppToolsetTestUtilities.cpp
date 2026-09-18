@@ -9,9 +9,9 @@
 #include "Misc/AutomationTest.h"
 #include "Templates/SharedPointer.h"
 #include "Tests/AutomationEditorCommon.h"
-#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
-#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
+#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 
 namespace UE::EditorToolset::Testing
 {
@@ -30,18 +30,14 @@ namespace UE::EditorToolset::Testing
 		// framework's outer per-test timeout is the final safety net.
 		void AwaitPlaySessionResult(
 			FAutomationTestBase& Test,
-			UAsyncFunctionResultVoid* Result,
+			UToolCallAsyncResultVoid* Result,
 			const TCHAR* ErrorContext,
 			TFunction<void()>&& OnSuccess)
 		{
 			using UE::ToolsetRegistry::FJsonValueOrError;
 			TSharedRef<TFuture<FJsonValueOrError>> SharedFuture =
 				MakeShared<TFuture<FJsonValueOrError>>(
-					UAsyncFunctionResultFutureHandler::Create(Result)->GetValueAsJson().Next(
-						[](TValueOrError<TSharedPtr<FJsonValue>, FString>&& GenericResult) -> FJsonValueOrError
-						{
-							return FJsonValueOrError::FromGenericValueOrError(MoveTemp(GenericResult));
-						}));
+					UToolCallAsyncResultFutureHandler::Create(Result)->GetValueAsJson());
 
 			Test.AddCommand(new FFunctionLatentCommand(
 				[&Test, SharedFuture,
@@ -65,7 +61,7 @@ namespace UE::EditorToolset::Testing
 		}
 	}
 
-	void RunPlaySessionTest(FAutomationTestBase& Test, TFunction<UAsyncFunctionResultVoid*()> StartSession, TFunction<void()> Verify)
+	void RunPlaySessionTest(FAutomationTestBase& Test, TFunction<UToolCallAsyncResultVoid*()> StartSession, TFunction<void()> Verify)
 	{
 		if (!FApp::CanEverRender() || GIsBuildMachine)
 		{
@@ -83,7 +79,7 @@ namespace UE::EditorToolset::Testing
 		// used by EditorTests / EditorAutomationTests.
 		FAutomationEditorCommonUtils::LoadMap(TestMapPath);
 
-		UAsyncFunctionResultVoid* StartResult = StartSession();
+		UToolCallAsyncResultVoid* StartResult = StartSession();
 		if (!Test.TestNotNull("StartResult", StartResult))
 		{
 			return;
@@ -99,7 +95,7 @@ namespace UE::EditorToolset::Testing
 		Test.AddCommand(new FFunctionLatentCommand(
 			[&Test]() mutable -> bool
 			{
-				UAsyncFunctionResultVoid* StopResult = UEditorAppToolset::StopPIE();
+				UToolCallAsyncResultVoid* StopResult = UEditorAppToolset::StopPIE();
 				if (!Test.TestNotNull("StopResult", StopResult))
 				{
 					return true;

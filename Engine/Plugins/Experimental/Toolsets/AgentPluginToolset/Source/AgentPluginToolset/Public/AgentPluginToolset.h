@@ -6,7 +6,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Optional.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
@@ -123,7 +123,7 @@ struct FAgentPluginCapabilityListResult
 
 /// Async result for a capability listing.
 UCLASS(BlueprintType, MinimalAPI)
-class UToolCallAsyncResultAgentPluginCapabilityList : public UAsyncFunctionResult
+class UToolCallAsyncResultAgentPluginCapabilityList : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 
@@ -152,7 +152,7 @@ struct FAgentPluginCapabilityDetailsResult
 
 /// Async result for capability details keyed by capability ID.
 UCLASS(BlueprintType, MinimalAPI)
-class UToolCallAsyncResultAgentPluginCapabilityDetails : public UAsyncFunctionResult
+class UToolCallAsyncResultAgentPluginCapabilityDetails : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 

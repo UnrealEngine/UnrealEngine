@@ -16,7 +16,6 @@ public class AIAssistantEditor : ModuleRules
 			new string[]
 			{
 				"AIAssistant",
-				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"ToolsetRegistry",

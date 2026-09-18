@@ -6,32 +6,31 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Dom/JsonValue.h"
-#include "Templates/SharedPointer.h"
-#include "Templates/ValueOrError.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/JsonValueOrError.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 
-#include "AsyncFunctionResultFutureHandler.generated.h"
+#include "ToolCallAsyncResultFutureHandler.generated.h"
 
-#define UE_API ASYNCFUNCTIONRESULT_API
+#define UE_API TOOLSETREGISTRY_API
 
-// Handles UAsyncFunctionResult::OnCompleted by completing the associated future.
+// Handles UToolCallAsyncResult::OnCompleted by completing the associated future.
 //
-// NOTE: This is tested by AsyncFunctionResultTest.cpp.
+// NOTE: This is tested by ToolCallAsyncResultTest.cpp.
 UCLASS(MinimalAPI, NotBlueprintable, HideDropdown)
-class UAsyncFunctionResultFutureHandler : public UObject
+class UToolCallAsyncResultFutureHandler : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UE_API virtual ~UAsyncFunctionResultFutureHandler() override;
+	UE_API virtual ~UToolCallAsyncResultFutureHandler() override;
 
-	// Resolves with the JSON result of the UAsyncFunctionResult object passed to Create().
+	// Resolves with the JSON result of UToolCallAsyncResult object passed to Create().
 	// NOTE: The future can only be retrieved once.
-	UE_API TFuture<TValueOrError<TSharedPtr<FJsonValue>, FString>> GetValueAsJson();
+	UE_API TFuture<UE::ToolsetRegistry::FJsonValueOrError> GetValueAsJson();
 
 	// Unsubscribe from the result and cancel the pending future returned from GetValueAsJson().
 	UE_API void Unsubscribe();
@@ -39,25 +38,25 @@ public:
 private:
 	// Handles a result completion.
 	UFUNCTION()
-	void OnCompleted(UAsyncFunctionResult* Result);
+	void OnCompleted(UToolCallAsyncResult* Result);
 
 	// Subscribes to result completion.
-	void Subscribe(UAsyncFunctionResult* Result);
+	void Subscribe(UToolCallAsyncResult* Result);
 
 	// Unsubscribe, optionally without touching the Result as it may already be garbage collected.
 	void Unsubscribe(bool bIsDestructing);
 
 private:
-	TObjectPtr<UAsyncFunctionResult> Result;
-	TPromise<TValueOrError<TSharedPtr<FJsonValue>, FString>> ResultPromise;
+	TObjectPtr<UToolCallAsyncResult> Result;
+	TPromise<UE::ToolsetRegistry::FJsonValueOrError> ResultPromise;
 	bool bOnCompletedHandled = false;
 	bool bRetrievedFuture = false;
 
 public:
 	// Create a handler and bind the OnCompleted method to the specified result instance's
 	// OnCompleted delegate.
-	static UE_API TStrongObjectPtr<UAsyncFunctionResultFutureHandler> Create(
-		TObjectPtr<UAsyncFunctionResult> Result);
+	static UE_API TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Create(
+		TObjectPtr<UToolCallAsyncResult> Result);
 
 	// Error that indicates the future was canceled.
 	static UE_API const FString CanceledError;

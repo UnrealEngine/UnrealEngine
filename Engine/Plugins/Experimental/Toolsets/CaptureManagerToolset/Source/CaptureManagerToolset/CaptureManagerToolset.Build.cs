@@ -14,7 +14,6 @@ public class CaptureManagerToolset : ModuleRules
 		{
 			"CoreUObject",
 			"Engine",
-			"AsyncFunctionResult",
 			"ToolsetRegistry",
 			"CaptureManagerIngestBlueprint", // async IngestXxx / IngestCalibrationSync / FindTakeDirectories + ingest delegates
 			"CaptureDataCore",               // UFootageCaptureData reflection (FCaptureManagerIngestResult member)

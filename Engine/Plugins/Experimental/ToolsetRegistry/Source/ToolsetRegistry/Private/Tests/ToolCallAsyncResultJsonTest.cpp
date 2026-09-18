@@ -6,13 +6,14 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResultJson.h"
-#include "Tests/AsyncFunctionResultTest.h"
+#include "ToolsetRegistry/ToolCallAsyncResultJson.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
+#include "Tests/ToolCallAsyncResultTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-class FAsyncFunctionResultJsonSpec :
-	public FAsyncFunctionResultBaseSpec
+class FToolCallAsyncResultJsonSpec :
+	public FToolCallAsyncResultBaseSpec
 {
 public:
 	using BaseSpec::BaseSpec;
@@ -20,10 +21,10 @@ public:
 	AUTORTFM_DISABLE
 	virtual void Define() override
 	{
-		SetupCreateResult<UAsyncFunctionResultJsonTestStub>();
+		SetupCreateResult<UToolCallAsyncResultJsonTestStub>();
 		SetResultValue = [this]()
 			{
-				return CastChecked<UAsyncFunctionResultJsonTestStub>(Result)->SetValue(
+				return CastChecked<UToolCallAsyncResultJsonTestStub>(Result)->SetValue(
 					MakeShared<FJsonValueString>(TEXT("hello")));
 			};
 		ExpectedJsonValue = MakeShared<FJsonValueString>(TEXT("hello"));
@@ -32,14 +33,14 @@ public:
 
 	virtual FString GetBeautifiedTestName() const override
 	{
-		return TEXT("System.AsyncFunctionResult.AsyncFunctionResult.Json");
+		return TEXT("AIAssistant.ToolsetRegistry.ToolCallAsyncResult.Json");
 	}
 };
 
 namespace
 {
-	FAsyncFunctionResultJsonSpec FAsyncFunctionResultJsonSpecInstance(
-		TEXT("FAsyncFunctionResultJsonSpec"));
+	FToolCallAsyncResultJsonSpec FToolCallAsyncResultJsonSpecInstance(
+		TEXT("FToolCallAsyncResultJsonSpec"));
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

@@ -11,7 +11,6 @@ public class FileSystemToolset : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				// ToolsetImage.h includes IImageWrapper.h, so consumers need this public include path.

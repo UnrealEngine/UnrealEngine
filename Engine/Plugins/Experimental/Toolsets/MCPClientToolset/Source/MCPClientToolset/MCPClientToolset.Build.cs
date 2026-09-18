@@ -15,7 +15,6 @@ public class MCPClientToolset : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AsyncFunctionResult",
 				"Core",
 				"HTTP",
 				"HTTPServer",

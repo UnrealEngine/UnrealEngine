@@ -1078,7 +1078,7 @@ void FExportTextureGraphSpec::Define()
 	{
 		It(TEXT("returns an error for null Graph"), [this]()
 		{
-			UAsyncFunctionResultVoid* R = UTextureGraphTools::ExportTextureGraph(nullptr, TEXT("/Automation/TG"));
+			UToolCallAsyncResultVoid* R = UTextureGraphTools::ExportTextureGraph(nullptr, TEXT("/Automation/TG"));
 			if (TestNotNull(TEXT("Result not null"), R))
 			{
 				TestFalse(TEXT("Error is set"), R->Error.IsEmpty());
@@ -1088,7 +1088,7 @@ void FExportTextureGraphSpec::Define()
 		It(TEXT("returns an error for empty OutputFolder"), [this]()
 		{
 			UTextureGraph* G = TextureGraphToolsetTest::MakeTransientGraph(TEXT("Export_EmptyFolder"));
-			UAsyncFunctionResultVoid* R = UTextureGraphTools::ExportTextureGraph(G, TEXT(""));
+			UToolCallAsyncResultVoid* R = UTextureGraphTools::ExportTextureGraph(G, TEXT(""));
 			if (TestNotNull(TEXT("Result not null"), R))
 			{
 				TestFalse(TEXT("Error is set"), R->Error.IsEmpty());

@@ -10,7 +10,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "UObject/WeakObjectPtr.h"
 
 namespace UE::AgentPluginToolset::Private
@@ -63,9 +63,9 @@ namespace UE::AgentPluginToolset::Private
 		State.bAcceptingWork = true;
 	}
 
-	void ScheduleCapabilityDiscoveryTimeout(const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work, UAsyncFunctionResult& Result)
+	void ScheduleCapabilityDiscoveryTimeout(const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work, UToolCallAsyncResult& Result)
 	{
-		Work->SetTimeoutHandle(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakWork = Work.ToWeakPtr(), WeakResult = TWeakObjectPtr<UAsyncFunctionResult>(&Result)](float)
+		Work->SetTimeoutHandle(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakWork = Work.ToWeakPtr(), WeakResult = TWeakObjectPtr<UToolCallAsyncResult>(&Result)](float)
 		{
 			const TSharedPtr<FTrackedAsyncWork, ESPMode::ThreadSafe> PinnedWork = WeakWork.Pin();
 			if (!PinnedWork.IsValid())
@@ -73,7 +73,7 @@ namespace UE::AgentPluginToolset::Private
 				return false;
 			}
 			PinnedWork->RequestCancellation();
-			if (UAsyncFunctionResult* PinnedResult = WeakResult.Get(); PinnedResult && !PinnedResult->bIsComplete)
+			if (UToolCallAsyncResult* PinnedResult = WeakResult.Get(); PinnedResult && !PinnedResult->bIsComplete)
 			{
 				PinnedResult->SetError(FString::Printf(TEXT("Capability discovery timed out after %.0f seconds."), MaximumCapabilityDiscoverySeconds));
 			}

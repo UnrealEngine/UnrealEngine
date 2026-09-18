@@ -224,7 +224,7 @@ void FSourceControlToolsetSpec::Define()
 		It(TEXT("Errors on empty AssetPath"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::LoadAssetRevision(TEXT(""), TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions missing asset"),
@@ -234,7 +234,7 @@ void FSourceControlToolsetSpec::Define()
 		It(TEXT("Errors on a nonexistent asset path"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::LoadAssetRevision(
 					TEXT("/Game/DoesNotExist/NoSuchAsset"), TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
@@ -246,7 +246,7 @@ void FSourceControlToolsetSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::LoadAssetRevision(TestAssetPath, TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions source control"),
@@ -257,7 +257,7 @@ void FSourceControlToolsetSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bAsyncDispatchFails = true;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::LoadAssetRevision(TestAssetPath, TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions dispatch"),
@@ -268,7 +268,7 @@ void FSourceControlToolsetSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bAsyncOperationFails = true;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::LoadAssetRevision(TestAssetPath, TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions query failure"),
@@ -279,7 +279,7 @@ void FSourceControlToolsetSpec::Define()
 		{
 			// File is tracked but has never been checked in (empty history array).
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::LoadAssetRevision(TestAssetPath, TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions no checked-in version"),
@@ -299,7 +299,7 @@ void FSourceControlToolsetSpec::Define()
 			StateData.History.Add({ FString(), TEXT("2") });
 			StateData.History.Add({ FString(), TEXT("1") });
 			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(StateData));
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::LoadAssetRevision(TestAssetPath, TEXT("99")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions revision '99'"),
@@ -327,7 +327,7 @@ void FSourceControlToolsetSpec::Define()
 			StateData.History.Add(MoveTemp(R));
 			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(StateData));
 
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::LoadAssetRevision(TestAssetPath, TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());
@@ -487,7 +487,7 @@ void FSourceControlToolsetSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			SeedCheckedOut(Scoped);
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions description"),
@@ -497,7 +497,7 @@ void FSourceControlToolsetSpec::Define()
 		It(TEXT("Errors when asset list is empty"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist({}, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions empty list"),
@@ -508,7 +508,7 @@ void FSourceControlToolsetSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bIsEnabled = false;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions source control"),
@@ -519,7 +519,7 @@ void FSourceControlToolsetSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().bUsesChangelists = false;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions changelists"),
@@ -529,7 +529,7 @@ void FSourceControlToolsetSpec::Define()
 		It(TEXT("Errors when an asset does not exist"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist(
 					{ TEXT("/Game/DoesNotExist/NoSuchAsset") }, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
@@ -542,7 +542,7 @@ void FSourceControlToolsetSpec::Define()
 			// Default fake state for the asset is "tracked but not checked out" —
 			// nothing for the provider to reopen into a new changelist.
 			FScopedFakeSourceControl Scoped;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions nothing pending"),
@@ -554,7 +554,7 @@ void FSourceControlToolsetSpec::Define()
 			FScopedFakeSourceControl Scoped;
 			SeedCheckedOut(Scoped);
 			Scoped.GetFake().bAsyncDispatchFails = true;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions dispatch"),
@@ -566,7 +566,7 @@ void FSourceControlToolsetSpec::Define()
 			FScopedFakeSourceControl Scoped;
 			SeedCheckedOut(Scoped);
 			Scoped.GetFake().bAsyncOperationFails = true;
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions create failure"),
@@ -578,7 +578,7 @@ void FSourceControlToolsetSpec::Define()
 			FScopedFakeSourceControl Scoped;
 			SeedCheckedOut(Scoped);
 			Scoped.GetFake().NextChangelistIdentifier = TEXT("987654");
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
 				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("Group these edits")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestEqual(TEXT("No error"), Result->Error, FString());

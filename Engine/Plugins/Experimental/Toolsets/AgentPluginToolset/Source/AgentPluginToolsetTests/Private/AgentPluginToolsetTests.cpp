@@ -94,8 +94,8 @@ BEGIN_DEFINE_SPEC(FAgentPluginToolsetSpec, "AIAssistant.Toolsets.AgentPluginTool
 
 	/// Finds one capability in a ListCapabilities result, or null.
 	const FAgentPluginCapability* FindCapability(const TArray<FAgentPluginCapability>& Capabilities, const FString& Id);
-	bool WaitForAsyncCompletion(UAsyncFunctionResult* Result);
-	bool WaitForAsyncResult(UAsyncFunctionResult* Result);
+	bool WaitForAsyncCompletion(UToolCallAsyncResult* Result);
+	bool WaitForAsyncResult(UToolCallAsyncResult* Result);
 	FAgentPluginCapabilityListResult ListCapabilities();
 	FAgentPluginCapabilityDetailsResult GetCapabilityResult(const TArray<FString>& CapabilityIds);
 	TMap<FString, FAgentPluginCapabilityDetails> GetCapabilities(const TArray<FString>& CapabilityIds);
@@ -149,7 +149,7 @@ const FAgentPluginCapability* FAgentPluginToolsetSpec::FindCapability(const TArr
 	return Capabilities.FindByPredicate([&Id](const FAgentPluginCapability& Capability) { return Capability.Id == Id; });
 }
 
-bool FAgentPluginToolsetSpec::WaitForAsyncCompletion(UAsyncFunctionResult* Result)
+bool FAgentPluginToolsetSpec::WaitForAsyncCompletion(UToolCallAsyncResult* Result)
 {
 	if (!TestNotNull(TEXT("Async result"), Result))
 	{
@@ -165,7 +165,7 @@ bool FAgentPluginToolsetSpec::WaitForAsyncCompletion(UAsyncFunctionResult* Resul
 	return TestTrue(TEXT("Async result completed"), Result->bIsComplete);
 }
 
-bool FAgentPluginToolsetSpec::WaitForAsyncResult(UAsyncFunctionResult* Result)
+bool FAgentPluginToolsetSpec::WaitForAsyncResult(UToolCallAsyncResult* Result)
 {
 	return WaitForAsyncCompletion(Result) && TestTrue(TEXT("Async result succeeded"), Result->Error.IsEmpty());
 }

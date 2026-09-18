@@ -6,7 +6,7 @@
 #include "Dom/JsonValue.h"
 #include "Templates/SharedPointer.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResultJson.h"
+#include "ToolsetRegistry/ToolCallAsyncResultJson.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "GpuProfilerToolset.generated.h"
@@ -17,7 +17,7 @@
  * Children?} pass nodes.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class UGpuProfileResult : public UAsyncFunctionResultJson
+class UGpuProfileResult : public UToolCallAsyncResultJson
 {
 	GENERATED_BODY()
 

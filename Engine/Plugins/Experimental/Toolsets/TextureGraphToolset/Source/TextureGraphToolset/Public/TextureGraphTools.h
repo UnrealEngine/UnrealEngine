@@ -7,7 +7,7 @@
 #include "Expressions/TG_Expression.h"
 #include "Model/Mix/MixSettings.h"
 #include "Templates/SubclassOf.h"
-#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "TextureGraphTools.generated.h"
@@ -322,7 +322,7 @@ public:
 	 *         an error or wrote fewer maps than the graph has outputs.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "TextureGraph|Export")
-	static TEXTUREGRAPHTOOLSET_API UAsyncFunctionResultVoid* ExportTextureGraph(UTextureGraph* Graph, const FString& OutputFolder);
+	static TEXTUREGRAPHTOOLSET_API UToolCallAsyncResultVoid* ExportTextureGraph(UTextureGraph* Graph, const FString& OutputFolder);
 
 	// -------------------------------------------------------------------------
 	// Whole-graph read

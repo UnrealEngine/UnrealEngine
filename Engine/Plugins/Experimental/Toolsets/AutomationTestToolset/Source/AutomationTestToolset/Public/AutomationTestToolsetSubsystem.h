@@ -43,7 +43,7 @@ public:
 	void RequestWorkerDiscovery();
 
 	/** Store a pending async result that will resolve when test discovery completes. */
-	void SetPendingDiscoveryResult(UAsyncFunctionResultBool* InResult);
+	void SetPendingDiscoveryResult(UToolCallAsyncResultBool* InResult);
 
 	/** Store a pending async result for the current test run.
 	 * Resolves with a run summary when tests finish. */
@@ -86,7 +86,7 @@ private:
 
 	IAutomationControllerManagerPtr AutomationController;
 
-	TStrongObjectPtr<UAsyncFunctionResultBool> PendingDiscoveryResult;
+	TStrongObjectPtr<UToolCallAsyncResultBool> PendingDiscoveryResult;
 
 	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> PendingRunResult;
 

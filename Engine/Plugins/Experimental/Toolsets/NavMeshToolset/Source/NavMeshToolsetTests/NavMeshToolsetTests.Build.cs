@@ -13,7 +13,6 @@ public class NavMeshToolsetTests : ModuleRules
 			new string[]
 			{
 				"AIModule",
-				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"Engine",

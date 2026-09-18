@@ -87,17 +87,7 @@ namespace UE::ToolsetRegistry
 			return MakeError(
 				FString::Printf(TEXT("Failed to parse JSON result '%s'"), *JsonValueString));
 		}
-		return MakeValue(JsonValue);
-	}
-
-	FJsonValueOrError FJsonValueOrError::FromGenericValueOrError(
-		TValueOrError<TSharedPtr<FJsonValue>, FString>&& Generic)
-	{
-		if (Generic.HasError())
-		{
-			return MakeError(Generic.GetError());
-		}
-		return MakeValue(Generic.GetValue());
+		return MakeValue(JsonValue); 
 	}
 
 }  // namespace UE::ToolsetRegistry

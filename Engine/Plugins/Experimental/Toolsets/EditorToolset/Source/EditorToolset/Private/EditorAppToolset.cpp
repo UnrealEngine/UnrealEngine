@@ -76,10 +76,10 @@
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
-#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -1016,9 +1016,9 @@ TArray<FString> UEditorAppToolset::GetSelectedAssets()
 	return Result;
 }
 
-UAsyncFunctionResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>& AssetPaths)
+UToolCallAsyncResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>& AssetPaths)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	TSet<FName> ExpectedPackages;
@@ -1039,7 +1039,7 @@ UAsyncFunctionResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>&
 
 	// Selection is applied asynchronously by the content browser. Poll each tick
 	// until all expected assets appear in the selection or the timeout elapses.
-	TStrongObjectPtr<UAsyncFunctionResultVoid> StrongResult(Result);
+	TStrongObjectPtr<UToolCallAsyncResultVoid> StrongResult(Result);
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 		[StrongResult, ExpectedPackages, StartTime = FPlatformTime::Seconds()](float) mutable -> bool
 		{
@@ -1504,10 +1504,10 @@ namespace
 	class FPIEStartupWatcher : public TSharedFromThis<FPIEStartupWatcher>
 	{
 	public:
-		static void Start(TNotNull<UAsyncFunctionResultVoid*> InResult, double InWarmupSeconds, double InTimeoutSeconds)
+		static void Start(TNotNull<UToolCallAsyncResultVoid*> InResult, double InWarmupSeconds, double InTimeoutSeconds)
 		{
 			TSharedRef<FPIEStartupWatcher> Watcher = MakeShared<FPIEStartupWatcher>();
-			Watcher->Result = TStrongObjectPtr<UAsyncFunctionResultVoid>(InResult);
+			Watcher->Result = TStrongObjectPtr<UToolCallAsyncResultVoid>(InResult);
 			Watcher->WarmupSeconds = InWarmupSeconds;
 			Watcher->TimeoutSeconds = InTimeoutSeconds;
 			Watcher->RequestTime = FPlatformTime::Seconds();
@@ -1572,7 +1572,7 @@ namespace
 
 	private:
 		// The result object passed in externally. We hold a strong ref to it so it doesn't get GC'd.
-		TStrongObjectPtr<UAsyncFunctionResultVoid> Result;
+		TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
 		UE::ToolsetRegistry::FDelegateHandleRaii PIEStartedHandle;
 		double RequestTime = 0.0;
 		TOptional<double> PIEStartedTime;
@@ -1585,10 +1585,10 @@ namespace
 	class FPIEShutdownWatcher : public TSharedFromThis<FPIEShutdownWatcher>
 	{
 	public:
-		static void Start(TNotNull<UAsyncFunctionResultVoid*> InResult, double InTimeoutSeconds)
+		static void Start(TNotNull<UToolCallAsyncResultVoid*> InResult, double InTimeoutSeconds)
 		{
 			TSharedRef<FPIEShutdownWatcher> Watcher = MakeShared<FPIEShutdownWatcher>();
-			Watcher->Result = TStrongObjectPtr<UAsyncFunctionResultVoid>(InResult);
+			Watcher->Result = TStrongObjectPtr<UToolCallAsyncResultVoid>(InResult);
 			Watcher->TimeoutSeconds = InTimeoutSeconds;
 			Watcher->RequestTime = FPlatformTime::Seconds();
 
@@ -1635,7 +1635,7 @@ namespace
 
 	private:
 		// The result object passed in externally. We hold a strong ref to it so it doesn't get GC'd.
-		TStrongObjectPtr<UAsyncFunctionResultVoid> Result;
+		TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
 		UE::ToolsetRegistry::FDelegateHandleRaii ShutdownHandle;
 		double RequestTime = 0.0;
 		double TimeoutSeconds = 30.0;
@@ -1646,7 +1646,7 @@ namespace
 	// and no session is active. The watcher subscribes to UE::Editor::PIE::OnPostStarted,
 	// which fires for in-process PIE only, so out-of-process editor play modes
 	// are downgraded to in-viewport with a warning.
-	void StartPlaySession(TNotNull<UAsyncFunctionResultVoid*> Result, const FPIESessionOptions& Options)
+	void StartPlaySession(TNotNull<UToolCallAsyncResultVoid*> Result, const FPIESessionOptions& Options)
 	{
 		FPIEStartupWatcher::Start(Result, /*WarmupSeconds=*/FMath::Max(0.f, Options.WarmupSeconds), /*TimeoutSeconds=*/30.0);
 
@@ -1699,9 +1699,9 @@ namespace
 	}
 }
 
-UAsyncFunctionResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& Options)
+UToolCallAsyncResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& Options)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
 	if (!GEditor)
 	{
 		Result->SetError(TEXT("Editor not found."));
@@ -1717,9 +1717,9 @@ UAsyncFunctionResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& 
 	return Result;
 }
 
-UAsyncFunctionResultVoid* UEditorAppToolset::StopPIE()
+UToolCallAsyncResultVoid* UEditorAppToolset::StopPIE()
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
 	if (!GEditor)
 	{
 		Result->SetError(TEXT("Editor not found."));

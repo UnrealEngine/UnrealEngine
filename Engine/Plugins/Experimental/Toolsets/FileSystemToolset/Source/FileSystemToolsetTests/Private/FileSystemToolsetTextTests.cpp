@@ -23,7 +23,7 @@ namespace UE::FileSystemToolset::Tests::Text
 {
 	const auto TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::CriticalPriority;
 
-	static bool WaitForAsyncCompletion(FAutomationTestBase& Test, UAsyncFunctionResult* Result)
+	static bool WaitForAsyncCompletion(FAutomationTestBase& Test, UToolCallAsyncResult* Result)
 	{
 		if (!Test.TestNotNull(TEXT("Async result"), Result))
 		{

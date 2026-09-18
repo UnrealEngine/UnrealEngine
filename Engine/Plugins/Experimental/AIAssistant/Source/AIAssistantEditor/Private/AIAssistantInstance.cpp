@@ -122,11 +122,11 @@ namespace
 	using UE::AIAssistant::FAddMessageToConversationOptions;
 	using UE::AIAssistant::MakeConversationId;
 
-	TStrongObjectPtr<UAsyncFunctionResultString> FutureToAsyncResult(
+	TStrongObjectPtr<UToolCallAsyncResultString> FutureToAsyncResult(
 		TFuture<TValueOrError<FString, FString>> Future)
 	{
-		TStrongObjectPtr<UAsyncFunctionResultString> Result(
-			NewObject<UAsyncFunctionResultString>());
+		TStrongObjectPtr<UToolCallAsyncResultString> Result(
+			NewObject<UToolCallAsyncResultString>());
 		MoveTemp(Future).Next(
 			[StrongResult = Result](TValueOrError<FString, FString> AsyncResult) mutable
 			{
@@ -142,11 +142,11 @@ namespace
 		return Result;
 	}
 
-	// Build a UAsyncFunctionResultString that has already failed with `Error`.
-	TStrongObjectPtr<UAsyncFunctionResultString> MakeImmediateErrorResult(FString Error)
+	// Build a UToolCallAsyncResultString that has already failed with `Error`.
+	TStrongObjectPtr<UToolCallAsyncResultString> MakeImmediateErrorResult(FString Error)
 	{
-		TStrongObjectPtr<UAsyncFunctionResultString> Result(
-			NewObject<UAsyncFunctionResultString>());
+		TStrongObjectPtr<UToolCallAsyncResultString> Result(
+			NewObject<UToolCallAsyncResultString>());
 		Result->SetError(MoveTemp(Error));
 		return Result;
 	}
@@ -390,7 +390,7 @@ namespace UE::AIAssistant
 		Owner = InOwner;
 	}
 
-	TStrongObjectPtr<UAsyncFunctionResultString> FAIAssistantInstanceState::SendTextMessage(
+	TStrongObjectPtr<UToolCallAsyncResultString> FAIAssistantInstanceState::SendTextMessage(
 		const FString& InConversationId,
 		const FString& Message,
 		const FString& HiddenContext)
@@ -414,7 +414,7 @@ namespace UE::AIAssistant
 			}));
 	}
 
-	TStrongObjectPtr<UAsyncFunctionResultString> FAIAssistantInstanceState::CreateConversation(
+	TStrongObjectPtr<UToolCallAsyncResultString> FAIAssistantInstanceState::CreateConversation(
 		const FString& SystemPrompt,
 		const FString& DevOptionsJson)
 	{
@@ -497,7 +497,7 @@ namespace UE::AIAssistant
 			});
 	}
 
-	TStrongObjectPtr<UAsyncFunctionResultString>
+	TStrongObjectPtr<UToolCallAsyncResultString>
 	FAIAssistantInstanceState::SendTextMessageAndGetReply(
 		const FString& InConversationId,
 		const FString& Message,
@@ -508,7 +508,7 @@ namespace UE::AIAssistant
 			HiddenContext);
 	}
 
-	TStrongObjectPtr<UAsyncFunctionResultString>
+	TStrongObjectPtr<UToolCallAsyncResultString>
 	FAIAssistantInstanceState::SendMessageAndGetReply(
 		const FString& InConversationId,
 		const TArray<FAIAssistantContentItem>& Content,
@@ -531,7 +531,7 @@ namespace UE::AIAssistant
 		return FutureToAsyncResult(MoveTemp(Future));
 	}
 
-	TStrongObjectPtr<UAsyncFunctionResultString> FAIAssistantInstanceState::GetConversationJson(
+	TStrongObjectPtr<UToolCallAsyncResultString> FAIAssistantInstanceState::GetConversationJson(
 		const FString& InConversationId)
 	{
 		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
@@ -697,12 +697,12 @@ UAIAssistantInstance* UAIAssistantInstance::EnsureSingleton()
 	return InstanceSingleton.Get();
 }
 
-UAsyncFunctionResultString* UAIAssistantInstance::WithActiveState(
-	TFunctionRef<TStrongObjectPtr<UAsyncFunctionResultString>(
+UToolCallAsyncResultString* UAIAssistantInstance::WithActiveState(
+	TFunctionRef<TStrongObjectPtr<UToolCallAsyncResultString>(
 		FAIAssistantInstanceState&)> UsingActiveState)
 {
 	UAIAssistantInstance* InstanceSingleton = EnsureSingleton();
-	TStrongObjectPtr<UAsyncFunctionResultString> Result;
+	TStrongObjectPtr<UToolCallAsyncResultString> Result;
 	UE::AIAssistant::WithAvailableWebApplication(
 		[InstanceSingleton, &Result, &UsingActiveState](TSharedRef<FWebApplication> WebApplication)
 		{
@@ -731,7 +731,7 @@ UAIAssistantInstance* UAIAssistantInstance::Get()
 	return InstanceSingleton;
 }
 
-UAsyncFunctionResultString* UAIAssistantInstance::CreateConversation(
+UToolCallAsyncResultString* UAIAssistantInstance::CreateConversation(
 	const FString& SystemPrompt, const FString& DevOptionsJson)
 {
 	return WithActiveState(
@@ -741,7 +741,7 @@ UAsyncFunctionResultString* UAIAssistantInstance::CreateConversation(
 		});
 }
 
-UAsyncFunctionResultString* UAIAssistantInstance::SendTextMessage(
+UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessage(
 	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
 {
 	return WithActiveState(
@@ -751,7 +751,7 @@ UAsyncFunctionResultString* UAIAssistantInstance::SendTextMessage(
 		});
 }
 
-UAsyncFunctionResultString* UAIAssistantInstance::SendTextMessageAndGetReply(
+UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessageAndGetReply(
 	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
 {
 	return WithActiveState(
@@ -761,7 +761,7 @@ UAsyncFunctionResultString* UAIAssistantInstance::SendTextMessageAndGetReply(
 		});
 }
 
-UAsyncFunctionResultString* UAIAssistantInstance::SendMessageAndGetReply(
+UToolCallAsyncResultString* UAIAssistantInstance::SendMessageAndGetReply(
 	const FString& InConversationId, const TArray<FAIAssistantContentItem>& Content,
 	const FString& HiddenContext)
 {
@@ -772,7 +772,7 @@ UAsyncFunctionResultString* UAIAssistantInstance::SendMessageAndGetReply(
 		});
 }
 
-UAsyncFunctionResultString* UAIAssistantInstance::GetConversationJson(
+UToolCallAsyncResultString* UAIAssistantInstance::GetConversationJson(
 	const FString& InConversationId)
 {
 	return WithActiveState(

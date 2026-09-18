@@ -11,7 +11,6 @@ public class AgentPluginToolset : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"Slate",

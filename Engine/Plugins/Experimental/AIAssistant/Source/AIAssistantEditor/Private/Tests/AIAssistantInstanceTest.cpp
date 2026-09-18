@@ -17,8 +17,8 @@
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantTestObject.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
-#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -209,7 +209,7 @@ namespace UE::AIAssistant
 			It(TEXT("should forward the options and resolve with the first novel conversation id"),
 				[this]()
 			{
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->CreateConversation(
 						TEXT("Be helpful"), TEXT(R"json({"model":"x"})json"));
 
@@ -243,7 +243,7 @@ namespace UE::AIAssistant
 			{
 				FakeWebApp->PendingCreatePromise =
 					MakeShared<TPromise<TValueOrError<void, FString>>>();
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->CreateConversation(TEXT(""), TEXT(""));
 
 				FakeWebApp->FireConversationUpdate(
@@ -273,7 +273,7 @@ namespace UE::AIAssistant
 					MakeConversationId(TEXT("conv-busy-001")),
 					EAIAssistantConversationUpdateType::MessagesUpdated);
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->CreateConversation(TEXT(""), TEXT(""));
 
 				// A late update from that conversation (e.g. an async tool response
@@ -292,7 +292,7 @@ namespace UE::AIAssistant
 
 			It(TEXT("should ignore non-MessagesUpdated events when learning the id"), [this]()
 			{
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->CreateConversation(TEXT(""), TEXT(""));
 
 				FakeWebApp->FireConversationUpdate(
@@ -311,7 +311,7 @@ namespace UE::AIAssistant
 			{
 				FakeWebApp->PendingCreatePromise =
 					MakeShared<TPromise<TValueOrError<void, FString>>>();
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->CreateConversation(TEXT(""), TEXT(""));
 
 				FakeWebApp->PendingCreatePromise->SetValue(
@@ -323,9 +323,9 @@ namespace UE::AIAssistant
 
 			It(TEXT("should process queued requests in order with distinct novel ids"), [this]()
 			{
-				TStrongObjectPtr<UAsyncFunctionResultString> First =
+				TStrongObjectPtr<UToolCallAsyncResultString> First =
 					State->CreateConversation(TEXT("first"), TEXT(""));
-				TStrongObjectPtr<UAsyncFunctionResultString> Second =
+				TStrongObjectPtr<UToolCallAsyncResultString> Second =
 					State->CreateConversation(TEXT("second"), TEXT(""));
 
 				// Only the head request has reached the frontend.
@@ -357,7 +357,7 @@ namespace UE::AIAssistant
 			It(TEXT("should start a request enqueued during another request's resolution exactly once"),
 				[this]()
 			{
-				TStrongObjectPtr<UAsyncFunctionResultString> First =
+				TStrongObjectPtr<UToolCallAsyncResultString> First =
 					State->CreateConversation(TEXT("first"), TEXT(""));
 
 				// Re-enter CreateConversation from First's completion broadcast.
@@ -365,11 +365,11 @@ namespace UE::AIAssistant
 				// dispatch below, so Second is enqueued while First's resolution
 				// site is still on the stack -- the shape that must not issue the
 				// new head's frontend call twice.
-				TStrongObjectPtr<UAsyncFunctionResultString> Second;
-				TStrongObjectPtr<UAsyncFunctionResultFutureHandler> Handler =
-					UAsyncFunctionResultFutureHandler::Create(First.Get());
+				TStrongObjectPtr<UToolCallAsyncResultString> Second;
+				TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Handler =
+					UToolCallAsyncResultFutureHandler::Create(First.Get());
 				Handler->GetValueAsJson().Next(
-					[this, &Second](const TValueOrError<TSharedPtr<FJsonValue>, FString>&)
+					[this, &Second](const UE::ToolsetRegistry::FJsonValueOrError&)
 					{
 						Second = State->CreateConversation(TEXT("second"), TEXT(""));
 					});
@@ -397,9 +397,9 @@ namespace UE::AIAssistant
 			{
 				FakeWebApp->PendingCreatePromise =
 					MakeShared<TPromise<TValueOrError<void, FString>>>();
-				TStrongObjectPtr<UAsyncFunctionResultString> First =
+				TStrongObjectPtr<UToolCallAsyncResultString> First =
 					State->CreateConversation(TEXT(""), TEXT(""));
-				TStrongObjectPtr<UAsyncFunctionResultString> Second =
+				TStrongObjectPtr<UToolCallAsyncResultString> Second =
 					State->CreateConversation(TEXT(""), TEXT(""));
 
 				State->HandleWebApplicationShutdown();
@@ -452,7 +452,7 @@ namespace UE::AIAssistant
 			It(TEXT("should resolve with the minted ID for a new conversation"), [this]()
 			{
 				FakeWebApp->MintedConversationId = TEXT("minted-001");
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessage(TEXT(""), TEXT("Hello"), TEXT(""));
 
 				if (!TestTrue(TEXT("ResultObject"), Result.IsValid())) return;
@@ -463,7 +463,7 @@ namespace UE::AIAssistant
 
 			It(TEXT("should resolve with the supplied ID for an existing conversation"), [this]()
 			{
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessage(TEXT("conv-supplied"), TEXT("Hi"), TEXT(""));
 
 				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
@@ -480,7 +480,7 @@ namespace UE::AIAssistant
 				FakeWebApp->GetConversationReturn =
 					MakeAgentReplyConversation(TEXT("Hi from agent"));
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
 						TEXT(""), TEXT("ping"), TEXT(""));
 
@@ -501,7 +501,7 @@ namespace UE::AIAssistant
 				FakeWebApp->GetConversationReturn =
 					MakeAgentReplyConversation(TEXT("Hi from agent"));
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
 						TEXT(""), TEXT("ping"), TEXT(""));
 
@@ -522,7 +522,7 @@ namespace UE::AIAssistant
 			{
 				FakeWebApp->MintedConversationId = TEXT("conv-stmagr-stop");
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
 						TEXT(""), TEXT("ping"), TEXT(""));
 
@@ -542,7 +542,7 @@ namespace UE::AIAssistant
 				FakeWebApp->PendingAddPromise =
 					MakeShared<TPromise<TValueOrError<FConversationId, FString>>>();
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
 						TEXT("conv-existing-stop"), TEXT("ping"), TEXT(""));
 
@@ -567,7 +567,7 @@ namespace UE::AIAssistant
 				FakeWebApp->MintedConversationId = TEXT("conv-stmagr-tool-001");
 				FakeWebApp->GetConversationReturn = FConversation{};
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
 						TEXT(""), TEXT("call a tool"), TEXT(""));
 
@@ -598,7 +598,7 @@ namespace UE::AIAssistant
 				FakeWebApp->GetConversationReturn =
 					MakeInterimToolCallConversation(TEXT("Now I'll run the script..."));
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
 						TEXT(""), TEXT("do the thing"), TEXT(""));
 
@@ -643,7 +643,7 @@ namespace UE::AIAssistant
 				FakeWebApp->GetConversationReturn =
 					MakeAgentReplyConversation(TEXT("Mine"));
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
 						TEXT(""), TEXT("ping"), TEXT(""));
 
@@ -664,7 +664,7 @@ namespace UE::AIAssistant
 			{
 				FakeWebApp->MintedConversationId = TEXT("conv-shutdown");
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
 						TEXT(""), TEXT("ping"), TEXT(""));
 
@@ -695,7 +695,7 @@ namespace UE::AIAssistant
 				ImageItem.Data = TEXT("QUJD");
 				Content.Add(ImageItem);
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendMessageAndGetReply(TEXT(""), Content, TEXT(""));
 
 				(void)TestFalse(TEXT("PendingBeforeBroadcast"), Result->bIsComplete);
@@ -729,7 +729,7 @@ namespace UE::AIAssistant
 		{
 			It(TEXT("should serialize the conversation to JSON"), [this]()
 			{
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->GetConversationJson(TEXT("conv-json-001"));
 
 				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
@@ -822,7 +822,7 @@ namespace UE::AIAssistant
 
 				FakeWebApp->MintedConversationId = TEXT("conv-unbind-001");
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					FAIAssistantInstanceAccessor::GetState(*Instance).SendTextMessageAndGetReply(
 						TEXT(""), TEXT("ping"), TEXT(""));
 
@@ -849,7 +849,7 @@ namespace UE::AIAssistant
 
 				EphemeralWebApp->MintedConversationId = TEXT("conv-webapp-shutdown");
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					FAIAssistantInstanceAccessor::GetState(*Instance).SendTextMessageAndGetReply(
 						TEXT(""), TEXT("ping"), TEXT(""));
 
@@ -878,7 +878,7 @@ namespace UE::AIAssistant
 
 				FakeWebApp->MintedConversationId = TEXT("conv-rebind");
 
-				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					FAIAssistantInstanceAccessor::GetState(*Instance).SendTextMessageAndGetReply(
 						TEXT(""), TEXT("ping"), TEXT(""));
 

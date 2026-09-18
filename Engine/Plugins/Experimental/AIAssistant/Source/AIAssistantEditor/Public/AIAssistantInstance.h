@@ -13,7 +13,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 #include "ToolsetRegistry/DelegateHandle.h"
-#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
 #include "AIAssistantConversationTypes.h"
 
@@ -91,7 +91,7 @@ public:
 	 *         string, or an error string on failure.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
-	static UE_API UAsyncFunctionResultString* CreateConversation(
+	static UE_API UToolCallAsyncResultString* CreateConversation(
 		const FString& SystemPrompt,
 		const FString& DevOptionsJson);
 
@@ -109,7 +109,7 @@ public:
 	 *         message was bound to, or an error string on failure.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
-	static UE_API UAsyncFunctionResultString* SendTextMessage(
+	static UE_API UToolCallAsyncResultString* SendTextMessage(
 		const FString& InConversationId,
 		const FString& Message,
 		const FString& HiddenContext);
@@ -134,7 +134,7 @@ public:
 	 *         string on failure or stopped generation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
-	static UE_API UAsyncFunctionResultString* SendTextMessageAndGetReply(
+	static UE_API UToolCallAsyncResultString* SendTextMessageAndGetReply(
 		const FString& InConversationId,
 		const FString& Message,
 		const FString& HiddenContext);
@@ -153,7 +153,7 @@ public:
 	 *         string on failure or stopped generation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
-	static UE_API UAsyncFunctionResultString* SendMessageAndGetReply(
+	static UE_API UToolCallAsyncResultString* SendMessageAndGetReply(
 		const FString& InConversationId,
 		const TArray<FAIAssistantContentItem>& Content,
 		const FString& HiddenContext);
@@ -167,7 +167,7 @@ public:
 	 *         or an error string on failure.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
-	static UE_API UAsyncFunctionResultString* GetConversationJson(
+	static UE_API UToolCallAsyncResultString* GetConversationJson(
 		const FString& InConversationId);
 
 protected:
@@ -211,8 +211,8 @@ private:
 	// Run UsingActiveState against the singleton's state, ensuring the state
 	// is bound to the currently active WebApplication. Returns an immediate
 	// error result if the panel is unavailable.
-	static UAsyncFunctionResultString* WithActiveState(
-		TFunctionRef<TStrongObjectPtr<UAsyncFunctionResultString>(
+	static UToolCallAsyncResultString* WithActiveState(
+		TFunctionRef<TStrongObjectPtr<UToolCallAsyncResultString>(
 			UE::AIAssistant::FAIAssistantInstanceState&)> UsingActiveState);
 
 	TSharedPtr<UE::AIAssistant::FAIAssistantInstanceState> State;

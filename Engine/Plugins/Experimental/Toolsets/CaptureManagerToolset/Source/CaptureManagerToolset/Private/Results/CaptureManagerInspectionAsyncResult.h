@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 
 #include "CaptureManagerInspectionTypes.h"
 
@@ -19,7 +19,7 @@
  * Error string carries the call-level failure; field-level details remain in Value.Findings.
  */
 UCLASS()
-class UCaptureManagerInspectionAsyncResult : public UAsyncFunctionResult
+class UCaptureManagerInspectionAsyncResult : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 

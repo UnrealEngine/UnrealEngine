@@ -23,7 +23,7 @@
 namespace ExecutionTestHelpers
 {
 	// Drives the editor world + core ticker until Result->bIsComplete or timeout.
-	bool WaitForAsyncResult(UAsyncFunctionResult* Result, UWorld* World, double TimeoutSec = 30.0)
+	bool WaitForAsyncResult(UToolCallAsyncResult* Result, UWorld* World, double TimeoutSec = 30.0)
 	{
 		if (!Result)
 		{

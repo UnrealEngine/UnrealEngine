@@ -13,20 +13,20 @@ TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolse
 
 	TEST_METHOD(DiscoverTests_ReturnsAsyncResult)
 	{
-		UAsyncFunctionResultBool* Result = UAutomationTestToolset::DiscoverTests();
+		UToolCallAsyncResultBool* Result = UAutomationTestToolset::DiscoverTests();
 		ASSERT_THAT(IsNotNull(Result));
 	}
 
 	TEST_METHOD(DiscoverTests_SecondCallReturnsReadyImmediately)
 	{
 		// First call triggers discovery (or returns ready if already done).
-		UAsyncFunctionResultBool* First = UAutomationTestToolset::DiscoverTests();
+		UToolCallAsyncResultBool* First = UAutomationTestToolset::DiscoverTests();
 		ASSERT_THAT(IsNotNull(First));
 
 		// If the first call already completed synchronously, second should be instant.
 		if (First->bIsComplete && First->Error.IsEmpty())
 		{
-			UAsyncFunctionResultBool* Second = UAutomationTestToolset::DiscoverTests();
+			UToolCallAsyncResultBool* Second = UAutomationTestToolset::DiscoverTests();
 			ASSERT_THAT(IsNotNull(Second));
 			ASSERT_THAT(IsTrue(Second->bIsComplete));
 			ASSERT_THAT(IsTrue(Second->Error.IsEmpty()));

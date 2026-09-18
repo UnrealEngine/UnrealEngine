@@ -25,7 +25,6 @@ public class PCGToolset : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",

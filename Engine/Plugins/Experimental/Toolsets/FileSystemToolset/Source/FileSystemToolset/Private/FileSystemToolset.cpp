@@ -236,7 +236,7 @@ namespace UE::FileSystemToolset::Private
 		UE::ToolsetRegistry::RaiseScriptError(FString::Printf(TEXT("FileSystemToolset: %s"), *Message));
 	}
 
-	void SetAsyncError(UAsyncFunctionResult& Result, const FString& Message)
+	void SetAsyncError(UToolCallAsyncResult& Result, const FString& Message)
 	{
 		Result.SetError(FString::Printf(TEXT("FileSystemToolset: %s"), *Message));
 	}

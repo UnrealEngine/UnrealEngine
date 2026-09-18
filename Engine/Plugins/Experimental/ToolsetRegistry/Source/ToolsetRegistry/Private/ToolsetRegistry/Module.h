@@ -8,7 +8,6 @@
 #include "Templates/UniquePtr.h"
 
 namespace UE::ToolsetRegistry { class FToolsetRegistry; }
-namespace UE::ToolsetRegistry::Internal { class FToolsetAsyncFunctionResultJsonConverter; }
 
 //
 // FToolsetRegistryModule
@@ -29,5 +28,4 @@ public:
 
 private:
 	TUniquePtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
-	TUniquePtr<UE::ToolsetRegistry::Internal::FToolsetAsyncFunctionResultJsonConverter> JsonConverter;
 };

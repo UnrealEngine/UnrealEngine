@@ -4,11 +4,11 @@
 
 #include "NiagaraToolset.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "NiagaraToolset_System.generated.h"
 
 UCLASS(BlueprintType)
-class UNiagaraToolset_AsyncSystemCompileState : public UAsyncFunctionResult
+class UNiagaraToolset_AsyncSystemCompileState : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 
@@ -24,7 +24,7 @@ public:
 };
 
 UCLASS(BlueprintType)
-class UNiagaraToolset_AsyncStackIssues : public UAsyncFunctionResult
+class UNiagaraToolset_AsyncStackIssues : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 
@@ -54,7 +54,7 @@ struct FNiagaraToolset_ApplyStackIssueFixResult
 };
 
 UCLASS(BlueprintType)
-class UNiagaraToolset_AsyncApplyStackIssueFixResult : public UAsyncFunctionResult
+class UNiagaraToolset_AsyncApplyStackIssueFixResult : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 

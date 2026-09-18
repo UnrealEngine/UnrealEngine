@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 
 #include "MetaHumanDepthGeneratorToolTypes.h"
 
@@ -25,7 +25,7 @@
  * frame count on success.
  */
 UCLASS()
-class UMetaHumanGenerateDepthAsyncResult : public UAsyncFunctionResult
+class UMetaHumanGenerateDepthAsyncResult : public UToolCallAsyncResult
 {
 	GENERATED_BODY()
 

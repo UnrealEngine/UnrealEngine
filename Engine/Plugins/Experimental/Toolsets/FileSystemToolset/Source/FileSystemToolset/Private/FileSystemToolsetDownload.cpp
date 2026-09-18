@@ -202,7 +202,7 @@ namespace UE::FileSystemToolset::Private
 		return {};
 	}
 
-	void QueueDownloadResult(const TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>& Result, const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work, FString Error)
+	void QueueDownloadResult(const TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>& Result, const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work, FString Error)
 	{
 		AsyncTask(ENamedThreads::GameThread, [Result, Work, Error = MoveTemp(Error)]()
 		{
@@ -219,13 +219,13 @@ namespace UE::FileSystemToolset::Private
 	}
 
 #if WITH_DEV_AUTOMATION_TESTS
-	void QueueDownloadResultForTesting(UAsyncFunctionResultVoid& Result, FString Error)
+	void QueueDownloadResultForTesting(UToolCallAsyncResultVoid& Result, FString Error)
 	{
-		QueueDownloadResult(MakeShared<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>(&Result), MakeShared<FTrackedAsyncWork, ESPMode::ThreadSafe>(), MoveTemp(Error));
+		QueueDownloadResult(MakeShared<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>(&Result), MakeShared<FTrackedAsyncWork, ESPMode::ThreadSafe>(), MoveTemp(Error));
 	}
 #endif
 
-	void TryCompleteDownloadResult(const TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>& Result, const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work, const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, FString Error)
+	void TryCompleteDownloadResult(const TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>& Result, const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work, const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, FString Error)
 	{
 		if (!TryClaimDownloadCompletion(CompletionClaimed))
 		{
@@ -240,7 +240,7 @@ namespace UE::FileSystemToolset::Private
 		FDownloadOperation(const FDownloadOperation&) = delete;
 		FDownloadOperation& operator=(const FDownloadOperation&) = delete;
 
-		static void Start(const FString& Url, const FString& FullPath, bool bOverwrite, const TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>& Result, const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work)
+		static void Start(const FString& Url, const FString& FullPath, bool bOverwrite, const TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>& Result, const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work)
 		{
 			TSharedRef<FDownloadOperation, ESPMode::ThreadSafe> Operation = MakeShared<FDownloadOperation, ESPMode::ThreadSafe>(FullPath, bOverwrite, Result, Work);
 			Operation->Request = GetDownloadHttpClient().TryCreateRequest(FHttpRequestParams());
@@ -263,7 +263,7 @@ namespace UE::FileSystemToolset::Private
 			}
 		}
 
-		FDownloadOperation(const FString& InFullPath, bool bInOverwrite, const TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>& InResult, const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& InWork) : FullPath(InFullPath), Result(InResult), Work(InWork), CompletionClaimed(MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false)), bOverwrite(bInOverwrite)
+		FDownloadOperation(const FString& InFullPath, bool bInOverwrite, const TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>& InResult, const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& InWork) : FullPath(InFullPath), Result(InResult), Work(InWork), CompletionClaimed(MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false)), bOverwrite(bInOverwrite)
 		{
 		}
 
@@ -273,10 +273,10 @@ namespace UE::FileSystemToolset::Private
 			Monitor = InResponse.GetMonitor();
 			AddActiveDownloadMonitor(Monitor);
 			const TRefCountPtr<IHttpResponseMonitor> RequestMonitor = Monitor;
-			Work->SetTickerHandle(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([CompletionClaimed = CompletionClaimed, WeakResult = TWeakObjectPtr<UAsyncFunctionResultVoid>(Result->Get()), WeakWork = Work.ToWeakPtr(), RequestMonitor](float)
+			Work->SetTickerHandle(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([CompletionClaimed = CompletionClaimed, WeakResult = TWeakObjectPtr<UToolCallAsyncResultVoid>(Result->Get()), WeakWork = Work.ToWeakPtr(), RequestMonitor](float)
 			{
 				const TSharedPtr<FTrackedAsyncWork, ESPMode::ThreadSafe> PinnedWork = WeakWork.Pin();
-				UAsyncFunctionResultVoid* PinnedResult = WeakResult.Get();
+				UToolCallAsyncResultVoid* PinnedResult = WeakResult.Get();
 				if (!PinnedWork.IsValid() || !PinnedResult)
 				{
 					return false;
@@ -385,7 +385,7 @@ namespace UE::FileSystemToolset::Private
 		}
 
 		FString FullPath;
-		TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe> Result;
+		TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe> Result;
 		TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe> Work;
 		TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CompletionClaimed;
 		bool bOverwrite;
@@ -483,7 +483,7 @@ bool IsBlockedAddressBytes(TConstArrayView<uint8> Address)
 	return bIPv4Compatible || bIPv4Translated || bNAT64 || bLocalNAT64 || bSixToFour || bSiteLocal || bUniqueLocal || bLinkLocal || bMulticast;
 }
 
-bool PollAddressResolution(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, double DeadlineSeconds, UAsyncFunctionResult& InOutResult)
+bool PollAddressResolution(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, double DeadlineSeconds, UToolCallAsyncResult& InOutResult)
 {
 	if (!PollRequestCancellation(CompletionClaimed, []() {}, InOutResult))
 	{
@@ -500,7 +500,7 @@ bool PollAddressResolution(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSa
 	return false;
 }
 
-bool PollRequestCancellation(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, TFunctionRef<void()> CancelRequest, UAsyncFunctionResult& InOutResult)
+bool PollRequestCancellation(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, TFunctionRef<void()> CancelRequest, UToolCallAsyncResult& InOutResult)
 {
 	if (CompletionClaimed->load())
 	{
@@ -520,9 +520,9 @@ bool PollRequestCancellation(const TSharedRef<std::atomic<bool>, ESPMode::Thread
 
 }
 
-UAsyncFunctionResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, const FString& DestinationPath, bool bOverwrite)
+UToolCallAsyncResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, const FString& DestinationPath, bool bOverwrite)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
 	FString FullPath;
 	if (!UE::FileSystemToolset::Private::TryResolvePath(DestinationPath, true, FullPath))
 	{
@@ -572,7 +572,7 @@ UAsyncFunctionResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, co
 			Result->SetError(TEXT("URL host resolves to a blocked address."));
 			return Result;
 		}
-		TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>(Result);
+		TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>(Result);
 		TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
 		if (!Work.IsValid() || !UE::FileSystemToolset::Private::bDownloadHttpClientInitialized.load())
 		{
@@ -584,7 +584,7 @@ UAsyncFunctionResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, co
 	}
 
 	// The resolver callback must dispatch to the game thread before touching UObject or HTTP state.
-	TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>(Result);
+	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>(Result);
 	TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
 	if (!Work.IsValid())
 	{
@@ -611,10 +611,10 @@ UAsyncFunctionResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, co
 		}
 		return bContinuePolling;
 	}), 0.05f));
-	FAsyncGetAddressInfoCallback OnAddressResolved = [Host, Url, FullPath, CompletionClaimed, bOverwrite, WeakResult = TWeakPtr<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>(StrongResult), WeakWork = Work.ToWeakPtr()](FAddressInfoResult AddressInfo)
+	FAsyncGetAddressInfoCallback OnAddressResolved = [Host, Url, FullPath, CompletionClaimed, bOverwrite, WeakResult = TWeakPtr<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe>(StrongResult), WeakWork = Work.ToWeakPtr()](FAddressInfoResult AddressInfo)
 	{
 		const FString ValidationError = UE::FileSystemToolset::Private::ValidateResolvedAddresses(Host, AddressInfo);
-		const TSharedPtr<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe> PinnedResult = WeakResult.Pin();
+		const TSharedPtr<TStrongObjectPtr<UToolCallAsyncResultVoid>, ESPMode::ThreadSafe> PinnedResult = WeakResult.Pin();
 		const TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> PinnedWork = WeakWork.Pin();
 		if (!PinnedResult.IsValid() || !PinnedWork.IsValid())
 		{

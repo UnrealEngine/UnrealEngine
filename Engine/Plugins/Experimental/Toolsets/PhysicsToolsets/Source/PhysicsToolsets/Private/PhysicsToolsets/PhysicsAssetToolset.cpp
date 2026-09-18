@@ -15,7 +15,6 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PhysicsEngine/SphereElem.h"
 #include "PhysicsEngine/SphylElem.h"
-#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -73,11 +72,6 @@ UPhysicsAsset* UPhysicsAssetToolset::CreateFromMesh(
 	const FString PackageDir = FPackageName::GetLongPackagePath(MeshPath);
 	const FString AssetName = FPackageName::GetShortName(MeshPath) + TEXT("_PhysicsAsset");
 	const FString NewPackagePath = PackageDir / AssetName;
-
-	if (!UToolsetLibrary::ValidateAssetPath(PackageDir))
-	{
-		return nullptr;
-	}
 
 	UPackage* NewPackage = CreatePackage(*NewPackagePath);
 	if (!NewPackage)

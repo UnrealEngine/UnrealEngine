@@ -15,8 +15,8 @@
 #include "LevelEditorSubsystem.h"
 #include "PCGToolsetLibraryCore.h"
 #include "Subsystems/EditorActorSubsystem.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
-#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 
 namespace UPCGToolsetAsync::Private
 {
@@ -99,7 +99,7 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGToolset::ExecuteGraphInstance(const APC
 	return AsyncResult;
 }
 
-UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline)
+UToolCallAsyncResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline)
 {
 	const FEditorModeID EM_PCGEditorModeId = TEXT("EM_PCGEditorMode");
 	ensure(IsInGameThread());
@@ -111,7 +111,7 @@ UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, con
 
 	if (!GEditor || !EditorActorSubsystem)
 	{
-		UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
+		UToolCallAsyncResultVoid* ReturnValue = NewObject<UToolCallAsyncResultVoid>();
 		ReturnValue->SetError(TEXT("Redraw: Invalid engine state (unable to retrieve editor or editor actor subsystem)."));
 		return ReturnValue;
 	}
@@ -122,7 +122,7 @@ UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, con
 		AActor** FoundActor = AllActors.FindByPredicate([&ActorLabel](AActor* Actor) { return Actor->GetActorLabel() == ActorLabel; });
 		if (!FoundActor)
 		{
-			UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
+			UToolCallAsyncResultVoid* ReturnValue = NewObject<UToolCallAsyncResultVoid>();
 			ReturnValue->SetError(TEXT("Redraw: Actor not found."));
 			return ReturnValue;
 		}
@@ -148,7 +148,7 @@ UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, con
 			UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext(true).World() : nullptr;
 			if (!EnableToolCommand->Execute(EnableToolArgs, EditorWorld, OutputDevice))
 			{
-				UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
+				UToolCallAsyncResultVoid* ReturnValue = NewObject<UToolCallAsyncResultVoid>();
 				ReturnValue->SetError(TEXT("Fail to enable draw mode."));
 				return ReturnValue;
 			}
@@ -162,7 +162,7 @@ UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, con
 
 			if (!ToolManager)
 			{
-				UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
+				UToolCallAsyncResultVoid* ReturnValue = NewObject<UToolCallAsyncResultVoid>();
 				ReturnValue->SetError(TEXT("Fail to enable draw mode."));
 				return ReturnValue;
 			}
@@ -174,7 +174,7 @@ UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, con
 			FGuid NewActorGuidName = FGuid::NewGuid();
 			FString TemporaryUniqueActorLabel = "TempDrawSplineActor_" + NewActorGuidName.ToString();
 			
-			TObjectPtr<UAsyncFunctionResultVoid> AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+			TObjectPtr<UToolCallAsyncResultVoid> AsyncResult = NewObject<UToolCallAsyncResultVoid>();
 			auto ToolEndedLambda = [
 				AsyncResult = TStrongObjectPtr(AsyncResult.Get()),
 				ActorLabel = ActorLabel,
@@ -283,13 +283,13 @@ UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, con
 		}
 		else
 		{
-			UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
+			UToolCallAsyncResultVoid* ReturnValue = NewObject<UToolCallAsyncResultVoid>();
 			ReturnValue->SetError(TEXT("Fail to get PCGEditorModule."));
 			return ReturnValue;
 		}
 	}
 
-	UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
+	UToolCallAsyncResultVoid* ReturnValue = NewObject<UToolCallAsyncResultVoid>();
 	ReturnValue->SetError(TEXT("Unknown error."));
 	return ReturnValue;
 }

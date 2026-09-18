@@ -4,8 +4,8 @@
 
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
-#include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "UObject/Object.h"
 
 #include "UToolsetRegistry.generated.h"
@@ -57,9 +57,9 @@ public:
 	// Pass the enclosing tool call as ParentCall to dispatch a sub-tool: it inherits the parent's
 	// cancellation token. Null makes this a standalone call, which is not cancellable.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static UE_API UAsyncFunctionResultString* ExecuteTool(
+	static UE_API UToolCallAsyncResultString* ExecuteTool(
 		const FString& ToolsetName, const FString& ToolName, const FString& JsonInput,
-		UAsyncFunctionResult* ParentCall = nullptr);
+		UToolCallAsyncResult* ParentCall = nullptr);
 
 	// Get toolset JSON schema for a toolset class.
 	// Meant for use while testing.

@@ -20,7 +20,6 @@ public class GameFeaturesToolset : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
-				"AsyncFunctionResult",
 				"CoreUObject",
 				"Engine",
 				"GameFeatures",

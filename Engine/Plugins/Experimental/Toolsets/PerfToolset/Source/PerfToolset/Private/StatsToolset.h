@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResultJson.h"
+#include "ToolsetRegistry/ToolCallAsyncResultJson.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "StatsToolset.generated.h"
@@ -14,7 +14,7 @@
  * a nested tree of {Name, InclusiveMs, ExclusiveMs, Children?} nodes.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class UStatsFrameTreeResult : public UAsyncFunctionResultJson
+class UStatsFrameTreeResult : public UToolCallAsyncResultJson
 {
 	GENERATED_BODY()
 
@@ -27,7 +27,7 @@ public:
  * {Name, Value, Unit} rows sampled from a single stat group.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class UStatCountersResult : public UAsyncFunctionResultJson
+class UStatCountersResult : public UToolCallAsyncResultJson
 {
 	GENERATED_BODY()
 

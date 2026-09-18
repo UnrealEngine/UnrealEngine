@@ -16,7 +16,6 @@
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundSource.h"
-#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 
 namespace UE::MetaSoundToolset::Private
@@ -399,11 +398,6 @@ FString UMetaSoundAuthoringToolset::BuildToAsset(const FString& BuilderName, con
 
 	UMetaSoundBuilderBase* Builder = FindBuilderOrRaise(BuilderName);
 	if (!Builder)
-	{
-		return FString();
-	}
-
-	if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
 	{
 		return FString();
 	}

@@ -14,9 +14,7 @@ public class MetaHumanDepthGeneratorToolset : ModuleRules
 		{
 			"CoreUObject",
 			"Engine",
-			"AsyncFunctionResult",     // UAsyncFunctionResult
-			"ToolsetRegistry",         // UToolsetDefinition / UToolsetRegistry
-			"ToolsetRegistryEditor",   // UToolsetLibrary::ValidateAssetPath
+			"ToolsetRegistry",         // UToolsetDefinition / UToolCallAsyncResult / UToolsetRegistry
 			"CaptureDataCore",         // UFootageCaptureData / UCameraCalibration
 			"MetaHumanCaptureSource",  // EMetaHumanCaptureDepthPrecisionType / EMetaHumanCaptureDepthResolutionType
 			"MetaHumanDepthGenerator", // Internal/MetaHumanDepthGenerationService.h - the dialog-free generation service

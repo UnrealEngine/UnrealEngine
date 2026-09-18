@@ -19,7 +19,6 @@
 #include "MetaHumanIdentityPromotedFrames.h"
 #include "Misc/PackageName.h"
 #include "PromotedFrameUtils.h"
-#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanAnimatorTools"
@@ -118,14 +117,6 @@ static bool ResolveAssetDestination(const FString& InPackagePath, const FString&
 			OutError = MakeIdentityError(TEXT("InvalidParams:PackagePath"),
 				FString::Printf(TEXT("'%s' is not a valid content folder, so no asset can be created there."), *OutPackagePath),
 				TEXT("Pass a mounted content folder such as /Game/MetaHumans, or leave PackagePath empty to create the asset beside its source. Ask the user which folder they want; do not guess one."));
-			return false;
-		}
-
-		if (!UToolsetLibrary::ValidateAssetPath(OutPackagePath))
-		{
-			OutError = MakeIdentityError(TEXT("InvalidParams:PackagePath"),
-				FString::Printf(TEXT("'%s' is outside this project's valid asset roots."), *OutPackagePath),
-				TEXT("Pass a mounted content folder such as /Game/MetaHumans, or leave PackagePath empty to create the asset beside its source."));
 			return false;
 		}
 	}

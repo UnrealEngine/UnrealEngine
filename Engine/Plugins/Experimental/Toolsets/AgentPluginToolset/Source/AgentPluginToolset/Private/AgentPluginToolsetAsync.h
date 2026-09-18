@@ -7,7 +7,7 @@
 
 #include <atomic>
 
-class UAsyncFunctionResult;
+class UToolCallAsyncResult;
 
 namespace UE::AgentPluginToolset::Private
 {
@@ -26,6 +26,6 @@ namespace UE::AgentPluginToolset::Private
 
 	TSharedPtr<FTrackedAsyncWork, ESPMode::ThreadSafe> BeginTrackedAsyncWork();
 	void InitializeTrackedAsyncWork();
-	void ScheduleCapabilityDiscoveryTimeout(const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work, UAsyncFunctionResult& Result);
+	void ScheduleCapabilityDiscoveryTimeout(const TSharedRef<FTrackedAsyncWork, ESPMode::ThreadSafe>& Work, UToolCallAsyncResult& Result);
 	void ShutdownTrackedAsyncWork();
 }
