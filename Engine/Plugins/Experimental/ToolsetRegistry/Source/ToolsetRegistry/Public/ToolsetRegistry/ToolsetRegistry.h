@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
@@ -19,6 +20,7 @@
 #define UE_API TOOLSETREGISTRY_API
 
 class FToolsetRegistryModule;
+class UObject;
 
 namespace UE::ToolsetRegistry
 {
@@ -160,6 +162,9 @@ namespace UE::ToolsetRegistry
 		// Calls SetNameFilters on every registered toolset, then broadcasts
 		// OnToolsetRegistryChanged. Called after any change to BlockedNames or AllowedNames.
 		void ApplyFiltersToAllToolsets();
+
+		// Retire the toolset who are behing unloaded
+		void OnCleanupUnloadingObjects(TArrayView<UObject*> UnloadingObjects);
 
 		// Cleanup permission providers that were garbage collected without being unregistered.
 		void CleanupGarbageCollectedPermissionProviders();

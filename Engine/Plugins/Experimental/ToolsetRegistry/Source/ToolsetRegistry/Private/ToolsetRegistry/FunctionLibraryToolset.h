@@ -40,6 +40,8 @@ namespace UE::ToolsetRegistry
 
 		// Returns the version of the toolset
 		UE_API virtual FString GetToolsetVersion() const override;
+
+		UE_API virtual bool IsValid() const override;
 		//~End FToolset API
 
 		// Returns the description of the toolset from the baked entry.

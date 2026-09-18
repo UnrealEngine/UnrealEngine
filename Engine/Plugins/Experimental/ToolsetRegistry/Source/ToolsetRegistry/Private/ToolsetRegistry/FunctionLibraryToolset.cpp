@@ -5,6 +5,7 @@
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
 #include "UObject/FieldIterator.h"
+#include "UObject/StrongObjectPtrTemplates.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
@@ -29,6 +30,12 @@ namespace UE::ToolsetRegistry
 		ToolsetClass = ResolvedClass;
 		ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ResolvedClass);
 		GenerateToolCallObjects();
+	}
+
+	bool FFunctionLibraryToolset::IsValid() const
+	{
+		const TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
+		return Toolset && !Toolset->HasAnyClassFlags(CLASS_NewerVersionExists);
 	}
 
 	FString FFunctionLibraryToolset::GetToolsetVersion() const

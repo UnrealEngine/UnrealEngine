@@ -51,6 +51,13 @@ namespace UE::ToolsetRegistry
 		/// Returns a description of what this toolset does and when it should be used.
 		virtual FString GetToolsetDescription() const = 0;
 
+		/// Whether this handler still refers to live backing state. Invalid handlers are removed
+		/// from the registry; unlike disabling a toolset, this releases its registered name.
+		virtual bool IsValid() const
+		{
+			return true;
+		}
+
 		/// Returns true if the toolset is enabled.
 		UE_API bool IsEnabled() const;
 

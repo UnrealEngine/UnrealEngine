@@ -3,6 +3,8 @@
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
 #include "Containers/Array.h"
+#include "Containers/ContainerAllocationPolicies.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
@@ -11,17 +13,23 @@
 #include "Editor/EditorEngine.h"
 #endif
 #include "Logging/LogVerbosity.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "Misc/Variant.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "ToolsetRegistry/ColorConverter.h"
 #include "ToolsetRegistry/EnumConverter.h"
+#include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/GuidConverter.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ReferenceConverter.h"
 #include "ToolsetRegistry/RunOnMainThread.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
@@ -136,9 +144,14 @@ namespace UE::ToolsetRegistry
 
 		TSharedPtr<FToolsetEnumConverter> EnumConverter = MakeShared<FToolsetEnumConverter>();
 		RegisterConverter(EnumConverter);
+
+		FCoreDelegates::CleanupUnloadingObjects.AddRaw(this, &FToolsetRegistry::OnCleanupUnloadingObjects);
 	}
 
-	FToolsetRegistry::~FToolsetRegistry() = default;
+	FToolsetRegistry::~FToolsetRegistry()
+	{
+		FCoreDelegates::CleanupUnloadingObjects.RemoveAll(this);
+	}
 
 	FToolsetRegistry* FToolsetRegistry::Get()
 	{
@@ -236,6 +249,43 @@ namespace UE::ToolsetRegistry
 		return AllowedNames;
 	}
 
+	void FToolsetRegistry::OnCleanupUnloadingObjects(TArrayView<UObject*> UnloadingObjects)
+	{
+		TSet<FString, DefaultKeyFuncs<FString>, TInlineSetAllocator<8>> RemovedToolsetNames;
+		for (UObject* UnloadingObject : UnloadingObjects)
+		{
+			const UClass* ToolsetClass = Cast<UClass>(UnloadingObject);
+			if (ToolsetClass && ToolsetClass->IsChildOf(UToolsetDefinition::StaticClass()))
+			{
+				FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
+				if (ToolsetHandlers.Find(ToolsetName))
+				{
+					ToolsetHandlers.Remove(ToolsetName);
+					RemovedToolsetNames.Add(MoveTemp(ToolsetName));
+				}
+			}
+		}
+
+		if (RemovedToolsetNames.IsEmpty())
+		{
+			return;
+		}
+
+		for (TMap<FName, TArray<FString>>::TIterator It = PluginToRegisteredToolsets.CreateIterator(); It; ++It)
+		{
+			It.Value().RemoveAllSwap([&RemovedToolsetNames](const FString& ToolsetName)
+			{
+				return RemovedToolsetNames.Contains(ToolsetName);
+			});
+			if (It.Value().IsEmpty())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		OnToolsetRegistryChanged.Broadcast();
+	}
+
 	bool FToolsetRegistry::RegisterToolset(TSharedPtr<FToolset> ToolsetHandler)
 	{
 		if (!ToolsetHandler.IsValid())
@@ -243,14 +293,27 @@ namespace UE::ToolsetRegistry
 			UE_LOGF(LogToolsetRegistry, Warning, "Toolset must not be null");
 			return false;
 		}
-		if (ToolsetHandlers.Contains(ToolsetHandler->GetToolsetName()))
+		if (!ToolsetHandler->IsValid())
 		{
-			UE_LOGF(
-				LogToolsetRegistry, Warning, "Toolset '%ls' already registered.",
-				*ToolsetHandler->GetToolsetName());
+			UE_LOGF(LogToolsetRegistry, Warning, "Cannot register invalid toolset '%ls'", *ToolsetHandler->GetToolsetName());
 			return false;
 		}
-		ToolsetHandlers.Add(ToolsetHandler->GetToolsetName(), ToolsetHandler);
+
+		FString ToolsetName = ToolsetHandler->GetToolsetName();
+		TSharedPtr<FToolset>* ExistingToolsetHandler = ToolsetHandlers.Find(ToolsetName);
+		if (ExistingToolsetHandler != nullptr)
+		{
+			if ((*ExistingToolsetHandler)->IsValid())
+			{
+				UE_LOGF(
+					LogToolsetRegistry, Warning, "Toolset '%ls' already registered.",
+					*ToolsetName);
+				return false;
+			}
+
+			ToolsetHandlers.Remove(ToolsetName);
+		}
+		ToolsetHandlers.Add(MoveTemp(ToolsetName), ToolsetHandler);
 
 		ToolsetHandler->SetNameFilters(BlockedNames, AllowedNames);
 
@@ -313,7 +376,7 @@ namespace UE::ToolsetRegistry
 		const FString& ToolsetName, bool LogErrors, FString* ErrorMessage)
 	{
 		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolsetName);
-		if (FoundToolsetHandler != nullptr && (*FoundToolsetHandler)->IsEnabled())
+		if (FoundToolsetHandler != nullptr && (*FoundToolsetHandler)->IsValid() && (*FoundToolsetHandler)->IsEnabled())
 		{
 			return *FoundToolsetHandler;
 		}
@@ -358,7 +421,7 @@ namespace UE::ToolsetRegistry
 		checkf(IsInGameThread(), TEXT("FToolsetRegistry::ExecuteTool must be called from the game thread."));
 
 		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolDescriptor.ToolsetName);
-		if (!FoundToolsetHandler)
+		if (!FoundToolsetHandler || !(*FoundToolsetHandler)->IsValid())
 		{
 			FString Message = FString::Printf(
 				TEXT("Toolset '%s' not found"), *ToolDescriptor.ToolsetName);
@@ -390,7 +453,7 @@ namespace UE::ToolsetRegistry
 	{
 		for (const TPair<FString, TSharedPtr<FToolset>>& Pair : ToolsetHandlers)
 		{
-			if (Pair.Value.IsValid() && Pair.Value->IsEnabled())
+			if (Pair.Value.IsValid() && Pair.Value->IsValid() && Pair.Value->IsEnabled())
 			{
 				Callback(Pair.Key, *Pair.Value);
 			}
@@ -403,6 +466,10 @@ namespace UE::ToolsetRegistry
 		Schemas.Reserve(ToolsetHandlers.Num());
 		for (const TPair<FString, TSharedPtr<FToolset>>& Pair : ToolsetHandlers)
 		{
+			if (!Pair.Value->IsValid())
+			{
+				continue;
+			}
 			// An empty schema means the toolset has nothing to advertise.
 			FToolsetJsonSchema Schema = Pair.Value->GetJsonSchema();
 			if (!Schema.IsEmpty())
