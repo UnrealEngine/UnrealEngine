@@ -377,14 +377,13 @@ void FVulkanViewport::CheckSwapChain()
 
 	if (bPlatformRequestsRecreate || bVsyncChanged)
 	{
-		FVulkanPlatformWindowContext WindowContext(WindowHandle);
-
+		// Capture the context by value. A reference to a local is only valid if the game thread
+		// blocks here until the command has run.
 		ENQUEUE_RENDER_COMMAND(UpdateVsync)(
-			[this, &WindowContext](FRHICommandListImmediate& RHICmdList)
+			[this, WindowContext = FVulkanPlatformWindowContext(WindowHandle)](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			RecreateSwapchainFromRT(RHICmdList, PixelFormat, WindowContext);
 		});
-		FlushRenderingCommands();
 	}
 }
 
