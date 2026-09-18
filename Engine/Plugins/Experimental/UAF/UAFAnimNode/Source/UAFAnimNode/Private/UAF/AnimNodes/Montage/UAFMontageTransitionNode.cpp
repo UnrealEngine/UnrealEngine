@@ -85,8 +85,8 @@ namespace UE::UAF
 
 	FUAFAnimNodePtr FUAFMontageTransitionNodeBase::SetSourceNode(FUAFAnimNodePtr NewSource)
 	{
-		FUAFAnimNodePtr Source = GetChildAt(SourceChildIndex);
-		SetChildAt(SourceChildIndex, MoveTemp(NewSource));
+		FUAFAnimNodePtr Source = GetSource();
+		SetSource(NewSource);
 		return Source;
 	}
 
@@ -95,7 +95,7 @@ namespace UE::UAF
 		SCOPED_NAMED_EVENT(AnimNode_Update_UAFMontageTransitionNode, FColor::Blue);
 
 		// Check if any nested transitions are complete
-		if (FUAFAnimNode* SourceChild = GetChildAt(SourceChildIndex))
+		if (FUAFAnimNode* SourceChild = GetSource())
 		{
 			const IUAFTransitionNode* NestedTransition = Cast<IUAFTransitionNode>(SourceChild);
 			if (NestedTransition && NestedTransition->IsComplete())
@@ -106,7 +106,7 @@ namespace UE::UAF
 						? NestedMontageTransition->PruneSource()
 						: NestedMontageTransition->PruneTarget();
 
-					SetChildAt(SourceChildIndex, NewSource);
+					SetSource(NewSource);
 				}
 			}
 		}

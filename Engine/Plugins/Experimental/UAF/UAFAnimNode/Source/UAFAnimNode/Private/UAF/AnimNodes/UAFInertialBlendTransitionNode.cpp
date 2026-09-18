@@ -87,7 +87,7 @@ namespace UE::UAF
 		else if (UpdateStage == 2)
 		{
 			// Remove "Source" from blend since we don't require it anymore
-			SetChildAt(SourceChildIndex, nullptr);
+			SetSource(nullptr);
 
 			// Set the Duration and time elapsed accouting for the missed frame
 			const float InertializationDuration = FMath::Max(Duration - PrevDeltaTime, 0.0f);
