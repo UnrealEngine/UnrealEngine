@@ -26,6 +26,30 @@ FUAFSteeringAnimOp::FUAFSteeringAnimOp()
 	InitializeAs<FUAFSteeringAnimOp>();
 }
 
+float FUAFSteeringAnimOp::ResolveAlpha(const FPoseValueBundle& Pose) const
+{
+	if (!bUseAlphaAttribute)
+	{
+		return Alpha;
+	}
+
+	if (!AlphaAttributeName.IsNone())
+	{
+		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose.FindFloatCurves())
+		{
+			const FAttributeSetIndex Index = FloatCurves->GetTypedSet().FindIndex(AlphaAttributeName);
+			if (Index.IsValid())
+			{
+				return FMath::Clamp(FloatCurves->GetValue(Index).Value, 0.0f, 1.0f);
+			}
+		}
+	}
+
+	// Nobody named the attribute, or it is not on this pose. Fade out rather than steer at full strength
+	// off a value nobody authored
+	return 0.0f;
+}
+
 void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 {
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "DeltaTime", DeltaTime);
@@ -42,11 +66,6 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootBoneTransform", FStructView::Make(RootBoneTransform));
 
 	if (DeltaTime <= UE_SMALL_NUMBER)
-	{
-		return;
-	}
-
-	if (Alpha <= UE_SMALL_NUMBER)
 	{
 		return;
 	}
@@ -70,7 +89,15 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		return;
 	}
-	
+
+	const float EffectiveAlpha = ResolveAlpha(ValueBundle->Get());
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "EffectiveAlpha", EffectiveAlpha);
+
+	if (EffectiveAlpha <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+
 	const FNamedSetSchema& NamedSet = ValueBundle->Get().GetNamedSet();
 
 	const FTypedSetSchema* AttributeTypedSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>();
@@ -150,7 +177,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 			Ratio = FMath::Clamp(Ratio, MinScaleRatio, MaxScaleRatio);
 
 			// Account for alpha
-			Ratio = FMath::Lerp(1.0f, Ratio, Alpha);
+			Ratio = FMath::Lerp(1.0f, Ratio, EffectiveAlpha);
 
 			FRotator ThisFrameRootMotionRotator(ThisFrameRootMotionTransform.GetRotation());
 			ThisFrameRootMotionRotator.Yaw *= Ratio;
@@ -186,7 +213,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 			FColor::Red, TEXT(""));
 #endif
 
-		ThisFrameRootMotionTransform.SetRotation(FQuat::Slerp(ThisFrameRootMotionTransform.GetRotation(), ThisFrameRotation, Alpha));
+		ThisFrameRootMotionTransform.SetRotation(FQuat::Slerp(ThisFrameRootMotionTransform.GetRotation(), ThisFrameRotation, EffectiveAlpha));
 	}
 
 	// Set back the updated root motion transform

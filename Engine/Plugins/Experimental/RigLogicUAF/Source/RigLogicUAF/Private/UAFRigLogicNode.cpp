@@ -14,11 +14,11 @@ UE::UAF::FUAFAnimNodePtr FUAFRigLogicNodeDesc::CreateInstance(UE::UAF::FUAFAnimG
 
 namespace UE::UAF
 {
-	FUAFRigLogicNode::FUAFRigLogicNode(FUAFAnimGraphUpdateContext& Context, const FUAFRigLogicNodeDesc& InData)
-		: FUAFModifierAnimNode(Context)
+	FUAFRigLogicNode::FUAFRigLogicNode(FUAFAnimGraphUpdateContext& Context, const FUAFRigLogicNodeDesc& InData, const FUAFAnimNodePtr& Child)
+		: FUAFOverlayModifierAnimNode(Context, InData)
 	{
 		InitializeAs<FUAFRigLogicNode>(Context);
-		InitializeModifier(Context, InData);
+		InitializeModifier(Context, InData, Child);
 
 		RigLogicOp.SetLODThreshold(InData.LODThreshold);
 		RigLogicOp.SetDebugOwner(this);

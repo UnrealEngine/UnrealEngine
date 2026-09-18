@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFOverlayModifierAnimNode.h"
 #include "UAF/AnimOps/UAFSteeringAnimOp.h"
 #include "UAFSteeringNode.generated.h"
 
@@ -15,12 +15,9 @@ namespace UE::UAF
 {
 
 USTRUCT(DisplayName = "Steering")
-struct FUAFSteeringNodeDesc : public FUAFModifierAnimNodeDesc
+struct FUAFSteeringNodeDesc : public FUAFOverlayModifierWeightDesc
 {
 	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
-	FBindableFloat Alpha = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableQuat TargetOrientation;
@@ -62,7 +59,7 @@ struct FUAFSteeringNodeDesc : public FUAFModifierAnimNodeDesc
 class FUAFSteeringNode : public FUAFModifierAnimNode
 {
 public:
-	UE_API FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData);
+	UE_API FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);
 
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 	virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
@@ -81,6 +78,8 @@ protected:
 #endif
 
 	FUAFSteeringAnimOp SteeringAnimOp;
+
+	FUAFOverlayModifierWeight OverlayWeight;
 };
 }
 

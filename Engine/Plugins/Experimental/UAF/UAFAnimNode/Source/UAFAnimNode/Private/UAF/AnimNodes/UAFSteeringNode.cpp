@@ -12,19 +12,26 @@ FUAFAnimNodePtr FUAFSteeringNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext&
 	return MakeAnimNode<FUAFSteeringNode>(Context, *this);
 }
 
-FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData)
+FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData, const FUAFAnimNodePtr& Child)
 	: FUAFModifierAnimNode(Context)
 	, Data(&InData)
 {
 	InitializeAs<FUAFSteeringNode>(Context);
-	InitializeModifier(Context, InData);
-	
-	if (FUAFAnimNodePtr Child = GetChild())
+	InitializeModifier(Context, InData, Child);
+
+	OverlayWeight.Initialize(Context, InData);
+
+	if (OverlayWeight.IsWeightEvaluationOnly())
 	{
-		// Update interfaces
-		SteeringAnimOp.RootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>();
-		SteeringAnimOp.Timeline = Child->FindInterface<IUAFAnimNodeTimeline>();
+		// The AnimOp reads the alpha off the pose during evaluation, so hand it the resolved name.
+		// Initialize reports a name nobody set, and the AnimOp treats one it cannot find as zero weight
+		SteeringAnimOp.bUseAlphaAttribute = true;
+		SteeringAnimOp.AlphaAttributeName = OverlayWeight.GetAlphaAttributeName();
 	}
+
+	const FUAFAnimNodePtr& ChildNode = GetChild();
+	SteeringAnimOp.RootMotionProvider = ChildNode->FindInterface<IUAFRootMotionProvider>();
+	SteeringAnimOp.Timeline = ChildNode->FindInterface<IUAFAnimNodeTimeline>();
 
 	SetPostAnimOp(&SteeringAnimOp);
 
@@ -50,7 +57,7 @@ UStruct* FUAFSteeringNode::GetDebugStruct() const
 void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	// Update Op with bindable values
-	SteeringAnimOp.Alpha = Data->Alpha.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.Alpha = OverlayWeight.Update(Context, *Data);
 	SteeringAnimOp.AnimatedTargetTime = Data->AnimatedTargetTime.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.DisableAdditiveBelowSpeed = Data->DisableAdditiveBelowSpeed.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.DisableSteeringBelowSpeed = Data->DisableSteeringBelowSpeed.GetValue(Context.GetVariablesOwner());
@@ -60,7 +67,14 @@ void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	SteeringAnimOp.RootMotionAngleThresholdDegrees = Data->RootMotionAngleThresholdDegrees.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.MinScaleRatio = Data->MinScaleRatio.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.MaxScaleRatio = Data->MaxScaleRatio.GetValue(Context.GetVariablesOwner());
-	
+
+	if (!OverlayWeight.IsWeightEvaluationOnly())
+	{
+		// Skip the trace in Curve mode. Alpha holds the full weight that mode reports, which would read
+		// as steering at full strength. The AnimOp traces EffectiveAlpha once it reads the attribute
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "OverlayWeight", SteeringAnimOp.Alpha);
+	}
+
 	FUAFAnimNode::PreUpdate(Context);
 }
 
@@ -72,16 +86,15 @@ void FUAFSteeringNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	SteeringAnimOp.DeltaTime = Context.GetDeltaTime();
 
-	if (FUAFAnimNodePtr Child = GetChild())
-	{
-		// Update interfaces: they can change in PreUpdate for e.g. transitions
+	// Update interfaces: they can change in PreUpdate for e.g. transitions
+	const FUAFAnimNodePtr& ChildNode = GetChild();
+
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
-		SteeringAnimOp.RootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>(CachedRootMotionProviderInterface);
-		SteeringAnimOp.Timeline = Child->FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface);
+	SteeringAnimOp.RootMotionProvider = ChildNode->FindInterface<IUAFRootMotionProvider>(CachedRootMotionProviderInterface);
+	SteeringAnimOp.Timeline = ChildNode->FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface);
 #else
-		SteeringAnimOp.RootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>();
-		SteeringAnimOp.Timeline = Child->FindInterface<IUAFAnimNodeTimeline>();
+	SteeringAnimOp.RootMotionProvider = ChildNode->FindInterface<IUAFRootMotionProvider>();
+	SteeringAnimOp.Timeline = ChildNode->FindInterface<IUAFAnimNodeTimeline>();
 #endif
-	}
 }
 }
