@@ -69,6 +69,7 @@ struct FMaterialAudit
 	UMaterialInterface* FallbackMaterial;
 	uint8 bHasAnyError : 1;
 	uint8 bHasMasked : 1;
+	uint8 bHasTranslucent : 1;
 	uint8 bHasSky : 1;
 	uint8 bCompatibleWithLumenCardSharing : 1;
 
@@ -76,13 +77,15 @@ struct FMaterialAudit
 		: FallbackMaterial(nullptr)
 		, bHasAnyError(false)
 		, bHasMasked(false)
+		, bHasTranslucent(false)
 		, bHasSky(false)
 		, bCompatibleWithLumenCardSharing(false)
 	{}
 
-	inline bool IsValid(bool bAllowMasked) const
+	// bAllowTranslucent defaults on: callers outside the engine opt in, they don't get gated silently.
+	inline bool IsValid(bool bAllowMasked, bool bAllowTranslucent = true) const
 	{
-		return !bHasAnyError && !bHasSky && (bAllowMasked || !bHasMasked);
+		return !bHasAnyError && !bHasSky && (bAllowMasked || !bHasMasked) && (bAllowTranslucent || !bHasTranslucent);
 	}
 
 	inline UMaterialInterface* GetMaterial(int32 MaterialIndex) const
@@ -159,6 +162,9 @@ ENGINE_API bool IsSupportedMaterialDomain(EMaterialDomain Domain);
 ENGINE_API bool IsSupportedShadingModel(FMaterialShadingModelField ShadingModelField);
 
 ENGINE_API bool IsMaskingAllowed(UWorld* World, bool bForceNaniteForMasked);
+
+/** Runtime switch (r.Nanite.AllowTranslucentMaterials) for whether meshes with translucent sections may render using Nanite. */
+ENGINE_API bool IsTranslucencyAllowed();
 
 enum EProxyRenderMode
 {

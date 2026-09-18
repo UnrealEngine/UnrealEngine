@@ -391,7 +391,7 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProx
 
 	const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(InMeshDesc.GetWorld(), false /* force Nanite for masked */);
 
-	bHasValidMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed);
+	bHasValidMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed, Nanite::IsTranslucencyAllowed());
 
 	checkf(InMeshDesc.Scene && InMeshDesc.Scene->GetSkeletalMeshUpdater(), TEXT("Scene cannot be null when creating a SkeletalMeshObject."));
 	UpdateHandle = InMeshDesc.Scene->GetSkeletalMeshUpdater()->Create(this);

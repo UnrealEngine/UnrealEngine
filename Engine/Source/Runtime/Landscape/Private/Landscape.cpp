@@ -8063,7 +8063,8 @@ bool ALandscapeProxy::AuditNaniteMaterials() const
 		Nanite::AuditMaterials(NaniteComponent, NaniteMaterials);
 
 		const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(GetWorld(), NaniteComponent->bForceNaniteForMasked);
-		if (!NaniteMaterials.IsValid(bIsMaskingAllowed))
+		// Exempt from the runtime translucency toggle: no fallback proxy, and bNaniteActive only refreshed by UpdateRenderingMethod.
+		if (!NaniteMaterials.IsValid(bIsMaskingAllowed, /* bAllowTranslucent */ true))
 		{
 			return false;
 		}

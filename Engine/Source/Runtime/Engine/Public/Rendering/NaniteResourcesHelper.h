@@ -179,7 +179,11 @@ namespace Nanite
 			AuditMaterials(&Component, NaniteMaterials, OutNaniteMaterials != nullptr);
 
 			const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Component.GetWorld(), Component.IsForceNaniteForMasked());
-			if (!NaniteMaterials.IsValid(bIsMaskingAllowed))
+
+			// Forced-Nanite components (landscape) have no fallback proxy, so the toggle can't apply to them.
+			const bool bIsTranslucencyAllowed = Nanite::IsTranslucencyAllowed() || Component.IsForceNaniteForMasked();
+
+			if (!NaniteMaterials.IsValid(bIsMaskingAllowed, bIsTranslucencyAllowed))
 			{
 				return false;
 			}
@@ -280,6 +284,7 @@ namespace Nanite
 				// by r.Nanite.AllowTranslucency). Otherwise the translucent material falls through as an unsupported
 				// blend mode (warned above) instead of being routed into the Nanite translucency pipeline.
 				Entry.bHasTranslucency = !Entry.bHasUnsupportedBlendMode && IsTranslucentOnlyBlendMode(BlendMode);
+				Audit.bHasTranslucent |= Entry.bHasTranslucency;
 
 				if (Material->bIsSky)
 				{

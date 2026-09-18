@@ -600,7 +600,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 	// If we didn't get a proxy, but Nanite was enabled on the asset when it was built, evaluate proxy creation
 	if (Component.HasValidNaniteData())
 	{
-		if (NaniteMaterials.IsValid(bIsMaskingAllowed))
+		if (NaniteMaterials.IsValid(bIsMaskingAllowed, Nanite::IsTranslucencyAllowed()))
 		{
 			const bool bAllowProxyRender = Nanite::GetProxyRenderMode() == Nanite::EProxyRenderMode::Allow
 #if WITH_EDITORONLY_DATA

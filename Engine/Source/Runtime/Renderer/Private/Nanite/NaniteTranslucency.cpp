@@ -409,6 +409,12 @@ void RenderTranslucency(
 			for (const FNaniteTranslucencyBin& TranslucencyBin : Context.TranslucencyBins)
 			{
 				FNaniteTranslucencyPassData* PassData = TranslucencyBin.RasterPipeline.TranslucencyPassData.Get();
+				if (PassData == nullptr)
+				{
+					// Base pass shaders were unavailable when the pipeline loaded - nothing to draw with.
+					continue;
+				}
+
 				const FMaterial* Material = PassData->Material;
 
 				const bool bShouldDraw = ShouldDrawInTranslucentBasePass(*Material, TranslucencyPass, View.AutoBeforeDOFTranslucencyBoundary);
@@ -708,8 +714,9 @@ void RenderTranslucencyExtinction(
 			for (const FNaniteTranslucencyBin& TranslucencyBin : Context.TranslucencyBins)
 			{
 				FNaniteTranslucencyPassData* PassData = TranslucencyBin.RasterPipeline.TranslucencyPassData.Get();
-				if (!PassData->AVBOITExtinctionVertexShader.IsValid() || !PassData->AVBOITExtinctionPixelShader.IsValid())
+				if (PassData == nullptr || !PassData->AVBOITExtinctionVertexShader.IsValid() || !PassData->AVBOITExtinctionPixelShader.IsValid())
 				{
+					// No pass data or no splat shaders - nothing to replay for this bin.
 					continue;
 				}
 

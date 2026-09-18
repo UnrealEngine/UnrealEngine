@@ -830,7 +830,7 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 		Nanite::FMaterialAudit NaniteMaterials{};
 		AuditMaterials(this, NaniteMaterials, true /* Set material usage flags */);
 		const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(GetWorld(), false /* force Nanite for masked */);
-		bHasValidNaniteMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed);
+		bHasValidNaniteMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed, Nanite::IsTranslucencyAllowed());
 	}
 
 	for (FPSOPrecacheVertexFactoryDataPerMaterialIndex& VFsPerMaterial : VFsPerMaterials)

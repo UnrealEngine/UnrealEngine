@@ -153,6 +153,19 @@ FAutoConsoleVariableRef CVarNaniteAllowMaskedMaterials(
 	ECVF_RenderThreadSafe
 );
 
+int32 GNaniteAllowTranslucentMaterials = 1;
+FAutoConsoleVariableRef CVarNaniteAllowTranslucentMaterials(
+	TEXT("r.Nanite.AllowTranslucentMaterials"),
+	GNaniteAllowTranslucentMaterials,
+	TEXT("Whether to allow meshes using translucent materials to render using Nanite.\n")
+	TEXT("Toggleable at runtime, unlike r.Nanite.AllowTranslucency, which must be enabled at startup for this to matter."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshes(
 	TEXT("r.RayTracing.Geometry.NaniteProxies"),
 	1,
@@ -3302,6 +3315,12 @@ bool IsMaskingAllowed(UWorld* World, bool bForceNaniteForMasked)
 	}
 	
 	return (GNaniteAllowMaskedMaterials != 0) && (bAllowedByWorld || bForceNaniteForMasked);
+}
+
+bool IsTranslucencyAllowed()
+{
+	// Runtime switch only; r.Nanite.AllowTranslucency is already folded into IsSupportedBlendMode.
+	return GNaniteAllowTranslucentMaterials != 0;
 }
 
 EProxyRenderMode GetProxyRenderMode()
