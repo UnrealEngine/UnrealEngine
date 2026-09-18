@@ -35,7 +35,6 @@ namespace UnrealGameSync
 		{
 			System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(SyncFilter));
 			OkButton = new System.Windows.Forms.Button();
-			SaveAndSyncButton = new System.Windows.Forms.Button();
 			CancButton = new System.Windows.Forms.Button();
 			FilterTextGlobal = new System.Windows.Forms.TextBox();
 			label1 = new System.Windows.Forms.Label();
@@ -66,18 +65,6 @@ namespace UnrealGameSync
 			OkButton.Text = "Save";
 			OkButton.UseVisualStyleBackColor = true;
 			OkButton.Click += OkButton_Click;
-			// 
-			// SaveAndSyncButton
-			// 
-			SaveAndSyncButton.Anchor = System.Windows.Forms.AnchorStyles.None;
-			SaveAndSyncButton.AutoSize = true;
-			SaveAndSyncButton.Margin = new System.Windows.Forms.Padding(3, 0, 3, 0);
-			SaveAndSyncButton.Name = "SaveAndSyncButton";
-			SaveAndSyncButton.Size = new System.Drawing.Size(100, 26);
-			SaveAndSyncButton.TabIndex = 1;
-			SaveAndSyncButton.Text = "Save and sync now";
-			SaveAndSyncButton.UseVisualStyleBackColor = true;
-			SaveAndSyncButton.Click += SaveAndSyncButton_Click;
 			// 
 			// CancButton
 			// 
@@ -226,19 +213,17 @@ namespace UnrealGameSync
 			// 
 			tableLayoutPanel2.AutoSize = true;
 			tableLayoutPanel2.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-			tableLayoutPanel2.ColumnCount = 5;
+			tableLayoutPanel2.ColumnCount = 4;
 			tableLayoutPanel2.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
 			tableLayoutPanel2.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
-			tableLayoutPanel2.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
 			tableLayoutPanel2.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
 			tableLayoutPanel2.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
 			tableLayoutPanel2.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 20F));
 			tableLayoutPanel2.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 20F));
 			tableLayoutPanel2.Controls.Add(ShowCombinedView, 0, 0);
 			tableLayoutPanel2.Controls.Add(FilterStatusLabel, 1, 0);
-			tableLayoutPanel2.Controls.Add(SaveAndSyncButton, 2, 0);
-			tableLayoutPanel2.Controls.Add(OkButton, 3, 0);
-			tableLayoutPanel2.Controls.Add(CancButton, 4, 0);
+			tableLayoutPanel2.Controls.Add(OkButton, 2, 0);
+			tableLayoutPanel2.Controls.Add(CancButton, 3, 0);
 			tableLayoutPanel2.Dock = System.Windows.Forms.DockStyle.Fill;
 			tableLayoutPanel2.Location = new System.Drawing.Point(16, 684);
 			tableLayoutPanel2.Margin = new System.Windows.Forms.Padding(0);
@@ -258,7 +243,7 @@ namespace UnrealGameSync
 			Controls.Add(tableLayoutPanel1);
 			Icon = (System.Drawing.Icon)resources.GetObject("$this.Icon");
 			Margin = new System.Windows.Forms.Padding(3, 5, 3, 5);
-			MaximizeBox = true;
+			MaximizeBox = false;
 			MinimizeBox = false;
 			MinimumSize = new System.Drawing.Size(674, 340);
 			Name = "SyncFilter";
@@ -277,7 +262,6 @@ namespace UnrealGameSync
 		#endregion
 
 		private System.Windows.Forms.Button OkButton;
-		private System.Windows.Forms.Button SaveAndSyncButton;
 		private System.Windows.Forms.Button CancButton;
 		private System.Windows.Forms.TextBox FilterTextGlobal;
 		private System.Windows.Forms.Label label1;

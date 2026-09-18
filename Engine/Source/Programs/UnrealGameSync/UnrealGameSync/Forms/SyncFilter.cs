@@ -193,13 +193,6 @@ namespace UnrealGameSync
 		public FilterSettings GlobalFilter;
 		public FilterSettings WorkspaceFilter;
 
-		/// <summary>
-		/// True when the dialog was closed with "Save and sync now",
-		/// asking the owner to reconcile the workspace against the new filter right away.
-		/// "Save" leaves it false.
-		/// </summary>
-		public bool ApplyRequested { get; private set; }
-
 		public SyncFilter(
 			UserWorkspaceSettings userWorkspaceSettings,
 			UserProjectSettings userProjectSettings,
@@ -280,7 +273,6 @@ namespace UnrealGameSync
 			WorkspaceControl.CategoriesCheckList.GetItemStyle = item => item is CheckListItem row ? StyleOf(row) : CategoryRowStyle.Plain;
 			GlobalControl.CategoriesCheckList.GetItemStyle = item => item is CheckListItem row ? StyleOf(row) : CategoryRowStyle.Plain;
 			WorkspaceControl.InspectButton.Click += InspectButton_Click;
-			_toolTip.SetToolTip(SaveAndSyncButton, "Saves, then reconciles the workspace now: enumerates every file and removes what the filter excludes (minutes on large workspaces). Save only stores the filter.\nThe removal is confirmed in a window first unless Options > Always Delete Files is on.");
 
 			// Right-click on the workspace tab: drop the workspace override so the row follows the global layer again.
 			_workspaceCategoriesMenu.Items.Add(_resetToGlobalItem);
@@ -470,11 +462,6 @@ namespace UnrealGameSync
 			}
 		}
 
-		/// <summary>
-		/// Shared gate for both lists: refuses toggles on rows the user does not own, asks before a check that drags
-		/// other categories on through Requires, and schedules the conflict / override refresh after a user toggle.
-		/// Returns false when the toggle was refused.
-		/// </summary>
 		private bool AllowItemCheck(CheckedListBox listBox, CheckListItem item, ItemCheckEventArgs e)
 		{
 			// Rows on through Requires refuse user toggles but must accept the programmatic Indeterminate state that marks them.
@@ -488,23 +475,11 @@ namespace UnrealGameSync
 			if (!_programmaticCheck && e.NewValue == CheckState.Checked && e.CurrentValue != CheckState.Checked)
 			{
 				// A conflicting row the preset holds on cannot be turned off from here, so the check itself must be refused.
-				CheckListItem? presetBlocker = FindCheckedItems(listBox).FirstOrDefault(other => other.Locked && Conflicts(item.UniqueId, other.UniqueId));
-				if (presetBlocker != null)
+				// The row's own tag and tooltip name the blocker, so the refusal is silent.
+				if (FindCheckedItems(listBox).Any(other => other.Locked && Conflicts(item.UniqueId, other.UniqueId)))
 				{
-					MessageBox.Show(this, $"\"{item.CategoryName}\" conflicts with \"{presetBlocker.CategoryName}\", which the preset \"{presetBlocker.Preset}\" keeps enabled.\r\n\r\nChange the preset, or choose {PresetItem.NoPresetText} and set the rows yourself.", "Sync Filter", MessageBoxButtons.OK, MessageBoxIcon.Information);
 					e.NewValue = e.CurrentValue;
 					return false;
-				}
-
-				List<string> alsoEnabled = CategoriesDraggedOnBy(listBox, item.UniqueId);
-				if (alsoEnabled.Count > 0)
-				{
-					DialogResult answer = MessageBox.Show(this, BuildRequiresWarning(item.CategoryName, alsoEnabled), "Sync Filter", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-					if (answer != DialogResult.Yes)
-					{
-						e.NewValue = e.CurrentValue;
-						return false;
-					}
 				}
 			}
 
@@ -610,34 +585,6 @@ namespace UnrealGameSync
 		}
 
 		/// <summary>
-		/// Text of the Requires warning: visible categories one per line, hidden ones (implementation groups a project
-		/// generates, not user-facing) as a single count, so the box stays readable when a category drags in dozens.
-		/// </summary>
-		private string BuildRequiresWarning(string categoryName, List<string> alsoEnabled)
-		{
-			HashSet<string> hiddenNames = new HashSet<string>(_uniqueIdToCategory.Values.Where(c => c.Hidden).Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
-			List<string> visible = alsoEnabled.Where(n => !hiddenNames.Contains(n)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-			int hidden = alsoEnabled.Count - visible.Count;
-			const int MaxNames = 12;
-			StringBuilder text = new StringBuilder();
-			text.Append($"Checking \"{categoryName}\" will also turn on (shown half-checked):\r\n");
-			foreach (string name in visible.Take(MaxNames))
-			{
-				text.Append($"\r\n    {name}");
-			}
-			if (visible.Count > MaxNames)
-			{
-				text.Append($"\r\n    ({visible.Count - MaxNames} more)");
-			}
-			if (hidden > 0)
-			{
-				text.Append($"\r\n    plus the content groups it depends on ({hidden})");
-			}
-			text.Append("\r\n\r\nContinue?");
-			return text.ToString();
-		}
-
-		/// <summary>
 		/// Everything the given rows turn on through Requires, transitively, excluding the rows themselves.
 		/// Breadth-first from each row in order, so the value is the name of the nearest requirer and the first row to reach a category wins.
 		/// Same closure as GlobalSettingsFile.EnableFilter, with the requirer kept for the row tags.
@@ -668,31 +615,6 @@ namespace UnrealGameSync
 				}
 			}
 			return requiredBy;
-		}
-
-		/// <summary>
-		/// Names of the categories that checking <paramref name="uniqueId"/> would turn on beyond what the list already enables:
-		/// hidden ones by their name, visible ones only when currently unchecked.
-		/// Force-enabling something the user switched off is the surprise the warning exists for.
-		/// </summary>
-		private List<string> CategoriesDraggedOnBy(CheckedListBox listBox, Guid uniqueId)
-		{
-			HashSet<Guid> alreadyEnabled = new HashSet<Guid>(FindCheckedItems(listBox).Select(x => x.UniqueId));
-			alreadyEnabled.UnionWith(RequiredByClosure(FindCheckedItems(listBox)).Keys);
-
-			CheckListItem candidate = listBox.Items.OfType<CheckListItem>().First(x => x.UniqueId == uniqueId);
-			IEnumerable<Guid> closure = RequiredByClosure(new[] { candidate }).Keys;
-
-			List<string> names = new List<string>();
-			foreach (Guid id in closure)
-			{
-				if (!alreadyEnabled.Contains(id) && _uniqueIdToCategory.TryGetValue(id, out WorkspaceSyncCategory? category))
-				{
-					names.Add(category.Name);
-				}
-			}
-			names.Sort(StringComparer.OrdinalIgnoreCase);
-			return names;
 		}
 
 		private void ScheduleRefreshDerivedState()
@@ -1138,31 +1060,6 @@ namespace UnrealGameSync
 			return result;
 		}
 
-		// The category list is what grows with the project, so the form takes the working height of the screen
-		// and the custom view stays a fixed strip.
-		protected override void OnLoad(EventArgs e)
-		{
-			base.OnLoad(e);
-			System.Drawing.Rectangle workingArea = Screen.FromControl(Owner ?? this).WorkingArea;
-			int targetHeight = Math.Max(MinimumSize.Height, workingArea.Height - 40);
-			if (targetHeight != Height)
-			{
-				Height = targetHeight;
-			}
-			Location = new System.Drawing.Point(
-				Math.Max(workingArea.Left, workingArea.Left + (workingArea.Width - Width) / 2),
-				Math.Max(workingArea.Top, workingArea.Top + (workingArea.Height - Height) / 2));
-			const int CustomViewHeight = 200;
-			foreach (SplitContainer split in new[] { WorkspaceControl.SplitContainer, GlobalControl.SplitContainer })
-			{
-				int distance = split.Height - split.SplitterWidth - CustomViewHeight;
-				if (distance > split.Panel1MinSize && split.Height - distance - split.SplitterWidth >= split.Panel2MinSize)
-				{
-					split.SplitterDistance = distance;
-				}
-			}
-		}
-
 		/// <summary>
 		/// Validates and captures the dialog state into GlobalFilter / WorkspaceFilter and the preset settings.
 		/// Returns false when the user chose not to continue.
@@ -1232,15 +1129,6 @@ namespace UnrealGameSync
 		{
 			if (TryAcceptSettings())
 			{
-				DialogResult = DialogResult.OK;
-			}
-		}
-
-		private void SaveAndSyncButton_Click(object sender, EventArgs e)
-		{
-			if (TryAcceptSettings())
-			{
-				ApplyRequested = true;
 				DialogResult = DialogResult.OK;
 			}
 		}

@@ -334,7 +334,7 @@ namespace UnrealGameSync.Controls
 			// 
 			SplitContainer.Panel2.Controls.Add(ViewGroupBox);
 			SplitContainer.Size = new System.Drawing.Size(1008, 786);
-			SplitContainer.SplitterDistance = 462;
+			SplitContainer.SplitterDistance = 540;
 			SplitContainer.SplitterWidth = 12;
 			SplitContainer.TabIndex = 8;
 			// 
@@ -498,7 +498,7 @@ namespace UnrealGameSync.Controls
 
 		private System.Windows.Forms.GroupBox ViewGroupBox;
 		private System.Windows.Forms.GroupBox CategoriesGroupBox;
-		public System.Windows.Forms.SplitContainer SplitContainer;
+		private System.Windows.Forms.SplitContainer SplitContainer;
 		private System.Windows.Forms.LinkLabel SyntaxButton;
 		public System.Windows.Forms.DataGridView ViewDataGrid;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;

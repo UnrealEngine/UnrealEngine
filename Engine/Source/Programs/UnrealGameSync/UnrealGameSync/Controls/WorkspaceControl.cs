@@ -7256,34 +7256,7 @@ namespace UnrealGameSync
 				_workspaceSettings.Save(_logger);
 
 				_projectSettings.Save(_logger);
-
-				if (filter.ApplyRequested)
-				{
-					ApplySyncFilterNow();
-				}
 			}
-		}
-
-		/// <summary>
-		/// Reconciles the workspace against the current sync filter at the current change:
-		/// prunes newly-excluded files and downloads newly-included ones, without version updates or build steps.
-		/// Refilter forces the workspace enumeration after an interrupted reconcile (WorkspaceUpdate.ShouldReconcileSyncFilter).
-		/// </summary>
-		private void ApplySyncFilterNow()
-		{
-			if (_workspace == null || _workspace.IsBusy())
-			{
-				MessageBox.Show("Please retry after the current sync has finished.", "Sync in Progress");
-				return;
-			}
-			if (_workspace.CurrentChangeNumber <= 0)
-			{
-				MessageBox.Show("There is no completed sync to reconcile against (a canceled sync also clears this state).\n\nRun a regular Sync to a changelist instead - it applies the current filter too.", "Apply Sync Filter");
-				return;
-			}
-			// SyncArchives keeps the filter inputs identical to a regular sync so the hash can match the stored one:
-			// with precompiled binaries selected, ZippedBinariesSyncFilter is appended to the filter on both paths.
-			StartWorkspaceUpdate(_workspace.CurrentChangeNumber, WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.SyncArchives | WorkspaceUpdateOptions.UpdateFilter | WorkspaceUpdateOptions.Refilter, null, false);
 		}
 
 		private void OptionsContextMenu_PostSyncTools_Click(object sender, EventArgs e)

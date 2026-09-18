@@ -241,7 +241,7 @@ namespace UnrealGameSync.Controls
 			// 
 			SplitContainer.Panel2.Controls.Add(ViewGroupBox);
 			SplitContainer.Size = new System.Drawing.Size(1008, 719);
-			SplitContainer.SplitterDistance = 406;
+			SplitContainer.SplitterDistance = 481;
 			SplitContainer.SplitterWidth = 12;
 			SplitContainer.TabIndex = 8;
 			// 
@@ -381,7 +381,7 @@ namespace UnrealGameSync.Controls
 		private System.Windows.Forms.GroupBox CategoriesGroupBox;
 		public LockableCheckedListBox CategoriesCheckList;
 		private LinkLabel CustomViewToggle;
-		public System.Windows.Forms.SplitContainer SplitContainer;
+		private System.Windows.Forms.SplitContainer SplitContainer;
 		private System.Windows.Forms.LinkLabel SyntaxButton;
 		private System.Windows.Forms.DataGridView ViewDataGrid;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;
