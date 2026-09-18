@@ -917,16 +917,29 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 
 	if (PendingInstallChunks.Num() > 0)
 	{
+		struct FGDKAsyncInstallContext
+		{
+			// The process-lifetime singleton outlives the async request and game-thread callback.
+			FGDKPlatformChunkInstall* ChunkInstall = nullptr;
+			TArray<FName> NamedChunks;
+		};
+
 		// async callback
 		auto AsyncInstallComplete = []( XAsyncBlock* AsyncBlock)
 		{
+			TUniquePtr<FGDKAsyncInstallContext> Context(static_cast<FGDKAsyncInstallContext*>(AsyncBlock->context));
 			// collect result
 			XPackageInstallationMonitorHandle Monitor;
 			HRESULT hResult = XPackageInstallChunksResult(AsyncBlock, &Monitor);
 			delete AsyncBlock;
 			if (FAILED(hResult))
 			{
-				UE_LOGF(LogChunkInstaller, Error, "Async named chunk install failed to start - 0x%X", hResult);
+				FString NamedChunkNames = FString::JoinBy(Context->NamedChunks, TEXT(", "), [](FName NamedChunk)
+				{
+					return NamedChunk.ToString();
+				});
+				UE_LOGF(LogChunkInstaller, Error, "Async named chunk install failed to start - 0x%X (chunks: %ls)", hResult, *NamedChunkNames);
+				Context->ChunkInstall->DoNamedChunkCompleteCallbacks(Context->NamedChunks, EChunkLocation::DoesNotExist, false);
 			}
 			else
 			{
@@ -961,6 +974,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 		{
 			// prepare the async chunk install
 			XAsyncBlock* AsyncBlock = new XAsyncBlock{};
+			AsyncBlock->context = new FGDKAsyncInstallContext{ this, ChunksToInstall.Array() };
 			AsyncBlock->queue = FGDKAsyncTaskQueue::GetGenericQueue();
 			AsyncBlock->callback = AsyncInstallComplete;
 
@@ -969,6 +983,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 			HRESULT hResult = XPackageInstallChunksAsync( PackageIdentifier, Chunks.Num(), Chunks.Get(), GDK_CHUNKINSTALL_UPDATEINTERVAL_MS, (GGDKChunkInstallSuppressUserConfirmation != 0), AsyncBlock );
 			if (FAILED(hResult))
 			{
+				delete static_cast<FGDKAsyncInstallContext*>(AsyncBlock->context);
 				delete AsyncBlock;
 				UE_LOGF(LogChunkInstaller, Error, "Failed to start async installing named chunks %ls - 0x%X", *Chunks.ToString(), hResult);
 				for (FName NamedChunk : ChunksToInstall)
