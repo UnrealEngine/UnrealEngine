@@ -36,6 +36,7 @@
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "Tools/AssetEditorContextObject.h"
+#include "Tools/VisualizerViewportOverlayContextImpl.h"
 #include "ContextObjectStore.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "GizmoEdModeInterface.h"
@@ -1572,10 +1573,19 @@ void FEditorModeTools::Tick( FEditorViewportClient* ViewportClient, float DeltaT
 	// This tool can occasionally shut down when changing worlds, auto saving, entering PIE, etc.
 	// This is the most straightforward way to keep it running all the time while letting it shut down as
 	// expected in these scenarios. It is better to do this than to try to prevent these automatic shutdowns.
-	if (VisualizerToolsContext && !VisualizerToolsContext->ToolManager->HasActiveTool(EToolSide::Mouse))
+	if (VisualizerToolsContext)
 	{
-		VisualizerToolsContext->ToolManager->SelectActiveToolType(EToolSide::Mouse, UVisualizerToolBuilder::ToolName);
-		VisualizerToolsContext->ToolManager->ActivateTool(EToolSide::Mouse);
+		if (!VisualizerToolsContext->ToolManager->HasActiveTool(EToolSide::Mouse))
+		{
+			VisualizerToolsContext->ToolManager->SelectActiveToolType(EToolSide::Mouse, UVisualizerToolBuilder::ToolName);
+			VisualizerToolsContext->ToolManager->ActivateTool(EToolSide::Mouse);
+		}
+
+		// Mouse enter and leave may desynchronize, viewport teardown fires neither.
+		if (UVisualizerViewportOverlayContextImpl* OverlayContext = VisualizerToolsContext->ToolManager->GetContextObjectStore()->FindContext<UVisualizerViewportOverlayContextImpl>())
+		{
+			OverlayContext->UpdateHostViewports();
+		}
 	}
 
 	InteractiveToolsContext->Tick(ViewportClient, DeltaTime);
@@ -2959,6 +2969,11 @@ void FEditorModeTools::InitializeVisualizer()
 		// undo buffer.
 		VisualizerToolsContext->ToolManager->ConfigureChangeTrackingMode(EToolChangeTrackingMode::NoChangeTracking);
 
+		// In the child store, so it is scoped to the visualizer tool.
+		UVisualizerViewportOverlayContextImpl* OverlayContext = NewObject<UVisualizerViewportOverlayContextImpl>(VisualizerToolsContext->ToolManager);
+		OverlayContext->SetModeManager(this);
+		VisualizerToolsContext->ToolManager->GetContextObjectStore()->AddContextObject(OverlayContext);
+
 		// Prepare tool group
 		TSharedPtr<FToolGroup> ToolGroup = MakeShared<FToolGroup>();
 
@@ -3009,6 +3024,12 @@ void FEditorModeTools::DeinitializeVisualizer()
 	}
 
 	VisualizerToolsContext->Deactivate();
+
+	if (UVisualizerViewportOverlayContextImpl* OverlayContext = VisualizerToolsContext->ToolManager->GetContextObjectStore()->FindContext<UVisualizerViewportOverlayContextImpl>())
+	{
+		OverlayContext->RemoveAllOverlayWidgets();
+	}
+
 	VisualizerToolsContext->ShutdownContext();
 	VisualizerToolsContext = nullptr;
 }

@@ -129,6 +129,22 @@ namespace LightComponentVisualizerLocals
 		return FMath::Clamp<double>(Rect.GetBarnDoorAngleDegrees(Eaccessor{}), MinBarnDoorAngleDegrees, GetRectLightBarnDoorMaxAngle());
 	}
 
+	/** One decimal: whole units look stuck on a slow drag, full precision is unreadable. */
+	FText FormatHandleValue(double Value)
+	{
+		FNumberFormattingOptions Options;
+		Options.MinimumFractionalDigits = 1;
+		Options.MaximumFractionalDigits = 1;
+
+		return FText::AsNumber(Value, &Options);
+	}
+
+	/** Every local light declares one, under the same name. */
+	FText MakeAttenuationRadiusToolTip(double AttenuationRadius)
+	{
+		return FText::Format(LOCTEXT("AttenuationRadiusToolTip", "Attenuation Radius: {0}"), FormatHandleValue(AttenuationRadius));
+	}
+
 	/** A source dimension measured outwards from the light's origin along one axis. */
 	FLightManipulatorHandleDesc DescribeSourceHandle(double Offset, const FVector& OutwardAxisLocal)
 	{
@@ -403,6 +419,45 @@ UE::InteractiveVisualizers::FVisualizerHandleStyle FSpotLightComponentVisualizer
 	return Style;
 }
 
+TOptional<FText> FSpotLightComponentVisualizer::GetHandleToolTipText(EManipulatorHandle Handle) const
+{
+	using namespace LightComponentVisualizerLocals;
+
+	verse::spot_light_component* Spot = ResolveSpotLightComponent();
+	if (Spot == nullptr)
+	{
+		return {};
+	}
+
+	// Read live, not from DescribeHandle: the caption reports the property, not where the handle sits.
+	switch (Handle)
+	{
+	case EManipulatorHandle::OuterCone_1:
+	case EManipulatorHandle::OuterCone_2:
+		return FText::Format(
+			LOCTEXT("OuterConeAngleToolTip", "Outer Cone Angle: {0}\u00B0"),
+			FormatHandleValue(Spot->GetOuterConeAngleDegrees(Eaccessor{})));
+
+	case EManipulatorHandle::InnerCone_1:
+	case EManipulatorHandle::InnerCone_2:
+		return FText::Format(
+			LOCTEXT("InnerConeAngleToolTip", "Inner Cone Angle: {0}\u00B0"),
+			FormatHandleValue(Spot->GetInnerConeAngleDegrees(Eaccessor{})));
+
+	case EManipulatorHandle::AttenuationRadius:
+		return MakeAttenuationRadiusToolTip(GetAttenuationRadiusOrDefault(*Spot));
+
+	case EManipulatorHandle::CastShadows:
+		// The action, not the state: the arrow already carries the state in its color.
+		return DoesCastShadows(*Spot)
+			? LOCTEXT("DisableCastShadowsToolTip", "Disable Cast Shadows")
+			: LOCTEXT("EnableCastShadowsToolTip", "Enable Cast Shadows");
+	}
+
+	checkNoEntry();
+	return {};
+}
+
 void FSpotLightComponentVisualizer::DrawHandle(
 	FPrimitiveDrawInterface& PDI,
 	IToolsContextRenderAPI& RenderAPI,
@@ -596,6 +651,31 @@ TOptional<FLightManipulatorHandleDesc> FSphereLightComponentVisualizer::Describe
 	return {};
 }
 
+TOptional<FText> FSphereLightComponentVisualizer::GetHandleToolTipText(EManipulatorHandle Handle) const
+{
+	using namespace LightComponentVisualizerLocals;
+
+	verse::sphere_light_component* Sphere = ResolveSphereLightComponent();
+	if (Sphere == nullptr)
+	{
+		return {};
+	}
+
+	switch (Handle)
+	{
+	case EManipulatorHandle::AttenuationRadius:
+		return MakeAttenuationRadiusToolTip(GetAttenuationRadiusOrDefault(*Sphere));
+
+	case EManipulatorHandle::SourceRadius:
+		return FText::Format(
+			LOCTEXT("SourceRadiusToolTip", "Source Radius: {0}"),
+			FormatHandleValue(Sphere->GetSourceRadius(Eaccessor{})));
+	}
+
+	checkNoEntry();
+	return {};
+}
+
 TSharedPtr<UE::InteractiveVisualizers::ITransformer> FSphereLightComponentVisualizer::MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const
 {
 	switch (Handle)
@@ -667,6 +747,37 @@ TOptional<FLightManipulatorHandleDesc> FCapsuleLightComponentVisualizer::Describ
 	case EManipulatorHandle::SourceLength:
 		// On the drawn capsule's tip, so the handle tracks the cap rather than sitting inside it.
 		return DescribeSourceHandle(0.5 * Capsule->GetSourceLength(Eaccessor{}) + SourceRadius, FVector::ZAxisVector);
+	}
+
+	checkNoEntry();
+	return {};
+}
+
+TOptional<FText> FCapsuleLightComponentVisualizer::GetHandleToolTipText(EManipulatorHandle Handle) const
+{
+	using namespace LightComponentVisualizerLocals;
+
+	verse::capsule_light_component* Capsule = ResolveCapsuleLightComponent();
+	if (Capsule == nullptr)
+	{
+		return {};
+	}
+
+	switch (Handle)
+	{
+	case EManipulatorHandle::AttenuationRadius:
+		return MakeAttenuationRadiusToolTip(GetAttenuationRadiusOrDefault(*Capsule));
+
+	case EManipulatorHandle::SourceRadius:
+		return FText::Format(
+			LOCTEXT("SourceRadiusToolTip", "Source Radius: {0}"),
+			FormatHandleValue(Capsule->GetSourceRadius(Eaccessor{})));
+
+	case EManipulatorHandle::SourceLength:
+		// The length, not the half-length plus radius the handle sits at.
+		return FText::Format(
+			LOCTEXT("SourceLengthToolTip", "Source Length: {0}"),
+			FormatHandleValue(Capsule->GetSourceLength(Eaccessor{})));
 	}
 
 	checkNoEntry();
@@ -829,6 +940,48 @@ TOptional<FLightManipulatorHandleDesc> FRectLightComponentVisualizer::DescribeHa
 			.GuideArc = MakeGuideArc(HingeLocal, OutwardAxisLocal, BarnDoorLength, AngleDegrees, GetRectLightBarnDoorMaxAngle())
 		};
 	}
+	}
+
+	checkNoEntry();
+	return {};
+}
+
+TOptional<FText> FRectLightComponentVisualizer::GetHandleToolTipText(EManipulatorHandle Handle) const
+{
+	using namespace LightComponentVisualizerLocals;
+
+	verse::rect_light_component* Rect = ResolveRectLightComponent();
+	if (Rect == nullptr)
+	{
+		return {};
+	}
+
+	switch (Handle)
+	{
+	case EManipulatorHandle::AttenuationRadius:
+		return MakeAttenuationRadiusToolTip(GetAttenuationRadiusOrDefault(*Rect));
+
+	case EManipulatorHandle::SourceWidth:
+		// The full dimension, not the half-extent the handle sits at.
+		return FText::Format(
+			LOCTEXT("SourceWidthToolTip", "Source Width: {0}"),
+			FormatHandleValue(Rect->GetSourceWidth(Eaccessor{})));
+
+	case EManipulatorHandle::SourceHeight:
+		return FText::Format(
+			LOCTEXT("SourceHeightToolTip", "Source Height: {0}"),
+			FormatHandleValue(Rect->GetSourceHeight(Eaccessor{})));
+
+	case EManipulatorHandle::BarnDoorLength:
+		return FText::Format(
+			LOCTEXT("BarnDoorLengthToolTip", "Barn Door Length: {0}"),
+			FormatHandleValue(Rect->GetBarnDoorLength(Eaccessor{})));
+
+	case EManipulatorHandle::BarnDoorAngle:
+		// The authored angle, not the drawn one: a drag can write past where the renderer stops opening the flap.
+		return FText::Format(
+			LOCTEXT("BarnDoorAngleToolTip", "Barn Door Angle: {0}\u00B0"),
+			FormatHandleValue(Rect->GetBarnDoorAngleDegrees(Eaccessor{})));
 	}
 
 	checkNoEntry();

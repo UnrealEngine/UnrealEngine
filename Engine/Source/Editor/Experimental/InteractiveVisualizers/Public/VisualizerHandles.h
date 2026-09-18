@@ -274,6 +274,13 @@ public:
 		bTransformActive = false;
 	}
 
+	virtual TOptional<FText> GetHoverToolTipText() const override
+	{
+		const TOptional<HandleIdType> Handle = bTransformActive ? SelectedHandle : HoveredHandle;
+
+		return Handle.IsSet() ? GetHandleToolTipText(Handle.GetValue()) : TOptional<FText>();
+	}
+
 	virtual void EnumerateTransformTargets(TFunctionRef<void(const FTransformTarget&)> Callback) const override
 	{
 		if (!SelectedHandle.IsSet())
@@ -350,6 +357,11 @@ protected:
 	virtual FVisualizerHandleStyle GetHandleStyle(HandleIdType Handle, EVisualizerHandleState State) const
 	{
 		return GetVisualizerHandleStyle(State);
+	}
+
+	virtual TOptional<FText> GetHandleToolTipText(HandleIdType Handle) const
+	{
+		return TOptional<FText>();
 	}
 
 	/**

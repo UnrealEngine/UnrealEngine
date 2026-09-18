@@ -24,7 +24,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InteractiveToolManager.h"
-#include "Overlay/SDraggableBoxOverlay.h"
+#include "Overlay/SAnchoredToolTipOverlay.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PrimitiveDrawInterface.h"
 #include "SceneView.h"
@@ -37,6 +37,7 @@
 #include "VisualizerColumns.h"
 #include "VisualizerInterfaces.h"
 #include "VisualizerToolGizmoSource.h"
+#include "VisualizerViewportOverlayContext.h"
 #include "Widgets/Layout/SBorder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualizerTool)
@@ -200,6 +201,8 @@ void UVisualizerTool::Setup()
 					if (UVisualizerTool* ResolvedThis = WeakThis.Get())
 					{
 						ResolvedThis->bTransformGizmoDirty = true;
+						ResolvedThis->HoverOwner = nullptr;
+						ResolvedThis->ToolTipOwner = nullptr;
 					}
 				})
 			.Compile());
@@ -274,6 +277,9 @@ void UVisualizerTool::Setup()
 	};
 	HoverBehavior->OnEndHoverFunc = [this]()
 	{
+		// Also reached when a capture begins; OnClickPress re-establishes it for the drag.
+		ToolTipOwner = nullptr;
+
 		if (HoverOwner)
 		{
 			UE_LOGF(LogVisualizerTool, Verbose, "Hover end: clearing owner=%p", HoverOwner);
@@ -292,6 +298,8 @@ void UVisualizerTool::Setup()
 	CreateGizmo();
 
 	UpdateGizmo(true);
+
+	CreateToolTipOverlay();
 
 	Super::Setup();
 }
@@ -315,6 +323,8 @@ void UVisualizerTool::Shutdown(EToolShutdownType ShutdownType)
 
 	GetToolManager()->GetPairedGizmoManager()->DestroyAllGizmosByOwner(this);
 
+	DestroyToolTipOverlay();	
+
 	if (bGizmoBuilderRegistered)
 	{
 		GetToolManager()->GetPairedGizmoManager()->DeregisterGizmoType(UEditorInteractiveGizmoManager::TransformBuilderIdentifier());
@@ -322,6 +332,50 @@ void UVisualizerTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	Super::Shutdown(ShutdownType);
+}
+
+void UVisualizerTool::CreateToolTipOverlay()
+{
+	UVisualizerViewportOverlayContext* OverlayContext = GetViewportOverlayContext();
+	if (!OverlayContext)
+	{
+		return;
+	}
+
+	ToolTipOverlay = SNew(UE::ToolWidgets::SAnchoredToolTipOverlay)
+		.ToolTipText_Lambda([WeakThis = TWeakObjectPtr<const UVisualizerTool>(this)]()
+		{
+			const UVisualizerTool* Tool = WeakThis.Get();
+			return Tool ? Tool->GetHoverToolTipText() : FText::GetEmpty();
+		});
+
+	// Anchored to the cursor
+	OverlayContext->AddOverlayWidget(ToolTipOverlay.ToSharedRef(), INDEX_NONE, EVisualizerOverlayHostPolicy::FollowCursor);
+}
+
+void UVisualizerTool::DestroyToolTipOverlay()
+{
+	if (!ToolTipOverlay.IsValid())
+	{
+		return;
+	}
+
+	if (UVisualizerViewportOverlayContext* OverlayContext = GetViewportOverlayContext())
+	{
+		OverlayContext->RemoveOverlayWidget(ToolTipOverlay.ToSharedRef());
+	}
+
+	ToolTipOverlay.Reset();
+}
+
+FText UVisualizerTool::GetHoverToolTipText() const
+{
+	return ToolTipOwner ? ToolTipOwner->GetHoverToolTipText().Get(FText::GetEmpty()) : FText::GetEmpty();
+}
+
+UVisualizerViewportOverlayContext* UVisualizerTool::GetViewportOverlayContext() const
+{
+	return GetToolManager()->GetContextObjectStore()->FindContext<UVisualizerViewportOverlayContext>();
 }
 
 void UVisualizerTool::Render(IToolsContextRenderAPI* RenderAPI)
@@ -711,6 +765,8 @@ void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
 	{
 		HoverOwner->OnHoverUpdate(DevicePos, QueriesAPI);
 	}
+
+	ToolTipOwner = HoverOwner;
 }
 
 UE::InteractiveVisualizers::ISelector* UVisualizerTool::FindSelectorDragHit(const FInputDeviceRay& Ray, FInputRayHit& OutHit) const
@@ -802,6 +858,9 @@ void UVisualizerTool::OnClickPress(const FInputDeviceRay& InDragStartPos)
 	// Only the current handle should be selected
 	ClearSelectionExcept(HandlingSelector);
 
+	// Also becomes the tooltip owner
+	ToolTipOwner = HandlingSelector;
+
 	UpdateGizmo(/* bSilent = */ true);
 
 	FHandleDragState NewDragState;
@@ -882,6 +941,7 @@ void UVisualizerTool::EndHandleDrag(bool bCancel)
 	}
 
 	HandleDragState.Reset();
+	ToolTipOwner = nullptr;
 
 	if (bCancel)
 	{

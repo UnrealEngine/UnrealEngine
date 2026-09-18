@@ -71,9 +71,11 @@ public:
 	virtual UE::Geometry::FFrame3d GetSelectionFrame() const = 0;							// embedded in local space
 	virtual UE::Geometry::FAxisAlignedBox3d GetSelectionBounds() const = 0;					// local space
 
-	// Hover dispatch: UVisualizerTool calls these each frame while no other tool is active.
-	// The tool's outer BeginHoverSequenceHitTest always returns a hit; individual selectors gate
-	// via HoverHitTest so the tool can pick the best candidate without silencing the sequence.
+	/**
+	 *  Hover dispatch: UVisualizerTool calls these each frame while no other tool is active.
+	 * The tool's outer BeginHoverSequenceHitTest always returns a hit; individual selectors gate
+	 * via HoverHitTest so the tool can pick the best candidate without silencing the sequence.
+	 */
 	virtual FInputRayHit HoverHitTest(const FInputDeviceRay& Ray, const IToolsContextQueriesAPI* QueriesAPI) const { return FInputRayHit(); }
 	virtual void OnHoverUpdate(const FInputDeviceRay& Ray, const IToolsContextQueriesAPI* QueriesAPI) {}
 	virtual void OnHoverExit() {}
@@ -96,9 +98,12 @@ public:
 		return Hit;
 	}
 
-	// Hover is suspended for the duration of the gesture, so manipulation-time feedback keys on these.
+	/** Hover is suspended for the duration of the gesture. Allow manipulation-time feedback. */
 	virtual void OnTransformBegin() {}
 	virtual void OnTransformEnd() {}
+
+	/** Caption for whatever is hovered, or manipulated once a gesture starts. Read every frame, can track a drag. */
+	virtual TOptional<FText> GetHoverToolTipText() const { return TOptional<FText>(); }
 
 	// Frustum selection: the tool passes a selection frustum built from the marquee drag rectangle.
 	//
@@ -117,8 +122,7 @@ public:
 	virtual void PreviewFrustumSelection(const FConvexVolume& SelectionFrustum) {}
 	virtual void ClearFrustumSelectionPreview() {}
 
-	// Selectors support interactive transforms by overriding this function.
-	// The override may provide an arbitrary number of transform targets.
+	/** Selectors support interactive transforms by overriding this function. The override may provide an arbitrary number of transform targets. */
 	virtual void EnumerateTransformTargets(TFunctionRef<void(const FTransformTarget&)>) const {}
 };
 

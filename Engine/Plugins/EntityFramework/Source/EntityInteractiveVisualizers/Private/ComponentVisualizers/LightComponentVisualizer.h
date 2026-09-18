@@ -198,6 +198,7 @@ protected:
 	virtual EHandleActionType ActionHandleType(EManipulatorHandle Handle) const override;
 	virtual void OnActionHandleClicked(EManipulatorHandle Handle) override;
 	virtual UE::InteractiveVisualizers::FVisualizerHandleStyle GetHandleStyle(EManipulatorHandle Handle, UE::InteractiveVisualizers::EVisualizerHandleState State) const override;
+	virtual TOptional<FText> GetHandleToolTipText(EManipulatorHandle Handle) const override;
 	virtual void DrawHandle(
 		FPrimitiveDrawInterface& PDI,
 		IToolsContextRenderAPI& RenderAPI,
@@ -240,6 +241,7 @@ protected:
 	//~ Begin TVisualizerHandleSelector Interface
 	virtual TArrayView<const EManipulatorHandle> GetHandleIds() const override { return AllHandles; }
 	virtual TSharedPtr<UE::InteractiveVisualizers::ITransformer> MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const override;
+	virtual TOptional<FText> GetHandleToolTipText(EManipulatorHandle Handle) const override;
 	//~ End TVisualizerHandleSelector Interface
 
 	virtual TOptional<FLightManipulatorHandleDesc> DescribeHandle(EManipulatorHandle Handle) const override;
@@ -270,6 +272,7 @@ protected:
 	virtual TArrayView<const EManipulatorHandle> GetHandleIds() const override { return AllHandles; }
 	virtual TSharedPtr<UE::InteractiveVisualizers::ITransformer> MakeHandleTransformer(EManipulatorHandle Handle,
 		const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const override;
+	virtual TOptional<FText> GetHandleToolTipText(EManipulatorHandle Handle) const override;
 	//~ End TVisualizerHandleSelector Interface
 
 	virtual TOptional<FLightManipulatorHandleDesc> DescribeHandle(EManipulatorHandle Handle) const override;
@@ -300,6 +303,7 @@ protected:
 	//~ Begin TVisualizerHandleSelector Interface
 	virtual TArrayView<const EManipulatorHandle> GetHandleIds() const override { return AllHandles; }
 	virtual TSharedPtr<UE::InteractiveVisualizers::ITransformer> MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const override;
+	virtual TOptional<FText> GetHandleToolTipText(EManipulatorHandle Handle) const override;
 	//~ End TVisualizerHandleSelector Interface
 
 	virtual TOptional<FLightManipulatorHandleDesc> DescribeHandle(EManipulatorHandle Handle) const override;

@@ -24,6 +24,7 @@ class IAssetViewport;
 class UTransformGizmo;
 class UTransformProxy;
 class UVisualizerToolGizmoSource;
+class UVisualizerViewportOverlayContext;
 class SWidget;
 
 /**
@@ -155,8 +156,22 @@ private:
 	};
 	TOptional<FMouseTransformState> MouseTransformState;
 
-	/** Selector that currently owns hover (received OnHoverUpdate last frame). Null when idle. */
+	/** Selector that currently owns hover (received OnHoverUpdate last frame). Null when idle and also throughout a drag. */
 	ISelector* HoverOwner = nullptr;
+
+	/** Selector whose caption is shown. Follows HoverOwner, except when null during drag. */
+	ISelector* ToolTipOwner = nullptr;
+
+	/** Does nothing when no host supplies an overlay context. */
+	void CreateToolTipOverlay();
+	void DestroyToolTipOverlay();
+
+	/** Polled every frame by the overlay widget. */
+	FText GetHoverToolTipText() const;
+
+	UVisualizerViewportOverlayContext* GetViewportOverlayContext() const;
+
+	TSharedPtr<SWidget> ToolTipOverlay;
 
 	/** Tool State: */
 
