@@ -314,7 +314,7 @@ void FCharacterWardrobeParameterOverridesDetails::OnChildRowAdded(IDetailPropert
 	const FProperty* Property = RowHandle->GetProperty();
 	const FName PickerId = Property
 		? FName(*Property->GetMetaData(UE::CharacterEditPipelineTools::Private::ColorPickerIdTag)) : NAME_None;
-	if (const FColorPickerPair* Pair = ColorPickerPairs.Find(PickerId); Pair && Pair->UHandle == RowHandle)
+	if (const FColorPickerPair* Pair = ColorPickerPairs.Find(PickerId); Property && Pair && Pair->UHandle == RowHandle)
 	{
 		MakeUVColorPickerRow(InChildRow, PickerId, *Pair);
 		HierarchyDetails->AddUnmappedWarning(InChildRow, Property->GetFName(), Pair->VHandle->GetProperty()->GetFName());
