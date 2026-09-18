@@ -121,6 +121,7 @@ struct FReplicatedPhysicsTargetAsync
 		, PrevLinVel()
 		, AccumulatedSleepSeconds(0.0f)
 		, bAllowTargetAltering(false)
+		, bTeleport(false)
 		, WaitForServerFrame(INDEX_NONE)
 		, SimDecayTimeScale(1.0f)
 		, LastLODFrame(INDEX_NONE)
@@ -166,6 +167,9 @@ struct FReplicatedPhysicsTargetAsync
 
 	/** If this target is allowed to be altered, via extrapolation or target alignment via TickCount */
 	bool bAllowTargetAltering;
+
+	/** The server signaled that this object teleported, consumed by the replication mode that is replicating this target */
+	bool bTeleport;
 
 	/** ServerFrame for the target to wait on, no replication will be performed while waiting for up to date data */
 	int32 WaitForServerFrame;

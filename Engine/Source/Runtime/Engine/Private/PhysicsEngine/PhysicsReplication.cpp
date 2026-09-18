@@ -1640,6 +1640,8 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 				}
 #endif
 
+				Target->bTeleport = true;
+
 				// Stamp the particle (and any cluster-union children) so AccumulateErrorIfNecessary skips error
 				// accumulation if a resim window ever covers this teleport frame. Don't create RewindData here.
 				if (Chaos::FRewindData* RewindData = RigidsSolver ? RigidsSolver->GetRewindData() : nullptr)
@@ -1677,13 +1679,6 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 #endif
 					}
 				}
-
-				if (Input.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
-				{
-					// Force a hard snap via the existing AccumulatedErrorSeconds threshold. The snap target is
-					// Target->PrevPosTarget which is assigned below the legacy heuristic and read by ApplyTargetStatesAsync.
-					Target->AccumulatedErrorSeconds = PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccumulationSeconds + 1.0f;
-				}
 			}
 
 			LastSeq = IncomingSeq;
@@ -1709,9 +1704,8 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 
 				if (PossibleDistanceSquared < PosOffset.SizeSquared())
 				{
-					// A teleport has most likely happened, set accumulated error seconds to above limit for hard snapping
-					// TODO: Don't piggyback on AccumulatedErrorSeconds (potentially implement ERigidBodyFlags::Teleported)
-					Target->AccumulatedErrorSeconds = PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccumulationSeconds + 1.0f;
+					// A teleport has most likely happened
+					Target->bTeleport = true;
 				}
 			}
 		}
@@ -2208,6 +2202,8 @@ void FPhysicsReplicationAsync::DefaultReplication_DEPRECATED(Chaos::FRigidBodyHa
 /** Default replication, run in simulation tick */
 bool FPhysicsReplicationAsync::DefaultReplication(Chaos::FPBDRigidParticleHandle* Handle, FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds)
 {
+	Target.bTeleport = false; // Teleport not implemented in Default Replication, clear the flag
+
 	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
 	if (RigidsSolver == nullptr)
 	{
@@ -2560,6 +2556,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 		if (Angle < PhysicsReplicationCVars::PredictiveInterpolationCVars::EarlyOutAngle)
 		{
 			// Early Out
+			Target.bTeleport = false;
 			return EndReplicationHelper(Target, true);
 		}
 	}
@@ -2581,12 +2578,21 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 	const FVector TargetAngVel = FVector(FMath::DegreesToRadians(Target.TargetState.AngVel)); // Radians
 
 	/** --- Reconciliation --- */
-	const bool bHardSnap = (!bCanSimulate && PhysicsReplicationCVars::PredictiveInterpolationCVars::bKinematicHardSnap)
+	const bool bHardSnap = Target.bTeleport
+		|| (!bCanSimulate && PhysicsReplicationCVars::PredictiveInterpolationCVars::bKinematicHardSnap)
 		|| Target.AccumulatedErrorSeconds > PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccumulationSeconds
 		|| PhysicsReplicationCVars::PredictiveInterpolationCVars::bAlwaysHardSnap;
 
 	if (bHardSnap)
 	{
+#if !UE_BUILD_SHIPPING
+		if (Target.bTeleport && PhysicsReplicationCVars::LogTeleportSequence != 0)
+		{
+			UE_LOGF(LogPhysics, Log, "[TeleportSeq] hard snapping via PredictiveInterpolation on ServerFrame=%d", Target.ServerFrame);
+		}
+#endif
+
+		Target.bTeleport = false;
 		Target.AccumulatedErrorSeconds = 0.0f;
 
 		if (Handle->IsKinematic())
@@ -3071,6 +3077,8 @@ bool FPhysicsReplicationAsync::ShouldResimulateParticle(const Chaos::FPBDRigidPa
 /** Compare states and trigger resimulation if needed */
 bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleHandle* Handle, FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds)
 {
+	Target.bTeleport = false; // Resimulation handles teleport via FRewindData and it's already registered there by this point
+
 	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
 	if (!RigidsSolver)
 	{
