@@ -13,12 +13,13 @@ class UPCGPin;
 class UPVTestScenario;
 class UProceduralVegetation;
 
-#if WITH_DEV_AUTOMATION_TESTS
+// The scenario tests drive PCG graph execution through its inspection API, which is editor only.
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 namespace PVScenarioTests
 {
 	extern void RegenerateScenarioResults(TArray<TWeakObjectPtr<UPVTestScenario>> TestScenarios, TFunction<void()> OnRegenerationComplete);
 };
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 USTRUCT()
 struct FPVPinResultKey

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVTestScenario.h"
+#include "Tests/ScenarioTests/PVTestScenario.h"
 #include "PCGPin.h"
 #include "PCGNode.h"
 #include "PCGGraph.h"
@@ -21,7 +21,7 @@ FPVPinResultKey::FPVPinResultKey(const UPCGPin* InPin)
 
 void UPVTestScenario::RegenerateResults()
 {
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 	if (bIsRegeneratingRestults)
 	{
 		return;
