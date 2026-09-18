@@ -1171,10 +1171,19 @@ void RasterizeHardware(
 				SortBuffers.RemoteValueUAVs[0] = PassParameters->RemoteValueUAVs0->GetRHI();
 				SortBuffers.RemoteValueUAVs[1] = PassParameters->RemoteValueUAVs1->GetRHI();
 
+				const FRHITransitionInfo SortBufferToUAV[] = {
+					FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[0],   ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+					FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[1],   ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+					FRHITransitionInfo(SortBuffers.RemoteValueUAVs[0], ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+					FRHITransitionInfo(SortBuffers.RemoteValueUAVs[1], ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+				};
+				RHICmdList.Transition(MakeArrayView(SortBufferToUAV));
+
 				const int32 ResultIndex = bGpuDrivenPipeline
 					? SortGPUBuffersIndirect(RHICmdList, SortBuffers, 0, KeyMask, PassParameters->SplatCountSRV->GetRHI(), ShaderPlatform)
 					: SortGPUBuffers(RHICmdList, SortBuffers, 0, KeyMask, SortElementCount, ShaderPlatform);
 				check(ResultIndex == SortedBufferIndex);
+				RHICmdList.Transition(MakeArrayView(SortBufferToUAV));
 			});
 	}
 
