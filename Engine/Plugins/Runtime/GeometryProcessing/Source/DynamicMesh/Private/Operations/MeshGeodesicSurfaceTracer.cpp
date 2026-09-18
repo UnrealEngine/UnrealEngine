@@ -44,6 +44,7 @@ namespace
 	{
 		static const int32 AddOneModThree[3] = { 1, 2, 0 };
 		static const int32 AddTwoModThree[3] = { 2, 0, 1 };
+		checkSlow(PivotIndex >= 0 && PivotIndex < 3);
 		return FIndex3i(SrcIndex3[PivotIndex], SrcIndex3[AddOneModThree[PivotIndex]], SrcIndex3[AddTwoModThree[PivotIndex]]);
 	}
 

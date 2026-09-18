@@ -115,6 +115,13 @@
 
 #define LZ4_STATIC_LINKING_ONLY  /* LZ4_DISTANCE_MAX */
 #include "Compression/lz4.h"
+
+/* UE: analyzer-only attribute for arithmetic on a null dictionary or source of size 0 (core.NullPointerArithm) */
+#if defined(__clang_analyzer__)
+#  define LZ4_UE_ANALYZER_SUPPRESS [[clang::suppress]]
+#else
+#  define LZ4_UE_ANALYZER_SUPPRESS
+#endif
 /* see also "memory routines" below */
 
 
@@ -1656,7 +1663,7 @@ int LZ4_compress_fast_continue (LZ4_stream_t* LZ4_stream,
     }
 
     /* Check overlapping input/dictionary space */
-    {   const char* const sourceEnd = source + inputSize;
+    {   LZ4_UE_ANALYZER_SUPPRESS const char* const sourceEnd = source + inputSize;
         if ((sourceEnd > (const char*)streamPtr->dictionary) && (sourceEnd < dictEnd)) {
             streamPtr->dictSize = (U32)(dictEnd - sourceEnd);
             if (streamPtr->dictSize > 64 KB) streamPtr->dictSize = 64 KB;
@@ -1855,7 +1862,7 @@ LZ4_decompress_unsafe_generic(
                 if (offset > (size_t)(op - prefixStart)) {
                     /* extDict scenario */
                     const BYTE* const dictEnd = dictStart + dictSize;
-                    const BYTE* extMatch = dictEnd - (offset - (size_t)(op-prefixStart));
+                    LZ4_UE_ANALYZER_SUPPRESS const BYTE* extMatch = dictEnd - (offset - (size_t)(op-prefixStart));
                     size_t const extml = (size_t)(dictEnd - extMatch);
                     if (extml > ml) {
                         /* match entirely within extDict */
@@ -2074,13 +2081,13 @@ LZ4_decompress_generic(
 
                 if (length <= (size_t)(lowPrefix-match)) {
                     /* match fits entirely within external dictionary : just copy */
-                    LZ4_memmove(op, dictEnd - (lowPrefix-match), length);
+                    LZ4_UE_ANALYZER_SUPPRESS LZ4_memmove(op, dictEnd - (lowPrefix-match), length);
                     op += length;
                 } else {
                     /* match stretches into both external dictionary and current block */
                     size_t const copySize = (size_t)(lowPrefix - match);
                     size_t const restSize = length - copySize;
-                    LZ4_memcpy(op, dictEnd - copySize, copySize);
+                    LZ4_UE_ANALYZER_SUPPRESS LZ4_memcpy(op, dictEnd - copySize, copySize);
                     op += copySize;
                     if (restSize > (size_t)(op - lowPrefix)) {  /* overlap copy */
                         BYTE* const endOfMatch = op + restSize;
@@ -2256,13 +2263,13 @@ LZ4_decompress_generic(
 
                 if (length <= (size_t)(lowPrefix-match)) {
                     /* match fits entirely within external dictionary : just copy */
-                    LZ4_memmove(op, dictEnd - (lowPrefix-match), length);
+                    LZ4_UE_ANALYZER_SUPPRESS LZ4_memmove(op, dictEnd - (lowPrefix-match), length);
                     op += length;
                 } else {
                     /* match stretches into both external dictionary and current block */
                     size_t const copySize = (size_t)(lowPrefix - match);
                     size_t const restSize = length - copySize;
-                    LZ4_memcpy(op, dictEnd - copySize, copySize);
+                    LZ4_UE_ANALYZER_SUPPRESS LZ4_memcpy(op, dictEnd - copySize, copySize);
                     op += copySize;
                     if (restSize > (size_t)(op - lowPrefix)) {  /* overlap copy */
                         BYTE* const endOfMatch = op + restSize;

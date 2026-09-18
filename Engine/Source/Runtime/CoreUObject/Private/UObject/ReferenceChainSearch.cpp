@@ -350,10 +350,10 @@ namespace UE::ReferenceChainSearch
 					FVertex SourceVertex = InPolicy.ObjectToVertex(PreviousReferencingObject);
 					TArray<FVertex> EdgeList = CurrentEdgeList.Array();
 					const int64 BufferStartIndex = GraphBuffer.Num();
-					// During construction store edge lists relative to null to be fixed up later
-					FVertex* StartAddress = nullptr;
+					// Store edge lists relative to null for later fixup (integer arithmetic: nullptr + offset is UB)
+					FVertex* StartAddress = reinterpret_cast<FVertex*>(static_cast<UPTRINT>(BufferStartIndex) * sizeof(FVertex));
 					GraphBuffer.Append(EdgeList);
-					EdgeLists[SourceVertex - StartVertex] = TArrayView<FVertex>(StartAddress + BufferStartIndex, EdgeList.Num()); //-V769
+					EdgeLists[SourceVertex - StartVertex] = TArrayView<FVertex>(StartAddress, EdgeList.Num());
 					CurrentEdgeList.Reset();
 				}
 			}
@@ -529,7 +529,6 @@ namespace UE::ReferenceChainSearch
 		// Merge all edge lists into a single edge list, leaving the actual data in individual buffers
 		void MergeGraph(TArray<TConstArrayView<FVertex>>& OutMergedEdgeLists)
 		{
-			FVertex* OldBase = nullptr;
 			for (FThreadData& Thread : AllThreadData)
 			{
 				Thread.FlushEdgeList(Policy);
@@ -538,7 +537,9 @@ namespace UE::ReferenceChainSearch
 				{
 					TConstArrayView<FVertex> TempEdgeList = Thread.EdgeLists[i];
 					FVertex SourceVertex = Thread.StartVertex + i;
-					TConstArrayView<FVertex> EdgeList{ TempEdgeList.GetData() - OldBase + EdgeListBase, TempEdgeList.Num() };
+					// Edge lists were stored relative to null by FlushEdgeList
+					const UPTRINT EdgeListOffset = reinterpret_cast<UPTRINT>(TempEdgeList.GetData()) / sizeof(FVertex);
+					TConstArrayView<FVertex> EdgeList{ EdgeListBase + EdgeListOffset, TempEdgeList.Num() };
 					OutMergedEdgeLists[SourceVertex] = EdgeList;
 				}
 			}
@@ -634,13 +635,14 @@ namespace UE::ReferenceChainSearch
 				TargetVertices.Add(Policy.ObjectToVertex(TargetObject));
 			}
 
-			FVertex* OldBase = nullptr;
 			for (FThreadData& Thread : AllThreadData)
 			{
 				FVertex* EdgeListBase = Thread.GraphBuffer.GetData();
 				for (int32 i = 0; i < Thread.EdgeLists.Num(); ++i)
 				{
-					TArrayView<FVertex> EdgeList{ Thread.EdgeLists[i].GetData() - OldBase + EdgeListBase, Thread.EdgeLists[i].Num() };
+					// Edge lists were stored relative to null by FlushEdgeList
+					const UPTRINT EdgeListOffset = reinterpret_cast<UPTRINT>(Thread.EdgeLists[i].GetData()) / sizeof(FVertex);
+					TArrayView<FVertex> EdgeList{ EdgeListBase + EdgeListOffset, Thread.EdgeLists[i].Num() };
 					int32 NumDirectRefs = Algo::RemoveIf(EdgeList, [&](FVertex Vertex) { return !TargetVertices.Contains(Vertex); });
 					if (NumDirectRefs != 0)
 					{

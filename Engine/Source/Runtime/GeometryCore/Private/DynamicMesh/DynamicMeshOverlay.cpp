@@ -1257,6 +1257,7 @@ void TDynamicMeshOverlay<RealType, ElementSize>::OnSplitEdge(const FDynamicMesh3
 		FIndex3i BaseTriangle0(ParentVertices[Triangle0.A], ParentVertices[Triangle0.B], ParentVertices[Triangle0.C]);
 		idx_base_a1 = BaseTriangle0.IndexOf(base_a);
 		idx_base_b1 = BaseTriangle0.IndexOf(base_b);
+		checkSlow(idx_base_a1 != FDynamicMesh3::InvalidID && idx_base_b1 != FDynamicMesh3::InvalidID);
 		int idx_base_c = IndexUtil::GetOtherTriIndex(idx_base_a1, idx_base_b1);
 
 		// create new element at lerp position
@@ -1287,6 +1288,7 @@ void TDynamicMeshOverlay<RealType, ElementSize>::OnSplitEdge(const FDynamicMesh3
 		FIndex3i BaseTriangle1(ParentVertices[Triangle1.A], ParentVertices[Triangle1.B], ParentVertices[Triangle1.C]);
 		int idx_base_a2 = BaseTriangle1.IndexOf(base_a);
 		int idx_base_b2 = BaseTriangle1.IndexOf(base_b);
+		checkSlow(idx_base_a2 != FDynamicMesh3::InvalidID && idx_base_b2 != FDynamicMesh3::InvalidID);
 		int idx_base_d = IndexUtil::GetOtherTriIndex(idx_base_a2, idx_base_b2);
 
 		int OtherNewElemID = NewElemID;

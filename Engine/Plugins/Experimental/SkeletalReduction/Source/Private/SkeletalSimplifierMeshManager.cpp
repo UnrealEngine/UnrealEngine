@@ -1774,7 +1774,8 @@ void SkeletalSimplifier::FSimplifierMeshManager::OutputMesh(MeshVertType* verts,
 			uint32 f;
 			for (f = HashTable.First(hash); HashTable.IsValid(f); f = HashTable.Next(f))
 			{
-				if (vert->vert == verts[f])
+				// f is a chain index from FHashTable, which the analyzer treats as uninitialized (core.uninitialized.ArraySubscript)
+				UE_CLANG_SUPPRESS if (vert->vert == verts[f])
 					break;
 			}
 			if (!HashTable.IsValid(f))

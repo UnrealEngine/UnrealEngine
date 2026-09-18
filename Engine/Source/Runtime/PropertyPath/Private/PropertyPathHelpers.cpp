@@ -662,6 +662,8 @@ namespace PropertyPathHelpersInternal
 				ParentProperty->CallGetter(ObjectContainerPtr, Temp);
 
 				// We resolved the property address earlier & it's containing parent, use this for relative-offset for Temp
+				// Temp is null only for Size == 0, impossible since InPropertyAddress lies inside the parent struct (core.NullPointerArithm)
+				UE_CLANG_SUPPRESS
 				uint8* TempPropertyAddress = Temp + ((uint8*)InPropertyAddress - (uint8*)ParentAddress);
 				GetValueFromProperty(OutValue, InPropertyPath, TempPropertyAddress);
 				ParentProperty->DestroyValue(Temp);

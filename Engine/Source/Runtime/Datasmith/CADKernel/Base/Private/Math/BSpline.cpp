@@ -253,7 +253,10 @@ void Interpolate1DBSpline(
 			}
 		}
 
-		DeBoorValeursBSpline(Degre, NodalVector, Segment, SpaceDimension, Derivee, currentU, &(pole_aux[0]), Derivee > 0 ? &(grad_aux[0]) : nullptr, Derivee > 1 ? &(lap_aux[0]) : nullptr, OutPoints + (Index * SpaceDimension), OutGradient + (Index * SpaceDimension), OutLaplacian + (Index * SpaceDimension));
+		// Null when that derivative order was not requested
+		double* const CurrentGradient = OutGradient ? OutGradient + (Index * SpaceDimension) : nullptr;
+		double* const CurrentLaplacian = OutLaplacian ? OutLaplacian + (Index * SpaceDimension) : nullptr;
+		DeBoorValeursBSpline(Degre, NodalVector, Segment, SpaceDimension, Derivee, currentU, &(pole_aux[0]), Derivee > 0 ? &(grad_aux[0]) : nullptr, Derivee > 1 ? &(lap_aux[0]) : nullptr, OutPoints + (Index * SpaceDimension), CurrentGradient, CurrentLaplacian);
 
 		PreviousSegment = Segment;
 	}

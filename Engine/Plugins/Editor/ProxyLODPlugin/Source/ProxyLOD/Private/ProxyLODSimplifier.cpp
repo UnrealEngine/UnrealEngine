@@ -438,7 +438,7 @@ void ProxyLOD::FQuadricMeshSimplifier::ReplaceEdgeVert(const SimpVertType* oldV,
 
 	edgeHash.Remove(hash, index);
 
-	SimpEdgeType* ExistingEdge = FindEdge(newV, otherV);
+	SimpEdgeType* ExistingEdge = newV ? FindEdge(newV, otherV) : nullptr;
 	if (ExistingEdge)
 	{
 		// Not entirely sure why this happens. I believe these are invalid edges from bridge tris.
@@ -1189,7 +1189,8 @@ void ProxyLOD::FQuadricMeshSimplifier::OutputMesh(MeshVertType* verts, uint32* i
 			uint32 f;
 			for (f = HashTable.First(hash); HashTable.IsValid(f); f = HashTable.Next(f))
 			{
-				if (vert->vert == verts[f])
+				// f is a chain index from FHashTable, which the analyzer treats as uninitialized (core.uninitialized.ArraySubscript)
+				UE_CLANG_SUPPRESS if (vert->vert == verts[f])
 					break;
 			}
 			if (!HashTable.IsValid(f))

@@ -1105,7 +1105,7 @@ void FMapProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> 
 					PropDefault = PropData;
 				}
 
-				ValueProp->ExportText_Internal(ValueStr, PropData + MapLayout.ValueOffset, EPropertyPointerType::Direct, PropDefault + MapLayout.ValueOffset, Parent, PortFlags | PPF_Delimited, ExportRootScope);
+				ValueProp->ExportText_Internal(ValueStr, PropData + MapLayout.ValueOffset, EPropertyPointerType::Direct, PropDefault ? PropDefault + MapLayout.ValueOffset : nullptr, Parent, PortFlags | PPF_Delimited, ExportRootScope);
 
 				--Count;
 			}
@@ -1144,7 +1144,7 @@ void FMapProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> 
 					PropDefault = PropData;
 				}
 
-				ValueProp->ExportText_Internal(ValueStr, PropData + MapLayout.ValueOffset, EPropertyPointerType::Direct, PropDefault + MapLayout.ValueOffset, Parent, PortFlags | PPF_Delimited, ExportRootScope);
+				ValueProp->ExportText_Internal(ValueStr, PropData + MapLayout.ValueOffset, EPropertyPointerType::Direct, PropDefault ? PropDefault + MapLayout.ValueOffset : nullptr, Parent, PortFlags | PPF_Delimited, ExportRootScope);
 
 				ValueStr += TEXT(")");
 

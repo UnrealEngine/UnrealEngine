@@ -387,7 +387,8 @@ inline uint32 FHashTable::First( uint32 Key ) const
 inline uint32 FHashTable::Next( uint32 Index ) const
 {
 	checkSlow( Index < IndexSize );
-	checkSlow( NextIndex[Index] != Index ); // check for corrupt tables
+	// NextIndex is only written by Add; the analyzer treats it as uninitialized (core.uninitialized.ArraySubscript)
+	UE_CLANG_SUPPRESS checkSlow( NextIndex[Index] != Index ); // check for corrupt tables
 	return NextIndex[ Index ];
 }
 

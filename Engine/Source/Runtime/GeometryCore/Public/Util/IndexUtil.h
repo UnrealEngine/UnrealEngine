@@ -178,9 +178,8 @@ namespace IndexUtil
 	 */
 	inline int GetOtherTriIndex(int i0, int i1)
 	{
-		// @todo can we do this with a formula? I don't see it right now.
-		static const int values[4] = { 0, 2, 1, 0 };
-		return values[i0+i1];
+		checkSlow(i0 >= 0 && i0 < 3 && i1 >= 0 && i1 < 3 && i0 != i1);
+		return 3 - i0 - i1;
 	}
 
 

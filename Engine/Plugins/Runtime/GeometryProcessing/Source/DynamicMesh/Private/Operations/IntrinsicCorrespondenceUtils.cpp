@@ -508,12 +508,14 @@ IntrinsicCorrespondenceUtils::FSignpost::FSignpost(const FDynamicMesh3& SrcMesh)
 						FIndex3i TriVIDs     = SrcMesh.GetTriangle(TID0);
 						FIndex3i TriEIDs     = SrcMesh.GetTriEdges(TID0);
 						int32 VertSubIdx     = TriVIDs.IndexOf(VID);
+						checkSlow(VertSubIdx != FDynamicMesh3::InvalidID);
 						const int32 EID      = TriEIDs[VertSubIdx];
 						const int32 NextEID  = TriEIDs[PlusTwoModThree[VertSubIdx]];
 						const int32 TID1     = Triangles[1];
 						TriVIDs              = SrcMesh.GetTriangle(TID1);
 						TriEIDs              = SrcMesh.GetTriEdges(TID1);
 						VertSubIdx           = TriVIDs.IndexOf(VID);
+						checkSlow(VertSubIdx != FDynamicMesh3::InvalidID);
 
 						if (TriEIDs[VertSubIdx] != NextEID)
 						{
@@ -535,6 +537,7 @@ IntrinsicCorrespondenceUtils::FSignpost::FSignpost(const FDynamicMesh3& SrcMesh)
 						const FIndex3i TriVIDs = SrcMesh.GetTriangle(TID);
 						const FIndex3i TriEIDs = SrcMesh.GetTriEdges(TID);
 						const int32 VertSubIdx = TriVIDs.IndexOf(VID);
+						checkSlow(VertSubIdx != FDynamicMesh3::InvalidID);
 						IntrinsicEdgeAngles[TID][VertSubIdx] = WalkedAngle;
 
 						VisitedTriSubID.Add(TID, VertSubIdx);
@@ -553,6 +556,7 @@ IntrinsicCorrespondenceUtils::FSignpost::FSignpost(const FDynamicMesh3& SrcMesh)
 						const FIndex3i TriVIDs = SrcMesh.GetTriangle(TID);
 						const FIndex3i TriEIDs = SrcMesh.GetTriEdges(TID);
 						const int32 VertSubIdx = TriVIDs.IndexOf(VID);
+						checkSlow(VertSubIdx != FDynamicMesh3::InvalidID);
 						const int32 EID        = TriEIDs[PlusTwoModThree[VertSubIdx]];
 						if (EID == ReferenceEID)
 						{

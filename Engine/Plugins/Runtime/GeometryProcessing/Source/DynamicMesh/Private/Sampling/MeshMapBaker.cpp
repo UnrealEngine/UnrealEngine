@@ -746,6 +746,7 @@ void FMeshMapBaker::BakeSample(
 {
 	// Evaluate each baker into stack allocated float buffer
 	float* Buffer = static_cast<float*>(FMemory_Alloca(sizeof(float) * BakeSampleBufferSize));
+	checkSlow(Buffer != nullptr); // FMemory_Alloca returns null for size 0
 	float* BufferPtr = Buffer;
 	const int32 NumEvaluators = Bakers.Num();
 	for (int32 Idx = 0; Idx < NumEvaluators; ++Idx)

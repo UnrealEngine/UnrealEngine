@@ -5629,6 +5629,8 @@ void CauseCrtError()
 {
 #if PLATFORM_WINDOWS
 	constexpr const char* volatile CauseCrtErrorNullptr = nullptr;
+	// Deliberate null format string (nullability.NullPassedToNonnull)
+	UE_CLANG_SUPPRESS
 	printf(CauseCrtErrorNullptr); //-V575
 #endif
 }

@@ -131,6 +131,7 @@ public:
 			ComputeSecondPass(UnsignedOffset, -SignedOffset);
 		}
 
+		// Implicit is unbound, but its storage retains stale stack captures (core.StackAddressEscape)
 		UE_CLANG_SUPPRESS return MarchingCubes;
 	}
 

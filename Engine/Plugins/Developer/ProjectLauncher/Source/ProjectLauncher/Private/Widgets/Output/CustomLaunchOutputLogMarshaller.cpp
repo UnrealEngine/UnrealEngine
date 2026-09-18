@@ -169,6 +169,11 @@ namespace ProjectLauncher
 	
 	bool FLaunchLogTextLayoutMarshaller::ParseUATCommand( const TCHAR*& CommandLinePtr, FTextRange& TextRange ) const
 	{
+		if (CommandLinePtr == nullptr)
+		{
+			return false;
+		}
+
 		const TCHAR* StartCommandLinePtr = CommandLinePtr;
 
 		const TCHAR* KnownPrefix = TEXT("Parsing command line: ");
@@ -180,7 +185,7 @@ namespace ProjectLauncher
 
 		const TCHAR* PrevCommandLinePtr = nullptr;
 		FString Token;
-		while (CommandLinePtr != nullptr && *CommandLinePtr != TEXT('\0') && FParse::Token(CommandLinePtr, Token, false))
+		while (*CommandLinePtr != TEXT('\0') && FParse::Token(CommandLinePtr, Token, false))
 		{
 			if (PrevCommandLinePtr != nullptr && !Token.StartsWith(TEXT("-")))
 			{

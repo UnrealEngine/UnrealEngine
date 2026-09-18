@@ -1800,6 +1800,7 @@ bool UncompressCopyFile(FArchive& Dest, FArchive& Source, const FPakEntry& Entry
 		PersistentBuffer = (uint8*)FMemory::Realloc(PersistentBuffer, WorkingSize);
 		BufferSize = WorkingSize;
 	}
+	check(PersistentBuffer);
 
 	uint8* UncompressedBuffer = PersistentBuffer+MaxCompressionBlockSize;
 

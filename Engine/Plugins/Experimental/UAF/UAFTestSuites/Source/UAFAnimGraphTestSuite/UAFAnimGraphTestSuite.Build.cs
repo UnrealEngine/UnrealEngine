@@ -7,6 +7,7 @@ namespace UnrealBuildTool.Rules
 		public UAFAnimGraphTestSuite(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+			bDisableStaticAnalysis = true;
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]

@@ -104,6 +104,7 @@ public:
 
 		ComputeBounds();
 		GenerateBlendAnalytic(bReuseComputed);
+		// Implicit is unbound, but its storage retains stale stack captures (core.StackAddressEscape)
 		UE_CLANG_SUPPRESS return MarchingCubes;
 	}
 
@@ -137,8 +138,8 @@ protected:
 
 		if (!bReuseComputed || ComputedSDFs.Num() != Sources.Num())
 		{
-			ComputedSDFs.Reserve(Sources.Num());
-			SDFMaxDistances.Reserve(Sources.Num());
+			ComputedSDFs.Reset(Sources.Num());
+			SDFMaxDistances.Reset(Sources.Num());
 			for (int i = 0; i < Sources.Num(); i++)
 			{
 				ComputedSDFs.Emplace(Sources[i], GridCellSize, &ComputedSpatials[i], false); // not auto-building here, to share code w/ need-rebuild path below

@@ -347,7 +347,7 @@ FRayTracingLocalShaderBindings* FMeshDrawShaderBindings::SetRayTracingShaderBind
 		Bindings.UniformBuffers[Parameter.BaseIndex] = const_cast<FRHIUniformBuffer*>(UniformBuffer);
 	}
 
-	if (LooseParameterBuffers.Num())
+	if (LooseParameterDataSize > 0)
 	{
 		const FShaderLooseParameterBufferInfo& LooseParameterBuffer = SingleShaderBindings.ParameterMapInfo.LooseParameterBuffers[0];
 		const uint8* LooseDataOffset = SingleShaderBindings.GetLooseDataStart();

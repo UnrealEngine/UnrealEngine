@@ -310,11 +310,14 @@ inline FArchive& operator<<(typename UE::Core::Private::TAlwaysFArchive<TVariant
 {
 	if (Ar.IsLoading())
 	{
-		uint8 Index;
+		uint8 Index = 0;
 		Ar << Index;
-		check(Index < sizeof...(Ts));
-
-		UE::Core::Private::TVariantLoadFromArchiveLookup<Ts...>::Load((SIZE_T)Index, Ar, Variant);
+		if (!Ar.IsError())
+		{
+			// Do not dispatch a loader after a failed read
+			check(Index < sizeof...(Ts));
+			UE::Core::Private::TVariantLoadFromArchiveLookup<Ts...>::Load((SIZE_T)Index, Ar, Variant);
+		}
 	}
 	else
 	{

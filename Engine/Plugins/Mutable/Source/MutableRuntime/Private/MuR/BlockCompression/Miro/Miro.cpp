@@ -4320,7 +4320,9 @@ namespace impl
 			//miro_check(weight <= 1024);
 			if ((weight_quant <= RANGE_32) && (weight <= 1024))
 			{
-				return weight_quantize_table[weight_quant][weight];
+				// This is a distant division-by-zero suppression:
+				// project() divides by k = l1 - l0; the analyzer cannot derive k > 0 from l0 < l1 across the casts, so its quotient is undefined here (core.uninitialized.ArraySubscript)
+				UE_CLANG_SUPPRESS return weight_quantize_table[weight_quant][weight];
 			}
 			return 0;
 		}

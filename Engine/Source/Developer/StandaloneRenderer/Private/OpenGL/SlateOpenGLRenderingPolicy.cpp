@@ -11,7 +11,7 @@
 #define GL_HALF_FLOAT 0x140B
 #endif
 
-#define BUFFER_OFFSET(i) ((uint8 *)NULL + (i))
+#define BUFFER_OFFSET(i) (reinterpret_cast<uint8*>(static_cast<UPTRINT>(i)))
 
 /** Offset to apply to UVs to line up texels with pixels */
 const float PixelCenterOffsetOpenGL = 0.0f;

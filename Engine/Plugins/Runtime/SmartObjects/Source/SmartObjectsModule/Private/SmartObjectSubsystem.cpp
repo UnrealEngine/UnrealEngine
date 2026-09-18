@@ -1391,10 +1391,11 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 		return FSmartObjectClaimHandle::InvalidHandle;
 	}
 
-	FSmartObjectClaimHandle OutClaimHandle(FSmartObjectClaimHandle::InvalidHandle);
+	const FSmartObjectSlotHandle ClaimedSlotHandle = SlotHandle;
+	FSmartObjectUserHandle ClaimedUserHandle;
 
 	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
-		[&OutClaimHandle, this, SlotHandle, ClaimPriority, UserData](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		[&ClaimedUserHandle, this, SlotHandle, ClaimPriority, UserData](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
 		{
 			// Fast test to see if slot can be claimed (Parent smart object is enabled AND slot is free and enabled) 
 			if (!Slot.CanBeClaimed(ClaimPriority))
@@ -1434,11 +1435,16 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 			{
 				Slot.UserData = UserData;
 				OnSlotChangedInternal(SmartObjectRuntime, Slot, SlotHandle, ESmartObjectChangeReason::OnClaimed, Slot.UserData);
-				OutClaimHandle = ClaimHandle;
+				ClaimedUserHandle = User;
 			}
 		}, __FUNCTION__);
 
-	UE_CLANG_SUPPRESS return OutClaimHandle;
+	if (!ClaimedUserHandle.IsValid())
+	{
+		return FSmartObjectClaimHandle::InvalidHandle;
+	}
+
+	return FSmartObjectClaimHandle(ClaimedSlotHandle.GetSmartObjectHandle(), ClaimedSlotHandle, ClaimedUserHandle);
 }
 
 bool USmartObjectSubsystem::CanBeClaimed(const FSmartObjectSlotHandle& SlotHandle, ESmartObjectClaimPriority ClaimPriority) const

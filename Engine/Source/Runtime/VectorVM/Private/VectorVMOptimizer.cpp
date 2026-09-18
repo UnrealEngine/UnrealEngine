@@ -399,7 +399,7 @@ static void VVMEnsureInstructionAlloced(FVectorVMOptimizerContext* OptContext, u
 		{
 			if (OptContext->Intermediate.Instructions)
 			{
-				FMemory::Free(OptContext->Intermediate.Instructions);
+				OptContext->Init.FreeFn(OptContext->Intermediate.Instructions, __FILE__, __LINE__);
 				OptContext->Intermediate.Instructions = nullptr;
 			}
 			return;
@@ -412,6 +412,10 @@ static void VVMEnsureInstructionAlloced(FVectorVMOptimizerContext* OptContext, u
 static FVectorVMOptimizeInstruction *VVMPushNewInstruction(FVectorVMOptimizerContext* OptContext, EVectorVMOp OpCode)
 {
 	VVMEnsureInstructionAlloced(OptContext, 32);
+	if (OptContext->Intermediate.Instructions == nullptr)
+	{
+		return nullptr;
+	}
 	FVectorVMOptimizeInstruction *Ins = OptContext->Intermediate.Instructions + OptContext->Intermediate.NumInstructions;
 	Ins->Index              = OptContext->Intermediate.NumInstructions++;
 	Ins->OpCode             = OpCode;

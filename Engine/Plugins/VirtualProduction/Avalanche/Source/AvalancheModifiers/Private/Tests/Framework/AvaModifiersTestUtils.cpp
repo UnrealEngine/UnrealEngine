@@ -90,7 +90,6 @@ FActorModifierCoreStackInsertOp FAvaModifierTestUtils::GenerateInsertOp(FName In
 {
 	FActorModifierCoreStackInsertOp InsertOp;
 	InsertOp.NewModifierName = InModifierName;
-	InsertOp.FailReason = nullptr;
 	return InsertOp;
 }
 

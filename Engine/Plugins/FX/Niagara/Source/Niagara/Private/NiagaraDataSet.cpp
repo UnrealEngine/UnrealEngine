@@ -1420,7 +1420,8 @@ void FNiagaraDataBuffer::PushCPUBuffersToGPU(const TArray<FNiagaraDataBufferRef>
 			//Zeroing any that do not.
 			const FNiagaraDataSetCompiledData& CompiledData = GetOwner()->GetCompiledData();
 			
-			for (int32 VarIdx = 0; VarIdx < CompiledData.Variables.Num(); ++VarIdx)
+			// core.NullPointerArithm: a null mapped buffer means zero components of that type, so no layout below offsets it
+			UE_CLANG_SUPPRESS for (int32 VarIdx = 0; VarIdx < CompiledData.Variables.Num(); ++VarIdx)
 			{
 				const FNiagaraVariableBase& DestVar = CompiledData.Variables[VarIdx];
 				const FNiagaraVariableLayoutInfo& DestVarLayout = CompiledData.VariableLayouts[VarIdx];

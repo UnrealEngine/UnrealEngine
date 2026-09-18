@@ -235,7 +235,8 @@ private:
 	/** Returns the data pointer advanced by an offset in bytes. */
 	[[nodiscard]] inline DataType* GetDataAtOffsetNoCheck(uint64 InOffset) const
 	{
-		return reinterpret_cast<ByteType*>(Data) + InOffset;
+		// A null Data has Size 0 and is only ever offset by 0 (core.NullPointerArithm)
+		UE_CLANG_SUPPRESS return reinterpret_cast<ByteType*>(Data) + InOffset;
 	}
 
 	template <UE::CVoid OtherDataType>

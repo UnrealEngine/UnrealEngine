@@ -173,7 +173,8 @@ struct FPropertyInContainerGuard
 template <typename TArg>
 void CopyProperty(const FProperty* Property, char* Buffer, TArg&& Arg)
 {
-	Property->CopyCompleteValue(Buffer + Property->GetOffset_ForUFunction(), std::addressof(Arg));
+	// Buffer is null only for a function without parameters; this overload needs an argument (core.NullPointerArithm)
+	UE_CLANG_SUPPRESS Property->CopyCompleteValue(Buffer + Property->GetOffset_ForUFunction(), std::addressof(Arg));
 }
 
 template <>
@@ -198,7 +199,8 @@ void CopyProperties(const FProperty* Property, char* Buffer, TArg&& Arg, TArgs&&
 template <typename TArg>
 void CopyReturn(const FProperty* ReturnProperty, const char* Buffer, TArg&& Arg)
 {
-	ReturnProperty->CopyCompleteValue(std::addressof(Arg), Buffer + ReturnProperty->GetOffset_ForUFunction());
+	// Buffer is null only for a function without parameters or return value (core.NullPointerArithm)
+	UE_CLANG_SUPPRESS ReturnProperty->CopyCompleteValue(std::addressof(Arg), Buffer + ReturnProperty->GetOffset_ForUFunction());
 }
 
 template <>
@@ -287,7 +289,8 @@ void TaskInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFun
 	FStructProperty* ArgProperty = static_cast<FStructProperty*>(CancelProperty->Next);
 	FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
 	FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
-	_Verse_Private___::CopyProperties(ArgProperties, Buffer + ArgProperty->GetOffset_ForUFunction(), ::Forward<TArgs>(Args)...);
+	// The argument struct exists, so Buffer is a real allocation (core.NullPointerArithm)
+	UE_CLANG_SUPPRESS _Verse_Private___::CopyProperties(ArgProperties, Buffer + ArgProperty->GetOffset_ForUFunction(), ::Forward<TArgs>(Args)...);
 
 	FProperty* ReturnProperty = Function->GetReturnProperty();
 	FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);

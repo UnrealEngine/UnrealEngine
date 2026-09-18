@@ -159,8 +159,6 @@ inline FGraph ConvertToGraph(
 		OutGraph.EdgeLists.Reset(NumVertices);
 	}
 
-	// Temporary base pointer for edge lists until the data pointer of OutGraph.Buffer is fixed. 
-	FVertex* EdgeListBase = nullptr;
 	// Call GetKeyEdges on each Element, map its returnvalue to Vertices, normalize them, and store them in EdgeOffsets
 	Vertex = 0;
 	for (const KeyType& Element : UniqueKeys)
@@ -190,9 +188,9 @@ inline FGraph ConvertToGraph(
 		VertexEdges = VertexEdges.Left(Algo::Unique(VertexEdges));
 		OutGraph.Buffer.SetNum(InitialOffset + VertexEdges.Num(), EAllowShrinking::No);
 
-		// Store the vertex's offset into GraphBuffer, for later fixup
+		// Store the vertex's offset into GraphBuffer as a null-relative pointer for later fixup (integer arithmetic: nullptr + offset is UB)
 		// Edge list is guaranteed to fit within 32 bits after removal of duplicates
-		OutGraph.EdgeLists.Emplace(EdgeListBase + InitialOffset, static_cast<int32>(VertexEdges.Num())); //-V769
+		OutGraph.EdgeLists.Emplace(reinterpret_cast<FVertex*>(static_cast<UPTRINT>(InitialOffset) * sizeof(FVertex)), static_cast<int32>(VertexEdges.Num()));
 
 		++Vertex;
 	}
@@ -205,7 +203,8 @@ inline FGraph ConvertToGraph(
 	FVertex* NewBase = OutGraph.Buffer.GetData();
 	for (TConstArrayView<FVertex>& EdgeList : OutGraph.EdgeLists)
 	{
-		EdgeList = TConstArrayView<FVertex>(NewBase + (EdgeList.GetData() - EdgeListBase), EdgeList.Num());
+		const UPTRINT EdgeListOffset = reinterpret_cast<UPTRINT>(EdgeList.GetData()) / sizeof(FVertex);
+		EdgeList = TConstArrayView<FVertex>(NewBase + EdgeListOffset, EdgeList.Num());
 	}
 	return OutGraph;
 }

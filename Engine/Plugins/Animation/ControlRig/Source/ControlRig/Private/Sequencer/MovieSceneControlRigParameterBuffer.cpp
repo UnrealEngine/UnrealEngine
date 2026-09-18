@@ -163,16 +163,19 @@ FControlRigParameterValueHeader::FControlRigParameterValueHeader(const FControlR
 
 FControlRigParameterValueHeader& FControlRigParameterValueHeader::operator=(const FControlRigParameterValueHeader& RHS)
 {
+	if (this == &RHS)
+	{
+		return *this;
+	}
+
 	if (Data)
 	{
 		FMemory::Free(Data);
-		Data            = nullptr;
-		Capacity        = 0;
-		NumElements     = 0;
-		Alignment       = 0;
-		bStableIndices  = 0;
+		Data = nullptr;
 	}
 
+	Capacity        = 0;
+	NumElements     = 0;
 	Alignment       = RHS.Alignment;
 	bStableIndices  = RHS.bStableIndices;
 	Type            = RHS.Type;

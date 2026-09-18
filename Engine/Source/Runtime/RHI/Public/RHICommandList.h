@@ -1345,9 +1345,9 @@ public:
 	{
 		switch (QueryType)
 		{
-		default: checkNoEntry(); [[fallthrough]];
 		case RQT_AbsoluteTime: return PersistentState.QueryBatchData_Timestamp;
 		case RQT_Occlusion:    return PersistentState.QueryBatchData_Occlusion;
+		default:               checkNoEntry(); return PersistentState.QueryBatchData_Timestamp;
 		}
 	}
 

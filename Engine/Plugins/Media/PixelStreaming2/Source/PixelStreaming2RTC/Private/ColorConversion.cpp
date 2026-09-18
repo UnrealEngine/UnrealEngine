@@ -98,7 +98,10 @@ namespace UE::PixelStreaming2
 		{
 			Height = -Height;
 			HalfHeight = (Height + 1) >> 1;
-			SrcY = SrcY + (Height - 1) * SrcStrideY;
+			if (SrcY)
+			{
+				SrcY = SrcY + (Height - 1) * SrcStrideY;
+			}
 			SrcU = SrcU + (HalfHeight - 1) * SrcStrideU;
 			SrcV = SrcV + (HalfHeight - 1) * SrcStrideV;
 			SrcStrideY = -SrcStrideY;
@@ -107,7 +110,10 @@ namespace UE::PixelStreaming2
 		}
 
 		// Convert Y plane.
-		Convert8To16Plane(SrcY, SrcStrideY, DstY, DstStrideY, 1024, Width, Height);
+		if (DstY)
+		{
+			Convert8To16Plane(SrcY, SrcStrideY, DstY, DstStrideY, 1024, Width, Height);
+		}
 		// Convert UV planes.
 		Convert8To16Plane(SrcU, SrcStrideU, DstU, DstStrideU, 1024, HalfWidth, HalfHeight);
 		Convert8To16Plane(SrcV, SrcStrideV, DstV, DstStrideV, 1024, HalfWidth, HalfHeight);
@@ -196,7 +202,10 @@ namespace UE::PixelStreaming2
 		{
 			Height = -Height;
 			HalfHeight = (Height + 1) >> 1;
-			SrcY = SrcY + (Height - 1) * SrcStrideY;
+			if (SrcY)
+			{
+				SrcY = SrcY + (Height - 1) * SrcStrideY;
+			}
 			SrcU = SrcU + (HalfHeight - 1) * SrcStrideU;
 			SrcV = SrcV + (HalfHeight - 1) * SrcStrideV;
 			SrcStrideY = -SrcStrideY;

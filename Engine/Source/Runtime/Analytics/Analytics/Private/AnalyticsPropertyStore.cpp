@@ -783,7 +783,7 @@ IAnalyticsPropertyStore::EStatusCode FAnalyticsPropertyStore::GetStringValueInte
 		if (StoredTypeCode == ETypeCode::Str)
 		{
 			// Read the size.
-			uint32 DataSize;
+			uint32 DataSize = 0;
 			StorageReader.Serialize(&DataSize, sizeof(uint32));
 
 			// Skip over the capacity.
@@ -795,7 +795,11 @@ IAnalyticsPropertyStore::EStatusCode FAnalyticsPropertyStore::GetStringValueInte
 			OutValue.GetCharArray().AddUninitialized(CharCountWithNull);
 			auto Passthru = StringMemoryPassthru<UTF16CHAR>(OutValue.GetCharArray().GetData(), CharCountWithNull, CharCountWithNull);
 			StorageReader.Serialize(Passthru.Get(), DataSize);
-			Passthru.Get()[CharCountWithNull - 1] = '\0';
+			// A zero count means the size read failed
+			if (CharCountWithNull > 0)
+			{
+				Passthru.Get()[CharCountWithNull - 1] = '\0';
+			}
 			Passthru.Apply();
 
 			return EStatusCode::Success;

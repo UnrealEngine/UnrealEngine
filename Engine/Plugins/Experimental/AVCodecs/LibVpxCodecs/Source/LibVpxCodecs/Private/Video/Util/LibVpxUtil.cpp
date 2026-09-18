@@ -28,7 +28,10 @@ void LibVpxUtil::CopyI420(const uint8_t* RESTRICT SrcY,
 	{
 		Height = -Height;
 		HalfHeight = (Height + 1) >> 1;
-		SrcY = SrcY + (Height - 1) * SrcStrideY;
+		if (SrcY)
+		{
+			SrcY = SrcY + (Height - 1) * SrcStrideY;
+		}
 		SrcU = SrcU + (HalfHeight - 1) * SrcStrideU;
 		SrcV = SrcV + (HalfHeight - 1) * SrcStrideV;
 		SrcStrideY = -SrcStrideY;
