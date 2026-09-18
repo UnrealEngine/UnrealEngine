@@ -1111,17 +1111,28 @@ void UMovieSceneControlRigParameterTrack::ReplaceControlRig(UControlRig* NewCont
 
 	CheckForNameChanges();
 
+	// Gathering the controls only pays off for the comparison below, which RecreateChannels makes redundant.
+	TArray<FRigControlElement*> NewControls;
+	if (!RecreateChannels && IsValid(ControlRig))
+	{
+		ControlRig->GetControlsInOrder(NewControls);
+	}
+
 	for (UMovieSceneSection* Section : Sections)
 	{
 		if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
 		{
-			if (RecreateChannels)
+			// The section reads control types from the rig it points at, so point it at the new rig first.
+			CRSection->SetControlRig(NewControlRig);
+
+			// A recompile passes a new rig object built from the same asset, so RecreateChannels can be false
+			// while the control types changed.
+			const bool bControlsChanged = !NewControls.IsEmpty() &&
+				CRSection->IsDifferentThanLastControlsUsedToReconstruct(NewControls);
+
+			if (RecreateChannels || bControlsChanged)
 			{
 				CRSection->RecreateWithThisControlRig(NewControlRig, CRSection->GetBlendType() == EMovieSceneBlendType::Absolute);
-			}
-			else
-			{
-				CRSection->SetControlRig(NewControlRig);
 			}
 		}
 	}
