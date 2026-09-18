@@ -65,12 +65,13 @@ void PrintLightType(inout FDebugContext DebugContext, FDeferredLightData LightDa
 }
 #endif
 
-void PrintLightSample(inout FDebugContext DebugContext, uint LightIndex, FDeferredLightData LightData, float SampleWeight)
+void PrintLightSample(inout FDebugContext DebugContext, uint LightIndex, FDeferredLightData LightData, float4 SceneLighting)
 {
 #if DEBUG_MODE
 	if (DebugContext.bIsActive)
 	{
 		const int DebugLightSceneId = GetForwardLightData(LightIndex, /*EyeIndex*/ 0).DebugLightSceneId;
+		const float SampleWeight = Luminance(SceneLighting.xyz);
 		const FFontColor WeightFont = Select(SampleWeight > 0.0, FontWhite, FontGrey);
 
 		Newline(DebugContext);
@@ -105,8 +106,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 		}
 		#endif
 
-		float3 DiffuseLighting = 0.0;
-		float3 SpecularLighting = 0.0;
+		float4 SceneColorLighting = 0.0;
 
 		if (Material.DeviceZ != 0.0 && Material.IsValid())
 		{
@@ -146,9 +146,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				const uint LightIndex = GetCulledLightDataGrid(CulledLightsGridHeader.DataStartIndex + LocalLightIterator.GetIndex());
 				const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
-				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance, LocalLightIterator.Probability);
-				PrintLightSample(DebugContext, LightIndex, LightData, SplitLighting.LightingLuminance);
+				const float4 SceneLighting = LumenRefGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+				AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, SceneLighting);
+				PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
 
 				LocalLightIterator.Next();
 			}
@@ -159,10 +159,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 				const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
-				FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-				AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance, /*CandidateProbability*/ 1.0);
-				PrintLightSample(DebugContext, LightIndex, LightData, SplitLighting.LightingLuminance);
+				const float4 SceneLighting = LumenRefGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+				AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, SceneLighting);
+				PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
 			}
+
+			FLightCandidateSample CandidateSample = LightSampler.GetCandidateSample();
 
 			#if DEBUG_MODE
 			if (DebugContext.bIsActive)
@@ -170,7 +172,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				Newline(DebugContext);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("SelectedLight      : "));
-				Print(DebugContext, LightSampler.LightIndex, FontValue);
+				Print(DebugContext, CandidateSample.LightIndex, FontValue);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("WeightSum          : "));
 				Print(DebugContext, LightSampler.WeightSum, FontValue, 8, 3);
@@ -178,9 +180,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 			}
 			#endif
 
-			if (LightSampler.LightIndex < LUMEN_REF_MAX_LIGHT_INDEX)
+			if (CandidateSample.IsValid())
 			{
-				const FDeferredLightData LightData = GetRayTracedLightData(LightSampler.LightIndex, /*bApplyIndirectLightScale*/ false);
+				const FDeferredLightData LightData = GetRayTracedLightData(CandidateSample.LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				float2 LightSampleUV = RandSequence.Get2D();
 
@@ -285,42 +287,28 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 
 				if (!bRayHit)
 				{
-					FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightSampler.LightIndex);
-					DiffuseLighting = SplitLighting.DiffuseLighting.xyz * (LightSampler.WeightSum / LightSampler.LightWeight);
-					SpecularLighting = SplitLighting.SpecularLighting.xyz * (LightSampler.WeightSum / LightSampler.LightWeight);
+					const float SampleScale = LightSampler.WeightSum / CandidateSample.Weight;
+					SceneColorLighting = CandidateSample.Lighting * SampleScale;
 				}
 			}
 		}
 
-		DiffuseLighting *= View.PreExposure;
-		SpecularLighting *= View.PreExposure;
-
-		float3 TotalLighting = DiffuseLighting + SpecularLighting;
-		float MaxLightingComponent = max3(TotalLighting.x, TotalLighting.y, TotalLighting.z);
+		float MaxLightingComponent = max3(SceneColorLighting.x, SceneColorLighting.y, SceneColorLighting.z);
 		if (MaxLightingComponent > MaxRayIntensity)
 		{
-			DiffuseLighting *= MaxRayIntensity / MaxLightingComponent;
-			SpecularLighting *= MaxRayIntensity / MaxLightingComponent;
+			SceneColorLighting *= MaxRayIntensity / MaxLightingComponent;
 		}
-
-		// Composite diffuse and specular into scene color
-		FLightAccumulator LightAccumulator = (FLightAccumulator)0;
-		LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0, Material.bNeedsSeparateSubsurfaceLightAccumulation);
-		float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
 
 		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
 		{
-			Print(DebugContext, TEXT("DiffuseLighting    : "));
-			Print(DebugContext, DiffuseLighting, FontValue, 8, 3);
-			Newline(DebugContext);
-			Print(DebugContext, TEXT("SpecularLighting   : "));
-			Print(DebugContext, SpecularLighting, FontValue, 8, 3);
+			Print(DebugContext, TEXT("Lighting           : "));
+			Print(DebugContext, SceneColorLighting, FontValue, 8, 3);
 			Newline(DebugContext);
 		}
 		AddTextBackground(DebugContext, FontBackground);
 		#endif
 
-		RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
+		RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + SceneColorLighting;
 	}
 }

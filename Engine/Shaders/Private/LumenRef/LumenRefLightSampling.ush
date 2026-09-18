@@ -13,6 +13,8 @@
 #include "../MegaLights/MegaLightsMaterial.ush"
 #include "../MegaLights/MegaLightsShading.ush"
 
+#define MIN_SAMPLE_WEIGHT 0.0001
+
 float3 SampleSky(float3 Direction)
 {
 	float3 SkyRadiance = 0.0;
@@ -32,29 +34,80 @@ void ApplyRayBias(inout FRayDesc Ray, float3 GeometryNormal, float2 RayBias)
 	Ray.Origin += GeometryNormal * (1.0 - saturate(dot(GeometryNormal, Ray.Direction))) * RayBias.y;
 }
 
-// #LUMEN_REF_TODO: tightly pack
-struct FLightSampler
+#define LIGHT_CANDIDATE_SAMPLE_INVALID_INDEX 0xFFFF
+
+struct FLightCandidateSample
 {
 	uint LightIndex;
-	float LightWeight;
+	float Weight;
+	float4 Lighting;
+
+	bool IsValid()
+	{
+		return LightIndex != LIGHT_CANDIDATE_SAMPLE_INVALID_INDEX;
+	}
+};
+
+struct FLightSampler
+{
+	uint PackedLightCandidateSample;
+	uint2 PackedLightCandidateLighting;
 	float LightIndexRandom;
 	float WeightSum;
+
+	FLightCandidateSample GetCandidateSample()
+	{
+		FLightCandidateSample CandidateSample;
+
+		CandidateSample.LightIndex = BitFieldExtractU32(PackedLightCandidateSample, 16, 0);
+		CandidateSample.Weight = f16tof32(BitFieldExtractU32(PackedLightCandidateSample, 16, 16));
+
+		CandidateSample.Lighting.x = f16tof32(BitFieldExtractU32(PackedLightCandidateLighting.x, 16, 0));
+		CandidateSample.Lighting.y = f16tof32(BitFieldExtractU32(PackedLightCandidateLighting.x, 16, 16));
+		CandidateSample.Lighting.z = f16tof32(BitFieldExtractU32(PackedLightCandidateLighting.y, 16, 0));
+		CandidateSample.Lighting.w = f16tof32(BitFieldExtractU32(PackedLightCandidateLighting.y, 16, 16));
+
+		return CandidateSample;
+	}
+
+	void SetCandidateSample(FLightCandidateSample CandidateSample)
+	{
+		CandidateSample.Lighting = min(CandidateSample.Lighting, MaxHalfFloat);
+		CandidateSample.Weight = min(CandidateSample.Weight, MaxHalfFloat);
+
+		uint Packed = 0;
+		BitFieldSetU32(Packed, CandidateSample.LightIndex, 16, 0);
+		BitFieldSetU32(Packed, f32tof16(CandidateSample.Weight), 16, 16);
+		PackedLightCandidateSample = Packed;
+
+		uint Packed0 = 0;
+		BitFieldSetU32(Packed0, f32tof16(CandidateSample.Lighting.x), 16, 0);
+		BitFieldSetU32(Packed0, f32tof16(CandidateSample.Lighting.y), 16, 16);
+
+		uint Packed1 = 0;
+		BitFieldSetU32(Packed1, f32tof16(CandidateSample.Lighting.z), 16, 0);
+		BitFieldSetU32(Packed1, f32tof16(CandidateSample.Lighting.w), 16, 16);
+
+		PackedLightCandidateLighting = uint2(Packed0, Packed1);
+	}
 };
 
 FLightSampler InitLightSampler(float Random)
 {
 	FLightSampler LightSampler;
-	LightSampler.LightIndex = LUMEN_REF_MAX_LIGHT_INDEX;
-	LightSampler.LightWeight = 0.0;
+	LightSampler.PackedLightCandidateSample = LIGHT_CANDIDATE_SAMPLE_INVALID_INDEX;
+	LightSampler.PackedLightCandidateLighting = 0;
 	LightSampler.LightIndexRandom = Random;
 	LightSampler.WeightSum = 0.0;
 	return LightSampler;
 }
 
 // Weighted reservoir sampling
-void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float SampleWeight, float CandidateProbability)
+void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float CandidateProbability, float4 Lighting)
 {
-	if (SampleWeight > 0.0)
+	float SampleWeight = Luminance(Lighting.xyz);
+
+	if (SampleWeight > MIN_SAMPLE_WEIGHT)
 	{
 		const float ReservoirWeight = SampleWeight / CandidateProbability;
 		float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + ReservoirWeight);
@@ -67,8 +120,12 @@ void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float Sam
 		else
 		{
 			// Select this sample
-			LightSampler.LightIndex = LightIndex;
-			LightSampler.LightWeight = SampleWeight;
+			FLightCandidateSample CandidateSample;
+			CandidateSample.LightIndex = LightIndex;
+			CandidateSample.Weight = SampleWeight;
+			CandidateSample.Lighting = Lighting;
+			LightSampler.SetCandidateSample(CandidateSample);
+
 			LightSampler.LightIndexRandom = (LightSampler.LightIndexRandom - Tau) / (1.0 - Tau);
 		}
 
@@ -129,7 +186,11 @@ FMegaLightsMaterial GetMegaLightsMaterialFromPayload(in FPackedMaterialClosestHi
 }
 #endif // !COMPUTESHADER
 
-FDeferredLightingSplit LumenRefGetSplitLighting(
+/*
+ * Lighting wrapper, which returns lighting composited into scene color in pre-exposed space
+ * RGB: diffuse + specular lighting, A: scatterable lighting luminance for subsurface passes
+ */
+float4 LumenRefGetSceneLighting(
 	float3 TranslatedWorldPosition,
 	float3 CameraVector,
 	FMegaLightsMaterial Material,
@@ -154,15 +215,16 @@ FDeferredLightingSplit LumenRefGetSplitLighting(
 		ScreenCoord,
 		SurfaceShadow);
 
+	float LightingScale = View.PreExposure;
+
 	if (LightData.IESAtlasIndex >= 0)
 	{
-		float LightProfileScale = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
-		SplitLighting.DiffuseLighting.xyz *= LightProfileScale;
-		SplitLighting.SpecularLighting.xyz *= LightProfileScale;
-		SplitLighting.LightingLuminance *= LightProfileScale;
+		LightingScale *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 	}
 
-	return SplitLighting;
+	FLightAccumulator LightAccumulator = (FLightAccumulator)0;
+	LightAccumulator_AddSplit(LightAccumulator, SplitLighting.DiffuseLighting.xyz, SplitLighting.SpecularLighting.xyz, /*ScatterableLight*/ SplitLighting.DiffuseLighting.xyz, /*CommonMultiplier*/ LightingScale, Material.bNeedsSeparateSubsurfaceLightAccumulation);
+	return LightAccumulator_GetResult(LightAccumulator);
 }
 
 float3 SampleDirectLighting(
@@ -181,11 +243,7 @@ float3 SampleDirectLighting(
 
 	FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
 
-	FLightSampler LightSampler;
-	LightSampler.LightIndex = LUMEN_REF_MAX_LIGHT_INDEX;
-	LightSampler.LightWeight = 0.0;
-	LightSampler.LightIndexRandom = RandSequence.Get1D();
-	LightSampler.WeightSum = 0.0;
+	FLightSampler LightSampler = InitLightSampler(RandSequence.Get1D());
 
 	// Local lights
 	FLocalLightIterator LocalLightIterator = InitLocalLightIterator(CullData.NumLights, RandSequence.Get1D());
@@ -194,8 +252,8 @@ float3 SampleDirectLighting(
 		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
-		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance, LocalLightIterator.Probability);
+		const float4 SceneLighting = LumenRefGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+		AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, SceneLighting);
 
 		LocalLightIterator.Next();
 	}
@@ -206,15 +264,16 @@ float3 SampleDirectLighting(
 		const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
-		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ SplitLighting.LightingLuminance, /*CandidateProbability*/ 1.0);
+		const float4 SceneLighting = LumenRefGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+		AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, SceneLighting);
 	}
 
 	float3 DirectLighting = 0.0;
 
-	if (LightSampler.LightIndex < LUMEN_REF_MAX_LIGHT_INDEX)
+	FLightCandidateSample CandidateSample = LightSampler.GetCandidateSample();
+	if (CandidateSample.IsValid())
 	{
-		const FDeferredLightData LightData = GetRayTracedLightData(LightSampler.LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
+		const FDeferredLightData LightData = GetRayTracedLightData(CandidateSample.LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
 		bool bRayHit = false;
 
@@ -260,8 +319,7 @@ float3 SampleDirectLighting(
 
 		if (!bRayHit)
 		{
-			FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightSampler.LightIndex);
-			DirectLighting += (SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * (LightSampler.WeightSum / LightSampler.LightWeight);
+			DirectLighting += CandidateSample.Lighting.xyz * (LightSampler.WeightSum / CandidateSample.Weight);
 		}
 	}
 
