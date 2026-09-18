@@ -3083,7 +3083,7 @@ bool FLightmassProcessor::BeginRun()
 
 	// Get the map name
 	FString MapNameStr = System.GetWorld()->GetMapName();
-	const TCHAR* MapName = MapNameStr.GetCharArray().GetData();
+	const TCHAR* MapName = *MapNameStr;
 	// Get the game name
 	const TCHAR* GameName = FApp::GetProjectName();
 	// Get the quality level

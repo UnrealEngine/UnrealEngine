@@ -872,13 +872,13 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 			if (bAnyFloat)
 			{
 				FString FloatName = GetFloatType(ChanNum);
-				FullStr += FString::Printf(TEXT("\t%s MrtFloat%d = 0.0f;\n"), FloatName.GetCharArray().GetData(), I);
+				FullStr += FString::Printf(TEXT("\t%s MrtFloat%d = 0.0f;\n"), *FloatName, I);
 			}
 
 			if (bAnyUint)
 			{
 				FString UintName = GetUintType(ChanNum);
-				FullStr += FString::Printf(TEXT("\t%s MrtUint%d = 0;\n"), UintName.GetCharArray().GetData(), I);
+				FullStr += FString::Printf(TEXT("\t%s MrtUint%d = 0;\n"), *UintName, I);
 			}
 		}
 	}
@@ -928,11 +928,11 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 
 				// If there is no quanzitation bias, just add the values
 				FString CurrLine = FString::Printf(TEXT("\t%s %s_Compressed = %s(GBuffer.%s, %s);\n"),
-					SrcTypeName.GetCharArray().GetData(),
-					BaseName.GetCharArray().GetData(),
-					ConversionName.GetCharArray().GetData(),
-					BaseName.GetCharArray().GetData(),
-					QuantizationValue.GetCharArray().GetData());
+					*SrcTypeName,
+					*BaseName,
+					*ConversionName,
+					*BaseName,
+					*QuantizationValue);
 				FullStr += CurrLine;
 
 				NumAdded++;
@@ -968,11 +968,11 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 			FString DataName;
 			if (bNeedsConversion[ItemIndex])
 			{
-				DataName = FString::Printf(TEXT("%s_Compressed"), SlotName.GetCharArray().GetData());
+				DataName = FString::Printf(TEXT("%s_Compressed"), *SlotName);
 			}
 			else
 			{
-				DataName = FString::Printf(TEXT("GBuffer.%s"), SlotName.GetCharArray().GetData());
+				DataName = FString::Printf(TEXT("GBuffer.%s"), *SlotName);
 			}
 
 /*
@@ -988,8 +988,8 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 				{
 
 					FString FullName = FString::Printf(TEXT("%s.%s"),
-						DataName.GetCharArray().GetData(),
-						Swizzles[PackItem.SrcChannelIndex].GetCharArray().GetData());
+						*DataName,
+						*Swizzles[PackItem.SrcChannelIndex]);
 
 
 					if (PackItem.bFull)
@@ -1007,9 +1007,9 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 
 						// how many bits are we packing?
 						FString CurrLine = FString::Printf(TEXT("\t%s.%s = %s;\n"),
-							TargetName.GetCharArray().GetData(),
-							Swizzles[PackItem.DstChannelIndex].GetCharArray().GetData(),
-							FullName.GetCharArray().GetData());
+							*TargetName,
+							*Swizzles[PackItem.DstChannelIndex],
+							*FullName);
 
 						FullStr += CurrLine;
 					}
@@ -1024,9 +1024,9 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 						FString TargetName = FString::Printf(TEXT("MrtUint%d"), PackItem.TargetIndex);
 
 						FString CurrLine = FString::Printf(TEXT("\t%s.%s |= ((((%s) >> %d) & 0x%02x) << %d);\n"),
-							TargetName.GetCharArray().GetData(),
-							Swizzles[PackItem.DstChannelIndex].GetCharArray().GetData(),
-							FullName.GetCharArray().GetData(),
+							*TargetName,
+							*Swizzles[PackItem.DstChannelIndex],
+							*FullName,
 							PackItem.SrcBitStart,
 							Mask,
 							PackItem.DstBitStart);
@@ -1094,8 +1094,8 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 						// raw float
 						FString TargetName = FString::Printf(TEXT("MrtFloat%d"), I);
 						CurrLine += FString::Printf(TEXT("%s.%s"),
-							TargetName.GetCharArray().GetData(),
-							Swizzles[Chan].GetCharArray().GetData());
+							*TargetName,
+							*Swizzles[Chan]);
 					}
 					else
 					{
@@ -1104,8 +1104,8 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 						int32 ChanBits = GetBufferNumBits(BufferInfo.Targets[I].TargetType, Chan);
 
 						CurrLine += FString::Printf(TEXT("float(%s.%s) / %u.0f"),
-							TargetName.GetCharArray().GetData(),
-							Swizzles[Chan].GetCharArray().GetData(),
+							*TargetName,
+							*Swizzles[Chan],
 							(1 << ChanBits) - 1);
 					}
 				}
@@ -1152,7 +1152,7 @@ static FString CreateGBufferDecodeFunctionDirect(const FGBufferInfo& BufferInfo)
 			int32 NumChan = GetTargetNumChannels(Target);
 			FString TypeName = GetFloatType(NumChan);
 			FString CurrLine = FString::Printf(TEXT("%s InMRT%d"),
-				TypeName.GetCharArray().GetData(),
+				*TypeName,
 				Index);
 
 			FullStr += CurrLine;
@@ -1218,8 +1218,8 @@ static FString CreateGBufferDecodeFunctionDirect(const FGBufferInfo& BufferInfo)
 				}
 
 				FullStr += FString::Printf(TEXT("\t%s %s = 0.0f;\n"),
-							TypeName.GetCharArray().GetData(),
-							DstName.GetCharArray().GetData());
+					*TypeName,
+					*DstName);
 			}
 			else
 			{
@@ -1265,10 +1265,10 @@ static FString CreateGBufferDecodeFunctionDirect(const FGBufferInfo& BufferInfo)
 						int32 TargetScale = (1 << TargetBitNum) - 1;
 
 						FString CurrLine = FString::Printf(TEXT("\t%s.%s = (((uint((float(InMRT%d.%s) * %d.0f) + .5f) >> %d) & 0x%02x) << %d);\n"),
-							DstName.GetCharArray().GetData(),
-							Swizzles[PackItem.SrcChannelIndex].GetCharArray().GetData(),
+							*DstName,
+							*Swizzles[PackItem.SrcChannelIndex],
 							PackItem.TargetIndex,
-							Swizzles[PackItem.DstChannelIndex].GetCharArray().GetData(),
+							*Swizzles[PackItem.DstChannelIndex],
 							TargetScale,
 							PackItem.DstBitStart,
 							Mask,
@@ -1280,10 +1280,10 @@ static FString CreateGBufferDecodeFunctionDirect(const FGBufferInfo& BufferInfo)
 					{
 						// simple, just copy from float to float
 						FString CurrLine = FString::Printf(TEXT("\t%s.%s = InMRT%d.%s;\n"),
-							DstName.GetCharArray().GetData(),
-							Swizzles[PackItem.SrcChannelIndex].GetCharArray().GetData(),
+							*DstName,
+							*Swizzles[PackItem.SrcChannelIndex],
 							PackItem.TargetIndex,
-							Swizzles[PackItem.DstChannelIndex].GetCharArray().GetData());
+							*Swizzles[PackItem.DstChannelIndex]);
 						FullStr += CurrLine;
 					}
 				}
@@ -1308,11 +1308,11 @@ static FString CreateGBufferDecodeFunctionDirect(const FGBufferInfo& BufferInfo)
 						FString AssignmentOperator = (FoundIter == 0) ? TEXT("=") : TEXT("|=");
 
 						FString CurrLine = FString::Printf(TEXT("\t%s.%s %s (((uint((float(InMRT%d.%s) * %d.0f) + 0.5f) >> %d) & 0x%02x) << %d);\n"),
-							DstName.GetCharArray().GetData(),
-							Swizzles[PackItem.SrcChannelIndex].GetCharArray().GetData(),
-							AssignmentOperator.GetCharArray().GetData(),
+							*DstName,
+							*Swizzles[PackItem.SrcChannelIndex],
+							*AssignmentOperator,
 							PackItem.TargetIndex,
-							Swizzles[PackItem.DstChannelIndex].GetCharArray().GetData(),
+							*Swizzles[PackItem.DstChannelIndex],
 							TargetScale,
 							PackItem.DstBitStart,
 							Mask,
@@ -1347,9 +1347,9 @@ static FString CreateGBufferDecodeFunctionDirect(const FGBufferInfo& BufferInfo)
 				// also, if it is converted, we need to declare the temporary value.
 				FString TypeName = GetFloatType(DstChanNum);
 				FullStr += FString::Printf(TEXT("\tRet.%s = %s(%s);\n"),
-					DstName.GetCharArray().GetData(),
-					FuncName.GetCharArray().GetData(),
-					CompressName.GetCharArray().GetData());
+					*DstName,
+					*FuncName,
+					*CompressName);
 			}
 		}
 	}
@@ -1419,30 +1419,30 @@ static FString CreateGBufferDecodeFunctionVariation(const FGBufferInfo& BufferIn
 	FullStr += TEXT("// @param PixelPos relative to left top of the rendertarget (not viewport)\n");
 
 	FullStr += FString::Printf(TEXT("FGBufferData DecodeGBufferData%s(%s %s, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)\n"),
-		Suffix.GetCharArray().GetData(),
-		CoordType.GetCharArray().GetData(),
-		CoordName.GetCharArray().GetData());
+		*Suffix,
+		*CoordType,
+		*CoordName);
 
 	FullStr += TEXT("{\n");
 
 	if (DecodeType == CoordUV)
 	{
-		FullStr += FString::Printf(TEXT("\tfloat CustomNativeDepth = Texture2DSampleLevel(SceneTexturesStruct.CustomDepthTexture, SceneTexturesStruct_CustomDepthTextureSampler, %s, 0).r;\n"), CoordName.GetCharArray().GetData());
+		FullStr += FString::Printf(TEXT("\tfloat CustomNativeDepth = Texture2DSampleLevel(SceneTexturesStruct.CustomDepthTexture, SceneTexturesStruct_CustomDepthTextureSampler, %s, 0).r;\n"), *CoordName);
 
 		// BufferToSceneTextureScale is necessary when translucent materials are rendered in a render target 
 		// that has a different resolution than the scene color textures, e.g. r.SeparateTranslucencyScreenPercentage < 100.
-		FullStr += FString::Printf(TEXT("\tint2 IntUV = (int2)trunc(%s * View.BufferSizeAndInvSize.xy * View.BufferToSceneTextureScale.xy);\n"), CoordName.GetCharArray().GetData());
+		FullStr += FString::Printf(TEXT("\tint2 IntUV = (int2)trunc(%s * View.BufferSizeAndInvSize.xy * View.BufferToSceneTextureScale.xy);\n"), *CoordName);
 		FullStr += TEXT("\tuint CustomStencil = SceneTexturesStruct.CustomStencilTexture.Load(int3(IntUV, 0)) STENCIL_COMPONENT_SWIZZLE;\n");
 
-		FullStr += FString::Printf(TEXT("\tfloat SceneDepth = CalcSceneDepth(%s);\n"), CoordName.GetCharArray().GetData());
+		FullStr += FString::Printf(TEXT("\tfloat SceneDepth = CalcSceneDepth(%s);\n"), *CoordName);
 		FullStr += TEXT("\tfloat4 AnisotropicData = Texture2DSampleLevel(SceneTexturesStruct.GBufferFTexture, SceneTexturesStruct_GBufferFTextureSampler, UV, 0).xyzw;\n");
 		FullStr += TEXT("\tfloat4 SGGXData = Texture2DSampleLevel(SceneTexturesStruct.GBufferSGGXTexture, SceneTexturesStruct_SGGXTextureSampler, UV, 0).xyzw;\n");
 	}
 	else if (DecodeType == CoordUInt)
 	{
-		FullStr += FString::Printf(TEXT("\tfloat CustomNativeDepth = SceneTexturesStruct.CustomDepthTexture.Load(int3(%s, 0)).r;\n"), CoordName.GetCharArray().GetData());
-		FullStr += FString::Printf(TEXT("\tuint CustomStencil = SceneTexturesStruct.CustomStencilTexture.Load(int3(%s, 0)) STENCIL_COMPONENT_SWIZZLE;\n"), CoordName.GetCharArray().GetData());
-		FullStr += FString::Printf(TEXT("\tfloat SceneDepth = CalcSceneDepth(%s);\n"), CoordName.GetCharArray().GetData());
+		FullStr += FString::Printf(TEXT("\tfloat CustomNativeDepth = SceneTexturesStruct.CustomDepthTexture.Load(int3(%s, 0)).r;\n"), *CoordName);
+		FullStr += FString::Printf(TEXT("\tuint CustomStencil = SceneTexturesStruct.CustomStencilTexture.Load(int3(%s, 0)) STENCIL_COMPONENT_SWIZZLE;\n"), *CoordName);
+		FullStr += FString::Printf(TEXT("\tfloat SceneDepth = CalcSceneDepth(%s);\n"), *CoordName);
 		FullStr += TEXT("\tfloat4 AnisotropicData = SceneTexturesStruct.GBufferFTexture.Load(int3(PixelPos, 0)).xyzw;\n");
 		FullStr += TEXT("\tfloat4 SGGXData = SceneTexturesStruct.GBufferSGGXTexture.Load(int3(PixelPos, 0)).xyzw;\n");
 	}
@@ -1450,7 +1450,7 @@ static FString CreateGBufferDecodeFunctionVariation(const FGBufferInfo& BufferIn
 	{
 		FullStr += TEXT("\tuint CustomStencil = 0;\n");
 		FullStr += TEXT("\tfloat CustomNativeDepth = 0;\n");
-		FullStr += FString::Printf(TEXT("\tfloat DeviceZ = SampleDeviceZFromSceneTexturesTempCopy(%s);\n"), CoordName.GetCharArray().GetData());
+		FullStr += FString::Printf(TEXT("\tfloat DeviceZ = SampleDeviceZFromSceneTexturesTempCopy(%s);\n"), *CoordName);
 		FullStr += TEXT("\tfloat SceneDepth = ConvertFromDeviceZ(DeviceZ);\n");
 		FullStr += TEXT("\tfloat4 AnisotropicData = GBufferFTexture.SampleLevel(GBufferFTextureSampler, UV, 0).xyzw;\n");
 		FullStr += TEXT("\tfloat4 SGGXData = GBufferSGGXTexture.SampleLevel(GBufferSGGXTextureSampler, UV, 0).xyzw;\n");
@@ -1459,7 +1459,7 @@ static FString CreateGBufferDecodeFunctionVariation(const FGBufferInfo& BufferIn
 	{
 		FullStr += TEXT("\tuint CustomStencil = 0;\n");
 		FullStr += TEXT("\tfloat CustomNativeDepth = 0;\n");
-		FullStr += FString::Printf(TEXT("\tfloat DeviceZ = SceneDepthTexture.Load(int3(%s, 0)).r;\n"), CoordName.GetCharArray().GetData());
+		FullStr += FString::Printf(TEXT("\tfloat DeviceZ = SceneDepthTexture.Load(int3(%s, 0)).r;\n"), *CoordName);
 		FullStr += TEXT("\tfloat SceneDepth = ConvertFromDeviceZ(DeviceZ);\n");
 		FullStr += TEXT("\tfloat4 AnisotropicData = GBufferFTexture.Load(int3(PixelCoord, 0)).xyzw;\n");
 		FullStr += TEXT("\tfloat4 SGGXData = GBufferSGGXTexture.Load(int3(PixelCoord, 0)).xyzw;\n");
@@ -1506,40 +1506,40 @@ static FString CreateGBufferDecodeFunctionVariation(const FGBufferInfo& BufferIn
 			if (DecodeType == CoordUV)
 			{
 				CurrLine = FString::Printf(TEXT("\t%s InMRT%d = Texture2DSampleLevel(SceneTexturesStruct.%sTexture, SceneTexturesStruct_%sTextureSampler, %s, 0).%s;\n"),
-					TypeName.GetCharArray().GetData(),
+					*TypeName,
 					Index,
-					TargetName.GetCharArray().GetData(),
-					TargetName.GetCharArray().GetData(),
-					CoordName.GetCharArray().GetData(),
-					FullSwizzle[NumChan-1].GetCharArray().GetData());
+					*TargetName,
+					*TargetName,
+					*CoordName,
+					*FullSwizzle[NumChan-1]);
 			}
 			else if (DecodeType == CoordUInt)
 			{
 				CurrLine = FString::Printf(TEXT("\t%s InMRT%d = SceneTexturesStruct.%sTexture.Load(int3(%s, 0)).%s;\n"),
-					TypeName.GetCharArray().GetData(),
+					*TypeName,
 					Index,
-					TargetName.GetCharArray().GetData(),
-					CoordName.GetCharArray().GetData(),
-					FullSwizzle[NumChan-1].GetCharArray().GetData());
+					*TargetName,
+					*CoordName,
+					*FullSwizzle[NumChan-1]);
 			}
 			else if (DecodeType == SceneTextures)
 			{
 				CurrLine = FString::Printf(TEXT("\t%s InMRT%d = %sTexture.SampleLevel(%sTextureSampler, %s, 0).%s;\n"),
-					TypeName.GetCharArray().GetData(),
+					*TypeName,
 					Index,
-					TargetName.GetCharArray().GetData(),
-					TargetName.GetCharArray().GetData(),
-					CoordName.GetCharArray().GetData(),
-					FullSwizzle[NumChan-1].GetCharArray().GetData());
+					*TargetName,
+					*TargetName,
+					*CoordName,
+					*FullSwizzle[NumChan-1]);
 			}
 			else if (DecodeType == SceneTexturesLoad) //-V547
 			{
 				CurrLine = FString::Printf(TEXT("\t%s InMRT%d = %sTexture.Load(int3(%s, 0)).%s;\n"),
-					TypeName.GetCharArray().GetData(),
+					*TypeName,
 					Index,
-					TargetName.GetCharArray().GetData(),
-					CoordName.GetCharArray().GetData(),
-					FullSwizzle[NumChan-1].GetCharArray().GetData());
+					*TargetName,
+					*CoordName,
+					*FullSwizzle[NumChan-1]);
 			}
 			else
 			{
@@ -1588,8 +1588,8 @@ static FString CreateGBufferDecodeFunctionVariation(const FGBufferInfo& BufferIn
 	FullStr += TEXT(",\n\t\tSceneDepth");
 	FullStr += TEXT(",\n\t\tbGetNormalizedNormal");
 	FullStr += FString::Printf(TEXT(",\n\t\t%s(%s)"),
-					CheckerFunc.GetCharArray().GetData(),
-					CoordName.GetCharArray().GetData());
+		*CheckerFunc,
+		*CoordName);
 	FullStr += TEXT(",\n\t\tbForceUnlitOrDefaultLit);\n");
 
 	FullStr += TEXT("\n");
@@ -2053,7 +2053,7 @@ void FShaderCompileUtilities::ApplyDerivedDefines(FShaderCompilerEnvironment& Ou
 		if (TargetUsage[Iter] >= EGBufferSlotUsage::Written)
 		{
 			FString TargetName = FString::Printf(TEXT("PIXELSHADEROUTPUT_MRT%d"), Iter);
-			OutEnvironment.SetDefine(TargetName.GetCharArray().GetData(), TEXT("1"));
+			OutEnvironment.SetDefine(*TargetName, TEXT("1"));
 		}
 
 		if (TargetUsage[Iter] >= EGBufferSlotUsage::Used)

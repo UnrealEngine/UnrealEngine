@@ -1171,7 +1171,7 @@ void FProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) const
 		const FString* Value = FindMetaData(Tag);
 		if (Value)
 		{
-			Builder.Update(Value->GetCharArray().GetData(), Value->NumBytesWithNull());
+			Builder.Update(**Value, Value->NumBytesWithNull());
 		}
 
 		// In order to differentiate between two tags with potentially the same values,

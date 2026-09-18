@@ -101,23 +101,11 @@ FWebSocket::FWebSocket(
 
 	memset(&RemoteAddr, 0, sizeof(RemoteAddr));
 
-	// Windows XP does not have support for inet_pton
-#if PLATFORM_WINDOWS && _WIN32_WINNT <= 0x0502
-	int32 SizeOfRemoteAddr = sizeof(RemoteAddr);
-
-	// Force ServerAddress into non-const array. API doesn't modify contents but old API still requires non-const string
-	if (WSAStringToAddress(ServerAddress.ToString(false).GetCharArray().GetData(), AF_INET, NULL, (sockaddr*)&RemoteAddr, &SizeOfRemoteAddr) != 0)
-	{
-		UE_LOGF(LogWebSocketNetworking, Warning, "WSAStringToAddress failed ");
-		return;
-	}
-#else
 	if (inet_pton(AF_INET, TCHAR_TO_ANSI(*ServerAddress.ToString(false)), &RemoteAddr.sin_addr) != 1)
 	{
 		UE_LOGF(LogWebSocketNetworking, Warning, "inet_pton failed to %ls", *ServerAddress.ToString(false));
 		return;
 	}
-#endif
 
 	RemoteAddr.sin_family = AF_INET;
 	RemoteAddr.sin_port = htons(ServerAddress.GetPort());

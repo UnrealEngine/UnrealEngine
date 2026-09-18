@@ -12,7 +12,7 @@ bool FWindowsFeedbackContext::YesNof(const FText& Question)
 	if ((GIsClient || GIsEditor) && !GIsSilent && !FApp::IsUnattended())
 	{
 		FSlowHeartBeatScope SuspendHeartBeat;
-		return ::MessageBox(nullptr, Question.ToString().GetCharArray().GetData(), *NSLOCTEXT("Core", "Question", "Question").ToString(), MB_YESNO | MB_TASKMODAL) == IDYES;
+		return ::MessageBox(nullptr, *Question.ToString(), *NSLOCTEXT("Core", "Question", "Question").ToString(), MB_YESNO | MB_TASKMODAL) == IDYES;
 	}
 	return false;
 }

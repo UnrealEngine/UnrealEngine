@@ -29,7 +29,7 @@ void FDiskCacheInterface::Init(FString &filename, bool bEnable)
 	else
 	{
 		WIN32_FIND_DATA fileData;
-		HANDLE Handle = FindFirstFile(mFileName.GetCharArray().GetData(), &fileData);
+		HANDLE Handle = FindFirstFile(*mFileName, &fileData);
 		if (Handle == INVALID_HANDLE_VALUE)
 		{
 			if (GetLastError() == ERROR_FILE_NOT_FOUND)
@@ -94,7 +94,7 @@ void FDiskCacheInterface::GrowMapping(SIZE_T size, bool firstrun)
 
 	uint32 flag = (mCacheExists) ? OPEN_EXISTING : CREATE_NEW;
 	// open the shader cache file
-	mFile = CreateFile(mFileName.GetCharArray().GetData(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, flag, FILE_ATTRIBUTE_NORMAL, NULL);
+	mFile = CreateFile(*mFileName, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, flag, FILE_ATTRIBUTE_NORMAL, NULL);
 
 	if (mFile == INVALID_HANDLE_VALUE)
 	{
@@ -260,9 +260,9 @@ void FDiskCacheInterface::ClearDiskCache()
 		CloseHandle(mFile);
 	}
 #ifdef UNICODE
-	BOOL result = DeleteFileW(mFileName.GetCharArray().GetData());
+	BOOL result = DeleteFileW(*mFileName);
 #else
-	bool result = DeleteFileA(mFileName.GetCharArray().GetData());
+	bool result = DeleteFileA(*mFileName);
 #endif
 	UE_LOGF(LogD3D12RHI, Warning, "Deleted PSO Cache with result %d", result);
 }

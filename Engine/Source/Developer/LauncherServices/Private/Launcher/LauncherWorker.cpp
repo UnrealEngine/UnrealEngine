@@ -1758,7 +1758,7 @@ TArray<FString> FLauncherWorker::FinalizePlatforms( const TArray<FString>& CookP
 
 FString FLauncherWorker::FinalizeCommandLine( const FString& CommandLine ) const
 {
-	const TCHAR* CommandLinePtr = CommandLine.GetCharArray().GetData();
+	const TCHAR* CommandLinePtr = *CommandLine;
 	
 	TArray<FString> Result;
 

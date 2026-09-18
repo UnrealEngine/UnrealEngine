@@ -27,7 +27,7 @@ TUniquePtr<FHttpServerResponse> FHttpServerResponse::Create(const FUtf8String& T
 	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
 	Response->Code = EHttpServerResponseCodes::Ok;
 
-	const uint8* Utf8Bytes = (reinterpret_cast<const uint8*>(Text.GetCharArray().GetData()));
+	const uint8* Utf8Bytes = (reinterpret_cast<const uint8*>(*Text));
 	Response->Body.Append(Utf8Bytes, Text.Len()); // exclude null terminator
 
 	FString Utf8CharsetContentType = FString::Printf(TEXT("%s;charset=utf-8"), *ContentType);

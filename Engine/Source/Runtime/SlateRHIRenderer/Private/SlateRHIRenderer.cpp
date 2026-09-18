@@ -1110,7 +1110,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	const TCHAR* OutputTextureName;
 	if (NativeLayer.IsSet())
 	{
-		OutputTextureName = GraphBuilder.AllocObject<FString>(FString::Printf(TEXT("SlateOutputTexture-%d"), NativeLayer.GetValue()))->GetCharArray().GetData();
+		OutputTextureName = **GraphBuilder.AllocObject<FString>(FString::Printf(TEXT("SlateOutputTexture-%d"), NativeLayer.GetValue()));
 	}
 	else
 	{

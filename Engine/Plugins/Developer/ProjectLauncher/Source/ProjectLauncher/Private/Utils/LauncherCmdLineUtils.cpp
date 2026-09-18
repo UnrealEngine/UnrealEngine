@@ -34,7 +34,7 @@ namespace ProjectLauncher::CmdLineUtils
 		}
 
 		// it may contain a group - handle them separately
-		const TCHAR* Ptr = InParameter.GetCharArray().GetData();
+		const TCHAR* Ptr = *InParameter;
 		FString SubParameter = FParse::Token(Ptr, false);
 		while (!SubParameter.IsEmpty())
 		{

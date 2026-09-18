@@ -106,7 +106,7 @@ FName GetLegacyCVarPropertyExposedName(const FName& InStorageName)
 			return InStorageName;
 		}
 
-		const FStringView HexCodeUnit(RemainingName.GetCharArray().GetData() + 1, 4);
+		const FStringView HexCodeUnit(*RemainingName + 1, 4);
 		if (!Algo::AllOf(HexCodeUnit, [](const TCHAR Character) { return FChar::IsHexDigit(Character); }))
 		{
 			return InStorageName;

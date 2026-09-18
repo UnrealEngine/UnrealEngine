@@ -2268,7 +2268,7 @@ public:
 		if (InternalName == nullptr)
 		{
 			UniqueName = GetUniqueUATCommandName( UserTypeName ? UserTypeName : TEXT("CustomAutomatedTest"));
-			InternalName = UniqueName.GetCharArray().GetData();
+			InternalName = *UniqueName;
 		}
 
 		ILauncherProfileAutomatedTestPtr AutomatedTest = GetAutomatedTest(InternalName);
@@ -2338,7 +2338,7 @@ public:
 		if (InternalName == nullptr)
 		{
 			UniqueName = GetUniqueUATCommandName(UserTypeName ? UserTypeName : TEXT("CustomBuildCookRun"));
-			InternalName = UniqueName.GetCharArray().GetData();
+			InternalName = *UniqueName;
 		}
 
 
@@ -2385,7 +2385,7 @@ public:
 		if (InternalName == nullptr)
 		{
 			UniqueName = GetUniqueUATCommandName( UserTypeName ? UserTypeName : TEXT("CustomUATCommand"));
-			InternalName = UniqueName.GetCharArray().GetData();
+			InternalName = *UniqueName;
 		}
 
 		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand(InternalName);

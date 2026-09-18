@@ -786,7 +786,7 @@ template <typename LhsType, typename RhsType>
 	int32 RhsLen = Rhs.Len();
 
 	UE_STRING_CLASS Result(Forward<LhsType>(Lhs), /* extra slack */ RhsLen);
-	Result.AppendChars(Rhs.GetCharArray().GetData(), RhsLen);
+	Result.AppendChars(*Rhs, RhsLen);
 		
 	return Result;
 }
@@ -814,7 +814,7 @@ template <typename LhsCharType, typename RhsType>
 
 	ElementType* ResultData = Result.GetCharArray().GetData();
 	CopyAssignItems(ResultData, Lhs, LhsLen);
-	CopyAssignItems(ResultData + LhsLen, Rhs.GetCharArray().GetData(), RhsLen);
+	CopyAssignItems(ResultData + LhsLen, *Rhs, RhsLen);
 	*(ResultData + LhsLen + RhsLen) = CHARTEXT(ElementType, '\0');
 
 	return Result;

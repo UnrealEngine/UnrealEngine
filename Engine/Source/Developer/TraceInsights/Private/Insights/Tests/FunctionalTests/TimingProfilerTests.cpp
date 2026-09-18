@@ -159,7 +159,8 @@ bool EnumerateEventsToFile::RunTest(const FString& Parameters)
 						{
 							const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
 
-							(*ArchiveWriter) << FString::Printf(TEXT("%s %f %f %d\n"), Timer->Name, EventStartTime, EventEndTime, EventDepth).GetCharArray();
+							FString Output = FString::Printf(TEXT("%s %f %f %d\n"), Timer->Name, EventStartTime, EventEndTime, EventDepth);
+							(*ArchiveWriter) << Output;
 							return TraceServices::EEventEnumerate::Continue;
 						});
 				});
@@ -203,7 +204,8 @@ bool EnumerateScopesToFile::RunTest(const FString& Parameters)
 						{
 							const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
 
-							(*ArchiveWriter) << FString::Printf(TEXT("%s %d %f\n"), Timer->Name, (int32)bStart, Time).GetCharArray();
+							FString Output = FString::Printf(TEXT("%s %d %f\n"), Timer->Name, (int32)bStart, Time);
+							(*ArchiveWriter) << Output;
 							return TraceServices::EEventEnumerate::Continue;
 						});
 				});

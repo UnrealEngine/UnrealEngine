@@ -952,7 +952,7 @@ bool URigVMBlueprint::OnPasteVariable(const FString& InText)
 
 	FBPVariableDescription Description;
 	FStringOutputDevice Errors;
-	const TCHAR* Import = InText.GetCharArray().GetData() + FCString::Strlen(TEXT("BPVar"));
+	const TCHAR* Import = *InText + FCString::Strlen(TEXT("BPVar"));
 	FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, PPF_None, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 	if (Errors.IsEmpty())
 	{

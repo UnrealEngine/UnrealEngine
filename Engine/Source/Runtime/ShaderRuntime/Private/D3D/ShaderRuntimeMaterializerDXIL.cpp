@@ -4125,7 +4125,7 @@ void FShaderRuntimeMaterializerDXIL::GetTypeIdentityHash(FCanonicalTable* Table,
 	// Add name hash
 	if (!Record.OptionalName.IsEmpty())
 	{
-		StructuralHash.Blob(Record.OptionalName.GetCharArray().GetData(), Record.OptionalName.Len());
+		StructuralHash.Blob(*Record.OptionalName, Record.OptionalName.Len());
 	}
 	
 	TArray<uint64_t, TInlineAllocator<64>> Operands;
@@ -4227,7 +4227,7 @@ void FShaderRuntimeMaterializerDXIL::GetMetadataIdentityHash(FCanonicalTable* Ta
 	// Add name hash
 	if (!Record.OptionalName.IsEmpty())
 	{
-		StructuralHash.Blob(Record.OptionalName.GetCharArray().GetData(), Record.OptionalName.Len());
+		StructuralHash.Blob(*Record.OptionalName, Record.OptionalName.Len());
 	}
 	
 	TArray<uint64_t, TInlineAllocator<64>> Operands;
@@ -4283,7 +4283,7 @@ void FShaderRuntimeMaterializerDXIL::GetMetadataIdentityHash(FCanonicalTable* Ta
 
 void FShaderRuntimeMaterializerDXIL::GetSymbolIdentityHash(FCanonicalTable* Table, const LLVMCanonicalSymbol& Record, FStructuralIdentityHash& StructuralHash)
 {
-	StructuralHash.Blob(Record.Name.GetCharArray().GetData(), Record.Name.Len());
+	StructuralHash.Blob(*Record.Name, Record.Name.Len());
 }
 
 void FShaderRuntimeMaterializerDXIL::GetFunctionIdentityHash(FCanonicalTable* Table, const LLVMCanonicalizedRecord& Record, FStructuralIdentityHash& StructuralHash)

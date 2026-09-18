@@ -2030,9 +2030,9 @@ bool UNiagaraDataInterfaceGrid2DCollection::InitPerInstanceData(void* PerInstanc
 		else if ( NumAttributes > 0 )
 		{
 			const FString PreviewAttributeString = PreviewAttribute.ToString();
-			if (PreviewAttributeString.StartsWith(AnonymousAttributeString))
+			if (PreviewAttributeString.StartsWith(AnonymousAttributeString) && PreviewAttributeString.Len() > AnonymousAttributeString.Len() + 1)
 			{
-				InstanceData->PreviewAttribute[0] = FCString::Atoi(&PreviewAttributeString.GetCharArray()[AnonymousAttributeString.Len() + 1]);
+				InstanceData->PreviewAttribute[0] = FCString::Atoi(&PreviewAttributeString[AnonymousAttributeString.Len() + 1]);
 			}
 		}
 

@@ -139,7 +139,7 @@ namespace ProjectLauncher
 		{
 			// special case for "Display" log verbosity (aka the RunUAT command line parameter)
 			// draw each separate UAT command in a different colour on the same line
-			const TCHAR* CommandLinePtr = Message->Message->GetCharArray().GetData();
+			const TCHAR* CommandLinePtr = **Message->Message;
 
 			FTextRange Range(0,0); 
 			while(ParseUATCommand(CommandLinePtr, Range))

@@ -209,7 +209,7 @@ void SVersePathBuilderWidget::OnShowingSuggestions(const FString& CurrentText, T
 			// Paths at this level are "/SegmentName". Strip the leading '/' to filter.
 			// Use FStringView::StartsWith against PartialSeg's view to avoid a per-candidate
 			// FString allocation just for the comparison.
-			const FStringView SegName(Path.GetCharArray().GetData() + 1, Path.Len() - 1);
+			const FStringView SegName(*Path + 1, Path.Len() - 1);
 			if (PartialSeg.IsEmpty()
 				|| SegName.StartsWith(FStringView(PartialSeg), ESearchCase::IgnoreCase))
 			{

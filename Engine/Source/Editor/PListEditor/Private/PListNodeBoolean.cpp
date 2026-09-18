@@ -219,9 +219,9 @@ void FPListNodeBoolean::OnFilterTextChanged(FString NewFilter)
 			FString FilterTextLower = NewFilter.ToLower();
 			FString ValueString = bValue ? TEXT("true") : TEXT("false");
 			FString BooleanString = TEXT("boolean");
-			if( (KeyString.Len()		&& FCString::Strstr(KeyString.ToLower().GetCharArray().GetData(),		FilterTextLower.GetCharArray().GetData()) ) ||
-				(BooleanString.Len()	&& FCString::Strstr(BooleanString.ToLower().GetCharArray().GetData(),	FilterTextLower.GetCharArray().GetData()) ) ||
-				(ValueString.Len()		&& FCString::Strstr(ValueString.ToLower().GetCharArray().GetData(),		FilterTextLower.GetCharArray().GetData()) ) )
+			if( (KeyString.Len()		&& FCString::Strstr(*KeyString.ToLower(),		*FilterTextLower) ) ||
+				(BooleanString.Len()	&& FCString::Strstr(*BooleanString.ToLower(),	*FilterTextLower) ) ||
+				(ValueString.Len()		&& FCString::Strstr(*ValueString.ToLower(),		*FilterTextLower) ) )
 			{
 				bFiltered = true;
 			}

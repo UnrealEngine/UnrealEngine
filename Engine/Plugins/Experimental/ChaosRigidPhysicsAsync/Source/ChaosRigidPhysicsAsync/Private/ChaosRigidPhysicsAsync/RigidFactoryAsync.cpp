@@ -36,8 +36,8 @@ namespace Chaos::Rigids::Async
 
 		UE_CLOGFMT((SettingsAsync == nullptr), LogRigidPhysics, Error,
 			"FRigidFactoryAsync::CreateScene: Cannot create scene. Expected settings of type '{ExpectedType}' but received '{ReceivedType}'.",
-			FRigidSceneSettingsAsync::GetStaticTypeId().GetTypeName().GetCharArray().GetData(),
-			InSettings->GetTypeId().GetTypeName().GetCharArray().GetData());
+			FRigidSceneSettingsAsync::GetStaticTypeId().GetTypeName(),
+			InSettings->GetTypeId().GetTypeName());
 
 		// Create a scene and store a hard reference to prevent its destruction
 		if (SettingsAsync != nullptr)

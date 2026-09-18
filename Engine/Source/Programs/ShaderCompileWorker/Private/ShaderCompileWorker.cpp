@@ -263,7 +263,7 @@ public:
 		{
 			if (Switch.StartsWith(TEXT("TimeToLive=")))
 			{
-				TimeToLive = FCString::Atof(Switch.GetCharArray().GetData() + 11);
+				TimeToLive = FCString::Atof(*Switch + 11);
 			}
 			else if (Switch.Equals(TEXT("DisableFileWrite")))
 			{
@@ -275,7 +275,7 @@ public:
 			}
 			else if (Switch.StartsWith(TEXT("NumJobs=")))
 			{
-				NumberToProcess = FCString::Atoi(Switch.GetCharArray().GetData() + 8);
+				NumberToProcess = FCString::Atoi(*Switch + 8);
 			}
 			else if (Switch.StartsWith(TEXT("debugsourcefiles=")))
 			{

@@ -3837,7 +3837,7 @@ void SMyBlueprint::OnCopy()
 
 	if (!OutputString.IsEmpty())
 	{
-		FPlatformApplicationMisc::ClipboardCopy(OutputString.GetCharArray().GetData());
+		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
 	}
 }
 
@@ -3931,7 +3931,7 @@ void SMyBlueprint::OnPasteVariable()
 
 	FBPVariableDescription Description;
 	FStringOutputDevice Errors;
-	const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(VAR_PREFIX);
+	const TCHAR* Import = *ClipboardText + FCString::Strlen(VAR_PREFIX);
 	FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, PPF_None, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 	if (Errors.IsEmpty())
 	{
@@ -3974,7 +3974,7 @@ void SMyBlueprint::OnPasteLocalVariable()
 
 			FBPVariableDescription Description;
 			FStringOutputDevice Errors;
-			const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(VAR_PREFIX);
+			const TCHAR* Import = *ClipboardText + FCString::Strlen(VAR_PREFIX);
 			FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, 0, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 			if (Errors.IsEmpty())
 			{
@@ -4021,7 +4021,7 @@ bool SMyBlueprint::CanPasteVariable() const
 	{
 		FBPVariableDescription Description;
 		FStringOutputDevice Errors;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(VAR_PREFIX);
+		const TCHAR* Import = *ClipboardText + FCString::Strlen(VAR_PREFIX);
 		FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, 0, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 
 		return Errors.IsEmpty();
@@ -4044,7 +4044,7 @@ bool SMyBlueprint::CanPasteLocalVariable() const
 	{
 		FBPVariableDescription Description;
 		FStringOutputDevice Errors;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(VAR_PREFIX);
+		const TCHAR* Import = *ClipboardText + FCString::Strlen(VAR_PREFIX);
 		FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, 0, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 
 		return Errors.IsEmpty();
@@ -4070,7 +4070,7 @@ void SMyBlueprint::OnPasteFunction()
 
 	FBPGraphClipboardData FuncData;
 	FStringOutputDevice Errors;
-	const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(GRAPH_PREFIX);
+	const TCHAR* Import = *ClipboardText + FCString::Strlen(GRAPH_PREFIX);
 	FBPGraphClipboardData::StaticStruct()->ImportText(Import, &FuncData, nullptr, 0, &Errors, FBPGraphClipboardData::StaticStruct()->GetName());
 	if (Errors.IsEmpty() && FuncData.IsValid())
 	{
@@ -4117,7 +4117,7 @@ bool SMyBlueprint::CanPasteFunction() const
 	{
 		FBPGraphClipboardData FuncData;
 		FStringOutputDevice Errors;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(GRAPH_PREFIX);
+		const TCHAR* Import = *ClipboardText + FCString::Strlen(GRAPH_PREFIX);
 		FBPGraphClipboardData::StaticStruct()->ImportText(Import, &FuncData, nullptr, 0, &Errors, FBPGraphClipboardData::StaticStruct()->GetName());
 
 		return Errors.IsEmpty() && FuncData.IsFunction();
@@ -4137,7 +4137,7 @@ void SMyBlueprint::OnPasteMacro()
 
 	FBPGraphClipboardData FuncData;
 	FStringOutputDevice Errors;
-	const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(GRAPH_PREFIX);
+	const TCHAR* Import = *ClipboardText + FCString::Strlen(GRAPH_PREFIX);
 	FBPGraphClipboardData::StaticStruct()->ImportText(Import, &FuncData, nullptr, 0, &Errors, FBPGraphClipboardData::StaticStruct()->GetName());
 	if (Errors.IsEmpty() && FuncData.IsValid())
 	{
@@ -4177,7 +4177,7 @@ bool SMyBlueprint::CanPasteMacro() const
 	{
 		FBPGraphClipboardData MacroData;
 		FStringOutputDevice Errors;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(GRAPH_PREFIX);
+		const TCHAR* Import = *ClipboardText + FCString::Strlen(GRAPH_PREFIX);
 		FBPGraphClipboardData::StaticStruct()->ImportText(Import, &MacroData, nullptr, 0, &Errors, FBPGraphClipboardData::StaticStruct()->GetName());
 
 		return Errors.IsEmpty() && MacroData.IsMacro();

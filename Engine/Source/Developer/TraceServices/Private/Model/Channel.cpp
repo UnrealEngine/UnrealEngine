@@ -19,7 +19,7 @@ void FChannelProvider::AnnounceChannel(const TCHAR* InChannelName, uint32 Id, bo
 
 	if (*InChannelName)
 	{
-		ChannelName.GetCharArray()[0] = TChar<TCHAR>::ToUpper(ChannelName.GetCharArray()[0]);
+		ChannelName[0] = TChar<TCHAR>::ToUpper(ChannelName[0]);
 	}
 
 	Channels.Add(FChannelEntry{ Id, ChannelName, false, bReadOnly });

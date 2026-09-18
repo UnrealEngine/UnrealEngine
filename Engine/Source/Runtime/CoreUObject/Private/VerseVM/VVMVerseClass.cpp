@@ -1678,7 +1678,7 @@ bool UVerseClass::ValidateSubobjectArchetypes(UObject* InObject, UObject* InArch
 
 				if (!SubArchetypeInOwnerArchetype)
 				{
-					const TCHAR* CanonicalSubobjectNameCStr = CanonicalSubobjectName.GetCharArray().GetData();
+					const TCHAR* CanonicalSubobjectNameCStr = *CanonicalSubobjectName;
 
 					UObject* ExpectedSubArchetype = static_cast<UObject*>(FindObjectWithOuter(InArchetype, Subobject->GetClass(), CanonicalSubobjectNameCStr));
 

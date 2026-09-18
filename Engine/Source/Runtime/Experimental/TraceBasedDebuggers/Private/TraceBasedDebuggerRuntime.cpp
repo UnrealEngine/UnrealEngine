@@ -742,7 +742,7 @@ void FRuntimeModule::SaveAndDisabledCurrentEnabledTraceChannels()
 			SavedTraceChannels->Add(ChannelNameFString, bEnabled);
 			if (bEnabled)
 			{
-				Trace::ToggleChannel(ChannelNameFString.GetCharArray().GetData(), false);
+				Trace::ToggleChannel(*ChannelNameFString, false);
 			}
 		}, &OriginalTraceChannelsState);
 #endif

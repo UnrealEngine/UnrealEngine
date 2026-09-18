@@ -664,7 +664,7 @@ FBlake3Hash FCookDependency::ConvertToHash(const FUtf8String& String)
 	}
 	else
 	{
-		FMemory::Memcpy(&OutHash.GetBytes(), String.GetCharArray().GetData(), StringNumBytes);
+		FMemory::Memcpy(&OutHash.GetBytes(), *String, StringNumBytes);
 
 		if (StringNumBytes < OutSize)
 		{

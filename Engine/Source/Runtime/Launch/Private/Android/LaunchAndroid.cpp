@@ -2331,7 +2331,7 @@ static bool MountPak(const FString& PakFilePath, int32 PakOrder, const FString& 
 
 	if (!PakMountPoint.IsEmpty())
 	{
-		const TCHAR* MountPoint = PakMountPoint.GetCharArray().GetData();
+		const TCHAR* MountPoint = *PakMountPoint;
 		return PakFileMgr->Mount(*PakFilePath, PakOrder, MountPoint);
 	}
 

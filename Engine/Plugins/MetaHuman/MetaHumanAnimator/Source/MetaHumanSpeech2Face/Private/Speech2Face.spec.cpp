@@ -91,7 +91,7 @@ bool TSpeech2FaceTest::ProcessAudioInternal(const FString& InAssetName,
 	UTEST_TRUE(TEXT("FSpeech2Face::Create succeeded"), Speech2Face != nullptr);
 
 	FString AssetPath = TestAssetDir + InAssetName;
-	USoundWave* SoundSample = LoadObject<USoundWave>(GetTransientPackage(), AssetPath.GetCharArray().GetData());
+	USoundWave* SoundSample = LoadObject<USoundWave>(GetTransientPackage(), *AssetPath);
 	UTEST_TRUE(TEXT("Test audio asset loaded successfully"), SoundSample != nullptr);
 
 	FSpeech2Face::FAudioParams AudioParams(SoundSample, FSpeech2Face::AudioEncoderWarmUpSec, bInMixChannels, InAudioChannelIndex);
@@ -129,7 +129,7 @@ void TSpeech2FaceTest::GenerateValidationData(const FString& InPathToJson, const
 bool TSpeech2FaceTest::LoadValidationDataFromJsonFile(const FString& InPathToJson, TArray<FSpeech2Face::FAnimationFrame>& OutValidationData)
 {
 	FString TestDataString;
-	bool bIsSuccess = FFileHelper::LoadFileToString(TestDataString, InPathToJson.GetCharArray().GetData());
+	bool bIsSuccess = FFileHelper::LoadFileToString(TestDataString, *InPathToJson);
 	UTEST_TRUE(TEXT("Loading JSON validation file succeeded"), bIsSuccess);
 
 	TSharedPtr<FJsonObject> TestDataJson;

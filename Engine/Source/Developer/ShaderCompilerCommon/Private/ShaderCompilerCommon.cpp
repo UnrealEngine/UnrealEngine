@@ -2420,7 +2420,7 @@ namespace UE::ShaderCompilerCommon
 
 void DumpDebugShaderText(const FShaderCompilerInput& Input, const FString& InSource, const FString& FileExtension)
 {
-	FTCHARToUTF8 StringConverter(InSource.GetCharArray().GetData(), InSource.Len());
+	FTCHARToUTF8 StringConverter(*InSource, InSource.Len());
 
 	// Provide mutable container to pass string to FArchive inside inner function
 	TArray<ANSICHAR> SourceAnsi;

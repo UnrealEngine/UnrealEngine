@@ -312,10 +312,10 @@ TArray<FSVGStyle> FSVGImporterUtils::StylesFromCSS(FString InData)
 	TArray<FSVGStyle> OutStyles;
 
 	// Make sure the delimit string is not null or empty
-	const TCHAR *Start = InData.GetCharArray().GetData();
+	const TCHAR *Start = *InData;
 	const int32 Length = InData.Len();
 
-	if (Start)
+	if (Length > 0)
 	{
 		int32 CurrClassNameBeginIndex = 0;
 		int32 CurrClassContentBeginIndex = INDEX_NONE;

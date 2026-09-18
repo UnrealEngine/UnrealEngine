@@ -489,7 +489,7 @@ UE::FStallDetector::~FStallDetector()
 		{
 #if STALL_DETECTOR_DEBUG
 			FString OverageString = FString::Printf(TEXT("[FStallDetector] [%s] Overage of %f\n"), Stats.Name, OverageSeconds);
-			FPlatformMisc::LocalPrint(OverageString.GetCharArray().GetData());
+			FPlatformMisc::LocalPrint(*OverageString);
 #endif
 			if (Stats.ReportingMode != EStallDetectorReportingMode::Disabled)
 			{
@@ -549,7 +549,7 @@ void UE::FStallDetector::CheckAndReset()
 		{
 #if STALL_DETECTOR_DEBUG
 			FString OverageString = FString::Printf(TEXT("[FStallDetector] [%s] Persistent stall detector overage of %f\n"), Stats.Name, OverageSeconds);
-			FPlatformMisc::LocalPrint(OverageString.GetCharArray().GetData());
+			FPlatformMisc::LocalPrint(*OverageString);
 #endif
 			if (Stats.ReportingMode != EStallDetectorReportingMode::Disabled)
 			{
@@ -604,7 +604,7 @@ double UE::FStallDetector::Seconds()
 		if (DriftDelta > 0.001)
 		{
 			FString ResultString = FString::Printf(TEXT("[FStallDetector] Thread %5d / Platform: %f / Clock: %f / Drift: %f (%f)\n"), FPlatformTLS::GetCurrentThreadId(), PlatformDelta, ClockDelta, Drift, DriftDelta);
-			FPlatformMisc::LocalPrint(ResultString.GetCharArray().GetData());
+			FPlatformMisc::LocalPrint(*ResultString);
 			LastDrift = Drift;
 		}
 #endif

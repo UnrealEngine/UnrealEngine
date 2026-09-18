@@ -221,7 +221,7 @@ namespace UE::Audio::Insights
 	{
 		for (const FString& Channel : ChannelsToRestore)
 		{
-			UE::Trace::ToggleChannel(Channel.GetCharArray().GetData(), true);
+			UE::Trace::ToggleChannel(*Channel, true);
 		}
 	}
 

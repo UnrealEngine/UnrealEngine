@@ -324,7 +324,7 @@ public:
 		RawArguments.Reserve(RawArguments.Num() + ArgumentStrings.Num());
 		for (const FAnsiString& Argument : ArgumentStrings)
 		{
-			RawArguments.Add(Argument.GetCharArray().GetData());
+			RawArguments.Add(*Argument);
 		}
 	}
 	const TArray<const char*>& Get() const

@@ -1026,7 +1026,7 @@ void OPENGLDRV_API GLSLToDeviceCompatibleGLSL(FAnsiCharArray& GlslCodeOriginal, 
 	if (ShaderName.IsEmpty() == false)
 	{
 		AppendCString(GlslCode, "// ");
-		AppendCString(GlslCode, TCHAR_TO_ANSI(ShaderName.GetCharArray().GetData()));
+		AppendCString(GlslCode, TCHAR_TO_ANSI(*ShaderName));
 		AppendCString(GlslCode, "\n");
 	}
 #endif

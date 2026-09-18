@@ -81,7 +81,7 @@ void FTargetDeviceService::AddTargetDevice(TSharedPtr<ITargetDevice, ESPMode::Th
 		return;
 	}
 
-	FName Variant = FName(InDevice->GetPlatformControls().PlatformName().GetCharArray().GetData());
+	FName Variant = FName(InDevice->GetPlatformControls().PlatformName());
 
 	if (DevicePlatformName == NAME_None)
 	{
@@ -213,7 +213,7 @@ void FTargetDeviceService::RemoveTargetDevice(TSharedPtr<ITargetDevice, ESPMode:
 		return;
 	}
 
-	FName Variant = FName(InDevice->GetPlatformControls().PlatformName().GetCharArray().GetData());
+	FName Variant = FName(InDevice->GetPlatformControls().PlatformName());
 
 	TargetDevicePtrs.Remove(Variant);
 
@@ -439,7 +439,7 @@ void FTargetDeviceService::HandlePingMessage(const FTargetDeviceServicePing& InM
 		Message->SupportsPowerOn = DefaultDevice->SupportsFeature(ETargetDeviceFeatures::PowerOn);
 		Message->SupportsReboot = DefaultDevice->SupportsFeature(ETargetDeviceFeatures::Reboot);
 		Message->SupportsVariants = DefaultDevice->GetPlatformControls().SupportsVariants();
-		Message->DefaultVariant = FName(DefaultDevice->GetPlatformControls().PlatformName().GetCharArray().GetData());
+		Message->DefaultVariant = FName(DefaultDevice->GetPlatformControls().PlatformName());
 
 		// Check if we should also create an aggregate (All_<platform>_devices_on_<host>) proxy
 		Message->Aggregated = DefaultDevice->IsPlatformAggregated();

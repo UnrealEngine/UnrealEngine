@@ -694,7 +694,7 @@ namespace ProjectLauncher
 		if (Config == EConfig::PerProfile)
 		{
 			const FString* ValuePtr = Profile->GetCustomStringProperties().Find( KeyName );
-			return ValuePtr ? FCString::Atoi(ValuePtr->GetCharArray().GetData()) : DefaultValue;
+			return ValuePtr ? FCString::Atoi(**ValuePtr) : DefaultValue;
 
 		}
 		else
@@ -711,7 +711,7 @@ namespace ProjectLauncher
 		if (Config == EConfig::PerProfile)
 		{
 			const FString* ValuePtr = Profile->GetCustomStringProperties().Find( KeyName );
-			return ValuePtr ? FCString::Atof(ValuePtr->GetCharArray().GetData()) : DefaultValue;
+			return ValuePtr ? FCString::Atof(**ValuePtr) : DefaultValue;
 
 		}
 		else

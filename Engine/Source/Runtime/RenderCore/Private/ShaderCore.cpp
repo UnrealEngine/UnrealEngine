@@ -2654,7 +2654,7 @@ void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>
 
 	ANSICHAR* CurrentOut = OutStripped.GetData();
 
-	const TCHAR* const Start = ShaderSource.GetCharArray().GetData();
+	const TCHAR* const Start = *ShaderSource;
 	const TCHAR* const End = Start + ShaderSource.Len();
 
 	// We rely on null termination to avoid the need to check Current < End in some cases

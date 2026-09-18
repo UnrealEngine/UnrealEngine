@@ -20,10 +20,10 @@ int32 ParseDecimals(TArray<FString>& OutArray, const FString& Data, bool InCullE
 {
 	// Make sure the delimit string is not null or empty
 	OutArray.Reset();
-	const TCHAR *Start = Data.GetCharArray().GetData();
+	const TCHAR *Start = *Data;
 	const int32 Length = Data.Len();
 
-	if (Start)
+	if (Length > 0)
 	{
 		int32 CurrFloatBeginIndex = 0;
 		int32 CurrDotIndex = INDEX_NONE;

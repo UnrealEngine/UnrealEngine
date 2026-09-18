@@ -253,7 +253,7 @@ void FPListNodeDictionary::OnFilterTextChanged(FString NewFilter)
 		{
 			FString FilterTextLower = NewFilter.ToLower();
 			FString DictString = TEXT("dictionary");
-			if( FCString::Strstr(DictString.ToLower().GetCharArray().GetData(),	FilterTextLower.GetCharArray().GetData())  )
+			if( FCString::Strstr(*DictString.ToLower(),	*FilterTextLower)  )
 			{
 				bFiltered = true;
 			}

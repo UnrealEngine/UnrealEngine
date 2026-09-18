@@ -281,8 +281,8 @@ void FPListNodeArray::OnFilterTextChanged(FString NewFilter)
 		{
 			FString FilterTextLower = NewFilter.ToLower();
 			FString ArrayString = TEXT("array");
-			if( ( KeyString.Len()	&& FCString::Strstr(KeyString.ToLower().GetCharArray().GetData(),	FilterTextLower.GetCharArray().GetData()) ) ||
-				( ArrayString.Len() && FCString::Strstr(ArrayString.ToLower().GetCharArray().GetData(), FilterTextLower.GetCharArray().GetData()) ) )
+			if( ( KeyString.Len()	&& FCString::Strstr(*KeyString.ToLower(),	*FilterTextLower) ) ||
+				( ArrayString.Len() && FCString::Strstr(*ArrayString.ToLower(), *FilterTextLower) ) )
 			{
 				bFiltered = true;
 			}

@@ -221,9 +221,9 @@ void FPListNodeString::OnFilterTextChanged(FString NewFilter)
 		{
 			FString FilterTextLower = NewFilter.ToLower();
 			FString StringText = TEXT("string");
-			if( (KeyString.Len()	&& FCString::Strstr(KeyString.ToLower().GetCharArray().GetData(),	FilterTextLower.GetCharArray().GetData()) ) ||
-				(StringText.Len()	&& FCString::Strstr(StringText.ToLower().GetCharArray().GetData(),	FilterTextLower.GetCharArray().GetData()) ) ||
-				(ValueString.Len()	&& FCString::Strstr(ValueString.ToLower().GetCharArray().GetData(),	FilterTextLower.GetCharArray().GetData()) ) )
+			if( (KeyString.Len()	&& FCString::Strstr(*KeyString.ToLower(),	*FilterTextLower) ) ||
+				(StringText.Len()	&& FCString::Strstr(*StringText.ToLower(),	*FilterTextLower) ) ||
+				(ValueString.Len()	&& FCString::Strstr(*ValueString.ToLower(),	*FilterTextLower) ) )
 			{
 				bFiltered = true;
 			}

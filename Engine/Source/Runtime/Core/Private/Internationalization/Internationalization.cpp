@@ -371,7 +371,7 @@ FString& FInternationalization::Leetify(FString& SourceString)
 
 			if (!bEscapeNextChar && SourceChar == SourceArgumentStartMarker)
 			{
-				const TCHAR* RawSourceStringPtr = SourceString.GetCharArray().GetData();
+				const TCHAR* RawSourceStringPtr = *SourceString;
 
 				// Walk forward to find the end of this argument block to make sure we have a pair of tokens
 				const TCHAR* ArgumentEndPtr = FCString::Strchr(RawSourceStringPtr + SourceCharIndex + 1, SourceArgumentEndMarker);

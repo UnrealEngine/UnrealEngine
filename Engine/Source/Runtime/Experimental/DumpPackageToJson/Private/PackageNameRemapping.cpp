@@ -75,7 +75,7 @@ FPackageId FPackageNameRemapping::PackageIdFromString(FString String)
 {
 	// TODO add FPackageId::FromString?
 	String.ToLowerInline();
-	const uint64 Value = CityHash64(reinterpret_cast<const char*>(String.GetCharArray().GetData()), String.NumBytesWithoutNull());
+	const uint64 Value = CityHash64(*String, String.NumBytesWithoutNull());
 	return FPackageId::FromValue(Value);
 }
 

@@ -211,7 +211,7 @@ namespace Audio
 				if (GetDeviceProperties(Device, DeviceInfo))
 				{
 					UE_LOGF(LogAudioCaptureCore, Verbose, "Device %d: \"%ls\" (%ls)", DeviceIndex,
-						DeviceInfo.FriendlyName.GetCharArray().GetData(), DeviceInfo.DeviceId.GetCharArray().GetData());
+						*DeviceInfo.FriendlyName, *DeviceInfo.DeviceId);
 
 					UE_LOGF(LogAudioCaptureCore, Verbose, "\tBPS: %d, SR: %d", DeviceInfo.BitsPerSample, DeviceInfo.PreferredSampleRate);
 

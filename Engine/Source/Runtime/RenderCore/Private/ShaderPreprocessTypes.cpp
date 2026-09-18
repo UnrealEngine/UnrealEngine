@@ -104,7 +104,7 @@ void FShaderDiagnosticRemapper::Remap(FShaderCompilerError& Diagnostic) const
 			FString NewErrorLineString;
 			NewErrorLineString.Reserve(ErrorLineStr.Len());
 			NewErrorLineString.AppendInt(RemapData.LineNumber);
-			NewErrorLineString.Append(ErrorLineStr.GetCharArray().GetData() + LineNumberEnd, ErrorLineStr.Len() - LineNumberEnd);
+			NewErrorLineString.Append(*ErrorLineStr + LineNumberEnd, ErrorLineStr.Len() - LineNumberEnd);
 
 			Diagnostic.ErrorLineString = MoveTemp(NewErrorLineString);
 			Diagnostic.ErrorVirtualFilePath = RemapData.Filename;
@@ -145,12 +145,12 @@ void FShaderDiagnosticRemapper::Remap(FShaderCompilerError& Diagnostic) const
 		int32 RemappedLen = OriginalMessage.Len() - GetPreprocessConstants().FilenameSentinel.Len() + RemapData.Filename.Len();
 		FString RemappedMessage;
 		RemappedMessage.Reserve(RemappedLen);
-		RemappedMessage.AppendChars(OriginalMessage.GetCharArray().GetData(), FilenameIndex);
+		RemappedMessage.AppendChars(*OriginalMessage, FilenameIndex);
 		RemappedMessage.Append(RemapData.Filename);
 		int32 SeparatorStart = FilenameIndex + GetPreprocessConstants().FilenameSentinel.Len();
-		RemappedMessage.Append(OriginalMessage.GetCharArray().GetData() + SeparatorStart, LineNumberStart - SeparatorStart);
+		RemappedMessage.Append(*OriginalMessage + SeparatorStart, LineNumberStart - SeparatorStart);
 		RemappedMessage.AppendInt(RemapData.LineNumber);
-		RemappedMessage.Append(OriginalMessage.GetCharArray().GetData() + LineNumberEnd, OriginalMessage.Len() - LineNumberEnd);
+		RemappedMessage.Append(*OriginalMessage + LineNumberEnd, OriginalMessage.Len() - LineNumberEnd);
 
 		Diagnostic.StrippedErrorMessage = MoveTemp(RemappedMessage);
 		FilenameIndex = Diagnostic.StrippedErrorMessage.Find(GetPreprocessConstants().FilenameSentinel.GetData());

@@ -1393,7 +1393,7 @@ namespace UE::Dataflow
 				if (!ClipboardPayload.IsEmpty())
 				{
 					ClipboardPayload = DataflowVariableClipboardPrefix + ClipboardPayload;
-					FPlatformApplicationMisc::ClipboardCopy(ClipboardPayload.GetCharArray().GetData());
+					FPlatformApplicationMisc::ClipboardCopy(*ClipboardPayload);
 				}
 			}
 		}
@@ -1413,7 +1413,7 @@ namespace UE::Dataflow
 		}
 
 		FStringOutputDevice Errors;
-		const TCHAR* ImportPayload = ClipboardPayload.GetCharArray().GetData() + FCString::Strlen(DataflowVariableClipboardPrefix);
+		const TCHAR* ImportPayload = *ClipboardPayload + FCString::Strlen(DataflowVariableClipboardPrefix);
 
 		FPropertyBagPropertyDesc PropertyDesc;
 		FPropertyBagPropertyDesc::StaticStruct()->ImportText(ImportPayload, &PropertyDesc, nullptr, PPF_None, &Errors, FPropertyBagPropertyDesc::StaticStruct()->GetName());

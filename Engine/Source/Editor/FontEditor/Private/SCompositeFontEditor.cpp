@@ -1692,7 +1692,7 @@ void SCharacterRangeEditor::OnRangeComponentCommittedAsTCHAR(const FText& InNewV
 void SCharacterRangeEditor::OnRangeComponentCommittedAsHexString(const FText& InNewValue, ETextCommit::Type InCommitType, int32 InComponentIndex)
 {
 	const FString NewValueStr = InNewValue.ToString();
-	const TCHAR* HexStart = NewValueStr.GetCharArray().GetData();
+	const TCHAR* HexStart = *NewValueStr;
 	if(NewValueStr.StartsWith(TEXT("0x")))
 	{
 		// Skip the "0x" part, as FParse::HexNumber doesn't handle that

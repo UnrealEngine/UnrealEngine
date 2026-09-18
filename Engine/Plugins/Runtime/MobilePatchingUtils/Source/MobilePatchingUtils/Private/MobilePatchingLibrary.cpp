@@ -137,7 +137,7 @@ bool UMobileInstalledContent::Mount(int32 InPakOrder, const FString& InMountPoin
 
 	bool bMounted = false;
 	uint32 PakOrder = (uint32)FMath::Max(0, InPakOrder);
-	const TCHAR* MountPount = InMountPoint.GetCharArray().GetData();
+	const TCHAR* MountPount = *InMountPoint;
 
 	if (InstalledManifest.IsValid())
 	{

@@ -5223,7 +5223,7 @@ bool URigVMEditorAsset::OnPasteVariable(const FString& InText)
 		{
 			FRigVMGraphVariableDescription NewVar;
 			FStringOutputDevice Errors;
-			const TCHAR* Import = InText.GetCharArray().GetData() + FCString::Strlen(TEXT("RigVMVar"));
+			const TCHAR* Import = *InText + FCString::Strlen(TEXT("RigVMVar"));
 			FRigVMGraphVariableDescription::StaticStruct()->ImportText(Import, &NewVar, nullptr, PPF_None, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 			if (Errors.IsEmpty())
 			{
@@ -5252,7 +5252,7 @@ bool URigVMEditorAsset::OnPasteVariable(const FString& InText)
 		{
 			FBPVariableDescription Description;
 			FStringOutputDevice Errors;
-			const TCHAR* Import = InText.GetCharArray().GetData() + FCString::Strlen(TEXT("BPVar"));
+			const TCHAR* Import = *InText + FCString::Strlen(TEXT("BPVar"));
 			FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, PPF_None, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 			if (Errors.IsEmpty())
 			{

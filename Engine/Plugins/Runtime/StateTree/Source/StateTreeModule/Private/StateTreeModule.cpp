@@ -239,7 +239,7 @@ bool FStateTreeModule::StartTraces(int32& OutTraceId)
 				if (bEnabled)
 				{
 					FString ChannelNameFString(ChannelName);
-					UE::Trace::ToggleChannel(ChannelNameFString.GetCharArray().GetData(), false);
+					UE::Trace::ToggleChannel(*ChannelNameFString, false);
 				}
 			}
 		, nullptr);
@@ -312,7 +312,7 @@ void FStateTreeModule::StopTraces()
 	{
 		for (const FString& ChannelName : ChannelsToRestore)
 		{
-			UE::Trace::ToggleChannel(ChannelName.GetCharArray().GetData(), true);
+			UE::Trace::ToggleChannel(*ChannelName, true);
 		}
 		ChannelsToRestore.Reset();
 	}

@@ -561,7 +561,7 @@ bool RecursivelyBuildTree(SPListEditorPanel* EditorPtr, TSharedPtr<IPListNode> P
 		else
 		{
 			OutError = LOCTEXT("PListXMLErrorUnexpectedTag", "Error while parsing plist: Got unexpected XML tag").ToString();
-			OutError += FString::Printf(TEXT(" (%s)"), NodeName.GetCharArray().GetData());
+			OutError += FString::Printf(TEXT(" (%s)"), *NodeName);
 			return false;
 		}
 	}
@@ -729,7 +729,7 @@ bool RecursivelyBuildTree(SPListEditorPanel* EditorPtr, TSharedPtr<IPListNode> P
 	else
 	{
 		OutError = LOCTEXT("PListXMLErrorUnexpectedTag", "Error while parsing plist: Got unexpected XML tag").ToString();
-		OutError += FString::Printf(TEXT(" (%s)"), NodeName.GetCharArray().GetData());
+		OutError += FString::Printf(TEXT(" (%s)"), *NodeName);
 		return false;
 	}
 }
