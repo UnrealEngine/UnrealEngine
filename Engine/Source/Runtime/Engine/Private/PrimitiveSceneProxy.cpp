@@ -16,7 +16,11 @@
 #include "Components/BrushComponent.h"
 #include "PrimitiveSceneInfo.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
+#include "HAL/PlatformTLS.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
 #include "RenderUtils.h"
@@ -459,6 +463,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	MinDrawDistance(InProxyDesc.MinDrawDistance)
 {
 	check(Scene);
+
+#if UE_TEST_MATERIAL_PROXY_ELISION
+	// Lets FScene::AddPrimitive detect an owner-constructed proxy whose construction baked an untracked material instance fallback.
+	UntrackedMaterialFallbackSnapshot.FetchCount = UE::MaterialInstance::GetUntrackedFallbackRenderProxyFetchCount();
+	UntrackedMaterialFallbackSnapshot.ThreadId = FPlatformTLS::GetCurrentThreadId();
+#endif
 
 	// Initialize ForceHidden flag based on Level's visibility (only if Level bRequireFullVisibilityToRender is set)
 	if (ULevel* Level = InProxyDesc.GetLevel())
@@ -1723,22 +1733,61 @@ void FPrimitiveSceneProxy::RenderBounds(
 	}
 }
 
+#if UE_TEST_MATERIAL_PROXY_ELISION
+bool FPrimitiveSceneProxy::DidConstructionBakeUntrackedMaterialFallback() const
+{
+	// The count is thread-local, so only the constructing thread can compare against its snapshot.
+	return FPlatformTLS::GetCurrentThreadId() == UntrackedMaterialFallbackSnapshot.ThreadId
+		&& UE::MaterialInstance::GetUntrackedFallbackRenderProxyFetchCount() != UntrackedMaterialFallbackSnapshot.FetchCount;
+}
+#endif
+
 bool FPrimitiveSceneProxy::VerifyUsedMaterial(const FMaterialRenderProxy* MaterialRenderProxy) const
 {
 	// Only verify GetUsedMaterials if uncooked and we can compile shaders, because FShaderCompilingManager::PropagateMaterialChangesToPrimitives is what needs GetUsedMaterials to be accurate
 #if WITH_EDITOR
 	if (bVerifyUsedMaterials)
 	{
-		const UMaterialInterface* MaterialInterface = MaterialRenderProxy->GetMaterialInterface();
-
-		if (MaterialInterface 
-			&& !UsedMaterialsForVerification.Contains(MaterialInterface)
-			&& MaterialInterface != UMaterial::GetDefaultMaterial(MD_Surface)
-			&& MaterialInterface != GEngine->NaniteHiddenSectionMaterial)
+		if (const UMaterialInterface* RenderProxyMaterial = MaterialRenderProxy->GetMaterialInterface())
 		{
-			// Shader compiling uses GetUsedMaterials to detect which components need their scene proxy recreated, so we can only render with materials present in that list
-			ensureMsgf(false, TEXT("PrimitiveComponent tried to render with Material %s, which was not present in the component's GetUsedMaterials results\n    Owner: %s, Resource: %s"), *MaterialInterface->GetName(), *GetOwnerName().ToString(), *GetResourceName().ToString());
-			return false;
+			if (RenderProxyMaterial != UMaterial::GetDefaultMaterial(MD_Surface)
+				&& RenderProxyMaterial != GEngine->NaniteHiddenSectionMaterial)
+			{
+				// A proxy-less material instance renders through an ancestor's proxy, so walk the chain in case a parent proxy is being used
+				auto UsedMaterialsPredicate = [RenderProxyMaterial](const UMaterialInterface* UsedMaterial) -> bool
+				{
+					if (!UsedMaterial)
+					{
+						return false;
+					}
+
+					if (RenderProxyMaterial == UsedMaterial)
+					{
+						return true;
+					}
+
+					// Only a proxy-less (lazily-created) instance legitimately renders through an ancestor's proxy; the depth cap defends against cyclic parent chains.
+					const UMaterialInstance* UsedInstance = Cast<UMaterialInstance>(UsedMaterial);
+					for (int32 Depth = 0; UsedInstance && !UsedInstance->GetInstanceRenderProxy() && Depth < UE::MaterialInstance::MaxParentChainDepth; ++Depth)
+					{
+						if (UsedInstance->Parent == RenderProxyMaterial)
+						{
+							return true;
+						}
+
+						UsedInstance = Cast<UMaterialInstance>(UsedInstance->Parent);
+					}
+
+					return false;
+				};
+
+				if (!UsedMaterialsForVerification.ContainsByPredicate(UsedMaterialsPredicate))
+				{
+					// Shader compiling uses GetUsedMaterials to detect which components need their scene proxy recreated, so we can only render with materials present in that list
+					ensureMsgf(false, TEXT("PrimitiveComponent tried to render with Material %s, which was not present in the component's GetUsedMaterials results\n    Owner: %s, Resource: %s"), *RenderProxyMaterial->GetName(), *GetOwnerName().ToString(), *GetResourceName().ToString());
+					return false;
+				}
+			}
 		}
 	}
 #endif

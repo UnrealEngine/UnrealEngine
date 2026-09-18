@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/TransactionallySafeMutex.h"
+#include "Async/UniqueLock.h"
 #include "MaterialQualityLevel.h"
 #include "Materials/MaterialOverrideNanite.h"
 #include "UObject/ObjectMacros.h"
@@ -780,7 +782,7 @@ public:
 	FMaterialShadingModelField ShadingModels;
 
 private:
-	/** This instance resource has been created and is still alive (the render thread hasn't destroyed it yet). */
+	/** This instance resource has been created and is still alive (the render thread hasn't destroyed it yet). Set under RenderProxyMutex; the render-thread clear and the FinishDestroy poll are a one-way handshake. */
 	mutable bool bResourceCreated = false;
 	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
 	mutable bool bCachingUniformExpressions = false;
@@ -895,9 +897,20 @@ public:
 
 	ENGINE_API bool Equivalent(const UMaterialInstance* CompareTo) const;
 
-	// Returns true if using this material instance would be equivalent to using its parent. 
-	// i.e. no parameters/etc of any kind have been set.
+	// Returns true if using this material instance would be equivalent to using its parent (no overrides of any kind set).
 	ENGINE_API virtual bool IsRedundant() const;
+
+	/** True when any parameter array holds an override; shared by IsRedundant and IsRenderRedundant so the array list lives in one place. */
+	ENGINE_API bool HasAnyParameterOverride() const;
+
+	/** IsRedundant without the physical-material comparisons, which never reach the renderer; the elision gates use this so a MID differing only in physical material still elides. */
+	ENGINE_API bool IsRenderRedundant() const;
+
+	/** True when no non-parameter override source (base properties, Nanite override, static params, physical materials, subsurface/specular/toon profiles) differs from the parent. */
+	ENGINE_API bool AreNonParameterOverridesRedundant() const;
+
+	/** AreNonParameterOverridesRedundant without the physical-material checks, which never reach the renderer; the per-set elision gate uses this. */
+	ENGINE_API bool AreRenderRelevantNonParameterOverridesRedundant() const;
 
 private:
 
@@ -917,12 +930,28 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 protected:
-	/**
-	 * FMaterialRenderProxy derivative that represent this material instance to the renderer, when the renderer needs to fetch parameter values.
-	 */
-	class FMaterialInstanceRenderProxy* RenderProxy;
+	/** Represents this instance to the renderer; for MIDs null until the first non-redundant parameter set. Guarded by RenderProxyMutex; per-frame render-side fetches use RenderThreadRenderProxy. */
+	class FMaterialInstanceRenderProxy* RenderProxy = nullptr;
+
+	/** Render-thread-owned copy of RenderProxy, set by InitResources' last render command and cleared by BeginDestroy's; untracked render-side fetches (and the Slate loading thread) read it lock-free. */
+	class FMaterialInstanceRenderProxy* RenderThreadRenderProxy = nullptr;
+
+	/** Guards RenderProxy, the bResourceCreated set and the fallback flags. Transactionally safe: Verse drives MIDs from closed AutoRTFM transactions, where atomics and plain locks are hazards. */
+	mutable UE::FTransactionallySafeMutex RenderProxyMutex;
+
+	/** Set, never cleared, when GetRenderProxy() handed out a fallback proxy to a tracked bake; gates the component-side dependent bookkeeping. */
+	mutable bool bProvidedFallbackRenderProxy = false;
+
+	/** Set, never cleared, when a static-mesh bake registered this instance on a scene; gates the scene-side bookkeeping. Raised before the bake's proxy re-read and read after publication, both under RenderProxyMutex. */
+	mutable bool bRegisteredSceneFallbackDependency = false;
+
+	/** Re-arms the parameter-array re-verification after serialization or reparenting. Game-thread owned: an off-thread reparent materializes the instance (or leaves it parentless), after which the gate never reads it. */
+	bool bPendingFullRedundancyCheck = true;
 
 	TUniquePtr<FMaterialInstanceCachedData> CachedData;
+
+	/** Materializes a still proxy-less instance whose overrides were just bulk-copied, runs InitResources once with the proxy in place and refreshes the fallback dependents. */
+	void InitResourcesAfterOverrideCopy();
 
 private:
 	/** Inline material resources serialized from disk. To be processed on game thread in PostLoad. */
@@ -992,8 +1021,47 @@ public:
 	virtual ENGINE_API bool IsDependent_Concurrent(UMaterialInterface* TestDependency, TMicRecursionGuard RecursionGuard) override;
 	virtual ENGINE_API void GetDependencies(TSet<UMaterialInterface*>& Dependencies) override;
 
+	/** Controls how InitializeRenderProxy wires up the freshly-created render proxy. */
+	enum class ERenderProxyInitMode : uint8
+	{
+		Deferred,	// Allocate and wire the parent; parameters and cached data are pushed by a later InitResources on the game thread.
+		Immediate,	// Additionally run InitResources and the dependent flush now - lazy creation from a parameter change has no later InitResources.
+	};
+
+	/** Lazily creates the FMaterialInstanceRenderProxy for this instance; returns true when this call published it (false if it already existed, another thread won, or this instance can never render). */
+	bool InitializeRenderProxy(ERenderProxyInitMode InitMode = ERenderProxyInitMode::Deferred);
+
+	/** Game thread. Dirties/rebuilds everything registered against this instance's fallback proxy (called on materialization or a proxy-less reparent). */
+	void FlushFallbackProxyDependents();
+
+	/** Game thread. Completes an off-thread Immediate materialization: InitResources plus the dependent flush. */
+	void FinishDeferredRenderProxyInitialization();
 	virtual ENGINE_API FMaterialRenderProxy* GetRenderProxy() const override;
-	inline FMaterialInstanceRenderProxy* GetInstanceRenderProxy() const { return RenderProxy; }
+	/** May be null (lazy creation): null-check, or use GetRenderProxy() for a never-null fallback. A non-null proxy has its parent wired; parameters follow with InitResources. Locks RenderProxyMutex (held to commit inside a transaction). */
+	inline FMaterialInstanceRenderProxy* GetInstanceRenderProxy() const
+	{
+		UE::TUniqueLock Lock(RenderProxyMutex);
+		return RenderProxy;
+	}
+
+	/** Render thread only. Non-blocking read for code already holding a lock a committing transaction needs (the scene dependents lock); false means contended, and callers must then assume the proxy exists. */
+	inline bool TryGetInstanceRenderProxy(FMaterialInstanceRenderProxy*& OutRenderProxy) const
+	{
+		OutRenderProxy = nullptr;
+		if (!RenderProxyMutex.TryLock())
+		{
+			return false;
+		}
+		OutRenderProxy = RenderProxy;
+		RenderProxyMutex.Unlock();
+		return true;
+	}
+
+	/** Conservative elision test on the parameter arrays: true only when every override is a compared global type (scalar/vector/texture/font) value-equal to the parent's; anything else vetoes. */
+	bool AreParameterOverridesValueRedundant() const;
+
+	/** Elision fast path: re-verifies the non-parameter overrides on every set and the parameter arrays only while bPendingFullRedundancyCheck is set. */
+	bool AreRemainingOverridesValueRedundant();
 
 	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterial() const override;
 	virtual ENGINE_API UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;

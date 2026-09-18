@@ -27,6 +27,12 @@ void UMaterialInstanceConstant::FinishDestroy()
 	Super::FinishDestroy();
 }
 
+void UMaterialInstanceConstant::PostInitProperties()
+{
+	Super::PostInitProperties();
+	InitializeRenderProxy();
+}
+
 void UMaterialInstanceConstant::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::Materials);
@@ -226,9 +232,9 @@ void UMaterialInstanceConstant::UpdateCachedData()
 		FMaterialLayersFunctions ParentLayers;
 		const bool bParentHasLayers = Parent && Parent->GetMaterialLayers(ParentLayers);
 		CachedData->InitializeForConstant(bHasLayers ? &Layers : nullptr, bParentHasLayers ? &ParentLayers : nullptr);
-		if (RenderProxy)
+		if (FMaterialInstanceRenderProxy* LocalRenderProxy = GetInstanceRenderProxy())
 		{
-			RenderProxy->GameThread_UpdateCachedData(*CachedData);
+			LocalRenderProxy->GameThread_UpdateCachedData(*CachedData);
 		}
 	}
 

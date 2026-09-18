@@ -417,6 +417,9 @@ public:
 
 	/** Update render states that possibly cached inside renderer, like mesh draw commands. More lightweight than re-registering the scene proxy. */
 	virtual void UpdateCachedRenderStates(class FPrimitiveSceneProxy* SceneProxy) {}
+
+	/** Records that Primitive baked a fallback render proxy for the proxy-less material instance, or queues its rebuild directly if the instance materialized meanwhile; consumed by IRendererModule::NotifyMaterialFallbackProxiesMaterialized. Callable from the parallel static-mesh bake. */
+	virtual void AddMaterialFallbackProxyDependency(const class UMaterialInstance* MaterialInstance, FPrimitiveSceneInfo* Primitive) {}
 	
 	/** Updates the selected state values that might be cached inside the renderer */
 	virtual void UpdatePrimitiveSelectedState_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsSelected) {}

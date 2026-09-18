@@ -248,6 +248,9 @@ public:
 	 */
 	virtual void UpdateStaticDrawListsForMaterials(const TArray<const FMaterial*>& Materials) = 0;
 
+	/** Game thread, synchronous. Queues the rebuild of render state cached against the given material instances' fallback proxies (FSceneInterface::AddMaterialFallbackProxyDependency); bInvalidateDependents=false just drops the bookkeeping (destruction). */
+	virtual void NotifyMaterialFallbackProxiesMaterialized(TConstArrayView<const class UMaterialInterface*> MaterialInstances, bool bInvalidateDependents) {}
+
 	/** Allocates a new instance of the private scene manager implementation of FSceneViewStateInterface */
 	virtual class FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget = nullptr) = 0;
 

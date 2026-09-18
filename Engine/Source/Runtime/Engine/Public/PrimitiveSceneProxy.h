@@ -18,6 +18,7 @@
 #include "PrimitiveUniformShaderParameters.h"
 #include "DrawDebugHelpers.h"
 #include "Math/CapsuleShape.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 #include "SceneDefinitions.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "InstanceDataTypes.h"
@@ -452,6 +453,12 @@ public:
 
 	/** Gathers dynamic ray tracing instances from this proxy. */
 	virtual void GetDynamicRayTracingInstances(class FRayTracingInstanceCollector& Collector) {}
+
+	/**
+	 * Invalidates mesh batches this proxy cached for ray tracing so the next GetDynamicRayTracingInstances
+	 * re-resolves material render proxies (e.g. after a lazily-created material instance proxy materializes).
+	 */
+	virtual void InvalidateCachedRayTracingMaterials() {}
 
 	virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const { return {}; }
 
@@ -1289,7 +1296,30 @@ public:
 	 *  ClearPrimitiveHandle already ran). */
 	FSSAMPrimitiveHandle GetSSAMPrimitiveHandle() const { return SSAMPrimitiveHandle; }
 
+#if UE_TEST_MATERIAL_PROXY_ELISION
+	/**
+	 * True when the constructing thread handed out an untracked material instance fallback proxy since this proxy's construction began.
+	 * Checked by FScene::AddPrimitive for owner-constructed proxies, whose baked material proxies could otherwise never be refreshed;
+	 * only meaningful on the constructing thread.
+	 */
+	ENGINE_API bool DidConstructionBakeUntrackedMaterialFallback() const;
+#endif
+
 private:
+#if UE_TEST_MATERIAL_PROXY_ELISION
+	/** Constructor-time snapshot for DidConstructionBakeUntrackedMaterialFallback; deliberately not propagated by copy or move so a copied proxy never reports its source's construction. */
+	struct FUntrackedMaterialFallbackSnapshot
+	{
+		uint32 FetchCount = 0;
+		uint32 ThreadId = 0;
+
+		FUntrackedMaterialFallbackSnapshot() = default;
+		FUntrackedMaterialFallbackSnapshot(const FUntrackedMaterialFallbackSnapshot&) {}
+		FUntrackedMaterialFallbackSnapshot& operator=(const FUntrackedMaterialFallbackSnapshot&) { return *this; }
+	};
+	FUntrackedMaterialFallbackSnapshot UntrackedMaterialFallbackSnapshot;
+#endif
+
 	friend class FSimpleStreamableAssetManager;
 	/** SSAM handle for this proxy. Paired with UPrimitiveComponent::SSAMPrimitiveHandle when
 	 *  a matching UPrimitiveComponent exists. Mutated post-publication by Assign/Clear paths
