@@ -3,8 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFOverlayModifierAnimNode.h"
 #include "UAFRigLogicAnimOp.h"
 
 #include "UAFRigLogicNode.generated.h"
@@ -12,9 +11,10 @@
 /**
  * FUAFRigLogicNodeDesc
  * Shared/serializable data for the RigLogic anim node.
+ * Inherits the overlay settings, so RigLogic can fade in and out over its input pose.
  */
 USTRUCT(DisplayName = "RigLogic")
-struct FUAFRigLogicNodeDesc : public UE::UAF::FUAFModifierAnimNodeDesc
+struct FUAFRigLogicNodeDesc : public UE::UAF::FUAFOverlayModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
@@ -36,9 +36,9 @@ namespace UE::UAF
 	 * FUAFRigLogicNode
 	 * A modifier AnimNode that runs RigLogic on its input child's output pose.
 	 */
-	struct FUAFRigLogicNode : public FUAFModifierAnimNode
+	struct FUAFRigLogicNode : public FUAFOverlayModifierAnimNode
 	{
-		explicit FUAFRigLogicNode(FUAFAnimGraphUpdateContext& Context, const FUAFRigLogicNodeDesc& InData);
+		FUAFRigLogicNode(FUAFAnimGraphUpdateContext& Context, const FUAFRigLogicNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);
 
 #if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;

@@ -11,6 +11,7 @@
 
 namespace UE::UAF
 {
+class FPoseValueBundle;
 struct IUAFAnimNodeTimeline;
 struct IUAFRootMotionProvider;
 }
@@ -28,11 +29,24 @@ struct FUAFSteeringAnimOp : public FUAFAnimOp
 	// FUAFAnimOp impl
 	UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
+	// Returns the alpha to apply. Reads AlphaAttributeName off the pose when one is set, which is how
+	// the Curve alpha input type reaches this AnimOp: the attribute is only readable during evaluation
+	[[nodiscard]] UE_API float ResolveAlpha(const FPoseValueBundle& Pose) const;
+
 	UPROPERTY()
 	float DeltaTime = 0.f;
 
 	UPROPERTY()
 	float Alpha = 1.0f;
+
+	// Whether the alpha comes from AlphaAttributeName rather than from Alpha
+	UPROPERTY()
+	bool bUseAlphaAttribute = false;
+
+	// Float attribute that drives the alpha. Read only when bUseAlphaAttribute is set, and an attribute
+	// this AnimOp cannot find means zero weight, which includes an attribute nobody named
+	UPROPERTY()
+	FName AlphaAttributeName;
 
 	UPROPERTY()
 	FVector AngularVelocity = FVector::ZeroVector;
