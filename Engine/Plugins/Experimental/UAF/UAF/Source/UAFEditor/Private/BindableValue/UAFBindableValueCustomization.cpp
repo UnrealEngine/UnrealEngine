@@ -1392,18 +1392,52 @@ void FBindableValueCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 		return;
 	}
 
-	// For FBindableStruct with a known StructClass, expose the inner struct fields directly as children.
+	// For FBindableStruct with a known StructClass, expose the constant's contents as children.
 	if (IsBindableA<FBindableStruct>() && HasValidBindableStructType())
-	{		
-		TSharedRef<FInstancedStructProvider> StructProvider = MakeShared<FInstancedStructProvider>(ConstantValueHandle);
-		ConstantValueHandle->RemoveChildren();
-		TArray<TSharedPtr<IPropertyHandle>> ChildProperties = ConstantValueHandle->AddChildStructure(StructProvider);
-		for (const TSharedPtr<IPropertyHandle>& ChildHandle : ChildProperties)
-		{
-			if (ChildHandle.IsValid())
+	{
+		const TSharedRef<FInstancedStructProvider> StructProvider = MakeShared<FInstancedStructProvider>(ConstantValueHandle);
+		const TAttribute<bool> IsConstantEnabled = TAttribute<bool>::CreateLambda([Handle = PropertyHandle]()
 			{
-				ChildBuilder.AddProperty(ChildHandle.ToSharedRef())
-					.IsEnabled(TAttribute<bool>::CreateLambda([Handle = PropertyHandle]() { return !FirstBindableHasBinding(Handle); }));
+				return !FirstBindableHasBinding(Handle);
+			});
+
+		
+		bool bCustomizedProperty = false;
+		if (const UStruct* BaseStruct = StructProvider->GetBaseStructure())
+		{
+			const FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");
+			bCustomizedProperty = PropertyEditorModule && PropertyEditorModule->IsCustomizedStruct(BaseStruct, FCustomPropertyTypeLayoutMap());
+			
+			if (bCustomizedProperty)
+			{
+				const FText Label = BaseStruct->GetDisplayNameText();
+				const FName PropertyName = ConstantValueHandle->GetProperty()->GetFName();
+		
+				// A constant type with its own registered IPropertyTypeCustomization has to go through ChildBuilder.AddChildStructure to retain their own customizations.
+				IDetailPropertyRow* StructRow = ChildBuilder.AddChildStructure(
+					ConstantValueHandle.ToSharedRef(),
+					StructProvider,
+					PropertyName,
+					Label);
+
+				if (StructRow != nullptr)
+				{
+					StructRow->IsEnabled(IsConstantEnabled);
+				}
+			}
+		}
+		
+		if (!bCustomizedProperty)
+		{
+			ConstantValueHandle->RemoveChildren();
+			TArray<TSharedPtr<IPropertyHandle>> ChildProperties = ConstantValueHandle->AddChildStructure(StructProvider);
+			for (const TSharedPtr<IPropertyHandle>& ChildHandle : ChildProperties)
+			{
+				if (ChildHandle.IsValid())
+				{
+					ChildBuilder.AddProperty(ChildHandle.ToSharedRef())
+						.IsEnabled(IsConstantEnabled);
+				}
 			}
 		}
 	}
