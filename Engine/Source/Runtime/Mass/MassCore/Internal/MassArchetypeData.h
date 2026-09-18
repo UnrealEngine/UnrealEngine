@@ -28,10 +28,6 @@ struct FMassFragmentRequirements;
 namespace UE::Mass
 {
 	struct FProcessingWindowState;
-}
-
-namespace UE::Mass
-{
 	struct FSparseElementsStorage;
 	struct FChunkSparseElements;
 
@@ -874,6 +870,12 @@ public:
 	void GetRequirementsSharedFragmentMapping(TConstArrayView<FMassFragmentRequirementDescription> Requirements, FMassFragmentIndicesMapping& OutFragmentIndices) const;
 
 	SIZE_T GetAllocatedSize() const;
+
+	/** Counts the chunks holding a buffer and sums their bookkeeping allocations, in a single pass over the chunks. */
+	void CountChunkAllocations(int32& OutNonEmptyChunkCount, SIZE_T& OutSparseElementsBookkeepingSize) const;
+
+	/** Adds up the allocations GetAllocatedSize reports, from the chunk numbers the caller already gathered. */
+	SIZE_T CalculateAllocatedSize(const int32 NonEmptyChunkCount, const SIZE_T SparseElementsBookkeepingSize) const;
 
 	/** Sum of FChunkSparseElements::GetAllocatedSize across all chunks; subset of GetAllocatedSize. */
 	SIZE_T GetSparseElementsBookkeepingAllocatedSize() const;

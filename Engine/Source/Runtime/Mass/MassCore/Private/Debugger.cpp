@@ -354,16 +354,22 @@ void FMassDebugger::EnumerateChunks(const FMassArchetypeData& Archetype, TFuncti
 void FMassDebugger::GetArchetypeEntityStats(const FMassArchetypeHandle& ArchetypeHandle, UE::Mass::Debug::FArchetypeStats& OutStats)
 {
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+
+	int32 NonEmptyChunkCount = 0;
+	SIZE_T SparseElementsBookkeepingSize = 0;
+	ArchetypeData.CountChunkAllocations(NonEmptyChunkCount, SparseElementsBookkeepingSize);
+
 	OutStats.EntitiesCount = ArchetypeData.GetNumEntities();
 	OutStats.EntitiesCountPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
 	OutStats.ChunksCount = ArchetypeData.GetChunkCount();
-	OutStats.AllocatedSize = ArchetypeData.GetAllocatedSize();
+	OutStats.NonEmptyChunksCount = NonEmptyChunkCount;
+	OutStats.ChunkMemorySize = ArchetypeData.GetChunkAllocSize();
+	OutStats.AllocatedSize = ArchetypeData.CalculateAllocatedSize(NonEmptyChunkCount, SparseElementsBookkeepingSize);
 	OutStats.BytesPerEntity = ArchetypeData.GetBytesPerEntity();
-	OutStats.SparseElementsBookkeepingSize = ArchetypeData.GetSparseElementsBookkeepingAllocatedSize();
+	OutStats.SparseElementsBookkeepingSize = SparseElementsBookkeepingSize;
 
-	SIZE_T ActiveChunksMemorySize = 0;
-	SIZE_T ActiveEntitiesMemorySize = 0;
-	ArchetypeData.DebugGetEntityMemoryNumbers(ActiveChunksMemorySize, ActiveEntitiesMemorySize);
+	const SIZE_T ActiveChunksMemorySize = ArchetypeData.GetChunkAllocSize() * NonEmptyChunkCount;
+	const SIZE_T ActiveEntitiesMemorySize = ArchetypeData.GetBytesPerEntity() * ArchetypeData.GetNumEntities();
 	OutStats.WastedEntityMemory = ActiveChunksMemorySize - ActiveEntitiesMemorySize;
 }
 

@@ -1666,20 +1666,32 @@ int32 FMassArchetypeData::GetNonEmptyChunkCount() const
 
 SIZE_T FMassArchetypeData::GetAllocatedSize() const
 {
-	const int32 NumAllocatedChunkBuffers = GetNonEmptyChunkCount();
+	int32 NonEmptyChunkCount = 0;
+	SIZE_T SparseElementsBookkeepingSize = 0;
+	CountChunkAllocations(NonEmptyChunkCount, SparseElementsBookkeepingSize);
 
-	SIZE_T PerChunkOwnedSize = 0;
+	return CalculateAllocatedSize(NonEmptyChunkCount, SparseElementsBookkeepingSize);
+}
+
+void FMassArchetypeData::CountChunkAllocations(int32& OutNonEmptyChunkCount, SIZE_T& OutSparseElementsBookkeepingSize) const
+{
+	OutNonEmptyChunkCount = 0;
+	OutSparseElementsBookkeepingSize = 0;
 	for (const FMassArchetypeChunk& Chunk : Chunks)
 	{
-		PerChunkOwnedSize += Chunk.GetAllocatedSize();
+		OutNonEmptyChunkCount += Chunk.GetRawMemory() != nullptr ? 1 : 0;
+		OutSparseElementsBookkeepingSize += Chunk.GetAllocatedSize();
 	}
+}
 
+SIZE_T FMassArchetypeData::CalculateAllocatedSize(const int32 NonEmptyChunkCount, const SIZE_T SparseElementsBookkeepingSize) const
+{
 	return sizeof(FMassArchetypeData)
 		+ ChunkFragmentsTemplate.GetAllocatedSize()
 		+ FragmentConfigs.GetAllocatedSize()
 		+ Chunks.GetAllocatedSize()
-		+ (NumAllocatedChunkBuffers * GetChunkAllocSize())
-		+ PerChunkOwnedSize
+		+ (NonEmptyChunkCount * GetChunkAllocSize())
+		+ SparseElementsBookkeepingSize
 		+ EntityMap.GetAllocatedSize()
 		+ FragmentIndexMap.GetAllocatedSize()
 		+ FirstChunkWithSpaceHintByHash.GetAllocatedSize();

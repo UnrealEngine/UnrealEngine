@@ -41,6 +41,10 @@ namespace UE::Mass::Debug
 		int32 EntitiesCountPerChunk = 0;
 		/** Number of allocated chunks. */
 		int32 ChunksCount = 0;
+		/** Subset of ChunksCount that holds an allocated buffer, so the chunks that actually cost memory. */
+		int32 NonEmptyChunksCount = 0;
+		/** Size in bytes of a single chunk. Sanitized by Mass, so it can differ from the size that was requested. */
+		SIZE_T ChunkMemorySize = 0;
 		/** Total amount of memory taken by this archetype. Includes SparseElementsBookkeepingSize. */
 		SIZE_T AllocatedSize = 0;
 		/** How much memory allocated for entities is being unused */
