@@ -392,7 +392,8 @@ void AddPrimitives_RenderThread(FBatchedElements* InBatchedElements, const FGeom
 
 		for (int32 VertexIndex = PrimitiveVertexStart; VertexIndex < PrimitiveVertexEnd; ++VertexIndex)
 		{
-			const FLinearColor& Color = VertexIndex < FillVertexStart ? VertexColors.Stroke : VertexColors.Fill;
+			FLinearColor Color = VertexIndex < FillVertexStart ? VertexColors.Stroke : VertexColors.Fill;
+			Color.A *= InDrawParams.GlobalOpacity;
 			InBatchedElements->AddVertexf(Private::MakeVertexPosition(InGeometryScene.Vertices[VertexIndex], InDrawParams), FVector2f::ZeroVector, Color, FHitProxyId());
 		}
 	}

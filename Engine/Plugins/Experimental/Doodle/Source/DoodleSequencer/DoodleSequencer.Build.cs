@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class DoodleSequencer : ModuleRules
+{
+	public DoodleSequencer(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Doodle",
+				"DoodleMovieScene",
+				"Engine",
+				"LevelSequence",
+				"MovieScene",
+				"MovieSceneTracks",
+				"Sequencer",
+				"SequencerCore",
+				"Slate",
+				"SlateCore",
+				"UnrealEd",
+			}
+		);
+	}
+}

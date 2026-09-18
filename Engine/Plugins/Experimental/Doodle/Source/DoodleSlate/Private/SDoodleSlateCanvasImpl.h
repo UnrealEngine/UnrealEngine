@@ -12,7 +12,6 @@
 namespace UE::Doodle
 {
 
-class FSlateCanvasDrawer;
 class FSlateCanvasDrawerBase;
 
 /** Slate elements scene data to draw the scene */
@@ -49,6 +48,19 @@ struct FSlateSceneInstance
 	FBox2f SelectionBoundingBox;
 };
 
+/** Holds a canvas scene and the instance and drawer to it */
+struct FSlateCanvasSceneEntry
+{
+	/** The canvas scene at the last refresh */
+	FSlateCanvasScene CanvasScene;
+
+	/** Slate elements and cached geometry for the scene */
+	FSlateSceneInstance Instance;
+
+	/** Whether the scene was active in the last refresh. */
+	bool bActive = false;
+};
+
 /** Implementation of the SSlateCanvas */
 class SSlateCanvasImpl : public SSlateCanvas, public ISlateToolContextCanvas
 {
@@ -68,15 +80,15 @@ public:
 	virtual void SetCurrentTool(FSlateTool&& InTool) override;
 	virtual void SetToolBrushStyle(FBrushStyle InBrushStyle) override;
 	virtual void RemoveSelectedPrimitives() override;
+	virtual void RefreshScenes() override;
 	virtual void ResetDrawOrder() override;
 	//~ End SSlateCanvas
 
 	//~ Begin ISlateToolContextCanvas
-	virtual const FDoodleScene* GetScene() const override;
 	virtual FDoodleScene& GetPreviewScene() override;
 	virtual FPrimitiveDesc CreatePrimitiveDesc() override;
 	virtual FBrushStyle GetBrushStyle() const override;
-	virtual void ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc) override;
+	virtual void ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc) override;
 	virtual const TSet<FGuid>& GetSelectedPrimitives() const override;
 	virtual void SetSelectedPrimitives(TSet<FGuid> InPrimitiveIds) override;
 	virtual FBox2f GetSelectionBox() const override;
@@ -124,6 +136,9 @@ private:
 	/** Gets the size mode for drawing the canvas into the viewport space */
 	ESizeMode GetSizeMode() const;
 
+	/** Gets the view box of the canvas */
+	FDoodleViewBox GetViewBox() const;
+
 	/** Transform mapping the view box of the scene the canvas draws into the given geometry's local space */
 	FViewTransform MakeViewTransform(const FGeometry& InGeometry) const;
 
@@ -145,14 +160,11 @@ private:
 	/** Resets the preview primitives data */
 	void ResetPreviewScene();
 
-	/** Called to update the preview scene view box to match the source's */
-	void UpdatePreviewScene();
+	/** Delegate to visit the scenes this widget shows */
+	TDelegate<void(TFunctionRef<void(const FSlateCanvasScene&)>)> VisitScenesDelegate;
 
-	/** Delegate to retrieve the scene this widget uses */
-	TDelegate<const FDoodleScene*()> GetSceneDelegate;
-
-	/** Called when modifying the scene */
-	TDelegate<void(FText, TFunctionRef<bool(FDoodleScene&)>)> OnModifyScene;
+	/** Called when modifying the scenes */
+	TDelegate<void(FText, TFunctionRef<bool(FDoodleScene&)>)> OnModifyScenes;
 
 	/** Desired size of the canvas */
 	TAttribute<FVector2f> DesiredSize;
@@ -160,17 +172,17 @@ private:
 	/** Size mode of the canvas */
 	TAttribute<ESizeMode> SizeMode;
 
+	/** Space the points of every scene shown are in */
+	TAttribute<FDoodleViewBox> ViewBoxAttribute;
+
 	/** Color of the selection outline */
 	TAttribute<FLinearColor> SelectionColor;
 
 	/** The latest tool that was set */
 	FSlateTool CurrentTool;
 
-	/** Contains the data to draw the scene (cached geometry, etc.) */
-	mutable FSlateSceneInstance Instance;
-
-	/** The drawer Instance holds, typed for the selection updates only it takes. Never outlives the instance that owns it. */
-	TWeakPtr<FSlateCanvasDrawer> SceneCanvasDrawer;
+	/** Every scene the canvas shows, in paint order. Mutated while painting, which is when the geometry is built. */
+	mutable TArray<FSlateCanvasSceneEntry> SceneEntries;
 
 	/** Temporary scene to draw the primitives from the active tool until commit, where they're moved to the actual scene data */
 	FDoodleScene PreviewScene;

@@ -17,6 +17,6 @@ struct FDoodleScene;
 TSharedPtr<SEditorCanvas> OpenViewportCanvas(TSharedPtr<SEditorViewport> InEditorViewport);
 
 /** Finds the doodle scene associated with the viewport, if any */
-const FDoodleScene* FindViewportScene(TSharedPtr<SEditorViewport> InEditorViewport);
+const FDoodleScene* FindViewportScratchScene(TSharedPtr<SEditorViewport> InEditorViewport);
 
 } // UE::Doodle

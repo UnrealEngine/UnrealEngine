@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SDoodleEditorCanvas.h"
+#include "Containers/Array.h"
 #include "Color/DoodleEditorColor.h"
 #include "Color/SDoodleEditorColorBar.h"
+#include "DoodleEditorCanvasContext.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorToolbox.h"
 #include "DoodleScene.h"
 #include "DoodleSceneFunctions.h"
+#include "DoodleSceneProvider.h"
+#include "DoodleSceneProviderRegistry.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
@@ -49,14 +53,12 @@ void SEditorCanvas::Construct(const FArguments& InArgs)
 {
 	InitializeToolbox();
 
-	ContextObjects = InArgs._ContextObjects;
+	CanvasContext = InArgs._CanvasContext;
 	OnRequestExitDelegate = InArgs._OnRequestExit;
+	SizeMode = InArgs._SizeMode;
 
-	SceneObject = NewObject<UDoodleSceneObject>(GetTransientPackageAsObject(), NAME_None, RF_Transactional);
-
-	FDoodleScene& Scene = SceneObject->GetSceneMutable();
-	Scene.ViewBox.Size = { 1920.f, 1080.f };
-	Scene.MarkDirty();
+	ScratchSceneObject = NewObject<UDoodleSceneObject>(GetTransientPackageAsObject(), NAME_None, RF_Transactional);
+	SceneEntries.Add({ .bScratch = true });
 
 	BindCommands();
 
@@ -68,8 +70,9 @@ void SEditorCanvas::Construct(const FArguments& InArgs)
 		.Anchors(FAnchors(0.f, 0.f, 1.f, 1.f)) // Anchor to full screen
 		.Offset(FMargin(0.f))
 		[
-			SAssignNew(Canvas, SSlateCanvas)
-			.GetScene(this, &SEditorCanvas::GetScene)
+			SAssignNew(DrawCanvas, SSlateCanvas)
+			.VisitScenes(this, &SEditorCanvas::VisitCanvasScenes)
+			.SizeMode(SizeMode)
 			.OnBeginMoveSelection(FSimpleDelegate::CreateSPLambda(this, [this]
 				{
 					MoveSelectionTransaction = MakeShared<FScopedTransaction>(LOCTEXT("MoveSelected", "Move Selected"));
@@ -78,8 +81,7 @@ void SEditorCanvas::Construct(const FArguments& InArgs)
 				{
 					MoveSelectionTransaction.Reset();
 				}))
-			.OnModifyScene(this, &SEditorCanvas::ModifyScene, /*bTransact*/true)
-			.SizeMode(InArgs._SizeMode)
+			.OnModifyScenes(this, &SEditorCanvas::ModifyScenes, /*bTransact*/true)
 		]
 		// Toolbox Overlay
 		+ SConstraintCanvas::Slot()
@@ -104,54 +106,93 @@ void SEditorCanvas::Construct(const FArguments& InArgs)
 	CommandList->ExecuteAction(FEditorCommands::Get().ToolFreeDraw.ToSharedRef());
 
 	UpdateCanvasBrushStyle();
+
+	FSceneProviderRegistry& SceneProviderRegistry = FSceneProviderRegistry::Get();
+	SceneProviderRegistry.OnProvidersChanged().AddSPLambda(this, [this]
+		{
+			RefreshSceneEntries();
+		});
+	SceneProviderRegistry.OnSelectionChanged().AddSPLambda(this, [this]
+		{
+			RefreshSceneEntries();
+		});
+
+	RefreshSceneEntries();
 }
 
 UObject* SEditorCanvas::FindContextObject(UClass* InContextObjectClass) const
 {
-	for (TWeakObjectPtr<UObject> ContextObjectWeak : ContextObjects)
-	{
-		UObject* const ContextObject = ContextObjectWeak.Get();
-		if (ContextObject && ContextObject->IsA(InContextObjectClass))
+	return CanvasContext.IsValid()
+		? CanvasContext->FindContextObject(InContextObjectClass)
+		: nullptr;
+}
+
+UObject* SEditorCanvas::GetProviderScope() const
+{
+	return CanvasContext.IsValid()
+		? CanvasContext->GetProviderScope()
+		: nullptr;
+}
+
+const FDoodleScene* SEditorCanvas::GetScratchScene() const
+{
+	return ScratchSceneObject ? &ScratchSceneObject->GetScene() : nullptr;
+}
+
+void SEditorCanvas::ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact)
+{
+	ModifyScenes(SceneEntries, MoveTemp(InDescription), InFunc, bInTransact,
+		[this](const FSceneEntry& InEntry)
 		{
-			return ContextObject;
+			return IsSceneActive(InEntry);
+		});
+}
+
+void SEditorCanvas::ModifyScratchScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact)
+{
+	const FSceneEntry ScratchEntry{ .bScratch = true };
+	ModifyScenes(MakeArrayView(&ScratchEntry, 1), MoveTemp(InDescription), InFunc, bInTransact,
+		[](const FSceneEntry&)
+		{
+			return true;
+		});
+}
+
+void SEditorCanvas::ModifyScenes(TConstArrayView<FSceneEntry> InEntries, FText InDesc, TFunctionRef<bool(FDoodleScene&)> InModify, bool bInTransact, TFunctionRef<bool(const FSceneEntry&)> InFilter)
+{
+	FScopedTransaction Transaction(InDesc, bInTransact);
+
+	bool bModified = false;
+
+	for (const FSceneEntry& SceneEntry : InEntries)
+	{
+		UDoodleSceneObject* const SceneObject = GetSceneObject(SceneEntry);
+		if (!SceneObject || !InFilter(SceneEntry))
+		{
+			continue;
 		}
-	}
-	return nullptr;
-}
 
-const FDoodleScene* SEditorCanvas::GetScene() const
-{
-	if (SceneObject)
-	{
-		return &SceneObject->GetScene();
-	}
-	return nullptr;
-}
-
-void SEditorCanvas::ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact)
-{
-	if (SceneObject)
-	{
-		FScopedTransaction Transaction(InDescription, bInTransact);
 		SceneObject->Modify();
-		if (!InFunc(SceneObject->GetSceneMutable()))
-		{
-			Transaction.Cancel();
-		}
+		bModified |= InModify(SceneObject->GetSceneMutable());
+	}
+
+	if (!bModified)
+	{
+		Transaction.Cancel();
 	}
 }
 
 void SEditorCanvas::ResetDrawOrder()
 {
-	if (Canvas.IsValid())
+	if (DrawCanvas.IsValid())
 	{
-		Canvas->ResetDrawOrder();
+		DrawCanvas->ResetDrawOrder();
 	}
 }
 
 TSharedPtr<SSlateCanvas> SEditorCanvas::GetDrawCanvas() const
 {
-	return Canvas;
+	return DrawCanvas;
 }
 
 FReply SEditorCanvas::GetMouseDefaultReply() const
@@ -211,7 +252,7 @@ FString SEditorCanvas::GetReferencerName() const
 
 void SEditorCanvas::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	InCollector.AddReferencedObject(SceneObject);
+	InCollector.AddReferencedObject(ScratchSceneObject);
 }
 
 void SEditorCanvas::InitializeToolbox()
@@ -287,9 +328,9 @@ void SEditorCanvas::BindCommands()
 	CommandList->MapAction(GenericCommands.Delete
 		, FExecuteAction::CreateSPLambda(this, [this]()
 		{
-			if (Canvas.IsValid())
+			if (DrawCanvas.IsValid())
 			{
-				Canvas->RemoveSelectedPrimitives();
+				DrawCanvas->RemoveSelectedPrimitives();
 			}
 		}));
 }
@@ -366,12 +407,13 @@ void SEditorCanvas::BindBrushCommands(const FEditorCommands& InCommands)
 
 void SEditorCanvas::ResetScene()
 {
-	if (SceneObject)
-	{
-		FScopedTransaction Transaction(LOCTEXT("ClearCanvas", "Clear Canvas"));
-		SceneObject->Modify();
-		ResetPrimitives(SceneObject->GetSceneMutable());
-	}
+	ModifyScenes(LOCTEXT("ClearCanvas", "Clear Canvas"),
+		[](FDoodleScene& InScene)
+		{
+			ResetPrimitives(InScene);
+			return true;
+		}
+		, /*bTransact*/true);
 }
 
 void SEditorCanvas::ActivateSelectTool()
@@ -410,10 +452,10 @@ void SEditorCanvas::ActivateFreeDrawTool(FName InToolName, ESlateFreeDrawToolTyp
 
 void SEditorCanvas::ActivateTool(FName InToolName, TFunctionRef<FSlateTool()> InCreateToolFunc)
 {
-	if (ActiveToolName != InToolName && Canvas.IsValid())
+	if (ActiveToolName != InToolName && DrawCanvas.IsValid())
 	{
 		ActiveToolName = InToolName;
-		Canvas->SetCurrentTool(InCreateToolFunc());
+		DrawCanvas->SetCurrentTool(InCreateToolFunc());
 		UpdateToolboxLatestTools();
 	}
 }
@@ -497,10 +539,105 @@ void SEditorCanvas::UpdateToolboxLatestTools()
 
 void SEditorCanvas::UpdateCanvasBrushStyle()
 {
-	if (Canvas.IsValid())
+	if (DrawCanvas.IsValid())
 	{
-		Canvas->SetToolBrushStyle(BrushStyle);
+		DrawCanvas->SetToolBrushStyle(BrushStyle);
 	}
+}
+
+void SEditorCanvas::RefreshSceneEntries()
+{
+	TArray<TWeakInterfacePtr<const IDoodleSceneObjectProvider>> Providers;
+
+	FSceneProviderRegistry& SceneProviderRegistry = FSceneProviderRegistry::Get();
+	SceneProviderRegistry.ForEachProvider(GetProviderScope(),
+		[&Providers](TWeakInterfacePtr<const IDoodleSceneObjectProvider> InProviderWeak)
+		{
+			Providers.Add(InProviderWeak);
+		});
+
+	SceneEntries.RemoveAll(
+		[&Providers](const FSceneEntry& InEntry)
+		{
+			return !InEntry.bScratch && !Providers.Contains(InEntry.ProviderWeak);
+		});
+
+	for (const TWeakInterfacePtr<const IDoodleSceneObjectProvider>& ProviderWeak : Providers)
+	{
+		const bool bAlreadyAdded = SceneEntries.ContainsByPredicate(
+			[&ProviderWeak](const FSceneEntry& InEntry)
+			{
+				return !InEntry.bScratch && InEntry.ProviderWeak == ProviderWeak;
+			});
+
+		if (!bAlreadyAdded)
+		{
+			SceneEntries.Add({ .ProviderWeak = ProviderWeak });
+		}
+	}
+
+	ActiveProviders.Reset();
+	SceneProviderRegistry.ForEachActiveProvider(GetProviderScope(),
+		[&ActiveProviders=ActiveProviders](TWeakInterfacePtr<const IDoodleSceneObjectProvider> InProviderWeak)
+		{
+			ActiveProviders.Add(InProviderWeak);
+		});
+
+	if (DrawCanvas.IsValid())
+	{
+		DrawCanvas->ResetDrawOrder();
+	}
+
+	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+void SEditorCanvas::VisitCanvasScenes(TFunctionRef<void(const FSlateCanvasScene&)> InFunc) const
+{
+	auto VisitScenes = [this, &InFunc](bool bActiveScene)
+		{
+			for (const FSceneEntry& SceneEntry : SceneEntries)
+			{
+				const UDoodleSceneObject* const SceneObject = GetSceneObject(SceneEntry);
+				if (!SceneObject)
+				{
+					continue;
+				}
+
+				const FSlateCanvasScene CanvasScene =
+					{
+						.SceneObject = SceneObject,
+						.bActive = IsSceneActive(SceneEntry)
+					};
+				if (CanvasScene.bActive == bActiveScene)
+				{
+					InFunc(CanvasScene);
+				}
+			}
+		};
+
+	VisitScenes(/*bActiveScene*/false);
+	VisitScenes(/*bActiveScene*/true);
+}
+
+UDoodleSceneObject* SEditorCanvas::GetSceneObject(const FSceneEntry& InEntry) const
+{
+	if (InEntry.bScratch)
+	{
+		return ScratchSceneObject;
+	}
+
+	const IDoodleSceneObjectProvider* const Provider = InEntry.ProviderWeak.Get();
+	return Provider ? Provider->GetSceneObject() : nullptr;
+}
+
+bool SEditorCanvas::IsSceneActive(const FSceneEntry& InEntry) const
+{
+	// Nothing active means only scratch entry should be active.
+	if (ActiveProviders.IsEmpty())
+	{
+		return InEntry.bScratch;
+	}
+	return !InEntry.bScratch && ActiveProviders.Contains(InEntry.ProviderWeak);
 }
 
 } // UE::Doodle

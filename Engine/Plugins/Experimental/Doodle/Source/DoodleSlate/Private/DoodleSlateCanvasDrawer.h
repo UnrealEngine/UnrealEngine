@@ -16,7 +16,9 @@ namespace UE::Doodle
 class FSlateCanvasDrawer : public FSlateCanvasDrawerBase
 {
 public:
-	void SetSelectedPrimitives_RenderThread(TArray<int32> InSelectedPrimitives);
+	//~ Begin FSlateCanvasDrawerBase
+	virtual void SetSelectedPrimitives_RenderThread(TArray<int32> InSelectedPrimitives) override;
+	//~ End FSlateCanvasDrawerBase
 
 	//~ Begin ICustomSlateElement
 	virtual void Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs) override;

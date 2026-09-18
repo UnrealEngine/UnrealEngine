@@ -29,9 +29,6 @@ class ISlateToolContextCanvas
 public:
 	virtual ~ISlateToolContextCanvas() = default;
 
-	/** The scene where committed primitives reside */
-	virtual const FDoodleScene* GetScene() const = 0;
-
 	/** The scene to draw new shapes to */
 	virtual FDoodleScene& GetPreviewScene() = 0;
 
@@ -42,7 +39,7 @@ public:
 	virtual FBrushStyle GetBrushStyle() const = 0;
 
 	/** Modifies the scene the canvas draws, describing the change so that it can be transacted */
-	virtual void ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc) = 0;
+	virtual void ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc) = 0;
 
 	/** Ids of the primitives the canvas currently has selected */
 	virtual const TSet<FGuid>& GetSelectedPrimitives() const = 0;

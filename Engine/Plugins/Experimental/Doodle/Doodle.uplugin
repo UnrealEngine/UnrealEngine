@@ -9,13 +9,28 @@
 	"CreatedByURL": "https://epicgames.com",
 	"DocsURL": "",
 	"MarketplaceURL": "",
-	"CanContainContent": true,
+	"CanContainContent": false,
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
 	"Modules": [
 		{
 			"Name": "Doodle",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "DoodleMovieScene",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "DoodleSequencer",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "DoodleEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
@@ -23,11 +38,6 @@
 			"Name": "DoodleSlate",
 			"Type": "Editor",
 			"LoadingPhase": "PostConfigInit"
-		},
-		{
-			"Name": "DoodleEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "DoodleTests",

@@ -14,6 +14,7 @@ bool FSlateSceneDrawParams::Equals(const FSlateSceneDrawParams& InOther) const
 		&& Viewport.Equals(InOther.Viewport, Tolerance)
 		&& FMath::IsNearlyEqual(DPIScale, InOther.DPIScale, Tolerance)
 		&& FMath::IsNearlyEqual(GeometryScale, InOther.GeometryScale, Tolerance)
+		&& FMath::IsNearlyEqual(GlobalOpacity, InOther.GlobalOpacity, Tolerance)
 		&& GeometryOffset.Equals(InOther.GeometryOffset, Tolerance)
 		&& SelectionOutlineColor.Equals(InOther.SelectionOutlineColor, Tolerance)
 		&& SelectionOutlineThickness == InOther.SelectionOutlineThickness

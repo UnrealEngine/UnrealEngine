@@ -31,6 +31,9 @@ struct FSlateSceneDrawParams
 	/** Uniform scale to apply to the geometry */
 	float GeometryScale = 1.f;
 
+	/** Opacity multiplier applied to the alpha of the whole scene. */
+	float GlobalOpacity = 1.f;
+
 	/** Offset in viewport space to apply to the geometry, after GeometryScale */
 	FVector2f GeometryOffset = FVector2f::ZeroVector;
 

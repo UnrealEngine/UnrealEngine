@@ -155,11 +155,7 @@ void ResetPrimitives(FDoodleScene& InOutScene)
 		return;
 	}
 
-	FDoodleViewBox ViewBoxCopy = InOutScene.ViewBox;
-
 	InOutScene = FDoodleScene();
-	InOutScene.ViewBox = MoveTemp(ViewBoxCopy);
-
 	InOutScene.MarkDirty();
 }
 

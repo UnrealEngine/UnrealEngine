@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "DoodleView.h"
+#include "Templates/FunctionFwd.h"
+#include "UObject/ObjectKey.h"
 #include "Widgets/SUserWidget.h"
 
 #define UE_API DOODLESLATE_API
@@ -9,22 +12,29 @@
 namespace UE::Doodle
 {
 
-enum class ESizeMode : uint8;
+class UDoodleSceneObject;
 struct FBrushStyle;
 struct FDoodleScene;
 struct FSlateTool;
 
-/** Slate widget to view or draw a doodle scene */
+struct FSlateCanvasScene
+{
+	TObjectKey<const UDoodleSceneObject> SceneObject;
+	bool bActive = false; // Whether the scene is active for write
+};
+
+/** Slate widget to view or draw doodle scenes */
 class SSlateCanvas : public SUserWidget
 {
 public:
 	using Super = SUserWidget;
 
 	SLATE_BEGIN_ARGS(SSlateCanvas) {}
-		SLATE_EVENT(TDelegate<const FDoodleScene*()>, GetScene)
-		SLATE_EVENT(TDelegate<void(FText, TFunctionRef<bool(FDoodleScene&)>)>, OnModifyScene)
+		SLATE_EVENT(TDelegate<void(TFunctionRef<void(const FSlateCanvasScene&)>)>, VisitScenes)
+		SLATE_EVENT(TDelegate<void(FText, TFunctionRef<bool(FDoodleScene&)>)>, OnModifyScenes)
 		SLATE_EVENT(FSimpleDelegate, OnBeginMoveSelection)
 		SLATE_EVENT(FSimpleDelegate, OnEndMoveSelection)
+		SLATE_ATTRIBUTE(FDoodleViewBox, ViewBox)
 		SLATE_ATTRIBUTE(FVector2f, DesiredSize);
 		SLATE_ATTRIBUTE(ESizeMode, SizeMode);
 		SLATE_ATTRIBUTE(FLinearColor, SelectionColor)
@@ -49,7 +59,10 @@ public:
 	/** Delete selected primitives */
 	virtual void RemoveSelectedPrimitives() = 0;
 
-	/** Sets the draw order to the highest draw order found in the scene. This is so that the next drawn primitive is drawn above the rest */
+	/** Refreshes the scene entries with the latest entries given by the VisitScenes delegate */
+	virtual void RefreshScenes() = 0;
+
+	/** Sets the draw order to the highest draw order found across the scenes. This is so that the next drawn primitive is drawn above the rest */
 	virtual void ResetDrawOrder() = 0;
 };
 

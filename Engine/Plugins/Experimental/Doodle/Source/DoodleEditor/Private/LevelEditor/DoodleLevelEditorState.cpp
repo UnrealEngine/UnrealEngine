@@ -62,7 +62,7 @@ UEditorState::FOperationResult UDoodleLevelEditorState::CaptureState()
 		return FOperationResult(FOperationResult::Failure, LOCTEXT("CaptureStateFailure_NoActiveViewport", "No active viewport"));
 	}
 
-	if (const FDoodleScene* FoundScene = FindViewportScene(LevelViewport))
+	if (const FDoodleScene* FoundScene = FindViewportScratchScene(LevelViewport))
 	{
 		Scene = *FoundScene;
 		return FOperationResult(FOperationResult::Success);
@@ -110,19 +110,10 @@ void UDoodleLevelEditorState::RestoreCanvasState(TSharedPtr<ILevelEditor> InLeve
 
 	if (TSharedPtr<SEditorCanvas> Canvas = OpenViewportCanvas(LevelViewport))
 	{
-		Canvas->ModifyScene(LOCTEXT("RestoreDoodle", "Restore Doodle Scene"),
+		Canvas->ModifyScratchScene(LOCTEXT("RestoreDoodle", "Restore Doodle Scene"),
 			[&Scene=Scene](FDoodleScene& OutScene)->bool
 			{
-				if (Scene.IsSet())
-				{
-					OutScene = *Scene;
-				}
-				else
-				{
-					FDoodleViewBox ViewBox = MoveTemp(OutScene.ViewBox);
-					OutScene = FDoodleScene();
-					OutScene.ViewBox = MoveTemp(ViewBox);
-				}
+				OutScene = Scene.IsSet() ? *Scene : FDoodleScene();
 				OutScene.MarkDirty(); // Generate a new change id for the scene.
 				return true;
 			}

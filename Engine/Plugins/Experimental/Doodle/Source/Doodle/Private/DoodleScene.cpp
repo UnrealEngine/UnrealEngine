@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleScene.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/AssertionMacros.h"
 
 namespace UE::Doodle
 {
@@ -18,6 +20,21 @@ const FDoodleScene& UDoodleSceneObject::GetScene() const
 FDoodleScene& UDoodleSceneObject::GetSceneMutable()
 {
 	return Scene;
+}
+
+void UDoodleSceneObject::SetGlobalOpacity(float InGlobalOpacity)
+{
+	GlobalOpacity = FMath::Clamp(InGlobalOpacity, 0.f, 1.f);
+}
+
+bool UDoodleSceneObject::IsEditorOnly() const
+{
+	return true;
+}
+
+FName UDoodleSceneObject::GetGlobalOpacityPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UDoodleSceneObject, GlobalOpacity);
 }
 
 } // UE::Doodle

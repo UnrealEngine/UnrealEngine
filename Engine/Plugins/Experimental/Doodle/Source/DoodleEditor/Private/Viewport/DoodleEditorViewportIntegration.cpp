@@ -4,6 +4,7 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "DoodleEditorCommands.h"
+#include "DoodleEditorViewportCanvasContext.h"
 #include "DoodleView.h"
 #include "EditorViewportClient.h"
 #include "Engine/EngineTypes.h"
@@ -203,7 +204,7 @@ void FEditorViewportIntegration::ToggleOpenCanvas(TWeakObjectPtr<UUnrealEdViewpo
 TSharedRef<SEditorCanvas> FEditorViewportIntegration::OpenCanvas(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext)
 {
 	const TSharedRef<SEditorCanvas> Canvas = SNew(SEditorCanvas)
-		.ContextObjects({ InContext })
+		.CanvasContext(MakeShared<FViewportCanvasContext>(InContext))
 		.SizeMode_Static(&Private::GetViewportSizeMode, TWeakPtr<SEditorViewport>(InEditorViewport))
 		.OnRequestExit(TDelegate<void(TSharedRef<SEditorCanvas>)>::CreateSPLambda(this,
 			[this, ViewportWeak=InContext->Viewport](TSharedRef<SEditorCanvas> InCanvas)

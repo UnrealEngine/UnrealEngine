@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "DoodleView.h"
 #include "Primitives/DoodleArrow.h"
 #include "Primitives/DoodleEllipse.h"
 #include "Primitives/DoodleFreeLine.h"
@@ -18,7 +17,10 @@
 namespace UE::Doodle
 {
 
-/** Contains all the primitives and space metrics for these primitives */
+/**
+ * Contains all the primitives of a drawing.
+ * The space the primitive points are in belongs to whatever views the scene, so that several scenes can share one view box.
+ */
 USTRUCT()
 struct FDoodleScene
 {
@@ -29,9 +31,6 @@ struct FDoodleScene
 		return ChangeId;
 	}
 	UE_API void MarkDirty();
-
-	UPROPERTY()
-	FDoodleViewBox ViewBox;
 
 	UPROPERTY()
 	FDoodleLines Lines;
@@ -69,9 +68,24 @@ public:
 	UE_API const FDoodleScene& GetScene() const;
 	UE_API FDoodleScene& GetSceneMutable();
 
+	float GetGlobalOpacity() const
+	{
+		return GlobalOpacity;
+	}
+	UE_API void SetGlobalOpacity(float InGlobalOpacity);
+
+	//~ Begin UObject
+	UE_API virtual bool IsEditorOnly() const override;
+	//~ End UObject
+
+	static UE_API FName GetGlobalOpacityPropertyName();
+
 private:
 	UPROPERTY()
 	FDoodleScene Scene;
+
+	UPROPERTY(EditAnywhere, Interp, Transient, Category="Doodle", meta=(ClampMin = "0", ClampMax = "1"))
+	float GlobalOpacity = 1.f;
 };
 
 } // UE::Doodle

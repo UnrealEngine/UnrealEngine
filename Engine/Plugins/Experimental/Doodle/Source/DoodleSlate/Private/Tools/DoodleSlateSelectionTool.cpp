@@ -69,7 +69,7 @@ void FSlateSelectionTool::OnUpdate(const FSlateToolContext& InContext)
 		const TSet<FGuid>& SelectedIds = InContext.Canvas.GetSelectedPrimitives();
 		const FVector2f Delta = InContext.Delta;
 
-		InContext.Canvas.ModifyScene(LOCTEXT("MoveSelection", "Move Selection"),
+		InContext.Canvas.ModifyScenes(LOCTEXT("MoveSelection", "Move Selection"),
 			[&SelectedIds, Delta](FDoodleScene& InScene)
 			{
 				return OffsetPrimitives(InScene, SelectedIds, Delta);

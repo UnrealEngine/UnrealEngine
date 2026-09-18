@@ -40,6 +40,7 @@ FEditorStyle::FEditorStyle()
 
 	SetToolboxStyles();
 
+	Set("ClassIcon.DoodleSceneObject", new IMAGE_BRUSH_SVG("Toolbox/GreasePencil", CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToggleOpenDoodleCanvas", new IMAGE_BRUSH_SVG("Toolbox/GreasePencil", CoreStyleConstants::Icon16x16));
 
 	// Tool commands

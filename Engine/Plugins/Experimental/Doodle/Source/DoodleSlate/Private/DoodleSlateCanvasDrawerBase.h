@@ -22,6 +22,11 @@ public:
 	/** Sets the geometry to draw from here on. Ignored while a draw is reading the current scene. */
 	void SetGeometryScene_RenderThread(TSharedRef<const FGeometryScene> InGeometryScene);
 
+	/** Sets which of the geometry primitives draw as selected. */
+	virtual void SetSelectedPrimitives_RenderThread(TArray<int32> InSelectedPrimitives)
+	{
+	}
+
 protected:
 	/** Render thread copy of how the draw should be performed */
 	FSlateSceneDrawParams DrawParams;

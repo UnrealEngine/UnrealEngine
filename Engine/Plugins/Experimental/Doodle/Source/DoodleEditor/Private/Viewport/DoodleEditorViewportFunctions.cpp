@@ -40,11 +40,11 @@ TSharedPtr<SEditorCanvas> OpenViewportCanvas(TSharedPtr<SEditorViewport> InEdito
 	return nullptr;
 }
 
-const FDoodleScene* FindViewportScene(TSharedPtr<SEditorViewport> InEditorViewport)
+const FDoodleScene* FindViewportScratchScene(TSharedPtr<SEditorViewport> InEditorViewport)
 {
 	if (const TSharedPtr<const SEditorCanvas> EditorCanvas = Private::FindEditorCanvas(InEditorViewport))
 	{
-		return EditorCanvas->GetScene();
+		return EditorCanvas->GetScratchScene();
 	}
 	return nullptr;
 }

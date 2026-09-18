@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "DoodleView.h"
 #include "Primitives/DoodleBrushStyle.h"
+#include "SDoodleSlateCanvas.h"
 #include "Tools/DoodleSlateTool.h"
 #include "UObject/GCObject.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -18,7 +21,8 @@ namespace UE::Doodle
 
 class FEditorCommands;
 class FEditorToolbox;
-class SSlateCanvas;
+class IDoodleSceneObjectProvider;
+class IEditorCanvasContext;
 class UDoodleSceneObject;
 enum class ESlateAreaDrawToolType : uint8;
 enum class ESlateFreeDrawToolType : uint8;
@@ -33,7 +37,7 @@ public:
 		: _SizeMode(ESizeMode::Fit)
 	{
 	}
-		SLATE_ARGUMENT(TConstArrayView<UObject*>, ContextObjects)
+		SLATE_ARGUMENT(TSharedPtr<IEditorCanvasContext>, CanvasContext)
 		SLATE_ATTRIBUTE(ESizeMode, SizeMode)
 		SLATE_EVENT(TDelegate<void(TSharedRef<SEditorCanvas>)>, OnRequestExit)
 	SLATE_END_ARGS()
@@ -45,11 +49,17 @@ public:
 	/** Find the first context object for the canvas of the given class */
 	UObject* FindContextObject(UClass* InContextObjectClass) const;
 
-	/** Get the scene from the scene object */
-	const FDoodleScene* GetScene() const;
+	/** The object this canvas's drawings are scoped by, if any */
+	UObject* GetProviderScope() const;
 
-	/** Modifies the scene with the given description and whether it should transact. */
-	void ModifyScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
+	/** Returns the scratch doodle scene */
+	const FDoodleScene* GetScratchScene() const;
+
+	/** Modifies every scene the canvas draws into. */
+	void ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
+
+	/** Modifies this canvas' own scratch drawing. */
+	void ModifyScratchScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
 
 	/** Sets the draw order to the highest draw order found in the scene. This is so that the next drawn primitive is drawn above the rest */
 	void ResetDrawOrder();
@@ -134,6 +144,29 @@ private:
 	/** Updates the latest tools that should be in the toolbar based on current active tool */
 	void UpdateToolboxLatestTools();
 
+	struct FSceneEntry
+	{
+		/** Provider of the doodle. Unset for the scratch drawing, which has none. */
+		TWeakInterfacePtr<const IDoodleSceneObjectProvider> ProviderWeak;
+		/** Whether this is the canvas' own scratch drawing. */
+		bool bScratch = false;
+	};
+
+	/** Applies the change to each of the given doodles that pass the filter, as a single transaction */
+	void ModifyScenes(TConstArrayView<FSceneEntry> InEntries, FText InDesc, TFunctionRef<bool(FDoodleScene&)> InModify, bool bInTransact, TFunctionRef<bool(const FSceneEntry&)> InFilter);
+
+	/** Adds and removes the entries for the doodle objects available in this canvas' scope. */
+	void RefreshSceneEntries();
+
+	/** Visits every doodle in scope for the draw canvas to show */
+	void VisitCanvasScenes(TFunctionRef<void(const FSlateCanvasScene&)> InFunc) const;
+
+	/** Returns the scene object for the given entry, or null. */
+	UDoodleSceneObject* GetSceneObject(const FSceneEntry& InEntry) const;
+
+	/** Whether the given entry is active (writeable). */
+	bool IsSceneActive(const FSceneEntry& InEntry) const;
+
 	/** Sets the brush style the canvas hands to its tools to the latest data */
 	void UpdateCanvasBrushStyle();
 
@@ -146,17 +179,26 @@ private:
 	/** Toolbox toolbar generator */
 	TSharedRef<FEditorToolbox> Toolbox;
 
-	/** Scene object constructed for this editor canvas */
-	TObjectPtr<UDoodleSceneObject> SceneObject;
+	/** Scratch scene object constructed for this canvas */
+	TObjectPtr<UDoodleSceneObject> ScratchSceneObject;
 
-	/** Context objects for this editor canvas */
-	TArray<TWeakObjectPtr<UObject>> ContextObjects;
+	/** The context of this canvas, if any */
+	TSharedPtr<IEditorCanvasContext> CanvasContext;
 
 	/** Transaction when moving selection */
 	TSharedPtr<FScopedTransaction> MoveSelectionTransaction;
 
-	/** Draw canvas widget */
-	TSharedPtr<SSlateCanvas> Canvas;
+	/** Canvas widget showing every doodle in scope */
+	TSharedPtr<SSlateCanvas> DrawCanvas;
+
+	/** Every doodle in this canvas' scope (including scratch) */
+	TArray<FSceneEntry> SceneEntries;
+
+	/** Latest active providers from the registry. */
+	TArray<TWeakInterfacePtr<const IDoodleSceneObjectProvider>> ActiveProviders;
+
+	/** Size mode every canvas draws with */
+	TAttribute<ESizeMode> SizeMode;
 
 	/** Name of the currently active tool */
 	FName ActiveToolName;
