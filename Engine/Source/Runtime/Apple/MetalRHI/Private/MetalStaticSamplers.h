@@ -32,6 +32,8 @@ private:
 	
 	TArray<MTL::SamplerState*>      StaticSamplers;
 	FMetalBufferPtr					StaticSamplersTable;
+
+	uint64							StaticSamplersTableVA = 0;
 };
 
 #endif

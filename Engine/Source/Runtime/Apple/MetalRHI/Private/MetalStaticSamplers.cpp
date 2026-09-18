@@ -56,6 +56,8 @@ FMetalStaticSamplers::FMetalStaticSamplers(FMetalDevice& Device)
 	StaticSamplersTable = Device.CreatePooledBuffer(FMetalPooledBufferArgs(&Device, TableSize, BUF_Static, MTL::StorageModeShared));
 	
 	memcpy(StaticSamplersTable->Contents(), SamplerTableContent, TableSize);
+
+	StaticSamplersTableVA = StaticSamplersTable->GetGPUAddress();
 }
 
 FMetalStaticSamplers::~FMetalStaticSamplers()
@@ -71,7 +73,7 @@ FMetalStaticSamplers::~FMetalStaticSamplers()
 
 uint64 FMetalStaticSamplers::GetGPUAddress() const
 {
-	return StaticSamplersTable->GetGPUAddress();
+	return StaticSamplersTableVA;
 }
 
 #endif
