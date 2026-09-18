@@ -29,37 +29,41 @@ static FVector FindReferencePosition(const TArrayView<const FTransform> Transfor
 	return PositionsSum;
 }
 
-// creates a reference frame orientation given an array of Transforms and an array of those transforms sorted by weight.
+// creates a reference frame orientation given an array of Transforms and an array of indices into it sorted by
+// ascending WarpingWeightRotation, so index 0 is the least weighted item and index Num - 1 the most weighted one.
 static FQuat FindReferenceOrientation(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation)
 {
 	const int32 Num = Transforms.Num();
 
-	check(Num > 0 && Num == SortedByWarpingWeightRotationItemIndex.Num() && Num == NormalizedWarpingWeightRotation.Num());
-
-	// as convention we perform a weighted sum of all the most weighted transforms translations excluding the last one.
-	// the idea is to create an "heavy" point we can aim at to create the reference system orientation, supposing that this 
-	// would be a "more stable" one, since in the scene you'd align your character towards something that is allow to move the least. 
-	FVector WeightedItemPositionSum = FVector::ZeroVector;
-	float CurrentWeightSum = 0.f;
-
-	for (int32 ItemIndex = 0; ItemIndex < Num-1; ++ItemIndex)
+	check(Num == SortedByWarpingWeightRotationItemIndex.Num() && Num == NormalizedWarpingWeightRotation.Num());
+	if (ensure(Num > 1))
 	{
-		const float CurrentWeight = NormalizedWarpingWeightRotation[SortedByWarpingWeightRotationItemIndex[ItemIndex]];
-		const FVector& ItemPosition = Transforms[SortedByWarpingWeightRotationItemIndex[ItemIndex]].GetTranslation();
+		// as convention we perform a weighted sum of all the most weighted transforms translations excluding the least weighted one.
+		// the idea is to create an "heavy" point we can aim at to create the reference system orientation, supposing that this
+		// would be a "more stable" one, since in the scene you'd align your character towards something that is allow to move the least.
+		FVector WeightedItemPositionSum = FVector::ZeroVector;
+		float CurrentWeightSum = 0.f;
 
-		WeightedItemPositionSum += ItemPosition * CurrentWeight;
-		CurrentWeightSum += CurrentWeight;
-	}
-
-	if (ensure(CurrentWeightSum > UE_SMALL_NUMBER))
-	{
-		const FVector HeavyItemsPositionAverage = WeightedItemPositionSum / CurrentWeightSum;
-		const FVector& LightItemPosition = Transforms[SortedByWarpingWeightRotationItemIndex[Num - 1]].GetTranslation();
-		FVector DeltaPosition = HeavyItemsPositionAverage - LightItemPosition;
-
-		if (!DeltaPosition.IsNearlyZero())
+		for (int32 ItemIndex = 1; ItemIndex < Num; ++ItemIndex)
 		{
-			return DeltaPosition.ToOrientationQuat();
+			const float CurrentWeight = NormalizedWarpingWeightRotation[SortedByWarpingWeightRotationItemIndex[ItemIndex]];
+			const FVector& ItemPosition = Transforms[SortedByWarpingWeightRotationItemIndex[ItemIndex]].GetTranslation();
+
+			WeightedItemPositionSum += ItemPosition * CurrentWeight;
+			CurrentWeightSum += CurrentWeight;
+		}
+
+		// the normalized weights sum to one and the excluded one is the smallest, so this can only fail on negative weights
+		if (ensure(CurrentWeightSum > UE_SMALL_NUMBER))
+		{
+			const FVector HeavyItemsPositionAverage = WeightedItemPositionSum / CurrentWeightSum;
+			const FVector& LightItemPosition = Transforms[SortedByWarpingWeightRotationItemIndex[0]].GetTranslation();
+			FVector DeltaPosition = HeavyItemsPositionAverage - LightItemPosition;
+
+			if (!DeltaPosition.IsNearlyZero())
+			{
+				return DeltaPosition.ToOrientationQuat();
+			}
 		}
 	}
 
