@@ -71,6 +71,7 @@
 #include "XmlFile.h"
 #include "XmlNode.h"
 
+#include "CoreGlobals.h"
 #include "Misc/App.h"
 #include "Misc/Attribute.h"
 #include "Misc/CoreDelegates.h"
@@ -3843,7 +3844,8 @@ bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 			{
 				auto DidUserWantToRebuild = [this, &Runtime](const TSet<UVerseClass*>& ActiveDeadClasses, const TSet<UObject*>& AffectedInstances)
 					{
-						if (!FApp::IsUnattended() && DoesUserWantToRebuild(ActiveDeadClasses, AffectedInstances))
+						// No one is present to answer this modal in an unattended session, so skip it.
+						if (!GIsRunningUnattendedScript && !FApp::IsUnattended() && DoesUserWantToRebuild(ActiveDeadClasses, AffectedInstances))
 						{
 							// Let Solaris Runtime know we found dead classes with active instances so that it 
 							// can look them up when creating new classes and pass them to the reinstancer
