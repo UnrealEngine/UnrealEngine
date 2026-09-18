@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class UAFTests : TestModuleRules
@@ -7,11 +8,13 @@ public class UAFTests : TestModuleRules
 	public UAFTests(ReadOnlyTargetRules Target) : base(Target, true)
 	{
 		bAllowUETypesInNamespaces = true;
-		
+
 		PrivateIncludePaths.AddRange(
 			// Any private include paths
 			new string[] {
-			}	
+				// Variable override types are UAF-private; tests build override collections by hand
+				Path.Combine(ModuleDirectory, "..", "Source", "UAF", "Private", "Variables"),
+			}
 		);
 		
 		PrivateDependencyModuleNames.AddRange(

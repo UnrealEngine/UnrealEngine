@@ -13,6 +13,7 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFInputVariableContext.h"
 #include "Variables/UAFVariableScope.h"
+#include "VariableOverridesCollection.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -90,11 +91,11 @@ struct FInternalVariableRegistryTestFixture
 // wires headless instance hierarchies
 struct FUAFBindingTestFixture
 {
-	static void InitInstance(FUAFAssetInstance& InInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<FUAFAssetInstance>& InHost)
+	static void InitInstance(FUAFAssetInstance& InInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<FUAFAssetInstance>& InHost, const TSharedPtr<const FVariableOverridesCollection>& InOverrides = nullptr)
 	{
 		InInstance.Asset = InAsset;
 		InInstance.HostInstance = InHost;
-		InInstance.Variables.Initialize(InInstance, nullptr);
+		InInstance.Variables.Initialize(InInstance, InOverrides);
 	}
 
 	static void InstallInputContext(FAnimNextModuleInstance& InModule, const TSharedRef<FUAFInputVariableContext>& InContext)
@@ -183,6 +184,50 @@ TEST_CASE("ResolutionChain::ModuleRegistryResolvesUnreferencedSources", "[UAF][u
 
 	// Local variables stay invisible through the registry too
 	CHECK(GetFloatVar(*SiblingB, LocalRef, Value) == EPropertyBagResult::PropertyNotFound);
+}
+
+// Mirrors RunGraph: the node allocates a host instance with Override Variables, then the
+// injected graph is allocated as a child with no overrides and must read the override storage
+TEST_CASE("ResolutionChain::ChildSharesHostOverrideContainer", "[UAF][unit][MustPass]")
+{
+	UUAFSystem* SystemAsset = NewObject<UUAFSystem>(GetTransientPackage());
+	UUAFSharedVariables* SharedAsset = FInternalVariableRegistryTestFixture::CreateAssetWithScopedVariables();
+	UUAFSharedVariables* HostAsset = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+	UUAFSharedVariables* ChildAsset = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+
+	TSharedPtr<FAnimNextModuleInstance> Module = MakeShared<FAnimNextModuleInstance>(SystemAsset, nullptr, EAnimNextModuleInitMethod::None);
+
+	// Stands in for the RunGraph node's pin memory
+	float OverrideMemory = 42.0f;
+	TSharedPtr<FVariableOverridesCollection> Overrides = MakeShared<FVariableOverridesCollection>();
+	TArray<FVariableOverrides::FOverride> AssetOverrides;
+	AssetOverrides.Emplace(TEXT("InternalVar"), FAnimNextParamType::GetType<float>(), reinterpret_cast<uint8*>(&OverrideMemory));
+	Overrides->Collection.Emplace(static_cast<const UUAFRigVMAsset*>(SharedAsset), MoveTemp(AssetOverrides));
+
+	TSharedPtr<FUAFAssetInstance> Host = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Host, HostAsset, Module, Overrides);
+
+	// The child references SharedAsset directly and so holds its own container for it, as an
+	// injected graph does for each of its variable sources
+	TSharedPtr<FUAFAssetInstance> Child = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Child, ChildAsset, Host);
+	FUAFBindingTestFixture::AddReferencedSource(*Child, SharedAsset);
+
+	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), SharedAsset);
+
+	float Value = 0.0f;
+	CHECK(GetFloatVar(*Host, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 42.0f);
+
+	// The child's container must be the host's override container, not a registry container
+	// holding the compiled default
+	CHECK(GetFloatVar(*Child, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 42.0f);
+
+	// Sharing is live: the host's owner rewrites the override memory every tick
+	OverrideMemory = 43.0f;
+	CHECK(GetFloatVar(*Child, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 43.0f);
 }
 
 TEST_CASE("ResolutionChain::LocalPrivateToDefiningAsset", "[UAF][unit][MustPass]")
