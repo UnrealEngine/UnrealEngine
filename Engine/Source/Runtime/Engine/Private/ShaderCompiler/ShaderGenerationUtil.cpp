@@ -1991,7 +1991,7 @@ void FShaderCompileUtilities::ApplyDerivedDefines(FShaderCompilerEnvironment& Ou
 			const bool bHasVelocity = GlobalDefines.GBUFFER_HAS_VELOCITY;
 			const bool bWritesVelocity = DerivedDefines.WRITES_VELOCITY_TO_GBUFFER;
 			// AVBOIT weighted accumulation: translucent surfaces write color / normalization / extinction to three MRTs.
-			// PROJECT_AVBOIT already folds the SM5 / platform gating (see ShaderCompiler.cpp). Gate on the base pass PS
+			// PROJECT_AVBOIT already folds the SM6 / platform gating (see ShaderCompiler.cpp). Gate on the base pass PS
 			// permutation flag too: only the AVBOIT permutation writes these MRTs, so non-AVBOIT permutations of an
 			// AVBOIT-project translucent material must not over-declare them. At the material-shared level (no
 			// permutation define) this defaults off; the per-permutation compile re-derives the layout correctly.
