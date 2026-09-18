@@ -1815,7 +1815,7 @@ static void TraceAuxiliaryDisableChannels(const TArray<FString>& Args)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void TraceAuxiliaryPrintChannelPresets()
+static void TraceAuxiliaryChannelPresets()
 {
 	UE_LOGF(LogConsoleResponse, Display, "Trace presets ---------------------------------------------------------");
 	auto PrintPreset = [](const FTraceAuxiliary::FChannelPreset& Preset)
@@ -1836,7 +1836,7 @@ static void TraceAuxiliaryPrintChannelPresets()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void TraceAuxiliaryPrintChannels(const TArray<FString>& Args)
+static void TraceAuxiliaryChannels(const TArray<FString>& Args)
 {
 	enum class EPrintChannelMode : uint8
 	{
@@ -1851,7 +1851,7 @@ static void TraceAuxiliaryPrintChannels(const TArray<FString>& Args)
 		FString NormalizedArg = Args[0].ToLower();
 		if (NormalizedArg == TEXT("presets"))
 		{
-			TraceAuxiliaryPrintChannelPresets();
+			TraceAuxiliaryChannelPresets();
 			return;
 		}
 		else if (NormalizedArg == TEXT("enabled"))
@@ -1864,24 +1864,18 @@ static void TraceAuxiliaryPrintChannels(const TArray<FString>& Args)
 		}
 		else if (NormalizedArg != TEXT("all"))
 		{
-			UE_LOGF(LogConsoleResponse, Warning, "Invalid arguments. Usage: Trace.PrintChannels <all | enabled | disabled | presets>");
+			UE_LOGF(LogConsoleResponse, Warning, "Invalid arguments. Usage: Trace.Channels <all | enabled | disabled | presets>");
 			return;
 		}
 	}
-
-	struct FChannelQuery
-	{
-		EPrintChannelMode Mode;
-		TMap<FString, FString> Channels;
-	};
-
-	FChannelQuery Query = FChannelQuery(Mode, {});
+	
+	UE_LOGF(LogConsoleResponse, Display, "Trace channels --------------------------------------------------------");
 	UE::Trace::EnumerateChannels([](const UE::Trace::FChannelInfo& ChannelInfo, void* User)
 	{
-		FChannelQuery& Query = *static_cast<FChannelQuery*>(User);
-		if (Query.Mode != EPrintChannelMode::All)
+		EPrintChannelMode& Mode = *static_cast<EPrintChannelMode*>(User);
+		if (Mode != EPrintChannelMode::All)
 		{
-			if (ChannelInfo.bIsReadOnly || (uint8)ChannelInfo.bIsEnabled != (uint8)Query.Mode)
+			if (ChannelInfo.bIsReadOnly || (uint8)ChannelInfo.bIsEnabled != (uint8)Mode)
 			{
 				return true;
 			}
@@ -1889,16 +1883,11 @@ static void TraceAuxiliaryPrintChannels(const TArray<FString>& Args)
 
 		FString ChannelName = FString(ChannelInfo.Name).LeftChop(7); // Remove "Channel" suffix
 		FString ChannelDesc = FString(ChannelInfo.Desc).IsEmpty() ? TEXT("No Description Found.") : FString(ChannelInfo.Desc);
-		Query.Channels.Emplace(ChannelName, ChannelDesc);
+		UE_LOGF(LogConsoleResponse, Display, "%ls - %ls", *ChannelName, *ChannelDesc);
 
 		return true;
-	}, &Query);
+	}, &Mode);
 
-	UE_LOGF(LogConsoleResponse, Display, "Trace channels --------------------------------------------------------");
-	for (const auto& KV : Query.Channels)
-	{
-		UE_LOGF(LogConsoleResponse, Display, "%ls - %ls", *KV.Key, *KV.Value);
-	}
 	UE_LOGF(LogConsoleResponse, Display, "-----------------------------------------------------------------------");
 }
 
@@ -2050,10 +2039,10 @@ static FAutoConsoleCommand TraceAuxiliaryChannelDisableCmd(
 
 ////////////////////////////////////////////////////////////////////////////////
 static FAutoConsoleCommand TraceAuxiliaryPrintChannelsCmd(
-	TEXT("Trace.PrintChannels"),
-	TEXT("<Filter> - Prints channel names and descriptions to output log. If no filter is specified 'All' is used."
+	TEXT("Trace.Channels"),
+	TEXT("<Filter> - Prints channel names and descriptions to output log. If no filter is specified 'all' is used."
 	),
-	FConsoleCommandWithArgsDelegate::CreateStatic(TraceAuxiliaryPrintChannels)
+	FConsoleCommandWithArgsDelegate::CreateStatic(TraceAuxiliaryChannels)
 );
 
 ////////////////////////////////////////////////////////////////////////////////
