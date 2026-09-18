@@ -214,7 +214,7 @@ void FEntityReplication_ComponentDependencies::Define()
 		});
 	});
 
-	auto AssertFollowerEndState = [this](verse::test_reentrant_entity* ServerCreatorEntity, verse::entity* ServerTargetEntity, verse::test_reentrant_follower* ServerFollower, int64 PayloadValue)
+	auto TestFinalState = [this](verse::test_reentrant_entity* ServerCreatorEntity, verse::entity* ServerTargetEntity, verse::test_reentrant_follower* ServerFollower, int64 PayloadValue)
 	{
 		verse::test_reentrant_entity* ClientCreatorEntity = TestWorld->FindReplicatedObjectOnClient<verse::test_reentrant_entity>(ServerCreatorEntity, ClientId);
 		ENTITY_TEST_NOT_NULL(TEXT("Client creator entity should exist"), ClientCreatorEntity);
@@ -237,53 +237,84 @@ void FEntityReplication_ComponentDependencies::Define()
 		ENTITY_TEST_EQUAL(TEXT("Replicated follower received its payload"), ClientTargetFollower->Payload.Get(), PayloadValue);
 	};
 
-	Describe("Cross-entity GetOrCreate", [this, AssertFollowerEndState]()
+	Describe("Cross-entity GetOrCreate during net-initial discovery", [this]()
 	{
-		It("OnRep GetOrCreate on a child entity", [this, AssertFollowerEndState]()
+		// Builds a fully stable entity on both the server and the client so only the components replicate.
+		auto MakeStableEntityPair = [this](FName EntityName, verse::entity* ServerParent, verse::entity* ClientParent, verse::test_stable_entity*& OutClientEntity) -> verse::test_stable_entity*
+		{
+			verse::test_stable_entity* ServerEntity = NewObject<verse::test_stable_entity>(ServerContext.World, EntityName);
+			verse::test_stable_entity* ClientEntity = NewObject<verse::test_stable_entity>(ClientContext.World, EntityName);
+
+			ServerEntity->CreateComponentNative<verse::replication_component>();
+
+			ServerParent->AddEntitiesNative({ ServerEntity });
+			ClientParent->AddEntitiesNative({ ClientEntity });
+
+			OutClientEntity = ClientEntity;
+			return ServerEntity;
+		};
+
+		// Asserts the follower the server created is the one the client ended up with, rather than a local duplicate.
+		auto TestStableFinalState = [this](verse::entity* ServerTargetEntity, verse::test_reentrant_follower* ServerFollower, int64 PayloadValue)
+		{
+			verse::test_reentrant_follower* ReplicatedFollower = TestWorld->FindReplicatedObjectOnClient<verse::test_reentrant_follower>(ServerFollower, ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Replicated follower should exist on the client"), ReplicatedFollower);
+
+			verse::entity* ClientTargetEntity = TestWorld->FindReplicatedObjectOnClient<verse::entity>(ServerTargetEntity, ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Client target entity should exist"), ClientTargetEntity);
+
+			verse::test_reentrant_follower* ClientTargetFollower = ClientTargetEntity->GetComponentByType<verse::test_reentrant_follower>();
+			ENTITY_TEST_NOT_NULL(TEXT("Client target entity should have a follower"), ClientTargetFollower);
+
+			ENTITY_TEST_TRUE(TEXT("Client target's follower is the replicated follower"), ClientTargetFollower == ReplicatedFollower);
+			ENTITY_TEST_TRUE(TEXT("Replicated follower is attached to the target entity"), ReplicatedFollower->IsInEntity());
+			ENTITY_TEST_EQUAL(TEXT("Replicated follower received its payload"), ClientTargetFollower->Payload.Get(), PayloadValue);
+		};
+
+		It("OnRep GetOrCreate on a child entity in a single tick", [this, MakeStableEntityPair, TestStableFinalState]()
 		{
 			verse::test_reentrant_creator::CreatePhase = verse::EReentrantCreatePhase::OnRep;
 			verse::test_reentrant_creator::TargetClass = verse::test_reentrant_follower::StaticClass();
 			verse::test_reentrant_creator::TargetRelation = verse::EReentrantTargetRelation::Child;
 
-			verse::test_reentrant_entity* ServerEntity = NewObject<verse::test_reentrant_entity>(ServerContext.World);
-			ServerEntity->CreateComponentNative<verse::replication_component>();
+			verse::test_stable_entity* ClientEntity = nullptr;
+			verse::test_stable_entity* ServerEntity = MakeStableEntityPair(TEXT("InitState_CreatorEntity"), ServerSimulation, ClientSimulation, ClientEntity);
 
-			verse::entity* ServerChild = NewObject<verse::entity>(ServerContext.World);
-			ServerChild->CreateComponentNative<verse::replication_component>();
-
-			ServerSimulation->AddEntitiesNative({ ServerEntity });
-			ServerEntity->AddEntitiesNative({ ServerChild });
-
+			// Make sure the stable entities are replicated
 			TestWorld->TickAll();
 
-			verse::test_reentrant_follower* ServerFollower = ServerChild->CreateComponentNative<verse::test_reentrant_follower>();
-			ENTITY_TEST_NOT_NULL(TEXT("Server follower should exist"), ServerFollower);
-			ServerFollower->Payload.Set(0x6001, ServerFollower);
+			// Create a dynamic children
+			verse::entity* ServerChild = NewObject<verse::entity>(ServerContext.World);
+			ServerChild->CreateComponentNative<verse::replication_component>();
+			ServerEntity->AddEntitiesNative({ ServerChild });
 
-			verse::test_reentrant_creator* ServerCreator = ServerEntity->GetComponentByType<verse::test_reentrant_creator>();
+			verse::test_reentrant_creator* ServerCreator = ServerEntity->CreateComponentNative<verse::test_reentrant_creator>();
 			ENTITY_TEST_NOT_NULL(TEXT("Server creator should exist"), ServerCreator);
 			ServerCreator->TriggerValue.Set(0x1, ServerCreator);
 
+			verse::test_reentrant_follower* ServerFollower = ServerChild->CreateComponentNative<verse::test_reentrant_follower>();
+			ENTITY_TEST_NOT_NULL(TEXT("Server follower should exist"), ServerFollower);
+			ServerFollower->Payload.Set(0x6011, ServerFollower);
+
 			TestWorld->TickAll();
 
-			AssertFollowerEndState(ServerEntity, ServerChild, ServerFollower, 0x6001);
-
-			ServerEntity->RemoveFromParent();
-			TestWorld->TickAll();
+			TestStableFinalState(ServerChild, ServerFollower, 0x6011);
 		});
 
-		It("OnRep GetOrCreate on a sibling entity", [this, AssertFollowerEndState]()
+		It("OnRep GetOrCreate on a sibling entity in a single tick", [this, MakeStableEntityPair, TestStableFinalState]()
 		{
 			verse::test_reentrant_creator::CreatePhase = verse::EReentrantCreatePhase::OnRep;
 			verse::test_reentrant_creator::TargetClass = verse::test_reentrant_follower::StaticClass();
 			verse::test_reentrant_creator::TargetRelation = verse::EReentrantTargetRelation::Sibling;
 
-			// A dedicated parent keeps the sibling navigation unambiguous (the sim root has other children).
-			verse::entity* ServerParent = NewObject<verse::entity>(ServerContext.World);
-			ServerParent->CreateComponentNative<verse::replication_component>();
-			ServerSimulation->AddEntitiesNative({ ServerParent });
+			verse::test_stable_entity* ClientParent = nullptr;
+			verse::test_stable_entity* ServerParent = MakeStableEntityPair(TEXT("InitState_ParentEntity"), ServerSimulation, ClientSimulation, ClientParent);
 
-			verse::test_reentrant_entity* ServerEntity = NewObject<verse::test_reentrant_entity>(ServerContext.World);
+			// Make sure the stable entities are replicated
+			TestWorld->TickAll();
+
+			// Create the dynamic childrens
+			verse::entity* ServerEntity = NewObject<verse::entity>(ServerContext.World);
 			ServerEntity->CreateComponentNative<verse::replication_component>();
 			ServerParent->AddEntitiesNative({ ServerEntity });
 
@@ -291,31 +322,125 @@ void FEntityReplication_ComponentDependencies::Define()
 			ServerSibling->CreateComponentNative<verse::replication_component>();
 			ServerParent->AddEntitiesNative({ ServerSibling });
 
-			TestWorld->TickAll();
-
-			verse::test_reentrant_follower* ServerFollower = ServerSibling->CreateComponentNative<verse::test_reentrant_follower>();
-			ENTITY_TEST_NOT_NULL(TEXT("Server follower should exist"), ServerFollower);
-			ServerFollower->Payload.Set(0x6002, ServerFollower);
-
-			verse::test_reentrant_creator* ServerCreator = ServerEntity->GetComponentByType<verse::test_reentrant_creator>();
+			verse::test_reentrant_creator* ServerCreator = ServerEntity->CreateComponentNative<verse::test_reentrant_creator>();
 			ENTITY_TEST_NOT_NULL(TEXT("Server creator should exist"), ServerCreator);
 			ServerCreator->TriggerValue.Set(0x1, ServerCreator);
 
+			verse::test_reentrant_follower* ServerFollower = ServerSibling->CreateComponentNative<verse::test_reentrant_follower>();
+			ENTITY_TEST_NOT_NULL(TEXT("Server follower should exist"), ServerFollower);
+			ServerFollower->Payload.Set(0x6012, ServerFollower);
+
 			TestWorld->TickAll();
 
-			AssertFollowerEndState(ServerEntity, ServerSibling, ServerFollower, 0x6002);
-
-			ServerParent->RemoveFromParent();
-			TestWorld->TickAll();
+			TestStableFinalState(ServerSibling, ServerFollower, 0x6012);
 		});
 	});
 
 	// The tests below reproduce the known use cases where a GetOrCreate in client code can cause replication failures.
-	Describe("Known Issues", [this, AssertFollowerEndState]()
+	Describe("Known Issues", [this, TestFinalState]()
 	{
-		Describe("Cross-entity GetOrCreate", [this, AssertFollowerEndState]()
+		Describe("Cross-entity GetOrCreate after being net-initialized (relevant)", [this, TestFinalState]()
 		{
-			It("OnBeginSimulationInternal GetOrCreate on the parent entity", [this, AssertFollowerEndState]()
+			It("OnRep GetOrCreate on a child entity", [this, TestFinalState]()
+			{
+				if (SkipKnownIssueTest())
+				{
+					return;
+				}
+
+				TrapExpectedErrors();
+
+				verse::test_reentrant_creator::CreatePhase = verse::EReentrantCreatePhase::OnRep;
+				verse::test_reentrant_creator::TargetClass = verse::test_reentrant_follower::StaticClass();
+				verse::test_reentrant_creator::TargetRelation = verse::EReentrantTargetRelation::Child;
+
+				verse::test_reentrant_entity* ServerEntity = NewObject<verse::test_reentrant_entity>(ServerContext.World);
+				ServerEntity->CreateComponentNative<verse::replication_component>();
+
+				verse::entity* ServerChild = NewObject<verse::entity>(ServerContext.World);
+				ServerChild->CreateComponentNative<verse::replication_component>();
+
+				ServerSimulation->AddEntitiesNative({ ServerEntity });
+				ServerEntity->AddEntitiesNative({ ServerChild });
+
+				TestWorld->TickAll();
+
+				// Give the entity holding the creator the higher priority so it is always written before the entity
+				// receiving the follower. Without this the failure depends on how the scheduler happens to order two
+				// equal-priority root objects, which is not something the test should rely on.
+				ServerEntity->GetComponentByType<verse::replication_component>()->SetStaticReplicationPriority(10.0f);
+				ServerChild->GetComponentByType<verse::replication_component>()->SetStaticReplicationPriority(1.0f);
+
+				verse::test_reentrant_follower* ServerFollower = ServerChild->CreateComponentNative<verse::test_reentrant_follower>();
+				ENTITY_TEST_NOT_NULL(TEXT("Server follower should exist"), ServerFollower);
+				ServerFollower->Payload.Set(0x6001, ServerFollower);
+
+				verse::test_reentrant_creator* ServerCreator = ServerEntity->GetComponentByType<verse::test_reentrant_creator>();
+				ENTITY_TEST_NOT_NULL(TEXT("Server creator should exist"), ServerCreator);
+				ServerCreator->TriggerValue.Set(0x1, ServerCreator);
+
+				TestWorld->TickAll();
+
+				TestFinalState(ServerEntity, ServerChild, ServerFollower, 0x6001);
+
+				ServerEntity->RemoveFromParent();
+				TestWorld->TickAll();
+			});
+
+			It("OnRep GetOrCreate on a sibling entity", [this, TestFinalState]()
+			{
+				if (SkipKnownIssueTest())
+				{
+					return;
+				}
+
+				TrapExpectedErrors();
+
+				verse::test_reentrant_creator::CreatePhase = verse::EReentrantCreatePhase::OnRep;
+				verse::test_reentrant_creator::TargetClass = verse::test_reentrant_follower::StaticClass();
+				verse::test_reentrant_creator::TargetRelation = verse::EReentrantTargetRelation::Sibling;
+
+				// A dedicated parent keeps the sibling navigation unambiguous (the sim root has other children).
+				verse::entity* ServerParent = NewObject<verse::entity>(ServerContext.World);
+				ServerParent->CreateComponentNative<verse::replication_component>();
+				ServerSimulation->AddEntitiesNative({ ServerParent });
+
+				verse::test_reentrant_entity* ServerEntity = NewObject<verse::test_reentrant_entity>(ServerContext.World);
+				ServerEntity->CreateComponentNative<verse::replication_component>();
+				ServerParent->AddEntitiesNative({ ServerEntity });
+
+				verse::entity* ServerSibling = NewObject<verse::entity>(ServerContext.World);
+				ServerSibling->CreateComponentNative<verse::replication_component>();
+				ServerParent->AddEntitiesNative({ ServerSibling });
+
+				TestWorld->TickAll();
+
+				// Give the entity holding the creator the higher priority so it is always written before the entity
+				// receiving the follower. Without this the failure depends on how the scheduler happens to order two
+				// equal-priority root objects, which is not something the test should rely on.
+				ServerEntity->GetComponentByType<verse::replication_component>()->SetStaticReplicationPriority(10.0f);
+				ServerSibling->GetComponentByType<verse::replication_component>()->SetStaticReplicationPriority(1.0f);
+
+				verse::test_reentrant_follower* ServerFollower = ServerSibling->CreateComponentNative<verse::test_reentrant_follower>();
+				ENTITY_TEST_NOT_NULL(TEXT("Server follower should exist"), ServerFollower);
+				ServerFollower->Payload.Set(0x6002, ServerFollower);
+
+				verse::test_reentrant_creator* ServerCreator = ServerEntity->GetComponentByType<verse::test_reentrant_creator>();
+				ENTITY_TEST_NOT_NULL(TEXT("Server creator should exist"), ServerCreator);
+				ServerCreator->TriggerValue.Set(0x1, ServerCreator);
+
+				TestWorld->TickAll();
+
+				TestFinalState(ServerEntity, ServerSibling, ServerFollower, 0x6002);
+
+				ServerParent->RemoveFromParent();
+				TestWorld->TickAll();
+			});
+		});
+
+		Describe("Cross-entity GetOrCreate", [this, TestFinalState]()
+		{
+			It("OnBeginSimulationInternal GetOrCreate on the parent entity", [this, TestFinalState]()
 			{
 				if (SkipKnownIssueTest())
 				{
@@ -348,13 +473,13 @@ void FEntityReplication_ComponentDependencies::Define()
 
 				TestWorld->TickAll();
 
-				AssertFollowerEndState(ServerEntity, ServerParent, ServerFollower, 0x6003);
+				TestFinalState(ServerEntity, ServerParent, ServerFollower, 0x6003);
 
 				ServerParent->RemoveFromParent();
 				TestWorld->TickAll();
 			});
 
-			It("OnBeginSimulationInternal GetOrCreate on a sibling entity", [this, AssertFollowerEndState]()
+			It("OnBeginSimulationInternal GetOrCreate on a sibling entity", [this, TestFinalState]()
 			{
 				if (SkipKnownIssueTest())
 				{
@@ -387,7 +512,7 @@ void FEntityReplication_ComponentDependencies::Define()
 
 				TestWorld->TickAll();
 
-				AssertFollowerEndState(ServerEntity, ServerSibling, ServerFollower, 0x6004);
+				TestFinalState(ServerEntity, ServerSibling, ServerFollower, 0x6004);
 
 				ServerParent->RemoveFromParent();
 				TestWorld->TickAll();
