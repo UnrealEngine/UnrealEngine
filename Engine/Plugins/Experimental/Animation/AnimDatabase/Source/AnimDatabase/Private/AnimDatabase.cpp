@@ -2634,15 +2634,8 @@ int32 UAnimDatabase::GetContentHash() const
 	const FString& SkeletonPackageName = Skeleton.GetPath();
 	const FString& MirrorTablePackageName = MirrorDataTable.GetPath();
 
-	const int32 SkeletonHash = CityHash32(
-		(const char*)SkeletonPackageName.GetCharArray().GetData(),
-		SkeletonPackageName.GetCharArray().GetTypeSize() *
-		SkeletonPackageName.GetCharArray().Num());
-
-	const int32 MirrorTableHash = CityHash32(
-		(const char*)MirrorTablePackageName.GetCharArray().GetData(),
-		MirrorTablePackageName.GetCharArray().GetTypeSize() *
-		MirrorTablePackageName.GetCharArray().Num());
+	const int32 SkeletonHash = CityHash32(*SkeletonPackageName, SkeletonPackageName.NumBytesWithNull());
+	const int32 MirrorTableHash = CityHash32(*MirrorTablePackageName, MirrorTablePackageName.NumBytesWithNull());
 
 	const int32 FrameRateHash = CityHash32((const char*)&FrameRate, sizeof(FrameRate));
 	const int32 PoseSamplerHash = CityHash32((const char*)&PoseSampler, sizeof(PoseSampler));

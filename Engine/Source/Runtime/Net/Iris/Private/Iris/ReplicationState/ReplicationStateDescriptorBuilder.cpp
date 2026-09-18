@@ -1853,7 +1853,7 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 		check((void*)Descriptor == (void*)Buffer);
 		
 		// DebugName is handy for logging.
-		Descriptor->DebugName = CreatePersistentNetDebugName(StateName.GetCharArray().GetData());
+		Descriptor->DebugName = CreatePersistentNetDebugName(*StateName);
 
 		// Setup Traits early on
 		Descriptor->Traits = Traits;
@@ -1999,7 +1999,7 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 		// Append MemberCount, FunctionCount and ChangeMaskBitcount to get some validation of the descriptor.
 		UpperCaseNameForHash.Appendf(TEXT("%u%u%u"), Descriptor->MemberCount, Descriptor->FunctionCount, Descriptor->ChangeMaskBitCount);
 		UpperCaseNameForHash.ToUpperInline();
-		Descriptor->DescriptorIdentifier.Value = CityHash64WithSeed((const char*)UpperCaseNameForHash.GetCharArray().GetData(), sizeof(TCHAR) * UpperCaseNameForHash.GetCharArray().Num(), Seed);
+		Descriptor->DescriptorIdentifier.Value = CityHash64WithSeed(*UpperCaseNameForHash, UpperCaseNameForHash.NumBytesWithNull(), Seed);
 
 		UE_LOG_DESCRIPTORBUILDER(Verbose, "Generated identifier(0x%" UINT64_x_FMT ") From %ls:%ls", Descriptor->DescriptorIdentifier.Value, *WriteToString<128>(PathLen ? BuildParams.PathName->ToView() : TEXTVIEW("")), *StateName);
 

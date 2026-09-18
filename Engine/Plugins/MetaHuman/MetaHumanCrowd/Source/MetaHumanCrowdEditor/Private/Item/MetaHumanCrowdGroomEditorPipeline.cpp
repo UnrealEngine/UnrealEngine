@@ -57,7 +57,7 @@ namespace UE::MetaHuman::Private
 
 		FIoHashBuilder KeyHashBuilder;
 		KeyHashBuilder.Update(&GroomFittingDDCVersion, sizeof(GroomFittingDDCVersion));
-		KeyHashBuilder.Update(TargetMeshDerivedDataKey.GetCharArray().GetData(), TargetMeshDerivedDataKey.GetCharArray().Num() * sizeof(TCHAR));
+		KeyHashBuilder.Update(*TargetMeshDerivedDataKey, TargetMeshDerivedDataKey.NumBytesWithNull());
 
 		const FIoHash BindingHash = HashUtilities::HashUObject(GroomBinding);
 		KeyHashBuilder.Update(&BindingHash, sizeof(BindingHash));

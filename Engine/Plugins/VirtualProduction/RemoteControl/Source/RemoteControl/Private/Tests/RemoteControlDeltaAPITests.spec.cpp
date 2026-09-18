@@ -45,8 +45,8 @@ END_DEFINE_SPEC(FRemoteControlDeltaAPISpec)
 
 void FRemoteControlDeltaAPISpec::SerializeBufferFromJsonString(const FString& JsonString)
 {
-	JsonBuffer.SetNumUninitialized(JsonString.GetAllocatedSize());
-	FMemory::Memcpy(JsonBuffer.GetData(), JsonString.GetCharArray().GetData(), JsonString.GetAllocatedSize());
+	JsonBuffer.SetNumUninitialized(JsonString.NumBytesWithNull());
+	FMemory::Memcpy(JsonBuffer.GetData(), *JsonString, JsonString.NumBytesWithNull());
 }
 
 void FRemoteControlDeltaAPISpec::SerializeElementAndReset(FProperty* Property)

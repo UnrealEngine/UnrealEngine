@@ -1176,7 +1176,11 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::GenerateOptimizedVMByteCod
 		}
 
 		{
-			const uint64 AssetPathHash = CityHash64((char*)AssetPath.GetCharArray().GetData(), AssetPath.GetCharArray().Num());
+			// Legacy bug, original code used deprecated AssetPath.GetCharArray().Num() which is the number of characters including null
+			// but since it's FString that meant we were only hashing half the data. Since this data is stored, the bug is being left
+			// in place until it can be reviewed more closely.
+			const SIZE_T HashLength = AssetPath.NumBytesWithNull() / sizeof(AssetPath[0]);
+			const uint64 AssetPathHash = CityHash64(*AssetPath, HashLength);
 
 			VectorVM::Optimizer::FVectorVMOptimizerContext* OptimizerContext = VectorVM::Optimizer::AllocOptimizerContext();
 			VectorVM::Optimizer::OptimizeVectorVMScript(ByteCode, ExeData->ByteCode.GetLength(), ExtFnTable.GetData(), ExtFnTable.Num(), OptimizerContext, AssetPathHash, VectorVM::VVMFlag_OptOmitStats | VectorVM::VVMFlag_OptSaveIntermediateState);

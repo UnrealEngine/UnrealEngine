@@ -227,7 +227,7 @@ static void StringifyUObjectToJsonFile(const UObject* Object)
 		UE_LOGFMT(LogNessUObject, Log, "Writing {StringifyPath} ({KB}KB)...", *StringifyPath, Json.Len() >> 10);
 		if (TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*StringifyPath)); Ar)
 		{
-			Ar->Serialize((void*)Json.GetCharArray().GetData(), Json.GetCharArray().Num() - 1);
+			Ar->Serialize((void*)*Json, Json.NumBytesWithoutNull());
 		}
 	}
 }

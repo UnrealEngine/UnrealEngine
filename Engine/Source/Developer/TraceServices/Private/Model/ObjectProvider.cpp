@@ -341,8 +341,7 @@ void FObjectSnapshot::SaveAs(const TCHAR* CsvFileName) const
 				Obj.TotalVideoMemoryBytes,
 				TCHAR_TO_UTF8(Obj.Name),
 				TCHAR_TO_UTF8(Obj.VersePath));
-			const auto& Data = Str.GetCharArray();
-			File->Write((const uint8*)Data.GetData(), Data.NumBytes());
+			File->Write((const uint8*)*Str, Str.NumBytesWithNull());
 		}
 		delete File;
 	}

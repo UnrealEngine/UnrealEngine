@@ -122,8 +122,8 @@ namespace Nanite
 
 		// Hash outside the lock — pure computation, no shared state.
 		FXxHash64Builder HashBuilder;
-		HashBuilder.Update(MaterialName.GetCharArray().GetData(), MaterialName.GetCharArray().Num() * sizeof(FString::ElementType));
-		HashBuilder.Update(MeshName.GetCharArray().GetData(), MeshName.GetCharArray().Num() * sizeof(FString::ElementType));
+		HashBuilder.Update(*MaterialName, MaterialName.NumBytesWithNull());
+		HashBuilder.Update(*MeshName, MeshName.NumBytesWithNull());
 		const uint64 Hash = HashBuilder.Finalize().Hash;
 
 		// Fast path: read lock to check if we already warned (common case).

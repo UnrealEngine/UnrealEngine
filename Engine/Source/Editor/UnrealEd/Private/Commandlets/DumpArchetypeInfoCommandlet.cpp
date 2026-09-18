@@ -41,7 +41,7 @@ static void SnapshotClasses(const FString& Label)
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*Filename));
 		if(FileArchive) // some verse types generate filesnames that are too long, i do not care about them atm
 		{
-			FileArchive->Serialize((void*)Result.GetCharArray().GetData(), Result.GetCharArray().Num() - 1);
+			FileArchive->Serialize((void*)*Result, Result.NumBytesWithoutNull());
 		}
 	}
 }

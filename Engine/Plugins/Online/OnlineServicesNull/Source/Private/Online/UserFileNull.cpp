@@ -33,8 +33,7 @@ void FUserFileNull::UpdateConfig()
 
 		if (!FileContentsStr.IsEmpty())
 		{
-			const int ArrayLen = FileContentsStr.GetCharArray().Num() * sizeof(TCHAR);
-			FUserFileContents FileContents((uint8*)FileContentsStr.GetCharArray().GetData(), ArrayLen);
+			FUserFileContents FileContents((const uint8*)*FileContentsStr, FileContentsStr.NumBytesWithNull());
 
 			InitialFileStateFromConfig.Emplace(MoveTemp(Filename), MakeShared<const FUserFileContents>(MoveTemp(FileContents)));
 		}

@@ -926,7 +926,7 @@ void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) cons
 			GetDependentShaderAndVFTypes(OutId.LayoutParams, ShaderTypes, ShaderPipelineTypes, VFTypes);
 		}
 
-		OutId.BaseMaterialPathHash = FXxHash64::HashBuffer(Args.BaseMaterialPath.GetCharArray().GetData(), Args.BaseMaterialPath.NumBytesWithoutNull()).Hash;
+		OutId.BaseMaterialPathHash = FXxHash64::HashBuffer(*Args.BaseMaterialPath, Args.BaseMaterialPath.NumBytesWithoutNull()).Hash;
 		OutId.Usage = GetShaderMapUsage();
 		// TODO: MIR does not implement FProxyMaterialCompiler overrides, so falling back to legacy for those EMaterialShaderMapUsage cases.
 		OutId.bUsingNewHLSLGenerator = IsUsingNewHLSLGenerator() && OutId.Usage == EMaterialShaderMapUsage::Default;
@@ -3489,7 +3489,7 @@ FString FMaterial::GetUniqueAssetName(const FMaterialShaderMapId& ShaderMapId) c
 	// note we explicitly _do not_ use the path of the asset itself as if the asset is a material instance we 
 	// want it to properly deduplicate against other instances which might end up pointing to the same shadermap.
 	FString BaseMaterialPath = GetBaseMaterialPathName();
-	Hasher.Update(BaseMaterialPath.GetCharArray().GetData(), BaseMaterialPath.Len() * sizeof(TCHAR));
+	Hasher.Update(*BaseMaterialPath, BaseMaterialPath.NumBytesWithoutNull());
 	return FString::Printf(TEXT("%s_%llx"), *GetFriendlyName(), Hasher.Finalize().Hash);
 }
 #endif // WITH_EDITOR

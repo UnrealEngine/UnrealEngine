@@ -12,8 +12,7 @@ void FOnlineAccountStoredCredentials::Encrypt()
 {
 	if (Token.Len() > 0)
 	{
-		TArray<TCHAR, FString::AllocatorType> SrcCharArray = Token.GetCharArray();
-		int32 SrcSize = SrcCharArray.Num() * sizeof(TCHAR);
+		const int32 SrcSize = Token.NumBytesWithNull();
 		const int64 PaddedEncryptedFileSize = Align(SrcSize + 1, FAES::AESBlockSize);
 
 		TokenBytes.Empty(int32(PaddedEncryptedFileSize));
@@ -24,7 +23,7 @@ void FOnlineAccountStoredCredentials::Encrypt()
 		TokenBytes[0] = static_cast<uint8>(SrcSize);
 
 		// Copy the password in, leaving the random uninitialized data at the end
-		FMemory::Memcpy(TokenBytes.GetData() + 1, SrcCharArray.GetData(), SrcSize);
+		FMemory::Memcpy(TokenBytes.GetData() + 1, *Token, SrcSize);
 
 		// XOR Cipher
 		int32 NumXors = PaddedEncryptedFileSize / sizeof(int32);

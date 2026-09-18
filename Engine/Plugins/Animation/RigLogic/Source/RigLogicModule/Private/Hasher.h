@@ -13,8 +13,7 @@ public:
 	}
 	void Update(const FString& Value)
 	{
-		const auto& Data = Value.GetCharArray();
-		Update(reinterpret_cast<const char*>(Data.GetData()), Data.Num() * Data.GetTypeSize());
+		Update(reinterpret_cast<const char*>(*Value), Value.NumBytesWithNull());
 	}
 	template <typename T>
 	void Update(T Value)

@@ -909,7 +909,7 @@ namespace GLTF
 			Messages.Emplace(EMessageSeverity::Error, LOCTEXT("InvalidFileExtention", "Invalid extension."));
 			return;
 		}
-		JsonFileReader.Reset(new FBufferReader(JsonBuffer.GetCharArray().GetData(), sizeof(FString::ElementType) * JsonBuffer.Len(), false));
+		JsonFileReader.Reset(new FBufferReader(*JsonBuffer, JsonBuffer.NumBytesWithoutNull()));
 
 		JsonRoot                                                  = MakeShareable(new FJsonObject);
 		TSharedRef<TJsonReader<FString::ElementType> > JsonReader = TJsonReader<FString::ElementType>::Create(JsonFileReader.Get());
@@ -1007,10 +1007,7 @@ namespace GLTF
 		const TArray<uint8>& JsonChunkBuffer = BinaryReader->GetJsonBuffer();
 		FFileHelper::BufferToString(JsonBuffer, JsonChunkBuffer.GetData(), JsonChunkBuffer.Num());
 
-		TUniquePtr<FArchive> JsonFileReader(new FBufferReader(
-			JsonBuffer.GetCharArray().GetData(),
-			sizeof(FString::ElementType) * JsonBuffer.Len(),
-			false));
+		TUniquePtr<FArchive> JsonFileReader(new FBufferReader(*JsonBuffer, JsonBuffer.NumBytesWithoutNull()));
 
 		JsonRoot = MakeShareable(new FJsonObject);
 		TSharedRef<TJsonReader<FString::ElementType>> JsonReader =

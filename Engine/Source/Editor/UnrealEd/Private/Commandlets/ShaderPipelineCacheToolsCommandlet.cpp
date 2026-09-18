@@ -1048,7 +1048,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 				UE_LOGF(LogShaderPipelineCacheTools, Error, "Unexpected pipeline cache descriptor type %d", int32(Item.PSO->Type));
 			}
 
-			const uint32 PSOLineHash = FCrc::MemCrc32(PSOLine.GetCharArray().GetData(), sizeof(TCHAR) * PSOLine.Len());
+			const uint32 PSOLineHash = FCrc::MemCrc32(*PSOLine, PSOLine.NumBytesWithoutNull());
 			if (!DeDup.Contains(PSOLineHash))
 			{
 				DeDup.Add(PSOLineHash);

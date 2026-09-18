@@ -588,7 +588,7 @@ static const char* StbCustomMacroBegin(const char* OriginalText, void* RawContex
 	check(CharIndex == CharCount);
 	ConvertedTextData[CharIndex] = 0;
 
-	Entry.Hash = CityHash32((const char*)Entry.SourceText.GetCharArray().GetData(), sizeof(FString::ElementType) * Entry.SourceText.Len());
+	Entry.Hash = CityHash32(*Entry.SourceText, Entry.SourceText.NumBytesWithoutNull());
 	Context.TextGlobalCount += Entry.ConvertedText.Len();
 
 	// Generate substitution string -- need SSE padding on any text handled by the preprocessor

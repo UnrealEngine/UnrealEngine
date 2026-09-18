@@ -3851,7 +3851,7 @@ FBlake3Hash FBlueprintCompileReinstancer::CalculateConstructionHash(const UClass
 		FJsonStringifyOptions(EJsonStringifyFlags::FilterEditorOnlyData));
 
 	FBlake3 Hash;
-	Hash.Update(TemplateData.GetCharArray().GetData(), TemplateData.GetCharArray().Num());
+	Hash.Update(*TemplateData, TemplateData.NumBytesWithNull());
 	return Hash.Finalize();
 }
 

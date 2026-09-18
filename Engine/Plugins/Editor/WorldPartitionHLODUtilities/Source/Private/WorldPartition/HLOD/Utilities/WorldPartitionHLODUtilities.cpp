@@ -161,17 +161,17 @@ uint64 ComputeHLODActorUniqueHash(const UHLODLayer* HLODLayer, const FGuid CellG
 	if (!CVarHLODUseLegacy32BitNameHash.GetValueOnGameThread())
 	{
 		const FString HLODLayerName = HLODLayer->GetName();
-		HLODActorHash = CityHash64WithSeed(reinterpret_cast<const char*>(HLODLayerName.GetCharArray().GetData()), HLODLayerName.GetCharArray().Num() * sizeof(FString::ElementType), HLODActorHash);
-		HLODActorHash = CityHash64WithSeed((char*)&CellGuid, sizeof(FGuid), HLODActorHash);
+		HLODActorHash = CityHash64WithSeed(*HLODLayerName, HLODLayerName.NumBytesWithNull(), HLODActorHash);
+		HLODActorHash = CityHash64WithSeed(&CellGuid, sizeof(FGuid), HLODActorHash);
 		if (HLODLayer->GetHLODActorClass() != AWorldPartitionHLOD::StaticClass())
 		{
 			const FString HLODActorClassPathName = HLODLayer->GetHLODActorClass()->GetPathName();
-			HLODActorHash = CityHash64WithSeed(reinterpret_cast<const char*>(HLODActorClassPathName.GetCharArray().GetData()), HLODActorClassPathName.GetCharArray().Num() * sizeof(FString::ElementType), HLODActorHash);
+			HLODActorHash = CityHash64WithSeed(*HLODActorClassPathName, HLODActorClassPathName.NumBytesWithNull(), HLODActorHash);
 		}
 		if (bCustomHLOD)
 		{
 			static const FString CustomHLODText(TEXT("CustomHLOD"));
-			HLODActorHash = CityHash64WithSeed(reinterpret_cast<const char*>(CustomHLODText.GetCharArray().GetData()), CustomHLODText.GetCharArray().Num() * sizeof(FString::ElementType), HLODActorHash);
+			HLODActorHash = CityHash64WithSeed(*CustomHLODText, CustomHLODText.NumBytesWithNull(), HLODActorHash);
 		}
 	}
 	else

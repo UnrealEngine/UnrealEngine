@@ -46,7 +46,7 @@ namespace UE::MetaHuman::Private
 
 		FIoHashBuilder KeyHashBuilder;
 		KeyHashBuilder.Update(&OutfitFittingDDCVersion, sizeof(OutfitFittingDDCVersion));
-		KeyHashBuilder.Update(TargetMeshDerivedDataKey.GetCharArray().GetData(), TargetMeshDerivedDataKey.GetCharArray().Num() * sizeof(TCHAR));
+		KeyHashBuilder.Update(*TargetMeshDerivedDataKey, TargetMeshDerivedDataKey.NumBytesWithNull());
 
 		// Outfit asset
 		bool bOutfitHashIsSavedHash;

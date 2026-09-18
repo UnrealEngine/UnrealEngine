@@ -108,7 +108,7 @@ EAssetCommandResult UAssetDefinition_World::PerformAssetDiff(const FAssetDiffArg
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*Filename));
 		if(FileArchive)
 		{
-			FileArchive->Serialize((void*)String.GetCharArray().GetData(), FMath::Max(String.GetCharArray().Num() - 1, 0));
+			FileArchive->Serialize(const_cast<UTF8CHAR*>(*String), String.Len());
 			// FileArchive closed by ~FArchiveFileWriterGeneric
 			return true;
 		}

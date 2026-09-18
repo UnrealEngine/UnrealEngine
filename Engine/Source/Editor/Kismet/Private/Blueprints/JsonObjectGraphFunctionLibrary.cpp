@@ -104,7 +104,7 @@ void SnapshotClasses(const TArray<FString>& Args)
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*Filename));
 		if(FileArchive) // CreateDebugFileWriter fails if the filename is too long, we may have to truncate
 		{
-			FileArchive->Serialize((void*)Result.GetCharArray().GetData(), Result.GetCharArray().Num() - 1);
+			FileArchive->Serialize((void*)*Result, Result.NumBytesWithoutNull());
 		}
 	}
 }	
@@ -152,7 +152,7 @@ void UJsonObjectGraphFunctionLibrary::WritePackageToTempFile(const UObject* Obje
 	if (ensure(!Result.IsEmpty()))
 	{
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*Filename));
-		FileArchive->Serialize((void*)Result.GetCharArray().GetData(), Result.GetCharArray().Num() - 1);
+		FileArchive->Serialize((void*)*Result, Result.NumBytesWithoutNull());
 		OutFilename = MoveTemp(Filename);
 	}
 }
@@ -183,6 +183,6 @@ void UJsonObjectGraphFunctionLibrary::WriteBlueprintClassToTempFile(const UBluep
 	FUtf8String Result = UE::JsonObjectGraph::Stringify({ BPGC, BPGC->GetDefaultObject(false) }, Options);
 	FString Filename = UE::Private::GetIntermediateAssetName(BP->GetPackage(), *Label);
 	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*Filename));
-	FileArchive->Serialize((void*)Result.GetCharArray().GetData(), Result.GetCharArray().Num() - 1);
+	FileArchive->Serialize((void*)*Result, Result.NumBytesWithoutNull());
 	OutFilename = MoveTemp(Filename);
 }

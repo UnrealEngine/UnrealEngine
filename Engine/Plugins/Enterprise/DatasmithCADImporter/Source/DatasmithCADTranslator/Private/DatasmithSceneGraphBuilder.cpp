@@ -537,11 +537,16 @@ TSharedPtr<IDatasmithMeshElement> FDatasmithSceneBaseGraphBuilder::FindOrAddMesh
 	MeshElement->SetLabel(*Body.Label);
 	MeshElement->SetLightmapSourceUV(-1);
 
+	// Legacy bug, original code used deprecated SceneGraph->ArchiveFileName.GetCharArray().Num() which is the number of characters including null
+	// but since it's FString that meant we were only hashing half the data. Since this data is stored, the bug is being left
+	// in place until it can be reviewed more closely.
+	const SIZE_T ArchiveHashLength = SceneGraph->ArchiveFileName.NumBytesWithNull() / sizeof(SceneGraph->ArchiveFileName[0]);
+
 	// Set MeshElement FileHash used for re-import task 
 	FMD5 MD5; // unique Value that define the mesh
 	MD5.Update(reinterpret_cast<const uint8*>(&ImportParametersHash), sizeof ImportParametersHash);
 	// the scene graph archive name that is define by the name and the stat of the file (creation date, size)
-	MD5.Update(reinterpret_cast<const uint8*>(SceneGraph->ArchiveFileName.GetCharArray().GetData()), SceneGraph->ArchiveFileName.GetCharArray().Num());
+	MD5.Update(reinterpret_cast<const uint8*>(*SceneGraph->ArchiveFileName), ArchiveHashLength);
 	// MeshActorName
 	MD5.Update(reinterpret_cast<const uint8*>(&Body.MeshActorUId), sizeof Body.MeshActorUId);
 

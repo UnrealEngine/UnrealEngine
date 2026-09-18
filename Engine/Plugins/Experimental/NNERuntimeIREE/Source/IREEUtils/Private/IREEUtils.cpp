@@ -239,7 +239,7 @@ bool HashAppendFileStat(FMD5& Hash, const FString& InFilePath)
 
 void HashAppendString(FMD5& Hash, const FString& Data)
 {
-	Hash.Update((const uint8*)Data.GetCharArray().GetData(), Data.GetCharArray().NumBytes());
+	Hash.Update((const uint8*)*Data, Data.NumBytesWithNull());
 }
 
 } // namespace UE::IREEUtils

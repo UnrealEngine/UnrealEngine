@@ -29,7 +29,8 @@ namespace Chaos
 
 		static uint32 GetModuleHash(const FName TypeName)
 		{
-			uint32 Hash = CityHash32((const char*)TypeName.ToString().GetCharArray().GetData(), sizeof(FString::ElementType) * TypeName.GetStringLength());
+			const FString TypeNameString = TypeName.ToString();
+			const uint32 Hash = CityHash32(*TypeNameString, TypeNameString.NumBytesWithoutNull());
 			return Hash;
 		}
 	protected:

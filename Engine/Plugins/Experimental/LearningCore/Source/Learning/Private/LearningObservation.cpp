@@ -2086,9 +2086,7 @@ namespace UE::Learning::Observation
 		static inline int32 HashFNameStable(const FName Name)
 		{
 			const FString NameString = Name.ToString().ToLower();
-			return (int32)CityHash32(
-				(const char*)NameString.GetCharArray().GetData(), 
-				sizeof(NameString[0]) * NameString.GetCharArray().Num());
+			return (int32)CityHash32(*NameString, NameString.NumBytesWithNull());
 		}
 
 		static inline int32 HashInt(const int32 Int)

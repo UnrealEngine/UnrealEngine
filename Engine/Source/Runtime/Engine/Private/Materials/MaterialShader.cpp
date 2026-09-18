@@ -1440,7 +1440,7 @@ uint64 FMaterialShaderMapId::GetMaterialHash(bool bWithStaticParameters) const
 	if (PreferredShaderCodeFormat != NAME_None)
 	{
 		const FString PreferredShaderCodeFormatString = PreferredShaderCodeFormat.ToString();
-		HashState.Update((const uint8*)PreferredShaderCodeFormatString.GetCharArray().GetData(), PreferredShaderCodeFormatString.GetCharArray().NumBytes());
+		HashState.Update((const uint8*)*PreferredShaderCodeFormatString, PreferredShaderCodeFormatString.NumBytesWithNull());
 	}
 
 	HashState.Update((const uint8*)&ExternalCodeReferencesHash, sizeof(ExternalCodeReferencesHash));

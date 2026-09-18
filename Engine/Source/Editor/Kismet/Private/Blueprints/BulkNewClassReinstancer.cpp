@@ -120,7 +120,7 @@ FBlake3Hash FBulkNewClassReinstancer::CalculateClassIdentity(const UClass* ForCl
 		{ForClass, ForClass->GetDefaultObject(false)}, EJsonStringifyFlags::DisableDeltaEncoding);
 
 	FBlake3 Hash;
-	Hash.Update(ClassIdString.GetCharArray().GetData(), ClassIdString.GetCharArray().Num());
+	Hash.Update(*ClassIdString, ClassIdString.NumBytesWithNull());
 	FBlake3Hash Result = Hash.Finalize();
 	
 	if(UE::Private::bPrintFastReinstancingMismatches)

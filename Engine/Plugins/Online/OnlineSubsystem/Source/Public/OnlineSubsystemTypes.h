@@ -473,12 +473,12 @@ public:
 
 	virtual const uint8* GetBytes() const override
 	{
-		return (const uint8*)UniqueNetIdStr.GetCharArray().GetData();
+		return (const uint8*)*UniqueNetIdStr;
 	}
 
 	virtual int32 GetSize() const override
 	{
-		return sizeof(UniqueNetIdStr[0]) * UniqueNetIdStr.GetCharArray().Num();
+		return UniqueNetIdStr.NumBytesWithNull();
 	}
 
 	virtual bool IsValid() const override

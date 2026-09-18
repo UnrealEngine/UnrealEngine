@@ -482,7 +482,7 @@ static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
 	StringifiedStruct.Append(DefaultValues);
 
 	FBlake3 Hash;
-	Hash.Update(StringifiedStruct.GetCharArray().GetData(), StringifiedStruct.GetCharArray().Num());
+	Hash.Update(*StringifiedStruct, StringifiedStruct.NumBytesWithNull());
 	FString Result = LexToString(Hash.Finalize());
 
 	return FBPDependencyCache::StoreHash(Struct, MoveTemp(Result), MoveTemp(StringifiedStruct));
@@ -545,7 +545,7 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	}
 
 	FBlake3 Hash;
-	Hash.Update(StringifiedClass.GetCharArray().GetData(), StringifiedClass.GetCharArray().Num());
+	Hash.Update(*StringifiedClass, StringifiedClass.NumBytesWithNull());
 	FString Result = LexToString(Hash.Finalize());
 
 	return FBPDependencyCache::StoreHash(NativeClass, MoveTemp(Result), MoveTemp(StringifiedClass));
