@@ -33,8 +33,19 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 
 	bIsContextSensitive = PropertyHandle->GetMetaData("ShowAll") != TEXT("true");
 
-	// Grab the objects from the details view itself as we will often be customizing traits, which have no object associated with their property handle
-	TArray<TWeakObjectPtr<UObject>> Objects = InCustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
+	// Prefer grabbing objects from the details view itself if possible, otherwise try falling back to the property handles outers
+	TArray<TWeakObjectPtr<UObject>> Objects;
+	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = InCustomizationUtils.GetPropertyUtilities())
+	{
+		Objects = PropertyUtilities->GetSelectedObjects();
+	}
+	else
+	{
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+		Objects.Append(OuterObjects);
+	}
+
 	for (TWeakObjectPtr<UObject> WeakObject : Objects)
 	{
 		if (UObject* Object = WeakObject.Get())
