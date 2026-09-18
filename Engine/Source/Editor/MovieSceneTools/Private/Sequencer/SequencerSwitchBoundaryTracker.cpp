@@ -30,7 +30,8 @@ static FAutoConsoleVariableRef CVarSwitchBoundaryOccupiedLandingMode(
 	GSwitchBoundaryOccupiedLandingMode,
 	TEXT("How a switch key sweeping over a child key that enters the now-active space re-expresses it: 0 = impose the ")
 	TEXT("boundary's local (constraint offset / control's local in the target space); 1 = keep the swept key's world; ")
-	TEXT("2 = keep world AND, if any key was swept, restore the child's original pose at the drag-start frame."),
+	TEXT("2 = keep world AND, if any key was swept, restore the child's original pose at the drag-start frame; ")
+	TEXT("3 = like 2, but the moving boundary also keeps the child's existing world at each frame (the offset changes)."),
 	ECVF_Default);
 
 int32 GetSwitchBoundaryOccupiedLandingMode()
