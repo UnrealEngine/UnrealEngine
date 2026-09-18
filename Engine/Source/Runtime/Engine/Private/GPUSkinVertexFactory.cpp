@@ -820,8 +820,7 @@ void FGPUBaseSkinVertexFactory::GetOverrideVertexStreams(FVertexInputStreamArray
 TGPUSkinVertexFactory
 -----------------------------------------------------------------------------*/
 
-template <GPUSkinBoneInfluenceType BoneInfluenceType>
-bool TGPUSkinVertexFactory<BoneInfluenceType>::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
+static bool ShouldCompileSkinningPermutation(FVertexFactoryShaderPermutationParameters const& Parameters, const GPUSkinBoneInfluenceType InBoneInfluenceType, const bool bInSupportsInstancedSkinnedMesh)
 {
 	// Always compile for the default/special engine materials.
 	if (Parameters.MaterialParameters.bIsSpecialEngineMaterial)
@@ -837,7 +836,7 @@ bool TGPUSkinVertexFactory<BoneInfluenceType>::ShouldCompilePermutation(const FV
 
 	// For the unlimited bone influence variant, only compile if UBI is actually enabled
 	// and we're not forcing all UBI meshes through a mesh deformer.
-	if (BoneInfluenceType == UnlimitedBoneInfluence)
+	if (InBoneInfluenceType == UnlimitedBoneInfluence)
 	{
 		static FShaderPlatformCachedIniValue<int32> UBICVar(TEXT("r.GPUSkin.UnlimitedBoneInfluences"));
 		static FShaderPlatformCachedIniValue<bool> UseDeformerForUBICVar(TEXT("r.GPUSkin.AlwaysUseDeformerForUnlimitedBoneInfluences"));
@@ -856,12 +855,19 @@ bool TGPUSkinVertexFactory<BoneInfluenceType>::ShouldCompilePermutation(const FV
 
 	// Instanced skinned meshes use inline skinning even when the skin cache is active,
 	// so compile these shaders regardless of the r.SkinCache.CompileShaders setting.
-	if (Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh)
+	if (bInSupportsInstancedSkinnedMesh && Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh)
 	{
 		return true;
 	}
 
 	return false;
+}
+
+template <GPUSkinBoneInfluenceType BoneInfluenceType>
+bool TGPUSkinVertexFactory<BoneInfluenceType>::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
+{
+	// This factory is used to render instanced skinned meshes.
+	return ShouldCompileSkinningPermutation(Parameters, BoneInfluenceType, /* bInSupportsInstancedSkinnedMesh */ true);
 }
 
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
@@ -1331,7 +1337,8 @@ bool TGPUSkinAPEXClothVertexFactory<BoneInfluenceType>::ShouldCompilePermutation
 		return false;
 	}
 
-	return Super::ShouldCompilePermutation(Parameters);
+	// Instanced skinned meshes never use cloth.
+	return ShouldCompileSkinningPermutation(Parameters, BoneInfluenceType, /* bInSupportsInstancedSkinnedMesh */ false);
 }
 
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
