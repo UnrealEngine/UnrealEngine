@@ -609,7 +609,11 @@ static bool ArrayFromPersistentJson(
 			int32 Index;
 			if (FStringView(FieldKey).FindChar('$', Index))
 			{
-				check(NumElements == 1);
+				if (NumElements != 1)
+				{
+					// The padding marker should be the only field in the object.
+					return false;
+				}
 				return true;
 			}
 		}

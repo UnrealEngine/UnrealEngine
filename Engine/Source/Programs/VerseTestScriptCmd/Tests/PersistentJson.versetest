@@ -347,6 +347,11 @@ assert:
     X := Persistence.FromJson[Old, int_array_ref]
     New = Persistence.ToJson[X]
 
+# A malformed blob where the padding-dummy marker isn't the object's only field must fail, not assert.
+assert:
+    Malformed := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"int_array_ref\",\"___verse_0x32BCE81F_Contents\":\{\"c_$StructPaddingDummy\":0,\"i_extra\":1\}\}"
+    not Persistence.FromJson[Malformed, int_array_ref]
+
 assert:
     Old := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"int_array_ref\",\"___verse_0x32BCE81F_Contents\":\{\"___verse_0x18E3F084_Elem0\":4,\"___verse_0x7D844C3C_Elem1\":5\}\}"
     New := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"int_array_ref\",\"x_Contents\":[4,5]\}"
