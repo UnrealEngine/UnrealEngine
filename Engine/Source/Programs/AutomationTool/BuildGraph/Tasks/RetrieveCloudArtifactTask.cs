@@ -102,6 +102,12 @@ namespace AutomationTool.Tasks
 		public string? Namespace { get; set; }
 
 		/// <summary>
+		/// Optional override for the baseline branch to use, defaulted from the StorageServers ini
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string? BaselineBranch { get; set; }
+
+		/// <summary>
 		/// The access token to use
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -339,6 +345,16 @@ namespace AutomationTool.Tasks
 				if (!String.IsNullOrEmpty(_parameters.Host))
 				{
 					options.Host = _parameters.Host;
+				}
+
+				if (!String.IsNullOrEmpty(_parameters.Namespace))
+				{
+					options.NamespaceId = _parameters.Namespace;
+				}
+
+				if (!String.IsNullOrEmpty(_parameters.BaselineBranch))
+				{
+					options.BaselineBranch = _parameters.BaselineBranch;
 				}
 			});
 
