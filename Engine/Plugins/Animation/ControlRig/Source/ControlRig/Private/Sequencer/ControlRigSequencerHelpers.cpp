@@ -16,31 +16,40 @@ TPair<const FChannelMapInfo*, int32> FControlRigSequencerHelpers::GetInfoAndNumF
 	const UMovieSceneControlRigParameterSection* InSection)
 {
 	const FRigControlElement* ControlElement = InControlRig ? InControlRig->FindControl(InControlName) : nullptr;
-	auto GetNumFloatChannels = [](const ERigControlType& InControlType)
+
+	// A type change writes the new type into the hierarchy first and rebuilds the section later. In between,
+	// the hierarchy's type and the section's float channels disagree. Count the channels the section holds,
+	// so the count matches the array the caller slices.
+	const auto GetNumFloatChannelsInSection =
+		[InSection, &InControlName](const ERigControlType InControlType) -> int32
 	{
 		switch (InControlType)
 		{
 		case ERigControlType::Position:
 		case ERigControlType::Scale:
 		case ERigControlType::Rotator:
-			return 3;
+			return InSection->HasVectorParameter(InControlName) ? 3 : 0;
 		case ERigControlType::TransformNoScale:
-			return 6;
+			return InSection->HasTransformParameter(InControlName) ? 6 : 0;
 		case ERigControlType::Transform:
 		case ERigControlType::EulerTransform:
-			return 9;
+			return InSection->HasTransformParameter(InControlName) ? 9 : 0;
 		case ERigControlType::Vector2D:
-			return 2;
+			return InSection->HasVector2DParameter(InControlName) ? 2 : 0;
 		case ERigControlType::Float:
 		case ERigControlType::ScaleFloat:
-			return 1;
+			return InSection->HasScalarParameter(InControlName) ? 1 : 0;
 		default:
 			break;
 		}
 		return 0;
 	};
 
-	const int32 NumFloatChannels = ControlElement ? GetNumFloatChannels(InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement).ControlType) : 0;
+	const bool bCanCountChannels = ControlElement && InSection;
+	const int32 NumFloatChannels = bCanCountChannels
+		? GetNumFloatChannelsInSection(InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement).ControlType)
+		: 0;
+
 	const FChannelMapInfo* ChannelInfo = InSection ? InSection->ControlChannelMap.Find(InControlName) : nullptr;
 
 	return { ChannelInfo, NumFloatChannels };
@@ -95,7 +104,7 @@ TArrayView<FMovieSceneBoolChannel*> FControlRigSequencerHelpers::GetBoolChannels
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;
-		if (ChannelInfo == nullptr)
+		if (ChannelInfo == nullptr || ChannelInfo->ChannelTypeName != FMovieSceneBoolChannel::StaticStruct()->GetFName())
 		{
 			return EmptyChannelsView;
 		}
