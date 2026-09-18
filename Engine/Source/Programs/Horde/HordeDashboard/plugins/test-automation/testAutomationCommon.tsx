@@ -460,7 +460,7 @@ export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: str
     useEffect(() => {
         const graph = new PhaseHistoryGraph(test, phaseKey, streamId, handler, onClick);
         setState({ graph: graph });
-        return () => graph.cleanupCallback();
+        return () => graph.dispose();
     }, [test, phaseKey, streamId, onClick]);
 
     useEffect(() => {

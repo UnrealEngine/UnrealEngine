@@ -30,10 +30,23 @@ class TimelineHandler {
                 this.axisXScale = _d3.scaleTime().domain([this.minDate, this.maxDate]);
             }
             if (!this._cachedTimelines.has(testid)) {
-                this._cachedTimelines.set(testid, {startDate: this.minDate!, endDate: this.maxDate!});
+                this._cachedTimelines.set(testid, {startDate: this.minDate!, endDate: this.maxDate!, isLive: true});
             }
             this.timelineXScale = _d3.scaleTime();
             this.callbacks = new Set();
+        }
+
+        // maxDate is a shared "now" snapshot; extend it (never minDate) so newer activity isn't clipped out of view
+        const now = Date.now() / 1000;
+        if (this.maxDate! < now) {
+            this.maxDate = now;
+            this.ticks = this.getTicks();
+            this.axisXScale!.domain([this.minDate!, this.maxDate]);
+        }
+        // carry this test's endDate forward too if it's still live, regardless of which test's call advanced maxDate
+        const cached = this._cachedTimelines.get(testid)!;
+        if (cached.isLive) {
+            cached.endDate = this.maxDate!;
         }
 
         this.axisXScale!.range(reverse? [width - margin.right, margin.left] : [margin.left, width - margin.right]);
@@ -55,6 +68,8 @@ class TimelineHandler {
         if (isStart) {
             this.startDate = date;
         } else {
+            // a manual drag of the end handle opts this test out of auto-following "now"
+            this._cachedTimelines.get(this._testid!)!.isLive = false;
             this.endDate = date;
         }
         this.updateTimelineXScale();
@@ -179,7 +194,7 @@ class TimelineHandler {
     }
 
     private _testid?: string;
-    private _cachedTimelines: Map<string, {startDate: number, endDate: number}>;
+    private _cachedTimelines: Map<string, {startDate: number, endDate: number, isLive: boolean}>;
     maxDate?: number;
     minDate?: number;
     axisXScale?: any;

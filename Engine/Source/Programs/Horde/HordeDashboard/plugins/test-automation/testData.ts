@@ -1223,6 +1223,7 @@ export class TestDataHandler {
         this.fullyQueriedStreams = new Set();
         this.partialTestSessions = new Set();
         this.pendingTestSessions = new Map();
+        this.pendingCommitBackfills = new Map();
         this.loaded = false;
     }
 
@@ -1272,6 +1273,7 @@ export class TestDataHandler {
                 this.fullyQueriedStreams = new Set();
                 this.partialTestSessions = new Set();
                 this.pendingTestSessions = new Map();
+                this.pendingCommitBackfills = new Map();
             }
             this.setFilterUpdated();
         }
@@ -1824,19 +1826,24 @@ export class TestDataHandler {
         });
     }
 
+    // join an in-flight fetch keyed by streamId/testId rather than queue behind it, or start one; concurrent callers share one request
+    private joinOrFetchSessions(pendingMap: Map<string, Promise<void>>, key: string, work: () => Promise<void>): Promise<void> {
+        let fetching = pendingMap.get(key);
+        if (!fetching) {
+            fetching = this.withSessionQueries(work).finally(() => { pendingMap.delete(key); });
+            pendingMap.set(key, fetching);
+        }
+        return fetching;
+    }
+
     // load one test's sessions without pulling every test of the stream
     async queryTestSessions(test: TestNameRef, streamId: StreamId, isSubQuery: boolean = false) {
 
         if (!this.testStreams.has(streamId)) return;
 
         const partialKey = `${streamId}/${test.id}`;
-        const pendingMap = this.pendingTestSessions;
 
-        // join an in flight fetch rather than queue behind it
-        const pending = pendingMap.get(partialKey);
-        if (pending) return pending;
-
-        const fetching = this.withSessionQueries(async () => {
+        return this.joinOrFetchSessions(this.pendingTestSessions, partialKey, async () => {
             const testStreamRef = this.testStreams.get(streamId);
             // already covered (query() only marks a test here if it wasn't capped), or an
             // unknown test that would match nothing. fullyQueriedStreams alone is not enough
@@ -1868,10 +1875,7 @@ export class TestDataHandler {
             } finally {
                 isSubQuery? this.setSubQueryLoading(false): this.setQueryLoading(false);
             }
-        }).finally(() => { pendingMap.delete(partialKey) });
-
-        pendingMap.set(partialKey, fetching);
-        return fetching;
+        });
     }
 
     // in place, keeping the TestMetaStatus instance views hold as a prop
@@ -1902,6 +1906,29 @@ export class TestDataHandler {
             metaStatus.sortSessions();
             metaStatus.resetPhaseHistories(updatedMeta);
         });
+    }
+
+    // force a refetch of this test's sessions, bypassing the partialTestSessions cache, to backfill commitIdDates for these phase sessions
+    async backfillCommitDates(test: TestNameRef, streamId: StreamId, phaseSessions: PhaseSessionResult[]): Promise<boolean> {
+        if (!phaseSessions.some(s => !this.commitIdDates.has(s.commitId))) return false;
+
+        const key = `${streamId}/${test.id}`;
+        await this.joinOrFetchSessions(this.pendingCommitBackfills, key, async () => {
+            const testStreamRef = this.testStreams.get(streamId);
+            const testStatus = this.testStatus.get(streamId);
+            if (!testStreamRef || !testStatus) return;
+
+            try {
+                await this.fetchSessions(testStreamRef, testStatus, [test], defaultMaxTestSessionsPerTest);
+                testStatus.tests.get(test)?.sortSessions();
+            } catch (reason) {
+                console.debug(`Failed to backfill commit dates for ${test.name}: ${reason}`);
+            }
+        });
+
+        // every caller re-checks its own sessions against the shared fetch's result, since a
+        // joining caller's sessions are not necessarily the ones the initiator was missing
+        return phaseSessions.some(s => this.commitIdDates.has(s.commitId));
     }
 
     async queryTestData(testDataId: string, isInBatch?: boolean): Promise<TestSessionDetails | undefined> {
@@ -2318,6 +2345,8 @@ export class TestDataHandler {
     private partialTestSessions: Set<string> = new Set();
     // in flight, so concurrent callers share one request
     private pendingTestSessions: Map<string, Promise<void>> = new Map();
+    // in flight commit date backfills, so concurrent callers share one request
+    private pendingCommitBackfills: Map<string, Promise<void>> = new Map();
 
     loaded = false;
 

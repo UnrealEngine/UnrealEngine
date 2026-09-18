@@ -37,6 +37,7 @@ export class PhaseHistoryGraph {
     constructor(test: TestNameRef, phase: string, stream: string, handler: TestDataHandler, onClickCallback?: (session: PhaseSessionResult) => void) {
         this.test = test;
         this.phase = phase;
+        this.streamId = stream;
 
         this.handler = handler;
         this.onClickCallback = onClickCallback;
@@ -48,16 +49,34 @@ export class PhaseHistoryGraph {
 
     initData(meta: MetadataRef) {
         this.meta = meta;
-        this.sessions = this.status.sessions.get(meta)?.getPhaseSessions(this.phase) ?? [];
+        const sessions = this.status.sessions.get(meta)?.getPhaseSessions(this.phase) ?? [];
+        // drop any that don't have a resolvable commit date rather than crashing the render below
+        const missingDates = sessions.filter(s => !this.handler.commitIdDates.has(s.commitId));
+        this.sessions = sessions.filter(s => this.handler.commitIdDates.has(s.commitId));
+        return missingDates;
     }
 
     render(container: HTMLDivElement, meta: MetadataRef, selectedPhaseSessionId?: string, withoutHeader?: boolean, reverse?: boolean) {
 
         const { modeColors } = getHordeStyling();
 
+        this.container = container;
+        this.withoutHeader = withoutHeader;
+        this.reverse = reverse;
+
         this.clear(container);
         this.cleanupCallback();
-        this.initData(meta);
+        const missingDates = this.initData(meta);
+
+        // backfill commit dates for dropped sessions, then re-render with the latest state if that helped and this meta is still the one showing
+        if (missingDates.length && !this.backfillAttemptedMetas.has(meta)) {
+            this.backfillAttemptedMetas.add(meta);
+            this.handler.backfillCommitDates(this.test, this.streamId, missingDates).then(gotNewData => {
+                if (gotNewData && !this.disposed && this.meta === meta && this.container) {
+                    this.render(this.container, this.meta, this.phaseSessionId, this.withoutHeader, this.reverse);
+                }
+            });
+        }
 
         // initialize timeline handle if not set
         timelineHandler.init(this.test.id, this.handler, width, this.margin, reverse);
@@ -454,6 +473,11 @@ export class PhaseHistoryGraph {
         this.timelineCleanupCallback = undefined;
     }
 
+    dispose() {
+        this.disposed = true;
+        this.cleanupCallback();
+    }
+
     get averageFrequencyHours() {
         if (this._averageSessionFrequencyHours !== undefined) {
             return this._averageSessionFrequencyHours;
@@ -467,12 +491,21 @@ export class PhaseHistoryGraph {
     meta: MetadataRef;
     phase: string;
     phaseSessionId?: string;
+    streamId: string;
 
     onClickCallback?: (session: PhaseSessionResult) => void;
     timelineCleanupCallback?: () => void;
 
     handler: TestDataHandler;
     margin: Margin;
+
+    // one backfill attempt per meta, so a phase session with no test-session counterpart costs one extra fetch, not a retry loop
+    private backfillAttemptedMetas = new Set<MetadataRef>();
+    private disposed = false;
+    // latest render() args, so a delayed backfill callback repaints with what's current instead of a stale snapshot
+    private container?: HTMLDivElement;
+    private withoutHeader?: boolean;
+    private reverse?: boolean;
 
     hasRendered = false;
 
