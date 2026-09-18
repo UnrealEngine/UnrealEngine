@@ -12,9 +12,11 @@
 #include "Mac/CocoaThread.h"
 #include "Modules/ModuleManager.h"
 #include "Mac/CocoaTextView.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/App.h"
 #include "Mac/MacPlatformApplicationMisc.h"
+#include "Mac/MacWindowMoveStorm.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "IHapticDevice.h"
 #include "Apple/ApplePlatformCrashContext.h"
@@ -57,6 +59,18 @@ namespace MacApplicationCVars
 		bUseNewMouseControllerForMovement,
 		TEXT("false: AppKit handles mouse movement in all modes (legacy). true: FAppleMouseController handles movement during high-precision mode; AppKit handles normal mode."),
 		ECVF_ReadOnly);
+
+	static bool bLogWindowMoveDispatch = false;
+	static FAutoConsoleVariableRef CVarLogWindowMoveDispatch(
+		TEXT("Slate.MacLogWindowMoveDispatch"),
+		bLogWindowMoveDispatch,
+		TEXT("Logs every window move handler call with its nesting depth and stack address, for verifying that nested screen-change notifications stay flat."));
+
+	static bool bWindowMoveReentrancyGuard = true;
+	static FAutoConsoleVariableRef CVarWindowMoveReentrancyGuard(
+		TEXT("Slate.MacWindowMoveReentrancyGuard"),
+		bWindowMoveReentrancyGuard,
+		TEXT("Coalesces re-entrant window move notifications instead of letting them nest. Set to 0 to restore the pre-fix behaviour so the regression can be demonstrated; a large enough notification storm will then exhaust the stack and crash."));
 }
 
 // Simple wrapper for Legacy HID Implementation and AppleControllerInterface GCController implementation selection
@@ -429,6 +443,14 @@ void FMacApplication::ProcessDeferredEvents(const float TimeDelta)
 
 	const bool bAlreadyProcessingDeferredEvents = bIsProcessingDeferredEvents;
 	bIsProcessingDeferredEvents = true;
+
+	if (!bAlreadyProcessingDeferredEvents)
+	{
+		WindowMoveDispatcher.Drain([this](TSharedRef<FMacWindow> PendingWindow)
+		{
+			HandleWindowDidMove(PendingWindow);
+		});
+	}
 
 	for (int32 Index = 0; Index < EventsToProcess.Num(); ++Index)
 	{
@@ -1374,9 +1396,53 @@ void FMacApplication::ProcessKeyUpEvent(const FDeferredMacEvent& Event)
 	}
 }
 
+
 void FMacApplication::OnWindowDidMove(TSharedRef<FMacWindow> Window)
 {
+	if (!MacApplicationCVars::bWindowMoveReentrancyGuard)
+	{
+		HandleWindowDidMove(Window);
+		return;
+	}
+
+	// The synchronous main-thread call pumps this run loop and can deliver another move notification.
+	WindowMoveDispatcher.Dispatch(Window, [this](TSharedRef<FMacWindow> PendingWindow)
+	{
+		HandleWindowDidMove(PendingWindow);
+	});
+}
+
+void FMacApplication::HandleWindowDidMove(TSharedRef<FMacWindow> Window)
+{
 	SCOPED_AUTORELEASE_POOL;
+
+	// Budgeted replays may outlive the native window's registration with the application.
+	if (FindWindowByNSWindow(Window->GetWindowHandle()) != Window)
+	{
+		return;
+	}
+
+#if !UE_BUILD_SHIPPING
+	UE::Mac::WindowMoveDiagnostics::EnterHandler();
+	ON_SCOPE_EXIT
+	{
+		UE::Mac::WindowMoveDiagnostics::LeaveHandler();
+	};
+
+	if (MacApplicationCVars::bLogWindowMoveDispatch)
+	{
+		// depth is the whole readout: it stays at 1 with the guard on, and climbs once per queued
+		// notification with it off. The stack address shows what that nesting costs.
+		char StackProbe = 0;
+		UE_LOGF(LogMac, Log, "[WindowMoveDispatch] HandleWindowDidMove window=%p depth=%d guard=%d pending=%d stack=%p",
+			(void*)Window->GetWindowHandle(),
+			UE::Mac::WindowMoveDiagnostics::GetCurrentDepth(),
+			MacApplicationCVars::bWindowMoveReentrancyGuard ? 1 : 0,
+			WindowMoveDispatcher.NumPendingItems(),
+			(void*)&StackProbe);
+	}
+#endif // !UE_BUILD_SHIPPING
+
     if ([Window->GetWindowHandle() windowMode] == EWindowMode::Fullscreen)
     {
         // Fullscreen mode always moves to 0,0

@@ -4,6 +4,7 @@
 
 #include "Apple/ScopeAutoreleasePool.h"
 #include "CoreMinimal.h"
+#include "GenericPlatform/CoalescingReentrantDispatcher.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Mac/MacWindow.h"
 #include "Mac/MacTextInputMethodSystem.h"
@@ -309,6 +310,10 @@ private:
 	void ProcessKeyUpEvent(const FDeferredMacEvent& Event);
 
 	void OnWindowDidMove(TSharedRef<FMacWindow> Window);
+
+	/** Publishes the current position if Window is still registered with the application. */
+	void HandleWindowDidMove(TSharedRef<FMacWindow> Window);
+
 	bool OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow);
 	void OnWindowActivated(TSharedRef<FMacWindow> Window);
 
@@ -438,6 +443,9 @@ private:
 	NSEvent* LastNativeEvent;
 	
 	bool bDisplayReconfiguring;
+
+	/** Game-thread-only move replays; ProcessDeferredEvents resumes work beyond the drain budget. */
+	TCoalescingReentrantDispatcher<TSharedRef<FMacWindow>> WindowMoveDispatcher;
 
 	friend class FMacWindow;
 };
