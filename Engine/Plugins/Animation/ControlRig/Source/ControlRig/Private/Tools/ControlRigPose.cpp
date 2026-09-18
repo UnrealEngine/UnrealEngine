@@ -836,9 +836,13 @@ void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMir
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"));
 	InControlRig->Modify();
 #endif
+
+	const bool bSelect = true;
+	const bool bUndo = true;
+
 	if (bClearSelection)
 	{
-		InControlRig->ClearControlSelection();
+		InControlRig->ClearControlSelection(bUndo);
 	}
 	TArray<FName> Controls = Pose.GetControlNames();
 	FControlRigPoseMirrorTable MirrorTable;
@@ -847,8 +851,6 @@ void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMir
 	{
 		TempPose.SavePose(InControlRig, true , false/*no values*/);
 	}
-	const bool bSelect = true;
-	const bool bUndo = true;
 	for (const FName& Name : Controls)
 	{
 		if (bDoMirror)

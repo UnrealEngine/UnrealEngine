@@ -50,9 +50,12 @@ void FControlRigPoseController::SelectControls(UControlRig* InControlRig, bool b
 		return;
 	}
 
+	const bool bSelect = true;
+	const bool bUndo = true;
+
 	if (bClearSelection)
 	{
-		InControlRig->ClearControlSelection();
+		InControlRig->ClearControlSelection(bUndo);
 	}
 
 	const TArray<FName> Controls = Entries[0].Pose.GetControlNames();
@@ -62,8 +65,6 @@ void FControlRigPoseController::SelectControls(UControlRig* InControlRig, bool b
 		TempPose.SavePose(InControlRig, true, false /*bSaveValues*/);
 	}
 
-	const bool bSelect = true;
-	const bool bUndo = true;
 	for (const FName& Name : Controls)
 	{
 		if (bDoMirror)
