@@ -6211,8 +6211,7 @@ void UAssetRegistryImpl::ActiveMountsInitialize()
 	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
-		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		ActiveMountsLoader.OnActiveMountsInitialize(*this, ActiveMountEvents, InterfaceScopeLock);
+		ActiveMountsLoader.OnActiveMountsInitialize(*this, ActiveMountEvents);
 	}
 	ActiveMountEvents.Broadcast();
 }
@@ -9510,11 +9509,12 @@ void UAssetRegistryImpl::OnMultipleMountPointsDismounted(TConstArrayView<TRefCou
 
 	UE::AssetRegistry::Impl::FEventContext EventContext;
 	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	ActiveMountsLoader.OnMountPointsDismounted(*this, ActiveMountEvents, DismountedMountPoints);
+
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.OnMultipleMountPointsDismounted(*this, EventContext, ActiveMountEvents,
-			InterfaceScopeLock, DismountedMountPoints);
+		GuardedData.OnMultipleMountPointsDismounted(*this, EventContext, InterfaceScopeLock, DismountedMountPoints);
 
 		// Stop listening for directory changes in this content path
 #if WITH_EDITOR
@@ -9542,12 +9542,9 @@ namespace UE::AssetRegistry
 {
 
 void FAssetRegistryImpl::OnMultipleMountPointsDismounted(UAssetRegistryImpl& UARI,
-	Impl::FEventContext& EventContext, Impl::FActiveMountEvents& ActiveMountEvents,
-	UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock,
+	Impl::FEventContext& EventContext, UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock,
 	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints)
 {
-	UARI.ActiveMountsLoader.OnMountPointsDismounted(UARI, ActiveMountEvents, ProofOfWriteLock, DismountedMountPoints);
-
 	// For the GlobalGatherer we remove all input MountPoints; we don't need to keep information about their gather.
 	// But for the FAssetData stored inside our AssetRegistryState, for some mount points
 	// we are configured to keep those assets in memory even when dismounted.

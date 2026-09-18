@@ -25,6 +25,14 @@
 #include "Misc/StringBuilder.h"
 #include "Stats/Stats.h"
 
+/**
+ * Assume ActiveMounts is enabled during startup, and read the enabled flag as late as possible
+ * (OnActiveMountsInitialize) and call Shutdown if disabled.
+ */
+#ifndef UE_ASSETREGISTRY_ACTIVEMOUNTS_SUPPORT_DEFERRED_ENABLE
+#define UE_ASSETREGISTRY_ACTIVEMOUNTS_SUPPORT_DEFERRED_ENABLE 0
+#endif
+
 namespace UE::AssetRegistry::Impl
 {
 
@@ -87,12 +95,17 @@ bool FActiveMountsLoaderWrapper::IsEnabled()
 	return Inner.load(std::memory_order_relaxed) != nullptr;
 }
 
+bool FActiveMountsLoaderWrapper::IsEnabledInExecutable()
+{
+	return FPlatformProperties::RequiresCookedData() && IsRunningGame() && !IsRunningDedicatedServer();
+}
+
 bool FActiveMountsLoaderWrapper::IsEnabledByConfig()
 {
 	static bool bEnabled = []()
 		{
 			bool bLocalEnabled = false;
-			if (FPlatformProperties::RequiresCookedData() && IsRunningGame() && !IsRunningDedicatedServer())
+			if (IsEnabledInExecutable())
 			{
 				if (!FParse::Bool(FCommandLine::Get(), TEXT("-ActiveMountsLoading="), bLocalEnabled))
 				{
@@ -108,18 +121,27 @@ bool FActiveMountsLoaderWrapper::IsEnabledByConfig()
 	return bEnabled;
 }
 
+bool FActiveMountsLoaderWrapper::IsEnabledDuringStartup()
+{
+#if UE_ASSETREGISTRY_ACTIVEMOUNTS_SUPPORT_DEFERRED_ENABLE
+	return IsEnabledInExecutable();
+#else
+	return IsEnabledByConfig();
+#endif
+}
+
 void FActiveMountsLoaderWrapper::InitializeConfig()
 {
-	if (!IsEnabledByConfig())
+	check(GConfig); // Required below and possibly by IsEnabledDuringStartup
+	if (!IsEnabledDuringStartup())
 	{
-		UE_LOGFMT(LogAssetRegistry, Log, "ActiveMountsLoading is disabled.");
+		LogEnabledDecision(false);
 		return;
 	}
 
 	bool bAutoUnload = false;
 	if (!FParse::Bool(FCommandLine::Get(), TEXT("-ActiveMountsLoadingAuto="), bAutoUnload))
 	{
-		check(GConfig); // It was already required by IsEnabledByConfig
 		GConfig->GetBool(TEXT("AssetRegistry"), TEXT("bActiveMountsLoadingAuto_Client"),
 			bAutoUnload, GEngineIni);
 	}
@@ -132,10 +154,28 @@ void FActiveMountsLoaderWrapper::InitializeConfig()
 	// Races during initialization are unexpected but are also not a problem.
 	if (!Inner.load(std::memory_order_relaxed))
 	{
-		UE_LOGFMT(LogAssetRegistry, Log, "ActiveMountsLoading is enabled.");
 		FActiveMountsLoader* LocalInner = new FActiveMountsLoader();
 		LocalInner->bAutoUnload = bAutoUnload;
 		Inner.store(LocalInner, std::memory_order_relaxed);
+
+		// Confirm to the Game that we are enabled, but only if we are not supporting deferred enabled.
+		// If enable is deferred, we will log the enabled (or disabled) status when we choose between
+		// keeping the activation or shutting down.
+#if !UE_ASSETREGISTRY_ACTIVEMOUNTS_SUPPORT_DEFERRED_ENABLE
+		LogEnabledDecision(true);
+#endif
+	}
+}
+
+void FActiveMountsLoaderWrapper::LogEnabledDecision(bool bEnabled)
+{
+	if (bEnabled)
+	{
+		UE_LOGFMT(LogAssetRegistry, Log, "ActiveMountsLoading is enabled.");
+	}
+	else
+	{
+		UE_LOGFMT(LogAssetRegistry, Log, "ActiveMountsLoading is disabled.");
 	}
 }
 
@@ -328,20 +368,53 @@ void FActiveMountsLoaderWrapper::ReportWhenIdle(UAssetRegistryImpl& UARI, FActiv
 	EventContext.AddCompletion(MoveTemp(OnIdle));
 }
 
-void FActiveMountsLoaderWrapper::OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-	FInterfaceWriteScopeLock& ProofOfWriteLock)
+void FActiveMountsLoaderWrapper::OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext)
 {
-	if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
+#if UE_ASSETREGISTRY_ACTIVEMOUNTS_SUPPORT_DEFERRED_ENABLE
+	bool bShouldShutdown = false;
+	// We read IsEnabledByConfig outside of the locks for better performance. We only use it
+	// on the first call to OnActiveMountsInitialize, on later calls we ignore it, we can't disable at that point.
+	// It's cheap to call on later calls, it has an internal cache.
+	bool bEnabled = IsEnabledByConfig();
+#endif
+
 	{
-		ON_SCOPE_EXIT
+		// LocalInner->OnActiveMountsInitialize must be called within the AssetRegistry's interfaceLock, and we have
+		// to enter the AR Lock before entering the ActiveMountLock. So enter it here unconditionally before
+		// attempting to lock.
+		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(UARI.InterfaceLock);
+
+		if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
 		{
-			Unlock();
-		};
-		if (!LocalInner->bShutdown)
-		{
-			LocalInner->OnActiveMountsInitialize(UARI, EventContext, ProofOfWriteLock);
+			ON_SCOPE_EXIT
+			{
+				Unlock();
+			};
+			if (!LocalInner->bShutdown)
+			{
+#if UE_ASSETREGISTRY_ACTIVEMOUNTS_SUPPORT_DEFERRED_ENABLE
+				if (!LocalInner->bLoaderIsActive)
+				{
+					// First call to initialize, test for whether we should be enabled and shutdown if not.
+					bShouldShutdown = !bEnabled;
+					LogEnabledDecision(bEnabled);
+				}
+				if (!bShouldShutdown)
+#endif
+				{
+					LocalInner->OnActiveMountsInitialize(UARI, EventContext, InterfaceScopeLock);
+				}
+			}
 		}
 	}
+
+#if UE_ASSETREGISTRY_ACTIVEMOUNTS_SUPPORT_DEFERRED_ENABLE
+	// Note that Shutdown must be called outside of the AssetRegistry and ActiveMount's locks.
+	if (bShouldShutdown)
+	{
+		Shutdown(UARI);
+	}
+#endif
 }
 
 void FActiveMountsLoaderWrapper::TryRegisterAssetProviderAndAppendStateOutsideARLock(UAssetRegistryImpl& UARI,
@@ -558,19 +631,53 @@ void FActiveMountsLoaderWrapper::OnMountPointsMounted(UAssetRegistryImpl& UARI, 
 }
 
 void FActiveMountsLoaderWrapper::OnMountPointsDismounted(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-	FInterfaceWriteScopeLock& ProofOfWriteLock,
 	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints)
 {
-	if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
+	if (InMountPoints.IsEmpty())
 	{
-		ON_SCOPE_EXIT
+		// Do not trigger OnActiveMountsInitialize if MountPoints are empty.
+		return;
+	}
+
+	bool bCalledInitialize = false;
+	for (;;)
+	{
+		bool bShouldInitialize = false;
 		{
-			Unlock();
-		};
-		if (!LocalInner->bShutdown)
-		{
-			LocalInner->OnMountPointsDismounted(UARI, EventContext, ProofOfWriteLock, InMountPoints);
+			// LocalInner->OnMountPointsDismounted must be called within the AssetRegistry's interfaceLock, and we have
+			// to enter the AR Lock before entering the ActiveMountLock. So enter it here unconditionally before
+			// attempting to lock.
+			UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(UARI.InterfaceLock);
+
+			if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
+			{
+				ON_SCOPE_EXIT
+				{
+					Unlock();
+				};
+				if (!LocalInner->bShutdown)
+				{
+					if (!bCalledInitialize && LocalInner->bAutoUnload && !LocalInner->bAutoUnloadInitialUnloadTriggered)
+					{
+						bShouldInitialize = true;
+					}
+					else
+					{
+						LocalInner->OnMountPointsDismounted(UARI, EventContext, InterfaceScopeLock, InMountPoints);
+					}
+				}
+			}
 		}
+
+		if (bShouldInitialize)
+		{
+			// Automatically call OnActiveMountsInitialize; it will early exit if already Initialized.
+			// Note OnActiveMountsInitialize must be called outside of the AssetRegistry's and ActiveMount's locks.
+			OnActiveMountsInitialize(UARI, EventContext);
+			bCalledInitialize = true;
+			continue;
+		}
+		break;
 	}
 }
 
@@ -1496,7 +1603,8 @@ void FActiveMountsLoader::StaticRunRegisterTask(UAssetRegistryImpl& UARI, FAsset
 	};
 
 	// RemoveFailedAssetProvider is called from within the ActiveMountsLock, only if pNewValueOfThis != nullptr,
-	// in the cases where the registration fails and we need to remove the AssetProvider we added.
+	// in the cases where the the load failed or ActiveMounts was shutdown and we need to remove the AssetProvider
+	// we added.
 	auto RemoveFailedAssetProviderInsideLock = [&AssetProvider](FActiveMountsLoader* pThis)
 		{
 			int32 NumRemoved = pThis->AssetProviders.RemoveByHash(
@@ -1528,18 +1636,19 @@ void FActiveMountsLoader::StaticRunRegisterTask(UAssetRegistryImpl& UARI, FAsset
 #if WITH_DEV_AUTOMATION_TESTS
 	TOptional<TArray<FString>> MockMountPoints;
 #endif
-	// Before we do anything expensive, check whether Shutdown has been called in between the queuing of our
-	// function and our current execution, and if so, exit as quickly as possible while maintaining our contracts.
-	// Also fetch AssetProvider->StateFilePath so we can access it outside the lock.
+	// Fetch AssetProvider->StateFilePath so we can access it outside the lock.
 	{
 		UE::TScopeLock ActiveMountsLockScopeLock(UARI.ActiveMountsLoader.ActiveMountsLock);
 		pThis = UARI.ActiveMountsLoader.Inner.load(std::memory_order_relaxed);
-		if (!pThis || pThis->bShutdown)
+		if (!pThis)
 		{
-			if (pThis)
-			{
-				RemoveFailedAssetProviderInsideLock(pThis);
-			}
+			// Unexpected; Shutdown should have waited for our task to finish before deleting Inner.
+			// Since Inner has been destroyed, we can not trust AssetProvider to be a valid pointer,
+			// and we can't fetch the Filename from it to finish our contract of appending the provider's
+			// Assets to the AssetRegistry's state.
+			UE_LOGF(LogAssetRegistry, Error,
+				"Unexpected destruction of ActiveMountsLoader while the StaticRunRegisterTask task is still executing. "
+				"We can not complete the load of the Assets from the requested ActiveMountsRegisterAndLoadFilePathAsync call; we lost the filename.");
 			return;
 		}
 		StateFilePath = AssetProvider->GetFilePath();
@@ -1566,17 +1675,12 @@ void FActiveMountsLoader::StaticRunRegisterTask(UAssetRegistryImpl& UARI, FAsset
 			{
 				UE::TScopeLock ActiveMountsLockScopeLock(UARI.ActiveMountsLoader.ActiveMountsLock);
 				pThis = UARI.ActiveMountsLoader.Inner.load(std::memory_order_relaxed);
-				if (!pThis || pThis->bShutdown)
+				if (pThis && !pThis->bShutdown)
 				{
-					if (pThis)
-					{
-						RemoveFailedAssetProviderInsideLock(pThis);
-					}
-					return;
+					// Do the work we can only do while inside both locks
+					pThis->InitialProviderOnReadyForRegister(UARI, EventContext, EInitialProviderRegisterReason::AppendState);
+					pThis->InitialProviderConditionalRegister(UARI, EventContext, UARI.GuardedData.State);
 				}
-				// Do the work we can only do while inside both locks
-				pThis->InitialProviderOnReadyForRegister(UARI, EventContext, EInitialProviderRegisterReason::AppendState);
-				pThis->InitialProviderConditionalRegister(UARI, EventContext, UARI.GuardedData.State);
 			}
 		}
 	}
@@ -1615,17 +1719,12 @@ void FActiveMountsLoader::StaticRunRegisterTask(UAssetRegistryImpl& UARI, FAsset
 				// DELETED THIS-POINTER WARNING: Check pThis!=nullptr first before reading any data, this
 				// may have been deleted while outside the lock.
 				pThis = UARI.ActiveMountsLoader.Inner.load(std::memory_order_relaxed);
-				if (!pThis || pThis->bShutdown)
+				if (pThis && !pThis->bShutdown)
 				{
-					if (pThis)
-					{
-						RemoveFailedAssetProviderInsideLock(pThis);
-					}
-					return;
+					// Do the work we can only do while inside both locks
+					pThis->InitialProviderOnReadyForRegister(UARI, EventContext, EInitialProviderRegisterReason::AppendState);
+					pThis->InitialProviderConditionalRegister(UARI, EventContext, UARI.GuardedData.State);
 				}
-				// Do the work we can only do while inside both locks
-				pThis->InitialProviderOnReadyForRegister(UARI, EventContext, EInitialProviderRegisterReason::AppendState);
-				pThis->InitialProviderConditionalRegister(UARI, EventContext, UARI.GuardedData.State);
 
 				// Call AppendState below outside of the ActiveMountsLoader lock for better performance.
 			}
@@ -1649,6 +1748,9 @@ void FActiveMountsLoader::StaticRunRegisterTask(UAssetRegistryImpl& UARI, FAsset
 			{
 				RemoveFailedAssetProviderInsideLock(pThis);
 			}
+			// In the deleted or bShutdown case, we set bSucceeded=true, to satisfy the meaning that bSucceeded=true
+			// if we successfully appended the state to the AssetRegistry, even if ActiveMountsLoading is disabled.
+			bSucceeded = true;
 			return;
 		}
 		AssetProvider->SetStore(LoadResults.Store);
@@ -2221,8 +2323,6 @@ void FActiveMountsLoader::OnMountPointsDismounted(UAssetRegistryImpl& UARI, FAct
 	{
 		if (!bAutoUnloadInitialUnloadTriggered)
 		{
-			// Automatically call OnActiveMountsInitialize if not already called.
-			OnActiveMountsInitialize(UARI, EventContext, ProofOfWriteLock);
 			// Automatically unload AssetRegistry data for unmounted MountPoints.
 			UnloadAllUnmountedAsync(UARI, EventContext, TFunction<void(bool bCanceled)>());
 			bAutoUnloadInitialUnloadTriggered = true;

@@ -3770,7 +3770,6 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 							// Skip update if the LoadARState was already timed out.
 							if (LoadARState == ELoadState::Pending)
 							{
-								ensure(IAssetRegistry::GetChecked().ActiveMountsIsEnabled());
 								LoadARState = bCanceled ? ELoadState::Failed : ELoadState::Success;
 								const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
 								UE_LOGF(LogGameFeatures, Verbose, "AR Active Mount finished for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());

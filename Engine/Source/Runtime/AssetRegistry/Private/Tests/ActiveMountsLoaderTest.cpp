@@ -27,13 +27,12 @@ static FAutoConsoleCommand AssetRegistry_ActiveMounts_Initialize_Command(
 	FConsoleCommandDelegate::CreateLambda([]()
 		{
 			IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+			AssetRegistry.ActiveMountsInitialize();
 			if (!AssetRegistry.ActiveMountsIsEnabled())
 			{
 				UE_LOGF(LogAssetRegistry, Error,
 					"Could not initialize ActiveMounts; it is not enabled. Launch a client config with -ActiveMountsLoading=1");
-				return;
 			}
-			AssetRegistry.ActiveMountsInitialize();
 		}),
 	ECVF_Cheat);
 

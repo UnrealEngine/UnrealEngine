@@ -64,10 +64,10 @@ bool CanLoadAsync()
 FAssetRegistryLoadOptions GetLoadOptions()
 {
 	FAssetRegistryLoadOptions Options;
-	// If ActiveMounts are enabled we need to be able to unload all Assets in a mountpoint at a time, so 
+	// If ActiveMounts may be enabled we need to be able to unload all Assets in a mountpoint at a time, so 
 	// set bMountPointsRequireSeparateAllocationBlocks=true. Otherwise allocate all assets in a single block.
 	Options.bMountPointsRequireSeparateAllocationBlocks =
-		UE::AssetRegistry::Impl::FActiveMountsLoaderWrapper::IsEnabledByConfig();
+		UE::AssetRegistry::Impl::FActiveMountsLoaderWrapper::IsEnabledDuringStartup();
 
 	return Options;
 }

@@ -269,7 +269,7 @@ public:
 		UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints);
 	void OnMultipleMountPointsDismounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
-		Impl::FActiveMountEvents& ActiveMountEvents, UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock,
+		UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints);
 
 	// Other helper functions called by UAssetRegistryImpl

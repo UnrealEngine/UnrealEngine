@@ -273,11 +273,15 @@ public:
 	 */
 	void InitializeConfig();
 	/**
-	 * Called during AssetRegistry shutdown. Signals any active ActiveMountsLoader threads to terminate, waits for
-	 * them, and shuts down the ActiveMountsLoader.
+	 * Called when dynamically disabling ActiveMounts or during AssetRegistry shutdown. Signals any active
+	 * ActiveMountsLoader threads to terminate, waits for them, and shuts down the ActiveMountsLoader.
 	 */
 	void Shutdown(UAssetRegistryImpl& UARI);
-	/** Report whether the full ActiveMountsLoader is currently enabled. */
+	/**
+	 * Report whether the full ActiveMountsLoader is currently enabled. Note that in some configurations
+	 * this can be true during startup but ActiveMounts will be shutdown during ActiveMountsInitialize and
+	 * it will return false after that point.
+	 */
 	bool IsEnabled();
 
 	/** @see IAssetRegistry::ActiveMountsLoadAsync. Calls OnComplete(bCanceled=true) immediately if disabled. */
@@ -303,8 +307,7 @@ public:
 	void ReportWhenIdle(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext, TFunction<void()> OnIdle);
 
 	/** @see IAssetRegistry::ActiveMountsInitialize. */
-	void OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-		FInterfaceWriteScopeLock& ProofOfWriteLock);
+	void OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext);
 	/**
 	 * @see IAssetRegistry::ActiveMountsRegisterAndLoadFilePathSynchronous. In addition to calling that function
 	 * if ActiveMounts is enabled, this function will fallback to loading and appending the state if not enabled.
@@ -353,16 +356,17 @@ public:
 
 	/**
 	 * Called when FPackageName reports one or more OnMountPointMounted; triggers the automatic async batched reloading
-	 * of AssetDatas for the MountPoint, if autounload is enabled.
+	 * of AssetDatas for the MountPoint, if autounload is enabled. Can be called either inside or outside the
+	 * AssetRegistry's lock.
 	 */
 	void OnMountPointsMounted(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints);
 	/**
 	 * Called when FPackageName reports one or more OnMountPointDismounted; triggers the automatic async batched
-	 * unloading of AssetDatas for the MountPoint, if autounload is enabled.
+	 * unloading of AssetDatas for the MountPoint, if autounload is enabled. Must be called outside of the
+	 * AssetRegistry's lock, it might need to enter the lock internally.
 	 */
 	void OnMountPointsDismounted(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-		FInterfaceWriteScopeLock& ProofOfWriteLock,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> InMountPoints);
 
 	/**
@@ -375,11 +379,12 @@ public:
 		bool bWaitDuringShutdown = false);
 
 	/**
-	 * Report whether the configuration settings specify that the full ActiveMountsLoader should be enabled. Should only
+	 * Report whether the configuration settings specify that the full ActiveMountsLoader should construct itself
+	 * during startup. It might still be torn down later, if enable decision is deferred. This function should only
 	 * be used during InitializeConfig or by functions that need to execute before it, such as
 	 * UE::AssetRegistry::Premade::FPreloader.
 	 */
-	static bool IsEnabledByConfig();
+	static bool IsEnabledDuringStartup();
 
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Return ActiveMountsIsEnabled() && Initialize has been called. Some callers can not call Initialize. */
@@ -401,6 +406,16 @@ private:
 	void Lock();
 	/** Unlock ActiveMountsLock. */
 	void Unlock();
+
+	/**
+	 * Return true if the executable's binary configuration (Client, DedicatedServer, Cooked vs Uncooked) allows
+	 * ActiveMounts. Does not consider ActiveMount settings from GConfig or commandline.
+	 */
+	static bool IsEnabledInExecutable();
+	/** Read from GConfig and commandline whether ActiveMounts should be enabled. */
+	static bool IsEnabledByConfig();
+	/** Log the status, can be called from one of multiple places depending on defines. */
+	static void LogEnabledDecision(bool bEnabled);
 
 	/**
 	 * Lock that guards the ActiveMountsLoader's data, separate from the AssetRegistry's data so that we do not block

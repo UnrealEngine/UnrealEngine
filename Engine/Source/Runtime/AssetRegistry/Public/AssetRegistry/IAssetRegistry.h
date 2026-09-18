@@ -1073,6 +1073,11 @@ public:
 	 * has not yet been called. If not enabled, functions with AssetRegistry side effects will such as
 	 * ActiveMountsRegister* will still execute the side-effects, but all behavior specific to unloading and reloading
 	 * will be skipped by the ActiveMounts functions.
+	 * 
+	 * If UE_ASSETREGISTRY_ACTIVEMOUNTS_SUPPORT_DEFERRED_ENABLE=1, ActiveMounts will be enabled during startup
+	 * even if configured off, and will remain enabled until ActiveMountsInitialize is called (or triggered by
+	 * AutoUnload). If configured off, ActiveMounts will be shutdown during ActiveMountsInitialize and
+	 * ActiveMountsIsEnabled will thereafter return false.
 	 */
 	virtual bool ActiveMountsIsEnabled() = 0;
 	/**
