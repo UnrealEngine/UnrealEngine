@@ -260,7 +260,7 @@ void ComputePairConstraints(
 		}
 		
 		// Allow amplify for non-fixed attach<->target pairs
-		bool bAmplifyPair = (!Edges[EdgeIdx].bNeverAmplify) && ((!NodeDataA.bIsFixed && !NodeDataB.bIsFixed) || (NodeGraphDataA.bAttachBone && !NodeDataB.bIsFixed) || (NodeGraphDataB.bAttachBone && !NodeDataA.bIsFixed));
+		bool bAmplifyPair = (!Edges[EdgeIdx].bNeverAmplify) && ((NodeGraphDataA.bAttachBone && !NodeDataB.bIsFixed) || (NodeGraphDataB.bAttachBone && !NodeDataA.bIsFixed));
         		
 		// TODO: Properly handle constraint types here
 		ERelativeBodyNodeConstraintType ConstraintType = SolverContext.EdgeData[EdgeIdx].ConstraintType;
