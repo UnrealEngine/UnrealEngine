@@ -12,6 +12,7 @@
 #include "Framework/Commands/InputChord.h"
 #include "Kismet2/EnumEditorUtils.h"
 #include "Misc/NamePermissionList.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/StrongObjectPtr.h"
 #include "PythonScriptPluginSettings.h"
 
@@ -19,6 +20,7 @@ class FPythonScriptPlugin;
 class FPythonScriptRemoteExecution;
 class FPackageReloadedEvent;
 class IPlugin;
+class UBlueprint;
 class UContentBrowserFileDataSource;
 class UToolMenu;
 
@@ -211,6 +213,18 @@ private:
 	void OnPreGarbageCollect();
 
 #if WITH_EDITOR
+	/** Note a Blueprint whose Python wrapper will need regenerating once compilation has rebuilt its class. */
+	void OnBlueprintPreCompile(UBlueprint* InBlueprint);
+
+	/** Regenerate the wrappers noted by OnBlueprintPreCompile, now that compilation is complete. */
+	void OnBlueprintReinstanced();
+
+	/** Regenerate the wrappers noted by OnBlueprintPreCompile, for the compile paths that never broadcast reinstancing. */
+	void OnBlueprintCompiled();
+
+	/** Regenerate every wrapper noted by OnBlueprintPreCompile, parents ahead of their children. */
+	void RefreshPendingBlueprintWrappers();
+
 	void OnPrepareToCleanseEditorObject(UObject* InObject);
 
 	void OnPIEEnd(const bool bIsSimulating);
@@ -228,6 +242,11 @@ private:
 	FTSTicker::FDelegateHandle TickOnceHandle;
 	FTSTicker::FDelegateHandle ModuleDelayedHandle;
 	TArray<FString> DeferredCommands;
+
+#if WITH_EDITOR
+	/** Blueprints noted by OnBlueprintPreCompile, drained by OnBlueprintReinstanced, in the order they were compiled. */
+	TArray<TObjectKey<UBlueprint>> BlueprintsPendingWrapperRefresh;
+#endif	// WITH_EDITOR
 
 	PyUtil::FPyApiBuffer PyProgramName;
 	PyUtil::FPyApiBuffer PyHomePath;

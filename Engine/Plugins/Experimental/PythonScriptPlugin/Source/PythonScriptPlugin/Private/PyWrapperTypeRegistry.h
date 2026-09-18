@@ -447,6 +447,12 @@ public:
 	/** Get the best wrapped type for the given class */
 	PyTypeObject* GetWrappedClassType(const UClass* InClass) const;
 
+	/** Get the best wrapped type for the given class, wrapping a Blueprint generated class on first use */
+	PyTypeObject* GetOrGenerateWrappedClassType(const UClass* InClass);
+
+	/** Retire the wrapped type registered under the given name, keeping it alive for anything still referencing it */
+	void OrphanWrappedType(const FSoftObjectPath& InTypeRegistryName);
+
 	/** Generate a wrapped type for the given struct (only if this struct has not yet been registered; will also register the type) */
 	PyTypeObject* GenerateWrappedStructType(const UScriptStruct* InStruct, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules, const EPyTypeGenerationFlags InGenerationFlags = EPyTypeGenerationFlags::None);
 

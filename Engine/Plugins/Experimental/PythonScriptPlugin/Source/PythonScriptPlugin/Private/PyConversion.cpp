@@ -492,6 +492,13 @@ FPyConversionResult NativizeObject(PyObject* PyObj, UObject*& OutVal, UClass* Ex
 		FPyWrapperObject* PyWrappedObj = (FPyWrapperObject*)PyObj;
 		if (FPyWrapperObject::ValidateInternalState(PyWrappedObj) && IsObjectExpectedType(PyWrappedObj->ObjectInstance))
 		{
+			// Wrap a Blueprint generated class on first use, whether the object is a class or an instance of one
+			if (UClass* ObjectAsClass = Cast<UClass>(PyWrappedObj->ObjectInstance))
+			{
+				FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(ObjectAsClass);
+			}
+			FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(PyWrappedObj->ObjectInstance->GetClass());
+
 			OutVal = PyWrappedObj->ObjectInstance;
 			return FPyConversionResult::Success();
 		}
@@ -510,6 +517,13 @@ FPyConversionResult PythonizeObject(UObject* Val, PyObject*& OutPyObj, const ESe
 {
 	if (Val)
 	{
+		// Wrap a Blueprint generated class on first use, whether the value is a class or an instance of one
+		if (UClass* ValAsClass = Cast<UClass>(Val))
+		{
+			FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(ValAsClass);
+		}
+		FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(Val->GetClass());
+
 		OutPyObj = (PyObject*)FPyWrapperObjectFactory::Get().CreateInstance(Val);
 	}
 	else
@@ -1150,6 +1164,9 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 		UObject* Value = CastProp->GetPropertyValue(ValueAddr).GetObject();
 		if (Value)
 		{
+			// Wrap the interface before creating an instance of it
+			FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(CastProp->InterfaceClass);
+
 			OutPyObj = (PyObject*)FPyWrapperObjectFactory::Get().CreateInstance(CastProp->InterfaceClass, Value);
 		}
 		else

@@ -753,6 +753,9 @@ bool FGeneratedWrappedType::Finalize()
 			FPyObjectPtr PyDocString = FPyObjectPtr::StealReference(PyUnicode_FromString(PyType.tp_doc ? PyType.tp_doc : ""));
 			PyDict_SetItemString(PyType.tp_dict, "__doc__", PyDocString);
 
+			// PyType_Modified doesn't update Descriptors
+			Finalize_RebuildDescriptors();
+
 			bSuccess = true;
 		}
 		FinalizedState = EFinalizedState::Finalized;
@@ -783,6 +786,10 @@ void FGeneratedWrappedType::Finalize_PreReady()
 }
 
 void FGeneratedWrappedType::Finalize_PostReady()
+{
+}
+
+void FGeneratedWrappedType::Finalize_RebuildDescriptors()
 {
 }
 
@@ -833,6 +840,72 @@ void FGeneratedWrappedClassType::Finalize_PostReady()
 		FPyScopedGIL GIL;
 		FPyMethodWithClosureDef::AddMethods(Methods.PyMethods.GetData(), &PyType);
 		FPyConstantDef::AddConstantsToType(Constants.PyConstants.GetData(), &PyType);
+	}
+}
+
+void FGeneratedWrappedClassType::Reset_CleansePyType()
+{
+	// Execute Python code within this block
+	{
+		// Unregister what Finalize_PostReady added, or a rebuild leaves removed members callable
+		FPyScopedGIL GIL;
+		for (const FGeneratedWrappedMethod& TypeMethod : Methods.TypeMethods)
+		{
+			PyDict_DelItemString(PyType.tp_dict, TypeMethod.MethodName.GetData());
+		}
+		for (const FGeneratedWrappedConstant& TypeConstant : Constants.TypeConstants)
+		{
+			PyDict_DelItemString(PyType.tp_dict, TypeConstant.ConstantName.GetData());
+		}
+		for (const FGeneratedWrappedGetSet& TypeGetSet : GetSets.TypeGetSets)
+		{
+			PyDict_DelItemString(PyType.tp_dict, TypeGetSet.GetSetName.GetData());
+		}
+
+		// Deleting a name that is not in the dict is harmless, but the error it sets would leak into the next Python call
+		PyErr_Clear();
+	}
+
+	PyType.tp_getset = nullptr;
+
+	FGeneratedWrappedType::Reset_CleansePyType();
+}
+
+void FGeneratedWrappedClassType::Reset_CleanseSelf()
+{
+	Methods.TypeMethods.Reset();
+	Methods.PyMethods.Reset();
+	GetSets.TypeGetSets.Reset();
+	GetSets.PyGetSets.Reset();
+	Constants.TypeConstants.Reset();
+	Constants.PyConstants.Reset();
+	PropertyDocs.Reset();
+	FieldTracker = FGeneratedWrappedFieldTracker();
+
+	FGeneratedWrappedType::Reset_CleanseSelf();
+}
+
+void FGeneratedWrappedClassType::Finalize_RebuildDescriptors()
+{
+	FGeneratedWrappedType::Finalize_RebuildDescriptors();
+
+	// Execute Python code within this block
+	{
+		// Only PyType_Ready set tp_getset, so add the property descriptors by hand from the defs Finalize sized here
+		FPyScopedGIL GIL;
+		for (PyGetSetDef& PyGetSet : GetSets.PyGetSets)
+		{
+			if (!PyGetSet.name)
+			{
+				continue;
+			}
+
+			FPyObjectPtr PyGetSetDesc = FPyObjectPtr::StealReference(PyDescr_NewGetSet(&PyType, &PyGetSet));
+			if (!PyGetSetDesc || PyDict_SetItemString(PyType.tp_dict, PyGetSet.name, PyGetSetDesc) != 0)
+			{
+				PyUtil::LogPythonError();
+			}
+		}
 	}
 }
 
@@ -999,7 +1072,14 @@ void ExtractFunctionParams(const UFunction* InFunc, TArray<FGeneratedWrappedMeth
 	auto AddGeneratedWrappedMethodParameter = [InFunc](const FProperty* InParam, TArray<FGeneratedWrappedMethodParameter>& OutParams, const bool bCalculateDefaultValue)
 	{
 		const FString ParamName = InParam->GetName();
-		FString PythonParamName = PythonizePropertyName(ParamName, EPythonizeNameCase::Lower);
+
+		FString AuthoredParamName = ParamName;
+		if (IsBlueprintAuthoredField(InParam))
+		{
+			SanitizeBlueprintAuthoredName(AuthoredParamName);
+		}
+
+		FString PythonParamName = PythonizePropertyName(AuthoredParamName, EPythonizeNameCase::Lower);
 
 		FGeneratedWrappedMethodParameter& GeneratedWrappedMethodParam = OutParams.AddDefaulted_GetRef();
 		GeneratedWrappedMethodParam.ParamName = TCHARToUTF8Buffer(*PythonParamName);
@@ -1687,6 +1767,12 @@ bool IsBlueprintGeneratedClass(const UClass* InClass)
 	return ClassObject->IsA<UBlueprintGeneratedClass>();
 }
 
+bool IsBlueprintSkeletonClass(const UClass* InClass)
+{
+	const UBlueprintCore* Blueprint = Cast<UBlueprintCore>(InClass->ClassGeneratedBy);
+	return Blueprint && Blueprint->SkeletonGeneratedClass.Get() == InClass;
+}
+
 bool IsBlueprintGeneratedStruct(const UScriptStruct* InStruct)
 {
 	return InStruct->IsA<UUserDefinedStruct>();
@@ -1695,6 +1781,12 @@ bool IsBlueprintGeneratedStruct(const UScriptStruct* InStruct)
 bool IsBlueprintGeneratedEnum(const UEnum* InEnum)
 {
 	return InEnum->IsA<UUserDefinedEnum>();
+}
+
+bool IsBlueprintAuthoredField(const FFieldVariant& InField)
+{
+	const UClass* OwnerClass = InField.GetOwnerClass();
+	return OwnerClass && IsBlueprintGeneratedClass(OwnerClass);
 }
 
 bool IsDeprecatedClass(const UClass* InClass, FString* OutDeprecationMessage)
@@ -1883,6 +1975,26 @@ bool IsValidName(FStringView InName, FText* OutError)
 				*OutError = FText::Format(NSLOCTEXT("PyGenUtil", "InvalidName_RestrictedCharacter", "Name contains '{0}' which is invalid for Python"), FText::AsCultureInvariant(FString::ConstructFromPtrSize(&Char, 1)));
 			}
 			return false;
+		}
+	}
+
+	return true;
+}
+
+bool SanitizeBlueprintAuthoredName(FString& InOutName)
+{
+	// A name that isn't pure ANSI is left untouched, since the sanitized result would be very mangled
+	if (!FCString::IsPureAnsi(*InOutName))
+	{
+		return false;
+	}
+
+	// Blueprint only rejects '.' in a name, so anything else Python cannot use has to become an underscore
+	for (TCHAR& Char : InOutName)
+	{
+		if (!FChar::IsAlnum(Char))
+		{
+			Char = TEXT('_');
 		}
 	}
 
@@ -3167,20 +3279,9 @@ FString GetEnumEntryPythonName(const UEnum* InEnum, const int32 InEntryIndex)
 	if (IsBlueprintGeneratedEnum(InEnum))
 	{
 		EnumEntryName = InEnum->GetAuthoredNameStringByIndex(InEntryIndex);
-		if (FCString::IsPureAnsi(*EnumEntryName))
+		if (!SanitizeBlueprintAuthoredName(EnumEntryName))
 		{
-			// Sanitize out any invalid characters in the name
-			for (TCHAR& Char : EnumEntryName)
-			{
-				if (!FChar::IsAlnum(Char))
-				{
-					Char = TEXT('_');
-				}
-			}
-		}
-		else
-		{
-			// If the name isn't pure-ANSI then don't attempt to sanitize it as the result will be very mangled
+			// Fall back to the internal name, since the authored one could not be sanitized
 			EnumEntryName.Reset();
 		}
 	}
@@ -3246,6 +3347,12 @@ FString GetDelegatePythonName(const UFunction* InDelegateSignature)
 FString GetFunctionPythonName(const UFunction* InFunc)
 {
 	FString FuncName = GetFieldPythonNameImpl(InFunc, ScriptNameMetaDataKey);
+
+	if (IsBlueprintAuthoredField(InFunc))
+	{
+		SanitizeBlueprintAuthoredName(FuncName);
+	}
+
 	return PythonizeName(FuncName, EPythonizeNameCase::Lower);
 }
 
@@ -3331,6 +3438,12 @@ TArray<TTuple<FSoftObjectPath, FString>> GetDeprecatedScriptConstantPythonNames(
 FString GetPropertyPythonName(const FProperty* InProp)
 {
 	FString PropName = GetFieldPythonNameImpl(InProp, ScriptNameMetaDataKey);
+
+	if (IsBlueprintAuthoredField(InProp))
+	{
+		SanitizeBlueprintAuthoredName(PropName);
+	}
+
 	return PythonizePropertyName(PropName, EPythonizeNameCase::Lower);
 }
 

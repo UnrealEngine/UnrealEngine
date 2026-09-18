@@ -19,6 +19,7 @@
 #include "Interfaces/IAnalyticsProvider.h"
 #include "Interfaces/IPluginManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Blueprint/BlueprintSupport.h"
 #include "Logging/MessageLog.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/PackageReload.h"
@@ -50,6 +51,7 @@
 #include "EditorUtilities/EditorPythonExecuter.h"
 #include "DesktopPlatformModule.h"
 #include "Styling/AppStyle.h"
+#include "Engine/Blueprint.h"
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -1333,6 +1335,16 @@ bool FPythonScriptPlugin::InitializePython()
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		AssetRegistryModule.Get().OnAssetRenamed().AddRaw(this, &FPythonScriptPlugin::OnAssetRenamed);
 		AssetRegistryModule.Get().OnAssetRemoved().AddRaw(this, &FPythonScriptPlugin::OnAssetRemoved);
+
+#if WITH_EDITOR
+		if (GEditor)
+		{
+			// Compiling rebuilds the generated class in place, so the cached wrapper is updated accordingly
+			GEditor->OnBlueprintPreCompile().AddRaw(this, &FPythonScriptPlugin::OnBlueprintPreCompile);
+			GEditor->OnBlueprintReinstanced().AddRaw(this, &FPythonScriptPlugin::OnBlueprintReinstanced);
+			GEditor->OnBlueprintCompiled().AddRaw(this, &FPythonScriptPlugin::OnBlueprintCompiled);
+		}
+#endif	// WITH_EDITOR
 	}
 
 	// Initialize the Unreal Python module
@@ -1567,6 +1579,14 @@ void FPythonScriptPlugin::ShutdownPython()
 	}
 
 #if WITH_EDITOR
+	if (GEditor)
+	{
+		GEditor->OnBlueprintPreCompile().RemoveAll(this);
+		GEditor->OnBlueprintReinstanced().RemoveAll(this);
+		GEditor->OnBlueprintCompiled().RemoveAll(this);
+	}
+	BlueprintsPendingWrapperRefresh.Reset();
+
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.RemoveAll(this);
 	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
 #endif	// WITH_EDITOR
@@ -2173,17 +2193,26 @@ void FPythonScriptPlugin::OnAssetRenamed(const FAssetData& Data, const FString& 
 
 	FPyWrapperTypeRegistry& PyWrapperTypeRegistry = FPyWrapperTypeRegistry::Get();
 	
+	// A Blueprint's type is keyed by its generated class, so the old asset path alone never finds it
+	const FSoftObjectPath OldAssetPath(OldName);
+	FSoftObjectPath OldTypeRegistryName = OldAssetPath;
+	if (!PyWrapperTypeRegistry.HasWrappedTypeForObjectName(OldTypeRegistryName) 
+		&& Data.FindTag(FBlueprintTags::GeneratedClassPath))
+	{
+		OldTypeRegistryName = FSoftObjectPath(FTopLevelAssetPath(OldAssetPath.GetLongPackageFName(), FName(*(OldAssetPath.GetAssetName() + TEXT("_C")))));
+	}
+
 	// If this asset has an associated Python type, then we need to rename it
-	if (PyWrapperTypeRegistry.HasWrappedTypeForObjectName(OldName))
+	if (PyWrapperTypeRegistry.HasWrappedTypeForObjectName(OldTypeRegistryName))
 	{
 		if (const UObject* AssetPtr = PyGenUtil::GetAssetTypeRegistryType(Data.GetAsset()))
 		{
-			PyWrapperTypeRegistry.UpdateGenerateWrappedTypeForRename(OldName, AssetPtr);
+			PyWrapperTypeRegistry.UpdateGenerateWrappedTypeForRename(OldTypeRegistryName, AssetPtr);
 			OnAssetUpdated(AssetPtr);
 		}
 		else
 		{
-			PyWrapperTypeRegistry.RemoveGenerateWrappedTypeForDelete(OldName);
+			PyWrapperTypeRegistry.RemoveGenerateWrappedTypeForDelete(OldTypeRegistryName);
 		}
 	}
 }
@@ -2199,6 +2228,17 @@ void FPythonScriptPlugin::OnAssetRemoved(const FAssetData& Data)
 	if (PyWrapperTypeRegistry.HasWrappedTypeForObjectName(AssetPath))
 	{
 		PyWrapperTypeRegistry.RemoveGenerateWrappedTypeForDelete(AssetPath);
+	}
+
+	// A Blueprint's type is keyed by its generated class, so the asset path alone never finds it
+	FString GeneratedClassExportPath;
+	if (Data.GetTagValue(FBlueprintTags::GeneratedClassPath, GeneratedClassExportPath))
+	{
+		const FSoftObjectPath GeneratedClassPath(GeneratedClassExportPath);
+		if (!GeneratedClassPath.IsNull() && PyWrapperTypeRegistry.HasWrappedTypeForObjectName(GeneratedClassPath))
+		{
+			PyWrapperTypeRegistry.RemoveGenerateWrappedTypeForDelete(GeneratedClassPath);
+		}
 	}
 }
 
@@ -2236,6 +2276,69 @@ void FPythonScriptPlugin::OnAssetUpdated(const UObject* InObj)
 		}
 	}
 }
+
+#if WITH_EDITOR
+
+void FPythonScriptPlugin::OnBlueprintPreCompile(UBlueprint* InBlueprint)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::OnBlueprintPreCompile)
+
+	// Note the wrapped ones now; the completion delegate carries no arguments to identify them by
+	if (InBlueprint && FPyWrapperTypeRegistry::Get().HasWrappedTypeForObject(PyGenUtil::GetAssetTypeRegistryType(InBlueprint)))
+	{
+		BlueprintsPendingWrapperRefresh.AddUnique(InBlueprint);
+	}
+}
+
+void FPythonScriptPlugin::OnBlueprintReinstanced()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::OnBlueprintReinstanced)
+
+	// A batch compile suppresses the compiled broadcast, so this stays bound even though nothing requests one today
+	RefreshPendingBlueprintWrappers();
+}
+
+void FPythonScriptPlugin::OnBlueprintCompiled()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::OnBlueprintCompiled)
+
+	RefreshPendingBlueprintWrappers();
+}
+
+void FPythonScriptPlugin::RefreshPendingBlueprintWrappers()
+{
+	if (BlueprintsPendingWrapperRefresh.IsEmpty())
+	{
+		return;
+	}
+
+	FPyWrapperTypeRegistry& PyWrapperTypeRegistry = FPyWrapperTypeRegistry::Get();
+
+	// Compilation broadcasts root types first and every path that records also drains, so parents are already ahead of their children
+	for (const TObjectKey<UBlueprint>& PendingBlueprint : BlueprintsPendingWrapperRefresh)
+	{
+		if (const UBlueprint* Blueprint = PendingBlueprint.ResolveObjectPtr())
+		{
+			// A reparent has to start from a new type object, since a base class can only be set before PyType_Ready
+			if (const UClass* GeneratedClass = Blueprint->GeneratedClass;
+				GeneratedClass && PyWrapperTypeRegistry.HasWrappedClassType(GeneratedClass))
+			{
+				const PyTypeObject* PyType = PyWrapperTypeRegistry.GetWrappedClassType(GeneratedClass);
+				if (PyType->tp_base != PyWrapperTypeRegistry.GetOrGenerateWrappedClassType(GeneratedClass->GetSuperClass()))
+				{
+					// Retired rather than rebuilt, so the next access wraps the new hierarchy from scratch
+					PyWrapperTypeRegistry.OrphanWrappedType(FSoftObjectPath(GeneratedClass));
+				}
+			}
+
+			OnAssetUpdated(Blueprint);
+		}
+	}
+
+	BlueprintsPendingWrapperRefresh.Reset();
+}
+
+#endif	// WITH_EDITOR
 
 void FPythonScriptPlugin::OnPreGarbageCollect()
 {

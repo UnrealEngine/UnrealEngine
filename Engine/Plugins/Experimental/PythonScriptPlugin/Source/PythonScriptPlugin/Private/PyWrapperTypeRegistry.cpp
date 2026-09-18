@@ -62,6 +62,14 @@ static FAutoConsoleVariableRef CVarGPythonForceWrapperGenerationOnSingleThread(
 	ECVF_Default
 );
 
+static bool GPythonWrapBlueprintClassesOnDemand = true;
+static FAutoConsoleVariableRef CVarGPythonWrapBlueprintClassesOnDemand(
+	TEXT("Engine.Python.WrapBlueprintClassesOnDemand"),
+	GPythonWrapBlueprintClassesOnDemand,
+	TEXT("Generate a wrapper for a Blueprint generated class the first time Python is given one. Disabling this reverts to the previous behaviour, where such a class is seen as its nearest native parent."),
+	ECVF_Default
+);
+
 #if USING_INSTRUMENTATION
 
 static bool GPythonWrapperGenerationRaceDetector = false;
@@ -1147,18 +1155,24 @@ void FPyWrapperTypeRegistry::OrphanWrappedTypesForModule(const FName ModuleName)
 
 	for (const FSoftObjectPath& ModuleTypeName : ModuleTypeNames)
 	{
-		TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType;
-		if (GeneratedWrappedTypes.RemoveAndCopyValue(ModuleTypeName, GeneratedWrappedType))
-		{
-			OrphanedWrappedTypes.Add(GeneratedWrappedType);
+		OrphanWrappedType(ModuleTypeName);
+	}
+}
 
-			UnregisterPythonTypeName(UTF8_TO_TCHAR(GeneratedWrappedType->PyType.tp_name), ModuleTypeName);
+void FPyWrapperTypeRegistry::OrphanWrappedType(const FSoftObjectPath& InTypeRegistryName)
+{
+	TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType;
+	if (GeneratedWrappedTypes.RemoveAndCopyValue(InTypeRegistryName, GeneratedWrappedType))
+	{
+		// Python objects may still reference the type object, so it has to outlive the registry entry
+		OrphanedWrappedTypes.Add(GeneratedWrappedType);
 
-			PythonWrappedClasses.Remove(ModuleTypeName);
-			PythonWrappedStructs.Remove(ModuleTypeName);
-			PythonWrappedEnums.Remove(ModuleTypeName);
-			PythonWrappedDelegates.Remove(ModuleTypeName);
-		}
+		UnregisterPythonTypeName(UTF8_TO_TCHAR(GeneratedWrappedType->PyType.tp_name), InTypeRegistryName);
+
+		PythonWrappedClasses.Remove(InTypeRegistryName);
+		PythonWrappedStructs.Remove(InTypeRegistryName);
+		PythonWrappedEnums.Remove(InTypeRegistryName);
+		PythonWrappedDelegates.Remove(InTypeRegistryName);
 	}
 }
 
@@ -1228,6 +1242,14 @@ void FPyWrapperTypeRegistry::UpdateGenerateWrappedTypeForRename(const FSoftObjec
 	TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType = GeneratedWrappedTypes.FindAndRemoveChecked(InOldTypeRegistryName);
 	check(TypeRegistryName.IsValid() && !GeneratedWrappedTypes.Contains(TypeRegistryName));
 	GeneratedWrappedTypes.Add(TypeRegistryName, GeneratedWrappedType);
+
+	// The type lookup is keyed by path as well
+	if (PyTypeObject* ClassPyType = PythonWrappedClasses.FindRef(InOldTypeRegistryName))
+	{
+		// The false skips the Python type name, which Blueprint generated types never register
+		UnregisterWrappedClassType(InOldTypeRegistryName, ClassPyType, false);
+		RegisterWrappedClassType(TypeRegistryName, ClassPyType, false);
+	}
 }
 
 void FPyWrapperTypeRegistry::RemoveGenerateWrappedTypeForDelete(const FSoftObjectPath& InTypeRegistryName)
@@ -1336,16 +1358,22 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 	SCOPE_SECONDS_ACCUMULATOR(STAT_GenerateWrappedClassTotalTime);
 	INC_DWORD_STAT(STAT_GenerateWrappedClassCallCount);
 
-	// Already processed? Nothing more to do
+	bool bIsNewType = true;
+
+	// Already processed? Nothing more to do unless the caller wants it rebuilt
 	const FSoftObjectPath TypeRegistryName(InClass);
 	if (PyTypeObject* ExistingPyType = PythonWrappedClasses.FindRef(TypeRegistryName))
 	{
-		return ExistingPyType;
+		if (!EnumHasAnyFlags(InGenerationFlags, EPyTypeGenerationFlags::OverwriteExisting))
+		{
+			return ExistingPyType;
+		}
+		bIsNewType = false;
 	}
 
-	// todo: allow generation of Blueprint generated classes
+	// Only wrap Blueprint generated classes when asked - startup does not ask.
 	const bool bIsBlueprintGeneratedType = PyGenUtil::IsBlueprintGeneratedClass(InClass);
-	if (bIsBlueprintGeneratedType)
+	if (!EnumHasAnyFlags(InGenerationFlags, EPyTypeGenerationFlags::IncludeBlueprintGeneratedTypes) && bIsBlueprintGeneratedType)
 	{
 		return nullptr;
 	}
@@ -1360,7 +1388,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 	PyTypeObject* SuperPyType = nullptr;
 	if (const UClass* SuperClass = InClass->GetSuperClass())
 	{
-		SuperPyType = GenerateWrappedClassType(SuperClass, OutGeneratedWrappedTypeReferences, OutDirtyModules, InGenerationFlags | EPyTypeGenerationFlags::ForceShouldExport);
+		// Rebuilding this class must not rebuild its parents
+		EPyTypeGenerationFlags SuperGenerationFlags = InGenerationFlags | EPyTypeGenerationFlags::ForceShouldExport;
+		EnumRemoveFlags(SuperGenerationFlags, EPyTypeGenerationFlags::OverwriteExisting);
+
+		SuperPyType = GenerateWrappedClassType(SuperClass, OutGeneratedWrappedTypeReferences, OutDirtyModules, SuperGenerationFlags);
 	}
 
 	INC_DWORD_STAT(STAT_GenerateWrappedClassObjCount);
@@ -1375,6 +1407,15 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 				}
 			)
 		);
+
+	if (!bIsNewType)
+	{
+		// this should never happen during the boot phase since we're multithreaded and we don't support
+		// handling new type since all threads rely on forward progress from other threads.
+		check(!UE::Python::Private::GIsInMultithreadedGeneration);
+		GeneratedWrappedType->bIsReadyForUse = false;
+		GeneratedWrappedType->Reset();
+	}
 
 	if (GeneratedWrappedType->bIsReadyForUse)
 	{
@@ -2020,9 +2061,13 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 	PyGenUtil::FGeneratedWrappedPropertyDoc::AppendDocString(GeneratedWrappedType->PropertyDocs, TypeDocString);
 	GeneratedWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*TypeDocString);
 
-	GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperObject);
-	GeneratedWrappedType->PyType.tp_base = SuperPyType ? SuperPyType : &PyWrapperObjectType;
-	GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
+	if (bIsNewType)
+	{
+		// A rebuild keeps the same size and parent, and reassigning tp_flags would clear Py_TPFLAGS_VALID_VERSION_TAG so PyType_Modified could no longer invalidate the attribute cache
+		GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperObject);
+		GeneratedWrappedType->PyType.tp_base = SuperPyType ? SuperPyType : &PyWrapperObjectType;
+		GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
+	}
 
 	TSharedRef<FPyWrapperObjectMetaData> ObjectMetaData = MakeShared<FPyWrapperObjectMetaData>();
 	ObjectMetaData->Class = (UClass*)InClass;
@@ -2041,71 +2086,75 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 
 	if (GeneratedWrappedType->Finalize())
 	{
-		PyObject* PyModule = nullptr;
-		const FName UnrealModuleName = *PyGenUtil::GetFieldModule(InClass);
-		if (!UnrealModuleName.IsNone())
+		// Only register once; a rebuild refills the same type object, already exported and registered
+		if (bIsNewType)
 		{
-			GeneratedWrappedTypesForModule.Add(UnrealModuleName, TypeRegistryName);
-			OutDirtyModules.Add(UnrealModuleName);
-
-			const FString PyModuleName = PyGenUtil::GetModulePythonName(UnrealModuleName);
-			// Execute Python code within this block
+			PyObject* PyModule = nullptr;
+			const FName UnrealModuleName = *PyGenUtil::GetFieldModule(InClass);
+			if (!UnrealModuleName.IsNone())
 			{
-				FPyScopedGIL GIL;
-				PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
+				GeneratedWrappedTypesForModule.Add(UnrealModuleName, TypeRegistryName);
+				OutDirtyModules.Add(UnrealModuleName);
 
-				Py_INCREF(&GeneratedWrappedType->PyType);
-				PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType);
-			}
-		}
-		RegisterWrappedClassType(TypeRegistryName, &GeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
-
-		// Also generate and register any deprecated aliases for this type
-		const TArray<TTuple<FSoftObjectPath, FString>> DeprecatedPythonClassNames = PyGenUtil::GetDeprecatedClassPythonNames(InClass);
-		for (const TTuple<FSoftObjectPath, FString>& DeprecatedPythonClassNamePair : DeprecatedPythonClassNames)
-		{
-			const FString& DeprecatedPythonClassName = DeprecatedPythonClassNamePair.Value;
-			FString DeprecationMessage = FString::Printf(TEXT("'%s' was renamed to '%s'."), *DeprecatedPythonClassName, *PythonClassName);
-			
-			const FSoftObjectPath& DeprecatedTypeRegistryName = DeprecatedPythonClassNamePair.Key;
-			if (GeneratedWrappedTypes.Contains(DeprecatedTypeRegistryName))
-			{
-				REPORT_PYTHON_GENERATION_ISSUE(Warning, "Deprecated class name '%ls' conflicted with an existing type!", *DeprecatedTypeRegistryName.ToString());
-				continue;
-			}
-
-			TSharedRef<PyGenUtil::FGeneratedWrappedClassType> DeprecatedGeneratedWrappedType = MakeShared<PyGenUtil::FGeneratedWrappedClassType>();
-			GeneratedWrappedTypes.Add(DeprecatedTypeRegistryName, DeprecatedGeneratedWrappedType);
-
-			DeprecatedGeneratedWrappedType->TypeName = PyGenUtil::TCHARToUTF8Buffer(*DeprecatedPythonClassName);
-			DeprecatedGeneratedWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("deprecated: %s"), *DeprecationMessage));
-			DeprecatedGeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperObject);
-			DeprecatedGeneratedWrappedType->PyType.tp_base = &GeneratedWrappedType->PyType;
-			DeprecatedGeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
-
-			TSharedRef<FPyWrapperObjectMetaData> DeprecatedObjectMetaData = MakeShared<FPyWrapperObjectMetaData>(*ObjectMetaData);
-			DeprecatedObjectMetaData->DeprecationMessage = MoveTemp(DeprecationMessage);
-			DeprecatedGeneratedWrappedType->MetaData = DeprecatedObjectMetaData;
-
-			if (DeprecatedGeneratedWrappedType->Finalize())
-			{
-				if (!UnrealModuleName.IsNone())
+				const FString PyModuleName = PyGenUtil::GetModulePythonName(UnrealModuleName);
+				// Execute Python code within this block
 				{
-					GeneratedWrappedTypesForModule.Add(UnrealModuleName, DeprecatedTypeRegistryName);
-					// Execute Python code within this block
-					{
-						FPyScopedGIL GIL;
-						check(PyModule);
+					FPyScopedGIL GIL;
+					PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
 
-						Py_INCREF(&DeprecatedGeneratedWrappedType->PyType);
-						PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType);
-					}
+					Py_INCREF(&GeneratedWrappedType->PyType);
+					PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType);
 				}
-				RegisterWrappedClassType(DeprecatedTypeRegistryName, &DeprecatedGeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
 			}
-			else
+			RegisterWrappedClassType(TypeRegistryName, &GeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
+
+			// Also generate and register any deprecated aliases for this type
+			const TArray<TTuple<FSoftObjectPath, FString>> DeprecatedPythonClassNames = PyGenUtil::GetDeprecatedClassPythonNames(InClass);
+			for (const TTuple<FSoftObjectPath, FString>& DeprecatedPythonClassNamePair : DeprecatedPythonClassNames)
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for deprecated class '%ls'!", *DeprecatedTypeRegistryName.ToString());
+				const FString& DeprecatedPythonClassName = DeprecatedPythonClassNamePair.Value;
+				FString DeprecationMessage = FString::Printf(TEXT("'%s' was renamed to '%s'."), *DeprecatedPythonClassName, *PythonClassName);
+			
+				const FSoftObjectPath& DeprecatedTypeRegistryName = DeprecatedPythonClassNamePair.Key;
+				if (GeneratedWrappedTypes.Contains(DeprecatedTypeRegistryName))
+				{
+					REPORT_PYTHON_GENERATION_ISSUE(Warning, "Deprecated class name '%ls' conflicted with an existing type!", *DeprecatedTypeRegistryName.ToString());
+					continue;
+				}
+
+				TSharedRef<PyGenUtil::FGeneratedWrappedClassType> DeprecatedGeneratedWrappedType = MakeShared<PyGenUtil::FGeneratedWrappedClassType>();
+				GeneratedWrappedTypes.Add(DeprecatedTypeRegistryName, DeprecatedGeneratedWrappedType);
+
+				DeprecatedGeneratedWrappedType->TypeName = PyGenUtil::TCHARToUTF8Buffer(*DeprecatedPythonClassName);
+				DeprecatedGeneratedWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("deprecated: %s"), *DeprecationMessage));
+				DeprecatedGeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperObject);
+				DeprecatedGeneratedWrappedType->PyType.tp_base = &GeneratedWrappedType->PyType;
+				DeprecatedGeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
+
+				TSharedRef<FPyWrapperObjectMetaData> DeprecatedObjectMetaData = MakeShared<FPyWrapperObjectMetaData>(*ObjectMetaData);
+				DeprecatedObjectMetaData->DeprecationMessage = MoveTemp(DeprecationMessage);
+				DeprecatedGeneratedWrappedType->MetaData = DeprecatedObjectMetaData;
+
+				if (DeprecatedGeneratedWrappedType->Finalize())
+				{
+					if (!UnrealModuleName.IsNone())
+					{
+						GeneratedWrappedTypesForModule.Add(UnrealModuleName, DeprecatedTypeRegistryName);
+						// Execute Python code within this block
+						{
+							FPyScopedGIL GIL;
+							check(PyModule);
+
+							Py_INCREF(&DeprecatedGeneratedWrappedType->PyType);
+							PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType);
+						}
+					}
+					RegisterWrappedClassType(DeprecatedTypeRegistryName, &DeprecatedGeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
+				}
+				else
+				{
+					REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for deprecated class '%ls'!", *DeprecatedTypeRegistryName.ToString());
+				}
 			}
 		}
 
@@ -2151,6 +2200,30 @@ PyTypeObject* FPyWrapperTypeRegistry::GetWrappedClassType(const UClass* InClass)
 			PyType = ClassPyType;
 			break;
 		}
+	}
+
+	return PyType;
+}
+
+PyTypeObject* FPyWrapperTypeRegistry::GetOrGenerateWrappedClassType(const UClass* InClass)
+{
+	PyTypeObject* PyType = GetWrappedClassType(InClass);
+
+	// Startup skips Blueprint generated classes, so the lookup lands on a native base until one is wrapped on demand
+	if (UE::Python::Private::GPythonWrapBlueprintClassesOnDemand
+		&& InClass && FPyWrapperObjectMetaData::GetClass(PyType) != InClass && PyGenUtil::IsBlueprintGeneratedClass(InClass)
+		&& !PyGenUtil::IsBlueprintSkeletonClass(InClass) && !InClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+	{
+		FGeneratedWrappedTypeReferences GeneratedWrappedTypeReferences;
+		TSet<FName> DirtyModules;
+
+		// Without OverwriteExisting this returns any cached type untouched, so it doubles as the already-wrapped check
+		GenerateWrappedTypeForObject(InClass, GeneratedWrappedTypeReferences, DirtyModules,
+			EPyTypeGenerationFlags::ForceShouldExport | EPyTypeGenerationFlags::IncludeBlueprintGeneratedTypes);
+		GenerateWrappedTypesForReferences(GeneratedWrappedTypeReferences, DirtyModules);
+		NotifyModulesDirtied(DirtyModules);
+
+		PyType = GetWrappedClassType(InClass);
 	}
 
 	return PyType;
