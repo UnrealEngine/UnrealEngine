@@ -353,13 +353,15 @@ public:
 
 	const FGraphSplineOverlapResult& GetPreviousFrameSplineOverlap() const { return PreviousFrameSplineOverlap; }
 
+	/** Whether this panel paints the Engine's graph backdrop. */
+	void SetShouldDrawBackground(TAttribute<bool> InShouldDrawBackgroundAttribute) { ShouldDrawBackgroundAttribute.Assign(*this, MoveTemp(InShouldDrawBackgroundAttribute)); }
+	bool GetShouldDrawBackground() const { return ShouldDrawBackgroundAttribute.Get(); }
+
 protected:
 	void SetShowGraphStateOverlay(TAttribute<bool> InShowGraphStateOverlayAttribute) { ShowGraphStateOverlayAttribute.Assign(*this, MoveTemp(InShowGraphStateOverlayAttribute)); }
 	bool GetShowGraphStateOverlay() const { return ShowGraphStateOverlayAttribute.Get(); }
 	TSlateAttributeRef<bool> GetShowGraphStateOverlayAttribute() const { return TSlateAttributeRef<bool>{SharedThis(this), ShowGraphStateOverlayAttribute}; }
 
-	void SetShouldDrawBackground(TAttribute<bool> InShouldDrawBackgroundAttribute) { ShouldDrawBackgroundAttribute.Assign(*this, MoveTemp(InShouldDrawBackgroundAttribute)); }
-	bool GetShouldDrawBackground() const { return ShouldDrawBackgroundAttribute.Get(); }
 	TSlateAttributeRef<bool> GetShouldDrawBackgroundAttribute() const { return TSlateAttributeRef<bool>{SharedThis(this), ShouldDrawBackgroundAttribute}; }
 
 	void SetShouldDrawSurroundingShadow(TAttribute<bool> InShouldDrawSurroundingShadowAttribute) { ShouldDrawSurroundingShadowAttribute.Assign(*this, MoveTemp(InShouldDrawSurroundingShadowAttribute)); }
