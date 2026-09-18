@@ -452,7 +452,7 @@ void UStaticMeshComponent::Serialize(FArchive& Ar)
 #if WITH_EDITORONLY_DATA
 				// If we are choosing to strip from cook because of platform support then serialize nullptr.
 				const bool bCookMeshPaintTexture = MeshPaintVirtualTexture::IsSupported(Ar.CookingTarget());
-				UObject* SavedMeshPaintTexture = bCookMeshPaintTexture ? MeshPaintTexture.Get() : nullptr;
+				UObject* SavedMeshPaintTexture = bCookMeshPaintTexture ? GetMeshPaintTexture() : nullptr;
 #else
 				// Use MeshPaintTextureCooked.
 				UObject* SavedMeshPaintTexture = MeshPaintTextureCooked;
@@ -780,7 +780,6 @@ static UTexture* RecreateMeshPaintTexture(UTexture* InTexture, UPrimitiveCompone
 	{
 		NewTexture = NewObject<UMeshPaintVirtualTexture>(InComponent);
 		NewTexture->Source.Init(Image);
-		NewTexture->OwningComponent = MakeWeakObjectPtr(InComponent);
 		NewTexture->UpdateResource();
 	}
 
@@ -789,11 +788,11 @@ static UTexture* RecreateMeshPaintTexture(UTexture* InTexture, UPrimitiveCompone
 
 void UStaticMeshComponent::PostDuplicate(bool bDuplicateForPIE)
 {
- 	if (!bDuplicateForPIE && MeshPaintTexture != nullptr)
+ 	if (!bDuplicateForPIE && MeshPaintTexture != nullptr && MeshPaintTexture->GetOuter() == this)
  	{
 		MeshPaintTexture = RecreateMeshPaintTexture(MeshPaintTexture, this);
  	}
- 
+
  	NotifyIfStaticMeshChanged();
 
 	Super::PostDuplicate(bDuplicateForPIE);
@@ -801,7 +800,7 @@ void UStaticMeshComponent::PostDuplicate(bool bDuplicateForPIE)
 
 void UStaticMeshComponent::PostEditImport()
 {
-	if (MeshPaintTexture != nullptr)
+	if (MeshPaintTexture != nullptr && MeshPaintTexture->GetOuter() == this)
 	{
 		MeshPaintTexture = RecreateMeshPaintTexture(MeshPaintTexture, this);
 	}
@@ -887,6 +886,8 @@ void UStaticMeshComponent::OnRegister()
 		}
 	}
 #endif
+
+	RebindMeshPaintTextureResourceUpdated();
 }
 
 void UStaticMeshComponent::OnUnregister()
@@ -894,6 +895,12 @@ void UStaticMeshComponent::OnUnregister()
 #if WITH_STATE_STREAM_ACTOR
 	MeshHandle = {};
 #endif
+
+	if (UMeshPaintVirtualTexture* BoundTexture = MeshPaintTextureResourceUpdatedHandleTexture.Get())
+	{
+		BoundTexture->GetOnResourceUpdated().RemoveAll(this);
+		MeshPaintTextureResourceUpdatedHandleTexture.Reset();
+	}
 
 	Super::OnUnregister();
 	ReleaseMaterialCacheTextures();
@@ -2015,6 +2022,12 @@ void UStaticMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 			// If the materials changed, then the component needs a texture streaming rebuild.
 			StreamingTextureData.Empty();
+		}
+
+		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, MeshPaintTextureAsset))
+		{
+			MarkRenderStateDirty();
+			RebindMeshPaintTextureResourceUpdated();
 		}
 
 		// Recreate on material cache changes
@@ -3225,10 +3238,10 @@ bool UStaticMeshComponent::PrestreamMeshLODs(float Seconds)
 	return false;
 }
 
-UTexture* UStaticMeshComponent::GetMeshPaintTexture() const 
+UTexture* UStaticMeshComponent::GetMeshPaintTexture() const
 {
 #if WITH_EDITORONLY_DATA
-	return MeshPaintTexture;
+	return MeshPaintTextureAsset ? MeshPaintTextureAsset : MeshPaintTexture;
 #else
 	return MeshPaintTextureCooked;
 #endif
@@ -3244,16 +3257,46 @@ void UStaticMeshComponent::SetMeshPaintTexture(UTexture* InTexture)
 		MeshPaintTextureCooked = InTexture;
 #endif
 		MarkRenderStateDirty();
+		RebindMeshPaintTextureResourceUpdated();
+	}
+}
+
+#if WITH_EDITORONLY_DATA
+void UStaticMeshComponent::SetMeshPaintTextureAsset(UTexture* Asset)
+{
+	if (MeshPaintTextureAsset != Asset)
+	{
+		MeshPaintTextureAsset = Asset;
+		MarkRenderStateDirty();
+		RebindMeshPaintTextureResourceUpdated();
+	}
+}
+#endif
+
+void UStaticMeshComponent::RebindMeshPaintTextureResourceUpdated()
+{
+	if (UMeshPaintVirtualTexture* BoundTexture = MeshPaintTextureResourceUpdatedHandleTexture.Get())
+	{
+		BoundTexture->GetOnResourceUpdated().RemoveAll(this);
+		MeshPaintTextureResourceUpdatedHandleTexture.Reset();
+	}
+
+	if (UMeshPaintVirtualTexture* CurrentTexture = Cast<UMeshPaintVirtualTexture>(GetMeshPaintTexture()))
+	{
+		CurrentTexture->GetOnResourceUpdated().AddUObject(this, &UStaticMeshComponent::MarkRenderStateDirty);
+		MeshPaintTextureResourceUpdatedHandleTexture = CurrentTexture;
 	}
 }
 
 void UStaticMeshComponent::SetMeshPaintTextureOverride(UTexture* OverrideTexture)
 {
+#if WITH_EDITORONLY_DATA
 	if (MeshPaintTextureOverride != OverrideTexture)
 	{
 		MeshPaintTextureOverride = OverrideTexture;
 		MarkRenderStateDirty();
 	}
+#endif
 }
 
 int32 UStaticMeshComponent::GetMeshPaintTextureCoordinateIndex() const

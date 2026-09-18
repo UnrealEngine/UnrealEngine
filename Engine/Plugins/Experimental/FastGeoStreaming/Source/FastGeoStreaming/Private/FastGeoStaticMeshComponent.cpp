@@ -289,14 +289,23 @@ void FFastGeoStaticMeshComponentBase::InitializeSceneProxyDescFromComponent(UAct
 	SceneProxyDesc.MeshPaintTextureCoordinateIndex = 0;
 	if (UTexture* Texture = StaticMeshComponent->GetMeshPaintTexture())
 	{
-		FImage Image;
-		if (Texture->Source.GetMipImage(Image, 0))
+		if (Texture->GetOuter() == StaticMeshComponent)
 		{
-			UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(GetOwnerContainer());
-			NewTexture->Source.Init(Image);
-			NewTexture->UpdateResource();
+			// Original texture is owned by component, so fork here.
+			FImage Image;
+			if (Texture->Source.GetMipImage(Image, 0))
+			{
+				UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(GetOwnerContainer());
+				NewTexture->Source.Init(Image);
+				NewTexture->UpdateResource();
 
-			SceneProxyDesc.MeshPaintTexture = NewTexture;
+				SceneProxyDesc.MeshPaintTexture = NewTexture;
+				SceneProxyDesc.MeshPaintTextureCoordinateIndex = StaticMeshComponent->GetMeshPaintTextureCoordinateIndex();
+			}
+		}
+		else
+		{
+			SceneProxyDesc.MeshPaintTexture = Texture;
 			SceneProxyDesc.MeshPaintTextureCoordinateIndex = StaticMeshComponent->GetMeshPaintTextureCoordinateIndex();
 		}
 	}

@@ -114,16 +114,38 @@ void FMeshPaintModeSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder&
 		[
 			SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(NSLOCTEXT("VertexPaintSettings", "TextureColorSize", "Mesh paint texture resource size"))
+				.Text(NSLOCTEXT("VertexPaintSettings", "TextureColorSize", "Texture resource size"))
 		]
 		.ValueContent()
 		[
 			SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text_Lambda([]() -> FText 
+				.Text_Lambda([]() -> FText
 				{
 					const uint32 SizeInKB = FMath::DivideAndRoundNearest(UMeshPaintMode::GetMeshPaintMode()->GetMeshPaintTextureResourceSizeInBytes(), 1024u);
-					return FText::Format(NSLOCTEXT("VertexPaintSettings", "TextureColorSizeValue", "{0} KB"), FText::AsNumber(SizeInKB)); 
+					return FText::Format(NSLOCTEXT("VertexPaintSettings", "TextureColorSizeValue", "{0} KB"), FText::AsNumber(SizeInKB));
+				})
+		];
+
+	ResourceCategory.AddCustomRow(NSLOCTEXT("VertexPaintSettings", "SharedAssetUsageRow", "Shared Asset Usage"))
+		.Visibility(TAttribute<EVisibility>::CreateLambda([]() -> EVisibility
+		{
+			return UMeshPaintMode::GetMeshPaintMode()->GetMeshPaintTextureAssetUsageCount() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+		}))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(NSLOCTEXT("VertexPaintSettings", "SharedAssetUsage", "Shared usage"))
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text_Lambda([]() -> FText
+				{
+					const int32 UsageCount = UMeshPaintMode::GetMeshPaintMode()->GetMeshPaintTextureAssetUsageCount();
+					return FText::Format(NSLOCTEXT("VertexPaintSettings", "SharedAssetUsageValue", "{0} components"), FText::AsNumber(UsageCount));
 				})
 		];
 }

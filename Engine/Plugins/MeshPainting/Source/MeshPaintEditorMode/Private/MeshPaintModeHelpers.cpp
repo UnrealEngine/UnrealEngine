@@ -27,6 +27,13 @@
 
 #include "DesktopPlatformModule.h"
 #include "PackageTools.h"
+#include "AssetToolsModule.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Dialogs/DlgPickAssetPath.h"
+#include "EditorDirectories.h"
+#include "Misc/PackageName.h"
+#include "ScopedTransaction.h"
+#include "UObject/Package.h"
 
 #include "LevelEditor.h"
 #include "IAssetViewport.h"
@@ -357,13 +364,25 @@ void UMeshPaintModeSubsystem::ImportMeshPaintTextureFromVertexColors(UMeshCompon
 	FImage ConvertedImage;
 	ResultImage.CopyTo(ConvertedImage, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
 
-	UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
-	NewTexture->Source.Init(ConvertedImage);
-	NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
-	NewTexture->UpdateResource();
+	if (UTexture* ExistingAsset = StaticMeshComponent->MeshPaintTextureAsset)
+	{
+		// Update the MeshPaintTextureAsset.
+		ExistingAsset->SetFlags(RF_Transactional);
+		ExistingAsset->Modify();
+		ExistingAsset->PreEditChange(nullptr);
+		ExistingAsset->Source.Init(ConvertedImage);
+		ExistingAsset->PostEditChange();
+	}
+	else
+	{
+		// Update the component owned texture.
+		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
+		NewTexture->Source.Init(ConvertedImage);
+		NewTexture->UpdateResource();
 
-	StaticMeshComponent->Modify();
-	StaticMeshComponent->SetMeshPaintTexture(NewTexture);
+		StaticMeshComponent->Modify();
+		StaticMeshComponent->SetMeshPaintTexture(NewTexture);
+	}
 }
 
 
@@ -971,5 +990,72 @@ void UMeshPaintModeSubsystem::SwapColors()
 		FLinearColor TempPaintColor = Settings->PaintColor;
 		Settings->PaintColor = Settings->EraseColor;
 		Settings->EraseColor = TempPaintColor;
+	}
+}
+
+void UMeshPaintModeSubsystem::SaveMeshPaintTextureToSharedAsset(UStaticMeshComponent* StaticMeshComponent)
+{
+	if (StaticMeshComponent->MeshPaintTextureAsset != nullptr)
+	{
+		return;
+	}
+
+	UMeshPaintVirtualTexture* ExistingTexture = Cast<UMeshPaintVirtualTexture>(StaticMeshComponent->GetMeshPaintTexture());
+	if (ExistingTexture == nullptr)
+	{
+		return;
+	}
+
+	const FString NewNameSuggestion = FString(TEXT("MPT_")) + (StaticMeshComponent->GetOwner() ? StaticMeshComponent->GetOwner()->GetActorLabel() : StaticMeshComponent->GetName());
+	FString DefaultPath;
+	const FString DefaultDirectory = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::NEW_ASSET);
+	FPackageName::TryConvertFilenameToLongPackageName(DefaultDirectory, DefaultPath);
+	if (DefaultPath.IsEmpty())
+	{
+		DefaultPath = TEXT("/Game/MeshPaintTextures");
+	}
+
+	FString PackageName = DefaultPath / NewNameSuggestion;
+	FString AssetName;
+	const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+	AssetToolsModule.Get().CreateUniqueAssetName(PackageName, TEXT(""), PackageName, AssetName);
+
+	const TSharedPtr<SDlgPickAssetPath> PickAssetPathWidget =
+		SNew(SDlgPickAssetPath)
+		.Title(NSLOCTEXT("MeshPaintMode", "SaveMeshPaintTextureAsSharedAssetPickName", "Choose Shared Mesh Paint Texture Location"))
+		.DefaultAssetPath(FText::FromString(PackageName));
+
+	if (PickAssetPathWidget->ShowModal() != EAppReturnType::Ok)
+	{
+		return;
+	}
+
+	FString UserPackageName = PickAssetPathWidget->GetFullAssetPath().ToString();
+	FName TextureName(*FPackageName::GetLongPackageAssetName(UserPackageName));
+	if (TextureName == NAME_None)
+	{
+		UserPackageName = PackageName;
+		TextureName = *AssetName;
+	}
+
+	FScopedTransaction Transaction(NSLOCTEXT("MeshPaintMode", "LevelMeshPainter_TransactionSaveMeshPaintTextureAsSharedAsset", "Save Mesh Paint Texture As Shared Asset"));
+	StaticMeshComponent->Modify();
+
+	UPackage* Package = CreatePackage(*UserPackageName);
+	check(Package);
+
+	UMeshPaintVirtualTexture* NewAsset = DuplicateObject<UMeshPaintVirtualTexture>(ExistingTexture, Package, TextureName);
+	NewAsset->SetFlags(RF_Public | RF_Standalone);
+	NewAsset->UpdateResource();
+
+	FAssetRegistryModule::AssetCreated(NewAsset);
+	Package->MarkPackageDirty();
+
+	StaticMeshComponent->SetMeshPaintTextureAsset(NewAsset);
+	StaticMeshComponent->SetMeshPaintTexture(nullptr);
+
+	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+	{
+		MeshPaintingSubsystem->bNeedsRecache = true;
 	}
 }

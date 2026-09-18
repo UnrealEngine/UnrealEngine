@@ -35,6 +35,7 @@ class UStaticMesh;
 class UStaticMeshSocket;
 class UStaticMeshComponent;
 class UMaterialCacheVirtualTexture;
+class UMeshPaintVirtualTexture;
 class UNavAreaBase;
 class UNavCollisionBase;
 class UWorld;
@@ -373,17 +374,21 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** Texture containing texture color mesh painting for this mesh component. */
-	UPROPERTY(VisibleAnywhere, Category = "Mesh Painting")
+	UPROPERTY(VisibleAnywhere, Category = "Mesh Painting", meta = (EditCondition = "MeshPaintTexture != nullptr", EditConditionHides))
 	TObjectPtr<UTexture> MeshPaintTexture;
-#endif
 
-	/** Cooked pointer to texture containing mesh painting for this mesh component. This will be taken from MeshPaintTexture but can be empty on some platforms if we choose to strip the data. */
-	UPROPERTY(SkipSerialization)
-	TObjectPtr<UTexture> MeshPaintTextureCooked;
+	/** A standalone, shareable mesh paint texture asset. Takes precedence over MeshPaintTexture when set. */
+	UPROPERTY(EditAnywhere, Category = "Mesh Painting", meta = (AllowedClasses = "/Script/Engine.MeshPaintVirtualTexture"))
+	TObjectPtr<UTexture> MeshPaintTextureAsset;
 
-	/** Set this to override the locally stored mesh paint texture. */
+	/** Transient override for the mesh paint tool's live preview while actively painting. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture> MeshPaintTextureOverride;
+#endif
+
+	/** Cooked pointer to texture containing mesh painting for this mesh component. This will be taken from MeshPaintTexture or MeshPaintTextureAsset. It can be empty on platforms where we choose to strip the data. */
+	UPROPERTY(SkipSerialization)
+	TObjectPtr<UTexture> MeshPaintTextureCooked;
 
 	/** Number of tiles allocated to the material cache textures, may be modified by tag properties */
 	UPROPERTY(EditAnywhere, Experimental, BlueprintReadWrite, Category = "Material Cache")
@@ -615,6 +620,13 @@ protected:
 	 */
 	ENGINE_API virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const override;
 
+private:
+	/** Rebinds the OnResourceUpdated subscription below to whatever GetMeshPaintTexture() currently resolves to. */
+	void RebindMeshPaintTextureResourceUpdated();
+
+	/** The texture this component is currently subscribed to for OnResourceUpdated; also doubles as the unbind key, since the subscription is keyed on this component rather than a stored FDelegateHandle. */
+	TWeakObjectPtr<UMeshPaintVirtualTexture> MeshPaintTextureResourceUpdatedHandleTexture;
+
 public:
 
 	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const override;
@@ -712,6 +724,9 @@ public:
 	ENGINE_API virtual bool PrestreamMeshLODs(float Seconds) override;
 	ENGINE_API virtual UTexture* GetMeshPaintTexture() const override;
 	ENGINE_API virtual void SetMeshPaintTexture(UTexture* Texture) override;
+#if WITH_EDITORONLY_DATA
+	ENGINE_API void SetMeshPaintTextureAsset(UTexture* Asset);
+#endif
 	ENGINE_API virtual void SetMeshPaintTextureOverride(UTexture* OverrideTexture) override;
 	ENGINE_API virtual int32 GetMeshPaintTextureCoordinateIndex() const override;
 	//~ End UMeshComponent Interface

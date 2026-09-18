@@ -46,6 +46,7 @@ public:
 	TSharedPtr<FUICommandInfo> PropagateLODs;
 	TSharedPtr<FUICommandInfo> SaveVertex;
 	TSharedPtr<FUICommandInfo> SaveTexture;
+	TSharedPtr<FUICommandInfo> ExportTexture;
 	TSharedPtr<FUICommandInfo> Add;
 	TSharedPtr<FUICommandInfo> RemoveVertex;
 	TSharedPtr<FUICommandInfo> RemoveTexture;

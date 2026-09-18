@@ -80,7 +80,7 @@ void UMeshTexturePaintingTool::Setup()
 	bResultValid = false;
 	bStampPending = false;
 
-	FMeshPaintToolSettingHelpers::RestorePropertiesForClassHeirachy(this, BrushProperties);
+	FMeshPaintToolSettingHelpers::RestorePropertiesForClassHierarchy(this, BrushProperties);
 	TextureProperties = Cast<UMeshTexturePaintingToolProperties>(BrushProperties);
 
 	// Needed after restoring properties because the brush radius may be an output
@@ -116,7 +116,7 @@ void UMeshTexturePaintingTool::Shutdown(EToolShutdownType ShutdownType)
 		MeshPaintingSubsystem->Refresh();
 	}
 
-	FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(this, BrushProperties);
+	FMeshPaintToolSettingHelpers::SavePropertiesForClassHierarchy(this, BrushProperties);
 
 	Super::Shutdown(ShutdownType);
 }

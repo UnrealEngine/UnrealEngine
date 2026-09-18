@@ -311,17 +311,10 @@ void UMeshPaintVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags InF
 	Super::UpdateResourceWithParams(InFlags);
 
 	// We get here on virtual texture pool recreation, and on texture compilation in editor.
-	// In those cases we need to reacquire the virtual texture, and notify our component.
+	// In those cases we need to reacquire the virtual texture, and notify registered components.
 	MeshPaintVirtualTexture::AcquireAllocatedVT(GetResource());
 
-	// We assume a 1-1 mapping of component and texture here.
-	// If in future we want to share a painted texture across components then we will need a way to track the set of components to dirty.
-	if (UPrimitiveComponent* PrimitiveComponent = OwningComponent.Get())
-	{
-		PrimitiveComponent->MarkRenderStateDirty();
-	}
-
-	// Notify that we are done updating resource
+	// Notify that we are done updating resource.
 	OnResourceUpdated.Broadcast();
 }
 

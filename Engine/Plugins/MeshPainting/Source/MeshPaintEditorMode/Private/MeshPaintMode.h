@@ -66,6 +66,8 @@ public:
 	uint32 GetVertexDataSizeInBytes() const { return CachedVertexDataSize; }
 	/** Returns resource size of mesh paint textures for the currently selected components. */
 	uint32 GetMeshPaintTextureResourceSizeInBytes() const { return CachedMeshPaintTextureResourceSize; }
+	/** Returns how many loaded components share the currently selected component's mesh paint texture asset. Zero if it has none. */
+	int32 GetMeshPaintTextureAssetUsageCount() const { return CachedMeshPaintTextureAssetUsageCount; }
 
 	/** Returns true and fills the message if there is the current selection is not in an expectd state for the current painting mode. */
 	bool GetSelectionWarning(FText& OutMessage) const;
@@ -114,6 +116,8 @@ protected:
 	bool CanSaveVertexColorsToAssets() const;
 	void SaveTexturePackages();
 	bool CanSaveTexturePackages() const;
+	void SaveMeshPaintTextureToSharedAsset();
+	bool CanSaveMeshPaintTextureToSharedAsset() const;
 	void AddMeshPaintTextures();
 	bool CanAddMeshPaintTextures() const;
 	void RemoveInstanceVertexColors();
@@ -159,7 +163,8 @@ protected:
 	bool bRecacheDataSizes = false;
 	uint32 CachedVertexDataSize = 0;
 	uint32 CachedMeshPaintTextureResourceSize = 0;
-	
+	int32 CachedMeshPaintTextureAssetUsageCount = 0;
+
 	bool bRecacheValidForPaint = false;
 
 	FDelegateHandle PaletteChangedHandle;

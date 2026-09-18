@@ -114,7 +114,11 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 	}
 	SetCollisionResponseToChannels(InComponent->GetCollisionResponseToChannels());
 
+#if WITH_EDITORONLY_DATA
 	MeshPaintTexture = InComponent->MeshPaintTextureOverride ? InComponent->MeshPaintTextureOverride.Get() : InComponent->GetMeshPaintTexture();
+#else
+	MeshPaintTexture = InComponent->GetMeshPaintTexture();
+#endif
 	MeshPaintTextureCoordinateIndex = InComponent->GetMeshPaintTextureCoordinateIndex();
 
 	MaterialCacheTextures = InComponent->MaterialCacheTextures;

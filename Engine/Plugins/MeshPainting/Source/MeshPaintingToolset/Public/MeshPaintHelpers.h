@@ -89,10 +89,10 @@ struct FInstanceTexturePaintSettings
 class FMeshPaintToolSettingHelpers
 {
 public:
-	/** Store properties in a property set for later restore in a session. This saves settings per base class so that different class hierachies can share their base class data. */
-	static void SavePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties);
-	/** Restore properties in a property that were saved in this session. This restores settings per base class so that different class hierachies can share their base class data. */
-	static void RestorePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties);
+	/** Store properties in a property set for later restore in a session. This saves settings per base class so that different class hierarchies can share their base class data. */
+	static void SavePropertiesForClassHierarchy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties);
+	/** Restore properties in a property that were saved in this session. This restores settings per base class so that different class hierarchies can share their base class data. */
+	static void RestorePropertiesForClassHierarchy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties);
 private:
 	/** Get unique string used to identify property set in cache. */
 	static TCHAR const* GetCacheIdentifier();
@@ -170,6 +170,9 @@ public:
 	
 	/** Retrieves the resource size for the mesh paint texture on the component */
 	UE_API uint32 GetMeshPaintTextureResourceSize(UMeshComponent* MeshComponent);
+
+	/** Returns the number of loaded components with Texture assigned. */
+	UE_API int32 GetMeshPaintTextureAssetUsageCount(UTexture const* Texture);
 
 	/** Retrieves the vertex positions from the given LOD level in the Mesh */
 	UE_API TArray<FVector> GetVerticesForLOD(const UStaticMesh* StaticMesh, int32 LODIndex);

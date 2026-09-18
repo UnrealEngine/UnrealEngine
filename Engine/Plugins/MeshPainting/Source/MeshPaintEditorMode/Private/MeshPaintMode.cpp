@@ -346,6 +346,10 @@ void UMeshPaintMode::BindCommands()
  		FExecuteAction::CreateUObject(this, &UMeshPaintMode::SaveTexturePackages),
  		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanSaveTexturePackages)));
 
+	CommandList->MapAction(Commands.ExportTexture, FUIAction(
+		FExecuteAction::CreateUObject(this, &UMeshPaintMode::SaveMeshPaintTextureToSharedAsset),
+		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanSaveMeshPaintTextureToSharedAsset)));
+
 	CommandList->MapAction(Commands.Add, FUIAction(
 		FExecuteAction::CreateUObject(this, &UMeshPaintMode::AddMeshPaintTextures),
 		FCanExecuteAction::CreateUObject(this, &UMeshPaintMode::CanAddMeshPaintTextures)));
@@ -967,10 +971,14 @@ void UMeshPaintMode::UpdateCachedDataSizes()
 {
 	CachedVertexDataSize = 0;
 	CachedMeshPaintTextureResourceSize = 0;
+	CachedMeshPaintTextureAssetUsageCount = 0;
 
 	const bool bInstance = true;
 	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
 	{
+		// A shared asset can be resolved by more than one selected component; count it once.
+		TSet<UTexture const*> CountedMeshPaintTextures;
+
 		const TArray<UMeshComponent*> MeshComponents = GetSelectedComponents<UMeshComponent>();
 		for (UMeshComponent* MeshComponent : MeshComponents)
 		{
@@ -980,7 +988,21 @@ void UMeshPaintMode::UpdateCachedDataSizes()
 				CachedVertexDataSize += MeshPaintingSubsystem->GetVertexColorBufferSize(MeshComponent, LODIndex, bInstance);
 			}
 
-			CachedMeshPaintTextureResourceSize  += MeshPaintingSubsystem->GetMeshPaintTextureResourceSize(MeshComponent);
+			bool bAlreadyCounted = false;
+			if (UTexture const* MeshPaintTexture = MeshComponent->GetMeshPaintTexture())
+			{
+				CountedMeshPaintTextures.Add(MeshPaintTexture, &bAlreadyCounted);
+			}
+			if (!bAlreadyCounted)
+			{
+				CachedMeshPaintTextureResourceSize += MeshPaintingSubsystem->GetMeshPaintTextureResourceSize(MeshComponent);
+			}
+		}
+
+		const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
+		if (StaticMeshComponents.Num() == 1 && StaticMeshComponents[0]->MeshPaintTextureAsset != nullptr)
+		{
+			CachedMeshPaintTextureAssetUsageCount = MeshPaintingSubsystem->GetMeshPaintTextureAssetUsageCount(StaticMeshComponents[0]->MeshPaintTextureAsset);
 		}
 	}
 
@@ -1203,6 +1225,28 @@ bool UMeshPaintMode::CanSaveTexturePackages() const
 	return TexturesToSave.Num() > 0;
 }
 
+bool UMeshPaintMode::CanSaveMeshPaintTextureToSharedAsset() const
+{
+	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
+	return StaticMeshComponents.Num() == 1
+		&& StaticMeshComponents[0]->MeshPaintTextureAsset == nullptr
+		&& StaticMeshComponents[0]->GetMeshPaintTexture() != nullptr;
+}
+
+void UMeshPaintMode::SaveMeshPaintTextureToSharedAsset()
+{
+	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
+	if (StaticMeshComponents.Num() != 1)
+	{
+		return;
+	}
+
+	GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SaveMeshPaintTextureToSharedAsset(StaticMeshComponents[0]);
+
+	bRecacheDataSizes = true;
+	bRecacheValidForPaint = true;
+}
+
 void UMeshPaintMode::AddMeshPaintTextures()
 {
 	FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_TransactionAddMeshPaintTexture", "Creating Mesh Paint Texture"));
@@ -1398,6 +1442,11 @@ bool UMeshPaintMode::CanImportVertexColorsFromMeshPaintTexture() const
 
 void UMeshPaintMode::ImportMeshPaintTextureFromVertexColors()
 {
+	if (!CanImportMeshPaintTextureFromVertexColors())
+	{
+		return;
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_TransactionImportTextureColorFromVertexColor", "Importing Mesh Paint Textures From Vertex Colors"));
 	const TArray<UMeshComponent*> MeshComponents = GetSelectedComponents<UMeshComponent>();
 	for (UMeshComponent* Component : MeshComponents)
@@ -1414,14 +1463,29 @@ void UMeshPaintMode::ImportMeshPaintTextureFromVertexColors()
 bool UMeshPaintMode::CanImportMeshPaintTextureFromVertexColors() const
 {
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
+
+	bool bHasEligibleComponent = false;
+	TSet<UTexture const*> SeenAssets;
 	for (UStaticMeshComponent* Component : StaticMeshComponents)
 	{
-		if (Component->CanMeshPaintTextureColors())
+		if (!Component->CanMeshPaintTextureColors())
 		{
-			return true;
+			continue;
+		}
+		bHasEligibleComponent = true;
+
+		if (Component->MeshPaintTextureAsset != nullptr)
+		{
+			bool bAlreadySeen = false;
+			SeenAssets.Add(Component->MeshPaintTextureAsset, &bAlreadySeen);
+			if (bAlreadySeen)
+			{
+				// Baking from more than one selected component into the same asset isn't possible.
+				return false;
+			}
 		}
 	}
-	return false;
+	return bHasEligibleComponent;
 }
 
 void UMeshPaintMode::FixTextureColors()

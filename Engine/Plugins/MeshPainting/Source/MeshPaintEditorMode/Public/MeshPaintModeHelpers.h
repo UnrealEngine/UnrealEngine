@@ -60,6 +60,9 @@ public:
 	/** Helper function to import the MeshPaintTexture on the mesh component from the vertex colors */
 	UE_API void ImportMeshPaintTextureFromVertexColors(UMeshComponent* MeshComponent);
 
+	/** Helper function to export the MeshPaintTexture on the mesh component to a standalone, shareable asset. */
+	UE_API void SaveMeshPaintTextureToSharedAsset(UStaticMeshComponent* StaticMeshComponent);
+
 	struct FPaintRay
 	{
 		FVector CameraLocation;

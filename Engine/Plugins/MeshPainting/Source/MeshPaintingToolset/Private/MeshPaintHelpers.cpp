@@ -18,6 +18,7 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "TexturePaintToolset.h"
+#include "UObject/UObjectIterator.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintHelpers)
@@ -103,7 +104,6 @@ void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponen
 
 		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
 		NewTexture->Source.Init(TextureSize, TextureSize, 1, TextureNumMips, TSF_BGRA8);
-		NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
 		NewTexture->UpdateResource();
 
 		StaticMeshComponent->SetMeshPaintTexture(NewTexture);
@@ -118,7 +118,6 @@ void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponen
 
 		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
 		NewTexture->Source.Init(InImage);
-		NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
 		NewTexture->UpdateResource();
 
 		StaticMeshComponent->SetMeshPaintTexture(NewTexture);
@@ -127,12 +126,21 @@ void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponen
 
 void UMeshPaintingSubsystem::RemoveComponentMeshPaintTexture(UStaticMeshComponent* StaticMeshComponent)
 {
-	if (StaticMeshComponent != nullptr && StaticMeshComponent->GetMeshPaintTexture() != nullptr)
+	if (StaticMeshComponent == nullptr)
 	{
-		// Mark the mesh component as modified
-		StaticMeshComponent->Modify();
+		return;
+	}
 
+	// Remove happens in two steps. First the component texture, then the asset reference.
+	if (StaticMeshComponent->MeshPaintTexture != nullptr)
+	{
+		StaticMeshComponent->Modify();
 		StaticMeshComponent->SetMeshPaintTexture(nullptr);
+	}
+	else if (StaticMeshComponent->MeshPaintTextureAsset != nullptr)
+	{
+		StaticMeshComponent->Modify();
+		StaticMeshComponent->SetMeshPaintTextureAsset(nullptr);
 	}
 }
 
@@ -671,6 +679,24 @@ uint32 UMeshPaintingSubsystem::GetMeshPaintTextureResourceSize(UMeshComponent* M
 		}
 	}
 	return 0;
+}
+
+int32 UMeshPaintingSubsystem::GetMeshPaintTextureAssetUsageCount(UTexture const* InAsset)
+{
+	if (InAsset == nullptr)
+	{
+		return 0;
+	}
+
+	int32 UsageCount = 0;
+	for (TObjectIterator<UMeshComponent> It; It; ++It)
+	{
+		if (It->GetMeshPaintTexture() == InAsset)
+		{
+			++UsageCount;
+		}
+	}
+	return UsageCount;
 }
 
 TArray<FVector> UMeshPaintingSubsystem::GetVerticesForLOD( const UStaticMesh* StaticMesh, int32 LODIndex)
@@ -1734,7 +1760,7 @@ TCHAR const* FMeshPaintToolSettingHelpers::GetCacheIdentifier()
 	return TEXT("MeshPaint");
 }
 
-void FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
+void FMeshPaintToolSettingHelpers::SavePropertiesForClassHierarchy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
 {
 	// Properties are saved in a cache on the class CDO. 
 	// So we need to iterate the class structure and save for each class in the hierarchy.
@@ -1760,7 +1786,7 @@ void FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(UInteractiveTo
 	}
 }
 
-void FMeshPaintToolSettingHelpers::RestorePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
+void FMeshPaintToolSettingHelpers::RestorePropertiesForClassHierarchy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
 {
 	// Restore from leaf class down the hierarchy, with each base class overriding what was written before.
 	const FString CacheIdentifier(GetCacheIdentifier());

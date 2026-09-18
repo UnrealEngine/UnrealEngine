@@ -68,7 +68,7 @@ void UMeshVertexPaintingTool::Setup()
 	bResultValid = false;
 	bStampPending = false;
 
-	FMeshPaintToolSettingHelpers::RestorePropertiesForClassHeirachy(this, BrushProperties);
+	FMeshPaintToolSettingHelpers::RestorePropertiesForClassHierarchy(this, BrushProperties);
 	VertexProperties = Cast<UMeshVertexPaintingToolProperties>(BrushProperties);
 
 	// Needed after restoring properties because the brush radius may be an output
@@ -98,7 +98,7 @@ void UMeshVertexPaintingTool::Shutdown(EToolShutdownType ShutdownType)
 		MeshPaintingSubsystem->Refresh();
 	}
 
-	FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(this, BrushProperties);
+	FMeshPaintToolSettingHelpers::SavePropertiesForClassHierarchy(this, BrushProperties);
 
 	Super::Shutdown(ShutdownType);
 }

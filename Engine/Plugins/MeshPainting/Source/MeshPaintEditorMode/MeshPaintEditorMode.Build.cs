@@ -29,6 +29,8 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
                     "EditorWidgets",
 					"UnrealEd",
+					"AssetTools",
+					"AssetRegistry",
 					"InteractiveToolsFramework",
 					"EditorInteractiveToolsFramework",
 					"MeshPaintingToolset",
