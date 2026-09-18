@@ -38,6 +38,7 @@ public:
 	virtual void Compile() override;
 	virtual bool Compile(ELiveCodingCompileFlags CompileFlags, ELiveCodingCompileResult* Result) override;
 	virtual bool IsCompiling() const override;
+	virtual FOnCompileFinishedDelegate& GetOnCompileFinishedDelegate() override;
 	virtual void Tick() override;
 	virtual FOnPatchCompleteDelegate& GetOnPatchCompleteDelegate() override;
 	virtual FOnActivatedDelegate& GetOnActivatedDelegate() override;
@@ -64,6 +65,7 @@ private:
 	FDelegateHandle EndFrameDelegateHandle;
 	FOnPatchCompleteDelegate OnPatchCompleteDelegate;
 	FOnActivatedDelegate OnActivatedDelegate;
+	FOnCompileFinishedDelegate OnCompileFinishedDelegate;
 	uint32 LastSeenBrokerPid = 0;
 	bool HotReloadRequested = false;
 	bool bEnabledByDefault = true;

@@ -82,19 +82,33 @@ namespace
 
 	void FinishCompileRequest()
 	{
-		// A timed-out request can still receive Live++'s end hook later. Only the first
-		// completion owns the result so a late callback cannot overwrite the failure.
-		FScopeLock Lock(&GCompileStateCriticalSection);
-		if (!GCompileActive.Load())
+		ELiveCodingCompileResult Result;
 		{
-			return;
+			// A timed-out request can still receive Live++'s end hook later. Only the first
+			// completion owns the result so a late callback cannot overwrite the failure.
+			FScopeLock Lock(&GCompileStateCriticalSection);
+			if (!GCompileActive.Load())
+			{
+				return;
+			}
+
+			Result = GCompileFailed.Load()
+				? ELiveCodingCompileResult::Failure
+				: (GPatchApplied.Load() ? ELiveCodingCompileResult::Success : ELiveCodingCompileResult::NoChanges);
+			GCompileResult = static_cast<uint8>(Result);
+			GCompileActive = false;
 		}
 
-		const ELiveCodingCompileResult Result = GCompileFailed.Load()
-			? ELiveCodingCompileResult::Failure
-			: (GPatchApplied.Load() ? ELiveCodingCompileResult::Success : ELiveCodingCompileResult::NoChanges);
-		GCompileResult = static_cast<uint8>(Result);
-		GCompileActive = false;
+		// Live++ hooks (e.g. GlobalHotReloadEndHook) can call this off the game thread;
+		// GetOnCompileFinishedDelegate() listeners expect delivery on the game thread, same as
+		// GetOnPatchCompleteDelegate() and GetOnActivatedDelegate().
+		AsyncTask(ENamedThreads::GameThread, [Result]()
+		{
+			if (FLiveCodingModule* Module = GLiveCodingModule.Load())
+			{
+				Module->GetOnCompileFinishedDelegate().Broadcast(Result);
+			}
+		});
 	}
 
 	bool ReturnCompileResult(ELiveCodingCompileResult Result, ELiveCodingCompileResult* OutResult)
@@ -1120,17 +1134,23 @@ void FLiveCodingModule::Tick()
 		FNullReload Reload;
 #endif
 
+		// PostPatchHook only fires for a patch to the LiveCoding module itself (see its comment),
+		// so it never sees the modules Live Coding actually patches in practice. WantsReload()
+		// returning true (with SYNCHRONIZE_WITH_RELOAD) for our tracked generation is itself the
+		// reliable "a patch is about to apply" signal - set it before Reload() rather than after,
+		// since GlobalHotReloadEndHook can fire FinishCompileRequest() as part of that same call,
+		// racing (and reading stale GPatchApplied) if this were set afterward instead.
+		if (GCompileActive.Load() && GScheduledReloadGeneration.Load() == GCompileGeneration.Load())
+		{
+			GPatchApplied = true;
+			GCompileResult = static_cast<uint8>(ELiveCodingCompileResult::Success);
+		}
+
 		Agent->Reload(lpp::LPP_RELOAD_BEHAVIOUR_WAIT_UNTIL_CHANGES_ARE_APPLIED);
 		const bool bHasReinstancingOccurred = CompleteReloadOnGameThread(Reload, OnPatchCompleteDelegate);
+
 		if (bHasReinstancingOccurred)
 		{
-			// Reflected type changes reinstance here rather than through a hook; update the result directly (see GCompileGeneration's comment for the generation guard).
-			if (GCompileActive.Load() && GScheduledReloadGeneration.Load() == GCompileGeneration.Load())
-			{
-				GPatchApplied = true;
-				GCompileResult = static_cast<uint8>(ELiveCodingCompileResult::Success);
-			}
-
 #if WITH_EDITOR
 			if (bEnableReinstancing)
 			{
@@ -1162,6 +1182,11 @@ ILiveCodingModule::FOnPatchCompleteDelegate& FLiveCodingModule::GetOnPatchComple
 ILiveCodingModule::FOnActivatedDelegate& FLiveCodingModule::GetOnActivatedDelegate()
 {
 	return OnActivatedDelegate;
+}
+
+ILiveCodingModule::FOnCompileFinishedDelegate& FLiveCodingModule::GetOnCompileFinishedDelegate()
+{
+	return OnCompileFinishedDelegate;
 }
 
 bool FLiveCodingModule::IsReadyForReload() const

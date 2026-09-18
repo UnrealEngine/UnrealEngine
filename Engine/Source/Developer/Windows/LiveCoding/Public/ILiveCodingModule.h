@@ -63,6 +63,15 @@ public:
 	virtual void Compile() = 0;
 	virtual bool Compile(ELiveCodingCompileFlags CompileFlags, ELiveCodingCompileResult* Result) = 0;
 	virtual bool IsCompiling() const = 0;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCompileFinishedDelegate, ELiveCodingCompileResult);
+
+	/** Broadcast once a compile finishes, with its final result, regardless of whether Compile() was
+	 *  called with WaitForCompletion. Any implementation whose Compile() can report a compile as
+	 *  started must broadcast this, or callers relying on it for completion will stall until they
+	 *  time out. Delivered on the game thread. */
+	virtual FOnCompileFinishedDelegate& GetOnCompileFinishedDelegate() = 0;
+
 	virtual void Tick() = 0;
 
 	// Poll before Compile(WaitForCompletion) to avoid blocking on a Broker still doing its initial module load.

@@ -1010,6 +1010,7 @@ void FLiveCodingModule::AttemptSyncLivePatching()
 				check(false);
 			}
 #endif
+			OnCompileFinishedDelegate.Broadcast(LastResults);
 		}
 		else
 		{
@@ -1044,6 +1045,11 @@ ILiveCodingModule::FOnPatchCompleteDelegate& FLiveCodingModule::GetOnPatchComple
 ILiveCodingModule::FOnActivatedDelegate& FLiveCodingModule::GetOnActivatedDelegate()
 {
 	return OnActivatedDelegate;
+}
+
+ILiveCodingModule::FOnCompileFinishedDelegate& FLiveCodingModule::GetOnCompileFinishedDelegate()
+{
+	return OnCompileFinishedDelegate;
 }
 
 bool FLiveCodingModule::IsReadyForReload() const
@@ -1202,7 +1208,7 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 				if (!FirstSemi)
 					break;
 				const TCHAR* SecondSemi = FCString::Strchr(FirstSemi + 1, ';');
-				if (!FirstSemi)
+				if (!SecondSemi)
 					break;
 				VfsEntry.Append(LastSemi, SecondSemi - LastSemi);
 				LppApplySettingString("Vfs", *VfsEntry);
