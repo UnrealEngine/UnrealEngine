@@ -385,14 +385,6 @@ void UVerseAssetPtr::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(NetAdapter.GetAllocatedSize() + OnAssetPathNameReplicated.GetAllocatedSize());
 }
 
-void verse::asset::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	Super::AddReferencedObjects(InThis, Collector);
-
-	verse::asset* instance = (verse::asset*)InThis;
-	Collector.AddReferencedObject(instance->AsyncLoadEvent);
-}
-
 UWorld* verse::asset::GetWorld() const
 {
 	UWorld* World = Super::GetWorld();
@@ -599,49 +591,9 @@ void verse::asset::InitNetAdapter()
 	}
 }
 
-bool verse::asset::SyncLoad()
-{
-	return (Load() != nullptr);
-}
-
 void verse::asset::SetPath(const verse::string& InAssetPath)
 {
 	SetAssetPath(VerseStringToFString(InAssetPath));
-}
-
-TNonNullPtr<verse::sticky_event> verse::asset::Async_Load()
-{
-	if (!AsyncLoadEvent)
-	{
-		AsyncLoadEvent = NewObject<sticky_event>();
-	}
-	else
-	{
-		AsyncLoadEvent->ClearSignal();
-	}
-
-	TWeakObjectPtr<asset> WeakThis(this);
-	AsyncLoad(FStreamableDelegate::CreateLambda([WeakThis]
-	{
-		if (asset* StrongThis = WeakThis.Get())
-		{
-			if (sticky_event* Event = StrongThis->AsyncLoadEvent)
-			{
-				Event->Signal(FVerseValue(false));
-			}
-		}
-	}));
-
-	return AsyncLoadEvent.Get();
-}
-
-TOptional<TNonNullPtr<verse::sticky_event>> verse::asset::GetAsyncLoadEvent()
-{
-	if (sticky_event* Event = AsyncLoadEvent.Get())
-	{
-		return TOptional<TNonNullPtr<sticky_event>>(Event);
-	}
-	return NullOpt;
 }
 
 TOptional<verse::subtype<verse::asset>> verse::asset::GetAssetType()

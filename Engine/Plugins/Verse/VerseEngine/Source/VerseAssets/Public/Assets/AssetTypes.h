@@ -151,7 +151,7 @@ class asset : public UVerseAssetPtr
 public:
 
 	UE_API virtual void BeginDestroy() override;
-	UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 	UE_API virtual UWorld* GetWorld() const override;
 
 	// Can be used for dynamically created instances which need replication. Should not be used for assets already in the digest.
@@ -182,17 +182,9 @@ protected:
 	void OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld);
 
 	// Verse API
-	UE_API bool SyncLoad();
-
-	// Async loading implementation may be refactored away from sticky events as Verse matures
-	UE_API TNonNullPtr<sticky_event> Async_Load();
-	UE_API TOptional<TNonNullPtr<sticky_event>> GetAsyncLoadEvent();
-
 	UE_API TOptional<verse::subtype<verse::asset>> GetAssetType();
 
 	UE_API void InitNetAdapter();
-
-	TObjectPtr<sticky_event> AsyncLoadEvent;
 
 private:
 
