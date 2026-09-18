@@ -96,22 +96,37 @@ namespace UE::Editor::DataStorage::Picker
 		RowHandle ScopeVerseRow = SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InArgs._ScopeRow, InArgs._ScopeQueryRow);
 
 		const EAccessResult MinAccessLevel = InArgs._MinAccessLevel;
+		const bool bConstructing = InArgs._AccessVerb != EVerseAccessVerb::Read;
+		ensureMsgf(InArgs._AccessVerb != EVerseAccessVerb::Write,
+			TEXT("Write is not a meaningful access verb for a type; SVerseTypeListContextView is treating it as Construct"));
 
 		ChildSlot
 			[
 				SNew(STypeListContextView)
 					.RowFilter(BuildConstQueryFunction<bool>(
-						[Storage, ScopeVerseRow, MinAccessLevel](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
+						[Storage, ScopeVerseRow, MinAccessLevel, bConstructing](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
 						{
-							// Also apply a filter to not show classes that are hidden or cannot be instantiated
+							// Also apply a filter to not show classes that are hidden from pickers
 							const UClass* Class = ClassTypeInfoColumn.TypeInfo.Get();
-							if (Class == nullptr || Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_Deprecated | CLASS_Abstract))
+							if (Class == nullptr || Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_Deprecated))
 							{
 								return false;
 							}
 
-							return UE::SceneGraphEditorUtil::CanConstructClassFromScope(
-								*Storage, ScopeVerseRow, ClassTypeInfoColumn.TypeInfo.Get(), MinAccessLevel);
+							if (!bConstructing)
+							{
+								return UE::SceneGraphEditorUtil::CanReadClassFromScope(*Storage, ScopeVerseRow, Class, MinAccessLevel);
+							}
+
+							// The access provider refuses abstract class paths for Construct already, but only once it has a provider, an enforcing CVar 
+							// and a mapped Verse path for the class. 
+							// Everything else fails open, so when constructing we filter out abstract types manually as a fail-safe.
+							if (Class->HasAnyClassFlags(CLASS_Abstract))
+							{
+								return false;
+							}
+
+							return UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, Class, MinAccessLevel);
 						}))
 					.Query(InArgs._Query)
 					.QueryStack(InArgs._QueryStack)

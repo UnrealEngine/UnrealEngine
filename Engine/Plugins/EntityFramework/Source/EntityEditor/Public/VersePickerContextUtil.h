@@ -63,8 +63,14 @@ namespace UE::Editor::DataStorage::Picker
 	};
 
 	/**
-	 * Verse-aware wrapper around STypeListContextView: lists the same types, minus the ones that cannot be constructed
-	 * from the scope the picker was opened in according to their Verse access specifiers.
+	 * Verse-aware wrapper around STypeListContextView: lists the same types, minus the ones the Verse access
+	 * specifiers hide from the scope the picker was opened in.
+	 *
+	 * Which specifier is consulted depends on AccessVerb, and the two are not interchangeable. Construct is defined
+	 * for class paths only: the provider reports Hidden for every other path kind, so a picker listing interfaces (or
+	 * anything else that cannot be instantiated) has to ask for Read or it comes back empty. 
+	 * 
+	 * Construct additionally excludes types that are abstract or flagged out of pickers, which Read leaves in.
 	 *
 	 * Without specifying a scope row the access checks fail open and the view behaves like the plain STypeListContextView.
 	 *
@@ -76,6 +82,7 @@ namespace UE::Editor::DataStorage::Picker
 		SLATE_BEGIN_ARGS(SVerseTypeListContextView)
 			: _ScopeRow(InvalidRowHandle)
 			, _ScopeQueryRow(InvalidRowHandle)
+			, _AccessVerb(EVerseAccessVerb::Construct)
 			, _MinAccessLevel(EAccessResult::Full)
 			, _ShowBaseType(true)
 			, _SearchingEnabled(false)
@@ -86,6 +93,7 @@ namespace UE::Editor::DataStorage::Picker
 			{}
 			SLATE_ARGUMENT(RowHandle, ScopeRow) // The scope row used for access specifier checks
 			SLATE_ARGUMENT(RowHandle, ScopeQueryRow) // Row the scope is resolved against. @see SceneGraphEditorUtil::ResolveEditingScopeVerseRow
+			SLATE_ARGUMENT(EVerseAccessVerb, AccessVerb) // What the listed type is for: Construct to instantiate it, Read to only name it. Write is not meaningful for a type.
 			SLATE_ARGUMENT(EAccessResult, MinAccessLevel) // Access level a type has to reach to be listed.
 			SLATE_ARGUMENT(TOptional<FQueryDescription>, Query) // If set will perform the requested query. Ex: Select().Where().All<FClassTypeInfoTag>().Compile(). Results Intersect with BaseType
 			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified

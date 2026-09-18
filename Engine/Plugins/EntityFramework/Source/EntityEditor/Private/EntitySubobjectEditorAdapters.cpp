@@ -505,7 +505,7 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 				// Resolve against one of the owning entity rows so a prefab being edited in place resolves to its own scope, not the level's
 				const RowHandle QueryRow = Pair.Value.IsEmpty() ? InvalidRowHandle : *Pair.Value.CreateConstIterator();
 				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, Scope::GetCurrentScope(), QueryRow);
-				if (!UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(*CoreProvider, ScopeVerseRow, Pair.Key))
+				if (!UE::SceneGraphEditorUtil::CanReadClassFromScope(*CoreProvider, ScopeVerseRow, Pair.Key, EAccessResult::Partial))
 				{
 					continue;
 				}

@@ -316,7 +316,7 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 			bool bCanConstruct = true;
 			if (Storage != nullptr && ScopeVerseRow != InvalidRowHandle && VerseClass != nullptr)
 			{
-				if (!UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(*Storage, ScopeVerseRow, VerseClass))
+				if (!UE::SceneGraphEditorUtil::CanReadClassFromScope(*Storage, ScopeVerseRow, VerseClass, EAccessResult::Partial))
 				{
 					continue;
 				}

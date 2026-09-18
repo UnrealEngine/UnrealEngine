@@ -259,21 +259,22 @@ namespace UE::SceneGraphEditorUtil
 	TSharedPtr<IAssetReferenceFilter> MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity);
 
 	/**
-	 * Returns true if ComponentClass is readable from the scope identified by ScopeVersePathRow (a Verse-path
+	 * Returns true if Class is readable from the scope identified by ScopeVersePathRow (a Verse-path
 	 * mapping-domain row; obtain it via ResolveEditingScopeVerseRow) via IVerseAccessSpecifierProvider::CanRead.
 	 *
 	 * Class-level check: collapses all instances of the class to a single decision based on the class's Verse path.
 	 * Prefer CanReadValueFieldFromScope when a value row is available so the per-field access specifier authored on
 	 * the parent entity class is honored.
 	 *
-	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, ComponentClass is null or
+	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, Class is null or
 	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
 	 * Verse path mapping domain.
 	 */
-	UE_INTERNAL ENTITYEDITOR_API bool CanReadComponentClassFromScope(
+	UE_INTERNAL ENTITYEDITOR_API bool CanReadClassFromScope(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
-		const UClass* ComponentClass);
+		const UClass* Class,
+		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
 
 	/**
 	 * Returns true if ClassToConstruct can be constructed from the scope identified by ScopeVersePathRow (a Verse-path

@@ -1074,18 +1074,19 @@ namespace UE::SceneGraphEditorUtilLocals
 	}
 }
 
-bool UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(
+bool UE::SceneGraphEditorUtil::CanReadClassFromScope(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
-	const UClass* ComponentClass)
+	const UClass* Class,
+	UE::Editor::DataStorage::EAccessResult MinAccessLevel)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUtil::CanReadComponentClassFromScope);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUtil::CanReadClassFromScope);
 
 	using namespace UE::Editor::DataStorage;
 
 	RowHandle TargetRow = InvalidRowHandle;
-	IVerseAccessSpecifierProvider* Provider = SceneGraphEditorUtilLocals::ResolveClassAccessCheck(Storage, ScopeVersePathRow, ComponentClass, TargetRow);
-	return Provider == nullptr || Provider->CanRead(Storage, ScopeVersePathRow, TargetRow).Result != EAccessResult::Hidden;
+	IVerseAccessSpecifierProvider* Provider = SceneGraphEditorUtilLocals::ResolveClassAccessCheck(Storage, ScopeVersePathRow, Class, TargetRow);
+	return Provider == nullptr || Provider->CanRead(Storage, ScopeVersePathRow, TargetRow).Result >= MinAccessLevel;
 }
 
 bool UE::SceneGraphEditorUtil::CanConstructClassFromScope(

@@ -66,7 +66,7 @@ static EVerseClassEntryVisibility GetVerseScopeVisibility(const UClass* InClass,
 	}
 
 	// Read access decides whether the class is listed at all
-	if (!UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(*Storage, ScopeVersePathRow, InClass))
+	if (!UE::SceneGraphEditorUtil::CanReadClassFromScope(*Storage, ScopeVersePathRow, InClass, EAccessResult::Partial))
 	{
 		return EVerseClassEntryVisibility::Hidden;
 	}
