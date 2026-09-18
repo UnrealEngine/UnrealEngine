@@ -2,6 +2,7 @@
 
 #include "SSequencerTimeSlider.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Math/UnrealMathSSE.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -59,7 +60,18 @@ FReply SSequencerTimeSlider::OnMouseButtonDown( const FGeometry& MyGeometry, con
 
 FReply SSequencerTimeSlider::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	return TimeSliderController->OnTimeSliderMouseButtonUp( *this,  MyGeometry, MouseEvent );
+	const FReply ControllerReply = TimeSliderController->OnTimeSliderMouseButtonUp(*this,  MyGeometry, MouseEvent);
+
+	// A drag abandoned mid-hold leaves the final release unowned, so return the capture this widget took on
+	// the press. Guarded on no remaining pressed buttons so a secondary-button release cannot drop a live drag.
+	if (!ControllerReply.IsEventHandled()
+		&& HasMouseCapture()
+		&& FSlateApplication::Get().GetPressedMouseButtons().IsEmpty())
+	{
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
+	return ControllerReply;
 }
 
 FReply SSequencerTimeSlider::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )

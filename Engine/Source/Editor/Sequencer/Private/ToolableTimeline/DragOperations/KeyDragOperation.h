@@ -50,7 +50,17 @@ public:
 	void RestoreInitialKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline)
 	{
 		ChannelCache.RestoreInitialFrameTimes();
-		ChannelCache.ApplyKeyTimes(InTimeline);
+		// Apply without broadcasting so the section rewind lands before the single notify below. The
+		// rewind stays last because writing an initial time outside the initial bounds re-expands.
+		const bool bAnyApplied = ChannelCache.ApplyKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/false);
+		const bool bAnyRewound = ChannelCache.RestoreInitialSectionRanges();
+
+		// A no-write abort must stay silent, notably when PostUndo abandons a drag mid undo processing
+		const TSharedPtr<FSequencer> Sequencer = InTimeline->GetSequencer();
+		if (Sequencer.IsValid() && (bAnyApplied || bAnyRewound))
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
 	}
 
 protected:

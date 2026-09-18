@@ -1306,6 +1306,28 @@ TSharedPtr<FToolableTimelineBaseTool> FToolableTimeSliderController::GetActiveTo
 	return ActiveTool;
 }
 
+TSharedPtr<FToolableTimelineBaseTool> FToolableTimeSliderController::GetToolWithMouseDownOperation() const
+{
+	return ActiveTool.IsValid() && ActiveTool->HasMouseDownOperation() ? ActiveTool : PendingTool;
+}
+
+void FToolableTimeSliderController::AbandonToolWithMouseDownOperation()
+{
+	const TSharedPtr<FToolableTimelineBaseTool> Tool = GetToolWithMouseDownOperation();
+	if (!Tool.IsValid())
+	{
+		return;
+	}
+
+	Tool->AbandonDrag();
+
+	// A pending tool has no OnToolClosed binding yet, so its close request alone cannot tear it down
+	if (Tool == PendingTool)
+	{
+		ResetPendingToolActivation();
+	}
+}
+
 void FToolableTimeSliderController::ActivateTool(const TSharedRef<FToolableTimelineBaseTool>& InTool
 	, const FMouseInputData& InMouseInput, const FFrameTime& InInputTickTime)
 {
@@ -1773,6 +1795,12 @@ void FToolableTimeSliderController::CleanupAbandonedDrag()
 	if (!HasAbandonableDrag())
 	{
 		return;
+	}
+
+	// A pending tool's press abandons like the undo path does, before the reset below destroys the tool
+	if (PendingTool.IsValid())
+	{
+		PendingTool->AbandonDrag();
 	}
 
 	// Mirror the release path so the contents drag finalizes inside the transaction and the drag

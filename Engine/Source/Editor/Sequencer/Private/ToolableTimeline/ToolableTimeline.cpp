@@ -765,6 +765,14 @@ void FToolableTimeline::RecacheChannelModelsFromFilterResult(TSet<TWeakViewModel
 
 void FToolableTimeline::RecacheChannelModelsInternal(TSet<TWeakViewModelPtr<FChannelModel>>* const InRefilteredChannelModels)
 {
+	// Filter delegates recache synchronously and would strand a live press's weak-pointer caches, so
+	// convert to a request the widget Tick runs once the interaction ends
+	if (TimeSliderController->GetToolWithMouseDownOperation().IsValid())
+	{
+		RequestRecacheChannels();
+		return;
+	}
+
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
 	// Sequencer can hold the only copy of the key selection, either because the full view was active
 	// while it was made or because its own selection commands write straight to it, so the reconcile
@@ -786,8 +794,7 @@ void FToolableTimeline::RecacheChannelModelsInternal(TSet<TWeakViewModelPtr<FCha
 	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
 	const bool bKeepActiveTool = ActiveTool.IsValid()
 		&& !ActiveTool->IsCloseRequested()
-		&& ActiveTool->CanPersistThroughChannelRecache()
-		&& !ActiveTool->IsDragging();
+		&& ActiveTool->CanPersistThroughChannelRecache();
 
 	if (ActiveTool.IsValid() && !bKeepActiveTool)
 	{
@@ -879,6 +886,14 @@ TSharedPtr<SToolableTimeline> FToolableTimeline::GetWidget() const
 
 void FToolableTimeline::PostUndo(const bool bInSuccess)
 {
+	if (bInSuccess)
+	{
+		// Only a press holding no transaction can see a successful undo (a press before the drag threshold,
+		// or the retime range creation), since the transaction buffer refuses to undo while any transaction
+		// is open. Abandon it uncommitted so the gesture does not finish against the restored data.
+		TimeSliderController->AbandonToolWithMouseDownOperation();
+	}
+
 	// Undo/redo can revert key times, add/remove keys, or change the track structure without Sequencer
 	// re-broadcasting a data change (@see CVar Sequencer.EvaluateOnUndo).
 	// Rebuild the channel cache and key renderer so the timeline reflects the restored MovieScene state.
@@ -1172,6 +1187,11 @@ bool FToolableTimeline::ShouldRecacheForChannelFilters(TOptional<TSet<TWeakViewM
 TSharedPtr<FToolableTimelineBaseTool> FToolableTimeline::GetActiveTool() const
 {
 	return TimeSliderController->GetActiveTool();
+}
+
+TSharedPtr<FToolableTimelineBaseTool> FToolableTimeline::GetToolWithMouseDownOperation() const
+{
+	return TimeSliderController->GetToolWithMouseDownOperation();
 }
 
 const TSet<TWeakViewModelPtr<FChannelModel>>& FToolableTimeline::GetChannelModels() const

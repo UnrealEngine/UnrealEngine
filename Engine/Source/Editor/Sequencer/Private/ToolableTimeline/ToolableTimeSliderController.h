@@ -95,6 +95,12 @@ public:
 
 	TSharedPtr<FToolableTimelineBaseTool> GetActiveTool() const;
 
+	/** @return The tool holding a live press: the active tool with a mouse-down operation, or the tool still pending threshold activation */
+	TSharedPtr<FToolableTimelineBaseTool> GetToolWithMouseDownOperation() const;
+
+	/** Abandons the live press on the active or pending tool, if any */
+	void AbandonToolWithMouseDownOperation();
+
 	template<typename TToolType> 
 	TSharedPtr<TToolType> ActiveToolAs() const
 	{

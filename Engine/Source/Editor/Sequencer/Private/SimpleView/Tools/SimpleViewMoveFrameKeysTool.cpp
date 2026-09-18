@@ -419,6 +419,10 @@ void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 		else
 		{
 			MouseDownOp->RestoreInitialKeyAndMarkTimes(Timeline);
+
+			// The restore only rewinds the cached key and mark times and any section growth. Anything else
+			// the transaction recorded (switch companion re-solves, commands run mid-drag) survives it, so
+			// the transaction must be accepted as the only path that can still undo those writes.
 		}
 	}
 

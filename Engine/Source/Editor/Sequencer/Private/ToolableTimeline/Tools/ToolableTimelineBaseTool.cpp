@@ -59,9 +59,7 @@ void FToolableTimelineBaseTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEv
 		const FVector2D CursorPosition = FSlateApplication::Get().GetCursorPos();
 		if (!OwnerWidget.GetCachedGeometry().IsUnderLocation(CursorPosition))
 		{
-			// A capture loss may have scheduled this same abandon already
-			AbandonedDragCleanup.Cancel();
-			OnDragAbandoned();
+			AbandonDrag();
 		}
 
 		return;
@@ -71,14 +69,20 @@ void FToolableTimelineBaseTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEv
 	ScheduleAbandonedDragCleanup();
 }
 
+void FToolableTimelineBaseTool::AbandonDrag()
+{
+	// A cleanup scheduled by an earlier capture or focus loss would tear down this same drag again next tick
+	AbandonedDragCleanup.Cancel();
+	OnDragAbandoned();
+}
+
 void FToolableTimelineBaseTool::BeginDragInteraction()
 {
 	// A pending cleanup marks the mouse-down state abandoned. Run its teardown now, before this
 	// interaction builds new state the deferred version is no longer allowed to touch.
 	if (AbandonedDragCleanup.HasPendingCleanup())
 	{
-		AbandonedDragCleanup.Cancel();
-		OnDragAbandoned();
+		AbandonDrag();
 
 		// The abandon's close request must not close the tool out from under the new interaction
 		RequestClose(false);
