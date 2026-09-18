@@ -3,29 +3,10 @@
 using System;
 using System.Collections.Generic;
 using EpicGames.Core;
-using EpicGames.UHT.Utils;
+using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Tables
 {
-
-	/// <summary>
-	/// This attribute is placed on classes that represent Unreal Engine classes.
-	/// </summary>
-	[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
-	public sealed class UhtEngineClassAttribute : Attribute
-	{
-
-		/// <summary>
-		/// The name of the engine class excluding any prefix
-		/// </summary>
-		public string? Name { get; set; } = null;
-
-		/// <summary>
-		/// If true, this class is a property
-		/// </summary>
-		public bool IsProperty { get; set; } = false;
-	}
-
 	/// <summary>
 	/// Represents an engine class in the engine class table
 	/// </summary>
@@ -69,14 +50,24 @@ namespace EpicGames.UHT.Tables
 		/// <summary>
 		/// Add an entry to the table
 		/// </summary>
+		/// <param name="type">Owning type of the attribute</param>
 		/// <param name="engineClassAttribute">The located attribute</param>
-		public void OnEngineClassAttribute(UhtEngineClassAttribute engineClassAttribute)
+		public void OnEngineClassAttribute(Type type, UhtEngineClassAttribute engineClassAttribute)
 		{
-			if (String.IsNullOrEmpty(engineClassAttribute.Name))
+			bool isProperty = type == typeof(UhtProperty) || type.IsSubclassOf(typeof(UhtProperty));
+			AddEngineClass(engineClassAttribute.Name, isProperty);
+			foreach (string name in engineClassAttribute.Names)
 			{
-				throw new UhtIceException("EngineClassNames must have a name specified");
+				AddEngineClass(name, isProperty);
 			}
-			_engineClasses.Add(engineClassAttribute.Name, new UhtEngineClass { Name = engineClassAttribute.Name, IsProperty = engineClassAttribute.IsProperty });
+		}
+
+		private void AddEngineClass(string? name, bool isProperty)
+		{
+			if (!String.IsNullOrEmpty(name))
+			{
+				_engineClasses.Add(name, new UhtEngineClass { Name = name, IsProperty = isProperty });
+			}
 		}
 	}
 }

@@ -16,8 +16,8 @@ namespace EpicGames.UHT.Types
 	/// FMapProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "MapProperty", IsProperty = true)]
-	public class UhtMapProperty : UhtContainerBaseProperty
+	[UhtEngineClass(Name = "MapProperty")]
+	public partial class UhtMapProperty : UhtContainerBaseProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "MapProperty";
@@ -40,6 +40,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Key property
 		/// </summary>
+		[UhtElement]
 		public UhtProperty KeyProperty { get; set; }
 
 		/// <summary>
@@ -81,26 +82,6 @@ namespace EpicGames.UHT.Types
 			// With the new, it is applied prior to creation.  Deprecated in old 
 			// was not on the key.
 			KeyProperty.PropertyFlags &= ~EPropertyFlags.Deprecated;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtMapProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			KeyProperty = (reader.ReadType() as UhtProperty)!;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(KeyProperty);
 		}
 
 		/// <inheritdoc/>

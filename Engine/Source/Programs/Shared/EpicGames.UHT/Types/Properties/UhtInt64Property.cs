@@ -12,8 +12,8 @@ namespace EpicGames.UHT.Types
 	/// FInt64Property
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "Int64Property", IsProperty = true)]
-	public class UhtInt64Property : UhtNumericProperty
+	[UhtEngineClass(Name = "Int64Property")]
+	public partial class UhtInt64Property : UhtNumericProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "Int64Property";
@@ -28,24 +28,6 @@ namespace EpicGames.UHT.Types
 		public UhtInt64Property(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsVerse;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtInt64Property(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

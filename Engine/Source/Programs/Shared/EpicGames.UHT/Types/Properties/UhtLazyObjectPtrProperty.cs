@@ -12,8 +12,8 @@ namespace EpicGames.UHT.Types
 	/// FLazyObjectProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "LazyObjectProperty", IsProperty = true)]
-	public class UhtLazyObjectPtrProperty : UhtObjectPropertyBase
+	[UhtEngineClass(Name = "LazyObjectProperty")]
+	public partial class UhtLazyObjectPtrProperty : UhtObjectPropertyBase
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "LazyObjectProperty";
@@ -46,24 +46,6 @@ namespace EpicGames.UHT.Types
 		{
 			PropertyFlags |= EPropertyFlags.UObjectWrapper;
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.RequiresNullConstructorArg;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtLazyObjectPtrProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

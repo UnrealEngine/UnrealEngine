@@ -16,13 +16,16 @@ namespace EpicGames.UHT.Types
 	/// Represents an partial - a struct that extends a UObject-derived class with additional properties.
 	/// Partials are similar to USTRUCTs but their properties are merged directly into the owner class.
 	/// </summary>
-	public class UhtPartial : UhtStruct
+	[UhtEngineClass]
+	public partial class UhtPartial : UhtStruct
 	{
+		[UhtElement]
 		private List<UhtDeclaration>? _declarations = null;
 
 		/// <summary>
 		/// Name of the class that this partial extends (e.g., "APlayerController")
 		/// </summary>
+		[UhtElement]
 		public string OwnerClassName { get; set; } = String.Empty;
 
 		/// <summary>
@@ -34,6 +37,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Line number where GENERATED_BODY macro was found
 		/// </summary>
+		[UhtElement]
 		public int MacroDeclaredLineNumber { get; set; } = -1;
 
 		/// <inheritdoc/>
@@ -68,6 +72,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// C++ code has BeginDestroy declared
 		/// </summary>
+		[UhtElement]
 		public bool HasBeginDestroy { get; set; }
 
 		///<inheritdoc/>
@@ -83,32 +88,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">Line number of the definition</param>
 		public UhtPartial(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtPartial(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			_declarations = reader.ReadOptionalList<UhtDeclaration>((reader) => new(reader));
-			OwnerClassName = reader.ReadString();
-			OwnerClass = reader.ReadType() as UhtClass;
-			MacroDeclaredLineNumber = reader.ReadInt32();
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteOptionalVariableLengthArray(_declarations, (writer, x) => { x.Write(writer); });
-			writer.WriteString(OwnerClassName);
-			writer.WriteType(OwnerClass);
-			writer.WriteInt32(MacroDeclaredLineNumber);
 		}
 
 		#region Resolution support

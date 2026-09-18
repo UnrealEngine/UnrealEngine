@@ -396,7 +396,8 @@ namespace EpicGames.UHT.Parsers
 	/// A parsed property is a property that was parsed but couldn't yet be resolved.  It retains the list of tokens needed
 	/// to resolve the type of the property.  It will be replaced with the resolved property type during property resolution.
 	/// </summary>
-	public class UhtPreResolveProperty : UhtProperty
+	[UhtEngineClass]
+	public partial class UhtPreResolveProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "UHTParsedProperty";
@@ -413,24 +414,6 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="propertySettings">Property settings</param>
 		public UhtPreResolveProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtPreResolveProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

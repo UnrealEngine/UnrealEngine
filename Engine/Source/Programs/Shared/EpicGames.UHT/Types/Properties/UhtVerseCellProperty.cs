@@ -13,8 +13,8 @@ namespace EpicGames.UHT.Types
 	/// FVCellProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "VerseCellProperty", IsProperty = true)]
-	public class UhtVerseCellProperty : UhtProperty
+	[UhtEngineClass(Name = "VerseCellProperty")]
+	public partial class UhtVerseCellProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "VCellProperty";
@@ -37,6 +37,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Referenced VCell type
 		/// </summary>
+		[UhtElement]
 		public string Cell { get; set; }
 
 		/// <summary>
@@ -47,26 +48,6 @@ namespace EpicGames.UHT.Types
 		public UhtVerseCellProperty(UhtPropertySettings propertySettings, string type) : base(propertySettings)
 		{
 			Cell = type;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtVerseCellProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			Cell = reader.ReadString();
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteString(Cell);
 		}
 
 		/// <inheritdoc/>

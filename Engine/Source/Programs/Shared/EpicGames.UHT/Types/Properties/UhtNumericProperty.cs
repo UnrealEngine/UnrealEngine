@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text;
+using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
@@ -9,7 +10,8 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Base class for all numeric properties
 	/// </summary>
-	public abstract class UhtNumericProperty : UhtProperty
+	[UhtEngineClass]
+	public abstract partial class UhtNumericProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		protected override string PGetMacroText => "PROPERTY";
@@ -24,24 +26,6 @@ namespace EpicGames.UHT.Types
 		protected UhtNumericProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.RequiresNullConstructorArg;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		protected UhtNumericProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

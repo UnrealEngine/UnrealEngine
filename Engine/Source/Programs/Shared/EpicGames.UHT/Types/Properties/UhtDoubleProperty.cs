@@ -14,8 +14,8 @@ namespace EpicGames.UHT.Types
 	/// FDoubleProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "DoubleProperty", IsProperty = true)]
-	public class UhtDoubleProperty : UhtNumericProperty
+	[UhtEngineClass(Name = "DoubleProperty")]
+	public partial class UhtDoubleProperty : UhtNumericProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "DoubleProperty";
@@ -36,24 +36,6 @@ namespace EpicGames.UHT.Types
 		public UhtDoubleProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtDoubleProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

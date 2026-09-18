@@ -529,7 +529,7 @@ namespace EpicGames.UHT.Utils
 				throw new UhtException($"Unable to find type {type}");
 			}
 
-			ConstructorInfo? constructor = type.GetConstructor([typeof(UhtInputCacheReader), typeof(UhtType)]);
+			ConstructorInfo? constructor = type.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, [typeof(UhtInputCacheReader), typeof(UhtType)]);
 			if (constructor == null)
 			{
 				throw new UhtException($"Unable to find constructor for type {type}");
@@ -639,7 +639,7 @@ namespace EpicGames.UHT.Utils
 		/// Writes a single unsigned int to the output
 		/// </summary>
 		/// <param name="value">Value to write</param>
-		public void WriteUInt32(ushort value)
+		public void WriteUInt32(uint value)
 		{
 			_writer.WriteUInt32(value);
 		}

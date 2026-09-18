@@ -836,7 +836,7 @@ namespace EpicGames.UHT.Types
 	/// Represents the USTRUCT object
 	/// </summary>
 	[UhtEngineClass(Name = "ScriptStruct")]
-	public class UhtScriptStruct : UhtStruct
+	public partial class UhtScriptStruct : UhtStruct
 	{
 		private bool _multipleFastArrayProperties = false;
 		private UhtProperty? _fastArrayProperty = null;
@@ -845,22 +845,26 @@ namespace EpicGames.UHT.Types
 		/// Script struct engine flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public EStructFlags ScriptStructFlags { get; set; } = EStructFlags.NoFlags;
 
 		/// <summary>
 		/// UHT only script struct flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtScriptStructExportFlags ScriptStructExportFlags { get; set; } = UhtScriptStructExportFlags.None;
 
 		/// <summary>
 		/// Line number where GENERATED_BODY/GENERATED_USTRUCT_BODY macro was found
 		/// </summary>
+		[UhtElement]
 		public int MacroDeclaredLineNumber { get; set; } = -1;
 
 		/// <summary>
 		/// RigVM structure info
 		/// </summary>
+		[UhtElement]
 		public UhtRigVMStructInfo? RigVMStructInfo { get; set; } = null;
 
 		/// <inheritdoc/>
@@ -935,32 +939,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">Line number of the definition</param>
 		public UhtScriptStruct(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtScriptStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			ScriptStructFlags = (EStructFlags)reader.ReadUInt64();
-			ScriptStructExportFlags = (UhtScriptStructExportFlags)reader.ReadUInt64();
-			MacroDeclaredLineNumber = reader.ReadInt32();
-			RigVMStructInfo = reader.ReadOptionalObject<UhtRigVMStructInfo>((reader) => new UhtRigVMStructInfo(reader));
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteUInt64((ulong)ScriptStructFlags);
-			writer.WriteUInt64((ulong)ScriptStructExportFlags);
-			writer.WriteInt32(MacroDeclaredLineNumber);
-			writer.WriteOptionalObject(RigVMStructInfo, (reader) => RigVMStructInfo!.Write(writer));
 		}
 
 		#region Resolution support

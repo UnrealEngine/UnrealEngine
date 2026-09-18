@@ -14,8 +14,8 @@ namespace EpicGames.UHT.Types
 	/// FFieldPathProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "FieldPathProperty", IsProperty = true)]
-	public class UhtFieldPathProperty : UhtProperty
+	[UhtEngineClass(Name = "FieldPathProperty")]
+	public partial class UhtFieldPathProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "FieldPathProperty";
@@ -38,6 +38,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Class name without the prefix
 		/// </summary>
+		[UhtElement]
 		public string FieldClassName { get; set; }
 
 		/// <summary>
@@ -49,26 +50,6 @@ namespace EpicGames.UHT.Types
 		{
 			FieldClassName = fieldClassName;
 			PropertyCaps |= UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtFieldPathProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			FieldClassName = reader.ReadString();
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteString(FieldClassName);
 		}
 
 		/// <inheritdoc/>

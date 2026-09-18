@@ -257,8 +257,10 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a UFUNCTION/delegate
 	/// </summary>
-	public class UhtFunction : UhtStruct
+	[UhtEngineClass]
+	public partial class UhtFunction : UhtStruct
 	{
+		[UhtElement]
 		private string? _strippedFunctionName = null;
 		private UhtFunction? _baseOverrideFunction = null;
 
@@ -271,18 +273,21 @@ namespace EpicGames.UHT.Types
 		/// Engine function flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public EFunctionFlags FunctionFlags { get; set; } = EFunctionFlags.None;
 
 		/// <summary>
 		/// UHT specific function flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtFunctionExportFlags FunctionExportFlags { get; set; } = UhtFunctionExportFlags.None;
 
 		/// <summary>
 		/// The type of function
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtFunctionType FunctionType { get; set; } = UhtFunctionType.Function;
 
 		/// <summary>
@@ -294,16 +299,19 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// The line number for the macro.
 		/// </summary>
+		[UhtElement]
 		public int MacroLineNumber { get; set; } = 1;
 
 		/// <summary>
 		/// Owning class name for sparse functions
 		/// </summary>
+		[UhtElement]
 		public string? SparseOwningClassName { get; set; } = null;
 
 		/// <summary>
 		/// Sparse delegate name
 		/// </summary>
+		[UhtElement]
 		public string? SparseDelegateName { get; set; } = null;
 
 		/// <summary>
@@ -395,36 +403,43 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Identifier for an RPC call to a platform service
 		/// </summary>
+		[UhtElement]
 		public ushort RPCId { get; set; } = 0;
 
 		/// <summary>
 		/// Identifier for an RPC call expecting a response
 		/// </summary>
+		[UhtElement]
 		public ushort RPCResponseId { get; set; } = 0;
 
 		/// <summary>
 		/// Name of the actual implementation
 		/// </summary>
+		[UhtElement]
 		public string CppImplName { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Name of the actual validation implementation
 		/// </summary>
+		[UhtElement]
 		public string CppValidationImplName { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Name of the wrapper function that marshals the arguments and does the indirect call
 		/// </summary>
+		[UhtElement]
 		public string MarshalAndCallName { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Name for callback-style names
 		/// </summary>
+		[UhtElement]
 		public string UnMarshalAndCallName { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Endpoint name
 		/// </summary>
+		[UhtElement]
 		public string EndpointName { get; set; } = String.Empty;
 
 		/// <summary>
@@ -547,52 +562,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">The line number where the function is defined</param>
 		public UhtFunction(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtFunction(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			_strippedFunctionName = reader.ReadOptionalString();
-			FunctionFlags = (EFunctionFlags)reader.ReadUInt64();
-			FunctionExportFlags = (UhtFunctionExportFlags)reader.ReadUInt64();
-			FunctionType = (UhtFunctionType)reader.ReadUInt64();
-			MacroLineNumber = reader.ReadInt32();
-			SparseOwningClassName = reader.ReadOptionalString();
-			SparseDelegateName = reader.ReadOptionalString();
-			RPCId = reader.ReadUInt16();
-			RPCResponseId = reader.ReadUInt16();
-			CppImplName = reader.ReadString();
-			CppValidationImplName = reader.ReadString();
-			MarshalAndCallName = reader.ReadString();
-			UnMarshalAndCallName = reader.ReadString();
-			EndpointName = reader.ReadString();
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteOptionalString(_strippedFunctionName);
-			writer.WriteUInt64((ulong)FunctionFlags);
-			writer.WriteUInt64((ulong)FunctionExportFlags);
-			writer.WriteUInt64((ulong)FunctionType);
-			writer.WriteInt32(MacroLineNumber);
-			writer.WriteOptionalString(SparseOwningClassName);
-			writer.WriteOptionalString(SparseDelegateName);
-			writer.WriteUInt16(RPCId);
-			writer.WriteUInt16(RPCResponseId);
-			writer.WriteString(CppImplName);
-			writer.WriteString(CppValidationImplName);
-			writer.WriteString(MarshalAndCallName);
-			writer.WriteString(UnMarshalAndCallName);
-			writer.WriteString(EndpointName);
 		}
 
 		/// <inheritdoc/>

@@ -16,8 +16,8 @@ namespace EpicGames.UHT.Types
 	/// Represents the FArrayProperty engine type
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "ArrayProperty", IsProperty = true)]
-	public class UhtArrayProperty : UhtContainerBaseProperty
+	[UhtEngineClass(Name = "ArrayProperty")]
+	public partial class UhtArrayProperty : UhtContainerBaseProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "ArrayProperty";
@@ -58,24 +58,6 @@ namespace EpicGames.UHT.Types
 			ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToArrayInner);
 			ValueProperty.Outer = this;
 			ValueProperty.MetaData.Clear();
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtArrayProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

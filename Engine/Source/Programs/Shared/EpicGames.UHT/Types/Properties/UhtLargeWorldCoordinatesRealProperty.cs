@@ -13,8 +13,8 @@ namespace EpicGames.UHT.Types
 	/// FLargeWorldCoordinatesRealProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "LargeWorldCoordinatesRealProperty", IsProperty = true)]
-	public class UhtLargeWorldCoordinatesRealProperty : UhtNumericProperty
+	[UhtEngineClass(Name = "LargeWorldCoordinatesRealProperty")]
+	public partial class UhtLargeWorldCoordinatesRealProperty : UhtNumericProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "LargeWorldCoordinatesRealProperty";
@@ -35,24 +35,6 @@ namespace EpicGames.UHT.Types
 		public UhtLargeWorldCoordinatesRealProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtLargeWorldCoordinatesRealProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

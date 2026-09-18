@@ -18,7 +18,7 @@ namespace EpicGames.UHT.Types
 	/// Also support the ability to specifier super class and base classes
 	/// </summary>
 	[UhtEngineClass(Name = "Struct")]
-	public abstract class UhtStruct : UhtField
+	public abstract partial class UhtStruct : UhtField
 	{
 		private static readonly List<UhtProperty> s_emptyPropertyList = [];
 		private static readonly List<UhtFunction> s_emptyFunctionList = [];
@@ -31,6 +31,7 @@ namespace EpicGames.UHT.Types
 		/// Generated code version of the type.  Set via specifiers
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public EGeneratedCodeVersion GeneratedCodeVersion { get; set; } = EGeneratedCodeVersion.None;
 
 		/// <summary>
@@ -68,12 +69,14 @@ namespace EpicGames.UHT.Types
 		/// Super identifier
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public UhtTokenList SuperIdentifier { get; set; } = new();
 
 		/// <summary>
 		/// Base identifiers
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
 		public List<UhtTokenList>? BaseIdentifiers { get; set; } = null;
 
@@ -113,34 +116,17 @@ namespace EpicGames.UHT.Types
 		{
 		}
 
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		protected UhtStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		#region Input cache support methods
+		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "This method is referenced by generated code")]
+		private void OnCacheReadEnd(UhtInputCacheReader reader)
 		{
-			GeneratedCodeVersion = (EGeneratedCodeVersion)reader.ReadUInt8();
-			SuperIdentifier = new UhtTokenList(reader);
-			BaseIdentifiers = reader.ReadOptionalList<UhtTokenList>((reader) => new UhtTokenList(reader));
-
 			foreach (UhtType child in Children)
 			{
 				AddChildToLists(child);
 			}
 		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteUInt8((byte)GeneratedCodeVersion);
-			SuperIdentifier.Write(writer);
-			writer.WriteOptionalVariableLengthArray(BaseIdentifiers, (writer, tokens) => tokens.Write(writer));
-		}
+		#endregion
 
 		/// <inheritdoc/>
 		public override void AddChild(UhtType child)

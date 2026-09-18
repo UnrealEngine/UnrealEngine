@@ -9,8 +9,8 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// FMulticastInlineDelegateProperty
 	/// </summary>
-	[UhtEngineClass(Name = "MulticastInlineDelegateProperty", IsProperty = true)]
-	public class UhtMulticastInlineDelegateProperty : UhtMulticastDelegateProperty
+	[UhtEngineClass(Name = "MulticastInlineDelegateProperty")]
+	public partial class UhtMulticastInlineDelegateProperty : UhtMulticastDelegateProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "MulticastInlineDelegateProperty";
@@ -28,24 +28,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="function">Referenced function</param>
 		public UhtMulticastInlineDelegateProperty(UhtPropertySettings propertySettings, UhtFunction function) : base(propertySettings, function)
 		{
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtMulticastInlineDelegateProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

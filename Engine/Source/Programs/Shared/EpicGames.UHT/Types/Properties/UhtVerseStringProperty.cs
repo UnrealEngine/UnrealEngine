@@ -14,13 +14,14 @@ namespace EpicGames.UHT.Types
 	/// FVerseStringProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "VerseStringProperty", IsProperty = true)]
-	public class UhtVerseStringProperty : UhtProperty
+	[UhtEngineClass(Name = "VerseStringProperty")]
+	public partial class UhtVerseStringProperty : UhtProperty
 	{
 
 		/// <summary>
 		/// Defines the type of embedded character type.  Currently only u8 is used.
 		/// </summary>
+		[UhtElement]
 		public UhtProperty CharTypeProperty { get; init; }
 
 		/// <inheritdoc/>
@@ -53,26 +54,6 @@ namespace EpicGames.UHT.Types
 			charTypePropertySettings.SourceName = propertySettings.SourceName;
 			CharTypeProperty = new UhtByteProperty(charTypePropertySettings);
 			CharTypeProperty.PropertyCaps |= UhtPropertyCaps.SupportsVerse; // needed so we don't generate errors
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtVerseStringProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			CharTypeProperty = (reader.ReadType() as UhtProperty)!;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(CharTypeProperty);
 		}
 
 		/// <inheritdoc/>

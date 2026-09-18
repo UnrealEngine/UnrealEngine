@@ -13,8 +13,8 @@ namespace EpicGames.UHT.Types
 	/// FFloatProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "FloatProperty", IsProperty = true)]
-	public class UhtFloatProperty : UhtNumericProperty
+	[UhtEngineClass(Name = "FloatProperty")]
+	public partial class UhtFloatProperty : UhtNumericProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "FloatProperty";
@@ -35,24 +35,6 @@ namespace EpicGames.UHT.Types
 		public UhtFloatProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtFloatProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

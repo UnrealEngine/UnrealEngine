@@ -14,8 +14,8 @@ namespace EpicGames.UHT.Types
 	/// FStrProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "StrProperty", IsProperty = true)]
-	public class UhtStrProperty : UhtProperty
+	[UhtEngineClass(Name = "StrProperty")]
+	public partial class UhtStrProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "StrProperty";
@@ -43,24 +43,6 @@ namespace EpicGames.UHT.Types
 		{
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint |
 				UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtStrProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

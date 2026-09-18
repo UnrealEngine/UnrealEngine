@@ -10,7 +10,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a UPackage in the engine
 	/// </summary>
-	[UhtEngineClass(Name = "Package")]
+	[UhtEngineClass(Name = "Package", NoCache = true)]
 	public class UhtPackage : UhtObject
 	{
 

@@ -13,8 +13,8 @@ namespace EpicGames.UHT.Types
 	/// Represents a FWeakObjectProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "WeakObjectProperty", IsProperty = true)]
-	public class UhtWeakObjectPtrProperty : UhtObjectPropertyBase
+	[UhtEngineClass(Name = "WeakObjectProperty")]
+	public partial class UhtWeakObjectPtrProperty : UhtObjectPropertyBase
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "WeakObjectProperty";
@@ -46,24 +46,6 @@ namespace EpicGames.UHT.Types
 			PropertyFlags |= EPropertyFlags.UObjectWrapper | extraFlags;
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.IsMemberSupportedByBlueprint;
 			PropertyCaps &= ~(UhtPropertyCaps.IsParameterSupportedByBlueprint);
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtWeakObjectPtrProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

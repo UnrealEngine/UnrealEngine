@@ -48,8 +48,8 @@ namespace EpicGames.UHT.Types
 	/// Represents the FBoolProperty engine type
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "BoolProperty", IsProperty = true)]
-	public class UhtBoolProperty : UhtProperty
+	[UhtEngineClass(Name = "BoolProperty")]
+	public partial class UhtBoolProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "BoolProperty";
@@ -120,6 +120,7 @@ namespace EpicGames.UHT.Types
 		/// Type of the boolean
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtBoolType BoolType { get; }
 
 		/// <summary>
@@ -153,26 +154,6 @@ namespace EpicGames.UHT.Types
 				PropertyCaps |= UhtPropertyCaps.CanExposeOnSpawn;
 			}
 			BoolType = boolType;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtBoolProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			BoolType = (UhtBoolType)reader.ReadUInt8();
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteUInt8((byte)BoolType);
 		}
 
 		/// <inheritdoc/>

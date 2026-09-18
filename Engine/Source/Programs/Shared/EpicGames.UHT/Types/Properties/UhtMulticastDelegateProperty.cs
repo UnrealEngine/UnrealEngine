@@ -12,8 +12,8 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// FMulticastDelegateProperty
 	/// </summary>
-	[UhtEngineClass(Name = "MulticastDelegateProperty", IsProperty = true)]
-	public abstract class UhtMulticastDelegateProperty : UhtProperty
+	[UhtEngineClass(Name = "MulticastDelegateProperty")]
+	public abstract partial class UhtMulticastDelegateProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "MulticastDelegateProperty";
@@ -31,6 +31,7 @@ namespace EpicGames.UHT.Types
 		/// Referenced function
 		/// </summary>
 		[JsonConverter(typeof(UhtTypeSourceNameJsonConverter<UhtFunction>))]
+		[UhtElement]
 		public UhtFunction Function { get; set; }
 
 		/// <summary>
@@ -45,26 +46,6 @@ namespace EpicGames.UHT.Types
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.CanBeBlueprintAssignable | UhtPropertyCaps.CanBeBlueprintCallable |
 				UhtPropertyCaps.CanBeBlueprintAuthorityOnly | UhtPropertyCaps.IsMemberSupportedByBlueprint;
 			PropertyCaps &= ~(UhtPropertyCaps.IsParameterSupportedByBlueprint);
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		protected UhtMulticastDelegateProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			Function = (reader.ReadType() as UhtFunction)!;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(Function);
 		}
 
 		/// <inheritdoc/>

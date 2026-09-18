@@ -15,13 +15,14 @@ namespace EpicGames.UHT.Types
 	/// FVerseStringProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "VerseFunctionProperty", IsProperty = true)]
-	public class UhtVerseFunctionProperty : UhtProperty
+	[UhtEngineClass(Name = "VerseFunctionProperty")]
+	public partial class UhtVerseFunctionProperty : UhtProperty
 	{
 
 		/// <summary>
 		/// Delegate that represents the signature of the function
 		/// </summary>
+		[UhtElement]
 		public UhtFunction SignatureDelegate { get; internal set; }
 
 		/// <inheritdoc/>
@@ -54,26 +55,6 @@ namespace EpicGames.UHT.Types
 		{
 			PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 			SignatureDelegate = signatureDelegate;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtVerseFunctionProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			SignatureDelegate = (reader.ReadType() as UhtFunction)!;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(SignatureDelegate);
 		}
 
 		/// <inheritdoc/>

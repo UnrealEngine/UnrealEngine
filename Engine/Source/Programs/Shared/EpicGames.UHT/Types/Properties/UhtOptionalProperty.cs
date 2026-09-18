@@ -16,8 +16,8 @@ namespace EpicGames.UHT.Types
 	/// Represents the FOptionalProperty engine type
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "OptionalProperty", IsProperty = true)]
-	public class UhtOptionalProperty : UhtContainerBaseProperty
+	[UhtEngineClass(Name = "OptionalProperty")]
+	public partial class UhtOptionalProperty : UhtContainerBaseProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "OptionalProperty";
@@ -58,24 +58,6 @@ namespace EpicGames.UHT.Types
 			ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToOptionalInner);
 			ValueProperty.Outer = this;
 			ValueProperty.MetaData.Clear();
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtOptionalProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

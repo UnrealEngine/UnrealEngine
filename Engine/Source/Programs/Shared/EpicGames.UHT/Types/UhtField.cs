@@ -133,7 +133,8 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a UField
 	/// </summary>
-	public abstract class UhtField : UhtObject
+	[UhtEngineClass]
+	public abstract partial class UhtField : UhtObject
 	{
 		private string? _verseModuleWithSlashes = null;
 		private string? _verseModuleWithUnderscores = null;
@@ -145,11 +146,13 @@ namespace EpicGames.UHT.Types
 		/// UHT only field flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtFieldExportFlags FieldExportFlags { get; set; } = UhtFieldExportFlags.None;
 
 		/// <summary>
 		/// Name of the module containing the type with '/' as a separator
 		/// </summary>
+		[UhtElement]
 		public string? VerseModuleWithSlashes
 		{
 			get => _verseModuleWithSlashes;
@@ -177,6 +180,7 @@ namespace EpicGames.UHT.Types
 		/// Cased name of the verse field
 		/// </summary>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1721:Property names should not match get methods", Justification = "<Pending>")]
+		[UhtElement]
 		public string? VerseName { get; set; } = null;
 
 		/// <summary>
@@ -187,6 +191,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Namespace where the field was defined
 		/// </summary>
+		[UhtElement]
 		public UhtNamespace Namespace { get; set; }
 
 		/// <summary>
@@ -199,32 +204,6 @@ namespace EpicGames.UHT.Types
 		protected UhtField(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
 		{
 			Namespace = namespaceObj;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		protected UhtField(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			Namespace = reader.ReadNamespace();
-			FieldExportFlags = (UhtFieldExportFlags)reader.ReadUInt64();
-			VerseModuleWithSlashes = reader.ReadOptionalString();
-			VerseName = reader.ReadOptionalString();
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteNamespace(Namespace);
-			writer.WriteUInt64((ulong)FieldExportFlags);
-			writer.WriteOptionalString(VerseModuleWithSlashes);
-			writer.WriteOptionalString(VerseName);
 		}
 
 		/// <summary>

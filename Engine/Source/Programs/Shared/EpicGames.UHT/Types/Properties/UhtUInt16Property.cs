@@ -13,8 +13,8 @@ namespace EpicGames.UHT.Types
 	/// FUInt16Property
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "UInt16Property", IsProperty = true)]
-	public class UhtUInt16Property : UhtNumericProperty
+	[UhtEngineClass(Name = "UInt16Property")]
+	public partial class UhtUInt16Property : UhtNumericProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "UInt16Property";
@@ -34,24 +34,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="propertySettings">Property settings</param>
 		public UhtUInt16Property(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtUInt16Property(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

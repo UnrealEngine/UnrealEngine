@@ -634,20 +634,34 @@ namespace EpicGames.UHT.Utils
 			bool hasBadType = false;
 			foreach (Type type in _knownTypes)
 			{
-				if (type != typeof(UhtPackage) && !type.IsAbstract)
+
+				// Skip validation for any abstract types
+				if (type.IsAbstract)
 				{
-					ConstructorInfo? constructor = type.GetConstructor([typeof(UhtInputCacheReader), typeof(UhtType)]);
-					if (constructor == null)
-					{
-						logger.LogError("The UhtType '{TypeName}' must defined the constructor '{ConstructorName}(UhtInputCacheReader reader, UhtType outer)'", type.Name, type.Name);
-						hasBadType = true;
-					}
-					MethodInfo? method = type.GetMethod("Write", [typeof(UhtInputCacheWriter)]);
-					if (method == null || method.DeclaringType != type)
-					{
-						logger.LogError("The UhtType '{TypeName}' must defined the method 'public override void Write(UhtInputCacheWriter writer)'", type.Name);
-						hasBadType = true;
-					}
+					continue;
+				}
+
+				// Skip validation for any engine type that doesn't support caching
+				UhtEngineClassAttribute? attribute = type.GetCustomAttribute<UhtEngineClassAttribute>();
+				if (attribute != null && attribute.NoCache)
+				{
+					continue;
+				}
+
+				// Verify we have the constructor
+				ConstructorInfo? constructor = type.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, [typeof(UhtInputCacheReader), typeof(UhtType)]);
+				if (constructor == null)
+				{
+					logger.LogError("The UhtType '{TypeName}' must define the constructor '{ConstructorName}(UhtInputCacheReader reader, UhtType outer)'", type.Name, type.Name);
+					hasBadType = true;
+				}
+
+				// Verify we have the write method
+				MethodInfo? method = type.GetMethod("Write", [typeof(UhtInputCacheWriter)]);
+				if (method == null || method.DeclaringType != type)
+				{
+					logger.LogError("The UhtType '{TypeName}' must define the method 'public override void Write(UhtInputCacheWriter writer)'", type.Name);
+					hasBadType = true;
 				}
 			}
 			if (hasBadType)
@@ -673,7 +687,7 @@ namespace EpicGames.UHT.Utils
 					}
 					else if (classAttribute is UhtEngineClassAttribute engineClassAttribute)
 					{
-						EngineClassTable.OnEngineClassAttribute(engineClassAttribute);
+						EngineClassTable.OnEngineClassAttribute(type, engineClassAttribute);
 					}
 				}
 			}

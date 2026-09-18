@@ -595,8 +595,8 @@ namespace EpicGames.UHT.Types
 	/// FObjectPropertyBase
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "ObjectPropertyBase", IsProperty = true)]
-	public abstract class UhtObjectPropertyBase : UhtProperty
+	[UhtEngineClass(Name = "ObjectPropertyBase")]
+	public abstract partial class UhtObjectPropertyBase : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "ObjectPropertyBase";
@@ -623,23 +623,27 @@ namespace EpicGames.UHT.Types
 		/// Originally referenced class when property is created.
 		/// </summary>
 		[JsonConverter(typeof(UhtTypeSourceNameJsonConverter<UhtClass>))]
+		[UhtElement]
 		public UhtClass ReferencedClass { get; set; }
 
 		/// <summary>
 		/// Referenced UCLASS that might later be changed depending on the type (i.e. Verse's TInterfaceInstance)
 		/// </summary>
 		[JsonConverter(typeof(UhtTypeSourceNameJsonConverter<UhtClass>))]
+		[UhtElement]
 		public UhtClass Class { get; set; }
 
 		/// <summary>
 		/// Referenced UCLASS for class properties
 		/// </summary>
 		[JsonConverter(typeof(UhtNullableTypeSourceNameJsonConverter<UhtClass>))]
+		[UhtElement]
 		public UhtClass? MetaClass { get; set; }
 
 		/// <summary>
 		/// The form that the object property appeared in the code
 		/// </summary>
+		[UhtElement]
 		public UhtObjectCppForm CppForm { get; init; }
 
 		/// <summary>
@@ -679,32 +683,6 @@ namespace EpicGames.UHT.Types
 			{
 				PropertyCaps |= UhtPropertyCaps.SupportsRigVM;
 			}
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		protected UhtObjectPropertyBase(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			ReferencedClass = (reader.ReadType() as UhtClass)!;
-			Class = (reader.ReadType() as UhtClass)!;
-			MetaClass = reader.ReadType() as UhtClass;
-			CppForm = (UhtObjectCppForm)reader.ReadUInt8();
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(ReferencedClass);
-			writer.WriteType(Class);
-			writer.WriteType(MetaClass);
-			writer.WriteUInt8((byte)CppForm);
 		}
 
 		/// <inheritdoc/>

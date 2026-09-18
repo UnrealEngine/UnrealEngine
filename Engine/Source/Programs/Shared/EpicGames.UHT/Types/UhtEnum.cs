@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -191,40 +192,46 @@ namespace EpicGames.UHT.Types
 	/// Represents a UEnum
 	/// </summary>
 	[UhtEngineClass(Name = "Enum")]
-	public class UhtEnum : UhtField, IUhtMetaDataKeyConversion
+	public partial class UhtEnum : UhtField, IUhtMetaDataKeyConversion
 	{
 		/// <summary>
 		/// Engine enumeration flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public EEnumFlags EnumFlags { get; set; } = EEnumFlags.None;
 
 		/// <summary>
 		/// UHT only script struct flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtEnumExportFlags EnumExportFlags { get; set; } = UhtEnumExportFlags.None;
 
 		/// <summary>
 		/// C++ form of the enumeration
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtEnumCppForm CppForm { get; set; } = UhtEnumCppForm.Regular;
 
 		/// <summary>
 		/// Underlying integer enumeration type
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtEnumUnderlyingType UnderlyingType { get; set; } = UhtEnumUnderlyingType.Uint8;
 
 		/// <summary>
 		/// Full enumeration type.  For namespace enumerations, this includes the namespace name and the enum type name
 		/// </summary>
+		[UhtElement]
 		public string CppType { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Collection of enumeration values
 		/// </summary>
+		[UhtElement]
 		public List<UhtEnumValue> EnumValues { get; }
 
 		/// <summary>
@@ -269,36 +276,14 @@ namespace EpicGames.UHT.Types
 			EnumValues = [];
 		}
 
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtEnum(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		#region Input cache support methods
+		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "This method is referenced by generated code")]
+		private void OnCacheReadBegin(UhtInputCacheReader reader)
 		{
 			MetaData.KeyConversion = this;
-			EnumFlags = (EEnumFlags)reader.ReadUInt64();
-			EnumExportFlags = (UhtEnumExportFlags)reader.ReadUInt64();
-			CppForm = (UhtEnumCppForm)reader.ReadUInt8();
-			UnderlyingType = (UhtEnumUnderlyingType)reader.ReadUInt8();
-			CppType = reader.ReadString()!;
-			EnumValues = reader.ReadList((reader) => new UhtEnumValue(reader));
 		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteUInt64((ulong)EnumFlags);
-			writer.WriteUInt64((ulong)EnumExportFlags);
-			writer.WriteUInt8((byte)CppForm);
-			writer.WriteUInt8((byte)UnderlyingType);
-			writer.WriteString(CppType);
-			writer.WriteVariableLengthArray(EnumValues, (writer, x) => x.Write(writer));
-		}
+		#endregion
 
 		/// <inheritdoc/>
 		public override StringBuilder AppendForwardDeclaration(StringBuilder builder)

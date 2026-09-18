@@ -15,8 +15,8 @@ namespace EpicGames.UHT.Types
 	/// FInterfaceProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "InterfaceProperty", IsProperty = true)]
-	public class UhtInterfaceProperty : UhtProperty
+	[UhtEngineClass(Name = "InterfaceProperty")]
+	public partial class UhtInterfaceProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "InterfaceProperty";
@@ -40,6 +40,7 @@ namespace EpicGames.UHT.Types
 		/// Referenced interface class
 		/// </summary>
 		[JsonConverter(typeof(UhtTypeSourceNameJsonConverter<UhtClass>))]
+		[UhtElement]
 		public UhtClass InterfaceClass { get; set; }
 
 		/// <summary>
@@ -57,26 +58,6 @@ namespace EpicGames.UHT.Types
 			{
 				PropertyCaps |= UhtPropertyCaps.SupportsRigVM;
 			}
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtInterfaceProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			InterfaceClass = (reader.ReadType() as UhtClass)!;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(InterfaceClass);
 		}
 
 		/// <inheritdoc/>

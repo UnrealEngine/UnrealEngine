@@ -16,8 +16,8 @@ namespace EpicGames.UHT.Types
 	/// FEnumProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "EnumProperty", IsProperty = true)]
-	public class UhtEnumProperty : UhtProperty
+	[UhtEngineClass(Name = "EnumProperty")]
+	public partial class UhtEnumProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => Enum.CppForm != UhtEnumCppForm.EnumClass ? "ByteProperty" : "EnumProperty";
@@ -41,12 +41,14 @@ namespace EpicGames.UHT.Types
 		/// Referenced enum
 		/// </summary>
 		[JsonConverter(typeof(UhtTypeSourceNameJsonConverter<UhtEnum>))]
+		[UhtElement]
 		public UhtEnum Enum { get; set; }
 
 		/// <summary>
 		/// Underlying property set when the enum has an underlying integer type
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public UhtNumericProperty? UnderlyingProperty { get; set; }
 
 		/// <summary>
@@ -74,28 +76,6 @@ namespace EpicGames.UHT.Types
 			{
 				UnderlyingProperty = null;
 			}
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtEnumProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			Enum = (reader.ReadType() as UhtEnum)!;
-			UnderlyingProperty = reader.ReadType() as UhtNumericProperty;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(Enum);
-			writer.WriteType(UnderlyingProperty);
 		}
 
 		/// <inheritdoc/>

@@ -374,19 +374,22 @@ namespace EpicGames.UHT.Types
 	/// Instance of a UCLASS, UINTERFACE, or a native interface
 	/// </summary>
 	[UhtEngineClass(Name = "Class")]
-	public class UhtClass : UhtStruct
+	public partial class UhtClass : UhtStruct
 	{
+		[UhtElement]
 		private List<UhtDeclaration>? _declarations = null;
 
 		/// <summary>
 		/// Configuration section
 		/// </summary>
+		[UhtElement]
 		public string Config { get; set; } = String.Empty;
 
 		/// <summary>
 		/// If needed, the #if block define for the serializer
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtDefineScope SerializerDefineScope { get; set; } = UhtDefineScope.None;
 
 		/// <summary>
@@ -401,35 +404,41 @@ namespace EpicGames.UHT.Types
 		/// does not respect removing class flags in a derived class.
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public EClassFlags ClassFlags { get; set; } = EClassFlags.None;
 
 		/// <summary>
 		/// Class cast flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public EClassCastFlags ClassCastFlags { get; set; } = EClassCastFlags.None;
 
 		/// <summary>
 		/// Export flags not present in the engine
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtClassExportFlags ClassExportFlags { get; set; } = UhtClassExportFlags.None;
 
 		/// <summary>
 		/// Type of the class
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtClassType ClassType { get; set; } = UhtClassType.Class;
 
 		/// <summary>
 		/// Type of archivers present
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtSerializerArchiveType SerializerArchiveType { get; set; } = UhtSerializerArchiveType.None;
 
 		/// <summary>
 		/// Line number of the prolog
 		/// </summary>
+		[UhtElement]
 		public int PrologLineNumber { get; set; } = -1;
 
 		/// <summary>
@@ -441,83 +450,97 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Line number o the generated body statement
 		/// </summary>
+		[UhtElement]
 		public int GeneratedBodyLineNumber { get; set; } = -1;
 
 		/// <summary>
 		/// Access of the generated body
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtAccessSpecifier GeneratedBodyAccessSpecifier { get; set; } = UhtAccessSpecifier.None;
 
 		/// <summary>
 		/// True if GENERATED_BODY was used.  If false, GENERATED_UCLASS_BODY was used.
 		/// </summary>
+		[UhtElement]
 		public bool HasGeneratedBody { get; set; } = false;
 
 		#region Class specifier parse time values (not interfaces)
 		/// <summary>
 		/// Engine class flags removed
 		/// </summary>
+		[UhtElement]
 		public EClassFlags RemovedClassFlags { get; set; } = EClassFlags.None;
 
 		/// <summary>
 		/// Class within identifier
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public string ClassWithinIdentifier { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Collection of show categories
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> ShowCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of hide categories
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> HideCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of auto expand categories
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> AutoExpandCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of auto collapse categories
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> AutoCollapseCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of prioritize categories
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> PrioritizeCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of show functions
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> ShowFunctions { get; } = [];
 
 		/// <summary>
 		/// Collection of hide functions
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> HideFunctions { get; } = [];
 
 		/// <summary>
 		/// Sparse class data types
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> SparseClassDataTypes { get; } = [];
 
 		/// <summary>
 		/// Class group names
 		/// </summary>
 		[JsonIgnore]
+		[UhtElement]
 		public List<string> ClassGroupNames { get; } = [];
 
 		/// <summary>
@@ -702,6 +725,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Line number containing the VINTERFACES macro
 		/// </summary>
+		[UhtElement]
 		public int VerseInterfacesLine { get; set; } = 0;
 
 		/// <summary>
@@ -728,6 +752,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
+		[UhtElement]
 		public List<UhtTokenList>? VerseInterfaceIdentifiers { get; set; } = null;
 
 		private static readonly List<UhtClass> s_emptyVerseInterfaces = [];
@@ -749,74 +774,14 @@ namespace EpicGames.UHT.Types
 			ClassWithin = this;
 		}
 
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtClass(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		#region Input cache support methods
+		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "This method is referenced by generated code")]
+		private void OnCacheReadBegin(UhtInputCacheReader reader)
 		{
 			ClassWithin = this;
-			_declarations = reader.ReadOptionalList<UhtDeclaration>((reader) => new(reader));
-			Config = reader.ReadString();
-			SerializerDefineScope = (UhtDefineScope)reader.ReadUInt64();
-			ClassFlags = (EClassFlags)reader.ReadUInt64();
-			ClassCastFlags = (EClassCastFlags)reader.ReadUInt64();
-			ClassExportFlags = (UhtClassExportFlags)reader.ReadUInt64();
-			ClassType = (UhtClassType)reader.ReadUInt8();
-			SerializerArchiveType = (UhtSerializerArchiveType)reader.ReadUInt8();
-			PrologLineNumber = reader.ReadInt32();
-			GeneratedBodyLineNumber = reader.ReadInt32();
-			GeneratedBodyAccessSpecifier = (UhtAccessSpecifier)reader.ReadUInt8();
-			HasGeneratedBody = reader.ReadBoolean();
-			RemovedClassFlags = (EClassFlags)reader.ReadUInt64();
-			ClassWithinIdentifier = reader.ReadString();
-			ShowCategories = reader.ReadList((reader) => reader.ReadString());
-			HideCategories = reader.ReadList((reader) => reader.ReadString());
-			AutoExpandCategories = reader.ReadList((reader) => reader.ReadString());
-			AutoCollapseCategories = reader.ReadList((reader) => reader.ReadString());
-			PrioritizeCategories = reader.ReadList((reader) => reader.ReadString());
-			ShowFunctions = reader.ReadList((reader) => reader.ReadString());
-			HideFunctions = reader.ReadList((reader) => reader.ReadString());
-			SparseClassDataTypes = reader.ReadList((reader) => reader.ReadString());
-			ClassGroupNames = reader.ReadList((reader) => reader.ReadString());
-			VerseInterfacesLine = reader.ReadInt32();
-			VerseInterfaceIdentifiers = reader.ReadOptionalList((reader) => new UhtTokenList(reader));
 		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteOptionalVariableLengthArray(_declarations, (writer, x) => { x.Write(writer); });
-			writer.WriteString(Config);
-			writer.WriteUInt64((ulong)SerializerDefineScope);
-			writer.WriteUInt64((ulong)ClassFlags);
-			writer.WriteUInt64((ulong)ClassCastFlags);
-			writer.WriteUInt64((ulong)ClassExportFlags);
-			writer.WriteUInt8((byte)ClassType);
-			writer.WriteUInt8((byte)SerializerArchiveType);
-			writer.WriteInt32(PrologLineNumber);
-			writer.WriteInt32(GeneratedBodyLineNumber);
-			writer.WriteUInt8((byte)GeneratedBodyAccessSpecifier);
-			writer.WriteBoolean(HasGeneratedBody);
-			writer.WriteUInt64((ulong)RemovedClassFlags);
-			writer.WriteString(ClassWithinIdentifier);
-			writer.WriteVariableLengthArray(ShowCategories, (writer, x) => writer.WriteString(x));
-			writer.WriteVariableLengthArray(HideCategories, (writer, x) => writer.WriteString(x));
-			writer.WriteVariableLengthArray(AutoExpandCategories, (writer, x) => writer.WriteString(x));
-			writer.WriteVariableLengthArray(AutoCollapseCategories, (writer, x) => writer.WriteString(x));
-			writer.WriteVariableLengthArray(PrioritizeCategories, (writer, x) => writer.WriteString(x));
-			writer.WriteVariableLengthArray(ShowFunctions, (writer, x) => writer.WriteString(x));
-			writer.WriteVariableLengthArray(HideFunctions, (writer, x) => writer.WriteString(x));
-			writer.WriteVariableLengthArray(SparseClassDataTypes, (writer, x) => writer.WriteString(x));
-			writer.WriteVariableLengthArray(ClassGroupNames, (writer, x) => writer.WriteString(x));
-			writer.WriteInt32(VerseInterfacesLine);
-			writer.WriteOptionalVariableLengthArray(VerseInterfaceIdentifiers, (writer, x) => x.Write(writer));
-		}
+		#endregion
 
 		/// <summary>
 		/// Add the given list of tokens as a possible declaration

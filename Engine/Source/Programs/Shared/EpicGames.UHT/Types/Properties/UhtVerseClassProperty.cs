@@ -11,8 +11,8 @@ namespace EpicGames.UHT.Types
 	/// FVerseClassProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "VerseClassProperty", IsProperty = true)]
-	public class UhtVerseClassProperty : UhtClassProperty
+	[UhtEngineClass(Name = "VerseClassProperty")]
+	public partial class UhtVerseClassProperty : UhtClassProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "VerseClassProperty";
@@ -34,24 +34,6 @@ namespace EpicGames.UHT.Types
 			{
 				throw new UhtIceException($"Improper UhtObjectCppForm.{cppForm} for an UhtVerseClassProperty");
 			}
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtVerseClassProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

@@ -15,8 +15,8 @@ namespace EpicGames.UHT.Types
 	/// FSetProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "SetProperty", IsProperty = true)]
-	public class UhtSetProperty : UhtContainerBaseProperty
+	[UhtEngineClass(Name = "SetProperty")]
+	public partial class UhtSetProperty : UhtContainerBaseProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "SetProperty";
@@ -55,24 +55,6 @@ namespace EpicGames.UHT.Types
 			ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToSetElement);
 			ValueProperty.Outer = this;
 			ValueProperty.MetaData.Clear();
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtSetProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

@@ -68,7 +68,7 @@ public sealed class ReadOnlyWrapperGenerator : IIncrementalGenerator
 					continue;
 				}
 				handWrittenNames.Add(property.Name);
-				string type = ReadOnlyTypeMapping.Fq(property.Type);
+				string type = property.Type.NullableFullyQualifiedName;
 				(bool isObsolete, string? obsoleteMessage, bool obsoleteIsError) = ReadObsolete(property);
 				handWrittenMembers.Add(new(
 					property.Name,
@@ -119,12 +119,12 @@ public sealed class ReadOnlyWrapperGenerator : IIncrementalGenerator
 
 		return new(
 			HintName: Sanitize(target.ToDisplayString()) + ".ReadOnly.g.cs",
-			SourceFqn: target.ToDisplayString(ReadOnlyTypeMapping.FullyQualifiedFormat),
+			SourceFqn: target.NullableFullyQualifiedName,
 			SourceNamespace: sourceNamespace,
-			SourceTypeKeyword: TypeKeyword(target),
+			SourceTypeKeyword: target.TypeKeyword,
 			SourceName: target.Name,
 			SourceIsPartial: IsPartial(target, cancellationToken),
-			Accessibility: AccessibilityKeyword(target),
+			Accessibility: target.AccessibilityKeyword,
 			WrapperNamespace: names.WrapperNamespace,
 			WrapperName: names.WrapperName,
 			WrapperFqn: wrapperFqn,
@@ -193,7 +193,7 @@ public sealed class ReadOnlyWrapperGenerator : IIncrementalGenerator
 		{
 			foreach (IPropertySymbol property in current.GetMembers(name).OfType<IPropertySymbol>())
 			{
-				if (!property.IsStatic && property is { DeclaredAccessibility: Accessibility.Public, GetMethod: not null } && ReadOnlyTypeMapping.Fq(property.Type) == typeDisplay)
+				if (!property.IsStatic && property is { DeclaredAccessibility: Accessibility.Public, GetMethod: not null } && property.Type.NullableFullyQualifiedName == typeDisplay)
 				{
 					return true;
 				}
@@ -204,12 +204,9 @@ public sealed class ReadOnlyWrapperGenerator : IIncrementalGenerator
 
 	private static (bool, string?, bool) ReadObsolete(ISymbol symbol)
 	{
-		foreach (AttributeData attribute in symbol.GetAttributes())
+		AttributeData? attribute = symbol.FindAttribute("System.ObsoleteAttribute");
+		if (attribute != null)
 		{
-			if (attribute.AttributeClass?.ToDisplayString() != "System.ObsoleteAttribute")
-			{
-				continue;
-			}
 			string? message = attribute.ConstructorArguments.Length > 0 ? attribute.ConstructorArguments[0].Value as string : null;
 			bool isError = attribute.ConstructorArguments.Length > 1 && attribute.ConstructorArguments[1].Value is true;
 			return (true, message, isError);
@@ -303,21 +300,6 @@ public sealed class ReadOnlyWrapperGenerator : IIncrementalGenerator
 		}
 		return false;
 	}
-
-	private static string TypeKeyword(INamedTypeSymbol type)
-	{
-		if (type.IsRecord)
-		{
-			return type.IsValueType ? "record struct" : "record";
-		}
-		return type.IsValueType ? "struct" : "class";
-	}
-
-	private static string AccessibilityKeyword(INamedTypeSymbol type) => type.DeclaredAccessibility switch
-	{
-		Accessibility.Internal => "internal",
-		_ => "public",
-	};
 
 	private static string Qualify(string @namespace, string name) => "global::" + (@namespace.Length == 0 ? "" : @namespace + ".") + name;
 

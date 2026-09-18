@@ -16,8 +16,8 @@ namespace EpicGames.UHT.Types
 	/// FStructProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "StructProperty", IsProperty = true)]
-	public class UhtStructProperty : UhtProperty
+	[UhtEngineClass(Name = "StructProperty")]
+	public partial class UhtStructProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "StructProperty";
@@ -41,6 +41,7 @@ namespace EpicGames.UHT.Types
 		/// USTRUCT referenced by the property
 		/// </summary>
 		[JsonConverter(typeof(UhtTypeSourceNameJsonConverter<UhtScriptStruct>))]
+		[UhtElement]
 		public UhtScriptStruct ScriptStruct { get; set; }
 
 		/// <summary>
@@ -55,26 +56,6 @@ namespace EpicGames.UHT.Types
 			PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
 
 			UpdateCaps();
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtStructProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			ScriptStruct = (reader.ReadType() as UhtScriptStruct)!;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(ScriptStruct);
 		}
 
 		/// <inheritdoc/>
@@ -521,19 +502,22 @@ namespace EpicGames.UHT.Types
 	/// FStructProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	public class UhtTemplateStructProperty : UhtStructProperty
+	[UhtEngineClass]
+	public partial class UhtTemplateStructProperty : UhtStructProperty
 	{
 		/// <summary>
 		/// When using the template wrapper pattern that provides a template wrapper to an existing structure that
 		/// can reference types, this is the name of the template.  For example, FInstancedStruct has TInstancedStruct
 		/// as a wrapper template.
 		/// </summary>
+		[UhtElement]
 		public string TemplateWrapperName { get; init; }
 
 		/// <summary>
 		/// The structure being wrapped by the template wrapper
 		/// </summary>
 		[JsonConverter(typeof(UhtTypeSourceNameJsonConverter<UhtScriptStruct>))]
+		[UhtElement]
 		public UhtScriptStruct TemplateArgumentStruct { get; init; }
 
 		/// <summary>
@@ -547,28 +531,6 @@ namespace EpicGames.UHT.Types
 		{
 			TemplateWrapperName = templateWrapperName;
 			TemplateArgumentStruct = templateArgumentStruct;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtTemplateStructProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			TemplateWrapperName = reader.ReadString();
-			TemplateArgumentStruct = (reader.ReadType() as UhtScriptStruct)!;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteString(TemplateWrapperName);
-			writer.WriteType(TemplateArgumentStruct);
 		}
 
 		/// <inheritdoc/>

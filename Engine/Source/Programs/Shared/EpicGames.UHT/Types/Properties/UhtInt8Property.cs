@@ -12,8 +12,8 @@ namespace EpicGames.UHT.Types
 	/// FInt8Property
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "Int8Property", IsProperty = true)]
-	public class UhtInt8Property : UhtNumericProperty
+	[UhtEngineClass(Name = "Int8Property")]
+	public partial class UhtInt8Property : UhtNumericProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "Int8Property";
@@ -27,24 +27,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="propertySettings">Property settings</param>
 		public UhtInt8Property(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtInt8Property(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

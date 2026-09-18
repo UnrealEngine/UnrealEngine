@@ -33,13 +33,14 @@ namespace EpicGames.UHT.Types
 	/// FByteProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "ByteProperty", IsProperty = true)]
-	public class UhtByteProperty : UhtNumericProperty
+	[UhtEngineClass(Name = "ByteProperty")]
+	public partial class UhtByteProperty : UhtNumericProperty
 	{
 		/// <summary>
 		/// Referenced enumeration (TEnumAsByte)
 		/// </summary>
 		[JsonConverter(typeof(UhtNullableTypeSourceNameJsonConverter<UhtEnum>))]
+		[UhtElement]
 		public UhtEnum? Enum { get; set; }
 
 		/// <inheritdoc/>
@@ -91,6 +92,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Form in which the uint8 was specified
 		/// </summary>
+		[UhtElement]
 		public UhtByteCppForm CppForm { get; init; } = UhtByteCppForm.UnsignedInt8;
 
 		/// <inheritdoc/>
@@ -120,28 +122,6 @@ namespace EpicGames.UHT.Types
 				PropertyCaps |= UhtPropertyCaps.IsRigVMEnum;
 				PropertyCaps |= UhtPropertyCaps.IsRigVMEnumAsByte;
 			}
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtByteProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			Enum = reader.ReadType() as UhtEnum;
-			CppForm = (UhtByteCppForm)reader.ReadUInt8();
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(Enum);
-			writer.WriteUInt8((byte)CppForm);
 		}
 
 		/// <inheritdoc/>

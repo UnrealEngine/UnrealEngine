@@ -12,8 +12,8 @@ namespace EpicGames.UHT.Types
 	/// FSoftObjectProperty
 	/// </summary>
 	[UnrealHeaderTool]
-	[UhtEngineClass(Name = "SoftObjectProperty", IsProperty = true)]
-	public class UhtSoftObjectProperty : UhtObjectPropertyBase
+	[UhtEngineClass(Name = "SoftObjectProperty")]
+	public partial class UhtSoftObjectProperty : UhtObjectPropertyBase
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "SoftObjectProperty";
@@ -42,24 +42,6 @@ namespace EpicGames.UHT.Types
 		{
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.CanExposeOnSpawn |
 				UhtPropertyCaps.CanHaveConfig | UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint;
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtSoftObjectProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

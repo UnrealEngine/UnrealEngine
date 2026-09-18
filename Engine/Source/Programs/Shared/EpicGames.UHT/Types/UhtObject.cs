@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -11,7 +12,7 @@ namespace EpicGames.UHT.Types
 	/// Represents a UObject in the engine
 	/// </summary>
 	[UhtEngineClass(Name = "Object")]
-	public abstract class UhtObject : UhtType
+	public abstract partial class UhtObject : UhtType
 	{
 
 		/// <summary>
@@ -24,7 +25,7 @@ namespace EpicGames.UHT.Types
 		/// Unique index of the object
 		/// </summary>
 		[JsonIgnore]
-		public int ObjectTypeIndex { get; }
+		public int ObjectTypeIndex { get; internal set; }
 
 		/// <summary>
 		/// Index that can be used to sort a list of objects.  Not set until before bases are resolved.
@@ -66,23 +67,14 @@ namespace EpicGames.UHT.Types
 			ObjectTypeIndex = Session.GetNextObjectTypeIndex();
 		}
 
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		protected UhtObject(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		#region Input cache support methods
+		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "This method is referenced by generated code")]
+		private void OnCacheReadBegin(UhtInputCacheReader reader)
 		{
 			ObjectTypeIndex = Session.GetNextObjectTypeIndex();
 		}
+		#endregion
 
-		/// <summary>
-		/// Write the type to the archive writer
-		/// </summary>
-		/// <param name="writer">Destination cache writer</param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-		}
 	}
 }

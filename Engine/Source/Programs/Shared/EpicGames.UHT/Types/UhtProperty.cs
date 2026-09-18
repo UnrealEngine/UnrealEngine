@@ -1024,10 +1024,9 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents FProperty fields
 	/// </summary>
-	[UhtEngineClass(Name = "Field", IsProperty = true)] // This is here just so it is defined
-	[UhtEngineClass(Name = "Property", IsProperty = true)]
+	[UhtEngineClass(Names = ["Field", "Property"])] // Field is here just so it is defined
 	[DebuggerDisplay("Name = {SourceName}, Type = {TypeTokens}")]
-	public abstract class UhtProperty : UhtType
+	public abstract partial class UhtProperty : UhtType
 	{
 		#region Constants
 		/// <summary>
@@ -1115,6 +1114,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// If set, the name was set via a UPROPERTY or UPARAM
 		/// </summary>
+		[UhtElement]
 		public string VerseNameOverride { get; set; } = String.Empty;
 
 		/// <summary>
@@ -1126,12 +1126,14 @@ namespace EpicGames.UHT.Types
 		/// Property category
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtPropertyCategory PropertyCategory { get; set; } = UhtPropertyCategory.Member;
 
 		/// <summary>
 		/// Engine property flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public EPropertyFlags PropertyFlags { get; set; }
 
 		/// <summary>
@@ -1139,6 +1141,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtPropertyCaps PropertyCaps { get; set; }
 
 		/// <summary>
@@ -1146,30 +1149,35 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public EPropertyFlags DisallowPropertyFlags { get; set; } = EPropertyFlags.None;
 
 		/// <summary>
 		/// UHT specified property flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtPropertyExportFlags PropertyExportFlags { get; set; } = UhtPropertyExportFlags.Public;
 
 		/// <summary>
 		/// Reference type of the property
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtPropertyRefQualifier RefQualifier { get; set; } = UhtPropertyRefQualifier.None;
 
 		/// <summary>
 		/// Pointer type of the property
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtPointerType PointerType { get; set; } = UhtPointerType.None;
 
 		/// <summary>
 		/// Allocator to be used with containers
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
+		[UhtElement]
 		public UhtPropertyAllocator Allocator { get; set; } = UhtPropertyAllocator.Default;
 
 		/// <summary>
@@ -1181,21 +1189,25 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Replication notify name
 		/// </summary>
+		[UhtElement]
 		public string? RepNotifyName { get; set; } = null;
 
 		/// <summary>
 		/// Fixed array size
 		/// </summary>
+		[UhtElement]
 		public string? ArrayDimensions { get; set; } = null;
 
 		/// <summary>
 		/// Property setter
 		/// </summary>
+		[UhtElement]
 		public string? Setter { get; set; } = null;
 
 		/// <summary>
 		/// Property getter
 		/// </summary>
+		[UhtElement]
 		public string? Getter { get; set; } = null;
 
 		/// <summary>
@@ -1203,11 +1215,13 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
+		[UhtElement]
 		public List<UhtToken>? DefaultValueTokens { get; set; } = null;
 
 		/// <summary>
 		/// If true, this property is a bit field
 		/// </summary>
+		[UhtElement]
 		public bool IsBitfield { get; set; } = false;
 
 		///<inheritdoc/>
@@ -1339,29 +1353,10 @@ namespace EpicGames.UHT.Types
 			TypeTokens = propertySettings.TypeTokens;
 		}
 
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		protected UhtProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		#region Input cache support methods
+		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
+		private void OnCacheReadEnd(UhtInputCacheReader reader)
 		{
-			VerseNameOverride = reader.ReadString();
-			PropertyCategory = (UhtPropertyCategory)reader.ReadUInt64();
-			PropertyFlags = (EPropertyFlags)reader.ReadUInt64();
-			PropertyCaps = (UhtPropertyCaps)reader.ReadUInt64();
-			DisallowPropertyFlags = (EPropertyFlags)reader.ReadUInt64();
-			PropertyExportFlags = (UhtPropertyExportFlags)reader.ReadUInt64();
-			Allocator = (UhtPropertyAllocator)reader.ReadUInt64();
-			RefQualifier = (UhtPropertyRefQualifier)reader.ReadUInt64();
-			PointerType = (UhtPointerType)reader.ReadUInt64();
-			RepNotifyName = reader.ReadOptionalString();
-			ArrayDimensions = reader.ReadOptionalString();
-			Setter = reader.ReadOptionalString();
-			Getter = reader.ReadOptionalString();
-			DefaultValueTokens = reader.ReadOptionalTokenList();
-			IsBitfield = reader.ReadBoolean();
-
 			if (Outer is UhtProperty outerProperty)
 			{
 				TypeTokens = new(outerProperty.TypeTokens.AllTokens, outerProperty.TypeTokens.Segments, reader);
@@ -1374,29 +1369,9 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
+		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
+		private void OnCacheWriteEnd(UhtInputCacheWriter writer)
 		{
-			base.Write(writer);
-			writer.WriteString(VerseNameOverride);
-			writer.WriteUInt64((ulong)PropertyCategory);
-			writer.WriteUInt64((ulong)PropertyFlags);
-			writer.WriteUInt64((ulong)PropertyCaps);
-			writer.WriteUInt64((ulong)DisallowPropertyFlags);
-			writer.WriteUInt64((ulong)PropertyExportFlags);
-			writer.WriteUInt64((ulong)Allocator);
-			writer.WriteUInt64((ulong)RefQualifier);
-			writer.WriteUInt64((ulong)PointerType);
-			writer.WriteOptionalString(RepNotifyName);
-			writer.WriteOptionalString(ArrayDimensions);
-			writer.WriteOptionalString(Setter);
-			writer.WriteOptionalString(Getter);
-			writer.WriteOptionalVariableLengthTokenArray(DefaultValueTokens);
-			writer.WriteBoolean(IsBitfield);
-
 			if (Outer is not UhtProperty)
 			{
 				writer.WriteVariableLengthTokenArray(TypeTokens.AllTokens.Span);
@@ -1404,6 +1379,7 @@ namespace EpicGames.UHT.Types
 			}
 			TypeTokens.Write(writer);
 		}
+		#endregion
 
 		#region Text and code generation support
 		/// <summary>

@@ -14,7 +14,8 @@ namespace EpicGames.UHT.Types
 	/// Internal only void property for void return types
 	/// </summary>
 	[UnrealHeaderTool]
-	public class UhtVoidProperty : UhtProperty
+	[UhtEngineClass]
+	public partial class UhtVoidProperty : UhtProperty
 	{
 		/// <inheritdoc/>
 		public override string EngineClassName => "UHTVoidProperty";
@@ -31,24 +32,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="propertySettings">Property settings</param>
 		public UhtVoidProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		public UhtVoidProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
+using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
@@ -11,10 +12,12 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Common base class for containers with a value
 	/// </summary>
-	public abstract class UhtContainerBaseProperty : UhtProperty
+	[UhtEngineClass]
+	public abstract partial class UhtContainerBaseProperty : UhtProperty
 	{
 
 		/// <inheritdoc/>
+		[UhtElement]
 		public UhtProperty ValueProperty { get; set; }
 
 		/// <summary>
@@ -27,26 +30,6 @@ namespace EpicGames.UHT.Types
 			ValueProperty = value;
 			PropertyCaps = (PropertyCaps & ~(UhtPropertyCaps.CanBeInstanced | UhtPropertyCaps.CanHaveConfig)) |
 				(ValueProperty.PropertyCaps & (UhtPropertyCaps.CanBeInstanced | UhtPropertyCaps.CanHaveConfig));
-		}
-
-		/// <summary>
-		/// Construct a type from the cache
-		/// </summary>
-		/// <param name="reader">Reader</param>
-		/// <param name="outer">Outer type</param>
-		protected UhtContainerBaseProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
-		{
-			ValueProperty = (reader.ReadType() as UhtProperty)!;
-		}
-
-		/// <summary>
-		/// Write the output type
-		/// </summary>
-		/// <param name="writer"></param>
-		public override void Write(UhtInputCacheWriter writer)
-		{
-			base.Write(writer);
-			writer.WriteType(ValueProperty);
 		}
 
 		/// <inheritdoc/>
