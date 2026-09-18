@@ -2174,7 +2174,8 @@ public:
 					&CalleeFunction == Config.InProgram._MakeMessageInternalFunction.Get() ||
 					&CalleeFunction == Config.InProgram._MakeMessageLiteralFunction.Get() ||
 					&CalleeFunction == Config.InProgram._MakeAssetFunction.Get() ||
-					&CalleeFunction == Config.InProgram._MakeCollisionProfileFunction.Get())
+					&CalleeFunction == Config.InProgram._MakeCollisionProfileFunction.Get() ||
+					&CalleeFunction == Config.InProgram._MakeProxyListenableFunction.Get())
 				// clang-format on
 				{
 					const uLang::CTypeBase* ReturnType = Invocation.GetResultType(Config.InProgram);

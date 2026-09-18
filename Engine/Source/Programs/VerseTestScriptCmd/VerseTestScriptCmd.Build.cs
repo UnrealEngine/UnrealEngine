@@ -53,6 +53,7 @@ public class VerseTestScriptCmd : ModuleRules
 					"VerseJSON",
 					"VerseSimulation",
 					"VerseSpatialMath",
+					"VerseTimer",
 					"VerseModifier"
 				});
 				break;

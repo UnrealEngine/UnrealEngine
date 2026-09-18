@@ -492,6 +492,7 @@ public:
     TCachedIntrinsicDefinition<CFunction> _MakeMessageLiteralFunction{ *this, "/Verse.org/Verse/MakeMessageLiteral" };
     TCachedIntrinsicDefinition<CFunction> _MakeAssetFunction{ *this, "/Verse.org/Assets/MakeAsset" };
     TCachedIntrinsicDefinition<CFunction> _MakeCollisionProfileFunction{ *this, "/Verse.org/SceneGraph/MakeCollisionProfile" };
+    TCachedIntrinsicDefinition<CFunction> _MakeProxyListenableFunction{ *this, "/Verse.org/Verse/MakeProxyListenable" };
 
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};

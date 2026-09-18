@@ -5,6 +5,7 @@
 #include "Misc/Optional.h"
 #include "Verse.h"
 #include "VerseDiagnostic.h"
+#include "VerseProxyListenable.h"
 
 namespace verse::Verse
 {
@@ -250,6 +251,11 @@ verse::string Verse_Verse_org_Verse_module_impl::Char8ToString(verse::char8 Char
 verse::string Verse_Verse_org_Verse_module_impl::Char32ToString(verse::char32 Character)
 {
 	return verse::Verse::ToString(Character);
+}
+
+TNonNullPtr<verse::proxy_listenable> Verse_Verse_org_Verse_module_impl::MakeProxyListenable(TInterfaceInstance<verse::listenable> L)
+{
+	return verse::Verse::MakeProxyListenable(L);
 }
 
 }

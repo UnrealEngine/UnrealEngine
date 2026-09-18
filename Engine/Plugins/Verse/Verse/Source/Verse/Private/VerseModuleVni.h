@@ -12,6 +12,9 @@ namespace verse
 class classifiable_subset;
 class classifiable_subset_var;
 class classifiable_subset_key;
+class listenable;
+class proxy_listenable;
+class clock;
 
 VMODULE(Verse = (name = "Verse"))
 class Verse_Verse_org_Verse_module_impl : public UObject
@@ -164,9 +167,16 @@ public:
 	UFUNCTION(Verse = (verse_callable, name = "ToString(:char32)"))
 	static verse::string Char32ToString(verse::char32 Character);
 
+	UFUNCTION(Verse = (verse_callable, name = "MakeProxyListenable(:(/Verse.org/Verse:)listenable(payload) where payload)"))
+	static TNonNullPtr<verse::proxy_listenable> MakeProxyListenable(TInterfaceInstance<verse::listenable> L);
+
+
 private:
 	UPROPERTY()
 	UE_VERSE_FIELD(TVal<double>, __VerseOnly_PiFloat, {});
+
+	UPROPERTY()
+	UE_VERSE_FIELD(TInterfaceInstance<verse::clock>, SecondsSinceEpochClock, { EDefaultConstructNonNullPtr::UnsafeDoNotUse });
 };
 
 } // namespace verse
