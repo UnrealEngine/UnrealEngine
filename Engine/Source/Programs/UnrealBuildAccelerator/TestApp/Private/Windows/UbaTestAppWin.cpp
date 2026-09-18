@@ -687,6 +687,64 @@ int wmain(int argc, wchar_t* argv[])
 				DWORD written;
 				return WriteFile(si.hStdOutput, "out-tail", 8, &written, nullptr) ? 0 : GetLastError();
 			}
+			if (wcscmp(str, L"stdin-eof") == 0)
+			{
+				char value;
+				return _read(0, &value, 1) == 0 ? 0 : 93;
+			}
+			if (wcscmp(str, L"stdin-byte") == 0)
+			{
+				char value;
+				return _read(0, &value, 1) == 1 && value == 'x' ? 0 : 94;
+			}
+			if (wcsncmp(str, L"spawn-", 6) == 0)
+			{
+				bool pipeStdIn = wcscmp(str, L"spawn-pipe-stdin") == 0;
+				bool nullStdIn = wcscmp(str, L"spawn-null-stdin") == 0;
+				if (!pipeStdIn && !nullStdIn && wcscmp(str, L"spawn-invalid-stdin") != 0)
+					return 95;
+
+				HANDLE readPipe = nullptr;
+				HANDLE writePipe = nullptr;
+				if (pipeStdIn)
+				{
+					SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
+					if (!CreatePipe(&readPipe, &writePipe, &sa, 0))
+						return GetLastError();
+					DWORD written;
+					if (!WriteFile(writePipe, "x", 1, &written, nullptr) || written != 1)
+					{
+						DWORD error = GetLastError();
+						CloseHandle(readPipe);
+						CloseHandle(writePipe);
+						return error ? error : ERROR_WRITE_FAULT;
+					}
+					CloseHandle(writePipe);
+					writePipe = nullptr;
+				}
+
+				STARTUPINFOW si = { sizeof(si) };
+				si.dwFlags = STARTF_USESTDHANDLES;
+				si.hStdInput = pipeStdIn ? readPipe : nullStdIn ? nullptr : INVALID_HANDLE_VALUE;
+				si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+				si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+				wchar_t childArg[2048];
+				swprintf_s(childArg, L"\"%s\" -stdout=%s", argv[0], pipeStdIn ? L"stdin-byte" : L"stdin-eof");
+				PROCESS_INFORMATION pi;
+				BOOL created = CreateProcessW(nullptr, childArg, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi);
+				DWORD createError = created ? ERROR_SUCCESS : GetLastError();
+				if (readPipe)
+					CloseHandle(readPipe);
+				if (!created)
+					return createError;
+				CloseHandle(pi.hThread);
+				if (WaitForSingleObject(pi.hProcess, INFINITE) != WAIT_OBJECT_0)
+					return GetLastError();
+				DWORD exitCode;
+				GetExitCodeProcess(pi.hProcess, &exitCode);
+				CloseHandle(pi.hProcess);
+				return exitCode;
+			}
 			bool defaultChild = wcsncmp(str, L"default-child-", 14) == 0;
 			if (defaultChild || wcsncmp(str, L"inherit-", 8) == 0)
 			{

@@ -3449,20 +3449,35 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		}
 	}
 
-	if (GetApplicationRules()[childRulesIndex].rules->AllowDetach())
+	bool allowDetach = GetApplicationRules()[childRulesIndex].rules->AllowDetach();
+	if (lpStartupInfo->dwFlags & STARTF_USESTDHANDLES)
 	{
-		if (lpStartupInfo->dwFlags & STARTF_USESTDHANDLES)
+		HANDLE in = lpStartupInfo->hStdInput;
+		bool replaceStdIn = !in || in == INVALID_HANDLE_VALUE;
+		bool consoleStdIn = false;
+		if (!replaceStdIn && !isDetouredHandle(in))
 		{
-			HANDLE in = lpStartupInfo->hStdInput;
-			if (in && in != INVALID_HANDLE_VALUE && !isDetouredHandle(in) && True_GetFileType(in) == FILE_TYPE_CHAR)
+			SetLastError(ERROR_SUCCESS);
+			DWORD fileType = True_GetFileType(in);
+			replaceStdIn = fileType == FILE_TYPE_UNKNOWN && GetLastError() != ERROR_SUCCESS;
+			consoleStdIn = fileType == FILE_TYPE_CHAR;
+		}
+
+		if (replaceStdIn || (allowDetach && consoleStdIn))
+		{
+			SECURITY_ATTRIBUTES nulSa = { sizeof(nulSa), NULL, TRUE };
+			nulStdIn = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &nulSa, OPEN_EXISTING, 0, NULL);
+			if (nulStdIn != INVALID_HANDLE_VALUE)
 			{
-				SECURITY_ATTRIBUTES nulSa = { sizeof(nulSa), NULL, TRUE };
-				nulStdIn = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &nulSa, OPEN_EXISTING, 0, NULL);
 				lpStartupInfo->hStdInput = nulStdIn;
-				DEBUG_LOG_DETOURED(L"CreateProcessW", L"Redirected console stdin to NUL (%ls)", testName.data);
+				DEBUG_LOG_DETOURED(L"CreateProcessW", L"Redirected %ls stdin to NUL (%ls)", replaceStdIn ? L"invalid" : L"console", testName.data);
 			}
 		}
-		else
+	}
+
+	if (allowDetach)
+	{
+		if (!(lpStartupInfo->dwFlags & STARTF_USESTDHANDLES))
 		{
 			// TODO: GenerateTLH triggers this assert
 

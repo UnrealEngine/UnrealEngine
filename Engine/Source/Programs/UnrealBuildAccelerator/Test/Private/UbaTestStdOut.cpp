@@ -225,6 +225,21 @@ namespace uba
 		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=inherit-set-console-interleaved"), expected, sizeof_array(expected));
 	}
 
+	UBA_TEST(StdOut, NullStdInProducesEof)
+	{
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=spawn-null-stdin"), nullptr, 0);
+	}
+
+	UBA_TEST(StdOut, InvalidStdInProducesEof)
+	{
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=spawn-invalid-stdin"), nullptr, 0);
+	}
+
+	UBA_TEST(StdOut, ValidStdInIsForwarded)
+	{
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=spawn-pipe-stdin"), nullptr, 0);
+	}
+
 	UBA_TEST(StdOut, NativeBurst)
 	{
 		Vector<ExpectedStdOutLine> expected;
