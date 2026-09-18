@@ -8,6 +8,7 @@
 #include "RigUnit_EvaluateChooser.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFProxyPlayerNode)
@@ -24,7 +25,9 @@ FUAFProxyPlayerNode::FUAFProxyPlayerNode(FUAFAnimGraphUpdateContext& Context, co
 
 void FUAFProxyPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", Desc.ProxyAsset);
+	// Trace the asset on the node, and an AssetInfo line to show up in the AssetInfo tracks
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(Desc.ProxyAsset)));
+	UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), Desc.ProxyAsset, Context.GetTotalWeight(), "Asset");
 
 	if (Desc.ProxyAsset)
 	{

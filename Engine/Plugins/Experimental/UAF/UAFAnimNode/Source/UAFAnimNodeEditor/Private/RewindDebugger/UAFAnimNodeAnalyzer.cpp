@@ -24,7 +24,7 @@ void FUAFAnimNodeAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_AnimOpList, "UAFAnimNode", "AnimOpList");
 	Builder.RouteEvent(RouteId_AnimNodeUpdate, "UAFAnimNode", "AnimNodeUpdate");
 	Builder.RouteEvent(RouteId_AnimNodeValue, "UAFAnimNode", "AnimNodeValue");
-	Builder.RouteEvent(RouteId_SequenceInfo, "UAFAnimNode", "SequenceInfo");
+	Builder.RouteEvent(RouteId_AssetInfo, "UAFAnimNode", "AssetInfo");
 }
 
 bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -73,16 +73,16 @@ bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			break;
 		}
 		
-		case RouteId_SequenceInfo:
+		case RouteId_AssetInfo:
 		{
 			uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 			double RecordingTime = EventData.GetValue<double>("RecordingTime");
 			uint64 RootGraphId = EventData.GetValue<uint64>("RootGraphId");
-			uint64 NodeId = EventData.GetValue<uint64>("NodeId");
-			uint64 Sequence = EventData.GetValue<uint64>("Sequence");
+			uint64 InstanceId = EventData.GetValue<uint64>("InstanceId");
+			uint64 AssetId = EventData.GetValue<uint64>("AssetId");
+			uint32 PropertyNameId = EventData.GetValue<uint32>("PropertyNameId");
 			float Weight = EventData.GetValue<float>("Weight");
-			float CurrentTime = EventData.GetValue<float>("CurrentTime");
-			Provider.AppendSequenceInfo(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, Sequence, Weight, CurrentTime);
+			Provider.AppendAssetInfo(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, InstanceId, AssetId, Weight, PropertyNameId);
 			break;
 		}
 

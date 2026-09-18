@@ -19,6 +19,40 @@
 
 #define UE_API UAFANIMNODE_API
 
+// Traced state of a blend space playing node for a single frame: the position it was asked to sample, and
+// the position it actually sampled after input filtering. Its details customization draws both on a
+// preview of the blend space.
+USTRUCT()
+struct FUAFBlendSpaceTraceInfo
+{
+	GENERATED_BODY()
+
+	FUAFBlendSpaceTraceInfo() = default;
+	FUAFBlendSpaceTraceInfo(const UBlendSpace* InAsset, const FVector& InInput, const FVector& InFiltered)
+		: Asset(InAsset)
+		, InputX(static_cast<float>(InInput.X))
+		, InputY(static_cast<float>(InInput.Y))
+		, FilteredX(static_cast<float>(InFiltered.X))
+		, FilteredY(static_cast<float>(InFiltered.Y))
+	{
+	}
+
+	UPROPERTY(VisibleAnywhere, Category = Properties)
+	TWeakObjectPtr<const UBlendSpace> Asset;
+
+	UPROPERTY(VisibleAnywhere, Category = Properties)
+	float InputX = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = Properties)
+	float InputY = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = Properties)
+	float FilteredX = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = Properties)
+	float FilteredY = 0.0f;
+};
+
 namespace UE::UAF
 {
 	USTRUCT(DisplayName = "Blend Space Player")

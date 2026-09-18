@@ -19,6 +19,21 @@
 
 #define UE_API UAFANIMNODE_API
 
+class UAnimSequence;
+
+USTRUCT()
+struct FUAFSequenceTraceInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = Properties)
+	TWeakObjectPtr<const UAnimSequence> AnimSequence;
+
+	UPROPERTY(VisibleAnywhere, Category = Properties)
+	float CurrentTimeSeconds = 0.0f;
+};
+
+
 namespace UE::UAF
 {
 	// Anim node shared data for playing an AnimSequence

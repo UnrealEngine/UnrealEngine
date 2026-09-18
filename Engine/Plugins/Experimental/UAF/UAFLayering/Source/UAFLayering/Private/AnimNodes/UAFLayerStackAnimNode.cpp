@@ -6,6 +6,7 @@
 #include "UAFLayerStack.h"
 #include "AnimNodes/UAFLayerAnimNode.h"
 #include "Logging/StructuredLog.h"
+#include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 
@@ -126,7 +127,10 @@ namespace UE::UAF::Layering
 #endif
 		
 		FUAFAnimNode::PreUpdate(Context);
-		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", NodeDesc.LayerStack);
+
+		// Trace the asset on the node, and an AssetInfo line to show up in the AssetInfo tracks
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(NodeDesc.LayerStack)));
+		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), NodeDesc.LayerStack, Context.GetTotalWeight(), "Asset");
 		
 		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
 		for (int32 SlotIndex = 0; SlotIndex < LayerStateTracker.Num(); ++SlotIndex)

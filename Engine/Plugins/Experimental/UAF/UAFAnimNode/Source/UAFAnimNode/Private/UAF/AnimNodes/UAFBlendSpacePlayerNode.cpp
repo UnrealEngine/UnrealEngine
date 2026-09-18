@@ -99,13 +99,12 @@ namespace UE::UAF
 
 		FVector BlendParameters(Data->XAxisSamplePoint.GetValue(Context.GetVariablesOwner()), Data->YAxisSamplePoint.GetValue(Context.GetVariablesOwner()), 0.0f);
 
-		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", BlendSpace);
-		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "InputX", BlendParameters.X);
-		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "InputY", BlendParameters.Y);
-		
 		const FVector FilteredBlendParams = BlendSpace->FilterInput(&BlendFilter, BlendParameters, DeltaTime);
-		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "FilteredX", FilteredBlendParams.X);
-		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "FilteredY", FilteredBlendParams.Y);
+
+		// Trace the asset on the node, and also add it to AssetInfo tracks
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset",
+			FConstStructView::Make(FUAFBlendSpaceTraceInfo(BlendSpace, BlendParameters, FilteredBlendParams)));
+		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), BlendSpace, Context.GetTotalWeight(), "Asset");
 
 		if (BlendSpace->UpdateBlendSamples(FilteredBlendParams, DeltaTime, BlendSamplesData, CachedTriangulationIndex))
 		{

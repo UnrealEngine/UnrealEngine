@@ -2,6 +2,7 @@
 
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 
@@ -83,8 +84,11 @@ void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	}
 #endif // WITH_EDITOR
 	
-	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind debugger.
-	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", Asset);
+	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind
+	// debugger, and list it in the asset info track.
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(Asset)));
+	UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), Asset, Context.GetTotalWeight(), "Asset");
+
 }
 #endif // UAF_TRACE_ENABLED || WITH_EDITOR
 

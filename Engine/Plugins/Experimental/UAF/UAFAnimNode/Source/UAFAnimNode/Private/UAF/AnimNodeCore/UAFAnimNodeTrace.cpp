@@ -32,14 +32,14 @@ UE_TRACE_EVENT_BEGIN(UAFAnimNode, AnimNodeUpdate)
 	UE_TRACE_EVENT_FIELD(uint64, NodeId)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(UAFAnimNode, SequenceInfo)
+UE_TRACE_EVENT_BEGIN(UAFAnimNode, AssetInfo)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64, RootGraphId)
-	UE_TRACE_EVENT_FIELD(uint64, NodeId)
-	UE_TRACE_EVENT_FIELD(uint64, Sequence)
+	UE_TRACE_EVENT_FIELD(uint64, InstanceId)
+	UE_TRACE_EVENT_FIELD(uint64, AssetId)
+	UE_TRACE_EVENT_FIELD(uint32, PropertyNameId)
 	UE_TRACE_EVENT_FIELD(float, Weight)
-	UE_TRACE_EVENT_FIELD(float, CurrentTime)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(UAFAnimNode, AnimNodeValue)
@@ -143,27 +143,30 @@ namespace UE::UAF
 		}
 	}
 
-	void TraceSequenceInfo(FUAFAnimGraphUpdateContext& Context, uint64 NodeId, const UObject* Sequence, float Weight, float CurrentTime)
+	void TraceAssetInfo(FUAFAnimGraphUpdateContext& Context, uint64 InstanceId, const UObject* Asset, float Weight, FName PropertyName)
 	{
 		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))
 		{
-			const FUAFAnimDebugContext& DebugContext = Context.GetDebugContext();
-
-			uint64 SequenceId = 0;
-			if (Sequence)
+			uint64 AssetId = 0;
+			if (Asset)
 			{
-				TRACE_OBJECT(Sequence);
-				SequenceId = FObjectTrace::GetObjectId(Sequence);
+				TRACE_OBJECT(Asset);
+				AssetId = FObjectTrace::GetObjectId(Asset);
 			}
 
-			UE_TRACE_LOG(UAFAnimNode,  SequenceInfo, UAFChannel)
-				<< SequenceInfo.Cycle(FPlatformTime::Cycles64())
-				<< SequenceInfo.RecordingTime(DebugContext.RecordingTime)
-				<< SequenceInfo.NodeId(NodeId)
-				<< SequenceInfo.RootGraphId(DebugContext.OuterGraphId)
-				<< SequenceInfo.Sequence(SequenceId)
-				<< SequenceInfo.Weight(Weight)
-				<< SequenceInfo.CurrentTime(CurrentTime);
+
+			const FUAFAnimDebugContext& DebugContext = Context.GetDebugContext();
+
+			uint32 NameId = FAnimTrace::OutputName(PropertyName);
+
+			UE_TRACE_LOG(UAFAnimNode, AssetInfo, UAFChannel)
+				<< AssetInfo.Cycle(FPlatformTime::Cycles64())
+				<< AssetInfo.RecordingTime(DebugContext.RecordingTime)
+				<< AssetInfo.InstanceId(InstanceId)
+				<< AssetInfo.AssetId(AssetId)
+				<< AssetInfo.RootGraphId(DebugContext.OuterGraphId)
+				<< AssetInfo.PropertyNameId(NameId)
+				<< AssetInfo.Weight(Weight);
 		}
 	}
 

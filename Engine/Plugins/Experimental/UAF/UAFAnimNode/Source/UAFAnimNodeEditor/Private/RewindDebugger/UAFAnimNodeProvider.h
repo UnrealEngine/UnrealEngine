@@ -59,27 +59,27 @@ struct FAnimNodeUpdateTimelineData
 	TraceServices::TPointTimeline<FAnimNodeUpdateData,FSmallPageSettings> NodeUpdateTimeline;
 };
 
-struct FSequenceInfoData
+struct FAssetInfoData
 {
 	double ProfileTime = 0.0;
 	double RecordingTime = 0.0;
 	uint64 GraphInstanceId = 0;
-	uint64 NodeId = 0;
-	uint64 Sequence = 0;
+	uint64 InstanceId = 0;
+	uint64 AssetId = 0;
+	uint32 NameId = 0;
 	float Weight = 0.0f;
-	float CurrentTime = 0.0f;
 };
 
-struct FSequenceInfoTimelineData
+struct FAssetInfoTimelineData
 {
-	FSequenceInfoTimelineData(TraceServices::IAnalysisSession& Session)
+	FAssetInfoTimelineData(TraceServices::IAnalysisSession& Session)
 		: GraphInstanceId(0),
 		NodeUpdateTimeline(Session.GetLinearAllocator())
 	{
 	}
 
 	uint64 GraphInstanceId;
-	TraceServices::TPointTimeline<FSequenceInfoData,FSmallPageSettings> NodeUpdateTimeline;
+	TraceServices::TPointTimeline<FAssetInfoData,FSmallPageSettings> NodeUpdateTimeline;
 };
 
 struct FAnimNodeValueData
@@ -148,14 +148,14 @@ public:
 	const FAnimOpData* GetAnimOpData(uint64 GraphInstanceId) const;
 	const FAnimNodeUpdateTimelineData* GetAnimNodeTimelineData(uint64 GraphInstanceId) const;
 	const FAnimNodeValueTimelineData* GetAnimNodeValueTimelineData(uint64 GraphInstanceId) const;
-	const FSequenceInfoTimelineData* GetSequenceInfoTimelineData(uint64 GraphInstanceId) const;
+	const FAssetInfoTimelineData* GetAssetInfoTimelineData(uint64 GraphInstanceId) const;
 	
 	void AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 ObjectInstanceId, uint64 GraphInstanceId, const TArrayView<const uint64>& ListData);
 	void AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId);
 	void AppendAnimNodeValue(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint8 TypeId, uint64 StructType, uint32 NameId, TConstArrayView<uint8> Value);
 	
 	void EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunctionRef<void(uint64 GraphInstanceId)> Callback) const;
-	void AppendSequenceInfo(double ProfileTime, double RecordingTime, uint64 GraphInstanceId, uint64 NodeId, uint64 Sequence, float Weight, float CurrentTime);
+	void AppendAssetInfo(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 InstanceId, uint64 AssetId, float Weight, uint32 PropertyNameId);
 
 private:
 	TraceServices::IAnalysisSession& Session;
@@ -164,7 +164,7 @@ private:
 	TMap<uint64, TSharedRef<FAnimOpData>> AnimOpData;
 	TMap<uint64, TSharedRef<FAnimNodeUpdateTimelineData>> AnimNodeUpdateTimelineData;
 	TMap<uint64, TSharedRef<FAnimNodeValueTimelineData>> AnimNodeValueTimelineData;
-	TMap<uint64, TSharedRef<FSequenceInfoTimelineData>> SequenceInfoTimelineData;
+	TMap<uint64, TSharedRef<FAssetInfoTimelineData>> AssetInfoTimelineData;
 
 	// map from object id to a list of graph instance ids that have evaluation data
 	TMultiMap<uint64, uint64> EvaluationGraphs;
