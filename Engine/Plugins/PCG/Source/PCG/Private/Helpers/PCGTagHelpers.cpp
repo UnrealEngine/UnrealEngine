@@ -72,6 +72,26 @@ namespace Private
 
 	bool CreateAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, FParseTagResult* OutResult)
 	{
+		if (!InMetadata)
+		{
+			return false;
+		}
+
+		return CreateAttributeFromTag(InTag, InMetadata->GetDefaultMetadataDomain(), OutResult);
+	}
+
+	bool CreateAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata)
+	{
+		if (!InMetadata)
+		{
+			return false;
+		}
+
+		return CreateAttributeFromTag(InTagData, InMetadata->GetDefaultMetadataDomain());
+	}
+	
+	bool CreateAttributeFromTag(const FString& InTag, FPCGMetadataDomain* InMetadata, FParseTagResult* OutResult)
+	{
 		FParseTagResult TagData(InTag);
 		const bool bCreateSuccess = CreateAttributeFromTag(TagData, InMetadata);
 
@@ -83,20 +103,28 @@ namespace Private
 		return bCreateSuccess;
 	}
 
-	bool CreateAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata)
+	bool CreateAttributeFromTag(const FParseTagResult& InTagData, FPCGMetadataDomain* InMetadata)
 	{
 		return SetAttributeFromTag(InTagData, InMetadata, PCGInvalidEntryKey, ESetAttributeFromTagFlags::OverwriteAttributeIfDifferentType);
 	}
 
 	bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags, FParseTagResult* OutResult, TOptional<FName> OptionalAttributeName)
 	{
-		check(InMetadata);
+		if (!InMetadata)
+		{
+			return false;
+		}
+
 		return SetAttributeFromTag(InTag, InMetadata->GetDefaultMetadataDomain(), InKey, Flags, OutResult, std::move(OptionalAttributeName));
 	}
 	
 	bool SetAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags, TOptional<FName> OptionalAttributeName)
 	{
-		check(InMetadata);
+		if (!InMetadata)
+		{
+			return false;
+		}
+
 		return SetAttributeFromTag(InTagData, InMetadata->GetDefaultMetadataDomain(), InKey, Flags, std::move(OptionalAttributeName));
 	}
 
@@ -115,7 +143,10 @@ namespace Private
 
 	bool SetAttributeFromTag(const FParseTagResult& TagData, FPCGMetadataDomain* InMetadata, PCGMetadataEntryKey InEntryKey, ESetAttributeFromTagFlags Flags, TOptional<FName> OptionalAttributeName)
 	{
-		check(InMetadata);
+		if (!InMetadata)
+		{
+			return false;
+		}
 
 		if (TagData.IsValid())
 		{

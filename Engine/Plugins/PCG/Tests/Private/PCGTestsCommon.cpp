@@ -46,14 +46,7 @@ namespace PCGTests
 	{
 		if (Verbosity <= ELogVerbosity::Warning)
 		{
-			if (NbMessageReceived.Contains(Verbosity))
-			{
-				NbMessageReceived[Verbosity]++;
-			}
-			else
-			{
-				NbMessageReceived.Add(Verbosity, 1);
-			}
+			RecordMessage(Verbosity, Category, FString(V));
 			if (!bSuppressErrors)
 			{
 				OldContext->Serialize(V, Verbosity, Category);
@@ -80,14 +73,9 @@ namespace PCGTests
 		const ELogVerbosity::Type Verbosity = ResolveVerbosity(Record.GetVerbosity());
 		if (Verbosity <= ELogVerbosity::Warning)
 		{
-			if (NbMessageReceived.Contains(Verbosity))
-			{
-				NbMessageReceived[Verbosity]++;
-			}
-			else
-			{
-				NbMessageReceived.Add(Verbosity, 1);
-			}
+			TStringBuilder<512> Text;
+			Record.FormatMessageTo(Text);
+			RecordMessage(Verbosity, Record.GetCategoryName(), FString(*Text));
 			if (!bSuppressErrors)
 			{
 				OldContext->SerializeRecord(Record);
@@ -99,6 +87,29 @@ namespace PCGTests
 		}
 
 		bReentryGuard = false;
+	}
+
+	void FPCGTestsLogOutputDevice::RecordMessage(ELogVerbosity::Type Verbosity, FName Category, FString&& Text)
+	{
+		FScopeLock Lock(&MessagesLock);
+		NbMessageReceived.FindOrAdd(Verbosity)++;
+		Messages.Add({ Verbosity, Category, MoveTemp(Text) });
+	}
+
+	TArray<FString> FPCGTestsLogOutputDevice::GetMessages(ELogVerbosity::Type Verbosity, FName Category) const
+	{
+		FScopeLock Lock(&MessagesLock);
+
+		TArray<FString> Result;
+		for (const FMessage& Message : Messages)
+		{
+			if (Message.Verbosity == Verbosity && (Category.IsNone() || Message.Category == Category))
+			{
+				Result.Add(Message.Text);
+			}
+		}
+
+		return Result;
 	}
 
 	FPCGElementPtr UPCGInputForwardingSettings::CreateElement() const

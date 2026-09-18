@@ -13,6 +13,7 @@
 #include "Data/Registry/PCGDataFunctionRegistryHelpers.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGTagAttributesParser.h"
 #include "Metadata/PCGMetadata.h"
 
 #include "CoreGlobals.h"
@@ -211,11 +212,9 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	FPCGMetadataAttribute<int64>* ParentIndexAttribute = PointMetadata->CreateAttribute<int64>(ParentIndexAttributeName, -1, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<FTransform>* RelativeTransformAttribute = PointMetadata->CreateAttribute<FTransform>(RelativeTransformAttributeName, FTransform::Identity, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 
-	// Map from raw/unsanitized tag name to corresponding attribute - shared across all actor iterations.
-	TMap<FName, FPCGMetadataAttributeBase*> TagToAttributeMap;
-
-	// Relationship Tag:SanitizedName is many:1, so keep track of which sanitized names are created so we don't attempt to create the same one multiple times.
-	TSet<FName> SanitizedAttributeNames;
+	// Shared across all actor iterations so attributes created for one actor are written for the next ones.
+	// Initialized on the first actor, so every attribute created before that point is reserved.
+	FPCGTagAttributesParser TagParser;
 
 	// Hierarchy root point
 	{
@@ -424,8 +423,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	Context.ParentIndexAttribute = ParentIndexAttribute;
 	Context.RelativeTransformAttribute = RelativeTransformAttribute;
 	Context.HierarchyDepthAttribute = HierarchyDepthAttribute;
-	Context.TagToAttributeMap = &TagToAttributeMap;
-	Context.SanitizedAttributeNames = &SanitizedAttributeNames;
+	Context.TagParser = &TagParser;
 	Context.bOnlyMeshComponents = true;
 	Context.bIgnorePCGCreatedComponents = false;
 

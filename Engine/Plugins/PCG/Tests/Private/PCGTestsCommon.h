@@ -136,6 +136,22 @@ struct FPCGTestsLogOutputDevice : public FFeedbackContext
 	FFeedbackContext* OldContext = nullptr;
 	using MessageMap = TMap<ELogVerbosity::Type, int32>;
 	MessageMap NbMessageReceived;
+
+	/** Text of the messages received with this verbosity, in order, optionally restricted to a log category. */
+	TArray<FString> GetMessages(ELogVerbosity::Type Verbosity, FName Category = NAME_None) const;
+
+private:
+	void RecordMessage(ELogVerbosity::Type Verbosity, FName Category, FString&& Text);
+
+	struct FMessage
+	{
+		ELogVerbosity::Type Verbosity;
+		FName Category;
+		FString Text;
+	};
+
+	TArray<FMessage> Messages;
+	mutable FCriticalSection MessagesLock;
 };
 	
 /** Base templated class to execute a PCG element.*/

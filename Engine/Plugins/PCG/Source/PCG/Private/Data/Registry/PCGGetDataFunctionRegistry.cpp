@@ -26,6 +26,7 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGTagAttributesParser.h"
 
 #include "LandscapeComponent.h"
 #include "LandscapeProxy.h"
@@ -146,8 +147,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 		FPCGMetadataAttribute<FSoftObjectPath>* ActorReferenceAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ActorReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 		FPCGMetadataAttribute<FSoftObjectPath>* ComponentReferenceAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ComponentReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 
-		TMap<FName, FPCGMetadataAttributeBase*> TagToAttributeMap;
-		TSet<FName> SanitizedAttributeNames;
+		FPCGTagAttributesParser TagParser;
 
 		FPCGActorMeshParsingContext Context;
 		Context.PointData = PointData;
@@ -157,8 +157,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 		Context.MaterialAttribute = MaterialAttribute;
 		Context.ActorReferenceAttribute = ActorReferenceAttribute;
 		Context.ComponentReferenceAttribute = ComponentReferenceAttribute;
-		Context.TagToAttributeMap = &TagToAttributeMap;
-		Context.SanitizedAttributeNames = &SanitizedAttributeNames;
+		Context.TagParser = &TagParser;
 		Context.bOnlyMeshComponents = false;
 		Context.bIgnorePCGCreatedComponents = InParams.bIgnorePCGGeneratedComponents;
 
@@ -167,6 +166,8 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 			// Fallback on standard single point per actor path
 			PointData->AddSinglePointFromActor(Actor, &Output.bSanitizedTagAttributeNames);
 		}
+
+		Output.bSanitizedTagAttributeNames |= TagParser.HasSanitizedAnyName();
 
 		FPCGTaggedData& TaggedData = Output.Collection.TaggedData.Emplace_GetRef();
 		TaggedData.Data = PointData;

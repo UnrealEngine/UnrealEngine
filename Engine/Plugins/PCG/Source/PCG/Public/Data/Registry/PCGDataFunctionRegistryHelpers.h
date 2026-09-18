@@ -4,12 +4,11 @@
 
 #include "PCGCommon.h"
 
-#define UE_API PCG_API
-
 class AActor;
+class FPCGMetadataAttributeBase;
 class UPCGBasePointData;
 class UPCGMetadata;
-class FPCGMetadataAttributeBase;
+struct FPCGTagAttributesParser;
 template<typename T> class FPCGMetadataAttribute;
 
 /**
@@ -19,6 +18,15 @@ template<typename T> class FPCGMetadataAttribute;
  */
 struct FPCGActorMeshParsingContext
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPCGActorMeshParsingContext() = default;
+	FPCGActorMeshParsingContext(const FPCGActorMeshParsingContext&) = default;
+	FPCGActorMeshParsingContext(FPCGActorMeshParsingContext&&) = default;
+	FPCGActorMeshParsingContext& operator=(const FPCGActorMeshParsingContext&) = default;
+	FPCGActorMeshParsingContext& operator=(FPCGActorMeshParsingContext&&) = default;
+	~FPCGActorMeshParsingContext() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// Required output target
 	UPCGBasePointData* PointData     = nullptr;
 	UPCGMetadata*      PointMetadata = nullptr; // if null, derived from PointData->MutableMetadata()
@@ -41,8 +49,13 @@ struct FPCGActorMeshParsingContext
 	int64 HierarchyDepth = 1; // only used if HierarchyDepthAttribute != nullptr
 	const TArray<FName>* ActorTags = nullptr; // if null, Actor->Tags is used
 
-	// Tag attribute tracking - shared across all calls for the same PointData
+	// Tag attribute tracking - shared across all calls for the same PointData. If null, tags are not parsed.
+	FPCGTagAttributesParser* TagParser = nullptr;
+
+	UE_DEPRECATED(6.0, "Use TagParser instead.")
 	TMap<FName, FPCGMetadataAttributeBase*>* TagToAttributeMap = nullptr;
+
+	UE_DEPRECATED(6.0, "Use TagParser instead.")
 	TSet<FName>* SanitizedAttributeNames = nullptr;
 
 	// Processing flags
@@ -50,11 +63,12 @@ struct FPCGActorMeshParsingContext
 	bool bIgnorePCGCreatedComponents = false;
 
 	/**
-	 * Creates metadata attributes on PointMetadata for any of the actor's tags that are not yet
-	 * tracked in TagToAttributeMap, skipping any that would collide with pre-existing attribute pointers.
-	 * No-op if TagToAttributeMap or SanitizedAttributeNames are null.
+	 * Creates metadata attributes on PointMetadata for any of the actor's tags that TagParser has not created yet,
+	 * skipping any that would collide with attributes that existed before the parser was initialized.
+	 * No-op if TagParser is null, unless the deprecated TagToAttributeMap and SanitizedAttributeNames are both set,
+	 * in which case the previous per-call behavior applies.
 	 */
-	UE_API void CreateTagAttributes(AActor* InActor);
+	PCG_API void CreateTagAttributes(AActor* InActor);
 
 	/**
 	 * Parses the primitive components of InActor and writes points into PointData.
@@ -63,7 +77,5 @@ struct FPCGActorMeshParsingContext
 	 * point at the component transform using the component's local bounds.
 	 * Returns the number of points added.
 	 */
-	UE_API int ParseActorComponents(AActor* InActor);
+	PCG_API int ParseActorComponents(AActor* InActor);
 };
-
-#undef UE_API

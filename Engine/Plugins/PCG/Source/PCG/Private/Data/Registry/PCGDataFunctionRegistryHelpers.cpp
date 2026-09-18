@@ -5,6 +5,7 @@
 #include "PCGModule.h"
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGTagAttributesParser.h"
 #include "Helpers/PCGTagHelpers.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttribute.h"
@@ -23,59 +24,36 @@ void FPCGActorMeshParsingContext::CreateTagAttributes(AActor* InActor)
 {
 	check(InActor);
 
-	if (!TagToAttributeMap || !SanitizedAttributeNames)
-	{
-		return;
-	}
-
 	UPCGMetadata* Metadata = PointMetadata ? PointMetadata : (PointData ? PointData->MutableMetadata() : nullptr);
 	if (!Metadata)
 	{
 		return;
 	}
-
-	// Derive reserved attribute names from the actual names of the pre-created attribute pointers,
-	// so we don't create tag attributes that would collide with them.
-	TSet<FName> ReservedAttributeNames;	
-	{
-		TArray<FName> DefaultDomainAttributeNames;
-		TArray<EPCGMetadataTypes> DefaultDomainAttributeTypes;
-		Metadata->GetAttributes(DefaultDomainAttributeNames, DefaultDomainAttributeTypes);
-
-		ReservedAttributeNames.Append(DefaultDomainAttributeNames);
-	}
+	
+	FPCGMetadataDomain* MetadataDomain = Metadata->GetDefaultMetadataDomain();
+	check(MetadataDomain);
 
 	const TArray<FName>& Tags = ActorTags ? *ActorTags : InActor->Tags;
-	for (const FName& Tag : Tags)
+
+	if (TagParser)
 	{
-		PCG::Private::FParseTagResult TagData(Tag);
-
-		if (!TagData.IsValid())
-		{
-			continue;
-		}
-
-		const FName OriginalAttributeName(TagData.GetOriginalAttribute());
-		const FName SanitizedAttributeName(TagData.Attribute);
-
-		if (ReservedAttributeNames.Contains(SanitizedAttributeName) || TagToAttributeMap->Contains(OriginalAttributeName) || SanitizedAttributeNames->Contains(SanitizedAttributeName))
-		{
-			continue;
-		}
-
-		if (!PCG::Private::CreateAttributeFromTag(TagData, Metadata))
-		{
-			continue;
-		}
-
-		if (TagData.HasBeenSanitized())
-		{
-			UE_LOGF(LogPCG, Warning, "Sanitized tag string on actor '%ls' to remove invalid characters: '%ls' -> '%ls'", *InActor->GetName(), *TagData.GetOriginalAttribute(), *TagData.Attribute);
-		}
-
-		TagToAttributeMap->Add(OriginalAttributeName, Metadata->GetMutableAttribute(SanitizedAttributeName));
-		SanitizedAttributeNames->Add(SanitizedAttributeName);
+		TagParser->CreateTagAttributes(MetadataDomain, Tags, InActor);
+		return;
 	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!TagToAttributeMap || !SanitizedAttributeNames)
+	{
+		return;
+	}
+
+	FPCGTagAttributesParser TempParser{};
+	TempParser.Initialize(MetadataDomain);
+	TempParser.SetupFromDeprecation(*TagToAttributeMap, *SanitizedAttributeNames);
+	
+	TempParser.CreateTagAttributes(MetadataDomain, Tags, InActor);
+	TempParser.ApplyToDeprecation(MetadataDomain, *TagToAttributeMap, *SanitizedAttributeNames);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 int FPCGActorMeshParsingContext::ParseActorComponents(AActor* InActor)
@@ -226,17 +204,26 @@ int FPCGActorMeshParsingContext::ParseActorComponents(AActor* InActor)
 			ComponentReferenceAttribute->SetValueFromValueKey(MetadataEntry, ComponentReferenceValueKey);
 		}
 
-		// Set tag attribute values from the pre-built map
-		if (TagToAttributeMap)
+		// Set tag attribute values for the attributes created by the parser
+		if (TagParser)
 		{
-			for (const FName& Tag : Tags)
+			TagParser->SetTagAttributes(Metadata->GetDefaultMetadataDomain(), Tags, MetadataEntry);
+		}
+		else
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (TagToAttributeMap)
 			{
-				PCG::Private::FParseTagResult TagData(Tag);
-				if (TagData.IsValid() && TagToAttributeMap->Contains(FName(TagData.GetOriginalAttribute())))
+				for (const FName& Tag : Tags)
 				{
-					PCG::Private::SetAttributeFromTag(TagData, Metadata, MetadataEntry);
+					PCG::Private::FParseTagResult TagData(Tag);
+					if (TagData.IsValid() && TagToAttributeMap->Contains(FName(TagData.GetOriginalAttribute())))
+					{
+						PCG::Private::SetAttributeFromTag(TagData, Metadata, MetadataEntry);
+					}
 				}
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	};
 

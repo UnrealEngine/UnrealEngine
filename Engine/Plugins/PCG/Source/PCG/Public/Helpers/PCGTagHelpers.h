@@ -5,8 +5,6 @@
 #include "PCGCommon.h"
 #include "Metadata/PCGMetadata.h"
 
-#define UE_API PCG_API
-
 namespace PCG
 {
 namespace Private
@@ -14,8 +12,8 @@ namespace Private
 	struct FParseTagResult
 	{
 		FParseTagResult() = default;
-		UE_API explicit FParseTagResult(const FString& InTag);
-		UE_API explicit FParseTagResult(FName InTag);
+		PCG_API explicit FParseTagResult(const FString& InTag);
+		PCG_API explicit FParseTagResult(FName InTag);
 
 		bool IsValid() const { return !Attribute.IsEmpty(); }
 		bool HasBeenSanitized() const { return OriginalAttribute.IsSet(); }
@@ -47,6 +45,9 @@ namespace Private
 	// Parses a tag and creates the corresponding attribute on the provided metadata. If the name is invalid or the predicate rejects it, will return false.
 	PCG_API bool CreateAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, FParseTagResult* OutResult = nullptr);
 	PCG_API bool CreateAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata);
+	
+	PCG_API bool CreateAttributeFromTag(const FString& InTag, FPCGMetadataDomain* InMetadata, FParseTagResult* OutResult = nullptr);
+	PCG_API bool CreateAttributeFromTag(const FParseTagResult& InTagData, FPCGMetadataDomain* InMetadata);
 
 	// Parses a tag, optionally creates the corresponding attribute on the provided metadata and sets the value. If the name is invalid or the predicate rejects it, will return false.
 	PCG_API bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags = ESetAttributeFromTagFlags::None, FParseTagResult* OutResult = nullptr, TOptional<FName> OptionalAttributeName = {});
@@ -63,5 +64,3 @@ namespace Private
 	PCG_API bool SetAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, bool bInCanCreateAttribute);
 }
 }
-
-#undef UE_API
