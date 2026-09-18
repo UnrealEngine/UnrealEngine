@@ -6,13 +6,12 @@
 
 #include "Trace/Config.h"
 
-
 #include "Misc/Launder.h"
 #include "Misc/CoreMiscDefines.h"
 
-#include <type_traits>
-
 // IWYU pragma: end_exports
+
+#include <type_traits>
 
 namespace UE {
 namespace Trace {
