@@ -564,6 +564,28 @@ FStructTracker::FDeadMarkSweepCounts FStructTracker::MarkStructTypesDeadIf(TFunc
 	return Counts;
 }
 
+void FStructTracker::ForEachAvailableStructType(TFunctionRef<void(int32, const UStruct&)> InVisitor) const
+{
+	UE::StructUtils::Private::CheckNotInListener(TEXT("Enumerating types"));
+
+	UE::TScopeLock Lock(WriteLock);
+
+	const int32 NumTypes = StructTypesList.Num();
+	for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
+	{
+		if (!IsStructTypeAvailable(TypeIndex))
+		{
+			continue;
+		}
+		// even-if-unreachable, matching MarkStructTypesDeadIf: a garbage-marked type is still a registered entry a
+		// caller keying cleanup on this walk must see
+		if (const UStruct* Type = StructTypesList[TypeIndex].GetEvenIfUnreachable())
+		{
+			InVisitor(TypeIndex, *Type);
+		}
+	}
+}
+
 void FStructTracker::OnStructTypeDestroyed(TNotNull<const UStruct*> InStructType)
 {
 	UE::TScopeLock Lock(WriteLock);
