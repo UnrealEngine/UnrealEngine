@@ -170,8 +170,7 @@ namespace EntityPrefabToolkitLocals
 	bool ShouldDisplayRowInHierarchyViewer(UE::Editor::DataStorage::ICoreProvider* Storage,
 		UE::Editor::DataStorage::RowHandle InRowHandle, 
 		const UWorld* InPrefabEditorWorld,
-		const UEntityPrefabEditorSettings* Settings,
-		UE::Editor::DataStorage::RowHandle InEditingContextRow)
+		const UEntityPrefabEditorSettings* Settings)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 		
@@ -184,11 +183,6 @@ namespace EntityPrefabToolkitLocals
 		}
 		// No world column also means that this entity is not a part of this prefab
 		else
-		{
-			return false;
-		}
-
-		if (!UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(*Storage, InEditingContextRow, InRowHandle, UE::Editor::DataStorage::EAccessResult::Full))
 		{
 			return false;
 		}
@@ -330,12 +324,10 @@ namespace EntityPrefabToolkitLocals
 	{
 	public:
 		
-		FPrefabEditorWorldNode(UE::Editor::DataStorage::ICoreProvider* InStorage, TSharedRef<IRowNode> InParent, TWeakObjectPtr<UWorld> InWorld,
-			UE::Editor::DataStorage::RowHandle InEditingContextRow)
+		FPrefabEditorWorldNode(UE::Editor::DataStorage::ICoreProvider* InStorage, TSharedRef<IRowNode> InParent, TWeakObjectPtr<UWorld> InWorld)
 			: Storage(InStorage)
 			, Parent(MoveTemp(InParent))
 			, World(MoveTemp(InWorld))
-			, EditingContextRow(InEditingContextRow)
 		{
 			UpdateRows();
 		}
@@ -370,7 +362,7 @@ namespace EntityPrefabToolkitLocals
 			const UEntityPrefabEditorSettings* Settings = GetDefault<UEntityPrefabEditorSettings>();
 			for (UE::Editor::DataStorage::RowHandle Row : Parent->GetRows())
 			{
-				if (ShouldDisplayRowInHierarchyViewer(Storage, Row, World.Get(), Settings, EditingContextRow))
+				if (ShouldDisplayRowInHierarchyViewer(Storage, Row, World.Get(), Settings))
 				{
 					Rows.Add(Row);
 				}
@@ -402,8 +394,79 @@ namespace EntityPrefabToolkitLocals
 		UE::Editor::DataStorage::ICoreProvider* Storage;
 		TSharedRef<IRowNode> Parent;
 		TWeakObjectPtr<UWorld> World;
-		// The prefab editor's scope row, used to resolve Verse access. Outlives this node: created in the toolkit's
-		// constructor and removed in its destructor, so it cannot go stale while the hierarchy viewer exists.
+		UE::Editor::DataStorage::FRowHandleArray Rows;
+		RevisionId CachedParentRevision = TNumericLimits<RevisionId>::Max();
+	};
+
+	// A custom query stack node to filter out rows the current Verse editing scope cannot access
+	class FVerseAccessNode : public UE::Editor::DataStorage::QueryStack::IRowNode
+	{
+	public:
+		FVerseAccessNode(UE::Editor::DataStorage::ICoreProvider* InStorage, TSharedRef<IRowNode> InParent,
+			UE::Editor::DataStorage::RowHandle InEditingContextRow)
+			: Storage(InStorage)
+			, Parent(MoveTemp(InParent))
+			, EditingContextRow(InEditingContextRow)
+		{
+			UpdateRows();
+		}
+
+		virtual ~FVerseAccessNode() override = default;
+
+		virtual UE::Editor::DataStorage::FRowHandleArrayView GetRows() const override
+		{
+			return Rows.GetRows();
+		}
+
+		virtual UE::Editor::DataStorage::FRowHandleArray& GetMutableRows() override
+		{
+			return Rows;
+		}
+
+		virtual RevisionId GetRevision() const override
+		{
+			return Revision;
+		}
+
+		virtual void VisitParents(ParentListCallback Callback) override
+		{
+			Callback(Parent);
+		}
+
+		void UpdateRows()
+		{
+			Rows.Empty();
+			for (UE::Editor::DataStorage::RowHandle Row : Parent->GetRows())
+			{
+				if (UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(*Storage, EditingContextRow, Row, UE::Editor::DataStorage::EAccessResult::Full))
+				{
+					Rows.Add(Row);
+				}
+			}
+		}
+
+		// Explicit, immediate re-filter called when something is known to have changed a row's Verse access verdict
+		void RefreshVerseAccessFilter()
+		{
+			UpdateRows();
+			Revision++;
+		}
+
+	protected:
+		virtual void Update(FTimespan AllottedTime) override
+		{
+			if (Parent->GetRevision() != CachedParentRevision)
+			{
+				UpdateRows();
+				CachedParentRevision = Parent->GetRevision();
+				Revision++;
+			}
+		}
+
+		RevisionId Revision = 0;
+		UE::Editor::DataStorage::ICoreProvider* Storage;
+		TSharedRef<IRowNode> Parent;
+		// The prefab editor's scope row
 		UE::Editor::DataStorage::RowHandle EditingContextRow;
 		UE::Editor::DataStorage::FRowHandleArray Rows;
 		RevisionId CachedParentRevision = TNumericLimits<RevisionId>::Max();
@@ -1169,7 +1232,10 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 
 	// Then we add a node to filter out entities/components that don't belong to our world
 	PrefabEditorWorldNode =
-		MakeShared<EntityPrefabToolkitLocals::FPrefabEditorWorldNode>(DataStorage, QueryResultsNode, AdvancedPreviewScene->GetWorld(), PrefabEditorScopeRow);
+		MakeShared<EntityPrefabToolkitLocals::FPrefabEditorWorldNode>(DataStorage, QueryResultsNode, AdvancedPreviewScene->GetWorld());
+
+	// Then we add a node to filter the remaining rows by verse read access based on the current editor scope
+	VerseAccessNode = MakeShared<EntityPrefabToolkitLocals::FVerseAccessNode>(DataStorage, PrefabEditorWorldNode.ToSharedRef(), PrefabEditorScopeRow);
 
 	// Using the Teds Outliner Purpose for matching customization for now
 	IUiProvider::FPurposeID CellPurposeId = IUiProvider::FPurposeInfo("PrefabEditor", "Outliner", NAME_None).GeneratePurposeID();
@@ -1299,7 +1365,7 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 		.StatusBarText(TAttribute<FText>::CreateSP(this, &FEntityPrefabToolkit::GetOutlinerStatusBarText))
 		.OnModelChanged(this, &FEntityPrefabToolkit::OnModelChanged)
 		.HierarchyViewerArgs(SHierarchyViewer::FArguments()
-			.AllNodeProvider(PrefabEditorWorldNode)
+			.AllNodeProvider(VerseAccessNode)
 			.TableViewerIdentifier(OutlinerTabID) // This will change to be the Prefab's ID post init
 			.Columns(ColumnDescription)
 			.PrimaryColumn(FTypedElementLabelColumn::StaticStruct()) // The expander arrow should show up on the label column
@@ -1555,7 +1621,7 @@ void FEntityPrefabToolkit::OnModelChanged()
 		return;
 	}
 	
-	const FRowHandleArrayView TotalRows = PrefabEditorWorldNode->GetRows();
+	const FRowHandleArrayView TotalRows = VerseAccessNode->GetRows();
 	OutlinerTotalItemCount = TotalRows.Num();
 	OutlinerVisibleCount = HierarchyViewer->GetVisibleRowCount();
 	OutlinerSelectedCount = HierarchyViewer->GetSelectedRowCount();
@@ -1971,13 +2037,11 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		ScopeStack.Stack.Add(MoveTemp(PrefabEntry));
 		DataStorage->SetScopeData<FEditingVerseScopeStack>(PrefabEditorScopeRow, MoveTemp(ScopeStack));
 		DataStorage->SetScopeData<FEditorModeToolsScope>(PrefabEditorScopeRow, FEditorModeToolsScope{ .ModeTools = GetEditorModeManager().AsWeak()});
-		
-		// The hierarchy viewer is built in CreateWidgets, which runs before this, so its first row evaluation happened
-		// with no scope published and fell open on the Verse access check. Re-evaluate now that the scope exists rather
-		// than waiting for a parent revision bump, so inaccessible rows are never briefly visible.
-		if (PrefabEditorWorldNode)
+
+		// VerseAccessNode's first filter pass ran in CreateWidgets before any scope was published, leaving rows unfiltered; re-evaluate now that the scope exists
+		if (VerseAccessNode)
 		{
-			PrefabEditorWorldNode->RefreshVisibility();
+			VerseAccessNode->RefreshVerseAccessFilter();
 		}
 	}
 
@@ -3146,6 +3210,14 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 	{
 		bNeedsRefresh = false;
 	}
+	if (bVerseAccessNeedsRefresh)
+	{
+		bVerseAccessNeedsRefresh = false;
+		if (VerseAccessNode)
+		{
+			VerseAccessNode->RefreshVerseAccessFilter();
+		}
+	}
 
 	if (bRebuildFilters)
 	{
@@ -3512,6 +3584,7 @@ bool FEntityPrefabToolkit::AreNewGizmosEnabled() const
 
 void FEntityPrefabToolkit::SetupQueries()
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 	
@@ -3663,12 +3736,12 @@ void FEntityPrefabToolkit::SetupQueries()
 			.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 			.Compile()));
 
-		// Rebuild the filters after the verse class hierarchy is rebuilt. When Verse is recompiled it clears and adds back the class type info rows
-		// from the Type Info Factory. We have to run after the hierarchy columns are added since if we just focus on the verse type info being 
-		// re-added, it will run before the hierarchy is created and component will have no children.
+		// Runs after Verse recompile rebuilds the class hierarchy: recompiling clears and re-adds the class type info
+		// rows, and running any earlier would see the hierarchy not yet built (e.g. a component with no children yet).
+		// Rebuilds the component filter list, and flags Verse access for a refresh since the lookup needs the class hierarchy to resolve
 		QueryHandles.Add(DataStorage->RegisterQuery(
 			Select(
-				TEXT("Update component filters on Built Class Hierarchy"),
+				TEXT("Update component filters and Verse access on Built Class Hierarchy"),
 				FProcessor(EQueryTickPhase::PostPhysics, DataStorage->GetQueryTickGroupName(EQueryTickGroups::Default))
 					.MakeActivatable(UE::Editor::DataStorage::TypeInfo::PostClassSetupActionName),
 				[this](IQueryContext& Context, RowHandle, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
@@ -3677,6 +3750,7 @@ void FEntityPrefabToolkit::SetupQueries()
 					{
 						bRebuildFilters = true;
 					}
+					bVerseAccessNeedsRefresh = true;
 				})
 			.Where()
 				.Any<FVerseTypeInfoTag>()
