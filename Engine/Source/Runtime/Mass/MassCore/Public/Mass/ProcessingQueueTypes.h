@@ -479,6 +479,13 @@ namespace UE::Mass
 
 		bool bRequiresGameThread = true;
 
+		/**
+		 * True for a processor that doesn't itself need the main thread but sits on the main thread's critical
+		 * path: some main-thread processor depends on it, directly or transitively.
+		 * Set by FProcessingQueue::IdentifyMainThreadCriticalProcessors once per queue build.
+		 */
+		bool bIsMainThreadCritical = false;
+
 		void InitThreadRequirement();
 		void InitWriteContention(FContentionMatrix& ContentionMatrix, FQueuedProcessor& Other);
 		void InitWriteContention(FContentionMatrix& ContentionMatrix, int32 MyQueryIndex, FQueuedProcessor& Other);

@@ -12,6 +12,7 @@
 #include "Mass/ProcessingContext.h"
 #include "Logging/MessageLog.h"
 #include "MassArchetypeData.h"
+#include "Misc/ScopeLock.h"
 #include "Mass/EntityQuery.h"
 #include "MassProcessingThreadMark.h"
 
@@ -108,7 +109,7 @@ namespace UE::Mass
 	FGraphEventRef FProcessingQueue::Execute_GetEventRef(FProcessingContext&& ProcessingContext, ENamedThreads::Type CurrentThread, EBlockMainThread BlockMainThread
 		, TFunction<void()> OnDoneNotification, TFunction<void()> OnPreCommandFlushNotification)
 	{
-		const bool bBlockMainThread = BlockMainThread == EBlockMainThread::Yes;
+		MainThreadBlocking = BlockMainThread;
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass FProcessingQueue::Execute");
 
 		if (bProcessorListDirty)
@@ -120,8 +121,10 @@ namespace UE::Mass
 		FMassEntityManager& EntityManager = ExecutionContext.GetEntityManagerChecked();
 
 		MainThreadProcessorCount = 0;
+		MainThreadCriticalProcessorCount = 0;
 		RemainingProcessorIndices.Reset();
 		RemainingMainThreadProcessorIndices.Reset();
+		RemainingMainThreadCriticalProcessorIndices.Reset();
 
 		int32 QueueIndex = 0;
 
@@ -134,6 +137,11 @@ namespace UE::Mass
 				MainThreadProcessorCount++;
 				RemainingMainThreadProcessorIndices.Add(QueueIndex++);
 			}
+			else if (QueuedProcessor.bIsMainThreadCritical)
+			{
+				MainThreadCriticalProcessorCount++;
+				RemainingMainThreadCriticalProcessorIndices.Add(QueueIndex++);
+			}
 			else
 			{
 				RemainingProcessorIndices.Add(QueueIndex++);
@@ -145,6 +153,7 @@ namespace UE::Mass
 		}
 
 		PendingMainThreadProcessorCount.store(MainThreadProcessorCount);
+		PendingMainThreadCriticalProcessorCount.store(MainThreadCriticalProcessorCount);
 		PendingProcessorCount.store(ProcessorQueue.Num());
 		CompletedProcessorCount.store(0);
 #if MASS_CONCURRENCY_STATS
@@ -153,7 +162,7 @@ namespace UE::Mass
 #endif
 
 #if MASS_DO_PARALLEL
-		if (bBlockMainThread)
+		if (MainThreadBlocking == EBlockMainThread::Yes)
 		{
 			{
 				FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
@@ -396,12 +405,25 @@ namespace UE::Mass
 				{
 					--PendingMainThreadProcessorCount;
 				}
+				else if (QueuedProcessor.bIsMainThreadCritical)
+				{
+					--PendingMainThreadCriticalProcessorCount;
+				}
 				// Ordering doesn't matter as this won't affect explicit ordering dependencies
 				InOutRemainingIndices.RemoveSingleSwap(QueueIndex, EAllowShrinking::No);
 				return &QueuedProcessor;
 			}
 		}
 		return nullptr;
+	}
+
+	FQueuedProcessor* FProcessingQueue::GetNextReadySharedProcessor(TArray<int32>& InOutRemainingIndices)
+	{
+		// The critical-path and async lists are claimed from by both runners, so the scan-and-remove has to be
+		// serialized. The lock nests outside FActiveContentionTracker's, never the other way around, and nothing
+		// under it blocks: TryActivate either succeeds or reports contention immediately.
+		FScopeLock Lock(&SharedIndicesCriticalSection);
+		return GetNextReadyProcessor(InOutRemainingIndices);
 	}
 
 	void FProcessingQueue::ProcessorFinished(FQueuedProcessor& CompletedProcessor)
@@ -507,29 +529,71 @@ namespace UE::Mass
 
 	void FProcessingQueue::RunMainThread(FMassExecutionContext& ExecutionContext)
 	{
-		int32 CountRemaining = 0;
+#if MASS_DO_PARALLEL
 		FChangeListener ChangeListener(QueueChangeTracker);
+		for (;;)
+		{
+			// Main-thread processors first: no other runner can take them.
+			if (FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingMainThreadProcessorIndices))
+			{
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
+				continue;
+			}
+
+			// Nothing main-thread-ready, but whatever is left on the main-thread list is gated on the critical
+			// path, so advance that here instead of waiting for a worker to get to it. The critical set is
+			// closed under "depends on", so these never wait on a purely-async processor.
+			if (FQueuedProcessor* QueuedProcessor = GetNextReadySharedProcessor(RemainingMainThreadCriticalProcessorIndices))
+			{
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
+				continue;
+			}
+
+			// Test the claimed counts, not "nothing came back": both lists can come up empty-handed while their
+			// processors are merely contending with something already running elsewhere.
+			const bool bMainThreadWorkRemaining = PendingMainThreadProcessorCount.load() > 0
+				|| PendingMainThreadCriticalProcessorCount.load() > 0;
+
+			if (!bMainThreadWorkRemaining && MainThreadBlocking == EBlockMainThread::No)
+			{
+				// Every main-thread processor has run (they're claimed and executed inline right here) and the
+				// critical path is exhausted, which is everything the caller waits on. The async runner owns the
+				// rest, so return rather than spin.
+				return;
+			}
+
+			// Either the caller is blocked on the whole queue anyway, or the main thread's own work is
+			// contention-stalled. Both cases are better served running an async processor than spinning: the
+			// stall clears when the contending processor finishes, and that happens sooner with more throughput.
+			if (FQueuedProcessor* QueuedProcessor = GetNextReadySharedProcessor(RemainingProcessorIndices))
+			{
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
+				continue;
+			}
+
+			if (!bMainThreadWorkRemaining && PendingProcessorCount.load() == 0)
+			{
+				// Blocking, and every processor in the queue is claimed. The ones still executing are waited on
+				// by the caller through the async runner.
+				return;
+			}
+
+			// Nothing claimable anywhere - everything left contends with something running. No work to steal,
+			// so wait for a completion to change that.
+			ChangeListener.WaitForChange();
+		}
+#else
+		// In non-parallel builds every processor is on the main-thread list, so drain it until the queue is empty.
+		int32 CountRemaining = 0;
 		do
 		{
-			FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingMainThreadProcessorIndices);
-			if (QueuedProcessor)
+			if (FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingMainThreadProcessorIndices))
 			{
-				MakeProcessorWorker(ExecutionContext, QueuedProcessor, true);
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
 			}
-#if MASS_DO_PARALLEL
-			CountRemaining = PendingMainThreadProcessorCount.load();
-
-			if (QueuedProcessor == nullptr && CountRemaining > 0)
-			{
-				// There's still game-thread work remaining, but it's blocked on async processors
-				// Wait for queue changes to avoid hogging resources
-				ChangeListener.WaitForChange();
-			}
-#else
-			// In non-parallel builds all processors run on the main thread, so count everything
 			CountRemaining = PendingProcessorCount.load();
-#endif
 		} while (CountRemaining > 0);
+#endif
 	}
 
 	void FProcessingQueue::Run(FMassExecutionContext& ExecutionContext)
@@ -540,7 +604,13 @@ namespace UE::Mass
 			// Dispatch all currently ready processors
 			while (PendingProcessorCount.load() > 0)
 			{
-				FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingProcessorIndices);
+				// Critical-path processors first: the main thread can't finish until they do, so they gate the
+				// whole queue's completion in a way the rest of the async work doesn't.
+				FQueuedProcessor* QueuedProcessor = GetNextReadySharedProcessor(RemainingMainThreadCriticalProcessorIndices);
+				if (!QueuedProcessor)
+				{
+					QueuedProcessor = GetNextReadySharedProcessor(RemainingProcessorIndices);
+				}
 				if (!QueuedProcessor)
 				{
 					break;
@@ -685,6 +755,66 @@ namespace UE::Mass
 		}
 	}
 
+	void FProcessingQueue::IdentifyMainThreadCriticalProcessors()
+	{
+		// Without MASS_DO_PARALLEL every processor runs on the main thread anyway, so none is singled out as
+		// critical and the flag stays false for the whole queue.
+		for (FQueuedProcessor& QueuedProcessor : ProcessorQueue)
+		{
+			QueuedProcessor.bIsMainThreadCritical = false;
+		}
+
+#if MASS_DO_PARALLEL
+		// A processor that doesn't require the main thread is still on the main thread's critical path when a
+		// main-thread processor depends on it, directly or transitively: the main-thread runner can't complete
+		// until it does. Walking the dependency edges backwards from every main-thread processor marks exactly
+		// that ancestor set, which is closed under "depends on" - an ancestor of a critical processor is an
+		// ancestor of the same main-thread processor - so a critical processor never waits on a purely-async
+		// one, and the main-thread runner draining this list alone can always make progress.
+		const int32 ProcessorCount = ProcessorQueue.Num();
+
+		// DependentProcessorIndices points forwards ("runs after me"), so build the reverse edges once.
+		TArray<TArray<int32>> PrerequisiteIndices;
+		PrerequisiteIndices.SetNum(ProcessorCount);
+
+		TArray<int32> Stack;
+		Stack.Reserve(ProcessorCount);
+
+		int32 ProcessorIndex = 0;
+		for (const FQueuedProcessor& QueuedProcessor : ProcessorQueue)
+		{
+			for (int32 DependentIndex : QueuedProcessor.DependentProcessorIndices)
+			{
+				PrerequisiteIndices[DependentIndex].Add(ProcessorIndex);
+			}
+
+			if (QueuedProcessor.bRequiresGameThread)
+			{
+				Stack.Add(ProcessorIndex);
+			}
+
+			++ProcessorIndex;
+		}
+
+		while (Stack.Num() > 0)
+		{
+			const int32 CurrentIndex = Stack.Pop(EAllowShrinking::No);
+			for (int32 PrerequisiteIndex : PrerequisiteIndices[CurrentIndex])
+			{
+				FQueuedProcessor& Prerequisite = ProcessorQueue[PrerequisiteIndex];
+				// Main-thread processors are tracked in their own list and were all seeded above, and an
+				// already-marked one has had its own ancestors walked, so neither needs visiting again.
+				if (Prerequisite.bRequiresGameThread || Prerequisite.bIsMainThreadCritical)
+				{
+					continue;
+				}
+				Prerequisite.bIsMainThreadCritical = true;
+				Stack.Add(PrerequisiteIndex);
+			}
+		}
+#endif // MASS_DO_PARALLEL
+	}
+
 	bool FProcessingQueue::CheckForValidDependencies()
 	{
 		const int32 NumProcessors = ProcessorQueue.Num();
@@ -734,6 +864,7 @@ namespace UE::Mass
 		int32 DirectContendersCount = 0;
 		ProcessorQueue.Reset(ProcessorCount);
 		RemainingProcessorIndices.Reserve(ProcessorCount);
+		RemainingMainThreadCriticalProcessorIndices.Reserve(ProcessorCount);
 
 		for (UMassProcessor* Processor : Processors.GetProcessorsView())
 		{
@@ -750,6 +881,9 @@ namespace UE::Mass
 
 		InitializeExplicitDependencies();
 
+		// Needs the dependency edges from InitializeExplicitDependencies and the thread requirements from
+		// InitThreadRequirement above.
+		IdentifyMainThreadCriticalProcessors();
 
 		ContentionMatrix.Init(GlobalContendersCount);
 		ActiveContentionTracker.Init();

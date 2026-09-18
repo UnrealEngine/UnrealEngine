@@ -4,6 +4,7 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
+#include "HAL/CriticalSection.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/ProcessingQueueTypes.h"
 #include "Mass/CommandBufferPool.h"
@@ -82,6 +83,12 @@ namespace UE::Mass
 		friend FChunkWorker;
 		friend FLazyCommandBufferScope;
 
+		/**
+		 * Main-thread runner. Prefers processors that require the main thread, falls back to the main thread's
+		 * critical path (see FQueuedProcessor::bIsMainThreadCritical) and finally to the async list, rather than
+		 * idling while the work it's waiting on runs elsewhere. Returns as soon as every main-thread processor
+		 * is done, or, with MainThreadBlocking set to Yes, once the whole queue has been claimed.
+		 */
 		void RunMainThread(FMassExecutionContext& ExecutionContext);
 		void Run(FMassExecutionContext& ExecutionContext);
 
@@ -106,11 +113,21 @@ namespace UE::Mass
 			Any = MainThread | OffMainThread
 		};
 
-		/** Gets the next processor that is ready to execute, sets its state to running and updates contention tracking and other bookkeeping */
+		/**
+		 * Gets the next processor that is ready to execute, sets its state to running and updates contention tracking and other bookkeeping.
+		 * Caller must own the list: only for RemainingMainThreadProcessorIndices, which no other runner touches.
+		 */
 		FQueuedProcessor* GetNextReadyProcessor(TArray<int32>& InOutRemainingIndices);
+
+		/** GetNextReadyProcessor for the lists both runners claim from (critical-path and async). */
+		FQueuedProcessor* GetNextReadySharedProcessor(TArray<int32>& InOutRemainingIndices);
+
+		/** Flags every non-main-thread processor a main-thread processor transitively depends on. */
+		void IdentifyMainThreadCriticalProcessors();
 
 		bool IsComplete() const;
 		std::atomic<int32> PendingMainThreadProcessorCount;
+		std::atomic<int32> PendingMainThreadCriticalProcessorCount;
 		std::atomic<int32> PendingProcessorCount;
 		std::atomic<int32> CompletedProcessorCount;
 #if MASS_CONCURRENCY_STATS
@@ -163,15 +180,33 @@ namespace UE::Mass
 
 		TArray<FQueuedProcessor> ProcessorQueue;
 
-		/** array of indices in ProcessorQueue that still need to execute on the main thread */
+		/** array of indices in ProcessorQueue that still need to execute on the main thread. Claimed by the main-thread runner only. */
 		TArray<int32> RemainingMainThreadProcessorIndices;
 
-		/** array of indices in ProcessorQueue that still need to execute */
+		/**
+		 * array of indices in ProcessorQueue that don't require the main thread but are on its critical path
+		 * (see FQueuedProcessor::bIsMainThreadCritical). Both runners claim from it, under SharedIndicesCriticalSection.
+		 */
+		TArray<int32> RemainingMainThreadCriticalProcessorIndices;
+
+		/**
+		 * array of indices in ProcessorQueue that still need to execute, none of them on the main thread's
+		 * critical path. Claimed by the async runner, and by the main-thread runner once it has nothing else
+		 * to do, so also guarded by SharedIndicesCriticalSection.
+		 */
 		TArray<int32> RemainingProcessorIndices;
 
+		/** Guards the two remaining-index lists both runners claim from. Never held across a blocking wait. */
+		FCriticalSection SharedIndicesCriticalSection;
+
 		bool bProcessorListDirty = false;
+
+		/** The current execution's blocking mode. Set by Execute_GetEventRef before either runner starts. */
+		EBlockMainThread MainThreadBlocking = EBlockMainThread::Yes;
+
 		FMassRuntimePipeline Processors;
 		int32 MainThreadProcessorCount = 0;
+		int32 MainThreadCriticalProcessorCount = 0;
 
 		std::atomic<uint32> QueueChangeTracker{ 0 };
 
