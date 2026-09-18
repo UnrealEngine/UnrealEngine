@@ -10,8 +10,10 @@
 #include "PrimitiveSceneProxy.h"
 #include "UnrealEngine.h"
 #include "Materials/Material.h"
+#include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
 #include "HAL/FileManager.h"
+#include "SceneTexturesConfig.h"
 
 #if PSO_PRECACHING_VALIDATE && UE_WITH_PSO_PRECACHING
 
@@ -56,6 +58,14 @@ static FAutoConsoleVariableRef CVarValidatePSOPrecaching(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<int32> CVarPSOPrecacheDebugRecollect(
+	TEXT("r.PSOPrecache.DebugRecollect"),
+	0,
+	TEXT("On a PSO precache miss, rerun CollectPSOPrecacheData with the recorded params. Show this next to the recorded data, so you can see what the collector currently produces.\n")
+	TEXT("Recollection seeds the precache stats collectors, so it changes the tracking state it reports on. Debug only.\n"),
+	ECVF_RenderThreadSafe
+);
+
 FString GPSOPrecachingBreakOnMaterialName;
 static FAutoConsoleVariableRef CVarPSOPrecachingBreakOnMaterialName(
 	TEXT("r.PSOPrecache.BreakOnMaterialName"),
@@ -88,6 +98,25 @@ static FAutoConsoleVariableRef CVarPSOPrecachingBreakValidationLogOnShaderHash(
 	TEXT("Debug break when PSO miss info logs the requested shader hash.\n"),
 	ECVF_ReadOnly
 );
+
+static FString LexToStringPSOPrecacheRequestIDs(const TArray<FMaterialPSOPrecacheRequestID>& RequestIDs)
+{
+	if (RequestIDs.IsEmpty())
+	{
+		return TEXT("none");
+	}
+
+	TStringBuilder<256> StringBuilder;
+	for (FMaterialPSOPrecacheRequestID RequestID : RequestIDs)
+	{
+		if (StringBuilder.Len() > 0)
+		{
+			StringBuilder << TEXT(",");
+		}
+		StringBuilder.Appendf(TEXT("%u"), RequestID);
+	}
+	return FString(StringBuilder);
+}
 
 void ConditionalBreakOnPSOPrecacheMaterial(const FMaterial& Material, int32 PSOCollectorIndex)
 {
@@ -321,31 +350,48 @@ bool PSOCollectorStats::FPrecacheStatsCollector::UpdatePrecacheStats(EPSOPrecach
 		}
 	}	
 
-	// Make sure something was precached already
-	bUpdateStats = bUpdateStats && Stats.PrecacheData.Count > 0;
+	const uint64 TotalPrecachedCount = bUpdateStats ? Stats.PrecacheData.GetTotalCount() : 0;
+
 	if (bUpdateStats)
 	{
-		Stats.UsageData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
-
 		if (!bTracked)
 		{
-			Stats.UntrackedData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			OutResult = EPSOPrecacheResult::Untracked;
 		}
 		else if (!bWasPrecached)
 		{
-			Stats.MissData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			OutResult = EPSOPrecacheResult::Missed;
 		}
 		else if (InOutPrecacheResult == EPSOPrecacheResult::Active)
 		{
-			Stats.TooLateData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			OutResult = EPSOPrecacheResult::TooLate;
 		}
 		else
 		{
-			Stats.HitData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
 			OutResult = EPSOPrecacheResult::Complete;
+		}
+
+		if (TotalPrecachedCount > 0)
+		{
+			Stats.UsageData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
+
+			switch (OutResult)
+			{
+				case EPSOPrecacheResult::Untracked:
+					Stats.UntrackedData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
+					break;
+				case EPSOPrecacheResult::Missed:
+					Stats.MissData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
+					break;
+				case EPSOPrecacheResult::TooLate:
+					Stats.TooLateData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
+					break;
+				case EPSOPrecacheResult::Complete:
+					Stats.HitData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);
+					break;
+				default:
+					break;
+			}
 		}
 	}
 
@@ -542,6 +588,57 @@ uint64 PSOCollectorStats::CombineShaderHashes(TArray<FShaderHash, TInlineAllocat
 		return A.Hash < B.Hash;
 	});
 	return CityHash64(reinterpret_cast<const char*>(ShaderHashes.GetData()), ShaderHashes.Num() * sizeof(FShaderHash));
+}
+
+// Cooked shader hashes identify shader content, not the C++ shader type that selected it.
+FString PSOCollectorStats::GetShaderIdentityString(const FMaterial* Material, const TShaderRef<FShader>& Shader)
+{
+	if (!Shader.IsValid())
+	{
+		return TEXT("<invalid>");
+	}
+
+	TStringBuilder<512> Builder;
+	Builder << (Shader.GetType() ? Shader.GetType()->GetName() : TEXT("<unknown type>"));
+
+	if (FShaderMapResource* Resource = Shader.GetResource())
+	{
+		Builder.Appendf(TEXT(" Hash=%s"), *Resource->GetShaderHash(Shader->GetResourceIndex()).ToString());
+	}
+
+	// FShaderId carries the permutation id. Neither FShader nor TShaderRef stores it.
+	const FMaterialShaderMap* ShaderMap = Material ? Material->GetRenderingThreadShaderMap() : nullptr;
+	if (ShaderMap)
+	{
+		TMap<FShaderId, TShaderRef<FShader>> ShaderList;
+		ShaderMap->GetShaderList(ShaderList);
+
+		bool bFoundInShaderMap = false;
+		for (const TPair<FShaderId, TShaderRef<FShader>>& Entry : ShaderList)
+		{
+			if (Entry.Value.GetShader() == Shader.GetShader())
+			{
+				Builder.Appendf(TEXT(" Permutation=%d VF=%s Platform=%u MaterialShaderMapHash=%llu"),
+					Entry.Key.PermutationId,
+					Entry.Key.VFType ? Entry.Key.VFType->GetName() : TEXT("None"),
+					(uint32)Entry.Key.Platform,
+					Entry.Key.MaterialShaderMapHash);
+				bFoundInShaderMap = true;
+				break;
+			}
+		}
+
+		if (!bFoundInShaderMap)
+		{
+			Builder << TEXT(" Permutation=<not in material shader map>");
+		}
+	}
+	else
+	{
+		Builder << TEXT(" Permutation=<no material shader map>");
+	}
+
+	return FString(Builder.ToString());
 }
 
 uint64 PSOCollectorStats::GetShaderPreloadHash(const FShaderPreloadData& PreloadData)
@@ -811,6 +908,17 @@ void LogGeneralPSOMissInfo(
 	StringBuilder.Appendf(TEXT("\n\tPSOPrecachingState:\t\t%s"), LexToString(PrecacheResult));
 	StringBuilder.Appendf(TEXT("\n\tMaterial:\t\t\t\t%s"), Material ? *Material->GetAssetName() : TEXT("Unknown"));
 	StringBuilder.Appendf(TEXT("\n\tVertexFactoryType:\t\t%s"), VFType ? VFType->GetName() : TEXT("None"));
+	if (PrimitiveSceneProxy)
+	{
+		// The proxy does not keep the component name. So Owner and Resource identify the placed actor and its
+		// asset, not the component. ComponentId does identify the component: it matches
+		// UPrimitiveComponent::GetPrimitiveSceneId() on the game thread. Use it to join this miss to the proxy
+		// creation log for the component that produced it.
+		StringBuilder.Appendf(TEXT("\n\tOwner:\t\t\t\t\t%s"), *PrimitiveSceneProxy->GetOwnerName().ToString());
+		StringBuilder.Appendf(TEXT("\n\tResource:\t\t\t\t%s"), *PrimitiveSceneProxy->GetResourceName().ToString());
+		StringBuilder.Appendf(TEXT("\n\tLevel:\t\t\t\t\t%s"), *PrimitiveSceneProxy->GetLevelName().ToString());
+		StringBuilder.Appendf(TEXT("\n\tComponentId:\t\t\t%u"), PrimitiveSceneProxy->GetPrimitiveComponentId().PrimIDValue);
+	}
 #if MESH_DRAW_COMMAND_STATS
 	StringBuilder.Appendf(TEXT("\n\tMDCStatsCategory:\t\t%s"), PrimitiveSceneProxy ? *PrimitiveSceneProxy->GetMeshDrawCommandStatsCategory().ToString() : TEXT("Unknown"));
 #endif // MESH_DRAW_COMMAND_STATS
@@ -827,21 +935,103 @@ void LogGeneralPSOMissInfo(
 
 #if PSO_PRECACHING_TRACKING
 
-void LogMaterialPSOPrecacheRequestData(const FMaterial& Material, const FVertexFactoryType* VFType, PSOMissStringBuilder& StringBuilder)
+// Draw-time state lacks FPSOPrecacheParams, so log the recorded request matching the vertex factory.
+static void LogPSOPrecacheParams(const FPSOPrecacheParams& Params, PSOMissStringBuilder& StringBuilder)
+{
+	const auto LogParam = [&StringBuilder](const TCHAR* ParamName, uint32 Value)
+	{
+		StringBuilder.Appendf(TEXT("\n\t\t\t%s:\t%u"), ParamName, Value);
+	};
+
+	StringBuilder.Appendf(TEXT("\n\t\t  Precached PSOPrecacheParams:"));
+	LogParam(TEXT("PrimitiveType"), (uint32)Params.PrimitiveType);
+	LogParam(TEXT("bDefaultMaterial"), (uint32)Params.bDefaultMaterial);
+	LogParam(TEXT("bCanvasMaterial"), (uint32)Params.bCanvasMaterial);
+	LogParam(TEXT("bSplineMesh"), (uint32)Params.bSplineMesh);
+	LogParam(TEXT("bSkinnedMesh"), (uint32)Params.bSkinnedMesh);
+	LogParam(TEXT("bRenderInMainPass"), (uint32)Params.bRenderInMainPass);
+	LogParam(TEXT("bRenderInDepthPass"), (uint32)Params.bRenderInDepthPass);
+	LogParam(TEXT("bStaticLighting"), (uint32)Params.bStaticLighting);
+	LogParam(TEXT("bCastShadow"), (uint32)Params.bCastShadow);
+	LogParam(TEXT("bRenderCustomDepth"), (uint32)Params.bRenderCustomDepth);
+	LogParam(TEXT("bUsesIndirectLightingCache"), (uint32)Params.bUsesIndirectLightingCache);
+	LogParam(TEXT("bAffectDynamicIndirectLighting"), (uint32)Params.bAffectDynamicIndirectLighting);
+	LogParam(TEXT("bReverseCulling"), (uint32)Params.bReverseCulling);
+	LogParam(TEXT("bDisableBackFaceCulling"), (uint32)Params.bDisableBackFaceCulling);
+	LogParam(TEXT("bCastShadowAsTwoSided"), (uint32)Params.bCastShadowAsTwoSided);
+	LogParam(TEXT("bForceLODModel"), (uint32)Params.bForceLODModel);
+	LogParam(TEXT("Mobility"), (uint32)Params.GetMobility());
+	LogParam(TEXT("bAnyMaterialHasWorldPositionOffset"), (uint32)Params.bAnyMaterialHasWorldPositionOffset);
+	LogParam(TEXT("StencilWriteMask"), (uint32)Params.GetStencilWriteMask());
+	LogParam(TEXT("BasePassPixelFormat"), (uint32)Params.GetBassPixelFormat());
+	LogParam(TEXT("bHasWPODistance"), (uint32)Params.bHasWPODistance);
+	LogParam(TEXT("bHasPixelDistance"), (uint32)Params.bHasPixelDistance);
+	LogParam(TEXT("bIgnoreMaskMaterial"), (uint32)Params.bIgnoreMaskMaterial);
+	LogParam(TEXT("bRequireRTDynamicGeometryUpdate"), (uint32)Params.bRequireRTDynamicGeometryUpdate);
+}
+
+static FPSOPrecacheDataArray CollectLivePSOPrecacheData(const FMaterialPSOPrecacheParams& MaterialPSOPrecacheParams, int32 PSOCollectorIndex)
+{
+	FSceneTexturesConfigInitSettings SceneTexturesConfigInitSettings;
+	// Only the feature level is recorded; retain defaults for multiview and the alpha channel.
+	SceneTexturesConfigInitSettings.FeatureLevel = MaterialPSOPrecacheParams.FeatureLevel;
+	FSceneTexturesConfig SceneTexturesConfig;
+	SceneTexturesConfig.Init(SceneTexturesConfigInitSettings);
+
+	FPSOPrecacheDataArray PSOInitializers;
+	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(MaterialPSOPrecacheParams.FeatureLevel);
+	PSOCollectorCreateFunction CreateFunction = FPSOCollectorCreateManager::GetCreateFunction(ShadingPath, PSOCollectorIndex);
+	if (CreateFunction)
+	{
+		IPSOCollector* PSOCollector = CreateFunction(MaterialPSOPrecacheParams.FeatureLevel);
+		if (PSOCollector != nullptr)
+		{
+			PSOCollector->CollectPSOInitializers(SceneTexturesConfig, *MaterialPSOPrecacheParams.Material, MaterialPSOPrecacheParams.VertexFactoryData, MaterialPSOPrecacheParams.PrecachePSOParams, PSOInitializers);
+			delete PSOCollector;
+		}
+	}
+	return PSOInitializers;
+}
+
+static void AppendPrecacheDataShaderTypes(const FMaterial& Material, const FPSOPrecacheDataArray& PrecacheDataArray, const TCHAR* Label, PSOMissStringBuilder& StringBuilder)
+{
+	for (const FPSOPrecacheData& PrecacheData : PrecacheDataArray)
+	{
+		if (!PrecacheData.ShaderPreloadData.Shaders.IsEmpty())
+		{
+			StringBuilder.Appendf(TEXT("\n\t\t\t%s"), Label);
+			for (const TShaderRef<FShader>& Shader : PrecacheData.ShaderPreloadData.Shaders)
+			{
+				StringBuilder.Appendf(TEXT("\n\t\t\t\t%s"), *PSOCollectorStats::GetShaderIdentityString(&Material, Shader));
+			}
+		}
+	}
+}
+
+void LogMaterialPSOPrecacheRequestData(const FMaterial& Material, const FVertexFactoryType* VFType, int32 PSOCollectorIndex, PSOMissStringBuilder& StringBuilder)
 {
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs = Material.GetMaterialPSOPrecacheRequestIDs();
 	if (MaterialPSOPrecacheRequestIDs.Num() > 0)
 	{
+		StringBuilder.Appendf(TEXT(" RequestID=[%ls]"), *LexToStringPSOPrecacheRequestIDs(MaterialPSOPrecacheRequestIDs));
 		for (FMaterialPSOPrecacheRequestID RequestID : MaterialPSOPrecacheRequestIDs)
 		{
 			FMaterialPSOPrecacheParams MaterialPSOPrecacheParams = GetMaterialPSOPrecacheParams(RequestID);
 			check(MaterialPSOPrecacheParams.Material == &Material);
 			const TCHAR* CachedVFTypeName = MaterialPSOPrecacheParams.VertexFactoryData.VertexFactoryType ? MaterialPSOPrecacheParams.VertexFactoryData.VertexFactoryType->GetName() : TEXT("None");
-			StringBuilder.Appendf(TEXT("\n\t\tPrecached with:\t\t%s (PSOPrecacheParamData: %d)"), CachedVFTypeName, MaterialPSOPrecacheParams.PrecachePSOParams.Data);
+			StringBuilder.Appendf(TEXT("\n\t\tPrecached with:\t\t%s (RequestID: %u, PSOPrecacheParamData: %llu)"), CachedVFTypeName, RequestID, MaterialPSOPrecacheParams.PrecachePSOParams.Data);
 			if (MaterialPSOPrecacheParams.VertexFactoryData.VertexFactoryType == VFType)
 			{
-				// TODO add more info on diff of PSOPrecacheParams which could cause the miss
-				// UE_DEBUG_BREAK();
+				LogPSOPrecacheParams(MaterialPSOPrecacheParams.PrecachePSOParams, StringBuilder);
+				FPSOPrecacheDataArray RecordedPrecacheData = GetMaterialPSOPrecacheData(RequestID);
+				AppendPrecacheDataShaderTypes(Material, RecordedPrecacheData, TEXT("Recorded shader types:"), StringBuilder);
+
+				if (CVarPSOPrecacheDebugRecollect.GetValueOnRenderThread() != 0)
+				{
+					// Recollection seeds the precache stats collectors and changes the reported tracking state.
+					FPSOPrecacheDataArray LiveCollectedPrecacheData = CollectLivePSOPrecacheData(MaterialPSOPrecacheParams, PSOCollectorIndex);
+					AppendPrecacheDataShaderTypes(Material, LiveCollectedPrecacheData, TEXT("Live-collected shader types:"), StringBuilder);
+				}
 			}
 		}
 	}
@@ -1178,7 +1368,7 @@ void LogMinimalPSOStateMissInfo(
 	else
 	{
 		StringBuilder.Appendf(TEXT("\n\t\tFound no PSOs with same shaders for this material."));
-		LogMaterialPSOPrecacheRequestData(Material, VFType, StringBuilder);
+		LogMaterialPSOPrecacheRequestData(Material, VFType, PSOCollectorIndex, StringBuilder);
 	}
 }
 
@@ -1283,7 +1473,7 @@ void LogPSOMissInfo(
 		{
 			check(Material);
 			StringBuilder << TEXT("\n\n\tMissed Info:");
-			LogMaterialPSOPrecacheRequestData(*Material, VFType, StringBuilder);
+			LogMaterialPSOPrecacheRequestData(*Material, VFType, PSOCollectorIndex, StringBuilder);
 			break;
 		}
 		case EPSOPrecacheMissType::MinimalPSOState:
@@ -1301,9 +1491,12 @@ void LogPSOMissInfo(
 	}
 	else if (Result == EPSOPrecacheResult::TooLate)
 	{
-		check(MissType == EPSOPrecacheMissType::FullPSO);
-		
-		// Nothing extra log yet
+		// Shader-only preload requests can also be incomplete at draw time.
+		if (MissType == EPSOPrecacheMissType::ShadersOnly && Material)
+		{
+			StringBuilder << TEXT("\n\n\tToo Late Info:");
+			LogMaterialPSOPrecacheRequestData(*Material, VFType, PSOCollectorIndex, StringBuilder);
+		}
 	}
 	else
 	{
@@ -1340,7 +1533,7 @@ void LogPSOMissInfo(
 	if (Material)
 	{
 		StringBuilder << TEXT("\n\n\tMissed Info:");
-		LogMaterialPSOPrecacheRequestData(*Material, nullptr, StringBuilder);
+		LogMaterialPSOPrecacheRequestData(*Material, nullptr, INDEX_NONE, StringBuilder);
 	}
 #endif // PSO_PRECACHING_TRACKING
 	*/

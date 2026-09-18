@@ -131,7 +131,7 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 #if PSO_PRECACHING_VALIDATE
 	if (PSOCollectorStats::IsFullPrecachingValidationEnabled() || PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
 	{
-		PSOCollectorStats::CheckShaderOnlyStateInCache(PipelineState, MaterialResource, VertexFactory->GetType(), PrimitiveSceneProxy, PSOCollectorIndex);
+		PSOCollectorStats::CheckShaderOnlyStateInCache(PipelineState, MaterialResource, VertexFactory->GetType(), PrimitiveSceneProxy, PSOCollectorIndex, MeshProcessorShaders);
 	}
 
 	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())

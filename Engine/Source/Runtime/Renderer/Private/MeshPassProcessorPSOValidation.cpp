@@ -91,32 +91,71 @@ static void AppendPSOMissShaderHashes(const FMinimalBoundShaderStateInput& Bound
 #endif
 }
 
+static uint64 GetShadersOnlyLookupHash(const FGraphicsMinimalPipelineStateInitializer& Initializer)
+{
+	if (IsPSOShaderPreloadingEnabled())
+	{
+		return PSOCollectorStats::GetShaderPreloadHash(Initializer.BoundShaderState);
+	}
+
+	FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer = PSOCollectorStats::GetShadersOnlyInitializer(Initializer);
+	return ShadersOnlyInitializer.StatePrecachePSOHash;
+}
+
+static void AppendPSOMissShaderTypes(const FMaterial* Material, const FMeshProcessorShaders& RequestedShaders, PSOMissStringBuilder& StringBuilder)
+{
+	const bool bAnyValidShader = RequestedShaders.VertexShader.IsValid()
+		|| RequestedShaders.PixelShader.IsValid()
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		|| RequestedShaders.GeometryShader.IsValid()
+#endif
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		|| RequestedShaders.MeshShader.IsValid()
+#endif
+		;
+	if (!bAnyValidShader)
+	{
+		return;
+	}
+
+	const auto LogShaderType = [&Material, &StringBuilder](const TShaderRef<FShader>& Shader)
+	{
+		if (Shader.IsValid())
+		{
+			StringBuilder.Appendf(TEXT("\n\t\t\t%s"), *PSOCollectorStats::GetShaderIdentityString(Material, Shader));
+		}
+	};
+
+	StringBuilder << TEXT("\n\n\tRequested Shader Types:");
+	LogShaderType(RequestedShaders.VertexShader);
+	LogShaderType(RequestedShaders.PixelShader);
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+	LogShaderType(RequestedShaders.GeometryShader);
+#endif
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	LogShaderType(RequestedShaders.MeshShader);
+#endif
+}
+
 void PSOCollectorStats::CheckShaderOnlyStateInCache(
 	const FGraphicsMinimalPipelineStateInitializer& Initializer,
 	const FMaterial& Material,
 	const FVertexFactoryType* VFType,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-	int32 PSOCollectorIndex)
+	int32 PSOCollectorIndex,
+	const FMeshProcessorShaders& RequestedShaders)
 {
 	// The ShadersOnly collector is dual-keyed by precache mode. PSO mode seeds it with the shaders-only
 	// state hash; preload mode (producer in AddGraphicsPipelineStateInitializer) seeds it with
 	// GetShaderPreloadHash over the cooked shader hashes. The lookup must use the matching recipe.
-	uint64 LookupHash = 0;
-	if (IsPSOShaderPreloadingEnabled())
-	{
-		LookupHash = GetShaderPreloadHash(Initializer.BoundShaderState);
-	}
-	else
-	{
-		FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer = GetShadersOnlyInitializer(Initializer);
-		LookupHash = ShadersOnlyInitializer.StatePrecachePSOHash;
-	}
+	const uint64 LookupHash = GetShadersOnlyLookupHash(Initializer);
 
+	// A material request list spans multiple shader combinations and cannot identify the current shader-only hash.
 	EPSOPrecacheResult Result = EPSOPrecacheResult::Unknown;
 	bool bStatsUpdated = PSOCollectorStats::GetShadersOnlyPSOPrecacheStatsCollector().CheckStateInCacheByHash(EPSOPrecacheType::MeshPass, LookupHash, PSOCollectorIndex, VFType, Result);
 	if ((IsFullPrecachingValidationEnabled() || IsShaderPreloadingFullValidationEnabled()) && bStatsUpdated && Result != EPSOPrecacheResult::Unknown && Result != EPSOPrecacheResult::Complete)
 	{
-		LogPSOMissInfoShadersOnly(Initializer, Result, &Material, VFType, PrimitiveSceneProxy, EPSOPrecacheType::MeshPass, PSOCollectorIndex, LookupHash);
+		LogPSOMissInfoShadersOnly(Initializer, Result, &Material, VFType, PrimitiveSceneProxy, EPSOPrecacheType::MeshPass, PSOCollectorIndex, LookupHash, RequestedShaders);
 	}
 }
 
@@ -152,11 +191,13 @@ void LogPSOMissInfoShadersOnly(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	EPSOPrecacheType PSOPrecacheType,
 	int32 PSOCollectorIndex,
-	uint64 ShadersOnlyPSOInitializerHash)
+	uint64 ShadersOnlyPSOInitializerHash,
+	const FMeshProcessorShaders& RequestedShaders)
 {
 	PSOMissStringBuilder StringBuilder;
 	LogGeneralPSOMissInfo(Material, VFType, PrimitiveSceneProxy, PSOPrecacheType, PSOCollectorIndex, EPSOPrecacheMissType::ShadersOnly, PrecacheResult, StringBuilder);
 	AppendPSOMissShaderHashes(GraphicsPSOInitializer.BoundShaderState, StringBuilder);
+	AppendPSOMissShaderTypes(Material, RequestedShaders, StringBuilder);
 
 #if PSO_PRECACHING_TRACKING
 	if (PrecacheResult == EPSOPrecacheResult::Untracked)
@@ -171,11 +212,12 @@ void LogPSOMissInfoShadersOnly(
 			StringBuilder << TEXT("\n\t\t- MeshPassProcessor doesn't support PSO precaching.");
 		}
 	}
-	else if (PrecacheResult == EPSOPrecacheResult::Missed)
+	else if (PrecacheResult == EPSOPrecacheResult::Missed || PrecacheResult == EPSOPrecacheResult::TooLate)
 	{
 		check(Material);
-		StringBuilder << TEXT("\n\n\tMissed Info:");
-		LogMaterialPSOPrecacheRequestData(*Material, VFType, StringBuilder);
+		// Recorded params distinguish late requests from uncovered draw combinations.
+		StringBuilder << (PrecacheResult == EPSOPrecacheResult::Missed ? TEXT("\n\n\tMissed Info:") : TEXT("\n\n\tToo Late Info:"));
+		LogMaterialPSOPrecacheRequestData(*Material, VFType, PSOCollectorIndex, StringBuilder);
 	}
 #endif // PSO_PRECACHING_TRACKING
 

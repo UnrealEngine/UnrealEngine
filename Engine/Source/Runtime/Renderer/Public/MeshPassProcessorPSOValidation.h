@@ -15,6 +15,7 @@
 
 class FGraphicsMinimalPipelineStateInitializer;
 struct FMinimalBoundShaderStateInput;
+struct FMeshProcessorShaders;
 class FMaterial;
 class FVertexFactoryType;
 class FPrimitiveSceneProxy;
@@ -46,7 +47,7 @@ namespace PSOCollectorStats
 	/**
 	 * Check if the ShaderOnly PSO is precached and if not log information.
 	 */
-	RENDERER_API extern void CheckShaderOnlyStateInCache(const FGraphicsMinimalPipelineStateInitializer& Initializer, const FMaterial& Material, const FVertexFactoryType* VFType, const FPrimitiveSceneProxy* PrimitiveSceneProxy, int32 PSOCollectorIndex);
+	RENDERER_API extern void CheckShaderOnlyStateInCache(const FGraphicsMinimalPipelineStateInitializer& Initializer, const FMaterial& Material, const FVertexFactoryType* VFType, const FPrimitiveSceneProxy* PrimitiveSceneProxy, int32 PSOCollectorIndex, const FMeshProcessorShaders& RequestedShaders);
 
 	/**
 	 * Check if the minimal graphics PSO is precached and if not log information.
@@ -67,6 +68,7 @@ RENDERER_API extern void LogPSOMissInfoShadersOnly(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	EPSOPrecacheType PSOPrecacheType,
 	int32 PSOCollectorIndex,
-	uint64 ShadersOnlyPSOInitializerHash);
+	uint64 ShadersOnlyPSOInitializerHash,
+	const FMeshProcessorShaders& RequestedShaders);
 
 #endif // PSO_PRECACHING_VALIDATE

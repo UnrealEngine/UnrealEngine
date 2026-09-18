@@ -40,7 +40,7 @@ extern ENGINE_API void LogGeneralPSOMissInfo(
 /**
  * Append the list of PSOs already precached for a material. Exposed for the Renderer-side shaders-only miss logger.
  */
-extern ENGINE_API void LogMaterialPSOPrecacheRequestData(const FMaterial& Material, const FVertexFactoryType* VFType, PSOMissStringBuilder& StringBuilder);
+extern ENGINE_API void LogMaterialPSOPrecacheRequestData(const FMaterial& Material, const FVertexFactoryType* VFType, int32 PSOCollectorIndex, PSOMissStringBuilder& StringBuilder);
 #endif // PSO_PRECACHING_TRACKING
 
 namespace PSOCollectorStats
@@ -50,6 +50,7 @@ namespace PSOCollectorStats
 	 * FShaderPreloadData and minimal-bound-shader-state hash recipes so producer/consumer keys agree.
 	 */
 	extern ENGINE_API uint64 CombineShaderHashes(TArray<FShaderHash, TInlineAllocator<3>>& ShaderHashes);
+	extern ENGINE_API FString GetShaderIdentityString(const FMaterial* Material, const TShaderRef<FShader>& Shader);
 }
 
 #endif // PSO_PRECACHING_VALIDATE
