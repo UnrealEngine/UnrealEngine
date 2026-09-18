@@ -315,7 +315,7 @@ void UMeshSelectionTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 		LOCTEXT("MeshSelectionToolDelete", "Delete"),
 		LOCTEXT("MeshSelectionToolDeleteTooltip", "Delete Selected Elements"),
 		EModifierKey::None, EKeys::Delete,
-		[this]() { DeleteSelectedTriangles(); });
+		[this]() { RequestAction(EMeshSelectionToolActions::DeleteSelected); });
 
 
 #if WITH_EDITOR  	// enum HasMetaData()  is not available at runtime
@@ -355,28 +355,28 @@ void UMeshSelectionTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 		LOCTEXT("ShrinkSelection", "Shrink Selection"),
 		LOCTEXT("ShrinkSelectionTooltip", "Shrink selection"),
 		EModifierKey::Shift, EKeys::Comma,
-		[this]() { GrowShrinkSelection(false); });
+		[this]() { RequestAction(EMeshSelectionToolActions::ShrinkSelection); });
 
 	ActionSet.RegisterAction(this, (int32)EMeshSelectionToolActions::GrowSelection,
 		TEXT("GrowSelection"),
 		LOCTEXT("GrowSelection", "Grow Selection"),
 		LOCTEXT("GrowSelectionTooltip", "Grow selection"),
 		EModifierKey::Shift, EKeys::Period,
-		[this]() { GrowShrinkSelection(true); });
+		[this]() { RequestAction(EMeshSelectionToolActions::GrowSelection); });
 
 	ActionSet.RegisterAction(this, (int32)EMeshSelectionToolActions::OptimizeSelection,
 		TEXT("OptimizeSelection"),
 		LOCTEXT("OptimizeSelection", "Optimize Selection"),
 		LOCTEXT("OptimizeSelectionTooltip", "Optimize selection"),
 		EModifierKey::None, EKeys::O,
-		[this]() { OptimizeSelection(); });
+		[this]() { RequestAction(EMeshSelectionToolActions::OptimizeSelection); });
 
 	ActionSet.RegisterAction(this, (int32)EMeshSelectionToolActions::SmoothBoundary,
 		TEXT("SmoothBoundary"),
 		LOCTEXT("SmoothBoundary", "Smooth Boundary"),
 		LOCTEXT("SmoothBoundaryTooltip", "Smooth Boundary"),
 		EModifierKey::None, EKeys::B,
-		[this]() { SmoothSelectionBoundary(); });
+		[this]() { RequestAction(EMeshSelectionToolActions::SmoothBoundary); });
 
 }
 
@@ -1002,7 +1002,8 @@ void UMeshSelectionTool::OnTick(float DeltaTime)
 		bStampPending = false;
 	}
 
-	if (bHavePendingAction)
+	// Defer pending actions while a brush stroke is in progress
+	if (bHavePendingAction && ActiveSelectionChange == nullptr)
 	{
 		ApplyAction(PendingAction);
 		bHavePendingAction = false;
