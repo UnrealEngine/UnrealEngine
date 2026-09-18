@@ -3110,8 +3110,7 @@ enum EOperatorParameterFlags
 	OPF_AllowDouble = 1 << 13,                                  // This argument is allowed to be a double
 	OPF_CastToCommonScalarKind = 1 << 14,                       // Casts the argument to have the scalar kind in common with other arguments
 	OPF_CastToCommonType = 1 << 15,                             // Cast the argument to the common arguments type
-	OPF_AdaptsToCommonType = 1 << 16,                           // Cast the argument to the common arguments type, but in Compatibility profile exclude it from the common-type calculation.
-																// That gives legacy parity for ops like Lerp/Clamp where the alpha/min/max coerce to the dominant input's type rather than widening it.
+	OPF_CheckNoZeroPadding = 1 << 16,                          // Reject zero-padding of non-scalar arguments when casting to the common type.
 	OPF_CastToCommonArithmeticType = OPF_CheckIsArithmetic | OPF_CastToCommonType,
 	OPF_CastToCommonArithmeticTypeAllowDouble = OPF_CheckIsArithmetic | OPF_CastToCommonType | OPF_AllowDouble,
 	OPF_CastToCommonFloatType = OPF_CastToAnyFloat | OPF_CastToCommonType,
@@ -3180,15 +3179,6 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		const FOperatorSignature BinaryArithmeticComparisonAllowDouble = { { OPF_CastToCommonArithmeticType | OPF_AllowDouble, OPF_CastToCommonArithmeticType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryLogical = { { OPF_CheckIsBoolean | OPF_CastToCommonType, OPF_CheckIsBoolean | OPF_CastToCommonType }, OR_FirstArgumentType };
 		const FOperatorSignature TernaryFloatDoubleDemote = { { OPF_CastToCommonArithmeticTypeAllowDouble | OPF_CastToAnyFloat, OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentType };
-
-		// Lerp: A and B are contributors that determine the result type; Alpha adapts to that type.
-		// In Compatibility profile Alpha is excluded from the common type calculation so the result follows common(A, B).
-		// Note: Alpha doesn't support LWC for the third input, hence OPF_CastToAnyFloat without OPF_AllowDouble.
-		const FOperatorSignature TernaryLerp = { { OPF_CastToCommonArithmeticTypeAllowDouble | OPF_CastToAnyFloat, OPF_CastToCommonArithmeticTypeAllowDouble, OPF_AdaptsToCommonType | OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_FirstArgumentTypeAllowDouble };
-
-		// Clamp: X is the sole contributor; Min and Max adapt to X's type.
-		// In Compatibility profile Min/Max are excluded from the common-type calculation so the result follows X only.
-		const FOperatorSignature TernaryClamp = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_AdaptsToCommonType | OPF_CheckIsArithmetic | OPF_AllowDouble, OPF_AdaptsToCommonType | OPF_CheckIsArithmetic | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble };
 
 		static FOperatorSignature S[OperatorCount];
 
@@ -3270,8 +3260,11 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Step] 						= BinaryArithmeticLWCDemote;
 
 		/* ternary operators */
-		S[TO_Clamp]						= TernaryClamp;
-		S[TO_Lerp] 						= TernaryLerp;
+		// Clamp bounds cannot be zero-padded.
+		S[TO_Clamp]						= { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble | OPF_CheckNoZeroPadding, OPF_CastToCommonArithmeticTypeAllowDouble | OPF_CheckNoZeroPadding }, OR_FirstArgumentTypeAllowDouble };
+		
+		// Alpha cannot be zero-padded or promoted to LWC.
+		S[TO_Lerp] 						= { { OPF_CastToCommonArithmeticTypeAllowDouble | OPF_CastToAnyFloat, OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticType | OPF_CheckNoZeroPadding | OPF_CastToAnyFloat }, OR_FirstArgumentTypeAllowDouble };
 		S[TO_Select]					= { { OPF_CheckIsBoolean | OPF_CheckIsNotMatrix, OPF_CheckIsNotMatrix | OPF_AllowDouble, OPF_CheckIsNotMatrix | OPF_AllowDouble}, OR_SecondArgumentType }; // Note: this is a special operator, which is handled manually in the Validate function
 		S[TO_Smoothstep]				= TernaryFloatDoubleDemote;
 		return S;
@@ -3279,9 +3272,17 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 	return &Signatures[Op];
 }
  
+enum EOperatorValidationFlags
+{
+	OVF_None = 0,
+	OVF_ValidateConstantValues = 1 << 0,
+};
+
+ENUM_CLASS_FLAGS(EOperatorValidationFlags);
+
 // Validates that the types of the arguments are valid for specified operator.
 // If valid, it returns the type of the result. Otherwise if it is not valid, it returns nullptr.
-static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, FValueRef& A, FValueRef& B, FValueRef& C, FType& OutResultType)
+static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, FValueRef& A, FValueRef& B, FValueRef& C, FType& OutResultType, EOperatorValidationFlags ValidationFlags)
 {
 	// Argument A must have always been provided.
 	check(A);
@@ -3407,8 +3408,7 @@ static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator O
 		// The following checks are only applicable if the argument is constant.
 		if (FConstant* Constant = Arguments[i]->As<FConstant>())
 		{
-			// Constant value checks aren't implemented in the legacy translator so are disabled in compatibity profile.
-			if (!Emitter.IsCompatibilityProfile())
+			if (ValidationFlags & OVF_ValidateConstantValues)
 			{
 				if (Filter & OPF_CheckIsNonZeroFloatConst)
 				{
@@ -3456,21 +3456,8 @@ static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator O
 	}
 
 	// Whether any argument will require to be cast to common type/scalar kind.
-	bool bRequiresArgumentsCommonType = (Signature->ParameterFlags[0] & (OPF_CastToCommonType | OPF_AdaptsToCommonType)) || (Signature->ParameterFlags[1] & (OPF_CastToCommonType | OPF_AdaptsToCommonType)) || (Signature->ParameterFlags[2] & (OPF_CastToCommonType | OPF_AdaptsToCommonType));
+	bool bRequiresArgumentsCommonType = (Signature->ParameterFlags[0] & OPF_CastToCommonType) || (Signature->ParameterFlags[1] & OPF_CastToCommonType) || (Signature->ParameterFlags[2] & OPF_CastToCommonType);
 	bool bRequiresArgumentsCommonScalarKind = (Signature->ParameterFlags[0] & OPF_CastToCommonScalarKind) || (Signature->ParameterFlags[1] & OPF_CastToCommonScalarKind) || (Signature->ParameterFlags[2] & OPF_CastToCommonScalarKind);
-
-	// SPECIAL CASE: Compatibility profile: Legacy Min/Max take their result type from the first operand and coerce the second operand to it.
-	// The common type unification below widens operands to the widest type.
-	// Other ops such as Add/Sub/Mul are already consistent with this common path.
-	if (Emitter.IsCompatibilityProfile() && (Op == BO_Min || Op == BO_Max))
-	{
-		Arguments[1] = Emitter.Cast(Arguments[1], Arguments[0]->Type);
-		if (Arguments[1].IsPoison())
-		{
-			WriteBackArguments();
-			return Arguments[1];
-		}
-	}
 
 	// SPECIAL CASE:  The select operator is special insofar as its first argument is a boolean, while the second and third can be any primitive type.
 	if (Op == TO_Select)
@@ -3505,18 +3492,11 @@ static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator O
 		FType ArgumentsCommonType{};
 		if (bRequiresArgumentsCommonType)
 		{
-			// Include OPF_CastToCommonType contributors always. 
-			// In Strict profile also include OPF_AdaptsToCommonType adapters. In Compatibility profile exclude them.
 			FValueRef CommonTypeArgs[3];
 			int32 NumCommonTypeArgs = 0;
-			EOperatorParameterFlags ContributorMask = OPF_CastToCommonType;
-			if (!Emitter.IsCompatibilityProfile())
-			{
-				ContributorMask = EOperatorParameterFlags(ContributorMask | OPF_AdaptsToCommonType);
-			}
 			for (int32 i = 0; i < 3; ++i)
 			{
-				if (Arguments[i] && (Signature->ParameterFlags[i] & ContributorMask))
+				if (Arguments[i] && (Signature->ParameterFlags[i] & OPF_CastToCommonType))
 				{
 					CommonTypeArgs[NumCommonTypeArgs++] = Arguments[i];
 				}
@@ -3544,13 +3524,11 @@ static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator O
 			{
 				Arguments[i] = Emitter.CastToScalarKind(Arguments[i], ArgumentsCommonScalarKind);
 			}
-			else if (Filter & (OPF_CastToCommonType | OPF_AdaptsToCommonType))
+			else if (Filter & OPF_CastToCommonType)
 			{
 				check(bRequiresArgumentsCommonType);
 
-				// Casting a non-scalar OPF_AdaptsToCommonType argument up to a wider type would fill trailing components with zero.
-				// Treat this as an error when not in compatibility profile.
-				if ((Filter & OPF_AdaptsToCommonType) && !Emitter.IsCompatibilityProfile())
+				if (Filter & OPF_CheckNoZeroPadding)
 				{
 					int32 const ArgCols = Arguments[i]->Type.GetPrimitive().NumColumns;
 					int32 const TargetCols = ArgumentsCommonType.GetPrimitive().NumColumns;
@@ -4004,6 +3982,115 @@ static FValueRef TryFoldOperator(FEmitter& Emitter, EOperator Op, FValueRef A, F
 	return {};
 }
 
+static FValueRef PatchOperatorArgumentsForCompatibilityProfile(FEmitter& Emitter, EOperator Op, FValueRef& A, FValueRef& B, FValueRef& C)
+{
+	// Leave non-primitive arguments to the normal validator.
+	if (!A->Type.IsPrimitive() || (B && !B->Type.IsPrimitive()) || (C && !C->Type.IsPrimitive()))
+	{
+		return {};
+	}
+
+	switch (Op)
+	{
+		case BO_Min:
+		case BO_Max:
+		case TO_Clamp:
+		{
+			// Check before casting so coercion does not hide invalid arithmetic inputs.
+			A = Emitter.CheckIsArithmetic(A);
+			B = Emitter.CheckIsArithmetic(B);
+			if (C)
+			{
+				C = Emitter.CheckIsArithmetic(C);
+			}
+			if (FValueRef ErrorValue = Emitter.Check(A, B, C))
+			{
+				return ErrorValue;
+			}
+
+			// Keep both clamp bounds non-LWC when the validator must demote the input.
+			FType ArgumentType = (Op == TO_Clamp && A->Type.IsDouble() && !B->Type.IsDouble() && !C->Type.IsDouble()) ? A->Type.GetPrimitive().ToScalarKind(EScalarKind::Float) : A->Type;
+
+			// Legacy uniform Min/Max retain A's type; the default non-uniform path promotes to LWC.
+			const bool bBothArgumentsUniform = A->HasFlags(EValueFlags::Uniform) && B->HasFlags(EValueFlags::Uniform);
+			if ((Op == BO_Min || Op == BO_Max) && !bBothArgumentsUniform && B->Type.IsDouble())
+			{
+				ArgumentType = ArgumentType.GetPrimitive().ToScalarKind(EScalarKind::Double);
+			}
+
+			B = Emitter.Cast(B, ArgumentType);
+			if (C)
+			{
+				C = Emitter.Cast(C, ArgumentType);
+			}
+			break;
+		}
+
+		case TO_Lerp:
+		{
+			if (!A->Type.IsAnyFloat())
+			{
+				A = Emitter.CastToFloatKind(A);
+			}
+			B = Emitter.CheckIsArithmetic(B);
+			if (!C->Type.IsAnyFloat() || C->Type.IsDouble())
+			{
+				C = Emitter.CastToFloatKind(C);
+			}
+			if (FValueRef ErrorValue = Emitter.Check(A, B, C))
+			{
+				return ErrorValue;
+			}
+
+			FType ResultType;
+			if (FValueRef ErrorValue = Emitter.GetCommonType(A->Type, B->Type, ResultType))
+			{
+				return ErrorValue;
+			}
+
+			// Alpha cannot widen the endpoints and uses its first component on a type mismatch.
+			FType AlphaType = ResultType.IsDouble() ? ResultType.GetPrimitive().ToScalarKind(EScalarKind::Float) : ResultType;
+			if (C->Type != AlphaType)
+			{
+				C = Emitter.CastToScalar(C);
+			}
+			C = Emitter.Cast(C, AlphaType);
+			break;
+		}
+
+		case BO_Dot:
+			// Legacy broadcasts a scalar first operand rather than truncating the second.
+			if (A->Type.IsScalar() && B->Type.IsVector())
+			{
+				A = Emitter.Cast(A, B->Type.GetPrimitive().ToScalarKind(A->Type.GetPrimitive().ScalarKind));
+			}
+			break;
+
+		case BO_Cross:
+			// Legacy permits float4 truncation and scalar promotion to float3.
+			if ((A->Type.IsVector() && A->Type.GetPrimitive().NumComponents() == 4) || (A->Type.IsScalar() && B->Type.IsVector() && B->Type.GetPrimitive().NumComponents() >= 3))
+			{
+				A = Emitter.CastToVector(A, 3);
+			}
+			break;
+
+		case BO_ATan2:
+		case BO_ATan2Fast:
+			// Legacy uniform atan2 evaluates only the first component of each input.
+			if (A->HasFlags(EValueFlags::Uniform) && B->HasFlags(EValueFlags::Uniform) && (A->Type.IsScalar() || A->Type.IsVector()) && (B->Type.IsScalar() || B->Type.IsVector()))
+			{
+				A = Emitter.CastToScalar(A);
+				B = Emitter.CastToScalar(B);
+			}
+			break;
+
+		default:
+			break;
+	}
+
+	return Emitter.Check(A, B, C);
+}
+
 FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C)
 {
 	// Transpose is a translation-time operation only that never creates a runtime Operator instruction.
@@ -4035,9 +4122,20 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 	// We need to check that all arguments are double precision before the call to ValidateOperatorAndGetResultType, as that may cast the inputs, changing them.
 	const bool bSubtractOperandsWereBothDouble = (Op == BO_Subtract) && B && A->Type.IsDouble() && B->Type.IsDouble();
 
+	if (IsCompatibilityProfile())
+	{
+		if (FValueRef ErrorValue = PatchOperatorArgumentsForCompatibilityProfile(*this, Op, A, B, C))
+		{
+			return Check(ErrorValue, A, B, C);
+		}
+	}
+
+	// Legacy does not validate constant values.
+	const EOperatorValidationFlags ValidationFlags = IsCompatibilityProfile() ? OVF_None : OVF_ValidateConstantValues;
+
 	// Validate the operation and retrieve the result type; flow the validation error out on failure.
 	FType ResultType;
-	if (FValueRef ErrorValue = ValidateOperatorAndGetResultType(*this, Op, A, B, C, ResultType))
+	if (FValueRef ErrorValue = ValidateOperatorAndGetResultType(*this, Op, A, B, C, ResultType, ValidationFlags))
 	{
 		return Check(ErrorValue, A, B, C);
 	}
