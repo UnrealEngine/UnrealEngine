@@ -42,6 +42,7 @@ private:
 		FString GroupName;
 		FString Message;
 		ELockdownType LockdownType = ELockdownType::None;
+		bool bAllowIntegrationRequests = true;
 		FString ValidTag;
 		TSet<FString, FCaseInsensitiveStringKeyFuncs> AllowListers;
 		TSet<FString, FCaseInsensitiveStringKeyFuncs> Members;

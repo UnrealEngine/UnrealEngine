@@ -189,7 +189,7 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSCFileRef>& In
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("EpicApp is empty for Subproject %ls"), *SubProjectFiles.Key);
+				UE_LOGF(LogSubmitTool, Warning, "EpicApp is empty for Subproject %ls", *SubProjectFiles.Key);
 			}
 
 			if (SubProjectJson->HasTypedField(FProjectEditorRecord::BaseDirProperty, EJson::String))

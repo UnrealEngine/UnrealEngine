@@ -79,7 +79,7 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				SNew(STextBlock)
 				.AutoWrapText(true)
 				.ColorAndOpacity(FStyleColors::Error)
-				.Visibility_Lambda([this]{ return bAreFieldsValid && !ModelInterface->HasSubmitToolTag() ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Visibility_Lambda([this]{ return bAreFieldsValid && !ModelInterface->HasSubmitToolTag() && ModelInterface->LockdownStatus.bAllowIntegrationRequests ? EVisibility::Visible : EVisibility::Collapsed; })
 				.Text(FText::FromString(TEXT("Required validations have failed or need to finish running.")))
 			]
 		]
@@ -95,8 +95,24 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				SNew(STextBlock)
 				.AutoWrapText(true)
 				.ColorAndOpacity(FStyleColors::Error)
-				.Visibility_Lambda([this]{ return bAreFieldsValid ? EVisibility::Collapsed : EVisibility::Visible; })
+				.Visibility_Lambda([this]{ return !bAreFieldsValid && ModelInterface->LockdownStatus.bAllowIntegrationRequests ? EVisibility::Visible : EVisibility::Collapsed; })
 				.Text(FText::FromString(TEXT("Not all tags/fields required for integration are valid. See log for details.")))
+			]
+		]
+		+SScrollBox::Slot()
+		.Padding(5, 5)
+		.AutoSize()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
+			.FillWidth(1.f)
+			[
+				SNew(STextBlock)
+				.AutoWrapText(true)
+				.ColorAndOpacity(FStyleColors::Error)
+				.Visibility_Lambda([this]{ return !ModelInterface->LockdownStatus.bAllowIntegrationRequests ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Text(FText::FromString(TEXT("Integration requests are disabled for this stream.")))
 			]
 		]
 		+SScrollBox::Slot()
@@ -118,11 +134,16 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 				.ToolTipText_Lambda([this]
 					{
+						if (!ModelInterface->LockdownStatus.bAllowIntegrationRequests)
+						{
+							return FText::FromString(TEXT("Integration requests are disabled for this stream."));
+						}
+
 						return bAreFieldsValid ? FText::GetEmpty() : FText::FromString(TEXT("Invalid tag or field. See log for details."));
 					})
 				.IsEnabled_Lambda([this]
 					{
-						return ModelInterface->GetState() != ESubmitToolAppState::Finished && bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired();
+						return ModelInterface->GetState() != ESubmitToolAppState::Finished && bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bAllowIntegrationRequests;
 					})
 				.OnClicked(this, &SIntegrationWidget::OnRequestIntegrationClicked)
 			]

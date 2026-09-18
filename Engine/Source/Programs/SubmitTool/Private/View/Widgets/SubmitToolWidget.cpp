@@ -206,6 +206,22 @@ void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToo
 	FString PerforceClientName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
 
+	// The banner carries the lockdown messages plus, when a lockdown forbids them, a line about
+	// integration requests. Shared by the visibility and text attributes so the condition lives once.
+	auto GetBannerText = [this]() -> FString
+	{
+		FString Text = ModelInterface->GetTitleMessage();
+		if (!ModelInterface->LockdownStatus.bAllowIntegrationRequests && ModelInterface->IsIntegrationRequired())
+		{
+			if (!Text.IsEmpty())
+			{
+				Text += TEXT("\n");
+			}
+			Text += TEXT("Integration requests are disabled for this stream.");
+		}
+		return Text;
+	};
+
 	P4SectionSlot = Splitter->AddSlot()
 		.Resizable(true)
 		.MinSize(150)
@@ -219,12 +235,13 @@ void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToo
 				[
 					SNew(SBorder)
 					.BorderBackgroundColor(FAppStyle::GetColor("ValidatorStateFail"))
-					.Visibility_Lambda([this]() { return !ModelInterface->GetTitleMessage().IsEmpty() ? EVisibility::All : EVisibility::Collapsed;})
+					.Visibility_Lambda([GetBannerText]() { return !GetBannerText().IsEmpty() ? EVisibility::All : EVisibility::Collapsed;})
 					[
 						SNew(STextBlock)
+							.AutoWrapText(true)
 							.Justification(ETextJustify::Center)
 							.TextStyle(FAppStyle::Get(), "BoldTextNormalSize")
-							.Text_Lambda([this]() { return FText::FromString(ModelInterface->GetTitleMessage()); })
+							.Text_Lambda([GetBannerText]() { return FText::FromString(GetBannerText()); })
 					]
 				]
 				+SVerticalBox::Slot()

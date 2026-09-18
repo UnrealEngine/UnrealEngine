@@ -192,6 +192,12 @@ FSubmitToolLockdownData FP4LockdownService::IsPathInLockdown(const FSCFileRef& I
 				bOverallLockdownResult.LockdownType = data.LockdownType;
 			}
 			bOverallLockdownResult.bIsAllowlisted &= bAllowlisted;
+			bOverallLockdownResult.bAllowIntegrationRequests &= data.bAllowIntegrationRequests;
+
+			if (!data.bAllowIntegrationRequests)
+			{
+				UE_LOGF(LogSubmitToolP4, Log, "Integration requests disabled for %ls by lockdown section %ls", *InPath->GetDepotPath(), *data.GroupName);
+			}
 
 			if (bOverallLockdownResult.LockdownType == ELockdownType::Controlled && !bAllowlisted)
 			{
@@ -304,6 +310,7 @@ void FP4LockdownService::ParseAllowListFiles(const TMap<FString, FString>& InFil
 					continue;
 				}
 
+				bool bIsOverrideSection = false;
 				FAllowListData* data;
 				if (Status->GetSavedValue() == TEXT("hardcore"))
 				{
@@ -312,6 +319,8 @@ void FP4LockdownService::ParseAllowListFiles(const TMap<FString, FString>& InFil
 				}
 				else if (Status->GetSavedValue() == TEXT("override"))
 				{
+					bIsOverrideSection = true;
+
 					const FConfigValue* SectionList = ConfigSection.Find(TEXT("sectionlist"));
 					if (SectionList == nullptr)
 					{
@@ -358,6 +367,28 @@ void FP4LockdownService::ParseAllowListFiles(const TMap<FString, FString>& InFil
 				if (Message != nullptr)
 				{
 					data->Message = Message->GetSavedValue();
+				}
+
+				const FConfigValue* AllowIntegrationRequests = ConfigSection.Find(TEXT("AllowIntegrationRequests"));
+				if (AllowIntegrationRequests != nullptr)
+				{
+					const FString Value = AllowIntegrationRequests->GetSavedValue();
+					if (!bEnabled)
+					{
+						UE_LOGF(LogSubmitToolP4, Warning, "Lockdown section %ls: AllowIntegrationRequests is not supported on dynamic lockdown sections and will be ignored.", *ConfigPair.Key);
+					}
+					else if (bIsOverrideSection)
+					{
+						UE_LOGF(LogSubmitToolP4, Warning, "Lockdown section %ls is an override section; AllowIntegrationRequests is ignored there.", *ConfigPair.Key);
+					}
+					else if (Value.Equals(TEXT("false"), ESearchCase::IgnoreCase))
+					{
+						data->bAllowIntegrationRequests = false;
+					}
+					else if (!Value.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+					{
+						UE_LOGF(LogSubmitToolP4, Warning, "Lockdown section %ls has an unrecognised AllowIntegrationRequests value '%ls', expected true or false. Defaulting to true.", *ConfigPair.Key, *Value);
+					}
 				}
 
 				TArray<FString> Allowlisters;

@@ -34,6 +34,7 @@ struct FSubmitToolLockdownData
 	ELockdownType LockdownType = ELockdownType::None;
 	TMap<FString, TSet<FString, FCaseInsensitiveStringKeyFuncs>> RequiredTags;
 	bool bIsAllowlisted = true;
+	bool bAllowIntegrationRequests = true;
 
 	void Append(FSubmitToolLockdownData&& OtherLockdown)
 	{
@@ -54,6 +55,7 @@ struct FSubmitToolLockdownData
 		}
 		RequiredTags.Append(MoveTemp(OtherLockdown.RequiredTags));
 		bIsAllowlisted &= OtherLockdown.bIsAllowlisted;
+		bAllowIntegrationRequests &= OtherLockdown.bAllowIntegrationRequests;
 		if (LockdownType < OtherLockdown.LockdownType)
 		{
 			LockdownType = OtherLockdown.LockdownType;
