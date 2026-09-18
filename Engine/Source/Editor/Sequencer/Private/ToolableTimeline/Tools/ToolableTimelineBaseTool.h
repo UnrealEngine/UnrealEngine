@@ -47,6 +47,9 @@ public:
 	virtual void OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent) override;
 	//~ End ISequencerInputHandler
 
+	/** Ends any in-progress drag uncommitted, the same path capture loss and focus loss use */
+	void AbandonDrag();
+
 	TSharedRef<FToolableTimeline> GetTimelineChecked() const;
 
 	/**
@@ -67,10 +70,6 @@ public:
 
 	/** Called after channel models are rebuilt while this tool remains active */
 	virtual void OnChannelModelsRecached() {}
-
-	/** Whether a channel-model rebuild requested mid-drag should be deferred until the drag ends: rebuilding
-	 *  reallocates the view models the drag caches by weak pointer, stranding the cache and aborting the drag. */
-	virtual bool ShouldDeferChannelRecacheWhileDragging() const { return false; }
 
 	static bool IsValidToolRange(const TRange<FFrameNumber>& InRange);
 	bool HasValidToolRange() const;

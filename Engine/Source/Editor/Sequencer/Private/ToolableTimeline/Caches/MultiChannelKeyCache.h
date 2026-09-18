@@ -8,6 +8,7 @@
 #include "ISequencer.h"
 #include "Math/Range.h"
 #include "MovieSceneSection.h"
+#include "MovieSceneTimeHelpers.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sections/MovieSceneKeyExemptionsSection.h"
@@ -84,6 +85,7 @@ public:
 	void Reset()
 	{
 		ChannelCache.Reset();
+		InitialSectionRanges.Reset();
 
 		WeakModifiedObjectsThisDrag.Reset();
 
@@ -92,6 +94,71 @@ public:
 		// This cache's hints only describe the drag it is caching, so they go when it does.
 		// FMoveKeysAndSections discards its own hints in its destructor for the same reason.
 		KeyEditHintRecord.DiscardPublished();
+	}
+
+	/** Restores the section bounds captured at drag start, undoing any mid-drag ExpandToFrame growth.
+	 * @return True if any section range was rewound */
+	bool RestoreInitialSectionRanges()
+	{
+		bool bAnyRewound = false;
+
+		for (const TPair<TWeakObjectPtr<UMovieSceneSection>, TRange<FFrameNumber>>& Pair : InitialSectionRanges)
+		{
+			UMovieSceneSection* const Section = Pair.Key.Get();
+			if (!Section)
+			{
+				continue;
+			}
+
+			const TRange<FFrameNumber> ExpandedRange = Section->GetRange();
+			Section->SetRange(Pair.Value);
+
+			// SetRange refuses read-only and unmodifiable sections, and the engine fixup bails on the
+			// same condition, so a refused rewind must not offset the channels either
+			if (Section->GetRange() == ExpandedRange)
+			{
+				continue;
+			}
+
+			bAnyRewound = true;
+
+			// ExpandToFrame paired the start growth with FixupRelativeKeyframes, which SetRange does not
+			// invert. That fixup is protected, so mirror it here to shift the relative channels back,
+			// using the same inclusive-frame math the engine used.
+			if (!ExpandedRange.GetLowerBound().IsOpen() && !Pair.Value.GetLowerBound().IsOpen())
+			{
+				const FFrameNumber StartOffset = UE::MovieScene::DiscreteInclusiveLower(Pair.Value) - UE::MovieScene::DiscreteInclusiveLower(ExpandedRange);
+				if (StartOffset != 0)
+				{
+					OffsetRelativeChannels(*Section, StartOffset);
+				}
+			}
+		}
+
+		return bAnyRewound;
+	}
+
+	/** Mirrors the protected UMovieSceneSection::FixupRelativeKeyframes for the restore path */
+	static void OffsetRelativeChannels(UMovieSceneSection& InSection, const FFrameNumber InStartOffset)
+	{
+		for (const FMovieSceneChannelEntry& Entry : InSection.GetChannelProxy().GetAllEntries())
+		{
+			const TArrayView<FMovieSceneChannel* const> Channels = Entry.GetChannels();
+			const TArrayView<const FMovieSceneChannelMetaData> MetaData = Entry.GetMetaData();
+			for (int32 Index = 0; Index < Channels.Num(); ++Index)
+			{
+				if (MetaData[Index].bRelativeToSection)
+				{
+					UObject* const OwningObject = MetaData[Index].WeakOwningObject.Get();
+					if (OwningObject && OwningObject != &InSection)
+					{
+						OwningObject->Modify();
+					}
+
+					Channels[Index]->Offset(-InStartOffset);
+				}
+			}
+		}
 	}
 
 	bool IsEmpty() const
@@ -257,7 +324,8 @@ public:
 		}
 	}
 
-	void ApplyKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInNotifyMovieSceneDataChanged = true)
+	/** @return True if any channel applied a change */
+	bool ApplyKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInNotifyMovieSceneDataChanged = true)
 	{
 		TArray<FPreparedChannelApply> PreparedChannels;
 		PrepareKeyTimeChanges(InTimeline, PreparedChannels);
@@ -380,11 +448,16 @@ public:
 				}
 			}
 		}
+
+		return bAnyChanged;
 	}
 
 	TArray<FChannelKeyRangeCache<TKeyCacheType>> ChannelCache;
 
 protected:
+	/** Section bounds at drag start, keyed by section, used by RestoreInitialSectionRanges */
+	TMap<TWeakObjectPtr<UMovieSceneSection>, TRange<FFrameNumber>> InitialSectionRanges;
+
 	struct FPreparedKeyTimeChange
 	{
 		FKeyHandle Handle;
@@ -605,12 +678,20 @@ protected:
 			const TRange<FFrameNumber> SectionRange = Section->GetRange();
 			const FFrameNumber MinFrame = InPrepared.Extents.Min.FloorToFrame();
 			const FFrameNumber MaxFrame = InPrepared.Extents.Max.CeilToFrame();
+			const bool bExpandToMin = !SectionRange.Contains(MinFrame);
+			const bool bExpandToMax = !SectionRange.Contains(MaxFrame);
 
-			if (!SectionRange.Contains(MinFrame))
+			// First growth wins, so an abort rewinds to the bounds this drag actually started from
+			if (bExpandToMin || bExpandToMax)
+			{
+				InitialSectionRanges.FindOrAdd(Section, SectionRange);
+			}
+
+			if (bExpandToMin)
 			{
 				Section->ExpandToFrame(MinFrame);
 			}
-			if (!SectionRange.Contains(MaxFrame))
+			if (bExpandToMax)
 			{
 				Section->ExpandToFrame(MaxFrame);
 			}

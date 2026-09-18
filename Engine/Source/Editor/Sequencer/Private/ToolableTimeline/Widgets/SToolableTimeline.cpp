@@ -8,8 +8,6 @@
 #include "Misc/Optional.h"
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/ChannelModel.h"
-#include "MVVM/Views/ITrackAreaHotspot.h"
-#include "SimpleView/Tools/SimpleViewMoveFrameKeysTool.h"
 #include "SSequencer.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
@@ -149,28 +147,31 @@ void SToolableTimeline::Tick(const FGeometry& InGeometry, const double InCurrent
 
 	if (Timeline.IsValid())
 	{
-		Timeline->RequestRevalidateChannelFiltersIfMovieSceneChanged();
+		// Defer all rebuild and revalidation work while a tool is mid-drag: the rebuild would reallocate the
+		// view models the drag caches by weak pointer and abort the drag, and a revalidation result could not
+		// be consumed until the drag ends anyway. The data change can come from the tool's own edits (switch-key
+		// recompensation) or from scrub evaluation (e.g. Control Rig post-construction on the first evaluation
+		// after editor load). Both request flags stay set so the work runs on the first Tick after the drag ends.
 
-		TOptional<TSet<TWeakViewModelPtr<FChannelModel>>> RefilteredChannelModels;
+		// The weak-pointer caches exist from mouse down, before any drag threshold is crossed
+		const bool bDeferForMouseDown = Timeline->GetToolWithMouseDownOperation().IsValid();
 
-		if (!bRequestRecacheChannels && bRequestRevalidateChannelFilters
-			&& Timeline->ShouldRecacheForChannelFilters(RefilteredChannelModels))
+		if (!bDeferForMouseDown)
 		{
-			bRequestRecacheChannels = true;
-		}
+			Timeline->RequestRevalidateChannelFiltersIfMovieSceneChanged();
 
-		bRequestRevalidateChannelFilters = false;
+			TOptional<TSet<TWeakViewModelPtr<FChannelModel>>> RefilteredChannelModels;
 
-		if (bRequestRecacheChannels)
-		{
-			// Defer a channel rebuild while a tool is mid-drag: it would reallocate the view models the drag caches by
-			// weak pointer and abort the drag. Leave the flag set so the rebuild runs on the first Tick after the drag ends.
-			const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = Timeline->GetActiveTool();
-			const bool bDeferForActiveDrag = ActiveTool.IsValid()
-				&& ActiveTool->IsDragging()
-				&& ActiveTool->ShouldDeferChannelRecacheWhileDragging();
+			if (!bRequestRecacheChannels
+				&& bRequestRevalidateChannelFilters
+				&& Timeline->ShouldRecacheForChannelFilters(RefilteredChannelModels))
+			{
+				bRequestRecacheChannels = true;
+			}
 
-			if (!bDeferForActiveDrag)
+			bRequestRevalidateChannelFilters = false;
+
+			if (bRequestRecacheChannels)
 			{
 				// The revalidation already refiltered the stored gather, so reuse it rather than walking the tree again
 				if (RefilteredChannelModels.IsSet())

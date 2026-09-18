@@ -235,8 +235,9 @@ public:
 	bool ShouldRecacheForChannelFilters(TOptional<TSet<TWeakViewModelPtr<FChannelModel>>>& OutRefilteredChannelModels) const;
 
 	TSharedPtr<FToolableTimelineBaseTool> GetActiveTool() const;
+	TSharedPtr<FToolableTimelineBaseTool> GetToolWithMouseDownOperation() const;
 
-	template<typename TToolType> 
+	template<typename TToolType>
 	TSharedPtr<TToolType> ActiveToolAs() const
 	{
 		return StaticCastSharedPtr<TToolType>(GetActiveTool());
