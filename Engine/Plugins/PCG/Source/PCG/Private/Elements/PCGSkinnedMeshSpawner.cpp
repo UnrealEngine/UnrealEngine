@@ -38,14 +38,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGSkinnedMeshSpawnerElement"
 
-UPCGSkinnedMeshSpawnerSettings::UPCGSkinnedMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
-{
-	if (!this->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		SetMeshSelector<FPCGMeshSelectorByAttributeStruct>();
-	}
-}
-
 #if WITH_EDITOR
 void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
@@ -781,7 +773,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Selector.MaterialOverrideAttributes = MeshSelectorParameters->MaterialOverrideAttributes;
 	Selector.TemplateDescriptor.InitializeAs<FPCGSkinnedMeshDescriptorWrapper>(MeshSelectorParameters->TemplateDescriptor);
 
-	// Overwrites whatever the constructor defaulted: the legacy selector is the authored data.
+	// Overwrites whatever selector the settings came up with: the legacy selector is the authored data.
 	MeshSelector.InitializeAs<FPCGMeshSelectorByAttributeStruct>(MoveTemp(Selector));
 
 	MeshSelectorParameters = nullptr;

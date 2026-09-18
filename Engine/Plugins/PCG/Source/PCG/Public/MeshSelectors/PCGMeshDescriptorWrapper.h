@@ -38,6 +38,11 @@ struct FPCGMeshDescriptorWrapperBase
 	/** Descriptor property the mesh attribute writes through. */
 	virtual FName GetMeshPropertyName() const PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetMeshPropertyName, return NAME_None;);
 
+#if WITH_EDITOR
+	/** Asset class the mesh property accepts, or nullptr when it cannot be resolved. */
+	PCG_API UClass* GetMeshAssetClass() const;
+#endif // WITH_EDITOR
+
 	virtual const UScriptStruct* GetDescriptorStruct() const PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetDescriptorStruct, return nullptr;);
 	virtual void* GetMutableDescriptorPtr() PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetMutableDescriptorPtr, return nullptr;);
 };

@@ -19,6 +19,7 @@
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
 #include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
+#include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
 #include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
@@ -41,8 +42,67 @@ namespace PCGStaticMeshSpawnerDataInterface
 {
 	static const FText CouldNotLoadStaticMeshFormat = LOCTEXT("CouldNotLoadStaticMesh", "Could not load static mesh from path '{0}'.");
 	static const FText TooManyPrimitivesFormat = LOCTEXT("TooManyPrimitives", "Attempted to emit too many primitive components, terminated after creating '{0}'.");
-	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
+	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in mesh selector.");
 	static const FText NoTemplateDescriptorFormat = LOCTEXT("NoTemplateDescriptor", "The mesh selector has no template descriptor set.");
+
+	/** One mesh a statically known selector can spawn, and its relative likelihood of being picked. */
+	struct FWeightedPrimitive
+	{
+		/** Descriptor the primitive is built from. */
+		const FPCGSoftISMComponentDescriptor* Descriptor = nullptr;
+
+		/** Mesh to spawn. */
+		TSoftObjectPtr<UStaticMesh> StaticMesh;
+
+		/** Relative likelihood of the mesh being picked. */
+		int32 Weight = 1;
+	};
+
+	/** Collects the meshes InMeshSelector can spawn along with their weights, and returns whether that set is known without looking at the input data. */
+	static bool GatherWeightedPrimitives(const TInstancedStruct<FPCGMeshSelectorStructBase>& InMeshSelector, TArray<FWeightedPrimitive>& OutWeightedPrimitives)
+	{
+		if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = InMeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+		{
+			OutWeightedPrimitives.Reserve(SelectorWeighted->MeshEntries.Num());
+
+			for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+			{
+				// Entries that cannot spawn are kept so that they still take their share of the weight, as they do on the CPU.
+				FWeightedPrimitive& WeightedPrimitive = OutWeightedPrimitives.Emplace_GetRef();
+				WeightedPrimitive.Weight = Entry.Weight;
+
+				if (const FPCGStaticMeshDescriptorWrapper* EntryWrapper = Entry.Descriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>())
+				{
+					WeightedPrimitive.Descriptor = &EntryWrapper->Descriptor;
+					WeightedPrimitive.StaticMesh = EntryWrapper->Descriptor.StaticMesh;
+				}
+			}
+
+			return true;
+		}
+
+		if (const FPCGMeshSelectorSimpleStruct* SelectorSimple = InMeshSelector.GetPtr<FPCGMeshSelectorSimpleStruct>())
+		{
+			const FPCGStaticMeshDescriptorWrapper* TemplateWrapper = SelectorSimple->TemplateDescriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
+
+			OutWeightedPrimitives.Reserve(SelectorSimple->Meshes.Num());
+
+			for (const FSoftObjectPath& MeshPath : SelectorSimple->Meshes)
+			{
+				FWeightedPrimitive& WeightedPrimitive = OutWeightedPrimitives.Emplace_GetRef();
+				WeightedPrimitive.StaticMesh = TSoftObjectPtr<UStaticMesh>(MeshPath);
+
+				if (TemplateWrapper)
+				{
+					WeightedPrimitive.Descriptor = &TemplateWrapper->Descriptor;
+				}
+			}
+
+			return true;
+		}
+
+		return false;
+	}
 
 	static TAutoConsoleVariable<bool> CVarCreatePrimitivesComponentless(
 		TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"),
@@ -664,6 +724,8 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		ValidateAndComputeCustomFloatPacking(InContext, InputDataDesc, AttributeSelectors.GetValue());
 	}
 
+	TArray<PCGStaticMeshSpawnerDataInterface::FWeightedPrimitive> WeightedPrimitives;
+
 	if (const FPCGMeshSelectorByAttributeStruct* SelectorByAttribute = Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
 	{
 		const FPCGStaticMeshDescriptorWrapper* TemplateWrapper = SelectorByAttribute->TemplateDescriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
@@ -870,9 +932,9 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveInfos.Num());
 	}
-	else if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = Settings->MeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+	else if (PCGStaticMeshSpawnerDataInterface::GatherWeightedPrimitives(Settings->MeshSelector, WeightedPrimitives))
 	{
-		if (SelectorWeighted->MeshEntries.IsEmpty())
+		if (WeightedPrimitives.IsEmpty())
 		{
 			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGStaticMeshSpawnerDataInterface::NoMeshEntriesFormat);
 			return;
@@ -881,9 +943,9 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		float CumulativeWeight = 0.0f;
 
 		float TotalWeight = 0.0f;
-		for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+		for (const PCGStaticMeshSpawnerDataInterface::FWeightedPrimitive& WeightedPrimitive : WeightedPrimitives)
 		{
-			TotalWeight += Entry.Weight;
+			TotalWeight += WeightedPrimitive.Weight;
 		}
 
 		if (TotalWeight < UE_SMALL_NUMBER)
@@ -891,20 +953,19 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			return;
 		}
 
-		PrimitiveSelectionCDF.Reserve(SelectorWeighted->MeshEntries.Num());
+		PrimitiveSelectionCDF.Reserve(WeightedPrimitives.Num());
 
-		PrimitiveInfos.Reserve(SelectorWeighted->MeshEntries.Num());
+		PrimitiveInfos.Reserve(WeightedPrimitives.Num());
 
-		for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+		for (const PCGStaticMeshSpawnerDataInterface::FWeightedPrimitive& WeightedPrimitive : WeightedPrimitives)
 		{
-			const FPCGStaticMeshDescriptorWrapper* EntryWrapper = Entry.Descriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
-			if (!EntryWrapper || EntryWrapper->Descriptor.StaticMesh.IsNull())
+			if (!WeightedPrimitive.Descriptor || WeightedPrimitive.StaticMesh.IsNull())
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(EntryWrapper ? EntryWrapper->Descriptor.StaticMesh.ToString() : FString())));
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(WeightedPrimitive.StaticMesh.ToString())));
 				continue;
 			}
 
-			const float Weight = float(Entry.Weight) / TotalWeight;
+			const float Weight = float(WeightedPrimitive.Weight) / TotalWeight;
 
 			if (Weight < UE_SMALL_NUMBER)
 			{
@@ -923,20 +984,20 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			PrimitiveSelectionCDF.Add(CumulativeWeight);
 
 			// For weighted spawning, primitive ID is the string key value.
-			const int32 StringKeyValue = InBinding->GetStringTable().IndexOfByKey(EntryWrapper->Descriptor.StaticMesh.ToString());
+			const int32 StringKeyValue = InBinding->GetStringTable().IndexOfByKey(WeightedPrimitive.StaticMesh.ToString());
 			PrimitiveIds.Add(StringKeyValue);
 			PrimitiveStringKeys.Add(StringKeyValue);
 
 			FPCGProceduralISMComponentDescriptor Descriptor;
-			Descriptor = EntryWrapper->Descriptor;
+			Descriptor = *WeightedPrimitive.Descriptor;
 			Descriptor.NumCustomFloats = CustomFloatCount;
-			Descriptor.StaticMesh = EntryWrapper->Descriptor.StaticMesh;
+			Descriptor.StaticMesh = WeightedPrimitive.StaticMesh;
 
 			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(StringKeyValue);
 			Descriptor.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
 			int32 InstanceCount = FMath::CeilToInt(TotalInputPointCount * Weight);
 
-			if (SelectorWeighted->MeshEntries.Num() > 1)
+			if (WeightedPrimitives.Num() > 1)
 			{
 				// Since we'll be selecting meshes based on random draws using the point random seeds which we don't have on CPU,
 				// we may pick more or less than the expected number of instances for each mesh. Use binomial variance to calculate

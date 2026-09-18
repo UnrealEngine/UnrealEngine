@@ -6,13 +6,8 @@
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
-#include "Helpers/PCGHelpers.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Metadata/PCGMetadata.h"
-#include "Metadata/PCGMetadataAttributeTpl.h"
-#include "Utils/PCGLogErrors.h"
-
-#include "Math/RandomStream.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSelectorWeightedStruct)
 
@@ -77,9 +72,6 @@ bool FPCGMeshSelectorWeightedStruct::SelectMeshInstances(
 		PCGE_LOG_C(Log, LogOnly, &Context, LOCTEXT("AttributeToPropertyOverrideUnavailable", "Attribute to Property Overrides are only currently available with the 'By Attribute' Selector"));
 	}
 
-	TArray<TArray<FPCGMeshInstanceList>>& MeshInstances = Context.WeightedMeshInstances;
-	TArray<int32>& CumulativeWeights = Context.CumulativeWeights;
-
 	// Setup
 	if (Context.CurrentPointIndex == 0)
 	{
@@ -94,12 +86,12 @@ bool FPCGMeshSelectorWeightedStruct::SelectMeshInstances(
 				continue;
 			}
 
-			TArray<FPCGMeshInstanceList>& PickEntry = MeshInstances.Emplace_GetRef();
+			TArray<FPCGMeshInstanceList>& PickEntry = Context.WeightedMeshInstances.Emplace_GetRef();
 			FPCGMeshInstanceList& MeshInstanceList = PickEntry.Emplace_GetRef(Entry.Descriptor);
 			MeshInstanceList.PointData = InPointData;
 
 			TotalWeight += Entry.Weight;
-			CumulativeWeights.Add(TotalWeight);
+			Context.CumulativeWeights.Add(TotalWeight);
 		}
 
 		if (TotalWeight <= 0)
@@ -120,166 +112,7 @@ bool FPCGMeshSelectorWeightedStruct::SelectMeshInstances(
 		return true;
 	}
 
-	FPCGMetadataAttribute<FString>* OutAttribute = nullptr;
-
-	FPCGPointValueRanges OutRanges;
-
-	if (OutPointData)
-	{
-		OutRanges = FPCGPointValueRanges(OutPointData);
-
-		check(OutPointData->Metadata);
-
-		if (!OutPointData->Metadata->HasAttribute(Settings->OutAttributeName))
-		{
-			PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("AttributeNotInMetadata", "Out attribute '{0}' is not in the metadata"), FText::FromName(Settings->OutAttributeName)));
-		}
-
-		FPCGMetadataAttributeBase* OutAttributeBase = OutPointData->Metadata->GetMutableAttribute(Settings->OutAttributeName);
-
-		if (OutAttributeBase)
-		{
-			if (OutAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FString>::Id)
-			{
-				OutAttribute = static_cast<FPCGMetadataAttribute<FString>*>(OutAttributeBase);
-			}
-			else
-			{
-				PCGE_LOG_C(Error, GraphAndLog, &Context, LOCTEXT("AttributeNotFString", "Out attribute is not of valid type FString"));
-			}
-		}
-	}
-
-	// Assign points to entries
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSelectorWeightedStruct::SelectEntries);
-
-		const FConstPCGPointValueRanges InRanges(InPointData);
-
-		int32 CurrentPointIndex = Context.CurrentPointIndex;
-		int32 LastCheckpointIndex = CurrentPointIndex;
-		constexpr int32 TimeSlicingCheckFrequency = 1024;
-		const int32 TotalWeight = CumulativeWeights.Last();
-		bool bHasInvalidRotations = false;
-
-		while (CurrentPointIndex < InPointData->GetNumPoints())
-		{
-			const int32 InPointIndex = CurrentPointIndex++;
-
-			const FTransform& InTransform = InRanges.TransformRange[InPointIndex];
-
-			if (!InTransform.IsRotationNormalized())
-			{
-				bHasInvalidRotations = true;
-				continue;
-			}
-
-			const int64& InMetadataEntry = InRanges.MetadataEntryRange[InPointIndex];
-			const int32& InSeed = InRanges.SeedRange[InPointIndex];
-
-			FRandomStream RandomSource = PCGHelpers::GetRandomStreamFromSeed(InSeed, Settings, Context.ExecutionSource.Get());
-			const int32 RandomWeightedPick = RandomSource.RandRange(0, TotalWeight - 1);
-
-			int32 RandomPick = 0;
-			while (RandomPick < CumulativeWeights.Num() && CumulativeWeights[RandomPick] <= RandomWeightedPick)
-			{
-				++RandomPick;
-			}
-
-			if (RandomPick < CumulativeWeights.Num())
-			{
-				TArray<FPCGMeshInstanceList>& PickInstances = MeshInstances[RandomPick];
-				const TInstancedStruct<FPCGMeshDescriptorWrapperBase>& PickTemplate = PickInstances[0].DescriptorWrapper;
-
-				const FPCGMeshDescriptorWrapperBase& PickWrapper = PickTemplate.Get<FPCGMeshDescriptorWrapperBase>();
-
-				// Only the by-attribute path produces materials outside the descriptor, so otherwise reuse the pick's own.
-				const TArray<TSoftObjectPtr<UMaterialInterface>>& MaterialOverrides = bUseAttributeMaterialOverrides
-					? MaterialOverrideHelper.GetMaterialOverrides(InMetadataEntry)
-					: PickWrapper.GetOverrideMaterials();
-
-				// Families that do not split mirrored instances keep every instance on the forward list.
-				const bool bNeedsReverseCulling = PickWrapper.NeedsSeparateComponentForMirroredInstances() && (InTransform.GetDeterminant() < 0);
-
-				FMeshInstanceVariation Variation;
-				Variation.MaterialOverrides = MaterialOverrides;
-				Variation.bReverseCulling = bNeedsReverseCulling;
-
-				FPCGMeshInstanceList& InstanceList = GetOrCreateInstanceList(PickInstances, PickTemplate, Variation, InPointData);
-				InstanceList.Instances.Emplace(InTransform);
-				InstanceList.InstancesIndices.Emplace(InPointIndex);
-
-				if (OutPointData && OutAttribute)
-				{
-					OutRanges.SetFromValueRanges(Context.CurrentWriteIndex, InRanges, InPointIndex);
-
-					const FSoftObjectPath MeshPath = InstanceList.DescriptorWrapper.Get<FPCGMeshDescriptorWrapperBase>().GetMeshPath();
-					const TSoftObjectPtr<UObject> MeshKey(MeshPath);
-
-					PCGMetadataValueKey* OutValueKey = Context.MeshToValueKey.Find(MeshKey);
-					if (!OutValueKey)
-					{
-						const PCGMetadataValueKey ValueKey = OutAttribute->AddValue(MeshPath.ToString());
-						OutValueKey = &Context.MeshToValueKey.Add(MeshKey, ValueKey);
-					}
-
-					check(OutValueKey);
-
-					OutPointData->Metadata->InitializeOnSet(OutRanges.MetadataEntryRange[Context.CurrentWriteIndex]);
-					OutAttribute->SetValueFromValueKey(OutRanges.MetadataEntryRange[Context.CurrentWriteIndex], *OutValueKey);
-
-					++Context.CurrentWriteIndex;
-
-					if (Settings->bApplyMeshBoundsToPoints)
-					{
-						Context.MeshToOutPoints.FindOrAdd(MeshKey).FindOrAdd(OutPointData).Emplace(InPointIndex);
-					}
-				}
-			}
-
-			// Check if we should stop here and continue in a subsequent call
-			if (CurrentPointIndex - LastCheckpointIndex >= TimeSlicingCheckFrequency)
-			{
-				if (Context.ShouldStop())
-				{
-					break;
-				}
-				else
-				{
-					LastCheckpointIndex = CurrentPointIndex;
-				}
-			}
-		}
-
-		// @todo_pcg: we should log this only once, not once-per-call, but this requires a change in the context.
-		if (bHasInvalidRotations)
-		{
-			PCGLog::Validation::LogInvalidRotationsSkipped();
-		}
-
-		Context.CurrentPointIndex = CurrentPointIndex;
-	}
-
-	if (Context.CurrentPointIndex < InPointData->GetNumPoints())
-	{
-		return false;
-	}
-
-	if (OutPointData)
-	{
-		OutPointData->SetNumPoints(Context.CurrentWriteIndex);
-	}
-
-	// Finally, collapse to OutMeshInstances
-	for (TArray<FPCGMeshInstanceList>& PickedMeshInstances : MeshInstances)
-	{
-		for (FPCGMeshInstanceList& PickedMeshInstanceEntry : PickedMeshInstances)
-		{
-			OutMeshInstances.Emplace(MoveTemp(PickedMeshInstanceEntry));
-		}
-	}
-
-	return true;
+	return AssignPointsToWeightedPicks(Context, Settings, InPointData, OutMeshInstances, OutPointData, bUseAttributeMaterialOverrides);
 }
 
 #undef LOCTEXT_NAMESPACE

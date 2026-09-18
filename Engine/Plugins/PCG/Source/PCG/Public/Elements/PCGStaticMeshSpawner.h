@@ -29,8 +29,6 @@ class UPCGStaticMeshSpawnerSettings : public UPCGMeshSpawnerSettingsBase
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer);
-
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
 	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;

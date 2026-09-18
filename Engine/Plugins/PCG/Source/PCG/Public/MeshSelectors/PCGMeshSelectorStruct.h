@@ -74,6 +74,15 @@ protected:
 		const TInstancedStruct<FPCGMeshDescriptorWrapperBase>& InTemplateDescriptor,
 		const FMeshInstanceVariation& InVariation,
 		const UPCGBasePointData* InPointData);
+
+	/** Assigns points to the picks held in Context.WeightedMeshInstances, drawing against Context.CumulativeWeights, and collapses them into OutMeshInstances once every point has been placed. */
+	static PCG_API bool AssignPointsToWeightedPicks(
+		FPCGMeshSpawnerContextBase& Context,
+		const UPCGMeshSpawnerSettingsBase* Settings,
+		const UPCGBasePointData* InPointData,
+		TArray<FPCGMeshInstanceList>& OutMeshInstances,
+		UPCGBasePointData* OutPointData,
+		bool bUseAttributeMaterialOverrides);
 };
 
 template<>

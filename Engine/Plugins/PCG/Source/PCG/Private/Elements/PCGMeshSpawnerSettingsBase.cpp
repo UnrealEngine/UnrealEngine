@@ -2,11 +2,25 @@
 
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
 
+#include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
 
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerSettingsBase)
+
+void UPCGMeshSpawnerSettingsBase::PostInitProperties()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this, /*bCheckHierarchy=*/true))
+	{
+		SetMeshSelector<FPCGMeshSelectorSimpleStruct>();
+	}
+
+	Super::PostInitProperties();
+}
 
 TArray<FPCGPinProperties> UPCGMeshSpawnerSettingsBase::InputPinProperties() const
 {
@@ -30,6 +44,28 @@ const FPCGMeshSelectorStructBase* UPCGMeshSpawnerSettingsBase::GetMeshSelector()
 {
 	return MeshSelector.GetPtr<FPCGMeshSelectorStructBase>();
 }
+
+#if WITH_EDITOR
+TArray<UClass*> UPCGMeshSpawnerSettingsBase::GetAllowedMeshClasses() const
+{
+	const UScriptStruct* WrapperStruct = GetMeshDescriptorWrapperStruct();
+	if (!WrapperStruct)
+	{
+		return {};
+	}
+
+	// The mesh class is a property of the descriptor, so it takes a descriptor to ask for it.
+	const TInstancedStruct<FPCGMeshDescriptorWrapperBase> Wrapper(WrapperStruct);
+	UClass* MeshClass = Wrapper.Get<FPCGMeshDescriptorWrapperBase>().GetMeshAssetClass();
+
+	if (!MeshClass)
+	{
+		return {};
+	}
+
+	return { MeshClass };
+}
+#endif // WITH_EDITOR
 
 void UPCGMeshSpawnerSettingsBase::PostLoadMeshSelector()
 {

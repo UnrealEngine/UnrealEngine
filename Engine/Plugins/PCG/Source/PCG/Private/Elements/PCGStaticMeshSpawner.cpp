@@ -20,7 +20,6 @@
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
-#include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 
 #include "GrassInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -126,14 +125,6 @@ namespace PCGStaticMeshSpawner
 		return FMath::RoundUpToPowerOfTwo(FMath::Max(In, 64));
 	}
 };
-
-UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
-{
-	if (!this->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		SetMeshSelector<FPCGMeshSelectorWeightedStruct>();
-	}
-}
 
 #if WITH_EDITOR
 void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const

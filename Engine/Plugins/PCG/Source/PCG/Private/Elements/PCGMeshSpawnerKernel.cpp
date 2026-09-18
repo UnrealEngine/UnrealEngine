@@ -21,6 +21,8 @@
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
+#include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
+#include "MeshSelectors/PCGMeshSelectorStruct.h"
 #include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 
 #include "ShaderCompilerCore.h"
@@ -32,7 +34,35 @@
 
 namespace PCGStaticMeshSpawnerKernel
 {
-	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
+	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in mesh selector.");
+
+	/** Collects the meshes InMeshSelector will spawn, and returns whether they are known from the settings alone. */
+	static bool GatherMeshPaths(const TInstancedStruct<FPCGMeshSelectorStructBase>& InMeshSelector, TArray<FSoftObjectPath>& OutMeshPaths)
+	{
+		if (const FPCGMeshSelectorSimpleStruct* SelectorSimple = InMeshSelector.GetPtr<FPCGMeshSelectorSimpleStruct>())
+		{
+			OutMeshPaths.Append(SelectorSimple->Meshes);
+
+			return true;
+		}
+
+		if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = InMeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+		{
+			OutMeshPaths.Reserve(SelectorWeighted->MeshEntries.Num());
+
+			for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+			{
+				if (const FPCGMeshDescriptorWrapperBase* Wrapper = Entry.Descriptor.GetPtr<FPCGMeshDescriptorWrapperBase>())
+				{
+					OutMeshPaths.Add(Wrapper->GetMeshPath());
+				}
+			}
+
+			return true;
+		}
+
+		return false;
+	}
 }
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const
@@ -56,20 +86,14 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 		const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetSettings());
 
 		TArray<int32> UniqueStringKeys;
+		TArray<FSoftObjectPath> MeshPaths;
 
 		// Create unique value keys for the output string.
-		if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+		if (PCGStaticMeshSpawnerKernel::GatherMeshPaths(SMSettings->MeshSelector, MeshPaths))
 		{
-			// Weighted selection - add explicit strings from settings.
-			for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+			for (const FSoftObjectPath& MeshPath : MeshPaths)
 			{
-				const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = Entry.Descriptor.GetPtr<FPCGMeshDescriptorWrapperBase>();
-				if (!DescriptorWrapper)
-				{
-					continue;
-				}
-
-				const FString Value = DescriptorWrapper->GetMeshPath().ToString();
+				const FString Value = MeshPath.ToString();
 				const int32 StringIndex = InBinding->GetStringTable().IndexOfByKey(Value);
 				if (ensureAlways(StringIndex != INDEX_NONE))
 				{
@@ -223,14 +247,13 @@ bool UPCGStaticMeshSpawnerKernel::UploadInputPinDataToGPU(FName InPinLabel) cons
 void UPCGStaticMeshSpawnerKernel::AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const
 {
 	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetSettings());
-	if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+
+	TArray<FSoftObjectPath> MeshPaths;
+	if (PCGStaticMeshSpawnerKernel::GatherMeshPaths(SMSettings->MeshSelector, MeshPaths))
 	{
-		for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+		for (const FSoftObjectPath& MeshPath : MeshPaths)
 		{
-			if (const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = Entry.Descriptor.GetPtr<FPCGMeshDescriptorWrapperBase>())
-			{
-				InOutStringTable.AddUnique(DescriptorWrapper->GetMeshPath().ToString());
-			}
+			InOutStringTable.AddUnique(MeshPath.ToString());
 		}
 	}
 }
@@ -282,9 +305,10 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 
 	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetSettings());
 
-	if (const FPCGMeshSelectorWeightedStruct* SelectorWeighted = SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorWeightedStruct>())
+	TArray<FSoftObjectPath> MeshPaths;
+	if (PCGStaticMeshSpawnerKernel::GatherMeshPaths(SMSettings->MeshSelector, MeshPaths))
 	{
-		if (SelectorWeighted->MeshEntries.IsEmpty())
+		if (MeshPaths.IsEmpty())
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
 			AddStaticLogEntry(PCGStaticMeshSpawnerKernel::NoMeshEntriesFormat, EPCGKernelLogVerbosity::Error);
@@ -292,10 +316,9 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 			return false;
 		}
 
-		for (const FPCGMeshSelectorWeightedStructEntry& Entry : SelectorWeighted->MeshEntries)
+		for (const FSoftObjectPath& MeshPath : MeshPaths)
 		{
-			const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = Entry.Descriptor.GetPtr<FPCGMeshDescriptorWrapperBase>();
-			if (!DescriptorWrapper || DescriptorWrapper->GetMeshPath().IsNull())
+			if (MeshPath.IsNull())
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
 				AddStaticLogEntry(LOCTEXT("UnassignedMesh", "Unassigned mesh."), EPCGKernelLogVerbosity::Error);
@@ -317,7 +340,7 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 	else if (!SMSettings->MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>())
 	{
 #if PCG_KERNEL_LOGGING_ENABLED
-		AddStaticLogEntry(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use the Weighted, By Attribute or Primitive Data mesh selector."), EPCGKernelLogVerbosity::Error);
+		AddStaticLogEntry(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use the Simple, Weighted, By Attribute or Primitive Data mesh selector."), EPCGKernelLogVerbosity::Error);
 #endif
 		return false;
 	}

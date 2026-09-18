@@ -37,6 +37,7 @@ protected:
 
 public:
 	// ~Begin UObject interface
+	PCG_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
@@ -55,6 +56,12 @@ public:
 
 	/** The current mesh selector, or nullptr when none is set. */
 	PCG_API const FPCGMeshSelectorStructBase* GetMeshSelector() const;
+
+#if WITH_EDITOR
+	/** Asset classes the mesh selectors may pick from for this spawner. Filters their mesh asset pickers. */
+	UFUNCTION()
+	PCG_API TArray<UClass*> GetAllowedMeshClasses() const;
+#endif // WITH_EDITOR
 
 protected:
 	/** The descriptor wrapper this spawner turns into components. */
