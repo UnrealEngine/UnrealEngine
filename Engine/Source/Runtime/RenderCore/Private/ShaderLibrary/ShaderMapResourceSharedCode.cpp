@@ -232,8 +232,6 @@ void FShaderMapResource_SharedCode::RecordShaderMapPreload(bool bPreloaded)
 		return;
 	}
 
-	bEntireShaderMapPreloaded = true;
-
 	// Claim every slot under one guard, and give the unclaimed references back after dropping it. Taking the guard
 	// per slot would cost one acquisition per shader, and the package path runs this under the library's
 	// ResourceLock. Sized before the guard so no allocation happens while holding it.
@@ -251,6 +249,8 @@ void FShaderMapResource_SharedCode::RecordShaderMapPreload(bool bPreloaded)
 	{
 		LibraryInstance->ReleasePreloadedShader(GetLibraryShaderIndex(SlotIt.GetIndex()));
 	}
+
+	bEntireShaderMapPreloaded.store(true, std::memory_order_release);
 }
 
 void FShaderMapResource_SharedCode::ReleasePreloadedShaderCode(int32 ShaderIndex)
@@ -277,7 +277,7 @@ void FShaderMapResource_SharedCode::PreloadShader(int32 ShaderIndex, FGraphEvent
 	}
 
 	const int32 LibraryShaderIndex = GetLibraryShaderIndex(ShaderIndex);
-	if (bEntireShaderMapPreloaded)
+	if (bEntireShaderMapPreloaded.load(std::memory_order_acquire))
 	{
 		LibraryInstance->Library->IsPreloading(LibraryShaderIndex, OutCompletionEvents);
 		return;
@@ -350,7 +350,7 @@ void FShaderMapResource_SharedCode::ReleaseRHIShadersFromLibrary()
 	{
 		ClearAllPreloadRequested();
 	}
-	bEntireShaderMapPreloaded = false;
+	bEntireShaderMapPreloaded.store(false, std::memory_order_release);
 
 	FShaderMapResource::ReleaseRHI();
 }

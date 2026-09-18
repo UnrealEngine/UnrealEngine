@@ -28,7 +28,7 @@ public:
 	virtual void ReleaseResource() override
 	{
 		FShaderMapResource::ReleaseResource();
-		ensureMsgf(!bEntireShaderMapPreloaded && !HasAnyPreloadRequested() && !LibraryInstance, TEXT("FShaderMapResource_SharedCode::ReleaseRHI() was not called on a shadermap resource owned by %s"), *GetOwnerName().ToString());
+		ensureMsgf(!bEntireShaderMapPreloaded.load(std::memory_order_acquire) && !HasAnyPreloadRequested() && !LibraryInstance, TEXT("FShaderMapResource_SharedCode::ReleaseRHI() was not called on a shadermap resource owned by %s"), *GetOwnerName().ToString());
 	}
 	virtual void ReleaseRHI() override;
 
@@ -79,7 +79,7 @@ private:
 	void RecordShaderMapPreload(bool bPreloaded);
 
 	/** True after a successful whole-map preload. This suppresses later per-slot acquisition requests. */
-	bool bEntireShaderMapPreloaded = false;
+	std::atomic<bool> bEntireShaderMapPreloaded{ false };
 
 	/**
 	 * One bit per shader slot, set while this resource holds a preload reference on that shader. Accessed from

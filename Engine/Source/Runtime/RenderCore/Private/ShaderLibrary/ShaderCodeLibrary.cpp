@@ -1429,6 +1429,27 @@ public:
 		return nullptr;
 	}
 
+	static bool OnExternalReadCallback(const FGraphEventArray& Events, double RemainingTime)
+	{
+		if (Events.Num())
+		{
+			if (RemainingTime < 0.0)
+			{
+				for (const FGraphEventRef& Event : Events)
+				{
+					if (!Event->IsComplete())
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+			FTaskGraphInterface::Get().WaitUntilTasksComplete(Events);
+		}
+		return true;
+	}
+
+
 	TRefCountPtr<FShaderMapResource_SharedCode> LoadResource(const FShaderHash& Hash, FArchive* Ar)
 	{
 		int32 ShaderMapIndex = INDEX_NONE;
@@ -1438,10 +1459,27 @@ public:
 			SCOPED_LOADTIMER(LoadShaderResource_Internal);
 
 			TRefCountPtr<FShaderMapResource_SharedCode> Resource = LibraryInstance->GetResource(ShaderMapIndex);
-			if (!Resource)
+			const bool bResourceAlreadyExisted = Resource.IsValid();
+
+			if (!bResourceAlreadyExisted)
 			{
 				SCOPED_LOADTIMER(LoadShaderResource_AddResource);
 				Resource = LibraryInstance->AddResource(ShaderMapIndex, Ar);
+			}
+			else if (FShaderCodeLibrary::AreShaderMapsPreloadedAtLoadTime())
+			{
+				SCOPED_LOADTIMER(LoadShaderResource_PreloadExistingResource);
+				FGraphEventArray PreloadCompletionEvents;
+				Resource->PreloadShaderMap(PreloadCompletionEvents);
+
+				if (Ar && PreloadCompletionEvents.Num() > 0)
+				{
+					FExternalReadCallback ExternalReadCallback = [PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double RemainingTime)
+					{
+						return OnExternalReadCallback(PreloadCompletionEvents, RemainingTime);
+					};
+					Ar->AttachExternalReadDependency(ExternalReadCallback);
+				}
 			}
 
 			return Resource;
@@ -2389,7 +2427,7 @@ bool FShaderCodeLibrary::IsEnabled()
 
 bool FShaderCodeLibrary::AreShaderMapsPreloadedAtLoadTime()
 {
-	return GPreloadShaderMaps > 0;
+	return !GRHILazyShaderCodeLoading && GPreloadShaderMaps > 0;
 }
 
 bool FShaderCodeLibrary::ContainsShaderCode(const FShaderHash& Hash)

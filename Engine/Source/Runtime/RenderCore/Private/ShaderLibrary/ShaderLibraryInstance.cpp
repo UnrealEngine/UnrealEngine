@@ -13,6 +13,7 @@
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "RHIShaderLibrary.h"
 #include "ShaderCodeArchive.h"
+#include "ShaderCodeLibrary.h"
 #include "ShaderLibrary/ShaderCodeLibraryInternal.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "UObject/NameTypes.h"
@@ -169,9 +170,9 @@ void FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FArchive* Ar)
 	Library->PreloadShader(ShaderIndex, PreloadCompletionEvents);
 	if (Ar && PreloadCompletionEvents.Num() > 0)
 	{
-		FExternalReadCallback ExternalReadCallback = [this, PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double ReaminingTime)
+		FExternalReadCallback ExternalReadCallback = [this, PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double RemainingTime)
 			{
-				return this->OnExternalReadCallback(PreloadCompletionEvents, ReaminingTime);
+				return this->OnExternalReadCallback(PreloadCompletionEvents, RemainingTime);
 			};
 		Ar->AttachExternalReadDependency(ExternalReadCallback);
 	}
@@ -231,14 +232,16 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(
 
 	TRefCountPtr<FShaderMapResource_SharedCode> OutResource;
 	bool bPreload = false;
+	bool bExistingResource = false;
 	{
 		FRWScopeLock Locker(ResourceLock, SLT_Write);
 		FShaderMapResource_SharedCode* PrevResource = Resources[ShaderMapIndex];
+		bExistingResource = (PrevResource != nullptr);
 		if (!PrevResource)
 		{
 			Resources[ShaderMapIndex] = new FShaderMapResource_SharedCode(this, ShaderMapIndex);
 			OutResource = Resources[ShaderMapIndex];
-			bPreload = !GRHILazyShaderCodeLoading && UE::ShaderLibrary::Private::GPreloadShaderMaps;
+			bPreload = FShaderCodeLibrary::AreShaderMapsPreloadedAtLoadTime();
 		}
 		else
 		{
@@ -246,17 +249,27 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(
 		}
 	}
 
-	if (bPreload)
 	{
-		SCOPED_LOADTIMER(FShaderLibraryInstance_PreloadShaderMap);
 		FGraphEventArray PreloadCompletionEvents;
-		OutResource->PreloadShaderMapFromLibrary(PreloadCompletionEvents);
+
+		if (bPreload)
+		{
+			SCOPED_LOADTIMER(FShaderLibraryInstance_PreloadShaderMapFromLibrary);
+			OutResource->PreloadShaderMapFromLibrary(PreloadCompletionEvents);
+		}
+
+		if (bExistingResource && FShaderCodeLibrary::AreShaderMapsPreloadedAtLoadTime())
+		{
+			SCOPED_LOADTIMER(FShaderLibraryInstance_PreloadShaderMap);
+			OutResource->PreloadShaderMap(PreloadCompletionEvents);
+		}
+
 		if (Ar && PreloadCompletionEvents.Num() > 0)
 		{
-			FExternalReadCallback ExternalReadCallback = [this, PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double ReaminingTime)
-				{
-					return this->OnExternalReadCallback(PreloadCompletionEvents, ReaminingTime);
-				};
+			FExternalReadCallback ExternalReadCallback = [this, PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double RemainingTime)
+			{
+				return this->OnExternalReadCallback(PreloadCompletionEvents, RemainingTime);
+			};
 			Ar->AttachExternalReadDependency(ExternalReadCallback);
 		}
 	}
