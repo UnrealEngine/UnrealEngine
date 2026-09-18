@@ -54,24 +54,6 @@ namespace UE::Mass::Private
 		constexpr bool bSparseElements = false;
 	}
 
-	/**
-	 * @return true when every handle in Sub can also be found in Super, i.e. Super fully covers Sub.
-	 * Note there's deliberately no Num()-based early-out: FNode::ValidArchetypes can contain duplicates, since
-	 * UMassProcessor::ExportArchetypesCreated appends onto the same array UMassProcessor::GetArchetypesMatchingOwnedQueries
-	 * filled with AddUnique, so a larger Sub does not imply Sub holds handles Super lacks.
-	 */
-	bool DoesArchetypeContainerCover(TConstArrayView<FMassArchetypeHandle> Super, TConstArrayView<FMassArchetypeHandle> Sub)
-	{
-		for (const FMassArchetypeHandle& Handle : Sub)
-		{
-			if (Super.Contains(Handle) == false)
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
 	bool DoArchetypeContainersOverlap(TConstArrayView<FMassArchetypeHandle> A, TConstArrayView<FMassArchetypeHandle> B)
 	{
 		const TConstArrayView<FMassArchetypeHandle> Smaller = A.Num() <= B.Num() ? A : B;
@@ -253,15 +235,84 @@ FMassProcessorDependencySolver::FResourceUsage::FResourceUsage(const TArray<FNod
 		RequiredSubsystemsAccess[i].Access.AddZeroed(FMassSystemBitSet::GetMaxNum());
 		SparseElementsAccess[i].Access.AddZeroed(FMassElementBitSet::GetMaxNum());
 	}
+
+	// intern the nodes' ValidArchetypes into per-node bit rows, turning the per-resource-user overlap and cover
+	// tests into word operations. ValidArchetypes can contain duplicates (ExportArchetypesCreated appends onto
+	// the AddUnique-filled array), which interning absorbs.
+	TMap<FMassArchetypeHandle, int32> ArchetypeIndexMap;
+	for (const FNode& Node : AllNodesView)
+	{
+		for (const FMassArchetypeHandle& Handle : Node.ValidArchetypes)
+		{
+			const int32 NextIndex = ArchetypeIndexMap.Num();
+			ArchetypeIndexMap.FindOrAdd(Handle, NextIndex);
+		}
+	}
+	ArchetypeWordsPerNode = FMath::DivideAndRoundUp(ArchetypeIndexMap.Num(), 64);
+	NodeArchetypeBits.SetNumZeroed(AllNodesView.Num() * ArchetypeWordsPerNode);
+	NodeRowSpans.SetNum(AllNodesView.Num());
+	for (int32 NodeIndex = 0; NodeIndex < AllNodesView.Num(); ++NodeIndex)
+	{
+		uint64* NodeRow = NodeArchetypeBits.GetData() + NodeIndex * ArchetypeWordsPerNode;
+		FRowSpan& Span = NodeRowSpans[NodeIndex];
+		for (const FMassArchetypeHandle& Handle : AllNodesView[NodeIndex].ValidArchetypes)
+		{
+			const int32 ArchetypeIndex = ArchetypeIndexMap.FindChecked(Handle);
+			const int32 WordIndex = ArchetypeIndex >> 6;
+			NodeRow[WordIndex] |= uint64(1) << (ArchetypeIndex & 63);
+			Span.FirstWord = FMath::Min(Span.FirstWord, WordIndex);
+			Span.LastWord = FMath::Max(Span.LastWord, WordIndex);
+		}
+	}
+#if DO_CHECK
+	DebugArchetypeIndexMap = MoveTemp(ArchetypeIndexMap);
+#endif
+}
+
+const uint64* FMassProcessorDependencySolver::FResourceUsage::GetNodeRow(const int32 NodeIndex) const
+{
+	checkf(NodeIndex >= 0 && NodeIndex < AllNodesView.Num()
+		, TEXT("Node index %d is outside the node range [0, %d) captured at construction."), NodeIndex, AllNodesView.Num());
+	return NodeArchetypeBits.GetData() + NodeIndex * ArchetypeWordsPerNode;
+}
+
+bool FMassProcessorDependencySolver::FResourceUsage::DoNodeArchetypesOverlap(const int32 NodeIndexA, const int32 NodeIndexB) const
+{
+	const uint64* RowA = GetNodeRow(NodeIndexA);
+	const uint64* RowB = GetNodeRow(NodeIndexB);
+	// an empty row's span has FirstWord > LastWord, so either side being empty skips the loop entirely
+	const int32 FirstWord = FMath::Max(NodeRowSpans[NodeIndexA].FirstWord, NodeRowSpans[NodeIndexB].FirstWord);
+	const int32 LastWord = FMath::Min(NodeRowSpans[NodeIndexA].LastWord, NodeRowSpans[NodeIndexB].LastWord);
+	for (int32 WordIndex = FirstWord; WordIndex <= LastWord; ++WordIndex)
+	{
+		if (RowA[WordIndex] & RowB[WordIndex])
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FMassProcessorDependencySolver::FResourceUsage::DoesNodeCoverArchetypes(const int32 SuperNodeIndex, const int32 SubNodeIndex) const
+{
+	const uint64* SuperRow = GetNodeRow(SuperNodeIndex);
+	const uint64* SubRow = GetNodeRow(SubNodeIndex);
+	// words outside the sub row's span are zero and cannot break coverage; an empty sub is trivially covered
+	const FRowSpan& SubSpan = NodeRowSpans[SubNodeIndex];
+	for (int32 WordIndex = SubSpan.FirstWord; WordIndex <= SubSpan.LastWord; ++WordIndex)
+	{
+		if (SubRow[WordIndex] & ~SuperRow[WordIndex])
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 template<typename TBitSet>
 void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExecutionAccess<FResourceAccess>& ElementAccess
 	, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex, bool bSkipArchetypeOverlapTest)
 {
-	using UE::Mass::Private::DoArchetypeContainersOverlap;
-	using UE::Mass::Private::DoesArchetypeContainerCover;
-
 	// when considering subsystem access we don't care about archetypes, so we cache the information whether
 	// we're dealing with subsystems and use that to potentially short-circuit the checks below.
 	constexpr bool bSubsystems = std::is_same_v<TBitSet, FMassSystemBitSet>;
@@ -295,7 +346,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 	{
 		for (int32 UserIndex : ElementAccess.Write.Access[*It].Users)
 		{
-			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoNodeArchetypesOverlap(UserIndex, NodeIndex)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 			}
@@ -308,7 +359,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		for (int32 i = ElementAccess.Read.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Read.Access[*It].Users[i];
-			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoNodeArchetypesOverlap(UserIndex, NodeIndex)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				// when the archetype test is skipped every node conflicts with every other, so covering is implied.
@@ -316,7 +367,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 				// evict a gated user it does not cover, which stays safe only by way of the cross-container
 				// mirroring described in the ArchetypeGatedElementAccess note above.
 				if (bSkipArchetypeOverlapTest
-					|| DoesArchetypeContainerCover(InOutNode.ValidArchetypes, AllNodesView[UserIndex].ValidArchetypes))
+					|| DoesNodeCoverArchetypes(NodeIndex, UserIndex))
 				{
 					ElementAccess.Read.Access[*It].Users.RemoveAtSwap(i);
 				}
@@ -326,12 +377,12 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		for (int32 i = ElementAccess.Write.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Write.Access[*It].Users[i];
-			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoNodeArchetypesOverlap(UserIndex, NodeIndex)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				// see the note above on why covering rather than overlapping is what makes dropping a user safe
 				if (bSkipArchetypeOverlapTest
-					|| DoesArchetypeContainerCover(InOutNode.ValidArchetypes, AllNodesView[UserIndex].ValidArchetypes))
+					|| DoesNodeCoverArchetypes(NodeIndex, UserIndex))
 				{
 					ElementAccess.Write.Access[*It].Users.RemoveAtSwap(i);
 				}
@@ -369,14 +420,11 @@ bool FMassProcessorDependencySolver::FResourceUsage::CanAccess(const TMassExecut
 }
 
 bool FMassProcessorDependencySolver::FResourceUsage::HasArchetypeConflict(const TMassExecutionAccess<FResourceAccess>& ElementAccess
-	, const TArray<FMassArchetypeHandle>& InArchetypes) const
+	, const int32 NodeIndex) const
 {
-	using UE::Mass::Private::DoArchetypeContainersOverlap;
-
-	// this function is being run when we've already determined there's an access conflict on given ElementsAccess,
-	// meaning whoever's asking is trying to access Elements that are already being used. We can still grant access
-	// though provided that none of the current users of Element access the same archetypes the querier does (as provided
-	// by InArchetypes).
+	// this function is being run when we've already determined there's an access conflict on given ElementsAccess.
+	// We can still grant access provided that none of the current users of Element access the same archetypes
+	// the querier (the node at NodeIndex) does.
 	// @todo this operation could be even more efficient and precise if we tracked which operation (read/write) and which
 	// specific Element were conflicting and the we could limit the check to that. That would however significantly
 	// complicate the code and would require a major refactor to keep things clean.
@@ -386,7 +434,7 @@ bool FMassProcessorDependencySolver::FResourceUsage::HasArchetypeConflict(const 
 		{
 			for (const int32 UserIndex : Resource.Users)
 			{
-				if (DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InArchetypes))
+				if (DoNodeArchetypesOverlap(UserIndex, NodeIndex))
 				{
 					return true;
 				}
@@ -396,13 +444,14 @@ bool FMassProcessorDependencySolver::FResourceUsage::HasArchetypeConflict(const 
 	return false;
 }
 
-bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(
-	const FMassExecutionRequirements& Tested, const TArray<FMassArchetypeHandle>& InArchetypes) const
+bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(const int32 NodeIndex) const
 {
+	const FMassExecutionRequirements& Tested = AllNodesView[NodeIndex].Requirements;
+
 	// Direct fragments: allow archetype fallback.
 	const bool bDirectOK =
 		(CanAccess<FMassFragmentBitSet>(Requirements.Fragments, Tested.Fragments) ||
-			!HasArchetypeConflict(FragmentsAccess, InArchetypes));
+			!HasArchetypeConflict(FragmentsAccess, NodeIndex));
 
 	// Indirect fragments: archetype-agnostic -> no fallback permitted.
 	const bool bIndirectOK =
@@ -421,11 +470,11 @@ bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(
 
 	const bool bChunkOK =
 		(CanAccess<FMassChunkFragmentBitSet>(Requirements.ChunkFragments, Tested.ChunkFragments) ||
-			!HasArchetypeConflict(ChunkFragmentsAccess, InArchetypes));
+			!HasArchetypeConflict(ChunkFragmentsAccess, NodeIndex));
 
 	const bool bSharedOK =
 		(CanAccess<FMassSharedFragmentBitSet>(Requirements.SharedFragments, Tested.SharedFragments) ||
-			!HasArchetypeConflict(SharedFragmentsAccess, InArchetypes));
+			!HasArchetypeConflict(SharedFragmentsAccess, NodeIndex));
 
 	const bool bSubsystemsOK =
 		CanAccess<FMassSystemBitSet>(Requirements.RequiredSubsystems, Tested.RequiredSubsystems);
@@ -443,7 +492,30 @@ void FMassProcessorDependencySolver::FResourceUsage::SubmitNode(const int32 Node
 	namespace ArchetypeGatedElementAccess = UE::Mass::Private::ArchetypeGatedElementAccess;
 
 	checkf(AllNodesSource->GetData() == AllNodesView.GetData() && AllNodesSource->Num() == AllNodesView.Num()
-		, TEXT("The node array this FResourceUsage was constructed over has been reallocated or resized, which leaves AllNodesView stale."));
+		, TEXT("The node array this FResourceUsage was constructed over has been reallocated or resized - the archetype rows interned at construction no longer describe it."));
+	checkf(&InOutNode == &AllNodesView[NodeIndex]
+		, TEXT("InOutNode has to be the node at NodeIndex - the archetype bit rows interned at construction are keyed by node index."));
+#if DO_CHECK
+	{
+		// mutating a node's ValidArchetypes after construction passes both guards above while silently
+		// desynchronizing the interned rows, so re-derive this node's row and compare
+		TArray<uint64, TInlineAllocator<8>> ExpectedRow;
+		ExpectedRow.SetNumZeroed(ArchetypeWordsPerNode);
+		for (const FMassArchetypeHandle& Handle : InOutNode.ValidArchetypes)
+		{
+			const int32* ArchetypeIndex = DebugArchetypeIndexMap.Find(Handle);
+			checkf(ArchetypeIndex
+				, TEXT("Node %d's ValidArchetypes gained a handle after construction - the interned archetype rows no longer match the nodes."), NodeIndex);
+			ExpectedRow[*ArchetypeIndex >> 6] |= uint64(1) << (*ArchetypeIndex & 63);
+		}
+		// zero-width rows have nothing to compare, and NodeArchetypeBits.GetData() would hand Memcmp a null pointer
+		if (ArchetypeWordsPerNode > 0)
+		{
+			checkf(FMemory::Memcmp(ExpectedRow.GetData(), GetNodeRow(NodeIndex), ArchetypeWordsPerNode * sizeof(uint64)) == 0
+				, TEXT("Node %d's ValidArchetypes changed after construction - the interned archetype rows no longer match the nodes."), NodeIndex);
+		}
+	}
+#endif // DO_CHECK
 
 	// Populate Node data access dependencies:
 	// Fragments Direct-Direct:
@@ -543,7 +615,7 @@ bool FMassProcessorDependencySolver::PerformSolverStep(FResourceUsage& ResourceU
 		if (AllNodes[NodeIndex].TransientDependencies.Num() == 0)
 		{
 			// if we're solving dependencies for a single thread use we don't need to fine-tune the order based on resources nor archetypes
-			if (bSingleThreadTarget || ResourceUsage.CanAccessRequirements(AllNodes[NodeIndex].Requirements, AllNodes[NodeIndex].ValidArchetypes))
+			if (bSingleThreadTarget || ResourceUsage.CanAccessRequirements(NodeIndex))
 			{
 				AcceptedNodeIndex = NodeIndex;
 				break;
@@ -1130,7 +1202,7 @@ bool FMassProcessorDependencySolver::IsResultUpToDate(const FMassProcessorDepend
 	// Any archetype version change invalidates the cached result. New archetypes can introduce
 	// fragment-access overlap between processors whose ValidArchetypes lists were disjoint at
 	// solve time (see FResourceUsage::HandleElementType - chunk and mutable shared fragment
-	// dependency edges are gated on DoArchetypeContainersOverlap, while direct fragments produce
+	// dependency edges are gated on archetype overlap, while direct fragments produce
 	// edges regardless of overlap via the archetype-agnostic indirect bucket). A previously
 	// edge-free pair becomes a data race if a single new archetype matches both processors'
 	// queries, so a pure version check is a correct invalidation signal. It also covers

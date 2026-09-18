@@ -228,12 +228,15 @@ protected:
 		// note that the constructor and SubmitNode are exported so that tests living in other modules can
 		// replay resource submission in an explicitly chosen node order, rather than depending on the order
 		// PerformSolverStep's pick heuristics happen to produce.
-		// InAllNodes is aliased rather than copied - every archetype test SubmitNode performs indexes through a
-		// view of it. The array therefore has to outlive this instance, and must not be added to or removed from
-		// in the meantime. SubmitNode detects the array changing under the view, but not its destruction.
+		// InAllNodes is aliased rather than copied, and the archetype rows every submission tests against are
+		// interned from the nodes' ValidArchetypes here, at construction. The array therefore has to outlive
+		// this instance, must not be resized, and its nodes' ValidArchetypes must not change in the meantime.
+		// SubmitNode detects a resize, and (under DO_CHECK) divergence between the submitted node's
+		// ValidArchetypes and its interned row - already-submitted nodes are not re-checked, and the array's
+		// destruction is never detected.
 		UE_API FResourceUsage(const TArray<FNode>& InAllNodes);
 
-		bool CanAccessRequirements(const FMassExecutionRequirements& TestedRequirements, const TArray<FMassArchetypeHandle>& InArchetypes) const;
+		bool CanAccessRequirements(int32 NodeIndex) const;
 		UE_API void SubmitNode(const int32 NodeIndex, FNode& InOutNode);
 
 	private:
@@ -265,8 +268,46 @@ protected:
 		template<typename TBitSet>
 		static bool CanAccess(const TMassExecutionAccess<TBitSet>& StoredElements, const TMassExecutionAccess<TBitSet>& TestedElements);
 
-		/** Determines whether any of the Elements' (i.e. Fragment, Tag,...) users operate on any of the archetypes given via InArchetypes */
-		bool HasArchetypeConflict(const TMassExecutionAccess<FResourceAccess>& ElementAccess, const TArray<FMassArchetypeHandle>& InArchetypes) const;
+		/** Determines whether any of the Elements' (i.e. Fragment, Tag,...) users operate on any of the archetypes valid for the node at NodeIndex. */
+		bool HasArchetypeConflict(const TMassExecutionAccess<FResourceAccess>& ElementAccess, int32 NodeIndex) const;
+
+		/**
+		 * @param NodeIndexA index of one node; must be below the node count captured at construction (checked via GetNodeRow).
+		 * @param NodeIndexB index of the other node, same range.
+		 * @return whether the two nodes' interned archetype rows share at least one archetype.
+		 */
+		bool DoNodeArchetypesOverlap(int32 NodeIndexA, int32 NodeIndexB) const;
+
+		/**
+		 * @param SuperNodeIndex index of the node whose interned row is tested as the superset; must be below the node count captured at construction.
+		 * @param SubNodeIndex index of the node whose interned row is tested as the subset, same range.
+		 * @return whether SuperNodeIndex's row contains every archetype of SubNodeIndex's.
+		 */
+		bool DoesNodeCoverArchetypes(int32 SuperNodeIndex, int32 SubNodeIndex) const;
+
+		/** @return the node's interned archetype row, bounds-checked under DO_CHECK. */
+		const uint64* GetNodeRow(int32 NodeIndex) const;
+
+		/** Word range [FirstWord, LastWord] holding a node's set bits; FirstWord > LastWord means an empty row. */
+		struct FRowSpan
+		{
+			int32 FirstWord = TNumericLimits<int32>::Max();
+			int32 LastWord = INDEX_NONE;
+		};
+
+		/**
+		 * Per-node archetype membership, one ArchetypeWordsPerNode-word row per node, over archetype indices
+		 * interned at construction from the nodes' ValidArchetypes. Rows never change after construction.
+		 */
+		TArray<uint64> NodeArchetypeBits;
+		/** Index-aligned with the rows; lets the predicates skip words outside either node's set-bit range. */
+		TArray<FRowSpan> NodeRowSpans;
+		int32 ArchetypeWordsPerNode = 0;
+
+#if DO_CHECK
+		/** The construction-time interning, kept so SubmitNode can verify a node's ValidArchetypes still match its row. */
+		TMap<FMassArchetypeHandle, int32> DebugArchetypeIndexMap;
+#endif // DO_CHECK
 	};
 
 	/**
