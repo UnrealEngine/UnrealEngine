@@ -287,7 +287,7 @@ public class SplashActivity extends Activity
 							if (compareIndex > 0)
 							{
 								make = condition.substring(0, compareIndex);
-								int version = Integer.parseInt(condition.substring(compareIndex+1));
+								int version = Integer.parseInt(condition.substring(compareIndex+2));
 								if (android.os.Build.VERSION.SDK_INT > version)
 								{
 									continue;
@@ -311,7 +311,7 @@ public class SplashActivity extends Activity
 									if (compareIndex > 0)
 									{
 										make = condition.substring(0, compareIndex);
-										int version = Integer.parseInt(condition.substring(compareIndex+1));
+										int version = Integer.parseInt(condition.substring(compareIndex+2));
 										if (android.os.Build.VERSION.SDK_INT < version)
 										{
 											continue;
@@ -335,7 +335,7 @@ public class SplashActivity extends Activity
 											if (compareIndex > 0)
 											{
 												make = condition.substring(0, compareIndex);
-												int version = Integer.parseInt(condition.substring(compareIndex+1));
+												int version = Integer.parseInt(condition.substring(compareIndex+2));
 												if (android.os.Build.VERSION.SDK_INT != version)
 												{
 													continue;
@@ -347,7 +347,7 @@ public class SplashActivity extends Activity
 												if (compareIndex > 0)
 												{
 													make = condition.substring(0, compareIndex);
-													int version = Integer.parseInt(condition.substring(compareIndex+1));
+													int version = Integer.parseInt(condition.substring(compareIndex+2));
 													if (android.os.Build.VERSION.SDK_INT == version)
 													{
 														continue;
