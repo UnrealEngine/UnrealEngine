@@ -124,6 +124,14 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ViveControllerKeys",
+			"Enabled": true
+		},
+		{
+			"Name": "OculusTouchControllerKeys",
+			"Enabled": true
+		},
+		{
 			"Name": "MediaIOFramework",
 			"Enabled": true
 		}

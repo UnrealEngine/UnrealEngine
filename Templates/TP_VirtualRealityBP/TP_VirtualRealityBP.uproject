@@ -9,6 +9,26 @@
 			"Enabled": true
 		},
 		{
+			"Name": "OpenXRViveController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXRMixedRealityController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXROculusTouchController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXRValveIndexController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXRGenericController",
+			"Enabled": true
+		},
+		{
 			"Name": "OpenXREyeTracker",
 			"Enabled": true
 		},
@@ -18,6 +38,15 @@
 		},
 		{
 			"Name": "PICOController",
+			"Enabled": true,
+			"SupportedTargetPlatforms": [
+				"Win64",
+				"Linux",
+				"Android"
+			]
+		},
+		{
+			"Name": "PICONeo3Controller",
 			"Enabled": true,
 			"SupportedTargetPlatforms": [
 				"Win64",

@@ -19,6 +19,8 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"HeadMountedDisplay",
 					"XRBase",
+					"ViveControllerKeys",
+					"OculusTouchControllerKeys",
 				}
 			);
 

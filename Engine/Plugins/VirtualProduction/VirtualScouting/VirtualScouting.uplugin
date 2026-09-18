@@ -54,6 +54,14 @@
 			"Enabled": true
 		},
 		{
+			"Name": "OpenXROculusTouchController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXRValveIndexController",
+			"Enabled": true
+		},
+		{
 			"Name": "EnhancedInput",
 			"Enabled": true
 		},

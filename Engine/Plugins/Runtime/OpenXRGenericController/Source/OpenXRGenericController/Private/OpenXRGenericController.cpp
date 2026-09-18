@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "OpenXRGenericController.h"
+#include "OpenXRCore.h"
+#include "Modules/ModuleManager.h"
+#include "IOpenXRHMDModule.h"
+
+#define LOCTEXT_NAMESPACE "OpenXRGenericControllerModule"
+
+void FOpenXRGenericControllerModule::StartupModule()
+{
+	RegisterOpenXRExtensionModularFeature();
+}
+
+void FOpenXRGenericControllerModule::ShutdownModule()
+{
+	IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this);
+}
+
+bool FOpenXRGenericControllerModule::GetOptionalExtensions(TArray<const ANSICHAR*>& OutExtensions)
+{
+	OutExtensions.Add(XR_KHR_GENERIC_CONTROLLER_EXTENSION_NAME);
+	return true;
+}
+
+bool FOpenXRGenericControllerModule::GetInteractionProfiles(XrInstance InInstance, TArray<FString>& OutKeyPrefixes, TArray<XrPath>& OutPaths, TArray<bool>& OutHasHaptics)
+{
+	if (!IOpenXRHMDModule::Get().IsExtensionEnabled(XR_KHR_GENERIC_CONTROLLER_EXTENSION_NAME))
+	{
+		return false;
+	}
+
+	XrPath Path = XR_NULL_PATH;
+	if (!XR_ENSURE(xrStringToPath(InInstance, "/interaction_profiles/khr/generic_controller", &Path)))
+	{
+		return false;
+	}
+
+	OutKeyPrefixes.Add("GenericController");
+	OutPaths.Add(Path);
+	OutHasHaptics.Add(true);
+	return true;
+}
+
+#undef LOCTEXT_NAMESPACE
+
+IMPLEMENT_MODULE(FOpenXRGenericControllerModule, OpenXRGenericController)

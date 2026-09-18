@@ -62,6 +62,26 @@
 		{
 			"Name": "OpenXR",
 			"Enabled": true
+		},
+		{
+			"Name": "OpenXRViveController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXRMixedRealityController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXROculusTouchController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXRValveIndexController",
+			"Enabled": true
+		},
+		{
+			"Name": "OpenXRGenericController",
+			"Enabled": true
 		}
 	]
 }

@@ -1058,6 +1058,10 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 			UE_LOGF(LogHMD, Log, "xrCreateInstance succeeded with XR_API_VERSION_1_1");
 			InstanceOpenXRAPIVersion = EOpenXRAPIVersion::V_1_1;
 		}
+		else
+		{
+			UE_LOGF(LogHMD, Warning, "xrCreateInstance with XR_API_VERSION_1_1 failed: %ls", OpenXRResultToString(Result));
+		}
 	}
 
 	if (Result == XR_ERROR_API_VERSION_UNSUPPORTED && bIsOpenXR1_0Enabled)
@@ -1068,6 +1072,10 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 		{
 			UE_LOGF(LogHMD, Log, "xrCreateInstance succeeded with XR_API_VERSION_1_0");
 			InstanceOpenXRAPIVersion = EOpenXRAPIVersion::V_1_0;
+		}
+		else
+		{
+			UE_LOGF(LogHMD, Warning, "xrCreateInstance with XR_API_VERSION_1_0 failed: %ls", OpenXRResultToString(Result));
 		}
 	}
 

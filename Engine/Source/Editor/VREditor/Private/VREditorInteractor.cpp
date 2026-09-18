@@ -150,6 +150,82 @@ UVREditorInteractor::UVREditorInteractor() :
 {
 }
 
+// These keys are registered by the OpenXR controller plugins (OpenXRViveController, OpenXROculusTouchController, OpenXRValveIndexController, OpenXRMixedRealityController).
+// This engine module cannot depend on a plugin module, so the keys are named here by string; an FKey is its name.
+namespace OpenXRControllerKeys
+{
+	static const FKey Vive_Left_Grip_Click("Vive_Left_Grip_Click");
+	static const FKey Vive_Left_Menu_Click("Vive_Left_Menu_Click");
+	static const FKey Vive_Left_Trackpad_Down("Vive_Left_Trackpad_Down");
+	static const FKey Vive_Left_Trackpad_Left("Vive_Left_Trackpad_Left");
+	static const FKey Vive_Left_Trackpad_Right("Vive_Left_Trackpad_Right");
+	static const FKey Vive_Left_Trackpad_Up("Vive_Left_Trackpad_Up");
+	static const FKey Vive_Left_Trigger_Axis("Vive_Left_Trigger_Axis");
+	static const FKey Vive_Left_Trackpad_X("Vive_Left_Trackpad_X");
+	static const FKey Vive_Left_Trackpad_Y("Vive_Left_Trackpad_Y");
+	static const FKey Vive_Left_Trackpad_Click("Vive_Left_Trackpad_Click");
+	static const FKey Vive_Left_Trackpad_Touch("Vive_Left_Trackpad_Touch");
+	static const FKey ValveIndex_Left_Trackpad_Touch("ValveIndex_Left_Trackpad_Touch");
+	static const FKey ValveIndex_Left_A_Click("ValveIndex_Left_A_Click");
+	static const FKey ValveIndex_Left_B_Click("ValveIndex_Left_B_Click");
+	static const FKey ValveIndex_Left_Thumbstick_Touch("ValveIndex_Left_Thumbstick_Touch");
+	static const FKey ValveIndex_Left_Thumbstick_Down("ValveIndex_Left_Thumbstick_Down");
+	static const FKey ValveIndex_Left_Thumbstick_Up("ValveIndex_Left_Thumbstick_Up");
+	static const FKey ValveIndex_Left_Thumbstick_Left("ValveIndex_Left_Thumbstick_Left");
+	static const FKey ValveIndex_Left_Thumbstick_Right("ValveIndex_Left_Thumbstick_Right");
+	static const FKey ValveIndex_Left_Trigger_Axis("ValveIndex_Left_Trigger_Axis");
+	static const FKey ValveIndex_Left_Thumbstick_X("ValveIndex_Left_Thumbstick_X");
+	static const FKey ValveIndex_Left_Thumbstick_Y("ValveIndex_Left_Thumbstick_Y");
+	static const FKey ValveIndex_Left_Thumbstick_Click("ValveIndex_Left_Thumbstick_Click");
+	static const FKey OculusTouch_Left_Grip_Click("OculusTouch_Left_Grip_Click");
+	static const FKey OculusTouch_Left_X_Click("OculusTouch_Left_X_Click");
+	static const FKey OculusTouch_Left_Y_Click("OculusTouch_Left_Y_Click");
+	static const FKey OculusTouch_Left_Thumbstick_Touch("OculusTouch_Left_Thumbstick_Touch");
+	static const FKey OculusTouch_Left_Thumbstick_Down("OculusTouch_Left_Thumbstick_Down");
+	static const FKey OculusTouch_Left_Thumbstick_Up("OculusTouch_Left_Thumbstick_Up");
+	static const FKey OculusTouch_Left_Thumbstick_Left("OculusTouch_Left_Thumbstick_Left");
+	static const FKey OculusTouch_Left_Thumbstick_Right("OculusTouch_Left_Thumbstick_Right");
+	static const FKey OculusTouch_Left_Trigger_Axis("OculusTouch_Left_Trigger_Axis");
+	static const FKey OculusTouch_Left_Thumbstick_X("OculusTouch_Left_Thumbstick_X");
+	static const FKey OculusTouch_Left_Thumbstick_Y("OculusTouch_Left_Thumbstick_Y");
+	static const FKey OculusTouch_Left_Thumbstick_Click("OculusTouch_Left_Thumbstick_Click");
+	static const FKey Vive_Right_Grip_Click("Vive_Right_Grip_Click");
+	static const FKey Vive_Right_Menu_Click("Vive_Right_Menu_Click");
+	static const FKey Vive_Right_Trackpad_Down("Vive_Right_Trackpad_Down");
+	static const FKey Vive_Right_Trackpad_Left("Vive_Right_Trackpad_Left");
+	static const FKey Vive_Right_Trackpad_Right("Vive_Right_Trackpad_Right");
+	static const FKey Vive_Right_Trackpad_Up("Vive_Right_Trackpad_Up");
+	static const FKey Vive_Right_Trigger_Axis("Vive_Right_Trigger_Axis");
+	static const FKey Vive_Right_Trackpad_X("Vive_Right_Trackpad_X");
+	static const FKey Vive_Right_Trackpad_Y("Vive_Right_Trackpad_Y");
+	static const FKey Vive_Right_Trackpad_Click("Vive_Right_Trackpad_Click");
+	static const FKey Vive_Right_Trackpad_Touch("Vive_Right_Trackpad_Touch");
+	static const FKey ValveIndex_Right_Trackpad_Touch("ValveIndex_Right_Trackpad_Touch");
+	static const FKey ValveIndex_Right_A_Click("ValveIndex_Right_A_Click");
+	static const FKey ValveIndex_Right_B_Click("ValveIndex_Right_B_Click");
+	static const FKey ValveIndex_Right_Thumbstick_Touch("ValveIndex_Right_Thumbstick_Touch");
+	static const FKey ValveIndex_Right_Thumbstick_Down("ValveIndex_Right_Thumbstick_Down");
+	static const FKey ValveIndex_Right_Thumbstick_Up("ValveIndex_Right_Thumbstick_Up");
+	static const FKey ValveIndex_Right_Thumbstick_Left("ValveIndex_Right_Thumbstick_Left");
+	static const FKey ValveIndex_Right_Thumbstick_Right("ValveIndex_Right_Thumbstick_Right");
+	static const FKey ValveIndex_Right_Trigger_Axis("ValveIndex_Right_Trigger_Axis");
+	static const FKey ValveIndex_Right_Thumbstick_X("ValveIndex_Right_Thumbstick_X");
+	static const FKey ValveIndex_Right_Thumbstick_Y("ValveIndex_Right_Thumbstick_Y");
+	static const FKey ValveIndex_Right_Thumbstick_Click("ValveIndex_Right_Thumbstick_Click");
+	static const FKey OculusTouch_Right_Grip_Click("OculusTouch_Right_Grip_Click");
+	static const FKey OculusTouch_Right_A_Click("OculusTouch_Right_A_Click");
+	static const FKey OculusTouch_Right_B_Click("OculusTouch_Right_B_Click");
+	static const FKey OculusTouch_Right_Thumbstick_Touch("OculusTouch_Right_Thumbstick_Touch");
+	static const FKey OculusTouch_Right_Thumbstick_Down("OculusTouch_Right_Thumbstick_Down");
+	static const FKey OculusTouch_Right_Thumbstick_Up("OculusTouch_Right_Thumbstick_Up");
+	static const FKey OculusTouch_Right_Thumbstick_Left("OculusTouch_Right_Thumbstick_Left");
+	static const FKey OculusTouch_Right_Thumbstick_Right("OculusTouch_Right_Thumbstick_Right");
+	static const FKey OculusTouch_Right_Trigger_Axis("OculusTouch_Right_Trigger_Axis");
+	static const FKey OculusTouch_Right_Thumbstick_X("OculusTouch_Right_Thumbstick_X");
+	static const FKey OculusTouch_Right_Thumbstick_Y("OculusTouch_Right_Thumbstick_Y");
+	static const FKey OculusTouch_Right_Thumbstick_Click("OculusTouch_Right_Thumbstick_Click");
+}
+
 TMap<FViewportActionKeyInput, TArray<FKey>> UVREditorInteractor::GetKnownActionMappings(
 	EControllerHand InHand /* = EControllerHand::AnyHand */,
 	FName InHMDDeviceType /* = NAME_None */
@@ -162,53 +238,53 @@ TMap<FViewportActionKeyInput, TArray<FKey>> UVREditorInteractor::GetKnownActionM
 		if (InHMDDeviceType == SteamVRDeviceType || InHMDDeviceType == OpenXRDeviceType || InHMDDeviceType == NAME_None)
 		{
 			// HTC Vive
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(EKeys::Vive_Left_Grip_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(EKeys::Vive_Left_Menu_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(OpenXRControllerKeys::Vive_Left_Grip_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(OpenXRControllerKeys::Vive_Left_Menu_Click);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(EKeys::Vive_Left_Trackpad_Down); // down
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(EKeys::Vive_Left_Trackpad_Left);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(EKeys::Vive_Left_Trackpad_Right);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(EKeys::Vive_Left_Trackpad_Up);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(OpenXRControllerKeys::Vive_Left_Trackpad_Down); // down
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(OpenXRControllerKeys::Vive_Left_Trackpad_Left);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(OpenXRControllerKeys::Vive_Left_Trackpad_Right);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(OpenXRControllerKeys::Vive_Left_Trackpad_Up);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(EKeys::Vive_Left_Trigger_Axis);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(EKeys::Vive_Left_Trackpad_X);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(EKeys::Vive_Left_Trackpad_Y);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(EKeys::Vive_Left_Trackpad_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(EKeys::Vive_Left_Trackpad_Touch);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(OpenXRControllerKeys::Vive_Left_Trigger_Axis);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(OpenXRControllerKeys::Vive_Left_Trackpad_X);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(OpenXRControllerKeys::Vive_Left_Trackpad_Y);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(OpenXRControllerKeys::Vive_Left_Trackpad_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(OpenXRControllerKeys::Vive_Left_Trackpad_Touch);
 
 			// Valve Index
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(EKeys::ValveIndex_Left_Trackpad_Touch);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(EKeys::ValveIndex_Left_A_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier2)).Add(EKeys::ValveIndex_Left_B_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(EKeys::ValveIndex_Left_Thumbstick_Touch);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(OpenXRControllerKeys::ValveIndex_Left_Trackpad_Touch);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(OpenXRControllerKeys::ValveIndex_Left_A_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier2)).Add(OpenXRControllerKeys::ValveIndex_Left_B_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Touch);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(EKeys::ValveIndex_Left_Thumbstick_Down); // down
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(EKeys::ValveIndex_Left_Thumbstick_Up);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(EKeys::ValveIndex_Left_Thumbstick_Left);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(EKeys::ValveIndex_Left_Thumbstick_Right);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Down); // down
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Up);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Left);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Right);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(EKeys::ValveIndex_Left_Trigger_Axis);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(EKeys::ValveIndex_Left_Thumbstick_X);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(EKeys::ValveIndex_Left_Thumbstick_Y);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(EKeys::ValveIndex_Left_Thumbstick_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(OpenXRControllerKeys::ValveIndex_Left_Trigger_Axis);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(OpenXRControllerKeys::ValveIndex_Left_Thumbstick_X);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Y);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Click);
 		}
 
 		if (InHMDDeviceType == OculusDeviceType || InHMDDeviceType == OpenXRDeviceType || InHMDDeviceType == NAME_None)
 		{
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(EKeys::OculusTouch_Left_Grip_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(EKeys::OculusTouch_Left_X_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier2)).Add(EKeys::OculusTouch_Left_Y_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(EKeys::OculusTouch_Left_Thumbstick_Touch);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(OpenXRControllerKeys::OculusTouch_Left_Grip_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(OpenXRControllerKeys::OculusTouch_Left_X_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier2)).Add(OpenXRControllerKeys::OculusTouch_Left_Y_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Touch);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(EKeys::OculusTouch_Left_Thumbstick_Down); // down
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(EKeys::OculusTouch_Left_Thumbstick_Up);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(EKeys::OculusTouch_Left_Thumbstick_Left);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(EKeys::OculusTouch_Left_Thumbstick_Right);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Down); // down
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Up);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Left);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Right);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(EKeys::OculusTouch_Left_Trigger_Axis);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(EKeys::OculusTouch_Left_Thumbstick_X);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(EKeys::OculusTouch_Left_Thumbstick_Y);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(EKeys::OculusTouch_Left_Thumbstick_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(OpenXRControllerKeys::OculusTouch_Left_Trigger_Axis);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(OpenXRControllerKeys::OculusTouch_Left_Thumbstick_X);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Y);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Click);
 		}
 	}
 
@@ -217,53 +293,53 @@ TMap<FViewportActionKeyInput, TArray<FKey>> UVREditorInteractor::GetKnownActionM
 		if (InHMDDeviceType == SteamVRDeviceType || InHMDDeviceType == OpenXRDeviceType || InHMDDeviceType == NAME_None)
 		{
 			// HTC Vive
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(EKeys::Vive_Right_Grip_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(EKeys::Vive_Right_Menu_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(OpenXRControllerKeys::Vive_Right_Grip_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(OpenXRControllerKeys::Vive_Right_Menu_Click);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(EKeys::Vive_Right_Trackpad_Down); // down
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(EKeys::Vive_Right_Trackpad_Left);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(EKeys::Vive_Right_Trackpad_Right);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(EKeys::Vive_Right_Trackpad_Up);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(OpenXRControllerKeys::Vive_Right_Trackpad_Down); // down
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(OpenXRControllerKeys::Vive_Right_Trackpad_Left);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(OpenXRControllerKeys::Vive_Right_Trackpad_Right);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(OpenXRControllerKeys::Vive_Right_Trackpad_Up);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(EKeys::Vive_Right_Trigger_Axis);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(EKeys::Vive_Right_Trackpad_X);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(EKeys::Vive_Right_Trackpad_Y);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(EKeys::Vive_Right_Trackpad_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(EKeys::Vive_Right_Trackpad_Touch);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(OpenXRControllerKeys::Vive_Right_Trigger_Axis);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(OpenXRControllerKeys::Vive_Right_Trackpad_X);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(OpenXRControllerKeys::Vive_Right_Trackpad_Y);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(OpenXRControllerKeys::Vive_Right_Trackpad_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(OpenXRControllerKeys::Vive_Right_Trackpad_Touch);
 
 			// Valve Index
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(EKeys::ValveIndex_Right_Trackpad_Touch);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(EKeys::ValveIndex_Right_A_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier2)).Add(EKeys::ValveIndex_Right_B_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(EKeys::ValveIndex_Right_Thumbstick_Touch);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(OpenXRControllerKeys::ValveIndex_Right_Trackpad_Touch);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(OpenXRControllerKeys::ValveIndex_Right_A_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier2)).Add(OpenXRControllerKeys::ValveIndex_Right_B_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Touch);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(EKeys::ValveIndex_Right_Thumbstick_Down); // down
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(EKeys::ValveIndex_Right_Thumbstick_Up);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(EKeys::ValveIndex_Right_Thumbstick_Left);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(EKeys::ValveIndex_Right_Thumbstick_Right);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Down); // down
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Up);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Left);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Right);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(EKeys::ValveIndex_Right_Trigger_Axis);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(EKeys::ValveIndex_Right_Thumbstick_X);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(EKeys::ValveIndex_Right_Thumbstick_Y);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(EKeys::ValveIndex_Right_Thumbstick_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(OpenXRControllerKeys::ValveIndex_Right_Trigger_Axis);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(OpenXRControllerKeys::ValveIndex_Right_Thumbstick_X);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Y);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Click);
 		}
 
 		if (InHMDDeviceType == OculusDeviceType || InHMDDeviceType == OpenXRDeviceType || InHMDDeviceType == NAME_None)
 		{
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(EKeys::OculusTouch_Right_Grip_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(EKeys::OculusTouch_Right_A_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier2)).Add(EKeys::OculusTouch_Right_B_Click);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(EKeys::OculusTouch_Right_Thumbstick_Touch);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(ViewportWorldActionTypes::WorldMovement)).Add(OpenXRControllerKeys::OculusTouch_Right_Grip_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier)).Add(OpenXRControllerKeys::OculusTouch_Right_A_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Modifier2)).Add(OpenXRControllerKeys::OculusTouch_Right_B_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::Touch)).Add(OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Touch);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(EKeys::OculusTouch_Right_Thumbstick_Down); // down
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(EKeys::OculusTouch_Right_Thumbstick_Up);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(EKeys::OculusTouch_Right_Thumbstick_Left);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(EKeys::OculusTouch_Right_Thumbstick_Right);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadDown)).Add(OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Down); // down
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadUp)).Add(OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Up);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadLeft)).Add(OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Left);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::TrackpadRight)).Add(OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Right);
 
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(EKeys::OculusTouch_Right_Trigger_Axis);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(EKeys::OculusTouch_Right_Thumbstick_X);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(EKeys::OculusTouch_Right_Thumbstick_Y);
-			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(EKeys::OculusTouch_Right_Thumbstick_Click);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TriggerAxis)).Add(OpenXRControllerKeys::OculusTouch_Right_Trigger_Axis);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionX)).Add(OpenXRControllerKeys::OculusTouch_Right_Thumbstick_X);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput::Axis(UVREditorInteractor::TrackpadPositionY)).Add(OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Y);
+			ReturnMap.FindOrAdd(FViewportActionKeyInput(VRActionTypes::ConfirmRadialSelection)).Add(OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Click);
 		}
 	}
 
@@ -1570,7 +1646,7 @@ UStaticMeshSocket* UVREditorInteractor::FindMeshSocketForKey( UStaticMesh* Stati
 {
 	// @todo vreditor: Hard coded mapping of socket names (e.g. "Shoulder") to expected names of sockets in the static mesh
 	FName SocketName = NAME_None;
-	if (Key == EKeys::Vive_Left_Menu_Click || Key == EKeys::Vive_Right_Menu_Click)
+	if (Key == OpenXRControllerKeys::Vive_Left_Menu_Click || Key == OpenXRControllerKeys::Vive_Right_Menu_Click)
 	{
 		static FName ShoulderSocketName( "Shoulder" );
 		SocketName = ShoulderSocketName;
@@ -1581,63 +1657,63 @@ UStaticMeshSocket* UVREditorInteractor::FindMeshSocketForKey( UStaticMesh* Stati
 		static FName TriggerSocketName( "Trigger" );
 		SocketName = TriggerSocketName;
 	}
-	else if (Key == EKeys::Vive_Left_Grip_Click || Key == EKeys::Vive_Right_Grip_Click ||
-		Key == EKeys::ValveIndex_Left_Trackpad_Touch || Key == EKeys::ValveIndex_Right_Trackpad_Touch ||
-		Key == EKeys::OculusTouch_Left_Grip_Click || Key == EKeys::OculusTouch_Right_Grip_Click)
+	else if (Key == OpenXRControllerKeys::Vive_Left_Grip_Click || Key == OpenXRControllerKeys::Vive_Right_Grip_Click ||
+		Key == OpenXRControllerKeys::ValveIndex_Left_Trackpad_Touch || Key == OpenXRControllerKeys::ValveIndex_Right_Trackpad_Touch ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_Grip_Click || Key == OpenXRControllerKeys::OculusTouch_Right_Grip_Click)
 	{
 		static FName GripSocketName( "Grip" );
 		SocketName = GripSocketName;
 	}
-	else if (Key == EKeys::Vive_Left_Trackpad_Click || Key == EKeys::Vive_Right_Trackpad_Click ||
-		Key == EKeys::ValveIndex_Left_Thumbstick_Touch || Key == EKeys::ValveIndex_Right_Thumbstick_Click ||
-		Key == EKeys::OculusTouch_Left_Thumbstick_Touch || Key == EKeys::OculusTouch_Right_Thumbstick_Click)
+	else if (Key == OpenXRControllerKeys::Vive_Left_Trackpad_Click || Key == OpenXRControllerKeys::Vive_Right_Trackpad_Click ||
+		Key == OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Touch || Key == OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Click ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Touch || Key == OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Click)
 	{
 		static FName ThumbstickSocketName( "Thumbstick" );
 		SocketName = ThumbstickSocketName;
 	}
-	else if (Key == EKeys::Vive_Left_Trackpad_Touch || Key == EKeys::Vive_Right_Trackpad_Touch ||
-		Key == EKeys::ValveIndex_Left_Thumbstick_Touch || Key == EKeys::ValveIndex_Right_Thumbstick_Touch ||
-		Key == EKeys::OculusTouch_Left_Thumbstick_Touch || Key == EKeys::OculusTouch_Right_Thumbstick_Touch)
+	else if (Key == OpenXRControllerKeys::Vive_Left_Trackpad_Touch || Key == OpenXRControllerKeys::Vive_Right_Trackpad_Touch ||
+		Key == OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Touch || Key == OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Touch ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Touch || Key == OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Touch)
 	{
 		static FName TouchSocketName( "Touch" );
 		SocketName = TouchSocketName;
 	}
-	else if (Key == EKeys::Vive_Left_Trackpad_Down || Key == EKeys::Vive_Right_Trackpad_Down ||
-		Key == EKeys::ValveIndex_Left_Thumbstick_Down || Key == EKeys::ValveIndex_Right_Thumbstick_Down ||
-		Key == EKeys::OculusTouch_Left_Thumbstick_Down || Key == EKeys::OculusTouch_Right_Thumbstick_Down)
+	else if (Key == OpenXRControllerKeys::Vive_Left_Trackpad_Down || Key == OpenXRControllerKeys::Vive_Right_Trackpad_Down ||
+		Key == OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Down || Key == OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Down ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Down || Key == OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Down)
 	{
 		static FName DownSocketName( "Down" );
 		SocketName = DownSocketName;
 	}
-	else if (Key == EKeys::Vive_Left_Trackpad_Up || Key == EKeys::Vive_Right_Trackpad_Up ||
-		Key == EKeys::ValveIndex_Left_Thumbstick_Up || Key == EKeys::ValveIndex_Right_Thumbstick_Up ||
-		Key == EKeys::OculusTouch_Left_Thumbstick_Up || Key == EKeys::OculusTouch_Right_Thumbstick_Up)
+	else if (Key == OpenXRControllerKeys::Vive_Left_Trackpad_Up || Key == OpenXRControllerKeys::Vive_Right_Trackpad_Up ||
+		Key == OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Up || Key == OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Up ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Up || Key == OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Up)
 	{
 		static FName UpSocketName( "Up" );
 		SocketName = UpSocketName;
 	}
-	else if (Key == EKeys::Vive_Left_Trackpad_Left || Key == EKeys::Vive_Right_Trackpad_Left ||
-		Key == EKeys::ValveIndex_Left_Thumbstick_Left || Key == EKeys::ValveIndex_Right_Thumbstick_Left ||
-		Key == EKeys::OculusTouch_Left_Thumbstick_Left || Key == EKeys::OculusTouch_Right_Thumbstick_Left)
+	else if (Key == OpenXRControllerKeys::Vive_Left_Trackpad_Left || Key == OpenXRControllerKeys::Vive_Right_Trackpad_Left ||
+		Key == OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Left || Key == OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Left ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Left || Key == OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Left)
 	{
 		static FName LeftSocketName( "Left" );
 		SocketName = LeftSocketName;
 	}
-	else if (Key == EKeys::Vive_Left_Trackpad_Right || Key == EKeys::Vive_Right_Trackpad_Right ||
-		Key == EKeys::ValveIndex_Left_Thumbstick_Right || Key == EKeys::ValveIndex_Right_Thumbstick_Right ||
-		Key == EKeys::OculusTouch_Left_Thumbstick_Right || Key == EKeys::OculusTouch_Right_Thumbstick_Right)
+	else if (Key == OpenXRControllerKeys::Vive_Left_Trackpad_Right || Key == OpenXRControllerKeys::Vive_Right_Trackpad_Right ||
+		Key == OpenXRControllerKeys::ValveIndex_Left_Thumbstick_Right || Key == OpenXRControllerKeys::ValveIndex_Right_Thumbstick_Right ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_Thumbstick_Right || Key == OpenXRControllerKeys::OculusTouch_Right_Thumbstick_Right)
 	{
 		static FName RightSocketName( "Right" );
 		SocketName = RightSocketName;
 	}
-	else if (Key == EKeys::ValveIndex_Left_A_Click || Key == EKeys::ValveIndex_Right_A_Click ||
-		Key == EKeys::OculusTouch_Left_X_Click || Key == EKeys::OculusTouch_Right_A_Click)
+	else if (Key == OpenXRControllerKeys::ValveIndex_Left_A_Click || Key == OpenXRControllerKeys::ValveIndex_Right_A_Click ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_X_Click || Key == OpenXRControllerKeys::OculusTouch_Right_A_Click)
 	{
 		static FName FaceButton1SocketName( "FaceButton1" );
 		SocketName = FaceButton1SocketName;
 	}
-	else if (Key == EKeys::ValveIndex_Left_B_Click || Key == EKeys::ValveIndex_Right_B_Click ||
-		Key == EKeys::OculusTouch_Left_Y_Click || Key == EKeys::OculusTouch_Right_B_Click)
+	else if (Key == OpenXRControllerKeys::ValveIndex_Left_B_Click || Key == OpenXRControllerKeys::ValveIndex_Right_B_Click ||
+		Key == OpenXRControllerKeys::OculusTouch_Left_Y_Click || Key == OpenXRControllerKeys::OculusTouch_Right_B_Click)
 	{
 		static FName FaceButton2SocketName( "FaceButton2" );
 		SocketName = FaceButton2SocketName;

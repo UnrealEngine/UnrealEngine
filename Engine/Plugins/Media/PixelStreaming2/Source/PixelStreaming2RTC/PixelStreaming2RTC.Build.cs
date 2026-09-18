@@ -84,6 +84,8 @@ namespace UnrealBuildTool.Rules
                 "EngineSettings",
                 "ImageCore",
                 "InputCore",
+                "ViveControllerKeys",
+                "OculusTouchControllerKeys",
                 "Json",
                 "Renderer",
                 "RenderCore",

@@ -257,6 +257,18 @@ private:
 	TAttribute<FText> ShortDisplayName;
 };
 
+/**
+ * Helpers for a module that publishes FKey constants whose FName is the C++ identifier. UE_DEFINE_INPUT_KEY in a
+ * public header defines the key as an inline variable, so the header alone declares, defines and names it and every
+ * module that includes it shares the key; UE_ADD_INPUT_KEY / UE_ADD_INPUT_PAIRED_KEY register it with the
+ * identifier as the localization key.
+ */
+#define UE_DEFINE_INPUT_KEY(KeyName) inline const FKey KeyName(TEXT(#KeyName));
+#define UE_ADD_INPUT_KEY(KeyName, DisplayText, Flags, MenuCategory) \
+	EKeys::AddKey(FKeyDetails(KeyName, LOCTEXT(#KeyName, DisplayText), Flags, MenuCategory))
+#define UE_ADD_INPUT_PAIRED_KEY(KeyName, DisplayText, Flags, MenuCategory, KeyX, KeyY) \
+	EKeys::AddPairedKey(FKeyDetails(KeyName, LOCTEXT(#KeyName, DisplayText), Flags, MenuCategory), KeyX, KeyY)
+
 UENUM(BlueprintType)
 namespace ETouchIndex
 {
@@ -578,173 +590,6 @@ struct EKeys
 	static INPUTCORE_API const FKey Android_Volume_Up;
 	static INPUTCORE_API const FKey Android_Volume_Down;
 	static INPUTCORE_API const FKey Android_Menu;
-
-	// HTC Vive Controller
-	static INPUTCORE_API const FKey Vive_Left_Grip_Click;
-	static INPUTCORE_API const FKey Vive_Left_Menu_Click;
-	static INPUTCORE_API const FKey Vive_Left_Trigger_Click;
-	static INPUTCORE_API const FKey Vive_Left_Trigger_Axis;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_2D;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_X;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_Y;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_Click;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_Touch;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_Up;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_Down;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_Left;
-	static INPUTCORE_API const FKey Vive_Left_Trackpad_Right;
-	static INPUTCORE_API const FKey Vive_Right_Grip_Click;
-	static INPUTCORE_API const FKey Vive_Right_Menu_Click;
-	static INPUTCORE_API const FKey Vive_Right_Trigger_Click;
-	static INPUTCORE_API const FKey Vive_Right_Trigger_Axis;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_2D;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_X;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_Y;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_Click;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_Touch;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_Up;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_Down;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_Left;
-	static INPUTCORE_API const FKey Vive_Right_Trackpad_Right;
-
-	// Microsoft Mixed Reality Motion Controller
-	static INPUTCORE_API const FKey MixedReality_Left_Menu_Click;
-	static INPUTCORE_API const FKey MixedReality_Left_Grip_Click;
-	static INPUTCORE_API const FKey MixedReality_Left_Trigger_Click;
-	static INPUTCORE_API const FKey MixedReality_Left_Trigger_Axis;
-	static INPUTCORE_API const FKey MixedReality_Left_Thumbstick_2D;
-	static INPUTCORE_API const FKey MixedReality_Left_Thumbstick_X;
-	static INPUTCORE_API const FKey MixedReality_Left_Thumbstick_Y;
-	static INPUTCORE_API const FKey MixedReality_Left_Thumbstick_Click;
-	static INPUTCORE_API const FKey MixedReality_Left_Thumbstick_Up;
-	static INPUTCORE_API const FKey MixedReality_Left_Thumbstick_Down;
-	static INPUTCORE_API const FKey MixedReality_Left_Thumbstick_Left;
-	static INPUTCORE_API const FKey MixedReality_Left_Thumbstick_Right;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_2D;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_X;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_Y;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_Click;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_Touch;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_Up;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_Down;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_Left;
-	static INPUTCORE_API const FKey MixedReality_Left_Trackpad_Right;
-	static INPUTCORE_API const FKey MixedReality_Right_Menu_Click;
-	static INPUTCORE_API const FKey MixedReality_Right_Grip_Click;
-	static INPUTCORE_API const FKey MixedReality_Right_Trigger_Click;
-	static INPUTCORE_API const FKey MixedReality_Right_Trigger_Axis;
-	static INPUTCORE_API const FKey MixedReality_Right_Thumbstick_2D;
-	static INPUTCORE_API const FKey MixedReality_Right_Thumbstick_X;
-	static INPUTCORE_API const FKey MixedReality_Right_Thumbstick_Y;
-	static INPUTCORE_API const FKey MixedReality_Right_Thumbstick_Click;
-	static INPUTCORE_API const FKey MixedReality_Right_Thumbstick_Up;
-	static INPUTCORE_API const FKey MixedReality_Right_Thumbstick_Down;
-	static INPUTCORE_API const FKey MixedReality_Right_Thumbstick_Left;
-	static INPUTCORE_API const FKey MixedReality_Right_Thumbstick_Right;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_2D;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_X;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_Y;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_Click;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_Touch;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_Up;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_Down;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_Left;
-	static INPUTCORE_API const FKey MixedReality_Right_Trackpad_Right;
-
-	// Oculus Touch Controller
-	static INPUTCORE_API const FKey OculusTouch_Left_X_Click;
-	static INPUTCORE_API const FKey OculusTouch_Left_Y_Click;
-	static INPUTCORE_API const FKey OculusTouch_Left_X_Touch;
-	static INPUTCORE_API const FKey OculusTouch_Left_Y_Touch;
-	static INPUTCORE_API const FKey OculusTouch_Left_Menu_Click;
-	static INPUTCORE_API const FKey OculusTouch_Left_Grip_Click;
-	static INPUTCORE_API const FKey OculusTouch_Left_Grip_Axis;
-	static INPUTCORE_API const FKey OculusTouch_Left_Trigger_Click;
-	static INPUTCORE_API const FKey OculusTouch_Left_Trigger_Axis;
-	static INPUTCORE_API const FKey OculusTouch_Left_Trigger_Touch;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_2D;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_X;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_Y;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_Click;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_Touch;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_Up;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_Down;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_Left;
-	static INPUTCORE_API const FKey OculusTouch_Left_Thumbstick_Right;
-	static INPUTCORE_API const FKey OculusTouch_Right_A_Click;
-	static INPUTCORE_API const FKey OculusTouch_Right_B_Click;
-	static INPUTCORE_API const FKey OculusTouch_Right_A_Touch;
-	static INPUTCORE_API const FKey OculusTouch_Right_B_Touch;
-	static INPUTCORE_API const FKey OculusTouch_Right_Grip_Click;
-	static INPUTCORE_API const FKey OculusTouch_Right_Grip_Axis;
-	static INPUTCORE_API const FKey OculusTouch_Right_Trigger_Click;
-	static INPUTCORE_API const FKey OculusTouch_Right_Trigger_Axis;
-	static INPUTCORE_API const FKey OculusTouch_Right_Trigger_Touch;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_2D;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_X;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_Y;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_Click;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_Touch;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_Up;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_Down;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_Left;
-	static INPUTCORE_API const FKey OculusTouch_Right_Thumbstick_Right;
-
-	// Valve Index Controller
-	static INPUTCORE_API const FKey ValveIndex_Left_A_Click;
-	static INPUTCORE_API const FKey ValveIndex_Left_B_Click;
-	static INPUTCORE_API const FKey ValveIndex_Left_A_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Left_B_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Left_Grip_Axis;
-	static INPUTCORE_API const FKey ValveIndex_Left_Grip_Force;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trigger_Click;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trigger_Axis;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trigger_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_2D;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_X;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_Y;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_Click;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_Up;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_Down;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_Left;
-	static INPUTCORE_API const FKey ValveIndex_Left_Thumbstick_Right;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_2D;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_X;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_Y;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_Force;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_Up;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_Down;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_Left;
-	static INPUTCORE_API const FKey ValveIndex_Left_Trackpad_Right;
-	static INPUTCORE_API const FKey ValveIndex_Right_A_Click;
-	static INPUTCORE_API const FKey ValveIndex_Right_B_Click;
-	static INPUTCORE_API const FKey ValveIndex_Right_A_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Right_B_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Right_Grip_Axis;
-	static INPUTCORE_API const FKey ValveIndex_Right_Grip_Force;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trigger_Click;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trigger_Axis;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trigger_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_2D;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_X;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_Y;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_Click;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_Up;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_Down;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_Left;
-	static INPUTCORE_API const FKey ValveIndex_Right_Thumbstick_Right;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_2D;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_X;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_Y;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_Force;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_Touch;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_Up;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_Down;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_Left;
-	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_Right;
 
 	// Virtual buttons that use other buttons depending on the platform
 

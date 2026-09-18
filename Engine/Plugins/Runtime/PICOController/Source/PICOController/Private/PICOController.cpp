@@ -4,7 +4,6 @@
 #include "InputCoreTypes.h"
 #include "OpenXRCore.h"
 #include "Modules/ModuleManager.h"
-#include "OpenXRAssetDirectory.h"
 #include "IOpenXRHMDModule.h"
 
 #define LOCTEXT_NAMESPACE "PICOControllerModule"

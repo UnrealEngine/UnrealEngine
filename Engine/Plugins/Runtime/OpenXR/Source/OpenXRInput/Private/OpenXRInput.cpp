@@ -31,6 +31,20 @@
 
 #define LOCTEXT_NAMESPACE "OpenXRInputPlugin"
 
+#if !UE_BUILD_SHIPPING
+namespace XRInputCVars
+{
+	static FString ForcedInteractionProfile;
+	static FAutoConsoleVariableRef CVarForceInteractionProfile(
+		TEXT("xr.ForceInteractionProfile"),
+		ForcedInteractionProfile,
+		TEXT("Forces the OpenXR runtime to select a single interaction profile by suppressing the suggested bindings for every other profile. ")
+		TEXT("Set to a registered profile key: SimpleController, or the key prefix of an enabled controller plugin (e.g. Vive, MixedReality, OculusGo, OculusTouch, ValveIndex, GenericController); the forced profile must still have at least one mapped input key. ")
+		TEXT("Empty (default) leaves normal profile selection unchanged. No effect in Shipping builds. Takes effect when actions are next built (session start)."),
+		ECVF_Default);
+}
+#endif
+
 namespace OpenXRSourceNames
 {
 	static const FName Head("Head");
@@ -398,11 +412,6 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 			};
 		//AddProfile("MalformedPathTest", "MALFORMEDPATH *!,/", false); // malformed path, should fail with XR_ERROR_PATH_FORMAT_INVALID = -21
 		AddProfile("SimpleController", "/interaction_profiles/khr/simple_controller", true);
-		AddProfile("Vive", "/interaction_profiles/htc/vive_controller", true);
-		AddProfile("MixedReality", "/interaction_profiles/microsoft/motion_controller", true);
-		AddProfile("OculusGo", "/interaction_profiles/oculus/go_controller", false);
-		AddProfile("OculusTouch", "/interaction_profiles/oculus/touch_controller", true);
-		AddProfile("ValveIndex", "/interaction_profiles/valve/index_controller", true);
 	}
 
 	// Query extension plugins for input key overrides
@@ -438,6 +447,11 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 				{
 					if (Paths[i] != XR_NULL_PATH)
 					{
+						if (!ensure(!Profiles.Contains(KeyPrefixes[i])))
+						{
+							UE_LOGF(LogHMD, Error, "Interaction profile key prefix %ls is already registered; ignoring the duplicate from %ls.", *KeyPrefixes[i], *Plugin->GetDisplayName());
+							continue;
+						}
 						Profiles.Add(KeyPrefixes[i], FInteractionProfile(Paths[i], Haptics[i]));
 					}
 				}
@@ -473,6 +487,23 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 
 		BuildLegacyActions(Profiles);
 	}
+
+#if !UE_BUILD_SHIPPING
+	if (FInteractionProfile* Forced = XRInputCVars::ForcedInteractionProfile.IsEmpty() ? nullptr : Profiles.Find(XRInputCVars::ForcedInteractionProfile))
+	{
+		FInteractionProfile Temp = MoveTemp(*Forced);
+		Profiles.Reset();
+		Profiles.Add(XRInputCVars::ForcedInteractionProfile, MoveTemp(Temp));
+	}
+	else if (!XRInputCVars::ForcedInteractionProfile.IsEmpty())
+	{
+		UE_LOGF(
+			LogHMD,
+			Error,
+			"xr.ForceInteractionProfile is set to '%ls', but no interaction profile with that key is registered. Ignoring it; valid keys are SimpleController and the key prefixes of enabled controller plugins (e.g. OculusTouch, ValveIndex, GenericController).",
+			*XRInputCVars::ForcedInteractionProfile);
+	}
+#endif
 
 	for (TPair<FString, FInteractionProfile>& Pair : Profiles)
 	{

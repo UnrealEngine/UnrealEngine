@@ -19,7 +19,7 @@ public:
 	virtual ~FOpenXRAssetManager();
 
 public:
-	//~ IXRSystemAssets interface 
+	//~ IXRSystemAssets interface
 
 	virtual bool EnumerateRenderableDevices(TArray<int32>& DeviceListOut) override;
 	virtual int32 GetDeviceId(EControllerHand ControllerHand) override;
@@ -36,9 +36,4 @@ private:
 
 	XrPath LeftHand;
 	XrPath RightHand;
-	TMap<TPair<XrPath, XrPath>, FSoftObjectPath> DeviceMeshes;
-
-	// Oculus Quest platforms use different Touch controllers, but share the same interaction profile
-	FName Quest1, Quest2;
-	TMap<XrPath, FSoftObjectPath> Quest1Meshes, Quest2Meshes;
 };

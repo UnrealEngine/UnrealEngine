@@ -1,0 +1,51 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "InputCoreTypes.h"
+
+namespace MixedRealityControllerKeys
+{
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Menu_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Grip_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trigger_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trigger_Axis)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Thumbstick_2D)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Thumbstick_X)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Thumbstick_Y)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Thumbstick_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Thumbstick_Up)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Thumbstick_Down)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Thumbstick_Left)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Thumbstick_Right)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_2D)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_X)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_Y)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_Touch)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_Up)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_Down)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_Left)
+	UE_DEFINE_INPUT_KEY(MixedReality_Left_Trackpad_Right)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Menu_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Grip_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trigger_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trigger_Axis)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Thumbstick_2D)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Thumbstick_X)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Thumbstick_Y)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Thumbstick_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Thumbstick_Up)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Thumbstick_Down)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Thumbstick_Left)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Thumbstick_Right)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_2D)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_X)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_Y)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_Click)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_Touch)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_Up)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_Down)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_Left)
+	UE_DEFINE_INPUT_KEY(MixedReality_Right_Trackpad_Right)
+}

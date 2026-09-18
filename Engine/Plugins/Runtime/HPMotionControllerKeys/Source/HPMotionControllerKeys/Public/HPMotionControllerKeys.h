@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "InputCoreTypes.h"
+
+namespace HPMotionControllerKeys
+{
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_X_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Y_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Menu_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Grip_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Grip_Axis)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Trigger_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Trigger_Axis)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Thumbstick_X)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Thumbstick_Y)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Left_Thumbstick_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_A_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_B_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_Menu_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_Grip_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_Grip_Axis)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_Trigger_Click)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_Trigger_Axis)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_Thumbstick_X)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_Thumbstick_Y)
+	UE_DEFINE_INPUT_KEY(HPMixedRealityController_Right_Thumbstick_Click)
+}
