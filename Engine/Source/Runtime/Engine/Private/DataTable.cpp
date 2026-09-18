@@ -878,7 +878,6 @@ TArray<FProperty*> UDataTable::GetTablePropertyArray(const TArray<const TCHAR*>&
 TArray<FString> UDataTable::CreateTableFromCSVString(const FString& InString)
 {
 	DATATABLE_CHANGE_SCOPE();
-	Modify();
 
 	// Array used to store problems about table creation
 	TArray<FString> OutProblems;
@@ -892,7 +891,6 @@ TArray<FString> UDataTable::CreateTableFromCSVString(const FString& InString)
 TArray<FString> UDataTable::CreateTableFromJSONString(const FString& InString)
 {
 	DATATABLE_CHANGE_SCOPE();
-	Modify();
 
 	// Array used to store problems about table creation
 	TArray<FString> OutProblems;
@@ -915,8 +913,6 @@ TArray<FString> UDataTable::CreateTableFromOtherTable(const UDataTable* InTable)
 		OutProblems.Add(TEXT("No input table provided"));
 		return OutProblems;
 	}
-
-	Modify();
 
 	if (RowStruct && RowMap.Num() > 0)
 	{
@@ -952,8 +948,6 @@ TArray<FString> UDataTable::CreateTableFromRawData(TMap<FName, const uint8*>& Da
 		OutProblems.Add(TEXT("No input struct provided"));
 		return OutProblems;
 	}
-
-	Modify();
 
 	if (RowStruct && RowMap.Num() > 0)
 	{

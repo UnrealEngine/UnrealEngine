@@ -1074,8 +1074,6 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 	const float MonotonicDifference = 0.0001f;		// This difference value matches the user interface
 	bool bSanitizationRequired = false;
 
-	StaticMesh->Modify();
-
 	// Disable automatic screen size calculation, since we're providing manually overriden values
 	StaticMesh->SetAutoComputeLODScreenSize(false);
 

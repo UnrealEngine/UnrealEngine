@@ -261,7 +261,6 @@ bool ALevelInstance::SetWorldAsset(TSoftObjectPtr<UWorld> InWorldAsset)
 		return false;
 	}
 
-	Modify();
 	WorldAsset = InWorldAsset;
 	return true;
 }
