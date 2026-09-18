@@ -63,6 +63,62 @@ namespace UnrealToolbox.Tests
 				=> Poll(Interlocked.Increment(ref _pollCount), cancellationToken);
 		}
 
+		sealed class RecoveryMarketplace : IToolMarketplace, IToolMarketplaceSource
+		{
+			public ToolSourceInfo Source { get; } = new ToolSourceInfo(ToolSourceKind.External, "Recovery test");
+			public bool IsConfigured => true;
+			public Exception? Error { get; set; }
+			public IReadOnlyList<MarketplaceTool> Tools { get; set; } = Array.Empty<MarketplaceTool>();
+			public event Action? OnStateChanged { add { } remove { } }
+			public Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
+				=> Error == null ? Task.FromResult(Tools) : Task.FromException<IReadOnlyList<MarketplaceTool>>(Error);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task HandoffShowsOnlySafeErrorsFromItsOwnSourceAndClearsThemAfterRefresh(bool safeError)
+		{
+			const string recoveryMessage = "Verification needs recovery. Contact Toolbox support with the logs.";
+			RecoveryMarketplace marketplace = new RecoveryMarketplace
+			{
+				Error = safeError ? new ToolMarketplaceException(recoveryMessage) : new IOException("private diagnostic"),
+			};
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000002"));
+			MarketplaceToolDeployment cached = new MarketplaceToolDeployment(deploymentId, "2.0")
+			{
+				IsCached = true,
+				ExtractAsync = (_, _) => throw new InvalidOperationException("Catalog status must not download a package."),
+			};
+			MarketplaceTool tool = new MarketplaceTool(new ToolId("recovery-test"), "Recovery test", "", null, cached, marketplace.Source);
+			MarketplaceTool other = new MarketplaceTool(new ToolId("other-source"), "Other source", "", null, cached, new ToolSourceInfo(ToolSourceKind.Horde, "Other"));
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			catalog.AutoUpdate = false;
+			catalog.SetMarketplaceTools(new[] { tool, other });
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			ToolUpdateResponse blocked = catalog.HandleToolUpdate(new ToolUpdateRequest("status", "recovery-test"));
+			Assert.False(blocked.CanInstall);
+			Assert.Equal(safeError, blocked.InstallBlockReason == recoveryMessage);
+			Assert.DoesNotContain("private diagnostic", blocked.InstallBlockReason ?? "", StringComparison.Ordinal);
+			ToolUpdateResponse unrelated = catalog.HandleToolUpdate(new ToolUpdateRequest("status", "other-source"));
+			Assert.NotEqual(recoveryMessage, unrelated.InstallBlockReason);
+
+			marketplace.Error = null;
+			marketplace.Tools = new[] { tool };
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			ToolUpdateResponse stillCached = catalog.HandleToolUpdate(new ToolUpdateRequest("status", "recovery-test"));
+			Assert.False(stillCached.CanInstall);
+			Assert.NotEqual(recoveryMessage, stillCached.InstallBlockReason);
+
+			marketplace.Tools = new[] { new MarketplaceTool(tool.Id, tool.Name, tool.Description, null, cached with { IsCached = false }, marketplace.Source) };
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			ToolUpdateResponse ready = catalog.HandleToolUpdate(new ToolUpdateRequest("status", "recovery-test"));
+			Assert.True(ready.CanInstall);
+			Assert.Null(ready.InstallBlockReason);
+		}
+
 		static TaskCompletionSource<IReadOnlyList<MarketplaceTool>> NewPoll()
 			=> new TaskCompletionSource<IReadOnlyList<MarketplaceTool>>(TaskCreationOptions.RunContinuationsAsynchronously);
 

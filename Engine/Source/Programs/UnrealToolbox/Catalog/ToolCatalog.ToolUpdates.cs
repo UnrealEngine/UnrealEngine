@@ -153,7 +153,7 @@ namespace UnrealToolbox
 		}
 
 		// Catalog eligibility only. Download, package and install-location validation still happen during installation.
-		static string? GetFirstInstallBlockReason(Item item, bool busy)
+		string? GetFirstInstallBlockReason(Item item, bool busy)
 		{
 			ItemState state = item._state;
 			if (busy || state.IsSaving)
@@ -171,6 +171,10 @@ namespace UnrealToolbox
 			if (state.LatestMarketplace is not { IsCached: false }
 				|| item.Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
 			{
+				if (state.MarketplaceSource != null && _marketplaceRefreshErrors.TryGetValue(state.MarketplaceSource, out string? refreshError))
+				{
+					return refreshError;
+				}
 				return "No live installable deployment is available. Refresh the Toolbox catalog.";
 			}
 			return null;

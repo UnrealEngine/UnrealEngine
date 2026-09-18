@@ -58,7 +58,7 @@
                The "Featured" tag overlays the bottom-right of the hero. -->
           <Panel Grid.Row="0">
             <Border Background="{DynamicResource UcHeroPlaceholderBrush}"/>
-            <Image Source="{Binding HeroImage}" Stretch="UniformToFill"/>
+            <Image Source="{Binding HeroImage}" Stretch="Fill"/>
             <TextBlock Text="🖼" FontSize="26" Opacity="0.4" HorizontalAlignment="Center" VerticalAlignment="Center"
                        IsVisible="{Binding !HasHeroImage}"/>
             <Border IsVisible="{Binding IsFeatured}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0 0 6 6"

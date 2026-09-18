@@ -12,6 +12,9 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
+		// Transient diagnostics belong to the source and never enter persisted tool state.
+		readonly Dictionary<ToolSourceInfo, string> _marketplaceRefreshErrors = new Dictionary<ToolSourceInfo, string>();
+
 		#region Updates
 
 		async Task UpdateAsync(CancellationToken cancellationToken)
@@ -161,6 +164,13 @@ namespace UnrealToolbox
 			operation?.SetTag("source.kind", GetSourceKind(marketplace).ToString());
 			ToolSourceInfo? source = (marketplace as IToolMarketplaceSource)?.Source;
 			ToolSourceKind? sourceKind = source == null ? GetToolSourceKind(marketplace) : null;
+			if (source != null)
+			{
+				lock (_workerThreadLockObject)
+				{
+					_marketplaceRefreshErrors.Remove(source);
+				}
+			}
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			if (!marketplace.IsConfigured)
 			{
@@ -192,6 +202,13 @@ namespace UnrealToolbox
 				CaptureOperationFailure(ex, "marketplace.refresh");
 				ToolboxTelemetryErrorKind errorKind = ClassifyErrorKind(ex);
 				operation?.SetOutcome(errorKind.ToString(), errorKind == ToolboxTelemetryErrorKind.Timeout ? Sentry.SpanStatus.DeadlineExceeded : Sentry.SpanStatus.InternalError);
+				if (source != null && ex is ToolMarketplaceException)
+				{
+					lock (_workerThreadLockObject)
+					{
+						_marketplaceRefreshErrors[source] = ex.Message;
+					}
+				}
 				_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
 				RecordCatalogRefresh(marketplace, success: false, GetElapsedMilliseconds(stopwatch), 0, errorKind, isAuthoritative: false);
 				ToolCatalogRefreshResult refreshResult = errorKind == ToolboxTelemetryErrorKind.Auth
