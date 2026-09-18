@@ -71,6 +71,8 @@ static const FName AIAssistantTabName("AIAssistant");
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FAIAssistantModule::RegisterMenus));
 
+	ToolMenuPrompts.Register();
+
 
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AIAssistantTabName, FOnSpawnTab::CreateRaw(this, &FAIAssistantModule::OnSpawnPluginTab))
 		.SetDisplayName(LOCTEXT("FAIAssistantTabTitle", "AI Assistant"))
@@ -118,6 +120,8 @@ static const FName AIAssistantTabName("AIAssistant");
 	UnregisterStatusBarPanelDrawerSummon();
 	InputProcessor.Reset();
 
+
+	ToolMenuPrompts.Unregister();
 
 	UToolMenus::UnRegisterStartupCallback(this);
 

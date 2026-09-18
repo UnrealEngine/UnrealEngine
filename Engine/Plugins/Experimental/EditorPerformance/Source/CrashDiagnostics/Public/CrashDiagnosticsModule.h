@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "Misc/DateTime.h"
 #include "Modules/ModuleManager.h"
 
@@ -68,6 +69,7 @@ private:
 	void OnEditorInitialized(double TimeToInitializeEditor);
 
 	FDateTime PreviousSessionStartTime = FDateTime();
+	FDelegateHandle MenuStartupCallbackHandle;
 };
 
 }

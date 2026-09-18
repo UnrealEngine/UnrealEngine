@@ -3,17 +3,21 @@
 #include "SEditorCrashesPanel.h"
 
 #include "CrashDescription.h"
-#include "ISettingsModule.h"
+#include "CrashDiagnosticsAIPrompt.h"
+#include "CrashDiagnosticsMenus.h"
+#include "EditorCrashesMenuContext.h"
 #include "TedsEditorCrashDataStorageFactory.h"
 #include "TedsQueryNode.h"
 #include "TedsQuerySearchNode.h"
 #include "ToolMenus.h"
+#include "Columns/SlateDelegateColumns.h"
 #include "Columns/TedsCrashColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Framework/Docking/TabManager.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "Misc/Paths.h"
 #include "TedsTableViewer/Public/Widgets/STedsSearchBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SRowDetails.h"
@@ -29,7 +33,34 @@
 namespace UE::Editor::CrashDiagnostics
 {
 
-const FName SEditorCrashesPanel::SettingsMenuName = "EditorCrashesSettings";
+namespace Private
+{
+	FString GetCrashReportFolder(UE::Editor::DataStorage::RowHandle InCrashRow)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!Storage || !Storage->IsRowAssigned(InCrashRow))
+		{
+			return FString();
+		}
+
+		const FEditorCrashFileReportsColumn* FileReports = Storage->GetColumn<FEditorCrashFileReportsColumn>(InCrashRow);
+		if (!FileReports)
+		{
+			return FString();
+		}
+
+		const FString ReportFolder = FileReports->GetCrashReportFolder();
+		if (ReportFolder.IsEmpty())
+		{
+			return FString();
+		}
+
+		return FPaths::ConvertRelativePathToFull(ReportFolder);
+	}
+
+} // namespace Private
 
 void SEditorCrashesPanel::Construct(const FArguments& InArgs)
 {
@@ -80,7 +111,7 @@ TSharedRef<SWidget> SEditorCrashesPanel::CreateTableWidget()
 	TSharedPtr<FColumnMetaData> ColumnMetaData = MakeShared<FColumnMetaData>(FEditorCrashTimeColumn::StaticStruct(), FColumnMetaData::EFlags::None);
 	ColumnMetaData->AddOrSetMutableData("bColumnInitialSortIsAscending", false);
 
-	return SNew(SBorder)
+	TSharedRef<SWidget> TableWidget = SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
 		.Padding(0)
 		[
@@ -121,7 +152,7 @@ TSharedRef<SWidget> SEditorCrashesPanel::CreateTableWidget()
 				.Padding(0, 5, 0, 0)
 				.AutoHeight()
 				[
-					SNew(STedsTableViewer)
+					SAssignNew(TableViewer, STedsTableViewer)
 					.QueryStack(SearchNode)
 					.HeaderWidgetPurpose(UTedsEditorCrashDataStorageFactory::GetHeaderRowPurposeID())
 					.CellWidgetPurpose(UTedsEditorCrashDataStorageFactory::GetTableRowPurposeID())
@@ -137,6 +168,10 @@ TSharedRef<SWidget> SEditorCrashesPanel::CreateTableWidget()
 				]
 			]
 		];
+
+	BindRowContextMenu();
+
+	return TableWidget;
 }
 
 TSharedRef<SWidget> SEditorCrashesPanel::CreateDetailsWidget()
@@ -211,26 +246,62 @@ TSharedRef<SWidget> SEditorCrashesPanel::CreateDetailsWidget()
 TSharedRef<SWidget> SEditorCrashesPanel::CreateSettingsMenuWidget()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
-	if (!ToolMenus)
+	if (!ToolMenus || !ToolMenus->IsMenuRegistered(FCrashDiagnosticsMenus::SettingsMenuName))
 	{
 		return SNullWidget::NullWidget;
 	}
 
-	UToolMenu* SettingsMenu = ToolMenus->FindMenu(SettingsMenuName);
+	return ToolMenus->GenerateWidget(FCrashDiagnosticsMenus::SettingsMenuName, FToolMenuContext());
+}
 
-	if (!SettingsMenu)
+void SEditorCrashesPanel::BindRowContextMenu()
+{
+	using namespace UE::Editor::DataStorage;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!ensure(DataStorage) || !TableViewer.IsValid())
 	{
-		SettingsMenu = RegisterSettingsMenu();
+		return;
 	}
 
-	if (SettingsMenu)
+	FWidgetContextMenuColumn* ContextMenuColumn = DataStorage->GetColumn<FWidgetContextMenuColumn>(TableViewer->GetWidgetRowHandle());
+	if (!ensureMsgf(ContextMenuColumn, TEXT("STedsTableViewer has no FWidgetContextMenuColumn, the crash row context menu will not open")))
 	{
-		return ToolMenus->GenerateWidget(SettingsMenu);
+		return;
 	}
-	else
+
+	ContextMenuColumn->OnContextMenuOpening = MakeShared<FOnContextMenuOpening>();
+	ContextMenuColumn->OnContextMenuOpening->BindSP(this, &SEditorCrashesPanel::CreateRowContextMenuWidget);
+}
+
+TSharedPtr<SWidget> SEditorCrashesPanel::CreateRowContextMenuWidget()
+{
+	using namespace UE::Editor::DataStorage;
+
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	if (!ToolMenus || SelectedRowHandle == InvalidRowHandle)
 	{
-		return SNullWidget::NullWidget;
+		return nullptr;
 	}
+
+	UToolMenu* RowMenu = ToolMenus->FindMenu(FCrashDiagnosticsMenus::RowContextMenuName);
+	if (!RowMenu)
+	{
+		return nullptr;
+	}
+
+	// The AI Assistant plugin removes its section when it unloads, so this adds the entry on every menu open, not once at registration
+	FCrashDiagnosticsMenus::AddAIPromptEntries(*RowMenu);
+
+	// The table viewer selects one row at a time. STableRow selects the row under the cursor before it opens the
+	// menu, so SelectedRowHandle is the right-clicked row
+	UEditorCrashesMenuContext* CrashContext = NewObject<UEditorCrashesMenuContext>();
+	CrashContext->CrashRow = SelectedRowHandle;
+	CrashContext->CrashReportFolder = Private::GetCrashReportFolder(SelectedRowHandle);
+	CrashContext->bCanAnalyzeCrash = AIPrompt::CanAnalyzeCrash(SelectedRowHandle);
+	CrashContext->bCrashReportFolderExists = !CrashContext->CrashReportFolder.IsEmpty() && FPaths::DirectoryExists(CrashContext->CrashReportFolder);
+
+	return ToolMenus->GenerateWidget(FCrashDiagnosticsMenus::RowContextMenuName, FToolMenuContext(CrashContext));
 }
 
 void SEditorCrashesPanel::OnSelectionChanged(UE::Editor::DataStorage::RowHandle RowHandle, ESelectInfo::Type SelectionType)
@@ -266,35 +337,6 @@ void SEditorCrashesPanel::OnSelectionChanged(UE::Editor::DataStorage::RowHandle 
 				return EActiveTimerReturnType::Stop;
 			}));
 	}
-}
-
-UToolMenu* SEditorCrashesPanel::RegisterSettingsMenu()
-{
-	UToolMenus* ToolMenus = UToolMenus::Get();
-	if (!ToolMenus)
-	{
-		return nullptr;
-	}
-
-	UToolMenu* SettingsMenu = ToolMenus->RegisterMenu(SettingsMenuName);
-
-	FToolMenuSection& SettingsMenuSection = SettingsMenu->AddSection("Settings", LOCTEXT("Settings", "Settings"));
-
-	SettingsMenuSection.AddEntry(
-		FToolMenuEntry::InitMenuEntry("AllSettings",
-			LOCTEXT("OpenSettingsText", "More Editor Performance Settings..."),
-			LOCTEXT("OpenSettingsToolTip", "Open the Editor Performance Settings Tab."),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda([]()
-				{
-					FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer("Editor", "General", "EditorPerformanceSettings");
-				}),
-				FCanExecuteAction()
-			)));
-
-	return SettingsMenu;
-
 }
 
 }

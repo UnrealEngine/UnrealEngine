@@ -11,6 +11,7 @@
 
 
 #include "AIAssistantCurrentConfig.h"
+#include "AIAssistantToolMenuPrompts.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 
 class FAIAssistantInputProcessor;
@@ -102,6 +103,7 @@ private:
 	TSharedRef<SDockTab> OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs);
 	
 	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
+	UE::AIAssistant::FToolMenuPrompts ToolMenuPrompts;
 	TSharedPtr<FUICommandList> PluginCommands;
 	TSharedPtr<FAIAssistantInputProcessor> InputProcessor;
 	TSharedPtr<SAIAssistantWebBrowser> AIAssistantWebBrowserWidget;

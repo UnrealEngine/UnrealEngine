@@ -3,11 +3,13 @@
 #include "CrashDiagnosticsModule.h"
 
 #include "CrashDescription.h"
+#include "CrashDiagnosticsMenus.h"
 #include "CrashDiagnosticsSettings.h"
 #include "Editor.h"
 #include "PlatformErrorReport.h"
 #include "SEditorCrashesPanel.h"
 #include "TedsEditorCrashDataStorageFactory.h"
+#include "ToolMenus.h"
 #include "Columns/TedsCrashColumns.h"
 #include "Diagnostics/EditorDiagnosticsColumns.h"
 #include "DataStorage/Features.h"
@@ -54,11 +56,21 @@ void FCrashDiagnosticsModule::StartupModule()
 	using namespace UE::Editor::DataStorage;
 
 	FEditorDelegates::OnEditorInitialized.AddRaw(this, &FCrashDiagnosticsModule::OnEditorInitialized);
+
+	MenuStartupCallbackHandle = UToolMenus::RegisterStartupCallback(
+		FSimpleMulticastDelegate::FDelegate::CreateStatic(&FCrashDiagnosticsMenus::RegisterMenus));
 }
 
 void FCrashDiagnosticsModule::ShutdownModule()
 {
 	FEditorDelegates::OnEditorInitialized.RemoveAll(this);
+
+	if (MenuStartupCallbackHandle.IsValid())
+	{
+		UToolMenus::UnRegisterStartupCallback(MenuStartupCallbackHandle);
+	}
+
+	FCrashDiagnosticsMenus::UnregisterMenus();
 }
 
 TArray<TSharedRef<FPrimaryCrashProperties>> FCrashDiagnosticsModule::RetrieveSavedCrashes()

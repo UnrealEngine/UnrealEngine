@@ -26,8 +26,10 @@ public class CrashDiagnostics : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ApplicationCore",
 				"CoreUObject",
 				"CrashReportCore",
+				"EditorFramework",
 				"InputCore",
 				"Slate",
 				"SlateCore",
