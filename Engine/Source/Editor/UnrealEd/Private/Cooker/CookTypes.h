@@ -509,7 +509,6 @@ namespace UE::Cook
 		/** Helper for FCookWorkerServer: populate *this by copying from COTFS's copy of the settings. */
 		void CopyFromLocal(const UCookOnTheFlyServer& COTFS);
 
-		FString CookShowInstigator;
 		ERequiredReachability RequiredReachability = ERequiredReachability::UsedInGame;
 		bool bLegacyBuildDependencies = false;
 		bool bLegacyBuildDependenciesDueToNoZenStore = false;
@@ -657,7 +656,8 @@ struct FDiscoveredPlatformSet
 	void RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlatform*>& Remap);
 	void OnRemoveSessionPlatform(const ITargetPlatform* Platform, int32 RemovedIndex);
 	void OnPlatformAddedToSession(const ITargetPlatform* Platform);
-	TConstArrayView<const ITargetPlatform*> GetPlatforms(UCookOnTheFlyServer& COTFS,
+	/** Returns the platforms specified by this set for ANY of the given Reachability bits. */
+	TConstArrayView<const ITargetPlatform*> GetPlatformsAny(UCookOnTheFlyServer& COTFS,
 		FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms, EReachability Reachability,
 		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>& OutBuffer) const;
 	/** If the current type is EmbeddedBitField, change it to EmbeddedList. */

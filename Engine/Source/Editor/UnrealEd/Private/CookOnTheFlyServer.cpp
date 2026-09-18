@@ -1495,7 +1495,7 @@ void UCookOnTheFlyServer::RunCookList(ECookListOptions CookListOptions)
 		bool bIncludePackage;
 		if (EnumHasAnyFlags(CookListOptions, ECookListOptions::ShowRejected))
 		{
-			bIncludePackage = PackageData->HasInstigator(EReachability::Runtime);
+			bIncludePackage = PackageData->HasInstigatorAny(EReachability::TargetAll);
 			if (bIncludePackage)
 			{
 				// Skip printing out a message for external actors
@@ -1529,7 +1529,7 @@ void UCookOnTheFlyServer::RunCookList(ECookListOptions CookListOptions)
 			bRejected ? TEXT("Rejected: ") : TEXT(""),
 			*WriteToString<256>(PackageData->GetPackageName()),
 			bShowInstigators ? TEXT(", Instigator: ") : TEXT(""),
-			bShowInstigators ? *PackageData->GetInstigator(EReachability::Runtime).ToString() : TEXT(""));
+			bShowInstigators ? *PackageData->GetInstigatorAny(EReachability::TargetAll).ToString() : TEXT(""));
 	}
 
 	// -CookList stops early and never reaches CookByTheBookFinishedInternal, which is where the incremental
@@ -2831,7 +2831,7 @@ bool UCookOnTheFlyServer::TryCreateRequestCluster(UE::Cook::FPackageData& Packag
 	check(PackageData.IsInProgress()); // This should only be called from Pump functions, and only on in-progress Packages
 	using namespace UE::Cook;
 	const EReachability DesiredReachability = GetCookPhase() == ECookPhase::Cook
-		? EReachability::Runtime : EReachability::Build;
+		? EReachability::TargetCooked : EReachability::Build;
 	if (!PackageData.AreAllReachablePlatformsVisitedByCluster(DesiredReachability))
 	{
 		PackageData.SendToState(EPackageState::Request, ESendFlags::QueueAdd, EStateChangeReason::Discovered);
@@ -2876,7 +2876,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 				for (FPackageData*& PackageData : RequestsToLoad)
 				{
 					check(PackageData->GetState() == EPackageState::Request);
-					if (PackageData->GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
+					if (PackageData->GetPlatformsNeedingCommitNumAny(GetCookPhase()) == 0)
 					{
 						ESuppressCookReason SuppressCookReason = PackageData->HasAnyCookedPlatform() ? ESuppressCookReason::AlreadyCooked :
 							ESuppressCookReason::NotReachableOnTarget;
@@ -2897,7 +2897,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		else if (!RestartedRequests.IsEmpty())
 		{
 			EReachability ClusterReachability = GetCookPhase() == ECookPhase::Cook
-				? EReachability::Runtime
+				? EReachability::TargetCooked
 				: EReachability::Build;
 			RequestClusters.Add(MakeUnique<FRequestCluster>(*this, MoveTemp(RestartedRequests), ClusterReachability));
 			RestartedRequests.Empty();
@@ -2985,13 +2985,14 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 			{
 				// If the generated package's generator has not yet called QueueGeneratedPackages, temporarily demote the
 				// generated package back to Idle; it will be requeued during QueueGeneratedPackages. Also reset its
-				// reachability, so that we don't early exit from that upcoming QueueDiscoveredPackage call.
-				PackageData->ResetReachable(EReachability::Runtime);
+				// exploration (which resets its reachability as well), so that we don't early exit from that upcoming
+				// QueueDiscoveredPackage call.
+				PackageData->ResetExploration(EReachability::TargetAll);
 				DemoteToIdle(*PackageData, ESendFlags::QueueAdd, ESuppressCookReason::NotYetReadyForRequest);
 				continue;
 			}
 		}
-		if (PackageData->GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
+		if (PackageData->GetPlatformsNeedingCommitNumAny(GetCookPhase()) == 0)
 		{
 			ESuppressCookReason SuppressCookReason = PackageData->HasAnyCommittedPlatforms()
 				? ESuppressCookReason::AlreadyCooked : ESuppressCookReason::NotReachableOnTarget;
@@ -3114,13 +3115,13 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 			}
 
 			// Reachability: Suppress the diagnostic that were found via cookload reference traversal but are not reachable on the target platforms
-			bPrintDiagnostic &= (PackageData.HasInstigator(EReachability::Runtime) || Reason != ESuppressCookReason::NotReachableOnTarget);
+			bPrintDiagnostic &= (PackageData.HasInstigatorAny(EReachability::TargetAll) || Reason != ESuppressCookReason::NotReachableOnTarget);
 
 			if (bPrintDiagnostic)
 			{
 				UE_CLOGF((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators), LogCook, Display,
 					"Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageNameStr,
-					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), LexToString(Reason));
+					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), LexToString(Reason));
 				UE_CLOGF(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
 					"Cooking %ls -> Rejected %ls", *PackageNameStr, LexToString(Reason));
 			}
@@ -3387,7 +3388,7 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 		}
 	}
 
-	if (PackageData.GetPlatformsNeedingCommitNum(GetCookPhase()) == 0)
+	if (PackageData.GetPlatformsNeedingCommitNumAny(GetCookPhase()) == 0)
 	{
 		// Already cooked. This can happen if we needed to load a package that was previously cooked and garbage collected because it is a loaddependency of a new request.
 		// Send the package back to idle, nothing further to do with it.
@@ -3426,7 +3427,7 @@ void UCookOnTheFlyServer::RejectPackageToLoad(UE::Cook::FPackageData& PackageDat
 	// make sure this package doesn't exist
 	for (const TPair<const ITargetPlatform*, UE::Cook::FPackagePlatformData>& Pair : PackageData.GetPlatformDatas())
 	{
-		if (Pair.Key == CookerLoadingPlatformKey || !Pair.Value.NeedsCommit(Pair.Key, GetCookPhase()))
+		if (Pair.Key == CookerLoadingPlatformKey || !Pair.Value.NeedsCommitAny(Pair.Key, GetCookPhase()))
 		{
 			continue;
 		}
@@ -3634,25 +3635,25 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 	EReachability DiscoveredReachability =
-		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::Runtime;
-	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms = ReachablePlatforms.GetPlatforms(*this, &Instigator,
-		TConstArrayView<const ITargetPlatform*>(), DiscoveredReachability, BufferPlatforms);
+		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::TargetCooked;
+	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms = ReachablePlatforms.GetPlatformsAny(*this,
+		&Instigator, TConstArrayView<const ITargetPlatform*>(), DiscoveredReachability, BufferPlatforms);
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
-		PackageData.HasReachablePlatforms(DiscoveredReachability, DiscoveredPlatforms))
+		PackageData.IsReachableAllPlatformsAllReachability(DiscoveredReachability, DiscoveredPlatforms))
 	{
 		// Not a new discovery; ignore
 		return;
 	}
 
-	if (PackageData.IsGenerated() && DiscoveredReachability != EReachability::Runtime)
+	if (PackageData.IsGenerated() && !EnumHasAnyFlags(DiscoveredReachability, EReachability::TargetAll))
 	{
-		// We don't allow Reachability types other than EReachability::Runtime for generated packages because they
+		// We don't allow Reachability types other than the Target types for generated packages because they
 		// should be unnecessary, and it would add complexity to handle them. QueueDiscoveredPackage calls from
 		// CookSavePackage (or anywhere) are supposed to be skipped for generated packages for reachability other
 		// than Runtime; log a warning if one occurs and early-exit.
 		UE_LOGF(LogCook, Warning,
 			"QueueDiscoveredPackage called for generated package %ls, with DiscoveredReachability bits == 0x%x and Instigator == %ls. "
-			"Generated packages are only supposed to be reported as discoverable for EReachability::Runtime. Ignoring the report.",
+			"Generated packages are only supposed to be reported as discoverable for EReachability::TargetAll. Ignoring the report.",
 			*PackageData.GetPackageName().ToString(), (uint32)DiscoveredReachability, *Instigator.ToString());
 		return;
 	}
@@ -3763,14 +3764,23 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::QueueGeneratedPackages(UE::Cook::FGen
 	FName OwnerName = Owner->GetFName();
 	if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_QueueGeneratedPackages)
 	{
+		// Get the Target reachability of the generator so we know whether to mark the instigator of the generated packages
+		// as TargetAll or merely TargetCooked. Generated packages must be cooked at once on all session platforms; read
+		// its reachability from the first session platform.
+		FPackagePlatformData* ReachabilityPlatform = !PlatformManager->GetSessionPlatforms().IsEmpty() ?
+			GenerationHelper.GetOwner().FindPlatformData(PlatformManager->GetSessionPlatforms()[0])
+			: nullptr;
+		EReachability GeneratorTargetReachability = ReachabilityPlatform ? ReachabilityPlatform->GetReachability()
+			: EReachability::TargetAll;
+		GeneratorTargetReachability = EnumHasAnyFlags(GeneratorTargetReachability, EReachability::TargetStaged)
+			? EReachability::TargetAll : EReachability::TargetCooked;
+
 		GenerationHelper.StartQueueGeneratedPackages(*this);
-		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> ReachablePlatforms;
-		PackageData.GetReachablePlatforms(EReachability::Runtime, ReachablePlatforms);
 		for (const FCookGenerationInfo& ChildInfo: GenerationHelper.GetPackagesToGenerate())
 		{
 			FPackageData* ChildPackageData = ChildInfo.PackageData;
 			// Set the Instigator now rather than delaying it until the discovery queue is processed.
-			ChildPackageData->SetInstigator(GenerationHelper, EReachability::Runtime,
+			ChildPackageData->SetInstigator(GenerationHelper, GeneratorTargetReachability,
 				FInstigator(EInstigator::GeneratedPackage, OwnerName));
 			// The urgency of generated packages must be at least as high as the generator to satisfy the contract of 
 			// making the generator urgent. By default they are High urgency rather than Normal so that they are saved 
@@ -3778,7 +3788,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::QueueGeneratedPackages(UE::Cook::FGen
 			EUrgency Urgency = PackageData.GetUrgency() > EUrgency::High ? PackageData.GetUrgency() : EUrgency::High;
 
 			// Queue the package for cooking
-			QueueDiscoveredPackage(*ChildPackageData, FInstigator(ChildPackageData->GetInstigator(EReachability::Runtime)),
+			QueueDiscoveredPackage(*ChildPackageData, FInstigator(ChildPackageData->GetInstigatorAny(GeneratorTargetReachability)),
 				EDiscoveredPlatformSet::CopyFromInstigator, Urgency, &GenerationHelper);
 		}
 		GenerationHelper.EndQueueGeneratedPackages(*this);
@@ -4447,8 +4457,8 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackag
 					// platform is unreachable, send this package back to the request state to add the other platforms.
 					TConstArrayView<const ITargetPlatform*> SessionPlatforms = PlatformManager->GetSessionPlatforms();
 					EReachability CurrentReachability = GetCookPhase() == ECookPhase::Cook
-						? EReachability::Runtime : EReachability::Build;
-					if (!PackageData.HasReachablePlatforms(CurrentReachability, SessionPlatforms))
+						? EReachability::TargetCooked : EReachability::Build;
+					if (!PackageData.IsReachableAllPlatformsAnyReachability(CurrentReachability, SessionPlatforms))
 					{
 						OutDemotionRequestedReason = ESuppressCookReason::GeneratedPackageNeedsRequestUpdate;
 						return EPollStatus::Incomplete;
@@ -5212,7 +5222,7 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 #endif
 
 		// Cook only the session platforms that have not yet been cooked for the given package
-		PackageData.GetPlatformsNeedingCommit(PlatformsForPackage, GetCookPhase());
+		PackageData.GetPlatformsNeedingCommitAny(GetCookPhase(), PlatformsForPackage);
 		if (PlatformsForPackage.Num() == 0)
 		{
 			// We've already saved all possible platforms for this package; this should not be possible.
@@ -5417,12 +5427,12 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 		if (UE::Cook::bAllowMultithreadedSave)
 		{
 			SaveTasks.Add(
-				SaveCookedPackageAsync(MakeShared<FSaveCookedPackageContext>(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime))
+				SaveCookedPackageAsync(MakeShared<FSaveCookedPackageContext>(*this, PackageData, PlatformsForPackage, StackData, EReachability::TargetAll))
 				);
 		}
 		else
 		{
-			FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime);
+			FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::TargetAll);
 			SaveCookedPackage(Context);
 			FinishPackage(Context);
 		}
@@ -5462,7 +5472,7 @@ void UCookOnTheFlyServer::PumpBuildDependencySaves(UE::Cook::FTickStackData& Sta
 		check(Package != nullptr);
 
 		// Commit only the session platforms that are requested and have not yet been committed
-		PackageData.GetPlatformsNeedingCommit(PlatformsForPackage, GetCookPhase());
+		PackageData.GetPlatformsNeedingCommitAny(GetCookPhase(), PlatformsForPackage);
 		if (PlatformsForPackage.Num() == 0)
 		{
 			// We've already committed all possible platforms for this package; this should not be possible.
@@ -6975,10 +6985,10 @@ bool UCookOnTheFlyServer::Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, F
 
 UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName) const
 {
-	return GetInstigator(PackageName, UE::Cook::EReachability::All);
+	return GetInstigatorAny(PackageName, UE::Cook::EReachability::All);
 }
 
-UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName, UE::Cook::EReachability Reachability) const
+UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigatorAny(FName PackageName, UE::Cook::EReachability Reachability) const
 {
 	using namespace UE::Cook;
 
@@ -6987,7 +6997,7 @@ UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName, UE::
 	{
 		return FInstigator(EInstigator::NotYetRequested);
 	}
-	return PackageData->GetInstigator(Reachability);
+	return PackageData->GetInstigatorAny(Reachability);
 }
 
 TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName PackageName) const
@@ -7005,7 +7015,7 @@ TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName Pack
 			Result.Add(FInstigator(EInstigator::NotYetRequested));
 			return Result;
 		}
-		const FInstigator& Last = Result.Add_GetRef(PackageData->GetInstigator(EReachability::All));
+		const FInstigator& Last = Result.Add_GetRef(PackageData->GetInstigatorAny(EReachability::All));
 		bool bGetNext = false;
 		switch (Last.Category)
 		{
@@ -10561,7 +10571,7 @@ void UCookOnTheFlyServer::ResetCook(TConstArrayView<TPair<const ITargetPlatform*
 
 	PackageDatas->LockAndEnumeratePackageDatas([TargetPlatforms](UE::Cook::FPackageData* PackageData)
 	{
-		PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).ResetReachable(EReachability::All);
+		PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).ResetExploration(EReachability::All);
 
 		for (const TPair<const ITargetPlatform*, bool>& Pair : TargetPlatforms)
 		{
@@ -10570,7 +10580,7 @@ void UCookOnTheFlyServer::ResetCook(TConstArrayView<TPair<const ITargetPlatform*
 			if (PlatformData)
 			{
 				bool bResetResults = Pair.Value;
-				PlatformData->ResetReachable(EReachability::All);
+				PlatformData->ResetExploration(EReachability::All);
 				if (bResetResults)
 				{
 					PackageData->ClearCookResults(TargetPlatform);
@@ -10732,7 +10742,6 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 	const TCHAR* CommandLine = FCommandLine::Get();
 	bCookIncrementalAllowAllClasses = FParse::Param(CommandLine, TEXT("CookIncrementalAllowAllClasses"));
 
-	FParse::Value(CommandLine, TEXT("-CookShowInstigator="), CookShowInstigator);
 	LoadNeverCookLocal(BeginContext);
 
 	// LoadRequiredReachability must come after FDependencyTrackingConfigParser assignments above, those fields
@@ -10766,7 +10775,6 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 		RuntimeDependencyCache->SetKeepEntries(Settings.bKeepRuntimeDependencyCache);
 	}
 	bCookIncrementalAllowAllClasses = Settings.bCookIncrementalAllowAllClasses;
-	PackageDatas->SetBeginCookConfigSettings(Settings.CookShowInstigator);
 	UE::Cook::FGenerationHelper::SetBeginCookConfigSettings();
 	SetNeverCookPackageConfigSettings(BeginContext, Settings);
 	UE::Cook::CVarControl::UpdateCVars(BeginContext, OverrideDeviceProfileName, OverrideCookCVarControl);
@@ -11179,6 +11187,21 @@ void FBeginCookConfigSettings::LoadRequiredReachabilityLocal(FBeginCookContext& 
 
 } // namespace UE::Cook
 
+
+void UCookOnTheFlyServer::ExpandAppliedReachabilityForPermissiveCooks(UE::Cook::EReachability& InOutReachability)
+{
+	using namespace UE::Cook;
+
+	if (RequiredReachability != ERequiredReachability::TargetPlatform
+		&& EnumHasAnyFlags(InOutReachability, EReachability::TargetAll))
+	{
+		// When running ERequiredReachability::Editor (or legacy UsedInGame) cooks, TargetStaged connections are
+		// set equal to TargetCooked connections; we keep every source of references. Set both target bits if either
+		// was requested.
+		InOutReachability |= EReachability::TargetAll;
+	}
+}
+
 void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(BeginCookSandbox);
@@ -11387,7 +11410,7 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 				{
 					if (Object->IsNative() && SuppressedNativeScriptPackages.Contains(Object->GetPackage()->GetFName()))
 					{
-						FInstigator Instigator = GetInstigator(ValidationContext.Package->GetFName(), EReachability::Runtime);
+						FInstigator Instigator = GetInstigatorAny(ValidationContext.Package->GetFName(), EReachability::TargetAll);
 						bool bIsError = true;
 						if (Instigator.Category == EInstigator::StartupPackage || Instigator.Category == EInstigator::ModifyCookDelegate)
 						{
@@ -13749,7 +13772,8 @@ void UCookOnTheFlyServer::OnDiscoveredPackageDebug(FName PackageName, const UE::
 		{
 			if (!bNew)
 			{
-				switch (Value.Instigator.Category)
+				// Look only at CookedInstigator; StagedInstigator is not affected by discovered dependencies
+				switch (Value.CookedInstigator.Category)
 				{
 				case EInstigator::NotYetRequested:
 				case EInstigator::InvalidCategory:

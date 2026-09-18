@@ -177,17 +177,31 @@ enum class EReachability : uint8
 {
 	None,
 	/**
-	 * A transitive build dependency from a cooked package. Build dependencies are commitable even if the package is
-	 * not cookable.
+	 * A package that is reachable at the build level is a transitive build dependency from a cooked package. We
+	 * commit these packages so we can record their dependency values for incremental cook. Build dependencies are
+	 * commitable even if the package is not cookable.
 	 */
 	Build = 0x01,
 	/**
-	 * Reachable as a runtime dependency; the package should be saved and made available at runtime. Packages
-	 * that are runtime reachable might still be not cooked if they are not cookable due to  e.g. NeverCook settings.
+	 * At the beginning of cook, we do a graph search of the package dependency graph based on possibly incorrect
+	 * AssetRegistry dependencies. The packages found in that search are marked as reachable at the TargetCooked level.
+	 * We cook these packages and commit them into the oplog, unless the package is marked uncookable. If by the end
+	 * of the cook we find a TargetCooked package turned out not to be referenced because the dependency was culled
+	 * from the referencer package during Save, we exclude the package from the ReferencedSet and it is not staged
+	 * for the TargetPlatform.
 	 */
-	Runtime = 0x02,
-	MaxBit = Runtime,
-	All = Build | Runtime,
+	TargetCooked = 0x02,
+	/**
+	 * Packages are reachable at the TargetStaged level if they are found by a graph search with edges created only
+	 * from the runtime dependencies reported from SavePackage (Imports, SoftObjectPaths, system-specific extra
+	 * declarations from e.g. OnCookEvent). This is the exact set of packages required by the TargetPlatform's runtime,
+	 * and packages reachable at this level are cooked and staged, unless the package is marked uncookable.
+	 */
+	TargetStaged = 0x04,
+	MaxBit = TargetStaged,
+	/** Bits set for both Target* searches. Whether these bits cause an ANY or ALL operation is function-specific. */
+	TargetAll = TargetCooked | TargetStaged,
+	All = Build | TargetCooked | TargetStaged,
 	NumBits = FPlatformMath::ConstExprCeilLogTwo(EReachability::MaxBit) + 1,
 };
 ENUM_CLASS_FLAGS(EReachability);
@@ -214,12 +228,18 @@ struct FPackagePlatformData
 	 * Get or modify the Reachability for specified reachability bits. @see UE::Cook::EReachability.
 	 */
 	EReachability GetReachability() const;
+	/** Whether the package is reachable for ALL of the given Reachability bits. */
 	bool IsReachable(EReachability InReachability) const;
-	void AddReachability(EReachability InReachability);
+	/** Whether the package is reachable for ANY of the given Reachability bits. */
+	bool IsReachableAny(EReachability InReachability) const;
+	/** Set the reachability bits. Also sets forced-identical bits based on Cook's RequiredReachability setting. */
+	void AddReachability(UCookOnTheFlyServer& COTFS, EReachability InReachability);
 	void ClearReachability(EReachability InReachability);
 
-	/** Query/Modify whether the package has passed through a RequestCluster for all of the given Reachability bits. */
+	/** Query/Modify whether the package has passed through a RequestCluster for ALL of the given Reachability bits. */
 	bool IsVisitedByCluster(EReachability InReachability) const;
+	/** Whether the package has passed through a RequestCluster for ANY of the given Reachability bits. */
+	bool IsVisitedByClusterAny(EReachability InReachability) const;
 	void AddVisitedByCluster(EReachability InReachability);
 	void ClearVisitedByCluster(EReachability InReachability);
 
@@ -245,16 +265,20 @@ struct FPackagePlatformData
 	bool IsExplorableOverride() const;
 	void SetExplorableOverride(bool bValue);
 
-	/** All flags modified by reachability calculations for the given Reachability bits are returned to default. */
-	void ResetReachable(EReachability InReachability);
+	/** Flags modified by exploration for the given bits are reset; reachability is cleared. */
+	void ResetExploration(EReachability InReachability);
 	/**
 	 * Mark platform as ExplorableOverride=true and reset all data necessary to reexplore it, including reachability.
 	 * Caller is responsible for marking it again as reachable.
 	 */
 	void MarkAsExplorable();
 
-	/** Called on CookWorkers to indicate reachable,cookable,etc for packages sent from Director. */
-	void MarkCommittableForWorker(EReachability InReachability, FCookWorkerClient& CookWorkerClient);
+	/**
+	 * Called on CookWorkers to indicate reachable,cookable,etc for packages sent from Director, never called on
+	 * Director.
+	 */
+	void MarkCommittableForWorker(UCookOnTheFlyServer& COTFS, EReachability InReachability,
+		FCookWorkerClient& CookWorkerClient);
 
 	/**
 	 * Returns whether SetIncrementallyUnmodified has been called in the current cook session.
@@ -301,11 +325,12 @@ struct FPackagePlatformData
 	bool IsAsyncCommitComplete() const;
 	void SetIsAsyncCommitComplete(bool bValue);
 
-	/** Return if we need to commit for the given reachability - reachable but not yet cooked/committed. */
-	bool NeedsCommit(const ITargetPlatform* PlatformItBelongsTo, EReachability InReachability) const;
-	bool NeedsCommit(const ITargetPlatform* PlatformItBelongsTo, ECookPhase CookPhase) const;
+	/** Return if we need to commit for ANY of the given reachability bits - reachable but not yet cooked/committed. */
+	bool NeedsCommitAny(const ITargetPlatform* PlatformItBelongsTo, EReachability InReachability) const;
+	/** Return if we need to commit for the given phase - EReachability::Build or EReachability::TargetAll. */
+	bool NeedsCommitAny(const ITargetPlatform* PlatformItBelongsTo, ECookPhase CookPhase) const;
 
-	/** Return if we need to cook the package (Reachable for Runtime and not yet cooked), aka NeedsCommit(Runtime). */
+	/** Return if we need to cook the package (Reachable for either Target reachability and not yet cooked). */
 	bool NeedsCooking(const ITargetPlatform* PlatformItBelongsTo) const;
 
 	bool IsRegisteredForCachedObjectsInOuter() const;
@@ -314,6 +339,12 @@ struct FPackagePlatformData
 	/** Only read/written on CookWorkers */
 	bool IsReportedToDirector();
 	void SetReportedToDirector(bool bValue);
+
+	/**
+	 * Internal function for AddReachability that does not normalize the input. Should only be called
+	 * by FPackageData or FPackagePlatformData functions.
+	 */
+	void AddReachabilityInternal(EReachability InReachability);
 
 private:
 	uint32 Reachability : (int)EReachability::NumBits;
@@ -424,21 +455,27 @@ public:
 	/** Set the LeafToRootRank for this package data. */
 	void SetLeafToRootRank(uint32 Value);
 
-	/** Reset OutPlatforms and copy NeedsCommit platforms into it, for the given CookPhase (@see NeedsCommit). */
+	/**
+	 * Reset OutPlatforms and copy NeedsCommit platforms into it, for any reachabilities used by the given CookPhase
+	 * (@see NeedsCommitAny).
+	 */
 	template <typename ArrayType>
-	void GetPlatformsNeedingCommit(ArrayType& OutPlatforms, ECookPhase CookPhase) const;
-	/** Number of platforms that would be returned by GetPlatformsNeedingCommit. */
-	int32 GetPlatformsNeedingCommitNum(ECookPhase CookPhase) const;
+	void GetPlatformsNeedingCommitAny(ECookPhase CookPhase, ArrayType& OutPlatforms) const;
+	/** Number of platforms that would be returned by GetPlatformsNeedingCommitAny. */
+	int32 GetPlatformsNeedingCommitNumAny(ECookPhase CookPhase) const;
 
-	/** Reset OutPlatforms and copy NeedsCommit platforms into it, for the given Reachability (@see NeedsCommit). */
+	/**
+	 * Reset OutPlatforms and copy NeedsCommit platforms into it, for ANY of the given Reachability bits
+	 * (@see NeedsCommitAny).
+	 */
 	template <typename ArrayType>
-	void GetPlatformsNeedingCommit(ArrayType& OutPlatforms, EReachability Reachability) const;
-	/** Number of platforms that would be returned by GetPlatformsNeedingCommit. */
-	int32 GetPlatformsNeedingCommitNum(EReachability Reachability) const;
+	void GetPlatformsNeedingCommitAny(EReachability Reachability, ArrayType& OutPlatforms) const;
+	/** Number of platforms that would be returned by GetPlatformsNeedingCommitAny. */
+	int32 GetPlatformsNeedingCommitNumAny(EReachability Reachability) const;
 
-	/** Reset OutPlatforms and copy current set of reachable platforms into it. */
+	/** Reset OutPlatforms and copy into it the platforms reachable for ANY of the given Reachability bits. */
 	template <typename ArrayType>
-	void GetReachablePlatforms(EReachability InReachability, ArrayType& OutPlatforms) const;
+	void GetReachablePlatformsAny(EReachability InReachability, ArrayType& OutPlatforms) const;
 
 	/**
 	 * Return true if and only if the Platform has been visited by a cluster (and hence is reachable and explored)
@@ -447,15 +484,22 @@ public:
 	bool IsPlatformVisitedByCluster(const ITargetPlatform* Platform, EReachability InReachability) const;
 
 	/**
-	 * Return true if and only if every element of Platforms is currently reachable for all of the given
+	 * Return true if and only if every element of Platforms is currently reachable for ALL of the given
 	 * reachability bits. Returns true if Platforms is empty.
 	 */
-	bool HasReachablePlatforms(EReachability InReachability,
+	bool IsReachableAllPlatformsAllReachability(EReachability InReachability,
 		const TArrayView<const ITargetPlatform* const>& Platforms) const;
 
 	/**
-	 * Return whether all Platforms that have been marked reachable for the given reachability property have also been
-	 * explored in an FRequestCluster for that reachability.
+	 * Return true if and only if every element of Platforms is currently reachable for ANY of the given
+	 * reachability bits. Returns true if Platforms is empty.
+	 */
+	bool IsReachableAllPlatformsAnyReachability(EReachability InReachability,
+		const TArrayView<const ITargetPlatform* const>& Platforms) const;
+
+	/**
+	 * Return whether, for ALL given reachability bits, all Platforms that have been marked reachable for
+	 * that reachability have also been explored in an FRequestCluster for that reachability.
 	 */
 	bool AreAllReachablePlatformsVisitedByCluster(EReachability InReachability) const;
 
@@ -497,8 +541,8 @@ public:
 	void ClearCookResults(const TConstArrayView<const ITargetPlatform*> TargetPlatforms);
 	void ClearCookResults();
 	void ClearCookResults(const ITargetPlatform* TargetPlatform);
-	/** Clear reachable and related fields from all platforms for the given reachability bits. */
-	void ResetReachable(EReachability InReachability);
+	/** For all platforms, flags modified by exploration for the given bits are reset; reachability is cleared. */
+	void ResetExploration(EReachability InReachability);
 
 	/** Access the information about platforms interacted with by *this. */
 	const TSortedMap<const ITargetPlatform*, FPackagePlatformData, TInlineAllocator<1>>& GetPlatformDatas() const;
@@ -790,8 +834,8 @@ public:
 	 * reachability bit. If multiple bits of Reachability are specified, the most important one that has an
 	 * instigator is returned. EReachability::None is invalid.
 	 */
-	const FInstigator& GetInstigator(EReachability InReachability) const;
-	bool HasInstigator(EReachability InReachability) const;
+	const FInstigator& GetInstigatorAny(EReachability InReachability) const;
+	bool HasInstigatorAny(EReachability InReachability) const;
 	/** Setting the instigator is mostly private - it should only be done during clustering. */
 	void SetInstigator(FRequestCluster& Cluster, EReachability InReachability, FInstigator&& InInstigator);
 	void SetInstigator(FCookWorkerClient& Client, EReachability InReachability, FInstigator&& InInstigator);
@@ -844,10 +888,10 @@ public:
 	 * If the package does not exist, return the COTFS's list of Session platforms
 	 */
 	template <typename ArrayType>
-	static void GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+	static void GetReachablePlatformsForInstigatorAny(EReachability InReachability, UCookOnTheFlyServer& COTFS,
 		FPackageData* InInstigator, ArrayType& Platforms);
 	template <typename ArrayType>
-	static void GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+	static void GetReachablePlatformsForInstigatorAny(EReachability InReachability, UCookOnTheFlyServer& COTFS,
 		FName InInstigator, ArrayType& Platforms);
 private:
 	friend struct UE::Cook::FPackageDatas;
@@ -932,7 +976,8 @@ private:
 	int32 NumPendingCookedPlatformData = 0;
 	int32 CookedPlatformDataNextIndex = -1;
 	int32 NumRetriesBeginCacheOnObject = 0;
-	FInstigator Instigator;
+	FInstigator StagedInstigator;
+	FInstigator CookedInstigator;
 	FInstigator BuildInstigator;
 
 	FWorkerId WorkerAssignment = FWorkerId::Invalid();
@@ -1220,7 +1265,8 @@ public:
 /** Data duplicated from FPackageData that is stored separately for read/write from any thread. */
 struct FThreadsafePackageData
 {
-	FInstigator Instigator;
+	FInstigator StagedInstigator;
+	FInstigator CookedInstigator;
 	FName Generator;
 	bool bInitialized : 1;
 	bool bHasLoggedDiscoveryWarning : 1;
@@ -1246,9 +1292,6 @@ public:
 	~FPackageDatas();
 	/** Called when the initial AssetRegistry search is done and it can be used to determine package existence. */
 	static void OnAssetRegistryGenerated(IAssetRegistry& InAssetRegistry);
-
-	/** Called each time BeginCook is called, to initialize settings from config */
-	void SetBeginCookConfigSettings(FStringView CookShowInstigator);
 
 	/** FGCObject interface function - return a debug name describing this FGCObject. */
 	virtual FString GetReferencerName() const override;
@@ -1470,7 +1513,7 @@ public:
 	void RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlatform*>& Remap);
 
 	/** Called when a PackageData assigns its instigator, for debugging. */
-	void DebugInstigator(FPackageData& PackageData);
+	void DebugInstigator(FPackageData& PackageData, EReachability InReachability);
 
 	/** Enter the required locks and enumerate all created PackageDatas. */
 	template <typename CallbackType>
@@ -1518,7 +1561,6 @@ private:
 	FPackageDataQueue SaveQueue;
 	UCookOnTheFlyServer& CookOnTheFlyServer;
 	mutable FRWLock ExistenceLock;
-	FPackageData* ShowInstigatorPackageData = nullptr;
 	double LastPollAsyncTime;
 
 	static IAssetRegistry* AssetRegistry;
@@ -1555,9 +1597,9 @@ inline bool FPackagePlatformData::IsReachable(EReachability InReachability) cons
 	return EnumHasAllFlags((EReachability)Reachability, InReachability);
 }
 
-inline void FPackagePlatformData::AddReachability(EReachability InReachability)
+inline bool FPackagePlatformData::IsReachableAny(EReachability InReachability) const
 {
-	Reachability |= (uint8)InReachability;
+	return EnumHasAnyFlags((EReachability)Reachability, InReachability);
 }
 
 inline void FPackagePlatformData::ClearReachability(EReachability InReachability)
@@ -1568,6 +1610,11 @@ inline void FPackagePlatformData::ClearReachability(EReachability InReachability
 inline bool FPackagePlatformData::IsVisitedByCluster(EReachability InReachability) const
 {
 	return EnumHasAllFlags((EReachability)ReachabilityVisitedByCluster, InReachability);
+}
+
+inline bool FPackagePlatformData::IsVisitedByClusterAny(EReachability InReachability) const
+{
+	return EnumHasAnyFlags((EReachability)ReachabilityVisitedByCluster, InReachability);
 }
 
 inline void FPackagePlatformData::AddVisitedByCluster(EReachability InReachability)
@@ -1715,13 +1762,13 @@ inline void FPackagePlatformData::SetIsAsyncCommitComplete(bool bValue)
 
 inline bool FPackagePlatformData::NeedsCooking(const ITargetPlatform* PlatformItBelongsTo) const
 {
-	return NeedsCommit(PlatformItBelongsTo, EReachability::Runtime);
+	return NeedsCommitAny(PlatformItBelongsTo, EReachability::TargetAll);
 }
 
-inline bool FPackagePlatformData::NeedsCommit(const ITargetPlatform* PlatformItBelongsTo, ECookPhase CookPhase) const
+inline bool FPackagePlatformData::NeedsCommitAny(const ITargetPlatform* PlatformItBelongsTo, ECookPhase CookPhase) const
 {
-	return NeedsCommit(PlatformItBelongsTo,
-		CookPhase == ECookPhase::Cook ? EReachability::Runtime : EReachability::Build);
+	return NeedsCommitAny(PlatformItBelongsTo,
+		CookPhase == ECookPhase::Cook ? EReachability::TargetAll : EReachability::Build);
 }
 
 inline bool FPackagePlatformData::IsRegisteredForCachedObjectsInOuter() const
@@ -1775,25 +1822,26 @@ inline void FPackageData::SetLeafToRootRank(uint32 Value)
 }
 
 template <typename ArrayType>
-inline void FPackageData::GetPlatformsNeedingCommit(ArrayType& OutPlatforms, ECookPhase CookPhase) const
+inline void FPackageData::GetPlatformsNeedingCommitAny(ECookPhase CookPhase, ArrayType& OutPlatforms) const
 {
-	return GetPlatformsNeedingCommit(OutPlatforms,
-		CookPhase == ECookPhase::Cook ? EReachability::Runtime : EReachability::Build);
+	return GetPlatformsNeedingCommitAny(
+		CookPhase == ECookPhase::Cook ? EReachability::TargetAll : EReachability::Build,
+		OutPlatforms);
 }
 
-inline int32 FPackageData::GetPlatformsNeedingCommitNum(ECookPhase CookPhase) const
+inline int32 FPackageData::GetPlatformsNeedingCommitNumAny(ECookPhase CookPhase) const
 {
-	return GetPlatformsNeedingCommitNum(
-		CookPhase == ECookPhase::Cook ? EReachability::Runtime : EReachability::Build);
+	return GetPlatformsNeedingCommitNumAny(
+		CookPhase == ECookPhase::Cook ? EReachability::TargetAll : EReachability::Build);
 }
 
 template <typename ArrayType>
-inline void FPackageData::GetPlatformsNeedingCommit(ArrayType& OutPlatforms, EReachability Reachability) const
+inline void FPackageData::GetPlatformsNeedingCommitAny(EReachability Reachability, ArrayType& OutPlatforms) const
 {
 	OutPlatforms.Reset(PlatformDatas.Num());
 	for (const TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
 	{
-		if (Pair.Value.NeedsCommit(Pair.Key, Reachability))
+		if (Pair.Value.NeedsCommitAny(Pair.Key, Reachability))
 		{
 			OutPlatforms.Add(Pair.Key);
 		}
@@ -1801,12 +1849,12 @@ inline void FPackageData::GetPlatformsNeedingCommit(ArrayType& OutPlatforms, ERe
 }
 
 template <typename ArrayType>
-inline void FPackageData::GetReachablePlatforms(EReachability InReachability, ArrayType& OutPlatforms) const
+inline void FPackageData::GetReachablePlatformsAny(EReachability InReachability, ArrayType& OutPlatforms) const
 {
 	OutPlatforms.Reset(PlatformDatas.Num());
 	for (const TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
 	{
-		if (Pair.Value.IsReachable(InReachability))
+		if (Pair.Value.IsReachableAny(InReachability))
 		{
 			OutPlatforms.Add(Pair.Key);
 		}
@@ -1814,20 +1862,20 @@ inline void FPackageData::GetReachablePlatforms(EReachability InReachability, Ar
 }
 
 template <typename ArrayType>
-void FPackageData::GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+void FPackageData::GetReachablePlatformsForInstigatorAny(EReachability InReachability, UCookOnTheFlyServer& COTFS,
 	FName InInstigator, ArrayType& Platforms)
 {
-	return GetReachablePlatformsForInstigator(InReachability, COTFS,
+	return GetReachablePlatformsForInstigatorAny(InReachability, COTFS,
 		COTFS.PackageDatas->TryAddPackageDataByPackageName(InInstigator), Platforms);
 }
 
 template <typename ArrayType>
-void FPackageData::GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+void FPackageData::GetReachablePlatformsForInstigatorAny(EReachability InReachability, UCookOnTheFlyServer& COTFS,
 	UE::Cook::FPackageData* InInstigator, ArrayType& Platforms)
 {
 	if (InInstigator)
 	{
-		InInstigator->GetReachablePlatforms(InReachability, Platforms);
+		InInstigator->GetReachablePlatformsAny(InReachability, Platforms);
 	}
 	else
 	{
@@ -1953,17 +2001,22 @@ inline void FPackageData::SetDoesGeneratedRequireGenerator(ICookPackageSplitter:
 	DoesGeneratedRequireGeneratorValue = static_cast<uint32>(Value);
 }
 
-inline const FInstigator& FPackageData::GetInstigator(EReachability InReachability) const
+inline const FInstigator& FPackageData::GetInstigatorAny(EReachability InReachability) const
 {
 	if (InReachability == EReachability::None)
 	{
 		checkf(false, TEXT("Invalid argument EReachability::None."));
-		return Instigator;
+		return StagedInstigator;
 	}
-	if (EnumHasAnyFlags(InReachability, EReachability::Runtime)
-		&& Instigator.Category != EInstigator::NotYetRequested)
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetStaged)
+		&& StagedInstigator.Category != EInstigator::NotYetRequested)
 	{
-		return Instigator;
+		return StagedInstigator;
+	}
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetCooked)
+		&& CookedInstigator.Category != EInstigator::NotYetRequested)
+	{
+		return CookedInstigator;
 	}
 	if (EnumHasAnyFlags(InReachability, EReachability::Build)
 		&& BuildInstigator.Category != EInstigator::NotYetRequested)
@@ -1972,22 +2025,31 @@ inline const FInstigator& FPackageData::GetInstigator(EReachability InReachabili
 	}
 
 	// return a const reference to the (empty) Instigator for the most important set bit.
-	if (EnumHasAnyFlags(InReachability, EReachability::Runtime))
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetStaged))
 	{
-		return Instigator;
+		return StagedInstigator;
+	}
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetCooked))
+	{
+		return CookedInstigator;
 	}
 	return BuildInstigator;
 }
 
-inline bool FPackageData::HasInstigator(EReachability InReachability) const
+inline bool FPackageData::HasInstigatorAny(EReachability InReachability) const
 {
 	if (InReachability == EReachability::None)
 	{
 		checkf(false, TEXT("Invalid argument EReachability::None."));
 		return false;
 	}
-	if (EnumHasAnyFlags(InReachability, EReachability::Runtime)
-		&& Instigator.Category != EInstigator::NotYetRequested)
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetStaged)
+		&& StagedInstigator.Category != EInstigator::NotYetRequested)
+	{
+		return true;
+	}
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetCooked)
+		&& CookedInstigator.Category != EInstigator::NotYetRequested)
 	{
 		return true;
 	}

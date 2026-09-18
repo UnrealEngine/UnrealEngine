@@ -528,7 +528,9 @@ FSaveCookedPackageContext::FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTF
 	, CommitType(InCommitType)
 {
 	PlatformDependencies.SetNum(InPlatformsForPackage.Num());
-	check(CommitType == EReachability::Runtime || CommitType == EReachability::Build);
+	// CommitType is a discriminator for the cook phase, not a reachability set: it is TargetAll for
+	// ECookPhase::Cook and Build for ECookPhase::BuildDependencies.
+	check(CommitType == EReachability::TargetAll || CommitType == EReachability::Build);
 }
 
 void FSaveCookedPackageContext::SetupPackage()
@@ -539,7 +541,7 @@ void FSaveCookedPackageContext::SetupPackage()
 	// Use SandboxFile to do path conversion to properly handle sandbox paths (outside of standard paths in particular).
 	Filename = COTFS.ConvertToFullSandboxPath(*Filename, true);
 
-	if (CommitType == EReachability::Runtime)
+	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
 	{
 		if (Package->HasAnyPackageFlags(PKG_ReloadingForCooker))
 		{
@@ -575,7 +577,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		COTFS.GetCookingDLC(),
 		TargetPlatform, &COTFS);
 
-	if (CommitType == EReachability::Runtime)
+	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
 	{
 		// Skip saving the Package, and mark it as a benign savefail result, if it is a generator that the
 		// CookPackageSplitter requested not to save.
@@ -587,7 +589,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
 				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
-					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
+					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
 			}
 			else
 			{
@@ -605,7 +607,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
 				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
-					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
+					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
 			}
 			else
 			{
@@ -621,7 +623,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
 				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
-					*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
+					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
 			}
 			else
 			{
@@ -645,7 +647,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 					if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 					{
 						UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
-							*(PackageData.GetInstigator(EReachability::Runtime).ToString()), RejectedReason);
+							*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
 					}
 					else
 					{
@@ -702,11 +704,11 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		bHasDelayLoaded = true;
 	}
 
-	if (CommitType == EReachability::Runtime)
+	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
 	{
 		UE_CLOGF((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
 			LogCook, Display, "Cooking %ls, Instigator: { %ls }",
-			*PackageName, *(PackageData.GetInstigator(EReachability::Runtime).ToString()));
+			*PackageName, *(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()));
 		UE_CLOGF(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
 			"Cooking %ls", *PackageName);
 	}
@@ -714,7 +716,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	{
 		UE_CLOGF((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
 			LogCook, Display, "Committing BuildDependencies for %ls, Instigator: { %ls }",
-			*PackageName, *(PackageData.GetInstigator(EReachability::Build).ToString()));
+			*PackageName, *(PackageData.GetInstigatorAny(EReachability::Build).ToString()));
 		UE_CLOGF(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
 			"Committing BuildDependencies for %ls", *PackageName);
 	}
@@ -742,7 +744,7 @@ void FSaveCookedPackageContext::SetupWorldForPlatform()
 	// (-DiffOnly, -IncrementalValidate) would repeat that before each save; re-registration respawns child actors and
 	// re-runs registration-time fixups after PreSave has already run, so the later saves would serialize different
 	// objects than the first. Synthesizing the scene here, once per platform, lets every save find it already present.
-	if (!World || CommitType != EReachability::Runtime || COTFS.bSkipSave)
+	if (!World || !EnumHasAnyFlags(CommitType, EReachability::TargetAll) || COTFS.bSkipSave)
 	{
 		return;
 	}
@@ -811,7 +813,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 	const FAssetPackageData* AssetPackageData = nullptr;
 	TRefCountPtr<FGenerationHelper> GenerationHelper;
 	bool bGenerated = false;
-	if (CommitType == EReachability::Runtime)
+	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
 	{
 		CookResult = bSuccessful ? ECookResult::Succeeded : ECookResult::Failed;
 
@@ -881,7 +883,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 		// Report the runtime references this save produced for this platform, both to queue them for
 		// discovery/reachability and to store them in the RuntimeDependencyCache.
 		const bool bGenerationSkippedSave = GenerationHelper && !GenerationHelper->IsSaveGenerator();
-		if (CommitType == EReachability::Runtime
+		if (EnumHasAnyFlags(CommitType, EReachability::TargetAll)
 			&& (bSuccessful || bGenerationSkippedSave)
 			&& !COTFS.CookByTheBookOptions->bSkipSoftReferences)
 		{
@@ -915,7 +917,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 			COTFS);
 	}
 
-	if (CommitType == EReachability::Runtime)
+	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
 	{
 		// If not retrying, mark the package as cooked, either successfully or with failure
 		bool bIsRetryErrorCode = IsRetryErrorCode(SavePackageResult.Result);
@@ -976,7 +978,7 @@ void FSaveCookedPackageContext::FinishPackage()
 		}
 	}
 
-	if (CommitType == EReachability::Runtime)
+	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
 	{
 		if (COTFS.IsDebugRecordUnsolicited())
 		{
@@ -1358,6 +1360,6 @@ void FSaveCookedPackageContext::AddDependency(TMap<FPackageData*, EInstigator>& 
 
 bool FSaveCookedPackageContext::HasSavePackageResult() const
 {
-	return CommitType == EReachability::Runtime;
+	return EnumHasAnyFlags(CommitType, EReachability::TargetAll);
 }
 } // namespace UE::Cook

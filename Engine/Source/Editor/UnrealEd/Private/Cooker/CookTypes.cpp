@@ -624,7 +624,7 @@ void FDiscoveredPlatformSet::ConvertToBitfield(TConstArrayView<const ITargetPlat
 	}
 }
 
-TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatforms(UCookOnTheFlyServer& COTFS,
+TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatformsAny(UCookOnTheFlyServer& COTFS,
 	FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms, EReachability Reachability,
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>& OutBuffer) const
 {
@@ -649,7 +649,7 @@ TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatforms(UCo
 	case EDiscoveredPlatformSet::CopyFromInstigator:
 		OutBuffer.Reset();
 		check(Instigator);
-		FPackageData::GetReachablePlatformsForInstigator(Reachability, COTFS, Instigator->Referencer, OutBuffer);
+		FPackageData::GetReachablePlatformsForInstigatorAny(Reachability, COTFS, Instigator->Referencer, OutBuffer);
 		return OutBuffer;
 	default:
 		checkNoEntry();
@@ -919,7 +919,6 @@ void FInitializeConfigSettings::MoveToLocal(UCookOnTheFlyServer& COTFS)
 
 void FBeginCookConfigSettings::CopyFromLocal(const UCookOnTheFlyServer& COTFS)
 {
-	FParse::Value(FCommandLine::Get(), TEXT("-CookShowInstigator="), CookShowInstigator); // We don't store this on COTFS, so reparse it from commandLine
 	RequiredReachability = COTFS.RequiredReachability;
 	bLegacyBuildDependencies = COTFS.bLegacyBuildDependencies;
 	bLegacyBuildDependenciesDueToNoZenStore = COTFS.bLegacyBuildDependenciesDueToNoZenStore;
@@ -959,7 +958,6 @@ FString LexToString(FPlatformMemoryStats::EMemoryPressureStatus Value)
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSettings& Value)
 {
 	Writer.BeginObject();
-	Writer << "CookShowInstigator" << Value.CookShowInstigator;
 	Writer << "RequiredReachability" << static_cast<uint8>(Value.RequiredReachability);
 	Writer << "LegacyBuildDependencies" << Value.bLegacyBuildDependencies;
 	Writer << "LegacyBuildDependenciesDueToNoZenStore" << Value.bLegacyBuildDependenciesDueToNoZenStore;
@@ -985,7 +983,6 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSetting
 bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSettings& OutValue)
 {
 	bool bOk = Field.IsObject();
-	bOk = LoadFromCompactBinary(Field["CookShowInstigator"], OutValue.CookShowInstigator) & bOk;
 	uint8 RequiredReachabilityInt = static_cast<uint8>(UE::Cook::ERequiredReachability::UsedInGame);
 	if (LoadFromCompactBinary(Field["RequiredReachability"], RequiredReachabilityInt)
 		&& RequiredReachabilityInt < static_cast<uint8>(UE::Cook::ERequiredReachability::Count))

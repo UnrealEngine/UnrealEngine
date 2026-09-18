@@ -1100,9 +1100,18 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 			{
 				HandleReceiveMessages(MoveTemp(AssignData.PerPackageCollectorMessages), AssignData.ConstructData.PackageName);
 			}
+
+			// Target Reachability: CookWorkers don't care about which target reachability is used in the packages they are
+			// assigned to save; they just need to save the package and don't do anything to set its TargetStaged reachable bit.
+			// If Reachability has any target bits, convert its target bits only to TargetCooked.
 			EReachability Reachability = AssignData.Reachability;
+			if (EnumHasAnyFlags(Reachability, EReachability::TargetAll))
+			{
+				Reachability = EReachability::TargetCooked | (Reachability & ~EReachability::TargetAll);
+			}
+
 			TConstArrayView<const ITargetPlatform*> NeedCommitPlatforms =
-				AssignData.NeedCommitPlatforms.GetPlatforms(COTFS, nullptr, OrderedSessionPlatforms,
+				AssignData.NeedCommitPlatforms.GetPlatformsAny(COTFS, nullptr, OrderedSessionPlatforms,
 					Reachability, NeedCommitPlatformsBuffer);
 			if (PackageData.IsInProgress())
 			{
@@ -1131,16 +1140,19 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 			// did it already. Mark the PackageDatas we get from the Director as already explored.
 			for (const ITargetPlatform* TargetPlatform : NeedCommitPlatforms)
 			{
-				PackageData.FindOrAddPlatformData(TargetPlatform).MarkCommittableForWorker(Reachability, *this);
+				PackageData.FindOrAddPlatformData(TargetPlatform).MarkCommittableForWorker(COTFS, Reachability, *this);
 			}
-			if (Reachability == EReachability::Runtime)
+			if (EnumHasAnyFlags(Reachability, EReachability::TargetAll))
 			{
 				checkf(COTFS.GetCookPhase() == ECookPhase::Cook,
-					TEXT("CookDirector has assigned a package for EReachability::Runtime cooking after the CookWorker has entered ECookPhase::BuildDependencies.")
+					TEXT("CookDirector has assigned a package for runtime cooking after the CookWorker has entered ECookPhase::BuildDependencies.")
 					TEXT(" This would soft-lock the cook so we assert instead.")
 					TEXT(" Package: %s"), *PackageData.GetPackageName().ToString());
-				// Also mark that CookerLoadingPlatformKey is reachable, since we do expect to need to load the package
-				PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).MarkCommittableForWorker(EReachability::Runtime, *this);
+				// Also mark that CookerLoadingPlatformKey is reachable, since we do expect to need to load the package.
+				// Pass the Director's Reachability rather than a hardcoded bit so the CookerLoadingPlatform's
+				// reachability always matches the session platforms'.
+				PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).MarkCommittableForWorker(COTFS, Reachability,
+					*this);
 			}
 			else
 			{
@@ -1301,7 +1313,7 @@ void FCookWorkerClient::HandleRetractionMessage(FMPCollectorClientMessageContext
 		{
 			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove,
 				ESuppressCookReason::RetractedByCookDirector);
-			PackageData->ResetReachable(EReachability::All);
+			PackageData->ResetExploration(EReachability::All);
 		}
 	}
 

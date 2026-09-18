@@ -2355,7 +2355,7 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 		for (const ITargetPlatform* SessionPlatform : SessionPlatforms)
 		{
 			FPackagePlatformData* PlatformData = PackageData->FindPlatformData(SessionPlatform);
-			if (PlatformData && PlatformData->NeedsCommit(SessionPlatform, CookPhase))
+			if (PlatformData && PlatformData->NeedsCommitAny(SessionPlatform, CookPhase))
 			{
 				++NumNeedCommitPlatforms;
 			}
@@ -2367,8 +2367,8 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 			{
 				PlatformDataText.Appendf(TEXT("{ %s: Reachable=%s, Committed=%s }, "),
 					PlatformPair.Key == CookerLoadingPlatformKey ? TEXT("CookerLoadingPlatform") : *PlatformPair.Key->PlatformName(),
-					PlatformPair.Value.IsReachable(CookPhase == ECookPhase::Cook
-						? EReachability::Runtime : EReachability::Build) ? TEXT("true") : TEXT("false"),
+					PlatformPair.Value.IsReachableAny(CookPhase == ECookPhase::Cook
+						? EReachability::TargetAll : EReachability::Build) ? TEXT("true") : TEXT("false"),
 					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
 			}
 			UE_LOGF(LogCook, Warning,

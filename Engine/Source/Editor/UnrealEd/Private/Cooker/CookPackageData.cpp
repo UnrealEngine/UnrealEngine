@@ -59,7 +59,7 @@ static FAutoConsoleVariableRef CVarPollAsyncPeriod(
 	GPollAsyncPeriod,
 	TEXT("Minimum time in seconds between PollPendingCookedPlatformDatas."),
 	ECVF_Default);
-	
+
 //////////////////////////////////////////////////////////////////////////
 // FPackageData
 FPackagePlatformData::FPackagePlatformData()
@@ -70,28 +70,58 @@ FPackagePlatformData::FPackagePlatformData()
 {
 }
 
-void FPackagePlatformData::ResetReachable(EReachability InReachability)
+void FPackagePlatformData::ResetExploration(EReachability InReachability)
 {
-	ClearReachability(InReachability);
-	ClearVisitedByCluster(InReachability);
-	if (EnumHasAnyFlags(InReachability, EReachability::Runtime))
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetAll))
 	{
+		// It's not clear with the current API what it would mean to reset exploration for TargetStaged without
+		// resetting it for TargetCooked, so we don't allow them to be specified without the other. If we need this,
+		// then we will need to modify the API.
+		if (!ensure(EnumHasAllFlags(InReachability, EReachability::TargetAll)))
+		{
+			InReachability |= EReachability::TargetAll;
+		}
+
+		// Return Cookable and Explorable to default (true). They will be recalculated when visited by the cluster;
+		// we reset the flag for has-been-visited below.
 		SetCookable(true);
 		SetExplorable(true);
 	}
+
+	ClearReachability(InReachability);
+	ClearVisitedByCluster(InReachability);
 }
 
 void FPackagePlatformData::MarkAsExplorable()
 {
-	ResetReachable(EReachability::Runtime);
+	ResetExploration(EReachability::TargetAll);
 	SetExplorableOverride(true);
 }
 
-void FPackagePlatformData::MarkCommittableForWorker(EReachability InReachability, FCookWorkerClient& CookWorkerClient)
+void FPackagePlatformData::AddReachability(UCookOnTheFlyServer& COTFS, EReachability InReachability)
 {
-	AddReachability(InReachability);
+	COTFS.ExpandAppliedReachabilityForPermissiveCooks(InReachability);
+	AddReachabilityInternal(InReachability);
+}
+
+void FPackagePlatformData::AddReachabilityInternal(EReachability InReachability)
+{
+	Reachability |= (uint8)InReachability;
+}
+
+void FPackagePlatformData::MarkCommittableForWorker(UCookOnTheFlyServer& COTFS, EReachability InReachability,
+	FCookWorkerClient& CookWorkerClient)
+{
+	// Clients don't care about TargetStaged vs TargetCooked, they just resave the package. Set the Target bits
+	// to TargetCooked, clearing TargetStaged, if it has any Target bits.
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetAll))
+	{
+		InReachability = EReachability::TargetCooked | (InReachability & ~EReachability::TargetAll);
+	}
+
+	AddReachabilityInternal(InReachability);
 	AddVisitedByCluster(InReachability);
-	if (EnumHasAnyFlags(InReachability, EReachability::Runtime))
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetAll))
 	{
 		SetExplorable(true);
 		SetCookable(true);
@@ -100,17 +130,22 @@ void FPackagePlatformData::MarkCommittableForWorker(EReachability InReachability
 	SetCookResults(ECookResult::NotAttempted);
 }
 
-bool FPackagePlatformData::NeedsCommit(const ITargetPlatform* PlatformItBelongsTo, EReachability InReachability) const
+bool FPackagePlatformData::NeedsCommitAny(const ITargetPlatform* PlatformItBelongsTo, EReachability InReachability) const
 {
 	return !IsCommitted()
 		&& PlatformItBelongsTo != CookerLoadingPlatformKey
-		&& IsReachable(InReachability)
-		&& !(InReachability == EReachability::Runtime && !IsCookable());
+		&& IsReachableAny(InReachability)
+		// Target-reachable packages that are not cookable (e.g. NeverCook) are not committed, but build
+		// dependencies are commitable even when not cookable, so an InReachability that includes Build is exempt.
+		&& !(EnumHasAnyFlags(InReachability, EReachability::TargetAll)
+			&& !EnumHasAnyFlags(InReachability, EReachability::Build)
+			&& !IsCookable());
 }
 
 FPackageData::FPackageData(FPackageDatas& PackageDatas, const FName& InPackageName, const FName& InFileName)
 	: ParentGenerationHelper(nullptr), PackageName(InPackageName), FileName(InFileName), PackageDatas(PackageDatas)
-	, Instigator(EInstigator::NotYetRequested), BuildInstigator(EInstigator::NotYetRequested)
+	, StagedInstigator(EInstigator::NotYetRequested), CookedInstigator(EInstigator::NotYetRequested)
+	, BuildInstigator(EInstigator::NotYetRequested)
 	, Urgency(static_cast<uint32>(EUrgency::Normal)), bIsCookLast(0)
 	, bIsVisited(0)
 	, bHasSaveCache(0), bPrepareSaveFailed(0), bPrepareSaveRequiresGC(0)
@@ -160,12 +195,12 @@ void FPackageData::ClearReferences()
 	ClearDiscoveredDependencies();
 }
 
-int32 FPackageData::GetPlatformsNeedingCommitNum(EReachability Reachability) const
+int32 FPackageData::GetPlatformsNeedingCommitNumAny(EReachability Reachability) const
 {
 	int32 Result = 0;
 	for (const TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
 	{
-		if (Pair.Value.NeedsCommit(Pair.Key, Reachability))
+		if (Pair.Value.NeedsCommitAny(Pair.Key, Reachability))
 		{
 			++Result;
 		}
@@ -179,7 +214,7 @@ bool FPackageData::IsPlatformVisitedByCluster(const ITargetPlatform* Platform, E
 	return PlatformData && PlatformData->IsVisitedByCluster(InReachability);
 }
 
-bool FPackageData::HasReachablePlatforms(EReachability InReachability,
+bool FPackageData::IsReachableAllPlatformsAllReachability(EReachability InReachability,
 	const TArrayView<const ITargetPlatform* const>& Platforms) const
 {
 	if (Platforms.Num() == 0)
@@ -202,11 +237,35 @@ bool FPackageData::HasReachablePlatforms(EReachability InReachability,
 	return true;
 }
 
+bool FPackageData::IsReachableAllPlatformsAnyReachability(EReachability InReachability,
+	const TArrayView<const ITargetPlatform* const>& Platforms) const
+{
+	if (Platforms.Num() == 0)
+	{
+		return true;
+	}
+	if (PlatformDatas.Num() == 0)
+	{
+		return false;
+	}
+
+	for (const ITargetPlatform* QueryPlatform : Platforms)
+	{
+		const FPackagePlatformData* PlatformData = PlatformDatas.Find(QueryPlatform);
+		if (!PlatformData || !PlatformData->IsReachableAny(InReachability))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FPackageData::AreAllReachablePlatformsVisitedByCluster(EReachability InReachability) const
 {
 	for (const TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
 	{
-		if (EnumHasAllFlags(Pair.Value.GetReachability(), InReachability) && !Pair.Value.IsVisitedByCluster(InReachability))
+		EReachability QueriedReachabilityInWhichItIsReachable = (Pair.Value.GetReachability() & InReachability);
+		if (!Pair.Value.IsVisitedByCluster(QueriedReachabilityInWhichItIsReachable))
 		{
 			return false;
 		}
@@ -228,14 +287,17 @@ void FPackageData::AddReachablePlatforms(FRequestCluster& RequestCluster, EReach
 void FPackageData::AddReachablePlatformsInternal(FPackageData& PackageData, EReachability InReachability,
 	TConstArrayView<const ITargetPlatform*> Platforms, FInstigator&& InInstigator)
 {
-	// This is a static helper function to make it impossible to make a typo and use this->Instigator instead of
+	// This is a static helper function to make it impossible to make a typo and use this->StagedInstigator instead of
 	// InInstigator
+	UCookOnTheFlyServer& COTFS = PackageData.GetPackageDatas().GetCookOnTheFlyServer();
+	COTFS.ExpandAppliedReachabilityForPermissiveCooks(InReachability);
+
 	bool bSessionPlatformModified = false;
 	for (const ITargetPlatform* Platform : Platforms)
 	{
 		FPackagePlatformData& PlatformData = PackageData.FindOrAddPlatformData(Platform);
 		bSessionPlatformModified |= (Platform != CookerLoadingPlatformKey && !PlatformData.IsReachable(InReachability));
-		PlatformData.AddReachability(InReachability);
+		PlatformData.AddReachabilityInternal(InReachability);
 	}
 	if (bSessionPlatformModified)
 	{
@@ -252,7 +314,7 @@ void FPackageData::QueueAsDiscovered(FInstigator&& InInstigator, FDiscoveredPlat
 void FPackageData::QueueAsDiscoveredInternal(FPackageData& PackageData, FInstigator&& InInstigator,
 	FDiscoveredPlatformSet&& ReachablePlatforms, EUrgency InUrgency)
 {
-	// This is a static helper function to make it impossible to make a typo and use this->Instigator instead of
+	// This is a static helper function to make it impossible to make a typo and use this->StagedInstigator instead of
 	// InInstigator
 	FPackageDatas& LocalPackageDatas = PackageData.PackageDatas;
 	FRequestQueue& RequestQueue = LocalPackageDatas.GetRequestQueue();
@@ -281,7 +343,7 @@ void FPackageData::QueueAsDiscoveredInternal(FPackageData& PackageData, FInstiga
 		// we need to know whether the package was expected.
 		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 		TConstArrayView<const ITargetPlatform*> PlatformArray =
-			ReachablePlatforms.GetPlatforms(COTFS, &InInstigator, TConstArrayView<const ITargetPlatform*>(),
+			ReachablePlatforms.GetPlatformsAny(COTFS, &InInstigator, TConstArrayView<const ITargetPlatform*>(),
 				EReachability::Build, BufferPlatforms);
 		bool bHasNewPlatforms = !PackageData.HasAllCommittedPlatforms(PlatformArray);
 		if (bHasNewPlatforms)
@@ -348,8 +410,27 @@ void FPackageData::SetInstigator(FGenerationHelper& InHelper, EReachability InRe
 
 void FPackageData::SetInstigatorInternal(EReachability InReachability, FInstigator&& InInstigator)
 {
-	if ((InReachability == EReachability::Runtime && this->Instigator.Category == EInstigator::NotYetRequested)
-		|| (InReachability == EReachability::Build && this->BuildInstigator.Category == EInstigator::NotYetRequested))
+	GetPackageDatas().GetCookOnTheFlyServer().ExpandAppliedReachabilityForPermissiveCooks(InReachability);
+
+	// Setting the StagedInstigator also sets the CookedInstigator.
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetStaged))
+	{
+		InReachability |= EReachability::TargetAll;
+	}
+
+	if (this->StagedInstigator.Category != EInstigator::NotYetRequested)
+	{
+		InReachability &= ~EReachability::TargetStaged;
+	}
+	if (this->CookedInstigator.Category != EInstigator::NotYetRequested)
+	{
+		InReachability &= ~EReachability::TargetCooked;
+	}
+	if (this->BuildInstigator.Category != EInstigator::NotYetRequested)
+	{
+		InReachability &= ~EReachability::Build;
+	}
+	if (!!InReachability)
 	{
 		OnPackageDataFirstMarkedReachable(InReachability, MoveTemp(InInstigator));
 	}
@@ -468,11 +549,11 @@ void FPackageData::ClearCookResults(const TConstArrayView<const ITargetPlatform*
 	}
 }
 
-void FPackageData::ResetReachable(EReachability InReachability)
+void FPackageData::ResetExploration(EReachability InReachability)
 {
 	for (TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
 	{
-		Pair.Value.ResetReachable(InReachability);
+		Pair.Value.ResetExploration(InReachability);
 	}
 }
 
@@ -833,7 +914,7 @@ void FPackageData::SendToState(EPackageState NextState, ESendFlags SendFlags, ES
 			{
 				continue;
 			}
-			if (PlatformPair.Value.NeedsCommit(PlatformPair.Key, CookPhase))
+			if (PlatformPair.Value.NeedsCommitAny(PlatformPair.Key, CookPhase))
 			{
 				++NumNeedCommitPlatforms;
 			}
@@ -845,8 +926,8 @@ void FPackageData::SendToState(EPackageState NextState, ESendFlags SendFlags, ES
 			{
 				PlatformDataText.Appendf(TEXT("{ %s: Reachable=%s, Committed=%s }, "),
 					PlatformPair.Key == CookerLoadingPlatformKey ? TEXT("CookerLoadingPlatform") : *PlatformPair.Key->PlatformName(),
-					PlatformPair.Value.IsReachable(CookPhase == ECookPhase::Cook
-						? EReachability::Runtime : EReachability::Build) ? TEXT("true") : TEXT("false"),
+					PlatformPair.Value.IsReachableAny(CookPhase == ECookPhase::Cook
+						? EReachability::TargetAll : EReachability::Build) ? TEXT("true") : TEXT("false"),
 					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
 			}
 			UE_LOGF(LogCook, Warning,
@@ -1200,17 +1281,23 @@ void FPackageData::OnExitSaving(EStateChangeReason ReleaseSaveReason, EPackageSt
 
 void FPackageData::OnPackageDataFirstMarkedReachable(EReachability InReachability, FInstigator&& InInstigator)
 {
-	if (InReachability == EReachability::Runtime)
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetAll))
 	{
-		TracePackage(GetPackageName().ToUnstableInt(), GetPackageName().ToString());
-		Instigator = MoveTemp(InInstigator);
-		PackageDatas.DebugInstigator(*this);
-		PackageDatas.UpdateThreadsafePackageData(*this);
+		if (EnumHasAnyFlags(InReachability, EReachability::TargetStaged))
+		{
+			StagedInstigator = InInstigator;
+		}
+		if (EnumHasAnyFlags(InReachability, EReachability::TargetCooked))
+		{
+			// TracePackage is used for profiling the cook, so we fire it for TargetCooked, which causes packages' cook.
+			TracePackage(GetPackageName().ToUnstableInt(), GetPackageName().ToString());
+			CookedInstigator = InInstigator;
+		}
+		PackageDatas.DebugInstigator(*this, InReachability);
 	}
-	else
+	if (EnumHasAnyFlags(InReachability, EReachability::Build))
 	{
-		check(InReachability == EReachability::Build);
-		BuildInstigator = MoveTemp(InInstigator);
+		BuildInstigator = InInstigator;
 	}
 }
 
@@ -1246,7 +1333,7 @@ void FPackageData::AddCompletionCallback(TConstArrayView<const ITargetPlatform*>
 		FPackagePlatformData* PlatformData = FindPlatformData(TargetPlatform);
 		// Adding a completion callback is only allowed after marking the requested platforms as runtime reachable
 		check(PlatformData);
-		check(PlatformData->IsReachable(EReachability::Runtime));
+		check(PlatformData->IsReachableAny(EReachability::TargetAll));
 		// Adding a completion callback is only allowed after putting the PackageData in progress.
 		// If it's not in progress because it already finished the desired platforms, that is allowed.
 		check(IsInProgress() || PlatformData->IsCookAttempted() || !PlatformData->IsCookable());
@@ -1866,14 +1953,18 @@ void FPackageData::AddDiscoveredDependency(const FDiscoveredPlatformSet& Platfor
 
 	if (Platforms.GetSource() == EDiscoveredPlatformSet::CopyFromInstigator)
 	{
+		// When a dependency is discovered with CopyFromInstigator, it means the dependency applies
+		// to all session platforms. Add the PlatformAgnostic platform.
 		BufferPlatforms.Add(nullptr); // PlatformAgnostic platform
 		PlatformArray = BufferPlatforms;
 	}
 	else
 	{
 		UCookOnTheFlyServer& COTFS = PackageDatas.GetCookOnTheFlyServer();
-		PlatformArray = Platforms.GetPlatforms(COTFS, nullptr,
-			TConstArrayView<const ITargetPlatform*>(), EReachability::Runtime, BufferPlatforms);
+		// DiscoveredDependencies are only relevant to EReachability::TargetCooked; Build and TargetStaged
+		// only follow SavePackage or explicitly declared dependencies.
+		PlatformArray = Platforms.GetPlatformsAny(COTFS, nullptr,
+			TConstArrayView<const ITargetPlatform*>(), EReachability::TargetCooked, BufferPlatforms);
 		if (PlatformArray.Num() == COTFS.PlatformManager->GetSessionPlatforms().Num())
 		{
 			BufferPlatforms.SetNum(1, EAllowShrinking::No);
@@ -2332,32 +2423,6 @@ FPackageDatas::FPackageDatas(UCookOnTheFlyServer& InCookOnTheFlyServer)
 {
 	Allocator.SetMinBlockSize(1024);
 	Allocator.SetMaxBlockSize(65536);
-}
-
-void FPackageDatas::SetBeginCookConfigSettings(FStringView CookShowInstigator)
-{
-	ShowInstigatorPackageData = nullptr;
-	if (!CookShowInstigator.IsEmpty())
-	{
-		FString LocalPath;
-		FString PackageName;
-		if (!FPackageName::TryConvertToMountedPath(CookShowInstigator, &LocalPath, &PackageName,
-			nullptr, nullptr, nullptr))
-		{
-			UE_LOGF(LogCook, Fatal, "-CookShowInstigator argument %.*ls is not a mounted filename or packagename",
-				CookShowInstigator.Len(), CookShowInstigator.GetData());
-		}
-		else
-		{
-			FName PackageFName(*PackageName);
-			ShowInstigatorPackageData = TryAddPackageDataByPackageName(PackageFName);
-			if (!ShowInstigatorPackageData)
-			{
-				UE_LOGF(LogCook, Fatal, "-CookShowInstigator argument %.*ls could not be found on disk",
-					CookShowInstigator.Len(), CookShowInstigator.GetData());
-			}
-		}
-	}
 }
 
 FPackageDatas::~FPackageDatas()
@@ -2904,7 +2969,8 @@ void FPackageDatas::UpdateThreadsafePackageData(const FPackageData& PackageData)
 	UpdateThreadsafePackageData(PackageData.GetPackageName(),
 		[&PackageData](FThreadsafePackageData& ThreadsafeData, bool bNew)
 		{
-			ThreadsafeData.Instigator = PackageData.GetInstigator(EReachability::Runtime);
+			ThreadsafeData.StagedInstigator = PackageData.GetInstigatorAny(EReachability::TargetStaged);
+			ThreadsafeData.CookedInstigator = PackageData.GetInstigatorAny(EReachability::TargetCooked);
 			ThreadsafeData.Generator = PackageData.GetParentGenerator();
 		});
 }
@@ -2971,15 +3037,13 @@ void FPackageDatas::Clear()
 		});
 		Allocator.Empty();
 	}
-
-	ShowInstigatorPackageData = nullptr;
 }
 
 void FPackageDatas::ClearCookedPlatforms()
 {
 	LockAndEnumeratePackageDatas([](FPackageData* PackageData)
 	{
-		PackageData->ResetReachable(EReachability::All);
+		PackageData->ResetExploration(EReachability::All);
 		PackageData->ClearCookResults();
 	});
 	if (CookOnTheFlyServer.RuntimeDependencyCache)
@@ -3235,14 +3299,8 @@ void FPackageDatas::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPla
 	}
 }
 
-void FPackageDatas::DebugInstigator(FPackageData& PackageData)
+void FPackageDatas::DebugInstigator(FPackageData& PackageData, EReachability InReachability)
 {
-	if (ShowInstigatorPackageData == &PackageData)
-	{
-		TArray<FInstigator> Chain = CookOnTheFlyServer.GetInstigatorChain(PackageData.GetPackageName());
-		UE_LOGF(LogCook, Display, "Instigator chain of %ls: %ls",
-			*PackageData.GetPackageName().ToString(), *UE::Cook::InstigatorChainToString(Chain));
-	}
 	UpdateThreadsafePackageData(PackageData);
 }
 

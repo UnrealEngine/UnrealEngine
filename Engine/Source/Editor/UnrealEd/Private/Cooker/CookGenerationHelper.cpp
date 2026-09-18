@@ -1552,7 +1552,7 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 	{
 		FPackageData& OwnerPackageData = GetOwner();
 		TArray<const ITargetPlatform*, TInlineAllocator<1>> PlatformsToCook;
-		OwnerPackageData.GetPlatformsNeedingCommit(PlatformsToCook, COTFS.GetCookPhase());
+		OwnerPackageData.GetPlatformsNeedingCommitAny(COTFS.GetCookPhase(), PlatformsToCook);
 
 		for (TPair<const ITargetPlatform*, FPlatformData>& PlatformPair : PlatformDatas)
 		{

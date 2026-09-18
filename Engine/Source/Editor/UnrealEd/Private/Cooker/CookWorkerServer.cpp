@@ -702,7 +702,10 @@ void FCookWorkerServer::SendPendingPackages()
 	ExistenceInfos.Reserve(PackagesToAssignInfoPackages.Num());
 
 	ECookPhase CookPhase = Director.COTFS.GetCookPhase();
-	EReachability Reachability = CookPhase == ECookPhase::Cook ? EReachability::Runtime : EReachability::Build;
+	// Target Reachability: CookWorkers don't care about which target reachability is used in the packages they are
+	// assigned to save; they just need to save the package and don't do anything to set its TargetStaged reachable bit.
+	// Send TargetCooked rather than TargetAll.
+	EReachability Reachability = CookPhase == ECookPhase::Cook ? EReachability::TargetCooked : EReachability::Build;
 
 	for (FPackageData* PackageData : PackagesToAssign)
 	{
@@ -712,7 +715,7 @@ void FCookWorkerServer::SendPendingPackages()
 		for (const ITargetPlatform* SessionPlatform : OrderedSessionPlatforms)
 		{
 			FPackagePlatformData* PlatformData = PackageData->FindPlatformData(SessionPlatform);
-			if (PlatformData && PlatformData->NeedsCommit(SessionPlatform, CookPhase))
+			if (PlatformData && PlatformData->NeedsCommitAny(SessionPlatform, CookPhase))
 			{
 				SessionPlatformNeedsCommit[PlatformIndex] = true;
 				++NumNeedCommitPlatforms;
@@ -727,8 +730,8 @@ void FCookWorkerServer::SendPendingPackages()
 			{
 				PlatformDataText.Appendf(TEXT("{ %s: Reachable=%s, Committed=%s }, "),
 					PlatformPair.Key == CookerLoadingPlatformKey ? TEXT("CookerLoadingPlatform") : *PlatformPair.Key->PlatformName(),
-					PlatformPair.Value.IsReachable(CookPhase == ECookPhase::Cook
-						? EReachability::Runtime : EReachability::Build) ? TEXT("true") : TEXT("false"),
+					PlatformPair.Value.IsReachableAny(CookPhase == ECookPhase::Cook
+						? EReachability::TargetAll : EReachability::Build) ? TEXT("true") : TEXT("false"),
 					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
 			}
 			UE_LOGF(LogCook, Warning, "Package %ls was assigned to worker, but at sendmessage time it has no platforms needing commit. State = %ls. CookPhase = %ls. [ %ls ]",
@@ -751,7 +754,7 @@ void FCookWorkerServer::SendPendingPackages()
 		AssignData.ParentGenerator = PackageData->GetParentGenerator();
 		AssignData.DoesGeneratedRequireGenerator = PackageData->DoesGeneratedRequireGenerator();
 		AssignData.Reachability = Reachability;
-		AssignData.Instigator = PackageData->GetInstigator(Reachability);
+		AssignData.Instigator = PackageData->GetInstigatorAny(Reachability);
 		AssignData.Urgency = PackageData->GetUrgency();
 
 		AssignData.NeedCommitPlatforms = FDiscoveredPlatformSet(SessionPlatformNeedsCommit);
@@ -1028,7 +1031,7 @@ FString WriteCookStatus(FPackageData& PackageData, TConstArrayView<const ITarget
 		FPackagePlatformData* PlatformData = PackageData.FindPlatformData(TargetPlatform);
 		Result.Appendf(TEXT("[ %s: { Reachable: %s, Cookable: %s, CookResult: %s }, "),
 			*TargetPlatform->PlatformName(),
-			BoolToString(PlatformData && PlatformData->IsReachable(EReachability::Runtime)),
+			BoolToString(PlatformData && PlatformData->IsReachableAny(EReachability::TargetAll)),
 			BoolToString(PlatformData && PlatformData->IsCookable()),
 			(PlatformData ? ::LexToString(PlatformData->GetCookResults()) : TEXT("<NotCooked>")));
 	}
@@ -1240,10 +1243,10 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		if (bResultIsSaveResult)
 		{
 			ECookPhase CookPhase = COTFS.GetCookPhase();
-			if (PackageData->GetPlatformsNeedingCommitNum(CookPhase) > 0)
+			if (PackageData->GetPlatformsNeedingCommitNumAny(CookPhase) > 0)
 			{
 				TArray<const ITargetPlatform*> Remaining;
-				PackageData->GetPlatformsNeedingCommit(Remaining, CookPhase);
+				PackageData->GetPlatformsNeedingCommitAny(CookPhase, Remaining);
 				UE_LOGF(LogCook, Display,
 					"Package %ls was completed by CookWorker %d for platforms { %ls }, but it still needs to commit platforms { %ls }."
 					" Sending it back to the request state.",
@@ -1310,13 +1313,13 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 	EReachability DiscoveredReachability =
-		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::Runtime;
+		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::TargetCooked;
 	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms
-		= Platforms.GetPlatforms(COTFS, &Instigator, OrderedSessionAndSpecialPlatforms,
+		= Platforms.GetPlatformsAny(COTFS, &Instigator, OrderedSessionAndSpecialPlatforms,
 		DiscoveredReachability, BufferPlatforms);
 
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
-		PackageData.HasReachablePlatforms(DiscoveredReachability, DiscoveredPlatforms))
+		PackageData.IsReachableAllPlatformsAllReachability(DiscoveredReachability, DiscoveredPlatforms))
 	{
 		// The CookWorker thought there were some new reachable platforms, but the Director already knows about
 		// all of them; ignore the report
@@ -1325,13 +1328,13 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 
 	if (Instigator.Category == EInstigator::Unsolicited &&
 		Platforms.GetSource() == EDiscoveredPlatformSet::CopyFromInstigator &&
-		PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime))
+		PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::TargetCooked))
 	{
 		// The CookWorker thought this package was new (previously unreachable even by editoronly references),
 		// and it is not marked as a known used-in-game or editor-only discovered reference, so it fell back to
 		// reporting it as used-in-game-because-its-not-a-known-reference (see
 		// UCookOnTheFlyServer::ProcessUnsolicitedPackages's use of
-		// PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime)).
+		// PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(TargetCooked)).
 		// But we only do that fall back for unexpected packages not found by the search of editor-only AssetRegistry
 		// dependencies. And this package was found by that search; the director has already marked it as reachable by
 		// editoronly references. Correct the heuristic: ignore the unmarked load because the load is expected as an
@@ -1346,15 +1349,15 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		// generator, the message that a CookWorker has discovered the referred-to generated package can show up
 		// on the director AFTER all save messages have already been processed and the GenerationHelper has shut
 		// down and destroyed its information about the list of generated packages.
-		if (DiscoveredReachability != EReachability::Runtime)
+		if (!EnumHasAnyFlags(DiscoveredReachability, EReachability::TargetAll))
 		{
-			// We don't allow Reachability types other than EReachability::Runtime for generated packages because they
+			// We don't allow Reachability types other than the Target types for generated packages because they
 			// should be unnecessary, and it would add complexity to handle them. QueueDiscoveredPackage calls from
 			// CookSavePackage (or anywhere) are supposed to be skipped for generated packages for reachability other
 			// than Runtime; log a warning if one occurs and early-exit.
 			UE_LOGF(LogCook, Warning,
 				"CookWorkerServer received a QueueDiscoveredPackage message from CookWorker %d for generated package %ls, with DiscoveredReachability bits == 0x%x and Instigator == %ls. "
-				"Generated packages are only supposed to be reported as discoverable for EReachability::Runtime. Ignoring the report.",
+				"Generated packages are only supposed to be reported as discoverable for EReachability::TargetAll. Ignoring the report.",
 				GetProfileId(), *DiscoveredPackage.PackageName.ToString(), (uint32)DiscoveredReachability,
 				*Instigator.ToString());
 			return;

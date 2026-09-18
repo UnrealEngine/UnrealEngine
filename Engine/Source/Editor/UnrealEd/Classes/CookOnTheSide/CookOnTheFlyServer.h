@@ -247,6 +247,7 @@ namespace UE::Cook
 	struct FInitializeConfigSettings;
 	struct FPackageData;
 	struct FPackageDatas;
+	struct FPackagePlatformData;
 	struct FPackageTracker;
 	struct FPendingCookedPlatformData;
 	struct FPlatformManager;
@@ -1030,7 +1031,7 @@ protected:
 
 private:
 
-	UE::Cook::FInstigator GetInstigator(FName PackageName, UE::Cook::EReachability Reachability) const;
+	UE::Cook::FInstigator GetInstigatorAny(FName PackageName, UE::Cook::EReachability Reachability) const;
 	bool PumpHasExceededMaxMemory(uint32& OutResultFlags);
 
 	/**
@@ -1593,6 +1594,12 @@ private:
 	 */
 	void PumpAsyncCommitCompletes();
 
+	/**
+	 * Modify Reachability that is being applied to a PackageData based on RequiredReachability settings; expand
+	 * it to include bits that are automatically applied for more permissive RequiredReachabilities.
+	 */
+	void ExpandAppliedReachabilityForPermissiveCooks(UE::Cook::EReachability& InOutReachability);
+
 	static UCookOnTheFlyServer* ActiveCOTFS;
 	uint32		StatLoadedPackageCount = 0;
 	uint32		StatSavedPackageCount = 0;
@@ -1822,6 +1829,7 @@ private:
 	friend UE::Cook::FLogHandler;
 	friend UE::Cook::FPackageData;
 	friend UE::Cook::FPackageDatas;
+	friend UE::Cook::FPackagePlatformData;
 	friend UE::Cook::FPackagePreloader;
 	friend UE::Cook::FPackageTracker;
 	friend UE::Cook::FPackageWriterMPCollector;
