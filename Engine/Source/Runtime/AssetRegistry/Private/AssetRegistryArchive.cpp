@@ -49,6 +49,8 @@ static void LoadBundleEntries(FArchive& Ar, TArray<FAssetBundleEntry>& Entries)
 
 		int32 Num = 0;
 		Ar << Num;
+		// SetNum uses default growth rules. Reserve so that we do a tight allocation; we will not grow this list.
+		Entry.AssetPaths.Reserve(Num);
 		Entry.AssetPaths.SetNum(Num);
 
 		for (FTopLevelAssetPath& Path : Entry.AssetPaths)
@@ -78,6 +80,8 @@ static void LoadBundleEntriesOldVersion(FArchive& Ar, TArray<FAssetBundleEntry>&
 
 		int32 Num = 0;
 		Ar << Num;
+		// SetNum uses default growth rules. Reserve so that we do a tight allocation; we will not grow this list.
+		Entry.AssetPaths.Reserve(Num);
 		Entry.AssetPaths.SetNum(Num);
 
 		if (Version < FAssetRegistryVersion::RemoveAssetPathFNames)
@@ -144,6 +148,8 @@ static FORCEINLINE TSharedPtr<FAssetBundleData, ESPMode::ThreadSafe> LoadBundles
 	if (Num > 0)
 	{
 		FAssetBundleData Temp;
+		// SetNum uses default growth rules. Reserve so that we do a tight allocation; we will not grow this list.
+		Temp.Bundles.Reserve(Num);
 		Temp.Bundles.SetNum(Num);
 		if (Version == FAssetRegistryVersion::LatestVersion)
 		{

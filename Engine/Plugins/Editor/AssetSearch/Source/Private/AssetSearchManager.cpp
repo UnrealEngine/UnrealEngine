@@ -308,8 +308,8 @@ void FAssetSearchManager::StopScanningAssets()
 		}
 	}
 
-	ProcessAssetQueue.Reset();
-	AssetNeedingReindexing.Reset();
+	ProcessAssetQueue.Empty();
+	AssetNeedingReindexing.Empty();
 }
 
 void FAssetSearchManager::TryConnectToDatabase()
@@ -996,6 +996,11 @@ bool FAssetSearchManager::Tick_GameThread(float DeltaTime)
 		}
 
 		ScanLimit--;
+	}
+	constexpr int32 ProcessAssetQueueMaxIdleBufferSize = 16;
+	if (ProcessAssetQueue.IsEmpty() && ProcessAssetQueue.Max() > ProcessAssetQueueMaxIdleBufferSize)
+	{
+		ProcessAssetQueue.Shrink();
 	}
 
 	while (!DownloadQueue.IsEmpty() && ActiveDownloads < PerformanceLimits.ParallelDownloads)

@@ -56,6 +56,8 @@ public:
 
 		if (Ar.IsLoading())
 		{
+			// SetNum uses default growth rules. Reserve so that we do a tight allocation; we will not grow this list.
+			AssetDataList.Reserve(AssetDataCount);
 			AssetDataList.SetNum(AssetDataCount);
 		}
 
