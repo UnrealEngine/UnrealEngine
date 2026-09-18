@@ -885,19 +885,27 @@ FVector FPhysicsAssetEditorEditMode::GetWidgetLocation() const
 	// Don't draw widget if nothing selected.
 	if (const FPhysicsAssetEditorSharedData::FSelection* const SelectedObject = SharedData->GetSelectedBodyOrPrimitive())
 	{
-		const int32 BoneIndex = SharedData->EditorSkelComp->GetBoneIndex(SharedData->PhysicsAsset->SkeletalBodySetups[SelectedObject->GetIndex()]->BoneName);
-
-		if((BoneIndex != INDEX_NONE) && (SelectedObject->GetPrimitiveIndex() != INDEX_NONE))
+		if (SharedData->PhysicsAsset->SkeletalBodySetups.IsValidIndex(SelectedObject->GetIndex()))
 		{
-			FTransform BoneTM = SharedData->EditorSkelComp->GetBoneTransform(BoneIndex);
-			const float Scale = BoneTM.GetScale3D().GetAbsMax();
-			BoneTM.RemoveScaling();
+			const int32 BoneIndex = SharedData->EditorSkelComp->GetBoneIndex(SharedData->PhysicsAsset->SkeletalBodySetups[SelectedObject->GetIndex()]->BoneName);
+		
+			if((BoneIndex != INDEX_NONE) && (SelectedObject->GetPrimitiveIndex() != INDEX_NONE))
+			{
+				FTransform BoneTM = SharedData->EditorSkelComp->GetBoneTransform(BoneIndex);
+				const float Scale = BoneTM.GetScale3D().GetAbsMax();
+				BoneTM.RemoveScaling();
 
-			return SharedData->EditorSkelComp->GetPrimitiveTransform(BoneTM, SelectedObject->GetIndex(), SelectedObject->GetPrimitiveType(), SelectedObject->GetPrimitiveIndex(), Scale).GetTranslation();
-		}
-		else if(SelectedObject->GetPrimitiveIndex() == INDEX_NONE)
-		{
-			UE_LOGF(LogPhysics, Warning, "%hs Selected Body or Primitive has an invalid primitive index", __FUNCTION__);
+				return SharedData->EditorSkelComp->GetPrimitiveTransform(BoneTM, SelectedObject->GetIndex(), SelectedObject->GetPrimitiveType(), SelectedObject->GetPrimitiveIndex(), Scale).GetTranslation();
+			}
+			else if (SelectedObject->GetPrimitiveIndex() == INDEX_NONE)
+			{
+				static bool bLoggedOnce = false;
+				if (!bLoggedOnce) 
+				{
+					UE_LOGF(LogPhysics, Warning, "%hs Selected Body or Primitive has an invalid primitive index", __FUNCTION__);
+					bLoggedOnce = true;
+				}
+			}
 		}
 	}
 	else if (SharedData->GetSelectedCoM())
