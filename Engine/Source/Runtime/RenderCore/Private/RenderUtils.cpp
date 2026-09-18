@@ -2558,9 +2558,11 @@ bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform)
 
 bool DoesProjectSupportAVBOIT(EShaderPlatform Platform)
 {
+	// SM6 only, like Nanite - the froxel splat and integration shaders do not compile on SM5.
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AVBOIT.Support"));
 	return CVar && CVar->GetValueOnAnyThread() != 0
-		&& IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5)
+		&& FDataDrivenShaderPlatformInfo::IsValid(Platform)
+		&& IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM6)
 		&& !IsMobilePlatform(Platform);
 }
 

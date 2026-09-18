@@ -822,7 +822,9 @@ void RenderTranslucencyExtinctionSW(
 	FViewInfo& View,
 	TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> ExtinctionPassUniformBuffer)
 {
-	if (!NaniteTranslucencySupported() || !View.AVBOIT.IsValid())
+	// This path builds its own cull, so Nanite has to be rendering this frame - otherwise the streaming manager never
+	// prepared the buffers FRenderer expects.
+	if (!NaniteTranslucencySupported() || !SceneRenderer.ShouldRenderNanite() || !View.AVBOIT.IsValid())
 	{
 		return;
 	}

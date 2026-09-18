@@ -102,7 +102,7 @@ FShaderMaterialDerivedDefines RENDERCORE_API CalculateDerivedMaterialParameters(
 
 	// matching the logic in BasePassPixelShader.usf (AVBOIT weighted accumulation MRTs): gate on the base pass PS
 	// permutation flag, and include AlphaComposite (translucent but excluded from MATERIALBLENDING_ANY_TRANSLUCENT).
-	Dst.AVBOIT_ENABLED = (FEATURE_LEVEL >= ERHIFeatureLevel::SM5) && Mat.PROJECT_AVBOIT && Mat.PERMUTATION_SUPPORTS_AVBOIT
+	Dst.AVBOIT_ENABLED = (FEATURE_LEVEL >= ERHIFeatureLevel::SM6) && Mat.PROJECT_AVBOIT && Mat.PERMUTATION_SUPPORTS_AVBOIT
 		&& (Dst.MATERIALBLENDING_ANY_TRANSLUCENT || Mat.MATERIALBLENDING_ALPHACOMPOSITE);
 
 	// There are 4 different ways of setting MRTs depending on which .usf file is the base shader, which sets defines which includes a different include file
