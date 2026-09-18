@@ -288,6 +288,7 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "SubstrateTranslatorCommon.h"
 #include "TextureResource.h"
+#include "VT/MeshPaintVirtualTexture.h"
 
 #include "PostProcess/PostProcessMaterialInputs.h"
 
@@ -1350,7 +1351,14 @@ void UMaterialExpressionLightmassReplace::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionMeshPaintTextureReplace::Build(MIR::FEmitter& Em)
 {
-	EmitExternalCodeConditionalReplace(Em, FName("MeshPaintTextureReplace"), Default, MeshPaintTexture);
+	if (MeshPaintVirtualTexture::IsSupported(Em.GetShaderPlatform()))
+	{
+		EmitExternalCodeConditionalReplace(Em, FName("MeshPaintTextureReplace"), Default, MeshPaintTexture);
+	}
+	else
+	{
+		EmitFalseConditionalReplace(Em, Default, MeshPaintTexture);
+	}
 }
 
 void UMaterialExpressionNaniteReplace::Build(MIR::FEmitter& Em)

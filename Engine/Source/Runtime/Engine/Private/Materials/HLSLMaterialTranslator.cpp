@@ -50,6 +50,7 @@
 #include "Stats/StatsTrace.h"
 #include "SubstrateDefinitions.h"
 #include "UObject/ObjectRedirector.h"
+#include "VT/MeshPaintVirtualTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include <memory>
 #include <tuple>
@@ -9171,6 +9172,11 @@ int32 FHLSLMaterialTranslator::MeshPaintTextureDescriptor()
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureReplace(int32 Invalid, int32 Valid)
 {
+	if (!MeshPaintVirtualTexture::IsSupported(GetShaderPlatform()))
+	{
+		return Invalid;
+	}
+
 	return GenericSwitch(TEXT("GetMeshPaintTextureDescriptorIsValid(GetPrimitiveData(Parameters))"), Valid, Invalid);
 }
 

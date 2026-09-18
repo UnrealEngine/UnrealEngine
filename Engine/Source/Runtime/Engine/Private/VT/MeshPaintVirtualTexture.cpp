@@ -66,7 +66,11 @@ namespace MeshPaintVirtualTexture
 	bool IsSupported(EShaderPlatform InShaderPlatform)
 	{
 		static FShaderPlatformCachedIniValue<bool> CPlatformVarMeshPaintVirtualTextureSupport(CVarMeshPaintVirtualTextureSupport.AsVariable());
-		return CPlatformVarMeshPaintVirtualTextureSupport.Get(InShaderPlatform) && UseVirtualTexturing(InShaderPlatform);
+
+		// Currently the uniform buffer view GPU Scene path has no slot for the mesh paint descriptor.
+		return CPlatformVarMeshPaintVirtualTextureSupport.Get(InShaderPlatform)
+			&& UseVirtualTexturing(InShaderPlatform)
+			&& !PlatformGPUSceneUsesUniformBufferView(InShaderPlatform);
 	}
 
 	bool IsSupported(ITargetPlatform const* InTargetPlatform)
