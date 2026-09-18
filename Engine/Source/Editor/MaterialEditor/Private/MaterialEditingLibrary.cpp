@@ -920,6 +920,7 @@ bool UMaterialEditingLibrary::ConnectMaterialProperty(UMaterialExpression* FromE
 				Input->Connect(FromIndex, FromExpression);
 				bResult = true;
 
+				Material->MarkPackageDirty();
 				MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 			}
 		}
@@ -938,7 +939,10 @@ bool UMaterialEditingLibrary::ConnectMaterialExpressions(UMaterialExpression* Fr
 		{
 			Input->Connect(FromIndex, FromExpression);
 			bResult = true;
-			MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(FromExpression->GetOuter()));
+			// Connect() mutates ToExpression's FExpressionInput, not FromExpression, so
+			// ToExpression is the one to mark dirty.
+			ToExpression->MarkPackageDirty();
+			MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(ToExpression->GetOuter()));
 		}
 	}
 	return bResult;
@@ -958,6 +962,9 @@ bool UMaterialEditingLibrary::DisconnectMaterialExpressions(UMaterialExpression*
 	Input->Expression = nullptr;
 	Input->OutputIndex = 0;
 
+	// Mark the expression itself dirty rather than casting its outer to UMaterial, so this
+	// also covers expressions owned by a UMaterialFunction.
+	ToExpression->MarkPackageDirty();
 	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(ToExpression->GetOuter()));
 
 	return true;
@@ -977,6 +984,7 @@ bool UMaterialEditingLibrary::DisconnectMaterialProperty(UMaterial* Material, EM
 	Input->Expression = nullptr;
 	Input->OutputIndex = 0;
 
+	Material->MarkPackageDirty();
 	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 
 	return true;
@@ -1104,6 +1112,10 @@ void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, 
 void UMaterialEditingLibrary::LayoutMaterialExpressions(UMaterial* Material)
 {
 	MaterialEditingLibraryImpl::LayoutMaterialExpressions( Material );
+	if (Material)
+	{
+		Material->MarkPackageDirty();
+	}
 	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 }
 
@@ -1527,6 +1539,10 @@ void UMaterialEditingLibrary::UpdateMaterialFunctions(TArray<UMaterialFunctionIn
 void UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(UMaterialFunction* MaterialFunction)
 {
 	MaterialEditingLibraryImpl::LayoutMaterialExpressions( MaterialFunction );
+	if (MaterialFunction)
+	{
+		MaterialFunction->MarkPackageDirty();
+	}
 }
 
 void UMaterialEditingLibrary::SetMaterialInstanceParent(UMaterialInstanceConstant* Instance, UMaterialInterface* NewParent)
@@ -1535,6 +1551,7 @@ void UMaterialEditingLibrary::SetMaterialInstanceParent(UMaterialInstanceConstan
 	{
 		FMaterialUpdateContext UpdateContext;
 		Instance->SetParentEditorOnly(NewParent);
+		Instance->MarkPackageDirty();
 	}
 }
 
@@ -1543,6 +1560,7 @@ void UMaterialEditingLibrary::ClearAllMaterialInstanceParameters(UMaterialInstan
 	if (Instance)
 	{
 		Instance->ClearParameterValuesEditorOnly();
+		Instance->MarkPackageDirty();
 	}
 }
 

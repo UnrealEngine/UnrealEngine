@@ -66,6 +66,7 @@ bool UDataTableFunctionLibrary::AddSimpleCurveToTable(UCurveTable* CurveTable, F
 	{
 		return false;
 	}
+	CurveTable->Modify();
 	CurveTable->AddSimpleCurve(RowName);
 	return true;
 }
@@ -97,6 +98,7 @@ bool UDataTableFunctionLibrary::SetCurveTableRowDefault(UCurveTable* CurveTable,
 	{
 		return false;
 	}
+	CurveTable->Modify();
 	Curve->DefaultValue = DefaultValue;
 	return true;
 }
@@ -113,6 +115,7 @@ bool UDataTableFunctionLibrary::AddCurveTableKey(UCurveTable* CurveTable, FName 
 	{
 		return false;
 	}
+	CurveTable->Modify();
 	Curve->AddKey(InTime, InValue);
 	return true;
 }
@@ -138,7 +141,13 @@ bool UDataTableFunctionLibrary::RemoveCurveTableRow(UCurveTable* CurveTable, FNa
 	{
 		return false;
 	}
-	CurveTable->RemoveRow(RowName);
+	// UCurveTable::RemoveRow is a silent no-op when RowName isn't present; only dirty the
+	// package when a row is actually going to be removed.
+	if (CurveTable->FindCurveUnchecked(RowName) != nullptr)
+	{
+		CurveTable->Modify();
+		CurveTable->RemoveRow(RowName);
+	}
 	return true;
 
 }
@@ -150,7 +159,15 @@ bool UDataTableFunctionLibrary::RenameCurveTableRow(
 	{
 		return false;
 	}
-	CurveTable->RenameRow(RowName, NewRowName);
+	// Mirrors UCurveTable::RenameRow's own no-op conditions (same name, name already taken,
+	// or source row missing) so Modify() only fires when the rename will actually happen.
+	if (RowName != NewRowName
+		&& CurveTable->FindCurveUnchecked(NewRowName) == nullptr
+		&& CurveTable->FindCurveUnchecked(RowName) != nullptr)
+	{
+		CurveTable->Modify();
+		CurveTable->RenameRow(RowName, NewRowName);
+	}
 	return true;
 }
 

@@ -1392,7 +1392,7 @@ UK2Node_Event* UBlueprintGraphEditor::AddDispatcherEventNode(FName DispatcherNam
 
 bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldClass, UClass* NewClass)
 {
-	if (!Node || !OldClass || !NewClass)
+	if (!IsValid() || !Node || !OldClass || !NewClass)
 	{
 		return false;
 	}
@@ -1408,8 +1408,10 @@ bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldCla
 		{
 			return false;
 		}
+		CastNode->Modify();
 		CastNode->TargetType = NewClass;
 		CastNode->ReconstructNode();
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 		return true;
 	}
 
@@ -1424,9 +1426,11 @@ bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldCla
 		{
 			return false;
 		}
+		CallNode->Modify();
 		CallNode->FunctionReference.SetExternalMember(
 			CallNode->FunctionReference.GetMemberName(), NewClass);
 		CallNode->ReconstructNode();
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 		return true;
 	}
 
@@ -1441,9 +1445,11 @@ bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldCla
 		{
 			return false;
 		}
+		EventNode->Modify();
 		EventNode->EventReference.SetExternalMember(
 			EventNode->EventReference.GetMemberName(), NewClass);
 		EventNode->ReconstructNode();
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 		return true;
 	}
 
@@ -1458,9 +1464,11 @@ bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldCla
 		{
 			return false;
 		}
+		DelegateNode->Modify();
 		DelegateNode->DelegateReference.SetExternalMember(
 			DelegateNode->DelegateReference.GetMemberName(), NewClass);
 		DelegateNode->ReconstructNode();
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 		return true;
 	}
 
