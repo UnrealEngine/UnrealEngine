@@ -1310,6 +1310,13 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 	}
 	else
 	{
+		// A full update invalidates any partial incremental sweep, its snapshot must not be reused
+		if (WorldPartitionSubsystem && !InWorldPartition)
+		{
+			WorldPartitionSubsystem->IncrementalUpdateWorldPartitions.Reset();
+			WorldPartitionSubsystem->IncrementalUpdateWorldPartitionsPendingAdd.Reset();
+		}
+
 		for (UWorldPartition* RegisteredWorldPartition : GetRegisteredWorldPartitionsCopy())
 		{
 			if (RegisteredWorldPartition->StreamingPolicy)
