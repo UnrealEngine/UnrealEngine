@@ -1582,15 +1582,15 @@ IPackageWriter::ECommitStatus FZenStoreWriter::GetCommitStatus(FName PackageName
 	{
 		return ECommitStatus::NotCommitted;
 	}
+	if (PackageStoreEntries[*Idx].HasCookError())
+	{
+		return ECommitStatus::Error;
+	}
 	if (PackageStoreEntries[*Idx].HasPackageData())
 	{
 		return ECommitStatus::Success;
 	}
-	if (!PackageStoreEntries[*Idx].HasPackageData())
-	{
-		return ECommitStatus::NothingToCook;
-	}
-	return ECommitStatus::Error;
+	return ECommitStatus::NothingToCook;
 }
 
 void FZenStoreWriter::RemoveCookedPackages(TArrayView<const FName> PackageNamesToRemove)
