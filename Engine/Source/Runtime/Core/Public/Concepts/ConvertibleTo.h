@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Misc/StaticAssertCompleteType.h"
+#include "Misc/StaticAssertCompleteType.h" // IWYU pragma: export
 #include <type_traits>
 
 namespace UE::Private::ConvertibleTo

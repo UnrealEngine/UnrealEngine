@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Misc/StaticAssertCompleteType.h"
+#include "Misc/StaticAssertCompleteType.h" // IWYU pragma: export
 
 /**
  * Traits class which tests if a type is a UEnum class.

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Misc/StaticAssertCompleteType.h"
+#include "Misc/StaticAssertCompleteType.h" // IWYU pragma: export
 #include <initializer_list>
 
 /**

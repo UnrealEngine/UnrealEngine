@@ -13,7 +13,7 @@
 #include "Logging/LogTrace.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/Build.h"
-#include "String/FormatStringSan.h"
+#include "String/FormatStringSan.h" // IWYU pragma: export
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
 

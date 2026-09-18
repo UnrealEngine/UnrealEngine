@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Async/AtomicRefCount.h"
+#include "Async/AtomicRefCount.h" // IWYU pragma: export
 #include "AutoRTFM.h"
 #include "Concepts/Const.h"
 #include "Concepts/SameAs.h"

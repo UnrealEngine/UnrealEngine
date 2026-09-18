@@ -460,6 +460,15 @@ namespace UnrealBuildTool
 					VCEnvironment env = Target.Rules.WindowsPlatform.Environment!;
 					systemPaths.Add(env.ToolChainDir.FullName.Replace('\\', '/'));
 					systemPaths.Add(env.WindowsSdkDir.FullName.Replace('\\', '/'));
+
+					// IWYU always compiles with clang, whose intrinsic headers live in its own resource
+					// directory rather than under either of the paths above. Without this they look like
+					// engine headers and get suggested directly. ClangResourceDir is only meaningful for
+					// a clang compiler, hence the check.
+					if (env.Compiler.IsClang())
+					{
+						systemPaths.Add(env.ClangResourceDir.FullName.Replace('\\', '/'));
+					}
 				}
 
 				Logger.LogInformation($"Calculating file filter for IWYU...");

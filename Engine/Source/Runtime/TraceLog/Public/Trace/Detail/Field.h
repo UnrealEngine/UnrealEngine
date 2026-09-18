@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: private, include "Trace/Trace.inl"
+
 #include "Trace/Config.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
