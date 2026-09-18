@@ -18,8 +18,6 @@
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowEditorCollectionComponent.h"
-#include "Dataflow/DataflowEditorMode.h"
-#include "Dataflow/DataflowConstructionScene.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSNode.h"
 #include "Dataflow/DataflowGraphEditor.h"
@@ -119,17 +117,10 @@ bool UDataflowEditorWeightMapPaintToolBuilder::CanBuildTool(const FToolBuilderSt
 }
 
 
-void UDataflowEditorWeightMapPaintToolBuilder::SetEditorMode(UDataflowEditorMode* InMode)
-{
-	UE::Dataflow::RegisterModeForToolManager(ModeForToolManager, InMode);
-}
-
 UMeshSurfacePointTool* UDataflowEditorWeightMapPaintToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
 	UDataflowEditorWeightMapPaintTool* PaintTool = NewObject<UDataflowEditorWeightMapPaintTool>(SceneState.ToolManager);
 
-	UDataflowEditorMode* OwningMode = UE::Dataflow::FindModeForToolManager(ModeForToolManager, SceneState.ToolManager);
-	PaintTool->SetEditorMode(OwningMode);
 	PaintTool->SetWorld(SceneState.World);
 
 	if (UDataflowContextObject* ContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowContextObject>())
@@ -203,21 +194,6 @@ void UDataflowEditorWeightMapPaintTool::Setup()
 	checkf(WeightMapNodeToUpdate, TEXT("No Weight Map Node is currently selected, or more than one node is selected"));
 
 	SetToolDisplayName(LOCTEXT("ToolName", "Paint Weight Maps"));
-
-	// Hide all meshes in the DataflowConstructionScene, as we will be painting onto our own Preview mesh.
-	// Also re-hide on every scene rebuild: OnToolEnded -> ResetConstructionScene -> UpdateConstructionScene
-	// recreates components default-visible, which (with auto-relaunch on cancel) would occlude our preview.
-	if (const TSharedPtr<FDataflowConstructionScene> Scene = Mode->GetDataflowConstructionScene().Pin())
-	{
-		Scene->SetVisibility(false);
-		Scene->OnConstructionSceneUpdated.AddWeakLambda(this, [WeakScene = TWeakPtr<FDataflowConstructionScene>(Scene)]()
-		{
-			if (const TSharedPtr<FDataflowConstructionScene> PinnedScene = WeakScene.Pin())
-			{
-				PinnedScene->SetVisibility(false);
-			}
-		});
-	}
 
 	// create dynamic mesh component to use for live preview
 	FActorSpawnParameters SpawnInfo;

@@ -11,7 +11,6 @@
 #include "SkeletalMeshGizmoUtils.h"
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
-#include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
 #include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 #include "Dataflow/DataflowComponentToolTarget.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
@@ -462,12 +461,9 @@ void UDataflowEditorMode::RegisterTools()
 			const TSharedPtr<FUICommandInfo> CommandInfo = ToolRegistry.GetToolCommandForNode(RegisteredNodeName);
 			UInteractiveToolBuilder* const Builder = ToolRegistry.GetToolBuilderForNode(RegisteredNodeName);
 
-			// TODO: This is here only so the Tool can hide the all meshes in the DataflowConstructionScene. That should probably be handed in this class instead.
-			if (UDataflowEditorWeightMapPaintToolBuilder* WeightMapPaintToolBuilder = Cast<UDataflowEditorWeightMapPaintToolBuilder>(Builder))
-			{
-				WeightMapPaintToolBuilder->SetEditorMode(this);
-			}
-			else if (UDataflowEditorVertexAttributePaintToolBuilder* VertexAttributePaintToolBuilder = Cast<UDataflowEditorVertexAttributePaintToolBuilder>(Builder))
+			// The tool needs the Mode to move input focus to the construction viewport. 
+			// TODO(Dataflow) : we should probably find a tool agnostic way to do this (maybe using PendingWidgetFocus feature)
+			if (UDataflowEditorVertexAttributePaintToolBuilder* VertexAttributePaintToolBuilder = Cast<UDataflowEditorVertexAttributePaintToolBuilder>(Builder))
 			{
 				VertexAttributePaintToolBuilder->SetEditorMode(this);
 			}
@@ -542,9 +538,17 @@ void UDataflowEditorMode::OnToolStarted(UInteractiveToolManager* Manager, UInter
 	// Temporarily disable wireframe render toggle switch on all nodes
 	SetWireframeRenderToggleEnabled(false);
 
-	// Force redraw
+	const UInteractiveToolBuilder* const ActiveToolBuilder = Manager->GetActiveToolBuilder(EToolSide::Left);
+	const IDataflowEditorToolBuilder* const DataflowToolBuilder = Cast<const IDataflowEditorToolBuilder>(ActiveToolBuilder);
+
 	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
 	{
+		if (DataflowToolBuilder && DataflowToolBuilder->ShouldHideConstructionSceneComponents())
+		{
+			ConstructionScenePtr->SetVisibility(false);
+		}
+
+		// Force redraw
 		ConstructionScenePtr->SetDirtyFlag();
 	}
 }
@@ -557,6 +561,14 @@ void UDataflowEditorMode::OnToolEnded(UInteractiveToolManager* Manager, UInterac
 	{
 		bConstructionViewWireframe = true;
 		bShouldRestoreConstructionViewWireframe = false;
+	}
+
+	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
+	{
+		if (!ConstructionScenePtr->AreComponentsVisible())
+		{
+			ConstructionScenePtr->SetVisibility(true);
+		}
 	}
 
 	if (bShouldRestoreSavedConstructionViewMode)

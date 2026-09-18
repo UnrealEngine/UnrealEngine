@@ -36,8 +36,6 @@ class UDataflowWeightMapSmoothBrushOpProps;
 class UPolygonSelectionMechanic;
 class UDataflowContextObject;
 struct FDataflowCollectionAddScalarVertexPropertyNode;
-class UDataflowEditorMode;
-class UInteractiveToolManager;
 
 DECLARE_STATS_GROUP(TEXT("WeightMapPaintTool"), STATGROUP_WeightMapPaintTool, STATCAT_Advanced);
 DECLARE_CYCLE_STAT(TEXT("WeightMapPaintTool_UpdateROI"), WeightMapPaintTool_UpdateROI, STATGROUP_WeightMapPaintTool);
@@ -63,18 +61,13 @@ UCLASS(MinimalAPI)
 class UDataflowEditorWeightMapPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder, public IDataflowEditorToolBuilder
 {
 	GENERATED_BODY()
-public:
-	UE_API void SetEditorMode(UDataflowEditorMode* InMode);
 
 private:
 	UE_API virtual void GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const override;
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 	virtual bool CanSetConstructionViewWireframeActive() const { return false; }
-
-	// Per-editor mode lookup keyed by the editor's tool manager. This builder is held by the process-wide FDataflowToolRegistry singleton, 
-	// so a single Mode pointer would alias across simultaneously-open Dataflow editors; the map keeps each editor's mode separate.
-	TMap<TWeakObjectPtr<const UInteractiveToolManager>, TWeakObjectPtr<UDataflowEditorMode>> ModeForToolManager;
+	virtual bool ShouldHideConstructionSceneComponents() const override { return true; }
 };
 
 
@@ -298,7 +291,6 @@ public:
 	UE_API virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
 
 	UE_API void SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject);
-	void SetEditorMode(UDataflowEditorMode* InMode) { Mode = InMode; }
 
 	virtual void SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior) override;
 
@@ -512,8 +504,6 @@ protected:
 	UE_API void UpdateSelectedNode();
 
 	UE_API void UpdateVertexColorOverlay(const TSet<int>* TrianglesToUpdate = nullptr);
-
-	UDataflowEditorMode* Mode = nullptr;
 };
 
 

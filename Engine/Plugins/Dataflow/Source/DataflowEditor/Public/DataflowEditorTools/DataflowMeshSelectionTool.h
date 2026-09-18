@@ -113,6 +113,7 @@ protected:
 	UE_API virtual void GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const override;
 	UE_API virtual bool CanSceneStateChange(const UInteractiveTool* ActiveTool, const FToolBuilderState& SceneState) const override;
 	UE_API virtual void SceneStateChanged(UInteractiveTool* ActiveTool, const FToolBuilderState& SceneState) override;
+	virtual bool ShouldHideConstructionSceneComponents() const override { return true; }
 
 	// UInteractiveToolWithToolTargetsBuilder
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;

@@ -8,7 +8,6 @@
 #include "CanvasItem.h"
 #include "ContextObjectStore.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
-#include "Dataflow/DataflowConstructionScene.h"
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowEditorCollectionComponent.h"
 #include "Dataflow/DataflowEditorMode.h"
@@ -233,12 +232,13 @@ void UDataflowEditorVertexAttributePaintToolBuilder::SetEditorMode(UDataflowEdit
 UMeshSurfacePointTool* UDataflowEditorVertexAttributePaintToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
 	UDataflowContextObject* ContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowContextObject>();
-	UDataflowEditorMode* OwningMode = UE::Dataflow::FindModeForToolManager(ModeForToolManager, SceneState.ToolManager);
 
 	if (UE::DataflowEditorVertexAttributePaintTool::CVars::DataflowEditorUseNewWeightMapTool)
 	{
 		UDataflowEditorVertexAttributePaintTool* PaintTool = NewObject<UDataflowEditorVertexAttributePaintTool>(SceneState.ToolManager);
-		PaintTool->SetEditorMode(OwningMode);
+
+		// Only this tool still needs the Mode, and only to move input focus to the construction viewport
+		PaintTool->SetEditorMode(UE::Dataflow::FindModeForToolManager(ModeForToolManager, SceneState.ToolManager));
 		PaintTool->SetWorld(SceneState.World);
 		if (ContextObject)
 		{
@@ -254,7 +254,6 @@ UMeshSurfacePointTool* UDataflowEditorVertexAttributePaintToolBuilder::CreateNew
 	// fallback : use the old tool
 	// todo(ccaillaud) : remove this fall back when the new tool is on par with the old one
 	UDataflowEditorWeightMapPaintTool* PaintTool = NewObject<UDataflowEditorWeightMapPaintTool>(SceneState.ToolManager);
-	PaintTool->SetEditorMode(OwningMode);
 	PaintTool->SetWorld(SceneState.World);
 	if (ContextObject)
 	{
@@ -455,31 +454,8 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 {
 	Super::Setup();
 
-	// todo(ccaillaud) : this should be a parameter of the tool ? 
+	// todo(ccaillaud) : this should be a parameter of the tool ?
 	SetToolDisplayName(LOCTEXT("ToolName", "Paint Weight Maps"));
-
-	// Hide all meshes in the DataflowConstructionScene, as we will be painting onto our own Preview mesh
-	if (ensure(Mode))
-	{
-		if (const TSharedPtr<FDataflowConstructionScene> Scene = Mode->GetDataflowConstructionScene().Pin())
-		{
-			Scene->SetVisibility(false);
-			TWeakObjectPtr<UDataflowEditorVertexAttributePaintTool> WeakThis = this;
-			Scene->OnConstructionSceneUpdated.AddWeakLambda(this, [WeakThis, WeakScene = TWeakPtr<FDataflowConstructionScene>(Scene)]()
-				{
-					if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintTool> This = WeakThis.Pin())
-					{
-						if (This->PreviewMesh)
-						{
-							if (const TSharedPtr<FDataflowConstructionScene> PinnedScene = WeakScene.Pin())
-							{
-								PinnedScene->SetVisibility(false);
-							}
-						}
-					}
-				});
-		}
-	}
 }
 
 void UDataflowEditorVertexAttributePaintTool::SetFocusInViewport() const

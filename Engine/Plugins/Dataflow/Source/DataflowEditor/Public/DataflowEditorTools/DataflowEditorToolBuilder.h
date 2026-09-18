@@ -33,6 +33,12 @@ public:
 	/** Returns whether or not view can be set to wireframe when this tool is active.. */
 	virtual bool CanSetConstructionViewWireframeActive() const { return true; }
 
+	/**
+	 * Returns true if the construction scene components should be hidden for as long as this tool is active.
+	 * Tools that render their own preview mesh in place of the scene geometry should return true; 
+	 */
+	virtual bool ShouldHideConstructionSceneComponents() const { return false; }
+
 	/** Returns true if the tool can keep running when the SceneState changes */
 	virtual bool CanSceneStateChange(const UInteractiveTool* ActiveTool, const FToolBuilderState& SceneState) const { return false; }
 

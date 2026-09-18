@@ -91,30 +91,39 @@ TArray<UDataflowRenderableTypeSettings*> FDataflowConstructionScene::GetRenderab
 /** Hide all or a single component */
 void FDataflowConstructionScene::SetVisibility(bool bVisibility, UActorComponent* InComponent)
 {
-	auto SetCollectionVisiblity = [](bool bVisibility,TObjectPtr<UDataflowEditorCollectionComponent> Component) {
-		Component->SetVisibility(bVisibility);
-		if (Component->WireframeComponent)
+	if (InComponent == nullptr)
+	{
+		bComponentsVisible = bVisibility;
+	}
+
+	auto SetComponentVisibility = [bVisibility, InComponent](UPrimitiveComponent* Component)
+	{
+		if (!Component || (InComponent && InComponent != Component))
 		{
-			Component->WireframeComponent->SetVisibility(bVisibility);
+			return;
+		}
+
+		Component->SetVisibility(bVisibility);
+
+		// The wireframe overlay is a sibling component, so hiding the mesh alone would leave it drawing
+		if (UDataflowEditorCollectionComponent* const CollectionComponent = Cast<UDataflowEditorCollectionComponent>(Component))
+		{
+			if (CollectionComponent->WireframeComponent)
+			{
+				CollectionComponent->WireframeComponent->SetVisibility(bVisibility);
+			}
 		}
 	};
 
-	for (FRenderElement& RenderElement : DynamicMeshComponents)
+	for (const FRenderElement& RenderElement : DynamicMeshComponents)
 	{
-		if (TObjectPtr<UDataflowEditorCollectionComponent> DynamicMeshComponent = Cast<UDataflowEditorCollectionComponent>(RenderElement.Value))
-		{
-			if (InComponent != nullptr)
-			{
-				if (InComponent == DynamicMeshComponent.Get())
-				{
-					SetCollectionVisiblity(bVisibility,DynamicMeshComponent);
-				}
-			}
-			else
-			{
-				SetCollectionVisiblity(bVisibility,DynamicMeshComponent);
-			}
-		}
+		SetComponentVisibility(RenderElement.Value);
+	}
+
+	// Primitives authored by the selected node, debug draw included, are part of the scene too
+	for (const TObjectPtr<UPrimitiveComponent>& PrimitiveComponent : PrimitiveComponents)
+	{
+		SetComponentVisibility(PrimitiveComponent);
 	}
 }
 
@@ -479,6 +488,12 @@ void FDataflowConstructionScene::UpdateConstructionScene()
 	for (const UDynamicMeshComponent* const DynamicMeshComponent : MeshComponentsForWireframeRendering)
 	{
 		WireframeElements[DynamicMeshComponent]->Settings->bVisible = true;
+	}
+
+	// Everything above was just recreated default-visible, so restore the last requested visibility
+	if (!bComponentsVisible)
+	{
+		SetVisibility(false);
 	}
 
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
