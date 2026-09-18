@@ -203,7 +203,7 @@ protected:
 
 		friend uint32 GetTypeHash(const FIconCustomizationKey& InCustomizationKey)
 		{
-			return HashCombine(GetTypeHash(InCustomizationKey.ItemTypeId)
+			return HashCombine(::GetTypeHash(InCustomizationKey.ItemTypeId)
 				, GetTypeHash(InCustomizationKey.CustomizationSpecializationIdentifier));
 		}
 	};
