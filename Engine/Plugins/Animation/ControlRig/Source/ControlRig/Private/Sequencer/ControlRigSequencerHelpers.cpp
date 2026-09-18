@@ -17,11 +17,42 @@ TPair<const FChannelMapInfo*, int32> FControlRigSequencerHelpers::GetInfoAndNumF
 {
 	const FRigControlElement* ControlElement = InControlRig ? InControlRig->FindControl(InControlName) : nullptr;
 
+	// TransformNoScale shares the transform parameter array with Transform and EulerTransform, so the parameter's
+	// name does not carry the count. The channel proxy holds the scale curves only when it was built for a control
+	// type that keys scale.
+	const auto GetNumTransformFloatChannelsInSection = [InSection, &InControlName]() -> int32
+	{
+		const FChannelMapInfo* ChannelInfo = InSection->ControlChannelMap.Find(InControlName);
+		const FTransformParameterNameAndCurves* Parameter =
+			InSection->GetTransformParameterNamesAndCurves().FindByPredicate(
+				[&InControlName](const FTransformParameterNameAndCurves& InParameter)
+				{
+					return InParameter.ParameterName == InControlName;
+				});
+
+		if (!ChannelInfo || !Parameter)
+		{
+			return 0;
+		}
+
+		// The scale curves follow the three translation curves and the three rotation curves.
+		constexpr int32 NumChannelsWithoutScale = 6;
+		constexpr int32 NumChannelsWithScale = 9;
+
+		const int32 FirstScaleChannelIndex = ChannelInfo->ChannelIndex + NumChannelsWithoutScale;
+		const TArrayView<FMovieSceneFloatChannel*> FloatChannels =
+			InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		const bool bProxyHoldsScaleChannels = FloatChannels.IsValidIndex(FirstScaleChannelIndex) &&
+			FloatChannels[FirstScaleChannelIndex] == &Parameter->Scale[0];
+
+		return bProxyHoldsScaleChannels ? NumChannelsWithScale : NumChannelsWithoutScale;
+	};
+
 	// A type change writes the new type into the hierarchy first and rebuilds the section later. In between,
 	// the hierarchy's type and the section's float channels disagree. Count the channels the section holds,
 	// so the count matches the array the caller slices.
 	const auto GetNumFloatChannelsInSection =
-		[InSection, &InControlName](const ERigControlType InControlType) -> int32
+		[InSection, &InControlName, &GetNumTransformFloatChannelsInSection](const ERigControlType InControlType) -> int32
 	{
 		switch (InControlType)
 		{
@@ -30,10 +61,9 @@ TPair<const FChannelMapInfo*, int32> FControlRigSequencerHelpers::GetInfoAndNumF
 		case ERigControlType::Rotator:
 			return InSection->HasVectorParameter(InControlName) ? 3 : 0;
 		case ERigControlType::TransformNoScale:
-			return InSection->HasTransformParameter(InControlName) ? 6 : 0;
 		case ERigControlType::Transform:
 		case ERigControlType::EulerTransform:
-			return InSection->HasTransformParameter(InControlName) ? 9 : 0;
+			return GetNumTransformFloatChannelsInSection();
 		case ERigControlType::Vector2D:
 			return InSection->HasVector2DParameter(InControlName) ? 2 : 0;
 		case ERigControlType::Float:
