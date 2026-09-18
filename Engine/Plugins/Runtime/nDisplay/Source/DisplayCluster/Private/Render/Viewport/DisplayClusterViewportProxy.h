@@ -24,6 +24,7 @@ class FDisplayClusterViewport_OpenColorIO;
 
 class FRDGBuilder;
 class FSceneView;
+class FSceneViewStateReference;
 struct FPostProcessMaterialInputs;
 struct FScreenPassTexture;
 struct FSceneTextures;
