@@ -570,6 +570,14 @@ void FHttpRequestCommon::StartTotalTimeoutTimer()
 void FHttpRequestCommon::OnTotalTimeoutTimerTaskTrigger()
 {
 	const FScopeLock CacheLock(&HttpTaskTimerHandleCriticalSection);
+
+	// Check whether the request actually completed before reporting it as timed out.
+	// This prevents stalled gamethreads from reporting timeouts even if the underlying request actually completed just fine
+	if (IsThreadedRequestComplete())
+	{
+		return;
+	}
+
 	bTimedOut = true;
 
 	if (EHttpRequestStatus::IsFinished(GetStatus()))

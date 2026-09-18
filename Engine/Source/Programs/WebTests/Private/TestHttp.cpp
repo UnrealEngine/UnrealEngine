@@ -17,6 +17,7 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
 #include "TestHarness.h"
@@ -28,6 +29,8 @@
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "IPAddress.h"
+
+#include <atomic>
 
 /**
  *  HTTP Tests
@@ -1550,6 +1553,76 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request total timeout with
 		CHECK(FMath::IsNearlyEqual(DurationInSeconds, TotalTimeoutSetting, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
 	});
 	HttpRequest->ProcessRequest();
+}
+
+// Counts the total timeout warning, which is logged from the http thread, so that a test can assert a
+// finished request was never reported as timed out.
+class FHttpTimeoutWarningCounter : public FOutputDevice
+{
+public:
+	FHttpTimeoutWarningCounter()
+	{
+		GLog->AddOutputDevice(this);
+	}
+
+	~FHttpTimeoutWarningCounter()
+	{
+		GLog->RemoveOutputDevice(this);
+	}
+
+	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+	{
+		if (Verbosity == ELogVerbosity::Warning && Category == LogHttp.GetCategoryName() && FCString::Strifind(Message, TEXT("timed out")) != nullptr)
+		{
+			++Count;
+		}
+	}
+
+	virtual bool CanBeUsedOnAnyThread() const override
+	{
+		return true;
+	}
+
+	virtual bool CanBeUsedOnMultipleThreads() const override
+	{
+		return true;
+	}
+
+	std::atomic<int32> Count = 0;
+};
+
+// The total timeout budgets how long performing the request is allowed to take. Waiting for the game
+// thread to dispatch the completion callback is not part of that, so a game thread stall longer than
+// the timeout must not be reported against a request which already finished on the wire.
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request total timeout ignores game thread stall", HTTP_TAG)
+{
+	constexpr float TotalTimeoutSetting = 2.0f;
+	constexpr float GameThreadStallSeconds = TotalTimeoutSetting + 1.0f;
+
+	FHttpTimeoutWarningCounter TimeoutWarnings;
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlToTestMethods());
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->SetTimeout(TotalTimeoutSetting);
+
+	bool bCompleted = false;
+	HttpRequest->OnProcessRequestComplete().BindLambda([&bCompleted](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded) {
+		bCompleted = true;
+		CHECK(bSucceeded);
+		CHECK(Request->GetStatus() == EHttpRequestStatus::Succeeded);
+		CHECK(Request->GetFailureReason() == EHttpFailureReason::None);
+	});
+	REQUIRE(HttpRequest->ProcessRequest());
+
+	// Deliberately don't tick the http manager while blocked. The http thread finishes the transfer
+	// during this window, but the completion callback cannot be dispatched until the block ends.
+	FPlatformProcess::Sleep(GameThreadStallSeconds);
+
+	WaitUntilAllHttpRequestsComplete();
+	REQUIRE(bCompleted);
+
+	CHECK(TimeoutWarnings.Count.load() == 0);
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request total timeout with streaming download", HTTP_TAG)
