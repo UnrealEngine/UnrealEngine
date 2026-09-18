@@ -486,7 +486,7 @@ namespace Jupiter.Tests.Unit
 		public async Task CancellationBeforeReadIsObservedAsync()
 		{
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
-			cancellation.Cancel();
+			await cancellation.CancelAsync();
 			await using TestSegmentStream stream = new TestSegmentStream(MakeSegment());
 			await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => ReadAsync(stream, cancellation.Token));
 		}
@@ -508,7 +508,7 @@ namespace Jupiter.Tests.Unit
 			await using DataStoreObjectStreamReader reader = CreateReader(stream);
 			await using IAsyncEnumerator<(DataStorePartitionKey Key, byte[] Payload)> entries = reader.GetObjectBuffersAsync(cancellation.Token).GetAsyncEnumerator();
 			Assert.IsTrue(await entries.MoveNextAsync());
-			cancellation.Cancel();
+			await cancellation.CancelAsync();
 			await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () => await entries.MoveNextAsync());
 		}
 
