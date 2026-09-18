@@ -178,6 +178,14 @@ public:
 		return Definition->PopupMessageWhenFailed;
 	}
 
+	///
+	/// Reason shown alongside the Queued state, for gates a validator applies in its own CanStartTask
+	///
+	virtual FString GetQueuedStatusDetail() const
+	{
+		return FString();
+	}
+
 	virtual bool IsEnabled() const
 	{
 		return !Definition->bIsDisabled;

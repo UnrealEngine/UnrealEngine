@@ -137,9 +137,15 @@ struct FTagDefinition
 
 	///
 	/// Whether this tag is in use or not
-	/// 
+	///
 	UPROPERTY()
 	bool bIsDisabled = false;
+
+	///
+	/// Whether this tag gets a widget in the tag section, it is still parsed and validated when hidden
+	///
+	UPROPERTY()
+	bool bShowInUI = true;
 
 	///
 	/// Options for MultiSelect InputType

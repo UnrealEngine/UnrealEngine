@@ -24,8 +24,15 @@ public:
 	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::PreflightValidator; }
 
 	virtual const FString GetPopupMessageWhenFailedText() const override;
+	virtual bool CanStartTask() const override;
+	virtual FString GetQueuedStatusDetail() const override;
 protected:
 	const FString GetURLTextblock(const FString& InPFId) const;
+
+	///
+	/// True while the tag holds a value the Tag validator has not looked at yet, so its values cannot be trusted
+	///
+	bool IsWaitingForTagValidation() const;
 
 	void ValidatePreflights(const TUniquePtr<FPreflightList>& InPreflightList, const TMap<FString, FPreflightData>& InUnlinkedPreflights);
 	virtual void Skip() override;

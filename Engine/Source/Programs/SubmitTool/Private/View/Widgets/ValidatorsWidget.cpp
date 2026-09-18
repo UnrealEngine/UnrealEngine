@@ -87,9 +87,9 @@ void SValidatorsWidget::Construct(const FArguments& InArgs)
 {
 	Columns = {
 		FValidatorColumn(ValidatorsColumns::Name, 1, true, [](TWeakPtr<const FValidatorBase> In) { return MakeTuple(0, ValidatorSorting::GetSortName(In)); }),
-		FValidatorColumn(ValidatorsColumns::Required, 130, false, [](TWeakPtr<const FValidatorBase> In) { return MakeTuple(ValidatorSorting::GetRequiredRank(In), ValidatorSorting::GetSortName(In)); }),
+		FValidatorColumn(ValidatorsColumns::Required, 100, false, [](TWeakPtr<const FValidatorBase> In) { return MakeTuple(ValidatorSorting::GetRequiredRank(In), ValidatorSorting::GetSortName(In)); }),
 		// Ranked rather than sorted on GetStatusText, which embeds a run time that changes while the validator runs.
-		FValidatorColumn(ValidatorsColumns::Status, 150, false, [](TWeakPtr<const FValidatorBase> In) { return MakeTuple(ValidatorSorting::GetValidatorRank(In), ValidatorSorting::GetSortName(In)); }),
+		FValidatorColumn(ValidatorsColumns::Status, 200, false, [](TWeakPtr<const FValidatorBase> In) { return MakeTuple(ValidatorSorting::GetValidatorRank(In), ValidatorSorting::GetSortName(In)); }),
 		FValidatorColumn(ValidatorsColumns::Actions, 200, false, nullptr),
 	};
 

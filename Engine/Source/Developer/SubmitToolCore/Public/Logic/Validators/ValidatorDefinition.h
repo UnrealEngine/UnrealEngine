@@ -233,10 +233,11 @@ struct FValidatorDefinition
 	UPROPERTY()
 	TArray<FName> DependsOn;
 
-	/// 
-	/// Any group ids specified here will be waited for finish before starting this validator regardless of result
+	///
+	/// Any group ids or validator ids specified here will be waited for finish before starting this validator regardless of result
+	/// Group ids and validator ids share one namespace, an entry matching either blocks
 	/// Use for specifying concurrency incompatibility priority
-	/// 
+	///
 	UPROPERTY()
 	TArray<FName> WaitsFor;
 

@@ -67,7 +67,6 @@ protected:
 
 	TMap<FName, TSharedPtr<FValidatorBase>> Tasks;
 	TArray<TWeakPtr<const FValidatorBase>> CachedTasksArray;
-	TArray<TWeakPtr<const FValidatorBase>> CachedTasksWithGroups;
 	bool bLastTasksRunState;
 	bool bLastRunningTasks;
 

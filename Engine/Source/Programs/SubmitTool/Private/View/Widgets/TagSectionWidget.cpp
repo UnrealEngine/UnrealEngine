@@ -44,6 +44,11 @@ void STagSectionWidget::Construct(const FArguments& InArgs)
 	int TagCount = 0;
 	for(const FTag* TagInstance : Tags)
 	{
+		if(!TagInstance->Definition.bShowInUI)
+		{
+			continue;
+		}
+
 		SVerticalBox* TargetColumn = TagCount % 2 == 0 ? ColumnOne.Get() : ColumnTwo.Get();
 		
 		TargetColumn->AddSlot()

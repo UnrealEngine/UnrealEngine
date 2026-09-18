@@ -9,6 +9,7 @@
 #include "Internationalization/Regex.h"
 #include "Models/ModelInterface.h"
 #include "Misc/StringOutputDevice.h"
+#include "Models/Tag.h"
 #include "SubmitToolCoreUtils.h"
 
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::PreflightValidator, FPreflightValidator)
@@ -27,6 +28,21 @@ bool FPreflightValidator::Activate()
 	bIsValidSetup = bIsValidSetup && PreflightTag != nullptr;
 
 	return bIsValidSetup;
+}
+
+bool FPreflightValidator::IsWaitingForTagValidation() const
+{
+	return PreflightTag->GetTagState() != ETagState::Success;
+}
+
+bool FPreflightValidator::CanStartTask() const
+{
+	return FValidatorBase::CanStartTask() && !IsWaitingForTagValidation();
+}
+
+FString FPreflightValidator::GetQueuedStatusDetail() const
+{
+	return IsWaitingForTagValidation() ? FString(TEXT("Waiting Preflight Tag")) : FString();
 }
 
 

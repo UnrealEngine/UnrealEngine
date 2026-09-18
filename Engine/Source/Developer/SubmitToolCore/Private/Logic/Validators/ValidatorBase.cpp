@@ -372,6 +372,12 @@ const FString FValidatorBase::GetStatusText() const
 
 	if (State == EValidationStates::Queued)
 	{
+		const FString QueuedDetail = GetQueuedStatusDetail();
+		if (!QueuedDetail.IsEmpty())
+		{
+			AdditionalInformation = QueuedDetail;
+		}
+
 		if (Definition->bRequireShelveOperation && !ServiceProvider.Pin()->GetService<IChangelistService>()->IsShelfReady())
 		{
 			AdditionalInformation = TEXT("Waiting Shelf");
