@@ -1172,26 +1172,26 @@ void FMetal4CommandEncoder::SetShaderBytes(MTL::FunctionType const FunctionType,
 {
 	check(Index < ML_MaxBuffers);
 
-	FMetalBufferPtr Buffer = Device.GetUniformAllocator()->Allocate(Length);
-	FMemory::Memcpy(Buffer->Contents(), Bytes, Length);
+	const FMetalTransientAllocation Allocation = Device.GetUniformAllocator()->AllocateTransient(Length);
+	FMemory::Memcpy(Allocation.Contents, Bytes, Length);
 
 	METAL_TRACE_BUFFER(CommandBuffer,
 					   SetShaderBuffer,
 					   (uint8)FunctionType,
 					   (uint8)Index,
-					   (uint32)0,
+					   (uint32)Allocation.Offset,
 					   (uint32)Length,
-					   (uint64)(uintptr_t)Buffer->GetMTLBuffer());
+					   (uint64)(uintptr_t)Allocation.Buffer);
 
 	FMetalBufferBindings& Bindings = ShaderBuffers[uint32(FunctionType)];
-	Bindings.Buffers[Index]        = Buffer;
+	Bindings.Buffers[Index]        = nullptr;
 	Bindings.Bytes[Index]          = nullptr;
 	Bindings.Offsets[Index]        = 0;
 	Bindings.Usage[Index]          = MTL::ResourceUsageRead;
 	Bindings.Bound                |= (1u << Index);
 	Bindings.SetBufferMetaData(Index, Length, GMetalBufferFormats[PF_Unknown].DataFormat, 0);
 
-	SetShaderBufferInternal(FunctionType, Buffer, 0, Index);
+	AllocateArgumentTable(FunctionType)->setAddress(Allocation.GPUAddress, Index);
 }
 
 void FMetal4CommandEncoder::SetShaderTexture(MTL::FunctionType const FunctionType, MTL::Texture* Texture, NS::UInteger const Index, MTL::ResourceUsage const Usage)
@@ -1340,7 +1340,7 @@ MTL4ArgumentTablePtr& FMetal4CommandEncoder::AllocateArgumentTable(MTL::Function
 	return Table;
 }
 
-void FMetal4CommandEncoder::SetShaderBufferInternal(MTL::FunctionType Function, FMetalBufferPtr Buffer, uint32 Offset, uint32 Index)
+void FMetal4CommandEncoder::SetShaderBufferInternal(MTL::FunctionType Function, const FMetalBufferPtr& Buffer, uint32 Offset, uint32 Index)
 {
 	check(Buffer);
 	AllocateArgumentTable(Function)->setAddress(Buffer->GetGPUAddress() + Offset, Index);

@@ -14,6 +14,8 @@
 #include "MetalStateCache.h"
 #include "MetalCounterSampler.h"
 #include "Metal4TimestampPool.h"
+
+#include <atomic>
 #include "MetalCompiler.h"
 
 #if PLATFORM_IOS
@@ -169,7 +171,11 @@ public:
 	{
 		return Device;
 	}
-	
+
+	/** Minimum linear texture alignment. A device constant, so the driver is only asked once per format. */
+	uint32 GetMinimumLinearTextureAlignment(MTL::PixelFormat Format);
+	uint32 GetMinimumLinearTextureAlignment(EPixelFormat Format);
+
 	inline int32 GetRuntimeDebuggingLevel(void) const
 	{
 		return RuntimeDebuggingLevel;
@@ -243,7 +249,11 @@ private:
 	
 private:
 	MTL::Device* Device;
-	
+
+	// Indexed by MTL::PixelFormat, whose values reach the 500s. Zero means not yet resolved.
+	static constexpr uint32 MaxCachedPixelFormats = 1024;
+	std::atomic<uint32> LinearTextureAlignment[MaxCachedPixelFormats] = {};
+
 	TArray<FMetalCommandQueueBase*, TInlineAllocator<(uint32)EMetalQueueType::Count>> CommandQueues;
 	
 	/** A sempahore used to ensure that wait for previous frames to complete if more are in flight than we permit */

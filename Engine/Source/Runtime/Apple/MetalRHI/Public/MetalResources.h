@@ -12,6 +12,7 @@
 #include "MetalSubmission.h"
 #include "RHIPoolAllocator.h"
 #include "ShaderCodeArchive.h"
+#include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 
 #define UE_METAL_RHI_SUPPORT_CLEAR_UAV_WITH_BLIT_ENCODER 1
@@ -48,7 +49,8 @@ inline uint32 GetTypeHash(const MTL::Buffer* BufferPtr)
 }
 
 class IMetalBufferAllocator;
-class FMetalBuffer
+
+class FMetalBuffer : public TRefCountingMixin<FMetalBuffer>
 {
 public:
 	enum class FreePolicy
@@ -60,7 +62,8 @@ public:
 	
 	FMetalBuffer(MTL::Buffer* Handle, FreePolicy Allocation);
 	FMetalBuffer(MTL::Buffer* Handle, NS::Range Range, IMetalBufferAllocator* InAllocator);
-	
+	FMetalBuffer(MTL::Buffer* Handle, NS::Range Range, IMetalBufferAllocator* InAllocator, uint64_t InGPUAddress);
+
 	virtual ~FMetalBuffer();
     
     uint32 GetOffset()
@@ -91,7 +94,12 @@ public:
 	
 	uint64_t GetGPUAddress()
 	{
-		return Buffer->gpuAddress() + GetOffset();
+		if (GPUAddress == 0)
+		{
+			GPUAddress = Buffer->gpuAddress() + GetOffset();
+		}
+
+		return GPUAddress;
 	}
 	
 	MTL::Buffer* GetMTLBuffer() {return Buffer;};
@@ -108,19 +116,24 @@ public:
 		NS::SharedPtr<NS::String> Label = NS::TransferPtr(NS::String::alloc()->init(Name, NS::UTF8StringEncoding));
 		Buffer->setLabel(Label.get());
 	}
-    
+
 private:
-	void Release();
-	
+
+	// Frees the underlying Metal resource according to OnFreePolicy.
+	void FreeResource();
+
 	MTL::Buffer* Buffer;
 	IMetalBufferAllocator* Allocator;
-    
+
     NS::Range SubRange;
+
+	uint64_t GPUAddress;
+
 	FreePolicy OnFreePolicy;
     bool bMarkedDeleted = false;
 };
 
-typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
+typedef TRefCountPtr<FMetalBuffer> FMetalBufferPtr;
 
 #if METAL_RHI_RAYTRACING
 class FMetalAccelerationStructure
@@ -128,15 +141,21 @@ class FMetalAccelerationStructure
 public:
 	FMetalAccelerationStructure(MTLAccelerationStructurePtr InAccelerationStructure, uint32_t InSize) :
 		AccelerationStructure(InAccelerationStructure),
-		Size(InSize)
+		Size(InSize),
+		GPUResourceID(InAccelerationStructure ? InAccelerationStructure->gpuResourceID()._impl : 0)
 	{
 	}
-	
+
 	~FMetalAccelerationStructure();
-	
+
 	uint32_t GetSize() const
 	{
 		return Size;
+	}
+
+	uint64 GetGPUResourceID() const
+	{
+		return GPUResourceID;
 	}
 	
 	void SetLabel(const FString& Label)
@@ -167,9 +186,11 @@ public:
 	}
 	
 private:
-	MTLAccelerationStructurePtr AccelerationStructure; 
+	MTLAccelerationStructurePtr AccelerationStructure;
 	uint32_t Size;
-	
+
+	uint64 GPUResourceID;
+
 	FMetalBufferPtr IndirectArgumentBuffer;
 	FMetalBufferPtr HitContributionsBuffer;
 };

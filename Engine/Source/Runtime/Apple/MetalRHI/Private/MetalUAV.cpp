@@ -219,7 +219,7 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
 				NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
 
-				const uint32 MinimumByteAlignment = Device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(Format);
+				const uint32 MinimumByteAlignment = Device.GetMinimumLinearTextureAlignment(Info.Format);
 				const uint32 MinimumElementAlignment = MinimumByteAlignment / Info.StrideInBytes;
 				uint32 NumElements = Align(Info.NumElements, MinimumElementAlignment);
 				uint32 SizeInBytes = NumElements * Info.StrideInBytes;
@@ -432,7 +432,7 @@ void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, con
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
                 NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
 
-                const uint32 MinimumByteAlignment = Device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(Format);
+                const uint32 MinimumByteAlignment = Device.GetMinimumLinearTextureAlignment(Info.Format);
                 const uint32 MinimumElementAlignment = MinimumByteAlignment / Info.StrideInBytes;
                 uint32 NumElements = Align(Info.NumElements, MinimumElementAlignment);
                 uint32 SizeInBytes = NumElements * Info.StrideInBytes;

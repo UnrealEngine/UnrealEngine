@@ -824,7 +824,7 @@ public:
 		}
 	}
 	
-	void AddBindingTableHeaps(uint32 WorkerIndex, TSet<MTL::Heap*>& InHeaps)
+	void AddBindingTableHeaps(uint32 WorkerIndex, const TArray<MTL::Heap*>& InHeaps)
 	{
 		BindingTableHeaps[WorkerIndex].Append(InHeaps);
 	}
@@ -2382,6 +2382,7 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 	struct FTaskContext
 	{
 		uint32 WorkerIndex = 0;
+		mutable TArray<MTL::Heap*> Heaps;
 	};
 
 	TArray<FTaskContext, TInlineAllocator<FMetalRayTracingShaderBindingTable::MaxBindingWorkers>> TaskContexts;
@@ -2401,7 +2402,9 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 	
 	auto BindingTask = [this, Pipeline, Bindings, ShaderTable, BindingType, &CacheLock, &UsedResources](const FTaskContext& Context, int32 CurrentIndex)
 	{
-		TSet<MTL::Heap*> Heaps;
+		TArray<MTL::Heap*>& Heaps = Context.Heaps;
+		Heaps.Reset();
+
 		const FRayTracingLocalShaderBindings& Binding = Bindings[CurrentIndex];
 
 		if (BindingType == ERayTracingBindingType::HitGroup)
@@ -2427,9 +2430,9 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 				{
 					auto AddHeapFromResource = [&Heaps](MTL::Resource* Resource)
 					{
-						if(Resource->heap())
+						if (MTL::Heap* Heap = Resource->heap())
 						{
-							Heaps.Add(Resource->heap());
+							Heaps.AddUnique(Heap);
 						}
 					};
 					
@@ -2522,7 +2525,7 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 	{
 		if (Buffer)
 		{
-			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferSRV, Buffer->GetCurrentBuffer().Get(), ExtraOffset);	
+			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferSRV, Buffer->GetCurrentBuffer().GetReference(), ExtraOffset);	
 			return BindlessHandle;
 		}
 		return FRHIDescriptorHandle();
@@ -2626,7 +2629,7 @@ void FMetalRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 
 uint64 FMetalRayTracingGeometry::GetGPUAddress() const
 {
-	return AccelerationStructure->GetAccelerationStructure()->gpuResourceID()._impl;
+	return AccelerationStructure->GetGPUResourceID();
 }
 
 template<typename TEnc>
@@ -2661,7 +2664,7 @@ void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalBufferPtr C
 	IRRaytracingAccelerationStructureGPUHeader* Header = (IRRaytracingAccelerationStructureGPUHeader*)IndirectArgs->Contents();
 	memset(Header, 0, sizeof(IRRaytracingAccelerationStructureGPUHeader));
 
-	Header->accelerationStructureID = NativeAS->gpuResourceID()._impl;
+	Header->accelerationStructureID = AS->GetGPUResourceID();
 	Header->addressOfInstanceContributions = (uint64_t)HitGroupContributionsBuffer->GetGPUAddress() + HitGroupContributionsBufferOffset;
 
 	check(Header->addressOfInstanceContributions);

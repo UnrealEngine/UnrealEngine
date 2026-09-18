@@ -112,9 +112,8 @@ void FMetalShaderParameterCache::CommitPackedGlobals(FMetalStateCache* Cache, TE
 				check(PackedGlobalUniforms[Index]);
 				uint8 const* Bytes = PackedGlobalUniforms[Index]->Data;
 				
-				FMetalBufferPtr Buffer;
 				PackedGlobalUniforms[Index]->Len = Size;
-				Cache->IRBindPackedUniforms((EMetalShaderStages)Frequency, UniformBufferIndex, Bytes, TotalSize, Buffer);
+				Cache->IRBindPackedUniforms((EMetalShaderStages)Frequency, UniformBufferIndex, Bytes, TotalSize);
 			}
 			else
 #endif

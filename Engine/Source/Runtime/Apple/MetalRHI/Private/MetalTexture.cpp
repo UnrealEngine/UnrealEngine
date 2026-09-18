@@ -539,7 +539,7 @@ FMetalTextureBufferLayout GetMetalTextureBufferLayout(FMetalDevice& Device, FMet
 
 	if (Layout.IsBufferBacked())
 	{
-		Layout.TextureAlignment = Device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(CreateDesc.MTLFormat);
+		Layout.TextureAlignment = Device.GetMinimumLinearTextureAlignment(CreateDesc.MTLFormat);
 
 		// The atomics path flattens the array into a single wide 2D texture before creating it.
 		const NS::UInteger Width = Layout.bTextureArrayWithAtomics

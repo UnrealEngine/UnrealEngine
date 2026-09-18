@@ -562,7 +562,7 @@ FMetalBufferPtr FMetalPoolAllocator::AllocateBuffer(uint32 Size, uint32 Alignmen
 
 	{
 		FScopeLock Lock(&LiveAllocationsCS);
-		LiveAllocations.Add(Buffer.Get(), AllocationData);
+		LiveAllocations.Add(Buffer.GetReference(), AllocationData);
 	}
 
 	return Buffer;
@@ -1064,7 +1064,7 @@ void FMetalPoolAllocator::ProcessFrameFencedOperations()
 
 	for (FFrameFencedOperation& Operation : Retired)
 	{
-		Operation.SourceBuffer.Reset();
+		Operation.SourceBuffer.SafeRelease();
 		Operation.SourceTexture.reset();
 	}
 

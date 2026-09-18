@@ -49,7 +49,7 @@ FMetalSuballocatedUniformBuffer::FMetalSuballocatedUniformBuffer(FMetalDevice& I
 	{
 		if (BackingBuffer)
 		{
-			BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::CBV, BackingBuffer.Get(), 0);
+			BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::CBV, BackingBuffer.GetReference(), 0);
 		}
 		else
 		{
@@ -64,7 +64,7 @@ FMetalSuballocatedUniformBuffer::~FMetalSuballocatedUniformBuffer()
 	if(BackingBuffer)
 	{
 		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);
-		BackingBuffer.Reset();
+		BackingBuffer.SafeRelease();
 	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -93,7 +93,7 @@ void FMetalSuballocatedUniformBuffer::Update(FRHICommandListBase& RHICmdList, co
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (BackingBuffer && BindlessHandle.IsValid())
 	{
-		Device.GetBindlessDescriptorManager()->UpdateDescriptor(RHICmdList, BindlessHandle, BackingBuffer.Get(), EMetalDescriptorUpdateType::GPU);
+		Device.GetBindlessDescriptorManager()->UpdateDescriptor(RHICmdList, BindlessHandle, BackingBuffer.GetReference(), EMetalDescriptorUpdateType::GPU);
 	}
 #endif
 }
@@ -106,7 +106,7 @@ void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
 	if(BackingBuffer)
 	{
 		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);
-		BackingBuffer.Reset();
+		BackingBuffer.SafeRelease();
 	}
 	
 	FMetalPooledBufferArgs ArgsCPU(&Device, GetSize(), BUF_Static, MTL::StorageModeShared);

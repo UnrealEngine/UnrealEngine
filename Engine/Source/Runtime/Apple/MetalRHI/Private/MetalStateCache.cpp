@@ -124,6 +124,7 @@ FORCEINLINE MTL::StoreAction GetConditionalMetalRTStoreAction(FMetalDevice& Devi
 
 FMetalStateCache::FMetalStateCache(FMetalDevice& MetalDevice)
 : Device(MetalDevice)
+, bIsMetal4Device(MetalDevice.IsMetal4Device())
 , DepthStore(MTL::StoreActionUnknown)
 , StencilStore(MTL::StoreActionUnknown)
 , VisibilityResults(nullptr)
@@ -259,6 +260,7 @@ void FMetalStateCache::Reset()
 	GraphicsPSO.SafeRelease();
 	ComputeShader.SafeRelease();
 	PreviousComputeShader.SafeRelease();
+	PreviousComputePipeline.Reset();
 	DepthStencilSurface.SafeRelease();
 	StencilRef = 0;
 	
@@ -285,7 +287,7 @@ void FMetalStateCache::Reset()
 	
 	FMemory::Memzero(DirtyUniformBuffers);
 	FMemory::Memzero(BoundUniformBuffers);
-	ActiveUniformBuffers.Empty();
+	ActiveUniformBuffers.Reset();
 	
 	InternalResetStageBindings();
 	
@@ -424,17 +426,13 @@ void FMetalStateCache::SetComputeShader(FMetalComputeShader* InComputeShader, co
 		// PreviousComputeShader alone can't distinguish "same shader, different spec constants",
 		// so null it out to guarantee SetComputePipelineState rebinds the correct specialized pipeline.
 		PreviousComputeShader = nullptr;
+		PreviousComputePipeline.Reset();
 
 		PipelineBits |= EMetalPipelineFlagComputeShader;
 		
 		DirtyUniformBuffers[EMetalShaderStages::Compute] = 0xffffffff;
 
-		for (uint32 Index = 0; Index < ML_MaxTextures; ++Index)
-		{
-			ShaderTextures[EMetalShaderStages::Compute].Textures[Index] = nullptr;
-			ShaderTextures[EMetalShaderStages::Compute].Usage[Index] = MTL::ResourceUsage(0);
-		}
-		ShaderTextures[EMetalShaderStages::Compute].Bound = 0;
+		ShaderTextures[EMetalShaderStages::Compute].ResetBound();
 
 		for (const auto& PackedGlobalArray : InComputeShader->Bindings.PackedGlobalArrays)
 		{
@@ -471,7 +469,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 		}
 		
 		// at this point, we need to fully set up an encoder/command buffer, so make a new one (autoreleased)
-		FMetalRenderPassDesc RenderPass = GetUnifiedRenderPassDescriptorPool().CreateDescriptor(Device.IsMetal4Device());
+		FMetalRenderPassDesc RenderPass = GetUnifiedRenderPassDescriptorPool().CreateDescriptor(bIsMetal4Device);
 
 		// if we need to do queries, write to the supplied query buffer
 		{
@@ -1113,10 +1111,10 @@ void FMetalStateCache::SetVertexStream(uint32 const Index, FMetalBufferPtr Buffe
 				uint8 const* BytesWithOffset = (((uint8 const*)VertexBuffers[Index].Bytes->Data) + Offset);
 				uint32 Len = VertexBuffers[Index].Bytes->Len - Offset;
 				
-				FMetalBufferPtr SideBuffer = IRSideUploadToBuffer(BytesWithOffset, Len);
-				CacheOrSkipResourceResidencyUpdate(SideBuffer->GetMTLBuffer(), EMetalShaderStages::Vertex, true);
-				
-				VertexBufferVAs[Index].addr = SideBuffer->GetGPUAddress();
+				const FMetalTransientAllocation SideBuffer = IRSideUploadToBuffer(BytesWithOffset, Len);
+				CacheOrSkipResourceResidencyUpdate(SideBuffer.Buffer, EMetalShaderStages::Vertex, true);
+
+				VertexBufferVAs[Index].addr = SideBuffer.GPUAddress;
 				VertexBufferVAs[Index].length = Length;
 			}
 			else
@@ -1427,7 +1425,7 @@ void FMetalStateCache::SetShaderBuffer(
 #if METAL_RHI_RAYTRACING
 		CurrentBufferBinding.AccelerationStructure = nullptr;
 #endif
-		if (!Device.IsMetal4Device())
+		if (!bIsMetal4Device)
 		{
 			CurrentBufferBinding.ReferencedResources = ReferencedResources;
 		}
@@ -1469,7 +1467,7 @@ void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, FMeta
 		CurrentBufferBinding.Buffer = nullptr;
 		CurrentBufferBinding.Bytes = nullptr;
 
-		if (!Device.IsMetal4Device())
+		if (!bIsMetal4Device)
 		{
 			CurrentBufferBinding.ReferencedResources = ReferencedResources;
 		}
@@ -1495,7 +1493,7 @@ void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, FMeta
 
 void FMetalStateCache::CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages const Frequency)
 {
-	if (Device.IsMetal4Device())
+	if (bIsMetal4Device)
 	{
 		return;
 	}
@@ -1503,13 +1501,8 @@ void FMetalStateCache::CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages 
 	HeapsUsedByStage[Frequency].Add(InHeap);
 }
 
-void FMetalStateCache::CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource)
+void FMetalStateCache::CacheResourceResidency(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource)
 {
-	if (Device.IsMetal4Device())
-	{
-		return;
-	}
-
 	if (InResource->heap())
 	{
 		HeapsUsedByStage[Frequency].Add(InResource->heap());
@@ -1527,7 +1520,7 @@ void FMetalStateCache::CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResou
 
 void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMetalShaderResourceView* SRV)
 {
-	if (Device.IsMetal4Device())
+	if (bIsMetal4Device)
 	{
 		return;
 	}
@@ -1575,7 +1568,7 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
 
 void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMetalUnorderedAccessView* UAV)
 {
-	if (Device.IsMetal4Device())
+	if (bIsMetal4Device)
 	{
 		return;
 	}
@@ -1639,7 +1632,7 @@ void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMe
 
 void FMetalStateCache::IRMakeTextureResident(EMetalShaderStages const Frequency, MTL::Texture* Texture)
 {
-	if (Device.IsMetal4Device())
+	if (bIsMetal4Device)
 	{
 		return;
 	}
@@ -1656,22 +1649,18 @@ void FMetalStateCache::IRMakeTextureResident(EMetalShaderStages const Frequency,
 	CacheOrSkipResourceResidencyUpdate(Texture, Frequency, true, true);
 }
 
-void FMetalStateCache::IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size, FMetalBufferPtr& Buffer)
+void FMetalStateCache::IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size)
 {
-	uint64 PackedUniformsVA;
-	if(!Buffer)
-	{
-		Buffer = IRSideUploadToBuffer(Bytes, Size);
-	}
-	
-	CacheOrSkipResourceResidencyUpdate(Buffer->GetMTLBuffer(), Frequency, true);
+	const FMetalTransientAllocation Allocation = IRSideUploadToBuffer(Bytes, Size);
+
+	CacheOrSkipResourceResidencyUpdate(Allocation.Buffer, Frequency, true);
 	check((uint32)Index < TopLevelABNumEntry);
-	CBVTable[Frequency][Index] = Buffer->GetGPUAddress();
+	CBVTable[Frequency][Index] = Allocation.GPUAddress;
 }
 
 void FMetalStateCache::IRBindUniformBuffer(EMetalShaderStages const Frequency, int32 Index, FMetalUniformBuffer* UB)
 {
-	FMetalBufferPtr Buffer = UB->BackingBuffer;
+	FMetalBuffer* Buffer = UB->BackingBuffer.GetReference();
 	CacheOrSkipResourceResidencyUpdate(Buffer->GetMTLBuffer(), Frequency, true);
 
 	check((uint32)Index < TopLevelABNumEntry);
@@ -1913,6 +1902,21 @@ void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::
 #endif
 	};
 
+	if (bIsMetal4Device && IsMetalBindlessEnabled())
+	{
+		UE::RHI::Private::SetUniformBufferResourcesFromTables<FUniformResourceBinder, FRHIUniformBuffer*[ML_MaxBuffers], uint32, /*bFullyBindless*/ true>(
+			  FUniformResourceBinder { *this, Frequency }
+			, *Shader
+			, DirtyUniformBuffers[Frequency]
+			, BoundUniformBuffers[Frequency]
+#if ENABLE_RHI_VALIDATION
+			, nullptr /*Tracker*/
+#endif
+		);
+
+		return;
+	}
+
 	UE::RHI::Private::SetUniformBufferResourcesFromTables(
 		  FUniformResourceBinder { *this, Frequency }
 		, *Shader
@@ -1925,14 +1929,14 @@ void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::
 }
 
 #if METAL_USE_METAL_SHADER_CONVERTER
-FMetalBufferPtr FMetalStateCache::IRSideUploadToBuffer(void const* Content, uint64 Size)
+FMetalTransientAllocation FMetalStateCache::IRSideUploadToBuffer(void const* Content, uint64 Size)
 {
 	FMetalTempAllocator* Allocator = Device.GetUniformAllocator();
 
-	FMetalBufferPtr Buffer = Allocator->Allocate(Size);
-	memcpy((uint8_t*)Buffer->Contents(), Content, Size);
-	
-	return Buffer;
+	const FMetalTransientAllocation Allocation = Allocator->AllocateTransient(Size);
+	memcpy(Allocation.Contents, Content, Size);
+
+	return Allocation;
 }
 
 template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType, typename TEnc>
@@ -2023,7 +2027,7 @@ void FMetalStateCache::IRMapVertexBuffers(TEnc* CommandEncoder, bool bBindForMes
     else
 #endif
     {
-		if(Device.IsMetal4Device())
+		if(bIsMetal4Device)
 		{
 			CommandEncoder->SetShaderBytes(MTL::FunctionType::FunctionTypeVertex, (const uint8*)VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
 		}
@@ -2696,9 +2700,10 @@ void FMetalStateCache::SetComputePipelineState(TEnc* CommandEncoder)
 			Pipeline = ComputeShader->GetPipeline(ComputeSpecConstants);
 			check(Pipeline);
 			CommandEncoder->SetComputePipelineState(Pipeline);
-			
+
 			PipelineBits &= EMetalPipelineFlagRasterMask;
 			PreviousComputeShader = ComputeShader;
+			PreviousComputePipeline = Pipeline;
 		}
     }
 	
@@ -2706,7 +2711,7 @@ void FMetalStateCache::SetComputePipelineState(TEnc* CommandEncoder)
 	{
 		if (!Pipeline)
 		{
-			Pipeline = ComputeShader->GetPipeline(ComputeSpecConstants);
+			Pipeline = PreviousComputePipeline;
 		}
 		check(Pipeline);
 		
@@ -2851,6 +2856,7 @@ void FMetalStateCache::ReleaseDescriptor(FMetalRenderPassDesc& Desc)
 void FMetalStateCache::ClearPreviousComputeState()
 {
 	PreviousComputeShader.SafeRelease();
+	PreviousComputePipeline.Reset();
 }
 
 #define METAL_INSTANTIATE_STATECACHE(TEnc) \

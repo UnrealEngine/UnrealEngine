@@ -20,7 +20,7 @@ class FMetalQueryBufferPool;
 class FMetalQueryResult;
 class FMetalDevice;
 class FMetalBuffer;
-typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
+typedef TRefCountPtr<FMetalBuffer> FMetalBufferPtr;
 
 //------------------------------------------------------------------------------
 

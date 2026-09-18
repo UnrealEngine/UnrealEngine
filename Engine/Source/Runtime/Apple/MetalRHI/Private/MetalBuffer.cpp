@@ -56,13 +56,14 @@ extern int32 GMetalResourcePurgeOnDelete;
 
 FMetalBuffer::~FMetalBuffer()
 {
-    Release();
+    FreeResource();
 }
 
 FMetalBuffer::FMetalBuffer(MTL::Buffer* Handle, FreePolicy InFreePolicy)
 : Buffer(Handle)
 , Allocator(nullptr)
 , SubRange(0, Handle->length())
+, GPUAddress(0)
 , OnFreePolicy(InFreePolicy)
 {
 	if(OnFreePolicy == FreePolicy::Owner)
@@ -76,11 +77,22 @@ FMetalBuffer::FMetalBuffer(MTL::Buffer* Handle, NS::Range Range, IMetalBufferAll
 : Buffer(Handle)
 , Allocator(InAllocator)
 , SubRange(Range)
+, GPUAddress(0)
 , OnFreePolicy(FreePolicy::BufferAllocator)
 {
 }
 
-void FMetalBuffer::Release()
+FMetalBuffer::FMetalBuffer(MTL::Buffer* Handle, NS::Range Range, IMetalBufferAllocator* InAllocator, uint64_t InGPUAddress)
+: Buffer(Handle)
+, Allocator(InAllocator)
+, SubRange(Range)
+, GPUAddress(InGPUAddress)
+, OnFreePolicy(FreePolicy::BufferAllocator)
+{
+	checkSlow(InGPUAddress == Handle->gpuAddress() + Range.location);
+}
+
+void FMetalBuffer::FreeResource()
 {
     check(!GIsRHIInitialized || (OnFreePolicy != FreePolicy::Owner || bMarkedDeleted));
     
@@ -1983,7 +1995,7 @@ FMetalBufferPtr FMetalResourceHeap::CreateBuffer(uint32 Size, uint32 Alignment, 
 void FMetalResourceHeap::ReleaseBuffer(FMetalBuffer* Buffer)
 {
 	// Pooled buffers carry FMetalPoolAllocator as their IMetalBufferAllocator and release straight
-	// back to it from FMetalBuffer::Release();
+	// back to it from FMetalBuffer::FreeResource();
     MTL::Buffer* MTLBuffer = Buffer->GetMTLBuffer();
 	MTL::StorageMode StorageMode = MTLBuffer->storageMode();
 

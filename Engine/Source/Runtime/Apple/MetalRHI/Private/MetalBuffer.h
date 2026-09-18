@@ -14,8 +14,6 @@
 
 class FMetalCommandQueueBase;
 class FMetalDevice;
-class FMetalBuffer;
-typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
 
 struct FMetalPooledBufferArgs
 {

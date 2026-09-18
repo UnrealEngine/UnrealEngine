@@ -63,11 +63,9 @@ struct FMetalDescriptorHeap
 	void UpdateDescriptorImmediately(FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry DescriptorData);
 	template<typename TEnc> void BindToEncoder(TEnc* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex)
 	{
-		FRHIDescriptorAllocatorRange AllocatedRange(0, 0);
-		if (Manager && Manager->GetAllocatedRange(AllocatedRange))
+		if (Manager)
 		{
-			uint32 DescriptorCount = AllocatedRange.Last;
-			const uint64 HeapSize = DescriptorCount * sizeof(IRDescriptorTableEntry);
+			const uint64 HeapSize = Manager->GetCapacity() * sizeof(IRDescriptorTableEntry);
 
 			Encoder->SetShaderBuffer(FunctionType, ResourceHeap->GetCurrentBuffer(), 0, HeapSize, BindIndex, MTL::ResourceUsageRead);
 		}

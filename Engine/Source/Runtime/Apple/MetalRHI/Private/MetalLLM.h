@@ -13,7 +13,7 @@
 #include "RHICoreStats.h"
 
 class FMetalBuffer;
-typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
+typedef TRefCountPtr<FMetalBuffer> FMetalBufferPtr;
 
 @interface FMetalDeallocHandler : FApplePlatformObject<NSObject>
 {

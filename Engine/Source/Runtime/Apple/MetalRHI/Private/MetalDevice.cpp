@@ -317,6 +317,27 @@ FMetalDevice* FMetalDevice::CreateDevice()
 	return MetalDevice;
 }
 
+uint32 FMetalDevice::GetMinimumLinearTextureAlignment(MTL::PixelFormat Format)
+{
+	checkf((uint32)Format < MaxCachedPixelFormats, TEXT("MTL::PixelFormat %u exceeds the alignment cache; raise MaxCachedPixelFormats."), (uint32)Format);
+	std::atomic<uint32>& Alignment = LinearTextureAlignment[(uint32)Format];
+
+	uint32 Value = Alignment.load(std::memory_order_relaxed);
+	if (Value == 0)
+	{
+		Value = Device->minimumLinearTextureAlignmentForPixelFormat(Format);
+		Alignment.store(Value, std::memory_order_relaxed);
+	}
+
+	return Value;
+}
+
+uint32 FMetalDevice::GetMinimumLinearTextureAlignment(EPixelFormat Format)
+{
+	check(Format < PF_MAX);
+	return GetMinimumLinearTextureAlignment((MTL::PixelFormat)GMetalBufferFormats[Format].LinearTextureFormat);
+}
+
 FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
 	: Device(MetalDevice)
 	, Heap(*this)

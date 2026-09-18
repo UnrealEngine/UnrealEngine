@@ -373,12 +373,12 @@ void FMetalRHIBuffer::ReleaseBuffer()
 		{
 			if (FMetalPoolAllocator* PoolAllocator = BufferAllocator->AsPoolAllocator())
 			{
-				PoolAllocator->ClearAllocationOwner(CurrentBuffer.Get());
+				PoolAllocator->ClearAllocationOwner(CurrentBuffer.GetReference());
 			}
 		}
 
 		FMetalDynamicRHI::Get().DeferredDelete(CurrentBuffer);
-		CurrentBuffer.Reset();
+		CurrentBuffer.SafeRelease();
 	}
 } 
 
@@ -438,7 +438,7 @@ bool FMetalRHIBuffer::OnAllocationMoved(const FRHIPoolMoveRequest& Request)
 		return false;
 	}
 
-	Allocator->RekeyLiveAllocation(CurrentBuffer.Get(), NewBuffer.Get());
+	Allocator->RekeyLiveAllocation(CurrentBuffer.GetReference(), NewBuffer.GetReference());
 	CurrentBuffer = NewBuffer;
 
 	// Repoints every linked SRV/UAV and their bindless descriptors
@@ -677,11 +677,11 @@ void FMetalRHIBuffer::TakeOwnership(FMetalRHIBuffer& Other)
 	{
 		if (FMetalPoolAllocator* Allocator = CurrentBuffer->GetAllocator()->AsPoolAllocator())
 		{
-			Allocator->TransferAllocationOwner(CurrentBuffer.Get(), this);
+			Allocator->TransferAllocationOwner(CurrentBuffer.GetReference(), this);
 		}
 	}
 
-	Other.CurrentBuffer.Reset();
+	Other.CurrentBuffer.SafeRelease();
     Other.TransferBuffer = nullptr;
     Other.CurrentLockMode = RLM_Num;
     Other.LockOffset = 0;

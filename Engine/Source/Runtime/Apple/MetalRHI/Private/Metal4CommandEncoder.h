@@ -275,7 +275,7 @@ public:
 private:
 	MTL4ArgumentTablePtr& AllocateArgumentTable(MTL::FunctionType FunctionType);
 
-	void SetShaderBufferInternal(MTL::FunctionType Function, FMetalBufferPtr Buffer, uint32 Offset, uint32 Index);
+	void SetShaderBufferInternal(MTL::FunctionType Function, const FMetalBufferPtr& Buffer, uint32 Offset, uint32 Index);
 
 	void EnsureComputeEncoderForBlit();
 

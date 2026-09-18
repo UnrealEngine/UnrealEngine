@@ -11,6 +11,7 @@
 #include "MetalRenderPassDesc.h"
 #include "MetalResources.h"
 #include "MetalState.h"
+#include "MetalTempAllocator.h"
 #include "MetalUniformBuffer.h"
 #include "Shaders/MetalShaderParameterCache.h"
 #include "MetalRHIRenderQuery.h"
@@ -122,21 +123,28 @@ public:
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 	void CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages const Frequency);
-	void CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource = false);
-	
+
+	void CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource = false)
+	{
+		if (!bIsMetal4Device)
+		{
+			CacheResourceResidency(InResource, Frequency, bReadOnly, bForceUseResource);
+		}
+	}
+
     void IRMakeSRVResident(EMetalShaderStages const Frequency, FMetalShaderResourceView* SRV);
     void IRMakeUAVResident(EMetalShaderStages const Frequency, FMetalUnorderedAccessView* UAV);
     void IRMakeTextureResident(EMetalShaderStages const Frequency, MTL::Texture* Texture);
     
     void IRBindUniformBuffer(EMetalShaderStages const Frequency, int32 Index, FMetalUniformBuffer* UB);
-    void IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size, FMetalBufferPtr& Buffer);
+    void IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size);
 
 	/*
-	 * Write GPU data to ring buffer on CPU, returns GPU address of data written
+	 * Write GPU data to ring buffer on CPU, returns the window it was written to
 	 * @param Content Data to upload
 	 * @param Size Size in bytes
 	 */
-	FMetalBufferPtr IRSideUploadToBuffer(void const* Content, uint64 Size);
+	FMetalTransientAllocation IRSideUploadToBuffer(void const* Content, uint64 Size);
 	
 	template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType, typename TEnc>
 	void FlushUsedResources(TEnc* Encoder);
@@ -230,6 +238,10 @@ public:
 	MTL::StoreAction GetStencilStoreAction() const { return StencilStore; }
 
 private:
+#if METAL_USE_METAL_SHADER_CONVERTER
+	void CacheResourceResidency(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource);
+#endif
+
 	void SetDepthStencilState(FMetalDepthStencilState* InDepthStencilState);
 	void SetRasterizerState(FMetalRasterizerState* InRasterizerState);
 	
@@ -293,6 +305,16 @@ private:
 		MTL::ResourceUsage Usage[ML_MaxTextures];
 		/** A bitmask for which textures were bound by the application where a bit value of 1 is bound and 0 is unbound. */
 		FMetalTextureMask Bound;
+
+		void ResetBound()
+		{
+			for (uint32 Index = 0; Index < ML_MaxTextures; ++Index)
+			{
+				Textures[Index] = nullptr;
+				Usage[Index] = MTL::ResourceUsage(0);
+			}
+			Bound = 0;
+		}
 	};
 	
 	/** A structure of arrays for the current sampler binding settings. */
@@ -309,12 +331,14 @@ private:
 	void InternalResetStageBindings();
 	
 	FMetalDevice& Device;
+
+	const bool bIsMetal4Device;
 	
 	FMetalShaderParameterCache ShaderParameters[EMetalShaderStages::Num];
 
 	uint32 SampleCount;
 
-	TSet<TRefCountPtr<FRHIUniformBuffer>> ActiveUniformBuffers;
+	TArray<TRefCountPtr<FRHIUniformBuffer>> ActiveUniformBuffers;
 	FRHIUniformBuffer* BoundUniformBuffers[EMetalShaderStages::Num][ML_MaxBuffers];
 	
 	/** Bitfield for which uniform buffers are dirty */
@@ -352,6 +376,7 @@ private:
 	TRefCountPtr<FMetalGraphicsPipelineState> GraphicsPSO;
 	TRefCountPtr<FMetalComputeShader> ComputeShader;
 	TRefCountPtr<FMetalComputeShader> PreviousComputeShader;
+	FMetalShaderPipelinePtr PreviousComputePipeline;
 	FSpecializationContainerType ComputeSpecConstants;
 	
 	uint32 StencilRef;
