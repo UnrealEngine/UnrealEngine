@@ -284,14 +284,7 @@ bool UMeshBasedModifierBase::SetMeshComponent(UDynamicMeshComponent* DynamicMesh
 
 	if (bMarkDirty)
 	{
-		// The "mark dirty" flag is always false in the construction script because it will run on a freshly constructed
-		// instance of this component whenever the UCS is executed. However, we never need to call modify in those cases
-		// because (in theory) any case which reexecutes the UCS or would change the paths here would also dirty this package,
-		// thereby bypassing our need to call modify.
-		if (!IsOwnerRunningUserConstructionScript())
-		{
-			Modify();
-		}
+		Modify();
 		
 		MeshSourceMode = EModifierMeshSourceMode::DynamicMeshComponent;
 		MeshComponent = ComponentReference;

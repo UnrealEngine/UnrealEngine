@@ -8,6 +8,7 @@
 #include "DynamicMesh/MeshNormals.h"
 #include "Operations/MeshClusterSimplifier.h"
 #include "PrimitiveDrawingUtils.h"
+#include "UObject/Package.h"
 
 #include "ToolSetupUtil.h" // For standard ModelingComponents materials
 
@@ -478,11 +479,20 @@ void UBooleanModifier::ProcessMeshInstance(FDynamicMesh3& OutMesh)
 
 void UBooleanModifier::PostUpdateMeshInstance(const FDynamicMesh3& MeshInstanceData)
 {
+	RefreshToolPreviewMesh(MeshInstanceData);
+}
+
+void UBooleanModifier::RefreshToolPreviewMesh(const FDynamicMesh3& MeshInstanceData)
+{
+	// This function creates a new component on the parent actor which would otherwise set the dirty flag on the owning package.
+	// This is entirely transient data, so we should restore the dirty flag after the following operations:
+	UPackage* PackageToReset = (GetPackage() && !GetPackage()->IsDirty()) ? GetPackage() : nullptr;
+
 	if (MeshInstanceData.VertexCount() > 0)
 	{
 		if (!ToolPreviewComponent)
 		{
-			ToolPreviewComponent = NewObject<UDynamicMeshComponent>(this);
+			ToolPreviewComponent = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
 			ToolPreviewComponent->SetIsVisualizationComponent(true);
 			ToolPreviewComponent->SetupAttachment(this);
 			ToolPreviewComponent->RegisterComponent();
@@ -504,6 +514,11 @@ void UBooleanModifier::PostUpdateMeshInstance(const FDynamicMesh3& MeshInstanceD
 			ToolPreviewComponent->DestroyComponent();
 			ToolPreviewComponent = nullptr;
 		}
+	}
+
+	if (PackageToReset)
+	{
+		PackageToReset->ClearDirtyFlag();
 	}
 }
 

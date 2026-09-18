@@ -225,6 +225,8 @@ public:
 	UE_API virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;
 
 private:
+	
+	void RefreshToolPreviewMesh(const FDynamicMesh3& MeshInstanceData);
 
 	UE_API virtual void PostUpdateMeshInstance(const FDynamicMesh3& MeshInstanceData) override;
 
