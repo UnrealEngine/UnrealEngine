@@ -16,6 +16,10 @@ class SRigHierarchyItem : public STableRow<TSharedPtr<FRigHierarchyTreeElement>>
 public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned);
+
+	/** Returns ESelectionMode::None while the tree view holds this row's element to be unselectable. */
+	virtual ESelectionMode::Type GetSelectionMode() const override;
+
 	void OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
 	static TPair<const FSlateBrush*, FSlateColor> GetBrushForElementType(const URigHierarchy* InHierarchy, const FRigHierarchyKey& InKey);
@@ -23,6 +27,7 @@ public:
 
 private:
 	TWeakPtr<FRigHierarchyTreeElement> WeakRigTreeElement;
+	TWeakPtr<SRigHierarchyTreeView> WeakTreeView;
 	FRigHierarchyTreeDelegates Delegates;
 
 	FText GetNameForUI() const;
