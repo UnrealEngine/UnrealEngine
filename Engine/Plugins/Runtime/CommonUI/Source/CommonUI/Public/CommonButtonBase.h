@@ -945,6 +945,8 @@ private:
 	/** True if interaction with this button is currently enabled */
 	uint8 bInteractionEnabled:1;
 
+	bool bIsSettingSelected = false;
+
 public:
 	/** The type of mouse action required by the user to trigger the button's 'Click' */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, meta = (ExposeOnSpawn = true))

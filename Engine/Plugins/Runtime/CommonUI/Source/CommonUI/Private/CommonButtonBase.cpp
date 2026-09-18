@@ -1091,6 +1091,17 @@ void UCommonButtonBase::SetIsLocked(bool bInIsLocked)
 
 void UCommonButtonBase::SetSelectedInternal(bool bInSelected, bool bAllowSound /*= true*/, bool bBroadcast /*= true*/)
 {
+	if (bIsSettingSelected)
+    {
+        // Re-entrant call a delegate fired by NativeOnSelected is trying to select/deselect again. Bail out.
+        ensureMsgf(false, TEXT("Re-entrant call to SetSelectedInternal on %s — "
+                               "check Blueprint delegates bound to OnSelected/OnDeselected"),
+                   *GetName());
+        return;
+    }
+
+    TGuardValue<bool> ReentrancyGuard(bIsSettingSelected, true);
+
 	bool bValueChanged = bInSelected != bSelected;
 
 	bSelected = bInSelected;
