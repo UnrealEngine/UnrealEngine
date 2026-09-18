@@ -33,6 +33,7 @@ public class CharacterEditInteractiveTools : ModuleRules
 			"ContentBrowser",
 			"EditorWidgets",
 			"StructUtilsEditor",
+			"DataHierarchyEditor",
 		});
 	}
 }

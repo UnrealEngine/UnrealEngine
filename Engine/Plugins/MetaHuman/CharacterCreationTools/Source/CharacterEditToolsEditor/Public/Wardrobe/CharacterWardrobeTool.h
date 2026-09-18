@@ -5,6 +5,7 @@
 // Core
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Delegates/Delegate.h"
 #include "Misc/NotNull.h"
 #include "Math/Color.h"
 #include "Templates/Function.h"
@@ -18,10 +19,12 @@
 
 #define UE_API CHARACTEREDITTOOLSEDITOR_API
 
+class UCharacterMaterialEditConfig;
 class UCharacterWardrobeItemState;
 class UCharacterWardrobeToolConfig;
 class UMetaHumanCollection;
 class UMetaHumanInstance;
+class UMetaHumanItemPipeline;
 class UMetaHumanWardrobeItem;
 struct FInstancedPropertyBag;
 struct FMetaHumanPaletteItemPath;
@@ -36,6 +39,8 @@ class UCharacterWardrobeTool : public UCharacterEditToolBase
 	GENERATED_BODY()
 
 public:
+	DECLARE_DELEGATE_RetVal_OneParam(const UCharacterMaterialEditConfig*, FMaterialEditConfigResolverDelegate, TNotNull<const UMetaHumanItemPipeline*>);
+
 	//~ Setup
 	struct FInitParams
 	{
@@ -44,6 +49,9 @@ public:
 
 		/** Catalog of default wardrobe items offered per slot. */
 		TNotNull<const UCharacterWardrobeToolConfig*> Config;
+
+		/** Lets the host provide material hierarchy data without a dependency on its pipeline types. */
+		FMaterialEditConfigResolverDelegate ResolveMaterialEditConfig;
 	};
 
 	/** Seeds state: the edited Collection and the default-items catalog. Call once. */
@@ -196,6 +204,8 @@ protected:
 	//~End UCharacterEditToolBase interface
 
 private:
+	FMaterialEditConfigResolverDelegate ResolveMaterialEditConfig;
+
 	/**
 	 * Records the tool and its Collection for undo (call before a mutation, within a transaction).
 	 *

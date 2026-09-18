@@ -79,10 +79,14 @@ class UCharacterMaterialEditMapping : public UObject
 	GENERATED_BODY()
 
 public:
+	/**
+	 * Returns the full source dot-paths referenced by Apply. This does not validate targets.
+	 * Overrides that read additional sources in Apply must also extend this list.
+	 */
+	UE_API virtual TArray<FName> GetMappedProperties() const;
+
 	/** Applies this group's entries onto their slots' MIDs. No-op base, for UI-only kinds that apply elsewhere. */
-	virtual void Apply(const FCharacterMaterialEditApplyContext& InContext) const
-	{
-	}
+	UE_API virtual void Apply(const FCharacterMaterialEditApplyContext& InContext) const;
 
 protected:
 	/** The owning config (the group is instanced under it), or null. */

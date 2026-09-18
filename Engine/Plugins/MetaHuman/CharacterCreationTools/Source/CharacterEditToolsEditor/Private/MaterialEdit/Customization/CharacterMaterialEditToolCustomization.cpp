@@ -5,6 +5,9 @@
 // Core
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Templates/UnrealTemplate.h"
+#include "Templates/Function.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "Misc/NotNull.h"
@@ -36,11 +39,13 @@
 
 // StructUtilsEditor
 #include "InstancedStructDetails.h"
+#include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
 
 // UnrealEd
 #include "ObjectEditorUtils.h"
 
 // CharacterEditToolsEditor
+#include "MaterialEdit/Customization/CharacterMaterialEditHierarchyDetails.h"
 #include "MaterialEdit/Widgets/STextureSelectionComboBox.h"
 #include "MaterialEdit/Widgets/SUVColorPicker.h"
 
@@ -99,11 +104,11 @@ namespace
 
 	/**
 	 * Node builder that renders an FInstancedStruct's inner rows and, for each UV mapping the config
-	 * declares, replaces the mapping's two scalar (U/V) rows with a single SUVColorPicker and collapses
-	 * the V row.
+	 * declares, replaces eligible visible scalar (U/V) pairs with a single SUVColorPicker. Merged V
+	 * channels are excluded before hierarchy groups are created.
 	 *
 	 * The config drives the pairing: each FCharacterMaterialEditUVMapping names its two channel leaves by path
-	 * (PropertyU/PropertyV), and this builder pairs the rows by matching each leaf's dot-path against those
+	 * (PropertyU/PropertyV), and this builder preplans visible pairs by matching each leaf's dot-path against those
 	 * names (keyed by the mapping's index). Texture-selection leaves are matched the same way, against a
 	 * mapping's PropertyName. The builder reads no leaf metadata at all — pairing is entirely config-driven.
 	 * The config also supplies the swatch texture and the localizable Label per control. Nested grouping
@@ -117,15 +122,41 @@ namespace
 	public:
 		FUVColorPickerStructDetails(
 			TSharedPtr<IPropertyHandle> InStructProperty,
-			TConstArrayView<const FCharacterMaterialEditUVMapping*> InUVMappings,
-			TConstArrayView<const FCharacterMaterialEditTextureSelectionMapping*> InTextureSelectionMappings)
-			: FInstancedStructDataDetails(InStructProperty)
-			, UVMappings(InUVMappings)
-			, TextureSelectionMappings(InTextureSelectionMappings)
+			TNotNull<const UCharacterMaterialEditConfig*> InConfig)
+			: FInstancedStructDataDetails{ InStructProperty }
+			, Config(&*InConfig)
+			, HierarchyDetails(MakeShared<FCharacterMaterialHierarchyDetails>())
 		{
 		}
 
+		TSharedRef<SWidget> CreateViewOptionsWidget(TWeakPtr<IPropertyUtilities> PropertyUtilities)
+		{
+			const TWeakPtr<FUVColorPickerStructDetails> WeakThis = SharedThis(this);
+			return HierarchyDetails->CreateViewOptionsWidget(
+				[WeakThis]() -> const UPropertyBagHierarchyRoot*
+				{
+					const TSharedPtr<FUVColorPickerStructDetails> Details = WeakThis.Pin();
+					return Details ? Details->GetHierarchyRoot() : nullptr;
+				},
+				FSimpleDelegate::CreateSPLambda(this, [this]()
+				{
+					bLayoutRefreshRequested = true;
+				}), PropertyUtilities);
+		}
+
 		//~Begin FInstancedStructDataDetails interface
+		virtual void Tick(float DeltaTime) override
+		{
+			FInstancedStructDataDetails::Tick(DeltaTime);
+			const uint32 LayoutHash = CalculateLayoutHash();
+			if (bLayoutRefreshRequested || LayoutHash != LastLayoutHash)
+			{
+				bLayoutRefreshRequested = false;
+				LastLayoutHash = LayoutHash;
+				OnRegenerateChildren.ExecuteIfBound();
+			}
+		}
+
 		virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) override
 		{
 			const TSharedPtr<IPropertyHandle> Handle = ChildRow.GetPropertyHandle();
@@ -137,6 +168,7 @@ namespace
 
 			// The leaf's dot-path (a flat name for a property bag) drives the data-authored matching below.
 			const FName LeafPath(*MakeLeafPath(Property));
+			HierarchyDetails->AddUnmappedWarning(ChildRow, LeafPath);
 
 			// A texture-selection leaf is rendered as a thumbnail combo box instead of the default enum
 			// dropdown. It is identified by being named in a texture-selection mapping (matched by leaf path).
@@ -151,36 +183,77 @@ namespace
 				return;
 			}
 
-			// Pair the leaf with a config UV mapping by matching its path against PropertyU/PropertyV, keyed by
-			// the mapping's index. Once both channel rows have arrived, the U row becomes the picker.
-			const int32 MappingIndex = UVMappings.IndexOfByPredicate(
-				[&LeafPath](const FCharacterMaterialEditUVMapping* InMapping) { return InMapping && (InMapping->PropertyU == LeafPath || InMapping->PropertyV == LeafPath); });
-			if (MappingIndex == INDEX_NONE)
+			const int32 MappingIndex = FindUVMappingIndex(LeafPath);
+			if (const FColorPickerPair* Pair = ColorPickerPairs.Find(MappingIndex);
+				Pair && UVMappings[MappingIndex]->PropertyU == LeafPath)
 			{
-				return;
+				BuildPicker(ChildRow, MappingIndex, *Pair);
 			}
-
-			FPendingPair& Pair = PendingPairs.FindOrAdd(MappingIndex);
-			if (UVMappings[MappingIndex]->PropertyU == LeafPath)
-			{
-				Pair.UHandle = Handle;
-				Pair.URow = &ChildRow;
-			}
-			else
-			{
-				Pair.VHandle = Handle;
-				Pair.VRow = &ChildRow;
-			}
-
-			TryBuildPicker(MappingIndex);
 		}
 		//~End FInstancedStructDataDetails interface
 
 	protected:
 		//~Begin FInstancedStructDataDetails interface
+		virtual void AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties) override
+		{
+			bLayoutRefreshRequested = false;
+			CategoryGroups.Reset();
+			PathStack.Reset();
+			RefreshMappings();
+			TArray<TSharedPtr<IPropertyHandle>> FilteredProperties = ChildProperties;
+			FilteredProperties.RemoveAll([this](const TSharedPtr<IPropertyHandle>& Handle)
+			{
+				return !HasVisibleLeaf(Handle);
+			});
+
+			const UPropertyBagHierarchyRoot* Root = GetHierarchyRoot();
+			LastLayoutHash = CalculateLayoutHash();
+			TArray<TSharedPtr<IPropertyHandle>> VisibleProperties;
+			TGuardValue<bool> HierarchyGuard(bUsesHierarchy,
+				HierarchyDetails->GetVisibleProperties(Root, FilteredProperties, VisibleProperties));
+			if (!bUsesHierarchy)
+			{
+				VisibleProperties = FilteredProperties;
+			}
+			HierarchyDetails->UpdatePropertyCounts(ChildProperties, VisibleProperties, /*bFilterNestedProperties*/ true);
+			PrepareColorPickerPairs(VisibleProperties);
+
+			if (bUsesHierarchy)
+			{
+				HierarchyDetails->AddRows(ChildBuilder, Root, FilteredProperties,
+					[this, &ChildBuilder](TSharedPtr<IPropertyHandle> ChildHandle, IDetailGroup* Group)
+					{
+						AddChildRow(ChildBuilder, ChildHandle, Group);
+					},
+					[this](TSharedPtr<IPropertyHandle> ChildHandle)
+					{
+						return HasVisibleLeaf(ChildHandle);
+					});
+			}
+			else
+			{
+				// The base builder also creates category groups before calling AddChildRow.
+				VisibleProperties.RemoveAll([this](const TSharedPtr<IPropertyHandle>& Handle)
+				{
+					return !HasVisibleLeaf(Handle);
+				});
+				FInstancedStructDataDetails::AddChildRows(ChildBuilder, VisibleProperties);
+			}
+
+			// Widgets retain the handles and texture; no detail row pointers survive generation.
+			ColorPickerPairs.Reset();
+			MergedVPaths.Reset();
+		}
+
 		virtual void AddChildRow(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> ChildHandle, IDetailGroup* PropertyGroup) override
 		{
-			const FStructProperty* ChildStructProperty = ChildHandle.IsValid() ? CastField<FStructProperty>(ChildHandle->GetProperty()) : nullptr;
+			const FProperty* ChildProperty = ChildHandle.IsValid() && ChildHandle->IsValidHandle() ? ChildHandle->GetProperty() : nullptr;
+			if (!ChildProperty || !HasVisibleLeaf(ChildHandle))
+			{
+				return;
+			}
+
+			const FStructProperty* ChildStructProperty = CastField<FStructProperty>(ChildProperty);
 			if (ChildStructProperty && !UCharacterMaterialEditConfig::IsLeafValueStruct(ChildStructProperty->Struct))
 			{
 				// Render the grouping struct as an expandable group and recurse, so its leaf rows still pass
@@ -206,7 +279,7 @@ namespace
 
 			// Category grouping for top-level non-struct properties, mirroring the default details panel's
 			// category sections. Properties already inside a struct group skip this — they're already nested.
-			if (!PropertyGroup && ChildHandle.IsValid())
+			if (!bUsesHierarchy && !PropertyGroup && ChildHandle.IsValid())
 			{
 				if (const FProperty* Property = ChildHandle->GetProperty())
 				{
@@ -229,43 +302,190 @@ namespace
 		//~End FInstancedStructDataDetails interface
 
 	private:
-		/** Per-mapping bookkeeping while the two channel rows arrive (one at a time) from OnChildRowAdded. */
-		struct FPendingPair
+		const UPropertyBagHierarchyRoot* GetHierarchyRoot() const
+		{
+			return Config.IsValid() ? Cast<UPropertyBagHierarchyRoot>(Config->PropertyHierarchy) : nullptr;
+		}
+
+		uint32 CalculateLayoutHash() const
+		{
+			return HashCombineFast(GetTypeHash(Config.Get()),
+				FCharacterMaterialHierarchyDetails::CalculateHierarchyHash(GetHierarchyRoot()));
+		}
+
+		// Check compound contents before allocating any ancestor groups.
+		bool HasVisibleLeaf(const TSharedPtr<IPropertyHandle>& Handle)
+		{
+			const FProperty* Property = Handle.IsValid() && Handle->IsValidHandle() ? Handle->GetProperty() : nullptr;
+			if (!Property || MergedVPaths.Contains(FName(*MakeLeafPath(Property))))
+			{
+				return false;
+			}
+
+			const FStructProperty* GroupingStructProperty = CastField<FStructProperty>(Property);
+			if (!GroupingStructProperty || UCharacterMaterialEditConfig::IsLeafValueStruct(GroupingStructProperty->Struct))
+			{
+				return HierarchyDetails->ShouldShowProperty(FName(*MakeLeafPath(Property)));
+			}
+
+			PathStack.Push(GroupingStructProperty->GetFName());
+			uint32 NumChildren = 0;
+			Handle->GetNumChildren(NumChildren);
+			bool bHasVisibleLeaf = false;
+			for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+			{
+				if (HasVisibleLeaf(Handle->GetChildHandle(ChildIndex)))
+				{
+					bHasVisibleLeaf = true;
+					break;
+				}
+			}
+			PathStack.Pop();
+			return bHasVisibleLeaf;
+		}
+
+		void RefreshMappings()
+		{
+			HierarchyDetails->ResetMappingConfig();
+			// Config edits can reallocate mapping arrays between details rebuilds.
+			UVMappings.Reset();
+			TextureSelectionMappings.Reset();
+			if (!Config.IsValid())
+			{
+				return;
+			}
+
+			HierarchyDetails->UpdateMappingConfig(Config.Get());
+			for (UCharacterMaterialEditMapping* Mapping : Config->Mappings)
+			{
+				if (const UCharacterMaterialEditUVMappings* UVGroup = Cast<UCharacterMaterialEditUVMappings>(Mapping))
+				{
+					for (const FCharacterMaterialEditUVMapping& Entry : UVGroup->Mappings)
+					{
+						UVMappings.Add(&Entry);
+					}
+				}
+				else if (const UCharacterMaterialEditTextureSelectionMappings* TextureSelectionGroup = Cast<UCharacterMaterialEditTextureSelectionMappings>(Mapping))
+				{
+					for (const FCharacterMaterialEditTextureSelectionMapping& Entry : TextureSelectionGroup->Mappings)
+					{
+						TextureSelectionMappings.Add(&Entry);
+					}
+				}
+			}
+		}
+
+		int32 FindUVMappingIndex(FName LeafPath) const
+		{
+			return UVMappings.IndexOfByPredicate(
+				[LeafPath](const FCharacterMaterialEditUVMapping* InMapping)
+				{
+					return InMapping && (InMapping->PropertyU == LeafPath || InMapping->PropertyV == LeafPath);
+				});
+		}
+
+		/** Handles and texture are retained until widgets take ownership; no detail row is retained. */
+		struct FColorPickerPair
 		{
 			TSharedPtr<IPropertyHandle> UHandle;
 			TSharedPtr<IPropertyHandle> VHandle;
-			IDetailPropertyRow* URow = nullptr;
-			IDetailPropertyRow* VRow = nullptr;
+			TStrongObjectPtr<UTexture2D> Texture;
+			bool bAmbiguous = false;
 		};
 
-		/** Once both channel rows of the mapping at <InMappingIndex> are known, swap the U row for the picker and collapse the V row. */
-		void TryBuildPicker(int32 InMappingIndex)
+		void PrepareColorPickerPairs(const TArray<TSharedPtr<IPropertyHandle>>& VisibleProperties)
 		{
-			FPendingPair* Pair = PendingPairs.Find(InMappingIndex);
-			if (!Pair || !Pair->UHandle.IsValid() || !Pair->VHandle.IsValid() || !Pair->URow || !Pair->VRow)
+			ColorPickerPairs.Reset();
+			MergedVPaths.Reset();
+			TFunction<void(const TSharedPtr<IPropertyHandle>&)> Visit;
+			Visit = [this, &Visit](const TSharedPtr<IPropertyHandle>& Handle)
 			{
-				return;
+				const FProperty* Property = Handle.IsValid() && Handle->IsValidHandle() ? Handle->GetProperty() : nullptr;
+				if (!Property)
+				{
+					return;
+				}
+
+				// Mirror AddChildRow's grouping-struct descent, including its dot-path matching.
+				const FStructProperty* GroupingStructProperty = CastField<FStructProperty>(Property);
+				if (GroupingStructProperty && !UCharacterMaterialEditConfig::IsLeafValueStruct(GroupingStructProperty->Struct))
+				{
+					PathStack.Push(GroupingStructProperty->GetFName());
+					uint32 NumChildren = 0;
+					Handle->GetNumChildren(NumChildren);
+					for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+					{
+						Visit(Handle->GetChildHandle(ChildIndex));
+					}
+					PathStack.Pop();
+					return;
+				}
+
+				const FName LeafPath(*MakeLeafPath(Property));
+				if (!HierarchyDetails->ShouldShowProperty(LeafPath))
+				{
+					return;
+				}
+				// Texture-selection mappings claim their leaves even when their widget cannot be built.
+				if (TextureSelectionMappings.ContainsByPredicate(
+					[LeafPath](const FCharacterMaterialEditTextureSelectionMapping* InMapping)
+					{
+						return InMapping && InMapping->PropertyName == LeafPath;
+					}))
+				{
+					return;
+				}
+
+				// Use the first matching config entry, just as row customization does.
+				const int32 MappingIndex = FindUVMappingIndex(LeafPath);
+				if (MappingIndex == INDEX_NONE)
+				{
+					return;
+				}
+				FColorPickerPair& Pair = ColorPickerPairs.FindOrAdd(MappingIndex);
+				TSharedPtr<IPropertyHandle>& ChannelHandle = UVMappings[MappingIndex]->PropertyU == LeafPath
+					? Pair.UHandle : Pair.VHandle;
+				Pair.bAmbiguous |= ChannelHandle.IsValid();
+				ChannelHandle = Handle;
+			};
+			for (const TSharedPtr<IPropertyHandle>& Handle : VisibleProperties)
+			{
+				Visit(Handle);
 			}
 
-			// The swatch texture and the localizable row label come from the matched config entry.
+			for (auto PairIt = ColorPickerPairs.CreateIterator(); PairIt; ++PairIt)
+			{
+				FColorPickerPair& Pair = PairIt.Value();
+				const FProperty* UProperty = Pair.UHandle.IsValid() && Pair.UHandle->IsValidHandle() ? Pair.UHandle->GetProperty() : nullptr;
+				const FProperty* VProperty = Pair.VHandle.IsValid() && Pair.VHandle->IsValidHandle() ? Pair.VHandle->GetProperty() : nullptr;
+				if (!Pair.bAmbiguous && UProperty && VProperty && Pair.UHandle != Pair.VHandle
+					&& UProperty->ArrayDim == 1 && VProperty->ArrayDim == 1 && UProperty->SameType(VProperty)
+					&& (UProperty->IsA<FFloatProperty>() || UProperty->IsA<FDoubleProperty>()))
+				{
+					Pair.Texture.Reset(UVMappings[PairIt.Key()]->ColorPickerTexture.LoadSynchronous());
+				}
+				if (!Pair.Texture.IsValid())
+				{
+					// Incomplete, filtered, invalid, or missing-texture pairs stay ordinary rows.
+					PairIt.RemoveCurrent();
+					continue;
+				}
+				MergedVPaths.Add(UVMappings[PairIt.Key()]->PropertyV);
+			}
+		}
+
+		/** Builds the U row once; its V channel was excluded before row/group creation. */
+		void BuildPicker(IDetailPropertyRow& ChildRow, int32 InMappingIndex, const FColorPickerPair& Pair)
+		{
 			const FCharacterMaterialEditUVMapping& Mapping = *UVMappings[InMappingIndex];
-
-			UTexture2D* ColorPickerTexture = Mapping.ColorPickerTexture.LoadSynchronous();
-			if (!ColorPickerTexture)
-			{
-				// Nothing to sample; leave the default two rows untouched.
-				PendingPairs.Remove(InMappingIndex);
-				return;
-			}
-
-			const TSharedPtr<IPropertyHandle> LocalU = Pair->UHandle;
-			const TSharedPtr<IPropertyHandle> LocalV = Pair->VHandle;
+			const TSharedPtr<IPropertyHandle> LocalU = Pair.UHandle;
+			const TSharedPtr<IPropertyHandle> LocalV = Pair.VHandle;
 
 			// Prefer the config's localizable Label; fall back to the U property's display name if it is unset.
 			const FText Label = Mapping.Label.IsEmpty() ? LocalU->GetPropertyDisplayName() : Mapping.Label;
 
-			Pair->URow->CustomWidget()
-				// The picker replaces the U row and hides the V row, so the row's reset arrow would otherwise
+			ChildRow.CustomWidget()
+				// The picker replaces both channels, so the row's reset arrow would otherwise
 				// only reset U. Override it to reset both channels (and to show whenever either differs).
 				.OverrideResetToDefault(FResetToDefaultOverride::Create(
 					FIsResetToDefaultVisible::CreateLambda([LocalU, LocalV](TSharedPtr<IPropertyHandle>)
@@ -288,7 +508,7 @@ namespace
 				.MaxDesiredWidth(160.0f)
 				[
 					SNew(SUVColorPicker)
-					.ColorPickerTexture(ColorPickerTexture)
+					.ColorPickerTexture(Pair.Texture.Get())
 					.ColorPickerLabel(Label)
 					.ULabelOverride(LocalU->GetPropertyDisplayName())
 					.VLabelOverride(LocalV->GetPropertyDisplayName())
@@ -305,13 +525,6 @@ namespace
 						WriteScalarHandle(LocalV, InUV.Y, Flags);
 					})
 				];
-
-			// The V channel is edited inside the picker; hide its standalone row.
-			LocalV->MarkHiddenByCustomization();
-			Pair->VRow->Visibility(EVisibility::Collapsed);
-
-			// Reset so a later rebuild of the children re-pairs cleanly.
-			PendingPairs.Remove(InMappingIndex);
 		}
 
 		/** Builds the leaf's dot-separated path from the recursion stack (ancestor structs + leaf name). */
@@ -436,9 +649,16 @@ namespace
 				];
 		}
 
+		TWeakObjectPtr<const UCharacterMaterialEditConfig> Config;
+		TSharedRef<FCharacterMaterialHierarchyDetails> HierarchyDetails;
+		uint32 LastLayoutHash = 0;
+		bool bUsesHierarchy = false;
+		bool bLayoutRefreshRequested = false;
+
 		TArray<const FCharacterMaterialEditUVMapping*> UVMappings;
 		TArray<const FCharacterMaterialEditTextureSelectionMapping*> TextureSelectionMappings;
-		TMap<int32, FPendingPair> PendingPairs;
+		TMap<int32, FColorPickerPair> ColorPickerPairs;
+		TSet<FName> MergedVPaths;
 
 		/** Ancestor struct names for the row currently being added; maintained by AddChildRow, read by MakeLeafPath. */
 		TArray<FName> PathStack;
@@ -495,6 +715,10 @@ void FCharacterMaterialEditToolCustomization::CustomizeDetails(IDetailLayoutBuil
 	// The config (which UV mapping pairs which properties and supplies the swatch) is carried on the property
 	// set and found generically by type — the same reflection trick used to locate the edited struct below.
 	const UCharacterMaterialEditConfig* Config = ::FindMaterialEditConfig(PropertySet);
+	if (!IsValid(Config))
+	{
+		return;
+	}
 
 	FStructProperty* StateProperty = ::FindInstancedStructProperty(PropertySet->GetClass());
 	if (!StateProperty)
@@ -509,37 +733,15 @@ void FCharacterMaterialEditToolCustomization::CustomizeDetails(IDetailLayoutBuil
 	}
 
 	// Replace the default inlined rendering of the instanced struct with our node builder. The builder
-	// applies category grouping (from UPROPERTY Category metadata) unconditionally, and adds UV color
-	// pickers / texture selectors when the config supplies mappings for them.
+	// follows the config hierarchy when available, otherwise groups by Category metadata, and adds
+	// UV color pickers / texture selectors when the config supplies mappings for them.
 	StateHandle->MarkHiddenByCustomization();
 
-	// The unified Mappings array holds every mapping-group kind; gather the per-entry UV and texture-selection
-	// mappings the picker UI understands from their grouping objects.
-	TArray<const FCharacterMaterialEditUVMapping*> UVMappings;
-	TArray<const FCharacterMaterialEditTextureSelectionMapping*> TextureSelectionMappings;
-	if (Config)
-	{
-		for (const TObjectPtr<UCharacterMaterialEditMapping>& Mapping : Config->Mappings)
-		{
-			if (const UCharacterMaterialEditUVMappings* UVGroup = Cast<UCharacterMaterialEditUVMappings>(Mapping))
-			{
-				for (const FCharacterMaterialEditUVMapping& Entry : UVGroup->Mappings)
-				{
-					UVMappings.Add(&Entry);
-				}
-			}
-			else if (const UCharacterMaterialEditTextureSelectionMappings* TextureSelectionGroup = Cast<UCharacterMaterialEditTextureSelectionMappings>(Mapping))
-			{
-				for (const FCharacterMaterialEditTextureSelectionMapping& Entry : TextureSelectionGroup->Mappings)
-				{
-					TextureSelectionMappings.Add(&Entry);
-				}
-			}
-		}
-	}
-
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(FObjectEditorUtils::GetCategoryFName(StateProperty));
-	Category.AddCustomBuilder(MakeShared<FUVColorPickerStructDetails>(StateHandle, UVMappings, TextureSelectionMappings));
+	const TSharedRef<FUVColorPickerStructDetails> StructDetails =
+		MakeShared<FUVColorPickerStructDetails>(StateHandle, Config);
+	Category.HeaderContent(StructDetails->CreateViewOptionsWidget(DetailBuilder.GetPropertyUtilities()));
+	Category.AddCustomBuilder(StructDetails);
 }
 
 #undef LOCTEXT_NAMESPACE

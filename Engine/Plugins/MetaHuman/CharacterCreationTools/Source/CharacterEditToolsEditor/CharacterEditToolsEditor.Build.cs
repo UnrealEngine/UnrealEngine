@@ -14,6 +14,7 @@ public class CharacterEditToolsEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"DetailCustomizations",
+			"DataHierarchyEditor",
 			"Engine",
 			"InteractiveToolsFramework",
 			"CharacterEditTools",
@@ -41,7 +42,6 @@ public class CharacterEditToolsEditor : ModuleRules
 			"ImageCore",
 			"StructUtilsEditor",
 			"BlueprintGraph",
-			"DataHierarchyEditor",
 		});
 	}
 }

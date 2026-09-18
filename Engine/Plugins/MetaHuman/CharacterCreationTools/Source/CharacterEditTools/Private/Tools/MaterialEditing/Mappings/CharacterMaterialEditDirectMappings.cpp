@@ -3,6 +3,8 @@
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditDirectMappings.h"
 
 // Core
+#include "Algo/Transform.h"
+#include "Containers/Set.h"
 #include "Math/Color.h"
 
 // Engine
@@ -10,6 +12,14 @@
 #include "Materials/MaterialInstanceDynamic.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditDirectMappings)
+
+TArray<FName> UCharacterMaterialEditDirectMappings::GetMappedProperties() const
+{
+	TSet<FName> Properties;
+	Algo::Transform(DirectMappings, Properties, &FCharacterMaterialEditDirectMapping::PropertyName);
+	Properties.Remove(NAME_None);
+	return Properties.Array();
+}
 
 void UCharacterMaterialEditDirectMappings::Apply(const FCharacterMaterialEditApplyContext& InContext) const
 {

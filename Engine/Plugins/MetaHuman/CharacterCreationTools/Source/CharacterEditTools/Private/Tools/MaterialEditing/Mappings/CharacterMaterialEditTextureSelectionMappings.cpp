@@ -4,10 +4,19 @@
 
 #include "Algo/Find.h"
 #include "Algo/Transform.h"
+#include "Containers/Set.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditTextureSelectionMappings)
+
+TArray<FName> UCharacterMaterialEditTextureSelectionMappings::GetMappedProperties() const
+{
+	TSet<FName> Properties;
+	Algo::Transform(Mappings, Properties, &FCharacterMaterialEditTextureSelectionMapping::PropertyName);
+	Properties.Remove(NAME_None);
+	return Properties.Array();
+}
 
 void UCharacterMaterialEditTextureSelectionMappings::Apply(const FCharacterMaterialEditApplyContext& InContext) const
 {

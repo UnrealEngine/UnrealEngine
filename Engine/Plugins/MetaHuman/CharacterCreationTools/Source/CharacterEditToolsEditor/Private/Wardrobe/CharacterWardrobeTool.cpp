@@ -17,6 +17,7 @@
 #include "MetaHumanWardrobeItem.h"
 #include "UObject/SoftObjectPath.h"
 #include "StructUtils/PropertyBag.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterWardrobeTool)
 
@@ -24,6 +25,7 @@ void UCharacterWardrobeTool::Initialize(const FInitParams& InParams)
 {
 	Collection = InParams.Collection;
 	Config = InParams.Config;
+	ResolveMaterialEditConfig = InParams.ResolveMaterialEditConfig;
 }
 
 const UMetaHumanInstance* UCharacterWardrobeTool::GetCharacterInstance() const
@@ -588,11 +590,9 @@ void UCharacterWardrobeTool::UpdateItemStates()
 
 	TNotNull<const UMetaHumanInstance*> Instance = Collection->GetDefaultInstance();
 
-	// Take ownership of the previous states so an item that is still worn keeps the same state object.
-	// Bound UI (the details panel) observes these objects directly, so recreating them on every refresh
-	// would orphan whatever an open editor widget is pointing at.
-	TArray<TObjectPtr<UCharacterWardrobeItemState>> PreviousItemStates = MoveTemp(ItemStates);
-	ItemStates.Reset();
+	// Preserve object identity for bound views, and keep states GC-referenced while the resolver loads assets.
+	const TArray<TObjectPtr<UCharacterWardrobeItemState>> PreviousItemStates = ItemStates;
+	TArray<TObjectPtr<UCharacterWardrobeItemState>> UpdatedItemStates;
 
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections = Instance->GetSlotSelectionData();
 	for (const FMetaHumanPipelineSlotSelectionData& SlotSelection : SlotSelections)
@@ -618,16 +618,30 @@ void UCharacterWardrobeTool::UpdateItemStates()
 		}
 
 		// Reuse the state object for this item if it was already worn, otherwise create one.
-		TObjectPtr<UCharacterWardrobeItemState>* ExistingItemState = PreviousItemStates.FindByPredicate(
+		const TObjectPtr<UCharacterWardrobeItemState>* ExistingItemState = PreviousItemStates.FindByPredicate(
 			[&ItemPath](const TObjectPtr<UCharacterWardrobeItemState>& CandidateState)
 			{
 				return IsValid(CandidateState) && CandidateState->ItemPath == ItemPath;
 			});
 
 		UCharacterWardrobeItemState* ItemState = ExistingItemState ? ExistingItemState->Get() : NewObject<UCharacterWardrobeItemState>();
+		if (!ExistingItemState)
+		{
+			ItemStates.Add(ItemState);
+		}
 		ItemState->SlotName = SlotSelection.Selection.SlotName;
 		ItemState->ItemPath = ItemPath;
 		ItemState->WardrobeItem = PaletteItem.WardrobeItem;
+		const UCharacterMaterialEditConfig* MaterialEditConfig = nullptr;
+		if (ResolveMaterialEditConfig.IsBound())
+		{
+			const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+			if (Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
+			{
+				MaterialEditConfig = ResolveMaterialEditConfig.Execute(ItemPipeline);
+			}
+		}
+		ItemState->MaterialEditConfig = MaterialEditConfig;
 		ItemState->InstanceParameters = Instance->GetCurrentInstanceParametersForItem(ItemPath);
 
 		// Capture the raw assembly-time parameters (before any overrides) for reset-to-default.
@@ -643,8 +657,9 @@ void UCharacterWardrobeTool::UpdateItemStates()
 			ItemState->DefaultValues.Reset();
 		}
 
-		ItemStates.Add(ItemState);
+		UpdatedItemStates.Add(ItemState);
 	}
+	ItemStates = MoveTemp(UpdatedItemStates);
 }
 
 void UCharacterWardrobeTool::ReconcileAfterUndo()

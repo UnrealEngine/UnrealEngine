@@ -3,11 +3,14 @@
 #pragma once
 
 // Core
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Math/Vector2D.h"
 #include "Templates/SharedPointer.h"
 
 // CoreUObject
 #include "UObject/NameTypes.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
 // PropertyEditor
@@ -16,11 +19,15 @@
 // StructUtilsEditor
 #include "PropertyBagDetails.h"
 
+class FCharacterMaterialHierarchyDetails;
 class IDetailLayoutBuilder;
 class IDetailPropertyRow;
 class IPropertyHandle;
 class IPropertyUtilities;
+class UCharacterMaterialEditConfig;
 class UCharacterWardrobeItemState;
+class UPropertyBagHierarchyRoot;
+class UTexture2D;
 
 /**
  * Property-bag builder for a wardrobe item's override parameters.
@@ -39,21 +46,30 @@ public:
 		const TSharedPtr<IPropertyUtilities>& InPropertyUtilities,
 		UCharacterWardrobeItemState* InItemState);
 
+	TSharedRef<SWidget> CreateViewOptionsWidget(TWeakPtr<IPropertyUtilities> PropertyUtilities);
+
+	//~Begin IDetailCustomNodeBuilder interface
+	virtual void Tick(float DeltaTime) override;
+	//~End IDetailCustomNodeBuilder interface
+
 protected:
 	//~Begin FPropertyBagInstanceDataDetails interface
+	virtual void AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties) override;
 	virtual void OnChildRowAdded(IDetailPropertyRow& InChildRow) override;
 	//~End FPropertyBagInstanceDataDetails interface
 
 private:
-	/**
-	 * Collects a parameter tagged as one channel of a color picker, and replaces the pair with a single UV picker
-	 * row once both channels have been seen. Returns whether the row was claimed, in which case it must not also
-	 * receive the per-parameter treatment below.
-	 */
-	bool HandleColorPickerChannelRow(const TSharedPtr<IPropertyHandle>& InRowHandle, IDetailPropertyRow& InChildRow);
+	struct FColorPickerPair;
 
-	/** Builds the picker onto the pending U row, hiding the V row it subsumes. */
-	void MakeUVColorPickerRow(class UTexture2D* InColorPickerTexture);
+	const UCharacterMaterialEditConfig* GetMappingConfig() const;
+	const UPropertyBagHierarchyRoot* GetHierarchyRoot() const;
+	uint32 CalculateLayoutHash() const;
+
+	/** Resolve complete visible pairs before groups are emitted, so a merged V row cannot leave an empty group. */
+	void PrepareColorPickerPairs(const TArray<TSharedPtr<IPropertyHandle>>& VisibleProperties);
+
+	/** Builds a complete pair on its U row with exactly one assembly-default reset override. */
+	void MakeUVColorPickerRow(IDetailPropertyRow& InChildRow, FName InColorPickerId, const FColorPickerPair& Pair);
 
 	/** Reads the pair's current value. Bound as an attribute, so it re-reads through the handles on every query. */
 	FVector2f GetColorPickerUV(TSharedPtr<IPropertyHandle> InUHandle, TSharedPtr<IPropertyHandle> InVHandle) const;
@@ -61,8 +77,8 @@ private:
 	/**
 	 * Writes a picked UV back into the pair, previewing while the pick is still in progress.
 	 *
-	 * The picker's id is carried as a bound payload rather than read from the pending row state, which is cleared once
-	 * the row is built, and it names the transaction after the pair the user sees instead of the channel written first.
+	 * The picker's id is carried as a bound payload rather than read from transient pairing state, and it names
+	 * the transaction after the pair the user sees instead of the channel written first.
 	 */
 	void OnColorPickerUVChanged(
 		const FVector2f& InUV,
@@ -71,36 +87,26 @@ private:
 		TSharedPtr<IPropertyHandle> InVHandle,
 		FName InColorPickerId);
 
-	/**
-	 * The two channels of one color picker, collected as their rows arrive.
-	 *
-	 * Rows are added one at a time, so the first channel seen has to be held until its partner shows up and the
-	 * pair can be replaced by a single picker.
-	 */
-	struct FPendingColorPicker
+	/** Per-picker planning state; only complete, unambiguous pairs survive preparation. */
+	struct FColorPickerPair
 	{
-		/** Identifies the picker the held channels belong to. None when nothing is pending. */
-		FName Id;
-
 		TSharedPtr<IPropertyHandle> UHandle;
 		TSharedPtr<IPropertyHandle> VHandle;
-
-		// Owned by the details layout, which outlives the pair's assembly within a single row-building pass.
-		IDetailPropertyRow* URow = nullptr;
-		IDetailPropertyRow* VRow = nullptr;
-
-		/** Whether both channels have arrived, so the pair can replace them with a picker. */
-		bool HasBothChannels() const;
-
-		/** Forgets the held channels, so that a later row cannot pair with one of them. */
-		void Reset();
+		FString TexturePath;
+		TStrongObjectPtr<UTexture2D> Texture;
+		bool bAmbiguous = false;
 	};
 
 	/** The item state owning both the overrides being edited and the assembly defaults they reset to. */
 	TWeakObjectPtr<UCharacterWardrobeItemState> ItemState;
 
-	/** Reset once a pair is built, so that a third tagged row cannot pair with a leftover channel. */
-	FPendingColorPicker PendingColorPicker;
+	TSharedRef<FCharacterMaterialHierarchyDetails> HierarchyDetails;
+	uint32 LastLayoutHash = 0;
+	bool bLayoutRefreshRequested = false;
+
+	/** Cleared on each child rebuild; never retains detail-row pointers. */
+	TMap<FName, FColorPickerPair> ColorPickerPairs;
+	TSet<TSharedPtr<IPropertyHandle>> MergedVHandles;
 };
 
 /**

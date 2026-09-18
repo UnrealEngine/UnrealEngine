@@ -58,6 +58,15 @@ namespace
 	}
 }
 
+TArray<FName> UCharacterMaterialEditMapping::GetMappedProperties() const
+{
+	return {};
+}
+
+void UCharacterMaterialEditMapping::Apply(const FCharacterMaterialEditApplyContext& InContext) const
+{
+}
+
 UMaterialInstanceDynamic* FCharacterMaterialEditApplyContext::ResolveSlotMaterial(const FCharacterMaterialMeshSlot& InSlot) const
 {
 	for (const FCharacterMaterialEditTarget& Target : TargetMaterials)

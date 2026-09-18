@@ -20,6 +20,7 @@
 
 #include "CharacterWardrobeItemState.generated.h"
 
+class UCharacterMaterialEditConfig;
 class UMetaHumanWardrobeItem;
 
 /**
@@ -47,6 +48,10 @@ public:
 	/** The underlying Wardrobe Item asset, if resolvable. */
 	UPROPERTY()
 	TWeakObjectPtr<UMetaHumanWardrobeItem> WardrobeItem;
+
+	/** Keeps the host-resolved hierarchy source alive while this item's parameters are displayed. */
+	UPROPERTY(Transient)
+	TObjectPtr<const UCharacterMaterialEditConfig> MaterialEditConfig;
 
 	/**
 	 * The current override InstanceParameters for this item.

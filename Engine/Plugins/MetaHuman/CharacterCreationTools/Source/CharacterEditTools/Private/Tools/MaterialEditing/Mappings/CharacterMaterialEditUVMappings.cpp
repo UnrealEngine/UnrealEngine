@@ -2,9 +2,20 @@
 
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditUVMappings.h"
 
+#include "Algo/Transform.h"
+#include "Containers/Set.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditUVMappings)
+
+TArray<FName> UCharacterMaterialEditUVMappings::GetMappedProperties() const
+{
+	TSet<FName> Properties;
+	Algo::Transform(Mappings, Properties, &FCharacterMaterialEditUVMapping::PropertyU);
+	Algo::Transform(Mappings, Properties, &FCharacterMaterialEditUVMapping::PropertyV);
+	Properties.Remove(NAME_None);
+	return Properties.Array();
+}
 
 void UCharacterMaterialEditUVMappings::Apply(const FCharacterMaterialEditApplyContext& InContext) const
 {
