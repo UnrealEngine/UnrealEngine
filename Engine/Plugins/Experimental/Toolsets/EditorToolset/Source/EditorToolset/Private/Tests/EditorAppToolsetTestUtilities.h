@@ -8,7 +8,7 @@
 #include "Templates/Function.h"
 
 class FAutomationTestBase;
-class UToolCallAsyncResultVoid;
+class UAsyncFunctionResultVoid;
 
 namespace UE::EditorToolset::Testing
 {
@@ -18,8 +18,8 @@ namespace UE::EditorToolset::Testing
 	 2. Loads /Engine/Maps/Templates/Template_Default so PIE runs against a
 	    project-agnostic clean world (avoids picking up runtime BP errors from
 	    whatever the dev had open).
-	 3. Calls StartSession (expected to return an in-flight UToolCallAsyncResultVoid*
-	    from StartPIE) and waits on the result via UToolCallAsyncResultFutureHandler;
+	 3. Calls StartSession (expected to return an in-flight UAsyncFunctionResultVoid*
+	    from StartPIE) and waits on the result via UAsyncFunctionResultFutureHandler;
 	    on success asserts IsPIERunning() and calls Verify for test-specific checks.
 	 4. Schedules a follow-up FFunctionLatentCommand that calls StopPIE and waits
 	    for it to resolve, asserting no error and IsPIERunning() is false.
@@ -27,7 +27,7 @@ namespace UE::EditorToolset::Testing
 	prefix. The PIE watchers' internal 30 s timeouts are the only deadlines; the
 	framework's outer per-test timeout is the final safety net if a watcher
 	itself fails to fire. */
-	void RunPlaySessionTest(FAutomationTestBase& Test, TFunction<UToolCallAsyncResultVoid*()> StartSession, TFunction<void()> Verify);
+	void RunPlaySessionTest(FAutomationTestBase& Test, TFunction<UAsyncFunctionResultVoid*()> StartSession, TFunction<void()> Verify);
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

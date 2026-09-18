@@ -18,7 +18,7 @@
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "ToolsetRegistry/Toolset.h"
 
 class FJsonObject;

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "AutomationState.h"
-#include "ToolsetRegistry/ToolCallAsyncResultBool.h"
+#include "AsyncFunctionResult/AsyncFunctionResultBool.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "AutomationTestToolset.generated.h"
@@ -64,7 +64,7 @@ struct FAutomationTestRunResults
 
 /** Async tool call result that completes with a test run summary. */
 UCLASS(BlueprintType)
-class UToolCallAsyncResultAutomationTestRun : public UToolCallAsyncResult
+class UToolCallAsyncResultAutomationTestRun : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
@@ -152,7 +152,7 @@ public:
 	 * @param bForceRediscover  When true, bypass the cached report tree and re-poll
 	 *   workers. Used after reloading Python test modules mid-session. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "AutomationTestToolset")
-	static AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultBool* DiscoverTests(bool bForceRediscover = false);
+	static AUTOMATIONTESTTOOLSET_API UAsyncFunctionResultBool* DiscoverTests(bool bForceRediscover = false);
 
 	/** List available automation tests. Requires DiscoverTests() to have completed.
 	 * @param NameFilter  Optional substring filter applied to the test's full path.

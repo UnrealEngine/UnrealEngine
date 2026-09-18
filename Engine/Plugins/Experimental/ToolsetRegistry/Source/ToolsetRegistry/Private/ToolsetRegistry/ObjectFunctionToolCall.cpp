@@ -10,11 +10,11 @@
 #include "ToolsetJson.h"
 #include "UObject/FieldIterator.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/TransactionBufferOverride.h"
-#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 #include "ToolsetRegistry/WorldContextResolver.h"
 
@@ -457,7 +457,7 @@ namespace UE::ToolsetRegistry
 			LiveFunction->Invoke(LiveInstance, StackFrame, ReturnValueAddress);
 		}
 
-		// The synchronous invocation is done; any async phase (a returned UToolCallAsyncResult) starts next.
+		// The synchronous invocation is done; any async phase (a returned UAsyncFunctionResult) starts next.
 		if (ExceptionHandler)
 		{
 			ExceptionHandler->StopCapturing();
@@ -467,8 +467,8 @@ namespace UE::ToolsetRegistry
 
 		auto MaybeToolCallAsyncResult =
 			ReturnProperty
-			? PropertyValueAsObject<UToolCallAsyncResult>(ReturnProperty, ReturnValueAddress)
-			: TOptional<TObjectPtr<UToolCallAsyncResult>>();
+			? PropertyValueAsObject<UAsyncFunctionResult>(ReturnProperty, ReturnValueAddress)
+			: TOptional<TObjectPtr<UAsyncFunctionResult>>();
 		// If the return value is an async result, return a future that completes when the result
 		// completes.
 		if (MaybeToolCallAsyncResult.IsSet())
@@ -477,18 +477,19 @@ namespace UE::ToolsetRegistry
 			{
 				return FJsonValueOrErrorFuture::MakeError(
 					FString::Printf(
-						TEXT("%s failed to return a UToolCallAsyncResult instance."),
+						TEXT("%s failed to return a UAsyncFunctionResult instance."),
 						*FunctionName));
 			}
 			MaybeToolCallAsyncResult.GetValue()->SetToolCallContext(MoveTemp(Context));
-			TStrongObjectPtr<UToolCallAsyncResultFutureHandler>
+			TStrongObjectPtr<UAsyncFunctionResultFutureHandler>
 				ToolCallAsyncResultFutureHandler =
-					UToolCallAsyncResultFutureHandler::Create(*MaybeToolCallAsyncResult);
+					UAsyncFunctionResultFutureHandler::Create(*MaybeToolCallAsyncResult);
 			return ToolCallAsyncResultFutureHandler->GetValueAsJson().Next(
 				[This = SharedThis(this), ToolCallAsyncResultFutureHandler](
-					UE::ToolsetRegistry::FJsonValueOrError&& ValueOrError) -> FJsonValueOrError
+					TValueOrError<TSharedPtr<FJsonValue>, FString>&& ValueOrError) -> FJsonValueOrError
 				{
-					return This->MakeResult(MoveTemp(ValueOrError));
+					return This->MakeResult(
+						FJsonValueOrError::FromGenericValueOrError(MoveTemp(ValueOrError)));
 				});
 		}
 

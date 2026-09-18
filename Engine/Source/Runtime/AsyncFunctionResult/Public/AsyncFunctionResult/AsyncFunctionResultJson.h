@@ -2,17 +2,17 @@
 
 #pragma once
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Templates/SharedPointer.h"
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
 
-#include "ToolCallAsyncResultJson.generated.h"
+#include "AsyncFunctionResultJson.generated.h"
 
-// Async tool call result whose value is an arbitrary JSON value.
+// Async function result whose value is an arbitrary JSON value.
 // Subclasses describe the concrete shape via MakeJsonSchema().
 UCLASS(BlueprintType, Abstract, MinimalAPI)
-class UToolCallAsyncResultJson : public UToolCallAsyncResult
+class UAsyncFunctionResultJson : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
@@ -38,7 +38,7 @@ protected:
 	}
 
 	virtual TSharedRef<FJsonObject> MakeJsonSchema() const
-		PURE_VIRTUAL(UToolCallAsyncResultJson::MakeJsonSchema,
+		PURE_VIRTUAL(UAsyncFunctionResultJson::MakeJsonSchema,
 			return MakeShared<FJsonObject>(); );
 
 private:

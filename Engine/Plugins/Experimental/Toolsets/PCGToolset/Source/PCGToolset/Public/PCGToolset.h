@@ -7,7 +7,7 @@
 
 #include "PCGToolset.generated.h"
 
-class UToolCallAsyncResultVoid;
+class UAsyncFunctionResultVoid;
 
 /**
  *  Toolset for building and modifying PCG graphs
@@ -383,5 +383,5 @@ public:
 	 * @param bClosedSpline - true: closed spline (region) false: path.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Other")
-	static UToolCallAsyncResultVoid* DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline);
+	static UAsyncFunctionResultVoid* DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline);
 };

@@ -13,8 +13,8 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/AssertionMacros.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
 namespace
@@ -68,9 +68,9 @@ bool CustomJsonSchema(
 {
 	RequiredModules::EnsureLoaded();
 
-	if (UClass* Class = UToolCallAsyncResult::MatchesProperty(Property))
+	if (UClass* Class = UAsyncFunctionResult::MatchesProperty(Property))
 	{
-		FJsonObject::Duplicate(UToolCallAsyncResult::GetValueJsonSchema(Class), OutputSchema);
+		FJsonObject::Duplicate(UAsyncFunctionResult::GetValueJsonSchema(Class), OutputSchema);
 		return true;
 	}
 
@@ -153,7 +153,7 @@ TSharedPtr<FJsonValue> CustomExport(FProperty* Property, const void* Value)
 {
 	RequiredModules::EnsureLoaded();
 
-	if (auto Result = PropertyValueAsObject<UToolCallAsyncResult>(Property, Value);
+	if (auto Result = PropertyValueAsObject<UAsyncFunctionResult>(Property, Value);
 		Result.IsSet())
 	{
 		return *Result ? (*Result)->GetValueAsJson() : nullptr;

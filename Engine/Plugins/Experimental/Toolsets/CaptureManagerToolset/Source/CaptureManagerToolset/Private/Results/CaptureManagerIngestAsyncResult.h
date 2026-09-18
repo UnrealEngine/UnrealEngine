@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CaptureManagerIngestBlueprintLibrary.h" // ECaptureManagerIngestType + ingest delegate types
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 
 #include "CaptureManagerIngestAsyncResult.generated.h"
 
@@ -21,14 +21,14 @@ class UFootageCaptureData;
  * keeps itself rooted from Start() until the first delegate fires to survive the async gap.
  */
 UCLASS()
-class UCaptureManagerIngestAsyncResult : public UToolCallAsyncResult
+class UCaptureManagerIngestAsyncResult : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
 public:
 	/**
 	 * Completes the result with a string value (the created asset's object path on success).
-	 * Inlined here rather than inherited from UToolCallAsyncResultString because that class carries
+	 * Inlined here rather than inherited from UAsyncFunctionResultString because that class carries
 	 * no DLL export on its generated constructor, making it unlinkable across module boundaries.
 	 */
 	bool SetValue(const FString& InValue)

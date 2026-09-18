@@ -21,6 +21,7 @@
 
 #include "MetaHumanIdentity.h"
 #include "ObjectTools.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 
 namespace MetaHumanAnimatorToolsetPrivate
@@ -503,6 +504,14 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     if (!FPackageName::IsValidLongPackageName(AssetPath / AssetName, false, &ValidationReason))
     {
         Result->Fail(EPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("AssetPath"));
+        return Result;
+    }
+
+    if (!UToolsetLibrary::ValidateAssetPath(AssetPath))
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidParams,
+            FString::Printf(TEXT("'%s' is outside this project's valid asset roots."), *AssetPath),
+            TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("AssetPath"));
         return Result;
     }
 

@@ -2,27 +2,17 @@
 
 #pragma once
 
-#include "Containers/UnrealString.h"
-#include "Templates/SharedPointer.h"
-#include "UObject/WeakObjectPtr.h"
-
-namespace UE::Tasks {
-
-class FCancellationToken;
-
-}
-
-class UTransactor;
+#include "AsyncFunctionResult/AsyncFunctionResultContext.h"
 
 namespace UE::ToolsetRegistry
 {
 	/// Producer side of a tool call's cancellation flag, one per unit of work the user can
 	/// stop. Shared so that every token derived from it keeps the flag alive; trip it with
 	/// Source->Cancel().
-	using FToolCancellationSource = TSharedRef<UE::Tasks::FCancellationToken>;
+	using FToolCancellationSource = UE::AsyncFunctionResult::FCancellationSource;
 
 	/// Read-only handle a running tool polls for cancellation. Converts from a source.
-	using FToolCancellationToken = TSharedPtr<const UE::Tasks::FCancellationToken>;
+	using FToolCancellationToken = UE::AsyncFunctionResult::FCancellationToken;
 
 	/// What one tool call carries that belongs to the call rather than to the tool.
 	///
@@ -31,16 +21,5 @@ namespace UE::ToolsetRegistry
 	/// process-wide state.
 	///
 	/// Every field is optional; a default-constructed context describes an unattributed call.
-	struct FToolCallContext
-	{
-		/// Identifies the call to its dispatcher. Empty when the dispatcher does not track calls.
-		FString ToolCallId;
-
-		/// Polled by the tool to stop early. Null when the call cannot be stopped.
-		FToolCancellationToken CancellationToken;
-
-		/// Undo buffer this call's edits are captured into: GEditor->Trans points at it for as
-		/// long as the call occupies the game thread. Null when the host is not capturing.
-		TWeakObjectPtr<UTransactor> CaptureBuffer;
-	};
+	using FToolCallContext = UE::AsyncFunctionResult::FAsyncFunctionResultContext;
 }

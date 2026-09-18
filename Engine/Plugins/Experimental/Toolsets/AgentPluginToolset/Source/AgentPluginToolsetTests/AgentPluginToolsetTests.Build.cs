@@ -15,6 +15,7 @@ public class AgentPluginToolsetTests : ModuleRules
 			{
 				"AgentPluginToolset",
 				"AgentPluginToolsetEditor",
+				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"Settings",

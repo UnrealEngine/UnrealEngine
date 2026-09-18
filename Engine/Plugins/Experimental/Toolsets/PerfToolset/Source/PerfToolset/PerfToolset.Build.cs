@@ -18,6 +18,7 @@ public class PerfToolset : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"CoreUObject",
 				"CSVUtils",
 				"Engine",

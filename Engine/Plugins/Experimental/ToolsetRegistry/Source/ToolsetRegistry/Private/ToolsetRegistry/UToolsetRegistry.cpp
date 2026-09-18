@@ -10,7 +10,6 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
@@ -18,7 +17,7 @@
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
 
 #if WITH_METADATA
 using UE::ToolsetRegistry::BakeEntryForToolsetClass;
@@ -201,12 +200,12 @@ bool UToolsetRegistry::IsToolsetRegistered(const FString& InToolsetName)
 	return Registry->Find(InToolsetName) != nullptr;
 }
 
-UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
+UAsyncFunctionResultString* UToolsetRegistry::ExecuteTool(
 	const FString& ToolsetName, const FString& ToolName, const FString& JsonInput,
-	UToolCallAsyncResult* ParentCall)
+	UAsyncFunctionResult* ParentCall)
 {
-	TStrongObjectPtr<UToolCallAsyncResultString> AsyncResult =
-		TStrongObjectPtr(NewObject<UToolCallAsyncResultString>());
+	TStrongObjectPtr<UAsyncFunctionResultString> AsyncResult =
+		TStrongObjectPtr(NewObject<UAsyncFunctionResultString>());
 
 	FToolsetRegistry* Registry = FToolsetRegistry::Get();
 	if (!Registry)
@@ -218,7 +217,7 @@ UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
 	// This tool call entry point never mints a context of its own as it is called from within 
 	// another tool call; and is therefore attributed to, and stopped with, the parent tool call.
 	// This function needs to be callable via reflection, so it cannot be passed non-UObject
-	// parameters. Therefore, the context is passed in via the parent's UToolCallAsyncResult, which
+	// parameters. Therefore, the context is passed in via the parent's UAsyncFunctionResult, which
 	// is a UObject.
 	TOptional<UE::ToolsetRegistry::FToolCallContext> MaybeContext;
 	if (const UE::ToolsetRegistry::FToolCallContext* ParentContext =

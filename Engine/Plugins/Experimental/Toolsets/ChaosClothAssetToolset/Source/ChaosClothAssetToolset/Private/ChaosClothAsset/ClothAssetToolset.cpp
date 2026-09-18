@@ -25,6 +25,7 @@
 #include "ScopedTransaction.h"
 #include "SkeletalMeshClothingSystemUtilities.h"
 #include "SkeletalMeshTypes.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectIterator.h"
 
@@ -242,6 +243,11 @@ FString UChaosClothAssetToolset::ConvertClothingAssetCommonToChaosClothAsset(
 	if (OutputPackagePath.IsEmpty())
 	{
 		RaiseError(TEXT("OutputPackagePath must not be empty."));
+		return FString();
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(OutputPackagePath))
+	{
 		return FString();
 	}
 

@@ -39,12 +39,12 @@ static UAutomationTestToolsetSubsystem* GetSubsystem()
 // The existing PythonTestRunner stays put - its FPythonAutomationTest::GetTests
 // re-calls unittest_runner.discover_tests, which walks the reloaded module dict
 // and yields any added or removed test methods.
-UToolCallAsyncResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRediscover)
+UAsyncFunctionResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRediscover)
 {
 	UAutomationTestToolsetSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAutomationTestToolsetSubsystem>() : nullptr;
 	if (Subsystem == nullptr)
 	{
-		UToolCallAsyncResultBool* ErrorResult = NewObject<UToolCallAsyncResultBool>();
+		UAsyncFunctionResultBool* ErrorResult = NewObject<UAsyncFunctionResultBool>();
 		ErrorResult->SetError(TEXT("AutomationTestToolsetSubsystem is not available"));
 		return ErrorResult;
 	}
@@ -52,7 +52,7 @@ UToolCallAsyncResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRedis
 	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
 	if (!bForceRediscover && Controller.IsValid() && Controller->GetFilteredReports().Num() > 0)
 	{
-		UToolCallAsyncResultBool* Result = NewObject<UToolCallAsyncResultBool>();
+		UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
 		Result->SetValue(true);
 		return Result;
 	}
@@ -60,7 +60,7 @@ UToolCallAsyncResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRedis
 	// Force-rediscover path: re-trigger the worker handshake so the controller re-polls
 	// FAutomationTestFramework. Each registered test's GetTests() runs again, picking up
 	// any Python modules that were reloaded mid-session.
-	UToolCallAsyncResultBool* Result = NewObject<UToolCallAsyncResultBool>();
+	UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
 	Subsystem->SetPendingDiscoveryResult(Result);
 	Subsystem->RequestWorkerDiscovery();
 	return Result;

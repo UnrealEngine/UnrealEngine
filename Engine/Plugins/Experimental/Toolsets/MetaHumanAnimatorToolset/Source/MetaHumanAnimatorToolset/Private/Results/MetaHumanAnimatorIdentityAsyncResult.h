@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 
 #include "MetaHumanAnimatorIdentityTypes.h"
 
@@ -18,7 +18,7 @@ class UMetaHumanIdentity;
  * model is never shown a second, empty payload alongside the real one.
  */
 UCLASS(BlueprintType)
-class UMetaHumanIdentityAsyncResultBase : public UToolCallAsyncResult
+class UMetaHumanIdentityAsyncResultBase : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 

@@ -14,7 +14,7 @@
 #include "AIAssistantConversationTypes.h"
 
 class UAIAssistantInstance;
-class UToolCallAsyncResultString;
+class UAsyncFunctionResultString;
 
 namespace UE::AIAssistant
 {
@@ -88,7 +88,7 @@ namespace UE::AIAssistant
 		 * @param Message Visible prompt text.
 		 * @param HiddenContext Additional context not displayed to the user.
 		 */
-		TStrongObjectPtr<UToolCallAsyncResultString> SendTextMessage(
+		TStrongObjectPtr<UAsyncFunctionResultString> SendTextMessage(
 			const FString& InConversationId,
 			const FString& Message,
 			const FString& HiddenContext);
@@ -101,7 +101,7 @@ namespace UE::AIAssistant
 		 * @param SystemPrompt Optional system prompt for the new conversation.
 		 * @param DevOptionsJson Optional dev-options JSON object string.
 		 */
-		TStrongObjectPtr<UToolCallAsyncResultString> CreateConversation(
+		TStrongObjectPtr<UAsyncFunctionResultString> CreateConversation(
 			const FString& SystemPrompt,
 			const FString& DevOptionsJson);
 
@@ -115,7 +115,7 @@ namespace UE::AIAssistant
 		 * @param Message Visible prompt text.
 		 * @param HiddenContext Additional context not displayed to the user.
 		 */
-		TStrongObjectPtr<UToolCallAsyncResultString> SendTextMessageAndGetReply(
+		TStrongObjectPtr<UAsyncFunctionResultString> SendTextMessageAndGetReply(
 			const FString& InConversationId,
 			const FString& Message,
 			const FString& HiddenContext);
@@ -129,7 +129,7 @@ namespace UE::AIAssistant
 		 * @param Content Ordered list of content items (text and/or image).
 		 * @param HiddenContext Additional context not displayed to the user.
 		 */
-		TStrongObjectPtr<UToolCallAsyncResultString> SendMessageAndGetReply(
+		TStrongObjectPtr<UAsyncFunctionResultString> SendMessageAndGetReply(
 			const FString& InConversationId,
 			const TArray<FAIAssistantContentItem>& Content,
 			const FString& HiddenContext);
@@ -140,7 +140,7 @@ namespace UE::AIAssistant
 
 		 * @param InConversationId Existing conversation ID.
 		 */
-		TStrongObjectPtr<UToolCallAsyncResultString> GetConversationJson(
+		TStrongObjectPtr<UAsyncFunctionResultString> GetConversationJson(
 			const FString& InConversationId);
 
 		/**

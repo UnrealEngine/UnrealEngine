@@ -23,7 +23,7 @@
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
-#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Tests/ToolsetRegistryTestSchemaBuilder.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
@@ -261,9 +261,16 @@ void UToolsetRegistryExecuteTool(
 	Test.AddCommand(
 		UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<
 			UE::ToolsetRegistry::FJsonValueOrError>(
-				UToolCallAsyncResultFutureHandler::Create(
+				UAsyncFunctionResultFutureHandler::Create(
 					UToolsetRegistry::ExecuteTool(
-						ToolsetName, ToolName, JsonInput))->GetValueAsJson(),
+						ToolsetName, ToolName, JsonInput))->GetValueAsJson()
+					.Next(
+						[](TValueOrError<TSharedPtr<FJsonValue>, FString>&& Result) ->
+							UE::ToolsetRegistry::FJsonValueOrError
+						{
+							return UE::ToolsetRegistry::FJsonValueOrError::FromGenericValueOrError(
+								MoveTemp(Result));
+						}),
 				MoveTemp(OnResult)));
 }
 

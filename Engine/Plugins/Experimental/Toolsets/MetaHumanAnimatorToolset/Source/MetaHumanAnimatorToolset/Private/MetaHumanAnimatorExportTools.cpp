@@ -19,6 +19,7 @@
 #include "Misc/PackageName.h"
 #include "ReferenceSkeleton.h"
 #include "Retargeter/IKRetargeter.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
@@ -376,6 +377,16 @@ namespace MetaHumanAnimatorExportToolsPrivate
 					TEXT("AssetPath is invalid. Resolved package '%s' is not a valid long package name (%s)."),
 					*OutFullPackageName,
 					*PathReason.ToString()),
+				TEXT("Correct AssetPath or AssetName and retry."));
+		}
+
+		if (!UToolsetLibrary::ValidateAssetPath(OutPackagePath))
+		{
+			return MakeFailure(
+				EPerformanceAnimationExportErrorCode::InvalidOutputPath,
+				FString::Printf(
+					TEXT("AssetPath is invalid. '%s' is outside this project's valid asset roots."),
+					*OutPackagePath),
 				TEXT("Correct AssetPath or AssetName and retry."));
 		}
 
