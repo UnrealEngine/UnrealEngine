@@ -22,7 +22,7 @@ private:
 		RouteId_AnimOpList,
 		RouteId_AnimNodeUpdate,
 		RouteId_AnimNodeValue,
-		RouteId_SequenceInfo,
+		RouteId_AssetInfo,
 	};
 
 	TraceServices::IAnalysisSession& Session;

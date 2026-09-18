@@ -133,11 +133,11 @@ const FAnimNodeValueTimelineData* FUAFAnimNodeProvider::GetAnimNodeValueTimeline
 	return nullptr;
 }
 
-const FSequenceInfoTimelineData* FUAFAnimNodeProvider::GetSequenceInfoTimelineData(uint64 GraphInstanceId) const
+const FAssetInfoTimelineData* FUAFAnimNodeProvider::GetAssetInfoTimelineData(uint64 GraphInstanceId) const
 {
 	ReadAccessCheck();
 	
-	const TSharedRef<FSequenceInfoTimelineData>* Data = SequenceInfoTimelineData.Find(GraphInstanceId);
+	const TSharedRef<FAssetInfoTimelineData>* Data = AssetInfoTimelineData.Find(GraphInstanceId);
 	if (Data)
 	{
 		return &Data->Get();
@@ -159,20 +159,20 @@ void FUAFAnimNodeProvider::EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunc
 	}
 }
 
-void FUAFAnimNodeProvider::AppendSequenceInfo(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 Sequence, float Weight, float CurrentTime)
+void FUAFAnimNodeProvider::AppendAssetInfo(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 InstanceId, uint64 AssetId, float Weight, uint32 PropertyNameId)
 {
 	EditAccessCheck();
     
-	const TSharedRef<FSequenceInfoTimelineData>* Data = SequenceInfoTimelineData.Find(RootGraphId);
+	const TSharedRef<FAssetInfoTimelineData>* Data = AssetInfoTimelineData.Find(RootGraphId);
 	if (Data == nullptr)
 	{
-		TSharedRef<FSequenceInfoTimelineData> NewData = MakeShared<FSequenceInfoTimelineData>(Session);
+		TSharedRef<FAssetInfoTimelineData> NewData = MakeShared<FAssetInfoTimelineData>(Session);
 		NewData->GraphInstanceId = RootGraphId;
-		SequenceInfoTimelineData.Add(RootGraphId, NewData);
-		Data = SequenceInfoTimelineData.Find(RootGraphId);
+		AssetInfoTimelineData.Add(RootGraphId, NewData);
+		Data = AssetInfoTimelineData.Find(RootGraphId);
 	}
 
-	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, RootGraphId, NodeId, Sequence, Weight, CurrentTime });
+	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, RootGraphId, InstanceId, AssetId, PropertyNameId, Weight });
 }
 
 #undef LOCTEXT_NAMESPACE

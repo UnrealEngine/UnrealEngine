@@ -4,6 +4,7 @@
 #include "AnimNode/AnimNodeResult.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFChooserPlayerNode)
 
@@ -18,7 +19,10 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context
 
 void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", Desc.Chooser);
+	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind
+	// debugger, and list it in the asset info track.
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(Desc.Chooser)));
+	UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), Desc.Chooser, Context.GetTotalWeight(), "Asset");
 
 	if (Desc.Chooser)
 	{

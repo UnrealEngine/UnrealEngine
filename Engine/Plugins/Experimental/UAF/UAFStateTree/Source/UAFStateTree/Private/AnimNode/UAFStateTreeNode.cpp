@@ -9,6 +9,7 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Logging/StructuredLog.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
@@ -156,8 +157,9 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	FUAFBlendStackNode::PreUpdate(Context);
 
-	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind debugger.
-	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", StateTree);
+	// Trace the asset on the node, and an AssetInfo line to show up in the AssetInfo tracks
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(StateTree)));
+	UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), StateTree, Context.GetTotalWeight(), "Asset");
 
 	if (StateTree)
 	{

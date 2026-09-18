@@ -171,13 +171,12 @@ namespace UE::UAF
 		DecompressAnimOp.SetCapturedNotifyState(Context.GetTotalWeight(), IsBlendingOut());
 		DecompressAnimOp.SetPoseAttributeRequestsView(GetPoseAttributeRequestsView(*this));
 
-		// Trace the asset on the node as well, even though the DecompressAnimOp also traces it, so that asset-based
-		// nodes consistently surface their "Asset" row in the rewind debugger.
-		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", DecompressAnimOp.GetAnimSequence());
+		// Trace the asset on the node as well, even though the DecompressAnimOp also traces it. This version, traced as a FUAFSequenceTraceInfo has a nice custom widget
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFSequenceTraceInfo(DecompressAnimOp.GetAnimSequence(), DecompressAnimOp.GetCurrentTime())));
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "DeltaTime", DeltaTime);
 		
-		// custom trace info for sequence tracks
-		UAF_TRACE_SEQUENCEINFO(Context, GetDebugInstanceId(), DecompressAnimOp.GetAnimSequence(), Context.GetTotalWeight(), DecompressAnimOp.GetCurrentTime());
+		// Show In AssetInfo Tracks 
+		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), DecompressAnimOp.GetAnimSequence(), Context.GetTotalWeight(), "Asset");
 	}
 
 	void* FUAFSequencePlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)

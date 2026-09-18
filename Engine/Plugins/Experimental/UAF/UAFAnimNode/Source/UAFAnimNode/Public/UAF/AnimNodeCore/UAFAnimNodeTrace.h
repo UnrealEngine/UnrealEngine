@@ -28,7 +28,7 @@ namespace UE::UAF
 	UE_API void TraceAnimOps(FUAFAnimGraphUpdateContext& Context, const TArray<FUAFAnimOp*>& AnimOps);
 	UE_API void TraceAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node);
 	
-	UE_API void TraceSequenceInfo(FUAFAnimGraphUpdateContext& Context, uint64 NodeId, const UObject* Sequence, float Weight, float CurrentTime);
+	UE_API void TraceAssetInfo(FUAFAnimGraphUpdateContext& Context, uint64 InstanceId, const UObject* Asset, float Weight, FName PropertyName);
 
 	// POD types (we could add smaller int and float types, but the overhead is enough that it likely doesn't make any difference)
 	UE_API void TraceAnimValue(const FUAFAnimDebugContext& DebugContext, uint64 DebugInstanceId, FName PropertyName, bool Value);
@@ -62,14 +62,14 @@ namespace UE::UAF
 #define UAF_TRACE_ANIMOPS(UpdateContext, AnimOps) UE::UAF::TraceAnimOps(UpdateContext, AnimOps);
 #define UAF_TRACE_ANIMNODE(UpdateContext, Node) UE::UAF::TraceAnimNode(UpdateContext, Node);
 #define UAF_TRACE_ANIM_VALUE(DebugContext, DebugInstanceId, Name, Value) UE::UAF::TraceAnimValue(DebugContext, DebugInstanceId, Name, Value);
-#define UAF_TRACE_SEQUENCEINFO(UpdateContext, NodeId, Sequence, Weight, CurrentTime) UE::UAF::TraceSequenceInfo(UpdateContext, NodeId, Sequence, Weight, CurrentTime);
+#define UAF_TRACE_ASSETINFO(UpdateContext, DebugInstanceId, Asset, Weight, PropertyName) UE::UAF::TraceAssetInfo(UpdateContext, DebugInstanceId, Asset, Weight, PropertyName);
 
 #else
 
 #define UAF_TRACE_ANIMOPS(Context, AnimOps)
 #define UAF_TRACE_ANIMNODE(UpdateContext, Node)
 #define UAF_TRACE_ANIM_VALUE(DebugContext, DebugInstanceId, Name, Value)
-#define UAF_TRACE_SEQUENCEINFO(...)
+#define UAF_TRACE_ASSETINFO(...)
 
 #endif
 

@@ -12,6 +12,7 @@
 #include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 
 #if WITH_EDITOR
@@ -122,8 +123,10 @@ namespace UE::UAF
 
 	void FUAFControlRig::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind debugger.
-		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", NodeDesc.GetAsset());
+		// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the
+		// rewind debugger, and list it in the asset info track.
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(NodeDesc.GetAsset())));
+		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), NodeDesc.GetAsset(), Context.GetTotalWeight(), "Asset");
 
 		if (bIsFirstUpdate)
 		{
