@@ -4790,10 +4790,15 @@ namespace AutomationScripts
 				Outputs.Add(Tuple.Create(OutputLocation, OutputRelativeLocation, PatchSourceContentPath));
 			}
 
-			// save out the crypto settings to the Metadata folder; UnrealPak/IasTool uses it immediately, but
-			// there seem to be other things in the build that potentially rely on a copy living there
+			// save out the crypto settings to the Metadata and Build folder folder; UnrealPak/IasTool uses it immediately, but
+			// there seem to be other things in the build that potentially rely on a copy living in each place
 			FileReference CryptoKeysCacheFilename = FileReference.Combine(SC.MetadataDir, "Crypto.json");
 			CryptoSettings.Save(CryptoKeysCacheFilename);
+			Logger.LogInformation($"Generated keychain: {CryptoKeysCacheFilename}");
+
+			FileReference BuildCryptoKeysCacheFilename = FileReference.Combine(SC.ProjectRoot, "Build", "Crypto.json");
+			CryptoSettings.Save(BuildCryptoKeysCacheFilename);
+			Logger.LogInformation($"Generated keychain: {BuildCryptoKeysCacheFilename}");
 
 			// Actually execute UnrealPak
 			if (PakCommands.Count > 0)
