@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Data;
@@ -79,7 +80,9 @@ namespace Gauntlet
 		/// <summary>
 		/// Collection of devices visible to the UAT host
 		/// </summary>
-		private static Dictionary<string, ConnectedDevice> ConnectedDevices;
+		// Initialised here because bStaticInitialized is latched before this is assigned, so anything that throws
+		// in between would otherwise leave it null for every later device in the process.
+		private static Dictionary<string, ConnectedDevice> ConnectedDevices = new();
 
 		/// <summary>
 		/// Currently active version of XCode. This can be changed between installed versions using 'xcodes select'
@@ -1225,7 +1228,8 @@ namespace Gauntlet
 				{
 					DateTime StartTime = DateTime.Now;
 
-					Result.ProcessObject.WaitForExit(WaitTime * 1000);
+					// ProcessObject is null once StopProcess() has run, matching the null-conditional use below.
+					Result.ProcessObject?.WaitForExit(WaitTime * 1000);
 
 					if (Result.HasExited == false)
 					{
@@ -1356,7 +1360,9 @@ namespace Gauntlet
 				}
 			}
 
-			return Devices;
+			// Never hand back null, or the two ConnectedDevices.Any() callers throw ArgumentNullException instead
+			// of the intended "no device connections were detected" message.
+			return Devices ?? new Dictionary<string, ConnectedDevice>();
 		}
 
 		private static Dictionary<string, ConnectedDevice> GetConnectedDevicesInternal()
@@ -1645,8 +1651,17 @@ namespace Gauntlet
 		{
 			if (!HasExited)
 			{
+				// A null handle means the process was released elsewhere and may still be running, so don't
+				// record a kill that never happened.
+				Process LaunchedProcess = LaunchProcess.ProcessObject;
+				if (LaunchedProcess == null)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to kill process: the handle was already released. It may still be running.");
+					return;
+				}
+
 				WasKilled = true;
-				LaunchProcess.ProcessObject.Kill(true);
+				LaunchedProcess.Kill(true);
 			}
 		}
 
