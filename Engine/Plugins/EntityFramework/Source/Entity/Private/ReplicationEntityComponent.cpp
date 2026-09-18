@@ -709,7 +709,9 @@ void replication_component::AddReplicatedComponent(component* Component)
 		return;
 	}
 
-	UE_LOGF(LogNetEntity, Verbose, "%s: '%ls(0x%p)' in '%ls(0x%p)'", __FUNCTION__, *GetNameSafe(Component), Component, *GetNameSafe(Entity), Entity.Get().Get());
+	const bool bIsOnServer = UE::Net::EntityReplicationUtil::IsServerWorld(Entity);
+
+	UE_LOGF(LogNetEntity, Verbose, "%s: [%s] '%ls(0x%p)' in '%ls(0x%p)'", __FUNCTION__, bIsOnServer?"Server":"Client", *GetNameSafe(Component), Component, *GetNameSafe(Entity), Entity.Get().Get());
 
 	const ELifetimeCondition NetCondition = Component->GetReplicationCondition();
 
@@ -722,7 +724,7 @@ void replication_component::AddReplicatedComponent(component* Component)
 	}
 
 	// On the server when any component gets added, make sure the class type is no longer in the remove list
-	if (UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
+	if (bIsOnServer)
 	{
 		StableComponentClassesRemoved.RemoveSwap(Component->GetClass(), EAllowShrinking::No);
 	}
@@ -749,6 +751,12 @@ void replication_component::StartReplicatingComponent(component* Component)
 {
 	// Let's not handle this component if it is not meant to be replicated.
 	if (!Component->IsSupportedForNetworking())
+	{
+		return;
+	}
+
+	// On clients replicated objects are only registered directly by Iris
+	if (!UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
 	{
 		return;
 	}
@@ -783,6 +791,12 @@ void replication_component::StopReplicatingComponent(component* Component)
 {
 	// Let's not handle this component if it is not meant to be replicated.
 	if (!Component->IsSupportedForNetworking())
+	{
+		return;
+	}
+
+	// On clients replicated objects are currently only un-registered directly by Iris
+	if (!UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
 	{
 		return;
 	}
