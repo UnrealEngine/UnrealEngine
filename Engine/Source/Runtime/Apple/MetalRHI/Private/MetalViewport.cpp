@@ -510,28 +510,31 @@ void FMetalViewport::ResizeBackBuffer(int32 DrawLayerKey, uint32 Index, uint32 I
 #if PLATFORM_MAC
 void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bool bUseHDR,
 					  uint32 InSizeX, uint32 InSizeY)
-{	
+{
 	MetalLayer.drawableSize = CGSizeMake(InSizeX, InSizeY);
-	
+	bool bUpdateColorspace = MetalLayer.colorspace == nil;
+
 	if (MetalFormat != (MTL::PixelFormat)MetalLayer.pixelFormat)
 	{
 		MetalLayer.pixelFormat = (MTLPixelFormat)MetalFormat;
+		bUpdateColorspace = true;
 	}
-	
+
 	if (bUseHDR != MetalLayer.wantsExtendedDynamicRangeContent)
 	{
 		MetalLayer.wantsExtendedDynamicRangeContent = bUseHDR;
+		bUpdateColorspace = true;
 	}
 
-	if (bUseHDR)
+	// The layer colorspace must match the output encoding.
+	if (bUpdateColorspace)
 	{
-		// TODO: Copy Windows scRGB/Rec. 2020 split
-		MetalLayer.colorspace = nil;
-	}
-	else
-	{
-		// Rec. 709 primaries for SDR
-		CGColorSpaceRef ColorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+		const CFStringRef ColorSpaceName = bUseHDR
+			? ((MetalFormat == MTL::PixelFormatRGB10A2Unorm)
+				? kCGColorSpaceITUR_2100_PQ
+				: kCGColorSpaceExtendedLinearSRGB)
+			: kCGColorSpaceSRGB;
+		const CGColorSpaceRef ColorSpace = CGColorSpaceCreateWithName(ColorSpaceName);
 		MetalLayer.colorspace = ColorSpace;
 		CGColorSpaceRelease(ColorSpace);
 	}
