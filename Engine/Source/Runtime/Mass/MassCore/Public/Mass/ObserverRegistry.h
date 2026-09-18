@@ -82,9 +82,9 @@ protected:
 	/**
 	 * Registers this registry as a manifest unload participant unless UnloadParticipantHandle is already current.
 	 * A ledger retirement wipes every registration while this CDO persists, so every entry point that mutates or
-	 * reads ElementObserverMaps re-ensures the registration through this call.
+	 * reads ElementObserverMaps re-attempts the registration through this call.
 	 */
-	UE_API void EnsureUnloadParticipant();
+	UE_API void RegisterUnloadParticipant();
 
 	void OnModulePackagesUnloaded(const UE::Mass::FModuleUnloadContext& Context);
 

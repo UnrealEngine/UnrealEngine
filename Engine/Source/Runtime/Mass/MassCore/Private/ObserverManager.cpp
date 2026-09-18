@@ -241,8 +241,8 @@ void FMassObserverManager::Initialize()
 {
 	// instantiate initializers
 	UMassObserverRegistry& Registry = UMassObserverRegistry::GetMutable();
-	// the registry has no re-run entry point of its own once its CDO exists, so its readers re-ensure for it
-	Registry.EnsureUnloadParticipant();
+	// the registry has no re-run entry point of its own once its CDO exists, so its readers re-register for it
+	Registry.RegisterUnloadParticipant();
 
 	UObject* Owner = EntityManager.GetOwner();
 	check(Owner);

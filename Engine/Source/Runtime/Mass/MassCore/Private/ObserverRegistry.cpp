@@ -16,12 +16,12 @@ UMassObserverRegistry::UMassObserverRegistry()
 	// there can be only one!
 	check(HasAnyFlags(RF_ClassDefaultObject));
 
-	EnsureUnloadParticipant();
+	RegisterUnloadParticipant();
 }
 
-void UMassObserverRegistry::EnsureUnloadParticipant()
+void UMassObserverRegistry::RegisterUnloadParticipant()
 {
-	// locked check-then-register, same latch idiom as EnsureStaticTypeRegistryUnloadParticipant: the handle is a
+	// locked check-then-register, same latch idiom as RegisterStaticTypeRegistryUnloadParticipant: the handle is a
 	// CDO-singleton member and this is reachable from every RegisterObserver and FMassObserverManager::Initialize
 	static FCriticalSection LatchCS;
 	UE::TScopeLock ScopeLock(LatchCS);
@@ -30,7 +30,7 @@ void UMassObserverRegistry::EnsureUnloadParticipant()
 		return;
 	}
 	// once the OnPreExit retirement has landed there is nothing to re-register with: the attempt would only
-	// revive-and-ensure a husk, on every call
+	// revive-and-register a husk, on every call
 	if (UE::Mass::FModuleElementLedger::IsRetiredAtExit())
 	{
 		return;
@@ -57,7 +57,7 @@ void UMassObserverRegistry::BeginDestroy()
 void UMassObserverRegistry::RegisterObserver(TNotNull<const UScriptStruct*> ObservedType, const uint8 OperationFlags, const TSubclassOf<UMassProcessor>& ObserverClass)
 {
 	check(ObserverClass);
-	EnsureUnloadParticipant();
+	RegisterUnloadParticipant();
 	ensureAlwaysMsgf(UE::Mass::IsSparse(ObservedType) == false, TEXT("%hs: trying to register observer for %s, but observing sparse elements is not supported at the moment.")
 		, __FUNCTION__, *ObservedType->GetName());
 
