@@ -297,10 +297,18 @@ namespace EpicGames.Horde.Storage.Nodes
 
 		static async Task FindOutputChunksForDirectoryAsync(DirectoryInfo rootDir, string path, DirectoryNode node, ChannelWriter<ChunkReadRequest> writer, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
+			// Containment backstop: even though entry names are validated when the directory node is deserialized,
+			// confirm that every resolved output path stays under the target directory before writing to disk.
+			DirectoryReference rootDirRef = new(rootDir);
+
 			foreach (FileEntry fileEntry in node.Files)
 			{
 				string filePath = CombinePaths(path, fileEntry.Name);
 				FileInfo fileInfo = new(Path.Combine(rootDir.FullName, filePath));
+				if (!new FileReference(fileInfo).IsUnderDirectory(rootDirRef))
+				{
+					throw new InvalidDataException($"Directory node entry '{filePath}' would write outside the target directory");
+				}
 				OutputFile outputFile = new(filePath, fileInfo, fileEntry);
 
 				await FindOutputChunksForFileAsync(outputFile, writer, options, logger, cancellationToken);
@@ -309,6 +317,10 @@ namespace EpicGames.Horde.Storage.Nodes
 			foreach (DirectoryEntry directoryEntry in node.Directories)
 			{
 				string subPath = CombinePaths(path, directoryEntry.Name);
+				if (!new DirectoryReference(Path.Combine(rootDir.FullName, subPath)).IsUnderDirectory(rootDirRef))
+				{
+					throw new InvalidDataException($"Directory node entry '{subPath}' would write outside the target directory");
+				}
 				TraceBlobRead("Directory", subPath, directoryEntry.Handle, logger);
 				DirectoryNode subDirectoryNode = await directoryEntry.Handle.ReadBlobAsync(cancellationToken);
 
