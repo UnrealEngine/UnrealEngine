@@ -12,11 +12,16 @@
 #include "MovieScene.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationRecordingSettings.h"
 #include "Engine/TimecodeProvider.h"
 #include "Engine/Engine.h"
 #include "LevelSequence.h"
+#include "Misc/App.h"
+#include "Misc/QualifiedFrameTime.h"
+#include "Misc/Timecode.h"
+#include "MovieSceneSection.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -45,6 +50,63 @@ DEFINE_LOG_CATEGORY(AnimationSerialization);
 #endif // WITH_EDITOR
 
 DEFINE_LOG_CATEGORY_STATIC(LogAnimationTrackRecorder, Log, All);
+
+namespace UE::AnimationTrackRecorder::Private
+{
+
+/** Returns true if the given section recording's underlying Animation Recorder exists and is still recording. */
+static bool IsSectionRecorderRecording(const FSkeletalAnimationSectionRecording& InSectionRecording)
+{
+	if (!InSectionRecording.Recorder.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedPtr<UE::AnimationRecording::IAnimationRecorder> Recorder = InSectionRecording.Recorder->GetRecorder();
+	return Recorder.IsValid() && Recorder->InRecording();
+}
+
+// todo move to FTakeUtils?
+static FGuid GetActorInSequence(AActor* InActor, UMovieScene* MovieScene)
+{
+#if WITH_EDITOR
+	const FString ActorTargetName = InActor->GetActorLabel();
+#else // WITH_EDITOR
+	const FString ActorTargetName = InActor->GetName();
+#endif // WITH_EDITOR
+
+	for (int32 PossessableCount = 0; PossessableCount < MovieScene->GetPossessableCount(); ++PossessableCount)
+	{
+		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(PossessableCount);
+		if (Possessable.GetName() == ActorTargetName || Possessable.Tags.Contains(*ActorTargetName))
+		{
+			return Possessable.GetGuid();
+		}
+	}
+	return FGuid();
+}
+
+/**
+ * Returns the number of component-space bone transforms of the given component, following the leader pose
+ * component where one is set, which is how the serializer header's bone tracks are enumerated. Returns 0 for an
+ * invalid component.
+ */
+static int32 GetComponentSpaceTransformCount(const USkeletalMeshComponent* InComponent)
+{
+	if (!InComponent)
+	{
+		return 0;
+	}
+
+	if (const USkinnedMeshComponent* const LeaderPoseComponent = InComponent->LeaderPoseComponent.Get())
+	{
+		return LeaderPoseComponent->GetComponentSpaceTransforms().Num();
+	}
+
+	return InComponent->GetComponentSpaceTransforms().Num();
+}
+
+} // namespace UE::AnimationTrackRecorder::Private
 
 bool FMovieSceneAnimationTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const
 {
@@ -129,25 +191,6 @@ UAnimSequence* UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequenc
 
 	return NewAnimSequence;
 }
-// todo move to FTakeUtils?
-static FGuid GetActorInSequence(AActor* InActor, UMovieScene* MovieScene)
-{
-#if WITH_EDITOR
-	const FString ActorTargetName = InActor->GetActorLabel();
-#else // WITH_EDITOR
-	const FString ActorTargetName = InActor->GetName();
-#endif // WITH_EDITOR
-
-	for (int32 PossessableCount = 0; PossessableCount < MovieScene->GetPossessableCount(); ++PossessableCount)
-	{
-		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(PossessableCount);
-		if (Possessable.GetName() == ActorTargetName || Possessable.Tags.Contains(*ActorTargetName))
-		{
-			return Possessable.GetGuid();
-		}
-	}
-	return FGuid();
-}
 
 UMovieSceneSection* UMovieSceneAnimationTrackRecorder::GetMovieSceneSection() const
 {
@@ -172,6 +215,19 @@ const FTransform& UMovieSceneAnimationTrackRecorder::GetInitialRootTransform() c
 int32 UMovieSceneAnimationTrackRecorder::GetActiveSectionRecordingIndex() const
 {
 	return SectionRecordings.IndexOfByPredicate([](const FSkeletalAnimationSectionRecording& SectionRecording) { return SectionRecording.bIsRecording; });
+}
+
+int32 UMovieSceneAnimationTrackRecorder::GetPendingSectionRecordingIndex() const
+{
+	if (SectionRecordings.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	const FSkeletalAnimationSectionRecording& LastSectionRecording = SectionRecordings.Last();
+	const bool bIsPending = !LastSectionRecording.bIsRecording && !LastSectionRecording.ExclusiveEndFrame.IsSet();
+
+	return bIsPending ? SectionRecordings.Num() - 1 : INDEX_NONE;
 }
 
 FFrameNumber UMovieSceneAnimationTrackRecorder::ToDisplayFrame(FFrameNumber InTickFrame) const
@@ -221,17 +277,8 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 				USkeleton* AnimSkeleton = AnimSequence->GetSkeleton();
 				// add all frames
 
-				const USkinnedMeshComponent* const LeaderPoseComponentInst = SkeletalMeshComponent->LeaderPoseComponent.Get();
-				const TArray<FTransform>* SpaceBases;
-				if (LeaderPoseComponentInst)
-				{
-					SpaceBases = &LeaderPoseComponentInst->GetComponentSpaceTransforms();
-				}
-				else
-				{
-					SpaceBases = &SkeletalMeshComponent->GetComponentSpaceTransforms();
-				}
-				for (int32 BoneIndex = 0; BoneIndex < SpaceBases->Num(); ++BoneIndex)
+				const int32 BoneCount = UE::AnimationTrackRecorder::Private::GetComponentSpaceTransformCount(SkeletalMeshComponent.Get());
+				for (int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
 				{
 					// verify if this bone exists in skeleton
 					const int32 BoneTreeIndex = AnimSkeleton->GetSkeletonBoneIndexFromMeshBoneIndex(
@@ -245,8 +292,13 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 						Header.AddNewRawTrack(BoneTreeName);
 					}
 				}
-				Header.ActorGuid = GetActorInSequence(Actor, MovieScene.Get());
-				Header.StartTime = 0.f; // ToDo: This should be assigned after the recording actually starts.
+				Header.ActorGuid = UE::AnimationTrackRecorder::Private::GetActorInSequence(Actor, MovieScene.Get());
+				// ToDo: This should be assigned after the recording actually starts. Until it is, a section whose
+				// start moved in StartSectionRecording disagrees with the frame LoadRecordedFile derives from this,
+				// so a recovered take places the animation at frame 0 where the live take placed it at the first
+				// sampled frame. The serializer writes its header once, at OpenForWrite, so correcting it means
+				// deferring this open until the first Recorder has started.
+				Header.StartTime = 0.f;
 
 				if (!AnimationSerializer.OpenForWrite(FileName, Header, Error))
 				{
@@ -267,6 +319,16 @@ void UMovieSceneAnimationTrackRecorder::StopRecordingImpl()
 
 	const UMovieSceneSection* const OpeningSection = GetMovieSceneSection();
 	StopSectionRecording(LastRecordedFrame.Get(OpeningSection ? OpeningSection->GetInclusiveStartFrame() : FFrameNumber(0)));
+
+	// A section recording whose Recorder was initialized but never started is not the active one, so the stop above
+	// passes over it, leaving its Recorder holding the component's original LOD and animation tick settings. Its end
+	// frame is deliberately left unset so that it still finalizes as the empty single frame section a failed start
+	// produces today.
+	const int32 PendingSectionIndex = GetPendingSectionRecordingIndex();
+	if (SectionRecordings.IsValidIndex(PendingSectionIndex))
+	{
+		FinishSectionRecorder(SectionRecordings[PendingSectionIndex]);
+	}
 }
 
 void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
@@ -391,7 +453,10 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 			bAnimationRecorderCreated = true;
 			SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(StrongObjectToRecord.Get());
 
-			StartSectionRecording();
+			if (CanStartSectionRecording())
+			{
+				StartSectionRecording(CurrentFrame);
+			}
 		}
 		else
 		{
@@ -404,10 +469,11 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 	}
 	else if (bAnimationRecorderCreated)
 	{
-		// If the skeletal mesh or skeleton has changed, we must close the current section before continuing to record anything.
-		// Disabled by bHandleSkeletonChanges, in which case the section stays open. The animation recorder will eventually notice the same change and stop recording.
-		UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
-		if (AnimSettings->bHandleSkeletonChanges && HasSkeletonChanged(CurrentFrame))
+		// Close the current section before sampling it if the recording can no longer produce valid data, which
+		// covers the changes the Animation Recorder cannot detect for itself. This is unconditional because
+		// bHandleSkeletonChanges governs whether a replacement section is opened below, not whether an invalid one
+		// is closed.
+		if (HasRecordingBecomeInvalid(CurrentFrame))
 		{
 			StopSectionRecording(CurrentFrame);
 		}
@@ -415,25 +481,64 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 		const int32 RecordingSectionIndex = GetActiveSectionRecordingIndex();
 		if (SectionRecordings.IsValidIndex(RecordingSectionIndex))
 		{
-			// Update the Recorder Instance for the active section recording
-			TSharedPtr<UE::AnimationRecording::IAnimRecorderInstance> RecorderInstance = SectionRecordings[RecordingSectionIndex].Recorder;
-			if (RecorderInstance)
+			FSkeletalAnimationSectionRecording& ActiveSectionRecording = SectionRecordings[RecordingSectionIndex];
+
+			// The interface offers no guarantee that ticking a stopped Animation Recorder is safe.
+			if (UE::AnimationTrackRecorder::Private::IsSectionRecorderRecording(ActiveSectionRecording))
 			{
 				const float DeltaTime = CurrentSeconds - PreviousSeconds;
-				RecorderInstance->Update(DeltaTime);
+				ActiveSectionRecording.Recorder->Update(DeltaTime);
+			}
+
+			// An Animation Recorder can stop itself while recording a frame, after which it silently discards every
+			// later sample. Close the section so that its range matches the data that exists; the next sample will
+			// open a new one if the component becomes recordable again.
+			if (!UE::AnimationTrackRecorder::Private::IsSectionRecorderRecording(ActiveSectionRecording))
+			{
+				UE_LOGF(LogAnimationTrackRecorder, Log,
+					"Animation Recorder for component '%ls' stopped recording at display frame %d (tick frame %d). Closing the current animation section.",
+					*GetNameSafe(SkeletalMeshComponent.Get()), ToDisplayFrame(CurrentFrame).Value, CurrentFrame.Value);
+
+				StopSectionRecording(CurrentFrame);
 			}
 		}
-		else
+		else if (CanStartSectionRecording())
 		{
-			// If there is no active section recording (and the current skeleton is valid), create a new one and initialize it.
-			const USkeletalMesh* const CurrentSkelMesh = SkeletalMeshComponent.IsValid() ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
-			const USkeleton* const CurrentSkeleton = CurrentSkelMesh ? CurrentSkelMesh->GetSkeleton() : nullptr;
-			if (CurrentSkeleton != nullptr)
+			// A section whose Recorder never started keeps its section and AnimSequence so that a retry reuses them,
+			// rather than registering another asset on every sample for as long as the start keeps failing. An
+			// AnimSequence is bound to the skeleton it was created with, so it is only reusable while that holds.
+			const int32 PendingSectionIndex = GetPendingSectionRecordingIndex();
+
+			bool bReusePendingSectionRecording = false;
+			if (SectionRecordings.IsValidIndex(PendingSectionIndex))
 			{
-				if (CreateSectionRecording(CurrentFrame))
+				FSkeletalAnimationSectionRecording& PendingSectionRecording = SectionRecordings[PendingSectionIndex];
+				const UAnimSequence* const PendingAnimSequence = PendingSectionRecording.AnimSequence.Get();
+				bReusePendingSectionRecording = PendingAnimSequence && PendingAnimSequence->GetSkeleton() == GetRecordedComponentSkeleton();
+
+				if (!bReusePendingSectionRecording)
 				{
-					StartSectionRecording();
+					// Close the pending section out so that it stops blocking new ones, finishing its Recorder so that
+					// the component's LOD and tick overrides are restored rather than inherited by the next Init. It
+					// finalizes as an empty single frame section, which is what a failed start already produces today.
+					FinishSectionRecorder(PendingSectionRecording);
+
+					const FFrameNumber PendingStartFrame = PendingSectionRecording.Section.IsValid() ? PendingSectionRecording.Section->GetInclusiveStartFrame() : FFrameNumber(0);
+					PendingSectionRecording.ExclusiveEndFrame = PendingStartFrame + 1;
 				}
+			}
+
+			UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
+
+			// Only creating another section produces another AnimSequence, which is what bHandleSkeletonChanges
+			// governs, so it gates sections beyond the first rather than every section. Retrying a start that never
+			// produced an AnimSequence of its own does not need gating at all, and neither does opening the first
+			// one when the section CreateTrackImpl seeds was never created.
+			const bool bCanCreateSectionRecording = SectionRecordings.IsEmpty() || AnimSettings->bHandleSkeletonChanges;
+
+			if (bReusePendingSectionRecording || (bCanCreateSectionRecording && CreateSectionRecording(CurrentFrame)))
+			{
+				StartSectionRecording(CurrentFrame);
 			}
 		}
 	}
@@ -455,15 +560,9 @@ bool UMovieSceneAnimationTrackRecorder::CreateSectionRecording(FFrameNumber InSt
 		return false;
 	}
 
-	// If the most recently created section recording was never initialized, then something went wrong (likely its recorder was not created or failed to initialize).
-	// In this case, do not keep creating new sections and AnimSequences until the last section is properly closed.
-	if (SectionRecordings.Num() > 0)
+	if (GetPendingSectionRecordingIndex() != INDEX_NONE)
 	{
-		const FSkeletalAnimationSectionRecording& LastSectionRecording = SectionRecordings.Last();
-		if (!LastSectionRecording.bIsRecording && !LastSectionRecording.ExclusiveEndFrame.IsSet())
-		{
-			return false;
-		}
+		return false;
 	}
 
 	AActor* const Actor = SkeletalMeshComponent->GetOwner();
@@ -511,7 +610,7 @@ bool UMovieSceneAnimationTrackRecorder::CreateSectionRecording(FFrameNumber InSt
 	return true;
 }
 
-void UMovieSceneAnimationTrackRecorder::StartSectionRecording()
+void UMovieSceneAnimationTrackRecorder::StartSectionRecording(FFrameNumber InStartFrame)
 {
 	if (SectionRecordings.Num() == 0)
 	{
@@ -523,6 +622,30 @@ void UMovieSceneAnimationTrackRecorder::StartSectionRecording()
 	if (SectionRecording.bIsRecording || !MovieScene.IsValid() || !SectionRecording.AnimSequence.IsValid() || !SkeletalMeshComponent.IsValid())
 	{
 		return;
+	}
+
+	// A previous attempt leaves behind an instance that has already cached and overridden the component's LOD and
+	// tick settings, and only finishing it restores those originals, so it cannot simply be replaced.
+	if (SectionRecording.Recorder.IsValid())
+	{
+		FinishSectionRecorder(SectionRecording);
+
+		SectionRecording.Recorder.Reset();
+	}
+
+	// The section was ranged when it was created, which is before recording actually begins: frame 0 for the opening
+	// section, and an earlier sample for one whose start is being retried. Only ever move it later, so that a section
+	// can never be pulled in front of the range it was created with. The timecode it carries belongs to the frame it
+	// was created at, so that has to move with the range, sampled live as the take recorder samples it for the
+	// opening section.
+	if (SectionRecording.Section.IsValid() && InStartFrame > SectionRecording.Section->GetInclusiveStartFrame())
+	{
+		SectionRecording.Section->SetRange(TRange<FFrameNumber>(InStartFrame, InStartFrame + 1));
+
+		if (const TOptional<FQualifiedFrameTime> CurrentFrameTime = FApp::GetCurrentFrameTime())
+		{
+			SectionRecording.Section->TimecodeSource = FMovieSceneTimecodeSource(CurrentFrameTime->ToTimecode());
+		}
 	}
 
 	USceneComponent* RootComponent = SkeletalMeshComponent->GetOwner() ? SkeletalMeshComponent->GetOwner()->GetRootComponent() : nullptr;
@@ -601,12 +724,30 @@ void UMovieSceneAnimationTrackRecorder::StartSectionRecording()
 
 	SectionRecording.Recorder->Init(SkeletalMeshComponent.Get(), SectionRecording.AnimSequence.Get(), SectionSerializer, RecordingSettings);
 	SectionRecording.Recorder->BeginRecording();
-	SectionRecording.bIsRecording = true;
+
+	USkeletalMesh* const SkelMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
+	const USkeleton* const Skeleton = SkelMesh ? SkelMesh->GetSkeleton() : nullptr;
+
+	// Capture the skeletal mesh the Animation Recorder actually bound to rather than the one the section was created
+	// with, because a retry can happen several samples later and HasRecordingBecomeInvalid compares against this to
+	// decide whether the section can still be recorded into.
+	SectionRecording.SkeletalMesh = SkelMesh;
 
 	const FFrameNumber StartFrame = SectionRecording.Section.IsValid() ? SectionRecording.Section->GetInclusiveStartFrame() : FFrameNumber(0);
 
-	const USkeletalMesh* const SkelMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-	const USkeleton* const Skeleton = SkelMesh ? SkelMesh->GetSkeleton() : nullptr;
+	// BeginRecording cannot be relied on to report failure. The editor implementation always returns true because
+	// the recorder it wraps starts without a result. Ask the recorder whether it is recording instead, which holds
+	// for every implementation.
+	SectionRecording.bIsRecording = UE::AnimationTrackRecorder::Private::IsSectionRecorderRecording(SectionRecording);
+	if (!SectionRecording.bIsRecording)
+	{
+		UE_LOGF(LogAnimationTrackRecorder, Warning,
+			"Animation Recorder for component '%ls' failed to start at display frame %d (tick frame %d): skeletal mesh='%ls' skeleton='%ls'. A later sample will retry.",
+			*GetNameSafe(SkeletalMeshComponent.Get()), ToDisplayFrame(StartFrame).Value, StartFrame.Value,
+			*GetPathNameSafe(SkelMesh), *GetPathNameSafe(Skeleton));
+
+		return;
+	}
 
 	UE_LOGF(LogAnimationTrackRecorder, Log, "Created animation section %d for component '%ls' at display frame %d (tick frame %d): skeletal mesh='%ls' skeleton='%ls'",
 		SectionRecordings.Num() - 1, *GetNameSafe(SkeletalMeshComponent.Get()),
@@ -623,18 +764,7 @@ void UMovieSceneAnimationTrackRecorder::StopSectionRecording(FFrameNumber InEndF
 	}
 
 	FSkeletalAnimationSectionRecording& SectionRecording = SectionRecordings[SectionIndex];
-
-	if (SectionRecording.Recorder.IsValid())
-	{
-		if (TSharedPtr<UE::AnimationRecording::IAnimationRecorder> Recorder = SectionRecording.Recorder->GetRecorder())
-		{
-			SectionRecording.InitialRootTransform = Recorder->GetInitialRootTransform();
-		}
-
-		// Legacy Animation Recorder allowed recording into an animation asset directly and not creating an movie section
-		const bool bShowAnimationAssetCreatedToast = false;
-		SectionRecording.Recorder->FinishRecording(bShowAnimationAssetCreatedToast);
-	}
+	FinishSectionRecorder(SectionRecording);
 
 	// The end frame is only meaningful once it is past the start; a section cut on the tick it opened
 	// keeps the seed range so the section stays valid.
@@ -643,7 +773,44 @@ void UMovieSceneAnimationTrackRecorder::StopSectionRecording(FFrameNumber InEndF
 	SectionRecording.bIsRecording = false;
 }
 
-bool UMovieSceneAnimationTrackRecorder::HasSkeletonChanged(FFrameNumber InCurrentFrame) const
+void UMovieSceneAnimationTrackRecorder::FinishSectionRecorder(FSkeletalAnimationSectionRecording& SectionRecording)
+{
+	// Finishing is what restores the component's LOD and animation tick overrides that Init cached. Skipping it leaks those onto a live component.
+	if (!SectionRecording.Recorder.IsValid())
+	{
+		return;
+	}
+
+	if (TSharedPtr<UE::AnimationRecording::IAnimationRecorder> Recorder = SectionRecording.Recorder->GetRecorder())
+	{
+		SectionRecording.InitialRootTransform = Recorder->GetInitialRootTransform();
+	}
+
+	// Legacy Animation Recorder allowed recording into an animation asset directly and not creating an movie section
+	const bool bShowAnimationAssetCreatedToast = false;
+	SectionRecording.Recorder->FinishRecording(bShowAnimationAssetCreatedToast);
+}
+
+const USkeleton* UMovieSceneAnimationTrackRecorder::GetRecordedComponentSkeleton() const
+{
+	const USkeletalMesh* const SkelMesh = SkeletalMeshComponent.IsValid() ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
+	return SkelMesh ? SkelMesh->GetSkeleton() : nullptr;
+}
+
+bool UMovieSceneAnimationTrackRecorder::CanStartSectionRecording() const
+{
+	if (!SkeletalMeshComponent.IsValid() || !GetRecordedComponentSkeleton())
+	{
+		return false;
+	}
+
+	// An unregistered component, typically one that has been disabled, still reports its skeletal mesh and so starts
+	// recording successfully, but has no pose to sample. Opening a section over it would fill the window with static
+	// frames where the recording is meant to have a gap.
+	return SkeletalMeshComponent->IsRegistered();
+}
+
+bool UMovieSceneAnimationTrackRecorder::HasRecordingBecomeInvalid(FFrameNumber InCurrentFrame) const
 {
 	// Early-out if there is no active section recording to avoid unnecessarily checking for skeleton changes
 	const int32 SectionIndex = GetActiveSectionRecordingIndex();
@@ -656,6 +823,18 @@ bool UMovieSceneAnimationTrackRecorder::HasSkeletonChanged(FFrameNumber InCurren
 	{
 		UE_LOGF(LogAnimationTrackRecorder, Log, "Component became invalid at display frame %d (tick frame %d). Closing the current animation section.",
 			ToDisplayFrame(InCurrentFrame).Value, InCurrentFrame.Value);
+		return true;
+	}
+
+	// Mirrors CanStartSectionRecording: an unregistered component has no pose to sample, so an open section has to
+	// close for the same reason a new one would not be opened over it. A component that keeps its bone count across
+	// the unregister, which a leader pose follower does, never trips the Recorder's own check.
+	if (!SkeletalMeshComponent->IsRegistered())
+	{
+		UE_LOGF(LogAnimationTrackRecorder, Log,
+			"Component '%ls' was unregistered at display frame %d (tick frame %d). Closing the current animation section.",
+			*GetNameSafe(SkeletalMeshComponent.Get()), ToDisplayFrame(InCurrentFrame).Value, InCurrentFrame.Value);
+
 		return true;
 	}
 
@@ -674,7 +853,7 @@ bool UMovieSceneAnimationTrackRecorder::HasSkeletonChanged(FFrameNumber InCurren
 	}
 
 	// Check if the skeleton has changed from the one being actively recorded
-	const USkeleton* const CurrentSkeleton = CurrentSkelMesh ? CurrentSkelMesh->GetSkeleton() : nullptr;
+	const USkeleton* const CurrentSkeleton = GetRecordedComponentSkeleton();
 	const USkeleton* const RecordedSkeleton = ActiveSectionRecording.AnimSequence.IsValid() ? ActiveSectionRecording.AnimSequence->GetSkeleton() : nullptr;
 
 	if (RecordedSkeleton != CurrentSkeleton)
@@ -686,6 +865,10 @@ bool UMovieSceneAnimationTrackRecorder::HasSkeletonChanged(FFrameNumber InCurren
 		return true;
 	}
 
+	// A bone count change is deliberately left to the Recorder rather than pre-empted here. The Recorder compares
+	// against the previous tick and stops on a frame boundary of its own accounting, which finalizes the
+	// AnimSequence with every frame it captured. Closing the section first instead discards the frames it had not
+	// yet committed. The Recorder's stop is picked up by the reactive check in RecordSampleImpl.
 	return false;
 }
 

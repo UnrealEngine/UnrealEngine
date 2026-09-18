@@ -21,6 +21,7 @@ class FMovieScene3DTransformTrackRecorder;
 class UMovieScene3DTransformTrack;
 class UMovieSceneSkeletalAnimationTrack;
 class USkeletalMesh;
+class USkeleton;
 class UTakeRecorderActorSource;
 struct FActorRecordingSettings;
 
@@ -28,8 +29,9 @@ struct FActorRecordingSettings;
  * A finite-range skeletal animation recording, consisting of a MovieScene section, a Recorder instance,
  * and the AnimSequence that it produces.
  *
- * Usually, the track recorder will produce exactly one of these. However, if the skeletal mesh or skeleton
- * of the recorded component changes, another Section will be opened with a new Recorder and produce a new AnimSequence.
+ * Usually, the track recorder will produce exactly one of these. However, if the recorded component's skeletal
+ * mesh or skeleton changes, or its Recorder stops itself, another Section will be opened with a new Recorder and
+ * produce a new AnimSequence.
  */
 struct FSkeletalAnimationSectionRecording
 {
@@ -39,7 +41,7 @@ struct FSkeletalAnimationSectionRecording
 	/** The AnimSequence for this section recording */
 	TWeakObjectPtr<UAnimSequence> AnimSequence;
 
-	/** The SkeletalMesh the component had when this section was opened. */
+	/** The SkeletalMesh the component had when its recorder started. */
 	TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
 
 	/** The Recorder instance for this section recording */
@@ -129,14 +131,36 @@ private:
 	/** Create a new MovieScene section and AnimSequence to record the current skeletal mesh. */
 	bool CreateSectionRecording(FFrameNumber InStartFrame);
 
-	/** Create and initialize a new Animation Recorder for the most recently create section recording. */
-	void StartSectionRecording();
+	/**
+	 * Create and initialize a new Animation Recorder for the most recently created section recording, opening it
+	 * at the given frame. If the Recorder could not be started, the section recording is left pending so that a
+	 * later sample can retry it.
+	 */
+	void StartSectionRecording(FFrameNumber InStartFrame);
 
-	/** Tell the active section recording's Animation Recorder to finish recording. */
+	/**
+	 * Close the active section recording at the given frame, finishing its Animation Recorder. The end frame is
+	 * clamped to at least one frame past the section's start, so a section closed on the tick it opened stays
+	 * valid. Does nothing when no section recording is active.
+	 */
 	void StopSectionRecording(FFrameNumber InEndFrame);
+
+	/**
+	 * Tell the given section recording's Animation Recorder to finish recording, capturing its initial root
+	 * transform first. Finishing is also what restores the component's LOD and animation tick settings that the
+	 * Recorder overrode, so it must be called for every Recorder that was initialized, started or not.
+	 */
+	void FinishSectionRecorder(FSkeletalAnimationSectionRecording& SectionRecording);
 
 	/** Returns the index of the active section recording */
 	int32 GetActiveSectionRecordingIndex() const;
+
+	/**
+	 * Returns the index of the section recording whose Animation Recorder was never started, or INDEX_NONE if
+	 * there is none. Only the most recent section recording can be pending, because creating another is blocked
+	 * for as long as one is.
+	 */
+	int32 GetPendingSectionRecordingIndex() const;
 
 	/**
 	 * Convert a sequence tick-resolution frame to a display frame. Section ranges are kept in tick
@@ -145,8 +169,18 @@ private:
 	 */
 	FFrameNumber ToDisplayFrame(FFrameNumber InTickFrame) const;
 
-	/** Returns true if the recorded component's current skeletal mesh or skeleton has changed since the last recorded sample. */
-	bool HasSkeletonChanged(FFrameNumber InCurrentFrame) const;
+	/** Returns the skeleton of the recorded component's current skeletal mesh, or null if either of those is unset. */
+	const USkeleton* GetRecordedComponentSkeleton() const;
+
+	/** Returns true if the recorded component is in a state that a new section recording can be started for. */
+	bool CanStartSectionRecording() const;
+
+	/**
+	 * Returns true if the recorded component has changed such that the active section recording can no longer
+	 * produce valid data. This covers only the changes the Animation Recorder does not detect for itself, namely
+	 * the component becoming invalid or unregistered, and its skeletal mesh or skeleton being swapped.
+	 */
+	bool HasRecordingBecomeInvalid(FFrameNumber InCurrentFrame) const;
 
 private:
 	/** The sections recordings for the recorded component, in timeline order. */

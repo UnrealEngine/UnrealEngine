@@ -78,8 +78,11 @@ public:
 	FTimecodeBoneMethod TimecodeBoneMethod;
 
 	/**
-	 * If true, the track recorder can create more than one AnimSequence if the recorded component's skinned asset or skeleton changes.
-	 * If false, the track recorder will create at most one AnimSequence, and stop recording if the skinned asset or skeleton changes.
+	 * If true, the track recorder can create more than one AnimSequence. When the recorded component's skinned asset or skeleton changes, or its
+	 * Animation Recorder stops itself, the current section is closed and a new one is opened once the component can be recorded into again,
+	 * leaving a gap in the recorded animation.
+	 * If false, the track recorder will create at most one AnimSequence. The current section is still closed at the frame the recorded data stops,
+	 * but no replacement is opened.
 	 */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings")
 	bool bHandleSkeletonChanges;
