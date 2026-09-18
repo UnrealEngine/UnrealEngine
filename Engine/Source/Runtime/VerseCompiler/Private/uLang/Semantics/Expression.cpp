@@ -416,6 +416,7 @@ void CExprIdentifierFunction::VisitImmediates(SAstVisitor& Visitor) const
     CExpressionBase::VisitImmediates(Visitor);
     Visitor.VisitImmediate("Function", _Function);
     Visitor.VisitImmediate("bSuperQualified", _bSuperQualified);
+    Visitor.VisitImmediate("bSyntheticSelfScope", _bSyntheticSelfScope);
 }
 
 

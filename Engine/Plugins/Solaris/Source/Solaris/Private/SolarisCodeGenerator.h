@@ -1481,6 +1481,11 @@ private:
 	 */
 	void AddLinkDependencyOnFunction(const uLang::CDefinition* Function, UObject* Object);
 
+	/**
+	 * Set up the link-ordering requirements of emitting a call to Callee from code that may be evaluated at link time.
+	 */
+	void SetupFunctionCallLinkDependency(const uLang::CFunction& Callee, const uLang::CExpressionBase* Locus);
+
 	/** Attribute that specifies that we should try, if possible, to validate a string literal path for an asset */
 	uLang::CClass* ValidateAssetPathAttrClass = nullptr;
 

@@ -12495,6 +12495,182 @@ private:
         }
     }
 
+    /**
+     * Classify a reference to `Definition`, an instance member, made while analyzing the default
+     * value of another data member.
+     * Currently, a definition may only refer to definitions that precede it, reflecting the order
+     * the initializers evaluate in in the bytecode.
+     */
+    void AnalyzeMemberInitializer(const Vst::Node* VstNode, const CDefinition& Definition)
+    {
+        // Non-data references such as instance methods (which would involve invoking a function on a 
+        // partially initialized class instance) is not currently implemented
+        const CDataDefinition* Referenced = Definition.AsNullable<CDataDefinition>();
+        if (!Referenced)
+        {
+            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                CUTF8String(
+                    "Referencing a non-data definition `%s` from this scope is not yet implemented.",
+                    Definition.AsNameCString()
+                )
+            );
+            return;
+        }
+
+        // Reading a member with custom accessors is a function call, not a field load.
+        if (Referenced->_OptionalAccessors)
+        {
+            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                CUTF8String(
+                    "Accessing instance member `%s` from the default value of a data member is not yet implemented "
+                    "because it has custom accessors.",
+                    Definition.AsNameCString()
+                )
+            );
+            return;
+        }
+
+        // We can only reference other data members for field initializers from within classes and interfaces
+        const CScope& ReferencedScope = Referenced->_EnclosingScope;
+        const CClass* ReferencedClass = ReferencedScope.AsClass();
+        if (!ReferencedClass || ReferencedClass->GetClassKind() == EClassKind::Struct)
+        {
+            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                CUTF8String(
+                    "Referencing non-class or instance member field `%s` from this scope is not supported.",
+                    Definition.AsNameCString()
+                )
+            );
+            return;
+        }
+
+        // Only <final> fields may be referenced. Such a field's value is identical on every instance
+        //    (it cannot be set in an archetype instantiation or overridden by a subclass), so every
+        //    construction path agrees - including CDO-instancing-based paths (the BPVM evaluates
+        //    initializers once against the CDO; prefabs and @field hierarchies copy from it) that never
+        //    re-evaluate dependent initializers per instance.
+        if (!Referenced->IsFinal(_Context._Package->_UploadedAtFNVersion))
+        {
+            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                CUTF8String(
+                    "Only <final> fields may be referenced from the default value of a data member, and `%s` is not <final>.",
+                    Definition.AsNameCString()
+                )
+            );
+            return;
+        }
+
+        // This check is not technically required because you cannot have a <final> field that is not
+        //    also initialized (it would be impossible to construct objects with such fields), but it's
+        //    here as an additional guardrail
+        if (!Referenced->HasInitializer())
+        {
+            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                CUTF8String(
+                    "The field `%s` must have a default value to be referenced from the default value of another data member.",
+                    Definition.AsNameCString()
+                )
+            );
+            return;
+        }
+
+        // The editor writes @editable fields through serialization after default values are
+        //     computed, so even a <final> @editable field's value is not stable per instance.
+        {
+            const CClass*          Editable            = _Program->_editable.Get();
+            const CClass*          EditableNonConcrete = _Program->_editable_non_concrete.Get();
+            const CDataDefinition* ReferencedPrototype = Referenced->GetPrototypeDefinition();
+
+            // We have to null-check the editable attributes because they may not actually be included in the compile
+            if ( (Editable && ReferencedPrototype->HasAttributeSubclass(Editable, *_Program))
+                || (EditableNonConcrete && ReferencedPrototype->HasAttributeSubclass(EditableNonConcrete, *_Program)) )
+            {
+                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String(
+                        "Referencing editable field `%s` from the default value of a data member is not supported, "
+                        "because editable fields may be changed by the editor after default values are computed.",
+                        Definition.AsNameCString()
+                    )
+                );
+                return;
+            }
+        }
+
+        const CLogicalScope& ReferencedLogicalScope = ReferencedScope.GetLogicalScope();
+        for (const CDataDefinition* Initializee : _Context._DataMembers)
+        {
+            if (!Initializee->IsInstanceMember())
+            {
+                continue;
+            }
+
+            // <localizes> members are lifted out of the class and compiled at module scope,
+            // where there is no Self to read the sibling from.
+            if (Initializee->HasAttributeClass(_Program->_localizes, *_Program))
+            {
+                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String(
+                        "Initializing <localizes> field `%s` with a reference to `%s` is not yet supported.",
+                        Initializee->AsNameCString(),
+                        Definition.AsNameCString()
+                    )
+                );
+                return;
+            }
+
+            // Must be the same class body. An inherited member is initialized by the super type
+            // constructor, which runs *after* this class's field initializers.
+            if (&Initializee->_EnclosingScope.GetLogicalScope() != &ReferencedLogicalScope)
+            {
+                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String(
+                        "Initializing `%s` with a reference to super type field `%s` is not yet supported.",
+                        Initializee->AsNameCString(),
+                        Definition.AsNameCString()
+                    )
+                );
+                return;
+            }
+
+            if (Referenced == Initializee)
+            {
+                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String(
+                        "The default value of `%s` cannot refer to itself.",
+                        Definition.AsNameCString()
+                    )
+                );
+                return;
+            }
+
+            if (!ULANG_ENSUREF(
+                    Initializee->_ParentScopeOrdinal != IndexNone && Referenced->_ParentScopeOrdinal != IndexNone,
+                    "Comparing an unset scope ordinal!"))
+            {
+                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String(
+                        "Internal compiler error: cannot determine the declaration order of `%s` and `%s`.",
+                        Definition.AsNameCString(),
+                        Initializee->AsNameCString()
+                    )
+                );
+                return;
+            }
+
+            if (Referenced->_ParentScopeOrdinal >= Initializee->_ParentScopeOrdinal)
+            {
+                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String(
+                        "The referenced field `%s` must be declared before `%s` to be used in its initializer expression.",
+                        Definition.AsNameCString(),
+                        Initializee->AsNameCString()
+                    )
+                );
+                return;
+            }
+        }
+    }
+
     bool IsDeeplyMutable(const CReferenceType& Type)
     {
         const CClass* PositiveClass = Type.PositiveValueType()->GetNormalType().AsNullable<CClass>();
@@ -13838,7 +14014,15 @@ private:
 
                 for (const SResolvedDefinition& ResolvedDefn : Definitions)
                 {
-                    if (ResolvedDefn._Definition->IsInstanceMember() && AnyOf(_Context._DataMembers, &CDefinition::IsInstanceMember))
+                    const CDefinition& ResolvedDefinition = *ResolvedDefn._Definition;
+                    if (!ResolvedDefinition.IsInstanceMember() || !AnyOf(_Context._DataMembers, &CDefinition::IsInstanceMember))
+                    {
+                        continue;
+                    }
+
+                    // A data member is never a type, so leave references from a type expression
+                    // alone; they are reported as before and then as `expected a type`.
+                    if (ExprCtx.ResultContext == ResultIsUsedAsType)
                     {
                         AppendGlitch(
                             VstNode,
@@ -13846,6 +14030,10 @@ private:
                             CUTF8String(
                                 "Accessing instance member `%s` from this scope is not yet implemented.",
                                 ResolvedDefn._Definition->AsNameCString()));
+                    }
+                    else
+                    {
+                        AnalyzeMemberInitializer(VstNode, ResolvedDefinition);
                     }
                 }
 

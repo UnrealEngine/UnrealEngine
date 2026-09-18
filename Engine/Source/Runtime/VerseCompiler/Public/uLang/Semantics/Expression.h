@@ -1177,6 +1177,8 @@ public:
     const CTypeBase* _ConstructorNegativeReturnType;
     CCaptureScope* _ConstructorCaptureScope = nullptr;
     const bool _bSuperQualified;
+    // When true, this is synthetic function explicitly scoped to the enclosing scope as 'Self', false otherwise
+    bool _bSyntheticSelfScope = false;
 
     CExprIdentifierFunction(
         const CFunction& Function,

@@ -1563,6 +1563,25 @@ void FCodeGenerator::AddLinkDependencyOnFunction(const uLang::CDefinition* Funct
 	ClassDatabase.AddLinkDependencyOnFunction(Function, Object);
 }
 
+void FCodeGenerator::SetupFunctionCallLinkDependency(const uLang::CFunction& Callee, const uLang::CExpressionBase* Locus)
+{
+	// Interface-field-initializer defuns track link dependencies so that everything their body
+	// needs is linked before the InitCDO that calls them runs.
+	if (Callee.GetTrackLinkDependecies())
+	{
+		if (LinkTimeEvaluationBindingData && LinkTimeEvaluationBindingData->UEObject)
+		{
+			AddLinkDependencyOnFunction(&Callee, LinkTimeEvaluationBindingData->UEObject);
+		}
+		else
+		{
+			AppendGlitch(Locus,
+				uLang::EDiagnostic::ErrToolchain_Internal,
+				uLang::CUTF8String("Calling default function %s without link time evaluation binding data.", Callee.AsNameCString()));
+		}
+	}
+}
+
 FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierFunction(const uLang::CExprIdentifierFunction* Expr, EResultDestination ResultDestination)
 {
 	ULANG_ASSERTF(!Expr->_bSuperQualified, "No identifiers with (super:) accepted here");
@@ -1597,18 +1616,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierFunction(const uLang::
 	ScriptWriter << EX_Self;
 	ContextEmitter.CloseContext();
 
-	if (Expr->_Function.GetTrackLinkDependecies()) {
-		if (LinkTimeEvaluationBindingData && LinkTimeEvaluationBindingData->UEObject) 
-		{
-			AddLinkDependencyOnFunction(&Expr->_Function, LinkTimeEvaluationBindingData->UEObject);
-		}
-		else 
-		{
-			AppendGlitch(Expr,
-				uLang::EDiagnostic::ErrToolchain_Internal,
-				uLang::CUTF8String("Calling default function %s without link time evaluation binding data.", Expr->_Function.AsNameCString()));
-		}
-	}
+	SetupFunctionCallLinkDependency(Expr->_Function, Expr);
 
 	ScriptWriter << EX_NameConst;
 	ScriptWriter << BindingData->GetUEFunctionChecked()->GetFName();
@@ -1707,14 +1715,15 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocation(
 
 namespace {
 	/*
-	 *  If this is a (super:) call then returns the super-function, otherwise returns a nullptr
+	 * Return the callee as a function if it is either a (super:) call, or is explicitly scoped to Self
+	 * (like a synthesized interface-data-field-initializer call), otherwise nullptr
 	 */
-	AUTORTFM_DISABLE const uLang::CFunction* GetSuper(const uLang::TSPtr<uLang::CExpressionBase>& Callee)
+	AUTORTFM_DISABLE const uLang::CFunction* GetExplicitSelfFunction(const uLang::TSPtr<uLang::CExpressionBase>& Callee)
 	{
 		if (Callee->GetNodeType() == uLang::EAstNodeType::Identifier_Function)
 		{
 			const uLang::CExprIdentifierFunction* CalleeFunctionAst = Callee.As<uLang::CExprIdentifierFunction>();
-			return CalleeFunctionAst->_bSuperQualified ? &CalleeFunctionAst->_Function : nullptr;
+			return (CalleeFunctionAst->_bSuperQualified || CalleeFunctionAst->_bSyntheticSelfScope) ? &CalleeFunctionAst->_Function : nullptr;
 		}
 		return nullptr;
 	}
@@ -1725,11 +1734,23 @@ namespace {
  */
 FCodeGenerator::EEmitResult FCodeGenerator::EmitFunctionPartOfInvocation(const uLang::CExprInvocation* Expr, bool bAsync)
 {
-	if (const uLang::CFunction* SuperFunction = GetSuper(Expr->GetCallee()))
+	if (const uLang::CFunction* ExplicitSelfFunction = GetExplicitSelfFunction(Expr->GetCallee()))
 	{
+		// If the function is at module scope (e.g. an interface-field-initializer defun), ensure the module
+		//    is assembled before it is evaluated by InitCDO
+		uLang::CScope* Scope = ExplicitSelfFunction->GetParentScope();
+		if (Scope->GetLogicalScope().GetKind() == uLang::CScope::EKind::Module)
+		{
+			const FSolarisScopeBindingData* ModuleBindingData = ClassDatabase.FindBindingDataForScope(Scope);
+			ULANG_ASSERTF(ModuleBindingData, "Attempted to emit function call without associated binding data.");
+			EnsureAssembleBeforeLinkTimeEvaluation(ModuleBindingData);
+		}
+
+		SetupFunctionCallLinkDependency(*ExplicitSelfFunction, Expr);
+
 		ScriptWriter << EX_CallMath;
 
-		// Call the overridden function on Self.
+		// Call the specific function on Self, bypassing dynamic dispatch.
 		UFunction* const CallFinalFunctionWithContextFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, CallFinalFunctionWithContext));
 		ULANG_ASSERT(CallFinalFunctionWithContextFunction);
 		ScriptWriter << CallFinalFunctionWithContextFunction;
@@ -1737,9 +1758,9 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitFunctionPartOfInvocation(const u
 		EmitSelf();
 
 		ScriptWriter << EX_ObjectConst;
-		const FSolarisFunctionBindingData* SuperFunctionBindingData = ClassDatabase.FindBindingDataForFunction(SuperFunction, &SuperFunction->_EnclosingScope);
-		ULANG_ASSERT(SuperFunctionBindingData);
-		ScriptWriter << SuperFunctionBindingData->GetUEFunctionChecked();
+		const FSolarisFunctionBindingData* CalledFunctionBindingData = ClassDatabase.FindBindingDataForFunction(ExplicitSelfFunction, &ExplicitSelfFunction->_EnclosingScope);
+		ULANG_ASSERT(CalledFunctionBindingData);
+		ScriptWriter << CalledFunctionBindingData->GetUEFunctionChecked();
 
 		return EEmitResult::HasNoReturn; // Important part is /= HasError
 	}

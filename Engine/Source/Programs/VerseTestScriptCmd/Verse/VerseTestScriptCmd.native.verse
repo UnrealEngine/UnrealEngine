@@ -54,3 +54,5 @@ NextTick<public><native>()<suspends>:void
 IsUObject<public><native>(Value:any)<transacts><decides>:void
 
 GetCVarUObjectProbability<public><native>()<transacts>:float
+
+TestConvergesConstructorFunction<public><native>(X:int)<converges><reads>:int

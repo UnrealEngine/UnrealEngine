@@ -2913,6 +2913,7 @@ private:
         // Create a call to default function, used by classes that implements this interface
         // V_defun_XXXX()
         TSRef<CExprIdentifierFunction> Callee = TSRef<CExprIdentifierFunction>::New(*Function, FunctionType);
+        Callee->_bSyntheticSelfScope = true; // Force codegen to emit this function in the context of Self
         Callee->SetIrMappedVstNode(MappedVstNode);
         TSRef<CExprMakeTuple> Argument = TSRef<CExprMakeTuple>::New();
         Argument->SetIrMappedVstNode(MappedVstNode);

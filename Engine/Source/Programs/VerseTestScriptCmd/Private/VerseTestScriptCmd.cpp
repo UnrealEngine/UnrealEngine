@@ -8716,5 +8716,7 @@ double GetCVarUObjectProbability()
 #endif
 }
 
+int64 TestConvergesConstructorFunction(int64 X) { return X; }
+
 } // namespace VerseTestScriptCmd
 } // namespace verse
