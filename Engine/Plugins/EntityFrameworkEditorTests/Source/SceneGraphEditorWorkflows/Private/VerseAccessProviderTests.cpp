@@ -929,6 +929,10 @@ namespace FVerseAccessProviderTests
 				World = TestContext->TestWorld;
 			}
 			verse::entity* Parent = nullptr;
+			if (!TestTrue(TEXT("NestingDepth must be positive."), NestingDepth > 0))
+			{
+				return nullptr;
+			}
 			for (int32 Depth = 0; Depth < NestingDepth; ++Depth)
 			{
 				Parent = UE::SceneGraphUtil::CreateEntity(
