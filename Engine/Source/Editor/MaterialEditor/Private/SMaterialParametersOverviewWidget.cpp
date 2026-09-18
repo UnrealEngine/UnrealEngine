@@ -18,6 +18,10 @@
 #include "Widgets/Images/SImage.h"
 #include "MaterialEditor/MaterialEditorPreviewParameters.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Templates/UnrealTemplate.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Framework/Application/SlateApplication.h"
@@ -201,14 +205,25 @@ void SMaterialParametersOverviewTree::Construct(const FArguments& InArgs)
 	Owner = InArgs._InOwner;
 	SelectMaterialNodeDelegate = InArgs._SelectMaterialNode;
 	IsEditableAttribute = InArgs._InIsEditable;
+
+	SearchFilter = MakeShared<FParameterTextFilter>(
+		FParameterTextFilter::FItemToStringArray::CreateSP(this, &SMaterialParametersOverviewTree::PopulateSearchStrings));
+
+	FilterHandler = MakeShared<FParameterFilterHandler>();
+	FilterHandler->SetFilter(SearchFilter.Get());
+	FilterHandler->SetRootItems(&SortedParameters, &FilteredParameters);
+	FilterHandler->SetGetChildrenDelegate(
+		FParameterFilterHandler::FOnGetChildren::CreateSP(this, &SMaterialParametersOverviewTree::OnGetChildrenMaterialLayersFunctionsTreeView));
+	FilterHandler->SetTreeView(this);
+
 	CreateGroupsWidget();
 
 	STreeView<TSharedPtr<FSortedParamData>>::Construct(
 		STreeView::FArguments()
-		.TreeItemsSource(&SortedParameters)
+		.TreeItemsSource(&FilteredParameters)
 		.SelectionMode(ESelectionMode::None)
 		.OnGenerateRow(this, &SMaterialParametersOverviewTree::OnGenerateRowMaterialLayersFunctionsTreeView)
-		.OnGetChildren(this, &SMaterialParametersOverviewTree::OnGetChildrenMaterialLayersFunctionsTreeView)
+		.OnGetChildren(FilterHandler.ToSharedRef(), &FParameterFilterHandler::OnGetFilteredChildren)
 		.OnExpansionChanged(this, &SMaterialParametersOverviewTree::OnExpansionChanged)
 		.ExternalScrollbar(InArgs._InScrollbar)
 	);
@@ -230,6 +245,12 @@ void SMaterialParametersOverviewTree::OnGetChildrenMaterialLayersFunctionsTreeVi
 
 void SMaterialParametersOverviewTree::OnExpansionChanged(TSharedPtr<FSortedParamData> Item, bool bIsExpanded)
 {
+	// Expansion forced to reveal search matches is transient, so it must not overwrite what the user chose
+	if (bIsApplyingFilterExpansion)
+	{
+		return;
+	}
+
 	bool* ExpansionValue = MaterialEditorInstance->OriginalMaterial->ParameterOverviewExpansion.Find(Item->NodeKey);
 	if (ExpansionValue == nullptr)
 	{
@@ -283,6 +304,9 @@ void SMaterialParametersOverviewTree::CreateGroupsWidget()
 	const TArray<TSharedRef<IDetailTreeNode>> TestData = GetOwner().Pin()->GetGenerator()->GetRootTreeNodes();
 	if (TestData.Num() == 0)
 	{
+		// The tree displays FilteredParameters, so it has to be re-synced even when there is nothing
+		// to build, or it keeps rendering the rows this call just discarded
+		RefreshFilteredTree();
 		return;
 	}
 	TSharedPtr<IDetailTreeNode> Category = TestData[0];
@@ -361,8 +385,44 @@ void SMaterialParametersOverviewTree::CreateGroupsWidget()
 	}
 
 	ShowSubParameters();
-	RequestTreeRefresh();
-	SetParentsExpansionState();
+	RefreshFilteredTree();
+}
+
+void SMaterialParametersOverviewTree::PopulateSearchStrings(TSharedPtr<FSortedParamData> InItem, TArray<FString>& OutSearchStrings) const
+{
+	if (!InItem.IsValid())
+	{
+		return;
+	}
+
+	// Every row carries its group name so that matching a group reveals all of its parameters.
+	OutSearchStrings.Add(InItem->Group.GroupName.ToString());
+
+	// Component rows inherit their owning parameter, so they follow it rather than matching on "R"/"G"/"B".
+	if (InItem->Parameter)
+	{
+		OutSearchStrings.Add(InItem->Parameter->ParameterInfo.Name.ToString());
+	}
+}
+
+void SMaterialParametersOverviewTree::SetFilterText(FText const& InFilterText)
+{
+	SearchFilter->SetRawFilterText(InFilterText);
+	FilterHandler->SetIsEnabled(!InFilterText.IsEmpty());
+
+	RefreshFilteredTree();
+}
+
+void SMaterialParametersOverviewTree::RefreshFilteredTree()
+{
+	TGuardValue<bool> ExpansionGuard(bIsApplyingFilterExpansion, true);
+
+	FilterHandler->RefreshAndFilterTree();
+
+	if (!HasActiveFilter())
+	{
+		SetParentsExpansionState();
+	}
 }
 
 
@@ -414,6 +474,8 @@ void SMaterialParametersOverviewTree::ShowSubParameters()
 
 			TSharedPtr<FSortedParamData> ChildProperty(new FSortedParamData());
 			ChildProperty->StackDataType = EStackDataType::Property;
+			// Only the name is filled in, purely so the row can be matched against its group when searching
+			ChildProperty->Group.GroupName = Property.ParameterGroup.GroupName;
 			ChildProperty->Parameter = Parameter;
 			ChildProperty->ParameterInfo.Index = Parameter->ParameterInfo.Index;
 			ChildProperty->ParameterInfo.Association = Parameter->ParameterInfo.Association;
@@ -431,6 +493,7 @@ void SMaterialParametersOverviewTree::ShowSubParameters()
 				{
 					TSharedPtr<FSortedParamData> ParamChildProperty(new FSortedParamData());
 					ParamChildProperty->StackDataType = EStackDataType::PropertyChild;
+					ParamChildProperty->Group.GroupName = Property.ParameterGroup.GroupName;
 					ParamChildProperty->ParameterNode = ParamChildren[ParamChildIdx];
 					ParamChildProperty->ParameterHandle = ParamChildProperty->ParameterNode->CreatePropertyHandle();
 					ParamChildProperty->ParameterInfo.Index = Parameter->ParameterInfo.Index;
@@ -507,7 +570,20 @@ void SMaterialParametersOverviewPanel::Refresh()
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Fill)
 					[
-						NestedTree.ToSharedRef()
+						SNew(SOverlay)
+						+ SOverlay::Slot()
+						[
+							NestedTree.ToSharedRef()
+						]
+						+ SOverlay::Slot()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Top)
+						.Padding(10.0f)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("NoParametersMatchSearch", "No parameters match your search."))
+							.Visibility(this, &SMaterialParametersOverviewPanel::GetNoSearchResultsVisibility)
+						]
 					]
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
@@ -527,8 +603,10 @@ void SMaterialParametersOverviewPanel::Refresh()
 
 		HeaderBox->AddSlot()
 			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			.Padding(2.0f)
 			[
-				SNullWidget::NullWidget
+				SearchBox.ToSharedRef()
 			];
 
 		if (NestedTree->HasAnyParameters())
@@ -567,6 +645,12 @@ void SMaterialParametersOverviewPanel::Refresh()
 void SMaterialParametersOverviewPanel::Construct(const FArguments& InArgs)
 {
 	ExternalScrollbar = SNew(SScrollBar);
+
+	SearchBox = SNew(SSearchBox)
+		.HintText(LOCTEXT("SearchParametersHint", "Search Parameters"))
+		.ToolTipText(LOCTEXT("SearchParametersToolTip", "Filter the list by parameter name, or by group name to show a whole group."))
+		.OnTextChanged(this, &SMaterialParametersOverviewPanel::OnFilterTextChanged);
+
 	TSharedPtr<IPropertyRowGenerator> InGenerator = InArgs._InGenerator;
 	Generator = InGenerator;
 	IsEditableAttribute = InArgs._InIsEditable;
@@ -580,6 +664,25 @@ void SMaterialParametersOverviewPanel::Construct(const FArguments& InArgs)
 
 	MaterialEditorInstance = InArgs._InMaterialEditorInstance;
 	Refresh();
+}
+
+void SMaterialParametersOverviewPanel::OnFilterTextChanged(FText const& InFilterText)
+{
+	if (NestedTree.IsValid())
+	{
+		NestedTree->SetFilterText(InFilterText);
+		SearchBox->SetError(NestedTree->GetFilterErrorText());
+	}
+}
+
+EVisibility SMaterialParametersOverviewPanel::GetNoSearchResultsVisibility() const
+{
+	if (!NestedTree.IsValid() || !NestedTree->HasActiveFilter() || NestedTree->HasAnyVisibleParameters())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	return EVisibility::HitTestInvisible;
 }
 
 void SMaterialParametersOverviewPanel::UpdateEditorInstance(UMaterialEditorPreviewParameters* InMaterialEditorInstance)

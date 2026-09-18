@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "DetailColumnSizeData.h"
 #include "Engine/EngineTypes.h"
+#include "Framework/Views/TreeFilterHandler.h"
 #include "IDetailTreeNode.h"
 #include "MaterialEditorDelegates.h"
+#include "Misc/TextFilter.h"
 #include "MaterialPropertyHelpers.h"
 #include "Materials/Material.h"
 #include "PropertyCustomizationHelpers.h"
@@ -18,6 +20,7 @@
 
 class IPropertyHandle;
 class SMaterialParametersOverviewTree;
+class SSearchBox;
 class UMaterialEditorPreviewParameters;
 
 // ********* SMaterialParametersOverviewTreeItem *******
@@ -87,6 +90,11 @@ private:
 
 	int32 GetPanelIndex() const;
 
+	void OnFilterTextChanged(FText const& InFilterText);
+
+	/** Shown in place of the tree when a search is active but matched nothing */
+	EVisibility GetNoSearchResultsVisibility() const;
+
 private:
 	/** The set of material parameters this is associated with */
 	class UMaterialEditorPreviewParameters* MaterialEditorInstance;
@@ -99,6 +107,9 @@ private:
 
 	/** True unless the hosting editor is read-only */
 	TAttribute<bool> IsEditableAttribute;
+
+	/** Filters the parameter list. Built once and re-slotted by Refresh() so typed text and focus survive a rebuild. */
+	TSharedPtr<SSearchBox> SearchBox;
 };
 
 // ********* SMaterialParametersOverviewTree *******
@@ -139,6 +150,15 @@ public:
 	TWeakPtr<SMaterialParametersOverviewPanel> GetOwner() { return Owner; }
 	bool HasAnyParameters() const { return bHasAnyParameters; }
 
+	/** Restricts the visible rows to those matching InFilterText. */
+	void SetFilterText(FText const& InFilterText);
+
+	bool HasActiveFilter() const { return SearchFilter.IsValid() && !SearchFilter->GetRawFilterText().IsEmpty(); }
+	bool HasAnyVisibleParameters() const { return FilteredParameters.Num() > 0; }
+
+	/** Non-empty when the search text could not be parsed, for display on the search box */
+	FText GetFilterErrorText() const { return SearchFilter.IsValid() ? SearchFilter->GetFilterErrorText() : FText::GetEmpty(); }
+
 	bool IsEditable() const { return IsEditableAttribute.Get(true); }
 
 	FDetailColumnSizeData& GetColumnSizeData() { return ColumnSizeData; }
@@ -151,7 +171,26 @@ protected:
 
 private:
 
+	typedef TTextFilter<TSharedPtr<FSortedParamData>> FParameterTextFilter;
+	typedef TreeFilterHandler<TSharedPtr<FSortedParamData>> FParameterFilterHandler;
+
+	/** Supplies the strings a row is matched against: its parameter name, and the name of its group */
+	void PopulateSearchStrings(TSharedPtr<FSortedParamData> InItem, TArray<FString>& OutSearchStrings) const;
+
+	/** Re-applies the active filter and restores expansion when no filter is set */
+	void RefreshFilteredTree();
+
 	TArray<TSharedPtr<FSortedParamData>> SortedParameters;
+
+	/** The subset of SortedParameters the tree displays, maintained by FilterHandler */
+	TArray<TSharedPtr<FSortedParamData>> FilteredParameters;
+
+	TSharedPtr<FParameterTextFilter> SearchFilter;
+
+	TSharedPtr<FParameterFilterHandler> FilterHandler;
+
+	/** Set while the filter drives expansion, so it is not mistaken for a user action and persisted */
+	bool bIsApplyingFilterExpansion = false;
 
 	TArray<FUnsortedParamData> UnsortedParameters;
 
