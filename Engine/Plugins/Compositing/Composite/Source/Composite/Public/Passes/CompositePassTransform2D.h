@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositePassBase.h"
+#include "Passes/CompositeTransform2D.h"
 
 #include "CompositePassTransform2D.generated.h"
 
@@ -67,8 +68,10 @@ public:
 	/** Destructor */
 	UE_API ~UCompositePassTransform2D();
 
+	/** Allocate a render-thread proxy containing the evaluated transform and crop settings. */
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
+	/** Return whether the enabled pass has a non-identity transform or a visible crop effect. */
 	UE_API virtual bool GetIsActive() const override;
 
 	/** Calculate the final texture UV scale. */
@@ -83,11 +86,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UE_API float CalculatePlateAspectRatio() const;
 
-	/** Flip (mirror) the image horizontally by negating the horizontal manual scale. Switches to Manual scale mode first (preserving the current look). Toggles. Used by the gizmo flip button. */
+	/** Evaluate a value-only snapshot for rendering, editor geometry, and picking. */
+	UE_API UE::Composite::FTransform2D GetTransform() const;
+
+	/** Mirror horizontally, switching to Manual scale mode while preserving the current scale. */
 	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UE_API void FlipHorizontal();
 
-	/** Flip (mirror) the image vertically by negating the vertical manual scale. Switches to Manual scale mode first (preserving the current look). Toggles. Used by the gizmo flip button. */
+	/** Mirror vertically, switching to Manual scale mode while preserving the current scale. */
 	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UE_API void FlipVertical();
 
@@ -95,15 +101,15 @@ public:
 	UFUNCTION(BlueprintGetter)
 	UE_API bool GetEnableUniformManualScale() const { return bEnableUniformManualScale; }
 
-	/** Set whether manual scaling is uniform and refresh the editor proxy from the current average. */
+	/** Set whether manual scaling is uniform and refresh the editor proxy from the current average magnitude. */
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetEnableUniformManualScale(bool InValue);
 
-	/** Get the current per-axis average, regardless of whether uniform editing is enabled. */
+	/** Get the current average scale magnitude, independent of axis flips and the uniform editing toggle. */
 	UFUNCTION(BlueprintGetter)
-	UE_API float GetUniformManualScale() const { return (ManualScale.X + ManualScale.Y) * 0.5f; }
+	UE_API float GetUniformManualScale() const { return (FMath::Abs(ManualScale.X) + FMath::Abs(ManualScale.Y)) * 0.5f; }
 
-	/** Set the uniform manual scale, rescaling both axes proportionally and clamping their magnitudes. */
+	/** Set the uniform scale magnitude, rescaling both axes proportionally while preserving their signs. */
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetUniformManualScale(float InValue);
 
@@ -118,8 +124,10 @@ public:
 	/** Ensures Manual scale mode, capturing the current effective scale into ManualScale so the displayed scale is preserved. No-op if already Manual. */
 	UE_API void EnsureManualScaleMode();
 
-	/** Valid range for a per-axis manual scale magnitude; shared by the pass and the viewport gizmo so they can't drift. */
+	/** Minimum per-axis manual scale magnitude, shared by the pass and viewport gizmo. */
 	static constexpr float MinManualScale = 0.01f;
+
+	/** Maximum per-axis manual scale magnitude, shared by the pass and viewport gizmo. */
 	static constexpr float MaxManualScale = 100.0f;
 
 public:
@@ -160,7 +168,7 @@ public:
 	 * (the source of truth), so deliberately NOT Interp: keyframing this would drift from ManualScale and be
 	 * silently ignored at render time. Animate ManualScale instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetUniformManualScale, BlueprintSetter = SetUniformManualScale, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && bEnableUniformManualScale", EditConditionHides, DisplayName = "Manual Scale"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetUniformManualScale, BlueprintSetter = SetUniformManualScale, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && bEnableUniformManualScale", EditConditionHides, DisplayName = "Manual Scale", ClampMin = "0.01", ClampMax = "100.0"))
 	float UniformManualScale;
 
 	/** Manual scale factor per axis. Values > 1 zoom in, values < 1 zoom out. Magnitudes are clamped by the setter and during UV scale calculation. */
@@ -211,15 +219,13 @@ public:
 	bool bMipFilter;
 
 #if WITH_EDITOR
+	/** Apply scale setters and refresh the uniform-scale proxy after property edits. */
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 private:
 	/** Return the plate texture size from the owning plate layer, or ZeroValue if unavailable. */
 	FIntVector2 GetPlateTextureSize() const;
-
-	/** Cached scale UV computed in GetIsActive() and reused in GetProxy(). Reset after consumption. */
-	mutable TOptional<FVector2f> CachedScaleUV;
 };
 
 namespace UE
@@ -236,25 +242,14 @@ namespace UE
 			public:
 				IMPLEMENT_COMPOSITE_PASS(FTransform2DPassProxy);
 
+				/** Construct the proxy with its input declarations. */
 				using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 				/** Adds the 2D transform RDG pass; bilinear-resamples the input with the full affine transform and returns the transformed output. */
 				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
-				/** Normalized pivot point for rotation and scale. */
-				FVector2f Pivot = FVector2f(0.5f, 0.5f);
-
-				/** Per-axis UV scale factor. (1, 1) is identity. */
-				FVector2f ScaleUV = FVector2f::One();
-
-				/** Rotation in radians. */
-				float RotationRadians = 0.0f;
-
-				/** 2D translation in normalized viewport coordinates. */
-				FVector2f Translation = FVector2f::ZeroVector;
-
-				/** Viewport aspect ratio (width/height) for rotation correction. */
-				float AspectRatio = 1.0f;
+				/** Evaluated sampling transform. */
+				FTransform2D Transform;
 
 				/** When true, out-of-frame samples are made transparent instead of clamping to edge texels. */
 				bool bCropToFrame = true;

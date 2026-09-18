@@ -33,6 +33,16 @@ bool FCompositeTransform2DScaleSetterTest::RunTest(const FString& Parameter)
 	TestEqual(TEXT("Uniform proxy starts at the current average"), Pass->GetUniformManualScale(), 3.0f);
 	Pass->SetUniformManualScale(6.0f);
 	TestEqual(TEXT("Uniform setter preserves the per-axis aspect"), Pass->GetManualScale(), FVector2f(4.0f, 8.0f));
+	for (const FVector2f MirroredScale : { FVector2f(-1.0f, 1.0f), FVector2f(1.0f, -1.0f),
+		FVector2f(-1.0f, -1.0f), FVector2f(-1.001f, 1.0f) })
+	{
+		Pass->SetManualScale(MirroredScale);
+		Pass->SetEnableUniformManualScale(true);
+		Pass->SetUniformManualScale(Pass->GetUniformManualScale() * 2.0f);
+		TestEqual(TEXT("Uniform scaling preserves mirrors, including cancelling signed axes"),
+			Pass->GetManualScale(), MirroredScale * 2.0f);
+		TestTrue(TEXT("The uniform editor proxy is a positive magnitude"), Pass->UniformManualScale > 0.0f);
+	}
 	Pass->SetManualScale(FVector2f(0.0f, -200.0f));
 	TestEqual(TEXT("Per-axis setter clamps magnitude and preserves flips"), Pass->GetManualScale(),
 		FVector2f(UCompositePassTransform2D::MinManualScale, -UCompositePassTransform2D::MaxManualScale));
@@ -177,6 +187,8 @@ static const FTransform2DScenario GScenarios[] =
 	{ TEXT("Identity"),        FVector2f(1.0f,  1.0f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
 	{ TEXT("ZoomIn"),          FVector2f(0.5f,  0.5f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
 	{ TEXT("ZoomOut"),         FVector2f(2.0f,  2.0f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
+	{ TEXT("ZoomOutMirrorX"),  FVector2f(-2.0f, 1.0f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
+	{ TEXT("ZoomOutMirrorXY"), FVector2f(-2.0f, -2.0f), FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
 	{ TEXT("HorizontalOnly"), FVector2f(0.75f, 1.0f),  FVector2f(0.0f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
 	// Translation
 	{ TEXT("TranslateX"),      FVector2f(1.0f, 1.0f),  FVector2f(0.1f, 0.0f), 0.0f,  FVector2f(0.5f, 0.5f), 1.0f },
@@ -212,11 +224,18 @@ bool FCompositeTransform2DPassTest::RunTest(const FString& Parameter)
 	{
 		const FTransform2DScenario& S = GScenarios[i];
 		FTransform2DPassProxy Proxy(GetDefaultInputDeclArray());
-		Proxy.ScaleUV = S.ScaleUV;
-		Proxy.Translation = S.Translation;
-		Proxy.RotationRadians = -FMath::DegreesToRadians(S.RotationDegrees);
-		Proxy.Pivot = S.Pivot;
-		Proxy.AspectRatio = S.AspectRatio;
+		Proxy.Transform.ScaleUV = S.ScaleUV;
+		Proxy.Transform.Translation = S.Translation;
+		Proxy.Transform.RotationRadians = -FMath::DegreesToRadians(S.RotationDegrees);
+		Proxy.Transform.Pivot = S.Pivot;
+		Proxy.Transform.AspectRatio = S.AspectRatio;
+		const FVector2f OutputUV((GTestViewSize.X / 4 + 0.5f) / GTestViewSize.X, (GTestViewSize.Y / 2 + 0.5f) / GTestViewSize.Y);
+		const FVector2f InputUV = Proxy.Transform.OutputUVToInputUV(OutputUV);
+		TestTrue(TEXT("Shared transform round-trips output UV"), Proxy.Transform.InputUVToOutputUV(InputUV).Equals(OutputUV, 1e-5f));
+		const float ExpectedR = Transform2DExpectedR(S.ScaleUV, S.Translation, S.RotationDegrees, S.Pivot, S.AspectRatio,
+			GTestViewSize.X / 4, GTestViewSize.Y / 2, GTestViewSize.X, GTestViewSize.Y);
+		TestNearlyEqual(TEXT("Shared sampling transform matches the independent shader reference"),
+			FMath::Clamp(InputUV.X * GTestViewSize.X - 0.5f, 0.0f, float(GTestViewSize.X - 1)) / (GTestViewSize.X - 1), ExpectedR, 1e-5f);
 		Proxies.Emplace(MoveTemp(Proxy));
 	}
 

@@ -1,15 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SCompositeTransform2DGizmo.h"
+#include "CompositeTransform2DEditSession.h"
 
 #include "IAssetViewport.h"
 #include "HitProxies.h"
-#include "ISequencer.h"
-#include "KeyPropertyParams.h"
 #include "LevelEditor.h"
-#include "LevelEditorSequencerIntegration.h"
 #include "LevelEditorViewport.h"
-#include "PropertyPath.h"
 #include "SceneView.h"
 #include "Modules/ModuleManager.h"
 #include "Passes/CompositePassTransform2D.h"
@@ -18,11 +15,11 @@
 #include "Camera/CameraComponent.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Fonts/FontMeasure.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "Textures/SlateShaderResource.h"
-#include "ScopedTransaction.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/SCanvas.h"
@@ -342,6 +339,15 @@ namespace
 				return FReply::Handled();
 			}
 			return FReply::Unhandled();
+		}
+
+		virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override
+		{
+			if (TSharedPtr<SCompositeTransform2DGizmo> Owner = OwnerGizmo.Pin())
+			{
+				Owner->OnHandleDragEnded();
+			}
+			SLeafWidget::OnMouseCaptureLost(CaptureLostEvent);
 		}
 
 		virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
@@ -982,16 +988,18 @@ void SCompositeTransform2DGizmo::ShowForPass(UCompositePassTransform2D* InPass)
 
 void SCompositeTransform2DGizmo::Hide()
 {
-	if (GActiveGizmo.IsValid())
+	// Final property notifications may change the selection and re-enter ShowForPass/Hide.
+	TSharedPtr<SCompositeTransform2DGizmo> Gizmo = MoveTemp(GActiveGizmo);
+	TSharedPtr<IAssetViewport> Viewport = GActiveGizmoViewport.Pin();
+	GActiveGizmoViewport.Reset();
+	if (Gizmo.IsValid())
 	{
-		if (TSharedPtr<IAssetViewport> Viewport = GActiveGizmoViewport.Pin())
+		Gizmo->OnHandleDragEnded();
+		if (Viewport.IsValid())
 		{
-			Viewport->RemoveOverlayWidget(GActiveGizmo.ToSharedRef());
+			Viewport->RemoveOverlayWidget(Gizmo.ToSharedRef());
 		}
 	}
-
-	GActiveGizmo.Reset();
-	GActiveGizmoViewport.Reset();
 }
 
 UCompositePassTransform2D* SCompositeTransform2DGizmo::GetActivePass()
@@ -1021,11 +1029,7 @@ void SCompositeTransform2DGizmo::Tick(const FGeometry& AllottedGeometry, const d
 	}
 	if (!bPassUsable)
 	{
-		if (ActiveHandle.IsSet())
-		{
-			OnHandleDragEnded();
-		}
-		bCatcherPending = false;
+		OnHandleDragEnded();
 		if (GetVisibility() != EVisibility::SelfHitTestInvisible)
 		{
 			SetVisibility(EVisibility::SelfHitTestInvisible);
@@ -1178,6 +1182,9 @@ FReply SCompositeTransform2DGizmo::OnMouseButtonDown(const FGeometry& MyGeometry
 		// (OnMouseMove); releasing first leaves it a Ctrl-click, forwarded to viewport selection (OnMouseButtonUp).
 		bCatcherPending = true;
 		CatcherDownLocal = FVector2f(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+		CaptureWidget = AsShared();
+		CaptureUserIndex = MouseEvent.GetUserIndex();
+		CapturePointerIndex = MouseEvent.GetPointerIndex();
 		return FReply::Handled().CaptureMouse(AsShared());
 	}
 
@@ -1260,6 +1267,12 @@ FReply SCompositeTransform2DGizmo::OnMouseButtonUp(const FGeometry& MyGeometry, 
 	return FReply::Unhandled();
 }
 
+void SCompositeTransform2DGizmo::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	OnHandleDragEnded();
+	SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
+}
+
 FCursorReply SCompositeTransform2DGizmo::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
 	// The root only answers cursor queries while it is hit-testable: during a drag captured to the root
@@ -1291,7 +1304,7 @@ int32 SCompositeTransform2DGizmo::OnPaint(const FPaintArgs& Args, const FGeometr
 		Points.Reserve(5);
 		for (const EHandle Corner : { EHandle::TopLeft, EHandle::TopRight, EHandle::BottomRight, EHandle::BottomLeft, EHandle::TopLeft })
 		{
-			Points.Add(OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(Corner))));
+			Points.Add(OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(Corner))));
 		}
 
 		FSlateDrawElement::MakeLines(
@@ -1323,7 +1336,7 @@ int32 SCompositeTransform2DGizmo::OnPaint(const FPaintArgs& Args, const FGeometr
 			CropPoints.Reserve(5);
 			for (const FVector2f& Corner : CropCorners)
 			{
-				CropPoints.Add(OutputUVToLocal(InputUVToOutputUV(Corner)));
+				CropPoints.Add(OutputUVToLocal(GetTransform().InputUVToOutputUV(Corner)));
 			}
 
 			FSlateDrawElement::MakeLines(
@@ -1396,7 +1409,7 @@ int32 SCompositeTransform2DGizmo::OnPaint(const FPaintArgs& Args, const FGeometr
 			{
 				// Softness drag: show the feather span itself — a dotted line from this side's source/crop edge
 				// out to the softness handle (which rides the feather limit), instead of the drag-start guide.
-				GuideStart = OutputUVToLocal(InputUVToOutputUV(GetCropEdgeMidpointUV(Active)));   // source/crop edge (dot)
+				GuideStart = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCropEdgeMidpointUV(Active)));   // source/crop edge (dot)
 				GuideEnd = GetHandleCenter(Active);                                              // softness handle (feather limit)
 			}
 			else if (!AxisDir.IsNearlyZero())
@@ -1431,7 +1444,7 @@ int32 SCompositeTransform2DGizmo::OnPaint(const FPaintArgs& Args, const FGeometr
 		}
 		else if (Active == EHandle::CenterScale && Pass.IsValid())
 		{
-			PaintReadout(OutDrawElements, TopLayer + 1, AllottedGeometry, FString::Printf(TEXT("%.2f"), (Pass->ManualScale.X + Pass->ManualScale.Y) * 0.5f), ReadoutAnchor);
+			PaintReadout(OutDrawElements, TopLayer + 1, AllottedGeometry, FString::Printf(TEXT("%.2f"), Pass->GetUniformManualScale()), ReadoutAnchor);
 			TopLayer += 2;
 		}
 		else if (IsEdgeHandle(Active) && Pass.IsValid())
@@ -1504,7 +1517,7 @@ FCursorReply SCompositeTransform2DGizmo::CursorReplyForGlyph(ECursorGlyph InGlyp
 
 TOptional<SCompositeTransform2DGizmo::EHandle> SCompositeTransform2DGizmo::ResolveCentralClusterHit(const FVector2f& InLocalPos) const
 {
-	const FVector2f Center = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
+	const FVector2f Center = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
 	const float Angle = GetScreenRotationAngle(EHandle::Center);
 
 	// Into frame-local space (un-rotate about the center) so the rotated arms test as axis-aligned.
@@ -1620,7 +1633,7 @@ SCompositeTransform2DGizmo::FCursorGlyphState SCompositeTransform2DGizmo::Comput
 		}
 		else
 		{
-			Origin = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
+			Origin = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
 		}
 		const FVector2f Dir = GetHandleCenter(Corner) - Origin;
 		return Dir.IsNearlyZero() ? 0.0f : FMath::Atan2(Dir.Y, Dir.X);
@@ -1630,7 +1643,7 @@ SCompositeTransform2DGizmo::FCursorGlyphState SCompositeTransform2DGizmo::Comput
 	// (so it reads as "scale outward from center").
 	auto CenterToMouseAngle = [this, &InMouseLocal]() -> float
 	{
-		const FVector2f Center = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
+		const FVector2f Center = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
 		const FVector2f Dir = InMouseLocal - Center;
 		return Dir.IsNearlyZero() ? 0.0f : FMath::Atan2(Dir.Y, Dir.X);
 	};
@@ -1898,16 +1911,7 @@ void SCompositeTransform2DGizmo::PaintCursorGlyph(FSlateWindowElementList& OutDr
 
 FVector2f SCompositeTransform2DGizmo::GetPivotLocalPos() const
 {
-	const UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
-	{
-		return OutputUVToLocal(FVector2f(0.5f, 0.5f));
-	}
-
-	// The pivot is invariant under the transform: its screen position is simply pivot + translation.
-	const FVector2f UVPivot(PassPtr->Pivot.X, 1.0f - PassPtr->Pivot.Y);
-	const FVector2f UVTranslation(PassPtr->Translation.X, -PassPtr->Translation.Y);
-	return OutputUVToLocal(UVPivot + UVTranslation);
+	return OutputUVToLocal(GetTransform().GetOutputUVPivot());
 }
 
 void SCompositeTransform2DGizmo::PaintPivotCrosshair(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& AllottedGeometry, float InOpacity) const
@@ -1972,7 +1976,7 @@ bool SCompositeTransform2DGizmo::IsRotationActive() const
 
 void SCompositeTransform2DGizmo::PaintCentralCluster(FSlateWindowElementList& OutDrawElements, int32 InHaloLayer, int32 InCoreLayer, const FGeometry& AllottedGeometry) const
 {
-	const FVector2f C = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
+	const FVector2f C = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
 	const float Angle = GetScreenRotationAngle(EHandle::Center);
 	const float CosA = FMath::Cos(Angle);
 	const float SinA = FMath::Sin(Angle);
@@ -2301,132 +2305,19 @@ FVector2f SCompositeTransform2DGizmo::GetCornerInputUV(EHandle InHandle)
 	}
 }
 
-FVector2f SCompositeTransform2DGizmo::GetScaleUV() const
+const UE::Composite::FTransform2D& SCompositeTransform2DGizmo::GetTransform() const
 {
-	if (!CachedScaleUV.IsSet())
+	if (!CachedTransform.IsSet())
 	{
 		const UCompositePassTransform2D* PassPtr = Pass.Get();
-		CachedScaleUV = PassPtr ? PassPtr->CalculateScale() : FVector2f::One();
+		CachedTransform = PassPtr ? PassPtr->GetTransform() : UE::Composite::FTransform2D{};
 	}
-	return CachedScaleUV.GetValue();
-}
-
-float SCompositeTransform2DGizmo::GetAspectRatio() const
-{
-	if (!CachedAspectRatio.IsSet())
-	{
-		const UCompositePassTransform2D* PassPtr = Pass.Get();
-		CachedAspectRatio = PassPtr ? PassPtr->CalculatePlateAspectRatio() : 1.0f;
-	}
-	return CachedAspectRatio.GetValue();
+	return CachedTransform.GetValue();
 }
 
 void SCompositeTransform2DGizmo::InvalidateTransformCache() const
 {
-	CachedScaleUV.Reset();
-	CachedAspectRatio.Reset();
-}
-
-FVector2f SCompositeTransform2DGizmo::InputUVToOutputUV(const FVector2f& InInputUV) const
-{
-	const UCompositePassTransform2D* PassPtr = Pass.Get();
-	return PassPtr ? InputUVToOutputUV(*PassPtr, InInputUV, GetScaleUV(), GetAspectRatio()) : InInputUV;
-}
-
-FVector2f SCompositeTransform2DGizmo::InputUVToOutputUV(const UCompositePassTransform2D& InPass, const FVector2f& InInputUV)
-{
-	return InputUVToOutputUV(InPass, InInputUV, InPass.CalculateScale(), InPass.CalculatePlateAspectRatio());
-}
-
-FVector2f SCompositeTransform2DGizmo::InputUVToOutputUV(const UCompositePassTransform2D& InPass, const FVector2f& InInputUV, const FVector2f& InScaleUV, float InAspectRatio)
-{
-	// Inverse of the sampling chain in CompositeTransform2D.usf (which maps output UV -> input UV).
-	const float Theta = -FMath::DegreesToRadians(InPass.RotationAngle); // Matches Proxy->RotationRadians.
-	const FVector2f UVPivot(InPass.Pivot.X, 1.0f - InPass.Pivot.Y);
-	const FVector2f UVTranslation(InPass.Translation.X, -InPass.Translation.Y);
-
-	const FVector2f F = InInputUV - UVPivot;
-	const FVector2f E(F.X, F.Y / InAspectRatio);
-	const FVector2f D(SafeRatio(E.X, InScaleUV.X, 0.0f), SafeRatio(E.Y, InScaleUV.Y, 0.0f));
-	const float C = FMath::Cos(-Theta);
-	const float S = FMath::Sin(-Theta);
-	const FVector2f R(D.X * C - D.Y * S, D.X * S + D.Y * C);
-	const FVector2f B(R.X, R.Y * InAspectRatio);
-	return B + UVPivot + UVTranslation;
-}
-
-FVector2f SCompositeTransform2DGizmo::OutputUVToFrameSpace(const FVector2f& InOutputUV) const
-{
-	const UCompositePassTransform2D* PassPtr = Pass.Get();
-	return OutputUVToFrameSpace(InOutputUV, PassPtr ? PassPtr->Translation : FVector2f::ZeroVector);
-}
-
-FVector2f SCompositeTransform2DGizmo::OutputUVToFrameSpace(const FVector2f& InOutputUV, const FVector2f& InUserTranslation) const
-{
-	const UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
-	{
-		return InOutputUV;
-	}
-
-	// Forward sampling chain from the shader, stopped just before the scale multiply.
-	const float AspectRatio = GetAspectRatio();
-	const float Theta = -FMath::DegreesToRadians(PassPtr->RotationAngle);
-	const FVector2f UVPivot(PassPtr->Pivot.X, 1.0f - PassPtr->Pivot.Y);
-	const FVector2f UVTranslation(InUserTranslation.X, -InUserTranslation.Y);
-
-	const FVector2f A = InOutputUV - UVTranslation;
-	const FVector2f B = A - UVPivot;
-	const FVector2f CVec(B.X, B.Y / AspectRatio);
-	const float C = FMath::Cos(Theta);
-	const float S = FMath::Sin(Theta);
-	return FVector2f(CVec.X * C - CVec.Y * S, CVec.X * S + CVec.Y * C);
-}
-
-FVector2f SCompositeTransform2DGizmo::FrameDeltaToOutputDelta(const FVector2f& InFrameDelta) const
-{
-	const UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
-	{
-		return InFrameDelta;
-	}
-
-	// Inverse of the linear part of OutputUVToFrameSpace: rotate back, then re-apply aspect.
-	const float AspectRatio = GetAspectRatio();
-	const float Theta = -FMath::DegreesToRadians(PassPtr->RotationAngle);
-	const float C = FMath::Cos(-Theta);
-	const float S = FMath::Sin(-Theta);
-	const FVector2f Rotated(InFrameDelta.X * C - InFrameDelta.Y * S, InFrameDelta.X * S + InFrameDelta.Y * C);
-	return FVector2f(Rotated.X, Rotated.Y * AspectRatio);
-}
-
-FVector2f SCompositeTransform2DGizmo::OutputUVToInputUV(const FVector2f& InOutputUV) const
-{
-	const UCompositePassTransform2D* PassPtr = Pass.Get();
-	return PassPtr ? OutputUVToInputUV(*PassPtr, InOutputUV, GetScaleUV(), GetAspectRatio()) : InOutputUV;
-}
-
-FVector2f SCompositeTransform2DGizmo::OutputUVToInputUV(const UCompositePassTransform2D& InPass, const FVector2f& InOutputUV)
-{
-	return OutputUVToInputUV(InPass, InOutputUV, InPass.CalculateScale(), InPass.CalculatePlateAspectRatio());
-}
-
-FVector2f SCompositeTransform2DGizmo::OutputUVToInputUV(const UCompositePassTransform2D& InPass, const FVector2f& InOutputUV, const FVector2f& InScaleUV, float InAspectRatio)
-{
-	// Full forward sampling chain from CompositeTransform2D.usf (output viewport UV -> input frame UV).
-	const float Theta = -FMath::DegreesToRadians(InPass.RotationAngle);
-	const FVector2f UVPivot(InPass.Pivot.X, 1.0f - InPass.Pivot.Y);
-	const FVector2f UVTranslation(InPass.Translation.X, -InPass.Translation.Y);
-
-	const FVector2f A = InOutputUV - UVTranslation;
-	const FVector2f B = A - UVPivot;
-	const FVector2f CVec(B.X, B.Y / InAspectRatio);
-	const float C = FMath::Cos(Theta);
-	const float S = FMath::Sin(Theta);
-	const FVector2f D(CVec.X * C - CVec.Y * S, CVec.X * S + CVec.Y * C);
-	const FVector2f E = D * InScaleUV;
-	const FVector2f F(E.X, E.Y * InAspectRatio);
-	return F + UVPivot;
+	CachedTransform.Reset();
 }
 
 FVector2D SCompositeTransform2DGizmo::GetHandleSlotPosition(EHandle InHandle) const
@@ -2444,8 +2335,8 @@ float SCompositeTransform2DGizmo::GetFrameScaleFactor() const
 	const FSlateRect ImageRect = GetImageRect();
 	const float ImgW = FMath::Max(ImageRect.Right - ImageRect.Left, 1.0f);
 	const float ImgH = FMath::Max(ImageRect.Bottom - ImageRect.Top, 1.0f);
-	const FVector2f WidthVec = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeRight))) - OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeLeft)));
-	const FVector2f HeightVec = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeBottom))) - OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeTop)));
+	const FVector2f WidthVec = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeRight))) - OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeLeft)));
+	const FVector2f HeightVec = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeBottom))) - OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeTop)));
 	return FMath::Max(0.2f, 0.5f * (WidthVec.Size() / ImgW + HeightVec.Size() / ImgH));
 }
 
@@ -2458,8 +2349,8 @@ FVector2f SCompositeTransform2DGizmo::GetCenterScaleBoxExtent() const
 	const float ImgH = FMath::Max(ImageRect.Bottom - ImageRect.Top, 1.0f);
 	const float CameraAspect = ImgW / ImgH;
 
-	const FVector2f WidthVec = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeRight))) - OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeLeft)));
-	const FVector2f HeightVec = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeBottom))) - OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeTop)));
+	const FVector2f WidthVec = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeRight))) - OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeLeft)));
+	const FVector2f HeightVec = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeBottom))) - OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeTop)));
 	const float ScaleX = FMath::Max(0.2f, WidthVec.Size() / ImgW);
 	const float ScaleY = FMath::Max(0.2f, HeightVec.Size() / ImgH);
 
@@ -2543,8 +2434,8 @@ FVector2f SCompositeTransform2DGizmo::GetHandleCenter(EHandle InHandle) const
 	{
 		// A fixed distance straight above the image center along the frame's up-axis, so it stays on-screen
 		// and reachable regardless of zoom/scale; rotates with the frame.
-		const FVector2f FrameCenter = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
-		const FVector2f TopMid = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeTop)));
+		const FVector2f FrameCenter = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
+		const FVector2f TopMid = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::EdgeTop)));
 		FVector2f Up = TopMid - FrameCenter;
 		if (!Up.Normalize())
 		{
@@ -2563,11 +2454,11 @@ FVector2f SCompositeTransform2DGizmo::GetHandleCenter(EHandle InHandle) const
 		if (const UCompositePassTransform2D* PassPtr = Pass.Get())
 		{
 			const FVector2f EdgeUV = IsEdgeSoftnessMode() ? GetEdgeSoftnessLimitUV(InHandle) : GetCropEdgeMidpointUV(InHandle);
-			return OutputUVToLocal(InputUVToOutputUV(EdgeUV));
+			return OutputUVToLocal(GetTransform().InputUVToOutputUV(EdgeUV));
 		}
 	}
 
-	return OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(InHandle)));
+	return OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(InHandle)));
 }
 
 FVector2f SCompositeTransform2DGizmo::GetFlipButtonCenter(bool bInHorizontal) const
@@ -2601,25 +2492,31 @@ FVector2D SCompositeTransform2DGizmo::GetHelpButtonSlotPosition() const
 
 void SCompositeTransform2DGizmo::ToggleFlip(bool bInHorizontal)
 {
-	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
-	{
-		return;
-	}
-
-	// FlipHorizontal/FlipVertical do the Modify() + property notify; wrap them so the toggle is one undo step.
-	FScopedTransaction Transaction(bInHorizontal
+	ApplyEdit(bInHorizontal
 		? LOCTEXT("FlipHorizontal2D", "Flip Transform 2D Horizontally")
-		: LOCTEXT("FlipVertical2D", "Flip Transform 2D Vertically"));
-
-	if (bInHorizontal)
-	{
-		PassPtr->FlipHorizontal();
-	}
-	else
-	{
-		PassPtr->FlipVertical();
-	}
+		: LOCTEXT("FlipVertical2D", "Flip Transform 2D Vertically"),
+		[bInHorizontal](UCompositePassTransform2D& Pass, FCompositeTransform2DEditSession& Edit)
+		{
+			const ECompositePassScaleMode PreviousMode = Pass.ScaleMode;
+			const bool bPreviousUniform = Pass.bEnableUniformManualScale;
+			if (bInHorizontal)
+			{
+				Pass.FlipHorizontal();
+			}
+			else
+			{
+				Pass.FlipVertical();
+			}
+			if (Pass.ScaleMode != PreviousMode)
+			{
+				Edit.Notify(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode));
+			}
+			if (Pass.bEnableUniformManualScale != bPreviousUniform)
+			{
+				Edit.Notify(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bEnableUniformManualScale));
+			}
+			Edit.Notify(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale));
+		});
 }
 
 bool SCompositeTransform2DGizmo::IsAxisFlipped(bool bInHorizontal) const
@@ -2702,8 +2599,8 @@ float SCompositeTransform2DGizmo::GetScreenRotationAngle(EHandle InHandle) const
 	// Measure the frame's top edge as drawn on screen (top-left -> top-right). This already includes
 	// the pass rotation, the aspect correction, and the letterbox mapping, so the handle boxes sit
 	// square to the displayed frame rather than staying axis-aligned.
-	const FVector2f TopLeft = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::TopLeft)));
-	const FVector2f TopRight = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::TopRight)));
+	const FVector2f TopLeft = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::TopLeft)));
+	const FVector2f TopRight = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::TopRight)));
 	const FVector2f Edge = TopRight - TopLeft;
 	if (Edge.SizeSquared() < UE_SMALL_NUMBER)
 	{
@@ -2782,13 +2679,15 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 	}
 
 	bFalloffCycledThisDrag = false;
-	DragTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("EditTransform2D", "Edit Transform 2D"));
-	PassPtr->Modify();
+	DragEdit = MakeUnique<FCompositeTransform2DEditSession>(PassPtr, LOCTEXT("EditTransform2D", "Edit Transform 2D"), /*bInInteractive*/ true);
 
 	ActiveHandle = InHandle;
+	bCatcherPending = false;
+	CaptureWidget = InHandleWidget;
+	CaptureUserIndex = InMouseEvent.GetUserIndex();
+	CapturePointerIndex = InMouseEvent.GetPointerIndex();
 	DragStartLocalPos = FVector2f(GetTickSpaceGeometry().AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 	DragStartTranslation = PassPtr->Translation;
-	LastDraggedPropertyName = NAME_None;
 
 	// The center-scale square is a uniform, center-anchored scale — the same gesture as the empty-space
 	// Ctrl+Shift catcher, so it reuses the force-center path (ignores held modifiers, anchors at center).
@@ -2806,7 +2705,7 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 		if (!PassPtr->bCropToFrame)
 		{
 			PassPtr->bCropToFrame = true;
-			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bCropToFrame), /*bInFinal*/ false);
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bCropToFrame));
 		}
 
 		// Latch the mode from modifiers: Ctrl = softness all sides, Alt = crop all sides,
@@ -2830,8 +2729,7 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 		// Grabbing at the pivot makes the angle unstable; refuse the drag.
 		if (ToMouse.SizeSquared() < 16.0f)
 		{
-			ActiveHandle.Reset();
-			DragTransaction.Reset();
+			OnHandleDragEnded();
 			return FReply::Unhandled();
 		}
 		DragLastScreenAngle = FMath::Atan2(ToMouse.Y, ToMouse.X);
@@ -2855,25 +2753,29 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 		if (PassPtr->ScaleMode != ECompositePassScaleMode::Manual)
 		{
 			PassPtr->EnsureManualScaleMode();
-			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode), /*bInFinal*/ false);
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode));
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale));
 		}
-		PassPtr->bEnableUniformManualScale = false;
+		if (PassPtr->bEnableUniformManualScale)
+		{
+			PassPtr->SetEnableUniformManualScale(false);
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bEnableUniformManualScale));
+		}
 		DragStartManualScale = PassPtr->ManualScale;
-		DragAnchorFrameSpacePos = OutputUVToFrameSpace(InputUVToOutputUV(FVector2f(0.5f, 0.5f)));
+		DragAnchorFrameSpacePos = GetTransform().OutputUVToFrameSpace(GetTransform().InputUVToOutputUV(FVector2f(0.5f, 0.5f)));
 
 		// Capture the scale axis and center ONCE — recomputing them live would flip when the frame mirrors
 		// through zero scale (the top edge that GetScreenRotationAngle measures reverses on an X-flip).
 		const bool bAxisX = (InHandle == EHandle::BoxScaleX);
 		const float Angle = GetScreenRotationAngle(EHandle::Center);
 		DragStartAxisScaleDir = bAxisX ? FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) : FVector2f(-FMath::Sin(Angle), FMath::Cos(Angle));
-		DragStartAxisScaleCenter = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
+		DragStartAxisScaleCenter = OutputUVToLocal(GetTransform().InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
 		DragStartAxisScaleProj = FVector2f::DotProduct(DragStartLocalPos - DragStartAxisScaleCenter, DragStartAxisScaleDir);
 
 		// A grab too close to the center makes the scale ratio unstable; refuse.
 		if (FMath::Abs(DragStartAxisScaleProj) < 8.0f)
 		{
-			ActiveHandle.Reset();
-			DragTransaction.Reset();
+			OnHandleDragEnded();
 			return FReply::Unhandled();
 		}
 	}
@@ -2891,9 +2793,7 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 			if (ToMouse.SizeSquared() < 16.0f)
 			{
 				// Grabbing at the pivot makes the angle unstable; refuse the drag.
-				ActiveHandle.Reset();
-				DragTransaction.Reset();
-				bCornerRotate = false;
+				OnHandleDragEnded();
 				return FReply::Unhandled();
 			}
 			DragLastScreenAngle = FMath::Atan2(ToMouse.Y, ToMouse.X);
@@ -2910,28 +2810,32 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 		{
 			// Convert to Manual preserving the current on-screen scale (shared with the pass's flip path).
 			PassPtr->EnsureManualScaleMode();
-			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode), /*bInFinal*/ false);
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode));
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale));
 		}
 
 		// ManualScale (per-axis) is the source of truth. A plain drag scales both axes by the same
 		// factor (preserving aspect); Shift scales axes independently. The uniform toggle only tracks
 		// the gesture so the details panel reflects it; it never collapses the stored aspect.
-		PassPtr->bEnableUniformManualScale = !bNonUniformDrag;
+		if (PassPtr->bEnableUniformManualScale != !bNonUniformDrag)
+		{
+			PassPtr->SetEnableUniformManualScale(!bNonUniformDrag);
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bEnableUniformManualScale));
+		}
 		DragStartManualScale = PassPtr->ManualScale;
-		DragStartFrameSpacePos = OutputUVToFrameSpace(LocalToOutputUV(DragStartLocalPos));
+		DragStartFrameSpacePos = GetTransform().OutputUVToFrameSpace(LocalToOutputUV(DragStartLocalPos));
 
 		// Scale anchor: the opposite corner by default (drag a corner out, the far corner stays
 		// put), or the image center when Alt is held. Captured at drag start.
 		const FVector2f AnchorInputUV = (bForceCenter || InMouseEvent.IsAltDown())
 			? FVector2f(0.5f, 0.5f)
 			: FVector2f(1.0f, 1.0f) - GetCornerInputUV(InHandle);
-		DragAnchorFrameSpacePos = OutputUVToFrameSpace(InputUVToOutputUV(AnchorInputUV));
+		DragAnchorFrameSpacePos = GetTransform().OutputUVToFrameSpace(GetTransform().InputUVToOutputUV(AnchorInputUV));
 
 		// A degenerate grab-to-anchor span makes the scale ratio unstable; refuse the drag.
 		if ((DragStartFrameSpacePos - DragAnchorFrameSpacePos).SizeSquared() < 1e-8f)
 		{
-			ActiveHandle.Reset();
-			DragTransaction.Reset();
+			OnHandleDragEnded();
 			return FReply::Unhandled();
 		}
 	}
@@ -2941,7 +2845,7 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 
 float SCompositeTransform2DGizmo::EdgeMouseInset(EHandle InEdge, const FVector2f& InLocalPos) const
 {
-	const FVector2f InputUV = OutputUVToInputUV(LocalToOutputUV(InLocalPos));
+	const FVector2f InputUV = GetTransform().OutputUVToInputUV(LocalToOutputUV(InLocalPos));
 	switch (InEdge)
 	{
 	case EHandle::EdgeLeft:   return InputUV.X;
@@ -2977,13 +2881,18 @@ void SCompositeTransform2DGizmo::RebaselineActiveDrag(const FVector2f& InLocalPo
 	else if (IsCornerHandle(Handle))
 	{
 		// The empty-space gesture stays uniform + center-anchored regardless of modifiers toggled mid-drag.
-		PassPtr->bEnableUniformManualScale = bCatcherCenterScale ? true : !bShiftDown;
+		const bool bUniform = bCatcherCenterScale || !bShiftDown;
+		if (PassPtr->bEnableUniformManualScale != bUniform)
+		{
+			PassPtr->SetEnableUniformManualScale(bUniform);
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bEnableUniformManualScale));
+		}
 		DragStartManualScale = PassPtr->ManualScale;
-		DragStartFrameSpacePos = OutputUVToFrameSpace(LocalToOutputUV(InLocalPos));
+		DragStartFrameSpacePos = GetTransform().OutputUVToFrameSpace(LocalToOutputUV(InLocalPos));
 		const FVector2f AnchorInputUV = (bCatcherCenterScale || bAltDown)
 			? FVector2f(0.5f, 0.5f)
 			: FVector2f(1.0f, 1.0f) - GetCornerInputUV(Handle);
-		DragAnchorFrameSpacePos = OutputUVToFrameSpace(InputUVToOutputUV(AnchorInputUV));
+		DragAnchorFrameSpacePos = GetTransform().OutputUVToFrameSpace(GetTransform().InputUVToOutputUV(AnchorInputUV));
 	}
 }
 
@@ -2998,6 +2907,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 	// A prior move this frame may have changed the scale/translation; recompute geometry from current values.
 	InvalidateTransformCache();
 
+	FName ChangedPropertyName = NAME_None;
 	const FVector2f LocalPos(GetTickSpaceGeometry().AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 
 	// Live modifiers: if Shift/Ctrl/Alt changed since the last move, switch the drag mode and rebaseline
@@ -3056,7 +2966,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 		const FVector2f DeltaUV = DeltaLocal / ImageSize;
 		PassPtr->Translation = DragStartTranslation + FVector2f(DeltaUV.X, -DeltaUV.Y);
 
-		LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation);
+		ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation);
 	}
 	else if (IsCrosshairHandle(ActiveHandle.GetValue()))
 	{
@@ -3086,7 +2996,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 		const FVector2f DeltaUV = (ArmDir * Proj) / ImageSize;
 		PassPtr->Translation = DragStartTranslation + FVector2f(DeltaUV.X, -DeltaUV.Y);
 
-		LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation);
+		ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation);
 	}
 	else if (IsBoxScaleHandle(ActiveHandle.GetValue()))
 	{
@@ -3108,9 +3018,8 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 			}
 			FVector2f NewManualScale = DragStartManualScale;
 			NewManualScale[AxisIdx] = ClampSignedScale(NewAxisScale);
-			PassPtr->ManualScale = NewManualScale;
-			PassPtr->UniformManualScale = (NewManualScale.X + NewManualScale.Y) * 0.5f;
-			LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale);
+			PassPtr->SetManualScale(NewManualScale);
+			ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale);
 
 			// Compensate translation so the image center (the scale anchor) stays fixed on screen.
 			FVector2f ScaleFactor(1.0f, 1.0f);
@@ -3118,11 +3027,11 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 			const FVector2f AnchorDriftFrame(
 				(1.0f - ScaleFactor.X) * DragAnchorFrameSpacePos.X,
 				(1.0f - ScaleFactor.Y) * DragAnchorFrameSpacePos.Y);
-			const FVector2f AnchorDriftOut = FrameDeltaToOutputDelta(AnchorDriftFrame);
+			const FVector2f AnchorDriftOut = GetTransform().FrameDeltaToOutputDelta(AnchorDriftFrame);
 			const FVector2f StartShaderTranslation(DragStartTranslation.X, -DragStartTranslation.Y);
 			const FVector2f NewShaderTranslation = StartShaderTranslation + AnchorDriftOut;
 			PassPtr->Translation = FVector2f(NewShaderTranslation.X, -NewShaderTranslation.Y);
-			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation), /*bInFinal*/ false);
+			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation));
 		}
 	}
 	else if (ActiveHandle.GetValue() == EHandle::Rotation || (IsCornerHandle(ActiveHandle.GetValue()) && bCornerRotate))
@@ -3146,14 +3055,14 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 			// guards against runaway.
 			PassPtr->RotationAngle = FMath::Clamp(NewRotation, -36000.0f, 36000.0f);
 
-			LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, RotationAngle);
+			ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, RotationAngle);
 		}
 	}
 	else if (IsEdgeHandle(ActiveHandle.GetValue()))
 	{
 		const EHandle Edge = ActiveHandle.GetValue();
-		const FVector2f InputUV = OutputUVToInputUV(LocalToOutputUV(LocalPos));
-		const float AspectRatio = GetAspectRatio();
+		const FVector2f InputUV = GetTransform().OutputUVToInputUV(LocalToOutputUV(LocalPos));
+		const float AspectRatio = GetTransform().AspectRatio;
 
 		// LTRB component index for the grabbed edge, matching the CropInsets/CropSoftnessPerSide layout.
 		const int32 Component = EdgeToLTRBComponent(Edge);
@@ -3176,23 +3085,27 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 		{
 		case EEdgeDragMode::SoftnessSide:
 		{
-			// Feather = inward distance from the (drag-start) crop edge, frame-height units.
-			const float Softness = FMath::Clamp((MouseInset - DragStartCropInsets[Component]) * IsoScale, 0.0f, 1.0f);
+			// Apply motion relative to the captured mouse/softness baseline, including after a mode switch.
+			const float Softness = FMath::Clamp(
+				DragStartCropSoftness[Component] + (MouseInset - DragStartEdgeMouseInset) * IsoScale, 0.0f, 1.0f);
 			FVector4f NewSoftness = PassPtr->CropSoftnessPerSide;
 			NewSoftness[Component] = Softness;
 			PassPtr->CropSoftnessPerSide = NewSoftness;
 
-			LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide);
+			ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide);
 		}
 		break;
 
 		case EEdgeDragMode::SoftnessAllSides:
 		{
-			// Universal feather: the dragged side's value, splatted to all four sides.
-			const float Softness = FMath::Clamp((MouseInset - DragStartCropInsets[Component]) * IsoScale, 0.0f, 1.0f);
-			PassPtr->CropSoftnessPerSide = FVector4f(Softness, Softness, Softness, Softness);
+			// Adjust all sides by the same frame-height delta without jumping on a modifier change.
+			const float DeltaSoftness = (MouseInset - DragStartEdgeMouseInset) * IsoScale;
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				PassPtr->CropSoftnessPerSide[Index] = FMath::Clamp(DragStartCropSoftness[Index] + DeltaSoftness, 0.0f, 1.0f);
+			}
 
-			LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide);
+			ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide);
 		}
 		break;
 
@@ -3224,7 +3137,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 			}
 			PassPtr->CropInsets = NewInsets;
 
-			LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets);
+			ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets);
 		}
 		break;
 
@@ -3238,7 +3151,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 			NewInsets[Component] = FMath::Clamp(NewInset, 0.0f, 0.95f - NewInsets[OppositeComponent]);
 			PassPtr->CropInsets = NewInsets;
 
-			LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets);
+			ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets);
 		}
 		break;
 		}
@@ -3248,7 +3161,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 		// In frame space, points are proportional to the manual scale per axis, so the new scale is
 		// the start scale times the ratio of (mouse - anchor) to (grab start - anchor). Evaluate the
 		// mouse with the drag-start translation, since the live translation is rewritten below.
-		const FVector2f CurrentFrameSpacePos = OutputUVToFrameSpace(LocalToOutputUV(LocalPos), DragStartTranslation);
+		const FVector2f CurrentFrameSpacePos = GetTransform().OutputUVToFrameSpace(LocalToOutputUV(LocalPos), DragStartTranslation);
 		const FVector2f StartVec = DragStartFrameSpacePos - DragAnchorFrameSpacePos;
 		const FVector2f CurrentVec = CurrentFrameSpacePos - DragAnchorFrameSpacePos;
 
@@ -3271,7 +3184,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 			// Shift snaps the uniform scale box to fixed increments (snap the average scale, preserving aspect).
 			if (ActiveHandle.GetValue() == EHandle::CenterScale && InMouseEvent.IsShiftDown())
 			{
-				const float StartAvg = (DragStartManualScale.X + DragStartManualScale.Y) * 0.5f;
+				const float StartAvg = (FMath::Abs(DragStartManualScale.X) + FMath::Abs(DragStartManualScale.Y)) * 0.5f;
 				const float SnappedAvg = FMath::GridSnap(StartAvg * Ratio, ScaleSnapIncrement);
 				Ratio = SafeRatio(SnappedAvg, StartAvg, Ratio);
 			}
@@ -3279,8 +3192,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 			const FVector2f NewManualScale(
 				ClampSignedScale(DragStartManualScale.X * Ratio),
 				ClampSignedScale(DragStartManualScale.Y * Ratio));
-			PassPtr->ManualScale = NewManualScale;
-			PassPtr->UniformManualScale = (NewManualScale.X + NewManualScale.Y) * 0.5f;
+			PassPtr->SetManualScale(NewManualScale);
 			ScaleFactor = FVector2f(
 				SafeRatio(NewManualScale.X, DragStartManualScale.X, 1.0f),
 				SafeRatio(NewManualScale.Y, DragStartManualScale.Y, 1.0f));
@@ -3293,169 +3205,135 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 			const FVector2f NewManualScale(
 				ClampSignedScale(DragStartManualScale.X * RatioX),
 				ClampSignedScale(DragStartManualScale.Y * RatioY));
-			PassPtr->ManualScale = NewManualScale;
-			PassPtr->UniformManualScale = (NewManualScale.X + NewManualScale.Y) * 0.5f;
+			PassPtr->SetManualScale(NewManualScale);
 			ScaleFactor = FVector2f(
 				SafeRatio(NewManualScale.X, DragStartManualScale.X, 1.0f),
 				SafeRatio(NewManualScale.Y, DragStartManualScale.Y, 1.0f));
 		}
-		LastDraggedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale);
+		ChangedPropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale);
 
 		// The shader scales around the pivot, which would drag the anchor along; compensate with
 		// translation so the anchor point stays fixed on screen.
 		const FVector2f AnchorDriftFrame(
 			(1.0f - ScaleFactor.X) * DragAnchorFrameSpacePos.X,
 			(1.0f - ScaleFactor.Y) * DragAnchorFrameSpacePos.Y);
-		const FVector2f AnchorDriftOut = FrameDeltaToOutputDelta(AnchorDriftFrame);
+		const FVector2f AnchorDriftOut = GetTransform().FrameDeltaToOutputDelta(AnchorDriftFrame);
 		const FVector2f StartShaderTranslation(DragStartTranslation.X, -DragStartTranslation.Y);
 		const FVector2f NewShaderTranslation = StartShaderTranslation + AnchorDriftOut;
 		PassPtr->Translation = FVector2f(NewShaderTranslation.X, -NewShaderTranslation.Y);
 
-		NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation), /*bInFinal*/ false);
+		NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation));
 	}
 
-	NotifyPropertyChanged(LastDraggedPropertyName, /*bInFinal*/ false);
+	NotifyPropertyChanged(ChangedPropertyName);
 }
 
 void SCompositeTransform2DGizmo::OnHandleDragEnded()
 {
-	if (!ActiveHandle.IsSet())
-	{
-		return;
-	}
+	// Clear interaction state before releasing capture or notifying listeners: both can re-enter cleanup.
+	// Keep the transaction alive locally until every touched property has been finalized/keyed.
+	TUniquePtr<FCompositeTransform2DEditSession> Edit = MoveTemp(DragEdit);
+	TSharedPtr<SWidget> CapturedWidget = CaptureWidget.Pin();
+	CaptureWidget.Reset();
+	ActiveHandle.Reset();
+	bCatcherPending = false;
+	bCatcherCenterScale = false;
+	bCornerRotate = false;
 
-	if (LastDraggedPropertyName != NAME_None)
+	if (CapturedWidget && FSlateApplication::IsInitialized())
 	{
-		NotifyPropertyChanged(LastDraggedPropertyName, /*bInFinal*/ true);
-
-		// Corner, center-scale and box-edge-scale drags also rewrite Translation for the anchor compensation.
-		if (IsCornerHandle(ActiveHandle.GetValue()) || ActiveHandle.GetValue() == EHandle::CenterScale || IsBoxScaleHandle(ActiveHandle.GetValue()))
+		if (TSharedPtr<FSlateUser> User = FSlateApplication::Get().GetUser(CaptureUserIndex))
 		{
-			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation), /*bInFinal*/ true);
+			if (User->DoesWidgetHaveCapture(CapturedWidget, CapturePointerIndex))
+			{
+				User->ReleaseCapture(CapturePointerIndex);
+			}
 		}
 	}
 
-	ActiveHandle.Reset();
-	DragTransaction.Reset();
-	bCatcherCenterScale = false;
+	if (Edit)
+	{
+		Edit->Finish();
+		InvalidateTransformCache();
+	}
 }
 
 void SCompositeTransform2DGizmo::ResetTransform()
 {
-	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
-	{
-		return;
-	}
-
-	FScopedTransaction Transaction(LOCTEXT("ResetTransform2D", "Reset Transform 2D"));
-	PassPtr->Modify();
-
-	PassPtr->Translation = FVector2f::ZeroVector;
-	PassPtr->Pivot = FVector2f(0.5f, 0.5f);
-	// Restore the default scale mode, not just identity manual values. Prior scale interaction converts the
-	// pass to Manual (via EnsureManualScaleMode); if we only zeroed ManualScale we'd leave it in Manual at
-	// scale 1, dropping Automatic's aspect correction and re-squashing non-16:9 (e.g. 2:1) plates. Reset means
-	// return to construction defaults, so the scale mode goes back to Automatic.
-	PassPtr->ScaleMode = ECompositePassScaleMode::Automatic;
-	PassPtr->UniformManualScale = 1.0f;
-	PassPtr->ManualScale = FVector2f::One();
-	PassPtr->RotationAngle = 0.0f;
-	PassPtr->CropInsets = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-	PassPtr->CropSoftnessPerSide = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-	PassPtr->CropFalloff = ECompositeCropFalloff::Gaussian;
-
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Pivot), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, UniformManualScale), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, RotationAngle), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropFalloff), /*bInFinal*/ true);
+	ApplyEdit(LOCTEXT("ResetTransform2D", "Reset Transform 2D"),
+		[](UCompositePassTransform2D& Pass, FCompositeTransform2DEditSession& Edit)
+		{
+			Pass.Translation = FVector2f::ZeroVector;
+			Pass.Pivot = FVector2f(0.5f, 0.5f);
+			// Restore Automatic's aspect correction, rather than leaving non-16:9 plates in Manual.
+			Pass.ScaleMode = ECompositePassScaleMode::Automatic;
+			Pass.SetManualScale(FVector2f::One());
+			Pass.RotationAngle = 0.0f;
+			Pass.CropInsets = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+			Pass.CropSoftnessPerSide = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+			Pass.CropFalloff = ECompositeCropFalloff::Gaussian;
+			Edit.Notify({
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation),
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Pivot),
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode),
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale),
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, RotationAngle),
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets),
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide),
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropFalloff) });
+		});
 }
 
 void SCompositeTransform2DGizmo::ResetRotation()
 {
-	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
-	{
-		return;
-	}
-
-	FScopedTransaction Transaction(LOCTEXT("ResetRotation2D", "Reset Transform 2D Rotation"));
-	PassPtr->Modify();
-
-	PassPtr->RotationAngle = 0.0f;
-
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, RotationAngle), /*bInFinal*/ true);
+	ApplyEdit(LOCTEXT("ResetRotation2D", "Reset Transform 2D Rotation"),
+		[](UCompositePassTransform2D& Pass, FCompositeTransform2DEditSession& Edit)
+		{
+			Pass.RotationAngle = 0.0f;
+			Edit.Notify(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, RotationAngle));
+		});
 }
 
 void SCompositeTransform2DGizmo::ResetScale()
 {
-	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
-	{
-		return;
-	}
-
-	FScopedTransaction Transaction(LOCTEXT("ResetScale2D", "Reset Transform 2D Scale"));
-	PassPtr->Modify();
-
-	// Force identity (fullscreen) in Manual mode, so the reset is meaningful regardless of the prior mode.
-	PassPtr->ScaleMode = ECompositePassScaleMode::Manual;
-	PassPtr->ManualScale = FVector2f::One();
-	PassPtr->UniformManualScale = 1.0f;
-
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale), /*bInFinal*/ true);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, UniformManualScale), /*bInFinal*/ true);
+	ApplyEdit(LOCTEXT("ResetScale2D", "Reset Transform 2D Scale"),
+		[](UCompositePassTransform2D& Pass, FCompositeTransform2DEditSession& Edit)
+		{
+			// Force identity in Manual mode, regardless of the prior mode.
+			Pass.ScaleMode = ECompositePassScaleMode::Manual;
+			Pass.SetManualScale(FVector2f::One());
+			Edit.Notify({ GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode),
+				GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale) });
+		});
 }
 
 void SCompositeTransform2DGizmo::ResetEdge(EHandle InHandle, bool bInSoftness)
 {
-	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr || !IsEdgeHandle(InHandle))
+	if (!IsEdgeHandle(InHandle))
 	{
 		return;
 	}
-
-	FScopedTransaction Transaction(bInSoftness
+	ApplyEdit(bInSoftness
 		? LOCTEXT("ResetEdgeSoftness2D", "Reset Transform 2D Edge Softness")
-		: LOCTEXT("ResetEdgeCrop2D", "Reset Transform 2D Edge Crop"));
-	PassPtr->Modify();
-
-	// LTRB component layout: X=Left, Y=Top, Z=Right, W=Bottom.
-	FVector4f& Values = bInSoftness ? PassPtr->CropSoftnessPerSide : PassPtr->CropInsets;
-	switch (InHandle)
-	{
-	case EHandle::EdgeLeft:   Values.X = 0.0f; break;
-	case EHandle::EdgeTop:    Values.Y = 0.0f; break;
-	case EHandle::EdgeRight:  Values.Z = 0.0f; break;
-	case EHandle::EdgeBottom: Values.W = 0.0f; break;
-	default: break;
-	}
-
-	NotifyPropertyChanged(bInSoftness
-		? GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide)
-		: GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets), /*bInFinal*/ true);
+		: LOCTEXT("ResetEdgeCrop2D", "Reset Transform 2D Edge Crop"),
+		[InHandle, bInSoftness](UCompositePassTransform2D& Pass, FCompositeTransform2DEditSession& Edit)
+		{
+			FVector4f& Values = bInSoftness ? Pass.CropSoftnessPerSide : Pass.CropInsets;
+			Values[EdgeToLTRBComponent(InHandle)] = 0.0f;
+			Edit.Notify(bInSoftness
+				? GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide)
+				: GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets));
+		});
 }
 
 void SCompositeTransform2DGizmo::ResetAllEdgeSoftness()
 {
-	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
-	{
-		return;
-	}
-
-	FScopedTransaction Transaction(LOCTEXT("ResetAllEdgeSoftness2D", "Reset Transform 2D Edge Softness (All Sides)"));
-	PassPtr->Modify();
-
-	PassPtr->CropSoftnessPerSide = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide), /*bInFinal*/ true);
+	ApplyEdit(LOCTEXT("ResetAllEdgeSoftness2D", "Reset Transform 2D Edge Softness (All Sides)"),
+		[](UCompositePassTransform2D& Pass, FCompositeTransform2DEditSession& Edit)
+		{
+			Pass.CropSoftnessPerSide = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+			Edit.Notify(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide));
+		});
 }
 
 bool SCompositeTransform2DGizmo::IsActiveEdgeDragSoftness() const
@@ -3468,17 +3346,16 @@ bool SCompositeTransform2DGizmo::IsActiveEdgeDragSoftness() const
 void SCompositeTransform2DGizmo::CycleCropFalloff()
 {
 	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
+	if (!PassPtr || !DragEdit || !IsActiveEdgeDragSoftness())
 	{
 		return;
 	}
 
-	// Advance to the next falloff shape, wrapping. Folds into the open drag transaction (PassPtr was already
-	// Modify()'d at drag start). The flag enables the falloff name in the drag readout for the rest of this drag.
+	// Advance to the next falloff shape, wrapping, within the active edit session.
+	// The flag enables the falloff name in the readout for the rest of this drag.
 	constexpr uint8 FalloffCount = static_cast<uint8>(ECompositeCropFalloff::Exponential) + 1;
-	PassPtr->Modify();
 	PassPtr->CropFalloff = static_cast<ECompositeCropFalloff>((static_cast<uint8>(PassPtr->CropFalloff) + 1) % FalloffCount);
-	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropFalloff), /*bInFinal*/ true);
+	NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropFalloff));
 	bFalloffCycledThisDrag = true;
 }
 
@@ -3503,7 +3380,7 @@ FVector2f SCompositeTransform2DGizmo::GetEdgeSoftnessLimitUV(EHandle InHandle) c
 
 	const FVector4f& Insets = PassPtr->CropInsets;
 	const FVector4f& Soft = PassPtr->CropSoftnessPerSide;
-	const float AspectRatio = GetAspectRatio();
+	const float AspectRatio = GetTransform().AspectRatio;
 	const float UMid = (Insets.X + 1.0f - Insets.Z) * 0.5f;
 	const float VMid = (Insets.Y + 1.0f - Insets.W) * 0.5f;
 
@@ -3546,75 +3423,26 @@ FVector2f SCompositeTransform2DGizmo::GetCropEdgeMidpointUV(EHandle InEdge) cons
 	}
 }
 
-void SCompositeTransform2DGizmo::NotifyPropertyChanged(const FName& InPropertyName, bool bInFinal) const
+void SCompositeTransform2DGizmo::NotifyPropertyChanged(const FName& InPropertyName)
 {
-	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr)
+	if (DragEdit)
 	{
-		return;
+		DragEdit->Notify(InPropertyName);
 	}
-
-	FProperty* Property = FindFProperty<FProperty>(UCompositePassTransform2D::StaticClass(), InPropertyName);
-	FPropertyChangedEvent ChangedEvent(Property, bInFinal ? EPropertyChangeType::ValueSet : EPropertyChangeType::Interactive);
-	PassPtr->PostEditChangeProperty(ChangedEvent);
-
-	// The change (plus any clamp PostEditChangeProperty applied) may have altered scale/aspect. Drop the cache so
-	// the next transform-helper read recomputes — this is the gizmo's funnel for every pass mutation, so it also
-	// covers reads that follow a mutation within the same call (e.g. OnHandleDragStarted converts to Manual mode,
-	// then reads the transform to build drag anchors).
 	InvalidateTransformCache();
-
-	// On the final (mouse-up) change, mirror what the Details panel's keyframe handler does and ask any active
-	// Sequencer to key the changed property. The gizmo bypasses the Details panel, so without this a gizmo drag
-	// never reaches ISequencer::KeyProperty and auto-key silently does nothing. Only the final change is keyed
-	// (one key per drag at the playhead, not one per interactive step); the drag transaction is still open here,
-	// so the key and the value change land in the same undo unit.
-	if (bInFinal && Property)
-	{
-		KeyPropertyInSequencer(Property);
-	}
 }
 
-void SCompositeTransform2DGizmo::KeyPropertyInSequencer(FProperty* InProperty) const
+void SCompositeTransform2DGizmo::ApplyEdit(const FText& Description,
+	TFunctionRef<void(UCompositePassTransform2D&, FCompositeTransform2DEditSession&)> Edit)
 {
-	UCompositePassTransform2D* PassPtr = Pass.Get();
-	if (!PassPtr || !InProperty)
+	OnHandleDragEnded();
+	if (UCompositePassTransform2D* PassPtr = Pass.Get())
 	{
-		return;
-	}
-
-	// Only the transform *value* properties are animatable. Mode/toggle properties (ScaleMode, bCropToFrame,
-	// CropFalloff, bMipFilter) and the UniformManualScale proxy (deliberately non-Interp — see the pass header)
-	// are excluded so a drag can't spawn tracks that either aren't keyable or wouldn't drive the render at
-	// playback. ManualScale is the source of truth the shader reads, so scale drags key that.
-	static const TSet<FName> KeyableProperties =
-	{
-		GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Translation),
-		GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, RotationAngle),
-		GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, Pivot),
-		GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale),
-		GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropInsets),
-		GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, CropSoftnessPerSide),
-	};
-	if (!KeyableProperties.Contains(InProperty->GetFName()))
-	{
-		return;
-	}
-
-	TSharedRef<FPropertyPath> PropertyPath = FPropertyPath::CreateEmpty();
-	PropertyPath->AddProperty(FPropertyInfo(InProperty));
-
-	// AutoKey mode respects the user's auto-key setting: a no-op when auto-key is off, and honoring
-	// key-changed vs key-all / auto-track when on — matching how a Details-panel edit would behave.
-	TArray<UObject*> ObjectsToKey = { PassPtr };
-	for (const TWeakPtr<ISequencer>& WeakSequencer : FLevelEditorSequencerIntegration::Get().GetSequencers())
-	{
-		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-		if (Sequencer.IsValid() && !Sequencer->IsReadOnly())
-		{
-			FKeyPropertyParams KeyPropertyParams(ObjectsToKey, *PropertyPath, ESequencerKeyMode::AutoKey);
-			Sequencer->KeyProperty(KeyPropertyParams);
-		}
+		FCompositeTransform2DEditSession Session(PassPtr, Description);
+		Edit(*PassPtr, Session);
+		InvalidateTransformCache();
+		Session.Finish();
+		InvalidateTransformCache();
 	}
 }
 
@@ -3633,6 +3461,15 @@ void SCompositeTransform2DGizmo::ForwardCtrlClickToViewport()
 		return;
 	}
 
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+		Viewport, ViewportClient->GetScene(), ViewportClient->EngineShowFlags)
+		.SetRealtimeUpdate(ViewportClient->IsRealtime()));
+	FSceneView* View = ViewportClient->CalcSceneView(&ViewFamily);
+	if (!View)
+	{
+		return;
+	}
+
 	// Replay the editor's normal click handling at the cursor: hit-proxy query + ProcessClick, which applies
 	// the usual Ctrl toggle-select / remove-from-selection (and components, BSP, etc.) using the live modifiers.
 	int32 HitX = Viewport->GetMouseX();
@@ -3645,22 +3482,22 @@ void SCompositeTransform2DGizmo::ForwardCtrlClickToViewport()
 	// the viewport image, so they must not remap.
 	if (const UCompositePassTransform2D* TransformPass = Pass.Get())
 	{
-		const FIntPoint ViewportSize = Viewport->GetSizeXY();
-		if (TransformPass->GetTypedOuter<UCompositeLayerMainRender>() && ViewportSize.X > 0 && ViewportSize.Y > 0)
+		// Match the constrained render image, not the surrounding letterbox/pillarbox pixels.
+		const FIntRect& ImageRect = View->UnscaledViewRect;
+		const FIntPoint ImageSize = ImageRect.Size();
+		if (TransformPass->GetTypedOuter<UCompositeLayerMainRender>() && ImageSize.X > 0 && ImageSize.Y > 0
+			&& ImageRect.Contains(FIntPoint(HitX, HitY)))
 		{
-			const FVector2f OutputUV(static_cast<float>(HitX) / ViewportSize.X, static_cast<float>(HitY) / ViewportSize.Y);
-			const FVector2f InputUV = OutputUVToInputUV(*TransformPass, OutputUV);
-			HitX = FMath::Clamp(FMath::RoundToInt(InputUV.X * ViewportSize.X), 0, ViewportSize.X - 1);
-			HitY = FMath::Clamp(FMath::RoundToInt(InputUV.Y * ViewportSize.Y), 0, ViewportSize.Y - 1);
+			const FVector2f OutputUV(
+				static_cast<float>(HitX - ImageRect.Min.X) / ImageSize.X,
+				static_cast<float>(HitY - ImageRect.Min.Y) / ImageSize.Y);
+			const FVector2f InputUV = TransformPass->GetTransform().OutputUVToInputUV(OutputUV);
+			HitX = FMath::Clamp(ImageRect.Min.X + FMath::RoundToInt(InputUV.X * ImageSize.X), ImageRect.Min.X, ImageRect.Max.X - 1);
+			HitY = FMath::Clamp(ImageRect.Min.Y + FMath::RoundToInt(InputUV.Y * ImageSize.Y), ImageRect.Min.Y, ImageRect.Max.Y - 1);
 		}
 	}
 
 	HHitProxy* HitProxy = Viewport->GetHitProxy(HitX, HitY);
-
-	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
-		Viewport, ViewportClient->GetScene(), ViewportClient->EngineShowFlags)
-		.SetRealtimeUpdate(ViewportClient->IsRealtime()));
-	FSceneView* View = ViewportClient->CalcSceneView(&ViewFamily);
 
 	ViewportClient->ProcessClick(*View, HitProxy, EKeys::LeftMouseButton, IE_Released, HitX, HitY);
 }
