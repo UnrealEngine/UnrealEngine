@@ -2,6 +2,27 @@
 
 #pragma once
 
+/**
+ * 2D random number generator inspired by PCGs (permuted congruential generator)
+ * http://jcgt.org/published/0009/03/02/
+ * @param v = 2D integer coordinate
+ * @return two elements w/ 16 random bits each (0-0xffff).
+ */
+uint2 Rand2DPCG16(uint2 v)
+{
+	v = v * 1664525u + 1013904223u;
+
+	v.x += v.y * 1664525u;
+	v.y += v.x * 1664525u;
+
+	v = v ^ (v >> 16u);
+
+	v.x += v.y * 1664525u;
+	v.y += v.x * 1664525u;
+
+	return v >> 16u;
+}
+
 // 3D random number generator inspired by PCGs (permuted congruential generator)
 // Using a **simple** Feistel cipher in place of the usual xor shift permutation step
 // @param v = 3D integer coordinate

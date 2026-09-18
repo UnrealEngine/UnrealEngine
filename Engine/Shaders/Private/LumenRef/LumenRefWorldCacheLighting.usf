@@ -307,5 +307,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheLighting)
 		Lighting = lerp(HistoryLighting, Lighting, 1.0 / NumFramesAccumulated);
 	}
 
-	RWLumenRefWorldCacheLighting[HashTableIndex] = PackWorldCacheLighting(Lighting);
+	uint Random = Rand2DPCG16(uint2(HashTableIndex, LumenRefFrameIndex)).x;
+	float RandomScalar = Rand16ToFloat(Random);
+	RWLumenRefWorldCacheLighting[HashTableIndex] = PackWorldCacheLighting(Lighting, RandomScalar);
 }
