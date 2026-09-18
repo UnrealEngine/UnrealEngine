@@ -80,6 +80,7 @@ namespace EMeshPass
 		TranslucencyAfterMotionBlur,
 		TranslucencyHoldout, /** A standalone pass to render all translucency for holdout, inferring the background visibility*/
 		TranslucencyAll, /** Drawing all translucency, regardless of separate or standard.  Used when drawing translucency outside of the main renderer, eg FRendererModule::DrawTile. */
+		AVBOITExtinction, /** Low resolution extinction splat over all translucent draws for Adaptive Voxel-Based OIT. */
 		LightmapDensity,
 		DebugViewMode, /** Any of EDebugViewShaderMode */
 		CustomDepth,
@@ -138,6 +139,7 @@ inline const TCHAR* GetMeshPassName(EMeshPass::Type MeshPass)
 	case EMeshPass::TranslucencyAfterMotionBlur: return TEXT("TranslucencyAfterMotionBlur");
 	case EMeshPass::TranslucencyHoldout: return TEXT("TranslucencyHoldout");
 	case EMeshPass::TranslucencyAll: return TEXT("TranslucencyAll");
+	case EMeshPass::AVBOITExtinction: return TEXT("AVBOITExtinction");
 	case EMeshPass::LightmapDensity: return TEXT("LightmapDensity");
 	case EMeshPass::DebugViewMode: return TEXT("DebugViewMode");
 	case EMeshPass::CustomDepth: return TEXT("CustomDepth");
@@ -165,9 +167,9 @@ inline const TCHAR* GetMeshPassName(EMeshPass::Type MeshPass)
 	}
 
 #if WITH_EDITOR
-	static_assert(EMeshPass::Num == 39 + 4, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {674D7D62-CFD8-4971-9A8D-CD91E5612CD8}
+	static_assert(EMeshPass::Num == 40 + 4, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {8B1C2E5A-53D0-4F44-9A21-A4B017000C01}
 #else
-	static_assert(EMeshPass::Num == 39, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {674D7D62-CFD8-4971-9A8D-CD91E5612CD8}
+	static_assert(EMeshPass::Num == 40, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {8B1C2E5A-53D0-4F44-9A21-A4B017000C01}
 #endif
 
 	checkf(0, TEXT("Missing case for EMeshPass %u"), (uint32)MeshPass);

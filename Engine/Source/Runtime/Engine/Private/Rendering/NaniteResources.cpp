@@ -112,8 +112,8 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowSkinnedMeshes(
 
 static TAutoConsoleVariable<int32> CVarNaniteAllowTranslucency(
 	TEXT("r.Nanite.AllowTranslucency"),
-	0,
-	TEXT("Whether to enable support for Nanite translucency (Heavy WIP / R&D)"),
+	1,
+	TEXT("Whether to enable support for Nanite translucency."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarNaniteFoliageEnabled(

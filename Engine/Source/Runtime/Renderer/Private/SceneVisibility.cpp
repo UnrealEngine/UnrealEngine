@@ -37,6 +37,7 @@
 #include "TranslucentRendering.h"
 #include "TranslucentLighting.h"
 #include "FrontLayerTranslucency.h"
+#include "OIT/AVBOIT.h"
 #include "Async/ParallelFor.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "HairStrands/HairStrandsData.h"
@@ -797,23 +798,23 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 	#endif
 
 		for (int32 BitSubIndex = 0; BitSubIndex < NumBitsPerDWORD && WordIndex * NumBitsPerDWORD + BitSubIndex < BitArrayNumInner; ++BitSubIndex, Mask <<= 1)
-		{
+			{
 			const int32 Index = (StartWord + WordIndex) * NumBitsPerDWORD + BitSubIndex;
 			VisBits |= Mask;
 
 		#if RHI_RAYTRACING
 			if (bRayTracingEnabled && !IsPrimitiveHidden(Scene, View, Index, Flags) && !ShouldCullForRayTracing(Scene, View, Index))
-			{
-				RayTracingBits |= Mask;
-			}
+					{
+						RayTracingBits |= Mask;
+					}
 		#endif
-		}
+			}
 
 		VisWords[StartWord + WordIndex] = VisBits;
 
 	#if RHI_RAYTRACING
-		if (RayTracingBits)
-		{
+			if (RayTracingBits)
+			{
 			RTWords[StartWord + WordIndex] = RayTracingBits;
 		}
 	#endif
@@ -895,10 +896,10 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 	#endif
 
 		// If visibility culling is disabled, make sure to use the existing visibility state
-		if (!Flags.bShouldVisibilityCull)
-		{
+			if (!Flags.bShouldVisibilityCull)
+			{
 			VisBits = VisWords[WordIndex];
-		}
+			}
 
 		for (int32 BitSubIndex = 0; BitSubIndex < NumBitsPerDWORD && WordIndex * NumBitsPerDWORD + BitSubIndex < BitArrayNumInner; BitSubIndex++, Mask <<= 1)
 		{
@@ -951,9 +952,9 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 						// If the parent octree node is partially in the frustum, perform an additional test on the primitive bounds
 						uint32 OctreeNodeIndex = Scene.PrimitiveOctreeIndex[Index];
 
-						bIsVisible = (*VisibleNodes)[OctreeNodeIndex * 2];
-						bPartiallyOutside = (*VisibleNodes)[OctreeNodeIndex * 2 + 1];
-					}
+							bIsVisible = (*VisibleNodes)[OctreeNodeIndex * 2];
+							bPartiallyOutside = (*VisibleNodes)[OctreeNodeIndex * 2 + 1];
+						}
 
 					if (bIsVisible)
 					{
@@ -1534,6 +1535,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bIsLumenTranslucencyRadianceCacheEnabled = ShouldRenderLumenDiffuseGI(&Scene, View);
 	const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
 	const bool bIsFrontLayerTranslucencyEnabled = ShouldRenderFrontLayerTranslucency(View);
+	const bool bIsAVBOITExtinctionEnabled = AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()) && AVBOIT::IsNonNaniteTranslucencyEnabled();
 
 	int32 NumVisibleStaticMeshElements = 0;
 	FViewInfo& WriteView = const_cast<FViewInfo&>(View);
@@ -1930,6 +1932,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 							if (ViewRelevance.bDistortion)
 							{
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::Distortion);
+							}
+
+							if (bIsAVBOITExtinctionEnabled)
+							{
+								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::AVBOITExtinction);
 							}
 						}
 
@@ -2584,6 +2591,12 @@ static void ComputeDynamicMeshRelevance(
 			PassMask.Set(EMeshPass::Distortion);
 			View.NumVisibleDynamicMeshElements[EMeshPass::Distortion] += NumElements;
 		}
+
+		if (AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()) && AVBOIT::IsNonNaniteTranslucencyEnabled())
+		{
+			PassMask.Set(EMeshPass::AVBOITExtinction);
+			View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITExtinction] += NumElements;
+		}
 	}
 
 #if WITH_EDITOR
@@ -2798,9 +2811,9 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			{
 				if (bUseOcclusionFeedback)
 				{
-					bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
-					bOcclusionStateIsDefinite = true;
-				}
+							bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
+							bOcclusionStateIsDefinite = true;
+						}
 				else if (OcclusionState.bHZBOcclusion)
 				{
 					if (HZBOcclusionTests.IsValidFrame(PrimitiveOcclusionHistory->LastTestFrameNumber))
@@ -2900,7 +2913,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			}
 
 			const FBoxSphereBounds PrimitiveOcclusionBounds = (bSubQueries ? (*SubBounds)[SubQuery] : Scene.PrimitiveOcclusionBounds[Index]);
-
+				
 			// Print unexpanded bounding boxes in green if not already visualized by GVisualizeOccludedPrimitives
 			if (GVisualizePrimitiveBBoxes == 2 && !(GVisualizeOccludedPrimitives == 1 && bIsOccluded))
 			{
@@ -3591,13 +3604,13 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 	NumVisiblePrimitives = 0u;
 
 	if (Scene.PrimitivesAlwaysVisibleOffset != ~0u)
-	{
+		{
 		NumTestedPrimitives  = Scene.PrimitivesAlwaysVisibleOffset;
 		NumVisiblePrimitives = uint32(Scene.Primitives.Num()) - NumTestedPrimitives;
 
 		// Ensure that the dword alignment code is correct and we never have partial dword offsets
 		check(uint32(NumTestedPrimitives % NumBitsPerDWORD) == 0u);
-	}
+			}
 
 	// Clear out the list of primitives if we are rendering timesliced shadows only.  This makes visibility and mesh command generation a NOP,
 	// more or less.  Completely disabling the visibility task might be another option, but it requires still running light visibility (handled
@@ -6065,19 +6078,19 @@ void FDeferredShadingSceneRenderer::EndInitViews(
 
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 
-	// If parallel ILC update is disabled, then process it in place.
-	if (ViewFamily.EngineShowFlags.HitProxies == 0
+		// If parallel ILC update is disabled, then process it in place.
+		if (ViewFamily.EngineShowFlags.HitProxies == 0
 		&& Scene->PrecomputedLightVolumes.Num() > 0
-		&& !(GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading()))
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_IndirectLightingCache_Update);
-		check(!TaskDatas.ILCUpdatePrim);
+			&& !(GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading()))
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_IndirectLightingCache_Update);
+			check(!TaskDatas.ILCUpdatePrim);
 		Scene->IndirectLightingCache.UpdateCache(RHICmdList, Scene, *this, true);
-	}
+		}
 
-	// If we kicked off ILC update via task, wait and finalize.
-	if (TaskDatas.ILCUpdatePrim)
-	{
+		// If we kicked off ILC update via task, wait and finalize.
+		if (TaskDatas.ILCUpdatePrim)
+		{
 		Scene->IndirectLightingCache.FinalizeCacheUpdates(RHICmdList, Scene, *this, *TaskDatas.ILCUpdatePrim);
 	}
 

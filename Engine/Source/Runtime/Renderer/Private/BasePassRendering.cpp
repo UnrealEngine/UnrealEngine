@@ -269,9 +269,11 @@ bool TranslucentRenderStateNeedsStencilMask(const FMaterial& Material, ETransluc
 	return bEnableResponsiveAA || bSeparatedStandardTranslucent;
 }
 
-void SetTranslucentRenderState(FMeshPassProcessorRenderState& DrawRenderState, const FMaterial& Material, const EShaderPlatform Platform, ETranslucencyPass::Type InTranslucencyPassType)
+void SetTranslucentRenderState(FMeshPassProcessorRenderState& DrawRenderState, const FMaterial& Material, const EShaderPlatform Platform, ETranslucencyPass::Type InTranslucencyPassType, bool bAVBOIT)
 {
-	FRHIBlendState* BlendState = GetTranslucentBlendState(Material, InTranslucencyPassType);
+	// AVBOIT replaces per-material blending with additive weighted accumulation into the three MRTs.
+	// The blend-mode specific math moves into the shader (see BasePassPixelShader.usf, AVBOIT_ENABLED).
+	FRHIBlendState* BlendState = bAVBOIT ? AVBOIT::GetAccumulationBlendState() : GetTranslucentBlendState(Material, InTranslucencyPassType);
 	if (BlendState)
 	{
 		DrawRenderState.SetBlendState(BlendState);
@@ -439,15 +441,16 @@ void SetupBasePassState(FExclusiveDepthStencil::Type BasePassDepthStencilAccess,
 }
 
 template <ELightMapPolicyType Policy, EGBufferLayout GBufferLayout>
-void AddUniformBasePassPixelShader(bool bUse128bitRT, bool bIsDebug, FMaterialShaderTypes& OutShaderTypes, bool bIsForOITPass = false)
+void AddUniformBasePassPixelShader(bool bUse128bitRT, bool bIsDebug, FMaterialShaderTypes& OutShaderTypes, bool bIsForOITPass = false, bool bIsForAVBOITPass = false)
 {
 	int32 PermutationId = 0;
-	if (bIsDebug || bIsForOITPass)
+	if (bIsDebug || bIsForOITPass || bIsForAVBOITPass)
 	{
 		using FMyShader = TBasePassPS<TUniformLightMapPolicy<Policy>, GBufferLayout>;
 		typename FMyShader::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
 		PermutationVector.template Set<typename FMyShader::FSupportOITDim>(bIsForOITPass);
+		PermutationVector.template Set<typename FMyShader::FSupportAVBOITDim>(bIsForAVBOITPass);
 		PermutationId = PermutationVector.ToDimensionValueId();
 	}
 
@@ -476,7 +479,8 @@ bool GetUniformBasePassShaders(
 	TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>>* MeshShader,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>>* PixelShader,
-	bool bIsForOITPass = false
+	bool bIsForOITPass = false,
+	bool bIsForAVBOITPass = false
 )
 {
 	FMaterialShaderTypes ShaderTypes;
@@ -496,10 +500,10 @@ bool GetUniformBasePassShaders(
 		switch (GBufferLayout)
 		{
 		case GBL_Default:
-			AddUniformBasePassPixelShader<Policy, GBL_Default>(bUse128bitRT, bIsDebug, ShaderTypes, bIsForOITPass);
+			AddUniformBasePassPixelShader<Policy, GBL_Default>(bUse128bitRT, bIsDebug, ShaderTypes, bIsForOITPass, bIsForAVBOITPass);
 			break;
 		case GBL_ForceVelocity:
-			AddUniformBasePassPixelShader<Policy, GBL_ForceVelocity>(bUse128bitRT, bIsDebug, ShaderTypes, bIsForOITPass);
+			AddUniformBasePassPixelShader<Policy, GBL_ForceVelocity>(bUse128bitRT, bIsDebug, ShaderTypes, bIsForOITPass, bIsForAVBOITPass);
 			break;
 		default:
 			check(false);
@@ -531,25 +535,26 @@ bool GetBasePassShaders<FUniformLightMapPolicy>(
 	TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>>* MeshShader,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>>* PixelShader,
-	bool bIsForOITPass
+	bool bIsForOITPass,
+	bool bIsForAVBOITPass
 	)
 {
 	switch (LightMapPolicy.GetIndirectPolicy())
 	{
 	case LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING:
-		return GetUniformBasePassShaders<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass, bIsForAVBOITPass);
 	case LMP_CACHED_VOLUME_INDIRECT_LIGHTING:
-		return GetUniformBasePassShaders<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass, bIsForAVBOITPass);
 	case LMP_CACHED_POINT_INDIRECT_LIGHTING:
-		return GetUniformBasePassShaders<LMP_CACHED_POINT_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_CACHED_POINT_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass, bIsForAVBOITPass);
 	case LMP_LQ_LIGHTMAP:
-		return GetUniformBasePassShaders<LMP_LQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_LQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass, bIsForAVBOITPass);
 	case LMP_HQ_LIGHTMAP:
-		return GetUniformBasePassShaders<LMP_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass, bIsForAVBOITPass);
 	case LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP:
-		return GetUniformBasePassShaders<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass, bIsForAVBOITPass);
 	case LMP_NO_LIGHTMAP:
-		return GetUniformBasePassShaders<LMP_NO_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_NO_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass, bIsForAVBOITPass);
 	default:
 		check(false);
 		return false;
@@ -1659,7 +1664,8 @@ void FBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 		nullptr, // Mesh Shader
 		&BasePassShaders.VertexShader,
 		&BasePassShaders.PixelShader,
-		bOITBasePass
+		bOITBasePass,
+		bAVBOITBasePass
 		))
 	{
 		return;
@@ -1680,7 +1686,7 @@ void FBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 		bForceEnableStencilDitherState);
 	if (bTranslucentBasePass)
 	{
-		SetTranslucentRenderState(DrawRenderState, MaterialResource, GShaderPlatformForFeatureLevel[FeatureLevel], TranslucencyPassType);
+		SetTranslucentRenderState(DrawRenderState, MaterialResource, GShaderPlatformForFeatureLevel[FeatureLevel], TranslucencyPassType, bAVBOITBasePass);
 	}
 
 	// Setup the render target info for basepass
@@ -1748,13 +1754,75 @@ void FBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 				true /*bRequired*/,
 				PSOInitializers);
 		}
+
+		// AVBOIT permutation: when the project supports AVBOIT (r.AVBOIT.Support)
+		if (!bAVBOITBasePass
+			&& AVBOIT::IsSupportedForProject(ShaderPlatform)
+			&& AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPassType))
+		{
+			TMeshProcessorShaders<
+				TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
+				TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> AVBOITShaders;
+			if (GetBasePassShaders<LightMapPolicyType>(
+				MaterialResource,
+				VertexFactoryData.VertexFactoryType,
+				LightMapPolicy,
+				FeatureLevel,
+				Get128BitRequirement(),
+				bIsDebug,
+				GBL_Default,
+				nullptr, // Mesh Shader
+				&AVBOITShaders.VertexShader,
+				&AVBOITShaders.PixelShader,
+				false /*bIsForOITPass*/,
+				true /*bIsForAVBOITPass*/
+				))
+			{
+				FMeshPassProcessorRenderState AVBOITRenderState(PassDrawRenderState);
+				SetDepthStencilStateForBasePass(
+					AVBOITRenderState,
+					FeatureLevel,
+					bDitheredLODTransition,
+					MaterialResource,
+					bEnableReceiveDecalOutput,
+					bForceEnableStencilDitherState);
+				SetTranslucentRenderState(AVBOITRenderState, MaterialResource, ShaderPlatform, TranslucencyPassType, true /*bAVBOIT*/);
+
+				// Weighted accumulation MRT layout (see AVBOIT::BeginAccumulation).
+				FGraphicsPipelineRenderTargetsInfo AVBOITTargetsInfo;
+				AVBOITTargetsInfo.NumSamples = 1;
+				const ETextureCreateFlags AccumCreateFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
+				AddRenderTargetInfo(PF_FloatR11G11B10, AccumCreateFlags, AVBOITTargetsInfo);
+				AddRenderTargetInfo(PF_FloatR11G11B10, AccumCreateFlags, AVBOITTargetsInfo);
+				AddRenderTargetInfo(PF_FloatR11G11B10, AccumCreateFlags, AVBOITTargetsInfo);
+				if (bDepthTest)
+				{
+					ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
+					SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
+						ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite, AVBOITTargetsInfo);
+				}
+
+				AddGraphicsPipelineStateInitializer(
+					VertexFactoryData,
+					MaterialResource,
+					AVBOITRenderState,
+					AVBOITTargetsInfo,
+					AVBOITShaders,
+					MeshFillMode,
+					MeshCullMode,
+					PrimitiveType,
+					EMeshPassFeatures::Default,
+					true /*bRequired*/,
+					PSOInitializers);
+			}
+		}
 	}
 	else
 	{
 		if (PreCacheParams.bCanvasMaterial)
 		{
 			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
-			SetTranslucentRenderState(DrawRenderState, MaterialResource, GShaderPlatformForFeatureLevel[FeatureLevel], ETranslucencyPass::TPT_AllTranslucency);
+			SetTranslucentRenderState(DrawRenderState, MaterialResource, GShaderPlatformForFeatureLevel[FeatureLevel], ETranslucencyPass::TPT_AllTranslucency, bAVBOITBasePass);
 			AddRenderTargetInfo(PreCacheParams.GetBassPixelFormat() != PF_Unknown ? PreCacheParams.GetBassPixelFormat() : PF_B8G8R8A8, TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
 		}
 		else
@@ -1812,7 +1880,8 @@ bool FBasePassMeshProcessor::Process(
 		nullptr, // Mesh Shader
 		&BasePassShaders.VertexShader,
 		&BasePassShaders.PixelShader,
-		bOITBasePass
+		bOITBasePass,
+		bAVBOITBasePass
 		))
 	{
 		return false;
@@ -1897,7 +1966,7 @@ bool FBasePassMeshProcessor::Process(
 
 	if (bTranslucentBasePass)
 	{
-		SetTranslucentRenderState(DrawRenderState, MaterialResource, GShaderPlatformForFeatureLevel[FeatureLevel], TranslucencyPassType);
+		SetTranslucentRenderState(DrawRenderState, MaterialResource, GShaderPlatformForFeatureLevel[FeatureLevel], TranslucencyPassType, bAVBOITBasePass);
 	}
 
 	TBasePassShaderElementData<LightMapPolicyType> ShaderElementData(LightMapElementData);
@@ -2457,6 +2526,13 @@ FBasePassMeshProcessor::FBasePassMeshProcessor(
 	, TranslucencyPassType(InTranslucencyPassType)
 	, bTranslucentBasePass(InTranslucencyPassType != ETranslucencyPass::TPT_MAX)
 	, bOITBasePass(InTranslucencyPassType != ETranslucencyPass::TPT_MAX && OIT::IsSortedPixelsEnabled(GetFeatureLevelShaderPlatform(InFeatureLevel)))
+	, bAVBOITBasePass(
+		InTranslucencyPassType != ETranslucencyPass::TPT_MAX
+		&& AVBOIT::ShouldApplyToTranslucencyPass(InTranslucencyPassType)
+		&& InViewIfDynamicMeshCommand && InViewIfDynamicMeshCommand->bIsViewInfo
+		&& AVBOIT::IsEnabled(*(const FViewInfo*)InViewIfDynamicMeshCommand)
+		&& AVBOIT::IsNonNaniteTranslucencyEnabled()
+		&& !EnumHasAnyFlags(Flags, EFlags::ForceDisableAVBOIT))
 	, bEnableReceiveDecalOutput((Flags & EFlags::CanUseDepthStencil) == EFlags::CanUseDepthStencil)
 	, EarlyZPassMode(Scene ? Scene->EarlyZPassMode : DDM_None)
 	, bRequiresExplicit128bitRT((Flags & EFlags::bRequires128bitRT) == EFlags::bRequires128bitRT)

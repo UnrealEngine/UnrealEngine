@@ -1755,6 +1755,11 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(DoesProjectSupportAVBOIT(Platform) ? TEXT("AVBOIT") : TEXT("NoAVBOIT"));
+	}
+
+	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.IrisNormal"));
 		KeyGen.AppendSeparator();
 		KeyGen.Append((CVar && CVar->GetValueOnAnyThread() != 0) ? TEXT("Iris") : TEXT("NoIris"));

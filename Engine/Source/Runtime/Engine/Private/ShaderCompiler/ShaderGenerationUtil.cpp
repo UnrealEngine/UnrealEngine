@@ -225,6 +225,9 @@ void ApplyFetchEnvironmentInternal(FShaderMaterialPropertyDefines& SrcDefines, c
 
 	FETCH_COMPILE_BOOL(PROJECT_OIT);
 
+	FETCH_COMPILE_BOOL(PROJECT_AVBOIT);
+	FETCH_COMPILE_BOOL(PERMUTATION_SUPPORTS_AVBOIT);
+
 	FETCH_COMPILE_BOOL(DUAL_SOURCE_COLOR_BLENDING_ENABLED);
 
 	FETCH_COMPILE_INT(DECAL_RENDERTARGET_COUNT);
@@ -1989,7 +1992,20 @@ void FShaderCompileUtilities::ApplyDerivedDefines(FShaderCompilerEnvironment& Ou
 			const bool bDualSourceBlending = MaterialDefines.DUAL_SOURCE_COLOR_BLENDING_ENABLED && DerivedDefines.MATERIAL_WORKS_WITH_DUAL_SOURCE_COLOR_BLENDING;
 			const bool bHasVelocity = GlobalDefines.GBUFFER_HAS_VELOCITY;
 			const bool bWritesVelocity = DerivedDefines.WRITES_VELOCITY_TO_GBUFFER;
-			TargetUsage[1] = GetGBufferSlotUsage(bWritesVelocity || bDualSourceBlending, bHasVelocity);
+			// AVBOIT weighted accumulation: translucent surfaces write color / normalization / extinction to three MRTs.
+			// PROJECT_AVBOIT already folds the SM5 / platform gating (see ShaderCompiler.cpp). Gate on the base pass PS
+			// permutation flag too: only the AVBOIT permutation writes these MRTs, so non-AVBOIT permutations of an
+			// AVBOIT-project translucent material must not over-declare them. At the material-shared level (no
+			// permutation define) this defaults off; the per-permutation compile re-derives the layout correctly.
+			// AlphaComposite is a translucent blend that also runs the AVBOIT rewrite (see BasePassPixelShader.usf
+			// AVBOIT_ENABLED) but is not part of MATERIALBLENDING_ANY_TRANSLUCENT, so include it explicitly.
+			const bool bAVBOIT = MaterialDefines.PROJECT_AVBOIT && MaterialDefines.PERMUTATION_SUPPORTS_AVBOIT
+				&& (DerivedDefines.MATERIALBLENDING_ANY_TRANSLUCENT || MaterialDefines.MATERIALBLENDING_ALPHACOMPOSITE);
+			TargetUsage[1] = GetGBufferSlotUsage(bWritesVelocity || bDualSourceBlending || bAVBOIT, bHasVelocity);
+			if (bAVBOIT)
+			{
+				TargetUsage[2] = EGBufferSlotUsage::Written;
+			}
 		}
 	}
 	else if (MaterialDefines.IS_VIRTUAL_TEXTURE_MATERIAL)
