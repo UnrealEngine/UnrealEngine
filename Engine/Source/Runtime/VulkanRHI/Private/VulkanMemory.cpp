@@ -2236,6 +2236,14 @@ namespace VulkanRHI
 		}
 	}
 
+	void FMemoryManager::TransferPoolAllocationOwner(const FVulkanAllocation& InAllocation, FRHIPoolResource* InNewOwner)
+	{
+		if (InAllocation.bPoolAllocated && !InAllocation.bUnmovable && (InNewOwner != nullptr))
+		{
+			GetPoolAllocator(InAllocation.AllocatorIndex).TransferAllocationOwner(InAllocation, InNewOwner);
+		}
+	}
+
 	void FMemoryManager::SetAllocationUnmovable(FVulkanAllocation& InAllocation)
 	{
 		InAllocation.bUnmovable = 1;

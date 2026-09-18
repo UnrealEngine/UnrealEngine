@@ -319,10 +319,26 @@ void FVulkanView::InitAsAccelerationStructureView(const FVulkanContextArray& Con
 //
 // FVulkanViewableResource
 
+void FVulkanViewableResource::AddRenameListener(FVulkanResourceRenameListener* InListener)
+{
+	check(!RenameListeners.Contains(InListener));
+	RenameListeners.Add(InListener);
+}
+
+void FVulkanViewableResource::RemoveRenameListener(FVulkanResourceRenameListener* InListener)
+{
+	verify(RenameListeners.RemoveSingleSwap(InListener) == 1);
+}
+
 void FVulkanViewableResource::UpdateLinkedViews(const FVulkanContextArray& Contexts)
 {
 	for (FVulkanLinkedView* View = LinkedViews; View; View = View->Next())
 	{
 		View->UpdateView(Contexts);
+	}
+
+	for (FVulkanResourceRenameListener* Listener : RenameListeners)
+	{
+		Listener->ResourceRenamed(Contexts, this);
 	}
 }

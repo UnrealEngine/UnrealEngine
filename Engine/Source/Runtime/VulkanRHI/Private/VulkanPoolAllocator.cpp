@@ -31,7 +31,8 @@ static FAutoConsoleVariableRef CVarVulkanPoolDefragMode(
 	TEXT("  2: images only\n")
 	TEXT("  3: buffers only\n")
 	TEXT("Sampled every frame, so it can be changed at runtime. Only device local pools are ever ")
-	TEXT("eligible, and buffers that have handed out a GPU address never move.")
+	TEXT("eligible, buffer pools additionally have to be sub-allocated and not host visible, and ")
+	TEXT("buffers referenced by inline ray tracing shader table records never move.")
 );
 
 EVulkanPoolDefragMode GetVulkanPoolDefragMode()
@@ -354,11 +355,24 @@ void FVulkanPoolAllocator::SetAllocationOwner(const VulkanRHI::FVulkanAllocation
 	check(InOwner != nullptr);
 
 	FRWScopeLock ScopedLock(BlocksLock, SLT_ReadOnly);
+	Blocks[InAllocation.AllocationIndex].Data->SetOwner(InOwner);
+}
 
+void FVulkanPoolAllocator::TransferAllocationOwner(const VulkanRHI::FVulkanAllocation& InAllocation, FRHIPoolResource* InNewOwner)
+{
+	check(InAllocation.bPoolAllocated);
+	check(InAllocation.AllocatorIndex == AllocatorIndex);
+	check(InNewOwner != nullptr);
+
+	FRWScopeLock ScopedLock(BlocksLock, SLT_ReadOnly);
 	FRHIPoolAllocationData* AllocationData = Blocks[InAllocation.AllocationIndex].Data;
-	if (AllocationData->GetOwner() == nullptr)
+	if (AllocationData->GetOwner() != nullptr)
 	{
-		AllocationData->SetOwner(InOwner);
+		AllocationData->TransferOwner(InNewOwner);
+	}
+	else
+	{
+		AllocationData->SetOwner(InNewOwner);
 	}
 }
 
@@ -428,8 +442,11 @@ bool FVulkanPoolAllocator::IsDefragEnabled()
 {
 	const bool bIsImages = Config.GetResourceType() == EVulkanResourceType::Image;
 
-	// :todo-jn: Buffers are not supported for now (need to handle cached VkDeviceAddress in other systems)
-	if (!bIsImages)
+	// A placed buffer owns the VkBuffer bound to its range, which Vulkan cannot rebind, and the render
+	// thread writes host visible ranges through persistent mappings without the RHI thread knowing when.
+	if (!bIsImages
+		&& (Config.Strategy != ERHIResourceAllocationStrategy::ManualSubAllocation
+			|| VKHasAnyFlags(Config.MemoryPropertyFlags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)))
 	{
 		return false;
 	}
@@ -469,7 +486,20 @@ bool FVulkanPoolAllocator::HandleDefragRequest(FRHIContextArray const& Contexts,
 	InSourceBlock->SetOwner(Owner);
 
 	const FRHIPoolMoveRequest MoveRequest{ Contexts, InSourceBlock };
-	if (!static_cast<FVulkanTexture*>(Owner)->OnAllocationMoved(MoveRequest))
+
+	bool bMoved = false;
+	if (IsImagePool())
+	{
+		FVulkanTexture* TextureOwner = static_cast<FVulkanTexture*>(Owner);
+		bMoved = TextureOwner->OnAllocationMoved(MoveRequest);
+	}
+	else
+	{
+		FVulkanBuffer* BufferOwner = static_cast<FVulkanBuffer*>(Owner);
+		bMoved = BufferOwner->OnAllocationMoved(MoveRequest);
+	}
+
+	if (!bMoved)
 	{
 		{
 			FRHIPoolAllocationData TargetToRelease;

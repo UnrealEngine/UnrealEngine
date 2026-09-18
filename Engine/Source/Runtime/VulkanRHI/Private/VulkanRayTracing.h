@@ -179,7 +179,7 @@ private:
 	const uint32 HandleSizeAligned;
 };
 
-class FVulkanRayTracingGeometry : public FRHIRayTracingGeometry
+class FVulkanRayTracingGeometry : public FRHIRayTracingGeometry, public FVulkanResourceRenameListener
 {
 public:
 	static constexpr uint32 IndicesPerPrimitive = 3; // Only triangle meshes are supported
@@ -202,6 +202,9 @@ public:
 	void SetupHitGroupSystemParameters();
 	void ReleaseBindlessHandles();
 
+	// FVulkanResourceRenameListener: update bindless handles when a vertex or index buffer of this geometry moved
+	virtual void ResourceRenamed(const FVulkanContextArray& Contexts, FVulkanViewableResource* RenamedResource) override;
+
 	void SetupInlineGeometryParameters(uint32 GeometrySegmentIndex, FVulkanRayTracingGeometryParameters& Parameters) const;
 
 	VkAccelerationStructureKHR Handle = VK_NULL_HANDLE;
@@ -215,6 +218,9 @@ public:
 	TArray<FVulkanHitGroupSystemParameters> HitGroupSystemParameters;
 	TArray<FRHIDescriptorHandle> HitGroupSystemVertexViews;  // :todo-jn: use views?
 	FRHIDescriptorHandle HitGroupSystemIndexView;
+
+	// Held by reference so Swap can unregister from buffers the incoming initializer no longer names.
+	TArray<TRefCountPtr<FVulkanBuffer>, TInlineAllocator<2>> RenameListenedBuffers;
 
 	FDebugName DebugName;
 	FName OwnerName;		// Store the path name of the owner object for resource tracking

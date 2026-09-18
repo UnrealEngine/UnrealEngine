@@ -575,18 +575,30 @@ public:
 	virtual void UpdateView(const FVulkanContextArray& Contexts) = 0;
 };
 
+class FVulkanResourceRenameListener
+{
+public:
+	virtual ~FVulkanResourceRenameListener() = default;
+	virtual void ResourceRenamed(const FVulkanContextArray& Contexts, FVulkanViewableResource* RenamedResource) = 0;
+};
+
 class FVulkanViewableResource
 {
 public:
 	virtual ~FVulkanViewableResource()
 	{
 		checkf(!HasLinkedViews(), TEXT("All linked views must have been removed before the underlying resource can be deleted."));
+		checkf(RenameListeners.IsEmpty(), TEXT("All rename listeners must have been removed before the underlying resource can be deleted."));
 	}
 
 	bool HasLinkedViews() const
 	{
 		return LinkedViews != nullptr;
 	}
+
+	// Registration happens on the RHI thread, like view linking, so the list is unguarded.
+	void AddRenameListener(FVulkanResourceRenameListener* InListener);
+	void RemoveRenameListener(FVulkanResourceRenameListener* InListener);
 
 	// @todo convert views owned by the texture into proper
 	// FVulkanView instances, then remove 'virtual' from this class
@@ -596,6 +608,7 @@ private:
 	friend FVulkanShaderResourceView;
 	friend FVulkanUnorderedAccessView;
 	FVulkanLinkedView* LinkedViews = nullptr;
+	TArray<FVulkanResourceRenameListener*, TInlineAllocator<1>> RenameListeners;
 };
 
 struct FVulkanReservedResourceData
@@ -663,9 +676,7 @@ public:
 		Callback(TEXT("FVulkanTexture"), GetName(), this, static_cast<FRHIResource*>(this), SizeXYZ.X, SizeXYZ.Y, SizeXYZ.Z, StorageFormat);
 	}
 
-	// Relocates this texture's image into the pool block the request describes, encoding the copy into
-	// the request's graphics context. Returns false when the texture cannot be moved, which leaves it
-	// untouched on its original memory.
+	// Returns false when the texture cannot be moved
 	bool OnAllocationMoved(const FRHIPoolMoveRequest& InRequest);
 
 	bool GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) const;
@@ -843,7 +854,7 @@ protected:
 };
 
 
-class FVulkanBuffer : public FRHIBuffer, public FVulkanViewableResource
+class FVulkanBuffer : public FRHIBuffer, public FRHIPoolResource, public FVulkanViewableResource
 {
 public:
 	FVulkanBuffer(FVulkanDevice& InDevice, const FRHIBufferCreateDesc& CreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation = nullptr);
@@ -882,10 +893,16 @@ public:
 		return GetCurrentAllocation().Size;
 	}
 
+	// Valid until the next Lock rename, RHIReplaceResources or defrag move, all of which notify linked views and rename listeners. 
+	// Anything else that keeps the address must re-query it before each use.
 	VkDeviceAddress GetDeviceAddress() const
 	{
 		return CurrentBufferAlloc.DeviceAddress;
 	}
+
+	// For consumers that copy the address somewhere no rename notification reaches, such as inline ray
+	// tracing shader table records. The pin belongs to the allocation, so a Lock rename starts movable again.
+	void MakeAllocationUnmovable();
 
 	VkBufferUsageFlags GetBufferUsageFlags() const
 	{
@@ -902,6 +919,12 @@ public:
 
 	void TakeOwnership(FVulkanBuffer& Other);
 	void ReleaseOwnership();
+
+	// Makes the allocation eligible for defrag
+	void RegisterPoolOwner(FRHICommandListBase& RHICmdList);
+
+	// Returns false when the buffer cannot be moved
+	bool OnAllocationMoved(const FRHIPoolMoveRequest& InRequest);
 
 	template<typename T>
 	void DumpMemory(T Callback)

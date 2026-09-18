@@ -574,13 +574,26 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 	const bool bIsTriangles = (Initializer.GeometryType == RTGT_Triangles);
 
 	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device->GetBindlessDescriptorManager();
-	auto GetBindlessHandle = [BindlessDescriptorManager](FVulkanBuffer* Buffer, uint32 ExtraOffset)
+	auto GetBindlessHandle = [RayTracingGeometry=this, BindlessDescriptorManager](FVulkanBuffer* Buffer, uint32 ExtraOffset)
 	{
 		if (Buffer)
 		{
 			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferUAV);
 			check(ExtraOffset < Buffer->GetCurrentSize());
-			BindlessDescriptorManager->UpdateDescriptor({}, BindlessHandle, Buffer->GetHandle(), Buffer->GetOffset() + ExtraOffset, Buffer->GetCurrentSize() - ExtraOffset, true);
+			BindlessDescriptorManager->UpdateDescriptor({}, BindlessHandle, Buffer->GetHandle(), Buffer->GetOffset() + ExtraOffset, Buffer->GetCurrentSize() - ExtraOffset, true /*bImmediateUpdate*/);
+
+			if (!RayTracingGeometry->RenameListenedBuffers.Contains(Buffer))
+			{
+				Buffer->AddRenameListener(RayTracingGeometry);
+				RayTracingGeometry->RenameListenedBuffers.Add(Buffer);
+			}
+
+			// Without position fetch, inline ray tracing copies this buffer's address into shader table records that no rename reaches. 
+			if (GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+			{
+				Buffer->MakeAllocationUnmovable();
+			}
+
 			return BindlessHandle;
 		}
 		return FRHIDescriptorHandle();
@@ -616,6 +629,12 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 
 void FVulkanRayTracingGeometry::ReleaseBindlessHandles()
 {
+	for (const TRefCountPtr<FVulkanBuffer>& Buffer : RenameListenedBuffers)
+	{
+		Buffer->RemoveRenameListener(this);
+	}
+	RenameListenedBuffers.Reset();
+
 	for (FRHIDescriptorHandle BindlesHandle : HitGroupSystemVertexViews)
 	{
 		Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlesHandle);
@@ -626,6 +645,33 @@ void FVulkanRayTracingGeometry::ReleaseBindlessHandles()
 	{
 		Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(HitGroupSystemIndexView);
 		HitGroupSystemIndexView = FRHIDescriptorHandle();
+	}
+}
+
+void FVulkanRayTracingGeometry::ResourceRenamed(const FVulkanContextArray& Contexts, FVulkanViewableResource* RenamedResource)
+{
+	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device->GetBindlessDescriptorManager();
+
+	auto UpdateHitGroupSystemBufferDescriptor = [BindlessDescriptorManager](const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, const FVulkanBuffer& Buffer, uint32 ExtraOffset)
+	{
+		check(ExtraOffset < Buffer.GetCurrentSize());
+		BindlessDescriptorManager->UpdateDescriptor(Contexts, DescriptorHandle, Buffer.GetHandle(), Buffer.GetOffset() + ExtraOffset, Buffer.GetCurrentSize() - ExtraOffset, false /*bImmediateUpdate*/);
+	};
+
+	const FVulkanBuffer* IndexBuffer = ResourceCast(Initializer.IndexBuffer.GetReference());
+	if (IndexBuffer == RenamedResource && HitGroupSystemIndexView.IsValid())
+	{
+		UpdateHitGroupSystemBufferDescriptor(Contexts, HitGroupSystemIndexView, *IndexBuffer, 0);
+	}
+
+	for (int32 SegmentIndex = 0; SegmentIndex < HitGroupSystemVertexViews.Num(); ++SegmentIndex)
+	{
+		const FRayTracingGeometrySegment& Segment = Initializer.Segments[SegmentIndex];
+		const FVulkanBuffer* VertexBuffer = ResourceCast(Segment.VertexBuffer.GetReference());
+		if (VertexBuffer == RenamedResource && HitGroupSystemVertexViews[SegmentIndex].IsValid())
+		{
+			UpdateHitGroupSystemBufferDescriptor(Contexts, HitGroupSystemVertexViews[SegmentIndex], *VertexBuffer, Segment.VertexBufferOffset);
+		}
 	}
 }
 

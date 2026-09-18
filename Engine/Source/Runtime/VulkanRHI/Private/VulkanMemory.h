@@ -798,6 +798,10 @@ namespace VulkanRHI
 		// from the legacy heaps or that were made unmovable.
 		void SetPoolAllocationOwner(const FVulkanAllocation& InAllocation, FRHIPoolResource* InOwner);
 
+		// Re-points an already registered allocation at the resource that took it over. No-op for allocations
+		// that came from the legacy heaps or that were made unmovable, which carry no owner.
+		void TransferPoolAllocationOwner(const FVulkanAllocation& InAllocation, FRHIPoolResource* InNewOwner);
+
 		// Pins the range for the rest of its life and takes it out of defrag's candidate list. Sticks to the
 		// allocation, so it follows ownership transfers and ends with the range.
 		void SetAllocationUnmovable(FVulkanAllocation& InAllocation);

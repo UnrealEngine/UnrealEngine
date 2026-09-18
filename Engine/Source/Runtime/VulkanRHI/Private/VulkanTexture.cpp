@@ -724,7 +724,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 
 		if (GVulkanLogDefrag)
 		{
-			FGenericPlatformMisc::LowLevelOutputDebugStringf(TEXT("** MOVE IMAGE %p -> %p\n"), Image, MovedImage);
+			UE_LOGF(LogVulkanRHI, Display, "** MOVE IMAGE %p -> %p\n", Image, MovedImage);
 		}
 	}
 
@@ -1026,6 +1026,9 @@ uint32 FVulkanDynamicRHI::RHIComputeMemorySize(FRHITexture* TextureRHI)
 }
 
 class FVulkanTextureReference : public FRHITextureReference
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	, public FVulkanResourceRenameListener
+#endif
 {
 public:
 	FVulkanTextureReference(FRHITexture* InReferencedTexture)
@@ -1040,7 +1043,70 @@ public:
 	{
 	}
 
+	virtual ~FVulkanTextureReference()
+	{
+		if (FollowedTexture)
+		{
+			FollowedTexture->RemoveRenameListener(this);
+		}
+	}
+
+	// The bindless view's own linked-view refresh rebuilds it over the texture it was created from, which stops
+	// being the texture shown after the first RHIUpdateTextureReference. So the reference follows its current
+	// texture itself and rebuilds the view whenever that texture is relocated. RHI thread only, like view linking.
+	void FollowTexture(FVulkanTexture* InTexture)
+	{
+		if (FollowedTexture == InTexture)
+		{
+			return;
+		}
+
+		if (FollowedTexture)
+		{
+			FollowedTexture->RemoveRenameListener(this);
+		}
+
+		FollowedTexture = InTexture;
+		FollowedTexture->AddRenameListener(this);
+	}
+
+	void RebuildBindlessView(const FVulkanContextArray& Contexts)
+	{
+		if (!BindlessView->GetBindlessHandle().IsValid())
+		{
+			return;
+		}
+
+		checkf(BindlessView->IsInitialized(), TEXT("TextureReference should always be created with a view of the default texture at least"));
+
+		const FRHITextureDesc& Desc = FollowedTexture->GetDesc();
+
+		BindlessView->Invalidate();
+
+		FVulkanTextureViewDesc VulkanViewDesc;
+		VulkanViewDesc.ViewType = FollowedTexture->GetViewType();
+		VulkanViewDesc.AspectFlags = FollowedTexture->GetPartialAspectMask();
+		VulkanViewDesc.UEFormat = Desc.Format;
+		VulkanViewDesc.Format = FollowedTexture->ViewFormat;
+		VulkanViewDesc.FirstMip = 0u;
+		VulkanViewDesc.NumMips = FMath::Max(Desc.NumMips, (uint8)1u);
+		VulkanViewDesc.ArraySliceIndex = 0u;
+		VulkanViewDesc.NumArraySlices = FollowedTexture->GetNumberOfArrayLevels();
+		VulkanViewDesc.bUseIdentitySwizzle = !FollowedTexture->SupportsSampling();
+		BindlessView->UpdateTextureView(Contexts, FollowedTexture->Image, VulkanViewDesc);
+	}
+
+	virtual void ResourceRenamed(const FVulkanContextArray& Contexts, FVulkanViewableResource* RenamedResource) override
+	{
+		check(RenamedResource == FollowedTexture);
+		RebuildBindlessView(Contexts);
+	}
+
 	TRefCountPtr<FVulkanShaderResourceView> BindlessView;
+
+private:
+	// Strong so the texture cannot go away while this listener is registered on it.
+	TRefCountPtr<FVulkanTexture> FollowedTexture;
 #endif
 };
 
@@ -1063,7 +1129,17 @@ FTextureReferenceRHIRef FVulkanDynamicRHI::RHICreateTextureReference(FRHICommand
 			FRHIViewDesc::CreateTextureSRV()
 				.SetDimensionFromTexture(ReferencedTexture)
 				.SetMipRange(0, 1));
-		return new FVulkanTextureReference(ReferencedTexture, ResourceCast(BindlessView.GetReference()));
+		TRefCountPtr<FVulkanTextureReference> Reference = new FVulkanTextureReference(ReferencedTexture, ResourceCast(BindlessView.GetReference()));
+
+		// Queued behind the view's own link and initial update.
+		RHICmdList.EnqueueLambda(TEXT("FVulkanDynamicRHI::RHICreateTextureReference"),
+			[Reference, Texture = ResourceCast(ReferencedTexture)](FRHICommandListBase&)
+			{
+				Reference->BindlessView->Unlink();
+				Reference->FollowTexture(Texture);
+			});
+
+		return Reference.GetReference();
 	}
 #endif
 
@@ -1083,29 +1159,8 @@ void FVulkanDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdLis
 		RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("FVulkanDynamicRHI::RHIUpdateTextureReference"),
 			[TextureRef = MoveTemp(Ref), NewTexture = ResourceCast(InNewTexture ? InNewTexture : FRHITextureReference::GetDefaultTexture())](const FVulkanContextArray& Contexts)
 			{
-				FVulkanShaderResourceView* VulkanTextureRefSRV = TextureRef->BindlessView;
-				FRHIDescriptorHandle DestHandle = VulkanTextureRefSRV->GetBindlessHandle();
-
-				if (DestHandle.IsValid())
-				{
-					checkf(VulkanTextureRefSRV->IsInitialized(), TEXT("TextureReference should always be created with a view of the default texture at least"));
-
-					const FRHITextureDesc& Desc = NewTexture->GetDesc();
-
-					VulkanTextureRefSRV->Invalidate();
-
-					FVulkanTextureViewDesc VulkanViewDesc;
-					VulkanViewDesc.ViewType = NewTexture->GetViewType();
-					VulkanViewDesc.AspectFlags = NewTexture->GetPartialAspectMask();
-					VulkanViewDesc.UEFormat = Desc.Format;
-					VulkanViewDesc.Format = NewTexture->ViewFormat;
-					VulkanViewDesc.FirstMip = 0u;
-					VulkanViewDesc.NumMips = FMath::Max(Desc.NumMips, (uint8)1u);
-					VulkanViewDesc.ArraySliceIndex = 0u;
-					VulkanViewDesc.NumArraySlices = NewTexture->GetNumberOfArrayLevels();
-					VulkanViewDesc.bUseIdentitySwizzle = !NewTexture->SupportsSampling();
-					VulkanTextureRefSRV->UpdateTextureView(Contexts, NewTexture->Image, VulkanViewDesc);
-				}
+				TextureRef->FollowTexture(NewTexture);
+				TextureRef->RebuildBindlessView(Contexts);
 			});
 	}
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING

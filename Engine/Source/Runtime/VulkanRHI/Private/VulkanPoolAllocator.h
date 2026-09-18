@@ -117,6 +117,10 @@ public:
 	void SetAllocationOwner(const VulkanRHI::FVulkanAllocation& InAllocation, FRHIPoolResource* InOwner);
 	void ClearAllocationOwner(const VulkanRHI::FVulkanAllocation& InAllocation);
 
+	// For a block whose owner hands its live backing to another resource. SetAllocationOwner asserts on an
+	// owned block, which is the right check everywhere else.
+	void TransferAllocationOwner(const VulkanRHI::FVulkanAllocation& InAllocation, FRHIPoolResource* InNewOwner);
+
 	void Free(VulkanRHI::FVulkanAllocation& InAllocation);
 
 	void TickDefrag(FRHIContextArray const& Contexts, uint32 InMaxCopySize, uint32& InOutCopySize);
