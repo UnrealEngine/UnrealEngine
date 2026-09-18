@@ -358,9 +358,15 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 								{
 									if (FRigControlElement* Control = Cast<FRigControlElement>(BaseElement))
 									{
+										// URigHierarchy::ShouldBeGrouped requires an animation control parent, so test the child's own settings to cover a proxy control parent too.
+										const FControlSettingsTopology& ChildControlSettings = Hierarchy->GetControlSettingsTopology(Control);
+										const bool bGroupsWithParentControl =
+											ChildControlSettings.ShouldBeGrouped() &&
+											Hierarchy->GetChildren(Control).IsEmpty();
+
 										//if groupable and not contained/selected add it to the array
 										FRigElementKey ChildKey = Control->GetKey();
-										if (SelectedKeys.Value.Contains(ChildKey) == false && Hierarchy->ShouldBeGrouped(Control))
+										if (SelectedKeys.Value.Contains(ChildKey) == false && bGroupsWithParentControl)
 										{
 											Index = SelectedKeys.Value.Insert(ChildKey, Index);
 										}
