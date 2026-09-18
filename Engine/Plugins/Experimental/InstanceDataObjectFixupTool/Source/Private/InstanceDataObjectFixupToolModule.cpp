@@ -4,12 +4,14 @@
 
 #include "InstanceDataObjectFixupDataStorageFactory.h"
 #include "InstanceDataObjectFixupToolStyle.h"
+#include "PlaceholderObjectRegistration.h"
 #include "SLoosePropertyFixupTool.h"
 #include "SPlaceholderFixupTool.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
@@ -53,6 +55,8 @@ void FInstanceDataObjectFixupToolModule::StartupModule()
 {
 	FInstanceDataObjectFixupToolStyle::Initialize();
 
+	PlaceholderRegistration = MakeUnique<FPlaceholderObjectRegistration>();
+
 	RefreshRegistration();
 
 	for (const TCHAR* CVarName : InstanceDataObjectFixupToolModuleLocals::ToolEnableCVarNames)
@@ -88,6 +92,9 @@ void FInstanceDataObjectFixupToolModule::ShutdownModule()
 		{
 			Storage->OnUpdateCompleted().RemoveAll(this);
 		}
+
+		PlaceholderRegistration->Unregister();
+		PlaceholderRegistration.Reset();
 	}
 
 	for (const TCHAR* CVarName : InstanceDataObjectFixupToolModuleLocals::ToolEnableCVarNames)
@@ -244,6 +251,12 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 	ICoreProvider* Storage = AreEditorDataStorageFeaturesEnabled() ? GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) : nullptr;
 	UInstanceDataObjectFixupDataStorageFactory* Factory = Storage ? Storage->FindFactory<UInstanceDataObjectFixupDataStorageFactory>() : nullptr;
 
+	const bool bIsPlaceholderSupportEnabled = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled();
+	if (Storage && !bIsPlaceholderSupportEnabled && PlaceholderRegistration->IsRegistered())
+	{
+		PlaceholderRegistration->Unregister();
+	}
+
 	const bool bLoosePropertyToolEnabled = IsLoosePropertyFixupToolEnabled();
 
 	if (bLoosePropertyToolEnabled != bLoosePropertyToolRegistered)
@@ -301,6 +314,14 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 
 		bPlaceholderToolRegistered = bPlaceholderToolEnabled;
 	}
+
+	if (Storage && bIsPlaceholderSupportEnabled && !PlaceholderRegistration->IsRegistered())
+	{
+		if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+		{
+			PlaceholderRegistration->Register(*Storage, *Compatibility);
+		}
+	}
 }
 
 void FInstanceDataObjectFixupToolModule::OnDataStorageFeaturesEnabled()
@@ -311,6 +332,8 @@ void FInstanceDataObjectFixupToolModule::OnDataStorageFeaturesEnabled()
 	{
 		Storage->OnUpdateCompleted().AddRaw(this, &FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted);
 	}
+
+	RefreshRegistration();
 }
 
 void FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted()

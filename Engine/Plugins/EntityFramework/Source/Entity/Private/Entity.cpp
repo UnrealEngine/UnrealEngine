@@ -69,9 +69,7 @@
 #include "Algo/RemoveIf.h"
 #include "Serialization/ArchiveUObject.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
-#include "EntityPrefab.h"
 #include "EntityTedsRowDestroyStrategy.h"
-#include "TedsTypeInfoModule.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectIterator.h"
@@ -154,86 +152,6 @@ namespace UE::Entity::TEDS::Private
 			return DefaultEntityTedsRowDestroyStrategy;
 		}
 		return static_cast<EEntityTedsRowReinstanceDestroyStrategy>(EnumValue);
-	}
-
-	static void RegisterPlaceholdersWithDataStorage(
-		UE::Editor::DataStorage::ICoreProvider& DataStorage,
-		UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility,
-		TNotNull<verse::entity*> Entity)
-	{
-		using namespace UE::Editor::DataStorage;
-
-		// Register placeholder-typed objects (these will be components/owned entities for which we were not able to resolve their type at load/re-instancing time).
-		// This also includes subobject placeholders (may be nested) on non-placeholder components.
-		FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(Entity, [&DataStorage, &DataStorageCompatibility](UObject* Object)
-		{
-			// Ensure that the placeholder type is added to TEDS type info.
-			// Placeholder types are created when loading and not necessarily followed by a call to FTedsTypeInfoModule::RefreshTypeInfo()
-			if (UE::Editor::DataStorage::TypeInfo::FTedsTypeInfoModule* TypeInfoModule = UE::Editor::DataStorage::TypeInfo::FTedsTypeInfoModule::Get())
-			{
-				TypeInfoModule->AddTypeInfo(Object->GetClass());
-			}
-
-			RowHandle PlaceholderObjectRow = DataStorageCompatibility.FindRowWithCompatibleObject(Object);
-			if (!DataStorage.IsRowAvailable(PlaceholderObjectRow))
-			{
-				PlaceholderObjectRow = DataStorageCompatibility.AddCompatibleObject(Object);
-			}
-
-			// Ensure that the object row is tagged as a placeholder even if it was already available in TEDS
-			DataStorage.AddColumn<FTypedElementPropertyBagPlaceholderTag>(PlaceholderObjectRow);
-		});
-	}
-
-	// Registers the placeholders that a loaded prefab asset owns (via its generated-class CDO)
-	// so that tooling can discover them without requiring the user to open the prefab editor first.
-	static void RegisterPlaceholdersInPrefabWithDataStorage(TNotNull<UEntityPrefab*> Prefab)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Entity::TEDS::Private::RegisterPlaceholdersInPrefabWithDataStorage);
-		
-		using namespace UE::Editor::DataStorage;
-
-		UClass* GeneratedClass = Prefab->GeneratedClass;
-		if (GeneratedClass == nullptr)
-		{
-			return;
-		}
-
-		constexpr bool bCreateIfNeeded = false;
-		UObject* DefaultObject = GeneratedClass->GetDefaultObject(bCreateIfNeeded);
-		if (DefaultObject == nullptr)
-		{
-			return;
-		}
-
-		if (verse::entity* RootEntity = Cast<verse::entity>(DefaultObject))
-		{
-			ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-			ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-			if (DataStorage == nullptr || DataStorageCompatibility == nullptr)
-			{
-				return;
-			}
-
-			FForEachEntityHelper::ForEachEntityAndDescendants(RootEntity, [DataStorage, DataStorageCompatibility](TNotNull<verse::entity*> Entity)
-			{
-				RegisterPlaceholdersWithDataStorage(*DataStorage, *DataStorageCompatibility, Entity);
-				return true;
-			});
-		}
-	}
-
-	static FDelegateHandle AssetLoadedHandle;
-
-	static void OnAssetLoaded(UObject* LoadedAsset)
-	{
-		if (UEntityPrefab* Prefab = Cast<UEntityPrefab>(LoadedAsset))
-		{
-			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled())
-			{
-				RegisterPlaceholdersInPrefabWithDataStorage(Prefab);
-			}
-		}
 	}
 }
 #endif
@@ -1154,14 +1072,9 @@ void verse::entity::OnObjectsReInstantiated(const TMap<UObject*, UObject*>& OldT
 
 				if (verse::entity* OldEntity = Cast<verse::entity>(OldObject))
 				{
-					// Mirror entity::TearDownForReInstantiation's placeholder cleanup so the
+					// Mirror entity::TearDownForReInstantiation's row cleanup so the
 					// row state stays consistent regardless of which strategy fires.
-					DataStorageCompatibility->RemoveCompatibleObject(OldObject);
-				
-					FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(OldEntity, [DataStorageCompatibility](UObject* Object)
-					{
-						DataStorageCompatibility->RemoveCompatibleObject(Object);
-					});
+					DataStorageCompatibility->RemoveCompatibleObject(OldEntity);
 				}
 				if (verse::component* OldComponent = Cast<verse::component>(OldObject))
 				{
@@ -1183,8 +1096,6 @@ void entity::RegisterClassHandlers()
 	FPropertyArrayExternalObjectHandler::Get().RegisterHandler(UBaseEntity::StaticClass(), GetOwnedEntitiesPropertyFName(), Handler);
 
 	ObjectsReInstantiatedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddStatic(&OnObjectsReInstantiated);
-
-	UE::Entity::TEDS::Private::AssetLoadedHandle = FCoreUObjectDelegates::OnAssetLoaded.AddStatic(&UE::Entity::TEDS::Private::OnAssetLoaded);
 }
 
 void entity::UnregisterClassHandlers()
@@ -1192,9 +1103,6 @@ void entity::UnregisterClassHandlers()
 	FPropertyArrayExternalObjectHandler::Get().UnregisterHandler(Handler);
 	Handler = nullptr;
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReInstantiatedHandle);
-
-	FCoreUObjectDelegates::OnAssetLoaded.Remove(UE::Entity::TEDS::Private::AssetLoadedHandle);
-	UE::Entity::TEDS::Private::AssetLoadedHandle.Reset();
 }
 
 #endif
@@ -1474,11 +1382,6 @@ void entity::BeginDestroy()
 	if (DataStorageCompatibility)
 	{
 		DataStorageCompatibility->RemoveCompatibleObject(this);
-
-		FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility](UObject* Object)
-		{
-			DataStorageCompatibility->RemoveCompatibleObject(Object);
-		});
 	}
 
 	// Note that this can't be done in the destructor because in the case of editor shutdown,
@@ -1943,14 +1846,6 @@ void entity::Initialize(entity* InParent)
 			}
 			return EIteration::Continue;
 		});
-		
-		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled()
-			// Prefab thumbnail rendering adds prefab content to transient-package editor preview world;
-			// Any placeholders in such entities are not directly actionable in the editor so we don't register them in TEDS.
-			&& GetOutermost() != GetTransientPackage())
-		{
-			UE::Entity::TEDS::Private::RegisterPlaceholdersWithDataStorage(*DataStorageInterface, *DataStorageCompatibility, this);
-		}		
 	}
 #endif // WITH_EDITOR
 
@@ -2536,11 +2431,6 @@ void entity::TearDownForReInstantiation(TNotNull<const UWorld*> InWorld)
 		if (DataStorageCompatibility)
 		{
 			DataStorageCompatibility->RemoveCompatibleObject(this);
-
-			FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(this, [DataStorageCompatibility](UObject* Object)
-			{
-				DataStorageCompatibility->RemoveCompatibleObject(Object);
-			});
 		}
 	}
 

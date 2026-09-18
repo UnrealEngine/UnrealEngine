@@ -21,4 +21,5 @@ private:
 	
 	void SetupQueries_AddEntityComponentPlaceholderInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_AddSubobjectPlaceholderInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+	void SetupQueries_RemovePlaceholderAlert(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 };

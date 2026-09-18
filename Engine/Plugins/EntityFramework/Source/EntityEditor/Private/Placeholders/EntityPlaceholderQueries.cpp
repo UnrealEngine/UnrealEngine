@@ -25,6 +25,7 @@ void UEntityPlaceholderQueries::RegisterQueries(UE::Editor::DataStorage::ICorePr
 {
 	SetupQueries_AddEntityComponentPlaceholderInfo(DataStorage);
 	SetupQueries_AddSubobjectPlaceholderInfo(DataStorage);
+	SetupQueries_RemovePlaceholderAlert(DataStorage);
 }
 
 void UEntityPlaceholderQueries::SetupQueries_AddEntityComponentPlaceholderInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
@@ -110,6 +111,23 @@ void UEntityPlaceholderQueries::SetupQueries_AddSubobjectPlaceholderInfo(UE::Edi
 			})
 		.Where()
 			.None<FEntityTag, FEntityComponentTag>()
+		.Compile());
+}
+
+void UEntityPlaceholderQueries::SetupQueries_RemovePlaceholderAlert(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Remove placeholder alert when placeholder is removed"),
+			FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				static const FName AlertName("PlaceholderAlert");
+				Alerts::RemoveAlert(Context, Row, AlertName);
+			})
 		.Compile());
 }
 

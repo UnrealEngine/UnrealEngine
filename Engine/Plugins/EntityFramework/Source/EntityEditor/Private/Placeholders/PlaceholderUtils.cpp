@@ -14,6 +14,33 @@
 
 namespace PlaceholderUtils
 {
+	verse::entity* GetOwningEntityForPlaceholder(TNotNull<const UObject*> PlaceholderObject)
+	{
+		if (const verse::entity* PlaceholderEntity = Cast<verse::entity>(PlaceholderObject))
+		{
+			return PlaceholderEntity->GetParentNative();
+		}
+
+		if (const verse::component* PlaceholderComponent = Cast<verse::component>(PlaceholderObject))
+		{
+			return PlaceholderComponent->GetEntity();
+		}
+
+		for (UObject* Outer = PlaceholderObject->GetOuter(); Outer; Outer = Outer->GetOuter())
+		{
+			if (const verse::component* OwningComponent = Cast<verse::component>(Outer))
+			{
+				return OwningComponent->GetEntity();
+			}
+			if (verse::entity* OwningEntity = Cast<verse::entity>(Outer))
+			{
+				return OwningEntity;
+			}
+		}
+
+		return nullptr;
+	}
+
 	bool HasPlaceholderReferences(TNotNull<UObject*> Object)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PlaceholderUtils::HasPlaceholderReferences);

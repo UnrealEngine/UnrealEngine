@@ -4,8 +4,10 @@
 
 #include "DataStorage/Handles.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/UniquePtr.h"
 #include "Widgets/Docking/SDockTab.h"
 
+class FPlaceholderObjectRegistration;
 class IConsoleVariable;
 
 class FInstanceDataObjectFixupToolModule : public FDefaultModuleImpl
@@ -45,8 +47,11 @@ private:
 
 	void OnCVarChanged(IConsoleVariable* Variable);
 
-	/** Registers or unregisters each tool's tab spawner and data storage queries to match its enabled state. */
+	/** Registers or unregisters placeholder objects with data storage and tab spawners and queries to match their enabled states. */
 	void RefreshRegistration();
+
+	/** Registers placeholder objects with data storage as they are constructed. */
+	TUniquePtr<FPlaceholderObjectRegistration> PlaceholderRegistration;
 
 	/** Class for the next spawned tab to select. Set by OpenLoosePropertyFixupTool, read by CreateLoosePropertyFixupToolTab. */
 	TOptional<FTopLevelAssetPath> PendingClassPath;

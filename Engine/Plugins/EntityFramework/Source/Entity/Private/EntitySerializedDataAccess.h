@@ -7,10 +7,6 @@
 #include "UObject/Object.h"
 #include "Entity.h"
 
-#if WITH_EDITOR
-#include "UObject/PropertyBagRepository.h"
-#endif
-
 namespace UE::EntitySerializedDataAccess::Private
 {
 	template<typename T>
@@ -331,61 +327,4 @@ struct FEntitySerializedDataAccess
 		}
 		, bSkipValidCheck);
 	}
-
-#if WITH_EDITOR
-	/**
-	 * Iterate over the serialized list of object references whose type is unknown (i.e. placeholders).
-	 * Note: Does not include any NULL entries. Includes both entity and component reference containers.
-	 * Also includes subobject placeholders (may be nested) for each non-placeholder component, but does
-	 * not descend into subobject entities.
-	 *
-	 * @param Entity Reference to the owning entity.
-	 * @param Functor Callback invoked for each serialized reference to an object with a placeholder type.
-	 */
-	template<typename FunctorType>
-	static void ForEachObjectWithPlaceholderType(TNotNull<const verse::entity*> Entity, FunctorType&& Functor)
-	{
-		for (UObject* ObjectPtr : Entity->Components)
-		{
-			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ObjectPtr))
-			{
-				Functor(ObjectPtr);
-			}
-			else if (IsValid(ObjectPtr))
-			{
-				// Visit subobjects of the component and call functor on any placeholders.
-				// A subobject entity is treated as an opaque boundary,
-				// it will call ForEachObjectWithPlaceholderType during its own entity::Initialize
-				auto VisitSubobjects = [&Functor](auto&& Self, UObject* Outer) -> void
-				{
-					TArray<UObject*> DirectSubobjects;
-					GetObjectsWithOuter(Outer, DirectSubobjects, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
-
-					for (UObject* SubobjectPtr : DirectSubobjects)
-					{
-						if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(SubobjectPtr))
-						{
-							Functor(SubobjectPtr);
-						}
-						// Descend only if the subobject is not a placeholder and not an entity.
-						else if (!SubobjectPtr->IsA<verse::entity>())
-						{
-							Self(Self, SubobjectPtr);
-						}
-					}
-				};
-
-				VisitSubobjects(VisitSubobjects, ObjectPtr);
-			}
-		}
-
-		for (UObject* ObjectPtr : Entity->OwnedEntities)
-		{
-			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ObjectPtr))
-			{
-				Functor(ObjectPtr);
-			}
-		}
-	}
-#endif
 };

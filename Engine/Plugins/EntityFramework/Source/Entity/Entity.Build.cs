@@ -53,7 +53,6 @@ public class Entity : ModuleRules
 					"UnrealEd",
 					"Kismet",
 					"BlueprintGraph",
-					"TedsTypeInfo",
 					"TedsVerseEntityFields",
 					"TedsVersePathRegistry",
 			});

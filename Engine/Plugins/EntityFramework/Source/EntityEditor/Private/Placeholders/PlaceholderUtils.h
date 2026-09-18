@@ -6,6 +6,11 @@
 
 class UObject;
 
+namespace verse
+{
+	class entity;
+}
+
 namespace PlaceholderUtils
 {
 	/**
@@ -13,4 +18,10 @@ namespace PlaceholderUtils
 	 * object's own nested subobjects
 	 */
 	bool HasPlaceholderReferences(TNotNull<UObject*> Object);
+
+	/**
+	 * Returns the entity that owns the placeholder: an entity or component placeholder's parent entity, otherwise
+	 * the nearest entity up the outer chain from a subobject placeholder. nullptr when no entity owns the placeholder.
+	 */
+	verse::entity* GetOwningEntityForPlaceholder(TNotNull<const UObject*> PlaceholderObject);
 }

@@ -218,6 +218,31 @@ namespace EntitySyncQueriesLocals
 		}
 	}
 
+	// Dirty the IDO status of the entity that owns the placeholder, if any.
+	static void MarkOwningEntityIDOStatusDirty(
+		UE::Editor::DataStorage::Queries::IQueryContext& Context,
+		TNotNull<const UObject*> Placeholder)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (!UE::IsInstanceDataObjectSupportEnabled())
+		{
+			return;
+		}
+
+		const verse::entity* Entity = PlaceholderUtils::GetOwningEntityForPlaceholder(Placeholder);
+		if (!IsValid(Entity))
+		{
+			return;
+		}
+
+		const RowHandle EntityRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Entity));
+		if (Context.IsRowAvailable(EntityRow))
+		{
+			Context.AddColumns<FEntityIDOStatusDirtyTag>(EntityRow);
+		}
+	}
+
 	// Dirty every ancestor entity row: an ancestor re-evaluates the whole subtree with its own filter,
 	// so a descendant change can flip an ancestor without flipping the rows in between. Caller must
 	// .AccessesHierarchy + register the entity-row filter as its first .DependsOn().SubQuery(...).
@@ -1164,53 +1189,28 @@ void UEntitySyncQueries::SetupQueries_SyncIDOStatus(UE::Editor::DataStorage::ICo
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Mark entity IDO status dirty when child placeholder is removed"),
-			FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row)
+			TEXT("Mark owning entity IDO status dirty when placeholder is added"),
+			FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
 			{
-				if (!UE::IsInstanceDataObjectSupportEnabled())
+				if (const UObject* Placeholder = ObjectColumn.Object.Get())
 				{
-					return;
-				}
-
-				const RowHandle EntityRow = Context.GetParentRow(Row);
-				if (Context.IsRowAvailable(EntityRow) && Context.HasColumn<FEntityTag>(EntityRow))
-				{
-					Context.AddColumns<FEntityIDOStatusDirtyTag>(EntityRow);
+					EntitySyncQueriesLocals::MarkOwningEntityIDOStatusDirty(Context, Placeholder);
 				}
 			})
-		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
-		.Where()
-			.Any<FEntityTag, FEntityComponentTag>()
 		.Compile());
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Mark entity IDO status dirty when subobject placeholder is removed"),
+			TEXT("Mark owning entity IDO status dirty when placeholder is removed"),
 			FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
 			{
-				if (!UE::IsInstanceDataObjectSupportEnabled())
+				if (const UObject* Placeholder = ObjectColumn.Object.GetEvenIfUnreachable())
 				{
-					return;
-				}
-
-				const UObject* Placeholder = ObjectColumn.Object.GetEvenIfUnreachable();
-				const verse::component* Component = Placeholder ? Placeholder->GetTypedOuter<verse::component>() : nullptr;
-				if (!IsValid(Component))
-				{
-					return;
-				}
-
-				const verse::entity* Entity = Component->GetEntity();
-				const RowHandle EntityRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Entity));
-				if (Context.IsRowAvailable(EntityRow))
-				{
-					Context.AddColumns<FEntityIDOStatusDirtyTag>(EntityRow);
+					EntitySyncQueriesLocals::MarkOwningEntityIDOStatusDirty(Context, Placeholder);
 				}
 			})
-		.Where()
-			.None<FEntityTag, FEntityComponentTag>()
 		.Compile());
 
 	// Placeholder references on a component can appear or disappear through details panel edits and their undo/redo.
