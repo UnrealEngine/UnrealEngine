@@ -16,8 +16,7 @@ namespace UE::MTF
 	static constexpr const TCHAR* CookMountLogPrefix = TEXT("[ModularTest.Cook]");
 
 	// IsTestCompanionPlugin alone is not enough here: it also matches ExplicitlyLoaded MTF-dependent plugins with no
-	// VNI to cook (e.g. VkCloudCookedModularTestDemo, which declares CanContainVerse=false). Requiring CanContainVerse
-	// too keeps this to plugins that actually publish a VNI package.
+	// VNI to cook. Requiring CanContainVerse too keeps this to plugins that actually publish a VNI package.
 	static bool NeedsCookTimeVniMount(const IPlugin& Plugin)
 	{
 		return Plugin.CanContainVerse() && IsTestCompanionPlugin(Plugin);
