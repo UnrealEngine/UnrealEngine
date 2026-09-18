@@ -1,22 +1,28 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "Helpers/PVAnalyticsHelper.h"
- 
+
 #include "EngineAnalytics.h"
 #include "ProceduralVegetationModule.h"
-#include "PVDistributionHelper.h"
-#include "Params/PVExportParams.h"
+
+#include "DynamicMesh/DynamicMesh3.h"
+
 #include "Engine/RendererSettings.h"
+
 #include "Facades/PVFoliageFacade.h"
+
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+
 #include "Helpers/PVUtilities.h"
+
 #include "Implementations/PVFoliage.h"
-#include "UObject/UnrealTypePrivate.h"
- 
+
+#include "Params/PVExportParams.h"
+
 namespace PV::Analytics
 {
-	void LogEvent(const FString& InEventName, const TArray<FAnalyticsEventAttribute>& InAttributes = TArray<FAnalyticsEventAttribute>())
+	static void LogEvent(const FString& InEventName, const TArray<FAnalyticsEventAttribute>& InAttributes = TArray<FAnalyticsEventAttribute>())
 	{
 		FString AttributesData;
 		for (int32 i = 0; i < InAttributes.Num(); i++)
@@ -26,12 +32,12 @@ namespace PV::Analytics
 			
 		UE_LOGF(LogProceduralVegetation, Display, "Event: %ls : Attributes: {%ls}", *InEventName, *AttributesData);
 	}
-	
-	void SendEvent(const FString& InEventName, const TArray<FAnalyticsEventAttribute>& InAttributes = TArray<FAnalyticsEventAttribute>())
+
+	static void SendEvent(const FString& InEventName, const TArray<FAnalyticsEventAttribute>& InAttributes = TArray<FAnalyticsEventAttribute>())
 	{
 		if (FEngineAnalytics::IsAvailable())
 		{
-			FString EventName = FString::Printf(TEXT("Editor.Usage.PVE.%s"), *InEventName);
+			const FString EventName = FString::Printf(TEXT("Editor.Usage.PVE.%s"), *InEventName);
 			FEngineAnalytics::GetProvider().RecordEvent(EventName, InAttributes);
 		}
 	}
@@ -123,54 +129,106 @@ namespace PV::Analytics
 			LogEvent(TEXT("WindPresetChanged"), Attributes);
 		}
 	}
- 
-	void GatherFoliageMeshesTriangles(const Facades::FFoliageFacade& InFoliageFacade, uint32& OutUniqueFoliageTriangles, uint32& OutTotalFoliageTriangles)
+
+	static void GatherFoliageMeshesTriangles(const FManagedArrayCollection& InFoliageCollection, uint32& OutUniqueFoliageTriangles, uint32& OutTotalFoliageTriangles)
 	{
 		OutUniqueFoliageTriangles = 0;
 		OutTotalFoliageTriangles = 0;
-		
-		for (int32 FoliageIndex = 0; FoliageIndex < InFoliageFacade.NumFoliageInfo(); ++FoliageIndex)
+
+		const Facades::FFoliageFacade FoliageFacade(InFoliageCollection);
+		const int32 NumFoliageInfos = FoliageFacade.NumFoliageInfo();
+
+		TArray<int32> TrianglesPerFoliageInfo;
+		TrianglesPerFoliageInfo.Reserve(NumFoliageInfos);
+
+		for (int32 FoliageIndex = 0; FoliageIndex < NumFoliageInfos; ++FoliageIndex)
 		{
-			FPVFoliageInfo Foliage = InFoliageFacade.GetFoliageInfo(FoliageIndex);
-			
-			OutUniqueFoliageTriangles += PV::Utilities::GetMeshTriangles(Foliage.Mesh.ToString());
+			const FPVFoliageInfo FoliageInfo = FoliageFacade.GetFoliageInfo(FoliageIndex);
+			const int32 NumTriangles = PV::Utilities::GetMeshTriangles(FoliageInfo.Mesh.ToString());
+
+			TrianglesPerFoliageInfo.Add(NumTriangles);
+			OutUniqueFoliageTriangles += NumTriangles;
 		}
- 
-		int32 NumInstances = InFoliageFacade.NumFoliageEntries();
-		
-		for (int32 Id = 0; Id < NumInstances; Id++)
+
+		const int32 NumInstances = FoliageFacade.NumFoliageEntries();
+		if (NumInstances > 0)
 		{
-			Facades::FFoliageEntryData Data = InFoliageFacade.GetFoliageEntry(Id);
-			FPVFoliageInfo FoliageInfo = InFoliageFacade.GetFoliageInfo(Data.NameId);
- 
-			OutTotalFoliageTriangles += PV::Utilities::GetMeshTriangles(FoliageInfo.Mesh.ToString());
+			const TManagedArray<int32>& NameIds = FoliageFacade.GetFoliageNameIDs();
+			for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+			{
+				if (TrianglesPerFoliageInfo.IsValidIndex(NameIds[InstanceIndex]))
+				{
+					OutTotalFoliageTriangles += TrianglesPerFoliageInfo[NameIds[InstanceIndex]];
+				}
+			}
 		}
 	}
- 
-	TArray<FAnalyticsEventAttribute> GatherExportCommonAttributes(const FManagedArrayCollection& InCollection, const FPVExportParams& InExportParam)
+
+	TArray<FAnalyticsEventAttribute> GatherExportCommonAttributes(
+		const FManagedArrayCollection& InOriginalSkeleton,
+		const FPVExportParams& InExportParam,
+		TConstArrayView<FPVLODData> InLODs)
 	{
 		TArray<FAnalyticsEventAttribute> ExportAttributes;
-		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.MeshType"),  StaticEnum<EPVExportMeshType>()->GetNameStringByValue((uint8)InExportParam.ExportMeshType)));
+		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.MeshType"),  StaticEnum<EPVExportMeshType>()->GetNameStringByValue(static_cast<uint8>(InExportParam.ExportMeshType))));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.EnableNanite"),  InExportParam.bEnableNanite ? TEXT("True") : TEXT("False")));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.CreateNaniteFoliage"),  InExportParam.bCreateNaniteFoliage ? TEXT("True") : TEXT("False")));
-		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.ReplacePolicy"), StaticEnum<EPVAssetReplacePolicy>()->GetNameStringByValue((uint8)InExportParam.ReplacePolicy)));
-		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.NaniteShapePreservation"),  StaticEnum<ENaniteShapePreservation>()->GetNameStringByValue((uint8)InExportParam.NaniteShapePreservation)));
+		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.ReplacePolicy"), StaticEnum<EPVAssetReplacePolicy>()->GetNameStringByValue(static_cast<uint8>(InExportParam.ReplacePolicy))));
+		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.NaniteShapePreservation"),  StaticEnum<ENaniteShapePreservation>()->GetNameStringByValue(static_cast<uint8>(InExportParam.NaniteShapePreservation))));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("NaniteSettings.NaniteFoliageEnabled"),  GetDefault<URendererSettings>()->bEnableNaniteFoliage));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("NaniteSettings.Enabled"),  GetDefault<URendererSettings>()->bNanite));
  
-		Facades::FFoliageFacade FoliageFacade(InCollection);
-		
-		const int FoliageInstances = FoliageFacade.GetElementCount();
-		const int TrunkFaces = InCollection.NumElements(FGeometryCollection::FacesGroup);
- 
+		const int32 NumLODs = InLODs.Num();
+
+		int32 FoliageInstances = 0;
+		int32 TrunkTriangles = 0;
+		int32 AllLODsFoliageInstances = 0;
+		int32 AllLODsTrunkTriangles = 0;
 		uint32 UniqueFoliageTriangles = 0;
 		uint32 TotalFoliageTriangles = 0;
-		GatherFoliageMeshesTriangles(FoliageFacade, UniqueFoliageTriangles, TotalFoliageTriangles);
-		
+
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			const FPVLODData& LOD = InLODs[LODIndex];
+			const int32 LODTriangles = LOD.Mesh.IsValid() ? LOD.Mesh->TriangleCount() : 0;
+			const int32 LODFoliageInstances = LOD.NumFoliageInstances();
+
+			AllLODsTrunkTriangles += LODTriangles;
+			AllLODsFoliageInstances += LODFoliageInstances;
+
+			if (LODIndex == 0)
+			{
+				TrunkTriangles = LODTriangles;
+				FoliageInstances = LODFoliageInstances;
+
+				if (LOD.Skeleton.IsValid())
+				{
+					GatherFoliageMeshesTriangles(*LOD.Skeleton, UniqueFoliageTriangles, TotalFoliageTriangles);
+				}
+			}
+		}
+
+		if (NumLODs == 0)
+		{
+			if (InOriginalSkeleton.HasGroup(FGeometryCollection::FacesGroup))
+			{
+				TrunkTriangles = InOriginalSkeleton.NumElements(FGeometryCollection::FacesGroup);
+			}
+
+			FoliageInstances = Facades::FFoliageFacade(InOriginalSkeleton).GetElementCount();
+			GatherFoliageMeshesTriangles(InOriginalSkeleton, UniqueFoliageTriangles, TotalFoliageTriangles);
+
+			AllLODsTrunkTriangles = TrunkTriangles;
+			AllLODsFoliageInstances = FoliageInstances;
+		}
+
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("FoliageInstances"),  FoliageInstances));
-		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("TrunkTriangles"),  TrunkFaces));
+		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("TrunkTriangles"),  TrunkTriangles));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("FoliageTrianglesUnique"),  UniqueFoliageTriangles));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("FoliageTrianglesTotal"),  TotalFoliageTriangles));
+		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("LODCount"),  NumLODs));
+		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("TrunkTrianglesAllLODs"),  AllLODsTrunkTriangles));
+		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("FoliageInstancesAllLODs"),  AllLODsFoliageInstances));
  
 		return ExportAttributes;
 	}

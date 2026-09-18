@@ -1,9 +1,16 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Helpers/PVAttributesHelper.h"
-#include "Helpers/PVPlantTraversalHelper.h"
-#include "Implementations/PVRecomputePointScale.h"
+
 #include "Chaos/Convex.h"
+
+#include "Helpers/PVPlantTraversalHelper.h"
+
+#include "Implementations/PVRecomputePointScale.h"
+
+#include "Misc/ScopeExit.h"
+
+#include "Serialization/ArchiveCrc32.h"
 
 float PV::AttributesHelper::GetBranchPointBranchGradient(
 	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
@@ -272,6 +279,11 @@ void PV::AttributesHelper::ComputeNjordPixelIndex(const FComputeNjordPixelIndexA
 			InAttributes.PointNjordPixelIndex[PointIndices[i]] = BudNumber + static_cast<float>(i) / Count;
 		}
 	}
+}
+
+bool PV::AttributesHelper::IsOriginalSkeletonPoint(float InNjordPixelIndex)
+{
+	return FMath::Abs(InNjordPixelIndex - FMath::RoundToFloat(InNjordPixelIndex)) <= UE_KINDA_SMALL_NUMBER;
 }
 
 void PV::AttributesHelper::ComputeLengthFromRoot(const FComputeLengthFromRootAttributes& InAttributes)
@@ -1186,4 +1198,13 @@ int32 PV::AttributesHelper::GetMaxBudAge(PV::FBudDevelopmentAttributeConstView B
 		}
 	}
 	return MaxBudAge;
+}
+
+void PV::AttributesHelper::AddCollectionToCrc(const FManagedArrayCollection& InCollection, FArchiveCrc32& Ar)
+{
+	const bool bWasSaving = Ar.IsSaving();
+	Ar.SetIsSaving(true);
+	ON_SCOPE_EXIT { Ar.SetIsSaving(bWasSaving); };
+
+	Ar << const_cast<FManagedArrayCollection&>(InCollection);
 }

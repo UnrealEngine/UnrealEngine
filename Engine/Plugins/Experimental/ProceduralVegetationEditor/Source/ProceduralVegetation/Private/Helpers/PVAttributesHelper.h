@@ -1,7 +1,9 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Utils/PVAttributes.h"
+
+class FArchiveCrc32;
 
 namespace PV::AttributesHelper
 {
@@ -110,6 +112,13 @@ namespace PV::AttributesHelper
 
 	// Re-computes all njord pixel indices and writes them to the NjordPixelIndexAttribute.
 	void ComputeNjordPixelIndex(const FComputeNjordPixelIndexAttributes& InAttributes);
+
+	/**
+	 * @return True when the point belongs to the original, un-subdivided skeleton, which is when its index is a
+	 *         whole number.
+	 * @param InNjordPixelIndex The point's NjordPixelIndex value.
+	 */
+	bool IsOriginalSkeletonPoint(float InNjordPixelIndex);
 
 	struct FComputeLengthFromRootAttributes
 	{
@@ -747,4 +756,12 @@ namespace PV::AttributesHelper
 
 	/** Returns the highest BudAge value across all points, or -1 if the view is invalid or empty. */
 	int32 GetMaxBudAge(PV::FBudDevelopmentAttributeConstView BudDevelopment);
+
+	/**
+	 * Hashes a collection's attribute values into a CRC archive. Streaming the collection itself would hash the
+	 * attribute headers and almost none of their values.
+	 * @param InCollection The collection to hash.
+	 * @param Ar The archive accumulating the hash.
+	 */
+	void AddCollectionToCrc(const FManagedArrayCollection& InCollection, FArchiveCrc32& Ar);
 }

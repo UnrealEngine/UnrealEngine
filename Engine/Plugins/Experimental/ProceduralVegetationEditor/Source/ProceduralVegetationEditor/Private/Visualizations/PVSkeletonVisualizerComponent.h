@@ -1,9 +1,8 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MeshDescriptionAdapter.h"
 #include "PVLineBatchComponent.h"
 
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
@@ -27,8 +26,14 @@ class UPVSkeletonVisualizerComponent : public UPVLineBatchComponent
 public:
 	UPVSkeletonVisualizerComponent();
 
-	const FManagedArrayCollection* GetCollection() const;
-	void SetCollection(const FManagedArrayCollection* const InSkeletonCollection);
+	const TSharedPtr<const FManagedArrayCollection>& GetCollection() const;
+
+	/**
+	 * Points the visualizer at a skeleton and rebuilds. Shared, because this component outlives the data the
+	 * skeleton came from.
+	 * @param InSkeletonCollection The skeleton to draw. Ignored when null.
+	 */
+	void SetCollection(const TSharedPtr<const FManagedArrayCollection>& InSkeletonCollection);
 
 	void RebuildSkeleton();
 
@@ -66,8 +71,8 @@ protected:
 	TUniquePtr<PV::Visualizations::FPVEdgeMeshGenerator> EdgeMeshGenerator;
 
 private:
-	const FManagedArrayCollection* SkeletonCollection = nullptr;
-	
+	TSharedPtr<const FManagedArrayCollection> SkeletonCollection;
+
 	TArray<TPair<int32, int32>> InstanceToPointData;
 	ESkeletonVisualizationModes CurrentVisualizationMode = ESkeletonVisualizationModes::None;
 	bool bUseMeshPreview = false;

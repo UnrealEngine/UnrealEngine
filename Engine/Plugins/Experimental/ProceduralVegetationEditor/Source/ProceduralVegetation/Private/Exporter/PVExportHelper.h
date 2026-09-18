@@ -1,13 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #if WITH_EDITOR
 
 #include "CoreMinimal.h"
 
-namespace UE::AnimationCore
+#include "Misc/EnumClassFlags.h"
+
+namespace UE::Geometry
 {
-	class FBoneWeights;
+	class FDynamicMesh3;
 }
 
 enum class EPVCollisionGeneration : uint8;
@@ -15,8 +18,12 @@ enum class EPVCollisionGeneration : uint8;
 struct FDynamicWindSkeletalImportData;
 struct FMeshDescription;
 
-class FGeometryCollection;
 class UPhysicsAsset;
+
+namespace PV::Export
+{
+	class FPVMeshBuffer;
+}
 
 namespace PV::Facades
 {
@@ -30,47 +37,103 @@ class UMaterialInterface;
 
 namespace PV::Export::Internal
 {
-	// Resolves the parent package path under which a generated companion mesh
-	// for FoliageInstancePackagePath should live.
-	//   - Non-engine source: original long package path (sibling to the source asset).
-	//   - Engine source:     "<ExportMeshParent>/<ExportMeshShortName>_NaniteParts/Engine/<rest of source dir>".
-	//                        Engine content is read-only on disk under Perforce, so the companion
-	//                        mesh must be rebased into the user's project. The "Engine/" segment is
-	//                        preserved so the origin is visible in the Content Browser and so
-	//                        same-named assets in different engine folders do not collide.
-	FString ResolveGeneratedMeshParentPath(const FString& FoliageInstancePackagePath, const FString& ExportMeshPackageName);
+	int32 GetMaxMaterialID(const UE::Geometry::FDynamicMesh3& InMesh);
 
-	TArray<FSoftObjectPath> GetMaterialsFromCollection(const FGeometryCollection& Collection);
+	TArray<FSoftObjectPath> ResolveMaterialSlots(TConstArrayView<FSoftObjectPath> InMaterialPaths, int32 InMaxMaterialID);
+
+	void GetMeshMaterials(TObjectPtr<UObject> InMeshObject, TArray<FSoftObjectPath>& OutMaterials);
 
 	TSharedPtr<FMeshDescription> GetMeshDescriptionFromMesh(TObjectPtr<UObject> MeshObject, TArray<FSoftObjectPath>& Materials);
 
 	bool GetFoliageInstances(
-		const FManagedArrayCollection& InCollection,
+		const FManagedArrayCollection& InRefinedSkeleton,
+		const FManagedArrayCollection& InOriginalSkeleton,
 		TArray<FSoftObjectPath>& OutFoliagePaths,
 		TArray<TArray<FTransform>>& OutInstanceTransforms,
 		const TArray<Facades::FBoneNode>* const InBones = nullptr,
-		TArray<TArray<int32>>* OutInstancesParentBones = nullptr
+		TArray<TArray<int32>>* OutInstancesParentBones = nullptr,
+		TArray<TArray<int32>>* OutInstanceIDs = nullptr
 	);
 
-	TArray<UE::AnimationCore::FBoneWeights> GetVertexBoneWeights(
-		const FManagedArrayCollection& InCollection,
-		const TArray<Facades::FBoneNode>& InBones,
-		const float BlendStiffness
+	void AppendFoliagePaletteMaterials(const FManagedArrayCollection& InRefinedSkeleton, TArray<FSoftObjectPath>& OutMaterialSlots);
+
+	struct FFoliageBoneTable
+	{
+		TArray<int32> ParentBones;
+
+		TArray<FTransform> Transforms;
+
+		TMap<int32, int32> BoneByInstanceID;
+
+		bool bAllIdentified = false;
+
+		int32 Num() const { return ParentBones.Num(); }
+	};
+
+	FFoliageBoneTable BuildFoliageBoneTable(
+		int32 InNumPlantBones,
+		const TArray<TArray<FTransform>>& InInstanceTransforms,
+		const TArray<TArray<int32>>& InParentBones,
+		const TArray<TArray<int32>>& InInstanceIDs
 	);
 
-	void AddCollisionToStaticMesh(const FManagedArrayCollection& Collection, const TObjectPtr<UStaticMesh> ExportMesh);
+	TArray<FTransform> BuildPlantBoneWorldTransforms(TConstArrayView<PV::Facades::FBoneNode> InBoneNodes);
+
+	void SeedChainBones(
+		TConstArrayView<PV::Facades::FBoneNode> InBoneNodes,
+		TConstArrayView<FTransform> InPlantBoneTransforms,
+		const FFoliageBoneTable& InFoliageBones,
+		PV::Export::FPVMeshBuffer& OutBuffer
+	);
+
+	int32 ResolveFoliageInstanceBones(
+		const FFoliageBoneTable& InTable,
+		int32 InNumPlantBones,
+		TArray<TArray<FTransform>>& InOutInstanceTransforms,
+		const TArray<TArray<int32>>& InInstanceIDs,
+		TArray<TArray<int32>>& OutInstanceBones
+	);
+
+	int32 ResolveFoliageBindBones(
+		const FFoliageBoneTable& InTable,
+		int32 InNumPlantBones,
+		bool bInCreateDedicatedBones,
+		const TArray<TArray<int32>>& InInstanceParentBones,
+		const TArray<TArray<int32>>& InInstanceIDs,
+		TArray<TArray<FTransform>>& InOutInstanceTransforms,
+		TArray<TArray<int32>>& OutBindBones
+	);
+
+	enum class EMeshSkinWeightsResult : uint8
+	{
+		Applied,
+		Missing,
+		PartiallyApplied,
+	};
+
+	EMeshSkinWeightsResult ApplyMeshSkinWeights(
+		const UE::Geometry::FDynamicMesh3& InMesh,
+		const int32 InVertexOffset,
+		const int32 InNumBones,
+		PV::Export::FPVMeshBuffer& InOutBuffer,
+		int32& OutNumUnskinnedVertices
+	);
+
+	void AddCollisionToStaticMesh(const UE::Geometry::FDynamicMesh3& InMesh, const TObjectPtr<UStaticMesh> ExportMesh);
 
 	void SetupPhysicAsset(
 		const FManagedArrayCollection& Collection,
 		const EPVCollisionGeneration& CollisionGeneration,
 		UPhysicsAsset* PhysicsAsset,
-		TArray<Facades::FBoneNode> InBones
+		TConstArrayView<Facades::FBoneNode> InBones
 	);
+
+	TArray<int32> ComputeBranchSimulationGroups(const FManagedArrayCollection& InSkeleton);
 
 	void BuildWindImportData(
 		FDynamicWindSkeletalImportData& OutImportData,
-		const FManagedArrayCollection& Collection,
-		const TArray<PV::Facades::FBoneNode>& Bones
+		TConstArrayView<int32> InBranchSimulationGroups,
+		TConstArrayView<PV::Facades::FBoneNode> InBones
 	);
 }
 
@@ -82,7 +145,10 @@ namespace PV::Export
 		BuildNaniteAssemblies = 1 << 0,
 		ExportSkeletalMesh = 1 << 1,
 		AddCollision = 1 << 2,
+		ImportDynamicWind = 1 << 3,
 	};
+
+	ENUM_CLASS_FLAGS(EExportMeshStageMask)
 
 	enum class EExportMeshStage : int32
 	{
