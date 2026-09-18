@@ -158,7 +158,9 @@ private:
 	double CompanionRetryTimeoutSeconds = 0.0;
 	bool bCompanionRetryInFlight = false;
 
-	// Bumped on GameThread by HandleConfigure/HandleReset's own deferred continuation, never at message receipt, so it stays GameThread-only like everything else here; a retry captures this at dispatch and checks it again on completion so a stale async MountTestCompanions result can't write into a newer session.
+	// Bumped only on GameThread whenever this session's retry state moves on (reconfigure, reset, or
+	// give-up-on-timeout); a retry captures this at dispatch and checks it again on completion so a
+	// stale async MountTestCompanions result can't write into a newer session.
 	uint32 CompanionRetryGeneration = 0;
 
 	// Re-executing a companion script redefines its @unreal.uclass types and queues Python reinstancing; each script runs once per process.

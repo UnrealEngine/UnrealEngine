@@ -646,7 +646,18 @@ TArray<FModularTestUnresolvedPluginRef> FMTFWorkerEndpoint::MergeResolvedCompani
 		TestCompanionPlugins.AddUnique(Pair.Value->GetResolvedName());
 	}
 
-	TestCompanionHandles.Append(LoadedCompanions);
+	// A repeated companion ref resolves to a new, independent handle each time. Keep whichever handle is
+	// already tracked rather than overwrite it: some resolvers' UnloadPlugins tears down the plugin
+	// unconditionally once mounted, with no awareness of a second live handle for the same plugin, so
+	// explicitly releasing the "old" one here is not safe in general. Letting the redundant new handle
+	// drop instead is safe for every resolver - it never was the only live reference to anything.
+	for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Pair : LoadedCompanions)
+	{
+		if (!TestCompanionHandles.Contains(Pair.Key))
+		{
+			TestCompanionHandles.Add(Pair.Key, Pair.Value);
+		}
+	}
 
 	TArray<FModularTestUnresolvedPluginRef> StillUnresolved;
 	for (const FModularTestUnresolvedPluginRef& Requested : RequestedCompanions)
@@ -739,26 +750,39 @@ bool FMTFWorkerEndpoint::CompanionRetryTick(float DeltaTime)
 			return;
 		}
 
-		// Stale generation: a newer HandleReset/HandleConfigure already moved on - release any handle that resolved anyway instead of letting it drop via bare TSharedRef destruction.
+		// Stale generation: HandleReset/HandleConfigure moved on, or this retry itself already gave up on timeout.
 		if (Self->CompanionRetryGeneration != DispatchedGeneration)
 		{
 			if (!LoadedCompanions.IsEmpty())
 			{
-				TArray<TSharedRef<IModularTestResolvedPluginHandle>> StaleHandles;
-				LoadedCompanions.GenerateValueArray(StaleHandles);
-
-				UE_LOGF(LogMTFE2EProc, Log, "Worker: stale companion retry resolved %d companion(s) after the suite moved on; releasing them unused", StaleHandles.Num());
-
-				UE::MTF::UnmountTestCompanions(StaleHandles, [](TArray<FString>, TArray<FModularTestUnloadPluginResult> Results)
+				// A newer HandleConfigure may have already resolved and tracked its own handle for the same
+				// plugin while this stale attempt was in flight; releasing this one too could tear the plugin
+				// down out from under it, for a resolver whose unload isn't aware of other live handles. Only
+				// release what nothing else currently tracks.
+				TArray<TSharedRef<IModularTestResolvedPluginHandle>> HandlesToRelease;
+				for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Pair : LoadedCompanions)
 				{
-					for (const FModularTestUnloadPluginResult& Result : Results)
+					if (!Self->TestCompanionHandles.Contains(Pair.Key))
 					{
-						if (!Result.UnloadedNameOrError.HasValue())
-						{
-							UE_LOGF(LogMTFE2EProc, Error, "Worker: failed to release stale retry companion '%ls': %ls", *Result.Handle->GetResolvedName(), *Result.UnloadedNameOrError.GetError().ToString());
-						}
+						HandlesToRelease.Add(Pair.Value);
 					}
-				});
+				}
+
+				if (!HandlesToRelease.IsEmpty())
+				{
+					UE_LOGF(LogMTFE2EProc, Log, "Worker: stale companion retry resolved %d companion(s) after the suite moved on; releasing them unused", HandlesToRelease.Num());
+
+					UE::MTF::UnmountTestCompanions(HandlesToRelease, [](TArray<FString>, TArray<FModularTestUnloadPluginResult> Results)
+					{
+						for (const FModularTestUnloadPluginResult& Result : Results)
+						{
+							if (!Result.UnloadedNameOrError.HasValue())
+							{
+								UE_LOGF(LogMTFE2EProc, Error, "Worker: failed to release stale retry companion '%ls': %ls", *Result.Handle->GetResolvedName(), *Result.UnloadedNameOrError.GetError().ToString());
+							}
+						}
+					});
+				}
 			}
 
 			return;
