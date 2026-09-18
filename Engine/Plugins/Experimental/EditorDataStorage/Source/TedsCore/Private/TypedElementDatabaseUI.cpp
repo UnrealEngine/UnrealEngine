@@ -817,7 +817,9 @@ void UEditorDataStorageUi::GeneratePropertySearchers(TArray<TSharedPtr<const UE:
 {
 	using namespace UE::Editor::DataStorage;
 
-	TArray<const PropertySearcherConstructorCallback*, TInlineAllocator<8>> UsedConstructors;
+	// A dynamic column is listed alongside the template it was generated from, and inherits that template's properties,
+	// so the same property is reached twice.
+	TArray<const FProperty*, TInlineAllocator<8>> UsedProperties;
 
 	for (TWeakObjectPtr<const UScriptStruct>& ColumnTypePointer : Columns)
 	{
@@ -830,9 +832,9 @@ void UEditorDataStorageUi::GeneratePropertySearchers(TArray<TSharedPtr<const UE:
 				{
 					if (const PropertySearcherConstructorCallback* Callback = PropertySearcherConstructors.Find(Property->GetClass()))
 					{
-						if (!UsedConstructors.Contains(Callback))
+						if (!UsedProperties.Contains(Property))
 						{
-							UsedConstructors.Add(Callback);
+							UsedProperties.Add(Property);
 							Results.Add((*Callback)(ColumnTypePointer, *Property));
 						}
 					}
@@ -866,7 +868,9 @@ void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::E
 {
 	using namespace UE::Editor::DataStorage;
 
-	TArray<const PropertySorterConstructorCallback*, TInlineAllocator<8>> UsedConstructors;
+	// A dynamic column is listed alongside the template it was generated from, and inherits that template's properties,
+	// so the same property is reached twice.
+	TArray<const FProperty*, TInlineAllocator<8>> UsedProperties;
 
 	for (TWeakObjectPtr<const UScriptStruct>& ColumnTypePointer : Columns)
 	{
@@ -879,9 +883,9 @@ void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::E
 				{
 					if (const PropertySorterConstructorCallback* Callback = PropertySorterConstructors.Find(Property->GetClass()))
 					{
-						if (!UsedConstructors.Contains(Callback))
+						if (!UsedProperties.Contains(Property))
 						{
-							UsedConstructors.Add(Callback);
+							UsedProperties.Add(Property);
 							Results.Add((*Callback)(ColumnTypePointer, *Property));
 						}
 					}
