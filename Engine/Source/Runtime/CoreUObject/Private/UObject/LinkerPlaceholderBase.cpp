@@ -21,10 +21,10 @@
 
 /**  */
 struct FPlaceholderContainerTracker : TThreadSingleton<FPlaceholderContainerTracker>
-{	
+{
 	TArray<UObject*> PerspectiveReferencerStack;
 	TArray<void*> PerspectiveRootDataStack;
-	// as far as I can tell, structs are going to be the only bridging point 
+	// as far as I can tell, structs are going to be the only bridging point
 	// between property ownership
 	TArray<FFieldVariant> IntermediatePropertyStack;  // const FStructProperty*
 };
@@ -263,7 +263,7 @@ void FScopedPlaceholderContainerTracker::Push(UObject* InPlaceholderContainerCan
 //------------------------------------------------------------------------------
 void FScopedPlaceholderContainerTracker::Pop()
 {
-	UObject* StackTop = FPlaceholderContainerTracker::Get().PerspectiveReferencerStack.Pop();
+	UObject* StackTop = FPlaceholderContainerTracker::Get().PerspectiveReferencerStack.Pop(EAllowShrinking::No);
 #if USE_DEFERRED_DEPENDENCY_CHECK_VERIFICATION_TESTS
 	check(StackTop == PlaceholderReferencerCandidate);
 #endif // USE_DEFERRED_DEPENDENCY_CHECK_VERIFICATION_TESTS
@@ -277,7 +277,7 @@ FScopedPlaceholderRawContainerTracker::FScopedPlaceholderRawContainerTracker(voi
 
 FScopedPlaceholderRawContainerTracker::~FScopedPlaceholderRawContainerTracker()
 {
-	void* StackTop = FPlaceholderContainerTracker::Get().PerspectiveRootDataStack.Pop();
+	void* StackTop = FPlaceholderContainerTracker::Get().PerspectiveRootDataStack.Pop(EAllowShrinking::No);
 #if USE_DEFERRED_DEPENDENCY_CHECK_VERIFICATION_TESTS
 	check(StackTop == Data);
 #endif // USE_DEFERRED_DEPENDENCY_CHECK_VERIFICATION_TESTS
@@ -304,7 +304,7 @@ void FScopedPlaceholderPropertyTracker::Pop()
 	FPlaceholderContainerTracker& ContainerRepository = FPlaceholderContainerTracker::Get();
 	if (IntermediateProperty.IsValid())
 	{
-		FFieldVariant StackTop = ContainerRepository.IntermediatePropertyStack.Pop();
+		FFieldVariant StackTop = ContainerRepository.IntermediatePropertyStack.Pop(EAllowShrinking::No);
 #if USE_DEFERRED_DEPENDENCY_CHECK_VERIFICATION_TESTS
 		check(StackTop == IntermediateProperty);
 	}
