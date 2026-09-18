@@ -20,13 +20,16 @@ namespace UE::UAF
 		InitializeAs<FUAFTimedTransitionNode>(Context);
 
 		SetPostAnimOp(nullptr);
-		
+
+		// Reserve both child slots so the accessors can address them by index
+		AddChild(nullptr);
+		AddChild(nullptr);
+
 		if (InSource && InTarget && InDuration > 0.0f)
 		{
-			AddChild(InSource);
-			AddChild(InTarget);
-			
-						
+			SetSource(InSource);
+			SetTarget(InTarget);
+
 			if (PhaseSync != EUAFTimedTransitionPhaseSync::None)
 			{
 				if (IUAFAnimNodeTimeline* SourceTimeline = InSource->FindInterface<IUAFAnimNodeTimeline>())
@@ -55,8 +58,7 @@ namespace UE::UAF
 		else if (InTarget)
 		{
 			// We only have a target or our duration is zero, we'll snap to it
-			AddChild(nullptr);
-			AddChild(InTarget);
+			SetTarget(InTarget);
 
 			Duration = 0.0f;
 			TimeRemaining = 0.0f;
@@ -65,9 +67,6 @@ namespace UE::UAF
 		{
 			// We have no target, we cannot transition meaningfully
 			// We do not track the source, we'll pop to the bind pose
-			AddChild(nullptr);
-			AddChild(nullptr);
-
 			Duration = 0.0f;
 			TimeRemaining = 0.0f;
 		}
@@ -82,8 +81,8 @@ namespace UE::UAF
 	{
 		checkf(IsComplete(), TEXT("Attempting to release ownership of the transition source before it has completed."));
 
-		FUAFAnimNodePtr Source = GetChildAt(SourceChildIndex);
-		SetChildAt(SourceChildIndex, nullptr);
+		FUAFAnimNodePtr Source = GetSource();
+		SetSource(nullptr);
 
 		return Source;
 	}
@@ -92,8 +91,8 @@ namespace UE::UAF
 	{
 		checkf(IsComplete(), TEXT("Attempting to release ownership of the transition target before it has completed."));
 
-		FUAFAnimNodePtr Target = GetChildAt(TargetChildIndex);
-		SetChildAt(TargetChildIndex, nullptr);
+		FUAFAnimNodePtr Target = GetTarget();
+		SetTarget(nullptr);
 
 		return Target;
 	}
@@ -128,7 +127,7 @@ namespace UE::UAF
 				TimeRemaining = 0.0f;
 
 				// Prune our source and stop blending
-				SetChildAt(SourceChildIndex, nullptr);
+				SetSource(nullptr);
 				SetPostAnimOp(nullptr);
 
 				// Skip modifiers, otherwise the search walks back down into us and we notify ourself
@@ -146,7 +145,7 @@ namespace UE::UAF
 				// Nested transition has notified us that it is complete
 				if (bNestedTransitionComplete)
 				{
-					if (FUAFAnimNode* SourceChild = GetChildAt(SourceChildIndex))
+					if (FUAFAnimNode* SourceChild = GetSource())
 					{
 						// If we have a nested transition as our source, prune it when it completes
 						if (IUAFTransitionNode* NestedTransition = Cast<IUAFTransitionNode>(SourceChild))
@@ -154,7 +153,7 @@ namespace UE::UAF
 							if (NestedTransition->IsComplete())
 							{
 								FUAFAnimNodePtr NewSource = NestedTransition->Prune();
-								SetChildAt(SourceChildIndex, NewSource);
+								SetSource(NewSource);
 							}
 						}
 					}
@@ -217,7 +216,7 @@ namespace UE::UAF
 			return static_cast<IUAFAnimNodeTimeline*>(this);
 		}
 
-		VisitorStack.Add(GetChildAt(TargetChildIndex));
+		VisitorStack.Add(GetTarget());
 
 		return nullptr;
 	}
@@ -266,8 +265,8 @@ namespace UE::UAF
 	
 	void FUAFTimedTransitionNode::GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB)
 	{
-		const FUAFAnimNodePtr& ChildA = GetChildAt(SourceChildIndex);
-		const FUAFAnimNodePtr& ChildB = GetChildAt(TargetChildIndex);
+		const FUAFAnimNodePtr& ChildA = GetSource();
+		const FUAFAnimNodePtr& ChildB = GetTarget();
 		TimelineA = nullptr;
 		TimelineB = nullptr;
 		

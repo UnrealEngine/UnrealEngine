@@ -62,7 +62,7 @@ namespace UE::UAF
 		else if (UpdateStage == 1)
 		{
 			// Remove "Source" from blend since we don't require it anymore
-			SetChildAt(SourceChildIndex, nullptr);
+			SetSource(nullptr);
 
 			// Set interpolation weight
 			PoseLoadOps.Get<2>().SetInterpolationAlpha(GetTargetWeight());

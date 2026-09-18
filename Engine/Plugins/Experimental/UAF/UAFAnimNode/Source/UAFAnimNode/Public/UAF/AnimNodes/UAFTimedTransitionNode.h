@@ -37,8 +37,11 @@ namespace UE::UAF
 									EUAFTimedTransitionPhaseSync InPhaseSync = EUAFTimedTransitionPhaseSync::None);
 
 		// ITransitionInstance impl
-		virtual const FUAFAnimNodePtr& GetSource() const override;
-		virtual const FUAFAnimNodePtr& GetTarget() const override;
+
+		// Final because SetSource and SetTarget are not virtual. An override would read a different
+		// child slot than the setters write, and the pair would desynchronize.
+		virtual const FUAFAnimNodePtr& GetSource() const override final;
+		virtual const FUAFAnimNodePtr& GetTarget() const override final;
 		UE_API virtual FUAFAnimNodePtr ReleaseSource() override;
 		UE_API virtual FUAFAnimNodePtr ReleaseTarget() override;
 		virtual bool IsComplete() const override;
@@ -75,6 +78,12 @@ namespace UE::UAF
 		UE_API float GetSourceWeight() const;
 		UE_API float GetTargetWeight() const;
 
+		// Sets the pose we transition away from, an invalid pointer clears it
+		void SetSource(const FUAFAnimNodePtr& NewSource);
+
+		// Sets the pose we transition towards, an invalid pointer clears it
+		void SetTarget(const FUAFAnimNodePtr& NewTarget);
+
 		// Duration of the blend in Seconds
 		float Duration = 0.25;
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
@@ -97,6 +106,16 @@ namespace UE::UAF
 	inline const FUAFAnimNodePtr& FUAFTimedTransitionNode::GetTarget() const
 	{
 		return GetChildAt(TargetChildIndex);
+	}
+
+	inline void FUAFTimedTransitionNode::SetSource(const FUAFAnimNodePtr& NewSource)
+	{
+		SetChildAt(SourceChildIndex, NewSource);
+	}
+
+	inline void FUAFTimedTransitionNode::SetTarget(const FUAFAnimNodePtr& NewTarget)
+	{
+		SetChildAt(TargetChildIndex, NewTarget);
 	}
 
 	inline bool FUAFTimedTransitionNode::IsComplete() const
