@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.IO;
@@ -12,6 +13,91 @@ using JetBrains.Annotations;
 using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
+
+public enum SpeculativeHydrationMode
+{
+	None,
+	AllowList,
+	All,
+}
+
+public enum SpeculativeHydrationPhase
+{
+	PreReady,
+	PostReady,
+}
+
+public class SpeculativeHydrationPartition
+{
+	public string Namespace { get; set; } = "";
+	public string Bucket { get; set; } = "";
+
+	public bool Matches(KeyspaceId keyspace, string bucket)
+	{
+		return (Namespace == "*" || Namespace.Equals(keyspace.ToString(), StringComparison.Ordinal)) &&
+			(Bucket == "*" || Bucket.Equals(bucket, StringComparison.Ordinal));
+	}
+}
+
+public class SpeculativeHydrationPhaseSettings
+{
+	public const int MaximumConcurrency = 128;
+
+	public SpeculativeHydrationMode Mode { get; set; }
+
+	[Range(1, MaximumConcurrency)]
+	public int MaxConcurrency { get; set; } = Math.Clamp(Environment.ProcessorCount, 1, MaximumConcurrency);
+
+	public List<SpeculativeHydrationPartition> AllowList { get; } = new();
+
+	public bool Selects(KeyspaceId keyspace, string bucket)
+	{
+		return Mode switch
+		{
+			SpeculativeHydrationMode.None => false,
+			SpeculativeHydrationMode.All => true,
+			SpeculativeHydrationMode.AllowList => AllowList.Exists(candidate => candidate.Matches(keyspace, bucket)),
+			_ => throw new InvalidOperationException($"Unknown speculative hydration mode {Mode}"),
+		};
+	}
+}
+
+public class SpeculativeHydrationSettings
+{
+	/// <summary>Restart-time kill switch for speculative Ref hydration in both phases.</summary>
+	public bool Enabled { get; set; } = true;
+
+	/// <summary>Ref partitions that must finish hydrating before the process becomes ready.</summary>
+	public SpeculativeHydrationPhaseSettings PreReady { get; set; } = new() { Mode = SpeculativeHydrationMode.None };
+
+	/// <summary>Ref partitions hydrated in bounded workers after the process becomes ready.</summary>
+	public SpeculativeHydrationPhaseSettings PostReady { get; set; } = new() { Mode = SpeculativeHydrationMode.All };
+
+	public bool IsValid()
+	{
+		return !Enabled || (IsValid(PreReady) && IsValid(PostReady));
+	}
+
+	private static bool IsValid(SpeculativeHydrationPhaseSettings phase)
+	{
+		if (!Enum.IsDefined(phase.Mode) || phase.MaxConcurrency is < 1 or > SpeculativeHydrationPhaseSettings.MaximumConcurrency ||
+			(phase.Mode == SpeculativeHydrationMode.AllowList && phase.AllowList.Count == 0))
+		{
+			return false;
+		}
+
+		HashSet<string> selectors = new(StringComparer.Ordinal);
+		foreach (SpeculativeHydrationPartition selector in phase.AllowList)
+		{
+			if (string.IsNullOrWhiteSpace(selector.Namespace) || string.IsNullOrWhiteSpace(selector.Bucket) ||
+				!selectors.Add($"{selector.Namespace}\0{selector.Bucket}"))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
 
 public class DataStoreSettings
 {
@@ -33,7 +119,9 @@ public class DataStoreSettings
 	public double PendingValueTTLSeconds { get; set; } = 60 * 60.0; // 60 minutes
 
 	/// <summary>
-	/// Enable to get a dehydration pass that evicts idle Ref partitions from memory.
+	/// Enable to get a dehydration pass that evicts eligible idle Ref partitions from memory. Partitions selected by
+	/// either speculative hydration phase are intentionally resident; with the default PostReady All mode, operators
+	/// must narrow or disable that phase before any Ref partition is eligible for dehydration.
 	/// The per-namespace idle threshold is configured via NamespacePolicy.DehydrationIdleThreshold.
 	/// </summary>
 	public bool DehydrationEnabled { get; set; } = false;
@@ -43,19 +131,8 @@ public class DataStoreSettings
 	/// </summary>
 	public int MaxParallelReconcileTasks { get; set; } = Environment.ProcessorCount;
 
-	/// <summary>
-	/// Enables speculative startup hydration. Per-namespace opt-in is
-	/// NamespacePolicy.SpeculativelyHydrateOnStartup; set this to false to disable it everywhere without
-	/// touching namespace policies.
-	/// </summary>
-	public bool SpeculativeHydrationEnabled { get; set; } = true;
-
-	/// <summary>
-	/// Max number of partitions hydrated concurrently during the startup reconcile, which is what bounds peak startup
-	/// memory - MaxParallelReconcileTasks bounds the reconcile only, never the hydrations it starts. Defaults to
-	/// processor count; any value of zero or less means no limit.
-	/// </summary>
-	public int MaxParallelHydrationTasks { get; set; } = Environment.ProcessorCount;
+	/// <summary>Selection and concurrency for Ref hydration before and after readiness.</summary>
+	public SpeculativeHydrationSettings SpeculativeHydration { get; set; } = new();
 
 	/// <summary>
 	/// The compact, pointer-free in memory representation of partitions, which holds far fewer objects than the

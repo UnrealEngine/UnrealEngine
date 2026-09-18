@@ -115,7 +115,11 @@ namespace Jupiter
 			services.AddOptions<MemoryCacheContentIdSettings>().Configure(o => Configuration.GetSection("CacheContentId").Bind(o)).ValidateDataAnnotations();
 
 			services.AddOptions<GalileoSettings>().Bind(Configuration.GetSection("Galileo")).ValidateDataAnnotations();
-			services.AddOptions<DataStoreSettings>().Configure(o => Configuration.GetSection("DataStore").Bind(o)).ValidateDataAnnotations();
+
+			services.AddOptions<DataStoreSettings>()
+				.Configure(o => Configuration.GetSection("DataStore").Bind(o))
+				.ValidateDataAnnotations()
+				.Validate(o => o.SpeculativeHydration.IsValid(), "DataStore speculative hydration requires valid modes, positive concurrency, non-empty selectors, and no duplicate selectors.");
 			services.AddSingleton(typeof(CompressedBufferUtils), CreateCompressedBufferUtils);
 
 			services.AddSingleton<AWSCredentials>(provider =>
@@ -130,9 +134,12 @@ namespace Jupiter
 			services.AddSingleton<DataStoreRefreshService>();
 			services.AddHostedService<DataStoreRefreshService>(p => p.GetRequiredService<DataStoreRefreshService>());
 
+			services.AddSingleton<DataStoreSpeculativeHydrationService>();
 			services.AddSingleton<IDataStoreTableService, DataStoreTableService>();
 			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
 			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
+			// Registered after the table log so it starts after reconciliation and stops before final log flushing.
+			services.AddHostedService<DataStoreSpeculativeHydrationService>(p => p.GetRequiredService<DataStoreSpeculativeHydrationService>());
 
 			services.AddSingleton<BlobCleanupService>();
 			services.AddHostedService<BlobCleanupService>(p => p.GetService<BlobCleanupService>()!);

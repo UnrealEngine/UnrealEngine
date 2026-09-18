@@ -22,12 +22,10 @@ using Logger = Serilog.Core.Logger;
 namespace Jupiter.FunctionalTests.References
 {
 	/// <summary>
-	/// Covers speculative startup hydration of Ref partitions: a namespace that sets
-	/// NamespacePolicy.SpeculativelyHydrateOnStartup has every one of its Ref prefixes (one per bucket) hydrated by the
-	/// startup reconcile instead of by the first request that touches each bucket. The object store is an in-process fake and
-	/// the table logs are filesystem backed, so no minio, Redis or Scylla, and everything is asserted straight after
-	/// host.StartAsync(), which the reconcile runs inside.
+	/// Covers pre-ready and post-ready hydration of Ref partitions selected by DataStore.SpeculativeHydration. The object store is an
+	/// in-process fake and the table logs are filesystem backed, so no minio, Redis or Scylla are required.
 	/// </summary>
+
 	[TestClass]
 	[DoNotParallelize]
 	public class DataStoreStartupHydrationTests : FunctionalTestBase
@@ -85,12 +83,12 @@ namespace Jupiter.FunctionalTests.References
 		[TestMethod]
 		public async Task GlobalKillSwitchDisablesSpeculativeHydrationAsync()
 		{
-			// DataStore__SpeculativeHydrationEnabled=false is the intended rollback, and it must not stop blob and cid hydrating
+			// The global Ref hydration switch is the intended rollback, and it must not stop blob and cid hydrating.
 			InMemoryDataStoreObjectStore objectStore = new InMemoryDataStoreObjectStore();
 			SeedRefPrefix(objectStore, s_optedInNamespace, TestBucket);
 			SeedPrefix(objectStore, TableType.Cid, new KeyspaceId("default"), CidPrefix);
 
-			IDataStoreTableService tableService = await StartHostAsync(objectStore, NewRootDir(), speculativeHydrationEnabled: false);
+			IDataStoreTableService tableService = await StartHostAsync(objectStore, NewRootDir(), speculativeHydrationEnabled: false, maxParallelHydrationTasks: -1);
 
 			Assert.IsFalse(tableService.IsPrefixHydrated(TableType.Ref, KeyspaceId.FromNamespace(s_optedInNamespace), TestBucket),
 				"the global kill switch has to override the per namespace opt-in");
@@ -101,9 +99,8 @@ namespace Jupiter.FunctionalTests.References
 		[TestMethod]
 		public async Task NamespaceWithoutAnExplicitPolicyDoesNotFailStartupAsync()
 		{
-			// a keyspace with no policy of its own must not abort host.Start(). appsettings.Testing.json disables auth, so the
-			// resolver injects a catch-all "*" policy and the lookup succeeds instead of throwing here - the throwing case is
-			// covered by DataStoreStartupHydrationTest.MissingNamespacePolicyIsSkippedRatherThanThrowing.
+			// Speculative hydration selection is independent of namespace policy, so a keyspace with no explicit policy must not
+			// abort host.Start().
 			InMemoryDataStoreObjectStore objectStore = new InMemoryDataStoreObjectStore();
 			SeedRefPrefix(objectStore, s_noPolicyNamespace, TestBucket);
 			SeedRefPrefix(objectStore, s_optedInNamespace, TestBucket);
@@ -135,6 +132,18 @@ namespace Jupiter.FunctionalTests.References
 				Assert.IsTrue(tableService.IsPrefixHydrated(TableType.Ref, KeyspaceId.FromNamespace(s_optedInNamespace), $"{TestBucket}{i}"),
 					$"bucket {i} should have been hydrated even though only 2 hydrations were allowed to run at a time");
 			}
+		}
+
+		[TestMethod]
+		public async Task PostReadyAllHydratesPartitionsOutsideThePreReadyAllowListAsync()
+		{
+			InMemoryDataStoreObjectStore objectStore = new();
+			SeedRefPrefix(objectStore, s_optedInNamespace, TestBucket);
+			SeedRefPrefix(objectStore, s_controlNamespace, TestBucket);
+
+			IDataStoreTableService tableService = await StartHostAsync(objectStore, NewRootDir(), postReadyMode: SpeculativeHydrationMode.All, waitForPostReadyHydration: true);
+			Assert.IsTrue(tableService.IsPrefixHydrated(TableType.Ref, KeyspaceId.FromNamespace(s_controlNamespace), TestBucket),
+				"the post-ready All phase should hydrate a bucket outside the pre-ready allow list");
 		}
 
 		[TestMethod]
@@ -189,11 +198,12 @@ namespace Jupiter.FunctionalTests.References
 			objectStore.Seed($"Objects/{type}/{keyspace}/{prefix}/{segmentId}.bulk", DataStoreSegmentTestData.CreateEmptySegmentBytes());
 		}
 
-		private async Task<IDataStoreTableService> StartHostAsync(InMemoryDataStoreObjectStore objectStore, string rootDir, bool speculativeHydrationEnabled = true, int maxParallelHydrationTasks = 2)
+		private async Task<IDataStoreTableService> StartHostAsync(InMemoryDataStoreObjectStore objectStore, string rootDir, bool speculativeHydrationEnabled = true, int maxParallelHydrationTasks = 2,
+			SpeculativeHydrationMode postReadyMode = SpeculativeHydrationMode.None, bool waitForPostReadyHydration = false)
 		{
 			IConfigurationRoot configuration = new ConfigurationBuilder()
 				.AddJsonFile("appsettings.Testing.json", true)
-				.AddInMemoryCollection(GetSettings(rootDir, speculativeHydrationEnabled, maxParallelHydrationTasks))
+				.AddInMemoryCollection(GetSettings(rootDir, speculativeHydrationEnabled, maxParallelHydrationTasks, postReadyMode))
 				.AddEnvironmentVariables()
 				.Build();
 
@@ -215,11 +225,15 @@ namespace Jupiter.FunctionalTests.References
 
 			// the startup reconcile runs inside here - PollingService.StartAsync awaits OnStartingAsync before returning
 			await host.StartAsync();
+			if (waitForPostReadyHydration)
+			{
+				await host.Services.GetRequiredService<DataStoreSpeculativeHydrationService>().PostReadyCompletion;
+			}
 
 			return host.Services.GetRequiredService<IDataStoreTableService>();
 		}
 
-		private static IEnumerable<KeyValuePair<string, string?>> GetSettings(string rootDir, bool speculativeHydrationEnabled, int maxParallelHydrationTasks)
+		private static IEnumerable<KeyValuePair<string, string?>> GetSettings(string rootDir, bool speculativeHydrationEnabled, int maxParallelHydrationTasks, SpeculativeHydrationMode postReadyMode)
 		{
 			return new[]
 			{
@@ -227,14 +241,18 @@ namespace Jupiter.FunctionalTests.References
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ReplicationLogWriterImplementation", UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Memory.ToString()),
 				new KeyValuePair<string, string?>("DataStore:Enabled", bool.TrueString),
 				new KeyValuePair<string, string?>("DataStore:RootDir", rootDir),
-				new KeyValuePair<string, string?>("DataStore:SpeculativeHydrationEnabled", speculativeHydrationEnabled.ToString()),
+				new KeyValuePair<string, string?>("DataStore:SpeculativeHydration:Enabled", speculativeHydrationEnabled.ToString()),
+				new KeyValuePair<string, string?>("DataStore:SpeculativeHydration:PreReady:Mode", SpeculativeHydrationMode.AllowList.ToString()),
+				new KeyValuePair<string, string?>("DataStore:SpeculativeHydration:PreReady:AllowList:0:Namespace", OptedInNamespaceName),
+				new KeyValuePair<string, string?>("DataStore:SpeculativeHydration:PreReady:AllowList:0:Bucket", "*"),
+				new KeyValuePair<string, string?>("DataStore:SpeculativeHydration:PostReady:Mode", postReadyMode.ToString()),
 				// keep the startup wave bounded so the limiter is on the exercised path rather than trivially wide open
-				new KeyValuePair<string, string?>("DataStore:MaxParallelHydrationTasks", maxParallelHydrationTasks.ToString(CultureInfo.InvariantCulture)),
+				new KeyValuePair<string, string?>("DataStore:SpeculativeHydration:PreReady:MaxConcurrency", maxParallelHydrationTasks.ToString(CultureInfo.InvariantCulture)),
+				new KeyValuePair<string, string?>("DataStore:SpeculativeHydration:PostReady:MaxConcurrency", maxParallelHydrationTasks.ToString(CultureInfo.InvariantCulture)),
 				new KeyValuePair<string, string?>("Redis:Enabled", bool.FalseString),
 				new KeyValuePair<string, string?>("CacheRef:Enabled", bool.FalseString), // we do not want memory caching with datastore backends
-				new KeyValuePair<string, string?>($"Namespaces:Policies:{OptedInNamespaceName}:SpeculativelyHydrateOnStartup", bool.TrueString),
-				new KeyValuePair<string, string?>($"Namespaces:Policies:{ControlNamespaceName}:SpeculativelyHydrateOnStartup", bool.FalseString),
 			};
 		}
+
 	}
 }
