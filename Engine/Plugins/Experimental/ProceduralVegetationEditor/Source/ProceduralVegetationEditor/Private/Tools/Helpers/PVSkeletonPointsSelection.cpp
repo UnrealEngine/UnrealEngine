@@ -7,7 +7,7 @@
 
 #include "GeometryCollection/ManagedArrayCollection.h"
 
-namespace
+namespace PV::Tools::Internal
 {
 	float GetExtensionLimit(const FPVSkeletonSelectionParams& SelectionParams)
 	{
@@ -91,10 +91,10 @@ namespace
 	}
 }
 
-FSkeletonPointsSelection::FSkeletonPointsSelection(const FManagedArrayCollection* const InCollection)
+FSkeletonPointsSelection::FSkeletonPointsSelection(const TSharedPtr<const FManagedArrayCollection>& InCollection)
 	: Collection(InCollection)
 {
-	check(Collection);
+	check(Collection.IsValid());
 }
 
 void FSkeletonPointsSelection::SelectPoint(const int32 InBranchIndex, const int32 InBranchPointIndex)
@@ -109,7 +109,7 @@ void FSkeletonPointsSelection::SelectPoint(const int32 InBranchIndex, const int3
 
 void FSkeletonPointsSelection::ExtendSelection(const FPVSkeletonSelectionParams& SelectionParams, const TArray<FVector3f>& Offsets)
 {
-	check(Collection);
+	check(Collection.IsValid());
 
 	const PV::Facades::FPointFacade PointFacade(*Collection);
 	const PV::Facades::FBranchFacade BranchFacade(*Collection);
@@ -125,7 +125,7 @@ void FSkeletonPointsSelection::ExtendSelection(const FPVSkeletonSelectionParams&
 	const ESkeletonSelectionMode SelectionMode = SelectionParams.SkeletonSelectionMode;
 	const ESkeletonSelectionGrowMode GrowMode = SelectionParams.SkeletonSelectionGrowMode;
 	const bool bRestrictToPrimaryBranch = SelectionParams.bRestrictToPrimaryBranch;
-	const float ExtensionLimit = GetExtensionLimit(SelectionParams);
+	const float ExtensionLimit = PV::Tools::Internal::GetExtensionLimit(SelectionParams);
 
 	switch (SelectionMode)
 	{
@@ -155,6 +155,8 @@ void FSkeletonPointsSelection::ExtendSelectionByNeighbours(
 	const bool bRestrictToPrimaryBranch,
 	const float ExtensionLimit)
 {
+	using namespace PV::Tools::Internal;
+
 	const bool bGrowAscendants = ShouldGrowAscendants(GrowMode);
 	const bool bGrowDescendants = ShouldGrowDescendants(GrowMode);
 
@@ -226,6 +228,8 @@ void FSkeletonPointsSelection::ExtendSelectionByTreeDistance(
 	const TArray<FVector3f>& Offsets,
 	const float ExtensionLimit)
 {
+	using namespace PV::Tools::Internal;
+
 	const bool bGrowAscendants = ShouldGrowAscendants(GrowMode);
 	const bool bGrowDescendants = ShouldGrowDescendants(GrowMode);
 

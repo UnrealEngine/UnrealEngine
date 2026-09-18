@@ -1,20 +1,39 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "PVFoliageDistributorSettings.h"
-#include "PVCommon.h"
+
 #include "PCGNode.h"
-#include "DataTypes/PVDistributionSettingsData.h"
-#include "DataTypes/PVData.h"
-#include "DataTypes/PVMeshData.h"
+#include "ProceduralVegetationModule.h"
+#include "PVCommon.h"
+
 #include "Data/PCGBasePointData.h"
+
+#include "DataTypes/PVData.h"
+#include "DataTypes/PVDistributionSettingsData.h"
 #include "DataTypes/PVFoliageData.h"
-#include "Facades/PVFoliageConditionFacade.h"
+#include "DataTypes/PVFoliageInfo.h"
+#include "DataTypes/PVLODData.h"
+#include "DataTypes/PVMeshData.h"
+
+#include "Facades/PVFoliageFacade.h"
+
 #include "GeometryCollection/ManagedArrayCollection.h"
+
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Helpers/PVDistributionHelper.h"
 #include "Helpers/PVHormoneDistributionHelper.h"
- 
+
+#include "Implementations/PVFoliage.h"
+
+#include "Utils/PCGLogErrors.h"
+
 #define LOCTEXT_NAMESPACE "PVFoliageDistributorSettings"
- 
+
+namespace PVFoliageDistributor
+{
+	constexpr int32 SourceLODIndex = 0;
+}
+
 #if WITH_EDITOR
 FLinearColor UPVFoliageDistributorSettings::GetNodeTitleColor() const
 {
@@ -84,7 +103,7 @@ bool UPVFoliageDistributorSettings::CanEditChange(const FProperty* InProperty) c
 	return true;
 }
 #endif
- 
+
 TArray<FPCGPinProperties> UPVFoliageDistributorSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties = Super::InputPinProperties();
@@ -184,17 +203,31 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 		if(const UPVFoliageData* FoliageData = Cast<UPVFoliageData>(Input.Data))
 		{
 			FoliageCollection = FoliageData->GetCollection();
-		}		
+		}
 	}
-	
+
+	const FManagedArrayCollection& ReadOnlyFoliageCollection = FoliageCollection;
+	const TArray<FPVFoliageInfo> Palette = PV::Facades::FFoliageFacade(ReadOnlyFoliageCollection).GetFoliageInfos();
+
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
 		if(const UPVMeshData* InputData = Cast<UPVMeshData>(Input.Data))
 		{
-			FManagedArrayCollection Collection = InputData->GetCollection();
-			
-			UPVMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVMeshData>(InContext);
-			
+			UPVMeshData* OutManagedArrayCollectionData = CastChecked<UPVMeshData>(InputData->DuplicateData(InContext));
+
+			const TArrayView<FPVLODData> MutableLODs = OutManagedArrayCollectionData->GetLODsWithMutableSkeletons();
+			const bool bHasSourceLOD = MutableLODs.IsValidIndex(PVFoliageDistributor::SourceLODIndex)
+				&& MutableLODs[PVFoliageDistributor::SourceLODIndex].Skeleton.IsValid();
+
+			const int32 FirstInstanceID = FPVFoliage::GetChainNextInstanceID(MutableLODs);
+			const int32 NumInstancesBeforeDistribution = bHasSourceLOD
+				? MutableLODs[PVFoliageDistributor::SourceLODIndex].NumFoliageInstances()
+				: 0;
+
+			FManagedArrayCollection& Collection = bHasSourceLOD
+				? MutableLODs[PVFoliageDistributor::SourceLODIndex].GetMutableSkeletonCollection()
+				: OutManagedArrayCollectionData->GetCollection();
+
 			if (Settings->Mode == EPVDistributionSettingsMode::HormoneBasedSettings)
 			{
 				const FHormoneSettings::FDistributionSettings DistributionSettings = {
@@ -247,9 +280,10 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					ConditionSettings,
 					Settings->RandomSeed,
 					Settings->ChainMaskDistance,
-					Settings->TrunkOffset
+					Settings->TrunkOffset,
+					FirstInstanceID
 				);
-				
+
 				PVE_PARAM_DEBUG_END()
 			}
 			else
@@ -312,11 +346,32 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					ConditionSettings,
 					Settings->RandomSeed,
 					Settings->ChainMaskDistance,
-					Settings->TrunkOffset
+					Settings->TrunkOffset,
+					FirstInstanceID
 				);
 			}
- 
-			OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));
+
+			if (bHasSourceLOD && MutableLODs.Num() > 1)
+			{
+				const FPVLODData& SourceLOD = MutableLODs[PVFoliageDistributor::SourceLODIndex];
+
+				UE_CLOGF(SourceLOD.NumFoliageInstances() == NumInstancesBeforeDistribution, LogProceduralVegetation, Log,
+					"The Foliage Distributor placed no foliage, so no level of detail of the chain receives any.");
+
+				PV::DistributionHelper::FBranchArcTable SourceArcs;
+				FPVFoliage::BuildLODArcTable(SourceLOD, SourceArcs);
+
+				for (int32 LODIndex = 0; LODIndex < MutableLODs.Num(); ++LODIndex)
+				{
+					if (LODIndex == PVFoliageDistributor::SourceLODIndex)
+					{
+						continue;
+					}
+
+					FPVFoliage::ProjectFoliageToLOD(SourceLOD, MutableLODs[LODIndex], Palette, LODIndex, &SourceArcs);
+				}
+			}
+
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 		else

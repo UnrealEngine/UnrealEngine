@@ -1,42 +1,69 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Exporter/PVExportEntry.h"
 
 #include "PCGNode.h"
 
+#include "DynamicMesh/DynamicMesh3.h"
+
 #include "Facades/PVAttributesNames.h"
 
-#include "GeometryCollection/GeometryCollection.h"
-
-void FPVOutputEntryStats::SetupStats(const FManagedArrayCollection& InCollection)
+void FPVOutputEntryStats::SetupStats(const FManagedArrayCollection& InOriginalSkeleton, const TConstArrayView<FPVLODData> InLODs)
 {
-	if (InCollection.HasGroup(PV::GroupNames::PointGroup))
+	if (InOriginalSkeleton.HasGroup(PV::GroupNames::PointGroup))
 	{
-		NumPoints = InCollection.NumElements(PV::GroupNames::PointGroup);
+		NumPoints = InOriginalSkeleton.NumElements(PV::GroupNames::PointGroup);
 	}
-	if (InCollection.HasGroup(PV::GroupNames::BranchGroup))
+	if (InOriginalSkeleton.HasGroup(PV::GroupNames::BranchGroup))
 	{
-		NumBranches = InCollection.NumElements(PV::GroupNames::BranchGroup);
+		NumBranches = InOriginalSkeleton.NumElements(PV::GroupNames::BranchGroup);
 	}
-	if (InCollection.HasGroup(FGeometryCollection::VerticesGroup))
+	if (InOriginalSkeleton.HasGroup(PV::GroupNames::BonesGroup))
 	{
-		NumVertices = InCollection.NumElements(FGeometryCollection::VerticesGroup);
+		NumBones = InOriginalSkeleton.NumElements(PV::GroupNames::BonesGroup);
 	}
-	if (InCollection.HasGroup(FGeometryCollection::FacesGroup))
+
+	LODStats.Reset();
+
+	const int32 NumLODs = InLODs.Num();
+	if (NumLODs == 0)
 	{
-		NumTris = InCollection.NumElements(FGeometryCollection::FacesGroup);
+		return;
 	}
-	if (InCollection.HasGroup(PV::GroupNames::BonesGroup))
+
+	LODStats.Reserve(NumLODs);
+	TotalNumVertices = 0;
+	TotalNumTris = 0;
+	TotalNumFoliageInstances = 0;
+
+	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 	{
-		NumBones = InCollection.NumElements(PV::GroupNames::BonesGroup);
-	}
-	if (InCollection.HasGroup(PV::GroupNames::FoliageNamesGroup))
-	{
-		NumFoliage = InCollection.NumElements(PV::GroupNames::FoliageNamesGroup);
-	}
-	if (InCollection.HasGroup(PV::GroupNames::FoliageGroup))
-	{
-		NumFoliageInstances = InCollection.NumElements(PV::GroupNames::FoliageGroup);
+		const FPVLODData& LOD = InLODs[LODIndex];
+
+		FPVOutputLODStats& LODStat = LODStats.AddDefaulted_GetRef();
+		LODStat.LODIndex = LODIndex;
+
+		if (LOD.Mesh.IsValid())
+		{
+			LODStat.NumVertices = LOD.Mesh->VertexCount();
+			LODStat.NumTris = LOD.Mesh->TriangleCount();
+
+			TotalNumVertices += LODStat.NumVertices;
+			TotalNumTris += LODStat.NumTris;
+		}
+
+		if (LOD.Skeleton.IsValid())
+		{
+			if (LOD.Skeleton->HasGroup(PV::GroupNames::FoliageNamesGroup))
+			{
+				LODStat.NumFoliage = LOD.Skeleton->NumElements(PV::GroupNames::FoliageNamesGroup);
+			}
+			if (LOD.Skeleton->HasGroup(PV::GroupNames::FoliageGroup))
+			{
+				LODStat.NumFoliageInstances = LOD.NumFoliageInstances();
+				TotalNumFoliageInstances += LODStat.NumFoliageInstances;
+			}
+		}
 	}
 }
 
@@ -44,7 +71,8 @@ void UPVExportEntry::Initialize(
 	const TSharedPtr<FManagedArrayCollection>& InCollection,
 	const TObjectPtr<UPCGNode> InNode,
 	const bool InIsNodeSelected,
-	const bool InHasFoliage
+	const bool InHasFoliage,
+	const TConstArrayView<FPVLODData> InLODs
 )
 {
 	check(InNode);
@@ -55,7 +83,10 @@ void UPVExportEntry::Initialize(
 	Settings = CastChecked<UPVExportSettings>(InNode->GetSettings());
 	OutputCollection = InCollection;
 
+	LODs.Reset(InLODs.Num());
+	LODs.Append(InLODs);
+
 	check(Settings && OutputCollection);
 
-	Stats.SetupStats(*OutputCollection);
+	Stats.SetupStats(*OutputCollection, LODs);
 }
