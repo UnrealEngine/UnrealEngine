@@ -920,7 +920,7 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHISupportsFirstInstance = true;
 		GRHISupportsDynamicResolution = FVulkanPlatform::SupportsDynamicResolution();
 		GRHISupportsFrameCyclesBubblesRemoval = true;
-		GSupportsDepthBoundsTest = Features.Core_1_0.depthBounds != 0;
+		GSupportsDepthBoundsTest = Features.GetCore10().depthBounds != 0;
 		GSupportsRenderTargetFormat_PF_G8 = false;	// #todo-rco
 		GRHISupportsTextureStreaming = true;
 		GRHISupportsGPUTimestampBubblesRemoval = true;
@@ -1032,7 +1032,7 @@ void FVulkanDynamicRHI::InitInstance()
 		GMaxTextureArrayLayers = Props.limits.maxImageArrayLayers;
 		GRHISupportsBaseVertexIndex = true;
 		GSupportsSeparateRenderTargetBlendState = true;
-		GSupportsDualSrcBlending = Features.Core_1_0.dualSrcBlend == VK_TRUE;
+		GSupportsDualSrcBlending = Features.GetCore10().dualSrcBlend == VK_TRUE;
 		GRHISupportsSeparateDepthStencilCopyAccess = Device->SupportsParallelRendering();
 		GRHIGlobals.bSupportsBindless = Device->SupportsBindless() && FDataDrivenShaderPlatformInfo::GetSupportsBindless(GMaxRHIShaderPlatform);
 		GMaxTextureSamplers = (int32)FMath::Min<uint32>(MAX_int32, Props.limits.maxPerStageDescriptorSamplers);
@@ -1050,9 +1050,9 @@ void FVulkanDynamicRHI::InitInstance()
 		if (bGraphicsQueueSupportsSparseBinding)
 		{
 			GRHIGlobals.ReservedResources.Supported =
-				Features.Core_1_0.sparseBinding &&
-				Features.Core_1_0.sparseResidencyBuffer &&
-				Features.Core_1_0.sparseResidencyImage2D &&
+				Features.GetCore10().sparseBinding &&
+				Features.GetCore10().sparseResidencyBuffer &&
+				Features.GetCore10().sparseResidencyImage2D &&
 				Props.sparseProperties.residencyNonResidentStrict;
 
 			// :todo-jn: Wait for maintenance9 to be released
@@ -1076,7 +1076,7 @@ void FVulkanDynamicRHI::InitInstance()
 		VkShaderStageFlags VulkanDeviceShaderStageBits = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
 		// optional shader stages
-		if (Features.Core_1_0.geometryShader)
+		if (Features.GetCore10().geometryShader)
 		{
 			GVulkanDeviceGraphicsPipelineStageBits |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
 			VulkanDeviceShaderStageBits |= VK_SHADER_STAGE_GEOMETRY_BIT;

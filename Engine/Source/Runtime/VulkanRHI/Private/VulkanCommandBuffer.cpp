@@ -371,7 +371,7 @@ void FVulkanCommandBuffer::ResetBoundShaderObject()
 			ShaderStages[StageCount++] = VK_SHADER_STAGE_FRAGMENT_BIT;
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-			if (Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
+			if (Device.GetPhysicalDeviceFeatures().GetCore10().geometryShader)
 			{
 				ShaderStages[StageCount++] = VK_SHADER_STAGE_GEOMETRY_BIT;
 			}

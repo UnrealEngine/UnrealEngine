@@ -583,7 +583,7 @@ static VkShaderStageFlags GetPossibleNextStages(FVulkanDevice& Device, VkShaderS
 	switch (Stage)
 	{
 	case VK_SHADER_STAGE_VERTEX_BIT:
-		return Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader ?
+		return Device.GetPhysicalDeviceFeatures().GetCore10().geometryShader ?
 			VK_SHADER_STAGE_GEOMETRY_BIT | VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_FRAGMENT_BIT;
 
 	case VK_SHADER_STAGE_GEOMETRY_BIT: 

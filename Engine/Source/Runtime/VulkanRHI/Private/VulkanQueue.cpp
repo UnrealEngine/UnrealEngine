@@ -620,7 +620,7 @@ void FVulkanQueue::FillSupportedStageBits()
 			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
 			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
-		if (Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
+		if (Device.GetPhysicalDeviceFeatures().GetCore10().geometryShader)
 		{
 			SupportedStages |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
 		}

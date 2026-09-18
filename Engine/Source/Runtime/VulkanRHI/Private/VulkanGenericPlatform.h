@@ -14,7 +14,6 @@ struct FOptionalVulkanDeviceExtensions;
 class FVulkanDevice;
 class FVulkanRenderTargetLayout;
 struct FGfxPipelineDesc;
-class FVulkanPhysicalDeviceFeatures;
 class FVulkanCommandBuffer;
 class FVulkanShader;
 
@@ -95,9 +94,6 @@ public:
 	static bool RequiresPresentLayoutFix() { return false; }
 
 	static bool HasUnifiedMemory() { return false; }
-
-	// Allow the platform code to restrict the device features
-	static void RestrictEnabledPhysicalDeviceFeatures(FVulkanPhysicalDeviceFeatures* InOutFeaturesToEnable);
 
 	static bool SupportParallelRenderingTasks() { return true; }
 

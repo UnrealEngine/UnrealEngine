@@ -76,6 +76,15 @@ static TAutoConsoleVariable<int32> GCVarVulkanUseMinimalSubmits(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarVulkanAllowSparseResidency(
+	TEXT("r.Vulkan.AllowSparseResidency"),
+	1,
+	TEXT("Toggles the use of sparse residency for buffers and images:\n")
+	TEXT("0 to disable\n")
+	TEXT("1 to allow when supported (default)\n"),
+	ECVF_ReadOnly
+);
+
 // Mirror GPixelFormats with format information for buffers
 VkFormat GVulkanBufferFormat[PF_MAX];
 
@@ -191,85 +200,114 @@ static VkExtent2D GetBestMatchedShadingRateExtents(uint32 ShadingRate, const TAr
 	return BestMatchedExtent;
 }
 
-
-void FVulkanPhysicalDeviceFeatures::Query(VkPhysicalDevice PhysicalDevice, uint32 APIVersion)
+FVulkanPhysicalDeviceFeatures::FVulkanPhysicalDeviceFeatures(VkPhysicalDevice InPhysicalDevice, uint32 InAPIVersion)
+	: APIVersion(InAPIVersion)
 {
-	VkPhysicalDeviceFeatures2 PhysicalDeviceFeatures2;
-	ZeroVulkanStruct(PhysicalDeviceFeatures2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
-
-	PhysicalDeviceFeatures2.pNext = &Core_1_1;
-	Core_1_1.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+	ZeroVulkanStruct(Core10, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+	ZeroVulkanStruct(Core11, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES);
+	ZeroVulkanStruct(Core12, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
+	ZeroVulkanStruct(Core13, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES);
+	ZeroVulkanStruct(Core14, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES);
 
 	if (APIVersion >= VK_API_VERSION_1_2)
 	{
-		Core_1_1.pNext = &Core_1_2;
-		Core_1_2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+		// Our minspec is Vulkan 1.1, but the struct was only added in Vulkan 1.2
+		AddToPNext(Core10, Core11);
+
+		AddToPNext(Core10, Core12);
 	}
 
 	if (APIVersion >= VK_API_VERSION_1_3)
 	{
-		Core_1_2.pNext = &Core_1_3;
-		Core_1_3.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+		AddToPNext(Core10, Core13);
 	}
 
 	if (APIVersion >= VK_API_VERSION_1_4)
 	{
-		Core_1_3.pNext = &Core_1_4;
-		Core_1_4.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES;
+		AddToPNext(Core10, Core14);
 	}
 
-	VulkanRHI::vkGetPhysicalDeviceFeatures2(PhysicalDevice, &PhysicalDeviceFeatures2);
-
-	// Copy features into old struct for convenience
-	Core_1_0 = PhysicalDeviceFeatures2.features;
+	VulkanRHI::vkGetPhysicalDeviceFeatures2(InPhysicalDevice, &Core10);
 
 	// Apply config modifications
-	Core_1_0.robustBufferAccess = GCVarRobustBufferAccess.GetValueOnAnyThread() > 0 ? VK_TRUE : VK_FALSE;
+	Core10.features.robustBufferAccess = GCVarRobustBufferAccess.GetValueOnAnyThread() > 0 ? VK_TRUE : VK_FALSE;
 
 	// Apply platform restrictions
-	FVulkanPlatform::RestrictEnabledPhysicalDeviceFeatures(this);
+	if (CVarVulkanAllowSparseResidency.GetValueOnAnyThread() == 0)
+	{
+		// Disable everything sparse-related
+		Core10.features.shaderResourceResidency = VK_FALSE;
+		Core10.features.shaderResourceMinLod = VK_FALSE;
+		Core10.features.sparseBinding = VK_FALSE;
+		Core10.features.sparseResidencyBuffer = VK_FALSE;
+		Core10.features.sparseResidencyImage2D = VK_FALSE;
+		Core10.features.sparseResidencyImage3D = VK_FALSE;
+		Core10.features.sparseResidency2Samples = VK_FALSE;
+		Core10.features.sparseResidency4Samples = VK_FALSE;
+		Core10.features.sparseResidency8Samples = VK_FALSE;
+		Core10.features.sparseResidencyAliased = VK_FALSE;
+	}
 }
 
+FVulkanPhysicalDeviceProperties::FVulkanPhysicalDeviceProperties(VkPhysicalDevice InPhysicalDevice, uint32 InAPIVersion)
+	: APIVersion(InAPIVersion)
+{
+	ZeroVulkanStruct(Core10, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+	ZeroVulkanStruct(Core11, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES);
+	ZeroVulkanStruct(Core12, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES);
+	ZeroVulkanStruct(Core13, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES);
+	ZeroVulkanStruct(Core14, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_PROPERTIES);
+	ZeroVulkanStruct(ID, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
+	ZeroVulkanStruct(Subgroup, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES);
 
+	AddToPNext(Core10, ID);
+	AddToPNext(Core10, Subgroup);
 
-FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
-	: Device(VK_NULL_HANDLE)
-	, MemoryManager(*this)
+	if (APIVersion >= VK_API_VERSION_1_2)
+	{
+		// Our minspec is Vulkan 1.1, but the struct was only added in Vulkan 1.2
+		AddToPNext(Core10, Core11);
+
+		AddToPNext(Core10, Core12);
+	}
+
+	if (APIVersion >= VK_API_VERSION_1_3)
+	{
+		AddToPNext(Core10, Core13);
+	}
+
+	if (APIVersion >= VK_API_VERSION_1_4)
+	{
+		AddToPNext(Core10, Core14);
+	}
+
+	VulkanRHI::vkGetPhysicalDeviceProperties2(InPhysicalDevice, &Core10);
+
+	// Print relevant information in the logs
+	UE_LOGF(LogVulkanRHI, Display, "- DeviceName: %ls", ANSI_TO_TCHAR(GetCore10().deviceName));
+	UE_LOGF(LogVulkanRHI, Display, "- API=%d.%d.%d (0x%x) Driver=0x%x VendorId=0x%x", VK_VERSION_MAJOR(GetCore10().apiVersion), VK_VERSION_MINOR(GetCore10().apiVersion), VK_VERSION_PATCH(GetCore10().apiVersion), GetCore10().apiVersion, GetCore10().driverVersion, GetCore10().vendorID);
+	UE_LOGF(LogVulkanRHI, Display, "- DeviceID=0x%x Type=%ls", GetCore10().deviceID, VK_TYPE_TO_STRING(VkPhysicalDeviceType, GetCore10().deviceType));
+	UE_LOGF(LogVulkanRHI, Display, "- Max Descriptor Sets Bound %d", GetCore10().limits.maxBoundDescriptorSets);
+	UE_LOGF(LogVulkanRHI, Display, "- Timestamps:  ComputeAndGraphics=%d  Domain=%ls  Period=%f",
+		GetCore10().limits.timestampComputeAndGraphics, VK_TYPE_TO_STRING(VkTimeDomainKHR, FVulkanPlatform::GetTimeDomain()), GetCore10().limits.timestampPeriod);
+}
+
+FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InPhysicalDevice)
+	: MemoryManager(*this)
 	, DeferredDeletionQueue(*this)
 	, FenceManager(*this)
-	, Gpu(InGpu)
-	, ImmediateContext(nullptr)
-	, PipelineStateCache(nullptr)
+	, PhysicalDevice(InPhysicalDevice)
+	, PhysicalDeviceFeatures(InPhysicalDevice, InRHI->GetApiVersion())
+	, PhysicalDeviceProperties(InPhysicalDevice, InRHI->GetApiVersion())
+	, RHI(InRHI)
 {
-	RHI = InRHI;
 	FMemory::Memzero(Queues);
-	FMemory::Memzero(GpuProps);
 	FMemory::Memzero(FormatProperties);
 	FMemory::Memzero(PixelFormatComponentMapping);
 
-	ZeroVulkanStruct(GpuIdProps, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES_KHR);
-	ZeroVulkanStruct(GpuSubgroupProps, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES);
-
-	{
-		VkPhysicalDeviceProperties2KHR PhysicalDeviceProperties2;
-		ZeroVulkanStruct(PhysicalDeviceProperties2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2_KHR);
-		PhysicalDeviceProperties2.pNext = &GpuIdProps;
-		GpuIdProps.pNext = &GpuSubgroupProps;
-		VulkanRHI::vkGetPhysicalDeviceProperties2(Gpu, &PhysicalDeviceProperties2);
-		GpuProps = PhysicalDeviceProperties2.properties;
-	}
-
-	// First get the VendorId. We'll have to get properties again after finding out which extensions we want to use
-	VendorId = RHIConvertToGpuVendorId(GpuProps.vendorID);
-
-	UE_LOGF(LogVulkanRHI, Display, "- DeviceName: %ls", ANSI_TO_TCHAR(GpuProps.deviceName));
-	UE_LOGF(LogVulkanRHI, Display, "- API=%d.%d.%d (0x%x) Driver=0x%x VendorId=0x%x", VK_VERSION_MAJOR(GpuProps.apiVersion), VK_VERSION_MINOR(GpuProps.apiVersion), VK_VERSION_PATCH(GpuProps.apiVersion), GpuProps.apiVersion, GpuProps.driverVersion, GpuProps.vendorID);
-	UE_LOGF(LogVulkanRHI, Display, "- DeviceID=0x%x Type=%ls", GpuProps.deviceID, VK_TYPE_TO_STRING(VkPhysicalDeviceType, GpuProps.deviceType));
-	UE_LOGF(LogVulkanRHI, Display, "- Max Descriptor Sets Bound %d", GpuProps.limits.maxBoundDescriptorSets);
-	UE_LOGF(LogVulkanRHI, Display, "- Timestamps:  ComputeAndGraphics=%d  Domain=%ls  Period=%f", 
-		GpuProps.limits.timestampComputeAndGraphics, VK_TYPE_TO_STRING(VkTimeDomainKHR, FVulkanPlatform::GetTimeDomain()), GpuProps.limits.timestampPeriod);
-
-	ensureMsgf(VendorId != EGpuVendorId::Unknown, TEXT("Unknown vendor ID 0x%x"), GpuProps.vendorID);
+	// First get the VendorId.
+	VendorId = RHIConvertToGpuVendorId(PhysicalDeviceProperties.GetCore10().vendorID);
+	ensureMsgf(VendorId != EGpuVendorId::Unknown, TEXT("Unknown vendor ID 0x%x"), PhysicalDeviceProperties.GetCore10().vendorID);
 }
 
 FVulkanDevice::~FVulkanDevice()
@@ -313,7 +351,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	VkDeviceCreateInfo DeviceInfo;
 	ZeroVulkanStruct(DeviceInfo, VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
 
-	DeviceInfo.pEnabledFeatures = &PhysicalDeviceFeatures.Core_1_0;
+	DeviceInfo.pEnabledFeatures = &PhysicalDeviceFeatures.GetCore10();
 
 	for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 	{
@@ -429,7 +467,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	DeviceInfo.pQueueCreateInfos = QueueFamilyInfos.GetData();
 
 	// Create the device
-	VkResult Result = VulkanRHI::vkCreateDevice(Gpu, &DeviceInfo, VULKAN_CPU_ALLOCATOR, &Device);
+	VkResult Result = VulkanRHI::vkCreateDevice(PhysicalDevice, &DeviceInfo, VULKAN_CPU_ALLOCATOR, &Device);
 	if (Result == VK_ERROR_INITIALIZATION_FAILED)
 	{
 		FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("Cannot create a Vulkan device. Try updating your video driver to a more recent version.\n"), TEXT("Vulkan device creation failed"));
@@ -437,8 +475,8 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	}
 	VERIFYVULKANRESULT_EXPANDED(Result);
 
-	FVulkanPlatform::SerializeDeviceCreateInfo(GpuProps, DeviceInfo);
-	FVulkanPlatform::NotifyFoundDeviceLayersAndExtensions(Gpu, DeviceLayers, DeviceExtensions);
+	FVulkanPlatform::SerializeDeviceCreateInfo(PhysicalDeviceProperties.GetCore10(), DeviceInfo);
+	FVulkanPlatform::NotifyFoundDeviceLayersAndExtensions(PhysicalDevice, DeviceLayers, DeviceExtensions);
 
 	ActiveQueueFamilies.Reserve((int32)EVulkanQueueType::Count);
 
@@ -493,7 +531,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 		}
 
 		uint32 QueueCount = QueueFamilyProperties2.Num();
-		VulkanRHI::vkGetPhysicalDeviceQueueFamilyProperties2(Gpu, &QueueCount, QueueFamilyProperties2.GetData());
+		VulkanRHI::vkGetPhysicalDeviceQueueFamilyProperties2(PhysicalDevice, &QueueCount, QueueFamilyProperties2.GetData());
 
 		const bool bGraphicsOwnership = OwnershipTransferProperties[GfxQueueFamilyIndex].optimalImageTransferToQueueFamilies & (1u << ComputeQueueFamilyIndex);
 		const bool bAsyncOwnership = OwnershipTransferProperties[ComputeQueueFamilyIndex].optimalImageTransferToQueueFamilies & (1u << GfxQueueFamilyIndex);
@@ -516,7 +554,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	if (OptionalDeviceExtensions.HasKHRFragmentShadingRate)
 	{
 		uint32 FragmentShadingRateCount = 0;
-		VulkanRHI::vkGetPhysicalDeviceFragmentShadingRatesKHR(Gpu, &FragmentShadingRateCount, nullptr);
+		VulkanRHI::vkGetPhysicalDeviceFragmentShadingRatesKHR(PhysicalDevice, &FragmentShadingRateCount, nullptr);
 		if (FragmentShadingRateCount != 0)
 		{
 			FragmentShadingRates.SetNum(FragmentShadingRateCount);
@@ -524,7 +562,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 			{
 				ZeroVulkanStruct(FragmentShadingRates[i], VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_KHR);
 			}
-			VulkanRHI::vkGetPhysicalDeviceFragmentShadingRatesKHR(Gpu, &FragmentShadingRateCount, FragmentShadingRates.GetData());
+			VulkanRHI::vkGetPhysicalDeviceFragmentShadingRatesKHR(PhysicalDevice, &FragmentShadingRateCount, FragmentShadingRates.GetData());
 
 			// Build a map from EVRSShadingRate to fragment size
 			for (uint32 ShadingRate = 0u; ShadingRate < (uint32)FragmentSizeMap.Num(); ++ShadingRate)
@@ -569,7 +607,7 @@ bool FVulkanDevice::SupportsDeviceLocalHostVisible() const
 
 	if (DeviceMemoryManager.SupportsMemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
 	{
-		return (VendorId == EGpuVendorId::Amd) || (GpuProps.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
+		return (VendorId == EGpuVendorId::Amd) || (PhysicalDeviceProperties.GetCore10().deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
 	}
 
 	return false;
@@ -606,7 +644,7 @@ void FVulkanDevice::SetupDrawMarkers()
 		if (OptionalDeviceExtensions.HasEXTToolingInfo)
 		{
 			uint32_t ToolCount = 0;
-			VulkanRHI::vkGetPhysicalDeviceToolPropertiesEXT(Gpu, &ToolCount, nullptr);
+			VulkanRHI::vkGetPhysicalDeviceToolPropertiesEXT(PhysicalDevice, &ToolCount, nullptr);
 			TArray<VkPhysicalDeviceToolPropertiesEXT> ToolProperties;
 			ToolProperties.SetNumUninitialized(ToolCount);
 			for (VkPhysicalDeviceToolPropertiesEXT& Tool : ToolProperties)
@@ -614,7 +652,7 @@ void FVulkanDevice::SetupDrawMarkers()
 				ZeroVulkanStruct(Tool, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TOOL_PROPERTIES);
 			}
 
-			VulkanRHI::vkGetPhysicalDeviceToolPropertiesEXT(Gpu, &ToolCount, ToolProperties.GetData());
+			VulkanRHI::vkGetPhysicalDeviceToolPropertiesEXT(PhysicalDevice, &ToolCount, ToolProperties.GetData());
 			for (VkPhysicalDeviceToolPropertiesEXT const& Tool : ToolProperties)
 			{
 				if (Tool.purposes & VK_TOOL_PURPOSE_DEBUG_MARKERS_BIT_EXT)
@@ -731,7 +769,7 @@ void FVulkanDevice::SetupFormats()
 	{
 		const VkFormat Format = (VkFormat)Index;
 		FMemory::Memzero(FormatProperties[Index]);
-		VulkanRHI::vkGetPhysicalDeviceFormatProperties(Gpu, Format, &FormatProperties[Index]);
+		VulkanRHI::vkGetPhysicalDeviceFormatProperties(PhysicalDevice, Format, &FormatProperties[Index]);
 	}
 
 	static_assert(sizeof(VkFormat) <= sizeof(GPixelFormats[0].PlatformFormat), "PlatformFormat must be increased!");
@@ -1071,7 +1109,7 @@ const VkFormatProperties& FVulkanDevice::GetFormatProperties(VkFormat InFormat) 
 	// Add it for faster caching next time
 	VkFormatProperties& NewProperties = ExtensionFormatProperties.Add(InFormat);
 	FMemory::Memzero(NewProperties);
-	VulkanRHI::vkGetPhysicalDeviceFormatProperties(Gpu, InFormat, &NewProperties);
+	VulkanRHI::vkGetPhysicalDeviceFormatProperties(PhysicalDevice, InFormat, &NewProperties);
 	return NewProperties;
 }
 
@@ -1124,7 +1162,7 @@ void FVulkanDevice::MapImageFormatSupport(FPixelFormatInfo& PixelFormatInfo, con
 	auto SupportsMipMap = [this](VkFormat InFormat)
 	{
 		VkImageFormatProperties ImageFormatProperties;
-		VkResult RetVal = VulkanRHI::vkGetPhysicalDeviceImageFormatProperties(Gpu, InFormat, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_SAMPLED_BIT, 0, &ImageFormatProperties);
+		VkResult RetVal = VulkanRHI::vkGetPhysicalDeviceImageFormatProperties(PhysicalDevice, InFormat, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_SAMPLED_BIT, 0, &ImageFormatProperties);
 		return (RetVal == VK_SUCCESS) && (ImageFormatProperties.maxMipLevels > 1);
 	};
 
@@ -1168,7 +1206,7 @@ void FVulkanDevice::MapImageFormatSupport(FPixelFormatInfo& PixelFormatInfo, con
 		if (EnumHasAllFlags(Capabilities, EPixelFormatCapabilities::AnyTexture))
 		{
 			// We support gather, but some of our shaders assume offsets so check against features
-			if (GetPhysicalDeviceFeatures().Core_1_0.shaderImageGatherExtended)
+			if (GetPhysicalDeviceFeatures().GetCore10().shaderImageGatherExtended)
 			{
 				EnumAddFlags(Capabilities, EPixelFormatCapabilities::TextureGather);
 			}
@@ -1193,7 +1231,7 @@ void FVulkanDevice::MapImageFormatSupport(FPixelFormatInfo& PixelFormatInfo, con
 				ImageFormatInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
 				ImageFormatInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
 
-				if (VulkanRHI::vkGetPhysicalDeviceImageFormatProperties2(Gpu, &ImageFormatInfo, &ImageFormatProperties) == VK_SUCCESS &&
+				if (VulkanRHI::vkGetPhysicalDeviceImageFormatProperties2(PhysicalDevice, &ImageFormatInfo, &ImageFormatProperties) == VK_SUCCESS &&
 					(ImageCompressionProperties.imageCompressionFlags & VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT) != 0)
 				{
 					EnumAddFlags(Capabilities, EPixelFormatCapabilities::LossyCompressible);
@@ -1361,14 +1399,11 @@ void FVulkanDevice::InitGPU()
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanMisc);
 
 	uint32 QueueCount = 0;
-	VulkanRHI::vkGetPhysicalDeviceQueueFamilyProperties(Gpu, &QueueCount, nullptr);
+	VulkanRHI::vkGetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, &QueueCount, nullptr);
 	check(QueueCount >= 1);
 
 	QueueFamilyProps.AddUninitialized(QueueCount);
-	VulkanRHI::vkGetPhysicalDeviceQueueFamilyProperties(Gpu, &QueueCount, QueueFamilyProps.GetData());
-
-	// Query base features
-	PhysicalDeviceFeatures.Query(Gpu, RHI->GetApiVersion());
+	VulkanRHI::vkGetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, &QueueCount, QueueFamilyProps.GetData());
 
 	// Setup layers and extensions
 	FVulkanDeviceExtensionArray UEExtensions = FVulkanDeviceExtension::GetUESupportedDeviceExtensions(this, RHI->GetApiVersion());
@@ -1387,7 +1422,7 @@ void FVulkanDevice::InitGPU()
 			}
 		}
 
-		VulkanRHI::vkGetPhysicalDeviceFeatures2(Gpu, &PhysicalDeviceFeatures2);
+		VulkanRHI::vkGetPhysicalDeviceFeatures2(PhysicalDevice, &PhysicalDeviceFeatures2);
 
 		for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 		{
@@ -1402,8 +1437,6 @@ void FVulkanDevice::InitGPU()
 	{
 		VkPhysicalDeviceProperties2 PhysicalDeviceProperties2;
 		ZeroVulkanStruct(PhysicalDeviceProperties2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
-		PhysicalDeviceProperties2.pNext = &GpuIdProps;
-		ZeroVulkanStruct(GpuIdProps, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
 
 		for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 		{
@@ -1413,7 +1446,7 @@ void FVulkanDevice::InitGPU()
 			}
 		}
 
-		VulkanRHI::vkGetPhysicalDeviceProperties2(Gpu, &PhysicalDeviceProperties2);
+		VulkanRHI::vkGetPhysicalDeviceProperties2(PhysicalDevice, &PhysicalDeviceProperties2);
 
 		for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 		{
@@ -1427,7 +1460,7 @@ void FVulkanDevice::InitGPU()
 	ChooseVariableRateShadingMethod();
 
 	UE_LOGF(LogVulkanRHI, Display, "Device properties: Geometry %d BufferAtomic64 %lld ImageAtomic64 %lld", 
-		PhysicalDeviceFeatures.Core_1_0.geometryShader, OptionalDeviceExtensions.HasKHRShaderAtomicInt64, OptionalDeviceExtensions.HasImageAtomicInt64);
+		PhysicalDeviceFeatures.GetCore10().geometryShader, OptionalDeviceExtensions.HasKHRShaderAtomicInt64, OptionalDeviceExtensions.HasImageAtomicInt64);
 
 	DeviceMemoryManager.Init(this);
 

@@ -1288,7 +1288,7 @@ void FVulkanDevice::SetupPresentQueue(VkSurfaceKHR Surface)
 			return (bSupportsPresent == VK_TRUE);
 		};
 
-		const bool bGfx = SupportsPresent(Gpu, GetGraphicsQueue());
+		const bool bGfx = SupportsPresent(PhysicalDevice, GetGraphicsQueue());
 		if (!bGfx)
 		{
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("Cannot find a compatible Vulkan device that supports surface presentation.\n\n"), TEXT("Vulkan device not available"));
@@ -1298,7 +1298,7 @@ void FVulkanDevice::SetupPresentQueue(VkSurfaceKHR Surface)
 
 		if (HasAsyncComputeQueue())
 		{
-			const bool bCompute = SupportsPresent(Gpu, GetComputeQueue());
+			const bool bCompute = SupportsPresent(PhysicalDevice, GetComputeQueue());
 			if (bCompute && (GAllowPresentOnComputeQueue.GetValueOnAnyThread() != 0))
 			{
 				//#todo-rco: Do other IHVs have a fast path here?

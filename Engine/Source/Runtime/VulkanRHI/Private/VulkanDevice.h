@@ -204,25 +204,49 @@ struct FOptionalVulkanDeviceExtensionProperties
 class FVulkanPhysicalDeviceFeatures
 {
 public:
-	FVulkanPhysicalDeviceFeatures()
-	{
-		FMemory::Memzero(*this);
-	}
+	FVulkanPhysicalDeviceFeatures(VkPhysicalDevice InPhysicalDevice, uint32 InAPIVersion);
 
-	void Query(VkPhysicalDevice PhysicalDevice, uint32 APIVersion);
+	const VkPhysicalDeviceFeatures&         GetCore10() const { return Core10.features; }
+	const VkPhysicalDeviceVulkan11Features& GetCore11() const { check(APIVersion >= VK_API_VERSION_1_2); return Core11; }  // 1.1 struct was added in version 1.2
+	const VkPhysicalDeviceVulkan12Features& GetCore12() const { check(APIVersion >= VK_API_VERSION_1_2); return Core12; }
+	const VkPhysicalDeviceVulkan13Features& GetCore13() const { check(APIVersion >= VK_API_VERSION_1_3); return Core13; }
+	const VkPhysicalDeviceVulkan14Features& GetCore14() const { check(APIVersion >= VK_API_VERSION_1_4); return Core14; }
 
-	VkPhysicalDeviceFeatures	     Core_1_0;
-	VkPhysicalDeviceVulkan11Features Core_1_1;
 private:
-	// Anything above Core 1.1 cannot be assumed, they should only be used by the device at init time
-	VkPhysicalDeviceVulkan12Features Core_1_2;
-	VkPhysicalDeviceVulkan13Features Core_1_3;
-	VkPhysicalDeviceVulkan14Features Core_1_4;
-
-	friend class FVulkanDevice;
-	friend FVulkanDynamicRHI;
+	const uint32 APIVersion;
+	VkPhysicalDeviceFeatures2        Core10;
+	VkPhysicalDeviceVulkan11Features Core11;
+	VkPhysicalDeviceVulkan12Features Core12;
+	VkPhysicalDeviceVulkan13Features Core13;
+	VkPhysicalDeviceVulkan14Features Core14;
 };
 
+class FVulkanPhysicalDeviceProperties
+{
+public:
+	FVulkanPhysicalDeviceProperties(VkPhysicalDevice InPhysicalDevice, uint32 InAPIVersion);
+
+	const VkPhysicalDeviceProperties&         GetCore10() const { return Core10.properties; }
+	const VkPhysicalDeviceVulkan11Properties& GetCore11() const { check(APIVersion >= VK_API_VERSION_1_2); return Core11; }  // 1.1 struct was added in version 1.2
+	const VkPhysicalDeviceVulkan12Properties& GetCore12() const { check(APIVersion >= VK_API_VERSION_1_2); return Core12; }
+	const VkPhysicalDeviceVulkan13Properties& GetCore13() const { check(APIVersion >= VK_API_VERSION_1_3); return Core13; }
+	const VkPhysicalDeviceVulkan14Properties& GetCore14() const { check(APIVersion >= VK_API_VERSION_1_4); return Core14; }
+
+	const VkPhysicalDeviceIDProperties& GetID() const { return ID; }
+	const VkPhysicalDeviceSubgroupProperties& GetSubgroup() const { return Subgroup; }
+
+private:
+	const uint32 APIVersion;
+	VkPhysicalDeviceProperties2        Core10;
+	VkPhysicalDeviceVulkan11Properties Core11;
+	VkPhysicalDeviceVulkan12Properties Core12;
+	VkPhysicalDeviceVulkan13Properties Core13;
+	VkPhysicalDeviceVulkan14Properties Core14;
+
+	// Guaranteed by our minspec of Vulkan 1.1
+	VkPhysicalDeviceIDProperties ID;
+	VkPhysicalDeviceSubgroupProperties Subgroup;
+};
 
 class FVulkanDeferredDeletionQueue
 {
@@ -390,12 +414,12 @@ public:
 
 	VkPhysicalDevice GetPhysicalHandle() const
 	{
-		return Gpu;
+		return PhysicalDevice;
 	}
 
 	const VkPhysicalDeviceProperties& GetDeviceProperties() const
 	{
-		return GpuProps;
+		return PhysicalDeviceProperties.GetCore10();
 	}
 
 	VkExtent2D GetBestMatchedFragmentSize(EVRSShadingRate Rate) const
@@ -405,17 +429,17 @@ public:
 
 	const VkPhysicalDeviceLimits& GetLimits() const
 	{
-		return GpuProps.limits;
+		return PhysicalDeviceProperties.GetCore10().limits;
 	}
 
 	const VkPhysicalDeviceIDPropertiesKHR& GetDeviceIdProperties() const
 	{
-		return GpuIdProps;
+		return PhysicalDeviceProperties.GetID();
 	}
 
 	const VkPhysicalDeviceSubgroupProperties& GetDeviceSubgroupProperties() const
 	{
-		return GpuSubgroupProps;
+		return PhysicalDeviceProperties.GetSubgroup();
 	}
 
 	FVulkanRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler()
@@ -441,6 +465,11 @@ public:
 	const FVulkanPhysicalDeviceFeatures& GetPhysicalDeviceFeatures() const
 	{
 		return PhysicalDeviceFeatures;
+	}
+
+	const FVulkanPhysicalDeviceProperties& GetPhysicalDeviceProperties() const
+	{
+		return PhysicalDeviceProperties;
 	}
 
 	bool HasUnifiedMemory() const
@@ -690,7 +719,7 @@ private:
 	void InitGlobalSamplers();
 	TStaticArray<FVulkanSamplerState*, (uint32)FVulkanShaderHeader::EGlobalSamplerType::Count> GlobalSamplers;
 
-	VkDevice Device;
+	VkDevice Device = VK_NULL_HANDLE;
 
 	VulkanRHI::FDeviceMemoryManager DeviceMemoryManager;
 
@@ -704,7 +733,7 @@ private:
 
 	VulkanRHI::FTempBlockAllocator* TempBlockAllocator = nullptr;
 
-	FVulkanRenderPassManager* RenderPassManager;
+	FVulkanRenderPassManager* RenderPassManager = nullptr;
 
 	FVulkanTransientHeapCache* TransientHeapCache = nullptr;
 
@@ -718,20 +747,16 @@ private:
 	FVulkanShaderFactory ShaderFactory;
 	FVulkanShaderObjectManager* ShaderObjectManager = nullptr;
 
-	VkPhysicalDevice Gpu;
-	VkPhysicalDeviceProperties GpuProps;
+	const VkPhysicalDevice PhysicalDevice;
 
 	TArray<VkPhysicalDeviceFragmentShadingRateKHR> FragmentShadingRates;
 	TStaticArray<VkExtent2D, (EVRSShadingRate::VRSSR_Last+1)> FragmentSizeMap;
-
-	// Extension specific properties
-	VkPhysicalDeviceIDPropertiesKHR GpuIdProps;
-	VkPhysicalDeviceSubgroupProperties GpuSubgroupProps;
 
 	FVulkanRayTracingCompactionRequestHandler* RayTracingCompactionRequestHandler = nullptr;
 	FVulkanRayTracingPipelineLibraryCache* RayTracingPipelineLibraryCache = nullptr;
 
 	FVulkanPhysicalDeviceFeatures PhysicalDeviceFeatures;
+	FVulkanPhysicalDeviceProperties PhysicalDeviceProperties;
 
 	TArray<VkQueueFamilyProperties> QueueFamilyProps;
 	bool bNeedsQueueFamilyOwnershipTransfers = true;
@@ -762,7 +787,7 @@ private:
 
 	TMap<uint32, TRefCountPtr<FVulkanSamplerState>> SamplerMap;
 
-	FVulkanCommandListContext* ImmediateContext;
+	FVulkanCommandListContext* ImmediateContext = nullptr;
 
 	FVulkanDynamicRHI* RHI = nullptr;
 	
@@ -791,7 +816,7 @@ private:
 #endif
 	void SetupDrawMarkers();
 
-	class FVulkanPipelineStateCacheManager* PipelineStateCache;
+	class FVulkanPipelineStateCacheManager* PipelineStateCache = nullptr;
 	class FVulkanPipelineBinaryCacheManager* PipelineBinaryCacheManager = nullptr;
 	friend class FVulkanDynamicRHI;
 	friend class FVulkanGraphicsPipelineState;

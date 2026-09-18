@@ -3287,7 +3287,7 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 			AddStage(ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-			if (Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
+			if (Device.GetPhysicalDeviceFeatures().GetCore10().geometryShader)
 			{
 				AddStage(ShaderStage::Geometry, VK_SHADER_STAGE_GEOMETRY_BIT);
 			}

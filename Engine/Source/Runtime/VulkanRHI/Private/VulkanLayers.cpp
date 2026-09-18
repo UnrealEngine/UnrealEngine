@@ -327,7 +327,7 @@ TArray<const ANSICHAR*> FVulkanDynamicRHI::SetupInstanceLayers(FVulkanInstanceEx
 TArray<const ANSICHAR*> FVulkanDevice::SetupDeviceLayers(FVulkanDeviceExtensionArray& UEExtensions)
 {
 	FVulkanDeviceSetupHelper DeviceHelper;
-	DeviceHelper.Gpu = Gpu;
+	DeviceHelper.Gpu = PhysicalDevice;
 	DeviceHelper.bSupportsDebugUtilsExt = RHI->SupportsDebugUtilsExt();
 	TArray<const ANSICHAR*> OutDeviceLayers = SetupLayers(DeviceHelper, UEExtensions);
 #if VULKAN_ENABLE_DRAW_MARKERS
