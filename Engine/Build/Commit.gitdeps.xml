@@ -111122,7 +111122,7 @@
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/radaudio_decoder_winarm64.lib" Hash="e04369179c95853977f1ab4968f1c6e3a8e8723e" />
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/radaudio_encoder_win64.lib" Hash="c015bad81134bf482862e50254ae7ba5722ac62e" />
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/radaudio_encoder_winarm64.lib" Hash="6cb88868d0b270ac7e5dbac2c7c62c537a763697" />
-    <File Name="Engine/Source/Runtime/RenderCore/RenderCore.natvis" Hash="bcf0b7e895af55b1e39017b9ea60694894bfdae5" />
+    <File Name="Engine/Source/Runtime/RenderCore/RenderCore.natvis" Hash="7965aa7876b4333ec9c463f2f064033a96182fb2" />
     <File Name="Engine/Source/Runtime/Solaris/VerseAssist/.clang-format" Hash="c76979cf27b9b7160339d7c4813308738e23e1d0" />
     <File Name="Engine/Source/Runtime/Solaris/VplTextBuffer/.clang-format" Hash="cca08f4e8181bbf6d9cdd4de6555f8888de05f82" />
     <File Name="Engine/Source/Runtime/Solaris/uLangCore/uLangCore.natvis" Hash="cd62fe638e330a640d999159e6b15e7c27d685f4" />
@@ -177367,6 +177367,7 @@
     <Blob Hash="79630489ce38f65cd348e0e35c5a3a5c46bb0a38" Size="175" PackHash="0ee7764e159ffe0a2fd942a81bcf36b8d3965128" PackOffset="101753" />
     <Blob Hash="79651ddc763e8a9f32e512b74a788d441f5fbdc4" Size="12768" PackHash="d9cd2c7bd54546441ef49a264802a8def71406ec" PackOffset="129894" />
     <Blob Hash="79652cb69f88513cc2f57fb469f7cf6ea1a3996d" Size="5755" PackHash="eeae8e462a6410ac7b09499183ca9b9c4fcb1755" PackOffset="364039" />
+    <Blob Hash="7965aa7876b4333ec9c463f2f064033a96182fb2" Size="4433" PackHash="97bf66be4faf387faf6e8805796e1ddc62b0d2b7" PackOffset="8" />
     <Blob Hash="7965e49bae30970e376911681581ea4a08cb797c" Size="2377" PackHash="1eb62ae7feec4adaa170ed9f2295bf7252d07fd7" PackOffset="51583" />
     <Blob Hash="796616f9ea51135f6e3756e5505dd9231dcdcfc9" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="1297689" />
     <Blob Hash="79664870a91e5190e7062a36087121ce3097c3ef" Size="9088" PackHash="296ba0bbc11a26ab341baa6385edb13279e36cff" PackOffset="242600" />
@@ -200769,7 +200770,6 @@
     <Blob Hash="bcef98aeed3ef2bb49643514cac18ca439ffe77c" Size="63351" PackHash="2c863a8a7e378e1a07176a106bdba052f6a68079" PackOffset="1403782" />
     <Blob Hash="bcefe0558555914d731c16b1778c49e77fe06b99" Size="181" PackHash="85c6bcf1d8d2960d8bf5a146a737fa79f10473f9" PackOffset="17045" />
     <Blob Hash="bceffff00fbcbf9426b62bcb74ecdea736803232" Size="7242" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="219546" />
-    <Blob Hash="bcf0b7e895af55b1e39017b9ea60694894bfdae5" Size="4413" PackHash="8f408f522f0df4be5383fb7b431c661323363a9f" PackOffset="1883116" />
     <Blob Hash="bcf1290c19c4bfebb41079d0ddd12fd2c46fdaf6" Size="100" PackHash="efd73054c096cd4a5bc1ba2dbe16349a22f5f682" PackOffset="1803560" />
     <Blob Hash="bcf16d08d684cd50d8372938381f04382bc59bfb" Size="478" PackHash="c6982ac66c920b842e4c861643fae400c2e38794" PackOffset="8" />
     <Blob Hash="bcf20c1c1bd810d7533357e52879b617659590c8" Size="30984" PackHash="05639e1848e686de288a6286f998326e9ea4ff7c" PackOffset="2061400" />
@@ -231469,6 +231469,7 @@
     <Pack Hash="97b394f47474416542bad2473462a4b9f2138d7a" Size="360955" CompressedSize="87077" RemotePath="UnrealEngine-26588312" />
     <Pack Hash="97bbd80e2d7a679b79baf72b41b74ed696b78e5f" Size="7535586" CompressedSize="1521595" RemotePath="UnrealEngine-39625382" />
     <Pack Hash="97be824c00f676bd7aab1e7b5d30d5ebf1c9a4cc" Size="7578" CompressedSize="2497" RemotePath="UnrealEngine-52022344" />
+    <Pack Hash="97bf66be4faf387faf6e8805796e1ddc62b0d2b7" Size="4441" CompressedSize="759" RemotePath="UnrealEngine-58248673" />
     <Pack Hash="97c3359553dc241766b82042a8288b0875f97afc" Size="247951" CompressedSize="34823" RemotePath="UnrealEngine-35375200" />
     <Pack Hash="97c6840a27682f3a5f8097b47642e2524c8b2bcc" Size="2097057" CompressedSize="2000178" RemotePath="UnrealEngine-40991011" />
     <Pack Hash="97cf27a9be8651d3f20df5d7731f2edf94c508a5" Size="1710405" CompressedSize="386430" RemotePath="UnrealEngine-25357016" />
