@@ -33,10 +33,9 @@ namespace UE::EntityEditor::AccessSpecifier
 		Targets = InArgs._Targets;
 		Verb = InArgs._Verb;
 		
+		// Protected and Scoped field authoring is disabled pending complete field access support.
 		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Public));
 		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Internal));
-		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Scoped));
-		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Protected));
 		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Private));
 		if (Storage && AllScopesAllowEpicInternal(*Storage, Targets))
 		{

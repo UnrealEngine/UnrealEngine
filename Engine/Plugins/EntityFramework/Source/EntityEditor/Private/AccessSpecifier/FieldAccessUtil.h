@@ -72,11 +72,9 @@ namespace UE::EntityEditor::AccessSpecifier
 		TConstArrayView<FFieldAccessTarget> Targets);
 
 	/**
-	 * True when every target's verse-path row, or one of its ancestors, carries
-	 * FVersePathEpicInternalTag. Resolved per target:
-	 * Field row -> parent entity row (VerseFieldOf) -> UObject -> UClass::GetVersePath() ->
-	 * verse-path row (VersePathMappingDomain) -> walk VersePathChildOf.
-	 * Any unresolvable step yields false.
+	 * True when every target's declaring-class verse-path row (ResolveFieldDeclaringClassVersePathRow),
+	 * or one of its VersePathChildOf ancestors, has FVersePathEpicInternalTag. Any unresolvable step,
+	 * including a field whose owner has no declaring class, yields false.
 	 */
 	bool AllScopesAllowEpicInternal(
 		UE::Editor::DataStorage::ICoreProvider& Storage,

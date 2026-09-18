@@ -79,6 +79,13 @@ namespace UE::EntityEditor::VerseFields
 		RowHandle ValueRow);
 
 	/**
+	 * Whether this value was added to its owner rather than inherited through archetype initialization.
+	 * An absent override record preserves the existing permissive behavior and returns true.
+	 * Independent of field registration and whether an access setting was authored.
+	 */
+	UE_API bool IsFieldDeclaredHere(const UObject& ValueObject);
+
+	/**
 	 * True when FieldRow speaks for its Verse field's declaration: the subobject it points at was added
 	 * on the object that owns it rather than copied from that object's archetype. A row exists per
 	 * subobject, so an inherited presence has one too; this is the gate on both seeding an access column

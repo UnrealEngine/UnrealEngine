@@ -13,6 +13,7 @@
 #define UE_API TEDSVERSEPATHREGISTRY_API
 
 class UClass;
+class UObject;
 
 namespace UE::Editor::DataStorage
 {
@@ -96,25 +97,19 @@ namespace UE::Editor::DataStorage
 	/**
 	 * Tri-state composed access queries dispatching on target row tag columns.
 	 * Accepts Field rows (FTedsEntityFieldTag/FTedsComponentFieldTag), Type rows (FTypeInfoTag),
-	 * or VPR-mirrored rows (FVersePathReadAccessColumn etc.). Scope row is expected to live in
-	 * the Verse path hierarchy so that enclosing module/class can be resolved via VersePathChildOf.
+	 * or VPR-mirrored rows (FVersePathReadAccessColumn etc.). ScopeVersePathRow must be a
+	 * VersePathMappingDomain row (a module or class row, not an editing scope row); obtain it via
+	 * UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow. The enclosing module and class are
+	 * resolved from it via VersePathChildOf.
 	 */
 	class IVerseAccessSpecifierProvider : public IModularFeature
 	{
 	public:
 		virtual ~IVerseAccessSpecifierProvider() = default;
 
-		virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const = 0;
-		virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const = 0;
+		virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeVersePathRow, RowHandle TargetRow) const = 0;
+		virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeVersePathRow, RowHandle TargetRow) const = 0;
 
-		/**
-		 * The access level FieldRow resolves to for Verb, which is not necessarily the level on FieldRow:
-		 * a row with no access column inherits from the archetype that declares the field. Scope-independent,
-		 * so it answers "what is this field's level" rather than "can this scope see it" (that is CanRead).
-		 *
-		 * Unset when nothing in the chain declares the verb or resolution fails. Callers wanting the level a
-		 * field effectively has today should read that as Public, matching the columns' declared default.
-		 */
 		virtual TOptional<EVerseAccessLevel> GetFieldAccessLevel(
 			ICoreProvider& Storage, RowHandle FieldRow, EVerseAccessVerb Verb) const = 0;
 	};
@@ -151,6 +146,23 @@ namespace UE::Editor::DataStorage
 	 *     FVersePath::TryMake's NormalizeDomainCase.
 	 */
 	UE_API FString NormalizeVersePathForLookup(FStringView Path);
+
+	/**
+	 * The VersePathMappingDomain VersePath row of the declaring class of SourceObject. Walks to
+	 * SourceObject's outermost object, requires that object to be its class's CDO, and maps the
+	 * class's Verse path to a row. Returns InvalidRowHandle when the root is not a CDO (worlds,
+	 * placed instances), the class has no valid Verse path, or the mapped row is missing or is
+	 * not a class row.
+	 */
+	UE_INTERNAL UE_API RowHandle ResolveObjectDeclaringClassVersePathRow(ICoreProvider& Storage, const UObject& SourceObject);
+
+	/**
+	 * The VersePathMappingDomain VersePath row of the class that declares the field behind FieldRow. Takes one
+	 * VerseFieldOf hop to the field's owner and resolves that owner via ResolveObjectDeclaringClassVersePathRow.
+	 * Returns InvalidRowHandle when FieldRow is not an entity or component Field row (FTedsEntityFieldTag /
+	 * FTedsComponentFieldTag), the owner cannot be resolved, or the owner has no declaring class (level-owned fields).
+	 */
+	UE_INTERNAL UE_API RowHandle ResolveFieldDeclaringClassVersePathRow(ICoreProvider& Storage, RowHandle FieldRow);
 
 	/** Set access levels for a newly created VersePath class row. */
 	struct FVersePathClassRowParams

@@ -2,11 +2,8 @@
 
 #include "AccessSpecifier/FieldAccessUtil.h"
 
-#include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
-#include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Entity.h"
@@ -16,7 +13,6 @@
 #include "UObject/Object.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseFields/VerseFieldsColumns.h"
-#include "VerseFields/VerseFieldsRelations.h"
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFieldAccessUtil, Log, All);
@@ -156,44 +152,20 @@ namespace UE::EntityEditor::AccessSpecifier
 			return false;
 		}
 
-		const RelationTypeHandle FieldOfHandle = Storage.FindRelationType(VerseFieldOfRelationName);
 		const RelationTypeHandle ChildOfHandle = Storage.FindRelationType(VersePathChildOfRelationName);
-		if (FieldOfHandle == InvalidRelationTypeHandle || ChildOfHandle == InvalidRelationTypeHandle)
+		if (ChildOfHandle == InvalidRelationTypeHandle)
 		{
 			return false;
 		}
 
 		for (const FFieldAccessTarget& Target : Targets)
 		{
-			// Field row -> owning parent entity row.
-			RowHandle ParentRow = InvalidRowHandle;
-			Storage.ForEachRelationObject(FieldOfHandle, Target.FieldRow, [&ParentRow](RowHandle Row)
-				{
-					if (ParentRow == InvalidRowHandle)
-					{
-						ParentRow = Row;
-					}
-				});
-			if (!Storage.IsRowAssigned(ParentRow))
+			// Field row -> owning entity's declaring class Verse path row.
+			RowHandle Current = ResolveFieldDeclaringClassVersePathRow(Storage, Target.FieldRow);
+			if (Current == InvalidRowHandle)
 			{
 				return false;
 			}
-
-			// Parent entity object -> declaring class verse path -> verse-path row.
-			const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(ParentRow);
-			const UObject* ParentObject = ObjectColumn ? ObjectColumn->Object.Get() : nullptr;
-			if (!ParentObject)
-			{
-				return false;
-			}
-			const UE::Core::FVersePath VersePath = ParentObject->GetClass()->GetVersePath();
-			if (!VersePath.IsValid())
-			{
-				return false;
-			}
-			const FString PathString = VersePath.ToString();
-			RowHandle Current = Storage.LookupMappedRow(
-				VersePathMappingDomain, FMapKeyView(FStringView(PathString)));
 
 			// Walk up looking for the tag, same bounded walk as SVerseAccessSpecifierCombo::ScopeAllowsEpicInternal
 			bool bAllowed = false;

@@ -32,8 +32,8 @@ public:
 	virtual ~FAccessProviderImpl() override = default;
 
 	//~ Begin IVerseAccessSpecifierProvider
-	virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const override;
-	virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const override;
+	virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeVersePathRow, RowHandle TargetRow) const override;
+	virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeVersePathRow, RowHandle TargetRow) const override;
 	virtual TOptional<EVerseAccessLevel> GetFieldAccessLevel(
 		ICoreProvider& Storage, RowHandle FieldRow, EVerseAccessVerb Verb) const override;
 	//~ End IVerseAccessSpecifierProvider
@@ -45,7 +45,7 @@ private:
 	// Three-branch dispatch: field rows, type-info rows, VPR-mirrored rows.
 	FVerseAccessResult Dispatch(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle TargetRow,
 		EAccessVerb Verb) const;
 
@@ -55,78 +55,42 @@ private:
 	// merge rule.
 	FVerseAccessResult CheckField(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
-	// Phase 1: per-field access specifier for FieldRow. Binary: returns Full or Hidden only. The level is
-	// not necessarily read off FieldRow - an absent access column means nothing was authored on this row,
-	// so resolution walks the archetype chain (see FindFieldAccessSource).
-	//
-	// Falls back to Public, the columns' declared default, whenever that yields no source: both a chain
-	// with nothing authored anywhere and any resolution failure in the walk. This fails OPEN, so Phase 1
-	// is an editor gate and not a security boundary.
-	//
-	// Write verb additionally requires FVerseIsVarTag, checked on FieldRow before any resolution.
+	// Phase 1: binary field permission using the original declaration and its declaring scope.
+	// Unset access uses Public; a known restriction with missing required scope remains denied.
+	// Only Read grants implicit permission to the declaring class, and to any scope inside the module of a level
+	// that declared the field, since a level is not a class and has no scope of its own. Write also requires FVerseIsVarTag.
 	EAccessResult CheckFieldAccess(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
 	/**
-	 * Where a Field row's access level for one verb comes from. At most one of these is set: 
-	 * a) Row when a Field row in the chain speaks for the Verse field's declaration of the verb
-	 * b) Object/ObjectSpecifier when no Field row does but an archetype object's serialized specifier had a value
-	 * c) neither when nothing was found, which includes any resolution failure in the walk.
-	 *
-	 * Two sources exist because a Field row is editor-session state while the specifier on the value
-	 * object is what gets serialized. An archetype that has been touched this session has a Field row
-	 * and that row is authoritative; a cold-loaded archetype has no compatibility row and therefore
-	 * no Field row, and only its serialized specifier survives.
+	 * Original field declaration. At most one of Row and Object is set.
+	 * A registered Row is authoritative even when its access column is absent. Object and
+	 * ObjectSpecifier describe an unregistered declaration's serialized Read policy.
 	 */
 	struct FFieldAccessSource
 	{
-		// The declaring Field row in the chain - the one that has the verb's access column; read the level off its column.
+		/** Registered field row where the field was declared. */
 		RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle;
-		// The archetype object whose serialized specifier supplied the level, used only when that archetype has no Field row.
+
+		/** Unregistered declaration object whose serialized Read policy is in ObjectSpecifier. */
 		const UObject* Object = nullptr;
-		// That archetype's full serialized specifier. Only the level (GetAccess()) is consumed today;
-		// ScopeModulePaths is retained but not yet resolved.
+
+		/** Serialized Read policy for Object; unset when the declaration authored none. */
 		FVerseAccessSpecifier ObjectSpecifier;
 	};
 
 	/**
-	 * The source of the access level FieldRow should be judged by, for one verb.
-	 *
-	 * An access specifier belongs to a Verse field's declaration, and only the object that added the
-	 * entity/component declares it. A Field row exists for every subobject, and the access columns are
-	 * seeded only onto a declaring row, so this walk treats a column's presence as the declaration site.
-	 *
-	 * Absence is weaker and this walk cannot tell why: a declaring row whose specifier was never authored
-	 * also has no column and is walked past, which is harmless since it has no level to contribute. Read
-	 * "no column" as "nothing authored here", not "inherited" (VerseFields::IsFieldDeclaredHere answers that).
-	 *
-	 * Searching upwards is what makes editing a prefab take effect on already placed instances with no
-	 * propagation step to run and no cache to invalidate.
-	 *
-	 * The walk is over archetype OBJECTS, not over Field rows, so it survives an archetype that TEDS
-	 * has never seen. At each hop the archetype's Field row wins when it has the verb's column; when
-	 * the archetype has no Field row at all the serialized specifier on the object is consulted
-	 * instead, which is the cold-load case (a level opened without ever opening its prefab asset).
-	 * An archetype whose Field row exists but has no column, or whose specifier is unset, is not the
-	 * declaration site and the walk continues to the next archetype.
-	 *
-	 * The object step answers the Read verb only. UBaseVerseSubobject holds a single specifier and
-	 * both the seed and ApplyAccess treat it as the read specifier, so using it for write or
-	 * construct would invent a declaration out of a value that means something else.
-	 *
-	 * Returns a source naming FieldRow itself when FieldRow is the declaration site, otherwise the
-	 * declaring archetype up the chain, otherwise an unset source - when the chain holds no declaration
-	 * of this verb, and on any resolution failure along the way (CheckFieldAccess then applies its
-	 * Public fallback). The chain is bounded by
-	 * VersePathMaxAncestorDepth and stops on a null or self archetype, so a class-default chain
-	 * cannot spin.
+	 * Stops at the first value that IsFieldDeclaredHere identifies as added, independently of its policy.
+	 * Only inherited values follow their archetypes. Unregistered declarations retain their serialized Read
+	 * specifier. An explicit column without a value remains supported for empty fields.
+	 * Returns an empty source if no declaration can be resolved within VersePathMaxAncestorDepth.
 	 */
 	FFieldAccessSource FindFieldAccessSource(
 		ICoreProvider& Storage,
@@ -145,7 +109,7 @@ private:
 	// Partial, and it never sets VisibleTypeRow or VisibleClass. NOT IMPLEMENTED; stub returns Full.
 	EAccessResult CheckDeclaredType(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
@@ -155,7 +119,7 @@ private:
 	// to CheckTypeComposed for the direct-and-ancestor walk.
 	FVerseAccessResult CheckValueType(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
@@ -166,15 +130,15 @@ private:
 	// invalid, ancestor walk is skipped when TypeInfoRow is invalid.
 	FVerseAccessResult CheckTypeComposed(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle TypeInfoRow,
 		RowHandle VersePathRow,
 		EAccessVerb Verb) const;
 
-	// Helper: is a single type row accessible from ScopeRow for the given verb?
+	// Helper: is a single type row accessible from ScopeVersePathRow for the given verb?
 	bool TypeAccessibleAtRow(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle TypeRow,
 		EAccessVerb Verb) const;
 
@@ -197,13 +161,13 @@ private:
 	// walking on the VersePathChildOf hierarchy for all access levels.
 	bool CheckVprRowAccess(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle TargetRow,
 		EAccessVerb Verb) const;
 
 	bool ResolveScopedAccess(
 		ICoreProvider& Storage,
-		RowHandle ScopeRow,
+		RowHandle ScopeVersePathRow,
 		RowHandle SubjectRow,
 		EVerseAccessLevel Level,
 		EAccessVerb Verb) const;

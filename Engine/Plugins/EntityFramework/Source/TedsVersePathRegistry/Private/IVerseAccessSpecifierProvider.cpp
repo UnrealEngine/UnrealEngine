@@ -1,10 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IVerseAccessSpecifierProvider.h"
+#include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/Char.h"
+#include "UObject/Class.h"
+#include "UObject/Object.h"
+#include "VerseFields/VerseFieldsColumns.h"
+#include "VerseFields/VerseFieldsRelations.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -123,5 +130,64 @@ namespace UE::Editor::DataStorage
 		}
 
 		return Result;
+	}
+
+	RowHandle ResolveObjectDeclaringClassVersePathRow(ICoreProvider& Storage, const UObject& SourceObject)
+	{
+		const UObject* RootObject = SourceObject.GetOutermostObject();
+		if (RootObject == nullptr)
+		{
+			return InvalidRowHandle;
+		}
+
+		const UClass* DeclaringClass = RootObject->GetClass();
+		if (DeclaringClass->GetDefaultObject(false) != RootObject)
+		{
+			return InvalidRowHandle;
+		}
+
+		const UE::Core::FVersePath VersePath = DeclaringClass->GetVersePath();
+		if (!VersePath.IsValid())
+		{
+			return InvalidRowHandle;
+		}
+
+		const RowHandle ClassRow = Storage.LookupMappedRow(
+			VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(VersePath.ToString())));
+		return Storage.IsRowAvailable(ClassRow) && Storage.HasColumns<FVersePathKindClassTag>(ClassRow)
+			? ClassRow
+			: InvalidRowHandle;
+	}
+
+	RowHandle ResolveFieldDeclaringClassVersePathRow(ICoreProvider& Storage, RowHandle FieldRow)
+	{
+		if (!Storage.IsRowAssigned(FieldRow) ||
+			(!Storage.HasColumns<FTedsEntityFieldTag>(FieldRow) && !Storage.HasColumns<FTedsComponentFieldTag>(FieldRow)))
+		{
+			return InvalidRowHandle;
+		}
+
+		const RelationTypeHandle FieldOfRelation =
+			Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
+		if (FieldOfRelation == InvalidRelationTypeHandle)
+		{
+			return InvalidRowHandle;
+		}
+
+		// Get the field row's owning object
+		const RowHandle OwnerRow = Storage.GetRelationObject(FieldOfRelation, FieldRow);
+		if (!Storage.IsRowAssigned(OwnerRow))
+		{
+			return InvalidRowHandle;
+		}
+
+		const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(OwnerRow);
+		const UObject* OwnerObject = ObjectColumn != nullptr ? ObjectColumn->Object.Get() : nullptr;
+		if (OwnerObject == nullptr)
+		{
+			return InvalidRowHandle;
+		}
+
+		return ResolveObjectDeclaringClassVersePathRow(Storage, *OwnerObject);
 	}
 } // namespace UE::Editor::DataStorage

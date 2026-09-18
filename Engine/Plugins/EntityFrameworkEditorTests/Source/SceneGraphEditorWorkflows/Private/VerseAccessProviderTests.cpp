@@ -1,0 +1,2340 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/Build.h"
+
+#if WITH_AUTOMATION_WORKER
+
+#include "Component.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "DataStorage/Scope/EditorDataScopeColumns.h"
+#include "Elements/Columns/TedsTypeInfoColumns.h"
+#include "Elements/Columns/TedsVersePathRegistryColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Entity.h"
+#include "EntityPrefab.h"
+#include "EntityTestUtils.h"
+#include "EntityTypedElementInterfaces.h"
+#include "EntityTypedElementSupport.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
+#include "IVerseAccessSpecifierProvider.h"
+#include "Internationalization/Text.h"
+#include "LevelEntity.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
+#include "ObjectTools.h"
+#include "Runtime/CoreUObject/Internal/UObject/UObjectArchetypeHelper.h"
+#include "SceneGraphEditorUtil.h"
+#include "SceneGraphUtil.h"
+#include "Templates/SubclassOf.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
+#include "TransformEntityComponent.h"
+#include "UObject/Class.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverriddenPropertySet.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+#include "VerseFields/VerseFieldsAPI.h"
+#include "VerseFields/VerseFieldsColumns.h"
+#include "VerseFields/VerseFieldsRelations.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
+#include "VerseVM/VVMVerseSubobjectBase.h"
+
+#define LOCTEXT_NAMESPACE "VerseAccessProviderTests"
+
+namespace FVerseAccessProviderTests
+{
+	using namespace UE::Editor::DataStorage;
+
+	struct FMappedKey
+	{
+		FName Domain;
+		FMapKey Key;
+	};
+
+	struct FPathRowSnapshotEntry
+	{
+		FString Path;
+		RowHandle BeforeRow = InvalidRowHandle;
+	};
+
+	using FPathRowSnapshot = TArray<FPathRowSnapshotEntry>;
+
+	struct FRegisteredClass
+	{
+		UEntityPrefab* Prefab = nullptr;
+		UClass* Class = nullptr;
+		RowHandle VerseRow = InvalidRowHandle;
+		RowHandle TypeRow = InvalidRowHandle;
+		FString Path;
+	};
+
+	struct FSharedClassMapping
+	{
+		const UClass* Class = nullptr;
+		FString Path;
+		RowHandle VerseRow = InvalidRowHandle;
+		RowHandle TypeRow = InvalidRowHandle;
+	};
+
+	struct FScopedExternalPackage
+	{
+		FScopedExternalPackage(UObject& InObject, UPackage* Package)
+			: Object(InObject)
+			, OriginalPackage(InObject.GetExternalPackage())
+		{
+			Object.SetExternalPackage(Package);
+		}
+
+		~FScopedExternalPackage()
+		{
+			Object.SetExternalPackage(OriginalPackage);
+		}
+
+		UObject& Object;
+		UPackage* OriginalPackage;
+	};
+
+	static void MakeGloballyUniqueTestAssetPathName(const FString& Path, FString& PackageName, FString& Name)
+	{
+		Name = Name + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		PackageName = Path / Name;
+	}
+
+	BEGIN_DEFINE_SPEC(FVerseAccessProviderTestFixture, "SceneGraph.VerseAccessProvider",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+		TUniquePtr<FEntityTestHelpers::FEntityTestContext> TestContext = nullptr;
+		UWorld* OtherWorld = nullptr;
+		ICoreProvider* Storage = nullptr;
+		ICompatibilityProvider* Compatibility = nullptr;
+		IVerseAccessSpecifierProvider* Provider = nullptr;
+
+		FString RunId;
+		FString DomainPath;
+		FString ModuleAPath;
+		FString ModuleAChildPath;
+		FString ModuleBPath;
+		FString EpicDomainPath;
+		FString EpicModulePath;
+		RowHandle DomainRow = InvalidRowHandle;
+		RowHandle ModuleARow = InvalidRowHandle;
+		RowHandle ModuleAChildRow = InvalidRowHandle;
+		RowHandle ModuleBRow = InvalidRowHandle;
+		RowHandle EpicDomainRow = InvalidRowHandle;
+		RowHandle EpicModuleRow = InvalidRowHandle;
+
+		RelationTypeHandle ChildOfRelation = InvalidRelationTypeHandle;
+		RelationTypeHandle SubClassRelation = InvalidRelationTypeHandle;
+		RelationTypeHandle FieldOfRelation = InvalidRelationTypeHandle;
+		RelationTypeHandle FieldValueOfRelation = InvalidRelationTypeHandle;
+		FHierarchyHandle TypeHierarchy;
+
+		TArray<RowHandle> RowsToRemove;
+		TArray<RowHandle> ScopeRowsToRemove;
+		TArray<FMappedKey> MappingsToRemove;
+		TArray<UObject*> Assets;
+		TArray<UObject*> RootedObjects;
+		TArray<UObject*> CachedArchetypeObjects;
+		TArray<UObject*> OverrideObjects;
+		FPathRowSnapshot SharedPathSnapshot;
+		TArray<FSharedClassMapping> SharedClassMappings;
+		bool bRegisteredTestMountPoint = false;
+		bool bReady = false;
+
+		static FString TestMountContentDir()
+		{
+			return FPaths::ProjectIntermediateDir() / TEXT("SceneGraphTestsAutomation/");
+		}
+
+		FString MakeSyntheticPath(const TCHAR* Suffix) const
+		{
+			return FString::Printf(TEXT("/accessprovidertests%s.com/%s"), *RunId, Suffix);
+		}
+
+		FString LastPathSegment(FStringView Path) const
+		{
+			const FString PathString(Path);
+			const int32 Index = FindLastVersePathSeparator(Path);
+			return Index == INDEX_NONE ? PathString : PathString.RightChop(Index + 1);
+		}
+
+		TableHandle RequireTable(FName TableName)
+		{
+			const TableHandle Table = Storage->FindTable(TableName);
+			if (Table == InvalidTableHandle)
+			{
+				AddError(FString::Printf(TEXT("Expected table '%s' to be registered."), *TableName.ToString()));
+			}
+			return Table;
+		}
+
+		RowHandle AddTrackedRow(FName TableName)
+		{
+			const TableHandle Table = RequireTable(TableName);
+			if (Table == InvalidTableHandle)
+			{
+				return InvalidRowHandle;
+			}
+
+			const RowHandle Row = Storage->AddRow(Table);
+			RowsToRemove.Add(Row);
+			return Row;
+		}
+
+		RowHandle AddEditingScope(FStringView Path, RowHandle RootRow)
+		{
+			const RowHandle ScopeRow = Storage->AddScopeRow(TEXT("VerseAccessProviderTest"), InvalidRowHandle);
+			ScopeRowsToRemove.Add(ScopeRow);
+			FEditingVerseScopeStack ScopeStack;
+			FEditingVerseScopeEntry& Entry = ScopeStack.Stack.AddDefaulted_GetRef();
+			Entry.VersePath = FString(Path);
+			Entry.RootRow = RootRow;
+			Storage->SetScopeData<FEditingVerseScopeStack>(ScopeRow, MoveTemp(ScopeStack));
+			return ScopeRow;
+		}
+
+		void TrackMapping(FName Domain, FMapKey Key)
+		{
+			MappingsToRemove.Add(FMappedKey{ Domain, MoveTemp(Key) });
+		}
+
+		bool RequireReady()
+		{
+			if (!bReady)
+			{
+				AddError(TEXT("Verse access provider fixture did not finish setup."));
+				return false;
+			}
+			return true;
+		}
+
+		void MapTrackedPath(const FString& Path, RowHandle Row)
+		{
+			const RowHandle Existing = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
+			if (Existing != InvalidRowHandle && Existing != Row && Storage->IsRowAvailable(Existing))
+			{
+				AddError(FString::Printf(TEXT("Synthetic Verse path '%s' was already mapped to a live row."), *Path));
+				return;
+			}
+			if (Existing != InvalidRowHandle && Existing != Row)
+			{
+				Storage->RemoveRowMapping(VersePathMappingDomain, FMapKeyView(Path));
+			}
+			Storage->MapRow(VersePathMappingDomain, FMapKey(Path), Row);
+			TrackMapping(VersePathMappingDomain, FMapKey(Path));
+		}
+
+		FPathRowSnapshot SnapshotPathRows(TConstArrayView<FString> Paths) const
+		{
+			FPathRowSnapshot Snapshot;
+			Snapshot.Reserve(Paths.Num());
+			for (const FString& Path : Paths)
+			{
+				Snapshot.Add(FPathRowSnapshotEntry{
+					.Path = Path,
+					.BeforeRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path)),
+				});
+			}
+			return Snapshot;
+		}
+
+		FPathRowSnapshot SnapshotSharedRootRows() const
+		{
+			const FString Paths[] =
+			{
+				TEXT("/fortnite.com"),
+				TEXT("/fortnite.com/SceneGraphTests"),
+				TEXT("/fortnite.com/scenegraphtests"),
+			};
+			return SnapshotPathRows(Paths);
+		}
+
+		FPathRowSnapshot SnapshotAnticipatedFactoryAncestors() const
+		{
+			const FString UniqueModulePath = FString::Printf(TEXT("/fortnite.com/SceneGraphTests/AccessProvider%s"), *RunId);
+			const FString LowerUniqueModulePath = FString::Printf(TEXT("/fortnite.com/scenegraphtests/AccessProvider%s"), *RunId);
+			const FString Paths[] =
+			{
+				TEXT("/fortnite.com"),
+				TEXT("/fortnite.com/SceneGraphTests"),
+				TEXT("/fortnite.com/scenegraphtests"),
+				UniqueModulePath,
+				LowerUniqueModulePath,
+			};
+
+			return SnapshotPathRows(Paths);
+		}
+
+		const FPathRowSnapshotEntry* FindSnapshotEntry(const FPathRowSnapshot& Snapshot, const FString& Path) const
+		{
+			return Snapshot.FindByPredicate(
+				[&Path](const FPathRowSnapshotEntry& Entry)
+				{
+					return Entry.Path.Equals(Path, ESearchCase::CaseSensitive);
+				});
+		}
+
+		void TrackPathRowCreatedSinceSnapshot(const FString& Path, const FPathRowSnapshot& Snapshot)
+		{
+			const FPathRowSnapshotEntry* Entry = FindSnapshotEntry(Snapshot, Path);
+			const RowHandle BeforeRow = Entry ? Entry->BeforeRow : InvalidRowHandle;
+			const RowHandle AfterRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
+			if ((BeforeRow == InvalidRowHandle || !Storage->IsRowAvailable(BeforeRow))
+				&& AfterRow != InvalidRowHandle
+				&& Storage->IsRowAvailable(AfterRow))
+			{
+				RowsToRemove.AddUnique(AfterRow);
+				TrackMapping(VersePathMappingDomain, FMapKey(Path));
+			}
+		}
+
+		void TrackRowsCreatedSinceFactorySnapshot(const FPathRowSnapshot& Snapshot)
+		{
+			for (const FPathRowSnapshotEntry& Entry : Snapshot)
+			{
+				TrackPathRowCreatedSinceSnapshot(Entry.Path, Snapshot);
+			}
+		}
+
+		RowHandle AddPathRow(FName TableName, const FString& Path, RowHandle ParentRow = InvalidRowHandle)
+		{
+			const RowHandle Row = AddTrackedRow(TableName);
+			if (Row == InvalidRowHandle)
+			{
+				return InvalidRowHandle;
+			}
+
+			if (FVersePathNameSegmentColumn* Segment = Storage->GetColumn<FVersePathNameSegmentColumn>(Row))
+			{
+				Segment->NameSegment = FName(LastPathSegment(Path));
+			}
+			else
+			{
+				Storage->AddColumn(Row, FVersePathNameSegmentColumn{ .NameSegment = FName(LastPathSegment(Path)) });
+			}
+
+			MapTrackedPath(Path, Row);
+			if (ParentRow != InvalidRowHandle)
+			{
+				Storage->CreateRelation(ChildOfRelation, Row, ParentRow);
+			}
+			return Row;
+		}
+
+		RowHandle AddDomainRow(const FString& Path, bool bEpicInternal = false)
+		{
+			const RowHandle Row = AddPathRow(VersePathDomainTableName, Path);
+			if (bEpicInternal && Row != InvalidRowHandle)
+			{
+				Storage->AddColumn<FVersePathEpicInternalTag>(Row);
+			}
+			return Row;
+		}
+
+		RowHandle AddModuleRow(const FString& Path, RowHandle ParentRow)
+		{
+			return AddPathRow(VersePathModuleTableName, Path, ParentRow);
+		}
+
+		void SetClassAccess(RowHandle Row, EVerseAccessLevel ReadAccess, EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Public)
+		{
+			if (FVersePathReadAccessColumn* Read = Storage->GetColumn<FVersePathReadAccessColumn>(Row))
+			{
+				Read->ReadAccess = ReadAccess;
+			}
+			else
+			{
+				Storage->AddColumn(Row, FVersePathReadAccessColumn{ .ReadAccess = ReadAccess });
+			}
+
+			if (FVersePathConstructorAccessColumn* Constructor = Storage->GetColumn<FVersePathConstructorAccessColumn>(Row))
+			{
+				Constructor->ConstructorAccess = ConstructorAccess;
+			}
+			else
+			{
+				Storage->AddColumn(Row, FVersePathConstructorAccessColumn{ .ConstructorAccess = ConstructorAccess });
+			}
+		}
+
+		void ReparentPathRow(RowHandle Row, RowHandle ParentRow)
+		{
+			const RowHandle ExistingParent = Storage->GetRelationObject(ChildOfRelation, Row);
+			if (ExistingParent != InvalidRowHandle && ExistingParent != ParentRow)
+			{
+				Storage->DestroyRelation(ChildOfRelation, Row, ExistingParent);
+			}
+			if (ParentRow != InvalidRowHandle && ExistingParent != ParentRow)
+			{
+				Storage->CreateRelation(ChildOfRelation, Row, ParentRow);
+			}
+		}
+
+		UEntityPrefab* CreateTestPrefab(FString Name, TSubclassOf<verse::entity> BaseType = verse::entity::StaticClass())
+		{
+			FString PackageName;
+			MakeGloballyUniqueTestAssetPathName(
+				FString::Printf(TEXT("/SceneGraphTests/AccessProvider%s"), *RunId),
+				PackageName,
+				Name);
+
+			const FPathRowSnapshot FactoryAncestorSnapshot = SnapshotAnticipatedFactoryAncestors();
+			UEntityPrefab* Prefab = UE::SceneGraphUtil::CreatePrefabOfType(BaseType, Name, PackageName);
+			TrackRowsCreatedSinceFactorySnapshot(FactoryAncestorSnapshot);
+			if (!Prefab)
+			{
+				AddError(TEXT("Expected prefab to be valid."));
+				return nullptr;
+			}
+			Assets.Add(Prefab);
+
+			if (!Prefab->GeneratedClass)
+			{
+				AddError(TEXT("Expected prefab to have a generated class."));
+				return nullptr;
+			}
+			if (!Prefab->GeneratedClass->GetVersePath().IsValid())
+			{
+				AddError(TEXT("Expected the prefab generated class to have a Verse path."));
+				return nullptr;
+			}
+			const FString ClassPath = NormalizedPathFor(*Prefab->GeneratedClass.Get());
+			TrackPathRowCreatedSinceSnapshot(ClassPath, FactoryAncestorSnapshot);
+			TrackOwnedVersePathAncestors(ClassPath, FactoryAncestorSnapshot);
+			TrackTypeRowForClassIfPresent(*Prefab->GeneratedClass.Get());
+			return Prefab;
+		}
+
+		void TrackOwnedVersePathAncestors(FStringView LeafPath, const FPathRowSnapshot& Snapshot)
+		{
+			FStringView Remaining = LeafPath;
+			while (true)
+			{
+				const int32 Separator = FindLastVersePathSeparator(Remaining);
+				if (Separator <= 0)
+				{
+					break;
+				}
+
+				const FString AncestorPath(Remaining.Left(Separator));
+				if (AncestorPath.Contains(RunId) || FindSnapshotEntry(Snapshot, AncestorPath) != nullptr)
+				{
+					TrackPathRowCreatedSinceSnapshot(AncestorPath, Snapshot);
+				}
+				Remaining = Remaining.Left(Separator);
+			}
+		}
+
+		FString NormalizedPathFor(const UClass& Class) const
+		{
+			return NormalizeVersePathForLookup(Class.GetVersePath().ToString());
+		}
+
+		void TrackTypeRowForClassIfPresent(const UClass& Class)
+		{
+			const RowHandle TypeRow = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(&Class));
+			if (TypeRow != InvalidRowHandle && Storage->IsRowAvailable(TypeRow))
+			{
+				RowsToRemove.AddUnique(TypeRow);
+				TrackMapping(TypeInfo::TypeMappingDomain, FMapKey(&Class));
+			}
+		}
+
+		FRegisteredClass RegisterClassInModule(UEntityPrefab& Prefab, RowHandle ParentModule, EVerseAccessLevel ReadAccess = EVerseAccessLevel::Public)
+		{
+			FRegisteredClass Result;
+			Result.Prefab = &Prefab;
+			Result.Class = Prefab.GeneratedClass.Get();
+			Result.Path = NormalizedPathFor(*Result.Class);
+
+			RowHandle Row = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Result.Path));
+			if (Row == InvalidRowHandle || !Storage->IsRowAvailable(Row))
+			{
+				if (Row != InvalidRowHandle)
+				{
+					Storage->RemoveRowMapping(VersePathMappingDomain, FMapKeyView(Result.Path));
+				}
+				Row = AddTrackedRow(VersePathClassTableName);
+				MapTrackedPath(Result.Path, Row);
+			}
+			else
+			{
+				RowsToRemove.AddUnique(Row);
+				TrackMapping(VersePathMappingDomain, FMapKey(Result.Path));
+			}
+
+			if (FVersePathNameSegmentColumn* Segment = Storage->GetColumn<FVersePathNameSegmentColumn>(Row))
+			{
+				Segment->NameSegment = FName(LastPathSegment(Result.Path));
+			}
+			else
+			{
+				Storage->AddColumn(Row, FVersePathNameSegmentColumn{ .NameSegment = FName(LastPathSegment(Result.Path)) });
+			}
+			Storage->AddColumn<FVersePathKindClassTag>(Row);
+			SetClassAccess(Row, ReadAccess);
+			Storage->RemoveColumn<FVersePathAccessAuthoredTag>(Row);
+			Storage->RemoveColumn<FVersePathEpicInternalTag>(Row);
+			ReparentPathRow(Row, ParentModule);
+
+			Result.VerseRow = Row;
+			return Result;
+		}
+
+		void RegisterSubclass(const FRegisteredClass& Child, const FRegisteredClass& Parent)
+		{
+			if (Child.VerseRow != InvalidRowHandle && Parent.VerseRow != InvalidRowHandle)
+			{
+				Storage->CreateRelation(SubClassRelation, Child.VerseRow, Parent.VerseRow);
+			}
+		}
+
+		void SetTypeColumns(RowHandle TypeRow, const UClass& Class, const FString& VersePath)
+		{
+			Storage->AddColumn<FTypeInfoTag>(TypeRow);
+			Storage->AddColumn<FClassTypeInfoTag>(TypeRow);
+			if (FTypedElementClassTypeInfoColumn* ClassColumn = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(TypeRow))
+			{
+				ClassColumn->TypeInfo = &Class;
+			}
+			else
+			{
+				Storage->AddColumn(TypeRow, FTypedElementClassTypeInfoColumn{ .TypeInfo = &Class });
+			}
+
+			if (FTypeInfoVersePathColumn* VersePathColumn = Storage->GetColumn<FTypeInfoVersePathColumn>(TypeRow))
+			{
+				VersePathColumn->VersePath = FText::FromString(VersePath);
+			}
+			else
+			{
+				Storage->AddColumn(TypeRow, FTypeInfoVersePathColumn{ .VersePath = FText::FromString(VersePath) });
+			}
+		}
+
+		RowHandle RegisterTypeForClass(const FRegisteredClass& ClassInfo)
+		{
+			if (ClassInfo.Class == nullptr)
+			{
+				return InvalidRowHandle;
+			}
+
+			const RowHandle Existing = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(ClassInfo.Class));
+			if (Existing != InvalidRowHandle && Storage->IsRowAvailable(Existing))
+			{
+				RowsToRemove.AddUnique(Existing);
+				TrackMapping(TypeInfo::TypeMappingDomain, FMapKey(ClassInfo.Class));
+				SetTypeColumns(Existing, *ClassInfo.Class, ClassInfo.Path);
+				return Existing;
+			}
+
+			const RowHandle TypeRow = AddTrackedRow(TypeInfo::TypeTableName);
+			Storage->MapRow(TypeInfo::TypeMappingDomain, FMapKey(ClassInfo.Class), TypeRow);
+			TrackMapping(TypeInfo::TypeMappingDomain, FMapKey(ClassInfo.Class));
+			SetTypeColumns(TypeRow, *ClassInfo.Class, ClassInfo.Path);
+			return TypeRow;
+		}
+
+		FRegisteredClass RegisterComponentClass()
+		{
+			FRegisteredClass Result;
+			Result.Class = verse::transform_component::StaticClass();
+			Result.Path = NormalizedPathFor(*Result.Class);
+			Result.VerseRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Result.Path));
+			Result.TypeRow = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(Result.Class));
+			SharedClassMappings.Add(FSharedClassMapping{
+				.Class = Result.Class,
+				.Path = Result.Path,
+				.VerseRow = Result.VerseRow,
+				.TypeRow = Result.TypeRow,
+			});
+
+			if (Result.VerseRow == InvalidRowHandle)
+			{
+				Result.VerseRow = AddPathRow(VersePathClassTableName, Result.Path, ModuleARow);
+				SetClassAccess(Result.VerseRow, EVerseAccessLevel::Public);
+			}
+			if (Result.TypeRow == InvalidRowHandle)
+			{
+				Result.TypeRow = RegisterTypeForClass(Result);
+			}
+			TestTrue(TEXT("Expected native component Verse row to be available."), Storage->IsRowAvailable(Result.VerseRow));
+			TestTrue(TEXT("Expected native component TypeInfo row to be available."), Storage->IsRowAvailable(Result.TypeRow));
+			return Result;
+		}
+
+		RowHandle AddObjectRow(UObject& Object, bool bClassDefaultObject = false)
+		{
+			const RowHandle Row = AddTrackedRow(FName("Editor_StandardUObjectTable"));
+			if (Row == InvalidRowHandle)
+			{
+				return InvalidRowHandle;
+			}
+			if (FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
+			{
+				ObjectColumn->Object = &Object;
+			}
+			else
+			{
+				Storage->AddColumn(Row, FTypedElementUObjectColumn{ .Object = &Object });
+			}
+			if (FTypedElementClassTypeInfoColumn* ClassColumn = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(Row))
+			{
+				ClassColumn->TypeInfo = Object.GetClass();
+			}
+			else
+			{
+				Storage->AddColumn(Row, FTypedElementClassTypeInfoColumn{ .TypeInfo = Object.GetClass() });
+			}
+			if (bClassDefaultObject)
+			{
+				Storage->AddColumn<FTypedElementClassDefaultObjectTag>(Row);
+			}
+			return Row;
+		}
+
+		RowHandle AddMappedObjectRow(UObject& Object)
+		{
+			const RowHandle Row = AddObjectRow(Object);
+			if (Row == InvalidRowHandle)
+			{
+				return InvalidRowHandle;
+			}
+			const RowHandle Existing = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(&Object));
+			if (Existing != InvalidRowHandle && Existing != Row && Storage->IsRowAvailable(Existing))
+			{
+				AddError(FString::Printf(TEXT("Synthetic object '%s' was already mapped to a live row."), *Object.GetName()));
+				return InvalidRowHandle;
+			}
+			if (Existing != InvalidRowHandle && Existing != Row)
+			{
+				Storage->RemoveRowMapping(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(&Object));
+			}
+			Storage->MapRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(&Object), Row);
+			TrackMapping(ICompatibilityProvider::ObjectMappingDomain, FMapKey(&Object));
+			return Row;
+		}
+
+		UObject* GetClassDefaultObject(const FRegisteredClass& ClassInfo)
+		{
+			return ClassInfo.Class ? ClassInfo.Class->GetDefaultObject() : nullptr;
+		}
+
+		UBaseVerseSubobject* NewVerseSubobject(UObject& Outer, const FRegisteredClass& ClassInfo, FName Name)
+		{
+			if (ClassInfo.Class == nullptr)
+			{
+				return nullptr;
+			}
+
+			UObject* Object = NewObject<UObject>(&Outer, ClassInfo.Class, Name, RF_NoFlags);
+			UBaseVerseSubobject* Subobject = Cast<UBaseVerseSubobject>(Object);
+			if (!Subobject)
+			{
+				AddError(TEXT("Expected synthetic field value to derive from UBaseVerseSubobject."));
+				return nullptr;
+			}
+			Subobject->AddToRoot();
+			RootedObjects.Add(Subobject);
+			return Subobject;
+		}
+
+		void CacheArchetype(UObject& Object, UObject& Archetype)
+		{
+			FEditorCacheArchetypeManager::Get().CacheArchetype(&Object, &Archetype);
+			CachedArchetypeObjects.AddUnique(&Object);
+		}
+
+		void SetOwningAccess(UBaseVerseSubobject& Subobject, EVerseAccessLevel Access)
+		{
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(&Subobject, FVerseAccessSpecifier(Access));
+		}
+
+		void SetWasAdded(UObject& Object, bool bWasAdded)
+		{
+			FOverriddenPropertySet* Overrides = FOverridableManager::Get().RestoreOverrideOperation(
+				&Object,
+				bWasAdded ? EOverriddenPropertyOperation::Add : EOverriddenPropertyOperation::None,
+				/*bNeedsSubobjectTemplateInstantiation*/ false,
+				/*bDontClearOverrides*/ true);
+			TestNotNull(TEXT("Expected a declaration override record."), Overrides);
+			if (Overrides)
+			{
+				Overrides->SetWasAdded(bWasAdded);
+				TestEqual(TEXT("Expected declaration state to match the fixture."), Overrides->WasAdded(), bWasAdded);
+				OverrideObjects.AddUnique(&Object);
+			}
+		}
+
+		RowHandle AddFieldRow(RowHandle OwnerRow, RowHandle ValueRow = InvalidRowHandle)
+		{
+			const RowHandle FieldRow = AddTrackedRow(UE::EntityEditor::VerseFields::FieldTableName);
+			if (FieldRow == InvalidRowHandle)
+			{
+				return InvalidRowHandle;
+			}
+			Storage->AddColumn<FTedsEntityFieldTag>(FieldRow);
+			if (FObjectValueMementoColumn* Memento = Storage->GetColumn<FObjectValueMementoColumn>(FieldRow))
+			{
+				Memento->ObjectValueMemento = FName("SyntheticFieldValue");
+			}
+			else
+			{
+				Storage->AddColumn(FieldRow, FObjectValueMementoColumn{ .ObjectValueMemento = FName("SyntheticFieldValue") });
+			}
+			if (OwnerRow != InvalidRowHandle)
+			{
+				Storage->CreateRelation(FieldOfRelation, FieldRow, OwnerRow);
+			}
+			if (ValueRow != InvalidRowHandle)
+			{
+				Storage->CreateRelation(FieldValueOfRelation, ValueRow, FieldRow);
+			}
+			TestFalse(TEXT("Field has no Verse name segment."), Storage->HasColumns<FVersePathNameSegmentColumn>(FieldRow));
+			TestEqual(TEXT("Field has no Verse path parent."), Storage->GetRelationObject(ChildOfRelation, FieldRow), InvalidRowHandle);
+			return FieldRow;
+		}
+
+		void SetFieldReadAccess(RowHandle FieldRow, EVerseAccessLevel Access)
+		{
+			Storage->AddColumn(FieldRow, FVerseReadAccessColumn{ .ReadAccess = Access });
+		}
+
+		void MarkComponentField(RowHandle FieldRow)
+		{
+			Storage->RemoveColumn<FTedsEntityFieldTag>(FieldRow);
+			Storage->AddColumn<FTedsComponentFieldTag>(FieldRow);
+		}
+
+		void ExpectRead(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
+		{
+			const FVerseAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
+			TestEqual(Label, Result.Result, Expected);
+		}
+
+		void ExpectConstruct(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
+		{
+			const FVerseAccessResult Result = Provider->CanConstruct(*Storage, ScopeRow, TargetRow);
+			TestEqual(Label, Result.Result, Expected);
+		}
+
+		void ExpectReadNoVisibleType(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
+		{
+			const FVerseAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
+			TestEqual(Label, Result.Result, Expected);
+			TestEqual(TEXT("Expected VPR access result to have no visible TypeInfo row."), Result.VisibleTypeRow, InvalidRowHandle);
+			TestTrue(TEXT("Expected VPR access result to have no visible class."), Result.VisibleClass == nullptr);
+		}
+
+		void ExpectConstructNoVisibleType(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
+		{
+			const FVerseAccessResult Result = Provider->CanConstruct(*Storage, ScopeRow, TargetRow);
+			TestEqual(Label, Result.Result, Expected);
+			TestEqual(TEXT("Expected VPR construction result to have no visible TypeInfo row."), Result.VisibleTypeRow, InvalidRowHandle);
+			TestTrue(TEXT("Expected VPR construction result to have no visible class."), Result.VisibleClass == nullptr);
+		}
+
+		bool BuildCommonPathRows()
+		{
+			DomainPath = FString::Printf(TEXT("/accessprovidertests%s.com"), *RunId);
+			ModuleAPath = MakeSyntheticPath(TEXT("module_a"));
+			ModuleAChildPath = MakeSyntheticPath(TEXT("module_a/child"));
+			ModuleBPath = MakeSyntheticPath(TEXT("module_b"));
+			EpicDomainPath = MakeSyntheticPath(TEXT("epic"));
+			EpicModulePath = MakeSyntheticPath(TEXT("epic/module"));
+
+			DomainRow = AddDomainRow(DomainPath);
+			ModuleARow = AddModuleRow(ModuleAPath, DomainRow);
+			ModuleAChildRow = AddModuleRow(ModuleAChildPath, ModuleARow);
+			ModuleBRow = AddModuleRow(ModuleBPath, DomainRow);
+			EpicDomainRow = AddDomainRow(EpicDomainPath, true);
+			EpicModuleRow = AddModuleRow(EpicModulePath, EpicDomainRow);
+
+			TestEqual(TEXT("Expected normalized ModuleA path to resolve the synthetic module row."),
+				Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(ModuleAPath))),
+				ModuleARow);
+			TestEqual(TEXT("Expected normalized ModuleB path to resolve the synthetic module row."),
+				Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(ModuleBPath))),
+				ModuleBRow);
+
+			return DomainRow != InvalidRowHandle
+				&& ModuleARow != InvalidRowHandle
+				&& ModuleAChildRow != InvalidRowHandle
+				&& ModuleBRow != InvalidRowHandle
+				&& EpicDomainRow != InvalidRowHandle
+				&& EpicModuleRow != InvalidRowHandle;
+		}
+
+		bool RegisterCoreClasses(
+			FRegisteredClass& OutBase,
+			FRegisteredClass& OutDerived,
+			FRegisteredClass& OutUnrelated,
+			FRegisteredClass& OutValueType)
+		{
+			UEntityPrefab* BasePrefab = CreateTestPrefab(TEXT("AccessBase"));
+			UEntityPrefab* DerivedPrefab = BasePrefab && BasePrefab->GeneratedClass
+				? CreateTestPrefab(TEXT("AccessDerived"), BasePrefab->GeneratedClass.Get())
+				: nullptr;
+			UEntityPrefab* UnrelatedPrefab = CreateTestPrefab(TEXT("AccessUnrelated"));
+			UEntityPrefab* ValuePrefab = CreateTestPrefab(TEXT("AccessValue"));
+			if (!BasePrefab || !DerivedPrefab || !UnrelatedPrefab || !ValuePrefab)
+			{
+				return false;
+			}
+
+			OutBase = RegisterClassInModule(*BasePrefab, ModuleARow);
+			OutDerived = RegisterClassInModule(*DerivedPrefab, ModuleBRow);
+			OutUnrelated = RegisterClassInModule(*UnrelatedPrefab, ModuleBRow);
+			OutValueType = RegisterClassInModule(*ValuePrefab, ModuleARow);
+			RegisterSubclass(OutDerived, OutBase);
+			OutValueType.TypeRow = RegisterTypeForClass(OutValueType);
+			return OutBase.VerseRow != InvalidRowHandle
+				&& OutDerived.VerseRow != InvalidRowHandle
+				&& OutUnrelated.VerseRow != InvalidRowHandle
+				&& OutValueType.VerseRow != InvalidRowHandle
+				&& OutValueType.TypeRow != InvalidRowHandle;
+		}
+
+		RowHandle AddCdoObjectRow(const FRegisteredClass& ClassInfo)
+		{
+			UObject* CDO = GetClassDefaultObject(ClassInfo);
+			return CDO ? AddObjectRow(*CDO, true) : InvalidRowHandle;
+		}
+
+		RowHandle AddFieldWithValue(RowHandle OwnerRow, UObject& OwnerObject, const FRegisteredClass& ValueType, FName ValueName, UBaseVerseSubobject** OutValue = nullptr)
+		{
+			UBaseVerseSubobject* Value = NewVerseSubobject(OwnerObject, ValueType, ValueName);
+			if (OutValue)
+			{
+				*OutValue = Value;
+			}
+			if (!Value)
+			{
+				return InvalidRowHandle;
+			}
+
+			SetWasAdded(*Value, true);
+			const RowHandle ValueRow = AddObjectRow(*Value);
+			const RowHandle FieldRow = AddFieldRow(OwnerRow, ValueRow);
+			TestTrue(TEXT("Fresh field value establishes a local declaration."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
+			return FieldRow;
+		}
+
+		RowHandle AddRegisteredDeclarationField(
+			const FRegisteredClass& DeclaringClass,
+			const FRegisteredClass& ValueType,
+			EVerseAccessLevel Access,
+			FName ValueName,
+			UBaseVerseSubobject** OutValue = nullptr)
+		{
+			UObject* DeclaringCDO = GetClassDefaultObject(DeclaringClass);
+			const RowHandle DeclaringOwnerRow = AddCdoObjectRow(DeclaringClass);
+			if (!DeclaringCDO || DeclaringOwnerRow == InvalidRowHandle)
+			{
+				return InvalidRowHandle;
+			}
+
+			UBaseVerseSubobject* DeclaredValue = NewVerseSubobject(*DeclaringCDO, ValueType, ValueName);
+			if (OutValue)
+			{
+				*OutValue = DeclaredValue;
+			}
+			if (!DeclaredValue)
+			{
+				return InvalidRowHandle;
+			}
+			SetOwningAccess(*DeclaredValue, Access);
+			SetWasAdded(*DeclaredValue, true);
+
+			const RowHandle DeclaredValueRow = AddMappedObjectRow(*DeclaredValue);
+			const RowHandle DeclaredFieldRow = AddFieldRow(DeclaringOwnerRow, DeclaredValueRow);
+			SetFieldReadAccess(DeclaredFieldRow, Access);
+			return DeclaredFieldRow;
+		}
+
+		RowHandle AddInheritedFieldInstance(
+			const FRegisteredClass& InstanceOwnerClass,
+			const FRegisteredClass& ArchetypeOwnerClass,
+			const FRegisteredClass& ValueType,
+			FName ValueName,
+			UBaseVerseSubobject** OutValue = nullptr)
+		{
+			UObject* InstanceOwner = GetClassDefaultObject(InstanceOwnerClass);
+			UObject* ArchetypeOwner = GetClassDefaultObject(ArchetypeOwnerClass);
+			const RowHandle InstanceOwnerRow = AddCdoObjectRow(InstanceOwnerClass);
+			if (!InstanceOwner || !ArchetypeOwner || InstanceOwnerRow == InvalidRowHandle)
+			{
+				return InvalidRowHandle;
+			}
+
+			UBaseVerseSubobject* Value = NewVerseSubobject(*InstanceOwner, ValueType, ValueName);
+			if (OutValue)
+			{
+				*OutValue = Value;
+			}
+			if (!Value)
+			{
+				return InvalidRowHandle;
+			}
+			UObject* Archetype = FindObject<UObject>(ArchetypeOwner, *ValueName.ToString());
+			if (!Archetype)
+			{
+				AddError(TEXT("Expected synthetic archetype object to exist."));
+				return InvalidRowHandle;
+			}
+			CacheArchetype(*Value, *Archetype);
+			SetWasAdded(*Value, false);
+			TestEqual(TEXT("Expected synthetic field value to use the requested archetype."), Value->GetArchetype(), Archetype);
+
+			const RowHandle ValueRow = AddObjectRow(*Value);
+			return AddFieldRow(InstanceOwnerRow, ValueRow);
+		}
+
+		UWorld* CreateOtherWorld()
+		{
+			const FString WorldName = FString::Printf(TEXT("VerseAccessOtherWorld%s"), *RunId);
+			UPackage* Package = CreatePackage(*FString::Printf(TEXT("/SceneGraphTests/PeerLevel%s/%s"), *RunId, *WorldName));
+			OtherWorld = UWorld::CreateWorld(EWorldType::Editor, false, FName(WorldName), Package);
+			Package->SetFlags(RF_Transient | RF_Public);
+			Package->AddToRoot();
+			FWorldContext& WorldContext = GEngine->CreateNewWorldContext(OtherWorld->WorldType);
+			WorldContext.SetCurrentWorld(OtherWorld);
+			OtherWorld->InitializeActorsForPlay(FURL());
+			OtherWorld->BeginPlay();
+			return OtherWorld;
+		}
+
+		verse::entity* CreateNestedLevelParent(int32 NestingDepth = 3, UWorld* World = nullptr)
+		{
+			if (World == nullptr)
+			{
+				World = TestContext->TestWorld;
+			}
+			verse::entity* Parent = nullptr;
+			for (int32 Depth = 0; Depth < NestingDepth; ++Depth)
+			{
+				Parent = UE::SceneGraphUtil::CreateEntity(
+					UE::SceneGraphUtil::FCreateEntityParams(World).SetParentEntity(Parent));
+				if (!TestNotNull(TEXT("Level grouping entity was created."), Parent))
+				{
+					return nullptr;
+				}
+				if (NestingDepth > 3 && !TestTrue(TEXT("Deep fixture names stay below the FName path limit."),
+					Parent->Rename(TEXT("N"), nullptr, REN_DontCreateRedirectors | REN_NonTransactional)))
+				{
+					return nullptr;
+				}
+			}
+			TestEqual(TEXT("Grouping entities belong to the test level."), Parent->GetLevel(), World->PersistentLevel.Get());
+			TestNotNull(TEXT("Grouping entities belong to an ALevelEntity."), ALevelEntity::GetLevelEntityActor(Parent));
+			return Parent;
+		}
+
+		RowHandle RegisterWorldField(UObject& Owner, UBaseVerseSubobject& Value, RowHandle* OutValueRow = nullptr)
+		{
+			const RowHandle OwnerRow = AddObjectRow(Owner);
+			const RowHandle ValueRow = AddObjectRow(Value);
+			if (OutValueRow != nullptr)
+			{
+				*OutValueRow = ValueRow;
+			}
+			const RowHandle FieldRow = Cast<verse::component>(&Value) != nullptr
+				? UE::EntityEditor::VerseFields::FindOrCreateComponentFieldRow(
+					*Storage, OwnerRow, ValueRow, Value.GetClass(), Value.GetFName())
+				: UE::EntityEditor::VerseFields::FindOrCreateEntityFieldRow(
+					*Storage, OwnerRow, ValueRow, Value.GetClass(), Value.GetFName());
+			TestTrue(TEXT("Production field registration succeeds."), Storage->IsRowAssigned(FieldRow));
+			if (FieldRow != InvalidRowHandle)
+			{
+				RowsToRemove.AddUnique(FieldRow);
+			}
+			return FieldRow;
+		}
+
+	END_DEFINE_SPEC(FVerseAccessProviderTestFixture)
+
+	void FVerseAccessProviderTestFixture::Define()
+	{
+		BeforeEach([this]()
+		{
+			bReady = false;
+			if (!FPackageName::MountPointExists(TEXT("/SceneGraphTests/")))
+			{
+				FPackageName::RegisterMountPoint(TEXT("/SceneGraphTests/"), TestMountContentDir());
+				bRegisteredTestMountPoint = true;
+			}
+
+			RunId = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(12).ToLower();
+			TestContext = MakeUnique<FEntityTestHelpers::FEntityTestContext>(EWorldType::Editor);
+			Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+			Provider = GetVerseAccessSpecifierProvider();
+
+			TestNotNull(TEXT("Expected TEDS to be available."), Storage);
+			TestNotNull(TEXT("Expected TEDS compatibility to be available."), Compatibility);
+			TestNotNull(TEXT("Expected Verse access provider to be available."), Provider);
+			if (!Storage || !Compatibility || !Provider)
+			{
+				return;
+			}
+
+			ChildOfRelation = Storage->FindRelationType(VersePathChildOfRelationName);
+			SubClassRelation = Storage->FindRelationType(VersePathSubClassRelationName);
+			FieldOfRelation = Storage->FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
+			FieldValueOfRelation = Storage->FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
+			TypeHierarchy = Storage->FindHierarchyByName(TypeInfo::ClassHierarchyName);
+
+			TestTrue(TEXT("Expected VersePathChildOf relation."), ChildOfRelation != InvalidRelationTypeHandle);
+			TestTrue(TEXT("Expected VersePathSubClass relation."), SubClassRelation != InvalidRelationTypeHandle);
+			TestTrue(TEXT("Expected VerseFieldOf relation."), FieldOfRelation != InvalidRelationTypeHandle);
+			TestTrue(TEXT("Expected VerseFieldValueOf relation."), FieldValueOfRelation != InvalidRelationTypeHandle);
+			TestTrue(TEXT("Expected TypeInfo class hierarchy."), Storage->IsValidHierarchyHandle(TypeHierarchy));
+
+			const bool bRequiredHandlesReady =
+				ChildOfRelation != InvalidRelationTypeHandle
+				&& SubClassRelation != InvalidRelationTypeHandle
+				&& FieldOfRelation != InvalidRelationTypeHandle
+				&& FieldValueOfRelation != InvalidRelationTypeHandle
+				&& Storage->IsValidHierarchyHandle(TypeHierarchy);
+			if (!bRequiredHandlesReady)
+			{
+				return;
+			}
+
+			SharedPathSnapshot = SnapshotSharedRootRows();
+			bReady = BuildCommonPathRows();
+		});
+
+		AfterEach([this]()
+		{
+			for (UObject* Object : CachedArchetypeObjects)
+			{
+				if (Object)
+				{
+					FEditorCacheArchetypeManager::Get().ResetCacheArchetype(Object);
+				}
+			}
+			CachedArchetypeObjects.Empty();
+
+			for (UObject* Object : OverrideObjects)
+			{
+				if (Object)
+				{
+					FOverridableManager::Get().Disable(Object, /*bPropagateToSubObjects*/ false);
+				}
+			}
+			OverrideObjects.Empty();
+
+			if (Storage)
+			{
+				for (const RowHandle ScopeRow : ScopeRowsToRemove)
+				{
+					Storage->RemoveScopeRow(ScopeRow);
+					TestFalse(TEXT("Expected test editing scope to be removed."), Storage->IsRowAvailable(ScopeRow));
+				}
+				for (const FMappedKey& Mapping : MappingsToRemove)
+				{
+					Storage->RemoveRowMapping(Mapping.Domain, FMapKeyView(Mapping.Key));
+					TestEqual(TEXT("Expected synthetic row mapping to be removed."), Storage->LookupMappedRow(Mapping.Domain, FMapKeyView(Mapping.Key)), InvalidRowHandle);
+				}
+
+				for (int32 Index = RowsToRemove.Num() - 1; Index >= 0; --Index)
+				{
+					const RowHandle Row = RowsToRemove[Index];
+					if (Row != InvalidRowHandle && Storage->IsRowAvailable(Row))
+					{
+						Storage->RemoveRow(Row);
+					}
+					if (Row != InvalidRowHandle)
+					{
+						TestFalse(TEXT("Expected synthetic row to be removed."), Storage->IsRowAvailable(Row));
+					}
+				}
+			}
+
+			for (int32 Index = RootedObjects.Num() - 1; Index >= 0; --Index)
+			{
+				if (RootedObjects[Index] && RootedObjects[Index]->IsRooted())
+				{
+					RootedObjects[Index]->RemoveFromRoot();
+				}
+			}
+			RootedObjects.Empty();
+
+			if (OtherWorld)
+			{
+				UPackage* Package = OtherWorld->GetPackage();
+				OtherWorld->RemoveFromRoot();
+				OtherWorld->DestroyWorld(false);
+				GEngine->DestroyWorldContext(OtherWorld);
+				OtherWorld->MarkAsGarbage();
+				Package->RemoveFromRoot();
+				Package->MarkAsGarbage();
+				OtherWorld = nullptr;
+			}
+			TestContext.Reset();
+			ObjectTools::ForceDeleteObjects(Assets, false);
+			Assets.Empty();
+
+			if (Storage)
+			{
+				for (const FMappedKey& Mapping : MappingsToRemove)
+				{
+					TestEqual(TEXT("Expected synthetic row mapping to stay removed after asset deletion."), Storage->LookupMappedRow(Mapping.Domain, FMapKeyView(Mapping.Key)), InvalidRowHandle);
+				}
+				for (const RowHandle Row : RowsToRemove)
+				{
+					if (Row != InvalidRowHandle)
+					{
+						TestFalse(TEXT("Expected synthetic row to stay removed after asset deletion."), Storage->IsRowAvailable(Row));
+					}
+				}
+				for (const FPathRowSnapshotEntry& Entry : SharedPathSnapshot)
+				{
+					TestEqual(
+						TEXT("Expected shared Verse path mapping to remain unchanged."),
+						Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Entry.Path)),
+						Entry.BeforeRow);
+				}
+				for (const FSharedClassMapping& Mapping : SharedClassMappings)
+				{
+					TestEqual(TEXT("Shared native class Verse mapping is preserved."),
+						Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Mapping.Path)), Mapping.VerseRow);
+					TestEqual(TEXT("Shared native class TypeInfo mapping is preserved."),
+						Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(Mapping.Class)), Mapping.TypeRow);
+					if (Mapping.VerseRow != InvalidRowHandle)
+					{
+						TestTrue(TEXT("Shared native class Verse row remains available."), Storage->IsRowAvailable(Mapping.VerseRow));
+					}
+					if (Mapping.TypeRow != InvalidRowHandle)
+					{
+						TestTrue(TEXT("Shared native class TypeInfo row remains available."), Storage->IsRowAvailable(Mapping.TypeRow));
+					}
+				}
+			}
+			MappingsToRemove.Empty();
+			RowsToRemove.Empty();
+			ScopeRowsToRemove.Empty();
+			SharedPathSnapshot.Empty();
+			SharedClassMappings.Empty();
+
+			if (bRegisteredTestMountPoint)
+			{
+				FPackageName::UnRegisterMountPoint(TEXT("/SceneGraphTests/"), TestMountContentDir());
+				bRegisteredTestMountPoint = false;
+			}
+		});
+
+		It("AllowsPublicFieldWhenDeclarationCannotBeResolved", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const RowHandle FieldRow = AddFieldRow(InvalidRowHandle);
+			ExpectRead(TEXT("Public fallback for unresolved field declaration"), ModuleARow, FieldRow, EAccessResult::Full);
+		});
+
+		It("AllowsExplicitPublicFieldWhenOwnerCannotBeResolved", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const RowHandle FieldRow = AddFieldRow(InvalidRowHandle);
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Public);
+
+			ExpectRead(TEXT("Explicit public field with unresolved owner remains visible"), ModuleARow, FieldRow, EAccessResult::Full);
+		});
+
+		It("ReturnsExplicitFieldLevelWithoutResolvingOwner", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const RowHandle FieldRow = AddFieldRow(InvalidRowHandle);
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Internal);
+
+			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
+			TestTrue(TEXT("Expected explicit field level to be available."), Level.IsSet());
+			if (Level.IsSet())
+			{
+				TestEqual(TEXT("Expected field level to come from the explicit column."), Level.GetValue(), EVerseAccessLevel::Internal);
+			}
+			ExpectRead(TEXT("Restricted explicit field without owner is hidden"), ModuleARow, FieldRow, EAccessResult::Hidden);
+		});
+
+		It("ResolvesInternalFieldFromRegisteredDeclaringOwner", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("RegisteredInternal"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Internal);
+
+			ExpectRead(TEXT("Internal field allows declaring module"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Internal field allows child module"), ModuleAChildRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Internal field denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
+		It("ResolvesComponentFieldWithRestrictedOwnerAndNoValue", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldRow(BaseOwnerRow);
+			MarkComponentField(FieldRow);
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Internal);
+
+			ExpectRead(TEXT("Component field without value allows declaring module"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Component field without value denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
+		It("ResolvesPrivateFieldFromRegisteredDeclaringOwner", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("RegisteredPrivate"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+
+			ExpectRead(TEXT("Private field allows declaring class"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Private field denies subclass"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Private field denies unrelated class"), Unrelated.VerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
+		It("UsesRegisteredArchetypeDeclarationForInheritedField", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UBaseVerseSubobject* DeclaredValue = nullptr;
+			AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Internal, FName("InheritedRegistered"), &DeclaredValue);
+			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("InheritedRegistered"));
+			TestNotNull(TEXT("Expected registered declaration value."), DeclaredValue);
+
+			ExpectRead(TEXT("Inherited registered field allows declaring module"), Base.VerseRow, InstanceFieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Inherited registered field denies instance module"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+		});
+
+		It("UsesSerializedDeclaringScopeForNestedRegisteredField", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			UEntityPrefab* NestedOwnerPrefab = CreateTestPrefab(TEXT("NestedOwnerType"));
+			if (!NestedOwnerPrefab)
+			{
+				return;
+			}
+			FRegisteredClass NestedOwnerType = RegisterClassInModule(*NestedOwnerPrefab, ModuleBRow);
+			NestedOwnerType.TypeRow = RegisterTypeForClass(NestedOwnerType);
+			UBaseVerseSubobject* IntermediateOwner = NewVerseSubobject(*GetClassDefaultObject(Base), NestedOwnerType, FName("IntermediateOwner"));
+			if (!IntermediateOwner)
+			{
+				return;
+			}
+			const RowHandle IntermediateOwnerRow = AddObjectRow(*IntermediateOwner);
+			AddFieldRow(BaseOwnerRow, IntermediateOwnerRow);
+			UBaseVerseSubobject* NestedOwner = NewVerseSubobject(*IntermediateOwner, NestedOwnerType, FName("NestedOwner"));
+			if (!NestedOwner)
+			{
+				return;
+			}
+			const RowHandle NestedOwnerRow = AddObjectRow(*NestedOwner);
+			AddFieldRow(IntermediateOwnerRow, NestedOwnerRow);
+			const RowHandle FieldRow = AddFieldWithValue(NestedOwnerRow, *NestedOwner, ValueType, FName("NestedOwnedField"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+
+			TestEqual(TEXT("Field retains its direct declaring owner."), Storage->GetRelationObject(FieldOfRelation, FieldRow), NestedOwnerRow);
+			ExpectRead(TEXT("Declaring class reads a private field on its nested object"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Nested object's class is not the declaring class"), NestedOwnerType.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Subclass does not declare an inherited private field"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Same-module class does not declare the field"), ValueType.VerseRow, FieldRow, EAccessResult::Hidden);
+
+		});
+
+		It("DeniesRestrictedFieldWithDetachedDeclaringOwner", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UBaseVerseSubobject* OwnerWithoutCDO = NewVerseSubobject(*GetTransientPackage(), Base, FName("OwnerWithoutCDO"));
+			if (!OwnerWithoutCDO)
+			{
+				return;
+			}
+			const RowHandle OwnerRow = AddObjectRow(*OwnerWithoutCDO);
+			const RowHandle FieldRow = AddFieldRow(OwnerRow);
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Internal);
+
+			ExpectRead(TEXT("Detached owner does not establish its object's class as declaring class"), Base.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Internal field denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+			ExpectRead(TEXT("Private field requires a validated declaring definition"), Base.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Private field denies subclass"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
+
+		It("DeniesRegisteredInheritedFieldWhenDeclaringClassPathIsUnmapped", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle DeclaredFieldRow = AddRegisteredDeclarationField(
+				Base,
+				ValueType,
+				EVerseAccessLevel::Internal,
+				FName("RegisteredMissingDeclaringPath"));
+			if (DeclaredFieldRow == InvalidRowHandle)
+			{
+				return;
+			}
+
+			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("RegisteredMissingDeclaringPath"));
+			ExpectRead(TEXT("Registered inherited field allows declaration module before unmapping"), Base.VerseRow, InstanceFieldRow, EAccessResult::Full);
+			Storage->RemoveRowMapping(VersePathMappingDomain, FMapKeyView(Base.Path));
+
+			ExpectRead(TEXT("Registered inherited field requires its declaring class path mapping"), Base.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Registered inherited field does not fall back to queried owner mapping"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+		});
+
+
+		It("AllowsEpicInternalFieldFromDeclaringClassOrEpicDomain", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("EpicInternal"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::EpicInternal);
+
+			ExpectRead(TEXT("Epic internal caller can read EpicInternal field"), EpicModuleRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Non-Epic declaring class reads its EpicInternal field"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Other non-Epic class in the module is denied"), ValueType.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Non-Epic subclass is not the declaring class"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
+		const bool ComponentFieldCases[] = { false, true };
+		for (const bool bComponentField : ComponentFieldCases)
+		{
+			It(bComponentField ? "DeclaringClassReadsLocalNestedComponentAcrossAccessLevels" : "DeclaringClassReadsLocalNestedEntityAcrossAccessLevels",
+				[this, bComponentField]()
+				{
+					if (!RequireReady())
+					{
+						return;
+					}
+					FRegisteredClass Base;
+					FRegisteredClass Derived;
+					FRegisteredClass Unrelated;
+					FRegisteredClass ValueType;
+					if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+					{
+						return;
+					}
+					const FRegisteredClass FieldValueType = bComponentField ? RegisterComponentClass() : ValueType;
+					UBaseVerseSubobject* LocalOwner = NewVerseSubobject(*GetClassDefaultObject(Base), Unrelated, FName("LocalNestedOwner"));
+					if (!LocalOwner)
+					{
+						return;
+					}
+					const RowHandle OwnerRow = AddObjectRow(*LocalOwner);
+					UBaseVerseSubobject* DeclaredValue = nullptr;
+					const RowHandle FieldRow = AddFieldWithValue(OwnerRow, *LocalOwner, FieldValueType, FName("LocalDeclaration"), &DeclaredValue);
+					if (!DeclaredValue || FieldRow == InvalidRowHandle)
+					{
+						return;
+					}
+					if (bComponentField)
+					{
+						MarkComponentField(FieldRow);
+						TestNotNull(TEXT("Expected an actual component value."), Cast<verse::transform_component>(DeclaredValue));
+					}
+					SetWasAdded(*DeclaredValue, true);
+					SetOwningAccess(*DeclaredValue, EVerseAccessLevel::Private);
+					SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+
+					TestEqual(TEXT("Nested field's declaring owner is its direct owner."), Storage->GetRelationObject(FieldOfRelation, FieldRow), OwnerRow);
+					ExpectRead(TEXT("Declaring class reads private local declaration"), Base.VerseRow, FieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Nested object's class is not the declaring class"), Unrelated.VerseRow, FieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Subclass does not declare a private declaration"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Same-module class does not declare a private declaration"), ValueType.VerseRow, FieldRow, EAccessResult::Hidden);
+
+					SetOwningAccess(*DeclaredValue, EVerseAccessLevel::Public);
+					SetFieldReadAccess(FieldRow, EVerseAccessLevel::Public);
+					ExpectRead(TEXT("Declaring class can make its field public"), Base.VerseRow, FieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Public declaration permits another class"), Unrelated.VerseRow, FieldRow, EAccessResult::Full);
+
+					SetOwningAccess(*DeclaredValue, EVerseAccessLevel::EpicInternal);
+					SetFieldReadAccess(FieldRow, EVerseAccessLevel::EpicInternal);
+					ExpectRead(TEXT("Non-Epic declaring class reads its EpicInternal declaration"), Base.VerseRow, FieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Epic scope reads EpicInternal declaration"), EpicModuleRow, FieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Non-Epic peer is not granted declaring-class permission"), ValueType.VerseRow, FieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Non-Epic subclass is not granted declaring-class permission"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+				});
+
+			It(bComponentField ? "PreservesNestedComponentDeclarationAcrossPrefabs" : "PreservesNestedEntityDeclarationAcrossPrefabs",
+				[this, bComponentField]()
+				{
+					if (!RequireReady())
+					{
+						return;
+					}
+					FRegisteredClass Base;
+					FRegisteredClass Derived;
+					FRegisteredClass Unrelated;
+					FRegisteredClass ValueType;
+					if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+					{
+						return;
+					}
+					const FRegisteredClass FieldValueType = bComponentField ? RegisterComponentClass() : ValueType;
+					UBaseVerseSubobject* OriginalValue = nullptr;
+					const RowHandle OriginalFieldRow = AddRegisteredDeclarationField(
+						Unrelated, FieldValueType, EVerseAccessLevel::Private, FName("OriginalPrivate"), &OriginalValue);
+					UBaseVerseSubobject* PlacedOwner = NewVerseSubobject(*GetClassDefaultObject(Base), Unrelated, FName("PlacedOwner"));
+					if (!OriginalValue || !PlacedOwner || OriginalFieldRow == InvalidRowHandle)
+					{
+						return;
+					}
+					const RowHandle PlacedOwnerRow = AddObjectRow(*PlacedOwner);
+					UBaseVerseSubobject* InheritedValue = NewVerseSubobject(*PlacedOwner, FieldValueType, FName("OriginalPrivate"));
+					if (!InheritedValue)
+					{
+						return;
+					}
+					CacheArchetype(*InheritedValue, *OriginalValue);
+					SetWasAdded(*InheritedValue, false);
+					const RowHandle InheritedFieldRow = AddFieldRow(PlacedOwnerRow, AddObjectRow(*InheritedValue));
+					if (bComponentField)
+					{
+						MarkComponentField(OriginalFieldRow);
+						MarkComponentField(InheritedFieldRow);
+						TestNotNull(TEXT("Expected an inherited component value."), Cast<verse::transform_component>(InheritedValue));
+					}
+					ExpectRead(TEXT("Original prefab reads its inherited private declaration"), Unrelated.VerseRow, InheritedFieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Containing prefab does not declare the original private field"), Base.VerseRow, InheritedFieldRow, EAccessResult::Hidden);
+					const RowHandle OriginalOwnerRow = Storage->GetRelationObject(FieldOfRelation, OriginalFieldRow);
+					AddFieldRow(AddCdoObjectRow(Base), OriginalOwnerRow);
+					ExpectRead(TEXT("Enclosing field ownership does not change the original declaring class"), Unrelated.VerseRow, InheritedFieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Enclosing field owner cannot read the original private declaration"), Base.VerseRow, InheritedFieldRow, EAccessResult::Hidden);
+
+					UBaseVerseSubobject* ExtensionValue = NewVerseSubobject(*PlacedOwner, FieldValueType, FName("LocalExtension"));
+					if (!ExtensionValue)
+					{
+						return;
+					}
+					SetWasAdded(*ExtensionValue, true);
+					SetOwningAccess(*ExtensionValue, EVerseAccessLevel::Private);
+					const RowHandle ExtensionFieldRow = AddFieldRow(PlacedOwnerRow, AddMappedObjectRow(*ExtensionValue));
+					SetFieldReadAccess(ExtensionFieldRow, EVerseAccessLevel::Private);
+					if (bComponentField)
+					{
+						MarkComponentField(ExtensionFieldRow);
+					}
+					ExpectRead(TEXT("Containing prefab declares the local extension"), Base.VerseRow, ExtensionFieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Object class does not declare another prefab's extension"), Unrelated.VerseRow, ExtensionFieldRow, EAccessResult::Hidden);
+
+					UBaseVerseSubobject* DerivedOwner = NewVerseSubobject(*GetClassDefaultObject(Derived), Unrelated, FName("PlacedOwner"));
+					if (!DerivedOwner)
+					{
+						return;
+					}
+					UBaseVerseSubobject* DerivedExtension = NewVerseSubobject(*DerivedOwner, FieldValueType, FName("LocalExtension"));
+					if (!DerivedExtension)
+					{
+						return;
+					}
+					CacheArchetype(*DerivedExtension, *ExtensionValue);
+					SetWasAdded(*DerivedExtension, false);
+					const RowHandle DerivedFieldRow = AddFieldRow(AddObjectRow(*DerivedOwner), AddObjectRow(*DerivedExtension));
+					if (bComponentField)
+					{
+						MarkComponentField(DerivedFieldRow);
+					}
+					ExpectRead(TEXT("Inherited extension retains its original declaring class"), Base.VerseRow, DerivedFieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Derived prefab does not declare the inherited extension"), Derived.VerseRow, DerivedFieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Shared object type does not grant inherited extension access"), Unrelated.VerseRow, DerivedFieldRow, EAccessResult::Hidden);
+				});
+		}
+
+		It("AllowsNativeClassToReadItsPrivateField", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+			UClass* NativeClass = verse::entity::StaticClass();
+			if (!TestNull(TEXT("Native entity class is not Blueprint generated."), Cast<UBlueprintGeneratedClass>(NativeClass))
+				|| !TestTrue(TEXT("Native entity class has a Verse path."), NativeClass->GetVersePath().IsValid()))
+			{
+				return;
+			}
+			UObject* NativeCDO = NativeClass->GetDefaultObject(false);
+			if (!TestNotNull(TEXT("Native entity class already has a default object."), NativeCDO))
+			{
+				return;
+			}
+			const FString NativePath = NormalizedPathFor(*NativeClass);
+			RowHandle NativeVerseRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(NativePath));
+			SharedClassMappings.Add(FSharedClassMapping{
+				.Class = NativeClass,
+				.Path = NativePath,
+				.VerseRow = NativeVerseRow,
+				.TypeRow = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(NativeClass)),
+			});
+			if (NativeVerseRow == InvalidRowHandle)
+			{
+				NativeVerseRow = AddPathRow(VersePathClassTableName, NativePath, ModuleARow);
+				SetClassAccess(NativeVerseRow, EVerseAccessLevel::Public);
+			}
+			if (!TestTrue(TEXT("Native entity class Verse row is available."), Storage->IsRowAvailable(NativeVerseRow)))
+			{
+				return;
+			}
+			const RowHandle FieldRow = AddFieldRow(AddObjectRow(*NativeCDO, true));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+			ExpectRead(TEXT("Native class reads its own private field"), NativeVerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Another prefab cannot read the native class's private field"), Base.VerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
+		It("PreservesNestedDeclaringClassWithExternalPackage", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			UBaseVerseSubobject* Owner = NewVerseSubobject(*BaseCDO, Unrelated, FName("ExternalOwner"));
+			if (!Owner)
+			{
+				return;
+			}
+			UBaseVerseSubobject* DeclaredValue = nullptr;
+			const RowHandle FieldRow = AddFieldWithValue(AddObjectRow(*Owner), *Owner, ValueType, FName("ExternalValue"), &DeclaredValue);
+			if (!DeclaredValue)
+			{
+				return;
+			}
+			SetWasAdded(*DeclaredValue, true);
+			SetOwningAccess(*DeclaredValue, EVerseAccessLevel::Private);
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+			const FString PackageName = FString::Printf(TEXT("/Temp/VerseAccessProvider%s"), *RunId);
+			UPackage* ExternalPackage = CreatePackage(*PackageName);
+			if (!TestNotNull(TEXT("Expected a temporary external package."), ExternalPackage))
+			{
+				return;
+			}
+			ExternalPackage->SetFlags(RF_Transient);
+			ExternalPackage->AddToRoot();
+			RootedObjects.Add(ExternalPackage);
+			UPackage* OriginalOwnerPackage = Owner->GetExternalPackage();
+			UPackage* OriginalValuePackage = DeclaredValue->GetExternalPackage();
+			{
+				const FScopedExternalPackage OwnerPackageGuard(*Owner, ExternalPackage);
+				const FScopedExternalPackage ValuePackageGuard(*DeclaredValue, ExternalPackage);
+				TestEqual(TEXT("Owner uses the external package."), Owner->GetPackage(), ExternalPackage);
+				TestEqual(TEXT("Value uses the external package."), DeclaredValue->GetPackage(), ExternalPackage);
+				TestEqual(TEXT("Owner retains its physical serialized root."), Owner->GetOutermostObject(), BaseCDO);
+				TestEqual(TEXT("Value retains its physical serialized root."), DeclaredValue->GetOutermostObject(), BaseCDO);
+				ExpectRead(TEXT("External package does not change the declaring prefab"), Base.VerseRow, FieldRow, EAccessResult::Full);
+				ExpectRead(TEXT("External owner's object class is not the declaring prefab"), Unrelated.VerseRow, FieldRow, EAccessResult::Hidden);
+			}
+			TestEqual(TEXT("Owner's original external package is restored."), Owner->GetExternalPackage(), OriginalOwnerPackage);
+			TestEqual(TEXT("Value's original external package is restored."), DeclaredValue->GetExternalPackage(), OriginalValuePackage);
+			ExpectRead(TEXT("Restoring external packages preserves declaring-class access"), Base.VerseRow, FieldRow, EAccessResult::Full);
+		});
+
+		It("StopsAtLocalDeclarationWithoutAuthoredAccess", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+			UBaseVerseSubobject* RestrictedArchetype = nullptr;
+			AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Private, FName("RestrictedArchetype"), &RestrictedArchetype);
+			UBaseVerseSubobject* LocalValue = NewVerseSubobject(*GetClassDefaultObject(Derived), ValueType, FName("NewDeclaration"));
+			if (!RestrictedArchetype || !LocalValue)
+			{
+				return;
+			}
+			CacheArchetype(*LocalValue, *RestrictedArchetype);
+			SetWasAdded(*LocalValue, true);
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(LocalValue, FVerseAccessSpecifier{});
+			const RowHandle FieldRow = AddFieldRow(AddCdoObjectRow(Derived), AddObjectRow(*LocalValue));
+
+			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
+			TestFalse(TEXT("A local unset declaration does not inherit its archetype's Private setting."), Level.IsSet());
+			ExpectRead(TEXT("Unset declaration uses the Public default for its declaring class"), Derived.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Unset declaration uses the Public default for another class"), Unrelated.VerseRow, FieldRow, EAccessResult::Full);
+		});
+
+		It("SkipsRegisteredInheritedSpecifierWhenArchetypeWasNotAddedHere", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+			UBaseVerseSubobject* OriginalValue = nullptr;
+			AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Internal, FName("RegisteredMirror"), &OriginalValue);
+			UBaseVerseSubobject* MirrorValue = NewVerseSubobject(*GetClassDefaultObject(Derived), ValueType, FName("RegisteredMirror"));
+			if (!OriginalValue || !MirrorValue)
+			{
+				return;
+			}
+			SetOwningAccess(*MirrorValue, EVerseAccessLevel::Private);
+			CacheArchetype(*MirrorValue, *OriginalValue);
+			SetWasAdded(*MirrorValue, false);
+			const RowHandle MirrorFieldRow = AddFieldRow(AddCdoObjectRow(Derived), AddMappedObjectRow(*MirrorValue));
+			TestFalse(TEXT("Inherited mirror has no authored access column."), Storage->HasColumns<FVerseReadAccessColumn>(MirrorFieldRow));
+			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Unrelated, Derived, ValueType, FName("RegisteredMirror"));
+
+			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, InstanceFieldRow, EVerseAccessVerb::Read);
+			TestTrue(TEXT("Registered mirror preserves the original Internal setting."), Level.IsSet() && Level.GetValue() == EVerseAccessLevel::Internal);
+			ExpectRead(TEXT("Registered mirror resolves the original declaration scope"), Base.VerseRow, InstanceFieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Registered mirror's object class is not the declaring class"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+		});
+
+
+		It("DeniesFieldWhenDeclaringClassCannotReadAnyValueType", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+			Storage->SetParentRow(TypeHierarchy, ValueType.TypeRow, InvalidRowHandle);
+			UBaseVerseSubobject* DeclaredValue = nullptr;
+			const RowHandle FieldRow = AddFieldWithValue(
+				AddCdoObjectRow(Base), *GetClassDefaultObject(Base), ValueType, FName("HiddenValueType"), &DeclaredValue);
+			if (!DeclaredValue)
+			{
+				return;
+			}
+			SetOwningAccess(*DeclaredValue, EVerseAccessLevel::Private);
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+			ExpectRead(TEXT("Declaring class reads the field while its value type is public"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Private);
+			ExpectReadNoVisibleType(TEXT("Declaring-class permission cannot expose an inaccessible value type"), Base.VerseRow, FieldRow, EAccessResult::Hidden);
+			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
+			TestTrue(TEXT("Hidden value type leaves the authored Private setting intact."), Level.IsSet() && Level.GetValue() == EVerseAccessLevel::Private);
+		});
+
+		It("ReturnsPartialWhenValueTypeIsHiddenButReadableAncestorExists", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UEntityPrefab* ValueChildPrefab = CreateTestPrefab(TEXT("AccessValueChild"), ValueType.Class);
+			if (!ValueChildPrefab)
+			{
+				return;
+			}
+			FRegisteredClass ValueChild = RegisterClassInModule(*ValueChildPrefab, ModuleBRow, EVerseAccessLevel::Private);
+			ValueChild.TypeRow = RegisterTypeForClass(ValueChild);
+			Storage->SetParentRow(TypeHierarchy, ValueChild.TypeRow, ValueType.TypeRow);
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueChild, FName("PartialValueType"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+
+			const FVerseAccessResult Result = Provider->CanRead(*Storage, Base.VerseRow, FieldRow);
+			TestEqual(TEXT("Field with hidden value type is partially visible through readable ancestor."), Result.Result, EAccessResult::Partial);
+			TestEqual(TEXT("Partial result reports the readable ancestor TypeInfo row."), Result.VisibleTypeRow, ValueType.TypeRow);
+			const UClass* ExpectedVisibleClass = ValueType.Class;
+			TestEqual(TEXT("Partial result reports the readable ancestor class."), Result.VisibleClass, ExpectedVisibleClass);
+			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
+			TestTrue(TEXT("Private declaration remains authored after partial type visibility."), Level.IsSet() && Level.GetValue() == EVerseAccessLevel::Private);
+		});
+
+		It("ReturnsVisibleTypeForDirectTypeInfoAccess", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UEntityPrefab* ValueChildPrefab = CreateTestPrefab(TEXT("DirectAccessValueChild"), ValueType.Class);
+			if (!ValueChildPrefab)
+			{
+				return;
+			}
+			FRegisteredClass ValueChild = RegisterClassInModule(*ValueChildPrefab, ModuleBRow, EVerseAccessLevel::Private);
+			ValueChild.TypeRow = RegisterTypeForClass(ValueChild);
+			Storage->SetParentRow(TypeHierarchy, ValueChild.TypeRow, ValueType.TypeRow);
+
+			const FVerseAccessResult FullResult = Provider->CanRead(*Storage, Base.VerseRow, ValueType.TypeRow);
+			TestEqual(TEXT("Direct TypeInfo read returns Full."), FullResult.Result, EAccessResult::Full);
+			TestEqual(TEXT("Full TypeInfo read reports the target TypeInfo row."), FullResult.VisibleTypeRow, ValueType.TypeRow);
+			const UClass* ExpectedFullClass = ValueType.Class;
+			TestEqual(TEXT("Full TypeInfo read reports the target class."), FullResult.VisibleClass, ExpectedFullClass);
+
+			const FVerseAccessResult PartialResult = Provider->CanRead(*Storage, Base.VerseRow, ValueChild.TypeRow);
+			TestEqual(TEXT("Direct TypeInfo read returns Partial through readable ancestor."), PartialResult.Result, EAccessResult::Partial);
+			TestEqual(TEXT("Partial TypeInfo read reports the readable ancestor TypeInfo row."), PartialResult.VisibleTypeRow, ValueType.TypeRow);
+			TestEqual(TEXT("Partial TypeInfo read reports the readable ancestor class."), PartialResult.VisibleClass, ExpectedFullClass);
+		});
+
+		It("ShowsUnsetFieldsAddedUnderLevelGroups", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			UEntityPrefab* ValuePrefab = CreateTestPrefab(TEXT("LevelAddedValue"));
+			if (!ValuePrefab)
+			{
+				return;
+			}
+			FRegisteredClass ValueType = RegisterClassInModule(*ValuePrefab, ModuleARow);
+			ValueType.TypeRow = RegisterTypeForClass(ValueType);
+			RegisterComponentClass();
+
+			verse::entity* Parent = CreateNestedLevelParent();
+			if (!Parent)
+			{
+				return;
+			}
+			verse::entity* AddedEntity = UE::SceneGraphUtil::CreateEntity(
+				UE::SceneGraphUtil::FCreateEntityParams(TestContext->TestWorld.Get(), ValueType.Class).SetParentEntity(Parent));
+			if (!TestNotNull(TEXT("An entity was added in the level."), AddedEntity))
+			{
+				return;
+			}
+			verse::transform_component* AddedComponent = FEntityAutomationAccess::CreateComponent<verse::transform_component>(AddedEntity);
+			if (!TestNotNull(TEXT("A component was added in the level."), AddedComponent))
+			{
+				return;
+			}
+			const RowHandle EntityField = RegisterWorldField(*Parent, *AddedEntity);
+			const RowHandle ComponentField = RegisterWorldField(*AddedEntity, *AddedComponent);
+			for (const RowHandle FieldRow : { EntityField, ComponentField })
+			{
+				TestTrue(TEXT("The level field is a local declaration."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
+				TestFalse(TEXT("New level fields have no authored read policy."), Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read).IsSet());
+				TestEqual(TEXT("A level object has no declaring class scope."), ResolveFieldDeclaringClassVersePathRow(*Storage, FieldRow), InvalidRowHandle);
+				ExpectRead(TEXT("Unset level field is visible from its module"), ModuleARow, FieldRow, EAccessResult::Full);
+				ExpectRead(TEXT("Public default also allows another module"), ModuleBRow, FieldRow, EAccessResult::Full);
+			}
+
+			const FScopedExternalPackage RestoreEntityPackage(*AddedEntity, AddedEntity->GetExternalPackage());
+			Parent->SetSaveOwnedEntitiesAsExternalFiles(true);
+			UE::EntityOverrideHelpers::CreateExternalObjectPackage(Parent, AddedEntity, false);
+			TestTrue(TEXT("The production OFPE helper externalized the local entity."), AddedEntity->IsPackageExternal());
+			ExpectRead(TEXT("Production externalization preserves local entity visibility"), ModuleARow, EntityField, EAccessResult::Full);
+			ExpectRead(TEXT("Production externalization preserves component visibility"), ModuleARow, ComponentField, EAccessResult::Full);
+
+			UPackage* SharedPackage = CreatePackage(*FString::Printf(TEXT("/SceneGraphTests/LevelShared%s"), *RunId));
+			UPackage* ChildPackage = CreatePackage(*FString::Printf(TEXT("/SceneGraphTests/LevelChild%s"), *RunId));
+			const FScopedExternalPackage ParentExternal(*Parent, SharedPackage);
+			const FScopedExternalPackage EntityExternal(*AddedEntity, ChildPackage);
+			const FScopedExternalPackage ComponentExternal(*AddedComponent, ChildPackage);
+			ExpectRead(TEXT("Separately packaged local entity remains visible"), ModuleARow, EntityField, EAccessResult::Full);
+			ExpectRead(TEXT("Component sharing its owner's package remains visible"), ModuleARow, ComponentField, EAccessResult::Full);
+		});
+
+		It("ReadsPrivateLevelFieldsFromDeclaringModule", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			UWorld* LevelWorld = CreateOtherWorld();
+			if (!TestTrue(TEXT("The named test world has a real Verse path."), LevelWorld->GetVersePath().IsValid()))
+			{
+				return;
+			}
+			const FString WorldModulePath = FPaths::GetPath(LevelWorld->GetVersePath().ToString());
+			const RowHandle WorldModuleRow = AddModuleRow(WorldModulePath, InvalidRowHandle);
+			TestTrue(TEXT("The world's module is registered."), Storage->IsRowAvailable(WorldModuleRow));
+			UEntityPrefab* ValuePrefab = CreateTestPrefab(TEXT("PrivateLevelValue"));
+			if (!ValuePrefab)
+			{
+				return;
+			}
+			FRegisteredClass ValueType = RegisterClassInModule(*ValuePrefab, WorldModuleRow);
+			ValueType.TypeRow = RegisterTypeForClass(ValueType);
+			RegisterComponentClass();
+
+			verse::entity* Parent = CreateNestedLevelParent(3, LevelWorld);
+			if (!Parent)
+			{
+				return;
+			}
+			verse::entity* AddedEntity = UE::SceneGraphUtil::CreateEntity(
+				UE::SceneGraphUtil::FCreateEntityParams(LevelWorld, ValueType.Class).SetParentEntity(Parent));
+			if (!TestNotNull(TEXT("A local entity was created."), AddedEntity))
+			{
+				return;
+			}
+			verse::transform_component* AddedComponent = FEntityAutomationAccess::CreateComponent<verse::transform_component>(AddedEntity);
+			if (!TestNotNull(TEXT("A local component was created."), AddedComponent))
+			{
+				return;
+			}
+			UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(AddedEntity, FVerseAccessSpecifier(EVerseAccessLevel::Private));
+			UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(AddedComponent, FVerseAccessSpecifier(EVerseAccessLevel::Private));
+			RowHandle EntityValueRow = InvalidRowHandle;
+			RowHandle ComponentValueRow = InvalidRowHandle;
+			const RowHandle EntityField = RegisterWorldField(*Parent, *AddedEntity, &EntityValueRow);
+			const RowHandle ComponentField = RegisterWorldField(*AddedEntity, *AddedComponent, &ComponentValueRow);
+
+			const RowHandle LevelScopeRow = AddEditingScope(
+				WorldModulePath, AddObjectRow(*ALevelEntity::GetLevelEntityActor(Parent)->GetLevelEntity()));
+			verse::entity* OtherParent = CreateNestedLevelParent(1);
+			if (!OtherParent)
+			{
+				return;
+			}
+			const RowHandle OtherLevelRootRow = AddObjectRow(*ALevelEntity::GetLevelEntityActor(OtherParent)->GetLevelEntity());
+			const RowHandle OtherLevelScopeRow = AddEditingScope(WorldModulePath, OtherLevelRootRow);
+			const RowHandle OtherModuleScopeRow = AddEditingScope(ModuleBPath, OtherLevelRootRow);
+			const RowHandle PrefabRootRow = AddObjectRow(*ValueType.Class->GetDefaultObject(false));
+			const RowHandle PrefabScopeRow = AddEditingScope(ValueType.Path, PrefabRootRow);
+			FEditingVerseScopeStack ScopeStack = *Storage->GetScopeData<FEditingVerseScopeStack>(LevelScopeRow);
+			FEditingVerseScopeEntry& PrefabEntry = ScopeStack.Stack.AddDefaulted_GetRef();
+			PrefabEntry.VersePath = ValueType.Path;
+			PrefabEntry.RootRow = PrefabRootRow;
+			Storage->SetScopeData<FEditingVerseScopeStack>(LevelScopeRow, MoveTemp(ScopeStack));
+			const TPair<RowHandle, RowHandle> Fields[] = { { EntityField, EntityValueRow }, { ComponentField, ComponentValueRow } };
+			for (const TPair<RowHandle, RowHandle>& Field : Fields)
+			{
+				const RowHandle FieldRow = Field.Key;
+				const RowHandle ValueRow = Field.Value;
+				TestTrue(TEXT("The private field is declared in the level."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
+				const RowHandle LevelVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow);
+				TestEqual(TEXT("A level value resolves to the level's module with a prefab scope pushed."), LevelVerseRow, WorldModuleRow);
+				ExpectRead(TEXT("The declaring level reads its private field"), LevelVerseRow, FieldRow, EAccessResult::Full);
+				ExpectRead(TEXT("Another level in the same module reads the private field"),
+					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, OtherLevelScopeRow, ValueRow), FieldRow, EAccessResult::Full);
+				ExpectRead(TEXT("A prefab in the same module reads the private level field"),
+					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, PrefabScopeRow, ValueRow), FieldRow, EAccessResult::Full);
+				ExpectRead(TEXT("A scope in another module cannot read the private level field"),
+					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, OtherModuleScopeRow, ValueRow), FieldRow, EAccessResult::Hidden);
+			}
+
+			UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(AddedEntity, FVerseAccessSpecifier(EVerseAccessLevel::Public));
+			SetFieldReadAccess(EntityField, EVerseAccessLevel::Public);
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Private);
+			Storage->SetParentRow(TypeHierarchy, ValueType.TypeRow, InvalidRowHandle);
+			const FVerseAccessResult HiddenTypeResult = Provider->CanRead(*Storage,
+				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, EntityValueRow), EntityField);
+			TestEqual(TEXT("The level cannot expose an inaccessible type through a Public field."), HiddenTypeResult.Result, EAccessResult::Hidden);
+			TestEqual(TEXT("An inaccessible field type has no visible type row."), HiddenTypeResult.VisibleTypeRow, InvalidRowHandle);
+		});
+
+		It("ReadsPushedPrefabPrivateFieldWhileEditingInPlace", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const FHierarchyHandle ObjectHierarchy = Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+			if (!TestTrue(TEXT("The editor object hierarchy is registered."), Storage->IsValidHierarchyHandle(ObjectHierarchy)))
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle PrefabRootRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(PrefabRootRow, *BaseCDO, ValueType, FName("EditInPlacePrivate"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+			const RowHandle ValueRow = Storage->GetRelationSubject(FieldValueOfRelation, FieldRow);
+			if (!TestTrue(TEXT("The private field has a value row."), Storage->IsRowAvailable(ValueRow)))
+			{
+				return;
+			}
+			Storage->SetParentRow(ObjectHierarchy, ValueRow, PrefabRootRow);
+
+			verse::entity* Parent = CreateNestedLevelParent(1);
+			if (!Parent)
+			{
+				return;
+			}
+			const RowHandle LevelRootRow = AddObjectRow(*ALevelEntity::GetLevelEntityActor(Parent)->GetLevelEntity());
+			const RowHandle LevelValueRow = AddObjectRow(*Parent);
+			Storage->SetParentRow(ObjectHierarchy, LevelValueRow, LevelRootRow);
+			// The level sits in a module the prefab's private field does not admit, so only the pushed prefab entry can grant the read.
+			const RowHandle LevelScopeRow = AddEditingScope(ModuleBPath, LevelRootRow);
+			FEditingVerseScopeStack ScopeStack = *Storage->GetScopeData<FEditingVerseScopeStack>(LevelScopeRow);
+			FEditingVerseScopeEntry& PrefabEntry = ScopeStack.Stack.AddDefaulted_GetRef();
+			PrefabEntry.VersePath = Base.Path;
+			PrefabEntry.RootRow = PrefabRootRow;
+			Storage->SetScopeData<FEditingVerseScopeStack>(LevelScopeRow, MoveTemp(ScopeStack));
+
+			const RowHandle PrefabVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow);
+			TestEqual(TEXT("A value under the pushed prefab resolves to the prefab's class."), PrefabVerseRow, Base.VerseRow);
+			ExpectRead(TEXT("The pushed prefab reads its private field while edited in place"), PrefabVerseRow, FieldRow, EAccessResult::Full);
+			TestEqual(TEXT("No query row selects the innermost scope."),
+				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, InvalidRowHandle), Base.VerseRow);
+			const RowHandle LevelVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, LevelValueRow);
+			TestEqual(TEXT("A level value resolves to the level's module with a prefab scope pushed."), LevelVerseRow, ModuleBRow);
+			ExpectRead(TEXT("The enclosing level cannot read the pushed prefab's private field"), LevelVerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
+		It("ReadsInternalFieldFromDeclaringLevel", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			UWorld* LevelWorld = CreateOtherWorld();
+			if (!TestTrue(TEXT("The named test world has a real Verse path."), LevelWorld->GetVersePath().IsValid()))
+			{
+				return;
+			}
+			const FString WorldModulePath = FPaths::GetPath(LevelWorld->GetVersePath().ToString());
+			const RowHandle WorldModuleRow = AddModuleRow(WorldModulePath, InvalidRowHandle);
+			TestTrue(TEXT("The world's module is registered."), Storage->IsRowAvailable(WorldModuleRow));
+			RegisterComponentClass();
+			verse::entity* Owner = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(LevelWorld));
+			if (!TestNotNull(TEXT("The named world contains a local entity."), Owner))
+			{
+				return;
+			}
+			verse::transform_component* Component = FEntityAutomationAccess::CreateComponent<verse::transform_component>(Owner);
+			if (!TestNotNull(TEXT("The local entity contains a component."), Component))
+			{
+				return;
+			}
+			UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(Component, FVerseAccessSpecifier(EVerseAccessLevel::Internal));
+			RowHandle ValueRow = InvalidRowHandle;
+			const RowHandle FieldRow = RegisterWorldField(*Owner, *Component, &ValueRow);
+			TestTrue(TEXT("The Internal field is declared in the named world."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
+			const RowHandle LevelRootRow = AddObjectRow(*ALevelEntity::GetLevelEntityActor(Owner)->GetLevelEntity());
+			const RowHandle LevelScopeRow = AddEditingScope(WorldModulePath, LevelRootRow);
+			const RowHandle LevelVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow);
+			TestEqual(TEXT("The level scope resolves to the world's module row."), LevelVerseRow, WorldModuleRow);
+			ExpectRead(TEXT("The declaring level reads its Internal field"), LevelVerseRow, FieldRow, EAccessResult::Full);
+		});
+
+		struct FLevelFieldAccessCase
+		{
+			const TCHAR* Name;
+			EVerseAccessLevel Access;
+			EAccessResult ModuleAResult;
+			EAccessResult ModuleBResult;
+		};
+		const FLevelFieldAccessCase LevelAccessCases[] =
+		{
+			{ TEXT("DeniesPrivatePrefabFieldsInLevel"), EVerseAccessLevel::Private, EAccessResult::Hidden, EAccessResult::Hidden },
+			{ TEXT("AllowsInternalPrefabFieldsFromLevelModule"), EVerseAccessLevel::Internal, EAccessResult::Full, EAccessResult::Hidden },
+		};
+		for (const FLevelFieldAccessCase& AccessCase : LevelAccessCases)
+		{
+			It(AccessCase.Name, [this, AccessCase]()
+			{
+				if (!RequireReady())
+				{
+					return;
+				}
+				UEntityPrefab* OwnerPrefab = CreateTestPrefab(TEXT("LevelInheritedOwner"));
+				UEntityPrefab* ValuePrefab = CreateTestPrefab(TEXT("LevelInheritedValue"));
+				if (!OwnerPrefab || !ValuePrefab)
+				{
+					return;
+				}
+				FRegisteredClass OwnerType = RegisterClassInModule(*OwnerPrefab, ModuleARow);
+				FRegisteredClass ValueType = RegisterClassInModule(*ValuePrefab, ModuleARow);
+				ValueType.TypeRow = RegisterTypeForClass(ValueType);
+				RegisterComponentClass();
+
+				verse::entity* OwnerCDO = CastChecked<verse::entity>(GetClassDefaultObject(OwnerType));
+				verse::entity* DeclaredEntity = FEntityAutomationAccess::CreateEntity(OwnerCDO, ValueType.Class);
+				verse::transform_component* DeclaredComponent = FEntityAutomationAccess::CreateComponent<verse::transform_component>(OwnerCDO);
+				if (!TestNotNull(TEXT("Prefab has a declared entity."), DeclaredEntity) ||
+					!TestNotNull(TEXT("Prefab has a declared component."), DeclaredComponent))
+				{
+					return;
+				}
+				UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(DeclaredEntity, FVerseAccessSpecifier(AccessCase.Access));
+				UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(DeclaredComponent, FVerseAccessSpecifier(AccessCase.Access));
+
+				verse::entity* Parent = CreateNestedLevelParent();
+				if (!Parent)
+				{
+					return;
+				}
+				verse::entity* Instance = UE::SceneGraphUtil::CreateEntity(
+					UE::SceneGraphUtil::FCreateEntityParams(TestContext->TestWorld.Get(), OwnerType.Class).SetParentEntity(Parent));
+				if (!TestNotNull(TEXT("The prefab was placed in the level."), Instance))
+				{
+					return;
+				}
+				verse::entity* InheritedEntity = FindObject<verse::entity>(Instance, *DeclaredEntity->GetName());
+				verse::transform_component* InheritedComponent = Instance->GetComponentByType<verse::transform_component>();
+				if (!TestNotNull(TEXT("Placed prefab contains its entity field."), InheritedEntity) ||
+					!TestNotNull(TEXT("Placed prefab contains its component field."), InheritedComponent))
+				{
+					return;
+				}
+				TestEqual(TEXT("Placed entity inherits the prefab declaration."), InheritedEntity->GetArchetype(), static_cast<UObject*>(DeclaredEntity));
+				TestEqual(TEXT("Placed component inherits the prefab declaration."), InheritedComponent->GetArchetype(), static_cast<UObject*>(DeclaredComponent));
+				RowHandle EntityValueRow = InvalidRowHandle;
+				RowHandle ComponentValueRow = InvalidRowHandle;
+				const RowHandle EntityField = RegisterWorldField(*Instance, *InheritedEntity, &EntityValueRow);
+				const RowHandle ComponentField = RegisterWorldField(*Instance, *InheritedComponent, &ComponentValueRow);
+				const RowHandle LevelScopeRow = AddEditingScope(
+					ModuleAPath, AddObjectRow(*ALevelEntity::GetLevelEntityActor(Parent)->GetLevelEntity()));
+				const TPair<RowHandle, RowHandle> Fields[] = { { EntityField, EntityValueRow }, { ComponentField, ComponentValueRow } };
+				for (const TPair<RowHandle, RowHandle>& Field : Fields)
+				{
+					const RowHandle FieldRow = Field.Key;
+					TestFalse(TEXT("Placed prefab field is inherited."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
+					TestFalse(TEXT("Inherited field has no local access column."), Storage->HasColumns<FVerseReadAccessColumn>(FieldRow));
+					const TOptional<EVerseAccessLevel> Access = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
+					TestTrue(TEXT("Original prefab policy is resolved."), Access.IsSet() && Access.GetValue() == AccessCase.Access);
+					ExpectRead(TEXT("Level module observes original prefab permission"), ModuleARow, FieldRow, AccessCase.ModuleAResult);
+					ExpectRead(TEXT("Other level module observes original prefab permission"), ModuleBRow, FieldRow, AccessCase.ModuleBResult);
+					ExpectRead(TEXT("Selecting the level root preserves the prefab as declaring class"),
+						UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, Field.Value), FieldRow, AccessCase.ModuleAResult);
+				}
+
+				UPackage* SharedPackage = CreatePackage(*FString::Printf(TEXT("/SceneGraphTests/PrefabShared%s"), *RunId));
+				UPackage* SeparatePackage = CreatePackage(*FString::Printf(TEXT("/SceneGraphTests/PrefabSeparate%s"), *RunId));
+				const FScopedExternalPackage ParentExternal(*Parent, SharedPackage);
+				const FScopedExternalPackage InstanceExternal(*Instance, SharedPackage);
+				const FScopedExternalPackage EntityExternal(*InheritedEntity, SeparatePackage);
+				const FScopedExternalPackage ComponentExternal(*InheritedComponent, SharedPackage);
+				for (const RowHandle FieldRow : { EntityField, ComponentField })
+				{
+					ExpectRead(TEXT("External packaging preserves original module permission"), ModuleARow, FieldRow, AccessCase.ModuleAResult);
+					ExpectRead(TEXT("External packaging preserves other module permission"), ModuleBRow, FieldRow, AccessCase.ModuleBResult);
+				}
+			});
+		}
+
+		It("AllowsReadingInternalFieldPastedIntoSameLevel", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			UWorld* LevelWorld = CreateOtherWorld();
+			if (!TestTrue(TEXT("The named test world has a real Verse path."), LevelWorld->GetVersePath().IsValid()))
+			{
+				return;
+			}
+			const FString WorldModulePath = FPaths::GetPath(LevelWorld->GetVersePath().ToString());
+			const RowHandle WorldModuleRow = AddModuleRow(WorldModulePath, InvalidRowHandle);
+			TestTrue(TEXT("The world's module is registered."), Storage->IsRowAvailable(WorldModuleRow));
+			UEntityPrefab* OwnerPrefab = CreateTestPrefab(TEXT("CopiedFieldOwner"));
+			UEntityPrefab* ValuePrefab = CreateTestPrefab(TEXT("CopiedFieldValue"));
+			if (!OwnerPrefab || !ValuePrefab)
+			{
+				return;
+			}
+			FRegisteredClass OwnerType = RegisterClassInModule(*OwnerPrefab, ModuleARow);
+			FRegisteredClass ValueType = RegisterClassInModule(*ValuePrefab, ModuleARow);
+			ValueType.TypeRow = RegisterTypeForClass(ValueType);
+			verse::entity* OwnerCDO = CastChecked<verse::entity>(GetClassDefaultObject(OwnerType));
+			verse::entity* DeclaredEntity = FEntityAutomationAccess::CreateEntity(OwnerCDO, ValueType.Class);
+			if (!TestNotNull(TEXT("Prefab has a source entity."), DeclaredEntity))
+			{
+				return;
+			}
+			UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(DeclaredEntity, FVerseAccessSpecifier(EVerseAccessLevel::Internal));
+
+			verse::entity* Parent = CreateNestedLevelParent(3, LevelWorld);
+			if (!Parent)
+			{
+				return;
+			}
+			verse::entity* Instance = UE::SceneGraphUtil::CreateEntity(
+				UE::SceneGraphUtil::FCreateEntityParams(LevelWorld, OwnerType.Class).SetParentEntity(Parent));
+			if (!TestNotNull(TEXT("The source prefab was placed in the level."), Instance))
+			{
+				return;
+			}
+			verse::entity* SourceEntity = FindObject<verse::entity>(Instance, *DeclaredEntity->GetName());
+			if (!TestNotNull(TEXT("Placed prefab contains the source entity."), SourceEntity))
+			{
+				return;
+			}
+			const RowHandle SourceField = RegisterWorldField(*Instance, *SourceEntity);
+			ExpectRead(TEXT("The source field is readable before copying"), ModuleARow, SourceField, EAccessResult::Full);
+
+			UEntityElementWorldInterface* WorldInterface = GetMutableDefault<UEntityElementWorldInterface>();
+			const FTypedElementHandle SourceHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(SourceEntity, true);
+			FStringOutputDevice CopyText;
+			WorldInterface->CopyElements(MakeArrayView(&SourceHandle, 1), CopyText);
+			TSharedPtr<FWorldElementPasteImporter> Importer = WorldInterface->GetPasteImporter();
+			if (!TestTrue(TEXT("Entity copy produced text and a paste importer."), !CopyText.IsEmpty() && Importer.IsValid()))
+			{
+				return;
+			}
+			FWorldElementPasteImporter::FContext PasteContext;
+			PasteContext.World = LevelWorld;
+			PasteContext.PasteUnder = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Parent, true);
+			PasteContext.Text = FStringView(CopyText);
+			Importer->Import(PasteContext);
+			const TArray<FTypedElementHandle> ImportedElements = Importer->GetImportedElements();
+			if (!TestEqual(TEXT("One entity was pasted into the level."), ImportedElements.Num(), 1))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("Paste returns an entity handle."), UE::EntityTypedElementSupport::IsEntityHandle(ImportedElements[0])))
+			{
+				return;
+			}
+			verse::entity* CopiedEntity = UE::EntityTypedElementSupport::GetEntity(ImportedElements[0]);
+			if (!TestNotNull(TEXT("Paste returns an entity."), CopiedEntity) ||
+				!TestNotNull(TEXT("Pasted entity has a level parent."), CopiedEntity->GetParentNative()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Copy belongs to the named level world."), CopiedEntity->GetWorld(), LevelWorld);
+			const TOptional<EVerseAccessLevel> PastedAccess = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(CopiedEntity).GetAccess();
+			AddInfo(FString::Printf(TEXT("Pasted field serialized access: %s."),
+				PastedAccess.IsSet() ? *LexToString(PastedAccess.GetValue()) : TEXT("unset")));
+			RowHandle ValueRow = InvalidRowHandle;
+			const RowHandle FieldRow = RegisterWorldField(*CopiedEntity->GetParentNative(), *CopiedEntity, &ValueRow);
+			TestTrue(TEXT("Pasting the copy creates a local declaration."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
+			const RowHandle LevelScopeRow = AddEditingScope(
+				WorldModulePath, AddObjectRow(*ALevelEntity::GetLevelEntityActor(Parent)->GetLevelEntity()));
+			const FVerseAccessResult Result = Provider->CanRead(*Storage,
+				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow), FieldRow);
+			const RowHandle DeclaringClassRow = ResolveFieldDeclaringClassVersePathRow(*Storage, FieldRow);
+			AddInfo(FString::Printf(TEXT("Pasted field access result: %d (Hidden=0, Partial=1, Full=2); declaring class row: %llu (invalid=%llu)."),
+				static_cast<int32>(Result.Result), static_cast<uint64>(DeclaringClassRow), static_cast<uint64>(InvalidRowHandle)));
+			TestEqual(TEXT("The level can still read the field after pasting"), Result.Result, EAccessResult::Full);
+		});
+
+		It("PreservesVprMemberAccessWithoutVisibleType", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const FString MemberPath = ValueType.Path + TEXT("/SyntheticMember");
+			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, MemberPath, ValueType.VerseRow);
+			if (FVersePathReadAccessColumn* ReadAccess = Storage->GetColumn<FVersePathReadAccessColumn>(MemberRow))
+			{
+				ReadAccess->ReadAccess = EVerseAccessLevel::Internal;
+			}
+			else
+			{
+				Storage->AddColumn(MemberRow, FVersePathReadAccessColumn{ .ReadAccess = EVerseAccessLevel::Internal });
+			}
+
+			ExpectReadNoVisibleType(TEXT("VPR member allows declaring module"), Base.VerseRow, MemberRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("VPR member denies sibling module"), Derived.VerseRow, MemberRow, EAccessResult::Hidden);
+		});
+
+		It("PreservesVprClassReadAndConstructionAccess", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Public, EVerseAccessLevel::Internal);
+			ExpectReadNoVisibleType(TEXT("VPR class read remains public"), Derived.VerseRow, ValueType.VerseRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("VPR class construction allows declaring module"), Base.VerseRow, ValueType.VerseRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("VPR class construction denies sibling module"), Derived.VerseRow, ValueType.VerseRow, EAccessResult::Hidden);
+			const RowHandle BaseScopeRow = AddEditingScope(Base.Path, AddCdoObjectRow(Base));
+			const RowHandle DerivedScopeRow = AddEditingScope(Derived.Path, AddCdoObjectRow(Derived));
+			const RowHandle BaseScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, BaseScopeRow);
+			const RowHandle DerivedScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, DerivedScopeRow);
+			TestEqual(TEXT("The base editing scope resolves to its class row."), BaseScopeVerseRow, Base.VerseRow);
+			TestEqual(TEXT("The derived editing scope resolves to its class row."), DerivedScopeVerseRow, Derived.VerseRow);
+			ExpectReadNoVisibleType(TEXT("Editing scope preserves public VPR class read"), DerivedScopeVerseRow, ValueType.VerseRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("Editing scope permits construction from the declaring module"), BaseScopeVerseRow, ValueType.VerseRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("Editing scope denies construction from a sibling module"), DerivedScopeVerseRow, ValueType.VerseRow, EAccessResult::Hidden);
+		});
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
+#endif // WITH_AUTOMATION_WORKER

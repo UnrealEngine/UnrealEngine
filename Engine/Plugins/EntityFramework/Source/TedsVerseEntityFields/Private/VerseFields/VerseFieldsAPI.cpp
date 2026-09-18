@@ -72,22 +72,6 @@ namespace UE::EntityEditor::VerseFields::Private
 		return Oldest;
 	}
 
-	// Was the subobject added to its owning object, or does it exist because of archetype subobject
-	// initialization? An added subobject implies a declared Verse field, so its access specifiers (and any
-	// future declare-time-only attributes) are editable.
-	//
-	// Overridable serialization state answers this. An object not opting in has no record and is treated
-	// as added, which is permissive on purpose: it keeps the pre-inheritance behaviour rather than locking
-	// a field nothing else claims to declare.
-	bool WasSubobjectAddedHere(const UObject& ValueObject)
-	{
-		if (const FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(&ValueObject))
-		{
-			return Overrides->WasAdded();
-		}
-		return true;
-	}
-
 	RowHandle FindOrCreateFieldRowInternal(
 		ICoreProvider& Storage,
 		RowHandle ParentRow,
@@ -214,8 +198,8 @@ namespace UE::EntityEditor::VerseFields::Private
 		// subobject was added here.
 		//
 		// Presence therefore implies the declaration site, but absence means only "nothing authored here"
-		// - a declaring row whose specifier was never set also has no column. Both resolve up the
-		// archetype chain and fall back to Public; IsFieldDeclaredHere is what distinguishes them.
+		// - a declaring row whose specifier was never set also has no column. IsFieldDeclaredHere
+		// distinguishes that Public default from an inherited field that needs archetype resolution.
 		//
 		// Only read access is seeded; write and constructor have no serialized source yet:
 		//
@@ -229,7 +213,7 @@ namespace UE::EntityEditor::VerseFields::Private
 			{
 				const TOptional<EVerseAccessLevel> Authored =
 					UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Subobject).GetAccess();
-				if (Authored.IsSet() && WasSubobjectAddedHere(*Subobject))
+				if (Authored.IsSet() && IsFieldDeclaredHere(*Subobject))
 				{
 					Storage.AddColumn(FieldRow, FVerseReadAccessColumn{ .ReadAccess = Authored.GetValue() });
 				}
@@ -357,6 +341,15 @@ namespace UE::EntityEditor::VerseFields
 		return FieldRow;
 	}
 
+	bool IsFieldDeclaredHere(const UObject& ValueObject)
+	{
+		if (const FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(&ValueObject))
+		{
+			return Overrides->WasAdded();
+		}
+		return true;
+	}
+
 	bool IsFieldDeclaredHere(ICoreProvider& Storage, RowHandle FieldRow)
 	{
 		if (!IsEnabled() || !Storage.IsRowAssigned(FieldRow))
@@ -377,7 +370,7 @@ namespace UE::EntityEditor::VerseFields
 		}
 		const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(ValueRow);
 		const UObject* ValueObject = ObjectColumn != nullptr ? ObjectColumn->Object.Get() : nullptr;
-		return ValueObject != nullptr && Private::WasSubobjectAddedHere(*ValueObject);
+		return ValueObject != nullptr && IsFieldDeclaredHere(*ValueObject);
 	}
 
 	void OnObjectsReinstancedForVerseRows(const TMap<UObject*, UObject*>& OldToNewMap)
