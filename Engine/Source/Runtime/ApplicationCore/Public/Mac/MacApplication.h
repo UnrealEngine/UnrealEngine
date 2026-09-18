@@ -4,6 +4,7 @@
 
 #include "Apple/ScopeAutoreleasePool.h"
 #include "CoreMinimal.h"
+#include "GenericPlatform/CoalescingReentrantDispatcher.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Mac/MacWindow.h"
 #include "Mac/MacTextInputMethodSystem.h"
@@ -314,6 +315,10 @@ private:
 	UE_API bool OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow);
 	UE_API void OnWindowActivated(TSharedRef<FMacWindow> Window);
 
+	/** Publishes the current position if Window is still registered with the application. */
+	void HandleWindowDidMove(TSharedRef<FMacWindow> Window);
+
+
 	UE_API void OnApplicationDidBecomeActive();
 	UE_API void OnApplicationWillResignActive();
 	UE_API void OnWindowsReordered();
@@ -440,6 +445,9 @@ private:
 	NSEvent* LastNativeEvent;
 	
 	bool bDisplayReconfiguring;
+
+	/** Game-thread-only move replays; ProcessDeferredEvents resumes work beyond the drain budget. */
+	TCoalescingReentrantDispatcher<TSharedRef<FMacWindow>> WindowMoveDispatcher;
 
 	friend class FMacWindow;
 };
