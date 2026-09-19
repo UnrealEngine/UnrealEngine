@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.JourneyBarstackView"
+             x:DataType="local:JourneyBarstackViewModel"
+             IsVisible="{Binding HasValues}" ToolTip.Tip="{Binding TooltipText}">
+  <UserControl.Resources>
+    <!-- Stable category identity colors, with white text on the filled segments. -->
+    <SolidColorBrush x:Key="BarRetained" Color="#047857"/>
+    <SolidColorBrush x:Key="BarHarvested" Color="#15803D"/>
+    <SolidColorBrush x:Key="BarPreFetched" Color="#4D7C0F"/>
+    <SolidColorBrush x:Key="BarLineEndFix" Color="#A16207"/>
+    <SolidColorBrush x:Key="BarStorage" Color="#B45309"/>
+    <SolidColorBrush x:Key="BarPerforce" Color="#C2410C"/>
+    <SolidColorBrush x:Key="BarUsed" Color="#0369A1"/>
+    <SolidColorBrush x:Key="BarNeutral" Color="#57534E"/>
+  </UserControl.Resources>
+  <StackPanel Spacing="2" Margin="0 2 0 2">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Text="{Binding HeadingText}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      <TextBlock Grid.Column="1" Text="{Binding CompletionText}" FontSize="12" Margin="12 0 0 0"
+                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+    </Grid>
+    <Border CornerRadius="4" ClipToBounds="True">
+      <Grid x:Name="_segments" Height="18"/>
+    </Border>
+    <ItemsControl ItemsSource="{Binding Segments}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="local:JourneyBarstackSegment">
+          <TextBlock Text="{Binding Detail}" IsVisible="{Binding HasValue}" FontSize="11" Margin="0 0 12 2" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

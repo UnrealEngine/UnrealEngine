@@ -2,6 +2,7 @@
 
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
@@ -509,11 +510,15 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	// published it, and the latest snapshot drains through a single UI-thread post.
 	readonly object _pendingLock = new object();
 	IReadOnlyList<OutputLine>? _pendingOutput;
+	OnboardProgressSnapshot? _pendingProgress;
+	IReadOnlyList<OnboardPhase>? _phaseSnapshot;
+	readonly JourneyBarstacks _barstacks = new JourneyBarstacks();
 	bool _flushScheduled;
 	volatile bool _disposed;
 
 	// The journey's output subscription, released on dispose.
 	readonly IDisposable _outputSubscription;
+	readonly IDisposable _progressSubscription;
 
 	// How much of the journey's output this row has rendered — the UI thread's own count, so a snapshot is drawn from
 	// where the last one left off rather than redrawn whole.
@@ -541,6 +546,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 			_flushScheduled = true;
 		}
 		_outputSubscription = journey.Output.Subscribe(OnOutputSnapshot);
+		_progressSubscription = journey.Output.SubscribeProgress(OnProgressSnapshot);
 		if (_isHistorical)
 		{
 			FlushPendingOutput();
@@ -571,6 +577,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 		_disposed = true;
 		_coordinator.StateChanged -= OnStateChanged;
 		_outputSubscription.Dispose();
+		_progressSubscription.Dispose();
 	}
 
 	public override string Id => _id;
@@ -614,6 +621,41 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	}
 
 	public ObservableCollection<OutputLineViewModel> Lines { get; } = new ObservableCollection<OutputLineViewModel>();
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasStructuredProgress))]
+	[NotifyPropertyChangedFor(nameof(ProgressRowHeight))]
+	IReadOnlyList<JourneyPhaseViewModel> _phases = Array.Empty<JourneyPhaseViewModel>();
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasSummaryCards))]
+	IReadOnlyList<JourneySummaryCard> _summaryCards = Array.Empty<JourneySummaryCard>();
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(ProgressRowHeight))]
+	bool _isWideProgressLayout;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(LogFollowText))]
+	[NotifyPropertyChangedFor(nameof(ToggleLogFollowText))]
+	bool _isFollowingLog = true;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasStructuredProgress))]
+	[NotifyPropertyChangedFor(nameof(ProgressRowHeight))]
+	bool _hasProgress;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(ProgressText))]
+	double _overallProgress;
+
+	public bool HasStructuredProgress => HasProgress || Phases.Count > 0;
+	public GridLength ProgressRowHeight => HasStructuredProgress ? new GridLength(IsWideProgressLayout ? 1.25 : 1, GridUnitType.Star) : GridLength.Auto;
+	public string ProgressText => $"{OverallProgress:0.#}% complete";
+	public bool HasSummaryCards => SummaryCards.Count > 0;
+	public string LogFollowText => IsFollowingLog ? "Following" : "Paused";
+	public string ToggleLogFollowText => IsFollowingLog ? "Pause" : "Resume";
+	public void ToggleLogFollow() => IsFollowingLog = !IsFollowingLog;
 
 	// Only a journey still in flight can be cancelled; a journey loaded from its record is terminal, so never.
 	public bool CanCancel => State is JourneyState.Running or JourneyState.Queued;
@@ -663,20 +705,60 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	void FlushPendingOutput()
 	{
 		IReadOnlyList<OutputLine>? snapshot;
+		OnboardProgressSnapshot? progress;
 		lock (_pendingLock)
 		{
 			snapshot = _pendingOutput;
+			progress = _pendingProgress;
 			_pendingOutput = null;
+			_pendingProgress = null;
 			_flushScheduled = false;
 		}
-		if (_disposed || snapshot == null)
+		if (_disposed)
 		{
 			return;
 		}
-		for (; _rendered < snapshot.Count; _rendered++)
+		if (snapshot != null)
 		{
-			AppendLine(snapshot[_rendered]);
+			for (; _rendered < snapshot.Count; _rendered++)
+			{
+				AppendLine(snapshot[_rendered]);
+			}
 		}
+		if (progress != null)
+		{
+			HasProgress = progress.Percent.HasValue;
+			OverallProgress = progress.Percent.GetValueOrDefault();
+			bool barsChanged = _barstacks.Apply(progress);
+			if (barsChanged || !ReferenceEquals(_phaseSnapshot, progress.Phases))
+			{
+				_phaseSnapshot = progress.Phases;
+				Phases = progress.Phases.Select((phase, index) => new JourneyPhaseViewModel(phase, index + 1, _barstacks.ForPhase(phase.Id))).ToArray();
+				SummaryCards = Phases.SelectMany(phase => new[]
+				{
+					new JourneySummaryCard(phase, true, phase.Barstacks.Where(bar => bar.IsDiskSpace && bar.HasValues).ToArray()),
+					new JourneySummaryCard(phase, false, phase.Barstacks.Where(bar => !bar.IsDiskSpace && bar.HasValues).ToArray()),
+				}).Where(card => card.Barstacks.Count > 0).OrderByDescending(card => card.IsDiskSpace).ToArray();
+			}
+		}
+	}
+
+	void OnProgressSnapshot(OnboardProgressSnapshot snapshot)
+	{
+		if (_disposed)
+		{
+			return;
+		}
+		lock (_pendingLock)
+		{
+			_pendingProgress = snapshot;
+			if (_flushScheduled)
+			{
+				return;
+			}
+			_flushScheduled = true;
+		}
+		JourneyDispatch.Post(FlushPendingOutput);
 	}
 
 	void AppendLine(OutputLine line)
@@ -719,6 +801,42 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 
 	/// <summary>Reveals this journey's on-disk log folder in the OS file manager.</summary>
 	public void OpenLogLocation() => _coordinator.OpenJourneyLogLocation(Id);
+}
+
+sealed record JourneySummaryCard(JourneyPhaseViewModel Phase, bool IsDiskSpace, IReadOnlyList<JourneyBarstackViewModel> Barstacks)
+{
+	public string Title => IsDiskSpace ? "Disk Space" : "CleanSync totals";
+	public string OwnerText => $"{Phase.Number}. {Phase.Label}";
+}
+
+sealed class JourneyPhaseViewModel
+{
+	readonly OnboardPhase _phase;
+
+	public JourneyPhaseViewModel(OnboardPhase phase, int number, IReadOnlyList<JourneyBarstackViewModel> barstacks)
+	{
+		_phase = phase;
+		Number = number;
+		Barstacks = barstacks;
+	}
+
+	public int Id => _phase.Id;
+	public int Number { get; }
+	public IReadOnlyList<JourneyBarstackViewModel> Barstacks { get; }
+	public string Label => _phase.Label;
+	public string? FailureMessage => _phase.FailureMessage;
+	public bool HasFailureMessage => !String.IsNullOrEmpty(FailureMessage);
+	public bool IsActive => _phase.Status == OnboardPhaseStatus.Active;
+	public bool IsCompleted => _phase.Status == OnboardPhaseStatus.Completed;
+	public bool IsFailed => _phase.Status == OnboardPhaseStatus.Failed;
+	public bool IsPending => _phase.Status == OnboardPhaseStatus.Pending;
+	public string StatusText => _phase.Status switch
+	{
+		OnboardPhaseStatus.Active => "Active",
+		OnboardPhaseStatus.Completed => "Completed",
+		OnboardPhaseStatus.Failed => "Reported failure",
+		_ => "Pending",
+	};
 }
 
 /// <summary>Marshals an action onto the Avalonia UI thread (inline if already on it). Coordinator events may fire

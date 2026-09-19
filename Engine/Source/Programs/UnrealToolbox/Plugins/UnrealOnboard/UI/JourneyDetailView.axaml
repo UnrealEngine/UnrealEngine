@@ -35,7 +35,12 @@
     </DataTemplate>
   </UserControl.DataTemplates>
 
-  <Grid RowDefinitions="Auto,*">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="{Binding ProgressRowHeight}"/>
+      <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
 
     <!-- Header: the travel package's avatar + label (rendered as the catalog does), its status, and the run
          start/duration; the log/cancel actions dock right. -->
@@ -80,14 +85,83 @@
       </StackPanel>
     </Grid>
 
-    <Border Grid.Row="1" CornerRadius="4" Padding="8" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
-      <Grid>
-        <ScrollViewer>
+    <Border Grid.Row="1" x:Name="_progressSection" IsVisible="{Binding HasStructuredProgress}"
+            CornerRadius="4" Padding="8" Margin="0 0 0 8"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="Overall progress" FontWeight="SemiBold"/>
+          <TextBlock Grid.Column="1" Text="{Binding ProgressText}" IsVisible="{Binding HasProgress}"
+                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </Grid>
+        <ProgressBar Grid.Row="1" x:Name="_overallProgress" Minimum="0" Maximum="100" Value="{Binding OverallProgress}" Margin="0 4"
+                     Height="4" IsVisible="{Binding HasProgress}"/>
+        <ScrollViewer Grid.Row="2" x:Name="_phaseScroll" HorizontalScrollBarVisibility="Disabled">
+          <Grid x:Name="_progressColumns" RowDefinitions="Auto,Auto">
+          <Border x:Name="_phasePanel" CornerRadius="4" Padding="12" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+          <ItemsControl x:Name="_phaseList" ItemsSource="{Binding Phases}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:JourneyPhaseViewModel">
+                <Grid ColumnDefinitions="28,*,Auto" Margin="0 4">
+                  <TextBlock Text="{Binding Number}" VerticalAlignment="Top" Classes="jstate"
+                             Classes.running="{Binding IsActive}" Classes.completed="{Binding IsCompleted}"
+                             Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsPending}"/>
+                  <StackPanel Grid.Column="1" Spacing="2" Margin="0 0 12 0">
+                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding FailureMessage}" IsVisible="{Binding HasFailureMessage}"
+                               TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding StatusText}" Classes="jstate"
+                             MaxWidth="110" TextWrapping="Wrap"
+                             Classes.running="{Binding IsActive}" Classes.completed="{Binding IsCompleted}"
+                             Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsPending}"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          </Border>
+          <ItemsControl x:Name="_summaryCards" Grid.Row="1" ItemsSource="{Binding SummaryCards}" IsVisible="{Binding HasSummaryCards}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:JourneySummaryCard">
+                <Border CornerRadius="4" Padding="12" Margin="0 0 0 8"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding OwnerText}" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <ItemsControl ItemsSource="{Binding Barstacks}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:JourneyBarstackViewModel">
+                          <local:JourneyBarstackView/>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          </Grid>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="2" CornerRadius="4" Padding="8" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+      <Grid RowDefinitions="Auto,*">
+        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0 0 0 6">
+          <TextBlock Text="Raw log" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" Text="{Binding LogFollowText}" Margin="0 0 8 0" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+          <Button Grid.Column="2" Content="{Binding ToggleLogFollowText}" Command="{Binding ToggleLogFollow}"/>
+        </Grid>
+        <ScrollViewer Grid.Row="1" x:Name="_rawOutput">
           <ItemsControl ItemsSource="{Binding Lines}"/>
         </ScrollViewer>
 
         <!-- Loading skeleton: placeholder console lines while the journey is starting, before output streams in. -->
-        <StackPanel IsVisible="{Binding ShowOutputSkeleton}" Spacing="7" VerticalAlignment="Top">
+        <StackPanel Grid.Row="1" IsVisible="{Binding ShowOutputSkeleton}" Spacing="7" VerticalAlignment="Top">
           <local:Skeleton Height="10" Width="320" HorizontalAlignment="Left" CornerRadius="3"/>
           <local:Skeleton Height="10" Width="260" HorizontalAlignment="Left" CornerRadius="3"/>
           <local:Skeleton Height="10" Width="380" HorizontalAlignment="Left" CornerRadius="3"/>
