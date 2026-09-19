@@ -21,7 +21,9 @@ public class PhysicsToolsets : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"AutomationUtils",
 				"CoreUObject",
+				"EditorScriptingUtilities",
 				"Engine",
 				"PhysicsUtilities",
 				"ToolsetRegistry",
