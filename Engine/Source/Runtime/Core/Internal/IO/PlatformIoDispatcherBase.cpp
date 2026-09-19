@@ -7,6 +7,8 @@
 #include "Async/UniqueLock.h"
 #include "HAL/Event.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformFile.h"
+#include "HAL/PlatformProcess.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoStatus.h"
 #include "IO/IoDispatcherConfig.h"
@@ -939,13 +941,22 @@ FIoStatus FPlatformIoDispatcherBase::Initialize()
 
 FIoFileReadRequest FPlatformIoDispatcherBase::ReadScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted)
 {
+	const FIoPlatformFileInfo FileInfo = GetPlatformFileInfo(Params.FileHandle);
+	if (FileInfo.FileSize <= 0 || FileInfo.FileId == 0)
+	{
+		UE_LOGF(LogPlatformIoDispatcher, Warning, "Failed to create file read request, FileId=%u, FileSize=%lld",
+			FileInfo.FileId, FileInfo.FileSize);
+
+		//TODO: Return a valid request and invoke the callback asynchronously to get easier error handling?
+		return FIoFileReadRequest();
+	}
+
 	FIoFileReadRequest		RequestHandle;
 	FIoFileBlockRequestList CreatedFileBlockRequests;
 	bool					bReprioritizeReadQueue = false;
 	{
 		TUniqueLock Lock(RequestMgr);
 
-		const FIoPlatformFileInfo FileInfo = GetPlatformFileInfo(Params.FileHandle);
 		check(FileInfo.FileId > 0);
 
 		FIoPlatformReadRequest& ReadRequest = RequestMgr.CreateScatterGatherRequest(
@@ -1201,10 +1212,101 @@ void FPlatformIoDispatcherBase::EnqueueCompletedFileBlock(FIoFileBlockRequest& F
 	}
 }
 
+void FPlatformIoDispatcherBase::ReadFileBlockFromFile(
+	FIoFileBlockRequest&		FileBlockRequest,
+	IPlatformFile&				PlatformFile,
+	const FString&				Filename,
+	TUniquePtr<IFileHandle>&	InOutFileHandle,
+	int64&						InOutFileSize,
+	bool						bIsWriteable)
+{
+	FileBlockRequest.ErrorCode = EIoErrorCode::Ok;
+
+	if (FileBlockCache.Get(FileBlockRequest) == false)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ReadBlockFromFile);
+
+		int32 RetryCount = 0;
+		if (bIsWriteable)
+		{
+			if (InOutFileSize < int64(FileBlockRequest.FileOffset + FileBlockRequest.Size))
+			{
+				UE_LOGF(LogPlatformIoDispatcher, Log, "Reopening file, Filename='%ls', Mode=Read/Write", *Filename);
+
+				FFileOpenResult OpenReadResult = PlatformFile.OpenReadNoBuffering(*Filename, IPlatformFile::EOpenReadFlags::AllowWrite);
+				while (OpenReadResult.HasError() && RetryCount++ < 5)
+				{
+					FPlatformProcess::SleepNoStats(0.005f);
+					OpenReadResult = PlatformFile.OpenReadNoBuffering(*Filename, IPlatformFile::EOpenReadFlags::AllowWrite);
+				}
+
+				if (OpenReadResult.HasValue())
+				{
+					InOutFileHandle	= OpenReadResult.StealValue();
+					InOutFileSize	= InOutFileHandle->Size();
+				}
+				else
+				{
+					UE_LOGF(LogPlatformIoDispatcher, Error, "Failed to re-open file '%ls', reason '%ls'",
+						*Filename, *OpenReadResult.GetError().GetMessage());
+
+					FileBlockRequest.ErrorCode = EIoErrorCode::FileOpenFailed;
+					EnqueueCompletedFileBlock(FileBlockRequest);
+					return;
+				}
+			}
+		}
+
+		Stats.OnFileBlockReadStarted(FileBlockRequest);
+		FileBlockRequest.ErrorCode	= EIoErrorCode::ReadError;
+		RetryCount					= 0;
+
+		while (RetryCount++ < 10)
+		{
+			if (InOutFileHandle->Seek(int64(FileBlockRequest.FileOffset)) == false)
+			{
+				UE_LOGF(LogPlatformIoDispatcher, Warning, "File seek failed, Filename='%ls', Offset=%lld",
+					*Filename, int64(FileBlockRequest.FileOffset));
+				continue;
+			}
+			if (InOutFileHandle->Read(reinterpret_cast<uint8*>(FileBlockRequest.Buffer), int64(FileBlockRequest.Size)) == false)
+			{
+				UE_LOGF(LogPlatformIoDispatcher, Warning, "File read failed, Filename='%ls', Offset=%lld, Size=%lld",
+					*Filename, int64(FileBlockRequest.FileOffset), int64(FileBlockRequest.Size));
+				continue;
+			}
+			FileBlockRequest.ErrorCode = EIoErrorCode::Ok;
+
+			// Don't cache blocks from writeable files to avoid partially filled blocks in the cache
+			if (bIsWriteable == false)
+			{
+				FileBlockCache.Put(FileBlockRequest);
+			}
+			break;
+		}
+		Stats.OnFileBlockReadCompleted(FileBlockRequest);
+	}
+
+	EnqueueCompletedFileBlock(FileBlockRequest);
+}
+
+int64 FPlatformIoDispatcherBase::TryGetFileSize(IPlatformFile& PlatformFile, const FString& Filename)
+{
+	int64 FileSize = PlatformFile.FileSize(*Filename);
+	for (int32 Attempt = 0, MaxAttempts = 5; Attempt < MaxAttempts && FileSize < 0; ++Attempt)
+	{
+		FPlatformProcess::SleepNoStats(0.005f);
+		FileSize = PlatformFile.FileSize(*Filename);
+	}
+	UE_CLOGF(FileSize < 0, LogPlatformIoDispatcher, Error, "Failed to retrieve current file size for writeable file, Filename='%ls'", *Filename);
+
+	return FileSize;
+}
+
 void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlockRequest)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CompleteeFileBlock);
-	check(IsIoErrorAnyOf(FileBlockRequest.ErrorCode, EIoErrorCode::Ok, EIoErrorCode::Cancelled, EIoErrorCode::ReadError));
+	check(IsIoErrorAnyOf(FileBlockRequest.ErrorCode, EIoErrorCode::Ok, EIoErrorCode::Cancelled, EIoErrorCode::ReadError, EIoErrorCode::FileOpenFailed));
 
 	const EIoErrorCode							FileBlockErrorCode = FileBlockRequest.ErrorCode;
 	const uint64								FileBlockOffset = FileBlockRequest.FileOffset;
@@ -1222,7 +1324,7 @@ void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlock
 	FIoEncodedBlockRequestList	CancelledOrFailedBlocks;
 	for (FIoEncodedBlockRequest* EncodedBlockRequest : EncodedBlockRequests)
 	{
-		check(IsIoErrorAnyOf(EncodedBlockRequest->ErrorCode, EIoErrorCode::Unknown, EIoErrorCode::Cancelled, EIoErrorCode::ReadError));
+		check(IsIoErrorAnyOf(EncodedBlockRequest->ErrorCode, EIoErrorCode::Unknown, EIoErrorCode::Cancelled, EIoErrorCode::ReadError, EIoErrorCode::FileOpenFailed));
 		check(EncodedBlockRequest->RemainingFileBlocks > 0);
 
 		if (FileBlockErrorCode != EIoErrorCode::Ok && EncodedBlockRequest->ErrorCode == EIoErrorCode::Unknown)
@@ -1281,7 +1383,7 @@ void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlock
 			}
 			else
 			{
-				check(IsIoErrorAnyOf(EncodedBlockRequest->ErrorCode, EIoErrorCode::Cancelled, EIoErrorCode::ReadError));
+				check(IsIoErrorAnyOf(EncodedBlockRequest->ErrorCode, EIoErrorCode::Cancelled, EIoErrorCode::ReadError, EIoErrorCode::FileOpenFailed));
 				CancelledOrFailedBlocks.AddTail(EncodedBlockRequest);
 			}
 		}

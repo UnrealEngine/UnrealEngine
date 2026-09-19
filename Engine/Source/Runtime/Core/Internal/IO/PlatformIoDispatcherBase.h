@@ -20,6 +20,9 @@
 
 #include <atomic>
 
+class IFileHandle;
+class IPlatformFile;
+
 namespace UE
 {
 
@@ -499,6 +502,8 @@ protected:
 	void								ProcessDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoChunkBlockDecodeResult&& DecodeResult, FIoChunkBlockDecodeRequest& NextDecodeRequest);
 	void								ScatterDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest);
 	void								CompleteDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoPlatformReadRequestList& OutCompletedReadRequests);
+	void								ReadFileBlockFromFile(FIoFileBlockRequest& FileBlockRequest, IPlatformFile& PlatformFile, const FString& Filename, TUniquePtr<IFileHandle>& InOutFileHandle, int64& InOutFileSize, bool bIsWriteable);
+	static int64						TryGetFileSize(IPlatformFile& PlatformFile, const FString& Filename);
 
 	bool								ProcessCompletedFileBlocks();
 	bool								ProcessBlocksToDecode();

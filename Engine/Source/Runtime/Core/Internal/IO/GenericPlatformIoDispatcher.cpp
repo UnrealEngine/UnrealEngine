@@ -6,7 +6,6 @@
 #include "HAL/Event.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
-#include "HAL/PlatformProcess.h"
 #include "IO/IoDispatcherConfig.h"
 #include "IO/PlatformIoDispatcher.h"
 #include "IO/PlatformIoDispatcherBase.h"
@@ -223,81 +222,28 @@ bool FGenericPlatformIoDispatcher::ProcessFileIo(bool& bOutWaitingForMemory)
 	check(FileBlockRequest->EncodedBlockRequests.IsEmpty() == false);
 	check(FileBlockRequest->QueueStatus == FIoFileBlockRequest::EQueueStatus::Dequeued);
 
-	if (FileBlockRequest->ErrorCode != EIoErrorCode::Cancelled)
+	if (FileBlockRequest->ErrorCode == EIoErrorCode::Cancelled)
 	{
-		FileBlockRequest->ErrorCode = EIoErrorCode::Ok;
-		if (FileBlockCache.Get(*FileBlockRequest) == false)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(ReadBlockFromFile);
-
-			FFileHandle&	FileHandle = *reinterpret_cast<FFileHandle*>(FileBlockRequest->FileHandle.Value());
-			int32			RetryCount = 0;
-
-			if (FileHandle.IsWriteable())
-			{
-				if (FileHandle.FileSize < int64(FileBlockRequest->FileOffset + FileBlockRequest->Size))
-				{
-					UE_LOGF(LogPlatformIoDispatcher, Log, "Reopening file, Filename='%ls', Mode=Read/Write", *FileHandle.Filename);
-
-					IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
-					FFileOpenResult OpenReadResult = Ipf.OpenReadNoBuffering(*FileHandle.Filename, IPlatformFile::EOpenReadFlags::AllowWrite);
-					while (OpenReadResult.HasError() && RetryCount++ < 5)
-					{
-						FPlatformProcess::SleepNoStats(0.005f);
-						OpenReadResult = Ipf.OpenReadNoBuffering(*FileHandle.Filename, IPlatformFile::EOpenReadFlags::AllowWrite);
-					}
-
-					if (OpenReadResult.HasValue())
-					{
-						FileHandle.Handle	= OpenReadResult.StealValue();
-						FileHandle.FileSize = FileHandle.Handle->Size();
-					}
-					else
-					{
-						UE_LOGF(LogPlatformIoDispatcher, Error, "Failed to re-open file '%ls', reason '%ls'",
-							*FileHandle.Filename, *OpenReadResult.GetError().GetMessage());
-
-						FileBlockRequest->ErrorCode = EIoErrorCode::FileOpenFailed;
-						EnqueueCompletedFileBlock(*FileBlockRequest);
-						return true;
-					}
-				}
-			}
-
-			Stats.OnFileBlockReadStarted(*FileBlockRequest);
-			FileBlockRequest->ErrorCode = EIoErrorCode::ReadError;
-			RetryCount					= 0;
-
-			while (RetryCount++ < 10)
-			{
-				if (FileHandle.Handle->Seek(int64(FileBlockRequest->FileOffset)) == false)
-				{
-					UE_LOGF(LogPlatformIoDispatcher, Warning, "File seek failed, Filename='%ls', Offset=%lld",
-						*FileHandle.Filename, int64(FileBlockRequest->FileOffset));
-					continue;
-				}
-				if (FileHandle.Handle->Read(reinterpret_cast<uint8*>(FileBlockRequest->Buffer), int64(FileBlockRequest->Size)) == false)
-				{
-					UE_LOGF(LogPlatformIoDispatcher, Warning, "File read failed, Filename='%ls', Offset=%lld, Size=%lld",
-						*FileHandle.Filename, int64(FileBlockRequest->FileOffset), int64(FileBlockRequest->Size));
-					continue;
-				}
-				FileBlockRequest->ErrorCode = EIoErrorCode::Ok;
-				FileBlockCache.Put(*FileBlockRequest);
-				break;
-			}
-			Stats.OnFileBlockReadCompleted(*FileBlockRequest);
-		}
+		EnqueueCompletedFileBlock(*FileBlockRequest);
 	}
-
-	EnqueueCompletedFileBlock(*FileBlockRequest);
+	else
+	{
+		FFileHandle& FileHandle = *reinterpret_cast<FFileHandle*>(FileBlockRequest->FileHandle.Value());
+		ReadFileBlockFromFile(
+			*FileBlockRequest,
+			IPlatformFile::GetPlatformPhysical(),
+			FileHandle.Filename,
+			FileHandle.Handle,
+			FileHandle.FileSize,
+			FileHandle.IsWriteable());
+	}
 
 	return true;
 }
 
 FIoPlatformFileInfo FGenericPlatformIoDispatcher::GetPlatformFileInfo(FIoFileHandle FileHandle)
 {
-	if (FFileHandle* InternalHandle = reinterpret_cast<FFileHandle*>(FileHandle.Value()))
+	if (const FFileHandle* InternalHandle = reinterpret_cast<const FFileHandle*>(FileHandle.Value()))
 	{
 		if (InternalHandle->IsReadOnly())
 		{
@@ -311,23 +257,13 @@ FIoPlatformFileInfo FGenericPlatformIoDispatcher::GetPlatformFileInfo(FIoFileHan
 		// For writeable files we need to query the current size in order
 		// to get the correct size of the last file block request. The internal
 		// state of the file handle will be updated on the platform I/O dispatcher thread.
-		IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
-		FIoPlatformFileInfo FileInfo
+		return FIoPlatformFileInfo
 		{
-			.FileSize	= Ipf.FileSize(*InternalHandle->Filename),
+			.FileSize	= TryGetFileSize(IPlatformFile::GetPlatformPhysical(), InternalHandle->Filename),
 			.FileId		= InternalHandle->FileId
 		};
-
-		for (int32 Attempt = 0, MaxAttempts = 5; Attempt < MaxAttempts && FileInfo.FileSize < 0; ++Attempt)
-		{
-			FPlatformProcess::SleepNoStats(0.005f);
-			FileInfo.FileSize = Ipf.FileSize(*InternalHandle->Filename);
-		}
-		UE_CLOGF(FileInfo.FileSize < 0, LogPlatformIoDispatcher, Error, "Failed to retreive current file size for writeable file, Filename='%ls'", *InternalHandle->Filename);
-
-		return FileInfo;
 	}
-	
+
 	return FIoPlatformFileInfo{};
 }
 
