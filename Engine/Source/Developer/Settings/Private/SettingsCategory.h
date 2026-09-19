@@ -105,7 +105,10 @@ public:
 
 	/** Gets all visible sections according to IsSectionVisiblePermissionList. bIgnoreVisibility=true will return sections even if they're filtered */
 	virtual int32 GetSections( TArray<ISettingsSectionPtr>& OutSections, bool bIgnoreVisibility = false ) const override;
-	
+
+	/** Checks for any visible section according to IsSectionVisiblePermissionList. bIgnoreVisibility=true will also consider sections that are filtered */
+	virtual bool HasAtLeastOneSection( bool bIgnoreVisibility = false ) const override;
+
 	virtual FNamePermissionList* GetSectionVisibilityPermissionList() override
 	{
 		return &SectionVisibilityPermissionList;

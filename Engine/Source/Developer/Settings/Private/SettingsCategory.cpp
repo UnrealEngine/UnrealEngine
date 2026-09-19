@@ -91,3 +91,21 @@ int32 FSettingsCategory::GetSections( TArray<ISettingsSectionPtr>& OutSections, 
 
 	return OutSections.Num();
 }
+
+bool FSettingsCategory::HasAtLeastOneSection( bool bIgnoreVisibility ) const
+{
+	if (bIgnoreVisibility)
+	{
+		return Sections.Num() > 0;
+	}
+
+	for (TMap<FName, TSharedPtr<FSettingsSection> >::TConstIterator It(Sections); It; ++It)
+	{
+		if (SectionVisibilityPermissionList.PassesFilter(It.Value()->GetName()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}

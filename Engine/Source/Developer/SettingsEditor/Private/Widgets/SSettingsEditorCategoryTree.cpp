@@ -215,6 +215,12 @@ void SSettingsEditorCategoryTree::UpdateTreeItemsSource()
 			continue;
 		}
 
+		// Skip empty categories otherwise they render as empty, unselectable rows
+		if (!Category->HasAtLeastOneSection())
+		{
+			continue;
+		}
+
 		TSharedPtr<FTreeItem> NewTreeItem = MakeShared<FTreeItem>();
 		NewTreeItem->Category = Category;
 		NewTreeItem->Section = nullptr;

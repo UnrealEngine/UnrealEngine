@@ -48,6 +48,14 @@ public:
 	virtual int32 GetSections( TArray<TSharedPtr<ISettingsSection>>& OutSections, bool bIgnoreVisibility = false ) const = 0;
 
 	/**
+	 * Checks whether this category contains any setting sections.
+	 *
+	 * @param bIgnoreVisibility Whether to count sections that are filtered out by the section visibility permission list.
+	 * @return true if the category contains at least one section, false otherwise.
+	 */
+	virtual bool HasAtLeastOneSection( bool bIgnoreVisibility = false ) const = 0;
+
+	/**
 	 * Gets the category's name.
 	 *
 	 * @return Category name.
