@@ -5,13 +5,16 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "GlobalShader.h"
 #include "GroupTopology.h"
+#include "Math/Color.h"
 #include "MeshModelingToolsetShaders/Selection/DynamicMeshSelectableShaders.h"
+#include "PixelFormat.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "Selection/DynamicMeshSelectableOverlayPass.h"
 #include "Selection/DynamicMeshSelectableVisibilityPass.h"
+#include "Templates/Function.h"
 #include "UDynamicMesh.h"
 
 namespace UE::Geometry
@@ -99,38 +102,134 @@ static void DerivePositions(
 			NumVertices, FDynamicMeshSelectableDeriveRenderablePositionsCS::ThreadGroupSize));
 }
 
-static TArray<uint32> BuildSelectablePerTriangleCorner(
-	const FDynamicMesh3& Mesh, TConstArrayView<int32> SelectablePerVertexID)
+static TArray<uint32> BuildRenderablePerTriangleEdge(
+	const FDynamicMesh3& Mesh, TConstArrayView<int32> RenderablePerEdgeID)
 {
-	TArray<uint32> SelectablePerTriangleCorner;
-	SelectablePerTriangleCorner.Reserve(Mesh.TriangleCount() * 3);
-
-	for (int32 TriangleID : Mesh.TriangleIndicesItr())
-	{
-		const FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
-		SelectablePerTriangleCorner.Add((uint32)SelectablePerVertexID[Triangle.A]);
-		SelectablePerTriangleCorner.Add((uint32)SelectablePerVertexID[Triangle.B]);
-		SelectablePerTriangleCorner.Add((uint32)SelectablePerVertexID[Triangle.C]);
-	}
-
-	return SelectablePerTriangleCorner;
-}
-
-static TArray<uint32> BuildSelectablePerTriangleEdge(
-	const FDynamicMesh3& Mesh, TConstArrayView<int32> SelectablePerEdgeID)
-{
-	TArray<uint32> SelectablePerTriangleEdge;
-	SelectablePerTriangleEdge.Reserve(Mesh.TriangleCount() * 3);
+	TArray<uint32> RenderablePerTriangleEdge;
+	RenderablePerTriangleEdge.Reserve(Mesh.TriangleCount() * 3);
 
 	for (int32 TriangleID : Mesh.TriangleIndicesItr())
 	{
 		const FIndex3i TriangleEdges = Mesh.GetTriEdges(TriangleID);
-		SelectablePerTriangleEdge.Add((uint32)SelectablePerEdgeID[TriangleEdges.A]);
-		SelectablePerTriangleEdge.Add((uint32)SelectablePerEdgeID[TriangleEdges.B]);
-		SelectablePerTriangleEdge.Add((uint32)SelectablePerEdgeID[TriangleEdges.C]);
+		RenderablePerTriangleEdge.Add((uint32)RenderablePerEdgeID[TriangleEdges.A]);
+		RenderablePerTriangleEdge.Add((uint32)RenderablePerEdgeID[TriangleEdges.B]);
+		RenderablePerTriangleEdge.Add((uint32)RenderablePerEdgeID[TriangleEdges.C]);
 	}
 
-	return SelectablePerTriangleEdge;
+	return RenderablePerTriangleEdge;
+}
+
+using FAddSelectableVisibilityPassesFunc = TFunction<void(
+	FRDGBuilder&, const FDynamicMeshSelectableVisibilityInputs&,
+	const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)>;
+
+using FAddOverlayPassesFunc = TFunction<FDynamicMeshSelectableOverlayLayers(
+	FRDGBuilder&, const FSceneView&, const FDynamicMeshSelectableOverlayInputs&)>;
+
+[[nodiscard]] static FAddSelectableVisibilityPassesFunc MakePointVisibilityPassesFunc(
+	const TRefCountPtr<FRDGPooledBuffer>& RenderablePositions,
+	const TRefCountPtr<FRDGPooledBuffer>& SelectablePerRenderable)
+{
+	check(IsInRenderingThread());
+
+	if (RenderablePositions.IsValid() == false || SelectablePerRenderable.IsValid() == false)
+	{
+		return {};
+	}
+
+	return [RenderablePositions, SelectablePerRenderable](
+		FRDGBuilder& GraphBuilder,
+		const FDynamicMeshSelectableVisibilityInputs& Inputs,
+		const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer,
+		FRDGBufferRef OutputBuffer)
+	{
+		check(IsInRenderingThread());
+
+		AddDynamicMeshSelectablePointVisibilityPass(
+			GraphBuilder, Inputs, VisibilityBuffer,
+			GraphBuilder.RegisterExternalBuffer(RenderablePositions),
+			GraphBuilder.RegisterExternalBuffer(SelectablePerRenderable), OutputBuffer);
+	};
+}
+
+[[nodiscard]] static FRDGTextureRef CreateOverlayLayer(
+	FRDGBuilder& GraphBuilder, const FDynamicMeshSelectableOverlayInputs& Inputs, const TCHAR* Name)
+{
+	FRDGTextureRef OverlayLayer = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			Inputs.VisibilityBuffer.PixelSpace.ViewRect.Size(), PF_FloatRGBA, FClearValueBinding::Transparent,
+			TexCreate_RenderTargetable | TexCreate_ShaderResource),
+		Name);
+	AddClearRenderTargetPass(GraphBuilder, OverlayLayer, FLinearColor::Transparent);
+	return OverlayLayer;
+}
+
+[[nodiscard]] static FAddOverlayPassesFunc MakePointOverlayPassesFunc(
+	const TRefCountPtr<FRDGPooledBuffer>& RenderablePositions,
+	const TRefCountPtr<FRDGPooledBuffer>& SelectablePerRenderable,
+	const TRefCountPtr<FRDGPooledBuffer>& LineRenderablePositions,
+	const TRefCountPtr<FRDGPooledBuffer>& LineSelectablePerRenderable)
+{
+	check(IsInRenderingThread());
+
+	if (RenderablePositions.IsValid() == false || SelectablePerRenderable.IsValid() == false)
+	{
+		return {};
+	}
+
+	return [RenderablePositions, SelectablePerRenderable, LineRenderablePositions, LineSelectablePerRenderable](
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& View,
+		const FDynamicMeshSelectableOverlayInputs& Inputs)
+	{
+		check(IsInRenderingThread());
+
+		FDynamicMeshSelectableOverlayLayers OverlayLayers;
+		if (LineRenderablePositions.IsValid() && LineSelectablePerRenderable.IsValid())
+		{
+			OverlayLayers.Add(CreateOverlayLayer(GraphBuilder, Inputs, TEXT("DynamicMeshSelection.LineOverlayLayer")));
+			AddDynamicMeshSelectableLineOverlayPass(
+				GraphBuilder, View, Inputs, OverlayLayers.Last(),
+				GraphBuilder.RegisterExternalBuffer(LineRenderablePositions),
+				GraphBuilder.RegisterExternalBuffer(LineSelectablePerRenderable), false);
+		}
+
+		OverlayLayers.Add(CreateOverlayLayer(GraphBuilder, Inputs, TEXT("DynamicMeshSelection.PointOverlayLayer")));
+		AddDynamicMeshSelectablePointOverlayPass(
+			GraphBuilder, View, Inputs, OverlayLayers.Last(),
+			GraphBuilder.RegisterExternalBuffer(RenderablePositions),
+			GraphBuilder.RegisterExternalBuffer(SelectablePerRenderable));
+		return OverlayLayers;
+	};
+}
+
+[[nodiscard]] static FAddOverlayPassesFunc MakeLineOverlayPassesFunc(
+	const TRefCountPtr<FRDGPooledBuffer>& RenderablePositions,
+	const TRefCountPtr<FRDGPooledBuffer>& SelectablePerRenderable)
+{
+	check(IsInRenderingThread());
+
+	if (RenderablePositions.IsValid() == false || SelectablePerRenderable.IsValid() == false)
+	{
+		return {};
+	}
+
+	return [RenderablePositions, SelectablePerRenderable](
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& View,
+		const FDynamicMeshSelectableOverlayInputs& Inputs)
+	{
+		check(IsInRenderingThread());
+
+		FDynamicMeshSelectableOverlayLayers OverlayLayers;
+		OverlayLayers.Add(CreateOverlayLayer(GraphBuilder, Inputs, TEXT("DynamicMeshSelection.LineOverlayLayer")));
+
+		AddDynamicMeshSelectableLineOverlayPass(
+			GraphBuilder, View, Inputs, OverlayLayers[0],
+			GraphBuilder.RegisterExternalBuffer(RenderablePositions),
+			GraphBuilder.RegisterExternalBuffer(SelectablePerRenderable));
+		return OverlayLayers;
+	};
 }
 
 } // namespace DynamicMeshSelectablesLocals
@@ -281,7 +380,7 @@ FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectables::MakeMask(const FGeo
 	check(IsInGameThread());
 
 	const FSelectionMode Mode(Selection);
-	const FDynamicMeshSelectableModeData& ModeData = GetModeData(Mode);
+	const FDynamicMeshSelectableModeData& ModeData = GetOrBuildModeData(Mode);
 	const FDynamicMesh3* Mesh = GetMeshFunc();
 
 	TArray<uint32> Words;
@@ -311,7 +410,7 @@ FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectables::MakeMask(const FGeo
 	return Mask;
 }
 
-FDynamicMeshSelectables::FMeshData::FRenderDataRef FDynamicMeshSelectables::GetMeshRenderData()
+FDynamicMeshSelectables::FMeshData::FRenderDataRef FDynamicMeshSelectables::GetOrBuildMeshRenderData()
 {
 	if (MeshData.RenderData.IsValid())
 	{
@@ -350,7 +449,7 @@ FDynamicMeshSelectables::FMeshData::FRenderDataRef FDynamicMeshSelectables::GetM
 	return Created;
 }
 
-const FDynamicMeshSelectableModeData& FDynamicMeshSelectables::GetModeData(const FSelectionMode& Mode)
+const FDynamicMeshSelectableModeData& FDynamicMeshSelectables::GetOrBuildModeData(const FSelectionMode& Mode)
 {
 	check(IsInGameThread());
 	checkf(IsModeSupported(Mode), TEXT("Check IsModeSupported before requesting mode data"));
@@ -406,7 +505,7 @@ const FDynamicMeshSelectableModeData& FDynamicMeshSelectables::GetModeData(const
 	}
 
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectablesSetTrianglePositions)(
-		[MeshRenderData = GetMeshRenderData(), ModeRenderData = ModeData->RenderData](FRHICommandListImmediate&)
+		[MeshRenderData = GetOrBuildMeshRenderData(), ModeRenderData = ModeData->RenderData](FRHICommandListImmediate&)
 		{
 			check(IsInRenderingThread());
 
@@ -505,17 +604,16 @@ int32 FDynamicMeshSelectables::FMeshData::ConvertGeoSelectionIDToSelectable(
 
 TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangleVertexModeData(const FDynamicMesh3& Mesh)
 {
-	FMeshData::FRenderDataRef MeshRenderData = GetMeshRenderData();
+	GetOrBuildModeData(FSelectionMode(EGeometryTopologyType::Triangle, EGeometryElementType::Edge));
+	FMeshData::FRenderDataRef MeshRenderData = GetOrBuildMeshRenderData();
 
-	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(
-		EGeometryTopologyType::Triangle, EGeometryElementType::Vertex, Mesh.VertexCount());
-	const FDynamicMeshSelectableModeData& Data = *ModeData;
+	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(Mesh.VertexCount());
 
 	TArray<uint32> MeshVertexIDs;
-	MeshVertexIDs.Reserve(Data.NumSelectables);
+	MeshVertexIDs.Reserve(ModeData->NumSelectables);
 
 	TArray<uint32> SelectablePerRenderable;
-	SelectablePerRenderable.Reserve(Data.NumSelectables);
+	SelectablePerRenderable.Reserve(ModeData->NumSelectables);
 
 	TArray<int32>& SelectablePerMeshID = MeshData.SelectableVertexPerMeshID;
 	SelectablePerMeshID.Init(INDEX_NONE, Mesh.MaxVertexID());
@@ -528,13 +626,10 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 		SelectablePerMeshID[VertexID] = SelectableIndex;
 	}
 
-	TArray<uint32> SelectablePerTriangleCorner = BuildSelectablePerTriangleCorner(Mesh, SelectablePerMeshID);
-
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectablesUploadMappings)(
-		[MeshRenderData, ModeRenderData = Data.RenderData,
+		[MeshRenderData, ModeRenderData = ModeData->RenderData,
 			MeshVertexIDs = MoveTemp(MeshVertexIDs),
-			SelectablePerRenderable = MoveTemp(SelectablePerRenderable),
-			SelectablePerTriangleCorner = MoveTemp(SelectablePerTriangleCorner)](FRHICommandListImmediate& CommandList)
+			SelectablePerRenderable = MoveTemp(SelectablePerRenderable)](FRHICommandListImmediate& CommandList)
 		{
 			FRDGBuilder GraphBuilder(CommandList);
 
@@ -550,50 +645,17 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 				GraphBuilder, MakeConstArrayView(SelectablePerRenderable),
 				MeshRenderData->SelectableVertexPerRenderable, TEXT("DynamicMeshSelectables.SelectableVertexPerRenderable"));
 
-			UploadBuffer(
-				GraphBuilder, MakeConstArrayView(SelectablePerTriangleCorner),
-				MeshRenderData->SelectableVertexPerTriangleCorner, TEXT("DynamicMeshSelectables.SelectableVertexPerTriangleCorner"));
-
 			GraphBuilder.Execute();
 
-			if (MeshRenderData->SelectableVertexPerTriangleCorner.IsValid())
-			{
-				ModeRenderData->AddSelectableVisibilityPassesFunc =
-					[MeshPositions = MeshRenderData->PositionPerVertexID,
-						TriangleVertices = MeshRenderData->MeshIndexBuffer,
-						SelectablePerTriangleCorner = MeshRenderData->SelectableVertexPerTriangleCorner](
-						FRDGBuilder& GraphBuilder,
-						const FDynamicMeshSelectableVisibilityInputs& Inputs,
-						const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer,
-						FRDGBufferRef OutputBuffer)
-					{
-						check(IsInRenderingThread());
+			ModeRenderData->AddSelectableVisibilityPassesFunc = MakePointVisibilityPassesFunc(
+				MeshRenderData->VertexPositionsPerSelectableVertex,
+				MeshRenderData->SelectableVertexPerRenderable);
 
-						AddDynamicMeshSelectableTriangleCornerVisibilityPass(
-							GraphBuilder, Inputs, VisibilityBuffer,
-							GraphBuilder.RegisterExternalBuffer(MeshPositions),
-							GraphBuilder.RegisterExternalBuffer(TriangleVertices),
-							GraphBuilder.RegisterExternalBuffer(SelectablePerTriangleCorner), OutputBuffer);
-					};
-			}
-
-			if (MeshRenderData->VertexPositionsPerSelectableVertex.IsValid() && MeshRenderData->SelectableVertexPerRenderable.IsValid())
-			{
-				ModeRenderData->AddOverlayPassesFunc =
-					[RenderablePositions = MeshRenderData->VertexPositionsPerSelectableVertex,
-						SelectablePerRenderable = MeshRenderData->SelectableVertexPerRenderable](
-						FRDGBuilder& GraphBuilder,
-						const FSceneView& View,
-						const FDynamicMeshSelectableOverlayInputs& Inputs)
-					{
-						check(IsInRenderingThread());
-
-						AddDynamicMeshSelectablePointOverlayPass(
-							GraphBuilder, View, Inputs,
-							GraphBuilder.RegisterExternalBuffer(RenderablePositions),
-							GraphBuilder.RegisterExternalBuffer(SelectablePerRenderable));
-					};
-			}
+			ModeRenderData->AddOverlayPassesFunc = MakePointOverlayPassesFunc(
+				MeshRenderData->VertexPositionsPerSelectableVertex,
+				MeshRenderData->SelectableVertexPerRenderable,
+				MeshRenderData->VertexPositionsPerSelectableEdge,
+				MeshRenderData->SelectableEdgePerRenderable);
 		});
 
 	return ModeData;
@@ -601,17 +663,15 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 
 TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangleEdgeModeData(const FDynamicMesh3& Mesh)
 {
-	FMeshData::FRenderDataRef MeshRenderData = GetMeshRenderData();
+	FMeshData::FRenderDataRef MeshRenderData = GetOrBuildMeshRenderData();
 
-	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(
-		EGeometryTopologyType::Triangle, EGeometryElementType::Edge, Mesh.EdgeCount());
-	const FDynamicMeshSelectableModeData& Data = *ModeData;
+	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(Mesh.EdgeCount());
 
 	TArray<uint32> MeshVertexIDs;
-	MeshVertexIDs.Reserve(Data.NumSelectables * 2);
+	MeshVertexIDs.Reserve(ModeData->NumSelectables * FDynamicMeshSelectableOverlayVS::NumVerticesPerLine);
 
 	TArray<uint32> SelectablePerRenderable;
-	SelectablePerRenderable.Reserve(Data.NumSelectables);
+	SelectablePerRenderable.Reserve(ModeData->NumSelectables);
 
 	TArray<int32>& SelectablePerMeshID = MeshData.SelectableEdgePerMeshID;
 	SelectablePerMeshID.Init(INDEX_NONE, Mesh.MaxEdgeID());
@@ -626,13 +686,13 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 		SelectablePerMeshID[EdgeID] = SelectableIndex;
 	}
 
-	TArray<uint32> SelectablePerTriangleEdge = BuildSelectablePerTriangleEdge(Mesh, SelectablePerMeshID);
+	TArray<uint32> RenderablePerTriangleEdge = BuildRenderablePerTriangleEdge(Mesh, SelectablePerMeshID);
 
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectablesUploadMappings)(
-		[MeshRenderData,
+		[MeshRenderData, ModeRenderData = ModeData->RenderData,
 			MeshVertexIDs = MoveTemp(MeshVertexIDs),
 			SelectablePerRenderable = MoveTemp(SelectablePerRenderable),
-			SelectablePerTriangleEdge = MoveTemp(SelectablePerTriangleEdge)](FRHICommandListImmediate& CommandList)
+			RenderablePerTriangleEdge = MoveTemp(RenderablePerTriangleEdge)](FRHICommandListImmediate& CommandList)
 		{
 			FRDGBuilder GraphBuilder(CommandList);
 
@@ -649,10 +709,14 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 				MeshRenderData->SelectableEdgePerRenderable, TEXT("DynamicMeshSelectables.SelectableEdgePerRenderable"));
 
 			UploadBuffer(
-				GraphBuilder, MakeConstArrayView(SelectablePerTriangleEdge),
+				GraphBuilder, MakeConstArrayView(RenderablePerTriangleEdge),
 				MeshRenderData->SelectableEdgePerTriangleEdge, TEXT("DynamicMeshSelectables.SelectableEdgePerTriangleEdge"));
 
 			GraphBuilder.Execute();
+
+			ModeRenderData->AddOverlayPassesFunc = MakeLineOverlayPassesFunc(
+				MeshRenderData->VertexPositionsPerSelectableEdge,
+				MeshRenderData->SelectableEdgePerRenderable);
 		});
 
 	return ModeData;
@@ -660,14 +724,12 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 
 TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangleFaceModeData(const FDynamicMesh3& Mesh)
 {
-	FMeshData::FRenderDataRef MeshRenderData = GetMeshRenderData();
+	FMeshData::FRenderDataRef MeshRenderData = GetOrBuildMeshRenderData();
 
-	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(
-		EGeometryTopologyType::Triangle, EGeometryElementType::Face, Mesh.TriangleCount());
-	const FDynamicMeshSelectableModeData& Data = *ModeData;
+	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(Mesh.TriangleCount());
 
 	TArray<uint32> SelectablePerRenderable;
-	SelectablePerRenderable.Reserve(Data.NumSelectables);
+	SelectablePerRenderable.Reserve(ModeData->NumSelectables);
 
 	TArray<int32>& SelectablePerMeshID = MeshData.SelectableFacePerMeshID;
 	SelectablePerMeshID.Init(INDEX_NONE, Mesh.MaxTriangleID());
@@ -698,38 +760,31 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygroupVertexModeData(
 	const FDynamicMesh3& Mesh, const FGroupTopology& Topology)
 {
-	FMeshData::FRenderDataRef MeshRenderData = GetMeshRenderData();
+	GetOrBuildModeData(FSelectionMode(EGeometryTopologyType::Polygroup, EGeometryElementType::Edge));
+	FMeshData::FRenderDataRef MeshRenderData = GetOrBuildMeshRenderData();
 
-	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(
-		EGeometryTopologyType::Polygroup, EGeometryElementType::Vertex, Topology.Corners.Num());
-	const FDynamicMeshSelectableModeData& Data = *ModeData;
+	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(Topology.Corners.Num());
 
 	TArray<uint32> MeshVertexIDs;
-	MeshVertexIDs.Reserve(Data.NumSelectables);
+	MeshVertexIDs.Reserve(ModeData->NumSelectables);
 
 	TArray<uint32> SelectablePerRenderable;
-	SelectablePerRenderable.Reserve(Data.NumSelectables);
+	SelectablePerRenderable.Reserve(ModeData->NumSelectables);
 
-	TArray<int32> SelectablePerMeshID;
-	SelectablePerMeshID.Init(INDEX_NONE, Mesh.MaxVertexID());
-	MeshData.SelectablePerCornerID.SetNumUninitialized(Data.NumSelectables);
+	MeshData.SelectablePerCornerID.SetNumUninitialized(ModeData->NumSelectables);
 
 	for (int32 CornerIndex = 0; CornerIndex < Topology.Corners.Num(); ++CornerIndex)
 	{
 		const int32 MeshVertexID = Topology.Corners[CornerIndex].VertexID;
 		MeshVertexIDs.Add((uint32)MeshVertexID);
 		SelectablePerRenderable.Add((uint32)CornerIndex);
-		SelectablePerMeshID[MeshVertexID] = CornerIndex;
 		MeshData.SelectablePerCornerID[CornerIndex] = CornerIndex;
 	}
 
-	TArray<uint32> SelectablePerTriangleCorner = BuildSelectablePerTriangleCorner(Mesh, SelectablePerMeshID);
-
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectablesUploadMappings)(
-		[MeshRenderData,
+		[MeshRenderData, ModeRenderData = ModeData->RenderData,
 			MeshVertexIDs = MoveTemp(MeshVertexIDs),
-			SelectablePerRenderable = MoveTemp(SelectablePerRenderable),
-			SelectablePerTriangleCorner = MoveTemp(SelectablePerTriangleCorner)](FRHICommandListImmediate& CommandList)
+			SelectablePerRenderable = MoveTemp(SelectablePerRenderable)](FRHICommandListImmediate& CommandList)
 		{
 			FRDGBuilder GraphBuilder(CommandList);
 
@@ -745,11 +800,17 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 				GraphBuilder, MakeConstArrayView(SelectablePerRenderable),
 				MeshRenderData->SelectablePolygroupCornerPerRenderable, TEXT("DynamicMeshSelectables.SelectablePolygroupCornerPerRenderable"));
 
-			UploadBuffer(
-				GraphBuilder, MakeConstArrayView(SelectablePerTriangleCorner),
-				MeshRenderData->SelectablePolygroupCornerPerTriangleCorner, TEXT("DynamicMeshSelectables.SelectablePolygroupCornerPerTriangleCorner"));
-
 			GraphBuilder.Execute();
+
+			ModeRenderData->AddSelectableVisibilityPassesFunc = MakePointVisibilityPassesFunc(
+				MeshRenderData->VertexPositionsPerSelectablePolygroupCorner,
+				MeshRenderData->SelectablePolygroupCornerPerRenderable);
+
+			ModeRenderData->AddOverlayPassesFunc = MakePointOverlayPassesFunc(
+				MeshRenderData->VertexPositionsPerSelectablePolygroupCorner,
+				MeshRenderData->SelectablePolygroupCornerPerRenderable,
+				MeshRenderData->VertexPositionsPerPolygroupEdgeSegment,
+				MeshRenderData->SelectablePolygroupEdgePerSegment);
 		});
 
 	return ModeData;
@@ -758,19 +819,17 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygroupEdgeModeData(
 	const FDynamicMesh3& Mesh, const FGroupTopology& Topology)
 {
-	FMeshData::FRenderDataRef MeshRenderData = GetMeshRenderData();
+	FMeshData::FRenderDataRef MeshRenderData = GetOrBuildMeshRenderData();
 
-	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(
-		EGeometryTopologyType::Polygroup, EGeometryElementType::Edge, Topology.Edges.Num());
-	const FDynamicMeshSelectableModeData& Data = *ModeData;
+	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(Topology.Edges.Num());
 
 	TArray<uint32> MeshVertexIDs;
 
 	TArray<uint32> SelectablePerRenderable;
+	TArray<int32> RenderablePerEdgeID;
+	RenderablePerEdgeID.Init(INDEX_NONE, Mesh.MaxEdgeID());
 
-	TArray<int32> SelectablePerMeshID;
-	SelectablePerMeshID.Init(INDEX_NONE, Mesh.MaxEdgeID());
-	MeshData.SelectablePerGroupEdgeID.SetNumUninitialized(Data.NumSelectables);
+	MeshData.SelectablePerGroupEdgeID.SetNumUninitialized(ModeData->NumSelectables);
 
 	for (int32 GroupEdgeIndex = 0; GroupEdgeIndex < Topology.Edges.Num(); ++GroupEdgeIndex)
 	{
@@ -778,21 +837,21 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 
 		for (int32 MeshEdgeID : Topology.Edges[GroupEdgeIndex].Span.Edges)
 		{
+			RenderablePerEdgeID[MeshEdgeID] = SelectablePerRenderable.Num();
 			const FIndex2i EdgeVertices = Mesh.GetEdgeV(MeshEdgeID);
 			MeshVertexIDs.Add((uint32)EdgeVertices.A);
 			MeshVertexIDs.Add((uint32)EdgeVertices.B);
 			SelectablePerRenderable.Add((uint32)GroupEdgeIndex);
-			SelectablePerMeshID[MeshEdgeID] = GroupEdgeIndex;
 		}
 	}
 
-	TArray<uint32> SelectablePerTriangleEdge = BuildSelectablePerTriangleEdge(Mesh, SelectablePerMeshID);
+	TArray<uint32> RenderablePerTriangleEdge = BuildRenderablePerTriangleEdge(Mesh, RenderablePerEdgeID);
 
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectablesUploadMappings)(
-		[MeshRenderData,
+		[MeshRenderData, ModeRenderData = ModeData->RenderData,
 			MeshVertexIDs = MoveTemp(MeshVertexIDs),
 			SelectablePerRenderable = MoveTemp(SelectablePerRenderable),
-			SelectablePerTriangleEdge = MoveTemp(SelectablePerTriangleEdge)](FRHICommandListImmediate& CommandList)
+			RenderablePerTriangleEdge = MoveTemp(RenderablePerTriangleEdge)](FRHICommandListImmediate& CommandList)
 		{
 			FRDGBuilder GraphBuilder(CommandList);
 
@@ -809,10 +868,14 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 				MeshRenderData->SelectablePolygroupEdgePerSegment, TEXT("DynamicMeshSelectables.SelectablePolygroupEdgePerSegment"));
 
 			UploadBuffer(
-				GraphBuilder, MakeConstArrayView(SelectablePerTriangleEdge),
-				MeshRenderData->SelectablePolygroupEdgePerTriangleEdge, TEXT("DynamicMeshSelectables.SelectablePolygroupEdgePerTriangleEdge"));
+				GraphBuilder, MakeConstArrayView(RenderablePerTriangleEdge),
+				MeshRenderData->PolygroupEdgeSegmentPerTriangleEdge, TEXT("DynamicMeshSelectables.PolygroupEdgeSegmentPerTriangleEdge"));
 
 			GraphBuilder.Execute();
+
+			ModeRenderData->AddOverlayPassesFunc = MakeLineOverlayPassesFunc(
+				MeshRenderData->VertexPositionsPerPolygroupEdgeSegment,
+				MeshRenderData->SelectablePolygroupEdgePerSegment);
 		});
 
 	return ModeData;
@@ -821,10 +884,9 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygroupFaceModeData(
 	const FDynamicMesh3& Mesh, const FGroupTopology& Topology)
 {
-	FMeshData::FRenderDataRef MeshRenderData = GetMeshRenderData();
+	FMeshData::FRenderDataRef MeshRenderData = GetOrBuildMeshRenderData();
 
-	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(
-		EGeometryTopologyType::Polygroup, EGeometryElementType::Face, Topology.Groups.Num());
+	TUniquePtr<FDynamicMeshSelectableModeData> ModeData = MakeUnique<FDynamicMeshSelectableModeData>(Topology.Groups.Num());
 
 	for (int32 GroupIndex = 0; GroupIndex < Topology.Groups.Num(); ++GroupIndex)
 	{

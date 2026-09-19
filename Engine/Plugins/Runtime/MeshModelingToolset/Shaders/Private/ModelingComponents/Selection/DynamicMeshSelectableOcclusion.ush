@@ -1,0 +1,105 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DynamicMeshSelectionTriangleVisibility.ush"
+
+float4x4 Occlusion_LocalToClip;
+float2 Occlusion_ViewSize;
+uint Occlusion_bPerspective;
+float3 Occlusion_LocalViewOrigin;
+float3 Occlusion_LocalViewDirection;
+float Occlusion_RelativeCoplanarTolerance;
+float Occlusion_ProjectedTriangleTolerancePixels;
+Buffer<float> Occlusion_TrianglePositions;
+
+float3 LoadTrianglePosition(uint TriangleCorner)
+{
+	const uint Offset = TriangleCorner * 3u;
+	return float3(Occlusion_TrianglePositions[Offset], Occlusion_TrianglePositions[Offset + 1u], Occlusion_TrianglePositions[Offset + 2u]);
+}
+
+bool TryProjectToViewPixelPosition(float3 Position, out float2 OutPixelPosition)
+{
+	const float4 Clip = mul(float4(Position, 1.0f), Occlusion_LocalToClip);
+	const bool bInFront = Clip.w > 1e-6f;
+	OutPixelPosition = bInFront ? ClipToViewPixelPosition(Clip, Occlusion_ViewSize) : float2(0.0f, 0.0f);
+	return bInFront;
+}
+
+float DistanceToSegment(float2 Point, float2 Start, float2 End)
+{
+	const float2 Segment = End - Start;
+	const float LengthSquared = dot(Segment, Segment);
+	const float Parameter = LengthSquared > 0.0f ? saturate(dot(Point - Start, Segment) / LengthSquared) : 0.0f;
+	return length(Point - (Start + Parameter * Segment));
+}
+
+float EdgeSide(float2 Point, float2 Start, float2 End)
+{
+	return (End.x - Start.x) * (Point.y - Start.y) - (End.y - Start.y) * (Point.x - Start.x);
+}
+
+bool IsInsideProjectedTriangle(float2 Point, float2 A, float2 B, float2 C, float TolerancePixels)
+{
+	const float SideAB = EdgeSide(Point, A, B);
+	const float SideBC = EdgeSide(Point, B, C);
+	const float SideCA = EdgeSide(Point, C, A);
+	if ((SideAB >= 0.0f && SideBC >= 0.0f && SideCA >= 0.0f) || (SideAB <= 0.0f && SideBC <= 0.0f && SideCA <= 0.0f))
+	{
+		return true;
+	}
+
+	const float Distance = min(min(DistanceToSegment(Point, A, B), DistanceToSegment(Point, B, C)), DistanceToSegment(Point, C, A));
+	return Distance <= TolerancePixels;
+}
+
+bool IsOccludedByTriangle(uint TriangleIndex, float3 Position, float2 PixelPosition)
+{
+	const uint TriangleCorner = TriangleIndex * 3u;
+	const float3 A = LoadTrianglePosition(TriangleCorner);
+	const float3 B = LoadTrianglePosition(TriangleCorner + 1u);
+	const float3 C = LoadTrianglePosition(TriangleCorner + 2u);
+	const float3 EdgeAB = B - A;
+	const float3 EdgeAC = C - A;
+	const float3 Normal = cross(EdgeAB, EdgeAC);
+	const float NormalLength = length(Normal);
+	if (NormalLength <= 0.0f)
+	{
+		return false;
+	}
+
+	const float3 UnitNormal = Normal / NormalLength;
+	const float MaxEdgeLength = max(max(length(EdgeAB), length(EdgeAC)), length(C - B));
+	const float SignedPlaneDistance = dot(UnitNormal, Position - A);
+	if (abs(SignedPlaneDistance) <= Occlusion_RelativeCoplanarTolerance * MaxEdgeLength)
+	{
+		return false;
+	}
+
+	const float3 ToView = Occlusion_bPerspective != 0u ? Occlusion_LocalViewOrigin - Position : -Occlusion_LocalViewDirection;
+	const float NormalDotToView = dot(UnitNormal, ToView);
+	if (NormalDotToView == 0.0f)
+	{
+		return false;
+	}
+
+	const float RayParameter = -SignedPlaneDistance / NormalDotToView;
+	const bool bBeforeView = Occlusion_bPerspective == 0u || RayParameter < 1.0f;
+	if (RayParameter <= 0.0f || !bBeforeView)
+	{
+		return false;
+	}
+
+	float2 PixelA;
+	float2 PixelB;
+	float2 PixelC;
+	if (!TryProjectToViewPixelPosition(A, PixelA)
+		|| !TryProjectToViewPixelPosition(B, PixelB)
+		|| !TryProjectToViewPixelPosition(C, PixelC))
+	{
+		return true;
+	}
+
+	return IsInsideProjectedTriangle(PixelPosition, PixelA, PixelB, PixelC, Occlusion_ProjectedTriangleTolerancePixels);
+}

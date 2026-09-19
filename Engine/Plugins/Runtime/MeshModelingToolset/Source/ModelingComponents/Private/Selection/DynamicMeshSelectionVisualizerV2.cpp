@@ -4,7 +4,6 @@
 
 #include "SceneViewExtension.h"
 #include "Selection/DynamicMeshSelectionSceneViewExtension.h"
-#include "UDynamicMesh.h"
 
 using namespace UE::Geometry;
 
@@ -75,6 +74,7 @@ void UDynamicMeshSelectionVisualizerV2::MarkDirty(EGeometrySelectionVisualizerDi
 
 void UDynamicMeshSelectionVisualizerV2::SetStyle(const FGeometrySelectionVisualizerStyle& StyleIn)
 {
+	// Force the alpha to be 1.0 for this visualizer, can relax this in the future if needed
 	FGeometrySelectionVisualizerStyle Style = StyleIn;
 	Style.Unselected.A = 1.0f;
 	Style.Selected.A = 1.0f;
@@ -189,7 +189,7 @@ void UDynamicMeshSelectionVisualizerV2::SetSelectable(
 	FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData;
 	if (FDynamicMeshSelectables::IsModeSupported(Mode))
 	{
-		ModeRenderData = Selectables.GetModeData(Mode).RenderData;
+		ModeRenderData = Selectables.GetOrBuildModeData(Mode).RenderData;
 	}
 
 	ViewExtension->SetSelectable(MoveTemp(ModeRenderData));

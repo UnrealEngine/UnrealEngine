@@ -5,6 +5,7 @@
 #include "GlobalShader.h"
 #include "MeshModelingToolsetShaders/Selection/DynamicMeshSelectableShaders.h"
 #include "PipelineStateCache.h"
+#include "PixelFormat.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
@@ -17,6 +18,8 @@ namespace DynamicMeshSelectionTriangleVisibilityPassLocals
 {
 
 static constexpr uint32 NoTriangle = 0x7FFFFFFFu;
+static constexpr float RelativeCoplanarTolerance = 1.0e-4f;
+static constexpr float ProjectedTriangleTolerancePixels = 0.5f;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FTriangleVisibilityPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectionTriangleVisibilityVS::FParameters, VertexShader)
@@ -47,13 +50,17 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 
 	check(TrianglePositions->GetSize() % (3u * sizeof(FVector3f)) == 0);
 
+	Result.TrianglePositions = TrianglePositions;
 	Result.LocalToClip = Inputs.LocalToClip;
+	Result.LocalViewOrigin = Inputs.LocalViewOrigin;
+	Result.LocalViewDirection = Inputs.LocalViewDirection;
+	Result.bPerspective = Inputs.bPerspective;
 	Result.PixelSpace = Inputs.PixelSpace;
 
 	const FIntPoint TargetSize = Inputs.PixelSpace.ViewRect.Size();
 	Result.TriangleIndex = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
-			TargetSize, PF_R32_UINT, FClearValueBinding::None,
+			TargetSize, PF_R32_UINT, FClearValueBinding::Black,
 			TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV),
 		TEXT("DynamicMeshSelection.TriangleIndex"));
 
@@ -63,6 +70,12 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 			TexCreate_DepthStencilTargetable | TexCreate_ShaderResource),
 		TEXT("DynamicMeshSelection.SurfaceDepth"));
 
+	Result.DepthGradient = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			TargetSize, PF_G32R32F, FClearValueBinding::Black,
+			TexCreate_RenderTargetable | TexCreate_ShaderResource),
+		TEXT("DynamicMeshSelection.SurfaceDepthGradient"));
+
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Result.TriangleIndex), NoTriangle);
 
 	FTriangleVisibilityPassParameters* Parameters = GraphBuilder.AllocParameters<FTriangleVisibilityPassParameters>();
@@ -71,6 +84,7 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 	Parameters->TrianglePositions = TrianglePositions;
 
 	Parameters->RenderTargets[0] = FRenderTargetBinding(Result.TriangleIndex, ERenderTargetLoadAction::ELoad);
+	Parameters->RenderTargets[1] = FRenderTargetBinding(Result.DepthGradient, ERenderTargetLoadAction::EClear);
 	Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 		Result.Depth, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction,
 		FExclusiveDepthStencil::DepthWrite_StencilNop);
@@ -110,6 +124,25 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 		});
 
 	return Result;
+}
+
+FDynamicMeshSelectableOcclusionParameters GetDynamicMeshSelectableOcclusionParameters(
+	FRDGBuilder& GraphBuilder, const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer)
+{
+	check(VisibilityBuffer.IsValid());
+
+	const FIntPoint TargetSize = VisibilityBuffer.PixelSpace.ViewRect.Size();
+
+	FDynamicMeshSelectableOcclusionParameters Parameters;
+	Parameters.LocalToClip = VisibilityBuffer.LocalToClip;
+	Parameters.ViewSize = FVector2f((float)TargetSize.X, (float)TargetSize.Y);
+	Parameters.bPerspective = VisibilityBuffer.bPerspective ? 1u : 0u;
+	Parameters.LocalViewOrigin = VisibilityBuffer.LocalViewOrigin;
+	Parameters.LocalViewDirection = VisibilityBuffer.LocalViewDirection;
+	Parameters.RelativeCoplanarTolerance = RelativeCoplanarTolerance;
+	Parameters.ProjectedTriangleTolerancePixels = ProjectedTriangleTolerancePixels;
+	Parameters.TrianglePositions = GraphBuilder.CreateSRV(VisibilityBuffer.TrianglePositions, PF_R32_FLOAT);
+	return Parameters;
 }
 
 }

@@ -15,16 +15,14 @@ struct FDynamicMeshSelectableVisibilityInputs
 	int32 NumSelectables = 0;
 
 	FIntRect RegionRect;
-	bool bHitBackFaces = true;
 };
 
-void AddDynamicMeshSelectableTriangleCornerVisibilityPass(
+void AddDynamicMeshSelectablePointVisibilityPass(
 	FRDGBuilder& GraphBuilder,
 	const FDynamicMeshSelectableVisibilityInputs& Inputs,
 	const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer,
-	FRDGBufferRef MeshPositions,
-	FRDGBufferRef TriangleVertices,
-	FRDGBufferRef SelectablePerTriangleCorner,
+	FRDGBufferRef RenderablePositions,
+	FRDGBufferRef SelectablePerRenderable,
 	FRDGBufferRef OutputBuffer);
 
 }

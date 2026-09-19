@@ -6,6 +6,7 @@
 #include "GlobalShader.h"
 #include "Math/TranslationMatrix.h"
 #include "Math/UnrealMathUtility.h"
+#include "Math/Vector4.h"
 #include "MeshModelingToolsetShaders/Selection/DynamicMeshSelectableShaders.h"
 #include "PixelFormat.h"
 #include "PixelShaderUtils.h"
@@ -170,6 +171,11 @@ void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
 	FDynamicMeshSelectionTriangleVisibilityInputs VisibilityInputs;
 	VisibilityInputs.LocalToWorld = LocalToWorld;
 	VisibilityInputs.LocalToClip = FMatrix44f(LocalToTranslatedWorld * TranslatedWorldToClipWithoutJitter);
+	VisibilityInputs.LocalViewOrigin =
+		FVector3f(LocalToWorld.InverseTransformPosition(View.ViewMatrices.GetViewOrigin()));
+	VisibilityInputs.LocalViewDirection =
+		FVector3f(LocalToWorld.InverseTransformVector(View.GetViewDirection()).GetSafeNormal());
+	VisibilityInputs.bPerspective = View.IsPerspectiveProjection();
 	VisibilityInputs.PixelSpace = PixelSpace;
 
 	const FDynamicMeshSelectableModeData::FRenderData& ModeRenderData = *DisplayState_RenderThread.ModeRenderData;
@@ -177,8 +183,8 @@ void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
 	FDynamicMeshSelectableOverlayInputs OverlayInputs;
 	OverlayInputs.SelectionMask = DisplayState_RenderThread.SelectionMask;
 	OverlayInputs.HoverMask = DisplayState_RenderThread.HoverMask;
-	OverlayInputs.Style = DisplayState_RenderThread.Style;
 	OverlayInputs.LocalToWorld = DisplayState_RenderThread.LocalToWorld;
+	OverlayInputs.Style = DisplayState_RenderThread.Style;
 
 	OverlayInputs.VisibilityBuffer = AddDynamicMeshSelectionTriangleVisibilityPass(
 		GraphBuilder, VisibilityInputs, GraphBuilder.RegisterExternalBuffer(ModeRenderData.TrianglePositions));
@@ -187,54 +193,48 @@ void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
 		return;
 	}
 
-	FDynamicMeshSelectableVisibilityInputs SelectableInputs;
-	SelectableInputs.NumSelectables = ModeRenderData.NumSelectables;
-	SelectableInputs.RegionRect = FIntRect(FIntPoint::ZeroValue, PixelSpace.ViewRect.Size());
-
-	OverlayInputs.VisibleSelectableMask = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(ModeRenderData.NumSelectables, 32))),
-		TEXT("DynamicMeshSelection.VisibleSelectableMask"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(OverlayInputs.VisibleSelectableMask), 0u);
-
 	if (ModeRenderData.AddSelectableVisibilityPassesFunc)
 	{
+		FDynamicMeshSelectableVisibilityInputs SelectableInputs;
+		SelectableInputs.NumSelectables = ModeRenderData.NumSelectables;
+		SelectableInputs.RegionRect = FIntRect(FIntPoint::ZeroValue, PixelSpace.ViewRect.Size());
+		SelectableInputs.RegionRect.InflateRect(FMath::CeilToInt(GetDynamicMeshSelectableMaxPointSizePixels() * 0.5f));
+
+		OverlayInputs.VisibleSelectableMask = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(ModeRenderData.NumSelectables, 32))),
+			TEXT("DynamicMeshSelection.VisibleSelectableMask"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(OverlayInputs.VisibleSelectableMask), 0u);
+
 		ModeRenderData.AddSelectableVisibilityPassesFunc(
 			GraphBuilder, SelectableInputs, OverlayInputs.VisibilityBuffer, OverlayInputs.VisibleSelectableMask);
 	}
 
-	OverlayInputs.OverlayDepth = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			PixelSpace.ViewRect.Size(), PF_DepthStencil, FClearValueBinding::DepthFar,
-			TexCreate_DepthStencilTargetable),
-		TEXT("DynamicMeshSelection.OverlayDepth"));
-	AddClearDepthStencilPass(
-		GraphBuilder, OverlayInputs.OverlayDepth, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction);
-
-	FRDGTextureRef OverlayColor = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			PixelSpace.ViewRect.Size(), PF_FloatRGBA, FClearValueBinding::Transparent,
-			TexCreate_RenderTargetable | TexCreate_ShaderResource),
-		TEXT("DynamicMeshSelection.Color"));
-
-	AddClearRenderTargetPass(
-		GraphBuilder, OverlayColor, FLinearColor::Transparent,
-		FIntRect(FIntPoint::ZeroValue, PixelSpace.ViewRect.Size()));
-
-	OverlayInputs.OverlayColor = OverlayColor;
 	OverlayInputs.SceneDepth = SceneDepth;
 
-	ModeRenderData.AddOverlayPassesFunc(GraphBuilder, View, OverlayInputs);
+	const FDynamicMeshSelectableOverlayLayers OverlayLayers =
+		ModeRenderData.AddOverlayPassesFunc(GraphBuilder, View, OverlayInputs);
+	if (OverlayLayers.IsEmpty())
+	{
+		return;
+	}
 
 	FDynamicMeshSelectableOverlayComposePS::FParameters* ComposeParameters =
 		GraphBuilder.AllocParameters<FDynamicMeshSelectableOverlayComposePS::FParameters>();
 	ComposeParameters->View = View.ViewUniformBuffer;
-	ComposeParameters->OverlayColorTexture = OverlayColor;
+	const int32 OverlayLayerCount = OverlayLayers.Num();
+	check(OverlayLayerCount <= ComposeParameters->OverlayLayers.Num());
+	for (int32 OverlayLayerIndex = 0; OverlayLayerIndex < OverlayLayerCount; ++OverlayLayerIndex)
+	{
+		ComposeParameters->OverlayLayers[OverlayLayerIndex] = OverlayLayers[OverlayLayerIndex];
+	}
 	ComposeParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(RegisterEyeAdaptation(GraphBuilder, View));
 
 	ComposeParameters->RenderTargets[0] = FRenderTargetBinding(SceneColor, ERenderTargetLoadAction::ELoad);
 
+	FDynamicMeshSelectableOverlayComposePS::FPermutationDomain ComposePermutationVector;
+	ComposePermutationVector.Set<FDynamicMeshSelectableOverlayLayerCount>(OverlayLayerCount);
 	TShaderMapRef<FDynamicMeshSelectableOverlayComposePS> ComposePixelShader(
-		GetGlobalShaderMap(View.GetShaderPlatform()));
+		GetGlobalShaderMap(View.GetShaderPlatform()), ComposePermutationVector);
 
 	FPixelShaderUtils::AddFullscreenPass(
 		GraphBuilder,

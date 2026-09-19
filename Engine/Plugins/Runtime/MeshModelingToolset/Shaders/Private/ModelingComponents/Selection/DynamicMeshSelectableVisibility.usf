@@ -2,63 +2,102 @@
 
 #include "/Engine/Public/Platform.ush"
 #include "DynamicMeshSelectionTriangleVisibility.ush"
-
-float4x4 LocalToClip;
-float2 ViewSize;
-float2 ViewToUnscaledViewScale;
+#include "DynamicMeshSelectableOcclusion.ush"
 
 int2 RegionMin;
 int2 RegionSize;
 
+uint NumRenderables;
 uint NumSelectables;
-uint bHitBackFaces;
-float VoteRadiusSquared;
 
-Buffer<float> MeshPositions;
-Buffer<uint> TriangleVertices;
-Buffer<uint> SelectablePerTriangleCorner;
+Buffer<float> RenderablePositions;
+Buffer<uint> SelectablePerRenderable;
 
 Texture2D<uint> VisibilityTriangleIndex;
 
 RWStructuredBuffer<uint> OutVisibleSelectableMask;
 
-float2 GetTriangleCornerViewPixelPosition(uint TriangleCorner)
-{
-	const uint PositionOffset = TriangleVertices[TriangleCorner] * 3u;
-	const float3 Position = float3(
-		MeshPositions[PositionOffset], MeshPositions[PositionOffset + 1u], MeshPositions[PositionOffset + 2u]);
+static const int OccluderSearchRadius = 1;
+static const uint MaxOccluderCandidates = 9u;
 
-	const float4 Clip = mul(float4(Position, 1.0f), LocalToClip);
-	return Clip.w > 1e-6f ? ClipToViewPixelPosition(Clip, ViewSize) : float2(-1e6f, -1e6f);
+float3 LoadRenderablePosition(uint RenderableIndex)
+{
+	const uint Offset = RenderableIndex * 3u;
+	return float3(RenderablePositions[Offset], RenderablePositions[Offset + 1u], RenderablePositions[Offset + 2u]);
 }
 
-[numthreads(THREAD_GROUP_SIZE, THREAD_GROUP_SIZE, 1)]
+bool IsPointVisible(float3 Position, float2 PixelPosition, int2 CenterPosition)
+{
+	uint TestedTriangles[MaxOccluderCandidates];
+	uint NumTestedTriangles = 0u;
+
+	for (int OffsetY = -OccluderSearchRadius; OffsetY <= OccluderSearchRadius; ++OffsetY)
+	{
+		for (int OffsetX = -OccluderSearchRadius; OffsetX <= OccluderSearchRadius; ++OffsetX)
+		{
+			const int2 SamplePosition = CenterPosition + int2(OffsetX, OffsetY);
+			if (any(SamplePosition < 0) || any(SamplePosition >= int2(Occlusion_ViewSize)))
+			{
+				continue;
+			}
+
+			const uint TriangleIndex = UnpackTriangleIndex(VisibilityTriangleIndex.Load(int3(SamplePosition, 0)));
+			if (TriangleIndex == NoTriangle)
+			{
+				continue;
+			}
+
+			bool bTested = false;
+			for (uint TestedIndex = 0u; TestedIndex < NumTestedTriangles; ++TestedIndex)
+			{
+				bTested = bTested || TestedTriangles[TestedIndex] == TriangleIndex;
+			}
+			if (bTested)
+			{
+				continue;
+			}
+			TestedTriangles[NumTestedTriangles++] = TriangleIndex;
+
+			if (IsOccludedByTriangle(TriangleIndex, Position, PixelPosition))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+[numthreads(THREAD_GROUP_SIZE, 1, 1)]
 void SelectableVisibilityCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	if (any(DispatchThreadId.xy >= (uint2)RegionSize))
+	const uint RenderableIndex = DispatchThreadId.x;
+	if (RenderableIndex >= NumRenderables)
 	{
 		return;
 	}
 
-	const int2 ViewPixelPosition = RegionMin + (int2)DispatchThreadId.xy;
-	const uint Packed = VisibilityTriangleIndex.Load(int3(ViewPixelPosition, 0));
-	const uint TriangleIndex = UnpackTriangleIndex(Packed);
-	if (TriangleIndex == NoTriangle || (bHitBackFaces == 0u && IsTriangleBackFacing(Packed)))
+	const uint SelectableIndex = SelectablePerRenderable[RenderableIndex];
+	if (SelectableIndex >= NumSelectables)
 	{
 		return;
 	}
 
-	const float2 PixelCenter = float2(ViewPixelPosition) + 0.5f;
-
-	for (uint CornerIndex = 0u; CornerIndex < 3u; ++CornerIndex)
+	const float3 Position = LoadRenderablePosition(RenderableIndex);
+	float2 PixelPosition;
+	if (!TryProjectToViewPixelPosition(Position, PixelPosition))
 	{
-		const uint TriangleCorner = TriangleIndex * 3u + CornerIndex;
-		const uint SelectableIndex = SelectablePerTriangleCorner[TriangleCorner];
+		return;
+	}
 
-		const float2 ToCorner = (PixelCenter - GetTriangleCornerViewPixelPosition(TriangleCorner)) * ViewToUnscaledViewScale;
-		if (SelectableIndex < NumSelectables && dot(ToCorner, ToCorner) <= VoteRadiusSquared)
-		{
-			InterlockedOr(OutVisibleSelectableMask[SelectableIndex >> 5u], 1u << (SelectableIndex & 31u));
-		}
+	const int2 CenterPosition = int2(floor(PixelPosition));
+	if (any(CenterPosition < RegionMin) || any(CenterPosition >= RegionMin + RegionSize))
+	{
+		return;
+	}
+
+	if (IsPointVisible(Position, PixelPosition, CenterPosition))
+	{
+		InterlockedOr(OutVisibleSelectableMask[SelectableIndex >> 5u], 1u << (SelectableIndex & 31u));
 	}
 }

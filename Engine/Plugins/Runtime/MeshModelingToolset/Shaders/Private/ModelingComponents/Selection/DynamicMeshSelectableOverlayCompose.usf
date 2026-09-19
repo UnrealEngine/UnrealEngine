@@ -6,7 +6,16 @@
 #define EYE_ADAPTATION_LOOSE_PARAMETERS 1
 #include "/Engine/Private/EyeAdaptationCommon.ush"
 
-Texture2D<float4> OverlayColorTexture;
+Texture2D<float4> OverlayLayers_0;
+
+#if OVERLAY_LAYER_COUNT > 1
+Texture2D<float4> OverlayLayers_1;
+#endif
+
+float4 CompositeOver(float4 TopPremultipliedColor, float4 BottomPremultipliedColor)
+{
+	return TopPremultipliedColor + BottomPremultipliedColor * (1.0f - TopPremultipliedColor.a);
+}
 
 void SelectableOverlayComposePS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
@@ -19,15 +28,19 @@ void SelectableOverlayComposePS(float4 SvPosition : SV_POSITION, out float4 OutC
 		discard;
 	}
 
-	float4 Overlay = OverlayColorTexture.Load(int3((int2)ViewPixelPosition, 0));
-	if (Overlay.a <= 0.0f)
+	const int3 LoadPosition = int3((int2)ViewPixelPosition, 0);
+
+	float4 OverlayColor = OverlayLayers_0.Load(LoadPosition);
+#if OVERLAY_LAYER_COUNT > 1
+	OverlayColor = CompositeOver(OverlayLayers_1.Load(LoadPosition), OverlayColor);
+#endif
+
+	if (OverlayColor.a <= 0.0f)
 	{
 		discard;
 	}
 
-	Overlay.rgb /= max(Overlay.a, 0.0001f);
-	Overlay.rgb *= View.PreExposure * EyeAdaptationInverseLookup(1.0f);
-	Overlay.rgb *= Overlay.a;
+	OverlayColor.rgb *= View.PreExposure * EyeAdaptationInverseLookup(1.0f);
 
-	OutColor = Overlay;
+	OutColor = OverlayColor;
 }

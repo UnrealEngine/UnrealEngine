@@ -17,15 +17,15 @@ namespace MeshModelingToolsetShadersLocals
 	{
 		const FDynamicMeshSelectableOverlayVS::FPermutationDomain PermutationVector(Parameters.PermutationId);
 
+		const EDynamicMeshSelectableRenderableType RenderableType = PermutationVector.Get<FDynamicMeshSelectableRenderableType>();
 		return ShouldCompileSelectableShader(Parameters)
-			&& PermutationVector.Get<FDynamicMeshSelectableRenderableType>() == EDynamicMeshSelectableRenderableType::Point;
+			&& (RenderableType == EDynamicMeshSelectableRenderableType::Point || RenderableType == EDynamicMeshSelectableRenderableType::Line);
 	}
 
 	static void SetOverlayCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("RENDERABLE_TYPE_POINT"), (uint32)EDynamicMeshSelectableRenderableType::Point);
 		OutEnvironment.SetDefine(TEXT("RENDERABLE_TYPE_LINE"), (uint32)EDynamicMeshSelectableRenderableType::Line);
-		OutEnvironment.SetDefine(TEXT("RENDERABLE_TYPE_TRIANGLE"), (uint32)EDynamicMeshSelectableRenderableType::Triangle);
 	}
 }
 
@@ -99,10 +99,18 @@ bool FDynamicMeshSelectableOverlayComposePS::ShouldCompilePermutation(
 
 FRHIVertexDeclaration* GetDynamicMeshSelectableOverlayVertexDeclaration(EDynamicMeshSelectableRenderableType RenderableType)
 {
-	check(RenderableType == EDynamicMeshSelectableRenderableType::Point);
+	check(RenderableType == EDynamicMeshSelectableRenderableType::Point || RenderableType == EDynamicMeshSelectableRenderableType::Line);
 
+	const uint32 NumVerticesPerRenderable = RenderableType == EDynamicMeshSelectableRenderableType::Line
+		? FDynamicMeshSelectableOverlayVS::NumVerticesPerLine
+		: FDynamicMeshSelectableOverlayVS::NumVerticesPerPoint;
+	const uint16 Stride = (uint16)(sizeof(FVector3f) * NumVerticesPerRenderable);
 	FVertexDeclarationElementList Elements;
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, (uint16)sizeof(FVector3f), true));
+	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, Stride, true));
+	if (RenderableType == EDynamicMeshSelectableRenderableType::Line)
+	{
+		Elements.Add(FVertexElement(0, (uint8)sizeof(FVector3f), VET_Float3, 1, Stride, true));
+	}
 
 	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 }

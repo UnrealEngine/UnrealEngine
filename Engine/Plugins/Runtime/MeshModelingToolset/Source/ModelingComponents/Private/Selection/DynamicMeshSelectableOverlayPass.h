@@ -18,22 +18,32 @@ struct FDynamicMeshSelectableOverlayInputs
 	FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
 	FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
 
-	FGeometrySelectionVisualizerStyle Style;
 	FTransform LocalToWorld = FTransform::Identity;
+	FGeometrySelectionVisualizerStyle Style;
 
 	FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer;
 	FRDGBufferRef VisibleSelectableMask = nullptr;
 
-	FRDGTextureRef OverlayColor = nullptr;
-	FRDGTextureRef OverlayDepth = nullptr;
 	FRDGTextureRef SceneDepth = nullptr;
 };
+
+float GetDynamicMeshSelectableMaxPointSizePixels();
 
 void AddDynamicMeshSelectablePointOverlayPass(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& View,
 	const FDynamicMeshSelectableOverlayInputs& Inputs,
+	FRDGTextureRef OverlayLayer,
 	FRDGBufferRef RenderablePositions,
 	FRDGBufferRef SelectablePerRenderable);
+
+void AddDynamicMeshSelectableLineOverlayPass(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FDynamicMeshSelectableOverlayInputs& Inputs,
+	FRDGTextureRef OverlayLayer,
+	FRDGBufferRef RenderablePositions,
+	FRDGBufferRef SelectablePerRenderable,
+	bool bUseSelection = true);
 
 }

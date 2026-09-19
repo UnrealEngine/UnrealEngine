@@ -4,8 +4,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
+#include "RenderGraphFwd.h"
 #include "RenderGraphResources.h"
 #include "Selections/GeometrySelection.h"
 #include "Templates/Function.h"
@@ -29,6 +31,8 @@ struct FDynamicMeshSelectableOverlayInputs;
 struct FDynamicMeshSelectableVisibilityInputs;
 struct FDynamicMeshSelectionVisibilityBuffer;
 
+using FDynamicMeshSelectableOverlayLayers = TArray<FRDGTextureRef, TInlineAllocator<2>>;
+
 bool IsDeformationOnlyChange(const FDynamicMeshChangeInfo& ChangeInfo);
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDynamicMeshSelectablesChanged,
@@ -50,23 +54,18 @@ struct FDynamicMeshSelectableModeData
 		TFunction<void(
 			FRDGBuilder&, const FDynamicMeshSelectableVisibilityInputs&,
 			const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)> AddSelectableVisibilityPassesFunc;
-		TFunction<void(FRDGBuilder&, const FSceneView&, const FDynamicMeshSelectableOverlayInputs&)> AddOverlayPassesFunc;
+		TFunction<FDynamicMeshSelectableOverlayLayers(
+			FRDGBuilder&, const FSceneView&, const FDynamicMeshSelectableOverlayInputs&)> AddOverlayPassesFunc;
 	};
 
 	using FRenderDataRef = TSharedRef<FRenderData, ESPMode::ThreadSafe>;
 	using FRenderDataPtr = TSharedPtr<FRenderData, ESPMode::ThreadSafe>;
 
-	FDynamicMeshSelectableModeData(
-		EGeometryTopologyType InTopologyType, EGeometryElementType InElementType, int32 InNumSelectables)
-		: SelectionTopologyType(InTopologyType)
-		, SelectionElementType(InElementType)
-		, NumSelectables(InNumSelectables)
+	explicit FDynamicMeshSelectableModeData(int32 InNumSelectables)
+		: NumSelectables(InNumSelectables)
 		, RenderData(MakeShared<FRenderData, ESPMode::ThreadSafe>(InNumSelectables))
 	{
 	}
-
-	const EGeometryTopologyType SelectionTopologyType;
-	const EGeometryElementType SelectionElementType;
 
 	const int32 NumSelectables;
 
@@ -152,7 +151,7 @@ public:
 		return Changed;
 	}
 
-	const FDynamicMeshSelectableModeData& GetModeData(const FSelectionMode& Mode);
+	const FDynamicMeshSelectableModeData& GetOrBuildModeData(const FSelectionMode& Mode);
 
 	FDynamicMeshSelectableBitMaskGPURef MakeMask(const FGeometrySelection& Selection);
 
@@ -185,7 +184,6 @@ private:
 			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerPolygroupEdgeSegment;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPerRenderable;
-			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPerTriangleCorner;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectableEdgePerRenderable;
 			TRefCountPtr<FRDGPooledBuffer> SelectableEdgePerTriangleEdge;
@@ -193,10 +191,9 @@ private:
 			TRefCountPtr<FRDGPooledBuffer> SelectableFacePerTriangle;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPerRenderable;
-			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPerTriangleCorner;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupEdgePerSegment;
-			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupEdgePerTriangleEdge;
+			TRefCountPtr<FRDGPooledBuffer> PolygroupEdgeSegmentPerTriangleEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupFacePerTriangle;
 		};
@@ -231,7 +228,7 @@ private:
 
 	void UploadPositions();
 
-	FMeshData::FRenderDataRef GetMeshRenderData();
+	FMeshData::FRenderDataRef GetOrBuildMeshRenderData();
 
 	TArray<float> BuildPositionPerVertexID() const;
 
