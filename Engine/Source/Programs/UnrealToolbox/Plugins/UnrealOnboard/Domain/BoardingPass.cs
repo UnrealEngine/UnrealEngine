@@ -10,6 +10,8 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// </summary>
 record BoardingPass(string Identifier, string RawJson, string Stream) : TravelPackage(Identifier, RawJson)
 {
+	public BoardingPassParameters Parameters { get; init; } = BoardingPassParameters.Empty;
+
 	public override IReadOnlyList<Facet> Facets =>
 		string.IsNullOrWhiteSpace(Stream) ? [] : [StreamFacet(Stream)];
 

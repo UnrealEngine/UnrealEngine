@@ -30,6 +30,28 @@ namespace UnrealToolbox.Tests
 	/// </summary>
 	public class JourneyExecutionPersistenceTests
 	{
+		[Fact]
+		public async Task An_ephemeral_secret_reaches_the_leg_without_entering_any_journey_file()
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			ScriptedLeg leg = new ScriptedLeg(
+				(journeyDir, context) =>
+				{
+					Assert.Equal("synthetic-secret", context.Get<string>("secret"));
+					Assert.DoesNotContain("secret", ReadRecord(journeyDir).FlightPlan.Keys);
+					return Task.FromResult(LegResult.Completed);
+				},
+				context => context.SetEphemeral("secret", "synthetic-secret"));
+			Journey journey = MakeJourney("j-ephemeral", Declare(leg, "deploy"));
+			await MakeExecution(dirs, journey).RunAsync(CancellationToken.None);
+			DirectoryReference directory = JourneyPaths.JourneyDir(dirs, journey.Id);
+			Assert.Equal(JourneyState.Completed, journey.State);
+			foreach (string file in Directory.GetFiles(directory.FullName))
+			{
+				Assert.DoesNotContain("synthetic-secret", File.ReadAllText(file), StringComparison.Ordinal);
+			}
+		}
+
 		const string RootKey = "deploy.p4.root";
 		const string SeedKey = "stage.workspace";
 		const string WrittenKey = "stage.synced-cl";

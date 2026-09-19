@@ -133,7 +133,7 @@ namespace UnrealToolbox.Tests
 				return Task.FromResult<string?>(NewTicketText);
 			}
 
-			using TempSource ownedTemp = new TempSource(PrintAsync, new IPackageParser[] { new V002BoardingPassParser() });
+			using TempSource ownedTemp = new TempSource(PrintAsync, new IPackageParser[] { new BoardingPassParser() });
 			temp = ownedTemp;
 			ownedTemp.Source.AddManifestPath(Manifest);
 			await ListEntriesAsync(ownedTemp.Source);

@@ -509,7 +509,7 @@ namespace UnrealToolbox.Tests
 			});
 
 		static UnrealOnboardCoordinator MakeCoordinator(IAppDirectories<UnrealOnboardPlugin> dirs)
-			=> MakeCoordinator(dirs, new IPackageParser[] { new V002BoardingPassParser() });
+			=> MakeCoordinator(dirs, new IPackageParser[] { new BoardingPassParser() });
 
 		static UnrealOnboardCoordinator MakeCoordinator(IAppDirectories<UnrealOnboardPlugin> dirs, IPackageParser[] parsers)
 		{
@@ -568,7 +568,7 @@ namespace UnrealToolbox.Tests
 		// Wraps the real parser and counts parse calls, so a test can prove the list scan never parses travel-package.json.
 		sealed class CountingParser : IPackageParser
 		{
-			readonly V002BoardingPassParser _inner = new V002BoardingPassParser();
+			readonly BoardingPassParser _inner = new BoardingPassParser();
 
 			public int ParseCalls { get; private set; }
 

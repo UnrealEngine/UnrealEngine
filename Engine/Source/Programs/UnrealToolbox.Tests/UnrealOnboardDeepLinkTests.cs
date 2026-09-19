@@ -211,13 +211,13 @@ namespace UnrealToolbox.Tests
 				P4Source = new P4BoardingPassSource(
 					settings,
 					new ManifestLoader(new NoopLogger<ManifestLoader>()),
-					new IPackageParser[] { new V002BoardingPassParser() },
+					new IPackageParser[] { new BoardingPassParser() },
 					new NoopLogger<P4BoardingPassSource>());
 
 				_dirs = new TempAppDirectories();
 				_coordinator = new UnrealOnboardCoordinator(
 					new ITravelPackageSource[] { P4Source },
-					new IPackageParser[] { new V002BoardingPassParser() },
+					new IPackageParser[] { new BoardingPassParser() },
 					journey => new JourneyExecution(journey, _dirs, new NoopLogger<JourneyExecution>()),
 					_dirs,
 					new JourneyHistoryStore(_dirs, new NoopLogger<JourneyHistoryStore>()),

@@ -85,7 +85,7 @@ namespace UnrealToolbox.Tests
 			{
 				_settingsFile = new FileReference(Path.Combine(Path.GetTempPath(), $"uc-flight-launcher-{Guid.NewGuid():N}.json"));
 				JsonConfig<UnrealOnboardSettings> settings = new JsonConfig<UnrealOnboardSettings>(_settingsFile);
-				V002BoardingPassParser parser = new V002BoardingPassParser();
+				BoardingPassParser parser = new BoardingPassParser();
 				P4BoardingPassSource p4Source = new P4BoardingPassSource(
 					settings,
 					new ManifestLoader(NullLogger<ManifestLoader>.Instance),

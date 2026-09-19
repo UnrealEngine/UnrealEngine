@@ -22,6 +22,32 @@ namespace UnrealToolbox.Tests
 	/// </summary>
 	public class FileBoardingPassSourceTests
 	{
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void A_password_default_is_rejected_before_content_is_copied_to_the_catalog(bool dropped)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			FileBoardingPassSource source = MakeSource(dirs);
+			const string rawJson = """{"version":"v0.02","parameters":{"--secret":{"type":"password","label":"Secret","default":"synthetic-secret"}}}""";
+			CatalogEntry? entry;
+			if (dropped)
+			{
+				FileReference original = FileReference.Combine(dirs.GetCacheDirectory(), "original.json");
+				DirectoryReference.CreateDirectory(original.Directory);
+				FileReference.WriteAllText(original, rawJson);
+				entry = source.AddDroppedPass(original.FullName);
+				Assert.Equal(rawJson, FileReference.ReadAllText(original));
+			}
+			else
+			{
+				entry = source.AddPassFromContent("original.json", rawJson);
+			}
+			Assert.Null(entry);
+			Assert.False(FileReference.Exists(StoredPass(dirs, "original")));
+			Assert.Empty(source.AddedPasses);
+		}
+
 		const string Ticket = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Fortnite/Main\"}";
 
 		[Fact]
@@ -260,7 +286,7 @@ namespace UnrealToolbox.Tests
 		// --- Harness -----------------------------------------------------------------------------------------------
 
 		static FileBoardingPassSource MakeSource(IAppDirectories<UnrealOnboardPlugin> dirs)
-			=> MakeSource(dirs, new V002BoardingPassParser());
+			=> MakeSource(dirs, new BoardingPassParser());
 
 		static FileBoardingPassSource MakeSource(IAppDirectories<UnrealOnboardPlugin> dirs, IPackageParser parser)
 			=> new FileBoardingPassSource(
@@ -319,7 +345,7 @@ namespace UnrealToolbox.Tests
 
 		sealed class BlockingParser : IPackageParser, IDisposable
 		{
-			readonly V002BoardingPassParser _inner = new V002BoardingPassParser();
+			readonly BoardingPassParser _inner = new BoardingPassParser();
 			readonly string _identifier;
 			readonly ManualResetEventSlim _release = new ManualResetEventSlim();
 			readonly TaskCompletionSource _entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

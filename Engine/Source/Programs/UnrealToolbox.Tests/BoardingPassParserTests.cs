@@ -6,12 +6,32 @@ using Xunit;
 namespace UnrealToolbox.Tests
 {
 	/// <summary>
-	/// Covers <see cref="V002BoardingPassParser"/> ingest of the <c>builtbytes</c> field into
+	/// Covers <see cref="BoardingPassParser"/> ingest of the <c>builtbytes</c> field into
 	/// <see cref="CatalogEntry.Detail"/> as a <see cref="BoardingPassDetail"/> — the data the catalog
 	/// list-detail disk view consumes without a package resolve.
 	/// </summary>
-	public class V002BoardingPassParserTests
+	public class BoardingPassParserTests
 	{
+		[Fact]
+		public void Parameter_definitions_are_exposed_without_changing_the_ticket()
+		{
+			BoardingPass package = Assert.IsType<BoardingPass>(new BoardingPassParser().TryParsePackage("id", BoardingPassParametersTests.Ticket));
+			Assert.Equal(6, package.Parameters.Definitions.Count);
+			Assert.Equal(BoardingPassParametersTests.Ticket, package.RawJson);
+		}
+
+		[Fact]
+		public void Invalid_parameters_do_not_enter_catalog_and_explain_the_resolution_failure()
+		{
+			const string json = """{"version":"v0.02","parameters":{"--secret":{"type":"password","label":"Secret","default":"synthetic-secret"}}}""";
+			BoardingPassParser parser = new BoardingPassParser();
+			Assert.Null(parser.TryParseEntry("id", Ref, json));
+			PackageResolutionException error = Assert.Throws<PackageResolutionException>(() => parser.TryParsePackage("id", json));
+			Assert.Contains("--secret", error.Message);
+			Assert.Contains("Remove the password default", error.Message);
+			Assert.DoesNotContain("synthetic-secret", error.ToString());
+		}
+
 		static readonly PackageRef Ref = new PackageRef("file", "x.json");
 
 		static string Json(string? builtBytesLiteral) =>
@@ -22,7 +42,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Parses_builtbytes_into_detail()
 		{
-			CatalogEntry? entry = new V002BoardingPassParser().TryParseEntry("id", Ref, Json("1030792151040"));
+			CatalogEntry? entry = new BoardingPassParser().TryParseEntry("id", Ref, Json("1030792151040"));
 
 			BoardingPassDetail detail = Assert.IsType<BoardingPassDetail>(entry!.Detail);
 			Assert.Equal(1030792151040L, detail.BuiltBytes);
@@ -31,7 +51,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Missing_builtbytes_yields_null_estimate()
 		{
-			CatalogEntry? entry = new V002BoardingPassParser().TryParseEntry("id", Ref, Json(null));
+			CatalogEntry? entry = new BoardingPassParser().TryParseEntry("id", Ref, Json(null));
 
 			BoardingPassDetail detail = Assert.IsType<BoardingPassDetail>(entry!.Detail);
 			Assert.Null(detail.BuiltBytes);
@@ -40,7 +60,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Non_numeric_builtbytes_yields_null_estimate()
 		{
-			CatalogEntry? entry = new V002BoardingPassParser().TryParseEntry("id", Ref, Json("\"not-a-number\""));
+			CatalogEntry? entry = new BoardingPassParser().TryParseEntry("id", Ref, Json("\"not-a-number\""));
 
 			BoardingPassDetail detail = Assert.IsType<BoardingPassDetail>(entry!.Detail);
 			Assert.Null(detail.BuiltBytes);
@@ -49,7 +69,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Non_v002_payload_is_not_parsed()
 		{
-			CatalogEntry? entry = new V002BoardingPassParser().TryParseEntry("id", Ref, "{\"version\":\"v0.01\"}");
+			CatalogEntry? entry = new BoardingPassParser().TryParseEntry("id", Ref, "{\"version\":\"v0.01\"}");
 
 			Assert.Null(entry);
 		}
@@ -60,7 +80,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("{\"version\":\"v0.02\",\"stream\":42}")]
 		public void Wrong_typed_string_fields_are_not_parsed(string json)
 		{
-			V002BoardingPassParser parser = new V002BoardingPassParser();
+			BoardingPassParser parser = new BoardingPassParser();
 
 			Assert.Null(parser.TryParseEntry("id", Ref, json));
 			Assert.Null(parser.TryParsePackage("id", json));
@@ -70,7 +90,7 @@ namespace UnrealToolbox.Tests
 		public void Package_label_is_the_description_field()
 		{
 			// The user-facing label is the pass's own description field, parsed from the source (never derived from the id).
-			TravelPackage? package = new V002BoardingPassParser().TryParsePackage("id", Json(null));
+			TravelPackage? package = new BoardingPassParser().TryParsePackage("id", Json(null));
 
 			Assert.Equal("d", package!.Label);
 		}
@@ -78,7 +98,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Package_label_is_null_when_the_description_is_absent()
 		{
-			TravelPackage? package = new V002BoardingPassParser().TryParsePackage("id", "{\"version\":\"v0.02\",\"stream\":\"//Fortnite/Main\"}");
+			TravelPackage? package = new BoardingPassParser().TryParsePackage("id", "{\"version\":\"v0.02\",\"stream\":\"//Fortnite/Main\"}");
 
 			// No description in the source -> null label (a display falls back to the identifier), never fabricated.
 			Assert.NotNull(package);

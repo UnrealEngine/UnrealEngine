@@ -161,31 +161,46 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	/// <inheritdoc/>
 	public async Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
 	{
+		BoardingPassParameters parameters = package is BoardingPass pass ? pass.Parameters : BoardingPassParameters.Empty;
+		FileReference ticket = JourneyPaths.Ticket(journeyDir);
+		List<string> arguments = new List<string>(BuildArguments(context, ticket));
+		arguments.AddRange(parameters.BuildArguments(context));
+		IReadOnlyList<string> secrets = parameters.GetSecrets(context);
 		(string toolId, string? pinnedDeploymentId) = ResolveToolIdentity(config);
 		ResolvedTool tool = await _toolService.ResolveAsync(toolId, pinnedDeploymentId, ct);
 		FileReference deployExe = FileReference.Combine(tool.Directory, DeployExecutable);
 
-		// Stage the deploy ticket from the journey's package (leg-owned input staging, REQ-TP-8).
-		FileReference ticket = JourneyPaths.Ticket(journeyDir);
+		// Parameter values travel as arguments. Preserve the original ticket bytes.
 		await FileReference.WriteAllTextAsync(ticket, package.RawJson, ct);
-		IReadOnlyList<string> arguments = BuildArguments(context, ticket);
 
-		await using IAwaitableProcessHandle handle = _processRunner.Start(new ContainedLaunch(deployExe.FullName, arguments)
-		{
-			// Tagged stdout/stderr flows straight through to the journey's output writer (job-object teardown on cancel).
-			// One target for both streams: the line already carries its source tag, so the writer keeps the distinction.
-			Output = new SplitOutputBlock(output.Write, output.Write),
-		});
-
+		void WriteOutput(OutputLine line) => output.Write(line with { Text = Redact(line.Text, secrets) });
 		try
 		{
+			await using IAwaitableProcessHandle handle = _processRunner.Start(new ContainedLaunch(deployExe.FullName, arguments)
+			{
+				Output = new SplitOutputBlock(WriteOutput, WriteOutput),
+			});
 			int exitCode = await handle.WaitForExitAsync(ct);
 			return exitCode == 0 ? LegResult.Completed : LegResult.Failed;
 		}
 		catch (OperationCanceledException)
 		{
-			return LegResult.Cancelled;   // disposing the handle (kill-tree) happens as we leave the using
+			return LegResult.Cancelled;
 		}
+		catch (Exception ex) when (secrets.Count > 0)
+		{
+			// Process failures may include arguments. Do not retain an unredacted inner exception.
+			throw new InvalidOperationException(Redact(ex.Message, secrets));
+		}
+	}
+
+	static string Redact(string text, IReadOnlyList<string> secrets)
+	{
+		foreach (string secret in secrets)
+		{
+			text = text.Replace(secret, "[redacted]", StringComparison.Ordinal);
+		}
+		return text;
 	}
 
 	// deploy.exe command line (deploy.py's --key=value form). The ticket is the journey's copied boarding pass; the

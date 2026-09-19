@@ -22,13 +22,16 @@ interface IFlightPlanContext
 	/// <summary>Stores <paramref name="value"/> under <paramref name="key"/>, replacing any value already there.</summary>
 	void Set<T>(string key, T value);
 
+	/// <summary>Stores a value for this run without including it in persisted snapshots.</summary>
+	void SetEphemeral<T>(string key, T value);
+
 	/// <summary>The store's current contents, copied — the shape the journey folder persists (D-A-17).</summary>
 	IReadOnlyDictionary<string, JsonNode> Snapshot();
 }
 
 /// <summary>
 /// The in-memory <see cref="IFlightPlanContext"/>, values held as <see cref="JsonNode"/>s so the store is already the
-/// JSON object the journey folder persists: <see cref="Snapshot"/> reads its full contents out, and the seeding
+/// JSON object the journey folder persists: <see cref="Snapshot"/> excludes ephemeral values, and the seeding
 /// constructor reads a persisted snapshot back in.
 /// <para>
 /// The store never holds a null node — a null value clears its key, whether it arrives through <c>Set</c> or in the
@@ -39,6 +42,7 @@ interface IFlightPlanContext
 sealed class FlightPlanContext : IFlightPlanContext
 {
 	readonly Dictionary<string, JsonNode> _values;
+	readonly HashSet<string> _ephemeralKeys = new HashSet<string>();
 
 	public FlightPlanContext()
 		: this(new Dictionary<string, JsonNode>())
@@ -55,9 +59,18 @@ sealed class FlightPlanContext : IFlightPlanContext
 	public T? Get<T>(string key)
 		=> _values.TryGetValue(key, out JsonNode? node) ? node.Deserialize<T>(UnrealOnboardJson.Options) : default;
 
-	public void Set<T>(string key, T value)
+	public void Set<T>(string key, T value) => Store(key, value, ephemeral: false);
+
+	public void SetEphemeral<T>(string key, T value) => Store(key, value, ephemeral: true);
+
+	void Store<T>(string key, T value, bool ephemeral)
 	{
 		JsonNode? node = JsonSerializer.SerializeToNode(value, UnrealOnboardJson.Options);
+		_ephemeralKeys.Remove(key);
+		if (node != null && ephemeral)
+		{
+			_ephemeralKeys.Add(key);
+		}
 
 		if (node == null)
 		{
@@ -70,5 +83,5 @@ sealed class FlightPlanContext : IFlightPlanContext
 	}
 
 	/// <inheritdoc/>
-	public IReadOnlyDictionary<string, JsonNode> Snapshot() => new Dictionary<string, JsonNode>(_values);
+	public IReadOnlyDictionary<string, JsonNode> Snapshot() => _values.Where(pair => !_ephemeralKeys.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
 }

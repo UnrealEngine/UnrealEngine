@@ -136,7 +136,7 @@ namespace UnrealToolbox.Tests
 		static UnrealOnboardCoordinator MakeCoordinator(IAppDirectories<UnrealOnboardPlugin> dirs)
 			=> new UnrealOnboardCoordinator(
 				Array.Empty<ITravelPackageSource>(),
-				new IPackageParser[] { new V002BoardingPassParser() },
+				new IPackageParser[] { new BoardingPassParser() },
 				journey => new JourneyExecution(journey, dirs, new NoopLogger<JourneyExecution>()),
 				dirs,
 				new JourneyHistoryStore(dirs, new NoopLogger<JourneyHistoryStore>()),

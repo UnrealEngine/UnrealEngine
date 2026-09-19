@@ -15,6 +15,42 @@ namespace UnrealToolbox.Tests
 	/// </summary>
 	public class FlightPlanContextTests
 	{
+		[Fact]
+		public void Ephemeral_values_are_readable_but_never_reconstructed_from_a_snapshot()
+		{
+			IFlightPlanContext context = new FlightPlanContext();
+			context.Set("normal", "saved");
+			context.SetEphemeral("secret", "synthetic-secret");
+			Assert.Equal("synthetic-secret", context.Get<string>("secret"));
+			Assert.Single(context.Snapshot());
+			Assert.Null(new FlightPlanContext(context.Snapshot()).Get<string>("secret"));
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void Ephemeral_and_durable_sets_replace_both_value_and_persistence(bool clearWithEphemeral)
+		{
+			IFlightPlanContext context = new FlightPlanContext();
+			context.Set("key", "saved");
+			context.SetEphemeral("key", "private");
+			Assert.Empty(context.Snapshot());
+			context.Set("key", "saved again");
+			Assert.Single(context.Snapshot());
+			Assert.Equal("saved again", context.Get<string>("key"));
+			context.SetEphemeral("key", "private again");
+			if (clearWithEphemeral)
+			{
+				context.SetEphemeral<string?>("key", null);
+			}
+			else
+			{
+				context.Set<string?>("key", null);
+			}
+			Assert.Null(context.Get<string>("key"));
+			Assert.Empty(context.Snapshot());
+		}
+
 		/// <summary>A composite value with value equality — stands in for whatever shape a leg chooses to store.</summary>
 		record Connection(string? Port, string? User, string? Client, string? Root);
 

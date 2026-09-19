@@ -24,7 +24,7 @@ static class ServiceCollectionExtensions
 		});
 
 		// Package parsers — one per schema, selected by first-match; transport sources delegate to them.
-		services.AddSingleton<IPackageParser, V002BoardingPassParser>();
+		services.AddSingleton<IPackageParser, BoardingPassParser>();
 
 		// Parses a Perforce catalog manifest into its index model, with per-entry/per-manifest fault isolation.
 		services.AddSingleton<ManifestLoader>();
