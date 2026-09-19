@@ -27,6 +27,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 sealed class OutputStore
 {
 	readonly object _gate = new object();
+	readonly OnboardProgress _progress = new OnboardProgress();
 
 	// The lines published so far, as one immutable value: a subscriber is handed this reference itself, so delivering
 	// the whole snapshot on every line costs an append rather than a copy of the output so far. ImmutableList over a
@@ -44,7 +45,33 @@ sealed class OutputStore
 	/// A store holding <paramref name="initial"/> — empty for a journey that has yet to run, or the output a finished
 	/// journey's log already carries, read by whoever built the journey (the domain reads no files itself).
 	/// </summary>
-	public OutputStore(IReadOnlyList<OutputLine> initial) => _lines = ImmutableList.CreateRange(initial);
+	public OutputStore(IReadOnlyList<OutputLine> initial)
+	{
+		_lines = ImmutableList.CreateRange(initial);
+		for (int index = 0; index < initial.Count; index++)
+		{
+			_progress.Append(initial[index], index);
+		}
+	}
+
+	/// <summary>The immutable structured state derived from the output so far.</summary>
+	public OnboardProgressSnapshot Progress
+	{
+		get
+		{
+			lock (_gate)
+			{
+				return _progress.Snapshot;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Delivers current structured state synchronously and again on every raw line, under the same callback and
+	/// lifetime rules as Subscribe. Dispose the handle when the consumer closes.
+	/// </summary>
+	public IDisposable SubscribeProgress(Action<OnboardProgressSnapshot> onSnapshot)
+		=> Subscribe(_ => onSnapshot(_progress.Snapshot));
 
 	/// <summary>The output so far, for a one-shot read that does not want the updates after it.</summary>
 	public IReadOnlyList<OutputLine> Snapshot
@@ -95,6 +122,7 @@ sealed class OutputStore
 		lock (_gate)
 		{
 			_lines = _lines.Add(line);
+			_progress.Append(line, _lines.Count - 1);
 			foreach (Action<IReadOnlyList<OutputLine>> subscriber in _subscribers)
 			{
 				subscriber(_lines);
