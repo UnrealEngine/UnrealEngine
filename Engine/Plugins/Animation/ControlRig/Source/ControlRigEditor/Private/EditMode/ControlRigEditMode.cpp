@@ -6033,6 +6033,17 @@ void FControlRigEditMode::OnPostConstruction_AnyThread(UControlRig* InRig, const
 		auto Task = [this, InRig]()
 		{
 			RequestToRecreateControlShapeActors(InRig);
+
+			const TArray<TObjectPtr<AControlRigShapeActor>>* ExistingShapeActors = ControlRigShapeActors.Find(InRig);
+			if (!ExistingShapeActors || ExistingShapeActors->IsEmpty())
+			{
+				RecreateControlShapeActors();
+				HandleSelectionChanged();
+				if (DetailKeyFrameCache)
+				{
+					DetailKeyFrameCache->ResetCachedData();
+				}
+			}
 		};
 				
 		if(IsInGameThread())
