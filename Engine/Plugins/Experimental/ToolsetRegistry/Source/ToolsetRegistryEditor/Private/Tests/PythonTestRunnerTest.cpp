@@ -1,7 +1,10 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
@@ -9,28 +12,17 @@
 
 #include "ToolsetRegistry/PythonTestRunner.h"
 
+#include "PythonTestRunnerTestBridge.h"
+
 #if WITH_AUTOMATION_TESTS
 
 class FPythonAutomationTestAccessor
 {
 public:
-	static TValueOrError<TArray<FString>, FString> ParseJsonStringArray(
-		const FString& StringArrayJson)
-	{
-		return UE::ToolsetRegistry::FPythonAutomationTest::ParseJsonStringArray(StringArrayJson);
-	}
-
-	static TValueOrError<FString, FString> RunTestRunnerPythonCode(
-		const FString& CodeToRun, const FString& ErrorContext)
-	{
-		return UE::ToolsetRegistry::FPythonAutomationTest::RunTestRunnerPythonCode(
-			CodeToRun, ErrorContext);
-	}
-
-	static TValueOrError<FString, FString> StartTestExecution(
+	static TValueOrError<FString, FString> StartRunCovering(
 		UE::ToolsetRegistry::FPythonAutomationTest& Test, const FString& TestId)
 	{
-		return Test.StartTestExecution(TestId);
+		return Test.StartRunCovering(TestId);
 	}
 
 	static bool PollForTestCompletion(
@@ -38,16 +30,83 @@ public:
 	{
 		return Test.PollForTestCompletion(TestId);
 	}
+
+	// Simulates the owning runner having been collected.
+	static void ClearOwner(UE::ToolsetRegistry::FPythonAutomationTest& Test)
+	{
+		Test.Owner = nullptr;
+	}
+
+	// Stands in for the automation controller's enabled test names.
+	static void SetEnabledTestNames(
+		UE::ToolsetRegistry::FPythonAutomationTest& Test, TArray<FString> EnabledTestNames)
+	{
+		Test.EnabledTestNamesDelegate =
+			[Names = MoveTemp(EnabledTestNames)]()
+			{
+				return Names;
+			};
+	}
+
+	// The body of the latent command RunTest() enqueues on a timeout. Called directly because
+	// that command cannot be observed: the framework drains its own commands first.
+	static void ReportTimedOut(
+		UE::ToolsetRegistry::FPythonAutomationTest& Test, const FString& TestId)
+	{
+		Test.ReportTimedOut(TestId);
+	}
+
+	static const TSet<FString, FLocKeySetFuncs>& GetUnreportedTestIds(
+		UE::ToolsetRegistry::FPythonAutomationTest& Test)
+	{
+		return Test.UnreportedTestIds;
+	}
+
+	// Errors the test under test recorded against itself. They land in that test's own
+	// execution info rather than this spec's, so the spec can neither expect them via
+	// AddExpectedError nor be failed by them.
+	static FString GetRecordedErrors(UE::ToolsetRegistry::FPythonAutomationTest& Test)
+	{
+		FAutomationTestExecutionInfo ExecutionInfo;
+		Test.GetExecutionInfo(ExecutionInfo);
+		TArray<FString> Messages;
+		for (const FAutomationExecutionEntry& Entry : ExecutionInfo.GetEntries())
+		{
+			if (Entry.Event.Type == EAutomationEventType::Error)
+			{
+				Messages.Add(Entry.Event.Message);
+			}
+		}
+		return FString::Join(Messages, TEXT("\n"));
+	}
 };
 
 class FPythonTestRunnerAccessor
 {
 public:
+	static TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> GetTest(
+		const TStrongObjectPtr<UPythonTestRunner>& Runner)
+	{
+		return Runner->Test;
+	}
+
 	static void SetRunTestDelegate(
-		TStrongObjectPtr<UPythonTestRunner> Runner,
+		const TStrongObjectPtr<UPythonTestRunner>& Runner,
 		TFunction<void(const FString&)>&& RunTestDelegate)
 	{
 		Runner->RunTestDelegate = MoveTemp(RunTestDelegate);
+	}
+
+	static UPythonTestBridge* GetBridge(const TStrongObjectPtr<UPythonTestRunner>& Runner)
+	{
+		return Runner->GetBridge();
+	}
+
+	static void NotifyControllerState(
+		const TStrongObjectPtr<UPythonTestRunner>& Runner,
+		EAutomationControllerModuleState::Type NewState)
+	{
+		Runner->OnAutomationControllerStateChanged(NewState);
 	}
 };
 
@@ -56,423 +115,1009 @@ BEGIN_DEFINE_SPEC(
 	"AIAssistant.ToolsetRegistry.PythonTestRunnerTest",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 private:
-	// Get search options for test cases used by unittest_runner.
 	static FPythonTestRunnerSearchOptions GetSearchOptions(const FString& TestNameGlob)
 	{
 		FPythonTestRunnerSearchOptions Options;
-		Options.RootModule = PythonTestsRootModule;
-		Options.TestModuleGlob = PythonTestModule;
-		Options.TestNameGlobs.Add(TestNameGlob);
+		Options.RootModule = TestRootModule;
+		Options.TestModuleGlob = TestModule;
+		if (!TestNameGlob.IsEmpty())
+		{
+			// The test bridge echoes its globs back as the ids it discovered, so leaving
+			// them empty is how a spec asks for a search that finds nothing.
+			Options.TestNameGlobs.Add(TestNameGlob);
+		}
 		return Options;
 	}
 
-	// Create a Python automation test that discovers unittest_runner test cases.
-	static TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> CreatePythonAutomationTest(
-		const FString& TestNameGlob)
+	// The bridge the runner under test built for itself, which is what a spec seeds.
+	UPythonTestRunnerTestBridge* GetBridge()
 	{
-		return MakeShared<UE::ToolsetRegistry::FPythonAutomationTest>(
-			TestBaseName, GetSearchOptions(TestNameGlob));
+		check(CurrentRunner);
+		return CastChecked<UPythonTestRunnerTestBridge>(
+			FPythonTestRunnerAccessor::GetBridge(CurrentRunner));
 	}
 
-	// Create a Python test runner.
+	// Builds a test whose enabled set is exactly the ids given, so a spec controls the batch
+	// without touching the automation controller mid-run. The test belongs to a runner, so
+	// one is created and kept alive for as long as the spec needs it.
+	TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> CreatePythonAutomationTest(
+		const FString& TestNameGlob, const TArray<FString>& EnabledTestIds = {},
+		float TimeoutInSeconds = DefaultTimeoutInSeconds)
+	{
+		CreatePythonTestRunner(TestNameGlob, TimeoutInSeconds);
+		check(CurrentRunner);
+		TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> Test =
+			FPythonTestRunnerAccessor::GetTest(CurrentRunner);
+		// Handed to the test the way the automation controller reports them, fully qualified,
+		// so every spec exercises the prefix matching rather than bypassing it.
+		TArray<FString> EnabledTestNames;
+		for (const FString& TestId : EnabledTestIds)
+		{
+			// Built from the registered name, not the raw base name: the controller reports
+			// the normalized one, and so does the prefix the runner filters on.
+			EnabledTestNames.Add(Test->GetTestName() + TEXT(".") + TestId);
+		}
+		FPythonAutomationTestAccessor::SetEnabledTestNames(*Test, MoveTemp(EnabledTestNames));
+		return Test;
+	}
+
+	// Runners created here are tracked so AfterEach can release the base name.
+	// Registration is by name and refuses a duplicate, so a runner left alive by an earlier
+	// spec would make every later Create() return null.
 	TStrongObjectPtr<UPythonTestRunner> CreatePythonTestRunner(
-		const FString& TestNameGlob)
+		const FString& TestNameGlob, float TimeoutInSeconds = DefaultTimeoutInSeconds,
+		TSubclassOf<UPythonTestBridge> BridgeClass = UPythonTestRunnerTestBridge::StaticClass())
 	{
-		return TStrongObjectPtr<UPythonTestRunner>(
-			UPythonTestRunner::Create(TestBaseName, GetSearchOptions(TestNameGlob)));
+		CurrentRunner = TStrongObjectPtr<UPythonTestRunner>(
+			UPythonTestRunner::Create(
+				TestBaseName, GetSearchOptions(TestNameGlob), TimeoutInSeconds, BridgeClass));
+		return CurrentRunner;
 	}
-	
+
 private:
-	// Ensure that a result has an error and the error string is not empty.
-	template<typename ValueT>
-	bool HasError(const TValueOrError<ValueT, FString>& MaybeError)
-	{
-		if (!TestTrue(TEXT("HasError"), MaybeError.HasError())) return false;
-		return TestNotEqual(TEXT("ErrorString"), MaybeError.GetError(), TEXT(""));
-	}
-
-	// Clear last test results to reset any global state.
-	void ClearLastTestResults()
-	{
-		TestTrue(
-			TEXT("Clear results"),
-			FPythonAutomationTestAccessor::RunTestRunnerPythonCode(
-				TEXT("unittest_runner.clear_last_test_results()"),
-				TEXT("Setup test case")).HasValue());
-	}
-
-	// Expect a UPythonTestRunner not created error.
-	void ExpectPythonTestRunnerNotCreatedError()
+	void ExpectPythonTestRunnerNotCreatedError(int32 Occurrences = 1)
 	{
 		AddExpectedError(
 			TEXT("must be instanced using create"),
-			EAutomationExpectedMessageFlags::MatchType::Contains, 1, true);
-	}
-
-	// Expect Python error logs.
-	void ExpectPythonErrors()
-	{
-		// Python logs multiple error lines so ignore them all.
-		AddExpectedError(
-			TEXT(".*"),
-			EAutomationExpectedMessageFlags::MatchType::Contains, 0, true);
+			EAutomationExpectedMessageFlags::MatchType::Contains, Occurrences, true);
 	}
 
 private:
+	TStrongObjectPtr<UPythonTestRunner> CurrentRunner;
+
+private:
+	// Long enough that no spec reaches it: a spec that wants the timeout passes its own.
+	static constexpr float DefaultTimeoutInSeconds = 5.0f;
+
 	static const TCHAR TestBaseName[];
-	static const TCHAR PythonTestsRootModule[];
-	static const TCHAR PythonTestModule[];
-	static const TCHAR PythonTestSuccessId[];
-	static const TCHAR PythonTestFailId[];
+	static const TCHAR TestRootModule[];
+	static const TCHAR TestModule[];
+	static const TCHAR SuccessTestId[];
+	static const TCHAR FailTestId[];
+	static const TCHAR ErrorTestId[];
 	END_DEFINE_SPEC(FPythonTestRunnerTest)
 
-const TCHAR FPythonTestRunnerTest::TestBaseName[] = TEXT("PythonAutomationTest");
-const TCHAR FPythonTestRunnerTest::PythonTestsRootModule[] =
-	TEXT("toolset_registry.tests");
-const TCHAR FPythonTestRunnerTest::PythonTestModule[] =
-	TEXT("_unittest_runner_test_cases");
-const TCHAR FPythonTestRunnerTest::PythonTestSuccessId[] =
-	TEXT("toolset_registry.tests._unittest_runner_test_cases.TestSuccess.test_succeed");
-const TCHAR FPythonTestRunnerTest::PythonTestFailId[] =
-	TEXT("toolset_registry.tests._unittest_runner_test_cases.TestFailure.test_fail");
+// Spaced, because FAutomationTestBase normalizes spaces to underscores when it claims a name -
+// so anything comparing against a raw base name has to normalize too.
+const TCHAR FPythonTestRunnerTest::TestBaseName[] = TEXT("Python Automation Test");
+
+// Shaped like the Python ids the runner carries in production, but naming nothing real: the
+// bridge these specs use is the C++ double, so no Python is imported and these are opaque
+// strings to everything that reads them.
+const TCHAR FPythonTestRunnerTest::TestRootModule[] = TEXT("example.tests");
+const TCHAR FPythonTestRunnerTest::TestModule[] = TEXT("test_example_cases");
+const TCHAR FPythonTestRunnerTest::SuccessTestId[] =
+	TEXT("example.tests.test_example_cases.TestSuccess.test_succeed");
+const TCHAR FPythonTestRunnerTest::FailTestId[] =
+	TEXT("example.tests.test_example_cases.TestFailure.test_fail");
+// Same class as FailTestId, matching how a real run would group them. The specs' batching
+// comes from the enabled list, not the id.
+const TCHAR FPythonTestRunnerTest::ErrorTestId[] =
+	TEXT("example.tests.test_example_cases.TestFailure.test_error");
 
 void FPythonTestRunnerTest::Define()
 {
 	using namespace UE::ToolsetRegistry;
 
-	Describe(TEXT("FPythonTestRunnerSearchOptions"), [this]()
+	AfterEach([this]()
 	{
-		Describe(TEXT("BuildPythonCode"), [this]()
+		if (CurrentRunner)
 		{
-			It(TEXT("Returns code for empty object"), [this]()
-			{
-				FPythonTestRunnerSearchOptions Options;
-				TValueOrError<FString, FString> MaybePythonCode = Options.BuildPythonCode();
-				if (!TestFalse(TEXT("HasError"), MaybePythonCode.HasError())) return;
-				TestEqual(
-					TEXT("Code"),
-					*MaybePythonCode.GetValue(),
-					TEXT("unittest_runner.TestSearchOptions()"));
-			});
-
-			It(TEXT("Returns code with a root module"), [this]()
-			{
-				FPythonTestRunnerSearchOptions Options;
-				Options.RootModule = "foo.bar";
-				TValueOrError<FString, FString> MaybePythonCode = Options.BuildPythonCode();
-				if (!TestFalse(TEXT("HasError"), MaybePythonCode.HasError())) return;
-				TestEqual(
-					TEXT("Code"),
-					*MaybePythonCode.GetValue(),
-					TEXT("unittest_runner.TestSearchOptions(root_module='foo.bar')"));
-			});
-
-			It(TEXT("Fails with invalid root module"), [this]()
-			{
-				FPythonTestRunnerSearchOptions Options;
-				Options.RootModule = "foo'bar";
-				HasError(Options.BuildPythonCode());
-			});
-
-			It(TEXT("Returns code with module glob"), [this]()
-			{
-				FPythonTestRunnerSearchOptions Options;
-				Options.TestModuleGlob = "test_things*";
-				TValueOrError<FString, FString> MaybePythonCode = Options.BuildPythonCode();
-				if (!TestFalse(TEXT("HasError"), MaybePythonCode.HasError())) return;
-				TestEqual(
-					TEXT("Code"),
-					*MaybePythonCode.GetValue(),
-					TEXT("unittest_runner.TestSearchOptions(test_module_glob='test_things*')"));
-			});
-
-			It(TEXT("Fails with invalid module glob"), [this]()
-			{
-				FPythonTestRunnerSearchOptions Options;
-				Options.TestModuleGlob = "'test_things'";
-				HasError(Options.BuildPythonCode());
-			});
-
-			It(TEXT("Returns code with test glob"), [this]()
-			{
-				FPythonTestRunnerSearchOptions Options;
-				Options.TestNameGlobs.Add("test_foo");
-				Options.TestNameGlobs.Add("test_bar");
-				TValueOrError<FString, FString> MaybePythonCode = Options.BuildPythonCode();
-				if (!TestFalse(TEXT("HasError"), MaybePythonCode.HasError())) return;
-				TestEqual(
-					TEXT("Code"),
-					*MaybePythonCode.GetValue(),
-					TEXT(
-						"unittest_runner.TestSearchOptions("
-						"test_name_globs=set(['test_foo', 'test_bar']))"));
-			});
-
-			It(TEXT("Fails with invalid test glob"), [this]()
-			{
-				FPythonTestRunnerSearchOptions Options;
-				Options.TestNameGlobs.Add("test_foo");
-				Options.TestNameGlobs.Add("test'bar");
-				TValueOrError<FString, FString> MaybePythonCode = Options.BuildPythonCode();
-				HasError(Options.BuildPythonCode());
-			});
-
-			It(TEXT("Returns code with multiple args"), [this]()
-			{
-				FPythonTestRunnerSearchOptions Options;
-				Options.RootModule = "foo.bar";
-				Options.TestModuleGlob = "test_*";
-				TValueOrError<FString, FString> MaybePythonCode = Options.BuildPythonCode();
-				if (!TestFalse(TEXT("HasError"), MaybePythonCode.HasError())) return;
-				TestEqual(
-					TEXT("Code"),
-					*MaybePythonCode.GetValue(),
-					TEXT(
-						"unittest_runner.TestSearchOptions("
-						"root_module='foo.bar', test_module_glob='test_*')"));
-			});
-		});
+			// Dropping the pointer alone would leave the registration until the next GC, and
+			// every later spec reuses this base name.
+			CurrentRunner->Release();
+			CurrentRunner.Reset();
+		}
 	});
 
 	Describe(TEXT("FPythonAutomationTest"), [this]()
 	{
-		Describe(TEXT("ParseJsonStringArray"), [this]()
-		{
-			It(TEXT("Can parse a list of strings"), [this]()
-			{
-				TValueOrError<TArray<FString>, FString> MaybeResult =
-					FPythonAutomationTestAccessor::ParseJsonStringArray(
-						TEXT(R"json(["a", "bc"])json"));
-				if (!TestTrue(TEXT("Successful"), MaybeResult .HasValue())) return;
-
-				TArray<FString> Result = MaybeResult.StealValue();
-				TestEqual(TEXT("Number of items"), Result.Num(), 2);
-				TestEqual(TEXT("Items"), *FString::Join(Result, TEXT(", ")), TEXT("a, bc"));
-			});
-
-			It(TEXT("Fails to parse non-list"), [this]()
-			{
-				HasError(FPythonAutomationTestAccessor::ParseJsonStringArray(TEXT(R"json({})json")));
-			});
-
-			It(TEXT("Fails to parse list with non-strings"), [this]()
-			{
-				HasError(
-					FPythonAutomationTestAccessor::ParseJsonStringArray(
-						TEXT(R"json(["a", 2)json")));
-			});
-		});
-
-		Describe(TEXT("RunTestRunnerPythonCode"), [this]()
-		{
-			static const TCHAR ErrorContext[] = TEXT("Testing");
-
-			It(TEXT("Can run a valid expression"), [this]()
-			{
-				TValueOrError<FString, FString> MaybeResult =
-					FPythonAutomationTestAccessor::RunTestRunnerPythonCode(
-						TEXT("json.dumps(1)"), ErrorContext);
-				if (!TestTrue(TEXT("Successful"), MaybeResult .HasValue())) return;
-
-				TestEqual(TEXT("Result"), *MaybeResult.GetValue(), TEXT("1"));
-			});
-
-			It(TEXT("Fails with a invalid expression"), [this]()
-			{
-				ExpectPythonErrors();
-				TValueOrError<FString, FString> MaybeResult =
-					FPythonAutomationTestAccessor::RunTestRunnerPythonCode(
-						TEXT("1 = 2"), ErrorContext);
-				if (!TestTrue(TEXT("Fails"), MaybeResult.HasError())) return;
-				TestTrue(
-					TEXT("Error contains context"),
-					MaybeResult.GetError().Contains(ErrorContext));
-			});
-		});
-
 		Describe(TEXT("GetTests"), [this]
 		{
 			It(TEXT("Returns discovered tests"), [this]()
 			{
 				TSharedPtr<FPythonAutomationTest> AutomationTest =
-					CreatePythonAutomationTest(PythonTestSuccessId);
+					CreatePythonAutomationTest(SuccessTestId);
 				TArray<FString> TestIds;
 				TArray<FString> BeautifiedNames;
 				AutomationTest->GetTests(BeautifiedNames, TestIds);
-				if (!TestEqual(
-						TEXT("TestIds count matches name count"),
-						TestIds.Num(), BeautifiedNames.Num()))
+				TestEqual(
+					TEXT("TestIds"), FString::Join(TestIds, TEXT(", ")), SuccessTestId);
+				TestEqual(
+					TEXT("TestIds match beautified names"),
+					FString::Join(BeautifiedNames, TEXT(", ")),
+					FString::Join(TestIds, TEXT(", ")));
+			});
+
+			It(TEXT("Reports a discovery failure rather than finding no tests"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				GetBridge()->SetError(TEXT("deliberate discovery failure"));
+
+				// The bridge's error reaches the log rather than reading as "no tests".
+				AddExpectedError(
+					TEXT("deliberate discovery failure"),
+					EAutomationExpectedMessageFlags::MatchType::Contains, 1, true);
+				TArray<FString> TestIds;
+				TArray<FString> BeautifiedNames;
+				AutomationTest->GetTests(BeautifiedNames, TestIds);
+				TestEqual(TEXT("TestIds count"), TestIds.Num(), 0);
+			});
+
+			It(TEXT("Reports finding no tests rather than a discovery failure"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FString());
+
+				// A working bridge that matched nothing is a different problem from a
+				// broken one, and says so.
+				AddExpectedError(
+					TEXT("found none"),
+					EAutomationExpectedMessageFlags::MatchType::Contains, 1, true);
+				TArray<FString> TestIds;
+				TArray<FString> BeautifiedNames;
+				AutomationTest->GetTests(BeautifiedNames, TestIds);
+				TestEqual(TEXT("TestIds count"), TestIds.Num(), 0);
+			});
+		});
+
+		Describe(TEXT("StaleBridge"), [this]()
+		{
+			It(TEXT("Builds a replacement when the bridge is invalidated"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				UPythonTestBridge* Original =
+					FPythonTestRunnerAccessor::GetBridge(CurrentRunner);
+				if (!TestNotNull(TEXT("Original bridge"), Original))
+				{
+					return;
+				}
+				// A script module reload regenerates the class and invalidates its instances.
+				Original->MarkAsGarbage();
+
+				UPythonTestBridge* Replacement =
+					FPythonTestRunnerAccessor::GetBridge(CurrentRunner);
+				TestNotNull(TEXT("Replacement bridge"), Replacement);
+				TestTrue(TEXT("Is a new instance"), Replacement != Original);
+
+				// And the test can discover through it again.
+				TArray<FString> TestIds;
+				TArray<FString> BeautifiedNames;
+				AutomationTest->GetTests(BeautifiedNames, TestIds);
+				TestEqual(
+					TEXT("TestIds"), FString::Join(TestIds, TEXT(", ")), SuccessTestId);
+			});
+
+			It(TEXT("Reports no bridge once its runner is gone"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				FPythonAutomationTestAccessor::ClearOwner(*AutomationTest);
+
+				AddExpectedError(
+					TEXT("no bridge configured"),
+					EAutomationExpectedMessageFlags::MatchType::Contains, 1, true);
+				TArray<FString> TestIds;
+				TArray<FString> BeautifiedNames;
+				AutomationTest->GetTests(BeautifiedNames, TestIds);
+				TestEqual(TEXT("TestIds count"), TestIds.Num(), 0);
+			});
+		});
+
+		Describe(TEXT("StartRunCovering"), [this]()
+		{
+			It(TEXT("Runs the requested test's enabled siblings as one batch"), [this]()
+			{
+				const TArray<FString> SiblingIds = {FailTestId, ErrorTestId};
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, SiblingIds);
+
+				TValueOrError<FString, FString> MaybeRunId =
+					FPythonAutomationTestAccessor::StartRunCovering(
+						*AutomationTest, FailTestId);
+				if (!TestTrue(TEXT("Has run id"), MaybeRunId.HasValue()))
 				{
 					return;
 				}
 
-				FString CommaSeparatedTestIds = FString::Join(TestIds, TEXT(", "));
-				TestEqual(TEXT("TestIds"), CommaSeparatedTestIds, PythonTestSuccessId);
 				TestEqual(
-					TEXT("TestIds match beautified names"),
-					CommaSeparatedTestIds,
-					FString::Join(BeautifiedNames, TEXT(", ")));
+					TEXT("Batch"),
+					FString::Join(GetBridge()->GetLastRunTestIds(), TEXT(", ")),
+					FString::Join(SiblingIds, TEXT(", ")));
+				// The run's scope travels with it: the real bridge re-discovers under these,
+				// so wrong options mean every requested id is dropped and nothing is covered.
+				TestEqual(
+					TEXT("RootModule"),
+					GetBridge()->GetLastRunSearchOptions().RootModule,
+					FString(TestRootModule));
+				TestEqual(
+					TEXT("TestModuleGlob"),
+					GetBridge()->GetLastRunSearchOptions().TestModuleGlob,
+					FString(TestModule));
+			});
+
+			It(TEXT("Ignores enabled names belonging to another test"), [this]()
+			{
+				// The controller reports every test enabled in the session, not just this
+				// one's, so a name under a different prefix must not join this batch.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				const FString RegisteredName = AutomationTest->GetTestName();
+				FPythonAutomationTestAccessor::SetEnabledTestNames(
+					*AutomationTest,
+					{RegisteredName + TEXT(".") + FailTestId,
+					 FString(TEXT("SomeOtherTest.")) + ErrorTestId,
+					 // Starts with this test's name but continues into another: matching has
+					 // to require the separator, or a sibling runner whose name merely extends
+					 // this one's would have its tests folded into this batch.
+					 RegisteredName + TEXT("Extra.") + ErrorTestId});
+
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+
+				TestEqual(
+					TEXT("Batch"),
+					FString::Join(GetBridge()->GetLastRunTestIds(), TEXT(", ")),
+					FString(FailTestId));
+			});
+
+			It(TEXT("Includes the requested test even when it is not enabled"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {ErrorTestId});
+
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+
+				// Compared exactly, since TArray::Contains folds case.
+				TestTrue(
+					TEXT("Batch contains the requested test"),
+					GetBridge()->GetLastRunTestIds().ContainsByPredicate(
+						[](const FString& Id)
+						{
+							return Id.Equals(FailTestId, ESearchCase::CaseSensitive);
+						}));
+			});
+
+			It(TEXT("Keeps ids differing only by case as separate tests"), [this]()
+			{
+				const FString UpperId = FailTestId;
+				const FString LowerId =
+					UpperId.Replace(TEXT("TestFailure"), TEXT("testfailure"));
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(UpperId, {UpperId, LowerId});
+				GetBridge()->SetTestOutcome(UpperId, false);
+				// Only the upper id has finished, so a result for the lower one could only
+				// come from the two being conflated. The run stays open so polling the lower
+				// id has to keep waiting rather than give up on a finished run.
+				GetBridge()->SetTestComplete(LowerId, false);
+				GetBridge()->SetRunComplete(false);
+
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, UpperId).HasValue()))
+				{
+					return;
+				}
+
+				// Both ids are still owed to the framework: a case-folding set would collapse
+				// them into one, so reporting either would look like the whole run reported.
+				TestEqual(
+					TEXT("Unreported ids"),
+					FPythonAutomationTestAccessor::GetUnreportedTestIds(
+						*AutomationTest).Num(),
+					2);
+				// Still waiting on the lower id rather than reporting the upper one's failure
+				// against it, which is what a case-folding outcome lookup would do.
+				TestFalse(
+					TEXT("Keeps polling the lower id"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, LowerId));
+				TestEqual(
+					TEXT("No errors recorded"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest),
+					FString());
+			});
+
+			It(TEXT("Fails when the bridge cannot start a run"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {ErrorTestId});
+				GetBridge()->SetError(TEXT("deliberate start failure"));
+
+				TValueOrError<FString, FString> MaybeRunId =
+					FPythonAutomationTestAccessor::StartRunCovering(
+						*AutomationTest, FailTestId);
+				if (!TestTrue(TEXT("Has error"), MaybeRunId.HasError()))
+				{
+					return;
+				}
+				TestTrue(
+					TEXT("Surfaces the bridge's error"),
+					MaybeRunId.GetError().Contains(TEXT("deliberate start failure")));
+			});
+
+			It(TEXT("Fails when the run does not cover the requested test"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				GetBridge()->SetOmitFromRun(FailTestId);
+
+				TValueOrError<FString, FString> MaybeRunId =
+					FPythonAutomationTestAccessor::StartRunCovering(
+						*AutomationTest, FailTestId);
+				if (!TestTrue(TEXT("Has error"), MaybeRunId.HasError()))
+				{
+					return;
+				}
+				TestTrue(
+					TEXT("Names the test the run left out"),
+					MaybeRunId.GetError().Contains(TEXT("was not among the")));
+				TestEqual(
+					TEXT("Releases the run the bridge already started"),
+					GetBridge()->GetDiscardedRunIds().Num(), 1);
+			});
+
+			It(TEXT("Covers only what the run took, when a sibling was dropped"), [this]()
+			{
+				// The common real case: a sibling was renamed or reloaded away between the
+				// controller listing it as enabled and the bridge starting the run. The
+				// requested test still runs; the sibling must not be counted as covered, or
+				// the run would never look fully reported.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId, ErrorTestId});
+				GetBridge()->SetOmitFromRun(ErrorTestId);
+
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+				TestEqual(
+					TEXT("Unreported ids"),
+					FPythonAutomationTestAccessor::GetUnreportedTestIds(
+						*AutomationTest).Num(),
+					1);
+
+				// Not covered, so running it starts its own run. Un-omitted first, or that run
+				// would be refused for the same reason it was dropped.
+				GetBridge()->SetOmitFromRun(ErrorTestId, false);
+				AutomationTest->RunTest(ErrorTestId);
+				TestEqual(TEXT("Runs started"), GetBridge()->GetStartedRunCount(), 2);
+			});
+
+			It(TEXT("Abandons a run once the controller stops running tests"), [this]()
+			{
+				// Nothing else releases a run the framework simply stopped asking about, and
+				// the next RunTest() for a covered id would poll the stale one.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+
+				FPythonTestRunnerAccessor::NotifyControllerState(
+					CurrentRunner, EAutomationControllerModuleState::Running);
+				TestEqual(
+					TEXT("Kept while still running"),
+					GetBridge()->GetDiscardedRunIds().Num(), 0);
+
+				FPythonTestRunnerAccessor::NotifyControllerState(
+					CurrentRunner, EAutomationControllerModuleState::Ready);
+				TestEqual(
+					TEXT("Released once idle"), GetBridge()->GetDiscardedRunIds().Num(), 1);
+				TestEqual(
+					TEXT("Nothing left owed"),
+					FPythonAutomationTestAccessor::GetUnreportedTestIds(
+						*AutomationTest).Num(),
+					0);
+			});
+
+			It(TEXT("Replaces a run still in flight"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+
+				// The abandoned run is released rather than left behind in the bridge.
+				TestEqual(
+					TEXT("Discarded runs"),
+					FString::Join(GetBridge()->GetDiscardedRunIds(), TEXT(", ")),
+					TEXT("run-0"));
 			});
 		});
 
-		Describe(TEXT("TestExecution"), [this]()
+		Describe(TEXT("RunTest"), [this]()
 		{
-			static const TCHAR InvalidTestId[] = TEXT("invalid',test.id");
-			constexpr float TimeoutInSeconds = 10.0f;
-
-			BeforeEach([this]()
+			It(TEXT("Starts a fresh run after the previous one was abandoned"), [this]()
 			{
-				ClearLastTestResults();
+				// An abandoned run must leave nothing behind that looks in flight, or the
+				// next test skips starting a run and then finds none to poll.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+				AutomationTest->AbandonCurrentRun();
+
+				TestTrue(TEXT("Runs"), AutomationTest->RunTest(FailTestId));
+				TestEqual(TEXT("Runs started"), GetBridge()->GetStartedRunCount(), 2);
+				TestEqual(
+					TEXT("No errors recorded"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest),
+					FString());
 			});
 
-			Describe(TEXT("GetLastTestResult"), [this]()
+			It(TEXT("Waits without error while a test is still going"), [this]()
 			{
-				It(TEXT("Returns nothing when a test isn't runnning"), [this]()
+				// Polled directly rather than through RunTest(): RunTest() would hand the
+				// framework a latent command that outlives this spec, and the waiting is
+				// what is under test here.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
 				{
-					TSharedPtr<FPythonAutomationTest> AutomationTest =
-						CreatePythonAutomationTest(PythonTestSuccessId);
-					TValueOrError<TOptional<bool>, FString> MaybeResult =
-						AutomationTest->GetLastTestResult(PythonTestSuccessId);
-					if (!TestTrue(TEXT("Has result"), MaybeResult.HasValue())) return;
-					TestFalse(TEXT("Not running"), MaybeResult.GetValue().IsSet());
-				});
+					return;
+				}
 
-				It(TEXT("Returns a result when a test is complete"), [this]()
-				{
-					TSharedPtr<FPythonAutomationTest> AutomationTest =
-						CreatePythonAutomationTest(PythonTestSuccessId);
-					TValueOrError<FString, FString> MaybeTestId =
-						FPythonAutomationTestAccessor::StartTestExecution(
-							*AutomationTest, PythonTestSuccessId);
-					if (!TestTrue(TEXT("Has test ID"), MaybeTestId.HasValue())) return;
-
-					AddCommand(
-						new FUntilCommand(
-							[this, AutomationTest, TestId = MaybeTestId.StealValue()]()
-							{
-								return FPythonAutomationTestAccessor::PollForTestCompletion(
-									*AutomationTest, TestId);
-							},
-							TimeoutInSeconds));
-				});
-
-				It(TEXT("Fails with an invalid test ID"), [this]()
-				{
-					TSharedPtr<FPythonAutomationTest> AutomationTest =
-						CreatePythonAutomationTest(PythonTestSuccessId);
-					HasError(AutomationTest->GetLastTestResult(InvalidTestId));
-				});
-
-				It(TEXT("Returns a failure when a test is fails"), [this]()
-				{
-					TSharedPtr<FPythonAutomationTest> AutomationTest =
-						CreatePythonAutomationTest(PythonTestFailId);
-					ExpectPythonErrors();
-					TValueOrError<FString, FString> MaybeTestId =
-						FPythonAutomationTestAccessor::StartTestExecution(
-							*AutomationTest, PythonTestFailId);
-					if (!TestTrue(TEXT("Has test ID"), MaybeTestId.HasValue())) return;
-
-					AddCommand(
-						new FUntilCommand(
-							[this, AutomationTest, TestId = MaybeTestId.StealValue()]()
-							{
-								auto MaybeResult = AutomationTest->GetLastTestResult(TestId);
-								if (MaybeResult.HasError()) return false;
-								if (!MaybeResult.GetValue().IsSet()) return false;
-								TestFalse(TEXT("Failed"), MaybeResult.GetValue().GetValue());
-								return true;
-							},
-							TimeoutInSeconds));
-				});
+				TestFalse(
+					TEXT("Keeps polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+				TestEqual(TEXT("Runs started"), GetBridge()->GetStartedRunCount(), 1);
+				TestEqual(
+					TEXT("No errors yet"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest),
+					FString());
+				TestEqual(
+					TEXT("Run not discarded"), GetBridge()->GetDiscardedRunIds().Num(), 0);
 			});
 
-			Describe(TEXT("RunTest"), [this]
+			It(TEXT("Stops owing a timed-out test, and releases its run"), [this]()
 			{
-				It(TEXT("Can run a test to completion"), [this]()
+				// Otherwise the run stays owed forever: it is never discarded, and the next
+				// request for this id joins a run nothing will complete.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
 				{
-					TSharedPtr<FPythonAutomationTest> AutomationTest =
-						CreatePythonAutomationTest(PythonTestSuccessId);
-					AutomationTest->RunTest(PythonTestSuccessId);
-				});
+					return;
+				}
+
+				FPythonAutomationTestAccessor::ReportTimedOut(*AutomationTest, FailTestId);
+
+				TestEqual(
+					TEXT("Nothing left owed"),
+					FPythonAutomationTestAccessor::GetUnreportedTestIds(
+						*AutomationTest).Num(),
+					0);
+				TestEqual(
+					TEXT("Run released"), GetBridge()->GetDiscardedRunIds().Num(), 1);
+				TestTrue(
+					TEXT("Says it timed out"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest)
+						.Contains(TEXT("timed out")));
+			});
+
+			It(TEXT("Leaves an unfinished test unreported rather than passing it"), [this]()
+			{
+				// Waiting on the command RunTest() enqueues would deadlock, so this checks the
+				// half that matters: an unfinished test must not be reported. Short timeout so
+				// that command resolves promptly once it runs, after this spec.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId}, 0.01f);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+
+				// Only what is unique to going through RunTest(): the waiting itself is
+				// covered by the spec above.
+				TestTrue(TEXT("Runs"), AutomationTest->RunTest(FailTestId));
+				TestTrue(
+					TEXT("Still unreported"),
+					FPythonAutomationTestAccessor::GetUnreportedTestIds(
+						*AutomationTest).Contains(FailTestId));
+			});
+
+			It(TEXT("Reuses the run in flight for the batch's other tests"), [this]()
+			{
+				// The point of batching: the second test of a group must not start its own
+				// run, or each test would pay for its own class setup.
+				const TArray<FString> SiblingIds = {FailTestId, ErrorTestId};
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, SiblingIds);
+
+				AutomationTest->RunTest(FailTestId);
+				AutomationTest->RunTest(ErrorTestId);
+
+				TestEqual(TEXT("Runs started"), GetBridge()->GetStartedRunCount(), 1);
+			});
+
+			It(TEXT("Reports a failure when no run can be started"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				GetBridge()->SetError(TEXT("deliberate start failure"));
+
+				AddExpectedError(
+					TEXT("deliberate start failure"),
+					EAutomationExpectedMessageFlags::MatchType::Contains, 1, true);
+				TestFalse(
+					TEXT("Does not start"), AutomationTest->RunTest(FailTestId));
+			});
+		});
+
+		Describe(TEXT("PollForTestCompletion"), [this]()
+		{
+			It(TEXT("Reports a fixture failure as the group's, not the test's"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId, {SuccessTestId});
+				GetBridge()->SetSuiteError(TEXT("tearDownClass deliberately fails"));
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, SuccessTestId);
+
+				TestTrue(
+					TEXT("Stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, SuccessTestId));
+
+				// The test itself passed, so the error names the fixture rather than reading
+				// as this test failing.
+				const FString RecordedErrors =
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest);
+				TestTrue(
+					TEXT("Blames the fixture"),
+					RecordedErrors.Contains(
+						TEXT("class or module fixture in this test's group failed")));
+				TestTrue(
+					TEXT("Includes the fixture's message"),
+					RecordedErrors.Contains(TEXT("tearDownClass deliberately fails")));
+				TestFalse(
+					TEXT("Does not also blame the test"),
+					RecordedErrors.Contains(TEXT("Expected 'Test succeeded'")));
+			});
+
+			It(TEXT("Waits for the run to finish before reporting the last remaining test"),
+				[this]()
+			{
+				// tearDownClass()/tearDownModule() can still be running after the last test's
+				// own outcome is recorded: unittest runs them inside the same TestSuite.run()
+				// call, after the last stopTest(). Reporting and discarding as soon as this
+				// test's own outcome appears would leave a fixture failure landing moments
+				// later with no run left to be recorded against.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId, {SuccessTestId});
+				GetBridge()->SetRunComplete(false);
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, SuccessTestId);
+
+				TestFalse(
+					TEXT("Keeps polling while the run has not finished"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, SuccessTestId));
+				TestEqual(
+					TEXT("Not discarded yet"), GetBridge()->GetDiscardedRunIds().Num(), 0);
+
+				// The fixture fails right as the run finishes.
+				GetBridge()->SetRunComplete(true);
+				GetBridge()->SetSuiteError(TEXT("tearDownClass deliberately fails"));
+
+				TestTrue(
+					TEXT("Stops polling once the run finishes"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, SuccessTestId));
+				TestTrue(
+					TEXT("Still catches the fixture failure"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest)
+						.Contains(TEXT("tearDownClass deliberately fails")));
+				TestEqual(
+					TEXT("Discarded once finished"),
+					GetBridge()->GetDiscardedRunIds().Num(), 1);
+			});
+
+			It(TEXT("Substitutes its own text when a failing test reports none"), [this]()
+			{
+				// What an unexpected success looks like: unittest records the test as failed
+				// with nothing to say about it, so the reason has to come from here.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				GetBridge()->SetTestOutcome(FailTestId, false);
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+
+				TestTrue(
+					TEXT("Stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+				TestTrue(
+					TEXT("Reports the test as failed"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest)
+						.Contains(TEXT("Expected 'Test succeeded'")));
+			});
+
+			It(TEXT("Reports a failing test and its group's fixture separately"), [this]()
+			{
+				// Both belong on the report: the test failed on its own terms and its group
+				// was invalidated, and one does not explain the other.
+				const FString FailureMessage = TEXT("deliberate failure");
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
+				GetBridge()->SetTestOutcome(FailTestId, false, FailureMessage);
+				GetBridge()->SetSuiteError(TEXT("tearDownClass deliberately fails"));
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+
+				TestTrue(
+					TEXT("Stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+
+				const FString RecordedErrors =
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest);
+				TestTrue(
+					TEXT("Reports the test's own message"),
+					RecordedErrors.Contains(FailureMessage));
+				TestTrue(
+					TEXT("Also blames the fixture"),
+					RecordedErrors.Contains(
+						TEXT("class or module fixture in this test's group failed")));
+			});
+
+			It(TEXT("Stops rather than polling when no run is in flight"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId, {SuccessTestId});
+
+				// Nothing started, so failing fast beats polling to the timeout.
+				TestTrue(
+					TEXT("Stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, SuccessTestId));
+				TestTrue(
+					TEXT("Says why"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest)
+						.Contains(TEXT("no run in flight")));
+			});
+
+			It(TEXT("Stops rather than polling when the runner has gone away"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId, {SuccessTestId});
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, SuccessTestId).HasValue()))
+				{
+					return;
+				}
+
+				// A run is in flight, so only the missing bridge can stop the poll - and the
+				// message has to say so rather than blame the run.
+				FPythonAutomationTestAccessor::ClearOwner(*AutomationTest);
+				TestTrue(
+					TEXT("Stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, SuccessTestId));
+				const FString RecordedErrors =
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest);
+				TestTrue(
+					TEXT("Blames the bridge"),
+					RecordedErrors.Contains(TEXT("no bridge configured")));
+				TestFalse(
+					TEXT("Does not blame the run"),
+					RecordedErrors.Contains(TEXT("no run in flight")));
+			});
+
+			It(TEXT("Releases the run when its status cannot be read"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId, {SuccessTestId});
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, SuccessTestId);
+				GetBridge()->SetError(TEXT("deliberate status failure"));
+
+				TestTrue(
+					TEXT("Stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, SuccessTestId));
+				TestTrue(
+					TEXT("Surfaces the bridge's error"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest)
+						.Contains(TEXT("deliberate status failure")));
+				TestEqual(
+					TEXT("Run released"), GetBridge()->GetDiscardedRunIds().Num(), 1);
+			});
+
+			It(TEXT("Reports a finished test before the rest of its run finishes"), [this]()
+			{
+				// A finished test reports now rather than waiting for the slowest in its
+				// group.
+				const TArray<FString> SiblingIds = {FailTestId, ErrorTestId};
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, SiblingIds);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(ErrorTestId, false);
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+
+				TestTrue(
+					TEXT("Finished test stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+				TestFalse(
+					TEXT("Unfinished sibling keeps polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, ErrorTestId));
+			});
+
+			It(TEXT("Reports a test its finished run never accounted for"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId, {SuccessTestId});
+				// Run finished, but this test never reported an outcome.
+				GetBridge()->SetTestComplete(SuccessTestId, false);
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, SuccessTestId);
+
+				TestTrue(
+					TEXT("Stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, SuccessTestId));
+				TestTrue(
+					TEXT("Says the run never accounted for it"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest)
+						.Contains(TEXT("finished without reporting a result")));
+			});
+
+			It(TEXT("Discards the run once every test it covers is reported"), [this]()
+			{
+				const TArray<FString> SiblingIds = {FailTestId, ErrorTestId};
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(FailTestId, SiblingIds);
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+
+				FPythonAutomationTestAccessor::PollForTestCompletion(
+					*AutomationTest, FailTestId);
+				TestEqual(
+					TEXT("Not discarded while a sibling is unreported"),
+					GetBridge()->GetDiscardedRunIds().Num(), 0);
+
+				FPythonAutomationTestAccessor::PollForTestCompletion(
+					*AutomationTest, ErrorTestId);
+				TestEqual(
+					TEXT("Discarded once both are reported"),
+					GetBridge()->GetDiscardedRunIds().Num(), 1);
 			});
 		});
 	});
 
 	Describe(TEXT("UPythonTestRunner"), [this]()
 	{
-		BeforeEach([this]()
+		It(TEXT("Refuses a base name another runner still holds"), [this]()
 		{
-			ClearLastTestResults();
+			// FAutomationTestBase declines a duplicate name but releases it unconditionally in
+			// its destructor, so a second runner sharing a name would be invisible to the
+			// framework and still evict the first one's tests on the way out.
+			TStrongObjectPtr<UPythonTestRunner> First =
+				CreatePythonTestRunner(SuccessTestId);
+			if (!TestNotNull(TEXT("First"), First.Get()))
+			{
+				return;
+			}
+
+			AddExpectedError(
+				TEXT("already registered under that name"),
+				EAutomationExpectedMessageFlags::MatchType::Contains, 1, true);
+			// Not through CreatePythonTestRunner(), which would drop the tracked first runner.
+			TStrongObjectPtr<UPythonTestRunner> Second(
+				UPythonTestRunner::Create(
+					TestBaseName, GetSearchOptions(SuccessTestId), DefaultTimeoutInSeconds,
+					UPythonTestRunnerTestBridge::StaticClass()));
+			TestNull(TEXT("Second"), Second.Get());
 		});
 
-		Describe(TEXT("GetTests"), [this]()
+		It(TEXT("Is inert once released"), [this]()
 		{
-			It(TEXT("Fails with a non-created instance"), [this]()
+			// Dropping the test matters as much as freeing the name: a test left behind would
+			// unregister that name again when it is finally collected, evicting whichever
+			// runner holds it by then.
+			TStrongObjectPtr<UPythonTestRunner> Runner =
+				CreatePythonTestRunner(SuccessTestId);
+			if (!TestNotNull(TEXT("Runner"), Runner.Get()))
 			{
-				TStrongObjectPtr<UPythonTestRunner> Runner(NewObject<UPythonTestRunner>());
-				ExpectPythonTestRunnerNotCreatedError();
-				(void)Runner->GetTests();
-			});
+				return;
+			}
+			Runner->Release();
 
-			It(TEXT("Returns discovered tests"), [this]()
+			ExpectPythonTestRunnerNotCreatedError(2);
+			TestEqual(TEXT("Discovers nothing"), Runner->GetTests().Num(), 0);
+			Runner->RunTest(SuccessTestId);
+		});
+
+		It(TEXT("Frees its base name for a replacement once released"), [this]()
+		{
+			TStrongObjectPtr<UPythonTestRunner> First =
+				CreatePythonTestRunner(SuccessTestId);
+			if (!TestNotNull(TEXT("First"), First.Get()))
 			{
-				auto Runner = CreatePythonTestRunner(PythonTestSuccessId);
+				return;
+			}
+			First->Release();
+
+			// Claimable straight away, rather than only once the released runner is collected,
+			// which is what a re-registering plugin needs.
+			TStrongObjectPtr<UPythonTestRunner> Second(
+				UPythonTestRunner::Create(
+					TestBaseName, GetSearchOptions(SuccessTestId), DefaultTimeoutInSeconds,
+					UPythonTestRunnerTestBridge::StaticClass()));
+			if (TestNotNull(TEXT("Second"), Second.Get()))
+			{
+				Second->Release();
+			}
+		});
+
+		Describe(TEXT("DefaultBridgeClass"), [this]()
+		{
+			It(TEXT("Is used when Create() is given no class"), [this]()
+			{
+				TSubclassOf<UPythonTestBridge> Previous =
+					UPythonTestRunner::GetDefaultBridgeClass();
+				UPythonTestRunner::SetDefaultBridgeClass(
+					UPythonTestRunnerTestBridge::StaticClass());
+				ON_SCOPE_EXIT
+				{
+					UPythonTestRunner::SetDefaultBridgeClass(Previous);
+				};
+
+				TStrongObjectPtr<UPythonTestRunner> Runner = CreatePythonTestRunner(
+					SuccessTestId, DefaultTimeoutInSeconds, nullptr);
+				if (!TestNotNull(TEXT("Runner"), Runner.Get()))
+				{
+					return;
+				}
 				TestEqual(
 					TEXT("TestIds"),
 					FString::Join(Runner->GetTests(), TEXT(", ")),
-					PythonTestSuccessId);
+					SuccessTestId);
+			});
+
+			It(TEXT("Is overridden by a class passed to Create()"), [this]()
+			{
+				// The base class stands in for "some other registered default": it is
+				// concrete, so the runner can build one, and telling it apart from the test
+				// bridge is the whole assertion. Without this the precedence only holds by
+				// accident of whatever the editor's Python registered at startup.
+				TSubclassOf<UPythonTestBridge> Previous =
+					UPythonTestRunner::GetDefaultBridgeClass();
+				UPythonTestRunner::SetDefaultBridgeClass(UPythonTestBridge::StaticClass());
+				ON_SCOPE_EXIT
+				{
+					UPythonTestRunner::SetDefaultBridgeClass(Previous);
+				};
+
+				TStrongObjectPtr<UPythonTestRunner> Runner =
+					CreatePythonTestRunner(SuccessTestId);
+				if (!TestNotNull(TEXT("Runner"), Runner.Get()))
+				{
+					return;
+				}
+				UPythonTestBridge* Bridge = FPythonTestRunnerAccessor::GetBridge(Runner);
+				if (!TestNotNull(TEXT("Bridge"), Bridge))
+				{
+					return;
+				}
+				TestTrue(
+					TEXT("Uses the class Create() was given"),
+					Bridge->IsA<UPythonTestRunnerTestBridge>());
+			});
+
+			It(TEXT("Fails Create() when no class is passed and none is registered"), [this]()
+			{
+				TSubclassOf<UPythonTestBridge> Previous =
+					UPythonTestRunner::GetDefaultBridgeClass();
+				UPythonTestRunner::SetDefaultBridgeClass(nullptr);
+				ON_SCOPE_EXIT
+				{
+					UPythonTestRunner::SetDefaultBridgeClass(Previous);
+				};
+
+				AddExpectedError(
+					TEXT("no bridge class was passed and no default is registered"),
+					EAutomationExpectedMessageFlags::MatchType::Contains, 1, true);
+				TStrongObjectPtr<UPythonTestRunner> Runner = CreatePythonTestRunner(
+					SuccessTestId, DefaultTimeoutInSeconds, nullptr);
+				TestNull(TEXT("Runner"), Runner.Get());
 			});
 		});
 
 		Describe(TEXT("TestExecution"), [this]()
 		{
-
-			Describe(TEXT("GetLastTestResult"), [this]()
+			It(TEXT("Fails on an instance that was not created through Create()"), [this]()
 			{
-				It(TEXT("Fails with a non-created instance"), [this]()
-				{
-					TStrongObjectPtr<UPythonTestRunner> Runner(NewObject<UPythonTestRunner>());
-					ExpectPythonTestRunnerNotCreatedError();
-					(void)Runner->GetLastTestResult(PythonTestSuccessId);
-				});
-
-				It(TEXT("Return an incomplete result for a non-executed test"), [this]()
-				{
-					TStrongObjectPtr<UPythonTestRunner> Runner =
-						CreatePythonTestRunner(PythonTestSuccessId);
-					FPythonTestRunnerResult Result =
-						Runner->GetLastTestResult(PythonTestSuccessId);
-					TestFalse(TEXT("IsComplete"), Result.bIsComplete);
-					TestFalse(TEXT("IsSuccessful"), Result.bIsSuccessful);
-				});
+				// Both entry points guard on the same check, so they are covered together.
+				TStrongObjectPtr<UPythonTestRunner> Runner(NewObject<UPythonTestRunner>());
+				ExpectPythonTestRunnerNotCreatedError(2);
+				(void)Runner->GetTests();
+				Runner->RunTest(SuccessTestId);
 			});
 
 			Describe(TEXT("RunTest"), [this]()
 			{
-				It(TEXT("Fails with a non-created instance"), [this]()
-				{
-					TStrongObjectPtr<UPythonTestRunner> Runner(NewObject<UPythonTestRunner>());
-					ExpectPythonTestRunnerNotCreatedError();
-					Runner->RunTest(PythonTestSuccessId);
-				});
-
 				It(TEXT("Can run a test"), [this]()
 				{
 					TStrongObjectPtr<UPythonTestRunner> Runner =
-						CreatePythonTestRunner(PythonTestSuccessId);
+						CreatePythonTestRunner(SuccessTestId);
+					if (!TestNotNull(TEXT("Runner"), Runner.Get()))
+					{
+						return;
+					}
 					FString TestNameToRun;
 					FPythonTestRunnerAccessor::SetRunTestDelegate(
-						Runner, 
+					Runner,
 						[&TestNameToRun](const FString& ReceivedTestNameToRun)
 						{
 							TestNameToRun = ReceivedTestNameToRun;
 						});
-					Runner->RunTest(PythonTestSuccessId);
+					Runner->RunTest(SuccessTestId);
+					// The registered name, not the base name it was created from: this string
+					// goes to "Automation RunTests", which only matches what is registered.
 					TestEqual(
 						TEXT("Test Name"),
 						TestNameToRun,
-						FString::Printf(TEXT("%s.%s"), TestBaseName, PythonTestSuccessId));
+						FString::Printf(
+							TEXT("%s.%s"),
+							*FPythonTestRunnerAccessor::GetTest(Runner)->GetTestName(),
+							SuccessTestId));
 				});
 			});
 		});

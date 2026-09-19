@@ -39,6 +39,7 @@ public class ToolsetRegistryEditor : ModuleRules
 				"AssetRegistry",
 				"AssetTools",
 				"AsyncFunctionResult",
+				"AutomationController",
 				"ClassViewer",
 				"CoreUObject",
 				"DeveloperSettings",

@@ -188,7 +188,7 @@ namespace UE::Editor::CrashDiagnostics::Toolset::Tests
 
 BEGIN_DEFINE_SPEC(
 	FCrashDiagnosticsToolsetSpec,
-	TEXT("AI.Toolsets.CrashDiagnosticsToolset"),
+	TEXT("AIAssistant.Toolsets.CrashDiagnosticsToolset"),
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FCrashDiagnosticsToolsetSpec)
 
