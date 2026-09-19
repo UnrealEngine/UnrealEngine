@@ -15,6 +15,7 @@
 #include "ChaosStats.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/BoxComponent.h"
+#include "CoreGlobals.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Engine.h"
 #include "Engine/InstancedStaticMesh.h"
@@ -3832,8 +3833,13 @@ void UGeometryCollectionComponent::ResetDynamicCollection()
 		DynamicCollection.Reset();
 	}
 
+	// Clearing a stale override rewrites serialized data. The cooker registers components on only some of the paths
+	// that lead to a save, so cooked bytes would depend on whether registration ran first; the game performs this
+	// reset itself when the component registers. A rest collection that is still loading reports zero transforms,
+	// so the editor waits for it instead of clearing the override on a spurious mismatch.
+	const bool bCanValidateRestTransforms = !IsRunningCookCommandlet() && (!RestCollection || !RestCollection->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad));
 	const int32 NumRestCollectionTransforms = RestCollection ? RestCollection->GetGeometryCollection()->Transform.Num() : 0;
-	if (RestTransforms.Num() != NumRestCollectionTransforms)
+	if (bCanValidateRestTransforms && RestTransforms.Num() != NumRestCollectionTransforms)
 	{
 		RestTransforms.Reset();
 	}
@@ -7391,7 +7397,11 @@ void UGeometryCollectionComponent::Serialize(FArchive& Ar)
 	// so if they are no longer matching the rest collection let's clear them 
 	if (Ar.IsLoading() && RestTransforms.Num() > 0)
 	{
-		if (Ar.CustomVer(FFortniteValkyrieBranchObjectVersion::GUID) < FFortniteValkyrieBranchObjectVersion::FixRestTransformsInGeometryCollectionComponent)
+		// Whether the rest collection has finished loading here depends on load order, and while it is loading its
+		// transform count reads as zero. Cooked output must not depend on that, and the editor should wait for the
+		// asset instead of clearing the override on a spurious mismatch.
+		const bool bIsRestCollectionLoading = RestCollection && RestCollection->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad);
+		if (!IsRunningCookCommandlet() && !bIsRestCollectionLoading && Ar.CustomVer(FFortniteValkyrieBranchObjectVersion::GUID) < FFortniteValkyrieBranchObjectVersion::FixRestTransformsInGeometryCollectionComponent)
 		{
 			bool bNeedToRestRestTransform = false;
 			bool bIsRestCollectionValid = (RestCollection && RestCollection->GetGeometryCollection());
