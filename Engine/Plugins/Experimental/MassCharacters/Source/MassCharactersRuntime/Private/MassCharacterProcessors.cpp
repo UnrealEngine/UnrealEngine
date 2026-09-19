@@ -12,6 +12,7 @@
 #include "MassCharacterGridFilter.h"
 #include "MassCharacterSubsystem.h"
 #include "MassCommonFragments.h"
+#include "Mass/EntityUtils.h"
 #include "Mass/ExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassNetworkFragments.h"
@@ -659,7 +660,6 @@ void UMassCharacterPawnReplicationFilterProcessor::ConfigureQueries(const TShare
 	
 	EntityQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
 
-	ProcessorRequirements.AddSubsystemRequirement<UMassLODSubsystem>(EMassFragmentAccess::ReadWrite);
 	ProcessorRequirements.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -688,6 +688,10 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 	}
 	
 	UMassCharacterSubsystem* CharacterSubsystem = Context.GetMutableSubsystem<UMassCharacterSubsystem>();
+
+	// One timestamp for the whole tick, so every spawn time recorded this frame agrees and the
+	// hysteresis window is measured against a single "now".
+	const double CurrentTimeSeconds = FPlatformTime::Seconds();
 
 	// Group viewpoints by client connection so split-screen players on the same connection contribute together.
 	// CameraLocations/CameraDirections drive significance angle tests. PawnLocations drive proximity (camera fallback when no pawn).
@@ -740,19 +744,60 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 		Viewers.PawnLocations.Add(PawnLocation);
 	}
 
-	EntityManager.ForEachSharedFragment<FMassCharacterPawnReplicationFilterSharedFragment>(
-		[this, &Context, CharacterSubsystem](FMassCharacterPawnReplicationFilterSharedFragment& ReplicationFilterSharedFragment)
+	// Group entities by the config bound to their chunk. Driving the work from what the chunks
+	// actually hold, rather than from every shared fragment instance ever created, also means a
+	// config whose entities have all been destroyed costs nothing (the shared fragment container
+	// has no removal path, so such instances linger for the entity manager's lifetime).
 	{
-		UMassLODSubsystem* LODSubsystem = Context.GetMutableSubsystem<UMassLODSubsystem>();
-		if (LODSubsystem == nullptr)
+		QUICK_SCOPE_CYCLE_COUNTER(GatherEntitiesByConfig)
+
+		for (TPair<const FMassCharacterPawnReplicationFilterSharedFragment*, TArray<FMassEntityHandle>>& Pair : HandlesByConfig)
 		{
-			return;
+			Pair.Value.Reset();
 		}
 
-		if (!ReplicationFilterSharedFragment.SignificanceCalculator.IsValid())
+		EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& ChunkContext)
+		{
+			TArray<FMassEntityHandle>& Handles = HandlesByConfig.FindOrAdd(
+				&ChunkContext.GetSharedFragment<FMassCharacterPawnReplicationFilterSharedFragment>());
+			for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
+			{
+				Handles.Add(ChunkContext.GetEntity(EntityIt));
+			}
+		});
+
+		for (TPair<const FMassCharacterPawnReplicationFilterSharedFragment*, TArray<FMassEntityHandle>>& Pair : HandlesByConfig)
+		{
+			TArray<FMassArchetypeEntityCollection>& Collections = CollectionsByConfig.FindOrAdd(Pair.Key);
+			Collections.Reset();
+			if (Pair.Value.Num() > 0)
+			{
+				// One entity is visited once, so duplicates are impossible by construction.
+				UE::Mass::Utils::CreateEntityCollections(EntityManager, Pair.Value,
+					FMassArchetypeEntityCollection::NoDuplicates, Collections);
+			}
+		}
+	}
+
+	// Collections stay valid for the rest of Execute: phase execution suppresses command flushing,
+	// so no entity is created or destroyed while we are iterating.
+	for (const TPair<const FMassCharacterPawnReplicationFilterSharedFragment*, TArray<FMassEntityHandle>>& ConfigPair : HandlesByConfig)
+	{
+		if (ConfigPair.Value.IsEmpty())
+		{
+			continue;
+		}
+
+		const FMassCharacterPawnReplicationFilterSharedFragment& ReplicationFilterSharedFragment = *ConfigPair.Key;
+		const TArray<FMassArchetypeEntityCollection>& ConfigCollections = CollectionsByConfig.FindChecked(ConfigPair.Key);
+
+		// Resolved once per config: the weak pointer would otherwise be dereferenced per entity per
+		// viewer per connection.
+		UMassCharacterSignificanceHandler* SignificanceCalculator = ReplicationFilterSharedFragment.SignificanceCalculator.Get();
+		if (SignificanceCalculator == nullptr)
 		{
 			UE_LOGF(LogMassCharacters, Warning, "No significance calculator set! No Pawns will be replicated");
-			return;
+			continue;
 		}
 
 		// For each client connection
@@ -762,12 +807,6 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 
 			const uint32 ClientConnectionId = ConnectionPair.Key;
 			const FConnectionViewers& Viewers = ConnectionPair.Value;
-
-			// No actual viewers for this connection
-			if (Viewers.CameraLocations.Num() == 0)
-			{
-				continue;
-			}
 
 			// Start from trait values; merge only the fields the client has explicitly overridden via
 			// cvar. Fields the client left at constructor default keep the trait's authored value.
@@ -802,14 +841,9 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 			// observer on FMassCharacterPawnReplicationFilterFragment::Add.
 			if (ReplicationFilterSharedFragment.bRequiresClientOptIn && !ResolvedConfig.bOptedIn)
 			{
-				EntityQuery.ForEachEntityChunk(Context,
-					[ClientConnectionId, SharedFragmentPtr = &ReplicationFilterSharedFragment](FMassExecutionContext& Context)
+				EntityQuery.ForEachEntityChunkInCollections(ConfigCollections, Context,
+					[ClientConnectionId, CurrentTimeSeconds](FMassExecutionContext& Context)
 				{
-					if (&Context.GetSharedFragment<FMassCharacterPawnReplicationFilterSharedFragment>() != SharedFragmentPtr)
-					{
-						return;
-					}
-
 					UMassCharacterSubsystem* InnerCharacterSubsystem = Context.GetMutableSubsystem<UMassCharacterSubsystem>();
 					if (InnerCharacterSubsystem == nullptr)
 					{
@@ -827,7 +861,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 						}
 						if (!ReplicationFilterFragment.PawnSpawnTime.Contains(ClientConnectionId))
 						{
-							ReplicationFilterFragment.PawnSpawnTime.Add(ClientConnectionId, FPlatformTime::Seconds());
+							ReplicationFilterFragment.PawnSpawnTime.Add(ClientConnectionId, CurrentTimeSeconds);
 							InnerCharacterSubsystem->SetPawnReplicatedToConnection(ReplicationFilterFragment.NetRefHandle, ClientConnectionId, true);
 						}
 					}
@@ -843,14 +877,9 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 
 			if (bConsumePendingInit)
 			{
-				EntityQuery.ForEachEntityChunk(Context,
-					[ClientConnectionId, SharedFragmentPtr = &ReplicationFilterSharedFragment](FMassExecutionContext& Context)
+				EntityQuery.ForEachEntityChunkInCollections(ConfigCollections, Context,
+					[ClientConnectionId](FMassExecutionContext& Context)
 				{
-					if (&Context.GetSharedFragment<FMassCharacterPawnReplicationFilterSharedFragment>() != SharedFragmentPtr)
-					{
-						return;
-					}
-
 					UMassCharacterSubsystem* InnerCharacterSubsystem = Context.GetMutableSubsystem<UMassCharacterSubsystem>();
 					if (InnerCharacterSubsystem == nullptr)
 					{
@@ -885,17 +914,11 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				const float ProximityDistanceSq = FMath::Square(ResolvedConfig.ProximityReplicateDistance);
 				const bool bProximityEnabled = ResolvedConfig.ProximityReplicateCount > 0;
 
-				// Go through all entities and calculate significance relative to this connection
-				EntityQuery.ForEachEntityChunk(Context, [this, &Viewers, bProximityEnabled, ProximityDistanceSq, ClientConnectionId, SharedFragmentPtr = &ReplicationFilterSharedFragment]
+				// Go through this config's entities and calculate significance relative to this connection
+				EntityQuery.ForEachEntityChunkInCollections(ConfigCollections, Context,
+					[this, &Viewers, bProximityEnabled, ProximityDistanceSq, ClientConnectionId, SignificanceCalculator]
 					(FMassExecutionContext& Context)
 				{
-					const FMassCharacterPawnReplicationFilterSharedFragment& ReplicationFilterSharedFragment =
-						Context.GetSharedFragment<FMassCharacterPawnReplicationFilterSharedFragment>();
-					if (&ReplicationFilterSharedFragment != SharedFragmentPtr)
-					{
-						return;
-					}
-
 					TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 					TArrayView<FMassCharacterPawnReplicationFilterFragment> ReplicationFilterList =
 						Context.GetMutableFragmentView<FMassCharacterPawnReplicationFilterFragment>();
@@ -917,7 +940,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 						float LargestSignificance = 0.f;
 						for (int32 ViewerIndex = 0; ViewerIndex < Viewers.CameraLocations.Num(); ++ViewerIndex)
 						{
-							const float ViewerSignificance = ReplicationFilterSharedFragment.SignificanceCalculator->GetReplicationSignificance(
+							const float ViewerSignificance = SignificanceCalculator->GetReplicationSignificance(
 								Viewers.CameraLocations[ViewerIndex], Viewers.CameraDirections[ViewerIndex], AdjustedTransform,
 								ReplicationFilterFragment.CapsuleRadius, ReplicationFilterFragment.CapsuleHalfHeight);
 							LargestSignificance = FMath::Max(LargestSignificance, ViewerSignificance);
@@ -994,17 +1017,11 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				return A > B;
 			});
 
-			uint32 ReplicatedPawnCount = 0;
 			// Calculate whether to replicate pawns with hysteresis
-			EntityQuery.ForEachEntityChunk(Context,
-				[this, ClientConnectionId, &ResolvedConfig, ResolvedMin, ResolvedMax, &ReplicatedPawnCount, SharedFragmentPtr = &ReplicationFilterSharedFragment]
+			EntityQuery.ForEachEntityChunkInCollections(ConfigCollections, Context,
+				[this, ClientConnectionId, &ResolvedConfig, ResolvedMin, ResolvedMax, CurrentTimeSeconds]
 				(FMassExecutionContext& Context)
 			{
-				if (&Context.GetSharedFragment<FMassCharacterPawnReplicationFilterSharedFragment>() != SharedFragmentPtr)
-				{
-					return;
-				}
-
 				check(NonForcedSignificances.Num() > 0 || ForcedSet.Num() > 0);
 
 				UMassCharacterSubsystem* CharacterSubsystem = Context.GetMutableSubsystem<UMassCharacterSubsystem>();
@@ -1085,7 +1102,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 								// Apply time based hysteresis
 								// If spawned for less than X seconds, keep spawned
 								const double& SpawnTime = ReplicationFilterFragment.PawnSpawnTime.FindChecked(ClientConnectionId);
-								double TimeSinceSpawned = FPlatformTime::Seconds() - SpawnTime;
+								double TimeSinceSpawned = CurrentTimeSeconds - SpawnTime;
 
 								if (TimeSinceSpawned < ResolvedConfig.MinReplicatedTimeSeconds)
 								{
@@ -1113,16 +1130,11 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 
 					if (!bWasReplicated && bShouldReplicate)
 					{
-						ReplicationFilterFragment.PawnSpawnTime.Add(ClientConnectionId, FPlatformTime::Seconds());
+						ReplicationFilterFragment.PawnSpawnTime.Add(ClientConnectionId, CurrentTimeSeconds);
 					}
 					else if (bWasReplicated && !bShouldReplicate)
 					{
 						ReplicationFilterFragment.PawnSpawnTime.Remove(ClientConnectionId);
-					}
-
-					if (bShouldReplicate)
-					{
-						ReplicatedPawnCount++;
 					}
 
 					if (bWasReplicated != bShouldReplicate)
@@ -1132,7 +1144,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				}
 			});
 		}
-	});
+	}
 }
 
 void UMassCharacterPawnReplicationFilterProcessor::CleanupStaleConnectionIds(FMassExecutionContext& Context, bool bHasEntities)

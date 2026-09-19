@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mass/ArchetypeTypes.h"
 #include "Mass/ObserverProcessor.h"
 #include "Mass/Processor.h"
 #include "Mass/EntityQuery.h"
@@ -11,6 +12,7 @@
 #define UE_API MASSCHARACTERSRUNTIME_API
 
 class APlayerController;
+struct FMassCharacterPawnReplicationFilterSharedFragment;
 
 /**
  * 
@@ -176,6 +178,11 @@ private:
 
 	/** Throttles the missing-owning-connection warning to one line per processor instance. */
 	bool bWarnedMissingOwningConnection = false;
+
+	// Entities grouped by the shared fragment instance bound to their chunk, and the per-archetype
+	// collections built from each group, to make sure we don't walk through all entities several times.
+	TMap<const FMassCharacterPawnReplicationFilterSharedFragment*, TArray<FMassEntityHandle>> HandlesByConfig;
+	TMap<const FMassCharacterPawnReplicationFilterSharedFragment*, TArray<FMassArchetypeEntityCollection>> CollectionsByConfig;
 };
 
 
