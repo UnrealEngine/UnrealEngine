@@ -16,6 +16,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "PropertyPermissionList.h"
+#include "Settings/ContentBrowserSettings.h"
 
 #include "Animation/AnimNode_Root.h"
 #include "Animation/MeshDeformerCollection.h"
@@ -4073,6 +4074,49 @@ void FToolsetLibrarySpec::Define()
 			TestFalse(TEXT("hidden"), UToolsetLibrary::IsPathVisible(FolderPath));
 		});
 
+		It(TEXT("rejects a path that uses \"..\" to reach a hidden folder."), [this]()
+		{
+			// ".../VisibleSibling/../HiddenPathTraversalTest" textually starts under a visible
+			// folder, but resolves to ".../HiddenPathTraversalTest" once ".." is collapsed - proves
+			// the check judges the resolved path, not the unnormalized text.
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString HiddenFolderPath = FString::Printf(TEXT("/%s/HiddenPathTraversalTest"), *Root);
+			const FString SneakyPath =
+				FString::Printf(TEXT("/%s/VisibleSibling/../HiddenPathTraversalTest"), *Root);
+
+			TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryIsPathVisiblePathTraversalTest");
+			FolderPermissions->AddDenyListItem(TestOwner, HiddenFolderPath);
+			ON_SCOPE_EXIT
+			{
+				FolderPermissions->UnregisterOwner(TestOwner);
+			};
+
+			TestFalse(TEXT("hidden even when reached via a \"..\" segment"),
+				UToolsetLibrary::IsPathVisible(SneakyPath));
+		});
+
+		It(TEXT("rejects a path that uses \"..\" next to a duplicate slash to reach a hidden folder."),
+			[this]()
+		{
+			// A stray "//" left behind by collapsing ".." can dodge the permission list's exact-prefix match.
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString HiddenFolderPath = FString::Printf(TEXT("/%s/HiddenDuplicateSlashTest"), *Root);
+			const FString SneakyPath =
+				FString::Printf(TEXT("/%s/VisibleSibling/..//HiddenDuplicateSlashTest"), *Root);
+
+			TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryIsPathVisibleDuplicateSlashTest");
+			FolderPermissions->AddDenyListItem(TestOwner, HiddenFolderPath);
+			ON_SCOPE_EXIT
+			{
+				FolderPermissions->UnregisterOwner(TestOwner);
+			};
+
+			TestFalse(TEXT("hidden even when reached via a \"..\" segment next to a duplicate slash"),
+				UToolsetLibrary::IsPathVisible(SneakyPath));
+		});
+
 		It(TEXT("resolves a full object path to its package for the asset-level visibility check."),
 			[this]()
 		{
@@ -4133,6 +4177,105 @@ void FToolsetLibrarySpec::Define()
 
 			TestFalse(TEXT("not writable"), UToolsetLibrary::IsPathWritable(FolderPath));
 		});
+
+		It(TEXT("rejects a path that uses \"..\" to reach a denied folder."), [this]()
+		{
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString DeniedFolderPath = FString::Printf(TEXT("/%s/DeniedPathTraversalTest"), *Root);
+			const FString SneakyPath =
+				FString::Printf(TEXT("/%s/VisibleSibling/../DeniedPathTraversalTest"), *Root);
+
+			TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryIsPathWritablePathTraversalTest");
+			WritableFolders->AddDenyListItem(TestOwner, DeniedFolderPath);
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(TestOwner);
+			};
+
+			TestFalse(TEXT("not writable even when reached via a \"..\" segment"),
+				UToolsetLibrary::IsPathWritable(SneakyPath));
+		});
+	});
+
+	Describe(TEXT("Virtual path resolution"), [this]()
+	{
+		It(TEXT("ResolveAssetPath returns an already-internal path unchanged."), [this]()
+		{
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString InternalPath = FString::Printf(TEXT("/%s/Foo"), *Root);
+			TestEqual(TEXT("unchanged"), UToolsetLibrary::ResolveAssetPath(InternalPath), InternalPath);
+		});
+
+		It(TEXT("ConvertToVirtualPath returns Path unchanged when no virtual view is enabled."), [this]()
+		{
+			UContentBrowserSettings* Settings = GetMutableDefault<UContentBrowserSettings>();
+			const bool bSavedShowAllFolder = Settings->bShowAllFolder;
+			const bool bSavedOrganizeFolders = Settings->bOrganizeFolders;
+			Settings->bShowAllFolder = false;
+			Settings->bOrganizeFolders = false;
+			ON_SCOPE_EXIT
+			{
+				Settings->bShowAllFolder = bSavedShowAllFolder;
+				Settings->bOrganizeFolders = bSavedOrganizeFolders;
+			};
+
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString InternalPath = FString::Printf(TEXT("/%s/Foo"), *Root);
+			TestEqual(TEXT("unchanged"), UToolsetLibrary::ConvertToVirtualPath(InternalPath), InternalPath);
+		});
+
+		It(TEXT("ResolveAssetPath resolves a Content Browser \"/All\" virtual path back to its internal path."),
+			[this]()
+		{
+			UContentBrowserSettings* Settings = GetMutableDefault<UContentBrowserSettings>();
+			const bool bSavedShowAllFolder = Settings->bShowAllFolder;
+			Settings->bShowAllFolder = true;
+			ON_SCOPE_EXIT
+			{
+				Settings->bShowAllFolder = bSavedShowAllFolder;
+			};
+
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString InternalPath = FString::Printf(TEXT("/%s/Foo"), *Root);
+			const FString VirtualPath = UToolsetLibrary::ConvertToVirtualPath(InternalPath);
+			if (!TestTrue(TEXT("virtual path differs from the internal one when \"/All\" is enabled"),
+				VirtualPath != InternalPath))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("resolved back to the internal path"),
+				UToolsetLibrary::ResolveAssetPath(VirtualPath), InternalPath);
+
+			// Only recognizable as virtual once ".." is collapsed away.
+			const FString SneakyVirtualPath = VirtualPath.LeftChop(4) + TEXT("/Bogus/../Foo");
+			TestEqual(TEXT("resolved back to the internal path via a \"..\" that only collapses into a recognizable virtual path"),
+				UToolsetLibrary::ResolveAssetPath(SneakyVirtualPath), InternalPath);
+		});
+
+		It(TEXT("ValidateAssetPath accepts a Content Browser \"/All\" virtual path under a valid root."),
+			[this]()
+		{
+			UContentBrowserSettings* Settings = GetMutableDefault<UContentBrowserSettings>();
+			const bool bSavedShowAllFolder = Settings->bShowAllFolder;
+			Settings->bShowAllFolder = true;
+			ON_SCOPE_EXIT
+			{
+				Settings->bShowAllFolder = bSavedShowAllFolder;
+			};
+
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString InternalPath = FString::Printf(TEXT("/%s/Foo"), *Root);
+			const FString VirtualPath = UToolsetLibrary::ConvertToVirtualPath(InternalPath);
+			if (!TestTrue(TEXT("virtual path differs from the internal one when \"/All\" is enabled"),
+				VirtualPath != InternalPath))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("accepted"), UToolsetLibrary::ValidateAssetPath(VirtualPath));
+		});
 	});
 
 	Describe(TEXT("CanAssetReferenceAsset"), [this]()
@@ -4178,6 +4321,64 @@ void FToolsetLibrarySpec::Define()
 			TestTrue(TEXT("allowed"),
 				UToolsetLibrary::CanAssetReferenceAsset(
 					ReferencingAsset->GetPathName(), ReferencedAsset->GetPathName()));
+		});
+
+		It(TEXT("allows the reference when the referencing path uses \"..\" to reach a real asset."), [this]()
+		{
+			UEditorEngine::FOnMakeAssetReferenceFilter& FilterDelegate = GEditor->OnMakeAssetReferenceFilter();
+			const UEditorEngine::FOnMakeAssetReferenceFilter SavedDelegate = FilterDelegate;
+			FilterDelegate.Unbind();
+			ON_SCOPE_EXIT
+			{
+				FilterDelegate = SavedDelegate;
+			};
+
+			UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
+			UObject* ReferencingAsset = IAssetTools::Get().CreateAsset(
+				TEXT("ToolsetLibraryCanReferenceFromTraversalTest"), TEXT("/Game"),
+				UMeshDeformerCollection::StaticClass(), Factory);
+			UObject* ReferencedAsset = IAssetTools::Get().CreateAsset(
+				TEXT("ToolsetLibraryCanReferenceToTraversalTest"), TEXT("/Game"),
+				UMeshDeformerCollection::StaticClass(), Factory);
+			ON_SCOPE_EXIT
+			{
+				UEditorAssetLibrary::DeleteLoadedAsset(ReferencingAsset);
+				UEditorAssetLibrary::DeleteLoadedAsset(ReferencedAsset);
+			};
+
+			const FString SneakyReferencingPath = FString::Printf(
+				TEXT("/Game/DoesNotExist/../ToolsetLibraryCanReferenceFromTraversalTest.ToolsetLibraryCanReferenceFromTraversalTest"));
+			TestTrue(TEXT("allowed"),
+				UToolsetLibrary::CanAssetReferenceAsset(SneakyReferencingPath, ReferencedAsset->GetPathName()));
+		});
+
+		It(TEXT("allows the reference when the referenced path uses \"..\" to reach a real asset."), [this]()
+		{
+			UEditorEngine::FOnMakeAssetReferenceFilter& FilterDelegate = GEditor->OnMakeAssetReferenceFilter();
+			const UEditorEngine::FOnMakeAssetReferenceFilter SavedDelegate = FilterDelegate;
+			FilterDelegate.Unbind();
+			ON_SCOPE_EXIT
+			{
+				FilterDelegate = SavedDelegate;
+			};
+
+			UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
+			UObject* ReferencingAsset = IAssetTools::Get().CreateAsset(
+				TEXT("ToolsetLibraryCanReferenceFromTraversalTest2"), TEXT("/Game"),
+				UMeshDeformerCollection::StaticClass(), Factory);
+			UObject* ReferencedAsset = IAssetTools::Get().CreateAsset(
+				TEXT("ToolsetLibraryCanReferenceToTraversalTest2"), TEXT("/Game"),
+				UMeshDeformerCollection::StaticClass(), Factory);
+			ON_SCOPE_EXIT
+			{
+				UEditorAssetLibrary::DeleteLoadedAsset(ReferencingAsset);
+				UEditorAssetLibrary::DeleteLoadedAsset(ReferencedAsset);
+			};
+
+			const FString SneakyReferencedPath = FString::Printf(
+				TEXT("/Game/DoesNotExist/../ToolsetLibraryCanReferenceToTraversalTest2.ToolsetLibraryCanReferenceToTraversalTest2"));
+			TestTrue(TEXT("allowed"),
+				UToolsetLibrary::CanAssetReferenceAsset(ReferencingAsset->GetPathName(), SneakyReferencedPath));
 		});
 	});
 

@@ -257,6 +257,27 @@ public:
 	static UE_API bool IsPathWritable(const FString& Path);
 
 	/*
+	 * Resolves Path to its real content path: collapses ".." and translates a Content Browser
+	 * virtual path (e.g. under "/All") to its internal path. Never raises; returns Path unchanged
+	 * if it can't resolve further.
+	 *
+	 * @param Path The virtual or internal path to resolve.
+	 * @return The resolved path, or Path unchanged.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API FString ResolveAssetPath(const FString& Path);
+
+	/*
+	 * Converts an internal content path to its Content Browser virtual path (the path shown in
+	 * the editor UI). For presentation only -- the result may not be valid input to other asset APIs.
+	 *
+	 * @param Path The internal content path to convert.
+	 * @return The virtual path, or Path unchanged if no virtual mapping applies.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API FString ConvertToVirtualPath(const FString& Path);
+
+	/*
 	 * Returns whether ReferencingAssetPath is allowed to reference ReferencedAssetPath.
 	 *
 	 * @param ReferencingAssetPath The asset that would hold the reference.

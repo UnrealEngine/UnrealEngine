@@ -4,10 +4,12 @@
 
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ContentBrowserDataSubsystem.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "EditorAssetLibrary.h"
 #include "IAssetTools.h"
+#include "IContentBrowserDataModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
@@ -187,6 +189,26 @@ namespace
 			}
 			ErrorLines.Add(Line);
 		}
+	}
+
+	// A caller-supplied path may be a Content Browser virtual path or contain "..", neither of
+	// which the root/prefix/visibility checks below understand directly.
+	bool TryNormalizeVirtualPath(const FString& Path, FString& OutNormalizedPath)
+	{
+		OutNormalizedPath = Path;
+		// A stray "//" left behind by collapsing ".." can dodge a permission list's exact-prefix match.
+		FPaths::RemoveDuplicateSlashes(OutNormalizedPath);
+		// An uncollapsed ".." can hide a real mount boundary from the virtual path resolver below.
+		const bool bCollapsed = FPaths::CollapseRelativeDirectories(OutNormalizedPath);
+		if (UContentBrowserDataSubsystem* Subsystem = IContentBrowserDataModule::Get().GetSubsystem())
+		{
+			FString InternalPath;
+			if (Subsystem->TryConvertVirtualPath(OutNormalizedPath, InternalPath) == EContentBrowserPathType::Internal)
+			{
+				OutNormalizedPath = MoveTemp(InternalPath);
+			}
+		}
+		return bCollapsed;
 	}
 }
 
@@ -813,10 +835,8 @@ TArray<FString> UToolsetLibrary::GetAssetContentRoots(bool bRequireVisible)
 
 bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath, bool bRequireWritable)
 {
-	// Collapse ".." segments before any root/prefix check, so a path like "/Game/../Engine/Foo"
-	// is judged by where it actually resolves rather than by its unnormalized text.
-	FString NormalizedPath = FolderPath;
-	if (!FPaths::CollapseRelativeDirectories(NormalizedPath))
+	FString NormalizedPath;
+	if (!TryNormalizeVirtualPath(FolderPath, NormalizedPath))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("FolderPath \"%s\" contains an unresolvable \"..\"."), *FolderPath));
@@ -888,13 +908,19 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath, bool bRequire
 
 bool UToolsetLibrary::IsPathVisible(const FString& Path)
 {
+	FString NormalizedPath;
+	if (!TryNormalizeVirtualPath(Path, NormalizedPath))
+	{
+		return false;
+	}
+
 	FAssetRegistryModule& AssetRegistryModule =
 		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 
 	// Path may be a bare package path ("/Game/Foo") or a full object path ("/Game/Foo.Foo");
 	// GetAssetsByPackageName only matches the former.
-	const FString PackageName = FPackageName::ObjectPathToPackageName(Path);
+	const FString PackageName = FPackageName::ObjectPathToPackageName(NormalizedPath);
 	TArray<FAssetData> AssetDataList;
 	AssetRegistry.GetAssetsByPackageName(FName(*PackageName), AssetDataList);
 	if (AssetDataList.Num() > 0)
@@ -906,21 +932,49 @@ bool UToolsetLibrary::IsPathVisible(const FString& Path)
 
 bool UToolsetLibrary::IsPathWritable(const FString& Path)
 {
-	return IAssetTools::Get().AllPassWritableFolderFilter({ Path });
+	FString NormalizedPath;
+	if (!TryNormalizeVirtualPath(Path, NormalizedPath))
+	{
+		return false;
+	}
+	return IAssetTools::Get().AllPassWritableFolderFilter({ NormalizedPath });
+}
+
+FString UToolsetLibrary::ResolveAssetPath(const FString& Path)
+{
+	FString NormalizedPath;
+	return TryNormalizeVirtualPath(Path, NormalizedPath) ? NormalizedPath : Path;
+}
+
+FString UToolsetLibrary::ConvertToVirtualPath(const FString& Path)
+{
+	if (UContentBrowserDataSubsystem* Subsystem = IContentBrowserDataModule::Get().GetSubsystem())
+	{
+		return Subsystem->ConvertInternalPathToVirtual(FName(*Path)).ToString();
+	}
+	return Path;
 }
 
 bool UToolsetLibrary::CanAssetReferenceAsset(const FString& ReferencingAssetPath, const FString& ReferencedAssetPath)
 {
+	FString NormalizedReferencingAssetPath;
+	FString NormalizedReferencedAssetPath;
+	if (!TryNormalizeVirtualPath(ReferencingAssetPath, NormalizedReferencingAssetPath) ||
+		!TryNormalizeVirtualPath(ReferencedAssetPath, NormalizedReferencedAssetPath))
+	{
+		return false;
+	}
+
 	FAssetRegistryModule& AssetRegistryModule =
 		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 
 	TArray<FAssetData> ReferencingAssetDataList;
 	AssetRegistry.GetAssetsByPackageName(
-		FName(*FPackageName::ObjectPathToPackageName(ReferencingAssetPath)), ReferencingAssetDataList);
+		FName(*FPackageName::ObjectPathToPackageName(NormalizedReferencingAssetPath)), ReferencingAssetDataList);
 	TArray<FAssetData> ReferencedAssetDataList;
 	AssetRegistry.GetAssetsByPackageName(
-		FName(*FPackageName::ObjectPathToPackageName(ReferencedAssetPath)), ReferencedAssetDataList);
+		FName(*FPackageName::ObjectPathToPackageName(NormalizedReferencedAssetPath)), ReferencedAssetDataList);
 	if (ReferencingAssetDataList.Num() == 0 || ReferencedAssetDataList.Num() == 0 || !GEditor)
 	{
 		return false;
