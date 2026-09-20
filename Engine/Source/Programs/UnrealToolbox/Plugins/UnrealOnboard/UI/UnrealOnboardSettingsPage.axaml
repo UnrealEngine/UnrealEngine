@@ -72,33 +72,60 @@
         <DockPanel Margin="12 16">
           <TextBlock DockPanel.Dock="Top" Text="Unreal Onboard" FontSize="18" FontWeight="SemiBold"
                      Margin="8 0 0 16"/>
-          <ListBox SelectedIndex="{Binding SurfaceIndex}" Background="Transparent" VerticalAlignment="Top">
-            <ListBox.Styles>
-              <Style Selector="ListBoxItem">
-                <Setter Property="Padding" Value="10 8"/>
-                <Setter Property="Margin" Value="0 1"/>
-                <Setter Property="CornerRadius" Value="4"/>
-              </Style>
-            </ListBox.Styles>
-            <ListBoxItem>
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <ui:FASymbolIcon Symbol="Library" FontSize="16" VerticalAlignment="Center"/>
-                <TextBlock Text="Catalog" VerticalAlignment="Center"/>
-              </StackPanel>
-            </ListBoxItem>
-            <ListBoxItem>
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <ui:FASymbolIcon Symbol="Send" FontSize="16" VerticalAlignment="Center"/>
-                <TextBlock Text="Journeys" VerticalAlignment="Center"/>
-              </StackPanel>
-            </ListBoxItem>
-            <ListBoxItem>
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <ui:FASymbolIcon Symbol="Settings" FontSize="16" VerticalAlignment="Center"/>
-                <TextBlock Text="Settings" VerticalAlignment="Center"/>
-              </StackPanel>
-            </ListBoxItem>
-          </ListBox>
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="2">
+              <StackPanel.Styles>
+                <Style Selector="Button.nav">
+                  <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                  <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                  <Setter Property="Padding" Value="10 8"/>
+                  <Setter Property="Background" Value="Transparent"/>
+                  <Setter Property="BorderThickness" Value="0"/>
+                </Style>
+                <Style Selector="Button.nav.selected">
+                  <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                </Style>
+              </StackPanel.Styles>
+              <Button Classes="nav" Classes.selected="{Binding IsCatalogSelected}" Command="{Binding NavigateToCatalogCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <ui:FASymbolIcon Symbol="Library" FontSize="16"/>
+                  <TextBlock Text="Catalog"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="nav" Classes.selected="{Binding IsJourneysSelected}" Command="{Binding NavigateToJourneysCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <ui:FASymbolIcon Symbol="Send" FontSize="16"/>
+                  <TextBlock Text="Journeys"/>
+                </StackPanel>
+              </Button>
+              <ItemsControl IsVisible="{Binding IsJourneysExpanded}" x:Name="SidebarJourneys" ItemsSource="{Binding Journeys.SidebarItems}" Margin="16 0 0 0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="local:JourneyRowViewModel">
+                    <Button Classes="nav" Classes.selected="{Binding IsNavigationSelected}"
+                            Command="{Binding $parent[ItemsControl].((local:UnrealOnboardViewModel)DataContext).SelectSidebarJourneyCommand}"
+                            CommandParameter="{Binding}">
+                    <Grid ColumnDefinitions="Auto,*" ToolTip.Tip="{Binding DisplayName}">
+                      <TextBlock Text="{Binding Glyph}" Margin="0 0 8 0"/>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding StateText}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding TimeText}" FontSize="11" IsVisible="{Binding HasTime}"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                      </StackPanel>
+                    </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button IsVisible="{Binding IsJourneysExpanded}" Classes="nav" Content="View all journeys" Margin="16 0 0 8" Command="{Binding NavigateToJourneysCommand}"/>
+              <Button Classes="nav" Classes.selected="{Binding IsSettingsSelected}" Command="{Binding NavigateToSettingsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <ui:FASymbolIcon Symbol="Settings" FontSize="16"/>
+                  <TextBlock Text="Settings"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
         </DockPanel>
       </Border>
 

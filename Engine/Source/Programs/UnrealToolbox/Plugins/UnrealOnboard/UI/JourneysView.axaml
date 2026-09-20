@@ -32,17 +32,21 @@
 
   <Grid>
 
-    <!-- Master / detail -->
-    <Grid IsVisible="{Binding HasJourneys}" ColumnDefinitions="260,*">
+    <!-- Full history or selected journey -->
+    <Grid IsVisible="{Binding HasJourneys}">
 
       <!-- List -->
-      <Border Grid.Column="0" Margin="0 0 8 0" Padding="4"
+      <Border x:Name="HistoryPanel" IsVisible="{Binding IsHistoryVisible}" Padding="4"
               BorderThickness="1" CornerRadius="6"
               BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
               Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
-        <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedJourney}" Background="Transparent">
-          <ListBox.ItemTemplate>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Items}">
+          <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="local:JourneyRowViewModel">
+              <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0 2"
+                      Command="{Binding $parent[ItemsControl].((local:JourneysViewModel)DataContext).SelectJourneyCommand}"
+                      CommandParameter="{Binding}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <TextBlock Grid.Column="0" Text="{Binding Glyph}" Classes="jstate"
                            Classes.running="{Binding IsRunning}" Classes.completed="{Binding IsCompleted}"
@@ -56,13 +60,15 @@
                 <TextBlock Grid.Column="2" Text="{Binding StateText}" FontSize="11" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
               </Grid>
+              </Button>
             </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        </ScrollViewer>
       </Border>
 
       <!-- Detail: selected journey's output (shared with the pop-out window) -->
-      <Border Grid.Column="1" Padding="12"
+      <Border x:Name="DetailPanel" IsVisible="{Binding !IsHistoryVisible}" Padding="12"
               BorderThickness="1" CornerRadius="6"
               BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
               Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
@@ -79,7 +85,7 @@
     </Grid>
 
     <!-- Loading skeleton: placeholder rows in the list column while the on-disk history scan runs. -->
-    <Border IsVisible="{Binding ShowListSkeleton}" Width="260" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+    <Border IsVisible="{Binding ShowListSkeleton}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
             Margin="0 0 8 0" Padding="4" BorderThickness="1" CornerRadius="6"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">

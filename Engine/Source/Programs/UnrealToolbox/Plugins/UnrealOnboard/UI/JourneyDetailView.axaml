@@ -39,12 +39,13 @@
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="{Binding ProgressRowHeight}"/>
-      <RowDefinition Height="*"/>
+      <!-- Reserve the log viewport plus its toolbar and padding when the header wraps. -->
+      <RowDefinition Height="*" MinHeight="176"/>
     </Grid.RowDefinitions>
 
     <!-- Header: the travel package's avatar + label (rendered as the catalog does), its status, and the run
-         start/duration; the log/cancel actions dock right. -->
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0 0 0 8">
+         start/duration. Actions sit below the title so narrow windows retain readable text. -->
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="0 0 0 8">
 
       <!-- Package avatar: initials over the identifier's stable palette brush (shared catalog presentation). -->
       <Border Grid.Column="0" Width="40" Height="40" CornerRadius="6" VerticalAlignment="Center" Margin="0 0 12 0">
@@ -61,23 +62,23 @@
       </Border>
 
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-        <StackPanel Orientation="Horizontal" Spacing="8">
+        <Grid ColumnDefinitions="*,Auto">
           <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"
-                     TextTrimming="CharacterEllipsis"/>
-          <TextBlock Text="{Binding StateText}" Classes="jstate"
+                     TextWrapping="Wrap" Margin="0 0 8 0"/>
+          <TextBlock Grid.Column="1" Text="{Binding StateText}" Classes="jstate"
                      Classes.running="{Binding IsRunning}" Classes.completed="{Binding IsCompleted}"
-                     Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsIdle}" VerticalAlignment="Center"/>
-        </StackPanel>
+                     Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsIdle}" VerticalAlignment="Top"/>
+        </Grid>
         <!-- Run start + duration; each hides when its value is unknown (a running journey has no duration yet). -->
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <TextBlock Text="{Binding TimeText, StringFormat='Started {0}'}" FontSize="12" IsVisible="{Binding HasTime}"
+        <WrapPanel Orientation="Horizontal">
+          <TextBlock Text="{Binding TimeText, StringFormat='Started {0}'}" Margin="0 0 12 0" FontSize="12" IsVisible="{Binding HasTime}"
                      Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
           <TextBlock Text="{Binding DurationText, StringFormat='Took {0}'}" FontSize="12" IsVisible="{Binding HasDuration}"
                      Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-        </StackPanel>
+        </WrapPanel>
       </StackPanel>
 
-      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+      <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0 8 0 0">
         <Button Content="Open log location 🗁" Command="{Binding OpenLogLocation}"
                 IsEnabled="{Binding CanOpenLog}"
                 ToolTip.Tip="Reveal this journey's log folder in Explorer"/>

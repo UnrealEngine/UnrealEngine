@@ -8,6 +8,8 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Core;
@@ -27,6 +29,108 @@ namespace UnrealToolbox.Tests
 	/// </summary>
 	public class JourneysViewModelTests
 	{
+		[AvaloniaFact]
+		public void Sidebar_control_preserves_detail_selection_during_live_updates()
+		{
+			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
+			Journey live = MakeJourney("live");
+			coordinator.AddActive(live);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			FluentAvalonia.Styling.FluentAvaloniaTheme theme = new FluentAvalonia.Styling.FluentAvaloniaTheme();
+			Avalonia.Application.Current!.Styles.Add(theme);
+			using UnrealOnboardSettingsPage page = new UnrealOnboardSettingsPage { DataContext = owner };
+			Window window = new Window { Width = 800, Height = 600, Content = page };
+			try
+			{
+				window.Show();
+				ItemsControl sidebar = page.FindControl<ItemsControl>("SidebarJourneys")!;
+				Assert.False(sidebar.IsVisible);
+				owner.NavigateToJourneysCommand.Execute(null);
+				window.UpdateLayout();
+				Assert.True(sidebar.IsVisible);
+				Button child = Assert.Single(sidebar.GetVisualDescendants().OfType<Button>());
+				child.Command!.Execute(child.CommandParameter);
+				Assert.Equal(1, owner.SurfaceIndex);
+				Assert.False(owner.Journeys.IsHistoryVisible);
+				live.MarkStarted(DateTimeOffset.UtcNow);
+				coordinator.RaiseStateChanged(live);
+				Assert.True(owner.Journeys.SelectedJourney!.IsNavigationSelected);
+				owner.NavigateToJourneysCommand.Execute(null);
+				coordinator.RaiseJourneyAdded(MakeJourney("next"));
+				Assert.True(owner.Journeys.IsHistoryVisible);
+				Assert.All(owner.Journeys.Items, row => Assert.False(row.IsNavigationSelected));
+				owner.NavigateToCatalogCommand.Execute(null);
+				Assert.False(sidebar.IsVisible);
+			}
+			finally
+			{
+				window.Close();
+				Avalonia.Application.Current!.Styles.Remove(theme);
+			}
+		}
+
+		[AvaloniaFact]
+		public void Sidebar_keeps_all_active_journeys_and_only_five_recent_finished_runs()
+		{
+			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
+			Journey live = MakeJourney("live");
+			coordinator.AddActive(live);
+			coordinator.AddActive(MakeJourney("queued"));
+			coordinator.SetHistory(Enumerable.Range(0, 8).Select(index =>
+				new JourneySummary($"past-{index}", "Repeated run", JourneyState.Completed,
+					DateTimeOffset.UtcNow.AddDays(-index - 1))).ToArray());
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
+			Assert.Equal(new[] { "live", "queued", "past-0", "past-1", "past-2", "past-3", "past-4" },
+				vm.SidebarItems.Select(row => row.Id));
+			Assert.Equal(10, vm.Items.Count);
+			int notifications = 0;
+			vm.PropertyChanged += (_, args) => notifications += args.PropertyName == nameof(vm.SidebarItems) ? 1 : 0;
+			live.MarkStarted(DateTimeOffset.UtcNow);
+			coordinator.RaiseStateChanged(live);
+			Assert.True(notifications > 0);
+		}
+
+		[AvaloniaFact]
+		public void History_and_detail_share_the_full_content_width_and_navigation_remains_explicit()
+		{
+			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
+			coordinator.AddActive(MakeJourney("live"));
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			owner.NavigateToJourneysCommand.Execute(null);
+			Assert.True(owner.Journeys.IsHistoryVisible);
+			Assert.Null(owner.SidebarSelection);
+			JourneysView view = new JourneysView { DataContext = owner.Journeys };
+			Avalonia.Controls.Window window = new Avalonia.Controls.Window { Width = 640, Height = 480, Content = view };
+			try
+			{
+				window.Show();
+				Avalonia.Controls.Border history = view.FindControl<Avalonia.Controls.Border>("HistoryPanel")!;
+				Avalonia.Controls.Border detail = view.FindControl<Avalonia.Controls.Border>("DetailPanel")!;
+				Assert.True(history.IsVisible);
+				Assert.False(detail.IsVisible);
+				owner.SidebarSelection = owner.Journeys.Find("live");
+				window.UpdateLayout();
+				Assert.False(history.IsVisible);
+				Assert.True(detail.IsVisible);
+				Assert.Equal(view.Bounds.Width, detail.Bounds.Width);
+				Assert.True(owner.Journeys.CanOpenSelectedInWindow);
+				owner.NavigateToJourneysCommand.Execute(null);
+				Assert.True(history.IsVisible);
+				Assert.Null(owner.SidebarSelection);
+				coordinator.RaiseJourneyAdded(MakeJourney("next"));
+				Assert.True(owner.Journeys.IsHistoryVisible);
+				owner.SidebarSelection = owner.Journeys.Find("live");
+				Assert.False(owner.Journeys.IsHistoryVisible);
+				owner.NavigateToCatalogCommand.Execute(null);
+				Assert.Null(owner.SidebarSelection);
+			}
+			finally
+			{
+				window.Close();
+			}
+		}
+
 		[AvaloniaFact]
 		public async Task Opening_the_view_scans_history_and_builds_summary_rows_without_reading_output()
 		{

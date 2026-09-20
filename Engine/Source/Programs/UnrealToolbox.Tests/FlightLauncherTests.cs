@@ -19,7 +19,7 @@ namespace UnrealToolbox.Tests
 	public class FlightLauncherTests
 	{
 		[AvaloniaFact]
-		public void ShowJourneyWindow_contains_host_failure_and_releases_the_unowned_view_model()
+		public void ShowJourneyInToolbox_contains_host_failure_without_subscribing_to_output()
 		{
 			using LauncherHarness harness = new LauncherHarness();
 			Journey journey = MakeJourney("j-confirmed");
@@ -27,12 +27,73 @@ namespace UnrealToolbox.Tests
 			int idle = 0;
 			journey.Output.WhenIdle(() => idle++);
 
-			Exception? escaped = Record.Exception(() => harness.Launcher.ShowJourneyWindow(journey));
+			Exception? escaped = Record.Exception(() => harness.Launcher.ShowJourneyInToolbox(journey));
 			reader.Dispose();
 
 			Assert.Null(escaped);
 			Assert.Same(harness.Host.Failure, Assert.Single(harness.Logger.Exceptions));
 			Assert.Equal(1, idle);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Confirmed_journey_is_selected_in_the_existing_or_new_Toolbox_page(bool createPageOnNavigation)
+		{
+			using LauncherHarness harness = new LauncherHarness();
+			Journey previous = MakeJourney("previous");
+			Journey confirmed = MakeJourney("confirmed");
+			harness.Coordinator.Enqueue(previous);
+			harness.Coordinator.Enqueue(confirmed);
+			UnrealOnboardViewModel? page = null;
+			void CreatePage()
+			{
+				page = new UnrealOnboardViewModel(harness.Coordinator, harness.Launcher);
+				page.Journeys.MinShimmerMs = 0;
+				page.Journeys.SelectedJourney = page.Journeys.Find(previous.Id);
+			}
+			if (!createPageOnNavigation)
+			{
+				CreatePage();
+			}
+			harness.Host.Navigate = () =>
+			{
+				if (page == null)
+				{
+					CreatePage();
+				}
+			};
+			try
+			{
+				harness.Launcher.ShowJourneyInToolbox(confirmed);
+				Assert.NotNull(page);
+				Assert.Equal(typeof(UnrealOnboardPlugin), harness.Host.OpenedPlugin);
+				Assert.Equal(1, page.SurfaceIndex);
+				Assert.False(page.Journeys.IsHistoryVisible);
+				Assert.Equal(confirmed.Id, page.Journeys.SelectedJourney?.Id);
+				TaskCompletionSource ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				void CheckDetail()
+				{
+					if (page.Journeys.SelectedJourney is JourneyViewModel detail && detail.Id == confirmed.Id)
+					{
+						ready.TrySetResult();
+					}
+				}
+				page.Journeys.PropertyChanged += (_, _) => CheckDetail();
+				CheckDetail();
+				await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(page.Journeys.CanOpenSelectedInWindow);
+				Assert.Equal(0, harness.Host.WindowAttempts);
+				Assert.Empty(harness.Logger.Exceptions);
+				page.Dispose();
+				page.SurfaceIndex = 0;
+				harness.Launcher.ShowJourneyInToolbox(previous);
+				Assert.Equal(0, page.SurfaceIndex);
+			}
+			finally
+			{
+				page?.Dispose();
+			}
 		}
 
 		[AvaloniaFact]
@@ -53,7 +114,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public async Task OpenFlightPlanAsync_contains_a_failure_to_show_its_error_window()
+		public async Task OpenFlightPlanAsync_contains_a_failure_to_show_its_message_window()
 		{
 			using LauncherHarness harness = new LauncherHarness();
 
@@ -67,7 +128,7 @@ namespace UnrealToolbox.Tests
 			=> new Journey(
 				id,
 				"Deploy " + id,
-				new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
+				new BoardingPass("pkg-1", "{\"version\":\"v0.02\",\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
 				new FlightPlanContext(),
 				Array.Empty<ResolvedLeg>());
 
@@ -143,8 +204,23 @@ namespace UnrealToolbox.Tests
 			public void UpdateStatus() { }
 			public void OpenToolboxPage(ToolboxPage page) { }
 			public void OpenToolsForUgs() { }
-			public void OpenPluginSettings(Type pluginType) { }
-			public IToolboxWindow ShowWindow(Control content, string title) => throw Failure;
+			public Action? Navigate { get; set; }
+			public Type? OpenedPlugin { get; private set; }
+			public int WindowAttempts { get; private set; }
+			public void OpenPluginSettings(Type pluginType)
+			{
+				OpenedPlugin = pluginType;
+				if (Navigate == null)
+				{
+					throw Failure;
+				}
+				Navigate();
+			}
+			public IToolboxWindow ShowWindow(Control content, string title)
+			{
+				WindowAttempts++;
+				throw Failure;
+			}
 			public void RevealInFileBrowser(string path) { }
 			public void ExitApplication() { }
 		}

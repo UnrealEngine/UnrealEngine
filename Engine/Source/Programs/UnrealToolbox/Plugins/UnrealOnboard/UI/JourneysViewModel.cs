@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox.Plugins.UnrealOnboard;
@@ -48,6 +50,21 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 
 	public ObservableCollection<JourneyRowViewModel> Items { get; } = new ObservableCollection<JourneyRowViewModel>();
 
+	[ObservableProperty]
+	bool _isHistoryVisible = true;
+
+	public IReadOnlyList<JourneyRowViewModel> SidebarItems => Items
+		.Where(row => row.State is JourneyState.Queued or JourneyState.Running)
+		.Concat(Items.Where(row => row.State is not (JourneyState.Queued or JourneyState.Running))
+			.OrderByDescending(row => row.CreatedAt).Take(5)).ToArray();
+
+	[RelayCommand]
+	public void SelectJourney(JourneyRowViewModel row)
+	{
+		SelectedJourney = row;
+		IsHistoryVisible = false;
+	}
+
 	public bool HasJourneys => Items.Count > 0;
 
 	// The list shimmer shows while the on-disk history scan runs and there is nothing to show yet; live rows (from the
@@ -86,6 +103,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 		_coordinator.HistoryChanged -= OnHistoryChanged;
 		foreach (JourneyRowViewModel vm in Items)
 		{
+			vm.PropertyChanged -= OnRowChanged;
 			(vm as IDisposable)?.Dispose();
 		}
 	}
@@ -319,6 +337,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 	void InsertRow(JourneyRowViewModel row)
 	{
 		Debug.Assert(!_byId.ContainsKey(row.Id), "A row for this id already exists; inserting again would orphan the existing row's subscriptions.");
+		row.PropertyChanged += OnRowChanged;
 		_byId[row.Id] = row;
 		Items.Insert(IndexFor(row), row);
 	}
@@ -356,6 +375,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 
 	void RemoveRow(JourneyRowViewModel row)
 	{
+		row.PropertyChanged -= OnRowChanged;
 		_byId.Remove(row.Id);
 		Items.Remove(row);
 		(row as IDisposable)?.Dispose();
@@ -367,6 +387,8 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 
 	void ReplaceRow(JourneyRowViewModel old, JourneyRowViewModel updated)
 	{
+		old.PropertyChanged -= OnRowChanged;
+		updated.PropertyChanged += OnRowChanged;
 		int index = Items.IndexOf(old);
 		bool wasSelected = ReferenceEquals(SelectedJourney, old);
 		_byId[updated.Id] = updated;
@@ -378,6 +400,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 		{
 			Items.Add(updated);
 		}
+		OnPropertyChanged(nameof(SidebarItems));
 		(old as IDisposable)?.Dispose();
 		if (wasSelected)
 		{
@@ -385,8 +408,17 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 		}
 	}
 
+	void OnRowChanged(object? sender, PropertyChangedEventArgs args)
+	{
+		if (args.PropertyName is nameof(JourneyRowViewModel.State) or nameof(JourneyRowViewModel.CreatedAt))
+		{
+			OnPropertyChanged(nameof(SidebarItems));
+		}
+	}
+
 	void RaiseListState()
 	{
+		OnPropertyChanged(nameof(SidebarItems));
 		OnPropertyChanged(nameof(HasJourneys));
 		OnPropertyChanged(nameof(ShowListSkeleton));
 		OnPropertyChanged(nameof(ShowEmptyState));
@@ -414,8 +446,11 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 /// one. The list binds the shared row surface declared here (display name, status glyph/flags, time); the detail
 /// surface switches on the concrete type.
 /// </summary>
-abstract class JourneyRowViewModel : ObservableObject
+abstract partial class JourneyRowViewModel : ObservableObject
 {
+	[ObservableProperty]
+	bool _isNavigationSelected;
+
 	public abstract string Id { get; }
 	public abstract string DisplayName { get; }
 	public abstract JourneyState State { get; }

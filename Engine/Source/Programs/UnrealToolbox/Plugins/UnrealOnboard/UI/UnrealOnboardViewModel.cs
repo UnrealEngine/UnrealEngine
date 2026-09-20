@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentAvalonia.UI.Controls;
@@ -53,8 +54,13 @@ partial class UnrealOnboardViewModel : ObservableObject, IDisposable
 		Catalog = new CatalogViewModel(this, coordinator, catalogLogger);
 		Journeys = new JourneysViewModel(this, coordinator, journeysLogger);
 		Settings = new SettingsPageViewModel(coordinator, p4Source, fileSourceLogger);
+		if (_launcher != null)
+		{
+			_launcher.JourneyNavigationRequested += ShowJourney;
+		}
 
 		// The breadcrumb follows the active surface and the Settings drill level.
+		Journeys.PropertyChanged += OnJourneysChanged;
 		Settings.NavigationChanged += RebuildBreadcrumbs;
 		RebuildBreadcrumbs();
 
@@ -63,6 +69,7 @@ partial class UnrealOnboardViewModel : ObservableObject, IDisposable
 
 	partial void OnSurfaceIndexChanged(int value)
 	{
+		NotifyNavigation();
 		RebuildBreadcrumbs();
 		if (value == JourneysSurfaceIndex)
 		{
@@ -102,10 +109,79 @@ partial class UnrealOnboardViewModel : ObservableObject, IDisposable
 
 	public void Dispose()
 	{
+		if (_launcher != null)
+		{
+			_launcher.JourneyNavigationRequested -= ShowJourney;
+		}
+		Journeys.PropertyChanged -= OnJourneysChanged;
 		Settings.NavigationChanged -= RebuildBreadcrumbs;
 		Catalog.Dispose();
 		Journeys.Dispose();
 		Settings.Dispose();
+	}
+
+	public bool IsCatalogSelected => SurfaceIndex == 0;
+	public bool IsJourneysExpanded => SurfaceIndex == JourneysSurfaceIndex;
+	public bool IsJourneysSelected => SurfaceIndex == 1 && Journeys.IsHistoryVisible;
+	public bool IsSettingsSelected => SurfaceIndex == 2;
+
+	public JourneyRowViewModel? SidebarSelection
+	{
+		get => SurfaceIndex == 1 && !Journeys.IsHistoryVisible ? Journeys.SelectedJourney : null;
+		set
+		{
+			if (value != null)
+			{
+				SurfaceIndex = 1;
+				Journeys.SelectJourney(value);
+			}
+		}
+	}
+
+	[RelayCommand]
+	void NavigateToCatalog() => SurfaceIndex = 0;
+
+	[RelayCommand]
+	void NavigateToJourneys()
+	{
+		Journeys.IsHistoryVisible = true;
+		SurfaceIndex = 1;
+	}
+
+	[RelayCommand]
+	void NavigateToSettings() => SurfaceIndex = 2;
+
+	void OnJourneysChanged(object? sender, PropertyChangedEventArgs args)
+	{
+		if (args.PropertyName is nameof(JourneysViewModel.SelectedJourney) or nameof(JourneysViewModel.IsHistoryVisible) or nameof(JourneysViewModel.SidebarItems))
+		{
+			NotifyNavigation();
+		}
+	}
+
+	[RelayCommand]
+	void SelectSidebarJourney(JourneyRowViewModel row) => SidebarSelection = row;
+
+	void NotifyNavigation()
+	{
+		OnPropertyChanged(nameof(IsCatalogSelected));
+		OnPropertyChanged(nameof(IsJourneysExpanded));
+		OnPropertyChanged(nameof(IsJourneysSelected));
+		OnPropertyChanged(nameof(IsSettingsSelected));
+		OnPropertyChanged(nameof(SidebarSelection));
+		foreach (JourneyRowViewModel row in Journeys.Items)
+		{
+			row.IsNavigationSelected = ReferenceEquals(row, SidebarSelection);
+		}
+	}
+
+	void ShowJourney(string journeyId)
+	{
+		SurfaceIndex = JourneysSurfaceIndex;
+		if (Journeys.Find(journeyId) is JourneyRowViewModel row)
+		{
+			Journeys.SelectJourney(row);
+		}
 	}
 
 	/// <summary>Opens the flight-plan window pre-filled for a catalog entry (via the host-shown launcher).</summary>

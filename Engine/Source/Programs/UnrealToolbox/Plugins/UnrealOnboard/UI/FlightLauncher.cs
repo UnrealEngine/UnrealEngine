@@ -9,7 +9,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// (<see cref="IToolboxPluginHost.ShowWindow"/>), independent of the settings page. Every entry point — a deep link and
 /// the catalog "Onboard" action — arrives at <see cref="OpenFlightPlanAsync"/> with a catalog identifier, which resolves the
 /// package, composes its flight plan and hands the view to the host. A pass addressed by Perforce depot path is fetched
-/// into the catalog first, so it too opens by identifier. On confirm it queues the journey and opens the journey window;
+/// into the catalog first, so it too opens by identifier. On confirm it queues the journey and selects it inside Toolbox;
 /// on cancel it closes the flight-plan window. Lives in the UI layer because it constructs views; the host owns the
 /// windows themselves.
 /// </summary>
@@ -20,6 +20,8 @@ sealed class FlightLauncher
 	readonly Func<LegRegistry> _legRegistryFactory;
 	readonly IToolboxPluginHost _host;
 	readonly ILogger<FlightLauncher> _logger;
+
+	public event Action<string>? JourneyNavigationRequested;
 
 	public FlightLauncher(UnrealOnboardCoordinator coordinator, P4BoardingPassSource p4Source, Func<LegRegistry> legRegistryFactory, IToolboxPluginHost host, ILogger<FlightLauncher> logger)
 	{
@@ -80,7 +82,7 @@ sealed class FlightLauncher
 			vm.Confirmed += journey =>
 			{
 				window.Close();
-				ShowJourneyWindow(journey);
+				ShowJourneyInToolbox(journey);
 			};
 		}
 		catch (LegTypeNotRegisteredException ex)
@@ -147,20 +149,21 @@ sealed class FlightLauncher
 		OpenFlightPlanAsync(entry.Identifier);
 	}
 
-	/// <summary>Opens a freshly-confirmed live journey in its own branded window with a self-updating view-model. A new
-	/// journey's output is empty, so its VM is built inline.</summary>
-	public void ShowJourneyWindow(Journey journey)
+	/// <summary>Shows the confirmed journey on the embedded Journeys page.</summary>
+	public void ShowJourneyInToolbox(Journey journey)
 	{
-		try
+		JourneyDispatch.Post(() =>
 		{
-#pragma warning disable CA2000 // Show transfers ownership to the window or disposes the view-model before throwing.
-			Show(new JourneyViewModel(_coordinator, journey));
-#pragma warning restore CA2000
-		}
-		catch (Exception ex)
-		{
-			_logger.LogError(ex, "Failed to open the journey window for '{JourneyId}'.", journey.Id);
-		}
+			try
+			{
+				_host.OpenPluginSettings(typeof(UnrealOnboardPlugin));
+				JourneyNavigationRequested?.Invoke(journey.Id);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Failed to show the journey in Toolbox for '{JourneyId}'.", journey.Id);
+			}
+		});
 	}
 
 	/// <summary>
