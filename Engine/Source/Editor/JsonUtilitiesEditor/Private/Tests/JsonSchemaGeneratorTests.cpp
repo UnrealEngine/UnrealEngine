@@ -1357,12 +1357,40 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("InstancedStructField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					// No description: it would shadow the property's own. The instruction is on _structType.
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
 					{
 						TestTrue("Has _structType", Properties->Get()->HasField(TEXT("_structType")));
+					}
+				});
+
+			It(
+				"Should let a documented FInstancedStruct property's own description through",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("DocumentedInstancedStructField");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "TestDocumentedInstancedStructDesc",
+						FString("FInstancedStruct"));
+
+					// The "provide it" instruction moved here, so it survives the parent having none.
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					if (TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties)) &&
+						Properties)
+					{
+						const TSharedPtr<FJsonObject>* StructType = nullptr;
+						if (TestTrue("Has _structType",
+							Properties->Get()->TryGetObjectField(TEXT("_structType"), StructType)) && StructType)
+						{
+							FString Description;
+							TestTrue("_structType described",
+								StructType->Get()->TryGetStringField(TEXT("description"), Description));
+							TestTrue("Says to provide it", Description.Contains(TEXT("Provide it")));
+						}
 					}
 				});
 
@@ -1453,7 +1481,8 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					// No description: it would shadow the property's own. The instruction is on _structType.
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
@@ -1503,7 +1532,8 @@ void FJsonSchemaGeneratorSpec::Define()
 					TOptional<FInstancedStruct> OptionalField; // not set
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
 						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
-					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					// No description: it would shadow the property's own. The instruction is on _structType.
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)

@@ -37,8 +37,9 @@ namespace UE::ToolsetRegistry
 	{
 		TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
 		Schema->SetStringField(TEXT("type"), TEXT("string"));
-		Schema->SetStringField(TEXT("description"),
-			TEXT("Globally unique identifier in 8-4-4-4-12 hyphenated form, e.g. \"E05FCC13-4D37-9D7A-E238-83859F29AD74\"."));
+		// No "description": the 8-4-4-4-12 form is already stated machine-readably by "pattern",
+		// and this schema sits in a property's slot, where prose would shadow what that property
+		// documents about itself.
 		Schema->SetStringField(TEXT("pattern"), TEXT("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"));
 		return Schema;
 	}

@@ -462,12 +462,13 @@ private:
 			// No instance or invalid struct: static fallback.
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetStringField(TEXT("title"), TEXT("FInstancedStruct"));
-			OutputSchema->SetStringField(TEXT("description"),
-				TEXT("Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch."));
+			// The "provide _structType" instruction belongs on _structType, not here: this object
+			// sits in a property's slot, and a description here shadows what that property
+			// documents about itself, which the metadata merge only fills in while it is unset.
 			TSharedPtr<FJsonObject> StructTypeSchema = MakeShared<FJsonObject>();
 			StructTypeSchema->SetStringField(TEXT("type"), TEXT("string"));
 			StructTypeSchema->SetStringField(TEXT("description"),
-				TEXT("UScriptStruct path name for polymorphic type identification (e.g. /Script/Module.StructName)."));
+				TEXT("UScriptStruct path name for polymorphic type identification (e.g. /Script/Module.StructName). Provide it to create the struct from scratch."));
 			TSharedPtr<FJsonObject> Properties = MakeShared<FJsonObject>();
 			Properties->SetObjectField(TEXT("_structType"), StructTypeSchema);
 			OutputSchema->SetObjectField(TEXT("properties"), Properties);

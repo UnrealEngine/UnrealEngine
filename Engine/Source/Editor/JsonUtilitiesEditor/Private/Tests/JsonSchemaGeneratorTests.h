@@ -261,6 +261,12 @@ struct FJsonSchemaGeneratorInstancedStructWrapper
 	UPROPERTY()
 	FInstancedStruct InstancedStructField;
 
+	/**
+	 * TestDocumentedInstancedStructDesc
+	 */
+	UPROPERTY()
+	FInstancedStruct DocumentedInstancedStructField;
+
 	UPROPERTY()
 	TOptional<FInstancedStruct> OptionalInstancedStructField;
 };
