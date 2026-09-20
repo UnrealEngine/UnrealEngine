@@ -46,10 +46,16 @@ sealed record BoardingPassParameter(
 	IReadOnlyList<BoardingPassParameterOption> Options,
 	bool FreeInput)
 {
+	public const string UnsupportedPasswordMessage = "Password parameters are not supported by Unreal Onboard. The deploy tool cannot receive them securely.";
+
 	public bool IsSecret => Type == BoardingPassParameterType.Password;
 
 	public string? Validate(BoardingPassParameterValue? value)
 	{
+		if (IsSecret)
+		{
+			return UnsupportedPasswordMessage;
+		}
 		if (value == null || (value is ParameterText { Value.Length: 0 }
 			&& Type is BoardingPassParameterType.String or BoardingPassParameterType.Password or BoardingPassParameterType.Email))
 		{
@@ -58,10 +64,6 @@ sealed record BoardingPassParameter(
 		if (value is ParameterText text && text.Value.Contains('\0', StringComparison.Ordinal))
 		{
 			return "The value cannot contain a null character.";
-		}
-		if (IsSecret && value is ParameterText password && (password.Value.Contains('\r', StringComparison.Ordinal) || password.Value.Contains('\n', StringComparison.Ordinal)))
-		{
-			return "The password cannot contain line breaks.";
 		}
 		return Type switch
 		{
@@ -146,10 +148,10 @@ sealed class BoardingPassParameters
 				"combobox" => BoardingPassParameterType.ComboBox,
 				"checkbox" => BoardingPassParameterType.Checkbox,
 				"string" => BoardingPassParameterType.String,
-				"password" => BoardingPassParameterType.Password,
+				"password" => throw Invalid(argument, BoardingPassParameter.UnsupportedPasswordMessage),
 				"number" => BoardingPassParameterType.Number,
 				"email" => BoardingPassParameterType.Email,
-				_ => throw Invalid(argument, "Use combobox, checkbox, string, password, number or email."),
+				_ => throw Invalid(argument, "Use combobox, checkbox, string, number or email."),
 			};
 			string label = ReadString(definition, "label", argument, required: true)!;
 			string? description = ReadString(definition, "description", argument);
@@ -166,10 +168,6 @@ sealed class BoardingPassParameters
 					BoardingPassParameterType.Number => new ParameterNumber(0),
 					_ => null,
 				};
-			if (type == BoardingPassParameterType.Password && defaultValue != null && defaultValue is not ParameterText { Value.Length: 0 })
-			{
-				throw Invalid(argument, "Remove the password default and enter the password when launching.");
-			}
 			BoardingPassParameter parsed = new BoardingPassParameter(argument, type, label, description, required, showInUrl, defaultValue, options, freeInput);
 			// A required field without a default is valid to define and must be filled before execution.
 			BoardingPassParameter optional = parsed with { Required = false };
@@ -200,7 +198,7 @@ sealed class BoardingPassParameters
 		return values;
 	}
 
-	/// <summary>Validates and freezes all reviewed values. Passwords remain available only in memory.</summary>
+	/// <summary>Validates and freezes all reviewed values.</summary>
 	public void Confirm(IFlightPlanContext context, IReadOnlyDictionary<string, BoardingPassParameterValue?> values)
 	{
 		foreach (string argument in values.Keys)

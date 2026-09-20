@@ -30,14 +30,13 @@ namespace UnrealToolbox.Tests
 	public class DeployLegExecutionTests : IDisposable
 	{
 		[Fact]
-		public async Task Confirmed_parameters_reach_deploy_without_changing_the_ticket_or_exposing_secrets_in_output()
+		public async Task Confirmed_parameters_reach_deploy_without_changing_the_ticket()
 		{
 			BoardingPass pass = Assert.IsType<BoardingPass>(new BoardingPassParser().TryParsePackage("id", BoardingPassParametersTests.Ticket));
 			FlightPlanContext context = new FlightPlanContext();
 			Dictionary<string, BoardingPassParameterValue?> values = new Dictionary<string, BoardingPassParameterValue?>(pass.Parameters.CreateValues())
 			{
 				["--name"] = new ParameterText("literal \"quoted\" & | ; $()"),
-				["--secret"] = new ParameterText("synthetic-secret"),
 			};
 			pass.Parameters.Confirm(context, values);
 			values["--name"] = new ParameterText("unconfirmed change");
@@ -47,14 +46,13 @@ namespace UnrealToolbox.Tests
 			await leg.ExecuteAsync(null, _journeyDir, pass, context, output, CancellationToken.None);
 			Assert.NotNull(runner.Launch);
 			Assert.Contains("--name=literal \"quoted\" & | ; $()", runner.Launch.Arguments);
-			Assert.Contains("--secret=synthetic-secret", runner.Launch.Arguments);
 			Assert.DoesNotContain("--name=unconfirmed change", runner.Launch.Arguments);
 			Assert.Equal(BoardingPassParametersTests.Ticket, FileReference.ReadAllText(Ticket()));
 			SplitOutputBlock block = Assert.IsType<SplitOutputBlock>(runner.Launch.Output);
-			block.StdOut(new OutputLine("echo synthetic-secret", OutputSource.StdOut));
+			block.StdOut(new OutputLine("deployment progress", OutputSource.StdOut));
 			Assert.NotNull(block.StdErr);
-			block.StdErr(new OutputLine("error synthetic-secret", OutputSource.StdErr));
-			Assert.Equal(new[] { new OutputLine("echo [redacted]", OutputSource.StdOut), new OutputLine("error [redacted]", OutputSource.StdErr) }, output.Lines);
+			block.StdErr(new OutputLine("deployment diagnostic", OutputSource.StdErr));
+			Assert.Equal(new[] { new OutputLine("deployment progress", OutputSource.StdOut), new OutputLine("deployment diagnostic", OutputSource.StdErr) }, output.Lines);
 		}
 
 		[Fact]
@@ -68,25 +66,6 @@ namespace UnrealToolbox.Tests
 			Assert.Contains("--name", error.Message);
 			Assert.Empty(steps);
 			Assert.False(FileReference.Exists(Ticket()));
-		}
-
-		[Fact]
-		public async Task Process_failure_diagnostics_do_not_retain_password_arguments()
-		{
-			BoardingPass pass = Assert.IsType<BoardingPass>(new BoardingPassParser().TryParsePackage("id", BoardingPassParametersTests.Ticket));
-			FlightPlanContext context = new FlightPlanContext();
-			pass.Parameters.Confirm(context, new Dictionary<string, BoardingPassParameterValue?> { ["--secret"] = new ParameterText("synthetic-secret") });
-			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), new SecretFailingProcessRunner());
-			InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => leg.ExecuteAsync(null, _journeyDir, pass, context, new CollectingOutputWriter(), CancellationToken.None));
-			Assert.Contains("[redacted]", error.Message);
-			Assert.DoesNotContain("synthetic-secret", error.ToString(), StringComparison.Ordinal);
-		}
-
-		sealed class SecretFailingProcessRunner : IProcessRunner
-		{
-			public void Start(ILaunchBlock launch) => throw new NotSupportedException();
-			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch)
-				=> throw new InvalidOperationException("failed with synthetic-secret", new Exception("inner synthetic-secret"));
 		}
 
 		readonly DirectoryReference _journeyDir = new DirectoryReference(

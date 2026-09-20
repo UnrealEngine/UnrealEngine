@@ -16,7 +16,7 @@ namespace UnrealToolbox.Tests
 		public void Parameter_definitions_are_exposed_without_changing_the_ticket()
 		{
 			BoardingPass package = Assert.IsType<BoardingPass>(new BoardingPassParser().TryParsePackage("id", BoardingPassParametersTests.Ticket));
-			Assert.Equal(6, package.Parameters.Definitions.Count);
+			Assert.Equal(5, package.Parameters.Definitions.Count);
 			Assert.Equal(BoardingPassParametersTests.Ticket, package.RawJson);
 		}
 
@@ -28,7 +28,7 @@ namespace UnrealToolbox.Tests
 			Assert.Null(parser.TryParseEntry("id", Ref, json));
 			PackageResolutionException error = Assert.Throws<PackageResolutionException>(() => parser.TryParsePackage("id", json));
 			Assert.Contains("--secret", error.Message);
-			Assert.Contains("Remove the password default", error.Message);
+			Assert.Contains("Password parameters are not supported", error.Message);
 			Assert.DoesNotContain("synthetic-secret", error.ToString());
 		}
 

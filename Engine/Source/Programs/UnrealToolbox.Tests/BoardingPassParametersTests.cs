@@ -18,7 +18,6 @@ namespace UnrealToolbox.Tests
 			    "--flavor": { "type": "combobox", "label": "Flavor", "options": [{ "value": "dev", "label": "Development" }, { "divider": true }, { "value": 2, "label": "Second" }, { "value": "old", "label": "Old", "disabled": true }], "default": "dev" },
 			    "--extras": { "type": "checkbox", "label": "Extras" },
 			    "--name": { "type": "string", "label": "Name", "description": "Workspace name", "default": "initial" },
-			    "--secret": { "type": "password", "label": "Secret" },
 			    "--count": { "type": "number", "label": "Count" },
 			    "--email": { "type": "email", "label": "Email", "default": "user@example.test", "required": true }
 			  }
@@ -35,20 +34,18 @@ namespace UnrealToolbox.Tests
 		public void Every_supported_wire_type_has_typed_metadata_and_defaults()
 		{
 			BoardingPassParameters parameters = Parse(Ticket);
-			Assert.Equal(6, parameters.Definitions.Count);
+			Assert.Equal(5, parameters.Definitions.Count);
 			Assert.Equal(new[] { BoardingPassParameterType.ComboBox, BoardingPassParameterType.Checkbox, BoardingPassParameterType.String,
-				BoardingPassParameterType.Password, BoardingPassParameterType.Number, BoardingPassParameterType.Email },
+				BoardingPassParameterType.Number, BoardingPassParameterType.Email },
 				System.Linq.Enumerable.Select(parameters.Definitions, parameter => parameter.Type));
 			IReadOnlyDictionary<string, BoardingPassParameterValue?> values = parameters.CreateValues();
 			Assert.Equal(new ParameterText("dev"), values["--flavor"]);
 			Assert.Equal(new ParameterBoolean(false), values["--extras"]);
 			Assert.Equal(new ParameterNumber(0), values["--count"]);
-			Assert.Null(values["--secret"]);
 			Assert.True(parameters.Definitions[0].Options[1].IsDivider);
 			Assert.True(parameters.Definitions[0].Options[3].Disabled);
 			Assert.Equal("Workspace name", parameters.Definitions[2].Description);
-			Assert.True(parameters.Definitions[3].IsSecret);
-			Assert.True(parameters.Definitions[5].Required);
+			Assert.True(parameters.Definitions[4].Required);
 		}
 
 		[Fact]
@@ -104,7 +101,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void A_nonobject_payload_has_a_safe_contract_error()
+		public void A_nonobject_payload_has_a_safe_contract_diagnostic()
 		{
 			Assert.Throws<BoardingPassParameterException>(() => Parse("[]"));
 		}
@@ -200,31 +197,27 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData("first\rsecond")]
-		[InlineData("first\nsecond")]
-		[InlineData("first\r\nsecond")]
-		public void Multiline_passwords_are_rejected_before_confirmation(string password)
+		[InlineData(null, false)]
+		[InlineData("", false)]
+		[InlineData("synthetic-secret", false)]
+		[InlineData("first\r\nsecond", false)]
+		[InlineData(null, true)]
+		[InlineData("", true)]
+		public void Password_definitions_are_rejected_without_echoing_defaults(string? defaultValue, bool required)
 		{
-			BoardingPassParameters parameters = Parse(Ticket);
-			FlightPlanContext context = new FlightPlanContext();
-			BoardingPassParameterException error = Assert.Throws<BoardingPassParameterException>(() => parameters.Confirm(context,
-				new Dictionary<string, BoardingPassParameterValue?> { ["--secret"] = new ParameterText(password) }));
-			Assert.Equal("--secret", error.Argument);
-			Assert.DoesNotContain(password, error.ToString(), StringComparison.Ordinal);
-			Assert.Empty(context.Snapshot());
-			Assert.DoesNotContain(parameters.BuildArguments(context), argument => argument.StartsWith("--secret=", StringComparison.Ordinal));
-		}
-
-		[Fact]
-		public void Password_values_are_available_to_launch_and_absent_from_serialized_context()
-		{
-			BoardingPassParameters parameters = Parse(Ticket);
-			FlightPlanContext context = new FlightPlanContext();
-			parameters.Confirm(context, new Dictionary<string, BoardingPassParameterValue?> { ["--secret"] = new ParameterText("synthetic-secret") });
-			Assert.Contains("--secret=synthetic-secret", parameters.BuildArguments(context));
-			Assert.DoesNotContain("synthetic-secret", JsonSerializer.Serialize(context.Snapshot()), StringComparison.Ordinal);
-			Assert.DoesNotContain("synthetic-secret", new ParameterText("synthetic-secret").ToString(), StringComparison.Ordinal);
-			Assert.DoesNotContain(parameters.BuildArguments(new FlightPlanContext(context.Snapshot())), argument => argument.StartsWith("--secret=", StringComparison.Ordinal));
+			Dictionary<string, object?> definition = new Dictionary<string, object?> { ["type"] = "password", ["label"] = "Secret", ["required"] = required };
+			if (defaultValue != null)
+			{
+				definition["default"] = defaultValue;
+			}
+			string json = JsonSerializer.Serialize(new { parameters = new Dictionary<string, object> { ["--set:password"] = definition } });
+			BoardingPassParameterException failure = Assert.Throws<BoardingPassParameterException>(() => Parse(json));
+			Assert.Equal("--set:password", failure.Argument);
+			Assert.Contains("Password parameters are not supported", failure.Message);
+			if (!String.IsNullOrEmpty(defaultValue))
+			{
+				Assert.DoesNotContain(defaultValue, failure.ToString(), StringComparison.Ordinal);
+			}
 		}
 	}
 }

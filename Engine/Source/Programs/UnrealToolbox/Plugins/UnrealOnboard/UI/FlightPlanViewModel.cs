@@ -17,6 +17,8 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 partial class FlightPlanViewModel : ObservableObject, IDisposable
 {
 	readonly IUnrealOnboardCoordinator _coordinator;
+	readonly BoardingPassParameters _parameters;
+	bool _closed;
 
 	public string Identifier { get; }
 
@@ -27,9 +29,12 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	/// leg instance it resolved to: the journey's configuration the user edits and the flight plan owns, and the legs the
 	/// confirmed journey runs.</summary>
 	public IReadOnlyList<ResolvedLeg> Legs { get; }
+	public IReadOnlyList<BoardingPassParameterViewModel> Parameters { get; }
+	public bool HasParameters => Parameters.Count > 0;
 
 	/// <summary>Confirm is allowed once every section holds enough to run.</summary>
-	public bool CanConfirm => Legs.Count > 0 && Legs.All(leg => leg.Instance.IsValid);
+	public bool CanConfirm => !_closed && Package != null && Legs.Count > 0
+		&& Legs.All(leg => leg.Instance.IsValid) && Parameters.All(parameter => parameter.IsValid);
 
 	/// <summary>Raised when the user confirms — carries the queued journey so the host opens its window (D-A-14).</summary>
 	public event Action<Journey>? Confirmed;
@@ -43,6 +48,13 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		Identifier = identifier;
 		Package = package;
 		Legs = legs;
+		_parameters = package is BoardingPass pass ? pass.Parameters : BoardingPassParameters.Empty;
+		IReadOnlyDictionary<string, BoardingPassParameterValue?> values = _parameters.CreateValues();
+		Parameters = _parameters.Definitions.Select(definition => new BoardingPassParameterViewModel(definition, values[definition.Argument])).ToArray();
+		foreach (BoardingPassParameterViewModel parameter in Parameters)
+		{
+			parameter.PropertyChanged += OnParameterChanged;
+		}
 		foreach (ResolvedLeg leg in Legs)
 		{
 			leg.Instance.PropertyChanged += OnLegChanged;
@@ -52,6 +64,14 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	// Re-evaluate whether Confirm is allowed on any change a section raises, over listening for IsValid's name alone:
 	// any of a section's fields can move its validity, and the notification itself is the only part ILeg enforces.
 	void OnLegChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(CanConfirm));
+
+	void OnParameterChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName == nameof(BoardingPassParameterViewModel.Value))
+		{
+			OnPropertyChanged(nameof(CanConfirm));
+		}
+	}
 
 	// Confirm builds the journey from the form, queues it on the coordinator, and hands it back so the host opens
 	// its window (D-A-14). Guarded on CanConfirm/Package so an invalid or unresolved plan cannot run.
@@ -69,16 +89,34 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		{
 			leg.Instance.SeedContext(context);
 		}
+		_parameters.Confirm(context, Parameters.ToDictionary(parameter => parameter.Definition.Argument, parameter => parameter.Value));
 
 		Journey journey = new Journey(Guid.NewGuid().ToString("N"), Identifier, Package, context, Legs);
 		_coordinator.Enqueue(journey);
+		_closed = true;
+		OnPropertyChanged(nameof(CanConfirm));
 		Confirmed?.Invoke(journey);
 	}
 
-	public void Cancel() => CloseRequested?.Invoke();
+	public void Cancel()
+	{
+		if (_closed)
+		{
+			return;
+		}
+		Dispose();
+		OnPropertyChanged(nameof(CanConfirm));
+		CloseRequested?.Invoke();
+	}
 
 	public void Dispose()
 	{
+		_closed = true;
+		foreach (BoardingPassParameterViewModel parameter in Parameters)
+		{
+			parameter.PropertyChanged -= OnParameterChanged;
+			parameter.ClearSecret();
+		}
 		foreach (ResolvedLeg leg in Legs)
 		{
 			leg.Instance.PropertyChanged -= OnLegChanged;
