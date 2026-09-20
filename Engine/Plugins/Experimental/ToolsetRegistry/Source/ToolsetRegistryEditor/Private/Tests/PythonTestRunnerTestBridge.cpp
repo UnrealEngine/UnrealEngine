@@ -25,6 +25,12 @@ void UPythonTestRunnerTestBridge::SetTestComplete(const FString& TestId, bool bC
 	OutcomesById.FindOrAdd(TestId).bComplete = bComplete;
 }
 
+void UPythonTestRunnerTestBridge::SetTestElapsedSeconds(
+	const FString& TestId, float ElapsedSeconds)
+{
+	ElapsedSecondsById.Add(TestId, ElapsedSeconds);
+}
+
 void UPythonTestRunnerTestBridge::SetRunComplete(bool bComplete)
 {
 	bRunComplete = bComplete;
@@ -102,6 +108,13 @@ FPythonTestRunStatus UPythonTestRunnerTestBridge::GetRunStatus_Implementation(
 		const FOutcome* Outcome = OutcomesById.Find(TestId);
 		if (Outcome && !Outcome->bComplete)
 		{
+			// Unconfigured means not started yet, not "running for zero seconds".
+			if (const float* ElapsedSeconds = ElapsedSecondsById.Find(TestId))
+			{
+				FPythonTestRunningElapsed& Running = Status.RunningTests.AddDefaulted_GetRef();
+				Running.TestId = TestId;
+				Running.ElapsedSeconds = *ElapsedSeconds;
+			}
 			continue;
 		}
 		FPythonTestOutcome& Reported = Status.Outcomes.AddDefaulted_GetRef();

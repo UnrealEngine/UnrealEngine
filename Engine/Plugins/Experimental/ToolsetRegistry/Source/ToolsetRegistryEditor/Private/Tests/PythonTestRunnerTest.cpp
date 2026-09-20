@@ -2,6 +2,7 @@
 
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "HAL/PlatformProcess.h"
 #include "Internationalization/LocKeyFuncs.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -358,6 +359,29 @@ void FPythonTestRunnerTest::Define()
 					FString(TestModule));
 			});
 
+			It(TEXT("Excludes enabled ids from another class from the batch"), [this]()
+			{
+				// SuccessTestId is a different class than FailTestId/ErrorTestId, and must
+				// not join their batch just because it is also enabled.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, {FailTestId, ErrorTestId, SuccessTestId});
+
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+
+				TestEqual(
+					TEXT("Batch"),
+					FString::Join(GetBridge()->GetLastRunTestIds(), TEXT(", ")),
+					FString::Join(
+						TArray<FString>{FailTestId, ErrorTestId}, TEXT(", ")));
+			});
+
 			It(TEXT("Ignores enabled names belonging to another test"), [this]()
 			{
 				// The controller reports every test enabled in the session, not just this
@@ -408,9 +432,10 @@ void FPythonTestRunnerTest::Define()
 
 			It(TEXT("Keeps ids differing only by case as separate tests"), [this]()
 			{
+				// Varies the method name's case, not the class's, so both ids still batch.
 				const FString UpperId = FailTestId;
 				const FString LowerId =
-					UpperId.Replace(TEXT("TestFailure"), TEXT("testfailure"));
+					UpperId.Replace(TEXT("test_fail"), TEXT("test_faiL"));
 				TSharedPtr<FPythonAutomationTest> AutomationTest =
 					CreatePythonAutomationTest(UpperId, {UpperId, LowerId});
 				GetBridge()->SetTestOutcome(UpperId, false);
@@ -650,11 +675,12 @@ void FPythonTestRunnerTest::Define()
 
 			It(TEXT("Leaves an unfinished test unreported rather than passing it"), [this]()
 			{
-				// Waiting on the command RunTest() enqueues would deadlock, so this checks the
-				// half that matters: an unfinished test must not be reported. Short timeout so
-				// that command resolves promptly once it runs, after this spec.
+				// Waiting on the command RunTest() enqueues would deadlock, so this checks
+				// the half that matters: an unfinished test must not be reported. That command
+				// is left queued on the framework rather than this spec's own object, so it is
+				// resolved below instead of waiting out a timeout.
 				TSharedPtr<FPythonAutomationTest> AutomationTest =
-					CreatePythonAutomationTest(FailTestId, {FailTestId}, 0.01f);
+					CreatePythonAutomationTest(FailTestId, {FailTestId});
 				GetBridge()->SetRunComplete(false);
 				GetBridge()->SetTestComplete(FailTestId, false);
 
@@ -665,6 +691,9 @@ void FPythonTestRunnerTest::Define()
 					TEXT("Still unreported"),
 					FPythonAutomationTestAccessor::GetUnreportedTestIds(
 						*AutomationTest).Contains(FailTestId));
+
+				GetBridge()->SetTestComplete(FailTestId, true);
+				GetBridge()->SetRunComplete(true);
 			});
 
 			It(TEXT("Reuses the run in flight for the batch's other tests"), [this]()
@@ -762,6 +791,215 @@ void FPythonTestRunnerTest::Define()
 				TestEqual(
 					TEXT("Discarded once finished"),
 					GetBridge()->GetDiscardedRunIds().Num(), 1);
+			});
+
+			It(TEXT("Times out a test whose own elapsed time exceeds its budget"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, {FailTestId}, /*TimeoutInSeconds=*/5.0f);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				GetBridge()->SetTestElapsedSeconds(FailTestId, 5.01f);
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+
+				TestTrue(
+					TEXT("Stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+				TestTrue(
+					TEXT("Says it timed out"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest)
+						.Contains(TEXT("timed out")));
+				TestEqual(
+					TEXT("Nothing left owed"),
+					FPythonAutomationTestAccessor::GetUnreportedTestIds(
+						*AutomationTest).Num(),
+					0);
+			});
+
+			It(TEXT("Times out every other pending test once one overruns its budget"), [this]()
+			{
+				// A run's tests execute strictly in sequence on one thread: once one is
+				// confirmed stuck, its still-owed classmates are permanently blocked behind
+				// it and must not each separately wait out their own backstop.
+				const TArray<FString> SiblingIds = {FailTestId, ErrorTestId};
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, SiblingIds, /*TimeoutInSeconds=*/5.0f);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				GetBridge()->SetTestComplete(ErrorTestId, false);
+				GetBridge()->SetTestElapsedSeconds(FailTestId, 5.01f);
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+
+				TestTrue(
+					TEXT("First test stops polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+
+				// ErrorTestId never started (no elapsed time configured for it), yet must not
+				// wait out its own backstop now that its classmate is known stuck.
+				TestTrue(
+					TEXT("Sibling stops polling too"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, ErrorTestId));
+				TestEqual(
+					TEXT("Nothing left owed"),
+					FPythonAutomationTestAccessor::GetUnreportedTestIds(
+						*AutomationTest).Num(),
+					0);
+			});
+
+			It(TEXT("Keeps waiting on a test that is still within its own budget"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, {FailTestId}, /*TimeoutInSeconds=*/5.0f);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				GetBridge()->SetTestElapsedSeconds(FailTestId, 4.99f);
+				(void)FPythonAutomationTestAccessor::StartRunCovering(
+					*AutomationTest, FailTestId);
+
+				TestFalse(
+					TEXT("Keeps polling"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+				TestEqual(
+					TEXT("No errors yet"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest),
+					FString());
+			});
+
+			It(TEXT("Keeps waiting on a test that has not started, immediately after ")
+				TEXT("the run starts"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, {FailTestId}, /*TimeoutInSeconds=*/5.0f);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				// Deliberately not configured with an elapsed time: not started yet.
+
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+				TestFalse(
+					TEXT("Does not time out"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+				TestEqual(
+					TEXT("No errors"),
+					FPythonAutomationTestAccessor::GetRecordedErrors(*AutomationTest),
+					FString());
+			});
+
+			It(TEXT("Times out when the run shows no progress for a full budget"), [this]()
+			{
+				// Nothing has started or finished for anyone in the run: presumed dead, e.g.
+				// a hung class or module fixture, rather than merely slow.
+				const TArray<FString> SiblingIds = {FailTestId, ErrorTestId};
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, SiblingIds, /*TimeoutInSeconds=*/0.05f);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				GetBridge()->SetTestComplete(ErrorTestId, false);
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+
+				FPlatformProcess::Sleep(0.1f);
+
+				TestTrue(
+					TEXT("Times out once stale"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+
+				// Propagated to ErrorTestId too, once the framework gets around to asking.
+				TestTrue(
+					TEXT("Sibling stops polling too"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, ErrorTestId));
+				TestEqual(
+					TEXT("Nothing left owed"),
+					FPythonAutomationTestAccessor::GetUnreportedTestIds(
+						*AutomationTest).Num(),
+					0);
+			});
+
+			It(TEXT("Keeps waiting while a classmate keeps the run's progress fresh"), [this]()
+			{
+				// FailTestId itself has not started, but ErrorTestId finishing proves the run
+				// is still alive, so FailTestId must not be blamed for that.
+				const TArray<FString> SiblingIds = {FailTestId, ErrorTestId};
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, SiblingIds, /*TimeoutInSeconds=*/0.05f);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				GetBridge()->SetTestComplete(ErrorTestId, false);
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+
+				GetBridge()->SetTestComplete(ErrorTestId, true);
+				FPlatformProcess::Sleep(0.1f);
+
+				TestFalse(
+					TEXT("Still waiting, not timed out"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, FailTestId));
+			});
+
+			It(TEXT("Keeps waiting on a test that has not started while a classmate runs ")
+				TEXT("within its own budget"), [this]()
+			{
+				// A running classmate is proof of life, even though ErrorTestId itself has
+				// not started.
+				const TArray<FString> SiblingIds = {FailTestId, ErrorTestId};
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, SiblingIds, /*TimeoutInSeconds=*/0.05f);
+				GetBridge()->SetRunComplete(false);
+				GetBridge()->SetTestComplete(FailTestId, false);
+				GetBridge()->SetTestElapsedSeconds(FailTestId, 0.01f);
+				GetBridge()->SetTestComplete(ErrorTestId, false);
+				// ErrorTestId deliberately has no elapsed time configured: not started yet.
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+
+				FPlatformProcess::Sleep(0.1f);
+
+				TestFalse(
+					TEXT("Does not time out"),
+					FPythonAutomationTestAccessor::PollForTestCompletion(
+						*AutomationTest, ErrorTestId));
 			});
 
 			It(TEXT("Substitutes its own text when a failing test reports none"), [this]()

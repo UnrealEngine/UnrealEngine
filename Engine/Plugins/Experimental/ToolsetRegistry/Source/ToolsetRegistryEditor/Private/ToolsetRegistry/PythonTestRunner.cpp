@@ -3,6 +3,7 @@
 #include "ToolsetRegistry/PythonTestRunner.h"
 
 #include "Engine/Engine.h"
+#include "HAL/PlatformTime.h"
 #include "IAutomationControllerManager.h"
 #include "IAutomationControllerModule.h"
 #include "Misc/AssertionMacros.h"
@@ -70,6 +71,41 @@ namespace
 		}
 		return Result;
 	}
+
+	// TestId's class scope: everything up to and including its last '.'. Empty if TestId has
+	// no class to group with.
+	FString ClassPrefixOf(const FString& TestId)
+	{
+		int32 LastDotIndex;
+		if (!TestId.FindLastChar(TEXT('.'), LastDotIndex))
+		{
+			return FString();
+		}
+		return TestId.Left(LastDotIndex + 1);
+	}
+
+	// Returns the ids from TestIds that share TestId's class, so a run only batches classmates.
+	TArray<FString> FilterToSameClass(const TArray<FString>& TestIds, const FString& TestId)
+	{
+		const FString ClassPrefix = ClassPrefixOf(TestId);
+		if (ClassPrefix.IsEmpty())
+		{
+			return {};
+		}
+		TArray<FString> Result;
+		for (const FString& Candidate : TestIds)
+		{
+			if (Candidate.StartsWith(ClassPrefix, ESearchCase::CaseSensitive))
+			{
+				AddUniqueTestId(Result, Candidate);
+			}
+		}
+		return Result;
+	}
+
+	// Backstop if PollForTestCompletion() never resolves on its own; sized to be longer than
+	// any one suite should take.
+	constexpr float PollingFailsafeSeconds = 3600.0f;
 }
 
 namespace UE::ToolsetRegistry
@@ -92,10 +128,12 @@ namespace UE::ToolsetRegistry
 		return Runner ? Runner->GetBridge() : nullptr;
 	}
 
-	TArray<FString> FPythonAutomationTest::GetEnabledTestIds() const
+	TArray<FString> FPythonAutomationTest::GetEnabledTestIds(const FString& TestId) const
 	{
 		check(EnabledTestNamesDelegate);
-		return FilterEnabledTestIdsForPrefix(EnabledTestNamesDelegate(), GetTestName());
+		TArray<FString> EnabledForRunner =
+			FilterEnabledTestIdsForPrefix(EnabledTestNamesDelegate(), GetTestName());
+		return FilterToSameClass(EnabledForRunner, TestId);
 	}
 
 	EAutomationTestFlags FPythonAutomationTest::GetTestFlags() const
@@ -145,7 +183,7 @@ namespace UE::ToolsetRegistry
 		if (!UnreportedTestIds.Contains(Parameters))
 		{
 			// Not covered by a run already in flight, so start one that batches this test with
-			// whatever else is enabled.
+			// its enabled classmates.
 			TValueOrError<FString, FString> MaybeStarted = StartRunCovering(Parameters);
 			if (MaybeStarted.HasError())
 			{
@@ -167,7 +205,7 @@ namespace UE::ToolsetRegistry
 						This->ReportTimedOut(TestId);
 						return true;
 					},
-					TimeoutInSeconds));
+					PollingFailsafeSeconds));
 		}
 		return true;
 	}
@@ -184,7 +222,7 @@ namespace UE::ToolsetRegistry
 					*GetTestName(), *TestId));
 		}
 
-		TArray<FString> TestIds = GetEnabledTestIds();
+		TArray<FString> TestIds = GetEnabledTestIds(TestId);
 		AddUniqueTestId(TestIds, TestId);
 
 		AbandonCurrentRun();
@@ -230,6 +268,12 @@ namespace UE::ToolsetRegistry
 			return true;
 		}
 
+		if (bCurrentRunTimedOut)
+		{
+			ReportTimedOut(TestId);
+			return true;
+		}
+
 		FPythonTestRunStatus Status = BridgeObject->GetRunStatus(CurrentRunId);
 		if (!Status.bSucceeded)
 		{
@@ -242,6 +286,13 @@ namespace UE::ToolsetRegistry
 			return true;
 		}
 
+		// Tracked across every id polled, not just TestId: this is evidence the run is alive.
+		if (Status.RunningTests.Num() > 0 || Status.Outcomes.Num() > LastObservedOutcomeCount)
+		{
+			LastObservedOutcomeCount = Status.Outcomes.Num();
+			LastRunProgressSeconds = FPlatformTime::Seconds();
+		}
+
 		const FPythonTestOutcome* Outcome = Status.Outcomes.FindByPredicate(
 			[&TestId](const FPythonTestOutcome& Candidate)
 			{
@@ -249,6 +300,33 @@ namespace UE::ToolsetRegistry
 			});
 		if (!Outcome)
 		{
+			// Any test in the run, not just TestId: they run in strict sequence, so one
+			// overrunning blocks every other unreported test behind it.
+			const FPythonTestRunningElapsed* Overrun = Status.RunningTests.FindByPredicate(
+				[this](const FPythonTestRunningElapsed& Candidate)
+				{
+					return Candidate.ElapsedSeconds > TimeoutInSeconds;
+				});
+			if (Overrun)
+			{
+				if (UnreportedTestIds.Num() > 1)
+				{
+					bCurrentRunTimedOut = true;
+				}
+				ReportTimedOut(TestId);
+				return true;
+			}
+			if (Status.RunningTests.Num() == 0 &&
+				FPlatformTime::Seconds() - LastRunProgressSeconds > TimeoutInSeconds)
+			{
+				// Presumed dead, e.g. a hung class or module fixture.
+				if (UnreportedTestIds.Num() > 1)
+				{
+					bCurrentRunTimedOut = true;
+				}
+				ReportTimedOut(TestId);
+				return true;
+			}
 			if (!Status.bIsComplete)
 			{
 				return false;
@@ -324,6 +402,9 @@ namespace UE::ToolsetRegistry
 			CurrentRunId.Empty();
 		}
 		UnreportedTestIds.Empty();
+		LastObservedOutcomeCount = 0;
+		LastRunProgressSeconds = FPlatformTime::Seconds();
+		bCurrentRunTimedOut = false;
 	}
 }
 

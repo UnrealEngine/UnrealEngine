@@ -63,6 +63,21 @@ struct FPythonTestOutcome
 	FString Message;
 };
 
+/// How long a still-running test has been executing.
+USTRUCT(BlueprintType, Category="PythonTestRunner")
+struct FPythonTestRunningElapsed
+{
+	GENERATED_BODY()
+
+	/// Fully qualified name of the test.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
+	FString TestId;
+
+	/// Seconds since this test's own setUp() began.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
+	float ElapsedSeconds = 0.0f;
+};
+
 /// Tests found by a discovery request.
 USTRUCT(BlueprintType, Category="PythonTestRunner")
 struct FPythonTestDiscovery
@@ -122,6 +137,11 @@ struct FPythonTestRunStatus
 	/// Outcome of each test that has finished so far.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
 	TArray<FPythonTestOutcome> Outcomes;
+
+	/// Elapsed time of each test still running. Absent from both this and Outcomes if not
+	/// started yet.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
+	TArray<FPythonTestRunningElapsed> RunningTests;
 
 	/// A class or module fixture failure, belonging to the run rather than to any one test.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
@@ -217,9 +237,9 @@ namespace UE::ToolsetRegistry
 {
 	/// Presents Python tests to the automation framework, running them through a bridge.
 	///
-	/// A run covers every id currently enabled for this test rather than just the one that
-	/// started it, so a class's tests share one setUpClass(). It outlives the RunTest() that
-	/// opened it, and whichever test reports last releases it.
+	/// A run covers every enabled id sharing the requested test's class, so a class's tests
+	/// share one setUpClass(). It outlives the RunTest() that opened it, and whichever test
+	/// reports last releases it.
 	class FPythonAutomationTest :
 		public FAutomationTestBase,
 		public TSharedFromThis<FPythonAutomationTest>
@@ -233,9 +253,7 @@ namespace UE::ToolsetRegistry
 		///   to all Python test case names in the test automation view.
 		/// @param SearchOptions Options used to discover Python test cases.
 		/// @param Owner Runner this test belongs to, which owns the bridge it calls.
-		/// @param TimeoutInSeconds Time to wait for a test's result to appear. One run covers
-		///   every test enabled under this runner, so this has to cover the fixtures and the
-		///   other tests sharing that run.
+		/// @param TimeoutInSeconds Longest a single test's own setUp()/test/tearDown() may run.
 		FPythonAutomationTest(
 			const FString& Name,
 			const FPythonTestRunnerSearchOptions& SearchOptions,
@@ -270,11 +288,11 @@ namespace UE::ToolsetRegistry
 		// The bridge to call, which the owning runner constructs and replaces as needed.
 		UPythonTestBridge* GetBridge() const;
 
-		// Ids enabled for this test, which a run batches together so tests in the same class
-		// share a single class fixture.
-		TArray<FString> GetEnabledTestIds() const;
+		// Ids enabled for this test that share TestId's class, so a run batches only that
+		// class's tests together.
+		TArray<FString> GetEnabledTestIds(const FString& TestId) const;
 
-		// Start a run covering TestId and whatever else is currently enabled, returning an
+		// Start a run covering TestId and its currently enabled classmates, returning an
 		// error if it could not be started.
 		TValueOrError<FString, FString> StartRunCovering(const FString& TestId);
 
@@ -309,6 +327,16 @@ namespace UE::ToolsetRegistry
 		// Ids the current run covers that are not yet reported to the framework. Case-sensitive
 		// keys, as in ContainsTestId(). Emptying it means the run can be discarded.
 		TSet<FString, FLocKeySetFuncs> UnreportedTestIds;
+
+		// How many tests the current run had finished as of the last poll.
+		int32 LastObservedOutcomeCount = 0;
+
+		// Wall-clock time something in the run was last seen running or finishing.
+		double LastRunProgressSeconds = 0.0;
+
+		// Set once a test in this run is confirmed timed out, so its still-blocked classmates
+		// time out immediately instead of separately waiting out the same fate.
+		bool bCurrentRunTimedOut = false;
 	};
 }
 

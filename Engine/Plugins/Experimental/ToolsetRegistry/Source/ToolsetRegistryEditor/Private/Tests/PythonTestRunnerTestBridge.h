@@ -38,6 +38,10 @@ public:
 	// with some of its tests already done, or a finished run that never accounted for a test.
 	void SetTestComplete(const FString& TestId, bool bComplete);
 
+	// Configures TestId as running for this many seconds. Pair with SetTestComplete(TestId,
+	// false); an incomplete id with nothing configured here is reported as not yet started.
+	void SetTestElapsedSeconds(const FString& TestId, float ElapsedSeconds);
+
 	// Whether runs report themselves finished.
 	void SetRunComplete(bool bComplete);
 
@@ -82,6 +86,7 @@ private:
 
 	// Case-sensitive keys so ids differing only in case stay distinct, as Python treats them.
 	TMap<FString, FOutcome, FDefaultSetAllocator, FLocKeyMapFuncs<FOutcome>> OutcomesById;
+	TMap<FString, float, FDefaultSetAllocator, FLocKeyMapFuncs<float>> ElapsedSecondsById;
 	TMap<FString, TArray<FString>, FDefaultSetAllocator, FLocKeyMapFuncs<TArray<FString>>>
 		TestIdsByRunId;
 	TArray<FString> LastRunTestIds;
