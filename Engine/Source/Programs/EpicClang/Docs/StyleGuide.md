@@ -1,6 +1,6 @@
 # EpicClang Style Guide
 
-Last updated: 2026-09-09
+Last updated: 2026-09-21
 
 This document sets out the conventions for comments, documentation and tests in
 the EpicClang tree. It covers the parts of the style that are easy to get wrong
@@ -18,6 +18,7 @@ suite are gathered at the end.
   - [Writing Style](#writing-style)
   - [Lit Tests](#lit-tests)
     - [Directives First, Description After](#directives-first-description-after)
+    - [Describe the Behavior, Nothing Else](#describe-the-behavior-nothing-else)
     - [Minimal Repros, Not Copied Engine Code](#minimal-repros-not-copied-engine-code)
 
 ---
@@ -124,6 +125,43 @@ directly beneath the copyright line.
 The same ordering applies to `REQUIRES`, `UNSUPPORTED` and any other lit
 directives. Group all of the directives together at the top, then describe the
 test.
+
+### Describe the Behavior, Nothing Else
+
+A lit test comments on the behavior it checks and on nothing else. Three things
+in particular stay out. The first is use, meaning who relies on the behavior and
+what they rely on it for, so no naming a tool, an engine subsystem or a
+workflow. The second is implementation, meaning how the compiler arrives at the
+behavior, so no naming the pass, the function or the code path that produces it.
+The third is reasoning, meaning any argument for why the test is written the way
+it is or why the behavior matters.
+
+Each of those goes stale on a schedule of its own. A named consumer is free to
+stop consuming, a named function is free to be renamed, and an argument for a
+set of checks is free to stop describing the checks that are actually there. The
+behavior is the only part the test is entitled to assert, so it is the only part
+worth writing down.
+
+```cpp
+// Wrong. Names a consumer, explains the mechanism, and argues for the checks.
+// The incremental-link tool reads this record back and cannot recompile without
+// all of it. The backend writes the record from emitBuildInfo(), so the checks
+// below follow the record layout rather than just matching the text.
+
+// Right. States the behavior the checks assert.
+// A value too long for a single record is split across several, so it is
+// recorded to its end rather than truncated at the record limit.
+```
+
+Naming the thing the compiler emits is behavior, not implementation. A comment
+is free to say which record kind, attribute or diagnostic the test expects,
+because that is the output the test reads. The line falls between that output and
+the compiler internals that produced it.
+
+The narrow exception in [Test the Contract, Not the
+Implementation](#test-the-contract-not-the-implementation) still stands, so a
+test that deliberately pins down an implementation detail says so. Keep it to
+the one sentence that names the constraint.
 
 ### Minimal Repros, Not Copied Engine Code
 

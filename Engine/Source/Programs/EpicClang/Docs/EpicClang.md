@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-09-09
+Last updated: 2026-09-21
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -118,7 +118,7 @@ The changes to upstream LLVM/Clang are minimal hooks delivered as a series of
 git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM20/`.
 Each file carries the hooks for one feature rather than the hooks from one
 change, so a feature's patch grows as the feature does. The series currently
-holds seven files.
+holds ten files.
 
 | Patch | Purpose |
 |-------|---------|
@@ -129,6 +129,9 @@ holds seven files.
 | `0005-UBA-support.patch` | Unreal Build Accelerator support |
 | `0006-Export-diagnostics.patch` | The Unreal Engine symbol-export and MinimalAPI convention diagnostics |
 | `0007-Do-not-instrument-catch-block-parameters-on-Windows.patch` | Upstream cherry-pick that skips ASan instrumentation of WinEH catch parameters |
+| `0008-Workaround-VS2026-this-Debugger-Bug.patch` | Workaround for a Visual Studio 2026 debugger bug displaying `this` |
+| `0009-Apply-ASan-config-after-default-options-callback.patch` | Upstream cherry-pick that honours the allocator settings returned by `__asan_default_options()` |
+| `0010-Split-long-CodeView-build-info-command-lines.patch` | Spreads an over-long recorded command line across CodeView records instead of truncating it |
 
 The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries by
 listing them in the patched `CMakeLists.txt` of the library each belongs to
@@ -331,7 +334,8 @@ The build script performs these steps in order:
    - Once without verification
 
    The suite covers every hosted feature, with one top-level directory each for
-   AutoRTFM, EpicTSAN and the Unreal Engine diagnostics. Tests run only for the
+   AutoRTFM, EpicTSAN, the Unreal Engine diagnostics and CodeView debug
+   information. Tests run only for the
    native Windows x64 host; the cross-built hosts cannot execute on the build
    machine. Naming tests after the action runs only those, which is how to run
    a single test while working on it. See
