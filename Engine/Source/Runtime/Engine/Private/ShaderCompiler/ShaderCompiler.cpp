@@ -5165,7 +5165,11 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 		return;
 	}
 
-	if (!IsPSOShaderPreloadingEnabled() && !(PipelineStateCache::IsPSOPrecachingEnabled() && GRHISupportsPSOPrecaching))
+
+	bool bIsPSOShaderPreloadingEnabled = IsPSOShaderPreloadingEnabled();
+	bool bIsPSOPrecachingEnabled = GetPSOPrecacheMode() == EPSOPrecacheMode::PSO && PipelineStateCache::IsPSOPrecachingEnabled();
+	
+	if (!bIsPSOShaderPreloadingEnabled && !bIsPSOPrecachingEnabled)
 	{
 		return;
 	}
@@ -5179,12 +5183,14 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	
+	bool bAlwaysPreloadShaders = (PSOPrecacheSettings.GlobalShaderMode == 2) && bIsPSOShaderPreloadingEnabled;
+
 	// some RHIs (OpenGL) can only create shaders on the Render thread. Queue the creation instead of doing it here.
 	TArray<TShaderRef<FShader>> ComputeShadersToPrecache;
 	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())
 	{
 		FGlobalShaderType* GlobalShaderType = ShaderTypeIt->GetGlobalShaderType();
-		if (!GlobalShaderType || (GlobalShaderType->GetFrequency() != SF_Compute && PSOPrecacheSettings.GlobalShaderMode == 1))
+		if (!GlobalShaderType || (!bAlwaysPreloadShaders && GlobalShaderType->GetFrequency() != SF_Compute))
 		{
 			continue;
 		}
@@ -5192,15 +5198,19 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 		int32 ShaderPermutationPerGlobalShaderType = 0;
 		for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
 		{
-			if (GlobalShaderType->ShouldCompilePermutation(ShaderPlatform, PermutationId, PermutationFlags) &&
-				GlobalShaderType->ShouldPrecachePermutation(ShaderPlatform, PermutationId, PermutationFlags) == EShaderPermutationPrecacheRequest::Precached)
+			if (GlobalShaderType->ShouldCompilePermutation(ShaderPlatform, PermutationId, PermutationFlags))
 			{
-				TShaderRef<FShader> GlobalShader = GlobalShaderMap->GetShader(GlobalShaderType, PermutationId);
-				if (GlobalShader.IsValid())
+				// ShouldPrecachePermutation is here to drive *PSO* precaching, but we should still preload the shaders anyway
+				if (bAlwaysPreloadShaders || GlobalShaderType->ShouldPrecachePermutation(ShaderPlatform, PermutationId, PermutationFlags) == EShaderPermutationPrecacheRequest::Precached)
 				{
-					ComputeShadersToPrecache.Add(GlobalShader);
-					ShaderPermutationPerGlobalShaderType++;
+					TShaderRef<FShader> GlobalShader = GlobalShaderMap->GetShader(GlobalShaderType, PermutationId);
+					if (GlobalShader.IsValid())
+					{
+						ComputeShadersToPrecache.Add(GlobalShader);
+						ShaderPermutationPerGlobalShaderType++;
+					}
 				}
+
 			}
 		}
 
@@ -5215,7 +5225,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 	
 	if (ComputeShadersToPrecache.Num() > 0)
 	{
-		if (PipelineStateCache::IsPSOPrecachingEnabled())
+		if (bIsPSOPrecachingEnabled)
 		{
 			UE_LOGF(LogShaders, Display, "Precaching %d global compute shaders", ComputeShadersToPrecache.Num());
 
