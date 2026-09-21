@@ -166,10 +166,7 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 		RenderState.BlendState = TStaticBlendState<>::GetRHI();
 		RenderState.DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
 
-		FGeometryDraw Draw(GeometryScene);
-		Draw.Vertices = GeometrySceneRef.Vertices;
-		Draw.Colors = GeometrySceneRef.VertexColors;
-		Draw.Indices = BuildPrimitiveIndices(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
+		FGeometryDraw Draw = BuildGeometryDraw(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
 		Draw.ColorScale = FLinearColor::Transparent;
 		Draw.ColorOffset = FLinearColor::White;
 

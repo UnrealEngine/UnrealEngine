@@ -167,6 +167,16 @@ FVector4f MakeVertexPosition(FVector2f InVertex, const FSlateSceneDrawParams& In
 	return FVector4f(Position.X, Position.Y, 0.f, 1.f);
 }
 
+int32 GetPrimitiveVertexCount(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex)
+{
+	const TConstArrayView<int32> VertexStarts = InGeometryScene.PrimitiveVertexStarts;
+	const int32 VertexEnd = VertexStarts.IsValidIndex(InPrimitiveIndex + 1)
+		? VertexStarts[InPrimitiveIndex + 1]
+		: InGeometryScene.Vertices.Num();
+
+	return VertexEnd - VertexStarts[InPrimitiveIndex];
+}
+
 int32 GetPrimitiveTriangleEnd(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex)
 {
 	const TConstArrayView<int32> TriangleStarts = InGeometryScene.PrimitiveTriangleStarts;
@@ -410,36 +420,59 @@ TConstArrayView<int32> GetPrimitiveIndices(const FGeometryScene& InGeometryScene
 	return Private::ViewTrianglesAsIndices(TConstArrayView<FGeometryScene::FTriangle>(InGeometryScene.Triangles).Slice(TriangleStart, TriangleEnd - TriangleStart));
 }
 
-TConstArrayView<int32> BuildPrimitiveIndices(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices)
+FGeometryDraw BuildGeometryDraw(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices)
 {
+	int32 VertexCount = 0;
 	int32 IndexCount = 0;
 	for (const int32 PrimitiveIndex : InPrimitiveIndices)
 	{
 		if (Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
 		{
+			VertexCount += Private::GetPrimitiveVertexCount(InGeometryScene, PrimitiveIndex);
 			IndexCount += GetPrimitiveIndices(InGeometryScene, PrimitiveIndex).Num();
 		}
 	}
 
-	if (IndexCount <= 0)
+	if (VertexCount <= 0 || IndexCount <= 0)
 	{
 		return {};
 	}
 
+	FVector2f* const Vertices = InGraphBuilder.AllocPODArray<FVector2f>(VertexCount);
+	FLinearColor* const Colors = InGraphBuilder.AllocPODArray<FLinearColor>(VertexCount);
 	int32* const Indices = InGraphBuilder.AllocPODArray<int32>(IndexCount);
 
+	int32 VertexOffset = 0;
 	int32 IndexOffset = 0;
 	for (const int32 PrimitiveIndex : InPrimitiveIndices)
 	{
-		if (Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
+		if (!Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
 		{
-			const TConstArrayView<int32> PrimitiveIndices = GetPrimitiveIndices(InGeometryScene, PrimitiveIndex);
-			FMemory::Memcpy(Indices + IndexOffset, PrimitiveIndices.GetData(), PrimitiveIndices.Num() * sizeof(int32));
-			IndexOffset += PrimitiveIndices.Num();
+			continue;
 		}
+
+		const int32 VertexStart = InGeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
+		const int32 PrimitiveVertexCount = Private::GetPrimitiveVertexCount(InGeometryScene, PrimitiveIndex);
+
+		FMemory::Memcpy(Vertices + VertexOffset, InGeometryScene.Vertices.GetData() + VertexStart, PrimitiveVertexCount * sizeof(FVector2f));
+		FMemory::Memcpy(Colors + VertexOffset, InGeometryScene.VertexColors.GetData() + VertexStart, PrimitiveVertexCount * sizeof(FLinearColor));
+
+		// Scene indices address the scene's vertices, so they shift by how far this primitive moved when it was packed
+		const int32 PackedShift = VertexOffset - VertexStart;
+		for (const int32 Index : GetPrimitiveIndices(InGeometryScene, PrimitiveIndex))
+		{
+			Indices[IndexOffset++] = Index + PackedShift;
+		}
+
+		VertexOffset += PrimitiveVertexCount;
 	}
 
-	return TConstArrayView<int32>(Indices, IndexCount);
+	FGeometryDraw Draw;
+	Draw.Vertices = TConstArrayView<FVector2f>(Vertices, VertexCount);
+	Draw.Colors = TConstArrayView<FLinearColor>(Colors, VertexCount);
+	Draw.Indices = TConstArrayView<int32>(Indices, IndexCount);
+
+	return Draw;
 }
 
 void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder

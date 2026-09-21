@@ -114,10 +114,11 @@ TConstArrayView<int32> GetSceneIndices(const FGeometryScene& InGeometryScene);
 TConstArrayView<int32> GetPrimitiveIndices(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex);
 
 /**
- * Gathers the triangles of the given primitives into indices, on an allocation tied to the graph.
+ * Gathers only the given primitives into a draw, packing their vertices together and rebasing their indices.
+ * The array allocations are tied to the graph.
  * Invalid primitive indices are skipped, so the result can be empty.
  */
-TConstArrayView<int32> BuildPrimitiveIndices(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices);
+FGeometryDraw BuildGeometryDraw(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices);
 
 /** Adds a raster pass drawing the given geometry into the target, binding the given depth stencil if any. */
 void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
