@@ -80,18 +80,21 @@ void ULevelEditorCameraEditorState::RestoreCameraState(TSharedPtr<ILevelEditor> 
 	}
 
 	TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditor->GetActiveViewportInterface();
-	FLevelEditorViewportClient& LevelViewportClient = ActiveLevelViewport->GetLevelViewportClient();
-	LevelViewportClient.SetViewLocation(CameraLocation);
-	if (!LevelViewportClient.IsOrtho())
+	if (ActiveLevelViewport.IsValid())
 	{
-		LevelViewportClient.SetViewRotation(CameraRotation);
+		FLevelEditorViewportClient& LevelViewportClient = ActiveLevelViewport->GetLevelViewportClient();
+		LevelViewportClient.SetViewLocation(CameraLocation);
+		if (!LevelViewportClient.IsOrtho())
+		{
+			LevelViewportClient.SetViewRotation(CameraRotation);
+		}
+
+		LevelViewportClient.FOVAngle = CameraFOVAngle;
+		LevelViewportClient.ViewFOV = CameraFOVAngle;
+		LevelViewportClient.Invalidate();
+
+		FEditorDelegates::OnEditorCameraMoved.Broadcast(CameraLocation, CameraRotation, LevelViewportClient.ViewportType, LevelViewportClient.ViewIndex);
 	}
-
-	LevelViewportClient.FOVAngle = CameraFOVAngle;
-	LevelViewportClient.ViewFOV = CameraFOVAngle;
-	LevelViewportClient.Invalidate();
-
-	FEditorDelegates::OnEditorCameraMoved.Broadcast(CameraLocation, CameraRotation, LevelViewportClient.ViewportType, LevelViewportClient.ViewIndex);
 }
 
 #undef LOCTEXT_NAMESPACE
