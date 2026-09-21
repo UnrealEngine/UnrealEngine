@@ -108,7 +108,7 @@ void UK2Node_WriteDataChannel::ExpandNode(FKismetCompilerContext& CompilerContex
 		{
 			continue;
 		}
-		UEdGraphPin* VarInputPin = FindPinChecked(InVar.GetName(), EGPD_Input);
+		UEdGraphPin* VarInputPin = FindPin(InVar.GetName(), EGPD_Input);
 		if (VarInputPin == nullptr)
 		{
 			CompilerContext.MessageLog.Error(*FText::Format(LOCTEXT("NoInputPinFound", "Missing input pin for variable '{0}' - @@"), FText::FromName(InVar.GetName())).ToString(), this);
