@@ -20,9 +20,15 @@
 #include "binktiny.h"
 #include "BinkRHI.h"
 
+class IMovieStreamer;
+
 extern BINKMEDIAPLAYER_API EPixelFormat bink_force_pixel_format;
 extern BINKMEDIAPLAYER_API FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename);
 extern BINKMEDIAPLAYER_API bool BinkInitialize();
+
+// Mirrors the declaration in the public BinkMediaPlayer.h, which this module only includes under
+// BINKPLUGIN_UE4_EDITOR, so without this the definition loses its dllexport in a game build.
+extern BINKMEDIAPLAYER_API TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> BinkGetMovieStreamer();
 
 static int GetNumSpeakers() 
 {

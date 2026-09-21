@@ -7,6 +7,7 @@
 #include "Engine/GameViewportClient.h"
 #include "BinkMovieStreamer.h"
 #include "Misc/Paths.h"
+#include "MoviePlayer.h"
 #include "RenderingThread.h"
 #include "HAL/PlatformFileManager.h"
 #include "UObject/UObjectIterator.h"
@@ -24,6 +25,11 @@ TArray<FBinkOverlayJob> PendingBinkOverlays;
 // ---------------------------------------------------------------------------
 // Shared helper implementations
 // ---------------------------------------------------------------------------
+
+TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> BinkGetMovieStreamer()
+{
+	return GBinkMovieStreamer;
+}
 
 void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
 {

@@ -11,9 +11,16 @@
 
 struct BINK;        // forward declare for HBINK (typedef struct BINK* HBINK in binktiny.h)
 struct FBinkTextures; // opaque Bink GPU texture state
+class IMovieStreamer;
 
 extern BINKMEDIAPLAYER_API EPixelFormat bink_force_pixel_format;
 extern BINKMEDIAPLAYER_API FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename);
+
+/**
+ * Null in commandlets and before StartupModule. Game thread only, ShutdownModule resets the shared
+ * pointer unsynchronised. The only route in, since RegisterMovieStreamer takes but does not give.
+ */
+extern BINKMEDIAPLAYER_API TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> BinkGetMovieStreamer();
 
 /**
  * Enumerates available bink buffering modes.
