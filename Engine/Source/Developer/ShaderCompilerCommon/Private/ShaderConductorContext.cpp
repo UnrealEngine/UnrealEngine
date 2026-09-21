@@ -905,9 +905,12 @@ namespace CrossCompiler
 		case ShaderConductor::ShaderStage::HullShader:		return TEXT("hl");
 		case ShaderConductor::ShaderStage::DomainShader:	return TEXT("ds");
 		case ShaderConductor::ShaderStage::ComputeShader:	return TEXT("cs");
+		case ShaderConductor::ShaderStage::MeshShader:		return TEXT("ms");
+		case ShaderConductor::ShaderStage::AmplificationShader: return TEXT("as");
 		default:											return TEXT("lib");
 		}
 	}
+
 
 	FString FShaderConductorContext::GenerateDxcArguments(const FShaderConductorOptions& Options) const
 	{
