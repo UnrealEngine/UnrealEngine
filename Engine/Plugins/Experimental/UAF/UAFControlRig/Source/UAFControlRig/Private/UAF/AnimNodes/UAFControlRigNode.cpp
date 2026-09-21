@@ -461,7 +461,13 @@ namespace UE::UAF
 		// Build once and cache
 		static TMap<UScriptStruct*, FResolveBindingFun> BindingResolverMap = BuildResolverMap();
 
+		// A rig that doesn't exposes public variables or controls leaves the bag empty
 		const UPropertyBag* InputBag = NodeDesc.InputBindings.GetPropertyBagStruct();
+		if (InputBag == nullptr)
+		{
+			return;
+		}
+
 		TConstArrayView<FPropertyBagPropertyDesc> InputProperties = InputBag->GetPropertyDescs();
 
 		for (const FPropertyBagPropertyDesc& InputPropertyDesc : InputProperties)
