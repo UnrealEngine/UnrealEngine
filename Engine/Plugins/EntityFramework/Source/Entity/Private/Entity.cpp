@@ -1010,7 +1010,7 @@ void verse::entity::OnObjectsReInstantiated(const TMap<UObject*, UObject*>& OldT
 
 				for (UOverrideRemovePlaceholder* PlaceHolder : PlaceHoldersToRename)
 				{ 
-					// Reinstantiation will mark those as garbage and wipe RF_StandAlone since they appear unused, undo that
+					// Reinstantiation will mark those as garbage and wipe RF_Standalone since they appear unused, undo that
 					PlaceHolder->SetFlags(RF_Standalone); 
 					PlaceHolder->ClearGarbage();
 					// Place the object under the new outer

@@ -140,7 +140,7 @@ void AMapBuildDataActor::SetBuildData(UMapBuildDataRegistry* MapBuildData)
 	{
 		check(MapBuildData->GetOuter() == GetWorld()->PersistentLevel->MapBuildData);	// make sure we're only reoutering MapBuildData created in FStaticLightingDescriptors::GetOrCreateRegistryForActor
 		MapBuildData->Rename(nullptr, this, REN_DontCreateRedirectors);
-		MapBuildData->ClearFlags(RF_Standalone); // If created before the MapBuildData actor the BuilData will be marked RF_StandAlone, not the case when outered to a AMapBuildDataActor
+		MapBuildData->ClearFlags(RF_Standalone); // If created before the MapBuildData actor the BuildData will be marked RF_Standalone, not the case when outered to a AMapBuildDataActor
 	}
 	
 	BuildData = MapBuildData;
