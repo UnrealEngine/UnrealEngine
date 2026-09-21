@@ -89,6 +89,23 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 		}
 
 		[Fact]
+		public void MakeDerivedStatFromExpression_AddStatsUnquotedWildcardWithParens_SumsMatches()
+		{
+			// Unquoted args let ReadBracketString count the stat name's own parens, so this form only works
+			// while they stay balanced.
+			var csvStats = new CsvStats();
+			AddStat(csvStats, "Audio/AudioMixerRenderThread(GT)/RenderAudio", 1.0f, 2.0f);
+			AddStat(csvStats, "Audio/AudioMixerRenderThread(AT)/RenderAudio", 10.0f, 20.0f);
+
+			StatSamples derived = csvStats.MakeDerivedStatFromExpression(
+				"RenderAudio_AllThreads=addstats(Audio/AudioMixerRenderThread(*)/RenderAudio)");
+
+			Assert.NotNull(derived);
+			Assert.Equal(11.0, (double)derived.samples[0], 3);
+			Assert.Equal(22.0, (double)derived.samples[1], 3);
+		}
+
+		[Fact]
 		public void MakeDerivedStatFromExpression_BuiltinFunctionNameAlsoExistsAsStat_ResolvesAsFunction()
 		{
 			var csvStats = new CsvStats();
