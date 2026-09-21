@@ -102,6 +102,13 @@ bool FMovementBaseInterfaceData::IsValid() const
 	return bHasValidMovementBaseData;
 }
 
+bool FMovementBaseInterfaceData::IsSet() const
+{
+	return PhysicsObjectOwner != nullptr ||
+			BodyInstanceOwner != nullptr ||
+			BodyInstanceOwnerObject != nullptr;
+}
+
 void FMovementBaseInterfaceData::Clear()
 {
 	PhysicsObjectOwner = nullptr;

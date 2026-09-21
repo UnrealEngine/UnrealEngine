@@ -44,8 +44,11 @@ public:
 		return Resolved; 
 	}
 
-	/** Returns true if this struct has all relevant movement base data set */
+	/** Returns true if this struct has all relevant movement base data set (Movement base may still be set but return false on IsValid for some base type)*/
 	UE_API bool IsValid() const;
+
+	/** Return true if this structure contain any base information (based could be considered invalid but still set) */
+	UE_API bool IsSet() const;
 
 	/** Clears relevant movement base data */
 	UE_API void Clear();

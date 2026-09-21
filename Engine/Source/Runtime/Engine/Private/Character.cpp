@@ -1155,7 +1155,7 @@ void ACharacter::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, 
 	const FName BoneName = (MovementBaseInterfaceData ? InBoneName : NAME_None);
 
 	// See what changed.
-	const bool bBaseChanged = MovementBaseInterfaceData ? (MovementBaseInterfaceData->GetBodyInstanceOwner() != BasedMovement.MovementBaseInterfaceData.GetBodyInstanceOwner()) : BasedMovement.MovementBaseInterfaceData.IsValid();
+	const bool bBaseChanged = MovementBaseInterfaceData ? (MovementBaseInterfaceData->GetBodyInstanceOwner() != BasedMovement.MovementBaseInterfaceData.GetBodyInstanceOwner()) : BasedMovement.MovementBaseInterfaceData.IsSet();
 	const bool bBoneChanged = (BoneName != BasedMovement.BoneName);
 
 	if (bBaseChanged || bBoneChanged)
