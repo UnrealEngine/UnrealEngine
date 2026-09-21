@@ -17,10 +17,13 @@
 #include "Engine/Level.h"
 #include "EngineUtils.h"
 #include "Mass/ArchetypeCompositionTypes.h"
+#include "Mass/EntityManager.h"
+#include "Mass/ObserverManager.h"
 #include "MassEntitySubsystem.h"
 #include "Misc/ArchiveMD5.h"
 #include "Misc/ReverseIterate.h"
 #include "VisualLogger/VisualLogger.h"
+#include "Templates/UnrealTemplate.h"
 #include <limits>
 
 #if WITH_EDITOR
@@ -191,10 +194,10 @@ void UInstancedActorsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		AInstancedActorsManager* Manager = *ManagerIt;
 		check(Manager);
-		// we only case about managers that have already begun play and missed their chance to registered in their BeginPlay
+		// we only care about managers that have already begun play and missed their chance to registered in their BeginPlay
 		if (Manager->HasActorBegunPlay())
 		{
-			AddManager(*Manager);
+			Manager->TryRegisterWithSubsystem(this);
 		}
 	}
 
@@ -221,6 +224,28 @@ void UInstancedActorsSubsystem::Deinitialize()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedActorsSubsystem Deinitialize);
 
+	// Super marks the subsystem uninitialized before cleanup can call back into registration
+	TArray<TWeakObjectPtr<AInstancedActorsManager>> ManagersToDetach;
+	ManagersToDetach.Reserve(Managers.Num());
+	for (const TWeakObjectPtr<AInstancedActorsManager>& Manager : Managers)
+	{
+		ManagersToDetach.Add(Manager);
+	}
+
+	// Detaching a manager changes the registration list
+	for (const TWeakObjectPtr<AInstancedActorsManager>& WeakManager : ManagersToDetach)
+	{
+		if (AInstancedActorsManager* Manager = WeakManager.Get())
+		{
+			Manager->OnSubsystemDeinitializing(*this);
+		}
+	}
+	Managers.Empty();
+	PendingManagersToSpawnEntities.Reset();
+	PendingSpawnIndices.Reset();
+	PendingSpawnHead = 0;
+	BlockedSpawnDrainCount = 0;
+
 	EntityManager.Reset();
 	ExemplarActors.Reset();
 
@@ -243,31 +268,21 @@ TStatId UInstancedActorsSubsystem::GetStatId() const
 
 FInstancedActorsManagerHandle UInstancedActorsSubsystem::AddManager(AInstancedActorsManager& Manager)
 {
-	FInstancedActorsManagerHandle ManagerHandle;
-	const FBox ManagerBounds = Manager.GetInstanceBounds();
-
-	if (ensureMsgf(Algo::Find(Managers, &Manager) == nullptr, TEXT("A given Manager instance is not expected to be added twice")))
+	check(IsInGameThread());
+	if (!ensureMsgf(Manager.CanRegisterWithSubsystem(*this), TEXT("%s: cannot register with %s: requested=%d, handleValid=%d, subsystem=%s, MassValid=%d, destroying=%d"), *Manager.GetPathName(), *GetPathName(), Manager.HasRegistrationRequest(), Manager.GetManagerHandle().IsValid(), *GetNameSafe(Manager.GetInstancedActorSubsystem()), Manager.GetMassEntityManager().IsValid(), Manager.IsActorBeingDestroyed()))
 	{
-		ManagerHandle = Managers.Add(&Manager);
-		ManagersHashGrid.Add(ManagerHandle, ManagerBounds);
+		return FInstancedActorsManagerHandle();
+	}
+	// Direct callers must also finalize bounds before spatial insertion.
+	Manager.RefreshInstanceBoundsForRegistration();
+	const FInstancedActorsManagerHandle ManagerHandle = Managers.Add(&Manager);
+	ManagersHashGrid.Add(ManagerHandle, Manager.GetInstanceBounds());
 
 #if WITH_INSTANCEDACTORS_DEBUG
-		// Record initial bounds so we can compare on removal to make sure it wasn't changed
-		DebugManagerBounds.Add(&Manager, ManagerBounds);
+	DebugManagerBounds.Add(&Manager, Manager.GetInstanceBounds());
 #endif
 
-		// Let Manager know the subsystem is ready. 
-		//
-		// Common callback for both AInstancedActorsManager::BeginPlay -> AddManager and latent 
-		// UInstancedActorsSubsystem::Initialize -> AddManager
-		Manager.OnAddedToSubsystem(*this, ManagerHandle);
-	}
-	else
-	{
-		ManagerHandle = Manager.GetManagerHandle();
-		checkf(ManagerHandle.IsValid(), TEXT("If a given Manager has already been registered we expect it to host a valid ManagerHandle"));
-	}
-	
+	Manager.OnAddedToSubsystem(*this, ManagerHandle);
 	return ManagerHandle;
 }
 
@@ -300,61 +315,121 @@ void UInstancedActorsSubsystem::RemoveManager(const FInstancedActorsManagerHandl
 
 void UInstancedActorsSubsystem::RequestDeferredSpawnEntities(FInstancedActorsManagerHandle ManagerHandle)
 {
-	if (ensureMsgf(Managers.IsValidIndex(ManagerHandle.GetManagerID()), TEXT("Attempting to request deferred spawn entities for unknown manager (%d)"), ManagerHandle.GetManagerID()))
+	check(IsInGameThread());
+	if (!ensureMsgf(Managers.IsValidIndex(ManagerHandle.GetManagerID()), TEXT("%s: deferred spawn requested for unknown manager %d"), *GetPathName(), ManagerHandle.GetManagerID()))
 	{
-		PendingManagersToSpawnEntities.Add(ManagerHandle);
+		return;
+	}
+	if (!PendingSpawnIndices.Contains(ManagerHandle.GetManagerID()))
+	{
+		PendingSpawnIndices.Add(ManagerHandle.GetManagerID(), PendingManagersToSpawnEntities.Add(ManagerHandle));
 	}
 }
 
 bool UInstancedActorsSubsystem::CancelDeferredSpawnEntitiesRequest(FInstancedActorsManagerHandle ManagerHandle)
 {
-	int32 NumRemoved = PendingManagersToSpawnEntities.Remove(ManagerHandle);
-	return NumRemoved > 0;
+	check(IsInGameThread());
+	int32 Index;
+	if (!PendingSpawnIndices.RemoveAndCopyValue(ManagerHandle.GetManagerID(), Index))
+	{
+		return false;
+	}
+	// Leave a tombstone: callbacks can cancel requests without shifting the active drain's indices.
+	PendingManagersToSpawnEntities[Index].Reset();
+	return true;
 }
 
 bool UInstancedActorsSubsystem::ExecutePendingDeferredSpawnEntitiesRequests(double StopAfterSeconds)
 {
-	if (PendingManagersToSpawnEntities.IsEmpty())
+	check(IsInGameThread());
+	if (bExecutingSpawnRequests)
 	{
-		return true;
+		return false;
 	}
-
-	const double TimeAllowedEnd = FMath::IsFinite(StopAfterSeconds) ? FPlatformTime::Seconds() + StopAfterSeconds : std::numeric_limits<double>::infinity();
-	
-	// Execute InitializeModifyAndSpawnEntities for pending managers
-	int32 PendingRequestIndex = 0;
-	for (; PendingRequestIndex < PendingManagersToSpawnEntities.Num(); ++PendingRequestIndex)
+	if (!IsInitialized())
 	{
-		const FInstancedActorsManagerHandle& ManagerHandle = PendingManagersToSpawnEntities[PendingRequestIndex];
-		if (ensureMsgf(Managers.IsValidIndex(ManagerHandle.GetManagerID()), TEXT("Attempting to perform deferred entity spawn for unknown manager (%d)"), ManagerHandle.GetManagerID()))
-		{
-			AInstancedActorsManager* Manager = Managers[ManagerHandle.GetManagerID()].Get();
-			if (ensureMsgf(IsValid(Manager), TEXT("Attempting to perform deferred entity spawn for invalid manager (%d)"), ManagerHandle.GetManagerID()))
-			{
-				Manager->InitializeModifyAndSpawnEntities();
-			}
-		}
+		return PendingSpawnIndices.IsEmpty();
+	}
+	TGuardValue<bool> ExecutingGuard(bExecutingSpawnRequests, true);
+	bool bStartedInitialization = false;
+	const double TimeAllowedEnd = FMath::IsFinite(StopAfterSeconds) ? FPlatformTime::Seconds() + StopAfterSeconds : std::numeric_limits<double>::infinity();
+	bool bBlocked = false;
 
-		// Stop after StopAfterSeconds
+	while (PendingSpawnHead < PendingManagersToSpawnEntities.Num())
+	{
+		const FInstancedActorsManagerHandle ManagerHandle = PendingManagersToSpawnEntities[PendingSpawnHead];
+		if (!ManagerHandle.IsValid())
+		{
+			++PendingSpawnHead;
+			continue;
+		}
+		AInstancedActorsManager* Manager = Managers.IsValidIndex(ManagerHandle.GetManagerID()) ? Managers[ManagerHandle.GetManagerID()].Get() : nullptr;
+		if (!ensureMsgf(IsValid(Manager) && Manager->GetManagerHandle() == ManagerHandle && Manager->GetInstancedActorSubsystem() == this && Manager->CanInitializeInstances(), TEXT("%s: discarding stale or invalid deferred initialization for manager %d (%s)"), *GetPathName(), ManagerHandle.GetManagerID(), *GetNameSafe(Manager)))
+		{
+			CancelDeferredSpawnEntitiesRequest(ManagerHandle);
+			++PendingSpawnHead;
+			continue;
+		}
+		// All managers here share the Mass state so skipping the head would not help
+		FMassEntityManager& MassEntityManager = Manager->GetMassEntityManagerChecked();
+		if (MassEntityManager.RequiresDeferredCommands() || MassEntityManager.GetObserverManager().IsLocked())
+		{
+			bBlocked = true;
+			break;
+		}
+		Manager->InitializeModifyAndSpawnEntities();
+		// Both entry gates passed so this catches any future return before initialization starts
+		// Keep the request and inspect only its slot since callbacks may destroy the manager
+		if (!ensureMsgf(!PendingManagersToSpawnEntities[PendingSpawnHead].IsValid(), TEXT("%s: initialization did not consume queue slot %d for manager ID %d"), *GetPathName(), PendingSpawnHead, ManagerHandle.GetManagerID()))
+		{
+			bBlocked = true;
+			break;
+		}
+		bStartedInitialization = true;
+		++PendingSpawnHead;
 		if (FPlatformTime::Seconds() >= TimeAllowedEnd)
 		{
-			++PendingRequestIndex;
 			break;
 		}
 	}
 
-	// Remove processed requests
-	const int32 NumProcessedRequests = PendingRequestIndex;
-	PendingManagersToSpawnEntities.RemoveAt(0, NumProcessedRequests);
+	if (bBlocked && !bStartedInitialization)
+	{
+		if (++BlockedSpawnDrainCount >= 120)
+		{
+			const int32 ManagerID = PendingManagersToSpawnEntities[PendingSpawnHead].GetManagerID();
+			const AInstancedActorsManager* BlockedManager = Managers.IsValidIndex(ManagerID) ? Managers[ManagerID].Get() : nullptr;
+			UE_LOGF(LogInstancedActors, Warning, "%ls: no initialization progress for 120 drain attempts, manager=%ls, pending=%d, headIndex=%d, managerID=%d", *GetPathName(), *GetPathNameSafe(BlockedManager), PendingSpawnIndices.Num(), PendingSpawnHead, ManagerID);
+			BlockedSpawnDrainCount = 0;
+		}
+	}
+	else
+	{
+		BlockedSpawnDrainCount = 0;
+	}
 
-	const bool bExecutedAllPending = PendingManagersToSpawnEntities.IsEmpty();
-	UE_CLOGF(!bExecutedAllPending, LogInstancedActors, Verbose, "UInstancedActorsSubsystem deferring %d remaining spawn entities requests to next frame", PendingManagersToSpawnEntities.Num());
-	return bExecutedAllPending;
+	// Compact when at least half the storage is dead, including cancellations behind a blocked head.
+	if (PendingManagersToSpawnEntities.Num() > 0 && PendingSpawnIndices.Num() <= PendingManagersToSpawnEntities.Num() / 2)
+	{
+		int32 WriteIndex = 0;
+		for (int32 ReadIndex = PendingSpawnHead; ReadIndex < PendingManagersToSpawnEntities.Num(); ++ReadIndex)
+		{
+			const FInstancedActorsManagerHandle Handle = PendingManagersToSpawnEntities[ReadIndex];
+			if (Handle.IsValid())
+			{
+				PendingManagersToSpawnEntities[WriteIndex] = Handle;
+				PendingSpawnIndices.FindChecked(Handle.GetManagerID()) = WriteIndex++;
+			}
+		}
+		PendingManagersToSpawnEntities.SetNum(WriteIndex, EAllowShrinking::No);
+		PendingSpawnHead = 0;
+	}
+	return PendingSpawnIndices.IsEmpty();
 }
 
 bool UInstancedActorsSubsystem::HasPendingDeferredSpawnEntitiesRequests() const
 {
-	return !PendingManagersToSpawnEntities.IsEmpty();
+	return !PendingSpawnIndices.IsEmpty();
 }
 
 FInstancedActorsModifierVolumeHandle UInstancedActorsSubsystem::AddModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume)

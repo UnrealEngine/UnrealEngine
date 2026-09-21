@@ -6,6 +6,7 @@
 #include "GameplayTagContainer.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "Mass/ArchetypeCompositionTypes.h"
+#include "Math/Transform.h"
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "InstancedActorsIndex.h"
@@ -61,6 +62,10 @@ ENUM_CLASS_FLAGS(EInstancedActorsFragmentFlags);
 
 namespace UE::InstancedActors::Utils
 {
+	/** Zero-scale source slots are invalid and do not contribute to bounds or output */
+	FORCEINLINE bool IsValidInstanceTransform(const FTransform& Transform) { return !Transform.GetScale3D().IsZero(); }
+	FORCEINLINE void InvalidateInstanceTransform(FTransform& Transform) { Transform.SetIdentityZeroScale(); }
+
 	INSTANCEDACTORS_API TSubclassOf<UMassActorSpawnerSubsystem> DetermineActorSpawnerSubsystemClass(const UWorld& World);
 	INSTANCEDACTORS_API UServerInstancedActorsSpawnerSubsystem* GetServerInstancedActorsSpawnerSubsystem(const UWorld& World);
 	INSTANCEDACTORS_API UClientInstancedActorsSpawnerSubsystem* GetClientInstancedActorsSpawnerSubsystem(const UWorld& World);

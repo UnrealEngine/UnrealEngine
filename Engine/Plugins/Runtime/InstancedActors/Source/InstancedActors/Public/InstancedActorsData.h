@@ -228,7 +228,7 @@ public:
 	uint16 NumInstances = 0;
 
 	// Runtime spawned mass instances
-	// @see AInstancedActorsManager::SpawnInstances
+	// @see AInstancedActorsManager::InitializeModifyAndSpawnEntities
 	UPROPERTY(Transient)
 	TArray<FMassEntityHandle> Entities;
 
@@ -463,6 +463,9 @@ public:
 
 	const FBox& GetCachedLocalBounds() const { return CachedLocalBounds; }
 
+	/** Returns an invalid box when there are no valid slots */
+	UE_API FBox CalculateBoundsForTransforms(TConstArrayView<FTransform> Transforms) const;
+
 	FMassEntityHandle GetEntityHandleForIndex(const FInstancedActorsInstanceIndex Index) const
 	{
 		return Entities.IsValidIndex(Index.GetIndex()) ? Entities[Index.GetIndex()] : FMassEntityHandle();
@@ -568,6 +571,11 @@ protected:
 	FBox CachedLocalBounds = FBox(ForceInit);
 
 private:
+	void LogDeferredInstanceDeltas();
+
+	/** Recompute bounds from InstanceTransforms without updating the manager's spatial index */
+	void RecalculateBounds() { Bounds = CalculateBoundsForTransforms(InstanceTransforms); }
+
 	void QueueEntitiesForDestruction(TArray<FMassEntityHandle>&& EntitiesToDestroy);
 
 	mutable FCriticalSection PendingDestructionCS;

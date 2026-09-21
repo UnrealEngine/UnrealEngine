@@ -75,12 +75,47 @@ public:
 	UE_API AInstancedActorsManager();
 
 	/** 
-	 * Adds modifiers already registered with InInstancedActorSubsystem and either calls InitializeModifyAndSpawnEntities to spawn
+	 * Notification from AddManager after successful registration
+	 * Adds overlapping modifiers and either calls InitializeModifyAndSpawnEntities to spawn
 	 * entities immediately, or schedules deferred call by InInstancedActorSubsystem if IA.DeferSpawnEntities is enabled.
 	 * Called either in BeginPlay if InInstancedActorSubsystem was already initialized or latently once it is, in
 	 * UInstancedActorsSubsystem::Initialize
 	 */
 	UE_API void OnAddedToSubsystem(UInstancedActorsSubsystem& InInstancedActorSubsystem, FInstancedActorsManagerHandle InManagerHandle);
+
+	/** Detach before the subsystem releases its resources and retain any registration request */
+	UE_API void OnSubsystemDeinitializing(UInstancedActorsSubsystem& Subsystem);
+
+	/**
+	 * Request registration after source data is ready. Game thread only, may synchronously initialize entities
+	 * Pre-BeginPlay requests are retained until startup completes. Post-EndPlay requests are ignored
+	 * Repeated requests retain the current subsystem; they do not initiate migration
+	 * @see ShouldAutomaticallyRegister
+	 */
+	UE_API void RequestRegistration();
+
+	/**
+	 * Fulfill an existing request after startup. Without a target, retain the current subsystem or use the configured one
+	 * An explicit different target migrates the manager, despawning entities and rebuilding modifiers and instance state
+	 * Migration must be requested outside initialization and teardown callbacks. Game thread only
+	 * @see RequestRegistration
+	 */
+	UE_API void TryRegisterWithSubsystem(UInstancedActorsSubsystem* TargetSubsystem = nullptr);
+
+	/**
+	 * True once registration is requested, remains true until EndPlay, including after initialization
+	 * @see RequestRegistration
+	 */
+	UE_API bool HasRegistrationRequest() const;
+
+	/** Registration eligibility for AddManager, does not create a registration request */
+	UE_API bool CanRegisterWithSubsystem(const UInstancedActorsSubsystem& TargetSubsystem) const;
+
+	/** Lifecycle eligibility for initialization, Mass mutation safety is checked separately */
+	UE_API bool CanInitializeInstances() const;
+
+	/** Refresh bounds before spatial insertion; leave registered bounds unchanged during migration */
+	UE_API void RefreshInstanceBoundsForRegistration();
 
 	FInstancedActorsManagerHandle GetManagerHandle() const;
 
@@ -92,6 +127,8 @@ public:
 
 	/** 
 	 * Initializes all PerActorClassInstanceData, applies pre-spawn modifiers, spawns entities then applies post-spawn modifiers.
+	 * Queues initialization if Mass cannot mutate synchronously, consumes the queued request only when initialization starts
+	 * Invalid entry is diagnosed, not retried. Game thread only
 	 * 
 	 * Called either directly in OnAddedToSubsystem or deferred and time-sliced in UInstancedActorsSubsystem::Tick if
 	 * IA.DeferSpawnEntities is enabled.
@@ -256,6 +293,14 @@ public:
 	//~ End UObject Overrides
 
 protected:
+	/**
+	 * Consulted inside base BeginPlay; use state established before calling that base implementation
+	 * Constructor, PostLoad, PreFinishSpawning, or derived BeginPlay before Super are valid setup points
+	 * Returning false leaves registration to an explicit RequestRegistration call
+	 * @see RequestRegistration
+	 */
+	virtual bool ShouldAutomaticallyRegister() const { return true; }
+
 	// mz@todo a temp glue to be removed once InstancedActors get moved out of original project for good. It's virtual and I don't like it.
 	virtual void RequestActorSave(AActor* Actor) {}
 
@@ -355,7 +400,7 @@ protected:
 	UPROPERTY(Instanced, VisibleAnywhere, BlueprintReadOnly, Category=InstancedActors)
 	TArray<TObjectPtr<UInstancedActorsData>> PerActorClassInstanceData;
 
-	/** World space cumulative instance bounds, calculated in BeginPlay */
+	/** World space cumulative instance bounds, refreshed immediately before initial spatial registration */
 	UPROPERTY(Transient)
 	FBox InstanceBounds = FBox(ForceInit);
 
@@ -389,6 +434,21 @@ protected:
 	mutable FMassEntityQuery InstancedActorLocationQuery;
 
 private:
+	enum class EInstanceActivationState : uint8 
+	{ 
+		// Activation has not been requested, startup may still be pending
+		NotRequested, 
+		// Request retained, registration may be pending, initialization has not started
+		Requested, 
+		// Initialization and its callbacks are running
+		Initializing,
+		// Initialization has returned
+		Started, 
+		// EndPlay has begun, reject requests until the next BeginPlay
+		Stopped 
+	};
+	EInstanceActivationState ActivationState = EInstanceActivationState::NotRequested;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FGuid ManagerGridGuid;

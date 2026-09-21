@@ -197,17 +197,6 @@ namespace UE::InstancedActors
 			ECVF_Default);
 	} // CVars
 
-	namespace Helpers
-	{
-		FORCEINLINE bool IsValidInstanceTransform(const FTransform& InstanceTransform)
-		{
-			return !InstanceTransform.GetScale3D().IsZero();
-		}
-		FORCEINLINE void InvalidateInstanceTransform(FTransform& InstanceTransform)
-		{
-			InstanceTransform.SetIdentityZeroScale();
-		}
-	} // Helpers
 
 	//-----------------------------------------------------------------------------
 	// FExemplarActorData
@@ -584,10 +573,9 @@ void UInstancedActorsData::DespawnEntities()
 	TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
 	UE::Mass::Utils::CreateEntityCollections(MassEntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
 
-	// BatchDestroyEntityChunks asserts if Mass is processing or observers are locked (e.g. EndPlay re-entering during an in-flight Mass phase - the original crash), so defer destruction in that case and destroy synchronously otherwise.
+	// Ask Mass whether synchronous mutation, including destruction under the current observer regime, is permitted
 	// Gated by a CVar (default on) so the deferral - and the coupled per-life re-init in CreateEntityTemplate - can be disabled together if the deferred teardown ever proves unsafe.
-	const bool bDeferDestruction = UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked
-		&& (MassEntityManager.RequiresDeferredCommands() || MassEntityManager.GetObserverManager().IsLocked());
+	const bool bDeferDestruction = UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked && !MassEntityManager.CanMutateSynchronously();
 	FMassExecutionContext ExecutionContext(MassEntityManager);
 	for (FMassArchetypeEntityCollection& Collection : EntityCollectionsToDestroy)
 	{
@@ -603,7 +591,7 @@ void UInstancedActorsData::DespawnEntities()
 					FInstancedActorsInstanceIndex InstanceIndex = InstancedActorFragments[EntityIt].InstanceIndex;
 					InstanceTransforms[InstanceIndex.GetIndex()] = TransformsList[EntityIt].GetTransform();
 
-					checkf(UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransforms[InstanceIndex.GetIndex()]), TEXT("Found Mass entity with unexpected Scale 0 'invalid' transform"));
+					checkf(UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransforms[InstanceIndex.GetIndex()]), TEXT("Found Mass entity with unexpected Scale 0 'invalid' transform"));
 
 					++NumValidInstances;
 				}
@@ -612,7 +600,7 @@ void UInstancedActorsData::DespawnEntities()
 
 	if (bDeferDestruction)
 	{
-		// Can't destroy synchronously while Mass is processing or observers are locked, so move the teardown payload (entities, visualizations, finalized template) by value into a deferred command and clear this IAD now
+		// Mass requires deferral. Move the teardown payload by value into a deferred command and clear this IAD now
 		// The command destroys the entities first, then releases the representation/template resources. Live entities resolve visuals via subsystem slots, not these IAD arrays, so releasing only after destroy avoids freeing a slot still in
 		// use ("Template actor type N"). Clearing now also lets the same instance be re-Initialized immediately
 
@@ -703,14 +691,14 @@ void UInstancedActorsData::DespawnEntities()
 	Entities.Reset();
 
 	checkSlow(NumValidInstances == Algo::CountIf(InstanceTransforms, [](const FTransform& InstanceTransform)
-		{ return UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransform); }));
+		{ return UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform); }));
 
 	// Convert gathered transforms back to local space
 	if (bApplyManagerTranslationOnly)
 	{
 		for (FTransform& InstanceTransform : InstanceTransforms)
 		{
-			if (UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransform))
+			if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
 			{
 				InstanceTransform.AddToTranslation(WorldToLocalTranslation);
 			}
@@ -720,7 +708,7 @@ void UInstancedActorsData::DespawnEntities()
 	{
 		for (FTransform& InstanceTransform : InstanceTransforms)
 		{
-			if (UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransform))
+			if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
 			{
 				InstanceTransform.SetToRelativeTransform(ManagerTransform);
 			}
@@ -818,7 +806,7 @@ bool UInstancedActorsData::IsValidInstance(const FInstancedActorsInstanceHandle&
 	}
 	else
 	{
-		return InstanceHandle.InstancedActorData == this && InstanceTransforms.IsValidIndex(InstanceHandle.GetIndex()) && UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransforms[InstanceHandle.GetIndex()]);
+		return InstanceHandle.InstancedActorData == this && InstanceTransforms.IsValidIndex(InstanceHandle.GetIndex()) && UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransforms[InstanceHandle.GetIndex()]);
 	}
 }
 
@@ -871,7 +859,7 @@ FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransfor
 {
 	checkf(GetManagerChecked().HasActorBegunPlay() == false, TEXT("UInstancedActorsData doesn't yet support runtime addition of instances"));
 
-	const bool bIsValidInstanceTransform = UE::InstancedActors::Helpers::IsValidInstanceTransform(Transform);
+	const bool bIsValidInstanceTransform = UE::InstancedActors::Utils::IsValidInstanceTransform(Transform);
 	if (!ensureMsgf(bIsValidInstanceTransform, TEXT("Transform must have a non-zero scale. Instanced Actors use Scale = 0 to denote invalid instances")))
 	{
 		return FInstancedActorsInstanceHandle();
@@ -879,7 +867,7 @@ FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransfor
 
 	// Do we have a free / invalid index to reuse?
 	int32 NewInstanceIndex = UE::InstancedActors::CVars::bRecycleInvalidInstances ? InstanceTransforms.IndexOfByPredicate([](const FTransform& InstanceTransform)
-		{ return !UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransform); })
+		{ return !UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform); })
 		: INDEX_NONE;
 
 	// If available, a relative transform is applied to each ISM that matches the original actor's SM's relative transform. 
@@ -954,7 +942,7 @@ bool UInstancedActorsData::RemoveInstance(const FInstancedActorsInstanceHandle& 
 	if (ensureMsgf(IsValidInstance(InstanceToRemove), TEXT("Attempting to remove invalid instance (%s) from %s"), *InstanceToRemove.GetDebugName(), *GetDebugName()))
 	{
 		// Invalidate instance data by setting scale 0
-		UE::InstancedActors::Helpers::InvalidateInstanceTransform(InstanceTransforms[InstanceToRemove.GetIndex()]);
+		UE::InstancedActors::Utils::InvalidateInstanceTransform(InstanceTransforms[InstanceToRemove.GetIndex()]);
 		--NumValidInstances;
 		check(NumValidInstances >= 0);
 
@@ -971,16 +959,7 @@ bool UInstancedActorsData::RemoveInstance(const FInstancedActorsInstanceHandle& 
 			EditorPreviewISMComponent->UpdateInstanceTransform(InstanceToRemove.GetIndex(), ScaleZeroTransform, /*bWorldSpace*/ false, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
 		}
 
-		// Update bounds
-		ensure(CachedLocalBounds.IsValid);
-		Bounds.Init();
-		for (const FTransform& InstanceTransform : InstanceTransforms)
-		{
-			if (UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransform))
-			{
-				Bounds += CachedLocalBounds.TransformBy(InstanceTransform);
-			}
-		}
+		RecalculateBounds();
 
 		return true;
 	}
@@ -992,7 +971,7 @@ bool UInstancedActorsData::SetInstanceTransform(const FInstancedActorsInstanceHa
 {
 	checkf(GetManagerChecked().HasActorBegunPlay() == false, TEXT("UInstancedActorsData doesn't yet support runtime transformation of instances"));
 
-	const bool bIsValidInstanceTransform = UE::InstancedActors::Helpers::IsValidInstanceTransform(Transform);
+	const bool bIsValidInstanceTransform = UE::InstancedActors::Utils::IsValidInstanceTransform(Transform);
 	if (!ensureMsgf(bIsValidInstanceTransform, TEXT("Transform must have a non-zero scale. Instanced Actors use Scale = 0 to denote invalid instances")))
 	{
 		return false;
@@ -1028,16 +1007,7 @@ bool UInstancedActorsData::SetInstanceTransform(const FInstancedActorsInstanceHa
 		InstanceTransforms[InstanceHandle.GetIndex()].SetToRelativeTransform(ManagerTransform);
 	}
 
-	// Update bounds
-	ensure(CachedLocalBounds.IsValid);
-	Bounds.Init();
-	for (const FTransform& InstanceTransform : InstanceTransforms)
-	{
-		if (UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransform))
-		{
-			Bounds += CachedLocalBounds.TransformBy(InstanceTransform);
-		}
-	}
+	RecalculateBounds();
 
 	return true;
 }
@@ -1131,6 +1101,20 @@ void UInstancedActorsData::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 #endif
 }
 
+FBox UInstancedActorsData::CalculateBoundsForTransforms(TConstArrayView<FTransform> Transforms) const
+{
+	ensure(CachedLocalBounds.IsValid);
+	FBox Result(ForceInit);
+	for (const FTransform& Transform : Transforms)
+	{
+		if (UE::InstancedActors::Utils::IsValidInstanceTransform(Transform))
+		{
+			Result += CachedLocalBounds.TransformBy(Transform);
+		}
+	}
+	return Result;
+}
+
 void UInstancedActorsData::PostLoad()
 {
 	Super::PostLoad();
@@ -1161,14 +1145,7 @@ void UInstancedActorsData::SetupLoadedInstances()
 		// Update bounds for InstanceData saved prior to addition of Bounds property
 		if (NumValidInstances > 0)
 		{
-			Bounds.Init();
-			for (const FTransform& InstanceTransform : InstanceTransforms)
-			{
-				if (UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransform))
-				{
-					Bounds += CachedLocalBounds.TransformBy(InstanceTransform);
-				}
-			}
+			RecalculateBounds();
 		}
 		else
 		{
@@ -1377,6 +1354,23 @@ void UInstancedActorsData::RemoveInstanceLifecyclePhaseTimeElapsedDelta(FInstanc
 #endif // WITH_SERVER_CODE
 }
 
+void UInstancedActorsData::LogDeferredInstanceDeltas()
+{
+	if (!UE_LOG_ACTIVE(LogInstancedActors, Verbose) || InstanceDeltas.GetInstanceDeltas().IsEmpty())
+	{
+		return;
+	}
+	const AInstancedActorsManager& Manager = GetManagerChecked();
+	if (!Manager.HasActorBegunPlay())
+	{
+		return;
+	}
+	if (!Manager.HasRegistrationRequest() || !Manager.GetMassEntityManager().IsValid() || !IsValid(Manager.GetInstancedActorSubsystem()))
+	{
+		UE_LOGF(LogInstancedActors, Verbose, "%ls: retaining instance deltas before activation (requested=%d, handleValid=%d, subsystemValid=%d, MassValid=%d), source preparation may still be pending", *GetDebugName(), Manager.HasRegistrationRequest(), Manager.GetManagerHandle().IsValid(), IsValid(Manager.GetInstancedActorSubsystem()), Manager.GetMassEntityManager().IsValid());
+	}
+}
+
 void UInstancedActorsData::ApplyInstanceDeltas()
 {
 	const TArray<FInstancedActorsDelta>& Deltas = InstanceDeltas.GetInstanceDeltas();
@@ -1387,6 +1381,7 @@ void UInstancedActorsData::ApplyInstanceDeltas()
 
 	if (!HasSpawnedEntities())
 	{
+		LogDeferredInstanceDeltas();
 		// We may have received persistence deltas before deferred entity spawning has executed. In this case, we'll early out here and
 		// apply these later in AInstancedActorsManager::InitializeModifyAndSpawnEntities
 		return;
@@ -1412,8 +1407,9 @@ void UInstancedActorsData::ApplyInstanceDeltas(TConstArrayView<int32> InstanceDe
 
 	if (!HasSpawnedEntities())
 	{
-		// Make sure this is only because we'll *never* spawn entities (otherwise we should have by now)
-		ensureMsgf(NumValidInstances == 0, TEXT("Attempting to apply delta changes to entities before they have spawned"));
+		LogDeferredInstanceDeltas();
+		// Replication can arrive while the manager is still preparing
+		// The fast array retains the current state for InitializeModifyAndSpawnEntities to apply once entities exist
 		return;
 	}
 
@@ -1443,8 +1439,10 @@ void UInstancedActorsData::RollbackInstanceDeltas(TConstArrayView<int32> Instanc
 	UE_LOGF(LogInstancedActors, Verbose, "Rolling back %d instance deltas on %ls", InstanceDeltaIndices.Num(), *GetDebugName());
 #endif
 
-	if (!ensureMsgf(HasSpawnedEntities(), TEXT("Attempting to rollback delta changes to entities before they have spawned")))
+	if (!HasSpawnedEntities())
 	{
+		LogDeferredInstanceDeltas();
+		// Nothing has been applied yet, so the removed delta will be absent from the initial full application
 		return;
 	}
 
@@ -1558,7 +1556,7 @@ void UInstancedActorsData::RuntimeRemoveInstances(TConstArrayView<FInstancedActo
 		{
 			if (ensure(InstanceTransforms.IsValidIndex(InstanceToRemove.GetIndex())))
 			{
-				UE::InstancedActors::Helpers::InvalidateInstanceTransform(InstanceTransforms[InstanceToRemove.GetIndex()]);
+				UE::InstancedActors::Utils::InvalidateInstanceTransform(InstanceTransforms[InstanceToRemove.GetIndex()]);
 				++InstancedRemoved;
 			}
 		}
@@ -1607,7 +1605,7 @@ void UInstancedActorsData::RuntimeRemoveAllInstances()
 	{
 		for (FTransform& InstanceTransform : InstanceTransforms)
 		{
-			UE::InstancedActors::Helpers::InvalidateInstanceTransform(InstanceTransform);
+			UE::InstancedActors::Utils::InvalidateInstanceTransform(InstanceTransform);
 		}
 		NumValidInstances = 0;
 	}

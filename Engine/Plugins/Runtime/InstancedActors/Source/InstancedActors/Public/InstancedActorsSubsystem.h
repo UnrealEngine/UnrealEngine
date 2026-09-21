@@ -95,6 +95,13 @@ public:
 	INSTANCEDACTORS_API bool HasInstancesOfClass(const FBox& QueryBounds, TSubclassOf<AActor> ActorClass, const bool bTestActorsIfSpawned = false
 		, const EInstancedActorsBulkLODMask AllowedLODs = EInstancedActorsBulkLODMask::All) const;
 
+	/**
+	 * Registration handshake for a requested manager with startup complete; rejects duplicate registration here
+	 * Diagnoses invalid entry and refreshes unregistered bounds before spatial insertion. Game thread only
+	 * Prefer AInstancedActorsManager::RequestRegistration() for normal callers
+	 * @see AInstancedActorsManager::RequestRegistration
+	 * @see AInstancedActorsManager::TryRegisterWithSubsystem
+	 */
 	INSTANCEDACTORS_API FInstancedActorsManagerHandle AddManager(AInstancedActorsManager& Manager);
 	void RemoveManager(FInstancedActorsManagerHandle ManagerHandle);
 
@@ -105,9 +112,8 @@ public:
 	void RequestDeferredSpawnEntities(FInstancedActorsManagerHandle ManagerHandle);
 
 	/**
-	 * Removes ManagerHandle from PendingManagersToSpawnEntities if present 
-	 * @return	true if ManagerHandle was present in PendingManagersToSpawnEntities and subsequently removed. False otherwise (list is empty
-	 *			or didn't contain ManagerHandle)
+	 * Cancels pending membership and invalidates the queue slot without shifting other entries
+	 * @return true if a pending request was canceled
 	 */
 	bool CancelDeferredSpawnEntitiesRequest(FInstancedActorsManagerHandle ManagerHandle);
 
@@ -115,7 +121,8 @@ public:
 	 * Calls AInstancedActorsManager::InitializeModifyAndSpawnEntities for all pending managers in PendingManagersToSpawnEntities
 	 * added via RequestDeferredSpawnEntities.
 	 * @param	StopAfterSeconds	If < infinity, requests processing will stop after this time, leaving remaining requests for the next 
-	 *								ExecutePendingDeferredSpawnEntitiesRequests to continue.
+	 *								ExecutePendingDeferredSpawnEntitiesRequests to continue
+	 * @return true when drained, false when requests remain or recursive draining was refused
 	 */
 	bool ExecutePendingDeferredSpawnEntitiesRequests(double StopAfterSeconds = std::numeric_limits<double>::infinity());
 
@@ -267,6 +274,10 @@ protected:
 
 	// FIFO queue of Managers pending deferred entity spawning in Tick. Enqueued in RequestDeferredSpawnEntities
 	TArray<FInstancedActorsManagerHandle> PendingManagersToSpawnEntities;
+	TMap<int32, int32> PendingSpawnIndices;
+	int32 PendingSpawnHead = 0;
+	int32 BlockedSpawnDrainCount = 0;
+	bool bExecutingSpawnRequests = false;
 
 	// Instances whose representation is explicitly dirty, e.g: due to actor spawn / despawn replication, requiring immediate representation 
 	// processing even out of 'detailed' representation processing range.

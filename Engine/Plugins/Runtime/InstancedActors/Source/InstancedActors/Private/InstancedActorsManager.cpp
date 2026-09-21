@@ -21,6 +21,7 @@
 #include "MassActorSubsystem.h"
 #include "MassCommonFragments.h"
 #include "Mass/EntityManager.h"
+#include "Mass/ObserverManager.h"
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityView.h"
 #include "Mass/ExecutionContext.h"
@@ -124,14 +125,6 @@ namespace UE::InstancedActors
 			FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(CompactInstances));
 	}  // namespace Cmds
 #endif // !UE_BUILD_SHIPPING
-
-	namespace
-	{
-		FORCEINLINE bool IsValidInstanceTransform(const FTransform& InstanceTransform)
-		{
-			return !InstanceTransform.GetScale3D().IsZero();
-		}
-	} // anonymous
 
 	template <>
 	bool PassesBoundsTest<FSphere>(const FSphere& QueryBounds, EBoundsTestType BoundsTestType, const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform)
@@ -237,10 +230,20 @@ void AInstancedActorsManager::OnReplicationStartedForIris(const FOnReplicationSt
 
 void AInstancedActorsManager::BeginPlay()
 {
+	if (ActivationState == EInstanceActivationState::Stopped)
+	{
+		ActivationState = EInstanceActivationState::NotRequested;
+	}
+
 	UWorld* World = GetWorld();
 	check(World);
 
 	Super::BeginPlay();
+
+	if (IsActorBeingDestroyed() || ActivationState == EInstanceActivationState::Stopped)
+	{
+		return;
+	}
 
 #if WITH_EDITORONLY_DATA
 	if (bIsEditorOnlyActor && World && World->IsPlayInEditor())
@@ -261,24 +264,87 @@ void AInstancedActorsManager::BeginPlay()
 	}
 	MassEntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
 
-	// the main reason for not supporting pre-BeginPlay registration is that we cache the InstanceBounds here and the
-	// bounds are used during manager's registraiton to place it on the 2d hashmap
+	// Mass availability gates registration attempts, not the recording of registration intent
 	checkf(ManagerHandle.IsValid() == false, TEXT("We don't expect IAMs to be registered before their BeginPlay."));
 
-	// Cache world instance bounds
-	//
-	// Note: This must be done before InstancedActorSubsystem->AddManager bewlow, as this is used to
-	// spatially index the manager.
+	// Initial bounds for consumers while waiting, refreshed at registration after preparation
 	InstanceBounds = CalculateLocalInstanceBounds().TransformBy(GetActorTransform());
 
-	// Register with IA subsystem if it's available already, otherwise the subsystem will
-	// collect this manager when it initializes later and call OnAddedToSubsystem
-	UInstancedActorsSubsystem* PreinitializedInstancedActorSubsystem = UE::InstancedActors::Utils::GetInstancedActorsSubsystem(*World);
-	if (PreinitializedInstancedActorSubsystem)
+	if (ActivationState == EInstanceActivationState::NotRequested && ShouldAutomaticallyRegister())
 	{
-		// Register manager with subsystem now, which will immediately call OnAddedToSubsystem
-		PreinitializedInstancedActorSubsystem->AddManager(*this);
+		ActivationState = EInstanceActivationState::Requested;
 	}
+	TryRegisterWithSubsystem();
+}
+
+void AInstancedActorsManager::RequestRegistration()
+{
+	check(IsInGameThread());
+	if (ActivationState == EInstanceActivationState::Stopped || IsActorBeingDestroyed())
+	{
+		return;
+	}
+	if (ActivationState == EInstanceActivationState::NotRequested)
+	{
+		ActivationState = EInstanceActivationState::Requested;
+	}
+	TryRegisterWithSubsystem();
+}
+
+void AInstancedActorsManager::TryRegisterWithSubsystem(UInstancedActorsSubsystem* TargetSubsystem)
+{
+	check(IsInGameThread());
+	if (!HasRegistrationRequest() || !MassEntityManager.IsValid() || IsActorBeingDestroyed())
+	{
+		return;
+	}
+	if (!TargetSubsystem)
+	{
+		TargetSubsystem = IsValid(InstancedActorSubsystem) ? InstancedActorSubsystem.Get() : nullptr;
+		if (!TargetSubsystem)
+		{
+			if (UWorld* World = GetWorld())
+			{
+				TargetSubsystem = UE::InstancedActors::Utils::GetInstancedActorsSubsystem(*World);
+			}
+		}
+	}
+	if (IsValid(TargetSubsystem) && (!ManagerHandle.IsValid() || InstancedActorSubsystem != TargetSubsystem))
+	{
+		TargetSubsystem->AddManager(*this);
+	}
+}
+
+bool AInstancedActorsManager::HasRegistrationRequest() const
+{
+	return ActivationState == EInstanceActivationState::Requested || ActivationState == EInstanceActivationState::Initializing || ActivationState == EInstanceActivationState::Started;
+}
+
+void AInstancedActorsManager::RefreshInstanceBoundsForRegistration()
+{
+	check(IsInGameThread());
+	if (!ManagerHandle.IsValid())
+	{
+		InstanceBounds = CalculateLocalInstanceBounds().TransformBy(GetActorTransform());
+	}
+}
+
+bool AInstancedActorsManager::CanRegisterWithSubsystem(const UInstancedActorsSubsystem& TargetSubsystem) const
+{
+	if (!TargetSubsystem.IsInitialized() || !HasRegistrationRequest() || ActivationState == EInstanceActivationState::Initializing || !MassEntityManager.IsValid() || IsActorBeingDestroyed())
+	{
+		return false;
+	}
+	if (ManagerHandle.IsValid())
+	{
+		return IsValid(InstancedActorSubsystem) && InstancedActorSubsystem->IsInitialized() && InstancedActorSubsystem != &TargetSubsystem;
+	}
+	return ActivationState == EInstanceActivationState::Requested && !IsValid(InstancedActorSubsystem);
+}
+
+bool AInstancedActorsManager::CanInitializeInstances() const
+{
+	return ActivationState == EInstanceActivationState::Requested && ManagerHandle.IsValid() && IsValid(InstancedActorSubsystem) && InstancedActorSubsystem->IsInitialized() && MassEntityManager.IsValid() && !IsActorBeingDestroyed();
 }
 
 void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InInstancedActorSubsystem, FInstancedActorsManagerHandle InManagerHandle)
@@ -328,11 +394,47 @@ void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InIn
 	}
 }
 
+void AInstancedActorsManager::OnSubsystemDeinitializing(UInstancedActorsSubsystem& Subsystem)
+{
+	check(IsInGameThread());
+	if (InstancedActorSubsystem != &Subsystem)
+	{
+		return;
+	}
+	checkf(!Subsystem.IsInitialized(), TEXT("%s: the subsystem must begin deinitialization before detaching managers"), *GetPathName());
+	checkf(ActivationState != EInstanceActivationState::Initializing, TEXT("%s: subsystem deinitialization must not interrupt instance initialization"), *GetPathName());
+
+	Subsystem.CancelDeferredSpawnEntitiesRequest(ManagerHandle);
+	DespawnAllEntities();
+	RemoveAllModifierVolumes();
+	for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
+	{
+		InstanceData->ExemplarActorData.Reset();
+	}
+	Subsystem.RemoveManager(ManagerHandle);
+	ManagerHandle.Reset();
+	InstancedActorSubsystem = nullptr;
+}
+
 void AInstancedActorsManager::InitializeModifyAndSpawnEntities()
 {
-	check(IsValid(InstancedActorSubsystem));
+	check(IsInGameThread());
+	if (!ensureMsgf(CanInitializeInstances(), TEXT("%s: cannot initialize: activationState=%d, handleValid=%d, subsystemValid=%d, MassValid=%d, destroying=%d"), *GetPathName(), int32(ActivationState), ManagerHandle.IsValid(), IsValid(InstancedActorSubsystem), MassEntityManager.IsValid(), IsActorBeingDestroyed()))
+	{
+		return;
+	}
+	// Creation observers must run before modifiers and initial deltas
+	if (MassEntityManager->RequiresDeferredCommands() || MassEntityManager->GetObserverManager().IsLocked())
+	{
+		InstancedActorSubsystem->RequestDeferredSpawnEntities(ManagerHandle);
+		return;
+	}
 
-	if (InstancedActorLocationQuery.IsInitialized() == false && ensure(MassEntityManager))
+	ActivationState = EInstanceActivationState::Initializing;
+	// Consume the pending request only once initialization actually starts, before invoking callbacks.
+	InstancedActorSubsystem->CancelDeferredSpawnEntitiesRequest(ManagerHandle);
+
+	if (InstancedActorLocationQuery.IsInitialized() == false)
 	{
 		InstancedActorLocationQuery.Initialize(MassEntityManager.ToSharedRef());
 		InstancedActorLocationQuery.AddRequirement<FInstancedActorsFragment>(EMassFragmentAccess::ReadOnly);
@@ -380,10 +482,17 @@ void AInstancedActorsManager::InitializeModifyAndSpawnEntities()
 
 	// Run virtual callback to let inheritors know that we've initialized/modified/spawned entities
 	OnInitializeModifyAndSpawnEntities();
+
+	// Keep EndPlay state if a callback stopped the manager
+	if (ActivationState == EInstanceActivationState::Initializing)
+	{
+		ActivationState = EInstanceActivationState::Started;
+	}
 }
 
 void AInstancedActorsManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ActivationState = EInstanceActivationState::Stopped;
 	DespawnAllEntities();
 
 	if (MassEntityManager.IsValid())
@@ -933,6 +1042,11 @@ void AInstancedActorsManager::DespawnAllEntities()
 		}
 		bHasSpawnedEntities = false;
 	}
+	// Cleanup permits another initialization, but must not undo EndPlay
+	if (ActivationState == EInstanceActivationState::Started)
+	{
+		ActivationState = EInstanceActivationState::Requested;
+	}
 }
 
 void AInstancedActorsManager::DespawnAllEntities(bool /*bIsSwitchingSubsystems*/)
@@ -1033,7 +1147,7 @@ bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation, 
 			uint16 InstanceIndex = 0;
 			for (const FTransform& InstanceTransform : InstanceData->InstanceTransforms)
 			{
-				if (UE::InstancedActors::IsValidInstanceTransform(InstanceTransform))
+				if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
 				{
 					InstanceHandle.Index = FInstancedActorsInstanceIndex(InstanceIndex);
 
@@ -1309,7 +1423,7 @@ void AInstancedActorsManager::AuditInstances(FOutputDevice& Ar, bool bDebugDraw,
 			// Draw random colored point for each instance with 20cm jitter to show overlapped instances
 			for (const FTransform& InstanceTransform : InstanceData->InstanceTransforms)
 			{
-				if (UE::InstancedActors::IsValidInstanceTransform(InstanceTransform))
+				if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
 				{
 					FVector WorldLocation = bApplyManagerTranslationOnly ? ManagerLocation + InstanceTransform.GetLocation() : ManagerTransform.TransformPosition(InstanceTransform.GetLocation());
 					FVector JitteredWorldLocation = WorldLocation + RandomStream.VRand() * 20.0f;
@@ -1337,7 +1451,7 @@ void AInstancedActorsManager::CompactInstances(FOutputDevice& Ar)
 			int32 NumInstancesRemoved = 0;
 			for (int32 Index = 0; Index < InstanceData->InstanceTransforms.Num();)
 			{
-				if (!UE::InstancedActors::IsValidInstanceTransform(InstanceData->InstanceTransforms[Index]))
+				if (!UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceData->InstanceTransforms[Index]))
 				{
 					InstanceData->InstanceTransforms.RemoveAtSwap(Index);
 					++NumInstancesRemoved;
