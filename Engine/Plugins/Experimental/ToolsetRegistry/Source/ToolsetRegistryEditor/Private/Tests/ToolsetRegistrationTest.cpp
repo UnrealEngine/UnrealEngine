@@ -410,6 +410,7 @@ void FToolsetRegistrarSpec::Define()
 			{
 				return;
 			}
+			check(World);
 			World->AddToRoot();
 
 			// Guards the failure paths below; the success path tears the world down by hand so it
