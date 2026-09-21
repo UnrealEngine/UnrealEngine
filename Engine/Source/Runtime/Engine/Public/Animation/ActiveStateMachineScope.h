@@ -30,7 +30,7 @@ struct FEncounteredStateMachineStack
 		int32 StateMachineIndex = INDEX_NONE;
 		int32 StateIndex = INDEX_NONE;;
 	};
-	TArray<FStateMachineEntry, TInlineAllocator<4, TMemStackAllocator<>>> StateStack;
+	TArray<FStateMachineEntry, TInlineAllocator<8>> StateStack;
 	static ENGINE_API FEncounteredStateMachineStack InitStack(const FEncounteredStateMachineStack& ParentStack, int32 InStateMachineIndex, int32 InStateIndex);
 	static ENGINE_API FEncounteredStateMachineStack InitStack(int32 InStateMachineIndex, int32 InStateIndex);
 };
