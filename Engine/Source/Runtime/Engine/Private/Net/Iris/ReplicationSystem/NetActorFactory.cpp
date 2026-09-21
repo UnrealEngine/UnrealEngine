@@ -116,11 +116,11 @@ void UNetActorFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjec
 	FActorReplicationParams ActorParams;
 	Actor->FillReplicationParams(ActorParamsContext, ActorParams);
 
-	OutParams.bNeedsPreUpdate = true,
-		OutParams.bNeedsWorldLocationUpdate = true,
-		OutParams.bIsDormant = Actor->NetDormancy > DORM_Awake,
-		OutParams.StaticPriority = (Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) ? Actor->NetPriority : 0.0f,
-		OutParams.PollFrequency = Actor->GetNetUpdateFrequency();
+	OutParams.bNeedsPreUpdate = true;
+	OutParams.bNeedsWorldLocationUpdate = true;
+	OutParams.bIsDormant = Actor->NetDormancy > DORM_Awake;
+	OutParams.StaticPriority = (Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) ? Actor->NetPriority : 0.0f;
+	OutParams.PollFrequency = Actor->GetNetUpdateFrequency();
 
 #if !UE_BUILD_SHIPPING
 	ensureMsgf(!(Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) || OutParams.StaticPriority >= 1.0f, TEXT("Very low NetPriority %.02f for always relevant or owner relevant Actor %s. Set it to 1.0f or higher."), Actor->NetPriority, ToCStr(Actor->GetName()));
