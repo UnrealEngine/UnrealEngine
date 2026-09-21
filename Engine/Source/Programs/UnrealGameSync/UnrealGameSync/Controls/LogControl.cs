@@ -970,8 +970,13 @@ namespace UnrealGameSync
 				return;
 			}
 
+			// The control holds one string per line and paints each at its own row, so a message containing line breaks
+			// has to be split here. Appending it whole draws every line of it into the first line's row instead.
 			string message = formatter(state, exception);
-			_logControl.AppendLine(message);
+			foreach (string line in message.Split('\n'))
+			{
+				_logControl.AppendLine(line);
+			}
 
 			if (exception != null)
 			{

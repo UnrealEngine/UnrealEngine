@@ -839,10 +839,16 @@ namespace UnrealGameSync
 
 								// Remove all the files that are not included by the filter
 								const int MaxLogFiles = 1000;
+
+								// Cap the failed files we report to avoid flooding messages
+								const int MaxMatchFailureRecords = 8;
+								object matchFailureLock = new object();
+								Exception? matchException = null;
+								List<(HaveRecord Record, Exception Exception)> matchFailures = new List<(HaveRecord, Exception)>();
 								// Keep the local path alongside the depot path: the delete prompt measures sizes on disk.
 								ConcurrentBag<(string DepotFile, string LocalPath)> removeFilesBag = new ConcurrentBag<(string DepotFile, string LocalPath)>();
 								Stopwatch matchTimer = Stopwatch.StartNew();
-								Parallel.ForEach(haveFiles, haveFile =>
+								Parallel.ForEach(haveFiles, (haveFile, loopState) =>
 								{
 									try
 									{
@@ -856,7 +862,39 @@ namespace UnrealGameSync
 									{
 										// We don't actually care about this when looking for files to remove. Perforce may think that it's synced the path, and silently failed. Just ignore it.
 									}
+									catch (Exception ex)
+									{
+										// Record the file that failed to provide more information 
+										// but still stop the loop so we don't waste further time on a failed op
+										lock (matchFailureLock)
+										{
+											matchException ??= ex;
+											if (matchFailures.Count < MaxMatchFailureRecords)
+											{
+												matchFailures.Add((haveFile, ex));
+											}
+										}
+										loopState.Stop();
+									}
 								});
+
+								if (matchException != null)
+								{
+									StringBuilder matchFailureMessage = new StringBuilder();
+									matchFailureMessage.Append((matchFailures.Count == 1) ? "Unable to match a workspace file against the sync filter" : "Unable to match workspace files against the sync filter");
+
+									foreach ((HaveRecord record, Exception exception) in matchFailures)
+									{
+										matchFailureMessage.AppendFormat("\n\n  {0}\n  {1}\n  {2}: {3}", record.DepotFile, record.Path, exception.GetType().Name, exception.Message);
+									}
+
+									matchFailureMessage.Append("\n\nMatching stopped at the first failure, so these are the files that were being matched at the time rather than every file affected.");
+
+									logger.LogError(matchException, "Sync filter matching failed.");
+
+									return (WorkspaceUpdateResult.FailedToSync, matchFailureMessage.ToString());
+								}
+
 								List<(string DepotFile, string LocalPath)> removeFiles = removeFilesBag.ToList();
 								logger.LogInformation("Matched {NumFiles} workspace files against the sync filter in {Time}; {NumRemove} to remove.", haveFiles.Count, FormatTime((long)matchTimer.Elapsed.TotalSeconds), removeFiles.Count);
 								List<string> removeDepotPaths = removeFiles.Select(x => x.DepotFile).ToList();
