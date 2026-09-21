@@ -172,6 +172,11 @@ TSharedRef<SWidget> SProxyTableRow::GenerateValueColumnWidget()
 		&CacheBorder
 		);
 
+	if (!ResultWidget.IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return WrapWithOverrideTint(
 		SNew(SOverlay)
 		+ SOverlay::Slot()
