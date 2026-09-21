@@ -2,12 +2,9 @@
 
 #include "Light/MassEngineLightUtils.h"
 
-#include "Components/LightComponent.h"
-#include "Components/PointLightComponent.h"
-#include "Components/RectLightComponent.h"
-#include "Components/SpotLightComponent.h"
 #include "Engine/EngineTypes.h"
 #include "Light/MassEngineLightFragments.h"
+#include "Lights/LightUnitConversion.h"
 #include "LocalLightSceneProxyDesc.h"
 #include "PointLightSceneProxyDesc.h"
 #include "RectLightSceneProxyDesc.h"
@@ -43,27 +40,27 @@ ELightComponentType ToLightComponentType(const EMassLightType LightType)
 
 FLinearColor ComputeLightBrightness(const FMassLightFragment& LightFragment, const FMassLightRadianceFragment& RadianceFragment, const UTextureLightProfile* IESTexture)
 {
-	// The component-free forms of the ULightComponent functions, so this path and a placed light compute the same brightness.
-	const float BaseBrightness = ULightComponent::ApplyIESBrightness(RadianceFragment.Intensity, RadianceFragment.IntensityUnits
+	// The component-free forms of the ULightComponent conversions, so this path and a placed light compute the same brightness.
+	const float BaseBrightness = UE::Lights::ApplyIESBrightness(RadianceFragment.Intensity, RadianceFragment.IntensityUnits
 		, IESTexture, LightFragment.bUseIESBrightness, LightFragment.IESBrightnessScale);
 
 	float LightBrightness = BaseBrightness;
 	switch (LightFragment.LightType)
 	{
 	case EMassLightType::Point:
-		LightBrightness = UPointLightComponent::ConvertIntensityToBrightness(BaseBrightness, RadianceFragment.IntensityUnits
+		LightBrightness = UE::Lights::PointLightIntensityToBrightness(BaseBrightness, RadianceFragment.IntensityUnits
 			, LightFragment.bUseInverseSquaredFalloff, LightFragment.SourceRadius, LightFragment.SourceLength);
 		break;
 	case EMassLightType::Spot:
 	{
-		const float CosHalfConeAngle = FMath::Cos(USpotLightComponent::GetClampedConeAngles(LightFragment.InnerConeAngle, LightFragment.OuterConeAngle).Y);
-		LightBrightness = USpotLightComponent::ConvertIntensityToBrightness(BaseBrightness, RadianceFragment.IntensityUnits
+		const float CosHalfConeAngle = FMath::Cos(UE::Lights::ClampSpotConeAngles(LightFragment.InnerConeAngle, LightFragment.OuterConeAngle).Y);
+		LightBrightness = UE::Lights::SpotLightIntensityToBrightness(BaseBrightness, RadianceFragment.IntensityUnits
 			, LightFragment.bUseInverseSquaredFalloff, LightFragment.SourceRadius, LightFragment.SourceLength, CosHalfConeAngle);
 		break;
 	}
 	case EMassLightType::Rect:
 		// The broken-EV path is a legacy content flag on the component and has no fragment equivalent.
-		LightBrightness = URectLightComponent::ConvertIntensityToBrightness(BaseBrightness, RadianceFragment.IntensityUnits
+		LightBrightness = UE::Lights::RectLightIntensityToBrightness(BaseBrightness, RadianceFragment.IntensityUnits
 			, LightFragment.SourceWidth, LightFragment.SourceHeight, /*bInLightRequiresBrokenEVMath*/ false);
 		break;
 	default:
@@ -71,7 +68,7 @@ FLinearColor ComputeLightBrightness(const FMassLightFragment& LightFragment, con
 		break;
 	}
 
-	return ULightComponent::ComputeColoredLightBrightness(LightBrightness, RadianceFragment.LightColor, RadianceFragment.bUseTemperature, RadianceFragment.Temperature);
+	return UE::Lights::ComputeColoredLightBrightness(LightBrightness, RadianceFragment.LightColor, RadianceFragment.bUseTemperature, RadianceFragment.Temperature);
 }
 
 void ApplyLightFragments(const FMassLightFragment& LightFragment, const FMassLightRadianceFragment& RadianceFragment
@@ -100,7 +97,7 @@ void ApplyLightFragments(const FMassLightFragment& LightFragment, const FMassLig
 	InOutDesc.bAffectGlobalIllumination = LightFragment.bAffectGlobalIllumination;
 	InOutDesc.bAllowMegaLights = LightFragment.bAllowMegaLights;
 	InOutDesc.bUseRayTracedDistanceFieldShadows = LightFragment.bUseRayTracedDistanceFieldShadows;
-	InOutDesc.CastRaytracedShadow = ULightComponentBase::ComputeCastRaytracedShadow(LightFragment.bCastDynamicShadow, LightFragment.CastRaytracedShadow);
+	InOutDesc.CastRaytracedShadow = UE::Lights::ResolveCastRaytracedShadow(LightFragment.bCastDynamicShadow, LightFragment.CastRaytracedShadow);
 	InOutDesc.bContactShadowLengthInWS = LightFragment.bContactShadowLengthInWS;
 	InOutDesc.ShadowBias = LightFragment.ShadowBias;
 	InOutDesc.ShadowSlopeBias = LightFragment.ShadowSlopeBias;

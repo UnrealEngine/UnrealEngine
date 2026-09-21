@@ -3,6 +3,7 @@
 #include "Components/RectLightComponent.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Texture2D.h"
+#include "Lights/LightUnitConversion.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "RectLightSceneProxy.h"
@@ -180,47 +181,7 @@ void URectLightComponent::SetBarnDoorAngle(float NewValue)
 
 float URectLightComponent::ComputeLightBrightness() const
 {
-	return ConvertIntensityToBrightness(Super::ComputeLightBrightness(), IntensityUnits, SourceWidth, SourceHeight, bLightRequiresBrokenEVMath);
-}
-
-float URectLightComponent::ConvertIntensityToBrightness(const float InBrightness, const ELightUnits InUnits, const float InSourceWidth, const float InSourceHeight, const bool bInLightRequiresBrokenEVMath)
-{
-	float LightBrightness = InBrightness;
-
-	if (InUnits == ELightUnits::Candelas)
-	{
-		LightBrightness *= (100.f * 100.f); // Conversion from m2 to cm2
-	}
-	else if (InUnits == ELightUnits::Nits)
-	{
-		const float AreaInCm2 = InSourceWidth * InSourceHeight;
-		LightBrightness *= AreaInCm2;
-	}
-	else if (InUnits == ELightUnits::Lumens)
-	{
-		LightBrightness *= (100.f * 100.f / UE_PI); // Conversion from cm2 to m2 and PI from the cosine distribution
-	}
-	else if (InUnits == ELightUnits::EV)
-	{
-		if (bInLightRequiresBrokenEVMath)
-		{
-			// The code below is a typo, but to preserve legacy content, we need to maintain it so that old scenes
-			// keep working even in cases with blueprint logic, sequencer animations, etc ... which cannot be fixed
-			// trivially via serialization.
-			LightBrightness *= EV100ToLuminance(LightBrightness) * (100.f * 100.f);
-		}
-		else
-		{
-			// This is the correct formula
-			LightBrightness = EV100ToLuminance(LightBrightness) * (100.f * 100.f);
-		}
-	}
-	else
-	{
-		LightBrightness *= 16; // Legacy scale of 16
-	}
-
-	return LightBrightness;
+	return UE::Lights::RectLightIntensityToBrightness(Super::ComputeLightBrightness(), IntensityUnits, SourceWidth, SourceHeight, bLightRequiresBrokenEVMath);
 }
 
 #if WITH_EDITOR

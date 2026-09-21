@@ -248,16 +248,9 @@ class ULightComponentBase : public USceneComponent
 	ENGINE_API virtual FBoxSphereBounds GetPlacementExtent() const override;
 
 	const FLightComponentId& GetLightComponentId() const { return LightComponentId; }
-	TEnumAsByte<ECastRayTracedShadow::Type> GetCastRaytracedShadow() const
-	{
-		return ComputeCastRaytracedShadow(CastShadows != 0, CastRaytracedShadow);
-	}
 
-	/** The setting the scene proxy receives: a light that casts no shadows casts no ray traced ones either, whatever the setting says. */
-	static TEnumAsByte<ECastRayTracedShadow::Type> ComputeCastRaytracedShadow(const bool bInCastShadows, const TEnumAsByte<ECastRayTracedShadow::Type> InSetting)
-	{
-		return bInCastShadows ? InSetting : TEnumAsByte<ECastRayTracedShadow::Type>(ECastRayTracedShadow::Disabled);
-	}
+	/** The ray traced shadow setting the scene proxy receives: a light that casts no shadows casts no ray traced ones either. */
+	ENGINE_API TEnumAsByte<ECastRayTracedShadow::Type> GetCastRaytracedShadow() const;
 
 private:
 	/** Runtime unique id used to identify a light component. */

@@ -26,8 +26,8 @@ namespace UE::MassEngine::Light
 
 	/**
 	 * Converts authored intensity into the linear colour FLightSceneProxyDesc::Color expects.
-	 * Runs the component-free forms of the ULightComponent brightness functions (ApplyIESBrightness, the per-type ConvertIntensityToBrightness,
-	 * ComputeColoredLightBrightness) over the fragments, so a Mass light and a placed light with the same values get the same colour.
+	 * Runs the UE::Lights conversions (ApplyIESBrightness, the per-type IntensityToBrightness conversion, ComputeColoredLightBrightness) over the fragments.
+	 * A Mass light and a placed light with the same values therefore get the same colour.
 	 * @param IESTexture the entity's IES profile, or null without one.
 	 */
 	FLinearColor ComputeLightBrightness(const FMassLightFragment& LightFragment, const FMassLightRadianceFragment& RadianceFragment

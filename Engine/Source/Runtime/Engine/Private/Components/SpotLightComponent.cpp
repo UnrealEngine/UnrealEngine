@@ -4,6 +4,7 @@
 #include "RenderUtils.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
+#include "Lights/LightUnitConversion.h"
 #include "PointLightSceneProxy.h"
 #include "SpotLightSceneProxy.h"
 #include "UObject/UnrealType.h"
@@ -34,10 +35,7 @@ USpotLightComponent::USpotLightComponent(const FObjectInitializer& ObjectInitial
 
 FVector2f USpotLightComponent::GetClampedConeAngles(float InInnerConeAngle, float InOuterConeAngle)
 {
-	FVector2f ConeAngles;
-	ConeAngles.X = FMath::Clamp(InInnerConeAngle, 0.0f, 88.9f) * (float)UE_PI / 180.0f;
-	ConeAngles.Y = FMath::Clamp(InOuterConeAngle * (float)UE_PI / 180.0f, ConeAngles.X + 0.001f, 88.9f * (float)UE_PI / 180.0f + 0.001f);
-	return ConeAngles;
+	return UE::Lights::ClampSpotConeAngles(InInnerConeAngle, InOuterConeAngle);
 }
 
 FVector2f USpotLightComponent::GetClampedConeAngles() const
@@ -78,39 +76,7 @@ void USpotLightComponent::SetOuterConeAngle(float NewOuterConeAngle)
 
 float USpotLightComponent::ComputeLightBrightness() const
 {
-	return ConvertIntensityToBrightness(ULightComponent::ComputeLightBrightness(), IntensityUnits, bUseInverseSquaredFalloff, SourceRadius, SourceLength, GetCosHalfConeAngle());
-}
-
-float USpotLightComponent::ConvertIntensityToBrightness(const float InBrightness, const ELightUnits InUnits, const bool bInUseInverseSquaredFalloff, const float InSourceRadius, const float InSourceLength, const float InCosHalfConeAngle)
-{
-	float LightBrightness = InBrightness;
-
-	if (bInUseInverseSquaredFalloff)
-	{
-		if (InUnits == ELightUnits::Candelas)
-		{
-			LightBrightness *= (100.f * 100.f); // Conversion from cm2 to m2
-		}
-		else if (InUnits == ELightUnits::Nits)
-		{
-			// Capsule area (sphere+cylinder)
-			float AreaInCm2 = (4 * UE_PI) * InSourceRadius * (InSourceRadius + 0.5f * InSourceLength);
-			LightBrightness *= AreaInCm2;
-		}
-		else if (InUnits == ELightUnits::Lumens)
-		{
-			LightBrightness *= (100.f * 100.f / 2.f / UE_PI / (1.f - InCosHalfConeAngle)); // Conversion from cm2 to m2 and cone remapping.
-		}
-		else if (InUnits == ELightUnits::EV)
-		{
-			LightBrightness = EV100ToLuminance(LightBrightness) * (100.f * 100.f);
-		}
-		else
-		{
-			LightBrightness *= 16; // Legacy scale of 16
-		}
-	}
-	return LightBrightness;
+	return UE::Lights::SpotLightIntensityToBrightness(ULightComponent::ComputeLightBrightness(), IntensityUnits, bUseInverseSquaredFalloff, SourceRadius, SourceLength, GetCosHalfConeAngle());
 }
 
 #if WITH_EDITOR

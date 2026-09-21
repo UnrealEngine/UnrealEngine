@@ -6,11 +6,11 @@
 
 #include "CapsuleLightEntityComponent.h"
 #include "Colors/VerseColor.h"
-#include "Components/SpotLightComponent.h"
 #include "DirectionalLightEntityComponent.h"
 #include "Engine/Scene.h"
 #include "Light/MassEngineLightFragments.h"
 #include "LightProxyActor.h"
+#include "Lights/LightUnitConversion.h"
 #include "Math/Color.h"
 #include "Misc/Optional.h"
 #include "RectLightEntityComponent.h"
@@ -206,7 +206,7 @@ bool FLightEntityComponentSpotConeAnglesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The fragment carries the authored inner angle"), Fragments.LightFragment.InnerConeAngle, 45.0f);
 	TestEqual(TEXT("The fragment carries the authored outer angle"), Fragments.LightFragment.OuterConeAngle, 30.0f);
 
-	const FVector2f Clamped = USpotLightComponent::GetClampedConeAngles(Fragments.LightFragment.InnerConeAngle, Fragments.LightFragment.OuterConeAngle);
+	const FVector2f Clamped = UE::Lights::ClampSpotConeAngles(Fragments.LightFragment.InnerConeAngle, Fragments.LightFragment.OuterConeAngle);
 	TestTrue(TEXT("The presentation clamps the inner angle to the outer angle"), Clamped.X <= Clamped.Y);
 
 	Spot->SetOuterConeAngleDegrees(Eaccessor{}, 10.0);

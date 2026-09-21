@@ -4,6 +4,7 @@
 #include "RenderUtils.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
+#include "Lights/LightUnitConversion.h"
 #include "PointLightSceneProxy.h"
 #include "UObject/UnrealType.h"
 #include "SceneInterface.h"
@@ -126,39 +127,7 @@ void UPointLightComponent::SetSourceLength(float NewValue)
 
 float UPointLightComponent::ComputeLightBrightness() const
 {
-	return ConvertIntensityToBrightness(Super::ComputeLightBrightness(), IntensityUnits, bUseInverseSquaredFalloff, SourceRadius, SourceLength);
-}
-
-float UPointLightComponent::ConvertIntensityToBrightness(const float InBrightness, const ELightUnits InUnits, const bool bInUseInverseSquaredFalloff, const float InSourceRadius, const float InSourceLength)
-{
-	float LightBrightness = InBrightness;
-
-	if (bInUseInverseSquaredFalloff)
-	{
-		if (InUnits == ELightUnits::Candelas)
-		{
-			LightBrightness *= (100.f * 100.f); // Conversion from cm2 to m2
-		}
-		else if (InUnits == ELightUnits::Nits)
-		{
-			// Capsule area (sphere+cylinder)
-			float AreaInCm2 = (4 * UE_PI) * InSourceRadius * (InSourceRadius + 0.5f * InSourceLength);
-			LightBrightness *= AreaInCm2;
-		}
-		else if (InUnits == ELightUnits::Lumens)
-		{
-			LightBrightness *= (100.f * 100.f / 4 / UE_PI); // Conversion from cm2 to m2 and 4PI from the sphere area in the 1/r2 attenuation
-		}
-		else if (InUnits == ELightUnits::EV)
-		{
-			LightBrightness = EV100ToLuminance(LightBrightness) * (100.f * 100.f);
-		}
-		else
-		{
-			LightBrightness *= 16; // Legacy scale of 16
-		}
-	}
-	return LightBrightness;
+	return UE::Lights::PointLightIntensityToBrightness(Super::ComputeLightBrightness(), IntensityUnits, bUseInverseSquaredFalloff, SourceRadius, SourceLength);
 }
 
 #if WITH_EDITOR
