@@ -111,6 +111,7 @@ public:
 	virtual const FRigVMVariant& GetAssetVariant() const override { return AssetVariant; }
 	virtual FRigVMCompileSettings& GetVMCompileSettings() override { return VMCompileSettings; }
 	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override { return VMRuntimeSettings; }
+	virtual FName GetVMRuntimeSettingsPropertyName() const override { return GET_MEMBER_NAME_CHECKED(URigVMBlueprint, VMRuntimeSettings); }
 	virtual bool IsRegeneratingOnLoad() const override { return bIsRegeneratingOnLoad;}
 	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const override;
 	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() override { return LastEditedDocuments;}
