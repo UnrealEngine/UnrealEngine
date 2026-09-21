@@ -473,6 +473,9 @@ TUniquePtr<uint8[]> UCSVImportFactory::CopyRow(const uint8* RowData, const UScri
 
 TArray<FString> UCSVImportFactory::DoImportDataTable(const FCSVImportSettings& InImportSettings, UDataTable* TargetDataTable)
 {
+	// CreateTableFromCSVString/JSONString don't dirty the package themselves, so do it here.
+	TargetDataTable->Modify();
+
 	if (InImportSettings.bDataIsJson)
 	{
 		return TargetDataTable->CreateTableFromJSONString(InImportSettings.DataToImport);
