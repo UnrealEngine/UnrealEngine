@@ -357,6 +357,7 @@ namespace UnrealToolbox.Tests
 				Journey journey = Live();
 				using JourneyViewModel row = new JourneyViewModel(new NullUnrealOnboardCoordinator(), journey);
 				Publish(journey, Fixture());
+				Publish(journey, Enumerable.Range(0, 200).Select(index => new OutputLine($"Visible log line {index}", OutputSource.StdOut)));
 				JourneyDetailView detail = new JourneyDetailView { DataContext = row };
 				window = new Window { Width = 1120, Height = 800, Content = detail };
 				window.Show();
@@ -370,6 +371,7 @@ namespace UnrealToolbox.Tests
 				raw.Offset = new Vector(0, 50);
 				Settle(window);
 				Vector paused = raw.Offset;
+				Assert.True(paused.Y > 0 && paused.Y < raw.Extent.Height - raw.Viewport.Height, "Pause must be tested inside a scrollable log, away from either end.");
 				Publish(journey, Lines("new output while paused"));
 				Settle(window);
 				Assert.False(row.IsFollowingLog);

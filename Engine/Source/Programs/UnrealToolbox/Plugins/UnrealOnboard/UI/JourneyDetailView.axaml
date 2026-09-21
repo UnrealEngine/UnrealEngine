@@ -48,7 +48,7 @@
 
     <!-- Header: the travel package's avatar + label (rendered as the catalog does), its status, and the run
          start/duration. Actions sit below the title so narrow windows retain readable text. -->
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="0 0 0 8">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" Margin="0 0 0 8">
 
       <!-- Package avatar: initials over the identifier's stable palette brush (shared catalog presentation). -->
       <Border Grid.Column="0" Width="40" Height="40" CornerRadius="6" VerticalAlignment="Center" Margin="0 0 12 0">
@@ -81,12 +81,15 @@
         </WrapPanel>
       </StackPanel>
 
-      <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0 8 0 0">
-        <Button Content="Open log location 🗁" Command="{Binding OpenLogLocation}"
+      <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0 8 0 0">
+        <Button Content="Save readable log…" Click="OnSaveReadableLogAsync" IsEnabled="{Binding !IsSavingLog}" Margin="0 0 6 4"/>
+        <Button Content="Replay data (JSONL) 🗁" Command="{Binding OpenLogLocation}" Margin="0 0 6 4"
                 IsEnabled="{Binding CanOpenLog}"
-                ToolTip.Tip="Reveal this journey's log folder in Explorer"/>
-        <Button Content="Cancel" IsVisible="{Binding CanCancel}" Command="{Binding Cancel}"/>
-      </StackPanel>
+                ToolTip.Tip="Open the folder containing output.log replay data (JSONL). Use Save readable log for plain text."/>
+        <Button Content="Cancel" IsVisible="{Binding CanCancel}" Command="{Binding Cancel}" Margin="0 0 0 4"/>
+      </WrapPanel>
+      <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding LogExportStatus}" IsVisible="{Binding HasLogExportStatus}"
+                 TextWrapping="Wrap" Margin="0 4 0 0"/>
     </Grid>
 
     <Border Grid.Row="1" x:Name="_progressSection" IsVisible="{Binding HasStructuredProgress}"

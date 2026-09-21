@@ -3,6 +3,8 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 
 namespace UnrealToolbox.Plugins.UnrealOnboard
 {
@@ -99,6 +101,26 @@ namespace UnrealToolbox.Plugins.UnrealOnboard
 			{
 				_viewModel.IsFollowingLog = false;
 			}
+		}
+
+		async void OnSaveReadableLogAsync(object? sender, RoutedEventArgs e)
+		{
+			if (DataContext is not JourneyViewModel journey || TopLevel.GetTopLevel(this) is not TopLevel topLevel)
+			{
+				return;
+			}
+			await journey.SaveReadableLogAsync(async () =>
+			{
+				using IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+				{
+					Title = "Save readable journey log",
+					SuggestedFileName = "onboard-log.txt",
+					DefaultExtension = "txt",
+					ShowOverwritePrompt = true,
+					FileTypeChoices = new[] { new FilePickerFileType("Text log") { Patterns = new[] { "*.txt" } } },
+				});
+				return file == null ? null : await file.OpenWriteAsync();
+			});
 		}
 
 		void FollowLog()

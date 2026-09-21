@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Text;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -220,6 +222,61 @@ namespace UnrealToolbox.Tests
 		[AvaloniaTheory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task Readable_export_keeps_snapshot_identity_and_message_order(bool historical)
+		{
+			OutputLine[] input = new[] { Line("""{"msg":"Starting sync"}"""), Line("""{"msg":"barstack"}"""), Line("plain output") };
+			Journey journey = historical ? Past(input) : Live();
+			if (!historical)
+			{
+				foreach (OutputLine line in input)
+				{
+					journey.Output.Publish(line);
+				}
+			}
+			using JourneyViewModel row = new JourneyViewModel(new RecordingCoordinator(), journey, isHistorical: historical);
+			using MemoryStream destination = new MemoryStream();
+			destination.Write(Encoding.UTF8.GetBytes(new string('x', 8192)));
+			await row.SaveReadableLogAsync(() =>
+			{
+				if (!historical)
+				{
+					journey.Output.Publish(Line("Arrived after export started"));
+				}
+				return Task.FromResult<Stream?>(destination);
+			});
+			string exported = Encoding.UTF8.GetString(destination.ToArray());
+			Assert.Contains($"Journey: {row.DisplayName}", exported);
+			Assert.Contains($"Journey ID: {row.Id}", exported);
+			Assert.EndsWith($"> Starting sync{Environment.NewLine}> plain output{Environment.NewLine}", exported);
+			Assert.DoesNotContain("Arrived after export started", exported);
+			Assert.Equal("Readable log saved.", row.LogExportStatus);
+			Assert.False(row.IsSavingLog);
+			Assert.Equal(input, journey.Output.Snapshot.Take(input.Length));
+		}
+
+		[AvaloniaFact]
+		public async Task Readable_export_handles_empty_cancelled_and_unwritable_destinations()
+		{
+			Journey journey = Live();
+			using JourneyViewModel row = new JourneyViewModel(new RecordingCoordinator(), journey);
+			await row.SaveReadableLogAsync(() => throw new InvalidOperationException("Picker must not open without output"));
+			Assert.Equal("No output is available to save yet.", row.LogExportStatus);
+			journey.Output.Publish(Line("Synthetic output"));
+			await row.SaveReadableLogAsync(() => Task.FromResult<Stream?>(null));
+			Assert.Null(row.LogExportStatus);
+			Assert.False(row.IsSavingLog);
+			await row.SaveReadableLogAsync(() => throw new OperationCanceledException());
+			Assert.Equal("Log export cancelled.", row.LogExportStatus);
+			await row.SaveReadableLogAsync(() => Task.FromResult<Stream?>(new MemoryStream(new byte[1], writable: false)));
+			Assert.StartsWith("Could not save", row.LogExportStatus);
+			Assert.False(row.IsSavingLog);
+			Assert.Equal(JourneyState.Queued, journey.State);
+			Assert.Single(journey.Output.Snapshot);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void Large_log_realizes_only_visible_lines_when_reopening_detail(bool historical)
 		{
 			Application app = Assert.IsAssignableFrom<Application>(Application.Current);
@@ -355,7 +412,7 @@ namespace UnrealToolbox.Tests
 				Assert.NotNull(cancel.Command);
 				cancel.Command.Execute(null);
 				Assert.Equal(journey.Id, coordinator.CancelledId);
-				Button log = Assert.Single(detail.GetVisualDescendants().OfType<Button>(), button => button.Content is string text && text.StartsWith("Open log location", StringComparison.Ordinal));
+				Button log = Assert.Single(detail.GetVisualDescendants().OfType<Button>(), button => button.Content is string text && text.StartsWith("Replay data (JSONL)", StringComparison.Ordinal));
 				Assert.True(log.IsEnabled);
 				Assert.NotNull(log.Command);
 				log.Command.Execute(null);

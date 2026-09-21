@@ -153,7 +153,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 			if (!_byId.ContainsKey(journey.Id))
 			{
 #pragma warning disable CA2000 // InsertRow transfers ownership to this view model, which disposes every owned row.
-				JourneyViewModel row = new JourneyViewModel(_coordinator, journey);
+				JourneyViewModel row = new JourneyViewModel(_coordinator, journey, logger: _logger);
 #pragma warning restore CA2000
 				InsertRow(row);
 			}
@@ -217,7 +217,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 		try
 		{
 			Journey? past = _coordinator.LoadPastJourney(journeyId);
-			return past is null ? null : new JourneyViewModel(_coordinator, past, isHistorical: true);
+			return past is null ? null : new JourneyViewModel(_coordinator, past, isHistorical: true, logger: _logger);
 		}
 		catch (Exception ex)
 		{
@@ -325,7 +325,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 			// A summary row scanned from disk is superseded by the live full VM once the journey goes active.
 			RemoveRow(existing);
 		}
-		JourneyViewModel vm = new JourneyViewModel(_coordinator, journey);
+		JourneyViewModel vm = new JourneyViewModel(_coordinator, journey, logger: _logger);
 		InsertRow(vm);
 		SelectedJourney ??= vm;
 		RaiseListState();
@@ -563,10 +563,11 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	/// Wraps the journey — its package (label + avatar + facets), its state, and its lifecycle times — and subscribes
 	/// for state + output updates.
 	/// </summary>
-	public JourneyViewModel(IUnrealOnboardCoordinator coordinator, Journey journey, bool isHistorical = false)
+	public JourneyViewModel(IUnrealOnboardCoordinator coordinator, Journey journey, bool isHistorical = false, ILogger? logger = null)
 	{
 		_coordinator = coordinator;
 		_journey = journey;
+		_exportLogger = logger;
 		_package = journey.Pass;
 		_id = journey.Id;
 		_displayName = journey.DisplayName;
@@ -601,7 +602,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	/// Builds an independent VM over the same journey for a standalone window — its own subscriptions and lifetime, so
 	/// closing the window never disturbs this list row.
 	/// </summary>
-	internal JourneyViewModel CloneForWindow() => new JourneyViewModel(_coordinator, _journey, _isHistorical);
+	internal JourneyViewModel CloneForWindow() => new JourneyViewModel(_coordinator, _journey, _isHistorical, _exportLogger);
 
 	public void Dispose()
 	{
