@@ -19,6 +19,12 @@ void UPCGMultiSelectSettings::PostLoad()
 {
 	Super::PostLoad();
 
+	// Clear the enum reference kept by assets saved.
+	if (SelectionMode != EPCGControlFlowSelectionMode::Enum)
+	{
+		EnumSelection.Class = nullptr;
+	}
+
 #if WITH_EDITOR
 	// @todo_pcg To be behind a version bump in 5.5. Cannot do that in an hotfix
 	// Make sure we rename the pin properties that were serialized with a localized text. Since we can't exactly match the text
@@ -80,6 +86,13 @@ void UPCGMultiSelectSettings::OnOverrideSettingsDuplicatedInternal(bool bSkipped
 #if WITH_EDITOR
 void UPCGMultiSelectSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	// Do not hold a reference to the enum asset when the node no longer selects on an enum.
+	// Do it before calling Super to avoid having to depend on stale reference (for CRC for example)
+	if (SelectionMode != EPCGControlFlowSelectionMode::Enum)
+	{
+		EnumSelection.Class = nullptr;
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// Only need to change the pin labels if the options have changed

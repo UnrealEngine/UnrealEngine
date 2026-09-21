@@ -204,7 +204,10 @@ void FEnumSelectorDetails::UpdateEnumClass(const TSharedPtr<FString>& EnumString
 		if (EnumValueComboBox)
 		{
 			EnumValueComboBox->RefreshOptions();
-			EnumValueComboBox->SetSelectedItem(EnumValueSourceOptions[0]);
+			if (!EnumValueSourceOptions.IsEmpty())
+			{
+				EnumValueComboBox->SetSelectedItem(EnumValueSourceOptions[0]);
+			}
 		}
 	}
 }
@@ -240,46 +243,36 @@ void FEnumSelectorDetails::InitializeClassComboBox()
 
 void FEnumSelectorDetails::InitializeClassComboBoxSelection()
 {
-	bool bEnumFound = false;
 	ClassSelection.Reset();
 	ValueSelection = NAME_None;
 
-	// The selector is already defined, so use the struct data. Note: this is costly, but is needed to get the pointer to the correct widget option
-	if (UEnum* SelectedEnum = GetSelectedEnumClass())
+	// Leave the selection empty until the user picks a class, otherwise building this row makes the owning asset reference an arbitrary enum
+	UEnum* SelectedEnum = GetSelectedEnumClass();
+	if (!SelectedEnum)
 	{
-		const TSharedPtr<FString>* SelectedOption = EnumClassSourceOptions.FindByPredicate([SelectedEnum](const TSharedPtr<FString>& InString)
-		{
-			return SelectedEnum->GetName() == *InString;
-		});
-
-		// If an enum is selected, reload the options for this enum.
-		// If the selected value is valid (name is different of None), we're good.
-		if (SelectedOption)
-		{
-			ClassSelection = *SelectedOption;
-
-			ReloadValueOptions();
-			ValueSelection = SelectedEnum->GetNameByValue(GetSelectedEnumValue());
-			bEnumFound = ValueSelection != NAME_None;
-		}
+		return;
 	}
 
-	// The selector is null or the enum is invalid, so default to the first option
-	if (!bEnumFound)
+	// Needed to get the pointer to the correct widget option
+	const TSharedPtr<FString>* SelectedOption = EnumClassSourceOptions.FindByPredicate([SelectedEnum](const TSharedPtr<FString>& InString)
 	{
-		if (!ClassSelection)
-		{
-			// Note: already verified this wasn't empty earlier
-			UpdateEnumClass(EnumClassSourceOptions[0]);
-			ClassSelection = EnumClassSourceOptions[0];
-		}
+		return SelectedEnum->GetName() == *InString;
+	});
 
-		// In the off chance that the enum has no options or only a MAX value
-		if (!EnumValueSourceOptions.IsEmpty())
-		{
-			UpdateEnumValue(EnumValueSourceOptions[0]);
-			ValueSelection = EnumValueSourceOptions[0];
-		}
+	if (!SelectedOption)
+	{
+		return;
+	}
+
+	ClassSelection = *SelectedOption;
+	ReloadValueOptions();
+
+	// Select the first option when the serialized value no longer exists in the enum
+	ValueSelection = SelectedEnum->GetNameByValue(GetSelectedEnumValue());
+	if (ValueSelection == NAME_None && !EnumValueSourceOptions.IsEmpty())
+	{
+		UpdateEnumValue(EnumValueSourceOptions[0]);
+		ValueSelection = EnumValueSourceOptions[0];
 	}
 }
 
@@ -324,7 +317,7 @@ EVisibility FEnumSelectorDetails::IsValueSelectionVisible() const
 FText FEnumSelectorDetails::GetSelectedEnumClassText() const
 {
 	const FEnumSelector* Selector = GetEnumSelector();
-	return Selector->Class ? Selector->Class->GetDisplayNameText() : FText::FromString(*EnumClassSourceOptions[0]);
+	return (Selector && Selector->Class) ? Selector->Class->GetDisplayNameText() : LOCTEXT("NoEnumClassSelected", "None");
 }
 
 FText FEnumSelectorDetails::GetSelectedEnumValueText() const
