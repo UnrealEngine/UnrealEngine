@@ -17,12 +17,12 @@ struct FDynamicMeshSelectableVisibilityInputs
 	FIntRect RegionRect;
 };
 
-void AddDynamicMeshSelectablePointVisibilityPass(
+void AddDynamicMeshSelectableVertexVisibilityPass(
 	FRDGBuilder& GraphBuilder,
 	const FDynamicMeshSelectableVisibilityInputs& Inputs,
 	const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer,
-	FRDGBufferRef RenderablePositions,
-	FRDGBufferRef SelectablePerRenderable,
+	FRDGBufferRef VertexPositionPerPoint,
+	FRDGBufferRef SelectableVertexPerPoint,
 	FRDGBufferRef OutputBuffer);
 
 }

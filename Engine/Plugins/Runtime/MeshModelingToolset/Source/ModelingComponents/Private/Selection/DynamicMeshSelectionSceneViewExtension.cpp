@@ -77,12 +77,15 @@ void FDynamicMeshSelectionSceneViewExtension::SetSelectable(FDynamicMeshSelectab
 	DisplayState.ModeRenderData = MoveTemp(ModeRenderData);
 	DisplayState.SelectionMask.Reset();
 	DisplayState.HoverMask.Reset();
+	DisplayState.SoftWeights.Reset();
 	bDisplayDirty = true;
 }
 
-void FDynamicMeshSelectionSceneViewExtension::SetSelection(FDynamicMeshSelectableBitMaskGPUPtr Mask)
+void FDynamicMeshSelectionSceneViewExtension::SetSelection(
+	FDynamicMeshSelectableBitMaskGPUPtr Mask, FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights)
 {
 	DisplayState.SelectionMask = MoveTemp(Mask);
+	DisplayState.SoftWeights = MoveTemp(SoftWeights);
 	bDisplayDirty = true;
 }
 
@@ -183,6 +186,7 @@ void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
 	FDynamicMeshSelectableOverlayInputs OverlayInputs;
 	OverlayInputs.SelectionMask = DisplayState_RenderThread.SelectionMask;
 	OverlayInputs.HoverMask = DisplayState_RenderThread.HoverMask;
+	OverlayInputs.SoftWeights = DisplayState_RenderThread.SoftWeights;
 	OverlayInputs.LocalToWorld = DisplayState_RenderThread.LocalToWorld;
 	OverlayInputs.Style = DisplayState_RenderThread.Style;
 

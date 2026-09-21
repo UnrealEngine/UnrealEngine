@@ -11,55 +11,55 @@
 namespace UE::Geometry
 {
 
-void AddDynamicMeshSelectablePointVisibilityPass(
+void AddDynamicMeshSelectableVertexVisibilityPass(
 	FRDGBuilder& GraphBuilder,
 	const FDynamicMeshSelectableVisibilityInputs& Inputs,
 	const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer,
-	FRDGBufferRef RenderablePositions,
-	FRDGBufferRef SelectablePerRenderable,
+	FRDGBufferRef VertexPositionPerPoint,
+	FRDGBufferRef SelectableVertexPerPoint,
 	FRDGBufferRef OutputBuffer)
 {
 	check(IsInRenderingThread());
 
 	check(VisibilityBuffer.IsValid());
-	check(RenderablePositions != nullptr);
-	check(SelectablePerRenderable != nullptr);
+	check(VertexPositionPerPoint != nullptr);
+	check(SelectableVertexPerPoint != nullptr);
 
 	const FIntRect& RegionRect = Inputs.RegionRect;
 
-	const uint32 NumRenderables = SelectablePerRenderable->Desc.NumElements;
-	if (RegionRect.Width() <= 0 || RegionRect.Height() <= 0 || Inputs.NumSelectables == 0 || NumRenderables == 0)
+	const uint32 NumPoints = SelectableVertexPerPoint->Desc.NumElements;
+	if (RegionRect.Width() <= 0 || RegionRect.Height() <= 0 || Inputs.NumSelectables == 0 || NumPoints == 0)
 	{
 		return;
 	}
 
-	check(RenderablePositions->GetSize() == NumRenderables * sizeof(FVector3f));
+	check(VertexPositionPerPoint->GetSize() == NumPoints * sizeof(FVector3f));
 
-	FDynamicMeshSelectableVisibilityCS::FParameters* Parameters =
-		GraphBuilder.AllocParameters<FDynamicMeshSelectableVisibilityCS::FParameters>();
+	FDynamicMeshSelectableVertexVisibilityCS::FParameters* Parameters =
+		GraphBuilder.AllocParameters<FDynamicMeshSelectableVertexVisibilityCS::FParameters>();
 	Parameters->Occlusion = GetDynamicMeshSelectableOcclusionParameters(GraphBuilder, VisibilityBuffer);
 
-	Parameters->NumRenderables = NumRenderables;
+	Parameters->NumPoints = NumPoints;
 	Parameters->NumSelectables = (uint32)Inputs.NumSelectables;
 
 	Parameters->RegionMin = RegionRect.Min;
 	Parameters->RegionSize = RegionRect.Size();
 
-	Parameters->RenderablePositions = GraphBuilder.CreateSRV(RenderablePositions, PF_R32_FLOAT);
-	Parameters->SelectablePerRenderable = GraphBuilder.CreateSRV(SelectablePerRenderable, PF_R32_UINT);
+	Parameters->VertexPositionPerPoint = GraphBuilder.CreateSRV(VertexPositionPerPoint, PF_R32_FLOAT);
+	Parameters->SelectableVertexPerPoint = GraphBuilder.CreateSRV(SelectableVertexPerPoint, PF_R32_UINT);
 
 	Parameters->VisibilityTriangleIndex = VisibilityBuffer.TriangleIndex;
 
 	Parameters->OutVisibleSelectableMask = GraphBuilder.CreateUAV(OutputBuffer);
 
-	TShaderMapRef<FDynamicMeshSelectableVisibilityCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FDynamicMeshSelectableVertexVisibilityCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("DynamicMeshSelection.SelectableVisibility"),
+		RDG_EVENT_NAME("DynamicMeshSelection.SelectableVertexVisibility"),
 		ComputeShader,
 		Parameters,
-		FComputeShaderUtils::GetGroupCount((int32)NumRenderables, (int32)FDynamicMeshSelectableVisibilityCS::ThreadGroupSize));
+		FComputeShaderUtils::GetGroupCount((int32)NumPoints, (int32)FDynamicMeshSelectableVertexVisibilityCS::ThreadGroupSize));
 }
 
 }

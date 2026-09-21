@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "DynamicMeshSelectableOverlayCommon.ush"
+
+Buffer<uint> SelectableFacePerTriangle;
+
+static const float TriangleOpacity = 0.5f;
+
+struct FTriangleOverlayVertexShaderInput
+{
+	uint TriangleCornerIndex : SV_VertexID;
+	uint TriangleIndex : SV_InstanceID;
+	float3 TriangleCornerPositionA : ATTRIBUTE0;
+	float3 TriangleCornerPositionB : ATTRIBUTE1;
+	float3 TriangleCornerPositionC : ATTRIBUTE2;
+};
+
+struct FTriangleOverlayInterpolants
+{
+	float4 Position : SV_POSITION;
+	nointerpolation uint SelectableIndex : TEXCOORD0;
+};
+
+void TriangleOverlayVS(FTriangleOverlayVertexShaderInput In, out FTriangleOverlayInterpolants Out)
+{
+	Out = (FTriangleOverlayInterpolants)0;
+	Out.SelectableIndex = SelectableFacePerTriangle[In.TriangleIndex];
+
+	const float3 CornerPosition = In.TriangleCornerIndex == 0u
+		? In.TriangleCornerPositionA
+		: (In.TriangleCornerIndex == 1u ? In.TriangleCornerPositionB : In.TriangleCornerPositionC);
+	Out.Position = mul(float4(CornerPosition, 1.0f), LocalToClip);
+}
+
+void TriangleOverlayPS(FTriangleOverlayInterpolants In, out float4 OutColor : SV_Target0)
+{
+	const bool bSelected = IsBitSet(SelectionMask, In.SelectableIndex);
+	const bool bHovered = IsBitSet(HoverMask, In.SelectableIndex);
+	if (!bSelected && !bHovered)
+	{
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	if (IsOccludedByScene(In.Position.z, int2(In.Position.xy)))
+	{
+		discard;
+	}
+
+	OutColor = PremultiplyOverlayColor(GetOverlayColor(bSelected, bHovered, UnselectedColor), TriangleOpacity);
+}

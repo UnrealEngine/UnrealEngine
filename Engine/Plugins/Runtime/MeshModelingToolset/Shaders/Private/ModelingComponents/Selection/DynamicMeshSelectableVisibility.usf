@@ -7,11 +7,11 @@
 int2 RegionMin;
 int2 RegionSize;
 
-uint NumRenderables;
+uint NumPoints;
 uint NumSelectables;
 
-Buffer<float> RenderablePositions;
-Buffer<uint> SelectablePerRenderable;
+Buffer<float> VertexPositionPerPoint;
+Buffer<uint> SelectableVertexPerPoint;
 
 Texture2D<uint> VisibilityTriangleIndex;
 
@@ -20,10 +20,10 @@ RWStructuredBuffer<uint> OutVisibleSelectableMask;
 static const int OccluderSearchRadius = 1;
 static const uint MaxOccluderCandidates = 9u;
 
-float3 LoadRenderablePosition(uint RenderableIndex)
+float3 LoadPointPosition(uint PointIndex)
 {
-	const uint Offset = RenderableIndex * 3u;
-	return float3(RenderablePositions[Offset], RenderablePositions[Offset + 1u], RenderablePositions[Offset + 2u]);
+	const uint Offset = PointIndex * 3u;
+	return float3(VertexPositionPerPoint[Offset], VertexPositionPerPoint[Offset + 1u], VertexPositionPerPoint[Offset + 2u]);
 }
 
 bool IsPointVisible(float3 Position, float2 PixelPosition, int2 CenterPosition)
@@ -69,21 +69,21 @@ bool IsPointVisible(float3 Position, float2 PixelPosition, int2 CenterPosition)
 }
 
 [numthreads(THREAD_GROUP_SIZE, 1, 1)]
-void SelectableVisibilityCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+void SelectableVertexVisibilityCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const uint RenderableIndex = DispatchThreadId.x;
-	if (RenderableIndex >= NumRenderables)
+	const uint PointIndex = DispatchThreadId.x;
+	if (PointIndex >= NumPoints)
 	{
 		return;
 	}
 
-	const uint SelectableIndex = SelectablePerRenderable[RenderableIndex];
+	const uint SelectableIndex = SelectableVertexPerPoint[PointIndex];
 	if (SelectableIndex >= NumSelectables)
 	{
 		return;
 	}
 
-	const float3 Position = LoadRenderablePosition(RenderableIndex);
+	const float3 Position = LoadPointPosition(PointIndex);
 	float2 PixelPosition;
 	if (!TryProjectToViewPixelPosition(Position, PixelPosition))
 	{

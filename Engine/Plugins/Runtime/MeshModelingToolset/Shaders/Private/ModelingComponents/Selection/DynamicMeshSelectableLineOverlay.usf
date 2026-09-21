@@ -1,0 +1,220 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "DynamicMeshSelectableOverlayCommon.ush"
+#include "DynamicMeshSelectableOcclusion.ush"
+
+float LineWidthPixels;
+uint bDrawSelected;
+uint MaxVertexID;
+float4 SoftSelectedColor;
+
+Buffer<uint> SelectableEdgePerLine;
+Buffer<uint> VertexIDPairPerLine;
+StructuredBuffer<float> SoftWeightPerVertexID;
+
+struct FLineOverlayVertexShaderInput
+{
+	uint InstancedQuadVertexIndex : SV_VertexID;
+	uint LineIndex : SV_InstanceID;
+	float3 LineStartPosition : ATTRIBUTE0;
+	float3 LineEndPosition : ATTRIBUTE1;
+};
+
+struct FLineOverlayInterpolants
+{
+	float4 Position : SV_POSITION;
+	nointerpolation uint SelectableIndex : TEXCOORD0;
+	nointerpolation float4 LineStartAndEndPixels : TEXCOORD1;
+	nointerpolation float2 LineStartAndEndDepth : TEXCOORD2;
+	nointerpolation float3 LineStartLocalPosition : TEXCOORD3;
+	nointerpolation float3 LineEndLocalPosition : TEXCOORD4;
+	nointerpolation float2 LineStartAndEndClipW : TEXCOORD5;
+	nointerpolation float2 LineStartAndEndSoftWeight : TEXCOORD6;
+};
+
+float GetLineHalfPlaneCoverage(float SignedDistancePixels, float2 ProjectedPixelSize)
+{
+	const float MaximumPixelWidth = max(max(ProjectedPixelSize.x, ProjectedPixelSize.y), 1e-5f);
+	const float MinimumPixelWidth = min(ProjectedPixelSize.x, ProjectedPixelSize.y);
+	const float DistancePixels = abs(SignedDistancePixels);
+	if (DistancePixels <= (MaximumPixelWidth - MinimumPixelWidth) * 0.5f)
+	{
+		return saturate(0.5f + SignedDistancePixels / MaximumPixelWidth);
+	}
+
+	const float CornerDistancePixels = max((MaximumPixelWidth + MinimumPixelWidth) * 0.5f - DistancePixels, 0.0f);
+	const float CornerCoverage = CornerDistancePixels * CornerDistancePixels
+		/ (2.0f * MaximumPixelWidth * max(MinimumPixelWidth, 1e-5f));
+	return SignedDistancePixels < 0.0f ? CornerCoverage : 1.0f - CornerCoverage;
+}
+
+float LoadSoftWeight(uint VertexID)
+{
+	return VertexID < MaxVertexID ? SoftWeightPerVertexID[VertexID] : 0.0f;
+}
+
+float4 GetNotSelectedColor(float SoftWeight)
+{
+	if (SoftWeight <= 0.0f)
+	{
+		return UnselectedColor;
+	}
+
+	const float4 ZeroWeightColor = float4(0.0f, 0.0f, 0.0f, SoftSelectedColor.a);
+	return SoftWeight < 0.5f
+		? lerp(ZeroWeightColor, SoftSelectedColor, SoftWeight * 2.0f)
+		: lerp(SoftSelectedColor, SelectedColor, saturate(SoftWeight * 2.0f - 1.0f));
+}
+
+bool ClipLineToNearPlane(
+	inout float4 Start, inout float4 End, inout float3 StartLocal, inout float3 EndLocal,
+	inout float2 StartAndEndSoftWeight)
+{
+	const float StartDistance = Start.w - Start.z;
+	const float EndDistance = End.w - End.z;
+	if (StartDistance < 0.0f && EndDistance < 0.0f)
+	{
+		return false;
+	}
+
+	if (StartDistance < 0.0f || EndDistance < 0.0f)
+	{
+		const float IntersectionParameter = StartDistance / (StartDistance - EndDistance);
+		const float4 Intersection = lerp(Start, End, IntersectionParameter);
+		const float3 IntersectionLocal = lerp(StartLocal, EndLocal, IntersectionParameter);
+		const float IntersectionSoftWeight = lerp(StartAndEndSoftWeight.x, StartAndEndSoftWeight.y, IntersectionParameter);
+		if (StartDistance < 0.0f)
+		{
+			Start = Intersection;
+			StartLocal = IntersectionLocal;
+			StartAndEndSoftWeight.x = IntersectionSoftWeight;
+		}
+		else
+		{
+			End = Intersection;
+			EndLocal = IntersectionLocal;
+			StartAndEndSoftWeight.y = IntersectionSoftWeight;
+		}
+	}
+
+	return true;
+}
+
+bool IsLineFragmentVisible(float2 LinePixelPosition, float3 LineLocalPosition)
+{
+	const float2 PixelPosition = LinePixelPosition * ViewSize / UnscaledViewSize - SceneDepthJitterPixels;
+	const int2 SamplePosition = int2(floor(PixelPosition));
+	if (any(SamplePosition < 0) || any(SamplePosition >= int2(ViewSize)))
+	{
+		return true;
+	}
+
+	const uint TriangleIndex = UnpackTriangleIndex(VisibilityTriangleIndex.Load(int3(SamplePosition, 0)));
+	if (TriangleIndex == NoTriangle)
+	{
+		return true;
+	}
+
+	return !IsOccludedByTriangle(TriangleIndex, LineLocalPosition, PixelPosition);
+}
+
+void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolants Out)
+{
+	Out = (FLineOverlayInterpolants)0;
+	Out.SelectableIndex = SelectableEdgePerLine[In.LineIndex];
+
+	const bool bSelected = IsBitSet(SelectionMask, Out.SelectableIndex);
+	const bool bHovered = IsBitSet(HoverMask, Out.SelectableIndex);
+	if ((bSelected || bHovered) != (bDrawSelected != 0u))
+	{
+		Out.Position = CulledClipPosition;
+		return;
+	}
+
+	float4 StartClip = mul(float4(In.LineStartPosition, 1.0f), LocalToClip);
+	float4 EndClip = mul(float4(In.LineEndPosition, 1.0f), LocalToClip);
+	float3 StartLocal = In.LineStartPosition;
+	float3 EndLocal = In.LineEndPosition;
+	const uint LineVertexBase = In.LineIndex * 2u;
+	float2 StartAndEndSoftWeight = float2(
+		LoadSoftWeight(VertexIDPairPerLine[LineVertexBase]),
+		LoadSoftWeight(VertexIDPairPerLine[LineVertexBase + 1u]));
+	if (!ClipLineToNearPlane(StartClip, EndClip, StartLocal, EndLocal, StartAndEndSoftWeight))
+	{
+		Out.Position = CulledClipPosition;
+		return;
+	}
+
+	const float2 StartPixels = ClipToViewPixelPosition(StartClip, UnscaledViewSize);
+	const float2 EndPixels = ClipToViewPixelPosition(EndClip, UnscaledViewSize);
+	const float2 LineDelta = EndPixels - StartPixels;
+	const float LineLengthSquared = dot(LineDelta, LineDelta);
+	const float2 LineDirection = LineLengthSquared > 1e-8f ? LineDelta * rsqrt(LineLengthSquared) : float2(1.0f, 0.0f);
+	const float2 AcrossLine = float2(-LineDirection.y, LineDirection.x);
+
+	const bool bEnd = (In.InstancedQuadVertexIndex & 2u) != 0u;
+	const bool bPositiveSide = (In.InstancedQuadVertexIndex & 1u) != 0u;
+	const float2 PixelScale = UnscaledViewSize / ViewSize;
+	const float HalfSizePixels = LineWidthPixels * 0.5f + max(PixelScale.x, PixelScale.y);
+	const float2 OffsetPixels = HalfSizePixels
+		* (LineDirection * (bEnd ? 1.0f : -1.0f) + AcrossLine * (bPositiveSide ? 1.0f : -1.0f));
+
+	Out.Position = bEnd ? EndClip : StartClip;
+	Out.Position.xy += OffsetPixels * float2(2.0f, -2.0f) / UnscaledViewSize * Out.Position.w;
+	Out.LineStartAndEndPixels = float4(StartPixels, EndPixels);
+	Out.LineStartAndEndDepth = float2(StartClip.z / StartClip.w, EndClip.z / EndClip.w);
+	Out.LineStartLocalPosition = StartLocal;
+	Out.LineEndLocalPosition = EndLocal;
+	Out.LineStartAndEndClipW = float2(StartClip.w, EndClip.w);
+	Out.LineStartAndEndSoftWeight = StartAndEndSoftWeight;
+}
+
+void LineOverlayPS(FLineOverlayInterpolants In, out float4 OutColor : SV_Target0)
+{
+	const bool bSelected = IsBitSet(SelectionMask, In.SelectableIndex);
+	const bool bHovered = IsBitSet(HoverMask, In.SelectableIndex);
+
+	const float2 FragmentPixels = In.Position.xy * UnscaledViewSize / ViewSize;
+	const float2 StartPixels = In.LineStartAndEndPixels.xy;
+	const float2 LineDelta = In.LineStartAndEndPixels.zw - StartPixels;
+	const float LineLengthSquared = dot(LineDelta, LineDelta);
+	const float LineParameter = LineLengthSquared > 1e-8f
+		? saturate(dot(FragmentPixels - StartPixels, LineDelta) / LineLengthSquared) : 0.0f;
+	const float2 LinePixelPosition = StartPixels + LineParameter * LineDelta;
+	const float DistancePixels = length(FragmentPixels - LinePixelPosition);
+	const float HalfLineWidthPixels = LineWidthPixels * 0.5f;
+	const float2 LineDirection = LineLengthSquared > 1e-8f ? LineDelta * rsqrt(LineLengthSquared) : float2(1.0f, 0.0f);
+	const float2 AcrossLine = float2(-LineDirection.y, LineDirection.x);
+	const bool bOnLineSegment = LineParameter > 0.0f && LineParameter < 1.0f;
+	const float2 DistanceDirection = bOnLineSegment || DistancePixels <= 1e-5f
+		? AcrossLine : (FragmentPixels - LinePixelPosition) / DistancePixels;
+	const float2 ProjectedPixelSize = abs(DistanceDirection) * UnscaledViewSize / ViewSize;
+	const float FragmentCoverage = saturate(
+		GetLineHalfPlaneCoverage(HalfLineWidthPixels - DistancePixels, ProjectedPixelSize)
+		- GetLineHalfPlaneCoverage(-HalfLineWidthPixels - DistancePixels, ProjectedPixelSize));
+
+	const float LineDeviceDepth = lerp(In.LineStartAndEndDepth.x, In.LineStartAndEndDepth.y, LineParameter);
+	const float2 ClipW = In.LineStartAndEndClipW;
+	const float LineLocalParameter = LineParameter * ClipW.x / max(LineParameter * ClipW.x + (1.0f - LineParameter) * ClipW.y, 1e-6f);
+	const float3 LineLocalPosition = lerp(In.LineStartLocalPosition, In.LineEndLocalPosition, LineLocalParameter);
+	if (FragmentCoverage <= 0.0f || !IsLineFragmentVisible(LinePixelPosition, LineLocalPosition))
+	{
+		discard;
+	}
+
+	float SurfaceDeviceDepth;
+	const bool bOnTargetSurface = TryGetSurfaceDeviceDepth(In.Position.xy, SurfaceDeviceDepth);
+	const float SceneTestDeviceDepth = bOnTargetSurface ? SurfaceDeviceDepth : LineDeviceDepth;
+	if (IsOccludedByScene(SceneTestDeviceDepth, int2(In.Position.xy)))
+	{
+		discard;
+	}
+
+	const float4 NotSelectedColor = lerp(
+		GetNotSelectedColor(In.LineStartAndEndSoftWeight.x),
+		GetNotSelectedColor(In.LineStartAndEndSoftWeight.y),
+		LineLocalParameter);
+	const float4 OverlayColor = GetOverlayColor(bSelected, bHovered, NotSelectedColor);
+	OutColor = PremultiplyOverlayColor(OverlayColor, FragmentCoverage * saturate(OverlayColor.a));
+}

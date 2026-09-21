@@ -54,17 +54,6 @@ void UDynamicMeshSelectionVisualizerV2::SetEnabled(bool bEnabledIn)
 
 void UDynamicMeshSelectionVisualizerV2::SetInActiveTransformation(bool bInActiveTransformationIn)
 {
-	if (bInActiveTransformation == bInActiveTransformationIn)
-	{
-		return;
-	}
-
-	bInActiveTransformation = bInActiveTransformationIn;
-
-	if (ViewExtension.IsValid())
-	{
-		ViewExtension->SetVisible(IsPresented());
-	}
 }
 
 void UDynamicMeshSelectionVisualizerV2::MarkDirty(EGeometrySelectionVisualizerDirtyFlags Flags)
@@ -137,12 +126,17 @@ void UDynamicMeshSelectionVisualizerV2::SetSelection(
 	if (bSelectionChanged && ViewExtension.IsValid())
 	{
 		FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
+		FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
 		if (FDynamicMeshSelectables::IsModeSupported(SelectionMode))
 		{
 			SelectionMask = Selectables.MakeMask(Selection);
+			if (Selection.SoftSelectedVertices.IsEmpty() == false)
+			{
+				SoftWeights = Selectables.MakeSoftWeights(Selection);
+			}
 		}
 
-		ViewExtension->SetSelection(MoveTemp(SelectionMask));
+		ViewExtension->SetSelection(MoveTemp(SelectionMask), MoveTemp(SoftWeights));
 	}
 
 	EnumRemoveFlags(DirtyFlags, SelectionServedFlags);

@@ -1,0 +1,109 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DynamicMeshSelectionTriangleVisibility.ush"
+
+float4x4 LocalToClip;
+float2 UnscaledViewSize;
+float2 ViewSize;
+int2 ViewRectMin;
+float2 SceneDepthJitterPixels;
+
+float4 UnselectedColor;
+float4 SelectedColor;
+float4 HoverOverSelectedColor;
+float4 HoverOverUnselectedColor;
+
+float SceneDeviceDepthMinimumTolerance;
+float SceneDeviceDepthRelativeTolerance;
+float OcclusionSlopeWeight;
+
+uint NumSelectableWords;
+StructuredBuffer<uint> SelectionMask;
+StructuredBuffer<uint> HoverMask;
+
+Texture2D<uint> VisibilityTriangleIndex;
+Texture2D<float> VisibilityDepth;
+Texture2D<float2> VisibilityDepthGradient;
+Texture2D<float> SceneDepth;
+
+static const float4 CulledClipPosition = float4(0.0f, 0.0f, -1.0f, 1.0f);
+
+bool IsBitSet(StructuredBuffer<uint> Mask, uint Index)
+{
+	const uint WordIndex = Index >> 5u;
+	if (WordIndex >= NumSelectableWords)
+	{
+		return false;
+	}
+
+	return (Mask[WordIndex] & (1u << (Index & 31u))) != 0u;
+}
+
+float GetSurfaceDeviceDepth(int2 SamplePosition, float2 PixelPosition, float2 SurfaceDeviceDepthGradient)
+{
+	const float SurfaceDeviceDepth = VisibilityDepth.Load(int3(SamplePosition, 0));
+	const float2 SampleOffset = PixelPosition - (float2(SamplePosition) + 0.5f);
+	return saturate(SurfaceDeviceDepth + dot(SurfaceDeviceDepthGradient, SampleOffset));
+}
+
+bool TryGetSurfaceDeviceDepth(float2 ViewPixelPosition, out float OutSurfaceDeviceDepth)
+{
+	const float2 VisibilityPixelPosition = ViewPixelPosition - SceneDepthJitterPixels;
+	OutSurfaceDeviceDepth = 0.0f;
+
+	if (all(VisibilityPixelPosition >= 0.0f) && all(VisibilityPixelPosition < ViewSize))
+	{
+		const int2 SamplePosition = int2(VisibilityPixelPosition);
+		const uint TriangleIndex = UnpackTriangleIndex(VisibilityTriangleIndex.Load(int3(SamplePosition, 0)));
+		if (TriangleIndex != NoTriangle)
+		{
+			const float2 SurfaceDeviceDepthGradient = VisibilityDepthGradient.Load(int3(SamplePosition, 0));
+			OutSurfaceDeviceDepth = GetSurfaceDeviceDepth(SamplePosition, VisibilityPixelPosition, SurfaceDeviceDepthGradient);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+float LoadSceneDeviceDepth(int2 ViewPixelPosition)
+{
+	const int2 TexturePixelPosition = ViewRectMin + clamp(ViewPixelPosition, int2(0, 0), int2(ViewSize) - 1);
+	return SceneDepth.Load(int3(TexturePixelPosition, 0));
+}
+
+bool IsOccludedByScene(float SceneTestDeviceDepth, int2 ViewPixelPosition)
+{
+	const float SceneDeviceDepth = LoadSceneDeviceDepth(ViewPixelPosition);
+	if (SceneDeviceDepth <= 0.0f)
+	{
+		return false;
+	}
+
+	const int HorizontalOffset = ViewPixelPosition.x + 1 < int(ViewSize.x) ? 1 : -1;
+	const int VerticalOffset = ViewPixelPosition.y + 1 < int(ViewSize.y) ? 1 : -1;
+
+	const float SceneDeviceDepthHorizontal = LoadSceneDeviceDepth(ViewPixelPosition + int2(HorizontalOffset, 0));
+	const float SceneDeviceDepthVertical = LoadSceneDeviceDepth(ViewPixelPosition + int2(0, VerticalOffset));
+
+	const float SceneDeviceDepthSlope = abs(SceneDeviceDepthHorizontal - SceneDeviceDepth) + abs(SceneDeviceDepthVertical - SceneDeviceDepth);
+	const float DeviceDepthTolerance =
+		max(SceneDeviceDepthMinimumTolerance, max(SceneTestDeviceDepth, SceneDeviceDepth) * SceneDeviceDepthRelativeTolerance)
+		+ SceneDeviceDepthSlope * OcclusionSlopeWeight;
+
+	return SceneDeviceDepth > SceneTestDeviceDepth + DeviceDepthTolerance;
+}
+
+float4 GetOverlayColor(bool bSelected, bool bHovered, float4 NotSelectedColor)
+{
+	return bHovered
+		? (bSelected ? HoverOverSelectedColor : HoverOverUnselectedColor)
+		: (bSelected ? SelectedColor : NotSelectedColor);
+}
+
+float4 PremultiplyOverlayColor(float4 OverlayColor, float Alpha)
+{
+	return float4(OverlayColor.rgb * Alpha, Alpha);
+}

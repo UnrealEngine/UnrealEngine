@@ -49,7 +49,7 @@ public:
 private:
 	bool IsPresented() const
 	{
-		return bEnabled && bInActiveTransformation == false;
+		return bEnabled;
 	}
 
 	void SetSelectable(
@@ -63,5 +63,4 @@ private:
 		UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::None;
 
 	bool bEnabled = false;
-	bool bInActiveTransformation = false;
 };

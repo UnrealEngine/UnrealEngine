@@ -97,6 +97,31 @@ private:
 using FDynamicMeshSelectableBitMaskGPURef = TSharedRef<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>;
 using FDynamicMeshSelectableBitMaskGPUPtr = TSharedPtr<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>;
 
+struct FDynamicMeshSelectableSoftWeightsGPU
+{
+	explicit FDynamicMeshSelectableSoftWeightsGPU(int32 InMaxVertexID)
+		: MaxVertexID(InMaxVertexID)
+	{
+	}
+
+	int32 GetMaxVertexID() const
+	{
+		return MaxVertexID;
+	}
+
+	FRDGBufferRef AllocateForFill_RenderThread(FRDGBuilder& GraphBuilder);
+
+	FRDGBufferRef Register_RenderThread(FRDGBuilder& GraphBuilder) const;
+
+private:
+	const int32 MaxVertexID;
+
+	TRefCountPtr<FRDGPooledBuffer> Buffer;
+};
+
+using FDynamicMeshSelectableSoftWeightsGPURef = TSharedRef<FDynamicMeshSelectableSoftWeightsGPU, ESPMode::ThreadSafe>;
+using FDynamicMeshSelectableSoftWeightsGPUPtr = TSharedPtr<FDynamicMeshSelectableSoftWeightsGPU, ESPMode::ThreadSafe>;
+
 class FDynamicMeshSelectables
 {
 public:
@@ -155,6 +180,8 @@ public:
 
 	FDynamicMeshSelectableBitMaskGPURef MakeMask(const FGeometrySelection& Selection);
 
+	FDynamicMeshSelectableSoftWeightsGPURef MakeSoftWeights(const FGeometrySelection& Selection);
+
 private:
 	struct FMeshData
 	{
@@ -183,14 +210,14 @@ private:
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPairPerPolygroupEdgeSegment;
 			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerPolygroupEdgeSegment;
 
-			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPerRenderable;
+			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPerPoint;
 
-			TRefCountPtr<FRDGPooledBuffer> SelectableEdgePerRenderable;
+			TRefCountPtr<FRDGPooledBuffer> SelectableEdgePerLine;
 			TRefCountPtr<FRDGPooledBuffer> SelectableEdgePerTriangleEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectableFacePerTriangle;
 
-			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPerRenderable;
+			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPerPoint;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupEdgePerSegment;
 			TRefCountPtr<FRDGPooledBuffer> PolygroupEdgeSegmentPerTriangleEdge;

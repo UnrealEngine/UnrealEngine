@@ -17,6 +17,7 @@ struct FDynamicMeshSelectableOverlayInputs
 {
 	FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
 	FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
+	FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
 
 	FTransform LocalToWorld = FTransform::Identity;
 	FGeometrySelectionVisualizerStyle Style;
@@ -34,24 +35,25 @@ void AddDynamicMeshSelectablePointOverlayPass(
 	const FSceneView& View,
 	const FDynamicMeshSelectableOverlayInputs& Inputs,
 	FRDGTextureRef OverlayLayer,
-	FRDGBufferRef RenderablePositions,
-	FRDGBufferRef SelectablePerRenderable);
+	FRDGBufferRef VertexPositionPerPoint,
+	FRDGBufferRef SelectableVertexPerPoint);
 
 void AddDynamicMeshSelectableLineOverlayPass(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& View,
 	const FDynamicMeshSelectableOverlayInputs& Inputs,
 	FRDGTextureRef OverlayLayer,
-	FRDGBufferRef RenderablePositions,
-	FRDGBufferRef SelectablePerRenderable,
+	FRDGBufferRef VertexPositionPairPerLine,
+	FRDGBufferRef SelectableEdgePerLine,
+	FRDGBufferRef VertexIDPairPerLine,
 	bool bUseSelection = true);
 
-void AddDynamicMeshSelectableFaceOverlayPass(
+void AddDynamicMeshSelectableTriangleOverlayPass(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& View,
 	const FDynamicMeshSelectableOverlayInputs& Inputs,
 	FRDGTextureRef OverlayLayer,
-	FRDGBufferRef RenderablePositions,
-	FRDGBufferRef SelectablePerRenderable);
+	FRDGBufferRef VertexPositionsPerTriangleCorner,
+	FRDGBufferRef SelectableFacePerTriangle);
 
 }

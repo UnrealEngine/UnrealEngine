@@ -36,7 +36,7 @@ struct FGeometrySelectionVisualizerStyle
 	FLinearColor Selected = FLinearColor(0.982251f, 0.672443f, 0.029557f, .5f);
 	FLinearColor HoverOverSelected = FLinearColor(1.0f, 0.943014f, 0.74f);
 	FLinearColor HoverOverUnselected = FLinearColor(1.0f, 0.25f, 0.712328f, .5f);
-	FLinearColor SoftSelected = FLinearColor(0.063f, 0.161f, 0.71f, .5f);
+	FLinearColor SoftSelected = FLinearColor::Red;
 };
 
 } // end namespace Geometry

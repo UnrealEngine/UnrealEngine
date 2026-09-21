@@ -70,10 +70,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, TrianglePositions)
 END_SHADER_PARAMETER_STRUCT()
 
-class FDynamicMeshSelectableVisibilityCS : public FGlobalShader
+class FDynamicMeshSelectableVertexVisibilityCS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableVisibilityCS, MESHMODELINGTOOLSETSHADERS_API);
-	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableVisibilityCS, FGlobalShader);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableVertexVisibilityCS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableVertexVisibilityCS, FGlobalShader);
 
 public:
 	static constexpr uint32 ThreadGroupSize = 64;
@@ -81,14 +81,14 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
 
-		SHADER_PARAMETER(uint32, NumRenderables)
+		SHADER_PARAMETER(uint32, NumPoints)
 		SHADER_PARAMETER(uint32, NumSelectables)
 
 		SHADER_PARAMETER(FIntPoint, RegionMin)
 		SHADER_PARAMETER(FIntPoint, RegionSize)
 
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, RenderablePositions)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectablePerRenderable)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, VertexPositionPerPoint)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableVertexPerPoint)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
 
@@ -100,100 +100,143 @@ public:
 		const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
-enum class EDynamicMeshSelectableRenderableType : uint8
-{
-	Point,
-	Line,
-	Face,
-	MAX
-};
-
-class FDynamicMeshSelectableRenderableType : SHADER_PERMUTATION_ENUM_CLASS(
-	"RENDERABLE_TYPE", EDynamicMeshSelectableRenderableType);
-
 class FDynamicMeshSelectableOverlayLayerCount : SHADER_PERMUTATION_SPARSE_INT("OVERLAY_LAYER_COUNT", 1, 2);
 
-BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayVSParameters, )
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayCommonParameters, )
 	SHADER_PARAMETER(FMatrix44f, LocalToClip)
-
 	SHADER_PARAMETER(FVector2f, UnscaledViewSize)
 	SHADER_PARAMETER(FVector2f, ViewSize)
-	SHADER_PARAMETER(float, MaxPointSizePixels)
-	SHADER_PARAMETER(float, LineWidthPixels)
-	SHADER_PARAMETER(uint32, NumSelectableWords)
-	SHADER_PARAMETER(uint32, bDrawSelected)
-
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SelectionMask)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HoverMask)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectablePerRenderable)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayPSParameters, )
-	SHADER_PARAMETER(float, MaxPointSizePixels)
-	SHADER_PARAMETER(float, UnselectedPointSizePixels)
-	SHADER_PARAMETER(float, SelectedPointSizePixels)
-	SHADER_PARAMETER(float, LineWidthPixels)
-	SHADER_PARAMETER(FVector2f, UnscaledViewSize)
+	SHADER_PARAMETER(FIntPoint, ViewRectMin)
+	SHADER_PARAMETER(FVector2f, SceneDepthJitterPixels)
 
 	SHADER_PARAMETER(FVector4f, UnselectedColor)
 	SHADER_PARAMETER(FVector4f, SelectedColor)
 	SHADER_PARAMETER(FVector4f, HoverOverSelectedColor)
 	SHADER_PARAMETER(FVector4f, HoverOverUnselectedColor)
 
-	SHADER_PARAMETER(uint32, NumSelectableWords)
-
-	SHADER_PARAMETER(FIntPoint, ViewRectMin)
-	SHADER_PARAMETER(FVector2f, ViewSize)
-	SHADER_PARAMETER(FVector2f, SceneDepthJitterPixels)
-
 	SHADER_PARAMETER(float, SceneDeviceDepthMinimumTolerance)
 	SHADER_PARAMETER(float, SceneDeviceDepthRelativeTolerance)
 	SHADER_PARAMETER(float, OcclusionSlopeWeight)
 
-	SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
+	SHADER_PARAMETER(uint32, NumSelectableWords)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SelectionMask)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HoverMask)
 
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, VisibilityDepth)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, VisibilityDepthGradient)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, SceneDepth)
-
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleSelectableMask)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SelectionMask)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HoverMask)
 END_SHADER_PARAMETER_STRUCT()
 
-class FDynamicMeshSelectableOverlayVS : public FGlobalShader
+class FDynamicMeshSelectablePointOverlayVS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableOverlayVS, MESHMODELINGTOOLSETSHADERS_API);
-	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayVS, FGlobalShader);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectablePointOverlayVS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectablePointOverlayVS, FGlobalShader);
 
 public:
 	static constexpr uint32 NumVerticesPerPoint = 1;
-	static constexpr uint32 NumVerticesPerLine = 2;
-	static constexpr uint32 NumVerticesPerFace = 3;
 	static constexpr uint32 NumTrianglesPerQuad = 2;
-	static constexpr uint32 NumTrianglesPerFace = 1;
 
-	using FParameters = FDynamicMeshSelectableOverlayVSParameters;
-	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableRenderableType>;
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
+
+		SHADER_PARAMETER(float, MaxPointSizePixels)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableVertexPerPoint)
+	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
-	static void ModifyCompilationEnvironment(
-		const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
-class FDynamicMeshSelectableOverlayPS : public FGlobalShader
+class FDynamicMeshSelectablePointOverlayPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableOverlayPS, MESHMODELINGTOOLSETSHADERS_API);
-	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayPS, FGlobalShader);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectablePointOverlayPS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectablePointOverlayPS, FGlobalShader);
 
 public:
-	using FParameters = FDynamicMeshSelectableOverlayPSParameters;
-	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableRenderableType>;
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
+
+		SHADER_PARAMETER(float, MaxPointSizePixels)
+		SHADER_PARAMETER(float, UnselectedPointSizePixels)
+		SHADER_PARAMETER(float, SelectedPointSizePixels)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleSelectableMask)
+	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
-	static void ModifyCompilationEnvironment(
-		const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
+class FDynamicMeshSelectableLineOverlayVS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableLineOverlayVS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableLineOverlayVS, FGlobalShader);
+
+public:
+	static constexpr uint32 NumVerticesPerLine = 2;
+	static constexpr uint32 NumTrianglesPerQuad = 2;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
+
+		SHADER_PARAMETER(float, LineWidthPixels)
+		SHADER_PARAMETER(uint32, bDrawSelected)
+		SHADER_PARAMETER(uint32, MaxVertexID)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableEdgePerLine)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexIDPairPerLine)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, SoftWeightPerVertexID)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+};
+
+class FDynamicMeshSelectableLineOverlayPS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableLineOverlayPS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableLineOverlayPS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
+
+		SHADER_PARAMETER(float, LineWidthPixels)
+		SHADER_PARAMETER(FVector4f, SoftSelectedColor)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+};
+
+class FDynamicMeshSelectableTriangleOverlayVS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableTriangleOverlayVS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableTriangleOverlayVS, FGlobalShader);
+
+public:
+	static constexpr uint32 NumVerticesPerTriangle = 3;
+	static constexpr uint32 NumTrianglesPerTriangle = 1;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableFacePerTriangle)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+};
+
+class FDynamicMeshSelectableTriangleOverlayPS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableTriangleOverlayPS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableTriangleOverlayPS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 };
 
 class FDynamicMeshSelectableOverlayComposePS : public FGlobalShader
@@ -217,6 +260,4 @@ public:
 };
 
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectionTriangleVertexDeclaration();
-MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableOverlayVertexDeclaration(EDynamicMeshSelectableRenderableType RenderableType);
-MESHMODELINGTOOLSETSHADERS_API uint32 GetDynamicMeshSelectableOverlayNumVerticesPerRenderable(EDynamicMeshSelectableRenderableType RenderableType);
-MESHMODELINGTOOLSETSHADERS_API uint32 GetDynamicMeshSelectableOverlayNumTrianglesPerRenderable(EDynamicMeshSelectableRenderableType RenderableType);
+MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableOverlayVertexDeclaration(uint32 NumVerticesPerInstance);

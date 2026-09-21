@@ -20,7 +20,7 @@ public:
 	void SetStyle(const FGeometrySelectionVisualizerStyle& Style);
 	void SetLocalToWorld(const FTransform& LocalToWorld);
 	void SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData);
-	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr Mask);
+	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr Mask, FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights);
 	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr Mask);
 
 	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer) override;
@@ -41,6 +41,7 @@ private:
 		FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData;
 		FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
 		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
+		FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
 
 		bool CanRenderOverlay_RenderThread() const
 		{
