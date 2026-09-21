@@ -9,7 +9,13 @@ void EncodeMonoAmbisonicMixIn(
 	TArrayView<const float> Src, TArrayView<float*> Dst, TArrayView<const float> AmbisonicGains)
 {
 	checkSlow(Dst.Num() == AmbisonicGains.Num());
-			
+
+	// An absent source encodes to nothing, so there is nothing to mix in.
+	if (Src.IsEmpty())
+	{
+		return;
+	}
+
 	const int32 NumFrames = Src.Num();
 	const int32 NumAmbisonicChannels = AmbisonicGains.Num();
 	const float* Gains = AmbisonicGains.GetData();
@@ -33,6 +39,22 @@ void DecodeMonoAmbisonicMixIn(
 	for (int32 ChannelIndex = 0; ChannelIndex < NumAmbisonicChannels; ++ChannelIndex)
 	{
 		ArrayMixIn(MakeArrayView(SrcChannels[ChannelIndex], NumFrames), Dst, Gains[ChannelIndex]);
+	}
+}
+
+void DecodeMonoAmbisonicSparseMixIn(
+	TArrayView<const TArrayView<const float>> Src, TArrayView<float> Dst, TArrayView<const float> AmbisonicGains)
+{
+	checkSlow(Src.Num() == AmbisonicGains.Num());
+
+	for (int32 ChannelIndex = 0; ChannelIndex < Src.Num(); ++ChannelIndex)
+	{
+		// Absent contributes nothing. Skipping it is the whole difference from the dense form, which
+		// needs a block of zeros to read instead.
+		if (!Src[ChannelIndex].IsEmpty())
+		{
+			ArrayMixIn(Src[ChannelIndex], Dst, AmbisonicGains[ChannelIndex]);
+		}
 	}
 }
 }

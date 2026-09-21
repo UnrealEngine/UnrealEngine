@@ -16,6 +16,33 @@ namespace Audio
 			MixGains);
 	}
 
+	void MultiMonoSparseMixUpOrDown(TArrayView<const TArrayView<const float>> InSrc, TArrayView<float*> InDst, const int32 NumFrames, TArrayView<const float> MixGains)
+	{
+		const int32 NumSrcChannels = InSrc.Num();
+		const int32 NumDstChannels = InDst.Num();
+		checkSlow(NumFrames > 0);
+		checkSlow(MixGains.Num() == NumSrcChannels * NumDstChannels);
+
+		for (int32 DstCh = 0; DstCh < NumDstChannels; ++DstCh)
+		{
+			const TArrayView<float> Dst = MakeArrayView(InDst[DstCh], NumFrames);
+			FMemory::Memzero(Dst.GetData(), NumFrames * sizeof(float));
+			for (int32 SrcCh = 0; SrcCh < NumSrcChannels; ++SrcCh)
+			{
+				// Absent contributes nothing at any gain, so it is skipped rather than read as zeros.
+				if (InSrc[SrcCh].IsEmpty())
+				{
+					continue;
+				}
+
+				if (const float ChannelGain = MixGains[DstCh + (SrcCh * NumDstChannels)]; !FMath::IsNearlyZero(ChannelGain))
+				{
+					ArrayMixIn(InSrc[SrcCh], Dst, ChannelGain);
+				}
+			}
+		}
+	}
+
 	void MultiMonoMixUpOrDown(TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames,TArrayView<const float> MixGains)
 	{
 		const int32 NumSrcChannels = InSrc.Num();

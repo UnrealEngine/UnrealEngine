@@ -8,4 +8,7 @@ namespace Audio
 {
 	SIGNALPROCESSING_API void EncodeMonoAmbisonicMixIn(TArrayView<const float> Src, TArrayView<float*> Dst, TArrayView<const float> AmbisonicGains);
 	SIGNALPROCESSING_API void DecodeMonoAmbisonicMixIn(TArrayView<const float*> Src, TArrayView<float> Dst, TArrayView<const float> AmbisonicGains);
+
+	// Sparse Version. (Treats Empty Views as Silence)	
+	SIGNALPROCESSING_API void DecodeMonoAmbisonicSparseMixIn(TArrayView<const TArrayView<const float>> Src, TArrayView<float> Dst, TArrayView<const float> AmbisonicGains);
 }

@@ -51,7 +51,10 @@ namespace Audio
 
 	SIGNALPROCESSING_API void MultiMonoMixUpOrDown(
 		TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames,TArrayView<const float> MixGains);
-	
+
+		// Sparse Version. (Treats Empty Views as Silence)	
+	SIGNALPROCESSING_API void MultiMonoSparseMixUpOrDown(
+		TArrayView<const TArrayView<const float>> InSrc, TArrayView<float*> InDst, const int32 NumFrames, TArrayView<const float> MixGains);
 }
 
 
