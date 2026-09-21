@@ -11,6 +11,7 @@
 #include "SceneView.h"
 #include "Internationalization/Internationalization.h"
 #include "SceneManagement.h"
+#include "SceneViewRenderStateAccess.h"
 #include "SystemTextures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceOcclusion)
@@ -233,15 +234,15 @@ void UNiagaraDataInterfaceOcclusion::SetShaderParameters(const FNiagaraDataInter
 	{
 		TConstStridedView<FSceneView> SimulationSceneViews = Context.GetComputeDispatchInterface().GetSimulationSceneViews();
 		const FSceneView* View = SimulationSceneViews.Num() > 0 ? &SimulationSceneViews[0] : nullptr;
-		FRDGTextureRef CloudTexture = View && View->State ? View->State->GetVolumetricCloudTexture(Context.GetGraphBuilder()) : nullptr;
+		FRDGTextureRef CloudTexture = View ? UE::SceneViewRenderStateAccess::GetVolumetricCloudTexture(*View, Context.GetGraphBuilder()) : nullptr;
 		if (CloudTexture == nullptr)
 		{
 			const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(Context.GetGraphBuilder());
 			CloudTexture = SystemTextures.BlackAlphaOne;
 		}
 		ShaderParameters->CloudVolumetricTexture = CloudTexture;
-		ShaderParameters->CloudVolumetricTextureUVScale = View && View->State ? View->State->GetVolumetricCloudTextureUVScale() : FVector2f(1.0f, 1.0f);
-		ShaderParameters->CloudVolumetricTextureUVMax = View && View->State ? View->State->GetVolumetricCloudTextureUVMax() : FVector2f(1.0f, 1.0f);
+		ShaderParameters->CloudVolumetricTextureUVScale = View ? UE::SceneViewRenderStateAccess::GetVolumetricCloudTextureUVScale(*View) : FVector2f(1.0f, 1.0f);
+		ShaderParameters->CloudVolumetricTextureUVMax = View ? UE::SceneViewRenderStateAccess::GetVolumetricCloudTextureUVMax(*View) : FVector2f(1.0f, 1.0f);
 	}
 	ShaderParameters->CloudVolumetricTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 }

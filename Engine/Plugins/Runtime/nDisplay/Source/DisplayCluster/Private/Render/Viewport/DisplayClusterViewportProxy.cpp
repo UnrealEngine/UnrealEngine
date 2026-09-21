@@ -6,6 +6,7 @@
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 #include "SceneTextures.h"
+#include "SceneViewRenderStateAccess.h"
 
 #include "Engine/TextureRenderTarget.h"
 
@@ -40,7 +41,7 @@ namespace UE::DisplayCluster::ViewportProxy
 		FDisplayClusterViewport_EyeAdaptationData OutEyeAdaptationData;
 		if (InSceneView.HasEyeAdaptationViewState())
 		{
-			OutEyeAdaptationData.LastAverageSceneLuminance = InSceneView.GetLastAverageSceneLuminance();
+			OutEyeAdaptationData.LastAverageSceneLuminance = UE::SceneViewRenderStateAccess::GetLastAverageSceneLuminance(InSceneView);
 		}
 
 		return OutEyeAdaptationData;

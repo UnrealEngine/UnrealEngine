@@ -17,6 +17,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraSortingGPU.h"
 #include "NiagaraStats.h"
+#include "SceneViewRenderStateAccess.h"
 #include "NiagaraSystemInstance.h"
 #include "ParticleSharedResources.h"
 #include "RayTracingInstance.h"
@@ -434,7 +435,7 @@ void FNiagaraRendererSprites::InitializeSortInfo(FParticleSpriteRenderData& Part
 		[](const FSceneView& View) -> const FViewMatrices&
 		{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (const FViewMatrices* ViewMatrices = View.State ? View.State->GetFrozenViewMatrices() : nullptr)
+			if (const FViewMatrices* ViewMatrices = UE::SceneViewRenderStateAccess::GetFrozenViewMatrices(View))
 			{
 				// Don't retrieve the cached matrices for shadow views
 				bool bIsShadow = View.GetDynamicMeshElementsShadowCullFrustum() != nullptr;

@@ -14,6 +14,7 @@
 #include "RenderGraphUtils.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
+#include "SceneViewRenderStateAccess.h"
 #include "SystemTextures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeCorePassMergeProxy)
@@ -183,7 +184,7 @@ namespace UE
 				}
 			}
 
-			const float PreExposure = InView.State ? InView.State->GetPreExposure() : 1.0f;
+			const float PreExposure = UE::SceneViewRenderStateAccess::GetPreExposure(InView);
 
 			FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 			if (!Output.IsValid())

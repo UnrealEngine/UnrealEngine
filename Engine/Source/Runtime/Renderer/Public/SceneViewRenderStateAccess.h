@@ -1,0 +1,51 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "HAL/Platform.h"
+#include "Math/MathFwd.h"
+#include "RenderGraphFwd.h"
+
+class FRDGBuilder;
+class FSceneView;
+struct FViewMatrices;
+
+/**
+ * Accessors for render side data in the scene view state using a FSceneView.
+ *
+ * View render state is produced while a view is being rendered, and reading it anywhere else is a bug.
+ * These are for modules outside the Renderer that run during rendering.
+ * 
+ * Game thread access to view state is being migrated to other paths, so do not add game thread callers here.
+ *
+ * Each accessor returns a documented default when the view has no state.
+ * Set r.SceneViewRenderStateAccess.ValidateThread to assert on callers that are not on the render thread.
+ */
+namespace UE::SceneViewRenderStateAccess
+{
+	/** Returns the last average scene luminance for the view, or zero if it has no eye adaptation state. */
+	RENDERER_API float GetLastAverageSceneLuminance(const FSceneView& InView);
+
+	/**
+	 * Returns the pre exposure scale applied to scene color, or 1 if the view has no state.
+	 * Produced on the render thread, so only meaningful while the view is being rendered.
+	 */
+	RENDERER_API float GetPreExposure(const FSceneView& InView);
+
+	/** Returns the view's volumetric cloud reconstruction texture, or null if the view has no state. */
+	RENDERER_API FRDGTextureRef GetVolumetricCloudTexture(const FSceneView& InView, FRDGBuilder& GraphBuilder);
+
+	/** Returns the UV scale for the volumetric cloud texture, or a unit scale if the view has no state. */
+	RENDERER_API FVector2f GetVolumetricCloudTextureUVScale(const FSceneView& InView);
+
+	/** Returns the UV max for the volumetric cloud texture, or a unit max if the view has no state. */
+	RENDERER_API FVector2f GetVolumetricCloudTextureUVMax(const FSceneView& InView);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	/**
+	 * Returns the matrices captured when rendering was frozen, or null if the view is not frozen or has no state.
+	 * Culling runs against these so the frozen view can be inspected.
+	 */
+	RENDERER_API const FViewMatrices* GetFrozenViewMatrices(const FSceneView& InView);
+#endif
+}

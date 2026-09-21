@@ -20,6 +20,7 @@
 #include "NiagaraSceneProxy.h"
 #include "NiagaraSortingGPU.h"
 #include "NiagaraStats.h"
+#include "SceneViewRenderStateAccess.h"
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraSystemInstance.h"
 #include "PipelineStateCache.h"
@@ -639,7 +640,7 @@ void FNiagaraRendererMeshes::InitializeSortInfo(const FParticleMeshRenderData& P
 		OutViewOrigin = View.ViewMatrices.GetViewOrigin();
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (const FViewMatrices* CachedViewMatrices = View.State ? View.State->GetFrozenViewMatrices() : nullptr)
+		if (const FViewMatrices* CachedViewMatrices = UE::SceneViewRenderStateAccess::GetFrozenViewMatrices(View))
 		{
 			// Use the frozen view for culling so we can test that it's working
 			OutViewOrigin = CachedViewMatrices->GetViewOrigin();

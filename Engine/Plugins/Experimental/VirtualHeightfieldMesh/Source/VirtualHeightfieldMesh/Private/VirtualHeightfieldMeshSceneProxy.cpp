@@ -17,6 +17,7 @@
 #include "RenderGraphUtils.h"
 #include "SceneInterface.h"
 #include "SceneView.h"
+#include "SceneViewRenderStateAccess.h"
 #include "TextureResource.h"
 #include "VirtualHeightfieldMeshComponent.h"
 #include "VirtualHeightfieldMeshVertexFactory.h"
@@ -605,7 +606,7 @@ void FVirtualHeightfieldMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				// Support the freezerendering mode. Use any frozen view state for culling.
-				const FViewMatrices* FrozenViewMatrices = MainView->State != nullptr ? MainView->State->GetFrozenViewMatrices() : nullptr;
+				const FViewMatrices* FrozenViewMatrices = UE::SceneViewRenderStateAccess::GetFrozenViewMatrices(*MainView);
 				if (FrozenViewMatrices != nullptr)
 				{
 					UserData->LodViewOrigin = (FVector3f)FrozenViewMatrices->GetViewOrigin();
@@ -879,7 +880,7 @@ namespace VirtualHeightfieldMesh
 	void GetViewData(FSceneView const* InSceneView, FViewData& OutViewData)
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		const FViewMatrices* FrozenViewMatrices = InSceneView->State != nullptr ? InSceneView->State->GetFrozenViewMatrices() : nullptr;
+		const FViewMatrices* FrozenViewMatrices = UE::SceneViewRenderStateAccess::GetFrozenViewMatrices(*InSceneView);
 		if (FrozenViewMatrices != nullptr)
 		{
 			OutViewData.ViewOrigin = FrozenViewMatrices->GetViewOrigin();
