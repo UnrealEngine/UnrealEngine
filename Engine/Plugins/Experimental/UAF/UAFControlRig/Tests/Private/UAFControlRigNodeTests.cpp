@@ -95,3 +95,50 @@ TEST_CASE("FUAFControlRig.RegistersOwnerComponentOnConstruction", "[UAF][UAFCont
 		Node = nullptr;
 	}
 }
+
+/**
+ * The node must survive its first update when the rig exposes nothing to bind to.
+ * A rig with no public variable and no control leaves the input property bag empty, and an empty bag
+ * has no struct at all. Reading the property descriptors off that null struct crashed the update.
+ */
+TEST_CASE("FUAFControlRig.UpdatesARigThatExposesNoBindableProperty", "[UAF][UAFControlRig][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TStrongObjectPtr<UPackage> HostObject(CreatePackage(TEXT("/Temp/UAFControlRigNodeTests_NoBindableProperty")));
+	REQUIRE_MESSAGE("Failed to create host object", HostObject.IsValid());
+
+	TStrongObjectPtr<USkeletalMeshComponent> MeshComponent(NewObject<USkeletalMeshComponent>(GetTransientPackage(), USkeletalMeshComponent::StaticClass(), TEXT("TestMeshComponentNoBindableProperty"), RF_Transient));
+	REQUIRE_MESSAGE("Failed to create skeletal mesh component", MeshComponent.IsValid());
+
+	FUAFAssetInstance AssetInstance;
+	Tests::FUAFControlRigNodeTests::SetSkeletalMeshComponent(AssetInstance.GetOrAddComponent<FUAFSystemOutputComponent>(), MeshComponent.Get());
+
+	// A bare UControlRig declares no public variable and no control, so the descriptor caches no binding
+	FUAFControlRigDesc Desc;
+	Desc.SetControlRigReference(FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UControlRig::StaticClass())));
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimNodePtr Node;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+
+		Node = Desc.CreateInstance(Context);
+		REQUIRE_MESSAGE("Control rig node should have been created", Node.GetReference() != nullptr);
+
+		UControlRig* ControlRig = Tests::FindControlRigOuteredTo(HostObject.Get());
+		REQUIRE_MESSAGE("Control rig instance should have been created", ControlRig != nullptr);
+
+		// The first update evaluates every binding once to cache the constant values. With no bindings to
+		// evaluate it must do nothing rather than read an empty bag
+		static_cast<FUAFControlRig*>(Node.GetReference())->PreUpdate(Context);
+
+		CHECK_MESSAGE("The node should still hold its rig after the update", Tests::FindControlRigOuteredTo(HostObject.Get()) == ControlRig);
+	}
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+		Node = nullptr;
+	}
+}
