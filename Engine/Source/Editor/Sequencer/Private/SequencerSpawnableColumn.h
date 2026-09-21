@@ -25,7 +25,7 @@ class FSequencerSpawnableColumn : public ISceneOutlinerColumn
 
 public:
 	FSequencerSpawnableColumn() {}
-	FSequencerSpawnableColumn(ISceneOutliner& InSceneOutliner) {}
+	FSequencerSpawnableColumn(ISceneOutliner& InSceneOutliner);
 
 	static FName GetID();
 
@@ -36,6 +36,12 @@ public:
 	virtual const TSharedRef< SWidget > ConstructRowWidget( FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row ) override;
 
 	const FSlateBrush* GetSpawnableIcon( FSceneOutlinerTreeItemRef TreeItem ) const;
+	
+	TWeakObjectPtr<AActor> GetActorFromItem(const ISceneOutlinerTreeItem& Item) const;
+	
+private:
+	/** Weak reference to the outliner widget that owns our list */
+	TWeakPtr< ISceneOutliner > WeakSceneOutliner;
 	
 };
 

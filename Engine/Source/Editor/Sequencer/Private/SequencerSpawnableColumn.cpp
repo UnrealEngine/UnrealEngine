@@ -6,7 +6,9 @@
 #include "GameFramework/Actor.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
+#include "ISceneOutliner.h"
 #include "ISceneOutlinerTreeItem.h"
+#include "SceneOutlinerHelpers.h"
 #include "Internationalization/Internationalization.h"
 #include "Layout/Margin.h"
 #include "Misc/Attribute.h"
@@ -35,6 +37,11 @@ FName FSequencerSpawnableColumn::GetID()
 FName FSequencerSpawnableColumn::GetColumnID()
 {
 	return GetID();
+}
+	
+FSequencerSpawnableColumn::FSequencerSpawnableColumn(ISceneOutliner& InSceneOutliner)
+	: WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(InSceneOutliner.AsShared()))
+{
 }
 
 SHeaderRow::FColumn::FArguments FSequencerSpawnableColumn::ConstructHeaderRowColumn()
@@ -69,15 +76,19 @@ const FSlateBrush* FSequencerSpawnableColumn::GetSpawnableIcon( FSceneOutlinerTr
 	{
 		static const FName SequencerActorTag(TEXT("SequencerActor"));
 		static const FName SequencerPreviewActorTag(TEXT("SequencerPreviewActor"));
-		if (const FActorTreeItem* ActorItem = (*TreeItem).CastTo<FActorTreeItem>())
+		if (const TWeakObjectPtr<AActor> Actor = GetActorFromItem(*TreeItem); Actor.IsValid())
 		{
-			AActor* Actor = ActorItem->Actor.Get();
-			bIsSpawned = Actor && Actor->ActorHasTag(SequencerActorTag);
-			bIsPreviewActor = Actor && Actor->ActorHasTag(SequencerPreviewActorTag);
+			bIsSpawned = Actor->ActorHasTag(SequencerActorTag);
+			bIsPreviewActor = Actor->ActorHasTag(SequencerPreviewActorTag);
 		}
 	}
 
 	return bIsPreviewActor ? ReplaceableBrush : bIsSpawned ? SpawnedBrush : NoSpawnedBrush;
+}
+	
+TWeakObjectPtr<AActor> FSequencerSpawnableColumn::GetActorFromItem(const ISceneOutlinerTreeItem& Item) const
+{
+	return SceneOutliner::FSceneOutlinerHelpers::GetActorFromOutlinerTreeItem(Item, WeakSceneOutliner.Pin());
 }
 
 }// End Sequencer namespace

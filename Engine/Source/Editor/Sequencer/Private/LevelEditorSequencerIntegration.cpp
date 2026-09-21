@@ -1178,7 +1178,7 @@ TSharedRef< ISceneOutlinerColumn > FLevelEditorSequencerIntegration::CreateSeque
 	check(BoundSequencers.Num() > 0);
 	check(BoundSequencers[0].Sequencer.IsValid());
 
-	return MakeShareable( new Sequencer::FSequencerSpawnableColumn() );
+	return MakeShareable( new Sequencer::FSequencerSpawnableColumn( SceneOutliner ) );
 }
 
 void FLevelEditorSequencerIntegration::AttachOutlinerColumn()
