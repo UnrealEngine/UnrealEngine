@@ -736,7 +736,7 @@ protected:
 
 	/** The source component from which to sample. Takes precedence over the direct mesh. Not exposed to the user, only indirectly accessible from blueprints. */
 	UPROPERTY(Transient)
-	TObjectPtr<USkinnedMeshComponent> SourceComponent;
+	TWeakObjectPtr<USkinnedMeshComponent> SourceComponent;
 
 public:
 	/** Reference to a user parameter if we're reading one. */
@@ -845,7 +845,7 @@ public:
 	/** Finds the skeletal mesh based on settings of the DI and the hierarchy of the object provided */
 	NIAGARA_API USkinnedAsset* GetSkinnedMesh(UNiagaraComponent* Component);
 
-	USkinnedMeshComponent* GetSourceComponent() const { return SourceComponent; }
+	USkinnedMeshComponent* GetSourceComponent() const { return SourceComponent.Get(); }
 	AActor* GetSourceActor() const { return SoftSourceActor.Get(); }
 
 	NIAGARA_API int32 CalculateLODIndexAndSamplingRegions(USkinnedAsset* SkinnedMesh, TArray<int32>& OutSamplingRegionIndices, bool& OutAllRegionsAreAreaWeighting) const;

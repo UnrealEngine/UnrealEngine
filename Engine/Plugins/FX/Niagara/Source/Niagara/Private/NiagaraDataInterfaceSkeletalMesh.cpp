@@ -1708,9 +1708,9 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 			// The binding exists, but no object is bound. Not warning here in case the user knows what they're doing.
 		}
 	}
-	else if (bTrySource && IsValid(SourceComponent))
+	else if (bTrySource && SourceComponent.IsValid())
 	{
-		FoundSkinnedComponent = SourceComponent;
+		FoundSkinnedComponent = SourceComponent.Get();
 	}
 	else if (bTrySource && SoftSourceActor.Get())
 	{
@@ -3822,11 +3822,9 @@ void UNiagaraDataInterfaceSkeletalMesh::BindSourceDelegates()
 	{
 		Source->OnEndPlay.AddDynamic(this, &UNiagaraDataInterfaceSkeletalMesh::OnSourceEndPlay);
 	}
-	else if (SourceComponent)
+	else if (USkinnedMeshComponent* Component = SourceComponent.Get())
 	{
-		UE_CLOGF(!UObjectBaseUtility::IsGarbageEliminationEnabled(), 
-			LogNiagara, Warning, "%ls: Unable to bind OnEndPlay for actor-less source component %ls, this may extend the lifetime of the component", 
-			*GetFullName(), *SourceComponent->GetPathName());
+		UE_LOGF(LogNiagara, Verbose, "%ls: Unable to bind OnEndPlay for actor-less source component %ls", *GetFullName(), *Component->GetPathName());
 	}
 }
 
