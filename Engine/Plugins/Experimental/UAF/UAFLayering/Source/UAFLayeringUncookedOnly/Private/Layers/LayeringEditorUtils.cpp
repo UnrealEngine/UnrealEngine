@@ -26,8 +26,8 @@ namespace UE::UAF::LayeringEditor
 	FText FUAFLayeringEditorUtils::GetAdditiveCounterpartLabel(const EUAFMakeDynamicAdditivePoseRole LayerRole)
 	{
 		return LayerRole == EUAFMakeDynamicAdditivePoseRole::Source
-			? LOCTEXT("AdditiveCounterpartBaseLabel", "Base Pose")
-			: LOCTEXT("AdditiveCounterpartSourceLabel", "Source Pose");
+			? LOCTEXT("AdditiveCounterpartBaseLabel", "Base Input Pose")
+			: LOCTEXT("AdditiveCounterpartSourceLabel", "Source Input Pose");
 	}
 
 	FText FUAFLayeringEditorUtils::GetAdditiveCounterpartToolTip(const EUAFMakeDynamicAdditivePoseRole LayerRole)

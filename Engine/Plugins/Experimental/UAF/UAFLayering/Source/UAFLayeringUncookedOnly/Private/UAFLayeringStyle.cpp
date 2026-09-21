@@ -32,6 +32,8 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	Set("LayerStack.OuterBorder", new FSlateRoundedBoxBrush(FStyleColors::Panel.GetSpecifiedColor(), 25.0f));
 	Set("LayerStack.InnerBorder", new FSlateRoundedBoxBrush(FStyleColors::Background.GetSpecifiedColor(), 10.0f));
 	Set("Layer.Background", new FSlateRoundedBoxBrush(FStyleColors::Panel.GetSpecifiedColor(), 10.0f));
+	// The base layer is squared off to set it apart from the stacked layers above it.
+	Set("Layer.BaseLayerBackground", new FSlateRoundedBoxBrush(FStyleColors::Panel.GetSpecifiedColor(), 0.0f));
 	Set("Layer.DisabledBackground", new FSlateRoundedBoxBrush(FStyleColors::Recessed.GetSpecifiedColor(), 10.0f));
 	Set("Layer.ContentBoxBackground", new FSlateRoundedBoxBrush(FStyleColors::Recessed.GetSpecifiedColor(), 6.0f, FSlateColor(FColor(77, 20, 110)), 3.5f));
 
@@ -51,6 +53,7 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	.SetPressedPadding(FMargin(0, 1, 0, 0)));
 	
 	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2D Icon20x20(20.0f, 20.0f);
 	const FVector2D Icon64x64(64.0f, 64.0f);
 	const FVector2D Icon32x32(32.0f, 32.0f);
 	
@@ -95,6 +98,7 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	{
 		SetContentRoot(LayeringPluginContentDir);
 		Set("Layer.AdditivePoseIconSmall", new IMAGE_BRUSH_SVG("Slate/AdditivePoseIcon", Icon16x16));
+		Set("Layer.AdditivePoseIconMedium", new IMAGE_BRUSH_SVG("Slate/AdditivePoseIcon", Icon20x20));
 		Set("Layer.NestedLayerPoseIconSmall", new IMAGE_BRUSH_SVG("Slate/AnimNestedLayers", Icon32x32));
 		SetContentRoot(EngineEditorSlateDir);
 	}

@@ -14,6 +14,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
@@ -259,8 +261,8 @@ void SLayer::Construct(const FArguments& InArgs)
 								.AutoHeight()
 								[
 									SNew(STextBlock)
-									.Text(LOCTEXT("OutputPoseLabel", "Output Pose"))
-									.ToolTipText(LOCTEXT("OutputPoseLabelToolTip", "The optionally cached pose output of this layer"))
+									.Text(LOCTEXT("OutputPoseLabel", "Layer Output Pose"))
+									.ToolTipText(LOCTEXT("OutputPoseLabelToolTip", "Set this to cache the output pose of this layer."))
 								]
 								+ SVerticalBox::Slot()
 								.Padding(20.0f, 0.0f)
@@ -289,78 +291,34 @@ void SLayer::Construct(const FArguments& InArgs)
 							.Value(0.55f)
 							.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 							[
-								SNew(SVerticalBox)
+								SNew(SHorizontalBox)
 								.Clipping(EWidgetClipping::ClipToBounds)
-								+ SVerticalBox::Slot()
-									.HAlign(HAlign_Left)
-									.AutoHeight()
-									.Padding(15.0f, 5.0f)
-									[
-										SNew(SHorizontalBox)
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(STextBlock)
-											.Text(LOCTEXT("AdditiveOutputPoseBindingLabel", "Output Additive Pose"))
-											.ToolTipText(LOCTEXT("AdditiveOutputPoseLabelToolTip", "The optionally cached additive pose output of this layer and another cached pose"))
-										]
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										.Padding(5.0f, 2.0f)
-										[
-											SNew(SImage)
-											.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AdditivePoseIconSmall")))
-											.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator"))
-										]
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											// Additive binding
-											SNew(SLayerMemberView)
-											.RowGenerator(LayerRowGenerator)
-											.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName))
-										]
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										.Padding(10.0f, 0.0f)
-										[
-											SNew(STextBlock)
-											.Text(LOCTEXT("CachedMeshSpaceLabel", "Mesh Space Additive"))
-										]
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(SLayerMemberView)
-											.RowGenerator(LayerRowGenerator)
-											.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, bCreateMeshSpaceAdditive))
-										]
-									]
-								+ SVerticalBox::Slot()
-								.HAlign(HAlign_Left)
-								.AutoHeight()
+								+ SHorizontalBox::Slot() // Dynamic additive settings rows
+								.AutoWidth()
+								.VAlign(VAlign_Top)
 								.Padding(15.0f, 5.0f)
 								[
-									SNew(SHorizontalBox)
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(STextBlock)
-											.Text(LOCTEXT("AdditiveRoleLabel", "Layer Role"))
-											.ToolTipText(LOCTEXT("AdditiveRoleLabelToolTip", "Whether this layer's own pose is the Source or the Base of its dynamic additive. The counterpart is supplied by the provided cached pose."))
-
-										]
-									+ SHorizontalBox::Slot()
-										.AutoWidth()
-										.Padding(5.0f, 0.0f)
-										[
-											// Source / Base role selector for this layer's cached dynamic additive
-											SNew(SLayerMemberView)
-											.RowGenerator(LayerRowGenerator)
-											.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerMakeDynamicAdditiveRole))
-										]
-									+ SHorizontalBox::Slot()
-										.AutoWidth()
-									.Padding(15.0f, 0.0f, 5.0f, 0.0f)
+									SNew(SGridPanel)
+									+ SGridPanel::Slot(0, 0)
+									.VAlign(VAlign_Center)
+									.Padding(0.0f, 2.0f)
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("AdditiveRoleLabel", "Layer Role"))
+										.ToolTipText(LOCTEXT("AdditiveRoleLabelToolTip", "Whether this layer's own pose is the Source or the Base of its dynamic additive. The counterpart is supplied by the provided cached pose."))
+									]
+									+ SGridPanel::Slot(1, 0)
+									.VAlign(VAlign_Center)
+									.Padding(5.0f, 2.0f)
+									[
+										// Source / Base role selector for this layer's cached dynamic additive
+										SNew(SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerMakeDynamicAdditiveRole))
+									]
+									+ SGridPanel::Slot(0, 1)
+									.VAlign(VAlign_Center)
+									.Padding(0.0f, 2.0f)
 									[
 										// Counterpart label tracks AdditiveRole: "Base Pose" when this layer is the Source, "Source Pose" when it is the Base.
 										SNew(STextBlock)
@@ -377,12 +335,73 @@ void SLayer::Construct(const FArguments& InArgs)
 												: FText::GetEmpty();
 										})
 									]
-									+ SHorizontalBox::Slot()
-										.AutoWidth()
+									+ SGridPanel::Slot(1, 1)
+									.VAlign(VAlign_Center)
+									.Padding(5.0f, 2.0f)
 									[
 										SNew(SLayerMemberView)
 										.RowGenerator(LayerRowGenerator)
 										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveCounterCachedPoseName))
+									]
+									+ SGridPanel::Slot(0, 2)
+									.VAlign(VAlign_Center)
+									.Padding(0.0f, 2.0f)
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("CachedMeshSpaceLabel", "Mesh Space Additive"))
+									]
+									+ SGridPanel::Slot(1, 2)
+									.VAlign(VAlign_Center)
+									.Padding(5.0f, 2.0f)
+									[
+										SNew(SLayerMemberView)
+										.RowGenerator(LayerRowGenerator)
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, bCreateMeshSpaceAdditive))
+									]
+								]
+								+ SHorizontalBox::Slot() // Cached additive pose output, centred against the full height of the settings rows
+								.FillWidth(1.0f)
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Fill)
+								.Padding(20.0f, 5.0f)
+								[
+									SNew(SBox)
+									.HAlign(HAlign_Center)
+									.VAlign(VAlign_Center)
+									[
+										SNew(SVerticalBox)
+										+ SVerticalBox::Slot()
+										.AutoHeight()
+										.Padding(0.0f, 0.0f, 0.0f, 5.0f)
+										[
+											SNew(STextBlock)
+											.Text(LOCTEXT("AdditiveOutputPoseBindingLabel", "Dynamic Additive Output Pose"))
+											.ToolTipText(LOCTEXT("AdditiveOutputPoseLabelToolTip", "Set this to create a dynamic additive pose of this layer and another cached pose and cache it."))
+										]
+										+ SVerticalBox::Slot()
+										.AutoHeight()
+										[
+											SNew(SHorizontalBox)
+											+ SHorizontalBox::Slot()
+											.AutoWidth()
+											.VAlign(VAlign_Center)
+											.Padding(0.0f, 5.0f)
+											[
+												SNew(SImage)
+												.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AdditivePoseIconMedium")))
+												.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator"))
+											]
+											+ SHorizontalBox::Slot()
+											.AutoWidth()
+											.VAlign(VAlign_Center)
+											.Padding(5.0f, 0.0f)
+											[
+												// Additive binding
+												SNew(SLayerMemberView)
+												.RowGenerator(LayerRowGenerator)
+												.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName))
+											]
+										]
 									]
 								]
 							]

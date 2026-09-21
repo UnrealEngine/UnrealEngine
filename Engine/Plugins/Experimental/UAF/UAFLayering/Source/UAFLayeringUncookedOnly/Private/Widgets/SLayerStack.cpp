@@ -224,7 +224,8 @@ void SLayerStack::Construct(const FArguments& InArgs)
 							+ SVerticalBox::Slot()
 							[
 								SNew(STextBlock)
-								.Text(LOCTEXT("FinalCachedPoseLabel", "Final Cached Pose"))
+								.Text(LOCTEXT("FinalCachedPoseLabel", "Layer Stack Output Pose"))
+								.ToolTipText(LOCTEXT("FinalCachedPoseTooltip", "Set this to cache the final output pose of the whole layer stack"))
 							]
 						]
 					]
