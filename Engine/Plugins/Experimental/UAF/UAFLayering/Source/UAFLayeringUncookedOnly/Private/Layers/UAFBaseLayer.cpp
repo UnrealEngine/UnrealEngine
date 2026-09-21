@@ -32,7 +32,8 @@ TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget(TWeakPtr<const UE::UAF::Lay
 		.VAlign(VAlign_Fill)
 		[
 			SNew(SBorder)
-				.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.Background")))
+				.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.BaseLayerBackground")))
+				.Padding(FMargin(0.0f, 20.0f))
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
@@ -67,7 +68,8 @@ TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget(TWeakPtr<const UE::UAF::Lay
 								[
 									// Base Layer Cached Pose
 									SNew(STextBlock)
-										.Text(FText::FromString(TEXT("Base Cached Pose")))
+										.Text(LOCTEXT("BaseLayerOutputPoseLabel", "Base Layer Output Pose"))
+										.ToolTipText(LOCTEXT("BaseLayerOutputPoseTooltip", "Set this to cache the pose of the base layer."))
 								]
 							+SVerticalBox::Slot()
 							.Padding(20.0f, 2.0f)
