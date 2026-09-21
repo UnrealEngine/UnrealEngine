@@ -22,6 +22,7 @@ public class ToolsetRegistry : ModuleRules
 			{
 				"AsyncFunctionResult",
 				"Core",
+				"ToolsetCore",
 			}
 			);
 

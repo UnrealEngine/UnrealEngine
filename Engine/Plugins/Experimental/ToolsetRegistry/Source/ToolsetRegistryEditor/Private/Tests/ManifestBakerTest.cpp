@@ -13,6 +13,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 
+#include "Tests/InterfaceToolsetTest.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/PluginManifestBaker.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
@@ -25,11 +26,12 @@ namespace
 {
 	const FName TestPluginName(TEXT("ToolsetRegistry"));
 	const FName TestToolsetKey(TEXT("ToolsetRegistryEditor.ManifestBakerTestToolset"));
+	const FName InterfaceOnlyToolsetKey(TEXT("ToolsetRegistryEditor.InterfaceOnlyToolset"));
 
 	struct FScopedRegistration
 	{
-		TSubclassOf<UToolsetDefinition> Class;
-		explicit FScopedRegistration(TSubclassOf<UToolsetDefinition> InClass)
+		TSubclassOf<UObject> Class;
+		explicit FScopedRegistration(TSubclassOf<UObject> InClass)
 			: Class(InClass)
 		{
 			UToolsetRegistry::RegisterToolsetClass(Class);
@@ -113,6 +115,32 @@ void FManifestBakerSpec::Define()
 			TestNull(TEXT("Unknown plugin manifest"),
 				BakeManifestForPlugin(
 					TEXT("DefinitelyNotAPluginName"), GetTransientPackage()));
+		});
+
+		Describe(TEXT("with an interface-only toolset registered"), [this]()
+		{
+			It(TEXT("bakes a class that implements the interface without deriving UToolsetDefinition"), [this]()
+			{
+				FScopedRegistration InterfaceOnlyRegistration(
+					UInterfaceOnlyToolset::StaticClass());
+				const TStrongObjectPtr<UToolsetRegistryManifest> InterfaceOnlyManifest(
+					BakeManifestForPlugin(TestPluginName, GetTransientPackage()));
+				if (!InterfaceOnlyManifest.IsValid())
+				{
+					AddError(TEXT("Manifest missing"));
+					return;
+				}
+				const FToolsetManifestEntry* Entry =
+					InterfaceOnlyManifest->Toolsets.Find(InterfaceOnlyToolsetKey);
+				if (!Entry)
+				{
+					AddError(FString::Printf(TEXT("Toolset entry %s missing"),
+						*InterfaceOnlyToolsetKey.ToString()));
+					return;
+				}
+				TestNotNull(TEXT("GetInterfaceOnlyValue entry"),
+					Entry->Tools.Find(FName("GetInterfaceOnlyValue")));
+			});
 		});
 
 		Describe(TEXT("with the test toolset registered"), [this]()

@@ -49,6 +49,9 @@ public class UnrealConsoleRuntime : ModuleRules
 			// UCMcpIntegration; ToolsetRegistryEditor provides UToolsetLibrary (SetObjectProperties, ...)
 			// used by UCAssetToolset. ToolsetRegistryEngine (the GEngine-backed WorldContextObject
 			// resolver) is intentionally NOT pulled in: UnrealConsole is headless with no GEngine.
+			// ToolsetCore provides IToolsetProvider/UToolsetProvider, named directly in
+			// UnrealConsoleStartup.cpp's UToolsetProvider::StaticClass() call.
+			"ToolsetCore",
 			"ToolsetRegistry",
 			"ToolsetRegistryEditor",
 

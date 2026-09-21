@@ -2,55 +2,127 @@
 
 #include "AutomationTestToolset.h"
 
-#include "AutomationGroupFilter.h"
 #include "AutomationControllerSettings.h"
+#include "AutomationGroupFilter.h"
 #include "AutomationState.h"
-#include "AutomationTestToolsetSubsystem.h"
+#include "Containers/Ticker.h"
 #include "Editor.h"
+#include "HAL/IConsoleManager.h"
 #include "IAutomationControllerManager.h"
+#include "IAutomationControllerModule.h"
 #include "IAutomationReport.h"
+#include "ISessionInfo.h"
+#include "ISessionManager.h"
+#include "ISessionServicesModule.h"
+#include "Misc/App.h"
 #include "Misc/FilterCollection.h"
+#include "Subsystems/SubsystemCollection.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogAutomationTestToolsetTools, Log, All);
+static bool bEnableAutomationTestToolset = true;
 
-// Returns the subsystem only if both it and its automation controller are valid.
-// Tools that need a working controller use this; DiscoverTests bypasses it since
-// it must work before the controller is fully initialized.
-static UAutomationTestToolsetSubsystem* GetSubsystem()
+static void OnEnableAutomationTestToolsetChanged(IConsoleVariable* Variable)
 {
 	if (GEditor == nullptr)
 	{
-		return nullptr;
+		return;
 	}
-	UAutomationTestToolsetSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAutomationTestToolsetSubsystem>();
-	if (Subsystem == nullptr || !Subsystem->GetAutomationController().IsValid())
+
+	if (UAutomationTestToolset* Toolset = GEditor->GetEditorSubsystem<UAutomationTestToolset>())
 	{
-		return nullptr;
+		Toolset->SetToolsetEnabled(Variable->GetBool());
 	}
-	return Subsystem;
+}
+
+static FAutoConsoleVariableRef CVarEnableAutomationTestToolset(
+	TEXT("AutomationTestToolset.Enable"),
+	bEnableAutomationTestToolset,
+	TEXT("Enable or disable AutomationTestToolset registration. When disabled, its tools will not appear in the MCP tool list."),
+	FConsoleVariableDelegate::CreateStatic(&OnEnableAutomationTestToolsetChanged),
+	ECVF_Default);
+
+void UAutomationTestToolset::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	IAutomationControllerModule& ControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>("AutomationController");
+	AutomationController = ControllerModule.GetAutomationController();
+
+	TestsAvailableHandle = AutomationController->OnTestsAvailable().AddUObject(this, &UAutomationTestToolset::HandleTestsAvailable);
+	TestsRefreshedHandle = AutomationController->OnTestsRefreshed().AddUObject(this, &UAutomationTestToolset::HandleTestsRefreshed);
+
+	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAutomationTestToolset::OnTick));
+
+	SetToolsetEnabled(bEnableAutomationTestToolset);
+}
+
+void UAutomationTestToolset::Deinitialize()
+{
+	FTSTicker::RemoveTicker(TickerHandle);
+
+	if (AutomationController.IsValid())
+	{
+		AutomationController->OnTestsAvailable().Remove(TestsAvailableHandle);
+		AutomationController->OnTestsRefreshed().Remove(TestsRefreshedHandle);
+	}
+
+	if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
+	{
+		PendingDiscoveryResult->SetError(TEXT("Subsystem shutting down"));
+	}
+	PendingDiscoveryResult.Reset();
+
+	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
+	{
+		PendingRunResult->SetError(TEXT("Subsystem shutting down"));
+	}
+	PendingRunResult.Reset();
+
+	SetToolsetEnabled(false);
+	Super::Deinitialize();
+}
+
+void UAutomationTestToolset::SetToolsetEnabled(bool bEnabled)
+{
+	// RegisterToolsetClass returns void and can bail without registering, so assuming success
+	// here would latch the flag on and stop the guard below ever retrying.
+	if (bEnabled && !bToolsetRegistered)
+	{
+		UToolsetRegistry::RegisterToolsetClass(UAutomationTestToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
+			UAutomationTestToolset::StaticClass());
+	}
+	else if (!bEnabled && bToolsetRegistered)
+	{
+		UToolsetRegistry::UnregisterToolsetClass(UAutomationTestToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
+			UAutomationTestToolset::StaticClass());
+	}
+}
+
+UObject* UAutomationTestToolset::ResolveToolDispatchTarget() const
+{
+	return GEditor ? GEditor->GetEditorSubsystem<UAutomationTestToolset>() : nullptr;
 }
 
 // Developer iteration recipe (Python, run via run_python_file or similar):
 //
 //   import importlib, my_pkg.tests.test_foo
 //   importlib.reload(my_pkg.tests.test_foo)
-//   unreal.AutomationTestToolset.discover_tests(b_force_rediscover=True)
+//   unreal.ToolsetRegistry.execute_tool(
+//       "AutomationTestToolset.AutomationTestToolset", "DiscoverTests",
+//       '{"bForceRediscover": true}')
+//
+// The tools declare no BlueprintCallable specifier, so PyGenUtil does not expose them as
+// methods on the class or on the subsystem instance; execute_tool dispatches through the
+// registry, which is the same path an agent takes.
 //
 // The existing PythonTestRunner stays put - its FPythonAutomationTest::GetTests
 // re-calls unittest_runner.discover_tests, which walks the reloaded module dict
 // and yields any added or removed test methods.
 UAsyncFunctionResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRediscover)
 {
-	UAutomationTestToolsetSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAutomationTestToolsetSubsystem>() : nullptr;
-	if (Subsystem == nullptr)
-	{
-		UAsyncFunctionResultBool* ErrorResult = NewObject<UAsyncFunctionResultBool>();
-		ErrorResult->SetError(TEXT("AutomationTestToolsetSubsystem is not available"));
-		return ErrorResult;
-	}
-
-	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
-	if (!bForceRediscover && Controller.IsValid() && Controller->GetFilteredReports().Num() > 0)
+	if (!bForceRediscover && AutomationController.IsValid() && AutomationController->GetFilteredReports().Num() > 0)
 	{
 		UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
 		Result->SetValue(true);
@@ -61,8 +133,8 @@ UAsyncFunctionResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRedis
 	// FAutomationTestFramework. Each registered test's GetTests() runs again, picking up
 	// any Python modules that were reloaded mid-session.
 	UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
-	Subsystem->SetPendingDiscoveryResult(Result);
-	Subsystem->RequestWorkerDiscovery();
+	SetPendingDiscoveryResult(Result);
+	RequestWorkerDiscovery();
 	return Result;
 }
 
@@ -70,17 +142,15 @@ FAutomationTestListResult UAutomationTestToolset::ListTests(const FString& NameF
 {
 	FAutomationTestListResult ListResult;
 
-	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
-	if (Subsystem == nullptr)
+	if (!AutomationController.IsValid())
 	{
 		return ListResult;
 	}
 
-	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
-	TArray<TSharedPtr<IAutomationReport>>& TopLevelReports = Controller->GetFilteredReports();
+	TArray<TSharedPtr<IAutomationReport>>& TopLevelReports = AutomationController->GetFilteredReports();
 
 	TArray<TSharedPtr<IAutomationReport>> LeafReports;
-	UAutomationTestToolsetSubsystem::CollectLeafReports(TopLevelReports, LeafReports);
+	CollectLeafReports(TopLevelReports, LeafReports);
 
 	for (const TSharedPtr<IAutomationReport>& Report : LeafReports)
 	{
@@ -116,11 +186,10 @@ FAutomationTestListResult UAutomationTestToolset::ListTests(const FString& NameF
 
 UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTests(const TArray<FString>& TestNames)
 {
-	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
-	if (Subsystem == nullptr)
+	if (!AutomationController.IsValid())
 	{
 		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("AutomationTestToolsetSubsystem is not available"));
+		ErrorResult->SetError(TEXT("Automation controller is not available"));
 		return ErrorResult;
 	}
 
@@ -131,29 +200,26 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTests(const TA
 		return ErrorResult;
 	}
 
-	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
-
-	Controller->StopTests();
-	Controller->SetEnabledTests(TestNames);
+	AutomationController->StopTests();
+	AutomationController->SetEnabledTests(TestNames);
 
 	UToolCallAsyncResultAutomationTestRun* Result = NewObject<UToolCallAsyncResultAutomationTestRun>();
-	Subsystem->SetPendingRunResult(Result, TestNames);
+	SetPendingRunResult(Result, TestNames);
 
-	Controller->RunTests(true);
+	AutomationController->RunTests(true);
 
 	// Enable completion polling only after RunTests has set the controller to Running.
-	Subsystem->EnableRunResultPolling();
+	EnableRunResultPolling();
 
 	return Result;
 }
 
 UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(const FString& FilterExpression)
 {
-	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
-	if (Subsystem == nullptr)
+	if (!AutomationController.IsValid())
 	{
 		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("AutomationTestToolsetSubsystem is not available"));
+		ErrorResult->SetError(TEXT("Automation controller is not available"));
 		return ErrorResult;
 	}
 
@@ -239,8 +305,7 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(
 		return ErrorResult;
 	}
 
-	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
-	Controller->StopTests();
+	AutomationController->StopTests();
 
 	// Two-pass filter so the runner actually picks the right set:
 	//   1. Widen the filter to the full tree and disable everything. The
@@ -253,23 +318,23 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(
 	//      O(LeafReports * RequestedNames) per-leaf membership check that
 	//      FAutomationReport::SetEnabledTests does in the explicit-names path.
 	TSharedPtr<AutomationFilterCollection> EmptyFilters = MakeShared<AutomationFilterCollection>();
-	Controller->SetFilter(EmptyFilters);
-	Controller->SetVisibleTestsEnabled(false);
+	AutomationController->SetFilter(EmptyFilters);
+	AutomationController->SetVisibleTestsEnabled(false);
 
 	TSharedPtr<AutomationFilterCollection> FilterCollection = MakeShared<AutomationFilterCollection>();
 	TSharedPtr<FAutomationGroupFilter> GroupFilter = MakeShared<FAutomationGroupFilter>(FiltersList);
 	FilterCollection->Add(GroupFilter);
-	Controller->SetFilter(FilterCollection);
-	Controller->SetVisibleTestsEnabled(true);
+	AutomationController->SetFilter(FilterCollection);
+	AutomationController->SetVisibleTestsEnabled(true);
 
 	TArray<FString> EnabledNames;
-	Controller->GetEnabledTestNames(EnabledNames);
+	AutomationController->GetEnabledTestNames(EnabledNames);
 
 	if (EnabledNames.IsEmpty())
 	{
 		// Widen the tree back before returning; SetFilter above narrowed it.
-		Controller->SetFilter(EmptyFilters);
-		Controller->SetVisibleTestsEnabled(true);
+		AutomationController->SetFilter(EmptyFilters);
+		AutomationController->SetVisibleTestsEnabled(true);
 
 		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
 		ErrorResult->SetError(FString::Printf(TEXT("No automation tests matched filter '%s'"), *FilterExpression));
@@ -277,50 +342,46 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(
 	}
 
 	UToolCallAsyncResultAutomationTestRun* Result = NewObject<UToolCallAsyncResultAutomationTestRun>();
-	Subsystem->SetPendingRunResult(Result, EnabledNames);
-	Subsystem->SetRestoreFilterOnComplete(true);
+	SetPendingRunResult(Result, EnabledNames);
+	bRestoreFilterOnComplete = true;
 
-	Controller->RunTests(true);
-	Subsystem->EnableRunResultPolling();
+	AutomationController->RunTests(true);
+	EnableRunResultPolling();
 
 	return Result;
 }
 
 FAutomationTestRunResults UAutomationTestToolset::GetTestResults()
 {
-	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
-	if (Subsystem == nullptr)
+	if (!AutomationController.IsValid())
 	{
 		return FAutomationTestRunResults();
 	}
 
-	return UAutomationTestToolsetSubsystem::BuildRunResults(Subsystem->GetAutomationController(), Subsystem->GetRunningTestNames());
+	return BuildRunResults(AutomationController, RunningTestNames);
 }
 
 FAutomationControllerStatus UAutomationTestToolset::GetTestStatus()
 {
 	FAutomationControllerStatus Status;
 
-	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
-	if (Subsystem == nullptr)
+	Status.State = TEXT("Disabled");
+
+	if (!AutomationController.IsValid())
 	{
-		Status.State = TEXT("Disabled");
 		return Status;
 	}
 
-	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
-
-	Status.State = TEXT("Disabled");
-	switch (Controller->GetTestState())
+	switch (AutomationController->GetTestState())
 	{
 	case EAutomationControllerModuleState::Ready:    Status.State = TEXT("Ready");    break;
 	case EAutomationControllerModuleState::Running:  Status.State = TEXT("Running");  break;
 	case EAutomationControllerModuleState::Disabled: Status.State = TEXT("Disabled"); break;
 	}
 
-	TArray<TSharedPtr<IAutomationReport>> EnabledReports = Controller->GetEnabledReports();
+	TArray<TSharedPtr<IAutomationReport>> EnabledReports = AutomationController->GetEnabledReports();
 	TArray<TSharedPtr<IAutomationReport>> LeafReports;
-	UAutomationTestToolsetSubsystem::CollectLeafReports(EnabledReports, LeafReports);
+	CollectLeafReports(EnabledReports, LeafReports);
 
 	for (const TSharedPtr<IAutomationReport>& Report : LeafReports)
 	{
@@ -345,26 +406,245 @@ FAutomationControllerStatus UAutomationTestToolset::GetTestStatus()
 		}
 	}
 
-	Status.NumEnabled = Controller->GetEnabledTestsNum();
+	Status.NumEnabled = AutomationController->GetEnabledTestsNum();
 
 	return Status;
 }
 
 bool UAutomationTestToolset::StopTests()
 {
-	UAutomationTestToolsetSubsystem* Subsystem = GetSubsystem();
-	if (Subsystem == nullptr)
+	if (!AutomationController.IsValid())
 	{
 		return false;
 	}
 
-	Subsystem->GetAutomationController()->StopTests();
+	AutomationController->StopTests();
 
-	UToolCallAsyncResultAutomationTestRun* PendingResult = Subsystem->GetPendingRunResult();
-	if (PendingResult != nullptr && !PendingResult->bIsComplete)
+	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
 	{
-		PendingResult->SetError(TEXT("Tests stopped by user"));
+		PendingRunResult->SetError(TEXT("Tests stopped by user"));
 	}
 
 	return true;
+}
+
+void UAutomationTestToolset::RequestWorkerDiscovery()
+{
+	if (!SessionManager.IsValid())
+	{
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+		SessionManager = SessionServicesModule.GetSessionManager();
+	}
+	DiscoveryElapsedSeconds = 0.0f;
+	bDiscoveryRequested = true;
+	bWorkersRequested = false;
+}
+
+void UAutomationTestToolset::SetPendingDiscoveryResult(UAsyncFunctionResultBool* InResult)
+{
+	if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
+	{
+		PendingDiscoveryResult->SetError(TEXT("Superseded by new discovery request"));
+	}
+	PendingDiscoveryResult = TStrongObjectPtr<UAsyncFunctionResultBool>(InResult);
+}
+
+void UAutomationTestToolset::SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames)
+{
+	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
+	{
+		PendingRunResult->SetError(TEXT("Superseded by new test run"));
+	}
+	PendingRunResult = TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun>(InResult);
+	RunningTestNames = TSet<FString>(InTestNames);
+}
+
+void UAutomationTestToolset::EnableRunResultPolling()
+{
+	bWaitingForResults = true;
+}
+
+bool UAutomationTestToolset::OnTick(float DeltaTime)
+{
+	if (!AutomationController.IsValid())
+	{
+		return true;
+	}
+
+	IAutomationControllerModule::Get().Tick();
+	AutomationController->Tick();
+
+	// Discovery: find local session, request workers, wait for test list.
+	// The timeout covers the entire process until HandleTestsRefreshed resolves
+	// the pending discovery result.
+	if (bDiscoveryRequested)
+	{
+		DiscoveryElapsedSeconds += DeltaTime;
+
+		if (DiscoveryElapsedSeconds > DiscoveryTimeoutSeconds)
+		{
+			bDiscoveryRequested = false;
+			if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
+			{
+				PendingDiscoveryResult->SetError(TEXT("Discovery timed out"));
+				PendingDiscoveryResult.Reset();
+			}
+		}
+		else if (SessionManager.IsValid())
+		{
+			TSharedPtr<ISessionInfo> SelectedSession = SessionManager->GetSelectedSession();
+			if (!SelectedSession.IsValid())
+			{
+				TArray<TSharedPtr<ISessionInfo>> Sessions;
+				SessionManager->GetSessions(Sessions);
+				for (const TSharedPtr<ISessionInfo>& Session : Sessions)
+				{
+					if (Session->GetSessionId() == FApp::GetSessionId())
+					{
+						SessionManager->SelectSession(Session);
+						SelectedSession = Session;
+						break;
+					}
+				}
+			}
+
+			if (SelectedSession.IsValid() && !bWorkersRequested)
+			{
+				AutomationController->RequestAvailableWorkers(SelectedSession->GetSessionId());
+				bWorkersRequested = true;
+			}
+		}
+	}
+
+	// Poll for test run completion.
+	if (bWaitingForResults && AutomationController->GetTestState() != EAutomationControllerModuleState::Running)
+	{
+		CompleteTestRun();
+	}
+
+	return true;
+}
+
+void UAutomationTestToolset::HandleTestsAvailable(EAutomationControllerModuleState::Type State)
+{
+	if (State == EAutomationControllerModuleState::Ready)
+	{
+		bControllerReady = true;
+	}
+	else if (State == EAutomationControllerModuleState::Disabled)
+	{
+		bControllerReady = false;
+	}
+}
+
+void UAutomationTestToolset::HandleTestsRefreshed()
+{
+	bControllerReady = true;
+
+	if (bDiscoveryRequested)
+	{
+		bDiscoveryRequested = false;
+
+		TSharedPtr<AutomationFilterCollection> Filters = MakeShared<AutomationFilterCollection>();
+		AutomationController->SetFilter(Filters);
+		AutomationController->SetVisibleTestsEnabled(true);
+
+		if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
+		{
+			PendingDiscoveryResult->SetValue(true);
+			PendingDiscoveryResult.Reset();
+		}
+	}
+}
+
+void UAutomationTestToolset::CompleteTestRun()
+{
+	bWaitingForResults = false;
+
+	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
+	{
+		PendingRunResult->SetValue(BuildRunResults(AutomationController, RunningTestNames));
+	}
+	PendingRunResult.Reset();
+
+	// RunTestsByFilter narrows GetFilteredReports() via SetFilter. Widen it back
+	// to the post-discovery state (empty filter + all visible) so subsequent
+	// ListTests / DiscoverTests calls see the full test set again.
+	if (bRestoreFilterOnComplete && AutomationController.IsValid())
+	{
+		TSharedPtr<AutomationFilterCollection> EmptyFilters = MakeShared<AutomationFilterCollection>();
+		AutomationController->SetFilter(EmptyFilters);
+		AutomationController->SetVisibleTestsEnabled(true);
+	}
+	bRestoreFilterOnComplete = false;
+}
+
+void UAutomationTestToolset::CollectLeafReports(const TArray<TSharedPtr<IAutomationReport>>& Reports, TArray<TSharedPtr<IAutomationReport>>& OutLeaves)
+{
+	for (const TSharedPtr<IAutomationReport>& Report : Reports)
+	{
+		if (!Report.IsValid())
+		{
+			continue;
+		}
+		if (!Report->IsParent())
+		{
+			OutLeaves.Add(Report);
+		}
+		else
+		{
+			CollectLeafReports(Report->GetFilteredChildren(), OutLeaves);
+		}
+	}
+}
+
+FAutomationTestRunResults UAutomationTestToolset::BuildRunResults(const IAutomationControllerManagerPtr& Controller, const TSet<FString>& TestNames)
+{
+	FAutomationTestRunResults RunResults;
+
+	const TArray<TSharedPtr<IAutomationReport>>& AllReports = Controller->GetFilteredReports();
+
+	TArray<TSharedPtr<IAutomationReport>> LeafReports;
+	CollectLeafReports(AllReports, LeafReports);
+
+	for (const TSharedPtr<IAutomationReport>& Report : LeafReports)
+	{
+		if (!Report.IsValid() || !TestNames.Contains(Report->GetFullTestPath()))
+		{
+			continue;
+		}
+
+		EAutomationState State = Report->GetState(0, 0);
+		const FAutomationTestResults& Results = Report->GetResults(0, 0);
+
+		switch (State)
+		{
+		case EAutomationState::Success: RunResults.Passed++;  break;
+		case EAutomationState::Fail:    RunResults.Failed++;  break;
+		case EAutomationState::Skipped: RunResults.Skipped++; break;
+		default: break;
+		}
+
+		RunResults.Duration += Results.Duration;
+
+		FAutomationTestResultEntry& Entry = RunResults.Tests.AddDefaulted_GetRef();
+		Entry.Name = Report->GetFullTestPath();
+		Entry.State = State;
+		Entry.Duration = Results.Duration;
+
+		for (const FAutomationExecutionEntry& ExecutionEntry : Results.GetEntries())
+		{
+			if (ExecutionEntry.Event.Type == EAutomationEventType::Error)
+			{
+				Entry.Errors.Add(ExecutionEntry.Event.Message);
+			}
+			else if (ExecutionEntry.Event.Type == EAutomationEventType::Warning)
+			{
+				Entry.Warnings.Add(ExecutionEntry.Event.Message);
+			}
+		}
+	}
+
+	RunResults.Total = RunResults.Tests.Num();
+	return RunResults;
 }
