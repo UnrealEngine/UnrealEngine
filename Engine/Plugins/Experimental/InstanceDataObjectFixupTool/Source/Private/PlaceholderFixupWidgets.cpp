@@ -150,12 +150,28 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 	private:
 		bool ExtractLabel(const ICoreProvider& Storage, RowHandle Row, FString& OutLabel) const
 		{
-			const RowHandle LabelSourceRow = ResolvePlaceholderParentRow(Storage, Row);
-			if (const FTypedElementLabelColumn* LabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(LabelSourceRow))
+			// Placeholder rows sort by object path, which follows their breadcrumb trail.
+			if (Storage.HasColumns<FTypedElementPropertyBagPlaceholderTag>(Row))
 			{
-				OutLabel = LabelColumn->Label;
-				return true;
+				if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row))
+				{
+					if (const UObject* PlaceholderObject = ObjectColumn->Object.Get())
+					{
+						OutLabel = PlaceholderObject->GetPathName();
+						return true;
+					}
+				}
 			}
+			// Placeholder class type rows sort by their class name.
+			else if (const FTypedElementClassTypeInfoColumn* ClassTypeInfo = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(Row))
+			{
+				if (const UClass* PlaceholderClass = ClassTypeInfo->TypeInfo.Get())
+				{
+					OutLabel = PlaceholderClass->GetName();
+					return true;
+				}
+			}
+
 			return false;
 		}
 	};
