@@ -2134,8 +2134,8 @@ UMaterialExpressionSubstrateHairBSDF::UMaterialExpressionSubstrateHairBSDF(const
 #if WITH_EDITOR
 int32 UMaterialExpressionSubstrateHairBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	// For hair, the shared local basis normal in fact represent the tangent
-	int32 TangentCodeChunk = CompileWithDefaultTangentWS(Compiler, Tangent);
+	// Hair tangent is specified on MP_Normal pin. So the world space normal is the default tangent, we keep this to have it match the legacy behavior.
+	int32 TangentCodeChunk = CompileWithDefaultNormalWS(Compiler, Tangent);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, TangentCodeChunk);
 
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
@@ -2201,7 +2201,7 @@ void UMaterialExpressionSubstrateHairBSDF::GatherSubstrateMaterialInfo(FSubstrat
 	if (Specular.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
 	if (Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
 	if (EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
-	if (Tangent.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
+	if (Tangent.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); } // Hair tangent is specified on MP_Normal pin. So the world space normal is the default tangent, we keep this to have it match the legacy behavior.
 
 	SubstrateMaterialInfo.AddShadingModel(SSM_Hair);
 	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
