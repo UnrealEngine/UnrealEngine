@@ -46,6 +46,7 @@
 #include "UniformBuffer.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
+#include "VirtualShadowMaps/VirtualShadowMapShaders.h"
 #include "VirtualShadowMapVisualizationData.h"
 
 
@@ -122,10 +123,10 @@ const TCHAR* ToString(EVirtualShadowMapProjectionInputType In)
 }
 
 
-class FVirtualShadowMapProjectionCS : public FGlobalShader
+class FVirtualShadowMapProjectionCS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVirtualShadowMapProjectionCS);
-	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCS, FGlobalShader)
+	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCS, FVirtualShadowMapGlobalShader)
 	
 	class FDirectionalLightDim			: SHADER_PERMUTATION_BOOL("DIRECTIONAL_LIGHT");
 	class FOnePassProjectionDim			: SHADER_PERMUTATION_BOOL("ONE_PASS_PROJECTION");
@@ -213,9 +214,8 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment( const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment )
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
@@ -746,10 +746,10 @@ void RenderVirtualShadowMapProjection(
 	}
 }
 
-class FVirtualShadowMapProjectionCompositeTileVS : public FGlobalShader
+class FVirtualShadowMapProjectionCompositeTileVS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVirtualShadowMapProjectionCompositeTileVS);
-	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCompositeTileVS, FGlobalShader);
+	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCompositeTileVS, FVirtualShadowMapGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -763,8 +763,7 @@ class FVirtualShadowMapProjectionCompositeTileVS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		// Required right now due to where the shader function lives, but not actually used
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("WORK_TILE_SIZE"), VSMProjectionWorkTileSize);
 	}
 };
@@ -772,10 +771,10 @@ IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapProjectionCompositeTileVS, "/Engine/Pri
 
 // Composite denoised shadow projection mask onto the light's shadow mask
 // Basically just a copy shader with a special blend mode
-class FVirtualShadowMapProjectionCompositePS : public FGlobalShader
+class FVirtualShadowMapProjectionCompositePS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVirtualShadowMapProjectionCompositePS);
-	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCompositePS, FGlobalShader);
+	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCompositePS, FVirtualShadowMapGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, InputShadowFactor)
@@ -790,8 +789,7 @@ class FVirtualShadowMapProjectionCompositePS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		// Required right now due to where the shader function lives, but not actually used
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("WORK_TILE_SIZE"), VSMProjectionWorkTileSize);
 	}
 };
@@ -895,10 +893,10 @@ void CompositeVirtualShadowMapMask(
 	}
 }
 
-class FVirtualShadowMapProjectionCompositeFromMaskBitsPS : public FGlobalShader
+class FVirtualShadowMapProjectionCompositeFromMaskBitsPS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVirtualShadowMapProjectionCompositeFromMaskBitsPS);
-	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCompositeFromMaskBitsPS, FGlobalShader);
+	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCompositeFromMaskBitsPS, FVirtualShadowMapGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, SamplingParameters)
@@ -920,7 +918,7 @@ class FVirtualShadowMapProjectionCompositeFromMaskBitsPS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		// Required right now due to where the shader function lives, but not actually used
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
 };

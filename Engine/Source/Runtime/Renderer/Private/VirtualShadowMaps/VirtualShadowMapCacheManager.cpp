@@ -71,6 +71,7 @@
 #include "VirtualShadowMapDefinitions.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
+#include "VirtualShadowMaps/VirtualShadowMapShaders.h"
 
 #if VSM_ENABLE_VISUALIZATION
 #include "Engine/Font.h"
@@ -1349,10 +1350,10 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 	}
 }
 
-class FVirtualSmCopyStatsCS : public FGlobalShader
+class FVirtualSmCopyStatsCS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVirtualSmCopyStatsCS);
-	SHADER_USE_PARAMETER_STRUCT(FVirtualSmCopyStatsCS, FGlobalShader)
+	SHADER_USE_PARAMETER_STRUCT(FVirtualSmCopyStatsCS, FVirtualShadowMapGlobalShader)
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InStatsBuffer)
@@ -1368,7 +1369,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("MAX_STAT_FRAMES"), FVirtualShadowMapArrayCacheManager::MaxStatFrames);
 	}
@@ -1650,10 +1651,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FInvalidatePagesParameters, )
 	SHADER_PARAMETER(FVector2f, HZBSize)
 END_SHADER_PARAMETER_STRUCT()
 
-class FInvalidateInstancePagesLoadBalancerCS : public FGlobalShader
+class FInvalidateInstancePagesLoadBalancerCS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FInvalidateInstancePagesLoadBalancerCS);
-	SHADER_USE_PARAMETER_STRUCT(FInvalidateInstancePagesLoadBalancerCS, FGlobalShader)
+	SHADER_USE_PARAMETER_STRUCT(FInvalidateInstancePagesLoadBalancerCS, FVirtualShadowMapGlobalShader)
 
 	class FUseHzbDim : SHADER_PERMUTATION_BOOL("USE_HZB_OCCLUSION");
 	using FPermutationDomain = TShaderPermutationDomain<FUseHzbDim>;
@@ -1676,8 +1677,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("CS_1D_GROUP_SIZE_X"), Cs1dGroupSizeX);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
@@ -1686,10 +1687,10 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FInvalidateInstancePagesLoadBalancerCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapCacheLoadBalancer.usf", "InvalidateInstancePagesLoadBalancerCS", SF_Compute);
 
-class FProcessInvalidationQueueGPUCS : public FGlobalShader
+class FProcessInvalidationQueueGPUCS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FProcessInvalidationQueueGPUCS);
-	SHADER_USE_PARAMETER_STRUCT(FProcessInvalidationQueueGPUCS, FGlobalShader)
+	SHADER_USE_PARAMETER_STRUCT(FProcessInvalidationQueueGPUCS, FVirtualShadowMapGlobalShader)
 
 	class FUseHzbDim : SHADER_PERMUTATION_BOOL("USE_HZB_OCCLUSION");
 	using FPermutationDomain = TShaderPermutationDomain<FUseHzbDim>;
@@ -1714,8 +1715,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 		// OutEnvironment.CompilerFlags.Add(CFLAG_SkipOptimizations);
@@ -2004,10 +2005,10 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 
 using FLoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
 
-class FVSMResetInstanceStateCS : public FGlobalShader
+class FVSMResetInstanceStateCS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVSMResetInstanceStateCS);
-	SHADER_USE_PARAMETER_STRUCT(FVSMResetInstanceStateCS, FGlobalShader)
+	SHADER_USE_PARAMETER_STRUCT(FVSMResetInstanceStateCS, FVirtualShadowMapGlobalShader)
 
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -2027,7 +2028,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 		FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
@@ -2255,10 +2257,10 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 	PostUpdateChangeSet = nullptr;
 }
 
-class FVSMUpdateViewInstanceStateCS : public FGlobalShader
+class FVSMUpdateViewInstanceStateCS : public FVirtualShadowMapGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FVSMUpdateViewInstanceStateCS);
-	SHADER_USE_PARAMETER_STRUCT(FVSMUpdateViewInstanceStateCS, FGlobalShader)
+	SHADER_USE_PARAMETER_STRUCT(FVSMUpdateViewInstanceStateCS, FVirtualShadowMapGlobalShader)
 
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -2283,8 +2285,8 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
 		OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 		//OutEnvironment.CompilerFlags.Add(CFLAG_SkipOptimizations);

@@ -17,10 +17,6 @@ RWStructuredBuffer< uint > CompactedViewsAllocationOut;
 RWStructuredBuffer< FViewDrawGroup > InOutViewDrawRanges;
 uint NumViewRanges;
 
-// Cube map (6 faces) with max mips is the current limiter
-// In theory clipmaps could go to higher counts but they are practically limited to 32 currently
-// due to the coarse page bitmask and a few other things
-#define VSM_MAX_VIEWS_PER_GROUP (VSM_MAX_MIP_LEVELS*6)
 
 groupshared uint OutputViewId[VSM_MAX_VIEWS_PER_GROUP];
 groupshared uint OutputViewCount;

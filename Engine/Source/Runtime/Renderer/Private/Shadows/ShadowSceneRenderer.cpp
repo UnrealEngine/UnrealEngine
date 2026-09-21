@@ -1153,6 +1153,8 @@ static FVSMRenderViewInfo GetRenderViewInfo(const FProjectedShadowInfo* Projecte
 		Info.MaxCullingViews = Info.NumPrimaryViews * (FVirtualShadowMap::MaxMipLevels - MinMipLevel);
 	}
 
+	ensure(Info.MaxCullingViews <= VSM_MAX_VIEWS_PER_GROUP);
+
 	return Info;
 }
 
@@ -1195,7 +1197,6 @@ void FShadowSceneRenderer::CreateNaniteRenderPasses(
 	// NOTE: We need to assume the worst case in terms of max mip views because of the way we pack the array
 	// In practice almost all view sets will have the max # of mips unless there are no local lights anyways
 	static constexpr uint32 MaxViews = NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS;
-	static constexpr uint32 MaxPrimaryViews = MaxViews / FVirtualShadowMap::MaxMipLevels;
 
 	// Don't want to run this more than once in a given frame.
 	check(NaniteRenderPasses.IsEmpty());
