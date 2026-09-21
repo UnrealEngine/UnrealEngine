@@ -8,8 +8,11 @@
 #include "GameFramework/WorldSettings.h"
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeAssetUserData.h"
+#include "InterchangeHelper.h"
 #include "InterchangeImportCommon.h"
+#include "InterchangeImportLog.h"
 #include "InterchangeImportReset.h"
+#include "InterchangeManager.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshActorFactoryNode.h"
 #include "InterchangeMeshNode.h"
@@ -19,6 +22,11 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "Components/MeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkinnedAsset.h"
+#include "Engine/SkinnedAssetCommon.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -223,6 +231,71 @@ namespace UE::Interchange::ActorHelper
 		return AssetTargetNodeIds.IsEmpty() ? nullptr : NodeContainer->GetFactoryNode(AssetTargetNodeIds[0]);
 	}
 
+	/**
+	 * Resolve the material slot index an imported slot name refers to on a mesh component.
+	 *
+	 * A slot material dependency key is the raw, untransformed name the translator produced, and the mesh
+	 * factories store it verbatim in FStaticMaterial / FSkeletalMaterial::ImportedMaterialSlotName. The sibling
+	 * MaterialSlotName is sanitized and de-duplicated by InternalMeshFactorySetupAssetMaterialArray, so it is
+	 * not the name to look a dependency key up by - and UMeshComponent::GetMaterialIndex matches only that one.
+	 * So match the imported name first, then fall back to the sanitized lookup for meshes carrying no imported
+	 * names at all: anything an Interchange mesh factory did not build, and geometry caches, which have one
+	 * name array and no imported name to keep.
+	 */
+	static int32 GetMaterialIndexFromImportedSlotName(const UMeshComponent& MeshComponent, FName ImportedSlotName)
+	{
+		if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(&MeshComponent))
+		{
+			if (const UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh())
+			{
+				const int32 MaterialIndex = StaticMesh->GetMaterialIndexFromImportedMaterialSlotName(ImportedSlotName);
+				if (MaterialIndex != INDEX_NONE)
+				{
+					return MaterialIndex;
+				}
+			}
+		}
+#if WITH_EDITORONLY_DATA
+		// USkinnedAsset has no equivalent of UStaticMesh::GetMaterialIndexFromImportedMaterialSlotName, and
+		// FSkeletalMaterial::ImportedMaterialSlotName exists in editor builds only.
+		else if (const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(&MeshComponent))
+		{
+			if (const USkinnedAsset* SkinnedAsset = SkinnedMeshComponent->GetSkinnedAsset())
+			{
+				const int32 MaterialIndex = SkinnedAsset->GetMaterials().IndexOfByPredicate(
+					[ImportedSlotName](const FSkeletalMaterial& SkeletalMaterial)
+					{
+						return SkeletalMaterial.ImportedMaterialSlotName == ImportedSlotName;
+					});
+				if (MaterialIndex != INDEX_NONE)
+				{
+					return MaterialIndex;
+				}
+			}
+		}
+#endif
+
+		const int32 MaterialIndex = MeshComponent.GetMaterialIndex(ImportedSlotName);
+		if (MaterialIndex != INDEX_NONE)
+		{
+			return MaterialIndex;
+		}
+
+		// Last resort, for a mesh that kept only the sanitized name: a UGeometryCache has a single
+		// MaterialSlotNames array holding it, and the viewer InterchangeMeshHelper builds over that array
+		// discards the imported name outright. So retry with the key put through the same transform the factory
+		// applied to it. Only MakeUniqueNameInSet's collision suffix cannot be reproduced from here, as it
+		// depends on the iteration order of the whole mesh's dependency map rather than on this one key - so two
+		// keys that collide once sanitized still miss, and the caller warns. Calling the manager's sanitizer is
+		// safe here because every caller of ApplySlotMaterialDependencies is on the game thread, and
+		// OnSanitizeName's bindings reach editor modules that are not thread safe.
+		FString SanitizedSlotName = ImportedSlotName.ToString();
+		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(SanitizedSlotName, ESanitizeNameTypeFlags::ObjectName);
+
+		const FName SanitizedName(UE::Interchange::MakeSanitizedName(SanitizedSlotName));
+		return SanitizedName != ImportedSlotName ? MeshComponent.GetMaterialIndex(SanitizedName) : INDEX_NONE;
+	}
+
 	void ApplySlotMaterialDependencies(const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMeshActorFactoryNode& FactoryNode, UMeshComponent& MeshComponent, const UInterchangeMeshActorFactoryNode* PreviousFactoryNode)
 	{
 		const EReimportStrategyFlags ReimportStrategyFlags = FactoryNode.GetReimportStrategyFlags();
@@ -304,11 +377,11 @@ namespace UE::Interchange::ActorHelper
 						continue;
 					}
 
-					FName MaterialSlotName = *SlotMaterialDependency.Key;
-					const int32 MaterialSlotIndex = MeshComponent.GetMaterialIndex(MaterialSlotName);
+					const FName ImportedMaterialSlotName = *SlotMaterialDependency.Key;
+					const int32 MaterialSlotIndex = GetMaterialIndexFromImportedSlotName(MeshComponent, ImportedMaterialSlotName);
 					if (MaterialSlotIndex == INDEX_NONE)
 					{
-						// Cannot apply override as slot does not exist, continue 
+						// Cannot apply override as slot does not exist, continue
 						continue;
 					}
 
@@ -376,17 +449,22 @@ namespace UE::Interchange::ActorHelper
 				continue;
 			}
 
-			FName MaterialSlotName = *SlotMaterialDependency.Key;
+			const FName ImportedMaterialSlotName = *SlotMaterialDependency.Key;
 			UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(ReferenceObject.TryLoad());
 			if (!MaterialInterface)
 			{
 				MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
 			}
 
-			int32 MaterialSlotIndex = MeshComponent.GetMaterialIndex(MaterialSlotName);
+			const int32 MaterialSlotIndex = GetMaterialIndexFromImportedSlotName(MeshComponent, ImportedMaterialSlotName);
 			if (MaterialSlotIndex != INDEX_NONE)
 			{
 				MeshComponent.SetMaterial(MaterialSlotIndex, MaterialInterface);
+			}
+			else
+			{
+				UE_LOGF(LogInterchangeImport, Warning, "Material override for slot '%ls' was not applied: '%ls' has no such material slot.",
+					*SlotMaterialDependency.Key, *MeshComponent.GetPathName());
 			}
 		}
 	}
