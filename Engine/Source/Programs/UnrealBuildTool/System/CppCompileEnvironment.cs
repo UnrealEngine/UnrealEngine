@@ -377,6 +377,12 @@ namespace UnrealBuildTool
 		public HashSet<FileItem> AutoRTFMExternalMappingFiles;
 
 		/// <summary>
+		/// The generated .adm file naming the AutoRTFM default mode of every module this compile environment
+		/// can see. Null when the AutoRTFM compiler is not in use.
+		/// </summary>
+		public FileItem? AutoRTFMModuleDefaultsFile = null;
+
+		/// <summary>
 		/// Whether we should run an extra LLVM verification pass after the AutoRTFM compiler pass.
 		/// </summary>
 		public bool bAutoRTFMVerify = false;
@@ -946,6 +952,7 @@ namespace UnrealBuildTool
 			bDisableAutoRTFMInstrumentation = Other.bDisableAutoRTFMInstrumentation;
 			bEnableAutoRTFMVerification = Other.bEnableAutoRTFMVerification;
 			AutoRTFMExternalMappingFiles = new(Other.AutoRTFMExternalMappingFiles);
+			AutoRTFMModuleDefaultsFile = Other.AutoRTFMModuleDefaultsFile;
 			bAutoRTFMVerify = Other.bAutoRTFMVerify;
 			bAutoRTFMClosedStaticLinkage = Other.bAutoRTFMClosedStaticLinkage;
 			bAutoRTFMRedirectionInstrumentation = Other.bAutoRTFMRedirectionInstrumentation;

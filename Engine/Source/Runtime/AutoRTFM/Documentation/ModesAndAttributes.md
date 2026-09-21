@@ -7,7 +7,7 @@ The AutoRTFM mode controls the behavior of the [closed variant](README.md#open-a
 
 AutoRTFM modes are specified using [AutoRTFM attributes](#mode-attributes) on lambdas, functions, methods and classes.
 
-A module can also choose the mode its unannotated declarations default to, with the `AutoRTFM.DefaultMode` property in its `.Build.cs`. Setting it to `AutoRTFMMode.Disabled` applies [`AUTORTFM_DISABLE`](#autortfm-disabled) to all module exports (e.g. `FOO_API`). See [ModuleDefaults.md](ModuleDefaults.md).
+A module can also choose the mode its unannotated declarations default to, with the `AutoRTFM.DefaultMode` property in its `.Build.cs`. See [ModuleDefaults.md](ModuleDefaults.md).
 
 ## AutoRTFM modes
 
@@ -358,15 +358,23 @@ The mode used is determined by the following rules, starting with the highest pr
    provides the body must agree, otherwise a method inferred to a non-enable
    mode (e.g. [AutoRTFM-disabled](#autortfm-disabled)) would emit no closed
    clone for the consumer's closed lookup to resolve.
-8. An unnested `class` or `struct` will be [AutoRTFM-enabled](#autortfm-enabled)
-   unless the module has instrumentation disabled.
+8. Anything none of the rules above decides uses the default mode published by the
+   module the declaration was written in, which is set by `AutoRTFM.DefaultMode` in
+   that module's `.Build.cs` and is [AutoRTFM-enabled](#autortfm-enabled) unless
+   the module says otherwise. See [ModuleDefaults.md](ModuleDefaults.md). \
+   Note that rule 7 sits above this one, so a template in a module that defaults
+   to [AutoRTFM-disabled](#autortfm-disabled) still infers its mode rather than
+   taking the module default. It generally infers to
+   [AutoRTFM-disabled](#autortfm-disabled) anyway, as soon as it reaches one of
+   that module's own defaulted functions.
 
 Perhaps a simpler way to describe these rules is:
 > With exception of the `AUTORTFM_IMPLICIT_ENABLE` and `AUTORTFM_IMPLICIT_DISABLE`
 parameter attributes, **the AutoRTFM mode used by a function is the mode taken
 from the closest enclosing scope with an unconditional or conditionally-true
 AutoRTFM attribute**. If no such attribute exists and the function is in a
-template context, it defaults to [AutoRTFM-inferred](#autortfm-inferred).
+template context, it defaults to [AutoRTFM-inferred](#autortfm-inferred), and
+otherwise it takes the default mode of its module.
 A lambda's synthesized non-`operator()` members always default to
 [AutoRTFM-inferred](#autortfm-inferred) regardless of enclosing scope.
 

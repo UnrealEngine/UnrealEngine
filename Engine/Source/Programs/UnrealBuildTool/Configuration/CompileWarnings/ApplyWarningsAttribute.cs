@@ -102,7 +102,17 @@ namespace UnrealBuildTool
 		/// <returns>True if applicable, false otherwise.</returns>
 		internal virtual bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
 		{
-			return (ActiveFilters == null || (ActiveFilters.TrueForAll(x => x.CanApply(toolChainContext))));
+			return PassesActiveFilters(toolChainContext);
+		}
+
+		/// <summary>
+		/// Whether every filter on this attribute admits the provided context.
+		/// </summary>
+		/// <param name="toolChainContext">The toolchain context to be applied to.</param>
+		/// <returns>True if all filters pass, false otherwise.</returns>
+		protected bool PassesActiveFilters(CompilerWarningsToolChainContext toolChainContext)
+		{
+			return ActiveFilters == null || ActiveFilters.TrueForAll(x => x.CanApply(toolChainContext));
 		}
 
 		protected static bool TryAppendNewFilter(string rawFilterName, List<IApplyWarningsFilter> container)
@@ -235,10 +245,18 @@ namespace UnrealBuildTool
 	internal sealed class WarningsEpicClangToolChainAttribute : ApplyWarningsAttribute
 	{
 		/// <inheritdoc/>
-		internal WarningsEpicClangToolChainAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, null, argPosition) { }
+		internal WarningsEpicClangToolChainAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, filterNames, argPosition) { }
 
 		/// <inheritdoc/>
+		/// <remarks>Always false, so the standard pass skips these. The EpicClang pass uses <see cref="CanApplyToEpicClangContext"/> instead.</remarks>
 		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext) => false;
+
+		/// <summary>
+		/// Whether this attribute's filters admit the provided context.
+		/// </summary>
+		/// <param name="toolChainContext">The toolchain context to be applied to.</param>
+		/// <returns>True if applicable, false otherwise.</returns>
+		internal bool CanApplyToEpicClangContext(CompilerWarningsToolChainContext toolChainContext) => PassesActiveFilters(toolChainContext);
 	}
 
 	#endregion -- Compiler Specializations --

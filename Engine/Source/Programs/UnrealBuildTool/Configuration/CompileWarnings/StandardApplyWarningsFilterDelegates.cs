@@ -30,6 +30,17 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Filter for compiles instrumented by the AutoRTFM compiler.
+		/// </summary>
+		/// <param name="context">The context in which to evaluate the applicability of the filter.</param>
+		/// <returns>True if the ApplyWarnings will apply, false otherwise.</returns>
+		[ApplyWarningsFilterDelegate(nameof(AutoRTFMInstrumentationFilter))]
+		internal static bool AutoRTFMInstrumentationFilter(CompilerWarningsToolChainContext context)
+		{
+			return context._compileEnvironment.bEnableAutoRTFMInstrumentation;
+		}
+
+		/// <summary>
 		/// Filter for MSVC compiler within the <see cref="VCToolChain"/>.
 		/// </summary>
 		/// <param name="context">The context in which to evaluate the applicability of the filter.</param>

@@ -287,8 +287,9 @@ this translation unit can see and the file is not in it, which means a module
 dependency is missing. Answering with the plain `enable` default would silently
 disagree with the mode published by the module that does own the file, and it is
 that check which makes describing only each module's own dependencies sound, rather
-than having to describe the whole target. `TargetRules.AutoRTFMUndeclaredDefaultMode`
-picks the severity, and `-Mode=GenerateClangDatabase` switches it off, because a
+than having to describe the whole target.
+`CppCompileWarningSettings.AutoRTFMUndeclaredDefaultModeWarningLevel` picks the
+severity, and `-Mode=GenerateClangDatabase` switches it off, because a
 language server routinely compiles a header under some other module's command
 line.
 

@@ -1054,6 +1054,12 @@ namespace UnrealBuildTool
 		public bool bAutoRTFMRedirectionInstrumentation { get; set; } = false;
 
 		/// <summary>
+		/// AutoRTFM settings for this target.
+		/// </summary>
+		[ConfigSubObject]
+		public AutoRTFMTargetSettings AutoRTFM { get; init; } = new AutoRTFMTargetSettings();
+
+		/// <summary>
 		/// Whether to compile in checked chaos features for debugging
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

@@ -85,7 +85,13 @@ namespace UnrealBuildTool
 		public readonly DirectoryReference? GeneratedCodeDirectoryVNI;
 
 		/// <summary>
-		/// Module directory. This is just here to reduce number of string creation since it is used in 
+		/// The generated .adm file describing the default AutoRTFM mode of every module this one can
+		/// include. Written by UEBuildTarget, and null when the AutoRTFM compiler is not in use.
+		/// </summary>
+		public FileItem? AutoRTFMModuleDefaultsFile;
+
+		/// <summary>
+		/// Module directory. This is just here to reduce number of string creation since it is used in
 		/// </summary>
 		private readonly DirectoryReference ModuleInterfaceDir;
 
@@ -306,6 +312,19 @@ namespace UnrealBuildTool
 				return true;
 			}
 			return false;
+		}
+
+		/// <inheritdoc/>
+		public override IEnumerable<DirectoryReference> GetModuleOwnedDirectories()
+		{
+			foreach (DirectoryReference Directory in base.GetModuleOwnedDirectories())
+			{
+				yield return Directory;
+			}
+			if (GeneratedCodeDirectory != null)
+			{
+				yield return GeneratedCodeDirectory;
+			}
 		}
 
 		/// <summary>
@@ -2700,7 +2719,15 @@ namespace UnrealBuildTool
 			// Only copy the AutoRTFM flags if we are using the AutoRTFM compiler
 			if (Result.bUseAutoRTFMCompiler)
 			{
-				Result.bDisableAutoRTFMInstrumentation = Rules.AutoRTFM.DefaultMode != AutoRTFMMode.Enabled;
+				// Under AutoRTFM.EnableModuleDefaults only Uninstrumented turns instrumentation off, because
+				// Disabled publishes its default through the module's .adm file and needs instrumentation for
+				// an AUTORTFM_ENABLE or AUTORTFM_OPEN exception in the module to work. Without it, Disabled is
+				// delivered by turning instrumentation off and injecting AUTORTFM_DISABLE into the module's
+				// *_API define instead.
+				Result.bDisableAutoRTFMInstrumentation = Target.AutoRTFM.EnableModuleDefaults
+					? Rules.AutoRTFM.DefaultMode == AutoRTFMMode.Uninstrumented
+					: Rules.AutoRTFM.DefaultMode != AutoRTFMMode.Enabled;
+				Result.AutoRTFMModuleDefaultsFile = AutoRTFMModuleDefaultsFile;
 				Result.bEnableAutoRTFMVerification = Target.bUseAutoRTFMVerifier;
 				Result.bAutoRTFMVerify = Target.bAutoRTFMVerify;
 				Result.bAutoRTFMClosedStaticLinkage = Target.bAutoRTFMClosedStaticLinkage;
@@ -2889,6 +2916,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.bValidateInternalApi = Rules.bValidateInternalApi;
 			CompileEnvironment.bValidateExperimentalApi = Rules.bValidateExperimentalApi;
 			CompileEnvironment.bStaticAnalyzerExtensions = Rules.bStaticAnalyzerExtensions;
+			CompileEnvironment.AutoRTFMModuleDefaultsFile = AutoRTFMModuleDefaultsFile;
 
 			// Override compile environment
 			CompileEnvironment.bIsBuildingDLL = !Target.ShouldCompileMonolithic();

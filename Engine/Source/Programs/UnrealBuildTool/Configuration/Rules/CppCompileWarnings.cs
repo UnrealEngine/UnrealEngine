@@ -217,7 +217,7 @@ namespace UnrealBuildTool
 			{
 				foreach (ApplyWarningsAttribute attr in miAttr)
 				{
-					if (attr is WarningsEpicClangToolChainAttribute)
+					if (attr is WarningsEpicClangToolChainAttribute epicClangAttr && epicClangAttr.CanApplyToEpicClangContext(toolChainContext))
 					{
 						warningAttributesBuffer.Add((attr, GetCurrentWarningLevel(mi, this), mi.Name));
 					}
