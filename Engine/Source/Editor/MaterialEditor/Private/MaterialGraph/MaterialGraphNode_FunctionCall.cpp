@@ -261,7 +261,7 @@ private:
 		const UMaterialFunctionInterface* FunctionInterface = FunctionCall ? FunctionCall->MaterialFunction.Get() : nullptr;
 		if (FunctionInterface)
 		{
-			return FText::FromString(FunctionInterface->GetDescription());
+			return FunctionInterface->GetDescriptionText();
 		}
 		return GraphNode->GetTooltipText();
 	}

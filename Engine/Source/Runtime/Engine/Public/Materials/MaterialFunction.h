@@ -54,8 +54,9 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	TObjectPtr<class UMaterialFunction> ParentFunction;
 #endif // WITH_EDITORONLY_DATA
 
-	/** Description of the function which will be displayed as a tooltip wherever the function is used. */
-	UPROPERTY(EditAnywhere, Category=MaterialFunction, AssetRegistrySearchable)
+	/** Legacy description retained for C++ and serialized asset compatibility. */
+	UE_DEPRECATED(6.0, "Use GetDescriptionText() and SetDescriptionText() instead.")
+	UPROPERTY()
 	FString Description;
 
 	/** Name of the function to be displayed on the node within the material editor instead of the asset name. */
@@ -144,6 +145,7 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void PostLoad() override;
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITORONLY_DATA
 	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
@@ -155,6 +157,17 @@ public:
 	virtual EMaterialFunctionUsage GetMaterialFunctionUsage() override { return MaterialFunctionUsage; }
 
 #if WITH_EDITOR
+	/** Sets the localized description displayed wherever this function is used. */
+	void SetDescriptionText(const FText& InDescriptionText)
+	{
+		DescriptionText = InDescriptionText;
+	}
+
+	virtual const FText& GetDescriptionText() const override
+	{
+		return DescriptionText;
+	}
+
 	/** Recursively update all function call expressions in this function, or in nested functions. */
 	virtual void UpdateFromFunctionResource() override;
 
@@ -245,6 +258,10 @@ public:
 
 private:
 #if WITH_EDITORONLY_DATA
+	/** Localized editor tooltip; excluded from cooked packages. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction, meta=(DisplayName="Description"))
+	FText DescriptionText;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialExpression>> FunctionExpressions_DEPRECATED;
 

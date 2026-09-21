@@ -39,12 +39,14 @@ namespace Generator
 	{
 		int32 GetVersion(UMaterialFunction* Function)
 		{
+			// The generation version is stored in the source description, not its translation.
+			const FString Description = Function->GetDescriptionText().BuildSourceString();
 			int32 Version         = -1;
-			int32 VersionPosition = Function->Description.Find(TEXT("\nVersion "), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+			int32 VersionPosition = Description.Find(TEXT("\nVersion "), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
 			if (0 <= VersionPosition)
 			{
-				check(VersionPosition + 9 < Function->Description.Len());
-				FString VersionString = Function->Description.RightChop(VersionPosition + 9);
+				check(VersionPosition + 9 < Description.Len());
+				FString VersionString = Description.RightChop(VersionPosition + 9);
 				Version               = FCString::Atoi(*VersionString);
 			}
 			return Version;
@@ -313,7 +315,7 @@ namespace Generator
 		Function->StateId = FGuid::NewGuid();
 
 		((*FunctionGenerator).*(GenerationData->Generator))(Function, ArraySize);
-		Function->Description += TEXT("\nVersion ") + FString::FromInt(GenerationData->Version);
+		Function->SetDescriptionText(FText::FromString(Function->GetDescriptionText().BuildSourceString() + TEXT("\nVersion ") + FString::FromInt(GenerationData->Version)));
 
 		// Arrange editor nodes
 		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
@@ -362,7 +364,7 @@ namespace Generator
 				Function = Generate(AssetPath, AssetName, ArraySize);
 			}
 
-			LoadedFunctions.Add(AssetName, Function);
+			LoadedFunctions.Add(FunctionName, Function);
 		}
 
 		return Function;

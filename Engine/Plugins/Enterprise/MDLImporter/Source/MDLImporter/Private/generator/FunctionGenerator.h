@@ -142,7 +142,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
-			Function->Description = TEXT("Calculate spectral index of refraction.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Calculate spectral index of refraction.")));
 
 			UMaterialExpressionFunctionInput* IOR =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("ior"), EFunctionInputType::FunctionInput_Scalar, 1.5f);
@@ -156,7 +156,7 @@ namespace Generator
 		/*static*/ void MathAverage(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the average of the vector elements.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the average of the vector elements.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -269,7 +269,7 @@ namespace Generator
 			UMaterialFunction* StateNormal          = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Convert old anisotropy controls into new ones.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Convert old anisotropy controls into new ones.")));
 
 			UMaterialExpressionFunctionInput* Roughness =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness"), EFunctionInputType::FunctionInput_Scalar, 0.5f);
@@ -324,7 +324,7 @@ namespace Generator
 		/*static*/ void BaseArchitecturalGlossToRough(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Glossiness according to mia material semantic.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Glossiness according to mia material semantic.")));
 
 			UMaterialExpressionFunctionInput* Glossiness =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("glossiness"), EFunctionInputType::FunctionInput_Scalar);
@@ -353,7 +353,7 @@ namespace Generator
 			UMaterialFunction* MathLuminance       = LoadFunction(TEXT("mdl_math_luminance"));
 			UMaterialFunction* MathMaxValue        = LoadFunction(TEXT("mdl_math_max_value"));
 
-			Function->Description = TEXT("Texture layering functionality similar to the functionality known from painting programs.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Texture layering functionality similar to the functionality known from painting programs.")));
 
 			TArray<UMaterialExpressionFunctionInput*> LayerColors, Weights, Modes;
 			for (int32 i = 0; i < ArraySize; i++)
@@ -471,7 +471,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU   = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV   = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("3D color checker pattern.");
+			Function->SetDescriptionText(FText::FromString(TEXT("3D color checker pattern.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -655,7 +655,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentV    = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 			UMaterialFunction* StateTransformPoint     = LoadFunction(TEXT("mdl_state_transform_point"));
 
-			Function->Description = TEXT("Access to world coordinates, object coordinates or specifically defined texture spaces.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Access to world coordinates, object coordinates or specifically defined texture spaces.")));
 
 			UMaterialExpressionFunctionInput* CoordinateSystem = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("coordinate_system"), EFunctionInputType::FunctionInput_Scalar, (int)ETextureCoordinateSystem::UVW);
@@ -714,7 +714,7 @@ namespace Generator
 			UMaterialFunction* WorldAlignedTextureFloat4 = LoadFunction(TEXT("mdlimporter_world_aligned_texture_float4"));
 #endif
 
-			Function->Description = TEXT("Computes a normal based on a heightfield-style bump texture.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes a normal based on a heightfield-style bump texture.")));
 
 			UMaterialExpressionFunctionInput* Texture = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("texture"), EFunctionInputType::FunctionInput_Texture2D, NewMaterialExpressionTextureObject(Function, nullptr));
@@ -984,7 +984,7 @@ namespace Generator
 			UMaterialFunction* WorldAlignedTextureFloat4 = LoadFunction(TEXT("mdlimporter_world_aligned_texture_float4"));
 #endif
 
-			Function->Description = TEXT("General texturing function for 2D bitmap texture stored in a file.");
+			Function->SetDescriptionText(FText::FromString(TEXT("General texturing function for 2D bitmap texture stored in a file.")));
 
 			UMaterialExpressionFunctionInput* Texture = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("texture"), EFunctionInputType::FunctionInput_Texture2D, NewMaterialExpressionTextureObject(Function, nullptr));
@@ -1128,7 +1128,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU   = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV   = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Bump-mapping flake noise.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Bump-mapping flake noise.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -1201,7 +1201,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU   = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV   = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Flake noise.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Flake noise.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -1259,7 +1259,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU   = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV   = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Bump-mapping low noise.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Bump-mapping low noise.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -1353,7 +1353,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU    = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV    = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Color Perlin flow noise.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Color Perlin flow noise.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -1420,7 +1420,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU   = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV   = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Bump-mapping Perlin noise.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Bump-mapping Perlin noise.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -1534,7 +1534,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU            = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV            = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Color Perlin noise.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Color Perlin noise.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -1594,7 +1594,7 @@ namespace Generator
 			UMaterialFunction* MakeFloat4 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat4.MakeFloat4"));
 			UMaterialFunction* MathMultiplyFloat4x4Float4x4 = LoadFunction(TEXT("mdl_math_multiply_float4x4_float4x4"));
 
-			Function->Description = TEXT("Construct transformation matrix from Euler rotation, translation and scale.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Construct transformation matrix from Euler rotation, translation and scale.")));
 
 			UMaterialExpressionFunctionInput* Rotation =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("rotation"), EFunctionInputType::FunctionInput_Vector3, {0.0f, 0.0f, 0.0f});
@@ -1710,7 +1710,7 @@ namespace Generator
 			UMaterialFunction* WorldAlignedTextureFloat3 = LoadFunction(TEXT("mdlimporter_world_aligned_texture_float3"));
 #endif
 
-			Function->Description = TEXT("Interprets the color values of a bitmap as a vector in tangent space.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Interprets the color values of a bitmap as a vector in tangent space.")));
 
 			UMaterialExpressionFunctionInput* Texture = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("texture"), EFunctionInputType::FunctionInput_Texture2D, NewMaterialExpressionTextureObject(Function, nullptr));
@@ -1936,7 +1936,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentV     = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 			UMaterialFunction* StateNormal              = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Bump-mapping tiling generator.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Bump-mapping tiling generator.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -2031,7 +2031,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU       = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV       = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Transform a texture coordinate by a matrix.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Transform a texture coordinate by a matrix.")));
 
 			UMaterialExpressionFunctionInput* Transform0 = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("transform_0"), EFunctionInputType::FunctionInput_Vector4, {1.0f, 0.0f, 0.0f, 0.0f});
@@ -2067,7 +2067,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MathLog = LoadFunction(TEXT("mdl_math_log_float3"));
 
-			Function->Description = TEXT("Compute a volume coefficient based on distance and value.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Compute a volume coefficient based on distance and value.")));
 
 			UMaterialExpressionFunctionInput* Tint =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("tint"), EFunctionInputType::FunctionInput_Vector3, {0.0f, 0.0f, 0.0f});
@@ -2094,7 +2094,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU   = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV   = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Bump-mapping Worley noise.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Bump-mapping Worley noise.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -2208,7 +2208,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU            = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV            = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Color Worley noise.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Color Worley noise.")));
 
 			UMaterialExpressionFunctionInput* UVWPosition =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("uvw.position"), EFunctionInputType::FunctionInput_Vector3,
@@ -2267,7 +2267,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat4 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat4.MakeFloat4"));
 
-			Function->Description = TEXT("Volume light distribution with directional bias.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Volume light distribution with directional bias.")));
 
 			UMaterialExpressionFunctionInput* DirectionalBias =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness_u"), EFunctionInputType::FunctionInput_Scalar, 0.0f);
@@ -2287,7 +2287,7 @@ namespace Generator
 			UMaterialFunction* StateNormal          = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Backscattering glossy reflection.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Backscattering glossy reflection.")));
 
 			UMaterialExpressionFunctionInput* RoughnessU =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness_u"), EFunctionInputType::FunctionInput_Scalar);
@@ -2318,8 +2318,7 @@ namespace Generator
 			UMaterialFunction* StateNormal            = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* ImporterBlendClearCoat = LoadFunction(TEXT("mdlimporter_blend_clear_coat"));
 
-			Function->Description = TEXT(
-			    "BSDF as a layer on top of another elemental or compound BSDF according to weight and a Schlick-style directional - dependent curve function.The base is weighted with 1 - (weight*curve()).");
+			Function->SetDescriptionText(FText::FromString(TEXT("BSDF as a layer on top of another elemental or compound BSDF according to weight and a Schlick-style directional - dependent curve function.The base is weighted with 1 - (weight*curve()).")));
 
 			UMaterialExpression* DefaultMaterialAttributes = NewMaterialExpressionMakeMaterialAttributes(Function);
 
@@ -2355,7 +2354,7 @@ namespace Generator
 		/*static*/ void DFDiffuseEDF(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Uniform light emission in all directions.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Uniform light emission in all directions.")));
 
 			UMaterialExpressionMakeMaterialAttributes* EDF =
 			    NewMaterialExpressionMakeMaterialAttributes(Function, {}, {}, 0.0f, {}, {1.0f, 1.0f, 1.0f});
@@ -2368,7 +2367,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Lambertian reflection extended by the Oren-Nayar microfacet model.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Lambertian reflection extended by the Oren-Nayar microfacet model.")));
 
 			UMaterialExpressionFunctionInput* Tint =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("tint"), EFunctionInputType::FunctionInput_Vector3, {1.0f, 1.0f, 1.0f});
@@ -2388,7 +2387,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Pure diffuse transmission of light through a surface.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Pure diffuse transmission of light through a surface.")));
 
 			UMaterialExpressionFunctionInput* Tint =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("tint"), EFunctionInputType::FunctionInput_Vector3, {1.0f, 1.0f, 1.0f});
@@ -2406,7 +2405,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Directional modifier.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Directional modifier.")));
 
 			UMaterialExpressionFunctionInput* NormalTint =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("normal_tint"), EFunctionInputType::FunctionInput_Vector3, {1.0f, 1.0f, 1.0f});
@@ -2434,8 +2433,7 @@ namespace Generator
 			UMaterialFunction* ImporterBlendClearCoat = LoadFunction(TEXT("mdlimporter_blend_clear_coat"));
 			UMaterialFunction* StateNormal            = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT(
-			    "Add an elemental or compound BSDF as a layer on top of another elemental or compound BSDF according to weight and a Fresnel term using a dedicated index of refraction for the layer");
+			Function->SetDescriptionText(FText::FromString(TEXT("Add an elemental or compound BSDF as a layer on top of another elemental or compound BSDF according to weight and a Fresnel term using a dedicated index of refraction for the layer")));
 
 			UMaterialExpression* DefaultMaterialAttributes = NewMaterialExpressionMakeMaterialAttributes(Function);
 
@@ -2473,8 +2471,7 @@ namespace Generator
 		/*static*/ void DFLightProfileMaximum(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description =
-			    TEXT("Returns the maximumintensity in this light profile. A lookup on an invalid light profile reference returns zero.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the maximumintensity in this light profile. A lookup on an invalid light profile reference returns zero.")));
 
 			// dummy implementation!
 			// we just always return 1.0f
@@ -2487,8 +2484,7 @@ namespace Generator
 		/*static*/ void DFLightProfilePower(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description =
-			    TEXT("Returns the power emitted by this light profile. A lookup on an invalid light profile reference returns zero.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the power emitted by this light profile. A lookup on an invalid light profile reference returns zero.")));
 
 			// dummy implementation!
 			// we just always return 1.0f
@@ -2503,7 +2499,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("General isotropic reflection and transmission based on measured data.");
+			Function->SetDescriptionText(FText::FromString(TEXT("General isotropic reflection and transmission based on measured data.")));
 
 			// a bsdf_measurement essentially is a texture, that needs special accessing functions!
 			// 'til its implemented, we simply use a color here, which is totally wrong, but we survive that way
@@ -2532,7 +2528,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Light distribution defined by a profile.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Light distribution defined by a profile.")));
 
 			// dummy implementation!
 			// we just return a uniform light emission in all directions
@@ -2564,7 +2560,7 @@ namespace Generator
 
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Modifier weighting a base BSDF based on a measured reflection curve.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Modifier weighting a base BSDF based on a measured reflection curve.")));
 
 			TArray<UMaterialExpressionFunctionInput*> Colors;
 			for (int32 i = 0; i < ArraySize; i++)
@@ -2627,7 +2623,7 @@ namespace Generator
 			UMaterialFunction* StateNormal          = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Glossy reflection and transmission.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Glossy reflection and transmission.")));
 
 			UMaterialExpressionFunctionInput* RoughnessU =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness_u"), EFunctionInputType::FunctionInput_Scalar);
@@ -2656,7 +2652,7 @@ namespace Generator
 			UMaterialFunction* StateNormal          = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Glossy reflection and transmission.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Glossy reflection and transmission.")));
 
 			UMaterialExpressionFunctionInput* RoughnessU =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness_u"), EFunctionInputType::FunctionInput_Scalar);
@@ -2685,7 +2681,7 @@ namespace Generator
 			UMaterialFunction* StateNormal          = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Glossy reflection and transmission.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Glossy reflection and transmission.")));
 
 			UMaterialExpressionFunctionInput* RoughnessU =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness_u"), EFunctionInputType::FunctionInput_Scalar);
@@ -2714,7 +2710,7 @@ namespace Generator
 			UMaterialFunction* StateNormal          = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Glossy reflection and transmission.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Glossy reflection and transmission.")));
 
 			UMaterialExpressionFunctionInput* RoughnessU =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness_u"), EFunctionInputType::FunctionInput_Scalar);
@@ -2744,8 +2740,7 @@ namespace Generator
 			    LoadFunction(TEXT("/Engine/Functions/MaterialLayerFunctions"), TEXT("MatLayerBlend_Standard"));
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT(
-			    "Mix N elemental or compound distribution functions based on the weights defined in the components. If the sum of the weights exceeds 1.0, they are normalized.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Mix N elemental or compound distribution functions based on the weights defined in the components. If the sum of the weights exceeds 1.0, they are normalized.")));
 
 			TArray<UMaterialExpressionFunctionInput*> Weights, Components;
 			for (int32 i = 0; i < ArraySize; i++)
@@ -2790,7 +2785,7 @@ namespace Generator
 			UMaterialFunction* StateNormal          = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Glossy reflection and transmission.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Glossy reflection and transmission.")));
 
 			UMaterialExpressionFunctionInput* RoughnessU =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness_u"), EFunctionInputType::FunctionInput_Scalar);
@@ -2824,7 +2819,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Specular reflections and transmissions.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Specular reflections and transmissions.")));
 
 			UMaterialExpressionFunctionInput* Tint =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("tint"), EFunctionInputType::FunctionInput_Vector3, {1.0f, 1.0f, 1.0f});
@@ -2851,7 +2846,7 @@ namespace Generator
 		/*static*/ void DFSpotEDF(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Exponentiated cosine weighting for spotlight. The spot light is oriented along the positive z-axis.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Exponentiated cosine weighting for spotlight. The spot light is oriented along the positive z-axis.")));
 
 			// dummy implementation!
 			// we just return a uniform light emission in all directions
@@ -2941,7 +2936,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Tint the result of an elemental or compound distribution function with an additional color.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Tint the result of an elemental or compound distribution function with an additional color.")));
 
 			UMaterialExpressionFunctionInput* Color =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("color"), EFunctionInputType::FunctionInput_Vector3);
@@ -2963,7 +2958,7 @@ namespace Generator
 			UMaterialFunction* StateNormal          = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 
-			Function->Description = TEXT("Glossy reflection and transmission.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Glossy reflection and transmission.")));
 
 			UMaterialExpressionFunctionInput* RoughnessU =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("roughness_u"), EFunctionInputType::FunctionInput_Scalar);
@@ -2988,8 +2983,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description =
-			    TEXT("Add an elemental or compound BSDF as a layer on top of another elemental or compound BSDF according to weight.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Add an elemental or compound BSDF as a layer on top of another elemental or compound BSDF according to weight.")));
 
 			UMaterialExpression* DefaultMaterialAttributes = NewMaterialExpressionMakeMaterialAttributes(Function);
 
@@ -3016,7 +3010,7 @@ namespace Generator
 		/*static*/ void MathCosFloat(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Computes the cosine of an angle in radian.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the cosine of an angle in radian.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Scalar);
 
@@ -3030,7 +3024,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
-			Function->Description = TEXT("Computes the cosine of three angles in radian.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the cosine of three angles in radian.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3046,7 +3040,7 @@ namespace Generator
 		/*static*/ void MathLogFloat(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Computes the natural logarithm.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the natural logarithm.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Scalar);
 
@@ -3060,7 +3054,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
-			Function->Description = TEXT("Computes the natural logarithm.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the natural logarithm.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3078,7 +3072,7 @@ namespace Generator
 		/*static*/ void MathLog10Float(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Computes the logarithm to the base 10.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the logarithm to the base 10.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Scalar);
 
@@ -3092,7 +3086,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
-			Function->Description = TEXT("Computes the logarithm to the base 10.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the logarithm to the base 10.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3110,7 +3104,7 @@ namespace Generator
 		/*static*/ void MathLog2Float(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Computes the logarithm to the base 2.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the logarithm to the base 2.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Scalar);
 
@@ -3124,7 +3118,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
-			Function->Description = TEXT("Computes the logarithm to the base 2.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the logarithm to the base 2.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3140,7 +3134,7 @@ namespace Generator
 		/*static*/ void MathLuminance(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("the luminance is equal to 0.212671 * a.x + 0.715160 * a.y + 0.072169 * a.z.");
+			Function->SetDescriptionText(FText::FromString(TEXT("the luminance is equal to 0.212671 * a.x + 0.715160 * a.y + 0.072169 * a.z.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3152,7 +3146,7 @@ namespace Generator
 		/*static*/ void MathMaxValue(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the largest value of a.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the largest value of a.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3167,7 +3161,7 @@ namespace Generator
 		/*static*/ void MathMinValue(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the smallest value of a.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the smallest value of a.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3184,7 +3178,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat4 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat4.MakeFloat4"));
 
-			Function->Description = TEXT("Multiplies 4x4-matrix with 4-vector.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Multiplies 4x4-matrix with 4-vector.")));
 
 			UMaterialExpressionFunctionInput* Column0 =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("column0"), EFunctionInputType::FunctionInput_Vector4);
@@ -3226,7 +3220,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat4 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat4.MakeFloat4"));
 
-			Function->Description = TEXT("Multiplies two 4x4 matrices.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Multiplies two 4x4 matrices.")));
 
 			UMaterialExpressionFunctionInput* Matrix0Col0 =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("matrix0_col0"), EFunctionInputType::FunctionInput_Vector4);
@@ -3288,7 +3282,7 @@ namespace Generator
 		/*static*/ void MathSinFloat(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Computes the sine of an angle in radian.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the sine of an angle in radian.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Scalar);
 
@@ -3302,7 +3296,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
-			Function->Description = TEXT("Computes the sine of three angles in radian.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Computes the sine of three angles in radian.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3318,7 +3312,7 @@ namespace Generator
 		/*static*/ void MathSum(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the sum of the elements of a.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the sum of the elements of a.")));
 
 			UMaterialExpressionFunctionInput* A = NewMaterialExpressionFunctionInput(Function, TEXT("a"), EFunctionInputType::FunctionInput_Vector3);
 
@@ -3333,7 +3327,7 @@ namespace Generator
 		/*static*/ void StateAnimationTime(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("The time of the current sample in seconds, including the time within a shutter interval.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The time of the current sample in seconds, including the time within a shutter interval.")));
 
 			UMaterialExpression* Time = NewMaterialExpression<UMaterialExpressionTime>(Function);
 
@@ -3343,7 +3337,7 @@ namespace Generator
 		/*static*/ void StateDirection(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Lookup direction in the context of an environment lookup and float3(0.0) in all other contexts.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Lookup direction in the context of an environment lookup and float3(0.0) in all other contexts.")));
 
 			UMaterialExpressionFunctionInput* CustomWorldNormal =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("CustomWorldNormal"), EFunctionInputType::FunctionInput_Vector3,
@@ -3357,7 +3351,7 @@ namespace Generator
 		/*static*/ void StateGeometryNormal(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("The true geometric surface normal for the current geometry as a unit - length vector.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The true geometric surface normal for the current geometry as a unit - length vector.")));
 
 			NewMaterialExpressionFunctionOutput(Function, TEXT("geometry_normal"), {0.0f, 0.0f, 1.0f});
 		}
@@ -3365,7 +3359,7 @@ namespace Generator
 		/*static*/ void StateGeometryTangentU(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Array of geometry tangents.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Array of geometry tangents.")));
 
 			NewMaterialExpressionFunctionOutput(Function, TEXT("geometry_tangent_u"), {1.0f, 0.0f, 0.0f});
 		}
@@ -3373,7 +3367,7 @@ namespace Generator
 		/*static*/ void StateGeometryTangentV(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Array of geometry bitangents.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Array of geometry bitangents.")));
 
 			// As Unreal is left handed, the v-tangent is (0, -1, 0) !
 			NewMaterialExpressionFunctionOutput(Function, TEXT("geometry_tangent_v"), {0.0f, -1.0f, 0.0f});
@@ -3382,7 +3376,7 @@ namespace Generator
 		/*static*/ void StateMetersPerSceneUnit(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the distance of one scene unit in meters.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the distance of one scene unit in meters.")));
 
 			NewMaterialExpressionFunctionOutput(Function, TEXT("meters_per_scene_unit"), 0.01f);
 		}
@@ -3390,7 +3384,7 @@ namespace Generator
 		/*static*/ void StateNormal(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("The shading surface normal as a unit-length vector.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The shading surface normal as a unit-length vector.")));
 
 			// DAR HACK Need to evaluate the state normal in fragment space to get the clear coat bottom normal working.
 			UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineMaterials/FlatNormal.FlatNormal"));
@@ -3406,7 +3400,7 @@ namespace Generator
 		/*static*/ void StateObjectId(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the object ID provided in a scene, and zero if none was given or for the environment.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the object ID provided in a scene, and zero if none was given or for the environment.")));
 
 			NewMaterialExpressionFunctionOutput(Function, TEXT("object_id"), 0.0f);
 		}
@@ -3414,7 +3408,7 @@ namespace Generator
 		/*static*/ void StatePosition(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("The intersection point on the surface or the sample point in the volume.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The intersection point on the surface or the sample point in the volume.")));
 
 			UMaterialExpressionWorldPosition* Position = NewMaterialExpression<UMaterialExpressionWorldPosition>(Function);
 
@@ -3424,7 +3418,7 @@ namespace Generator
 		/*static*/ void StateSceneUnitsPerMeter(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the distance of one meter in scene units.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the distance of one meter in scene units.")));
 
 			NewMaterialExpressionFunctionOutput(Function, TEXT("scene_units_per_meter"), 100.0f);
 		}
@@ -3436,7 +3430,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("The array of tangent space matrices for each texture space.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The array of tangent space matrices for each texture space.")));
 
 			UMaterialExpressionFunctionInput* Index =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("index"), EFunctionInputType::FunctionInput_Scalar);
@@ -3453,7 +3447,7 @@ namespace Generator
 		void StateTextureCoordinate(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("The texture space at the given index.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The texture space at the given index.")));
 
 			UMaterialFunction* BreakFloat2 =
 			    LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("BreakFloat2Components.BreakFloat2Components"));
@@ -3476,7 +3470,7 @@ namespace Generator
 		/*static*/ void StateTextureSpaceMax(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("The maximal number of texture spaces available.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The maximal number of texture spaces available.")));
 
 			NewMaterialExpressionFunctionOutput(Function, TEXT("texture_space_max"), 1.0f);
 		}
@@ -3484,7 +3478,7 @@ namespace Generator
 		void StateTextureTangentU(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("The array of tangent vectors for each texture space.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The array of tangent vectors for each texture space.")));
 
 			UMaterialExpressionFunctionInput* Index = NewMaterialExpressionFunctionInput(Function, TEXT("index"), EFunctionInputType::FunctionInput_Scalar);
 
@@ -3494,7 +3488,7 @@ namespace Generator
 		void StateTextureTangentV(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("The array of bitangent vectors for each texture space.");
+			Function->SetDescriptionText(FText::FromString(TEXT("The array of bitangent vectors for each texture space.")));
 
 			UMaterialExpressionFunctionInput* Index = NewMaterialExpressionFunctionInput(Function, TEXT("index"), EFunctionInputType::FunctionInput_Scalar);
 
@@ -3505,7 +3499,7 @@ namespace Generator
 		{
 			check(0 == ArraySize);
 			// for points, internal space is world space !
-			Function->Description = TEXT("Transforms a point from one coordinate system to another.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Transforms a point from one coordinate system to another.")));
 
 			UMaterialExpressionFunctionInput* From =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("from"), EFunctionInputType::FunctionInput_Scalar);
@@ -3532,7 +3526,7 @@ namespace Generator
 		/*static*/ void StateTransformVector(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Transforms a vector from one coordinate system to another.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Transforms a vector from one coordinate system to another.")));
 
 			UMaterialExpressionFunctionInput* From =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("from"), EFunctionInputType::FunctionInput_Scalar);
@@ -3569,11 +3563,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* ImporterTextureSample = LoadFunction(TEXT("mdlimporter_texture_sample"));
 
-			Function->Description = TEXT(
-			    "Returns the sampled texture value for the twodimensional coordinates coord given in normalized texture space in the range [0, 1)², where the wrap"
-			    "modes define the behavior for coordinates outside of that range. The crop parameters further define a sub - range on the texture that is actually"
-			    "used and that defines the normalized texture space in the range [0, 1)². The crop parameter defaults float2(0.0, 1.0) corresponds to the whole texture"
-			    "in the corresponding axis. A lookup on an invalid texture reference returns zero.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the sampled texture value for the twodimensional coordinates coord given in normalized texture space in the range [0, 1)², where the wrapmodes define the behavior for coordinates outside of that range. The crop parameters further define a sub - range on the texture that is actuallyused and that defines the normalized texture space in the range [0, 1)². The crop parameter defaults float2(0.0, 1.0) corresponds to the whole texturein the corresponding axis. A lookup on an invalid texture reference returns zero.")));
 
 			UMaterialExpressionFunctionInput* Tex = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("tex"), EFunctionInputType::FunctionInput_Texture2D, NewMaterialExpressionTextureObject(Function, nullptr));
@@ -3601,11 +3591,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* ImporterTextureSample = LoadFunction(TEXT("mdlimporter_texture_sample"));
 
-			Function->Description = TEXT(
-			    "Returns the sampled texture value for the twodimensional coordinates coord given in normalized texture space in the range [0, 1)², where the wrap"
-			    "modes define the behavior for coordinates outside of that range. The crop parameters further define a sub - range on the texture that is actually"
-			    "used and that defines the normalized texture space in the range [0, 1)². The crop parameter defaults float2(0.0, 1.0) corresponds to the whole texture"
-			    "in the corresponding axis. A lookup on an invalid texture reference returns zero.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the sampled texture value for the twodimensional coordinates coord given in normalized texture space in the range [0, 1)², where the wrapmodes define the behavior for coordinates outside of that range. The crop parameters further define a sub - range on the texture that is actuallyused and that defines the normalized texture space in the range [0, 1)². The crop parameter defaults float2(0.0, 1.0) corresponds to the whole texturein the corresponding axis. A lookup on an invalid texture reference returns zero.")));
 
 			UMaterialExpressionFunctionInput* Tex = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("tex"), EFunctionInputType::FunctionInput_Texture2D, NewMaterialExpressionTextureObject(Function, nullptr));
@@ -3634,11 +3620,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* ImporterTextureSample = LoadFunction(TEXT("mdlimporter_texture_sample"));
 
-			Function->Description = TEXT(
-			    "Returns the sampled texture value for the twodimensional coordinates coord given in normalized texture space in the range [0, 1)², where the wrap"
-			    "modes define the behavior for coordinates outside of that range. The crop parameters further define a sub - range on the texture that is actually"
-			    "used and that defines the normalized texture space in the range [0, 1)². The crop parameter defaults float2(0.0, 1.0) corresponds to the whole texture"
-			    "in the corresponding axis. A lookup on an invalid texture reference returns zero.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the sampled texture value for the twodimensional coordinates coord given in normalized texture space in the range [0, 1)², where the wrapmodes define the behavior for coordinates outside of that range. The crop parameters further define a sub - range on the texture that is actuallyused and that defines the normalized texture space in the range [0, 1)². The crop parameter defaults float2(0.0, 1.0) corresponds to the whole texturein the corresponding axis. A lookup on an invalid texture reference returns zero.")));
 
 			UMaterialExpressionFunctionInput* Tex = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("tex"), EFunctionInputType::FunctionInput_Texture2D, NewMaterialExpressionTextureObject(Function, nullptr));
@@ -3666,11 +3648,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* ImporterTextureSample = LoadFunction(TEXT("mdlimporter_texture_sample"));
 
-			Function->Description = TEXT(
-			    "Returns the sampled texture value for the twodimensional coordinates coord given in normalized texture space in the range [0, 1)², where the wrap"
-			    "modes define the behavior for coordinates outside of that range. The crop parameters further define a sub - range on the texture that is actually"
-			    "used and that defines the normalized texture space in the range [0, 1)². The crop parameter defaults float2(0.0, 1.0) corresponds to the whole texture"
-			    "in the corresponding axis. A lookup on an invalid texture reference returns zero.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the sampled texture value for the twodimensional coordinates coord given in normalized texture space in the range [0, 1)², where the wrapmodes define the behavior for coordinates outside of that range. The crop parameters further define a sub - range on the texture that is actuallyused and that defines the normalized texture space in the range [0, 1)². The crop parameter defaults float2(0.0, 1.0) corresponds to the whole texturein the corresponding axis. A lookup on an invalid texture reference returns zero.")));
 
 			UMaterialExpressionFunctionInput* Tex = NewMaterialExpressionFunctionInput(
 			    Function, TEXT("tex"), EFunctionInputType::FunctionInput_Texture2D, NewMaterialExpressionTextureObject(Function, nullptr));
@@ -3840,7 +3818,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
-			Function->Description = TEXT("Helper function for texture blending");
+			Function->SetDescriptionText(FText::FromString(TEXT("Helper function for texture blending")));
 
 			UMaterialFunction* ImporterCalculateHue        = LoadFunction(TEXT("mdlimporter_calculate_hue"));
 			UMaterialFunction* ImporterCalculateSaturation = LoadFunction(TEXT("mdlimporter_calculate_saturation"));
@@ -5522,7 +5500,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Returns a normal by adding a detail normal to a global normal.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns a normal by adding a detail normal to a global normal.")));
 
 			UMaterialExpressionFunctionInput* ND = NewMaterialExpressionFunctionInput(Function, TEXT("nd"), EFunctionInputType::FunctionInput_Vector3,
 			                                                                          NewMaterialExpressionFunctionCall(Function, StateNormal, {}));
@@ -5548,7 +5526,7 @@ namespace Generator
 		/*static*/ void DistillingSupportAverageFloatFloatFloatFloat(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the weighted and re-normalized average of r1 and r2. Returns 0 if w1 + w2 is too small.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the weighted and re-normalized average of r1 and r2. Returns 0 if w1 + w2 is too small.")));
 
 			UMaterialExpressionFunctionInput* InputW1 =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("w1"), EFunctionInputType::FunctionInput_Scalar);
@@ -5577,7 +5555,7 @@ namespace Generator
 		/*static*/ void DistillingSupportAverageFloatFloatFloatFloatFloatFloat(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the weighted and re-normalized average of r1, r2 and r3. Returns 0 if w1 + w2 + w3 is too small.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the weighted and re-normalized average of r1, r2 and r3. Returns 0 if w1 + w2 + w3 is too small.")));
 
 			UMaterialExpressionFunctionInput* W1 = NewMaterialExpressionFunctionInput(Function, TEXT("w1"), EFunctionInputType::FunctionInput_Scalar);
 			UMaterialExpressionFunctionInput* R1 = NewMaterialExpressionFunctionInput(Function, TEXT("r1"), EFunctionInputType::FunctionInput_Scalar);
@@ -5604,7 +5582,7 @@ namespace Generator
 		void DistillingSupportAverageFloatColorFloatColor(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns the weighted and re-normalized average of r1 and r2. Returns (0,0,0) if w1 + w2 is too small.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the weighted and re-normalized average of r1 and r2. Returns (0,0,0) if w1 + w2 is too small.")));
 
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
@@ -5635,8 +5613,7 @@ namespace Generator
 		void DistillingSupportAverageFloatColorFloatColorFloatColor(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description =
-			    TEXT("Returns the weighted and re-normalized average of r1, r2 and r3. Returns (0,0,0) if w1 + w2 + w3 is too small.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns the weighted and re-normalized average of r1, r2 and r3. Returns (0,0,0) if w1 + w2 + w3 is too small.")));
 
 			UMaterialFunction* MakeFloat3 = LoadFunction(TEXT("/Engine/Functions/Engine_MaterialFunctions02/Utility"), TEXT("MakeFloat3.MakeFloat3"));
 
@@ -5666,8 +5643,7 @@ namespace Generator
 		/*static*/ void DistillingSupportCombineAnisotropicRoughness(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT(
-			    "Combines the two anisotropic roughness values into one. The current heuristic chooses the lower roughness. Just averaging leads to too dull looking materials.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Combines the two anisotropic roughness values into one. The current heuristic chooses the lower roughness. Just averaging leads to too dull looking materials.")));
 
 			UMaterialExpressionFunctionInput* R1 = NewMaterialExpressionFunctionInput(Function, TEXT("r1"), EFunctionInputType::FunctionInput_Scalar);
 			UMaterialExpressionFunctionInput* R2 = NewMaterialExpressionFunctionInput(Function, TEXT("r2"), EFunctionInputType::FunctionInput_Scalar);
@@ -5680,7 +5656,7 @@ namespace Generator
 		void DistillingSupportAffineNormalSumFloatFloat3(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns a normal for a weighted combination of n normals.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns a normal for a weighted combination of n normals.")));
 
 			UMaterialFunction*                       StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialExpressionMaterialFunctionCall* N           = NewMaterialExpressionFunctionCall(Function, StateNormal, {});
@@ -5700,7 +5676,7 @@ namespace Generator
 		void DistillingSupportAffineNormalSumFloatFloat3FloatFloat3(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns a normal for a weighted combination of n normals.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns a normal for a weighted combination of n normals.")));
 
 			UMaterialFunction*                       StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialExpressionMaterialFunctionCall* N           = NewMaterialExpressionFunctionCall(Function, StateNormal, {});
@@ -5728,7 +5704,7 @@ namespace Generator
 		void DistillingSupportAffineNormalSumFloatFloat3FloatFloat3FloatFloat3(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns a normal for a weighted combination of n normals.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns a normal for a weighted combination of n normals.")));
 
 			UMaterialFunction*                       StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 			UMaterialExpressionMaterialFunctionCall* N           = NewMaterialExpressionFunctionCall(Function, StateNormal, {});
@@ -5766,7 +5742,7 @@ namespace Generator
 			check(0 == ArraySize);
 			UMaterialFunction* StateNormal = LoadFunction(TEXT("mdl_state_normal"));
 
-			Function->Description = TEXT("Returns a normal as a weighted combination of two normals.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns a normal as a weighted combination of two normals.")));
 
 			UMaterialExpressionFunctionInput* W1 = NewMaterialExpressionFunctionInput(Function, TEXT("w1"), EFunctionInputType::FunctionInput_Scalar,
 			                                                                          NewMaterialExpressionConstant(Function, 1.0f));
@@ -5797,8 +5773,7 @@ namespace Generator
 		/*static*/ void DistillingSupportDirectionalColoring(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT(
-			    "A helper function, marked as \"noinline\", to communicate directional dependent coloring information to be picked up by later passes and integration code. Note: this cannot be expressed fully functional in MDL itself, it targets a different model.");
+			Function->SetDescriptionText(FText::FromString(TEXT("A helper function, marked as \"noinline\", to communicate directional dependent coloring information to be picked up by later passes and integration code. Note: this cannot be expressed fully functional in MDL itself, it targets a different model.")));
 
 			UMaterialExpressionFunctionInput* C0 =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("c_0"), EFunctionInputType::FunctionInput_Vector3);
@@ -5818,8 +5793,7 @@ namespace Generator
 		/*static*/ void DistillingSupportDirectionalWeighting(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT(
-			    "A helper function, marked as \"noinline\", to communicate directional dependent coloring information to be picked up by later passes and integration code. Note: this cannot be expressed fully functional in MDL itself, it targets a different model.");
+			Function->SetDescriptionText(FText::FromString(TEXT("A helper function, marked as \"noinline\", to communicate directional dependent coloring information to be picked up by later passes and integration code. Note: this cannot be expressed fully functional in MDL itself, it targets a different model.")));
 
 			UMaterialExpressionFunctionInput* W0 =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("w_0"), EFunctionInputType::FunctionInput_Scalar);
@@ -5857,7 +5831,7 @@ namespace Generator
 		/*static*/ void DistillingSupportReflFromIORFloat3(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns a normal incidence direction reflectivity value for a given IOR.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns a normal incidence direction reflectivity value for a given IOR.")));
 
 			UMaterialExpressionFunctionInput* IOR =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("ior"), EFunctionInputType::FunctionInput_Vector3);
@@ -5872,7 +5846,7 @@ namespace Generator
 		/*static*/ void DistillingSupportReflFromIORFloat(UMaterialFunction* Function, int32 ArraySize)
 		{
 			check(0 == ArraySize);
-			Function->Description = TEXT("Returns a normal incidence direction reflectivity value for a given IOR.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Returns a normal incidence direction reflectivity value for a given IOR.")));
 
 			UMaterialExpressionFunctionInput* IOR =
 				NewMaterialExpressionFunctionInput(Function, TEXT("ior"), EFunctionInputType::FunctionInput_Scalar);
@@ -5938,7 +5912,7 @@ namespace Generator
 			UMaterialFunction* StateTextureTangentU = LoadFunction(TEXT("mdl_state_texture_tangent_u"));
 			UMaterialFunction* StateTextureTangentV = LoadFunction(TEXT("mdl_state_texture_tangent_v"));
 
-			Function->Description = TEXT("Interprets the color values as a vector in tangent space.");
+			Function->SetDescriptionText(FText::FromString(TEXT("Interprets the color values as a vector in tangent space.")));
 
 			UMaterialExpressionFunctionInput* Normal = NewMaterialExpressionFunctionInput(Function, TEXT("normal"), EFunctionInputType::FunctionInput_Vector3, NewMaterialExpressionFunctionCall(Function, StateNormal, {}));
 			UMaterialExpressionFunctionInput* TangentU = NewMaterialExpressionFunctionInput(Function, TEXT("tangent_u"), EFunctionInputType::FunctionInput_Vector3, NewMaterialExpressionFunctionCall(Function, StateTextureTangentU, { 0 }));

@@ -190,7 +190,12 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+	UE_DEPRECATED(6.0, "Use GetDescriptionText() instead.")
 	ENGINE_API const FString& GetDescription() const;
+
+	/** Returns the localized description of the base function, or empty text if there is no base function. */
+	ENGINE_API virtual const FText& GetDescriptionText() const;
+
 	ENGINE_API bool GetReentrantFlag() const;
 	ENGINE_API void SetReentrantFlag(bool bIsReentrant);
 #endif // WITH_EDITOR

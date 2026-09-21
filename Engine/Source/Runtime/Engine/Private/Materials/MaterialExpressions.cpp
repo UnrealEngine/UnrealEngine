@@ -13809,13 +13809,13 @@ TConstArrayView<TObjectPtr<UMaterialExpression>> UMaterialFunctionInterface::Get
 
 const FString& UMaterialFunctionInterface::GetDescription() const
 {
+	return GetDescriptionText().ToString();
+}
+
+const FText& UMaterialFunctionInterface::GetDescriptionText() const
+{
 	const UMaterialFunction* BaseFunction = GetBaseFunction();
-	if (BaseFunction)
-	{
-		return BaseFunction->Description;
-	}
-	static const FString EmptyString;
-	return EmptyString;
+	return BaseFunction ? BaseFunction->GetDescriptionText() : FText::GetEmpty();
 }
 
 bool UMaterialFunctionInterface::GetReentrantFlag() const
@@ -14077,6 +14077,17 @@ UMaterialFunction::UMaterialFunction(const FObjectInitializer& ObjectInitializer
 #endif
 }
 
+void UMaterialFunction::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+#if WITH_EDITORONLY_DATA
+	FString DescriptionValue;
+	FTextStringHelper::WriteToBuffer(DescriptionValue, DescriptionText, false, true);
+	Context.AddTag(FAssetRegistryTag("Description", MoveTemp(DescriptionValue), FAssetRegistryTag::TT_Alphabetical));
+#endif
+}
+
 #if WITH_EDITOR
 UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 {
@@ -14280,6 +14291,18 @@ void UMaterialFunction::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!Description.IsEmpty())
+	{
+		if (DescriptionText.IsEmpty())
+		{
+			DescriptionText = FText::FromString(Description);
+		}
+		// Do not restore an old description after the localized text is deliberately cleared.
+		Description.Empty();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	UMaterialFunctionEditorOnlyData* EditorOnly = GetEditorOnlyData();
 
 	if (EditorOnly && FunctionExpressions_DEPRECATED.Num() > 0)
@@ -16393,7 +16416,7 @@ void UMaterialExpressionMaterialFunctionCall::GetExpressionToolTip(TArray<FStrin
 {
 	if (MaterialFunction)
 	{
-		const FString& Description = MaterialFunction->GetDescription();
+		const FString& Description = MaterialFunction->GetDescriptionText().ToString();
 		ConvertToMultilineToolTip(Description, 40, OutToolTip);
 	}
 }

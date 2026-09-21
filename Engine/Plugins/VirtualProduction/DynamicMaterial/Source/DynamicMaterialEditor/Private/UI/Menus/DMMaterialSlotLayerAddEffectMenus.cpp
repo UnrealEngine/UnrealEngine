@@ -242,15 +242,9 @@ void FDMMaterialSlotLayerAddEffectMenus::GenerateAddEffectSubMenu(UToolMenu* InM
 		Action.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanAddEffect, Effect);
 
 		const FString& Description = MaterialFunction->GetUserExposedCaption();
-		const FString ToolTip = MaterialFunction->GetDescription();
+		const FText& ToolTip = MaterialFunction->GetDescriptionText();
 
-		Section.AddMenuEntry(
-			FName(*Description),
-			FText::FromString(Description),
-			FText::FromString(ToolTip),
-			FSlateIcon(),
-			FToolUIActionChoice(Action)
-		);
+		Section.AddMenuEntry(FName(*Description), FText::FromString(Description), ToolTip, FSlateIcon(), FToolUIActionChoice(Action));
 	}
 }
 

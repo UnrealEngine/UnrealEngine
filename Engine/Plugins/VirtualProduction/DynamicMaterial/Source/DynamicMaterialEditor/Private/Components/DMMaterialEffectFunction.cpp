@@ -209,11 +209,11 @@ FText UDMMaterialEffectFunction::GetEffectDescription() const
 {
 	if (UMaterialFunctionInterface* MaterialFunction = MaterialFunctionPtr.Get())
 	{
-		const FString& Description = MaterialFunction->GetDescription();
+		const FText& Description = MaterialFunction->GetDescriptionText();
 
 		if (!Description.IsEmpty())
 		{
-			return FText::FromString(Description);
+			return Description;
 		}
 	}
 
