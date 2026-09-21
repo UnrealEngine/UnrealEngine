@@ -352,6 +352,11 @@ assert:
     Malformed := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"int_array_ref\",\"___verse_0x32BCE81F_Contents\":\{\"c_$StructPaddingDummy\":0,\"i_extra\":1\}\}"
     not Persistence.FromJson[Malformed, int_array_ref]
 
+# A nested array must fail rather than flatten.
+assert:
+    Malformed := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"int_array_ref\",\"x_Contents\":[[1,2],[3,4]]\}"
+    not Persistence.FromJson[Malformed, int_array_ref]
+
 assert:
     Old := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"int_array_ref\",\"___verse_0x32BCE81F_Contents\":\{\"___verse_0x18E3F084_Elem0\":4,\"___verse_0x7D844C3C_Elem1\":5\}\}"
     New := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"int_array_ref\",\"x_Contents\":[4,5]\}"
@@ -560,6 +565,16 @@ assert:
     Expected := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"struct_with_def_ref\",\"x_Contents\":\{\"x_Data1\":[3,4]\}\}"
     X := Persistence.FromJson[Expected, struct_with_def_ref]
     Expected = Persistence.ToJson[X]
+
+# Persisted JSON treats tuples and arrays as the same shape, so a creator may change a tuple
+# field into an array field (CL 40626213). A named struct is not a tuple and must not convert.
+struct_array_ref := class:
+    Contents:[]struct1
+
+# A single struct object must not deserialize into an array of its fields.
+assert:
+    Malformed := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"struct_array_ref\",\"x_Contents\":\{\"x_Data1\":1,\"x_Data2\":2\}\}"
+    not Persistence.FromJson[Malformed, struct_array_ref]
 
 # Class
 class1 := class:
