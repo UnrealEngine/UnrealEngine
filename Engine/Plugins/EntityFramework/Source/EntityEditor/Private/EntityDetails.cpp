@@ -1325,6 +1325,20 @@ namespace UE::EntityDetails
 			}
 			return true;
 		};
+		
+		// Blocks the drop if the asset is an illegal reference for any selected entity
+		auto PassesAssetReferenceFilter = [](TConstArrayView<verse::entity*> Entities, const FAssetData& AssetData, FText& OutFailureReason) -> bool
+		{
+			for (verse::entity* Entity : Entities)
+			{
+				TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*>(Entity));
+				if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData, &OutFailureReason))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
 
 		return SNew(SDropTarget)
 			.bOnlyRecognizeOnDragEnter(false)
@@ -1356,7 +1370,7 @@ namespace UE::EntityDetails
 				}
 				return false;
 			})
-			.OnDragEnter_Lambda([RepresentsEntity](const FDragDropEvent& InDragEvent)
+			.OnDragEnter_Lambda([RepresentsEntity, PassesAssetReferenceFilter](const FDragDropEvent& InDragEvent)
 			{
 				TArray<verse::entity*, TInlineAllocator<1>> Entities;
 				if (RepresentsEntity(&Entities) && ensure(!Entities.IsEmpty()))
@@ -1370,6 +1384,13 @@ namespace UE::EntityDetails
 					const FAssetData& AssetData = AssetDragOperation->GetAssets()[0];
 					if (FAssetComponentHelpers::IsAssetComponentAssetClassPath(AssetData.AssetClassPath) == false)
 					{
+						return;
+					}
+
+					FText ReferenceFilterFailureReason;
+					if (!PassesAssetReferenceFilter(Entities, AssetData, ReferenceFilterFailureReason))
+					{
+						AssetDragOperation->SetToolTip(ReferenceFilterFailureReason, FAppStyle::Get().GetBrush("Icons.ErrorWithColor"));
 						return;
 					}
 
@@ -1445,7 +1466,7 @@ namespace UE::EntityDetails
 					}
 				}
 			})
-			.OnDropped_Lambda([RepresentsEntity, Editor](const FGeometry& Geometry, const FDragDropEvent& InDropEvent)->FReply
+			.OnDropped_Lambda([RepresentsEntity, Editor, PassesAssetReferenceFilter](const FGeometry& Geometry, const FDragDropEvent& InDropEvent)->FReply
 			{
 				TArray<verse::entity*, TInlineAllocator<1>> Entities;
 				if (RepresentsEntity(&Entities) && ensure(!Entities.IsEmpty()))
@@ -1458,6 +1479,12 @@ namespace UE::EntityDetails
 
 					const FAssetData& AssetData = AssetDragOperation->GetAssets()[0];
 					if (FAssetComponentHelpers::IsAssetComponentAssetClassPath(AssetData.AssetClassPath) == false)
+					{
+						return FReply::Unhandled();
+					}
+
+					FText ReferenceFilterFailureReason;
+					if (!PassesAssetReferenceFilter(Entities, AssetData, ReferenceFilterFailureReason))
 					{
 						return FReply::Unhandled();
 					}
