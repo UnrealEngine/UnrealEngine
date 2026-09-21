@@ -12,29 +12,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 {
 	class UhtHeaderCodeGenerator(UhtObjectLinker linker) : UhtPackageCodeGenerator(linker)
 	{
-		#region Define block macro names
-		public const string CallbackWrappersMacroSuffix = "CALLBACK_WRAPPERS";
-		public const string SparseDataMacroSuffix = "SPARSE_DATA";
-		public const string SparseDataPropertyAccessorsMacroSuffix = "SPARSE_DATA_PROPERTY_ACCESSORS";
-		public const string RpcWrappersMacroSuffix = "RPC_WRAPPERS";
-		public const string RpcWrappersNoPureDeclsMacroSuffix = "RPC_WRAPPERS_NO_PURE_DECLS";
-		public const string VerseNativeCallableWrappersMacroSuffix = "VERSE_NATIVE_CALLABLE_WRAPPERS";
-		public const string AccessorsMacroSuffix = "ACCESSORS";
-		public const string ArchiveSerializerMacroSuffix = "ARCHIVESERIALIZER";
-		public const string StandardConstructorsMacroSuffix = "STANDARD_CONSTRUCTORS";
-		public const string EnchancedConstructorsMacroSuffix = "ENHANCED_CONSTRUCTORS";
-		public const string GeneratedBodyMacroSuffix = "GENERATED_BODY";
-		public const string GeneratedBodyLegacyMacroSuffix = "GENERATED_BODY_LEGACY";
-		public const string GeneratedUInterfaceBodyMacroSuffix = "GENERATED_UINTERFACE_BODY()";
-		public const string FieldNotifyMacroSuffix = "FIELDNOTIFY";
-		public const string InClassMacroSuffix = "INCLASS";
-		public const string InClassNoPureDeclsMacroSuffix = "INCLASS_NO_PURE_DECLS";
-		public const string InClassIInterfaceMacroSuffix = "INCLASS_IINTERFACE";
-		public const string InClassIInterfaceNoPureDeclsMacroSuffix = "INCLASS_IINTERFACE_NO_PURE_DECLS";
-		public const string PrologMacroSuffix = "PROLOG";
-		public const string AutoGettersSettersMacroSuffix = "AUTOGETTERSETTER_DECLS";
-		public const string VInterfacesMacroSuffix = "VINTERFACES";
-		#endregion
 
 		public readonly UhtHeaderFile HeaderFile = linker.HeaderFile;
 		public UhtHeaderFileID FileID { get; } = new(linker.HeaderFile);

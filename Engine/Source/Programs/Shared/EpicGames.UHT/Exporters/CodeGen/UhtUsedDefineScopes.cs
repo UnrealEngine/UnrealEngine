@@ -590,7 +590,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns>String builder</returns>
 		public static StringBuilder AppendScoped(this StringBuilder builder, UhtDefineScope defineScope, Action<StringBuilder> appendAction)
 		{
-			using UhtMacroBlockEmitter blockEmitter = new(builder, defineScope);
+			using UhtPreprocessorConditionalBlock blockEmitter = new(builder, defineScope);
 			appendAction(builder);
 			return builder;
 		}
@@ -616,18 +616,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="defineScope">Specified scope</param>
-		/// <param name="fileID">File id for the destination file</param>
+		/// <param name="defineFactory">Factory used to generated GENERATE_BODY defines</param>
 		/// <param name="outerType">Output type owning the instances</param>
-		/// <param name="macroSuffix">Macro being created</param>
+		/// <param name="suffix">Macro being created</param>
 		/// <param name="includeSuffix">If true, include such things as _EOD onto the macro name</param>
 		/// <param name="appendAction">Action to invoke to append an instance</param>
 		/// <returns>String builder</returns>
 		public static StringBuilder AppendScopedMacro(this StringBuilder builder, UhtDefineScope defineScope,
-			UhtHeaderFileID fileID, UhtType outerType, string macroSuffix, bool includeSuffix, Action<StringBuilder> appendAction)
+			UhtPreprocessorDefineFactory defineFactory, UhtType outerType, UhtSuffix suffix, bool includeSuffix, Action<StringBuilder> appendAction)
 		{
-			using (UhtMacroBlockEmitter blockEmitter = new(builder, defineScope))
+			using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, defineScope))
 			{
-				using (UhtMacroCreator macro = new(builder, fileID, outerType, macroSuffix, defineScope, includeSuffix))
+				using (UhtPreprocessorDefine macro = defineFactory.Make(builder, outerType, suffix, defineScope, includeSuffix))
 				{
 					appendAction(builder);
 				}
@@ -646,7 +646,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 
 					builder.Append($"{defineScope.ElsePreprocessor}");
-					using UhtMacroCreator macro = new(builder, fileID, outerType, macroSuffix, defineScope, includeSuffix); // Empty macro
+					using UhtPreprocessorDefine macro = defineFactory.Make(builder, outerType, suffix, defineScope, includeSuffix); // Empty macro
 				}
 			}
 
@@ -662,37 +662,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Defined scope instances</param>
-		/// <param name="fileID">File id for the destination file</param>
+		/// <param name="defineFactory">Factory used to generated GENERATE_BODY defines</param>
 		/// <param name="outerType">Output type owning the instances</param>
-		/// <param name="macroSuffix">Macro being created</param>
+		/// <param name="suffix">Macro being created</param>
 		/// <param name="appendAction">Action to invoke to append an instance</param>
 		/// <returns>String builder</returns>
 		public static StringBuilder AppendMultiScopedMacros<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances,
-			UhtHeaderFileID fileID, UhtType outerType, string macroSuffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
+			UhtPreprocessorDefineFactory defineFactory, UhtType outerType, UhtSuffix suffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
 		{
 			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
 			{
-				AppendScopedMacro(builder, defineScope, fileID, outerType, macroSuffix, true,
+				AppendScopedMacro(builder, defineScope, defineFactory, outerType, suffix, true,
 					builder => appendAction(builder, instances.Instances.Where(x => x.DefineScope == defineScope)));
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Append the macro definitions requested
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="instances">Defined scope instances</param>
-		/// <param name="fileID">File id for the destination file</param>
-		/// <param name="outerType">Output type owning the instances</param>
-		/// <param name="macroSuffix">Macro being created</param>
-		/// <returns>String builder</returns>
-		public static StringBuilder AppendMultiMacroRefs<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances,
-			UhtHeaderFileID fileID, UhtType outerType, string macroSuffix) where T : UhtType
-		{
-			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
-			{
-				builder.Append($"\t{fileID.MacroName(outerType, macroSuffix, defineScope, true)} \\\r\n");
 			}
 			return builder;
 		}
@@ -703,17 +684,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Defined scope instances</param>
-		/// <param name="fileID">File id for the destination file</param>
+		/// <param name="defineFactory">Factory used to generated GENERATE_BODY defines</param>
 		/// <param name="outerType">Output type owning the instances</param>
-		/// <param name="macroSuffix">Macro being created</param>
+		/// <param name="suffix">Macro being created</param>
 		/// <param name="appendAction">Action to invoke to append an instance</param>
 		/// <returns>String builder</returns>
-		public static StringBuilder AppendSingleMacro<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtHeaderFileID fileID,
-			UhtType outerType, string macroSuffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
+		public static StringBuilder AppendSingleMacro<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtPreprocessorDefineFactory defineFactory, 
+			UhtType outerType, UhtSuffix suffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
 		{
 			if (instances.SoleScope == UhtDefineScope.None)
 			{
-				using UhtMacroCreator macro = new(builder, fileID, outerType, macroSuffix);
+				using UhtPreprocessorDefine macro = defineFactory.Make(builder, outerType, suffix);
 				appendAction(builder, instances.Instances);
 			}
 			else
@@ -733,7 +714,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append("#else\r\n");
 					}
-					using (UhtMacroCreator macro = new(builder, fileID, outerType, macroSuffix))
+					using (UhtPreprocessorDefine macro = defineFactory.Make(builder, outerType, suffix))
 					{
 						appendAction(builder, instances.Instances.Where(x => (x.DefineScope & ~defineScope) == 0));
 					}
@@ -777,7 +758,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (!instances.IsEmpty)
 			{
-				using UhtMacroBlockEmitter blockEmitter = new(builder, instances.SoleScope);
+				using UhtPreprocessorConditionalBlock blockEmitter = new(builder, instances.SoleScope);
 				preambleAction?.Invoke(builder);
 				for (int index = 0; index < instances.Instances.Count; index++)
 				{
@@ -1039,7 +1020,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				return builder.Append($"{tabs.Tabs}{prefix}nullptr{endl}");
 			}
 
-			using (UhtMacroBlockEmitter blockEmitter = new(builder, nexts[0].DefineScope))
+			using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, nexts[0].DefineScope))
 			{
 				foreach (UhtDefineScopeNext<UhtProperty> next in nexts)
 				{
@@ -1085,7 +1066,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				return builder.Append($"{tabs.Tabs}{prefix}nullptr{endl}");
 			}
 
-			using (UhtMacroBlockEmitter blockEmitter = new(builder, nexts[0].DefineScope))
+			using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, nexts[0].DefineScope))
 			{
 				foreach (UhtDefineScopeNext<UhtFunction> next in nexts)
 				{

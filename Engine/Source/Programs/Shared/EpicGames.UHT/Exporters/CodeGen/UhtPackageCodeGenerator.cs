@@ -42,7 +42,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 				UhtModule[] modulesSorted = [.. modules.OrderBy(x => x.ShortName)];
 
 				builder.AppendLine("// Monolithic linking macros");
@@ -67,7 +67,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 				UhtModule[] modulesSorted = [.. modules.OrderBy(x => x.ShortName)];
 				foreach (UhtModule otherModule in modulesSorted)
 				{

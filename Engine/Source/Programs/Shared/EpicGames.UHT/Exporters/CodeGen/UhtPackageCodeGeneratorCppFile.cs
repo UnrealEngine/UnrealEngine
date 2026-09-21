@@ -101,7 +101,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"\t{Session.UPackage.ConstInitExternalDecl}\r\n");
 				}
 
@@ -121,7 +121,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						foreach (UhtObject obj in singletons)
 						{
 							builder.Append($"\t{obj.RegisteredExternalDecl}\r\n");
@@ -130,7 +130,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						foreach (UhtObject obj in singletons)
 						{
 							builder.Append($"\t{obj.ConstInitExternalDecl}\r\n");
@@ -152,7 +152,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							""");
 						foreach (UhtObject obj in linkableObjectsOrdered)
 						{
-							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, obj.DefineScope);
+							using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, obj.DefineScope);
 							builder.AppendLine($"\t{Linker.ConstInitSingletonRef(obj)}, ");
 							if (obj.DefineScope != UhtDefineScope.None)
 							{
@@ -173,7 +173,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								""");
 							foreach (UhtPartial partial in partials)
 							{
-								using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
+								using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, partial.DefineScope);
 								builder.AppendLine($"\t{Linker.ConstInitSingletonRef(partial)}, ");
 								if (partial.DefineScope != UhtDefineScope.None)
 								{
@@ -227,7 +227,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						// Entire loop body is #if/#else/#endif
 						if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 						{
-							using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+							using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 							builder.Append($"constinit UPackage {package.ConstInitSingletonName}( \r\n")
 								.Append("\tUE::CodeGen::ConstInit::FPackageParams{\r\n")
 								.Append("\t\t.Object = UE::CodeGen::ConstInit::FObjectParams{\r\n")
@@ -246,7 +246,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 						if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 						{
-							using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+							using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append($"\tstatic FPackageRegistrationInfo Z_Registration_Info_UPackage_{package.StrippedName};\r\n")
 							.Append($"\tFORCENOINLINE UPackage* {package.RegisteredSingletonName}(ETypeConstructPhase)\r\n")
 							.Append("\t{\r\n")
@@ -282,7 +282,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					// In constinit format, emit one registration struct per module, not per-package
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
 						builder.AppendLine($"static UPackage* const Z_Packages_{Module.ShortName}[] = {{");
 						foreach (UhtPackage package in Module.Packages)

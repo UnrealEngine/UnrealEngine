@@ -26,28 +26,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			_fileID = GenerateFileID(headerFile.Session, headerFile.FilePath);
 		}
 
-		/// <summary>
-		/// Return the macro name formattable for this header file id 
-		/// </summary>
-		/// <param name="lineNumber"></param>
-		/// <param name="macroSuffix"></param>
-		/// <param name="defineScope"></param>
-		/// <param name="includeSuffix"></param>
-		/// <returns></returns>
-		public readonly UhtMacroName MacroName(int lineNumber, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
-			=> new(this, lineNumber, macroSuffix, defineScope, includeSuffix);
-
-		/// <summary>
-		/// Return the macro name formattable for this header file id 
-		/// </summary>
-		/// <param name="type"></param>
-		/// <param name="macroSuffix"></param>
-		/// <param name="defineScope"></param>
-		/// <param name="includeSuffix"></param>
-		/// <returns></returns>
-		public readonly UhtMacroName MacroName(UhtType type, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
-			=> new(this, type, macroSuffix, defineScope, includeSuffix);
-
 		/// <inheritdoc/>
 		public override readonly string ToString() => _fileID;
 
@@ -119,99 +97,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 			return (filePath, isRelative);
-		}
-	}
-
-	/// <summary>
-	/// Generates a macro name
-	/// </summary>
-	public record struct UhtMacroName : ISpanFormattable
-	{
-		private readonly UhtHeaderFileID _fileID;
-		private readonly int _lineNumber;
-		private readonly string _macroSuffix;
-		private readonly UhtDefineScope _defineScope;
-
-		/// <summary>
-		/// Construct a new macro name formattable
-		/// </summary>
-		/// <param name="fileID"></param>
-		/// <param name="lineNumber"></param>
-		/// <param name="macroSuffix"></param>
-		/// <param name="defineScope"></param>
-		/// <param name="includeSuffix"></param>
-		public UhtMacroName(UhtHeaderFileID fileID, int lineNumber, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
-		{
-			_fileID = fileID;
-			_lineNumber = lineNumber;
-			_macroSuffix = macroSuffix;
-			_defineScope = includeSuffix ? defineScope : UhtDefineScope.None;
-		}
-
-		/// <summary>
-		/// Construct a new macro name formattable
-		/// </summary>
-		/// <param name="fileID"></param>
-		/// <param name="type"></param>
-		/// <param name="macroSuffix"></param>
-		/// <param name="defineScope"></param>
-		/// <param name="includeSuffix"></param>
-		public UhtMacroName(UhtHeaderFileID fileID, UhtType type, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
-		{
-			_fileID = fileID;
-			_lineNumber = GetMacroLineNumber(type);
-			_macroSuffix = macroSuffix;
-			_defineScope = includeSuffix? defineScope : UhtDefineScope.None;
-		}
-
-		/// <inheritdoc/>
-		public override readonly string ToString() => $"{this}";
-
-		/// <summary>
-		/// Convert to a string
-		/// </summary>
-		/// <param name="format"></param>
-		/// <param name="formatProvider"></param>
-		/// <returns></returns>
-		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
-
-		/// <summary>
-		/// Format the expression
-		/// </summary>
-		/// <param name="destination"></param>
-		/// <param name="charsWritten"></param>
-		/// <param name="format"></param>
-		/// <param name="provider"></param>
-		/// <returns></returns>
-		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
-		{
-			return destination.TryWrite($"{_fileID}_{_lineNumber}_{_macroSuffix}{GetScopeSuffix()}", out charsWritten);
-		}
-
-		private static int GetMacroLineNumber(UhtType type)
-		{
-			return type switch
-			{
-				UhtClass classObj => classObj.GeneratedBodyLineNumber,
-				UhtScriptStruct scriptStruct => scriptStruct.MacroDeclaredLineNumber,
-				UhtPartial partial => partial.MacroDeclaredLineNumber,
-				UhtFunction function => function.MacroLineNumber,
-				_ => throw new UhtException(type, "Can not use given type to create a macro"),
-			};
-		}
-
-		private string GetScopeSuffix()
-		{
-			return _defineScope switch
-			{
-				UhtDefineScope.None => "",
-				UhtDefineScope.EditorOnlyData => "_EOD",
-				UhtDefineScope.Editor => "_EDITOR",
-				UhtDefineScope.Tests => "_TESTS",
-				UhtDefineScope.VerseVM => "_VM",
-				UhtDefineScope.VerseBPVM => "_BPVM",
-				_ => $"_{(int)_defineScope}",
-			};
 		}
 	}
 

@@ -68,7 +68,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
 						using UhtCodeBlockComment blockComment = new(builder, "Forward Declarations");
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
 						foreach (UhtPackage package in HeaderFile.Module.Packages.OrderBy(x => x.SourceName))
 						{
@@ -87,7 +87,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					using UhtCodeBlockComment blockComment = new(builder, "Cross Module References");
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.AppendLine("// Cross-module objects can only be linked directly in monolithic builds");
 						builder.AppendLine("#if IS_MONOLITHIC");
 						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.ExternalObjects.SortedReferences)
@@ -99,7 +99,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
 						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.ExternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Registered))
 						{
@@ -118,7 +118,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					using UhtCodeBlockComment blockComment = new(builder, "Same Module References");
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.InternalObjects.SortedReferences)
 						{
 							if (pair.Object is UhtPartial)
@@ -130,7 +130,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
 						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.InternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Registered))
 						{
@@ -224,14 +224,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (field is UhtEnum enumObj)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, field);
-				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, enumObj.DefineScope);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, enumObj.DefineScope);
 				AppendEnum(builder, enumObj);
 				GetRegistrations(packageRegistrations, field).Enumerations.Add(enumObj);
 			}
 			else if (field is UhtScriptStruct scriptStruct)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, field);
-				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, scriptStruct.DefineScope);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, scriptStruct.DefineScope);
 				AppendScriptStruct(builder, scriptStruct);
 				if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
 				{
@@ -246,7 +246,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			else if (field is UhtPartial partial)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, field);
-				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, partial.DefineScope);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, partial.DefineScope);
 				AppendPartial(builder, partial);
 				GetRegistrations(packageRegistrations, field).Partials.Add(partial);
 			}
@@ -255,7 +255,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// The functions contained in the export types includes the delegates defined at the
 				// package level AND any delegates defined inside a struct.
 				using UhtCodeBlockComment blockComment = new(builder, field);
-				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, function.DefineScope);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, function.DefineScope);
 				AppendFunction(builder, function, [], false, false);
 			}
 			else if (field is UhtClass classObj)
@@ -275,7 +275,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 
 					using UhtCodeBlockComment blockComment = new(builder, field);
-					using UhtMacroBlockEmitter macroBlockEmitter = new(builder, classObj.DefineScope);
+					using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
 					AppendClass(builder, classObj, functions, functionNexts.GetNexts(-1));
 					GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
 
@@ -316,7 +316,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
 				// Registration for RigVM functions
 				builder.AppendInstances(rigVMStructScopes,
@@ -329,7 +329,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				// Non-constinit version
 				builder.AppendInstances(enumScopes,
 					builder => builder.Append("\tstatic constexpr FEnumRegisterCompiledInInfo EnumInfo[] = {\r\n"),
@@ -394,7 +394,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				if (!rigVMStructScopes.IsEmpty)
 				{
 					builder.Append($"static FRegisterRigVMStructs RigVM_{name}{{\r\n")
@@ -404,7 +404,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append("static FRegisterCompiledInInfo ")
 					.Append(name)
 					.Append($"_{combinedHash}{{\r\n")
@@ -578,12 +578,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("{\r\n");
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append($"\treturn {Linker.ConstInitSingletonRef(enumObj)};\r\n");
 			}
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append($"\treturn {enumObj.RegisteredSingletonName}(ETypeConstructPhase::Outer);\r\n");
 			}
 			builder.Append("}\r\n");
@@ -627,7 +627,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append("\tstatic constexpr const UTF8CHAR* EnumeratorNamesUTF8[]= {\r\n");
 						int enumIndex = 0;
 						foreach (UhtEnumValue value in enumObj.EnumValues)
@@ -652,7 +652,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append("\tstatic constexpr UECodeGen_Private::FEnumeratorParam Enumerators[] = {\r\n");
 						int enumIndex = 0;
 						foreach (UhtEnumValue value in enumObj.EnumValues)
@@ -686,7 +686,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{enumObj.EngineClassName}> {enumObj.ConstInitSingletonName}{{NoDestroyConstEval,\r\n");
 					builder.AppendConstInitObjectParams(enumObj, Linker, 1);
 					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n");
@@ -712,7 +712,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"const UECodeGen_Private::{enumObj.ParamsType} UHT_STATICS::EnumParams = {{\r\n");
 					if (enumObj.IsVerseField)
 					{
@@ -752,7 +752,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Registration singleton
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append("static FEnumRegistrationInfo ").Append(registrationName).Append(";\r\n");
 				builder.Append($"UEnum* {enumObj.RegisteredSingletonName}(ETypeConstructPhase Phase)\r\n");
 				builder.Append("{\r\n");
@@ -844,7 +844,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append("\tstatic UE_CONSTINIT_UOBJECT_DECL inline UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain> StructBases[] = {\r\n");
 					if (scriptStruct.SuperScriptStruct is not null)
 					{
@@ -931,13 +931,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append($"\tstatic inline UE_CONSTINIT_UOBJECT_DECL UScriptStruct::TCppStructOps<{scriptStruct.Namespace.FullSourceName}{scriptStruct.SourceName}> StructOps").Append("{};\r\n");
 					}
 
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append("\tstatic void* NewStructOps()\r\n");
 						builder.Append("\t{\r\n");
 						builder.Append($"\t\treturn (UScriptStruct::ICppStructOps*)new UScriptStruct::TCppStructOps<{scriptStruct.Namespace.FullSourceName}{scriptStruct.SourceName}>();\r\n");
@@ -947,7 +947,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"\tstatic const UECodeGen_Private::{scriptStruct.ParamsType} StructParams;\r\n");
 				}
 
@@ -971,7 +971,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Outer singleton
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"{Module.Api}UScriptStruct* {scriptStruct.RegisteredSingletonName}(ETypeConstructPhase)\r\n");
 					builder.Append("{\r\n");
 					builder.Append($"\treturn &{scriptStruct.ConstInitSingletonName};\r\n");
@@ -1006,7 +1006,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{scriptStruct.EngineClassName}> {scriptStruct.ConstInitSingletonName}{{NoDestroyConstEval,\r\n");
 					builder.AppendConstInitObjectParams(scriptStruct, Linker, 1);
 					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n");
@@ -1048,7 +1048,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"const UECodeGen_Private::{scriptStruct.ParamsType} UHT_STATICS::StructParams = {{\r\n");
 					if (scriptStruct.IsVerseField)
 					{
@@ -1098,7 +1098,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Generate the registration function
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append("static FStructRegistrationInfo ").Append(registrationName).Append(";\r\n");
 				builder.Append($"U{scriptStruct.EngineLinkClassName}* {scriptStruct.RegisteredSingletonName}(ETypeConstructPhase Phase)\r\n");
 				builder.Append("{\r\n");
@@ -1291,7 +1291,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit) && partial.Functions.Count > 0)
 			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendFirstFunction(Linker, functionNexts.GetNexts(-1), 1);
 			}
 
@@ -1324,7 +1324,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (!Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit) && partial.Functions.Count > 0)
 			{
 				bool allIsEditorOnly = partial.Functions.All(f => f.FunctionFlags.HasAnyFlags(EFunctionFlags.EditorOnly));
-				using UhtConditionalMacroBlock editorBlock = new(builder, UhtNames.WithEditorOnlyData, allIsEditorOnly);
+				using UhtPreprocessorSimpleConditionalBlock editorBlock = new(builder, UhtNames.WithEditorOnlyData, allIsEditorOnly);
 
 				// Function constructor pointers (for creating UFunctions)
 				builder.Append($"static UFunction* (*PartialFunctionConstructors_{partial.SourceName}[])(ETypeConstructPhase) = {{\r\n");
@@ -1354,7 +1354,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append($"\t.Class = &{partial.OwnerClass!.ConstInitSingletonName},\r\n");
 
 				if (partial.Properties.Count > 0)
@@ -1369,19 +1369,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append($"\t.Class = {partial.OwnerClass!.RegisteredSingletonName},\r\n");
 				if (partial.Properties.Count > 0)
 				{
 					bool allIsEditorOnly = partial.Properties.All(p => p.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly));
-					using UhtConditionalMacroBlock editorBlock = new(builder, UhtNames.WithEditorOnlyData, allIsEditorOnly);
+					using UhtPreprocessorSimpleConditionalBlock editorBlock = new(builder, UhtNames.WithEditorOnlyData, allIsEditorOnly);
 					builder.Append($"\t.Properties = UHT_STATICS::PropPointers,\r\n");
 					builder.Append($"\t.NumProperties = UE_ARRAY_COUNT(UHT_STATICS::PropPointers),\r\n");
 				}
 				if (partial.Functions.Count > 0)
 				{
 					bool allIsEditorOnly = partial.Functions.All(f => f.FunctionFlags.HasAnyFlags(EFunctionFlags.EditorOnly));
-					using UhtConditionalMacroBlock editorBlock = new(builder, UhtNames.WithEditorOnlyData, allIsEditorOnly);
+					using UhtPreprocessorSimpleConditionalBlock editorBlock = new(builder, UhtNames.WithEditorOnlyData, allIsEditorOnly);
 					builder.Append($"\t.FunctionConstructors = PartialFunctionConstructors_{partial.SourceName},\r\n");
 					builder.Append($"\t.NativeFunctions = PartialNativeFunctions_{partial.SourceName},\r\n");
 					builder.Append($"\t.NumFunctions = {partial.Functions.Count},\r\n");
@@ -1443,7 +1443,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					if (function.FunctionFlags.HasExactFlags(EFunctionFlags.Native | EFunctionFlags.NetRequest, EFunctionFlags.Native)
 						&& function.FunctionExportFlags.HasAllFlags(UhtFunctionExportFlags.CustomThunk))
 					{
@@ -1456,7 +1456,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"\tstatic const UECodeGen_Private::{function.ParamsType} FuncParams;\r\n");
 				}
 
@@ -1489,7 +1489,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{function.EngineClassName}> {function.ConstInitSingletonName}{{NoDestroyConstEval,\r\n")
 						.AppendConstInitObjectParams(function, Linker, 1);
 					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{ \r\n")
@@ -1553,7 +1553,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"const UECodeGen_Private::{function.ParamsType} ")
 						.Append("UHT_STATICS::FuncParams = { { ")
 						.Append($"(FTypeConstructFunc*){GetFunctionOuterFunc(function)}, ")
@@ -1600,7 +1600,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Registration function
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append($"UFunction* {function.RegisteredSingletonName}(ETypeConstructPhase Phase)\r\n");
 				builder.Append("{\r\n");
 				builder.Append("\tstatic UFunction* ReturnFunction = nullptr;\r\n");
@@ -1659,7 +1659,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private static StringBuilder AppendExportProperties(StringBuilder builder, UhtScriptStruct scriptStruct, int tabs)
 		{
-			using (UhtMacroBlockEmitter emitter = new(builder, UhtDefineScope.None))
+			using (UhtPreprocessorConditionalBlock emitter = new(builder, UhtDefineScope.None))
 			{
 				foreach (UhtProperty property in scriptStruct.Properties)
 				{
@@ -1674,7 +1674,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				if (properties.IsEmpty)
 				{
 					builder.Append($"{tabs.Tabs}static consteval FProperty* GetFirstProperty() {{ return nullptr; }}\r\n");
@@ -1718,7 +1718,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties,
 					builder => { },
 					(builder, property, _) =>
@@ -1760,7 +1760,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties, (builder, property, propertyIndex) =>
 				{
 					context.PropertyIndex = propertyIndex;
@@ -1801,7 +1801,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties, 
 					(builder, property, _) =>
 					{
@@ -1879,7 +1879,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (isNotDelegate || isRpc || isCallback)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, classObj, function);
-				using UhtMacroBlockEmitter blockEmitter = new(builder, function.DefineScope);
+				using UhtPreprocessorConditionalBlock blockEmitter = new(builder, function.DefineScope);
 				if (isCallback)
 				{
 					AppendEventParameter(builder, function, function.StrippedFunctionName, UhtPropertyTextType.EventParameterMember, true, 0, "\r\n");
@@ -2365,7 +2365,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 
 			bool isInterfaceClass = classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface);
-			using UhtMacroBlockEmitter blockEmitter = new(builder, function.DefineScope);
+			using UhtPreprocessorConditionalBlock blockEmitter = new(builder, function.DefineScope);
 
 			if (!isInterfaceClass)
 			{
@@ -2673,7 +2673,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").AppendPropertyGetterWrapperName(property).Append("(const void* Object, void* OutValue)\r\n");
 					builder.Append("{\r\n");
-					using (UhtMacroBlockEmitter blockEmitter = new(builder, property.DefineScope))
+					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
 					{
 						builder.Append("\tconst ").Append(classObj.SourceName).Append("* Obj = (const ").Append(classObj.SourceName).Append("*)Object;\r\n");
 						if (property.IsStaticArray)
@@ -2737,7 +2737,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").AppendPropertySetterWrapperName(property).Append("(void* Object, const void* InValue)\r\n");
 					builder.Append("{\r\n");
-					using (UhtMacroBlockEmitter blockEmitter = new(builder, property.DefineScope))
+					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
 					{
 						builder.Append('\t').Append(classObj.SourceName).Append("* Obj = (").Append(classObj.SourceName).Append("*)Object;\r\n");
 						if (property.IsStaticArray)
@@ -2860,7 +2860,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						nativeFunctions.Instances.Any(x => x.IsVerseField && x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable));
 					if (hasNativeFunctions)
 					{
-						using UhtMacroBlockEmitter blockEmitter = new(builder, nativeFunctions.SoleScope);
+						using UhtPreprocessorConditionalBlock blockEmitter = new(builder, nativeFunctions.SoleScope);
 						builder.Append("\tstatic constexpr UE::CodeGen::FClassNativeFunction Funcs[] = {\r\n");
 
 						foreach (UhtFunction function in nativeFunctions.Instances)
@@ -2898,7 +2898,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (hasVerseCallableFunctions)
 					{
 						builder.Append("#if WITH_VERSE_VM\r\n");
-						using UhtMacroBlockEmitter blockEmitter = new(builder, nativeFunctions.SoleScope);
+						using UhtPreprocessorConditionalBlock blockEmitter = new(builder, nativeFunctions.SoleScope);
 						builder.Append("\tstatic constexpr FVerseCallableThunk VerseFuncs[] = {\r\n");
 
 						foreach (UhtFunction function in nativeFunctions.Instances)
@@ -2923,19 +2923,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append("\tstatic FTypeConstructFunc* DependentSingletons[];\r\n");
 				}
 
 				// Functions
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.AppendFirstFunction(Linker, nexts, 1);
 				}
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.AppendInstances(functions, 
 						builder =>
 						{
@@ -2959,12 +2959,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append("\tstatic UE::CodeGen::ConstInit::FClassImplementedInterface Interfaces[];\r\n");
 					}
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append("\tstatic const UECodeGen_Private::FImplementedInterfaceParams InterfaceParams[];\r\n");
 					}
 				}
@@ -2975,7 +2975,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append("\tstatic UE_CONSTINIT_UOBJECT_DECL inline UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain> StructBases[] = {\r\n");
 					if (classObj.SuperClass is not null)
 					{
@@ -2995,7 +2995,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"\tstatic const UECodeGen_Private::{classObj.ParamsType} ClassParams;\r\n");
 				}
 
@@ -3014,7 +3014,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Dependent singletons
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append("FTypeConstructFunc* UHT_STATICS::DependentSingletons[] = {\r\n");
 					if (classObj.SuperClass != null && classObj.SuperClass != classObj)
 					{
@@ -3030,7 +3030,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append("UE::CodeGen::ConstInit::FClassImplementedInterface UHT_STATICS::Interfaces[] = {\r\n");
 						void AppendConstInitInterfaceParam(UhtClass interfaceObj)
 						{
@@ -3063,7 +3063,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append("const UECodeGen_Private::FImplementedInterfaceParams UHT_STATICS::InterfaceParams[] = {\r\n");
 						foreach (UhtStruct structObj in classObj.Bases)
 						{
@@ -3089,7 +3089,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
 					// constinit class definition
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{classObj.EngineClassName}> {classObj.ConstInitSingletonName}{{NoDestroyConstEval,\r\n")
 						.AppendConstInitObjectParams(classObj, Linker, 1, "|RF_Standalone")
 						.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n")
@@ -3148,7 +3148,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 				{
 					// Class parameters
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"const UECodeGen_Private::{classObj.ParamsType} UHT_STATICS::ClassParams = {{\r\n");
 					if (classObj.IsVerseField)
 					{
@@ -3196,7 +3196,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
 				string registerNativesFuncName = "nullptr";
 				if (hasNativeFunctions)
@@ -3260,7 +3260,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append($"UClass* {classObj.RegisteredSingletonName}(ETypeConstructPhase Phase)\r\n");
 				builder.Append("{\r\n");
 				builder.Append($"\treturn &{classObj.ConstInitSingletonName};\r\n");
