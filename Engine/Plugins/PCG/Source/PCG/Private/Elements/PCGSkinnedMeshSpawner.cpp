@@ -43,7 +43,7 @@ void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& In
 {
 	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 
-	const bool bProduceOutputPoints = !InNode || InNode->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
+	const bool bProduceOutputPoints = ShouldProduceOutputPoints(InOutContext, InNode);
 
 	if (!bProduceOutputPoints)
 	{

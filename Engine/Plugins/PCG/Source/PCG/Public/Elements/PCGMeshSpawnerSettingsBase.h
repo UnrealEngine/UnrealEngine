@@ -13,6 +13,8 @@
 
 class AActor;
 class UPCGInstanceDataPackerBase;
+class UPCGNode;
+struct FPCGGPUCompilationContext;
 
 /** Shared base for mesh spawner settings. */
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
@@ -69,6 +71,11 @@ protected:
 
 	PCG_API void PostLoadMeshSelector();
 	PCG_API virtual void RefreshMeshSelectorState();
+
+#if WITH_EDITOR
+	/** Whether the spawner kernel should produce points on its default output pin. */
+	PCG_API bool ShouldProduceOutputPoints(FPCGGPUCompilationContext& InCompilationContext, const UPCGNode* InNode) const;
+#endif // WITH_EDITOR
 
 	/** Recreates InstancePackerParameters to match InstancePackerType, discarding any previous instance. */
 	PCG_API void RefreshInstancePacker();

@@ -10,6 +10,12 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "PCGNode.h"
+#include "Graph/PCGGPUGraphCompilationContext.h"
+#include "Graph/PCGGraphCompiler.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerSettingsBase)
 
 void UPCGMeshSpawnerSettingsBase::PostInitProperties()
@@ -64,6 +70,18 @@ TArray<UClass*> UPCGMeshSpawnerSettingsBase::GetAllowedMeshClasses() const
 	}
 
 	return { MeshClass };
+}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
+bool UPCGMeshSpawnerSettingsBase::ShouldProduceOutputPoints(FPCGGPUCompilationContext& InCompilationContext, const UPCGNode* InNode) const
+{
+	if (!InCompilationContext.GetGraphCompiler().IsCooking())
+	{
+		return true;
+	}
+
+	return !InNode || InNode->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
 }
 #endif // WITH_EDITOR
 

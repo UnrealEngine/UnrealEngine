@@ -148,7 +148,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 			CreateParams.NodeInputPinsToWire.Add(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
 		}
 
-		const bool bProduceOutputPoints = !InNode || InNode->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
+		const bool bProduceOutputPoints = ShouldProduceOutputPoints(InOutContext, InNode);
 
 		if (!bProduceOutputPoints)
 		{
