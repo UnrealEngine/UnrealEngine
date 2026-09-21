@@ -45,7 +45,6 @@ namespace verse
 namespace EntityPrefabToolkitLocals
 {
 	class FPrefabEditorWorldNode;
-	class FVerseAccessNode;
 }
 
 /*
@@ -189,6 +188,9 @@ protected:
 	/* Overrides the Ctrl+B action, browsing to any prefabs that are currently selected in the Outliner. By default, browses to the opened asset */
 	virtual void FindInContentBrowser_Execute() override;
 
+	virtual void OnAssetsSaved(const TArray<UObject*>& SavedObjects) override;
+	virtual void OnAssetsSavedAs(const TArray<UObject*>& SavedObjects) override;
+
 	/** Creates a required tab for prefab editing */
 	UE_API virtual TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args) override;
 	UE_API virtual TSharedRef<SDockTab> SpawnTab_Outliner(const FSpawnTabArgs& Args);
@@ -212,6 +214,9 @@ private:
 	void ClearSelection();
 
 	void OnEntityProxyActorsToggled();
+
+	// Updates the root row on the prefab's published editing scope stack to keep Verse access scope resolution in sync
+	void UpdateEditingScopeRootRow();
 
 	bool SelectionContainsRootEntity() const;
 	void UpdateGizmoPivotLocation(TConstArrayView<TWeakObjectPtr<verse::entity>> EntitySelection, TConstArrayView<TWeakObjectPtr<verse::component>> ComponentSelection);
@@ -325,7 +330,6 @@ private:
 	bool bNeedsRefresh = true;
 	bool bSelectionDirty = true;
 	bool bRebuildFilters = false;
-	bool bVerseAccessNeedsRefresh = false;
 
 	/**
 	 * Selection is stored in TEDS as the source of truth. To get updated selection, use QuerySelectedEntities()
@@ -345,7 +349,6 @@ private:
 	FDelegateHandle OnActorDestroyedHandle;
 
 	TSharedPtr<EntityPrefabToolkitLocals::FPrefabEditorWorldNode> PrefabEditorWorldNode;
-	TSharedPtr<EntityPrefabToolkitLocals::FVerseAccessNode> VerseAccessNode;
 
 	// Cached counts for the prefab editor, gets recalculated on ModelChanged
 	int32 OutlinerTotalItemCount, OutlinerEntityCount, OutlinerPrefabCount;
