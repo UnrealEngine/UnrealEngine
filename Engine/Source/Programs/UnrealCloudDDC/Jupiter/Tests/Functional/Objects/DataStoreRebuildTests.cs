@@ -15,6 +15,7 @@ using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
+using Jupiter.FunctionalTests.Replication;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -76,7 +77,8 @@ namespace Jupiter.FunctionalTests.References
 						.UseConfiguration(configuration)
 						.UseEnvironment("Testing")
 						.ConfigureServices(collection => collection.AddSerilog(logger, dispose: true))
-						.UseStartup<JupiterStartup>();
+						.UseStartup<JupiterStartup>()
+						.ConfigureTestServices(services => services.AddSingleton<IDataStoreObjectStore>(new InMemoryDataStoreObjectStore()));
 				}).Build());
 
 			await host.StartAsync();
@@ -90,6 +92,11 @@ namespace Jupiter.FunctionalTests.References
 			// a leaked hook would fire inside an unrelated test's rebuild
 			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
 			DataStoreRebuildTestHooks.DeferredSegmentReplayed = null;
+			string spoolDirectory = PartitionReplaySpool.GetDirectory(Path.Combine(_rootDir, "temp-payloads"));
+			if (Directory.Exists(spoolDirectory))
+			{
+				Assert.AreEqual(0, Directory.GetFiles(spoolDirectory).Length, "rebuild leaked a spool");
+			}
 		}
 
 		/// <summary>
@@ -144,7 +151,7 @@ namespace Jupiter.FunctionalTests.References
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.DataStore.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ReplicationLogWriterImplementation", UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Memory.ToString()),
-				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.Memory.ToString()),
 				// Filesystem-backed DataStore with the default (Disabled) event source means this test needs no Redis.
 				new KeyValuePair<string, string?>("UnrealCloudDDC:DataStoreImplementation", UnrealCloudDDCSettings.DataStoreImplementations.Filesystem.ToString()),
 				new KeyValuePair<string, string?>("DataStore:RootDir", _rootDir),
@@ -158,6 +165,9 @@ namespace Jupiter.FunctionalTests.References
 				// without this the rebuild/swap tests exercise DictionaryRecordStore, where the deferred fold, MergeIfDue
 				// and the byte budget are all no-ops and none of the write-during-rebuild accounting is reached.
 				new KeyValuePair<string, string?>("DataStore:CompactPartitionsEnabled", bool.TrueString),
+				new KeyValuePair<string, string?>("PayloadBuffering:FilesystemTempPayloadRoot", Path.Combine(_rootDir, "temp-payloads")),
+				new KeyValuePair<string, string?>("DataStore:DiskBackedRebuild:MaxSpoolBytes", "67108864"),
+				new KeyValuePair<string, string?>("DataStore:DiskBackedRebuild:MaxConcurrentSpoolBytes", "134217728"),
 				new KeyValuePair<string, string?>("S3:BucketName", $"tests-{TestNamespaceName}"),
 				new KeyValuePair<string, string?>("S3:SiteBucketsPerStoragePool:default:test", $"tests-{TestNamespaceName}"),
 				new KeyValuePair<string, string?>("CacheRef:Enabled", bool.FalseString), // we do not want memory caching with datastore backends

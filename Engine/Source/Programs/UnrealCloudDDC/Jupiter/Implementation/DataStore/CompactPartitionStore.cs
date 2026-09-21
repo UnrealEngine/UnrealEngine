@@ -2,11 +2,13 @@
 
 using System;
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
@@ -188,6 +190,11 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 /// </summary>
 internal sealed class CompactPartitionStore : IPartitionRecordStore
 {
+	private static readonly Histogram<long> s_spoolBytes = DataStoreTelemetry.Meter.CreateHistogram<long>("jupiter.datastore.rebuild.spool_bytes", "By");
+	private static readonly Histogram<long> s_survivingBytes = DataStoreTelemetry.Meter.CreateHistogram<long>("jupiter.datastore.rebuild.surviving_payload_bytes", "By");
+	private static readonly Histogram<double> s_stagingDuration = DataStoreTelemetry.Meter.CreateHistogram<double>("jupiter.datastore.rebuild.staging_duration", "s");
+	private static readonly Histogram<double> s_packingDuration = DataStoreTelemetry.Meter.CreateHistogram<double>("jupiter.datastore.rebuild.packing_duration", "s");
+
 	/// <summary>
 	/// log2 of the snapshot payload chunk size (16 MB). Chunking is what lets a partition hold more than
 	/// <see cref="Array.MaxLength"/> of payload; 16 MB keeps individual allocations modest while making a record
@@ -396,8 +403,8 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 	/// dictionary, a key/value array copied out of it, and the freshly built snapshot columns all at once. For a
 	/// rebuild that is roughly what it already peaked at, since it holds the shadow and the live store together, but
 	/// for a first hydration it is materially more than the per-entry path, which only ever held about one copy.
-	/// If that proves too much for a large partition the next step is to load in batches with a merge between them,
-	/// which bounds the transient set while still doing a small fraction of the merges the per-entry path does.
+	/// Compact rebuilds use BulkLoadFromDiskAsync to stage replay payloads on disk by default;
+	/// cold hydration continues to use this in-memory path.
 	/// </remarks>
 	public async Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
 	{
@@ -423,6 +430,96 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		}
 
 		return Publish(resolved);
+	}
+
+	/// <summary>Builds a private replacement snapshot without retaining replay payload arrays. No file I/O holds a store lock.</summary>
+	internal async Task<long> BulkLoadFromDiskAsync(
+		IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries,
+		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger, CancellationToken token,
+		Func<System.IO.Stream, System.IO.Stream>? decorate = null)
+	{
+		if (!IsEmpty)
+		{
+			throw new InvalidOperationException("Bulk loading a partition store that already holds records would lose those records.");
+		}
+
+		PartitionReplaySpool? spool = null;
+		string stage = "create";
+		long start = Stopwatch.GetTimestamp();
+		long packingStart = 0;
+		long survivingBytes = 0;
+		bool succeeded = false;
+		try
+		{
+			token.ThrowIfCancellationRequested();
+			spool = new PartitionReplaySpool(settings, tempPayloadRoot, logger, decorate);
+			stage = "replay";
+			Dictionary<DataStorePartitionKey, SpoolEntry> resolved = new();
+			await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in entries.WithCancellation(token))
+			{
+				token.ThrowIfCancellationRequested();
+				if (value.IsDeleted())
+				{
+					if (resolved.Remove(key, out SpoolEntry removed))
+					{
+						survivingBytes -= removed.Length;
+					}
+					continue;
+				}
+				byte[] payload = value.GetFirstRow();
+				long offset = await spool.AppendAsync(payload, token);
+				resolved.TryGetValue(key, out SpoolEntry previous);
+				resolved[key] = new SpoolEntry(offset, payload.Length, value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
+				survivingBytes = checked(survivingBytes + payload.Length - previous.Length);
+			}
+			stage = "flush";
+			await spool.FinishWritesAsync(token);
+			packingStart = Stopwatch.GetTimestamp();
+			stage = "pack";
+			KeyValuePair<DataStorePartitionKey, SpoolEntry>[] sorted = new KeyValuePair<DataStorePartitionKey, SpoolEntry>[resolved.Count];
+			((ICollection<KeyValuePair<DataStorePartitionKey, SpoolEntry>>)resolved).CopyTo(sorted, 0);
+			resolved.Clear();
+			resolved.TrimExcess(); // Release replay index capacity before allocating snapshot columns.
+			token.ThrowIfCancellationRequested();
+			Array.Sort(sorted, static (left, right) => left.Key.CompareTo(right.Key));
+			token.ThrowIfCancellationRequested();
+			Snapshot built = await Snapshot.BuildFromSpoolAsync(sorted, spool, _payloadChunkShift, token);
+			stage = "publish";
+			lock (_mergeLock)
+			{
+				token.ThrowIfCancellationRequested();
+				_snapshot = built;
+				_delta.Clear();
+				Interlocked.Exchange(ref _writesSinceMerge, 0);
+				Interlocked.Exchange(ref _deltaBytes, 0);
+				Interlocked.Exchange(ref _reportedBytes, built.TotalPayloadBytes);
+				if (built.Count != 0)
+				{
+					Interlocked.Increment(ref _mergeCount);
+				}
+			}
+			succeeded = true;
+			return built.TotalPayloadBytes;
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+		{
+			logger.LogWarning(ex, "Disk-backed rebuild failed during {Stage} after staging {SpoolBytes} bytes with {SurvivingPayloadBytes} surviving payload bytes",
+				stage, spool?.BytesWritten ?? 0, survivingBytes);
+			throw;
+		}
+		finally
+		{
+			long end = Stopwatch.GetTimestamp();
+			KeyValuePair<string, object?> outcome = new("outcome", succeeded ? "success" : "failure");
+			s_spoolBytes.Record(spool?.BytesWritten ?? 0, outcome);
+			s_survivingBytes.Record(survivingBytes, outcome);
+			s_stagingDuration.Record(Stopwatch.GetElapsedTime(start, packingStart == 0 ? end : packingStart).TotalSeconds, outcome);
+			if (packingStart != 0)
+			{
+				s_packingDuration.Record(Stopwatch.GetElapsedTime(packingStart, end).TotalSeconds, outcome);
+			}
+			spool?.Dispose();
+		}
 	}
 
 	/// <summary>Builds the one snapshot a bulk load produces and installs it as this store's entire contents.</summary>
@@ -662,6 +759,8 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		public static bool operator !=(DeltaEntry left, DeltaEntry right) => !left.Equals(right);
 	}
 
+	private readonly record struct SpoolEntry(long Offset, int Length, long Ticks, bool Finalized);
+
 	/// <summary>
 	/// Immutable columnar snapshot of a partition. Keys are stored contiguously, sorted in ascending unsigned
 	/// byte order. Payloads are concatenated into a chunked buffer addressed by a parallel offset index (entry i
@@ -756,7 +855,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		}
 
 		/// <summary>Allocates the chunk array for a payload total; the final chunk is sized to the remainder so a small partition gets exactly one right-sized buffer.</summary>
-		private static byte[][] AllocateChunks(long totalBytes, int chunkShift)
+		private static byte[][] AllocateChunks(long totalBytes, int chunkShift, CancellationToken token = default)
 		{
 			if (totalBytes == 0)
 			{
@@ -764,10 +863,11 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			}
 
 			int chunkSize = 1 << chunkShift;
-			int chunkCount = (int)((totalBytes + chunkSize - 1) >> chunkShift);
+			int chunkCount = checked((int)(((totalBytes - 1) >> chunkShift) + 1));
 			byte[][] chunks = new byte[chunkCount][];
 			for (int i = 0; i < chunkCount; i++)
 			{
+				token.ThrowIfCancellationRequested();
 				long remaining = totalBytes - ((long)i << chunkShift);
 				chunks[i] = new byte[remaining < chunkSize ? (int)remaining : chunkSize];
 			}
@@ -860,6 +960,70 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				}
 			}
 			return -1;
+		}
+
+		public static async Task<Snapshot> BuildFromSpoolAsync(KeyValuePair<DataStorePartitionKey, SpoolEntry>[] sorted, PartitionReplaySpool spool, int chunkShift, CancellationToken token)
+		{
+			token.ThrowIfCancellationRequested();
+			int count = sorted.Length;
+			if (count == 0)
+			{
+				return Empty;
+			}
+			int keyLength = DataStorePartitionKey.Length;
+			if ((long)count * keyLength > Array.MaxLength)
+			{
+				throw new InvalidOperationException($"Compact partition holds too many records ({count}) for a single key buffer.");
+			}
+			long totalBytes = 0;
+			foreach (KeyValuePair<DataStorePartitionKey, SpoolEntry> pair in sorted)
+			{
+				token.ThrowIfCancellationRequested();
+				totalBytes = checked(totalBytes + pair.Value.Length);
+			}
+			byte[] keys = new byte[count * keyLength];
+			byte[][] payloads = AllocateChunks(totalBytes, chunkShift, token);
+			long[] offsets = new long[count + 1];
+			long[] ticks = new long[count];
+			ulong[] finalized = new ulong[(count + 63) >> 6];
+			long offset = 0;
+			int[] readOrder = new int[count];
+			for (int i = 0; i < count; i++)
+			{
+				token.ThrowIfCancellationRequested();
+				SpoolEntry entry = sorted[i].Value;
+				sorted[i].Key.CopyTo(keys.AsSpan(i * keyLength, keyLength));
+				offset = checked(offset + entry.Length);
+				offsets[i + 1] = offset;
+				ticks[i] = entry.Ticks;
+				if (entry.Finalized)
+				{
+					finalized[i >> 6] |= 1UL << (i & 63);
+				}
+				readOrder[i] = i;
+			}
+
+			// Keep columns in key order, but read surviving payloads in file order into their final locations.
+			token.ThrowIfCancellationRequested();
+			Array.Sort(readOrder, (left, right) => sorted[left].Value.Offset.CompareTo(sorted[right].Value.Offset));
+			long mask = (1L << chunkShift) - 1;
+			foreach (int i in readOrder)
+			{
+				token.ThrowIfCancellationRequested();
+				SpoolEntry entry = sorted[i].Value;
+				offset = offsets[i];
+				int copied = 0;
+				while (copied < entry.Length)
+				{
+					byte[] chunk = payloads[(int)(offset >> chunkShift)];
+					int within = (int)(offset & mask);
+					int take = Math.Min(entry.Length - copied, chunk.Length - within);
+					await spool.ReadExactlyAsync(entry.Offset + copied, chunk.AsMemory(within, take), token);
+					copied += take;
+					offset += take;
+				}
+			}
+			return new Snapshot(count, keyLength, chunkShift, keys, payloads, offsets, ticks, finalized);
 		}
 
 		/// <summary>
@@ -1017,26 +1181,6 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				ArrayPool<int>.Shared.Return(order);
 				ArrayPool<int>.Shared.Return(plan);
 			}
-		}
-
-		/// <summary>
-		/// The leading 8 key bytes as a big-endian ulong (shorter keys left-aligned). Ordering by this matches the
-		/// unsigned byte order <see cref="IndexOf"/> searches in, so the delta can be sorted with a primitive,
-		/// delegate-free <see cref="Array.Sort{TKey, TValue}(TKey[], TValue[], int, int)"/>.
-		/// </summary>
-		private static ulong KeyPrefix(byte[] key)
-		{
-			if (key.Length >= sizeof(ulong))
-			{
-				return BinaryPrimitives.ReadUInt64BigEndian(key);
-			}
-
-			ulong prefix = 0;
-			for (int i = 0; i < key.Length; i++)
-			{
-				prefix = (prefix << 8) | key[i];
-			}
-			return prefix << (8 * (sizeof(ulong) - key.Length));
 		}
 
 		/// <summary>

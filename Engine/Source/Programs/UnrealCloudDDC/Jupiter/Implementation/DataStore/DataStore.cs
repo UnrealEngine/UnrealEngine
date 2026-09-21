@@ -99,8 +99,23 @@ public class SpeculativeHydrationSettings
 	}
 }
 
+/// <summary>Disk staging for compact partition rebuilds; applies consistently to every compact table.</summary>
+public class DiskBackedRebuildSettings
+{
+	/// <summary>Global switch for subsequent rebuilds. Cold hydration and incremental merges are unchanged.</summary>
+	public bool Enabled { get; set; } = true;
+	/// <summary>Maximum appended bytes per attempt, including overwritten and deleted payloads (default 64 GiB).</summary>
+	public long MaxSpoolBytes { get; set; } = 64L * 1024 * 1024 * 1024;
+	/// <summary>Process-wide allowance across all active replay spools (default 128 GiB).</summary>
+	public long MaxConcurrentSpoolBytes { get; set; } = 128L * 1024 * 1024 * 1024;
+
+	public bool HasValidLimits() => MaxSpoolBytes > 0 && MaxConcurrentSpoolBytes >= MaxSpoolBytes;
+}
+
 public class DataStoreSettings
 {
+	public DiskBackedRebuildSettings DiskBackedRebuild { get; set; } = new();
+
 	public string RootDir { get; set; } = "";
 	public bool Enabled { get; set; } = false;
 
@@ -270,6 +285,7 @@ public static class DataStoreTelemetry
 	/// </summary>
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "Creating the observable gauge is the point; it is driven by its callback, never read")]
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0052:Remove unread private members", Justification = "Retained for process-lifetime gauge registration; measurements are supplied by the callback")]
+	[UsedImplicitly]
 	private static readonly ObservableGauge<double> s_startupDuration = Meter.CreateObservableGauge(
 		"datastore.startup.duration",
 		ObserveSlowestStartupDurations,

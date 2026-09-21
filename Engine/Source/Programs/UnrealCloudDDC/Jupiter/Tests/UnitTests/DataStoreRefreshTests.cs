@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Reflection;
@@ -10,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Jupiter.DataStore;
+using Jupiter.Common.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -719,6 +721,7 @@ namespace Jupiter.Tests.Unit
 		private sealed class Fixture : IAsyncDisposable
 		{
 			private readonly ServiceProvider _provider;
+			private readonly string _tempPayloadRoot = Path.Combine(Path.GetTempPath(), "jupiter-refresh-spools-" + Guid.NewGuid().ToString("N"));
 			public RecordingLog Log { get; } = new();
 			public DataStoreRefreshService Refreshes { get; }
 			public DataStoreTablePartition<DataStoreBlobRecord> Partition { get; }
@@ -733,6 +736,7 @@ namespace Jupiter.Tests.Unit
 				logs.Setup(x => x.GetLogFor(It.IsAny<KeyspaceId>(), It.IsAny<TableType>(), It.IsAny<string>())).Returns(Log);
 				ServiceCollection services = new();
 				services.AddLogging();
+				services.Configure<BufferedPayloadOptions>(o => o.FilesystemTempPayloadRoot = _tempPayloadRoot);
 				services.AddSingleton(options.Object);
 				services.AddSingleton(logs.Object);
 				services.AddSingleton(Refreshes);
@@ -771,6 +775,10 @@ namespace Jupiter.Tests.Unit
 				finally
 				{
 					await _provider.DisposeAsync();
+					if (Directory.Exists(_tempPayloadRoot))
+					{
+						Directory.Delete(_tempPayloadRoot, true);
+					}
 				}
 			}
 		}

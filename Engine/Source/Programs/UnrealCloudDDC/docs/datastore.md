@@ -27,7 +27,7 @@ There are two log implementations, selected by `UnrealCloudDDC.DataStoreImplemen
 | `Filesystem` | Append to a local segment; upload closed segments to object storage | Single-instance evaluation. Retain the local disk until its writes have uploaded. |
 | `Redis` | Write recent values and pending segment entries to Redis; flush segments through local files into object storage | Multiple instances sharing one regional DataStore |
 
-Redis mode still needs a writable local `DataStore.RootDir` for segment downloads, replay, and upload staging. This directory is separate from `Filesystem.RootDir`, which caches payload blobs, and from `PayloadBuffering.FilesystemTempPayloadRoot`, which buffers requests.
+Redis mode still needs a writable local `DataStore.RootDir` for segment downloads, replay, and upload staging. This directory is separate from `Filesystem.RootDir`, which caches payload blobs, and from `PayloadBuffering.FilesystemTempPayloadRoot`, which buffers requests and stages compact partition rebuilds.
 
 ## Consistency and Durability
 
@@ -254,6 +254,10 @@ Reads can refresh finalized records whose last log write is more than seven days
 
 Collection removes expired segments from local and remote storage. Rebuilding removes records that remain in memory after their segments were collected. With `DeferRebuildToSchedule: true`, the default, that replay waits for `RebuildCron`, default `0 1 * * *`, with up to 900 seconds of per-pod jitter. `Jupiter.ScheduleTimeZone` selects the IANA time zone; empty means UTC. Each pod rebuilds its own state. Setting `DeferRebuildToSchedule: false` returns rebuilds to collection passes and can put expensive replays back into normal serving hours.
 
+Compact partition rebuilds stage replay payloads in temporary files by default to reduce managed memory use while keeping the existing partition available for reads. Files use the `partition-rebuilds` subdirectory of `PayloadBuffering.FilesystemTempPayloadRoot`. `DataStore.DiskBackedRebuild.Enabled: false` returns subsequent rebuilds to in-memory replay. Cold hydration and incremental merges are unaffected.
+
+Size `DiskBackedRebuild.MaxSpoolBytes` and `MaxConcurrentSpoolBytes` for available disk headroom alongside other temporary payloads. The limits count all replayed payload bytes, including overwritten and deleted records. Exhausting a limit or encountering a disk error leaves the serving partition and pending rebuild intact for a retry. Temporary files are removed after each attempt; normal temp cleanup protects active spools and removes abandoned ones. A memory-backed temp directory still consumes container memory.
+
 Track both `datastore.rebuild.pending_segments` and `datastore.rebuild.pending_age`. Pending age continuing beyond the scheduled interval plus jitter and expected run duration indicates unfinished work. Inspect failed/skipped partitions and memory or storage errors. A healthy process or a `nothing pending` log line alone is not a recovery check for missing data.
 
 ## Background Read Refresh
@@ -408,6 +412,8 @@ DataStore metrics are exported through the normal OpenTelemetry pipeline. `OTEL_
 | `datastore.partition.load.segments_skipped` | Unreadable segments were skipped. Investigate incomplete state; readiness is insufficient. |
 | `datastore.partition.hydration.waits`, `.wait.duration` | Request-path cold-partition encounters and wait duration in milliseconds. |
 | `datastore.rebuild.pending_segments`, `.pending_age` | Collected segments still reflected in resident state, and oldest pending age in seconds. |
+| `jupiter.datastore.rebuild.spool_bytes`, `.surviving_payload_bytes` | Appended replay bytes and surviving payload bytes, labeled by `outcome=success|failure`; use to size spool limits. |
+| `jupiter.datastore.rebuild.staging_duration`, `.packing_duration` | Disk-staging and snapshot-packing time in seconds, including failed attempts. |
 | `datastore.refresh.pending`, `.oldest_age`, `.abandoned` | Background refresh backlog, age in seconds, and work that exhausted retries. |
 | `datastore-replication.attempts`, `.active` | Replicator attempts and transferred-segment measurements; use completion logs and actual reads to establish progress. |
 
@@ -439,6 +445,9 @@ These are the current compiled defaults. Apply deployment-specific values in the
 | `DeferRebuildToSchedule` | `true` | Defers the in-memory rebuild after segment collection to the cron pass. |
 | `RebuildCron` | `0 1 * * *` | Rebuild schedule in `Jupiter.ScheduleTimeZone`. |
 | `RebuildJitterSeconds` | `900` | Per-pod scheduling jitter window. |
+| `DiskBackedRebuild.Enabled` | `true` | Stages replay payloads on disk for all compact partition rebuilds; applies to subsequent rebuilds. |
+| `DiskBackedRebuild.MaxSpoolBytes` | `68719476736` (64 GiB) | Maximum appended payload bytes per rebuild, including superseded data; must be positive. |
+| `DiskBackedRebuild.MaxConcurrentSpoolBytes` | `137438953472` (128 GiB) | Process-wide allowance for active spools; must be at least `MaxSpoolBytes`. |
 | `BackgroundReadRefreshEnabled` | `false` | Runs read-triggered keep-alive refreshes through hosted workers; restart required. See [background read refresh](#background-read-refresh). |
 | `BackgroundRefreshConcurrency` | `8` | Concurrent refresh chains; minimum one, read at startup. |
 | `BackgroundRefreshMaxAttempts` | `8` | Attempts per admitted refresh; minimum one, read at startup. |

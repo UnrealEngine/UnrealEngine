@@ -3,13 +3,17 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using Jupiter.Common.Implementation;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -398,6 +402,431 @@ namespace Jupiter.Tests.Unit
 				enumerated++;
 			}
 			Assert.AreEqual(enumerated, store.Count, "Count disagreed with Enumerate at quiescence");
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		public async Task TempCleanupPreservesActiveSpoolsAndDeletesAbandonedFilesAsync()
+		{
+			using SpoolDirectory directory = new();
+			using PartitionReplaySpool active = new(directory.Settings, directory.Root, NullLogger.Instance);
+			await active.AppendAsync(new byte[] { 1, 2, 3, 4 }, default);
+			await active.FinishWritesAsync(default);
+			string abandoned = Path.Combine(PartitionReplaySpool.GetDirectory(directory.Root), "replay-abandoned.spool");
+			string payload = Path.Combine(directory.Root, "old-payload");
+			await File.WriteAllBytesAsync(abandoned, new byte[4]);
+			await File.WriteAllBytesAsync(payload, new byte[4]);
+			GCSettings gc = new() { CleanTempFiles = true, TempCleanupMaximumAge = TimeSpan.Zero };
+			BufferedPayloadOptions buffering = new() { FilesystemTempPayloadRoot = directory.Root };
+			await using TempCleanupService cleaner = new(
+				Mock.Of<IOptionsMonitor<GCSettings>>(o => o.CurrentValue == gc),
+				Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == buffering),
+				NullLogger<TempCleanupService>.Instance);
+			Assert.IsTrue(await cleaner.OnPollAsync(new object(), default));
+			Assert.IsFalse(File.Exists(abandoned));
+			Assert.IsFalse(File.Exists(payload));
+			byte[] actual = new byte[4];
+			await active.ReadExactlyAsync(0, actual, default);
+			CollectionAssert.AreEqual(new byte[] { 1, 2, 3, 4 }, actual, "cleanup must not delete an active spool");
+			Assert.AreEqual(1, Directory.GetFiles(PartitionReplaySpool.GetDirectory(directory.Root)).Length);
+			active.Dispose();
+			directory.AssertEmpty();
+		}
+
+		[TestMethod]
+		public async Task TempCleanupContinuesPastInaccessibleSpoolAsync()
+		{
+			using SpoolDirectory directory = new();
+			string spoolDirectory = PartitionReplaySpool.GetDirectory(directory.Root);
+			Directory.CreateDirectory(spoolDirectory);
+			string inaccessible = Path.Combine(spoolDirectory, "inaccessible.spool");
+			string abandoned = Path.Combine(spoolDirectory, "abandoned.spool");
+			await File.WriteAllBytesAsync(inaccessible, new byte[4]);
+			await File.WriteAllBytesAsync(abandoned, new byte[4]);
+			File.SetAttributes(inaccessible, FileAttributes.ReadOnly);
+			try
+			{
+				bool accessDenied = false;
+				try
+				{
+					using FileStream probe = new(inaccessible, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+				}
+				catch (UnauthorizedAccessException)
+				{
+					accessDenied = true;
+				}
+				if (!accessDenied)
+				{
+					Assert.Inconclusive("This process can write read-only files; the permission-denied cleanup case cannot be exercised.");
+				}
+				GCSettings gc = new() { CleanTempFiles = true, TempCleanupMaximumAge = TimeSpan.Zero };
+				BufferedPayloadOptions buffering = new() { FilesystemTempPayloadRoot = directory.Root };
+				await using TempCleanupService cleaner = new(
+					Mock.Of<IOptionsMonitor<GCSettings>>(o => o.CurrentValue == gc),
+					Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == buffering),
+					NullLogger<TempCleanupService>.Instance);
+				Assert.IsTrue(await cleaner.OnPollAsync(new object(), default));
+				Assert.IsTrue(File.Exists(inaccessible));
+				Assert.IsFalse(File.Exists(abandoned));
+				await File.WriteAllBytesAsync(abandoned, new byte[4]);
+				Assert.IsTrue(await cleaner.OnPollAsync(new object(), default), "later passes must also succeed");
+				Assert.IsFalse(File.Exists(abandoned));
+			}
+			finally
+			{
+				File.SetAttributes(inaccessible, FileAttributes.Normal);
+			}
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1849", Justification = "Exercises both synchronous and asynchronous Stream operations.")]
+		public async Task SpoolStreamSupportsSeekingAndMixedSyncAsyncOperationsAsync(bool readAsynchronously)
+		{
+			using SpoolDirectory directory = new();
+			Stream? adapter = null;
+			using PartitionReplaySpool spool = new(directory.Settings, directory.Root, NullLogger.Instance, stream => adapter = stream);
+			Assert.IsNotNull(adapter);
+			Assert.IsTrue(adapter.CanRead && adapter.CanWrite && adapter.CanSeek);
+			await spool.AppendAsync(new byte[] { 1, 2 }, default);
+			await spool.AppendAsync(new byte[] { 3, 4 }, default);
+			Assert.AreEqual(4L, adapter.Position);
+			Assert.AreEqual(4L, adapter.Length, "length must include buffered writes");
+			Assert.AreEqual(1L, adapter.Seek(1, SeekOrigin.Begin));
+			adapter.Write(new byte[] { 9 }, 0, 1);
+			Assert.AreEqual(2L, adapter.Position);
+			Assert.AreEqual(4L, adapter.Seek(0, SeekOrigin.End));
+			await adapter.WriteAsync(new byte[] { 5 }, 0, 1);
+			// Reads and end-relative seeks must observe buffered writes without an explicit flush.
+			Assert.AreEqual(5L, adapter.Length);
+			Assert.AreEqual(0L, adapter.Seek(-5, SeekOrigin.End));
+			byte[] actual = new byte[5];
+			int read = readAsynchronously ? await adapter.ReadAsync(actual.AsMemory(0, 2)) : adapter.Read(actual, 0, 2);
+			Assert.AreEqual(2, read);
+			await adapter.ReadExactlyAsync(actual.AsMemory(2));
+			CollectionAssert.AreEqual(new byte[] { 1, 9, 3, 4, 5 }, actual);
+			Assert.AreEqual(5L, adapter.Position);
+			Assert.AreEqual(0, adapter.Read(actual, 0, 1));
+			Assert.ThrowsExactly<IOException>(() => adapter.Seek(-6, SeekOrigin.Current));
+			Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => adapter.Position = -1);
+			adapter.SetLength(3);
+			Assert.AreEqual(3L, adapter.Position);
+			adapter.Position = 0;
+			using MemoryStream copy = new();
+			await adapter.CopyToAsync(copy);
+			CollectionAssert.AreEqual(new byte[] { 1, 9, 3 }, copy.ToArray());
+		}
+
+		[TestMethod]
+		[DataRow(6)]
+		[DataRow(24)]
+		public async Task DiskReplayMatchesMemoryAndSubsequentMergesAsync(int shift)
+		{
+			using SpoolDirectory directory = new();
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(4000, 250);
+			// Include prefix collisions and a payload exceeding a production chunk.
+			for (int i = 0; i < 5; i++)
+			{
+				log.Add((MakePrefixSharingKey(0, i), new DataStorePartitionValue(MakeLargePayload(i), i % 2 == 0)));
+			}
+			byte[] large = new byte[(1 << shift) + 123];
+			new Random(73).NextBytes(large);
+			log.Add((MakeKey(999), new DataStorePartitionValue(large, false)));
+			CompactPartitionStore disk = new(StoreSettings(minEntries: 16), shift);
+			DictionaryRecordStore reference = new();
+			long expected = await reference.BulkLoadAsync(ToAsyncEnumerable(log));
+			long lastReadEnd = 0;
+			long readBytes = 0;
+			Assert.AreEqual(expected, await disk.BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default,
+				stream => new ReplayTestStream(stream)
+				{
+					OnRead = (offset, length) =>
+					{
+						Assert.IsTrue(offset >= lastReadEnd, "packing must not seek backwards or reread superseded payloads");
+						lastReadEnd = offset + length;
+						readBytes += length;
+					},
+				}));
+			Assert.AreEqual(expected, readBytes, "only surviving payloads should be read");
+			directory.AssertEmpty();
+			AssertSameContents(reference, disk, "disk replay");
+			Assert.AreEqual(1L, disk.MergeCount);
+			for (int i = 0; i < 300; i++)
+			{
+				DataStorePartitionValue value = new(MakeNonEmptyPayload(i), i % 2 == 0);
+				Assert.AreEqual(reference.Upsert(MakeKey(i), value), disk.Upsert(MakeKey(i), value));
+				if (i % 3 == 0)
+				{
+					Assert.AreEqual(reference.Remove(MakeKey(i)), disk.Remove(MakeKey(i)));
+				}
+			}
+			AssertSameContents(reference, disk, "writes after disk replay");
+			Assert.IsTrue(disk.MergeCount > 1);
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task EmptyDiskReplayBuildsNothingAsync(bool deleted)
+		{
+			using SpoolDirectory directory = new();
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = new();
+			if (deleted)
+			{
+				log.Add((MakeKey(1), new DataStorePartitionValue(new byte[10], true)));
+				log.Add((MakeKey(1), new DataStorePartitionValue(Array.Empty<byte>(), true)));
+			}
+			CompactPartitionStore store = new(StoreSettings());
+			Assert.AreEqual(0L, await store.BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default));
+			Assert.IsTrue(store.IsEmpty);
+			Assert.AreEqual(0L, store.MergeCount);
+			directory.AssertEmpty();
+		}
+
+		[TestMethod]
+		public async Task DiskReplayHandlesShortReadsAsync()
+		{
+			using SpoolDirectory directory = new();
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(500, 60);
+			CompactPartitionStore store = new(StoreSettings(), 6);
+			await store.BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default,
+				stream => new ReplayTestStream(stream) { MaxRead = 3 });
+			DictionaryRecordStore reference = new();
+			await reference.BulkLoadAsync(ToAsyncEnumerable(log));
+			AssertSameContents(reference, store, "partial reads");
+			directory.AssertEmpty();
+		}
+
+		[TestMethod]
+		[DataRow("write")]
+		[DataRow("read")]
+		[DataRow("read-cleanup")]
+		[DataRow("truncate")]
+		[DataRow("flush")]
+		[DataRow("replay")]
+		[DataRow("cancel-replay")]
+		[DataRow("cancel-pack")]
+		[DataRow("unexpected-cancel")]
+		public async Task FailedDiskReplayIsEmptyCleanAndRetryableAsync(string failure)
+		{
+			using SpoolDirectory directory = new();
+			using CancellationTokenSource cancellation = new();
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(500, 60);
+			CompactPartitionStore store = new(StoreSettings(), 6);
+			IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries = failure == "replay" ? FaultAfterAsync(log, 200) : ToAsyncEnumerable(log);
+			Mock<ILogger> logger = new();
+			Exception? caught = null;
+			try
+			{
+				await store.BulkLoadFromDiskAsync(entries, directory.Settings, directory.Root, logger.Object, cancellation.Token,
+					stream => new ReplayTestStream(stream) { Failure = failure, Cancellation = cancellation });
+			}
+			catch (Exception ex)
+			{
+				caught = ex;
+			}
+			Assert.IsNotNull(caught, "fault injection must fail the attempt");
+			if (failure.StartsWith("cancel", StringComparison.Ordinal))
+			{
+				Assert.IsInstanceOfType<OperationCanceledException>(caught);
+			}
+			else if (failure == "unexpected-cancel")
+			{
+				Assert.IsInstanceOfType<OperationCanceledException>(caught);
+				Assert.IsFalse(cancellation.IsCancellationRequested);
+			}
+			else if (failure == "truncate")
+			{
+				Assert.IsInstanceOfType<EndOfStreamException>(caught);
+			}
+			else if (failure == "read-cleanup")
+			{
+				Assert.AreEqual("read failed", caught.Message, "cleanup must not mask the read failure");
+			}
+			logger.Verify(l => l.Log(
+				It.Is<LogLevel>(level => level >= LogLevel.Warning), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+				It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+				cancellation.IsCancellationRequested ? Times.Never() : Times.AtLeastOnce());
+			Assert.IsTrue(store.IsEmpty);
+			Assert.AreEqual(0L, store.MergeCount);
+			directory.AssertEmpty();
+			Assert.IsTrue(await store.BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default) > 0);
+			directory.AssertEmpty();
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		public async Task SpoolBudgetsIncludeOverwritesAndAreReleasedAsync()
+		{
+			using SpoolDirectory directory = new();
+			directory.Settings.MaxSpoolBytes = 20;
+			directory.Settings.MaxConcurrentSpoolBytes = 30;
+			using (PartitionReplaySpool first = new(directory.Settings, directory.Root, NullLogger.Instance))
+			using (PartitionReplaySpool second = new(directory.Settings, directory.Root, NullLogger.Instance))
+			{
+				await first.AppendAsync(new byte[20], default);
+				await second.AppendAsync(new byte[10], default);
+				await Assert.ThrowsExactlyAsync<IOException>(async () => await second.AppendAsync(new byte[1], default));
+			}
+			directory.AssertEmpty();
+			CompactPartitionStore store = new(StoreSettings());
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = new()
+			{
+				(MakeKey(1), new DataStorePartitionValue(new byte[11], true)),
+				(MakeKey(1), new DataStorePartitionValue(Array.Empty<byte>(), true)),
+				(MakeKey(1), new DataStorePartitionValue(new byte[11], true)),
+			};
+			await Assert.ThrowsExactlyAsync<IOException>(() => store.BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default));
+			Assert.IsTrue(store.IsEmpty);
+			directory.AssertEmpty();
+			log.RemoveRange(1, 2);
+			Assert.AreEqual(11L, await store.BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default));
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default));
+			directory.AssertEmpty();
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		public async Task AppendAfterDisposalDoesNotConsumeSpoolBudgetAsync()
+		{
+			using SpoolDirectory directory = new();
+			directory.Settings.MaxSpoolBytes = 8;
+			directory.Settings.MaxConcurrentSpoolBytes = 8;
+			using PartitionReplaySpool disposed = new(directory.Settings, directory.Root, NullLogger.Instance);
+			await disposed.AppendAsync(new byte[8], default);
+			disposed.Dispose();
+			await Assert.ThrowsExactlyAsync<ObjectDisposedException>(async () => await disposed.AppendAsync(new byte[1], default));
+			disposed.Dispose();
+			using PartitionReplaySpool next = new(directory.Settings, directory.Root, NullLogger.Instance);
+			await next.AppendAsync(new byte[8], default);
+			next.Dispose();
+			directory.AssertEmpty();
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task FailedSpoolCleanupRetainsBudgetUntilReclaimedAsync(bool removedByTempCleanup)
+		{
+			using SpoolDirectory directory = new();
+			directory.Settings.MaxSpoolBytes = 8;
+			directory.Settings.MaxConcurrentSpoolBytes = 8;
+			string? path = null;
+			using (PartitionReplaySpool failed = new(directory.Settings, directory.Root, NullLogger.Instance,
+				stream => new ReplayTestStream(stream) { AfterDispose = () => Directory.CreateDirectory(path!) }))
+			{
+				path = Directory.GetFiles(PartitionReplaySpool.GetDirectory(directory.Root)).Single();
+				await failed.AppendAsync(new byte[8], default);
+			}
+			try
+			{
+				// A directory at the file path forces File.Delete to fail even for a privileged test runner.
+				Assert.IsTrue(Directory.Exists(path));
+				using (PartitionReplaySpool blocked = new(directory.Settings, directory.Root, NullLogger.Instance))
+				{
+					await Assert.ThrowsExactlyAsync<IOException>(async () => await blocked.AppendAsync(new byte[1], default));
+				}
+				Directory.Delete(path);
+				await File.WriteAllBytesAsync(path, new byte[8]);
+				if (removedByTempCleanup)
+				{
+					GCSettings gc = new() { CleanTempFiles = true, TempCleanupMaximumAge = TimeSpan.Zero };
+					BufferedPayloadOptions buffering = new() { FilesystemTempPayloadRoot = directory.Root };
+					await using TempCleanupService cleaner = new(
+						Mock.Of<IOptionsMonitor<GCSettings>>(o => o.CurrentValue == gc),
+						Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == buffering),
+						NullLogger<TempCleanupService>.Instance);
+					Assert.IsTrue(await cleaner.OnPollAsync(new object(), default));
+					Assert.IsFalse(File.Exists(path));
+				}
+				using (PartitionReplaySpool recovered = new(directory.Settings, directory.Root, NullLogger.Instance))
+				{
+					Assert.IsFalse(File.Exists(path), "reclaimed bytes must no longer occupy disk space");
+					await recovered.AppendAsync(new byte[8], default);
+					using PartitionReplaySpool other = new(directory.Settings, directory.Root, NullLogger.Instance);
+					await Assert.ThrowsExactlyAsync<IOException>(async () => await other.AppendAsync(new byte[1], default));
+				}
+				directory.AssertEmpty();
+			}
+			finally
+			{
+				if (Directory.Exists(path)) { Directory.Delete(path); }
+				File.Delete(path);
+				using PartitionReplaySpool drain = new(directory.Settings, directory.Root, NullLogger.Instance);
+			}
+		}
+
+		private sealed class SpoolDirectory : IDisposable
+		{
+			public string Root { get; } = Path.Combine(Path.GetTempPath(), "jupiter-spool-test-" + Guid.NewGuid().ToString("N"));
+			public DiskBackedRebuildSettings Settings { get; } = new()
+			{
+				MaxSpoolBytes = 128L * 1024 * 1024,
+				MaxConcurrentSpoolBytes = 256L * 1024 * 1024,
+			};
+
+			public void AssertEmpty() => Assert.AreEqual(0, Directory.GetFiles(PartitionReplaySpool.GetDirectory(Root)).Length, "spool leaked");
+			public void Dispose()
+			{
+				if (Directory.Exists(Root))
+				{
+					Directory.Delete(Root, recursive: true);
+				}
+			}
+		}
+
+		private sealed class ReplayTestStream(Stream inner) : Stream
+		{
+			private readonly Stream _inner = inner;
+			public int MaxRead { get; init; } = Int32.MaxValue;
+			public Action<long, int>? OnRead { get; init; }
+			public Action? AfterDispose { get; init; }
+			public string Failure { get; init; } = "";
+			public CancellationTokenSource? Cancellation { get; init; }
+			public override bool CanRead => true;
+			public override bool CanSeek => true;
+			public override bool CanWrite => true;
+			public override long Length => _inner.Length;
+			public override long Position { get => _inner.Position; set => _inner.Position = value; }
+			public override void Flush() => _inner.Flush();
+			public override async Task FlushAsync(CancellationToken cancellationToken)
+			{
+				if (Failure == "flush") { throw new IOException("flush failed"); }
+				await _inner.FlushAsync(cancellationToken);
+				if (Failure == "truncate") { _inner.SetLength(0); }
+			}
+			public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+			public override void SetLength(long value) => _inner.SetLength(value);
+			public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+			public override void Write(byte[] buffer, int offset, int count) => WriteAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+			public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+			{
+				if (Failure is "read" or "read-cleanup") { throw new IOException("read failed"); }
+				if (Failure == "unexpected-cancel") { throw new OperationCanceledException("unexpected cancellation"); }
+				if (Failure == "cancel-pack") { await Cancellation!.CancelAsync(); }
+				long offset = Position;
+				int read = await _inner.ReadAsync(buffer[..Math.Min(MaxRead, buffer.Length)], cancellationToken);
+				OnRead?.Invoke(offset, read);
+				return read;
+			}
+			public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+			{
+				if (Failure == "write") { throw new IOException("write failed"); }
+				if (Failure == "cancel-replay") { await Cancellation!.CancelAsync(); }
+				await _inner.WriteAsync(buffer, cancellationToken);
+			}
+			protected override void Dispose(bool disposing)
+			{
+				if (disposing && Failure == "read-cleanup") { throw new IOException("cleanup failed"); }
+				if (disposing)
+				{
+					_inner.Dispose();
+					AfterDispose?.Invoke();
+				}
+				base.Dispose(disposing);
+			}
 		}
 
 		[TestMethod]

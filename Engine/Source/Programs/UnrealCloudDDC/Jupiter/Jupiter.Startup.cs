@@ -119,6 +119,8 @@ namespace Jupiter
 			services.AddOptions<DataStoreSettings>()
 				.Configure(o => Configuration.GetSection("DataStore").Bind(o))
 				.ValidateDataAnnotations()
+				.Validate(o => !o.DiskBackedRebuild.Enabled || o.DiskBackedRebuild.HasValidLimits(),
+					"Disk-backed rebuilds require positive spool limits with MaxConcurrentSpoolBytes at least MaxSpoolBytes.")
 				.Validate(o => o.SpeculativeHydration.IsValid(), "DataStore speculative hydration requires valid modes, positive concurrency, non-empty selectors, and no duplicate selectors.");
 			services.AddSingleton(typeof(CompressedBufferUtils), CreateCompressedBufferUtils);
 

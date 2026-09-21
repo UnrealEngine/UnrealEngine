@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common.Implementation;
+using Jupiter.DataStore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -62,6 +63,7 @@ namespace Jupiter.Implementation
 			IEnumerable<FileInfo> fileInfos = GetObjectsOlderThan(DateTime.Now - _gcSettings.CurrentValue.TempCleanupMaximumAge);
 
 			ulong countOfBlobsRemoved = 0;
+			string spoolDirectory = PartitionReplaySpool.GetDirectory(_bufferedPayloadOptions.CurrentValue.FilesystemTempPayloadRoot);
 			
 			foreach (FileInfo fi in fileInfos)
 			{
@@ -72,6 +74,23 @@ namespace Jupiter.Implementation
 				
 				try
 				{
+					if (String.Equals(fi.DirectoryName, spoolDirectory,
+						OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+					{
+						// Spools can outlive the age cutoff. An exclusive open fails while any rebuild process owns
+						// the file; DeleteOnClose removes only abandoned spools while we still own that exclusive handle.
+						try
+						{
+							using FileStream abandoned = new FileStream(fi.FullName, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+						}
+						catch (UnauthorizedAccessException ex)
+						{
+							_logger.LogWarning(ex, "Unable to remove abandoned replay spool {SpoolPath}", fi.FullName);
+							continue;
+						}
+						countOfBlobsRemoved++;
+						continue;
+					}
 					fi.Delete();
 					countOfBlobsRemoved++;
 				}

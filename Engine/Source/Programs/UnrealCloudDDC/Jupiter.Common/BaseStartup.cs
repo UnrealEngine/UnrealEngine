@@ -474,7 +474,12 @@ namespace Jupiter
 
 		private Meter CreateMeter(IServiceProvider provider)
 		{
-			return new Meter("UnrealCloudDDC");
+			Meter meter = new Meter("UnrealCloudDDC");
+			// Runtime instrumentation already reports heap usage, but not the effective GC memory budget.
+			meter.CreateObservableGauge("jupiter.gc.memory.total_available",
+				() => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, unit: "By",
+				description: "Memory budget available to the GC, including any effective heap hard limit; not remaining free memory.");
+			return meter;
 		}
 
 		private Tracer CreateTracer(IServiceProvider provider)

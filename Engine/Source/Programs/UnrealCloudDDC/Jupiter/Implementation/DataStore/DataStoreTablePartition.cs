@@ -9,6 +9,7 @@ using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Jupiter.Common.Implementation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -914,7 +915,20 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				}
 			}
 
-			shadowBytes = await shadow.BulkLoadAsync(ReadLogAsync());
+			DiskBackedRebuildSettings staging = _settings.CurrentValue.DiskBackedRebuild;
+			if (shadow is CompactPartitionStore compact && staging.Enabled)
+			{
+				using IDisposable? stagingScope = _logger.BeginScope(new Dictionary<string, object>
+				{
+					["Type"] = _type, ["Keyspace"] = _keyspaceId, ["Prefix"] = _prefix,
+				});
+				shadowBytes = await compact.BulkLoadFromDiskAsync(ReadLogAsync(), staging,
+					_provider.GetRequiredService<IOptionsMonitor<BufferedPayloadOptions>>().CurrentValue.FilesystemTempPayloadRoot, _logger, token);
+			}
+			else
+			{
+				shadowBytes = await shadow.BulkLoadAsync(ReadLogAsync());
+			}
 
 			if (token.IsCancellationRequested)
 			{
@@ -930,7 +944,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			lock (_swapLock)
 			{
-				if (Volatile.Read(ref _rebuildGeneration) != generation)
+				if (token.IsCancellationRequested || Volatile.Read(ref _rebuildGeneration) != generation)
 				{
 					// the partition was dropped or dehydrated under us - publishing now would resurrect stale state
 					return false;
@@ -957,6 +971,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 						shadowBytes += shadow.Upsert(key, live, deferMerge: true);
 					}
 				}
+
+				token.ThrowIfCancellationRequested();
 
 				// Re-point the size counter at the rebuilt total in one step so it cannot drift across the swap.
 				long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, shadowBytes);
