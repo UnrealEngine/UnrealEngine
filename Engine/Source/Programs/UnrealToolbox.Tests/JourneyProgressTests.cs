@@ -174,6 +174,137 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void Log_messages_match_Connect_for_live_history_and_popout_without_changing_raw_output()
+		{
+			OutputLine[] input = new[]
+			{
+				Line("2026-09-21 " + """{"msg":"Starting sync"}"""),
+				Line("""{"step_barstack":0,"msg":"step_barstack"}"""),
+				Line("""{"msg":"label_barstack"}"""),
+				Line("""{"msg":"barstack"}"""),
+				Line("""{"bar":42}"""),
+				Line("""{"msg":""}"""),
+				Line("""{"msg":{"count":2}}"""),
+				Line("""{"\u0065rror":1,"msg":"Synthetic failure"}"""),
+				new OutputLine("""{"msg":"Ordinary message on stderr"}""", OutputSource.StdErr),
+				Line("Plain process output"),
+				Line("{incomplete"),
+			};
+			Journey journey = Live();
+			using JourneyViewModel live = new JourneyViewModel(new RecordingCoordinator(), journey);
+			foreach (OutputLine line in input)
+			{
+				journey.Output.Publish(line);
+			}
+			Dispatcher.UIThread.RunJobs();
+			using JourneyViewModel history = new JourneyViewModel(new RecordingCoordinator(), Past(input), isHistorical: true);
+			using JourneyViewModel popout = history.CloneForWindow();
+			foreach (JourneyViewModel row in new[] { live, history, popout })
+			{
+				Assert.False(row.ShowRawOutput);
+				Assert.Same(row.LogLines, row.DisplayedLines);
+				LogOutputLineViewModel[] messages = row.LogLines.Cast<LogOutputLineViewModel>().ToArray();
+				Assert.Equal(new[] { "Starting sync", "{\"count\":2}", "Synthetic failure", "Ordinary message on stderr", "Plain process output", "{incomplete" }, messages.Select(message => message.Text));
+				Assert.True(messages[2].IsError);
+				Assert.False(messages[3].IsError);
+				Assert.Equal("> Starting sync", messages[0].DisplayText);
+				row.ShowRawOutput = true;
+				Assert.Same(row.Lines, row.DisplayedLines);
+				Assert.Equal(input.Select(line => line.Text), row.Lines.Cast<RawOutputLineViewModel>().Select(line => line.Text));
+				row.ShowRawOutput = false;
+				Assert.Equal(6, row.DisplayedLines.Count);
+			}
+			Assert.Equal(input, journey.Output.Snapshot);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void Large_log_realizes_only_visible_lines_when_reopening_detail(bool historical)
+		{
+			Application app = Assert.IsAssignableFrom<Application>(Application.Current);
+			FluentAvaloniaTheme theme = new FluentAvaloniaTheme();
+			app.Styles.Add(theme);
+			OutputLine[] input = Enumerable.Range(0, 5000).Select(index => Line($"Synthetic output line {index}")).ToArray();
+			Journey journey = historical ? Past(input) : Live();
+			if (!historical)
+			{
+				foreach (OutputLine line in input)
+				{
+					journey.Output.Publish(line);
+				}
+			}
+			using JourneyViewModel row = new JourneyViewModel(new RecordingCoordinator(), journey, isHistorical: historical);
+			Dispatcher.UIThread.RunJobs();
+			Window window = new Window { Width = 824, Height = 500 };
+			JourneyDetailView detail = new JourneyDetailView { DataContext = row };
+			try
+			{
+				window.Show();
+				for (int visit = 0; visit < 2; visit++)
+				{
+					window.Content = detail;
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					ItemsControl lines = Assert.IsType<ItemsControl>(detail.FindControl<ItemsControl>("_logLines"));
+					int realized = lines.GetVisualDescendants().OfType<TextBlock>().Count();
+					Assert.True(realized > 0 && realized < 200, $"Expected only visible log controls, found {realized} for {input.Length} lines.");
+					Assert.Equal(input.Length, row.LogLines.Count);
+					Assert.Contains(lines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "> Synthetic output line 4999");
+					row.ShowRawOutput = true;
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					Assert.True(lines.GetVisualDescendants().OfType<TextBlock>().Count() < 200);
+					Assert.Contains(lines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Synthetic output line 4999");
+					row.ShowRawOutput = false;
+					row.IsFollowingLog = false;
+					ScrollViewer scroll = Assert.IsType<ScrollViewer>(detail.FindControl<ScrollViewer>("_rawOutput"));
+					scroll.Offset = default;
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					Assert.Contains(lines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "> Synthetic output line 0");
+					row.IsFollowingLog = true;
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					Assert.Contains(lines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "> Synthetic output line 4999");
+					window.Content = null;
+				}
+				if (!historical)
+				{
+					window.Content = detail;
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					ItemsControl lines = Assert.IsType<ItemsControl>(detail.FindControl<ItemsControl>("_logLines"));
+					ScrollViewer scroll = Assert.IsType<ScrollViewer>(detail.FindControl<ScrollViewer>("_rawOutput"));
+					journey.Output.Publish(Line("New live tail"));
+					Dispatcher.UIThread.RunJobs();
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					Assert.Contains(lines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "> New live tail");
+					scroll.Offset = default;
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					Assert.False(row.IsFollowingLog);
+					journey.Output.Publish(Line("Output while paused"));
+					Dispatcher.UIThread.RunJobs();
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					Assert.Equal(0, scroll.Offset.Y);
+					Assert.Contains(lines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "> Synthetic output line 0");
+					row.IsFollowingLog = true;
+					window.UpdateLayout();
+					Dispatcher.UIThread.RunJobs();
+					Assert.Contains(lines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "> Output while paused");
+					Assert.True(lines.GetVisualDescendants().OfType<TextBlock>().Count() < 200);
+				}
+			}
+			finally
+			{
+				window.Close();
+				app.Styles.Remove(theme);
+			}
+		}
+		[AvaloniaFact]
 		public void Detail_renders_phase_status_progress_failure_and_preserves_raw_output_and_actions()
 		{
 			Application app = Assert.IsAssignableFrom<Application>(Application.Current);
@@ -200,12 +331,25 @@ namespace UnrealToolbox.Tests
 				ProgressBar progress = Assert.IsType<ProgressBar>(detail.FindControl<ProgressBar>("_overallProgress"));
 				Assert.True(progress.IsVisible);
 				Assert.Equal(41, progress.Value);
+				ItemsControl logLines = Assert.IsType<ItemsControl>(detail.FindControl<ItemsControl>("_logLines"));
+				Assert.Same(row.LogLines, logLines.ItemsSource);
+				TextBlock message = Assert.Single(logLines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "> Ordinary output remains readable");
+				Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, message.TextWrapping);
+				Avalonia.Controls.Primitives.ToggleButton rawToggle = Assert.Single(detail.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>(), button => Equals(button.Content, "Raw output"));
+				rawToggle.IsChecked = true;
+				Assert.True(row.ShowRawOutput);
+				Assert.Same(row.Lines, logLines.ItemsSource);
+				window.UpdateLayout();
+				Assert.Contains(logLines.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Fixture()[0].Text);
+				rawToggle.IsChecked = false;
+				window.UpdateLayout();
+				Assert.Same(row.LogLines, logLines.ItemsSource);
 				ItemsControl phases = Assert.IsType<ItemsControl>(detail.FindControl<ItemsControl>("_phaseList"));
 				Assert.Equal(8, phases.ItemCount);
 				TextBlock active = Assert.Single(phases.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Active");
 				Assert.True(active.IsVisible);
 				Assert.Contains("running", active.Classes);
-				Assert.Contains(detail.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Ordinary output remains readable" && text.IsVisible);
+				Assert.Contains(detail.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "> Ordinary output remains readable" && text.IsVisible);
 				Button cancel = Assert.Single(detail.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Cancel"));
 				Assert.True(cancel.IsVisible);
 				Assert.NotNull(cancel.Command);

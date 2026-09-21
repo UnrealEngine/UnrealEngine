@@ -22,9 +22,12 @@
     <StyleInclude Source="/Plugins/UnrealOnboard/Theme/UnrealOnboardStyles.axaml"/>
   </UserControl.Styles>
 
-  <!-- Output-line views, resolved by type. Default is the raw stdout/stderr-coloured line; a leg/output-type can
-       add a specialized subtype + its own template here for richer rendering (e.g. a richer structured-log viewer). -->
+  <!-- Message presentation and the original process output share the same log viewport. -->
   <UserControl.DataTemplates>
+    <DataTemplate DataType="local:LogOutputLineViewModel">
+      <TextBlock Text="{Binding DisplayText}" Classes="outputline" Classes.stderr="{Binding IsError}"
+                 TextWrapping="NoWrap" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12"/>
+    </DataTemplate>
     <DataTemplate DataType="local:RawOutputLineViewModel">
       <Grid ColumnDefinitions="56,*">
         <TextBlock Grid.Column="0" Text="{Binding SourceText}" Classes="outputline" Classes.stderr="{Binding IsError}"
@@ -152,13 +155,22 @@
     <Border Grid.Row="2" CornerRadius="4" Padding="8" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
       <Grid RowDefinitions="Auto,*">
         <Grid ColumnDefinitions="*,Auto,Auto" Margin="0 0 0 6">
-          <TextBlock Text="Raw log" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <TextBlock Text="Log" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <ToggleButton Content="Raw output" IsChecked="{Binding ShowRawOutput, Mode=TwoWay}"/>
+          </StackPanel>
           <TextBlock Grid.Column="1" Text="{Binding LogFollowText}" Margin="0 0 8 0" VerticalAlignment="Center"
                      Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
           <Button Grid.Column="2" Content="{Binding ToggleLogFollowText}" Command="{Binding ToggleLogFollow}"/>
         </Grid>
-        <ScrollViewer Grid.Row="1" x:Name="_rawOutput">
-          <ItemsControl ItemsSource="{Binding Lines}"/>
+        <ScrollViewer Grid.Row="1" x:Name="_rawOutput" HorizontalScrollBarVisibility="Auto">
+          <ItemsControl x:Name="_logLines" ItemsSource="{Binding DisplayedLines}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel/>
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+          </ItemsControl>
         </ScrollViewer>
 
         <!-- Loading skeleton: placeholder console lines while the journey is starting, before output streams in. -->

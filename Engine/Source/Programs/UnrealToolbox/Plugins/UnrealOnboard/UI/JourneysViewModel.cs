@@ -657,6 +657,13 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 
 	public ObservableCollection<OutputLineViewModel> Lines { get; } = new ObservableCollection<OutputLineViewModel>();
 
+	public ObservableCollection<OutputLineViewModel> LogLines { get; } = new ObservableCollection<OutputLineViewModel>();
+	public ObservableCollection<OutputLineViewModel> DisplayedLines => ShowRawOutput ? Lines : LogLines;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(DisplayedLines))]
+	bool _showRawOutput;
+
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(HasStructuredProgress))]
 	[NotifyPropertyChangedFor(nameof(ProgressRowHeight))]
@@ -800,6 +807,10 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	{
 		bool wasEmpty = Lines.Count == 0;
 		Lines.Add(new RawOutputLineViewModel(line));
+		if (LogOutputLineViewModel.FromOutput(line) is LogOutputLineViewModel message)
+		{
+			LogLines.Add(message);
+		}
 		if (wasEmpty)
 		{
 			OnPropertyChanged(nameof(ShowOutputSkeleton));
