@@ -596,7 +596,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenRefDirectLightingRGS, "/Engine/Private/LumenRef/Lu
 
 void LumenRef::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (LumenRef::IsEnabled(*View.Family))
+	if (LumenRef::IsEnabledForIndirectLighting(*View.Family))
 	{
 		FLumenRefInitialSamplingRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRefInitialSamplingRGS::FDebugMode>(LumenRef::IsDebugEnabled());
@@ -742,6 +742,61 @@ void LumenRef::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInf
 
 DECLARE_GPU_STAT(LumenRef);
 
+void FDeferredShadingSceneRenderer::RenderLumenRefDirectLighting(
+	FRDGBuilder& GraphBuilder,
+	const FSceneTextures& SceneTextures,
+	const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries)
+{
+	if (!LumenRef::IsEnabledForDirectLighting(ViewFamily))
+	{
+		return;
+	}
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenRef, "LumenRef");
+
+	#if RHI_RAYTRACING
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& View = Views[ViewIndex];
+		const FLumenRefViewContext& ViewContext = LumenRefFrameTemporaries->ViewContexts[ViewIndex];
+
+		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+
+		FLumenRefDirectLighting::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefDirectLighting::FParameters>();
+
+		LumenRef::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
+		PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
+		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
+
+		// Screen tracing
+		const float RelativeDepthThickness = CVarLumenRefScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
+		PassParameters->ScreenTraceMaxIterations = CVarLumenRefScreenTracesMaxIterations.GetValueOnRenderThread();
+		PassParameters->ScreenTraceRelativeDepthThickness = RelativeDepthThickness;
+		PassParameters->ScreenTracePullbackBias = FMath::Max(CVarLumenRefScreenTracesPullbackBias.GetValueOnRenderThread(), 0.0f);
+		PassParameters->ScreenTracePullbackTMin = FMath::Max(CVarLumenRefScreenTracesPullbackTMin.GetValueOnRenderThread(), 0.0f);
+		PassParameters->ScreenTraceMaxTraceDistance = CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread();
+		PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
+
+		FLumenRefDirectLighting::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenRefDirectLighting::FDebugMode>(LumenRef::IsDebugEnabled());
+		PermutationVector = FLumenRefDirectLighting::RemapPermutation(PermutationVector);
+
+		const FIntPoint DispatchResolution = View.ViewRect.Size();
+
+		FLumenRefDirectLightingRGS::AddLumenRefRayTracingDispatch(
+			GraphBuilder,
+			RDG_EVENT_NAME("DirectLighting"),
+			View,
+			PermutationVector,
+			PassParameters,
+			DispatchResolution,
+			/*bUseMinimalPayload*/ true,
+			ERDGPassFlags::Compute);
+	}
+	#endif
+}
+
 void FDeferredShadingSceneRenderer::RenderLumenRef(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
@@ -750,11 +805,10 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 	const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
 	ERDGPassFlags ComputePassFlags)
 {
-	if (!LumenRef::IsEnabled(*View.Family))
+	if (!LumenRef::IsEnabledForIndirectLighting(*View.Family))
 	{
 		return;
 	}
-
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenRef, "LumenRef");
 
@@ -763,40 +817,6 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 	#if RHI_RAYTRACING
 	{
 		LumenRefWorldCache::InitFrameTemporaries(GraphBuilder, View, ViewContext, ComputePassFlags);
-
-		if (LumenRef::IsEnabledForDirectLighting(*View.Family))
-		{
-			FLumenRefDirectLighting::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefDirectLighting::FParameters>();
-
-			LumenRef::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
-			PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
-			PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
-
-			// Screen tracing
-			const float RelativeDepthThickness = CVarLumenRefScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
-			PassParameters->ScreenTraceMaxIterations = CVarLumenRefScreenTracesMaxIterations.GetValueOnRenderThread();
-			PassParameters->ScreenTraceRelativeDepthThickness = RelativeDepthThickness;
-			PassParameters->ScreenTracePullbackBias = FMath::Max(CVarLumenRefScreenTracesPullbackBias.GetValueOnRenderThread(), 0.0f);
-			PassParameters->ScreenTracePullbackTMin = FMath::Max(CVarLumenRefScreenTracesPullbackTMin.GetValueOnRenderThread(), 0.0f);
-			PassParameters->ScreenTraceMaxTraceDistance = CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread();
-			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
-
-			FLumenRefDirectLighting::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenRefDirectLighting::FDebugMode>(LumenRef::IsDebugEnabled());
-			PermutationVector = FLumenRefDirectLighting::RemapPermutation(PermutationVector);
-
-			const FIntPoint DispatchResolution = View.ViewRect.Size();
-
-			FLumenRefDirectLightingRGS::AddLumenRefRayTracingDispatch(
-				GraphBuilder,
-				RDG_EVENT_NAME("DirectLighting"),
-				View,
-				PermutationVector,
-				PassParameters,
-				DispatchResolution,
-				/*bUseMinimalPayload*/ true,
-				ComputePassFlags);
-		}
 
 		const EPixelFormat LightingDataFormat = LumenRef::GetLightingDataFormat();
 		FRDGTextureRef PathRadiance = GraphBuilder.CreateTexture(

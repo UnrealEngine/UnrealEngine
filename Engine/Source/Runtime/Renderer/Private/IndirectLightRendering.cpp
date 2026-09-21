@@ -876,7 +876,7 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
 	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod, GetViewPipelineState(Views[0]).ReflectionsMethod);
 
-	if (LumenRef::IsEnabled(ViewFamily))
+	if (LumenRef::IsEnabledForIndirectLighting(ViewFamily))
 	{
 		if (!LumenRef::UseAsyncCompute(ViewFamily))
 		{
@@ -1158,7 +1158,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 				View.ViewState->Lumen.SafeRelease();
 			}
 
-			if (!LumenRef::IsEnabled(ViewFamily))
+			if (!LumenRef::IsEnabledForIndirectLighting(ViewFamily))
 			{
 				View.ViewState->LumenRef.SafeRelease();
 			}

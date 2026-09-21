@@ -3492,6 +3492,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					LightingChannelsTexture);
 			}
 
+			RenderLumenRefDirectLighting(GraphBuilder, SceneTextures, LumenRefFrameTemporaries);
+
 			RenderTranslucencyLightingVolume(GraphBuilder, TranslucencyLightingVolumeTextures, SortedLightSet);
 		}
 
