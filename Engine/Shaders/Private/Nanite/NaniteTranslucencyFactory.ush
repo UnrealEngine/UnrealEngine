@@ -144,6 +144,10 @@ struct FVertexFactoryInterpolantsVSToPS
 {
 	TANGENTTOWORLD_INTERPOLATOR_BLOCK
 
+#if INTERPOLATE_VERTEX_COLOR
+	half4 Color											: COLOR0;
+#endif
+
 #if NUM_TEX_COORD_INTERPOLATORS
 	float4 TexCoords[(NUM_TEX_COORD_INTERPOLATORS+1)/2]	: TEXCOORD0;
 #endif
@@ -437,8 +441,9 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 
 	Result.TangentToWorld = AssembleTangentToWorld(TangentToWorld0, TangentToWorld2);
 
-	// GW-TODO:
-	//Result.VertexColor = GetColor(Interpolants);
+#if INTERPOLATE_VERTEX_COLOR
+	Result.VertexColor = Interpolants.Color;
+#endif
 
 	float4 ScreenPosition = SvPositionToScreenPosition(SvPosition);
 	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SvPosition);
@@ -483,6 +488,9 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 #endif
 
 	Interpolants.PrimitiveId = VertexParameters.PrimitiveId;
+#if INTERPOLATE_VERTEX_COLOR
+	Interpolants.Color = VertexParameters.VertexColor;
+#endif
 
 	return Interpolants;
 }
