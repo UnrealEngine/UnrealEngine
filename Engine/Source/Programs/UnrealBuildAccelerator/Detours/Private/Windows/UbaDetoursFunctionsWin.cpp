@@ -146,7 +146,7 @@ u8 g_emptyMemoryFileMem;
 MemoryFile& g_emptyMemoryFile = *new MemoryFile(&g_emptyMemoryFileMem, true);
 
 constexpr u64 DetouredHandleMaxCount = 200*1024; // ~200000 handles enough?
-constexpr u64 DetouredHandleStart = 600000; // Let's hope noone uses the handles starting at 600000! :)
+constexpr u64 DetouredHandleStart = 0x00C00000; // Let's hope noone uses the handles starting at 12,582,912! :)
 constexpr u64 DetouredHandleEnd = DetouredHandleStart + DetouredHandleMaxCount;
 constexpr u64 DetouredHandlesMemReserve = AlignUp(DetouredHandleMaxCount*sizeof(DetouredHandle), 64*1024);
 constexpr u64 DetouredHandlesMemStart = 0;
@@ -271,6 +271,16 @@ void ListDirectoryHandle::operator delete(void* p) { g_listDirectoryHandleAlloca
 inline bool isListDirectoryHandle(HANDLE h) { return (u64)h >= ListDirHandlesStart && (u64)h < ListDirHandlesEnd; }
 inline HANDLE makeListDirectoryHandle(ListDirectoryHandle* p) { return HANDLE(ListDirHandlesStart + (p - (ListDirectoryHandle*)g_listDirHandleMemoryBlock.memory)); }
 inline ListDirectoryHandle& asListDirectoryHandle(HANDLE h) { return *(((ListDirectoryHandle*)g_listDirHandleMemoryBlock.memory) + (u64(h) - ListDirHandlesStart)); }
+
+static_assert(ListDirHandlesEnd < (1ull << 24)); // try to have a reasonably low end count
+
+void ValidateNativeStdHandle(HANDLE handle, const wchar_t* name)
+{
+	u64 value = u64(handle);
+	if (value < DetouredHandleStart || value >= ListDirHandlesEnd)
+		return;
+	FatalError(1360, L"Native %s handle %llu overlaps UBA's reserved handle range [%llu, %llu)", name, value, DetouredHandleStart, ListDirHandlesEnd);
+}
 
 ReaderWriterLock& g_loadedModulesLock = *new ReaderWriterLock();
 UnorderedMap<HMODULE, TString>& g_loadedModules = *new UnorderedMap<HMODULE, TString>();
@@ -1293,8 +1303,12 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 	// The launcher supplies native pipes before CRT initialization. Keep those
 	// handles (including explicit child redirection), rather than replacing them.
+	HANDLE nativeStdIn = True_GetStdHandle(STD_INPUT_HANDLE);
 	HANDLE nativeStdOut = True_GetStdHandle(STD_OUTPUT_HANDLE);
 	HANDLE nativeStdErr = True_GetStdHandle(STD_ERROR_HANDLE);
+	ValidateNativeStdHandle(nativeStdIn, L"stdin");
+	ValidateNativeStdHandle(nativeStdOut, L"stdout");
+	ValidateNativeStdHandle(nativeStdErr, L"stderr");
 	if (nativeStdOut && nativeStdOut != INVALID_HANDLE_VALUE && nativeStdErr && nativeStdErr != INVALID_HANDLE_VALUE)
 		g_isDetachedProcess = false;
 
