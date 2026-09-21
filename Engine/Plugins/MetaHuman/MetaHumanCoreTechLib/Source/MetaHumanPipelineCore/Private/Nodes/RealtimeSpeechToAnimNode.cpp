@@ -25,6 +25,9 @@ TAutoConsoleVariable<FString> CVarMetaHumanRealtimeAudioBackend
 #elif PLATFORM_MAC
 	"NNERuntimeORTCpu",
 	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\" or \"NNERuntimeIREECpu\""),
+#elif PLATFORM_IOS
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
 #else // Console
 	"NNERuntimeIREECpu",
 	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeIREECpu\""),
