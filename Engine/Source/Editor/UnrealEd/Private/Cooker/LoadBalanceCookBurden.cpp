@@ -195,6 +195,7 @@ void FCookGraphLoadBalancer::BalanceLoadBurdens()
 	Context.OutAssignments = &LoadBurdens;
 	Context.OutRootAssignments = nullptr;
 	Context.NumBuckets = NumWorkers;
+	Context.bAllowLogging = bLogResults;
 	ConstructLoadBalance(Context);
 	for (int32 WorkerIndex = 0; WorkerIndex < NumWorkers; ++WorkerIndex)
 	{

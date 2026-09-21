@@ -14,21 +14,21 @@ namespace Algo::Graph
  *
  * A transitively-closed set of vertices means that if a vertex is present in a bucket then all vertices reachable
  * from it are also present.
- * 
+ *
  * The definition of longpoleandspread-minimized is:
  * 1) The size of the largest bucket is minimized.
  * 2) If multiple assignments achieve that minimum, the difference in size between the largest bucket and smallest
  *    bucket is minimized.
- * 
+ *
  * This problem is NP-Complete and we do not have an exact solution. The result may fail to achieve the minimum.
- * 
+ *
  * @param Graph Input graph that will be loadbalanced. For format, @see ConvertToGraph.
  *        The implicit vertices of this graph (0 to Num-1) must be sorted in RootToLeaf order.
  * @param NumBuckets Number of buckets to divide vertices into. Must be >= 1.
  * @param OutAssignments Output array of buckets, of length NumBuckets. Each element is an array of vertices assigned
  *        to the corresponding bucket.
  */
-void ConstructLoadBalance(TConstArrayView<TConstArrayView<FVertex>> Graph, int32 NumBuckets, 
+void ConstructLoadBalance(TConstArrayView<TConstArrayView<FVertex>> Graph, int32 NumBuckets,
 	TArray<TArray<FVertex>>& OutAssignments);
 
 /**
@@ -53,7 +53,7 @@ struct FLoadBalanceContext
 	TArray<TArray<FVertex>>* OutAssignments = nullptr;
 	/**
 	 * Optional. If non-null, will be assigned NumBuckets elements. The nth element corresponds to the nth element of
-	 * OutAssignments, and records the roots of the graph that are present in that bucket. In the absence of cycles, 
+	 * OutAssignments, and records the roots of the graph that are present in that bucket. In the absence of cycles,
 	 * roots are all vertices with no referencers, also known as no incoming edges. The list of vertices reachable
 	 * from the roots spans the graph. In the presence of cycles at the root level, an arbitrary vertex from each
 	 * rooted cycle will be chosen as the root for that cycle.
@@ -64,6 +64,7 @@ struct FLoadBalanceContext
 	TArray<TArray<FVertex>>* OutRootAssignments = nullptr;
 	/** Required. Number of buckets to divide vertices into. Must be >= 1. */
 	int32 NumBuckets = 1;
+	bool bAllowLogging = true;
 };
 
 /** ConstructLoadBalance that takes extra arguments. @see FLoadBalanceContext for argument descriptions. */

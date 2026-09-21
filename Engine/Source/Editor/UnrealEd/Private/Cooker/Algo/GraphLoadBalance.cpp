@@ -6,11 +6,15 @@
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
 #include "GraphReachability.h"
+#include "HAL/PlatformTime.h"
+#include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
 #include "Packing.h"
 #include "SortSpecialCases.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogLoadBalance, Log, All);
 
 namespace Algo::Graph
 {
@@ -21,7 +25,8 @@ public:
 	FLoadBalanceBuilder(TConstArrayView<TConstArrayView<FVertex>> InGraph, int32 InNumBuckets,
 		TConstArrayView<TConstArrayView<FVertex>> InTransposeGraph,
 		TConstArrayView<TConstArrayView<FVertex>> InReachabilityGraph,
-		TArray<TArray<FVertex>>& OutAssignments, TArray<TArray<FVertex>>& OutRootAssignments);
+		TArray<TArray<FVertex>>& OutAssignments, TArray<TArray<FVertex>>& OutRootAssignments,
+		bool bInAllowLogging);
 
 	void LoadBalance();
 
@@ -29,10 +34,10 @@ private:
 	/**
 	 * Roots and vertices in a cluster of vertices, which is a transitively-closed set of vertices that should be
 	 * assigned to a bucket as a group.
-	 * 
+	 *
 	 * Initially every cluster is one of the disjoint subgraphs of the ingraph, but we might need to split some of
 	 * those clusters to balance the buckets.
-	 * 
+	 *
 	 * Also holds intermediate data used by PackClusters.
 	 */
 	struct FCluster
@@ -69,7 +74,7 @@ private:
 		/** The root being merged. Note the cluster being merged is implicit - the owner of this mergedata. */
 		FVertex Root = Algo::Graph::InvalidVertex;
 		/**
-		 * UpperBound for how many vertices will reduce when merging this cluster. 
+		 * UpperBound for how many vertices will reduce when merging this cluster.
 		 * The definition of a vertex reducing is that it exists in both the cluster and the root and will therefore
 		 * not cause an increase in cluster size when the two are merged.
 		 * This field is an exact value rather than an estimate if bExact is true. It can be modified upwards based
@@ -92,7 +97,7 @@ private:
 		 * Return whether A is a worse merge (e.g. lower reduction value) than B. We sort merges from worst to best
 		 * so we can pop the best merge off the back of a TArray without any shifts.
 		 */
-		static bool IsWorse(FRootAndClusterMergeData& A, FRootAndClusterMergeData& B);
+		static bool IsWorse(const FRootAndClusterMergeData& A, const FRootAndClusterMergeData& B);
 	};
 
 	/** Helper struct for SplitCluster. Data about one of the clusters we are building up by merging root vertices. */
@@ -109,7 +114,7 @@ private:
 		 */
 		TArray<int32> RootReductions;
 		/**
-		 * An array of the mergedatas for merging every remaining root into the cluster. 
+		 * An array of the mergedatas for merging every remaining root into the cluster.
 		 * The array is sorted from worst to best estimated merge results. After each new root is committed we pop the
 		 * root's mergedata off the end, and do some work to update the estimates for the remaining roots and restore
 		 * the sortedness of the array.
@@ -134,10 +139,10 @@ private:
 		int32 Reduction;
 		/** The post-merge size of the cluster. */
 		int32 NewSize;
-		/** The spread between the new max-sized cluster and the new min-sized cluster if this merge is selected. */
-		int32 Spread;
-		/** True iff the new spread is over the maximum allowed and the importance of the overage is not suppressed. */
-		bool bOverSpread;
+		/** Size of max-sized cluster minus size of min-sized cluster if this merge is selected. */
+		int32 SizeSpread;
+		/** True iff the SizeSpread is over the maximum desired and the importance of the overage is not suppressed. */
+		bool bOverDesiredSizeSpread;
 
 		/** Return whether A is a better merge to select than B */
 		static bool IsBetter(const FClusterMergeSelectionData& A, const FClusterMergeSelectionData& B);
@@ -149,7 +154,7 @@ private:
 	/** Merge the clusters listed in each bucket into a single merged cluster for the bucket. */
 	void CreateBucketClusters(TConstArrayView<FBucket> Buckets, TConstArrayView<FCluster> Clusters,
 		TArray<FCluster>& OutBuckets);
-	TArray<FLoadBalanceBuilder::FCluster> SplitCluster(FCluster&& InCluster, int32 SplitSize, int32 DesiredSpread);
+	TArray<FLoadBalanceBuilder::FCluster> SplitCluster(FCluster&& InCluster, int32 SplitSize, int32 DesiredSizeSpread);
 	/** After growing the cluster, update estimates in the cluster's sorted list of MergeDatas and resort the list. */
 	void UpdateClusterMergeDatas(FMergeCluster& Cluster, TBitArray<>& RootAssigned);
 	/**
@@ -185,6 +190,7 @@ private:
 	TArray<TArray<FVertex>>& RootAssignments;
 	int32 NumBuckets;
 	int32 NumVertices;
+	bool bAllowLogging;
 };
 
 void ConstructLoadBalance(TConstArrayView<TConstArrayView<FVertex>> Graph, int32 NumBuckets,
@@ -228,14 +234,14 @@ void ConstructLoadBalance(FLoadBalanceContext& Context)
 	}
 
 	FLoadBalanceBuilder Builder(Context.Graph, Context.NumBuckets, TransposeGraph, ReachabilityGraph,
-		*Context.OutAssignments, *RootAssignments);
+		*Context.OutAssignments, *RootAssignments, Context.bAllowLogging);
 	Builder.LoadBalance();
 }
-	
+
 FLoadBalanceBuilder::FLoadBalanceBuilder(TConstArrayView<TConstArrayView<FVertex>> InGraph, int32 InNumBuckets,
 	TConstArrayView<TConstArrayView<FVertex>> InTransposeGraph,
 	TConstArrayView<TConstArrayView<FVertex>> InReachabilityGraph,
-	TArray<TArray<FVertex>>& OutAssignments, TArray<TArray<FVertex>>& OutRootAssignments)
+	TArray<TArray<FVertex>>& OutAssignments, TArray<TArray<FVertex>>& OutRootAssignments, bool bInAllowLogging)
 	: Graph(InGraph)
 	, TransposeGraph(InTransposeGraph)
 	, ReachabilityGraph(InReachabilityGraph)
@@ -243,6 +249,7 @@ FLoadBalanceBuilder::FLoadBalanceBuilder(TConstArrayView<TConstArrayView<FVertex
 	, RootAssignments(OutRootAssignments)
 	, NumBuckets(InNumBuckets)
 	, NumVertices(InGraph.Num())
+	, bAllowLogging(bInAllowLogging)
 {
 }
 
@@ -380,17 +387,24 @@ void FLoadBalanceBuilder::PackClusters(TArray<FCluster>&& InDisjointSubgraphs, T
 	}
 
 	// MaxSpreadToNumVerticesRatio is a tuning variable used to specify how hard we want to look for an optimal
-	// solution. When the spread is less than this fraction of NumVertices, we stop looking.
+	// solution. When the SizeSpread is less than this fraction of NumVertices, we stop looking.
 	constexpr double MaxSpreadToNumVerticesRatio = .1;
-	int32 MaxSpread = MaxSpreadToNumVerticesRatio * NumVertices;
+	int32 MaxSizeSpread = MaxSpreadToNumVerticesRatio * NumVertices;
 	TArray<TArray<int32>> BucketsClusterIndices; // Output from Algo::ScheduleValues
 	TArray<TArray<int32>> PackExclusionGroups; // Input to Algo::ScheduleValues
 	TArray<int32> ClusterCosts; // Input to Algo::ScheduleValues
 	Algo::Transform(Clusters, ClusterCosts, [](const FCluster& Cluster) { return Cluster.Vertices.Num(); });
 	int32 SplitAttempts = 0;
+	double TotalSplitSeconds = 0.0;
+	const TCHAR* CompletionReason = TEXT("");
 
+	// In each run of the loop, evaluate whether our list of cluster sizes can be "evenly" assigned to our
+	// number of output buckets, where "evenly" means SizeSpread < our desired MaxSizeSpread.
+	// If so, make that assignment and return. If not, split the biggest cluster and continue the loop.
 	for (;;)
 	{
+		// ScheduleValues is a term from job scheduling, where packing problems are common. Here it means
+		// find the most evenly spread assignment of ClusterCosts into NumBuckets.
 		Algo::ScheduleValues(ClusterCosts, NumBuckets, PackExclusionGroups, BucketsClusterIndices);
 		for (int32 BucketIndex = 0; BucketIndex < NumBuckets; ++BucketIndex)
 		{
@@ -400,16 +414,19 @@ void FLoadBalanceBuilder::PackClusters(TArray<FCluster>&& InDisjointSubgraphs, T
 		}
 		Algo::Sort(Buckets, [](const FBucket& A, const FBucket& B) { return A.Size > B.Size; });
 		FBucket& BiggestBucket = Buckets[0];
-		int32 Spread = BiggestBucket.Size - Buckets.Last().Size;
-		if (Spread <= MaxSpread)
+		int32 SizeSpread = BiggestBucket.Size - Buckets.Last().Size;
+		if (SizeSpread <= MaxSizeSpread)
 		{
+			CompletionReason = SplitAttempts > 0 ? TEXT("SizeSpread within target")
+				: TEXT("SizeSpread within target from the initial packing (no split needed)");
 			break;
 		}
 		if (SplitAttempts >= NumBuckets)
 		{
 			// Tried too many times; we should only need to split at most one cluster per bucket
+			CompletionReason = TEXT("exhausted split attempts (== NumBuckets)");
 			break;
-		};
+		}
 
 		int32 SplitSize = NumBuckets;
 		// We can only split clusters up into roots. Splitting within a root does not help minimize the results because
@@ -425,7 +442,7 @@ void FLoadBalanceBuilder::PackClusters(TArray<FCluster>&& InDisjointSubgraphs, T
 				FCluster& ClusterB = Clusters[B];
 				if ((ClusterA.SplitGroup == INDEX_NONE) != (ClusterB.SplitGroup == INDEX_NONE))
 				{
-					// Clusters resulting from a split are not allowed to be split a second time, because their fragments
+					// Clusters resulting from a split are not allowed to split a second time, because their fragments
 					// would reduce when merged into a single cluster in a bucket and the bucket size would not match
 					// the size we expected when packing. Push all clusters with a SplitGroup to the back of the sort.
 					return ClusterA.SplitGroup == INDEX_NONE;
@@ -445,23 +462,31 @@ void FLoadBalanceBuilder::PackClusters(TArray<FCluster>&& InDisjointSubgraphs, T
 		if (ClusterToSplit.SplitGroup != INDEX_NONE)
 		{
 			// All elements were invalid; there is nothing we can split in the biggest bucket, which means there is
-			// nothing further we can split to reduce the spread
+			// nothing further we can split to reduce the SizeSpread
+			CompletionReason = TEXT("nothing left to split (every candidate in the biggest bucket was already a split fragment)");
 			break;
 		}
 		SplitSize = FMath::Min(SplitSize, ClusterToSplit.Roots.Num());
 		if (SplitSize < 2)
 		{
 			// All elements in the biggest bucket had only a single root and are unsplittable; there is nothing further
-			// we can split to reduce the spread
+			// we can split to reduce the SizeSpread
+			CompletionReason = TEXT("nothing left to split (every candidate in the biggest bucket has only one root)");
 			break;
 		}
 
 		int32 NewBiggestBucketSize = BiggestBucket.Size - ClusterToSplit.Vertices.Num();
 		int32 NewMaximum = FMath::Max(NewBiggestBucketSize, Buckets[1].Size);
 		int32 NewMinimum = FMath::Min(NewBiggestBucketSize, Buckets.Last().Size);
-		int32 DesiredSpread = NewMaximum - NewMinimum + MaxSpread;
+		int32 DesiredSizeSpread = NewMaximum - NewMinimum + MaxSizeSpread;
 
-		TArray<FCluster> NewClusters = SplitCluster(MoveTemp(ClusterToSplit), SplitSize, DesiredSpread);
+		UE_CLOGF(bAllowLogging, LogLoadBalance, Log,
+			"Packing: Best current packing has SizeSpread %d > target %d. Splitting cluster of %d vertices / %d roots into %d subclusters.",
+			SizeSpread, MaxSizeSpread, ClusterToSplit.Vertices.Num(), ClusterToSplit.Roots.Num(), SplitSize);
+
+		const double SplitCallStartSeconds = FPlatformTime::Seconds();
+		TArray<FCluster> NewClusters = SplitCluster(MoveTemp(ClusterToSplit), SplitSize, DesiredSizeSpread);
+		TotalSplitSeconds += FPlatformTime::Seconds() - SplitCallStartSeconds;
 
 		// Remove the SplitCluster from wherever it is in the middle of Clusters, and shift down by one all of our
 		// indices in data that persists between loops that were pointing to clusters at a higher index.
@@ -481,7 +506,7 @@ void FLoadBalanceBuilder::PackClusters(TArray<FCluster>&& InDisjointSubgraphs, T
 		}
 
 		// SplitClusters from the same original Cluster are not allowed to be assigned to the same
-		// bucket, because they would merge and reduce the total size of that bucket and make our 
+		// bucket, because they would merge and reduce the total size of that bucket and make our
 		// packing not balanced, so we create an exclusiongroup for each split.
 		TArray<int32>& ExclusionGroup = PackExclusionGroups.Emplace_GetRef();
 		check(NewClusters.Num() == SplitSize);
@@ -496,10 +521,24 @@ void FLoadBalanceBuilder::PackClusters(TArray<FCluster>&& InDisjointSubgraphs, T
 		++SplitAttempts;
 	}
 
+	if (bAllowLogging)
+	{
+		FString BucketSizesString = FString::JoinBy(Buckets, TEXT(", "), [](const FBucket& Bucket)
+			{
+				return FString::Printf(TEXT("%d"), Bucket.Size);
+			});
+		UE_LOGF(LogLoadBalance, Log,
+			"Packing: Assignment distribution: [ %ls ], max %d min %d SizeSpread %d (target %d). "
+			"%d split(s) totaling %.1fs; stopped because: %ls.",
+			*BucketSizesString, Buckets[0].Size, Buckets.Last().Size,
+			Buckets[0].Size - Buckets.Last().Size, MaxSizeSpread, SplitAttempts, TotalSplitSeconds, CompletionReason);
+	}
+
 	CreateBucketClusters(Buckets, Clusters, OutBuckets);
 }
 
-void FLoadBalanceBuilder::CreateBucketClusters(TConstArrayView<FBucket> Buckets, TConstArrayView<FCluster> Clusters, TArray<FCluster>& OutBuckets)
+void FLoadBalanceBuilder::CreateBucketClusters(TConstArrayView<FBucket> Buckets, TConstArrayView<FCluster> Clusters,
+	TArray<FCluster>& OutBuckets)
 {
 	OutBuckets.SetNum(NumBuckets, EAllowShrinking::No);
 	for (int32 BucketIndex = 0; BucketIndex < NumBuckets; ++BucketIndex)
@@ -520,14 +559,14 @@ void FLoadBalanceBuilder::CreateBucketClusters(TConstArrayView<FBucket> Buckets,
 			OutBucket.Roots.Append(Cluster.Roots);
 		}
 		Algo::Sort(OutBucket.Vertices);
-		OutBucket.Vertices.SetNum(Algo::Unique(OutBucket.Vertices), EAllowShrinking::No );
+		OutBucket.Vertices.SetNum(Algo::Unique(OutBucket.Vertices), EAllowShrinking::No);
 		Algo::Sort(OutBucket.Roots);
 		OutBucket.Roots.SetNum(Algo::Unique(OutBucket.Roots), EAllowShrinking::No);
 	}
 }
 
 template <typename RangeType, typename MinimumsRangeType, typename ProjectedElementType, typename ProjectionType>
-void GetMaxAndMins(RangeType&& Range, ProjectedElementType& OutMaximum,	MinimumsRangeType&& InOutMinimums,
+void GetMaxAndMins(RangeType&& Range, ProjectedElementType& OutMaximum, MinimumsRangeType&& InOutMinimums,
 	ProjectionType Proj)
 {
 	int32 NumMinimums = GetNum(InOutMinimums);
@@ -536,6 +575,9 @@ void GetMaxAndMins(RangeType&& Range, ProjectedElementType& OutMaximum,	Minimums
 	OutMaximum = Proj(Range[0]);
 	InOutMinimums[0] = OutMaximum;
 	int32 Index;
+
+	// Trivially establish the invariant in the initial condition: at Index == NumMinimums, InOutMinimums contains
+	// the sorted minimum values up to Index, and OutMaximum contains the maximum value.
 	for (Index = 1; Index < NumMinimums; ++Index)
 	{
 		ProjectedElementType Element = Proj(Range[Index]);
@@ -543,6 +585,8 @@ void GetMaxAndMins(RangeType&& Range, ProjectedElementType& OutMaximum,	Minimums
 		OutMaximum = FMath::Max(OutMaximum, Element);
 	}
 	Algo::Sort(InOutMinimums);
+
+	// For each new element, compare it to the previous maximum/minimums and add it if it is bigger/smaller.
 	for (; Index < NumRange; ++Index)
 	{
 		ProjectedElementType Element = Proj(Range[Index]);
@@ -555,9 +599,11 @@ void GetMaxAndMins(RangeType&& Range, ProjectedElementType& OutMaximum,	Minimums
 	}
 }
 
-TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster&& InCluster, int32 SplitSize, int32 DesiredSpread)
+TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster&& InCluster, int32 SplitSize,
+	int32 DesiredSizeSpread)
 {
 	check(SplitSize >= 2);
+	const double SplitClusterStartSeconds = FPlatformTime::Seconds();
 
 	// Create the ReachedByRoot graph edges for all vertices, so we know which other roots to update when the
 	// vertices of a root are merged into one of the output clusters. There might be a large number of roots
@@ -633,10 +679,13 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 		Algo::Sort(MergeDatas, FRootAndClusterMergeData::IsWorse);
 	}
 
-	// The main loop: on each iteration of the loop find the best root to move into the best cluster,
-	// where best is defined by maximizing reduction and minimizing spread. Assign that best root to the best cluster.
+	// The main loop: on each iteration of the loop find and execute the best move of a root into a cluster,
+	// where best is defined by maximizing reduction of the root's merge into the cluster and minimizing
+	// SizeSpread (aka the size of the largest cluster minus the size of the smallest cluster).
 	int32 BalancedAmountPerCluster = InCluster.Vertices.Num() / NumClusters;
 	TArray<FClusterMergeSelectionData> SelectionDatas;
+	const int32 NumRootsToAssign = InCluster.Roots.Num();
+	double LastProgressLogSeconds = FPlatformTime::Seconds();
 	while (NumRemainingRoots > 0)
 	{
 		for (FMergeCluster& Cluster : Clusters)
@@ -645,21 +694,40 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 			// loop, in case the best root in a non-winning cluster was the same as the winner's.
 			UpdateClusterMergeDatas(Cluster, RootAssigned);
 		}
+
+		// We need to calculate the SizeSpread after taking the best mergeroot for each cluster; prepare for that by
+		// finding the current maximum and minimum sized clusters. After completing a speculative merge, the merged cluster
+		// might move in place from the smallest cluster to the largest cluster, so calculate the two smallest
+		// pre-move clusters so we can use the second-smallest cluster to compute the SizeSpread for that case.
 		int32 MaxClusterSize;
 		int32 MinClusterSizes[2];
 		GetMaxAndMins(Clusters, MaxClusterSize, TArrayView<int32>(MinClusterSizes),
 			[&Clusters](const FMergeCluster& Cluster) { return Cluster.VertexInClusterCount; });
-		SelectionDatas.Reset();
 
+		// This loop can run for many minutes; log periodically so it doesn't look like a deadlock.
+		const double CurrentSeconds = FPlatformTime::Seconds();
+		if (CurrentSeconds - LastProgressLogSeconds >= 30.0)
+		{
+			UE_CLOGF(bAllowLogging, LogLoadBalance, Log,
+				"Split Progress: %d/%d roots assigned into %d clusters (max %d, min %d, target %d).",
+				NumRootsToAssign - NumRemainingRoots, NumRootsToAssign, NumClusters, MaxClusterSize,
+				MinClusterSizes[0], BalancedAmountPerCluster);
+			LastProgressLogSeconds = CurrentSeconds;
+		}
+
+		SelectionDatas.Reset();
 		for (FMergeCluster& Cluster : Clusters)
 		{
+			// The root that gives the best reduction (shares the highest number of vertices with the cluster's
+			// existing vertices) has been placed into Cluster.MergeDatas.Last. Add a selection data that records
+			// the values relevant to our selection metric (Reduction and SizeSpread) if we take it.
 			FRootAndClusterMergeData& MergeData = Cluster.MergeDatas.Last();
 			FClusterMergeSelectionData& SelectionData = SelectionDatas.Emplace_GetRef();
 			SelectionData.Root = MergeData.Root;
 			SelectionData.Cluster = &Cluster;
 
 			int32 OldSize = Cluster.VertexInClusterCount;
-			check(MergeData.bExact&& MergeData.ClusterSizeWhenEstimated == OldSize);
+			check(MergeData.bExact && MergeData.ClusterSizeWhenEstimated == OldSize);
 			SelectionData.Reduction = MergeData.ReductionUpperBound;
 			SelectionData.NewSize = OldSize + MergeData.RootSize - SelectionData.Reduction;
 
@@ -673,13 +741,14 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 			{
 				NewMinimum = MinClusterSizes[0];
 			}
-			SelectionData.Spread = NewMaximum - NewMinimum;
-			bool bCausedSpread = NewMaximum > MaxClusterSize;
-			bool bSpreadIsAProblem = NewMaximum > BalancedAmountPerCluster;
-			bool bSpreadIsOver = SelectionData.Spread > DesiredSpread;
-			SelectionData.bOverSpread = bCausedSpread && bSpreadIsAProblem && bSpreadIsOver;
+			SelectionData.SizeSpread = NewMaximum - NewMinimum;
+			bool bCausedSizeSpread = NewMaximum > MaxClusterSize;
+			bool bSizeSpreadIsAProblem = NewMaximum > BalancedAmountPerCluster;
+			bool bSizeSpreadIsOver = SelectionData.SizeSpread > DesiredSizeSpread;
+			SelectionData.bOverDesiredSizeSpread = bCausedSizeSpread && bSizeSpreadIsAProblem && bSizeSpreadIsOver;
 		}
 
+		// Pick the cluster that had the best value of its best root; merge that root into the cluster.
 		FClusterMergeSelectionData* BestData = Algo::MinElement(SelectionDatas, FClusterMergeSelectionData::IsBetter);
 		FMergeCluster& BestCluster = *BestData->Cluster;
 		int32 Reduction = CalculateMergeResults(BestCluster, BestData->Root, true /* bWriteResultsToCluster */);
@@ -705,6 +774,25 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 		}
 		OutCluster.Roots = MoveTemp(Cluster.Roots);
 	}
+
+	if (bAllowLogging)
+	{
+		int32 MinClusterVertices = MAX_int32;
+		int32 MaxClusterVertices = MIN_int32;
+		FString SizesString = FString::JoinBy(OutClusters, TEXT(", "),
+			[&MinClusterVertices, &MaxClusterVertices](const FCluster& OutCluster)
+			{
+				MinClusterVertices = FMath::Min(MinClusterVertices, OutCluster.Vertices.Num());
+				MaxClusterVertices = FMath::Max(MaxClusterVertices, OutCluster.Vertices.Num());
+				return FString::Printf(TEXT("%d/%d"), OutCluster.Vertices.Num(), OutCluster.Roots.Num());
+			});
+		UE_LOGF(LogLoadBalance, Log,
+			"Split Result (%.1fs): %d output clusters, vertices/roots each: [ %ls ]; "
+			"max %d min %d SizeSpread %d (desired %d).",
+			FPlatformTime::Seconds() - SplitClusterStartSeconds, OutClusters.Num(), *SizesString,
+			MaxClusterVertices, MinClusterVertices, MaxClusterVertices - MinClusterVertices, DesiredSizeSpread);
+	}
+
 	return OutClusters;
 }
 
@@ -755,7 +843,7 @@ void FLoadBalanceBuilder::UpdateClusterMergeDatas(FMergeCluster& Cluster, TBitAr
 		// (1) This is the most conservative estimate, so if it's worse than any of the estimates or exact values we've
 		// found so far, we know its tighter estimate will also be worse.
 		// (2) This is a uniform estimate: it raises all up-to-date estimate types of all roots by the same amount.
-		// So since the roots from this point and earlier in the list were previously sorted by their estimate, 
+		// So since the roots from this point and earlier in the list were previously sorted by their estimate,
 		// the sort order will be unchanged even if we bring them all up-to-date with LooseUpperBoundUniformIncrease
 		// estimation, and further, their non-up-to-date value will be <= their up-to-date value.
 		//
@@ -902,7 +990,7 @@ void FLoadBalanceBuilder::UpdateMergeDataEstimate(FMergeCluster& Cluster, FRootA
 		{
 			// We have data for every vertex about whether it is reachable by the root, and we use that data
 			// every time we merge a vertex into a cluster, to increment the reduction count of every root
-			// that includes the vertex. 
+			// that includes the vertex.
 			// This allows this function to do a cheap update of the exact value of the root's reduction:
 			// we just consume the recorded delta reduction value of this root and add it to the reduction it
 			// had the last time we updated it.
@@ -946,9 +1034,10 @@ void FLoadBalanceBuilder::UpdateMergeDataEstimate(FMergeCluster& Cluster, FRootA
 	}
 	MergeData.ClusterSizeWhenEstimated = ClusterSize;
 	bOutEstimateWasModified = MergeData.ReductionUpperBound != PreviousReductionUpperBound;
-};
+}
 
-bool FLoadBalanceBuilder::FRootAndClusterMergeData::IsWorse(FRootAndClusterMergeData& A, FRootAndClusterMergeData& B)
+bool FLoadBalanceBuilder::FRootAndClusterMergeData::IsWorse(const FRootAndClusterMergeData& A,
+	const FRootAndClusterMergeData& B)
 {
 	if (A.ReductionUpperBound != B.ReductionUpperBound)
 	{
@@ -965,24 +1054,24 @@ bool FLoadBalanceBuilder::FRootAndClusterMergeData::IsWorse(FRootAndClusterMerge
 	// Prefer earlier root values if all else is equal.
 	// TODO: This improves the splitting, I'm not sure why.
 	return A.Root > B.Root;
-};
+}
 
 bool FLoadBalanceBuilder::FClusterMergeSelectionData::IsBetter(const FClusterMergeSelectionData& A,
 	const FClusterMergeSelectionData& B)
 {
-	if (A.bOverSpread != B.bOverSpread)
+	if (A.bOverDesiredSizeSpread != B.bOverDesiredSizeSpread)
 	{
-		// If a merge goes over the spread, don't use it unless all merges go over the spread
-		return !A.bOverSpread;
+		// If a merge goes over the SizeSpread, don't use it unless all merges go over the SizeSpread
+		return !A.bOverDesiredSizeSpread;
 	}
-	if (A.bOverSpread && A.Spread != B.Spread)
+	if (A.bOverDesiredSizeSpread && A.SizeSpread != B.SizeSpread)
 	{
-		// If all merges go over the spread, pick the one that minimizes the resultant spread
-		return A.Spread < B.Spread;
+		// If all merges go over the SizeSpread, pick the one that minimizes the resultant SizeSpread
+		return A.SizeSpread < B.SizeSpread;
 	}
 	if (A.Reduction != B.Reduction)
 	{
-		// When spread is not a factor, we want to maximize reduction, aka maximize sharing
+		// When SizeSpread is not a factor, we want to maximize reduction, aka maximize sharing
 		return A.Reduction > B.Reduction;
 	}
 	// If the reduction is the same, prefer the merge with the smaller final size; if we can reduce
@@ -992,4 +1081,3 @@ bool FLoadBalanceBuilder::FClusterMergeSelectionData::IsBetter(const FClusterMer
 }
 
 }
-
