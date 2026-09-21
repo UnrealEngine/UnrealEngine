@@ -257,15 +257,15 @@ TSharedPtr<FJsonObject> StructToJsonData(
 
 bool JsonDataToStruct(
 	const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition, TNotNull<void*> OutStruct,
-	TArray<FJsonImportDiagnostic>* OutDiagnostics)
+	TArray<FJsonImportDiagnostic>* OutDiagnostics, UObject* Outer)
 {
 	RequiredModules::EnsureLoaded();
 	bool bRejected = false;
 	FJsonObjectConverter::CustomImportCallback CustomImportCallback;
 	CustomImportCallback.BindLambda(
-		[&bRejected, OutDiagnostics](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+		[Outer, &bRejected, OutDiagnostics](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
 		{
-			return CustomImport(JsonValue, Property, Value, nullptr, bRejected, OutDiagnostics);
+			return CustomImport(JsonValue, Property, Value, Outer, bRejected, OutDiagnostics);
 		});
 	// See note in JsonDataToProperty.
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogJson, ELogVerbosity::Fatal);

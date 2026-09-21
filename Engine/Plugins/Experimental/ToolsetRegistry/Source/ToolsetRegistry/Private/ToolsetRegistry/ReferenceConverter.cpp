@@ -5,6 +5,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #if WITH_EDITOR
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/Blueprint.h"
 #endif
 #include "JsonObjectConverter.h"
@@ -125,6 +130,104 @@ namespace
 		}
 
 		return true;
+	}
+
+	// Asks the same global Class Viewer filter the editor's class pickers consult (see
+	// UToolsetLibrary::IsClassAllowed, which this mirrors - ReferenceConverter can't call it
+	// directly, as ToolsetRegistry can't depend on ToolsetRegistryEditor). Permissive when no
+	// filter is registered.
+	bool IsClassAllowedByClassViewer(const UClass* Class)
+	{
+#if WITH_EDITOR
+		if (!IsValid(Class))
+		{
+			return false;
+		}
+		FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer");
+		if (!ClassViewerModule)
+		{
+			return true;
+		}
+		const TSharedPtr<IClassViewerFilter>& GlobalFilter = ClassViewerModule->GetGlobalClassViewerFilter();
+		if (!GlobalFilter.IsValid())
+		{
+			return true;
+		}
+		return GlobalFilter->IsClassAllowed(
+			FClassViewerInitializationOptions(), Class, ClassViewerModule->CreateFilterFuncs());
+#else
+		return true;
+#endif
+	}
+
+	// Checks the project's asset-reference policy for Outer referencing ReferencedObject (or
+	// RefPath, if unresolved). Permissive when we can't tell either way; a later validation pass
+	// catches real violations.
+	bool CheckAssetReferenceFilter(
+		const UObject* Outer, const FString& RefPath, const FProperty* Property,
+		const UObject* ReferencedObject = nullptr)
+	{
+#if WITH_EDITOR
+		if (!Outer || !GEditor)
+		{
+			return true;
+		}
+
+		FAssetData ReferencedAssetData;
+		if (ReferencedObject)
+		{
+			// Handles a Blueprint generated class by substituting the owning UBlueprint automatically.
+			ReferencedAssetData = FAssetData(ReferencedObject);
+		}
+		else
+		{
+			// Cheap, no forced load: use it if already resolvable in memory.
+			UObject* Resolved = FSoftObjectPath(RefPath).ResolveObject();
+			if (Resolved)
+			{
+				ReferencedAssetData = FAssetData(Resolved);
+			}
+			else
+			{
+				FAssetRegistryModule& AssetRegistryModule =
+					FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+				IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+				ReferencedAssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(RefPath));
+				if (!ReferencedAssetData.IsValid())
+				{
+					// Package-name fallback, trusted only when unambiguous (exactly one candidate) -
+					// GetAssetsByPackageName's order isn't guaranteed otherwise.
+					TArray<FAssetData> ReferencedCandidates;
+					AssetRegistry.GetAssetsByPackageName(
+						FName(*FPackageName::ObjectPathToPackageName(RefPath)), ReferencedCandidates);
+					if (ReferencedCandidates.Num() == 1)
+					{
+						ReferencedAssetData = ReferencedCandidates[0];
+					}
+				}
+			}
+		}
+		if (!ReferencedAssetData.IsValid())
+		{
+			return true;
+		}
+
+		FAssetReferenceFilterContext FilterContext;
+		FilterContext.AddReferencingAsset(FAssetData(Outer));
+		TSharedPtr<IAssetReferenceFilter> Filter = GEditor->MakeAssetReferenceFilter(FilterContext);
+		if (!Filter.IsValid() || Filter->PassesFilter(ReferencedAssetData))
+		{
+			return true;
+		}
+
+		return RejectWith(FString::Printf(
+			TEXT("%s is not allowed to be referenced by property '%s': refused by the project's asset ")
+			TEXT("reference policy"),
+			*RefPath, *GetPropertyDisplayName(Property)));
+#else
+		return true;
+#endif
 	}
 }
 
@@ -344,7 +447,8 @@ namespace UE::ToolsetRegistry
 								*GetPropertyDisplayName(Property), *Existing->GetPathName()));
 						}
 						return ToolsetJsonDataToStruct(
-							JsonObject.ToSharedRef(), Existing->GetClass(), Existing, Context.OutDiagnostics);
+							JsonObject.ToSharedRef(), Existing->GetClass(), Existing, Context.OutDiagnostics,
+							Context.Outer);
 					}
 
 					return RejectWith(FString::Printf(
@@ -406,6 +510,16 @@ namespace UE::ToolsetRegistry
 				{
 					return RejectWith(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
 						*RefPath, *MetaClass->GetName(), *GetPropertyDisplayName(Property)));
+				}
+				if (!IsClassAllowedByClassViewer(Cast<UClass>(Object)))
+				{
+					return RejectWith(FString::Printf(
+						TEXT("%s is not an allowed class for property '%s': excluded by the project's class filter"),
+						*RefPath, *GetPropertyDisplayName(Property)));
+				}
+				if (!CheckAssetReferenceFilter(Context.Outer, RefPath, Property, Object))
+				{
+					return false;
 				}
 
 				// Set property value directly via FSoftObjectPath resolution.
@@ -491,20 +605,38 @@ namespace UE::ToolsetRegistry
 						}
 						UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
 						bCreateNew = !Existing || Existing->GetClass() != SubClass || !Existing->IsIn(ImportOuter);
+						if (bCreateNew)
+						{
+							// A brand-new instance of SubClass makes ImportOuter's package hard-reference
+							// SubClass's package, same as any other reference write - unlike reusing
+							// Existing, which was already owned (and already checked) before this call.
+							if (!IsClassAllowedByClassViewer(SubClass))
+							{
+								return RejectWith(FString::Printf(
+									TEXT("%s is not an allowed class for property '%s': excluded by the ")
+									TEXT("project's class filter"),
+									*RefPath, *GetPropertyDisplayName(Property)));
+							}
+							if (!CheckAssetReferenceFilter(ImportOuter, RefPath, Property, SubClass))
+							{
+								return false;
+							}
+						}
 						Target = bCreateNew ? NewObject<UObject>(ImportOuter, SubClass) : Existing;
 					}
 
 					// "refPath" is the selector, not a member, so it's stripped to avoid a spurious
-					// unmatched-key error. Runs with a null outer, so a nested field that's itself
-					// an instanced object needing a new instance can't be created here; set it in a
-					// follow-up write instead.
+					// unmatched-key error. Passes Target as Outer so nested reference fields (e.g.
+					// another object/class reference inside these inline fields) are still checked
+					// against the asset-reference and class-viewer filters.
 					if (JsonValue->Type == EJson::Object)
 					{
 						TSharedRef<FJsonObject> InlineFields = MakeShared<FJsonObject>();
 						InlineFields->Values = JsonValue->AsObject()->Values;
 						InlineFields->Values.Remove(TEXT("refPath"));
 						if (InlineFields->Values.Num() > 0 &&
-							!ToolsetJsonDataToStruct(InlineFields, Target->GetClass(), Target, Context.OutDiagnostics))
+							!ToolsetJsonDataToStruct(
+								InlineFields, Target->GetClass(), Target, Context.OutDiagnostics, Target))
 						{
 							// On failure the property is left untouched, so a freshly created instance
 							// is now unreferenced; mark it garbage rather than orphan it under the
@@ -539,6 +671,10 @@ namespace UE::ToolsetRegistry
 							*RefPath, *ObjectProperty->PropertyClass->GetName(),
 							*GetPropertyDisplayName(Property)));
 					}
+					if (!CheckAssetReferenceFilter(Context.Outer, RefPath, Property, Object))
+					{
+						return false;
+					}
 
 					// Set property value directly: bypasses ImportText_Direct's broken
 					// tokenizer, which truncates paths at '[' bracket characters.
@@ -555,6 +691,10 @@ namespace UE::ToolsetRegistry
 					return RejectWith(FString::Printf(TEXT("%s '%s'"),
 						*ErrorMessage, *GetPropertyDisplayName(Property)));
 				}
+				if (!CheckAssetReferenceFilter(Context.Outer, RefPath, Property))
+				{
+					return false;
+				}
 			}
 			else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
 			{
@@ -565,6 +705,10 @@ namespace UE::ToolsetRegistry
 				{
 					return RejectWith(FString::Printf(TEXT("%s '%s'"),
 						*ErrorMessage, *GetPropertyDisplayName(Property)));
+				}
+				if (!CheckAssetReferenceFilter(Context.Outer, RefPath, Property))
+				{
+					return false;
 				}
 			}
 			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -585,6 +729,10 @@ namespace UE::ToolsetRegistry
 						UE_LOGF(LogToolsetRegistry, Warning,
 							   "Soft reference path '%ls' not found in Asset Registry for property '%ls'",
 							   *RefPath, *GetPropertyDisplayName(Property));
+					}
+					if (!CheckAssetReferenceFilter(Context.Outer, RefPath, Property))
+					{
+						return false;
 					}
 				}
 				else if (ScriptStruct == FSoftClassPath::StaticStruct())
@@ -613,6 +761,35 @@ namespace UE::ToolsetRegistry
 							return RejectWith(FString::Printf(TEXT("%s is not a valid class for property '%s'"),
 								*RefPath, *GetPropertyDisplayName(Property)));
 						}
+
+						// Best-effort: only checked when the class is already resolvable without
+						// loading, matching this branch's no-forced-load stance for soft references.
+						UObject* ResolvedObject = FSoftObjectPath(RefPath).ResolveObject();
+						UClass* ReferencedClass = Cast<UClass>(ResolvedObject);
+#if WITH_EDITOR
+						if (!ReferencedClass)
+						{
+							if (UBlueprint* Blueprint = Cast<UBlueprint>(ResolvedObject))
+							{
+								ReferencedClass = Blueprint->GeneratedClass;
+							}
+						}
+#endif
+						if (ReferencedClass && !IsClassAllowedByClassViewer(ReferencedClass))
+						{
+							return RejectWith(FString::Printf(
+								TEXT("%s is not an allowed class for property '%s': excluded by the ")
+								TEXT("project's class filter"),
+								*RefPath, *GetPropertyDisplayName(Property)));
+						}
+						if (!CheckAssetReferenceFilter(Context.Outer, RefPath, Property, ReferencedClass))
+						{
+							return false;
+						}
+					}
+					else if (!CheckAssetReferenceFilter(Context.Outer, RefPath, Property))
+					{
+						return false;
 					}
 				}
 			}

@@ -45,6 +45,7 @@ public class ToolsetRegistry : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"ClassViewer",
 					"EditorScriptingUtilities",
 					"Engine",
 					"JsonUtilitiesEditor",

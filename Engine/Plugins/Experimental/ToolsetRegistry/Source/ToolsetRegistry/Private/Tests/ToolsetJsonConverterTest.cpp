@@ -3,16 +3,50 @@
 #include "ToolsetJsonConverterTest.h"
 
 #include "CoreMinimal.h"
+#include "FakeConverter.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
 
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
+#include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace
 {
 	using namespace UE::ToolsetRegistry;
+
+	// Records the Outer it receives via FToolsetJsonImportContext, so tests can verify
+	// ToolsetJsonDataToStruct threads its Outer parameter into nested converters. Exposes the
+	// protected ToolsetJsonDataToStruct helper directly via a using-declaration.
+	class FOuterRecordingConverter : public FToolsetJsonConverter
+	{
+	public:
+		using FToolsetJsonConverter::ToolsetJsonDataToStruct;
+
+		UObject* LastSeenOuter = nullptr;
+
+		virtual FString GetName() const override { return TEXT("OuterRecordingConverter"); }
+
+		virtual bool CanConvertProperty(TNotNull<const FProperty*> Property) override
+		{
+			return CastField<FFloatProperty>(Property) != nullptr;
+		}
+
+		virtual TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*>) override { return nullptr; }
+		virtual TSharedPtr<FJsonValue> PropertyToDefault(TNotNull<const FProperty*>, const FString&) override { return nullptr; }
+		virtual TSharedPtr<FJsonValue> PropertyToJsonData(TNotNull<FProperty*>, const void*) override { return nullptr; }
+
+		virtual bool JsonDataToProperty(
+			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
+			void* OutValue, const FToolsetJsonImportContext& Context) override
+		{
+			LastSeenOuter = Context.Outer;
+			*static_cast<float*>(OutValue) = JsonValue->AsNumber();
+			return true;
+		}
+	};
 
 	// A converter for FDelegatingConverterTestStruct that demonstrates the protected helpers:
 	// it omits HiddenField entirely and processes the remaining properties through the full
@@ -190,6 +224,52 @@ void FToolsetJsonConverterSpec::Define()
 
 		TestEqual(TEXT("Color"), TestIn.Color, TestOut.Color);
 		TestEqual(TEXT("HiddenField unchanged"), TestOut.HiddenField, FString(TEXT("untouched")));
+	});
+
+	It(TEXT("ToolsetJsonDataToStruct threads Outer into nested converters"), [this]()
+	{
+		FToolsetRegistry* Registry = FToolsetRegistry::Get();
+		if (!TestNotNull(TEXT("Registry"), Registry)) return;
+
+		TSharedPtr<FOuterRecordingConverter> Converter = MakeShared<FOuterRecordingConverter>();
+		Registry->RegisterConverter(Converter);
+		ON_SCOPE_EXIT
+		{
+			Registry->UnregisterConverter(Converter);
+		};
+
+		UObject* ExpectedOuter = GetTransientPackage();
+		FFakeConverterTest TestStruct;
+		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetNumberField(TEXT("testFloat"), 42.0);
+
+		TestTrue(TEXT("Converted"), Converter->ToolsetJsonDataToStruct(
+			JsonObject.ToSharedRef(), FFakeConverterTest::StaticStruct(), &TestStruct, nullptr, ExpectedOuter));
+
+		TestEqual(TEXT("TestFloat applied"), TestStruct.TestFloat, 42.f);
+		TestEqual(TEXT("Outer propagated to nested converter"), Converter->LastSeenOuter, ExpectedOuter);
+	});
+
+	It(TEXT("ToolsetJsonDataToStruct defaults Outer to null when omitted"), [this]()
+	{
+		FToolsetRegistry* Registry = FToolsetRegistry::Get();
+		if (!TestNotNull(TEXT("Registry"), Registry)) return;
+
+		TSharedPtr<FOuterRecordingConverter> Converter = MakeShared<FOuterRecordingConverter>();
+		Registry->RegisterConverter(Converter);
+		ON_SCOPE_EXIT
+		{
+			Registry->UnregisterConverter(Converter);
+		};
+
+		FFakeConverterTest TestStruct;
+		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetNumberField(TEXT("testFloat"), 7.0);
+
+		TestTrue(TEXT("Converted"), Converter->ToolsetJsonDataToStruct(
+			JsonObject.ToSharedRef(), FFakeConverterTest::StaticStruct(), &TestStruct));
+
+		TestNull(TEXT("Outer defaults to null"), Converter->LastSeenOuter);
 	});
 }
 

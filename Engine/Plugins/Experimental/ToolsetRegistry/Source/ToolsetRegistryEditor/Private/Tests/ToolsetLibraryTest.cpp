@@ -19,13 +19,11 @@
 #include "Settings/ContentBrowserSettings.h"
 
 #include "Animation/AnimNode_Root.h"
-#include "Animation/MeshDeformerCollection.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataAsset.h"
 #include "Engine/World.h"
-#include "Factories/DataAssetFactory.h"
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -4275,110 +4273,6 @@ void FToolsetLibrarySpec::Define()
 			}
 
 			TestTrue(TEXT("accepted"), UToolsetLibrary::ValidateAssetPath(VirtualPath));
-		});
-	});
-
-	Describe(TEXT("CanAssetReferenceAsset"), [this]()
-	{
-		It(TEXT("returns false when either asset does not exist."), [this]()
-		{
-			UBlueprint* TestBlueprint = CreateTransientTestBlueprint(TEXT("ToolsetLibraryCanReferenceMissingTest"));
-			const FString ExistingPath = TestBlueprint->GetPathName();
-			const FString MissingPath = TEXT("/Game/ToolsetLibraryCanReferenceMissingTest.DoesNotExist");
-
-			TestFalse(TEXT("rejected: referencing asset missing"),
-				UToolsetLibrary::CanAssetReferenceAsset(MissingPath, ExistingPath));
-			TestFalse(TEXT("rejected: referenced asset missing"),
-				UToolsetLibrary::CanAssetReferenceAsset(ExistingPath, MissingPath));
-		});
-
-		It(TEXT("allows the reference when both assets exist and no filter is registered."), [this]()
-		{
-			// This project may already have its own reference filter registered (e.g. a
-			// domain-restriction plugin), so temporarily clear it to test CanAssetReferenceAsset's
-			// own "no filter bound" passthrough in isolation, rather than that plugin's policy.
-			UEditorEngine::FOnMakeAssetReferenceFilter& FilterDelegate = GEditor->OnMakeAssetReferenceFilter();
-			const UEditorEngine::FOnMakeAssetReferenceFilter SavedDelegate = FilterDelegate;
-			FilterDelegate.Unbind();
-			ON_SCOPE_EXIT
-			{
-				FilterDelegate = SavedDelegate;
-			};
-
-			// Distinct packages, unlike CreateTransientTestBlueprint's shared transient package,
-			// so each GetAssetsByPackageName lookup resolves to exactly one, known asset.
-			UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
-			UObject* ReferencingAsset = IAssetTools::Get().CreateAsset(
-				TEXT("ToolsetLibraryCanReferenceFromTest"), TEXT("/Game"), UMeshDeformerCollection::StaticClass(), Factory);
-			UObject* ReferencedAsset = IAssetTools::Get().CreateAsset(
-				TEXT("ToolsetLibraryCanReferenceToTest"), TEXT("/Game"), UMeshDeformerCollection::StaticClass(), Factory);
-			ON_SCOPE_EXIT
-			{
-				UEditorAssetLibrary::DeleteLoadedAsset(ReferencingAsset);
-				UEditorAssetLibrary::DeleteLoadedAsset(ReferencedAsset);
-			};
-
-			TestTrue(TEXT("allowed"),
-				UToolsetLibrary::CanAssetReferenceAsset(
-					ReferencingAsset->GetPathName(), ReferencedAsset->GetPathName()));
-		});
-
-		It(TEXT("allows the reference when the referencing path uses \"..\" to reach a real asset."), [this]()
-		{
-			UEditorEngine::FOnMakeAssetReferenceFilter& FilterDelegate = GEditor->OnMakeAssetReferenceFilter();
-			const UEditorEngine::FOnMakeAssetReferenceFilter SavedDelegate = FilterDelegate;
-			FilterDelegate.Unbind();
-			ON_SCOPE_EXIT
-			{
-				FilterDelegate = SavedDelegate;
-			};
-
-			UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
-			UObject* ReferencingAsset = IAssetTools::Get().CreateAsset(
-				TEXT("ToolsetLibraryCanReferenceFromTraversalTest"), TEXT("/Game"),
-				UMeshDeformerCollection::StaticClass(), Factory);
-			UObject* ReferencedAsset = IAssetTools::Get().CreateAsset(
-				TEXT("ToolsetLibraryCanReferenceToTraversalTest"), TEXT("/Game"),
-				UMeshDeformerCollection::StaticClass(), Factory);
-			ON_SCOPE_EXIT
-			{
-				UEditorAssetLibrary::DeleteLoadedAsset(ReferencingAsset);
-				UEditorAssetLibrary::DeleteLoadedAsset(ReferencedAsset);
-			};
-
-			const FString SneakyReferencingPath = FString::Printf(
-				TEXT("/Game/DoesNotExist/../ToolsetLibraryCanReferenceFromTraversalTest.ToolsetLibraryCanReferenceFromTraversalTest"));
-			TestTrue(TEXT("allowed"),
-				UToolsetLibrary::CanAssetReferenceAsset(SneakyReferencingPath, ReferencedAsset->GetPathName()));
-		});
-
-		It(TEXT("allows the reference when the referenced path uses \"..\" to reach a real asset."), [this]()
-		{
-			UEditorEngine::FOnMakeAssetReferenceFilter& FilterDelegate = GEditor->OnMakeAssetReferenceFilter();
-			const UEditorEngine::FOnMakeAssetReferenceFilter SavedDelegate = FilterDelegate;
-			FilterDelegate.Unbind();
-			ON_SCOPE_EXIT
-			{
-				FilterDelegate = SavedDelegate;
-			};
-
-			UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
-			UObject* ReferencingAsset = IAssetTools::Get().CreateAsset(
-				TEXT("ToolsetLibraryCanReferenceFromTraversalTest2"), TEXT("/Game"),
-				UMeshDeformerCollection::StaticClass(), Factory);
-			UObject* ReferencedAsset = IAssetTools::Get().CreateAsset(
-				TEXT("ToolsetLibraryCanReferenceToTraversalTest2"), TEXT("/Game"),
-				UMeshDeformerCollection::StaticClass(), Factory);
-			ON_SCOPE_EXIT
-			{
-				UEditorAssetLibrary::DeleteLoadedAsset(ReferencingAsset);
-				UEditorAssetLibrary::DeleteLoadedAsset(ReferencedAsset);
-			};
-
-			const FString SneakyReferencedPath = FString::Printf(
-				TEXT("/Game/DoesNotExist/../ToolsetLibraryCanReferenceToTraversalTest2.ToolsetLibraryCanReferenceToTraversalTest2"));
-			TestTrue(TEXT("allowed"),
-				UToolsetLibrary::CanAssetReferenceAsset(ReferencingAsset->GetPathName(), SneakyReferencedPath));
 		});
 	});
 

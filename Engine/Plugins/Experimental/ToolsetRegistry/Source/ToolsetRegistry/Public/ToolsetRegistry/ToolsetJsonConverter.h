@@ -108,10 +108,12 @@ namespace UE::ToolsetRegistry
 			TNotNull<const UStruct*> StructDefinition, TNotNull<const void*> Struct,
 			bool UserVisiblePropertiesOnly = false);
 		
-		/// Updates a UStruct instance from JSON data via the full ToolsetJson pipeline.
+		/// Updates a UStruct instance from JSON data via the full ToolsetJson pipeline. Outer is
+		/// threaded into nested converters' FToolsetJsonImportContext::Outer.
 		static UE_API bool ToolsetJsonDataToStruct(
 			const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
-			TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
+			TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr,
+			UObject* Outer = nullptr);
 	};
 }
 

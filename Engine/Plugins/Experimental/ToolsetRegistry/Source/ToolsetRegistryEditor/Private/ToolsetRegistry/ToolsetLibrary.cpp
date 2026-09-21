@@ -30,7 +30,6 @@
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Editor/EditorEngine.h"
-#include "Editor/AssetReferenceFilter.h"
 
 #include "JsonObjectConverter.h"
 
@@ -953,35 +952,4 @@ FString UToolsetLibrary::ConvertToVirtualPath(const FString& Path)
 		return Subsystem->ConvertInternalPathToVirtual(FName(*Path)).ToString();
 	}
 	return Path;
-}
-
-bool UToolsetLibrary::CanAssetReferenceAsset(const FString& ReferencingAssetPath, const FString& ReferencedAssetPath)
-{
-	FString NormalizedReferencingAssetPath;
-	FString NormalizedReferencedAssetPath;
-	if (!TryNormalizeVirtualPath(ReferencingAssetPath, NormalizedReferencingAssetPath) ||
-		!TryNormalizeVirtualPath(ReferencedAssetPath, NormalizedReferencedAssetPath))
-	{
-		return false;
-	}
-
-	FAssetRegistryModule& AssetRegistryModule =
-		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-	TArray<FAssetData> ReferencingAssetDataList;
-	AssetRegistry.GetAssetsByPackageName(
-		FName(*FPackageName::ObjectPathToPackageName(NormalizedReferencingAssetPath)), ReferencingAssetDataList);
-	TArray<FAssetData> ReferencedAssetDataList;
-	AssetRegistry.GetAssetsByPackageName(
-		FName(*FPackageName::ObjectPathToPackageName(NormalizedReferencedAssetPath)), ReferencedAssetDataList);
-	if (ReferencingAssetDataList.Num() == 0 || ReferencedAssetDataList.Num() == 0 || !GEditor)
-	{
-		return false;
-	}
-
-	FAssetReferenceFilterContext Context;
-	Context.AddReferencingAsset(ReferencingAssetDataList[0]);
-	TSharedPtr<IAssetReferenceFilter> Filter = GEditor->MakeAssetReferenceFilter(Context);
-	return !Filter.IsValid() || Filter->PassesFilter(ReferencedAssetDataList[0]);
 }

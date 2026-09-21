@@ -276,16 +276,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API FString ConvertToVirtualPath(const FString& Path);
-
-	/*
-	 * Returns whether ReferencingAssetPath is allowed to reference ReferencedAssetPath.
-	 *
-	 * @param ReferencingAssetPath The asset that would hold the reference.
-	 * @param ReferencedAssetPath The asset that would be referenced.
-	 * @return True if the reference is allowed; false if it is not, or either asset doesn't exist.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API bool CanAssetReferenceAsset(const FString& ReferencingAssetPath, const FString& ReferencedAssetPath);
 };
 
 #undef UE_API
