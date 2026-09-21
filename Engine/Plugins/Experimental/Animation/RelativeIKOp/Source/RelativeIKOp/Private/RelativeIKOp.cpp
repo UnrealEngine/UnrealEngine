@@ -196,6 +196,25 @@ void FIKRetargetRelativeIKOp::Run(
 		// TODO: Also need runtime setup, such as pin-bounds loaded in here (or update in target pin update above)
 		// Compute runtime closest points for constraint solver
 		ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale, InDeltaTime);
+		
+		// Some runtime fix after SetupNodeFrameData()
+		for (int32 PinSettingsIdx=0; PinSettingsIdx < SettingsPinIndex.Num(); ++PinSettingsIdx)
+		{
+			const FPinBoneSettings& PinSetting = Settings.PinPropBones[PinSettingsIdx];
+			const int32 PinIdx = SettingsPinIndex[PinSettingsIdx];
+			if (PinIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			const int32 NodeIdx = PinNodeFrameIndex[PinIdx];
+			if (NodeIdx == INDEX_NONE)
+			{
+				continue;
+			}
+		
+			NodeFrameData[NodeIdx].bIsFixed = PinSetting.bPropIsForceFixed;
+			RuntimeGraphData.Nodes[NodeIdx].bForceFixed = PinSetting.bPropIsForceFixed;
+		}																	
 	}
 	
 	FQuat FloorOrient;

@@ -44,6 +44,10 @@ struct FPinBoneSettings
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach") 
 	TObjectPtr<USceneComponent> AttachedComponent;
 	
+	// Runtime overrideable property for force fixed props
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach")
+	bool bPropIsForceFixed = false;
+    	
 	// Runtime overrideable weight (weight = 0 -> pin, weight = 1 -> relative ik)
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach", meta=(ClampMin = "0.0", ClampMax = "1"))
 	double Weight = 1.0;
