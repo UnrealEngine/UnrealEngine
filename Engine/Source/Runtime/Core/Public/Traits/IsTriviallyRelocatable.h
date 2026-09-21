@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 #include <type_traits>
 
 /**
@@ -30,6 +32,11 @@ struct TIsTriviallyRelocatable
 template <typename T> struct TIsTriviallyRelocatable<const          T> : TIsTriviallyRelocatable<T> {};
 template <typename T> struct TIsTriviallyRelocatable<      volatile T> : TIsTriviallyRelocatable<T> {};
 template <typename T> struct TIsTriviallyRelocatable<const volatile T> : TIsTriviallyRelocatable<T> {};
+
+template <typename T, SIZE_T N> struct TIsTriviallyRelocatable<               T[N]> : TIsTriviallyRelocatable<T> {};
+template <typename T, SIZE_T N> struct TIsTriviallyRelocatable<const          T[N]> : TIsTriviallyRelocatable<T> {};
+template <typename T, SIZE_T N> struct TIsTriviallyRelocatable<      volatile T[N]> : TIsTriviallyRelocatable<T> {};
+template <typename T, SIZE_T N> struct TIsTriviallyRelocatable<const volatile T[N]> : TIsTriviallyRelocatable<T> {};
 
 template <typename T>
 inline constexpr bool TIsTriviallyRelocatable_V = TIsTriviallyRelocatable<T>::Value;
