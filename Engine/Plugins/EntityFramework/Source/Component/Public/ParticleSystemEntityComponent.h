@@ -85,6 +85,8 @@ public:
 	COMPONENT_API UNiagaraComponent* GetDebugNiagaraComponent() const;
 
 #if WITH_EDITOR
+	bool GetAutoPlay() const { return AutoPlay.Get(); }
+	bool GetAutoPlayInEditor() const { return AutoPlayInEditor.Get(); }
 	COMPONENT_API void SetEnabled(bool bEnabled);
 	COMPONENT_API void SetAutoPlay(bool bAutoPlay);
 	COMPONENT_API void SetAutoPlayInEditor(bool bAutoPlayInEditor);
