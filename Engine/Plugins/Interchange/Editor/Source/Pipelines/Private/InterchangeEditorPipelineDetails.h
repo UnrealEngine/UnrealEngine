@@ -2,12 +2,13 @@
 
 #pragma once
 
+#include "Delegates/DelegateCombinations.h"
 #include "IDetailCustomization.h"
 #include "Input/Reply.h"
-#include "UObject/WeakObjectPtr.h"
+#include "ScopedTransaction.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
-#include "Delegates/DelegateCombinations.h"
+#include "UObject/WeakObjectPtr.h"
 
 class SWidget;
 
@@ -81,6 +82,26 @@ private:
 
 	TWeakObjectPtr<UInterchangePipelineBase> InterchangePipeline;
 	IDetailLayoutBuilder* CachedDetailBuilder;	// The detail builder for this customisation
+
+	// Customization of FVector property
+	void SetVectorInputBoxWidget(IDetailPropertyRow& PropertyRow, const TSharedPtr<IPropertyHandle>& Handle);
+	
+	TOptional<FVector> GetVectorPropertyValue(TWeakPtr<IPropertyHandle> HandlePtr) const;
+	TOptional<FVector::FReal> GetVectorComponentValue(TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex) const;
+	void OnVectorComponentChanged(FVector::FReal NewValue, TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex);
+	void OnVectorComponentCommitted(FVector::FReal NewValue, ETextCommit::Type CommitType, TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex);
+	
+	// Customization of FRotator property
+	void SetRotatorInputBoxWidget(IDetailPropertyRow& PropertyRow, const TSharedPtr<IPropertyHandle>& Handle);
+	TOptional<FRotator::FReal> GetRotatorComponentValue(TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex) const;
+	void OnRotatorComponentChanged(FRotator::FReal NewValue, TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex);
+	void OnRotatorComponentCommitted(FRotator::FReal NewValue, ETextCommit::Type CommitType, TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex);
+	
+	// Common slider management
+	void OnBeginSliderMovement(TWeakPtr<IPropertyHandle> HandlePtr);
+	void OnEndSliderMovement(FVector::FReal NewValue, TWeakPtr<IPropertyHandle> HandlePtr);
+
+	TUniquePtr<FScopedTransaction> VectorSliderTransaction;
 };
 
 class FInterchangeBaseNodeDetailsCustomization : public IDetailCustomization

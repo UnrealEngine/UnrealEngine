@@ -6,13 +6,17 @@
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
 #include "InterchangePipelineBase.h"
+#include "Math/UnitConversion.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SRotatorInputBox.h"
 #include "Widgets/Input/STextComboBox.h"
+#include "Widgets/Input/SVectorInputBox.h"
+#include "Widgets/Input/NumericUnitTypeInterface.inl"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeEditorPipelineDetails"
@@ -549,6 +553,20 @@ void FInterchangePipelineBaseDetailsCustomization::CustomizeDetails(IDetailLayou
 						SetTextComboBoxWidget(PropertyRow, PropertyHandle, PossibleValues);
 					}
 				}
+				else if (!IsLocked)
+				{
+					if (const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyPtr))
+					{
+						if (StructProperty->Struct == TBaseStructure<FVector>::Get())
+						{
+							SetVectorInputBoxWidget(PropertyRow, PropertyHandle);
+						}
+						else if (StructProperty->Struct == TBaseStructure<FRotator>::Get())
+						{
+							SetRotatorInputBoxWidget(PropertyRow, PropertyHandle);
+						}
+					}
+				}
 			}
 			//This is the asset editor mode, we allow users to set default value and locks
 			else
@@ -905,6 +923,356 @@ void FInterchangePipelineBaseDetailsCustomization::InternalGetPipelineProperties
 	{
 		InternalGetPipelineProperties(SubPipeline, AllCategoryNames, PropertiesPerCategorys);
 	}
+}
+
+void FInterchangePipelineBaseDetailsCustomization::SetVectorInputBoxWidget(IDetailPropertyRow& PropertyRow, const TSharedPtr<IPropertyHandle>& Handle)
+{
+	if (!Handle.IsValid() || !Handle->IsValidHandle())
+	{
+		return;
+	}
+
+	// Only FVector struct properties: GetValue(FVector&) will fail on anything else.
+	const FStructProperty* StructProperty = CastField<FStructProperty>(Handle->GetProperty());
+	if (!StructProperty || StructProperty->Struct != TBaseStructure<FVector>::Get())
+	{
+		return;
+	}
+
+	TSharedPtr<INumericTypeInterface<FVector::FReal>> TypeInterface;
+	if (FUnitConversion::Settings().ShouldDisplayUnits())
+	{
+		TypeInterface = MakeShared<TNumericUnitTypeInterface<FVector::FReal>>(EUnit::Centimeters);
+	}
+
+	TSharedPtr<SWidget> NameWidget;
+	TSharedPtr<SWidget> ValueWidget;
+	FDetailWidgetRow Row;
+	PropertyRow.GetDefaultWidgets(NameWidget, ValueWidget, Row);
+	if (PropertyRow.CustomNameWidget())
+	{
+		// Keep the customized name widget, as SetTextComboBoxWidget does
+		NameWidget = PropertyRow.CustomNameWidget()->Widget;
+	}
+
+	// Handle is the caller's transient handle; it dies when CustomizeDetails returns.
+	// PropertyRow owns its own handle for the lifetime of the row, so bind against that one.
+	TSharedPtr<IPropertyHandle> RowHandle = PropertyRow.GetPropertyHandle();
+	if (!RowHandle.IsValid() || !RowHandle->IsValidHandle())
+	{
+		return;
+	}
+	TWeakPtr<IPropertyHandle> HandlePtr = RowHandle;
+
+	// false: the X/Y/Z child rows would duplicate the input box
+	constexpr bool bShowChildren = false;
+	PropertyRow.CustomWidget(bShowChildren)
+		.NameContent()
+		.MinDesiredWidth(Row.NameWidget.MinWidth)
+		.MaxDesiredWidth(Row.NameWidget.MaxWidth)
+		.HAlign(HAlign_Fill)
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		.MinDesiredWidth(125.0f * 3.0f)
+		.MaxDesiredWidth(125.0f * 3.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SNumericVectorInputBox<FVector::FReal>)
+				.X(TAttribute<TOptional<FVector::FReal>>::CreateSP(this, &FInterchangePipelineBaseDetailsCustomization::GetVectorComponentValue, HandlePtr, 0))
+				.Y(TAttribute<TOptional<FVector::FReal>>::CreateSP(this, &FInterchangePipelineBaseDetailsCustomization::GetVectorComponentValue, HandlePtr, 1))
+				.Z(TAttribute<TOptional<FVector::FReal>>::CreateSP(this, &FInterchangePipelineBaseDetailsCustomization::GetVectorComponentValue, HandlePtr, 2))
+				.OnXChanged(this, &FInterchangePipelineBaseDetailsCustomization::OnVectorComponentChanged, HandlePtr, 0)
+				.OnYChanged(this, &FInterchangePipelineBaseDetailsCustomization::OnVectorComponentChanged, HandlePtr, 1)
+				.OnZChanged(this, &FInterchangePipelineBaseDetailsCustomization::OnVectorComponentChanged, HandlePtr, 2)
+				.OnXCommitted(this, &FInterchangePipelineBaseDetailsCustomization::OnVectorComponentCommitted, HandlePtr, 0)
+				.OnYCommitted(this, &FInterchangePipelineBaseDetailsCustomization::OnVectorComponentCommitted, HandlePtr, 1)
+				.OnZCommitted(this, &FInterchangePipelineBaseDetailsCustomization::OnVectorComponentCommitted, HandlePtr, 2)
+				// Semantic axes, not X/Y/Z: GetAxisToolTip maps them per display coordinate system
+				.XDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Forward))
+				.YDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Left))
+				.ZDisplayName(AxisDisplayInfo::GetAxisToolTip(EAxisList::Up))
+				.bColorAxisLabels(true)
+				.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
+				.AllowSpin(true)
+				.SpinDelta(1.0)
+				.OnBeginSliderMovement(this, &FInterchangePipelineBaseDetailsCustomization::OnBeginSliderMovement, HandlePtr)
+				.OnEndSliderMovement(this, &FInterchangePipelineBaseDetailsCustomization::OnEndSliderMovement, HandlePtr)
+				.TypeInterface(TypeInterface)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.PreventThrottling(true)		];
+}
+
+TOptional<FVector> FInterchangePipelineBaseDetailsCustomization::GetVectorPropertyValue(TWeakPtr<IPropertyHandle> HandlePtr) const
+{
+	TSharedPtr<IPropertyHandle> Handle = HandlePtr.Pin();
+	if (!Handle.IsValid() || !Handle->IsValidHandle())
+	{
+		return TOptional<FVector>();
+	}
+
+	FVector Value = FVector::ZeroVector;
+	if (Handle->GetValue(Value) != FPropertyAccess::Success)
+	{
+		// Unset optional makes the box render "Multiple Values" instead of a bogus 0,0,0
+		return TOptional<FVector>();
+	}
+	return Value;
+}
+
+TOptional<FVector::FReal> FInterchangePipelineBaseDetailsCustomization::GetVectorComponentValue(TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex) const
+{
+	const TOptional<FVector> Value = GetVectorPropertyValue(HandlePtr);
+	if (!Value.IsSet())
+	{
+		// Unset propagates so the box shows its UndeterminedString rather than a bogus 0
+		return TOptional<FVector::FReal>();
+	}
+	return Value.GetValue()[ComponentIndex];
+}
+
+void FInterchangePipelineBaseDetailsCustomization::OnVectorComponentChanged(FVector::FReal NewValue, TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex)
+{
+	TSharedPtr<IPropertyHandle> Handle = HandlePtr.Pin();
+	if (!Handle.IsValid() || !Handle->IsValidHandle())
+	{
+		return;
+	}
+
+	// Read/modify/write: the handle only exposes the whole FVector
+	FVector Value = FVector::ZeroVector;
+	if (Handle->GetValue(Value) != FPropertyAccess::Success)
+	{
+		return;
+	}
+	Value[ComponentIndex] = NewValue;
+
+	// Mid-drag: no undo record per mouse move, flagged interactive for PostEditChange
+	Handle->SetValue(Value, EPropertyValueSetFlags::InteractiveChange | EPropertyValueSetFlags::NotTransactable);
+}
+
+void FInterchangePipelineBaseDetailsCustomization::OnVectorComponentCommitted(FVector::FReal NewValue, ETextCommit::Type CommitType, TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex)
+{
+	TSharedPtr<IPropertyHandle> Handle = HandlePtr.Pin();
+	if (!Handle.IsValid() || !Handle->IsValidHandle())
+	{
+		return;
+	}
+
+	FVector Value = FVector::ZeroVector;
+	if (Handle->GetValue(Value) != FPropertyAccess::Success)
+	{
+		return;
+	}
+	Value[ComponentIndex] = NewValue;
+
+	Handle->SetValue(Value, EPropertyValueSetFlags::DefaultFlags);
+}
+
+void FInterchangePipelineBaseDetailsCustomization::OnBeginSliderMovement(TWeakPtr<IPropertyHandle> HandlePtr)
+{
+	if (!VectorSliderTransaction.IsValid())
+	{
+		VectorSliderTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetPipelineVectorProperty", "Set Pipeline Vector Property"));
+		if (TSharedPtr<IPropertyHandle> Handle = HandlePtr.Pin(); Handle.IsValid() && Handle->IsValidHandle())
+		{
+			// Snapshot the pre-drag state into the open transaction
+			Handle->NotifyPreChange();
+		}
+	}
+}
+
+void FInterchangePipelineBaseDetailsCustomization::OnEndSliderMovement(FVector::FReal NewValue, TWeakPtr<IPropertyHandle> HandlePtr)
+{
+	if (TSharedPtr<IPropertyHandle> Handle = HandlePtr.Pin(); Handle.IsValid() && Handle->IsValidHandle())
+	{
+		Handle->NotifyPostChange(EPropertyChangeType::ValueSet);
+		Handle->NotifyFinishedChangingProperties();
+	}
+	VectorSliderTransaction.Reset();
+}
+
+namespace
+{
+	// FRotator has no operator[]. Index order matches the widget's Swizzle
+	// convention: 0 = Roll, 1 = Pitch, 2 = Yaw.
+	FRotator::FReal& GetRotatorComponentRef(FRotator& Rotator, int32 ComponentIndex)
+	{
+		switch (ComponentIndex)
+		{
+		case 0:  return Rotator.Roll;
+		case 1:  return Rotator.Pitch;
+		case 2:  return Rotator.Yaw;
+		default: checkNoEntry(); return Rotator.Roll;
+		}
+	}
+
+	// SNumericRotatorInputBox uses its ...DisplayName arguments only as the tooltip prefix
+	// (SRotatorInputBox.h: BuildToolTipTextFormatString appends ": {0}"), never as the visible
+	// label - that is the colour bar. So pass the whole sentence, matching the wording
+	// FRotatorStructCustomization sets on the child handles.
+	//
+	// AxisDisplayInfo::GetRotationAxisToolTip() is the wrong source: despite the name it returns
+	// the *axis* ("Left (was -Y)"), not the rotation, and its MapAxis() folds Forward/Left/Up down
+	// to X/Y/Z only in plain XYZ mode - under LeftUpForward they pass straight through.
+	//
+	// RotationAxis is always X/Y/Z: MapAxis() leaves those alone in every coordinate system, so
+	// GetRotationAxisName() reliably yields Roll/Pitch/Yaw. SpatialAxis is the semantic axis the
+	// rotation happens around, so its name follows the active coordinate system and whichever
+	// IAxisDisplayInfo implementation is registered.
+	FText MakeRotationAxisToolTip(EAxisList::Type RotationAxis, EAxisList::Type SpatialAxis)
+	{
+		return FText::Format(
+			LOCTEXT("RotationAxisToolTipFmt", "{0} (degrees) around {1} axis"),
+			AxisDisplayInfo::GetRotationAxisNameShort(RotationAxis),
+			AxisDisplayInfo::GetAxisToolTip(SpatialAxis));
+	}
+}
+
+void FInterchangePipelineBaseDetailsCustomization::SetRotatorInputBoxWidget(IDetailPropertyRow& PropertyRow, const TSharedPtr<IPropertyHandle>& Handle)
+{
+	if (!Handle.IsValid() || !Handle->IsValidHandle())
+	{
+		return;
+	}
+
+	// Only FRotator: the handle is a FPropertyHandleRotator, which is what GetValue(FRotator&) needs
+	const FStructProperty* StructProperty = CastField<FStructProperty>(Handle->GetProperty());
+	if (!StructProperty || StructProperty->Struct != TBaseStructure<FRotator>::Get())
+	{
+		return;
+	}
+
+	TSharedPtr<INumericTypeInterface<FRotator::FReal>> TypeInterface;
+	if (FUnitConversion::Settings().ShouldDisplayUnits())
+	{
+		TSharedRef<TNumericUnitTypeInterface<FRotator::FReal>> UnitInterface =
+			MakeShared<TNumericUnitTypeInterface<FRotator::FReal>>(EUnit::Degrees);
+
+		if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+		{
+			// Matches FComponentTransformDetails: LUF display produces long
+			// fractions, and near-integer indication is noise here
+			UnitInterface->SetMaxFractionalDigits(3);
+			UnitInterface->SetIndicateNearlyInteger(false);
+		}
+
+		TypeInterface = UnitInterface;
+	}
+
+	TSharedPtr<SWidget> NameWidget;
+	TSharedPtr<SWidget> ValueWidget;
+	FDetailWidgetRow Row;
+	PropertyRow.GetDefaultWidgets(NameWidget, ValueWidget, Row);
+	if (PropertyRow.CustomNameWidget())
+	{
+		NameWidget = PropertyRow.CustomNameWidget()->Widget;
+	}
+
+	// Handle is the caller's transient handle; it dies when CustomizeDetails returns.
+	// PropertyRow owns its own handle for the lifetime of the row, so bind against that one.
+	TSharedPtr<IPropertyHandle> RowHandle = PropertyRow.GetPropertyHandle();
+	if (!RowHandle.IsValid() || !RowHandle->IsValidHandle())
+	{
+		return;
+	}
+	TWeakPtr<IPropertyHandle> HandlePtr = RowHandle;
+
+	// false: the Roll/Pitch/Yaw child rows would duplicate the input box
+	constexpr bool bShowChildren = false;
+	PropertyRow.CustomWidget(bShowChildren)
+		.NameContent()
+		.MinDesiredWidth(Row.NameWidget.MinWidth)
+		.MaxDesiredWidth(Row.NameWidget.MaxWidth)
+		.HAlign(HAlign_Fill)
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		.MinDesiredWidth(125.0f * 3.0f)
+		.MaxDesiredWidth(125.0f * 3.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SNumericRotatorInputBox<FRotator::FReal>)
+				.Roll(TAttribute<TOptional<FRotator::FReal>>::CreateSP(this, &FInterchangePipelineBaseDetailsCustomization::GetRotatorComponentValue, HandlePtr, 0))
+				.Pitch(TAttribute<TOptional<FRotator::FReal>>::CreateSP(this, &FInterchangePipelineBaseDetailsCustomization::GetRotatorComponentValue, HandlePtr, 1))
+				.Yaw(TAttribute<TOptional<FRotator::FReal>>::CreateSP(this, &FInterchangePipelineBaseDetailsCustomization::GetRotatorComponentValue, HandlePtr, 2))
+				.OnRollChanged(this, &FInterchangePipelineBaseDetailsCustomization::OnRotatorComponentChanged, HandlePtr, 0)
+				.OnPitchChanged(this, &FInterchangePipelineBaseDetailsCustomization::OnRotatorComponentChanged, HandlePtr, 1)
+				.OnYawChanged(this, &FInterchangePipelineBaseDetailsCustomization::OnRotatorComponentChanged, HandlePtr, 2)
+				.OnRollCommitted(this, &FInterchangePipelineBaseDetailsCustomization::OnRotatorComponentCommitted, HandlePtr, 0)
+				.OnPitchCommitted(this, &FInterchangePipelineBaseDetailsCustomization::OnRotatorComponentCommitted, HandlePtr, 1)
+				.OnYawCommitted(this, &FInterchangePipelineBaseDetailsCustomization::OnRotatorComponentCommitted, HandlePtr, 2)
+				// Rotation-specific tooltips: "Roll (degrees) around Forward (was X) axis" etc.
+				.RollDisplayName(MakeRotationAxisToolTip(EAxisList::X, EAxisList::Forward))
+				.PitchDisplayName(MakeRotationAxisToolTip(EAxisList::Y, EAxisList::Left))
+				.YawDisplayName(MakeRotationAxisToolTip(EAxisList::Z, EAxisList::Up)).bColorAxisLabels(true)
+				.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
+				.AllowSpin(true)
+				.SpinDelta(1.0)
+				// Aggregate slider events are merged with the per-axis ones by
+				// CreatePerComponentSliderMovementEvent, so these do fire
+				.OnBeginSliderMovement(this, &FInterchangePipelineBaseDetailsCustomization::OnBeginSliderMovement, HandlePtr)
+				.OnEndSliderMovement(this, &FInterchangePipelineBaseDetailsCustomization::OnEndSliderMovement, HandlePtr)
+				.TypeInterface(TypeInterface)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.PreventThrottling(true)
+		];
+}
+
+TOptional<FRotator::FReal> FInterchangePipelineBaseDetailsCustomization::GetRotatorComponentValue(TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex) const
+{
+	TSharedPtr<IPropertyHandle> Handle = HandlePtr.Pin();
+	if (!Handle.IsValid() || !Handle->IsValidHandle())
+	{
+		return TOptional<FRotator::FReal>();
+	}
+
+	FRotator Value = FRotator::ZeroRotator;
+	if (Handle->GetValue(Value) != FPropertyAccess::Success)
+	{
+		// Unset optional makes the box render "Multiple Values" instead of a bogus 0
+		return TOptional<FRotator::FReal>();
+	}
+	return GetRotatorComponentRef(Value, ComponentIndex);
+}
+
+void FInterchangePipelineBaseDetailsCustomization::OnRotatorComponentChanged(FRotator::FReal NewValue, TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex)
+{
+	TSharedPtr<IPropertyHandle> Handle = HandlePtr.Pin();
+	if (!Handle.IsValid() || !Handle->IsValidHandle())
+	{
+		return;
+	}
+
+	FRotator Value = FRotator::ZeroRotator;
+	if (Handle->GetValue(Value) != FPropertyAccess::Success)
+	{
+		return;
+	}
+	GetRotatorComponentRef(Value, ComponentIndex) = NewValue;
+
+	// Mid-drag: no undo record per mouse move, flagged interactive for PostEditChange
+	Handle->SetValue(Value, EPropertyValueSetFlags::InteractiveChange | EPropertyValueSetFlags::NotTransactable);
+}
+
+void FInterchangePipelineBaseDetailsCustomization::OnRotatorComponentCommitted(FRotator::FReal NewValue, ETextCommit::Type CommitType, TWeakPtr<IPropertyHandle> HandlePtr, int32 ComponentIndex)
+{
+	TSharedPtr<IPropertyHandle> Handle = HandlePtr.Pin();
+	if (!Handle.IsValid() || !Handle->IsValidHandle())
+	{
+		return;
+	}
+
+	FRotator Value = FRotator::ZeroRotator;
+	if (Handle->GetValue(Value) != FPropertyAccess::Success)
+	{
+		return;
+	}
+	GetRotatorComponentRef(Value, ComponentIndex) = NewValue;
+
+	Handle->SetValue(Value, EPropertyValueSetFlags::DefaultFlags);
 }
 
 
