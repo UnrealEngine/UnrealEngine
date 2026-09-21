@@ -674,6 +674,14 @@ void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 		check(TypedDescriptorPoolSets.Num() == 0);
 	}
 
+	// Holds unreferenced views that do not outlive the context. Descriptor state can survive this reset, so force the
+	// resource table walk to re-record the bindings and rewrite them at the current offsets.
+	ResetUniformBlockOffsets();
+	for (int32 Frequency = 0; Frequency < SF_NumStandardFrequencies; ++Frequency)
+	{
+		DirtyUniformBuffers[Frequency] = MAX_uint16;
+	}
+
 	FVulkanContextCommon::Finalize(OutPayloads);
 }
 

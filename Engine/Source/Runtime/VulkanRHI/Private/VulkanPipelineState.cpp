@@ -853,24 +853,49 @@ void FVulkanCommonPipelineDescriptorState::SetUAV(bool bCompute, uint8 Descripto
 	}
 }
 
+void FVulkanCommonPipelineDescriptorState::ApplyUniformBlockOffsets(const FVulkanCommandListContext& Context)
+{
+	for (FBoundUniformBlock& Entry : BoundUniformBlocks)
+	{
+		if (!Context.PendingUniformBlockOffsets.IsValidIndex(Entry.StagedIndex) 
+			|| 	Context.PendingUniformBlockOffsets[Entry.StagedIndex].SRV != Entry.SRV)
+		{
+			continue;
+		}
+
+		const uint32 Offset = Context.GetPendingUniformBlockOffset(Entry.StagedIndex);
+		if (Entry.LastAppliedOffset == Offset)
+		{
+			continue;
+		}
+		Entry.LastAppliedOffset = Offset;
+
+		if (GetDescriptorType(Entry.Stage, Entry.BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+		{
+			SetUniformBufferDynamicOffset(Entry.Stage, Entry.BindingIndex, Offset);
+		}
+		else
+		{
+			// No dynamic offset slot (see SetUniformBlock), so re-bind to fold the offset into the descriptor.
+			SetUniformBlock(Entry.Stage, Entry.BindingIndex, ResourceCast(Entry.SRV), Offset);
+		}
+	}
+}
+
 void FVulkanCommonPipelineDescriptorState::SetUniformBlock(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV, uint32 InDynamicOffset)
 {
-	FRHIBuffer* Buffer = SRV->GetBuffer();
-	check(IsAligned(InDynamicOffset, Device.GetLimits().minUniformBufferOffsetAlignment));
+	FVulkanBuffer* VulkanBuffer = ResourceCast(SRV->GetBuffer());
+	const VulkanRHI::FVulkanAllocation& Allocation = VulkanBuffer->GetCurrentAllocation();
 
-	FVulkanBuffer* VulkanBuffer = ResourceCast(Buffer);
-	VkBuffer BufferHandle = VulkanBuffer->GetCurrentAllocation().GetBufferHandle();
-	uint32 HandleId = VulkanBuffer->GetCurrentAllocation().HandleId;
-	VkDeviceSize Offset = VulkanBuffer->GetOffset() + SRV->GetDesc().Buffer.SRV.OffsetInBytes;
+	const uint32 ViewOffset = VulkanBuffer->GetOffset() + SRV->GetDesc().Buffer.SRV.OffsetInBytes;
 
 	if (GetDescriptorType(DescriptorSet, BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
 	{
-		SetDynamicUniformBuffer(DescriptorSet, BindingIndex, BufferHandle, HandleId, Offset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, InDynamicOffset);
+		SetDynamicUniformBuffer(DescriptorSet, BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, InDynamicOffset);
 	}
 	else
 	{
-		// maxDescriptorSetUniformBuffersDynamic was exhausted, so FinalizeBindings created this binding as a
-		// static uniform buffer. There is no dynamic offset to set, so bake the per-draw offset into the descriptor.
-		MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, BufferHandle, HandleId, Offset + InDynamicOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE));
+		// maxDescriptorSetUniformBuffersDynamic was exhausted, so FinalizeBindings made this a static uniform buffer.
+		MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset + InDynamicOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE));
 	}
 }

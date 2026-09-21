@@ -138,55 +138,34 @@ public:
 
 	virtual TArray<uint32> GetExcludedResources(uint32 SetIndex) const = 0;
 
-	// Per-draw dynamic offsets staged by RHISetUniformBlockOffset
-	// Cleared on PSO swap
-	struct FPendingUniformBlockOffset
-	{
-		FRHIShaderResourceView* SRV;
-		uint32                  Offset;
-	};
-	TArray<FPendingUniformBlockOffset, TInlineAllocator<4>> PendingUniformBlockOffsets;
-
-	inline void SetPendingUniformBlockOffset(FRHIShaderResourceView* InSRV, uint32 DynamicOffset)
-	{
-		if (FPendingUniformBlockOffset* Existing = Algo::FindBy(PendingUniformBlockOffsets, InSRV, &FPendingUniformBlockOffset::SRV))
-		{
-			Existing->Offset = DynamicOffset;
-		}
-		else if (DynamicOffset > 0) // 0 offset is implicit for each UBO
-		{
-			PendingUniformBlockOffsets.Add({ InSRV, DynamicOffset });
-		}
-	}
-
-	inline uint32 GetPendingUniformBlockOffset(FRHIShaderResourceView* InSRV) const
-	{
-		const FPendingUniformBlockOffset* Found = Algo::FindBy(PendingUniformBlockOffsets, InSRV, &FPendingUniformBlockOffset::SRV);
-		return Found ? Found->Offset : 0u;
-	}
-
-	// Reverse lookup populated by SetUniformBlock so RHISetUniformBlockOffset can find the (Stage, BindingIndex) that the SRT walker bound this UBO to
-	// Cleared on PSO swap
+	// Uniform block bindings made by the resource table walk. Pipeline state, unlike the offsets they index.
+	// StagedIndex points into the owning context's PendingUniformBlockOffsets.
 	struct FBoundUniformBlock
 	{
 		FRHIShaderResourceView* SRV;
 		uint8                   Stage;
 		uint8                   BindingIndex;
+		int32                   StagedIndex;
+		uint32                  LastAppliedOffset;
 	};
 	TArray<FBoundUniformBlock, TInlineAllocator<4>> BoundUniformBlocks;
 
-	inline void RecordBoundUniformBlock(uint8 Stage, uint8 BindingIndex, FRHIShaderResourceView* SRV)
+	inline void RecordBoundUniformBlock(uint8 Stage, uint8 BindingIndex, FRHIShaderResourceView* SRV, int32 StagedIndex, uint32 AppliedOffset)
 	{
 		FBoundUniformBlock* Existing = Algo::FindByPredicate(BoundUniformBlocks, [Stage, BindingIndex](const FBoundUniformBlock& Entry) { return Entry.Stage == Stage && Entry.BindingIndex == BindingIndex; });
 		if (Existing)
 		{
 			Existing->SRV = SRV;
+			Existing->StagedIndex = StagedIndex;
+			Existing->LastAppliedOffset = AppliedOffset;
 		}
 		else
 		{
-			BoundUniformBlocks.Add({ SRV, Stage, BindingIndex });
+			BoundUniformBlocks.Add({ SRV, Stage, BindingIndex, StagedIndex, AppliedOffset });
 		}
 	}
+
+	void ApplyUniformBlockOffsets(const FVulkanCommandListContext& Context);
 
 protected:
 	void Reset()
@@ -195,7 +174,6 @@ protected:
 		{
 			Writer.Reset();
 		}
-		PendingUniformBlockOffsets.Reset();
 		BoundUniformBlocks.Reset();
 	}
 	inline void Bind(VkCommandBuffer CmdBuffer, VkPipelineLayout PipelineLayout, VkPipelineBindPoint BindPoint)

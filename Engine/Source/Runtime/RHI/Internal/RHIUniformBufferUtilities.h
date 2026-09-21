@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/App.h"
+#include "Templates/AlignmentTemplates.h"
 #include "RHIDefinitions.h"
 #include "RHIResources.h"
 #include "RHIResourceCollection.h"
@@ -12,6 +13,24 @@
 
 namespace UE::RHI::Private
 {
+
+inline void ValidateUniformBlockBind(const FRHIShaderResourceView& SRV, uint64 ViewBase, uint32 DynamicOffset, uint64 OffsetAlignment)
+{
+#if DO_CHECK
+	FRHIBuffer* Buffer = SRV.GetBuffer();
+	checkf(EnumHasAnyFlags(Buffer->GetUsage(), EBufferUsageFlags::UniformBuffer)
+		, TEXT("Buffer '%s' is bound as a uniform block but was not created with EBufferUsageFlags::UniformBuffer.")
+		, *Buffer->GetName().ToString());
+
+	const uint64 ViewSize = SRV.GetDesc().Buffer.SRV.GetViewInfo(Buffer).SizeInBytes;
+
+	checkf(IsAligned(ViewBase, OffsetAlignment), TEXT("Uniform block view base %llu is not aligned to %llu."), ViewBase, OffsetAlignment);
+	checkf(IsAligned(DynamicOffset, OffsetAlignment), TEXT("Uniform block dynamic offset %u is not aligned to %llu."), DynamicOffset, OffsetAlignment);
+	checkf(uint64(DynamicOffset) + PLATFORM_MAX_UNIFORM_BUFFER_RANGE <= ViewSize
+		, TEXT("Uniform block view is %llu bytes, too small to bind %u bytes at dynamic offset %u. A uniform block view must leave a full PLATFORM_MAX_UNIFORM_BUFFER_RANGE addressable past the highest offset it is bound at.")
+		, ViewSize, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, DynamicOffset);
+#endif
+}
 
 template<typename TResourceType> struct TResourceTypeStr {};
 template<> struct TResourceTypeStr<FRHISamplerState> { static constexpr TCHAR String[] = TEXT("Sampler State"); };

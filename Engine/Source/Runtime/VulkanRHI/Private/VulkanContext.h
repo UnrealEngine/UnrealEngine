@@ -427,6 +427,37 @@ public:
 	// Bit array to track which uniform buffers have changed since the last draw call.
 	uint16 DirtyUniformBuffers[SF_NumStandardFrequencies] = {};
 
+	// Offsets set by RHISetUniformBlockOffset and applied at draw/dispatch time. Context state rather than pipeline
+	// state, so they survive a PSO swap. Only appended to between context finalizes, keeping StagedIndex valid.
+	struct FPendingUniformBlockOffset
+	{
+		FRHIShaderResourceView* SRV;
+		uint32                  Offset;
+	};
+	TArray<FPendingUniformBlockOffset, TInlineAllocator<8>> PendingUniformBlockOffsets;
+
+	// A graphics context issues both draws and dispatches, so each consumer keeps its own dirty flag.
+	enum class EUniformBlockConsumer : uint8
+	{
+		Draw = 0,
+		Dispatch = 1
+	};
+	bool bUniformBlockOffsetsDirty[2] = {};
+
+	int32 FindOrAddPendingUniformBlockOffset(FRHIShaderResourceView* SRV);
+
+	inline uint32 GetPendingUniformBlockOffset(int32 StagedIndex) const
+	{
+		return PendingUniformBlockOffsets[StagedIndex].Offset;
+	}
+
+	inline void ResetUniformBlockOffsets()
+	{
+		PendingUniformBlockOffsets.Reset();
+		bUniformBlockOffsetsDirty[0] = false;
+		bUniformBlockOffsetsDirty[1] = false;
+	}
+
 	void InternalClearMRT(FVulkanCommandBuffer& CommandBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 
 	FVulkanDescriptorPoolSetContainer* CurrentDescriptorPoolSetContainer = nullptr;

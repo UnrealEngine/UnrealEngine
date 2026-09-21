@@ -343,6 +343,13 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 
 	check(CurrentState);
 
+	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Dispatch;
+	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
+	{
+		CurrentState->ApplyUniformBlockOffsets(Context);
+		Context.bUniformBlockOffsetsDirty[UniformBlockConsumer] = false;
+	}
+
 	if (CurrentPipeline->UsesBindless())
 	{
 		CurrentState->UpdateBindlessDescriptors(Context);
@@ -383,6 +390,13 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 #endif
 
 	check(Context.GetCommandBuffer().bHasPipeline);
+
+	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Draw;
+	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
+	{
+		CurrentState->ApplyUniformBlockOffsets(Context);
+		Context.bUniformBlockOffsetsDirty[UniformBlockConsumer] = false;
+	}
 
 	if (CurrentPipeline->UsesBindless())
 	{

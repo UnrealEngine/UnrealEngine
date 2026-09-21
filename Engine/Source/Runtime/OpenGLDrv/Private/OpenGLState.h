@@ -325,6 +325,7 @@ struct FOpenGLContextState final : public FOpenGLCommonState
 	GLuint							Program;
 	GLuint 							UniformBuffers[CrossCompiler::NUM_SHADER_STAGES*OGL_MAX_UNIFORM_BUFFER_BINDINGS];
 	GLuint 							UniformBufferOffsets[CrossCompiler::NUM_SHADER_STAGES*OGL_MAX_UNIFORM_BUFFER_BINDINGS];
+	GLuint 							UniformBufferSizes[CrossCompiler::NUM_SHADER_STAGES*OGL_MAX_UNIFORM_BUFFER_BINDINGS];
 	TArray<FOpenGLSamplerState*>	CachedSamplerStates;
 	GLenum							ActiveTexture;
 	bool							bScissorEnabled;
@@ -399,6 +400,7 @@ struct FOpenGLContextState final : public FOpenGLCommonState
 		Viewport.Min.X = Viewport.Min.Y = Viewport.Max.X = Viewport.Max.Y = 0;
 		FMemory::Memzero(UniformBuffers, sizeof(UniformBuffers));
 		FMemory::Memzero(UniformBufferOffsets, sizeof(UniformBufferOffsets));
+		FMemory::Memzero(UniformBufferSizes, sizeof(UniformBufferSizes));
 	}
 
 	virtual void InitializeResources(int32 NumCombinedTextures, int32 NumCombinedUAVUnits) override
@@ -475,8 +477,8 @@ struct FOpenGLRHIState final : public FOpenGLCommonState
 	/** Bit i is set if BoundUniformBlocks[freq][i] holds a live UniformBlock binding. */
 	uint32 ActiveUniformBlocksMask[SF_NumStandardFrequencies];
 
-	/** Array to track if any real (not emulated) uniform buffers have been bound since the last draw call */
-	bool bAnyDirtyRealUniformBuffers[SF_NumStandardFrequencies];
+	/** Bit i is set if real (not emulated) uniform buffer slot i needs rebinding before the next draw call. */
+	uint16 DirtyRealUniformBuffers[SF_NumStandardFrequencies];
 	/** Bit array to track which uniform buffers have changed since the last draw call. */
 	bool bAnyDirtyGraphicsUniformBuffers;
 	uint16 DirtyUniformBuffers[SF_NumStandardFrequencies];
