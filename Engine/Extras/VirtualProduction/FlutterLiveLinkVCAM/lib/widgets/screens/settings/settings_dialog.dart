@@ -45,7 +45,7 @@ class _SettingsDialogState extends State<SettingsDialog> with RouteAware {
           child: IntrinsicHeight(
             child: Navigator(
               key: _innerNavigatorKey,
-              onGenerateRoute: (final RouteSettings settings) {
+              onGenerateRoute: (RouteSettings settings) {
                 final String? route = settings.name;
 
                 late final Widget page;

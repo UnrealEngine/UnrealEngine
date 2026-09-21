@@ -2,7 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:live_link_vcam/l10n/generated/app_localizations.dart';
 
 /// A graph that displays a value over time.
 class LineGraph extends StatelessWidget {

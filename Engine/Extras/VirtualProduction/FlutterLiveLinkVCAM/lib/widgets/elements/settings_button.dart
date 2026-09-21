@@ -2,7 +2,7 @@
 
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:live_link_vcam/l10n/generated/app_localizations.dart';
 
 import '../screens/settings/settings_dialog.dart';
 

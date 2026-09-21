@@ -42,7 +42,7 @@ class _WipLogDialogState extends State<WipLogDialog> with RouteAware {
           child: IntrinsicHeight(
             child: Navigator(
               key: _innerNavigatorKey,
-              onGenerateRoute: (final RouteSettings settings) {
+              onGenerateRoute: (RouteSettings settings) {
                 late final Widget page;
 
                 switch (settings.name) {

@@ -118,7 +118,7 @@ class _SwipeRevealerState extends State<SwipeRevealer> with TickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, final BoxConstraints constraints) {
+    return LayoutBuilder(builder: (context, BoxConstraints constraints) {
       Widget mainContents = Measurable(
         onMeasured: _onMainContentMeasured,
         child: widget.child,

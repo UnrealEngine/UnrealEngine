@@ -95,8 +95,7 @@ class UnrealBeaconResponse<UserDataType> {
     required Datagram datagram,
     required UnrealBeaconResponseUserDataReader? userDataReader,
   }) {
-    final InputStream stream = InputStream(datagram.data);
-    stream.byteOrder = LITTLE_ENDIAN;
+    final InputStream stream = InputMemoryStream(datagram.data, byteOrder: ByteOrder.littleEndian);
     UnrealBeaconResponse<UserDataType>? connection;
 
     try {
@@ -423,7 +422,7 @@ class _BeaconSocket<UserDataType> {
     required this.address,
     required this.onNewConnectionData,
   }) {
-    _bindSocket().then((final bool bIsValid) {
+    _bindSocket().then((bool bIsValid) {
       if (!bIsValid) {
         return;
       }

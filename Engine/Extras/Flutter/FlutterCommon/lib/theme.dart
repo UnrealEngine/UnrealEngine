@@ -188,7 +188,7 @@ class UnrealTheme {
         crossAxisMargin: cardCornerRadius,
       ),
 
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: UnrealColors.gray10,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cardCornerRadius)),

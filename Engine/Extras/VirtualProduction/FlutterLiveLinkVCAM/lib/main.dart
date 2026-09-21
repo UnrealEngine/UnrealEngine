@@ -13,7 +13,7 @@ import 'package:epic_common/timecode.dart';
 import 'package:epic_common/utilities/version.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:live_link_vcam/l10n/generated/app_localizations.dart';
 import 'package:flutter_tentacle/tentacle.dart';
 import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';

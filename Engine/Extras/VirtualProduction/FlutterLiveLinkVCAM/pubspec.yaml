@@ -2,11 +2,11 @@ name: live_link_vcam
 description: A rebuild of the Live Link VCAM app for Flutter, enabling cross-platform deployment.
 publish_to: 'none'
 
-version: 2.3.0+47388791
+version: 2.4.0+58315050
 
 environment:
-  sdk: '>=3.1.0 <4.0.0'
-  flutter: "^3.16.3"
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: "^3.47.0"
 
 dependencies:
   flutter:
@@ -24,26 +24,28 @@ dependencies:
   streaming_shared_preferences:
     path: ../../ThirdPartyNotUE/streaming_shared_preferences
 
-  device_info_plus: ^11.1.0
+  device_info_plus: ^13.2.0
   ffi: ^2.1.0
-  flutter_widget_from_html_core: ^0.15.2
+  flutter_widget_from_html_core: ^0.17.4
   logging: ^1.2.0
   ntp: ^2.0.0
-  package_info_plus: ^8.1.0
-  permission_handler: ^11.1.0
+  package_info_plus: ^10.2.1
+  # Pinned to 12.x: permission_handler 13.x pulls permission_handler_android 14.x,
+  # which requires compileSdk 37. AGP 9.1.0 (Flutter 3.47.5) supports at most 36.
+  permission_handler: ^12.0.3
   provider: ^6.1.1
-  system_clock: ^2.0.0
+  system_clock: ^3.0.0
   web_socket_channel: ^3.0.1
-  share_plus: ^10.1.2
+  share_plus: ^13.3.0
   url_launcher: ^6.2.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^6.0.0
 
-  arb_generator: 0.0.4
-  pigeon: ^22.6.3
+  arb_generator: ^0.1.0
+  pigeon: ^29.0.2
   flutter_launcher_icons: ^0.14.1
 
 # For information on the generic Dart part of this file, see the

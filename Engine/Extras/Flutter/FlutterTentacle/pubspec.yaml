@@ -4,8 +4,8 @@ publish_to: 'none'
 version: 0.0.1
 
 environment:
-  sdk: '>=3.1.0 <4.0.0'
-  flutter: "^3.16.3"
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: "^3.47.0"
 
 dependencies:
   flutter:
@@ -20,22 +20,24 @@ dependencies:
   streaming_shared_preferences:
     path: ../../ThirdPartyNotUE/streaming_shared_preferences
       
-  device_info_plus: ^11.1.0
+  device_info_plus: ^13.2.0
   ffi: ^2.1.0
   intl: any
   logging: ^1.2.0
-  permission_handler: ^11.1.0
+  # Pinned to 12.x: permission_handler 13.x pulls permission_handler_android 14.x,
+  # which requires compileSdk 37. AGP 9.1.0 (Flutter 3.47.5) supports at most 36.
+  permission_handler: ^12.0.3
   plugin_platform_interface: ^2.0.2
   provider: ^6.0.2
-  system_clock: ^2.0.0
+  system_clock: ^3.0.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^6.0.0
 
-  pigeon: ^22.6.3
-  ffigen: ^16.0.0
+  pigeon: ^29.0.2
+  ffigen: ^22.0.0
 
 flutter:
   generate: true

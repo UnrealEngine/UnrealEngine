@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Generated automatically by flutter_gen.
 
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
 
 import 'tentacle_localizations.dart';
 
