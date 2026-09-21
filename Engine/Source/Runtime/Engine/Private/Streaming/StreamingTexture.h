@@ -37,6 +37,7 @@ public:
 		MissingTooManyMips            = 9,
 		CachedForceFullyLoadHeuristic = 10,
 		WasSSAMRegistered             = 11,
+		IgnoreDynamicMipBias          = 12,
 	};
 
 	FStreamingRenderAssetFlags() = default;
@@ -253,6 +254,7 @@ struct FStreamingRenderAsset
 		// In editor, forced stream in should never have reduced mips as they can be edited.
 		return (IsMesh() || LODGroup != TEXTUREGROUP_HierarchicalLOD)
 			&& !GetFlag(FStreamingRenderAssetFlags::IsTerrainTexture)
+			&& !GetFlag(FStreamingRenderAssetFlags::IgnoreDynamicMipBias)
 			&& !(GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic) && GetFlag(FStreamingRenderAssetFlags::IgnoreStreamingMipBias))
 			&& !(GIsEditor && GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic));
 	}

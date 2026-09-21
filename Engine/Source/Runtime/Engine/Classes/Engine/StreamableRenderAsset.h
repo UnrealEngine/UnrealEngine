@@ -379,6 +379,10 @@ public:
 	UPROPERTY(transient)
 	uint8 bIgnoreStreamingMipBias : 1;
 
+	/** Ignores every mip bias that can change while the asset is loaded: texture group quality caps, global bias and budget bias. */
+	UPROPERTY(transient)
+	uint8 bIgnoreDynamicMipBias : 1;
+
 	/** Object marked as being part of Editors Pool */
 	UPROPERTY(transient)
 	uint8 bMarkAsEditorStreamingPool : 1;

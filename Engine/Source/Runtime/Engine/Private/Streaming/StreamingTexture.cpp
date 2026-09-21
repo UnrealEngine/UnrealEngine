@@ -184,11 +184,18 @@ void FStreamingRenderAsset::UpdateDynamicData(TConstArrayView<int32> NumStreamed
 
 		SetFlag(FStreamingRenderAssetFlags::IgnoreStreamingMipBias, RenderAsset->bIgnoreStreamingMipBias);
 
-		const int32 NumCinematicMipLevels = (bForceFullyLoadFlag && RenderAsset->bUseCinematicMipLevels) ? RenderAsset->NumCinematicMipLevels : 0;
+		SetFlag(FStreamingRenderAssetFlags::IgnoreDynamicMipBias, RenderAsset->bIgnoreDynamicMipBias);
+
+		// bIgnoreDynamicMipBias exempts the asset from the biases applied below: the texture group quality level
+		// cap inside GetCachedLODBias, the global bias, and the budget bias. Those can all change while the asset
+		// is loaded, so its max resolution otherwise moves with quality and memory pressure; with the flag set it
+		// follows only what its resource contains.
+		const bool bAllowAllMips = Settings.bUseAllMips || RenderAsset->bIgnoreDynamicMipBias;
 
 		int32 LODBias = 0;
-		if (!Settings.bUseAllMips)
+		if (!bAllowAllMips)
 		{
+			const int32 NumCinematicMipLevels = (bForceFullyLoadFlag && RenderAsset->bUseCinematicMipLevels) ? RenderAsset->NumCinematicMipLevels : 0;
 			const int32 ResourceLODBias = FMath::Max<int32>(0, RenderAsset->GetCachedLODBias() - ResourceState.AssetLODBias);
 			LODBias = FMath::Max<int32>(ResourceLODBias - NumCinematicMipLevels, 0);
 
@@ -253,6 +260,7 @@ void FStreamingRenderAsset::UpdateDynamicData(TConstArrayView<int32> NumStreamed
 	{
 		SetFlag(FStreamingRenderAssetFlags::ForceFullyLoad, false);
 		SetFlag(FStreamingRenderAssetFlags::IgnoreStreamingMipBias, false);
+		SetFlag(FStreamingRenderAssetFlags::IgnoreDynamicMipBias, false);
 		ResidentMips = 0;
 		RequestedMips = 0;
 		MinAllowedMips = 0;

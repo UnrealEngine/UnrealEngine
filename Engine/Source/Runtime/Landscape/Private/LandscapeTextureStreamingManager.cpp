@@ -7,15 +7,27 @@
 
 namespace UE::Landscape
 {
+	static inline bool IsTextureForcedResident(UTexture* Texture)
+	{
+		return Texture->bForceMiplevelsToBeResident && Texture->bIgnoreDynamicMipBias;
+	}
+
+	static inline void SetTextureForcedResident(UTexture* Texture, bool bForcedResident)
+	{
+		// The two flags must always be set and cleared together, so route every change through here.
+		Texture->bForceMiplevelsToBeResident = bForcedResident;
+		Texture->bIgnoreDynamicMipBias = bForcedResident;
+	}
+
 	// double check that a texture is forced resident
 	static inline void EnsureTextureForcedResident(UTexture *Texture)
 	{
 		// if other systems mess with this flag, then restore it to what it should be
 		// Any code that is directly messing with the flag on one of our
 		// landscape related textures should go through this streaming system instead
-		if (!ensure(Texture->bForceMiplevelsToBeResident))
+		if (!ensure(Texture->bForceMiplevelsToBeResident && Texture->bIgnoreDynamicMipBias))
 		{
-			Texture->bForceMiplevelsToBeResident = true;
+			SetTextureForcedResident(Texture, true);
 		}
 	}
 
@@ -67,7 +79,7 @@ bool FLandscapeTextureStreamingManager::RequestTextureFullyStreamedIn(UTexture* 
 
 	if (State.RequestCount == 0)
 	{
-		Texture->bForceMiplevelsToBeResident = true;
+		SetTextureForcedResident(Texture, true);
 	}
 	else
 	{
@@ -93,7 +105,7 @@ bool FLandscapeTextureStreamingManager::RequestTextureFullyStreamedInForever(UTe
 	TWeakObjectPtr<UTexture> TexturePtr = Texture;
 	FTextureState& State = TextureStates.FindOrAdd(TexturePtr);
 	State.bForever = true;
-	Texture->bForceMiplevelsToBeResident = true;
+	SetTextureForcedResident(Texture, true);
 
 	if (IsTextureFullyStreamedIn(Texture))
 	{
@@ -126,8 +138,8 @@ void FLandscapeTextureStreamingManager::UnrequestTextureFullyStreamedIn(UTexture
 				TextureStates.Remove(TexturePtr);
 				if ((AllStreamingManagers.Num() == 1) || !AnyStreamingManagerWantsTextureStreamedIn(TexturePtr))
 				{
-					// allow stream out
-					Texture->bForceMiplevelsToBeResident = false;
+					// allow stream out, and let the texture be subject to quality/budget bias again
+					UE::Landscape::SetTextureForcedResident(Texture, false);
 				}
 				else
 				{
@@ -187,7 +199,7 @@ void FLandscapeTextureStreamingManager::CleanupPostGarbageCollect()
 			FTextureState& State = It.Value();
 			if (State.WantsTextureStreamedIn())
 			{
-				Texture->bForceMiplevelsToBeResident = true;
+				UE::Landscape::SetTextureForcedResident(Texture, true);
 			}
 		}
 	}
@@ -207,9 +219,9 @@ void FLandscapeTextureStreamingManager::CheckRequestedTextures()
 				FTextureState& State = It.Value();
 				if (State.WantsTextureStreamedIn())
 				{
-					if (!Texture->bForceMiplevelsToBeResident)
+					if (!UE::Landscape::IsTextureForcedResident(Texture))
 					{
-						Texture->bForceMiplevelsToBeResident = true;
+						UE::Landscape::SetTextureForcedResident(Texture, true);
 					}
 				}
 			}
@@ -264,7 +276,7 @@ FLandscapeTextureStreamingManager::~FLandscapeTextureStreamingManager()
 			if (!AnyStreamingManagerWantsTextureStreamedIn(It.Key()))
 			{
 				// none of the remaining streaming managers request this texture, we can disable the mip requests
-				Texture->bForceMiplevelsToBeResident = false;
+				UE::Landscape::SetTextureForcedResident(Texture, false);
 			}
 		}
 	}

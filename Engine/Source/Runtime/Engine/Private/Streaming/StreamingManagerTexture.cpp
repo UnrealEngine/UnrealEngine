@@ -3116,8 +3116,16 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 
 				FString BiasDesc;
 				{
+					const bool bIgnoreDynamicMipBias = StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::IgnoreDynamicMipBias);
+					if (bIgnoreDynamicMipBias)
+					{
+						BiasDesc += TEXT(" [IgnoreDynamicMipBias]");
+					}
+
 					int32 CumuBias = 0;
-					if (!Settings.bUseAllMips)
+
+					const bool bAllowAllMips = Settings.bUseAllMips || RenderAsset->bIgnoreDynamicMipBias;
+					if (!bAllowAllMips)
 					{
 						// UI specific Bias : see UTextureLODSettings::CalculateLODBias(), included in CachedCombinedLODBias.
 						extern int32 GUITextureLODBias;
@@ -3202,7 +3210,7 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 						CumuBias += Settings.GlobalMipBias;
 					}
 					
-					if (StreamingRenderAsset.BudgetMipBias)
+					if (!bIgnoreDynamicMipBias && StreamingRenderAsset.BudgetMipBias)
 					{
 						BiasDesc += FString::Printf(TEXT(" [Budget:%d]"), StreamingRenderAsset.BudgetMipBias);
 						CumuBias += StreamingRenderAsset.BudgetMipBias;
