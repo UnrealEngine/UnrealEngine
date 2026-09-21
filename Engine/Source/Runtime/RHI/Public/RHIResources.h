@@ -4451,6 +4451,11 @@ public:
 
 	uint8 MultiViewCount;
 
+	// The sub-region of the render targets the caller will actually access. 
+	// Pixels outside are undefined, empty rect (default) means the entire surface.
+	// See FRHIRenderPassInfo::AccessRect
+	FIntRect AccessRect = FIntRect(0, 0, 0, 0);
+
 	FRHISetRenderTargetsInfo() :
 		NumColorRenderTargets(0),
 		bClearColor(false),
@@ -4516,6 +4521,7 @@ public:
 			bool bClearColor;
 			bool bHasResolveAttachments;
 			uint8 MultiViewCount;
+			FIntRect AccessRect;
 
 			void Set(const FRHISetRenderTargetsInfo& RTInfo)
 			{
@@ -4544,6 +4550,7 @@ public:
 				bClearColor = RTInfo.bClearColor;
 				bHasResolveAttachments = RTInfo.bHasResolveAttachments;
 				MultiViewCount = RTInfo.MultiViewCount;
+				AccessRect = RTInfo.AccessRect;
 			}
 		};
 
@@ -5562,6 +5569,14 @@ struct FRHIRenderPassInfo
 
 	// Controls the area for a multisample resolve or raster UAV (i.e. no fixed-function targets) operation.
 	FResolveRect ResolveRect;
+
+	// The sub-region of the render targets the caller will actually access. 
+	// Pixels outside are undefined, empty rect (default) means the entire surface.
+	// Applies to both color AND depth/stencil.
+	// Note that this is NOT a scissor rect: pixels outside the rect may be garbage.
+	FIntRect AccessRect = FIntRect(0, 0, 0, 0);
+
+	bool HasAccessRect() const { return AccessRect.Area() > 0; }
 
 	// Some RHIs can use a texture to control the sampling and/or shading resolution of different areas 
 	FTextureRHIRef ShadingRateTexture = nullptr;

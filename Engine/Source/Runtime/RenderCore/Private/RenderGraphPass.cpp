@@ -106,6 +106,7 @@ FRHIRenderPassInfo FRDGParameterStruct::GetRenderPassInfo() const
 	}
 
 	RenderPassInfo.ResolveRect = RenderTargets.ResolveRect;
+	RenderPassInfo.AccessRect = RenderTargets.AccessRect;
 	RenderPassInfo.NumOcclusionQueries = RenderTargets.NumOcclusionQueries;
 	RenderPassInfo.SubpassHint = RenderTargets.SubpassHint;
 	RenderPassInfo.MultiViewCount = RenderTargets.MultiViewCount;
