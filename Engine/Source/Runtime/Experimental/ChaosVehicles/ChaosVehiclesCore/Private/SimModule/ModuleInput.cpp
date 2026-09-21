@@ -295,7 +295,8 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 	}
 	else
 	{
-		Reset();
+		Value = FVector::ZeroVector;
+		ValueInt = 0;
 	}
 	bOutSuccess = true;
 }
@@ -349,7 +350,8 @@ void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	}
 	else
 	{
-		Reset();
+		Value = FVector::ZeroVector;
+		ValueInt = 0;
 	}
 	bOutSuccess = true;
 }
@@ -359,7 +361,8 @@ void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 	bool bHasSamePreviousValue = Value == PreviousInputValue.Value;
 	bool bHasSamePreviousType = ValueType == PreviousInputValue.ValueType;
 	bool bHasSamePreviousValueInt = ValueInt == PreviousInputValue.ValueInt;
-	bool bIsSameAsPrevious = bHasSamePreviousValue && bHasSamePreviousType && bHasSamePreviousValueInt;
+	bool bHasSamePreviousPresence = bHasValue == PreviousInputValue.bHasValue;
+	bool bIsSameAsPrevious = bHasSamePreviousValue && bHasSamePreviousType && bHasSamePreviousValueInt && bHasSamePreviousPresence;
 	Ar.SerializeBits(&bIsSameAsPrevious, 1);
 	if (bIsSameAsPrevious)
 	{
