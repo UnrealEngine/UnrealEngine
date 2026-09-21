@@ -553,7 +553,8 @@ void FNetworkModularVehicleInputs::InterpolateData(const FNetworkPhysicsData& Mi
 	const FNetworkModularVehicleInputs& MinInput = static_cast<const FNetworkModularVehicleInputs&>(MinData);
 	const FNetworkModularVehicleInputs& MaxInput = static_cast<const FNetworkModularVehicleInputs&>(MaxData);
 
-	const float LerpFactor = (LocalFrame - MinInput.LocalFrame) / (MaxInput.LocalFrame - MinInput.LocalFrame);
+	const int32 FrameSpan = MaxInput.LocalFrame - MinInput.LocalFrame;
+	const float LerpFactor = FrameSpan > 0 ? static_cast<float>(LocalFrame - MinInput.LocalFrame) / static_cast<float>(FrameSpan) : 1.0f;
 
 	VehicleInputs.Reverse = MinInput.VehicleInputs.Reverse;
 	VehicleInputs.KeepAwake = MinInput.VehicleInputs.KeepAwake;
