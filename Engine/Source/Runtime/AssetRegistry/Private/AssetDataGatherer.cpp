@@ -5200,12 +5200,15 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 				CachedAssetDir = PackagePath;
 				return *CachedAssetDirResults;
 			};
+			// PVS complains that we are iterating on an empty loop for the game thread version of these containers.
+			// We suppress that warning as the code is setup intentionally for enabling the code above that populates these 
+			// lists and iterating the empty list is cheap.
 			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResults)
 			{
 				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
 				DirectoryResults.AssetResults.Add(MoveTemp(AssetData));
 			}
-			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread)
+			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread) //-V1078
 			{
 				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
 				DirectoryResults.AssetResultsForGameThread.Add(MoveTemp(AssetData));
@@ -5231,7 +5234,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			{
 				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResults.Add(MoveTemp(DependencyData));
 			}
-			for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread)
+			for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread) //-V1078
 			{
 				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResultsForGameThread.Add(MoveTemp(DependencyData));
 			}
