@@ -1279,7 +1279,7 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 {
-#if ENABLE_METAL_GPUEVENTS
+#if ENABLE_METAL_GPUEVENT_LABELS
 	if (ShouldEmitBreadcrumbs())
 	{
 		MTL_SCOPED_AUTORELEASE_POOL;
@@ -1384,7 +1384,7 @@ void TMetalRHICommandContext<TEnc>::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Brea
 	}
 #endif
 
-#if ENABLE_METAL_GPUEVENTS
+#if ENABLE_METAL_GPUEVENT_LABELS
 	if (ShouldEmitBreadcrumbs())
 	{
 		MTL_SCOPED_AUTORELEASE_POOL;

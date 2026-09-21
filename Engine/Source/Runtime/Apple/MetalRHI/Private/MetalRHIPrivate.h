@@ -122,6 +122,17 @@ extern bool GMetalCommandBufferDebuggingEnabled;
 #define ENABLE_METAL_GPUEVENTS     (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || (UE_BUILD_TEST && ENABLE_METAL_GPUEVENTS_IN_TEST))
 #define ENABLE_METAL_GPUPROFILE    (ENABLE_METAL_GPUEVENTS && 1)
 
+/**
+ * Breadcrumb debug-group labels are only ever read by external tooling, and MTLCaptureManager's
+ * isCapturing() does not cover an Instruments system trace, so they cannot be gated at runtime.
+ * Kept separate from ENABLE_METAL_GPUEVENTS so Test still gets the GPU timestamps without paying
+ * for the per-breadcrumb TCHAR -> UTF8 -> NSString conversion.
+ */
+#ifndef ENABLE_METAL_GPUEVENT_LABELS_IN_TEST
+    #define ENABLE_METAL_GPUEVENT_LABELS_IN_TEST 0
+#endif
+#define ENABLE_METAL_GPUEVENT_LABELS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || (UE_BUILD_TEST && ENABLE_METAL_GPUEVENT_LABELS_IN_TEST))
+
 #define UNREAL_TO_METAL_BUFFER_INDEX(Index) ((MaxMetalStreams - 1) - Index)
 #define METAL_TO_UNREAL_BUFFER_INDEX(Index) ((MaxMetalStreams - 1) - Index)
 
