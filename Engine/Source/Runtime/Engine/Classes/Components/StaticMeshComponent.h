@@ -374,7 +374,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** Texture containing texture color mesh painting for this mesh component. */
-	UPROPERTY(VisibleAnywhere, Category = "Mesh Painting", meta = (EditCondition = "MeshPaintTexture != nullptr", EditConditionHides))
+	UPROPERTY(VisibleInstanceOnly, Category = "Mesh Painting", meta = (EditCondition = "MeshPaintTexture != nullptr", EditConditionHides))
 	TObjectPtr<UTexture> MeshPaintTexture;
 
 	/** A standalone, shareable mesh paint texture asset. Takes precedence over MeshPaintTexture when set. */
