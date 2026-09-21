@@ -1138,12 +1138,12 @@ namespace UnrealBuildTool
 				// We don't want to mess around with third party includes.. since we can't see the hierarchy we just assumes that they are optimally included
 				Info.Includes.RemoveAll(Entry =>
 				{
-					return Entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Entry.InPath(systemPath));
+					return Entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(Entry, systemPaths);
 				});
 
 				foreach (IWYUIncludeEntry Entry in Info.IncludesSeenInFile)
 				{
-					if (Entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Entry.InPath(systemPath)))
+					if (Entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(Entry, systemPaths))
 					{
 						Info.Includes.Add(Entry);
 					}
@@ -1343,7 +1343,7 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					bool isExcluded = Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Include.InPath(systemPath));
+					bool isExcluded = Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(Include, systemPaths);
 					if (!isExcluded)
 					{
 						if (Include.Resolved == null)
@@ -1490,6 +1490,41 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// The C standard library headers, from https://en.cppreference.com/c/header. Code is entitled to include
+		/// any of these directly, so they are not toolchain private even though the compiler ships several of them
+		/// in the same directory as its own intrinsics. Names the current compiler does not ship never match, which
+		/// is why this tracks the standard rather than the contents of a particular compiler release.
+		/// </summary>
+		private static readonly HashSet<string> CStandardLibraryHeaders = new(StringComparer.OrdinalIgnoreCase)
+		{
+			"assert.h", "complex.h", "ctype.h", "errno.h", "fenv.h", "float.h", "inttypes.h", "iso646.h",
+			"limits.h", "locale.h", "math.h", "setjmp.h", "signal.h", "stdalign.h", "stdarg.h", "stdatomic.h",
+			"stdbit.h", "stdbool.h", "stdckdint.h", "stddef.h", "stdint.h", "stdio.h", "stdlib.h", "stdmchar.h",
+			"stdnoreturn.h", "string.h", "tgmath.h", "threads.h", "time.h", "uchar.h", "wchar.h", "wctype.h",
+		};
+
+		/// <summary>
+		/// True if an include belongs to the toolchain rather than to the code being analysed, and so should be left
+		/// exactly as the file already has it rather than being suggested or removed.
+		/// </summary>
+		private static bool IsToolchainInclude(IWYUIncludeEntry Entry, List<string> SystemPaths)
+		{
+			// Judged on the include as it would be written. A mapping can point a use whose symbol resolves inside
+			// the toolchain at a first party header, and that suggestion is ours to manage.
+			if (!Entry.System)
+			{
+				return false;
+			}
+
+			if (CStandardLibraryHeaders.Contains(Path.GetFileName(Entry.Full)))
+			{
+				return false;
+			}
+
+			return SystemPaths.Any(SystemPath => Entry.InPath(SystemPath));
+		}
+
+		/// <summary>
 		/// Expands an include written with the COMPILED_PLATFORM_HEADER macro family into the paths it can name.
 		/// Returns an empty array if the include does not use one of those macros.
 		/// PLATFORM_IS_EXTENSION is not known here, so both the non-extension form and the platform extension form are
@@ -1596,7 +1631,7 @@ namespace UnrealBuildTool
 
 								if (Condition.Length > 0 &&
 									(Condition.SequenceEqual("0") ||
-									 Condition.StartsWith("UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_")))
+									 Condition.StartsWith("UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_")))
 								{
 									SkipDepth = 1;
 								}
