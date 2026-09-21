@@ -578,6 +578,8 @@ void FVulkanDynamicRHI::Shutdown()
 
 		Device->CleanUpRayTracing();
 
+		Device->ReleasePendingResources();
+
 		// Flush all pending deletes before destroying the device.
 		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
