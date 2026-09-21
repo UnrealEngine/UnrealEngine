@@ -118,7 +118,7 @@ Authentication and authorization. Bound from the `Auth` section. See [Authentica
 
 | Key | Default | Purpose |
 |---|---|---|
-| `Enabled` | `true` | Master switch for authentication. Disabling is for local use only. |
+| `Enabled` | `true` | Switch for authentication. Disabling is for local use only. |
 | `DefaultScheme` | `Bearer` | Name of the scheme used by default. Must exist in `Schemes`. |
 | `Schemes` | `{}` | Map of scheme name to scheme configuration (see below). At least one scheme is required when `Enabled` is `true`. |
 | `Policies` | `[]` | ACL policies for access control. |
