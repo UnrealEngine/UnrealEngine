@@ -14,6 +14,5 @@ namespace UE::UAF::Layering
 		virtual ~IUAFLayerNode() = default;
 		virtual void ResetBlendState() = 0;
 		virtual bool IsFullyBlendedOut() const = 0;
-		virtual bool IsLayerBlendingOut() const = 0;
 	};
 }

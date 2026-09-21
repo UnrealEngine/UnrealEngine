@@ -141,8 +141,6 @@ namespace UE::UAF::Layering
 				continue;
 			}
 			
-			Slot.bBlendingOut = false;
-
 			if (Slot.bActive)
 			{
 				if (IUAFLayerNode* LayerNode = Cast<IUAFLayerNode>(GetChildAt(Slot.ChildIndex)))
@@ -152,11 +150,6 @@ namespace UE::UAF::Layering
 						// Prune no longer active branches
 						SetChildAt(Slot.ChildIndex, nullptr);
 						Slot.bActive = false;
-					}
-					else
-					{
-						// Cache whether this layer is actively fading out, for GetChildIsBlendingOut
-						Slot.bBlendingOut = LayerNode->IsLayerBlendingOut();
 					}
 				}
 			}
@@ -180,20 +173,6 @@ namespace UE::UAF::Layering
 				}
 			}
 		}
-	}
-
-	bool FUAFLayerStackNode::GetChildIsBlendingOut(int32 ChildIndex) const
-	{
-		// Child blending out state is determined entirely by the layer.
-		for (const FUAFLayerSlot& Slot : LayerStateTracker)
-		{
-			// Note: Cannot use array access as indexes need not align.
-			if (Slot.ChildIndex == ChildIndex)
-			{
-				return Slot.bBlendingOut;
-			}
-		}
-		return false;
 	}
 
 #if DO_CHECK

@@ -11,6 +11,7 @@ namespace UE::UAF
 	FUAFTimedTransitionNode::FUAFTimedTransitionNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption, 
 													EUAFTimedTransitionPhaseSync InPhaseSync)
 		: FUAFAnimNode(Context)
+		, SourceModifier(Context)
 		, Duration(InDuration)
 		, BlendOption(InBlendOption)
 		, PhaseSync(InPhaseSync)
@@ -20,6 +21,9 @@ namespace UE::UAF
 		InitializeAs<FUAFTimedTransitionNode>(Context);
 
 		SetPostAnimOp(nullptr);
+
+		// The source fades away over the transition
+		SetSourceIsBlendingOut(true);
 
 		// Reserve both child slots so the accessors can address them by index
 		AddChild(nullptr);
@@ -72,6 +76,17 @@ namespace UE::UAF
 		}
 	}
 
+	void FUAFTimedTransitionNode::SetSource(const FUAFAnimNodePtr& NewSource)
+	{
+		SourceModifier->SetWrappedNode(NewSource);
+
+		// A modifier without a pose to wrap produces no output, keep it out of the traversal
+		if (GetChildAt(SourceChildIndex).IsValid() != NewSource.IsValid())
+		{
+			SetChildAt(SourceChildIndex, NewSource ? FUAFAnimNodePtr(SourceModifier.Get()) : FUAFAnimNodePtr());
+		}
+	}
+
 	void FUAFTimedTransitionNode::NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode)
 	{
 		bNestedTransitionComplete = true;
@@ -106,11 +121,6 @@ namespace UE::UAF
 		
 		const float SourceWeight = FMath::Clamp(TimeRemaining / Duration, 0.0f, 1.0f);
 		return (ChildIndex == SourceChildIndex) ? SourceWeight : (1.0f - SourceWeight);
-	}
-
-	bool FUAFTimedTransitionNode::GetChildIsBlendingOut(int32 ChildIndex) const
-	{
-		return ChildIndex == SourceChildIndex;
 	}
 
 	void FUAFTimedTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -189,7 +199,7 @@ namespace UE::UAF
 			{
 				// if we are here, we've already notified our parent that we can be pruned, but have not been pruned.
 				// notify again, as this can happen if this node was re-parented before it's parent had a chance to prune it.
-                			
+
 				if (IUAFTransitionContainerNode* ParentContainer = ParentNode->FindInterface<IUAFTransitionContainerNode>())
 				{
 					ParentContainer->NotifyTransitionComplete(*this);

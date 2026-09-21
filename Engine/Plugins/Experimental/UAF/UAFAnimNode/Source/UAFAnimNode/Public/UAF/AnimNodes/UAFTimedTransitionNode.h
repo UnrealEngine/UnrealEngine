@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
+#include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionContainerNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
@@ -61,7 +63,6 @@ namespace UE::UAF
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual float GetChildBlendWeight(int32 ChildIndex) const override;
-		UE_API virtual bool GetChildIsBlendingOut(int32 ChildIndex) const override;
 
 		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
@@ -79,10 +80,18 @@ namespace UE::UAF
 		UE_API float GetTargetWeight() const;
 
 		// Sets the pose we transition away from, an invalid pointer clears it
-		void SetSource(const FUAFAnimNodePtr& NewSource);
+		UE_API void SetSource(const FUAFAnimNodePtr& NewSource);
 
 		// Sets the pose we transition towards, an invalid pointer clears it
 		void SetTarget(const FUAFAnimNodePtr& NewTarget);
+
+		// Sets whether or not the source is blending out, its sub-hierarchy reads the flag from the update context
+		// The source of a plain transition always blends out, a montage transition blends its source back in
+		void SetSourceIsBlendingOut(bool bIsBlendingOut);
+
+		// Marks the source as blending out. The target blends in, so it needs no modifier.
+		// Only attached as a child while it wraps a pose
+		TUAFInlineAnimNode<FUAFBlendOutModifierNode> SourceModifier;
 
 		// Duration of the blend in Seconds
 		float Duration = 0.25;
@@ -100,7 +109,9 @@ namespace UE::UAF
 
 	inline const FUAFAnimNodePtr& FUAFTimedTransitionNode::GetSource() const
 	{
-		return GetChildAt(SourceChildIndex);
+		// The modifier wraps the source, and it holds an empty slot when we have none, so this
+		// reports an invalid pointer for a transition without a source
+		return SourceModifier->GetChild();
 	}
 
 	inline const FUAFAnimNodePtr& FUAFTimedTransitionNode::GetTarget() const
@@ -108,14 +119,14 @@ namespace UE::UAF
 		return GetChildAt(TargetChildIndex);
 	}
 
-	inline void FUAFTimedTransitionNode::SetSource(const FUAFAnimNodePtr& NewSource)
-	{
-		SetChildAt(SourceChildIndex, NewSource);
-	}
-
 	inline void FUAFTimedTransitionNode::SetTarget(const FUAFAnimNodePtr& NewTarget)
 	{
 		SetChildAt(TargetChildIndex, NewTarget);
+	}
+
+	inline void FUAFTimedTransitionNode::SetSourceIsBlendingOut(bool bIsBlendingOut)
+	{
+		SourceModifier->SetIsBlendingOut(bIsBlendingOut);
 	}
 
 	inline bool FUAFTimedTransitionNode::IsComplete() const

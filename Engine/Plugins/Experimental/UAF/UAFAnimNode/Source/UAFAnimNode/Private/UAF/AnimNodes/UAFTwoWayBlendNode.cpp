@@ -94,7 +94,7 @@ namespace UE::UAF
 		const float PreviousAlphaValue = AlphaValue;
 #endif
 
-		if (!IsBlendingOut() || Desc.bUpdateAlphaOnBlendOut)
+		if (!Context.IsBlendingOut() || Desc.bUpdateAlphaOnBlendOut)
 		{
 			AlphaValue = Desc.Alpha.GetValue(Context.GetVariablesOwner());
 		}

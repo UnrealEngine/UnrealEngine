@@ -37,7 +37,7 @@ namespace UE::UAF::Layering
 	}
 	
 	FUAFLayerNode::FUAFLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc)
-		: FUAFModifierAnimNode(Context)
+		: FUAFBlendOutModifierNode(Context)
 		, LayerDesc(InLayerDesc)
 	{
 		InitializeAs<FUAFLayerNode>(Context);
@@ -46,20 +46,29 @@ namespace UE::UAF::Layering
 
 	void FUAFLayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFModifierAnimNode::PreUpdate(Context);
+		// Only the layer knows whether it fades away. Our content reads the flag from the update context,
+		// so we resolve it before the base class pushes it.
+		//
+		// We read the binding instead of LayerBlendInstanceData.bLayerEnabled. PostUpdate refreshes that
+		// member, so here it still holds the value from our previous update. ResetBlendState also clears it
+		// to arm the blend in, which would mark a layer that just got enabled as blending out.
+		const bool bLayerEnabled = LayerDesc.LayerProperties.LayerEnabled.GetValue(Context.GetVariablesOwner());
+		SetIsBlendingOut(!bLayerEnabled && !LayerBlendInstanceData.AlphaBlend.IsComplete());
+
+		FUAFBlendOutModifierNode::PreUpdate(Context);
 	}
 
 	void FUAFLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFModifierAnimNode::PostUpdate(Context);
-		
-		// Evaluate bindings and update instance data 
+		FUAFBlendOutModifierNode::PostUpdate(Context);
+
+		// Evaluate bindings and update instance data
 		FUAFLayeringUtils::UpdateLayerBlendData(LayerBlendInstanceData, LayerDesc.LayerProperties, Context.GetVariablesOwner());
-		
-		// Update the layer blend after instance data has been updated based on bindings 
+
+		// Update the layer blend after instance data has been updated based on bindings
 		LayerBlendInstanceData.AlphaBlend.Update(Context.GetDeltaTime());
-		
-		// Update the cached effective layer weight post blend update 
+
+		// Update the cached effective layer weight post blend update
 		LayerBlendInstanceData.EffectiveLayerWeight = LayerBlendInstanceData.AlphaBlend.GetBlendedValue();
 	}
 
@@ -69,8 +78,8 @@ namespace UE::UAF::Layering
 		{
 			return static_cast<IUAFLayerNode*>(this);
 		}
-		
-		return FUAFModifierAnimNode::GetInterface(Id, VisitorStack);
+
+		return FUAFBlendOutModifierNode::GetInterface(Id, VisitorStack);
 	}
 
 	void FUAFLayerNode::ResetBlendState()
@@ -97,11 +106,6 @@ namespace UE::UAF::Layering
 		return FUAFAnimNode::ValidateAnimOps(NumAnimOpInputs);
 	}
 #endif
-
-	bool FUAFLayerNode::IsLayerBlendingOut() const
-	{
-		return !LayerBlendInstanceData.bLayerEnabled && !LayerBlendInstanceData.AlphaBlend.IsComplete();
-	}
 
 #if UAF_TRACE_ENABLED
 	FString FUAFLayerNode::GetDebugName() const

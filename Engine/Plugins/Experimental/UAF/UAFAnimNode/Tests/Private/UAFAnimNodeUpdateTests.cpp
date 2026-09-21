@@ -8,6 +8,8 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
+#include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -81,6 +83,52 @@ TEST_CASE("FUAFAnimGraphUpdateContext.PlayRate", "[UAF][UAFAnimNode][unit][MustP
 	CHECK_EQUAL(Context.GetDeltaTime(), DeltaTime);
 }
 
+TEST_CASE("FUAFAnimGraphUpdateContext.IsBlendingOut", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+	float DeltaTime = 0.033f;
+
+	FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, DeltaTime);
+
+	CHECK_EQUAL(Context.IsBlendingOut(), false);
+
+	{
+		Context.PushIsBlendingOut(false);
+
+		CHECK_EQUAL(Context.IsBlendingOut(), false);
+
+		{
+			Context.PushIsBlendingOut(true);
+
+			CHECK_EQUAL(Context.IsBlendingOut(), true);
+
+			{
+				// The flag is sticky, a nested push cannot clear it
+				Context.PushIsBlendingOut(false);
+
+				CHECK_EQUAL(Context.IsBlendingOut(), true);
+
+				Context.PopIsBlendingOut();
+			}
+
+			CHECK_EQUAL(Context.IsBlendingOut(), true);
+
+			Context.PopIsBlendingOut();
+		}
+
+		// Popping restores the state the parent scope pushed
+		CHECK_EQUAL(Context.IsBlendingOut(), false);
+
+		Context.PopIsBlendingOut();
+	}
+
+	CHECK_EQUAL(Context.IsBlendingOut(), false);
+}
+
 // ---------------------------------------------------------------------------
 // UpdateGraph
 //
@@ -147,12 +195,6 @@ namespace UE::UAF::UpdateGraphTests
 			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
 		}
 
-		// Test-only accessor: seed blending-out on this nodes
-		void TestSetBlendingOut(bool bValue)
-		{
-			SetIsBlendingOut(bValue);
-		}
-
 		// Test-only accessor: clears the PreAnimOp before this node updates
 		void TestClearPreAnimOp()
 		{
@@ -169,12 +211,12 @@ namespace UE::UAF::UpdateGraphTests
 	protected:
 		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
 		{
-			Trace->Visits.Add({ NodeId, TEXT("Pre"), IsBlendingOut() });
+			Trace->Visits.Add({ NodeId, TEXT("Pre"), Context.IsBlendingOut() });
 		}
 
 		virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override
 		{
-			Trace->Visits.Add({ NodeId, TEXT("Post"), IsBlendingOut() });
+			Trace->Visits.Add({ NodeId, TEXT("Post"), Context.IsBlendingOut() });
 		}
 	};
 
@@ -269,7 +311,10 @@ TEST_CASE("UpdateGraph.PreAndPostUpdateOrder", "[UAF][UAFAnimNode][unit][MustPas
 	}
 }
 
-TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][MustPass]")
+// A blend out modifier marks the sub-hierarchy it wraps, and only that sub-hierarchy.
+// Build: Root [ Modifier [ Mid [ Leaf ] ], Sibling ]
+// The modifier records nothing, so the trace holds Root, Mid, Leaf and Sibling.
+TEST_CASE("UpdateGraph.IsBlendingOutScope", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 	using namespace UE::UAF::UpdateGraphTests;
@@ -278,7 +323,14 @@ TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][Must
 	FUAFAssetInstance* VariablesOwner = nullptr;
 	FUAFAnimNodeReferenceCollector GCReferences;
 
-	// Case 1: Root sets blending-out, expect every descendant to observe true
+	// Node ids in the order the traversal visits them, paired with the flag each visit must observe
+	const int32 ExpectedIds[8] = { 0, 1, 2, 2, 1, 3, 3, 0 };
+	const TCHAR* ExpectedPhases[8] = {
+		TEXT("Pre"), TEXT("Pre"), TEXT("Pre"), TEXT("Post"),
+		TEXT("Post"), TEXT("Pre"), TEXT("Post"), TEXT("Post")
+	};
+
+	// Case 1: the modifier is blending out, only the sub-hierarchy it wraps observes the flag
 	{
 		FNodeTrace Trace;
 		FUAFAnimNodePtr Root;
@@ -288,23 +340,34 @@ TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][Must
 			FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
 
 			Root = MakeAnimNode<FTestNode>(Context, 0, Trace);
+			FUAFAnimNodePtr Modifier = MakeAnimNode<FUAFBlendOutModifierNode>(Context);
 			FUAFAnimNodePtr Mid = MakeAnimNode<FTestNode>(Context, 1, Trace);
 			FUAFAnimNodePtr Leaf = MakeAnimNode<FTestNode>(Context, 2, Trace);
+			FUAFAnimNodePtr Sibling = MakeAnimNode<FTestNode>(Context, 3, Trace);
+
+			FUAFBlendOutModifierNode* ModifierRaw = static_cast<FUAFBlendOutModifierNode*>(Modifier.GetReference());
+			ModifierRaw->SetIsBlendingOut(true);
+			ModifierRaw->SetWrappedNode(Mid);
+
 			static_cast<FTestNode*>(Mid.GetReference())->TestAddChild(Leaf);
-			static_cast<FTestNode*>(Root.GetReference())->TestAddChild(Mid);
+			static_cast<FTestNode*>(Root.GetReference())->TestAddChild(Modifier);
+			static_cast<FTestNode*>(Root.GetReference())->TestAddChild(Sibling);
 		}
 
 		{
 			FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-			static_cast<FTestNode*>(Root.GetReference())->TestSetBlendingOut(true);
-
 			UpdateGraph(Context, *Root);
 		}
 
-		REQUIRE(Trace.Visits.Num() == 6);
-		for (const FNodeVisit& Visit : Trace.Visits)
+		// Mid and Leaf sit under the modifier, Root and Sibling sit outside of it
+		const bool ExpectedFlags[8] = { false, true, true, true, true, false, false, false };
+
+		REQUIRE(Trace.Visits.Num() == 8);
+		for (int32 VisitIndex = 0; VisitIndex < 8; ++VisitIndex)
 		{
-			CHECK_EQUAL(Visit.bIsBlendingOut, true);
+			CHECK_EQUAL(Trace.Visits[VisitIndex].NodeId, ExpectedIds[VisitIndex]);
+			CHECK_EQUAL(FCString::Strcmp(Trace.Visits[VisitIndex].Phase, ExpectedPhases[VisitIndex]), 0);
+			CHECK_EQUAL(Trace.Visits[VisitIndex].bIsBlendingOut, ExpectedFlags[VisitIndex]);
 		}
 
 		// Graph destruction
@@ -314,7 +377,7 @@ TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][Must
 		}
 	}
 
-	// Case 2: Root not blending out, expect every descendant to observe false
+	// Case 2: the modifier is not blending out, no node observes the flag
 	{
 		FNodeTrace Trace;
 		FUAFAnimNodePtr Root;
@@ -324,12 +387,18 @@ TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][Must
 			FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
 
 			Root = MakeAnimNode<FTestNode>(Context, 0, Trace);
-			FUAFAnimNodePtr A = MakeAnimNode<FTestNode>(Context, 1, Trace);
-			FUAFAnimNodePtr A1 = MakeAnimNode<FTestNode>(Context, 2, Trace);
-			FUAFAnimNodePtr B = MakeAnimNode<FTestNode>(Context, 3, Trace);
-			static_cast<FTestNode*>(A.GetReference())->TestAddChild(A1);
-			static_cast<FTestNode*>(Root.GetReference())->TestAddChild(A);
-			static_cast<FTestNode*>(Root.GetReference())->TestAddChild(B);
+			FUAFAnimNodePtr Modifier = MakeAnimNode<FUAFBlendOutModifierNode>(Context);
+			FUAFAnimNodePtr Mid = MakeAnimNode<FTestNode>(Context, 1, Trace);
+			FUAFAnimNodePtr Leaf = MakeAnimNode<FTestNode>(Context, 2, Trace);
+			FUAFAnimNodePtr Sibling = MakeAnimNode<FTestNode>(Context, 3, Trace);
+
+			FUAFBlendOutModifierNode* ModifierRaw = static_cast<FUAFBlendOutModifierNode*>(Modifier.GetReference());
+			ModifierRaw->SetIsBlendingOut(false);
+			ModifierRaw->SetWrappedNode(Mid);
+
+			static_cast<FTestNode*>(Mid.GetReference())->TestAddChild(Leaf);
+			static_cast<FTestNode*>(Root.GetReference())->TestAddChild(Modifier);
+			static_cast<FTestNode*>(Root.GetReference())->TestAddChild(Sibling);
 		}
 
 		{
@@ -338,9 +407,11 @@ TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][Must
 		}
 
 		REQUIRE(Trace.Visits.Num() == 8);
-		for (const FNodeVisit& Visit : Trace.Visits)
+		for (int32 VisitIndex = 0; VisitIndex < 8; ++VisitIndex)
 		{
-			CHECK_EQUAL(Visit.bIsBlendingOut, false);
+			CHECK_EQUAL(Trace.Visits[VisitIndex].NodeId, ExpectedIds[VisitIndex]);
+			CHECK_EQUAL(FCString::Strcmp(Trace.Visits[VisitIndex].Phase, ExpectedPhases[VisitIndex]), 0);
+			CHECK_EQUAL(Trace.Visits[VisitIndex].bIsBlendingOut, false);
 		}
 
 		// Graph destruction
@@ -348,6 +419,182 @@ TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][Must
 			FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
 			Root = nullptr;
 		}
+	}
+}
+
+// A transition wraps its source in a blend out modifier, so the source's parent is that modifier rather
+// than the transition. Every node that walks upward to find the node driving it has to skip modifiers,
+// which requires this node to report itself as one.
+// FUAFAnimNode.GetParent.SearchMode in UAFAnimNodeTests.cpp covers the search modes themselves.
+TEST_CASE("FUAFBlendOutModifierNode.IsModifier", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FNodeTrace Trace;
+	FUAFAnimNodePtr Root;
+	FUAFAnimNodePtr Modifier;
+	FUAFAnimNodePtr Leaf;
+
+	// Build: Root [ Modifier [ Leaf ] ]
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FTestNode>(Context, 0, Trace);
+		Modifier = MakeAnimNode<FUAFBlendOutModifierNode>(Context);
+		Leaf = MakeAnimNode<FTestNode>(Context, 1, Trace);
+
+		static_cast<FUAFBlendOutModifierNode*>(Modifier.GetReference())->SetWrappedNode(Leaf);
+		static_cast<FTestNode*>(Root.GetReference())->TestAddChild(Modifier);
+	}
+
+	CHECK_EQUAL(Modifier->IsModifier(), true);
+
+	// The raw parent of the wrapped pose is the modifier, the node driving it sits one level higher
+	CHECK_EQUAL(Leaf->GetParent(), Modifier.GetReference());
+	CHECK_EQUAL(Leaf->GetParent(EUAFAnimNodeSearchMode::StopAtNonModifier), Root.GetReference());
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Leaf = nullptr;
+		Modifier = nullptr;
+		Root = nullptr;
+	}
+}
+
+// A completed transition tells the container above it that it can be pruned. When a transition is the
+// source of another transition, the blend out modifier sits between them. Walking to the raw parent makes
+// the inner transition notify itself, and the outer one never prunes it.
+TEST_CASE("UpdateGraph.NestedTransitionPruning", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FNodeTrace Trace;
+	FUAFAnimNodePtr Outer;
+	FUAFAnimNodePtr InnerTarget;
+
+	constexpr float InnerDuration = 0.1f;
+	constexpr float OuterDuration = 10.0f;
+
+	// Build: Outer [ Inner [ InnerSource, InnerTarget ], OuterTarget ]
+	// The inner transition finishes long before the outer one, so the outer one has to prune it mid-blend.
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		FUAFAnimNodePtr InnerSource = MakeAnimNode<FTestNode>(Context, 1, Trace);
+		InnerTarget = MakeAnimNode<FTestNode>(Context, 2, Trace);
+		FUAFAnimNodePtr OuterTarget = MakeAnimNode<FTestNode>(Context, 3, Trace);
+
+		FUAFAnimNodePtr Inner = MakeAnimNode<FUAFSimpleTransitionNode>(
+			Context, InnerSource, InnerTarget, InnerDuration, EAlphaBlendOption::Linear, EUAFTimedTransitionPhaseSync::None);
+
+		Outer = MakeAnimNode<FUAFSimpleTransitionNode>(
+			Context, Inner, OuterTarget, OuterDuration, EAlphaBlendOption::Linear, EUAFTimedTransitionPhaseSync::None);
+
+		IUAFTransitionNode* OuterTransition = Cast<IUAFTransitionNode>(Outer.GetReference());
+		REQUIRE(OuterTransition != nullptr);
+		CHECK_EQUAL(OuterTransition->GetSource(), Inner);
+	}
+
+	// One update long enough to complete the inner transition. It prunes its own source and reports to the
+	// container above it. Reaching the container walks through the outer transition's blend out modifier.
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, InnerDuration * 2.0f);
+		UpdateGraph(Context, *Outer);
+	}
+
+	// A second update, where the outer transition acts on the notification
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Outer);
+	}
+
+	// The outer transition replaced the finished inner transition with the pose it resolved to
+	{
+		IUAFTransitionNode* OuterTransition = Cast<IUAFTransitionNode>(Outer.GetReference());
+		REQUIRE(OuterTransition != nullptr);
+		CHECK_EQUAL(OuterTransition->GetSource(), InnerTarget);
+
+		// The outer transition is still blending, so it kept its own target
+		CHECK_EQUAL(OuterTransition->IsComplete(), false);
+	}
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		InnerTarget = nullptr;
+		Outer = nullptr;
+	}
+}
+
+// A completed transition drops its source. The blend out modifier wraps that source, so the transition must
+// report an invalid source rather than the stand-in pose a modifier holds when it wraps nothing.
+TEST_CASE("UpdateGraph.CompletedTransitionHasNoSource", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FNodeTrace Trace;
+	FUAFAnimNodePtr Transition;
+	FUAFAnimNodePtr Source;
+	FUAFAnimNodePtr Target;
+
+	constexpr float Duration = 0.1f;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Source = MakeAnimNode<FTestNode>(Context, 1, Trace);
+		Target = MakeAnimNode<FTestNode>(Context, 2, Trace);
+
+		Transition = MakeAnimNode<FUAFSimpleTransitionNode>(
+			Context, Source, Target, Duration, EAlphaBlendOption::Linear, EUAFTimedTransitionPhaseSync::None);
+
+		IUAFTransitionNode* TransitionNode = Cast<IUAFTransitionNode>(Transition.GetReference());
+		REQUIRE(TransitionNode != nullptr);
+
+		// While blending, the source reads back through the modifier
+		CHECK_EQUAL(TransitionNode->GetSource(), Source);
+		CHECK_EQUAL(TransitionNode->IsComplete(), false);
+	}
+
+	// One update long enough to complete the transition, which prunes the source
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, Duration * 2.0f);
+		UpdateGraph(Context, *Transition);
+	}
+
+	{
+		IUAFTransitionNode* TransitionNode = Cast<IUAFTransitionNode>(Transition.GetReference());
+		REQUIRE(TransitionNode != nullptr);
+
+		CHECK_EQUAL(TransitionNode->IsComplete(), true);
+		CHECK_EQUAL(TransitionNode->GetSource().IsValid(), false);
+
+		// Only the source goes away, the transition resolved to its target
+		CHECK_EQUAL(TransitionNode->GetTarget(), Target);
+	}
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Source = nullptr;
+		Target = nullptr;
+		Transition = nullptr;
 	}
 }
 
