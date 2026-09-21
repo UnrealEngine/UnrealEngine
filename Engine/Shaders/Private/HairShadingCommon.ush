@@ -40,7 +40,7 @@ FHairTransmittanceData InitHairTransmittanceData(bool bMultipleScatterEnable = t
 	FHairTransmittanceData o;
 	o.bUseLegacyAbsorption = true;
 	o.bUseSeparableR = true;
-	o.bUseBacklit = false;
+	o.bUseBacklit = MATERIAL_HAIR_USE_BACKLIT ? true : false;
 	o.bClampBSDFValue = true;
 
 	o.OpaqueVisibility = 1;

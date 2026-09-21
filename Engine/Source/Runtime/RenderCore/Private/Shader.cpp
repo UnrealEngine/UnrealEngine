@@ -2498,6 +2498,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.Append(TEXT("STRDSTRIP"));
 	}
 
+	if (IsBacklitEnabledForAllHairMaterials())
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("HBCKLT"));
+	}
+
 	if (Substrate::IsSubstrateEnabled())
 	{
 		{

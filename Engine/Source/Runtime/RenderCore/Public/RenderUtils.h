@@ -663,6 +663,8 @@ RENDERCORE_API bool UseSplineMeshSceneResources(const FStaticShaderPlatform Plat
 
 RENDERCORE_API bool RenderRectLightsAsSpotLights(const FStaticFeatureLevel FeatureLevel);
 
+RENDERCORE_API bool IsBacklitEnabledForAllHairMaterials();
+
 namespace Substrate
 {
 	RENDERCORE_API bool IsSubstrateEnabled();

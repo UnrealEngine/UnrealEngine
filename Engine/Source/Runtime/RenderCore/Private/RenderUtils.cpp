@@ -1931,6 +1931,17 @@ bool RenderRectLightsAsSpotLights(const FStaticFeatureLevel FeatureLevel)
 	return false;
 }
 
+static TAutoConsoleVariable<int32> CVarBacklitEnabledForAllHairMaterials(
+	TEXT("r.Material.BacklitEnabledForAllHairMaterials"),
+	0,
+	TEXT("Enable Backlit hair BSDF input support for all hair materials and type of meshes (not only hair strands meshes). If changed, shaders needs to be recompiled."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
+
+bool IsBacklitEnabledForAllHairMaterials()
+{
+	return CVarBacklitEnabledForAllHairMaterials.GetValueOnAnyThread() > 0;
+}
+
 static TAutoConsoleVariable<int32> CVarLightFunctionAtlasFormat(
 	TEXT("r.LightFunctionAtlas.Format"),
 	0,

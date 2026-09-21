@@ -8358,7 +8358,7 @@ void UMaterialExpressionSubstrateHairBSDF::Build(MIR::FEmitter& Em)
 	FValueRef RoughnessArg		= CompileWithDefaultFloat1(Em, Roughness,		0.5f);
 	FValueRef SpecularArg		= CompileWithDefaultFloat1(Em, Specular,		0.5f);
 	FValueRef ScatterArg		= CompileWithDefaultFloat1(Em, Scatter,			0.0f);
-	FValueRef BacklitArg		= CompileWithDefaultFloat1(Em, Backlit,			0.0f);
+	FValueRef BacklitArg		= CompileWithDefaultFloat1(Em, Backlit,			1.0f);
 
 	FValueRef TangentArg		= CompileWithDefaultTangentWS(Em, Tangent);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &TangentArg, nullptr);

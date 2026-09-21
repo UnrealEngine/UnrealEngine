@@ -4116,6 +4116,11 @@ void GlobalBeginCompileShader(
 		SET_SHADER_DEFINE(Input.Environment, HAS_FIRST_PERSON_GBUFFER_BIT, bHasFirstPersonGBufferBit ? 1 : 0);
 	}
 
+	{
+		const bool bIsBacklitEnabledForAllHairMaterials = IsBacklitEnabledForAllHairMaterials();
+		SET_SHADER_DEFINE(Input.Environment, MATERIAL_HAIR_USE_BACKLIT, bIsBacklitEnabledForAllHairMaterials ? 1 : 0);
+	}
+
 	const bool bSubstrate = Substrate::IsSubstrateEnabled() && IsSubstrateSupportForShaderPipeline(Input);
 	{
 		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_ENABLED, bSubstrate ? 1 : 0);
