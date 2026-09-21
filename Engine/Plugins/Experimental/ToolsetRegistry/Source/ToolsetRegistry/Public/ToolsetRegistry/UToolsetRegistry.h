@@ -28,11 +28,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
 	static UE_API bool IsAvailable();
 
-	// Register a class implementing IToolsetProvider as a toolset.
+	// Register a Blueprint function library class as a toolset.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static UE_API void RegisterToolsetClass(
-		UPARAM(meta=(MustImplement="/Script/ToolsetCore.ToolsetProvider"))
-		TSubclassOf<UObject> InToolsetClass);
+	static UE_API void RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass);
 
 	// Opts a plugin into cooked-runtime toolset support. Call this once at the end of the
 	// plugin's StartupModule if the plugin ships toolsets that need to work at cooked
@@ -40,17 +38,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
 	static UE_API void EnableCookedRuntimeSupport(FName PluginName);
 
-	// Unregister a class implementing IToolsetProvider as a toolset.
+	// Unregister a Blueprint function library class as a toolset.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static UE_API void UnregisterToolsetClass(
-		UPARAM(meta=(MustImplement="/Script/ToolsetCore.ToolsetProvider"))
-		TSubclassOf<UObject> InToolsetClass);
+	static UE_API void UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass);
 
  	// Return whether a toolset class is already registered.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
-	static UE_API bool IsToolsetClassRegistered(
-		UPARAM(meta=(MustImplement="/Script/ToolsetCore.ToolsetProvider"))
-		TSubclassOf<UObject> InToolsetClass);
+	static UE_API bool IsToolsetClassRegistered(TSubclassOf<UToolsetDefinition> InToolsetClass);
 
  	// Return whether a toolset is already registered by name.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
@@ -70,9 +64,7 @@ public:
 	// Get toolset JSON schema for a toolset class.
 	// Meant for use while testing.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
-	static UE_API FString GetToolsetJsonSchema(
-		UPARAM(meta=(MustImplement="/Script/ToolsetCore.ToolsetProvider"))
-		TSubclassOf<UObject> InToolsetClass);
+	static UE_API FString GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> InToolsetClass);
 
 	// Get JSON schemas for all registered toolsets.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")

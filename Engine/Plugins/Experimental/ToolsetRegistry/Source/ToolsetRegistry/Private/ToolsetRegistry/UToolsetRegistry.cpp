@@ -35,34 +35,6 @@ namespace UE::ToolsetRegistry::Private
 	static constexpr EFunctionFlags NetworkingFunctionFlags = static_cast<EFunctionFlags>(
 		FUNC_NetFuncFlags | FUNC_BlueprintAuthorityOnly | FUNC_BlueprintCosmetic
 		| FUNC_NetRequest | FUNC_NetResponse);
-
-	// Registration only. Registering against an interface costs the compile-time check
-	// TSubclassOf<UToolsetDefinition> used to give, so the diagnostic has to name both halves
-	// for the failure to be actionable.
-	static bool IsToolsetClass(const UClass* InClass, const TCHAR* Verb)
-	{
-		if (!InClass->ImplementsInterface(UToolsetProvider::StaticClass()))
-		{
-			UE_LOGF(LogToolsetRegistry, Error,
-				"Cannot %ls '%ls': it does not implement IToolsetProvider. Derive from "
-				"UToolsetDefinition, or add IToolsetProvider to the class's base list.",
-				Verb, *InClass->GetPathName());
-			return false;
-		}
-
-		// A Blueprint can declare the interface without supplying the C++ half, which satisfies
-		// ImplementsInterface while leaving nothing for the registry to dispatch on.
-		if (Cast<IToolsetProvider>(InClass->GetDefaultObject()) == nullptr)
-		{
-			UE_LOGF(LogToolsetRegistry, Error,
-				"Cannot %ls '%ls': it declares IToolsetProvider in Blueprint only. Derive from "
-				"UToolsetDefinition, or from a C++ class that implements the interface.",
-				Verb, *InClass->GetPathName());
-			return false;
-		}
-
-		return true;
-	}
 }
 
 UToolsetRegistry::UToolsetRegistry(const FObjectInitializer& ObjectInitializer)
@@ -88,16 +60,11 @@ bool UToolsetRegistry::IsAvailable()
 	return FToolsetRegistry::Get() != nullptr;
 }
 
-void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UObject> InToolsetClass)
+void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!InToolsetClass)
 	{
 		UE_LOGF(LogToolsetRegistry, Error, "Cannot register null toolset class");
-		return;
-	}
-
-	if (!UE::ToolsetRegistry::Private::IsToolsetClass(InToolsetClass, TEXT("register")))
-	{
 		return;
 	}
 
@@ -179,7 +146,7 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UObject> InToolsetClass)
 	}
 }
 
-void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UObject> InToolsetClass)
+void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!UObjectInitialized())
 	{
@@ -192,9 +159,6 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UObject> InToolsetClas
 		return;
 	}
 
-	// Deliberately not gated on IsToolsetClass: a class that registered and later stopped
-	// satisfying it, as happens while a class is torn down, would otherwise be stuck in the
-	// registry with no way out. An unrecognised name simply finds nothing below.
 	FToolsetRegistry* Registry = FToolsetRegistry::Get();
 	if (!Registry)
 	{
@@ -209,7 +173,7 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UObject> InToolsetClas
 	}
 }
 
-bool UToolsetRegistry::IsToolsetClassRegistered(TSubclassOf<UObject> InToolsetClass)
+bool UToolsetRegistry::IsToolsetClassRegistered(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!InToolsetClass)
 	{
@@ -284,7 +248,7 @@ UAsyncFunctionResultString* UToolsetRegistry::ExecuteTool(
 	return AsyncResult.Get();
 }
 
-FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UObject> InToolsetClass)
+FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!InToolsetClass)
 	{

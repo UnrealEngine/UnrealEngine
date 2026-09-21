@@ -4,11 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Templates/ValueOrError.h"
+#include "UObject/ScriptInterface.h"
 
-#include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
-// Kept for consumers that reach IToolsetPermissionProvider transitively through this header;
-// remove once the deprecation follow-up drops the shim.
 #include "ToolsetRegistry/ToolsetPermissionProvider.h"
 
 #include "ToolsetDefinition.generated.h"
@@ -26,41 +24,52 @@
 // UFunctions which should be ignored by tools should be marked with meta = (AIIgnore)
 //   in order to silence errors about invalid UFunctions
 UCLASS(BlueprintType, Abstract, MinimalAPI)
-class UToolsetDefinition : public UObject, public IToolsetProvider
+class UToolsetDefinition : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-#if WITH_METADATA
-	// Forward to the UE::ToolsetRegistry functions below, which are where these live now. Kept so
-	// existing callers still build; a follow-up deprecates them and updates those call sites.
-	static UE_API TValueOrError<bool, FString> IsFunctionAICallable(
-		const TObjectPtr<const UFunction>& Function);
-	static UE_API bool IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function);
-	static UE_API EToolAccessMode GetFunctionAccessMode(
-		const TObjectPtr<const UFunction>& Function);
-#endif
-};
+	// Note that this virtual method is currently called on the class default object.
+	virtual FString GetToolsetVersion() const
+	{
+		return FString(TEXT("1.0"));
+	}
 
-namespace UE::ToolsetRegistry
-{
+	// Bare tool names (UFUNCTION names) to hide from the agent right now, given one registered
+	// permission provider. Default: none. Called once per provider registered with
+	// FToolsetRegistry; overrides that don't care about permissions can ignore the parameter.
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Toolset", meta = (AIIgnore))
+	UE_API TArray<FName> GetToolsToHide(const TScriptInterface<IToolsetPermissionProvider>& Provider) const;
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+	{
+		return {};
+	}
+
+	// Whether to hide the whole toolset from the agent for the given permission provider. Default: false.
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Toolset", meta = (AIIgnore))
+	UE_API bool IsToolsetHidden(const TScriptInterface<IToolsetPermissionProvider>& Provider) const;
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+	{
+		return false;
+	}
+
 #if WITH_METADATA
 	// Returns an Error if the function cannot be added to the tool and lacks the AIIgnore metadata.
 	// Otherwise, returns a Value of whether or not the function can be added to the tool.
 	// AIRuntimeCallable implies AICallable for this check.
-	UE_API TValueOrError<bool, FString> IsFunctionAICallable(const TObjectPtr<const UFunction>& Function);
+	UE_API static TValueOrError<bool, FString> IsFunctionAICallable(const TObjectPtr<const UFunction>& Function);
 
 	// Whether the function is tagged AIRuntimeCallable (safe to register and dispatch in
 	// cooked builds). Callers should only invoke this on functions that already passed
 	// IsFunctionAICallable.
-	UE_API bool IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function);
+	UE_API static bool IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function);
 
 	// Returns the access mode declared by meta=(AIAccessMode="Read"|"Write"|"Execute").
 	// Defaults to EToolAccessMode::Execute when the function declares no mode or declares an
 	// unrecognized value (in the latter case a warning is logged). Callers should only invoke
 	// this on functions that already passed IsFunctionAICallable.
-	UE_API EToolAccessMode GetFunctionAccessMode(const TObjectPtr<const UFunction>& Function);
+	UE_API static EToolAccessMode GetFunctionAccessMode(const TObjectPtr<const UFunction>& Function);
 #endif
-}
+};
 #undef UE_API

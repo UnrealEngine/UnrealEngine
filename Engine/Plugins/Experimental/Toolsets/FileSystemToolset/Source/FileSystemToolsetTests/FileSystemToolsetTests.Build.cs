@@ -20,7 +20,6 @@ public class FileSystemToolsetTests : ModuleRules
 				"Engine",
 				"FileSystemToolset",
 				"Sockets",
-				"ToolsetCore",
 				"ToolsetRegistry",
 				"ToolsetRegistryEditor",
 				"UnrealEd",

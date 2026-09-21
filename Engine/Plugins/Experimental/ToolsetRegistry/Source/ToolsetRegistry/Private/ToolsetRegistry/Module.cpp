@@ -7,9 +7,7 @@
 #include "Modules/ModuleManager.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultJsonConverter.h"
-#include "ToolsetCore/ToolsetRegistrar.h"
 #include "ToolsetRegistry/ToolsetAsyncFunctionResultJsonConverter.h"
-#include "ToolsetRegistry/ToolsetRegistrarImpl.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
 #define LOCTEXT_NAMESPACE "FToolsetRegistryModule"
@@ -29,10 +27,6 @@ FToolsetRegistryModule::~FToolsetRegistryModule() = default;
 	Registry = TUniquePtr<UE::ToolsetRegistry::FToolsetRegistry>(
 		new UE::ToolsetRegistry::FToolsetRegistry());
 
-	Registrar = MakeUnique<UE::ToolsetRegistry::FToolsetRegistrarImpl>();
-	IModularFeatures::Get().RegisterModularFeature(
-		UE::Toolset::IToolsetRegistrar::ModularFeatureName, Registrar.Get());
-
 	JsonConverter = TUniquePtr<UE::ToolsetRegistry::Internal::FToolsetAsyncFunctionResultJsonConverter>(
 		new UE::ToolsetRegistry::Internal::FToolsetAsyncFunctionResultJsonConverter());
 	IModularFeatures::Get().RegisterModularFeature(
@@ -43,15 +37,6 @@ FToolsetRegistryModule::~FToolsetRegistryModule() = default;
 
 /*virtual*/ void FToolsetRegistryModule::ShutdownModule()
 {
-	// Unregister the feature before the registry it forwards to is destroyed, so nothing can
-	// register into a half-destroyed registry.
-	if (Registrar)
-	{
-		IModularFeatures::Get().UnregisterModularFeature(
-			UE::Toolset::IToolsetRegistrar::ModularFeatureName, Registrar.Get());
-		Registrar.Reset();
-	}
-
 	IModularFeatures::Get().UnregisterModularFeature(
 		UE::AsyncFunctionResult::IAsyncFunctionResultJsonConverter::GetModularFeatureName(),
 		JsonConverter.Get());

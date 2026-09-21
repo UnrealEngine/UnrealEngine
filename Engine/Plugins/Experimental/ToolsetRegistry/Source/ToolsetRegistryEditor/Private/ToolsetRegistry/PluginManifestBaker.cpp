@@ -9,10 +9,10 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 
-#include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
@@ -70,7 +70,7 @@ UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer
 	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 	{
 		UClass* Class = *ClassIt;
-		if (!Class->ImplementsInterface(UToolsetProvider::StaticClass()))
+		if (!Class->IsChildOf(UToolsetDefinition::StaticClass()))
 		{
 			continue;
 		}

@@ -4,10 +4,8 @@
 #include "ToolsetRegistry/Module.h"
 
 #if WITH_METADATA
-namespace UE::ToolsetRegistry
-{
-
-TValueOrError<bool, FString> IsFunctionAICallable(const TObjectPtr<const UFunction>& Function)
+TValueOrError<bool, FString>
+UToolsetDefinition::IsFunctionAICallable(const TObjectPtr<const UFunction>& Function)
 {
 	check(Function);
 
@@ -19,17 +17,7 @@ TValueOrError<bool, FString> IsFunctionAICallable(const TObjectPtr<const UFuncti
 
 	if (!Function->HasAllFunctionFlags(FUNC_Static))
 	{
-		// A non-static tool needs an object to run on, and only a class that opts into instance
-		// dispatch has one.
-		const UClass* OwnerClass = Function->GetOwnerClass();
-		const IToolsetProvider* Definition =
-			OwnerClass ? Cast<IToolsetProvider>(OwnerClass->GetDefaultObject()) : nullptr;
-		if (!Definition || !Definition->UsesInstanceDispatch())
-		{
-			return MakeError<FString>(TEXT(
-				"is not static on a class that does not opt into instance dispatch "
-				"(UsesInstanceDispatch)"));
-		}
+		return MakeError<FString>(TEXT("is not static"));
 	}
 
 	static const FName AICallableName(TEXT("AICallable"));
@@ -40,14 +28,14 @@ TValueOrError<bool, FString> IsFunctionAICallable(const TObjectPtr<const UFuncti
 	return MakeValue<bool>(true);
 }
 
-bool IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function)
+bool UToolsetDefinition::IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function)
 {
 	check(Function);
 	static const FName AIRuntimeCallableName(TEXT("AIRuntimeCallable"));
 	return Function->HasMetaData(AIRuntimeCallableName);
 }
 
-EToolAccessMode GetFunctionAccessMode(const TObjectPtr<const UFunction>& Function)
+EToolAccessMode UToolsetDefinition::GetFunctionAccessMode(const TObjectPtr<const UFunction>& Function)
 {
 	check(Function);
 	static const FName AIAccessModeName(TEXT("AIAccessMode"));
@@ -57,7 +45,7 @@ EToolAccessMode GetFunctionAccessMode(const TObjectPtr<const UFunction>& Functio
 	}
 
 	const FString Value = Function->GetMetaData(AIAccessModeName);
-	const TOptional<EToolAccessMode> Mode = ParseAccessMode(Value);
+	const TOptional<EToolAccessMode> Mode = UE::ToolsetRegistry::ParseAccessMode(Value);
 	if (!Mode.IsSet())
 	{
 		UE_LOGF(LogToolsetRegistry, Warning,
@@ -67,25 +55,5 @@ EToolAccessMode GetFunctionAccessMode(const TObjectPtr<const UFunction>& Functio
 		return EToolAccessMode::Execute;
 	}
 	return Mode.GetValue();
-}
-
-}
-
-// Qualified on purpose: unqualified names would resolve back to these same statics.
-TValueOrError<bool, FString> UToolsetDefinition::IsFunctionAICallable(
-	const TObjectPtr<const UFunction>& Function)
-{
-	return UE::ToolsetRegistry::IsFunctionAICallable(Function);
-}
-
-bool UToolsetDefinition::IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function)
-{
-	return UE::ToolsetRegistry::IsFunctionAIRuntimeCallable(Function);
-}
-
-EToolAccessMode UToolsetDefinition::GetFunctionAccessMode(
-	const TObjectPtr<const UFunction>& Function)
-{
-	return UE::ToolsetRegistry::GetFunctionAccessMode(Function);
 }
 #endif

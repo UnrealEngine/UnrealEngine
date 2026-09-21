@@ -9,7 +9,6 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"AsyncFunctionResult",
-					"ToolsetCore",
 					"ToolsetRegistry",
 					"ToolsetRegistryEditor",
 				}

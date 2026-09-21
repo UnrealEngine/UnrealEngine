@@ -879,7 +879,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FFunctionLibraryToolsetTestValidateToolMethods::RunTest(
 	const FString& UnusedParameters)
 {
-	AddExpectedError(TEXT("is not static on a class that does not opt into instance dispatch"),
+	AddExpectedError(TEXT("is not static and will not be added as a Tool."), 
 		EAutomationExpectedMessageFlags::Contains);
 	AddExpectedError(TEXT("is not AICallable or AIRuntimeCallable and will not be added as a Tool."),
 		EAutomationExpectedMessageFlags::Contains);

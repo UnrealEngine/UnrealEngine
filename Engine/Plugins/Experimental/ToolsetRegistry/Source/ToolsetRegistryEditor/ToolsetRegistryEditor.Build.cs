@@ -58,7 +58,6 @@ public class ToolsetRegistryEditor : ModuleRules
 				"PropertyEditor",
 				"PythonScriptPlugin",
 				"SourceControl",
-				"ToolsetCore",
 				"ToolsetRegistryEngine",
 				"UnrealEd",
 			}

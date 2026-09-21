@@ -29,7 +29,6 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "Tests/EnumConverterTest.h"
 #include "Tests/FunctionLibraryToolsetTest.h"
-#include "Tests/InterfaceToolsetTest.h"
 #include "Tests/ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetJson.h"
@@ -3088,14 +3087,6 @@ void FToolsetLibrarySpec::Define()
 			TArray<FSoftClassPath> Subclasses = UToolsetLibrary::GetDerivedClasses(
 				UToolsetDefinition::StaticClass());
 			TestTrue("Subclass", Subclasses.Contains(FSoftClassPath(UFakeToolset::StaticClass())));
-
-			// GetDerivedClasses walks the class hierarchy, so an interface-only toolset is
-			// invisible to it by construction. Assert the gap rather than leave it implied.
-			TestFalse("InterfaceOnlyAbsentFromDerived",
-				Subclasses.Contains(FSoftClassPath(UInterfaceOnlyToolset::StaticClass())));
-			TestTrue("InterfaceOnlyImplementsInterface",
-				UInterfaceOnlyToolset::StaticClass()->ImplementsInterface(
-					UToolsetProvider::StaticClass()));
 		});
 
 		It(TEXT("raises error with null object."), [this]()

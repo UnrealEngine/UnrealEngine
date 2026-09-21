@@ -7,7 +7,6 @@
 #include "UObject/FieldIterator.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 
-#include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/Module.h"
@@ -22,17 +21,11 @@ namespace UE::ToolsetRegistry
 	FFunctionLibraryToolset::FFunctionLibraryToolset(FToolsetManifestEntry&& InEntry) :
 		Entry(MoveTemp(InEntry))
 	{
-		UClass* ResolvedClass = Entry.ToolsetClass.TryLoadClass<UObject>();
+		UClass* ResolvedClass = Entry.ToolsetClass.TryLoadClass<UToolsetDefinition>();
 		checkf(ResolvedClass,
-			TEXT("FFunctionLibraryToolset: could not resolve toolset class %ls "
+			TEXT("FFunctionLibraryToolset: could not resolve UToolsetDefinition class %ls "
 				 "from the baked manifest entry. The manifest does not match the running code; "
 				 "re-cook to regenerate."),
-			*Entry.ToolsetClass.ToString());
-		// Providers share no base, so the load above is constrained only to UObject and a stale
-		// path can resolve to something that is not a toolset.
-		checkf(ResolvedClass->ImplementsInterface(UToolsetProvider::StaticClass()),
-			TEXT("FFunctionLibraryToolset: manifest class %ls does not implement IToolsetProvider. "
-				 "The manifest does not match the running code; re-cook to regenerate."),
 			*Entry.ToolsetClass.ToString());
 		ToolsetClass = ResolvedClass;
 		ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ResolvedClass);
@@ -54,14 +47,13 @@ namespace UE::ToolsetRegistry
 			return UnknownVersion;
 		}
 
-		const IToolsetProvider* Definition =
-			Cast<IToolsetProvider>(Toolset.Get()->GetDefaultObject());
-		if (!ensure(Definition))
+		const UToolsetDefinition* ToolsetInterface = Cast<UToolsetDefinition>(Toolset.Get()->GetDefaultObject());
+		if (!ensure(ToolsetInterface))
 		{
 			return UnknownVersion;
 		}
 
-		return Definition->GetToolsetVersion();
+		return ToolsetInterface->GetToolsetVersion();
 	}
 
 	TArray<FName> FFunctionLibraryToolset::GetToolsToHide() const
@@ -72,8 +64,8 @@ namespace UE::ToolsetRegistry
 			return {};
 		}
 
-		UObject* CDO = Toolset.Get()->GetDefaultObject();
-		if (!ensure(Cast<IToolsetProvider>(CDO)))
+		const UToolsetDefinition* Definition = Cast<UToolsetDefinition>(Toolset.Get()->GetDefaultObject());
+		if (!ensure(Definition))
 		{
 			return {};
 		}
@@ -88,16 +80,14 @@ namespace UE::ToolsetRegistry
 		TArray<FName> Hidden;
 		for (const TScriptInterface<IToolsetPermissionProvider>& Provider : Registry->GetToolsetPermissionProviders())
 		{
-			// Execute_ rather than calling through the interface pointer: these are Blueprint
-			// events, so the generated thunk is what routes to an override.
-			if (IToolsetProvider::Execute_IsToolsetHidden(CDO, Provider))
+			if (Definition->IsToolsetHidden(Provider))
 			{
 				TArray<FName> EveryTool;
 				Entry.Tools.GenerateKeyArray(EveryTool);
 				return EveryTool;
 			}
 
-			for (const FName& ToolName : IToolsetProvider::Execute_GetToolsToHide(CDO, Provider))
+			for (const FName& ToolName : Definition->GetToolsToHide(Provider))
 			{
 				Hidden.AddUnique(ToolName);
 			}
@@ -155,31 +145,6 @@ namespace UE::ToolsetRegistry
 		return FToolsetJsonSchema(VisibleSchema);
 	}
 
-	UObject* FFunctionLibraryToolset::ResolveDispatchTarget() const
-	{
-		const TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
-		if (!Toolset)
-		{
-			return nullptr;
-		}
-
-		UObject* CDO = Toolset.Get()->GetDefaultObject();
-		const IToolsetProvider* Definition = Cast<IToolsetProvider>(CDO);
-		if (!ensure(Definition))
-		{
-			// The constructor rejects a class that does not implement the interface, but that
-			// check is compiled out of shipping. Refuse rather than dispatch tools onto a class
-			// that is not a toolset; the caller reports it as an unresolved target.
-			return nullptr;
-		}
-
-		if (!Definition->UsesInstanceDispatch())
-		{
-			return CDO;
-		}
-		return Definition->ResolveToolDispatchTarget();
-	}
-
 	void FFunctionLibraryToolset::GenerateToolCallObjects()
 	{
 		Tools.Empty();
@@ -190,14 +155,8 @@ namespace UE::ToolsetRegistry
 			return;
 		}
 
-		UObject* Target = ResolveDispatchTarget();
-		if (!Target)
-		{
-			// Instance dispatch with no instance yet. ExecuteToolInternal retries the
-			// resolution on every call, so this is recoverable rather than fatal.
-			return;
-		}
-		BoundDispatchTarget = Target;
+		UObject* CDO = Toolset->GetDefaultObject();
+		check(CDO);
 
 		for (const TPair<FName, FToolsetToolManifestEntry>& Pair : Entry.Tools)
 		{
@@ -213,7 +172,7 @@ namespace UE::ToolsetRegistry
 			Tools.Add(
 				Function->GetName(),
 				FObjectFunctionToolCall::Create(
-					TNotNull<UObject*>(Target),
+					TNotNull<UObject*>(CDO),
 					TNotNull<UFunction*>(Function),
 					Pair.Value));
 		}
@@ -228,19 +187,6 @@ namespace UE::ToolsetRegistry
 		if (!Toolset)
 		{
 			return FStringValueOrErrorFuture::MakeError(TEXT("Invalid Toolset Class"));
-		}
-
-		UObject* Target = ResolveDispatchTarget();
-		if (!Target)
-		{
-			return FStringValueOrErrorFuture::MakeError(FString::Printf(
-				TEXT("Toolset %s uses instance dispatch but its dispatch target could not be "
-					 "resolved. The instance does not exist yet, or has been destroyed."),
-				*ToolsetName));
-		}
-		if (Target != BoundDispatchTarget.Get())
-		{
-			GenerateToolCallObjects();
 		}
 
 		// A tool the definition withholds must be indistinguishable from one that does not exist,

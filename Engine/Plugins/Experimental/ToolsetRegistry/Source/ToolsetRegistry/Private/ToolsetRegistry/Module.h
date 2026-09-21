@@ -7,11 +7,7 @@
 #include "Logging/LogMacros.h"
 #include "Templates/UniquePtr.h"
 
-namespace UE::ToolsetRegistry
-{
-	class FToolsetRegistry;
-	class FToolsetRegistrarImpl;
-}
+namespace UE::ToolsetRegistry { class FToolsetRegistry; }
 namespace UE::ToolsetRegistry::Internal { class FToolsetAsyncFunctionResultJsonConverter; }
 
 //
@@ -33,6 +29,5 @@ public:
 
 private:
 	TUniquePtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
-	TUniquePtr<UE::ToolsetRegistry::FToolsetRegistrarImpl> Registrar;
 	TUniquePtr<UE::ToolsetRegistry::Internal::FToolsetAsyncFunctionResultJsonConverter> JsonConverter;
 };

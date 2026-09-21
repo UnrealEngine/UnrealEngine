@@ -3,17 +3,10 @@
 #pragma once
 
 #include "AutomationState.h"
-#include "Containers/Ticker.h"
-#include "EditorSubsystem.h"
-#include "IAutomationControllerManager.h"
-#include "ToolsetCore/ToolsetProvider.h"
 #include "AsyncFunctionResult/AsyncFunctionResultBool.h"
-#include "UObject/StrongObjectPtr.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "AutomationTestToolset.generated.h"
-
-class FSubsystemCollectionBase;
-class ISessionManager;
 
 /** A single automation test's outcome within an FAutomationTestRunResults. */
 USTRUCT(BlueprintType)
@@ -135,8 +128,7 @@ struct FAutomationControllerStatus
  *
  * Wraps the IAutomationControllerManager API (the same backend the Session
  * Frontend uses) to let MCP clients list available tests, run them, and
- * retrieve results. Owns the automation controller lifecycle, handling session
- * discovery, worker communication, and test execution polling.
+ * retrieve results.
  *
  * Typical workflow:
  *   1. DiscoverTests() once per session to initialize workers and load the test list.
@@ -146,24 +138,11 @@ struct FAutomationControllerStatus
  *   5. StopTests() to abort if needed.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class UAutomationTestToolset : public UEditorSubsystem, public IToolsetProvider
+class UAutomationTestToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
 public:
-
-	AUTOMATIONTESTTOOLSET_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-
-	AUTOMATIONTESTTOOLSET_API virtual void Deinitialize() override;
-
-	// The tools read and drive the live automation controller this subsystem owns, so they run on
-	// the subsystem instance rather than the class default object.
-	virtual bool UsesInstanceDispatch() const override
-	{
-		return true;
-	}
-
-	AUTOMATIONTESTTOOLSET_API virtual UObject* ResolveToolDispatchTarget() const override;
 
 	/** Initialize automation worker discovery and load the test list.
 	 * Must be called once before ListTests or RunTests. Takes several seconds
@@ -173,21 +152,21 @@ public:
 	 * @param bForceRediscover  When true, bypass the cached report tree and re-poll
 	 *   workers. Used after reloading Python test modules mid-session. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "AutomationTestToolset")
-	AUTOMATIONTESTTOOLSET_API UAsyncFunctionResultBool* DiscoverTests(bool bForceRediscover = false);
+	static AUTOMATIONTESTTOOLSET_API UAsyncFunctionResultBool* DiscoverTests(bool bForceRediscover = false);
 
 	/** List available automation tests. Requires DiscoverTests() to have completed.
 	 * @param NameFilter  Optional substring filter applied to the test's full path.
 	 * @param TagFilter   Optional substring filter applied to the test's tags.
 	 * @param Limit       Maximum number of tests to return (0 = unlimited, default 200). */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "AutomationTestToolset")
-	AUTOMATIONTESTTOOLSET_API FAutomationTestListResult ListTests(const FString& NameFilter = TEXT(""), const FString& TagFilter = TEXT(""), int32 Limit = 200);
+	static AUTOMATIONTESTTOOLSET_API FAutomationTestListResult ListTests(const FString& NameFilter = TEXT(""), const FString& TagFilter = TEXT(""), int32 Limit = 200);
 
 	/** Run a set of automation tests by name. Requires DiscoverTests() to have completed.
 	 * Starts executing the specified tests and returns an async result that
 	 * completes with a summary when all tests finish.
 	 * @param TestNames  Array of full test paths as returned by ListTests. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "AutomationTestToolset")
-	AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultAutomationTestRun* RunTests(const TArray<FString>& TestNames);
+	static AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultAutomationTestRun* RunTests(const TArray<FString>& TestNames);
 
 	/** Run automation tests selected by a filter expression. Requires DiscoverTests()
 	 * to have completed. Much faster than RunTests when targeting a large batch
@@ -205,95 +184,21 @@ public:
 	 * Returns an async result that completes with the same summary shape as RunTests.
 	 * @param FilterExpression  Filter expression as described above. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "AutomationTestToolset")
-	AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultAutomationTestRun* RunTestsByFilter(const FString& FilterExpression);
+	static AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultAutomationTestRun* RunTestsByFilter(const FString& FilterExpression);
 
 	/** Get detailed results for the current or most recent test run.
 	 * Requires DiscoverTests() to have completed. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "AutomationTestToolset")
-	AUTOMATIONTESTTOOLSET_API FAutomationTestRunResults GetTestResults();
+	static AUTOMATIONTESTTOOLSET_API FAutomationTestRunResults GetTestResults();
 
 	/** Get a lightweight status snapshot of the automation controller.
 	 * Requires DiscoverTests() to have completed. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "AutomationTestToolset")
-	AUTOMATIONTESTTOOLSET_API FAutomationControllerStatus GetTestStatus();
+	static AUTOMATIONTESTTOOLSET_API FAutomationControllerStatus GetTestStatus();
 
 	/** Stop all currently running tests. Requires DiscoverTests() to have completed.
 	 * If a RunTests async result is pending, it will be completed with an error.
 	 * @return True if the stop request was issued successfully. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "AutomationTestToolset")
-	AUTOMATIONTESTTOOLSET_API bool StopTests();
-
-	/** Register or unregister the toolset with UToolsetRegistry at runtime. */
-	void SetToolsetEnabled(bool bEnabled);
-
-	/** Get the automation controller. */
-	IAutomationControllerManagerPtr GetAutomationController() const { return AutomationController; }
-
-	/** Whether workers have been found and the test list is populated. */
-	bool IsControllerReady() const { return bControllerReady; }
-
-private:
-
-	static constexpr float DiscoveryTimeoutSeconds = 60.0f;
-
-	/** Load SessionServices and begin polling for the local session.
-	 * Once found, requests available automation workers. */
-	void RequestWorkerDiscovery();
-
-	/** Store a pending async result that will resolve when test discovery completes. */
-	void SetPendingDiscoveryResult(UAsyncFunctionResultBool* InResult);
-
-	/** Store a pending async result for the current test run.
-	 * Resolves with a run summary when tests finish. */
-	void SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames);
-
-	/** Start polling for test completion. Call after RunTests() has started execution. */
-	void EnableRunResultPolling();
-
-	/** Build a run results summary for the given test names from the controller's report tree. */
-	static FAutomationTestRunResults BuildRunResults(const IAutomationControllerManagerPtr& Controller, const TSet<FString>& TestNames);
-
-	/** Recursively collect leaf (runnable) reports from a report tree. */
-	static void CollectLeafReports(const TArray<TSharedPtr<IAutomationReport>>& Reports, TArray<TSharedPtr<IAutomationReport>>& OutLeaves);
-
-	bool OnTick(float DeltaTime);
-
-	void HandleTestsAvailable(EAutomationControllerModuleState::Type State);
-
-	void HandleTestsRefreshed();
-
-	void CompleteTestRun();
-
-	TSharedPtr<ISessionManager> SessionManager;
-
-	IAutomationControllerManagerPtr AutomationController;
-
-	TStrongObjectPtr<UAsyncFunctionResultBool> PendingDiscoveryResult;
-
-	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> PendingRunResult;
-
-	TSet<FString> RunningTestNames;
-
-	FTSTicker::FDelegateHandle TickerHandle;
-
-	FDelegateHandle TestsAvailableHandle;
-
-	FDelegateHandle TestsRefreshedHandle;
-
-	float DiscoveryElapsedSeconds = 0.0f;
-
-	bool bToolsetRegistered = false;
-
-	bool bControllerReady = false;
-
-	bool bDiscoveryRequested = false;
-
-	bool bWorkersRequested = false;
-
-	bool bWaitingForResults = false;
-
-	/** RunTestsByFilter narrows the report tree via SetFilter; when set, the filter is reset to
-	 *  empty and visible tests re-enabled once the run completes, so subsequent ListTests and
-	 *  DiscoverTests calls see the full test set. */
-	bool bRestoreFilterOnComplete = false;
+	static AUTOMATIONTESTTOOLSET_API bool StopTests();
 };
