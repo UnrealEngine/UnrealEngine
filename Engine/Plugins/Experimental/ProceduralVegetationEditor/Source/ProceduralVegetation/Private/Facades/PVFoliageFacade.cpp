@@ -18,6 +18,8 @@ namespace PV::Facades
 		, Collection(&InCollection)
 		, FoliageInfoUseAsMaskAttribute(InCollection, FoliageAttributeNames::FoliageUseAsMask, GroupNames::FoliageNamesGroup)
 		, FoliageInfoNamesAttribute(InCollection, FoliageAttributeNames::FoliageName, GroupNames::FoliageNamesGroup)
+		, FoliageInfoMeshPathAttribute(InCollection, FoliageAttributeNames::FoliageMeshPath, GroupNames::FoliageNamesGroup)
+		, FoliageInfoMeshTransientAttribute(InCollection, FoliageAttributeNames::FoliageMeshTransient, GroupNames::FoliageNamesGroup)
 		, FoliageInfoLightAttribute(InCollection, FoliageAttributeNames::FoliageAttributeLight, GroupNames::FoliageNamesGroup)
 		, FoliageInfoScaleAttribute(InCollection, FoliageAttributeNames::FoliageAttributeScale, GroupNames::FoliageNamesGroup)
 		, FoliageInfoTipAttribute(InCollection, FoliageAttributeNames::FoliageAttributeTip, GroupNames::FoliageNamesGroup)
@@ -52,6 +54,8 @@ namespace PV::Facades
 		, Collection(nullptr)
 		, FoliageInfoUseAsMaskAttribute(InCollection, FoliageAttributeNames::FoliageUseAsMask, GroupNames::FoliageNamesGroup)
 		, FoliageInfoNamesAttribute(InCollection, FoliageAttributeNames::FoliageName, GroupNames::FoliageNamesGroup)
+		, FoliageInfoMeshPathAttribute(InCollection, FoliageAttributeNames::FoliageMeshPath, GroupNames::FoliageNamesGroup)
+		, FoliageInfoMeshTransientAttribute(InCollection, FoliageAttributeNames::FoliageMeshTransient, GroupNames::FoliageNamesGroup)
 		, FoliageInfoLightAttribute(InCollection, FoliageAttributeNames::FoliageAttributeLight, GroupNames::FoliageNamesGroup)
 		, FoliageInfoScaleAttribute(InCollection, FoliageAttributeNames::FoliageAttributeScale, GroupNames::FoliageNamesGroup)
 		, FoliageInfoTipAttribute(InCollection, FoliageAttributeNames::FoliageAttributeTip, GroupNames::FoliageNamesGroup)
@@ -105,6 +109,8 @@ namespace PV::Facades
  
 		FoliageInfoUseAsMaskAttribute.Add();
 		FoliageInfoNamesAttribute.Add();
+		FoliageInfoMeshPathAttribute.Add();
+		FoliageInfoMeshTransientAttribute.Add();
 		FoliageInfoLightAttribute.Add();
 		FoliageInfoScaleAttribute.Add();
 		FoliageInfoTipAttribute.Add();
@@ -529,7 +535,7 @@ namespace PV::Facades
 	void FFoliageFacade::SetMaskFoliageEntry(const int32 Index, const bool InUseAsMask)
 	{
 		check(!IsConst());
-		if (IsValid() && FoliageInfoUseAsMaskAttribute.IsValidIndex(Index))
+		if (FoliageInfoUseAsMaskAttribute.IsValid() && FoliageInfoUseAsMaskAttribute.IsValidIndex(Index))
 		{
 			FoliageInfoUseAsMaskAttribute.ModifyAt(Index, InUseAsMask);
 		}
@@ -541,16 +547,26 @@ namespace PV::Facades
 		
 		if (IsValid() && Index > -1)
 		{
-			if (FoliageInfoUseAsMaskAttribute.IsValidIndex(Index))
+			if (FoliageInfoUseAsMaskAttribute.IsValid() && FoliageInfoUseAsMaskAttribute.IsValidIndex(Index))
 			{
 				ReturnData.bUseAsMask = FoliageInfoUseAsMaskAttribute.Get()[Index];
 			}
 			
 			if (FoliageInfoNamesAttribute.IsValidIndex(Index))
 			{
-				ReturnData.Mesh = FoliageInfoNamesAttribute.Get()[Index];
+				ReturnData.Name = FName(FoliageInfoNamesAttribute.Get()[Index]);
 			}
- 
+
+			if (FoliageInfoMeshPathAttribute.IsValid() && FoliageInfoMeshPathAttribute.IsValidIndex(Index))
+			{
+				ReturnData.Mesh = FoliageInfoMeshPathAttribute.Get()[Index];
+			}
+
+			if (FoliageInfoMeshTransientAttribute.IsValid() && FoliageInfoMeshTransientAttribute.IsValidIndex(Index))
+			{
+				ReturnData.bMeshTransient = FoliageInfoMeshTransientAttribute.Get()[Index];
+			}
+
 			if (FoliageInfoLightAttribute.IsValidIndex(Index))
 			{
 				ReturnData.Attributes.Light = FoliageInfoLightAttribute.Get()[Index];
@@ -672,14 +688,6 @@ namespace PV::Facades
 		}
 	}
  
-	void FFoliageFacade::SetFoliageName(int32 Index, const FString& Input)
-	{
-		check(!IsConst());
-		if (IsValid() && FoliageInfoNamesAttribute.IsValidIndex(Index))
-		{
-			FoliageInfoNamesAttribute.ModifyAt(Index, Input);
-		}
-	}
 
 	FString FFoliageFacade::GetFoliageName(const int32 Index) const
 	{
@@ -691,43 +699,26 @@ namespace PV::Facades
 		return FString();
 	}
  
-	TArray<FString> FFoliageFacade::GetFoliageNames() const
+	FString FFoliageFacade::GetFoliageMeshPath(const int32 Index) const
 	{
-		TArray<FString> FoliageNames;
-		
-		if (FoliageInfoNamesAttribute.IsValid())
+		if (FoliageInfoMeshPathAttribute.IsValid() && FoliageInfoMeshPathAttribute.IsValidIndex(Index))
 		{
-			return FoliageInfoNamesAttribute.Get().GetConstArray();
+			return FoliageInfoMeshPathAttribute[Index];
 		}
- 
-		return FoliageNames;
+
+		return FString();
 	}
 
-	void FFoliageFacade::SetFoliageNamesFromIndex(const TArray<FString>& InputArray, const int32 StartIndex)
+	TArray<FString> FFoliageFacade::GetFoliageMeshPaths() const
 	{
-		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(FoliageInfoNamesAttribute, InputArray, StartIndex);
+		if (FoliageInfoMeshPathAttribute.IsValid())
+		{
+			return FoliageInfoMeshPathAttribute.Get().GetConstArray();
+		}
+
+		return TArray<FString>();
 	}
 
-	void FFoliageFacade::SetFoliageNames(const TArray<FString>& InputNames)
-	{
-		check(!IsConst());
-		Collection->EmptyGroup(GroupNames::FoliageNamesGroup);
-		Collection->AddElements(InputNames.Num(), GroupNames::FoliageNamesGroup);
-		for (int32 Index = 0; Index < InputNames.Num(); ++Index)
-		{
-			FoliageInfoNamesAttribute.Modify()[Index] = InputNames[Index];
-		}
-	}
- 
-	void FFoliageFacade::SetFoliageInfo(const int32 Index, const FString& Input)
-	{
-		check(!IsConst());
-		if (IsValid() && FoliageInfoNamesAttribute.IsValidIndex(Index))
-		{
-			FoliageInfoNamesAttribute.ModifyAt(Index, Input);
-		}
-	}
- 
 	void FFoliageFacade::SetFoliageInfos(const TArray<FPVFoliageInfo>& Infos)
 	{
 		check(!IsConst());
@@ -737,9 +728,11 @@ namespace PV::Facades
 		for (int32 Index = 0; Index < Infos.Num(); ++Index)
 		{
 			const FPVFoliageInfo& Info = Infos[Index];
-			
+
 			FoliageInfoUseAsMaskAttribute.Modify()[Index] = Info.bUseAsMask;
-			FoliageInfoNamesAttribute.Modify()[Index] = Info.Mesh.ToString();
+			FoliageInfoNamesAttribute.Modify()[Index] = Info.Name.IsNone() ? FString() : Info.Name.ToString();
+			FoliageInfoMeshPathAttribute.Modify()[Index] = Info.Mesh.ToString();
+			FoliageInfoMeshTransientAttribute.Modify()[Index] = Info.bMeshTransient;
 			FoliageInfoScaleAttribute.Modify()[Index] = Info.Attributes.Scale;
 			FoliageInfoLightAttribute.Modify()[Index] = Info.Attributes.Light;
 			FoliageInfoTipAttribute.Modify()[Index] = Info.Attributes.Tip;
@@ -761,7 +754,9 @@ namespace PV::Facades
 			const FPVFoliageInfo& Info = Infos[Index - PrevSize];
 
 			FoliageInfoUseAsMaskAttribute.Modify()[Index] = Info.bUseAsMask;
-			FoliageInfoNamesAttribute.Modify()[Index] = Info.Mesh.ToString();
+			FoliageInfoNamesAttribute.Modify()[Index] = Info.Name.IsNone() ? FString() : Info.Name.ToString();
+			FoliageInfoMeshPathAttribute.Modify()[Index] = Info.Mesh.ToString();
+			FoliageInfoMeshTransientAttribute.Modify()[Index] = Info.bMeshTransient;
 			FoliageInfoScaleAttribute.Modify()[Index] = Info.Attributes.Scale;
 			FoliageInfoLightAttribute.Modify()[Index] = Info.Attributes.Light;
 			FoliageInfoTipAttribute.Modify()[Index] = Info.Attributes.Tip;

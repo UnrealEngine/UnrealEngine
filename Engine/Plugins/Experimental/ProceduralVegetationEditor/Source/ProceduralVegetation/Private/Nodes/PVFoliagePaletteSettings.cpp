@@ -374,6 +374,7 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
 			else
 			{
 				FoliageInfo.Mesh = TSoftObjectPtr<UObject>(PinMeshData->GetMeshPath());
+				FoliageInfo.bMeshTransient = PinMeshData->GetBakeState() == EPVFoliagePaletteMeshBakeState::Transient;
 				bIsPinDriven = true;
 			}
 		}

@@ -9,9 +9,8 @@
 #include "ProceduralVegetationEditorModule.h"
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
-
 #include "Exporter/PVMeshExporter.h"
-
+#include "Helpers/PVUtilities.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/UObjectToken.h"
 
@@ -228,6 +227,8 @@ bool FPVExporter::ValidateExportEntries()
 	{
 		const FPVExportParams& ExportParams = ExportEntry->Settings->ExportSettings;
 
+		bool bIsEntryValid = true;
+
 		if (FString PathError; !ExportParams.Validate(PathError))
 		{
 			const TSharedRef<FTokenizedMessage> Error = Messages.Error(
@@ -239,6 +240,27 @@ bool FPVExporter::ValidateExportEntries()
 			);
 			Error->AddToken(FUObjectToken::Create(ExportEntry->Settings));
 			bIsValid = false;
+			bIsEntryValid = false;
+		}
+
+		const TArray<FString> TransientFoliage = PV::Utilities::GetTransientFoliageNames(*ExportEntry->OutputCollection);
+
+		if (!TransientFoliage.IsEmpty())
+		{
+			TSharedRef<FTokenizedMessage> Error = Messages.Error(
+				FText::Format(
+					LOCTEXT("ExportFailed_TransientFoliageMesh", "Foliage with a transient mesh cannot be exported from node \"{0}\": {1}. Bake the mesh on the Foliage Generator first."),
+					ExportEntry->Node->GetDefaultTitle(),
+					FText::FromString(FString::Join(TransientFoliage, TEXT(", ")))
+				)
+			);
+			Error->AddToken(FUObjectToken::Create(ExportEntry->Settings));
+			bIsValid = false;
+			bIsEntryValid = false;
+		}
+
+		if (!bIsEntryValid)
+		{
 			continue;
 		}
 

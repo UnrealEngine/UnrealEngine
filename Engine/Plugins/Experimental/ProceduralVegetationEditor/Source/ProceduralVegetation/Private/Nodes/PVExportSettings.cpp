@@ -14,6 +14,7 @@
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
 
+#include "Helpers/PVUtilities.h"
 #include "Misc/PackageName.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -22,6 +23,27 @@
 
 
 #define LOCTEXT_NAMESPACE "PVExportSettings"
+
+namespace
+{
+	bool ValidateFoliageMeshesAreBaked(const FManagedArrayCollection& InCollection, FPCGContext* InContext)
+	{
+		const TArray<FString> TransientEntries = PV::Utilities::GetTransientFoliageNames(InCollection);
+
+		if (TransientEntries.IsEmpty())
+		{
+			return true;
+		}
+
+		PCGLog::LogErrorOnGraph(
+			FText::Format(
+				LOCTEXT("TransientFoliageMesh", "Foliage with a transient mesh cannot be exported: {0}. Bake the mesh on the Foliage Generator first."),
+				FText::FromString(FString::Join(TransientEntries, TEXT(", ")))),
+			InContext);
+
+		return false;
+	}
+}
 
 #if WITH_EDITOR
 FLinearColor UPVExportSettings::GetNodeTitleColor() const
@@ -180,6 +202,11 @@ bool FPVExportElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 
 			if (!PVExport::ValidateIncomingChain(*InputData, Settings->ExportSettings, InContext))
+			{
+				return true;
+			}
+			
+			if (!ValidateFoliageMeshesAreBaked(InputData->GetCollection(), InContext))
 			{
 				return true;
 			}

@@ -103,13 +103,12 @@ namespace PV::Facades
 		bool IsMaskFoliageEntry(int32 Index) const;
 		
 		void SetMaskFoliageEntry(int32 Index, bool InUseAsMask);
-
 		FString GetFoliageName(int32 Index) const;
- 
-		TArray<FString> GetFoliageNames() const;
-		
-		void SetFoliageNamesFromIndex(const TArray<FString>& InputArray, const int32 StartIndex);
- 
+
+		FString GetFoliageMeshPath(int32 Index) const;
+
+		TArray<FString> GetFoliageMeshPaths() const;
+
 		int32 NumFoliageInfo() const { return FoliageInfoNamesAttribute.Num(); };
  
 		FPVFoliageInfo GetFoliageInfo(const int32 Index) const;
@@ -129,13 +128,7 @@ namespace PV::Facades
 		void SetNormalVector(int32 Index, const FVector3f& Input);
  
 		void SetScale(int32 Index, float Input);
- 
-		void SetFoliageName(int32 Index, const FString& Input);
- 
-		void SetFoliageNames(const TArray<FString>& InputNames);
- 
-		void SetFoliageInfo(const int32 Index, const FString& Input);
- 
+
 		void SetFoliageInfos(const TArray<FPVFoliageInfo>& Infos);
  
 		int32 AppendFoliageInfos(const TArray<FPVFoliageInfo>& Infos);
@@ -194,6 +187,8 @@ namespace PV::Facades
  
 		TManagedArrayAccessor<bool> FoliageInfoUseAsMaskAttribute;
 		TManagedArrayAccessor<FString> FoliageInfoNamesAttribute;
+		TManagedArrayAccessor<FString> FoliageInfoMeshPathAttribute;
+		TManagedArrayAccessor<bool> FoliageInfoMeshTransientAttribute;
 		TManagedArrayAccessor<float> FoliageInfoLightAttribute;
 		TManagedArrayAccessor<float> FoliageInfoScaleAttribute;
 		TManagedArrayAccessor<float> FoliageInfoTipAttribute;

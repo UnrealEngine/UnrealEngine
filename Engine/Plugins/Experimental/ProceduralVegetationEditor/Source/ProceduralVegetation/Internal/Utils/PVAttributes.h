@@ -638,6 +638,8 @@ PV_DEFINE_ATTRIBUTE(FoliageInstanceID, int32, AttributeNames::FoliageInstanceIDS
 
 // FoliageNames Attributes
 PV_DEFINE_ATTRIBUTE(FoliageName, FString, AttributeNames::FoliageNameStr, GroupNames::FoliageNamesGroupStr);
+PV_DEFINE_ATTRIBUTE(FoliageMeshPath, FString, AttributeNames::FoliageMeshPathStr, GroupNames::FoliageNamesGroupStr);
+PV_DEFINE_ATTRIBUTE(FoliageMeshTransient, bool, AttributeNames::FoliageMeshTransientStr, GroupNames::FoliageNamesGroupStr);
 
 // Details Attributes
 PV_DEFINE_ATTRIBUTE(DetailLeafPhyllotaxy, TArray<float>, AttributeNames::LeafPhyllotaxyStr, GroupNames::DetailsGroupStr);

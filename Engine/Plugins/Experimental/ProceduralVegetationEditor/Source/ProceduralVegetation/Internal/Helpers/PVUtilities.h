@@ -30,6 +30,8 @@ namespace PV::Utilities
 
 	bool PROCEDURALVEGETATION_API IsValidGrowthData(const FManagedArrayCollection& Collection);
 
+	TArray<FString> PROCEDURALVEGETATION_API GetTransientFoliageNames(const FManagedArrayCollection& InCollection);
+
 	template <typename T>
 	TArray<T> LerpArrayElements(const TArray<T>& InArray1, const TArray<T>& InArray2, const float Alpha);
 

@@ -531,7 +531,7 @@ PV_FOLIAGE_PROJECTION_TEST(NameIdsAreRebasedOntoTheTargetsOwnPalette)
 		const int32 ExpectedNameID = SourceNameIDs[InstanceIndex] - SourcePaletteOffset + ExpectedTargetPaletteOffset;
 		UTEST_EQUAL(What + TEXT(" name id is rebased onto the target's palette"), TargetNameIDs[InstanceIndex], ExpectedNameID);
 		UTEST_EQUAL(What + TEXT(" resolves to the mesh it was distributed with"),
-			TargetFacade.GetFoliageName(TargetNameIDs[InstanceIndex]),
+			TargetFacade.GetFoliageMeshPath(TargetNameIDs[InstanceIndex]),
 			Palette[SourceNameIDs[InstanceIndex] - SourcePaletteOffset].Mesh.ToString());
 	}
 
@@ -638,7 +638,7 @@ PV_FOLIAGE_PROJECTION_TEST(AChainedDistributorAppendsOnlyItsOwnPalettesInstances
 		UTEST_EQUAL(What + TEXT(" of the second run follows it exactly once"),
 			AfterSecond[NumSourceInstances + InstanceIndex], SecondRun[InstanceIndex].InstanceID);
 		UTEST_EQUAL(What + TEXT(" of the second run resolves to its own palette row"),
-			TargetFacade.GetFoliageName(TargetNameIDs[NumSourceInstances + InstanceIndex]),
+			TargetFacade.GetFoliageMeshPath(TargetNameIDs[NumSourceInstances + InstanceIndex]),
 			SecondPalette[SecondRun[InstanceIndex].PaletteRow].Mesh.ToString());
 	}
 
