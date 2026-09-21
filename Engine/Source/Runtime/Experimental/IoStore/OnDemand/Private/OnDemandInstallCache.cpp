@@ -1593,6 +1593,8 @@ FResult FCas::Configure(const FOnDemandInstallCasConfig& Config)
 {
 	using namespace UE::IoStore::OnDemand;
 
+	// Chunks are staged in units of at least a MiB, so a block smaller than that cannot hold one.
+	const uint32 MinSupportedBlockSize = (1 << 20);
 	const uint32 MaxSupportedBlockSize = (256 << 20);
 
 	if (Config.MinBlockSize > MaxSupportedBlockSize)
@@ -1605,6 +1607,13 @@ FResult FCas::Configure(const FOnDemandInstallCasConfig& Config)
 	{
 		return MakeCasError<void>(
 			CasType, ECasErrorCode::InitializeFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("MaxBlockSize must be less than %i"), MaxSupportedBlockSize));
+	}
+
+	if (Config.MaxBlockSize < MinSupportedBlockSize)
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::InitializeFailed, EIoErrorCode::InvalidParameter,
+			FString::Printf(TEXT("MaxBlockSize must be at least %u, is a KB/MB/GB suffix missing?"), MinSupportedBlockSize));
 	}
 
 	if (Config.MinBlockSize > Config.MaxBlockSize)
@@ -4140,9 +4149,11 @@ FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, ui
 
 		if (Info.FileSize > CacheState->Cas.GetMaxBlockSize())
 		{
-			UE_LOGFMT(LogIoStoreOnDemand, Error, "CAS {CasType} Block {BlockId} has total size {BlockSize} which is greater than max block size {MaxBlockSize}", 
+			// A chunk larger than a whole block gets an over sized block of its own, 
+			// and any blocks written before MaxBlockSize might have been lowered survive on disk until reclaimed.
+			// The block still purges and defrags normally.
+			UE_LOGFMT(LogIoStoreOnDemand, Warning, "CAS {CasType} Block {BlockId} has total size {BlockSize} which is greater than max block size {MaxBlockSize}",
 				LexToString(CacheState->Cas.GetType()), Kv.Key.Id, Info.FileSize, CacheState->Cas.GetMaxBlockSize());
-			ensure(false);
 		}
 
 		if (Info.RefSize < Info.FileSize)
@@ -5953,6 +5964,18 @@ FResult FOnDemandInstallCache::ForceFlushPendingChunks(FCacheState& CacheState, 
 	return Result;
 }
 
+/**
+ * Whether a chunk of ChunkSize has to go to a new CAS block rather than the one currently holding BlockBytes.
+ *
+ * BlockBytes covers everything already committed to the block, both bytes appended by an earlier flush and chunks
+ * staged by the current one. An empty block always accepts the chunk, otherwise
+ * a chunk larger than a whole block could never be written at all.
+ */
+static bool ShouldStartNewCasBlock(uint64 BlockBytes, uint64 ChunkSize, uint64 MaxBlockSize)
+{
+	return BlockBytes > 0 && BlockBytes + ChunkSize > MaxBlockSize;
+}
+
 FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int32& OutFlushedChunkCount)
 {
 	using namespace UE::IoStore::OnDemand;
@@ -6052,7 +6075,9 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		{
 			const uint64 ChunkSize = Chunks.Chunks[ChunkIdx].GetSize();
 
-			if (CasBlockOffset > 0 && CasBlockOffset + Ar.Tell() + ChunkSize > CacheState.Cas.GetMaxBlockSize())
+			const uint64 BlockBytes = uint64(CasBlockOffset) + uint64(Ar.Tell());
+
+			if (ShouldStartNewCasBlock(BlockBytes, ChunkSize, CacheState.Cas.GetMaxBlockSize()))
 			{
 				break;
 			}
@@ -6063,11 +6088,15 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 				break;
 			}
 
-			if (!ensure(ChunkSize <= uint64(CacheState.Cas.GetMaxBlockSize())))
+			if (ChunkSize > uint64(CacheState.Cas.GetMaxBlockSize()))
 			{
-				UE_LOGFMT(LogIoStoreOnDemand, Error, "{CasType} CAS - Chunk is larger then block size ({ChunkAddr})",
-					("CasType", LexToString(CacheState.Cas.GetType())), 
-					("ChunkAddr", LexToString(Chunks.ChunkAddrs[ChunkIdx])));
+				// The chunk will get an oversized block of its own rather than failing the install
+				UE_LOGFMT(LogIoStoreOnDemand, Warning,
+					"{CasType} CAS - Chunk is larger then block size ({ChunkAddr}), chunk size {ChunkSize}, max block size {MaxBlockSize}",
+					("CasType", LexToString(CacheState.Cas.GetType())),
+					("ChunkAddr", LexToString(Chunks.ChunkAddrs[ChunkIdx])),
+					("ChunkSize", ChunkSize),
+					("MaxBlockSize", CacheState.Cas.GetMaxBlockSize()));
 			}
 
 			const FIoBuffer& Chunk = Chunks.Chunks[ChunkIdx];
@@ -6087,7 +6116,11 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			UE_LOGF(LogIoStoreOnDemand, Log, "Writing %.2lf MiB to %ls CAS block %u",
 				ToMiB(Ar.Tell()), LexToString(CacheState.Cas.GetType()), CurrentBlockId.Id);
 
-			check(CasBlockOffset + BytesToWrite <= CacheState.Cas.GetMaxBlockSize());
+			// A chunk larger than a whole block gets a block of its own rather than failing the install, so an
+			// over-sized block is only valid as a single-chunk block. Anything else means the packing loop is wrong.
+			checkf(uint64(CasBlockOffset) + uint64(BytesToWrite) <= uint64(CacheState.Cas.GetMaxBlockSize()) || (CasBlockOffset == 0 && Offsets.Num() == 1),
+				TEXT("CAS block %u would reach %" UINT64_FMT " bytes from %d chunks, exceeding the max block size of %u"),
+				CurrentBlockId.Id, uint64(CasBlockOffset) + uint64(BytesToWrite), Offsets.Num(), CacheState.Cas.GetMaxBlockSize());
 
 			if (CasFileHandle->Write(Ar.GetData(), BytesToWrite) == false)
 			{
@@ -7063,6 +7096,105 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 			CHECK(Entry.Get<1>().RelativeCreationTime == *ExpectedDelta);
 			CHECK(Entry.Get<1>().IsValid());
 		}
+	}
+}
+
+TEST_CASE("IoStore::OnDemand::InstallCache::CasBlockSizeConfig", "[IoStoreOnDemand][InstallCache]")
+{
+	constexpr uint64 MinSupportedBlockSize = 1ull << 20;
+	constexpr uint64 MaxSupportedBlockSize = 256ull << 20;
+
+	FCas Cas(EOnDemandInstallCasType::General);
+
+	SECTION("DefaultsAreAccepted")
+	{
+		CHECK(Cas.Configure(FOnDemandInstallCasConfig{}).HasValue());
+	}
+
+	SECTION("SupportedRangeBoundsAreAccepted")
+	{
+		FOnDemandInstallCasConfig Config;
+		Config.MinBlockSize = MinSupportedBlockSize;
+		Config.MaxBlockSize = MinSupportedBlockSize;
+		CHECK(Cas.Configure(Config).HasValue());
+
+		Config.MaxBlockSize = MaxSupportedBlockSize;
+		CHECK(Cas.Configure(Config).HasValue());
+	}
+
+	SECTION("BlockSizeBelowSupportedMinimumIsRejected")
+	{
+		// A unitless "64" parses as 64 bytes rather than 64 MB, which no chunk would fit in.
+		FOnDemandInstallCasConfig Config;
+		Config.MinBlockSize = 0;
+		Config.MaxBlockSize = 64;
+		CHECK(Cas.Configure(Config).HasError());
+
+		Config.MaxBlockSize = MinSupportedBlockSize - 1;
+		CHECK(Cas.Configure(Config).HasError());
+	}
+
+	SECTION("BlockSizeAboveSupportedMaximumIsRejected")
+	{
+		FOnDemandInstallCasConfig Config;
+		Config.MaxBlockSize = MaxSupportedBlockSize + 1;
+		CHECK(Cas.Configure(Config).HasError());
+	}
+
+	SECTION("MinBlockSizeGreaterThanMaxIsRejected")
+	{
+		FOnDemandInstallCasConfig Config;
+		Config.MinBlockSize = 8ull << 20;
+		Config.MaxBlockSize = 4ull << 20;
+		CHECK(Cas.Configure(Config).HasError());
+	}
+}
+
+TEST_CASE("IoStore::OnDemand::InstallCache::CasBlockPacking", "[IoStoreOnDemand][InstallCache]")
+{
+	constexpr uint64 MaxBlockSize = 32ull << 20;
+
+	// Candidate chunk sizes.
+	constexpr uint64 TinyChunk = 2;
+	constexpr uint64 SmallChunk = 64ull << 10;
+	constexpr uint64 HalfBlockChunk = MaxBlockSize / 2;
+	constexpr uint64 BlockSizedChunk = MaxBlockSize;
+	constexpr uint64 OversizedChunk = MaxBlockSize + 1;
+
+	// Bytes already committed to the destination block.
+	constexpr uint64 EmptyBlock = 0;
+	constexpr uint64 PartiallyFilledBlock = 4ull << 20;
+	constexpr uint64 HalfFilledBlock = MaxBlockSize / 2;
+	constexpr uint64 FullBlock = MaxBlockSize;
+	constexpr uint64 BlockWithRoomForTinyChunk = MaxBlockSize - TinyChunk;
+	constexpr uint64 BlockTooFullForTinyChunk = BlockWithRoomForTinyChunk + 1;
+
+	SECTION("EmptyBlockAlwaysAcceptsChunk")
+	{
+		CHECK_FALSE(ShouldStartNewCasBlock(EmptyBlock, SmallChunk, MaxBlockSize));
+		CHECK_FALSE(ShouldStartNewCasBlock(EmptyBlock, BlockSizedChunk, MaxBlockSize));
+
+		// A chunk bigger than a whole block gets a block of its own instead of being unwritable.
+		CHECK_FALSE(ShouldStartNewCasBlock(EmptyBlock, OversizedChunk, MaxBlockSize));
+	}
+
+	SECTION("StagedChunksCountTowardsTheBlock")
+	{
+		// Chunks staged by the current flush occupy the block exactly as bytes appended by an earlier one do,
+		// so the cap holds even on a freshly created block and a large flush spills over into a new one.
+		CHECK(ShouldStartNewCasBlock(PartiallyFilledBlock, BlockSizedChunk, MaxBlockSize));
+		CHECK(ShouldStartNewCasBlock(FullBlock, SmallChunk, MaxBlockSize));
+	}
+
+	SECTION("AppendedBlockIsCapped")
+	{
+		CHECK(ShouldStartNewCasBlock(BlockTooFullForTinyChunk, TinyChunk, MaxBlockSize));
+		CHECK_FALSE(ShouldStartNewCasBlock(BlockWithRoomForTinyChunk, TinyChunk, MaxBlockSize));
+	}
+
+	SECTION("ExactFitStaysInBlock")
+	{
+		CHECK_FALSE(ShouldStartNewCasBlock(HalfFilledBlock, HalfBlockChunk, MaxBlockSize));
 	}
 }
 
