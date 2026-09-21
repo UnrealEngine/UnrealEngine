@@ -130,7 +130,8 @@ FFoliageInstanceBaseId FFoliageInstanceBaseCache::AddInstanceBaseId(UActorCompon
 #if WITH_EDITOR
 	if (IFoliageEditModuleBase* FoliageModule = IFoliageEditModuleBase::Get(); ensure(FoliageModule))
 	{
-		bIgnoreComponentClass = FoliageModule->ShouldIgnoreComponentForBaseID(InComponent);
+		// Null base components are legal here and rejected below; ShouldIgnoreComponentForBaseID dereferences its argument
+		bIgnoreComponentClass = InComponent && FoliageModule->ShouldIgnoreComponentForBaseID(InComponent);
 	}
 #endif // WITH_EDITOR
 
