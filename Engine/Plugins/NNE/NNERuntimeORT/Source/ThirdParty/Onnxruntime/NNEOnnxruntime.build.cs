@@ -52,9 +52,24 @@ public class NNEOnnxruntime : ModuleRules
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileNameWithoutVersion));
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileName));
 		}
+		else if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			OrtPlatformRelativePath = Path.Combine(OrtPlatformRelativePath, "Android");
+			SharedLibFileName = "libonnxruntime.so";
+
+			foreach (UnrealArch Architecture in Target.Architectures.Architectures)
+			{
+				string Abi = Architecture == UnrealArch.Arm64 ? "arm64-v8a" :
+					Architecture == UnrealArch.X64 ? "x86_64" : throw new BuildException("Unsupported ONNX Runtime Android architecture: {0}", Architecture);
+				RuntimeDependencies.Add(Path.Combine(PluginDirectory, OrtPlatformRelativePath, Abi, SharedLibFileName));
+			}
+
+			string ModulePathRelative = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModulePathRelative, "NNEOnnxruntime_UPL.xml"));
+		}
 
 		PublicDefinitions.Add("UE_ORT_USE_INLINE_NAMESPACE = 1");
-		PublicDefinitions.Add("UE_ORT_INLINE_NAMESPACE_NAME = Ort01241");
+		PublicDefinitions.Add("UE_ORT_INLINE_NAMESPACE_NAME = Ort01243");
 
 		if (Target.Type == TargetType.Editor)
 		{

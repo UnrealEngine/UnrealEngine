@@ -1,0 +1,14 @@
+ONNX Runtime Android binaries: 1.24.3
+Source: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.24.3
+Package: runtimes/android/native/onnxruntime.aar
+Extract jni/<ABI>/libonnxruntime.so into Binaries/ThirdParty/Onnxruntime/Android/<ABI>/.
+The Java wrapper and libonnxruntime4j_jni.so are not used by the native NNE runtime.
+
+NuGet SHA256: e4ab3b236c1b803e1e7167fe9a75caa1b82a2fd4ae82abbd130937c07517bcdb
+arm64-v8a SHA256: 4d2318b3849abb8862133d3068fc7e807ed8b2671cc6d83657fff2fcb9e1caad
+x86_64 SHA256: 2328d9481be5869dd8c4be96eb57b38a0105db17f1fe696a903c02a0988f0bd9
+
+Both binaries target Android API 24, were built with NDK r28 (13004108), and have
+16 KB-aligned ELF LOAD segments. Native dependencies are Android system libraries:
+libdl.so, liblog.so, libandroid.so, libm.so, libc.so.
+The consuming application must target minimum API 24 or later.

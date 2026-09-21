@@ -22,12 +22,14 @@ namespace UE::NNERuntimeORT::Private
 		{
 			void *DllHandle = nullptr;
 
+#if !PLATFORM_ANDROID
 			if (!FPaths::FileExists(DllPath))
 			{
 				UE_LOGF(LogNNERuntimeORT, Error, "Failed to find the third party library %ls.", *DllPath);
 				return false;
 			}
-			
+#endif // !PLATFORM_ANDROID
+
 			DllHandle = FPlatformProcess::GetDllHandle(*DllPath);
 
 			if (!DllHandle)
@@ -65,8 +67,13 @@ void FNNERuntimeORTModule::StartupModule()
 {
 	using namespace UE::NNERuntimeORT::Private;
 
+#if PLATFORM_ANDROID
+	// Android's linker resolves APK native libraries by filename, outside the plugin content directory.
+	const FString OrtSharedLibPath = FPaths::GetCleanFilename(TEXT(UE_STRINGIZE(ONNXRUNTIME_SHAREDLIB_PATH)));
+#else
 	const FString PluginDir = IPluginManager::Get().FindPlugin("NNERuntimeORT")->GetBaseDir();
 	const FString OrtSharedLibPath = FPaths::Combine(PluginDir, TEXT(UE_STRINGIZE(ONNXRUNTIME_SHAREDLIB_PATH)));
+#endif // PLATFORM_ANDROID
 
 	if (!DllHelper::GetDllHandle(OrtSharedLibPath, DllHandles))
 	{

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+  <resourceCopies>
+    <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/Onnxruntime/Android/$S(Architecture)/libonnxruntime.so"
+              dst="$S(BuildDir)/libs/$S(Architecture)/libonnxruntime.so"/>
+  </resourceCopies>
+</root>
