@@ -1518,7 +1518,9 @@ bool USocialParty::IsNetDriverFromReservationBeacon(const UNetDriver* const InNe
 FString USocialParty::ToDebugString() const
 {
 	const FString LeaderStr = GetPartyLeader() ? GetPartyLeader()->ToDebugString(false) : CurrentLeaderId.ToDebugString();
-	const FString LocalOwnerStr = IsCurrentlyLeaving() ? OwningLocalUserId.ToDebugString() : GetOwningLocalMember().ToDebugString(false);
+	// The owning member can already be torn down when this is logged from an unintentional party exit (HandlePartyLeft -> LeaveParty).
+	const UPartyMember* LocalOwner = IsCurrentlyLeaving() ? nullptr : GetPartyMember(OwningLocalUserId);
+	const FString LocalOwnerStr = LocalOwner ? LocalOwner->ToDebugString(false) : OwningLocalUserId.ToDebugString();
 	return *FString::Printf(TEXT("%s, LocalOwner (%s), Leader (%s)"), *GetPartyId().ToDebugString(), *LocalOwnerStr, *LeaderStr);
 }
 
