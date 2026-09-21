@@ -272,6 +272,13 @@ public:
 
 	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() = 0;
 	virtual const FRigVMRuntimeSettings& GetVMRuntimeSettings() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetVMRuntimeSettings();};
+
+	/**
+	 * Returns the name of the UPROPERTY backing GetVMRuntimeSettings().
+	 * Implementations keep the settings under different property names, so anything reacting to a
+	 * FPropertyChangedEvent has to ask for the name rather than assume one.
+	 */
+	virtual FName GetVMRuntimeSettingsPropertyName() const = 0;
 	
 	
 	UE_API static void QueueCompilerMessageDelegate(const FOnRigVMReportCompilerMessage::FDelegate& InDelegate);
@@ -923,6 +930,7 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	//virtual UClass* GetRigVMGeneratedClass() override { return nullptr; }
 	UE_API virtual URigVM* GetVM(bool bCreateIfNeeded) const override;
 	UE_API virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override;
+	virtual FName GetVMRuntimeSettingsPropertyName() const override { return GET_MEMBER_NAME_CHECKED(URigVMRuntimeAsset, RuntimeSettings); }
 	UE_API virtual void AddPinWatch(UEdGraphPin* InPin) override;
 	UE_API virtual void RemovePinWatch(UEdGraphPin* InPin) override;
 	UE_API virtual bool IsPinBeingWatched(const UEdGraphPin* InPin) const override;

@@ -2232,7 +2232,7 @@ void FRigVMEditorBase::OnFinishedChangingProperties(const FPropertyChangedEvent&
 			RigVMBlueprint->RecompileVM();
 		}
 
-		else if (PropertyChangedEvent.MemberProperty->GetNameCPP() == TEXT("VMRuntimeSettings"))
+		else if (PropertyChangedEvent.MemberProperty->GetFName() == RigVMBlueprint->GetVMRuntimeSettingsPropertyName())
 		{
 			RigVMBlueprint->GetVMRuntimeSettings().Validate();
 			RigVMBlueprint->PropagateRuntimeSettingsFromBPToInstances();
