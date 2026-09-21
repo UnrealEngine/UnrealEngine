@@ -935,7 +935,7 @@ namespace uba
 	LPCWSTR VisualizerWin::GetClientCursor(POINT point) const
 	{
 		if (m_contextMenuOpen) return m_contextMenuHover != -1 ? IDC_HAND : IDC_ARROW;
-		if (m_processSelected && m_tooltipInteractionReport == &m_processReport && PtInRect(&m_tooltipDetailsRect, point))
+		if (m_selectionPinned && m_processSelected && m_tooltipInteractionReport == &m_processReport && PtInRect(&m_tooltipDetailsRect, point))
 			return IDC_HAND;
 		if (m_selectionPinned)
 		{

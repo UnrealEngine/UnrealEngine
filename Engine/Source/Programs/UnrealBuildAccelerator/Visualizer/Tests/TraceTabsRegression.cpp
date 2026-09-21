@@ -106,6 +106,30 @@ static void CheckCompletedUnpin(const tchar* file)
 	}
 }
 
+static void CheckFinishedReplacement()
+{
+	TestLogger logger; TraceBackend backend; VisualizerConfig config(TC(""));
+	config.ShowAllTraces = true; config.AutoShowFirstError = false;
+	Visualizer v(config, logger, backend);
+	Trace ended(g_nullLogWriter), newest(g_nullLogWriter);
+	Start(ended, TC("StaleEnded"));
+	v.m_activeTraces = {ended.GetNamedTrace()};
+	Check(v.RefreshTraceTabs() && v.m_currentTraceKey == Key(ended), "attach initial stale-channel fixture");
+	Start(newest, TC("StaleNewest"));
+	v.m_activeTraces = {newest.GetNamedTrace(), ended.GetNamedTrace()};
+	v.RefreshTraceTabs(false);
+	// Model a handoff that was deferred while the old trace was still running.
+	// The next poll must recover from the channel still listing that old producer.
+	v.m_pendingAutoTraceKey.clear();
+	ended.ProcessExited(1, 0); ended.StopWrite(nullptr); v.UpdateTrace();
+	Check(v.m_traceView.finished, "stale-channel fixture has parsed its terminal marker");
+	Check(v.RefreshTraceTabs() && v.m_currentTraceKey == Key(newest), "finished unpinned current trace yields despite a stale channel entry");
+	Check(!v.FindTraceTab(Key(ended)) && v.m_traceTabs.size() == 1, "finished unpinned tab is dropped after replacement");
+	v.RefreshTraceTabs();
+	Check(!v.FindTraceTab(Key(ended)) && v.m_traceTabs.size() == 1, "stale channel polls do not recreate the dropped tab");
+	newest.ProcessExited(1, 0); newest.StopWrite(nullptr);
+}
+
 static void CheckErrorCardFocus()
 {
 	struct FocusView : Visualizer
@@ -142,6 +166,7 @@ int wmain(int argc, wchar_t** argv)
 {
 	Check(argc > 1, "pass file fixture");
 	CheckCompletedUnpin(argv[1]);
+	CheckFinishedReplacement();
 	CheckErrorCardFocus();
 	TestLogger logger; TraceBackend backend; VisualizerConfig config(TC(""));
 	config.ShowAllTraces = true; config.showStatus = false; config.AutoShowFirstError = false;

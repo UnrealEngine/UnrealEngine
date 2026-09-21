@@ -23,6 +23,16 @@ struct ProcessTooltipView : Visualizer
 	void MarkSettingsDirty() override { ++settingsChanges; }
 };
 
+struct ProcessTooltipBackend : SelectionBackend
+{
+	u32 contextCreates = 0;
+	PaintContext* CreateContext(int width, int height) override
+	{
+		++contextCreates;
+		return SelectionBackend::CreateContext(width, height);
+	}
+};
+
 static size_t FindRow(const TooltipReport& report, const tchar* label)
 {
 	for (size_t i = 0; i < report.rows.size(); ++i) if (report.rows[i].label == label) return i;
@@ -65,7 +75,7 @@ static void CheckCursorFeedback()
 	view.m_tooltipInteractionReport = view.m_tooltipTextReport = &view.m_processReport;
 	view.m_tooltipBounds = {10, 10, 300, 200};
 	view.m_tooltipDetailsRect = {20, 60, 280, 80};
-	Check(view.GetClientCursor({25, 65}) == IDC_HAND, "hover Details uses the hand cursor");
+	Check(view.GetClientCursor({25, 65}) == IDC_ARROW, "unpinned hover cards do not advertise interactive controls");
 	view.m_selectionPinned = true;
 	Check(view.GetClientCursor({25, 65}) == IDC_HAND, "pinned Details stays a hand instead of an I-beam");
 	Check(view.GetClientCursor({25, 30}) == IDC_IBEAM, "pinned report text retains its selection cursor");
@@ -86,7 +96,7 @@ static void CheckCursorFeedback()
 int wmain(int argc, wchar_t** argv)
 {
 	CheckCursorFeedback();
-	TestLogger logger; SelectionBackend backend; VisualizerConfig config(TC(""));
+	TestLogger logger; ProcessTooltipBackend backend; VisualizerConfig config(TC(""));
 	ProcessTooltipView view(config, logger, backend); OutputContext context;
 	context.size = {1100, 2000};
 	view.m_clientWidth = 1100; view.m_clientHeight = 2000;
@@ -130,10 +140,15 @@ int wmain(int argc, wchar_t** argv)
 	Check(view.m_tooltipSourceLinks.size() >= 2, "colored diagnostic paths remain clickable");
 	if (argc > 2) RenderReport(report, argv[2]);
 	auto rect = view.m_tooltipDetailsRect; POINT point{rect.left + 5, rect.top + 3};
+	Check(!view.HandleTooltipDetailsClick(point), "unpinned hover disclosure is pointer-transparent");
+	u32 contextCreates = backend.contextCreates;
 	view.UpdateSelection(point);
-	Check(view.m_processSelected && view.m_tooltipHoverHolding, "moving onto a hover card retains it for interaction");
-	Check(view.HandleTooltipDetailsClick(point), "hover disclosure can be clicked without previously pinning");
-	Check(view.m_config.ProcessTooltipDetailsExpanded && view.m_selectionPinned && view.settingsChanges == 1, "disclosure pins the card and saves the shared preference");
+	Check(backend.contextCreates == contextCreates + 1, "moving over an unpinned hover card hit-tests the process timeline underneath");
+	view.m_processSelected = true; view.m_processSelectedLocation = {0, 0, 0}; view.m_selectionPinned = true;
+	view.PaintProcessTooltip(context, MsToTime(1000));
+	rect = view.m_tooltipDetailsRect; point = {rect.left + 5, rect.top + 3};
+	Check(view.HandleTooltipDetailsClick(point), "pinned disclosure remains interactive");
+	Check(view.m_config.ProcessTooltipDetailsExpanded && view.m_selectionPinned && view.settingsChanges == 1, "pinned disclosure saves the shared preference");
 	view.PaintProcessTooltip(context, MsToTime(1000));
 	Check(FindRow(report, TC("Details")) < FindRow(report, TC("Process resources")) && FindRow(report, TC("Process resources")) < FindRow(report, TC("Log")), "expanded statistics sit between summary and output");
 	if (argc > 3) RenderReport(report, argv[3]);

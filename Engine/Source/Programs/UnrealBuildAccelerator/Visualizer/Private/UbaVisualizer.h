@@ -444,7 +444,6 @@ namespace uba
 		size_t m_errorReportFailures = ~size_t(0);
 		RECT m_errorCountRect = {}, m_tooltipBounds = {};
 		RECT m_tooltipDetailsRect = {};
-		bool m_tooltipHoverHolding = false;
 		RECT m_tooltipScrollbarTrack = {}, m_tooltipScrollbarThumb = {};
 		int m_tooltipScrollMax = 0, m_tooltipScrollPage = 0, m_tooltipScrollbarDragOffset = 0;
 		bool m_tooltipScrollbarHovered = false, m_tooltipScrollbarPressed = false, m_tooltipScrollbarDragging = false;

@@ -3349,15 +3349,6 @@ namespace uba
 	{
 		if (m_selectionPinned || m_menuOpen)
 			return false;
-		// Keep an interactive process card in place while moving onto its Details
-		// disclosure. Otherwise hit-testing the timeline underneath dismisses it.
-		if (m_processSelected && m_tooltipInteractionReport == &m_processReport &&
-			pos.x >= m_tooltipBounds.left && pos.x < m_tooltipBounds.right && pos.y >= m_tooltipBounds.top && pos.y < m_tooltipBounds.bottom)
-		{
-			m_tooltipHoverHolding = true;
-			return false;
-		}
-		m_tooltipHoverHolding = false;
 		HitTestResult res;
 		{
 			PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);

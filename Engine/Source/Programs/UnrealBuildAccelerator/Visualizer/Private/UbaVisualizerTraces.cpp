@@ -61,7 +61,10 @@ namespace uba
 		bool foundNew = false;
 		for (auto& tab : m_traceTabs)
 		{
-			bool active = !tab.file && std::find(live.begin(), live.end(), tab.name) != live.end();
+			// A channel snapshot can retain a producer briefly after its terminal
+			// marker was parsed. Finished is authoritative: treating that stale entry
+			// as live can leave an unpinned completed tab selected indefinitely.
+			bool active = !tab.file && !tab.finished && std::find(live.begin(), live.end(), tab.name) != live.end();
 			if (tab.live != active) { tab.live = active; changed = true; }
 			if (!active && tab.key != m_currentTraceKey) tab.finished = true;
 		}
@@ -94,12 +97,21 @@ namespace uba
 			else if (m_fileName.IsEmpty() && (!current || (!current->live && !current->retained)))
 			{
 				for (auto& name : live)
-					if (ToView(name).EndsWith(filter.data) && ActivateTraceTab(TraceKey(name, false))) { changed = true; break; }
+				{
+					TString key = TraceKey(name, false);
+					if ((!current || key != current->key) && ToView(name).EndsWith(filter.data) && ActivateTraceTab(key, current && current->finished)) { changed = true; break; }
+				}
 			}
 		}
 		for (auto it = m_traceTabs.begin(); it != m_traceTabs.end();)
-			if (!it->live && !it->retained && it->key != m_currentTraceKey) { it = m_traceTabs.erase(it); changed = true; }
-			else ++it;
+		{
+			if (it->live || it->retained || it->key == m_currentTraceKey) { ++it; continue; }
+			// Do not rediscover a finished tab while its producer is still present in
+			// the channel's eventually-consistent snapshot.
+			if (!it->file && it->finished && std::find(live.begin(), live.end(), it->name) != live.end())
+				m_dismissedTraceKeys.push_back(it->key);
+			it = m_traceTabs.erase(it); changed = true;
+		}
 		if (changed)
 		{
 			m_traceButtons.clear(); m_traceMoreRect = {};

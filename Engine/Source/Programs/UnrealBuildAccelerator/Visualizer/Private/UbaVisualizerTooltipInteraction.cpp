@@ -10,7 +10,7 @@ namespace uba
 
 	void Visualizer::ClearTooltipInteraction()
 	{
-		m_tooltipDetailsRect = {}; m_tooltipHoverHolding = false;
+		m_tooltipDetailsRect = {};
 		m_tooltipTextRuns.clear(); m_tooltipTextReport = nullptr;
 		m_tooltipInteractionReport = nullptr;
 		m_tooltipCaretWidths.clear();

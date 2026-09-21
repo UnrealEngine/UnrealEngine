@@ -158,7 +158,7 @@ namespace uba
 		const int labelGap = Max(18, m_tooltipFont.height + 3), numberGap = Max(16, m_tooltipFont.height);
 		const int sectionGap = report.diagnosticLayout ? 12 : 6;
 		const int availableWidth = Max(1, int(size.cx) - 16);
-		POINT cursor = m_selectionPinned || m_tooltipHoverHolding ? m_tooltipAnchor : context.GetCursorClientPos();
+		POINT cursor = m_selectionPinned ? m_tooltipAnchor : context.GetCursorClientPos();
 		const int hoverTop = Max(8, int(cursor.y) + 16);
 		const int hoverSpace = int(size.cy) - 8 - hoverTop;
 		auto hideHover = [&]()
@@ -394,7 +394,7 @@ namespace uba
 		}
 		int bodyHeight = Min(report.layoutHeight, maxBody);
 		int height = bodyHeight + padding * 2 + (footer ? line + 4 : 0);
-		if (!m_selectionPinned && !m_tooltipHoverHolding) m_tooltipAnchor = cursor;
+		if (!m_selectionPinned) m_tooltipAnchor = cursor;
 		int x = cursor.x + 14, y = cursor.y + 16;
 		if (x + width > size.cx - 8) x = cursor.x - width - 14;
 		x = Max(8, Min(x, int(size.cx) - width - 8));
@@ -599,7 +599,7 @@ namespace uba
 
 	bool Visualizer::HandleTooltipDetailsClick(POINT point)
 	{
-		if (!m_processSelected || m_tooltipInteractionReport != &m_processReport ||
+		if (!m_selectionPinned || !m_processSelected || m_tooltipInteractionReport != &m_processReport ||
 			point.x < m_tooltipDetailsRect.left || point.x >= m_tooltipDetailsRect.right ||
 			point.y < m_tooltipDetailsRect.top || point.y >= m_tooltipDetailsRect.bottom) return false;
 		m_config.ProcessTooltipDetailsExpanded = !m_config.ProcessTooltipDetailsExpanded;
