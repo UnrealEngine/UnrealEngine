@@ -216,6 +216,8 @@ namespace MeshReflection
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(verse::MeshReflection::InstancedReflection::ReflectInstancedAsset);
 
+		Output.bRequiresSceneGraphDependencies = true;
+
 		if (bInspectMaterialsForVerseMeshReflection)
 		{
 			TArray<FStaticMaterialMinimalInfo> MeshMaterialSlots;
@@ -225,12 +227,12 @@ namespace MeshReflection
 				MeshMaterialSlots = UStaticMesh::ImportStaticMaterialsInfo(TagValueMap);
 			}
 
-			if(MeshMaterialSlots.IsEmpty())
+			if (MeshMaterialSlots.IsEmpty())
 			{
+				// TODO: (yiliang.siew) This really should just feed into the compiler glitch system instead of being `ensure`-ed like this.
 				const UStaticMesh* Mesh = Cast<UStaticMesh>(Input.AssetData->GetAsset());
-				if (Mesh == nullptr)
+				if (!ensureMsgf(Mesh, TEXT("Could not load mesh: %s; this will be skipped for Verse asset reflection."), *Input.AssetData->AssetName.ToString()))
 				{
-					ensureMsgf(false, TEXT("Mesh %s was not able to load for verse reflection."), *Input.AssetData->AssetName.ToString());
 					return false;
 				}
 
@@ -302,10 +304,8 @@ namespace MeshReflection
 			}
 		}
 
+		// We always want to create the mesh_component even if parameters are named badly/inaccessible so return true
 		EmitMeshPartProperties(Input, Output);
-
-		//We always want to create the mesh_component even if parameters are named badly/inaccessible so return true
-		Output.bRequiresSceneGraphDependencies = true;
 		return true;
 	}
 
