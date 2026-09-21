@@ -55,57 +55,6 @@
 
 namespace PV::Export
 {
-	class FPVLODProgressReporter
-	{
-	public:
-		FPVLODProgressReporter(FExportProgressHandler& InHandler, const FStatusReportCallback& InStatusReportCallback);
-
-		~FPVLODProgressReporter();
-
-		UE_NONCOPYABLE(FPVLODProgressReporter)
-
-		void SetNumLODs(int32 InNumLODs);
-
-		void BeginLOD(int32 InLODIndex);
-
-		void UpdateStage(EExportMeshStage InStage, float InInitialStageProgress = 0.0f);
-
-		bool UpdateStageProgress(float InStageProgress);
-
-	private:
-		bool ReportProgress(const FText& InStageText, float InStageProgress);
-
-		FExportProgressHandler& Handler;
-		FStatusReportCallback StatusReportCallback;
-
-		int32 NumLODs = 1;
-		int32 CurrentLODIndex = 0;
-		float ReportedProgress = 0.0f;
-	};
-
-	struct FPVExportOptions
-	{
-		bool bShouldExportFoliage = true;
-
-		bool bCreateFoliageBones = true;
-
-		struct
-		{
-			bool bEnable = true;
-			ENaniteShapePreservation ShapePreservation = ENaniteShapePreservation::None;
-			bool bBuildAssemblies = true;
-		} Nanite;
-
-		bool bEnableCollision = true;
-		EPVCollisionGeneration CollisionGeneration = EPVCollisionGeneration::AllGenerations;
-
-		bool bAddDynamicWind = true;
-
-		TObjectPtr<const UPVWindSettings> WindSettings = nullptr;
-
-		TObjectPtr<UPhysicsAsset> PhysicsAsset = nullptr;
-	};
-
 	namespace Internal
 	{
 		void ZeroReductionSettings(FSkeletalMeshLODInfo& InOutLODInfo)
@@ -470,7 +419,7 @@ namespace PV::Export
 		return true;
 	}
 
-	static bool ExportToStaticMesh(
+	bool ExportToStaticMesh(
 		const TObjectPtr<UStaticMesh> ExportMesh,
 		const FPVExportSource& Source,
 		const FPVExportOptions& ExportOptions,
@@ -578,7 +527,7 @@ namespace PV::Export
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CopyingMeshDataToOutputMesh);
 
-				VegetationMesh.CopyToStaticMesh(ExportMesh, LODIndex);
+				VegetationMesh.CopyToStaticMesh(ExportMesh, LODIndex, ExportOptions.bTransactional);
 				if (!ExportProgress.UpdateStageProgress(1.f))
 				{
 					return false;

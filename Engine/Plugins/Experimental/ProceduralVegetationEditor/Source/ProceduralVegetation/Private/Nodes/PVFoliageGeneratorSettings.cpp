@@ -7,12 +7,32 @@
 #include "PVCommon.h"
 #include "DataTypes/PVFoliagePaletteMeshData.h"
 #include "DataTypes/PVMeshData.h"
+#include "Facades/PVPlantFacade.h"
 #include "UObject/SoftObjectPath.h"
 #include "Utils/PCGLogErrors.h"
+
+#if WITH_EDITOR
+#include "Implementations/PVFoliageGenerator.h"
+#include "PCGGraphExecutionStateInterface.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "PVFoliageGeneratorSettings"
 
 #if WITH_EDITOR
+static FString GetExecutionSourcePath(const FPCGContext* InContext)
+{
+	IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get();
+	if (!ExecutionSource)
+	{
+		return FString();
+	}
+
+	IPCGGraphExecutionSource* OriginalSource = ExecutionSource->GetExecutionState().GetOriginalSource();
+	const UObject* SourceObject = Cast<UObject>(OriginalSource ? OriginalSource : ExecutionSource);
+
+	return SourceObject ? SourceObject->GetPathName() : FString();
+}
+
 FLinearColor UPVFoliageGeneratorSettings::GetNodeTitleColor() const
 {
 	return PV::NodeColors::Foliage;
@@ -25,7 +45,7 @@ FText UPVFoliageGeneratorSettings::GetCategoryOverride() const
 
 FText UPVFoliageGeneratorSettings::GetDefaultNodeTitle() const
 {
-	return LOCTEXT("NodeTitle", "Foliage Generator");
+	return LOCTEXT("NodeTitle", "Foliage Generator - Dev");
 }
 
 FText UPVFoliageGeneratorSettings::GetNodeTooltipText() const
@@ -64,17 +84,29 @@ bool FPVFoliageGeneratorElement::ExecuteInternal(FPCGContext* InContext) const
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if (!Cast<UPVMeshData>(Input.Data))
+		const UPVMeshData* MeshData = Cast<UPVMeshData>(Input.Data);
+		if (!MeshData)
 		{
 			PCGLog::InputOutput::LogInvalidInputDataError(InContext);
 			return true;
 		}
 
-		/**
-		 * Two generations of this node write to one mesh path, so the hash is the only field that tells them
-		 * apart: it is what UPVFoliagePaletteMeshData::AddToCrc feeds downstream, and a constant here would
-		 * leave the Foliage Palette and everything below it serving cached results for replaced geometry.
-		 */
+		// A collection carrying no plant numbers is one plant as far as the merge is concerned.
+		const PV::Facades::FPlantFacade PlantFacade(MeshData->GetCollection());
+		const int32 NumPlants = PlantFacade.IsValid() ? PlantFacade.GetPlantNumbers().Num() : 1;
+
+		if (NumPlants > 1)
+		{
+			PCGLog::LogWarningOnGraph(
+				FText::Format(
+					LOCTEXT("MultiPlantInput", "The input carries {0} plants. This node produces one mesh, so all of them are merged into it."),
+					FText::AsNumber(NumPlants)
+				),
+				InContext);
+		}
+
+		// Every generation writes to one mesh path, so this hash is all that tells them apart downstream:
+		// a constant here leaves the Foliage Palette serving cached results for replaced geometry.
 		uint32 ParamsHash = 0;
 
 		if (InContext->DependenciesCrc.IsValid())
@@ -90,10 +122,22 @@ bool FPVFoliageGeneratorElement::ExecuteInternal(FPCGContext* InContext) const
 			ParamsHash = LocalCrc.IsValid() ? LocalCrc.GetValue() : 0;
 		}
 
+		FSoftObjectPath MeshPath;
+
+#if WITH_EDITOR
+		// Overrides execute against a duplicated settings object, whose path would name a fresh package every run.
+		const UPVFoliageGeneratorSettings* OriginalSettings = InContext->GetOriginalSettings<UPVFoliageGeneratorSettings>();
+		check(OriginalSettings);
+
+		const FString PackageName = FPVFoliageGenerator::MakeMeshPackageName(OriginalSettings->GetPathName(),
+			GetExecutionSourcePath(InContext));
+		MeshPath = FPVFoliageGenerator::GenerateMesh(MeshData->GetCollection(), MeshData->GetLODs(), PackageName);
+#endif
+
 		UPVFoliagePaletteMeshData* OutMeshData = FPCGContext::NewObject_AnyThread<UPVFoliagePaletteMeshData>(InContext);
 
-		// No mesh is built yet, so the palette rejects this path and reports the entry as unfed.
-		OutMeshData->Initialize(FSoftObjectPath(), Settings->MeshBakeState, ParamsHash);
+		// An empty path leaves the Foliage Palette reporting the entry as unfed.
+		OutMeshData->Initialize(MeshPath, Settings->MeshBakeState, ParamsHash);
 
 		FPCGTaggedData& Output = InContext->OutputData.TaggedData.Emplace_GetRef();
 		Output.Data = OutMeshData;
