@@ -2255,10 +2255,6 @@ UActorDescContainerInstance* UWorldPartition::RegisterActorDescContainerInstance
 	
 	if (!Contains(InParams.ContainerPackageName))
 	{	
-		// Pause background scanning -- We will perform ScanPathsSyncronously many times as we initialiize and 
-		// and will avoid lots of contention with the gatherer thread
-		IAssetRegistry::FPauseBackgroundProcessingScope PauseGatheringScope;
-
 		// Initialize ContainerInstance hierarchy if we are the main world partition or if we are a game streamed world partition which means we have our own generate streaming
 		const bool bCreateContainerInstanceHierarchy = IsMainWorldPartition() || (bIsGameWorld && bIsStreamedLevel) || InParams.bCreateContainerInstanceHierarchy;
 		UActorDescContainerInstance::FInitializeParams InitParams(InParams.ContainerPackageName, bCreateContainerInstanceHierarchy);

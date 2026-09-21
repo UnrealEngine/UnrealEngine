@@ -374,11 +374,6 @@ private:
 	void RequestTick();
 	/** In engine modes that do not tick regularly, mark the tick was called and clear the request. */
 	void ClearRequestTick();
-	/** 
-	 * Tries to get the package data for the specified package name. If found, OutCorrectCasePackageName
-	 * will be populated with the PackageName that matches the casing used by the filesystem.
-	 */
-	UE::AssetRegistry::EExists TryGetAssetPackageDataWithinLock(const FName PackageName, FAssetPackageData& OutAssetPackageData, FName& OutCorrectCasePackageName) const;
 
 private:
 

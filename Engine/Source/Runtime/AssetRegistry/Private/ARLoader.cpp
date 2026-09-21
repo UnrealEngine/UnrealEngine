@@ -405,8 +405,8 @@ void FAsyncConsumer::Wait(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock
 
 	// Wait outside of the lock so that the AsyncThread can enter the lock to call Consume
 	{
-		ScopeLock.Unlock();
-		ON_SCOPE_EXIT{ ScopeLock.Relock(); };
+		ScopeLock.Lock.WriteUnlock();
+		ON_SCOPE_EXIT{ ScopeLock.Lock.WriteLock(); };
 		check(Consumed != nullptr);
 		Consumed->Wait();
 	}

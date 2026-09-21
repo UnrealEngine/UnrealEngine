@@ -216,21 +216,6 @@ public:
 		GuardWrapper.Emplace(Lock);
 	}
 
-	/** Release ownership until Relock. Destruction while unlocked is permitted. */
-	void Unlock()
-	{
-		check(GuardWrapper.IsSet());
-		GuardWrapper.Reset();
-	}
-
-	/** Reacquire the same scope lock. References into protected state must be revalidated. */
-	void Relock()
-	{
-		check(!GuardWrapper.IsSet());
-		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-		GuardWrapper.Emplace(Lock);
-	}
-
 	TOptional<TScopeLockType> GuardWrapper;
 	UE::AssetRegistry::Private::FRWLockWithPriority& Lock;
 	UE::AssetRegistry::Private::ELockPriority Priority;
