@@ -34,10 +34,6 @@
 		{
 			"Name": "PCG",
 			"Enabled": true
-		},
-		{
-			"Name": "PCGBiomeSample",
-			"Enabled": true
 		}
 	]
 }
