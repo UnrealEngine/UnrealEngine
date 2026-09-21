@@ -892,14 +892,27 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		// This means that the init segment is the 'moov' box located somewhere in the actual media stream (if this is an fmp4).
 		if (InRequest->ExpectedContainerFormat == FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12)
 		{
-			if (InitURLToUse.Url.URL.IsEmpty() || (InitURLToUse.Range.IsEmpty() && InitURLToUse.Url.URL.Equals(segInfo.MediaURL.Url.URL)))
+			const bool bInitUrlIsEmpty = InitURLToUse.Url.URL.IsEmpty();
+			bool bInitIsSameAsMedia = false;
+			if (!bInitUrlIsEmpty)
 			{
-				FString InitRange(InitURLToUse.Range);
-				if (InitURLToUse.Url.URL.IsEmpty())
+				FURL_RFC3986 mediaURL, initURL;
+				if (mediaURL.Parse(segInfo.MediaURL.Url.URL) &&
+					initURL.Parse(InitURLToUse.Url.URL) &&
+					mediaURL.Get(false, false).Equals(initURL.Get(false, false)))
 				{
-					InitURLToUse = segInfo.MediaURL;
+					bInitIsSameAsMedia = true;
 				}
-				InitURLToUse.Range = MoveTemp(InitRange);
+			}
+
+			if (bInitUrlIsEmpty || (InitURLToUse.Range.IsEmpty() && bInitIsSameAsMedia))
+			{
+				if (bInitUrlIsEmpty)
+				{
+					FString InitRange(InitURLToUse.Range);
+					InitURLToUse = segInfo.MediaURL;
+					InitURLToUse.Range = MoveTemp(InitRange);
+				}
 				if (InitURLToUse.Range.IsEmpty())
 				{
 					bFetchFromSelfInitializing = true;
