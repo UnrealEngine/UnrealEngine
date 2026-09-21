@@ -4438,7 +4438,7 @@ TArray<FRigElementKey> FControlRigEditMode::GetRigElementsForSettingTransforms(U
 				{
 					if (FRigControlElement* Element = ControlRig->FindControl(Key.Name))
 					{
-						return Element->CanTreatAsAdditive();
+						return Element->TypeAllowsAdditiveValues();
 					}
 					return true;
 				});
@@ -4452,7 +4452,7 @@ TArray<FRigElementKey> FControlRigEditMode::GetRigElementsForSettingTransforms(U
 			// For additive rigs, ignore non-additive controls
 			if (const FRigControlElement* Control = Cast<FRigControlElement>(Element))
 			{
-				if (ControlRig->IsAdditive() && !Control->CanTreatAsAdditive())
+				if (ControlRig->IsAdditive() && !Control->TypeAllowsAdditiveValues())
 				{
 					continue;
 				}
@@ -4526,8 +4526,8 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		for (const FRigControlElement* Control : Controls)
 		{
 			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Control);
-			// For additive rigs, ignore boolean controls
-			if (ControlRig->IsAdditive() && ControlElementSettings.ControlType == ERigControlType::Bool)
+			// For additive rigs, ignore non-additive controls
+			if (ControlRig->IsAdditive() && !Control->CanTreatAsAdditive())
 			{
 				continue;
 			}

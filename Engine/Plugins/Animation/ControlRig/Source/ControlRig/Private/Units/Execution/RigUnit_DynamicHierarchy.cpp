@@ -529,12 +529,14 @@ void FRigUnit_HierarchyAddControl_Settings::ConfigureFrom(const URigHierarchy* I
 {
 	DisplayName = InSettings.DisplayName;
 	bSelectable = InSettings.AnimationType != ERigControlAnimationType::VisualCue;
+	LayeredCombineMode = InSettings.LayeredCombineMode;
 }
 
 void FRigUnit_HierarchyAddControl_Settings::Configure(FRigControlSettings& OutSettings) const
 {
 	OutSettings.DisplayName = DisplayName;
 	OutSettings.AnimationType = bSelectable ? ERigControlAnimationType::AnimationControl : ERigControlAnimationType::VisualCue;
+	OutSettings.LayeredCombineMode = LayeredCombineMode;
 }
 
 void FRigUnit_HierarchyAddControl_ShapeSettings::ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)
@@ -1158,6 +1160,7 @@ FRigUnit_HierarchyAddAnimationChannelBool_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<bool>(MinimumValue);
 		ControlSettings.MaximumValue = FRigControlValue::Make<bool>(MaximumValue);
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<bool>(InitialValue);
 
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1208,6 +1211,7 @@ FRigUnit_HierarchyAddAnimationChannelFloat_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<float>(MinimumValue);
 		ControlSettings.MaximumValue = FRigControlValue::Make<float>(MaximumValue);
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<float>(InitialValue);
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1258,6 +1262,7 @@ FRigUnit_HierarchyAddAnimationChannelScaleFloat_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<float>(MinimumValue);
 		ControlSettings.MaximumValue = FRigControlValue::Make<float>(MaximumValue);
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<float>(InitialValue);
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1308,6 +1313,7 @@ FRigUnit_HierarchyAddAnimationChannelInteger_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<int32>(MinimumValue);
 		ControlSettings.MaximumValue = FRigControlValue::Make<int32>(MaximumValue);
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		ControlSettings.ControlEnum = ControlEnum;
 
 		const FRigControlValue Value = FRigControlValue::Make<int32>(InitialValue);
@@ -1361,6 +1367,7 @@ FRigUnit_HierarchyAddAnimationChannelVector2D_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinimumValue.X, MinimumValue.Y, 0.f));
 		ControlSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaximumValue.X, MaximumValue.Y, 0.f));
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<FVector3f>(FVector3f(InitialValue.X, InitialValue.Y, 0.f));
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1413,6 +1420,7 @@ FRigUnit_HierarchyAddAnimationChannelVector_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinimumValue));
 		ControlSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaximumValue));
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<FVector3f>(FVector3f(InitialValue));
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1465,6 +1473,7 @@ FRigUnit_HierarchyAddAnimationChannelScaleVector_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinimumValue));
 		ControlSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaximumValue));
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<FVector3f>(FVector3f(InitialValue));
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
@@ -1517,6 +1526,7 @@ FRigUnit_HierarchyAddAnimationChannelRotator_Execute()
 		ControlSettings.MinimumValue = FRigControlValue::Make<FVector3f>(FVector3f(MinimumValue.Euler()));
 		ControlSettings.MaximumValue = FRigControlValue::Make<FVector3f>(FVector3f(MaximumValue.Euler()));
 		ControlSettings.DisplayName = Controller->GetHierarchy()->GetSafeNewDisplayName(Parent, Name);
+		ControlSettings.LayeredCombineMode = LayeredCombineMode;
 		const FRigControlValue Value = FRigControlValue::Make<FVector3f>(FVector3f(InitialValue.Euler()));
 		
 		FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());

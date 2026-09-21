@@ -151,6 +151,9 @@ namespace UE::ControlRigEditor
 
 			AnimDetailsMetaDataUtil::SetInstancedPropertyMetaData(*FirstProxy, ChildHandle);
 
+			// Show how a layered rig applies this control, so the exposed value is not a mystery.
+			const FText CombineModeTooltip = UAnimDetailsProxyBase::GetLayeredCombineModeTooltip(OuterObjects);
+
 			const FText PropertyDisplayText = [bHasMultipleChildHandles, FirstProxy, &ChildHandle, this]()
 				{
 					// Draw the proxy display name if the property has only one child.
@@ -186,19 +189,29 @@ namespace UE::ControlRigEditor
 				ChildContentWidgets.Add(ValueWidget);
 			}
 
+			// The selection border overlays a transparent hit target over the name, so a tooltip on the
+			// inner text never receives the hover. Set the tooltip on the border, which is an ancestor
+			// of that overlay, so it shows.
+			const TSharedRef<SWidget> NameContentWidget =
+				SNew(SAnimDetailsPropertySelectionBorder, *ProxyManager, ChildHandle)
+				.NavigateToWidget(ValueWidget)
+				[
+					SNew(STextBlock)
+					.Text(PropertyDisplayText)
+					.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+				];
+			if (!CombineModeTooltip.IsEmpty())
+			{
+				NameContentWidget->SetToolTipText(CombineModeTooltip);
+			}
+
 			InStructBuilder.AddProperty(ChildHandle)
 				.CustomWidget()
 				.NameContent()
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Fill)
 				[
-					SNew(SAnimDetailsPropertySelectionBorder, *ProxyManager, ChildHandle)
-					.NavigateToWidget(ValueWidget)
-					[
-						SNew(STextBlock)
-						.Text(PropertyDisplayText)
-						.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-					]
+					NameContentWidget
 				]
 				.ValueContent()
 				.HAlign(HAlign_Fill)
@@ -370,22 +383,32 @@ namespace UE::ControlRigEditor
 
 	TSharedRef<SWidget> FAnimDetailsValueCustomization::MakePropertyNameWidget(const TSharedRef<IPropertyHandle>& InStructPropertyHandle) const
 	{
+		TArray<UObject*> OuterObjects;
+		InStructPropertyHandle->GetOuterObjects(OuterObjects);
+
+		// Show how a layered rig applies this control, so the exposed value is not a mystery.
+		const FText CombineModeTooltip = UAnimDetailsProxyBase::GetLayeredCombineModeTooltip(OuterObjects);
+
 		uint32 NumChildren;
 		InStructPropertyHandle->GetNumChildren(NumChildren);
 
 		// For properties with only one child, display the control name instead of the struct property name
 		if (NumChildren == 1)
 		{
-			TArray<UObject*> OuterObjects;
-			InStructPropertyHandle->GetOuterObjects(OuterObjects);
 			const UAnimDetailsProxyBase* OuterProxy = OuterObjects.IsEmpty() ? nullptr : Cast<UAnimDetailsProxyBase>(OuterObjects[0]);
 			if (OuterProxy)
 			{
 				return
 					SNew(STextBlock)
 					.Text(OuterProxy->GetDisplayNameText())
+					.ToolTipText(CombineModeTooltip)
 					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"));
 			}
+		}
+
+		if (!CombineModeTooltip.IsEmpty())
+		{
+			return InStructPropertyHandle->CreatePropertyNameWidget(FText::GetEmpty(), CombineModeTooltip);
 		}
 
 		return InStructPropertyHandle->CreatePropertyNameWidget();

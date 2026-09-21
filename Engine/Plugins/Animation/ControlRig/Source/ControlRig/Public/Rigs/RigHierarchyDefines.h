@@ -217,6 +217,23 @@ enum class ERigControlAnimationType : uint8
 	VisualCue
 };
 
+/**
+ * Controls how a layered (additive) rig combines the value coming from sequencer with the value
+ * produced by the backwards solve. This only has an effect while the rig is layered.
+ */
+UENUM(BlueprintType)
+enum class ERigControlLayeredCombineMode : uint8
+{
+	// Combine in the way the value type implies. Bool, enum and proxy controls are overridden.
+	// Every other type is composed as a transform, so translation channels add and scale
+	// channels multiply.
+	Default,
+
+	// The value will be set immediately in layered rigs, assuming the backwards solve will not override it.
+	// It is not an additive value, it will not be added to the backwards solve value
+	Override,
+};
+
 UENUM(BlueprintType)
 enum class ERigControlValueType : uint8
 {

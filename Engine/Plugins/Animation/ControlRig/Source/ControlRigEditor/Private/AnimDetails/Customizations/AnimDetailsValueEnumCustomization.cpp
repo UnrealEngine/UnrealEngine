@@ -46,15 +46,29 @@ namespace UE::ControlRigEditor
 			return;
 		}
 
+		// The selection border overlays a transparent hit target over the name, so a tooltip on the
+		// inner text never receives the hover. Set the tooltip on the border, which is an ancestor of
+		// that overlay, so it shows.
+		TArray<UObject*> NameOuterObjects;
+		InStructPropertyHandle->GetOuterObjects(NameOuterObjects);
+		const FText CombineModeTooltip = UAnimDetailsProxyBase::GetLayeredCombineModeTooltip(NameOuterObjects);
+
+		const TSharedRef<SWidget> NameContentWidget =
+			SNew(SAnimDetailsPropertySelectionBorder, *ProxyManager, EnumIndexPropertyHandle.ToSharedRef())
+			[
+				MakePropertyNameWidget(InStructPropertyHandle)
+			];
+		if (!CombineModeTooltip.IsEmpty())
+		{
+			NameContentWidget->SetToolTipText(CombineModeTooltip);
+		}
+
 		HeaderRow
 			.NameContent()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			[
-				SNew(SAnimDetailsPropertySelectionBorder, *ProxyManager, EnumIndexPropertyHandle.ToSharedRef())
-				[					
-					MakePropertyNameWidget(InStructPropertyHandle)
-				]
+				NameContentWidget
 			]
 			.ValueContent()
 			.VAlign(VAlign_Center)

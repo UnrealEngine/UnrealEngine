@@ -3866,6 +3866,35 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 	ControlCategory.AddProperty(ControlTypeHandle.ToSharedRef())
 		.IsEnabled(bIsEnabled);
 
+	// The combine mode decides how a layered rig puts this control's sequencer value together with the
+	// value from the backwards solve. Only Default and Override exist, and both apply to every value
+	// type, so there is nothing to hide. Bool, enum and proxy controls are always Override, so their row
+	// is disabled.
+	if (const TSharedPtr<IPropertyHandle> LayeredCombineModeHandle = SettingsHandle->GetChildHandle(TEXT("LayeredCombineMode")))
+	{
+		// Bool, enum and proxy controls are always overridden. Show the row so the setting stays
+		// discoverable, but disable it, because the rig would ignore anything set here. Ask the settings
+		// whether the control can hold an additive value, so that rule stays in one place.
+		bool bModeIsFixed = false;
+		for (const FPerElementInfo& Info : PerElementInfos)
+		{
+			if (const FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
+			{
+				if (const URigHierarchy* ElementHierarchy = Info.GetHierarchy())
+				{
+					if (!ElementHierarchy->GetControlSettingsTopology(ControlElement).TypeAllowsAdditiveValues())
+					{
+						bModeIsFixed = true;
+						break;
+					}
+				}
+			}
+		}
+
+		ControlCategory.AddProperty(LayeredCombineModeHandle.ToSharedRef())
+			.IsEnabled(bIsEnabled && !bModeIsFixed);
+	}
+
 	const bool bSupportsShape = !IsAnyControlOfAnimationType(ERigControlAnimationType::AnimationChannel) &&
 		!IsAnyControlOfAnimationType(ERigControlAnimationType::VisualCue);
 

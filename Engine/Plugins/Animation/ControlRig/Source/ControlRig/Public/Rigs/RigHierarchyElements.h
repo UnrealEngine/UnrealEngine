@@ -725,19 +725,21 @@ public:
 
 	bool CanTreatAsAdditive() const
 	{
-		if (TopologyControlSettings.ControlType == ERigControlType::Bool)
+		if (!TypeAllowsAdditiveValues())
 		{
 			return false;
 		}
-		if (TopologyControlSettings.ControlType == ERigControlType::Integer && TopologyControlSettings.ControlEnum != nullptr)
-		{
-			return false;
-		}
-		if (TopologyControlSettings.AnimationType == ERigControlAnimationType::ProxyControl)
+
+		if (TopologyControlSettings.LayeredCombineMode == ERigControlLayeredCombineMode::Override)
 		{
 			return false;
 		}
 		return true;
+	}
+
+	bool TypeAllowsAdditiveValues() const
+	{
+		return TopologyControlSettings.TypeAllowsAdditiveValues();
 	}
 
 	UE_API virtual void Save(FArchive& Ar, URigHierarchy* OwnerHierarchy, const FRigHierarchySerializationSettings& InSettings) override;
