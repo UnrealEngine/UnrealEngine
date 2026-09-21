@@ -912,6 +912,13 @@ public:
 	 */
 	UE_API void ZoomToFit(bool bOnlySelection);
 
+	/**
+	 * Zooms to the specified target rect
+	 * @param TopLeft The top left corner of the target rect
+	 * @param BottomRight The bottom right corner of the target rect
+	 */
+	UE_API void ZoomToTarget(const FVector2f& TopLeft, const FVector2f& BottomRight);
+
 	/** Get the bounding area for the currently selected nodes 
 		@return false if nothing is selected					*/
 	UE_API bool GetBoundsForSelectedNodes(/*out*/ class FSlateRect& Rect, float Padding = 0.0f);
@@ -948,13 +955,6 @@ public:
 protected:
 	/** Initialize members */
 	UE_API void Construct();
-
-	/**
-	 * Zooms to the specified target rect
-	 * @param TopLeft The top left corner of the target rect
-	 * @param BottomRight The bottom right corner of the target rect
-	 */
-	UE_API void ZoomToTarget(const FVector2f& TopLeft, const FVector2f& BottomRight);
 
 	/** Update the new view offset location  */
 	UE_API void UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& TargetPosition);
