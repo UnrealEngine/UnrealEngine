@@ -11,6 +11,7 @@ THIRD_PARTY_INCLUDES_END
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "AnimationCompressionLibraryDatabase.h"
 #include "AnimBoneCompressionCodec_ACLBase.h"
 #include "AnimBoneCompressionCodec_ACLDatabase.generated.h"
@@ -24,7 +25,7 @@ struct FACLDatabaseCompressedAnimData final : public FACLCompressedAnimDataBase
 	acl::database_context<UEDefaultDatabaseSettings>* DatabaseContext = nullptr;
 
 	/** The codec instance that owns us. */
-	const class UAnimBoneCompressionCodec_ACLDatabase* Codec = nullptr;
+	TWeakObjectPtr<const UAnimBoneCompressionCodec_ACLDatabase> CodecPtr;
 
 	/** The sequence name hash that owns this data. */
 	uint32 SequenceNameHash = 0;
