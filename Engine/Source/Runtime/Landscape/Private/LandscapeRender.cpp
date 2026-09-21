@@ -1411,6 +1411,7 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	, NumRayTracingSections(GLandscapeRayTracingSections)
 	, SectionBase(InComponent->GetSectionBase())
 	, bUsesLandscapeCulling(false)
+	, bUsesPSOPrecacheFallbackMaterial(false)
 	, WeightmapScaleBias(InComponent->WeightmapScaleBias)
 	, VisibilityWeightmapTexture(nullptr)
 	, VisibilityWeightmapChannel(-1)
@@ -1669,9 +1670,8 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 
 	const bool bHasStaticLighting = ComponentLightInfo->GetLightMap() || ComponentLightInfo->GetShadowMap();
 	
-	bool bUsePSOPrecacheFallbackMaterial = false;
 #if UE_WITH_PSO_PRECACHING
-	bUsePSOPrecacheFallbackMaterial = InComponent->GetPSOPrecacheComponentData().IsPSOPrecaching() && UE::Landscape::GetLandscapePSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached;
+	bUsesPSOPrecacheFallbackMaterial = InComponent->GetPSOPrecacheComponentData().IsPSOPrecaching() && UE::Landscape::GetLandscapePSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached;
 #endif // UE_WITH_PSO_PRECACHING
 
 	check(AvailableMaterialInterfaces.Num() == AvailableMaterials.Num());
@@ -1697,10 +1697,10 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 				bIsValidMaterial &= !bHasStaticLighting || MaterialInterface->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting);
 			}
 
-			if (!bIsValidMaterial || bUsePSOPrecacheFallbackMaterial)
+			if (!bIsValidMaterial || bUsesPSOPrecacheFallbackMaterial)
 			{
 				// Replace the landscape material by the default material or fallback PSO precaching material 
-				MaterialInterface = (bUsePSOPrecacheFallbackMaterial && UPSOPrecacheSettingsManager::GetFallbackMaterial()) ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
+				MaterialInterface = (bUsesPSOPrecacheFallbackMaterial && UPSOPrecacheSettingsManager::GetFallbackMaterial()) ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 				AvailableMaterialInterfaces[Index] = MaterialInterface;
 				AvailableMaterials[Index] = MaterialInterface->GetRenderProxy();
 			}

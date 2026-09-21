@@ -1118,6 +1118,14 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 		return false;
 	}
 
+	// Check that we're not using PSO Precache fallback material as that would produce incorrect grass maps
+	const FLandscapeComponentSceneProxy* LandscapeSceneProxy = static_cast<const FLandscapeComponentSceneProxy*>(SceneProxy);
+	if (LandscapeSceneProxy->IsUsingPSOPrecacheFallbackMaterial())
+	{
+		GRASS_DEBUG_LOG("GrassMap SceneProxy is using the PSO precache stand-in material for %ls", *GetName());
+		return false;
+	}
+
 	// Check we can render the material
 	const int32 MatInstCount = GetCurrentRuntimeMaterialInstanceCount();
 	if (MatInstCount <= 0)

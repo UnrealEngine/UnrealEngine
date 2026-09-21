@@ -789,6 +789,7 @@ protected:
 
 	bool bNaniteActive;
 	bool bUsesLandscapeCulling;
+	bool bUsesPSOPrecacheFallbackMaterial;
 
 	// Precomputed grass rendering MeshBatch and per-LOD params
 	FMeshBatch GrassMeshBatch;
@@ -901,6 +902,12 @@ public:
 	friend struct FLandscapeBatchElementParams;
 
 	const FMeshBatch& GetGrassMeshBatch() const { return GrassMeshBatch; }
+
+	/**
+	 * True when this proxy draws with the PSO precaching stand-in material rather than the component's own. 
+	 * The proxy is recreated with the real material once precaching completes.
+	 */
+	bool IsUsingPSOPrecacheFallbackMaterial() const { return bUsesPSOPrecacheFallbackMaterial; }
 
 	// FLandcapeSceneProxy
 	LANDSCAPE_API virtual bool HeightfieldHasPendingStreaming() const override;
