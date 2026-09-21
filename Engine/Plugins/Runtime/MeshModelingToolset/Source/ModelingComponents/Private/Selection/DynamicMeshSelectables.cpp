@@ -232,6 +232,35 @@ using FAddOverlayPassesFunc = TFunction<FDynamicMeshSelectableOverlayLayers(
 	};
 }
 
+[[nodiscard]] static FAddOverlayPassesFunc MakeFaceOverlayPassesFunc(
+	const TRefCountPtr<FRDGPooledBuffer>& RenderablePositions,
+	const TRefCountPtr<FRDGPooledBuffer>& SelectablePerRenderable)
+{
+	check(IsInRenderingThread());
+
+	if (RenderablePositions.IsValid() == false || SelectablePerRenderable.IsValid() == false)
+	{
+		return {};
+	}
+
+	return [RenderablePositions, SelectablePerRenderable](
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& View,
+		const FDynamicMeshSelectableOverlayInputs& Inputs)
+	{
+		check(IsInRenderingThread());
+
+		FDynamicMeshSelectableOverlayLayers OverlayLayers;
+		OverlayLayers.Add(CreateOverlayLayer(GraphBuilder, Inputs, TEXT("DynamicMeshSelection.FaceOverlayLayer")));
+
+		AddDynamicMeshSelectableFaceOverlayPass(
+			GraphBuilder, View, Inputs, OverlayLayers.Last(),
+			GraphBuilder.RegisterExternalBuffer(RenderablePositions),
+			GraphBuilder.RegisterExternalBuffer(SelectablePerRenderable));
+		return OverlayLayers;
+	};
+}
+
 } // namespace DynamicMeshSelectablesLocals
 
 using namespace DynamicMeshSelectablesLocals;
@@ -742,7 +771,7 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 	}
 
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectablesUploadMappings)(
-		[MeshRenderData,
+		[MeshRenderData, ModeRenderData = ModeData->RenderData,
 			SelectablePerRenderable = MoveTemp(SelectablePerRenderable)](FRHICommandListImmediate& CommandList)
 		{
 			FRDGBuilder GraphBuilder(CommandList);
@@ -752,6 +781,9 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 				MeshRenderData->SelectableFacePerTriangle, TEXT("DynamicMeshSelectables.SelectableFacePerTriangle"));
 
 			GraphBuilder.Execute();
+
+			ModeRenderData->AddOverlayPassesFunc = MakeFaceOverlayPassesFunc(
+				MeshRenderData->VertexPositionsPerTriangleCorner, MeshRenderData->SelectableFacePerTriangle);
 		});
 
 	return ModeData;
@@ -902,7 +934,7 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 	}
 
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectablesUploadMappings)(
-		[MeshRenderData,
+		[MeshRenderData, ModeRenderData = ModeData->RenderData,
 			SelectablePerRenderable = MoveTemp(SelectablePerRenderable)](FRHICommandListImmediate& CommandList)
 		{
 			FRDGBuilder GraphBuilder(CommandList);
@@ -912,6 +944,9 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 				MeshRenderData->SelectablePolygroupFacePerTriangle, TEXT("DynamicMeshSelectables.SelectablePolygroupFacePerTriangle"));
 
 			GraphBuilder.Execute();
+
+			ModeRenderData->AddOverlayPassesFunc = MakeFaceOverlayPassesFunc(
+				MeshRenderData->VertexPositionsPerTriangleCorner, MeshRenderData->SelectablePolygroupFacePerTriangle);
 		});
 
 	return ModeData;

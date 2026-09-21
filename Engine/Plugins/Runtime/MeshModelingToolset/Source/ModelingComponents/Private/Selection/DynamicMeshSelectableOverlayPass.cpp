@@ -68,15 +68,20 @@ static void AddSelectableOverlayPass(
 	check(RenderablePositions != nullptr);
 	check(SelectablePerRenderable != nullptr);
 
-	const uint32 NumVerticesPerRenderable = RenderableType == EDynamicMeshSelectableRenderableType::Point
-		? FDynamicMeshSelectableOverlayVS::NumVerticesPerPoint
-		: FDynamicMeshSelectableOverlayVS::NumVerticesPerLine;
+	const uint32 NumVerticesPerRenderable = GetDynamicMeshSelectableOverlayNumVerticesPerRenderable(RenderableType);
 	const uint32 NumInstances = SelectablePerRenderable->Desc.NumElements;
 	check(RenderablePositions->GetSize() == NumInstances * sizeof(FVector3f) * NumVerticesPerRenderable);
 
-	const float SizeMultiplier = FMath::Max(0.0f, RenderableType == EDynamicMeshSelectableRenderableType::Point
-		? CVarPointSizeMultiplier.GetValueOnRenderThread()
-		: CVarLineWidthMultiplier.GetValueOnRenderThread());
+	float SizeMultiplier = 1.0f;
+	if (RenderableType == EDynamicMeshSelectableRenderableType::Point)
+	{
+		SizeMultiplier = FMath::Max(0.0f, CVarPointSizeMultiplier.GetValueOnRenderThread());
+	}
+	else if (RenderableType == EDynamicMeshSelectableRenderableType::Line)
+	{
+		SizeMultiplier = FMath::Max(0.0f, CVarLineWidthMultiplier.GetValueOnRenderThread());
+	}
+
 	if (SizeMultiplier <= 0.0f)
 	{
 		return;
@@ -133,8 +138,8 @@ static void AddSelectableOverlayPass(
 	PassParameters->PS.VisibilityDepth = Inputs.VisibilityBuffer.Depth;
 	PassParameters->PS.VisibilityDepthGradient = Inputs.VisibilityBuffer.DepthGradient;
 	PassParameters->PS.SceneDepth = Inputs.SceneDepth;
-	PassParameters->VS.SelectablePerRenderable = GraphBuilder.CreateSRV(SelectablePerRenderable, PF_R32_UINT);
 	PassParameters->RenderablePositions = RenderablePositions;
+	PassParameters->VS.SelectablePerRenderable = GraphBuilder.CreateSRV(SelectablePerRenderable, PF_R32_UINT);
 
 	if (RenderableType == EDynamicMeshSelectableRenderableType::Point)
 	{
@@ -145,7 +150,7 @@ static void AddSelectableOverlayPass(
 		PassParameters->PS.SelectedPointSizePixels = SelectedPointSizePixels * SizeMultiplier;
 		PassParameters->PS.VisibleSelectableMask = GraphBuilder.CreateSRV(Inputs.VisibleSelectableMask);
 	}
-	else
+	else if (RenderableType == EDynamicMeshSelectableRenderableType::Line)
 	{
 		PassParameters->VS.LineWidthPixels = LineWidthPixels * SizeMultiplier;
 		PassParameters->PS.LineWidthPixels = PassParameters->VS.LineWidthPixels;
@@ -175,7 +180,7 @@ static void AddSelectableOverlayPass(
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(
 		OverlayLayer, ERenderTargetLoadAction::ELoad);
 
-	const bool bUseOverlayDepth = RenderableType == EDynamicMeshSelectableRenderableType::Point;
+	const bool bUseOverlayDepth = RenderableType != EDynamicMeshSelectableRenderableType::Line;
 	if (bUseOverlayDepth)
 	{
 		FRDGTextureRef OverlayDepth = GraphBuilder.CreateTexture(
@@ -219,7 +224,8 @@ static void AddSelectableOverlayPass(
 			PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 			PSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 
-			PSOInit.PrimitiveType = PT_TriangleStrip;
+			const uint32 NumTrianglesPerRenderable = GetDynamicMeshSelectableOverlayNumTrianglesPerRenderable(RenderableType);
+			PSOInit.PrimitiveType = RenderableType == EDynamicMeshSelectableRenderableType::Face ? PT_TriangleList : PT_TriangleStrip;
 			PSOInit.BoundShaderState.VertexDeclarationRHI = GetDynamicMeshSelectableOverlayVertexDeclaration(RenderableType);
 
 			SetGraphicsPipelineState(RHICmdList, PSOInit, 0);
@@ -228,14 +234,14 @@ static void AddSelectableOverlayPass(
 			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
 
 			RHICmdList.SetStreamSource(0, RenderablePositions->GetRHI(), 0);
-			RHICmdList.DrawPrimitive(0, FDynamicMeshSelectableOverlayVS::NumTrianglesPerQuad, NumInstances);
+			RHICmdList.DrawPrimitive(0, NumTrianglesPerRenderable, NumInstances);
 
 			if (RenderableType == EDynamicMeshSelectableRenderableType::Line && bUseSelection)
 			{
 				FDynamicMeshSelectableOverlayVS::FParameters VertexParameters = PassParameters->VS;
 				VertexParameters.bDrawSelected = 1u;
 				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VertexParameters);
-				RHICmdList.DrawPrimitive(0, FDynamicMeshSelectableOverlayVS::NumTrianglesPerQuad, NumInstances);
+				RHICmdList.DrawPrimitive(0, NumTrianglesPerRenderable, NumInstances);
 			}
 		});
 }
@@ -277,6 +283,19 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	AddSelectableOverlayPass(
 		GraphBuilder, View, Inputs, OverlayLayer, RDG_EVENT_NAME("DynamicMeshSelection.DrawOverlayLines"),
 		EDynamicMeshSelectableRenderableType::Line, bUseSelection, RenderablePositions, SelectablePerRenderable);
+}
+
+void AddDynamicMeshSelectableFaceOverlayPass(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FDynamicMeshSelectableOverlayInputs& Inputs,
+	FRDGTextureRef OverlayLayer,
+	FRDGBufferRef RenderablePositions,
+	FRDGBufferRef SelectablePerRenderable)
+{
+	AddSelectableOverlayPass(
+		GraphBuilder, View, Inputs, OverlayLayer, RDG_EVENT_NAME("DynamicMeshSelection.DrawOverlayFaces"),
+		EDynamicMeshSelectableRenderableType::Face, true, RenderablePositions, SelectablePerRenderable);
 }
 
 }

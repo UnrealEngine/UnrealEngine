@@ -104,6 +104,7 @@ enum class EDynamicMeshSelectableRenderableType : uint8
 {
 	Point,
 	Line,
+	Face,
 	MAX
 };
 
@@ -169,7 +170,9 @@ class FDynamicMeshSelectableOverlayVS : public FGlobalShader
 public:
 	static constexpr uint32 NumVerticesPerPoint = 1;
 	static constexpr uint32 NumVerticesPerLine = 2;
+	static constexpr uint32 NumVerticesPerFace = 3;
 	static constexpr uint32 NumTrianglesPerQuad = 2;
+	static constexpr uint32 NumTrianglesPerFace = 1;
 
 	using FParameters = FDynamicMeshSelectableOverlayVSParameters;
 	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableRenderableType>;
@@ -215,3 +218,5 @@ public:
 
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectionTriangleVertexDeclaration();
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableOverlayVertexDeclaration(EDynamicMeshSelectableRenderableType RenderableType);
+MESHMODELINGTOOLSETSHADERS_API uint32 GetDynamicMeshSelectableOverlayNumVerticesPerRenderable(EDynamicMeshSelectableRenderableType RenderableType);
+MESHMODELINGTOOLSETSHADERS_API uint32 GetDynamicMeshSelectableOverlayNumTrianglesPerRenderable(EDynamicMeshSelectableRenderableType RenderableType);

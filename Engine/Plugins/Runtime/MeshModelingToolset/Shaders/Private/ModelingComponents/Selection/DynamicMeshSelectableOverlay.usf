@@ -40,12 +40,16 @@ StructuredBuffer<uint> VisibleSelectableMask;
 #elif RENDERABLE_TYPE == RENDERABLE_TYPE_LINE
 float LineWidthPixels;
 uint bDrawSelected;
+#elif RENDERABLE_TYPE == RENDERABLE_TYPE_FACE
+static const float FaceOpacity = 0.5f;
 #endif
 
 struct FSelectableOverlayVertexShaderInput
 {
 #if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT || RENDERABLE_TYPE == RENDERABLE_TYPE_LINE
 	uint InstancedQuadVertexIndex : SV_VertexID;
+#elif RENDERABLE_TYPE == RENDERABLE_TYPE_FACE
+	uint FaceCornerIndex : SV_VertexID;
 #endif
 	uint RenderableIndex : SV_InstanceID;
 
@@ -54,6 +58,10 @@ struct FSelectableOverlayVertexShaderInput
 #elif RENDERABLE_TYPE == RENDERABLE_TYPE_LINE
 	float3 LineStartPosition : ATTRIBUTE0;
 	float3 LineEndPosition : ATTRIBUTE1;
+#elif RENDERABLE_TYPE == RENDERABLE_TYPE_FACE
+	float3 FaceCornerPositionA : ATTRIBUTE0;
+	float3 FaceCornerPositionB : ATTRIBUTE1;
+	float3 FaceCornerPositionC : ATTRIBUTE2;
 #endif
 };
 
@@ -166,6 +174,7 @@ bool IsLineFragmentVisible(float2 LinePixelPosition, float3 LineLocalPosition)
 	return !IsOccludedByTriangle(TriangleIndex, LineLocalPosition, PixelPosition);
 }
 #endif
+
 
 bool TryGetSurfaceDeviceDepth(float2 ViewPixelPosition, out float OutSurfaceDeviceDepth)
 {
@@ -283,6 +292,11 @@ void SelectableOverlayVS(
 	Out.LineStartLocalPosition = StartLocal;
 	Out.LineEndLocalPosition = EndLocal;
 	Out.LineStartAndEndClipW = float2(StartClip.w, EndClip.w);
+#elif RENDERABLE_TYPE == RENDERABLE_TYPE_FACE
+	const float3 CornerPosition = In.FaceCornerIndex == 0u
+		? In.FaceCornerPositionA
+		: (In.FaceCornerIndex == 1u ? In.FaceCornerPositionB : In.FaceCornerPositionC);
+	Out.Position = mul(float4(CornerPosition, 1.0f), LocalToClip);
 #else
 #error Unsupported selectable overlay renderable type
 #endif
@@ -328,8 +342,20 @@ void SelectableOverlayPS(FSelectableOverlayInterpolants In, out float4 OutColor 
 	const float LineLocalParameter = LineParameter * ClipW.x / max(LineParameter * ClipW.x + (1.0f - LineParameter) * ClipW.y, 1e-6f);
 	const float3 LineLocalPosition = lerp(In.LineStartLocalPosition, In.LineEndLocalPosition, LineLocalParameter);
 	const bool bRenderableVisible = IsLineFragmentVisible(LinePixelPosition, LineLocalPosition);
+#elif RENDERABLE_TYPE == RENDERABLE_TYPE_FACE
+	const float RenderableFragmentDeviceDepth = In.Position.z;
+	const float FragmentCoverage = (bSelected || bHovered) ? 1.0f : 0.0f;
+	const bool bRenderableVisible = true;
 #else
 #error Unsupported selectable overlay renderable type
+#endif
+
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_FACE
+	if (FragmentCoverage <= 0.0f)
+	{
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
 #endif
 
 	if (FragmentCoverage <= 0.0f || !bRenderableVisible)
@@ -337,9 +363,13 @@ void SelectableOverlayPS(FSelectableOverlayInterpolants In, out float4 OutColor 
 		discard;
 	}
 
+#if RENDERABLE_TYPE == RENDERABLE_TYPE_FACE
+	const float SceneTestDeviceDepth = RenderableFragmentDeviceDepth;
+#else
 	float SurfaceDeviceDepth;
 	const bool bOnTargetSurface = TryGetSurfaceDeviceDepth(In.Position.xy, SurfaceDeviceDepth);
 	const float SceneTestDeviceDepth = bOnTargetSurface ? SurfaceDeviceDepth : RenderableFragmentDeviceDepth;
+#endif
 	const bool bSceneOccluded = IsOccludedByScene(SceneTestDeviceDepth, int2(In.Position.xy));
 
 	if (bSceneOccluded)
@@ -355,6 +385,8 @@ void SelectableOverlayPS(FSelectableOverlayInterpolants In, out float4 OutColor 
 		: (bSelected ? SelectedColor : UnselectedColor);
 #if RENDERABLE_TYPE == RENDERABLE_TYPE_POINT
 	const float Alpha = 1.0f;
+#elif RENDERABLE_TYPE == RENDERABLE_TYPE_FACE
+	const float Alpha = FaceOpacity;
 #else
 	const float Alpha = FragmentCoverage * saturate(OverlayColor.a);
 #endif

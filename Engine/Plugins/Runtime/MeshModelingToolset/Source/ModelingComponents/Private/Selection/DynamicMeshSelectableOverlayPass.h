@@ -46,4 +46,12 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	FRDGBufferRef SelectablePerRenderable,
 	bool bUseSelection = true);
 
+void AddDynamicMeshSelectableFaceOverlayPass(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FDynamicMeshSelectableOverlayInputs& Inputs,
+	FRDGTextureRef OverlayLayer,
+	FRDGBufferRef RenderablePositions,
+	FRDGBufferRef SelectablePerRenderable);
+
 }

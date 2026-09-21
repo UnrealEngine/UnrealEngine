@@ -18,14 +18,14 @@ namespace MeshModelingToolsetShadersLocals
 		const FDynamicMeshSelectableOverlayVS::FPermutationDomain PermutationVector(Parameters.PermutationId);
 
 		const EDynamicMeshSelectableRenderableType RenderableType = PermutationVector.Get<FDynamicMeshSelectableRenderableType>();
-		return ShouldCompileSelectableShader(Parameters)
-			&& (RenderableType == EDynamicMeshSelectableRenderableType::Point || RenderableType == EDynamicMeshSelectableRenderableType::Line);
+		return ShouldCompileSelectableShader(Parameters) && RenderableType != EDynamicMeshSelectableRenderableType::MAX;
 	}
 
 	static void SetOverlayCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
 	{
 		OutEnvironment.SetDefine(TEXT("RENDERABLE_TYPE_POINT"), (uint32)EDynamicMeshSelectableRenderableType::Point);
 		OutEnvironment.SetDefine(TEXT("RENDERABLE_TYPE_LINE"), (uint32)EDynamicMeshSelectableRenderableType::Line);
+		OutEnvironment.SetDefine(TEXT("RENDERABLE_TYPE_FACE"), (uint32)EDynamicMeshSelectableRenderableType::Face);
 	}
 }
 
@@ -99,20 +99,38 @@ bool FDynamicMeshSelectableOverlayComposePS::ShouldCompilePermutation(
 
 FRHIVertexDeclaration* GetDynamicMeshSelectableOverlayVertexDeclaration(EDynamicMeshSelectableRenderableType RenderableType)
 {
-	check(RenderableType == EDynamicMeshSelectableRenderableType::Point || RenderableType == EDynamicMeshSelectableRenderableType::Line);
-
-	const uint32 NumVerticesPerRenderable = RenderableType == EDynamicMeshSelectableRenderableType::Line
-		? FDynamicMeshSelectableOverlayVS::NumVerticesPerLine
-		: FDynamicMeshSelectableOverlayVS::NumVerticesPerPoint;
+	const uint32 NumVerticesPerRenderable = GetDynamicMeshSelectableOverlayNumVerticesPerRenderable(RenderableType);
 	const uint16 Stride = (uint16)(sizeof(FVector3f) * NumVerticesPerRenderable);
 	FVertexDeclarationElementList Elements;
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, Stride, true));
-	if (RenderableType == EDynamicMeshSelectableRenderableType::Line)
+	for (uint32 VertexIndex = 0; VertexIndex < NumVerticesPerRenderable; ++VertexIndex)
 	{
-		Elements.Add(FVertexElement(0, (uint8)sizeof(FVector3f), VET_Float3, 1, Stride, true));
+		Elements.Add(FVertexElement(0, (uint8)(sizeof(FVector3f) * VertexIndex), VET_Float3, (uint8)VertexIndex, Stride, true));
 	}
 
 	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+}
+
+uint32 GetDynamicMeshSelectableOverlayNumVerticesPerRenderable(EDynamicMeshSelectableRenderableType RenderableType)
+{
+	switch (RenderableType)
+	{
+	case EDynamicMeshSelectableRenderableType::Point:
+		return FDynamicMeshSelectableOverlayVS::NumVerticesPerPoint;
+	case EDynamicMeshSelectableRenderableType::Line:
+		return FDynamicMeshSelectableOverlayVS::NumVerticesPerLine;
+	case EDynamicMeshSelectableRenderableType::Face:
+		return FDynamicMeshSelectableOverlayVS::NumVerticesPerFace;
+	default:
+		checkNoEntry();
+		return 0;
+	}
+}
+
+uint32 GetDynamicMeshSelectableOverlayNumTrianglesPerRenderable(EDynamicMeshSelectableRenderableType RenderableType)
+{
+	return RenderableType == EDynamicMeshSelectableRenderableType::Face
+		? FDynamicMeshSelectableOverlayVS::NumTrianglesPerFace
+		: FDynamicMeshSelectableOverlayVS::NumTrianglesPerQuad;
 }
 
 IMPLEMENT_GLOBAL_SHADER(
