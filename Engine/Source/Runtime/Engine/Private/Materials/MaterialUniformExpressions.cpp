@@ -1118,7 +1118,6 @@ FUniformExpressionSet::FVTPackedStackAndLayerIndex FUniformExpressionSet::GetVTS
 		}
 	}
 
-	checkNoEntry();
 	return FVTPackedStackAndLayerIndex(0xffff, 0xffff);
 }
 
@@ -1538,6 +1537,8 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			FUintVector4* VTPackedUniform = (FUintVector4*)BufferCursor;
 			BufferCursor = VTPackedUniform + 1;
 
+			*VTPackedUniform = FUintVector4(ForceInitToZero);
+
 			bool bFoundTexture = false;
 
 			// Check for streaming virtual texture
@@ -1548,7 +1549,7 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 				if (Texture != nullptr)
 				{
 					const FVTPackedStackAndLayerIndex StackAndLayerIndex = GetVTStackAndLayerIndex(ExpressionIndex);
-					const IAllocatedVirtualTexture* AllocatedVT = AllocatedVTs[StackAndLayerIndex.StackIndex];
+					const IAllocatedVirtualTexture* AllocatedVT = AllocatedVTs.IsValidIndex(StackAndLayerIndex.StackIndex) ? AllocatedVTs[StackAndLayerIndex.StackIndex] : nullptr;
 					if (AllocatedVT)
 					{
 						AllocatedVT->GetPackedUniform(VTPackedUniform, StackAndLayerIndex.LayerIndex);
@@ -1568,10 +1569,6 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 					if (AllocatedVT)
 					{
 						AllocatedVT->GetPackedUniform(VTPackedUniform, Parameter.VirtualTextureLayerIndex);
-					}
-					else
-					{
-						*VTPackedUniform = FUintVector4(0, 0, 0, 0);
 					}
 				}
 			}
@@ -2247,7 +2244,7 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 					FVirtualTexture2DResource* VTResource = (FVirtualTexture2DResource*)Texture->GetResource();
 					check(VTResource);
 
-					const IAllocatedVirtualTexture* AllocatedVT = AllocatedVTs[StackAndLayerIndex.StackIndex];
+					const IAllocatedVirtualTexture* AllocatedVT = AllocatedVTs.IsValidIndex(StackAndLayerIndex.StackIndex) ? AllocatedVTs[StackAndLayerIndex.StackIndex] : nullptr;
 					if (AllocatedVT != nullptr)
 					{
 						FRHIShaderResourceView* PhysicalViewRHI = AllocatedVT->GetPhysicalTextureSRV(StackAndLayerIndex.LayerIndex, VTResource->bSRGB);
