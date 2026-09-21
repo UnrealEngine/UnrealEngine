@@ -27,8 +27,7 @@ namespace UE::UAF
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		UE_API virtual float GetChildBlendWeight(int32 ChildIndex) const override;
-		UE_API virtual bool GetChildIsBlendingOut(int32 ChildIndex) const override;
-		
+
 		// IUAFTransitionNode impl
 		virtual bool IsComplete() const override;
 
@@ -65,10 +64,14 @@ namespace UE::UAF
 	private:
 		void CompleteToTarget();
 		void CompleteToSource();
-		
+
 		// Notifies the owning container that this transition can be pruned next update
 		void NotifyParentComplete() const;
-		
+
+		// Tracks whether the source fades away this update
+		// A montage transition is bidirectional, so a montage that blends out lets its source blend back in
+		void UpdateSourceIsBlendingOut();
+
 	protected:
 		bool bIsMontageBlendingOut = false;
 		int32 MontageInstanceID = INDEX_NONE;

@@ -78,4 +78,13 @@ namespace UE::UAF
 		// the empty pose that AnimOp reads, so no modifier has to test for a missing child.
 		SetChildAt(0, MakeAnimNode<FUAFNullPoseNode>(Context));
 	}
+
+	void FUAFModifierAnimNode::ClearChild()
+	{
+#if DO_CHECK
+		checkf(!HasPreUpdated(), TEXT("ClearChild(..) cannot be used after the node's PreUpdate has been called this frame."));
+#endif
+
+		SetChildAt(0, nullptr);
+	}
 }

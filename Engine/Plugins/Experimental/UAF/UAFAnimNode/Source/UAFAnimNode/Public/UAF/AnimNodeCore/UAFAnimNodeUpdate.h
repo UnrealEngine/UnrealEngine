@@ -90,6 +90,11 @@ namespace UE::UAF
 		// Returns the total blend weight of the node currently updating
 		[[nodiscard]] float GetTotalWeight() const;
 
+		// Returns whether or not the sub-hierarchy currently updating is blending out
+		// Only a transition gives a direction to a weight, so only a transition marks a pose as blending out
+		// @see FUAFBlendOutModifierNode
+		[[nodiscard]] bool IsBlendingOut() const;
+
 		// Returns the node the update traversal is currently visiting, or nullptr outside of a traversal
 		[[nodiscard]] const FUAFAnimNode* GetCurrentActiveNode() const;
 
@@ -100,6 +105,15 @@ namespace UE::UAF
 		// Pops the most recent play rate scale from the top of the stack
 		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
 		UE_API void PopPlayRate();
+
+		// Pushes a new blending out state on top of the stack
+		// The flag is sticky: once a sub-hierarchy blends out, everything below it blends out as well
+		// Nodes must only push during their PreUpdate but the context owner can push at any time
+		UE_API void PushIsBlendingOut(bool bIsBlendingOut);
+
+		// Pops the most recent blending out state from the top of the stack
+		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
+		UE_API void PopIsBlendingOut();
 
 		// Pushes a variables owner for a child sub-hierarchy, e.g. a referenced graph's
 		// instance. Children resolve Local variables against it; Internal variables
@@ -229,6 +243,20 @@ namespace UE::UAF
 #endif
 		};
 
+		struct FIsBlendingOutStackEntry
+		{
+			// The blending out state at the time when the entry was pushed on the stack
+			bool bIsBlendingOut = false;
+
+			// The previous entry on the stack
+			FIsBlendingOutStackEntry* PrevStackEntry = nullptr;
+
+#if DO_CHECK
+			// The node that pushed this stack entry
+			FUAFAnimNode* Owner = nullptr;
+#endif
+		};
+
 		FUAFAnimGraphUpdateContext* PreviousContext = nullptr;
 
 		UObject* HostObject = nullptr;
@@ -242,6 +270,9 @@ namespace UE::UAF
 
 		// A stack that tracks play rate scaling as nodes push/pop scale factors
 		FPlayRateStackEntry PlayRateStackTop;
+
+		// A stack that tracks the blending out flag as transitions push/pop it around the pose that fades away
+		FIsBlendingOutStackEntry IsBlendingOutStackTop;
 
 		struct FWeightStackEntry
 		{
@@ -539,6 +570,11 @@ namespace UE::UAF
 	inline float FUAFAnimGraphUpdateContext::GetTotalWeight() const
 	{
 		return WeightStackTop.Weight;
+	}
+
+	inline bool FUAFAnimGraphUpdateContext::IsBlendingOut() const
+	{
+		return IsBlendingOutStackTop.bIsBlendingOut;
 	}
 
 	inline const FUAFAnimNode* FUAFAnimGraphUpdateContext::GetCurrentActiveNode() const

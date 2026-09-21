@@ -54,7 +54,6 @@ namespace UE::UAF
 
 		PreAnimOp = nullptr;
 		PostAnimOp = nullptr;
-		bIsBlendingOut = false;
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 		if (ClusterHandle.IsValid())

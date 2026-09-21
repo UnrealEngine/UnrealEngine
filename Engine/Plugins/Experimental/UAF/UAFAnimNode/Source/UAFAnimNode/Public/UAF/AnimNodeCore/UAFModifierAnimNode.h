@@ -44,6 +44,11 @@ namespace UE::UAF
 		// A null value installs the null pose node, so the modifier keeps a pose for its AnimOps to consume
 		UE_API void SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& NewChild);
 
+		// Empties the child slot, leaving the modifier with no pose to wrap
+		// Only for a modifier whose owner detaches it from the graph when it wraps nothing. A modifier that
+		// stays in the graph must use SetChild instead, so its AnimOp always reads a pose.
+		UE_API void ClearChild();
+
 	private:
 		// Allow FUAFNotifyInjectionSiteAnimNode to set the child after construction. It adds and removes modifiers in a live chain,
 		// and its notify description is not available during construction. It is the only caller that changes a child slot it does not own.

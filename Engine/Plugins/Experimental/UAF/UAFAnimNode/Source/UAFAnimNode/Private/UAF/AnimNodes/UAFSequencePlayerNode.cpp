@@ -168,7 +168,7 @@ namespace UE::UAF
 			}
 		}
 
-		DecompressAnimOp.SetCapturedNotifyState(Context.GetTotalWeight(), IsBlendingOut());
+		DecompressAnimOp.SetCapturedNotifyState(Context.GetTotalWeight(), Context.IsBlendingOut());
 		DecompressAnimOp.SetPoseAttributeRequestsView(GetPoseAttributeRequestsView(*this));
 
 		// Trace the asset on the node as well, even though the DecompressAnimOp also traces it. This version, traced as a FUAFSequenceTraceInfo has a nice custom widget

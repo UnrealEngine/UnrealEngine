@@ -156,6 +156,34 @@ namespace UE::UAF
 		DeltaTime = UpdateDeltaTime * PlayRateStackTop.PlayRate;
 	}
 
+	void FUAFAnimGraphUpdateContext::PushIsBlendingOut(bool bIsBlendingOut)
+	{
+		// Save our current blending out state and push it onto the stack
+		IsBlendingOutStackTop.PrevStackEntry = new(StackAllocator) FIsBlendingOutStackEntry(IsBlendingOutStackTop);
+
+#if DO_CHECK
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPreUpdating(), TEXT("The blending out flag can only be pushed during PreUpdate or outside of the update traversal."));
+
+		IsBlendingOutStackTop.Owner = CurrentActiveNode;
+#endif
+
+		// The flag is sticky, a sub-hierarchy that blends out cannot blend back in below
+		IsBlendingOutStackTop.bIsBlendingOut |= bIsBlendingOut;
+	}
+
+	void FUAFAnimGraphUpdateContext::PopIsBlendingOut()
+	{
+#if DO_CHECK
+		checkf(IsBlendingOutStackTop.PrevStackEntry != nullptr, TEXT("Attempting to pop the blending out flag when none was pushed."));
+		checkf(IsBlendingOutStackTop.Owner == CurrentActiveNode, TEXT("Attempting to pop the blending out flag when the active node isn't the one that pushed it."));
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPostUpdating(), TEXT("The blending out flag can only be popped during PostUpdate or outside of the update traversal."));
+#endif
+
+		// Restore our previous blending out state
+		// The memory for our entry will be reclaimed once the stack frame for the node that pushed it is popped
+		IsBlendingOutStackTop = *IsBlendingOutStackTop.PrevStackEntry;
+	}
+
 	void FUAFAnimGraphUpdateContext::PushWeight(float ChildWeight)
 	{
 		// Save the current accumulated weight and push it onto the stack
@@ -228,12 +256,14 @@ namespace UE::UAF
 	void FUAFAnimGraphUpdateContext::EnsureTraversalStacksAreEmpty()
 	{
 		checkf(PlayRateStackTop.PrevStackEntry == nullptr, TEXT("A play rate was pushed and not popped."));
+		checkf(IsBlendingOutStackTop.PrevStackEntry == nullptr, TEXT("The blending out flag was pushed and not popped."));
 		checkf(WeightStackTop.PrevStackEntry == nullptr, TEXT("A node weight was pushed and not popped."));
 	}
 
 	void FUAFAnimGraphUpdateContext::EnsureTraversalStacksArePopped()
 	{
 		checkf(PlayRateStackTop.PrevStackEntry == nullptr || PlayRateStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed a play rate that it did not pop during its PostUpdate."));
+		checkf(IsBlendingOutStackTop.PrevStackEntry == nullptr || IsBlendingOutStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed the blending out flag that it did not pop during its PostUpdate."));
 	}
 
 	bool FUAFAnimGraphUpdateContext::IsNodePreUpdating(FUAFAnimNode* AnimNode)
@@ -403,14 +433,6 @@ namespace UE::UAF
 						ChildEntry->ChildEdgeWeight = CurrentNode->GetChildBlendWeight(ChildIndex);
 						ChildEntry->bNeedPushChildEdgeWeight = true;
 					}
-					
-					bool bChildBlendingOut = CurrentNode->IsBlendingOut();
-					if (NumChildren > 1)
-					{
-						// Always mark blending out if parent is, also mark blending out if weight is zero.
-						bChildBlendingOut = bChildBlendingOut || !FAnimWeight::IsRelevant(ChildEntry->ChildEdgeWeight) || CurrentNode->GetChildIsBlendingOut(ChildIndex);
-					}
-					Child->SetIsBlendingOut(bChildBlendingOut);
 
 					NodesPendingUpdateStackTop = ChildEntry;
 				}
@@ -653,15 +675,6 @@ namespace UE::UAF
 
 					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
 				}
-
-				// Inheritance (unconditional) OR a multi-child node's local contribution (additive only).
-				// Mirrors the active traversal path above; see that comment for the full rationale.
-				bool bChildBlendingOut = CurrentNode->IsBlendingOut();
-				if (NumChildren > 1)
-				{
-					bChildBlendingOut = bChildBlendingOut || CurrentNode->GetChildIsBlendingOut(ChildIndex);
-				}
-				Child->SetIsBlendingOut(bChildBlendingOut);
 			}
 		}
 
@@ -764,17 +777,6 @@ namespace UE::UAF
 
 					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
 				}
-
-				// TODO: How to inherit our blending out flag?
-#if 0
-				// Always inherit whether we are blending out
-				bool bChildBlendingOut = CurrentNode->IsBlendingOut();
-				if (NumChildren > 1)
-				{
-					bChildBlendingOut = bChildBlendingOut || CurrentNode->GetChildIsBlendingOut(ChildIndex);
-				}
-				Child->SetIsBlendingOut(bChildBlendingOut);
-#endif
 			}
 		}
 

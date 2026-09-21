@@ -7,7 +7,7 @@
 #include "UAFLayeringCommonTypes.h"
 #include "UAFLayerNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
+#include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
 #include "UAF/AnimOps/UAFPopPoseAnimOp.h"
@@ -44,9 +44,10 @@ namespace UE::UAF::Layering
 	};
 
 	// Base class for layer nodes within a layer stack. Each layer node wraps a single content child node.
-	// It is expected to consume the previous layers output and blend it together with the output of its own child node. 
+	// It is expected to consume the previous layers output and blend it together with the output of its own child node.
 	// Lifecycle is managed by the owning FUAFLayerStackNode, and it is not advised to use this node standalone.
-	class FUAFLayerNode : public FUAFModifierAnimNode, public IUAFLayerNode
+	// A layer fades away when it gets disabled, so it marks its content as blending out while that happens.
+	class FUAFLayerNode : public FUAFBlendOutModifierNode, public IUAFLayerNode
 	{
 	public:
 		UE_API FUAFLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc);
@@ -54,7 +55,6 @@ namespace UE::UAF::Layering
 		
 		UE_API virtual void ResetBlendState() override;
 		UE_API virtual bool IsFullyBlendedOut() const override;
-		UE_API virtual bool IsLayerBlendingOut() const override;
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;

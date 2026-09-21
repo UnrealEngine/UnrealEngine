@@ -145,9 +145,27 @@ namespace UE::UAF
 			MontageWeight = 0.0f;
 			bIsMontageBlendingOut = false;
 		}
-		
+
+		UpdateSourceIsBlendingOut();
+
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "NormalizedMontageWeight", MontageWeight);
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "IsBlendingOut", bIsMontageBlendingOut);
+	}
+
+	void FUAFMontageTransitionNodeBase::UpdateSourceIsBlendingOut()
+	{
+		// Once the blend resolves one way or the other, neither pose fades away anymore
+		const bool bIsBlendActive = TransitionState == EUAFMontageTransitionState::BlendActive;
+
+		// A montage that blends out hands the pose back to the source, so the source stops fading away.
+		//
+		// We mark only the source, never the target, even though a montage that blends out is the pose that
+		// fades. Two things make that safe. FUAFMontageSlotNode owns montage notifies and stamps their blend
+		// out state from the montage blend data directly, so the target does not need the flag to filter them.
+		// And FUAFMontageSlotNode::UpdateNodeTree only ever builds a target out of montage players and other
+		// montage transitions, so no node that reads the flag can sit below one. Authored graph content always
+		// arrives as the source, including the slot input pose.
+		SetSourceIsBlendingOut(bIsBlendActive && !bIsMontageBlendingOut);
 	}
 	
 	void FUAFMontageTransitionNodeBase::CompleteToTarget()
@@ -207,22 +225,6 @@ namespace UE::UAF
 		}
 		
 		return MontageWeight;
-	}
-
-	bool FUAFMontageTransitionNodeBase::GetChildIsBlendingOut(int32 ChildIndex) const
-	{
-		if (TransitionState == EUAFMontageTransitionState::BlendActive)
-		{
-			if (ChildIndex == SourceChildIndex)
-			{
-				// if the montage is blending out, the source can't be blending out. 
-				return !bIsMontageBlendingOut;
-			}
-			
-			return bIsMontageBlendingOut;
-		}
-		
-		return false;
 	}
 
 	EUAFMontageTransitionState FUAFMontageTransitionNodeBase::GetMontageTransitionState() const

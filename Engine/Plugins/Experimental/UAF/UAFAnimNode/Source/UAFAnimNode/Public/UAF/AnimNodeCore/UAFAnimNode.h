@@ -99,12 +99,6 @@ namespace UE::UAF
 		// Returns the blend weight contribution of the given child according to this parent node
 		[[nodiscard]] virtual float GetChildBlendWeight(int32 ChildIndex) const { return 1.0f; }
 
-		// Returns true a child is blending out according to this parent node. Used to calculate final blending out flag, not determine it.
-		[[nodiscard]] virtual bool GetChildIsBlendingOut(int32 ChildIndex) const { return false; }
-
-		// Returns whether or not we are blending out
-		[[nodiscard]] bool IsBlendingOut() const;
-
 		// Returns whether or not this anim node is tagged as a modifier
 		[[nodiscard]] bool IsModifier() const;
 
@@ -224,11 +218,6 @@ namespace UE::UAF
 		// Must be used by leaf nodes to produce an output
 		void SetPostAnimOp(FUAFAnimOp* AnimOp);
 
-		// Sets whether or not we are blending out during update traversal
-		// Protected as total blending out state is something that only our `friend` classes performing update can determine.
-		// IE: a leaf deep in a blended out edge of a tree should not be able to say its child is not blending out.
-		void SetIsBlendingOut(bool bIsBlendingOut);
-
 		// Sets whether or not this node is a modifier
 		void SetIsModifier(bool bIsModifier);
 
@@ -295,10 +284,6 @@ namespace UE::UAF
 
 		// Whether or not this node is a modifier
 		bool bIsModifier : 1 = false;
-
-		// Whether or not we are blending out
-		// Nodes with a single child will automatically propagate this value
-		bool bIsBlendingOut : 1 = false;
 
 		// Whether or not this node implements AddReferencedObjects(..)
 		bool bHasAddReferencedObjects : 1 = false;
@@ -489,11 +474,6 @@ namespace UE::UAF
 		Children.Reserve(Capacity);
 	}
 
-	inline bool FUAFAnimNode::IsBlendingOut() const
-	{
-		return bIsBlendingOut;
-	}
-
 	inline bool FUAFAnimNode::IsModifier() const
 	{
 		return bIsModifier;
@@ -549,15 +529,6 @@ namespace UE::UAF
 #endif
 
 		PostAnimOp = AnimOp;
-	}
-
-	inline void FUAFAnimNode::SetIsBlendingOut(bool bInIsBlendingOut)
-	{
-#if DO_CHECK
-		checkf(!HasPreUpdated(), TEXT("Attempted to set the blending out flag after PreUpdate has been called. The blending out flag has already propagated down towards its children."));
-#endif
-
-		bIsBlendingOut = bInIsBlendingOut;
 	}
 
 	inline void FUAFAnimNode::SetIsModifier(bool bInIsModifier)
