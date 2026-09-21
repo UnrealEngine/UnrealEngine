@@ -45,6 +45,8 @@ float4x4 TranslatedWorldToClip;
 float3   PreViewTranslation;
 float2   ViewportSizePx;
 float    NearClippingDistance;
+uint     bIsPerspectiveProjection;    // 0 for orthographic views, where the near-plane W clip in LoadAndProjectLine must be skipped.
+float3   ViewForward;    // World-space view axis, the view direction at every point under orthographic projection.
 uint     FirstLineIndex;    // Offset into the shared LineDataBuffer for this draw's scene-keyed range.
 uint     LineCount;
 
@@ -71,6 +73,10 @@ static const float4 CulledPosition = float4(2.0, 2.0, 2.0, 1.0);
 //
 // MainVS consumes only the bool (its quad corners are built in world space from LineData.Start/End and re-projected),
 // so the lerped clip positions never move a thick line's geometry; only MainHairlineVS rasterizes them.
+//
+// The W clip exists only to protect the perspective divide, so it is skipped for orthographic views: there clip.w == 1.0
+// for every vertex regardless of depth, and any NearClippingDistance above 1 would otherwise cull every line in both passes.
+// Orthographic depth is carried by clip.z and the hardware clips it against the near plane as usual.
 bool LoadAndProjectLine(uint InstanceID, out FGpuLine OutLine, out float4 OutStartClip, out float4 OutEndClip)
 {
 	const uint SafeIndex = FirstLineIndex + min(InstanceID, LineCount - 1u);
@@ -80,6 +86,11 @@ bool LoadAndProjectLine(uint InstanceID, out FGpuLine OutLine, out float4 OutSta
 	const float3 TranslatedEnd   = OutLine.End   + PreViewTranslation;
 	OutStartClip = mul(float4(TranslatedStart, 1.0), TranslatedWorldToClip);
 	OutEndClip   = mul(float4(TranslatedEnd,   1.0), TranslatedWorldToClip);
+
+	if (bIsPerspectiveProjection == 0u)
+	{
+		return true;
+	}
 
 	const float NearClipW = max(NearClippingDistance, 0.001);
 	if (OutStartClip.w < NearClipW && OutEndClip.w < NearClipW)
@@ -171,10 +182,15 @@ void MainVS(
 	const float LineLenWorld = length(LineDirWorld);
 	LineDirWorld = (LineLenWorld > 1e-4) ? LineDirWorld / LineLenWorld : float3(1, 0, 0);
 
-	// Camera at origin in translated space, so view direction at the endpoint is just the normalized translated position.
-	float3 ViewDirAtBase = BasePosTranslated;
-	const float ViewLen = length(ViewDirAtBase);
-	ViewDirAtBase = (ViewLen > 1e-4) ? ViewDirAtBase / ViewLen : float3(0, 0, 1);
+	// Under orthographic projection every point is viewed along the same axis, so the camera position says nothing about the view direction.
+	float3 ViewDirAtBase = ViewForward;
+	if (bIsPerspectiveProjection != 0u)
+	{
+		// Camera at origin in translated space, so the view direction at the endpoint is just the normalized translated position.
+		ViewDirAtBase = BasePosTranslated;
+		const float ViewLen = length(ViewDirAtBase);
+		ViewDirAtBase = (ViewLen > 1e-4) ? ViewDirAtBase / ViewLen : float3(0, 0, 1);
+	}
 
 	float3 PerpWorld = cross(LineDirWorld, ViewDirAtBase);
 	const float PerpLen = length(PerpWorld);

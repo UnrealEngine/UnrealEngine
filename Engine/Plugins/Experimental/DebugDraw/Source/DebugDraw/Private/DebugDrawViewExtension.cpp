@@ -48,6 +48,10 @@ namespace UE::DebugDraw::Private
 		SHADER_PARAMETER(FVector3f, PreViewTranslation)
 		SHADER_PARAMETER(FVector2f, ViewportSizePx)
 		SHADER_PARAMETER(float, NearClippingDistance)
+		// Orthographic views have clip.w == 1 for every vertex, so the shader must skip the near-plane W clip for them; see LoadAndProjectLine.
+		SHADER_PARAMETER(uint32, bIsPerspectiveProjection)
+		// Orthographic thick lines billboard around this axis instead of toward the camera position.
+		SHADER_PARAMETER(FVector3f, ViewForward)
 		// First*Index / *Count select the run of the shared per-tier buffer this draw covers; see FDrawWindow.
 		SHADER_PARAMETER(uint32, FirstLineIndex)
 		SHADER_PARAMETER(uint32, LineCount)
@@ -1200,6 +1204,8 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		Parameters->PreViewTranslation = PreViewTranslation;
 		Parameters->ViewportSizePx = ViewportSizePx;
 		Parameters->NearClippingDistance = static_cast<float>(InView.NearClippingDistance);
+		Parameters->bIsPerspectiveProjection = InView.ViewMatrices.IsPerspectiveProjection() ? 1u : 0u;
+		Parameters->ViewForward = FVector3f(InView.GetViewDirection());
 		Parameters->FirstLineIndex = static_cast<uint32>(Window.FirstIndex);
 		Parameters->LineCount = LineCount;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(FrameTargetTexture_RT, ERenderTargetLoadAction::ELoad);
