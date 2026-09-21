@@ -46,6 +46,9 @@ namespace Metasound::Frontend
 	template<>
 	struct TMetasoundTestEquatable<FAudioBuffer> { static constexpr bool Value = true; };
 
+	template<>
+	struct TMetasoundTestEquatable<FTrigger> { static constexpr bool Value = true; };
+
 	// Converts a value to a string for the mismatch log CompareOutputValues() emits via TDataTypeTestInterface::ToString.
 	template<typename DataType>
 	struct TTestTypeInfo
@@ -158,6 +161,15 @@ namespace Metasound::Frontend
 				}
 				return true;
 			}
+		}
+	};
+
+	template<>
+	struct TTestTypeAnalysis<FTrigger>
+	{
+		static bool IsEqual(const FTrigger& InLHS, const FTrigger& InRHS)
+		{
+			return InLHS.GetTriggeredFrames() == InRHS.GetTriggeredFrames();
 		}
 	};
 

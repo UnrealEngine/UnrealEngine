@@ -23,6 +23,7 @@ void FMetasoundExperimentalRuntimeModule::StartupModule()
 	// class. Keep what it hands back, it is what ShutdownModule unregisters.
 	using namespace Metasound::Experimental;
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableAbsNode::GetNodeUpdateSpecs()));
+	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableTriggerAnyNode::GetNodeUpdateSpecs()));
 #endif // WITH_EDITOR
 }
 

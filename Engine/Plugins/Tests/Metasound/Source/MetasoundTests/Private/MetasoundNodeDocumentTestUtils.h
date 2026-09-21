@@ -87,7 +87,9 @@ namespace MetasoundNodeTestsPrivate
 
 	// Checks the node still exposes every pin in InExpectedPins, at the same type and still connected. A rewrite that renames a pin
 	// drops the connection rather than failing, and an unconnected pin reads its default on both sides, which would pass silently.
-	bool NodePinsArePreserved(FAutomationTestBase& InTest, FSingleNodeDocument& InDocument, const TArray<FNodePinSummary>& InExpectedPins);
+	// InVertexRemap says where a pin the rewrite renamed is expected to have landed.
+	bool NodePinsArePreserved(FAutomationTestBase& InTest, FSingleNodeDocument& InDocument, const TArray<FNodePinSummary>& InExpectedPins,
+		const FNodeVertexRemap& InVertexRemap = {});
 
 #if WITH_EDITORONLY_DATA
 	// Runs autoupdate over InDocument in place, applying whatever migration the registry has registered for its nodes. It
@@ -97,10 +99,6 @@ namespace MetasoundNodeTestsPrivate
 	// The class autoupdate will rewrite InNode's class into. Invalid when nothing is registered for it or the transform is not
 	// auto-applied.
 	Metasound::Frontend::FNodeClassRegistryKey FindAutoAppliedNodeUpdateTarget(const FNodeUnderTest& InNode);
-
-	// Returns whether InNode's class is registered at the version it resolves to, so a document containing it can actually be authored.
-	// A migration case checks this before looking for a transform, because a transform outlives the class it upgrades from.
-	bool IsNodeClassRegistered(const FNodeUnderTest& InNode);
 #endif // WITH_EDITORONLY_DATA
 }
 

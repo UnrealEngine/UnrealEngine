@@ -23,8 +23,9 @@
 //////////////////////////////////////////////////////////////////////////
 
 // Data-driven old-vs-new equivalence sweep. Each row in GetEquivalenceCases is one node pair, each side either pinned to a
-// version or resolved to the highest registered one, run through NodesAreEquivalent as its own sub-test. Until the replacements
-// exist each row is the same node on both sides, so this smoke tests the harness and the fuzz-and-compare path across data types.
+// version or resolved to the highest registered one, run through NodesAreEquivalent as its own sub-test. A row whose
+// replacement has landed compares against it configured to the shape the old registration covered, and a row still waiting on
+// one is the same node on both sides.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetasoundNodeEquivalenceTest, "Audio.Metasound.Nodes.DSPTests.Equivalence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FMetasoundNodeEquivalenceTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
@@ -51,6 +52,15 @@ bool FMetasoundNodeEquivalenceTest::RunTest(const FString& InParameters)
 	}
 	const FNodeEquivalenceCase& Case = Cases[Index];
 
+	// Skipped rather than failed, since a project need not have the plugin carrying the replacement.
+	if (!IsNodeClassRegistered(Case.NewNode))
+	{
+		AddWarning(FString::Printf(TEXT("%s: nothing is registered for the replacement '%s', so there is nothing to compare against. Check that its plugin is loaded and that the case names the class the node actually registers."),
+			*Case.Description, *Case.NewNode.ClassName.ToString()));
+
+		return true;
+	}
+
 	const FOperatorSettings& Settings = GetTestOperatorSettings();
 
 	TUniquePtr<INode> OldNode = CreateNativeNode(*this, Case.OldNode);
@@ -72,8 +82,8 @@ bool FMetasoundNodeEquivalenceTest::RunTest(const FString& InParameters)
 		BindInputs = [Signal = MoveTemp(Signal), AudioInputVertex](FInputVertexInterfaceData& InInputData, const FOperatorSettings& InSettings) { return BindAudioSignal(Signal, InInputData, InSettings, AudioInputVertex); };
 	}
 
-	TestTrue(FString::Printf(TEXT("%s: old and new nodes are equivalent"), Case.Description),
-		NodesAreEquivalent(*this, *OldNode, *NewNode, Settings, Case.Tolerance, ComparisonNumBlocks, EInputFuzzMode::Random, MoveTemp(BindInputs)));
+	TestTrue(FString::Printf(TEXT("%s: old and new nodes are equivalent"), *Case.Description),
+		NodesAreEquivalent(*this, *OldNode, *NewNode, Settings, Case.Tolerance, ComparisonNumBlocks, EInputFuzzMode::Random, MoveTemp(BindInputs), Case.VertexRemap));
 
 	return true;
 }
@@ -120,7 +130,7 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 	// A row that resolves by highest version cannot drive this test, because that lookup drops deprecated classes.
 	if (!OldNode.Version.IsSet())
 	{
-		AddWarning(FString::Printf(TEXT("%s: migration symmetry needs a pinned version, this row resolves by highest version"), Case.Description));
+		AddWarning(FString::Printf(TEXT("%s: migration symmetry needs a pinned version, this row resolves by highest version"), *Case.Description));
 
 		return true;
 	}
@@ -128,7 +138,7 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 	// Checked before the transform lookup, so a class that has moved or been removed reports this error instead of the clean skip below.
 	if (!IsNodeClassRegistered(OldNode))
 	{
-		AddError(FString::Printf(TEXT("%s: the pre-migration class is not registered, so no control document can be authored. Update this test to depend on wherever the legacy node now lives."), Case.Description));
+		AddError(FString::Printf(TEXT("%s: the pre-migration class is not registered, so no control document can be authored. Update this test to depend on wherever the legacy node now lives."), *Case.Description));
 
 		return false;
 	}
@@ -137,7 +147,7 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 	const FNodeClassRegistryKey MigrationTarget = FindAutoAppliedNodeUpdateTarget(OldNode);
 	if (!MigrationTarget.IsValid())
 	{
-		AddInfo(FString::Printf(TEXT("%s: no auto-applied node update transform is registered for this class, skipping migration symmetry until one lands"), Case.Description));
+		AddInfo(FString::Printf(TEXT("%s: no auto-applied node update transform is registered for this class, skipping migration symmetry until one lands"), *Case.Description));
 
 		return true;
 	}
@@ -155,13 +165,13 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 	// What the node exposes and reads before the rewrite. The pin checks below compare against this, since the graph's own
 	// interface cannot show a migration dropping a pin.
 	const TArray<FNodePinSummary> PinsBeforeMigration = GetNodePins(*this, NodeGraph.Document);
-	if (!TestTrue(FString::Printf(TEXT("%s: the control node exposes pins to compare"), Case.Description), !PinsBeforeMigration.IsEmpty()))
+	if (!TestTrue(FString::Printf(TEXT("%s: the control node exposes pins to compare"), *Case.Description), !PinsBeforeMigration.IsEmpty()))
 	{
 		return false;
 	}
 
 	// Autoupdate rewrites the document in place. A false return means nothing migrated, so the comparison below would pass trivially.
-	if (!TestTrue(FString::Printf(TEXT("%s: autoupdate changed the document"), Case.Description), ApplyAutoUpdate(*this, NodeGraph.Document)))
+	if (!TestTrue(FString::Printf(TEXT("%s: autoupdate changed the document"), *Case.Description), ApplyAutoUpdate(*this, NodeGraph.Document)))
 	{
 		return false;
 	}
@@ -172,13 +182,13 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 	if (!(MigratedKey == MigrationTarget))
 	{
 		AddError(FString::Printf(TEXT("%s: the registered migration targets %s but autoupdate left the document holding %s"),
-			Case.Description, *MigrationTarget.ToString(), *MigratedKey.ToString()));
+			*Case.Description, *MigrationTarget.ToString(), *MigratedKey.ToString()));
 
 		return false;
 	}
 
-	// Checked before the values below, which cannot see a dropped connection.
-	if (!NodePinsArePreserved(*this, NodeGraph.Document, PinsBeforeMigration))
+	// Checked before the values below, which cannot see a dropped connection. The remap covers pins the rewrite had to rename.
+	if (!NodePinsArePreserved(*this, NodeGraph.Document, PinsBeforeMigration, Case.VertexRemap))
 	{
 		return false;
 	}
@@ -189,7 +199,7 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 		return false;
 	}
 
-	TestTrue(FString::Printf(TEXT("%s: the migrated document renders identically to the control"), Case.Description),
+	TestTrue(FString::Printf(TEXT("%s: the migrated document renders identically to the control"), *Case.Description),
 		NodesAreEquivalent(*this, *NodeGraph.Graph, *GraphAfter, Settings, MigrationTolerance, ComparisonNumBlocks));
 
 	return true;

@@ -6,6 +6,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Containers/Map.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundOperatorInterface.h"
 #include "MetasoundOperatorSettings.h"
@@ -13,6 +14,7 @@
 #include "MetasoundVertexData.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
 
 class FAutomationTestBase;
 
@@ -43,6 +45,29 @@ namespace MetasoundNodeTestsPrivate
 	// if it could not bind what it intended to, which the harness treats as a test failure.
 	using FInputInitializer = TUniqueFunction<bool(Metasound::FInputVertexInterfaceData&, const Metasound::FOperatorSettings&)>;
 
+	// Old vertex name to new, for a replacement that renamed pins. Absent means unchanged.
+	struct FNodeVertexRemap
+	{
+		TMap<FName, FName> Inputs;
+		TMap<FName, FName> Outputs;
+
+		bool IsEmpty() const { return Inputs.IsEmpty() && Outputs.IsEmpty(); }
+
+		Metasound::FVertexName MapInput(const Metasound::FVertexName& InOldName) const
+		{
+			const FName* NewName = Inputs.Find(InOldName);
+
+			return NewName ? *NewName : InOldName;
+		}
+
+		Metasound::FVertexName MapOutput(const Metasound::FVertexName& InOldName) const
+		{
+			const FName* NewName = Outputs.Find(InOldName);
+
+			return NewName ? *NewName : InOldName;
+		}
+	};
+
 	// Builds and binds an operator ready to run. InBindExplicitInputs binds chosen inputs, the rest are filled per
 	// InFuzzRemaining. On failure, including an initializer that returns false, it logs a test error and returns an invalid
 	// operator (IsValid false) rather than asserting.
@@ -58,9 +83,11 @@ namespace MetasoundNodeTestsPrivate
 	// support or no equality are skipped, and every difference (interface or value, plus the phase) is logged. A value difference
 	// also logs the input values that produced it, so a failure found on fuzzed inputs can be reproduced.
 	// InBindSharedInputs binds inputs both nodes share (for example a generated signal) before the rest are filled per InFuzz.
+	// InVertexRemap maps renamed vertices onto the new node. Everything else is keyed on the old node's names.
 	METASOUNDTESTS_API bool NodesAreEquivalent(FAutomationTestBase& InTest, const Metasound::INode& InOldNode,
 		const Metasound::INode& InNewNode, const Metasound::FOperatorSettings& InSettings, float InTolerance = 0.f,
-		int32 InNumBlocks = 1, EInputFuzzMode InFuzz = EInputFuzzMode::Random, FInputInitializer InBindSharedInputs = {});
+		int32 InNumBlocks = 1, EInputFuzzMode InFuzz = EInputFuzzMode::Random, FInputInitializer InBindSharedInputs = {},
+		const FNodeVertexRemap& InVertexRemap = {});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -8,21 +8,21 @@
 #include "Containers/UnrealString.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundDynamicInterfaceNodeConfiguration.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundFrontendGraphBuilder.h"
 #include "MetasoundFrontendLiteral.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 #include "UObject/TopLevelAssetPath.h"
 
 #if WITH_EDITORONLY_DATA
-#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendTransform.h"
-#include "MetasoundVertex.h"
 #endif // WITH_EDITORONLY_DATA
 
 namespace MetasoundNodeTestsPrivate
@@ -126,6 +126,29 @@ namespace MetasoundNodeTestsPrivate
 
 			return true;
 		}
+
+		// The configuration that resolves InNode to one shape. From the registry, since the builder drops one of any other type.
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> MakeNodeConfiguration(FAutomationTestBase& InTest,
+			const FNodeClassRegistryKey& InKey, const FNodeUnderTest& InNode)
+		{
+			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(InKey);
+
+			FMetaSoundDynamicInterfaceNodeConfiguration* DynamicConfiguration = Configuration.IsValid()
+				? Configuration.GetMutablePtr<FMetaSoundDynamicInterfaceNodeConfiguration>()
+				: nullptr;
+
+			if (!DynamicConfiguration)
+			{
+				InTest.AddError(FString::Printf(TEXT("%s does not register a dynamic interface node configuration, so its variants and sub-interfaces cannot be selected"), *InKey.ToString()));
+
+				return {};
+			}
+
+			DynamicConfiguration->VariantSelections = InNode.VariantSelections;
+			DynamicConfiguration->SubInterfaceCounts = InNode.SubInterfaceCounts;
+
+			return Configuration;
+		}
 	}
 
 	FMetaSoundFrontendDocumentBuilder& FSingleNodeDocument::GetDocumentBuilder()
@@ -196,6 +219,19 @@ namespace MetasoundNodeTestsPrivate
 			Document.Builder.Reset();
 
 			return Document;
+		}
+
+		// Fall back to a configuration built from the node's own variant selections and counts.
+		if (!InNodeConfiguration.IsValid() && InNode.IsConfigured())
+		{
+			InNodeConfiguration = DocumentInternal::MakeNodeConfiguration(InTest, Key, InNode);
+			if (!InNodeConfiguration.IsValid())
+			{
+				// MakeNodeConfiguration already logged why the class could not carry one.
+				Document.Builder.Reset();
+
+				return Document;
+			}
 		}
 
 		// Configuration first: it changes the pin set, so the walk below has to see the resolved interface rather than the
@@ -366,7 +402,8 @@ namespace MetasoundNodeTestsPrivate
 		return Pins;
 	}
 
-	bool NodePinsArePreserved(FAutomationTestBase& InTest, FSingleNodeDocument& InDocument, const TArray<FNodePinSummary>& InExpectedPins)
+	bool NodePinsArePreserved(FAutomationTestBase& InTest, FSingleNodeDocument& InDocument, const TArray<FNodePinSummary>& InExpectedPins,
+		const FNodeVertexRemap& InVertexRemap)
 	{
 		const TArray<FNodePinSummary> CurrentPins = GetNodePins(InTest, InDocument);
 		if (CurrentPins.IsEmpty())
@@ -380,12 +417,19 @@ namespace MetasoundNodeTestsPrivate
 		for (const FNodePinSummary& Expected : InExpectedPins)
 		{
 			const TCHAR* Direction = Expected.bIsInput ? TEXT("input") : TEXT("output");
-			const FNodePinSummary* Current = CurrentPins.FindByPredicate([&Expected](const FNodePinSummary& InPin)
-				{ return InPin.bIsInput == Expected.bIsInput && InPin.Name == Expected.Name; });
+
+			// A count-variance rewrite cannot keep the old pin names, so look where the remap says the pin landed.
+			const FName ExpectedName = Expected.bIsInput ? InVertexRemap.MapInput(Expected.Name) : InVertexRemap.MapOutput(Expected.Name);
+			const FString ExpectedDescription = ExpectedName == Expected.Name
+				? Expected.Name.ToString()
+				: FString::Printf(TEXT("%s (remapped to %s)"), *Expected.Name.ToString(), *ExpectedName.ToString());
+
+			const FNodePinSummary* Current = CurrentPins.FindByPredicate([&Expected, &ExpectedName](const FNodePinSummary& InPin)
+				{ return InPin.bIsInput == Expected.bIsInput && InPin.Name == ExpectedName; });
 
 			if (!Current)
 			{
-				InTest.AddError(FString::Printf(TEXT("The rewritten node no longer exposes %s pin '%s'"), Direction, *Expected.Name.ToString()));
+				InTest.AddError(FString::Printf(TEXT("The rewritten node no longer exposes %s pin '%s'"), Direction, *ExpectedDescription));
 				bAllPreserved = false;
 
 				continue;
@@ -394,14 +438,14 @@ namespace MetasoundNodeTestsPrivate
 			if (Current->DataTypeName != Expected.DataTypeName)
 			{
 				InTest.AddError(FString::Printf(TEXT("The %s pin '%s' changed data type from '%s' to '%s'"), Direction,
-					*Expected.Name.ToString(), *Expected.DataTypeName.ToString(), *Current->DataTypeName.ToString()));
+					*ExpectedDescription, *Expected.DataTypeName.ToString(), *Current->DataTypeName.ToString()));
 				bAllPreserved = false;
 			}
 
 			if (Expected.bIsConnected && !Current->bIsConnected)
 			{
 				InTest.AddError(FString::Printf(TEXT("The %s pin '%s' lost its graph connection, so it reads its default rather than the value under test"),
-					Direction, *Expected.Name.ToString()));
+					Direction, *ExpectedDescription));
 				bAllPreserved = false;
 			}
 		}
@@ -448,20 +492,6 @@ namespace MetasoundNodeTestsPrivate
 		}
 
 		return Transform->GetNewNodeClassKey();
-	}
-
-	bool IsNodeClassRegistered(const FNodeUnderTest& InNode)
-	{
-		const FNodeClassRegistryKey Key = ResolveNodeKey(InNode);
-		if (!Key.IsValid())
-		{
-			return false;
-		}
-
-		// The same probe CreateNativeNode uses: a registered class always exposes a default vertex interface.
-		FVertexInterface VertexInterface;
-
-		return INodeClassRegistry::GetChecked().FindDefaultVertexInterface(Key, VertexInterface);
 	}
 #endif // WITH_EDITORONLY_DATA
 }

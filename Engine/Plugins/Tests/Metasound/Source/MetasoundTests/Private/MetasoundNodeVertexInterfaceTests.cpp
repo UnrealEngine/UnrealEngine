@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundNodeDspTestUtils.h"
 #include "MetasoundNodeInterface.h"
@@ -9,6 +11,7 @@
 #include "MetasoundVertex.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -47,41 +50,57 @@ namespace MetasoundNodeTestsPrivate
 	{
 	}
 
-	// Compares two nodes to ensure they have the same vertexes, along with each one matching the same types
+	// Renders a baseline vertex for a mismatch message, naming the remap target when it differs.
+	FString DescribeBaselineVertex(const FName& InBaselineName, const FName& InCandidateName)
+	{
+		return InBaselineName == InCandidateName
+			? InBaselineName.ToString()
+			: FString::Printf(TEXT("%s (remapped to %s)"), *InBaselineName.ToString(), *InCandidateName.ToString());
+	}
+
+	// Compares two nodes to ensure they have the same vertexes, along with each one matching the same types. A renamed vertex
+	// is looked up through InVertexRemap.
 	// Ignores subinterfaces and variants
 	template<typename VertexInterfaceType>
-	void CompareVertexInterfaces(const VertexInterfaceType& InBaseline, const VertexInterfaceType& InCandidate, const TCHAR* InDirection, TArray<FString>& OutMismatches)
+	void CompareVertexInterfaces(const VertexInterfaceType& InBaseline, const VertexInterfaceType& InCandidate, const TCHAR* InDirection,
+		const TMap<FName, FName>& InVertexRemap, TArray<FString>& OutMismatches)
 	{
-		// Every baseline vertex must exist on the candidate with a matching type and access.
+		// Every baseline vertex must exist on the candidate, under its remapped name, with a matching type and access.
+		TSet<FName> ExpectedCandidateNames;
 		for (const auto& BaselineVertex : InBaseline)
 		{
-			const auto* CandidateVertex = InCandidate.Find(BaselineVertex.VertexName);
+			const FName* RemappedName = InVertexRemap.Find(BaselineVertex.VertexName);
+			const FName CandidateName = RemappedName ? *RemappedName : BaselineVertex.VertexName;
+			const FString BaselineDescription = DescribeBaselineVertex(BaselineVertex.VertexName, CandidateName);
+			ExpectedCandidateNames.Add(CandidateName);
+
+			const auto* CandidateVertex = InCandidate.Find(CandidateName);
 			if (CandidateVertex == nullptr)
 			{
 				OutMismatches.Add(FString::Printf(TEXT("%s vertex '%s' exists on the baseline node but is missing from the candidate node."),
-					InDirection, *BaselineVertex.VertexName.ToString()));
+					InDirection, *BaselineDescription));
 				continue;
 			}
 
 			if (BaselineVertex.DataTypeName != CandidateVertex->DataTypeName)
 			{
 				OutMismatches.Add(FString::Printf(TEXT("%s vertex '%s' data type differs: baseline '%s' vs candidate '%s'."),
-					InDirection, *BaselineVertex.VertexName.ToString(), *BaselineVertex.DataTypeName.ToString(), *CandidateVertex->DataTypeName.ToString()));
+					InDirection, *BaselineDescription, *BaselineVertex.DataTypeName.ToString(), *CandidateVertex->DataTypeName.ToString()));
 			}
 
 			if (BaselineVertex.AccessType != CandidateVertex->AccessType)
 			{
 				OutMismatches.Add(FString::Printf(TEXT("%s vertex '%s' access type differs: baseline '%s' vs candidate '%s'."),
-					InDirection, *BaselineVertex.VertexName.ToString(), *LexToString(BaselineVertex.AccessType), *LexToString(CandidateVertex->AccessType)));
+					InDirection, *BaselineDescription, *LexToString(BaselineVertex.AccessType), *LexToString(CandidateVertex->AccessType)));
 			}
 
 			CompareDefaultLiterals(BaselineVertex, *CandidateVertex, InDirection, OutMismatches);
 		}
 
-		// Any candidate vertex not on the baseline is an extra vertex (for example one a dynamic node added).
+		// Any candidate vertex no baseline vertex maps onto is extra (for example one a dynamic node added).
 		for (const auto& CandidateVertex : InCandidate)
 		{
-			if (!InBaseline.Contains(CandidateVertex.VertexName))
+			if (!ExpectedCandidateNames.Contains(CandidateVertex.VertexName))
 			{
 				OutMismatches.Add(FString::Printf(TEXT("%s vertex '%s' exists on the candidate node but is missing from the baseline node."),
 					InDirection, *CandidateVertex.VertexName.ToString()));
@@ -91,19 +110,20 @@ namespace MetasoundNodeTestsPrivate
 
 	// Compares the full input and output vertex interfaces of two nodes. Returns true when the interfaces match, and
 	// otherwise fills OutMismatches with a description of every difference.
-	bool NodeVertexInterfacesMatch(const INode& InBaselineNode, const INode& InCandidateNode, TArray<FString>& OutMismatches)
+	bool NodeVertexInterfacesMatch(const INode& InBaselineNode, const INode& InCandidateNode, const FNodeVertexRemap& InVertexRemap, TArray<FString>& OutMismatches)
 	{
 		const FVertexInterface& BaselineInterface = InBaselineNode.GetVertexInterface();
 		const FVertexInterface& CandidateInterface = InCandidateNode.GetVertexInterface();
 
-		CompareVertexInterfaces(BaselineInterface.GetInputInterface(), CandidateInterface.GetInputInterface(), TEXT("Input"), OutMismatches);
-		CompareVertexInterfaces(BaselineInterface.GetOutputInterface(), CandidateInterface.GetOutputInterface(), TEXT("Output"), OutMismatches);
+		CompareVertexInterfaces(BaselineInterface.GetInputInterface(), CandidateInterface.GetInputInterface(), TEXT("Input"), InVertexRemap.Inputs, OutMismatches);
+		CompareVertexInterfaces(BaselineInterface.GetOutputInterface(), CandidateInterface.GetOutputInterface(), TEXT("Output"), InVertexRemap.Outputs, OutMismatches);
 
 		return OutMismatches.Num() == 0;
 	}
 
 	// Builds and compares both nodes, using providers to allow easy swapping
-	bool ExpectMatchingNodeVertexInterfaces(FAutomationTestBase& InTest, const FNodeProvider& InBaselineProvider, const FNodeProvider& InCandidateProvider)
+	bool ExpectMatchingNodeVertexInterfaces(FAutomationTestBase& InTest, const FNodeProvider& InBaselineProvider, const FNodeProvider& InCandidateProvider,
+		const FNodeVertexRemap& InVertexRemap)
 	{
 		// A native provider has already logged which key failed to resolve or build, so these only have to catch a null.
 		TUniquePtr<INode> BaselineNode = InBaselineProvider();
@@ -116,7 +136,7 @@ namespace MetasoundNodeTestsPrivate
 		}
 
 		TArray<FString> Mismatches;
-		if (!NodeVertexInterfacesMatch(*BaselineNode, *CandidateNode, Mismatches))
+		if (!NodeVertexInterfacesMatch(*BaselineNode, *CandidateNode, InVertexRemap, Mismatches))
 		{
 			for (const FString& Mismatch : Mismatches)
 			{
@@ -141,13 +161,23 @@ bool FMetasoundNodeVertexInterfaceTests::RunTest(const FString&)
 
 	for (const FNodeEquivalenceCase& Case : Cases)
 	{
+		// Skipped rather than failed, since a project need not have the plugin carrying the replacement.
+		if (!IsNodeClassRegistered(Case.NewNode))
+		{
+			AddWarning(FString::Printf(TEXT("%s: nothing is registered for the replacement '%s', so there is no interface to compare against. Check that its plugin is loaded and that the case names the class the node actually registers."),
+				*Case.Description, *Case.NewNode.ClassName.ToString()));
+
+			continue;
+		}
+
 		// Create the nodes to evaluate
 		const FNodeProvider BaselineProvider = MakeNativeNodeProvider(*this, Case.OldNode);
 
 		// The swappable slot: replace this provider with a dynamic node builder to run the same comparison against it.
 		const FNodeProvider CandidateProvider = MakeNativeNodeProvider(*this, Case.NewNode);
 
-		TestTrue(FString::Printf(TEXT("%s: old and new node vertex are equivalent"), Case.Description), ExpectMatchingNodeVertexInterfaces(*this, BaselineProvider, CandidateProvider));
+		TestTrue(FString::Printf(TEXT("%s: old and new node vertex are equivalent"), *Case.Description),
+			ExpectMatchingNodeVertexInterfaces(*this, BaselineProvider, CandidateProvider, Case.VertexRemap));
 	}
 
 	return true;

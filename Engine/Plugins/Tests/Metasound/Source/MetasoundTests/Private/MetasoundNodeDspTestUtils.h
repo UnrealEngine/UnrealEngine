@@ -7,6 +7,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AudioTest/AudioTestSignalGenerators.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "DSP/AlignedBuffer.h"
 #include "HAL/PlatformTime.h"
@@ -19,12 +20,15 @@
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLog.h"
 #include "MetasoundNodeInterface.h"
+#include "MetasoundNodeTestHarness.h"
 #include "MetasoundOperatorSettings.h"
+#include "MetasoundVertex.h"
 #include "MetasoundVertexData.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
 
 // Setup the node DSP tests share: the settings every operator is built at, node creation straight from the registry, input
 // binding, and the block calibration the perf tests time against. Split out so the node-agnostic sweep and the per-node
@@ -65,6 +69,12 @@ namespace MetasoundNodeTestsPrivate
 
 		// Unset means resolve the highest registered version at run time.
 		TOptional<FMetasoundFrontendVersionNumber> Version;
+
+		// Variant name to data type, and sub-interface name to instance count. Empty for a node whose class already names one shape.
+		TMap<FName, FName> VariantSelections;
+		TMap<FName, uint32> SubInterfaceCounts;
+
+		bool IsConfigured() const { return !VariantSelections.IsEmpty() || !SubInterfaceCounts.IsEmpty(); }
 	};
 
 	// Set a specific node version so a version bump cannot silently change what is being compared.
@@ -80,6 +90,36 @@ namespace MetasoundNodeTestsPrivate
 		return FNodeUnderTest{ InClassName };
 	}
 
+	// Pins a variant to one data type, so a node-config node stands in for one of the per-type registrations it replaces.
+	inline FNodeUnderTest WithVariant(FNodeUnderTest InNode, const FName& InVariantName, const FName& InDataTypeName)
+	{
+		InNode.VariantSelections.Add(InVariantName, InDataTypeName);
+
+		return InNode;
+	}
+
+	// Maps old indexed vertex names onto sub-interface instance naming. Instance 0 keeps the bare name, the rest are _1 upwards, 
+	// to remain consistant with TInterfaceConfigurationBuilder::SetNumSubInterfaces().
+	inline TMap<FName, FName> MakeIndexedVertexRemap(const TCHAR* InOldNameFormat, const TCHAR* InNewBaseName, int32 InCount)
+	{
+		TMap<FName, FName> Remap;
+		Remap.Reserve(InCount);
+
+		const FName NewBaseName{ InNewBaseName };
+		for (int32 Index = 0; Index < InCount; ++Index)
+		{
+			FName NewName = NewBaseName;
+			if (Index > 0)
+			{
+				NewName.SetNumber(Index + 1);
+			}
+
+			Remap.Add(FName{ *FString::Format(InOldNameFormat, { Index }) }, NewName);
+		}
+
+		return Remap;
+	}
+
 	// How the shared inputs for an equivalence case are produced.
 	enum class EEquivalenceInput : uint8
 	{
@@ -90,7 +130,8 @@ namespace MetasoundNodeTestsPrivate
 	// One old-vs-new pair, shared by every test that sweeps the node table. Adding coverage is one row.
 	struct FNodeEquivalenceCase
 	{
-		const TCHAR* Description = nullptr;
+		// Names the sub-test, so it must be unique and stable across runs.
+		FString Description;
 
 		// FMetasoundNodeMigrationSymmetryTest reads this half and nothing else, and skips a row that uses AtHighestVersion.
 		// That lookup drops deprecated classes, so an unpinned old half stops resolving the moment its replacement lands.
@@ -106,66 +147,91 @@ namespace MetasoundNodeTestsPrivate
 
 		// GeneratedSine cases only: the audio input vertex to bind the signal to (Abs uses "Input", Clamp uses "In").
 		const TCHAR* AudioInputVertex = TEXT("Input");
+
+		// Authored here rather than read off the registered node update, so a wrong rename fails the row instead of being followed.
+		FNodeVertexRemap VertexRemap;
 	};
 
-	// The node pairs to check, until the replacement nodes exist each row is the same
-	// node on both sides, so this smoke tests the harness across data types. Point the new key at the replacement per row as
-	// each one lands.
+	// The node pairs to check. A row whose replacement has landed points at it, configured to the shape the old registration
+	// covered. The rest are still the same node on both sides. Point the new key at the replacement as each one lands.
 	inline const TArray<FNodeEquivalenceCase>& GetEquivalenceCases()
 	{
-		static const TArray<FNodeEquivalenceCase> Cases =
+		static const TArray<FNodeEquivalenceCase> Cases = []()
 		{
-			// Using at highest version for the new node as an example of how it can be used in these tests. Currently resolves to the same as the pinned version of the
-			// old node but adds coverage to this path.
-			{ TEXT("AbsInt32"), AtVersion({ "AbsoluteValue", "Abs", "Int32" }, 1, 0), AtHighestVersion({ "AbsoluteValue", "Abs", "Int32" }), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AbsFloat"), AtVersion({ "AbsoluteValue", "Abs", "Float" }, 1, 0), AtHighestVersion({ "AbsoluteValue", "Abs", "Float" }), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AbsTime"),  AtVersion({ "AbsoluteValue", "Abs", "Time" },  1, 0), AtHighestVersion({ "AbsoluteValue", "Abs", "Time" }),  0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AbsAudio"), AtVersion({ "AbsoluteValue", "Abs", "Audio" }, 1, 0), AtHighestVersion({ "AbsoluteValue", "Abs", "Audio" }), 0.f, EEquivalenceInput::GeneratedSine },
+			TArray<FNodeEquivalenceCase> Result =
+			{
+				// The four AbsoluteValue.Abs registrations collapse onto one configurable node, so each row selects the DataType
+				// variant its old half is named for. At highest version since the replacement's version is still moving.
+				{ TEXT("AbsInt32"), AtVersion({ "AbsoluteValue", "Abs", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Abs", "" }), "DataType", "Int32"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("AbsFloat"), AtVersion({ "AbsoluteValue", "Abs", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Abs", "" }), "DataType", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("AbsTime"),  AtVersion({ "AbsoluteValue", "Abs", "Time" },  1, 0), WithVariant(AtHighestVersion({ "UE", "Abs", "" }), "DataType", "Time"),  0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("AbsAudio"), AtVersion({ "AbsoluteValue", "Abs", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Abs", "" }), "DataType", "Audio"), 0.f, EEquivalenceInput::GeneratedSine },
 
-			// Clamp fuzzes its In/Min/Max inputs. The audio variant pins "In" to the sine and fuzzes Min/Max as noise buffers,
-			// which puts the clamp range in an arbitrary order per sample. Both nodes still see the identical range.
-			{ TEXT("ClampInt32"), AtVersion({ "Clamp", "Clamp", "Int32" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("ClampFloat"), AtVersion({ "Clamp", "Clamp", "Float" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("ClampAudio"), AtVersion({ "Clamp", "Clamp", "Audio" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
+				// Clamp fuzzes its In/Min/Max inputs. The audio variant pins "In" to the sine and fuzzes Min/Max as noise buffers,
+				// which puts the clamp range in an arbitrary order per sample. Both nodes still see the identical range.
+				{ TEXT("ClampInt32"), AtVersion({ "Clamp", "Clamp", "Int32" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ClampFloat"), AtVersion({ "Clamp", "Clamp", "Float" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ClampAudio"), AtVersion({ "Clamp", "Clamp", "Audio" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
 
-			// Min and Max take two operands "A" and "B". The audio variants pin "A" to the sine and fuzz "B".
-			{ TEXT("MinInt32"), AtVersion({ "Min", "Min", "Int32" }, 1, 0), AtVersion({ "Min", "Min", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("MinFloat"), AtVersion({ "Min", "Min", "Float" }, 1, 0), AtVersion({ "Min", "Min", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("MinAudio"), AtVersion({ "Min", "Min", "Audio" }, 1, 0), AtVersion({ "Min", "Min", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
-			{ TEXT("MaxInt32"), AtVersion({ "Max", "Max", "Int32" }, 1, 0), AtVersion({ "Max", "Max", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("MaxFloat"), AtVersion({ "Max", "Max", "Float" }, 1, 0), AtVersion({ "Max", "Max", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("MaxAudio"), AtVersion({ "Max", "Max", "Audio" }, 1, 0), AtVersion({ "Max", "Max", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
+				// Min and Max take two operands "A" and "B". The audio variants pin "A" to the sine and fuzz "B".
+				{ TEXT("MinInt32"), AtVersion({ "Min", "Min", "Int32" }, 1, 0), AtVersion({ "Min", "Min", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MinFloat"), AtVersion({ "Min", "Min", "Float" }, 1, 0), AtVersion({ "Min", "Min", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MinAudio"), AtVersion({ "Min", "Min", "Audio" }, 1, 0), AtVersion({ "Min", "Min", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
+				{ TEXT("MaxInt32"), AtVersion({ "Max", "Max", "Int32" }, 1, 0), AtVersion({ "Max", "Max", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MaxFloat"), AtVersion({ "Max", "Max", "Float" }, 1, 0), AtVersion({ "Max", "Max", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MaxAudio"), AtVersion({ "Max", "Max", "Audio" }, 1, 0), AtVersion({ "Max", "Max", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
 
-			// Math nodes are version 1.1, namespace "UE", primary input "PrimaryOperand", output "Out". The int32 fuzz range
-			// is bounded (see TTestTypeFuzzValue<int32>) so these binary ops cannot overflow or divide by zero. Audio variants
-			// pin "PrimaryOperand" to the sine and fuzz the additional operand.
-			{ TEXT("AddFloat"),       AtVersion({ "UE", "Add", "Float" },       1, 1), AtVersion({ "UE", "Add", "Float" },       1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AddTime"),        AtVersion({ "UE", "Add", "Time" },        1, 1), AtVersion({ "UE", "Add", "Time" },        1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AddInt32"),       AtVersion({ "UE", "Add", "Int32" },       1, 1), AtVersion({ "UE", "Add", "Int32" },       1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("AddAudio"),       AtVersion({ "UE", "Add", "Audio" },       1, 1), AtVersion({ "UE", "Add", "Audio" },       1, 1), 0.f, EEquivalenceInput::GeneratedSine, TEXT("PrimaryOperand") },
+				// Math nodes are version 1.1, namespace "UE", primary input "PrimaryOperand", output "Out". The int32 fuzz range
+				// is bounded (see TTestTypeFuzzValue<int32>) so these binary ops cannot overflow or divide by zero. Audio variants
+				// pin "PrimaryOperand" to the sine and fuzz the additional operand.
+				{ TEXT("AddFloat"),       AtVersion({ "UE", "Add", "Float" },       1, 1), AtVersion({ "UE", "Add", "Float" },       1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("AddTime"),        AtVersion({ "UE", "Add", "Time" },        1, 1), AtVersion({ "UE", "Add", "Time" },        1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("AddInt32"),       AtVersion({ "UE", "Add", "Int32" },       1, 1), AtVersion({ "UE", "Add", "Int32" },       1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("AddAudio"),       AtVersion({ "UE", "Add", "Audio" },       1, 1), AtVersion({ "UE", "Add", "Audio" },       1, 1), 0.f, EEquivalenceInput::GeneratedSine, TEXT("PrimaryOperand") },
 
-			{ TEXT("SubtractFloat"),  AtVersion({ "UE", "Subtract", "Float" },  1, 1), AtVersion({ "UE", "Subtract", "Float" },  1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("SubtractTime"),   AtVersion({ "UE", "Subtract", "Time" },   1, 1), AtVersion({ "UE", "Subtract", "Time" },   1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("SubtractInt32"),  AtVersion({ "UE", "Subtract", "Int32" },  1, 1), AtVersion({ "UE", "Subtract", "Int32" },  1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("SubtractAudio"),  AtVersion({ "UE", "Subtract", "Audio" },  1, 1), AtVersion({ "UE", "Subtract", "Audio" },  1, 1), 0.f, EEquivalenceInput::GeneratedSine, TEXT("PrimaryOperand") },
+				{ TEXT("SubtractFloat"),  AtVersion({ "UE", "Subtract", "Float" },  1, 1), AtVersion({ "UE", "Subtract", "Float" },  1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("SubtractTime"),   AtVersion({ "UE", "Subtract", "Time" },   1, 1), AtVersion({ "UE", "Subtract", "Time" },   1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("SubtractInt32"),  AtVersion({ "UE", "Subtract", "Int32" },  1, 1), AtVersion({ "UE", "Subtract", "Int32" },  1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("SubtractAudio"),  AtVersion({ "UE", "Subtract", "Audio" },  1, 1), AtVersion({ "UE", "Subtract", "Audio" },  1, 1), 0.f, EEquivalenceInput::GeneratedSine, TEXT("PrimaryOperand") },
 
-			{ TEXT("MultiplyFloat"),  AtVersion({ "UE", "Multiply", "Float" },  1, 1), AtVersion({ "UE", "Multiply", "Float" },  1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("MultiplyInt32"),  AtVersion({ "UE", "Multiply", "Int32" },  1, 1), AtVersion({ "UE", "Multiply", "Int32" },  1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("MultiplyAudio"),  AtVersion({ "UE", "Multiply", "Audio" },  1, 1), AtVersion({ "UE", "Multiply", "Audio" },  1, 1), 0.f, EEquivalenceInput::GeneratedSine, TEXT("PrimaryOperand") },
+				{ TEXT("MultiplyFloat"),  AtVersion({ "UE", "Multiply", "Float" },  1, 1), AtVersion({ "UE", "Multiply", "Float" },  1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MultiplyInt32"),  AtVersion({ "UE", "Multiply", "Int32" },  1, 1), AtVersion({ "UE", "Multiply", "Int32" },  1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MultiplyAudio"),  AtVersion({ "UE", "Multiply", "Audio" },  1, 1), AtVersion({ "UE", "Multiply", "Audio" },  1, 1), 0.f, EEquivalenceInput::GeneratedSine, TEXT("PrimaryOperand") },
 
-			{ TEXT("DivideFloat"),    AtVersion({ "UE", "Divide", "Float" },    1, 1), AtVersion({ "UE", "Divide", "Float" },    1, 1), 0.f, EEquivalenceInput::Fuzz },
-			{ TEXT("DivideInt32"),    AtVersion({ "UE", "Divide", "Int32" },    1, 1), AtVersion({ "UE", "Divide", "Int32" },    1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("DivideFloat"),    AtVersion({ "UE", "Divide", "Float" },    1, 1), AtVersion({ "UE", "Divide", "Float" },    1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("DivideInt32"),    AtVersion({ "UE", "Divide", "Int32" },    1, 1), AtVersion({ "UE", "Divide", "Int32" },    1, 1), 0.f, EEquivalenceInput::Fuzz },
 
-			{ TEXT("ModuloInt32"),    AtVersion({ "UE", "Modulo", "Int32" },    1, 1), AtVersion({ "UE", "Modulo", "Int32" },    1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ModuloInt32"),    AtVersion({ "UE", "Modulo", "Int32" },    1, 1), AtVersion({ "UE", "Modulo", "Int32" },    1, 1), 0.f, EEquivalenceInput::Fuzz },
 
-			{ TEXT("PowerFloat"),     AtVersion({ "UE", "Power", "Float" },     1, 1), AtVersion({ "UE", "Power", "Float" },     1, 1), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("PowerFloat"),     AtVersion({ "UE", "Power", "Float" },     1, 1), AtVersion({ "UE", "Power", "Float" },     1, 1), 0.f, EEquivalenceInput::Fuzz },
 
-			{ TEXT("LogarithmFloat"), AtVersion({ "UE", "Logarithm", "Float" }, 1, 1), AtVersion({ "UE", "Logarithm", "Float" }, 1, 1), 0.f, EEquivalenceInput::Fuzz },
-		};
+				{ TEXT("LogarithmFloat"), AtVersion({ "UE", "Logarithm", "Float" }, 1, 1), AtVersion({ "UE", "Logarithm", "Float" }, 1, 1), 0.f, EEquivalenceInput::Fuzz },
+			};
+
+			// Trigger Any shipped one registration per input count, "Trigger Any (N)" v1, all collapsing onto the configurable
+			// node's Inputs sub-interface. Expanded rather than written out per count.
+			constexpr int32 MinTriggerAnyInputs = 2;
+			constexpr int32 MaxTriggerAnyInputs = 8;
+
+			for (int32 NumInputs = MinTriggerAnyInputs; NumInputs <= MaxTriggerAnyInputs; ++NumInputs)
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+
+				Case.Description = FString::Printf(TEXT("TriggerAny%d"), NumInputs);
+
+				// The input count is in the class Name, so each count is its own old class.
+				Case.OldNode = AtVersion({ "TriggerAny", FName{ *FString::Printf(TEXT("Trigger Any (%d)"), NumInputs) }, "" }, 1, 0);
+
+				Case.NewNode = AtHighestVersion({ "UE", "Trigger Any", "" });
+				Case.NewNode.SubInterfaceCounts.Add(TEXT("Inputs"), static_cast<uint32>(NumInputs));
+				Case.VertexRemap.Inputs = MakeIndexedVertexRemap(TEXT("In {0}"), TEXT("In"), NumInputs);
+			}
+
+			return Result;
+		}();
+
 		return Cases;
 	}
-
-
 
 	// Resolves a node under test to the registry key to build from. Returns an invalid key when nothing matches, which for
 	// AtHighestVersion also covers every registered version being flagged deprecated, since the search engine filters those
@@ -195,6 +261,54 @@ namespace MetasoundNodeTestsPrivate
 		return FNodeClassRegistryKey::GetInvalid();
 	}
 
+	// Whether InNode's class is registered at the version it resolves to.
+	inline bool IsNodeClassRegistered(const FNodeUnderTest& InNode)
+	{
+		using namespace Metasound;
+		using namespace Metasound::Frontend;
+
+		const FNodeClassRegistryKey Key = ResolveNodeKey(InNode);
+		if (!Key.IsValid())
+		{
+			return false;
+		}
+
+		// A registered class always exposes a default vertex interface.
+		FVertexInterface VertexInterface;
+
+		return INodeClassRegistry::GetChecked().FindDefaultVertexInterface(Key, VertexInterface);
+	}
+
+	// The vertex interface to build InNode's instance from. Variants and sub-interface counts resolve here, since both are read
+	// back off the instance interface when the operator is created.
+	inline bool ResolveVertexInterface(FAutomationTestBase& InTest, const Metasound::Frontend::FNodeClassRegistryKey& InKey,
+		const FNodeUnderTest& InNode, Metasound::FVertexInterface& OutVertexInterface)
+	{
+		using namespace Metasound;
+		using namespace Metasound::Frontend;
+
+		INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+
+		if (!InNode.IsConfigured())
+		{
+			return Registry.FindDefaultVertexInterface(InKey, OutVertexInterface);
+		}
+
+		FClassInterface ClassInterface;
+		if (!Registry.FindClassInterface(InKey, ClassInterface))
+		{
+			return false;
+		}
+
+		// An unsupported selection is ignored and the facade falls back to its first type.
+		InTest.AddInfo(FString::Printf(TEXT("Configuring %s with %d variant selection(s) and %d sub-interface count(s)"),
+			*InKey.ToString(), InNode.VariantSelections.Num(), InNode.SubInterfaceCounts.Num()));
+
+		OutVertexInterface = ClassInterface.CreateVertexInterface(InNode.SubInterfaceCounts, InNode.VariantSelections);
+
+		return true;
+	}
+
 	// Resolves InNode, records the key it resolved to so the test report says which version actually ran, then pulls that node
 	// straight from the registry with no Builder or document, so a test can drive one operator in isolation. Adds a test error
 	// naming which step failed, so a caller only has to check the result for null.
@@ -214,17 +328,15 @@ namespace MetasoundNodeTestsPrivate
 
 		InTest.AddInfo(FString::Printf(TEXT("Resolved '%s' to %s"), *InNode.ClassName.ToString(), *Key.ToString()));
 
-		INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
-
 		FVertexInterface VertexInterface;
-		if (!Registry.FindDefaultVertexInterface(Key, VertexInterface))
+		if (!ResolveVertexInterface(InTest, Key, InNode, VertexInterface))
 		{
-			InTest.AddError(FString::Printf(TEXT("%s is registered but exposes no default vertex interface"), *Key.ToString()));
+			InTest.AddError(FString::Printf(TEXT("%s is registered but exposes no interface to build an instance from"), *Key.ToString()));
 
 			return TUniquePtr<INode>();
 		}
 
-		TUniquePtr<INode> Node = Registry.CreateNode(Key, FNodeData{ "TestNode", FGuid(), MoveTemp(VertexInterface) });
+		TUniquePtr<INode> Node = INodeClassRegistry::GetChecked().CreateNode(Key, FNodeData{ "TestNode", FGuid(), MoveTemp(VertexInterface) });
 		if (!Node.IsValid())
 		{
 			InTest.AddError(FString::Printf(TEXT("The registry declined to create a node for %s"), *Key.ToString()));

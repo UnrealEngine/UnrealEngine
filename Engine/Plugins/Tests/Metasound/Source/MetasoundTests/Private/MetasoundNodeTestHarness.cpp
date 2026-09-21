@@ -175,21 +175,23 @@ namespace MetasoundNodeTestsPrivate
 
 	namespace HarnessInternal
 	{
-		// Binds the shared input references onto an operator's input data by vertex name. Returns false if a reference did not
-		// land: SetVertex no-ops with only a log warning when the data type is not castable, which would leave the two
-		// operators running on different inputs and make the comparison meaningless.
-		bool BindSharedInputs(const FInputVertexInterfaceData& InShared, const FInputVertexInterface& InInputInterface, FInputVertexInterfaceData& OutInputData)
+		// Binds the shared input references onto an operator's input data, under their remapped names. Returns false if a
+		// reference did not land: SetVertex no-ops with only a log warning when the data type is not castable, which would
+		// leave the two operators running on different inputs and make the comparison meaningless.
+		bool BindSharedInputs(const FInputVertexInterfaceData& InShared, const FInputVertexInterface& InInputInterface,
+			FInputVertexInterfaceData& OutInputData, const FNodeVertexRemap& InRemap)
 		{
 			bool bAllBound = true;
 			for (const FInputDataVertex& Vertex : InInputInterface)
 			{
 				if (const FAnyDataReference* Ref = InShared.FindDataReference(Vertex.VertexName))
 				{
-					OutInputData.SetVertex(Vertex.VertexName, *Ref);
-					if (!OutInputData.IsVertexBound(Vertex.VertexName))
+					const FVertexName TargetName = InRemap.MapInput(Vertex.VertexName);
+					OutInputData.SetVertex(TargetName, *Ref);
+					if (!OutInputData.IsVertexBound(TargetName))
 					{
-						UE_LOGF(LogMetaSound, Error, "Could not share input vertex '%ls' of type '%ls' with the node under test.",
-							*Vertex.VertexName.ToString(), *Vertex.DataTypeName.ToString());
+						UE_LOGF(LogMetaSound, Error, "Could not share input vertex '%ls' of type '%ls' with the node under test as '%ls'.",
+							*Vertex.VertexName.ToString(), *Vertex.DataTypeName.ToString(), *TargetName.ToString());
 						bAllBound = false;
 					}
 				}
@@ -198,12 +200,21 @@ namespace MetasoundNodeTestsPrivate
 			return bAllBound;
 		}
 
-		// A vertex reduced to the parts that must match between an old and new node: its name and data type.
+		// A vertex reduced to the parts that must match between an old and new node.
 		struct FVertexSummary
 		{
 			FVertexName Name;
+			FVertexName RemappedName;
 			FName DataTypeName;
 		};
+
+		// Renders a vertex for an error message, naming the remap target when it differs.
+		FString DescribeVertex(const FVertexSummary& InSummary)
+		{
+			return InSummary.Name == InSummary.RemappedName
+				? InSummary.Name.ToString()
+				: FString::Printf(TEXT("%s (remapped to %s)"), *InSummary.Name.ToString(), *InSummary.RemappedName.ToString());
+		}
 
 		// Compares one side of an interface (inputs or outputs), logging each specific difference.
 		bool CompareVertexSummaries(FAutomationTestBase& InTest, const TArray<FVertexSummary>& InOld,
@@ -219,16 +230,16 @@ namespace MetasoundNodeTestsPrivate
 
 			for (const FVertexSummary& OldSummary : InOld)
 			{
-				const FName* NewType = NewByName.Find(OldSummary.Name);
+				const FName* NewType = NewByName.Find(OldSummary.RemappedName);
 				if (!NewType)
 				{
-					InTest.AddError(FString::Printf(TEXT("New node is missing %s vertex %s"), InDirection, *OldSummary.Name.ToString()));
+					InTest.AddError(FString::Printf(TEXT("New node is missing %s vertex %s"), InDirection, *DescribeVertex(OldSummary)));
 					bMatch = false;
 				}
 				else if (*NewType != OldSummary.DataTypeName)
 				{
 					InTest.AddError(FString::Printf(TEXT("%s vertex %s data type differs: %s versus %s"),
-						InDirection, *OldSummary.Name.ToString(), *OldSummary.DataTypeName.ToString(), *NewType->ToString()));
+						InDirection, *DescribeVertex(OldSummary), *OldSummary.DataTypeName.ToString(), *NewType->ToString()));
 					bMatch = false;
 				}
 			}
@@ -242,8 +253,8 @@ namespace MetasoundNodeTestsPrivate
 			return bMatch;
 		}
 
-		// Checks that the two nodes expose the same input and output vertices (name plus data type, and count).
-		bool CompareInterfaces(FAutomationTestBase& InTest, const INode& InOldNode, const INode& InNewNode)
+		// Checks that the two nodes expose the same input and output vertices (name plus data type, and count), through InRemap.
+		bool CompareInterfaces(FAutomationTestBase& InTest, const INode& InOldNode, const INode& InNewNode, const FNodeVertexRemap& InRemap)
 		{
 			const FVertexInterface& OldInterface = InOldNode.GetVertexInterface();
 			const FVertexInterface& NewInterface = InNewNode.GetVertexInterface();
@@ -251,23 +262,23 @@ namespace MetasoundNodeTestsPrivate
 			TArray<FVertexSummary> OldInputs;
 			for (const FInputDataVertex& Vertex : OldInterface.GetInputInterface())
 			{
-				OldInputs.Add({ Vertex.VertexName, Vertex.DataTypeName });
+				OldInputs.Add({ Vertex.VertexName, InRemap.MapInput(Vertex.VertexName), Vertex.DataTypeName });
 			}
 			TArray<FVertexSummary> NewInputs;
 			for (const FInputDataVertex& Vertex : NewInterface.GetInputInterface())
 			{
-				NewInputs.Add({ Vertex.VertexName, Vertex.DataTypeName });
+				NewInputs.Add({ Vertex.VertexName, Vertex.VertexName, Vertex.DataTypeName });
 			}
 
 			TArray<FVertexSummary> OldOutputs;
 			for (const FOutputDataVertex& Vertex : OldInterface.GetOutputInterface())
 			{
-				OldOutputs.Add({ Vertex.VertexName, Vertex.DataTypeName });
+				OldOutputs.Add({ Vertex.VertexName, InRemap.MapOutput(Vertex.VertexName), Vertex.DataTypeName });
 			}
 			TArray<FVertexSummary> NewOutputs;
 			for (const FOutputDataVertex& Vertex : NewInterface.GetOutputInterface())
 			{
-				NewOutputs.Add({ Vertex.VertexName, Vertex.DataTypeName });
+				NewOutputs.Add({ Vertex.VertexName, Vertex.VertexName, Vertex.DataTypeName });
 			}
 
 			bool bMatch = CompareVertexSummaries(InTest, OldInputs, NewInputs, TEXT("input"));
@@ -279,7 +290,8 @@ namespace MetasoundNodeTestsPrivate
 		// Compares every comparable output of the two operators, tagging each failure with the phase (init or execute) and
 		// InInputValues, a snapshot of the inputs taken before either operator ran.
 		bool CompareOutputValues(FAutomationTestBase& InTest, const FPreparedOperator& InOldOp, const FPreparedOperator& InNewOp,
-			const FOutputVertexInterface& InOutputInterface, float InTolerance, const TCHAR* InPhase, const FString& InInputValues)
+			const FOutputVertexInterface& InOutputInterface, float InTolerance, const TCHAR* InPhase, const FString& InInputValues,
+			const FNodeVertexRemap& InRemap)
 		{
 			IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
 
@@ -293,7 +305,7 @@ namespace MetasoundNodeTestsPrivate
 				}
 
 				const FAnyDataReference* OldRef = InOldOp.VertexData.GetOutputs().FindDataReference(Vertex.VertexName);
-				const FAnyDataReference* NewRef = InNewOp.VertexData.GetOutputs().FindDataReference(Vertex.VertexName);
+				const FAnyDataReference* NewRef = InNewOp.VertexData.GetOutputs().FindDataReference(InRemap.MapOutput(Vertex.VertexName));
 				if (!OldRef || !NewRef)
 				{
 					InTest.AddError(FString::Printf(TEXT("Output vertex %s is missing on one of the nodes (%s)"), *Vertex.VertexName.ToString(), InPhase));
@@ -316,10 +328,10 @@ namespace MetasoundNodeTestsPrivate
 
 	bool NodesAreEquivalent(FAutomationTestBase& InTest, const INode& InOldNode, const INode& InNewNode,
 		const FOperatorSettings& InSettings, float InTolerance, int32 InNumBlocks, EInputFuzzMode InFuzz,
-		FInputInitializer InBindSharedInputs)
+		FInputInitializer InBindSharedInputs, const FNodeVertexRemap& InVertexRemap)
 	{
 		// Interfaces must match, but still compare values on shared vertices even if they differ.
-		bool bResult = HarnessInternal::CompareInterfaces(InTest, InOldNode, InNewNode);
+		bool bResult = HarnessInternal::CompareInterfaces(InTest, InOldNode, InNewNode, InVertexRemap);
 
 		// Build one shared input set both nodes replay so the comparison is fair. Caller's inputs first, then fuzz the rest.
 		const FInputVertexInterface& InputInterface = InOldNode.GetVertexInterface().GetInputInterface();
@@ -337,12 +349,13 @@ namespace MetasoundNodeTestsPrivate
 		// fuzzed value read after the fact is no longer the one that produced the outputs.
 		const FString InputValues = HarnessInternal::DescribeInputValues(SharedInputs, InputInterface);
 
-		// A fresh binder per node since the initializer is move-only.
+		// A fresh binder per node since the initializer is move-only. Only the new node binds through the remap.
+		const FNodeVertexRemap NoRemap;
 		FPreparedOperator OldOp = PrepareOperator(InTest, InOldNode, InSettings, EInputFuzzMode::Default,
-			[&SharedInputs, &InputInterface](FInputVertexInterfaceData& OutInputData, const FOperatorSettings&) { return HarnessInternal::BindSharedInputs(SharedInputs, InputInterface, OutInputData); });
+			[&SharedInputs, &InputInterface, &NoRemap](FInputVertexInterfaceData& OutInputData, const FOperatorSettings&) { return HarnessInternal::BindSharedInputs(SharedInputs, InputInterface, OutInputData, NoRemap); });
 		FPreparedOperator NewOp = PrepareOperator(InTest, InNewNode, InSettings, EInputFuzzMode::Default,
-			[&SharedInputs, &InputInterface](FInputVertexInterfaceData& OutInputData, const FOperatorSettings&) { return HarnessInternal::BindSharedInputs(SharedInputs, InputInterface, OutInputData); });
-		
+			[&SharedInputs, &InputInterface, &InVertexRemap](FInputVertexInterfaceData& OutInputData, const FOperatorSettings&) { return HarnessInternal::BindSharedInputs(SharedInputs, InputInterface, OutInputData, InVertexRemap); });
+
 		if (!OldOp.IsValid() || !NewOp.IsValid())
 		{
 			// PrepareOperator already logged it.
@@ -384,12 +397,12 @@ namespace MetasoundNodeTestsPrivate
 		}
 
 		// Metasound nodes are largely deterministic, so outputs match at init and after execution.
-		bResult &= HarnessInternal::CompareOutputValues(InTest, OldOp, NewOp, OutputInterface, InTolerance, TEXT("after initialization"), InputValues);
+		bResult &= HarnessInternal::CompareOutputValues(InTest, OldOp, NewOp, OutputInterface, InTolerance, TEXT("after initialization"), InputValues, InVertexRemap);
 
 		RunNode(OldOp, InNumBlocks);
 		RunNode(NewOp, InNumBlocks);
 
-		bResult &= HarnessInternal::CompareOutputValues(InTest, OldOp, NewOp, OutputInterface, InTolerance, TEXT("after execution"), InputValues);
+		bResult &= HarnessInternal::CompareOutputValues(InTest, OldOp, NewOp, OutputInterface, InTolerance, TEXT("after execution"), InputValues, InVertexRemap);
 
 		return bResult;
 	}
