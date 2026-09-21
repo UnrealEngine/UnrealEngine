@@ -106,7 +106,8 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	uint FrontHemisphereCount = 0;
 	uint BackHemisphereCount  = 0;
-	
+	uint SampleCount = 0;
+
 	const uint LocalThetaSampleCount	= max(1u, SampleCountScale * lerp(128, 64, Roughness));
 	const uint LocalPhiSampleCount		= max(1u, SampleCountScale * lerp(128, 32, Roughness));
 	const uint LocalViewSampleCount		= max(1u, SampleCountScale * 16);
@@ -141,39 +142,54 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const float ViewPdf = 1;
 		#endif
 
-		// Naive uniform sampling
-		// @todo: important sampling of the Hair BSDF. The integration is too noisy for low roughness with uniform sampling
-		const float2 jitter = R2Sequence(SampleItX + SampleItY * LocalThetaSampleCount); // float2(0.5f, 0.5f);
+		const uint SampleIndex = SampleItX + SampleItY * LocalThetaSampleCount;
+		const float2 jitter = R2Sequence(SampleIndex); // float2(0.5f, 0.5f);
 		const float2 u = (float2(SampleItX, SampleItY) + jitter) / float2(LocalThetaSampleCount, LocalPhiSampleCount);
+		#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
+		// Importance sampling.
+		const FHairMaterialSample BsdfSample = SampleHairBsdf(GBufferData.BaseColor, GBufferData.Roughness, GBufferData.Specular, N, JitteredV, float3(u, radicalInverse_VdC(SampleIndex)));
+		const float3 L = BsdfSample.Direction;
+		const float  InvPdf = BsdfSample.Pdf > 0 ? rcp(BsdfSample.Pdf) : 0;
+		#else
+		// Naive uniform sampling
 		const float4 SampleDirection = UniformSampleSphere(u.yx);
-		const float  SamplePdf = SampleDirection.w;
+		const float  InvPdf = rcp(SampleDirection.w);
 		const float3 L = SampleDirection.xyz;
+		#endif
         const float3 BSDFValue = HairShading(GBufferData, L, JitteredV, N, OpaqueVisibility, TransmittanceData, Backlit, Area, 0);
-		
-		// As in the original paper "Dual scattering approximation for fast multiple-scattering in hair", the average front/back scatter are cos-weighted (eq. 12). 
+
+		// As in the original paper "Dual scattering approximation for fast multiple-scattering in hair", the average front/back scatter are cos-weighted (eq. 12).
 		const float CosL = 1.f;// abs(SampleDirection.x);
 
 		// The view direction is aligned with the positive X Axis. This means:
 		// * the back hemisphere (R / TRT) is on the positive side of X
 		// * the front hemisphere (TT) is on the negative side of X
-		const bool bIsBackHemisphere = SampleDirection.x > 0;
+		const bool bIsBackHemisphere = L.x > 0;
 		if (bIsBackHemisphere)
 		{
-			BackHemisphereOutput += CosL * BSDFValue.x / SamplePdf;
+			BackHemisphereOutput += CosL * BSDFValue.x * InvPdf;
 			++BackHemisphereCount;
 		}
 		else
 		{
-			FrontHemisphereOutput += CosL * BSDFValue.x / SamplePdf;
+			FrontHemisphereOutput += CosL * BSDFValue.x * InvPdf;
 			++FrontHemisphereCount;
 		}
+		++SampleCount;
 	}
 
+	#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
+	const float4 OutValue = float4(
+		saturate(FrontHemisphereOutput / SampleCount),
+		saturate(BackHemisphereOutput / SampleCount),
+		0, 1);
+	#else
 	const float HemisphereFactor = 0.5f;
 	const float4 OutValue = float4(
-		saturate(FrontHemisphereOutput / FrontHemisphereCount * HemisphereFactor), 
+		saturate(FrontHemisphereOutput / FrontHemisphereCount * HemisphereFactor),
 		saturate(BackHemisphereOutput / BackHemisphereCount * HemisphereFactor),
 		0, 1);
+	#endif
 
 	Out3D[PixelCoord] = OutValue;
 	Out2D[AtlasCoord] = OutValue;
@@ -223,6 +239,8 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	float R_Output = 0;
 	float TT_Output = 0;
 	float TRT_Output = 0;
+	float CosineNumerator = 0;
+	float CosineDenominator = 0;
 	uint SampleCount = 0;
 
 	const uint LocalThetaSampleCount = SampleCountScale * lerp(128, 64, Roughness);
@@ -259,20 +277,33 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const float ViewPdf = 1;
 		#endif
 
-		// Naive uniform sampling
-		// @todo: important sampling of the Hair BSDF. The integration is too noisy for low roughness with uniform sampling
-		const float2 jitter = R2Sequence(SampleItX + SampleItY * LocalThetaSampleCount); // float2(0.5f, 0.5f);
+		const uint SampleIndex = SampleItX + SampleItY * LocalThetaSampleCount;
+		const float2 jitter = R2Sequence(SampleIndex); // float2(0.5f, 0.5f);
 		const float2 u = (float2(SampleItX, SampleItY) + jitter) / float2(LocalThetaSampleCount, LocalPhiSampleCount);
+		#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
+		// Importance sampling
+		const FHairMaterialSample BsdfSample = SampleHairBsdf(GBufferData.BaseColor, GBufferData.Roughness, GBufferData.Specular, N, JitteredV, float3(u, radicalInverse_VdC(SampleIndex)));
+		const float3 L = BsdfSample.Direction;
+		const float  InvPdf = BsdfSample.Pdf > 0 ? rcp(BsdfSample.Pdf) : 0;
+		#else
+		// Naive uniform sampling
 		const float4 SampleDirection = UniformSampleSphere(u.yx);
-		const float  SamplePdf = SampleDirection.w;
+		const float  InvPdf = rcp(SampleDirection.w);
 		const float3 L = SampleDirection.xyz;
+		#endif
 		const float3 BSDFValue_R   = HairShading(GBufferData, L, JitteredV, N, OpaqueVisibility, Setting_R, Backlit, Area, 0);
 		const float3 BSDFValue_TT  = HairShading(GBufferData, L, JitteredV, N, OpaqueVisibility, Setting_TT, Backlit, Area, 0);
 		const float3 BSDFValue_TRT = HairShading(GBufferData, L, JitteredV, N, OpaqueVisibility, Setting_TRT, Backlit, Area, 0);
 
-		R_Output   += BSDFValue_R.x   / SamplePdf;
-		TT_Output  += BSDFValue_TT.x  / SamplePdf;
-		TRT_Output += BSDFValue_TRT.x / SamplePdf;
+		R_Output   += BSDFValue_R.x   * InvPdf;
+		TT_Output  += BSDFValue_TT.x  * InvPdf;
+		TRT_Output += BSDFValue_TRT.x * InvPdf;
+
+		// Average cos(theta) when sampling the BCSDF, used as the forward-scattering albedo
+		// for shadow ray transmittance
+		const float S = BSDFValue_R.x + BSDFValue_TT.x + BSDFValue_TRT.x;
+		CosineNumerator   += S * dot(-JitteredV, L) * InvPdf;
+		CosineDenominator += S * InvPdf;
 		++SampleCount;
 	}
 
@@ -280,7 +311,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		saturate(R_Output / SampleCount),
 		saturate(TT_Output / SampleCount),
 		saturate(TRT_Output / SampleCount),
-		1);
+		CosineDenominator > 0 ? clamp(CosineNumerator / CosineDenominator, -1, 1) : 0);
 
 	Out3D[PixelCoord] = OutValue;
 	Out2D[AtlasCoord] = OutValue;

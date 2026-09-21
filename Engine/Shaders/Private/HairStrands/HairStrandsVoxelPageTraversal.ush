@@ -120,6 +120,7 @@ struct FHairTraversalSettings
 	bool	bDebugEnabled;
 	bool	bIsPrimaryRay;
 	bool	bCastShadow;	// True of the traversal is for casting (opaque) shadow, i.e., not for hair transmission
+	bool	bAnisotropic;	// Weight the hair count by the sine of the angle between the ray and the voxel strand direction
 };
 
 float GetHairTraversalMaxT()
@@ -127,7 +128,7 @@ float GetHairTraversalMaxT()
 	return 999999;
 }
 
-FHairTraversalSettings InitHairTraversalSettings()
+FHairTraversalSettings InitHairTraversalSettings(bool bAnisotropic = false)
 {
 	FHairTraversalSettings Out;
 	Out.DensityScale = 1;
@@ -143,6 +144,7 @@ FHairTraversalSettings InitHairTraversalSettings()
 	Out.bIsPrimaryRay = false;
 	Out.ForcedMip = -1;
 	Out.bCastShadow = false;
+	Out.bAnisotropic = bAnisotropic && HAIR_VOLUMETRIC_SCATTERING;
 	return Out;
 }
 
@@ -155,6 +157,7 @@ FHairTraversalResult ComputeHairCountVirtualVoxel(
 	FVirtualVoxelNodeDesc InNodeDesc,
 	Buffer<uint> InPageIndexBuffer,
 	Texture3D<uint> InPageTexture,
+	Texture3D<uint> InPageAttributeTexture,
 	FHairTraversalSettings InSettings)
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 #if VOXEL_TRAVERSAL_TYPE == VOXEL_TRAVERSAL_NONE
@@ -201,7 +204,8 @@ FHairTraversalResult ComputeHairCountVirtualVoxel(
 		#endif
 
 		// Step according to voxel size
-		const float3 D = normalize(E - O) * InNodeDesc.VoxelWorldSize;
+		const float3 RayDirection = normalize(E - O);
+		const float3 D = RayDirection * InNodeDesc.VoxelWorldSize;
 		const float MaxStep = float(min(ceil(OELength / InNodeDesc.VoxelWorldSize), 1024.f));
 		const float DeltaWorld = OELength / float(MaxStep);
 		float StepScale = 1.0f;
@@ -262,7 +266,7 @@ FHairTraversalResult ComputeHairCountVirtualVoxel(
 					MipLevel = InSettings.ForcedMip >= 0 ? InSettings.ForcedMip : MipLevel;
 					#endif
 
-					const FHairTraversalResult StepResult = GetHairVirtualVoxelDensity(VoxelPageCoord, InPageTexture, uint(MipLevel), InSettings.DensityScale * HairCountScale, InSettings.bCastShadow);
+					const FHairTraversalResult StepResult = GetHairVirtualVoxelDensity(VoxelPageCoord, InPageTexture, InPageAttributeTexture, uint(MipLevel), InSettings.DensityScale * HairCountScale, InSettings.bCastShadow, RayDirection, InSettings.bAnisotropic);
 					Acc(Out, StepResult);
 
 					if (InSettings.bIsPrimaryRay && StepResult.HairCount > 0)
@@ -340,7 +344,8 @@ FHairTraversalResult ComputeHairCountVirtualVoxel(
 		const int3 Step = sign(UNormD);
 
 		// Step according to voxel size
-		const float3 D = normalize(UNormD) * InNodeDesc.VoxelWorldSize;
+		const float3 RayDirection = normalize(UNormD);
+		const float3 D = RayDirection * InNodeDesc.VoxelWorldSize;
 
 		float t = HitT.x;
 
@@ -454,7 +459,7 @@ FHairTraversalResult ComputeHairCountVirtualVoxel(
 					}
 					#endif
 
-					const FHairTraversalResult StepResult = GetHairVirtualVoxelDensity(VoxelPageCoord, InPageTexture, MipLevel, InSettings.DensityScale, InSetttings.bCastShadow);
+					const FHairTraversalResult StepResult = GetHairVirtualVoxelDensity(VoxelPageCoord, InPageTexture, InPageAttributeTexture, MipLevel, InSettings.DensityScale, InSettings.bCastShadow, RayDirection, InSettings.bAnisotropic);
 					Acc(Out, StepResult);
 
 					if (ShouldStopTraversal(Out, InSettings.CountThreshold))

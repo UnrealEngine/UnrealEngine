@@ -86,6 +86,9 @@
 //#define VOXEL_TRAVERSAL_TYPE VOXEL_TRAVERSAL_LINEAR
 #define VOXEL_TRAVERSAL_DEBUG 0
 #include "HairStrandsVoxelPageTraversal.ush"
+#if HAIR_VOLUMETRIC_SCATTERING
+#include "HairStrandsVolumetricScattering.ush"
+#endif
 
 #define USE_BLUE_NOISE 1
 #include "../BlueNoise.ush"
@@ -268,6 +271,28 @@ Texture2D<float> HairCountTexture;
 uint  MultipleScatterSampleCount;
 float TransmissionDensityScaleFactor;
 
+FVirtualVoxelCommonDesc GetHairEnvironmentVoxelCommonDesc()
+{
+	FVirtualVoxelCommonDesc CommonDesc;
+	CommonDesc.PageCountResolution = VirtualVoxel.PageCountResolution;
+	CommonDesc.PageTextureResolution = VirtualVoxel.PageTextureResolution;
+	CommonDesc.PageResolution = VirtualVoxel.PageResolution;
+	CommonDesc.PageResolutionLog2 = VirtualVoxel.PageResolutionLog2;
+	return CommonDesc;
+}
+
+FHairTraversalSettings GetHairEnvironmentTraversalSettings(float ExtraDensityScale, float DistanceThreshold, float PixelRadius, bool bAnisotropic, bool bDebugEnabled)
+{
+	FHairTraversalSettings TraversalSettings = InitHairTraversalSettings(bAnisotropic);
+	TraversalSettings.DensityScale = VirtualVoxel.DensityScale_Environment * ExtraDensityScale;
+	TraversalSettings.CountThreshold = GetOpaqueVoxelValue();
+	TraversalSettings.DistanceThreshold = DistanceThreshold;
+	TraversalSettings.bDebugEnabled = bDebugEnabled;
+	TraversalSettings.SteppingScale = VirtualVoxel.SteppingScale_Environment;
+	TraversalSettings.PixelRadius = PixelRadius;
+	return TraversalSettings;
+}
+
 FHairTraversalResult InternalComputeHairCountVoxel(
 	const FVirtualVoxelNodeDesc NodeDesc,
 	float3 TranslatedWorldPosition, 
@@ -277,30 +302,18 @@ FHairTraversalResult InternalComputeHairCountVoxel(
 	float DistanceThreshold,
 	float PixelRadius, 
 	bool bUseConeTracing,
-	bool bDebugEnabled)
+	bool bDebugEnabled,
+	bool bAnisotropic = false)
 {
-	FVirtualVoxelCommonDesc CommonDesc;
-	CommonDesc.PageCountResolution = VirtualVoxel.PageCountResolution;
-	CommonDesc.PageTextureResolution = VirtualVoxel.PageTextureResolution;
-	CommonDesc.PageResolution = VirtualVoxel.PageResolution;
-	CommonDesc.PageResolutionLog2 = VirtualVoxel.PageResolutionLog2;
-
-	FHairTraversalSettings TraversalSettings = InitHairTraversalSettings();
-	TraversalSettings.DensityScale = VirtualVoxel.DensityScale_Environment * ExtraDensityScale;
-	TraversalSettings.CountThreshold = GetOpaqueVoxelValue();
-	TraversalSettings.DistanceThreshold = DistanceThreshold;
-	TraversalSettings.bDebugEnabled = bDebugEnabled;
-	TraversalSettings.SteppingScale = VirtualVoxel.SteppingScale_Environment;
-	TraversalSettings.PixelRadius = PixelRadius;
-
 	return ComputeHairCountVirtualVoxel(
 		TranslatedWorldPosition,
 		TranslatedLightPosition,
-		CommonDesc,
+		GetHairEnvironmentVoxelCommonDesc(),
 		NodeDesc,
 		VirtualVoxel.PageIndexBuffer,
 		VirtualVoxel.PageTexture,
-		TraversalSettings);
+		VirtualVoxel.PageAttributeTexture,
+		GetHairEnvironmentTraversalSettings(ExtraDensityScale, DistanceThreshold, PixelRadius, bAnisotropic, bDebugEnabled));
 }
 
 #if PERMUTATION_INTEGRATION_TYPE == INTEGRATION_UNIFORM || PERMUTATION_INTEGRATION_TYPE == INTEGRATION_SH
@@ -343,6 +356,35 @@ float3 ReflectionEnvironmentUniformSampling(
 
 	const FVirtualVoxelNodeDesc NodeDesc = UnpackVoxelNode(VirtualVoxel.NodeDescBuffer[MacroGroupId], VirtualVoxel.PageResolution);
 
+	#if HAIR_VOLUMETRIC_SCATTERING
+	// The collision does not depend on the sampled direction, so one walk is shared by every sample below
+	FHairVolumeContext Context;
+	Context.GBuffer = GBuffer;
+	Context.CommonDesc = GetHairEnvironmentVoxelCommonDesc();
+	Context.NodeDesc = NodeDesc;
+	Context.PageIndexBuffer = VirtualVoxel.PageIndexBuffer;
+	Context.PageTexture = VirtualVoxel.PageTexture;
+	Context.PageAttributeTexture = VirtualVoxel.PageAttributeTexture;
+	Context.AlbedoLUTTexture = HairEnergyLUTTexture;
+	Context.AlbedoLUTSampler = HairScatteringLUTSampler;
+
+	FHairTraversalSettings VolumetricTraversalSettings = GetHairEnvironmentTraversalSettings(1, MaxSearchDistance, PixelRadius, true, false);
+	VolumetricTraversalSettings.Random = GetHairVoxelJitter(PixelPosition, View.StateFrameIndexMod8, VirtualVoxel.JitterMode);
+
+	const float4 VolumetricRandom = SelectHairVolumetricScatteringRandom(
+		GetHairBlueNoiseJitter(PixelPosition, SampleCount, 2 * SampleCount, View.StateFrameIndex),
+		PixelPosition,
+		SampleCount);
+
+	const FHairVolumetricCollision VolumetricCollision = SampleHairVolumetricCollision(
+		Context,
+		TranslatedWorldPosition,
+		V,
+		VirtualVoxel.DepthBiasScale_Environment,
+		VolumetricRandom,
+		VolumetricTraversalSettings);
+	#endif
+
 	float3 AccLighting = 0;
 	for (uint SampleIt = 0; SampleIt < SampleCount; ++SampleIt)
 	{
@@ -352,8 +394,17 @@ float3 ReflectionEnvironmentUniformSampling(
 		const float4 Random4 = ComputeRandom4(PixelPosition, SampleIt, SampleCount, View.StateFrameIndexMod8);
 		#endif
 
+		#if HAIR_SHADING_MODEL_DEFAULT == HAIR_SHADING_MODEL_CHIANG
+		float Roughness = max(GBuffer.Roughness, 0.2);
+		const FHairMaterialSample BsdfSample = SampleHairBsdf(GBuffer.BaseColor, Roughness, GBuffer.Specular, T, V, Random4.xyz);
+		const float3 SampleL = BsdfSample.Direction;
+		const float  InvPdf  = BsdfSample.Pdf > 0 ? rcp(BsdfSample.Pdf) : 0;
+		#else
+		const float3 SampleL = UniformSampleSphere(Random4.xy);
+		const float  InvPdf  = 4 * PI;
+		#endif
+
 		// Depth bias
-		const float3 SampleL    = UniformSampleSphere(frac(Random4.xy)).xyz;
 		const float3 SampleBias = ComputePositionBias(SampleL, Random4.z * SampleL, NodeDesc.VoxelWorldSize, VirtualVoxel.DepthBiasScale_Environment);
 
 		const float3 SampleTranslatedWorldPosition = TranslatedWorldPosition + SampleBias;
@@ -375,14 +426,26 @@ float3 ReflectionEnvironmentUniformSampling(
 			0, 
 			MaxSearchDistance, 
 			PixelRadius,
-			true, 
-			false/*bDebugEnabled*/);
+			true,
+			false/*bDebugEnabled*/,
+			true /*bAnisotropic*/);
+
+		FHairTransmittanceMask TransmittanceMask = InitHairTransmittanceMask(Result.HairCount, Result.Visibility);
+	#if HAIR_VOLUMETRIC_SCATTERING
+		TransmittanceMask.bHasVolumetricScattering = true;
+		TransmittanceMask.VolumetricScattering = ShadowHairVolumetricCollision(
+			VolumetricCollision,
+			Context,
+			TranslatedWorldPosition + SampleL * GetHairTraversalMaxT(),
+			VolumetricTraversalSettings,
+			GetHairVolumetricScatteringSettings());
+	#endif
 
 		FHairTransmittanceData TransmittanceData = GetHairTransmittance(
 			V,
 			SampleL,
 			GBuffer,
-			InitHairTransmittanceMask(Result.HairCount, Result.Visibility),
+			TransmittanceMask,
 			View.HairScatteringLUTTexture, 
 			HairScatteringLUTSampler,
 			View.HairComponents);	
@@ -395,10 +458,21 @@ float3 ReflectionEnvironmentUniformSampling(
 		const float Area = 0;	
 		const float Backlit = 1;
 		const float RoughnessBias = 0.1f;
-		AccLighting += 
-			HairShading(GBuffer, SampleL, V, T, 1, TransmittanceData, Backlit, Area, uint2(0, 0)) * 
-			Result.Visibility * 
-			GatherRadiance(SampleL, RoughnessBias, PixelPosition, PixelSceneDepth, TranslatedWorldPosition);
+	#if HAIR_VOLUMETRIC_SCATTERING
+		// The in-scattered term carries its own occlusion (hit to collision, collision to light) and must not be attenuated by the direct ray
+		const float3 VolumetricScattering = TransmittanceData.VolumetricScattering;
+		TransmittanceData.VolumetricScattering = 0;
+		AccLighting +=
+			(HairShading(GBuffer, SampleL, V, T, 1, TransmittanceData, Backlit, Area, uint2(0, 0)) * Result.Visibility + VolumetricScattering) *
+			GatherRadiance(SampleL, RoughnessBias, PixelPosition, PixelSceneDepth, TranslatedWorldPosition) *
+			InvPdf;
+	#else
+		AccLighting +=
+			HairShading(GBuffer, SampleL, V, T, 1, TransmittanceData, Backlit, Area, uint2(0, 0)) *
+			Result.Visibility *
+			GatherRadiance(SampleL, RoughnessBias, PixelPosition, PixelSceneDepth, TranslatedWorldPosition) *
+			InvPdf;
+	#endif
 
 		#if PERMUTATION_DEBUG
 		if (bDebugEnabled)
@@ -407,8 +481,9 @@ float3 ReflectionEnvironmentUniformSampling(
 		}
 		#endif
 	}
-	const float SphereInt = 4 * PI;
-	float3 FinalColor = SphereInt * AccLighting / SampleCount;
+	// Each sample already divided by its own pdf above, so unlike uniform sphere sampling there is no constant
+	// 1/pdf (the 4pi sphere measure) left to fold in here.
+	float3 FinalColor = AccLighting / SampleCount;
 	
 	FinalColor *= View.PreExposure;
 

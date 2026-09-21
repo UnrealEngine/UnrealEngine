@@ -1,0 +1,490 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Hair multiple scattering as volumetric light transport through the voxelized strands.
+// [Hu et al. 2026, "Efficient Fur and Hair Multiple Scattering Using Volumetric Approximation"]
+
+#if HAIR_VOLUMETRIC_SCATTERING
+
+#include "../HairBsdf.ush"
+#include "HairStrandsCommon.ush"
+#include "HairStrandsVoxelPageTraversal.ush"
+
+#define HAIR_VOLUMETRIC_SCATTERING_REFERENCE 0
+
+struct FHairVolumetricScatteringSettings
+{
+	uint  OctaveCount;	// N
+	float Attenuation;	// a
+	float Isotropy;		// c
+	float Gain;			// gamma
+};
+
+struct FHairVolumeContext
+{
+	FGBufferData GBuffer;
+	FVirtualVoxelCommonDesc CommonDesc;
+	FVirtualVoxelNodeDesc NodeDesc;
+	Buffer<uint> PageIndexBuffer;
+	Texture3D<uint> PageTexture;
+	Texture3D<uint> PageAttributeTexture;
+	Texture3D<float4> AlbedoLUTTexture;
+	SamplerState AlbedoLUTSampler;
+};
+
+FHairVolumetricScatteringSettings GetHairVolumetricScatteringSettings()
+{
+	FHairVolumetricScatteringSettings Out;
+	Out.OctaveCount = VirtualVoxel.MultipleScattering_OctaveCount;
+	Out.Attenuation = VirtualVoxel.MultipleScattering_Attenuation;
+	Out.Isotropy    = VirtualVoxel.MultipleScattering_Isotropy;
+	Out.Gain        = VirtualVoxel.MultipleScattering_Gain;
+	return Out;
+}
+
+// Use white noise instead of blue noise for the reference mode
+float4 SelectHairVolumetricScatteringRandom(float4 InBlueNoiseRandom, uint2 PixelCoord, uint SampleIndex)
+{
+#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+	return Rand32ToFloat(Rand4DPCG32(int4(PixelCoord, View.StateFrameIndex, SampleIndex)));
+#else
+	return InBlueNoiseRandom;
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Collision sampling
+// 
+// The paper samples the medium with delta tracking, which requires a majorant we don't have.
+// Instead, we do weighted reservoir sampling with each step weighted by T(k) - T(k + 1).
+
+struct FHairVolumetricCollisionDistance
+{
+	float  CollisionProbability;
+	float3 TranslatedWorldPosition;
+	uint   MipLevel;
+	bool   bIsValid;
+};
+
+// Similar to ComputeHairCountVirtualVoxel.
+FHairVolumetricCollisionDistance SampleHairVolumetricCollisionDistance(
+	float3 TranslatedWorldPosition0,
+	float3 TranslatedWorldPosition1,
+	float Random,
+	FVirtualVoxelCommonDesc InCommonDesc,
+	FVirtualVoxelNodeDesc InNodeDesc,
+	Buffer<uint> InPageIndexBuffer,
+	Texture3D<uint> InPageTexture,
+	Texture3D<uint> InPageAttributeTexture,
+	FHairTraversalSettings InSettings)
+{
+	FHairVolumetricCollisionDistance Out = (FHairVolumetricCollisionDistance)0;
+	Out.TranslatedWorldPosition = TranslatedWorldPosition0;
+	if (!InNodeDesc.bIsValid)
+	{
+		return Out;
+	}
+
+	const float2 HitT = LineBoxIntersect(TranslatedWorldPosition0, TranslatedWorldPosition1, InNodeDesc.TranslatedWorldMinAABB, InNodeDesc.TranslatedWorldMaxAABB);
+	if (HitT.x >= HitT.y)
+	{
+		return Out;
+	}
+
+	const float3 O = lerp(TranslatedWorldPosition0, TranslatedWorldPosition1, HitT.xxx);
+	const float3 E = lerp(TranslatedWorldPosition0, TranslatedWorldPosition1, HitT.yyy);
+	const float OELength = min(length(E - O), InSettings.DistanceThreshold);
+	const float3 PagesBoundMax = InNodeDesc.TranslatedWorldMinAABB + InNodeDesc.PageIndexResolution * InNodeDesc.VoxelWorldSize * InCommonDesc.PageResolution;
+	const float MipLevelDistanceScale = 1 / InNodeDesc.VoxelWorldSize;
+
+	const float3 RayDirection = normalize(E - O);
+	const float3 D = RayDirection * InNodeDesc.VoxelWorldSize;
+	const float MaxStep = float(min(ceil(OELength / InNodeDesc.VoxelWorldSize), 1024));
+	const float DeltaWorld = OELength / float(MaxStep);
+	const float3 RandomStepJitter = InSettings.Random.xyz * 2 - 1;
+
+	uint3 CurrentPageIndexCoord = 9999;
+	bool bIsPageValid = false;
+	uint3 PageCoord = 0;
+
+	float Transmittance = 1;
+	float SelectedOpticalDepth = 0;
+	float SelectedStepWorldSize = 0;
+
+	float StepScale = 1;
+	LOOP
+	for (float StepIt = 0; StepIt < MaxStep; StepIt += StepScale)
+	{
+		const float SteppingWorldSize = max(DeltaWorld * StepScale, InSettings.TanConeAngle * StepIt * InNodeDesc.VoxelWorldSize);
+		const float3 HitP = O + StepIt * D + InSettings.JitterScale * RandomStepJitter * SteppingWorldSize * 0.5;
+		const bool bIsWithinPageBound = all(HitP < PagesBoundMax);
+
+		const uint3 VolumeCoord = clamp((HitP - InNodeDesc.TranslatedWorldMinAABB) / InNodeDesc.VoxelWorldSize, 0, InNodeDesc.VirtualResolution - 1);
+		const uint3 PageIndexCoord = (VolumeCoord >> InCommonDesc.PageResolutionLog2);
+		if (any(PageIndexCoord != CurrentPageIndexCoord))
+		{
+			CurrentPageIndexCoord = PageIndexCoord;
+			const uint PageIndex = InPageIndexBuffer.Load(CoordToIndex(PageIndexCoord, InNodeDesc.PageIndexResolution, InNodeDesc.PageIndexOffset));
+			bIsPageValid = PageIndex != INVALID_VOXEL_PAGE_INDEX;
+			PageCoord = IndexToCoord(PageIndex, InCommonDesc.PageCountResolution);
+		}
+
+		if (bIsPageValid && bIsWithinPageBound)
+		{
+			const uint3 VoxelPageCoord = (PageCoord << InCommonDesc.PageResolutionLog2) + (VolumeCoord - (PageIndexCoord << InCommonDesc.PageResolutionLog2));
+
+			float HairCountScale = 1;
+			float MipLevel = 0;
+			#if VOXEL_TRAVERSAL_TYPE == VOXEL_TRAVERSAL_LINEAR_MIPMAP
+			HairCountScale = SteppingWorldSize * MipLevelDistanceScale;
+			MipLevel = log2(SteppingWorldSize * MipLevelDistanceScale);
+			#endif
+
+			const FHairTraversalResult StepResult = GetHairVirtualVoxelDensity(VoxelPageCoord, InPageTexture, InPageAttributeTexture, uint(MipLevel), InSettings.DensityScale * HairCountScale, InSettings.bCastShadow, RayDirection, InSettings.bAnisotropic);
+			if (InSettings.bUseOpaqueVisibility && StepResult.Visibility == 0)
+			{
+				break;
+			}
+			if (StepResult.HairCount <= 0)
+			{
+				continue;
+			}
+
+			const float StepTransmittance = exp(-StepResult.HairCount);
+			const float StepWeight = Transmittance * (1 - StepTransmittance);
+			Transmittance *= StepTransmittance;
+
+			const float ReplaceProbability = saturate(StepWeight / (1 - Transmittance));
+			if (Random < ReplaceProbability)
+			{
+				Random = RescaleRandomNumber(Random, 0, ReplaceProbability);
+				Out.TranslatedWorldPosition = HitP;
+				Out.MipLevel = uint(MipLevel);
+				Out.bIsValid = true;
+				SelectedOpticalDepth = StepResult.HairCount;
+				SelectedStepWorldSize = SteppingWorldSize;
+			}
+			else
+			{
+				Random = RescaleRandomNumber(Random, ReplaceProbability, 1);
+			}
+			
+			// TODO: Might be able to tune this to early out faster
+			if (Transmittance < 0.01) 
+			{
+				break;
+			}
+		}
+
+		#if VOXEL_TRAVERSAL_TYPE == VOXEL_TRAVERSAL_LINEAR_MIPMAP
+		StepScale = min(float(InCommonDesc.PageResolution), StepScale * InSettings.SteppingScale);
+		#endif
+	}
+
+	Out.CollisionProbability = 1 - Transmittance;
+	if (Out.bIsValid)
+	{
+		// Sample exponentially across the step's transmittance
+		const float U = -log(1 - Random * (1 - exp(-SelectedOpticalDepth))) / SelectedOpticalDepth;
+		Out.TranslatedWorldPosition += saturate(U) * SelectedStepWorldSize * RayDirection;
+	}
+	return Out;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+
+#define HAIR_VOLUMETRIC_SCATTERING_REFERENCE_MAX_BOUNCES 8
+
+struct FHairVolumetricPathVertex
+{
+	float3 Weight;                   // Throughput up to and including this vertex's collision probability
+	float3 TranslatedWorldPosition;
+	float3 RayDirection;             // Incident on the vertex
+	float3 FiberDirection;
+};
+
+struct FHairVolumetricCollision
+{
+	FHairVolumetricPathVertex Vertices[HAIR_VOLUMETRIC_SCATTERING_REFERENCE_MAX_BOUNCES];
+	uint VertexCount;
+};
+
+float4 GetHairVolumetricBounceRandom(float4 Random, uint BounceIt)
+{
+	return Rand32ToFloat(Rand4DPCG32(int4(asint(Random.xyz), BounceIt)));
+}
+
+FHairVolumetricCollision SampleHairVolumetricCollision(
+	FHairVolumeContext Context,
+	float3 TranslatedWorldPosition,
+	float3 V,
+	float InDepthBiasScale,
+	float4 Random,
+	FHairTraversalSettings InSettings)
+{
+	FHairVolumetricCollision Out = (FHairVolumetricCollision)0;
+
+	FHairTraversalSettings RaySettings = InSettings;
+	RaySettings.DistanceThreshold = GetHairTraversalMaxT();
+	RaySettings.bCastShadow = false;
+	RaySettings.bAnisotropic = true;
+
+	const uint BounceCount = min(GetHairVolumetricScatteringSettings().OctaveCount, HAIR_VOLUMETRIC_SCATTERING_REFERENCE_MAX_BOUNCES);
+
+	float3 Position = TranslatedWorldPosition;
+	float3 FiberDirection = Context.GBuffer.WorldNormal;
+	float3 Throughput = 1;
+	float DepthBiasScale = InDepthBiasScale;
+	LOOP
+	for (uint BounceIt = 0; BounceIt < BounceCount; ++BounceIt)
+	{
+		const float4 BounceRandom = BounceIt == 0 ? Random : GetHairVolumetricBounceRandom(Random, BounceIt);
+
+		// The random seed should not be corellated with the BCSDF sampling nor across bounces.
+		RaySettings.Random = GetHairVolumetricBounceRandom(Random, BounceIt + HAIR_VOLUMETRIC_SCATTERING_REFERENCE_MAX_BOUNCES).xyz;
+
+		const FHairMaterialSample BsdfSample = SampleHairBsdf(Context.GBuffer.BaseColor, Context.GBuffer.Roughness, Context.GBuffer.Specular, FiberDirection, V, BounceRandom.xyz);
+		if (BsdfSample.Pdf <= 0 || all(BsdfSample.Weight <= 0))
+		{
+			break;
+		}
+
+		const float3 RayDirection = BsdfSample.Direction;
+		const float3 RayOrigin = Position + Context.NodeDesc.VoxelWorldSize * DepthBiasScale * RayDirection;
+		const float3 RayEnd = RayOrigin + RayDirection * GetHairTraversalMaxT();
+		const FHairVolumetricCollisionDistance Collision = SampleHairVolumetricCollisionDistance(RayOrigin, RayEnd, BounceRandom.w, Context.CommonDesc, Context.NodeDesc, Context.PageIndexBuffer, Context.PageTexture, Context.PageAttributeTexture, RaySettings);
+		if (!Collision.bIsValid)
+		{
+			break;
+		}
+
+		uint3 VoxelPageCoord = 0;
+		if (!GetHairVirtualVoxelPageCoord(Collision.TranslatedWorldPosition, Context.CommonDesc, Context.NodeDesc, Context.PageIndexBuffer, VoxelPageCoord))
+		{
+			break;
+		}
+
+		float3 CollisionFiberDirection = 0;
+		if (!GetHairVirtualVoxelDirection(VoxelPageCoord, Context.PageAttributeTexture, Collision.MipLevel, CollisionFiberDirection))
+		{
+			CollisionFiberDirection = FiberDirection;
+		}
+
+		// We can't build a basis when we're parallel to the strand
+		const float FiberAlignmentFade = 1 - smoothstep(0.99, 0.999, abs(dot(CollisionFiberDirection, RayDirection)));
+		if (FiberAlignmentFade <= 0)
+		{
+			break;
+		}
+		Throughput *= BsdfSample.Weight * Collision.CollisionProbability * FiberAlignmentFade;
+
+		Out.Vertices[BounceIt].Weight = Throughput;
+		Out.Vertices[BounceIt].TranslatedWorldPosition = Collision.TranslatedWorldPosition;
+		Out.Vertices[BounceIt].RayDirection = RayDirection;
+		Out.Vertices[BounceIt].FiberDirection = CollisionFiberDirection;
+		Out.VertexCount = BounceIt + 1;
+
+		Position = Collision.TranslatedWorldPosition;
+		V = -RayDirection;
+		FiberDirection = CollisionFiberDirection;
+		DepthBiasScale = 0;
+	}
+	return Out;
+}
+
+float3 ShadowHairVolumetricCollision(
+	FHairVolumetricCollision Collision,
+	FHairVolumeContext Context,
+	float3 TranslatedLightPosition,
+	FHairTraversalSettings InShadowSettings,
+	FHairVolumetricScatteringSettings InSettings)
+{
+	const uint Components = HAIR_COMPONENT_R | HAIR_COMPONENT_TT | HAIR_COMPONENT_TRT;
+
+	FHairTraversalSettings ShadowSettings = InShadowSettings;
+	ShadowSettings.bAnisotropic = true;
+
+	// Eq. (2) with i = 0 at every vertex: the octave sum is a surrogate for deeper bounces, which the random walk
+	// traces explicitly, and the throughput already carries one albedo per bounce.
+	float3 Out = 0;
+	LOOP
+	for (uint VertexIt = 0; VertexIt < Collision.VertexCount; ++VertexIt)
+	{
+		const FHairVolumetricPathVertex Vertex = Collision.Vertices[VertexIt];
+		const float3 LightDirection = normalize(TranslatedLightPosition - Vertex.TranslatedWorldPosition);
+		const float3 Phase = EvalHairBsdf(Context.GBuffer.BaseColor, Context.GBuffer.Roughness, Context.GBuffer.Specular, Vertex.FiberDirection, -Vertex.RayDirection, LightDirection, Components, 0.f);
+
+		// The shadow ray sees the forward-scattered fraction of the albedo, approximated as the avg. cos(theta) of sampling
+		const FHairAverageEnergy AverageEnergy = SampleHairEnergyLUT(Context.AlbedoLUTTexture, Context.AlbedoLUTSampler, Context.GBuffer.BaseColor, Context.GBuffer.Roughness, dot(LightDirection, Vertex.FiberDirection));
+		const float3 Albedo = saturate(AverageEnergy.A_R + AverageEnergy.A_TT + AverageEnergy.A_TRT);
+		const float3 ReducedExtinction = saturate(1 - AverageEnergy.MeanCosine * Albedo);
+
+		const FHairTraversalResult Shadow = ComputeHairCountVirtualVoxel(
+			Vertex.TranslatedWorldPosition,
+			TranslatedLightPosition,
+			Context.CommonDesc,
+			Context.NodeDesc,
+			Context.PageIndexBuffer,
+			Context.PageTexture,
+			Context.PageAttributeTexture,
+			ShadowSettings);
+
+		Out += Vertex.Weight * Phase * exp(-ReducedExtinction * Shadow.HairCount) * Shadow.Visibility;
+	}
+	return -min(-Out, 0.0);
+}
+
+#else // HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+
+struct FHairVolumetricCollision
+{
+	float3 Weight;                   // BCSDF weight * (1 - transmittance)
+	float3 TranslatedWorldPosition;  // Secondary vertex
+	float3 RayDirection;             // Primary to secondary vertex
+	float3 FiberDirection;
+	float  CollisionProbability;
+	bool   bIsValid;
+};
+
+// Sample a volumetric collision from a primary strand vertex
+FHairVolumetricCollision SampleHairVolumetricCollision(
+	FHairVolumeContext Context,
+	float3 TranslatedWorldPosition,
+	float3 V,
+	float InDepthBiasScale,
+	float4 Random,
+	FHairTraversalSettings InSettings)
+{
+	FHairVolumetricCollision Out = (FHairVolumetricCollision)0;
+
+	const FHairMaterialSample BsdfSample = SampleHairBsdf(Context.GBuffer.BaseColor, Context.GBuffer.Roughness, Context.GBuffer.Specular, Context.GBuffer.WorldNormal, V, Random.xyz);
+	if (BsdfSample.Pdf <= 0 || all(BsdfSample.Weight <= 0))
+	{
+		return Out;
+	}
+	Out.RayDirection = BsdfSample.Direction;
+
+	FHairTraversalSettings RaySettings = InSettings;
+	RaySettings.DistanceThreshold = GetHairTraversalMaxT();
+	RaySettings.bCastShadow = false;
+	RaySettings.bAnisotropic = true;
+
+	const float3 RayOrigin = TranslatedWorldPosition + Context.NodeDesc.VoxelWorldSize * InDepthBiasScale * Out.RayDirection;
+	const float3 RayEnd = RayOrigin + Out.RayDirection * GetHairTraversalMaxT();
+	const FHairVolumetricCollisionDistance Collision = SampleHairVolumetricCollisionDistance(RayOrigin, RayEnd, Random.w, Context.CommonDesc, Context.NodeDesc, Context.PageIndexBuffer, Context.PageTexture, Context.PageAttributeTexture, RaySettings);
+	if (!Collision.bIsValid)
+	{
+		return Out;
+	}
+
+	uint3 VoxelPageCoord = 0;
+	if (!GetHairVirtualVoxelPageCoord(Collision.TranslatedWorldPosition, Context.CommonDesc, Context.NodeDesc, Context.PageIndexBuffer, VoxelPageCoord))
+	{
+		return Out;
+	}
+
+	if (!GetHairVirtualVoxelDirection(VoxelPageCoord, Context.PageAttributeTexture, Collision.MipLevel, Out.FiberDirection))
+	{
+		// If we don't have a strand direction for whatever reason, fallback to the primary hit.
+		Out.FiberDirection = Context.GBuffer.WorldNormal;
+	}
+
+	Out.TranslatedWorldPosition = Collision.TranslatedWorldPosition;
+	Out.Weight = BsdfSample.Weight * Collision.CollisionProbability;
+	Out.CollisionProbability = Collision.CollisionProbability;
+	Out.bIsValid = true;
+	return Out;
+}
+
+// In-scattered radiance weight, given a volumetric collision and light (Sec. 3.3). 
+float3 ShadowHairVolumetricCollision(
+	FHairVolumetricCollision Collision,
+	FHairVolumeContext Context,
+	float3 TranslatedLightPosition,
+	FHairTraversalSettings InShadowSettings,
+	FHairVolumetricScatteringSettings InSettings)
+{
+	if (!Collision.bIsValid)
+	{
+		return 0;
+	}
+
+	// Fade out as we approach parallel to the strand
+	const float FiberAlignmentFade = 1 - smoothstep(0.99, 0.999, abs(dot(Collision.FiberDirection, Collision.RayDirection)));
+	const float3 LightDirection = normalize(TranslatedLightPosition - Collision.TranslatedWorldPosition);
+
+	FHairTraversalSettings ShadowSettings = InShadowSettings;
+	ShadowSettings.bAnisotropic = true;
+	const FHairTraversalResult Shadow = ComputeHairCountVirtualVoxel(
+		Collision.TranslatedWorldPosition,
+		TranslatedLightPosition,
+		Context.CommonDesc,
+		Context.NodeDesc,
+		Context.PageIndexBuffer,
+		Context.PageTexture,
+		Context.PageAttributeTexture,
+		ShadowSettings);
+	
+	const uint Components = HAIR_COMPONENT_R | HAIR_COMPONENT_TT | HAIR_COMPONENT_TRT;
+	const FHairAverageEnergy AverageEnergy = SampleHairEnergyLUT(Context.AlbedoLUTTexture, Context.AlbedoLUTSampler, Context.GBuffer.BaseColor, Context.GBuffer.Roughness, dot(LightDirection, Collision.FiberDirection));
+	const float3 Albedo = saturate(AverageEnergy.A_R + AverageEnergy.A_TT + AverageEnergy.A_TRT);
+	const float3 Phase = EvalHairBsdf(Context.GBuffer.BaseColor, Context.GBuffer.Roughness, Context.GBuffer.Specular, Collision.FiberDirection, -Collision.RayDirection, LightDirection, Components, 0.f);
+	
+	// Eq. (1)-(3), with a few deviations:
+	// - The first scattering event is lit by the forward-scattered fraction of the albedo, approximated as the avg. cos(theta). 
+	//   Deeper events keep the paper's a^i attenuation.
+	// - Each order beyond the first is weighted by the collision probability of the sampled segment as well as by the albedo.
+	// - The isotropic part of the blend scales with sin(theta) of the light direction against the fiber, since the original BCSDF does similar.
+	const float3 ReducedExtinction = saturate(1 - AverageEnergy.MeanCosine * Albedo);
+	const float SinThetaL = sqrt(saturate(1 - Pow2(dot(LightDirection, Collision.FiberDirection))));
+	const float3 Isotropic = Albedo * SinThetaL * (1.0f / (4.0f * PI));
+
+	float3 Scattering = Phase * exp(-ReducedExtinction * Shadow.HairCount);
+	float3 GainAlbedo = InSettings.Gain * Albedo * Collision.CollisionProbability;
+	float Attenuation = InSettings.Attenuation;
+	float Isotropy = InSettings.Isotropy;
+	LOOP
+	for (uint OctaveIt = 1; OctaveIt < InSettings.OctaveCount; ++OctaveIt)
+	{
+		Scattering += GainAlbedo * lerp(Isotropic, Phase, Isotropy) * exp(-Attenuation * Shadow.HairCount);
+		GainAlbedo *= InSettings.Gain * Albedo * Collision.CollisionProbability;
+		Attenuation *= InSettings.Attenuation;
+		Isotropy *= InSettings.Isotropy;
+	}
+
+	const float3 Out = Collision.Weight * FiberAlignmentFade * Scattering * Shadow.Visibility;
+	return -min(-Out, 0.0);
+}
+
+#endif // HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+
+float3 ComputeHairVolumetricScattering(
+	FHairVolumeContext Context,
+	float3 TranslatedWorldPosition,
+	float3 V,
+	float3 TranslatedLightPosition,
+	float InDepthBiasScale,
+	float4 Random,
+	FHairTraversalSettings InShadowSettings,
+	FHairVolumetricScatteringSettings InSettings)
+{
+	const FHairVolumetricCollision Collision = SampleHairVolumetricCollision(
+		Context,
+		TranslatedWorldPosition,
+		V,
+		InDepthBiasScale,
+		Random,
+		InShadowSettings);
+
+	return ShadowHairVolumetricCollision(
+		Collision,
+		Context,
+		TranslatedLightPosition,
+		InShadowSettings,
+		InSettings);
+}
+
+#endif // HAIR_VOLUMETRIC_SCATTERING

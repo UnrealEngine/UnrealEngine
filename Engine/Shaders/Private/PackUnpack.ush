@@ -223,6 +223,16 @@ uint4 UnpackUintToUint4(uint In)
 //	float <-> unorm
 //
 
+uint PackSnorm8(float In)
+{
+	return uint(round(clamp(In, -1.f, 1.f) * 127.f) + 127.f);
+}
+
+float UnpackSnorm8(uint In)
+{
+	return clamp((float(In & 0xff) - 127.f) * rcp(127.f), -1.0, 1.0);
+}
+
 uint PackUnorm10(float Value)
 {
 	return uint(saturate(Value) * 1023.0f);
@@ -231,6 +241,16 @@ uint PackUnorm10(float Value)
 float UnpackUnorm10(uint In)
 {
 	return float(In & 0x3FF) * (1.0f / 1023.0f);
+}
+
+uint PackUnorm11(float Value)
+{
+	return uint(saturate(Value) * 2047.0f);
+}
+
+float UnpackUnorm11(uint In)
+{
+	return float(In & 0x7FF) * (1.0f / 2047.0f);
 }
 
 //

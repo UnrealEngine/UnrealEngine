@@ -353,6 +353,10 @@ TRDGUniformBufferRef<FVirtualVoxelParameters> CreateDefaultHairStrandsVoxelUnifo
 	Out->Common.SteppingScale_Transmittance = 0;
 	Out->Common.SteppingScale_Environment = 0;
 	Out->Common.SteppingScale_Raytracing = 0;
+	Out->Common.MultipleScattering_OctaveCount = 1;
+	Out->Common.MultipleScattering_Attenuation = 0;
+	Out->Common.MultipleScattering_Isotropy = 0;
+	Out->Common.MultipleScattering_Gain = 0;
 	Out->Common.HairCoveragePixelRadiusAtDepth1 = 0;
 	Out->Common.Raytracing_ShadowOcclusionThreshold = 0;
 	Out->Common.Raytracing_SkyOcclusionThreshold = 0;
@@ -366,6 +370,7 @@ TRDGUniformBufferRef<FVirtualVoxelParameters> CreateDefaultHairStrandsVoxelUnifo
 	Out->Common.CurrGPUMinVoxelSize = DummyBuffer;
 	Out->Common.NextGPUMinVoxelSize = DummyBuffer;
 	Out->PageTexture = GSystemTextures.GetVolumetricBlackDummy(GraphBuilder);
+	Out->PageAttributeTexture = Out->PageTexture;
 	return GraphBuilder.CreateUniformBuffer(Out);
 }
 

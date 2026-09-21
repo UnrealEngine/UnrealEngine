@@ -5,6 +5,8 @@
 #include "MegaLightsInternal.h"
 #include "BasePassRendering.h"
 #include "HairStrandsInterface.h"
+#include "HairStrands/HairStrandsLUT.h"
+#include "HairStrands/HairStrandsTransmittance.h"
 
 static TAutoConsoleVariable<int32> CVarMegaLightsShadingConfidence(
 	TEXT("r.MegaLights.ShadingConfidence"),
@@ -108,7 +110,7 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairTransmittanceMaskTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HairTransmittanceMaskTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
 		SHADER_PARAMETER(float, TransmissionSampleWeight)
 		SHADER_PARAMETER(uint32, UseShadingConfidence)
@@ -655,7 +657,8 @@ class FMegaLightHairTransmittanceCS : public FGlobalShader
 		SHADER_PARAMETER(float, ScreenTraceLength)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTransmittanceMaskTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, HairAlbedoLUTTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWTransmittanceMaskTexture)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -976,7 +979,7 @@ void FMegaLightsViewContext::Resolve(
 	if (InputType == EMegaLightsInput::HairStrands)
 	{
 		HairTransmittanceMaskTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV),
+			FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, FHairStrandsTransmittanceMaskData::Format, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			MEGALIGHTS_RESOURCE_NAME("HairTransmittance"));
 
 		FMegaLightHairTransmittanceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightHairTransmittanceCS::FParameters>();
@@ -985,6 +988,10 @@ void FMegaLightsViewContext::Resolve(
 		PassParameters->LightSamples = LightSamples;
 		PassParameters->LightSampleRays = LightSampleRays;
 		PassParameters->RWTransmittanceMaskTexture = GraphBuilder.CreateUAV(HairTransmittanceMaskTexture);
+		if (IsHairStrandsVolumetricMultipleScatteringEnabled())
+		{
+			PassParameters->HairAlbedoLUTTexture = GetHairLUT(GraphBuilder, View, HairLUTType_MeanEnergy);
+		}
 
 		// Screen trace
 		PassParameters->MegaLightsParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB, View.HairStrandsViewData.VisibilityData.HairOnlyDepthFurthestHZBTexture, View.HairStrandsViewData.VisibilityData.HairOnlyDepthClosestHZBTexture);

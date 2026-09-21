@@ -621,6 +621,7 @@ FVirtualShadowMapSampleResult ProjectLight(
 							NodeDesc,
 							VirtualVoxel.PageIndexBuffer,
 							VirtualVoxel.PageTexture,
+							VirtualVoxel.PageAttributeTexture,
 							TraversalSettings);
 						TraversalHairCount += HairResult.HairCount;
 					}

@@ -550,6 +550,9 @@ RENDERER_API bool IsHairVisibilityComputeRasterContinuousLODEnabled();
 // Return true if Linear Swept Spheres enabled for hair strands
 RENDERER_API bool IsHairStrandsLinearSweptSpheresEnabled();
 
+// Return true if the volumetric multiple scattering [Hu et al. 2026] replaces dual scattering
+constexpr bool IsHairStrandsVolumetricMultipleScatteringEnabled() { return HAIR_VOLUMETRIC_SCATTERING; }
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 typedef TArray<FRHIUnorderedAccessView*> FBufferTransitionQueue;

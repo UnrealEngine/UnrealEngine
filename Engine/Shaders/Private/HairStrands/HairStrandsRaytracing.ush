@@ -64,6 +64,7 @@ float InternalTraverseHair(uint2 PixelCoord, float3 RayOrigin, float3 RayDirecti
 			NodeDesc,
 			VirtualVoxel.PageIndexBuffer,
 			VirtualVoxel.PageTexture,
+			VirtualVoxel.PageAttributeTexture,
 			TraversalSettings);
 
 		if (Result.HitT >= 0)

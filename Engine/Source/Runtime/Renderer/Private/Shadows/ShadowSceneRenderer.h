@@ -10,6 +10,7 @@
 #include "ShadowScene.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
+#include "HairStrands/HairStrandsTransmittance.h"
 
 class FProjectedShadowInfo;
 class FDeferredShadingSceneRenderer;
@@ -143,7 +144,7 @@ public:
 	// One pass projection stuff. Set up in RenderVitualShadowMapProjectionMaskBits
 	FRDGTextureRef VirtualShadowMapMaskBits = nullptr;
 	FRDGTextureRef VirtualShadowMapMaskBitsHairStrands = nullptr;
-	TArray<FRDGBufferRef> HairTransmittanceMaskBits;
+	TArray<FHairStrandsTransmittanceMaskData> HairTransmittanceMaskData;
 
 	bool UsePackedShadowMaskBits() const
 	{

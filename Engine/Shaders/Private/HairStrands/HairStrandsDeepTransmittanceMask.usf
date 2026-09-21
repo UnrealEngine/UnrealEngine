@@ -8,6 +8,7 @@
 #include "HairStrandsCommon.ush"
 #include "HairStrandsDeepTransmittanceCommon.ush"
 #include "HairStrandsVisibilityCommon.ush"
+#include "HairStrandsVisibilityUtils.ush"
 #include "HairStrandsVoxelPageCommon.ush"
 
 #define DEBUG_ENABLE 0
@@ -89,7 +90,7 @@ Texture2D<float>	DeepShadow_FrontDepthTexture;
 Texture2D<float4>	DeepShadow_DomTexture;
 
 Buffer<uint4>		IndirectArgsBuffer;
-RWBuffer<uint>		OutTransmittanceMask;
+RWBuffer<FPackedHairTransmittanceMask> OutTransmittanceMask;
 
 FHairTransmittanceMask ComputeTransmittance(
 	float3 TranslatedWorldPosition,
@@ -205,7 +206,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 		const FHairTransmittanceMask TransmittanceMask = ComputeTransmittance(TranslatedWorldPosition, Settings, DeepShadow_LayerDepths, DeepShadow_FrontDepthTexture, DeepShadow_DomTexture);
 
-		OutTransmittanceMask[SampleIndex] = PackTransmittanceMask(TransmittanceMask);
+		OutTransmittanceMask[SampleIndex] = PackHairTransmittanceMask(TransmittanceMask);
 	}
 }
 #endif // #if SHADER_TRANSMITTANCE_DEEPSHADOW
@@ -224,6 +225,11 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 #define VOXEL_TRAVERSAL_DEBUG 0
 #include "HairStrandsVoxelPageTraversal.ush"
 #include "../LightGridCommon.ush"
+#if HAIR_VOLUMETRIC_SCATTERING
+#include "../HairBsdf.ush"
+#include "HairStrandsDeepTransmittanceDualScattering.ush"
+#include "HairStrandsVolumetricScattering.ush"
+#endif
 
 #if VOXEL_TRAVERSAL_DEBUG
 #include "../ShaderPrint.ush"
@@ -258,7 +264,10 @@ Texture2D<float4> 	RayMarchMaskTexture;
 float4				ShadowChannelMask;
 #endif
 Buffer<uint>		IndirectArgsBuffer;
-RWBuffer<uint>		OutTransmittanceMask;
+RWBuffer<FPackedHairTransmittanceMask> OutTransmittanceMask;
+#if HAIR_VOLUMETRIC_SCATTERING
+Texture3D<float4>	HairAlbedoLUTTexture;
+#endif
 
 #include "../VirtualShadowMaps/VirtualShadowMapLightGrid.ush"
 
@@ -280,6 +289,53 @@ float3 InternalGetHairVoxelJitter(uint2 PixelCoord, uint SampleIndex, uint MaxSa
 	return JitterMode > 0 ? RandomSample : float3(0,0,0);
 }
 
+#if HAIR_VOLUMETRIC_SCATTERING
+// Sample one volumetric trace through the hair.
+FHairVolumetricCollision SampleTransmittanceVolumetricCollision(
+	const uint2 PixelCoord,
+	const float PixelRadius,
+	float3 TranslatedWorldPosition,
+	uint MacroGroupId,
+	const FHairSample Sample)
+{
+	const FVirtualVoxelNodeDesc NodeDesc = UnpackVoxelNode(VirtualVoxel.NodeDescBuffer[MacroGroupId], VirtualVoxel.PageResolution);
+
+	FVirtualVoxelCommonDesc CommonDesc;
+	CommonDesc.PageCountResolution	= VirtualVoxel.PageCountResolution;
+	CommonDesc.PageTextureResolution= VirtualVoxel.PageTextureResolution;
+	CommonDesc.PageResolution		= VirtualVoxel.PageResolution;
+	CommonDesc.PageResolutionLog2	= VirtualVoxel.PageResolutionLog2;
+
+	FHairTraversalSettings TraversalSettings = InitHairTraversalSettings();
+	TraversalSettings.DensityScale = VirtualVoxel.DensityScale_Transmittance;
+	TraversalSettings.SteppingScale = VirtualVoxel.SteppingScale_Transmittance;
+	TraversalSettings.Random = InternalGetHairVoxelJitter(PixelCoord, 0, 1, View.StateFrameIndexMod8, VirtualVoxel.JitterMode);
+	TraversalSettings.PixelRadius = PixelRadius;
+
+	FHairVolumeContext Context;
+	Context.GBuffer = HairSampleToGBufferData(Sample);
+	Context.CommonDesc = CommonDesc;
+	Context.NodeDesc = NodeDesc;
+	Context.PageIndexBuffer = VirtualVoxel.PageIndexBuffer;
+	Context.PageTexture = VirtualVoxel.PageTexture;
+	Context.PageAttributeTexture = VirtualVoxel.PageAttributeTexture;
+	Context.AlbedoLUTTexture = HairAlbedoLUTTexture;
+	Context.AlbedoLUTSampler = HairScatteringLUTSampler;
+
+	const float4 Random = SelectHairVolumetricScatteringRandom(
+		GetHairBlueNoiseJitter(PixelCoord, 1, 2, VirtualVoxel.JitterMode > 1 ? 0 : View.StateFrameIndex),
+		PixelCoord,
+		1);
+	return SampleHairVolumetricCollision(
+		Context,
+		TranslatedWorldPosition,
+		GetViewVector(TranslatedWorldPosition),
+		VirtualVoxel.DepthBiasScale_Transmittance,
+		Random,
+		TraversalSettings);
+}
+#endif
+
 FHairTransmittanceMask ComputeTransmittanceVoxel(
 	const uint2 PixelCoord,
 	const float PixelRadius,
@@ -287,6 +343,10 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 	float3 TranslatedWorldPosition,
 	uint MacroGroupId,
 	FTransmittanceSettings Settings,
+#if HAIR_VOLUMETRIC_SCATTERING
+	const FHairSample Sample,
+	const FHairVolumetricCollision VolumetricCollision,
+#endif
 	bool bDebugEnabled)
 {
 	// Cone opening - Area light transmission is disabled as it is too noisy for now
@@ -304,6 +364,9 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 	const float DistanceThreshold = 100000;
 	float AvgHairCount = 0;
 	float AvgHairVisility = 0;
+#if HAIR_VOLUMETRIC_SCATTERING
+	FHairTraversalSettings VolumetricShadowSettings = InitHairTraversalSettings();
+#endif
 	#if PERMUTATION_SUPERSAMPLING
 	const uint SampleCount = 8; 
 	for (uint SampleIt = 0; SampleIt < SampleCount; ++SampleIt)
@@ -318,7 +381,7 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 		const float3 DepthBias = NodeDesc.VoxelWorldSize * (VirtualVoxel.DepthBiasScale_Transmittance * Settings.LightDirection + PositionBiasScale*(SampleRandom*2-1));
 		const float3 SampleTranslatedWorldPosition = TranslatedWorldPosition + DepthBias;
 
-		FHairTraversalSettings TraversalSettings = InitHairTraversalSettings();
+		FHairTraversalSettings TraversalSettings = InitHairTraversalSettings(true /*bAnisotropic*/);
 		TraversalSettings.DensityScale = VirtualVoxel.DensityScale_Transmittance;
 		TraversalSettings.CountThreshold = GetOpaqueVoxelValue();
 		TraversalSettings.DistanceThreshold = DistanceThreshold;
@@ -327,6 +390,9 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 		TraversalSettings.Random = SampleRandom;
 		TraversalSettings.TanConeAngle = TanLightAngle;
 		TraversalSettings.PixelRadius = PixelRadius;
+	#if HAIR_VOLUMETRIC_SCATTERING
+		VolumetricShadowSettings = TraversalSettings;
+	#endif
 
 		const FHairTraversalResult Result = ComputeHairCountVirtualVoxel(
 			SampleTranslatedWorldPosition,
@@ -335,6 +401,7 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 			NodeDesc,
 			VirtualVoxel.PageIndexBuffer,
 			VirtualVoxel.PageTexture,
+			VirtualVoxel.PageAttributeTexture,
 			TraversalSettings);
 
 		if (bUseScreenTrace)
@@ -351,9 +418,26 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 	AvgHairVisility /= max(1u, SampleCount);
 	#endif
 
-	FHairTransmittanceMask Out;
-	Out.HairCount = AvgHairCount;
-	Out.Visibility = AvgHairVisility;
+	FHairTransmittanceMask Out = InitHairTransmittanceMask(AvgHairCount, AvgHairVisility);
+	#if HAIR_VOLUMETRIC_SCATTERING
+	FHairVolumeContext Context;
+	Context.GBuffer = HairSampleToGBufferData(Sample);
+	Context.CommonDesc = CommonDesc;
+	Context.NodeDesc = NodeDesc;
+	Context.PageIndexBuffer = VirtualVoxel.PageIndexBuffer;
+	Context.PageTexture = VirtualVoxel.PageTexture;
+	Context.PageAttributeTexture = VirtualVoxel.PageAttributeTexture;
+	Context.AlbedoLUTTexture = HairAlbedoLUTTexture;
+	Context.AlbedoLUTSampler = HairScatteringLUTSampler;
+
+	Out.VolumetricScattering = ShadowHairVolumetricCollision(
+		VolumetricCollision,
+		Context,
+		Settings.TranslatedLightPosition,
+		VolumetricShadowSettings,
+		GetHairVolumetricScatteringSettings());
+	Out.bHasVolumetricScattering = true;
+	#endif
 	return Out;
 }
 
@@ -390,6 +474,10 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	const FCulledLightsGridHeader CulledLightGridHeader = VirtualShadowMapGetLightsGridHeader(LocalPixelPos, SceneDepth);
 	const uint LightCount = min(GetPackedShadowMaskMaxLightCount(), CulledLightGridHeader.NumLights);
 
+#if HAIR_VOLUMETRIC_SCATTERING
+	const FHairVolumetricCollision VolumetricCollision = SampleTransmittanceVolumetricCollision(PixelCoord, PixelRadius, TranslatedWorldPosition, MacroGroupIndex, Sample);
+#endif
+
 	LOOP
 	for (uint LightIndex = 0; LightIndex < LightCount; ++LightIndex)
 	{
@@ -402,7 +490,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		// Early out when the shadow mask bits are zero
 		if (UnpackShadowMask(PackedShadowMask, LightIndex) == 0)
 		{
-			OutTransmittanceMask[OutputIndex] = PackTransmittanceMask(InitHairTransmittanceMask());
+			OutTransmittanceMask[OutputIndex] = PackHairTransmittanceMask(InitHairTransmittanceMask());
 			continue;
 		}
 
@@ -433,9 +521,13 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 			TranslatedWorldPosition,
 			MacroGroupIndex, 
 			Settings, 
+		#if HAIR_VOLUMETRIC_SCATTERING
+			Sample,
+			VolumetricCollision,
+		#endif
 			bDebugEnabled);
 
-		OutTransmittanceMask[OutputIndex] = PackTransmittanceMask(Out);
+		OutTransmittanceMask[OutputIndex] = PackHairTransmittanceMask(Out);
 	}
 }
 #else // PERMUTATION_ONE_PASS
@@ -488,7 +580,12 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		Settings.Random = GetHairVoxelJitter(PixelCoord.xy, View.StateFrameIndexMod8, VirtualVoxel.JitterMode);
 
 		const float PixelRadius = ConvertGivenDepthRadiusForProjectionType(VirtualVoxel.HairCoveragePixelRadiusAtDepth1, SceneDepth);
+	#if HAIR_VOLUMETRIC_SCATTERING
+		const FHairVolumetricCollision VolumetricCollision = SampleTransmittanceVolumetricCollision(PixelCoord, PixelRadius, TranslatedWorldPosition, MacroGroupIndex, Sample);
+		const FHairTransmittanceMask Out = ComputeTransmittanceVoxel(PixelCoord, PixelRadius, SceneDepth, TranslatedWorldPosition, MacroGroupIndex, Settings, Sample, VolumetricCollision, bDebugEnabled);
+	#else
 		const FHairTransmittanceMask Out = ComputeTransmittanceVoxel(PixelCoord, PixelRadius, SceneDepth, TranslatedWorldPosition, MacroGroupIndex, Settings, bDebugEnabled);
+	#endif
 
 		#if VOXEL_TRAVERSAL_DEBUG
 		if (bDebugEnabled)
@@ -497,7 +594,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		}
 		#endif	
 
-		OutTransmittanceMask[SampleIndex] = PackTransmittanceMask(Out);
+		OutTransmittanceMask[SampleIndex] = PackHairTransmittanceMask(Out);
 	}
 }
 #endif // PERMUTATION_ONE_PASS
@@ -508,7 +605,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 #if SHADER_CLEAR
 
 uint ElementCount;
-RWBuffer<uint> OutputMask;
+RWBuffer<FPackedHairTransmittanceMask> OutputMask;
 
 [numthreads(64, 1, 1)]
 void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
@@ -519,7 +616,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	OutputMask[Index] = PackTransmittanceMask(InitHairTransmittanceMask());
+	OutputMask[Index] = PackHairTransmittanceMask(InitHairTransmittanceMask());
 }
 
 #endif // SHADER_CLEAR

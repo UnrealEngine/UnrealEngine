@@ -504,7 +504,7 @@ FHairTransmittanceData GetTransmittanceDataFromTransmitttanceMask(
 Texture2D<float4> ScreenShadowMaskSubPixelTexture;
 
 uint HairTransmittanceBufferMaxCount;
-Buffer<uint> HairTransmittanceBuffer;
+Buffer<FPackedHairTransmittanceMask> HairTransmittanceBuffer;
 uint HairShadowMaskValid;
 float4 ShadowChannelMask;
 

@@ -108,6 +108,27 @@
 #define HAIR_MIN_VOXEL_SIZE 0.01f
 #define HAIR_MAX_VOXEL_SIZE 100.f
 
+// The selected real-time hair BCSDF (HairBsdf.ush). 
+// Chiang also switches from dual scattering to a volumetric approximation [Hu et al. 2026]
+#define HAIR_SHADING_MODEL_DEON				0	// legacy raster approximation
+#define HAIR_SHADING_MODEL_DEON_REFERENCE	1	// numerical integration
+#define HAIR_SHADING_MODEL_CHIANG			2	// far-field Chiang approximation, equivalent to PATH_TRACER_HAIR_SHADING_MODEL == 2
+#define HAIR_SHADING_MODEL_DEFAULT			HAIR_SHADING_MODEL_DEON
+
+#ifndef __cplusplus
+// PathTracingHair.ush redefines HAIR_SHADING_MODEL (#undef/#define) right before including HairBsdf.ush, so only the BCSDF follows the path tracer's own selection
+#ifndef HAIR_SHADING_MODEL
+#define HAIR_SHADING_MODEL HAIR_SHADING_MODEL_DEFAULT
+#endif
+#endif
+
+#ifdef __cplusplus
+#define HAIR_VOLUMETRIC_SCATTERING_MODEL HAIR_SHADING_MODEL_DEFAULT
+#else
+#define HAIR_VOLUMETRIC_SCATTERING_MODEL HAIR_SHADING_MODEL
+#endif
+#define HAIR_VOLUMETRIC_SCATTERING (HAIR_VOLUMETRIC_SCATTERING_MODEL == HAIR_SHADING_MODEL_CHIANG && 0)
+
 // Hair instance flags 
 #define HAIR_FLAGS_SCATTER_SCENE_LIGHT 0x1u
 #define HAIR_FLAGS_STABLE_RASTER 0x2u

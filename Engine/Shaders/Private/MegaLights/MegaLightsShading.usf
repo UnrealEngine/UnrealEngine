@@ -86,7 +86,9 @@ uint TileDataStride;
 
 Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleRays;
-Texture2D<uint> HairTransmittanceMaskTexture;
+#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+Texture2D<FPackedHairTransmittanceMask> HairTransmittanceMaskTexture;
+#endif
 Texture2D<uint> PackedPixelDataTexture;
 
 uint bSubPixelShading;
@@ -263,7 +265,9 @@ void ShadeLightSamplesCS(
 
 					// Load samples into registers
 					uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D];
-					uint PackedTransmittanceMasks[NUM_SAMPLES_PER_PIXEL_1D];
+				#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+					FPackedHairTransmittanceMask PackedTransmittanceMasks[NUM_SAMPLES_PER_PIXEL_1D];
+				#endif
 					for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
 					{
 						uint2 LightSampleCoord = DownsampledScreenCoord * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y) + uint2(SampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, SampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);				

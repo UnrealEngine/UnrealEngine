@@ -494,6 +494,10 @@ int3				VirtualVoxelParams_PageCountResolution;
 Buffer<uint4>		VirtualVoxelParams_PageIndexCoordBuffer;
 
 RWTexture3D<uint>	OutPageTexture;
+#if HAIR_VOLUMETRIC_SCATTERING
+RWTexture3D<uint>	OutPageAttributeTexture;
+RWBuffer<int>		OutDirectionBuffer;
+#endif
 
 [numthreads(GROUP_SIZE_X, 1, GROUP_SIZE_Z)]
 void VoxelIndPageClearCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadID)
@@ -514,6 +518,13 @@ void VoxelIndPageClearCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 Gro
 		const int3 VoxelCoord = VoxelPageBase + VoxelCoordOffset;
 
 		OutPageTexture[VoxelCoord] = 0;
+	#if HAIR_VOLUMETRIC_SCATTERING
+		OutPageAttributeTexture[VoxelCoord] = 0;
+		const uint DirectionIndex = 3 * (PageIndex * VoxelCountPerPage + LinearVoxelCoord);
+		OutDirectionBuffer[DirectionIndex + 0] = 0;
+		OutDirectionBuffer[DirectionIndex + 1] = 0;
+		OutDirectionBuffer[DirectionIndex + 2] = 0;
+	#endif
 	}
 }
 
@@ -659,6 +670,9 @@ Buffer<uint>	VirtualVoxelParams_PageIndexBuffer;
 StructuredBuffer<FPackedVirtualVoxelNodeDesc> VirtualVoxelParams_NodeDescBuffer;
 
 RWTexture3D<uint> OutPageTexture;
+#if HAIR_VOLUMETRIC_SCATTERING
+RWBuffer<int> OutDirectionBuffer;
+#endif
 
 float CoverageScale;
 
@@ -746,10 +760,12 @@ void MainCS(uint2 DispatchThreadID : SV_DispatchThreadID)
 	// This assumes that the voxel volume is cubic (i.e. equal dimensions on all sides)
 	const float3 LineSegment = TranslatedWP1 - TranslatedWP0;
 	const float LineLength = length(LineSegment);
-	const float3 StepD = normalize(LineSegment) * ScaledVoxelWorldSize;
+	const float3 SegmentDirection = normalize(LineSegment);
+	const float3 StepD = SegmentDirection * ScaledVoxelWorldSize;
 
 	// Step according to voxel size
 	int3 CurrentPageIndexCoord = -1;
+	uint CurrentPageIndex = INVALID_VOXEL_PAGE_INDEX;
 	bool bIsPageValid = false;
 	uint3 PageCoord = 0;
 
@@ -781,12 +797,12 @@ void MainCS(uint2 DispatchThreadID : SV_DispatchThreadID)
 		{
 			CurrentPageIndexCoord = PageIndexCoord;
 			const uint LinearPageIndexCoord = CoordToIndex(PageIndexCoord, NodeDesc.PageIndexResolution, NodeDesc.PageIndexOffset);
-			const uint PageIndex = VirtualVoxelParams_PageIndexBuffer.Load(LinearPageIndexCoord);
+			CurrentPageIndex = VirtualVoxelParams_PageIndexBuffer.Load(LinearPageIndexCoord);
 
-			bIsPageValid = PageIndex != INVALID_VOXEL_PAGE_INDEX;
+			bIsPageValid = CurrentPageIndex != INVALID_VOXEL_PAGE_INDEX;
 			if (bIsPageValid)
 			{
-				PageCoord = IndexToCoord(PageIndex, CommonDesc.PageCountResolution);
+				PageCoord = IndexToCoord(CurrentPageIndex, CommonDesc.PageCountResolution);
 			}
 		}
 
@@ -806,6 +822,16 @@ void MainCS(uint2 DispatchThreadID : SV_DispatchThreadID)
 				const float HairCoverage = lerp(HairCoverage0, HairCoverage1, U);
 				uint RawData = HairCoverage * VoxelFixPointScale * HairStrandsVF_Density * CoverageScale;
 				InterlockedAdd(OutPageTexture[VoxelPageCoord], RawData);
+
+			#if HAIR_VOLUMETRIC_SCATTERING
+				// Use the same weighting for the direction as the int24 density, so this will never overflow before that.
+				const uint VoxelCountPerPage = CommonDesc.PageResolution * CommonDesc.PageResolution * CommonDesc.PageResolution;
+				const uint DirectionIndex = 3 * (CurrentPageIndex * VoxelCountPerPage + CoordToIndex(VoxelPageOffset, CommonDesc.PageResolution.xxx, 0));
+				const int3 WeightedDirection = int3(round(SegmentDirection * float(RawData)));
+				InterlockedAdd(OutDirectionBuffer[DirectionIndex + 0], WeightedDirection.x);
+				InterlockedAdd(OutDirectionBuffer[DirectionIndex + 1], WeightedDirection.y);
+				InterlockedAdd(OutDirectionBuffer[DirectionIndex + 2], WeightedDirection.z);
+			#endif
 
 				// Groom having raytraced geometry will cast-shadow on opaque geomtry with their RT-geometry, not with their 
 				// voxelization. To avoid for doubling/incorrect shadowing, we mark voxel with no-shadow casting flag. 
@@ -912,6 +938,46 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 }
 #endif // SHADER_INJECTOPAQUE_VIRTUALVOXEL
+
+///////////////////////////////////////////////////////////////////////////
+// Resolve the accumulated strand direction into the voxel attributes
+
+#if SHADER_RESOLVE_DIRECTION
+
+Buffer<uint>		PageIndexGlobalCounter;
+uint				VirtualVoxelParams_PageResolution;
+int3				VirtualVoxelParams_PageCountResolution;
+
+Buffer<int>			DirectionBuffer;
+Texture3D<uint>		InPageTexture;
+RWTexture3D<uint>	OutPageAttributeTexture;
+
+[numthreads(GROUP_SIZE_X, 1, GROUP_SIZE_Z)]
+void ResolveDirectionCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint TotalAllocatedPageCount = PageIndexGlobalCounter[GLOBAL_PAGE_COUNTER_INDEX];
+	const uint VoxelCountPerPage = VirtualVoxelParams_PageResolution * VirtualVoxelParams_PageResolution * VirtualVoxelParams_PageResolution;
+
+	const uint LinearVoxelCoord = DispatchThreadId.x;
+	const uint AllocatedPageIndex = DispatchThreadId.z;
+	if (AllocatedPageIndex < TotalAllocatedPageCount && LinearVoxelCoord < VoxelCountPerPage)
+	{
+		const uint3 VoxelCoordOffset = IndexToCoord(LinearVoxelCoord, VirtualVoxelParams_PageResolution.xxx);
+		const uint3 PageCoord = IndexToCoord(AllocatedPageIndex, VirtualVoxelParams_PageCountResolution);
+		const int3 VoxelCoord = PageCoord * VirtualVoxelParams_PageResolution + VoxelCoordOffset;
+
+		const uint DirectionIndex = 3 * (AllocatedPageIndex * VoxelCountPerPage + LinearVoxelCoord);
+		const float3 WeightedDirection = float3(DirectionBuffer[DirectionIndex + 0], DirectionBuffer[DirectionIndex + 1], DirectionBuffer[DirectionIndex + 2]);
+		const float WeightedLength = length(WeightedDirection);
+		const float Density = float(InPageTexture.Load(int4(VoxelCoord, 0)) & VOXEL_HAIR_MASK);
+		if (WeightedLength > 0 && Density > 0)
+		{
+			// In the raster, both density and direction are scaled by `VoxelFixPointScale`, which cancels out here.
+			OutPageAttributeTexture[VoxelCoord] = PackVoxelDirection(WeightedDirection / WeightedLength, WeightedLength / Density);
+		}
+	}
+}
+#endif // SHADER_RESOLVE_DIRECTION
 
 ///////////////////////////////////////////////////////////////////////////
 
@@ -1053,6 +1119,7 @@ void MainPS(
 		NodeDesc,
 		VirtualVoxel.PageIndexBuffer,
 		VirtualVoxel.PageTexture,
+		VirtualVoxel.PageAttributeTexture,
 		TraversalSettings);
 	bool bIsValid = TraversalResult.HairCount > 0;
 
@@ -1124,6 +1191,56 @@ uint ComputeMipDensity(
 	// could arise due to numerical precision).
 	return min(uint(VOXEL_HAIR_MASK), bHasData ? max(TotalHair, 1u) : 0u) | OutTotalOpaque | (bHasShadowCaster ? 0u : VOXEL_CAST_NO_SHADOW_MASK);
 }
+
+#if HAIR_VOLUMETRIC_SCATTERING
+void AccumulateMipDirection(inout float3 InOutDirection, inout float InOutDensity, const uint RawDensity, const uint RawAttribute)
+{
+	float Coherence;
+	const float3 Direction = UnpackVoxelDirection(RawAttribute, Coherence);
+	const float Density = float(RawDensity & VOXEL_HAIR_MASK);
+
+	// Flip antiparallel strand directions so that sigma_t doesn't cancel out
+	const float3 WeightedDirection = Direction * (Density * Coherence);
+	InOutDirection += dot(WeightedDirection, InOutDirection) < 0 ? -WeightedDirection : WeightedDirection;
+	InOutDensity += Density;
+}
+
+// Density-weighted average of the children directions, with the coherence measured against the summed density
+// so that it stays consistent with ResolveDirectionCS.
+uint ComputeMipAttribute(
+	const uint RawDensity0,
+	const uint RawDensity1,
+	const uint RawDensity2,
+	const uint RawDensity3,
+	const uint RawDensity4,
+	const uint RawDensity5,
+	const uint RawDensity6,
+	const uint RawDensity7,
+	const uint RawAttribute0,
+	const uint RawAttribute1,
+	const uint RawAttribute2,
+	const uint RawAttribute3,
+	const uint RawAttribute4,
+	const uint RawAttribute5,
+	const uint RawAttribute6,
+	const uint RawAttribute7)
+{
+	float3 Direction = 0;
+	float Density = 0;
+	AccumulateMipDirection(Direction, Density, RawDensity0, RawAttribute0);
+	AccumulateMipDirection(Direction, Density, RawDensity1, RawAttribute1);
+	AccumulateMipDirection(Direction, Density, RawDensity2, RawAttribute2);
+	AccumulateMipDirection(Direction, Density, RawDensity3, RawAttribute3);
+	AccumulateMipDirection(Direction, Density, RawDensity4, RawAttribute4);
+	AccumulateMipDirection(Direction, Density, RawDensity5, RawAttribute5);
+	AccumulateMipDirection(Direction, Density, RawDensity6, RawAttribute6);
+	AccumulateMipDirection(Direction, Density, RawDensity7, RawAttribute7);
+
+	const float DirectionLength = length(Direction);
+	// In the raster, both density and direction are scaled by `VoxelFixPointScale`, which cancels out here.
+	return DirectionLength > 0 && Density > 0 ? PackVoxelDirection(Direction / DirectionLength, DirectionLength / Density) : 0u;
+}
+#endif // HAIR_VOLUMETRIC_SCATTERING
 #endif // SHADER_MIP_VIRTUALVOXEL || SHADER_MIP_INDIRECTARGS
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1140,6 +1257,10 @@ uint TargetMip;
 Buffer<uint> 	  AllocatedPageCountBuffer;
 Texture3D<uint>   InDensityTexture;
 RWTexture3D<uint> OutDensityTexture;
+#if HAIR_VOLUMETRIC_SCATTERING
+Texture3D<uint>   InAttributeTexture;
+RWTexture3D<uint> OutAttributeTexture;
+#endif // HAIR_VOLUMETRIC_SCATTERING
 
 uint MortonEncode3(uint3 Voxel)
 {
@@ -1158,9 +1279,17 @@ RWBuffer<uint>	  OutPageIndexBuffer;
 
 RWTexture3D<uint> OutDensityTexture2;
 RWTexture3D<uint> OutDensityTexture1;
+#if HAIR_VOLUMETRIC_SCATTERING
+RWTexture3D<uint> OutAttributeTexture2;
+RWTexture3D<uint> OutAttributeTexture1;
+#endif // HAIR_VOLUMETRIC_SCATTERING
 
 groupshared uint g_Density4[64][GROUP_SIZE_Z];
 groupshared uint g_Density2[8][GROUP_SIZE_Z];
+#if HAIR_VOLUMETRIC_SCATTERING
+groupshared uint g_Attribute4[64][GROUP_SIZE_Z];
+groupshared uint g_Attribute2[8][GROUP_SIZE_Z];
+#endif // HAIR_VOLUMETRIC_SCATTERING
 #endif
 
 // GroupSize is [64u,1u,16u]
@@ -1176,10 +1305,16 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : 
 	if (GroupThreadId.x < 8 && GroupThreadId.z < GROUP_SIZE_Z)
 	{
 		g_Density2[GroupThreadId.x][GroupThreadId.z] = 0;
+	#if HAIR_VOLUMETRIC_SCATTERING
+		g_Attribute2[GroupThreadId.x][GroupThreadId.z] = 0;
+	#endif // HAIR_VOLUMETRIC_SCATTERING
 	}
 	#endif
 
 	uint Total = 0;
+	#if HAIR_VOLUMETRIC_SCATTERING
+	uint TotalAttribute = 0;
+	#endif // HAIR_VOLUMETRIC_SCATTERING
 	if (bValid)
 	{
 		const uint  InPageResolution = PageResolution >> SourceMip;
@@ -1212,6 +1347,16 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : 
 			const uint RawDensity5 = InDensityTexture[InVoxelCoord5];
 			const uint RawDensity6 = InDensityTexture[InVoxelCoord6];
 			const uint RawDensity7 = InDensityTexture[InVoxelCoord7];
+			#if HAIR_VOLUMETRIC_SCATTERING
+			const uint RawAttribute0 = InAttributeTexture[InVoxelCoord0];
+			const uint RawAttribute1 = InAttributeTexture[InVoxelCoord1];
+			const uint RawAttribute2 = InAttributeTexture[InVoxelCoord2];
+			const uint RawAttribute3 = InAttributeTexture[InVoxelCoord3];
+			const uint RawAttribute4 = InAttributeTexture[InVoxelCoord4];
+			const uint RawAttribute5 = InAttributeTexture[InVoxelCoord5];
+			const uint RawAttribute6 = InAttributeTexture[InVoxelCoord6];
+			const uint RawAttribute7 = InAttributeTexture[InVoxelCoord7];
+			#endif // HAIR_VOLUMETRIC_SCATTERING
 		
 			Total = ComputeMipDensity(
 				RawDensity0,
@@ -1224,6 +1369,26 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : 
 				RawDensity7);
 		
 			OutDensityTexture[OutVoxelCoord] = Total;
+			#if HAIR_VOLUMETRIC_SCATTERING
+			TotalAttribute = ComputeMipAttribute(
+				RawDensity0,
+				RawDensity1,
+				RawDensity2,
+				RawDensity3,
+				RawDensity4,
+				RawDensity5,
+				RawDensity6,
+				RawDensity7,
+				RawAttribute0,
+				RawAttribute1,
+				RawAttribute2,
+				RawAttribute3,
+				RawAttribute4,
+				RawAttribute5,
+				RawAttribute6,
+				RawAttribute7);
+			OutAttributeTexture[OutVoxelCoord] = TotalAttribute;
+			#endif // HAIR_VOLUMETRIC_SCATTERING
 	
 			#if PERMUTATION_MIP_AGGREGATE
 			// Store 4x4x4 values
@@ -1231,6 +1396,9 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : 
 			{
 				uint StoreIndex = MortonEncode3(OutVoxelCoordOffset);
 				g_Density4[StoreIndex][GroupThreadId.z] = Total;
+			#if HAIR_VOLUMETRIC_SCATTERING
+				g_Attribute4[StoreIndex][GroupThreadId.z] = TotalAttribute;
+			#endif // HAIR_VOLUMETRIC_SCATTERING
 			}
 			#endif
 		}
@@ -1251,15 +1419,40 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : 
 			g_Density4[GroupThreadId.x*8+5][GroupThreadId.z],
 			g_Density4[GroupThreadId.x*8+6][GroupThreadId.z],
 			g_Density4[GroupThreadId.x*8+7][GroupThreadId.z]);
+	#if HAIR_VOLUMETRIC_SCATTERING
+		const uint TotalAttribute4 = ComputeMipAttribute(
+			g_Density4[GroupThreadId.x*8+0][GroupThreadId.z],
+			g_Density4[GroupThreadId.x*8+1][GroupThreadId.z],
+			g_Density4[GroupThreadId.x*8+2][GroupThreadId.z],
+			g_Density4[GroupThreadId.x*8+3][GroupThreadId.z],
+			g_Density4[GroupThreadId.x*8+4][GroupThreadId.z],
+			g_Density4[GroupThreadId.x*8+5][GroupThreadId.z],
+			g_Density4[GroupThreadId.x*8+6][GroupThreadId.z],
+			g_Density4[GroupThreadId.x*8+7][GroupThreadId.z],
+			g_Attribute4[GroupThreadId.x*8+0][GroupThreadId.z],
+			g_Attribute4[GroupThreadId.x*8+1][GroupThreadId.z],
+			g_Attribute4[GroupThreadId.x*8+2][GroupThreadId.z],
+			g_Attribute4[GroupThreadId.x*8+3][GroupThreadId.z],
+			g_Attribute4[GroupThreadId.x*8+4][GroupThreadId.z],
+			g_Attribute4[GroupThreadId.x*8+5][GroupThreadId.z],
+			g_Attribute4[GroupThreadId.x*8+6][GroupThreadId.z],
+			g_Attribute4[GroupThreadId.x*8+7][GroupThreadId.z]);
+	#endif // HAIR_VOLUMETRIC_SCATTERING
 
 
 		const uint3 StoreVoxel = MortonDecode3(GroupThreadId.x*8)>>1;
 		const uint StoreIndex  = MortonEncode3(StoreVoxel); // GroupThreadId.x >> 3;
 		g_Density2[StoreIndex][GroupThreadId.z] = Total4;
+	#if HAIR_VOLUMETRIC_SCATTERING
+		g_Attribute2[StoreIndex][GroupThreadId.z] = TotalAttribute4;
+	#endif // HAIR_VOLUMETRIC_SCATTERING
 
 		const uint OutPageResolution = 2;
 		const uint3 OutVoxelCoord = PageCoord * OutPageResolution + StoreVoxel;
 		OutDensityTexture2[OutVoxelCoord] = Total4;
+	#if HAIR_VOLUMETRIC_SCATTERING
+		OutAttributeTexture2[OutVoxelCoord] = TotalAttribute4;
+	#endif // HAIR_VOLUMETRIC_SCATTERING
 	}
 	GroupMemoryBarrierWithGroupSync();
 
@@ -1275,10 +1468,32 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : 
 			g_Density2[5][GroupThreadId.z],
 			g_Density2[6][GroupThreadId.z],
 			g_Density2[7][GroupThreadId.z]);
+	#if HAIR_VOLUMETRIC_SCATTERING
+		const uint TotalAttribute2 = ComputeMipAttribute(
+			g_Density2[0][GroupThreadId.z],
+			g_Density2[1][GroupThreadId.z],
+			g_Density2[2][GroupThreadId.z],
+			g_Density2[3][GroupThreadId.z],
+			g_Density2[4][GroupThreadId.z],
+			g_Density2[5][GroupThreadId.z],
+			g_Density2[6][GroupThreadId.z],
+			g_Density2[7][GroupThreadId.z],
+			g_Attribute2[0][GroupThreadId.z],
+			g_Attribute2[1][GroupThreadId.z],
+			g_Attribute2[2][GroupThreadId.z],
+			g_Attribute2[3][GroupThreadId.z],
+			g_Attribute2[4][GroupThreadId.z],
+			g_Attribute2[5][GroupThreadId.z],
+			g_Attribute2[6][GroupThreadId.z],
+			g_Attribute2[7][GroupThreadId.z]);
+	#endif // HAIR_VOLUMETRIC_SCATTERING
 
 		const uint OutPageResolution = 1;
 		const uint3 OutVoxelCoord = PageCoord * OutPageResolution + 0;
 		OutDensityTexture1[OutVoxelCoord] = Total2;
+	#if HAIR_VOLUMETRIC_SCATTERING
+		OutAttributeTexture1[OutVoxelCoord] = TotalAttribute2;
+	#endif // HAIR_VOLUMETRIC_SCATTERING
 
 		// Update the page index with invalid page index if the voxel does not contain any data.
 		// This allow to save tracing cost when evaluating the transmittance.

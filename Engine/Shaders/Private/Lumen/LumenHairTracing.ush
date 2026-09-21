@@ -120,6 +120,7 @@ void TraceHairVoxels(
 			NodeDesc,
 			VirtualVoxel.PageIndexBuffer,
 			VirtualVoxel.PageTexture,
+			VirtualVoxel.PageAttributeTexture,
 			TraversalSettings);
 
 		if (Result.HitT >= 0)

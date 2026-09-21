@@ -249,11 +249,15 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// Draw widgets
 	bool bDrawVoxel = true;
 	bool bDrawPage = false;
+	bool bDrawDirection = false;
 	int ForcedMipLevel = -1;
 	{
 		FShaderPrintContext WidgetContext = InitShaderPrintContext(MacroGroupId == 0 && bPrint, uint2(500, 100));
 		bDrawVoxel = AddCheckbox(WidgetContext, TEXT("Draw Voxels"), true, FontWhite); Newline(WidgetContext);
 		bDrawPage = AddCheckbox(WidgetContext, TEXT("Draw Pages"), false, FontWhite); Newline(WidgetContext);
+	#if HAIR_VOLUMETRIC_SCATTERING
+		bDrawDirection = AddCheckbox(WidgetContext, TEXT("Draw Direction"), false, FontWhite); Newline(WidgetContext);
+	#endif
 		bool  bForceMipLevel = AddCheckbox(WidgetContext, TEXT("Force MIP"), false, FontWhite); Newline(WidgetContext);
 		if (bForceMipLevel)
 		{
@@ -320,6 +324,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const bool bIsPixelEnable = all(int2(PixelCoord) == GetCursorPos());
 
 		FHairTraversalResult TraversalResult = (FHairTraversalResult)0;
+		float3 HitDirection = 0;
 
 		const float DistanceThreshold = 10000;
 		const bool bDebugEnabled = false;
@@ -339,7 +344,8 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			FHairTraversalSettings TraversalSettings = InitHairTraversalSettings();
 			TraversalSettings.DensityScale		= VirtualVoxel.DensityScale;
-			TraversalSettings.CountThreshold	= GetOpaqueVoxelValue();
+			// Direction view stops at the first voxel containing hair so that its stored direction can be displayed
+			TraversalSettings.CountThreshold	= bDrawDirection ? 0.01f : GetOpaqueVoxelValue();
 			TraversalSettings.DistanceThreshold = DistanceThreshold;
 			TraversalSettings.bDebugEnabled		= bDebugEnabled;
 			TraversalSettings.SteppingScale		= VirtualVoxel.SteppingScale_Shadow;
@@ -357,10 +363,24 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 				NodeDesc,
 				VirtualVoxel.PageIndexBuffer,
 				VirtualVoxel.PageTexture,
+				VirtualVoxel.PageAttributeTexture,
 				TraversalSettings);
 
 			HitColor = GetHSVDebugColor(saturate(TraversalResult.HairCount / 16));
 			bIsValid = TraversalResult.HairCount > 0;
+
+		#if HAIR_VOLUMETRIC_SCATTERING
+			if (bDrawDirection && bIsValid && TraversalResult.HitT >= 0)
+			{
+				const float3 HitP = TranslatedWP0 + normalize(TranslatedWP1 - TranslatedWP0) * TraversalResult.HitT;
+				uint3 VoxelPageCoord = 0;
+				if (GetHairVirtualVoxelPageCoord(HitP, CommonDesc, NodeDesc, VirtualVoxel.PageIndexBuffer, VoxelPageCoord) &&
+					GetHairVirtualVoxelDirection(VoxelPageCoord, VirtualVoxel.PageAttributeTexture, uint(max(ForcedMipLevel, 0)), HitDirection))
+				{
+					HitColor = HitDirection * 0.5f + 0.5f;
+				}
+			}
+		#endif
 		}
 
 		if (bIsPixelEnable && bIsValid)
@@ -378,6 +398,13 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			Print(Context, TEXT("T.Visibility "));
 			Print(Context, TraversalResult.Visibility);
 			Newline(Context);
+
+			if (bDrawDirection)
+			{
+				Print(Context, TEXT("T.Direction "));
+				Print(Context, HitDirection);
+				Newline(Context);
+			}
 		}
 	}
 

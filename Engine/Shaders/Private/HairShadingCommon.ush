@@ -3,6 +3,7 @@
 #pragma once
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Shared/HairStrandsDefinitions.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Hair components
@@ -29,6 +30,7 @@ struct FHairTransmittanceData
 	float  OpaqueVisibility;
 	float3 LocalScattering;
 	float3 GlobalScattering;
+	float3 VolumetricScattering;
 
 	uint ScatteringComponent;
 };
@@ -44,6 +46,7 @@ FHairTransmittanceData InitHairTransmittanceData(bool bMultipleScatterEnable = t
 	o.OpaqueVisibility = 1;
 	o.LocalScattering = 0;
 	o.GlobalScattering = 1;
+	o.VolumetricScattering = 0;
 	o.ScatteringComponent = HAIR_COMPONENT_R | HAIR_COMPONENT_TT | HAIR_COMPONENT_TRT | (bMultipleScatterEnable ? HAIR_COMPONENT_MULTISCATTER : 0);
 
 	return o;
@@ -144,5 +147,5 @@ float SampleTrimmedLogistic(float x, float s)
 	float a = exp(-PI * rcp(s));
 	float k = (1 - a) / (1 + a);
 	float r = 2 * x - 1;
-	return s * log((1 + r * k) / (1 - r * k));
+	return clamp(s * log((1 + r * k) / (1 - r * k)), -PI, PI);
 }

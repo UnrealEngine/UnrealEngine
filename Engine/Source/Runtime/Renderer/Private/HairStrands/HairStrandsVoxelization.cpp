@@ -23,6 +23,7 @@ DECLARE_GPU_STAT(HairStrandsDensityMipGen);
 // Common threading group layout used in voxelization code by the following pass
 // * FVoxelIndPageClearCS
 // * FVirtualVoxelInjectOpaqueCS
+// * FVirtualVoxelResolveDirectionCS
 // * FVirtualVoxelPatchPageIndexWithMipDataCS
 // * FVirtualVoxelGenerateMipCS
 // 
@@ -129,6 +130,15 @@ static FAutoConsoleVariableRef CVarHairVirtualVoxelAdaptive_CorrectionThreshold(
 static int32 GHairVirtualVoxel_JitterMode = 1;
 static FAutoConsoleVariableRef CVarHairVirtualVoxel_JitterMode(TEXT("r.HairStrands.Voxelization.Virtual.Jitter"), GHairVirtualVoxel_JitterMode, TEXT("Change jittered for voxelization/traversal. 0: No jitter 1: Regular randomized jitter: 2: Constant Jitter (default = 1)"), ECVF_RenderThreadSafe);
 
+static int32 GHairStrandsMultipleScattering_Octaves = 5;
+static float GHairStrandsMultipleScattering_Attenuation = 0.5f;
+static float GHairStrandsMultipleScattering_Isotropy = 0.5f;
+static float GHairStrandsMultipleScattering_Gain = 1.0f;
+static FAutoConsoleVariableRef CVarHairStrandsMultipleScattering_Octaves(TEXT("r.HairStrands.MultipleScattering.Octaves"), GHairStrandsMultipleScattering_Octaves, TEXT("Number of scattering orders summed by the volumetric hair multiple scattering, in 1..8 (Chiang shading model only, default = 5)"), ECVF_RenderThreadSafe);
+static FAutoConsoleVariableRef CVarHairStrandsMultipleScattering_Attenuation(TEXT("r.HairStrands.MultipleScattering.Attenuation"), GHairStrandsMultipleScattering_Attenuation, TEXT("Per-order scale of the optical depth seen by higher scattering orders, in 0..1 (Chiang shading model only, default = 0.5)"), ECVF_RenderThreadSafe);
+static FAutoConsoleVariableRef CVarHairStrandsMultipleScattering_Isotropy(TEXT("r.HairStrands.MultipleScattering.Isotropy"), GHairStrandsMultipleScattering_Isotropy, TEXT("Per-order rate at which the hair phase function blends towards isotropic, in 0..1 (Chiang shading model only, default = 0.5)"), ECVF_RenderThreadSafe);
+static FAutoConsoleVariableRef CVarHairStrandsMultipleScattering_Gain(TEXT("r.HairStrands.MultipleScattering.Gain"), GHairStrandsMultipleScattering_Gain, TEXT("Scale applied to the albedo of each additional scattering order, in 0..2 (Chiang shading model only, default = 1)"), ECVF_RenderThreadSafe);
+
 void GetVoxelPageResolution(uint32& OutPageResolution, uint32& OutPageResolutionLog2)
 {
 	OutPageResolutionLog2 = FMath::CeilLogTwo(FMath::Clamp(GHairVirtualVoxel_PageResolution, 2, 256));
@@ -138,6 +148,14 @@ void GetVoxelPageResolution(uint32& OutPageResolution, uint32& OutPageResolution
 static bool IsHairStrandsAdaptiveVoxelAllocationEnable()
 {
 	return GHairVirtualVoxelAdaptive_Enable > 0;
+}
+
+static void SetHairStrandsMultipleScatteringParameters(FHairStrandsVoxelCommonParameters& Out)
+{
+	Out.MultipleScattering_OctaveCount = FMath::Clamp(GHairStrandsMultipleScattering_Octaves, 1, 8);
+	Out.MultipleScattering_Attenuation = FMath::Clamp(GHairStrandsMultipleScattering_Attenuation, 0.f, 1.f);
+	Out.MultipleScattering_Isotropy    = FMath::Clamp(GHairStrandsMultipleScattering_Isotropy, 0.f, 1.f);
+	Out.MultipleScattering_Gain        = FMath::Clamp(GHairStrandsMultipleScattering_Gain, 0.f, 2.f);
 }
 
 bool IsHairStrandsVoxelizationEnable(EShaderPlatform ShaderPlatform)
@@ -412,6 +430,8 @@ class FVoxelIndPageClearCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FHairStrandsVoxelCommonParameters, VirtualVoxelParams)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, PageIndexGlobalCounter)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutPageTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutPageAttributeTexture)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, OutDirectionBuffer)
 		RDG_BUFFER_ACCESS(IndirectDispatchBuffer, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -869,6 +889,8 @@ static FHairStrandsVoxelResources AllocateVirtualVoxelResources(
 	Out.Parameters.Common.SteppingScale_Environment	  = FMath::Clamp(GHairStransVoxelRaymarchingSteppingScale_Environment		>= 0 ? GHairStransVoxelRaymarchingSteppingScale_Environment		: GHairStransVoxelRaymarchingSteppingScale, 1.f, 10.f);
 	Out.Parameters.Common.SteppingScale_Raytracing	  = FMath::Clamp(GHairStransVoxelRaymarchingSteppingScale_Raytracing		>= 0 ? GHairStransVoxelRaymarchingSteppingScale_Raytracing		: GHairStransVoxelRaymarchingSteppingScale, 1.f, 10.f);
 
+	SetHairStrandsMultipleScatteringParameters(Out.Parameters.Common);
+
 	Out.Parameters.Common.NodeDescCount							= MacroGroupDatas.Num();
 	Out.Parameters.Common.Raytracing_ShadowOcclusionThreshold	= FMath::Max(0.f, GHairVirtualVoxelRaytracing_ShadowOcclusionThreshold);
 	Out.Parameters.Common.Raytracing_SkyOcclusionThreshold		= FMath::Max(0.f, GHairVirtualVoxelRaytracing_SkyOcclusionThreshold);
@@ -926,6 +948,7 @@ static FHairStrandsVoxelResources AllocateVirtualVoxelResources(
 			TexCreate_UAV | TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_3DTiling | TexCreate_AtomicCompatible,
 			MipCount);
 		Out.PageTexture = GraphBuilder.CreateTexture(Desc, TEXT("Hair.VoxelPageTexture"));
+		Out.PageAttributeTexture = IsHairStrandsVolumetricMultipleScatteringEnabled() ? GraphBuilder.CreateTexture(Desc, TEXT("Hair.VoxelPageAttributeTexture")) : GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture3D, PF_R32_UINT, 0u);
 	}
 
 	Out.Parameters.Common.PageIndexBuffer			= GraphBuilder.CreateSRV(Out.PageIndexBuffer, PF_R32_UINT);
@@ -937,6 +960,7 @@ static FHairStrandsVoxelResources AllocateVirtualVoxelResources(
 	Out.Parameters.Common.NextGPUMinVoxelSize		= GraphBuilder.CreateSRV(NextGPUMinVoxelSize ? NextGPUMinVoxelSize : CurrGPUMinVoxelSize, PF_R16F);
 
 	Out.Parameters.PageTexture						= Out.PageTexture;
+	Out.Parameters.PageAttributeTexture				= Out.PageAttributeTexture;
 
 	if (Out.PageIndexBuffer && Out.NodeDescBuffer)
 	{
@@ -977,6 +1001,8 @@ static FHairStrandsVoxelResources AllocateDummyVirtualVoxelResources(
 	Out.Parameters.Common.SteppingScale_Environment	  = 1;
 	Out.Parameters.Common.SteppingScale_Raytracing	  = 1;
 
+	SetHairStrandsMultipleScatteringParameters(Out.Parameters.Common);
+
 	Out.Parameters.Common.NodeDescCount				= 0;
 	Out.Parameters.Common.Raytracing_ShadowOcclusionThreshold	= 1;
 	Out.Parameters.Common.Raytracing_SkyOcclusionThreshold		= 1;
@@ -995,6 +1021,7 @@ static FHairStrandsVoxelResources AllocateDummyVirtualVoxelResources(
 	Out.IndirectArgsBuffer			= Dummy4BytesBuffer;
 	Out.PageIndexGlobalCounter		= Dummy4BytesBuffer;
 	Out.PageTexture					= GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture3D, PF_R32_UINT, 0u);
+	Out.PageAttributeTexture		= Out.PageTexture;
 
 	Out.Parameters.Common.PageIndexBuffer			= GraphBuilder.CreateSRV(Out.PageIndexBuffer, PF_R32_UINT);
 	Out.Parameters.Common.PageIndexCoordBuffer		= GraphBuilder.CreateSRV(Out.PageIndexCoordBuffer, PF_R8G8B8A8_UINT);
@@ -1003,7 +1030,8 @@ static FHairStrandsVoxelResources AllocateDummyVirtualVoxelResources(
 	Out.Parameters.Common.CurrGPUMinVoxelSize		= GraphBuilder.CreateSRV(Dummy2BytesBuffer, PF_R16F);
 	Out.Parameters.Common.NextGPUMinVoxelSize		= Out.Parameters.Common.CurrGPUMinVoxelSize;
 	Out.Parameters.PageTexture						= Out.PageTexture;
-	
+	Out.Parameters.PageAttributeTexture				= Out.PageAttributeTexture;
+
 	if (Out.PageIndexBuffer && Out.NodeDescBuffer)
 	{
 		FVirtualVoxelParameters* Parameters = GraphBuilder.AllocParameters<FVirtualVoxelParameters>();
@@ -1014,16 +1042,39 @@ static FHairStrandsVoxelResources AllocateDummyVirtualVoxelResources(
 	return Out;
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Signed accumulator for the strand direction of every voxel of the page pool: 3 int32 per voxel, i.e. 3x the mip 0
+// page texture, transient between the clear and resolve passes. Addressed as 3 * (PageIndex * VoxelCountPerPage + LinearVoxelCoord).
+static FRDGBufferRef AllocateVoxelDirectionAccumulationBuffer(FRDGBuilder& GraphBuilder, const FHairStrandsVoxelResources& VoxelResources)
+{
+	if (!IsHairStrandsVolumetricMultipleScatteringEnabled())
+	{
+		return nullptr;
+	}
+
+	const uint32 PageResolution = VoxelResources.Parameters.Common.PageResolution;
+	const uint32 VoxelCountPerPage = PageResolution * PageResolution * PageResolution;
+	const uint32 VoxelCount = VoxelResources.Parameters.Common.PageCount * VoxelCountPerPage;
+	return GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), 3 * VoxelCount), TEXT("Hair.VoxelDirectionAccumulationBuffer"));
+}
+
 static void IndirectVoxelPageClear(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& ViewInfo,
-	FHairStrandsVoxelResources& VoxelResources)
+	FHairStrandsVoxelResources& VoxelResources,
+	FRDGBufferRef DirectionAccumulationBuffer)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsIndVoxelPageClear, "HairStrandsIndVoxelPageClear");
 
 	FVoxelIndPageClearCS::FParameters* Parameters = GraphBuilder.AllocParameters<FVoxelIndPageClearCS::FParameters>();
 	Parameters->VirtualVoxelParams = VoxelResources.Parameters.Common;
 	Parameters->OutPageTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageTexture));
+	if (DirectionAccumulationBuffer)
+	{
+		Parameters->OutPageAttributeTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageAttributeTexture));
+		Parameters->OutDirectionBuffer = GraphBuilder.CreateUAV(DirectionAccumulationBuffer, PF_R32_SINT);
+	}
 	Parameters->IndirectDispatchBuffer = VoxelResources.IndirectArgsBuffer;
 	Parameters->PageIndexGlobalCounter = GraphBuilder.CreateSRV(VoxelResources.PageIndexGlobalCounter, PF_R32_UINT);
 
@@ -1031,6 +1082,68 @@ static void IndirectVoxelPageClear(
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("HairStrands::VoxelIndPageClearCS"),
+		ComputeShader,
+		Parameters,
+		Parameters->IndirectDispatchBuffer,
+		0);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FVirtualVoxelResolveDirectionCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FVirtualVoxelResolveDirectionCS);
+	SHADER_USE_PARAMETER_STRUCT(FVirtualVoxelResolveDirectionCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FHairStrandsVoxelCommonParameters, VirtualVoxelParams)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, PageIndexGlobalCounter)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, DirectionBuffer)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D<uint>, InPageTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutPageAttributeTexture)
+		RDG_BUFFER_ACCESS(IndirectDispatchBuffer, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	static FIntVector GetGroupSize() { return GHairVoxel_GroupSize_NumVoxelPerPage_1_NumAllocatedPage; }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsVolumetricMultipleScatteringEnabled() && IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SHADER_RESOLVE_DIRECTION"), 1);
+		OutEnvironment.SetDefine(TEXT("GROUP_SIZE_X"), GetGroupSize().X);
+		OutEnvironment.SetDefine(TEXT("GROUP_SIZE_Y"), GetGroupSize().Y);
+		OutEnvironment.SetDefine(TEXT("GROUP_SIZE_Z"), GetGroupSize().Z);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FVirtualVoxelResolveDirectionCS, "/Engine/Private/HairStrands/HairStrandsVoxelRasterCompute.usf", "ResolveDirectionCS", SF_Compute);
+
+// Normalizes the accumulated direction of every allocated voxel and packs it, with its coherence relative to the voxel
+// density, into the attribute texture. Runs once the raster pass has written both the accumulator and the density.
+static void AddVirtualVoxelResolveDirectionPass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FHairStrandsVoxelResources& VoxelResources,
+	FRDGBufferRef DirectionAccumulationBuffer)
+{
+	if (DirectionAccumulationBuffer == nullptr)
+	{
+		return;
+	}
+
+	FVirtualVoxelResolveDirectionCS::FParameters* Parameters = GraphBuilder.AllocParameters<FVirtualVoxelResolveDirectionCS::FParameters>();
+	Parameters->VirtualVoxelParams = VoxelResources.Parameters.Common;
+	Parameters->PageIndexGlobalCounter = GraphBuilder.CreateSRV(VoxelResources.PageIndexGlobalCounter, PF_R32_UINT);
+	Parameters->DirectionBuffer = GraphBuilder.CreateSRV(DirectionAccumulationBuffer, PF_R32_SINT);
+	Parameters->InPageTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(VoxelResources.PageTexture, 0));
+	Parameters->OutPageAttributeTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageAttributeTexture));
+	Parameters->IndirectDispatchBuffer = VoxelResources.IndirectArgsBuffer;
+
+	TShaderMapRef<FVirtualVoxelResolveDirectionCS> ComputeShader(View.ShaderMap);
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("HairStrands::VoxelResolveDirection"),
 		ComputeShader,
 		Parameters,
 		Parameters->IndirectDispatchBuffer,
@@ -1054,6 +1167,7 @@ class FVoxelRasterComputeCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, FrameIdMod8)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsInstanceParameters, HairInstance)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutPageTexture)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, OutDirectionBuffer)
 		SHADER_PARAMETER(uint32, VertexCount)
 		SHADER_PARAMETER(float, CoverageScale)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1083,6 +1197,7 @@ static void AddVirtualVoxelizationRasterPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo* ViewInfo,
 	const FHairStrandsVoxelResources& VoxelResources,
+	FRDGBufferRef DirectionAccumulationBuffer,
 	const TArray<FInstanceData>& InstanceDatas)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsVoxelize, "HairStrandsVoxelize");
@@ -1090,6 +1205,7 @@ static void AddVirtualVoxelizationRasterPass(
 	if (ViewInfo)
 	{
 		FRDGTextureUAVRef PageTextureUAV = GraphBuilder.CreateUAV(VoxelResources.PageTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGBufferUAVRef DirectionBufferUAV = DirectionAccumulationBuffer ? GraphBuilder.CreateUAV(DirectionAccumulationBuffer, PF_R32_SINT, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 
 		const uint32 FrameIdMode8 = ViewInfo->ViewState ? (ViewInfo->ViewState->GetFrameIndex() % 8) : 0;
 		const FVector& TranslatedWorldOffset = ViewInfo->ViewMatrices.GetPreViewTranslation();
@@ -1111,10 +1227,11 @@ static void AddVirtualVoxelizationRasterPass(
 			PassParameters->VirtualVoxelParams = VoxelResources.Parameters.Common;
 			PassParameters->MacroGroupId = InstanceData.MacroGroupId;
 			PassParameters->OutPageTexture = PageTextureUAV;
+			PassParameters->OutDirectionBuffer = DirectionBufferUAV;
 			PassParameters->FrameIdMod8 = FrameIdMode8;
 			PassParameters->VertexCount = PointCount;
 			PassParameters->CoverageScale = CoverageScale;
-		
+
 			const bool bCullingEnable = InstanceData.Data->GetCullingResultAvailable();
 
 			PassParameters->HairInstance = GetHairStrandsInstanceParameters(GraphBuilder, *ViewInfo, InstanceData.Data, bCullingEnable, true);
@@ -1155,9 +1272,13 @@ class FVirtualVoxelGenerateMipCS : public FGlobalShader
 
 		RDG_BUFFER_ACCESS(IndirectDispatchArgs, ERHIAccess::IndirectArgs)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D, InDensityTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D, InAttributeTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutDensityTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutAttributeTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutDensityTexture2)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutDensityTexture1)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutAttributeTexture2)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutAttributeTexture1)
 
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1248,6 +1369,11 @@ static void AddVirtualVoxelGenerateMipPass(
 		FVirtualVoxelGenerateMipCS::FParameters* Parameters = GraphBuilder.AllocParameters<FVirtualVoxelGenerateMipCS::FParameters>();
 		Parameters->InDensityTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(VoxelResources.PageTexture, MipIt));
 		Parameters->OutDensityTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageTexture, MipIt + 1));
+		if (IsHairStrandsVolumetricMultipleScatteringEnabled())
+		{
+			Parameters->InAttributeTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(VoxelResources.PageAttributeTexture, MipIt));
+			Parameters->OutAttributeTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageAttributeTexture, MipIt + 1));
+		}
 		Parameters->PageResolution = VoxelResources.Parameters.Common.PageResolution;
 		Parameters->PageCountResolution = VoxelResources.Parameters.Common.PageCountResolution;
 		Parameters->SourceMip = SourceMipIndex;
@@ -1265,6 +1391,11 @@ static void AddVirtualVoxelGenerateMipPass(
 
 			Parameters->OutDensityTexture2 = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageTexture, MipCount-2));
 			Parameters->OutDensityTexture1 = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageTexture, MipCount-1));
+			if (IsHairStrandsVolumetricMultipleScatteringEnabled())
+			{
+				Parameters->OutAttributeTexture2 = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageAttributeTexture, MipCount-2));
+				Parameters->OutAttributeTexture1 = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(VoxelResources.PageAttributeTexture, MipCount-1));
+			}
 		}
 
 		FVirtualVoxelGenerateMipCS::FPermutationDomain PermutationVector;
@@ -1376,9 +1507,11 @@ void VoxelizeHairStrands(
 	FRDGBufferRef PageToPageIndexBuffer = nullptr;
 	FHairStrandsViewStateData* HairStrandsViewStateData = View.ViewState ? &View.ViewState->HairStrandsViewStateData : nullptr;
 	VirtualVoxelResources = AllocateVirtualVoxelResources(GraphBuilder, View, PreViewStereoCorrection, *TransientResources, MacroGroupDatas, MacroGroupResources, PageToPageIndexBuffer, HairStrandsViewStateData);
+	FRDGBufferRef DirectionAccumulationBuffer = AllocateVoxelDirectionAccumulationBuffer(GraphBuilder, VirtualVoxelResources);
 
-	IndirectVoxelPageClear(GraphBuilder, View, VirtualVoxelResources);
-	AddVirtualVoxelizationRasterPass(GraphBuilder, &View, VirtualVoxelResources, InstanceDatas);
+	IndirectVoxelPageClear(GraphBuilder, View, VirtualVoxelResources, DirectionAccumulationBuffer);
+	AddVirtualVoxelizationRasterPass(GraphBuilder, &View, VirtualVoxelResources, DirectionAccumulationBuffer, InstanceDatas);
+	AddVirtualVoxelResolveDirectionPass(GraphBuilder, View, VirtualVoxelResources, DirectionAccumulationBuffer);
 
 	if (GHairVoxelInjectOpaqueDepthEnable > 0)
 	{

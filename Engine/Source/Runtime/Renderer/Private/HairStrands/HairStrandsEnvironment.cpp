@@ -260,7 +260,7 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedGFSampler)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HairEnergyLUTTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, HairEnergyLUTTexture)
 
 		SHADER_PARAMETER(float, ProbeOcclusionBias)	
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)	

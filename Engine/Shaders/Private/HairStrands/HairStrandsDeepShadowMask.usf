@@ -540,6 +540,7 @@ void MainPS(
 						NodeDesc,
 						VirtualVoxel.PageIndexBuffer,
 						VirtualVoxel.PageTexture,
+						VirtualVoxel.PageAttributeTexture,
 						TraversalSettings);
 					Visibility = min(Visibility, saturate(1 - Result.HairCount));
 

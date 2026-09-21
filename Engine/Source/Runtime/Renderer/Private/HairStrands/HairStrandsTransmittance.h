@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HairStrandsInterface.h"
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
 #include "ScenePrivateBase.h"
@@ -18,7 +19,12 @@ class FVisibleLightInfo;
 
 struct FHairStrandsTransmittanceMaskData
 {
-	static const EPixelFormat Format = PF_R32_UINT;
+	// With the volumetric multiple scattering, each element carries a second word holding the in-scattered radiance.
+	// Producers which do not traverse the voxel structure leave it zeroed, which makes the lighting fall back to dual
+	// scattering. Kept in sync with FPackedHairTransmittanceMask in HairStrandsDeepTransmittanceCommon.ush.
+	static constexpr EPixelFormat Format = IsHairStrandsVolumetricMultipleScatteringEnabled() ? PF_R32G32_UINT : PF_R32_UINT;
+	static constexpr uint32 ElementSizeInBytes = IsHairStrandsVolumetricMultipleScatteringEnabled() ? 2 * sizeof(uint32) : sizeof(uint32);
+
 	FRDGBufferRef TransmittanceMask = nullptr;
 };
 

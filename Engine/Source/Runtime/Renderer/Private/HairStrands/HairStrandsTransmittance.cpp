@@ -172,7 +172,7 @@ static void AddHairStrandsClearTransmittanceMaskPass(
 static FRDGBufferRef CreateHairStrandsTransmittanceMaskBuffer(FRDGBuilder& GraphBuilder, uint32 NumElements)
 {
 	return GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(
-		sizeof(uint32),
+		FHairStrandsTransmittanceMaskData::ElementSizeInBytes,
 		NumElements),
 		TEXT("Hair.TransmittanceNodeData"));
 }
@@ -217,6 +217,7 @@ class FHairStrandsVoxelTransmittanceMaskCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ShadowMaskBitsTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RayMarchMaskTexture)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, OutTransmittanceMask)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, HairAlbedoLUTTexture)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 
@@ -242,7 +243,7 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FHairStrandsVoxelTransmittanceMaskCS, "/Engine/Private/HairStrands/HairStrandsDeepTransmittanceMask.usf", "MainCS", SF_Compute);
 
 // Transmittance mask using voxel volume
-static FRDGBufferRef AddHairStrandsVoxelTransmittanceMaskPass(
+static FHairStrandsTransmittanceMaskData AddHairStrandsVoxelTransmittanceMaskPass(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextureParameters& SceneTextures,
 	const FViewInfo& View, int32 ViewIndex,
@@ -258,12 +259,22 @@ static FRDGBufferRef AddHairStrandsVoxelTransmittanceMaskPass(
 
 	const uint32 MaxLightPerPass = 10u; // HAIR_TODO: Need to match the virtual shadow mask bits encoding
 	const uint32 AverageLightPerPixel = PassType == EHairTransmittancePassType::OnePass ? MaxLightPerPass : 1u;
-	FRDGBufferRef OutBuffer = CreateHairStrandsTransmittanceMaskBuffer(GraphBuilder, View.HairStrandsViewData.VisibilityData.MaxNodeCount * AverageLightPerPixel);
+	const uint32 NumElements = View.HairStrandsViewData.VisibilityData.MaxNodeCount * AverageLightPerPixel;
+
+	FHairStrandsTransmittanceMaskData Out;
+	Out.TransmittanceMask = CreateHairStrandsTransmittanceMaskBuffer(GraphBuilder, NumElements);
 
 	FHairStrandsVoxelTransmittanceMaskCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairStrandsVoxelTransmittanceMaskCS::FParameters>();
 	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	Parameters->SceneTextures = SceneTextures;
-	Parameters->OutTransmittanceMask = GraphBuilder.CreateUAV(OutBuffer, FHairStrandsTransmittanceMaskData::Format);
+	Parameters->OutTransmittanceMask = GraphBuilder.CreateUAV(Out.TransmittanceMask, FHairStrandsTransmittanceMaskData::Format);
+	if (IsHairStrandsVolumetricMultipleScatteringEnabled())
+	{
+		// The producer only writes the samples it visits, and a stray present bit on an unwritten in-scattering word would
+		// switch that sample to the volumetric decode
+		AddClearUAVPass(GraphBuilder, Parameters->OutTransmittanceMask, 0u);
+		Parameters->HairAlbedoLUTTexture = GetHairLUT(GraphBuilder, View, HairLUTType_MeanEnergy);
+	}
 	if (PassType == EHairTransmittancePassType::OnePass)
 	{
 		check(VirtualShadowMapArray != nullptr);
@@ -314,7 +325,7 @@ static FRDGBufferRef AddHairStrandsVoxelTransmittanceMaskPass(
 		IndirectArgsBuffer,
 		0);
 
-	return OutBuffer;
+	return Out;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -851,7 +862,7 @@ static FHairStrandsTransmittanceMaskData InternalRenderHairStrandsTransmittanceM
 		Params.ShadowChannelMask = bProjectingForForwardShading ? LightSceneInfo->GetDynamicShadowMapChannel() : 0;
 		Params.LightRadius = FMath::Max(LightParameters.SourceLength, LightParameters.SourceRadius);
 
-		Out.TransmittanceMask = AddHairStrandsVoxelTransmittanceMaskPass(
+		Out = AddHairStrandsVoxelTransmittanceMaskPass(
 			GraphBuilder,
 			SceneTextures,
 			View, ViewIndex,
@@ -883,7 +894,7 @@ FHairStrandsTransmittanceMaskData RenderHairStrandsOnePassTransmittanceMask(
 			FSceneTextureParameters SceneTextures = GetSceneTextureParameters(GraphBuilder, View);
 			FHairStrandsTransmittanceLightParams DummyParams;
 
-			Out.TransmittanceMask = AddHairStrandsVoxelTransmittanceMaskPass(
+			Out = AddHairStrandsVoxelTransmittanceMaskPass(
 				GraphBuilder,
 				SceneTextures,
 				View, ViewIndex,

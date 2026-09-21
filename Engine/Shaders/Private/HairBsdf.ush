@@ -6,12 +6,6 @@
 #include "BRDF.ush"
 #include "HairShadingCommon.ush"
 
-#ifndef HAIR_SHADING_MODEL
-#define HAIR_SHADING_MODEL	0	// 0: d'eon				(legacy raster approximation)
-								// 1: d'eon reference   (numerical integration)
-								// 2: chiang far-field  (parity with PATH_TRACER_HAIR_SHADING_MODEL == 2)
-#endif
-
 // The path tracer includes this header for the BCSDF alone and has no FGBufferData in scope,
 // so everything that touches the GBuffer is opt-out. See PathTracingHair.ush.
 #ifndef HAIR_BSDF_DEFERRED
@@ -69,7 +63,7 @@ float Hair_F(float CosTheta)
 }
 
 
-#if HAIR_SHADING_MODEL == 0
+#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Legacy rasterization d'Eon BCSDF
@@ -203,7 +197,7 @@ float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Sha
 }
 
 
-#elif HAIR_SHADING_MODEL == 1
+#elif HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON_REFERENCE
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Reference d'Eon hair BCSDF
@@ -436,7 +430,7 @@ float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Sha
 }
 
 
-#elif HAIR_SHADING_MODEL == 2
+#elif HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Chiang far-field hair BCSDF
@@ -712,18 +706,23 @@ float3 SampleHairDirection(FHairData Data, float3 RandSample)
 	const float u = RandSample.z;
 	// 1) Pick a lobe, then rescale to randomize h
 	// 2) Longitudinal angle and azimuth
+	//
+	// EvalM rotates the lobes in ThetaH, but we sample in ThetaI. With ThetaH = (ThetaO + ThetaI) / 2, an evaluated peak
+	// at ThetaH = p is sampled around ThetaI = -ThetaO + 2p, so the offsets below are EvalM's doubled and negated - the
+	// same change of variable the Beta already carry as their factor of two against EvalM. The resulting rotation matches
+	// the near-field one in PathTracingHair.ush.
 	if (u < Data.LobeCdf.x)
 	{
 		float h = RescaleRandomNumber(u, 0.0, Data.LobeCdf.x) * 2.0 - 1.0;
 		Phi = -2.0 * FastASin(h); // Eq (9), p = 0
 		float BetaR = sqrt(2.0) * Data.Alpha * max(0.01, cos(0.5 * Phi)); // Eq (30)
-		ThetaI = -Data.ThetaO - Data.ScaleAngle + SampleGaussian(RandSample.x, BetaR);
+		ThetaI = -Data.ThetaO + 2.0 * Data.ScaleAngle + SampleGaussian(RandSample.x, BetaR);
 	}
 	else if (u < Data.LobeCdf.y)
 	{
 		float h = RescaleRandomNumber(u, Data.LobeCdf.x, Data.LobeCdf.y) * 2.0 - 1.0;
 		float BetaTT = 0.5 * Data.Alpha * sqrt(Data.Eta2 - 1.0) / max(Data.CosThetaO, 1e-3); // Eq (31)
-		ThetaI = -Data.ThetaO + 0.5 * Data.ScaleAngle + SampleGaussian(RandSample.x, BetaTT);
+		ThetaI = -Data.ThetaO - Data.ScaleAngle + SampleGaussian(RandSample.x, BetaTT);
 		float ThetaD = (ThetaI - Data.ThetaO) * 0.5;
 		float Sin2ThetaD = Pow2(sin(ThetaD));
 		float a = sqrt(saturate(1.0 - Sin2ThetaD)) * rsqrt(Data.Eta2 - Sin2ThetaD); // 1 / eta', Eq (10)
@@ -733,7 +732,7 @@ float3 SampleHairDirection(FHairData Data, float3 RandSample)
 	{
 		float h = RescaleRandomNumber(u, Data.LobeCdf.y, 1.0) * 2.0 - 1.0;
 		float BetaTRT = Data.Alpha * (2.0 + pow(abs(Data.ThetaO), 1.5)); // Eq (32)
-		ThetaI = -Data.ThetaO + 2.0 * Data.ScaleAngle + SampleGaussian(RandSample.x, BetaTRT);
+		ThetaI = -Data.ThetaO - 4.0 * Data.ScaleAngle + SampleGaussian(RandSample.x, BetaTRT);
 		float ThetaD = (ThetaI - Data.ThetaO) * 0.5;
 		float Sin2ThetaD = Pow2(sin(ThetaD));
 		float a = sqrt(saturate(1.0 - Sin2ThetaD)) * rsqrt(Data.Eta2 - Sin2ThetaD); // 1 / eta', Eq (10)
@@ -817,6 +816,9 @@ float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Sha
 	if (HairTransmittance.ScatteringComponent & HAIR_COMPONENT_MULTISCATTER)
 	{
 		S  = EvaluateHairMultipleScattering(HairTransmittance, GBuffer.Roughness, S);
+	#if HAIR_VOLUMETRIC_SCATTERING
+		S += HairTransmittance.VolumetricScattering;
+	#endif
 		S += KajiyaKayDiffuseAttenuation(GBuffer, L, V, N, Shadow);
 	}
 

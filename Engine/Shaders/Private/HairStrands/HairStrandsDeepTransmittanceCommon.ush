@@ -2,12 +2,16 @@
 
 #pragma once
 
+#include "/Engine/Private/HairShadingCommon.ush"
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FHairTransmittanceMask
 {
 	float HairCount;
 	float Visibility;
+	float3 VolumetricScattering;
+	bool bHasVolumetricScattering;
 };
 
 FHairTransmittanceMask InitHairTransmittanceMask()
@@ -15,12 +19,14 @@ FHairTransmittanceMask InitHairTransmittanceMask()
 	FHairTransmittanceMask Out;
 	Out.HairCount = 0;
 	Out.Visibility = 1;
+	Out.VolumetricScattering = 0;
+	Out.bHasVolumetricScattering = false;
 	return Out;
 }
 
 FHairTransmittanceMask InitHairTransmittanceMask(float HairCount, float Visibility)
 {
-	FHairTransmittanceMask Out;
+	FHairTransmittanceMask Out = InitHairTransmittanceMask();
 	Out.HairCount = HairCount;
 	Out.Visibility = Visibility;
 	return Out;
@@ -31,17 +37,61 @@ uint PackTransmittanceMask(FHairTransmittanceMask In)
 	return min(uint(In.HairCount * 1000), uint(0x00FFFFFF)) | (min(uint(In.Visibility * 0xFF), uint(0xFF)) << 24);
 }
 
-uint InitNullPackedHairTransmittanceMask()
-{
-	return 0;
-}
-
 FHairTransmittanceMask UnpackTransmittanceMask(uint In)
 {
-	FHairTransmittanceMask Out;
+	FHairTransmittanceMask Out = InitHairTransmittanceMask();
 	Out.HairCount = float(In & 0x00FFFFFF) / 1000.f;
 	Out.Visibility = float((In & 0xFF000000) >> 24) / 255.f;
 	return Out;
+}
+
+#if HAIR_VOLUMETRIC_SCATTERING
+#include "/Engine/Private/PackUnpack.ush"
+
+// We add another uint for the in-scattered volumetric term. 0 if the groom has no voxel structure
+#define HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG 0x80000000u
+
+#define FPackedHairTransmittanceMask uint2
+
+uint PackTransmittanceVolumetricScattering(FHairTransmittanceMask In)
+{
+	return In.bHasVolumetricScattering ? (PackR10G10B10F(clamp(In.VolumetricScattering, 0.f, MaxHalfFloat)) | HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG) : 0u;
+}
+
+FHairTransmittanceMask UnpackTransmittanceMask(uint In, uint InVolumetricScattering)
+{
+	FHairTransmittanceMask Out = UnpackTransmittanceMask(In);
+	Out.bHasVolumetricScattering = (InVolumetricScattering & HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG) != 0;
+	Out.VolumetricScattering = Out.bHasVolumetricScattering ? UnpackR10G10B10F(InVolumetricScattering & ~HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG) : 0;
+	return Out;
+}
+
+FHairTransmittanceMask UnpackTransmittanceMask(uint2 In)
+{
+	return UnpackTransmittanceMask(In.x, In.y);
+}
+
+#else // HAIR_VOLUMETRIC_SCATTERING
+
+#define FPackedHairTransmittanceMask uint
+
+#endif // HAIR_VOLUMETRIC_SCATTERING
+
+// Packs into the element type of the transmittance mask buffers. With the volumetric multiple scattering, a mask whose
+// bHasVolumetricScattering is unset packs a zeroed second word, which is what makes the lighting fall back to dual
+// scattering for the deep shadow and dummy producers.
+FPackedHairTransmittanceMask PackHairTransmittanceMask(FHairTransmittanceMask In)
+{
+#if HAIR_VOLUMETRIC_SCATTERING
+	return FPackedHairTransmittanceMask(PackTransmittanceMask(In), PackTransmittanceVolumetricScattering(In));
+#else
+	return PackTransmittanceMask(In);
+#endif
+}
+
+FPackedHairTransmittanceMask InitNullPackedHairTransmittanceMask()
+{
+	return (FPackedHairTransmittanceMask)0;
 }
 
 bool IsLightDirectional(float4 InTranslatedLightPosition_LightDirection)

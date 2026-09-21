@@ -186,6 +186,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FHairStrandsVoxelCommonParameters, )
 	SHADER_PARAMETER(float, SteppingScale_Environment)
 	SHADER_PARAMETER(float, SteppingScale_Raytracing)
 
+	SHADER_PARAMETER(uint32, MultipleScattering_OctaveCount)
+	SHADER_PARAMETER(float, MultipleScattering_Attenuation)
+	SHADER_PARAMETER(float, MultipleScattering_Isotropy)
+	SHADER_PARAMETER(float, MultipleScattering_Gain)
+
 	SHADER_PARAMETER(float, HairCoveragePixelRadiusAtDepth1)
 	SHADER_PARAMETER(float, Raytracing_ShadowOcclusionThreshold)
 	SHADER_PARAMETER(float, Raytracing_SkyOcclusionThreshold)
@@ -208,6 +213,7 @@ END_SHADER_PARAMETER_STRUCT()
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualVoxelParameters, RENDERER_API)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsVoxelCommonParameters, Common)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, PageTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, PageAttributeTexture)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 struct FHairStrandsVoxelResources
@@ -215,13 +221,14 @@ struct FHairStrandsVoxelResources
 	FVirtualVoxelParameters	Parameters;
 	TRDGUniformBufferRef<FVirtualVoxelParameters> UniformBuffer;
 	FRDGTextureRef PageTexture = nullptr;
+	FRDGTextureRef PageAttributeTexture = nullptr;
 	FRDGBufferRef PageIndexBuffer = nullptr;
 	FRDGBufferRef NodeDescBuffer = nullptr;
 	FRDGBufferRef PageIndexCoordBuffer = nullptr;
 	FRDGBufferRef IndirectArgsBuffer = nullptr;
 	FRDGBufferRef PageIndexGlobalCounter = nullptr;
 
-	const bool IsValid() const { return UniformBuffer != nullptr && PageTexture != nullptr && NodeDescBuffer != nullptr; }
+	const bool IsValid() const { return UniformBuffer != nullptr && PageTexture != nullptr && PageAttributeTexture != nullptr && NodeDescBuffer != nullptr; }
 };
 
 

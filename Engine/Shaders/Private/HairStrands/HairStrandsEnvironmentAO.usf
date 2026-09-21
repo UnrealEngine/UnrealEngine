@@ -96,6 +96,7 @@ float TraceAO(float3 TranslatedWorldPosition, float3 WorldNormal, float2 SvPosit
 			NodeDesc,
 			VirtualVoxel.PageIndexBuffer,
 			VirtualVoxel.PageTexture,
+			VirtualVoxel.PageAttributeTexture,
 			TraversalSettings);
 
 		const float StepVisibility = saturate(1 - Result.HairCount) * Result.Visibility;

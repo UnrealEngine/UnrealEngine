@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "../PackUnpack.ush"
 #include "HairStrandsVoxelPageCommonStruct.ush"
 #include "/Engine/Shared/HairStrandsDefinitions.h"
 
@@ -67,6 +68,13 @@ bool IsInVoxelBounds(float3 P, float3 MinP, float3 MaxP)
 #define VOXEL_OPAQUE_ADD			0x7F000000
 #define VOXEL_OPAQUE_SHIFT			24
 
+#if HAIR_VOLUMETRIC_SCATTERING
+// PageAttributeTexture stores the average strand direction (octahedral snorm8 pair) and coherence |sum(w*d)| / sum(w) (unorm8). 
+#define VOXEL_DIRECTION_U_SHIFT			0
+#define VOXEL_DIRECTION_V_SHIFT			8
+#define VOXEL_DIRECTION_COHERENCE_SHIFT	16
+#endif
+
 struct FVirtualVoxelCommonDesc
 {
 	uint3  PageCountResolution;
@@ -85,16 +93,6 @@ struct FVirtualVoxelNodeDesc
 	float   VoxelWorldSize;
 	bool    bIsValid;
 };
-
-uint PackUnorm11(float Value)
-{
-	return uint(saturate(Value) * 2047.0f);
-}
-
-float UnpackUnorm11(uint In)
-{
-	return float(In & 0x7FF) * (1.0f / 2047.0f);
-}
 
 uint PackVoxelWorldSize(float In)
 {
@@ -185,7 +183,7 @@ float GetOpaqueVoxelValue()
 float GetInternalVoxelOpaqueVisibility(uint RawDensity)
 {
 	const uint Raw = (RawDensity & VOXEL_OPAQUE_MASK) >> VOXEL_OPAQUE_SHIFT;
-	return 1.f - saturate(Raw / 255.f);
+	return 1.f - saturate(Raw / 127.f);
 }
 
 float GetInternalVoxelHairCount(uint RawDensity)
@@ -195,7 +193,31 @@ float GetInternalVoxelHairCount(uint RawDensity)
 	return Raw / VoxelFixPointScale;
 }
 
-FHairTraversalResult GetHairVirtualVoxelDensity(uint3 InVoxelPageCoord, Texture3D<uint> InPageTexture, uint MipIndex, float DensityScale, bool bCastShadow)
+#if HAIR_VOLUMETRIC_SCATTERING
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Average strand direction (root-to-tip tangent)
+
+#include "/Engine/Private/OctahedralCommon.ush"
+
+uint PackVoxelDirection(float3 InDirection, float InCoherence)
+{
+	const float2 Oct = UnitVectorToOctahedron(InDirection);
+	const uint U = PackSnorm8(Oct.x);
+	const uint V = PackSnorm8(Oct.y);
+	const uint Coherence = PackR8(InCoherence);
+	return (U << VOXEL_DIRECTION_U_SHIFT) | (V << VOXEL_DIRECTION_V_SHIFT) | (Coherence << VOXEL_DIRECTION_COHERENCE_SHIFT);
+}
+
+float3 UnpackVoxelDirection(uint InRawAttribute, out float OutCoherence)
+{
+	OutCoherence = UnpackR8(InRawAttribute >> VOXEL_DIRECTION_COHERENCE_SHIFT);
+	return OctahedronToUnitVector(float2(UnpackSnorm8(InRawAttribute >> VOXEL_DIRECTION_U_SHIFT), UnpackSnorm8(InRawAttribute >> VOXEL_DIRECTION_V_SHIFT)));
+}
+#endif // HAIR_VOLUMETRIC_SCATTERING
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+FHairTraversalResult GetHairVirtualVoxelDensity(uint3 InVoxelPageCoord, Texture3D<uint> InPageTexture, Texture3D<uint> InPageAttributeTexture, uint MipIndex, float DensityScale, bool bCastShadow, float3 RayDirection = 0, bool bAnisotropic = false)
 {
 	FHairTraversalResult Out = InitHairTraversalResult();
 	const uint RawDensity = InPageTexture.Load(uint4(InVoxelPageCoord >> MipIndex, MipIndex));
@@ -205,9 +227,46 @@ FHairTraversalResult GetHairVirtualVoxelDensity(uint3 InVoxelPageCoord, Texture3
 	{
 		Out.HairCount  = GetInternalVoxelHairCount(RawDensity) * DensityScale;
 		Out.Visibility = GetInternalVoxelOpaqueVisibility(RawDensity);
+	#if HAIR_VOLUMETRIC_SCATTERING
+		if (bAnisotropic)
+		{
+			// sigma_t(w) = sigma_perp * sin(theta) [Hu et al. 2026, Sec. 3.2], relaxed towards isotropic with low coherence
+			float Coherence;
+			const float3 Direction = UnpackVoxelDirection(InPageAttributeTexture.Load(uint4(InVoxelPageCoord >> MipIndex, MipIndex)), Coherence);
+			const float CosTheta = dot(RayDirection, Direction);
+			Out.HairCount *= lerp(1.f, sqrt(saturate(1.f - CosTheta * CosTheta)), Coherence);
+		}
+	#endif
 	}
 	return Out;
 }
+
+#if HAIR_VOLUMETRIC_SCATTERING
+// Returns false when the voxel carries no direction
+bool GetHairVirtualVoxelDirection(uint3 InVoxelPageCoord, Texture3D<uint> InPageAttributeTexture, uint MipIndex, out float3 OutDirection)
+{
+	float Coherence;
+	OutDirection = UnpackVoxelDirection(InPageAttributeTexture.Load(uint4(InVoxelPageCoord >> MipIndex, MipIndex)), Coherence);
+	return Coherence > 0;
+}
+
+bool GetHairVirtualVoxelPageCoord(float3 InTranslatedWorldPosition, FVirtualVoxelCommonDesc InCommonDesc, FVirtualVoxelNodeDesc InNodeDesc, Buffer<uint> InPageIndexBuffer, out uint3 OutVoxelPageCoord)
+{
+	const uint3 VolumeCoord = clamp((InTranslatedWorldPosition - InNodeDesc.TranslatedWorldMinAABB) / InNodeDesc.VoxelWorldSize, 0, InNodeDesc.VirtualResolution - 1);
+	const uint3 PageIndexCoord = VolumeCoord >> InCommonDesc.PageResolutionLog2;
+	const uint PageIndex = InPageIndexBuffer.Load(CoordToIndex(PageIndexCoord, InNodeDesc.PageIndexResolution, InNodeDesc.PageIndexOffset));
+
+	OutVoxelPageCoord = 0;
+	if (PageIndex == INVALID_VOXEL_PAGE_INDEX)
+	{
+		return false;
+	}
+
+	const uint3 PageCoord = IndexToCoord(PageIndex, InCommonDesc.PageCountResolution);
+	OutVoxelPageCoord = (PageCoord << InCommonDesc.PageResolutionLog2) + (VolumeCoord - (PageIndexCoord << InCommonDesc.PageResolutionLog2));
+	return true;
+}
+#endif // HAIR_VOLUMETRIC_SCATTERING
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 

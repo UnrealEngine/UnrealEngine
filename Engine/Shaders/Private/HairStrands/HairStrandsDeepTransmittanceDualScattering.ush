@@ -120,6 +120,25 @@ FHairTransmittanceData ComputeDualScatteringTerms(
 	// GlobalScattering * (Fs + LocalScattering) * TransmittanceMask.OpaqueVisibility;
 }
 	
+#if HAIR_VOLUMETRIC_SCATTERING
+// [Hu et al. 2026] hybrid transport: the strand hit receives direct light through the anisotropic optical depth of its shadow
+// ray, and the in-scattered term integrated by the transmittance pass is added on top (see HairStrandsVolumetricScattering.ush).
+FHairTransmittanceData ComputeVolumetricScatteringTerms(
+	const FHairTransmittanceMask TransmittanceMask,
+	const uint HairComponents)
+{
+	FHairTransmittanceData Out = InitHairStrandsTransmittanceData();
+	Out.ScatteringComponent = HairComponents | HAIR_COMPONENT_MULTISCATTER;
+	// Same self-occlusion shift as ComputeDualScatteringTerms, so the strand's own voxel does not shadow it
+	Out.GlobalScattering = (HairComponents & HAIR_COMPONENT_GS) > 0 ? exp(-max(0, TransmittanceMask.HairCount - 1)) : 0;
+	Out.LocalScattering = 0;
+	Out.VolumetricScattering = (HairComponents & HAIR_COMPONENT_LS) > 0 ? TransmittanceMask.VolumetricScattering : 0;
+	Out.bUseLegacyAbsorption = (HairComponents & HAIR_COMPONENT_TT_MODEL) == 0;
+	Out.OpaqueVisibility = TransmittanceMask.Visibility;
+	return Out;
+}
+#endif // HAIR_VOLUMETRIC_SCATTERING
+
 FHairTransmittanceData GetHairTransmittance(
 	const float3 V,
 	const float3 L,
@@ -129,6 +148,13 @@ FHairTransmittanceData GetHairTransmittance(
 	SamplerState HairLUTSampler,
 	const uint HairComponents)
 {
+#if HAIR_VOLUMETRIC_SCATTERING
+	if (TransmittanceMask.bHasVolumetricScattering)
+	{
+		return ComputeVolumetricScatteringTerms(TransmittanceMask, HairComponents);
+	}
+#endif
+
 	// Compute the transmittance based on precompute Hair transmittance LUT
 	const float3 T = GBuffer.WorldNormal;
 	const float SinLightAngle = dot(L, T);

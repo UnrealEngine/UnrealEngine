@@ -240,7 +240,13 @@ int2 SampleViewSize;
 Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleRays;
-RWTexture2D<uint> RWTransmittanceMaskTexture;
+#if HAIR_VOLUMETRIC_SCATTERING
+#include "../HairBsdf.ush"
+#include "../HairStrands/HairStrandsDeepTransmittanceDualScattering.ush"
+#include "../HairStrands/HairStrandsVolumetricScattering.ush"
+Texture3D<float4> HairAlbedoLUTTexture;
+#endif
+RWTexture2D<FPackedHairTransmittanceMask> RWTransmittanceMaskTexture;
 
 #define USE_BLUE_NOISE 1
 DEFINE_HAIR_BLUE_NOISE_JITTER_FUNCTION
@@ -292,7 +298,6 @@ void HairTransmittanceCS(
 			// Early out when the ray is already occluded
 			if (LightSampleRay.bCompleted && LightSampleRay.RayDistance < LIGHT_SAMPLE_RAY_MAX_DISTANCE)
 			{
-				RWTransmittanceMaskTexture[SampleCoord] = 0;					
 				return;
 			}
 
@@ -315,7 +320,7 @@ void HairTransmittanceCS(
 			const float3 DepthBias = NodeDesc.VoxelWorldSize * (VirtualVoxel.DepthBiasScale_Transmittance * LightDirection + PositionBiasScale*(SampleRandom*2-1));
 			const float3 SampleTranslatedWorldPosition = TranslatedWorldPosition + DepthBias;
 
-			FHairTraversalSettings TraversalSettings = InitHairTraversalSettings();
+			FHairTraversalSettings TraversalSettings = InitHairTraversalSettings(true /*bAnisotropic*/);
 			TraversalSettings.DensityScale = VirtualVoxel.DensityScale_Transmittance;
 			TraversalSettings.CountThreshold = GetOpaqueVoxelValue();
 			TraversalSettings.DistanceThreshold = 100000;
@@ -331,6 +336,7 @@ void HairTransmittanceCS(
 				NodeDesc,
 				VirtualVoxel.PageIndexBuffer,
 				VirtualVoxel.PageTexture,
+				VirtualVoxel.PageAttributeTexture,
 				TraversalSettings);
 
 			if (bUseScreenTrace)
@@ -338,10 +344,35 @@ void HairTransmittanceCS(
 				Result.HairCount += ComputeScreenTraceHairCount(PixelCoord, PixelRadius, Material.Depth, TranslatedWorldPosition, LightDirection, SampleIt, SampleCount, VirtualVoxel.JitterMode == 1);
 			}
 
-			FHairTransmittanceMask Out;
-			Out.HairCount = Result.HairCount;
-			Out.Visibility = Result.Visibility;
-			RWTransmittanceMaskTexture[SampleCoord] = PackTransmittanceMask(Out);
+			FHairTransmittanceMask Out = InitHairTransmittanceMask(Result.HairCount, Result.Visibility);
+		#if HAIR_VOLUMETRIC_SCATTERING
+			const float4 VolumetricRandom = SelectHairVolumetricScatteringRandom(
+				GetHairBlueNoiseJitter(PixelCoord, SampleIt + SampleCount, 2 * SampleCount, VirtualVoxel.JitterMode > 1 ? 0 : View.StateFrameIndex),
+				PixelCoord,
+				SampleIt + SampleCount);
+			Out.bHasVolumetricScattering = true;
+
+			FHairVolumeContext Context;
+			Context.GBuffer = Material.GBuffer;
+			Context.CommonDesc = CommonDesc;
+			Context.NodeDesc = NodeDesc;
+			Context.PageIndexBuffer = VirtualVoxel.PageIndexBuffer;
+			Context.PageTexture = VirtualVoxel.PageTexture;
+			Context.PageAttributeTexture = VirtualVoxel.PageAttributeTexture;
+			Context.AlbedoLUTTexture = HairAlbedoLUTTexture;
+			Context.AlbedoLUTSampler = HairScatteringLUTSampler;
+
+			Out.VolumetricScattering = ComputeHairVolumetricScattering(
+				Context,
+				TranslatedWorldPosition,
+				-GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition),
+				TranslatedLightPosition,
+				VirtualVoxel.DepthBiasScale_Transmittance,
+				VolumetricRandom,
+				TraversalSettings,
+				GetHairVolumetricScatteringSettings());
+		#endif
+			RWTransmittanceMaskTexture[SampleCoord] = PackHairTransmittanceMask(Out);
 		}
 	}
 }

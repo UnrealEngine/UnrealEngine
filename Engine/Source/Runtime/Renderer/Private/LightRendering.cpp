@@ -2755,9 +2755,9 @@ void FDeferredShadingSceneRenderer::RenderLights(
 							FRDGTextureRef HairShadowMask = nullptr;
 							if (bDrawHairShadow && VirtualShadowMapId != INDEX_NONE)
 							{
-								if (ShadowSceneRenderer.HairTransmittanceMaskBits.IsValidIndex(ViewIndex))
+								if (ShadowSceneRenderer.HairTransmittanceMaskData.IsValidIndex(ViewIndex))
 								{
-									TransmittanceMaskData.TransmittanceMask = ShadowSceneRenderer.HairTransmittanceMaskBits[ViewIndex];
+									TransmittanceMaskData = ShadowSceneRenderer.HairTransmittanceMaskData[ViewIndex];
 								}
 								HairShadowMask = nullptr;
 								check(ScreenShadowMaskSubPixelTexture == nullptr);
@@ -3090,8 +3090,8 @@ static FDeferredLightPS::FParameters GetDeferredLightPSParameters(
 	const bool bIsDirectional = LightType == LightType_Directional;
 
 	FRDGTextureRef WhiteDummy = GSystemTextures.GetWhiteDummy(GraphBuilder);
-	FRDGBufferRef BufferDummy = GSystemTextures.GetDefaultBuffer(GraphBuilder, 4, 0u);
-	FRDGBufferSRVRef BufferDummySRV = GraphBuilder.CreateSRV(BufferDummy, PF_R32_UINT);
+	FRDGBufferRef BufferDummy = GSystemTextures.GetDefaultBuffer(GraphBuilder, FHairStrandsTransmittanceMaskData::ElementSizeInBytes, 0u);
+	FRDGBufferSRVRef BufferDummySRV = GraphBuilder.CreateSRV(BufferDummy, FHairStrandsTransmittanceMaskData::Format);
 
 	// PS - General parameters
 	const FVolumetricCloudRenderSceneInfo* CloudInfo = bCloudShadow ? Scene->GetVolumetricCloudSceneInfo() : nullptr;
@@ -3935,8 +3935,8 @@ static FDeferredLightPS::FParameters GetRenderLightSimplePSParameters(
 	FDeferredLightPS::FParameters Out;
 
 	FRDGTextureRef WhiteDummy = GSystemTextures.GetWhiteDummy(GraphBuilder);
-	FRDGBufferRef BufferDummy = GSystemTextures.GetDefaultBuffer(GraphBuilder, 4, 0u);
-	FRDGBufferSRVRef BufferDummySRV = GraphBuilder.CreateSRV(BufferDummy, PF_R32_UINT);
+	FRDGBufferRef BufferDummy = GSystemTextures.GetDefaultBuffer(GraphBuilder, FHairStrandsTransmittanceMaskData::ElementSizeInBytes, 0u);
+	FRDGBufferSRVRef BufferDummySRV = GraphBuilder.CreateSRV(BufferDummy, FHairStrandsTransmittanceMaskData::Format);
 	
 	// PS - General parameters
 	Out.SceneTextures = SceneTextures.UniformBuffer;
