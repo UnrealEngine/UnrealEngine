@@ -67,7 +67,7 @@
 	<Property Name="NessBuildDefines" Value="-Define:UE_WITH_NESS=1"/>
 
 	<!-- RunCommandlet already supplies -abslog -stdout -CrashForUAT -unattended -NoLogTimes. -->
-	<Property Name="NessCommandletArgs" Value="$(NessRunPluginArgs) -assets=$(NessAssetSet)"/>
+	<Property Name="NessCommandletArgs" Value="$(NessRunPluginArgs) -allowcommandletaudio -assets=$(NessAssetSet)"/>
 	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) -skipassets=$(NessSkipAssets)" If="'$(NessSkipAssets)' != ''"/>
 	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) $(NessAdditionalCommandletArgs)" If="'$(NessAdditionalCommandletArgs)' != ''"/>
 
