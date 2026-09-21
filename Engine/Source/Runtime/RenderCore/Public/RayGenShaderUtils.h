@@ -19,6 +19,7 @@ struct FRayGenShaderUtils
 {
 	/** Dispatch a ray generation shader to render graph builder with its parameters. */
 	template<typename TShaderClass>
+	UE_DEPRECATED(6.0, "This utility function should no longer be used.")
 	static inline void AddRayTraceDispatchPass(
 		FRDGBuilder& GraphBuilder,
 		FRDGEventName&& PassName,
@@ -46,4 +47,4 @@ struct FRayGenShaderUtils
 		});
 	}
 };
-#endif //RHI_RAYTRACINGO
+#endif //RHI_RAYTRACING
