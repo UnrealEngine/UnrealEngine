@@ -428,7 +428,7 @@ protected:
 						}
 						else
 						{
-							MTLX_LOG("MaterialXUDIM", "Couldn't find any UDIM textures in the folder {0}", *SubPath);
+							MTLX_LOG("Couldn't find any UDIM textures in the folder {Folder}", *SubPath);
 						}
 					}
 				}

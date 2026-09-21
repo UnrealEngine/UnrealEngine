@@ -42,11 +42,6 @@ void FMaterialXBase::SetNodeDefinition(const char* NodeDef)
 	this->NodeDefinition = NodeDef;
 }
 
-void FMaterialXBase::SetTranslator(const UInterchangeTranslatorBase* InTranslator)
-{
-	Translator = InTranslator;
-}
-
 void FMaterialXBase::CollectAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsAttributes)
 {
 	OutAnalyticsAttributes.Append(AnalyticsAttributes);
@@ -314,7 +309,7 @@ FLinearColor FMaterialXBase::GetLinearColor(MaterialX::InputPtr Input) const
 	}
 	else
 	{
-		MTLX_LOG("MaterialXGetLinearColor", "<{0}>-<{1}>: Colorspace {2} is not supported yet, falling back to linear space",
+		MTLX_LOG("<{ParentNode}>-<{Input}>: Colorspace {ColorSpace} is not supported yet, falling back to linear space",
 			   Input->getParent()->getName().c_str(),
 			   Input->getName().c_str(),
 			   *ColorSpace);

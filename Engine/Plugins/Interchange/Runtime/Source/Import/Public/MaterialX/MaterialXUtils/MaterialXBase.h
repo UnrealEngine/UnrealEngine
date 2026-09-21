@@ -12,32 +12,8 @@
 #include "MaterialXCore/Document.h"
 #include "MaterialX/InterchangeMaterialXDefinitions.h"
 
-namespace UE::Interchange::MaterialX::Private
-{
-	static inline FText FormatFText(const FText& Text)
-	{
-		return Text;
-	}
+#define MTLX_LOG(Format, ...) UE_LOGFMT(LogInterchangeImport, Warning, Format, ##__VA_ARGS__)
 
-	template<typename... Args>
-	FText FormatFText(const FText& Text, Args&&... args)
-	{
-		TArray<FFormatArgumentValue> FormatArgs = { FFormatArgumentValue(FText::FromString(Forward<Args>(args)))... };
-		return FText::Format(Text, FormatArgs);
-	}
-}
-#define MTLX_LOG(Key, Format, ...) \
-	if (Translator) \
-	{ \
-		const FText LocText = NSLOCTEXT("MaterialX", Key, Format); \
-		UInterchangeResultWarning_Generic* Message = Translator->AddMessage<UInterchangeResultWarning_Generic>(); \
-		Message->Text = UE::Interchange::MaterialX::Private::FormatFText(LocText, ##__VA_ARGS__); \
-	} \
-	else \
-	{ \
-		UE_LOGFMT(LogInterchangeImport, Warning, Format, ##__VA_ARGS__); \
-	}
-													
 
 class FMaterialXBase : public TSharedFromThis<FMaterialXBase>
 {
@@ -65,9 +41,6 @@ public:
 	 * Make sure that the pointer don't cease to exist, no allocation is performed here, use the definition in MaterialXDefinitions
 	 */
 	void SetNodeDefinition(const char* NodeDefinition);
-
-	/** Set the translator, only used for logging messages*/
-	void SetTranslator(const UInterchangeTranslatorBase* InTranslator);
 
 	void CollectAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsAttributes);
 
@@ -166,9 +139,6 @@ protected:
 protected:
 
 	UInterchangeBaseNodeContainer& NodeContainer;
-
-	/** Used for logging from either MaterialX or USD translator*/
-	const UInterchangeTranslatorBase* Translator;
 
 	/** To avoid locking Analytics helper in the translator for each add, at the end of the translat,  every attribute will be concatenated*/
 	TArray<FAnalyticsEventAttribute> AnalyticsAttributes;

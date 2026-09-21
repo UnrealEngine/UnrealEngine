@@ -26,7 +26,7 @@ UInterchangeBaseNode* FMaterialXVolumeMaterial::Translate(MaterialX::NodePtr Vol
 
 	if (!FMaterialXManager::GetInstance().IsSubstrateEnabled())
 	{
-		MTLX_LOG("MaterialXVolumeMaterial", "\"{0}\": {1} is only supported with Substrate enabled.", VolumeMaterialNode->getName().c_str(), VolumeMaterialNode->getCategory().c_str());
+		MTLX_LOG("\"{Node}\": {Category} is only supported with Substrate enabled.", VolumeMaterialNode->getName().c_str(), VolumeMaterialNode->getCategory().c_str());
 		return nullptr;
 	}
 
@@ -48,14 +48,13 @@ UInterchangeBaseNode* FMaterialXVolumeMaterial::Translate(MaterialX::NodePtr Vol
 				NodeContainer.SetupNode(ShaderGraphNode, ShaderGraphNodeUID, VolumeMaterialNode->getName().c_str(), EInterchangeNodeContainerType::TranslatedAsset);
 				ShaderTranslator->ShaderGraphNode = ShaderGraphNode;
 				ShaderTranslator->SurfaceMaterialName = VolumeShaderNode->getName().c_str();
-				ShaderTranslator->SetTranslator(Translator);
 				ShaderTranslator->Translate(VolumeShaderNode);
 
 				AnalyticsAttributes.Emplace(TEXT("MaterialType"), TEXT("Volume Material"));
 			}
 			else
 			{
-				MTLX_LOG("MaterialXVolumeMaterial", "<{0}>: {1} \"{2}\" is not supported", VolumeShaderNode->getCategory().c_str(), VolumeShaderNode->getType().c_str(), VolumeShaderNode->getName().c_str());
+				MTLX_LOG("<{Category}>: {Type} \"{Node}\" is not supported", VolumeShaderNode->getCategory().c_str(), VolumeShaderNode->getType().c_str(), VolumeShaderNode->getName().c_str());
 				AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Volume Shader unsupported"));
 			}
 		}

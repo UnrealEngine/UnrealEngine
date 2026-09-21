@@ -581,7 +581,6 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 					TSharedPtr<FMaterialXBase> ShaderTranslator = FMaterialXManager::GetInstance().GetShaderTranslator(Node->getCategory().c_str(), BaseNodeContainer);
 					if (ShaderTranslator)
 					{
-						ShaderTranslator->SetTranslator(Translator);
 						ShaderTranslator->Translate(Node);
 						ShaderTranslator->CollectAnalytics(AnalyticsAttributes);
 					}

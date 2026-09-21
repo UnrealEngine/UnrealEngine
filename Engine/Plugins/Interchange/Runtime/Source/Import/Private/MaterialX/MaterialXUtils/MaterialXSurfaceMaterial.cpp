@@ -63,7 +63,6 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 
 				ShaderTranslator->ShaderGraphNode = ShaderGraphNode;
 				ShaderTranslator->SurfaceMaterialName = SurfaceMaterialNode->getName().c_str();
-				ShaderTranslator->SetTranslator(Translator);
 				// we set the nodedef here, because a displacement shader can either be a float or vector3, we want to be sure to retrieve the correct one
 				ShaderTranslator->SetNodeDefinition(ConnectedNode->getNodeDef()->getName().c_str());
 				bHasSurfaceShader |= true;
@@ -108,7 +107,7 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 	AnalyticsAttributes.Emplace(TEXT("MaterialType"), TEXT("Surface Material"));
 	if(!bHasSurfaceShader)
 	{
-		MTLX_LOG("MaterialXSurfaceMaterial", "<{0}>: {1} \"{2}\" is not supported", SurfaceMaterialNode->getCategory().c_str(), SurfaceMaterialNode->getType().c_str(), SurfaceMaterialNode->getName().c_str());
+		MTLX_LOG("<{Category}>: {Type} \"{Node}\" is not supported", SurfaceMaterialNode->getCategory().c_str(), SurfaceMaterialNode->getType().c_str(), SurfaceMaterialNode->getName().c_str());
 		AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Surface Shader unsupported"));
 	}
 

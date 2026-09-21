@@ -77,7 +77,7 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 	{
 		if (!bIsSubstrateAdaptiveGBufferEnabled)
 		{
-			MTLX_LOG("MaterialXStandardSurfaceShader", "Standard Surface material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
+			MTLX_LOG("Standard Surface material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
 		}
 
 		bSubsurfaceWithTransmission = ConnectSubsurfaceTransmissionToSurfaceShader(StandardSurfaceShaderNode, StandardSurfaceShaderType);

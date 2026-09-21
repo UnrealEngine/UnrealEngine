@@ -77,7 +77,7 @@ UInterchangeBaseNode* FMaterialXOpenPBRSurfaceShader::Translate(MaterialX::NodeP
 	{
 		if (!bIsSubstrateAdaptiveGBufferEnabled)
 		{
-			MTLX_LOG("MaterialXOpenPBRSurfaceShader", "OpenPBR material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
+			MTLX_LOG("OpenPBR material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
 		}
 
 		bSubsurfaceWithTransmission = ConnectSubsurfaceTransmissionToSurfaceShader(OpenPBRSurfaceShaderNode, OpenPBRShaderType);

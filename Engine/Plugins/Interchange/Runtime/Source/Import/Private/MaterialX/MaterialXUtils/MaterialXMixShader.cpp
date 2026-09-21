@@ -52,7 +52,7 @@ UInterchangeBaseNode* FMaterialXMixShader::Translate(mx::NodePtr MixNode)
     }
 	else
 	{
-		MTLX_LOG("MaterialXMixShader", "\"{0}\": {1} of {2} is only available with Substrate.", MixNode->getName().c_str(), MixNode->getCategory().c_str(), MixNode->getType().c_str());
+		MTLX_LOG("\"{Node}\": {Category} of {Type} is only available with Substrate.", MixNode->getName().c_str(), MixNode->getCategory().c_str(), MixNode->getType().c_str());
 	}
 
 	return MixShaderNode;
