@@ -20,6 +20,7 @@ class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraGPUSystemTick;
 struct FNiagaraParameterCollectionResolver;
 class UNiagaraSimCache;
+class UNiagaraEffectType;
 class FNiagaraSystemGpuComputeProxy;
 struct FNiagaraParameterStore;
 struct FNiagaraScriptResolvedDataInterfaceInfo;
@@ -263,8 +264,8 @@ public:
 
 //	FVector GetOwnerVelocity() const { return OwnerVelocityParam.GetValue(); }
 
-	inline bool IsComplete()const { return ActualExecutionState == ENiagaraExecutionState::Complete || ActualExecutionState == ENiagaraExecutionState::Disabled; }
-	inline bool IsDisabled()const { return ActualExecutionState == ENiagaraExecutionState::Disabled; }
+	inline bool IsComplete() const { return ActualExecutionState == ENiagaraExecutionState::Complete || ActualExecutionState == ENiagaraExecutionState::Disabled; }
+	inline bool IsDisabled() const { return ActualExecutionState == ENiagaraExecutionState::Disabled; }
 
 	/** Gets the simulation for the supplied emitter handle. */
 	NIAGARA_API FNiagaraEmitterInstancePtr GetSimulationForHandle(const FNiagaraEmitterHandle& EmitterHandle) const;
@@ -384,6 +385,10 @@ public:
 
 	inline float GetLastRenderTime() const { return LastRenderTime; }
 	inline void SetLastRenderTime(float TimeSeconds) { LastRenderTime = TimeSeconds; }
+
+	/** Host mirrored visibility; see bOwnerVisible. */
+	inline bool IsOwnerVisible() const { return bOwnerVisible; }
+	inline void SetOwnerVisible(bool bInVisible) { bOwnerVisible = bInVisible; }
 	
 	inline TSharedPtr<FNiagaraSystemSimulation, ESPMode::ThreadSafe> GetSystemSimulation()const
 	{
@@ -509,8 +514,18 @@ public:
 */
 	inline void SetSystemSignificanceIndex(int32 InIndex) { SignificanceIndex = InIndex; }
 
+	/** Scalability manager registration bookkeeping. See ScalabilityManagerHandle for why it lives on the instance. */
+	inline bool IsRegisteredWithScalabilityManager() const { return ScalabilityManagerHandle != INDEX_NONE; }
+	inline int32 GetScalabilityManagerHandle() const { return ScalabilityManagerHandle; }
+	inline void SetScalabilityManagerHandle(int32 InHandle) { ScalabilityManagerHandle = InHandle; }
+	inline UNiagaraEffectType* GetScalabilityEffectType() const { return ScalabilityEffectType.Get(); }
+	inline void SetScalabilityEffectType(UNiagaraEffectType* InEffectType) { ScalabilityEffectType = InEffectType; }
+	inline void InvalidateScalability() { ScalabilityManagerHandle = INDEX_NONE; ScalabilityEffectType = nullptr; }
+
 	/** Calculates the distance to use for distance based LODing / culling. */
 	NIAGARA_API float GetLODDistance();
+	/** Whether an owner has pinned the LOD distance. */
+	inline bool IsLODDistanceOverridden() const { return bLODDistanceIsOverridden; }
 	float GetMaxLODDistance() const { return MaxLODDistance ;}
 
 	NIAGARA_API void OnSimulationDestroyed();
@@ -548,6 +563,12 @@ private:
 
 	/** Index of how significant this system is in the scene. 0 = Most significant instance of this systems in the scene. */
 	int32 SignificanceIndex;
+
+	/** The instance's handle for the FNiagaraScalabilitymanager, or INDEX_NONE when unregistered. */
+	int32 ScalabilityManagerHandle = INDEX_NONE;
+
+	/** The effect type whose manager holds ScalabilityManagerHandle. */
+	TWeakObjectPtr<UNiagaraEffectType> ScalabilityEffectType;
 
 	TSharedPtr<class FNiagaraSystemSimulation, ESPMode::ThreadSafe> SystemSimulation;
 
@@ -673,6 +694,9 @@ private:
 	/** True if the system instance is pooled. Prevents unbinding of parameters on completing the system */
 	uint8 bPooled : 1;
 
+	/** Whether the host considers this effect visible. */
+	uint8 bOwnerVisible : 1;
+
 #if WITH_EDITOR
 	uint8 bNeedsUIResync : 1;
 #endif
@@ -774,9 +798,14 @@ public:
 
 inline void FNiagaraSystemInstance::SetLODDistance(float InLODDistance, float InMaxLODDistance, bool bOverride)
 {
+	if (bLODDistanceIsOverridden && !bOverride)
+	{
+		return;
+	}
+
 	bLODDistanceIsOverridden = bOverride;
 	bLODDistanceIsValid = true;
-	LODDistance = InLODDistance; 
+	LODDistance = InLODDistance;
 	MaxLODDistance = InMaxLODDistance;
 }
 

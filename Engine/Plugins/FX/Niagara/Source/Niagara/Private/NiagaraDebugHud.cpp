@@ -3321,7 +3321,7 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 							if (Settings.SystemDebugVerbosity >= ENiagaraDebugHudVerbosity::Verbose)
 							{
 								FNiagaraScalabilityState ScalabilityState;
-								if (WorldManager->GetScalabilityState(NiagaraComponent, ScalabilityState))
+								if (WorldManager->GetScalabilityState(SystemInstance, ScalabilityState))
 								{
 									StringBuilder.Appendf(TEXT("- Significance(%.2f)"), ScalabilityState.Significance);
 									if (ScalabilityState.bCulledByDistance)

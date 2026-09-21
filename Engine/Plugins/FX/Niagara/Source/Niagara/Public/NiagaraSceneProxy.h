@@ -9,6 +9,7 @@
 
 class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraSystemRenderData;
+class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class FNiagaraSystemInstanceController;
@@ -22,6 +23,8 @@ struct FNiagaraSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	NIAGARA_API FNiagaraSceneProxyDesc();
 	NIAGARA_API FNiagaraSceneProxyDesc(UNiagaraComponent& InComponent);
 	NIAGARA_API ~FNiagaraSceneProxyDesc();
+
+	NIAGARA_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 
 	UNiagaraSystem* SystemAsset;
 	ENiagaraOcclusionQueryMode OcclusionQueryMode;

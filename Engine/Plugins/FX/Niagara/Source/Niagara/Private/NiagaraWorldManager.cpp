@@ -10,6 +10,7 @@
 #include "NiagaraTypes.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraParameterCollectionResolver.h"
+#include "NiagaraScalabilityStateProvider.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
 #include "GameFramework/PlayerController.h"
@@ -1036,7 +1037,7 @@ void FNiagaraWorldManager::PreGarbageCollect()
 		UNiagaraEffectType* EffectType = It.Key();
 		FNiagaraScalabilityManager& ScalabilityMan = It.Value();
 
-		if(!IsValid(EffectType) || ScalabilityMan.NumRegisteredComponents() == 0)
+		if(!IsValid(EffectType) || ScalabilityMan.NumRegisteredEntries() == 0)
 		{
 			It.RemoveCurrent();
 		}
@@ -2034,14 +2035,13 @@ void FNiagaraWorldManager::UpdateScalabilityManagers(float DeltaSeconds, bool bN
 	}
 }
 
-void FNiagaraWorldManager::RegisterWithScalabilityManager(UNiagaraComponent* Component, UNiagaraEffectType* EffectType)
+void FNiagaraWorldManager::RegisterWithScalabilityManager(FNiagaraSystemInstance& Instance, INiagaraScalabilityStateProvider& Provider, UObject* ProviderUObject, UNiagaraEffectType* EffectType)
 {
 	if (GetScalabilityCullingMode() == ENiagaraScalabilityCullingMode::Disabled)
 	{
 		return;
 	}
 
-	check(Component);
 	if ( EffectType )
 	{
 		FNiagaraScalabilityManager* ScalabilityManager = ScalabilityManagers.Find(EffectType);
@@ -2049,30 +2049,40 @@ void FNiagaraWorldManager::RegisterWithScalabilityManager(UNiagaraComponent* Com
 		if (!ScalabilityManager)
 		{
 		#if DO_CHECK
-			ensureMsgf(bScalabilityManagersLocked == false, TEXT("ScalabilityManagers modified while iterating, by Component (%s) System (%s)"), *GetNameSafe(Component), *GetNameSafe(Component ? Component->GetAsset() : nullptr));
+			ensureMsgf(bScalabilityManagersLocked == false, TEXT("ScalabilityManagers modified while iterating, by Provider (%s) System (%s)"), *Provider.GetScalabilityDebugName(), *GetNameSafe(Instance.GetSystem()));
 		#endif
 			ScalabilityManager = &ScalabilityManagers.Emplace(EffectType, this);
 			ScalabilityManager->EffectType = EffectType;
 		}
 
-		ScalabilityManager->Register(Component);
+		ScalabilityManager->Register(Instance, Provider, ProviderUObject);
 	}
 }
 
-void FNiagaraWorldManager::UnregisterWithScalabilityManager(UNiagaraComponent* Component, UNiagaraEffectType* EffectType)
+void FNiagaraWorldManager::UnregisterWithScalabilityManager(FNiagaraSystemInstance& Instance, UNiagaraEffectType* EffectType)
 {
-	check(Component);
+	if (Instance.GetScalabilityManagerHandle() == INDEX_NONE)
+	{
+		return;
+	}
+
 	if ( EffectType )
 	{
 		//Possibly the manager has been GCd.
 		if (FNiagaraScalabilityManager* ScalabilityManager = ScalabilityManagers.Find(EffectType))
 		{
-			ScalabilityManager->Unregister(Component);
+			ScalabilityManager->Unregister(Instance);
 		}
-		else
+	}
+	else
+	{
+		for (FScalabilityManagerMap::TIterator It(ScalabilityManagers); It; ++It)
 		{
-			//The component does this itself in unregister.
-			//Component->ScalabilityManagerHandle = INDEX_NONE;
+			FNiagaraScalabilityManager& ScalabilityManager = It.Value();
+			if (ScalabilityManager.OwnsInstance(Instance))
+			{
+				ScalabilityManager.Unregister(Instance);
+			}
 		}
 	}
 }
@@ -2087,7 +2097,7 @@ bool FNiagaraWorldManager::ShouldPreCull(UNiagaraSystem* System, UNiagaraCompone
 			{
 				FNiagaraScalabilityState State;
 				const FNiagaraSystemScalabilitySettings& ScalabilitySettings = System->GetScalabilitySettings();
-				CalculateScalabilityState(System, ScalabilitySettings, EffectType, Component, true, FFXBudget::GetWorstAdjustedUsage(), State);
+				CalculateScalabilityState(System, ScalabilitySettings, EffectType, nullptr, *Component, true, FFXBudget::GetWorstAdjustedUsage(), State);
 				#if WITH_NIAGARA_DEBUGGER
 				GetSystemScalabilityKillCounts(System).Add(State);				
 				#endif
@@ -2156,7 +2166,7 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 }
 
 extern float GLastRenderTimeSafetyBias;
-void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, UNiagaraEffectType* EffectType, UNiagaraComponent* Component, bool bIsPreCull, float WorstGlobalBudgetUse, FNiagaraScalabilityState& OutState)
+void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, UNiagaraEffectType* EffectType, FNiagaraSystemInstance* Instance, INiagaraScalabilityStateProvider& Provider, bool bIsPreCull, float WorstGlobalBudgetUse, FNiagaraScalabilityState& OutState)
 {
 	if (GetScalabilityCullingMode() == ENiagaraScalabilityCullingMode::Disabled)
 	{
@@ -2165,25 +2175,25 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 
 	OutState.bCulled = false;
 
-	DistanceCull(EffectType, ScalabilitySettings, Component, OutState);
+	DistanceCull(EffectType, ScalabilitySettings, Instance, Provider, OutState);
 
 	if (GEnableNiagaraVisCulling)
 	{
-		FBoxSphereBounds Bounds = Component->CalcBounds(Component->GetComponentToWorld());		
+		FBoxSphereBounds Bounds = Provider.GetScalabilityBounds();
 
 		// If we don't have a scene proxy we can not cull against last render time
 		// We also make sure to update the last render time so when the proxy becomes visible we don't get a potential invalid frame before we get data back from the render thread
 		float TimeSinceRendered = 0.0f;
-		if (Component->GetSceneProxy() || (NiagaraRollbackCVars::GAggressiveProxylessCulling && !Component->ShouldComponentAddToScene()))
+		if (Provider.HasSceneProxy() || (NiagaraRollbackCVars::GAggressiveProxylessCulling && !Provider.ShouldAddToScene()))
 		{
-			if (Component->GetLastRenderTime() > 0.0f)
+			if (Provider.GetScalabilityLastRenderTime() > 0.0f)
 			{
-				TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
+				TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Provider.GetScalabilityLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
 			}
 		}
 		else
 		{
-			Component->SetLastRenderTime(GetWorld()->LastRenderTime);
+			Provider.SetScalabilityLastRenderTime(GetWorld()->LastRenderTime);
 		}
 
 		if(bIsPreCull)
@@ -2223,19 +2233,16 @@ bool FNiagaraWorldManager::CanPreCull(UNiagaraEffectType* EffectType)
 	return EffectType->CullReaction == ENiagaraCullReaction::Deactivate || EffectType->CullReaction == ENiagaraCullReaction::DeactivateImmediate;
 }
 
-void FNiagaraWorldManager::SortedSignificanceCull(UNiagaraEffectType* EffectType, UNiagaraComponent* Component, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, float Significance, int32& EffectTypeInstCount, uint16& SystemInstCount, FNiagaraScalabilityState& OutState)
+void FNiagaraWorldManager::SortedSignificanceCull(UNiagaraEffectType* EffectType, UNiagaraSystem& InSystem, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, float Significance, int32& EffectTypeInstCount, uint16& SystemInstCount, FNiagaraScalabilityState& OutState)
 {
 	//Cull all but the N most significance FX.
 	bool bCull = false;
 	
 	if(GetScalabilityCullingMode() == ENiagaraScalabilityCullingMode::Enabled && GEnableNiagaraInstanceCountCulling)
 	{
-		UNiagaraSystem* System = Component->GetAsset();
-		check(System);
-
 		int32 SystemInstanceMax = 0;
 		int32 EffectTypeInstanceMax = 0;
-		System->GetMaxInstanceCounts(SystemInstanceMax, EffectTypeInstanceMax, false);
+		InSystem.GetMaxInstanceCounts(SystemInstanceMax, EffectTypeInstanceMax, false);
 
 		bCull = ScalabilitySettings.bCullMaxInstanceCount && EffectTypeInstCount >= EffectTypeInstanceMax;
 		bCull |= ScalabilitySettings.bCullPerSystemMaxInstanceCount && SystemInstCount >= SystemInstanceMax;
@@ -2249,7 +2256,7 @@ void FNiagaraWorldManager::SortedSignificanceCull(UNiagaraEffectType* EffectType
 		else if (bBudgetCullEnabled)
 		{
 			//Grab Adjusted instance counts.
-			System->GetMaxInstanceCounts(SystemInstanceMax, EffectTypeInstanceMax, bBudgetCullEnabled);
+			InSystem.GetMaxInstanceCounts(SystemInstanceMax, EffectTypeInstanceMax, bBudgetCullEnabled);
 
 			bCull = ScalabilitySettings.bCullMaxInstanceCount && EffectTypeInstCount >= EffectTypeInstanceMax;
 			bCull |= ScalabilitySettings.bCullPerSystemMaxInstanceCount && SystemInstCount >= SystemInstanceMax;
@@ -2389,18 +2396,21 @@ void FNiagaraWorldManager::InstanceCountCull(UNiagaraEffectType* EffectType, UNi
 	OutState.bCulledByInstanceCount = bCull;
 }
 
-void FNiagaraWorldManager::DistanceCull(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, UNiagaraComponent* Component, FNiagaraScalabilityState& OutState)
+void FNiagaraWorldManager::DistanceCull(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FNiagaraSystemInstance* Instance, INiagaraScalabilityStateProvider& Provider, FNiagaraScalabilityState& OutState)
 {
 	float LODDistance = 0.0f;
 
-	if (Component->bEnablePreviewLODDistance)
+	const TOptional<float> PreviewLODDistance = Provider.GetScalabilityPreviewLODDistance();
+	if (PreviewLODDistance.IsSet())
 	{
-		LODDistance = Component->PreviewLODDistance;
+		LODDistance = PreviewLODDistance.GetValue();
 	}
 	else if(GetCachedViewInfo().Num() > 0)
 	{
 		float ClosestDistSq = FLT_MAX;
-		FVector Location = Component->GetComponentLocation();
+		
+		const TOptional<FVector> InstanceLocation = Instance ? Instance->GetOwnerWorldLocation() : TOptional<FVector>();
+		const FVector Location = InstanceLocation.IsSet() ? *InstanceLocation : Provider.GetScalabilityBounds().Origin;
 		for (const FNiagaraCachedViewInfo& ViewInfo : GetCachedViewInfo())
 		{
 			ClosestDistSq = FMath::Min(ClosestDistSq, float(FVector::DistSquared(ViewInfo.ViewToWorld.GetOrigin(), Location)));
@@ -2411,7 +2421,10 @@ void FNiagaraWorldManager::DistanceCull(UNiagaraEffectType* EffectType, const FN
 
 	//Directly drive the system lod distance from here.
 	float MaxDist = ScalabilitySettings.MaxDistance;
-	Component->SetLODDistance(LODDistance, FMath::Max(MaxDist, 1.0f));
+	if (Instance)
+	{
+		Instance->SetLODDistance(LODDistance, FMath::Max(MaxDist, 1.0f), false);
+	}
 
 	if (GetScalabilityCullingMode() == ENiagaraScalabilityCullingMode::Enabled && GEnableNiagaraDistanceCulling && ScalabilitySettings.bCullByDistance)
 	{
@@ -2486,18 +2499,18 @@ void FNiagaraWorldManager::GlobalBudgetCull(const FNiagaraSystemScalabilitySetti
 	OutState.bCulledByGlobalBudget |= bCull;
 }
 
-bool FNiagaraWorldManager::GetScalabilityState(UNiagaraComponent* Component, FNiagaraScalabilityState& OutState) const
+bool FNiagaraWorldManager::GetScalabilityState(const FNiagaraSystemInstance* Instance, FNiagaraScalabilityState& OutState) const
 {
-	if ( Component )
+	if (Instance)
 	{
-		const int32 ScalabilityHandle = Component->GetScalabilityManagerHandle();
+		const int32 ScalabilityHandle = Instance->GetScalabilityManagerHandle();
 		if (ScalabilityHandle != INDEX_NONE)
 		{
-			if (UNiagaraSystem* System = Component->GetAsset())
+			if (UNiagaraEffectType* EffectType = Instance->GetScalabilityEffectType())
 			{
-				if (UNiagaraEffectType* EffectType = System->GetEffectType())
+				if (const FNiagaraScalabilityManager* ScalabilityManager = ScalabilityManagers.Find(EffectType))
 				{
-					if (const auto* ScalabilityManager = ScalabilityManagers.Find(EffectType))
+					if (ScalabilityManager->State.IsValidIndex(ScalabilityHandle))
 					{
 						OutState = ScalabilityManager->State[ScalabilityHandle];
 						return true;

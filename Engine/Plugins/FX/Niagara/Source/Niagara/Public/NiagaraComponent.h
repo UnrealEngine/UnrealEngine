@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "NiagaraDefines.h"
+#include "NiagaraScalabilityStateProvider.h"
 #include "NiagaraScalabilityState.h"
 #include "NiagaraSoloReasonEnum.h"
 #include "NiagaraTickBehaviorEnum.h"
@@ -54,7 +55,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnNiagaraSystemFinished, class UNia
 * @see UNiagaraSystem
 */
 UCLASS(ClassGroup = (Rendering, Common), Blueprintable, hidecategories = Object, hidecategories = Physics, hidecategories = Collision, showcategories = Trigger, editinlinenew, meta = (BlueprintSpawnableComponent, DisplayName = "Niagara Particle System Component"), MinimalAPI)
-class UNiagaraComponent : public UFXSystemComponent
+class UNiagaraComponent : public UFXSystemComponent, public INiagaraScalabilityStateProvider
 {
 	friend struct FNiagaraScalabilityManager;
 	GENERATED_UCLASS_BODY()
@@ -182,8 +183,8 @@ private:
 	UPROPERTY()
 	uint32 bRenderingEnabled : 1;
 
-	//~ Begin UActorComponent Interface.
 protected:
+	//~ Begin protected UActorComponent Interface.
 	NIAGARA_API virtual void OnRegister() override;
 	NIAGARA_API virtual void OnUnregister() override; 
 	NIAGARA_API virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
@@ -193,6 +194,7 @@ protected:
 	NIAGARA_API virtual void SendRenderDynamicData_Concurrent() override;
 	NIAGARA_API virtual void BeginDestroy() override;
 	//virtual void OnAttachmentChanged() override;
+	//~ End protected UActorComponent Interface.
 
 public:
 	/**
@@ -254,15 +256,41 @@ private:
 	NIAGARA_API void PostSystemTick_GameThread();
 	NIAGARA_API void OnSystemComplete(bool bExternalCompletion);
 
-public:
+	//~ Begin INiagaraScalabilityStateProvider interface
+	// Forwards to the private methods above.
+	virtual void ScalabilityActivate(bool bReset, bool bIsScalabilityCull) override { ActivateInternal(bReset, bIsScalabilityCull); }
+	virtual void ScalabilityDeactivate(bool bIsScalabilityCull) override { DeactivateInternal(bIsScalabilityCull); }
+	virtual void ScalabilityDeactivateImmediate(bool bIsScalabilityCull) override { DeactivateImmediateInternal(bIsScalabilityCull); }
+	virtual void ScalabilitySetPaused(bool bPaused, bool bIsScalabilityCull) override { SetPausedInternal(bPaused, bIsScalabilityCull); }
+	virtual void ScalabilityUnregister() override { UnregisterWithScalabilityManager(); }
 
+	virtual FBoxSphereBounds GetScalabilityBounds() const override { return CalcBounds(GetComponentToWorld()); }
+	virtual TOptional<float> GetScalabilityPreviewLODDistance() const override { return GetPreviewLODDistanceEnabled() ? TOptional<float>(GetPreviewLODDistance()) : TOptional<float>(); }
+	virtual bool HasSceneProxy() const override { return GetSceneProxy() != nullptr; }
+	virtual bool ShouldAddToScene() const override { return ShouldComponentAddToScene(); }
+	virtual float GetScalabilityLastRenderTime() const override { return GetLastRenderTime(); }
+	virtual void SetScalabilityLastRenderTime(float TimeSeconds) override { SetLastRenderTime(TimeSeconds); }
+
+	virtual bool SupportsCullProxy() const override { return true; }
+	virtual void CreateScalabilityCullProxy(bool bForce) override { CreateCullProxy(bForce); }
+	virtual void DestroyScalabilityCullProxy() override { DestroyCullProxy(); }
+
+#if WITH_NIAGARA_DEBUGGER
+	virtual void SetCachedScalabilityState(const FNiagaraScalabilityState& InState) override { DebugCachedScalabilityState = InState; }
+#endif
+
+	virtual FString GetScalabilityDebugName() const override { return GetPathName(); }
+	//~ End INiagaraScalabilityStateProvider interface
+
+public:
+	//~ Begin public UActorComponent Interface.
 	NIAGARA_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	NIAGARA_API virtual const UObject* AdditionalStatObject() const override;
 	NIAGARA_API virtual bool IsReadyForOwnerToAutoDestroy() const override;
 	NIAGARA_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	NIAGARA_API virtual void OnComponentCreated() override;
 	NIAGARA_API virtual void PostApplyToComponent() override;
-	//~ End UActorComponent Interface.
+	//~ End public UActorComponent Interface.
 
 	//~ Begin UPrimitiveComponent Interface
 	NIAGARA_API virtual int32 GetNumMaterials() const override;
@@ -917,8 +945,8 @@ public:
 	UFUNCTION(BlueprintGetter)
 	NIAGARA_API bool GetForceLocalPlayerEffect()const;
 
-	inline bool IsRegisteredWithScalabilityManager()const { return ScalabilityManagerHandle != INDEX_NONE; }
-	inline int32 GetScalabilityManagerHandle()const { return ScalabilityManagerHandle; }
+	NIAGARA_API bool IsRegisteredWithScalabilityManager() const;
+	NIAGARA_API int32 GetScalabilityManagerHandle() const;
 
 	inline void BeginUpdateContextReset(){ bDuringUpdateContextReset = true; }
 	inline void EndUpdateContextReset(){ bDuringUpdateContextReset = false; }
@@ -987,9 +1015,6 @@ private:
 	FVector SavedAutoAttachRelativeScale3D;
 
 	FDelegateHandle AssetExposedParametersChangedHandle;
-
-	UNiagaraEffectType* ScalabilityEffectType = nullptr;
-	int32 ScalabilityManagerHandle;
 
 	float ForceUpdateTransformTime;
 	FBox CurrLocalBounds;

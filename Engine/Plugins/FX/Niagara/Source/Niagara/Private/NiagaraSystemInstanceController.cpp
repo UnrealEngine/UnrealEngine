@@ -122,7 +122,7 @@ void FNiagaraSystemInstanceController::CollectPSOPrecacheData(const FPSOPrecache
 	}
 }
 
-void FNiagaraSystemInstanceController::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials)
+void FNiagaraSystemInstanceController::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials) const
 {
 	if (!SystemInstance.IsValid())
 	{

@@ -3,14 +3,14 @@
 #pragma once
 
 #include "InGamePerformanceTracker.h"
-#include "RenderCommandFence.h"
+#include "Misc/AssertionMacros.h"
 #include "NiagaraPlatformSet.h"
 #include "NiagaraPerfBaseline.h"
 #include "NiagaraValidationRule.h"
 #include "NiagaraValidationRuleSet.h"
-#include "Particles/ParticlePerfStats.h"
-
 #include "NiagaraScalabilitySettings.h"
+#include "Particles/ParticlePerfStats.h"
+#include "RenderCommandFence.h"
 
 #include "NiagaraEffectType.generated.h"
 
@@ -351,6 +351,7 @@ struct FNiagaraEmitterScalabilityOverrides
 //////////////////////////////////////////////////////////////////////////
 
 class UNiagaraComponent;
+struct FNiagaraScalabilityManagedEntry;
 struct FNiagaraScalabilityState;
 struct FNiagaraScalabilitySystemData;
 
@@ -366,7 +367,7 @@ class UNiagaraSignificanceHandler : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual void CalculateSignificance(TConstArrayView<UNiagaraComponent*> Components, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices)PURE_VIRTUAL(CalculateSignificance, );
+	virtual void CalculateSignificance(TConstArrayView<FNiagaraScalabilityManagedEntry> Entries, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices) PURE_VIRTUAL(CalculateSignificance, );
 };
 
 /** Significance is determined by the system's distance to the nearest camera. Closer systems are more significant. */
@@ -376,7 +377,7 @@ class UNiagaraSignificanceHandlerDistance : public UNiagaraSignificanceHandler
 	GENERATED_BODY()
 
 public:
-	NIAGARA_API virtual void CalculateSignificance(TConstArrayView<UNiagaraComponent*> Components, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices) override;
+	NIAGARA_API virtual void CalculateSignificance(TConstArrayView<FNiagaraScalabilityManagedEntry> Entries, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices) override;
 };
 
 /** Significance is determined by the system's age. Newer systems are more significant. */
@@ -386,7 +387,7 @@ class UNiagaraSignificanceHandlerAge : public UNiagaraSignificanceHandler
 	GENERATED_BODY()
 
 public:
-	NIAGARA_API virtual void CalculateSignificance(TConstArrayView<UNiagaraComponent*> Components, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices) override;
+	NIAGARA_API virtual void CalculateSignificance(TConstArrayView<FNiagaraScalabilityManagedEntry> Entries, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices) override;
 };
 
 //////////////////////////////////////////////////////////////////////////

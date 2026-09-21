@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "NiagaraScalabilityManager.h"
 #include "NiagaraWorldManager.h"
-#include "NiagaraComponent.h"
+#include "NiagaraScalabilityStateProvider.h"
+#include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
 #include "Particles/FXBudget.h"
 
@@ -96,41 +97,56 @@ FNiagaraScalabilityManager::FNiagaraScalabilityManager()
 
 FNiagaraScalabilityManager::~FNiagaraScalabilityManager()
 {
-	for (UNiagaraComponent* Component : ManagedComponents)
+	for (FNiagaraScalabilityManagedEntry& Entry : ManagedEntries)
 	{
-		if (Component)
+		if (Entry.Instance)
 		{
-			Component->ScalabilityManagerHandle = INDEX_NONE;
+			Entry.Instance->InvalidateScalability();
 		}
 	}
-	ManagedComponents.Empty();
+	ManagedEntries.Empty();
 }
 
 void FNiagaraScalabilityManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(EffectType);
-	Collector.AddReferencedObjects(ManagedComponents);
+	for (FNiagaraScalabilityManagedEntry& Entry : ManagedEntries)
+	{
+		if (Entry.bProviderIsUObject)
+		{
+			Collector.AddReferencedObject(Entry.ProviderUObject);
+		}
+	}
 }
-
 
 void FNiagaraScalabilityManager::PreGarbageCollectBeginDestroy()
 {
-	//After the GC has potentially nulled out references to the components we were tracking we clear them out here.
+	//After the GC has potentially nulled out references to the providers we were tracking we clear them out here.
 	//This should only be in the case where MarkAsGarbage() is called directly. Typical component destruction will unregister in OnComponentDestroyed() or OnUnregister().
 	//Components then just clear their handle in BeginDestroy knowing they've already been removed from the manager.
 	//I would prefer some pre BeginDestroy() callback into the component in which I could cleanly unregister with the manager in all cases but I don't think that's possible.
-	int32 CompIdx = ManagedComponents.Num();
-	while (--CompIdx >= 0)
+	//Entries whose provider is not a UObject are skipped: nothing here can collect them, and they are covered instead
+	//by the provider unregistering in its own teardown plus the backstop ensure in FNiagaraSystemInstance::Cleanup.
+	int32 EntryIdx = ManagedEntries.Num();
+	while (--EntryIdx >= 0)
 	{
-		UNiagaraComponent* Comp = ManagedComponents[CompIdx];
-		if (Comp == nullptr)
+		FNiagaraScalabilityManagedEntry& Entry = ManagedEntries[EntryIdx];
+		if (!Entry.bProviderIsUObject)
 		{
-			//UE_LOGF(LogNiagara, Warning, "Unregister from PreGCBeginDestroy @%d/%d - %ls", CompIdx, ManagedComponents.Num(), *EffectType->GetName());
-			UnregisterAt(CompIdx);
+			continue;
 		}
-		else if (!IsValidChecked(Comp) || Comp->IsUnreachable())
+
+		UObject* ProviderObject = Entry.ProviderUObject;
+		if (!IsValid(ProviderObject) ||  ProviderObject->IsUnreachable())
 		{
-			Unregister(Comp);
+			if (Entry.Instance)
+			{
+				Unregister(*Entry.Instance);
+			}
+			else
+			{
+				UnregisterAt(EntryIdx);
+			}
 		}
 	}
 }
@@ -141,12 +157,21 @@ void FNiagaraScalabilityManager::OnRefreshOwnerAllowsScalability()
 	bRefreshOwnerAllowsScalability = true;
 }
 
-void FNiagaraScalabilityManager::Register(UNiagaraComponent* Component)
+void FNiagaraScalabilityManager::Register(FNiagaraSystemInstance& Instance, INiagaraScalabilityStateProvider& Provider, UObject* ProviderUObject)
 {
-	check(Component->ScalabilityManagerHandle == INDEX_NONE);
-	check(ManagedComponents.Num() == State.Num());
+	check(Instance.GetScalabilityManagerHandle() == INDEX_NONE);
+	check(ManagedEntries.Num() == State.Num());
 
-	Component->ScalabilityManagerHandle = ManagedComponents.Add(Component);
+	const int32 EntryIndex = ManagedEntries.Num();
+
+	FNiagaraScalabilityManagedEntry& NewEntry = ManagedEntries.AddDefaulted_GetRef();
+	NewEntry.Instance = &Instance;
+	NewEntry.Provider = &Provider;
+	NewEntry.ProviderUObject = ProviderUObject;
+	NewEntry.bProviderIsUObject = ProviderUObject != nullptr;
+
+	Instance.SetScalabilityManagerHandle(EntryIndex);
+	Instance.SetScalabilityEffectType(EffectType);
 
 	FNiagaraScalabilityState& NewState = State.AddDefaulted_GetRef();
 	if (WorldMan)
@@ -158,95 +183,103 @@ void FNiagaraScalabilityManager::Register(UNiagaraComponent* Component)
 	}
 
 #if WITH_NIAGARA_DEBUGGER
-	Component->DebugCachedScalabilityState = NewState;
+	Provider.SetCachedScalabilityState(NewState);
 #endif
 
 	if (HasPendingUpdates())
 	{
-		DefaultContext.ComponentRequiresUpdate.Add(true);
+		DefaultContext.EntryRequiresUpdate.Add(true);
 	}
 
 	//Init System Data.
-	GetSystemData(Component->ScalabilityManagerHandle);
-
-	//UE_LOGF(LogNiagara, Warning, "Registered Component %p at index %d", Component, Component->ScalabilityManagerHandle);
+	GetSystemData(Instance.GetScalabilityManagerHandle());
 }
 
-void FNiagaraScalabilityManager::Unregister(UNiagaraComponent* Component)
+void FNiagaraScalabilityManager::Unregister(FNiagaraSystemInstance& Instance)
 {
-	checkf(Component->ScalabilityManagerHandle != INDEX_NONE, TEXT("Component(%s) is not in the scalability manager but is being unregistered.  Asset(%s)."), *GetFullNameSafe(Component), *GetFullNameSafe(Component->GetAsset()));
+	checkf(Instance.GetScalabilityManagerHandle() != INDEX_NONE, TEXT("System instance for Asset(%s) is not in the scalability manager but is being unregistered."), *GetFullNameSafe(Instance.GetSystem()));
 
-	int32 IndexToRemove = Component->ScalabilityManagerHandle;
-	Component->ScalabilityManagerHandle = INDEX_NONE;
+	int32 IndexToRemove = Instance.GetScalabilityManagerHandle();
+	Instance.InvalidateScalability();
 	UnregisterAt(IndexToRemove);
 }
 
 void FNiagaraScalabilityManager::UnregisterAt(int32 IndexToRemove)
 {
-	//UE_LOGF(LogNiagara, Warning, "Unregistering Component %p at index %d (Replaced with %p)", ManagedComponents[IndexToRemove], IndexToRemove, ManagedComponents.Num() > 1 ? ManagedComponents.Last() : nullptr);
-
-	check(ManagedComponents.Num() == State.Num());
-	if (ManagedComponents.IsValidIndex(IndexToRemove))
+	check(ManagedEntries.Num() == State.Num());
+	if (ManagedEntries.IsValidIndex(IndexToRemove))
 	{
-		ManagedComponents.RemoveAtSwap(IndexToRemove);
+		ManagedEntries.RemoveAtSwap(IndexToRemove);
 		State.RemoveAtSwap(IndexToRemove);
 
 		if (HasPendingUpdates())
 		{
-			DefaultContext.ComponentRequiresUpdate.RemoveAtSwap(IndexToRemove);
+			DefaultContext.EntryRequiresUpdate.RemoveAtSwap(IndexToRemove);
 		}
 	}
 	else
 	{
-		UE_LOGF(LogNiagara, Warning, "Attempting to unregister an invalid index from the Scalability Manager. Index: %d - Num: %d", IndexToRemove, ManagedComponents.Num());
+		UE_LOGF(LogNiagara, Warning, "Attempting to unregister an invalid index from the Scalability Manager. Index: %d - Num: %d", IndexToRemove, ManagedEntries.Num());
 	}
 
-	//Redirect the component that is now at IndexToRemove to the correct index.
-	if (ManagedComponents.IsValidIndex(IndexToRemove))
+	//Redirect the entry that RemoveAtSwap moved into IndexToRemove so its instance agrees with where it now sits.
+	if (ManagedEntries.IsValidIndex(IndexToRemove))
 	{
-		if ((ManagedComponents[IndexToRemove] != nullptr))//Possible this has been GCd. It will be removed later if so.
+		if (FNiagaraSystemInstance* SwappedInstance = ManagedEntries[IndexToRemove].Instance)
 		{
-			ManagedComponents[IndexToRemove]->ScalabilityManagerHandle = IndexToRemove;
+			SwappedInstance->SetScalabilityManagerHandle(IndexToRemove);
 		}
 	}
 }
 
-// Note that this function may unregister elements in the ManagedComponents array (if the Component or System are no longer valid).
+// Note that this function may unregister elements in the ManagedEntries array (if the provider or System are no longer valid).
 // Returns false if there was a problem evaluating the specified index and something had to be unregistered
-bool FNiagaraScalabilityManager::EvaluateCullState(FComponentIterationContext& Context, int32 ComponentIndex, int32& UpdateCounter)
+bool FNiagaraScalabilityManager::EvaluateCullState(FEntryIterationContext& Context, int32 EntryIndex, int32& UpdateCounter)
 {
-	check(ManagedComponents.IsValidIndex(ComponentIndex));
-	UNiagaraComponent* Component = ManagedComponents[ComponentIndex];
+	check(ManagedEntries.IsValidIndex(EntryIndex));
+	FNiagaraScalabilityManagedEntry& Entry = ManagedEntries[EntryIndex];
 
-	if (!Component)
+	//Belt and braces GC safety for UObject providers. If someone calls MarkAsGarbage() directly and we get here before
+	//we clear these out in the post GC callback. Non-UObject providers cannot be collected, so there is nothing to test.
+	if (Entry.bProviderIsUObject)
 	{
-		UnregisterAt(ComponentIndex);
-		return false;
-	}
-	//Belt and braces GC safety. If someone calls MarkAsGarbage() directly and we get here before we clear these out in the post GC callback.
-	else if (!IsValid(Component))
-	{
-		Unregister(Component);
-		return false;
+		UObject* ProviderObject = Entry.ProviderUObject;
+		if (!IsValid(ProviderObject))
+		{
+			if (Entry.Instance)
+			{
+				Unregister(*Entry.Instance);
+			}
+			else
+			{
+				UnregisterAt(EntryIndex);
+			}
+			return false;
+		}
 	}
 
-	FNiagaraScalabilityState& CompState = State[ComponentIndex];
+	FNiagaraSystemInstance* Instance = Entry.Instance;
+	check(Instance);
+	INiagaraScalabilityStateProvider* Provider = Entry.Provider;
+	check(Provider);
+
+	FNiagaraScalabilityState& CompState = State[EntryIndex];
 
 	//Don't update if we're doing new systems only and this is not new.
 	//Saves the potential cost of reavaluating every effect in every tick group something new is added.
 	//Though this does mean the sorted significance values will be using out of date distances etc.
 	//I'm somewhat on the fence currently as to whether it's better to pay this cost for correctness.
-	const bool UpdateScalability = Component->ScalabilityManagerHandle == ComponentIndex
+	const bool UpdateScalability = Instance->GetScalabilityManagerHandle() == EntryIndex
 		&& (!Context.bNewOnly || CompState.bNewlyRegistered);
 
 	if (UpdateScalability)
 	{
-		UNiagaraSystem* System = Component->GetAsset();
+		UNiagaraSystem* System = Instance->GetSystem();
 		if (System == nullptr)
 		{
-			UE_LOGF(LogNiagara, Warning, "Niagara System has been destroyed with components still registered to the scalability manager. Unregistering this component.\nComponent: 0x%p - %ls\nEffectType: 0x%p - %ls",
-				Component, *Component->GetName(), EffectType.Get(), *EffectType->GetName());
-			Unregister(Component);
+			UE_LOGF(LogNiagara, Warning, "Niagara System has been destroyed with instances still registered to the scalability manager. Unregistering this instance.\nProvider: %ls\nEffectType: 0x%p - %ls",
+				*Provider->GetScalabilityDebugName(), EffectType.Get(), *EffectType->GetName());
+			Unregister(*Instance);
 			return false;
 		}
 		CompState.bNewlyRegisteredDirty = CompState.bNewlyRegistered;
@@ -254,12 +287,12 @@ bool FNiagaraScalabilityManager::EvaluateCullState(FComponentIterationContext& C
 
 		const FNiagaraSystemScalabilitySettings& Scalability = System->GetScalabilitySettings();
 
-		const FNiagaraScalabilitySystemData& SysData = GetSystemData(ComponentIndex);
+		const FNiagaraScalabilitySystemData& SysData = GetSystemData(EntryIndex);
 
 		CompState.bCulledByInstanceCount = false;
 		CompState.bCulledByDistance = false;
 		CompState.bCulledByVisibility = false;
-		WorldMan->CalculateScalabilityState(System, Scalability, EffectType, Component, false, Context.WorstGlobalBudgetUse, CompState);
+		WorldMan->CalculateScalabilityState(System, Scalability, EffectType, Instance, *Provider, false, Context.WorstGlobalBudgetUse, CompState);
 
 		// components that are not dirty and are culled can be safely skipped because we don't care about their
 		// significance.  We also don't care about the significance of those components that are dirty and culled
@@ -281,12 +314,12 @@ bool FNiagaraScalabilityManager::EvaluateCullState(FComponentIterationContext& C
 	return true;
 }
 
-void FNiagaraScalabilityManager::ProcessSignificance(UNiagaraSignificanceHandler* SignificanceHandler, FComponentIterationContext& Context)
+void FNiagaraScalabilityManager::ProcessSignificance(UNiagaraSignificanceHandler* SignificanceHandler, FEntryIterationContext& Context)
 {
 	// it would be good to get a better estimate for how many indices we're going to need to process
-	Context.SignificanceIndices.Reset(ManagedComponents.Num());
+	Context.SignificanceIndices.Reset(ManagedEntries.Num());
 
-	SignificanceHandler->CalculateSignificance(ManagedComponents, State, SystemData, Context.SignificanceIndices);
+	SignificanceHandler->CalculateSignificance(ManagedEntries, State, SystemData, Context.SignificanceIndices);
 
 	auto ComparePredicate = [&](const FNiagaraScalabilityState& A, const FNiagaraScalabilityState& B)
 	{
@@ -306,7 +339,11 @@ void FNiagaraScalabilityManager::ProcessSignificance(UNiagaraSignificanceHandler
 
 	struct FCullProxyCreateDestroyTask
 	{
-		UNiagaraComponent* Component = nullptr;
+		INiagaraScalabilityStateProvider* Provider = nullptr;
+		//Only set when the provider is a UObject, so the deferred pass below can still check it is alive. Non-UObject
+		//providers cannot be collected between gathering and running these tasks, so they need no equivalent.
+		TWeakObjectPtr<UObject> WeakProviderObject;
+		bool bProviderIsUObject = false;
 		bool bCreate = false;
 	};
 
@@ -314,65 +351,72 @@ void FNiagaraScalabilityManager::ProcessSignificance(UNiagaraSignificanceHandler
 	for (int32 SortedIt = 0; SortedIt < Context.SignificanceIndices.Num(); ++SortedIt)
 	{
 		int32 SortedIdx = Context.SignificanceIndices[SortedIt];
-		UNiagaraComponent* Component = ManagedComponents[SortedIdx];
 		FNiagaraScalabilityState& CompState = State[SortedIdx];
-		UNiagaraSystem* System = Component->GetAsset();
-		const FNiagaraSystemScalabilitySettings& ScalabilitySettings = System->GetScalabilitySettings();
 
-		FNiagaraScalabilitySystemData& SysData = GetSystemData(SortedIdx);
-		if (CompState.bCulled)
+		FNiagaraScalabilityManagedEntry& Entry = ManagedEntries[SortedIdx];
+		FNiagaraSystemInstance* Instance = Entry.Instance;
+		if (UNiagaraSystem* System = Entry.Instance ? Entry.Instance->GetSystem() : nullptr)
 		{
-			if (CompState.IsDirty())
-			{
-				Component->SetSystemSignificanceIndex(INDEX_NONE);
-			}
-		}
-		else
-		{
-			bool bOldCulled = CompState.bCulled;
+			const FNiagaraSystemScalabilitySettings& ScalabilitySettings = System->GetScalabilitySettings();
 
-			WorldMan->SortedSignificanceCull(EffectType, Component, ScalabilitySettings, CompState.Significance, EffectTypeActiveInstances, SysData.InstanceCount, CompState);
-
-			//Inform the component how significant it is so emitters internally can scale based on that information.
-			//e.g. expensive emitters can turn off for all but the N most significant systems.
-			int32 SignificanceIndex = CompState.bCulled ? INDEX_NONE : SysData.InstanceCount - 1;
-			Component->SetSystemSignificanceIndex(SignificanceIndex);
-
-			Context.bHasDirtyState |= CompState.IsDirty();
-		}
-
-		//Gather list of cull proxies to create/destroy. Move outside of this loop as in some code paths we can have components register/unregister and invalidate the SortedIdx.
-		if (ScalabilitySettings.CullProxyMode != ENiagaraCullProxyMode::None)
-		{
-			FCullProxyCreateDestroyTask& NewCullProxyTask = CullProxyTasks.AddDefaulted_GetRef();			
-			NewCullProxyTask.Component = Component;			
-			NewCullProxyTask.bCreate = false;
+			FNiagaraScalabilitySystemData& SysData = GetSystemData(SortedIdx);
 			if (CompState.bCulled)
 			{
-				bool bEnableCullProxy = SysData.CullProxyCount < ScalabilitySettings.MaxSystemProxies
-										&& CompState.bCulledByVisibility == false;//Don't allow proxies on invisible systems. Keep them all for those culled by distance and budget etc.
-				
-				if (bEnableCullProxy)
+				if (CompState.IsDirty())
 				{
-					++SysData.CullProxyCount;
-					NewCullProxyTask.bCreate = true;
+					Instance->SetSystemSignificanceIndex(INDEX_NONE);
+				}
+			}
+			else
+			{
+				bool bOldCulled = CompState.bCulled;
+
+				WorldMan->SortedSignificanceCull(EffectType, *System, ScalabilitySettings, CompState.Significance, EffectTypeActiveInstances, SysData.InstanceCount, CompState);
+
+				//Inform the instance how significant it is so emitters internally can scale based on that information.
+				//e.g. expensive emitters can turn off for all but the N most significant systems.
+				int32 SignificanceIndex = CompState.bCulled ? INDEX_NONE : SysData.InstanceCount - 1;
+				Instance->SetSystemSignificanceIndex(SignificanceIndex);
+
+				Context.bHasDirtyState |= CompState.IsDirty();
+			}
+
+			//Gather list of cull proxies to create/destroy. Move outside of this loop as in some code paths we can have providers register/unregister and invalidate the SortedIdx.
+			if ((ScalabilitySettings.CullProxyMode != ENiagaraCullProxyMode::None) && Entry.Provider->SupportsCullProxy())
+			{
+				FCullProxyCreateDestroyTask& NewCullProxyTask = CullProxyTasks.AddDefaulted_GetRef();
+				NewCullProxyTask.Provider = Entry.Provider;
+				NewCullProxyTask.WeakProviderObject = Entry.ProviderUObject;
+				NewCullProxyTask.bProviderIsUObject = Entry.bProviderIsUObject;
+				NewCullProxyTask.bCreate = false;
+				if (CompState.bCulled)
+				{
+					bool bEnableCullProxy = SysData.CullProxyCount < ScalabilitySettings.MaxSystemProxies
+											&& CompState.bCulledByVisibility == false;//Don't allow proxies on invisible systems. Keep them all for those culled by distance and budget etc.
+				
+					if (bEnableCullProxy)
+					{
+						++SysData.CullProxyCount;
+						NewCullProxyTask.bCreate = true;
+					}
 				}
 			}
 		}
 	}
 
-	//Process any cull proxy creation / destruction here so as to not invalidate the ManagedComponents/SortedIdx as we process.
+	//Process any cull proxy creation / destruction here so as to not invalidate the ManagedEntries/SortedIdx as we process.
 	for(FCullProxyCreateDestroyTask& CullProxyTask : CullProxyTasks)
 	{
-		if(IsValid(CullProxyTask.Component))
+		const bool bProviderStillValid = CullProxyTask.bProviderIsUObject ? IsValid(CullProxyTask.WeakProviderObject.Get()) : true;
+		if (bProviderStillValid)
 		{
 			if (CullProxyTask.bCreate)
 			{
-				CullProxyTask.Component->CreateCullProxy(true);
+				CullProxyTask.Provider->CreateScalabilityCullProxy(true);
 			}
 			else
 			{
-				CullProxyTask.Component->DestroyCullProxy();
+				CullProxyTask.Provider->DestroyScalabilityCullProxy();
 			}
 		}
 	}
@@ -380,9 +424,9 @@ void FNiagaraScalabilityManager::ProcessSignificance(UNiagaraSignificanceHandler
 
 extern int32 GEnableNiagaraGlobalBudgetCulling;
 
-bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 ComponentIndex, ENiagaraCullReaction CullReaction, bool bNewOnly)
+bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 EntryIndex, ENiagaraCullReaction CullReaction, bool bNewOnly)
 {
-	FNiagaraScalabilityState& CompState = State[ComponentIndex];
+	FNiagaraScalabilityState& CompState = State[EntryIndex];
 
 	if (!CompState.IsDirty())
 	{
@@ -396,11 +440,15 @@ bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 ComponentIndex, ENi
 	}
 
 	bool bContinueIteration = true;
-	if (UNiagaraComponent* Component = ManagedComponents[ComponentIndex])
+	FNiagaraScalabilityManagedEntry& Entry = ManagedEntries[EntryIndex];
+	if (FNiagaraSystemInstance* Instance = (Entry.bProviderIsUObject && !::IsValid(Entry.ProviderUObject)) ? nullptr : Entry.Instance)
 	{
+		INiagaraScalabilityStateProvider* Provider = Entry.Provider;
+		check(Provider);
+
 		//If we're using cull proxies then override all deactivates to be immediate. No need to keep state around that won't be used.
 		//TODO: Make this pause instead.
-		FNiagaraScalabilitySystemData& SysData = GetSystemData(ComponentIndex);
+		FNiagaraScalabilitySystemData& SysData = GetSystemData(EntryIndex);
 		if (SysData.bNeedsSignificanceForCulled)
 		{
 			if (CullReaction == ENiagaraCullReaction::Deactivate)
@@ -415,33 +463,35 @@ bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 ComponentIndex, ENi
 
 #if WITH_NIAGARA_DEBUGGER
 		//Tell the debugger about our scalability state.
-		//Unfortunately cannot have the debugger just read the manager state data as components are removed.
-		//To avoid extra copy in future we can have the manager keep another list of recently removed component states which is cleaned up on component destruction.
-		Component->DebugCachedScalabilityState = CompState;
+		//Unfortunately cannot have the debugger just read the manager state data as entries are removed.
+		//To avoid extra copy in future we can have the manager keep another list of recently removed states which is cleaned up on provider destruction.
+		Provider->SetCachedScalabilityState(CompState);
 #endif
 
-		UNiagaraSystem* System = Component->GetAsset();
+		UNiagaraSystem* System = Instance->GetSystem();
 		check(System);
 
 		if (CompState.bCulled)
 		{
+			const FNiagaraScalabilityState KilledState = CompState;
+
 			CompState.Apply();
 
 			bool bKilled = false;
 			switch (CullReaction)
 			{
-			case ENiagaraCullReaction::Deactivate:					Component->DeactivateInternal(false); bKilled = true; break;//We don't increment CompIdx here as this call will remove an entry from ManagedObjects;
-			case ENiagaraCullReaction::DeactivateImmediate:			Component->DeactivateImmediateInternal(false); bKilled = true;  break; //We don't increment CompIdx here as this call will remove an entry from ManagedObjects;
-			case ENiagaraCullReaction::DeactivateResume:			Component->DeactivateInternal(true); break;
-			case ENiagaraCullReaction::DeactivateImmediateResume:	Component->DeactivateImmediateInternal(true); break;
-			case ENiagaraCullReaction::PauseResume:					Component->SetPausedInternal(true,true); break;
+			case ENiagaraCullReaction::Deactivate:					Provider->ScalabilityDeactivate(false); bKilled = true; break;//We don't increment CompIdx here as this call will remove an entry from ManagedEntries;
+			case ENiagaraCullReaction::DeactivateImmediate:			Provider->ScalabilityDeactivateImmediate(false); bKilled = true;  break; //We don't increment CompIdx here as this call will remove an entry from ManagedEntries;
+			case ENiagaraCullReaction::DeactivateResume:			Provider->ScalabilityDeactivate(true); break;
+			case ENiagaraCullReaction::DeactivateImmediateResume:	Provider->ScalabilityDeactivateImmediate(true); break;
+			case ENiagaraCullReaction::PauseResume:					Provider->ScalabilitySetPaused(true,true); break;
 			};
 
 			if (bKilled)
 			{
 				bContinueIteration = false;
 #if WITH_NIAGARA_DEBUGGER
-				WorldMan->GetSystemScalabilityKillCounts(System).Add(Component->DebugCachedScalabilityState);
+				WorldMan->GetSystemScalabilityKillCounts(System).Add(KilledState);
 #endif
 			}
 		}
@@ -451,13 +501,13 @@ bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 ComponentIndex, ENi
 			int32 EffectTypeInstanceMax = 0;
 
 			bool bBudgetCullEnabled = GEnableNiagaraGlobalBudgetCulling && FFXBudget::Enabled() && INiagaraModule::UseGlobalFXBudget();
-			Component->GetAsset()->GetMaxInstanceCounts(SystemInstanceMax, EffectTypeInstanceMax, bBudgetCullEnabled);
+			System->GetMaxInstanceCounts(SystemInstanceMax, EffectTypeInstanceMax, bBudgetCullEnabled);
 
 			//We do not allow new activations if it would blow our instance count limits.
 			//Though we do allow currently running but inactive components to (!IsComplete()) to reactivate
 			const FNiagaraSystemScalabilitySettings& ScalabilitySettings = System->GetScalabilitySettings();
 			bool bAllow = GApplyInstanceCountsRigidly == 0;
-			bAllow = bAllow || Component->IsComplete() == false;
+			bAllow = bAllow || Instance->IsComplete() == false;
 			bAllow = bAllow || (!ScalabilitySettings.bCullMaxInstanceCount || EffectType->NumInstances < EffectTypeInstanceMax);
 			bAllow = bAllow || (!ScalabilitySettings.bCullPerSystemMaxInstanceCount || System->GetActiveInstancesCount() < SystemInstanceMax);
 
@@ -466,15 +516,15 @@ bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 ComponentIndex, ENi
 				CompState.Apply();
 				if (CullReaction == ENiagaraCullReaction::Deactivate || CullReaction == ENiagaraCullReaction::DeactivateImmediate)
 				{
-					UE_LOGF(LogNiagara, Error, "Niagara Component is incorrectly still registered with the scalability manager. %d - %ls ", (int32)CullReaction, *Component->GetAsset()->GetFullName());
+					UE_LOGF(LogNiagara, Error, "Niagara effect is incorrectly still registered with the scalability manager. %d - %ls ", (int32)CullReaction, *System->GetFullName());
 				}
 				else if (CullReaction == ENiagaraCullReaction::PauseResume)
 				{
-					Component->SetPausedInternal(false, true);
+					Provider->ScalabilitySetPaused(false, true);
 				}
 				else
 				{
-					Component->ActivateInternal(false, true);
+					Provider->ScalabilityActivate(false, true);
 				}
 			}
 		}
@@ -486,33 +536,33 @@ bool FNiagaraScalabilityManager::ApplyScalabilityState(int32 ComponentIndex, ENi
 	return bContinueIteration;
 }
 
-void FNiagaraScalabilityManager::UpdateInternal(FComponentIterationContext& Context)
+void FNiagaraScalabilityManager::UpdateInternal(FEntryIterationContext& Context)
 {
 	int32 UpdateCount = 0;
-	if (Context.bProcessAllComponents)
+	if (Context.bProcessAllEntries)
 	{
-		for (int32 ComponentIt = 0; ComponentIt < ManagedComponents.Num();)
+		for (int32 EntryIt = 0; EntryIt < ManagedEntries.Num();)
 		{
-			if (EvaluateCullState(Context, ComponentIt, UpdateCount))
+			if (EvaluateCullState(Context, EntryIt, UpdateCount))
 			{
-				++ComponentIt;
+				++EntryIt;
 			}
 		}
 	}
 	else
 	{
-		for (TConstSetBitIterator<> ComponentIt(Context.ComponentRequiresUpdate); UpdateCount < Context.MaxUpdateCount && ComponentIt;)
+		for (TConstSetBitIterator<> EntryIt(Context.EntryRequiresUpdate); UpdateCount < Context.MaxUpdateCount && EntryIt;)
 		{
-			Context.ComponentRequiresUpdate[ComponentIt.GetIndex()] = false;
+			Context.EntryRequiresUpdate[EntryIt.GetIndex()] = false;
 
-			if (EvaluateCullState(Context, ComponentIt.GetIndex(), UpdateCount))
+			if (EvaluateCullState(Context, EntryIt.GetIndex(), UpdateCount))
 			{
-				++ComponentIt;
+				++EntryIt;
 			}
 		}
 	}
 
-	if (Context.bProcessAllComponents || !Context.ComponentRequiresUpdate.Contains(true))
+	if (Context.bProcessAllEntries || !Context.EntryRequiresUpdate.Contains(true))
 	{
 		bool bProcessSignificance = Context.bRequiresGlobalSignificancePass && EffectType->SignificanceHandler;
 		if (bProcessSignificance)
@@ -544,10 +594,10 @@ void FNiagaraScalabilityManager::UpdateInternal(FComponentIterationContext& Cont
 
 			//We have to do another pass if we've not processed everything yet. 
 			//Might want to move to having a separate index list for dirty components
-			if(CompIdx < ManagedComponents.Num())
+			if(CompIdx < ManagedEntries.Num())
 			{
 				CompIdx = 0;
-				while (CompIdx < ManagedComponents.Num())
+				while (CompIdx < ManagedEntries.Num())
 				{
 					if (ApplyScalabilityState(CompIdx, CullReaction, Context.bNewOnly))
 					{
@@ -559,7 +609,7 @@ void FNiagaraScalabilityManager::UpdateInternal(FComponentIterationContext& Cont
 			Context.bHasDirtyState = false;
 		}
 
-		Context.ComponentRequiresUpdate.Reset();
+		Context.EntryRequiresUpdate.Reset();
 	}
 }
 
@@ -573,7 +623,7 @@ void FNiagaraScalabilityManager::Update(float DeltaSeconds, bool bNewOnly)
 		SystemDataIndexMap.Reset();
 		SystemData.Reset();
 
-		for (int32 CompIdx = 0; CompIdx < ManagedComponents.Num(); ++CompIdx)
+		for (int32 CompIdx = 0; CompIdx < ManagedEntries.Num(); ++CompIdx)
 		{
 			GetSystemData(CompIdx, true);
 		}
@@ -582,12 +632,12 @@ void FNiagaraScalabilityManager::Update(float DeltaSeconds, bool bNewOnly)
 	bool bShutdown = EffectType == nullptr || FNiagaraWorldManager::GetScalabilityCullingMode() == ENiagaraScalabilityCullingMode::Disabled;
 	if (bShutdown)
 	{
-		while (ManagedComponents.Num())
+		for (int32 EntryIt = ManagedEntries.Num() - 1; EntryIt >= 0; --EntryIt)
 		{
-			ManagedComponents.Last()->UnregisterWithScalabilityManager();
+			ManagedEntries[EntryIt].Provider->ScalabilityUnregister();
 		}
 
-		check(ManagedComponents.Num() == 0);
+		check(ManagedEntries.Num() == 0);
 		check(State.Num() == 0);
 		LastUpdateTime = 0.0;
 		return;
@@ -603,13 +653,13 @@ void FNiagaraScalabilityManager::Update(float DeltaSeconds, bool bNewOnly)
 			return;
 		}
 
-		FComponentIterationContext NewComponentContext;
-		NewComponentContext.bNewOnly = true;
-		NewComponentContext.bProcessAllComponents = true;
+		FEntryIterationContext NewEntryContext;
+		NewEntryContext.bNewOnly = true;
+		NewEntryContext.bProcessAllEntries = true;
 		EffectType->bNewSystemsSinceLastScalabilityUpdate = false;
-		NewComponentContext.WorstGlobalBudgetUse = WorstGlobalBudgetUse;
+		NewEntryContext.WorstGlobalBudgetUse = WorstGlobalBudgetUse;
 
-		UpdateInternal(NewComponentContext);
+		UpdateInternal(NewEntryContext);
 		return;
 	}
 	else if (EffectType->UpdateFrequency == ENiagaraScalabilityUpdateFrequency::SpawnOnly)
@@ -622,9 +672,9 @@ void FNiagaraScalabilityManager::Update(float DeltaSeconds, bool bNewOnly)
 	const float UpdatePeriod = GetScalabilityUpdatePeriod(EffectType->UpdateFrequency);
 
 	const bool bResetUpdate = bRefreshOwnerAllowsScalability || EffectType->UpdateFrequency == ENiagaraScalabilityUpdateFrequency::Continuous
-		|| ((TimeSinceUpdate >= UpdatePeriod) && !DefaultContext.ComponentRequiresUpdate.Contains(true));
+		|| ((TimeSinceUpdate >= UpdatePeriod) && !DefaultContext.EntryRequiresUpdate.Contains(true));
 
-	const int32 ComponentCount = ManagedComponents.Num();
+	const int32 EntryCount = ManagedEntries.Num();
 
 	if (bResetUpdate)
 	{
@@ -634,27 +684,27 @@ void FNiagaraScalabilityManager::Update(float DeltaSeconds, bool bNewOnly)
 		DefaultContext.bNewOnly = false;
 		DefaultContext.bRequiresGlobalSignificancePass = false;
 
-		DefaultContext.MaxUpdateCount = GetMaxUpdatesPerFrame(EffectType, ComponentCount, UpdatePeriod, DeltaSeconds);
-		DefaultContext.bProcessAllComponents = bRefreshOwnerAllowsScalability || DefaultContext.MaxUpdateCount == ComponentCount;
+		DefaultContext.MaxUpdateCount = GetMaxUpdatesPerFrame(EffectType, EntryCount, UpdatePeriod, DeltaSeconds);
+		DefaultContext.bProcessAllEntries = bRefreshOwnerAllowsScalability || DefaultContext.MaxUpdateCount == EntryCount;
 
-		if (DefaultContext.bProcessAllComponents)
+		if (DefaultContext.bProcessAllEntries)
 		{
-			DefaultContext.ComponentRequiresUpdate.Reset();
+			DefaultContext.EntryRequiresUpdate.Reset();
 		}
 		else
 		{
-			DefaultContext.ComponentRequiresUpdate.Init(true, ComponentCount);
+			DefaultContext.EntryRequiresUpdate.Init(true, EntryCount);
 		}
 	}
 	// if we're doing a partial update, then define how much we need to process this iteration
-	else if (DefaultContext.ComponentRequiresUpdate.Num())
+	else if (DefaultContext.EntryRequiresUpdate.Num())
 	{
-		DefaultContext.MaxUpdateCount = GetMaxUpdatesPerFrame(EffectType, DefaultContext.ComponentRequiresUpdate.CountSetBits(), UpdatePeriod, DeltaSeconds);
+		DefaultContext.MaxUpdateCount = GetMaxUpdatesPerFrame(EffectType, DefaultContext.EntryRequiresUpdate.CountSetBits(), UpdatePeriod, DeltaSeconds);
 
-		if (DefaultContext.MaxUpdateCount == ComponentCount)
+		if (DefaultContext.MaxUpdateCount == EntryCount)
 		{
-			DefaultContext.bProcessAllComponents = true;
-			DefaultContext.ComponentRequiresUpdate.Reset();
+			DefaultContext.bProcessAllEntries = true;
+			DefaultContext.EntryRequiresUpdate.Reset();
 		}
 	}
 	else
@@ -675,14 +725,22 @@ void FNiagaraScalabilityManager::Update(float DeltaSeconds, bool bNewOnly)
 	bRefreshOwnerAllowsScalability = false;
 }
 
-FNiagaraScalabilitySystemData& FNiagaraScalabilityManager::GetSystemData(int32 ComponentIndex, bool bForceRefresh)
+FNiagaraScalabilitySystemData& FNiagaraScalabilityManager::GetSystemData(int32 EntryIndex, bool bForceRefresh)
 {
-	FNiagaraScalabilityState& CompState = State[ComponentIndex];
+	check(ManagedEntries.IsValidIndex(EntryIndex));
+
+	FNiagaraScalabilityState& CompState = State[EntryIndex];
 
 	if (CompState.SystemDataIndex == INDEX_NONE || bForceRefresh)
 	{
-		UNiagaraComponent* Component = ManagedComponents[ComponentIndex];
-		UNiagaraSystem* System = Component->GetAsset();
+		UNiagaraSystem* System = nullptr;
+
+		if (ManagedEntries.IsValidIndex(EntryIndex))
+		{
+			const FNiagaraScalabilityManagedEntry& Entry = ManagedEntries[EntryIndex];
+			System = Entry.Instance ? Entry.Instance->GetSystem() : nullptr;
+		}
+
 		int32* SysDataIndex = SystemDataIndexMap.Find(System);
 		if (SysDataIndex == nullptr)
 		{
@@ -691,8 +749,11 @@ FNiagaraScalabilitySystemData& FNiagaraScalabilityManager::GetSystemData(int32 C
 			SystemDataIndexMap.Add(System) = CompState.SystemDataIndex;			
 
 			FNiagaraScalabilitySystemData& NewSystemData = SystemData.AddDefaulted_GetRef();
-			NewSystemData.bNeedsSignificanceForActiveOrDirty = System->NeedsSortedSignificanceCull();
-			NewSystemData.bNeedsSignificanceForCulled = System->NeedsSortedSignificanceCull() && System->GetScalabilitySettings().CullProxyMode != ENiagaraCullProxyMode::None;
+			if (System)
+			{
+				NewSystemData.bNeedsSignificanceForActiveOrDirty = System->NeedsSortedSignificanceCull();
+				NewSystemData.bNeedsSignificanceForCulled = System->NeedsSortedSignificanceCull() && System->GetScalabilitySettings().CullProxyMode != ENiagaraCullProxyMode::None;
+			}
 		}
 		else
 		{
@@ -717,6 +778,12 @@ void FNiagaraScalabilityManager::InvalidateCachedSystemData()
 	bRefreshCachedSystemData = true;
 }
 
+bool FNiagaraScalabilityManager::OwnsInstance(const FNiagaraSystemInstance& Instance) const
+{
+	const int32 EntryIndex = Instance.GetScalabilityManagerHandle();
+	return ManagedEntries.IsValidIndex(EntryIndex) && ManagedEntries[EntryIndex].Instance == &Instance;
+}
+
 void FNiagaraScalabilityManager::Dump()
 {
 	FString DetailString;
@@ -736,9 +803,9 @@ void FNiagaraScalabilityManager::Dump()
 		int32 NumCulledByVisibility;
 	}Summary;
 
-	for (int32 i = 0; i < ManagedComponents.Num(); ++i)
+	for (int32 i = 0; i < ManagedEntries.Num(); ++i)
 	{
-		UNiagaraComponent* Comp = ManagedComponents[i];
+		FNiagaraScalabilityManagedEntry& Entry = ManagedEntries[i];
 		FNiagaraScalabilityState& CompState = State[i];
 
 		FString CulledStr = TEXT("Active:");
@@ -763,15 +830,15 @@ void FNiagaraScalabilityManager::Dump()
 			++Summary.NumCulledByVisibility;
 		}
 
-		DetailString += FString::Printf(TEXT("| %s | Sig: %2.4f | %p | %s | %s |\n"), *CulledStr, CompState.Significance, Comp, *Comp->GetAsset()->GetPathName(), *Comp->GetPathName());
+		DetailString += FString::Printf(TEXT("| %s | Sig: %2.4f | %p | %s | %s |\n"), *CulledStr, CompState.Significance, Entry.Instance, *GetPathNameSafe(Entry.Instance->GetSystem()), *Entry.Provider->GetScalabilityDebugName());
 	}
 
 	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------");
 	UE_LOGF(LogNiagara, Display, "Effect Type: %ls", *EffectType->GetPathName());
 	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------");
 	UE_LOGF(LogNiagara, Display, "| Summary for managed systems of this effect type. Does NOT inclued all possible Niagara FX in scene. |");
-	UE_LOGF(LogNiagara, Display, "| Num Managed Components: %d |", ManagedComponents.Num());
-	UE_LOGF(LogNiagara, Display, "| Num Active: %d |", ManagedComponents.Num() - Summary.NumCulled);
+	UE_LOGF(LogNiagara, Display, "| Num Managed Effects: %d |", ManagedEntries.Num());
+	UE_LOGF(LogNiagara, Display, "| Num Active: %d |", ManagedEntries.Num() - Summary.NumCulled);
 	UE_LOGF(LogNiagara, Display, "| Num Culled: %d |", Summary.NumCulled);
 	UE_LOGF(LogNiagara, Display, "| Num Culled By Distance: %d |", Summary.NumCulledByDistance);
 	UE_LOGF(LogNiagara, Display, "| Num Culled By Instance Count: %d |", Summary.NumCulledByInstanceCount);
@@ -805,9 +872,8 @@ void FNiagaraScalabilityManager::CSVProfilerUpdate(FCsvProfiler* CSVProfiler)
 	int32 NumByVisibility = 0;
 	int32 NumByBudget = 0;
 
-	for (int32 i = 0; i < ManagedComponents.Num(); ++i)
+	for (int32 i = 0; i < ManagedEntries.Num(); ++i)
 	{
-		UNiagaraComponent* Comp = ManagedComponents[i];
 		FNiagaraScalabilityState& CompState = State[i];
 
 		NumCulled += CompState.bCulled ? 1 : 0;
@@ -818,7 +884,7 @@ void FNiagaraScalabilityManager::CSVProfilerUpdate(FCsvProfiler* CSVProfiler)
 
 		if(CompState.bCulled)
 		{
-			UNiagaraSystem* System = Comp->GetAsset();
+			UNiagaraSystem* System = ManagedEntries[i].Instance->GetSystem();
 			FParticlePerfStats* Stats = FParticlePerfStatsManager::GetSystemPerfStats(System);
 			CSVProfiler->RecordCustomStat(Stats->CSVStat_Culled, CSV_CATEGORY_INDEX(Particles), 1, ECsvCustomStatOp::Accumulate);
 		}

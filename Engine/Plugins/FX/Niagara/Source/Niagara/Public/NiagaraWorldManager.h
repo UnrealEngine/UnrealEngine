@@ -30,6 +30,8 @@ class UWorld;
 class UNiagaraParameterCollection;
 class UNiagaraParameterCollectionInstance;
 class UNiagaraComponentPool;
+class FNiagaraSystemInstance;
+class INiagaraScalabilityStateProvider;
 struct FNiagaraScalabilityState;
 class UNiagaraDataChannelHandler;
 class UNiagaraDataManager;
@@ -205,18 +207,17 @@ public:
 	inline UWorld* GetWorld()const { return World; }
 
 	//Various helper functions for scalability culling.
-	
-	void RegisterWithScalabilityManager(UNiagaraComponent* Component, UNiagaraEffectType* EffectType);
-	void UnregisterWithScalabilityManager(UNiagaraComponent* Component, UNiagaraEffectType* EffectType);
+	void RegisterWithScalabilityManager(FNiagaraSystemInstance& Instance, INiagaraScalabilityStateProvider& Provider, UObject* HostUObject, UNiagaraEffectType* EffectType);
+	void UnregisterWithScalabilityManager(FNiagaraSystemInstance& Instance, UNiagaraEffectType* EffectType);
 
 	/** Should we cull an instance of this system at the passed location before it's even been spawned? */
 	NIAGARA_API bool ShouldPreCull(UNiagaraSystem* System, UNiagaraComponent* Component);
 	NIAGARA_API bool ShouldPreCull(UNiagaraSystem* System, FVector Location);
 
-	void CalculateScalabilityState(UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, UNiagaraEffectType* EffectType, UNiagaraComponent* Component, bool bIsPreCull, float WorstGlobalBudgetUse, FNiagaraScalabilityState& OutState);
+	void CalculateScalabilityState(UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, UNiagaraEffectType* EffectType, FNiagaraSystemInstance* Instance, INiagaraScalabilityStateProvider& Provider, bool bIsPreCull, float WorstGlobalBudgetUse, FNiagaraScalabilityState& OutState);
 	void CalculateScalabilityState(UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, UNiagaraEffectType* EffectType, FVector Location, bool bIsPreCull, float WorstGlobalBudgetUse, FNiagaraScalabilityState& OutState);
 
-	/*inline*/ void SortedSignificanceCull(UNiagaraEffectType* EffectType, UNiagaraComponent* Component, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, float Significance, int32& EffectTypeInstCount, uint16& SystemInstCount, FNiagaraScalabilityState& OutState);
+	/*inline*/ void SortedSignificanceCull(UNiagaraEffectType* EffectType, UNiagaraSystem& System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, float Significance, int32& EffectTypeInstCount, uint16& SystemInstCount, FNiagaraScalabilityState& OutState);
 
 	void DumpScalabilityState();
 
@@ -382,13 +383,13 @@ private:
 	bool CanPreCull(UNiagaraEffectType* EffectType);
 
 	void DistanceCull(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FVector Location, FNiagaraScalabilityState& OutState);
-	void DistanceCull(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, UNiagaraComponent* Component, FNiagaraScalabilityState& OutState);
+	void DistanceCull(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FNiagaraSystemInstance* Instance, INiagaraScalabilityStateProvider& Provider, FNiagaraScalabilityState& OutState);
 	void ViewBasedCulling(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FSphere BoundingSphere, float ComponentTimeSinceRendered, bool bIsPrecull, FNiagaraScalabilityState& OutState);
 	void InstanceCountCull(UNiagaraEffectType* EffectType, UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FNiagaraScalabilityState& OutState);
 	void GlobalBudgetCull(const FNiagaraSystemScalabilitySettings& ScalabilitySettings, float WorstGlobalBudgetUse, FNiagaraScalabilityState& OutState);
 
 	// Returns scalability state if one exists, this function is not designed for runtime performance and for debugging only
-	bool GetScalabilityState(UNiagaraComponent* Component, FNiagaraScalabilityState& OutState) const;
+	bool GetScalabilityState(const FNiagaraSystemInstance* Instance, FNiagaraScalabilityState& OutState) const;
 
 	void HandleCSVStats(float DeltaSeconds);
 
@@ -441,7 +442,8 @@ private:
 	bool bScalabilityManagersLocked = false;
 #endif
 
-	TMap<TObjectPtr<UNiagaraEffectType>, FNiagaraScalabilityManager> ScalabilityManagers;
+	using FScalabilityManagerMap = TMap<TObjectPtr<UNiagaraEffectType>, FNiagaraScalabilityManager>;
+	FScalabilityManagerMap ScalabilityManagers;
 
 	TMap<FName, TObjectPtr<UNiagaraDataManager>> DataManagers;
 

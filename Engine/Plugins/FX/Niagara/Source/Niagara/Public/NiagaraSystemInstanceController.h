@@ -89,7 +89,7 @@ public:
 
 	FNiagaraSystemInstanceID GetSystemInstanceID() const { ensure(IsValid()); return SystemInstance->GetId(); }
 	
-	void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials);
+	void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials) const;
 	UMaterialInterface* GetMaterialOverride(const UNiagaraRendererProperties* InProps, int32 InMaterialSubIndex) const;
 	void SetOnMaterialsUpdated(const FOnMaterialsUpdated& Delegate) { OnMaterialsUpdatedDelegate = Delegate; }
 

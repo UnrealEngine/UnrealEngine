@@ -7,6 +7,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraCustomVersion.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
 #include "UObject/UObjectIterator.h"
 
@@ -292,9 +293,9 @@ FNiagaraEmitterScalabilityOverride::FNiagaraEmitterScalabilityOverride()
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEffectType)
 
-void UNiagaraSignificanceHandlerDistance::CalculateSignificance(TConstArrayView<UNiagaraComponent*> Components, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices)
+void UNiagaraSignificanceHandlerDistance::CalculateSignificance(TConstArrayView<FNiagaraScalabilityManagedEntry> Entries, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices)
 {
-	const int32 ComponentCount = Components.Num();
+	const int32 ComponentCount = Entries.Num();
 	check(ComponentCount == OutState.Num());
 
 	for (int32 CompIdx = 0; CompIdx < ComponentCount; ++CompIdx)
@@ -310,16 +311,19 @@ void UNiagaraSignificanceHandlerDistance::CalculateSignificance(TConstArrayView<
 		}
 		else
 		{
-			UNiagaraComponent* Component = Components[CompIdx];
+			const TOptional<float> PreviewLODDistance = Entries[CompIdx].Provider ?
+				Entries[CompIdx].Provider->GetScalabilityPreviewLODDistance()
+				: TOptional<float>();
 
 			float LODDistance = 0.0f;
-			if (Component->bEnablePreviewLODDistance)
+
+			if (PreviewLODDistance.IsSet())
 			{
-				LODDistance = Component->PreviewLODDistance;
+				LODDistance = *PreviewLODDistance;
 			}
-			else if (FNiagaraSystemInstanceControllerConstPtr Controller = Component->GetSystemInstanceController())
+			else if (Entries[CompIdx].Instance)
 			{
-				LODDistance = Controller->GetLODDistance();
+				LODDistance = Entries[CompIdx].Instance->GetLODDistance();
 			}
 
 			State.Significance = LODDistance > 0.0f ? 1.0f / LODDistance : 0.0f;
@@ -332,9 +336,9 @@ void UNiagaraSignificanceHandlerDistance::CalculateSignificance(TConstArrayView<
 	}
 }
 
-void UNiagaraSignificanceHandlerAge::CalculateSignificance(TConstArrayView<UNiagaraComponent*> Components, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices)
+void UNiagaraSignificanceHandlerAge::CalculateSignificance(TConstArrayView<FNiagaraScalabilityManagedEntry> Entries, TArrayView<FNiagaraScalabilityState> OutState, TConstArrayView<FNiagaraScalabilitySystemData> SystemData, TArray<int32>& OutIndices)
 {
-	const int32 ComponentCount = Components.Num();
+	const int32 ComponentCount = Entries.Num();
 	check(ComponentCount == OutState.Num());
 
 	for (int32 CompIdx = 0; CompIdx < ComponentCount; ++CompIdx)
@@ -347,15 +351,10 @@ void UNiagaraSignificanceHandlerAge::CalculateSignificance(TConstArrayView<UNiag
 		{
 			State.Significance = 0.0f;
 		}
-		else
+		else if (Entries[CompIdx].Instance)
 		{
-			UNiagaraComponent* Component = Components[CompIdx];
-
-			if (FNiagaraSystemInstanceControllerConstPtr Controller = Component->GetSystemInstanceController())
-			{
-				const float Age = Controller->GetAge();
-				State.Significance = Age > 0.0f ? 1.0f / Age : 0.0f;
-			}
+			const float Age = Entries[CompIdx].Instance->GetAge();
+			State.Significance = Age > 0.0f ? 1.0f / Age : 0.0f;
 		}
 
 		if (AddIndex)

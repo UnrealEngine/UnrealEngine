@@ -8,22 +8,27 @@
 #include "NiagaraScalabilityManager.generated.h"
 
 class FNiagaraWorldManager;
+class FNiagaraSystemInstance;
+class INiagaraScalabilityStateProvider;
 class UNiagaraSystem;
-class UNiagaraComponent;
 class FReferenceCollector;
 
-struct FComponentIterationContext
+struct FNiagaraScalabilityManagedEntry
 {
-	TArray<int32> SignificanceIndices;
-	TBitArray<> ComponentRequiresUpdate;
+	/** Never null while registered. FNiagaraSystemInstance::Cleanup ensures against being destroyed registered. */
+	FNiagaraSystemInstance* Instance = nullptr;
 
-	int32 MaxUpdateCount = 0;
-	float WorstGlobalBudgetUse = 0.0f;
+	/** Never null while registered. Unregistered explicitly by the provider during its own teardown. */
+	INiagaraScalabilityStateProvider* Provider = nullptr;
 
-	bool bNewOnly = false;
-	bool bProcessAllComponents = false;
-	bool bHasDirtyState = false;
-	bool bRequiresGlobalSignificancePass = false;
+	/**
+	 * Garbage collection mirror for hosts that are UObjects, added by AddReferencedObjects. Null for hosts that
+	 * are not.
+	 */
+	TObjectPtr<UObject> ProviderUObject;
+
+	/** Flag to indicate whether we should be using the ProviderUObject path */
+	uint8 bProviderIsUObject : 1 = false;
 };
 
 /** Working data and cached scalability relevant state for UNiagaraSystems. */
@@ -54,8 +59,7 @@ struct FNiagaraScalabilityManager
 	UPROPERTY(transient)
 	TObjectPtr<UNiagaraEffectType> EffectType;
 
-	UPROPERTY(transient)
-	TArray<TObjectPtr<UNiagaraComponent>>  ManagedComponents;
+	TArray<FNiagaraScalabilityManagedEntry> ManagedEntries;
 
 	TArray<FNiagaraScalabilityState> State;
 
@@ -70,15 +74,18 @@ struct FNiagaraScalabilityManager
 	FNiagaraScalabilityManager();
 	~FNiagaraScalabilityManager();
 	void Update(float DeltaSeconds, bool bNewOnly);
-	void Register(UNiagaraComponent* Component);
-	void Unregister(UNiagaraComponent* Component);
+
+	/** ProviderUObject is the provider as a UObject where it is one, so the post GC sweep can still see it. */
+	void Register(FNiagaraSystemInstance& Instance, INiagaraScalabilityStateProvider& Provider, UObject* ProviderUObject);
+	void Unregister(FNiagaraSystemInstance& Instance);
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	void PreGarbageCollectBeginDestroy();
 
 	void OnRefreshOwnerAllowsScalability();
 
-	int32 NumRegisteredComponents()const { return ManagedComponents.Num(); }
+	int32 NumRegisteredEntries() const { return ManagedEntries.Num(); }
+	bool OwnsInstance(const FNiagaraSystemInstance& Instance) const;
 
 	void Dump();
 
@@ -93,17 +100,31 @@ struct FNiagaraScalabilityManager
 	void InvalidateCachedSystemData();
 
 private: 
+	struct FEntryIterationContext
+	{
+		TArray<int32> SignificanceIndices;
+		TBitArray<> EntryRequiresUpdate;
+
+		int32 MaxUpdateCount = 0;
+		float WorstGlobalBudgetUse = 0.0f;
+
+		uint8 bNewOnly : 1 = false;
+		uint8 bProcessAllEntries : 1 = false;
+		uint8 bHasDirtyState : 1 = false;
+		uint8 bRequiresGlobalSignificancePass : 1 = false;
+	};
+
 	void UnregisterAt(int32 IndexToRemove);
-	bool HasPendingUpdates() const { return DefaultContext.ComponentRequiresUpdate.Num() > 0; }
+	bool HasPendingUpdates() const { return DefaultContext.EntryRequiresUpdate.Num() > 0; }
 
-	void UpdateInternal(FComponentIterationContext& Context);
-	bool EvaluateCullState(FComponentIterationContext& Context, int32 ComponentIndex, int32& UpdateCounter);
-	void ProcessSignificance(UNiagaraSignificanceHandler* SignificanceHandler, FComponentIterationContext& Context);
-	bool ApplyScalabilityState(int32 ComponentIndex, ENiagaraCullReaction CullReaction, bool bNewOnly);
+	void UpdateInternal(FEntryIterationContext& Context);
+	bool EvaluateCullState(FEntryIterationContext& Context, int32 EntryIndex, int32& UpdateCounter);
+	void ProcessSignificance(UNiagaraSignificanceHandler* SignificanceHandler, FEntryIterationContext& Context);
+	bool ApplyScalabilityState(int32 EntryIndex, ENiagaraCullReaction CullReaction, bool bNewOnly);
 
-	FNiagaraScalabilitySystemData& GetSystemData(int32 ComponentIndex, bool bForceRefresh=false);
+	FNiagaraScalabilitySystemData& GetSystemData(int32 EntryIndex, bool bForceRefresh=false);
 
-	FComponentIterationContext DefaultContext;
+	FEntryIterationContext DefaultContext;
 
 	bool bRefreshCachedSystemData;
 };

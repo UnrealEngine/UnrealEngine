@@ -139,6 +139,7 @@ FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& 
 	  , bLODDistanceIsValid(false)
 	  , bLODDistanceIsOverridden(false)
 	  , bPooled(bInPooled)
+	  , bOwnerVisible(true)
 #if WITH_EDITOR
 	  , bNeedsUIResync(false)
 #endif
@@ -1171,6 +1172,23 @@ FNiagaraSystemInstance::~FNiagaraSystemInstance()
 	//FlushRenderingCommands();
 
 	Cleanup();
+
+	// Hosts are required to unregister in their own teardown, before releasing us.
+	if (!ensureMsgf(
+		ScalabilityManagerHandle == INDEX_NONE,
+		TEXT("Niagara system instance for %s was destroyed while still registered with the scalability manager (handle %d). Its host failed to unregister."),
+		*GetNameSafe(System),
+		ScalabilityManagerHandle))
+	{
+		if (FNiagaraWorldManager* WorldManager = GetWorldManager())
+		{
+			WorldManager->UnregisterWithScalabilityManager(*this, ScalabilityEffectType.Get());
+		}
+
+		//Even if the manager or the effect type had already gone away, stop claiming to hold an entry.
+		ScalabilityManagerHandle = INDEX_NONE;
+		ScalabilityEffectType = nullptr;
+	}
 
 // #if WITH_EDITOR
 // 	OnDestroyedDelegate.Broadcast();
