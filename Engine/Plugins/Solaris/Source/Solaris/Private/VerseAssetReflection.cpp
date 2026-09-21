@@ -134,8 +134,10 @@ static EAccessLevel CombineAccessLevels(EAccessLevel TypeAccessLevel, EAssetAcce
 EAccessLevel FAsset::GetAccessLevel() const
 {
 	EAccessLevel TypeAccessLevel = Type.GetAccessLevel();
-	EAssetAccessSpecifier DataAccessLevel = Data.GetAssetAccessSpecifier();
-	return CombineAccessLevels(TypeAccessLevel, DataAccessLevel);
+
+	// Redirectors generate an alias that must take the target's data access specifier.
+	const FAssetData& DataToUse = (Data.IsRedirector() && RedirectorTarget.IsValid()) ? RedirectorTarget : Data;
+	return CombineAccessLevels(TypeAccessLevel, DataToUse.GetAssetAccessSpecifier());
 }
 
 uLang::CUTF8String FDefinition::GetNameAndAccessAsString(const FInstancedAssetReflectionInput& Input) const

@@ -754,7 +754,7 @@ namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
-static const FGuid GAssetManifestCacheVersion(0x682D57E4, 0x6E634BF3, 0xACEF3679, 0x74C4EEB7);
+static const FGuid GAssetManifestCacheVersion(0x9B4E12C8, 0x0A7D46F1, 0x8D53BE29, 0x67C0A415);
 static const FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
 
 // Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.
@@ -812,6 +812,14 @@ namespace
 		return !Reader.IsError();
 	}
 
+	// Redirectors generate an alias based on the target's path, type and access specifier.
+	static void AddRedirectorDDCKeyData(UE::DerivedData::FCacheKeyBuilder& KeyBuilder, const FAssetData& RedirectorTargetData)
+	{
+		KeyBuilder << RedirectorTargetData.GetObjectPathString();
+		KeyBuilder << RedirectorTargetData.AssetClassPath.ToString();
+		KeyBuilder << static_cast<uint8>(RedirectorTargetData.GetAssetAccessSpecifier());
+	}
+
 	// Build a per-asset DDC key.
 	// PackageSavedHash is the .uasset file hash.
 	// SiblingContextHash captures the runtime type system state so that cooked and uncooked
@@ -821,7 +829,8 @@ namespace
 		const FAssetData& AssetData,
 		const FIoHash& PackageSavedHash,
 		const FGeneratorContext& Context,
-		const FIoHash& SiblingContextHash)
+		const FIoHash& SiblingContextHash,
+		const FAssetData& RedirectorTargetData = {})
 	{
 		UE::DerivedData::FCacheKeyBuilder KeyBuilder;
 		KeyBuilder << GAssetManifestCacheVersion;
@@ -831,6 +840,12 @@ namespace
 		KeyBuilder << ObjectPath;
 		KeyBuilder << PackageSavedHash;
 		KeyBuilder << SiblingContextHash;
+
+		if (RedirectorTargetData.IsValid())
+		{
+			// Redirectors depend on their target's data, too.
+			AddRedirectorDDCKeyData(KeyBuilder, RedirectorTargetData);
+		}
 
 		// // Tri-state, uses 2 bits.  Clamped to avoid spilling into other bits on out of range values.
 		const uint16 AssetRemapBits = (uint8)FMath::Min((uint32)GEnableVerseRelativeAssetRemapping, 3u);
@@ -1252,7 +1267,8 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 				{
 					UE::FSharedString ObjectPath = UE::FSharedString(AssetData.GetObjectPathString());
 					const FIoHash SavedHash = PackageData->GetPackageSavedHash();
-					Ctx.AssetDDCKeys.Add(ObjectPath, BuildAssetDDCKey(AssetData, SavedHash, Ctx, SiblingContextHash));
+					const FAssetData RedirectorTargetData = Ctx.bAllowRedirectorReflection && AssetData.IsRedirector() ? ResolveRedirector(AssetData) : FAssetData();
+					Ctx.AssetDDCKeys.Add(ObjectPath, BuildAssetDDCKey(AssetData, SavedHash, Ctx, SiblingContextHash, RedirectorTargetData));
 				}
 			}
 
