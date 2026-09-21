@@ -7,7 +7,7 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "Misc/VarArgs.h"
-#include "String/FormatStringSan.h" // IWYU pragma: export
+#include "String/FormatStringSan.h"
 #include "Templates/EnableIf.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsValidVariadicFunctionArg.h"

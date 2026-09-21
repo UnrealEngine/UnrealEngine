@@ -2,11 +2,11 @@
 
 #pragma once
 
-// IWYU pragma: begin_exports
-
 #include "CoreTypes.h"
 #include "Misc/Build.h"
 #include <type_traits>
+
+// IWYU pragma: begin_exports
 
 // Formatters
 class FBinaryArchiveFormatter;

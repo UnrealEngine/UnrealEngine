@@ -2,6 +2,8 @@
 
 // This code was moved from LogMacros.h in 6.0.
 // It should be moved into UnrealMathUtility.h when the deprecated include in LogMacros.h has been removed.
+// IWYU pragma: private, include "Math/UnrealMathUtility.h"
+
 #ifndef UE_PRIVATE_ALLOW_DEFINE_MATH_ENSURES
 #error This file must be included through Math/UnrealMathUtility.h
 #endif

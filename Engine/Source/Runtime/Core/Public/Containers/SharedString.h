@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Async/AtomicRefCount.h" // IWYU pragma: export
+#include "Async/AtomicRefCount.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
