@@ -192,6 +192,18 @@ namespace UE::Mass::Debug
 	}
 
 
+	FAutoConsoleCommandWithOutputDevice PrintArchetypes(
+		TEXT("mass.debug.PrintArchetypes"),
+		TEXT("Logs every registered entity manager's non-empty archetypes: composition, chunk count, entity count "
+			"and per-chunk occupancy. Read the occupancy min/max against Entity Capacity, not Entities / Chunk."),
+		FConsoleCommandWithOutputDeviceDelegate::CreateStatic([](FOutputDevice& OutputDevice)
+			{
+				for (const TSharedPtr<const FMassEntityManager>& Manager : FMassDebugger::GetActiveEntityManagers())
+				{
+					Manager->DebugPrintArchetypes(OutputDevice, /*bIncludeEmpty=*/false);
+				}
+			}));
+
 	FAutoConsoleCommandWithOutputDevice LogFragments(
 		TEXT("mass.LogKnownFragments"),
 		TEXT("Logs all the known tags and fragments along with their \"index\" as stored via bitsets."),
@@ -636,6 +648,24 @@ FMassEntityHandle FMassDebugger::GetHighlightedEntity(const FMassEntityManager& 
 bool FMassDebugger::IsEntityManagerInitialized(const FMassEntityManager& EntityManager)
 {
 	return EntityManager.InitializationState == FMassEntityManager::EInitializationState::Initialized;
+}
+
+TArray<TSharedPtr<const FMassEntityManager>> FMassDebugger::GetActiveEntityManagers()
+{
+	TArray<TSharedPtr<const FMassEntityManager>> Managers;
+
+	UE::TScopeLock ScopeLock(EntityManagerRegistrationLock);
+	Managers.Reserve(ActiveEnvironments.Num());
+	for (const FEnvironment& Environment : ActiveEnvironments)
+	{
+		// Pinned under the lock, so a manager cannot reach its destructor - and its unregistration - between
+		// this loop and the caller's use of the handle.
+		if (TSharedPtr<const FMassEntityManager> Manager = Environment.EntityManager.Pin())
+		{
+			Managers.Add(MoveTemp(Manager));
+		}
+	}
+	return Managers;
 }
 
 int32 FMassDebugger::RegisterEntityManager(FMassEntityManager& EntityManager)

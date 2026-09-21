@@ -1815,28 +1815,67 @@ void FMassArchetypeData::DebugPrintArchetype(FOutputDevice& Ar)
 	const int32 CurrentEntityCapacity = Chunks.Num() * NumEntitiesPerChunk;
 	Ar.Logf(ELogVerbosity::Log, TEXT("\tEntity Count    : %d"), EntityMap.Num());
 	Ar.Logf(ELogVerbosity::Log, TEXT("\tEntity Capacity : %d"), CurrentEntityCapacity);
+	const float ArchetypeOccupancy = CurrentEntityCapacity > 0
+		? (static_cast<float>(EntityMap.Num()) * 100.0f) / static_cast<float>(CurrentEntityCapacity)
+		: 0.f;
 	if (Chunks.Num() > 1)
 	{
-		const float Scaler = 100.0f / static_cast<float>(CurrentEntityCapacity);
 		// count non-last chunks to see how occupied they are
-		int EntitiesPerChunkMin = CurrentEntityCapacity;
-		int EntitiesPerChunkMax = 0;
-		for (int ChunkIndex = 0; ChunkIndex < Chunks.Num() - 1; ++ChunkIndex)
+		int32 EntitiesPerChunkMin = NumEntitiesPerChunk;
+		int32 EntitiesPerChunkMax = 0;
+		for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num() - 1; ++ChunkIndex)
 		{
-			const int Population = Chunks[ChunkIndex].GetNumInstances();
+			const int32 Population = Chunks[ChunkIndex].GetNumInstances();
 			EntitiesPerChunkMin = FMath::Min(Population, EntitiesPerChunkMin);
 			EntitiesPerChunkMax = FMath::Max(Population, EntitiesPerChunkMax);
 		}
-		Ar.Logf(ELogVerbosity::Log, TEXT("\tEntity Occupancy: %.1f%% (min: %.1f%%, max: %.1f%%)"),
-			Scaler * static_cast<float>(EntityMap.Num()),
-			Scaler * static_cast<float>(EntitiesPerChunkMin),
-			Scaler * static_cast<float>(EntitiesPerChunkMax));
+		// The min/max are one chunk's fill, so they scale by NumEntitiesPerChunk, not by the archetype's capacity.
+		const float PerChunkScaler = 100.0f / static_cast<float>(NumEntitiesPerChunk);
+		Ar.Logf(ELogVerbosity::Log, TEXT("\tEntity Occupancy: %.1f%% (min: %.1f%%, max: %.1f%% per chunk, last excluded)")
+			, ArchetypeOccupancy
+			, PerChunkScaler * static_cast<float>(EntitiesPerChunkMin)
+			, PerChunkScaler * static_cast<float>(EntitiesPerChunkMax));
 	}
 	else
 	{
-		Ar.Logf(ELogVerbosity::Log, TEXT("\tEntity Occupancy: %.1f%%"),
-			CurrentEntityCapacity > 0 ? ((static_cast<float>(EntityMap.Num()) * 100.0f) / static_cast<float>(CurrentEntityCapacity)) : 0.f);
+		Ar.Logf(ELogVerbosity::Log, TEXT("\tEntity Occupancy: %.1f%%"), ArchetypeOccupancy);
 	}
+	// Keyed by GetTypeHash, which is the whole of IsEquivalent, so a collision merges the chunks and not just two rows.
+	// Empty chunks are counted apart: only Recycle() rewrites a chunk's values, so an empty chunk still names the
+	// group that last held it while belonging to whichever claims it next.
+	{
+		struct FValuesGroupTally
+		{
+			int32 ChunkCount = 0;
+			int32 EntityCount = 0;
+		};
+		TMap<uint32, FValuesGroupTally> TallyByValuesHash;
+		int32 EmptyChunkCount = 0;
+		for (const FMassArchetypeChunk& Chunk : Chunks)
+		{
+			if (Chunk.GetNumInstances() == 0)
+			{
+				++EmptyChunkCount;
+				continue;
+			}
+			FValuesGroupTally& Tally = TallyByValuesHash.FindOrAdd(GetTypeHash(Chunk.GetSharedFragmentValues()));
+			++Tally.ChunkCount;
+			Tally.EntityCount += Chunk.GetNumInstances();
+		}
+		TallyByValuesHash.ValueSort([](const FValuesGroupTally& A, const FValuesGroupTally& B)
+			{
+				return A.ChunkCount > B.ChunkCount;
+			});
+
+		Ar.Logf(ELogVerbosity::Log, TEXT("\tValues Groups   : %d (%d empty chunk(s) claimable by any group)")
+			, TallyByValuesHash.Num(), EmptyChunkCount);
+		for (const TPair<uint32, FValuesGroupTally>& Group : TallyByValuesHash)
+		{
+			Ar.Logf(ELogVerbosity::Log, TEXT("\t\tGroup 0x%08X: %d chunks, %d entities")
+				, Group.Key, Group.Value.ChunkCount, Group.Value.EntityCount);
+		}
+	}
+
 	Ar.Logf(ELogVerbosity::Log, TEXT("\tBytes / Entity  : %u"), TotalBytesPerEntity);
 	Ar.Logf(ELogVerbosity::Log, TEXT("\tEntities / Chunk: %d"), NumEntitiesPerChunk);
 

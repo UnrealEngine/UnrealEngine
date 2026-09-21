@@ -328,6 +328,19 @@ struct FMassDebugger
 	 */
 	static UE_API void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction);
 
+	/**
+	 * Every registered entity manager still alive, pinned while the registration lock is held.
+	 * Prefer this to GetEnvironments() unless the caller needs an FEnvironment's own state: the returned handles
+	 * outlive any concurrent registration, whereas the view does not.
+	 */
+	static UE_API TArray<TSharedPtr<const FMassEntityManager>> GetActiveEntityManagers();
+
+	/**
+	 * Direct view of the registration array.
+	 * RegisterEntityManager and UnregisterEntityManager can reallocate it from the registering manager's own
+	 * constructor or destructor, so iterating this off the registering thread reads freed storage.
+	 * Callers needing only the managers should use GetActiveEntityManagers().
+	 */
 	static TConstArrayView<FEnvironment> GetEnvironments()
 	{
 		return ActiveEnvironments;
