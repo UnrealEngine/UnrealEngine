@@ -77,6 +77,9 @@ public:
 private:
 	void LoadDependencies();
 
+	/** Creates WorkingDirectory with required structure for use and cleanup. */
+	void CreateWorkingDirectory() const;
+
 	void StartDispatcherThread();
 	void StopAndWaitForDispatcherThread();
 

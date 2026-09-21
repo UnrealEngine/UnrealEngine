@@ -48,6 +48,14 @@ namespace UbaControllerModule
 		return AbsoluteDebugInfoDirectory;
 	}
 
+	/** Prefix of the marker file a process leaves in its working directory. The process id follows the prefix. */
+	static const TCHAR* ProcessMarkerFilePrefix = TEXT("UbaController_");
+
+	static FString MakeProcessMarkerFileName(uint32 ProcessId)
+	{
+		return FString::Printf(TEXT("%s%d"), ProcessMarkerFilePrefix, ProcessId);
+	}
+
 	static const FString GetTempDir()
 	{
 		static FString HordeSharedDir = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_SHARED_DIR"));
@@ -113,21 +121,94 @@ bool FUbaControllerModule::IsSupported()
 	return bSupported;
 }
 
+void FUbaControllerModule::CreateWorkingDirectory() const
+{
+	IFileManager& FileManager = IFileManager::Get();
+
+	FileManager.MakeDirectory(*WorkingDirectory, true);
+
+	// Pre-create the directories so we don't have to explicitly register them to uba later
+	for (int32 FolderIndex = 0; FolderIndex < UbaControllerModule::SubFolderCount; ++FolderIndex)
+	{
+		FileManager.MakeDirectory(*FPaths::Combine(WorkingDirectory, FString::FromInt(FolderIndex)));
+	}
+
+	// Stamp the directory with our process id so that a later process can tell whether this directory is still in use. See CleanWorkingDirectory.
+	const FString MarkerFilePath = FPaths::Combine(WorkingDirectory, UbaControllerModule::MakeProcessMarkerFileName(FPlatformProcess::GetCurrentProcessId()));
+	const TUniquePtr<FArchive> MarkerFile(FileManager.CreateFileWriter(*MarkerFilePath));
+	if (!MarkerFile)
+	{
+		UE_LOGF(LogUbaController, Warning, "%ls => Failed to create process marker file => %ls", ANSI_TO_TCHAR(__FUNCTION__), *MarkerFilePath);
+	}
+}
+
 void FUbaControllerModule::CleanWorkingDirectory() const
 {
-	if (UE::GetMultiprocessId() != 0) // Only director is allowed to clean
+	IFileManager& FileManager = IFileManager::Get();
+
+	if (!WorkingDirectory.IsEmpty())
+	{
+		if (!FileManager.DeleteDirectory(*WorkingDirectory, false, true))
+		{
+			UE_LOGF(LogUbaController, Log, "%ls => Failed to delete current working Directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *WorkingDirectory);
+		}
+	}
+	if (UE::GetMultiprocessId() != 0) // Only director is allowed to clean stale WorkingDirectories
 	{
 		return;
 	}
 
-	IFileManager& FileManager = IFileManager::Get();
-	
-	if (!RootWorkingDirectory.IsEmpty())
+	// The root working directory is shared with the other processes. Delete subdirectories from other processes
+	// that exited without completing their deletion.
+	TArray<FString> SubDirectoryNames;
+	FileManager.FindFiles(SubDirectoryNames, *FPaths::Combine(RootWorkingDirectory, TEXT("*")), false, true);
+
+	for (const FString& SubDirectoryName : SubDirectoryNames)
 	{
-		if (!FileManager.DeleteDirectory(*RootWorkingDirectory, false, true))
+		const FString SubDirectory = FPaths::Combine(RootWorkingDirectory, SubDirectoryName);
+
+		TArray<FString> MarkerFileNames;
+		FileManager.FindFiles(MarkerFileNames,
+			*FPaths::Combine(SubDirectory, FString(UbaControllerModule::ProcessMarkerFilePrefix) + TEXT("*")),
+			true, false);
+
+		bool bFoundMarkerId = false;
+		uint32 ProcessId = 0;
+		if (!MarkerFileNames.IsEmpty())
 		{
-			UE_LOGF(LogUbaController, Log, "%ls => Failed to delete current working Directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *RootWorkingDirectory);
-		}	
+			const FString ProcessIdString = MarkerFileNames[0].RightChop(
+				FCString::Strlen(UbaControllerModule::ProcessMarkerFilePrefix));
+			if (LexTryParseString(ProcessId, *ProcessIdString) && ProcessId != 0)
+			{
+				bFoundMarkerId = true;
+			}
+		}
+		if (!bFoundMarkerId)
+		{
+			// We allow deletion of unmarked directories because they can commonly arise in our current stategy:
+			// The deletion attempt by the owner process might fail to delete some files because they are still in use,
+			// but it will always be able to delete the marker file. Rather than hardening our deletion to handle that
+			// case and preserve the marker file, we take the simpler route of allowing the next process to finish
+			// the job on the now-unmarked directory.
+			UE_LOGF(LogUbaController, Display,
+				"%ls => No process marker file found, deleting partially deleted working directory => %ls",
+				ANSI_TO_TCHAR(__FUNCTION__), *SubDirectory);
+		}
+		else if (FPlatformProcess::IsApplicationRunning(ProcessId))
+		{
+			continue;
+		}
+		else
+		{
+			UE_LOGF(LogUbaController, Display,
+				"%ls => Deleting working directory left behind by exited process %d => %ls",
+				ANSI_TO_TCHAR(__FUNCTION__), ProcessId, *SubDirectory);
+		}
+		if (!FileManager.DeleteDirectory(*SubDirectory, false, true))
+		{
+			UE_LOGF(LogUbaController, Log, "%ls => Failed to delete stale working Directory => %ls",
+				ANSI_TO_TCHAR(__FUNCTION__), *SubDirectory);
+		}
 	}
 }
 
@@ -217,13 +298,7 @@ void FUbaControllerModule::InitializeController()
 
 		if (IsSupported())
 		{
-			IFileManager::Get().MakeDirectory(*WorkingDirectory, true);
-
-			// Pre-create the directories so we don't have to explicitly register them to uba later
-			for (int32 FolderIndex = 0; FolderIndex < UbaControllerModule::SubFolderCount; ++FolderIndex)
-			{
-				IFileManager::Get().MakeDirectory(*FPaths::Combine(WorkingDirectory, FString::FromInt(FolderIndex)));
-			}
+			CreateWorkingDirectory();
 
 			if (UbaControllerModule::bDumpTraceFiles)
 			{
