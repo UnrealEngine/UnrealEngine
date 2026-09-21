@@ -22,7 +22,11 @@ namespace UE::UAF::ChooserEditor
 	TSharedRef<SWidget> CreateUAFGraphWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass,  UE::ChooserEditor::FChooserWidgetValueChanged ValueChanged)
 	{
 		FUAFGraphChooser* GraphChooser = static_cast<FUAFGraphChooser*>(Value);
-	 
+
+		const UObject* InitialObject = GraphChooser->GetReferencedObject();
+		TSharedRef<FString> CachedAssetPath = MakeShared<FString>(
+			InitialObject ? InitialObject->GetPathName() : TEXT(""));
+
 		FAssetReferenceFilterContext AssetReferenceFilterContext;
     	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
     	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;	
@@ -49,13 +53,12 @@ namespace UE::UAF::ChooserEditor
 					return true;
 				}
 				)
-			.ObjectPath_Lambda([GraphChooser]()
+			.ObjectPath_Lambda([CachedAssetPath]()
 				{
-					const UObject* Object = GraphChooser->GetReferencedObject(); 
-					return Object != nullptr ? Object->GetPathName() : "";
+					return *CachedAssetPath;
 				})
 			.bOnlyRecognizeOnDragEnter(true)
-			.OnObjectChanged_Lambda([TransactionObject, GraphChooser, ValueChanged](const FAssetData& AssetData)
+			.OnObjectChanged_Lambda([TransactionObject, GraphChooser, ValueChanged, CachedAssetPath](const FAssetData& AssetData)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 				TransactionObject->Modify(true);
@@ -74,8 +77,12 @@ namespace UE::UAF::ChooserEditor
 				{
 					GraphChooser->AssetData.Reset();
 				}
+
+				const UObject* UpdatedObject = GraphChooser->GetReferencedObject();
+				*CachedAssetPath = UpdatedObject ? UpdatedObject->GetPathName() : TEXT("");
+
 				TransactionObject->PostEditChange();
-					
+
 				ValueChanged.ExecuteIfBound();
 			});
 	}
