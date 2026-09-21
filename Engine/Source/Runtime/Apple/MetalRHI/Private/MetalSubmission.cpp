@@ -839,15 +839,18 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				
 				for (FMetalRHIRenderQuery* TimestampQuery : Payload->BatchedObjects.TimestampQueries)
 				{
-					MTL::CommandBuffer* CmdBuffer = TimestampQuery->CommandBuffer->GetMTLCmdBuffer();
-					
-					// If there are no commands in the command buffer then this can be zero
-					// In this case GPU start time is also not correct - we need to fall back standard behaviour
-					// Only seen empty command buffers at the very end of a frame
-					
-					// Convert seconds to microseconds
-					TimestampQuery->Result = uint64(CmdBuffer->GPUEndTime()) * 1000000;
-					
+					if (!Device->IsMetal4Device())
+					{
+						MTL::CommandBuffer* CmdBuffer = TimestampQuery->CommandBuffer->GetMTLCmdBuffer();
+
+						// If there are no commands in the command buffer then this can be zero
+						// In this case GPU start time is also not correct - we need to fall back standard behaviour
+						// Only seen empty command buffers at the very end of a frame
+
+						// Convert seconds to microseconds
+						TimestampQuery->Result = uint64(CmdBuffer->GPUEndTime()) * 1000000;
+					}
+
 					if(TimestampQuery->Result == 0)
 					{
 						TimestampQuery->Result = (FPlatformTime::ToMilliseconds64(mach_absolute_time()) * 1000.0);
