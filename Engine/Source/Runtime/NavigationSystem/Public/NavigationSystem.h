@@ -869,6 +869,10 @@ public:
 	const TArray<FNavigationInvokerRaw>& GetInvokerLocations() const { return InvokerLocations; }
 	const TArray<FBox>& GetInvokersSeedBounds() const { return InvokersSeedBounds; }
 
+	/** Seconds between active-tile set updates. Nothing derived from the active tile set can usefully refresh faster
+	 *  than this, so callers with their own periodic work can pace themselves against it. */
+	float GetActiveTilesUpdateInterval() const { return ActiveTilesUpdateInterval; }
+
 	/**
 	 * Visits every registered invoker record (owner, radii, agents, priority). Game thread only;
 	 * the callback must not register or unregister invokers (that would mutate the visited map).

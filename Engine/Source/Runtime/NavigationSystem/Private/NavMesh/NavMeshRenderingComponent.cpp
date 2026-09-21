@@ -62,6 +62,24 @@ static FAutoConsoleVariableRef CVarNavMeshTileStateGridHeightOffset(
 	, TEXT("World units the tile state grid overlay is drawn above the navmesh or ground. Raise it when ground ")
 	  TEXT("rising inside a tile pushes through the overlay.")
 	, ECVF_Default);
+
+/** Above GNavMeshTileStateGridHeightOffset by default, so the two overlays stay readable when both are on. */
+static float GNavMeshTileSignificanceHeightOffset = 120.f;
+static FAutoConsoleVariableRef CVarNavMeshTileSignificanceHeightOffset(
+	TEXT("ai.debug.nav.TileSignificanceHeightOffset")
+	, GNavMeshTileSignificanceHeightOffset
+	, TEXT("World units the tile significance overlay is drawn above the navmesh or ground.")
+	, ECVF_Default);
+
+/** Colors span the top of the significance range rather than all of it, so the ramp stays readable without lowering
+ *  ai.nav.TileSignificance.MaxValue, which would shorten the range the field ranks over. 7 gives each level its own band. */
+static int32 GNavMeshTileSignificanceDrawRange = 7;
+static FAutoConsoleVariableRef CVarNavMeshTileSignificanceDrawRange(
+	TEXT("ai.debug.nav.TileSignificanceDrawRange")
+	, GNavMeshTileSignificanceDrawRange
+	, TEXT("Significance levels the overlay ramp covers, counting down from an anchor. Ground below that draws in the ")
+	  TEXT("floor color. 0 spans the whole range instead.")
+	, ECVF_Default);
 #endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 
 namespace FNavMeshRenderingHelpers
@@ -407,7 +425,7 @@ namespace FNavMeshRenderingHelpers
 				}
 			}
 
-			static constexpr int32 MaxEditorStateGridScanPerAxis = 64;
+			static constexpr int32 MaxEditorStateGridScanPerAxis = 256;
 			const int32 HalfSpan = MaxEditorStateGridScanPerAxis / 2;
 			OutScanMin.X = FMath::Max(OutScanMin.X, Center.X - HalfSpan);
 			OutScanMin.Y = FMath::Max(OutScanMin.Y, Center.Y - HalfSpan);
@@ -420,19 +438,68 @@ namespace FNavMeshRenderingHelpers
 		OutScanMax.Y = FMath::Max(OutScanMax.Y, OutScanMin.Y);
 	}
 
-	/** Builds the per-tile build-state overlay: one filled quad per cell, colored by build state and draped over
-	 *  the navmesh where it exists and over the ground where it doesn't.
+	/** Which value the tile grid overlay colors cells by. Both modes draw the same cells at the same heights. */
+	enum class ETileGridOverlayMode : uint8
+	{
+		BuildState,
+		Significance
+	};
+
+	static constexpr FColor StateGridColorBuilt(0, 200, 0, 90);
+	static constexpr FColor StateGridColorFrontier(230, 200, 0, 120);
+	static constexpr FColor StateGridColorNotBuilt(200, 0, 0, 90);
+	static constexpr int32 NumStateGridColors = 3;
+	static constexpr int32 StateGridColorIndexBuilt = 0;
+	static constexpr int32 StateGridColorIndexFrontier = 1;
+	static constexpr int32 StateGridColorIndexNotBuilt = 2;
+
+	/** Band 0 is the floor: everything at or below the bottom of the draw range, drawn flat gray so it does not read as the
+	 *  end of the ramp. Bands 1 to 7 rise from red to green at the most significant. */
+	static constexpr int32 NumSignificanceBands = 8;
+	static constexpr int32 SignificanceFloorBand = 0;
+	static constexpr FColor SignificanceBandColors[NumSignificanceBands] = {
+		FColor(90, 90, 90, 70),
+		FColor(200, 0, 0, 100),
+		FColor(220, 60, 0, 100),
+		FColor(230, 120, 0, 100),
+		FColor(230, 180, 0, 100),
+		FColor(200, 220, 0, 100),
+		FColor(120, 220, 0, 100),
+		FColor(0, 220, 0, 100)
+	};
+
+	/** Sizes the per-color mesh and vertex arrays for whichever overlay mode needs the most colors. */
+	static constexpr int32 MaxTileGridOverlayColors = FMath::Max(NumStateGridColors, NumSignificanceBands);
+
+	/** Builds the per-tile overlay OverlayMode selects: one filled quad per cell, draped over the navmesh where it exists
+	 *  and over the ground where it doesn't. Draws nothing in Significance mode until the field is valid.
 	 *  @param bOutHeightsPending  True when the ground-trace budget ran out, so a later gather has work left. */
-	void GatherTileStateGrid(const ARecastNavMesh* NavMesh, const TArray<FNavTileRef>& TileSet, const FVector& NavMeshDrawOffset
-		, TArray<FNavMeshSceneProxyData::FDebugMeshData>& MeshBuilders, bool& bOutHeightsPending)
+	void GatherTileGridOverlay(const ARecastNavMesh* NavMesh, const TArray<FNavTileRef>& TileSet, const FVector& NavMeshDrawOffset
+		, ETileGridOverlayMode OverlayMode, TArray<FNavMeshSceneProxyData::FDebugMeshData>& MeshBuilders, bool& bOutHeightsPending)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid);
 
 		bOutHeightsPending = false;
 
-		static constexpr FColor StateGridColorBuilt(0, 200, 0, 90);
-		static constexpr FColor StateGridColorFrontier(230, 200, 0, 120);
-		static constexpr FColor StateGridColorNotBuilt(200, 0, 0, 90);
+		// Significance needs the field; without one there is nothing to color by, so leave the overlay empty.
+		const FRecastNavMeshGenerator* Generator = static_cast<const FRecastNavMeshGenerator*>(NavMesh->GetGenerator());
+		const FNavMeshTileSignificanceField* SignificanceField = Generator ? &Generator->GetTileSignificanceField() : nullptr;
+		if (OverlayMode == ETileGridOverlayMode::Significance && (SignificanceField == nullptr || !SignificanceField->IsValid()))
+		{
+			return;
+		}
+
+		const int32 NumOverlayColors = (OverlayMode == ETileGridOverlayMode::Significance) ? NumSignificanceBands : NumStateGridColors;
+		const int32 MaxSignificance = SignificanceField ? SignificanceField->GetMaxSignificance() : 0;
+
+		// Levels the ramp covers, counting down from an anchor. Clamped to the range that exists, so a draw range wider
+		// than MaxSignificance behaves like spanning all of it.
+		const int32 DrawRange = (GNavMeshTileSignificanceDrawRange > 0)
+			? FMath::Min(GNavMeshTileSignificanceDrawRange, MaxSignificance)
+			: MaxSignificance;
+
+		// Significance at the bottom of the ramp. Anything at or below it draws in the floor color.
+		const int32 RampFloor = MaxSignificance - DrawRange;
 
 		// Marks a height nothing has supplied yet. No navmesh or trace can produce it.
 		static constexpr FVector::FReal UnknownZ = TNumericLimits<FVector::FReal>::Lowest();
@@ -724,30 +791,34 @@ namespace FNavMeshRenderingHelpers
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_AddQuads);
 
-			// One mesh per state, so the overlay costs three draws however many cells it covers. Cells of the
-			// same state share the corner vertices they have in common.
-			static constexpr int32 ColorIndexBuilt = 0;
-			static constexpr int32 ColorIndexFrontier = 1;
-			static constexpr int32 ColorIndexNotBuilt = 2;
-			static constexpr int32 NumStateGridColors = 3;
+			// One mesh per color, so the overlay costs a handful of draws however many cells it covers. Cells of the
+			// same color share the corner vertices they have in common.
 			static constexpr int32 NumQuadCorners = 4;
 
-			FColor StateGridColors[NumStateGridColors];
-			StateGridColors[ColorIndexBuilt] = StateGridColorBuilt;
-			StateGridColors[ColorIndexFrontier] = StateGridColorFrontier;
-			StateGridColors[ColorIndexNotBuilt] = StateGridColorNotBuilt;
+			FColor OverlayColors[MaxTileGridOverlayColors];
+			if (OverlayMode == ETileGridOverlayMode::Significance)
+			{
+				FMemory::Memcpy(OverlayColors, SignificanceBandColors, sizeof(SignificanceBandColors));
+			}
+			else
+			{
+				OverlayColors[StateGridColorIndexBuilt] = StateGridColorBuilt;
+				OverlayColors[StateGridColorIndexFrontier] = StateGridColorFrontier;
+				OverlayColors[StateGridColorIndexNotBuilt] = StateGridColorNotBuilt;
+			}
 
 			// Clears the navmesh polys drawn at NavMeshDrawOffset, and the ground rising between the corners a
 			// quad spans - a tile wide enough to hide a hill inside it needs this raised.
-			const FVector::FReal DrawOffsetZ = NavMeshDrawOffset.Z + GNavMeshTileStateGridHeightOffset;
+			const FVector::FReal DrawOffsetZ = NavMeshDrawOffset.Z + ((OverlayMode == ETileGridOverlayMode::Significance)
+				? GNavMeshTileSignificanceHeightOffset : GNavMeshTileStateGridHeightOffset);
 
 			const TSet<FIntPoint>& Frontier = NavMesh->GetCoverageFrontier();
 
-			FNavMeshSceneProxyData::FDebugMeshData StateMeshes[NumStateGridColors];
-			TArray<int32> StateCornerVertices[NumStateGridColors];
-			for (int32 ColorIndex = 0; ColorIndex < NumStateGridColors; ++ColorIndex)
+			FNavMeshSceneProxyData::FDebugMeshData OverlayMeshes[MaxTileGridOverlayColors];
+			TArray<int32> OverlayCornerVertices[MaxTileGridOverlayColors];
+			for (int32 ColorIndex = 0; ColorIndex < NumOverlayColors; ++ColorIndex)
 			{
-				StateCornerVertices[ColorIndex].Init(INDEX_NONE, NumCorners);
+				OverlayCornerVertices[ColorIndex].Init(INDEX_NONE, NumCorners);
 			}
 
 			for (int32 CellY = 0; CellY < CellsY; ++CellY)
@@ -761,11 +832,30 @@ namespace FNavMeshRenderingHelpers
 					}
 
 					const FIntPoint Coord(ScanMin.X + CellX, ScanMin.Y + CellY);
-					const int32 ColorIndex = (State == ENavMeshTileBuildState::Built)
-						? ColorIndexBuilt
-						: (Frontier.Contains(Coord) ? ColorIndexFrontier : ColorIndexNotBuilt);
-					FNavMeshSceneProxyData::FDebugMeshData& MeshData = StateMeshes[ColorIndex];
-					TArray<int32>& CornerVertices = StateCornerVertices[ColorIndex];
+
+					int32 ColorIndex = INDEX_NONE;
+					if (OverlayMode == ETileGridOverlayMode::Significance)
+					{
+						// One quad per tile: the tiles sharing a field cell all paint the same band, which reads as one block
+						// and keeps the corner indexing identical to the build-state overlay.
+						const int32 Significance = SignificanceField->GetTileSignificance(Coord);
+
+						// Position up the ramp, from 1 just above the floor to DrawRange at an anchor.
+						const int32 StepsAboveFloor = Significance - RampFloor;
+						ColorIndex = (StepsAboveFloor <= 0)
+							? SignificanceFloorBand
+							: 1 + FMath::Min((StepsAboveFloor - 1) * (NumSignificanceBands - 1) / FMath::Max(DrawRange, 1)
+								, NumSignificanceBands - 2);
+					}
+					else
+					{
+						ColorIndex = (State == ENavMeshTileBuildState::Built)
+							? StateGridColorIndexBuilt
+							: (Frontier.Contains(Coord) ? StateGridColorIndexFrontier : StateGridColorIndexNotBuilt);
+					}
+
+					FNavMeshSceneProxyData::FDebugMeshData& MeshData = OverlayMeshes[ColorIndex];
+					TArray<int32>& CornerVertices = OverlayCornerVertices[ColorIndex];
 
 					const FIntPoint QuadCorners[NumQuadCorners] = { FIntPoint(CellX, CellY), FIntPoint(CellX + 1, CellY)
 						, FIntPoint(CellX + 1, CellY + 1), FIntPoint(CellX, CellY + 1) };
@@ -779,7 +869,7 @@ namespace FNavMeshRenderingHelpers
 						{
 							CornerVertices[CornerIndex] = MeshData.Vertices.Num();
 							const FVector Position(CornerWorldX[Corner.X], CornerWorldY[Corner.Y], CornerZ[CornerIndex] + DrawOffsetZ);
-							AddVertex(MeshData, Position, StateGridColors[ColorIndex]);
+							AddVertex(MeshData, Position, OverlayColors[ColorIndex]);
 						}
 
 						QuadVertices[QuadCornerIndex] = CornerVertices[CornerIndex];
@@ -790,12 +880,12 @@ namespace FNavMeshRenderingHelpers
 				}
 			}
 
-			for (int32 ColorIndex = 0; ColorIndex < NumStateGridColors; ++ColorIndex)
+			for (int32 ColorIndex = 0; ColorIndex < NumOverlayColors; ++ColorIndex)
 			{
-				if (StateMeshes[ColorIndex].Indices.Num() > 0)
+				if (OverlayMeshes[ColorIndex].Indices.Num() > 0)
 				{
-					StateMeshes[ColorIndex].ClusterColor = StateGridColors[ColorIndex];
-					MeshBuilders.Add(MoveTemp(StateMeshes[ColorIndex]));
+					OverlayMeshes[ColorIndex].ClusterColor = OverlayColors[ColorIndex];
+					MeshBuilders.Add(MoveTemp(OverlayMeshes[ColorIndex]));
 				}
 			}
 		}
@@ -871,7 +961,8 @@ namespace FNavMeshRenderingHelpers
 			(NavMesh->bDrawTileBuildTimes ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileBuildTimes)) : 0) |
 			(NavMesh->bDrawTileBuildTimesHeatMap ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileBuildTimesHeatMap)) : 0) |
 			(NavMesh->bDrawOnScreenInformation ? (1 << static_cast<int32>(ENavMeshDetailFlags::OnScreenInformation)) : 0) |
-			(NavMesh->bDrawTileStateGrid ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileStateGrid)) : 0);
+			(NavMesh->bDrawTileStateGrid ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileStateGrid)) : 0) |
+			(NavMesh->bDrawTileSignificance ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileSignificance)) : 0);
 	}
 #endif // WITH_RECAST
 
@@ -1616,7 +1707,19 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 #if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 		if (FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileStateGrid) && NavMesh->bEnableProgressiveBuild)
 		{
-			FNavMeshRenderingHelpers::GatherTileStateGrid(NavMesh, TileSet, NavMeshDrawOffset, MeshBuilders, OUT bTileStateGridHeightsPending);
+			FNavMeshRenderingHelpers::GatherTileGridOverlay(NavMesh, TileSet, NavMeshDrawOffset
+				, FNavMeshRenderingHelpers::ETileGridOverlayMode::BuildState, MeshBuilders, OUT bTileStateGridHeightsPending);
+		}
+
+		// Both overlays share one ground-height cache and one pending flag. GatherTileGridOverlay assigns that flag
+		// instead of accumulating into it, so take this result in a local and merge it rather than overwriting.
+		if (FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileSignificance) && NavMesh->bEnableProgressiveBuild)
+		{
+			bool bSignificanceHeightsPending = false;
+			FNavMeshRenderingHelpers::GatherTileGridOverlay(NavMesh, TileSet, NavMeshDrawOffset
+				, FNavMeshRenderingHelpers::ETileGridOverlayMode::Significance, MeshBuilders, OUT bSignificanceHeightsPending);
+
+			bTileStateGridHeightsPending |= bSignificanceHeightsPending;
 		}
 #endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 

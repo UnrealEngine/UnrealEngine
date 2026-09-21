@@ -111,6 +111,39 @@ namespace UE::NavMesh::Private
 	static constexpr float DirtyBaseBuildPriority = 1.f;
 	static constexpr float CoveragePriority = 0.5f * DirtyBaseBuildPriority;
 
+	/** Experimental tile significance. On where bEnableProgressiveBuild is, which is the only configuration that can use it. */
+	static int32 GTileSignificanceEnable = 1;
+	static FAutoConsoleVariableRef CVarTileSignificanceEnable(
+		TEXT("ai.nav.TileSignificance.Enable")
+		, GTileSignificanceEnable
+		, TEXT("Experimental. 1 computes the per-tile significance field each refresh, 0 skips it. Also needs bEnableProgressiveBuild.")
+		, ECVF_Default);
+
+	/** The significance grid halves until neither side exceeds this, which holds the sweep cost flat as maps grow. */
+	static int32 GTileSignificanceTargetFieldExtent = 200;
+	static FAutoConsoleVariableRef CVarTileSignificanceTargetFieldExtent(
+		TEXT("ai.nav.TileSignificance.TargetFieldExtent")
+		, GTileSignificanceTargetFieldExtent
+		, TEXT("Experimental. Longest side of the significance grid in cells. 200 gives 1 tile per cell at 1km, 4 at 4km, 8 at 8km.")
+		, ECVF_Default);
+
+	/** Significance at an anchor. It drops by 1 per field cell, so this also sets how far out the gradient reaches 0. */
+	static int32 GTileSignificanceMaxValue = 60;
+	static FAutoConsoleVariableRef CVarTileSignificanceMaxValue(
+		TEXT("ai.nav.TileSignificance.MaxValue")
+		, GTileSignificanceMaxValue
+		, TEXT("Experimental. Significance reported at an anchor, falling to 0 that many steps out. Clamped to ")
+		  TEXT("FNavMeshTileSignificanceField::MaxSupportedSignificance so the field stays in a uint8.")
+		, ECVF_Default);
+
+	/** Floor on the refresh rate. Invoker anchors cannot move faster than UpdateInvokers rebuilds InvokerLocations. */
+	static float GTileSignificanceMinRefreshIntervalSeconds = 0.1f;
+	static FAutoConsoleVariableRef CVarTileSignificanceMinRefreshIntervalSeconds(
+		TEXT("ai.nav.TileSignificance.MinRefreshIntervalSeconds")
+		, GTileSignificanceMinRefreshIntervalSeconds
+		, TEXT("Experimental. Shortest gap between significance refreshes, in seconds.")
+		, ECVF_Default);
+
 	/** Tiles one ANavigationBakingVolume may cover before it is treated as a mis-scaled brush rather than an authored
 	 *  region. 128x128 tiles is about 1.5km per side at a 1200uu tile. */
 	static constexpr int64 MaxBakingVolumeTiles = 128 * 128;
@@ -6288,6 +6321,119 @@ void FRecastNavMeshGenerator::ResetCoverageScanState()
 	bInitialFrontierScanComplete = false;
 	bCoverageExpansionLogged = false;
 	InitialFrontierScanCursor = 0;
+
+	// TileToFieldCoord indexes off TileExtent.Origin, so a new extent makes every stored value name a different tile.
+	// Zeroing the deadline rebuilds on the next tick instead of leaving the field invalid until the throttle elapses.
+	TileSignificanceField.Reset();
+	NextTileSignificanceRefreshTime = 0.;
+}
+
+bool FRecastNavMeshGenerator::IsTileSignificanceAllowed() const
+{
+	using namespace UE::NavMesh::Private;
+
+	if (GTileSignificanceEnable == 0 || DestNavMesh == nullptr || !DestNavMesh->bEnableProgressiveBuild)
+	{
+		return false;
+	}
+
+	// Runtime only, matching RunCoverageScan: in the editor there are no invokers and baking volumes own the build.
+	const UWorld* World = GetWorld();
+	if (World == nullptr || !World->IsGameWorld())
+	{
+		return false;
+	}
+
+	// Anchors come from InvokerLocations, which UpdateInvokers fills only in invoker mode. Without it every refresh would
+	// sweep an all-zero field.
+	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (NavSys == nullptr || !NavSys->IsActiveTilesGenerationEnabled())
+	{
+		return false;
+	}
+
+	// Without an extent there is nothing to index. UpdateNavMeshTileStateGridExtent sets it before the first tick
+	// that matters.
+	return DestNavMesh->GetTileGridExtent().Num() > 0;
+}
+
+void FRecastNavMeshGenerator::GatherSignificanceAnchors(const UNavigationSystemV1& NavSys, TArray<FNavMeshSignificanceAnchor>& OutAnchors) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::GatherSignificanceAnchors);
+
+	const TArray<FNavigationInvokerRaw>& InvokerLocations = NavSys.GetInvokerLocations();
+	OutAnchors.Reset(InvokerLocations.Num());
+
+	// Seeding all of ActiveTileSet is the correct behavior, since every tile an invoker covers should report the maximum,
+	// but that set runs to thousands of coords against one per invoker here. Revisit with a profile of this function.
+	for (const FNavigationInvokerRaw& Invoker : InvokerLocations)
+	{
+		// Same agent filter UpdateActiveTiles applies (RecastNavMesh.cpp), so a navmesh only takes invokers that
+		// support its agent.
+		if (!Invoker.SupportedAgents.Contains(Config.AgentIndex))
+		{
+			continue;
+		}
+
+		int32 TileX = 0;
+		int32 TileY = 0;
+		if (DestNavMesh->GetNavMeshTileXY(Invoker.Location, TileX, TileY))
+		{
+			OutAnchors.Add(FNavMeshSignificanceAnchor{ FIntPoint(TileX, TileY), 0 });
+		}
+	}
+}
+
+void FRecastNavMeshGenerator::RefreshTileSignificance()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::RefreshTileSignificance);
+
+	check(IsInGameThread());
+
+	using namespace UE::NavMesh::Private;
+
+	if (!IsTileSignificanceAllowed())
+	{
+		// Drop the field so IsValid() reports the feature as off; the debug draw and the dump command test nothing else.
+		// Reset keeps the array capacity, so on a navmesh that never enables significance this costs a few stores a tick.
+		TileSignificanceField.Reset();
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (NavSys == nullptr)
+	{
+		return;
+	}
+
+	const double TimeSeconds = World->GetTimeSeconds();
+	if (TimeSeconds < NextTileSignificanceRefreshTime)
+	{
+		return;
+	}
+
+	// UpdateInvokers rebuilds InvokerLocations on this interval, so a faster refresh re-sweeps the same anchors. The
+	// floor keeps a misconfigured 0 from sweeping every tick.
+	NextTileSignificanceRefreshTime = TimeSeconds
+		+ FMath::Max(NavSys->GetActiveTilesUpdateInterval(), GTileSignificanceMinRefreshIntervalSeconds);
+
+	TArray<FNavMeshSignificanceAnchor> Anchors;
+	GatherSignificanceAnchors(*NavSys, Anchors);
+
+	FNavMeshTileSignificanceField::FRefreshParams Params;
+	Params.TileExtent = DestNavMesh->GetTileGridExtent();
+	Params.TargetFieldExtent = GTileSignificanceTargetFieldExtent;
+	Params.MaxSignificance = GTileSignificanceMaxValue;
+
+	TileSignificanceField.Refresh(Params, Anchors);
+
+	UE_LOGF(LogNavigation, Verbose
+		, "%ls: tile significance refreshed - %d invoker anchor(s) of %d registered, field %dx%d at 1/%d tiles, max %d, %d cell(s) changed, %d bytes."
+		, *DestNavMesh->GetName(), Anchors.Num(), NavSys->GetInvokerLocations().Num()
+		, TileSignificanceField.GetFieldExtent().Width, TileSignificanceField.GetFieldExtent().Height
+		, 1 << TileSignificanceField.GetDownsampleShift(), (int32)TileSignificanceField.GetMaxSignificance()
+		, TileSignificanceField.GetChangedCells().Num(), TileSignificanceField.GetAllocatedSize());
 }
 
 void FRecastNavMeshGenerator::RunInitialFrontierScanSlice()
@@ -6867,6 +7013,9 @@ void FRecastNavMeshGenerator::TickAsyncBuild(float DeltaSeconds)
 	const bool bDoAsyncDataGathering = GatherGeometryOnGameThread() == false;
 
 	const int32 NumTasksToSubmit = (bDoAsyncDataGathering ? 1 : MaxTileGeneratorTasks) - NumRunningTasks;
+
+	// Self-gated and self-throttled; without progressive build this is disabled.
+	RefreshTileSignificance();
 
 	// Inject background coverage tiles before consuming the queue so they are sorted and eligible this same tick.
 	// Self-gated (progressive build + invoker mode + preserve + pool/queue headroom); a cheap no-op otherwise.

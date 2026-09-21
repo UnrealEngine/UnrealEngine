@@ -48,7 +48,8 @@ enum class ENavMeshDetailFlags : uint8
 	TileBuildTimesHeatMap,
 	TileResolutions,
 	OnScreenInformation,
-	TileStateGrid
+	TileStateGrid,
+	TileSignificance
 };
 
 // exported to API for GameplayDebugger module

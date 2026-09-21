@@ -350,6 +350,71 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpTileBuildPrioritie
 		}
 	));
 
+static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpTileSignificance(
+	TEXT("ai.debug.nav.DumpTileSignificance"),
+	TEXT("Dumps the tile significance field summary, and a square of values around an optional tile coord: DumpTileSignificance [X Y [Radius]]"),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+		[](const TArray<FString>& Args, const UWorld* World, FOutputDevice& OutputDevice)
+		{
+			const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+			if (!NavSys)
+			{
+				OutputDevice.Log(ELogVerbosity::Warning, TEXT("Command failed: unable to find the navigation system."));
+				return;
+			}
+
+			if (Args.Num() == 1)
+			{
+				OutputDevice.Log(ELogVerbosity::Warning, TEXT("Ignoring the tile coord: it needs both X and Y."));
+			}
+
+			// Tile coords stay far inside this, and clamping keeps Center +- Radius from overflowing on a garbage argument.
+			static constexpr int32 MaxCenterCoord = 1 << 24;
+			const bool bHasCenter = Args.Num() >= 2;
+			const int32 CenterX = bHasCenter ? FMath::Clamp(FCString::Atoi(*Args[0]), -MaxCenterCoord, MaxCenterCoord) : 0;
+			const int32 CenterY = bHasCenter ? FMath::Clamp(FCString::Atoi(*Args[1]), -MaxCenterCoord, MaxCenterCoord) : 0;
+			const FIntPoint Center(CenterX, CenterY);
+			const int32 Radius = Args.Num() >= 3 ? FMath::Clamp(FCString::Atoi(*Args[2]), 0, 32) : 8;
+
+			for (const ANavigationData* NavData : NavSys->NavDataSet)
+			{
+				const ARecastNavMesh* RecastNavMesh = Cast<ARecastNavMesh>(NavData);
+				if (!RecastNavMesh)
+				{
+					continue;
+				}
+
+				const FRecastNavMeshGenerator* Generator = static_cast<const FRecastNavMeshGenerator*>(RecastNavMesh->GetGenerator());
+				if (!Generator)
+				{
+					continue;
+				}
+
+				const FNavMeshTileSignificanceField& Field = Generator->GetTileSignificanceField();
+				OutputDevice.Logf(TEXT("[%s] significance field %dx%d at 1/%d tiles, max %d, valid=%d, %d bytes")
+					, *RecastNavMesh->GetName(), Field.GetFieldExtent().Width, Field.GetFieldExtent().Height
+					, 1 << Field.GetDownsampleShift(), (int32)Field.GetMaxSignificance(), Field.IsValid() ? 1 : 0
+					, Field.GetAllocatedSize());
+
+				if (!bHasCenter || !Field.IsValid())
+				{
+					continue;
+				}
+
+				for (int32 Y = Center.Y - Radius; Y <= Center.Y + Radius; ++Y)
+				{
+					FString Row;
+					for (int32 X = Center.X - Radius; X <= Center.X + Radius; ++X)
+					{
+						Row += FString::Printf(TEXT("%4d"), (int32)Field.GetTileSignificance(FIntPoint(X, Y)));
+					}
+
+					OutputDevice.Logf(TEXT("  y=%5d %s"), Y, *Row);
+				}
+			}
+		}
+	));
+
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdValidateTileStateGrid(
 	TEXT("ai.debug.nav.ValidateTileStateGrid"),
 	TEXT("Validates the per-tile build-state grid against dtNavMesh::getTileCountAt for all active recast navmeshes. Reports any mismatches."),

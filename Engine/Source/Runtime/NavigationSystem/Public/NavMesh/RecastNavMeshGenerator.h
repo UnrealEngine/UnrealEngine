@@ -12,6 +12,7 @@
 #include "EngineDefines.h"
 #include "NavDebugTypes.h"
 #include "NavigationOctree.h"
+#include "NavMesh/NavMeshTileSignificance.h"
 #include "NavMesh/RecastHelpers.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "UObject/GCObject.h"
@@ -902,6 +903,9 @@ public:
 	/** Read-only access to the full priority map for diagnostics (debug commands, gameplay debugger, etc.). */
 	const TMap<FIntPoint, float>& GetTileBuildPriorityMap() const { return TileBuildPriorityMap; }
 
+	/** The significance field, for the debug draw and for logging. Game-thread only. */
+	const FNavMeshTileSignificanceField& GetTileSignificanceField() const { return TileSignificanceField; }
+
 protected:
 	// Performs initial setup of member variables so that generator is ready to
 	// do its thing from this point on. Called just after construction by ARecastNavMesh
@@ -925,9 +929,21 @@ protected:
 	 *  frontier from an already-built navmesh. Sets bInitialFrontierScanComplete once the whole extent is walked. */
 	NAVIGATIONSYSTEM_API void RunInitialFrontierScanSlice();
 
-	/** Clears the coverage scan run state (the inactive-until-reset flag, the initial-scan cursor, and the one-time log
-	 *  gates). Called when the grid extent changes; a fresh generator gets the same initial state from the constructor. */
+	/** Clears the coverage scan run state (inactive-until-reset flag, initial-scan cursor, one-time log gates) and drops the
+	 *  significance field. Called when the grid extent changes; a fresh generator gets the same state from the constructor. */
 	NAVIGATIONSYSTEM_API void ResetCoverageScanState();
+
+	/** Experimental: recomputes the significance field from the current anchors, or drops it once IsTileSignificanceAllowed is
+	 *  false. Game-thread only. Throttled to GetActiveTilesUpdateInterval, so a call every tick is cheap while it waits. */
+	NAVIGATIONSYSTEM_API void RefreshTileSignificance();
+
+	/** True when significance may run: the cvar is on, progressive build and invoker mode are on, this is a game world,
+	 *  and the grid extent is non-empty. */
+	NAVIGATIONSYSTEM_API bool IsTileSignificanceAllowed() const;
+
+	/** Collects one anchor with no penalty per invoker that supports this navmesh's agent. The only place that decides
+	 *  what makes a tile an anchor. */
+	NAVIGATIONSYSTEM_API void GatherSignificanceAnchors(const UNavigationSystemV1& NavSys, TArray<FNavMeshSignificanceAnchor>& OutAnchors) const;
 
 	/** Marks a progressive-build tile that finished with no geometry as Built ("Built == processed") so background
 	 *  coverage expands past it instead of re-injecting it, clears its transient build priority, and drops it from the
@@ -1182,6 +1198,13 @@ protected:
 
 	/** ExistingTileSet tiles with pending dirty areas while passive; rebuilt when an invoker re-activates them. */
 	TSet<FIntPoint> DeferredDirtyTileSet;
+
+	/** Experimental: significance per tile, rebuilt by RefreshTileSignificance. Read through GetTileSignificanceField by the
+	 *  debug draw and ai.debug.nav.DumpTileSignificance; nothing ranks by it yet. */
+	FNavMeshTileSignificanceField TileSignificanceField;
+
+	/** World time the next significance refresh may run. */
+	double NextTileSignificanceRefreshTime = 0.;
 
 #if WITH_EDITOR
 	/** Tiles covered by ANavigationBakingVolume actors; empty unless bRestrictBuildingToActiveTiles is set.

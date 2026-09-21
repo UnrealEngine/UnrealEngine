@@ -763,6 +763,11 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category = Display, config, meta = (editcondition = "bEnableProgressiveBuild"))
 	uint32 bDrawTileStateGrid : 1;
 
+	/** Color tiles by significance, green at an anchor down to gray ai.debug.nav.TileSignificanceDrawRange levels below the
+	 *  maximum. Needs a game world in invoker mode, bEnableProgressiveBuild and ai.nav.TileSignificance.Enable. Skips tiles with no build state. */
+	UPROPERTY(EditAnywhere, Category = Display, config, meta = (editcondition = "bEnableProgressiveBuild"))
+	uint32 bDrawTileSignificance : 1;
+
 	/** if true, show currently rebuilding tiles differently when visualizing */
 	UPROPERTY(config)
 	uint32 bDistinctlyDrawTilesBeingBuilt:1;
