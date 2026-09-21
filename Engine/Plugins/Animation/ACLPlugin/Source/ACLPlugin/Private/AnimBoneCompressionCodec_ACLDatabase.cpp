@@ -44,35 +44,37 @@ void FACLDatabaseCompressedAnimData::Bind(const TArrayView<uint8> BulkData)
 {
 	check(BulkData.Num() == 0);	// Should always be empty
 
+	if (const UAnimBoneCompressionCodec_ACLDatabase* Codec = CodecPtr.Get())
+	{
 #if WITH_EDITORONLY_DATA
-	// We have fresh new compressed data which means either we ran compression or we loaded from the DDC
-	// We can't tell which is which so mark the database as being potentially dirty
-	EditorDatabaseMonitor::MarkDirty(Codec->DatabaseAsset);
+		// We have fresh new compressed data which means either we ran compression or we loaded from the DDC
+		// We can't tell which is which so mark the database as being potentially dirty
+		EditorDatabaseMonitor::MarkDirty(Codec->DatabaseAsset);
 #else
-	// In a cooked build, we lookup our anim sequence and database from the database asset
-	// We search by the sequence hash which lives in the top 32 bits of each entry
-	const int32 SequenceIndex = Algo::BinarySearchBy(Codec->DatabaseAsset->CookedAnimSequenceMappings, SequenceNameHash, [](uint64 InValue) { return uint32(InValue >> 32); });
-	if (SequenceIndex != INDEX_NONE)
-	{
-		const uint32 CompressedClipOffset = uint32(Codec->DatabaseAsset->CookedAnimSequenceMappings[SequenceIndex]);	// Truncate top 32 bits
-		uint8* CompressedBytes = Codec->DatabaseAsset->CookedCompressedBytes.GetData() + CompressedClipOffset;
+		// In a cooked build, we lookup our anim sequence and database from the database asset
+		// We search by the sequence hash which lives in the top 32 bits of each entry
+		const int32 SequenceIndex = Algo::BinarySearchBy(Codec->DatabaseAsset->CookedAnimSequenceMappings, SequenceNameHash, [](uint64 InValue) { return uint32(InValue >> 32); });
+		if (SequenceIndex != INDEX_NONE)
+		{
+			const uint32 CompressedClipOffset = uint32(Codec->DatabaseAsset->CookedAnimSequenceMappings[SequenceIndex]);	// Truncate top 32 bits
+			uint8* CompressedBytes = Codec->DatabaseAsset->CookedCompressedBytes.GetData() + CompressedClipOffset;
 
-		const acl::compressed_tracks* CompressedClipData = acl::make_compressed_tracks(CompressedBytes);
-		check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
+			const acl::compressed_tracks* CompressedClipData = acl::make_compressed_tracks(CompressedBytes);
+			check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
 
-		const uint32 CompressedSize = CompressedClipData->get_size();
+			const uint32 CompressedSize = CompressedClipData->get_size();
 
-		CompressedByteStream = TArrayView<uint8>(CompressedBytes, CompressedSize);
-		DatabaseContext = &Codec->DatabaseAsset->DatabaseContext;
-	}
-	else
-	{
-		// This sequence doesn't live in the database, the mapping must be stale
-		UE_LOGF(LogAnimationCompression, Warning, "ACL Database mapping is stale. [0x%X] should be contained but isn't.", SequenceNameHash);
-
-		// Since we have no sequence data, decompression will yield a T-pose
-	}
+			CompressedByteStream = TArrayView<uint8>(CompressedBytes, CompressedSize);
+			DatabaseContext = &Codec->DatabaseAsset->DatabaseContext;
+		}
+		else
+		{
+			// This sequence doesn't live in the database, the mapping must be stale
+			UE_LOGF(LogAnimationCompression, Warning, "ACL Database mapping is stale. [0x%X] should be contained but isn't.", SequenceNameHash);
+			// Since we have no sequence data, decompression will yield a T-pose
+		}
 #endif
+	}
 }
 
 int64 FACLDatabaseCompressedAnimData::GetApproxCompressedSize() const
@@ -108,7 +110,10 @@ FACLDatabaseCompressedAnimData::~FACLDatabaseCompressedAnimData()
 	// Our compressed data is being destroyed which means either we are unloading or we are about to have
 	// new compressed data. If the new codec isn't an ACL instance we have no way of knowing so assume the
 	// database is dirty and double check.
-	EditorDatabaseMonitor::MarkDirty(Codec->DatabaseAsset);
+	if (const UAnimBoneCompressionCodec_ACLDatabase* Codec = CodecPtr.Get())
+	{
+		EditorDatabaseMonitor::MarkDirty(Codec->DatabaseAsset);
+	}
 }
 #endif
 
@@ -208,7 +213,7 @@ TUniquePtr<ICompressedAnimData> UAnimBoneCompressionCodec_ACLDatabase::AllocateA
 {
 	TUniquePtr<FACLDatabaseCompressedAnimData> AnimData = MakeUnique<FACLDatabaseCompressedAnimData>();
 
-	AnimData->Codec = const_cast<UAnimBoneCompressionCodec_ACLDatabase*>(this);
+	AnimData->CodecPtr = this;
 
 	return AnimData;
 }
