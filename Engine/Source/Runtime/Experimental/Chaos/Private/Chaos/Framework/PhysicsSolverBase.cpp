@@ -37,6 +37,9 @@ namespace Chaos
 	FAutoConsoleVariableRef CVarResimulateOnSpecifiedStep(TEXT("p.Resim.ResimulateOnSpecifiedStep"), ResimulateOnSpecifiedStep
 		, TEXT("0 = Resimulation can trigger on any physics step. \n -1 or other negative values = Resimulation only happens on the last physics step (if multiple are queued up at the same time). \n N = Resimulation only happens on the specified step or last, whichever comes first (if multiple are queued up at the same time)"));
 
+	CHAOS_API int32 OnlyRewindIsNotBlockingIfLastStep = 0;
+	FAutoConsoleVariableRef CVarOnlyRewindIsNotBlockingIfLastStep(TEXT("p.Resim.OnlyRewindIsNotBlockingIfLastStep"), OnlyRewindIsNotBlockingIfLastStep, TEXT("If true, and RewindBeforeAdvance=0 then block on the Advance, but not the Rewind/Resim."));
+
 	/** Check if we can enable debugging informations for network physics */
 	static int32 DebugNetworkPhysicsPrediction = 0;
 	static FAutoConsoleVariableRef CVarDebugNetworkPhysicsPrediction(TEXT("np2.DebugNetworkPhysicsPrediction"), DebugNetworkPhysicsPrediction, TEXT("Debugs network physics prediction"));
@@ -739,6 +742,11 @@ namespace Chaos
 
 					PendingTasks = TGraphTask<FPhysicsSolverAdvanceTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
 					Prereqs.Add(PendingTasks);
+
+					if (OnlyRewindIsNotBlockingIfLastStep == 1)
+					{
+						BlockingTasks = PendingTasks;
+					}
 
 					PendingTasks = TGraphTask<FPhysicsSolverRewindTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
 				}
