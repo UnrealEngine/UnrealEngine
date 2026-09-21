@@ -645,7 +645,7 @@ namespace verse
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
 				FBodyInstance& BodyInstance = Body->GetBodyInstance();
-				BodyInstance.bUseCCD = UseCCDInternal.Get() ? 1 : 0;
+				BodyInstance.SetUseCCD(UseCCDInternal.Get());
 			}
 		}
 	}
