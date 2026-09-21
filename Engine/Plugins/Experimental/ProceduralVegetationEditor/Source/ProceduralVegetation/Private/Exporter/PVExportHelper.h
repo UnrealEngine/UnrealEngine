@@ -129,40 +129,24 @@ namespace PV::Export::Internal
 	);
 
 	TArray<int32> ComputeBranchSimulationGroups(const FManagedArrayCollection& InSkeleton);
-
-	/**
-	 * One joint's authored structural profile. Empty samples mean no usable data.
-	 * The consumer drops a whole profile at the first sample that carries a radius of zero or a distance that fails
-	 * to exceed the previous one, so sample distances are strictly increasing and every radius is positive.
-	 */
+	
 	struct FJointRadiusProfile
 	{
 		float SegmentLengthM = 0.0f;
 		TArray<float> SampleDistancesM;
 		TArray<float> RadiusSamplesM;
 	};
-
-	/**
-	 * Resolves the authored structural radius profile of every bone from the skeleton's ring data.
-	 * @param InSkeleton Original skeleton holding the point and branch ring attributes to profile.
-	 * @param InBones Bones to profile, as built from that same skeleton.
-	 * @return One entry per bone, index aligned with InBones, or an empty array when the skeleton carries no ring data.
-	 */
+	
 	TArray<FJointRadiusProfile> ComputeJointRadiusProfiles(
 		const FManagedArrayCollection& InSkeleton,
 		TConstArrayView<PV::Facades::FBoneNode> InBones
 	);
-
-	/**
-	 * Fills the wind import data with one joint per bone that belongs to a simulated branch.
-	 * @param InJointRadiusProfiles Profiles index aligned with InBones, as returned by ComputeJointRadiusProfiles.
-	 *                              May be empty, in which case the joints carry no authored structural data.
-	 */
+	
 	void BuildWindImportData(
 		FDynamicWindSkeletalImportData& OutImportData,
 		TConstArrayView<int32> InBranchSimulationGroups,
 		TConstArrayView<PV::Facades::FBoneNode> InBones,
-		TConstArrayView<FJointRadiusProfile> InJointRadiusProfiles
+		TConstArrayView<FJointRadiusProfile> InJointRadiusProfiles = {}
 	);
 }
 

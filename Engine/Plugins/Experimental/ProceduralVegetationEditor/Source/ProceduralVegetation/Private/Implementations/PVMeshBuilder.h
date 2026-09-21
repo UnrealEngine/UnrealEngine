@@ -255,12 +255,6 @@ private:
 
 	static float GetProfileMultiplier(const TArray<float>& InProfilePoints, const float ProfileUV_U);
 
-	/**
-	 * Writes the cross-section radius each point meshes to, so consumers do not have to re-apply the profile.
-	 * @param InOutSkeleton The prepared skeleton. Receives PointEffectiveRadius and BranchRootEffectiveRadius.
-	 * @param InPlantProfileCollection Cross-section profiles, or an empty collection when there are none.
-	 * @param InMeshBuilderParams Params shared by every LOD.
-	 */
 	static void ComputeEffectiveRadiusAttribute(FManagedArrayCollection& InOutSkeleton,
 	                                            const FManagedArrayCollection& InPlantProfileCollection,
 	                                            const FPVMeshBuilderParams& InMeshBuilderParams);
