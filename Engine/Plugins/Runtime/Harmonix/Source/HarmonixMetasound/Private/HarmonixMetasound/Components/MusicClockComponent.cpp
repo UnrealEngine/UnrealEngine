@@ -59,6 +59,18 @@ namespace MusicClockComponent
 	{
 		return LatencyFromAudioRenderMs(TargetTimebase) - LatencyFromAudioRenderMs(SourceTimebase);
 	}
+
+	/**
+	 * Converts a one based FMusicTimestamp beat into a tick offset from the start of its bar.
+	 *
+	 * Rounds rather than truncates. The beat is a tick count divided by the ticks in a beat and then
+	 * offset to be one based, and that offset costs the low bits of the fraction, so subtracting it
+	 * back off leaves the product just short of the tick it should land on.
+	 */
+	int32 BeatToTickInBar(float Beat, int32 TicksPerBeat)
+	{
+		return FMath::RoundToInt32((Beat - 1.0f) * static_cast<float>(TicksPerBeat));
+	}
 }
 
 UMusicClockComponent::UMusicClockComponent()
@@ -1513,7 +1525,7 @@ FMusicalTime UMusicClockComponent::GetPositionMusicalTime() const
 	Result.Bar = SongPos.Timestamp.Bar - 1;
 	Result.TicksPerBeat = (MusicalTime::TicksPerQuarterNote * 4 / SongPos.TimeSigDenominator);
 	Result.TicksPerBar = Result.TicksPerBeat * SongPos.TimeSigNumerator;
-	Result.TickInBar = static_cast<int32>((SongPos.Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
+	Result.TickInBar = MusicClockComponent::BeatToTickInBar(SongPos.Timestamp.Beat, Result.TicksPerBeat);
 	return Result;
 }
 
@@ -1541,7 +1553,7 @@ FMusicalTime UMusicClockComponent::GetPositionMusicalTime(const FMusicalTime& So
 	Result.Bar = Timestamp.Bar - 1;
 	Result.TicksPerBeat = (MusicalTime::TicksPerQuarterNote * 4 / TimeSignature->Denominator);
 	Result.TicksPerBar = Result.TicksPerBeat * TimeSignature->Numerator;
-	Result.TickInBar = static_cast<int32>((Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
+	Result.TickInBar = MusicClockComponent::BeatToTickInBar(Timestamp.Beat, Result.TicksPerBeat);
 	return Result;
 }
 
@@ -1568,6 +1580,6 @@ FMusicalTime UMusicClockComponent::Quantize(const FMusicalTime& MusicalTime, int
 	Result.Bar = Timestamp.Bar - 1;
 	Result.TicksPerBeat = (MusicalTime::TicksPerQuarterNote * 4 / TimeSignature->Denominator);
 	Result.TicksPerBar = Result.TicksPerBeat * TimeSignature->Numerator;
-	Result.TickInBar = static_cast<int32>((Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
+	Result.TickInBar = MusicClockComponent::BeatToTickInBar(Timestamp.Beat, Result.TicksPerBeat);
 	return Result;
 }
