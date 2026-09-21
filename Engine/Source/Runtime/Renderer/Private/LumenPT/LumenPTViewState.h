@@ -5,7 +5,7 @@
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
 
-class FLumenRefWorldCacheState
+class FLumenPTWorldCacheState
 {
 public:
 	TRefCountPtr<FRDGPooledBuffer> CacheHashTable;
@@ -36,10 +36,10 @@ public:
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 };
 
-class FLumenRefViewState
+class FLumenPTViewState
 {
 public:
-	FLumenRefWorldCacheState WorldCache;
+	FLumenPTWorldCacheState WorldCache;
 
 	void SafeRelease()
 	{

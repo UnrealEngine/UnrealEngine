@@ -8,9 +8,9 @@
 class FSceneViewFamily;
 class FViewInfo;
 class FRHIRayTracingShader;
-class FLumenRefViewContext;
+class FLumenPTViewContext;
 
-namespace LumenRefWorldCache
+namespace LumenPTWorldCache
 {
 	bool IsEnabled(const FSceneViewFamily& ViewFamily);
 
@@ -20,12 +20,12 @@ namespace LumenRefWorldCache
 	void InitFrameTemporaries(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
-		FLumenRefViewContext& ViewContext,
+		FLumenPTViewContext& ViewContext,
 		ERDGPassFlags ComputePassFlags);
 
 	void Update(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
-		FLumenRefViewContext& ViewContext,
+		FLumenPTViewContext& ViewContext,
 		ERDGPassFlags ComputePassFlags);
 }

@@ -6,7 +6,7 @@
 
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
-#include "LumenRef.ush"
+#include "LumenPT.ush"
 #include "../IntersectionUtils.ush"
 #include "../SceneTextureParameters.ush"
 #include "../RayTracing/RayTracingCommon.ush"
@@ -18,8 +18,8 @@
 #define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
 #include "../Lumen/LumenScreenTracing.ush"
 #include "../LightGridCommon.ush"
-#include "LumenRefLightSampling.ush"
-#include "LumenRefRayTracing.ush"
+#include "LumenPTLightSampling.ush"
+#include "LumenPTRayTracing.ush"
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
@@ -30,8 +30,8 @@ RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 
 RWTexture2D<float4> RWSceneColor;
 
-uint LumenRefFrameIndex;
-uint LumenRefScreenTraces;
+uint LumenPTFrameIndex;
+uint LumenPTScreenTraces;
 int DebugMode;
 
 float MaxRayIntensity;
@@ -83,7 +83,7 @@ void PrintLightSample(inout FDebugContext DebugContext, uint LightIndex, FDeferr
 #endif
 }
 
-LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTDirectLighting)
 {
 	uint2 ScreenCoord = DispatchThreadIndex.xy + (uint2)View.ViewRectMinAndSize.xy;
 
@@ -114,7 +114,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 			float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 
 			const uint LinearScreenCoord = ScreenCoord.y * (uint)View.ViewRectMinAndSize.z + ScreenCoord.x;
-			FRandomSequence RandSequence = RandomSequenceCreate(uint3(ScreenCoord, LumenRefFrameIndex), 0, 1);
+			FRandomSequence RandSequence = RandomSequenceCreate(uint3(ScreenCoord, LumenPTFrameIndex), 0, 1);
 
 			// Pick one light proportionally to its unshadowed contribution to this pixel
 			const uint GridIndex = ComputeLightGridCellIndex(ScreenCoord - (uint2)View.ViewRectMinAndSize.xy, Material.Depth, /*EyeIndex*/ 0);
@@ -146,7 +146,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				const uint LightIndex = GetCulledLightDataGrid(CulledLightsGridHeader.DataStartIndex + LocalLightIterator.GetIndex());
 				const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
-				const float4 SceneLighting = LumenRefGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+				const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 				AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, SceneLighting);
 				PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
 
@@ -159,7 +159,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 				const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
-				const float4 SceneLighting = LumenRefGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+				const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 				AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, SceneLighting);
 				PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
 			}
@@ -201,7 +201,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 				float RayHitT = Ray.TMax;
 
 				// Trace an optional screen space ray in order to fix potential mismatches between GBuffer and BVH
-				if (LightData.bCastShadows && LumenRefScreenTraces != 0)
+				if (LightData.bCastShadows && LumenPTScreenTraces != 0)
 				{
 					bool bHit;
 					bool bUncertain;
@@ -256,7 +256,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 						ScreenCoord,
 						LinearScreenCoord,
 						RAY_FLAG_NONE,
-						LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+						LUMEN_PT_MAX_TRAVERSAL_ITERATIONS,
 						/*bMeshSectionVisibilityTest*/ true);
 
 					RayContext.bAcceptFirstHitAndEndSearch = true;

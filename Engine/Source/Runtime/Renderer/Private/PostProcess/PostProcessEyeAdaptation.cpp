@@ -61,7 +61,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "SceneViewState.h"
-#include "LumenRef/LumenRef.h"
+#include "LumenPT/LumenPT.h"
 
 bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
@@ -264,7 +264,7 @@ namespace EyeAdaptation
 			&& !View.bIsPlanarReflection
 			&& !View.bIsSceneCapture
 			&& !View.bIsSceneCaptureCube
-			&& (View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen || LumenRef::IsEnabled(*View.Family)))
+			&& (View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen || LumenPT::IsEnabled(*View.Family)))
 		{
 			bShowCachedLightingWarning = ExposureEV < CachedLightingPreExposureMin || ExposureEV > CachedLightingPreExposureMax;
 		}

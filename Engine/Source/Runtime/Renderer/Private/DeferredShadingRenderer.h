@@ -99,7 +99,7 @@ struct FRayTracingPickingFeedback;
 struct FILCUpdatePrimTaskData;
 struct FLumenDirectLightingTaskData;
 struct FMegaLightsFrameTemporaries;
-class FLumenRefFrameTemporaries;
+class FLumenPTFrameTemporaries;
 class FLightSceneInfo;
 struct FSortedLightSetSceneInfo;
 class FVirtualShadowMapUniformParameters;
@@ -469,7 +469,7 @@ private:
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			if (GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen
-				&& GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenRef)
+				&& GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenPT)
 			{
 				bAnyViewHasGIMethodSupportingDFAO = true;
 			}
@@ -621,7 +621,7 @@ private:
 		FSceneTextures& SceneTextures,
 		FInstanceCullingManager& InstanceCullingManager,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 		FDynamicShadowsTaskData* DynamicShadowsTaskData,
 		FRDGTextureRef LightingChannelsTexture,
 		FAsyncLumenIndirectLightingOutputs& Outputs);
@@ -631,7 +631,7 @@ private:
 		FRDGBuilder& GraphBuilder,
 		FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
-		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		bool bCompositeRegularLumenOnly,
 		bool bIsVisualizePass,
@@ -702,18 +702,18 @@ private:
 		class FLumenUpsampleParameters& UpsampleParameters,
 		ERDGPassFlags ComputePassFlags);
 
-	void RenderLumenRef(
+	void RenderLumenPT(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
 		int32 ViewIndex,
 		const FSceneTextures& SceneTextures,
-		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 		ERDGPassFlags ComputePassFlags);
 
-	void RenderLumenRefDirectLighting(
+	void RenderLumenPTDirectLighting(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
-		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries);
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries);
 
 	FSSDSignalTextures RenderLumenScreenProbeGather(
 		FRDGBuilder& GraphBuilder,

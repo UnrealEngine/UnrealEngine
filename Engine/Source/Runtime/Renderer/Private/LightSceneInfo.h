@@ -104,7 +104,7 @@ struct FSortedLightSceneInfo
 			uint32 bClusteredDeferredNotSupported : 1;
 			/** Stochastic lights must be sorted by GPU Scene Light Index - this field will only be set for stochastic lights which don't rely on ordering of the other fields */
 			uint32 LightSceneId : LIGHT_ID_NUM_BITS;
-			/** Whether the light should be handled by stochastic lighting (MegaLights or LumenRef), these will be sorted to the end so they can be skipped */
+			/** Whether the light should be handled by stochastic lighting (MegaLights or LumenPT), these will be sorted to the end so they can be skipped */
 			uint32 bStochasticLighting : 1;
 		} Fields;
 		/** Sort key bits packed into an integer. */

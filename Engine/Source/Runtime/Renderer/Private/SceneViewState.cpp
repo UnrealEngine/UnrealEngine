@@ -358,7 +358,7 @@ uint64 FMegaLightsViewState::FResources::GetGPUSizeBytes(bool bLogSizes) const
 		+ GetBufferGPUSizeBytes(GeneralPurposeState, bLogSizes);
 }
 
-uint64 FLumenRefWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
+uint64 FLumenPTWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return 
 		GetBufferGPUSizeBytes(CacheHashTable, bLogSizes) +
@@ -369,7 +369,7 @@ uint64 FLumenRefWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
 		GetBufferGPUSizeBytes(CacheDebugData, bLogSizes);
 }
 
-uint64 FLumenRefViewState::GetGPUSizeBytes(bool bLogSizes) const
+uint64 FLumenPTViewState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return WorldCache.GetGPUSizeBytes(bLogSizes);
 }
@@ -500,7 +500,7 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	TotalSize += GetRenderTargetGPUSizeBytes(SubsurfaceScatteringQualityHistoryRT, bLogSizes);
 	TotalSize += Lumen.GetGPUSizeBytes(bLogSizes);
 	TotalSize += MegaLights.GetGPUSizeBytes(bLogSizes);
-	TotalSize += LumenRef.GetGPUSizeBytes(bLogSizes);
+	TotalSize += LumenPT.GetGPUSizeBytes(bLogSizes);
 	TotalSize += TranslucencyLighting.GetGPUSizeBytes(bLogSizes);
 	TotalSize += GetRenderTargetGPUSizeBytes(BloomFFTKernel.Spectral, bLogSizes);
 	TotalSize += GetBufferGPUSizeBytes(BloomFFTKernel.ConstantsBuffer, bLogSizes);

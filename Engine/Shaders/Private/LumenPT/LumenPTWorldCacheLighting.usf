@@ -15,11 +15,11 @@
 #include "../PathTracing/Utilities/PathTracingRandomSequence.ush"
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
-#include "LumenRef.ush"
+#include "LumenPT.ush"
 #define WORLD_CACHE_RW_LIGHTING 1
 #define WORLD_CACHE_RW_HEADER 1
-#include "LumenRefWorldCache.ush"
-#include "LumenRefLightSampling.ush"
+#include "LumenPTWorldCache.ush"
+#include "LumenPTLightSampling.ush"
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
@@ -32,8 +32,8 @@ StructuredBuffer<uint> WorldCacheCompactedEntryList;
 StructuredBuffer<uint> WorldCacheCompactedEntryCount;
 StructuredBuffer<uint> WorldCacheSelectedEntry;
 
-uint LumenRefFrameIndex;
-float LumenRefMaxTraceDistance;
+uint LumenPTFrameIndex;
+float LumenPTMaxTraceDistance;
 float MaxFramesAccumulated;
 uint bWorldCacheDirectLighting;
 uint bWorldCacheIndirectLighting;
@@ -57,7 +57,7 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.Direction = WorldRayDirection;
 		Ray.TMin = 0.0;
-		Ray.TMax = LumenRefMaxTraceDistance;
+		Ray.TMax = LumenPTMaxTraceDistance;
 
 		ApplyRayBias(Ray, WorldNormal, RayHitRayBias);
 
@@ -67,7 +67,7 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 			uint2(0, 0),
 			0,
 			RAY_FLAG_NONE,
-			LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+			LUMEN_PT_MAX_TRAVERSAL_ITERATIONS,
 			/*MeshSectionVisibilityTest*/ true);
 
 		Context.HitGroupData = HitGroupData;
@@ -151,7 +151,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
 		// Pre-expose for float16 packing inside FLightSampler
-		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * LumenRefCachedLightingPreExposure;
+		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * LumenPTCachedLightingPreExposure;
 		AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, float4(Irradiance, 0.0));
 
 		LocalLightIterator.Next();
@@ -164,7 +164,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
 		// Pre-expose for float16 packing inside FLightSampler
-		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * LumenRefCachedLightingPreExposure;
+		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * LumenPTCachedLightingPreExposure;
 		AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, float4(Irradiance, 0.0));
 	}
 
@@ -203,7 +203,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 				uint2(0, 0),
 				0,
 				RAY_FLAG_NONE,
-				LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+				LUMEN_PT_MAX_TRAVERSAL_ITERATIONS,
 				/*bMeshSectionVisibilityTest*/ true);
 
 			RayContext.bAcceptFirstHitAndEndSearch = true;
@@ -222,7 +222,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 
 		if (!bRayHit)
 		{
-			DirectLighting = CandidateSample.Lighting.xyz * (LightSampler.WeightSum / CandidateSample.Weight) * LumenRefOneOverCachedLightingPreExposure;
+			DirectLighting = CandidateSample.Lighting.xyz * (LightSampler.WeightSum / CandidateSample.Weight) * LumenPTOneOverCachedLightingPreExposure;
 		}
 
 		#if DEBUG_MODE
@@ -245,7 +245,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 	return DirectLighting;
 }
 
-LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheLighting)
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTWorldCacheLighting)
 {
 	// One thread per compacted hash table entry
 	const uint CompactedEntryIndex = DispatchThreadIndex.x;
@@ -256,13 +256,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheLighting)
 	}
 
 	const uint HashTableIndex = WorldCacheCompactedEntryList[CompactedEntryIndex];
-	const FWorldCacheEntry WorldCacheEntry = UnpackWorldCacheEntry(LumenRefWorldCacheData[HashTableIndex]);
-	const FWorldCacheMaterial WorldCacheMaterial = UnpackWorldCacheMaterial(LumenRefWorldCacheMaterial[HashTableIndex]);
+	const FWorldCacheEntry WorldCacheEntry = UnpackWorldCacheEntry(LumenPTWorldCacheData[HashTableIndex]);
+	const FWorldCacheMaterial WorldCacheMaterial = UnpackWorldCacheMaterial(LumenPTWorldCacheMaterial[HashTableIndex]);
 
 	// Only visualize the ray traced from the cell selected by the world cache visualization
 	FDebugContext DebugContext = InitDebugContext(HashTableIndex == WorldCacheSelectedEntry[0], float2(0.05, 0.5));
 
-	FRandomSequence RandSequence = RandomSequenceCreate(HashTableIndex, LumenRefFrameIndex);
+	FRandomSequence RandSequence = RandomSequenceCreate(HashTableIndex, LumenPTFrameIndex);
 
 	float3 Lighting = 0.0;
 
@@ -289,25 +289,25 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheLighting)
 	// Update num frames accumulated
 	float NumFramesAccumulated = 1.0;
 	{
-		FWorldCacheHeader WorldCacheHeader = UnpackWorldCacheHeader(RWLumenRefWorldCacheHeader[HashTableIndex]);
+		FWorldCacheHeader WorldCacheHeader = UnpackWorldCacheHeader(RWLumenPTWorldCacheHeader[HashTableIndex]);
 
 		NumFramesAccumulated = min(WorldCacheHeader.NumFramesAccumulated + 1, MaxFramesAccumulated);
 
 		if (WorldCacheHeader.NumFramesAccumulated < MaxFramesAccumulated)
 		{
 			WorldCacheHeader.NumFramesAccumulated = NumFramesAccumulated;
-			RWLumenRefWorldCacheHeader[HashTableIndex] = PackWorldCacheHeader(WorldCacheHeader);
+			RWLumenPTWorldCacheHeader[HashTableIndex] = PackWorldCacheHeader(WorldCacheHeader);
 		}
 	}
 
 	// Temporal accumulation of world cache lighting
 	if (NumFramesAccumulated > 1.0)
 	{
-		float3 HistoryLighting = UnpackWorldCacheLighting(RWLumenRefWorldCacheLighting[HashTableIndex]);
+		float3 HistoryLighting = UnpackWorldCacheLighting(RWLumenPTWorldCacheLighting[HashTableIndex]);
 		Lighting = lerp(HistoryLighting, Lighting, 1.0 / NumFramesAccumulated);
 	}
 
-	uint Random = Rand2DPCG16(uint2(HashTableIndex, LumenRefFrameIndex)).x;
+	uint Random = Rand2DPCG16(uint2(HashTableIndex, LumenPTFrameIndex)).x;
 	float RandomScalar = Rand16ToFloat(Random);
-	RWLumenRefWorldCacheLighting[HashTableIndex] = PackWorldCacheLighting(Lighting, RandomScalar);
+	RWLumenPTWorldCacheLighting[HashTableIndex] = PackWorldCacheLighting(Lighting, RandomScalar);
 }

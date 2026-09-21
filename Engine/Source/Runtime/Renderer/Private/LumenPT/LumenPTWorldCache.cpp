@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LumenRefWorldCache.h"
-#include "LumenRef.h"
-#include "LumenRefInternal.h"
+#include "LumenPTWorldCache.h"
+#include "LumenPT.h"
+#include "LumenPTInternal.h"
 #include "Lumen/Lumen.h"
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
@@ -11,58 +11,58 @@
 #include "SystemTextures.h"
 #include "Nanite/NaniteRayTracing.h"
 
-static TAutoConsoleVariable<bool> CVarLumenRefWorldCache(
-	TEXT("r.LumenRef.WorldCache"),
+static TAutoConsoleVariable<bool> CVarLumenPTWorldCache(
+	TEXT("r.LumenPT.WorldCache"),
 	true,
-	TEXT("Whether to use LumenRef world-space cache."),
+	TEXT("Whether to use LumenPT world-space cache."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarLumenRefWorldCacheMark(
-	TEXT("r.LumenRef.WorldCache.Mark"),
+static TAutoConsoleVariable<bool> CVarLumenPTWorldCacheMark(
+	TEXT("r.LumenPT.WorldCache.Mark"),
 	true,
 	TEXT("Whether to mark world cache cells. Useful for debugging."),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarLumenRefWorldCacheFreeze(
-	TEXT("r.LumenRef.WorldCache.Freeze"),
+static TAutoConsoleVariable<bool> CVarLumenPTWorldCacheFreeze(
+	TEXT("r.LumenPT.WorldCache.Freeze"),
 	false,
 	TEXT("Whether to freeze world cache update. Useful for debugging."),
 	ECVF_RenderThreadSafe
 );
 
-int32 GLumenRefWorldCacheReset = 0;
-static FAutoConsoleVariableRef  CVarLumenRefWorldCacheReset(
-	TEXT("r.LumenRef.WorldCache.Reset"),
-	GLumenRefWorldCacheReset,
+int32 GLumenPTWorldCacheReset = 0;
+static FAutoConsoleVariableRef  CVarLumenPTWorldCacheReset(
+	TEXT("r.LumenPT.WorldCache.Reset"),
+	GLumenPTWorldCacheReset,
 	TEXT("Whether to reset world cache. Useful for debugging."),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarLumenRefWorldCacheCellSizeScale(
-	TEXT("r.LumenRef.WorldCache.CellSizeScale"),
+static TAutoConsoleVariable<float> CVarLumenPTWorldCacheCellSizeScale(
+	TEXT("r.LumenPT.WorldCache.CellSizeScale"),
 	20.0f,
 	TEXT("Scale of the cell size in world space. Higher values reduce world cache artifacts but require more memory and make it slower to update."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarLumenRefWorldCacheDirectLighting(
-	TEXT("r.LumenRef.WorldCache.DirectLighting"),
+static TAutoConsoleVariable<bool> CVarLumenPTWorldCacheDirectLighting(
+	TEXT("r.LumenPT.WorldCache.DirectLighting"),
 	true,
 	TEXT("Whether to compute direct lighting for world cache entries. Useful for debugging."),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarLumenRefWorldCacheIndirectLighting(
-	TEXT("r.LumenRef.WorldCache.IndirectLighting"),
+static TAutoConsoleVariable<bool> CVarLumenPTWorldCacheIndirectLighting(
+	TEXT("r.LumenPT.WorldCache.IndirectLighting"),
 	true,
 	TEXT("Whether to compute indirect lighting for world cache entries. Useful for debugging."),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenRefWorldCacheDebugMode(
-	TEXT("r.LumenRef.WorldCache.DebugMode"),
+static TAutoConsoleVariable<int32> CVarLumenPTWorldCacheDebugMode(
+	TEXT("r.LumenPT.WorldCache.DebugMode"),
 	0,
 	TEXT("Which rays to visualize for the selected world cache entry.\n")
 	TEXT("0 - Visualize ray which spawned the selected cell\n")
@@ -71,43 +71,43 @@ static TAutoConsoleVariable<int32> CVarLumenRefWorldCacheDebugMode(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarLumenRefWorldCacheMaxFramesAccumulated(
-	TEXT("r.LumenRef.WorldCache.MaxFramesAccumulated"),
+static TAutoConsoleVariable<float> CVarLumenPTWorldCacheMaxFramesAccumulated(
+	TEXT("r.LumenPT.WorldCache.MaxFramesAccumulated"),
 	12.0f,
 	TEXT("Max history length when accumulating frames. Lower values have less ghosting and temporal lag, but more exhibit more noise."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenRefWorldCacheMaxEntries(
-	TEXT("r.LumenRef.WorldCache.MaxEntries"),
+static TAutoConsoleVariable<int32> CVarLumenPTWorldCacheMaxEntries(
+	TEXT("r.LumenPT.WorldCache.MaxEntries"),
 	1024,
 	TEXT("Max number of entries multiplied by 1024."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-namespace LumenRefWorldCache
+namespace LumenPTWorldCache
 {
 	bool IsEnabled(const FSceneViewFamily& ViewFamily)
 	{
-		return LumenRef::IsEnabledForIndirectLighting(ViewFamily) && CVarLumenRefWorldCache.GetValueOnRenderThread();
+		return LumenPT::IsEnabledForIndirectLighting(ViewFamily) && CVarLumenPTWorldCache.GetValueOnRenderThread();
 	}
 
 	bool IsFrozen()
 	{
-		return CVarLumenRefWorldCacheFreeze.GetValueOnRenderThread();
+		return CVarLumenPTWorldCacheFreeze.GetValueOnRenderThread();
 	}
 }
 
-class FLumenRefWorldCacheUpdateCS : public FGlobalShader
+class FLumenPTWorldCacheUpdateCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FLumenRefWorldCacheUpdateCS)
-	SHADER_USE_PARAMETER_STRUCT(FLumenRefWorldCacheUpdateCS, FGlobalShader)
+	DECLARE_GLOBAL_SHADER(FLumenPTWorldCacheUpdateCS)
+	SHADER_USE_PARAMETER_STRUCT(FLumenPTWorldCacheUpdateCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefParameters, LumenRefParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefWorldCacheParameters, LumenRefWorldCacheParameters)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHashTable)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHeader)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTParameters, LumenPTParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTWorldCacheParameters, LumenPTWorldCacheParameters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenPTWorldCacheHashTable)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenPTWorldCacheHeader)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWWorldCacheCompactedEntryList)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWWorldCacheCompactedEntryCount)
 	END_SHADER_PARAMETER_STRUCT()
@@ -116,7 +116,7 @@ class FLumenRefWorldCacheUpdateCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return LumenRef::ShouldCompileShaders(Parameters.Platform);
+		return LumenPT::ShouldCompileShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -126,12 +126,12 @@ class FLumenRefWorldCacheUpdateCS : public FGlobalShader
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheUpdateCS, "/Engine/Private/LumenRef/LumenRefWorldCacheUpdate.usf", "LumenRefWorldCacheUpdateCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheUpdateCS, "/Engine/Private/LumenPT/LumenPTWorldCacheUpdate.usf", "LumenPTWorldCacheUpdateCS", SF_Compute);
 
-class FLumenRefWorldCacheInitIndirectArgsCS : public FGlobalShader
+class FLumenPTWorldCacheInitIndirectArgsCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FLumenRefWorldCacheInitIndirectArgsCS)
-	SHADER_USE_PARAMETER_STRUCT(FLumenRefWorldCacheInitIndirectArgsCS, FGlobalShader)
+	DECLARE_GLOBAL_SHADER(FLumenPTWorldCacheInitIndirectArgsCS)
+	SHADER_USE_PARAMETER_STRUCT(FLumenPTWorldCacheInitIndirectArgsCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
@@ -141,7 +141,7 @@ class FLumenRefWorldCacheInitIndirectArgsCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return LumenRef::ShouldCompileShaders(Parameters.Platform);
+		return LumenPT::ShouldCompileShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -150,23 +150,23 @@ class FLumenRefWorldCacheInitIndirectArgsCS : public FGlobalShader
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheInitIndirectArgsCS, "/Engine/Private/LumenRef/LumenRefWorldCacheUpdate.usf", "LumenRefWorldCacheInitIndirectArgsCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheInitIndirectArgsCS, "/Engine/Private/LumenPT/LumenPTWorldCacheUpdate.usf", "LumenPTWorldCacheInitIndirectArgsCS", SF_Compute);
 
 #if RHI_RAYTRACING
 
-class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
+class FLumenPTWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 {
-	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenRefWorldCacheLighting)
+	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenPTWorldCacheLighting)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefParameters, LumenRefParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefRayTracingParameters, RayTracingParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefWorldCacheParameters, LumenRefWorldCacheParameters)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHashTable)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHeader)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenRefWorldCacheMaterial)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float3>, RWLumenRefWorldCacheLighting)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTParameters, LumenPTParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTRayTracingParameters, RayTracingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTWorldCacheParameters, LumenPTWorldCacheParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHashTable)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenPTWorldCacheHeader)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenPTWorldCacheData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenPTWorldCacheMaterial)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float3>, RWLumenPTWorldCacheLighting)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryList)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheSelectedEntry)
@@ -194,7 +194,7 @@ class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 			return false;
 		}
 
-		return LumenRef::ShouldCompileShaders(Parameters.Platform)
+		return LumenPT::ShouldCompileShaders(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
 
@@ -213,7 +213,7 @@ class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		LumenPT::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -222,23 +222,23 @@ class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheLighting)
+IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(FLumenPTWorldCacheLighting)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheLightingRGS, "/Engine/Private/LumenRef/LumenRefWorldCacheLighting.usf", "LumenRefWorldCacheLightingRGS", SF_RayGen);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheLightingRGS, "/Engine/Private/LumenPT/LumenPTWorldCacheLighting.usf", "LumenPTWorldCacheLightingRGS", SF_RayGen);
 
-class FLumenRefWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderBase
+class FLumenPTWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderBase
 {
-	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenRefWorldCacheSampleMaterial)
+	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenPTWorldCacheSampleMaterial)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefParameters, LumenRefParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefRayTracingParameters, RayTracingParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefWorldCacheParameters, LumenRefWorldCacheParameters)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHashTable)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHeader)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheData)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWLumenRefWorldCacheMaterial)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenRefWorldCacheLighting)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTParameters, LumenPTParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTRayTracingParameters, RayTracingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTWorldCacheParameters, LumenPTWorldCacheParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHashTable)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHeader)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenPTWorldCacheData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWLumenPTWorldCacheMaterial)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenPTWorldCacheLighting)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryList)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheSelectedEntry)
@@ -262,7 +262,7 @@ class FLumenRefWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderB
 			return false;
 		}
 
-		return LumenRef::ShouldCompileShaders(Parameters.Platform)
+		return LumenPT::ShouldCompileShaders(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
 
@@ -281,7 +281,7 @@ class FLumenRefWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderB
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		LumenPT::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -290,24 +290,24 @@ class FLumenRefWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderB
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheSampleMaterial)
+IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(FLumenPTWorldCacheSampleMaterial)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheSampleMaterialRGS, "/Engine/Private/LumenRef/LumenRefWorldCacheSampleMaterial.usf", "LumenRefWorldCacheSampleMaterialRGS", SF_RayGen);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheSampleMaterialRGS, "/Engine/Private/LumenPT/LumenPTWorldCacheSampleMaterial.usf", "LumenPTWorldCacheSampleMaterialRGS", SF_RayGen);
 
-class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
+class FLumenPTWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 {
-	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenRefWorldCacheVisualize)
+	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenPTWorldCacheVisualize)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefRayTracingParameters, RayTracingParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefParameters, LumenRefParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefWorldCacheParameters, LumenWorldCacheParameters)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHashTable)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHeader)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenRefWorldCacheMaterial)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenRefWorldCacheLighting)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheDebugData)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTRayTracingParameters, RayTracingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTParameters, LumenPTParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTWorldCacheParameters, LumenWorldCacheParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHashTable)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHeader)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenPTWorldCacheData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenPTWorldCacheMaterial)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenPTWorldCacheLighting)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenPTWorldCacheDebugData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWWorldCacheSelectedEntry)
 		SHADER_PARAMETER(uint32, WorldCacheDebugMode)
@@ -322,7 +322,7 @@ class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{
-		return LumenRef::ShouldCompileShaders(Parameters.Platform)
+		return LumenPT::ShouldCompileShaders(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
 
@@ -334,7 +334,7 @@ class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		LumenPT::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 		// Enable ShaderPrint for debug drawing
 		OutEnvironment.SetDefine(TEXT("DEBUG_MODE"), 1);
@@ -346,45 +346,45 @@ class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheVisualize)
+IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(FLumenPTWorldCacheVisualize)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheVisualizeRGS, "/Engine/Private/LumenRef/LumenRefWorldCacheVisualize.usf", "LumenRefWorldCacheVisualizeRGS", SF_RayGen);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheVisualizeRGS, "/Engine/Private/LumenPT/LumenPTWorldCacheVisualize.usf", "LumenPTWorldCacheVisualizeRGS", SF_RayGen);
 
-void LumenRefWorldCache::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void LumenPTWorldCache::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (LumenRefWorldCache::IsEnabled(*View.Family))
+	if (LumenPTWorldCache::IsEnabled(*View.Family))
 	{
-		FLumenRefWorldCacheSampleMaterialRGS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenRefWorldCacheSampleMaterialRGS::FDebugMode>(LumenRef::IsDebugEnabled());
-		PermutationVector = FLumenRefWorldCacheSampleMaterialRGS::MakePermutationVector(PermutationVector, View);
-		PermutationVector = FLumenRefWorldCacheSampleMaterialRGS::RemapPermutation(PermutationVector);
+		FLumenPTWorldCacheSampleMaterialRGS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenPTWorldCacheSampleMaterialRGS::FDebugMode>(LumenPT::IsDebugEnabled());
+		PermutationVector = FLumenPTWorldCacheSampleMaterialRGS::MakePermutationVector(PermutationVector, View);
+		PermutationVector = FLumenPTWorldCacheSampleMaterialRGS::RemapPermutation(PermutationVector);
 
-		TShaderRef<FLumenRefWorldCacheSampleMaterialRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRefWorldCacheSampleMaterialRGS>(PermutationVector);
+		TShaderRef<FLumenPTWorldCacheSampleMaterialRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTWorldCacheSampleMaterialRGS>(PermutationVector);
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 	}
 }
 
-void LumenRefWorldCache::PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void LumenPTWorldCache::PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (LumenRefWorldCache::IsEnabled(*View.Family))
+	if (LumenPTWorldCache::IsEnabled(*View.Family))
 	{
 		{
-			FLumenRefWorldCacheLightingRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenRefWorldCacheLightingRGS::FDebugMode>(LumenRef::IsDebugEnabled());
-			PermutationVector = FLumenRefWorldCacheLightingRGS::MakePermutationVector(PermutationVector, View);
-			PermutationVector = FLumenRefWorldCacheLightingRGS::RemapPermutation(PermutationVector);
+			FLumenPTWorldCacheLightingRGS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenPTWorldCacheLightingRGS::FDebugMode>(LumenPT::IsDebugEnabled());
+			PermutationVector = FLumenPTWorldCacheLightingRGS::MakePermutationVector(PermutationVector, View);
+			PermutationVector = FLumenPTWorldCacheLightingRGS::RemapPermutation(PermutationVector);
 
-			TShaderRef<FLumenRefWorldCacheLightingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRefWorldCacheLightingRGS>(PermutationVector);
+			TShaderRef<FLumenPTWorldCacheLightingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTWorldCacheLightingRGS>(PermutationVector);
 			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 		}
 
-		if (LumenRef::IsDebugEnabled())
+		if (LumenPT::IsDebugEnabled())
 		{
-			FLumenRefWorldCacheVisualizeRGS::FPermutationDomain PermutationVector;
-			PermutationVector = FLumenRefWorldCacheVisualizeRGS::MakePermutationVector(PermutationVector, View);
-			PermutationVector = FLumenRefWorldCacheVisualizeRGS::RemapPermutation(PermutationVector);
+			FLumenPTWorldCacheVisualizeRGS::FPermutationDomain PermutationVector;
+			PermutationVector = FLumenPTWorldCacheVisualizeRGS::MakePermutationVector(PermutationVector, View);
+			PermutationVector = FLumenPTWorldCacheVisualizeRGS::RemapPermutation(PermutationVector);
 
-			TShaderRef<FLumenRefWorldCacheVisualizeRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRefWorldCacheVisualizeRGS>(PermutationVector);
+			TShaderRef<FLumenPTWorldCacheVisualizeRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTWorldCacheVisualizeRGS>(PermutationVector);
 			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 		}
 	}
@@ -392,15 +392,15 @@ void LumenRefWorldCache::PrepareHardwareRayTracingLumenMaterial(const FViewInfo&
 
 #endif // RHI_RAYTRACING
 
-void LumenRefWorldCache::InitFrameTemporaries(
+void LumenPTWorldCache::InitFrameTemporaries(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
-	FLumenRefViewContext& ViewContext,
+	FLumenPTViewContext& ViewContext,
 	ERDGPassFlags ComputePassFlags)
 {
 	uint32 MaxCacheEntries = 0;
 	uint32 MaxCacheDebugEntries = 0;
-	const EPixelFormat LightingDataFormat = LumenRef::GetLightingDataFormat();
+	const EPixelFormat LightingDataFormat = LumenPT::GetLightingDataFormat();
 	FVector3d UpdateOrigin = View.ViewMatrices.GetViewOrigin();
 
 	FRDGBufferRef WorldCacheHashTable = nullptr;
@@ -410,11 +410,11 @@ void LumenRefWorldCache::InitFrameTemporaries(
 	FRDGBufferRef WorldCacheLighting = nullptr;
 	FRDGBufferRef WorldCacheDebugData = nullptr;
 
-	if (LumenRefWorldCache::IsEnabled(*View.Family))
+	if (LumenPTWorldCache::IsEnabled(*View.Family))
 	{
-		MaxCacheEntries = FMath::Clamp(CVarLumenRefWorldCacheMaxEntries.GetValueOnRenderThread(), 1, 256 * 1024) * 1024;
+		MaxCacheEntries = FMath::Clamp(CVarLumenPTWorldCacheMaxEntries.GetValueOnRenderThread(), 1, 256 * 1024) * 1024;
 
-		if (LumenRef::IsDebugEnabled())
+		if (LumenPT::IsDebugEnabled())
 		{
 			MaxCacheDebugEntries = MaxCacheEntries;
 		}
@@ -423,7 +423,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 			&& !View.bCameraCut
 			&& !View.bPrevTransformsReset)
 		{
-			const FLumenRefWorldCacheState& WorldCacheViewState = View.ViewState->LumenRef.WorldCache;
+			const FLumenPTWorldCacheState& WorldCacheViewState = View.ViewState->LumenPT.WorldCache;
 
 			if (WorldCacheViewState.MaxCacheEntries == MaxCacheEntries
 				&& WorldCacheViewState.CacheLightingFormat == LightingDataFormat
@@ -445,7 +445,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 				}
 			}
 
-			if (LumenRefWorldCache::IsFrozen())
+			if (LumenPTWorldCache::IsFrozen())
 			{
 				UpdateOrigin = WorldCacheViewState.UpdateOrigin;
 			}
@@ -454,22 +454,22 @@ void LumenRefWorldCache::InitFrameTemporaries(
 
 	bool bClearHashTable = false;
 
-	// #LUMEN_REF_TODO: make it work with multiple views. Now only first view will get a reset
-	if (GLumenRefWorldCacheReset != 0)
+	// #LUMEN_PT_TODO: make it work with multiple views. Now only first view will get a reset
+	if (GLumenPTWorldCacheReset != 0)
 	{
 		bClearHashTable = true;
-		GLumenRefWorldCacheReset = 0;
+		GLumenPTWorldCacheReset = 0;
 	}
 
 	if (!WorldCacheHashTable)
 	{
 		const uint32 NumCacheEntriesToAlloc = FMath::Max(MaxCacheEntries, 1u);
 
-		WorldCacheHashTable = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheHashTable"));
-		WorldCacheHeader = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheHeader"));
-		WorldCacheData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheData"));
-		WorldCacheMaterial = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheMaterial"));
-		WorldCacheLighting = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[LightingDataFormat].BlockBytes, NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheLighting"));
+		WorldCacheHashTable = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCacheEntriesToAlloc), TEXT("LumenPT.WorldCacheHashTable"));
+		WorldCacheHeader = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCacheEntriesToAlloc), TEXT("LumenPT.WorldCacheHeader"));
+		WorldCacheData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), NumCacheEntriesToAlloc), TEXT("LumenPT.WorldCacheData"));
+		WorldCacheMaterial = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumCacheEntriesToAlloc), TEXT("LumenPT.WorldCacheMaterial"));
+		WorldCacheLighting = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[LightingDataFormat].BlockBytes, NumCacheEntriesToAlloc), TEXT("LumenPT.WorldCacheLighting"));
 		bClearHashTable = true;
 	}
 
@@ -488,7 +488,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 	{
 		const uint32 NumCacheEntriesToAlloc = FMath::Max(MaxCacheDebugEntries, 1u);
 
-		WorldCacheDebugData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), NumCacheEntriesToAlloc), TEXT("LumenRef.WorldCacheDebugData"));
+		WorldCacheDebugData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), NumCacheEntriesToAlloc), TEXT("LumenPT.WorldCacheDebugData"));
 		bClearDebugData = true;
 	}
 
@@ -497,15 +497,15 @@ void LumenRefWorldCache::InitFrameTemporaries(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheDebugData), 0, ComputePassFlags);
 	}
 
-	FLumenRefWorldCacheParameters& WorldCacheParameters = ViewContext.LumenRefWorldCacheParameters;
+	FLumenPTWorldCacheParameters& WorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
 	{
-		const float WorldCacheCellSizeScale = FMath::Clamp(CVarLumenRefWorldCacheCellSizeScale.GetValueOnRenderThread(), 1.0f, 1024.0f);
+		const float WorldCacheCellSizeScale = FMath::Clamp(CVarLumenPTWorldCacheCellSizeScale.GetValueOnRenderThread(), 1.0f, 1024.0f);
 
 		WorldCacheParameters.WorldCacheMaxEntries = MaxCacheEntries;
 		WorldCacheParameters.WorldCacheDebugMaxEntries = MaxCacheDebugEntries;
-		WorldCacheParameters.WorldCacheDebugOriginOffset = LumenRefWorldCache::IsFrozen() ? FVector3f(View.ViewMatrices.GetViewOrigin() - UpdateOrigin) : FVector3f(0.0f, 0.0f, 0.0f);
+		WorldCacheParameters.WorldCacheDebugOriginOffset = LumenPTWorldCache::IsFrozen() ? FVector3f(View.ViewMatrices.GetViewOrigin() - UpdateOrigin) : FVector3f(0.0f, 0.0f, 0.0f);
 		WorldCacheParameters.OneOverWorldCacheCellSizeScale = 1.0f / WorldCacheCellSizeScale;
-		WorldCacheParameters.bLumenRefWorldCacheMark = !LumenRefWorldCache::IsFrozen() && CVarLumenRefWorldCacheMark.GetValueOnRenderThread() ? 1 : 0;
+		WorldCacheParameters.bLumenPTWorldCacheMark = !LumenPTWorldCache::IsFrozen() && CVarLumenPTWorldCacheMark.GetValueOnRenderThread() ? 1 : 0;
 	}
 
 	ViewContext.WorldCacheHashTable = WorldCacheHashTable;
@@ -518,7 +518,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 
 	if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 	{
-		FLumenRefWorldCacheState& WorldCacheViewState = View.ViewState->LumenRef.WorldCache;
+		FLumenPTWorldCacheState& WorldCacheViewState = View.ViewState->LumenPT.WorldCache;
 
 		if (MaxCacheEntries > 0 && WorldCacheHashTable)
 		{
@@ -555,13 +555,13 @@ void LumenRefWorldCache::InitFrameTemporaries(
 	}
 }
 
-void LumenRefWorldCache::Update(
+void LumenPTWorldCache::Update(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
-	FLumenRefViewContext& ViewContext,
+	FLumenPTViewContext& ViewContext,
 	ERDGPassFlags ComputePassFlags)
 {
-	if (!LumenRefWorldCache::IsEnabled(*View.Family))
+	if (!LumenPTWorldCache::IsEnabled(*View.Family))
 	{
 		return;
 	}
@@ -570,30 +570,30 @@ void LumenRefWorldCache::Update(
 	RDG_EVENT_SCOPE(GraphBuilder, "WorldCache");
 
 	// Compacted list of active hash table entries
-	FRDGBufferRef WorldCacheCompactedEntryList = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ViewContext.LumenRefWorldCacheParameters.WorldCacheMaxEntries), TEXT("LumenRef.WorldCacheCompactedEntryList"));
-	FRDGBufferRef WorldCacheCompactedEntryCount = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("LumenRef.WorldCacheCompactedEntryCount"));
-	FRDGBufferRef WorldCacheCompactedEntryIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("LumenRef.WorldCacheCompactedEntryIndirectArgs"));
+	FRDGBufferRef WorldCacheCompactedEntryList = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ViewContext.LumenPTWorldCacheParameters.WorldCacheMaxEntries), TEXT("LumenPT.WorldCacheCompactedEntryList"));
+	FRDGBufferRef WorldCacheCompactedEntryCount = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("LumenPT.WorldCacheCompactedEntryCount"));
+	FRDGBufferRef WorldCacheCompactedEntryIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("LumenPT.WorldCacheCompactedEntryIndirectArgs"));
 
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheCompactedEntryCount), 0, ComputePassFlags);
 
-	if (LumenRefWorldCache::IsFrozen())
+	if (LumenPTWorldCache::IsFrozen())
 	{
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheCompactedEntryList), 0, ComputePassFlags);
 	}
 	else
 	{
-		FLumenRefWorldCacheUpdateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefWorldCacheUpdateCS::FParameters>();
-		PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
+		FLumenPTWorldCacheUpdateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheUpdateCS::FParameters>();
+		PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
 
 		// World cache
-		PassParameters->LumenRefWorldCacheParameters = ViewContext.LumenRefWorldCacheParameters;
-		PassParameters->RWLumenRefWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
-		PassParameters->RWLumenRefWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
+		PassParameters->LumenPTWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+		PassParameters->RWLumenPTWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
+		PassParameters->RWLumenPTWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
 
 		PassParameters->RWWorldCacheCompactedEntryList = GraphBuilder.CreateUAV(WorldCacheCompactedEntryList);
 		PassParameters->RWWorldCacheCompactedEntryCount = GraphBuilder.CreateUAV(WorldCacheCompactedEntryCount);
 
-		TShaderMapRef<FLumenRefWorldCacheUpdateCS> ComputeShader(View.ShaderMap);
+		TShaderMapRef<FLumenPTWorldCacheUpdateCS> ComputeShader(View.ShaderMap);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -601,16 +601,16 @@ void LumenRefWorldCache::Update(
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCountWrapped(ViewContext.LumenRefWorldCacheParameters.WorldCacheMaxEntries, FLumenRefWorldCacheUpdateCS::ThreadGroupSize));
+			FComputeShaderUtils::GetGroupCountWrapped(ViewContext.LumenPTWorldCacheParameters.WorldCacheMaxEntries, FLumenPTWorldCacheUpdateCS::ThreadGroupSize));
 	}
 
 	{
-		FLumenRefWorldCacheInitIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefWorldCacheInitIndirectArgsCS::FParameters>();
+		FLumenPTWorldCacheInitIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheInitIndirectArgsCS::FParameters>();
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 		PassParameters->RWWorldCacheCompactedEntryIndirectArgs = GraphBuilder.CreateUAV(WorldCacheCompactedEntryIndirectArgs, PF_R32_UINT);
 		PassParameters->OutputThreadGroupSize = 1;
 
-		TShaderMapRef<FLumenRefWorldCacheInitIndirectArgsCS> ComputeShader(View.ShaderMap);
+		TShaderMapRef<FLumenPTWorldCacheInitIndirectArgsCS> ComputeShader(View.ShaderMap);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -621,37 +621,37 @@ void LumenRefWorldCache::Update(
 			FIntVector(1, 1, 1));
 	}
 
-	FLumenRefRayTracingParameters RayTracingParameters;
-	LumenRef::SetRayTracingParameters(GraphBuilder, View, RayTracingParameters);
+	FLumenPTRayTracingParameters RayTracingParameters;
+	LumenPT::SetRayTracingParameters(GraphBuilder, View, RayTracingParameters);
 
 	// Selected table entry for debugging
-	FRDGBufferRef WorldCacheSelectedEntry = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("LumenRef.WorldCacheSelectedEntry"));
+	FRDGBufferRef WorldCacheSelectedEntry = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("LumenPT.WorldCacheSelectedEntry"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheSelectedEntry), 0xFFFFFFFFu);
 
 	#if RHI_RAYTRACING
-	if (LumenRef::IsDebugEnabled())
+	if (LumenPT::IsDebugEnabled())
 	{
-		FLumenRefWorldCacheVisualize::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefWorldCacheVisualize::FParameters>();
-		PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
+		FLumenPTWorldCacheVisualize::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheVisualize::FParameters>();
+		PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
 		PassParameters->RayTracingParameters = RayTracingParameters;
-		PassParameters->LumenWorldCacheParameters = ViewContext.LumenRefWorldCacheParameters;
+		PassParameters->LumenWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
 
-		PassParameters->LumenRefWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
-		PassParameters->LumenRefWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext.WorldCacheHeader);
-		PassParameters->LumenRefWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
-		PassParameters->LumenRefWorldCacheMaterial = GraphBuilder.CreateSRV(ViewContext.WorldCacheMaterial);
-		PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
-		PassParameters->LumenRefWorldCacheDebugData = GraphBuilder.CreateSRV(ViewContext.WorldCacheDebugData);
+		PassParameters->LumenPTWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
+		PassParameters->LumenPTWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext.WorldCacheHeader);
+		PassParameters->LumenPTWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
+		PassParameters->LumenPTWorldCacheMaterial = GraphBuilder.CreateSRV(ViewContext.WorldCacheMaterial);
+		PassParameters->LumenPTWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
+		PassParameters->LumenPTWorldCacheDebugData = GraphBuilder.CreateSRV(ViewContext.WorldCacheDebugData);
 
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 		PassParameters->RWWorldCacheSelectedEntry = GraphBuilder.CreateUAV(WorldCacheSelectedEntry);
-		PassParameters->WorldCacheDebugMode = CVarLumenRefWorldCacheDebugMode.GetValueOnRenderThread();
+		PassParameters->WorldCacheDebugMode = CVarLumenPTWorldCacheDebugMode.GetValueOnRenderThread();
 
-		FLumenRefWorldCacheVisualize::FPermutationDomain PermutationVector;
-		PermutationVector = FLumenRefWorldCacheVisualize::RemapPermutation(PermutationVector);
+		FLumenPTWorldCacheVisualize::FPermutationDomain PermutationVector;
+		PermutationVector = FLumenPTWorldCacheVisualize::RemapPermutation(PermutationVector);
 
 		// Visualize world cache cell under the mouse cursor
-		FLumenRefWorldCacheVisualizeRGS::AddLumenRefRayTracingDispatch(
+		FLumenPTWorldCacheVisualizeRGS::AddLumenPTRayTracingDispatch(
 			GraphBuilder,
 			RDG_EVENT_NAME("WorldCacheVisualize"),
 			View,
@@ -664,16 +664,16 @@ void LumenRefWorldCache::Update(
 	#endif
 
 	{
-		// #LUMEN_REF_TODO: one indirect arg setup shader
-		FRDGBufferRef WorldCacheSampleMaterialIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("LumenRef.WorldCacheSampleMaterialIndirectArgs"));
+		// #LUMEN_PT_TODO: one indirect arg setup shader
+		FRDGBufferRef WorldCacheSampleMaterialIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("LumenPT.WorldCacheSampleMaterialIndirectArgs"));
 
 		{
-			FLumenRefWorldCacheInitIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefWorldCacheInitIndirectArgsCS::FParameters>();
+			FLumenPTWorldCacheInitIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheInitIndirectArgsCS::FParameters>();
 			PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 			PassParameters->RWWorldCacheCompactedEntryIndirectArgs = GraphBuilder.CreateUAV(WorldCacheSampleMaterialIndirectArgs, PF_R32_UINT);
 			PassParameters->OutputThreadGroupSize = 1;
 
-			TShaderMapRef<FLumenRefWorldCacheInitIndirectArgsCS> ComputeShader(View.ShaderMap);
+			TShaderMapRef<FLumenPTWorldCacheInitIndirectArgsCS> ComputeShader(View.ShaderMap);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -686,28 +686,28 @@ void LumenRefWorldCache::Update(
 
 		#if RHI_RAYTRACING
 		{
-			FLumenRefWorldCacheSampleMaterial::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefWorldCacheSampleMaterial::FParameters>();
-			PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
+			FLumenPTWorldCacheSampleMaterial::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheSampleMaterial::FParameters>();
+			PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
 			PassParameters->RayTracingParameters = RayTracingParameters;
 
 			// World cache
-			PassParameters->LumenRefWorldCacheParameters = ViewContext.LumenRefWorldCacheParameters;
-			PassParameters->LumenRefWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
-			PassParameters->LumenRefWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext.WorldCacheHeader);
-			PassParameters->LumenRefWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
-			PassParameters->RWLumenRefWorldCacheMaterial = GraphBuilder.CreateUAV(ViewContext.WorldCacheMaterial);
-			PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
+			PassParameters->LumenPTWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+			PassParameters->LumenPTWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
+			PassParameters->LumenPTWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext.WorldCacheHeader);
+			PassParameters->LumenPTWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
+			PassParameters->RWLumenPTWorldCacheMaterial = GraphBuilder.CreateUAV(ViewContext.WorldCacheMaterial);
+			PassParameters->LumenPTWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
 
 			PassParameters->WorldCacheCompactedEntryList = GraphBuilder.CreateSRV(WorldCacheCompactedEntryList);
 			PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 			PassParameters->WorldCacheSelectedEntry = GraphBuilder.CreateSRV(WorldCacheSelectedEntry);
 			PassParameters->HardwareRayTracingIndirectArgs = WorldCacheSampleMaterialIndirectArgs;
 
-			FLumenRefWorldCacheSampleMaterial::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenRefWorldCacheSampleMaterial::FDebugMode>(LumenRef::IsDebugEnabled());
-			PermutationVector = FLumenRefWorldCacheSampleMaterial::RemapPermutation(PermutationVector);
+			FLumenPTWorldCacheSampleMaterial::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenPTWorldCacheSampleMaterial::FDebugMode>(LumenPT::IsDebugEnabled());
+			PermutationVector = FLumenPTWorldCacheSampleMaterial::RemapPermutation(PermutationVector);
 
-			FLumenRefWorldCacheSampleMaterialRGS::AddLumenRefRayTracingDispatchIndirect(
+			FLumenPTWorldCacheSampleMaterialRGS::AddLumenPTRayTracingDispatchIndirect(
 				GraphBuilder,
 				RDG_EVENT_NAME("WorldCacheSampleMaterial"),
 				View,
@@ -723,32 +723,32 @@ void LumenRefWorldCache::Update(
 
 	#if RHI_RAYTRACING
 	{
-		FLumenRefWorldCacheLighting::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefWorldCacheLighting::FParameters>();
-		PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
+		FLumenPTWorldCacheLighting::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheLighting::FParameters>();
+		PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
 		PassParameters->RayTracingParameters = RayTracingParameters;
 
 		// World cache
-		PassParameters->LumenRefWorldCacheParameters = ViewContext.LumenRefWorldCacheParameters;
-		PassParameters->LumenRefWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
-		PassParameters->RWLumenRefWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
-		PassParameters->LumenRefWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
-		PassParameters->LumenRefWorldCacheMaterial = GraphBuilder.CreateSRV(ViewContext.WorldCacheMaterial);
-		PassParameters->RWLumenRefWorldCacheLighting = GraphBuilder.CreateUAV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
+		PassParameters->LumenPTWorldCacheParameters = ViewContext.LumenPTWorldCacheParameters;
+		PassParameters->LumenPTWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext.WorldCacheHashTable);
+		PassParameters->RWLumenPTWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
+		PassParameters->LumenPTWorldCacheData = GraphBuilder.CreateSRV(ViewContext.WorldCacheData);
+		PassParameters->LumenPTWorldCacheMaterial = GraphBuilder.CreateSRV(ViewContext.WorldCacheMaterial);
+		PassParameters->RWLumenPTWorldCacheLighting = GraphBuilder.CreateUAV(ViewContext.WorldCacheLighting, ViewContext.WorldCacheLightingFormat);
 
 		PassParameters->WorldCacheCompactedEntryList = GraphBuilder.CreateSRV(WorldCacheCompactedEntryList);
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 		PassParameters->WorldCacheSelectedEntry = GraphBuilder.CreateSRV(WorldCacheSelectedEntry);
-		PassParameters->MaxFramesAccumulated = FMath::Max(CVarLumenRefWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f);
-		PassParameters->bWorldCacheDirectLighting = CVarLumenRefWorldCacheDirectLighting.GetValueOnRenderThread() ? 1 : 0;
-		PassParameters->bWorldCacheIndirectLighting = CVarLumenRefWorldCacheIndirectLighting.GetValueOnRenderThread() ? 1 : 0;
-		PassParameters->WorldCacheDebugMode = CVarLumenRefWorldCacheDebugMode.GetValueOnRenderThread();
+		PassParameters->MaxFramesAccumulated = FMath::Max(CVarLumenPTWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f);
+		PassParameters->bWorldCacheDirectLighting = CVarLumenPTWorldCacheDirectLighting.GetValueOnRenderThread() ? 1 : 0;
+		PassParameters->bWorldCacheIndirectLighting = CVarLumenPTWorldCacheIndirectLighting.GetValueOnRenderThread() ? 1 : 0;
+		PassParameters->WorldCacheDebugMode = CVarLumenPTWorldCacheDebugMode.GetValueOnRenderThread();
 		PassParameters->HardwareRayTracingIndirectArgs = WorldCacheCompactedEntryIndirectArgs;
 
-		FLumenRefWorldCacheLighting::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenRefWorldCacheLighting::FDebugMode>(LumenRef::IsDebugEnabled());
-		PermutationVector = FLumenRefWorldCacheLighting::RemapPermutation(PermutationVector);
+		FLumenPTWorldCacheLighting::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenPTWorldCacheLighting::FDebugMode>(LumenPT::IsDebugEnabled());
+		PermutationVector = FLumenPTWorldCacheLighting::RemapPermutation(PermutationVector);
 
-		FLumenRefWorldCacheLightingRGS::AddLumenRefRayTracingDispatchIndirect(
+		FLumenPTWorldCacheLightingRGS::AddLumenPTRayTracingDispatchIndirect(
 			GraphBuilder,
 			RDG_EVENT_NAME("WorldCacheLighting"),
 			View,

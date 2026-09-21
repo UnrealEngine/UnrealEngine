@@ -13,7 +13,7 @@
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "MegaLights/MegaLights.h"
-#include "LumenRef/LumenRef.h"
+#include "LumenPT/LumenPT.h"
 #include "ShadowRendering.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -298,21 +298,21 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 	bool bDeferredlightingRequestsLF = false;
 	bool bMegaLightsRequestsLF = false;
 	bool bLumenRequestsLF = false;
-	bool bLumenRefRequestsLF = false;
+	bool bLumenPTRequestsLF = false;
 	if (bLightFunctionAtlasEnabled)
 	{
 		bVolumetricFogRequestsLF 	= bShouldRenderVolumetricFog && GVolumetricFogUsesLightFunctionAtlas > 0;
 		bDeferredlightingRequestsLF	= GDeferredUsesLightFunctionAtlas > 0;
 		bMegaLightsRequestsLF		= MegaLights::IsUsingLightFunctions(ViewFamily);
 		bLumenRequestsLF 			= GLumenUsesLightFunctionAtlas > 0;// && IsLumenTranslucencyGIEnabled();// GLumenScene enabled ...;
-		bLumenRefRequestsLF			= LumenRef::IsEnabled(ViewFamily);
+		bLumenPTRequestsLF			= LumenPT::IsEnabled(ViewFamily);
 
 		bLightFunctionAtlasEnabled = bLightFunctionAtlasEnabled && 
 			(bVolumetricFogRequestsLF || 
 			bDeferredlightingRequestsLF || 
 			bMegaLightsRequestsLF ||
 			bLumenRequestsLF ||
-			bLumenRefRequestsLF ||
+			bLumenPTRequestsLF ||
 			GetSingleLayerWaterUsesLightFunctionAtlas() || 
 			GetTranslucentUsesLightFunctionAtlas()); 
 	}

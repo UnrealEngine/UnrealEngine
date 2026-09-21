@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LumenRefVisualize.h"
+#include "LumenPTVisualize.h"
 #include "RenderUtils.h"
 #include "ScenePrivate.h"
 #include "ScreenPass.h"
@@ -12,24 +12,24 @@
 #include "Nanite/NaniteRayTracing.h"
 #include "Lumen/LumenTracingUtils.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
-#include "LumenRef.h"
-#include "LumenRefInternal.h"
-#include "LumenRefWorldCache.h"
+#include "LumenPT.h"
+#include "LumenPTInternal.h"
+#include "LumenPTWorldCache.h"
 
-// Visualization modes for r.LumenRef.Visualize. Keep in sync with the CVar help text below.
-#define LUMEN_REF_VISUALIZE_OVERVIEW					1
-#define LUMEN_REF_VISUALIZE_GEOMETRY_NORMALS			2
-#define LUMEN_REF_VISUALIZE_DIRECT_LIGHTING			3
-#define LUMEN_REF_VISUALIZE_WORLD_CACHE				4
-#define LUMEN_REF_VISUALIZE_WORLD_CACHE_BASE_COLOR	5
+// Visualization modes for r.LumenPT.Visualize. Keep in sync with the CVar help text below.
+#define LUMEN_PT_VISUALIZE_OVERVIEW					1
+#define LUMEN_PT_VISUALIZE_GEOMETRY_NORMALS			2
+#define LUMEN_PT_VISUALIZE_DIRECT_LIGHTING			3
+#define LUMEN_PT_VISUALIZE_WORLD_CACHE				4
+#define LUMEN_PT_VISUALIZE_WORLD_CACHE_BASE_COLOR	5
 
-#define LUMEN_REF_VISUALIZE_MIN LUMEN_REF_VISUALIZE_OVERVIEW
-#define LUMEN_REF_VISUALIZE_MAX LUMEN_REF_VISUALIZE_WORLD_CACHE_BASE_COLOR
+#define LUMEN_PT_VISUALIZE_MIN LUMEN_PT_VISUALIZE_OVERVIEW
+#define LUMEN_PT_VISUALIZE_MAX LUMEN_PT_VISUALIZE_WORLD_CACHE_BASE_COLOR
 
-static TAutoConsoleVariable<int32> CVarLumenRefVisualize(
-	TEXT("r.LumenRef.Visualize"),
+static TAutoConsoleVariable<int32> CVarLumenPTVisualize(
+	TEXT("r.LumenPT.Visualize"),
 	0,
-	TEXT("LumenRef visualization mode:\n")
+	TEXT("LumenPT visualization mode:\n")
 	TEXT("0 - Disable\n")
 	TEXT("1 - ## Overview ##\n")
 	TEXT("2 - Geometry Normals\n")
@@ -39,30 +39,30 @@ static TAutoConsoleVariable<int32> CVarLumenRefVisualize(
 	ECVF_RenderThreadSafe
 );
 
-namespace LumenRef
+namespace LumenPT
 {
 	bool IsVisualizeModeValid(int32 VisualizeMode)
 	{
-		return VisualizeMode >= LUMEN_REF_VISUALIZE_MIN && VisualizeMode <= LUMEN_REF_VISUALIZE_MAX;
+		return VisualizeMode >= LUMEN_PT_VISUALIZE_MIN && VisualizeMode <= LUMEN_PT_VISUALIZE_MAX;
 	}
 
 	int32 GetVisualizeMode()
 	{
-		const int32 VisualizeMode = CVarLumenRefVisualize.GetValueOnRenderThread();
+		const int32 VisualizeMode = CVarLumenPTVisualize.GetValueOnRenderThread();
 		return IsVisualizeModeValid(VisualizeMode) ? VisualizeMode : 0;
 	}
 
 	bool IsOverviewVisualizeMode(int32 VisualizeMode)
 	{
-		return VisualizeMode == LUMEN_REF_VISUALIZE_OVERVIEW;
+		return VisualizeMode == LUMEN_PT_VISUALIZE_OVERVIEW;
 	}
 
 	bool ShouldAddVisualizePass(const FSceneViewFamily& ViewFamily)
 	{
-		return LumenRef::IsEnabled(ViewFamily) && GetVisualizeMode() > 0;
+		return LumenPT::IsEnabled(ViewFamily) && GetVisualizeMode() > 0;
 	}
 
-	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FLumenRefFrameTemporaries>& FrameTemporaries, bool bOverview)
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FLumenPTFrameTemporaries>& FrameTemporaries, bool bOverview)
 	{
 		return ShouldAddVisualizePass(*View.Family)
 			&& FrameTemporaries.IsValid()
@@ -73,19 +73,19 @@ namespace LumenRef
 
 #if RHI_RAYTRACING
 
-class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderBase
+class FLumenPTVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderBase
 {
-	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenRefVisualizeHardwareRayTracing)
+	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenPTVisualizeHardwareRayTracing)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefRayTracingParameters, RayTracingParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefParameters, LumenRefParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefWorldCacheParameters, LumenRefWorldCacheParameters)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHashTable)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheHeader)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenRefWorldCacheData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenRefWorldCacheMaterial)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenRefWorldCacheLighting)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTRayTracingParameters, RayTracingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTParameters, LumenPTParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenPTWorldCacheParameters, LumenPTWorldCacheParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHashTable)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenPTWorldCacheHeader)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, LumenPTWorldCacheData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenPTWorldCacheMaterial)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenPTWorldCacheLighting)
 		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLightingVisualize::FTonemappingParameters, TonemappingParameters)
 		SHADER_PARAMETER(FIntPoint, OutputViewSize)
 		SHADER_PARAMETER(FIntPoint, OutputViewOffset)
@@ -108,7 +108,7 @@ class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShad
 			return false;
 		}
 
-		return LumenRef::ShouldCompileShaders(Parameters.Platform)
+		return LumenPT::ShouldCompileShaders(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
 
@@ -120,7 +120,7 @@ class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShad
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		LumenPT::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -129,29 +129,29 @@ class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShad
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefVisualizeHardwareRayTracing)
+IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(FLumenPTVisualizeHardwareRayTracing)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenRefVisualizeHardwareRayTracingRGS, "/Engine/Private/LumenRef/LumenRefVisualize.usf", "LumenRefVisualizeHardwareRayTracingRGS", SF_RayGen);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTVisualizeHardwareRayTracingRGS, "/Engine/Private/LumenPT/LumenPTVisualize.usf", "LumenPTVisualizeHardwareRayTracingRGS", SF_RayGen);
 
-void LumenRefVisualize::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void LumenPTVisualize::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (LumenRef::IsEnabled(*View.Family) && LumenRef::ShouldAddVisualizePass(*View.Family))
+	if (LumenPT::IsEnabled(*View.Family) && LumenPT::ShouldAddVisualizePass(*View.Family))
 	{
-		FLumenRefVisualizeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
-		PermutationVector = FLumenRefVisualizeHardwareRayTracingRGS::MakePermutationVector(PermutationVector, View);
-		PermutationVector = FLumenRefVisualizeHardwareRayTracingRGS::RemapPermutation(PermutationVector);
+		FLumenPTVisualizeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+		PermutationVector = FLumenPTVisualizeHardwareRayTracingRGS::MakePermutationVector(PermutationVector, View);
+		PermutationVector = FLumenPTVisualizeHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
-		TShaderRef<FLumenRefVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRefVisualizeHardwareRayTracingRGS>(PermutationVector);
+		TShaderRef<FLumenPTVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTVisualizeHardwareRayTracingRGS>(PermutationVector);
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 	}
 }
 
 #endif // RHI_RAYTRACING
 
-void LumenRefVisualizeTile(
+void LumenPTVisualizeTile(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FLumenRefViewContext& LumenRefContext,
+	const FLumenPTViewContext& LumenPTContext,
 	FScreenPassTexture Output,
 	int32 VisualizeMode,
 	int32 VisualizeTileIndex,
@@ -164,18 +164,18 @@ void LumenRefVisualizeTile(
 #if RHI_RAYTRACING
 	if (View.HasRayTracingScene())
 	{
-		FLumenRefVisualizeHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefVisualizeHardwareRayTracing::FParameters>();
+		FLumenPTVisualizeHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTVisualizeHardwareRayTracing::FParameters>();
 
-		PassParameters->LumenRefParameters = LumenRefContext.LumenRefParameters;
-		LumenRef::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
+		PassParameters->LumenPTParameters = LumenPTContext.LumenPTParameters;
+		LumenPT::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
 
 		// World cache
-		PassParameters->LumenRefWorldCacheParameters = LumenRefContext.LumenRefWorldCacheParameters;
-		PassParameters->LumenRefWorldCacheHashTable = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheHashTable);
-		PassParameters->LumenRefWorldCacheHeader = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheHeader);
-		PassParameters->LumenRefWorldCacheData = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheData);
-		PassParameters->LumenRefWorldCacheMaterial = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheMaterial);
-		PassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(LumenRefContext.WorldCacheLighting, LumenRefContext.WorldCacheLightingFormat);
+		PassParameters->LumenPTWorldCacheParameters = LumenPTContext.LumenPTWorldCacheParameters;
+		PassParameters->LumenPTWorldCacheHashTable = GraphBuilder.CreateSRV(LumenPTContext.WorldCacheHashTable);
+		PassParameters->LumenPTWorldCacheHeader = GraphBuilder.CreateSRV(LumenPTContext.WorldCacheHeader);
+		PassParameters->LumenPTWorldCacheData = GraphBuilder.CreateSRV(LumenPTContext.WorldCacheData);
+		PassParameters->LumenPTWorldCacheMaterial = GraphBuilder.CreateSRV(LumenPTContext.WorldCacheMaterial);
+		PassParameters->LumenPTWorldCacheLighting = GraphBuilder.CreateSRV(LumenPTContext.WorldCacheLighting, LumenPTContext.WorldCacheLightingFormat);
 
 		PassParameters->TonemappingParameters = StochasticLightingVisualize::GetTonemappingParameters(GraphBuilder, View, /*bAllowTonemapping*/ true);
 
@@ -184,14 +184,14 @@ void LumenRefVisualizeTile(
 		PassParameters->VisualizeMode = VisualizeMode;
 		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(Output.Texture);
 
-		FLumenRefVisualizeHardwareRayTracing::FPermutationDomain PermutationVector;
-		PermutationVector = FLumenRefVisualizeHardwareRayTracing::RemapPermutation(PermutationVector);
+		FLumenPTVisualizeHardwareRayTracing::FPermutationDomain PermutationVector;
+		PermutationVector = FLumenPTVisualizeHardwareRayTracing::RemapPermutation(PermutationVector);
 
 		const FIntPoint DispatchResolution = OutputViewSize;
 
-		FLumenRefVisualizeHardwareRayTracingRGS::AddLumenRefRayTracingDispatch(
+		FLumenPTVisualizeHardwareRayTracingRGS::AddLumenPTRayTracingDispatch(
 			GraphBuilder,
-			RDG_EVENT_NAME("LumenRefVisualize"),
+			RDG_EVENT_NAME("LumenPTVisualize"),
 			View,
 			PermutationVector,
 			PassParameters,
@@ -204,26 +204,26 @@ void LumenRefVisualizeTile(
 	FString LabelText;
 	switch (VisualizeMode)
 	{
-		case LUMEN_REF_VISUALIZE_GEOMETRY_NORMALS:
+		case LUMEN_PT_VISUALIZE_GEOMETRY_NORMALS:
 			LabelText = TEXT("Geometry Normals");
 			break;
 
-		case LUMEN_REF_VISUALIZE_DIRECT_LIGHTING:
+		case LUMEN_PT_VISUALIZE_DIRECT_LIGHTING:
 			LabelText = TEXT("Direct Lighting");
 			break;
 
-		case LUMEN_REF_VISUALIZE_WORLD_CACHE:
+		case LUMEN_PT_VISUALIZE_WORLD_CACHE:
 			LabelText = TEXT("World Cache Lighting, Yellow - unused, Pink - hash collision");
 			break;
 
-		case LUMEN_REF_VISUALIZE_WORLD_CACHE_BASE_COLOR:
+		case LUMEN_PT_VISUALIZE_WORLD_CACHE_BASE_COLOR:
 			LabelText = TEXT("World Cache Base Color");
 			break;
 	}
 
 	if (!LabelText.IsEmpty())
 	{
-		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("LumenRefVisualizeLabel"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
+		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("LumenPTVisualizeLabel"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
 			[&ViewRect = Output.ViewRect, VisualizeTileIndex, NumOverviewTilesPerRow, LabelText](FCanvas& Canvas)
 			{
 				const float DPIScale = Canvas.GetDPIScale();
@@ -241,29 +241,29 @@ void LumenRefVisualizeTile(
 	}
 }
 
-FScreenPassTexture LumenRef::AddVisualizePass(
+FScreenPassTexture LumenPT::AddVisualizePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	int32 ViewIndex,
 	FScreenPassTexture SceneColor,
 	FScreenPassTexture SceneDepth,
 	FScreenPassRenderTarget OverrideOutput,
-	const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries)
+	const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries)
 {
 	check(SceneColor.IsValid());
 
 	FScreenPassTexture Output = SceneColor;
 
-	if (LumenRef::IsEnabled(*View.Family))
+	if (LumenPT::IsEnabled(*View.Family))
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "LumenRefVisualize");
+		RDG_EVENT_SCOPE(GraphBuilder, "LumenPTVisualize");
 
-		const int32 VisualizeMode = LumenRef::GetVisualizeMode();
+		const int32 VisualizeMode = LumenPT::GetVisualizeMode();
 		check(VisualizeMode > 0);
 
 		FRDGTextureDesc VisualizeOutputDesc = SceneColor.Texture->Desc;
 		VisualizeOutputDesc.Flags |= TexCreate_UAV | TexCreate_RenderTargetable;
-		Output = FScreenPassTexture(GraphBuilder.CreateTexture(VisualizeOutputDesc, TEXT("VisualizeLumenRef")), SceneColor.ViewRect);
+		Output = FScreenPassTexture(GraphBuilder.CreateTexture(VisualizeOutputDesc, TEXT("VisualizeLumenPT")), SceneColor.ViewRect);
 
 		if (IsOverviewVisualizeMode(VisualizeMode))
 		{
@@ -271,18 +271,18 @@ FScreenPassTexture LumenRef::AddVisualizePass(
 			AddCopyTexturePass(GraphBuilder, SceneColor.Texture, Output.Texture, CopyInfo);
 		}
 
-		if (VisualizeMode == LUMEN_REF_VISUALIZE_OVERVIEW)
+		if (VisualizeMode == LUMEN_PT_VISUALIZE_OVERVIEW)
 		{
-			const int32 VisualizeTiles[] = { LUMEN_REF_VISUALIZE_GEOMETRY_NORMALS, LUMEN_REF_VISUALIZE_WORLD_CACHE_BASE_COLOR, LUMEN_REF_VISUALIZE_WORLD_CACHE };
+			const int32 VisualizeTiles[] = { LUMEN_PT_VISUALIZE_GEOMETRY_NORMALS, LUMEN_PT_VISUALIZE_WORLD_CACHE_BASE_COLOR, LUMEN_PT_VISUALIZE_WORLD_CACHE };
 
 			for (int32 TileIndex = 0; TileIndex < UE_ARRAY_COUNT(VisualizeTiles); ++TileIndex)
 			{
-				LumenRefVisualizeTile(GraphBuilder, View, LumenRefFrameTemporaries->ViewContexts[ViewIndex], Output, VisualizeTiles[TileIndex], TileIndex, /*NumOverviewTilesPerRow*/ 3);
+				LumenPTVisualizeTile(GraphBuilder, View, LumenPTFrameTemporaries->ViewContexts[ViewIndex], Output, VisualizeTiles[TileIndex], TileIndex, /*NumOverviewTilesPerRow*/ 3);
 			}
 		}
 		else
 		{
-			LumenRefVisualizeTile(GraphBuilder, View, LumenRefFrameTemporaries->ViewContexts[ViewIndex], Output, VisualizeMode, /*VisualizeTileIndex*/ -1, /*NumOverviewTilesPerRow*/ 1);
+			LumenPTVisualizeTile(GraphBuilder, View, LumenPTFrameTemporaries->ViewContexts[ViewIndex], Output, VisualizeMode, /*VisualizeTileIndex*/ -1, /*NumOverviewTilesPerRow*/ 1);
 		}
 	}
 

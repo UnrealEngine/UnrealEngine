@@ -2,10 +2,10 @@
 
 #pragma once
 
-// Change this to force recompilation of all LumenRef shaders
+// Change this to force recompilation of all LumenPT shaders
 #pragma message("UESHADERMETADATA_VERSION A3BA4D05-AF25-15E9-9B99-2F8A89EA1425")
 
-#define LUMEN_REF_MAX_TRAVERSAL_ITERATIONS	8192
+#define LUMEN_PT_MAX_TRAVERSAL_ITERATIONS	8192
 
 #define DEBUG_MODE_DIRECT_LIGHTING			1
 #define DEBUG_MODE_INDIRECT_LIGHTING_OPAQUE	2

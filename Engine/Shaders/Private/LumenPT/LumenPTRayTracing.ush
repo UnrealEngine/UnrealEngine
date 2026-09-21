@@ -14,7 +14,7 @@ struct FHitObjectRayResult
 	NvHitObject HitObject;
 };
 
-// #LUMEN_REF_TODO: Replace with dxr::HitObject when GetClusterID will be available (6.10 shader model)
+// #LUMEN_PT_TODO: Replace with dxr::HitObject when GetClusterID will be available (6.10 shader model)
 FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, inout FRayTracedLightingContext Context)
 {
 	uint RayFlags = 0;

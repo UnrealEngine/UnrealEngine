@@ -8,13 +8,13 @@ class FSceneViewFamily;
 class FViewFamilyInfo;
 class FViewInfo;
 class FRHIRayTracingShader;
-class FLumenRefFrameTemporaries;
+class FLumenPTFrameTemporaries;
 class FRDGBuilder;
 struct FSceneTextures;
 struct FScreenMessageWriter;
 enum EShaderPlatform : uint16;
 
-namespace LumenRef
+namespace LumenPT
 {
 	bool IsEnabled(const FSceneViewFamily& ViewFamily);
 	bool IsEnabledInProject(EShaderPlatform ShaderPlatform);
@@ -31,5 +31,5 @@ namespace LumenRef
 	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 
-	TSharedPtr<FLumenRefFrameTemporaries> InitFrameTemporaries(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, const FSceneTextures& SceneTextures);
+	TSharedPtr<FLumenPTFrameTemporaries> InitFrameTemporaries(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, const FSceneTextures& SceneTextures);
 }
