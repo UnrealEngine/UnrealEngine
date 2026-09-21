@@ -2753,39 +2753,42 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		return false;
 	}
 	
-	// Add all entities as owned children
-	auto AddEntity = [this](entity* Entity, const bool bPendingAdd)
-	{
-		if (bPendingAdd)
-		{
-			QueueOperationForEntity(this, FEntityPendingOperation(Entity, EEntityOperationType::AddEntity));
-		}
-		else
-		{
-			FEntitySerializedDataAccess::AddOwnedEntity(this, Entity);
-		}
-
-		Entity->SetParentInternal(this);
-
-		// Make sure that the entity has the same weak world pointer as its parent. Dynamic entities don't have a world before this point.
-		Entity->World = World;
-
-		// Adding an entity to a template object, makes it an archetype.
-		if (IsTemplate())
-		{
-			Entity->SetFlags(RF_Public | RF_ArchetypeObject);
-			ForEachObjectWithOuter(Entity, [](UObject* SubObject)
-			{
-				SubObject->SetFlags(RF_Public | RF_ArchetypeObject);
-			});
-		}
-	};
-
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal_AddOwned);
+
+#if WITH_EDITOR
+		const bool bIsTemplate = IsTemplate();
+#else
+		check(!IsTemplate());
+#endif
+		// Add all entities as owned children
 		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
-			AddEntity(Entity, bShouldQueueAdd);
+			if (bShouldQueueAdd)
+			{
+				QueueOperationForEntity(this, FEntityPendingOperation(Entity, EEntityOperationType::AddEntity));
+			}
+			else
+			{
+				FEntitySerializedDataAccess::AddOwnedEntity(this, Entity);
+			}
+
+			Entity->SetParentInternal(this);
+
+			// Make sure that the entity has the same weak world pointer as its parent. Dynamic entities don't have a world before this point.
+			Entity->World = World;
+
+#if WITH_EDITOR
+			// Adding an entity to a template object, makes it an archetype.
+			if (bIsTemplate)
+			{
+				Entity->SetFlags(RF_Public | RF_ArchetypeObject);
+				ForEachObjectWithOuter(Entity, [](UObject* SubObject)
+				{
+					SubObject->SetFlags(RF_Public | RF_ArchetypeObject);
+				});
+			}
+#endif
 		}
 	}
 
@@ -3072,6 +3075,11 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 	// This approach is different from RemoveEntities/RemoveComponents where the whole operation can be queued,
 	// so we might need to reconsider to unify.
 	bool bShouldMarkDirty = false;
+	#if WITH_EDITOR
+	const bool bIsTemplate = IsTemplate();
+	#else
+	check(!IsTemplate());
+	#endif
 	for (TNotNull<component*> NewComponent : NewComponents)
 	{
 		checkf(IsValid(NewComponent), TEXT("Expecting valid components"));
@@ -3110,7 +3118,8 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 			NewComponent->Rename(nullptr, this, REN_DontCreateRedirectors); // @todo do we need to create or not redirector here?
 		}
 
-		if (IsTemplate())
+#if WITH_EDITOR
+		if (bIsTemplate)
 		{
 			NewComponent->SetFlags(RF_Public | RF_ArchetypeObject);
 			ForEachObjectWithOuter(NewComponent, [](UObject* SubObject)
@@ -3118,6 +3127,7 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 				SubObject->SetFlags(RF_Public | RF_ArchetypeObject);
 			});
 		}
+#endif
 
 		if (!NewComponent->HasAnyFlags(RF_Transient))
 		{
