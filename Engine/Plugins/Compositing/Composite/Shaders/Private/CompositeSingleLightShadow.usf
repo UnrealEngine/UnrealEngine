@@ -85,8 +85,8 @@ void MainPS(
     }
     else
     {
-        float3 Ddx = ddx(WorldPosition);
-        float3 Ddy = ddy(WorldPosition);
+        float3 Ddx = ddx(WorldPosition.xyz);
+        float3 Ddy = ddy(WorldPosition.xyz);
         float3 WorldNormal = normalize(cross(Ddx, Ddy));
         const float NoL = saturate(abs(dot(WorldNormal, LightWorldDirection)));
 

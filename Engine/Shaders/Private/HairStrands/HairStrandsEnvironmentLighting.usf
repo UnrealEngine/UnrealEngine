@@ -400,7 +400,7 @@ float3 ReflectionEnvironmentUniformSampling(
 		const float3 SampleL = BsdfSample.Direction;
 		const float  InvPdf  = BsdfSample.Pdf > 0 ? rcp(BsdfSample.Pdf) : 0;
 		#else
-		const float3 SampleL = UniformSampleSphere(Random4.xy);
+		const float3 SampleL = UniformSampleSphere(Random4.xy).xyz;
 		const float  InvPdf  = 4 * PI;
 		#endif
 
