@@ -18,6 +18,10 @@ public enum AutoRTFMMode
 	/// <summary>
 	/// Declarations default to AutoRTFM-disabled, so calling one from a transaction is a compile error
 	/// rather than a runtime failure.
+	///
+	/// The module is not instrumented, and the default reaches its consumers through an AUTORTFM_DISABLE
+	/// attribute injected into the module's *_API define, so it covers the module's exports rather than
+	/// everything the module declares.
 	/// </summary>
 	Disabled,
 
