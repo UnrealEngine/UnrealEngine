@@ -36,6 +36,7 @@
 #include "NiagaraOverviewNode.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraParameterDefinitions.h"
+#include "NiagaraParameterReferences.h"
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptRuntimeData.h"
@@ -45,6 +46,10 @@
 #include "NiagaraSettings.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraStackEditorData.h"
+#include "Stateless/NiagaraStatelessDistribution.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
+#include "Stateless/NiagaraStatelessExpression.h"
+#include "Stateless/NiagaraStatelessModule.h"
 #include "UObject/UObjectIterator.h"
 #include "ViewModels/NiagaraOverviewGraphViewModel.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
@@ -107,6 +112,242 @@ static FAutoConsoleVariableRef CVarDeletePythonFilesOnError(
 );
 
 const FText FNiagaraEditorSharedTexts::DebugDrawUIActionBaseText = LOCTEXT("EnableDebugDrawCheckBoxToolTip", "Enable or disable debug drawing for this item.");
+
+namespace NiagaraEditorUtilitiesPrivate
+{
+	/**
+	 * Calls Visitor for every object under an emitter handle that can hold a serialized parameter
+	 * binding. Standard emitters keep them on renderers and on the data interfaces held by graph
+	 * input nodes; lightweight emitters keep them on the emitter itself (spawn infos), its modules
+	 * and its renderers.
+	 */
+	void ForEachEmitterBindingHost(const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel, TFunctionRef<void(UObject*)> Visitor)
+	{
+		FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle();
+		if (EmitterHandle == nullptr)
+		{
+			return;
+		}
+
+		if (EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+		{
+			if (UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle->GetStatelessEmitter())
+			{
+				Visitor(StatelessEmitter);
+
+				for (const TObjectPtr<UNiagaraStatelessModule>& Module : StatelessEmitter->GetModules())
+				{
+					if (Module != nullptr)
+					{
+						Visitor(Module);
+					}
+				}
+
+				for (UNiagaraRendererProperties* Renderer : StatelessEmitter->GetRenderers())
+				{
+					if (Renderer != nullptr)
+					{
+						Visitor(Renderer);
+					}
+				}
+			}
+			return;
+		}
+
+		if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData())
+		{
+			for (UNiagaraRendererProperties* Renderer : EmitterData->GetRenderers())
+			{
+				if (Renderer != nullptr)
+				{
+					Visitor(Renderer);
+				}
+			}
+		}
+
+		TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = EmitterHandleViewModel->GetEmitterViewModel();
+		if (EmitterViewModel.IsValid() == false)
+		{
+			return;
+		}
+
+		TArray<UNiagaraNodeInput*> InputNodes;
+		EmitterViewModel->GetSharedScriptViewModel()->GetGraphViewModel()->GetGraph()->GetNodesOfClass<UNiagaraNodeInput>(InputNodes);
+		for (UNiagaraNodeInput* Input : InputNodes)
+		{
+			if (UNiagaraDataInterface* DataInterface = Input->GetDataInterface())
+			{
+				Visitor(DataInterface);
+			}
+		}
+	}
+
+	/**
+	 * Returns the variable a distribution is bound to, so it can be rewritten. Null for a
+	 * distribution in expression mode, whose bindings live inside the nested expression structs.
+	 */
+	FNiagaraVariableBase* GetDistributionParameterBinding(const FNiagaraParameterReference& Reference)
+	{
+		if (Reference.Kind != ENiagaraParameterBindingKind::Distribution)
+		{
+			return nullptr;
+		}
+
+		if (Reference.BindingStruct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
+		{
+			return &static_cast<FNiagaraDistributionBase*>(Reference.Binding)->ParameterBinding;
+		}
+
+		if (Reference.BindingStruct->IsChildOf(FNiagaraDistributionRangeInt::StaticStruct()))
+		{
+			return &static_cast<FNiagaraDistributionRangeInt*>(Reference.Binding)->ParameterBinding;
+		}
+
+		return nullptr;
+	}
+
+	/** Returns the expression a distribution binds through, so its nested bindings can be rewritten. */
+	FInstancedStruct* GetDistributionParameterExpression(const FNiagaraParameterReference& Reference)
+	{
+		if (Reference.Kind != ENiagaraParameterBindingKind::DistributionExpression)
+		{
+			return nullptr;
+		}
+
+		if (Reference.BindingStruct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
+		{
+			return &static_cast<FNiagaraDistributionBase*>(Reference.Binding)->ParameterExpression;
+		}
+
+		if (Reference.BindingStruct->IsChildOf(FNiagaraDistributionRangeInt::StaticStruct()))
+		{
+			return &static_cast<FNiagaraDistributionRangeInt*>(Reference.Binding)->ParameterExpression;
+		}
+
+		return nullptr;
+	}
+
+	/** Rewrites a distribution reference, whether it binds a parameter directly or through an expression. */
+	void ReplaceDistributionBinding(const FNiagaraParameterReference& Reference, const FNiagaraVariableBase& OldParameter, FName NewName)
+	{
+		if (FNiagaraVariableBase* DistributionBinding = GetDistributionParameterBinding(Reference))
+		{
+			if (*DistributionBinding == OldParameter)
+			{
+				if (Reference.Owner != nullptr)
+				{
+					Reference.Owner->Modify();
+				}
+				DistributionBinding->SetName(NewName);
+			}
+			return;
+		}
+
+		if (FInstancedStruct* ParameterExpression = GetDistributionParameterExpression(Reference))
+		{
+			if (Reference.Parameter == OldParameter)
+			{
+				if (Reference.Owner != nullptr)
+				{
+					Reference.Owner->Modify();
+				}
+				FNiagaraStatelessExpression::ReplaceBindingName(*ParameterExpression, OldParameter.GetName(), NewName);
+			}
+		}
+	}
+
+	/** Calls Visitor for each renderer under an emitter handle, along with the emitter that owns it. */
+	void ForEachEmitterRenderer(const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel, TFunctionRef<void(UNiagaraRendererProperties*, const FVersionedNiagaraEmitterBase&)> Visitor)
+	{
+		FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle();
+		if (EmitterHandle == nullptr)
+		{
+			return;
+		}
+
+		if (EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+		{
+			if (UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle->GetStatelessEmitter())
+			{
+				const FVersionedNiagaraEmitterBase OwningEmitter(StatelessEmitter, FGuid());
+				for (UNiagaraRendererProperties* Renderer : StatelessEmitter->GetRenderers())
+				{
+					if (Renderer != nullptr)
+					{
+						Visitor(Renderer, OwningEmitter);
+					}
+				}
+			}
+			return;
+		}
+
+		if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData())
+		{
+			const FVersionedNiagaraEmitterBase OwningEmitter = EmitterHandle->GetInstance().ToBase();
+			for (UNiagaraRendererProperties* Renderer : EmitterData->GetRenderers())
+			{
+				if (Renderer != nullptr)
+				{
+					Visitor(Renderer, OwningEmitter);
+				}
+			}
+		}
+	}
+
+	/** Calls Visitor for each renderer in a system, honouring Config's scope. */
+	void ForEachSystemRenderer(const TSharedRef<FNiagaraSystemViewModel>& SystemViewModel, const FNiagaraEditorUtilities::FNiagaraActionScopeConfig& Config, TFunctionRef<void(UNiagaraRendererProperties*, const FVersionedNiagaraEmitterBase&)> Visitor)
+	{
+		if (Config.SpecificEmitterGuid.IsSet())
+		{
+			ensureMsgf(Config.bIncludeEmitters, TEXT("If you are searching for a specific emitter, bIncludeEmitters needs to be true"));
+		}
+
+		for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
+		{
+			if (Config.SpecificEmitterGuid.IsSet() && EmitterHandleViewModel->GetId() != Config.SpecificEmitterGuid.GetValue())
+			{
+				continue;
+			}
+
+			ForEachEmitterRenderer(EmitterHandleViewModel, Visitor);
+		}
+	}
+
+	/** Calls Visitor for every object in a system that can hold a serialized parameter binding, honouring Config's scope. */
+	void ForEachSystemBindingHost(const TSharedRef<FNiagaraSystemViewModel>& SystemViewModel, const FNiagaraEditorUtilities::FNiagaraActionScopeConfig& Config, TFunctionRef<void(UObject*)> Visitor)
+	{
+		if (Config.SpecificEmitterGuid.IsSet())
+		{
+			ensureMsgf(Config.bIncludeEmitters, TEXT("If you are searching for a specific emitter, bIncludeEmitters needs to be true"));
+		}
+
+		if (Config.bIncludeSystem)
+		{
+			TArray<UNiagaraNodeInput*> InputNodes;
+			SystemViewModel->GetSystemScriptViewModel()->GetGraphViewModel()->GetGraph()->GetNodesOfClass<UNiagaraNodeInput>(InputNodes);
+			for (UNiagaraNodeInput* Input : InputNodes)
+			{
+				if (UNiagaraDataInterface* DataInterface = Input->GetDataInterface())
+				{
+					Visitor(DataInterface);
+				}
+			}
+		}
+
+		if (Config.bIncludeEmitters)
+		{
+			for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
+			{
+				if (Config.SpecificEmitterGuid.IsSet() && EmitterHandleViewModel->GetId() != Config.SpecificEmitterGuid.GetValue())
+				{
+					continue;
+				}
+
+				ForEachEmitterBindingHost(EmitterHandleViewModel, Visitor);
+			}
+		}
+	}
+}
 
 TSet<FName> FNiagaraEditorUtilities::GetSystemConstantNames()
 {
@@ -2303,89 +2544,54 @@ bool FNiagaraEditorUtilities::AddParameter(FNiagaraVariable& NewParameterVariabl
 	return bSuccess;
 }
 
-TArray<FNiagaraVariable> FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel)
+TArray<FNiagaraVariable> FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel)
 {
+	using namespace NiagaraEditorUtilitiesPrivate;
+
 	TArray<FNiagaraVariable> UserParameters;
-	
-	TSharedRef<FNiagaraScriptGraphViewModel> GraphViewModel = EmitterViewModel->GetSharedScriptViewModel()->GetGraphViewModel();
 
-	TArray<UNiagaraNodeParameterMapGet*> MapGetNodes;
-	GraphViewModel->GetGraph()->GetNodesOfClass<UNiagaraNodeParameterMapGet>(MapGetNodes);
-
-	// first we check for direct references on parameter map get nodes
-	for(UNiagaraNodeParameterMapGet* MapGetNode : MapGetNodes)
+	TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = EmitterHandleViewModel->GetEmitterViewModel();
+	if (EmitterViewModel.IsValid() && EmitterViewModel->GetEmitter().Emitter != nullptr)
 	{
-		TArray<UEdGraphPin*> OutputPins;
-		MapGetNode->GetOutputPins(OutputPins);
+		TArray<UNiagaraNodeParameterMapGet*> MapGetNodes;
+		EmitterViewModel->GetSharedScriptViewModel()->GetGraphViewModel()->GetGraph()->GetNodesOfClass<UNiagaraNodeParameterMapGet>(MapGetNodes);
 
-		for(UEdGraphPin* Pin : OutputPins)
+		for(UNiagaraNodeParameterMapGet* MapGetNode : MapGetNodes)
 		{
-			if(!Pin->bOrphanedPin && Pin->PinType.PinSubCategory == UNiagaraNodeParameterMapBase::ParameterPinSubCategory)
+			TArray<UEdGraphPin*> OutputPins;
+			MapGetNode->GetOutputPins(OutputPins);
+
+			for(UEdGraphPin* Pin : OutputPins)
 			{
-				FNiagaraVariable Variable = UEdGraphSchema_Niagara::PinToNiagaraVariable(Pin);
-				FNiagaraParameterHandle Handle(Variable.GetName());
-				if(Handle.IsUserHandle())
+				if(!Pin->bOrphanedPin && Pin->PinType.PinSubCategory == UNiagaraNodeParameterMapBase::ParameterPinSubCategory)
 				{
-					UserParameters.AddUnique(Variable);
-				}
-			}			
-		}
-	}
-
-	TArray<UNiagaraNodeInput*> InputNodes;
-	GraphViewModel->GetGraph()->GetNodesOfClass<UNiagaraNodeInput>(InputNodes);
-
-	// then we check for DI user parameter binding properties
-	for(UNiagaraNodeInput* Input : InputNodes)
-	{
-		if(Input->GetDataInterface() != nullptr)
-		{
-			for(TFieldIterator<FStructProperty> It(Input->GetDataInterface()->GetClass()); It; ++It)
-			{
-				if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
-				{
-					FNiagaraUserParameterBinding ParameterBinding;
-					(*It)->GetValue_InContainer(Input->GetDataInterface(), &ParameterBinding);
-
-					if(ParameterBinding.Parameter.IsValid())
+					FNiagaraVariable Variable = UEdGraphSchema_Niagara::PinToNiagaraVariable(Pin);
+					FNiagaraParameterHandle Handle(Variable.GetName());
+					if(Handle.IsUserHandle())
 					{
-						FNiagaraParameterHandle ReferencedParameter(ParameterBinding.Parameter.GetName());
-						if(ReferencedParameter.IsUserHandle())
-						{
-							UserParameters.AddUnique(ParameterBinding.Parameter);
-						}
+						UserParameters.AddUnique(Variable);
 					}
 				}
 			}
 		}
 	}
 
-	// then we check for user parameter bindings on renderers
-	//-TODO:Stateless
-	if (FVersionedNiagaraEmitterData* EmitterData = EmitterViewModel->GetEmitter().GetEmitterData())
-	{
-		const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
-		for(UNiagaraRendererProperties* Renderer : Renderers)
+	ForEachEmitterBindingHost(
+		EmitterHandleViewModel,
+		[&UserParameters](UObject* Host)
 		{
-			for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
-			{
-				if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
+			FNiagaraParameterReferenceWalk::ForEachReference(
+				Host,
+				[&UserParameters](const FNiagaraParameterReference& Reference)
 				{
-					FNiagaraUserParameterBinding ParameterBinding;
-					(*It)->GetValue_InContainer(Renderer, &ParameterBinding);
-
-					if(ParameterBinding.Parameter.IsValid())
+					if (Reference.Parameter.IsValid() && FNiagaraParameterHandle(Reference.Parameter.GetName()).IsUserHandle())
 					{
-						FNiagaraParameterHandle ReferencedParameter(ParameterBinding.Parameter.GetName());
-						if(ReferencedParameter.IsUserHandle())
-						{
-							UserParameters.AddUnique(ParameterBinding.Parameter);
-						}
+						UserParameters.AddUnique(FNiagaraVariable(Reference.Parameter));
 					}
 				}
-			}
+			);
 		}
-	}
+	);
 
 	return UserParameters;
 }
@@ -2449,110 +2655,39 @@ TArray<UNiagaraNodeParameterMapGet*> FNiagaraEditorUtilities::UserParameters::Ge
 
 TArray<FNiagaraEditorUtilities::UserParameters::FUserParameterBindingInfo> FNiagaraEditorUtilities::UserParameters::GetUserParameterBindingsForUserParameter(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameter, const FNiagaraActionScopeConfig& Config)
 {
-	if(Config.SpecificEmitterGuid.IsSet())
-	{
-		ensureMsgf(Config.bIncludeEmitters, TEXT("If you are searching for a specific emitter, bIncludeEmitters needs to be true"));
-	}
-	
+	using namespace NiagaraEditorUtilitiesPrivate;
+
 	TArray<FUserParameterBindingInfo> Bindings;
 
-	if(Config.bIncludeSystem)
-	{
-		TSharedRef<FNiagaraScriptGraphViewModel> GraphViewModel = SystemViewModel->GetSystemScriptViewModel()->GetGraphViewModel();
-
-		TArray<UNiagaraNodeInput*> InputNodes;
-		GraphViewModel->GetGraph()->GetNodesOfClass<UNiagaraNodeInput>(InputNodes);
-
-		for(UNiagaraNodeInput* Input : InputNodes)
+	ForEachSystemBindingHost(
+		SystemViewModel,
+		Config,
+		[&Bindings, &UserParameter](UObject* Host)
 		{
-			if(Input->GetDataInterface() != nullptr)
-			{
-				for(TFieldIterator<FStructProperty> It(Input->GetDataInterface()->GetClass()); It; ++It)
+			FNiagaraParameterReferenceWalk::ForEachReference(
+				Host,
+				[&Bindings, &UserParameter](const FNiagaraParameterReference& Reference)
 				{
-					if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
-					{					
-						FNiagaraUserParameterBinding* ParameterBinding = (FNiagaraUserParameterBinding*) (*It)->ContainerPtrToValuePtr<void>(Input->GetDataInterface(), 0);
-
-						if(ParameterBinding->Parameter.IsValid())
-						{
-							FNiagaraParameterHandle ReferencedParameter(ParameterBinding->Parameter.GetName());
-							if(ReferencedParameter.IsUserHandle() && ParameterBinding->Parameter == UserParameter)
-							{
-								Bindings.Emplace(ParameterBinding, Input->GetDataInterface());
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	if(Config.bIncludeEmitters)
-	{
-		for(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
-		{
-			if(Config.SpecificEmitterGuid.IsSet() && EmitterHandleViewModel->GetId() != Config.SpecificEmitterGuid.GetValue())
-			{
-				continue;
-			}
-			
-			// First we gather the bindings on renderers of an emitter
-			//-TODO:Stateless
-			if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandleViewModel->GetEmitterViewModel()->GetEmitter().GetEmitterData())
-			{
-				const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
-				for(UNiagaraRendererProperties* Renderer : Renderers)
-				{
-					for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
+					if (Reference.Kind != ENiagaraParameterBindingKind::UserParameterBinding)
 					{
-						if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
-						{				
-							FNiagaraUserParameterBinding* ParameterBinding = (FNiagaraUserParameterBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer, 0);
-						
-							if(ParameterBinding->Parameter.IsValid())
-							{
-								FNiagaraParameterHandle ReferencedParameter(ParameterBinding->Parameter.GetName());
-								if(ReferencedParameter.IsUserHandle() && ParameterBinding->Parameter == UserParameter)
-								{
-									Bindings.Emplace(ParameterBinding, Renderer);
-								}
-							}
-						}
+						return;
 					}
-				}
-			}
 
-			// then we get the bindings on DIs which live on input nodes in the emitter graph
-			TSharedRef<FNiagaraScriptGraphViewModel> GraphViewModel = EmitterHandleViewModel->GetEmitterViewModel()->GetSharedScriptViewModel()->GetGraphViewModel();
-
-			TArray<UNiagaraNodeInput*> InputNodes;
-			GraphViewModel->GetGraph()->GetNodesOfClass<UNiagaraNodeInput>(InputNodes);
-
-			for(UNiagaraNodeInput* Input : InputNodes)
-			{
-				if(Input->GetDataInterface() != nullptr)
-				{
-					for(TFieldIterator<FStructProperty> It(Input->GetDataInterface()->GetClass()); It; ++It)
+					FNiagaraUserParameterBinding* ParameterBinding = static_cast<FNiagaraUserParameterBinding*>(Reference.Binding);
+					if (ParameterBinding->Parameter.IsValid() == false || ParameterBinding->Parameter != UserParameter)
 					{
-						if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
-						{					
-							FNiagaraUserParameterBinding* ParameterBinding = (FNiagaraUserParameterBinding*) (*It)->ContainerPtrToValuePtr<void>(Input->GetDataInterface(), 0);
+						return;
+					}
 
-							if(ParameterBinding->Parameter.IsValid())
-							{
-								FNiagaraParameterHandle ReferencedParameter(ParameterBinding->Parameter.GetName());
-								if(ReferencedParameter.IsUserHandle() && ParameterBinding->Parameter == UserParameter)
-								{
-									Bindings.Emplace(ParameterBinding, Input->GetDataInterface());
-								}
-							}
-						}
+					if (FNiagaraParameterHandle(ParameterBinding->Parameter.GetName()).IsUserHandle())
+					{
+						Bindings.Emplace(ParameterBinding, Reference.Owner);
 					}
 				}
-			}
+			);
 		}
-	}
-	
+	);
+
 	return Bindings;
 }
 
@@ -2572,7 +2707,6 @@ TArray<UNiagaraStackFunctionInput*> FNiagaraEditorUtilities::UserParameters::Get
 	
 	if(Config.bIncludeEmitters)
 	{
-		//-TODO:Stateless
 		for(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
 		{
 			if(Config.SpecificEmitterGuid.IsSet() && EmitterHandleViewModel->GetId() != Config.SpecificEmitterGuid.GetValue())
@@ -2603,44 +2737,35 @@ TArray<FNiagaraEditorUtilities::FVariableAttributeBindingInfo> FNiagaraEditorUti
 		ensureMsgf(Config.bIncludeEmitters, TEXT("If you are searching for a specific emitter, bIncludeEmitters needs to be true"));
 	}
 	
-	TArray<FVariableAttributeBindingInfo> Result;
+	using namespace NiagaraEditorUtilitiesPrivate;
 
-	if(Config.bIncludeSystem)
+	// Attribute bindings live on renderers, which belong to emitters.
+	TArray<FVariableAttributeBindingInfo> Result;
+	if (Config.bIncludeEmitters == false)
 	{
-		// No attribute bindings in systems at this point
+		return Result;
 	}
-	if(Config.bIncludeEmitters)
-	{
-		//-TODO:Stateless
-		for(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
+
+	ForEachSystemRenderer(
+		SystemViewModel,
+		Config,
+		[&Result, &Parameter](UNiagaraRendererProperties* Renderer, const FVersionedNiagaraEmitterBase& OwningEmitter)
 		{
-			if(Config.SpecificEmitterGuid.IsSet() && EmitterHandleViewModel->GetId() != Config.SpecificEmitterGuid.GetValue())
+			for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
 			{
-				continue;
-			}
-			
-			if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandleViewModel->GetEmitterViewModel()->GetEmitter().GetEmitterData())
-			{
-				const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
-				for(UNiagaraRendererProperties* Renderer : Renderers)
+				if((*It)->Struct == StaticStruct<FNiagaraVariableAttributeBinding>())
 				{
-					for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
+					FNiagaraVariableAttributeBinding* ParameterBinding = (FNiagaraVariableAttributeBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer, 0);
+
+					if(ParameterBinding->GetName().IsEqual(Parameter.GetName()))
 					{
-						if((*It)->Struct == StaticStruct<FNiagaraVariableAttributeBinding>())
-						{				
-							FNiagaraVariableAttributeBinding* ParameterBinding = (FNiagaraVariableAttributeBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer, 0);
-						
-							if(ParameterBinding->GetName().IsEqual(Parameter.GetName()))
-							{
-								FNiagaraVariableAttributeBinding* DefaultParameterBinding = (FNiagaraVariableAttributeBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer->GetClass()->GetDefaultObject(), 0);
-								Result.Emplace(ParameterBinding, DefaultParameterBinding, Renderer->GetCurrentSourceMode(), Renderer, EmitterHandleViewModel->GetEmitterViewModel()->GetEmitter());
-							}
-						}
+						FNiagaraVariableAttributeBinding* DefaultParameterBinding = (FNiagaraVariableAttributeBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer->GetClass()->GetDefaultObject(), 0);
+						Result.Emplace(ParameterBinding, DefaultParameterBinding, Renderer->GetCurrentSourceMode(), Renderer, OwningEmitter);
 					}
 				}
 			}
 		}
-	}
+	);
 
 	return Result;
 }
@@ -2668,7 +2793,23 @@ const UNiagaraScriptVariable* FNiagaraEditorUtilities::UserParameters::FindScrip
 void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config)
 {
 	using namespace FNiagaraEditorUtilities::UserParameters;
-	
+	using namespace NiagaraEditorUtilitiesPrivate;
+
+	ForEachSystemBindingHost(
+		SystemViewModel,
+		Config,
+		[&OldUserParameter, &NewUserParameter](UObject* Host)
+		{
+			FNiagaraParameterReferenceWalk::ForEachReference(
+				Host,
+				[&OldUserParameter, &NewUserParameter](const FNiagaraParameterReference& Reference)
+				{
+					ReplaceDistributionBinding(Reference, OldUserParameter, NewUserParameter.GetName());
+				}
+			);
+		}
+	);
+
 	for(const FUserParameterBindingInfo& UserParameterBindingInfo : GetUserParameterBindingsForUserParameter(SystemViewModel, OldUserParameter, Config))
 	{
 		if(UserParameterBindingInfo.Owner)
@@ -2684,7 +2825,7 @@ void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSh
 		{
 			AttributeBindingInfo.Owner->Modify();
 		}
-		AttributeBindingInfo.Binding->SetValue(NewUserParameter.GetName(), AttributeBindingInfo.OwningEmitter.ToBase(), AttributeBindingInfo.SourceDataMode);
+		AttributeBindingInfo.Binding->SetValue(NewUserParameter.GetName(), AttributeBindingInfo.OwningEmitter, AttributeBindingInfo.SourceDataMode);
 	}
 	
 	for(UNiagaraNodeParameterMapGet* MapGet : GetParameterMapGetNodesWithUserParameter(SystemViewModel, OldUserParameter, Config))
@@ -2711,7 +2852,23 @@ void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSh
 void FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameterToDelete, const FNiagaraActionScopeConfig& Config)
 {
 	using namespace FNiagaraEditorUtilities::UserParameters;
-	
+	using namespace NiagaraEditorUtilitiesPrivate;
+
+	ForEachSystemBindingHost(
+		SystemViewModel,
+		Config,
+		[&UserParameterToDelete](UObject* Host)
+		{
+			FNiagaraParameterReferenceWalk::ForEachReference(
+				Host,
+				[&UserParameterToDelete](const FNiagaraParameterReference& Reference)
+				{
+					ReplaceDistributionBinding(Reference, UserParameterToDelete, NAME_None);
+				}
+			);
+		}
+	);
+
 	for(const FUserParameterBindingInfo& UserParameterBindingInfo : GetUserParameterBindingsForUserParameter(SystemViewModel, UserParameterToDelete, Config))
 	{
 		if(UserParameterBindingInfo.Owner)
@@ -2730,7 +2887,7 @@ void FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(TSha
 
 		if(AttributeBindingInfo.OwningEmitter.Emitter != nullptr)
 		{
-			AttributeBindingInfo.Binding->ResetToDefault(*AttributeBindingInfo.DefaultBinding, AttributeBindingInfo.OwningEmitter.ToBase(), AttributeBindingInfo.SourceDataMode);
+			AttributeBindingInfo.Binding->ResetToDefault(*AttributeBindingInfo.DefaultBinding, AttributeBindingInfo.OwningEmitter, AttributeBindingInfo.SourceDataMode);
 		}
 	}
 

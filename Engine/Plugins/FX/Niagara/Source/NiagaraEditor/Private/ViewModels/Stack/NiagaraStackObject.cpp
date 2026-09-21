@@ -39,12 +39,15 @@ void UNiagaraStackObject::Initialize(FRequiredEntryData InRequiredEntryData, UOb
 
 	MessageLogGuid = GetSystemViewModel()->GetMessageLogGuid();
 
-	FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
-		FText::FromString("StackObject")
-		, MessageLogGuid
-		, FObjectKey(InObject)
-		, MessageManagerRegistrationKey
-	).BindUObject(this, &UNiagaraStackObject::OnMessageManagerRefresh);
+	if (MessageLogGuid.IsValid())
+	{
+		FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
+			FText::FromString("StackObject")
+			, MessageLogGuid
+			, FObjectKey(InObject)
+			, MessageManagerRegistrationKey
+		).BindUObject(this, &UNiagaraStackObject::OnMessageManagerRefresh);
+	}
 
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackObject::FilterOnlyModified));
 }

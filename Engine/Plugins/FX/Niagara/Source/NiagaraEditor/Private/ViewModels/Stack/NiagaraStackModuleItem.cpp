@@ -88,12 +88,15 @@ void UNiagaraStackModuleItem::Initialize(FRequiredEntryData InRequiredEntryData,
 
 	MessageLogGuid = GetSystemViewModel()->GetMessageLogGuid();
 
-	FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
-		  FText::FromString("StackModuleItem")
-		, MessageLogGuid
-		, FObjectKey(FunctionCallNode)
-		, MessageManagerRegistrationKey
-	).BindUObject(this, &UNiagaraStackModuleItem::OnMessageManagerRefresh);
+	if (MessageLogGuid.IsValid())
+	{
+		FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
+			  FText::FromString("StackModuleItem")
+			, MessageLogGuid
+			, FObjectKey(FunctionCallNode)
+			, MessageManagerRegistrationKey
+		).BindUObject(this, &UNiagaraStackModuleItem::OnMessageManagerRefresh);
+	}
 }
 
 FText UNiagaraStackModuleItem::GetDisplayName() const

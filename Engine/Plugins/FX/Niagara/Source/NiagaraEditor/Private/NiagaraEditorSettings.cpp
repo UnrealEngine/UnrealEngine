@@ -67,6 +67,13 @@ UNiagaraEditorSettings::UNiagaraEditorSettings(const FObjectInitializer& ObjectI
 	SetupNamespaceMetadata();
 	TrackedUsageBaseClasses = { UNiagaraNode::StaticClass(), UNiagaraDataInterface::StaticClass(), UNiagaraRendererProperties::StaticClass() };
 	bForceSilentLoadingOfCachedAssets = false;
+
+	ReservedSystemParameterNames =
+	{
+		"Age", "bCompleteOnInactive", "CurrentLoopDelay", "CurrentLoopDuration", "ExecutionCount",
+		"ExecutionState", "ExecutionStateSource", "LoopCount", "LoopedAge", "NormalizedLoopAge",
+		"NumEmitters", "NumEmittersAlive", "NumEmittersAliveAndActive", "RandomSeed", "TickCount",
+	};
 }
 
 #define LOCTEXT_NAMESPACE "NamespaceMetadata"
@@ -953,6 +960,20 @@ bool UNiagaraEditorSettings::IsAllowedAssetInNiagaraAssetBrowser(const FAssetDat
 	}
 
 	return true;
+}
+
+bool UNiagaraEditorSettings::IsReservedSystemParameterName(FName InParameterName) const
+{
+	FNameBuilder ParameterName(InParameterName);
+	FStringView UnqualifiedName(ParameterName);
+
+	int32 SeparatorIndex = INDEX_NONE;
+	if (UnqualifiedName.FindLastChar(TEXT('.'), SeparatorIndex))
+	{
+		UnqualifiedName.RightChopInline(SeparatorIndex + 1);
+	}
+
+	return ReservedSystemParameterNames.ContainsByPredicate([&UnqualifiedName](FName ReservedName) { return FNameBuilder(ReservedName).ToView().Equals(UnqualifiedName, ESearchCase::IgnoreCase); });
 }
 
 bool UNiagaraEditorSettings::GetUpdateStackValuesOnCommitOnly() const

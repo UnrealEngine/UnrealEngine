@@ -9,6 +9,7 @@
 #include "Stateless/Modules/NiagaraStatelessModule_InitializeParticle.h"
 #include "NiagaraConstants.h"
 #include "NiagaraModule.h"
+#include "NiagaraParameterReferences.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraRenderThreadDeletor.h"
 #include "NiagaraSettings.h"
@@ -253,14 +254,19 @@ void UNiagaraStatelessEmitter::HandleVariableRemoved(const FNiagaraVariable& InO
 
 void UNiagaraStatelessEmitter::GatherSimulationAttributeReferences(const FNiagaraStatelessSpawnInfo& SpawnInfo, TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const
 {
-	FNiagaraDistributionBase::ForEachParameterBinding(
+	FNiagaraParameterReferenceWalk::ForEachReference(
 		FNiagaraStatelessSpawnInfo::StaticStruct(),
 		&SpawnInfo,
-		[&ReferenceFound, &SpawnInfo](const FNiagaraVariableBase& Variable)
+		[&ReferenceFound, &SpawnInfo](const FNiagaraParameterReference& Reference)
 		{
+			if (!Reference.Parameter.IsValid())
+			{
+				return;
+			}
+
 			const UEnum* SpawnTypeEnum = StaticEnum<ENiagaraStatelessSpawnInfoType>();
 			const FName SpawnTypeName(*SpawnTypeEnum->GetDisplayNameTextByValue(int64(SpawnInfo.Type)).ToString());
-			ReferenceFound(SpawnTypeName, Variable, true, false);
+			ReferenceFound(SpawnTypeName, Reference.Parameter, true, false);
 		}
 	);
 }
@@ -272,12 +278,18 @@ void UNiagaraStatelessEmitter::GatherSimulationAttributeReferences(const UNiagar
 		return;
 	}
 
-	FNiagaraDistributionBase::ForEachParameterBinding(
+	FNiagaraParameterReferenceWalk::ForEachReference(
+		Module->GetClass(),
 		Module,
-		[this, Module, &ReferenceFound](const FNiagaraVariableBase& Variable)
+		[Module, &ReferenceFound](const FNiagaraParameterReference& Reference)
 		{
+			if (!Reference.Parameter.IsValid())
+			{
+				return;
+			}
+
 			const FText ModuleDisplayText = Module->GetClass()->GetDisplayNameText();
-			ReferenceFound(FName(*ModuleDisplayText.ToString()), Variable, true, false);
+			ReferenceFound(FName(*ModuleDisplayText.ToString()), Reference.Parameter, true, false);
 		}
 	);
 
@@ -364,33 +376,27 @@ void UNiagaraStatelessEmitter::CacheParameterCollectionReferences()
 
 	for (const UNiagaraStatelessModule* Module : Modules)
 	{
-		for (TFieldIterator<FStructProperty> PropIt(Module->GetClass()); PropIt; ++PropIt)
-		{
-			FStructProperty* StructProp = *PropIt;
-			if (!StructProp || !StructProp->Struct || !StructProp->Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
+		FNiagaraParameterReferenceWalk::ForEachReference(
+			Module->GetClass(),
+			Module,
+			[this](const FNiagaraParameterReference& Reference)
 			{
-				continue;
-			}
-
-			const FNiagaraDistributionBase* DistributionBase = StructProp->ContainerPtrToValuePtr<const FNiagaraDistributionBase>(Module);
-			DistributionBase->ForEachParameterBinding(
-				[this](const FNiagaraVariableBase& Variable)
+				if (!Reference.Parameter.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
 				{
-					if (Variable.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
+					return;
+				}
+
+				for (TObjectIterator<UNiagaraParameterCollection> NPCIt; NPCIt; ++NPCIt)
+				{
+					UNiagaraParameterCollection* NPC = *NPCIt;
+					if (NPC->GetParameters().Contains(Reference.Parameter))
 					{
-						for (TObjectIterator<UNiagaraParameterCollection> NPCIt; NPCIt; ++NPCIt)
-						{
-							UNiagaraParameterCollection* NPC = *NPCIt;
-							if (NPC->GetParameters().Contains(Variable))
-							{
-								CachedParameterCollectionReferences.AddUnique(NPC);
-								break;
-							}
-						}
+						CachedParameterCollectionReferences.AddUnique(NPC);
+						break;
 					}
 				}
-			);
-		}
+			}
+		);
 	}
 	
 	if ( OriginalReferences != CachedParameterCollectionReferences )

@@ -557,6 +557,8 @@ public:
 	NIAGARAEDITOR_API bool IsAllowedAssetObjectByClassUsage(const UObject& InAssetObject) const;
 	NIAGARAEDITOR_API bool IsAllowedAssetInNiagaraAssetBrowser(const FAssetData& InAssetData) const;
 
+	NIAGARAEDITOR_API bool IsReservedSystemParameterName(FName InParameterName) const;
+
 	NIAGARAEDITOR_API bool GetUpdateStackValuesOnCommitOnly() const;
 
 	NIAGARAEDITOR_API bool GetUseAutoExposure() const;
@@ -607,6 +609,14 @@ private:
 	/** Whether or not to display advanced categories for the parameter panel. */
 	UPROPERTY(config, EditAnywhere, Category = Niagara)
 	bool bDisplayAdvancedParameterPanelCategories;
+
+	/**
+	 * System-namespace parameter names that unused-parameter cleanup never offers for removal, given without the System prefix.
+	 * These are written by Niagara's stock system modules rather than declared in code, so they cannot be recognised automatically; 
+	 * extend the list if cleanup reports a built-in parameter of yours as unused.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Niagara)
+	TArray<FName> ReservedSystemParameterNames;
 
 	/** If true, then the emitter and script editors will show an info message how many downstream asset are affected by a change. Gathering this information for large asset graphs can delay the opening of the asset editors a bit. */
 	UPROPERTY(config, EditAnywhere, Category=Niagara)

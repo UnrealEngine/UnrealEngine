@@ -919,7 +919,7 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 	if (InputValues.DynamicNode.IsValid())
 	{
 		FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(GetDynamicInputNode(), GetStackEditorDataKey(), GetUpgradeDynamicInputVersionFix(), NewIssues);
-		if (MessageManagerRegistrationKey.IsValid() == false)
+		if (MessageManagerRegistrationKey.IsValid() == false && MessageLogGuid.IsValid())
 		{
 			FNiagaraMessageManager::Get()->SubscribeToAssetMessagesByObject(
 				  DisplayName

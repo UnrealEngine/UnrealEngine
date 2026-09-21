@@ -3,10 +3,28 @@
 #include "NiagaraParameterBinding.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
+#include "NiagaraParameterReferences.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraParameterBinding)
 
 #if WITH_EDITORONLY_DATA
+namespace NiagaraParameterBindingPrivate
+{
+	void ForEachBinding(UObject* InObject, TFunctionRef<void(FNiagaraParameterBinding&)> Operation)
+	{
+		FNiagaraParameterReferenceWalk::ForEachReference(
+			InObject,
+			[&Operation](const FNiagaraParameterReference& Reference)
+			{
+				if (Reference.Kind == ENiagaraParameterBindingKind::ParameterBinding)
+				{
+					Operation(*static_cast<FNiagaraParameterBinding*>(Reference.Binding));
+				}
+			}
+		);
+	}
+}
+
 void FNiagaraParameterBinding::OnRenameEmitter(FStringView EmitterName)
 {
 	if (AliasedParameter.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString))
@@ -98,47 +116,23 @@ FString FNiagaraParameterBinding::ToString() const
 
 void FNiagaraParameterBinding::ForEachRenameEmitter(UObject* InObject, FStringView EmitterName)
 {
-	for (TFieldIterator<FStructProperty> PropIt(InObject->GetClass()); PropIt; ++PropIt)
-	{
-		if (FStructProperty* StructProp = *PropIt)
-		{
-			if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraParameterBinding::StaticStruct()))
-			{
-				FNiagaraParameterBinding* ParameterBinding = StructProp->ContainerPtrToValuePtr<FNiagaraParameterBinding>(InObject);
-				ParameterBinding->OnRenameEmitter(EmitterName);
-			}
-		}
-	}
+	using namespace NiagaraParameterBindingPrivate;
+
+	ForEachBinding(InObject, [EmitterName](FNiagaraParameterBinding& Binding) { Binding.OnRenameEmitter(EmitterName); });
 }
 
 void FNiagaraParameterBinding::ForEachRenameVariable(UObject* InObject, const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, FStringView EmitterName)
 {
-	for (TFieldIterator<FStructProperty> PropIt(InObject->GetClass()); PropIt; ++PropIt)
-	{
-		if (FStructProperty* StructProp = *PropIt)
-		{
-			if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraParameterBinding::StaticStruct()))
-			{
-				FNiagaraParameterBinding* ParameterBinding = StructProp->ContainerPtrToValuePtr<FNiagaraParameterBinding>(InObject);
-				ParameterBinding->OnRenameVariable(OldVariable, NewVariable, EmitterName);
-			}
-		}
-	}
+	using namespace NiagaraParameterBindingPrivate;
+
+	ForEachBinding(InObject, [&OldVariable, &NewVariable, EmitterName](FNiagaraParameterBinding& Binding) { Binding.OnRenameVariable(OldVariable, NewVariable, EmitterName); });
 }
 
 void FNiagaraParameterBinding::ForEachRemoveVariable(UObject* InObject, const FNiagaraVariableBase& OldVariable, FStringView EmitterName)
 {
-	for (TFieldIterator<FStructProperty> PropIt(InObject->GetClass()); PropIt; ++PropIt)
-	{
-		if (FStructProperty* StructProp = *PropIt)
-		{
-			if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraParameterBinding::StaticStruct()))
-			{
-				FNiagaraParameterBinding* ParameterBinding = StructProp->ContainerPtrToValuePtr<FNiagaraParameterBinding>(InObject);
-				ParameterBinding->OnRemoveVariable(OldVariable, EmitterName);
-			}
-		}
-	}
+	using namespace NiagaraParameterBindingPrivate;
+
+	ForEachBinding(InObject, [&OldVariable, EmitterName](FNiagaraParameterBinding& Binding) { Binding.OnRemoveVariable(OldVariable, EmitterName); });
 }
 
 bool FNiagaraParameterBindingWithValue::HasDefaultValueEditorOnly() const

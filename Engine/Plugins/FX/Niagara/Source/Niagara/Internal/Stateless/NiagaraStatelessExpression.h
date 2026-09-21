@@ -36,5 +36,8 @@ struct FNiagaraStatelessExpression
 
 #if WITH_EDITORONLY_DATA
 	static void ForEachBinding(const FInstancedStruct& ExpressionStruct, const TFunction<void(const FNiagaraVariableBase&)>& Delegate);
+
+	/** Pass NAME_None for NewName to clear the bindings instead. */
+	static NIAGARA_API void ReplaceBindingName(FInstancedStruct& ExpressionStruct, FName OldName, FName NewName);
 #endif
 };

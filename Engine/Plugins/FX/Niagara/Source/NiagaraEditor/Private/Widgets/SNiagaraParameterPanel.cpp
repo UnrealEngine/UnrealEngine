@@ -106,7 +106,25 @@ void SNiagaraParameterPanel::Construct(const FArguments& InArgs, const TSharedPt
 	.ExpandInitially(false)
 	.SearchBoxAdjacentContent()
 	[
-		InArgs._SearchAdjacentWidget.Widget
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			InArgs._SearchAdjacentWidget.Widget
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SComboButton)
+			.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+			.HasDownArrow(false)
+			.ToolTipText(LOCTEXT("ViewOptionsToolTip", "View options and cleanup actions for this panel."))
+			.OnGetMenuContent(this, &SNiagaraParameterPanel::GetViewOptionsMenu)
+			.ButtonContent()
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		]
 	];
 
 	// Finalize the widget
@@ -835,6 +853,8 @@ TSharedRef<SWidget> SNiagaraParameterPanel::GetViewOptionsMenu()
 		NAME_None,
 		EUserInterfaceActionType::Check
 	);
+
+	ParameterPanelViewModel->ExtendViewOptionsMenu(MenuBuilder);
 
 	return MenuBuilder.MakeWidget();
 }

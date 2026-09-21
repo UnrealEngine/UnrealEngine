@@ -3,6 +3,7 @@
 #include "Stateless/NiagaraStatelessDistribution.h"
 #include "Stateless/NiagaraStatelessExpression.h"
 #include "HAL/IConsoleManager.h"
+#include "NiagaraParameterReferences.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessDistribution)
 
@@ -781,29 +782,17 @@ void FNiagaraDistributionBase::ForEachParameterBinding(TFunction<void(const FNia
 
 void FNiagaraDistributionBase::ForEachParameterBinding(const UStruct* ObjectStruct, const void* Object, TFunction<void(const FNiagaraVariableBase&)> Delegate)
 {
-	for (TFieldIterator<FStructProperty> PropIt(ObjectStruct); PropIt; ++PropIt)
-	{
-		if (FStructProperty* StructProp = *PropIt)
+	FNiagaraParameterReferenceWalk::ForEachReference(
+		ObjectStruct,
+		Object,
+		[&Delegate](const FNiagaraParameterReference& Reference)
 		{
-			if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
+			if (Reference.Kind == ENiagaraParameterBindingKind::Distribution || Reference.Kind == ENiagaraParameterBindingKind::DistributionExpression)
 			{
-				const FNiagaraDistributionBase* Distribution = StructProp->ContainerPtrToValuePtr<const FNiagaraDistributionBase>(Object);
-				Distribution->ForEachParameterBinding(Delegate);
-			}
-			else if (StructProp->Struct && StructProp->Struct->IsChildOf(FNiagaraDistributionRangeInt::StaticStruct()))
-			{
-				const FNiagaraDistributionRangeInt* Distribution = StructProp->ContainerPtrToValuePtr<const FNiagaraDistributionRangeInt>(Object);
-				if (Distribution->IsBinding())
-				{
-					Delegate(Distribution->ParameterBinding);
-				}
-				else if (Distribution->IsExpression())
-				{
-					FNiagaraStatelessExpression::ForEachBinding(Distribution->ParameterExpression, Delegate);
-				}
+				Delegate(Reference.Parameter);
 			}
 		}
-	}
+	);
 }
 
 void FNiagaraDistributionBase::ForEachParameterBinding(const UObject* InObject, TFunction<void(const FNiagaraVariableBase&)> Delegate)

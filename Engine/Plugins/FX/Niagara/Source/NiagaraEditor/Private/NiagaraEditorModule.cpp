@@ -83,6 +83,7 @@
 #include "NiagaraScriptSource.h"
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
+#include "NiagaraUnusedParameterCleanupAction.h"
 #include "NiagaraSystemFactoryNew.h"
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraClipboard.h"
@@ -2825,6 +2826,41 @@ void FNiagaraEditorModule::UnregisterDynamicCustomizations()
 void FNiagaraEditorModule::RegisterMenuExtensions()
 {
 	RegisterMenuExtension_MigrateToUserAssetTags();
+	RegisterMenuExtension_CleanupUnusedParameters();
+}
+
+void FNiagaraEditorModule::RegisterMenuExtension_CleanupUnusedParameters()
+{
+	UToolMenus::RegisterStartupCallback(
+		FSimpleMulticastDelegate::FDelegate::CreateLambda(
+			[]()
+			{
+				UToolMenu* MenuExtension = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.NiagaraSystem");
+				FToolMenuSection& Section = MenuExtension->FindOrAddSection("GetAssetActions");
+				Section.AddDynamicEntry(
+					"CleanupUnusedParametersDynamic",
+					FNewToolMenuSectionDelegate::CreateLambda(
+						[](FToolMenuSection& InSection)
+						{
+							UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
+							if (Context == nullptr || Context->SelectedAssets.IsEmpty())
+							{
+								return;
+							}
+
+							InSection.AddMenuEntry(
+								"CleanupUnusedParameters",
+								LOCTEXT("CleanupUnusedParameters_Label", "Cleanup Unused Parameters..."),
+								LOCTEXT("CleanupUnusedParameters_Tooltip", "Find parameters that nothing in the selected systems reads or binds, and offer to remove them."),
+								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+								FExecuteAction::CreateLambda([InSelectedAssets = Context->SelectedAssets]() { NiagaraUnusedParameterCleanupAction::ExecuteForAssets(InSelectedAssets); })
+							);
+						}
+					)
+				);
+			}
+		)
+	);
 }
 
 void FNiagaraEditorModule::RegisterMenuExtension_MigrateToUserAssetTags()

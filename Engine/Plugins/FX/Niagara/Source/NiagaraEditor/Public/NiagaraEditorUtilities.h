@@ -309,7 +309,7 @@ namespace FNiagaraEditorUtilities
 		/** Immediate owning object, used to call Modify() */
 		UObject* Owner = nullptr;
 		/** The owning emitter, if it exists. */
-		FVersionedNiagaraEmitter OwningEmitter;
+		FVersionedNiagaraEmitterBase OwningEmitter;
 	};
 
 	/** Config struct to set what an action should be targeting. Can target the system, all emitters, or a specific emitter.
@@ -473,7 +473,7 @@ namespace FNiagaraEditorUtilities
 
 		FNiagaraVariable DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System);
 
-		TArray<FNiagaraVariable> GetReferencedUserParametersFromEmitter(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel);
+		TArray<FNiagaraVariable> GetReferencedUserParametersFromEmitter(TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel);
 		
 		TArray<UNiagaraNodeParameterMapGet*> GetParameterMapGetNodesWithUserParameter(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameter, const FNiagaraActionScopeConfig& Config);
 

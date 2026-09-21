@@ -36,4 +36,37 @@ void FNiagaraStatelessExpression::ForEachBinding(const FInstancedStruct& Express
 		}
 	}
 }
+
+void FNiagaraStatelessExpression::ReplaceBindingName(FInstancedStruct& ExpressionStruct, FName OldName, FName NewName)
+{
+	FNiagaraStatelessExpression* Expression = ExpressionStruct.GetMutablePtr<FNiagaraStatelessExpression>();
+	if (Expression == nullptr)
+	{
+		return;
+	}
+
+	static const FName NAME_BindingExpression("BindingExpression");
+	const UScriptStruct* ExpressionScriptStruct = ExpressionStruct.GetScriptStruct();
+	if (ExpressionScriptStruct->HasMetaData(NAME_BindingExpression))
+	{
+		FNameProperty* NameProperty = CastField<FNameProperty>(ExpressionScriptStruct->ChildProperties);
+		if (ensure(NameProperty && NameProperty->Next == nullptr))
+		{
+			if (NameProperty->GetPropertyValue_InContainer(Expression) == OldName)
+			{
+				NameProperty->SetPropertyValue_InContainer(Expression, NewName);
+			}
+		}
+	}
+
+	for (TFieldIterator<FProperty> PropertyIt(ExpressionScriptStruct); PropertyIt; ++PropertyIt)
+	{
+		const FStructProperty* StructProperty = CastField<const FStructProperty>(*PropertyIt);
+		if (StructProperty && StructProperty->Struct == FInstancedStruct::StaticStruct())
+		{
+			FInstancedStruct* InnerExpressionStruct = StructProperty->ContainerPtrToValuePtr<FInstancedStruct>(ExpressionStruct.GetMutableMemory());
+			ReplaceBindingName(*InnerExpressionStruct, OldName, NewName);
+		}
+	}
+}
 #endif

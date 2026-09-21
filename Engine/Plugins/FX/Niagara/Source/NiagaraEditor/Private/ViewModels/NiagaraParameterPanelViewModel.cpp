@@ -20,11 +20,13 @@
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraObjectSelection.h"
 #include "NiagaraParameterDefinitions.h"
+#include "NiagaraParameterReferences.h"
 #include "NiagaraScriptGraphViewModel.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
+#include "NiagaraUnusedParameterCleanupAction.h"
 #include "NiagaraSystemScriptViewModel.h"
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraTypes.h"
@@ -1296,7 +1298,24 @@ bool FNiagaraSystemToolkitParameterPanelViewModel::GetCanAddParametersToCategory
 	return GetEditableGraphsConst().Num() > 0 && Category.NamespaceMetaData.GetGuid() != FNiagaraEditorGuids::StaticSwitchNamespaceMetaDataGuid;
 }
 
-void FNiagaraSystemToolkitParameterPanelViewModel::DeleteParameters(const TArray<FNiagaraParameterPanelItem>& ItemsToDelete) 
+void FNiagaraSystemToolkitParameterPanelViewModel::ExtendViewOptionsMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.BeginSection("Cleanup", LOCTEXT("CleanupSectionHeader", "Cleanup"));
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("CleanupUnusedParametersLabel", "Cleanup Unused Parameters..."),
+		LOCTEXT("CleanupUnusedParametersToolTip", "Find the parameters of this system that nothing reads or binds, and choose which of them to remove."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+		FUIAction(FExecuteAction::CreateSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::CleanupUnusedParameters)));
+	MenuBuilder.EndSection();
+}
+
+void FNiagaraSystemToolkitParameterPanelViewModel::CleanupUnusedParameters()
+{
+	NiagaraUnusedParameterCleanupAction::ExecuteForSystem(SystemViewModel->GetSystem());
+	Refresh();
+}
+
+void FNiagaraSystemToolkitParameterPanelViewModel::DeleteParameters(const TArray<FNiagaraParameterPanelItem>& ItemsToDelete)
 {
 	bool bAnyChange = false;
 	FScopedTransaction RemoveParameterTransaction(LOCTEXT("RemoveParameter", "Removed Parameter(s)"));
@@ -2317,37 +2336,26 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 					}
 					DiscoveredDIs.Add(DataInterface);
 
-					for (TFieldIterator<FStructProperty> PropertyIt(DataInterface->GetClass()); PropertyIt; ++PropertyIt)
-					{
-						FStructProperty* StructProperty = *PropertyIt;
-						if (!StructProperty || !StructProperty->Struct)
+					// Walked, so a binding nested in a sub-struct or a container is found.
+					FNiagaraParameterReferenceWalk::ForEachReference(
+						DataInterface,
+						[&VisitedParameterToItemMap, Context, &Variable](const FNiagaraParameterReference& Reference)
 						{
-							continue;
-						}
+							const bool bIsParameterBinding =
+								Reference.Kind == ENiagaraParameterBindingKind::UserParameterBinding ||
+								Reference.Kind == ENiagaraParameterBindingKind::ParameterBinding;
 
-						if (StructProperty->Struct->IsChildOf(FNiagaraUserParameterBinding::StaticStruct()))
-						{
-							FNiagaraUserParameterBinding* ParameterBinding = StructProperty->ContainerPtrToValuePtr<FNiagaraUserParameterBinding>(DataInterface);
-							if (ParameterBinding->Parameter.IsValid())
+							if (bIsParameterBinding == false || Reference.Parameter.IsValid() == false)
 							{
-								if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ParameterBinding->Parameter))
-								{
-									ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(Context, Variable.GetName()));
-								}
+								return;
+							}
+
+							if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(FNiagaraVariable(Reference.Parameter)))
+							{
+								ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(Context, Variable.GetName()));
 							}
 						}
-						else if (StructProperty->Struct->IsChildOf(FNiagaraParameterBinding::StaticStruct()))
-						{
-							FNiagaraParameterBinding* ParameterBinding = StructProperty->ContainerPtrToValuePtr<FNiagaraParameterBinding>(DataInterface);
-							if (ParameterBinding->ResolvedParameter.IsValid())
-							{
-								if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ParameterBinding->ResolvedParameter))
-								{
-									ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(Context, Variable.GetName()));
-								}
-							}
-						}
-					}
+					);
 					return true;
 				};
 
