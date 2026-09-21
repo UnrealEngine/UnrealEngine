@@ -941,11 +941,19 @@ namespace FVerseAccessProviderTests
 				{
 					return nullptr;
 				}
+				if (Parent == nullptr)
+				{
+					return nullptr; // Appease static analysis
+				}
 				if (NestingDepth > 3 && !TestTrue(TEXT("Deep fixture names stay below the FName path limit."),
 					Parent->Rename(TEXT("N"), nullptr, REN_DontCreateRedirectors | REN_NonTransactional)))
 				{
 					return nullptr;
 				}
+			}
+			if (Parent == nullptr || World == nullptr)
+			{
+				return nullptr; // Appease static analysis
 			}
 			TestEqual(TEXT("Grouping entities belong to the test level."), Parent->GetLevel(), World->PersistentLevel.Get());
 			TestNotNull(TEXT("Grouping entities belong to an ALevelEntity."), ALevelEntity::GetLevelEntityActor(Parent));
