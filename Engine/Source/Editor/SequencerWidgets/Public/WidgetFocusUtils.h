@@ -9,6 +9,7 @@
 #define UE_API SEQUENCERWIDGETS_API
 
 class SWidget;
+class SWindow;
 struct FKeyEvent;
 struct FPointerEvent;
 struct FFocusEvent;
@@ -20,6 +21,10 @@ class FWeakWidgetPath;
  * It aims to provide a way to focus on a widget without having to actually click on it. 
  * The focus function is stored on the mouse enter event and will only be executed if a key down event is sent while the widget is hovered.
  * If the mouse leave event is called without any key down event having been called, the function is reset and the focus is not modified at all.
+ *
+ * The pending focus is limited to the active window. Since Slate can hover widgets in background windows, the focus is only applied if
+ * the hovered widget still belongs to the active window when the key is pressed. This prevents hovering over a background window from
+ * stealing focus on the next key press.
  */
 
 class FPendingWidgetFocus : public TSharedFromThis<FPendingWidgetFocus>
@@ -52,6 +57,7 @@ private:
 	FDelegateHandle PreInputKeyDownHandle;
 	FDelegateHandle PreInputButtonDownHandle;
 	FDelegateHandle OnFocusChangingHandle;
+	TWeakPtr<SWindow> PendingFocusWindow;
 
 	TArray<FName> KeepingFocus;
 };

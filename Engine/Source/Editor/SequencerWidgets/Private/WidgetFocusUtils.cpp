@@ -4,6 +4,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "Widgets/SWindow.h"
 
 FPendingWidgetFocus::FPendingWidgetFocus(const TArray<FName>& InTypesKeepingFocus)
 	: KeepingFocus(InTypesKeepingFocus)
@@ -11,9 +12,8 @@ FPendingWidgetFocus::FPendingWidgetFocus(const TArray<FName>& InTypesKeepingFocu
 
 FPendingWidgetFocus FPendingWidgetFocus::MakeNoTextEdit()
 {
-	static TArray<FName> EditableTextTypes({"SEditableText"});
-	// NOTE: "SMultiLineEditableText" might be added as well
-	
+	static TArray<FName> EditableTextTypes({"SEditableText", "SMultiLineEditableText"});
+
 	static FPendingWidgetFocus NewPendingFocus(EditableTextTypes);
 	return NewPendingFocus;
 }
@@ -46,6 +46,8 @@ FPendingWidgetFocus::~FPendingWidgetFocus()
 
 void FPendingWidgetFocus::SetPendingFocusIfNeeded(const TWeakPtr<SWidget>& InWidget)
 {
+	PendingFocusWindow.Reset();
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		return;	
@@ -62,6 +64,22 @@ void FPendingWidgetFocus::SetPendingFocusIfNeeded(const TWeakPtr<SWidget>& InWid
 		return;
 	}
 	
+	const TSharedPtr<SWidget> Widget = InWidget.Pin();
+	if (!Widget)
+	{
+		PendingFocusFunction.Reset();
+		return;
+	}
+
+	const TSharedPtr<SWindow> WidgetWindow = FSlateApplication::Get().FindWidgetWindow(Widget.ToSharedRef());
+	if (!WidgetWindow)
+	{
+		PendingFocusFunction.Reset();
+		return;
+	}
+
+	PendingFocusWindow = WidgetWindow;
+
 	PendingFocusFunction = [WidgetFocus = InWidget]()
 	{
 		if (WidgetFocus.IsValid())
@@ -77,11 +95,14 @@ void FPendingWidgetFocus::SetPendingFocusIfNeeded(const TWeakPtr<SWidget>& InWid
 
 void FPendingWidgetFocus::ResetPendingFocus()
 {
+	PendingFocusWindow.Reset();
 	PendingFocusFunction.Reset();
 }
 
 void FPendingWidgetFocus::Enable(const bool InEnabled)
 {
+	PendingFocusWindow.Reset();
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		PendingFocusFunction.Reset();
@@ -127,8 +148,13 @@ void FPendingWidgetFocus::OnPreInputKeyDown(const FKeyEvent&)
 {
 	if (PendingFocusFunction)
 	{
-		PendingFocusFunction();
-		PendingFocusFunction.Reset();
+		const TSharedPtr<SWindow> PinnedWindow = PendingFocusWindow.Pin();
+		if (PinnedWindow && (PinnedWindow->IsActive() || PinnedWindow->HasActiveChildren()))
+		{
+			PendingFocusFunction();
+		}
+
+		ResetPendingFocus();
 	}
 }
 
@@ -136,7 +162,7 @@ void FPendingWidgetFocus::OnPreInputButtonDown(const FPointerEvent&)
 {
 	// remove any pending focus as clicking a mouse button will set the focus
 	// so this pending function should not interfere.
-	PendingFocusFunction.Reset();
+	ResetPendingFocus();
 }
 
 void FPendingWidgetFocus::OnFocusChanging(const FFocusEvent& InFocusEvent,
