@@ -758,6 +758,41 @@ private:
 
 
 
+// ***** VK_EXT_fragment_shader_interlock
+class FVulkanEXTFragmentShaderInterlockExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTFragmentShaderInterlockExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(FragmentShaderInterlockFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, FragmentShaderInterlockFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (FragmentShaderInterlockFeatures.fragmentShaderPixelInterlock == VK_TRUE);
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, FragmentShaderInterlockFeatures);
+		}
+	}
+
+private:
+	VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT FragmentShaderInterlockFeatures;
+};
+
+
+
 // ***** VK_KHR_fragment_shading_rate
 class FVulkanKHRFragmentShadingRateExtension : public FVulkanDeviceExtension
 {
@@ -3018,6 +3053,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderViewportIndexLayerExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRSeparateDepthStencilLayoutsExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRSynchronization2);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTFragmentShaderInterlockExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRFragmentShadingRateExtension); // must be kept BEFORE DensityMap!
 	ADD_CUSTOM_EXTENSION(FVulkanEXTFragmentDensityMapExtension);  // must be kept AFTER ShadingRate!
 	ADD_CUSTOM_EXTENSION(FVulkanEXTFragmentDensityMap2Extension);
