@@ -62,10 +62,7 @@ namespace MusicClockComponent
 
 	/**
 	 * Converts a one based FMusicTimestamp beat into a tick offset from the start of its bar.
-	 *
-	 * Rounds rather than truncates. The beat is a tick count divided by the ticks in a beat and then
-	 * offset to be one based, and that offset costs the low bits of the fraction, so subtracting it
-	 * back off leaves the product just short of the tick it should land on.
+	 * Rounds to the nearest whole tick instead of truncating.
 	 */
 	int32 BeatToTickInBar(float Beat, int32 TicksPerBeat)
 	{
