@@ -59,5 +59,5 @@ namespace UE::Stats
 	#define UE_STATS_HASH_NAME(Name)\
 		UE::HashStringFNV1a<uint32>(TEXT(#Name))
 #else
-	#define UE_STATS_HASH_NAME(Name) 0
+	#define UE_STATS_HASH_NAME(Name) uint32(0)
 #endif
