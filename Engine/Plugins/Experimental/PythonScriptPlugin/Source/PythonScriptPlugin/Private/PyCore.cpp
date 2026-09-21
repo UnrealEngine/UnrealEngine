@@ -1867,16 +1867,6 @@ PyObject* FlushGeneratedTypeReinstancing(PyObject* InSelf)
 	Py_RETURN_NONE;
 }
 
-PyObject* GenerateStubFile(PyObject* InSelf)
-{
-	// Writes <Project>/Intermediate/PythonStub/unreal.py for every wrapped type, the same
-	// file developer mode produces at startup, so tooling that reads the stub can create it
-	// on demand in a project that has developer mode off.
-	FPyWrapperTypeRegistry::Get().GenerateStubCodeForWrappedTypes();
-
-	Py_RETURN_NONE;
-}
-
 PyObject* CollectGarbage(PyObject* InSelf)
 {
 	Py_BEGIN_ALLOW_THREADS
@@ -2252,7 +2242,6 @@ PyMethodDef PyCoreMethods[] = {
 	{ "generate_enum", PyCFunctionCast(&GenerateEnum), METH_VARARGS, "generate_enum(enum_type: type, meta: Mapping[str, object] = None) -> None -- generate an Unreal enum for the given Python type, optionally applying enum meta-data" },
 	{ "flush_generated_type_reinstancing", PyCFunctionCast(&FlushGeneratedTypeReinstancing), METH_NOARGS, "flush_generated_type_reinstancing() -> None -- flush any pending reinstancing requests for Python generated types" },
 	{ "collect_garbage", PyCFunctionCast(&CollectGarbage), METH_NOARGS, "collect_garbage() -> None -- run Unreal garbage collection" },
-	{ "generate_stub_file", PyCFunctionCast(&GenerateStubFile), METH_NOARGS, "generate_stub_file() -> None -- write the unreal.py API stub for all wrapped types to <Project>/Intermediate/PythonStub, as developer mode does at editor startup" },
 	{ "get_type_from_class", PyCFunctionCast(&GetTypeFromClass), METH_VARARGS, "get_type_from_class(class_: Class) -> type -- get the best matching Python type for the given Unreal class" },
 	{ "get_type_from_struct", PyCFunctionCast(&GetTypeFromStruct), METH_VARARGS, "get_type_from_struct(struct: Struct) -> type -- get the best matching Python type for the given Unreal struct" },
 	{ "get_type_from_enum", PyCFunctionCast(&GetTypeFromEnum), METH_VARARGS, "get_type_from_enum(enum: Enum) -> type -- get the best matching Python type for the given Unreal enum" },

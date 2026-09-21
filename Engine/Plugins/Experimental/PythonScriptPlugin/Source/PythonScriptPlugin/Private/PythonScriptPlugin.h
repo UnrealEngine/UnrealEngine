@@ -178,9 +178,13 @@ private:
 
 	void ShutdownPython();
 
-	void RequestStubCodeGeneration();
+	void RequestStubCodeGeneration(bool bForce = false);
 
 	void GenerateStubCode();
+
+	/** unreal.generate_stub_file() -- request stub generation on demand, bypassing the developer-mode
+	    gate but still going through the same deferred/debounced path as automatic requests. */
+	static PyObject* GenerateStubFile(PyObject* InSelf);
 
 	void Tick(const float InDeltaTime);
 
@@ -241,6 +245,7 @@ private:
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle TickOnceHandle;
 	FTSTicker::FDelegateHandle ModuleDelayedHandle;
+	bool bForceNextStubCodeGeneration = false;
 	TArray<FString> DeferredCommands;
 
 #if WITH_EDITOR

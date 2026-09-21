@@ -1355,8 +1355,27 @@ bool FPythonScriptPlugin::InitializePython()
 		// Import "unreal" into the console by default
 		PyDict_SetItemString(PyConsoleGlobalDict, "unreal", PyUnrealModule);
 
-		// Initialize the and import the "core" module
+		// Initialize the "core" module
 		PyCore::InitializeModule();
+
+		// Add generate_stub_file() to the "core" module, before importing it below, so the hoist
+		// into "unreal" picks it up immediately rather than depending on some later, incidental
+		// OnModuleDirtied() re-hoist. Lives here (rather than in PyCore.cpp) since it's a thin
+		// wrapper around RequestStubCodeGeneration(), which stays private to this class.
+		{
+			static PyMethodDef PythonScriptPluginMethods[] = {
+				{ "generate_stub_file", PyCFunctionCast(&FPythonScriptPlugin::GenerateStubFile), METH_NOARGS, "generate_stub_file() -> None -- request an on-demand (re)write of the unreal.py API stub to <Project>/Intermediate/PythonStub; returns immediately, before the write happens - poll for the file rather than assuming it exists" },
+				{ nullptr, nullptr, 0, nullptr }
+			};
+
+			PyGenUtil::FNativePythonModule NativePythonModule;
+			NativePythonModule.PyModule = PyImport_AddModule("_unreal_core");
+			NativePythonModule.PyModuleMethods = PythonScriptPluginMethods;
+			PyModule_AddFunctions(NativePythonModule.PyModule, PythonScriptPluginMethods);
+			FPyWrapperTypeRegistry::Get().RegisterNativePythonModule(MoveTemp(NativePythonModule));
+		}
+
+		// Import the "core" module
 		ImportUnrealModule(TEXT("core"));
 
 		// Initialize the and import the "slate" module
@@ -1625,15 +1644,21 @@ void FPythonScriptPlugin::ShutdownPython()
 	bIsForceEnabledAtRuntime = false;
 	bHasTicked = false;
 	bIsEnabled = false;
+	bForceNextStubCodeGeneration = false;
 }
 
-void FPythonScriptPlugin::RequestStubCodeGeneration()
+void FPythonScriptPlugin::RequestStubCodeGeneration(bool bForce)
 {
 	// Ignore requests made before the startup scripts have ran
 	if (!bIsFullyInitialized)
 	{
 		return;
 	}
+
+	// Sticky: if any request since the last flush wanted to bypass the developer-mode gate,
+	// honor that when the ticker finally fires, even if it was rescheduled by a later,
+	// non-forced request (e.g. a module load/unload).
+	bForceNextStubCodeGeneration |= bForce;
 
 	// Delay 2 seconds before generating as this may be triggered by loading several modules at once
 	static const float Delay = 2.0f;
@@ -1667,11 +1692,24 @@ void FPythonScriptPlugin::GenerateStubCode()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::GenerateStubCode)
 
-	if (IsDeveloperModeEnabled() && GIsEditor && !IsRunningCommandlet())
+	const bool bForce = bForceNextStubCodeGeneration;
+	bForceNextStubCodeGeneration = false;
+
+	if ((IsDeveloperModeEnabled() || bForce) && GIsEditor && !IsRunningCommandlet())
 	{
-		// Generate stub code if developer mode enabled
+		// Generate stub code if developer mode is enabled, or an on-demand caller forced it
 		FPyWrapperTypeRegistry::Get().GenerateStubCodeForWrappedTypes();
 	}
+}
+
+PyObject* FPythonScriptPlugin::GenerateStubFile(PyObject* InSelf)
+{
+	// Route through the same deferred/debounced path used for automatic requests (module load/unload,
+	// editor startup), so this never walks the type registry while a module's wrapped types are
+	// mid-load or mid-orphan. Forced, since an explicit on-demand call should not require developer mode.
+	FPythonScriptPlugin::Get()->RequestStubCodeGeneration(/*bForce*/true);
+
+	Py_RETURN_NONE;
 }
 
 void FPythonScriptPlugin::RunStartupScripts()
