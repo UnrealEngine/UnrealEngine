@@ -12,7 +12,7 @@ DEFINE_STAT(STAT_AnimNext_RemapPose_Mesh2Mesh);
 bool FRemapPoseData::ShouldReinit(const UE::UAF::FReferencePose& InSourceRefPose,
 	const UE::UAF::FReferencePose& InTargetRefPose) const
 {
-	if (&InSourceRefPose != SourceRefPose || &InTargetRefPose != TargetRefPose)
+	if (SourceToTargetBoneIndexMapPerLOD.IsEmpty() || &InSourceRefPose != SourceRefPose || &InTargetRefPose != TargetRefPose)
 	{
 		// First time use or dangling pointers.
 		return true;
@@ -38,18 +38,23 @@ void FRemapPoseData::Reinit(const UE::UAF::FReferencePose& InSourceRefPose,
 {
 	SourceRefPose = &InSourceRefPose;
 	TargetRefPose = &InTargetRefPose;
+	SourceToTargetBoneIndexMapPerLOD.Empty();
 
 	const USkeletalMesh* SourceSkeletalMesh = InSourceRefPose.SkeletalMesh.Get();
-	const USkeleton* SourceSkeleton = SourceSkeletalMesh->GetSkeleton();
+	const USkeletalMesh* TargetSkeletalMesh = InTargetRefPose.SkeletalMesh.Get();
+	const USkeleton* SourceSkeleton = SourceSkeletalMesh != nullptr ? SourceSkeletalMesh->GetSkeleton() : nullptr;
+	if (!ensureMsgf(SourceSkeletalMesh != nullptr && TargetSkeletalMesh != nullptr && SourceSkeleton != nullptr,
+		TEXT("Cannot build pose remapping with an invalid skeletal mesh or source skeleton.")))
+	{
+		return;
+	}
 	const FReferenceSkeleton& SourceRefSkeleton = SourceSkeleton->GetReferenceSkeleton();
 	const int32 SourceNumLODLevels = SourceSkeletalMesh->GetLODNum();
 
-	const USkeletalMesh* TargetSkeletalMesh = InTargetRefPose.SkeletalMesh.Get();
 	const FReferenceSkeleton& TargetRefSkeleton = TargetSkeletalMesh->GetRefSkeleton();
 	const int32 TargetNumLODLevels = TargetSkeletalMesh->GetLODNum();
 
 	// First index is the source LOD
-	SourceToTargetBoneIndexMapPerLOD.Empty();
 	SourceToTargetBoneIndexMapPerLOD.AddDefaulted(SourceNumLODLevels);
 
 	for (int32 SourceLODLevel = 0; SourceLODLevel < SourceNumLODLevels; ++SourceLODLevel)
@@ -143,6 +148,13 @@ void FRemapPoseData::RemapBones(const UE::UAF::FLODPose& SourcePose, UE::UAF::FL
 
 	const int32 SourceLODLevel = SourcePose.LODLevel;
 	const int32 TargetLODLevel = OutTargetPose.LODLevel;
+
+	if (!SourceToTargetBoneIndexMapPerLOD.IsValidIndex(SourceLODLevel)
+		|| !SourceToTargetBoneIndexMapPerLOD[SourceLODLevel].IsValidIndex(TargetLODLevel))
+	{
+		OutTargetPose.SetRefPose(SourcePose.IsAdditive());
+		return;
+	}
 
 	const TArray<FRemappedBone>& SourceToTargetBoneIndexMap = SourceToTargetBoneIndexMapPerLOD[SourceLODLevel][TargetLODLevel].BoneIndexMap;
 	const int32 NumToRemap = SourceToTargetBoneIndexMap.Num();
