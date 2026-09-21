@@ -152,7 +152,7 @@ FAutoConsoleVariableRef CVarNaniteAllowMaskedMaterials(
 	ECVF_RenderThreadSafe
 );
 
-int32 GNaniteAllowTranslucentMaterials = 1;
+int32 GNaniteAllowTranslucentMaterials = 0;
 FAutoConsoleVariableRef CVarNaniteAllowTranslucentMaterials(
 	TEXT("r.Nanite.AllowTranslucentMaterials"),
 	GNaniteAllowTranslucentMaterials,

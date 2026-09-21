@@ -92,7 +92,16 @@ void FNaniteTranslucencyFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 bool FNaniteTranslucencyFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
+	// This factory only implements the translucency base pass draw and the AVBOIT extinction splat. Any other mesh
+	// pass compiled against it pulls in the raster headers without the defines the raster path supplies, and one
+	// failed permutation drops the whole material to the default material.
+	const TCHAR* ShaderFilename = Parameters.ShaderType->GetShaderFilename();
+	const bool bSupportedPass =
+		FCString::Stristr(ShaderFilename, TEXT("BasePass")) != nullptr ||
+		FCString::Stristr(ShaderFilename, TEXT("AVBOITExtinctionPass")) != nullptr;
+
 	bool bShouldCompile =
+		bSupportedPass &&
 		NaniteTranslucencySupported() &&
 		Parameters.MaterialParameters.bIsUsedWithNanite &&
 		Parameters.MaterialParameters.MaterialDomain == EMaterialDomain::MD_Surface &&

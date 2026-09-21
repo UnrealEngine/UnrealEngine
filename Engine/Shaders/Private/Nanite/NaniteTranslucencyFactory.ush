@@ -38,6 +38,11 @@
 #include "NaniteVertexDeformation.ush"
 
 #define NANITE_MATERIAL_INCLUDES 0
+
+#ifndef NANITE_PIXEL_PROGRAMMABLE
+#define NANITE_PIXEL_PROGRAMMABLE 0
+#endif
+
 #include "NaniteRasterizationCommon.ush"
 
 #include "../VirtualShadowMaps/VirtualShadowMapPageAccessCommon.ush"
@@ -504,6 +509,8 @@ float4 VertexFactoryGetInstanceHitProxyId(FVertexFactoryInput Input, FVertexFact
 #endif
 }
 
+#if MESHSHADER
+
 FVertexFactoryMeshShaderIntermediates VertexFactoryMeshShaderGetIntermediates(uint GroupThreadID, uint3 GroupID)
 {
 	FVertexFactoryMeshShaderIntermediates Intermediates = (FVertexFactoryMeshShaderIntermediates)0;
@@ -594,3 +601,5 @@ FVertexFactoryInput VertexFactoryMeshShaderGetInput(FVertexFactoryMeshShaderInte
 	Input.MSIntermediates = Intermediates;
 	return Input;
 }
+
+#endif // MESHSHADER
