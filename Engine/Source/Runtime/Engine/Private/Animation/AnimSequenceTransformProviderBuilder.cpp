@@ -274,6 +274,7 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 		Entry.Position = Pending.Position;
 	}
 
+	Instance->ConservativeBoundsSeed = TargetSkinnedAsset->GetBounds();
 	Instance->InitLayerPools(false);
 	Instance->BuildSequenceSlotBounds();
 	return Instance;

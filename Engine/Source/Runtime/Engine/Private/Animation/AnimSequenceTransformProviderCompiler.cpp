@@ -343,22 +343,8 @@ void FAnimSequenceTransformProviderCompilingManager::PostCompilation(UAnimSequen
 		}
 
 		FObjectCacheContextScope ObjectCacheScope;
-		TSet<UAnimSequenceTransformProviderDataInstance*> RefreshedInstances;
 		for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents(Provider->GetRootTransformProvider()))
 		{
-			UAnimSequenceTransformProviderDataInstance* Instance = Cast<UAnimSequenceTransformProviderDataInstance>(Component->GetTransformProvider());
-			if (Instance && Instance->ParentProvider == Provider)
-			{
-				// The refresh can sweep bounds on the CPU, so it runs once per instance rather than
-				// once per component when an instance is shared.
-				bool bAlreadyRefreshed = false;
-				RefreshedInstances.Add(Instance, &bAlreadyRefreshed);
-				if (!bAlreadyRefreshed)
-				{
-					Instance->RefreshLoadedSequenceBounds();
-				}
-			}
-
 			Component->PostAssetCompilation();
 		}
 
@@ -871,7 +857,7 @@ FIoHash UAnimSequenceTransformProviderData::BeginCacheDerivedData(const ITargetP
 		return FIoHash();
 	}
 
-	// Instances use parent's cached data. No need to compute their own.
+	// Instances derive bounds from their snapshot inputs and do not publish authored-provider DDC.
 	if (IsA<UAnimSequenceTransformProviderDataInstance>())
 	{
 		return FIoHash();

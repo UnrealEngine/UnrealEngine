@@ -696,8 +696,7 @@ struct FAnimSequenceSlotData
 
 	friend FArchive& operator<<(FArchive& Ar, FAnimSequenceSlotData& Data)
 	{
-		// Only slot ownership persists. Bounds are a derived fit with no key tying them to the
-		// sequence, mesh, or quality they were produced from, so they are rebuilt on load.
+		// Ownership is authoritative. Bounds and refinement state are rebuilt from snapshot inputs.
 		Ar << Data.bUserAllocated;
 		return Ar;
 	}
@@ -1212,10 +1211,12 @@ public:
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
+	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
+#endif
 	virtual void SubmitChanges() override;
-
-	// Rebuilds instance sequence slots after the shared sequence list changes.
-	ENGINE_API void RefreshFromParentProvider();
 
 	// Creates an instance from a provider data asset.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
@@ -1312,8 +1313,15 @@ public:
 private:
 	void MarkOwnerRenderStateDirty();
 	void InitLayerPools(bool bMarkDirty = true);
-	void SetParentProvider(UAnimSequenceTransformProviderData* ProviderData);
-	void InheritParentSequences();
+	void InitializeSnapshotFromProvider(UAnimSequenceTransformProviderData* ProviderData);
+	void ReconcileSnapshotDeclarationSlots();
+	void RebuildSnapshotDerivedState();
+#if WITH_EDITOR
+	void RebuildEditedSnapshot();
+#endif
+#if WITH_DEV_AUTOMATION_TESTS
+	static void SetAuthoredDeclarationsForTest(UAnimSequenceTransformProviderData& Provider, int32 NumSequences, int32 NumLayers);
+#endif
 	bool IsValidTrackAndLayer(int32 TrackIndex, int32 LayerIndex) const;
 	bool IsAdditiveCompatible(int32 LayerIndex, const UAnimationAsset* Animation) const;
 	bool IsValidSequenceInput(const UAnimSequence* Sequence, const FBoxSphereBounds& Bounds) const;
@@ -1327,10 +1335,14 @@ private:
 	void SetBoundsPendingState(FAnimSequenceSlotData& SlotData, bool bNeedsRefinement, bool bForceNewGeneration);
 	bool ResolveSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, FBoxSphereBounds& OutBounds, bool& bOutRequestRefinement);
 	bool BuildSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionModeIn, FBoxSphereBounds& OutBounds);
-	void RefreshLoadedSequenceBounds();
+	void RefreshSnapshotSequenceBounds(bool bResetExistingBounds);
 
+	/** Source provenance only. It never overwrites snapshot state after creation. */
 	UPROPERTY()
 	TObjectPtr<UAnimSequenceTransformProviderData> ParentProvider;
+
+	UPROPERTY(Transient)
+	FBoxSphereBounds ConservativeBoundsSeed = FBoxSphereBounds(ForceInit);
 
 	UInstancedSkinnedMeshComponent* CachedOwnerComponent = nullptr;
 	TArray<FAnimSequenceTrackPool> TrackPools;
@@ -1362,12 +1374,14 @@ private:
 	TPimplPtr<FPlaybackTracker> PlaybackTracker;
 
 	void BuildBlendSpaceCaches();
-	void ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;
+	bool ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;
+	bool SetSequenceZeroFallback(FAnimSequenceTrackPackedData& Data) const;
 
 	// Per-blend-space resolution data (one per BlendSpaces entry)
 	struct FBlendSpaceCache
 	{
 		TArray<uint16> SampleToSequenceIndex;
+		TArray<TWeakObjectPtr<UAnimationAsset>> SampleAnimations;
 		bool bValid = false;
 	};
 	TArray<FBlendSpaceCache> BlendSpaceCaches;
@@ -1382,4 +1396,7 @@ private:
 	friend class UAnimSequenceTransformProviderBuilder;
 	friend class FAnimSequenceTransformProvider;
 	friend class UAnimSequenceTransformProviderLayerStack;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FAnimSequenceTransformProviderSnapshotTest;
+#endif
 };
