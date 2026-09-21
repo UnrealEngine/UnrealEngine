@@ -775,6 +775,7 @@ void UDNA::Serialize(FArchive& Ar)
 					const int32 CookMinLOD = DNAConfig.MinLODPerPlatform.GetDefault();
 					const ERigLogicCalculationType CookCalcType = static_cast<ERigLogicCalculationType>(RigLogicConfiguration.CalculationTypePerPlatform.GetDefault());
 					const ERigLogicFloatingPointType CookFPType = static_cast<ERigLogicFloatingPointType>(RigLogicConfiguration.FloatingPointTypePerPlatform.GetDefault());
+					const ERigLogicFloatingPointModel CookFPModel = static_cast<ERigLogicFloatingPointModel>(RigLogicConfiguration.FloatingPointModelPerPlatform.GetDefault());
 
 					// Host snapshots: the FDNAConfig the reader was built with on this host
 					// (cached at reader construction by ResolveDNAConfigForHost) and the
@@ -789,7 +790,8 @@ void UDNA::Serialize(FArchive& Ar)
 						CookMaxLOD != HostDNAConfig.MaxLODPerPlatform.GetDefault()
 						|| CookMinLOD != HostDNAConfig.MinLODPerPlatform.GetDefault()
 						|| CookCalcType != static_cast<ERigLogicCalculationType>(HostRigLogicConfig.CalculationTypePerPlatform.GetDefault())
-						|| CookFPType != static_cast<ERigLogicFloatingPointType>(HostRigLogicConfig.FloatingPointTypePerPlatform.GetDefault());
+						|| CookFPType != static_cast<ERigLogicFloatingPointType>(HostRigLogicConfig.FloatingPointTypePerPlatform.GetDefault())
+						|| CookFPModel != static_cast<ERigLogicFloatingPointModel>(HostRigLogicConfig.FloatingPointModelPerPlatform.GetDefault());
 
 					if (bNeedsRebuild)
 					{
@@ -800,6 +802,7 @@ void UDNA::Serialize(FArchive& Ar)
 						FRigLogicConfiguration CookTargetRigLogicConfig = RigLogicConfiguration;
 						CookTargetRigLogicConfig.CalculationTypePerPlatform = FPerPlatformERigLogicCalculationType(CookCalcType);
 						CookTargetRigLogicConfig.FloatingPointTypePerPlatform = FPerPlatformERigLogicFloatingPointType(CookFPType);
+						CookTargetRigLogicConfig.FloatingPointModelPerPlatform = FPerPlatformERigLogicFloatingPointModel(CookFPModel);
 
 						// The rebuilt reader and RigLogic use a different configuration than the
 						// validated live instances, so both can fail independently of them. A
@@ -869,6 +872,7 @@ void UDNA::PreSave(FObjectPreSaveContext SaveContext)
 			// RigLogicConfiguration
 			RigLogicConfiguration.CalculationTypePerPlatform.Default = RigLogicConfiguration.CalculationTypePerPlatform.GetValueForPlatform(PlatformName);
 			RigLogicConfiguration.FloatingPointTypePerPlatform.Default = static_cast<int32>(ResolveFloatingPointTypeForPlatform(RigLogicConfiguration.FloatingPointTypePerPlatform.GetEnumValueForPlatform(PlatformName), Platform));
+			RigLogicConfiguration.FloatingPointModelPerPlatform.Default = static_cast<int32>(RigLogicConfiguration.FloatingPointModelPerPlatform.GetEnumValueForPlatform(PlatformName));
 			RigLogicConfiguration.EnableMultiThreadMLComputePerPlatform.Default = RigLogicConfiguration.EnableMultiThreadMLComputePerPlatform.GetValueForPlatform(PlatformName);
 		}
 	}

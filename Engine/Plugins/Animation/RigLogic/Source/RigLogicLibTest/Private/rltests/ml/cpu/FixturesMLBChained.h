@@ -72,6 +72,10 @@ public:
         return rawControlCount;
     }
 
+    std::uint16_t getMLControlCount() const override {
+        return mlControlCount;
+    }
+
     std::uint16_t getLODCount() const override {
         return lodCount;
     }
@@ -330,6 +334,31 @@ protected:
 // Combined with the mesh-region masks of MaskedCanonicalReader, this pins down that both the masked
 // (weight == 0 defaults, weight != 1 attenuation) and unmasked scatter paths write exactly the current
 // LOD's output count and never touch control slots beyond it.
+// An intermediate MLP whose last layer carries per-LOD row trimming (LOD 0 below the layer's true output
+// count). The factory deliberately keeps the FULL output count for intermediates and sizes defaultValues
+// from it, so the snapshot load() recompute must mirror that rule rather than read lastRows[0].size.
+class LODTrimmedIntermediateReader : public CanonicalReader {
+public:
+    ~LODTrimmedIntermediateReader();
+
+    // The chained fixtures normally run through the CPU ML factory only; the full-rig round trip also
+    // needs metadata FakeReader zero-inits to invalid values.
+    dna::RotationSign getRotationSign() const override {
+        return {tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive};
+    }
+
+    ConstArrayView<std::uint32_t> getMLOperationParameters(std::uint16_t mlTypeIndex,
+                                                           std::uint16_t mlOperationSetIndex,
+                                                           std::uint16_t mlOperationIndex) const override {
+        if (mlOperationSetIndex == intermediateMlpOpSet) {
+            // [netIndex, layer0: rowsAtLOD0, rowsAtLOD1] - both trimmed below the layer's 8 output rows.
+            static const std::uint32_t mlpParams[] = {intermediateNetIndex, 4u, 4u};
+            return {mlpParams, 3ul};
+        }
+        return CanonicalReader::getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
+    }
+};
+
 class LODLimitedMaskedReader : public MaskedCanonicalReader {
 public:
     ~LODLimitedMaskedReader();

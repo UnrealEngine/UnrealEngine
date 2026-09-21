@@ -7,6 +7,7 @@
 #include "riglogic/joints/JointsBuilder.h"
 #include "riglogic/joints/JointsEvaluator.h"
 #include "riglogic/joints/JointsNullEvaluator.h"
+#include "riglogic/joints/JointsValidator.h"
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/riglogic/RigMetadata.h"
 
@@ -156,7 +157,16 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
                                       const dna::Reader* reader,
                                       Controls* controls,
                                       MemoryResource* memRes) {
-    if (!config.loadJoints || (reader->getLODCount() == 0u) || (reader->getJointCount() == 0u)) {
+    // Must agree with the restore-path overload's early-out, or restore() would reject a snapshot this library
+    // just produced. Both test the metadata the snapshot carries: jointAttributeCount is jointCount *
+    // attrsPerJoint, so it is zero exactly when getJointCount() is.
+    if (!config.loadJoints || (meta->lodCount == 0u) || (meta->jointAttributeCount == 0u)) {
+        // Skipping the four sub-builders skips their evaluator records - left at Auto they would fail
+        // restore()'s metadata validation.
+        meta->evaluators.bpcmJoints = EvaluatorType::Null;
+        meta->evaluators.quaternionJoints = EvaluatorType::Null;
+        meta->evaluators.twistSwingJoints = EvaluatorType::Null;
+        meta->evaluators.mlJoints = EvaluatorType::Null;
         auto evaluator = UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
         return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
     }
@@ -173,9 +183,18 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
     builder->fillStorage(filter);
     builder->registerControls(controls);
     auto evaluator = builder->build();
+    // A null evaluator signals DNA validation failure; propagate it so RigLogic::create() fails the whole build.
+    if (!evaluator) {
+        return nullptr;
+    }
     auto neutralValues = copyNeutralValues(config, meta, reader, memRes);
     auto variableAttributeIndices = copyVariableAttributeIndices(config, reader, memRes);
     auto jointIndices = copyJointIndices(config, reader, memRes);
+    // copyVariableAttributeIndices' EulerAngles branch copies DNA attribute indices verbatim; run the same
+    // validator as the restore path so create() never hands out out-of-bounds indices.
+    if (!JointsValidator::validate(neutralValues, variableAttributeIndices, jointIndices, *meta)) {
+        return nullptr;
+    }
     return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator),
                                                        std::move(neutralValues),
                                                        std::move(variableAttributeIndices),
@@ -185,6 +204,13 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
 
 Joints::Pointer JointsFactory::create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes) {
     if (!config.loadJoints || (meta->lodCount == 0u) || (meta->jointAttributeCount == 0u)) {
+        // Keep the kinds consistent with the Null shell built here, so the next dump() reproduces this
+        // snapshot (a snapshot claiming Concrete alongside an early-out condition desyncs the stream and
+        // is rejected by the isOk() gate either way).
+        meta->evaluators.bpcmJoints = EvaluatorType::Null;
+        meta->evaluators.quaternionJoints = EvaluatorType::Null;
+        meta->evaluators.twistSwingJoints = EvaluatorType::Null;
+        meta->evaluators.mlJoints = EvaluatorType::Null;
         auto evaluator = UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
         return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
     }
@@ -192,6 +218,11 @@ Joints::Pointer JointsFactory::create(const Configuration& config, RigMetadata* 
     auto builder = JointsBuilder::create(config, meta, memRes);
     builder->computeStorageRequirements();
     auto evaluator = builder->build();
+    // A null evaluator here is a should-not-happen structural failure; propagate it so restore() rejects
+    // the snapshot before anything dereferences it.
+    if (!evaluator) {
+        return nullptr;
+    }
     return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
 }
 

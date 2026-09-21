@@ -32,6 +32,7 @@ namespace unoptimized {
 extern const tdm::rot_sign rotationSigns;
 extern const std::uint16_t lodCount;
 extern const std::uint16_t rawControlCount;
+extern const std::uint16_t jointCount;
 extern const Extent dimensions;
 extern const Matrix<float> values;
 extern const Matrix<std::uint16_t> inputIndices;
@@ -78,6 +79,10 @@ public:
 
     std::uint16_t getRawControlCount() const override {
         return unoptimized::rawControlCount;
+    }
+
+    std::uint16_t getJointCount() const override {
+        return unoptimized::jointCount;
     }
 
     std::uint16_t getJointRowCount() const override {

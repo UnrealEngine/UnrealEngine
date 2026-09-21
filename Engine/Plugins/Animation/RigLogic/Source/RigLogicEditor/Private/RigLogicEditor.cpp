@@ -45,6 +45,11 @@ void FRigLogicEditor::StartupModule()
 		TEXT("PerPlatformERigLogicFloatingPointType"),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPerPlatformEnumCustomization::MakeInstanceFloatingPointType)
 	);
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		TEXT("PerPlatformERigLogicFloatingPointModel"),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPerPlatformEnumCustomization::MakeInstanceFloatingPointModel)
+	);
 }
 
 void FRigLogicEditor::GetAssetRegistryTagsForDNA(FAssetRegistryTagsContext Context)
@@ -106,6 +111,7 @@ void FRigLogicEditor::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("CoordinateSystem"));
 		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("PerPlatformERigLogicCalculationType"));
 		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("PerPlatformERigLogicFloatingPointType"));
+		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("PerPlatformERigLogicFloatingPointModel"));
 	}
 }
 

@@ -7,6 +7,8 @@
 #include "riglogic/TypeDefs.h"
 #include "riglogic/utils/Extd.h"
 
+#include <algorithm>
+
 namespace {
 
 class RigLogicTest : public ::testing::Test {
@@ -196,6 +198,69 @@ TEST_F(RigLogicTest, RestoreRejectsOversizedLengthPrefix) {
     poisonedStream->seek(0);
     auto restored = rl4::RigLogic::restore(poisonedStream.get(), &memRes);
     ASSERT_EQ(restored, nullptr);
+}
+
+TEST_F(RigLogicTest, RestoreRejectsInvalidConfigurationFlagByte) {
+    // The Configuration flags stream as single bytes; forming a bool from a byte other than 0/1 is UB, so
+    // the deserializer must reject such a byte, never load it. Locate the loadJoints byte without
+    // hardcoding the layout: two dumps differing ONLY in loadJoints first diverge exactly there.
+    auto dumpedState = pma::makeScoped<trio::MemoryStream>();
+    rigLogic->dump(dumpedState.get());
+    dumpedState->seek(0);
+
+    rl4::Configuration config{};
+    config.loadJoints = false;
+    auto noJointsRigLogic = pma::makeScoped<rl4::RigLogic>(reader.get(), config);
+    auto noJointsState = pma::makeScoped<trio::MemoryStream>();
+    noJointsRigLogic->dump(noJointsState.get());
+    noJointsState->seek(0);
+
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
+    const std::size_t size = static_cast<std::size_t>(dumpedState->size());
+    const std::size_t noJointsSize = static_cast<std::size_t>(noJointsState->size());
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
+    rl4::Vector<char> bytes(size, char{}, &memRes);
+    rl4::Vector<char> noJointsBytes(noJointsSize, char{}, &memRes);
+    dumpedState->read(bytes.data(), size);
+    noJointsState->read(noJointsBytes.data(), noJointsSize);
+
+    std::size_t flagOffset = {};
+    while ((flagOffset < std::min(size, noJointsSize)) && (bytes[flagOffset] == noJointsBytes[flagOffset])) {
+        ++flagOffset;
+    }
+    ASSERT_LT(flagOffset, std::min(size, noJointsSize));
+
+    bytes[flagOffset] = static_cast<char>(0x41);
+    auto poisonedStream = pma::makeScoped<trio::MemoryStream>();
+    poisonedStream->write(bytes.data(), bytes.size());
+    poisonedStream->seek(0);
+    auto restored = rl4::RigLogic::restore(poisonedStream.get(), &memRes);
+    ASSERT_EQ(restored, nullptr);
+}
+
+TEST_F(RigLogicTest, CalculationStatsReportResolvedFloatingPointModel) {
+    rl4::Stats stats{};
+    rigLogic->collectCalculationStats(rigInstance.get(), &stats);
+    ASSERT_EQ(stats.floatingPointModel, rl4::FloatingPointModel::Precise);
+
+    // Stats reports the RESOLVED model: a Fast request downgrades to Precise unless the binary
+    // was built with RL_BUILD_WITH_FAST.
+    rl4::Configuration config{};
+    config.floatingPointModel = rl4::FloatingPointModel::Fast;
+    auto fastRigLogic = pma::makeScoped<rl4::RigLogic>(reader.get(), config);
+    auto fastRigInstance = pma::makeScoped<rl4::RigInstance>(fastRigLogic.get(), &memRes);
+    rl4::Stats fastStats{};
+    fastRigLogic->collectCalculationStats(fastRigInstance.get(), &fastStats);
+#ifdef RL_BUILD_WITH_FAST
+    ASSERT_EQ(fastStats.floatingPointModel, rl4::FloatingPointModel::Fast);
+#else
+    ASSERT_EQ(fastStats.floatingPointModel, rl4::FloatingPointModel::Precise);
+#endif  // RL_BUILD_WITH_FAST
 }
 
 TEST_F(RigLogicTest, JointOutputBufferInitialized) {

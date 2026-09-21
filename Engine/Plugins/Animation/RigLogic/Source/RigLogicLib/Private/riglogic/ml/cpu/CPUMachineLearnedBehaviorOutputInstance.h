@@ -28,10 +28,6 @@ public:
     OutputInstance(const Vector<Matrix<std::uint16_t>>& bufferSizes, std::uint32_t meshRegionCount, MemoryResource* memRes);
     ArrayView<float> getMaskBuffer() override;
     ConstArrayView<float> getMaskBuffer() const override;
-    ArrayView<float> getOutputBuffer(std::uint16_t mlTypeIndex,
-                                     std::uint16_t mlOperationSetIndex,
-                                     std::uint16_t mlOperationIndex);
-
     ConstArrayView<float*> getWorkBufferPtrs(std::uint16_t mlTypeIndex) const {
         return workBufferPtrs[mlTypeIndex];
     }

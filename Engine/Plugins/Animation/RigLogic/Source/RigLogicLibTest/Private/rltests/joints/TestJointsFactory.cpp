@@ -15,7 +15,7 @@ TEST(ScalarJointsFactoryTest, NeutralJointsAreCopied) {
     block4::CanonicalReader reader;
     rl4::Configuration config{};
     config.calculationType = rl4::CalculationType::Scalar;
-    auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+    auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
     auto controls = rl4::ControlsFactory::create(config, meta.get(), &reader, &memRes);
     auto joints = rl4::JointsFactory::create(config, meta.get(), &reader, controls.get(), &memRes);
     const float expected[] = {0.0f,  1.0f, 2.0f, 3.0f, 4.0f,  5.0f,  1.0f,  1.0f,  1.0f,  6.0f,  7.0f, 8.0f, 9.0f, 10.0f,

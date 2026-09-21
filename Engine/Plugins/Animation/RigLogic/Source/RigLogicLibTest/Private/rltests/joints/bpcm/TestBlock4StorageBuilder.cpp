@@ -35,7 +35,7 @@ protected:
         using TRotationAdapter = typename std::tuple_element<3, TestTypes>::type;
 
         rl4::Configuration config{};
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
         config.calculationType = TCalculationType::get();
         config.rotationType = BPCMRotationOutputTypeSelector<TRotationAdapter>::rotation();
         auto builder = rl4::JointsBuilder::create(config, meta.get(), &memRes);
