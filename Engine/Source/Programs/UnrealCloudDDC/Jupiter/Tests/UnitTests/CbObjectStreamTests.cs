@@ -614,5 +614,4 @@ namespace Jupiter.Tests.Unit
 			}
 		}
 	}
-
 }

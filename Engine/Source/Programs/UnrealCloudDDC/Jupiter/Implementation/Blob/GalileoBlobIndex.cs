@@ -37,6 +37,10 @@ public class GalileoBlobIndex : IBlobIndex
 		{
 			await datastoreAdd;
 		}
+		catch (OperationCanceledException)
+		{
+			// Cancellation is expected and can be ignored for the datastore operation.
+		}
 		catch (Exception e)
 		{
 			_logger.LogError(e, "Unhandled exception from datastore blob index, this will be ignored.");
@@ -51,6 +55,10 @@ public class GalileoBlobIndex : IBlobIndex
 		{
 			await datastoreRemove;
 		}
+		catch (OperationCanceledException)
+		{
+			// Cancellation is expected and can be ignored for the datastore operation.
+		}
 		catch (Exception e)
 		{
 			_logger.LogError(e, "Unhandled exception from datastore blob index, this will be ignored.");
@@ -64,6 +72,10 @@ public class GalileoBlobIndex : IBlobIndex
 		try
 		{
 			await datastoreRemove;
+		}
+		catch (OperationCanceledException)
+		{
+			// Cancellation is expected and can be ignored for the datastore operation.
 		}
 		catch (Exception e)
 		{
@@ -99,6 +111,10 @@ public class GalileoBlobIndex : IBlobIndex
 					}
 				}
 			}
+			catch (OperationCanceledException)
+			{
+				// Cancellation is expected and can be ignored for the datastore operation.
+			}
 			catch (Exception e)
 			{
 				_logger.LogError(e, "Unhandled exception from datastore blob index, this will be ignored.");
@@ -116,6 +132,10 @@ public class GalileoBlobIndex : IBlobIndex
 		try
 		{
 			await datastoreRegions;
+		}
+		catch (OperationCanceledException)
+		{
+			// Cancellation is expected and can be ignored for the datastore operation.
 		}
 		catch (Exception e)
 		{
