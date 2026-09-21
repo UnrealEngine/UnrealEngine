@@ -40,6 +40,12 @@ namespace NiagaraGPUSystemTickPrivate
 		{
 			return nullptr;
 		}
+
+		// The sim stage data drives the dispatch layout, without it there is nothing we can safely build.
+		if (GPUContext->SimStageExecData.IsValid() == false)
+		{
+			return nullptr;
+		}
 		return GPUContext;
 	}
 }
