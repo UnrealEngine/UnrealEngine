@@ -1818,15 +1818,20 @@ namespace Jupiter.Controllers
 
 			const string StatPrefixMeter = "build.stats.";
 			const string StatPrefixTrace = "stats.";
-			KeyValuePair<string, object?>[] tags = {
+			List<KeyValuePair<string, object?>> tagList =
+			[
 				new("namespace", ns),
 				new("bucket", bucket)
-			};
-
+			];
+			foreach (KeyValuePair<string, string> tagPair in statsRequest.Tags)
+			{
+				tagList.Add(new KeyValuePair<string, object?>(tagPair.Key, tagPair.Value));
+			}
 			// we do not use the singleton meter here as these are not continuous values, they are only reported when this endpoint is run
 			// this way they are reported once and then dropped until the next time the endpoint is run
 			using Meter meter = new Meter("UnrealCloudDDC");
 
+			KeyValuePair<string, object?>[] tags = tagList.ToArray();
 			foreach (KeyValuePair<string, double> stat in statsRequest.FloatStats)
 			{
 				Histogram<double> h = meter.CreateHistogram<double>(StatPrefixMeter + stat.Key);
@@ -2680,6 +2685,11 @@ namespace Jupiter.Controllers
 
 	public class BuildPartStatsRequest
 	{
+		[CbField("tags")]
+#pragma warning disable CA2227
+		public Dictionary<string, string> Tags { get; set; } = new Dictionary<string, string>();
+#pragma warning restore CA2227
+
 		[CbField("floatStats")] 
 #pragma warning disable CA2227
 		public Dictionary<string, double> FloatStats { get; set; } = new Dictionary<string, double>();
