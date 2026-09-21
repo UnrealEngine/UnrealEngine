@@ -36,7 +36,7 @@ bool FOpenXRGenericControllerModule::GetInteractionProfiles(XrInstance InInstanc
 		return false;
 	}
 
-	OutKeyPrefixes.Add("GenericController");
+	OutKeyPrefixes.Add("OpenXRGenericController");
 	OutPaths.Add(Path);
 	OutHasHaptics.Add(true);
 	return true;

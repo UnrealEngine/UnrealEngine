@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "InputCoreTypes.h"
+
+namespace OpenXRGenericControllerKeys
+{
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Left_Primary_Click)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Left_Secondary_Click)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Left_Trigger_Axis)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Left_Grip_Axis)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Left_Thumbstick_X)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Left_Thumbstick_Y)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Left_Thumbstick_2D)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Left_Thumbstick_Click)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Right_Primary_Click)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Right_Secondary_Click)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Right_Trigger_Axis)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Right_Grip_Axis)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Right_Thumbstick_X)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Right_Thumbstick_Y)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Right_Thumbstick_2D)
+	UE_DEFINE_INPUT_KEY(OpenXRGenericController_Right_Thumbstick_Click)
+}

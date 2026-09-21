@@ -2,9 +2,9 @@
 
 namespace UnrealBuildTool.Rules
 {
-	public class GenericControllerKeys : ModuleRules
+	public class OpenXRGenericControllerKeys : ModuleRules
 	{
-		public GenericControllerKeys(ReadOnlyTargetRules Target) : base(Target)
+		public OpenXRGenericControllerKeys(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.AddRange(
 				new string[]

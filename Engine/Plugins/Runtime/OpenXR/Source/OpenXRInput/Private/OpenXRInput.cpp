@@ -39,7 +39,7 @@ namespace XRInputCVars
 		TEXT("xr.ForceInteractionProfile"),
 		ForcedInteractionProfile,
 		TEXT("Forces the OpenXR runtime to select a single interaction profile by suppressing the suggested bindings for every other profile. ")
-		TEXT("Set to a registered profile key: SimpleController, or the key prefix of an enabled controller plugin (e.g. Vive, MixedReality, OculusGo, OculusTouch, ValveIndex, GenericController); the forced profile must still have at least one mapped input key. ")
+		TEXT("Set to a registered profile key: SimpleController, or the key prefix of an enabled controller plugin (e.g. Vive, MixedReality, OculusGo, OculusTouch, ValveIndex, OpenXRGenericController); the forced profile must still have at least one mapped input key. ")
 		TEXT("Empty (default) leaves normal profile selection unchanged. No effect in Shipping builds. Takes effect when actions are next built (session start)."),
 		ECVF_Default);
 }
@@ -500,7 +500,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 		UE_LOGF(
 			LogHMD,
 			Error,
-			"xr.ForceInteractionProfile is set to '%ls', but no interaction profile with that key is registered. Ignoring it; valid keys are SimpleController and the key prefixes of enabled controller plugins (e.g. OculusTouch, ValveIndex, GenericController).",
+			"xr.ForceInteractionProfile is set to '%ls', but no interaction profile with that key is registered. Ignoring it; valid keys are SimpleController and the key prefixes of enabled controller plugins (e.g. OculusTouch, ValveIndex, OpenXRGenericController).",
 			*XRInputCVars::ForcedInteractionProfile);
 	}
 #endif
