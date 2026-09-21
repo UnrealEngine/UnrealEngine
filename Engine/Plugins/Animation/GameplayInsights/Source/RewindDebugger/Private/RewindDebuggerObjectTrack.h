@@ -4,6 +4,7 @@
 #include "RewindDebuggerTrack.h"
 #include "SEventTimelineView.h"
 
+namespace TraceServices { class IAnalysisSession; }
 
 namespace RewindDebugger
 {
@@ -41,6 +42,14 @@ private:
 	virtual FText GetStepCommandTooltipInternal(EStepMode) const override;
 	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, const FScrubTimeInformation&) const override;
 
+	/**
+	 * Selects the child track creators that target a class in this object's traced class hierarchy and sorts them by priority then name.
+	 * Runs once per track, on the first opportunity that has an analysis session to read the class hierarchy from.
+	 * The constructor runs it when a session is already selected; otherwise the first Update() with a session does.
+	 * Until it has run, ChildTrackCreators is empty and the track reports no creator-based children.
+	 */
+	void ResolveChildTrackCreators(const TraceServices::IAnalysisSession& InSession);
+
 	mutable FText DisplayName;
 	FString ObjectName;
 	FSlateIcon Icon;
@@ -55,6 +64,7 @@ private:
 	bool bAddController;
 	mutable bool bDisplayNameValid;
 	bool bIconSearched;
+	bool bChildTrackCreatorsResolved;
 };
 
 }

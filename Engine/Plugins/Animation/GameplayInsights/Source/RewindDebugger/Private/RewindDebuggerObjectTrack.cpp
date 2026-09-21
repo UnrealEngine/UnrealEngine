@@ -51,14 +51,26 @@ FRewindDebuggerObjectTrack::FRewindDebuggerObjectTrack(const FObjectId& InObject
 	, bAddController(bInAddController)
 	, bDisplayNameValid(false)
 	, bIconSearched(false)
+	, bChildTrackCreatorsResolved(false)
 {
 	ExistenceRange = MakeShared<SEventTimelineView::FTimelineEventData>();
-	
+
 	// A session swap clears the tracks before the new session is selectable, so a track can be built with no session to read the class chain from.
+	// UpdateInternal resolves the creators on the first update that has a session.
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
 
-	if (TArray<const TCHAR*> TypeNames; Session != nullptr && GetTypeHierarchyNames(InObjectId, *Session, TypeNames))
+	if (Session != nullptr)
+	{
+		ResolveChildTrackCreators(*Session);
+	}
+}
+
+void FRewindDebuggerObjectTrack::ResolveChildTrackCreators(const TraceServices::IAnalysisSession& InSession)
+{
+	bChildTrackCreatorsResolved = true;
+
+	if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(ObjectId, InSession, TypeNames))
 	{
 		FRewindDebuggerTrackCreators::EnumerateCreators([&Creators = ChildTrackCreators, &TypeNames](const IRewindDebuggerTrackCreator* Creator)
 			{
@@ -331,6 +343,12 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 	if (GameplayProvider == nullptr)
 	{
 		return false;
+	}
+
+	// The constructor skips creator discovery when it runs without a session, so the first update with one does it before the creator loop below.
+	if (!bChildTrackCreatorsResolved)
+	{
+		ResolveChildTrackCreators(*Session);
 	}
 
 	{
