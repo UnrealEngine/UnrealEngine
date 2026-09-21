@@ -5,6 +5,8 @@
 #include "MediaPlayer.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
+#include "MediaTextureTracker.h"
+#include "Providers/ThumbnailTileVisibilityProvider.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MediaSourceRenderer)
@@ -35,6 +37,9 @@ UMediaTexture* UMediaSourceRenderer::Open(UMediaSource* InMediaSource)
 		MediaTexture->SetMediaPlayer(MediaPlayer.Get());
 		MediaTexture->UpdateResource();
 		MediaSource = InMediaSource;
+
+		// Before Open() so visibility is correctly resolved on the first frame.
+		RegisterTileVisibilityProvider();
 
 		// Start playing the media.
 		CurrentState = EState::Opening;
@@ -182,8 +187,18 @@ void UMediaSourceRenderer::OnMediaOpenFailed(FString)
 	CurrentState = EState::Failed;
 }
 
+void UMediaSourceRenderer::BeginDestroy()
+{
+	// Teardown without a preceding Close() would leave an expired tracker entry behind.
+	UnregisterTileVisibilityProvider();
+
+	Super::BeginDestroy();
+}
+
 void UMediaSourceRenderer::Close()
 {
+	UnregisterTileVisibilityProvider();
+
 	if (MediaTexture != nullptr)
 	{
 		MediaTexture->SetMediaPlayer(nullptr);
@@ -195,4 +210,36 @@ void UMediaSourceRenderer::Close()
 	}
 	CurrentState = EState::Closed;
 	WatchdogTimeRemaining = 0.0f;
+}
+
+void UMediaSourceRenderer::RegisterTileVisibilityProvider()
+{
+	if ((MediaTexture == nullptr) || TextureTrackerObject.IsValid())
+	{
+		return;
+	}
+
+	// Deliberately above ThumbnailTools::DefaultThumbnailSize: the asset view scales its pool
+	// entries by display height (SAssetView.cpp) and reaches ~570 px on an 8K monitor. Whatever
+	// the provider does not read is upscaled, so undersizing caps real detail for every source.
+	static constexpr int32 ThumbnailCaptureSizePx = 1024;
+	TileVisibilityProvider = MakeShared<UE::MediaPlayerEditor::FThumbnailTileVisibilityProvider, ESPMode::ThreadSafe>(
+		FIntPoint(ThumbnailCaptureSizePx, ThumbnailCaptureSizePx));
+
+	TextureTrackerObject = MakeShared<FMediaTextureTrackerObject, ESPMode::ThreadSafe>();
+	TextureTrackerObject->TileVisibilityProvider = TileVisibilityProvider;
+
+	FMediaTextureTracker::Get().RegisterTexture(TextureTrackerObject, MediaTexture);
+}
+
+void UMediaSourceRenderer::UnregisterTileVisibilityProvider()
+{
+	if (TextureTrackerObject.IsValid())
+	{
+		// A null MediaTexture is fine - UnregisterTexture then scans for the entry.
+		FMediaTextureTracker::Get().UnregisterTexture(TextureTrackerObject, MediaTexture);
+		TextureTrackerObject->TileVisibilityProvider.Reset();
+		TextureTrackerObject.Reset();
+	}
+	TileVisibilityProvider.Reset();
 }

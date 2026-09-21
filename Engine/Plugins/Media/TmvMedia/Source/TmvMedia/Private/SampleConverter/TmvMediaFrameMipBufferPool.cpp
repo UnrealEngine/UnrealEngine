@@ -202,9 +202,11 @@ static FAutoConsoleVariableRef CVarTmvSparseOutputMipMinBytesMB(
 	TEXT("r.TmvMedia.SparseOutputMipMinBytesMB"),
 	GTmvSparseOutputMipMinBytesMB,
 	TEXT("Per-mip byte-threshold for sparse eligibility. A mip joins the sparse set ")
-	TEXT("only when its (W*H*BytesPerPixel) is at least this many MB. Adapts the ")
-	TEXT("sparse mip set to plate resolution automatically: a 16K plate uses mips ")
-	TEXT("0..3; HD plates skip the path entirely. Default 128."),
+	TEXT("only when its (W*H*BytesPerPixel) is at least this many MB; everything coarser ")
+	TEXT("is always-resident. Adapts the sparse mip set to plate resolution ")
+	TEXT("automatically: at the default 128 a 16K FloatRGBA plate (8 B/px) makes mips ")
+	TEXT("0-1 sparse, since mip 2 is 64 MB and falls below the threshold; HD plates ")
+	TEXT("skip the path entirely. Default 128."),
 	ECVF_Default);
 
 static int32 GTmvSparseOutputMipBudgetMB = 2048;

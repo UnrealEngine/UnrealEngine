@@ -45,11 +45,11 @@ struct FMediaTextureTrackerObject
 	/** Actor that is using our img sequence. */
 	TWeakObjectPtr<class AActor> Object;
 	/** LOD bias for the mipmap level. */
-	float MipMapLODBias;
+	float MipMapLODBias = 0.0f;
 	/** Specify type of mesh used for visible mips and tiles calculations. */
-	EMediaTextureVisibleMipsTiles VisibleMipsTilesCalculations;
+	EMediaTextureVisibleMipsTiles VisibleMipsTilesCalculations = EMediaTextureVisibleMipsTiles::None;
 	/** Arc size in degrees used for visible tiles calculations, specific to the sphere.*/
-	FVector2D MeshRange;
+	FVector2D MeshRange = FVector2D::ZeroVector;
 	/* Mip level to upscale into lower quality mips. All levels including and above the specified value will be fully read. */
 	int32 MipLevelToUpscale = -1;
 	/* When this is enabled Media Plate will automatically try to figure out the best mip to upscale to reduce the load. */
