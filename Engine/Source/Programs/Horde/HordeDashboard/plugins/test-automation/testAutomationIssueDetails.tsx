@@ -136,18 +136,10 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
         externalList.push({
             key: 'external_issue_associate',
             iconProps: { iconName: "Link" },
-            text: `Associate Issue`,
+            text: `Associate/Create Issue`,
             style: { height: 25 },
             onClick: () => { setExternalAssociationShown(true) }
         })
-
-        // externalList.push({
-        //     key: 'external_issue_create',
-        //     text: `Create New Issue`,
-        //     iconProps: { iconName: "Add" },
-        //     onClick: () => {  },
-        //     disabled: true
-        // });
 
     };
 
@@ -212,6 +204,13 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                                 key={`s-${issue.key}-${issue.updated}`}
                                 items={externalItems}
                                 onReduceData={() => undefined} />
+                        }
+                    </Stack>
+                    <Stack horizontal tokens={{childrenGap: 4}}>
+                        {issue.isProxy && !!issue.id &&
+                            <Link style={{paddingLeft: 3, paddingTop: 3}} href={`/test-automation/issue/${issue.id}`} target="_blank" title="Open issue history">
+                                <FontIcon iconName="TimeEntry" style={{cursor: 'pointer', fontSize: 14}}/>
+                            </Link>
                         }
                     </Stack>
                 </Stack>

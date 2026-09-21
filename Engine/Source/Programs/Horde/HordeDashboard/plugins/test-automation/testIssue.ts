@@ -2,7 +2,8 @@
 
 import { action, makeObservable, observable, when } from "mobx";
 import { TestNameRef, TestPhaseRef, TestDataVersionRegistrar, defaultQueryWeeks, MetadataRef } from "./testData";
-import { TestPhaseOutcome } from "./api";
+import { TestPhaseOutcome, createTestIssueExternalIssue, CreateTestIssueExternalIssueRequest } from "./api";
+import { CreateExternalIssueResponse } from "horde/backend/Api";
 import dashboard from "horde/backend/Dashboard";
 
 type TestIssueId = string;
@@ -157,6 +158,10 @@ export abstract class TestIssueProxy {
     protected _getOrCreateTransient() {
         if (!this._transient) this._transient = this._item.clone();
         return this._transient;
+    }
+
+    cloneIssue(): TestIssue {
+        return this._item.clone();
     }
 
     async disband(): Promise<boolean> {
@@ -361,6 +366,10 @@ class TestIssueHandler implements ITestIssueData {
         }
 
         return await fetcher.postNewTestIssue(this, issue);
+    }
+
+    async createExternalIssue(request: CreateTestIssueExternalIssueRequest): Promise<CreateExternalIssueResponse> {
+        return await createTestIssueExternalIssue(request);
     }
 
     async queryLatestOutcomes(streamIds: string[], phases: TestPhaseRef[]) {

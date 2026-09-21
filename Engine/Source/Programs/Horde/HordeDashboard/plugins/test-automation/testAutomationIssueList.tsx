@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, IconButton, IDetailsHeaderProps, IDetailsRowProps, IPage, IPlainCardProps, IRenderFunction, Link, List, MessageBar, MessageBarType, Modal, PrimaryButton, ScrollablePane, ScrollToMode, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, Text, TextField, TooltipHost } from "@fluentui/react";
+import { CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, IconButton, IContextualMenuProps, IDetailsHeaderProps, IDetailsRowProps, IPage, IPlainCardProps, IRenderFunction, Label, Link, List, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollToMode, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, TextField, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MetadataRef, TestDataHandler, TestMetaStatus } from "./testData";
 import { MapSet, TestIssue, TestIssueProxy, TestIssueType, testIssueHandler } from "./testIssue";
 import { TestPhaseOutcome } from "./api";
+import backend from "horde/backend";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getPhaseOutcomeColor, getStatusColors, userNavData, getPhaseOutcomeRate } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
-import { StreamData } from "horde/backend/Api";
+import { CreateExternalIssueResponse, GetExternalIssueProjectResponse, StreamData } from "horde/backend/Api";
+import { Markdown } from "horde/base/components/Markdown";
 import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
 import { msecToElapsed } from "horde/base/utilities/timeUtils";
@@ -990,110 +992,483 @@ export const ConfirmChangeIssueModal: React.FC<{ title: string, text: string, te
 
 }
 
-export const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onClose: () => void, onAcknowledge?: (issue: TestIssueProxy) => void, useSkip?: boolean }> = ({ issue, statusContext, onClose, onAcknowledge, useSkip }) => {
+// stricter than Jira's own 255 char hard limit on the summary field, leaving headroom for prefixes Jira may add
+const summaryMaxLength = 250;
 
-    const [state, setState] = useState<{ error?: string, issueKey?: string, submitting?: boolean }>({ issueKey: issue.externalIssueKey });
-    const { hordeClasses } = getHordeStyling();
+// hard-slices at maxLength, then backs up to the nearest word boundary so words aren't cut mid-word
+const truncateToWordBoundary = (value: string, maxLength: number): string => {
+    if (value.length <= maxLength) {
+        return value;
+    }
+    const cut = value.slice(0, maxLength);
+    const lastSpace = cut.lastIndexOf(' ');
+    return lastSpace > 0 ? cut.slice(0, lastSpace) : cut;
+};
+
+// project/component/issueType id lookups scoped to a single stream's projects, for the Create New Issue tab
+const getExternalProjectId = (projects: GetExternalIssueProjectResponse[], projectName?: string): string | undefined => {
+    return projects.find(p => p.name === projectName)?.id;
+};
+
+const getExternalProjectComponentId = (projects: GetExternalIssueProjectResponse[], projectName?: string, componentName?: string): string | undefined => {
+    if (!projectName || !componentName) {
+        return undefined;
+    }
+    const project = projects.find(p => p.name === projectName);
+    if (!project) {
+        return undefined;
+    }
+    for (const id in project.components) {
+        if (project.components[id] === componentName) {
+            return id;
+        }
+    }
+    return undefined;
+};
+
+const getExternalProjectIssueTypeId = (projects: GetExternalIssueProjectResponse[], projectName?: string, issueTypeName?: string): string | undefined => {
+    if (!projectName || !issueTypeName) {
+        return undefined;
+    }
+    const project = projects.find(p => p.name === projectName);
+    if (!project) {
+        return undefined;
+    }
+    for (const id in project.issueTypes) {
+        if (project.issueTypes[id] === issueTypeName) {
+            return id;
+        }
+    }
+    return undefined;
+};
+
+const buildDefaultTicketDescription = async (issue: TestIssueType, statusContext: TestIssueContext): Promise<string> => {
+    const sections: string[] = [];
+
+    if (issue.summary) {
+        sections.push(issue.summary);
+    }
+
+    if (issue.notes) {
+        sections.push(issue.notes);
+    }
+
+    const phaseStatus = await statusContext.findFirstPhaseStatus(issue);
+    if (phaseStatus) {
+        sections.push(`Test phase report: ${window.location.origin}/test-automation?session=${phaseStatus.testDataId}&phase=${phaseStatus.key}`);
+    }
+
+    const phaseRefs = statusContext.getExpectedPhaseRefs(issue);
+    if (phaseRefs.length) {
+        const testName = statusContext.testStatus.test.name;
+        const lines = phaseRefs.map(phase => `- ${testName}: ${phase.name}`);
+        sections.push(`Tests and impacted phases:\n${lines.join('\n')}`);
+    }
+
+    return sections.join('\n\n');
+};
+
+const CreateTestIssueTicketTab: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onCreated: (key: string) => void, onClose: () => void }> = ({ issue, statusContext, onCreated, onClose }) => {
+
+    const [projects, setProjects] = useState<GetExternalIssueProjectResponse[] | undefined>();
+    const [state, setState] = useState<{ error?: string, newDesc?: string, newSummary?: string, submitting?: boolean, externalIssue?: CreateExternalIssueResponse, projectName?: string, componentName?: string, issueType?: string }>({ newSummary: issue.summary ? truncateToWordBoundary(issue.summary, summaryMaxLength) : issue.summary });
 
     const externalIssueProvider = dashboard.externalIssueService?.name;
 
-    const headerText = `${externalIssueProvider}: Associate Issue`;
+    // gated: must be a proxy with no key, or the key this same POST response just returned
+    const canCreate = issue.isProxy && (!issue.externalIssueKey || issue.externalIssueKey === state.externalIssue?.key);
 
-    const close = () => {
-        onClose();
-    };
+    useEffect(() => {
+        let cancelled = false;
+        if (canCreate && !!statusContext.stream) {
+            backend.getExternalIssueProjects(statusContext.stream).then(result => {
+                if (!cancelled) setProjects(result);
+            });
+        }
+        return () => { cancelled = true; };
+    }, [statusContext.stream, canCreate]);
 
-    const onSetExternalAssociation = async (remove?: boolean) => {
+    // only fills the field while still untouched, so it never clobbers what the user typed
+    useEffect(() => {
+        let cancelled = false;
+        if (canCreate) {
+            buildDefaultTicketDescription(issue, statusContext).then(desc => {
+                if (cancelled) return;
+                setState(current => current.newDesc === undefined ? { ...current, newDesc: desc } : current);
+            });
+        }
+        return () => { cancelled = true; };
+    }, [issue, statusContext, canCreate]);
+
+    if (!canCreate) {
+        return <MessageBar messageBarType={MessageBarType.info} isMultiline={true} styles={{ root: { margin: 8 } }}>
+            {!issue.isProxy
+                ? "Acknowledge this issue before creating a tracking ticket."
+                : `Already linked to ${issue.externalIssueKey} — remove the existing link first to create a new one.`}
+        </MessageBar>;
+    }
+
+    if (!projects) {
+        return <Stack horizontalAlign="center" style={{ padding: 24 }}><Spinner size={SpinnerSize.large} /></Stack>;
+    }
+
+    if (projects.length === 0) {
+        return <MessageBar messageBarType={MessageBarType.warning} isMultiline={true} styles={{ root: { margin: 8 } }}>
+            {`This stream has no ${externalIssueProvider} projects configured.`}
+        </MessageBar>;
+    }
+
+    if (!state.projectName || !state.issueType) {
+        const projectName = state.projectName ?? projects[0].name;
+        const project = projects.find(p => p.name === projectName)!;
+
+        let componentName: string | undefined;
+        for (const id in project.components) {
+            if (project.components[id] === state.componentName) {
+                componentName = state.componentName;
+                break;
+            }
+        }
+
+        let issueType = state.issueType;
+        if (!issueType) {
+            const issueTypes: string[] = [];
+            for (const id in project.issueTypes) {
+                issueTypes.push(project.issueTypes[id]);
+            }
+            issueType = issueTypes.sort((a, b) => a.localeCompare(b))[0];
+        }
+
+        setState({ ...state, projectName: projectName, componentName: componentName, issueType: issueType });
+        return null;
+    }
+
+    const onCreate = async () => {
+
+        let error = "";
+
+        const summary = state.newSummary?.trim().slice(0, summaryMaxLength);
+        if (!summary) {
+            error = "Please provide an issue summary";
+        }
+
+        const issueTypeId = getExternalProjectIssueTypeId(projects, state.projectName, state.issueType);
+        if (!issueTypeId) {
+            error = "Unable to get issue type id";
+        }
+
+        const componentId = getExternalProjectComponentId(projects, state.projectName, state.componentName);
+        if (!componentId) {
+            error = state.componentName ? "Unable to get component id for issue" : "Please select a component for the issue";
+        }
+
+        const projectId = getExternalProjectId(projects, state.projectName);
+        if (!projectId) {
+            error = "Unable to get project id for issue";
+        }
+
+        const streamId = statusContext.stream;
+        if (!streamId) {
+            error = "Unable to get stream id for issue";
+        }
+
+        if (error) {
+            setState({ ...state, error: error });
+            return;
+        }
 
         state.submitting = true;
         setState({ ...state });
 
         try {
 
-            let issueKey = state.issueKey?.trim();
+            const result = await testIssueHandler.createExternalIssue({
+                testIssueId: (issue as TestIssueProxy).id!,
+                streamId: streamId!,
+                summary: summary!,
+                projectId: projectId!,
+                componentId: componentId!,
+                issueTypeId: issueTypeId!,
+                description: state.newDesc,
+                hordeIssueLink: `${window.location.origin}/test-automation/issue/${(issue as TestIssueProxy).id}`
+            });
 
-            if (state.issueKey && state.issueKey.toLowerCase().startsWith("http")) {
-                issueKey = "";
-                try {
-                const url = new URL(state.issueKey);
-                if (url.pathname) {
-                    const path = url.pathname.split("/");
-                    if (path.length > 1) {
-                        issueKey = path[path.length - 1];
-                    }
-                }
-                } catch {
-                    issueKey = "";
-                }
-            }
+            state.submitting = false;
 
-            // catch invalid issue key, tracking https://jira.it.epicgames.com/browse/UE-153911 for server side validation
-            if (issueKey) {
-                const issueKeyRegex = /^[A-Z]{2,}-\d+$/;
-                if (!issueKey.match(issueKeyRegex)) {
-                state.submitting = false;
-                state.error = `Please provide a valid ${externalIssueProvider} issue key, for example: UE-12345 or ${dashboard.externalIssueService?.url}/browse/UE-12345`;
+            if (!result.key) {
+                state.error = `Unable to create ${externalIssueProvider} issue, no key returned`;
                 setState({ ...state });
-                return;
-                }
-            }
-
-
-            if (!remove && !issueKey) {
-                state.submitting = false;
-                state.error = `Please provide a valid ${externalIssueProvider} issue key, for example: UE-12345 or ${dashboard.externalIssueService?.url}/browse/UE-12345`;
-                setState({ ...state });
-
             } else {
-
-                issue.externalIssueKey = remove ? undefined : issueKey
-
-                // stay submitting until accepted, a rejection keeps the staged key
-                if (issue.isProxy) {
-                    if (!await issue.commit()) {
-                        state.submitting = false;
-                        state.error = `Failed to ${remove? "remove" : "save"} the association. The change is kept locally, retry to save it.`;
-                        setState({ ...state });
-                        return;
-                    }
-                } else {
-                    let clash: string | undefined;
-                    const newIssue = await statusContext.acknowledgeIssue(issue as TestIssue, (_, message) => { clash = message });
-                    if (!newIssue) {
-                        state.submitting = false;
-                        state.error = "Failed to acknowledge the issue. The change is kept locally, retry to save it.";
-                        setState({ ...state });
-                        return;
-                    }
-                    if (!!clash) {
-                        // their key may have been kept, so stay open on the message instead of reporting a save.
-                        // onAcknowledge would remount the panel and take this modal with it, losing the message
-                        state.submitting = false;
-                        state.error = clash;
-                        setState({ ...state });
-                        return;
-                    }
-                    onAcknowledge?.(newIssue);
-                }
-
-                state.submitting = false;
+                // the backend has already persisted externalIssueKey onto the test issue, no follow-up link call needed
+                onCreated(result.key);
                 state.error = "";
+                state.externalIssue = result;
                 setState({ ...state });
-                close();
-
             }
+
+        } catch (reason) {
+            state.submitting = false;
+            state.error = String(reason);
+            setState({ ...state });
+        }
+    };
+
+    if (state.submitting) {
+        return <Stack tokens={{ childrenGap: 40 }} styles={{ root: { padding: 8, paddingBottom: 24 } }}>
+            <Stack grow verticalAlign="center" horizontalAlign="center" style={{ paddingTop: 12 }}>
+                <Text variant="mediumPlus">{`Creating ${externalIssueProvider} Issue, One Moment Please...`}</Text>
+            </Stack>
+            <Stack verticalAlign="center">
+                <Spinner size={SpinnerSize.large} />
+            </Stack>
+        </Stack>;
+    }
+
+    if (state.externalIssue) {
+        const markdown = `${externalIssueProvider} issue [${state.externalIssue.link}](${state.externalIssue.link}) was created successfully.  \n\nPlease visit the new issue link to customize any necessary fields.`;
+
+        return <Stack tokens={{ childrenGap: 12 }} styles={{ root: { padding: 8 } }}>
+            <Stack tokens={{ childrenGap: 32 }}>
+                <Markdown styles={{ root: { overflow: "auto", th: { fontSize: 12 } } }}>{markdown}</Markdown>
+            </Stack>
+            <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 16 } }}>
+                <Stack grow />
+                <PrimaryButton text="Ok" onClick={() => { onClose(); }} />
+            </Stack>
+        </Stack>;
+    }
+
+    const projectMenuProps: IContextualMenuProps = {
+        shouldFocusOnMount: true,
+        subMenuHoverDelay: 0,
+        items: projects.map(p => {
+            return {
+                key: `external_project_id_${p.id}`,
+                text: p.name,
+                onClick: () => setState({ ...state, projectName: p.name, componentName: undefined, issueType: undefined })
+            }
+        })
+    };
+
+    const cproject = projects.find(p => p.name === state.projectName)!;
+
+    type ComponentPickerItem = {
+        key: string;
+        name: string;
+    }
+
+    let components: string[] = [];
+    for (const id in cproject.components) {
+        components.push(cproject.components[id]);
+    }
+
+    components = components.sort((a, b) => a.localeCompare(b));
+
+    const componentPickerItems: ComponentPickerItem[] = components.map(c => {
+        return {
+            key: `component_picker_item_${c}`,
+            name: c
+        }
+    });
+
+    let issueTypeItems = Object.keys(cproject.issueTypes).map(id => {
+        const iname = cproject.issueTypes[id];
+        return {
+            key: `external_issuetype_id_${id}`,
+            text: iname,
+            onClick: () => setState({ ...state, issueType: iname })
+        };
+    });
+
+    issueTypeItems = issueTypeItems.sort((a, b) => a.text.localeCompare(b.text));
+
+    const issueTypeMenuProps: IContextualMenuProps = {
+        shouldFocusOnMount: true,
+        subMenuHoverDelay: 0,
+        items: issueTypeItems
+    };
+
+    return <Stack tokens={{ childrenGap: 16 }} styles={{ root: { padding: 8 } }}>
+
+        {!!state.error &&
+            <MessageBar
+                messageBarType={MessageBarType.error}
+                onDismiss={() => setState({ ...state, error: undefined })}
+                isMultiline={false}> {state.error} </MessageBar>
+        }
+
+        <Stack>
+            <TextField label={`${externalIssueProvider} Issue Summary`}
+                maxLength={summaryMaxLength}
+                value={state.newSummary ?? ""}
+                onChange={(ev, newValue) => {
+                    ev.preventDefault();
+                    setState({ ...state, newSummary: newValue ? newValue.slice(0, summaryMaxLength) : "" })
+                }} />
+        </Stack>
+        <Stack horizontal tokens={{ childrenGap: 24 }}>
+            <Stack>
+                <Label>Project</Label>
+                <DefaultButton style={{ textAlign: "left" }} menuProps={projectMenuProps} text={state.projectName} />
+            </Stack>
+            <Stack>
+                <Label>Issue Type</Label>
+                <DefaultButton style={{ textAlign: "left" }} menuProps={issueTypeMenuProps} text={state.issueType} />
+            </Stack>
+            <Stack grow>
+                <Label>Component</Label>
+                <TagPicker
+                    itemLimit={1}
+                    onResolveSuggestions={(filter, selected) => {
+                        return componentPickerItems.filter(i => {
+                            return !selected?.find(s => i.key === s.key) && i.name.toLowerCase().indexOf(filter.toLowerCase()) !== -1;
+                        });
+                    }}
+                    onEmptyResolveSuggestions={(selected) => {
+                        return componentPickerItems.filter(i => {
+                            return !selected?.find(s => i.key === s.key);
+                        });
+                    }}
+                    selectedItems={state.componentName ? [{ key: `component_picker_item_${state.componentName}`, name: state.componentName }] : []}
+                    onChange={(items?) => {
+                        if (items?.length) {
+                            setState({ ...state, componentName: items[0].name });
+                        } else {
+                            setState({ ...state, componentName: undefined });
+                        }
+                    }}
+                />
+            </Stack>
+        </Stack>
+        <Stack>
+            <Label>Description</Label>
+            <TextField placeholder="Please enter optional description text." value={state.newDesc} style={{ minHeight: 160 }} multiline resizable={false} onChange={(ev, newValue) => {
+                ev.preventDefault();
+                setState({ ...state, newDesc: newValue ? newValue : "" })
+            }} />
+        </Stack>
+
+        <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 8 } }}>
+            <Stack grow />
+            <PrimaryButton text="Create Issue" disabled={state.submitting ?? false} onClick={() => { onCreate(); }} />
+            <DefaultButton text="Cancel" onClick={() => { onClose(); }} />
+        </Stack>
+    </Stack>;
+};
+
+export const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onClose: () => void, onAcknowledge?: (issue: TestIssueProxy) => void, useSkip?: boolean }> = ({ issue, statusContext, onClose, onAcknowledge, useSkip }) => {
+
+    const [state, setState] = useState<{ error?: string, issueKey?: string, submitting?: boolean }>({ issueKey: issue.externalIssueKey });
+    const [activeTab, setActiveTab] = useState<string>("associate");
+    const { hordeClasses } = getHordeStyling();
+
+    const externalIssueProvider = dashboard.externalIssueService?.name;
+
+    const headerText = `${externalIssueProvider}: ${activeTab === "create" ? "Create New Issue" : "Associate Issue"}`;
+
+    const close = () => {
+        onClose();
+    };
+
+    // shared by the Associate tab (proxy commit) and the acknowledge-on-associate path; the Create tab persists
+    // externalIssueKey server-side itself and must not call this
+    const persistExternalIssueKey = async (key: string | undefined) => {
+
+        state.submitting = true;
+        setState({ ...state });
+
+        try {
+
+            issue.externalIssueKey = key;
+
+            // stay submitting until accepted, a rejection keeps the staged key
+            if (issue.isProxy) {
+                if (!await issue.commit()) {
+                    state.submitting = false;
+                    state.error = `Failed to ${key === undefined ? "remove" : "save"} the association. The change is kept locally, retry to save it.`;
+                    setState({ ...state });
+                    return;
+                }
+            } else {
+                let clash: string | undefined;
+                const newIssue = await statusContext.acknowledgeIssue(issue as TestIssue, (_, message) => { clash = message });
+                if (!newIssue) {
+                    state.submitting = false;
+                    state.error = "Failed to acknowledge the issue. The change is kept locally, retry to save it.";
+                    setState({ ...state });
+                    return;
+                }
+                if (!!clash) {
+                    // their key may have been kept, so stay open on the message instead of reporting a save.
+                    // onAcknowledge would remount the panel and take this modal with it, losing the message
+                    state.submitting = false;
+                    state.error = clash;
+                    setState({ ...state });
+                    return;
+                }
+                onAcknowledge?.(newIssue);
+            }
+
+            state.submitting = false;
+            state.error = "";
+            setState({ ...state });
+            close();
+
         } catch (reason) {
 
             state.submitting = false;
             state.error = String(reason);
             setState({ ...state });
         }
-
     }
 
-    const height = state.error ? 250 : 210;
+    const onSetExternalAssociation = async (remove?: boolean) => {
 
-    return <Modal className={hordeClasses.modal} isOpen={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 540, height: height, minHeight: height, hasBeenOpened: false, top: "24px", position: "absolute" } }} onDismiss={() => { close() }}>
+        let issueKey = state.issueKey?.trim();
+
+        if (state.issueKey && state.issueKey.toLowerCase().startsWith("http")) {
+            issueKey = "";
+            try {
+            const url = new URL(state.issueKey);
+            if (url.pathname) {
+                const path = url.pathname.split("/");
+                if (path.length > 1) {
+                    issueKey = path[path.length - 1];
+                }
+            }
+            } catch {
+                issueKey = "";
+            }
+        }
+
+        // catch invalid issue key, tracking https://jira.it.epicgames.com/browse/UE-153911 for server side validation
+        if (issueKey) {
+            const issueKeyRegex = /^[A-Z]{2,}-\d+$/;
+            if (!issueKey.match(issueKeyRegex)) {
+            state.error = `Please provide a valid ${externalIssueProvider} issue key, for example: UE-12345 or ${dashboard.externalIssueService?.url}/browse/UE-12345`;
+            setState({ ...state });
+            return;
+            }
+        }
+
+        if (!remove && !issueKey) {
+            state.error = `Please provide a valid ${externalIssueProvider} issue key, for example: UE-12345 or ${dashboard.externalIssueService?.url}/browse/UE-12345`;
+            setState({ ...state });
+            return;
+        }
+
+        await persistExternalIssueKey(remove ? undefined : issueKey);
+    }
+
+    // the Create tab needs more room than the fixed Associate sizing, and grows with its own sub-views
+    const width = activeTab === "create" ? 800 : 540;
+    const pivotHeaderHeight = 44; // the Pivot tab strip, not accounted for by the pre-tabs Associate sizing
+    const associateHeight = (state.error ? 250 : 210) + pivotHeaderHeight;
+    const mainStyle: any = activeTab === "create"
+        ? { padding: 8, width: width, hasBeenOpened: false, top: "24px", position: "absolute" }
+        : { padding: 8, width: width, height: associateHeight, minHeight: associateHeight, hasBeenOpened: false, top: "24px", position: "absolute" };
+
+    return <Modal className={hordeClasses.modal} isOpen={true} topOffsetFixed={true} styles={{ main: mainStyle }} onDismiss={() => { close() }}>
             <Stack horizontal styles={{ root: { padding: 8 } }}>
                 <Stack.Item grow={2}>
                     <Text variant="mediumPlus">{headerText}</Text>
@@ -1107,37 +1482,57 @@ export const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statu
                 </Stack.Item>
             </Stack>
 
-            {!!state.error &&
-                <MessageBar
-                    messageBarType={MessageBarType.error}
-                    onDismiss={() => setState({...state, error: undefined})}
-                    isMultiline={false}> {state.error} </MessageBar>
-            }
+            <Pivot selectedKey={activeTab} onLinkClick={(item) => setActiveTab(item?.props.itemKey ?? "associate")} styles={{ root: { paddingLeft: 8 } }}>
+                <PivotItem headerText="Associate" itemKey="associate">
 
+                    {!!state.error &&
+                        <MessageBar
+                            messageBarType={MessageBarType.error}
+                            onDismiss={() => setState({...state, error: undefined})}
+                            isMultiline={false}> {state.error} </MessageBar>
+                    }
 
-            <Stack styles={{ root: { paddingLeft: 8, width: 500, paddingTop: 12 } }}>
-                <TextField label={`${externalIssueProvider} Issue Key`} placeholder={`Example: UE-12345 or ${dashboard.externalIssueService?.url}/browse/UE-12345`} autoComplete="off"
-                    value={state.issueKey ?? ""}
-                    onChange={(ev, newValue) => {
-                        ev.preventDefault();
-                        setState({ ...state, issueKey: newValue?.trim() ?? "" })
-                    }} />
-            </Stack>
-
-            <Stack tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 24, paddingLeft: 8, paddingBottom: 8 } }}>
-                <Stack horizontal>
-                    <Stack>
-                        {!!issue.externalIssueKey && <DefaultButton text="Remove" disabled={state.submitting} onClick={() => { onSetExternalAssociation(true); }} />}
+                    <Stack styles={{ root: { paddingLeft: 8, width: 500, paddingTop: 12 } }}>
+                        <TextField label={`${externalIssueProvider} Issue Key`} placeholder={`Example: UE-12345 or ${dashboard.externalIssueService?.url}/browse/UE-12345`} autoComplete="off"
+                            value={state.issueKey ?? ""}
+                            onChange={(ev, newValue) => {
+                                ev.preventDefault();
+                                setState({ ...state, issueKey: newValue?.trim() ?? "" })
+                            }} />
                     </Stack>
-                    <Stack grow />
-                    <Stack>
-                        <Stack horizontal tokens={{ childrenGap: 12 }} style={{ paddingRight: 24 }}>
-                            <PrimaryButton text="Associate" disabled={state.submitting ?? false} onClick={() => { onSetExternalAssociation(); }} />
-                            <DefaultButton text={useSkip? "Skip":"Cancel"} disabled={state.submitting} onClick={() => { close(); }} />
+
+                    <Stack tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 24, paddingLeft: 8, paddingBottom: 8 } }}>
+                        <Stack horizontal>
+                            <Stack>
+                                {!!issue.externalIssueKey && <DefaultButton text="Remove" disabled={state.submitting} onClick={() => { onSetExternalAssociation(true); }} />}
+                            </Stack>
+                            <Stack grow />
+                            <Stack>
+                                <Stack horizontal tokens={{ childrenGap: 12 }} style={{ paddingRight: 24 }}>
+                                    <PrimaryButton text="Associate" disabled={state.submitting ?? false} onClick={() => { onSetExternalAssociation(); }} />
+                                    <DefaultButton text={useSkip? "Skip":"Cancel"} disabled={state.submitting} onClick={() => { close(); }} />
+                                </Stack>
+                            </Stack>
                         </Stack>
                     </Stack>
-                </Stack>
-            </Stack>
+                </PivotItem>
+                <PivotItem headerText="Create New Issue" itemKey="create" headerButtonProps={{ disabled: !!issue.externalIssueKey }}>
+                    <CreateTestIssueTicketTab
+                        issue={issue}
+                        statusContext={statusContext}
+                        onCreated={(key) => {
+                            if (issue.isProxy) {
+                                const proxy = issue as TestIssueProxy;
+                                const snapshot = proxy.cloneIssue();
+                                snapshot.externalIssueKey = key;
+                                proxy.reload(snapshot);
+                            }
+                            setState({ ...state, issueKey: key });
+                        }}
+                        onClose={close}
+                    />
+                </PivotItem>
+            </Pivot>
         </Modal>
 }
 

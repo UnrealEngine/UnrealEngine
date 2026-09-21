@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import backend from "horde/backend";
-import { AuditLogEntry, AuditLogQuery, GetUserResponse } from "horde/backend/Api";
+import { AuditLogEntry, AuditLogQuery, CreateExternalIssueResponse, GetUserResponse } from "horde/backend/Api";
 
 /// A test data response
 export type GetTestDataResponse = {
@@ -15,7 +15,7 @@ export type GetTestDataResponse = {
 	/// The commit id related to the job
 	commitId: {name: string, order: number};
 
-    /// The prefligth commit id if any
+    /// The preflight commit id if any
     preflightCommitId: string;
 
 	/// The job id of this test data
@@ -885,6 +885,16 @@ export async function getTestIssues(minCreateTime: string, testIds?: string[], p
     });
 }
 
+export async function getTestIssue(issueId: string): Promise<GetTestIssuesResponse> {
+    return new Promise<GetTestIssuesResponse>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/issue/details/${issueId}`).then((value) => {
+            resolve(value.data as GetTestIssuesResponse);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
 export async function patchTestIssueLink(request: PatchTestIssueRequest, issueId?: string): Promise<PatchTestIssueResponse> {
     const query: any = {};
     if (issueId) {
@@ -908,6 +918,27 @@ export async function patchTestIssueUnlink(request: PatchTestIssueRequest, issue
             params: query
         }).then((value) => {
             resolve(value.data as PatchTestIssueResponse);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export type CreateTestIssueExternalIssueRequest = {
+    testIssueId: string;
+    streamId: string;
+    summary: string;
+    projectId: string;
+    componentId: string;
+    issueTypeId: string;
+    description?: string;
+    hordeIssueLink?: string;
+};
+
+export async function createTestIssueExternalIssue(request: CreateTestIssueExternalIssueRequest): Promise<CreateExternalIssueResponse> {
+    return new Promise<CreateExternalIssueResponse>((resolve, reject) => {
+        backend.fetch.post(`/api/v3/testdata/issue/external`, request).then((response) => {
+            resolve(response.data as CreateExternalIssueResponse);
         }).catch((reason) => {
             reject(reason);
         });
