@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
 #include "UAFTimedTransitionNode.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionContainerNode.h"
@@ -31,13 +32,13 @@ namespace UE::UAF
 
 		// Duration of the transition in Seconds
 		UPROPERTY(EditAnywhere, Category = Properties)
-		float Duration = 0.25f;
+		FBindableFloat Duration = 0.25f;
 
 		UPROPERTY(EditAnywhere, Category = Properties)
-		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
+		FBindableEnum BlendOption = FBindableEnum(UE::Anim::DefaultBlendOption);
 		
 		UPROPERTY(EditAnywhere, Category = Properties)
-		EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None;
+		FBindableEnum PhaseSync = FBindableEnum(EUAFTimedTransitionPhaseSync::None);
 
 		// FUAFTransitionDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const override;
@@ -45,7 +46,7 @@ namespace UE::UAF
 		// Some subclasses scale the blend for each bone. FUAFBlendProfileTransitionDesc is an example.
 		// Those subclasses also give this length, because the transition completes at this time. The blend
 		// profile does not change that time.
-		virtual float GetDuration() const override { return Duration; }
+		virtual float GetDuration(FUAFAnimGraphUpdateContext& Context) const override { return Duration.GetValue(Context.GetVariablesOwner()); }
 	};
 
 	/**

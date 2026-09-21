@@ -8,17 +8,19 @@ namespace UE::UAF
 {
 	FUAFAnimNodePtr FUAFBlendProfileTransitionDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const
 	{
-		if (Duration <= 0.0f)
+		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
+		float ResolvedDuration = Duration.GetValue(VariablesOwner);
+		if (ResolvedDuration <= 0.0f)
 		{
 			return Target;
 		}
 
 		if (!BlendProfile)
 		{
-			return MakeAnimNode<FUAFSimpleTransitionNode>(Context, Source, Target, Duration, BlendOption);
+			return MakeAnimNode<FUAFSimpleTransitionNode>(Context, Source, Target, ResolvedDuration, static_cast<EAlphaBlendOption>(BlendOption.GetValue(VariablesOwner)));
 		}
 
-		return MakeAnimNode<FUAFBlendProfileTransitionNode>(Context, Source, Target, BlendProfile.Get(), Duration, BlendOption);
+		return MakeAnimNode<FUAFBlendProfileTransitionNode>(Context, Source, Target, BlendProfile.Get(), ResolvedDuration, static_cast<EAlphaBlendOption>(BlendOption.GetValue(VariablesOwner)));
 	}
 
 	FUAFBlendProfileTransitionNode::FUAFBlendProfileTransitionNode(
