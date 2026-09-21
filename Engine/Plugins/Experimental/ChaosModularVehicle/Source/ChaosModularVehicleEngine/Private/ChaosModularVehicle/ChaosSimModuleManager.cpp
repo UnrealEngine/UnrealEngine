@@ -13,6 +13,15 @@ FDelegateHandle FChaosSimModuleManager::OnWorldCleanupHandle;
 
 extern FSimModuleDebugParams GSimModuleDebugParams;
 
+namespace ChaosModularVehicleCVars
+{
+	int32 CorrectOutputInterpolationTime = 1;
+	FAutoConsoleVariableRef CVarCorrectOutputInterpolationTime(
+		TEXT("p.ModularVehicle.CorrectOutputInterpolationTime"),
+		CorrectOutputInterpolationTime,
+		TEXT("If 1, interpolate ModularVehicle async module outputs to ResultsTime (aligned with the chassis rigid body) instead of ResultsTime - AsyncDt (one physics step behind). Set to 0 for the legacy timing."));
+}
+
 bool FChaosSimModuleManager::GInitialized = false;
 
 
@@ -391,6 +400,9 @@ void FChaosSimModuleManager::ParallelUpdateVehicles()
 	const double ResultsTime = AsyncCallback->GetSolver()->GetPhysicsResultsTime_External();
 	const double AsyncDt = AsyncCallback->GetSolver()->GetAsyncDeltaTime();
 
+	// The legacy path interpolates one step into the past; the corrected path uses ResultsTime directly.
+	const double OutputInterpLatencyComp = ChaosModularVehicleCVars::CorrectOutputInterpolationTime ? 0.0 : AsyncDt;
+
 	TArray<Chaos::FCreatedModules> CombinedNewlyCreatedModuleGuids;
 	Chaos::FCreatedModules ModulesEventData;
 	CombinedNewlyCreatedModuleGuids.Init(ModulesEventData, CUVehicles.Num());
@@ -398,7 +410,7 @@ void FChaosSimModuleManager::ParallelUpdateVehicles()
 	// We need to pop new output data only if results time is beyond the latest cached output's step end time
 	// Otherwise we can still use the ones we have stored in OutputRecord to interpolate
 	// OutputRecord stores FChaosSimModuleManagerAsyncOutput which "InternalTime" si the time at the BEGINNING of the step that produced that output
-	const double LatestOutputResultsTime = OutputRecord.GetLatestOutputStartTime() + AsyncDt;
+	const double LatestOutputResultsTime = OutputRecord.GetLatestOutputStartTime() + OutputInterpLatencyComp;
 	if (ResultsTime > LatestOutputResultsTime)
 	{
 		Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput> NextAsyncOutput;
@@ -428,8 +440,7 @@ void FChaosSimModuleManager::ParallelUpdateVehicles()
 	if (World && PreviousOutput && AsyncInput)
 	{
 		// InternalTime is the time at the beginning of the step, not at the end, whereas ResultsTime is the end time of the step (where we got to by taking the step)
-		// OutputRecord deals with start times so we need to subtract AsyncDt from ResultsTime in what we pass to GetInterpolationFactor
-		const double InterpolationBaseTime = ResultsTime - AsyncDt;
+		const double InterpolationBaseTime = ResultsTime - OutputInterpLatencyComp;
 		float Alpha = OutputRecord.GetInterpolationFactor(InterpolationBaseTime);
 
 		for (TWeakObjectPtr<UModularVehicleBaseComponent>& Vehicle : CUVehicles)
