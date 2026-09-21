@@ -3,6 +3,8 @@
 
 #include "JsonSchemaGeneratorTests.h"
 
+#include "Features/IModularFeatures.h"
+#include "JsonUtilitiesModularFeature.h"
 #include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
@@ -11,6 +13,7 @@
 
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "Misc/ScopeExit.h"
 #include "StructUtils/PropertyBag.h"
 
 
@@ -1268,6 +1271,27 @@ void FJsonSchemaGeneratorSpec::Define()
 				});
 
 			It(
+				"Should preserve editor conversion for an optional class default",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalClassDefaultFunc"));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalClassParameter = nullptr;
+					if (!TestTrue(TEXT("Schema exists"), Schema.IsValid()) ||
+						!TestTrue(TEXT("Input schema exists"), Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)) ||
+						!TestTrue(TEXT("Optional class parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalClassParam"), OptionalClassParameter)))
+					{
+						return;
+					}
+					TestRequired(*this, *InputSchema, TArray<FString>());
+					TestBasics(*this, *OptionalClassParameter, TEXT("string"), TEXT("TestOptionalClassDefaultParamDesc"), FString(TEXT("Class")));
+					TestEqual(TEXT("Optional class default"), (*OptionalClassParameter)->GetStringField(TEXT("default")), FString(TEXT("/Script/Engine.Actor")));
+				});
+
+			It(
 				"Should generate JSON schema from a UFunction with custom structs with defaults",
 				[this]() -> void
 				{
@@ -1634,6 +1658,166 @@ void FJsonSchemaGeneratorSpec::Define()
 								TestString(*this, *SoftPath, "TestSoftPathDesc", FString("/Engine/StaticMesh.StaticMesh"));
 							}
 						}
+					}
+				});
+
+			It(
+				"Should match editor metadata when the editor provider is absent",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestRuntimeMetadataFunc"));
+					const TSharedPtr<FJsonObject> EditorSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					UFunction* DefaultTypesFunction = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestFunc"));
+					const TSharedPtr<FJsonObject> EditorDefaultTypesSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(DefaultTypesFunction);
+					UFunction* OptionalClassFunction = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalClassDefaultFunc"));
+					const TSharedPtr<FJsonObject> EditorOptionalClassSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(OptionalClassFunction);
+					UFunction* ReservedMetadataFunction = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestReservedMetadataFunc"));
+					const TSharedPtr<FJsonObject> EditorReservedMetadataSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(ReservedMetadataFunction);
+					FProperty* DisplayEnumProperty = FJsonSchemaGeneratorDisplayStruct::StaticStruct()->FindPropertyByName(TEXT("TestDisplayEnum"));
+					const TSharedPtr<FJsonObject> EditorDisplayEnumSchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(DisplayEnumProperty);
+					FProperty* FilteredProperty = FJsonSchemaGeneratorFakeStruct::StaticStruct()->FindPropertyByName(TEXT("TestFloat"));
+					const FJsonSchemaPropertyFilter ParameterOnlyFilter(CPF_Parm);
+					const TSharedPtr<FJsonObject> EditorFilteredPropertySchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(FilteredProperty, ParameterOnlyFilter);
+					UFunction* EngineStructFunction = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestEngineStructFunc"));
+					FProperty* FilteredCompoundProperty = EngineStructFunction->GetReturnProperty();
+					const FJsonSchemaPropertyFilter ParameterSkippingFilter(CPF_None, CPF_Parm);
+					const TSharedPtr<FJsonObject> EditorFilteredCompoundPropertySchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(FilteredCompoundProperty, ParameterSkippingFilter);
+
+					IJsonUtilitiesModularFeature* ModularFeature = IJsonUtilitiesModularFeature::Get();
+					if (!TestNotNull(TEXT("Editor metadata provider exists"), ModularFeature))
+					{
+						return;
+					}
+					IModularFeatures::Get().UnregisterModularFeature(IJsonUtilitiesModularFeature::Name, ModularFeature);
+					ON_SCOPE_EXIT
+					{
+						IModularFeatures::Get().RegisterModularFeature(IJsonUtilitiesModularFeature::Name, ModularFeature);
+					};
+
+					const TSharedPtr<FJsonObject> RuntimeSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					const TSharedPtr<FJsonObject> RuntimeDefaultTypesSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(DefaultTypesFunction);
+					const TSharedPtr<FJsonObject> RuntimeOptionalClassSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(OptionalClassFunction);
+					const TSharedPtr<FJsonObject> RuntimeReservedMetadataSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(ReservedMetadataFunction);
+					const TSharedPtr<FJsonObject> RuntimeDisplayEnumSchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(DisplayEnumProperty);
+					const TSharedPtr<FJsonObject> RuntimeFilteredPropertySchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(FilteredProperty, ParameterOnlyFilter);
+					const TSharedPtr<FJsonObject> RuntimeFilteredCompoundPropertySchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(FilteredCompoundProperty, ParameterSkippingFilter);
+					if (!TestTrue(TEXT("Editor schema exists"), EditorSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime schema exists"), RuntimeSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor default types schema exists"), EditorDefaultTypesSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime default types schema exists"), RuntimeDefaultTypesSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor optional class schema exists"), EditorOptionalClassSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime optional class schema exists"), RuntimeOptionalClassSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor reserved metadata schema exists"), EditorReservedMetadataSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime reserved metadata schema exists"), RuntimeReservedMetadataSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor display enum schema exists"), EditorDisplayEnumSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime display enum schema exists"), RuntimeDisplayEnumSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor filtered property schema exists"), EditorFilteredPropertySchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime filtered property schema exists"), RuntimeFilteredPropertySchema.IsValid()) ||
+						!TestTrue(TEXT("Editor filtered compound property schema exists"), EditorFilteredCompoundPropertySchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime filtered compound property schema exists"), RuntimeFilteredCompoundPropertySchema.IsValid()))
+					{
+						return;
+					}
+
+					const FJsonValueObject EditorSchemaValue(EditorSchema);
+					const FJsonValueObject RuntimeSchemaValue(RuntimeSchema);
+					TestTrue(TEXT("Runtime metadata matches editor metadata"), FJsonValue::CompareEqual(EditorSchemaValue, RuntimeSchemaValue));
+					const FJsonValueObject EditorDefaultTypesSchemaValue(EditorDefaultTypesSchema);
+					const FJsonValueObject RuntimeDefaultTypesSchemaValue(RuntimeDefaultTypesSchema);
+					TestTrue(TEXT("Runtime default conversions match editor conversions"), FJsonValue::CompareEqual(EditorDefaultTypesSchemaValue, RuntimeDefaultTypesSchemaValue));
+					const FJsonValueObject EditorOptionalClassSchemaValue(EditorOptionalClassSchema);
+					const FJsonValueObject RuntimeOptionalClassSchemaValue(RuntimeOptionalClassSchema);
+					TestTrue(TEXT("Runtime optional class metadata matches editor metadata"), FJsonValue::CompareEqual(EditorOptionalClassSchemaValue, RuntimeOptionalClassSchemaValue));
+					const FJsonValueObject EditorReservedMetadataSchemaValue(EditorReservedMetadataSchema);
+					const FJsonValueObject RuntimeReservedMetadataSchemaValue(RuntimeReservedMetadataSchema);
+					TestTrue(TEXT("Runtime reserved metadata handling matches editor handling"), FJsonValue::CompareEqual(EditorReservedMetadataSchemaValue, RuntimeReservedMetadataSchemaValue));
+					const FJsonValueObject EditorDisplayEnumSchemaValue(EditorDisplayEnumSchema);
+					const FJsonValueObject RuntimeDisplayEnumSchemaValue(RuntimeDisplayEnumSchema);
+					TestTrue(TEXT("Runtime enum display metadata matches editor metadata"), FJsonValue::CompareEqual(EditorDisplayEnumSchemaValue, RuntimeDisplayEnumSchemaValue));
+					TestEnum(*this, RuntimeDisplayEnumSchema, "TestDisplayEnumDesc Value display names: Ground = \"Walking\", Air = \"Flying\", Water = \"Swimming\", MAX = \"Sentinel\".", "EJsonSchemaGeneratorDisplayEnum", TArray<FString>({"Ground", "Air", "Water", "MAX", "Alias"}));
+					const FJsonValueObject EditorFilteredPropertySchemaValue(EditorFilteredPropertySchema);
+					const FJsonValueObject RuntimeFilteredPropertySchemaValue(RuntimeFilteredPropertySchema);
+					TestTrue(TEXT("Runtime property filter handling matches editor handling"), FJsonValue::CompareEqual(EditorFilteredPropertySchemaValue, RuntimeFilteredPropertySchemaValue));
+					const FJsonValueObject EditorFilteredCompoundPropertySchemaValue(EditorFilteredCompoundPropertySchema);
+					const FJsonValueObject RuntimeFilteredCompoundPropertySchemaValue(RuntimeFilteredCompoundPropertySchema);
+					TestTrue(TEXT("Runtime compound property filter handling matches editor handling"), FJsonValue::CompareEqual(EditorFilteredCompoundPropertySchemaValue, RuntimeFilteredCompoundPropertySchemaValue));
+					const TSharedPtr<FJsonObject>* RuntimeFilteredCompoundPropertyProperties = nullptr;
+					const TSharedPtr<FJsonObject>* RuntimeFilteredNestedPropertySchema = nullptr;
+					if (!TestTrue(TEXT("Runtime filtered compound property properties exist"), RuntimeFilteredCompoundPropertySchema->TryGetObjectField(TEXT("properties"), RuntimeFilteredCompoundPropertyProperties)) ||
+						!TestTrue(TEXT("Runtime filtered nested property schema exists"), (*RuntimeFilteredCompoundPropertyProperties)->TryGetObjectField(TEXT("testNestedStructFloat"), RuntimeFilteredNestedPropertySchema)))
+					{
+						return;
+					}
+					TestFalse(TEXT("Runtime filtered nested property has no description"), (*RuntimeFilteredNestedPropertySchema)->HasField(TEXT("description")));
+					TestFalse(TEXT("Runtime filtered nested property has no minimum"), (*RuntimeFilteredNestedPropertySchema)->HasField(TEXT("minimum")));
+					TestFalse(TEXT("Runtime filtered nested property has no maximum"), (*RuntimeFilteredNestedPropertySchema)->HasField(TEXT("maximum")));
+
+					const TSharedPtr<FJsonObject>* OptionalClassInputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalClassProperties = nullptr;
+					const TSharedPtr<FJsonObject>* RuntimeOptionalClassParameter = nullptr;
+					if (!TestTrue(TEXT("Optional class input schema exists"), RuntimeOptionalClassSchema->TryGetObjectField(TEXT("inputSchema"), OptionalClassInputSchema)) ||
+						!TestTrue(TEXT("Optional class properties exist"), (*OptionalClassInputSchema)->TryGetObjectField(TEXT("properties"), OptionalClassProperties)) ||
+						!TestTrue(TEXT("Optional class parameter exists"), (*OptionalClassProperties)->TryGetObjectField(TEXT("optionalClassParam"), RuntimeOptionalClassParameter)))
+					{
+						return;
+					}
+					TestRequired(*this, *OptionalClassInputSchema, TArray<FString>());
+					TestEqual(TEXT("Runtime optional class default"), (*RuntimeOptionalClassParameter)->GetStringField(TEXT("default")), FString(TEXT("/Script/Engine.Actor")));
+
+					const TSharedPtr<FJsonObject>* ReservedInputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* ReservedProperties = nullptr;
+					const TSharedPtr<FJsonObject>* TooltipParameter = nullptr;
+					const TSharedPtr<FJsonObject>* CategoryParameter = nullptr;
+					if (!TestTrue(TEXT("Reserved input schema exists"), RuntimeReservedMetadataSchema->TryGetObjectField(TEXT("inputSchema"), ReservedInputSchema)) ||
+						!TestTrue(TEXT("Reserved properties exist"), (*ReservedInputSchema)->TryGetObjectField(TEXT("properties"), ReservedProperties)) ||
+						!TestTrue(TEXT("Tooltip parameter exists"), (*ReservedProperties)->TryGetObjectField(TEXT("tooltip"), TooltipParameter)) ||
+						!TestTrue(TEXT("Category parameter exists"), (*ReservedProperties)->TryGetObjectField(TEXT("category"), CategoryParameter)))
+					{
+						return;
+					}
+					TestRequired(*this, *ReservedInputSchema, TArray<FString>({ TEXT("tooltip") }));
+					TestFalse(TEXT("Tooltip parameter has no default"), (*TooltipParameter)->HasField(TEXT("default")));
+					TestEqual(TEXT("Runtime category default"), (*CategoryParameter)->GetStringField(TEXT("default")), FString(TEXT("cat")));
+
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					if (!TestTrue(TEXT("Input schema exists"), RuntimeSchema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)))
+					{
+						return;
+					}
+
+					TestRequired(*this, *InputSchema, { TEXT("requiredParam") });
+
+					const TSharedPtr<FJsonObject>* LimitedParameter = nullptr;
+					if (TestTrue(TEXT("Limited parameter exists"), (*Properties)->TryGetObjectField(TEXT("limitedParam"), LimitedParameter)))
+					{
+						TestInteger(*this, *LimitedParameter, TEXT("TestRuntimeLimitedDesc"), 1, 1000, 1000);
+					}
+
+					const TSharedPtr<FJsonObject>* VectorParameter = nullptr;
+					if (TestTrue(TEXT("Vector parameter exists"), (*Properties)->TryGetObjectField(TEXT("vectorParam"), VectorParameter)))
+					{
+						TestVector(*this, *VectorParameter, TEXT("TestRuntimeVectorDesc"), FVector(1.f, 2.f, 3.f));
+					}
+
+					const TSharedPtr<FJsonObject>* SoftClassParameter = nullptr;
+					const TSharedPtr<FJsonObject>* SoftClassDefault = nullptr;
+					const TSharedPtr<FJsonObject>* AssetPath = nullptr;
+					if (!TestTrue(TEXT("Soft class parameter exists"), (*Properties)->TryGetObjectField(TEXT("softClassParam"), SoftClassParameter)) ||
+						!TestTrue(TEXT("Soft class default exists"), (*SoftClassParameter)->TryGetObjectField(TEXT("default"), SoftClassDefault)) ||
+						!TestTrue(TEXT("Soft class asset path exists"), (*SoftClassDefault)->TryGetObjectField(TEXT("assetPath"), AssetPath)))
+					{
+						return;
+					}
+					TestEqual(TEXT("Soft class package name"), (*AssetPath)->GetStringField(TEXT("packageName")), FString(TEXT("/Script/Engine")));
+					TestEqual(TEXT("Soft class asset name"), (*AssetPath)->GetStringField(TEXT("assetName")), FString(TEXT("Actor")));
+					TestEqual(TEXT("Soft class subpath"), (*SoftClassDefault)->GetStringField(TEXT("subPathString")), FString());
+
+					const TSharedPtr<FJsonObject>* OptionalClassParameter = nullptr;
+					if (TestTrue(TEXT("Optional class parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalClassParam"), OptionalClassParameter)))
+					{
+						TestEqual(TEXT("Optional class default"), (*OptionalClassParameter)->GetStringField(TEXT("default")), FString(TEXT("/Script/Engine.Actor")));
 					}
 				});
 

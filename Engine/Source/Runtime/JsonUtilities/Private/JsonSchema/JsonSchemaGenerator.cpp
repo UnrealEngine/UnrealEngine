@@ -13,6 +13,7 @@
 #include "UObject/PropertyOptional.h"
 #include "JsonUtilitiesModularFeature.h"
 #include "UObject/FieldPathProperty.h"
+#include "JsonSchema/JsonSchemaMetadata.h"
 #include "JsonSchema/JsonSchemaVisitorStack.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
@@ -53,8 +54,9 @@ class FJsonSchemaGeneratorVisitor
 {
 public:
 
-	explicit FJsonSchemaGeneratorVisitor(FJsonSchemaEditorMetadata& InEditorMetadata) :
-		EditorMetadata(InEditorMetadata)
+	explicit FJsonSchemaGeneratorVisitor(FJsonSchemaEditorMetadata& InEditorMetadata, const bool bInUseRuntimeMetadata) :
+		EditorMetadata(InEditorMetadata),
+		bUseRuntimeMetadata(bInUseRuntimeMetadata)
 	{
 	}
 	
@@ -198,7 +200,7 @@ public:
 		}
 
 		// Add all property metadata, if any -- skipping anything already set on OutputSchema.
-		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath())
+		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = GetPropertyMetadata(Property, PropertyFilter))
 		{
 			for (const TTuple<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Tuple : PropertyMetadataJson->Values)
 			{
@@ -225,6 +227,11 @@ public:
 		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
 
 		const bool bUseJsonRpcFormat = Struct->IsA(UFunction::StaticClass());
+
+		if (EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct) && bUseRuntimeMetadata && !EditorMetadata.RootStructMetadata)
+		{
+			EditorMetadata.RootStructMetadata = UE::JsonSchema::Metadata::GetStructMetadata(Struct);
+		}
 		
 		// Only include "type": "object" in this top-level schema if it's not a function, and so not following JSON RPC format.
 		if (!bUseJsonRpcFormat)
@@ -286,7 +293,7 @@ public:
 					PropertySchema,
 					PropertyInstanceMemory);
 
-				const TSharedPtr<FJsonObject> PropertyMetadata = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath();
+				const TSharedPtr<FJsonObject> PropertyMetadata = GetPropertyMetadata(Property, PropertyFilter);
 
 				if (PropertyFilter.IsPropertyMemberPathRequired(*EditorMetadata.CurrentPropertyMemberPath))
 				{
@@ -394,6 +401,21 @@ public:
 	}
 	
 private:
+
+	TSharedPtr<FJsonObject> GetPropertyMetadata(TNotNull<const FProperty*> Property, const FJsonSchemaPropertyFilter& PropertyFilter)
+	{
+		TSharedPtr<FJsonObject> PropertyMetadata = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath();
+		if (!PropertyMetadata && bUseRuntimeMetadata && !PropertyFilter.IsPropertyIgnored(Property))
+		{
+			const TSharedRef<FJsonObject> RuntimeMetadata = UE::JsonSchema::Metadata::GetPropertyMetadata(Property, PropertyFilter);
+			if (!RuntimeMetadata->Values.IsEmpty())
+			{
+				EditorMetadata.SetPropertyMetadataForCurrentPropertyMemberPath(RuntimeMetadata);
+				PropertyMetadata = RuntimeMetadata;
+			}
+		}
+		return PropertyMetadata;
+	}
 	
 	static bool BuildJsonForEnumDefinition(const UEnum* EnumDef, const TSharedRef<FJsonObject>& OutputSchema)
 	{
@@ -711,18 +733,16 @@ private:
 	}
 
 	FVisitorStack VisitorStack;
-	FJsonSchemaEditorMetadata& EditorMetadata; 	
+	FJsonSchemaEditorMetadata& EditorMetadata;
+	bool bUseRuntimeMetadata;
 };
 
 //
 // FJsonSchemaGenerator
 //
 // See all NOTE_JSON_UTILITIES_SCHEMA_GENERATOR_METADATA_MODULAR_FEATURE.
-// If a Modular Feature is registered, for collecting struct metadata, call it to get
-// metadata. Collecting metadata from structs and their properties can happen in the
-// Editor context, where the Modular Feature will be registered. (If not running in
-// Editor context, no metadata can be collected, and the Modular Feature will not be
-// registered.)
+// Use cached metadata first. Then use a registered modular metadata source.
+// If these sources do not exist, collect available reflection metadata.
 //
 
 /*static*/ FString FJsonSchemaGenerator::MakeSchemaTitle(TNotNull<const UField*> Field)
@@ -771,6 +791,7 @@ private:
 {
 	// See all NOTE_JSON_UTILITIES_SCHEMA_GENERATOR_METADATA_MODULAR_FEATURE.
 	FJsonSchemaEditorMetadata EditorMetadata;
+	bool bUseRuntimeMetadata = false;
 	if (CachedEditorMetadata)
 	{
 		EditorMetadata = *const_cast<FJsonSchemaEditorMetadata*>(CachedEditorMetadata);
@@ -779,8 +800,14 @@ private:
 	{
 		EditorMetadata = ModuleFeature->FPropertyToJsonSchemaMetadata(Property, PropertyFilter, InstanceMemory);
 	}
+#if WITH_METADATA
+	else
+	{
+		bUseRuntimeMetadata = !PropertyFilter.IsPropertyIgnored(Property);
+	}
+#endif
 
-	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata);
+	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata, bUseRuntimeMetadata);
 	return JsonSchemaGeneratorVisitor.VisitRoot(
 		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property),
 		FJsonSchemaMemberPath(*Property->GetAuthoredName()),
@@ -815,6 +842,7 @@ private:
 {
 	// See all NOTE_JSON_UTILITIES_SCHEMA_GENERATOR_METADATA_MODULAR_FEATURE.
 	FJsonSchemaEditorMetadata EditorMetadata;
+	bool bUseRuntimeMetadata = false;
 	if (CachedEditorMetadata)
 	{
 		EditorMetadata = *const_cast<FJsonSchemaEditorMetadata*>(CachedEditorMetadata);
@@ -823,8 +851,14 @@ private:
 	{
 		EditorMetadata = ModuleFeature->UStructToJsonSchemaMetadata(Struct, PropertyFilter, InstanceMemory);
 	}
+#if WITH_METADATA
+	else
+	{
+		bUseRuntimeMetadata = true;
+	}
+#endif
 
-	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata);
+	FJsonSchemaGeneratorVisitor JsonSchemaGeneratorVisitor(EditorMetadata, bUseRuntimeMetadata);
 	return JsonSchemaGeneratorVisitor.VisitRoot(
 		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct),
 		FJsonSchemaMemberPath(),

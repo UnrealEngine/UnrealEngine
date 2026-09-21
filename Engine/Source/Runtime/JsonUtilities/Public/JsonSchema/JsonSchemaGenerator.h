@@ -36,9 +36,7 @@ public:
 	 * Can be called by a developer directly, but primarily used by UStructToJsonSchemaObject().
 	 * Attention -
 	 *		- Property name is not part of the returned schema.
-	 *		- If calling in Editor context, metadata will be included. Otherwise, it will not. (i.e. default and min/max clamp values.)
-	 *		- If Property's owner Struct is a UFunction and calling from an Editor context, metadata will only include default values if UFunction is
-	 *		  a Blueprint function.
+	 *		- The generator includes cached metadata, metadata from a registered provider, or available reflection metadata.
 	 * 
 	 * If Property is a struct or container of structs property etc, the nested types will be
 	 * recursed into using UStructToJsonSchemaObject to derive a fully complete schema.  
@@ -55,8 +53,7 @@ public:
 	 * 
 	 * @param Property The property to build a schema for.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
-	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @param CachedEditorMetadata If valid, the generator uses this metadata and does not collect other metadata. This supports metadata from an earlier process.
 	 * @param InstanceMemory When set allows specs to be generated from FInstancedStruct and FInstancedPropertyBag.
 	 * @return Schema for the FProperty, as a JSON object.
 	 */
@@ -72,8 +69,7 @@ public:
 	 * 
 	 * @param Property The property to build a schema for.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
-	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @param CachedEditorMetadata If valid, the generator uses this metadata and does not collect other metadata. This supports metadata from an earlier process.
 	 * @param Indent How many additional tabs to add to the json serializer output.
 	 * @param bPrettyPrint Option to use pretty print (e.g., adds line endings), otherwise condensed print.
 	 * @return Schema for the property, as a JSON string.
@@ -89,9 +85,7 @@ public:
 	 * To be called by a developer directly.
 	 * Attention -
 	 *		- Struct name is not part of the returned schema.
-	 *		- If calling in Editor context, metadata will be included. Otherwise, it will not. (i.e. struct's description)
-	 *		- If Struct is a UFunction, and calling from an Editor context, metadata will only include default values for the function parameters if 
-	 *		  the function is a Blueprint function.
+	 *		- The generator includes cached metadata, metadata from a registered provider, or available reflection metadata.
 	 *		- If Struct is a UClass, its UFunctions will not be included in the returned schema. TODO - Need a UClass version of this function? 
 	 * 
 	 * Importantly, the derived JSON Schema describes the JSON which would be produced by FJsonObjectConverter::StructToJsonObject for an instance
@@ -152,12 +146,11 @@ public:
 	 *			"required": ["members"]
 	 *		}
 	 *
-	 * IMPORTANT - If called while in Editor, schema will include metadata. Otherwise, it will not.
+	 * IMPORTANT - The generator includes cached metadata, metadata from a registered provider, or available reflection metadata.
 	 * 
 	 * @param Struct The type to build a schema for. Can be either UScriptStruct, UClass or UFunction.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
-	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @param CachedEditorMetadata If valid, the generator uses this metadata and does not collect other metadata. This supports metadata from an earlier process.
 	 * @param InstanceMemory When set allows specs to be generated from FInstancedStruct and FInstancedPropertyBag.
 	 * @return Schema for the UStruct, as a JSON object.
 	 */
@@ -173,8 +166,7 @@ public:
 	 * i.e. UStructToJsonSchema<FSomeStruct>() or UStructToJsonSchema<USomeClass>().
 	 * 
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
-	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @param CachedEditorMetadata If valid, the generator uses this metadata and does not collect other metadata. This supports metadata from an earlier process.
 	 * @return Schema for the UStruct, as a JSON object.
 	 */
 	template<typename InStructType>
@@ -200,8 +192,7 @@ public:
 	 *
 	 * @param Struct The type to build a schema for. Can be either UScriptStruct, UClass or UFunction.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
-	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @param CachedEditorMetadata If valid, the generator uses this metadata and does not collect other metadata. This supports metadata from an earlier process.
 	 * @param Indent How many additional tabs to add to the json serializer output.
 	 * @param bPrettyPrint Option to use pretty print (e.g., adds line endings), otherwise condensed print.
 	 * @return Schema for the UStruct, as a JSON string.
@@ -218,8 +209,7 @@ public:
 	 * i.e. UStructToJsonSchema<FSomeStruct>() or UStructToJsonSchema<USomeClass>().
 	 * 
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
-	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @param CachedEditorMetadata If valid, the generator uses this metadata and does not collect other metadata. This supports metadata from an earlier process.
 	 * @param Indent How many additional tabs to add to the json serializer output.
 	 * @param bPrettyPrint Option to use pretty print (e.g., adds line endings), otherwise condensed print.
 	 * @return Schema for the UStruct, as a JSON string.

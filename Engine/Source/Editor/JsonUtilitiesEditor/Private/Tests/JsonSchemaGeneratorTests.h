@@ -5,6 +5,7 @@
 
 
 #include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
 #include "Math/Color.h"
@@ -333,6 +334,15 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	}
 
 	/**
+	 * TestOptionalClassDefaultFuncDesc
+	 * @param OptionalClassParam TestOptionalClassDefaultParamDesc
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Main", meta = (OptionalClassParam = "Actor"))
+	void TestOptionalClassDefaultFunc(TOptional<TSubclassOf<AActor>> OptionalClassParam)
+	{
+	}
+
+	/**
 	 * TestEngineStructFuncDesc
 	 * @param Transform TestEngineStructFuncParamTransformDesc
 	 * @return TestEngineStructFuncReturnValueDesc
@@ -358,6 +368,19 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Main", meta = (CPP_Default_SoftPath = "/Engine/StaticMesh.StaticMesh"))
 	void TestEngineCustomizedFunc(FSoftClassPath SoftPath)
+	{
+	}
+
+	/**
+	 * TestRuntimeMetadataFuncDesc
+	 * @param RequiredParam TestRuntimeRequiredDesc
+	 * @param SoftClassParam TestRuntimeSoftClassDesc
+	 * @param LimitedParam TestRuntimeLimitedDesc
+	 * @param VectorParam TestRuntimeVectorDesc
+	 * @param OptionalClassParam TestRuntimeOptionalClassDesc
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Main", meta = (CPP_Default_SoftClassParam = "/Script/Engine.Actor", CPP_Default_OptionalClassParam = "/Script/Engine.Actor"))
+	void TestRuntimeMetadataFunc(int32 RequiredParam, FSoftClassPath SoftClassParam, TOptional<TSubclassOf<AActor>> OptionalClassParam, UPARAM(meta = (ClampMin = "1", ClampMax = "1000")) int32 LimitedParam = 1000, FVector VectorParam = FVector(1.f, 2.f, 3.f))
 	{
 	}
 	
