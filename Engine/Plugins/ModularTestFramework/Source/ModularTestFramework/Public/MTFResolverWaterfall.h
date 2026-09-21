@@ -20,7 +20,8 @@ template <typename HandleType>
 using FModularTestResolverMethod = void (IModularTestResolver::*)(
 	TConstArrayView<FModularTestUnresolvedPluginRef>,
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>,
-	TFunction<bool()>);
+	TFunction<bool()>,
+	const TOptional<EModularTestResolutionPreference>&);
 
 template <typename HandleType>
 struct TResolverWaterfallState
@@ -33,6 +34,7 @@ struct TResolverWaterfallState
 	FModularTestResolverMethod<HandleType> InvokeResolver = nullptr;
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete;
 	TFunction<bool()> IsCancelled;
+	TOptional<EModularTestResolutionPreference> ResolutionPreference;
 	TUniquePtr<FAsyncTaskNotification> Notification;
 };
 
@@ -107,7 +109,8 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 			State->CurrentIndex++;
 			AdvanceResolverWaterfall<HandleType>(State);
 		},
-		State->IsCancelled);
+		State->IsCancelled,
+		State->ResolutionPreference);
 }
 
 // Call once at startup, before the first RunResolverWaterfall - RunResolverWaterfall itself does not wait.
@@ -119,7 +122,8 @@ void RunResolverWaterfall(
 	TArray<FModularTestUnresolvedPluginRef> PendingInputs,
 	FModularTestResolverMethod<HandleType> InvokeResolver,
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete,
-	TFunction<bool()> IsCancelled = {})
+	TFunction<bool()> IsCancelled = {},
+	const TOptional<EModularTestResolutionPreference>& ResolutionPreference = {})
 {
 	TArray<IModularTestResolver*> Resolvers = IModularFeatures::Get().GetModularFeatureImplementations<IModularTestResolver>(IModularTestResolver::FeatureName);
 	Resolvers.RemoveAll([](const IModularTestResolver* Resolver) { return !Resolver->IsEnabled(); });
@@ -131,6 +135,7 @@ void RunResolverWaterfall(
 	State->InvokeResolver = MoveTemp(InvokeResolver);
 	State->OnComplete = MoveTemp(OnComplete);
 	State->IsCancelled = MoveTemp(IsCancelled);
+	State->ResolutionPreference = ResolutionPreference;
 
 	if (!WaterfallTitle.IsEmpty())
 	{
@@ -146,27 +151,31 @@ void RunResolverWaterfall(
 inline void RunResolvePluginTestConfigsWaterfall(
 	TArray<FModularTestUnresolvedPluginRef> PendingInputs,
 	TFunction<void(TArray<TModularTestResolutionResult<IModularTestResolvedConfigHandle>>)> OnComplete,
-	TFunction<bool()> IsCancelled = {})
+	TFunction<bool()> IsCancelled = {},
+	const TOptional<EModularTestResolutionPreference>& ResolutionPreference = {})
 {
 	RunResolverWaterfall<IModularTestResolvedConfigHandle>(
 		NSLOCTEXT("ModularTestFramework", "DiscoverTestConfigs.Title", "Resolving Test Configs"),
 		MoveTemp(PendingInputs),
 		&IModularTestResolver::ResolvePluginTestConfigs,
 		MoveTemp(OnComplete),
-		MoveTemp(IsCancelled));
+		MoveTemp(IsCancelled),
+		ResolutionPreference);
 }
 
 inline void RunResolvePluginsWaterfall(
 	TArray<FModularTestUnresolvedPluginRef> PendingInputs,
 	TFunction<void(TArray<TModularTestResolutionResult<IModularTestResolvedPluginHandle>>)> OnComplete,
-	TFunction<bool()> IsCancelled = {})
+	TFunction<bool()> IsCancelled = {},
+	const TOptional<EModularTestResolutionPreference>& ResolutionPreference = {})
 {
 	RunResolverWaterfall<IModularTestResolvedPluginHandle>(
 		NSLOCTEXT("ModularTestFramework", "ResolvePlugins.Title", "Resolving Plugins"),
 		MoveTemp(PendingInputs),
 		&IModularTestResolver::ResolvePlugins,
 		MoveTemp(OnComplete),
-		MoveTemp(IsCancelled));
+		MoveTemp(IsCancelled),
+		ResolutionPreference);
 }
 
 } // namespace UE::MTF::Private

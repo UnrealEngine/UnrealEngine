@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Features/IModularFeatures.h"
 #include "Internationalization/Text.h"
+#include "Misc/Optional.h"
 #include "ModularTestConfig.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
@@ -14,6 +15,15 @@
 #define UE_API MODULARTESTRESOLVER_API
 
 class IModularTestResolver;
+
+/** If a resolver can handle multiple methods of resolution, then this specifies which one is preferred (but a resolver may ignore it) */
+enum class EModularTestResolutionPreference : uint8
+{
+	/** Prefer resolving the tests against what is available locally (eg, finding local plugin data via source control) */
+	Local,
+	/** Prefer resolving the tests against what is available remotely (eg, downloading remote plugin data via a CDN) */
+	Remote,
+};
 
 template <typename T>
 struct TModularTestResolutionResult
@@ -122,8 +132,9 @@ public:
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
 	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
 	 * @param IsCancelled Optional callback to report whether the resolver should cancel its resolution request, if possible. Cancellation does not imply rollback of shared resources already acquired.
+	 * @param ResolutionPreference Optional request to favor a particular form of resolved content, for resolvers that can support multiple methods of resolution. A resolver may choose to ignore this request.
 	 */
-	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled = {}) { OnComplete({}); }
+	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled = {}, const TOptional<EModularTestResolutionPreference>& ResolutionPreference = {}) { OnComplete({}); }
 
 	/**
 	 * Resolve and fully load a set of plugins (identified by Verse path or plugin name).
@@ -137,8 +148,9 @@ public:
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
 	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
 	 * @param IsCancelled Optional callback to report whether the resolver should cancel its resolution request, if possible. Cancellation does not imply rollback of shared resources already acquired.
+	 * @param ResolutionPreference Optional request to favor a particular form of resolved content, for resolvers that can support multiple methods of resolution. A resolver may choose to ignore this request.
 	 */
-	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled = {}) { OnComplete({}); }
+	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled = {}, const TOptional<EModularTestResolutionPreference>& ResolutionPreference = {}) { OnComplete({}); }
 
 	/**
 	 * Unload a set of plugins that were previously resolved by ResolvePlugins.

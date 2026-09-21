@@ -218,12 +218,12 @@ namespace UE::MTF::SelfTests
 		TFunction<void(TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<FModularTestResolvedPluginResult>)>, TFunction<bool()>)> OnResolvePlugins;
 		TFunction<void(TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<FModularTestResolvedConfigResult>)>, TFunction<bool()>)> OnResolvePluginTestConfigs;
 
-		void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled) override
+		void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled, const TOptional<EModularTestResolutionPreference>& ResolutionPreference) override
 		{
 			OnResolvePlugins(PluginsToResolve, MoveTemp(OnComplete), MoveTemp(IsCancelled));
 		}
 
-		void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled) override
+		void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled, const TOptional<EModularTestResolutionPreference>& ResolutionPreference) override
 		{
 			OnResolvePluginTestConfigs(PluginsToResolve, MoveTemp(OnComplete), MoveTemp(IsCancelled));
 		}
