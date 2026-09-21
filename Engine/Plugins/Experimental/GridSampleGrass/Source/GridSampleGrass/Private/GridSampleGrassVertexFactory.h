@@ -56,3 +56,18 @@ private:
 	FDataType Data;
 	FGridSampleGrassVFUniformBufferRef UniformBuffer;
 };
+
+/** Cards share the instance layout, but their normal and vertex color are procedural constants. */
+class FGridSampleGrassImpostorVertexFactory : public FGridSampleGrassVertexFactory
+{
+	DECLARE_VERTEX_FACTORY_TYPE(FGridSampleGrassImpostorVertexFactory);
+
+public:
+	explicit FGridSampleGrassImpostorVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
+		: FGridSampleGrassVertexFactory(InFeatureLevel)
+	{
+	}
+
+	static bool ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};

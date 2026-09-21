@@ -42,6 +42,11 @@ bool FGridSampleGrassVertexFactory::ShouldCompilePermutation(const FVertexFactor
 	return (Parameters.MaterialParameters.MaterialDomain == MD_Surface && Parameters.MaterialParameters.bIsUsedWithGridSampleGrass) || Parameters.MaterialParameters.bIsSpecialEngineMaterial;
 }
 
+bool FGridSampleGrassImpostorVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
+{
+	return Parameters.MaterialParameters.bIsSpecialEngineMaterial || (FGridSampleGrassVertexFactory::ShouldCompilePermutation(Parameters) && Parameters.MaterialParameters.bIsMasked);
+}
+
 void FGridSampleGrassVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	check(VertexInputStreamType == EVertexInputStreamType::Default);
@@ -92,8 +97,23 @@ void FGridSampleGrassVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 }
 
 IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FGridSampleGrassVertexFactory, SF_Vertex, FGridSampleGrassVertexFactoryShaderParameters);
+// The compact color path reconstructs debug tint in the PS from the same per-draw buffer.
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FGridSampleGrassImpostorVertexFactory, SF_Vertex, FGridSampleGrassVertexFactoryShaderParameters);
+IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FGridSampleGrassImpostorVertexFactory, SF_Pixel, FGridSampleGrassVertexFactoryShaderParameters);
+
+void FGridSampleGrassImpostorVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGridSampleGrassVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_IMPOSTOR"), 1);
+}
 
 IMPLEMENT_VERTEX_FACTORY_TYPE(FGridSampleGrassVertexFactory, "/Plugin/GridSampleGrass/Private/GridSampleGrassVertexFactory.ush",
+	  EVertexFactoryFlags::UsedWithMaterials
+	| EVertexFactoryFlags::SupportsDynamicLighting
+	| EVertexFactoryFlags::SupportsPSOPrecaching
+);
+
+IMPLEMENT_VERTEX_FACTORY_TYPE(FGridSampleGrassImpostorVertexFactory, "/Plugin/GridSampleGrass/Private/GridSampleGrassVertexFactory.ush",
 	  EVertexFactoryFlags::UsedWithMaterials
 	| EVertexFactoryFlags::SupportsDynamicLighting
 	| EVertexFactoryFlags::SupportsPSOPrecaching

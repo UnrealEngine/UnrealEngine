@@ -5,9 +5,19 @@
 #include "Components/SplineComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
-#include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionTextureSampleParameter.h"
+#endif
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 #include "Misc/App.h"
+#include "RHIGlobals.h"
+#include "RHITextureReference.h"
 #include "TextureResource.h"
 #include "UObject/ConstructorHelpers.h"
 #include "GridSampleGrassSettings.h"
@@ -18,6 +28,59 @@ DEFINE_LOG_CATEGORY(LogGridSampleGrass);
 
 namespace
 {
+
+class FGridSampleGrassAtlasResource final : public FTextureResource
+{
+public:
+	explicit FGridSampleGrassAtlasResource(UGridSampleGrassImpostorAtlas* InOwner)
+		: Owner(InOwner)
+	{
+	}
+
+	virtual uint32 GetSizeX() const override { return Owner->SizeX; }
+	virtual uint32 GetSizeY() const override { return Owner->SizeY; }
+
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+	{
+		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("GridSampleGrass.ImpostorAtlas"), GetSizeX(), GetSizeY(), PF_R8G8B8A8)
+			.SetNumMips(Owner->NumMips)
+			.SetFlags(TexCreate_ShaderResource | TexCreate_UAV)
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetClearValue(FClearValueBinding::Transparent);
+		TextureRHI = RHICmdList.CreateTexture(Desc);
+		// Explicit trilinear filtering: the one-texel mip guards do not cover anisotropic footprints.
+		SamplerStateRHI = GetOrCreateSamplerState(FSamplerStateInitializerRHI(SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp));
+		RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);
+	}
+
+	virtual void ReleaseRHI() override
+	{
+		RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI);
+		FTextureResource::ReleaseRHI();
+	}
+
+private:
+	UGridSampleGrassImpostorAtlas* Owner;
+};
+
+#if WITH_EDITORONLY_DATA
+bool GridSampleGrassDataValidationTextureSampleUsesAtlasParameter(const UMaterialExpressionTextureSample* TextureSample)
+{
+	static const FName GrassAtlasParameterName("GrassAtlas");
+	if (const UMaterialExpressionTextureObjectParameter* TextureObjectParameter = Cast<UMaterialExpressionTextureObjectParameter>(TextureSample->TextureObject.GetTracedInput().Expression))
+	{
+		return TextureObjectParameter->ParameterName == GrassAtlasParameterName;
+	}
+	if (!TextureSample->IsA<UMaterialExpressionTextureObjectParameter>())
+	{
+		if (const UMaterialExpressionTextureSampleParameter* SampleParameter = Cast<UMaterialExpressionTextureSampleParameter>(TextureSample))
+		{
+			return SampleParameter->ParameterName == GrassAtlasParameterName;
+		}
+	}
+	return false;
+}
+#endif
 
 /** Edge with its direction precomputed, so the per-texel loops do no redundant work. */
 struct FCoverageEdge
@@ -104,6 +167,80 @@ static void RasterizeSignedDistance(
 }
 
 } // namespace
+
+#if WITH_EDITORONLY_DATA
+namespace
+{
+bool UsesImpostorCardsOnAnyPlatform(const FGridSampleGrassPerPlatformRings& Rings)
+{
+	if (Rings.Default.UsesImpostorCards())
+	{
+		return true;
+	}
+
+	for (const TPair<FName, FGridSampleGrassRingSet>& PlatformRings : Rings.PerPlatform)
+	{
+		if (PlatformRings.Value.UsesImpostorCards())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+}
+
+namespace GridSampleGrassMaterialValidation
+{
+bool UsesSharedGrassAtlasSampler(UMaterialInterface* Material)
+{
+	UMaterial* BaseMaterial = Material ? Material->GetMaterial() : nullptr;
+	if (!BaseMaterial)
+	{
+		return false;
+	}
+
+	TArray<UMaterialExpressionTextureSample*> TextureSamples;
+	BaseMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionTextureSample>(TextureSamples);
+	for (const UMaterialExpressionTextureSample* TextureSample : TextureSamples)
+	{
+		if (TextureSample && GridSampleGrassDataValidationTextureSampleUsesAtlasParameter(TextureSample) && TextureSample->SamplerSource != SSM_FromTextureAsset)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+}
+#endif
+
+void UGridSampleGrassImpostorAtlas::InitAtlas(int32 InCaptureSize, int32 NumAzimuths, int32 NumTypes)
+{
+	const FGridSampleGrassAtlasLayout Layout(InCaptureSize);
+	CaptureSize = Layout.CaptureSize;
+	SizeX = Layout.Stride * NumAzimuths;
+	SizeY = Layout.Stride * NumTypes;
+	NumMips = Layout.NumMips;
+	Format = PF_R8G8B8A8;
+	SRGB = false;
+	NeverStream = true;
+	Filter = TF_Trilinear;
+	SamplerAddressMode = AM_Clamp;
+	UpdateResource();
+}
+
+FTextureResource* UGridSampleGrassImpostorAtlas::CreateResource()
+{
+	return new FGridSampleGrassAtlasResource(this);
+}
+
+void UGridSampleGrassImpostorAtlas::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	for (int32 Mip = 0; Mip < NumMips; ++Mip)
+	{
+		CumulativeResourceSize.AddDedicatedVideoMemoryBytes(uint64(FMath::Max(SizeX >> Mip, 1)) * FMath::Max(SizeY >> Mip, 1) * 4);
+	}
+}
 
 FGridSampleGrassLodTuning::FGridSampleGrassLodTuning()
 {
@@ -241,6 +378,24 @@ FPrimitiveSceneProxy* UGridSampleGrassComponent::CreateSceneProxy()
 	return new FGridSampleGrassSceneProxy(this);
 }
 
+#if WITH_EDITOR
+EDataValidationResult UGridSampleGrassComponent::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = EDataValidationResult::Valid;
+#if WITH_EDITORONLY_DATA
+	UMaterialInterface* Material = Tuning.ImpostorMaterial;
+	if (Material && UsesImpostorCardsOnAnyPlatform(Tuning.Lod.Rings) && GridSampleGrassMaterialValidation::UsesSharedGrassAtlasSampler(Material))
+	{
+		Context.AddError(FText::Format(
+			NSLOCTEXT("GridSampleGrass", "InvalidImpostorGrassAtlasSampler", "Impostor material '{0}' samples GrassAtlas with a shared sampler while at least one ring set uses impostor cards. Set the GrassAtlas texture sample's Sampler Source to From Texture Asset so cooked impostor atlases use the atlas clamp sampler."),
+			FText::FromString(Material->GetPathName())));
+		Result = EDataValidationResult::Invalid;
+	}
+#endif
+	return CombineDataValidationResults(Super::IsDataValid(Context), Result);
+}
+#endif
+
 void UGridSampleGrassComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -268,9 +423,20 @@ void UGridSampleGrassComponent::OnRegister()
 	const bool bUsesCards = Tuning.Lod.Rings.GetRuntimeValue().UsesImpostorCards();
 	const int32 AtlasTilePx = GridSampleGrassCVars::GetQualityAnyThread() >= 2 ? Tuning.Impostor.CaptureTileSizePx : Tuning.Impostor.CaptureTileSizePx / 2;
 	const int32 NumTypes = FMath::Clamp(Tuning.GrassTypes.Num(), 1, GridSampleGrassMaxTypes);
-	const FIntPoint RequiredAtlasSize(AtlasTilePx * FMath::Clamp(Tuning.Impostor.AzimuthCount, GridSampleGrassMinAzimuths, GridSampleGrassMaxAzimuths), AtlasTilePx * NumTypes);
-	// One tile per (azimuth, type), so a stale target silently drops every row past its height.
-	if (ImpostorAtlasRT && FIntPoint(ImpostorAtlasRT->SizeX, ImpostorAtlasRT->SizeY) != RequiredAtlasSize)
+	const int32 NumAzimuths = FMath::Clamp(Tuning.Impostor.AzimuthCount, GridSampleGrassMinAzimuths, GridSampleGrassMaxAzimuths);
+	const int32 MaxTileStride = GMaxTextureDimensions / FMath::Max(NumAzimuths, NumTypes);
+	FGridSampleGrassAtlasLayout AtlasLayout(AtlasTilePx);
+	// Include mip padding when fitting both atlas dimensions to the device limit.
+	while (AtlasLayout.Stride > MaxTileStride && AtlasLayout.CaptureSize > 1)
+	{
+		AtlasLayout = FGridSampleGrassAtlasLayout(AtlasLayout.CaptureSize / 2);
+	}
+	const FIntPoint RequiredAtlasSize(AtlasLayout.Stride * NumAzimuths, AtlasLayout.Stride * NumTypes);
+	// Different tile/type combinations can have the same atlas extent, so validate the layout too.
+	const UGridSampleGrassImpostorAtlas* ExistingAtlas = Cast<UGridSampleGrassImpostorAtlas>(ImpostorAtlasRT);
+	const bool bAtlasCaptureSizeMismatch = ImpostorAtlasRT && (!ExistingAtlas || ExistingAtlas->CaptureSize != AtlasLayout.CaptureSize);
+	const bool bAtlasSizeMismatch = ImpostorAtlasRT && FIntPoint(ImpostorAtlasRT->SizeX, ImpostorAtlasRT->SizeY) != RequiredAtlasSize;
+	if (bAtlasCaptureSizeMismatch || bAtlasSizeMismatch)
 	{
 		ImpostorAtlasRT = nullptr;
 		// Its GrassAtlas parameter points at the outgoing target.
@@ -278,11 +444,9 @@ void UGridSampleGrassComponent::OnRegister()
 	}
 	if (bUsesCards && !ImpostorAtlasRT)
 	{
-		ImpostorAtlasRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
-		// Transparent: an alpha-tested card discards everything the capture did not draw.
-		ImpostorAtlasRT->ClearColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
-		// Linear gamma: the capture writes linear-lit colors; sRGB sampling would double-darken them.
-		ImpostorAtlasRT->InitCustomFormat(RequiredAtlasSize.X, RequiredAtlasSize.Y, PF_R8G8B8A8, true);
+		UGridSampleGrassImpostorAtlas* Atlas = NewObject<UGridSampleGrassImpostorAtlas>(this, NAME_None, RF_Transient);
+		Atlas->InitAtlas(AtlasLayout.CaptureSize, NumAzimuths, NumTypes);
+		ImpostorAtlasRT = Atlas;
 	}
 	if (bUsesCards && !ImpostorMID)
 	{

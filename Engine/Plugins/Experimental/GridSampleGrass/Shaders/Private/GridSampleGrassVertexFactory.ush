@@ -7,6 +7,10 @@
 
 #include "/Engine/Private/VertexFactoryCommon.ush"
 
+#ifndef GRIDSAMPLEGRASS_IMPOSTOR
+#define GRIDSAMPLEGRASS_IMPOSTOR 0
+#endif
+
 struct FVertexFactoryInput
 {
 	float4 Position : ATTRIBUTE0;
@@ -29,16 +33,20 @@ struct FVertexFactoryInput
 
 struct FVertexFactoryInterpolantsVSToPS
 {
-	centroid half2 WorldNormalOct : TANGENTTOWORLD2;
+#if !GRIDSAMPLEGRASS_IMPOSTOR
+	centroid half3 WorldNormal : TANGENTTOWORLD2;
 #if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
-	half2 WorldNormalOct_Center : TEXCOORD15;
+	half3 WorldNormal_Center : TEXCOORD15;
+#endif
 #endif
 
 #if NUM_TEX_COORD_INTERPOLATORS
 	float4 TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2] : TEXCOORD0;
 #endif
 
-#if INTERPOLATE_VERTEX_COLOR
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	nointerpolation half InstanceTint : COLOR0;
+#elif INTERPOLATE_VERTEX_COLOR
 	half4 VertexColor : COLOR0;
 #endif
 };
@@ -88,20 +96,104 @@ float3 GridSampleGrassComputeWorldPosition(FVertexFactoryInput Input, out half S
 
 half3x3 GridSampleGrassBuildTangentToWorld(half3 WorldNormal)
 {
-	// Preserve the original world-up frame for tangent-space material inputs in both VS and PS.
-	// Use world X near the poles (including +Z impostor normals), and avoid a sign switch at z = 0.
+	// Preserve a stable world-up tangent frame. Use world X near the poles, including +Z impostors, and avoid a z=0 sign switch.
 	const half3 Up = abs(WorldNormal.z) < half(0.99) ? half3(0.0, 0.0, 1.0) : half3(1.0, 0.0, 0.0);
 	const half3 TangentX = normalize(cross(Up, WorldNormal));
 	return half3x3(TangentX, cross(WorldNormal, TangentX), WorldNormal);
+}
+
+half GridSampleGrassGetInstanceTint(FVertexFactoryInput Input)
+{
+	return half(1.0) + (half(Input.InstanceParams0.w) - half(0.5)) * half(GridSampleGrassVF.BladeParams.w);
+}
+
+half4 GridSampleGrassGetSourceVertexColor(FVertexFactoryInput Input)
+{
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	return half4(1.0, 1.0, 1.0, 1.0);
+#else
+	return Input.VertexColor FCOLOR_COMPONENT_SWIZZLE;
+#endif
+}
+
+half3 GridSampleGrassGetWorldNormal(FVertexFactoryInput Input, half SinRot, half CosRot)
+{
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	return half3(0.0, 0.0, 1.0);
+#else
+	const half3 LocalNormal = half3(TangentBias(Input.TangentZ.xyz));
+	return normalize(half3(LocalNormal.x * CosRot - LocalNormal.y * SinRot, LocalNormal.x * SinRot + LocalNormal.y * CosRot, LocalNormal.z));
+#endif
+}
+
+half3 GridSampleGrassGetPreSkinnedNormal(FVertexFactoryInput Input)
+{
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	return half3(0.0, 0.0, 1.0);
+#else
+	return TangentBias(Input.TangentZ.xyz);
+#endif
+}
+
+half3 GridSampleGrassGetPixelWorldNormal(FVertexFactoryInterpolantsVSToPS Interpolants)
+{
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	return half3(0.0, 0.0, 1.0);
+#else
+	return normalize(Interpolants.WorldNormal);
+#endif
+}
+
+#if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
+half3 GridSampleGrassGetPixelWorldNormalCenter(FVertexFactoryInterpolantsVSToPS Interpolants, half3 WorldNormal)
+{
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	return WorldNormal;
+#else
+	return normalize(Interpolants.WorldNormal_Center);
+#endif
+}
+#endif
+
+half4 GridSampleGrassGetPixelVertexColor(FVertexFactoryInterpolantsVSToPS Interpolants)
+{
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	half4 VertexColor = half4(Interpolants.InstanceTint.xxx, 1.0);
+	if (GridSampleGrassVF.DebugParams.x > 0.5)
+	{
+		VertexColor.rgb = half3(GridSampleGrassVF.DebugParams.yzw);
+	}
+	return VertexColor;
+#elif INTERPOLATE_VERTEX_COLOR
+	return Interpolants.VertexColor;
+#else
+	return 0;
+#endif
+}
+
+void GridSampleGrassStoreModeInterpolants(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, inout FVertexFactoryInterpolantsVSToPS Interpolants)
+{
+#if !GRIDSAMPLEGRASS_IMPOSTOR
+	// Carry only the normal direction, reconstruct the original tangent frame in the pixel shader.
+	Interpolants.WorldNormal = Intermediates.WorldNormal;
+#if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
+	Interpolants.WorldNormal_Center = Interpolants.WorldNormal;
+#endif
+#endif
+
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	Interpolants.InstanceTint = GridSampleGrassGetInstanceTint(Input);
+#elif INTERPOLATE_VERTEX_COLOR
+	Interpolants.VertexColor = Intermediates.VertexColor;
+#endif
 }
 
 FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput Input)
 {
 	FVertexFactoryIntermediates Intermediates = (FVertexFactoryIntermediates)0;
 	Intermediates.SceneData = VF_GPUSCENE_GET_INTERMEDIATES(Input);
-	Intermediates.VertexColor = Input.VertexColor FCOLOR_COMPONENT_SWIZZLE;
-
-	Intermediates.VertexColor.rgb *= half(1.0) + (half(Input.InstanceParams0.w) - half(0.5)) * half(GridSampleGrassVF.BladeParams.w);
+	Intermediates.VertexColor = GridSampleGrassGetSourceVertexColor(Input);
+	Intermediates.VertexColor.rgb *= GridSampleGrassGetInstanceTint(Input);
 
 	if (GridSampleGrassVF.DebugParams.x > 0.5)
 	{
@@ -121,8 +213,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.WorldPosition = GridSampleGrassComputeWorldPosition(Input, SinRot, CosRot);
 
 	// Keep vertex material inputs and the reference-axis selection based on a unit normal.
-	const half3 LocalNormal = half3(TangentBias(Input.TangentZ.xyz));
-	const half3 WorldNormal = normalize(half3(LocalNormal.x * CosRot - LocalNormal.y * SinRot, LocalNormal.x * SinRot + LocalNormal.y * CosRot, LocalNormal.z));
+	const half3 WorldNormal = GridSampleGrassGetWorldNormal(Input, SinRot, CosRot);
 	Intermediates.WorldNormal = WorldNormal;
 
 	Intermediates.TangentToWorld = GridSampleGrassBuildTangentToWorld(WorldNormal);
@@ -183,21 +274,17 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	#endif
 #endif
 
-	const half3 WorldNormal = half3(OctToUnit(Interpolants.WorldNormalOct));
+	const half3 WorldNormal = GridSampleGrassGetPixelWorldNormal(Interpolants);
 	const half3 TangentToWorld0 = GridSampleGrassBuildTangentToWorld(WorldNormal)[0];
 	Result.UnMirrored = 1.0;
 
-#if INTERPOLATE_VERTEX_COLOR
-	Result.VertexColor = Interpolants.VertexColor;
-#else
-	Result.VertexColor = 0;
-#endif
+	Result.VertexColor = GridSampleGrassGetPixelVertexColor(Interpolants);
 
 	Result.TangentToWorld = AssembleTangentToWorld(TangentToWorld0, half4(WorldNormal, 1.0));
 	Result.TwoSidedSign = 1;
 
 #if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
-	Result.WorldVertexNormal_Center = half3(OctToUnit(Interpolants.WorldNormalOct_Center));
+	Result.WorldVertexNormal_Center = GridSampleGrassGetPixelWorldNormalCenter(Interpolants, WorldNormal);
 #endif
 
 	return Result;
@@ -220,7 +307,7 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 
 	Result.VertexColor = Intermediates.VertexColor;
 	Result.PreSkinnedPosition = Input.Position.xyz;
-	Result.PreSkinnedNormal = TangentBias(Input.TangentZ.xyz);
+	Result.PreSkinnedNormal = GridSampleGrassGetPreSkinnedNormal(Input);
 
 	Result.TangentToWorld = Intermediates.TangentToWorld;
 	Result.PrevFrameLocalToWorld = GetPrimitiveDataFromUniformBuffer().LocalToWorld;
@@ -264,15 +351,7 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	#endif
 #endif
 
-	// Carry only the normal direction, reconstruct the original tangent frame in the pixel shader.
-	Interpolants.WorldNormalOct = half2(UnitToOct(Intermediates.WorldNormal));
-#if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
-	Interpolants.WorldNormalOct_Center = Interpolants.WorldNormalOct;
-#endif
-
-#if INTERPOLATE_VERTEX_COLOR
-	Interpolants.VertexColor = Intermediates.VertexColor;
-#endif
+	GridSampleGrassStoreModeInterpolants(Input, Intermediates, Interpolants);
 
 	return Interpolants;
 }

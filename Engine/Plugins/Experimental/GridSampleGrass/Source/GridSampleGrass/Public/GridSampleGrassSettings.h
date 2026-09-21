@@ -556,7 +556,7 @@ struct FGridSampleGrassTuning
 	UPROPERTY(EditAnywhere, Category = "Materials")
 	TObjectPtr<UMaterialInterface> BladeMaterial;
 
-	/** Material for the cut-out cards. It must be Masked and have a GrassAtlas texture parameter, so the gaps between blades are cut away and whatever your real ground is shows through them. */
+	/** Material for the cut-out cards. It must be Masked and sample the GrassAtlas texture parameter with the texture-asset sampler, so atlas mips stay inside their padded tiles. */
 	UPROPERTY(EditAnywhere, Category = "Materials")
 	TObjectPtr<UMaterialInterface> ImpostorMaterial;
 

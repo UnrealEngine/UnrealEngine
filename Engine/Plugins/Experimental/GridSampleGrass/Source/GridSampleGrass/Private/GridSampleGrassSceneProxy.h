@@ -207,6 +207,7 @@ namespace GridSampleGrassImpostor
 		int32 NumAzimuths = 8;
 		/** Atlas tile edge in px. */
 		int32 TileSizePx = 128;
+		float OpacityMaskClipValue = 1.0f / 3.0f;
 		/** Downward pitch of the capture camera in degrees. */
 		float CapturePitchDegrees = 8.0f;
 		/** Capture volume: half width and full height in cm (shared by all types). */
@@ -408,9 +409,11 @@ private:
 	FMaterialRelevance MaterialRelevance;
 	const FMaterialRenderProxy* BladeMaterialProxy = nullptr;
 	const FMaterialRenderProxy* ImpostorMaterialProxy = nullptr;
-	/** The capture renders into it and the impostor MID samples it. */
-	class FTextureRenderTargetResource* AtlasRenderTargetResource = nullptr;
-	const class FTextureResource* SplineMaskResource = nullptr;
+	/** Stable across UTexture::UpdateResource, including editor preview-platform switches. */
+	FTextureReferenceRHIRef AtlasTextureReference;
+	float AtlasOpacityMaskClipValue = 1.0f / 3.0f;
+	/** Bound as a texture reference so preview switches resolve the current mask texture. */
+	FTextureReferenceRHIRef SplineMaskTextureReference;
 	FVector2f SplineMaskCenterCm = FVector2f::ZeroVector;
 	FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
 	float SplineMaskDistanceRangeCm = 1.0f;

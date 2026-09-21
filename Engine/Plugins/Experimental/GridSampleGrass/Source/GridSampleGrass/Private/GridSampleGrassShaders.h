@@ -173,10 +173,59 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, DilateSource)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DilateTarget)
 		SHADER_PARAMETER(FIntPoint, DilateSize)
+		SHADER_PARAMETER(FIntVector, DilateTile)
 	END_SHADER_PARAMETER_STRUCT()
 
 	/** Mirrored by the numthreads literal in DilateMainCS: the shared .usf cannot take a per-shader define. */
 	static constexpr uint32 ThreadGroupSize = 8;
+};
+
+/** Filters each padded tile independently, retaining unscaled alpha for the next mip. */
+class FGridSampleGrassMipCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassMipCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassMipCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, MipSource)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, MipTarget)
+		SHADER_PARAMETER(FIntPoint, MipExtent)
+		SHADER_PARAMETER(FIntVector, MipTile)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static constexpr uint32 ThreadGroupSize = 8;
+};
+
+/** Counts the full-resolution opacity coverage once per tile for all mip correction passes. */
+class FGridSampleGrassBaseCoverageCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassBaseCoverageCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassBaseCoverageCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, CoverageBase)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, CoverageBaseCountTarget)
+		SHADER_PARAMETER(FIntVector, CoverageBaseTile)
+		SHADER_PARAMETER(FIntPoint, CoverageTileCount)
+		SHADER_PARAMETER(float, CoverageClipValue)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+/** Matches each tile's mip alpha coverage to its original capture at the material's clip value. */
+class FGridSampleGrassMipCoverageCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassMipCoverageCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassMipCoverageCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, CoverageSource)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CoverageBaseCounts)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, CoverageTarget)
+		SHADER_PARAMETER(FIntVector, CoverageBaseTile)
+		SHADER_PARAMETER(FIntVector, CoverageMipTile)
+		SHADER_PARAMETER(FIntPoint, CoverageTileCount)
+		SHADER_PARAMETER(float, CoverageClipValue)
+	END_SHADER_PARAMETER_STRUCT()
 };
 
 /** Fits an inset octagon hull to one atlas tile's silhouette. */

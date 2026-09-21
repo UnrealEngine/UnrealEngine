@@ -5,18 +5,18 @@
 #include "ConvexVolume.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
-#include "Engine/TextureRenderTarget2D.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "TextureResource.h"
+#include "UObject/StrongObjectPtr.h"
 #include "MeshBatch.h"
 #include "GridSampleGrassComponent.h"
 #include "GridSampleGrassRenderer.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIResourceUtils.h"
+#include "RHITextureReference.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
 #include "GlobalRenderResources.h"
@@ -241,13 +241,25 @@ uint32 CardBinCapacity(const FRingDemandArgs& Args)
 } // namespace GridSampleGrassBinSizing
 
 // Without the usage flag the vertex factory compiles no permutation for the material, so the pass gets no shaders.
-static UMaterialInterface* ValidateGrassMaterial(UMaterialInterface* Material, const TCHAR* SlotName)
+static UMaterialInterface* ValidateGrassMaterial(UMaterialInterface* Material, const TCHAR* SlotName, bool bRequireMasked = false, bool bRequireGrassAtlasSampler = false)
 {
 	if (Material && !Material->CheckMaterialUsage_Concurrent(MATUSAGE_GridSampleGrass))
 	{
 		UE_LOGF(LogGridSampleGrass, Warning, "%ls material '%ls' does not have 'Used with Grid Sample Grass' enabled, so the grass vertex factory has no shaders for it. Falling back to the default material.", SlotName, *Material->GetPathName());
 		return nullptr;
 	}
+	if (Material && bRequireMasked && Material->GetBlendMode() != BLEND_Masked)
+	{
+		UE_LOGF(LogGridSampleGrass, Warning, "%ls material '%ls' is not Masked, so the impostor atlas alpha cannot cut out cards correctly. Falling back to the default material.", SlotName, *Material->GetPathName());
+		return nullptr;
+	}
+#if WITH_EDITORONLY_DATA
+	if (Material && bRequireGrassAtlasSampler && GridSampleGrassMaterialValidation::UsesSharedGrassAtlasSampler(Material))
+	{
+		UE_LOGF(LogGridSampleGrass, Warning, "%ls material '%ls' samples GrassAtlas with a shared sampler, so coarse impostor mips can bleed between atlas tiles. Falling back to the default material.", SlotName, *Material->GetPathName());
+		return nullptr;
+	}
+#endif
 	return Material;
 }
 
@@ -430,17 +442,20 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	}
 
 	UMaterialInterface* BladeMaterial = ValidateGrassMaterial(Component->GetBladeMaterial(), TEXT("Blade"));
-	UMaterialInterface* ImpostorMaterial = ValidateGrassMaterial(Component->GetImpostorMaterial(), TEXT("Impostor"));
+	UMaterialInterface* ImpostorMaterial = ValidateGrassMaterial(Component->GetImpostorMaterial(), TEXT("Impostor"), /*bRequireMasked=*/ true, /*bRequireGrassAtlasSampler=*/ true);
 	BladeMaterialProxy = (BladeMaterial ? BladeMaterial : UMaterial::GetDefaultMaterial(MD_Surface))->GetRenderProxy();
 	ImpostorMaterialProxy = (ImpostorMaterial ? ImpostorMaterial : UMaterial::GetDefaultMaterial(MD_Surface))->GetRenderProxy();
-	if (UTextureRenderTarget2D* AtlasRT = Component->GetImpostorAtlas())
+	AtlasOpacityMaskClipValue = ImpostorMaterial ? ImpostorMaterial->GetOpacityMaskClipValue() : 1.0f / 3.0f;
+	UGridSampleGrassImpostorAtlas* AtlasObject = nullptr;
+	if (UGridSampleGrassImpostorAtlas* AtlasRT = Cast<UGridSampleGrassImpostorAtlas>(Component->GetImpostorAtlas()))
 	{
-		AtlasRenderTargetResource = static_cast<FTextureRenderTargetResource*>(AtlasRT->GetResource());
-		AtlasTileSizePx = AtlasRT->SizeX / (int32)Config.NumAzimuths;
+		AtlasObject = AtlasRT;
+		AtlasTileSizePx = AtlasRT->CaptureSize;
 	}
+	UTexture2D* SplineMaskObject = nullptr;
 	if (UTexture2D* SplineMask = Component->GetSplineCoverageMask())
 	{
-		SplineMaskResource = SplineMask->GetResource();
+		SplineMaskObject = SplineMask;
 		SplineMaskCenterCm = Component->GetSplineMaskCenterCm();
 		SplineMaskHalfExtentCm = Component->GetSplineMaskHalfExtentCm();
 		SplineMaskDistanceRangeCm = Component->GetSplineMaskDistanceRangeCm();
@@ -572,8 +587,13 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 
 	FGridSampleGrassSceneRegistry& Registry = FGridSampleGrassSceneRegistry::Get();
 	FGridSampleGrassSceneProxy* Proxy = this;
-	ENQUEUE_RENDER_COMMAND(RegisterGridSampleGrassProxy)([&Registry, Proxy](FRHICommandListImmediate&)
+	ENQUEUE_RENDER_COMMAND(RegisterGridSampleGrassProxy)([&Registry, Proxy,
+		AtlasKeepAlive = TStrongObjectPtr<UGridSampleGrassImpostorAtlas>(AtlasObject),
+		SplineMaskKeepAlive = TStrongObjectPtr<UTexture2D>(SplineMaskObject)](FRHICommandListImmediate&)
 	{
+		// Copy RHI handles after queued texture reference init because an earlier game-thread snapshot can cache null.
+		Proxy->AtlasTextureReference = AtlasKeepAlive.IsValid() ? AtlasKeepAlive->TextureReference.TextureReferenceRHI : nullptr;
+		Proxy->SplineMaskTextureReference = SplineMaskKeepAlive.IsValid() ? SplineMaskKeepAlive->TextureReference.TextureReferenceRHI : nullptr;
 		Registry.Register_RenderThread(Proxy);
 	});
 }
@@ -679,7 +699,7 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 		// From the bin, never a bin-index threshold: rings can mix contents in any order.
 		const bool bImpostorBin = Bin.bIsCard != 0u;
 
-		FGridSampleGrassVertexFactory* VertexFactory = new FGridSampleGrassVertexFactory(GetScene().GetFeatureLevel());
+		FGridSampleGrassVertexFactory* VertexFactory = bImpostorBin ? new FGridSampleGrassImpostorVertexFactory(GetScene().GetFeatureLevel()) : new FGridSampleGrassVertexFactory(GetScene().GetFeatureLevel());
 		FGridSampleGrassVertexFactory::FDataType Data;
 		if (bImpostorBin)
 		{
@@ -782,7 +802,9 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	const FMaterialRenderProxy* FallbackProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 	const FMaterialRenderProxy* GeoMaterialProxy = BladeMaterialProxy ? BladeMaterialProxy : FallbackProxy;
 	const FMaterialRenderProxy* ImpMaterialProxy = ImpostorMaterialProxy ? ImpostorMaterialProxy : FallbackProxy;
-	const bool bImpostorsReady = ImpostorState.bValid && HullPositionsWrapper.VertexBufferRHI.IsValid();
+	const bool bHullBuffersReady = HullPositionsWrapper.VertexBufferRHI.IsValid() && HullUVsWrapper.VertexBufferRHI.IsValid();
+	const bool bAtlasCurrent = ImpostorState.AtlasRT.IsValid() && AtlasTextureReference.IsValid() && ImpostorState.AtlasRT->GetRHI() == AtlasTextureReference->GetReferencedTexture();
+	const bool bImpostorsReady = ImpostorState.bValid && bHullBuffersReady && bAtlasCurrent;
 	const bool bAllowDebugViewmodes = AllowDebugViewmodes();
 	const FMaterialRenderProxy* WireframeMaterialProxy = nullptr;
 
@@ -887,6 +909,26 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	}
 	LastUpdateFrame = FrameNumber;
 
+	// Resolve through stable texture references so initialization lag never captures into the fallback texture.
+	auto ResolveTexture = [](const FTextureReferenceRHIRef& Reference) -> FTextureRHIRef
+	{
+		FRHITexture* Texture = Reference.IsValid() ? Reference->GetReferencedTexture() : nullptr;
+		return Texture != FRHITextureReference::GetDefaultTexture() ? Texture : nullptr;
+	};
+	const FTextureRHIRef AtlasTexture = ResolveTexture(AtlasTextureReference);
+	bool bAtlasChanged = false;
+#if WITH_EDITOR
+	// Preview switches can replace FTextureResources after recreating the scene.
+	bAtlasChanged = ImpostorState.AtlasRT.IsValid() && ImpostorState.AtlasRT->GetRHI() != AtlasTexture.GetReference();
+	if (bAtlasChanged)
+	{
+		ImpostorState.Release();
+		HullPositionsWrapper.VertexBufferRHI.SafeRelease();
+		HullUVsWrapper.VertexBufferRHI.SafeRelease();
+	}
+#endif
+	const bool bNeedsAtlasCapture = Config.bAnyCardRing && AtlasTexture.IsValid() && !ImpostorState.bValid;
+
 	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
 	const FVector ViewDir = View.GetViewDirection();
 	const EGridSampleGrassDebugMode DebugMode = GridSampleGrassCVars::GetDebugMode();
@@ -929,7 +971,8 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 		? DensityScale == LastExpandDensityScale
 		: FMath::IsNearlyEqual(DensityScale, LastExpandDensityScale, 0.01f);
 	const bool bForceGridmapUpdate = GridSampleGrassCVars::IsGridmapUpdateForced();
-	const bool bReuseAllowed = !DebugModeForcesExpansion(DebugMode) && !bForceGridmapUpdate && ForceRing == LastExpandForceRing && ForceType == LastExpandForceType && bDensityStateUnchanged;
+	const bool bCVarStateUnchanged = ForceRing == LastExpandForceRing && ForceType == LastExpandForceType && bDensityStateUnchanged;
+	const bool bReuseAllowed = !DebugModeForcesExpansion(DebugMode) && !bForceGridmapUpdate && !bAtlasChanged && !bNeedsAtlasCapture && bCVarStateUnchanged;
 	const bool bCameraStatic = FVector::Dist(ViewOrigin, LastExpandViewOrigin) < 10.0 && (ViewDir | LastExpandViewDir) > 0.99966;
 	if (bCameraStatic && bDeformationSettled && bReuseAllowed && LastExpandRings == ResolveNumTotalRings() && InstancePooled.IsValid() && ArgsPooled.IsValid() && GridmapState.bResourcesValid)
 	{
@@ -970,11 +1013,11 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	}
 
 	// No card ring means no atlas, no dilate and no hull fit: the whole capture chain is skipped.
-	if (Config.bAnyCardRing && !ImpostorState.bValid && ClumpBuffers.Num() > 0 && AtlasRenderTargetResource)
+	if (bNeedsAtlasCapture && ClumpBuffers.Num() > 0)
 	{
 		if (!ImpostorState.AtlasRT.IsValid())
 		{
-			ImpostorState.AtlasRT = CreateRenderTarget(AtlasRenderTargetResource->GetRenderTargetTexture(), TEXT("GridSampleGrass.ImpostorAtlas"));
+			ImpostorState.AtlasRT = CreateRenderTarget(AtlasTexture, TEXT("GridSampleGrass.ImpostorAtlas"));
 		}
 		FRDGTextureRef Atlas = GraphBuilder.RegisterExternalTexture(ImpostorState.AtlasRT);
 
@@ -993,6 +1036,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 		CaptureArgs.ClumpSpreadCm = Config.Tuning.Impostor.CaptureClumpSpread * Config.MaxClumpExtentCm;
 		CaptureArgs.AlbedoTint = FVector3f(Config.Tuning.Impostor.CaptureAlbedoTint.R, Config.Tuning.Impostor.CaptureAlbedoTint.G, Config.Tuning.Impostor.CaptureAlbedoTint.B);
 		CaptureArgs.TileSizePx = AtlasTileSizePx;
+		CaptureArgs.OpacityMaskClipValue = AtlasOpacityMaskClipValue;
 		GridSampleGrassImpostor::AddCapturePasses(GraphBuilder, ImpostorState, CaptureArgs, Atlas);
 	}
 	if (ImpostorState.bValid)
@@ -1007,7 +1051,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.GridResolution = Config.GridResolution;
 	ExpandConfig.CellSizeCm = Config.CellSizeCm;
 	ExpandConfig.SlotsPerCellAxis = Config.SlotsPerCellAxis;
-	ExpandConfig.SplineMask = (SplineMaskResource && SplineMaskResource->TextureRHI.IsValid()) ? SplineMaskResource->TextureRHI.GetReference() : nullptr;
+	ExpandConfig.SplineMask = SplineMaskTextureReference.GetReference();
 	ExpandConfig.SplineMaskCenterCm = SplineMaskCenterCm;
 	ExpandConfig.SplineMaskHalfExtentCm = SplineMaskHalfExtentCm;
 	ExpandConfig.SplineMaskDistanceRangeCm = SplineMaskDistanceRangeCm;
@@ -1392,20 +1436,28 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 	const int32 NumTypes = Args.TypeMeshes.Num();
 	const int32 NumAzimuths = Args.NumAzimuths;
 	check(NumTypes > 0 && Atlas != nullptr);
+	const int32 NumHulls = NumTypes * NumAzimuths;
 
 	const FIntPoint AtlasSize = Atlas->Desc.Extent;
+	const FGridSampleGrassAtlasLayout AtlasLayout(Args.TileSizePx);
+	check(Atlas->Desc.NumMips == AtlasLayout.NumMips);
 
-	AddClearRenderTargetPass(GraphBuilder, Atlas, FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+	// Use single-mip intermediates: OpenGL cannot expose atlas mip zero and coverage cannot sample what it writes.
+	const FRDGTextureDesc CaptureDesc = FRDGTextureDesc::Create2D(AtlasSize, Atlas->Desc.Format, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+	FRDGTextureRef CaptureAtlas = GraphBuilder.CreateTexture(CaptureDesc, TEXT("GridSampleGrass.AtlasCapture"));
+	AddClearRenderTargetPass(GraphBuilder, CaptureAtlas, FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
 
 	{
 		FCapturePassParameters* PassParameters = GraphBuilder.AllocParameters<FCapturePassParameters>();
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(Atlas, ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(CaptureAtlas, ERenderTargetLoadAction::ELoad);
 		PassParameters->PS.CaptureAlbedoTint = Args.AlbedoTint;
 
-		// Copy what the lambda needs; views into Args stay valid because the proxy owns the meshes.
+		// Copy what the lambda needs. Views into Args stay valid because the proxy owns the meshes.
 		TArray<const FGridSampleGrassClumpBuffers*, TInlineAllocator<8>> TypeMeshes(Args.TypeMeshes);
 		const FVector2f LocalHalfSizeCm = Args.LocalHalfSizeCm;
 		const int32 TilePx = Args.TileSizePx;
+		const int32 TileStride = AtlasLayout.Stride;
+		const int32 TilePadding = AtlasLayout.Padding;
 		const int32 NumAz = NumAzimuths;
 		const float CapturePitch = Args.CapturePitchDegrees;
 		const int32 NumCopies = FMath::Clamp(Args.NumCaptureClumps, 1, 8);
@@ -1416,7 +1468,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 		const EShaderPlatform ShaderPlatform = Args.ShaderPlatform;
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("GridSampleGrass.ImpostorCapture %d tiles x %d clumps", NumTypes * NumAzimuths, NumCopies), PassParameters, ERDGPassFlags::Raster,
-			[TypeMeshes, LocalHalfSizeCm, TilePx, NumAz, CapturePitch, NumCopies, SpreadCm, PSParameters, ShaderPlatform](FRHICommandList& RHICmdList)
+			[TypeMeshes, LocalHalfSizeCm, TilePx, TileStride, TilePadding, NumAz, CapturePitch, NumCopies, SpreadCm, PSParameters, ShaderPlatform](FRHICommandList& RHICmdList)
 		{
 			TShaderMapRef<FGridSampleGrassCaptureVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
 			TShaderMapRef<FGridSampleGrassCapturePS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
@@ -1448,7 +1500,9 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 
 				for (int32 AzimuthIndex = 0; AzimuthIndex < NumAz; ++AzimuthIndex)
 				{
-					RHICmdList.SetViewport((float)(AzimuthIndex * TilePx), (float)(TypeIndex * TilePx), 0.0f, (float)((AzimuthIndex + 1) * TilePx), (float)((TypeIndex + 1) * TilePx), 1.0f);
+					const int32 TileX = AzimuthIndex * TileStride + TilePadding;
+					const int32 TileY = TypeIndex * TileStride + TilePadding;
+					RHICmdList.SetViewport((float)TileX, (float)TileY, 0.0f, (float)(TileX + TilePx), (float)(TileY + TilePx), 1.0f);
 
 					const float BaseAngle = (float)AzimuthIndex * 2.0f * UE_PI / (float)NumAz;
 
@@ -1470,19 +1524,78 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 		});
 	}
 
+	const FRDGTextureDesc DilateDesc = FRDGTextureDesc::Create2D(AtlasSize, Atlas->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV);
+	FRDGTextureRef Dilated = GraphBuilder.CreateTexture(DilateDesc, TEXT("GridSampleGrass.AtlasDilated"));
 	{
-		const FRDGTextureDesc DilateDesc = FRDGTextureDesc::Create2D(AtlasSize, Atlas->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV);
-		FRDGTextureRef Dilated = GraphBuilder.CreateTexture(DilateDesc, TEXT("GridSampleGrass.AtlasDilated"));
 		FGridSampleGrassDilateCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassDilateCS::FParameters>();
-		Parameters->DilateSource = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(Atlas));
+		Parameters->DilateSource = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(CaptureAtlas));
 		Parameters->DilateTarget = GraphBuilder.CreateUAV(Dilated);
 		Parameters->DilateSize = AtlasSize;
+		Parameters->DilateTile = FIntVector(AtlasLayout.Stride, AtlasLayout.Padding, AtlasLayout.CaptureSize);
 		TShaderMapRef<FGridSampleGrassDilateCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasDilate"), ERDGPassFlags::Compute, Shader, Parameters, FComputeShaderUtils::GetGroupCount(AtlasSize, (int32)FGridSampleGrassDilateCS::ThreadGroupSize));
 		AddCopyTexturePass(GraphBuilder, Dilated, Atlas);
 	}
 
-	const int32 NumHulls = NumTypes * NumAzimuths;
+	const float CoverageClipValue = FMath::Clamp(Args.OpacityMaskClipValue, 0.0f, 1.0f);
+	FRDGBufferRef BaseCoverageCounts = nullptr;
+	if (AtlasLayout.NumMips > 1)
+	{
+		BaseCoverageCounts = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumHulls), TEXT("GridSampleGrass.AtlasBaseCoverageCounts"));
+		auto* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassBaseCoverageCS::FParameters>();
+		Parameters->CoverageBase = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(Dilated));
+		Parameters->CoverageBaseCountTarget = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(BaseCoverageCounts, PF_R32_UINT));
+		Parameters->CoverageBaseTile = FIntVector(AtlasLayout.Stride, AtlasLayout.Padding, AtlasLayout.CaptureSize);
+		Parameters->CoverageTileCount = FIntPoint(NumAzimuths, NumTypes);
+		Parameters->CoverageClipValue = CoverageClipValue;
+		TShaderMapRef<FGridSampleGrassBaseCoverageCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasBaseCoverage"), Shader, Parameters, FIntVector(NumAzimuths, NumTypes, 1));
+	}
+
+	// Filter unscaled alpha between levels and keep coverage correction out of later mip inputs.
+	FRDGTextureRef PreviousRawMip = Dilated;
+	for (int32 Mip = 1; Mip < AtlasLayout.NumMips; ++Mip)
+	{
+		const FIntPoint MipExtent(AtlasSize.X >> Mip, AtlasSize.Y >> Mip);
+		const int32 MipStride = AtlasLayout.Stride >> Mip;
+		const int32 MipPadding = AtlasLayout.Padding >> Mip;
+		const int32 MipInterior = AtlasLayout.CaptureSize >> Mip;
+		const FRDGTextureDesc RawDesc = FRDGTextureDesc::Create2D(MipExtent, PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV);
+		FRDGTextureRef RawMip = GraphBuilder.CreateTexture(RawDesc, TEXT("GridSampleGrass.AtlasRawMip"));
+		{
+			auto* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassMipCS::FParameters>();
+			Parameters->MipSource = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(PreviousRawMip));
+			Parameters->MipTarget = GraphBuilder.CreateUAV(RawMip);
+			Parameters->MipExtent = MipExtent;
+			Parameters->MipTile = FIntVector(MipStride, MipPadding, MipInterior);
+			TShaderMapRef<FGridSampleGrassMipCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasMip %d", Mip), Shader, Parameters, FComputeShaderUtils::GetGroupCount(MipExtent, (int32)FGridSampleGrassMipCS::ThreadGroupSize));
+		}
+		FRDGTextureRef DilatedMip = GraphBuilder.CreateTexture(RawDesc, TEXT("GridSampleGrass.AtlasDilatedMip"));
+		{
+			auto* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassDilateCS::FParameters>();
+			Parameters->DilateSource = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(RawMip));
+			Parameters->DilateTarget = GraphBuilder.CreateUAV(DilatedMip);
+			Parameters->DilateSize = MipExtent;
+			Parameters->DilateTile = FIntVector(MipStride, MipPadding, MipInterior);
+			TShaderMapRef<FGridSampleGrassDilateCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasDilateMip %d", Mip), ERDGPassFlags::Compute, Shader, Parameters, FComputeShaderUtils::GetGroupCount(MipExtent, (int32)FGridSampleGrassDilateCS::ThreadGroupSize));
+		}
+		{
+			auto* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassMipCoverageCS::FParameters>();
+			Parameters->CoverageSource = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(DilatedMip));
+			Parameters->CoverageBaseCounts = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(BaseCoverageCounts, PF_R32_UINT));
+			Parameters->CoverageTarget = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Atlas, Mip));
+			Parameters->CoverageBaseTile = FIntVector(AtlasLayout.Stride, AtlasLayout.Padding, AtlasLayout.CaptureSize);
+			Parameters->CoverageMipTile = FIntVector(MipStride, MipPadding, MipInterior);
+			Parameters->CoverageTileCount = FIntPoint(NumAzimuths, NumTypes);
+			Parameters->CoverageClipValue = CoverageClipValue;
+			TShaderMapRef<FGridSampleGrassMipCoverageCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasCoverage %d", Mip), Shader, Parameters, FIntVector(NumAzimuths, NumTypes, 1));
+		}
+		PreviousRawMip = DilatedMip;
+	}
+
 	FRDGBufferDesc PositionsDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(float), NumHulls * NumHullVertices * 3);
 	PositionsDesc.Usage |= EBufferUsageFlags::VertexBuffer;
 	FRDGBufferRef HullPositions = GraphBuilder.CreateBuffer(PositionsDesc, TEXT("GridSampleGrass.HullPositions"));
@@ -1498,10 +1611,10 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 			for (int32 AzimuthIndex = 0; AzimuthIndex < NumAzimuths; ++AzimuthIndex)
 			{
 				FGridSampleGrassHullFitCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassHullFitCS::FParameters>();
-				Parameters->HullAtlas = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(Atlas));
+				Parameters->HullAtlas = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(Dilated));
 				Parameters->HullPositions = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(HullPositions, PF_R32_FLOAT));
 				Parameters->HullUVs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(HullUVs, PF_R32_UINT));
-				Parameters->HullTileOrigin = FIntPoint(AzimuthIndex * Args.TileSizePx, TypeIndex * Args.TileSizePx);
+				Parameters->HullTileOrigin = FIntPoint(AzimuthIndex * AtlasLayout.Stride + AtlasLayout.Padding, TypeIndex * AtlasLayout.Stride + AtlasLayout.Padding);
 				Parameters->HullTileSize = FIntPoint(Args.TileSizePx, Args.TileSizePx);
 				Parameters->HullLocalHalfSizeCm = Args.LocalHalfSizeCm;
 				Parameters->HullVertexBase = (uint32)((TypeIndex * NumAzimuths + AzimuthIndex) * NumHullVertices);
@@ -1528,4 +1641,7 @@ IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassDebugBlitPS, "/Plugin/GridSampleGrass/Pr
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassCaptureVS, "/Plugin/GridSampleGrass/Private/GridSampleGrassImpostor.usf", "CaptureMainVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassCapturePS, "/Plugin/GridSampleGrass/Private/GridSampleGrassImpostor.usf", "CaptureMainPS", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassDilateCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassImpostor.usf", "DilateMainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassMipCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassImpostor.usf", "MipMainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassBaseCoverageCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassImpostor.usf", "BaseCoverageMainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassMipCoverageCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassImpostor.usf", "MipCoverageMainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassHullFitCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassImpostor.usf", "HullFitMainCS", SF_Compute);
