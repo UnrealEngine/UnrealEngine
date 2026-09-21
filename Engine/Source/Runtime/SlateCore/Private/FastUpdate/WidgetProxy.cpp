@@ -23,7 +23,7 @@ namespace UE::Slate
 {
 	TAutoConsoleVariable<bool> CVarSlateEnableRenderTransformFastPath(
 		TEXT("Slate.EnableRenderTransformFastPath"),
-		false,
+		true,
 		TEXT("Used to enable a fast path for render transforms"),
 		ECVF_Default);
 }

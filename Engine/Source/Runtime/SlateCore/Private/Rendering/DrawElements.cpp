@@ -676,8 +676,10 @@ void FSlateCachedElementList::ClearCachedRenderBatches()
 
 	if (CachedRenderingData)
 	{
+		// Copy, don't move: the old block must keep its clip state refs so the render thread releases them after the
+		// previous frame's batches (which point at them raw) are done. Moving lets CleanupUnusedClipStates free them now.
 		FSlateCachedFastPathRenderingData* NewRenderingData = new FSlateCachedFastPathRenderingData;
-		NewRenderingData->CachedClipStates = MoveTemp(CachedRenderingData->CachedClipStates);
+		NewRenderingData->CachedClipStates = CachedRenderingData->CachedClipStates;
 
 		if (FSlateApplicationBase::IsInitialized())
 		{
