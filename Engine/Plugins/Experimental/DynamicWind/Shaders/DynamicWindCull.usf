@@ -15,8 +15,7 @@
 #include "/Plugin/DynamicWind/DynamicWindOccupancyCommon.ush"
 
 StructuredBuffer<uint>                              AssetIndexByPrimitive;  // uint16 AssetIndex (or 0xFFFF) packed 2 per uint32
-StructuredBuffer<float4>                            CullVolumes;
-StructuredBuffer<float4>                            CullVolumeEnds;
+StructuredBuffer<FDynamicWindCullVolume>             CullVolumes;
 RWStructuredBuffer<FDynamicWindVisibleInstance>     OutVisibleInstances;
 RWBuffer<uint>                                      DispatchCounters;  // see DYNAMIC_WIND_COUNTER_* slots
 RWStructuredBuffer<uint>                            ChunkWorkQueue;
@@ -33,6 +32,7 @@ uint4    ExternalVolumeRefineInfo[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES]; // x = per
 uint     ExternalVolumeMaxBlocksToWalk;  // per-level block budget; exceeding it keeps the test conservative
 #endif
 
+uint NumForces;
 uint NumCullVolumes;
 uint AssetIndexByPrimitiveSize;    // entries in AssetIndexByPrimitive (uint16 slots); bounds-check before reading
 uint MaxVisibleInstances;
@@ -89,8 +89,9 @@ void ChunkCullMain(uint ChunkId : SV_DispatchThreadID)
 
 	for (uint VolumeIndex = 0; VolumeIndex < NumCullVolumes; ++VolumeIndex)
 	{
-		const float4 Volume = CullVolumes[VolumeIndex];
-		const float4 End = CullVolumeEnds[VolumeIndex];
+		const FDynamicWindCullVolume CullVolume = CullVolumes[VolumeIndex];
+		const float4 Volume = CullVolume.PairingStart;
+		const float4 End = CullVolume.PairingEnd;
 		const bool bCone = End.w >= 0.0f;
 		if ((bCone
 				? dot(ChunkCenterWS - Volume.xyz, ChunkCenterWS - Volume.xyz)
@@ -203,6 +204,7 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 	const float3 LocalMax = InstanceData.LocalBoundsCenter + InstanceData.LocalBoundsExtent;
 
 	bool bHit = false;
+	bool bCanPromote = false;
 
 #if DYNAMIC_WIND_EXTERNAL_VOLUME_CULL
 	const float3 InstanceExtentWS = mul(InstanceData.LocalBoundsExtent, abs((float3x3)InstanceData.LocalToWorld.M));
@@ -216,19 +218,54 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 				ExternalVolumeRefineInfo[ExternalIndex].x, ExternalVolumeMaxBlocksToWalk))
 		{
 			bHit = true;
+			bCanPromote = true;
 			break;
 		}
 	}
 #endif
 
-	for (uint VolumeIndex = 0; VolumeIndex < NumCullVolumes; ++VolumeIndex)
+	// Force pairing includes propagated history, while promotion covers only the current
+	// force or an active event. Track both independently in one traversal.
+	for (uint ForceIndex = 0; ForceIndex < NumForces; ++ForceIndex)
 	{
-		const float4 Volume = CullVolumes[VolumeIndex];
-		const float4 End = CullVolumeEnds[VolumeIndex];
-		if (DynamicWindInstanceOverlapsCapsule(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, Volume, End))
+		const FDynamicWindCullVolume CullVolume = CullVolumes[ForceIndex];
+		if (!bHit && DynamicWindInstanceOverlapsCapsule(
+				InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax,
+				CullVolume.PairingStart, CullVolume.PairingEnd))
 		{
 			bHit = true;
+		}
+
+		if (!bCanPromote
+			&& CullVolume.PromotionStart.w >= 0.0f
+			&& DynamicWindInstanceOverlapsCapsule(
+				InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax,
+				CullVolume.PromotionStart, CullVolume.PromotionEnd))
+		{
+			bCanPromote = true;
+		}
+
+		if (bHit && bCanPromote)
+		{
 			break;
+		}
+	}
+
+	// Push capsules have identical pairing and promotion volumes, so one overlap test
+	// establishes both. Skip them when another source already permits promotion.
+	if (!bCanPromote)
+	{
+		for (uint VolumeIndex = NumForces; VolumeIndex < NumCullVolumes; ++VolumeIndex)
+		{
+			const FDynamicWindCullVolume CullVolume = CullVolumes[VolumeIndex];
+			if (DynamicWindInstanceOverlapsCapsule(
+					InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax,
+					CullVolume.PairingStart, CullVolume.PairingEnd))
+			{
+				bHit = true;
+				bCanPromote = true;
+				break;
+			}
 		}
 	}
 
@@ -237,12 +274,14 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 		return;
 	}
 
+
 	uint WriteIndex;
 	WaveInterlockedAddScalar_(DispatchCounters[DYNAMIC_WIND_COUNTER_VISIBLE_COUNT], 1u, WriteIndex);
 	if (WriteIndex < MaxVisibleInstances)
 	{
 		FDynamicWindVisibleInstance Visible;
 		Visible.InstanceId = InstanceId;
+		Visible.bCanPromote = bCanPromote ? 1u : 0u;
 		OutVisibleInstances[WriteIndex] = Visible;
 	}
 }

@@ -35,7 +35,7 @@ public:
 	void SetFalloffPower(float InFalloffPower);
 
 	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce")
-	void SetType(EDynamicWindForceType InType);
+	void SetBaseStrengthMode(EDynamicWindBaseStrengthMode InMode);
 
 	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce")
 	void SetBasis(EDynamicWindForceBasis InBasis);
@@ -56,16 +56,16 @@ public:
 	void SetTurbulenceRate(float InTurbulenceRate);
 
 	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce")
-	void SetExpansionSpeed(float InExpansionSpeed);
-
-	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce")
-	void SetShellDuration(float InShellDuration);
-
-	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce")
-	void SetSuctionStrength(float InSuctionStrength);
-
-	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce")
 	void SetLobeAmount(float InLobeAmount);
+
+	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce|Propagation")
+	void SetPropagationHistorySamples(int32 InSampleCount);
+
+	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce|Propagation")
+	void SetPropagationSpeed(float InPropagationSpeed);
+
+	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce|Propagation")
+	void SetPropagationCompression(float InPropagationCompression);
 
 	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
 	float GetStrength() const { return Strength; }
@@ -74,7 +74,7 @@ public:
 	float GetFalloffPower() const { return FalloffPower; }
 
 	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
-	EDynamicWindForceType GetType() const { return Type; }
+	EDynamicWindBaseStrengthMode GetBaseStrengthMode() const { return BaseStrengthMode; }
 
 	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
 	EDynamicWindForceBasis GetBasis() const { return Basis; }
@@ -93,9 +93,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
 	float GetEffectiveHalfHeight() const
 	{
-		return (Type == EDynamicWindForceType::Shockwave || Basis == EDynamicWindForceBasis::Cone)
-			? 0.0f
-			: FMath::Max(HalfHeight, 0.0f);
+		return Basis == EDynamicWindForceBasis::Cone ? 0.0f : FMath::Max(HalfHeight, 0.0f);
 	}
 
 	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
@@ -104,14 +102,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
 	float GetTurbulenceRate() const { return TurbulenceRate; }
 
-	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
-	float GetExpansionSpeed() const { return ExpansionSpeed; }
+	UFUNCTION(BlueprintPure, Category = "DynamicWindForce|Propagation")
+	int32 GetPropagationHistorySamples() const { return PropagationHistorySamples; }
 
-	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
-	float GetShellDuration() const { return ShellDuration; }
+	UFUNCTION(BlueprintPure, Category = "DynamicWindForce|Propagation")
+	float GetPropagationSpeed() const { return PropagationSpeed; }
 
-	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
-	float GetSuctionStrength() const { return SuctionStrength; }
+	UFUNCTION(BlueprintPure, Category = "DynamicWindForce|Propagation")
+	float GetPropagationCompression() const { return PropagationCompression; }
 
 	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
 	FVector GetLobeDirection() const
@@ -122,8 +120,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "DynamicWindForce")
 	float GetLobeAmount() const { return LobeAmount; }
 
-	/** Starts a wide, expanding shockwave from the component's current location. */
-	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce")
+	/** Emits the component's configured event shape using Strength as peak pressure. Requires at least two propagation-history samples. */
+	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce|Event")
+	void EmitEvent();
+
+	/** Adds a propagated temporal event to this source. Requires at least two propagation-history samples. */
+	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce|Event")
+	void EmitTemporalEvent(const FDynamicWindTemporalEventParameters& Event);
+
+	/** Emits a Friedlander event using Strength with a 0.12-second duration and unit suction. Requires at least two propagation-history samples. */
+	UFUNCTION(BlueprintCallable, Category = "DynamicWindForce|Event")
 	void TriggerShockwave();
 
 protected:
@@ -141,25 +147,37 @@ protected:
 	float FalloffPower = 2.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce")
-	EDynamicWindForceType Type = EDynamicWindForceType::Steady;
+	EDynamicWindBaseStrengthMode BaseStrengthMode = EDynamicWindBaseStrengthMode::Continuous;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce")
 	EDynamicWindForceBasis Basis = EDynamicWindForceBasis::Radial;
 
-	/** Shockwave expansion speed in centimeters per second. Must be above zero for TriggerShockwave to fire. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce", meta = (ClampMin = "1.0", EditCondition = "Type == EDynamicWindForceType::Shockwave", EditConditionHides))
-	float ExpansionSpeed = 3000.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce",
+		meta = (EditCondition = "BaseStrengthMode == EDynamicWindBaseStrengthMode::EventOnly && PropagationHistorySamples >= 2", EditConditionHides))
+	EDynamicWindTemporalEventType EventType = EDynamicWindTemporalEventType::Friedlander;
 
-	/** Duration of the shockwave shell in seconds. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce", meta = (ClampMin = "0.0", EditCondition = "Type == EDynamicWindForceType::Shockwave", EditConditionHides))
-	float ShellDuration = 0.12f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce",
+		meta = (ClampMin = "0.001", EditCondition = "BaseStrengthMode == EDynamicWindBaseStrengthMode::EventOnly && PropagationHistorySamples >= 2 && EventType != EDynamicWindTemporalEventType::Burst", EditConditionHides))
+	float EventDuration = 0.12f;
 
-	/** Multiplier for the negative pressure lobe. 1 = physical amplitude. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce", meta = (ClampMin = "0.0", ClampMax = "4.0", EditCondition = "Type == EDynamicWindForceType::Shockwave", EditConditionHides))
-	float SuctionStrength = 1.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce",
+		meta = (ClampMin = "0.0", EditCondition = "BaseStrengthMode == EDynamicWindBaseStrengthMode::EventOnly && PropagationHistorySamples >= 2 && EventType == EDynamicWindTemporalEventType::Friedlander", EditConditionHides))
+	float EventSuctionStrength = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce",
+		meta = (ClampMin = "0.0", EditCondition = "BaseStrengthMode == EDynamicWindBaseStrengthMode::EventOnly && PropagationHistorySamples >= 2 && EventType == EDynamicWindTemporalEventType::Burst", EditConditionHides))
+	float EventAttackTime = 0.05f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce",
+		meta = (ClampMin = "0.0", EditCondition = "BaseStrengthMode == EDynamicWindBaseStrengthMode::EventOnly && PropagationHistorySamples >= 2 && EventType == EDynamicWindTemporalEventType::Burst", EditConditionHides))
+	float EventHoldTime = 0.1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce",
+		meta = (ClampMin = "0.0", EditCondition = "BaseStrengthMode == EDynamicWindBaseStrengthMode::EventOnly && PropagationHistorySamples >= 2 && EventType == EDynamicWindTemporalEventType::Burst", EditConditionHides))
+	float EventDecayTime = 0.2f;
 
 	/** Extends the volume forward along the forward axis. Zero produces a sphere. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce", meta = (ClampMin = "0.0", EditCondition = "Type != EDynamicWindForceType::Shockwave && Basis != EDynamicWindForceBasis::Cone", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce", meta = (ClampMin = "0.0", EditCondition = "Basis != EDynamicWindForceBasis::Cone", EditConditionHides))
 	float HalfHeight = 0.0f;
 
 	/** Radius at which swirl tangential speed peaks, in centimeters. */
@@ -182,13 +200,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce", meta = (ClampMin = "0.0", ClampMax = "100.0"))
 	float TurbulenceRate = 1.0f;
 
+	/** Number of states retained for finite-speed propagation. Fewer than two disables history and uses the fast path. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce|Propagation", meta = (ClampMin = "0", ClampMax = "255"))
+	int32 PropagationHistorySamples = 0;
+
+	/** Propagation speed in centimeters per second. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce|Propagation", meta = (ClampMin = "1000.0", ClampMax = "100000.0", UIMin = "1000.0", UIMax = "100000.0", EditCondition = "PropagationHistorySamples >= 2", EditConditionHides))
+	float PropagationSpeed = UE::DynamicWind::DefaultPropagationSpeed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce|Propagation", meta = (ClampMin = "0.0", EditCondition = "PropagationHistorySamples >= 2", EditConditionHides))
+	float PropagationCompression = 0.0f;
+
 	//~ Begin UActorComponent Interface
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
+	virtual void BeginDestroy() override;
 	//~ End UActorComponent Interface
-
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType,
-	                            FActorComponentTickFunction* ThisTickFunction) override;
 
 	//~ Begin USceneComponent Interface
 	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags,
@@ -203,20 +230,8 @@ private:
 	void RegisterWithSubsystem();
 	void UnregisterFromSubsystem();
 	void PushUpdate();
-	bool ShouldTick() const;
-
-	/** True while a triggered shockwave is still sweeping its volume. */
-	bool IsShockwaveActive() const;
-
-	/** Seconds from trigger until the shell's trailing edge clears the furthest bone. */
-	float GetShockwaveDurationSeconds() const;
-
-	/** Retires a finished shockwave so it stops being uploaded. Returns true if it retired this call. */
-	bool UpdateShockwaveExpiry();
-
 	FDynamicWindForceParameters BuildParameters() const;
-
-	float ShockwaveStartTime = -1.0f;
+	FDynamicWindTemporalEventParameters BuildEventParameters() const;
 
 	UPROPERTY(Transient, NonTransactional)
 	FDynamicWindForceHandle Handle;

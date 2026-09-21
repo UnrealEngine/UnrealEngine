@@ -17,10 +17,7 @@ namespace
 
 UDynamicWindForceComponent::UDynamicWindForceComponent()
 {
-	PrimaryComponentTick.bCanEverTick          = true;
-	PrimaryComponentTick.bStartWithTickEnabled = false;
-	bTickInEditor                              = true;
-
+	PrimaryComponentTick.bCanEverTick = false;
 	bWantsOnUpdateTransform = true;
 
 	// Wind forces don't participate in collision; they're a spatial query primitive only.
@@ -87,8 +84,6 @@ FPrimitiveSceneProxy* UDynamicWindForceComponent::CreateSceneProxy()
 				AxisToWorld.RemoveScaling();
 				AxisToWorld.SetOrigin(Origin);
 
-				bool bDrawAxisArrow = false;
-
 				switch (Basis)
 				{
 				case EDynamicWindForceBasis::Cone:
@@ -143,12 +138,6 @@ FPrimitiveSceneProxy* UDynamicWindForceComponent::CreateSceneProxy()
 				}
 				}
 
-				if (bDrawAxisArrow)
-				{
-					FMatrix ArrowToWorld = AxisToWorld;
-					ArrowToWorld.SetOrigin(Origin + AxisX * HalfHeight);
-					DrawDirectionalArrow(PDI, ArrowToWorld, DrawColor, Radius * 0.5f, Radius * 0.08f, SDPG_World, LineThickness);
-				}
 			}
 		}
 
@@ -248,7 +237,6 @@ void UDynamicWindForceComponent::SetStrength(float InStrength)
 		return;
 	}
 	Strength = Clamped;
-	SetComponentTickEnabled(ShouldTick());
 	PushUpdate();
 }
 
@@ -263,22 +251,14 @@ void UDynamicWindForceComponent::SetFalloffPower(float InFalloffPower)
 	PushUpdate();
 }
 
-void UDynamicWindForceComponent::SetType(EDynamicWindForceType InType)
+void UDynamicWindForceComponent::SetBaseStrengthMode(EDynamicWindBaseStrengthMode InMode)
 {
-	if (Type == InType)
+	if (BaseStrengthMode == InMode)
 	{
 		return;
 	}
 
-	Type = InType;
-	if (Type != EDynamicWindForceType::Shockwave)
-	{
-		ShockwaveStartTime = -1.0f;
-	}
-
-	SetComponentTickEnabled(ShouldTick());
-	UpdateBounds();
-	MarkRenderStateDirty();
+	BaseStrengthMode = InMode;
 	PushUpdate();
 }
 
@@ -363,35 +343,6 @@ void UDynamicWindForceComponent::SetTurbulenceScale(float InTurbulenceScale)
 	PushUpdate();
 }
 
-void UDynamicWindForceComponent::SetExpansionSpeed(float InExpansionSpeed)
-{
-	const float Clamped = FMath::Max(InExpansionSpeed, 0.0f);
-	if (FMath::IsNearlyEqual(ExpansionSpeed, Clamped))
-	{
-		return;
-	}
-
-	ExpansionSpeed = Clamped;
-	if (ExpansionSpeed <= 0.0f && ShockwaveStartTime >= 0.0f)
-	{
-		ShockwaveStartTime = -1.0f;
-	}
-	SetComponentTickEnabled(ShouldTick());
-	PushUpdate();
-}
-
-void UDynamicWindForceComponent::SetShellDuration(float InShellDuration)
-{
-	const float Clamped = FMath::Max(InShellDuration, 0.0f);
-	if (FMath::IsNearlyEqual(ShellDuration, Clamped))
-	{
-		return;
-	}
-
-	ShellDuration = Clamped;
-	PushUpdate();
-}
-
 void UDynamicWindForceComponent::SetLobeAmount(float InLobeAmount)
 {
 	const float Clamped = FMath::Clamp(InLobeAmount, 0.0f, 1.0f);
@@ -406,42 +357,74 @@ void UDynamicWindForceComponent::SetLobeAmount(float InLobeAmount)
 	PushUpdate();
 }
 
-void UDynamicWindForceComponent::SetSuctionStrength(float InSuctionStrength)
+void UDynamicWindForceComponent::SetPropagationHistorySamples(int32 InSampleCount)
 {
-	const float Clamped = FMath::Clamp(InSuctionStrength, 0.0f, 4.0f);
-	if (FMath::IsNearlyEqual(SuctionStrength, Clamped))
+	const int32 Clamped = FMath::Clamp(InSampleCount, 0, 255);
+	if (PropagationHistorySamples == Clamped)
 	{
 		return;
 	}
 
-	SuctionStrength = Clamped;
+	PropagationHistorySamples = Clamped;
 	PushUpdate();
 }
 
-void UDynamicWindForceComponent::TriggerShockwave()
+void UDynamicWindForceComponent::SetPropagationSpeed(float InPropagationSpeed)
 {
-	if (Type != EDynamicWindForceType::Shockwave)
+	const float Clamped = UE::DynamicWind::ClampPropagationSpeed(InPropagationSpeed);
+	if (FMath::IsNearlyEqual(PropagationSpeed, Clamped))
 	{
-		UE_LOGF(LogDynamicWind, Warning,
-			"TriggerShockwave ignored on '%ls': Type is not Shockwave.",
-			*GetPathName());
 		return;
 	}
 
-	if (ExpansionSpeed <= 0.0f)
+	PropagationSpeed = Clamped;
+	PushUpdate();
+}
+
+void UDynamicWindForceComponent::SetPropagationCompression(float InPropagationCompression)
+{
+	const float Clamped = FMath::Max(InPropagationCompression, 0.0f);
+	if (FMath::IsNearlyEqual(PropagationCompression, Clamped))
+	{
+		return;
+	}
+
+	PropagationCompression = Clamped;
+	PushUpdate();
+}
+
+void UDynamicWindForceComponent::EmitEvent()
+{
+	EmitTemporalEvent(BuildEventParameters());
+}
+
+void UDynamicWindForceComponent::EmitTemporalEvent(const FDynamicWindTemporalEventParameters& Event)
+{
+	if (PropagationHistorySamples < 2)
 	{
 		UE_LOGF(LogDynamicWind, Warning,
-			"TriggerShockwave ignored on '%ls': ExpansionSpeed must be greater than zero.",
+			"EmitTemporalEvent ignored on '%ls': PropagationHistorySamples must be at least two.",
 			*GetPathName());
 		return;
 	}
 
 	if (UWorld* World = GetWorld())
 	{
-		ShockwaveStartTime = World->GetTimeSeconds();
 		PushUpdate();
-		SetComponentTickEnabled(ShouldTick());
+		if (UDynamicWindSubsystem* Subsystem = World->GetSubsystem<UDynamicWindSubsystem>())
+		{
+			Subsystem->EmitTemporalEvent(Handle, Event);
+		}
 	}
+}
+
+void UDynamicWindForceComponent::TriggerShockwave()
+{
+	FDynamicWindTemporalEventParameters Event;
+	Event.Type = EDynamicWindTemporalEventType::Friedlander;
+	Event.Duration = 0.12f;
+	Event.SuctionStrength = 1.0f;
+	EmitTemporalEvent(Event);
 }
 
 void UDynamicWindForceComponent::OnRegister()
@@ -454,13 +437,28 @@ void UDynamicWindForceComponent::OnRegister()
 	}
 
 	RegisterWithSubsystem();
-	SetComponentTickEnabled(ShouldTick());
 }
 
 void UDynamicWindForceComponent::OnUnregister()
 {
-	UnregisterFromSubsystem();
+	if (Handle.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UDynamicWindSubsystem* Subsystem = World->GetSubsystem<UDynamicWindSubsystem>())
+			{
+				Subsystem->QueueForceRelease(Handle);
+			}
+		}
+	}
+
 	Super::OnUnregister();
+}
+
+void UDynamicWindForceComponent::BeginDestroy()
+{
+	UnregisterFromSubsystem();
+	Super::BeginDestroy();
 }
 
 void UDynamicWindForceComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
@@ -469,88 +467,36 @@ void UDynamicWindForceComponent::OnUpdateTransform(EUpdateTransformFlags UpdateT
 	PushUpdate();
 }
 
-void UDynamicWindForceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
-	FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-
-	UpdateShockwaveExpiry();
-}
-
 #if WITH_EDITOR
 void UDynamicWindForceComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	SetComponentTickEnabled(ShouldTick());
 	UpdateBounds();
 	MarkRenderStateDirty();
 	PushUpdate();
 }
 #endif
 
-bool UDynamicWindForceComponent::ShouldTick() const
+FDynamicWindTemporalEventParameters UDynamicWindForceComponent::BuildEventParameters() const
 {
-	return IsShockwaveActive();
-}
-
-bool UDynamicWindForceComponent::IsShockwaveActive() const
-{
-	return Type == EDynamicWindForceType::Shockwave
-		&& ShockwaveStartTime >= 0.0f
-		&& ExpansionSpeed > 0.0f;
-}
-
-float UDynamicWindForceComponent::GetShockwaveDurationSeconds() const
-{
-	if (!IsShockwaveActive())
-	{
-		return 0.0f;
-	}
-
-	// Extent and wavefront speed both scale by (1 + LobeAmount * cos(theta)), so the lobe cancels out
-	// of the time for the front to reach the edge: it is Radius / ExpansionSpeed in every direction.
-	// The lobe only stretches how long the trailing edge takes to follow, which is worst directly
-	// behind it. Floor that scale well above the shader's 1e-3 -- a fully pinched rear lobe has almost
-	// no extent left to clear, so waiting on it would keep the component ticking for nothing.
-	const float SweepSeconds = GetScaledSphereRadius() / ExpansionSpeed;
-	const float EffectiveLobeAmount = (Basis == EDynamicWindForceBasis::Radial)
-		? FMath::Clamp(LobeAmount, 0.0f, 1.0f)
-		: 0.0f;
-	const float SlowLobeScale = FMath::Max(1.0f - EffectiveLobeAmount, 0.25f);
-	return SweepSeconds + FMath::Max(ShellDuration, 0.0f) / SlowLobeScale;
-}
-
-bool UDynamicWindForceComponent::UpdateShockwaveExpiry()
-{
-	if (!IsShockwaveActive())
-	{
-		return false;
-	}
-
-	const UWorld* World = GetWorld();
-	if (!World || World->GetTimeSeconds() - ShockwaveStartTime < GetShockwaveDurationSeconds())
-	{
-		return false;
-	}
-
-	ShockwaveStartTime = -1.0f;
-	PushUpdate();
-	SetComponentTickEnabled(ShouldTick());
-	return true;
+	FDynamicWindTemporalEventParameters Event;
+	Event.Type = EventType;
+	Event.Duration = EventDuration;
+	Event.SuctionStrength = EventSuctionStrength;
+	Event.AttackTime = EventAttackTime;
+	Event.HoldTime = EventHoldTime;
+	Event.DecayTime = EventDecayTime;
+	return Event;
 }
 
 FDynamicWindForceParameters UDynamicWindForceComponent::BuildParameters() const
 {
 	FDynamicWindForceParameters Params;
-	Params.Type         = Type;
+	Params.BaseStrengthMode = BaseStrengthMode;
 	Params.Origin       = GetComponentLocation();
 	Params.Radius         = GetScaledSphereRadius();
 	Params.Strength       = Strength;
 	Params.FalloffPower   = FalloffPower;
-	Params.StartTime      = (Type == EDynamicWindForceType::Shockwave) ? ShockwaveStartTime : -1.0f;
-	Params.ExpansionSpeed = ExpansionSpeed;
-	Params.ShellDuration  = ShellDuration;
-	Params.SuctionStrength = SuctionStrength;
 	Params.LobeDirection  = GetLobeDirection();
 	Params.LobeAmount     = FMath::Clamp(LobeAmount, 0.0f, 1.0f);
 	Params.Basis          = Basis;
@@ -559,6 +505,9 @@ FDynamicWindForceParameters UDynamicWindForceComponent::BuildParameters() const
 	Params.HalfHeight = GetEffectiveHalfHeight();
 	Params.TurbulenceScale = TurbulenceScale;
 	Params.TurbulenceRate = TurbulenceRate;
+	Params.PropagationHistorySamples = PropagationHistorySamples;
+	Params.PropagationSpeed = PropagationSpeed;
+	Params.PropagationCompression = PropagationCompression;
 	return Params;
 }
 
@@ -573,6 +522,12 @@ void UDynamicWindForceComponent::RegisterWithSubsystem()
 	UDynamicWindSubsystem* Subsystem = World->GetSubsystem<UDynamicWindSubsystem>();
 	if (!Subsystem)
 	{
+		return;
+	}
+
+	if (Handle.IsValid() && Subsystem->CancelForceRelease(Handle))
+	{
+		Subsystem->UpdateForce(Handle, BuildParameters());
 		return;
 	}
 
@@ -597,7 +552,7 @@ void UDynamicWindForceComponent::UnregisterFromSubsystem()
 
 void UDynamicWindForceComponent::PushUpdate()
 {
-	if (!Handle.IsValid())
+	if (!IsRegistered() || !Handle.IsValid())
 	{
 		return;
 	}

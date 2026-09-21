@@ -44,8 +44,6 @@ namespace
 
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 		{
-			TSharedRef<IPropertyHandle> TypeHandle = DetailBuilder.GetProperty(TEXT("Type"));
-
 			TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
 			DetailBuilder.GetObjectsBeingCustomized(CustomizedObjects);
 
@@ -59,26 +57,31 @@ namespace
 			}
 
 			IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("DynamicWindForce"));
-			Category.AddCustomRow(LOCTEXT("TriggerShockwaveFilter", "Trigger Shockwave"))
-			.Visibility(TAttribute<EVisibility>::CreateLambda([TypeHandle]()
+			Category.AddCustomRow(LOCTEXT("EmitEventFilter", "Emit Event"))
+			.Visibility(TAttribute<EVisibility>::CreateLambda([Components]()
 			{
-				uint8 TypeValue = 0;
-				return TypeHandle->GetValue(TypeValue) == FPropertyAccess::Success
-					&& static_cast<EDynamicWindForceType>(TypeValue) == EDynamicWindForceType::Shockwave
-					? EVisibility::Visible
-					: EVisibility::Collapsed;
+				for (const TWeakObjectPtr<UDynamicWindForceComponent>& Component : Components)
+				{
+					if (Component.IsValid()
+						&& Component->GetBaseStrengthMode() == EDynamicWindBaseStrengthMode::EventOnly
+						&& Component->GetPropagationHistorySamples() >= 2)
+					{
+						return EVisibility::Visible;
+					}
+				}
+				return EVisibility::Collapsed;
 			}))
 			.WholeRowContent()
 			[
 				SNew(SButton)
-				.Text(LOCTEXT("TriggerShockwaveButton", "Trigger Shockwave"))
+				.Text(LOCTEXT("EmitEventButton", "Emit Event"))
 				.OnClicked_Lambda([Components]()
 				{
 					for (const TWeakObjectPtr<UDynamicWindForceComponent>& Component : Components)
 					{
 						if (Component.IsValid())
 						{
-							Component->TriggerShockwave();
+							Component->EmitEvent();
 						}
 					}
 					return FReply::Handled();

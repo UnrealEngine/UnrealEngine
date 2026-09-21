@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DynamicWindProvider.h"
+#include "DynamicWindLog.h"
 #include "DynamicWindDebugView.h"
 #include "DynamicWindTracksHUD.h"
 #include "DynamicWindData.h"
 #include "DynamicWindSkeletalData.h"
-#include "DynamicWindLog.h"
 #include "Animation/Skeleton.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "UObject/UObjectIterator.h"
@@ -816,6 +816,29 @@ static void DynamicWindModifyCompilationEnvironment(const FGlobalShaderPermutati
 	OutEnvironment.SetDefine(TEXT("BONES_PER_GROUP"), BonesPerGroup);
 }
 
+template <typename ElementType, typename UploaderType>
+void StageStructuredBufferUpload(TConstArrayView<ElementType> Source, TUniquePtr<UploaderType>& OutUploader)
+{
+	OutUploader = MakeUnique<UploaderType>();
+	if (!Source.IsEmpty())
+	{
+		TArrayView<ElementType> Destination = OutUploader->AddMultiple_GetRef(0, Source.Num());
+		FMemory::Memcpy(Destination.GetData(), Source.GetData(), Source.Num() * sizeof(ElementType));
+	}
+}
+
+template <typename BufferType, typename UploaderType>
+FRDGBufferRef UploadOrResizeStructuredBuffer(FRDGBuilder& GraphBuilder, BufferType& Buffer, TUniquePtr<UploaderType>& Uploader, int32 NumElements)
+{
+	if (Uploader.IsValid())
+	{
+		FRDGBufferRef BufferRDG = Uploader->ResizeAndUploadTo(GraphBuilder, Buffer, FMath::Max(1, NumElements));
+		Uploader = nullptr;
+		return BufferRDG;
+	}
+	return Buffer.ResizeBufferIfNeeded(GraphBuilder, FMath::Max(1, NumElements));
+}
+
 class FDynamicWindConcatenateScatterCS : public FGlobalShader
 {
 public:
@@ -901,6 +924,8 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DirectionalBoneDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindForce>, ForceBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindForceHistorySample>, ForceHistoryBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindForceTemporalEventData>, TemporalEventBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindPushCapsule>, PushCapsuleBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindBendState>, BendStateBufferUAV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindWorldState>, WorldStateBufferSRV)
@@ -2418,10 +2443,64 @@ int32 FDynamicWindTransformProvider::UpdateParameters(const FDynamicWindParamete
 	return INDEX_NONE;
 }
 
-void FDynamicWindTransformProvider::SetForces(TArray<FDynamicWindForce>&& InForces)
+void FDynamicWindTransformProvider::SetForces(TArray<FDynamicWindForceSourceDesc>&& InForces)
 {
 	check(IsInRenderingThread());
-	Forces = MoveTemp(InForces);
+	ForceSources = MoveTemp(InForces);
+
+	const double TimeSeconds = Scene.GetWorld()->GetTimeSeconds();
+	TSet<uint64> ActiveSourceIds;
+	ActiveSourceIds.Reserve(ForceSources.Num());
+
+	for (const FDynamicWindForceSourceDesc& Source : ForceSources)
+	{
+		ActiveSourceIds.Add(Source.SourceId);
+		ForceSourceStates.FindOrAdd(Source.SourceId).Synchronize(Source, TimeSeconds);
+	}
+
+	for (TMap<uint64, FDynamicWindForceSourceHistory>::TIterator It(ForceSourceStates); It; ++It)
+	{
+		if (!ActiveSourceIds.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void FDynamicWindTransformProvider::EmitTemporalEvent(uint64 SourceId, const FDynamicWindTemporalEventParameters& EventParameters)
+{
+	check(IsInRenderingThread());
+
+	if (FDynamicWindForceSourceHistory* SourceHistory = ForceSourceStates.Find(SourceId))
+	{
+		SourceHistory->EmitTemporalEvent(EventParameters, Scene.GetWorld()->GetTimeSeconds());
+	}
+}
+
+void FDynamicWindTransformProvider::RebuildForceHistory(double TimeSeconds)
+{
+	Forces.Reset(ForceSources.Num());
+#if UE_ENABLE_DEBUG_DRAWING
+	DebugForceSourceIds.Reset(ForceSources.Num());
+#endif
+	ForceHistory.Reset();
+	TemporalEventData.Reset();
+
+	for (const FDynamicWindForceSourceDesc& Source : ForceSources)
+	{
+		FDynamicWindForce Force;
+		FDynamicWindForceSourceHistory& SourceHistory = ForceSourceStates.FindChecked(Source.SourceId);
+		if (SourceHistory.Rebuild(TimeSeconds, ForceHistory, TemporalEventData, Force))
+		{
+			Forces.Add(Force);
+#if UE_ENABLE_DEBUG_DRAWING
+			DebugForceSourceIds.Add(Source.SourceId);
+#endif
+		}
+	}
+
+	StageStructuredBufferUpload(MakeConstArrayView(ForceHistory), ForceHistoryUploader);
+	StageStructuredBufferUpload(MakeConstArrayView(TemporalEventData), TemporalEventUploader);
 }
 
 void FDynamicWindTransformProvider::SetPushCapsules(TArray<FDynamicWindPushCapsule>&& InCapsules)
@@ -2697,8 +2776,7 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceHierarchyParameters, InstanceHierarchyParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumes)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumeEnds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindCullVolume>, CullVolumes)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, ChunkWorkQueue)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, ChunkIndirectArgs)
 		SHADER_PARAMETER(uint32, NumCullVolumes)
@@ -2736,12 +2814,12 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AssetIndexByPrimitive)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumes)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumeEnds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindCullVolume>, CullVolumes)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ChunkWorkQueueSRV)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindVisibleInstance>, OutVisibleInstances)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DispatchCounters)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+		SHADER_PARAMETER(uint32, NumForces)
 		SHADER_PARAMETER(uint32, NumCullVolumes)
 		SHADER_PARAMETER(uint32, AssetIndexByPrimitiveSize)
 		SHADER_PARAMETER(uint32, MaxVisibleInstances)
@@ -2825,8 +2903,7 @@ class FDynamicWindReconcileCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindTrackSlot>, TrackSlots)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindHashEntry>, HashTable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, SlotBitmap)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumes)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullVolumeEnds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindCullVolume>, CullVolumes)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindForce>, Forces)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindPushCapsule>, PushCapsules)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FDynamicWindForce>, PerSlotForces)
@@ -2949,10 +3026,12 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	// ============================================================
 
 	const float DeltaSeconds = Scene.GetWorld()->GetDeltaSeconds();
-	const float TimeSeconds  = Scene.GetWorld()->GetTimeSeconds();
+	const double TimeSeconds = Scene.GetWorld()->GetTimeSeconds();
 
 	const float GracePeriodSeconds  = FMath::Max(CVarDynamicWindDemoteGracePeriod.GetValueOnAnyThread(), 0.0f);
 	const float FadeDurationSeconds = FMath::Max(CVarDynamicWindDemoteFadeDuration.GetValueOnAnyThread(), 0.0f);
+
+	RebuildForceHistory(TimeSeconds);
 
 	float WindSpeed = 0.0f;
 	float WindAmplitude = 0.0f;
@@ -3203,42 +3282,45 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	// Reconcile relies on this ordering (Forces in [0..NumForces), capsules after).
 	const uint32 NumCullVolumes = uint32(Forces.Num() + PushCapsules.Num());
 
-	TArrayView<FVector4f> CullVolumes = GraphBuilder.AllocPODArrayView<FVector4f>(FMath::Max(NumCullVolumes, 1u));
-	TArrayView<FVector4f> CullVolumeEnds = GraphBuilder.AllocPODArrayView<FVector4f>(FMath::Max(NumCullVolumes, 1u));
+	TArrayView<FDynamicWindCullVolume> CullVolumes = GraphBuilder.AllocPODArrayView<FDynamicWindCullVolume>(
+		FMath::Max(NumCullVolumes, 1u));
 	{
-		CullVolumes[0] = FVector4f::Zero();
-		CullVolumeEnds[0] = FVector4f(0.0f, 0.0f, 0.0f, -1.0f);
+		CullVolumes[0].PairingStart = FVector4f::Zero();
+		CullVolumes[0].PairingEnd = FVector4f(0.0f, 0.0f, 0.0f, -1.0f);
+		CullVolumes[0].PromotionStart = FVector4f(0.0f, 0.0f, 0.0f, -1.0f);
+		CullVolumes[0].PromotionEnd = FVector4f(0.0f, 0.0f, 0.0f, -1.0f);
 
 		uint32 WriteIdx = 0;
 		for (const FDynamicWindForce& Force : Forces)
 		{
-			const uint32 ForceBasis = Force.PackedFlags & DYNAMIC_WIND_FORCE_BASIS_MASK;
-			const float LobeAmount = (ForceBasis == DYNAMIC_WIND_FORCE_BASIS_RADIAL)
-				? FMath::Clamp(Force.LobeAmount, 0.0f, 1.0f)
-				: 0.0f;
-			float CullRadius = Force.Radius * FMath::Sqrt(1.0f + LobeAmount * LobeAmount);
-			float ConeCosHalfAngle = -1.0f;
-			FVector3f CullStart = Force.Origin
-				+ Force.LobeDirection * (Force.Radius * LobeAmount);
-			FVector3f CullEnd = CullStart
-				+ Force.LobeDirection * Force.HalfHeight;
-
-			if (ForceBasis == DYNAMIC_WIND_FORCE_BASIS_CONE)
-			{
-				const float HalfAngleRadians = FMath::Clamp(Force.LobeAmount, 0.0f, UE_HALF_PI);
-				CullRadius = Force.Radius;
-				CullStart  = Force.Origin;
-				CullEnd    = Force.Origin + Force.LobeDirection * Force.Radius;
-				ConeCosHalfAngle = FMath::Cos(HalfAngleRadians);
-			}
-			CullVolumes[WriteIdx] = FVector4f(CullStart.X, CullStart.Y, CullStart.Z, CullRadius);
-			CullVolumeEnds[WriteIdx++] = FVector4f(CullEnd.X, CullEnd.Y, CullEnd.Z, ConeCosHalfAngle);
+			const uint32 HistoryCount = GetForceHistoryCount(Force);
+			const uint32 HistoryOffset = GetForceHistoryOffset(Force);
+			const TConstArrayView<FDynamicWindForceHistorySample> History = HistoryCount >= 2u
+				? MakeArrayView(ForceHistory).Slice(HistoryOffset, HistoryCount)
+				: TConstArrayView<FDynamicWindForceHistorySample>();
+			const TConstArrayView<FDynamicWindForceTemporalEventData> Events = Force.TemporalEventCount > 0u
+				? MakeArrayView(TemporalEventData).Slice(Force.TemporalEventOffset, Force.TemporalEventCount)
+				: TConstArrayView<FDynamicWindForceTemporalEventData>();
+			CullVolumes[WriteIdx++] = UE::DynamicWind::BuildForceCullVolume(Force, History, Events);
 		}
+
+#if UE_ENABLE_DEBUG_DRAWING
+		DebugForceCullVolumes.Reset(Forces.Num());
+		DebugForceCullVolumeEnds.Reset(Forces.Num());
+		for (uint32 ForceIndex = 0; ForceIndex < uint32(Forces.Num()); ++ForceIndex)
+		{
+			DebugForceCullVolumes.Add(CullVolumes[ForceIndex].PairingStart);
+			DebugForceCullVolumeEnds.Add(CullVolumes[ForceIndex].PairingEnd);
+		}
+#endif
 
 		for (const FDynamicWindPushCapsule& Capsule : PushCapsules)
 		{
-			CullVolumes[WriteIdx] = FVector4f(Capsule.A.X, Capsule.A.Y, Capsule.A.Z, Capsule.Radius);
-			CullVolumeEnds[WriteIdx++] = FVector4f(Capsule.B.X, Capsule.B.Y, Capsule.B.Z, -1.0f);
+			CullVolumes[WriteIdx].PairingStart = FVector4f(Capsule.A.X, Capsule.A.Y, Capsule.A.Z, Capsule.Radius);
+			CullVolumes[WriteIdx].PairingEnd = FVector4f(Capsule.B.X, Capsule.B.Y, Capsule.B.Z, -1.0f);
+			CullVolumes[WriteIdx].PromotionStart = CullVolumes[WriteIdx].PairingStart;
+			CullVolumes[WriteIdx].PromotionEnd = CullVolumes[WriteIdx].PairingEnd;
+			++WriteIdx;
 		}
 	}
 
@@ -3432,8 +3514,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	FRDGBufferRef ChunkWorkQueueRDG        = nullptr;
 	FRDGBufferRef ChunkIndirectArgsRDG     = nullptr;
-	FRDGBufferRef ForceBufferRDG        = nullptr;
-	FRDGBufferRef PushCapsuleBufferRDG  = nullptr;
+	FRDGBufferRef ForceBufferRDG           = nullptr;
+	FRDGBufferRef ForceHistoryBufferRDG    = nullptr;
+	FRDGBufferRef TemporalEventBufferRDG   = nullptr;
+	FRDGBufferRef PushCapsuleBufferRDG     = nullptr;
 	FRDGBufferRef PerSlotForcesRDG         = nullptr;
 	FRDGBufferRef PerSlotPushCapsulesRDG   = nullptr;
 	uint32 MaxVisibleInstances             = 0;
@@ -3483,6 +3567,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			TEXT("DynamicWind.VisibleInstances"));
 
 		ForceBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.Forces"), Forces, ERDGInitialDataFlags::NoCopy);
+		ForceHistoryBufferRDG = UploadOrResizeStructuredBuffer(GraphBuilder, ForceHistoryBuffer, ForceHistoryUploader, ForceHistory.Num());
+		TemporalEventBufferRDG = UploadOrResizeStructuredBuffer(GraphBuilder, TemporalEventBuffer, TemporalEventUploader, TemporalEventData.Num());
 
 		PushCapsuleBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.PushCapsules"), PushCapsules, ERDGInitialDataFlags::NoCopy);
 
@@ -3497,6 +3583,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	else
 	{
 		PerSlotForcesRDG       = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.EmptyForces"),       TArray<UE::HLSL::FDynamicWindForce>());
+		ForceHistoryBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.EmptyForceHistory"), TArray<UE::HLSL::FDynamicWindForceHistorySample>());
+		TemporalEventBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.EmptyTemporalEvents"), TArray<UE::HLSL::FDynamicWindForceTemporalEventData>());
 		PerSlotPushCapsulesRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.EmptyPushCapsules"), TArray<UE::HLSL::FDynamicWindPushCapsule>());
 	}
 
@@ -3652,10 +3740,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			TEXT("DynamicWind.CullVolumes"),
 			MakeConstArrayView(CullVolumes),
 			ERDGInitialDataFlags::NoCopy);
-		FRDGBufferRef CullVolumeEndsRDG = CreateStructuredBuffer(GraphBuilder,
-			TEXT("DynamicWind.CullVolumeEnds"),
-			MakeConstArrayView(CullVolumeEnds),
-			ERDGInitialDataFlags::NoCopy);
 
 		if (SceneCullingRenderer && SceneCullingRenderer->IsEnabled())
 		{
@@ -3677,7 +3761,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ChunkPassParameters->InstanceHierarchyParameters = InstanceHierarchyParameters;
 				ChunkPassParameters->GPUScene          = Scene.GPUScene.GetShaderParameters(GraphBuilder);
 				ChunkPassParameters->CullVolumes       = GraphBuilder.CreateSRV(CullVolumesRDG);
-				ChunkPassParameters->CullVolumeEnds   = GraphBuilder.CreateSRV(CullVolumeEndsRDG);
 				ChunkPassParameters->ChunkWorkQueue    = GraphBuilder.CreateUAV(ChunkWorkQueueRDG);
 				ChunkPassParameters->ChunkIndirectArgs = GraphBuilder.CreateUAV(ChunkIndirectArgsRDG, PF_R32_UINT);
 				ChunkPassParameters->NumCullVolumes    = NumCullVolumes;
@@ -3705,11 +3788,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			InstancePassParameters->AssetIndexByPrimitive     = GraphBuilder.CreateSRV(AssetIndexByPrimitiveRDG);
 			InstancePassParameters->AssetIndexByPrimitiveSize = AssetIndexByPrimitiveSize;
 			InstancePassParameters->CullVolumes               = GraphBuilder.CreateSRV(CullVolumesRDG);
-			InstancePassParameters->CullVolumeEnds           = GraphBuilder.CreateSRV(CullVolumeEndsRDG);
 			InstancePassParameters->ChunkWorkQueueSRV         = GraphBuilder.CreateSRV(ChunkWorkQueueRDG);
 			InstancePassParameters->OutVisibleInstances       = GraphBuilder.CreateUAV(VisibleInstancesRDG);
 			InstancePassParameters->DispatchCounters          = DispatchCountersUAV;
 			InstancePassParameters->IndirectArgs              = ChunkIndirectArgsRDG;
+			InstancePassParameters->NumForces                 = uint32(Forces.Num());
 			InstancePassParameters->NumCullVolumes            = NumCullVolumes;
 			InstancePassParameters->MaxVisibleInstances       = MaxVisibleInstances;
 			InstancePassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
@@ -3748,7 +3831,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ReconcilePassParameters->CurrentFrame         = uint32(CurrentFrame);
 		ReconcilePassParameters->MaxVisibleInstances  = MaxVisibleInstances;
 		ReconcilePassParameters->CullVolumes          = GraphBuilder.CreateSRV(CullVolumesRDG);
-		ReconcilePassParameters->CullVolumeEnds      = GraphBuilder.CreateSRV(CullVolumeEndsRDG);
 		ReconcilePassParameters->Forces               = GraphBuilder.CreateSRV(ForceBufferRDG);
 		ReconcilePassParameters->PushCapsules         = GraphBuilder.CreateSRV(PushCapsuleBufferRDG);
 		ReconcilePassParameters->PerSlotForces        = GraphBuilder.CreateUAV(PerSlotForcesRDG);
@@ -3849,6 +3931,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->BoneDataBuffer         = BoneDataBufferSRV;
 			PassParameters->DirectionalBoneDataBuffer = DirectionalBoneDataBufferSRV;
 			PassParameters->ForceBuffer            = GraphBuilder.CreateSRV(PerSlotForcesRDG);
+			PassParameters->ForceHistoryBuffer     = GraphBuilder.CreateSRV(ForceHistoryBufferRDG);
+			PassParameters->TemporalEventBuffer    = GraphBuilder.CreateSRV(TemporalEventBufferRDG);
 			PassParameters->PushCapsuleBuffer      = GraphBuilder.CreateSRV(PerSlotPushCapsulesRDG);
 			PassParameters->BendStateBufferUAV     = GraphBuilder.CreateUAV(BendStateBufferRDG);
 			PassParameters->WorldStateBufferSRV    = GraphBuilder.CreateSRV(WorldStateBufferRDG);
@@ -3867,7 +3951,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				GET_SCALAR_ARRAY_ELEMENT(PassParameters->ExternalVelocityToMeters, ExternalIndex) = ExternalVolume.VelocityToMeters;
 			}
 
-			PassParameters->Time                   = TimeSeconds;
+			PassParameters->Time                   = float(TimeSeconds);
 			PassParameters->DeltaTime              = DeltaSeconds;
 			PassParameters->WindSpeed              = WindSpeed;
 			PassParameters->WindAmplitude          = WindAmplitude;

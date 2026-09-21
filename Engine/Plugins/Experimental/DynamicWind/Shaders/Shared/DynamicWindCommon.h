@@ -46,6 +46,14 @@
 #define DYNAMIC_WIND_FORCE_BASIS_SWIRL       2u
 #define DYNAMIC_WIND_FORCE_BASIS_CONE        3u
 #define DYNAMIC_WIND_FORCE_BASIS_MASK        0x3u
+#define DYNAMIC_WIND_FORCE_HISTORY_OFFSET_SHIFT 2u
+#define DYNAMIC_WIND_FORCE_HISTORY_OFFSET_MASK  0x003FFFFCu
+#define DYNAMIC_WIND_FORCE_HISTORY_COUNT_SHIFT               24u
+#define DYNAMIC_WIND_FORCE_HISTORY_COUNT_MASK                0xFF000000u
+
+#define DYNAMIC_WIND_TEMPORAL_EVENT_FRIEDLANDER 0u
+#define DYNAMIC_WIND_TEMPORAL_EVENT_PULSE       1u
+#define DYNAMIC_WIND_TEMPORAL_EVENT_BURST       2u
 
 // Upper bound on per-asset MaxActiveInstances. HashCapacity = RoundUpToPowerOfTwo(N * 2)
 // is packed into the high 16 bits of FDynamicWindAssetInfo::PackedMaxActiveAndHashCap;
@@ -125,9 +133,9 @@ struct FDynamicWindForce
 	float3 Origin;
 	float  Strength;
 	float  Radius;
-	float  ShellWidth;
-	float  StartTime;
-	float  ExpansionSpeed;
+	uint   TemporalEventOffset;
+	uint   TemporalEventCount;
+	float  Reserved0;
 	float3 LobeDirection;
 	float  LobeAmount;
 	float  HalfHeight;
@@ -135,6 +143,40 @@ struct FDynamicWindForce
 	uint   PackedFalloffAndLobe;
 	uint   PackedTurbulence;
 };
+
+struct FDynamicWindForceHistorySample
+{
+	float3 Origin;
+	float  Strength;
+	float3 LobeDirection;
+	float  Radius;
+	float  HalfHeight;
+	uint   PackedFalloffAndLobe;
+	float  SampleTime;
+	float  PropagationSpeed;
+	uint   PackedCompression;
+	float3 SourceVelocity;
+};
+
+struct FDynamicWindForceTemporalEventData
+{
+	float3 Origin;
+	float  StartTime;
+	float  Strength;
+	float  PropagationSpeed;
+	float  Duration;
+	float  SuctionStrength;
+	float  AttackTime;
+	float  HoldTime;
+	float  DecayTime;
+	uint   Type;
+};
+
+#ifdef __cplusplus
+static_assert(sizeof(FDynamicWindForce) == 64, "Force records remain one 64-byte cache line.");
+static_assert(sizeof(FDynamicWindForceHistorySample) == 64, "Force history records must match the structured-buffer stride.");
+static_assert(sizeof(FDynamicWindForceTemporalEventData) == 48, "Temporal event data must match the structured-buffer stride.");
+#endif
 
 struct FDynamicWindPushCapsule
 {
@@ -284,6 +326,15 @@ struct FDynamicWindAssetInfo
 struct FDynamicWindVisibleInstance
 {
 	uint InstanceId;
+	uint bCanPromote;
+};
+
+struct FDynamicWindCullVolume
+{
+	float4 PairingStart;
+	float4 PairingEnd;
+	float4 PromotionStart;
+	float4 PromotionEnd;
 };
 
 struct FDynamicWindHeaderEmitDesc
@@ -337,17 +388,22 @@ using FDynamicWindDebugBoneData        = UE::HLSL::FDynamicWindDebugBoneData;
 using FDynamicWindLeafTrackHeader      = UE::HLSL::FDynamicWindLeafTrackHeader;
 using FDynamicWindLeafPathNode         = UE::HLSL::FDynamicWindLeafPathNode;
 using FDynamicWindForce                = UE::HLSL::FDynamicWindForce;
+using FDynamicWindForceHistorySample   = UE::HLSL::FDynamicWindForceHistorySample;
+using FDynamicWindForceTemporalEventData  = UE::HLSL::FDynamicWindForceTemporalEventData;
 using FDynamicWindPushCapsule          = UE::HLSL::FDynamicWindPushCapsule;
 using FDynamicWindBendState            = UE::HLSL::FDynamicWindBendState;
 using FDynamicWindWorldState           = UE::HLSL::FDynamicWindWorldState;
 using FDynamicWindIntegrateOutput      = UE::HLSL::FDynamicWindIntegrateOutput;
 using FDynamicWindLeafPathHeader       = UE::HLSL::FDynamicWindLeafPathHeader;
 using FDynamicWindIntegrateTrackHeader = UE::HLSL::FDynamicWindIntegrateTrackHeader;
-using FDynamicWindTrackSlot           = UE::HLSL::FDynamicWindTrackSlot;
-using FDynamicWindHashEntry           = UE::HLSL::FDynamicWindHashEntry;
-using FDynamicWindAssetInfo        = UE::HLSL::FDynamicWindAssetInfo;
+using FDynamicWindTrackSlot            = UE::HLSL::FDynamicWindTrackSlot;
+using FDynamicWindHashEntry            = UE::HLSL::FDynamicWindHashEntry;
+using FDynamicWindAssetInfo            = UE::HLSL::FDynamicWindAssetInfo;
 using FDynamicWindVisibleInstance      = UE::HLSL::FDynamicWindVisibleInstance;
-using FDynamicWindHeaderEmitDesc      = UE::HLSL::FDynamicWindHeaderEmitDesc;
+using FDynamicWindCullVolume           = UE::HLSL::FDynamicWindCullVolume;
+using FDynamicWindHeaderEmitDesc       = UE::HLSL::FDynamicWindHeaderEmitDesc;
+
+static_assert(sizeof(FDynamicWindCullVolume) == 64, "Cull volume record must remain one 64-byte cache line.");
 
 // C++ setters for packed fields
 
@@ -373,7 +429,43 @@ inline void SetBoneParentIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedPare
 inline void SetBoneIsTrunkBone(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(1u << 16)) | ((V & 1u) << 16); }
 inline void SetBoneSimulationGroupIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(0x7Fu << 17)) | ((V & 0x7Fu) << 17); }
 inline void SetForceBasis(FDynamicWindForce& F, uint32 V) { F.PackedFlags = (F.PackedFlags & ~DYNAMIC_WIND_FORCE_BASIS_MASK) | (V & DYNAMIC_WIND_FORCE_BASIS_MASK); }
+
+inline void SetForceHistoryRange(FDynamicWindForce& F, uint32 Offset, uint32 Count)
+{
+	check(Offset <= (DYNAMIC_WIND_FORCE_HISTORY_OFFSET_MASK >> DYNAMIC_WIND_FORCE_HISTORY_OFFSET_SHIFT));
+	check(Count <= 0xFFu);
+	F.PackedFlags = (F.PackedFlags & ~(DYNAMIC_WIND_FORCE_HISTORY_OFFSET_MASK | DYNAMIC_WIND_FORCE_HISTORY_COUNT_MASK))
+		| (Offset << DYNAMIC_WIND_FORCE_HISTORY_OFFSET_SHIFT)
+		| (Count << DYNAMIC_WIND_FORCE_HISTORY_COUNT_SHIFT);
+}
+
 inline void SetForceFalloffAndLobe(FDynamicWindForce& F, float FalloffPower, float SuctionStrength) { F.PackedFalloffAndLobe = FFloat16(FalloffPower).Encoded | (uint32(FFloat16(SuctionStrength).Encoded) << 16); }
+inline void SetForceHistoryFalloffAndLobe(FDynamicWindForceHistorySample& F, float FalloffPower, float LobeAmount) { F.PackedFalloffAndLobe = FFloat16(FalloffPower).Encoded | (uint32(FFloat16(LobeAmount).Encoded) << 16); }
+
+inline float DecodeDynamicWindHalf(uint16 Bits)
+{
+	// FFloat16(float) converts a numeric value; encoded bits must be assigned explicitly.
+	FFloat16 Value;
+	Value.Encoded = Bits;
+	return Value.GetFloat();
+}
+
+inline uint32 GetForceBasis(const FDynamicWindForce& F) { return F.PackedFlags & DYNAMIC_WIND_FORCE_BASIS_MASK; }
+inline uint32 GetForceHistoryOffset(const FDynamicWindForce& F) { return (F.PackedFlags & DYNAMIC_WIND_FORCE_HISTORY_OFFSET_MASK) >> DYNAMIC_WIND_FORCE_HISTORY_OFFSET_SHIFT; }
+inline uint32 GetForceHistoryCount(const FDynamicWindForce& F) { return (F.PackedFlags & DYNAMIC_WIND_FORCE_HISTORY_COUNT_MASK) >> DYNAMIC_WIND_FORCE_HISTORY_COUNT_SHIFT; }
+inline float GetForceFalloffPower(const FDynamicWindForce& F) { return DecodeDynamicWindHalf(uint16(F.PackedFalloffAndLobe)); }
+inline float GetForceSuctionStrength(const FDynamicWindForce& F) { return DecodeDynamicWindHalf(uint16(F.PackedFalloffAndLobe >> 16)); }
+inline float GetForceTurbulenceScale(const FDynamicWindForce& F) { return DecodeDynamicWindHalf(uint16(F.PackedTurbulence)); }
+inline float GetForceTurbulenceRate(const FDynamicWindForce& F) { return DecodeDynamicWindHalf(uint16(F.PackedTurbulence >> 16)); }
+inline float GetForceHistoryFalloffPower(const FDynamicWindForceHistorySample& F) { return DecodeDynamicWindHalf(uint16(F.PackedFalloffAndLobe)); }
+inline float GetForceHistoryLobeAmount(const FDynamicWindForceHistorySample& F) { return DecodeDynamicWindHalf(uint16(F.PackedFalloffAndLobe >> 16)); }
+inline float GetForceHistoryCompressionStrength(const FDynamicWindForceHistorySample& F) { return DecodeDynamicWindHalf(uint16(F.PackedCompression)); }
+
+inline void SetForceHistoryCompression(FDynamicWindForceHistorySample& F, float Strength)
+{
+	F.PackedCompression = FFloat16(Strength).Encoded;
+}
+
 inline void SetForceTurbulence(FDynamicWindForce& F, float TurbulenceScale, float TurbulenceRate) { F.PackedTurbulence = FFloat16(TurbulenceScale).Encoded | (uint32(FFloat16(TurbulenceRate).Encoded) << 16); }
 
 
@@ -476,10 +568,15 @@ void SetIntegrateIsCardinalInPlace       (inout FDynamicWindIntegrateTrackHeader
 void SetIntegrateIsNewlyActivatedInPlace (inout FDynamicWindIntegrateTrackHeader H, uint V) { H.PackedFlags = (H.PackedFlags & ~(1u << 1)) | ((V & 1u) << 1); }
 
 uint GetForceBasis(FDynamicWindForce F) { return F.PackedFlags & DYNAMIC_WIND_FORCE_BASIS_MASK; }
+uint GetForceHistoryOffset(FDynamicWindForce F) { return (F.PackedFlags & DYNAMIC_WIND_FORCE_HISTORY_OFFSET_MASK) >> DYNAMIC_WIND_FORCE_HISTORY_OFFSET_SHIFT; }
+uint GetForceHistoryCount(FDynamicWindForce F) { return (F.PackedFlags & DYNAMIC_WIND_FORCE_HISTORY_COUNT_MASK) >> DYNAMIC_WIND_FORCE_HISTORY_COUNT_SHIFT; }
 float GetForceFalloffPower(FDynamicWindForce F) { return f16tof32(F.PackedFalloffAndLobe & 0xFFFFu); }
 float GetForceSuctionStrength(FDynamicWindForce F) { return f16tof32(F.PackedFalloffAndLobe >> 16); }
 float GetForceTurbulenceScale(FDynamicWindForce F) { return f16tof32(F.PackedTurbulence & 0xFFFFu); }
 float GetForceTurbulenceRate(FDynamicWindForce F) { return f16tof32(F.PackedTurbulence >> 16); }
+float GetForceHistoryFalloffPower(FDynamicWindForceHistorySample F) { return f16tof32(F.PackedFalloffAndLobe & 0xFFFFu); }
+float GetForceHistoryLobeAmount(FDynamicWindForceHistorySample F) { return f16tof32(F.PackedFalloffAndLobe >> 16); }
+float GetForceHistoryCompressionStrength(FDynamicWindForceHistorySample F) { return f16tof32(F.PackedCompression & 0xFFFFu); }
 
 uint GetBoneParentIndex(FDynamicWindBoneData B) { return B.PackedParentAndFlags & 0xFFFFu; }
 uint GetBoneIsTrunkBone(FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 16) & 1u; }

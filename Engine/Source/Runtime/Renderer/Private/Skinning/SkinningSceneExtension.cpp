@@ -831,6 +831,20 @@ void FSkinningSceneExtension::ResizeBatchAnimationCount(FBatchHeaderEntry& Entry
 
 	const uint32 NewOffset = NewTransformCount > 0 ? TransformAllocator.Allocate(NewTransformCount) : INDEX_NONE;
 
+	if (NewOffset != INDEX_NONE && NewOffset > SKINNING_BUFFER_TRANSFORM_OFFSET_MAX)
+	{
+		TransformAllocator.Free(NewOffset, NewTransformCount);
+		const ESkinningBufferOverflow NewlyOverflowed = ESkinningBufferOverflow::Transform & ~(OverflowedBuffers | PreviousOverflowedBuffers);
+		OverflowedBuffers |= ESkinningBufferOverflow::Transform;
+
+		if (EnumHasAnyFlags(NewlyOverflowed, ESkinningBufferOverflow::Transform))
+		{
+			UE_LOGF(LogSkinningSceneExtension, Error, "Transform skinning buffer reached max capacity while resizing a skeleton batch. Dynamic animation slots will remain at the previous count.");
+		}
+
+		return;
+	}
+
 	if (OldCount > 0)
 	{
 		TransformAllocator.Free(OldOffset, OldCount);

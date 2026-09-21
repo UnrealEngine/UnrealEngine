@@ -37,6 +37,8 @@ StructuredBuffer<FDynamicWindLeafTrackHeader>            LeafHeaderBuffer;
 StructuredBuffer<FDynamicWindIntegrateTrackHeader>       IntegrateHeaderBuffer;
 ByteAddressBuffer                                        LeafBonePathBuffer;
 StructuredBuffer<FDynamicWindForce>                      ForceBuffer;
+StructuredBuffer<FDynamicWindForceHistorySample>         ForceHistoryBuffer;
+StructuredBuffer<FDynamicWindForceTemporalEventData>     TemporalEventBuffer;
 StructuredBuffer<FDynamicWindPushCapsule>                PushCapsuleBuffer;
 RWStructuredBuffer<FDynamicWindBendState>                BendStateBufferUAV;
 StructuredBuffer<FDynamicWindBendState>                  BendStateBufferSRV;
@@ -770,6 +772,262 @@ void AddExternalVolumeTorque(
 
 #endif
 
+struct FHistorySelection
+{
+	uint OlderIndex;
+	uint NewerIndex;
+	float Alpha;
+	bool bAnySampleArrived;
+	bool bBracketFound;
+};
+
+float GetHistoryArrivalTime(FDynamicWindForceHistorySample Sample, float3 WorldPosition)
+{
+	return Sample.SampleTime + length(WorldPosition - Sample.Origin) / max(Sample.PropagationSpeed, 1.0f);
+}
+
+FHistorySelection SelectHistory(
+	uint HistoryOffset,
+	uint HistoryCount,
+	float3 WorldPosition)
+{
+	FHistorySelection Selection = (FHistorySelection)0;
+	if (HistoryCount == 0u)
+	{
+		return Selection;
+	}
+
+	uint NewerIndex = HistoryCount - 1u;
+	FDynamicWindForceHistorySample Newer = ForceHistoryBuffer[HistoryOffset + NewerIndex];
+	float NewerArrival = GetHistoryArrivalTime(Newer, WorldPosition);
+	if (NewerArrival <= Time)
+	{
+		Selection.bAnySampleArrived = true;
+		Selection.OlderIndex = NewerIndex;
+		Selection.NewerIndex = NewerIndex;
+	}
+
+	LOOP while (NewerIndex > 0u)
+	{
+		const uint OlderIndex = NewerIndex - 1u;
+		const FDynamicWindForceHistorySample Older = ForceHistoryBuffer[HistoryOffset + OlderIndex];
+		const float OlderArrival = GetHistoryArrivalTime(Older, WorldPosition);
+		if (!Selection.bAnySampleArrived && OlderArrival <= Time)
+		{
+			Selection.bAnySampleArrived = true;
+			Selection.OlderIndex = OlderIndex;
+			Selection.NewerIndex = OlderIndex;
+		}
+
+		if (Time >= min(OlderArrival, NewerArrival) && Time <= max(OlderArrival, NewerArrival))
+		{
+			float LowerAlpha = 0.0f;
+			float UpperAlpha = 1.0f;
+			const bool bArrivalIncreases = NewerArrival >= OlderArrival;
+			UNROLL for (uint Iteration = 0u; Iteration < 8u; ++Iteration)
+			{
+				const float MiddleAlpha = 0.5f * (LowerAlpha + UpperAlpha);
+
+				FDynamicWindForceHistorySample Middle = Older;
+				Middle.Origin           = lerp(Older.Origin, Newer.Origin, MiddleAlpha);
+				Middle.SampleTime       = lerp(Older.SampleTime, Newer.SampleTime, MiddleAlpha);
+				Middle.PropagationSpeed = lerp(Older.PropagationSpeed, Newer.PropagationSpeed, MiddleAlpha);
+
+				const float MiddleArrival = GetHistoryArrivalTime(Middle, WorldPosition);
+				if ((MiddleArrival < Time) == bArrivalIncreases)
+				{
+					LowerAlpha = MiddleAlpha;
+				}
+				else
+				{
+					UpperAlpha = MiddleAlpha;
+				}
+			}
+
+			Selection.OlderIndex = OlderIndex;
+			Selection.NewerIndex = NewerIndex;
+			Selection.Alpha = 0.5f * (LowerAlpha + UpperAlpha);
+			Selection.bBracketFound = true;
+			break;
+		}
+
+		NewerIndex = OlderIndex;
+		Newer = Older;
+		NewerArrival = OlderArrival;
+	}
+
+	return Selection;
+}
+
+float3 WorldPositionToInstance(
+	float3 WorldPosition,
+	float4 InstanceToWorld0,
+	float4 InstanceToWorld1,
+	float4 InstanceToWorld2)
+{
+	const float3 Translation = float3(InstanceToWorld0.w, InstanceToWorld1.w, InstanceToWorld2.w);
+	const float3 RelativePosition = WorldPosition - Translation;
+	return float3(
+		dot(RelativePosition, InstanceToWorld0.xyz) / max(dot(InstanceToWorld0.xyz, InstanceToWorld0.xyz), 1e-8f),
+		dot(RelativePosition, InstanceToWorld1.xyz) / max(dot(InstanceToWorld1.xyz, InstanceToWorld1.xyz), 1e-8f),
+		dot(RelativePosition, InstanceToWorld2.xyz) / max(dot(InstanceToWorld2.xyz, InstanceToWorld2.xyz), 1e-8f));
+}
+
+float3 WorldVectorToInstance(
+	float3 WorldVector,
+	float4 InstanceToWorld0,
+	float4 InstanceToWorld1,
+	float4 InstanceToWorld2)
+{
+	return float3(
+		dot(WorldVector, InstanceToWorld0.xyz) / max(dot(InstanceToWorld0.xyz, InstanceToWorld0.xyz), 1e-8f),
+		dot(WorldVector, InstanceToWorld1.xyz) / max(dot(InstanceToWorld1.xyz, InstanceToWorld1.xyz), 1e-8f),
+		dot(WorldVector, InstanceToWorld2.xyz) / max(dot(InstanceToWorld2.xyz, InstanceToWorld2.xyz), 1e-8f));
+}
+
+float EvaluateTemporalEventData(FDynamicWindForceTemporalEventData Event, float3 WorldPosition)
+{
+	const float TravelTime = length(WorldPosition - Event.Origin) / max(Event.PropagationSpeed, 1.0f);
+	const float Age = Time - Event.StartTime - TravelTime;
+	if (Age < 0.0f)
+	{
+		return 0.0f;
+	}
+
+	if (Event.Type == DYNAMIC_WIND_TEMPORAL_EVENT_FRIEDLANDER)
+	{
+		if (Age > Event.Duration)
+		{
+			return 0.0f;
+		}
+		const float Position = saturate(Age / max(Event.Duration, 1e-6f));
+		const float Tail = 1.0f - Position;
+		const float Weight = (1.0f - 4.0f * Position) * Tail * Tail * Tail;
+		return Event.Strength * Weight * (Weight < 0.0f ? max(Event.SuctionStrength, 0.0f) : 1.0f);
+	}
+
+	if (Event.Type == DYNAMIC_WIND_TEMPORAL_EVENT_PULSE)
+	{
+		return Age <= Event.Duration ? Event.Strength * sin(PI * Age / max(Event.Duration, 1e-6f)) : 0.0f;
+	}
+
+	const float HoldEnd = Event.AttackTime + Event.HoldTime;
+	const float EventDuration = HoldEnd + Event.DecayTime;
+	if (Age > EventDuration)
+	{
+		return 0.0f;
+	}
+
+	if (Age < Event.AttackTime)
+	{
+		return Event.Strength * Age / max(Event.AttackTime, 1e-6f);
+	}
+
+	if (Age <= HoldEnd)
+	{
+		return Event.Strength;
+	}
+
+	return Event.Strength * saturate(1.0f - (Age - HoldEnd) / max(Event.DecayTime, 1e-6f));
+}
+
+float EvaluateTemporalEvents(FDynamicWindForce Force, float3 WorldPosition)
+{
+	float Strength = 0.0f;
+	LOOP for (uint EventIndex = 0u; EventIndex < Force.TemporalEventCount; ++EventIndex)
+	{
+		Strength += EvaluateTemporalEventData(TemporalEventBuffer[Force.TemporalEventOffset + EventIndex], WorldPosition);
+	}
+	return Strength;
+}
+
+float SamplePropagation(
+	inout FDynamicWindForce Force,
+	float3 ForcePoint,
+	uint HistoryCount,
+	float4 InstanceToWorld0,
+	float4 InstanceToWorld1,
+	float4 InstanceToWorld2)
+{
+	const uint HistoryOffset = GetForceHistoryOffset(Force);
+	const float3 Translation = float3(InstanceToWorld0.w, InstanceToWorld1.w, InstanceToWorld2.w);
+	const float3 ForcePointWorld =
+		  ForcePoint.x * InstanceToWorld0.xyz
+		+ ForcePoint.y * InstanceToWorld1.xyz
+		+ ForcePoint.z * InstanceToWorld2.xyz
+		+ Translation;
+	const FHistorySelection Selection = SelectHistory(
+		HistoryOffset, HistoryCount, ForcePointWorld);
+	if (!Selection.bAnySampleArrived && !Selection.bBracketFound)
+	{
+		Force.Strength = EvaluateTemporalEvents(Force, ForcePointWorld);
+		return 1.0f;
+	}
+
+	const FDynamicWindForceHistorySample Older = ForceHistoryBuffer[HistoryOffset + Selection.OlderIndex];
+	const FDynamicWindForceHistorySample Newer = ForceHistoryBuffer[HistoryOffset + Selection.NewerIndex];
+	const float Alpha = Selection.Alpha;
+	const float3 SampledOriginWorld = lerp(Older.Origin, Newer.Origin, Alpha);
+
+	float CompressionGain = 1.0f;
+	if (Selection.bAnySampleArrived || Selection.bBracketFound)
+	{
+		const float3 ToPoint               = ForcePointWorld - SampledOriginWorld;
+		const float DistanceToPoint        = length(ToPoint);
+		const float3 DirectionToPoint      = DistanceToPoint > 1e-3f ? ToPoint / DistanceToPoint : float3(0.0f, 0.0f, 0.0f);
+		const float3 SourceVelocity        = lerp(Older.SourceVelocity, Newer.SourceVelocity, Alpha);
+		const float RadialVelocity         = dot(SourceVelocity, DirectionToPoint);
+		const float PropagationSpeed       = max(lerp(Older.PropagationSpeed, Newer.PropagationSpeed, Alpha), 1.0f);
+		const float CompressionMachLimit   = 0.9f;
+		const float MinimumArrivalDenominator = PropagationSpeed * (1.0f - CompressionMachLimit);
+		const float CompressionRatio       = PropagationSpeed / max(PropagationSpeed - RadialVelocity, MinimumArrivalDenominator);
+		const float CompressionStrength    = max(lerp(GetForceHistoryCompressionStrength(Older), GetForceHistoryCompressionStrength(Newer), Alpha), 0.0f);
+		const float StableCompressionRatio = max(CompressionRatio, 0.0f);
+		const float AmplifiedGain          = 1.0f + CompressionStrength * (StableCompressionRatio - 1.0f);
+
+		if (CompressionStrength > 0.0f && all(isfinite(SourceVelocity)) && isfinite(AmplifiedGain))
+		{
+			CompressionGain = max(AmplifiedGain, 0.0f);
+		}
+	}
+
+	const float3 SampledOrigin = WorldPositionToInstance(
+		SampledOriginWorld,
+		InstanceToWorld0,
+		InstanceToWorld1,
+		InstanceToWorld2);
+	const float SampledStrength        = lerp(Older.Strength, Newer.Strength, Alpha) + EvaluateTemporalEvents(Force, ForcePointWorld);
+	const float SampledRadius          = lerp(Older.Radius, Newer.Radius, Alpha);
+	const float SampledHalfHeight      = lerp(Older.HalfHeight, Newer.HalfHeight, Alpha);
+	const float SampledLobeAmount      = lerp(GetForceHistoryLobeAmount(Older), GetForceHistoryLobeAmount(Newer), Alpha);
+	const float SampledFalloffPower    = lerp(GetForceHistoryFalloffPower(Older), GetForceHistoryFalloffPower(Newer), Alpha);
+	const float3 SampledDirectionWorld = SafeNormalize(lerp(Older.LobeDirection, Newer.LobeDirection, Alpha), Newer.LobeDirection);
+	const float3 SampledDirection = SafeNormalize(
+		WorldVectorToInstance(
+			SampledDirectionWorld,
+			InstanceToWorld0,
+			InstanceToWorld1,
+			InstanceToWorld2),
+		float3(1.0f, 0.0f, 0.0f));
+	const float InvUniformScale = max3(
+		rsqrt(max(dot(InstanceToWorld0.xyz, InstanceToWorld0.xyz), 1e-8f)),
+		rsqrt(max(dot(InstanceToWorld1.xyz, InstanceToWorld1.xyz), 1e-8f)),
+		rsqrt(max(dot(InstanceToWorld2.xyz, InstanceToWorld2.xyz), 1e-8f)));
+	const float LobeScale = GetForceBasis(Force) == DYNAMIC_WIND_FORCE_BASIS_SWIRL
+		? InvUniformScale
+		: 1.0f;
+
+	Force.Origin               = SampledOrigin;
+	Force.Strength             = SampledStrength;
+	Force.Radius               = SampledRadius * InvUniformScale;
+	Force.HalfHeight           = SampledHalfHeight * InvUniformScale;
+	Force.LobeAmount           = SampledLobeAmount * LobeScale;
+	Force.LobeDirection        = SampledDirection;
+	Force.PackedFalloffAndLobe = (Force.PackedFalloffAndLobe & 0xFFFF0000u) | f32tof16(SampledFalloffPower);
+
+	return CompressionGain;
+}
+
 FWindTorque AccumulateExternalTorque(
 	FDynamicWindBoneData BoneData,
 	FDynamicWindBoneAero Aero,
@@ -867,6 +1125,20 @@ FWindTorque AccumulateExternalTorque(
 		FDynamicWindForce Force = ForceBuffer[ForceOffset + ForceIndex];
 		const float3 RotatedCoP = QuatRotateVector(BoneGlobalRot, GetBoneCenterOfPressureOffset(BoneData));
 		const float3 ForcePoint = BoneGlobalPos + RotatedCoP;
+		const uint HistoryCount = GetForceHistoryCount(Force);
+		float PropagationCompressionGain = 1.0f;
+
+		BRANCH
+		if (HistoryCount >= 2u)
+		{
+			PropagationCompressionGain = SamplePropagation(
+				Force,
+				ForcePoint,
+				HistoryCount,
+				InstanceToWorld0,
+				InstanceToWorld1,
+				InstanceToWorld2);
+		}
 
 		const uint ForceBasis = GetForceBasis(Force);
 		const bool bDirectional = ForceBasis == DYNAMIC_WIND_FORCE_BASIS_DIRECTIONAL;
@@ -936,40 +1208,6 @@ FWindTorque AccumulateExternalTorque(
 			continue;
 		}
 
-		float ShellWeight = 1.0f;
-
-		BRANCH
-		if (Force.StartTime >= 0.0f && Force.ExpansionSpeed > 0.0f)
-		{
-			const float ElapsedTime = Time - Force.StartTime;
-
-			float ProfilePosition;
-			if (bDirectional)
-			{
-				const float ShellDuration = Force.ShellWidth / Force.ExpansionSpeed;
-				ProfilePosition = saturate(ElapsedTime / max(ShellDuration, 1e-4f));
-			}
-			else
-			{
-				const float ShellRadius = max(Force.ExpansionSpeed * LobeScale * ElapsedTime, 0.0f);
-				const float ShellFrontDistance = ShellRadius - Dist;
-				if (ShellFrontDistance < 0.0f)
-				{
-					continue;
-				}
-				ProfilePosition = saturate(ShellFrontDistance / max(Force.ShellWidth, 1.0f));
-			}
-
-			const float ProfileTail = 1.0f - ProfilePosition;
-			const float Friedlander = (1.0f - 4.0f * ProfilePosition) * ProfileTail * ProfileTail * ProfileTail;
-			ShellWeight = Friedlander * ((Friedlander < 0.0f) ? GetForceSuctionStrength(Force) : 1.0f);
-
-			if (ElapsedTime < 0.0f || abs(ShellWeight) <= 1e-5f)
-			{
-				continue;
-			}
-		}
-
 		const float NormDist = bDirectional ? 0.0f : Dist / DirectionalExtent;
 		const float FalloffPower = GetForceFalloffPower(Force);
 		const float Falloff = (bDirectional || FalloffPower <= 0.0f)
@@ -981,7 +1219,7 @@ FWindTorque AccumulateExternalTorque(
 		// falloff the FalloffPower curve implies. Applying Falloff after the sqrt would give
 		// effective force ~Falloff², making FalloffPower=1 act like a quadratic curve.
 		const float AirDensity = 1.225f;
-		const float SignedPressure = Force.Strength * Falloff * LobeWeight * BasisWeight * ShellWeight;
+		const float SignedPressure = Force.Strength * PropagationCompressionGain * Falloff * LobeWeight * BasisWeight;
 		const float WindSpeedFromForce = sqrt(max(2.0f * abs(SignedPressure) / AirDensity, 0.0f));
 		const float3 ForceWindVel = PushDir * (WindSpeedFromForce * ((SignedPressure < 0.0f) ? -1.0f : 1.0f));
 

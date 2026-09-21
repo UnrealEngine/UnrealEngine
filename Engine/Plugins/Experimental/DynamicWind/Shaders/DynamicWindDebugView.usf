@@ -151,6 +151,38 @@ void DebugArrowVS(
 }
 
 // ---------------------------------------------------------------------------
+// CPU-generated force diagnostic lines
+// ---------------------------------------------------------------------------
+
+StructuredBuffer<float4> ForceDebugLineVertices;
+uint ForceDebugLineVertexCount;
+float2 ForceDebugViewportSize;
+
+void ForceDebugLineVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+	if (VertexId >= ForceDebugLineVertexCount)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = 0.0f;
+		return;
+	}
+
+	const float4 Vertex = ForceDebugLineVertices[VertexId];
+#if DYNAMIC_WIND_DEBUG_SCREEN_SPACE
+	const float2 UV = Vertex.xy / max(ForceDebugViewportSize, 1.0f.xx);
+	OutPosition = float4(UV.x * 2.0f - 1.0f, 1.0f - UV.y * 2.0f, 0.0f, 1.0f);
+#else
+	const float3 TranslatedPosition = DFFastToTranslatedWorld(DFPromote(Vertex.xyz), ResolvedView.PreViewTranslation);
+	OutPosition = mul(float4(TranslatedPosition, 1.0f), ResolvedView.TranslatedWorldToClip);
+#endif
+	OutColor = float4(ColorMapTurbo(saturate(Vertex.w)), 1.0f);
+}
+
+// ---------------------------------------------------------------------------
 // Occupancy view — a selected level from an external volume's packed bitmask
 // ---------------------------------------------------------------------------
 //   A wireframe box per occupied cell across the selected level, unpacked with the same block and bit
