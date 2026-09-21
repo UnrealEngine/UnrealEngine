@@ -3,7 +3,13 @@
 #include "Chaos/ConstraintHandle.h"
 #include "Chaos/Evolution/SolverConstraintContainer.h"
 #include "Chaos/PBDConstraintContainer.h"
+#include "ChaosStats.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Tasks/Task.h"
+
+DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Gather::Prepare::PrepareSolverPartitions"), STAT_Evolution_PrepareSolverPartitions, STATGROUP_ChaosConstraintDetails);
+DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Gather::Prepare::AddBodies"), STAT_Evolution_AddBodies, STATGROUP_ChaosConstraintDetails);
+DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Gather::Prepare::AddConstraints"), STAT_Evolution_AddConstraints, STATGROUP_ChaosConstraintDetails);
 
 namespace Chaos
 {
@@ -92,8 +98,8 @@ namespace Chaos
 		void FPBDConstraintGroupSolver::AddConstraintsAndBodies()
 		{
 			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_AddConstraints);
-				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_AddConstraints);
+				SCOPE_CYCLE_COUNTER(STAT_Evolution_AddConstraints);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Prepare_AddConstraints);
 				AddConstraintsImpl();
 			}
 
@@ -103,14 +109,14 @@ namespace Chaos
 				{
 					if (CVars::Chaos_SolverPartitionManager_Partitioning)
 					{
-						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_PrepareSolverPartitions);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_PrepareSolverPartitions);
+						SCOPE_CYCLE_COUNTER(STAT_Evolution_PrepareSolverPartitions);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Prepare_PrepareSolverPartitions);
 						MaxSerialBatches = FMath::Max(MaxSerialBatches, ConstraintContainerSolvers[ContainerIndex]->PrepareSolverPartitions());
 					}
 
 					{
-						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_AddBodies);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_AddBodies);
+						SCOPE_CYCLE_COUNTER(STAT_Evolution_AddBodies);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Prepare_AddBodies);
 						ConstraintContainerSolvers[ContainerIndex]->AddBodies(SolverBodyContainer);
 					}
 
@@ -236,15 +242,32 @@ namespace Chaos
 			return 0;
 		}
 
+		TConstArrayView<TArray<int32>> FPBDConstraintGroupSolver::GetConstraintsBatchIndices(const int32 ContainerId) const
+		{
+			if (ConstraintContainerSolvers.IsValidIndex(ContainerId) && ConstraintContainerSolvers[ContainerId].IsValid())
+			{
+				return ConstraintContainerSolvers[ContainerId]->GetConstraintsBatchIndices();
+			}
+			return TConstArrayView<TArray<int32>>();
+		}
+
+		void FPBDConstraintGroupSolver::GetAllConstrainedParticles(const int32 ContainerId, TArray<const FGeometryParticleHandle*>& OutParticles) const
+		{
+			OutParticles.Reset();
+			if (ConstraintContainerSolvers.IsValidIndex(ContainerId) && ConstraintContainerSolvers[ContainerId].IsValid())
+			{
+				ConstraintContainerSolvers[ContainerId]->GetAllConstrainedParticles(OutParticles);
+			}
+		}
+
 		template<typename Lambda>
 		void FPBDConstraintGroupSolver::DispatchUpdateSolverBodies(Lambda UpdateSolverBodies, const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_DispatchUpdateSolverBodies);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::DispatchUpdateSolverBodies);
 
 			// Blocking serial call
 			if (!SolveInParallel())
 			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_UpdateSolverBodies);
 				UpdateSolverBodies(Dt, 0, SolverBodyContainer.Num());
 			}
 			else // Parallel task graph call with prerequisites
@@ -266,8 +289,6 @@ namespace Chaos
 					UE::Tasks::FTask SolverBodyTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 						[UpdateSolverBodies, Dt, BatchStartIndex, BatchEndIndex]()
 						{
-							QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_UpdateSolverBodies);
-							CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_UpdateSolverBodiesSum);
 							UpdateSolverBodies(Dt, BatchStartIndex, BatchEndIndex);
 						},
 						ConstraintSolvePrerequisites.Last(),
@@ -282,7 +303,7 @@ namespace Chaos
 		template<typename Lambda>
 		void FPBDConstraintGroupSolver::DispatchApplyConstraints(Lambda ApplyConstraints, const FReal Dt, const int32 It, const int32 NumIts)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_DispatchApplyConstraints);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::DispatchApplyConstraints);
 
 			// NOTE: We loop over prioritized solvers here
 			for (int32 ContainerIndex = 0; ContainerIndex < PrioritizedConstraintContainerSolvers.Num(); ++ContainerIndex)
@@ -294,12 +315,11 @@ namespace Chaos
 					// Blocking serial call
 					if (!SolveInParallel())
 					{
-						QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraints);
 						ApplyConstraints(ContainerIndex, Dt, It, NumIts, 0, NumConstraints);
 					}
 					else // Parallel task graph call with prerequisites
 					{
-						const TArray<TArray<int32>>& BatchStartIndices = PrioritizedConstraintContainerSolvers[ContainerIndex]->GetConstraintsBatchIndices();
+						const TConstArrayView<TArray<int32>> BatchStartIndices = PrioritizedConstraintContainerSolvers[ContainerIndex]->GetConstraintsBatchIndices();
 						const int32 NumSerialBatches = BatchStartIndices.Num();
 
 						// NOTE: If the parallel mode is enabled, there might be a constraint container solver with multiple partitions launching tasks.
@@ -310,8 +330,8 @@ namespace Chaos
 							UE::Tasks::FTask ConstraintSolverTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 								[ApplyConstraints, ContainerIndex, Dt, It, NumIts, NumConstraints]()
 								{
-									QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraints);
-									CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsSum);
+									// Format the name only while a trace records the cpu channel. This runs once per task.
+									TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED() ? *FString::Printf(TEXT("ApplyConstraints_Iter%d"), It) : TEXT(""), TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED());
 									ApplyConstraints(ContainerIndex, Dt, It, NumIts, 0, NumConstraints);
 								},
 								ConstraintSolvePrerequisites.Last(),
@@ -360,10 +380,10 @@ namespace Chaos
 
 										check(!ConstraintSolvePrerequisites.IsEmpty());
 										UE::Tasks::FTask ConstraintSolverTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-											[ApplyConstraints, ContainerIndex, Dt, It, NumIts, ParallelStartIndex, ParallelEndIndex]()
+											[ApplyConstraints, ContainerIndex, Dt, It, NumIts, SerialIndex, ParallelIndex, ParallelStartIndex, ParallelEndIndex]()
 											{
-												QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraints);
-												CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsSum);
+												// Format the name only while a trace records the cpu channel. This runs once per task.
+												TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED() ? *FString::Printf(TEXT("ApplyConstraints_Iter%d_Serial%d_Parallel%d"), It, SerialIndex, ParallelIndex) : TEXT(""), TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED());
 												ApplyConstraints(ContainerIndex, Dt, It, NumIts, ParallelStartIndex, ParallelEndIndex);
 											},
 											ConstraintSolvePrerequisites.Last(),
@@ -383,10 +403,11 @@ namespace Chaos
 
 		void FPBDConstraintGroupSolver::PreApplyPositionConstraintsParallelTasks(const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_PreApplyPositionConstraintsParallelTasks);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::PreApplyPositionConstraintsParallelTasks);
 
 			DispatchApplyConstraints([this](const int32 ContainerIndex, const FReal Dt, const int32 It, const int32 NumIts, const int32 StartIndex, const int32 EndIndex)
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::PreApplyPositionConstraints);
 					PrioritizedConstraintContainerSolvers[ContainerIndex]->PreApplyPositionConstraints(Dt, StartIndex, EndIndex);
 				},
 				Dt,
@@ -409,7 +430,7 @@ namespace Chaos
 
 		void FPBDConstraintGroupSolver::ApplyPositionConstraintsParallelTasks(const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyPositionConstraintsParallelTasks);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::ApplyPositionConstraintsParallelTasks);
 
 			const int32 NumIts = Iterations.GetNumPositionIterations();
 
@@ -417,6 +438,7 @@ namespace Chaos
 			{
 				DispatchApplyConstraints([this](const int32 ContainerIndex, const FReal Dt, const int32 It, const int32 NumIts, const int32 StartIndex, const int32 EndIndex)
 					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::ApplyPositionConstraints);
 						PrioritizedConstraintContainerSolvers[ContainerIndex]->ApplyPositionConstraints(Dt, It, NumIts, StartIndex, EndIndex);
 					},
 					Dt,
@@ -446,11 +468,12 @@ namespace Chaos
 
 		void FPBDConstraintGroupSolver::PreApplyVelocityConstraintsParallelTasks(const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_PreApplyVelocityConstraintsParallelTasks);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::PreApplyVelocityConstraintsParallelTasks);
 
 			// Calculate the velocity from the net change in position after applying position constraints
 			DispatchUpdateSolverBodies([this](const FReal Dt, const int32 StartIndex, const int32 EndIndex)
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::PreApplyVelocityConstraints_UpdateSolverBodies);
 					for (int32 SolverBodyIndex = StartIndex; SolverBodyIndex < EndIndex; ++SolverBodyIndex)
 					{
 						FSolverBody& SolverBody = SolverBodyContainer.GetSolverBody(SolverBodyIndex);
@@ -461,6 +484,7 @@ namespace Chaos
 
 			DispatchApplyConstraints([this](const int32 ContainerIndex, const FReal Dt, const int32 It, const int32 NumIts, const int32 StartIndex, const int32 EndIndex)
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::PreApplyVelocityConstraints);
 					PrioritizedConstraintContainerSolvers[ContainerIndex]->PreApplyVelocityConstraints(Dt, StartIndex, EndIndex);
 				},
 				Dt,
@@ -486,7 +510,7 @@ namespace Chaos
 
 		void FPBDConstraintGroupSolver::ApplyVelocityConstraintsParallelTasks(const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyVelocityConstraintsParallelTasks);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::ApplyVelocityConstraintsParallelTasks);
 
 			const int32 NumIts = Iterations.GetNumVelocityIterations();
 
@@ -494,6 +518,7 @@ namespace Chaos
 			{
 				DispatchApplyConstraints([this](const int32 ContainerIndex, const FReal Dt, const int32 It, const int32 NumIts, const int32 StartIndex, const int32 EndIndex)
 					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::ApplyVelocityConstraints);
 						PrioritizedConstraintContainerSolvers[ContainerIndex]->ApplyVelocityConstraints(Dt, It, NumIts, StartIndex, EndIndex);
 					},
 					Dt,
@@ -523,13 +548,14 @@ namespace Chaos
 
 		void FPBDConstraintGroupSolver::PreApplyProjectionConstraintsParallelTasks(const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_PreApplyProjectionConstraintsParallelTasks);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::PreApplyProjectionConstraintsParallelTasks);
 
 			// Update the body transforms from the deltas calculated in the constraint solve phases 1 and 2
 			// NOTE: deliberately not updating the world-space inertia as it is not used by joint projection
 			// and no other constraints currently implement projection
 			DispatchUpdateSolverBodies([this](const FReal Dt, const int32 StartIndex, const int32 EndIndex)
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::PreApplyProjectionConstraints_UpdateSolverBodies);
 					for (int32 SolverBodyIndex = StartIndex; SolverBodyIndex < EndIndex; ++SolverBodyIndex)
 					{
 						FSolverBody& SolverBody = SolverBodyContainer.GetSolverBody(SolverBodyIndex);
@@ -540,6 +566,7 @@ namespace Chaos
 
 			DispatchApplyConstraints([this](const int32 ContainerIndex, const FReal Dt, const int32 It, const int32 NumIts, const int32 StartIndex, const int32 EndIndex)
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::PreApplyProjectionConstraints);
 					PrioritizedConstraintContainerSolvers[ContainerIndex]->PreApplyProjectionConstraints(Dt, StartIndex, EndIndex);
 				},
 				Dt,
@@ -567,7 +594,7 @@ namespace Chaos
 
 		void FPBDConstraintGroupSolver::ApplyProjectionConstraintsParallelTasks(const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyProjectionConstraintsParallelTasks);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::ApplyProjectionConstraintsParallelTasks);
 
 			const int32 NumIts = Iterations.GetNumProjectionIterations();
 
@@ -575,6 +602,7 @@ namespace Chaos
 			{
 				DispatchApplyConstraints([this](const int32 ContainerIndex, const FReal Dt, const int32 It, const int32 NumIts, const int32 StartIndex, const int32 EndIndex)
 					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::ApplyProjectionConstraints);
 						PrioritizedConstraintContainerSolvers[ContainerIndex]->ApplyProjectionConstraints(Dt, It, NumIts, StartIndex, EndIndex);
 					},
 					Dt,
@@ -604,7 +632,7 @@ namespace Chaos
 
 		TArray<UE::Tasks::FTask> FPBDConstraintGroupSolver::ApplyConstraintsParallelTasks(const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraintsParallelTasks);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPBDConstraintGroupSolver::ApplyConstraintsParallelTasks);
 
 			// Each element of ConstraintSolvePrerequisites contains an array of all tasks which need to be finished before executing the next task.
 			// Only parallelizable batches in PrioritizedConstraintContainerSolvers[SolverIndex]->GetConstraintsBatchIndices()[SerialIndex] can be executed simultaneously.

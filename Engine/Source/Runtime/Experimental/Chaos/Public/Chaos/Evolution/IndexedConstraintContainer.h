@@ -279,8 +279,16 @@ namespace Chaos
 			ParticleHandles.Reset();
 			ParticleHandles.Reserve(ConstraintIndices.Num() * 2);
 
+			// The indices are only valid until the container changes. Return nothing if they are stale.
+			const int32 NumHandles = ConstraintContainer.GetConstraintHandles().Num();
 			for (int32 Index : ConstraintIndices)
 			{
+				if (Index >= NumHandles)
+				{
+					ParticleHandles.Reset();
+					return;
+				}
+
 				const FConstraintHandle* Constraint = ConstraintContainer.GetConstraintHandles()[Index];
 				const FParticlePair& Pair = Constraint->GetConstrainedParticles();
 				ParticleHandles.Add(Pair[0]);

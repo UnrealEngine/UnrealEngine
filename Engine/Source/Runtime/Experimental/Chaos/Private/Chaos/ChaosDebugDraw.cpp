@@ -17,6 +17,7 @@
 #include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/ImplicitObjectTransformed.h"
 #include "Chaos/ImplicitObjectUnion.h"
+#include "Chaos/Island/IslandGroupManager.h"
 #include "Chaos/Levelset.h"
 #include "Chaos/Particle/ParticleUtilities.h"
 #include "Chaos/ParticleHandle.h"
@@ -50,6 +51,9 @@ namespace Chaos
 	{
 		bool bChaosDebugDebugDrawShapeBounds = false;
 		FAutoConsoleVariableRef CVarChaosDebugDrawShapeBounds(TEXT("p.Chaos.DebugDraw.ShowShapeBounds"), bChaosDebugDebugDrawShapeBounds, TEXT("Whether to show the bounds of each shape in DrawShapes"));
+
+		bool bChaosDebugDebugDrawConstraintColorBatches = false;
+		FAutoConsoleVariableRef CVarChaosDebugDrawConstraintColorBatches(TEXT("p.Chaos.DebugDraw.ShowConstraintColorBatches"), bChaosDebugDebugDrawConstraintColorBatches, TEXT("Whether to show the batches of a color as saturation steps (pastel = first batch, full = last batch)"));
 
 		bool bChaosDebugDebugDrawCollisionParticles = false;
 		FAutoConsoleVariableRef CVarChaosDebugDrawShapeParticles(TEXT("p.Chaos.DebugDraw.ShowCollisionParticles"), bChaosDebugDebugDrawCollisionParticles, TEXT("Whether to show the collision particles if present"));
@@ -2583,6 +2587,82 @@ namespace Chaos
 			if (FDebugDrawQueue::IsDebugDrawingEnabled())
 			{
 				DrawConstraintGraphImpl(SpaceTransform, Graph, GetChaosDebugDrawSettings(Settings));
+			}
+		}
+
+		void DrawConstraintColorsImpl(const FRigidTransform3& SpaceTransform, const Private::FPBDIslandGroupManager& IslandGroupManager, const int32 ContainerId, const int32 ColorFilter, const FChaosDebugDrawSettings& Settings)
+		{
+			const FRealSingle SphereRadius = Settings.DrawScale * 20.0f;
+			const uint8 DrawPriority = uint8(Settings.DrawPriority);
+			// One frame. The solver draws the colors again after every step.
+			const float LifeTime = -1.0f;
+
+			TArray<const FGeometryParticleHandle*> Particles;
+			for (int32 GroupIndex = 0; GroupIndex < IslandGroupManager.GetNumActiveGroups(); ++GroupIndex)
+			{
+				const TConstArrayView<TArray<int32>> BatchStartIndices = IslandGroupManager.GetConstraintsBatchIndices(GroupIndex, ContainerId);
+				const int32 NumColors = BatchStartIndices.Num();
+				if (NumColors == 0)
+				{
+					continue;
+				}
+
+				// 2 particles per constraint, in the color-sorted constraint order.
+				IslandGroupManager.GetAllConstrainedParticles(GroupIndex, ContainerId, Particles);
+				const int32 NumConstraints = Particles.Num() / 2;
+				if (NumConstraints == 0)
+				{
+					continue;
+				}
+
+				const int32 FirstColor = FMath::Max(ColorFilter, 0);
+				const int32 EndColor = (ColorFilter < 0) ? NumColors : FMath::Min(ColorFilter + 1, NumColors);
+				for (int32 ColorIndex = FirstColor; ColorIndex < EndColor; ++ColorIndex)
+				{
+					const TArray<int32>& BatchStarts = BatchStartIndices[ColorIndex];
+					const int32 NumParallelBatches = BatchStarts.Num();
+					const int32 ColorEnd = (ColorIndex + 1 < NumColors) ? BatchStartIndices[ColorIndex + 1][0] : NumConstraints;
+
+					for (int32 BatchIndex = 0; BatchIndex < NumParallelBatches; ++BatchIndex)
+					{
+						const int32 BatchStart = BatchStarts[BatchIndex];
+						const int32 BatchEnd = (BatchIndex + 1 < NumParallelBatches) ? BatchStarts[BatchIndex + 1] : ColorEnd;
+
+						// Optional: the saturation shows the parallel batch. Pastel for the first batch, full for the last.
+						float Saturation = 1.0f;
+						if (bChaosDebugDebugDrawConstraintColorBatches && (NumParallelBatches > 1))
+						{
+							Saturation = 0.3f + (0.7f * float(BatchIndex)) / float(NumParallelBatches - 1);
+						}
+						// One hue per graph color, spread around the hue wheel by the golden ratio.
+						const FColor BatchColor = FLinearColor::IntToDistinctColor(ColorIndex, Saturation).ToFColor(true);
+
+						for (int32 ConstraintIndex = BatchStart; ConstraintIndex < BatchEnd; ++ConstraintIndex)
+						{
+							const FGeometryParticleHandle* Particle0 = Particles[2 * ConstraintIndex];
+							const FGeometryParticleHandle* Particle1 = Particles[2 * ConstraintIndex + 1];
+							if ((Particle0 == nullptr) || (Particle1 == nullptr))
+							{
+								continue;
+							}
+
+							const FVec3 Pos0 = SpaceTransform.TransformPosition(Particle0->GetX());
+							const FVec3 Pos1 = SpaceTransform.TransformPosition(Particle1->GetX());
+							const FVec3 Midpoint = FReal(0.5) * (Pos0 + Pos1);
+
+							DrawDebugLine(Pos0, Pos1, BatchColor, false, LifeTime, DrawPriority, Settings.LineThickness);
+							DrawDebugSphere(Midpoint, SphereRadius, 6, BatchColor, false, LifeTime, DrawPriority, Settings.LineThickness);
+						}
+					}
+				}
+			}
+		}
+
+		void DrawConstraintColors(const FRigidTransform3& SpaceTransform, const Private::FPBDIslandGroupManager& IslandGroupManager, const int32 ContainerId, const int32 ColorFilter, const FChaosDebugDrawSettings* Settings)
+		{
+			if (FDebugDrawQueue::IsDebugDrawingEnabled())
+			{
+				DrawConstraintColorsImpl(SpaceTransform, IslandGroupManager, ContainerId, ColorFilter, GetChaosDebugDrawSettings(Settings));
 			}
 		}
 

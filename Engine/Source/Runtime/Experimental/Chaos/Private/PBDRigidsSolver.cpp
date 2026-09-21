@@ -150,6 +150,8 @@ namespace Chaos
 		int32 ChaosSolverDrawTransforms = 0;
 		int32 ChaosSolverDrawIslands = 0;
 		int32 ChaosSolverDebugDrawIslandSleepState = 0;
+		int32 ChaosSolverDebugDrawConstraintColor = -1;
+		int32 ChaosSolverDebugDrawConstraintColorFilter = -1;
 		int32 ChaosSolverDrawCCDInteractions = 0;
 		int32 ChaosSolverDrawCCDThresholds = 0;
 		int32 ChaosSolverDrawShapesShowStatic = 1;
@@ -179,6 +181,8 @@ namespace Chaos
 		FAutoConsoleVariableRef CVarChaosSolverDrawTransforms(TEXT("p.Chaos.Solver.DebugDrawTransforms"), ChaosSolverDrawTransforms, TEXT("Draw particle transforms (0 = never; 1 = end of frame)."));
 		FAutoConsoleVariableRef CVarChaosSolverDrawIslands(TEXT("p.Chaos.Solver.DebugDrawIslands"), ChaosSolverDrawIslands, TEXT("Draw solver islands (0 = never; 1 = end of frame)."));
 		FAutoConsoleVariableRef CVarChaosSolverDrawIslandSleepState(TEXT("p.Chaos.Solver.DebugDrawSleepState"), ChaosSolverDebugDrawIslandSleepState, TEXT("Draw island sleep state."));
+		FAutoConsoleVariableRef CVarChaosSolverDebugDrawConstraintColor(TEXT("p.Chaos.Solver.DebugDrawConstraintColor"), ChaosSolverDebugDrawConstraintColor, TEXT("Draw each constraint as a line between its bodies with a sphere at the midpoint, colored by its graph color. Needs p.Chaos.Solver.PartitionManager.Partitioning=1. -2: all constraint containers, -1: off, >=0: the constraint container with this index."));
+		FAutoConsoleVariableRef CVarChaosSolverDebugDrawConstraintColorFilter(TEXT("p.Chaos.Solver.DebugDrawConstraintColorFilter"), ChaosSolverDebugDrawConstraintColorFilter, TEXT("Filter for p.Chaos.Solver.DebugDrawConstraintColor. -1: all colors, >=0: only the color with this index."));
 		FAutoConsoleVariableRef CVarChaosSolverDrawCCD(TEXT("p.Chaos.Solver.DebugDrawCCDInteractions"), ChaosSolverDrawCCDInteractions, TEXT("Draw CCD interactions."));
 		FAutoConsoleVariableRef CVarChaosSolverDrawCCDThresholds(TEXT("p.Chaos.Solver.DebugDrawCCDThresholds"), ChaosSolverDrawCCDThresholds, TEXT("Draw CCD swept thresholds."));
 		FAutoConsoleVariableRef CVarChaosSolverDrawShapesShapesStatic(TEXT("p.Chaos.Solver.DebugDraw.ShowStatics"), ChaosSolverDrawShapesShowStatic, TEXT("If DebugDrawShapes is enabled, whether to show static objects"));
@@ -767,6 +771,8 @@ namespace Chaos
 						Callback->PostSolve_Internal();
 					}
 				}
+
+				PostSolveDebugDraw(Dt);
 			});
 	}
 
@@ -3612,6 +3618,34 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		if (ChaosSolverDebugDrawPostIntegrationCollisions == 1)
 		{
 			DebugDraw::DrawCollisions(FRigidTransform3(), GetEvolution()->GetCollisionConstraints().GetConstraintAllocator(), 1.f, &ChaosSolverDebugDebugDrawSettings);
+		}
+#endif
+	}
+
+	void FPBDRigidsSolver::PostSolveDebugDraw(FReal Dt) const
+	{
+#if CHAOS_DEBUG_DRAW
+		QUICK_SCOPE_CYCLE_COUNTER(SolverDebugDraw);
+
+		// The island group solvers cache the constraints of this step. The draw runs here, before the disable update
+		// and clustering free constraints and particles that the group solvers still point to.
+		if (ChaosSolverDebugDrawConstraintColor != -1)
+		{
+			const Private::FPBDIslandGroupManager& IslandGroupManager = GetEvolution()->GetIslandGroupManager();
+			const int32 ColorFilter = ChaosSolverDebugDrawConstraintColorFilter;
+
+			if (ChaosSolverDebugDrawConstraintColor == -2)
+			{
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetCollisionConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetJointCombinedConstraints().LinearConstraints.GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetJointCombinedConstraints().NonLinearConstraints.GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetSuspensionConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, GetEvolution()->GetCharacterGroundConstraints().GetContainerId(), ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+			}
+			else if (ChaosSolverDebugDrawConstraintColor >= 0)
+			{
+				DebugDraw::DrawConstraintColors(FRigidTransform3(), IslandGroupManager, ChaosSolverDebugDrawConstraintColor, ColorFilter, &ChaosSolverDebugDebugDrawSettings);
+			}
 		}
 #endif
 	}

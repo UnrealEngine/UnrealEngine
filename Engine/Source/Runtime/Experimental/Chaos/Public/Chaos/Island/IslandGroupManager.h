@@ -2,6 +2,8 @@
 #pragma once
 
 #include "Chaos/Island/IslandGroup.h"
+#include "Containers/ArrayView.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
 
 namespace Chaos
 {
@@ -54,6 +56,19 @@ namespace Chaos
 			 * Returns 0 if partitioning is disabled or no group has batches for the given container.
 			*/
 			UE_INTERNAL int32 GetMaxSerialConstraintBatches(const int32 ContainerId) const;
+
+			/**
+			 * Returns the constraint batch start indices of the given ContainerId in the given active island group (see FSolverPartitionManager::GetConstraintsBatchIndices).
+			 * Returns an empty view if the group is not active or has no partitions for the container.
+			*/
+			UE_INTERNAL TConstArrayView<TArray<int32>> GetConstraintsBatchIndices(const int32 GroupIndex, const int32 ContainerId) const;
+
+			/**
+			 * Returns the particles constrained by all constraints of the given ContainerId in the given active island group, 2 per constraint, in constraint order.
+			 * OutParticles may reference the same particle more than once since a particle can be connected to several constraints.
+			 * Returns an empty array if the group is not active or has no constraints of the container.
+			*/
+			UE_INTERNAL void GetAllConstrainedParticles(const int32 GroupIndex, const int32 ContainerId, TArray<const FGeometryParticleHandle*>& OutParticles) const;
 
 			/**
 			 * Pull all the active islands from the IslandManager and assign to groups.
@@ -135,6 +150,74 @@ namespace Chaos
 			int32 TargetNumBodiesPerTask;
 			int32 TargetNumConstraintsPerTask;
 			FIterationSettings Iterations;
+
+			// The time stamps of one island group in the task path, in the order the phases run.
+			enum class EPhaseTime : uint8
+			{
+				GatherPrepareStart,
+				GatherPrepareEnd,
+				GatherBodiesEnd,
+				GatherConstraintsEnd,
+				SolveEnd,
+				ScatterConstraintsEnd,
+				ScatterBodiesEnd,
+				Count
+			};
+
+#if STATS || CSV_PROFILER_STATS
+			// Time stamps of one island group in the task path, in cycles. A phase with several tasks stores the end of
+			// its last task with an atomic max. Read after the wait in SolveParallelTasks.
+			struct FGroupTimings
+			{
+				int64 operator[](const EPhaseTime Phase) const
+				{
+					return Cycles[uint8(Phase)];
+				}
+
+				int64& operator[](const EPhaseTime Phase)
+				{
+					return Cycles[uint8(Phase)];
+				}
+
+				int64 Cycles[uint8(EPhaseTime::Count)] = {};
+			};
+			TArray<FGroupTimings> GroupTimings;
+
+			// True while a stats or CSV consumer of the phase stats is active. Set once per step in BeginPhaseTimings.
+			bool bRecordPhaseTimings = false;
+
+			// Decides once per step whether a stats or CSV consumer of the phase stats is active, and sizes GroupTimings.
+			void BeginPhaseTimings();
+
+			bool IsRecordingPhaseTimings() const
+			{
+				return bRecordPhaseTimings;
+			}
+
+			// Stores the current time as the latest time stamp of the phase, when the step records phase timings.
+			// The tasks of a phase finish in any order and on any thread.
+			void RecordPhaseTime(const int32 GroupIndex, const EPhaseTime Phase);
+
+			// Records the Gather, ApplyConstraints, and Scatter stats of the task path from GroupTimings, after all group tasks have finished.
+			void RecordPhaseStats();
+#else
+			void BeginPhaseTimings()
+			{
+			}
+
+			bool IsRecordingPhaseTimings() const
+			{
+				return false;
+			}
+
+			void RecordPhaseTime(const int32 GroupIndex, const EPhaseTime Phase)
+			{
+			}
+
+			void RecordPhaseStats()
+			{
+			}
+#endif
 		};
 
 	}	// namespace Private

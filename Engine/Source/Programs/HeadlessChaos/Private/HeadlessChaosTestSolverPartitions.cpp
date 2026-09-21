@@ -43,6 +43,12 @@ namespace ChaosTest
 			BatchSize_EditorDefault = CVarBatchSize->GetInt();
 			CVarBatchSize->Set(BatchSize_UnitTestDefault);
 
+			// The coloring tests assert exact colors, so batching is off by default.
+			CVarColoringBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.ColoringBatchSize"), false);
+			check(CVarColoringBatchSize && CVarColoringBatchSize->IsVariableInt());
+			ColoringBatchSize_EditorDefault = CVarColoringBatchSize->GetInt();
+			CVarColoringBatchSize->Set(ColoringBatchSize_UnitTestDefault);
+
 			CVarMinConstraintsForColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.MinConstraintsForColoring"), false);
 			check(CVarMinConstraintsForColoring && CVarMinConstraintsForColoring->IsVariableInt());
 			MinConstraintsForColoring_EditorDefault = CVarMinConstraintsForColoring->GetInt();
@@ -56,22 +62,26 @@ namespace ChaosTest
 		{
 			CVarGraphColoring->Set(GraphColoring_EditorDefault);
 			CVarBatchSize->Set(BatchSize_EditorDefault);
+			CVarColoringBatchSize->Set(ColoringBatchSize_EditorDefault);
 			CVarMinConstraintsForColoring->Set(MinConstraintsForColoring_EditorDefault);
 		}
 
 		// Default values for unit testing
 		int32 GraphColoring_UnitTestDefault = 1;
 		int32 BatchSize_UnitTestDefault = 1;
+		int32 ColoringBatchSize_UnitTestDefault = 0;
 		int32 MinConstraintsForColoring_UnitTestDefault = 1;
 
 		// Storage for default values hard-coded in SolverPartitionManager.cpp
 		int32 GraphColoring_EditorDefault;
 		int32 BatchSize_EditorDefault;
+		int32 ColoringBatchSize_EditorDefault;
 		int32 MinConstraintsForColoring_EditorDefault;
 
 		// Storage of console variable pointer
 		IConsoleVariable* CVarGraphColoring;
 		IConsoleVariable* CVarBatchSize;
+		IConsoleVariable* CVarColoringBatchSize;
 		IConsoleVariable* CVarMinConstraintsForColoring;
 
 		FParticleUniqueIndicesMultithreaded UniqueIndices;
@@ -104,7 +114,7 @@ namespace ChaosTest
 
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
-		const TArray<TArray<int32>>& SerialIndices = Solver->GetConstraintsBatchIndices();
+		const TConstArrayView<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		EXPECT_EQ(SerialIndices.Num(), 2);
@@ -150,7 +160,7 @@ namespace ChaosTest
 
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
-		const TArray<TArray<int32>>& SerialIndices = Solver->GetConstraintsBatchIndices();
+		const TConstArrayView<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		EXPECT_EQ(SerialIndices.Num(), 4);
@@ -203,7 +213,7 @@ namespace ChaosTest
 
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
-		const TArray<TArray<int32>>& SerialIndices = Solver->GetConstraintsBatchIndices();
+		const TConstArrayView<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		EXPECT_EQ(SerialIndices.Num(), 5);
@@ -268,7 +278,7 @@ namespace ChaosTest
 
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
-		const TArray<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
+		const TConstArrayView<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		EXPECT_EQ(SerialIndices.Num(), 4);
@@ -304,7 +314,7 @@ namespace ChaosTest
 
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
-		const TArray<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
+		const TConstArrayView<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		// We've added 79 constraints between Particles[0] and all other particles.
@@ -316,6 +326,135 @@ namespace ChaosTest
 		{
 			EXPECT_EQ(SerialIndices[ColorId].Num(), 1);
 			EXPECT_EQ(SerialIndices[ColorId][0], ColorId);
+		}
+	}
+
+	// Batch size larger than the constraint count: no color bit is committed before the last constraint, so all constraints get color 0.
+	//	Ak - Bd - Cd - Dd - Ed
+	//	   0    0    0    0
+	TEST_F(SolverPartitionTest, GraphColoringBatched_Chain_SingleBatch)
+	{
+		CVarColoringBatchSize->Set(128);
+
+		TArray<FPBDRigidParticleHandle*> Particles = SOAs.CreateDynamicParticles(5);
+		Settings.SetNum(1);
+		Data.SetNum(1);
+
+		TArray<FCharacterGroundConstraintHandle*> Constraints;
+		for (int32 ParticleIndex = 0; ParticleIndex < Particles.Num() - 1; ++ParticleIndex)
+		{
+			Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[ParticleIndex], Particles[ParticleIndex + 1]));
+		}
+
+		Solver->AddConstraints();
+		EXPECT_EQ(Solver->GetNumConstraints(), Constraints.Num());
+
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
+		const TConstArrayView<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+
+		EXPECT_EQ(MaxSerialBatches, 1);
+		EXPECT_EQ(SerialIndices.Num(), 1);
+		if (SerialIndices.Num() > 0)
+		{
+			// One partial batch gives one parallel batch.
+			EXPECT_EQ(SerialIndices[0].Num(), 1);
+			if (SerialIndices[0].Num() > 0)
+			{
+				EXPECT_EQ(SerialIndices[0][0], 0);
+			}
+		}
+	}
+
+	// Batch size 2 on a chain of 8 constraints. A color commits its bits after 2 constraints, so 2 consecutive constraints share a color.
+	//	Ak - Bd - Cd - Dd - Ed - Fd - Gd - Hd - Id
+	//	   0    0    1    0    0    1    0    0
+	// Color 0 holds constraints {0, 1, 3, 4, 6, 7} in batches {0, 1}, {3, 4}, {6, 7} that share no body, color 1 holds {2, 5}.
+	TEST_F(SolverPartitionTest, GraphColoringBatched_Chain_BatchSize2)
+	{
+		constexpr int32 ColoringBatchSize = 2;
+		CVarColoringBatchSize->Set(ColoringBatchSize);
+
+		TArray<FPBDRigidParticleHandle*> Particles = SOAs.CreateDynamicParticles(9);
+		Settings.SetNum(1);
+		Data.SetNum(1);
+
+		TArray<FCharacterGroundConstraintHandle*> Constraints;
+		for (int32 ParticleIndex = 0; ParticleIndex < Particles.Num() - 1; ++ParticleIndex)
+		{
+			Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[ParticleIndex], Particles[ParticleIndex + 1]));
+		}
+
+		Solver->AddConstraints();
+		EXPECT_EQ(Solver->GetNumConstraints(), Constraints.Num());
+
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
+		const TConstArrayView<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+
+		EXPECT_EQ(MaxSerialBatches, 2);
+		EXPECT_EQ(SerialIndices.Num(), 2);
+		EXPECT_EQ(Solver->GetNumConstraints(), 8);
+
+		if (SerialIndices.Num() > 0 && SerialIndices[0].Num() > 0)
+		{
+			EXPECT_EQ(SerialIndices[0][0], 0);
+		}
+		if (SerialIndices.Num() > 1 && SerialIndices[1].Num() > 0)
+		{
+			EXPECT_EQ(SerialIndices[1][0], 6);
+			EXPECT_EQ(SerialIndices[1].Num(), 1);
+		}
+
+		// The number of parallel batches depends on the worker thread count. No parallel batch can start inside a coloring batch.
+		for (int32 SerialIndex = 0; SerialIndex < SerialIndices.Num(); ++SerialIndex)
+		{
+			const int32 SerialStartIndex = SerialIndices[SerialIndex][0];
+			for (int32 ParallelIndex = 1; ParallelIndex < SerialIndices[SerialIndex].Num(); ++ParallelIndex)
+			{
+				EXPECT_GT(SerialIndices[SerialIndex][ParallelIndex], SerialIndices[SerialIndex][ParallelIndex - 1]);
+				EXPECT_EQ((SerialIndices[SerialIndex][ParallelIndex] - SerialStartIndex) % ColoringBatchSize, 0);
+			}
+		}
+	}
+
+	// Batch size 2 on a star: Particles[0] is connected to all other particles. Each pair of constraints fills one batch and
+	// takes the next color. Without batching this graph needs the overflow color (see GraphColoring_Exceed64ConstraintsPerParticle).
+	TEST_F(SolverPartitionTest, GraphColoringBatched_Star_BatchSize2)
+	{
+		constexpr int32 ColoringBatchSize = 2;
+		CVarColoringBatchSize->Set(ColoringBatchSize);
+
+		constexpr int32 NumParticles = 80;
+		TArray<FPBDRigidParticleHandle*> Particles = SOAs.CreateDynamicParticles(NumParticles);
+		Settings.SetNum(1);
+		Data.SetNum(1);
+
+		TArray<FCharacterGroundConstraintHandle*> Constraints;
+		for (int PId = 1; PId < NumParticles; ++PId)
+		{
+			Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[PId]));
+		}
+
+		Solver->AddConstraints();
+		EXPECT_EQ(Solver->GetNumConstraints(), Constraints.Num());
+
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
+		const TConstArrayView<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+
+		// 79 constraints in batches of 2 give 39 full colors and one trailing color with a single constraint.
+		constexpr int32 ExpectedNumColors = 40;
+		EXPECT_EQ(MaxSerialBatches, ExpectedNumColors);
+		EXPECT_EQ(SerialIndices.Num(), ExpectedNumColors);
+		EXPECT_EQ(Solver->GetNumConstraints(), 79);
+		for (int ColorId = 0; ColorId < SerialIndices.Num(); ++ColorId)
+		{
+			EXPECT_EQ(SerialIndices[ColorId].Num(), 1);
+			EXPECT_EQ(SerialIndices[ColorId][0], ColorId * ColoringBatchSize);
 		}
 	}
 }
@@ -344,6 +483,12 @@ namespace ChaosTest
 			BatchSize_EditorDefault = CVarBatchSize->GetInt();
 			CVarBatchSize->Set(BatchSize_UnitTestDefault);
 
+			// The coloring tests assert exact colors, so batching is off by default.
+			CVarColoringBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.ColoringBatchSize"), false);
+			check(CVarColoringBatchSize && CVarColoringBatchSize->IsVariableInt());
+			ColoringBatchSize_EditorDefault = CVarColoringBatchSize->GetInt();
+			CVarColoringBatchSize->Set(ColoringBatchSize_UnitTestDefault);
+
 			CVarMinConstraintsForColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.MinConstraintsForColoring"), false);
 			check(CVarMinConstraintsForColoring && CVarMinConstraintsForColoring->IsVariableInt());
 			MinConstraintsForColoring_EditorDefault = CVarMinConstraintsForColoring->GetInt();
@@ -359,6 +504,7 @@ namespace ChaosTest
 			CVarParallelSolve->Set(ParallelSolve_EditorDefault);
 			CVarGraphColoring->Set(GraphColoring_EditorDefault);
 			CVarBatchSize->Set(BatchSize_EditorDefault);
+			CVarColoringBatchSize->Set(ColoringBatchSize_EditorDefault);
 			CVarMinConstraintsForColoring->Set(MinConstraintsForColoring_EditorDefault);
 		}
 
@@ -366,18 +512,21 @@ namespace ChaosTest
 		int32 ParallelSolve_UnitTestDefault = 1;
 		int32 GraphColoring_UnitTestDefault = 1;
 		int32 BatchSize_UnitTestDefault = 1;
+		int32 ColoringBatchSize_UnitTestDefault = 0;
 		int32 MinConstraintsForColoring_UnitTestDefault = 1;
 
 		// Storage for default values hard-coded in SolverPartitionManager.cpp
 		int32 ParallelSolve_EditorDefault;
 		int32 GraphColoring_EditorDefault;
 		int32 BatchSize_EditorDefault;
+		int32 ColoringBatchSize_EditorDefault;
 		int32 MinConstraintsForColoring_EditorDefault;
 
 		// Storage of console variable pointer
 		IConsoleVariable* CVarParallelSolve;
 		IConsoleVariable* CVarGraphColoring;
 		IConsoleVariable* CVarBatchSize;
+		IConsoleVariable* CVarColoringBatchSize;
 		IConsoleVariable* CVarMinConstraintsForColoring;
 
 
@@ -778,6 +927,55 @@ namespace ChaosTest
 			for (int32 PartitioningType = 0; PartitioningType < PartitioningTypes - 1; ++PartitioningType)
 			{
 				//printf("PartitioningTypes: %d, %d\n", PartitioningType, PartitioningType + 1);
+				for (int32 Index = 0; Index < FinalPosition[PartitioningType].Num(); ++Index)
+				{
+					EXPECT_VECTOR_NEAR(FinalPosition[PartitioningType][Index], FinalPosition[PartitioningType + 1][Index], UE_KINDA_SMALL_NUMBER);
+				}
+			}
+		}
+	}
+
+	// Compares no partitioning with batched graph coloring. Batch size 2 keeps batching active on a small stack.
+	TEST_F(PartitioningSolverTest, StackOfCubes_NoPartitioningVsBatchedColoring)
+	{
+		const int32 NumOfCubes = 5;
+		const int32 ParallelModes = 2;
+		const int32 PartitioningTypes = 2;
+		const int32 NumSteps = 1;
+
+		CVarColoringBatchSize->Set(2);
+
+		for (int32 ParallelMode = 0; ParallelMode < ParallelModes; ++ParallelMode)
+		{
+			TArray<TArray<FVec3>> FinalPosition;
+			FinalPosition.SetNum(PartitioningTypes);
+
+			for (int32 PartitioningType = 0; PartitioningType < PartitioningTypes; ++PartitioningType)
+			{
+				FinalPosition[PartitioningType].Reserve(NumOfCubes);
+
+				CVarGraphColoring->Set(PartitioningType);
+				CVarParallelSolve->Set(ParallelMode);
+
+				FPartitioningSolverTest Test;
+				Test.Solver->SetPositionIterations(500);
+				Test.MakeFloor();
+				Test.MakeStackOfCubes(NumOfCubes);
+
+				for (int32 Step = 0; Step < NumSteps; ++Step)
+				{
+					Test.Advance();
+				}
+
+				for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+				{
+					FinalPosition[PartitioningType].Add(ParticleHandle->GetX());
+				}
+			}
+
+			// For a small stack and many solver iterations, the result should be nearly identical.
+			for (int32 PartitioningType = 0; PartitioningType < PartitioningTypes - 1; ++PartitioningType)
+			{
 				for (int32 Index = 0; Index < FinalPosition[PartitioningType].Num(); ++Index)
 				{
 					EXPECT_VECTOR_NEAR(FinalPosition[PartitioningType][Index], FinalPosition[PartitioningType + 1][Index], UE_KINDA_SMALL_NUMBER);

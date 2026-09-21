@@ -4,7 +4,7 @@
 #include "Chaos/ConstraintHandle.h"
 #include "Chaos/Island/IslandManagerFwd.h"
 #include "Chaos/Evolution/SolverPartitionManager.h"
-
+#include "Containers/ArrayView.h"
 
 namespace Chaos
 {
@@ -144,8 +144,9 @@ namespace Chaos
 		 * Global start indices into solver's constraint container.
 		 * Constraint indices in two separate inner arrays must be processed in series (e.g. ConstraintBatchIndices[i][0] and ConstraintBatchIndices[i+1][0]).
 		 * Constraint indices in the same inner array can be processed in parallel (e.g. ConstraintBatchIndices[i][j] and ConstraintBatchIndices[i][j+1]).
+		 * Returns an empty view if this container has no solver partition manager.
 		*/
-		UE_INTERNAL const TArray<TArray<int32>>& GetConstraintsBatchIndices() const
+		UE_INTERNAL TConstArrayView<TArray<int32>> GetConstraintsBatchIndices() const
 		{
 			if (SolverPartitionManager != nullptr)
 			{
@@ -153,9 +154,15 @@ namespace Chaos
 					return SolverPartitionManager->GetConstraintsBatchIndices();
 				PRAGMA_ENABLE_INTERNAL_WARNINGS
 			}
-			static const TArray<TArray<int32>> EmptyArray;
-			return EmptyArray;
+			return TConstArrayView<TArray<int32>>();
 		}
+
+		/**
+		 * Returns the particles constrained by all constraints in this container, 2 per constraint, in constraint order.
+		 * ParticleHandles may reference the same particle more than once since a particle can be connected to several constraints.
+		 * Only implemented by container types which support partitioning.
+		*/
+		UE_INTERNAL virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const = 0;
 
 	private:
 		virtual void ResetImpl(const int32 MaxConstraints) = 0;
@@ -183,11 +190,6 @@ namespace Chaos
 		// Returns true if the sort constraints function is implemented for the respective container type.
 		// This function should only be called before initializing the constraint solvers (in AddBodies) since it will only sort the constraints but not the constraint solvers.
 		virtual bool SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum) = 0;
-
-		// Returns an array of particles constrained by all constraints in this container.
-		// 2 particles per constraint are returned in the order of the constraints.
-		// NOTE: Only implemented by container types which support partitioning.
-		virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const = 0;
 
 		int32 Priority;
 

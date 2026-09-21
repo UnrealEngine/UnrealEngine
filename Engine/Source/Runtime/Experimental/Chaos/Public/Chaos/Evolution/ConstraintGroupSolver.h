@@ -5,6 +5,7 @@
 #include "Chaos/Evolution/IterationSettings.h"
 #include "Chaos/Evolution/SolverBodyContainer.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Tasks/Task.h"
 
 namespace Chaos
@@ -181,6 +182,19 @@ namespace Chaos
 			 * Returns 0 if partitioning is disabled or the container doesn't exist in this group.
 			*/
 			UE_INTERNAL int32 GetNumSerialConstraintBatches(const int32 ContainerId) const;
+
+			/**
+			 * Returns the constraint batch start indices for the given ContainerId (see FSolverPartitionManager::GetConstraintsBatchIndices).
+			 * Returns an empty view if partitioning is disabled or the container does not exist in this group.
+			*/
+			UE_INTERNAL TConstArrayView<TArray<int32>> GetConstraintsBatchIndices(const int32 ContainerId) const;
+
+			/**
+			 * Returns the particles constrained by all constraints of the given ContainerId, 2 per constraint, in constraint order.
+			 * OutParticles may reference the same particle more than once since a particle can be connected to several constraints.
+			 * Returns an empty array if the container doesn't exist in this group.
+			*/
+			UE_INTERNAL void GetAllConstrainedParticles(const int32 ContainerId, TArray<const FGeometryParticleHandle*>& OutParticles) const;
 
 		protected:
 

@@ -46,7 +46,7 @@ namespace Chaos
 		public:
 			// Passkey idiom: public class with private constructor.
 			// Anyone can name this type, but only friend classes can construct it.
-			class FPasskey 
+			class FPasskey
 			{
 				friend class Chaos::FConstraintContainerSolver;
 				explicit FPasskey() {}
@@ -74,7 +74,7 @@ namespace Chaos
 			/**
 			 * Assigns a partition ID for all constraints in Container.
 			 * Reorders the constraints in the order of their partition ID.
-			 * Fills ConstraintsBatchIndices with the start indices of partitions which will be processed in serial and parallel. 
+			 * Fills ConstraintsBatchIndices with the start indices of partitions which will be processed in serial and parallel.
 			*/
 			UE_INTERNAL virtual int32 PreparePartitions() = 0;
 
@@ -123,7 +123,7 @@ namespace Chaos
 			TArray<const FGeometryParticleHandle*> ConstrainedParticles;
 
 			/**
-			 * Indices of the particles into SOA 
+			 * Indices of the particles into SOA
 			 * Will be used in index to AllBodyColors
 			 * Kinematic, static, or sleeping particles are INDEX_NONE
 			 */
@@ -148,10 +148,29 @@ namespace Chaos
 			TArray<int32> CountColors;
 
 			/**
-			 * Start index of each color in the fully sorted constraint container. 
+			 * Start index of each color in the fully sorted constraint container.
 			 * This is equivalent to the prefix sum of all colors.
 			 */
 			TArray<int32> ColorStartIndices;
+
+			/**
+			 * Batch size of the current PreparePartitions() run. ColorConstraints() reads the CVar once, so that
+			 * ColorConstraints() and AssignParallelBatchIndices() use the same value.
+			 * <= 1: no batching. Each constraint commits its color bit at once.
+			 * > 1: a color commits the color bits of its bodies after ColoringBatchSize constraints. The constraints
+			 * of one batch can share bodies and are solved in series in one task. Different batches of one color
+			 * share no bodies and run in parallel. Fewer colors means fewer serial barriers in the solver.
+			 */
+			int32 ColoringBatchSize = 0;
+
+			/**
+			 * Scratch data for batched coloring (ColoringBatchSize > 1). Kept between frames to avoid reallocation.
+			 * ColorBatchCount[c]: number of constraints in the open batch of color c.
+			 * ColorPending[c]: body indices of that batch, at most 2 * ColoringBatchSize. The bit of color c is set on
+			 * these bodies when the batch is full. The inner arrays grow on demand, so only the colors in use hold memory.
+			 */
+			TArray<int32> ColorBatchCount;
+			TArray<TArray<int32>> ColorPending;
 		};
 
 	}

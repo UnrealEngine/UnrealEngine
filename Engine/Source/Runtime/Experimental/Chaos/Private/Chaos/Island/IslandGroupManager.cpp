@@ -5,22 +5,34 @@
 #include "Chaos/Island/IslandManager.h"
 #include "Chaos/PBDConstraintContainer.h"
 #include "ChaosStats.h"
+#include "HAL/PlatformAtomics.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 
-DECLARE_CYCLE_STAT(TEXT("Chaos::SolveConstraints"), STAT_SolveConstraints, STATGROUP_ChaosConstraintSolver);
+DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ParallelSolve"), STAT_SolveConstraints, STATGROUP_ChaosConstraintSolver);
 
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Gather"), STAT_Evolution_Gather, STATGROUP_ChaosConstraintSolver);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Scatter"), STAT_Evolution_Scatter, STATGROUP_ChaosConstraintSolver);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints"), STAT_Evolution_ApplyConstraints, STATGROUP_ChaosConstraintSolver);
-DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraintsPhase1"), STAT_Evolution_ApplyConstraintsPhase1, STATGROUP_ChaosConstraintSolver);
-DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraintsPhase2"), STAT_Evolution_ApplyConstraintsPhase2, STATGROUP_ChaosConstraintSolver);
-DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraintsPhase3"), STAT_Evolution_ApplyConstraintsPhase3, STATGROUP_ChaosConstraintSolver);
+DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints::Phase1"), STAT_Evolution_ApplyConstraintsPhase1, STATGROUP_ChaosConstraintSolver);
+DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints::Phase2"), STAT_Evolution_ApplyConstraintsPhase2, STATGROUP_ChaosConstraintSolver);
+DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints::Phase3"), STAT_Evolution_ApplyConstraintsPhase3, STATGROUP_ChaosConstraintSolver);
 
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Gather::Prepare"), STAT_Evolution_Gather_Prepare, STATGROUP_ChaosConstraintDetails);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Gather::Bodies"), STAT_Evolution_Gather_Bodies, STATGROUP_ChaosConstraintDetails);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Gather::Constraints"), STAT_Evolution_Gather_Constraints, STATGROUP_ChaosConstraintDetails);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Scatter::Bodies"), STAT_Evolution_Scatter_Bodies, STATGROUP_ChaosConstraintDetails);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Scatter::Constraints"), STAT_Evolution_Scatter_Constraints, STATGROUP_ChaosConstraintDetails);
+
+// Trace-only scope with the stat description as the Insights timer name, for the tasks of the parallel solve. The stat
+// values of these phases come from RecordPhaseStats, so a scoped counter here would count them twice. Builds without
+// stats may not declare the stat struct at all, so they use the stat id.
+#if STATS
+#define CHAOS_TRACE_STAT_SCOPE(Stat) TRACE_CPUPROFILER_EVENT_SCOPE_STR(FStat_##Stat::GetDescription())
+#else
+#define CHAOS_TRACE_STAT_SCOPE(Stat) TRACE_CPUPROFILER_EVENT_SCOPE_STR(#Stat)
+#endif
 
 namespace Chaos
 {
@@ -49,6 +61,10 @@ namespace Chaos
 		// We want a minimum number of bodies to gather on each thread. This prevents us running too many tiny tasks on a many-core machine
 		int32 GIslandGroupsMinBodiesPerWorker = 50;
 		FAutoConsoleVariableRef GCVarIslandGroupsMinBodiesPerWorker(TEXT("p.Chaos.Solver.IslandGroups.MinBodiesPerWorker"), GIslandGroupsMinBodiesPerWorker, TEXT("The minimum number of bodies we want per worker thread"));
+
+		// How the phase stats of the task-parallel solve combine the island groups of a step.
+		bool GIslandGroupsStatsUseMaxOverGroups = true;
+		FAutoConsoleVariableRef GCVarIslandGroupsStatsUseMaxOverGroups(TEXT("p.Chaos.Solver.IslandGroups.StatsUseMaxOverGroups"), GIslandGroupsStatsUseMaxOverGroups, TEXT("Gather, ApplyConstraints, and Scatter stats of the parallel solve. false: sum of the island group wall times. true: longest island group wall time."));
 	}
 
 	namespace Private
@@ -89,6 +105,24 @@ namespace Chaos
 				MaxBatches = FMath::Max(MaxBatches, IslandGroups[GroupIndex]->GetNumSerialConstraintBatches(ContainerId));
 			}
 			return MaxBatches;
+		}
+
+		TConstArrayView<TArray<int32>> FPBDIslandGroupManager::GetConstraintsBatchIndices(const int32 GroupIndex, const int32 ContainerId) const
+		{
+			if (GroupIndex >= 0 && GroupIndex < NumActiveGroups)
+			{
+				return IslandGroups[GroupIndex]->GetConstraintsBatchIndices(ContainerId);
+			}
+			return TConstArrayView<TArray<int32>>();
+		}
+
+		void FPBDIslandGroupManager::GetAllConstrainedParticles(const int32 GroupIndex, const int32 ContainerId, TArray<const FGeometryParticleHandle*>& OutParticles) const
+		{
+			OutParticles.Reset();
+			if (GroupIndex >= 0 && GroupIndex < NumActiveGroups)
+			{
+				IslandGroups[GroupIndex]->GetAllConstrainedParticles(ContainerId, OutParticles);
+			}
 		}
 
 		void FPBDIslandGroupManager::AddConstraintContainer(FPBDConstraintContainer& ConstraintContainer, const int32 Priority)
@@ -257,6 +291,54 @@ namespace Chaos
 			}
 		}
 
+#if STATS || CSV_PROFILER_STATS
+		// Stores the latest of two time stamps. The tasks of a phase finish in any order and on any thread.
+		static void StoreLatestCycles(int64& Target, const int64 Cycles)
+		{
+			int64 Current = FPlatformAtomics::AtomicRead(&Target);
+			while (Cycles > Current)
+			{
+				const int64 Previous = FPlatformAtomics::InterlockedCompareExchange(&Target, Cycles, Current);
+				if (Previous == Current)
+				{
+					break;
+				}
+				Current = Previous;
+			}
+		}
+
+		void FPBDIslandGroupManager::BeginPhaseTimings()
+		{
+			// The phase timings cost an extra task per group and an atomic store per task, so they run only while a
+			// stats or CSV consumer is active. Tested once per step, the tasks read the result. The CSV capture state
+			// is game thread only, so the physics thread tests the category flag. The CSV stats check the capture themselves.
+#if STATS
+			const bool bStatsActive = FThreadStats::IsCollectingData();
+#else
+			const bool bStatsActive = false;
+#endif
+#if CSV_PROFILER_STATS
+			const bool bCsvActive = FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(PhysicsVerbose));
+#else
+			const bool bCsvActive = false;
+#endif
+			bRecordPhaseTimings = bStatsActive || bCsvActive;
+			GroupTimings.Reset();
+			if (bRecordPhaseTimings)
+			{
+				GroupTimings.AddDefaulted(NumActiveGroups);
+			}
+		}
+
+		void FPBDIslandGroupManager::RecordPhaseTime(const int32 GroupIndex, const EPhaseTime Phase)
+		{
+			if (bRecordPhaseTimings && GroupTimings.IsValidIndex(GroupIndex))
+			{
+				StoreLatestCycles(GroupTimings[GroupIndex][Phase], FPlatformTime::Cycles64());
+			}
+		}
+#endif
+
 		void FPBDIslandGroupManager::SolveGroupConstraintsSerial(int32 GroupIndex, const FReal Dt)
 		{
 			CSV_SCOPED_TIMING_STAT(Chaos, ApplyConstraints);
@@ -289,12 +371,28 @@ namespace Chaos
 		void FPBDIslandGroupManager::SolveGroupConstraintsParallelCalledFromTask(int32 GroupIndex, const FReal Dt)
 		{
 			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
+
 			const TArray<UE::Tasks::FTask>& FinalTasks = IslandGroup->ApplyConstraintsParallelTasks(Dt);
-			
-			// AddNested() will prevent the calling task from terminating until the last constraint group solver task has finished.				
-			for (const UE::Tasks::FTask& Prerequisite : FinalTasks)
+
+			if (IsRecordingPhaseTimings())
 			{
-				UE::Tasks::AddNested(Prerequisite);
+				// Runs after the last solver task of this group and records the end of the solve.
+				UE::Tasks::FTask SolveDoneTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+					[this, GroupIndex]()
+					{
+						RecordPhaseTime(GroupIndex, EPhaseTime::SolveEnd);
+					},
+					FinalTasks, LowLevelTasks::ETaskPriority::High);
+
+				// AddNested() will prevent the calling task from terminating until the solve done task, and so every solver task, has finished.
+				UE::Tasks::AddNested(SolveDoneTask);
+				return;
+			}
+
+			// AddNested() will prevent the calling task from terminating until every solver task has finished.
+			for (const UE::Tasks::FTask& FinalTask : FinalTasks)
+			{
+				UE::Tasks::AddNested(FinalTask);
 			}
 		}
 
@@ -320,6 +418,7 @@ namespace Chaos
 			else
 			{
 				SolveGroupConstraintsSerial(GroupIndex, Dt);
+				RecordPhaseTime(GroupIndex, EPhaseTime::SolveEnd);
 			}
 		}
 
@@ -352,19 +451,19 @@ namespace Chaos
 					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_Gather);
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Prepare);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherPrepare);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Gather_Prepare);
 						IslandGroup->AddConstraintsAndBodies();
 					}
 
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Bodies);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherBodies);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Gather_Bodies);
 						IslandGroup->GatherBodies(Dt, 0, IslandGroup->GetNumSolverBodies());
 					}
 
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Constraints);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherConstraints);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Gather_Constraints);
 						IslandGroup->GatherConstraints(Dt, 0, IslandGroup->GetNumSolverConstraints());
 					}
 				}
@@ -380,13 +479,13 @@ namespace Chaos
 					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_Scatter);
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Constraints);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterConstraints);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Scatter_Constraints);
 						IslandGroup->ScatterConstraints(Dt);
 					}
 
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Bodies);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterBodies);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Scatter_Bodies);
 						IslandGroup->ScatterBodies(Dt);
 					}
 				}
@@ -409,7 +508,7 @@ namespace Chaos
 					[this](const int32 GroupIndex)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Prepare);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherPrepare);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Gather_Prepare);
 
 						FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 						IslandGroup->AddConstraintsAndBodies();
@@ -419,27 +518,31 @@ namespace Chaos
 				// NOTE: Must be after AddConstraintsAndBodies for all groups
 				BuildGatherBatches(BodyRanges, ConstraintRanges);
 
-				// Gather all body data using all worker threads
-				PhysicsParallelFor(BodyRanges.Num(),
-					[this, &BodyRanges, Dt](const int32 RangeIndex)
-					{
-						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Bodies);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherBodies);
+				{
+					SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Bodies);
+					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Gather_Bodies);
 
-						FIslandGroupRange& Range = BodyRanges[RangeIndex];
-						Range.IslandGroup->GatherBodies(Dt, Range.BeginIndex, Range.EndIndex);
-					});
+					// Gather all body data using all worker threads
+					PhysicsParallelFor(BodyRanges.Num(),
+						[this, &BodyRanges, Dt](const int32 RangeIndex)
+						{
+							FIslandGroupRange& Range = BodyRanges[RangeIndex];
+							Range.IslandGroup->GatherBodies(Dt, Range.BeginIndex, Range.EndIndex);
+						});
+				}
 
-				// Gather all constraint data
-				PhysicsParallelFor(ConstraintRanges.Num(),
-					[this, &ConstraintRanges, Dt](const int32 RangeIndex)
-					{
-						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Constraints);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherConstraints);
+				{
+					SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Constraints);
+					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Gather_Constraints);
 
-						FIslandGroupRange& Range = ConstraintRanges[RangeIndex];
-						Range.IslandGroup->GatherConstraints(Dt, Range.BeginIndex, Range.EndIndex);
-					});
+					// Gather all constraint data
+					PhysicsParallelFor(ConstraintRanges.Num(),
+						[this, &ConstraintRanges, Dt](const int32 RangeIndex)
+						{
+							FIslandGroupRange& Range = ConstraintRanges[RangeIndex];
+							Range.IslandGroup->GatherConstraints(Dt, Range.BeginIndex, Range.EndIndex);
+						});
+				}
 			}
 		
 			{
@@ -459,27 +562,31 @@ namespace Chaos
 				SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter);
 				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_Scatter);
 
-				// Scatter constraints using all worker threads
-				PhysicsParallelFor(ConstraintRanges.Num(),
-					[this, &ConstraintRanges, Dt](const int32 RangeIndex)
-					{
-						SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Constraints);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterConstraints);
+				{
+					SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Constraints);
+					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Scatter_Constraints);
 
-						FIslandGroupRange& Range = ConstraintRanges[RangeIndex];
-						Range.IslandGroup->ScatterConstraints(Dt, Range.BeginIndex, Range.EndIndex);
-					});
+					// Scatter constraints using all worker threads
+					PhysicsParallelFor(ConstraintRanges.Num(),
+						[this, &ConstraintRanges, Dt](const int32 RangeIndex)
+						{
+							FIslandGroupRange& Range = ConstraintRanges[RangeIndex];
+							Range.IslandGroup->ScatterConstraints(Dt, Range.BeginIndex, Range.EndIndex);
+						});
+				}
 
-				// Scatter bodies using all worker threads
-				PhysicsParallelFor(BodyRanges.Num(),
-					[this, &BodyRanges, Dt](const int32 RangeIndex)
-					{
-						SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Bodies);
-						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterBodies);
+				{
+					SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Bodies);
+					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, Scatter_Bodies);
 
-						FIslandGroupRange& Range = BodyRanges[RangeIndex];
-						Range.IslandGroup->ScatterBodies(Dt, Range.BeginIndex, Range.EndIndex);
-					});
+					// Scatter bodies using all worker threads
+					PhysicsParallelFor(BodyRanges.Num(),
+						[this, &BodyRanges, Dt](const int32 RangeIndex)
+						{
+							FIslandGroupRange& Range = BodyRanges[RangeIndex];
+							Range.IslandGroup->ScatterBodies(Dt, Range.BeginIndex, Range.EndIndex);
+						});
+				}
 			}
 		}
 
@@ -515,6 +622,8 @@ namespace Chaos
 			TArray<UE::Tasks::FTask> GroupSolveTasks;
 			GroupSolveTasks.Reserve(NumActiveGroups);
 
+			BeginPhaseTimings();
+
 			// Each IslandGroup is independent of the others so they can all be solved in parallel.
 			// In addition, the Gather and Scatter work within each group is highly parallelizable.
 			//
@@ -535,9 +644,10 @@ namespace Chaos
 
 						// Add bodies and constraints to the solvers but do no real work. Cannot be further parallelized.
 						{
-							SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Prepare);
-							CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherPrepare);
+							CHAOS_TRACE_STAT_SCOPE(STAT_Evolution_Gather_Prepare);
+							RecordPhaseTime(GroupIndex, EPhaseTime::GatherPrepareStart);
 							IslandGroup->AddConstraintsAndBodies();
+							RecordPhaseTime(GroupIndex, EPhaseTime::GatherPrepareEnd);
 						}
 
 						// How many gather tasks should we be creating for this group?
@@ -552,12 +662,12 @@ namespace Chaos
 
 						// Gather Bodies. Can run as wide as we like.
 						TArray<UE::Tasks::FTask> GatherBodyTasks = DispatchBatchedTasks(
-							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex) 
+							[this, IslandGroup, GroupIndex](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 							{
-								SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Bodies);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherBodies);
+								CHAOS_TRACE_STAT_SCOPE(STAT_Evolution_Gather_Bodies);
 								IslandGroup->GatherBodies(Dt, BeginIndex, EndIndex);
-							}, 
+								RecordPhaseTime(GroupIndex, EPhaseTime::GatherBodiesEnd);
+							},
 							NumBodyGatherTasks, 
 							NumBodiesPerTask, 
 							NumBodies, 
@@ -570,11 +680,11 @@ namespace Chaos
 						// Gather Constraints after body gather is complete. Can run as wide as we like.
 						// Passing GatherBodyTasks directly as prerequisites replaces the FNullGraphTask fan-in.
 						TArray<UE::Tasks::FTask> GatherConstraintTasks = DispatchBatchedTasks(
-							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+							[this, IslandGroup, GroupIndex](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 							{
-								SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Constraints);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherConstraints);
+								CHAOS_TRACE_STAT_SCOPE(STAT_Evolution_Gather_Constraints);
 								IslandGroup->GatherConstraints(Dt, BeginIndex, EndIndex);
+								RecordPhaseTime(GroupIndex, EPhaseTime::GatherConstraintsEnd);
 							},
 							NumConstraintGatherTasks,
 							NumConstraintsPerTask,
@@ -588,19 +698,19 @@ namespace Chaos
 						UE::Tasks::FTask SolveTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 							[this, GroupIndex, Dt]()
 							{
-								SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraints);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ApplyConstraints);
+								// The ApplyConstraints stats are recorded inside SolveGroupConstraintsCalledFromTask: a scope here
+								// would only measure the dispatch of the solver tasks.
 								SolveGroupConstraintsCalledFromTask(GroupIndex, Dt);
 							},
 							GatherConstraintTasks, LowLevelTasks::ETaskPriority::High);
 
 						// Scatter Constraints after the solve completes.
 						TArray<UE::Tasks::FTask> ScatterConstraintTasks = DispatchBatchedTasks(
-							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+							[this, IslandGroup, GroupIndex](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 							{
-								SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Constraints);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterConstraints);
+								CHAOS_TRACE_STAT_SCOPE(STAT_Evolution_Scatter_Constraints);
 								IslandGroup->ScatterConstraints(Dt, BeginIndex, EndIndex);
+								RecordPhaseTime(GroupIndex, EPhaseTime::ScatterConstraintsEnd);
 							},
 							NumConstraintGatherTasks,
 							NumConstraintsPerTask,
@@ -616,11 +726,11 @@ namespace Chaos
 						// Note: Executed after ScatterConstraints to avoid race condition given that ScatterConstraints
 						// reads FSolverBody P/Q and ScatterBodies writes to them.
 						TArray<UE::Tasks::FTask> ScatterBodyTasks = DispatchBatchedTasks(
-							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+							[this, IslandGroup, GroupIndex](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 							{
-								SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Bodies);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterBodies);
+								CHAOS_TRACE_STAT_SCOPE(STAT_Evolution_Scatter_Bodies);
 								IslandGroup->ScatterBodies(Dt, BeginIndex, EndIndex);
+								RecordPhaseTime(GroupIndex, EPhaseTime::ScatterBodiesEnd);
 							},
 							NumBodyGatherTasks,
 							NumBodiesPerTask,
@@ -653,7 +763,111 @@ namespace Chaos
 
 			// Wait for all tasks to complete.
 			UE::Tasks::Wait(GroupSolveTasks);
+
+			RecordPhaseStats();
 		}
+
+#if STATS || CSV_PROFILER_STATS
+		void FPBDIslandGroupManager::RecordPhaseStats()
+		{
+			if (!bRecordPhaseTimings)
+			{
+				return;
+			}
+
+			// The tasks of a phase outlive the task that launched them, so no scope on a worker can time a phase. The
+			// phases of a group follow each other, so the wall time of a phase is the difference of two end times.
+			// The stats combine these wall times over the island groups, as a sum or as the longest one. They never
+			// sum the task times of a group.
+			const bool bUseMaxOverGroups = CVars::GIslandGroupsStatsUseMaxOverGroups;
+			const auto Combine = [bUseMaxOverGroups](int64& Total, const int64 Cycles)
+			{
+				Total = bUseMaxOverGroups ? FMath::Max(Total, Cycles) : (Total + Cycles);
+			};
+
+			int64 GatherPrepareCycles = 0;
+			int64 GatherBodiesCycles = 0;
+			int64 GatherConstraintsCycles = 0;
+			int64 ApplyConstraintsCycles = 0;
+			int64 ScatterConstraintsCycles = 0;
+			int64 ScatterBodiesCycles = 0;
+			for (const FGroupTimings& Timings : GroupTimings)
+			{
+				// A phase without tasks keeps an end time of 0. It then takes the end time of the phase before it.
+				const int64 GatherPrepareStart = Timings[EPhaseTime::GatherPrepareStart];
+				const int64 GatherPrepareEnd = FMath::Max(Timings[EPhaseTime::GatherPrepareEnd], GatherPrepareStart);
+				const int64 GatherBodiesEnd = FMath::Max(Timings[EPhaseTime::GatherBodiesEnd], GatherPrepareEnd);
+				const int64 GatherConstraintsEnd = FMath::Max(Timings[EPhaseTime::GatherConstraintsEnd], GatherBodiesEnd);
+				const int64 SolveEnd = FMath::Max(Timings[EPhaseTime::SolveEnd], GatherConstraintsEnd);
+				const int64 ScatterConstraintsEnd = FMath::Max(Timings[EPhaseTime::ScatterConstraintsEnd], SolveEnd);
+				const int64 ScatterBodiesEnd = FMath::Max(Timings[EPhaseTime::ScatterBodiesEnd], ScatterConstraintsEnd);
+
+				Combine(GatherPrepareCycles, GatherPrepareEnd - GatherPrepareStart);
+				Combine(GatherBodiesCycles, GatherBodiesEnd - GatherPrepareEnd);
+				Combine(GatherConstraintsCycles, GatherConstraintsEnd - GatherBodiesEnd);
+				Combine(ApplyConstraintsCycles, SolveEnd - GatherConstraintsEnd);
+				Combine(ScatterConstraintsCycles, ScatterConstraintsEnd - SolveEnd);
+				Combine(ScatterBodiesCycles, ScatterBodiesEnd - ScatterConstraintsEnd);
+			}
+
+			// Gather and Scatter are the sum of their phases in both modes, so their exclusive time stays zero.
+			const int64 GatherCycles = GatherPrepareCycles + GatherBodiesCycles + GatherConstraintsCycles;
+			const int64 ScatterCycles = ScatterConstraintsCycles + ScatterBodiesCycles;
+
+#if CSV_PROFILER_STATS
+			CSV_CUSTOM_STAT(PhysicsVerbose, PerIslandSolve_Gather, float(FPlatformTime::ToMilliseconds64(GatherCycles)), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(PhysicsVerbose, Gather_Prepare, float(FPlatformTime::ToMilliseconds64(GatherPrepareCycles)), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(PhysicsVerbose, Gather_Bodies, float(FPlatformTime::ToMilliseconds64(GatherBodiesCycles)), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(PhysicsVerbose, Gather_Constraints, float(FPlatformTime::ToMilliseconds64(GatherConstraintsCycles)), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(PhysicsVerbose, PerIslandSolve_ApplyConstraints, float(FPlatformTime::ToMilliseconds64(ApplyConstraintsCycles)), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(PhysicsVerbose, PerIslandSolve_Scatter, float(FPlatformTime::ToMilliseconds64(ScatterCycles)), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(PhysicsVerbose, Scatter_Constraints, float(FPlatformTime::ToMilliseconds64(ScatterConstraintsCycles)), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(PhysicsVerbose, Scatter_Bodies, float(FPlatformTime::ToMilliseconds64(ScatterBodiesCycles)), ECsvCustomStatOp::Accumulate);
+#endif
+
+#if STATS
+			// The cycle counter table only lists scopes. Each phase is reported as one scope on this thread with the start
+			// message set back by the summed duration, so the stats thread pairs it like a normal scope. The messages
+			// stay in the packet of the open SolveConstraints scope. The detail scopes are nested in Gather and Scatter.
+			if (FThreadStats::IsCollectingData())
+			{
+				// The stats thread pairs scopes in FPlatformTime::Cycles() units.
+				// The phase durations are Cycles64() differences.
+				// Convert between units on platform where necessary.
+				const double CyclesPerCycle64 = FPlatformTime::GetSecondsPerCycle64() / FPlatformTime::GetSecondsPerCycle();
+				const uint32 EndCycles = FPlatformTime::Cycles();
+				const auto BeginScope = [EndCycles, CyclesPerCycle64](const FName StatName, const int64 Cycles64)
+				{
+					const uint32 DurationCycles = uint32(double(Cycles64) * CyclesPerCycle64);
+					FThreadStats::AddMessage(StatName, EStatOperation::CycleScopeStart, int64(EndCycles - DurationCycles), true);
+				};
+				const auto EndScope = [EndCycles](const FName StatName)
+				{
+					FThreadStats::AddMessage(StatName, EStatOperation::CycleScopeEnd, int64(EndCycles), true);
+				};
+
+				BeginScope(GET_STATFNAME(STAT_Evolution_Gather), GatherCycles);
+				BeginScope(GET_STATFNAME(STAT_Evolution_Gather_Prepare), GatherPrepareCycles);
+				EndScope(GET_STATFNAME(STAT_Evolution_Gather_Prepare));
+				BeginScope(GET_STATFNAME(STAT_Evolution_Gather_Bodies), GatherBodiesCycles);
+				EndScope(GET_STATFNAME(STAT_Evolution_Gather_Bodies));
+				BeginScope(GET_STATFNAME(STAT_Evolution_Gather_Constraints), GatherConstraintsCycles);
+				EndScope(GET_STATFNAME(STAT_Evolution_Gather_Constraints));
+				EndScope(GET_STATFNAME(STAT_Evolution_Gather));
+
+				BeginScope(GET_STATFNAME(STAT_Evolution_ApplyConstraints), ApplyConstraintsCycles);
+				EndScope(GET_STATFNAME(STAT_Evolution_ApplyConstraints));
+
+				BeginScope(GET_STATFNAME(STAT_Evolution_Scatter), ScatterCycles);
+				BeginScope(GET_STATFNAME(STAT_Evolution_Scatter_Constraints), ScatterConstraintsCycles);
+				EndScope(GET_STATFNAME(STAT_Evolution_Scatter_Constraints));
+				BeginScope(GET_STATFNAME(STAT_Evolution_Scatter_Bodies), ScatterBodiesCycles);
+				EndScope(GET_STATFNAME(STAT_Evolution_Scatter_Bodies));
+				EndScope(GET_STATFNAME(STAT_Evolution_Scatter));
+			}
+#endif
+		}
+#endif
 
 		void FPBDIslandGroupManager::SetIterationSettings(const FIterationSettings& InIterations)
 		{

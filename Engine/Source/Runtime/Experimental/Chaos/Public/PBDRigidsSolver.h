@@ -268,6 +268,7 @@ namespace Chaos
 		/**/
 		CHAOS_API void PreIntegrateDebugDraw(FReal Dt) const;
 		CHAOS_API void PreSolveDebugDraw(FReal Dt) const;
+		CHAOS_API void PostSolveDebugDraw(FReal Dt) const;
 		CHAOS_API void PostTickDebugDraw(FReal Dt) const;
 
 		// Visual debugger (VDB) push methods

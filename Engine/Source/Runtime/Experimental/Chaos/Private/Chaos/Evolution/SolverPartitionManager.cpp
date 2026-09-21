@@ -21,6 +21,9 @@ namespace Chaos
 
 		int32 Chaos_SolverPartitionManager_MinConstraintsForColoring = 1000;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerMinConstraintsForColoring(TEXT("p.Chaos.Solver.PartitionManager.MinConstraintsForColoring"), Chaos_SolverPartitionManager_MinConstraintsForColoring, TEXT("Minimum number of constraints per constraint type needed to activate coloring."));
+
+		int32 Chaos_SolverPartitionManager_ColoringBatchSize = 256;
+		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerColoringBatchSize(TEXT("p.Chaos.Solver.PartitionManager.ColoringBatchSize"), Chaos_SolverPartitionManager_ColoringBatchSize, TEXT("Number of constraints per coloring batch. 0 or 1: no batching, each constraint commits its color at once. >1: a color commits its body color bits after this many constraints. Constraints in one batch can share bodies and are solved in series. Different batches of one color run in parallel."));
 	}
 
 	namespace Private
@@ -72,10 +75,15 @@ namespace Chaos
 
 				Container.GetAllConstrainedParticles(ConstrainedParticles);
 				check(ConstrainedParticles.Num() % 2 == 0);
+
+				if (ConstrainedParticles.IsEmpty())
+				{
+					return;
+				}
 			}
 
 			// Dereference each particle once, store ParticleIdx directly.
-			// Particle->ParticleIdx is SOA-local (not globally unique across SOAs), so particles from different SOAs can alias. 
+			// Particle->ParticleIdx is SOA-local (not globally unique across SOAs), so particles from different SOAs can alias.
 			// Coloring is never incorrect but can lead to less parallelism if particles from different SOAs with the same ParticleIdx are connect by a constraint.
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_GetBodyIndices);
@@ -108,10 +116,28 @@ namespace Chaos
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_DetermineColor);
 
+				// Batched coloring: Read the CVar once, so that coloring and batch assignment use the same value.
+				ColoringBatchSize = FMath::Max(0, CVars::Chaos_SolverPartitionManager_ColoringBatchSize);
+				const bool bBatchingEnabled = ColoringBatchSize > 1;
+
 				ConstraintColorIndices.Reserve(NumConstraints);
 				CountColors.Reserve(MaxColors + 1);
 
-				for (int32 SlotIdx = 0; SlotIdx < BodyIndices.Num(); SlotIdx += 2)
+				// Clear the scratch data of the batched run. The pending arrays keep their capacity from the last frame.
+				if (bBatchingEnabled)
+				{
+					// SetNumZeroed does not zero existing elements, so clear the counts with Memzero.
+					ColorBatchCount.SetNumUninitialized(MaxColors, EAllowShrinking::No);
+					FMemory::Memzero(ColorBatchCount.GetData(), sizeof(int32) * ColorBatchCount.Num());
+					if (ColorPending.Num() < MaxColors)
+					{
+						ColorPending.SetNum(MaxColors);
+					}
+				}
+
+				const int32 NumSlots = BodyIndices.Num();
+
+				for (int32 SlotIdx = 0; SlotIdx < NumSlots; SlotIdx += 2)
 				{
 					const int32 BodyIdx0 = BodyIndices[SlotIdx];
 					const int32 BodyIdx1 = BodyIndices[SlotIdx + 1];
@@ -122,7 +148,7 @@ namespace Chaos
 					uint64* BodyColors1 = (BodyIdx1 > INDEX_NONE) ? &BodyColors[BodyIdx1] : nullptr;
 
 					// Greedy coloring: combine both particles' used-color bit masks and find the lowest free bit.
-					// 4-bit example: 
+					// 4-bit example:
 					//  - Body0 already connected to constraint of color 2 => 0100
 					//  - Body1 already connected to constraints of color 0 and 3 => 1001
 					//  - Combined UsedColorsMask => 0100 | 1001 => 1101
@@ -139,18 +165,50 @@ namespace Chaos
 					// Add color index to a contiguous TArray.
 					ConstraintColorIndices.Add(ColorIndex);
 
-					// Mark the chosen color as taken for both connected bodies.
-					if (ColorIndex < MaxColors)
+					// Bit i for color i. The overflow color (MaxColors) has no bit. The solver processes it in series.
+					const uint64 ColorBit = (ColorIndex < MaxColors) ? (uint64(1) << ColorIndex) : 0;
+
+					if (!bBatchingEnabled)
 					{
-						// Set the i-th right-most bit to 1 for ColorIndex = i.
-						const uint64 ColorBit = uint64(1) << ColorIndex;
+						if (ColorBit != 0)
+						{
+							// No batched coloring: Mark the color as used for both bodies immediately.
+							if (BodyColors0)
+							{
+								*BodyColors0 |= ColorBit;
+							}
+							if (BodyColors1)
+							{
+								*BodyColors1 |= ColorBit;
+							}
+						}
+					}
+					else if (ColorBit != 0)
+					{
+						// Batched coloring: collect the bodies of this color and set their color bit when the batch is full.
+						// Until then the body masks are stale, so the constraints of one batch can share bodies.
+						// Such a batch is solved in series in one task which prevents data races.
+						// Different batches of the same color are guaranteed to share no bodies and can run in parallel.
+						TArray<int32>& Pending = ColorPending[ColorIndex];
 						if (BodyColors0)
 						{
-							*BodyColors0 |= ColorBit;
+							Pending.Add(BodyIdx0);
 						}
 						if (BodyColors1)
 						{
-							*BodyColors1 |= ColorBit;
+							Pending.Add(BodyIdx1);
+						}
+
+						// The batch is full: commit the pending bits and start a new batch.
+						// The stable color sort keeps the batches of a color contiguous.
+						if (++ColorBatchCount[ColorIndex] >= ColoringBatchSize)
+						{
+							for (const int32 PendingBodyIdx : Pending)
+							{
+								BodyColors[PendingBodyIdx] |= ColorBit;
+							}
+							Pending.Reset();
+							ColorBatchCount[ColorIndex] = 0;
 						}
 					}
 
@@ -164,6 +222,20 @@ namespace Chaos
 					{
 						// Count up for an existing color
 						++CountColors[ColorIndex];
+					}
+				}
+
+				// Commit the last partial batch of each color. Nothing reads the masks after this, but the state stays consistent.
+				if (bBatchingEnabled)
+				{
+					for (int32 ColorIdx = 0; ColorIdx < MaxColors; ++ColorIdx)
+					{
+						const uint64 ColorBit = uint64(1) << ColorIdx;
+						for (const int32 PendingBodyIdx : ColorPending[ColorIdx])
+						{
+							BodyColors[PendingBodyIdx] |= ColorBit;
+						}
+						ColorPending[ColorIdx].Reset();
 					}
 				}
 			}
@@ -209,6 +281,8 @@ namespace Chaos
 				const int32 MinConstraintsPerTask = CVars::Chaos_SolverPartitionManager_MinBatchSize;
 				const int32 NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 1;
 
+				const bool bBatchingEnabled = ColoringBatchSize > 1;
+
 				for (int32 SerialIndex = 0; SerialIndex < ColorStartIndices.Num(); ++SerialIndex)
 				{
 					check(NumConstraints >= SerialIndex);
@@ -218,13 +292,22 @@ namespace Chaos
 						check(SerialIndex == ColorStartIndices.Num() - 1);
 						ConstraintsBatchIndices[SerialIndex].Reset(1);
 						ConstraintsBatchIndices[SerialIndex].Add(ColorStartIndices[SerialIndex]);
-						return;
+						break;
 					}
 
 					const int32 SerialStartIndex = ColorStartIndices[SerialIndex];
 					const int32 SerialEndIndex = SerialIndex < (ColorStartIndices.Num() - 1) ? (ColorStartIndices[SerialIndex + 1]) : (NumConstraints);
 					const int32 NumConstraintsPerParallelBatch = SerialEndIndex - SerialStartIndex;
-					const int32 ConstraintsByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, NumWorkerThreads), MinConstraintsPerTask);
+					int32 ConstraintsByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, NumWorkerThreads), MinConstraintsPerTask);
+
+					if (bBatchingEnabled)
+					{
+						// The batches of a color must start at multiples of ColoringBatchSize from the color start.
+						// Round the task size up to whole batches, so that no task boundary splits a batch.
+						// The constraints of a batch share bodies and must stay in one task.
+						ConstraintsByTask = FMath::DivideAndRoundUp(ConstraintsByTask, ColoringBatchSize) * ColoringBatchSize;
+					}
+
 					const int32 NumConstraintBatches = FMath::Max(FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, ConstraintsByTask), 1);
 
 					ConstraintsBatchIndices[SerialIndex].Reset(NumConstraintBatches);
@@ -233,6 +316,9 @@ namespace Chaos
 					{
 						const int32 BatchStartIndex = SerialStartIndex + ParallelIndex * ConstraintsByTask;
 						check(NumConstraints >= BatchStartIndex);
+
+						// Each task starts on a batch boundary.
+						checkSlow(!bBatchingEnabled || ((BatchStartIndex - SerialStartIndex) % ColoringBatchSize) == 0);
 
 						// Assign start indices of all parallel batches of this serial batch
 						ConstraintsBatchIndices[SerialIndex].Add(BatchStartIndex);
@@ -250,6 +336,14 @@ namespace Chaos
 			CountColors.Reset();
 			ColorStartIndices.Reset();
 			ConstraintsBatchIndices.Reset();
+			ColoringBatchSize = 0;
+
+			ColorBatchCount.Reset();
+			for (TArray<int32>& Pending : ColorPending)
+			{
+				// Keep the capacity of the inner arrays. A Reset() of the outer array frees them and causes a reallocation every frame.
+				Pending.Reset();
+			}
 		}
 	}
 }
