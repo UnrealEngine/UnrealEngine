@@ -35,6 +35,13 @@ class FSceneViewport : public FViewport, public ISlateViewport
 public:
 	ENGINE_API FSceneViewport(const TSharedPtr<SViewport>& Widget);
 
+	UE_DEPRECATED(5.8, "Use FViewport() + SetViewportClient or static Create(TStrongPtrVariant<FViewportClient>) instead")
+	ENGINE_API FSceneViewport(FViewportClient* const Client, const TSharedPtr<SViewport>& Widget);
+
+	// This constructor prevents ambiguity between FViewportClient* and TStrongPtrVariant<FViewportClient> when given a UScriptViewportClient
+	UE_DEPRECATED(5.8, "Use FViewport() + SetViewportClient or static Create(TStrongPtrVariant<FViewportClient>) instead")
+	ENGINE_API FSceneViewport(UScriptViewportClient* const Client, const TSharedPtr<SViewport>& Widget);
+
 protected:
 	template<typename T>
 	requires std::is_base_of_v<FSceneViewport, T>
@@ -156,6 +163,15 @@ public:
 	 * Invalidates the viewport's cached hit proxies at the end of the frame.
 	 */
 	ENGINE_API virtual void DeferInvalidateHitProxy() override;
+
+	/** FViewportFrame interface */
+	UE_DEPRECATED(5.8, "FSceneViewport::GetViewport() is deprecated because FViewportFrame is also deprecated. This function call is unnecessary and can be removed.")
+	FViewport* GetViewport() { return this; }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FSceneViewport::GetViewportFrame() and FViewportFrame are deprecated. Use the scene viewport directly.")
+	virtual FViewportFrame* GetViewportFrame() override { return this; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual FSceneViewport* AsSceneViewport() override { return this; }
 

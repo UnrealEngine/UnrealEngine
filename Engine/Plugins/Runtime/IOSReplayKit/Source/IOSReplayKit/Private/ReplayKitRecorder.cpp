@@ -10,7 +10,6 @@
 #include "Misc/Paths.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
-#include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 
 @implementation ReplayKitRecorder

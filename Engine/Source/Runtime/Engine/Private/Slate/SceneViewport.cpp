@@ -63,6 +63,31 @@ static bool ShouldUseSeparateRenderTargetForHDRComposite(bool bInIsHDRViewport)
 		&& CVarCompositeSceneViewportToRenderTarget.GetValueOnAnyThread() != 0;
 }
 
+FSceneViewport::FSceneViewport(FViewportClient* const InClient, const TSharedPtr<SViewport>& Widget)
+	: FSceneViewport(Widget)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = InClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (InClient)
+	{
+		InClient->AddAssociation(*this);
+	}
+}
+
+FSceneViewport::FSceneViewport(UScriptViewportClient* const InClient, const TSharedPtr<SViewport>& Widget)
+	: FSceneViewport(Widget)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = InClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Client = InClient;
+	if (InClient)
+	{
+		InClient->AddAssociation(*this);
+	}
+}
+
 FSceneViewport::FSceneViewport(const TSharedPtr<SViewport>& InViewportWidget)
 	: CurrentReplyState( FReply::Unhandled() )
 	, CachedCursorPos(-1, -1)

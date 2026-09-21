@@ -1221,6 +1221,32 @@ EMouseCursor::Type UGameViewportClient::GetCursor(FViewport* InViewport, int32 X
 	return FViewportClient::GetCursor(InViewport, X, Y);
 }
 
+void UGameViewportClient::SetVirtualCursorWidget(EMouseCursor::Type Cursor, UObject* UserWidget)
+{
+	if (UserWidget)
+	{
+		SetSoftwareCursorWidget(Cursor, UserWidget);
+	}
+	else
+	{
+		CursorWidgets.Remove(Cursor);
+	}
+}
+
+void UGameViewportClient::AddSoftwareCursorFromSlateWidget(EMouseCursor::Type InCursorType, TSharedPtr<SWidget> CursorWidgetPtr)
+{
+	// We set it only when it's not null to be on parity with the behavior we had before deprecation.
+	if (CursorWidgetPtr.IsValid())
+	{
+		SetSoftwareCursorWidget(InCursorType, CursorWidgetPtr);
+	}
+}
+
+void UGameViewportClient::AddSoftwareCursor(EMouseCursor::Type Cursor, const FSoftClassPath& CursorClass)
+{
+	SetSoftwareCursorFromClassPath(Cursor, CursorClass);
+}
+
 void UGameViewportClient::SetSoftwareCursorFromClassPath(EMouseCursor::Type Cursor, const FSoftClassPath & CursorClass)
 {
 	if (CursorClass.IsValid())
