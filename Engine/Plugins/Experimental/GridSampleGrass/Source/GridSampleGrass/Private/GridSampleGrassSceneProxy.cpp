@@ -261,6 +261,8 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	const FGridSampleGrassTuning& Tuning = Component->Tuning;
 
 	Config.Tuning = Tuning;
+	Config.Tuning.DynamicDensity.Sanitize();
+
 	Config.CellSizeCm = Tuning.CellSizeCm;
 	Config.GridResolution = Tuning.GridResolution;
 	Config.PlacementSeed = (uint32)Tuning.PlacementSeed;
@@ -839,6 +841,42 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	}
 }
 
+float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(const FSceneView& View)
+{
+	const FGridSampleGrassDynamicDensityTuning& Tuning = Config.Tuning.DynamicDensity;
+	if (!Tuning.bEnabled)
+	{
+		SmoothedDynamicDensityScale = 1.0f;
+		LastDynamicDensityTimeSeconds = -1.0;
+		return SmoothedDynamicDensityScale;
+	}
+
+	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+	// Use the view's clock so render-thread scheduling and world time dilation do not change the measured speed.
+	const double NowSeconds = View.Family->Time.GetRealTimeSeconds();
+	const double DeltaSeconds = NowSeconds - LastDynamicDensityTimeSeconds;
+	const bool bHasPreviousSample = LastDynamicDensityTimeSeconds >= 0.0;
+	const FVector PreviousViewOrigin = LastDynamicDensityViewOrigin;
+	LastDynamicDensityViewOrigin = ViewOrigin;
+	LastDynamicDensityTimeSeconds = NowSeconds;
+	if (!bHasPreviousSample || View.bCameraCut || DeltaSeconds <= 0.0)
+	{
+		return SmoothedDynamicDensityScale;
+	}
+
+	const double SpeedCmPerSec = FVector::Dist(ViewOrigin, PreviousViewOrigin) / DeltaSeconds;
+	const float SpeedRange = Tuning.FullSpeed - Tuning.StartSpeed;
+	const float SpeedAlpha = SpeedRange > 0.0f
+		? (float)FMath::Clamp((SpeedCmPerSec - Tuning.StartSpeed) / SpeedRange, 0.0, 1.0)
+		: (SpeedCmPerSec > Tuning.StartSpeed ? 1.0f : 0.0f);
+	const float TargetDensityScale = FMath::Lerp(1.0f, Tuning.MinDensityScale, SpeedAlpha);
+	const float RampSeconds = TargetDensityScale < SmoothedDynamicDensityScale ? Tuning.RampDownSeconds : Tuning.RampUpSeconds;
+	SmoothedDynamicDensityScale = RampSeconds > 0.0f
+		? FMath::FInterpConstantTo(SmoothedDynamicDensityScale, TargetDensityScale, (float)DeltaSeconds, (1.0f - Tuning.MinDensityScale) / RampSeconds)
+		: TargetDensityScale;
+	return FMath::Clamp(SmoothedDynamicDensityScale, Tuning.MinDensityScale, 1.0f);
+}
+
 void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, TConstArrayView<FGridSampleGrassInteractor> Interactors, float DeltaSeconds)
 {
 	// Once per frame even with several views, the decay must not double-tick.
@@ -883,9 +921,15 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	// Both inputs quiet means the compute is skipped; the ring count must match what was expanded.
 	const int32 ForceRing = GridSampleGrassCVars::GetForceRing();
 	const int32 ForceType = GridSampleGrassCVars::GetForceType();
-	const float DensityScale = GridSampleGrassCVars::GetDensityScale();
+	const float GlobalDensityScale = GridSampleGrassCVars::GetDensityScale();
+	const float DynamicDensityScale = UpdateDynamicDensityScale(View);
+	const float DensityScale = FMath::Clamp(GlobalDensityScale * DynamicDensityScale, 0.0f, 1.0f);
+	// Ignore sub-percent ramp changes, but always finish restoring density or turning it off.
+	const bool bDensityStateUnchanged = (DynamicDensityScale == 1.0f || DensityScale == 0.0f)
+		? DensityScale == LastExpandDensityScale
+		: FMath::IsNearlyEqual(DensityScale, LastExpandDensityScale, 0.01f);
 	const bool bForceGridmapUpdate = GridSampleGrassCVars::IsGridmapUpdateForced();
-	const bool bReuseAllowed = !DebugModeForcesExpansion(DebugMode) && !bForceGridmapUpdate && ForceRing == LastExpandForceRing && ForceType == LastExpandForceType && DensityScale == LastExpandDensityScale;
+	const bool bReuseAllowed = !DebugModeForcesExpansion(DebugMode) && !bForceGridmapUpdate && ForceRing == LastExpandForceRing && ForceType == LastExpandForceType && bDensityStateUnchanged;
 	const bool bCameraStatic = FVector::Dist(ViewOrigin, LastExpandViewOrigin) < 10.0 && (ViewDir | LastExpandViewDir) > 0.99966;
 	if (bCameraStatic && bDeformationSettled && bReuseAllowed && LastExpandRings == ResolveNumTotalRings() && InstancePooled.IsValid() && ArgsPooled.IsValid() && GridmapState.bResourcesValid)
 	{

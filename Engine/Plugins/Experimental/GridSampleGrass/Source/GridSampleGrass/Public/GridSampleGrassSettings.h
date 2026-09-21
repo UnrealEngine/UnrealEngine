@@ -444,6 +444,45 @@ struct FGridSampleGrassImpostorTuning
 	float CardYawJitter = 0.03f;
 };
 
+/** Thins both blades and cards as the view moves faster.*/
+USTRUCT(BlueprintType)
+struct FGridSampleGrassDynamicDensityTuning
+{
+	GENERATED_BODY()
+
+	/** Reduce generated instance density using automatic view speed. */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density")
+	bool bEnabled = true;
+
+	/** Fraction of the global density retained at Full Speed. */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.05, ClampMax = 1.0))
+	float MinDensityScale = 0.4f;
+
+	/**
+	 * View speed at which density starts to decrease, in cm/s.
+	 * Unreal's world-space distance convention is 1 Unreal unit = 1 centimeter.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.0, ForceUnits = "cm/s"))
+	float StartSpeed = 3200.0f;
+
+	/**
+	 * View speed that targets Min Density Scale, in cm/s.
+	 * Unreal's world-space distance convention is 1 Unreal unit = 1 centimeter.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.0, ForceUnits = "cm/s"))
+	float FullSpeed = 7040.0f;
+
+	/** Seconds to ramp from full density to Min Density Scale. Zero changes immediately. */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.0))
+	float RampDownSeconds = 0.15f;
+
+	/** Seconds to ramp from Min Density Scale to full density. Zero changes immediately. */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.0))
+	float RampUpSeconds = 0.25f;
+
+	GRIDSAMPLEGRASS_API void Sanitize();
+};
+
 /** Every setting for one grass plane. All distances are in cm. */
 USTRUCT(BlueprintType)
 struct FGridSampleGrassTuning
@@ -486,6 +525,9 @@ struct FGridSampleGrassTuning
 
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ShowOnlyInnerProperties))
 	FGridSampleGrassLodTuning Lod;
+
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (ShowOnlyInnerProperties))
+	FGridSampleGrassDynamicDensityTuning DynamicDensity;
 
 	UPROPERTY(EditAnywhere, Category = "Deformation", meta = (ShowOnlyInnerProperties))
 	FGridSampleGrassDeformationTuning Deformation;

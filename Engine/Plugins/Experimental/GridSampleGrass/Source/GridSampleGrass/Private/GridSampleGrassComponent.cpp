@@ -203,6 +203,16 @@ bool FGridSampleGrassPerPlatformRings::SanitizeAll()
 	return bChanged;
 }
 
+void FGridSampleGrassDynamicDensityTuning::Sanitize()
+{
+	const FGridSampleGrassDynamicDensityTuning Defaults;
+	MinDensityScale = FMath::IsFinite(MinDensityScale) ? FMath::Clamp(MinDensityScale, 0.05f, 1.0f) : Defaults.MinDensityScale;
+	StartSpeed = FMath::IsFinite(StartSpeed) ? FMath::Max(StartSpeed, 0.0f) : Defaults.StartSpeed;
+	FullSpeed = FMath::Max(FMath::IsFinite(FullSpeed) ? FullSpeed : Defaults.FullSpeed, StartSpeed);
+	RampDownSeconds = FMath::IsFinite(RampDownSeconds) ? FMath::Max(RampDownSeconds, 0.0f) : Defaults.RampDownSeconds;
+	RampUpSeconds = FMath::IsFinite(RampUpSeconds) ? FMath::Max(RampUpSeconds, 0.0f) : Defaults.RampUpSeconds;
+}
+
 /** Defaults that make a freshly placed component render out of the box. */
 FGridSampleGrassTuning::FGridSampleGrassTuning()
 {
@@ -288,6 +298,7 @@ void UGridSampleGrassComponent::OnRegister()
 #if WITH_EDITOR
 void UGridSampleGrassComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Tuning.DynamicDensity.Sanitize();
 	// Fix an illegal ring list in place, so the panel shows what will actually render.
 	Tuning.Lod.Rings.SanitizeAll();
 	Tuning.Lod.MaxTrianglesPerBlade.Default = GridSampleGrassBladeTopology::SnapToPowerOfTwo(Tuning.Lod.MaxTrianglesPerBlade.Default);

@@ -426,6 +426,9 @@ private:
 	int32 LastExpandForceRing = -1;
 	int32 LastExpandForceType = -1;
 	float LastExpandDensityScale = 1.0f;
+	float SmoothedDynamicDensityScale = 1.0f;
+	FVector LastDynamicDensityViewOrigin = FVector::ZeroVector;
+	double LastDynamicDensityTimeSeconds = -1.0;
 	bool bLoggedMultiViewWarning = false;
 	double LastDeformationActivitySeconds = 0.0;
 	float DeformationDeltaAccum = 0.0f;
@@ -434,6 +437,7 @@ private:
 	int32 AtlasTileSizePx = 256;
 
 	void UpdateFrameUniformBuffers(FIntPoint OriginCell, EGridSampleGrassDebugMode DebugMode);
+	float UpdateDynamicDensityScale(const FSceneView& View);
 
 	/** Clump mesh buffers indexed [Type * GridSampleGrassMeshSlotsPerType + mesh slot]. */
 	TArray<FGridSampleGrassClumpBuffers> ClumpBuffers;
