@@ -183,6 +183,14 @@ static TAutoConsoleVariable<int32> CVarNaniteDepthBucketing(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarNaniteTranslucentShadows(
+	TEXT("r.Nanite.TranslucentShadows"),
+	1,
+	TEXT("Whether Nanite translucent materials that set Cast Dynamic Shadow as Masked cast shadows, matching non-Nanite translucency.\n")
+	TEXT("The shadow is opaque wherever opacity is non-zero; materials without that setting never cast, on either path."),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarNaniteDepthBucketPixelProgrammable(
 	TEXT("r.Nanite.DepthBucketPixelProgrammable"),
 	1,
@@ -1680,7 +1688,9 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			// Extinction splat only applies to pixel-programmable translucent surfaces (non-additive). It has no
 			// depth-only / visualize / VSM / material-cache / voxel / curve variants, and never runs the fixed
 			// displacement fallback. Mirror the mesh extinction pass compile predicate (ShouldCompileAVBOITExtinctionShaders).
-			if (!AVBOIT::IsSupportedForProject(Parameters.Platform) ||
+			// The splat is Nanite translucency, so it follows r.Nanite.AllowTranslucency as well as r.AVBOIT.Support.
+			if (!NaniteTranslucencySupported() ||
+				!AVBOIT::IsSupportedForProject(Parameters.Platform) ||
 				!PermutationVector.Get<FPixelProgrammableDim>() ||
 				PermutationVector.Get<FDepthOnlyDim>() ||
 				PermutationVector.Get<FVisualizeDim>() ||
@@ -2319,6 +2329,9 @@ struct FRasterizerPass
 	// the real translucent material. The default/fixed material never compiles that permutation, so this must never
 	// be inferred from the render mode alone (see FMicropolyRasterizeCS::ShouldCompilePermutation).
 	bool bExtinctionSplatShader = false;
+
+	// Translucent bin kept alive in a shadow pass because the material casts its shadow as masked.
+	bool bTranslucentShadow = false;
 
 	uint32 RasterBin = ~uint32(0u);
 	uint32 RasterGroup = ~uint32(0u);
@@ -5396,6 +5409,7 @@ void FRenderer::PrepareRasterizerPasses(
 	const int32 VisiblePassAsyncThreshold = 8;
 
 	const bool bUseSetupCache = UseRasterSetupCache();
+	const bool bTranslucentShadows = CVarNaniteTranslucentShadows.GetValueOnRenderThread() != 0;
 
 	RasterSetupTask = GraphBuilder.AddSetupTask(
 	[
@@ -5415,6 +5429,7 @@ void FRenderer::PrepareRasterizerPasses(
 		bHasVirtualShadowMap,
 		bIsMaterialCache,
 		bExtinctionSplat,
+		bTranslucentShadows,
 		bBindless,
 		Scene = &Scene
 	]
@@ -5520,6 +5535,8 @@ void FRenderer::PrepareRasterizerPasses(
 									// TODO: Is there any reason we couldn't just not count/scatter clusters assigned to disabled bins?
 
 
+		const bool bIsShadowPass = (RenderFlags & NANITE_RENDER_FLAG_IS_SHADOW_PASS) != 0u;
+
 		const auto CacheRasterizerPass = [&](const FNaniteRasterEntry& RasterEntry, FRasterizerPass& RasterizerPass, FNaniteRasterMaterialCache& RasterMaterialCache)
 		{
 			FNaniteRasterBinMeta& BinMeta = Context.BinMetaBufferData[RasterizerPass.RasterBin];
@@ -5535,6 +5552,9 @@ void FRenderer::PrepareRasterizerPasses(
 			{
 				const FMaterial& RasterMaterial = RasterizerPass.RasterPipeline.RasterMaterial->GetIncompleteMaterialWithFallback(FeatureLevel);
 				MaterialBitFlags = PackMaterialBitFlags_RenderThread(RasterMaterial, RasterEntry.RasterPipeline);
+
+				// Translucent blend modes only report this when the material sets Cast Dynamic Shadow as Masked.
+				RasterMaterialCache.bCastsShadowAsMasked = RasterMaterial.ShouldCastDynamicShadows();
 
 				RasterMaterialCache.MaterialBitFlags = MaterialBitFlags;
 				RasterMaterialCache.DisplacementScaling = RasterizerPass.RasterPipeline.DisplacementScaling;
@@ -5560,6 +5580,17 @@ void FRenderer::PrepareRasterizerPasses(
 			RasterizerPass.bVertexUVs = MaterialBitFlags & NANITE_MATERIAL_FLAG_VERTEX_UVS;
 
 			const bool bExtinctionSplatPass = bExtinctionSplat && RasterizerPass.bTranslucent;
+
+			// Shadow parity with non-Nanite translucency: keep the bin alive and clip on opacity in depth only raster.
+			RasterizerPass.bTranslucentShadow =
+				bIsShadowPass &&
+				bTranslucentShadows &&
+				RasterizerPass.bTranslucent &&
+				RasterizerPass.bCastShadow &&
+				RasterMaterialCache.bCastsShadowAsMasked;
+
+			// A translucent material is not otherwise pixel programmable, but the opacity clip has to run.
+			RasterizerPass.bPixelProgrammable |= RasterizerPass.bTranslucentShadow;
 
 			if (RasterMaterialCache.bFinalized)
 			{
@@ -5750,8 +5781,6 @@ void FRenderer::PrepareRasterizerPasses(
 
 			const FNaniteRasterEntry& RasterEntry = RasterBin.Value;
 
-			const bool bIsShadowPass = (RenderFlags & NANITE_RENDER_FLAG_IS_SHADOW_PASS) != 0u;
-
 			// Avoid caching any passes if we do not have a valid fixed function material.
 			// This can happen sometimes during shader recompilation, or if the default material has errors.
 			if (FixedMaterialShaderMap == nullptr)
@@ -5880,13 +5909,14 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.bHidden = true;
 				}
 			}
-			else if (bDisableProgrammable || (RasterizerPass.bTranslucent && !bExtinctionSplat))
+			else if (bDisableProgrammable || (RasterizerPass.bTranslucent && !bExtinctionSplat && !RasterizerPass.bTranslucentShadow))
 			{
 				// If programmable is disabled, hide all programmable bins
 				// Raster binning will remap from these bins to appropriate fixed function bins.
 				// Translucency will also just be skipped using the same mechanism.
 				// AVBOIT: the dedicated extinction cull keeps translucent bins active so their SW compute
 				// shaders (EXTINCTION_SPLAT permutation) build and dispatch instead of being deferred.
+				// Shadow casters (cast as masked) stay active too, and clip on opacity in depth only raster.
 				RasterizerPass.bHidden = true;
 			}
 
@@ -6087,6 +6117,11 @@ void FRenderer::PrepareRasterizerPasses(
 								// never compiles it) the pass holds a visbuffer-writing raster shader instead, so it
 								// must not be dispatched here - this bin simply does not accumulate this frame.
 								Context.Dispatches_SW_Triangles.Indirections.Emplace(GroupIndex);
+							}
+							else if (RasterizerPass.bTranslucentShadow)
+							{
+								// Shadow depth: the binning shader keeps translucent clusters on the HW path.
+								Context.Dispatches_HW_Triangles.Indirections.Emplace(GroupIndex);
 							}
 							// else: Intentionally skip indirections if translucent (deferred to the mesh translucency pass)
 						}

@@ -3422,7 +3422,7 @@ void HWRasterizePS(VSOut In
 
 	// Note: NANITE_PIXEL_PROGRAMMABLE is currently too conservative and PDO / Masking needs to be checked explicitly to remove unused code
 	// See ShouldCompileProgrammablePermutation in NaniteCullRaster.cpp
-	#if NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED)
+	#if NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED || NANITE_TRANSLUCENT_SHADOW_CLIP)
 		const FNaniteView NaniteView = GetNaniteView(ViewId);
 
 		ResolvedView = ResolveView(NaniteView);
@@ -3514,8 +3514,10 @@ void HWRasterizePS(VSOut In
 
 		#if MATERIALBLENDING_MASKED
 		MaterialMask = GetDitheredMaterialMask(PixelMaterialInputs, SvPosition.xy, ResolvedView.StateFrameIndex);
+		#elif NANITE_TRANSLUCENT_SHADOW_CLIP
+		MaterialMask = NaniteTranslucentShadowMask(PixelMaterialInputs);
 		#endif
-	#endif // NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED)
+	#endif // NANITE_PIXEL_PROGRAMMABLE && (WANT_PIXEL_DEPTH_OFFSET || MATERIALBLENDING_MASKED || NANITE_TRANSLUCENT_SHADOW_CLIP)
 
 		BRANCH
 		if (MaterialMask >= 0)

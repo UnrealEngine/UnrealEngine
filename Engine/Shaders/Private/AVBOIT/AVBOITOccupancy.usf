@@ -55,7 +55,7 @@ void OccupancyMarkCS(uint DispatchThreadId : SV_DispatchThreadID)
 
 	// One iteration with the primitive-level bounding sphere when the primitive
 	// has no GPUScene instances (matches the CPU path's conservatism there).
-	const uint InstanceCount = max(PrimitiveData.NumInstanceSceneDataEntries, 1u);
+	const uint InstanceCount = max(uint(PrimitiveData.NumInstanceSceneDataEntries), 1u);
 
 	for (uint InstanceIt = 0; InstanceIt < InstanceCount; ++InstanceIt)
 	{
