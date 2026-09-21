@@ -73,7 +73,7 @@ public:
 	void SetRenderTargetsActive(bool const bActive);
 	void SetViewport(const MTL::Viewport& InViewport);
 	void SetViewports(const MTL::Viewport InViewport[], uint32 Count);
-	void SetVertexStream(uint32 const Index, FMetalBufferPtr Buffer, FMetalBufferData* Bytes, uint32 const Offset, uint32 const Length);
+	void SetVertexStream(uint32 const Index, const FMetalBufferPtr& Buffer, FMetalBufferData* Bytes, uint32 const Offset, uint32 const Length);
 	void SetGraphicsPipelineState(FMetalGraphicsPipelineState* State);
 	void BindUniformBuffer(EMetalShaderStages const Freq, uint32 const BufferIndex, FRHIUniformBuffer* BufferRHI);
 	
@@ -99,7 +99,7 @@ public:
 	 */
 	void SetShaderBuffer(
 		EMetalShaderStages const Frequency
-		, FMetalBufferPtr Buffer
+		, const FMetalBufferPtr& Buffer
 		, FMetalBufferData* const Bytes
 		, NS::UInteger const Offset
 		, NS::UInteger const Length
@@ -107,7 +107,7 @@ public:
 		, MTL::ResourceUsage const Usage
 		, EPixelFormat const Format = PF_Unknown
 		, NS::UInteger const ElementRowPitch = 0
-		, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources = {}
+		, const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources = {}
 	);
 
 #if METAL_RHI_RAYTRACING

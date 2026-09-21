@@ -1078,20 +1078,31 @@ void FMetalStateCache::SetViewports(const MTL::Viewport InViewport[], uint32 Cou
 	ActiveViewports = Count;
 }
 
-void FMetalStateCache::SetVertexStream(uint32 const Index, FMetalBufferPtr Buffer, FMetalBufferData* Bytes, uint32 const Offset, uint32 const Length)
+void FMetalStateCache::SetVertexStream(uint32 const Index, const FMetalBufferPtr& Buffer, FMetalBufferData* Bytes, uint32 const Offset, uint32 const Length)
 {
 	check(Index < MaxVertexElementCount);
 	check(UNREAL_TO_METAL_BUFFER_INDEX(Index) < MaxMetalStreams);
 
-	if (Buffer)
+	FMetalBufferBinding& Binding = VertexBuffers[Index];
+
+#if METAL_USE_METAL_SHADER_CONVERTER
+	// The bindless path re-registers residency and can re-upload side data per call, so it must run every time.
+	const bool bCanSkipRedundantBind = !IsMetalBindlessEnabled();
+#else
+	const bool bCanSkipRedundantBind = true;
+#endif
+
+	if (bCanSkipRedundantBind
+		&& Binding.Buffer == Buffer
+		&& Binding.Bytes == Bytes
+		&& Binding.Offset == Offset
+		&& Binding.Length == Length)
 	{
-		VertexBuffers[Index].Buffer = Buffer;
+		return;
 	}
-	else
-	{
-		VertexBuffers[Index].Buffer = nullptr;
-	}
-	VertexBuffers[Index].Offset = 0;
+
+	VertexBuffers[Index].Buffer = Buffer;
+	VertexBuffers[Index].Offset = Offset;
 	VertexBuffers[Index].Bytes = Bytes;
 	VertexBuffers[Index].Length = Length;
 #if METAL_RHI_RAYTRACING
@@ -1390,7 +1401,7 @@ bool FMetalStateCache::NeedsToSetRenderTarget(const FRHIRenderPassInfo& InRender
 
 void FMetalStateCache::SetShaderBuffer(
 	  EMetalShaderStages const Frequency
-	, FMetalBufferPtr Buffer
+	, const FMetalBufferPtr& Buffer
 	, FMetalBufferData* const Bytes
 	, NS::UInteger const Offset
 	, NS::UInteger const Length
@@ -1398,7 +1409,7 @@ void FMetalStateCache::SetShaderBuffer(
 	, MTL::ResourceUsage const Usage
 	, EPixelFormat const Format
 	, NS::UInteger const ElementRowPitch
-	, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources
+	, const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources
 )
 {
 	check(Frequency < EMetalShaderStages::Num);

@@ -1117,7 +1117,7 @@ void FMetal4CommandEncoder::SetShaderAccelerationStructure(MTL::FunctionType con
 }
 #endif // METAL_RHI_RAYTRACING
 
-void FMetal4CommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType, FMetalBufferPtr Buffer, NS::UInteger const Offset, NS::UInteger const Length, NS::UInteger const Index, MTL::ResourceUsage const Usage, EPixelFormat const Format, NS::UInteger const ElementRowPitch, const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources)
+void FMetal4CommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType, const FMetalBufferPtr& Buffer, NS::UInteger const Offset, NS::UInteger const Length, NS::UInteger const Index, MTL::ResourceUsage const Usage, EPixelFormat const Format, NS::UInteger const ElementRowPitch, const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources)
 {
 	check(Index < ML_MaxBuffers);
 	check(Buffer);
@@ -1131,7 +1131,7 @@ void FMetal4CommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType
 					   (uint64)(uintptr_t)Buffer->GetMTLBuffer());
 
 	FMetalBufferBindings& Bindings      = ShaderBuffers[uint32(FunctionType)];
-	Bindings.Buffers[Index]             = Buffer;
+	Bindings.Buffers[Index]             = nullptr;
 	Bindings.Bytes[Index]               = nullptr;
 	Bindings.Offsets[Index]             = Offset;
 	Bindings.Usage[Index]               = Usage;

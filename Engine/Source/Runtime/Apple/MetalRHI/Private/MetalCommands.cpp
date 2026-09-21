@@ -101,13 +101,10 @@ void FMetalRHICommandContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffer*
 
     FMetalRHIBuffer* VertexBuffer = ResourceCast(VertexBufferRHI);
 
-    FMetalBufferPtr TheBuffer = nullptr;
-    if (VertexBuffer)
-    {
-        TheBuffer = VertexBuffer->GetCurrentBuffer();
-    }
+    static const FMetalBufferPtr NullBuffer;
+    const FMetalBufferPtr& TheBuffer = VertexBuffer ? VertexBuffer->GetCurrentBuffer() : NullBuffer;
 
-    StateCache.SetVertexStream(StreamIndex, VertexBuffer ? TheBuffer : nullptr, nullptr, Offset, VertexBuffer ? VertexBuffer->GetSize() : 0);
+    StateCache.SetVertexStream(StreamIndex, TheBuffer, nullptr, Offset, VertexBuffer ? VertexBuffer->GetSize() : 0);
 }
 
 static void SetUniformBufferInternal(FMetalStateCache& StateCache, FMetalShaderData* ShaderData, EMetalShaderStages Stage, uint32 BufferIndex, FRHIUniformBuffer* UBRHI)
@@ -937,8 +934,8 @@ template<typename TEnc>
 bool TMetalRHICommandContext<TEnc>::PrepareToDraw(uint32 PrimitiveType)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalPrepareDrawTime);
-	TRefCountPtr<FMetalGraphicsPipelineState> CurrentPSO = StateCache.GetGraphicsPSO();
-	check(IsValidRef(CurrentPSO));
+	FMetalGraphicsPipelineState* CurrentPSO = StateCache.GetGraphicsPSO();
+	check(CurrentPSO);
 	
 	FMetalHashedVertexDescriptor const& VertexDesc = CurrentPSO->VertexDeclaration->Layout;
 	
@@ -1272,7 +1269,7 @@ void TMetalRHICommandContext<TEnc>::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuf
 	NS::UInteger NumIndices = GetVertexCountForPrimitiveCount(NumPrimitives, PrimitiveType);
 	uint32 IndexStride = IndexBuffer->GetStride();
 
-	FMetalBufferPtr IndexBufferPtr = IndexBuffer->GetCurrentBuffer();
+	const FMetalBufferPtr& IndexBufferPtr = IndexBuffer->GetCurrentBuffer();
 	MTL::IndexType IndexType = ((IndexStride == 2) ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32);
 
 	bool bBindless = false;
@@ -1309,8 +1306,8 @@ void TMetalRHICommandContext<TEnc>::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* 
 		FMetalRHIBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
 		FMetalRHIBuffer* ArgumentsBuffer = ResourceCast(ArgumentBufferRHI);
 
-		FMetalBufferPtr TheBackingIndexBuffer = IndexBuffer->GetCurrentBuffer();
-		FMetalBufferPtr TheBackingBuffer = ArgumentsBuffer->GetCurrentBuffer();
+		const FMetalBufferPtr& TheBackingIndexBuffer = IndexBuffer->GetCurrentBuffer();
+		const FMetalBufferPtr& TheBackingBuffer = ArgumentsBuffer->GetCurrentBuffer();
 
 		check(TheBackingIndexBuffer);
 		check(TheBackingBuffer);

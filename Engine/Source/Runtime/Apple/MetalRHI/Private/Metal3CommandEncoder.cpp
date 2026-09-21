@@ -691,7 +691,7 @@ void FMetal3CommandEncoder::SetShaderAccelerationStructure(MTL::FunctionType con
 }
 #endif // METAL_RHI_RAYTRACING
 
-void FMetal3CommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType, FMetalBufferPtr Buffer, NS::UInteger const Offset, NS::UInteger const Length, NS::UInteger index, MTL::ResourceUsage const Usage, EPixelFormat const Format, NS::UInteger const ElementRowPitch, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources)
+void FMetal3CommandEncoder::SetShaderBuffer(MTL::FunctionType const FunctionType, const FMetalBufferPtr& Buffer, NS::UInteger const Offset, NS::UInteger const Length, NS::UInteger index, MTL::ResourceUsage const Usage, EPixelFormat const Format, NS::UInteger const ElementRowPitch, const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources)
 {
 	METAL_TRACE_BUFFER(CommandBuffer, SetShaderBuffer, (uint8)FunctionType, (uint8)index, (uint32)Offset, (uint32)Length, Buffer ? (uint64)(uintptr_t)Buffer->GetMTLBuffer() : 0);
 	check(index < ML_MaxBuffers);

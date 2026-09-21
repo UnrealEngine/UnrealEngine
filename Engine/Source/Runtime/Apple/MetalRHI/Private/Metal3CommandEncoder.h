@@ -173,10 +173,10 @@ public:
 	void SetShaderAccelerationStructure(MTL::FunctionType const FunctionType, MTLAccelerationStructurePtr AccelerationStructure, NS::UInteger const Index);
 #endif // METAL_RHI_RAYTRACING
 
-	void SetShaderBuffer(MTL::FunctionType const FunctionType, FMetalBufferPtr Buffer, NS::UInteger const Offset,
+	void SetShaderBuffer(MTL::FunctionType const FunctionType, const FMetalBufferPtr& Buffer, NS::UInteger const Offset,
 						 NS::UInteger const Length, NS::UInteger const Index, MTL::ResourceUsage const Usage,
 						 EPixelFormat const Format = PF_Unknown, NS::UInteger const ElementRowPitch = 0,
-						 TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources = {});
+						 const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources = {});
 	
 	void SetShaderData(MTL::FunctionType const FunctionType, FMetalBufferData* Data, NS::UInteger const Offset,
 					   NS::UInteger const Index, EPixelFormat const Format = PF_Unknown, NS::UInteger const ElementRowPitch = 0);
