@@ -128,6 +128,38 @@ static int32 MobileReduceLoadedMips(int32 NumTotalMips)
 	return NumMips;
 }
 
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+/**
+ * Returns the lowest texture quality level (0-Low -> 3-Epic) that the mip qualifies for given it's
+ * texture lod group and dimensions and the current cooking target.
+ * If nothing matches or the texture lod group does not set qualities then -1 will be returned.
+ */
+static int32 GetMipTextureQualityLevel(const FArchive& Ar, TextureGroup LodGroup, int32 MipSizeX, int32 MipSizeY)
+{
+#if WITH_EDITOR
+	const ITargetPlatform* TargetPlatform = Ar.CookingTarget();
+	if (TargetPlatform == nullptr)
+	{
+		return INDEX_NONE;
+	}
+
+	int32 MaxSizes[4];
+	TargetPlatform->GetTextureLODSettings().GetTextureLODGroup(LodGroup).ComputeMaxSizesForQualityLevels(MaxSizes);
+
+	const int32 MipSize = FMath::Max(MipSizeX, MipSizeY);
+	for (int32 QualityLevel = 0; QualityLevel < UE_ARRAY_COUNT(MaxSizes); ++QualityLevel)
+	{
+		if (MaxSizes[QualityLevel] >= MipSize)
+		{
+			return QualityLevel;
+		}
+	}
+#endif // WITH_EDITOR
+
+	return INDEX_NONE;
+}
+#endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
 /** Number of times to retry to reallocate a texture before trying a panic defragmentation, the first time. */
 int32 GDefragmentationRetryCounter = 10;
 /** Number of times to retry to reallocate a texture before trying a panic defragmentation, subsequent times. */
@@ -156,13 +188,17 @@ void FTexture2DMipMap::Serialize(FArchive& Ar, UObject* Owner, int32 MipIdx, boo
 		if (TaggedMetaData.IsActive())
 		{
 			const UTexture* Texture = Cast<UTexture>(Owner);
-			const TextureGroup LodGroup = Texture ? Texture->LODGroup.GetValue() : TEXTUREGROUP_World;
 
-			TaggedMetaData.SetCallback([this, MipIdx, LodGroup](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
+			// Reduce the size of these values to keep within the inline allocator size for the lambda.
+			const TEnumAsByte<TextureGroup> LodGroup = Texture ? Texture->LODGroup : TEnumAsByte<TextureGroup>(TEXTUREGROUP_World);
+			const int8 QualityLevel = (int8)GetMipTextureQualityLevel(Ar, LodGroup.GetValue(), SizeX, SizeY);
+
+			TaggedMetaData.SetCallback([this, MipIdx, LodGroup, QualityLevel](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
 				{
-					MetaData.Reserve(MetaData.Num() + 5);
-					MetaData.Emplace(TEXT("LODGroup"), StaticEnum<TextureGroup>()->GetNameStringByValue(LodGroup));
+					MetaData.Reserve(MetaData.Num() + 6);
+					MetaData.Emplace(TEXT("LODGroup"), StaticEnum<TextureGroup>()->GetNameStringByValue(LodGroup.GetValue()));
 					MetaData.Emplace(TEXT("MipIdx"), LexToString(MipIdx));
+					MetaData.Emplace(TEXT("Quality"), LexToString(QualityLevel));
 					MetaData.Emplace(TEXT("Width"), LexToString(SizeX));
 					MetaData.Emplace(TEXT("Height"), LexToString(SizeY));
 					MetaData.Emplace(TEXT("Depth"), LexToString(SizeZ));
