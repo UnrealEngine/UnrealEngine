@@ -122,6 +122,19 @@ FDataRegistry* FDataRegistry::Get()
 			FTSTicker::RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
 		}
 
+		// Reload before the cleanup ticker runs. Remove poses after the remap pool has discarded entries referring to them.
+		for (auto It = GAnimationDataRegistry->SkeletalMeshComponentReferencePoses.CreateIterator(); It; ++It)
+		{
+			if (It.Value().AnimationDataHandle.GetRef<FAnimNextReferencePose>().SkeletalMesh.IsStale())
+			{
+				if (USkeletalMeshComponent* Component = It.Key().ResolveObjectPtr())
+				{
+					Component->UnregisterOnLODRequiredBonesUpdate_Member(It.Value().DelegateHandle);
+				}
+				It.RemoveCurrent();
+			}
+		}
+
 		// Copy our keys into a temporary array, we'll process them in small batches over time
 		GAnimationDataRegistry->SkeletalMeshReferencePoses.GenerateKeyArray(GAnimationDataRegistry->GCMeshKeysToCleanup);
 		GAnimationDataRegistry->SkeletalMeshComponentReferencePoses.GenerateKeyArray(GAnimationDataRegistry->GCComponentKeysToCleanup);
