@@ -23,8 +23,9 @@ namespace UE::ToolsetRegistry
 	class FObjectFunctionToolCall;
 
 	// FToolset implementation driven by a baked FToolsetManifestEntry. The entry supplies
-	// description, JSON schema, and per-param metadata; the wrapped UToolsetDefinition
-	// subclass is resolved from Entry.ToolsetClass only to look up UFunctions for dispatch.
+	// description, JSON schema, and per-param metadata; Entry.ToolsetClass resolves to the
+	// IToolsetProvider implementer, of any base, only to look up UFunctions for
+	// dispatch.
 	class FFunctionLibraryToolset : public FToolset
 	{
 	public:
@@ -84,7 +85,14 @@ namespace UE::ToolsetRegistry
 		// Map of valid tool names to tool call objects.
 		TMap<FString, TSharedPtr<FObjectFunctionToolCall>> Tools;
 
-		// Tools the wrapped definition currently withholds.
+		// The object Tools is bound to, so a target that changed since the last call is noticed.
+		TWeakObjectPtr<UObject> BoundDispatchTarget;
+
+		// The object to dispatch tools on: the resolved instance under instance dispatch,
+		// otherwise the class default object. Null when no instance exists yet.
+		UE_API UObject* ResolveDispatchTarget() const;
+
+		// Tool names withheld across every registered permission provider.
 		UE_API TArray<FName> GetToolsToHide() const;
 
 		// Build the Tools map from Entry.Tools, resolving each FName key to a UFunction* via

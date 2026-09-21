@@ -49,7 +49,7 @@ namespace
 
 		// Access mode (annotations.accessMode) is emitted into the schema so hosts can gate
 		// dispatch, and mirrored onto the entry as a typed field. Defaults to Execute.
-		OutEntry.AccessMode = UToolsetDefinition::GetFunctionAccessMode(Function);
+		OutEntry.AccessMode = GetFunctionAccessMode(Function);
 		if (SchemaObject)
 		{
 			const TSharedPtr<FJsonObject> Annotations = MakeShared<FJsonObject>();
@@ -126,7 +126,7 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 	{
 		UFunction* Function = *FuncIt;
 		const TValueOrError<bool, FString> IsCallable =
-			UToolsetDefinition::IsFunctionAICallable(Function);
+			IsFunctionAICallable(Function);
 		if (IsCallable.HasError())
 		{
 			UE_LOGF(LogToolsetRegistry, Error,
@@ -142,7 +142,7 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 		FPerToolBake Bake;
 		Bake.FunctionName = Function->GetFName();
 		BakePerToolEntry(Function, Bake.ToolEntry);
-		Bake.ToolEntry.bRuntimeCallable = UToolsetDefinition::IsFunctionAIRuntimeCallable(Function);
+		Bake.ToolEntry.bRuntimeCallable = IsFunctionAIRuntimeCallable(Function);
 		PerToolBakes.Add(MoveTemp(Bake));
 	}
 
@@ -153,7 +153,8 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 
 	TSharedPtr<FJsonObject> ToolsetSchema = MakeShared<FJsonObject>();
 	ToolsetSchema->SetStringField(TEXT("name"), ToolsetName);
-	if (const UToolsetDefinition* CDO = Cast<UToolsetDefinition>(Class->GetDefaultObject()))
+	if (const IToolsetProvider* CDO =
+			Cast<IToolsetProvider>(Class->GetDefaultObject()))
 	{
 		ToolsetSchema->SetStringField(TEXT("version"), CDO->GetToolsetVersion());
 	}

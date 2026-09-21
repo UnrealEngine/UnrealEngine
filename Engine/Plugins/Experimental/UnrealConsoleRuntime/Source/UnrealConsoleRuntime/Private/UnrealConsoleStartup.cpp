@@ -53,6 +53,7 @@
 #include "MCP/UCMcpIntegration.h"
 #include "Serialization/DerivedData.h"
 #include "Styling/StarshipCoreStyle.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "Virtualization/VirtualizationSystem.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "UObject/Package.h"
@@ -422,11 +423,19 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 			{
 				continue;
 			}
-			if (ToolsetClass == UToolsetDefinition::StaticClass() || !ToolsetClass->IsChildOf(UToolsetDefinition::StaticClass()))
+			if (ToolsetClass == UToolsetDefinition::StaticClass()
+				|| !ToolsetClass->ImplementsInterface(UToolsetProvider::StaticClass()))
 			{
 				continue;
 			}
-			if (ToolsetClass->GetOutermost()->GetName() == TEXT("/Script/ToolsetRegistry"))
+			// Skip the registry's automation fixtures, which must never reach a live registry.
+			const FString PackageName = ToolsetClass->GetOutermost()->GetName();
+			if (PackageName == TEXT("/Script/ToolsetRegistryEditor")
+				|| PackageName == TEXT("/Script/ToolsetCore"))
+			{
+				continue;
+			}
+			if (PackageName == TEXT("/Script/ToolsetRegistry"))
 			{
 				const FString ClassName = ToolsetClass->GetName();
 				if (ClassName.Contains(TEXT("Test"), ESearchCase::CaseSensitive) ||
