@@ -66,6 +66,8 @@ struct FPVFoliageInfo
 	UPROPERTY(EditAnywhere, Category="Info", meta=(ShowInnerProperties, FullyExpand="true", Tooltip="Target values (0–1) used by the Foliage Distributor to pick this entry: the distributor selects the foliage whose Attributes are closest to each point's sampled values."))
 	FPVDistributionConditions Attributes;
 
+	bool bMeshTransient = false;
+
 	bool IsValid() const
 	{
 		// Asset is loaded and pointer is valid

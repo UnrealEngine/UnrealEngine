@@ -40,7 +40,10 @@ namespace PVFoliage
 
 	static int32 FindPaletteOffset(const PV::Facades::FFoliageFacade& InFacade, const TArray<FPVFoliageInfo>& InPalette)
 	{
-		const int32 PaletteOffset = InFacade.NumFoliageNames() - InPalette.Num();
+		const TArray<FString> MeshPaths = InFacade.GetFoliageMeshPaths();
+
+		const int32 PaletteOffset = MeshPaths.Num() - InPalette.Num();
+
 		if (PaletteOffset < 0)
 		{
 			return INDEX_NONE;
@@ -48,7 +51,7 @@ namespace PVFoliage
 
 		for (int32 PaletteIndex = 0; PaletteIndex < InPalette.Num(); ++PaletteIndex)
 		{
-			if (InFacade.GetFoliageName(PaletteOffset + PaletteIndex) != InPalette[PaletteIndex].Mesh.ToString())
+			if (MeshPaths[PaletteOffset + PaletteIndex] != InPalette[PaletteIndex].Mesh.ToString())
 			{
 				return INDEX_NONE;
 			}

@@ -184,9 +184,10 @@ namespace PV::Export::Internal
 	)
 	{
 		const Facades::FFoliageFacade FoliageFacade(InRefinedSkeleton);
-		const FFoliageNameAttributeConstView FoliageNames = FFoliageNameAttribute::FindAttribute(InRefinedSkeleton);
+		const FFoliageMeshPathAttributeConstView FoliageMeshPaths = FFoliageMeshPathAttribute::FindAttribute(InRefinedSkeleton);
 		const FFoliageNameIDAttributeConstView FoliageNameID = FFoliageNameIDAttribute::FindAttribute(InRefinedSkeleton);
-		if (!FoliageNames.IsValid() || !FoliageNameID.IsValid())
+
+		if (!FoliageMeshPaths.IsValid() || !FoliageNameID.IsValid())
 		{
 			return false;
 		}
@@ -208,15 +209,16 @@ namespace PV::Export::Internal
 			return false;
 		}
 
-		OutFoliagePaths.Reserve(FoliageNames.Num());
-		OutInstanceTransforms.Reserve(FoliageNames.Num());
+		OutFoliagePaths.Reserve(FoliageMeshPaths.Num());
+		OutInstanceTransforms.Reserve(FoliageMeshPaths.Num());
+
 		if (OutInstancesParentBones)
 		{
-			OutInstancesParentBones->Reserve(FoliageNames.Num());
+			OutInstancesParentBones->Reserve(FoliageMeshPaths.Num());
 		}
 		if (OutInstanceIDs)
 		{
-			OutInstanceIDs->Reserve(FoliageNames.Num());
+			OutInstanceIDs->Reserve(FoliageMeshPaths.Num());
 		}
 
 		// Instances that resolve no bone still need an entry, so that the parent bones stay parallel with
@@ -227,9 +229,9 @@ namespace PV::Export::Internal
 		UE_CLOGF(!bHasPointAnchors && InBones != nullptr, LogProceduralVegetation, Warning,
 			"The original skeleton carries no point length from root, so foliage instances will be parented to their nearest bone.");
 
-		for (int32 FoliageIndex = 0; FoliageIndex < FoliageNames.Num(); ++FoliageIndex)
+		for (int32 FoliageIndex = 0; FoliageIndex < FoliageMeshPaths.Num(); ++FoliageIndex)
 		{
-			TObjectPtr<UObject> MeshObject = LoadObject<UObject>(nullptr, *FoliageNames[FoliageIndex], {}, LOAD_NoWarn | LOAD_Quiet);
+			TObjectPtr<UObject> MeshObject = LoadObject<UObject>(nullptr, *FoliageMeshPaths[FoliageIndex], {}, LOAD_NoWarn | LOAD_Quiet);
 			if (MeshObject == nullptr || !(MeshObject->IsA<UStaticMesh>() || MeshObject->IsA<USkeletalMesh>()))
 			{
 				continue;
@@ -351,17 +353,17 @@ namespace PV::Export::Internal
 
 	void AppendFoliagePaletteMaterials(const FManagedArrayCollection& InRefinedSkeleton, TArray<FSoftObjectPath>& OutMaterialSlots)
 	{
-		const FFoliageNameAttributeConstView FoliageNames = FFoliageNameAttribute::FindAttribute(InRefinedSkeleton);
-		if (!FoliageNames.IsValid())
+		const FFoliageMeshPathAttributeConstView FoliageMeshPaths = FFoliageMeshPathAttribute::FindAttribute(InRefinedSkeleton);
+
+		if (!FoliageMeshPaths.IsValid())
 		{
 			return;
 		}
 
 		TArray<FSoftObjectPath> MeshMaterials;
-		for (int32 FoliageIndex = 0; FoliageIndex < FoliageNames.Num(); ++FoliageIndex)
+		for (int32 FoliageIndex = 0; FoliageIndex < FoliageMeshPaths.Num(); ++FoliageIndex)
 		{
-			const TObjectPtr<UObject> MeshObject =
-				LoadObject<UObject>(nullptr, *FoliageNames[FoliageIndex], {}, LOAD_NoWarn | LOAD_Quiet);
+			const TObjectPtr<UObject> MeshObject = LoadObject<UObject>(nullptr, *FoliageMeshPaths[FoliageIndex], {}, LOAD_NoWarn | LOAD_Quiet);
 
 			MeshMaterials.Reset();
 			GetMeshMaterials(MeshObject, MeshMaterials);

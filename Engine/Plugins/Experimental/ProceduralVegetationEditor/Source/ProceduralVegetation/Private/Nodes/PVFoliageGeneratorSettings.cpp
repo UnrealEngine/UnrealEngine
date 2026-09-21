@@ -93,7 +93,7 @@ bool FPVFoliageGeneratorElement::ExecuteInternal(FPCGContext* InContext) const
 		UPVFoliagePaletteMeshData* OutMeshData = FPCGContext::NewObject_AnyThread<UPVFoliagePaletteMeshData>(InContext);
 
 		// No mesh is built yet, so the palette rejects this path and reports the entry as unfed.
-		OutMeshData->Initialize(FSoftObjectPath(), EPVFoliagePaletteMeshBakeState::Transient, ParamsHash);
+		OutMeshData->Initialize(FSoftObjectPath(), Settings->MeshBakeState, ParamsHash);
 
 		FPCGTaggedData& Output = InContext->OutputData.TaggedData.Emplace_GetRef();
 		Output.Data = OutMeshData;

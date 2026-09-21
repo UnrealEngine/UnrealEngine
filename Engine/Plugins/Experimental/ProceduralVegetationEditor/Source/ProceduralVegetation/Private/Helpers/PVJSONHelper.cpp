@@ -5,6 +5,7 @@
 #include "ProceduralVegetationModule.h"
 #include "PVAttributesHelper.h"
 #include "DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
+#include "DataTypes/PVFoliageInfo.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Facades/PVAttributesNames.h"

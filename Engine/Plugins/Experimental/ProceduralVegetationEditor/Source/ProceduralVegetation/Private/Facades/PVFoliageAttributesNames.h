@@ -3,6 +3,8 @@
 
 #include "CoreMinimal.h"
 
+#include "Facades/PVAttributesNames.h"
+
 namespace PV::GroupNames
 {
 	inline static const FName FoliageConditionGroup = FName(TEXT("FoliageConditions"));
@@ -32,6 +34,8 @@ namespace PV::FoliageAttributeNames
 	//FoliageInfo Attributes
 	inline static const FName FoliageUseAsMask = FName(TEXT("UseAsMask"));
 	inline static const FName FoliageName = FName(TEXT("Name"));
+	inline static const FName FoliageMeshPath = FName(AttributeNames::FoliageMeshPathStr);
+	inline static const FName FoliageMeshTransient = FName(AttributeNames::FoliageMeshTransientStr);
 	inline static const FName FoliageAttributeLight = FName(TEXT("Light"));
 	inline static const FName FoliageAttributeScale = FName(TEXT("Scale"));
 	inline static const FName FoliageAttributeTip = FName(TEXT("Tip"));

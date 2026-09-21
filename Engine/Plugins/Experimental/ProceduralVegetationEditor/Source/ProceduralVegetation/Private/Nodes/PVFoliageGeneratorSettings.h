@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "DataTypes/PVFoliagePaletteMeshData.h"
 #include "Nodes/PVBaseSettings.h"
 
 #include "PVFoliageGeneratorSettings.generated.h"
@@ -16,6 +17,9 @@ class UPVFoliageGeneratorSettings : public UPVBaseSettings
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(VisibleAnywhere, Category = "Foliage Generator", meta = (Tooltip = "How the generated mesh is stored. Baked writes a saved asset that cooked content can reference, and is not implemented yet, so this stays on Transient."))
+	EPVFoliagePaletteMeshBakeState MeshBakeState = EPVFoliagePaletteMeshBakeState::Transient;
+
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName("ProceduralVegetationFoliageGenerator"); }
 	virtual FText GetDefaultNodeTitle() const override;

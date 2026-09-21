@@ -982,7 +982,9 @@ void FPVDataVisualization::FoliageGridRenderer(const FPVRenderContext& Context, 
 		}
 
 		// Name at top: text bottom sits TextGap above the mesh zone top (MaxFoliageBounds.Max.Z from CellCenter).
-		const FString WrappedName = WrapText(FoliageObject->GetName(), MaxCharsPerLine);
+		const FString EntryLabel = Info.Name.IsNone() ? FoliageObject->GetName() : Info.Name.ToString();
+		const FString WrappedName = WrapText(EntryLabel, MaxCharsPerLine);
+
 		const FVector NameBaseRef = CellCenter + FVector(0.0f, 0.0f, MaxFoliageBounds.Max.Z + TextGap);
 		AddTextLabel(WrappedName, NameBaseRef, true);
 
@@ -1014,16 +1016,24 @@ void FPVDataVisualization::FoliageAttachmentPointsRenderer(const FPVRenderContex
 	SphereInstancer->SetNumCustomDataFloats(3);
  
 	TArray<TPair<FColor, FText>> LegendItems;
-	const TArray<FString> FoliageNames = FoliageFacade.GetFoliageNames();
-	for (int32 FoliageIndex = 0; FoliageIndex < FoliageNames.Num(); FoliageIndex++)
+	const TArray<FString> FoliageMeshPaths = FoliageFacade.GetFoliageMeshPaths();
+
+	const float HueDivisor = static_cast<float>(FMath::Max(FoliageFacade.NumFoliageInfo(), 1));
+
+	for (int32 FoliageIndex = 0; FoliageIndex < FoliageMeshPaths.Num(); FoliageIndex++)
 	{
-		if (FoliageNames[FoliageIndex].IsEmpty())
+		if (FoliageMeshPaths[FoliageIndex].IsEmpty())
 		{
 			continue;
 		}
-		
-		const FLinearColor Color = PV::Utilities::GetRandomHueColor(static_cast<float>(FoliageIndex) / static_cast<float>(FoliageNames.Num()));
-		LegendItems.Add({Color.ToFColorSRGB(), FText::FromString(FSoftObjectPath(FoliageNames[FoliageIndex]).GetAssetName())});
+
+		const FString EntryName = FoliageFacade.GetFoliageName(FoliageIndex);
+		const FString LegendLabel = EntryName.IsEmpty()
+			? FSoftObjectPath(FoliageMeshPaths[FoliageIndex]).GetAssetName()
+			: EntryName;
+
+		const FLinearColor Color = PV::Utilities::GetRandomHueColor(static_cast<float>(FoliageIndex) / HueDivisor);
+		LegendItems.Add({Color.ToFColorSRGB(), FText::FromString(LegendLabel)});
 	}
  
 	const int32 NumInstances = FoliageFacade.GetElementCount();
@@ -1035,7 +1045,7 @@ void FPVDataVisualization::FoliageAttachmentPointsRenderer(const FPVRenderContex
 		const PV::Facades::FFoliageEntryData FoliageData = FoliageFacade.GetFoliageEntry(PointIndex);
 
 		Bounds += static_cast<FVector>(FoliageData.PivotPoint);
-		const FLinearColor Color = PV::Utilities::GetRandomHueColor(static_cast<float>(FoliageData.NameId) / static_cast<float>(FoliageNames.Num()));
+		const FLinearColor Color = PV::Utilities::GetRandomHueColor(static_cast<float>(FoliageData.NameId) / HueDivisor);
 		LineBatchComponent->AddLine(
 			static_cast<FVector>(FoliageData.PivotPoint),
 			static_cast<FVector>(FoliageData.PivotPoint + FoliageData.UpVector * 5.0f),
