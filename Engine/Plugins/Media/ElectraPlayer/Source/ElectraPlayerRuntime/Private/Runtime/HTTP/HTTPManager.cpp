@@ -1168,16 +1168,9 @@ namespace Electra
 					{
 						Handle->LastTimeDataReceived = Now;
 
-						TArray<FElectraHTTPStreamHeader> Headers;
+						TArray<FMediaHTTPHeader> Headers;
 						Response->GetAllHeaders(Headers);
-
-						for(auto &Header : Headers)
-						{
-							HTTP::FHTTPHeader h;
-							h.Header = Header.Header;
-							h.Value = Header.Value;
-							ci.ResponseHeaders.Add(h);
-						}
+						ci.ResponseHeaders = HTTP::FHTTPHeader::ArrayFrom(Headers);
 						ci.ContentLengthHeader = Response->GetContentLengthHeader();
 						ci.ContentRangeHeader = Response->GetContentRangeHeader();
 						ci.ContentType = Response->GetContentTypeHeader();

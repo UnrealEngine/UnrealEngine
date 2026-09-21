@@ -521,7 +521,7 @@ FAdaptiveStreamingPlayer::FMediaMetadataUpdate::EResult FAdaptiveStreamingPlayer
 }
 
 
-IPlayerSessionServices::ECustomPropertyResult FAdaptiveStreamingPlayer::ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FElectraHTTPStreamHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty)
+IPlayerSessionServices::ECustomPropertyResult FAdaptiveStreamingPlayer::ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FMediaHTTPHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty)
 {
 	if (InProperty.Tag.Len())
 	{

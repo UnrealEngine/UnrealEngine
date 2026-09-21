@@ -117,7 +117,6 @@ namespace DASHUrlHelpers
 	const FName SteerOption_ByteRange(TEXT("ByteRange"));
 	const FName SteerOption_ATO(TEXT("ATO"));
 	const FName SteerOption_ATOComplete(TEXT("ATOComplete"));
-	const FName SteerOption_AnnexIRequestHeader(TEXT("AnnexIRequestHeader"));
 
 	struct FDASHMediaURL : FMediaURL
 	{
@@ -131,16 +130,21 @@ namespace DASHUrlHelpers
 	void GetAllHierarchyBaseURLs(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs, TSharedPtrTS<const IDashMPDElement> StartingAt);
 	enum class EUrlQueryRequestType
 	{
+		InitSegment,
 		Segment,
 		Xlink,
 		Mpd,
 		Callback,
 		Chaining,
 		Fallback,
-		Steering
+		Steering,
+		Sbd,
+		MpdPatch,
+		AltMpd,
+		MpdLink
 	};
 	void GetAllHierarchyUrlQueries(TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& OutUrlQueries, TSharedPtrTS<const IDashMPDElement> StartingAt, EUrlQueryRequestType ForRequestType, bool bInclude2014);
-	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, FString& OutRequestHeader, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries);
+	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, TArray<FMediaHTTPHeader>& OutRequestHeaders, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries, uint64 InAdaptationSetMagicValue);
 	bool BuildAbsoluteElementURL(FString& OutURL, FTimeValue& ATO, TMediaOptionalValue<bool>& bATOComplete, const FString& DocumentURL, const TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& BaseURLs, const FString& ElementURL);
 	FString ApplyAnnexEByteRange(FString InURL, FString InRange, const TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs);
 	FString ApplyAnnexEByteRange(FString InURL, FString InRange, FString InByteRangeParam);

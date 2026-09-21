@@ -5,7 +5,7 @@
 namespace Electra
 {
 
-FErrorDetail FPlaylistParserHLS::Parse(const FString& InM3U8, const FString& InEffectiveURL, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders)
+FErrorDetail FPlaylistParserHLS::Parse(const FString& InM3U8, const FString& InEffectiveURL, const TArray<FMediaHTTPHeader>& InResponseHeaders)
 {
 	PlaylistURL = InEffectiveURL;
 	ResponseHeaders = InResponseHeaders;

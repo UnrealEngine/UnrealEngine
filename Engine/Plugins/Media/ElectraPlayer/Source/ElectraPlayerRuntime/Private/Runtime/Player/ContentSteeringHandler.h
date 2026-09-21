@@ -124,7 +124,7 @@ public:
 	/**
 	 * Call this to provide the steering server response.
 	 */
-	void UpdateWithSteeringServerResponse(const FString& InResponse, int32 InHTTPStatusCode, const TArray<HTTP::FHTTPHeader>& InResponseHeaders);
+	void UpdateWithSteeringServerResponse(const FString& InResponse, int32 InHTTPStatusCode, const FString& InURL, const TArray<HTTP::FHTTPHeader>& InResponseHeaders);
 
 	/**
 	 * To be called when the player has reached a stable buffer for the first time.
@@ -227,6 +227,15 @@ private:
 		FTimeValue ExpiresAt;
 		EStreamType StreamType = EStreamType::Unsupported;
 	};
+
+	struct FCurrentServerReport
+	{
+		// The currently active HLS pathway or the list of DASH CDNs.
+		FString CDNs;
+		// The corresponding observed bandwidth(s)
+		FString Bandwidths;
+	};
+	void GetCurrentServerReportInfo(FCurrentServerReport& OutReportInfo, bool bIgnoreStartup);
 
 	void RebuildAvailableCDNList();
 

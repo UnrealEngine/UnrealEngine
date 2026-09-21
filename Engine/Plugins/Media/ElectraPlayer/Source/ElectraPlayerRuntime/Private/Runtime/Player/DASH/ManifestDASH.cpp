@@ -2040,10 +2040,7 @@ void FDASHPlayPeriod::HandleRepresentationInitSegmentLoading(const TArray<FInitS
 				is.LoadRequest->Bitrate = is.Bitrate;
 				is.LoadRequest->Url.URL = is.InitSegmentInfo.InitializationURL.Url.URL;
 				is.LoadRequest->Range = is.InitSegmentInfo.InitializationURL.Range;
-				if (is.InitSegmentInfo.InitializationURL.CustomHeader.Len())
-				{
-					is.LoadRequest->Headers.Emplace(HTTP::FHTTPHeader({DASH::HTTPHeaderOptionName, is.InitSegmentInfo.InitializationURL.CustomHeader}));
-				}
+				is.LoadRequest->Headers = HTTP::FHTTPHeader::ArrayFrom(is.InitSegmentInfo.InitializationURL.CustomHeaders);
 				is.LoadRequest->PlayerSessionServices = PlayerSessionServices;
 				if (is.InitSegmentInfo.ContainerType == FSegmentInformationCommon::EContainerType::ISO14496_12)
 				{
@@ -2310,7 +2307,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			}
 			else
 			{
-				FString RequestHeader = ChosenIndex.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
 				if (GetStreamContainerType() == EStreamContainerType::ISO14496_12)
 				{
 					// Create the request.
@@ -2318,10 +2314,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 					LoadReq->LoadType = FMPDLoadRequestDASH::ELoadType::IndexSegment;
 					LoadReq->Url.URL = ChosenIndex.MediaURL.URL;
 					LoadReq->Range = RepresentationIndexSegmentURLRange;
-					if (RequestHeader.Len())
-					{
-						LoadReq->Headers.Emplace(HTTP::FHTTPHeader(DASH::HTTPHeaderOptionName, RequestHeader));
-					}
+					LoadReq->Headers = HTTP::FHTTPHeader::ArrayFrom(ChosenIndex.MediaURL.Headers);
 					LoadReq->PlayerSessionServices = InPlayerSessionServices;
 					LoadReq->XLinkElement = MPDRepresentation;
 					LoadReq->SegmentStreamType = InSearchOptions.StreamType;
@@ -2345,10 +2338,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 					LoadReq->LoadType = FMPDLoadRequestDASH::ELoadType::IndexSegment;
 					LoadReq->Url.URL = ChosenIndex.MediaURL.URL;;
 					LoadReq->Range = RepresentationIndexSegmentURLRange;
-					if (RequestHeader.Len())
-					{
-						LoadReq->Headers.Emplace(HTTP::FHTTPHeader(DASH::HTTPHeaderOptionName, RequestHeader));
-					}
+					LoadReq->Headers = HTTP::FHTTPHeader::ArrayFrom(ChosenIndex.MediaURL.Headers);
 					LoadReq->PlayerSessionServices = InPlayerSessionServices;
 					LoadReq->XLinkElement = MPDRepresentation;
 					LoadReq->SegmentStreamType = InSearchOptions.StreamType;
@@ -2388,8 +2378,7 @@ void FManifestDASHInternal::FRepresentation::PrepareSteeringCandidates(TArray<FC
 			sc.MediaURL.URL = AbsoluteURL.Get();
 		}
 		// Apply any of the Annex I UrlQuery elements
-		FString AnnexIRequestHeader;
-		DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, InDocumentURL, sc.MediaURL.URL, AnnexIRequestHeader, InUrlQueries);
+		DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, InDocumentURL, sc.MediaURL.URL, sc.MediaURL.Headers, InUrlQueries, sc.MediaURL.AdaptationSetCacheTag);
 
 		// Set DASH specific URL parameters the steering handler does not need.
 		// Since the steering handler may clone a CDN on demand it needs to copy these values into the clone
@@ -2397,7 +2386,6 @@ void FManifestDASHInternal::FRepresentation::PrepareSteeringCandidates(TArray<FC
 		sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_ByteRange, FVariantValue(cand.ByteRange));
 		sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_ATO, FVariantValue(cand.ATO));
 		sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_ATOComplete, FVariantValue((int64)(cand.ATOComplete.IsSet()?(cand.ATOComplete.Value()?1:0):-1)));
-		sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_AnnexIRequestHeader, FVariantValue(AnnexIRequestHeader));
 	}
 }
 
@@ -2415,8 +2403,9 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	}
 
 	// The URL query might need to be changed. Look for the UrlQuery properties.
-	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
-	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
+	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueriesInit, UrlQueriesMedia;
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesInit, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::InitSegment, true);
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesMedia, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
 
 	TArray<DASHUrlHelpers::FDASHMediaURL> CandidateURLs;
 
@@ -2431,20 +2420,22 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	RootDocument.DVBweight = 1;
 	DASHUrlHelpers::GetAllCandidateBaseURLs(CandidateURLs, MPDRepresentation, RootDocument, InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash());
 	// Build a list we can pass to the steering handler.
-	TArray<FContentSteeringHandler::FCandidateURL> SteeringCandidates;
-	PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, FString());
+	TArray<FContentSteeringHandler::FCandidateURL> SteeringCandidatesInit, SteeringCandidatesMedia;
+	PrepareSteeringCandidates(SteeringCandidatesInit, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueriesInit, InitializationSegmentURL);
+	PrepareSteeringCandidates(SteeringCandidatesMedia, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueriesMedia, FString());
 	// Have the steering handler select the desired CDN, potentially cloning an existing one on demand.
-	FString SteeringMessage;
-	FContentSteeringHandler::FSelectedCandidateURL ChosenMedia = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
+	FString SteeringMessageInit, SteeringMessageMedia;
+	FContentSteeringHandler::FSelectedCandidateURL ChosenInit = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessageInit, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidatesInit);
+	FContentSteeringHandler::FSelectedCandidateURL ChosenMedia = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessageMedia, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidatesMedia);
 	if (ChosenMedia.MediaURL.URL.IsEmpty())
 	{
-		PostError(InPlayerSessionServices, SteeringMessage, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
+		PostError(InPlayerSessionServices, SteeringMessageMedia, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
 		return false;
 	}
 
 	// Setup the media URL parameters in the segment request.
 	InOutSegmentInfo.MediaURL.Url = ChosenMedia.MediaURL;
-	InOutSegmentInfo.MediaURL.CustomHeader = ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
+	InOutSegmentInfo.MediaURL.CustomHeaders = ChosenMedia.MediaURL.Headers;
 	InOutSegmentInfo.MediaURL.SteeringID = ChosenMedia.SteeringID;
 	// Content range?
 	if (InOutSegmentInfo.FirstByteOffset && InOutSegmentInfo.NumberOfBytes)
@@ -2456,33 +2447,19 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 		InOutSegmentInfo.MediaURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.MediaURL.Url.URL, InOutSegmentInfo.MediaURL.Range, ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
 	}
 
-	// Now do the same for the initialization segment if there is a dedicated one.
-	if (InitializationSegmentURL.Len())
+	// Now do the same for the initialization segment.
+	if (InitializationSegmentURL.Len() && ChosenInit.MediaURL.URL.IsEmpty())
 	{
-		PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, InitializationSegmentURL);
-		FContentSteeringHandler::FSelectedCandidateURL ChosenInit = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
-		if (ChosenInit.MediaURL.URL.IsEmpty())
-		{
-			PostError(InPlayerSessionServices, SteeringMessage, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
-			return false;
-		}
-
-		// Setup the init URL parameters in the segment request.
-		InOutSegmentInfo.InitializationURL.Url = ChosenInit.MediaURL;
-		InOutSegmentInfo.InitializationURL.CustomHeader = ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
-		InOutSegmentInfo.InitializationURL.SteeringID = ChosenInit.SteeringID;
-		InOutSegmentInfo.InitializationURL.Range = InitializationSegmentURLRange;
-		InOutSegmentInfo.InitializationURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.InitializationURL.Url.URL, InOutSegmentInfo.InitializationURL.Range, ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
-	}
-	else
-	{
-		// The init segment is part of the media segment, so we can just copy this across.
-		InOutSegmentInfo.InitializationURL = InOutSegmentInfo.MediaURL;
-		// Except for the byte range, which is different.
-		InOutSegmentInfo.InitializationURL.Range = InitializationSegmentURLRange;
-		InOutSegmentInfo.InitializationURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.InitializationURL.Url.URL, InOutSegmentInfo.InitializationURL.Range, ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
+		PostError(InPlayerSessionServices, SteeringMessageInit, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
+		return false;
 	}
 
+	// Setup the init URL parameters in the segment request.
+	InOutSegmentInfo.InitializationURL.Url = ChosenInit.MediaURL;
+	InOutSegmentInfo.InitializationURL.SteeringID = ChosenInit.SteeringID;
+	InOutSegmentInfo.InitializationURL.Range = InitializationSegmentURLRange;
+	InOutSegmentInfo.InitializationURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.InitializationURL.Url.URL, InOutSegmentInfo.InitializationURL.Range, ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
+	InOutSegmentInfo.InitializationURL.CustomHeaders = ChosenInit.MediaURL.Headers;
 
 	// Finally apply the ATO of the media segment as the ATO in general.
 	// We load init segments only when requesting media segments at which time the init segment needs
@@ -2530,8 +2507,9 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	FString InitTemplateURL = ApplyTemplateStrings(InitializationTemplate, InOutSegmentInfo.Number, InOutSegmentInfo.Time, InOutSegmentInfo.SubIndex);
 
 	// The URL query might need to be changed. Look for the UrlQuery properties.
-	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
-	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
+	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueriesInit, UrlQueriesMedia;
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesInit, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::InitSegment, true);
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesMedia, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
 
 	TArray<DASHUrlHelpers::FDASHMediaURL> CandidateURLs;
 
@@ -2547,7 +2525,7 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	DASHUrlHelpers::GetAllCandidateBaseURLs(CandidateURLs, MPDRepresentation, RootDocument, InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash());
 	// Build a list we can pass to the steering handler.
 	TArray<FContentSteeringHandler::FCandidateURL> SteeringCandidates;
-	PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, MediaTemplateURL);
+	PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueriesMedia, MediaTemplateURL);
 	// Have the steering handler select the desired CDN, potentially cloning an existing one on demand.
 	FString SteeringMessage;
 	FContentSteeringHandler::FSelectedCandidateURL ChosenMedia = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
@@ -2559,7 +2537,7 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 
 	// Setup the media URL parameters in the segment request.
 	InOutSegmentInfo.MediaURL.Url = ChosenMedia.MediaURL;
-	InOutSegmentInfo.MediaURL.CustomHeader = ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
+	InOutSegmentInfo.MediaURL.CustomHeaders = ChosenMedia.MediaURL.Headers;
 	InOutSegmentInfo.MediaURL.SteeringID = ChosenMedia.SteeringID;
 
 	// If there are future segments to be requested to be conveyed via CMCD `nor`, prepare their URLs now.
@@ -2568,7 +2546,7 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 		FString NextMediaURL = ApplyTemplateStrings(MediaTemplate, InOutSegmentInfo.NextMediaCMCDNumberTimes[nf].Number, InOutSegmentInfo.NextMediaCMCDNumberTimes[nf].Time, 0);
 
 		TArray<FContentSteeringHandler::FCandidateURL> NextSteeringCandidates;
-		PrepareSteeringCandidates(NextSteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, NextMediaURL);
+		PrepareSteeringCandidates(NextSteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueriesMedia, NextMediaURL);
 		FString DummyMessage;
 		FContentSteeringHandler::FSelectedCandidateURL NextChosenMedia = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(DummyMessage, FContentSteeringHandler::ESelectFor::Segment, NextSteeringCandidates);
 		if (NextChosenMedia.MediaURL.URL.IsEmpty())
@@ -2581,7 +2559,7 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	// Now do the same for the initialization segment
 	if (!InitTemplateURL.IsEmpty())
 	{
-		PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, InitTemplateURL);
+		PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueriesInit, InitTemplateURL);
 		FContentSteeringHandler::FSelectedCandidateURL ChosenInit = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
 		if (ChosenInit.MediaURL.URL.IsEmpty())
 		{
@@ -2591,7 +2569,7 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 
 		// Setup the init URL parameters in the segment request.
 		InOutSegmentInfo.InitializationURL.Url = ChosenInit.MediaURL;
-		InOutSegmentInfo.InitializationURL.CustomHeader = ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
+		InOutSegmentInfo.InitializationURL.CustomHeaders = ChosenInit.MediaURL.Headers;
 		InOutSegmentInfo.InitializationURL.SteeringID = ChosenInit.SteeringID;
 		// The init segment may have a byte range if provided through an <Initialization> element in the <SegmentTemplate> and that may need
 		// to be handled according to Annex E byte range request rules.

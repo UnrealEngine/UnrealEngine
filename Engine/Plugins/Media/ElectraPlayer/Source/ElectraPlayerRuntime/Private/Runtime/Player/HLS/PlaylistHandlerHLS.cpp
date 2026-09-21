@@ -444,7 +444,7 @@ void FPlaylistHandlerHLS::HandleOnce()
 					{
 						SteeringJSON.Empty();
 					}
-					PlayerSessionServices->GetContentSteeringHandler()->UpdateWithSteeringServerResponse(SteeringJSON, ci.StatusInfo.HTTPStatus, ci.ResponseHeaders);
+					PlayerSessionServices->GetContentSteeringHandler()->UpdateWithSteeringServerResponse(SteeringJSON, ci.StatusInfo.HTTPStatus, ci.EffectiveURL, ci.ResponseHeaders);
 					PerformContentSteeringCloning(FinishedLoadRequests[i]->bIsPreStartSteering);
 
 					// If this was the initial steering request we now need to continue with the selection of the first playlists.
@@ -879,7 +879,7 @@ TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> FPlaylistHandlerHLS::HandleM
 
 	// Remember the effective URL after redirections.
 	MultiVariantPlaylistEffectiveURL = InRequest->ResourceRequest->GetConnectionInfo()->EffectiveURL;
-	TArray<FElectraHTTPStreamHeader> Headers;
+	TArray<FMediaHTTPHeader> Headers;
 	for(auto &hdr : InRequest->ResourceRequest->GetConnectionInfo()->ResponseHeaders)
 	{
 		Headers.Add(hdr);
@@ -1034,7 +1034,7 @@ TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> FPlaylistHandlerHLS::HandleV
 	// Create a parser and parse the response.
 	TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> VariantPlaylist;
 	VariantPlaylist = MakeShared<FPlaylistParserHLS, ESPMode::ThreadSafe>();
-	TArray<FElectraHTTPStreamHeader> Headers;
+	TArray<FMediaHTTPHeader> Headers;
 	for(auto &hdr : InRequest->ResourceRequest->GetConnectionInfo()->ResponseHeaders)
 	{
 		Headers.Add(hdr);

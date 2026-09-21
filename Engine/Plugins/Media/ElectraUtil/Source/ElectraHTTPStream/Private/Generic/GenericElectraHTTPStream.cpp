@@ -567,10 +567,7 @@ void FElectraHTTPStreamRequestGeneric::OnHeaderReceived(FHttpRequestPtr InSource
 	}
 	if (CurrentState == EState::ReceivingHeaders)
 	{
-		FElectraHTTPStreamHeader Hdr;
-		Hdr.Header = InHeaderName;
-		Hdr.Value = InHeaderValue;
-		Response->ResponseHeaders.Emplace(MoveTemp(Hdr));
+		Response->ResponseHeaders.Emplace(Electra::FMediaHTTPHeader(InHeaderName, InHeaderValue));
 	}
 	Response->TimeOfMostRecentReceive = Now;
 }

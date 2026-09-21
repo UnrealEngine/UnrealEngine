@@ -15,6 +15,7 @@ class FDashMPD_RootEntities;
 class FDashMPD_OtherType;
 class FDashMPD_BaseURLType;
 class FDashMPD_DescriptorType;
+class FDashMPD_RequestParamType;
 
 /**
  * DASH MPD helper class to build an element from the XML document.
@@ -77,6 +78,7 @@ public:
 		SubRepresentation,
 		Subset,
 		URLQueryInfo,
+		RequestParam,
 		InitializationSet,
 		Preselection,
 		FailoverContent,
@@ -162,6 +164,7 @@ public:
 
 	virtual const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetEssentialProperties() const;
 	virtual const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const;
+	virtual const TArray<TSharedPtrTS<FDashMPD_RequestParamType>>& GetRequestParameters() const;
 
 	virtual const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const;
 
@@ -314,7 +317,8 @@ public:
 	enum class EExtendedUrlInfoType
 	{
 		ExtUrlQueryInfo,
-		ExtHttpHeaderInfo
+		ExtHttpHeaderInfo,
+		RequestParam
 	};
 
 	FDashMPD_UrlQueryInfoType(const TCHAR* Name, const TCHAR* Data, EExtendedUrlInfoType InExtendedUrlInfoType=EExtendedUrlInfoType::ExtUrlQueryInfo) : Super(Name, Data), ExtendedUrlInfoType(InExtendedUrlInfoType)
@@ -322,6 +326,15 @@ public:
 		// Add default value. It will be removed when the @includeInRequests attribute is encountered.
 		// This is valid even for the base UrlQueryInfo which _only_ applies to segments.
 		IncludeInRequests.Add(TEXT("segment"));
+		// With ISO/IEC 23009-1:2026 a new element <RequestParam> was added which is the same as
+		// ExtendedUrlInfoType, which now has an added `header` attribute to define the name of the
+		// custom request header. If this attribute is missing then the output is to go into the
+		// query string and not a header. For our generalization of these we set the header name
+		// to the previous name for the header info type.
+		if (InExtendedUrlInfoType == EExtendedUrlInfoType::ExtHttpHeaderInfo)
+		{
+			HeaderName = TEXT("MPEG-DASH-Param");
+		}
 	}
 	virtual ~FDashMPD_UrlQueryInfoType() = default;
 	EType GetElementType() const override
@@ -336,6 +349,7 @@ public:
 	const TArray<FString>& GetIncludeInRequests() const		{ return IncludeInRequests; }
 	const TArray<FString>& GetHeaderParamSources() const	{ return HeaderParamSources; }
 	bool GetSameOriginOnly() const							{ return bSameOriginOnly; }
+	const FString& GetHeader() const						{ return HeaderName; }
 
 protected:
 	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
@@ -348,7 +362,24 @@ protected:
 	EExtendedUrlInfoType ExtendedUrlInfoType;
 	TArray<FString> IncludeInRequests;
 	TArray<FString> HeaderParamSources;
+	FString HeaderName;
 	bool bSameOriginOnly = false;
+};
+
+
+/**
+ * Generalized RequestParam that is a new element type with ISO/IEC 23009-1:2026
+ * for easier use, but essentially still an ExtendedUrlInfoType.
+ */
+class FDashMPD_RequestParamType : public FDashMPD_UrlQueryInfoType
+{
+	typedef FDashMPD_UrlQueryInfoType Super;
+public:
+	FDashMPD_RequestParamType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data, EExtendedUrlInfoType::RequestParam)
+	{ }
+	virtual ~FDashMPD_RequestParamType() = default;
+	EType GetElementType() const override
+	{ return EType::RequestParam; }
 };
 
 
@@ -474,6 +505,10 @@ public:
 	EType GetElementType() const override
 	{ return EType::EventStream; }
 
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetEssentialProperties() const	override		{ return EssentialProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override		{ return SupplementalProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_RequestParamType>>& GetRequestParameters() const override		{ return RequestParams; }
+
 	const TArray<TSharedPtrTS<FDashMPD_EventType>>& GetEvents() const	{ return Events; }
 
 	const FString& GetSchemeIdUri() const									{ return SchemeIdUri; }
@@ -488,6 +523,9 @@ protected:
 
 private:
 	TArray<TSharedPtrTS<FDashMPD_EventType>> Events;
+	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> EssentialProperties;
+	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> SupplementalProperties;
+	TArray<TSharedPtrTS<FDashMPD_RequestParamType>> RequestParams;
 
 	// Attributes
 	FString SchemeIdUri;
@@ -1391,6 +1429,7 @@ public:
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetContentProtections() const					{ return ContentProtections; }
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetEssentialProperties() const	override		{ return EssentialProperties; }
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override		{ return SupplementalProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_RequestParamType>>& GetRequestParameters() const override		{ return RequestParams; }
 	const TArray<TSharedPtrTS<FDashMPD_EventStreamType>>& GetInbandEventStreams() const					{ return InbandEventStreams; }
 	const TArray<TSharedPtrTS<FDashMPD_SwitchingType>>& GetSwitchings() const							{ return Switchings; }
 	const TArray<TSharedPtrTS<FDashMPD_RandomAccessType>>& GetRandomAccesses() const					{ return RandomAccesses; }
@@ -1428,6 +1467,7 @@ private:
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> ContentProtections;
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> EssentialProperties;
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> SupplementalProperties;
+	TArray<TSharedPtrTS<FDashMPD_RequestParamType>> RequestParams;
 	TArray<TSharedPtrTS<FDashMPD_EventStreamType>> InbandEventStreams;
 	TArray<TSharedPtrTS<FDashMPD_SwitchingType>> Switchings;
 	TArray<TSharedPtrTS<FDashMPD_RandomAccessType>> RandomAccesses;
@@ -1647,6 +1687,7 @@ public:
 	TSharedPtrTS<FDashMPD_SegmentTemplateType> GetSegmentTemplate() const					{ return SegmentTemplate; }
 	const TArray<TSharedPtrTS<FDashMPD_RepresentationType>>& GetRepresentations() const		{ return Representations; }
 
+
 	const FString& GetID_AsStr() const								{ return ID_AsStr; }
 	uint64 GetID() const											{ return ID; }
 	const TMediaOptionalValue<uint64>& GetGroup() const				{ return Group; }
@@ -1668,6 +1709,8 @@ public:
 	const TArray<uint64>& GetInitializationSetRefs() const			{ return InitializationSetRefs; }
 	FXLink& GetXLink() override										{ return XLink; }
 
+	uint64 GetUniqueCacheValue() const;
+
 private:
 	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
 	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
@@ -1686,6 +1729,7 @@ private:
 
 	// Attributes
 	FString ID_AsStr;
+	mutable TMediaOptionalValue<uint64> UniqueCacheValue;
 	uint64 ID = 0;
 	TMediaOptionalValue<uint64>	Group;
 	FString Language;
@@ -1730,6 +1774,7 @@ public:
 	const TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>>& GetAdaptationSets() const					{ return AdaptationSets; }
 	const TArray<TSharedPtrTS<FDashMPD_SubsetType>>& GetSubsets() const									{ return Subsets; }
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override		{ return SupplementalProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_RequestParamType>>& GetRequestParameters() const override		{ return RequestParams; }
 	const TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>>& GetServiceDescriptions() const			{ return ServiceDescriptions; }
 	const TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>>& GetEmptyAdaptationSets() const				{ return EmptyAdaptationSets; }
 	const TArray<TSharedPtrTS<FDashMPD_LabelType>>& GetGroupLabels() const								{ return GroupLabels; }
@@ -1763,6 +1808,7 @@ private:
 	TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>> AdaptationSets;
 	TArray<TSharedPtrTS<FDashMPD_SubsetType>> Subsets;
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> SupplementalProperties;
+	TArray<TSharedPtrTS<FDashMPD_RequestParamType>> RequestParams;
 
 	TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>> ServiceDescriptions;
 	TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>> EmptyAdaptationSets;
@@ -1797,6 +1843,7 @@ public:
 	const TArray<TSharedPtrTS<FDashMPD_PeriodType>>& GetPeriods() const									{ return Periods; }
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetEssentialProperties() const override		{ return EssentialProperties; }
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override		{ return SupplementalProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_RequestParamType>>& GetRequestParameters() const override		{ return RequestParams; }
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetUTCTimings() const							{ return UTCTimings; }
 	const TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>>& GetServiceDescriptions() const			{ return ServiceDescriptions; }
 	const TArray<TSharedPtrTS<FDashMPD_InitializationSetType>>& GetInitializationSets() const			{ return InitializationSets; }
@@ -1891,6 +1938,7 @@ private:
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> EssentialProperties;
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> SupplementalProperties;
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> UTCTimings;
+	TArray<TSharedPtrTS<FDashMPD_RequestParamType>> RequestParams;
 
 	TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>> ServiceDescriptions;
 	TArray<TSharedPtrTS<FDashMPD_InitializationSetType>> InitializationSets;
@@ -1928,6 +1976,7 @@ public:
 	TArray<TSharedPtrTS<FDashMPD_PeriodType>> Periods;
 	TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>> AdaptationSets;
 	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
+	TArray<TSharedPtrTS<FDashMPD_RequestParamType>> RequestParams;
 	TArray<TSharedPtrTS<FDashMPD_InitializationSetType>> InitializationSets;
 	TArray<TSharedPtrTS<FDashMPD_EventStreamType>> EventStreams;
 	TArray<TSharedPtrTS<FDashMPD_SegmentListType>> SegmentLists;

@@ -57,26 +57,44 @@ namespace Electra
 			bool			bReadError = false;
 		};
 
-		struct FHTTPHeader : public FElectraHTTPStreamHeader
+		struct FHTTPHeader : public FMediaHTTPHeader
 		{
 			FHTTPHeader() = default;
-			FHTTPHeader(const FString& InHeader, const FString& InValue)
+			FHTTPHeader(const FMediaHTTPHeader& In)
 			{
-				Header = InHeader;
-				Value = InValue;
+				Header = In.Header;
+				Value = In.Value;
 			}
+			FHTTPHeader(const FString& InHeader, const FString& InValue)
+				: FMediaHTTPHeader(InHeader, InValue)
+			{ }
 			void SetFromString(const FString& InString)
 			{
 				int32 ColonPos;
 				if (InString.FindChar(TCHAR(':'), ColonPos))
 				{
 					Header = InString.Left(ColonPos);
-					Value = InString.Mid(ColonPos + 2);
+					Value = InString.Mid(ColonPos + 1);
+					Value.TrimStartAndEndInline();
 				}
 			}
-			static void ParseFromString(FHTTPHeader& OutHeader, const FString& InString)
+			static TArray<FHTTPHeader> ArrayFrom(const TArray<FMediaHTTPHeader>& In)
 			{
-				OutHeader.SetFromString(InString);
+				TArray<FHTTPHeader> Out;
+				for(auto& in : In)
+				{
+					Out.Emplace(in);
+				}
+				return Out;
+			}
+			static TArray<FMediaHTTPHeader> ArrayTo(const TArray<FHTTPHeader>& In)
+			{
+				TArray<FMediaHTTPHeader> Out;
+				for(auto& in : In)
+				{
+					Out.Emplace(in);
+				}
+				return Out;
 			}
 		};
 

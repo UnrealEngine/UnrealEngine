@@ -7,8 +7,6 @@
 #include "InfoLog.h"
 #include "StreamTypes.h"
 
-struct FElectraHTTPStreamHeader;
-
 namespace Electra
 {
 	class ISynchronizedUTCTime;
@@ -208,7 +206,25 @@ namespace Electra
 			FString Tag;
 			FString Value;
 		};
-		virtual ECustomPropertyResult ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FElectraHTTPStreamHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty) = 0;
+		virtual ECustomPropertyResult ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FMediaHTTPHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty) = 0;
+
+
+		/**
+		 * Returns the codec information of the codec that is currently being decoded.
+		 * This is not necessarily the format that is currently being buffered (which is future data) or
+		 * what is currently being rendered (which is old data).
+		 */
+		struct FPlayingFormatType
+		{
+			FCodecTypeFormat CodecTypeFormat;
+			FString EncryptionScheme;
+		};
+		virtual FPlayingFormatType GetCurrentlyPlayingCodecTypeFormat(EStreamType InForStreamType) = 0;
+
+		/**
+		 * Returns the currently selected stream attributes and the selection state (enabled or disabled).
+		 */
+		virtual bool GetSelectedStreamAttributes(bool& bOutIsEnabled, FStreamSelectionAttributes& OutAttributes, EStreamType InForStreamType) = 0;
 	};
 
 

@@ -773,13 +773,17 @@ namespace Electra
 			{
 				OutResult += TCHAR(c);
 			}
-			// Already escaped?
-			else if (c == uint8('%') && InUTF8Bytes[1] && IsHexChar(InUTF8Bytes[1]) && InUTF8Bytes[2] && IsHexChar(InUTF8Bytes[2]))
-			{
-				OutResult += TCHAR(c);
-				OutResult += TCHAR(*(++InUTF8Bytes));
-				OutResult += TCHAR(*(++InUTF8Bytes));
-			}
+			/*
+				removed for symmetry with UrlDecode.
+			
+				// Already escaped?
+				else if (c == uint8('%') && InUTF8Bytes[1] && IsHexChar(InUTF8Bytes[1]) && InUTF8Bytes[2] && IsHexChar(InUTF8Bytes[2]))
+				{
+					OutResult += TCHAR(c);
+					OutResult += TCHAR(*(++InUTF8Bytes));
+					OutResult += TCHAR(*(++InUTF8Bytes));
+				}
+			*/
 			else if (KeepUnchanged(*InUTF8Bytes))
 			{
 				OutResult += TCHAR(c);

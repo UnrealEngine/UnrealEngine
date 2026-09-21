@@ -163,9 +163,9 @@ struct FSegmentInformationCommon
 {
 	struct FURL
 	{
+		TArray<FMediaHTTPHeader> CustomHeaders;
 		FMediaURL Url;
 		FString Range;
-		FString CustomHeader;
 		int64 SteeringID = 0;
 	};
 	struct FInbandEventStream

@@ -172,7 +172,7 @@ private:
 		void SetEnableTimingTraces() override
 		{ WrappedResponse->SetEnableTimingTraces(); }
 
-		void GetAllHeaders(TArray<FElectraHTTPStreamHeader>& OutHeaders) override
+		void GetAllHeaders(TArray<FMediaHTTPHeader>& OutHeaders) override
 		{ OutHeaders = Headers; }
 
 		IElectraHTTPStreamBuffer& GetResponseData() override
@@ -184,7 +184,7 @@ private:
 			check(CachedResponse);
 			if (CachedResponse.IsValid())
 			{
-				TArray<FElectraHTTPStreamHeader> CachedHeaders;
+				TArray<FMediaHTTPHeader> CachedHeaders;
 				CachedResponse->GetAllHeaders(CachedHeaders);
 				// Copy all headers except for those containing the date
 				for(auto &Header : CachedHeaders)
@@ -198,7 +198,7 @@ private:
 		}
 
 		IElectraHTTPStreamResponsePtr WrappedResponse;
-		TArray<FElectraHTTPStreamHeader> Headers;
+		TArray<FMediaHTTPHeader> Headers;
 		FWrappedHTTPStreamBuffer WrappedBuffer;
 	};
 
@@ -228,7 +228,7 @@ private:
 		FString GetEffectiveURL() override
 		{ return URL; }
 
-		void GetAllHeaders(TArray<FElectraHTTPStreamHeader>& OutHeaders) override
+		void GetAllHeaders(TArray<FMediaHTTPHeader>& OutHeaders) override
 		{ OutHeaders = Headers; }
 		FString GetHTTPStatusLine() override
 		{ return StatusLine; }
@@ -285,7 +285,7 @@ private:
 			check(CachedResponse);
 			if (CachedResponse.IsValid())
 			{
-				TArray<FElectraHTTPStreamHeader> CachedHeaders;
+				TArray<FMediaHTTPHeader> CachedHeaders;
 				CachedResponse->GetAllHeaders(CachedHeaders);
 				// Copy all headers except for those containing the content size, length or date.
 				for(auto &Header : CachedHeaders)
@@ -301,10 +301,7 @@ private:
 		}
 		void AddHeader(FString InHeader, FString InValue)
 		{
-			FElectraHTTPStreamHeader Hdr;
-			Hdr.Header = MoveTemp(InHeader);
-			Hdr.Value = MoveTemp(InValue);
-			Headers.Emplace(MoveTemp(Hdr));
+			Headers.Emplace(FMediaHTTPHeader(MoveTemp(InHeader), MoveTemp(InValue)));
 		}
 		void SetURL(const FString& InUrl)
 		{ URL = InUrl; }
@@ -325,7 +322,7 @@ private:
 			return FString();
 		}
 		FElectraHTTPStreamBuffer Buffer;
-		TArray<FElectraHTTPStreamHeader> Headers;
+		TArray<FMediaHTTPHeader> Headers;
 		FString URL;
 		FString StatusLine;
 		int32 HTTPResponseCode = 200;

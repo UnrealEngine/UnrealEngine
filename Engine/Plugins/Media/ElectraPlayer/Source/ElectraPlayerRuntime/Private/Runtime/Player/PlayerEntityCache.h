@@ -22,9 +22,11 @@ public:
 	enum class EEntityType
 	{
 		Document,
+		InitSegment,
 		Segment,
 		XLink,
 		Callback,
+		Steering,
 		Other
 	};
 
@@ -51,12 +53,12 @@ public:
 	/**
 	 * Sets the HTTP response headers of the most recently made entity request.
 	 */
-	virtual void SetRecentResponseHeaders(EEntityType InForEntity, const FString& InURL, const TArray<HTTP::FHTTPHeader>& InResponseHeaders) = 0;
+	virtual void SetRecentResponseHeaders(EEntityType InForEntity, const FString& InURL, uint64 InAdaptationSetCacheValue, const TArray<FMediaHTTPHeader>& InResponseHeaders) = 0;
 
 	/**
 	 * Returns the HTTP response headers of the most recently made entity request.
 	 */
-	virtual void GetRecentResponseHeaders(FString& OutURL, TArray<HTTP::FHTTPHeader>& OutResponseHeaders, EEntityType InForEntity) const = 0;
+	virtual void GetRecentResponseHeaders(FString& OutURL, TArray<FMediaHTTPHeader>& OutResponseHeaders, EEntityType InForEntity, uint64 InAdaptationSetCacheValue) const = 0;
 
 	/**
 	 * Add an entity to the cache.

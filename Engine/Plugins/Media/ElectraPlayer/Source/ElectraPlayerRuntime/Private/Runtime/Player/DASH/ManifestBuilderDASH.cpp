@@ -57,7 +57,7 @@ DECLARE_CYCLE_STAT(TEXT("FManifestDASHInternal::XLink"), STAT_ElectraPlayer_FMan
 namespace Electra
 {
 
-namespace
+namespace DASH
 {
 	const TCHAR* const XLinkActuateOnLoad = TEXT("onLoad");
 	const TCHAR* const XLinkActuateOnRequest = TEXT("onRequest");
@@ -103,11 +103,13 @@ namespace
 
 	const TCHAR* const UrlParam2014 = TEXT("urn:mpeg:dash:urlparam:2014");
 	const TCHAR* const UrlParam2016 = TEXT("urn:mpeg:dash:urlparam:2016");
+	const TCHAR* const UrlParam2025 = TEXT("urn:mpeg:dash:urlparam:2025");
 
 	const TCHAR* const SupportedEssentialProperties[] =
 	{
 		UrlParam2014,
-		UrlParam2016
+		UrlParam2016,
+		UrlParam2025
 	};
 
     const TCHAR* const Scheme_urn_mpeg_dash_mp4protection_2011 = TEXT("urn:mpeg:dash:mp4protection:2011");
@@ -158,7 +160,7 @@ namespace DASHUrlHelpers
 	{
 		// For simplicities sake we check if the last element starts with 'http://' or 'https://' to determine whether it is
 		// an absolute or relative URL. We also allow for data URLs
-		return URL.StartsWith(SchemeHTTPS) || URL.StartsWith(SchemeHTTP) || URL.StartsWith(SchemeDATA);
+		return URL.StartsWith(DASH::SchemeHTTPS) || URL.StartsWith(DASH::SchemeHTTP) || URL.StartsWith(DASH::SchemeDATA);
 	}
 
 	bool AreBaseURLsValid(const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& InBaseURLs)
@@ -188,8 +190,8 @@ namespace DASHUrlHelpers
 		}
 		// Annex I.2 limits the 2014 param to at most one per hierarchy level.
 		// Note that for the 2016 version there is no such limit as different instances may be used to affect different types of requests.
-		int32 nEss2014 = InElement->GetEssentialProperties().FilterByPredicate([](const TSharedPtrTS<FDashMPD_DescriptorType>& d) {return d->GetSchemeIdUri().Equals(UrlParam2014);}).Num();
-		int32 nSupp2014 = InElement->GetSupplementalProperties().FilterByPredicate([](const TSharedPtrTS<FDashMPD_DescriptorType>& d) {return d->GetSchemeIdUri().Equals(UrlParam2014);}).Num();
+		int32 nEss2014 = InElement->GetEssentialProperties().FilterByPredicate([](const TSharedPtrTS<FDashMPD_DescriptorType>& d) {return d->GetSchemeIdUri().Equals(DASH::UrlParam2014);}).Num();
+		int32 nSupp2014 = InElement->GetSupplementalProperties().FilterByPredicate([](const TSharedPtrTS<FDashMPD_DescriptorType>& d) {return d->GetSchemeIdUri().Equals(DASH::UrlParam2014);}).Num();
 		return nEss2014 + nSupp2014 <= 1;
 	}
 
@@ -201,8 +203,13 @@ namespace DASHUrlHelpers
 		// Collect all <BaseURL> elements in hierarchy order, starting at the current element going all the way to
 		// the top of the MPD.
 		TArray<TArray<TSharedPtrTS<FDashMPD_BaseURLType>>> HierarchicalBaseURLs;
+		uint64 AdaptationSetCacheValue = 0;
 		while(StartingAt.IsValid())
 		{
+			if (StartingAt->GetElementType() == IDashMPDElement::EType::AdaptationSet)
+			{
+				AdaptationSetCacheValue = StaticCastSharedPtr<const FDashMPD_AdaptationSetType>(StartingAt)->GetUniqueCacheValue();
+			}
 			const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& ElementBaseURLs = StartingAt->GetBaseURLs();
 			if (ElementBaseURLs.Num())
 			{
@@ -220,6 +227,7 @@ namespace DASHUrlHelpers
 		};
 		FParsedDASHMediaURL RootDocument;
 		RootDocument = InMPDUrl;
+		RootDocument.AdaptationSetCacheTag = AdaptationSetCacheValue;
 		if (!RootDocument.Parsed.Parse(RootDocument.URL))
 		{
 			UE_LOGF(LogElectraPlayer, Error, "Could not parse the MPD URL when building element URL");
@@ -245,6 +253,7 @@ namespace DASHUrlHelpers
 					nxt.Parsed = Base[nI].Parsed;
 					nxt.Parsed.ResolveWith(nextUrl);
 					nxt.URL = nxt.Parsed.Get();
+					nxt.AdaptationSetCacheTag = AdaptationSetCacheValue;
 					if (nextUrl.IsAbsolute())
 					{
 						nxt.CDN = bu->GetServiceLocation();
@@ -336,12 +345,43 @@ namespace DASHUrlHelpers
 		while(StartingAt.IsValid())
 		{
 			TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
+
+			auto HandleUrlQuery = [&](const TSharedPtrTS<FDashMPD_UrlQueryInfoType>& InUQ) -> void
+			{
+				const TArray<FString>& IncIn = InUQ->GetIncludeInRequests();
+				for(int32 k=0; k<IncIn.Num(); ++k)
+				{
+					if (IncIn[k].Equals(TEXT("*")) ||
+						(ForRequestType == EUrlQueryRequestType::InitSegment && IncIn[k].Equals(TEXT("init"))) ||
+						(ForRequestType == EUrlQueryRequestType::Segment     && IncIn[k].Equals(TEXT("segment"))) ||
+						(ForRequestType == EUrlQueryRequestType::Xlink       && IncIn[k].Equals(TEXT("xlink"))) ||
+						(ForRequestType == EUrlQueryRequestType::Mpd         && IncIn[k].Equals(TEXT("mpd"))) ||
+						(ForRequestType == EUrlQueryRequestType::Callback    && IncIn[k].Equals(TEXT("callback"))) ||
+						(ForRequestType == EUrlQueryRequestType::Chaining    && IncIn[k].Equals(TEXT("chaining"))) ||
+						(ForRequestType == EUrlQueryRequestType::Fallback    && IncIn[k].Equals(TEXT("fallback"))) ||
+						(ForRequestType == EUrlQueryRequestType::Steering    && IncIn[k].Equals(TEXT("steering"))) ||
+						(ForRequestType == EUrlQueryRequestType::Sbd         && IncIn[k].Equals(TEXT("sbd"))) ||
+						(ForRequestType == EUrlQueryRequestType::MpdPatch    && IncIn[k].Equals(TEXT("mpdpatch"))) ||
+						(ForRequestType == EUrlQueryRequestType::AltMpd      && IncIn[k].Equals(TEXT("altmpd"))) ||
+						(ForRequestType == EUrlQueryRequestType::MpdLink     && IncIn[k].Equals(TEXT("mpdlink"))))
+					{
+						UrlQueries.Emplace(InUQ);
+					}
+				}
+			};
+
 			// Get the essential and supplemental properties into a single list for processing.
 			TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Desc;
 			Desc = StartingAt->GetEssentialProperties().FilterByPredicate([bInclude2014](const TSharedPtrTS<FDashMPD_DescriptorType>& d)
-				{ return d->GetSchemeIdUri().Equals(UrlParam2016) || (bInclude2014 && d->GetSchemeIdUri().Equals(UrlParam2014)); });
+				{ return d->GetSchemeIdUri().Equals(DASH::UrlParam2016) || d->GetSchemeIdUri().Equals(DASH::UrlParam2025) || (bInclude2014 && d->GetSchemeIdUri().Equals(DASH::UrlParam2014)); });
 			Desc.Append(StartingAt->GetSupplementalProperties().FilterByPredicate([bInclude2014](const TSharedPtrTS<FDashMPD_DescriptorType>& d)
-				{ return d->GetSchemeIdUri().Equals(UrlParam2016) || (bInclude2014 && d->GetSchemeIdUri().Equals(UrlParam2014)); }));
+				{ return d->GetSchemeIdUri().Equals(DASH::UrlParam2016) || d->GetSchemeIdUri().Equals(DASH::UrlParam2025) || (bInclude2014 && d->GetSchemeIdUri().Equals(DASH::UrlParam2014)); }));
+
+			for(auto& rp : StartingAt->GetRequestParameters())
+			{
+				HandleUrlQuery(StaticCastSharedPtr<FDashMPD_UrlQueryInfoType>(rp));
+			}
+
 			for(int32 i=0; i<Desc.Num(); ++i)
 			{
 				const TArray<TSharedPtrTS<IDashMPDElement>>& WellKnown = Desc[i]->GetWellKnownDescriptors();
@@ -350,23 +390,7 @@ namespace DASHUrlHelpers
 					if (WellKnown[j]->GetElementType() == IDashMPDElement::EType::URLQueryInfo)
 					{
 						TSharedPtrTS<FDashMPD_UrlQueryInfoType> uq = StaticCastSharedPtr<FDashMPD_UrlQueryInfoType>(WellKnown[j]);
-						const TArray<FString>& IncIn = uq->GetIncludeInRequests();
-						for(int32 k=0; k<IncIn.Num(); ++k)
-						{
-							// NOTE: The '*' wildcard is not yet officially supported.
-							//       This is an extension proposed in ETSI TS 103 998 V1.1.1 (2024-01)
-							if (IncIn[k].Equals(TEXT("*")) ||
-								(ForRequestType == EUrlQueryRequestType::Segment  && IncIn[k].Equals(TEXT("segment"))) ||
-								(ForRequestType == EUrlQueryRequestType::Xlink    && IncIn[k].Equals(TEXT("xlink"))) ||
-								(ForRequestType == EUrlQueryRequestType::Mpd      && IncIn[k].Equals(TEXT("mpd"))) ||
-								(ForRequestType == EUrlQueryRequestType::Callback && IncIn[k].Equals(TEXT("callback"))) ||
-								(ForRequestType == EUrlQueryRequestType::Chaining && IncIn[k].Equals(TEXT("chaining"))) ||
-								(ForRequestType == EUrlQueryRequestType::Fallback && IncIn[k].Equals(TEXT("fallback"))) ||
-								(ForRequestType == EUrlQueryRequestType::Steering && IncIn[k].Equals(TEXT("steering"))))
-							{
-								UrlQueries.Emplace(MoveTemp(uq));
-							}
-						}
+						HandleUrlQuery(uq);
 					}
 				}
 			}
@@ -376,11 +400,169 @@ namespace DASHUrlHelpers
 	}
 
 	/**
+	 * Resolves a single scheme dependent `urn:...` parameter identifier, given without the enclosing
+	 * '$' characters, as defined in ISO/IEC 23009-1:2026 I.4.
+	 * Identifiers we do not understand resolve to "<null>" as required by I.2.3.3.
+	 */
+	FString ResolveUrnToken(IPlayerSessionServices* PlayerSessionServices, FString token)
+	{
+		const FString NullValue(TEXT("<null>"));
+		if (token.Equals(TEXT("urn:mpeg:dash:service-location")))
+		{
+			return PlayerSessionServices->GetOptionValue(DASH::ParamKey_urn_mpeg_dash_service_location).SafeGetFString(NullValue);
+		}
+		else if (token.Equals(TEXT("urn:mpeg:dash:throughput")))
+		{
+			return PlayerSessionServices->GetOptionValue(DASH::ParamKey_urn_mpeg_dash_throughput).SafeGetFString(NullValue);
+		}
+		else if (token.StartsWith(TEXT("urn:mpeg:dash:state:")))
+		{
+			auto GetCodec = [](const IPlayerSessionServices::FPlayingFormatType& InPFT) -> FString
+			{
+				if (InPFT.CodecTypeFormat.FourCC)
+				{
+					return FString::Printf(TEXT("%s,%u"), *InPFT.CodecTypeFormat.RFC6381, InPFT.CodecTypeFormat.Bitrate);
+				}
+				return FString();
+			};
+			auto GetLanguage = [](const FStreamSelectionAttributes& InAttr, bool bIsEnabled) -> FString
+			{
+				if (bIsEnabled)
+				{
+					if (InAttr.Language_RFC4647.IsSet())
+					{
+						const FString& lc(InAttr.Language_RFC4647.GetValue());
+						if (lc.Len())
+						{
+							return lc;
+						}
+					}
+				}
+				return FString(TEXT("und"));
+			};
+			token.RightChopInline(20, EAllowShrinking::No);
+			if (token.Equals(TEXT("video")))
+			{
+				// This is not 100% precise either as this returns only the state of samples that
+				// are currently being decoded. On first segment fetch there is nothing that has
+				// been loaded yet.
+				return GetCodec(PlayerSessionServices->GetCurrentlyPlayingCodecTypeFormat(EStreamType::Video));
+			}
+			else if (token.Equals(TEXT("audio")))
+			{
+				// This is not 100% precise either as this returns only the state of samples that
+				// are currently being decoded. On first segment fetch there is nothing that has
+				// been loaded yet.
+				return GetCodec(PlayerSessionServices->GetCurrentlyPlayingCodecTypeFormat(EStreamType::Audio));
+			}
+			else if (token.StartsWith(TEXT("lang#")))
+			{
+				FStreamSelectionAttributes Attr;
+				bool bEnabled = false;
+				token.RightChopInline(5, EAllowShrinking::No);
+				if (token.Equals(TEXT("audio")))
+				{
+					return PlayerSessionServices->GetSelectedStreamAttributes(bEnabled, Attr, EStreamType::Audio) ? GetLanguage(Attr, bEnabled) : FString(TEXT("und"));
+				}
+				else if (token.Equals(TEXT("text")))
+				{
+					return PlayerSessionServices->GetSelectedStreamAttributes(bEnabled, Attr, EStreamType::Subtitle) ? GetLanguage(Attr, bEnabled) : FString(TEXT("und"));
+				}
+				return NullValue;
+			}
+			else if (token.Equals(TEXT("encryption")))
+			{
+				// ISO/IEC 23009-1:2026 does not say which track type this query should answer.
+				// There could be different schemes employed for video and audio (or even subtitles).
+				// Because of this we have to query both of them and return what is appropriate.
+				// This is not 100% precise either as this returns only the state of samples that
+				// are currently being decoded. On first segment fetch there is nothing that has
+				// been loaded yet, so the encryption scheme is not set up yet.
+				IPlayerSessionServices::FPlayingFormatType pftV = PlayerSessionServices->GetCurrentlyPlayingCodecTypeFormat(EStreamType::Video);
+				IPlayerSessionServices::FPlayingFormatType pftA = PlayerSessionServices->GetCurrentlyPlayingCodecTypeFormat(EStreamType::Audio);
+				return pftV.CodecTypeFormat.FourCC ? pftV.EncryptionScheme :
+					   pftA.CodecTypeFormat.FourCC ? pftA.EncryptionScheme : TEXT("nenc");
+			}
+			else if (token.Equals(TEXT("previous-state")))
+			{
+				// We do not support Alternative MPD playback, so we return "normal" all the time which,
+				// according to ISO/IEC 23009-1:2026 is to be used to also indicate an unknown value.
+				return TEXT("normal");
+			}
+			else if (token.StartsWith(TEXT("execution-delta#")))
+			{
+				// Not supported at the moment.
+				return TEXT("0");
+			}
+			else if (token.StartsWith(TEXT("expected-duration#")) || token.StartsWith(TEXT("execution-count#")))
+			{
+				// Not supported at the moment.
+				return TEXT("-1");
+			}
+			//
+			// We ignore all `cmcd#[key]` parameters here. Mostly because it isn't exactly clear what purpose
+			// this serves since, to get CMCD values, CMCD needs to be enabled first and collect values for the
+			// specified key. Some keys are also tied to specific object types that are not available here.
+			// Since ISO/IEC 23009-1:2026 is still referencing CMCD v1 even though v2 was already finalized before
+			// ISO/IEC 23009-1:2026 was released, these parameters here may have been thought to be used as a workaround
+			// for the non-existing event mode of CMCD v2, which we fully support.
+			// It would appear to make more sense to use CMCD v2 features instead of the parameters here.
+			return NullValue;
+		}
+		return NullValue;
+	}
+
+	/**
+	 * Substitutes `$urn:...$` identifiers appearing inside a parameter *value*.
+	 *
+	 * I.2.3.2 allows a value to carry a scheme dependent identifier that the client has to compute,
+	 * eg. @queryString="a=$urn:XYZ$" (see the NOTE in Table I.1). Only URN substitution applies here:
+	 * a value is data and not template text, so `$querypart$`, `$query:...$`, `$header:...$` and the
+	 * "$$" escape are deliberately not recognized and any other '$' is passed through unchanged.
+	 */
+	FString ResolveUrnsInValue(IPlayerSessionServices* PlayerSessionServices, const FString& InValue)
+	{
+		// Short circuit the case of a value without any identifier.
+		if (!InValue.Contains(TEXT("$"), ESearchCase::CaseSensitive))
+		{
+			return InValue;
+		}
+		FString Out;
+		Out.Reserve(InValue.Len());
+		int32 Pos = 0;
+		while(Pos < InValue.Len())
+		{
+			const int32 Open = InValue.Find(TEXT("$"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Pos);
+			if (Open == INDEX_NONE)
+			{
+				Out.Append(InValue.Mid(Pos));
+				break;
+			}
+			const int32 Close = InValue.Find(TEXT("$"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open + 1);
+			FString Inner = Close != INDEX_NONE ? InValue.Mid(Open + 1, Close - Open - 1) : FString();
+			if (Close != INDEX_NONE && Inner.StartsWith(TEXT("urn:"), ESearchCase::CaseSensitive))
+			{
+				Out.Append(InValue.Mid(Pos, Open - Pos));
+				Out.Append(ResolveUrnToken(PlayerSessionServices, MoveTemp(Inner)));
+				Pos = Close + 1;
+			}
+			else
+			{
+				// Not an identifier we substitute. Keep the '$' and continue after it.
+				Out.Append(InValue.Mid(Pos, Open - Pos + 1));
+				Pos = Open + 1;
+			}
+		}
+		return Out;
+	}
+
+	/**
 	 * Applies the URL query elements to the specified URL in hierarchy order.
 	 */
-	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, FString& OutRequestHeader, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries)
+	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, TArray<FMediaHTTPHeader>& OutRequestHeaders, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries, uint64 InAdaptationSetMagicValue)
 	{
 		FErrorDetail Error;
+		// The provided URL queries are given in hierarchy order.
 		// Short circuit zero queries.
 		if (UrlQueries.Num() == 0)
 		{
@@ -388,21 +570,22 @@ namespace DASHUrlHelpers
 		}
 
 		// Short circuit data URLs. Since the URL is plain text data of the content we must not append any query parameters
-		if (InOutURL.StartsWith(SchemeDATA))
+		if (InOutURL.StartsWith(DASH::SchemeDATA))
 		{
 			return Error;
 		}
 
 		bool bAllowedToUse = true;
 		bool bMpdUrlParsed = false;
+		bool bImportedMpdUrlParams = false;
 		bool bInUrlParsed = false;
 		FURL_RFC3986 MpdUrl, InUrl;
 
+		TArray<FURL_RFC3986::FQueryParam> QueryParamTable;
 		FString TotalFinalQueryString;
-		FString TotalFinalHttpRequestHeader;
 		int32 NumBadQueryTemplates = 0;
 
-		// The URL queries are in correct hierarchy order.
+		// Process each UrlQuery element in turn to update the parameter table.
 		for(int32 nUrlQuery=0; nUrlQuery<UrlQueries.Num(); ++nUrlQuery)
 		{
 			const TSharedPtrTS<FDashMPD_UrlQueryInfoType>& uq = UrlQueries[nUrlQuery];
@@ -414,50 +597,12 @@ namespace DASHUrlHelpers
 				return Error;
 			}
 
-			// The standard does not say what to do when @queryTemplate is empty. Since everything is selected when
-			// it is set to "$querypart$" we have to assume that if it is empty nothing is to be selected in which
-			// case we skip over this item.
-			FString queryTemplate = uq->GetQueryTemplate();
-			if (queryTemplate.IsEmpty())
-			{
-				continue;
-			}
-
-			TArray<FURL_RFC3986::FQueryParam> QueryParamList;
 			// Using @headerParamSource?
 			if (uq->GetHeaderParamSources().Num() == 0)
 			{
-				// No. In this case @useMPDUrlQuery and/or @queryString may be set.
-				// If the MPD URL is to be used add its query parameters to the list.
-				if (uq->GetUseMPDUrlQuery())
-				{
-					if (!bMpdUrlParsed)
-					{
-						bMpdUrlParsed = true;
-						MpdUrl.Parse(InMPDUrl);
-					}
-					MpdUrl.GetQueryParams(QueryParamList, false);
-				}
-				// Then, if there is an explicit query string, break it down and add it to the list.
-				if (!uq->GetQueryString().IsEmpty())
-				{
-					FURL_RFC3986::GetQueryParams(QueryParamList, uq->GetQueryString(), false);
-				}
-
-				// Filter out any urn: schemes. We do not support any of them.
-				for(int32 i=0; i<QueryParamList.Num(); ++i)
-				{
-					if (QueryParamList[i].Value.StartsWith(TEXT("$urn:")))
-					{
-						LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Ignoring unsupported scheme \"%s\" in UrlQueryInfo."), *QueryParamList[i].Value));
-						QueryParamList.RemoveAt(i);
-						--i;
-					}
-				}
-
 				// Same origin only?
-				// Note: The standard states that if the parameters are instantiated the the MPD (@queryString) or the MPD URL (@useMPDUrlQuery)
-				//       the origin is the MPD URL!
+				// Note: The standard states that if the parameters are instantiated from the MPD (@queryString) or
+				//		 the MPD URL (@useMPDUrlQuery) the origin is the MPD URL.
 				if (uq->GetSameOriginOnly())
 				{
 					if (!bMpdUrlParsed)
@@ -476,6 +621,38 @@ namespace DASHUrlHelpers
 						continue;
 					}
 				}
+
+				// If this query wants to access the MPD URL query parameters we bring them into
+				// the parameter table now without overwriting anything that may already be there.
+				// This is done only once because
+				//   "there shall be at most one UrlQueryInfo element for which @useMPDUrlQuery is true within this hierarchy"
+				if (!bImportedMpdUrlParams && uq->GetUseMPDUrlQuery())
+				{
+					if (!bMpdUrlParsed)
+					{
+						bMpdUrlParsed = true;
+						MpdUrl.Parse(InMPDUrl);
+					}
+					TArray<FURL_RFC3986::FQueryParam> MpdTable;
+					// Get the query parameters URL decoded. We work with the actual values here.
+					MpdUrl.GetQueryParams(MpdTable, true);
+					// Remove everything from the MPD query param table that has already a value at this point.
+					// The resolve hierarchy is MPD->Period->Adaptation->Representation so all MPD URL parameters
+					// should be at the start of the parameter table and if they had been imported at the top
+					// would have already been there and overwritten by the value that we have in the table now.
+					MpdTable.RemoveAll([QueryParamTable](const FURL_RFC3986::FQueryParam& qp)
+					{
+						return QueryParamTable.ContainsByPredicate([qp](const FURL_RFC3986::FQueryParam& te) { return te.Name.Equals(qp.Name, ESearchCase::IgnoreCase); });
+					});
+					QueryParamTable.Insert(MoveTemp(MpdTable), 0);
+					bImportedMpdUrlParams = true;
+				}
+
+				// Update the parameter table.
+				if (!uq->GetQueryString().IsEmpty())
+				{
+					FURL_RFC3986::GetQueryParams(QueryParamTable, uq->GetQueryString(), true);
+				}
 			}
 			else
 			{
@@ -484,40 +661,42 @@ namespace DASHUrlHelpers
 				{
 					continue;
 				}
-				/*
-					When @headerParamSource is used then neither @useMPDUrlQuery and @queryString must be set.
-					We do not validate this, we merely ignore them.
-					NOTE: There is a conflict in the standard. In I.3.2 Table I.3 states for @headerParamSource:
-							"If this attribute is present then: (a) @queryTemplate attribute shall be present and shall contain the $header:<header-name>$ identifier,
-							and (b) neither @useMPDUrlQuery nor @queryString attribute shall be present."
-						  with (b) being the noteworthy part.
-						  Yet in I.3.4.2 is stated "3) Otherwise the value of initialQueryString is given by @queryString."
-						  which is contradicting as there is no @queryString to be used.
-						  We go with the table and clause (b).
-				*/
-				for(int32 nHdrSrc=0; nHdrSrc<uq->GetHeaderParamSources().Num(); ++nHdrSrc)
+				TArray<FString> hps(uq->GetHeaderParamSources());
+				if (hps.Contains(TEXT("*")))
+				{
+					hps = { TEXT("segment"), TEXT("init"), TEXT("xlink"), TEXT("mpd"), TEXT("callback"), TEXT("steering") };
+				}
+				for(int32 nHdrSrc=0; nHdrSrc<hps.Num(); ++nHdrSrc)
 				{
 					FString ResponseHeaderURL;
-					TArray<HTTP::FHTTPHeader> ResponseHeaders;
-					if (uq->GetHeaderParamSources()[nHdrSrc].Equals(TEXT("segment")))
+					TArray<FMediaHTTPHeader> ResponseHeaders;
+					if (hps[nHdrSrc].Equals(TEXT("segment")))
 					{
-						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::Segment);
+						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::Segment, InAdaptationSetMagicValue);
 					}
-					else if (uq->GetHeaderParamSources()[nHdrSrc].Equals(TEXT("xlink")))
+					else if (hps[nHdrSrc].Equals(TEXT("init")))
 					{
-						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::XLink);
+						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::InitSegment, InAdaptationSetMagicValue);
 					}
-					else if (uq->GetHeaderParamSources()[nHdrSrc].Equals(TEXT("mpd")))
+					else if (hps[nHdrSrc].Equals(TEXT("xlink")))
 					{
-						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::Document);
+						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::XLink, 0);
 					}
-					else if (uq->GetHeaderParamSources()[nHdrSrc].Equals(TEXT("callback")))
+					else if (hps[nHdrSrc].Equals(TEXT("mpd")))
 					{
-						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::Callback);
+						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::Document, 0);
+					}
+					else if (hps[nHdrSrc].Equals(TEXT("callback")))
+					{
+						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::Callback, 0);
+					}
+					else if (hps[nHdrSrc].Equals(TEXT("steering")))
+					{
+						EntityCache->GetRecentResponseHeaders(ResponseHeaderURL, ResponseHeaders, IPlayerEntityCache::EEntityType::Steering, 0);
 					}
 					else
 					{
-						// Unsupported source. Skip over it.
+						// Unsupported source (chaining, fallback, sbd, mpdpatch, altmpd, mpdlink, <urn>, <tag>). Skip over it.
 						continue;
 					}
 					// Is there something available?
@@ -539,31 +718,34 @@ namespace DASHUrlHelpers
 								continue;
 							}
 						}
-						// Add all response headers to the parameter list.
+						// Add all response headers to the parameter table.
 						for(int32 i=0; i<ResponseHeaders.Num(); ++i)
 						{
 							// Only add if it isn't there yet, otherwise update it.
 							bool bUpdated = false;
-							for(int32 j=0; j<QueryParamList.Num(); ++j)
+							for(int32 j=0; j<QueryParamTable.Num(); ++j)
 							{
-								if (QueryParamList[j].Name.Equals(*ResponseHeaders[i].Header))
+								if (QueryParamTable[j].Name.Equals(*ResponseHeaders[i].Header, ESearchCase::IgnoreCase))
 								{
-									QueryParamList[j].Value = ResponseHeaders[i].Value;
+									QueryParamTable[j].Value = ResponseHeaders[i].Value;
 									bUpdated = true;
 									break;
 								}
 							}
 							if (!bUpdated)
 							{
-								QueryParamList.Emplace(FURL_RFC3986::FQueryParam({MoveTemp(ResponseHeaders[i].Header), MoveTemp(ResponseHeaders[i].Value)}));
+								QueryParamTable.Emplace(FURL_RFC3986::FQueryParam({MoveTemp(ResponseHeaders[i].Header), MoveTemp(ResponseHeaders[i].Value)}));
 							}
 						}
 					}
 				}
 			}
 
-			// Process the elements as described by the query template.
+			// Process the elements as described by the query template, which could also be empty from the start
+			// since it is declared to be an optional value.
+			FString ExpCharsToKeep(TEXT("+"));
 			FString FinalQueryString;
+			FString queryTemplate = uq->GetQueryTemplate();
 			while(!queryTemplate.IsEmpty())
 			{
 				int32 tokenPos = INDEX_NONE;
@@ -591,57 +773,73 @@ namespace DASHUrlHelpers
 						{
 							FinalQueryString.AppendChar(TCHAR('$'));
 						}
-						// $querypart$ ?
-						else if (token.Equals(TEXT("querypart")))
-						{
-							FString queryPart;
-							for(int32 i=0; i<QueryParamList.Num(); ++i)
-							{
-								if (i)
-								{
-									queryPart.AppendChar(TCHAR('&'));
-								}
-								queryPart.Append(QueryParamList[i].Name);
-								queryPart.AppendChar(TCHAR('='));
-								queryPart.Append(QueryParamList[i].Value);
-							}
-							FinalQueryString.Append(queryPart);
-						}
-						// $query:<param>$ ?
-						else if (token.StartsWith(TEXT("query:"), ESearchCase::CaseSensitive))
-						{
-							token.RightChopInline(6, EAllowShrinking::No);
-							int32 Index = QueryParamList.IndexOfByPredicate([token](const FURL_RFC3986::FQueryParam& qp){ return qp.Name.Equals(token); });
-							if (Index != INDEX_NONE)
-							{
-								// Emit a warning if there is no '=' to append the value to.
-								if (FinalQueryString.IsEmpty() || (FinalQueryString.Len() && FinalQueryString[FinalQueryString.Len()-1] != TCHAR('=')))
-								{
-									LogMessage(PlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("UrlQueryInfo does not provide a '=' to append the value of \"%s\" to."), *token));
-								}
-
-								FinalQueryString.Append(QueryParamList[Index].Value);
-							}
-						}
-						// $header:<header-name>$ ?
-						else if (token.StartsWith(TEXT("header:"), ESearchCase::CaseSensitive))
-						{
-							token.RightChopInline(7, EAllowShrinking::No);
-							int32 Index = QueryParamList.IndexOfByPredicate([token](const FURL_RFC3986::FQueryParam& qp){ return qp.Name.Equals(token); });
-							if (Index != INDEX_NONE)
-							{
-								// Emit a warning if there is no '=' to append the value to.
-								if (FinalQueryString.IsEmpty() || (FinalQueryString.Len() && FinalQueryString[FinalQueryString.Len()-1] != TCHAR('=')))
-								{
-									LogMessage(PlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("UrlQueryInfo does not provide a '=' to append the value of \"%s\" to."), *token));
-								}
-
-								FinalQueryString.Append(QueryParamList[Index].Value);
-							}
-						}
 						else
 						{
-							// Unknown. Skip over and continue.
+							FString ExpandedToken;
+							bool bExpansionNeedsEscaping = true;
+							// $querypart$ ?
+							if (token.Equals(TEXT("querypart")))
+							{
+								FString queryPart;
+								for(int32 i=0; i<QueryParamTable.Num(); ++i)
+								{
+									if (i)
+									{
+										queryPart.AppendChar(TCHAR('&'));
+									}
+									// Escape name and value individually so that a '&' or '=' contained in either
+									// cannot be mistaken for a delimiter, while the delimiters we emit here
+									// ourselves remain literal.
+									FString EncName, EncValue;
+									FURL_RFC3986::UrlEncode(EncName, QueryParamTable[i].Name, ExpCharsToKeep);
+									FURL_RFC3986::UrlEncode(EncValue, ResolveUrnsInValue(PlayerSessionServices, QueryParamTable[i].Value), ExpCharsToKeep);
+									queryPart.Append(EncName);
+									queryPart.AppendChar(TCHAR('='));
+									queryPart.Append(EncValue);
+								}
+								ExpandedToken = MoveTemp(queryPart);
+								bExpansionNeedsEscaping = false;
+							}
+							// $query:<param>$ ?
+							else if (token.StartsWith(TEXT("query:"), ESearchCase::CaseSensitive))
+							{
+								token.RightChopInline(6, EAllowShrinking::No);
+								int32 Index = QueryParamTable.IndexOfByPredicate([token](const FURL_RFC3986::FQueryParam& qp){ return qp.Name.Equals(token); });
+								if (Index != INDEX_NONE)
+								{
+									ExpandedToken = ResolveUrnsInValue(PlayerSessionServices, QueryParamTable[Index].Value);
+								}
+							}
+							// $header:<header-name>$ ?
+							else if (token.StartsWith(TEXT("header:"), ESearchCase::CaseSensitive))
+							{
+								token.RightChopInline(7, EAllowShrinking::No);
+								int32 Index = QueryParamTable.IndexOfByPredicate([token](const FURL_RFC3986::FQueryParam& qp){ return qp.Name.Equals(token, ESearchCase::IgnoreCase); });
+								if (Index != INDEX_NONE)
+								{
+									ExpandedToken = ResolveUrnsInValue(PlayerSessionServices, QueryParamTable[Index].Value);
+								}
+							}
+							// $urn:....$ ?
+							else if (token.StartsWith(TEXT("urn:"), ESearchCase::CaseSensitive))
+							{
+								ExpandedToken = ResolveUrnToken(PlayerSessionServices, MoveTemp(token));
+							}
+							else
+							{
+								// Unknown. Set no value.
+							}
+
+							if (bExpansionNeedsEscaping)
+							{
+								FString EncodedToken;
+								FURL_RFC3986::UrlEncode(EncodedToken, ExpandedToken, ExpCharsToKeep);
+								FinalQueryString.Append(EncodedToken);
+							}
+							else
+							{
+								FinalQueryString.Append(ExpandedToken);
+							}
 						}
 					}
 					else
@@ -664,7 +862,7 @@ namespace DASHUrlHelpers
 			}
 
 			// Where does the output go? URL query param or HTTP request header?
-			if (uq->GetExtendedUrlInfoType() == FDashMPD_UrlQueryInfoType::EExtendedUrlInfoType::ExtUrlQueryInfo)
+			if (uq->GetHeader().IsEmpty())
 			{
 				// Do we need to add a '&' before appending the queryPart to the finalQueryString?
 				if (FinalQueryString.Len() && TotalFinalQueryString.Len() && TotalFinalQueryString[0] != TCHAR('&'))
@@ -673,19 +871,25 @@ namespace DASHUrlHelpers
 				}
 				TotalFinalQueryString.Append(FinalQueryString);
 			}
-			else if (uq->GetExtendedUrlInfoType() == FDashMPD_UrlQueryInfoType::EExtendedUrlInfoType::ExtHttpHeaderInfo)
-			{
-				FString FinalHeaderString = FinalQueryString.Replace(TEXT("&"), TEXT(", "), ESearchCase::CaseSensitive);
-				if (FinalHeaderString.Len() && TotalFinalHttpRequestHeader.Len() > 1 && !TotalFinalHttpRequestHeader.EndsWith(TEXT(", ")))
-				{
-					TotalFinalHttpRequestHeader.Append(TEXT(", "));
-				}
-				TotalFinalHttpRequestHeader.Append(FinalHeaderString);
-			}
 			else
 			{
-				// Unsupported. Ignore.
-				LogMessage(PlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Unsupported type of UrlQueryInfo")));
+				const FString& HeaderName = uq->GetHeader();
+
+				FMediaHTTPHeader* OutputHeader = nullptr;
+				OutputHeader = OutRequestHeaders.FindByPredicate([HeaderName](const FMediaHTTPHeader& InHdr) { return InHdr.Header.Equals(HeaderName, ESearchCase::IgnoreCase); });
+				if (!OutputHeader)
+				{
+					OutputHeader = &OutRequestHeaders.Emplace_GetRef();
+					OutputHeader->Header = HeaderName;
+				}
+
+				// Convert the query parameter into a request header parameter list
+				FString HeaderParamListString = FinalQueryString.Replace(TEXT("&"), TEXT(", "), ESearchCase::CaseSensitive);
+				if (!OutputHeader->Value.IsEmpty())
+				{
+					OutputHeader->Value.Append(TEXT(", "));
+				}
+				OutputHeader->Value.Append(HeaderParamListString);
 			}
 		}
 
@@ -703,8 +907,6 @@ namespace DASHUrlHelpers
 		}
 		InUrl.AddOrUpdateQueryParams(TotalFinalQueryString);
 		InOutURL = InUrl.Get();
-		OutRequestHeader = TotalFinalHttpRequestHeader;
-
 		return Error;
 	}
 
@@ -888,7 +1090,7 @@ public:
 	FManifestBuilderDASH(IPlayerSessionServices* InPlayerSessionServices);
 	virtual ~FManifestBuilderDASH() = default;
 
-	virtual FErrorDetail BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders) override;
+	virtual FErrorDetail BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag, const TArray<FMediaHTTPHeader>& InResponseHeaders) override;
 
 private:
 	ELECTRA_IMPL_DEFAULT_ERROR_METHODS(DASHMPDBuilder);
@@ -911,7 +1113,7 @@ FManifestBuilderDASH::FManifestBuilderDASH(IPlayerSessionServices* InPlayerSessi
 {
 }
 
-FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders)
+FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag, const TArray<FMediaHTTPHeader>& InResponseHeaders)
 {
 	TSharedPtrTS<FDashMPD_MPDType> NewMPD;
 	TArray<TWeakPtrTS<IDashMPDElement>> XLinkElements;
@@ -931,22 +1133,22 @@ FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHIntern
 	NewMPD->SetETag(ETag);
 
 	// Check if this MPD uses a profile we can handle. (If our array is empty we claim to handle anything)
-	bool bHasUsableProfile = UE_ARRAY_COUNT(SupportedProfiles) == 0;
+	bool bHasUsableProfile = UE_ARRAY_COUNT(DASH::SupportedProfiles) == 0;
 	const TArray<FString>& MPDProfiles = NewMPD->GetProfiles();
 	if (MPDProfiles.Num() == 0)
 	{
 		return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("MPD@profiles is required")), ERRCODE_DASH_MPD_BUILDER_MISSING_REQUIRED_ATTRIBUTE);
 	}
 	bool bUsesDVBDashProfile = false;
-	for(int32 nSupportedProfile=0; !bHasUsableProfile && nSupportedProfile<UE_ARRAY_COUNT(SupportedProfiles); ++nSupportedProfile)
+	for(int32 nSupportedProfile=0; !bHasUsableProfile && nSupportedProfile<UE_ARRAY_COUNT(DASH::SupportedProfiles); ++nSupportedProfile)
 	{
 		for(int32 nProfile=0; nProfile<MPDProfiles.Num(); ++nProfile)
 		{
-			if (MPDProfiles[nProfile].Equals(SupportedProfiles[nSupportedProfile]))
+			if (MPDProfiles[nProfile].Equals(DASH::SupportedProfiles[nSupportedProfile]))
 			{
 				bHasUsableProfile = true;
 			}
-			if (MPDProfiles[nProfile].StartsWith(DVBDashProfilePrefix))
+			if (MPDProfiles[nProfile].StartsWith(DASH::DVBDashProfilePrefix))
 			{
 				bUsesDVBDashProfile = true;
 			}
@@ -976,16 +1178,16 @@ FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHIntern
 			continue;
 		}
 		// Check against a fixed list of properties we support internally.
-		for(int32 nSupportedEssProp=0; nSupportedEssProp<UE_ARRAY_COUNT(SupportedEssentialProperties); ++nSupportedEssProp)
+		for(int32 nSupportedEssProp=0; nSupportedEssProp<UE_ARRAY_COUNT(DASH::SupportedEssentialProperties); ++nSupportedEssProp)
 		{
-			if (EssentialProperties[nEssProp]->GetSchemeIdUri().Equals(SupportedEssentialProperties[nSupportedEssProp]))
+			if (EssentialProperties[nEssProp]->GetSchemeIdUri().Equals(DASH::SupportedEssentialProperties[nSupportedEssProp]))
 			{
 				IsSupported[nEssProp] = true;
 				break;
 			}
 		}
 		// If still not supported and not a DASH prefix check with the external registration
-		if (!IsSupported[nEssProp] && !EssentialProperties[nEssProp]->GetSchemeIdUri().StartsWith(EssentialDashReservedPropertyPrefix))
+		if (!IsSupported[nEssProp] && !EssentialProperties[nEssProp]->GetSchemeIdUri().StartsWith(DASH::EssentialDashReservedPropertyPrefix))
 		{
 			IPlayerSessionServices::FPlaylistProperty Prop;
 			Prop.Tag = EssentialProperties[nEssProp]->GetSchemeIdUri();
@@ -1026,7 +1228,7 @@ FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHIntern
 	for(int32 nRemoteElement=0; nRemoteElement<XLinkElements.Num(); ++nRemoteElement)
 	{
 		TSharedPtrTS<IDashMPDElement> XElem = XLinkElements[nRemoteElement].Pin();
-		if (XElem.IsValid() && !XElem->GetXLink().GetActuate().Equals(XLinkActuateOnLoad))
+		if (XElem.IsValid() && !XElem->GetXLink().GetActuate().Equals(DASH::XLinkActuateOnLoad))
 		{
 			XLinkElements.RemoveAt(nRemoteElement);
 			--nRemoteElement;
@@ -1074,12 +1276,12 @@ FErrorDetail FManifestDASHInternal::PrepareRemoteElementLoadRequest(TArray<TWeak
 		}
 
 		FString URL;
-		FString RequestHeader;
+		TArray<FMediaHTTPHeader> RequestHeaders;
 		FTimeValue UrlATO;
 		TMediaOptionalValue<bool> bATOComplete;
 		// Get the xlink:href
 		FString XlinkHRef = xl.GetHref();
-		if (!XlinkHRef.Equals(XLinkResolveToZero))
+		if (!XlinkHRef.Equals(DASH::XLinkResolveToZero))
 		{
 			if (DASHUrlHelpers::IsAbsoluteURL(XlinkHRef))
 			{
@@ -1100,7 +1302,7 @@ FErrorDetail FManifestDASHInternal::PrepareRemoteElementLoadRequest(TArray<TWeak
 			TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
 			DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, XElem->GetParentElement(), DASHUrlHelpers::EUrlQueryRequestType::Xlink, false);
 			// FIXME: pass xlink requests along to allow UrlQuery to do xlink as well (recursively).
-			Error = DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, MPDRoot->GetDocumentURL(), URL, RequestHeader, UrlQueries);
+			Error = DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, MPDRoot->GetDocumentURL(), URL, RequestHeaders, UrlQueries, 0);
 			if (Error.IsSet())
 			{
 				return Error;
@@ -1114,10 +1316,7 @@ FErrorDetail FManifestDASHInternal::PrepareRemoteElementLoadRequest(TArray<TWeak
 		TSharedPtrTS<FMPDLoadRequestDASH> LoadReq = MakeSharedTS<FMPDLoadRequestDASH>();
 		LoadReq->LoadType = LoadReqType;
 		LoadReq->Url.URL = URL;
-		if (RequestHeader.Len())
-		{
-			LoadReq->Headers.Emplace(HTTP::FHTTPHeader({DASH::HTTPHeaderOptionName, RequestHeader}));
-		}
+		LoadReq->Headers = HTTP::FHTTPHeader::ArrayFrom(RequestHeaders);
 		LoadReq->XLinkElement = XElem;
 
 		// Put the request on the xlink element so we know it has been requested and the result is pending.
@@ -1611,9 +1810,9 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 			{
 				bool bIsSupported = false;
 				// Check against a fixed list of properties we support internally.
-				for(int32 nSupportedEssProp=0; nSupportedEssProp<UE_ARRAY_COUNT(SupportedEssentialProperties); ++nSupportedEssProp)
+				for(int32 nSupportedEssProp=0; nSupportedEssProp<UE_ARRAY_COUNT(DASH::SupportedEssentialProperties); ++nSupportedEssProp)
 				{
-					if (InEssentialProperties[nEssProp]->GetSchemeIdUri().Equals(SupportedEssentialProperties[nSupportedEssProp]))
+					if (InEssentialProperties[nEssProp]->GetSchemeIdUri().Equals(DASH::SupportedEssentialProperties[nSupportedEssProp]))
 					{
 						bIsSupported = true;
 					}
@@ -1686,7 +1885,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 				continue;
 			}
 			// Interlace video is not supported.
-			else if (MPDAdaptationSet->GetScanType().Equals(ScanTypeInterlace))
+			else if (MPDAdaptationSet->GetScanType().Equals(DASH::ScanTypeInterlace))
 			{
 				LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Interlace video in AdaptationSet is not supported, ignoring this AdaptationSet.")));
 				continue;
@@ -1713,7 +1912,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Unsupported AdaptationSet Role found (\"%s\"), ignoring this AdaptationSet."), *MPDAdaptationSet->GetRoles()[nRoles]->GetSchemeIdUri()));
 					bBadRole = true;
 				}
-				else if (MPDAdaptationSet->GetRoles()[nRoles]->GetSchemeIdUri().Equals(DASHRole))
+				else if (MPDAdaptationSet->GetRoles()[nRoles]->GetSchemeIdUri().Equals(DASH::DASHRole))
 				{
 					// Check for role values we understand.
 					FString Role = MPDAdaptationSet->GetRoles()[nRoles]->GetValue();
@@ -1741,7 +1940,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 			// Check Accessibility
 			for(int32 nAcc=0; nAcc<MPDAdaptationSet->GetAccessibilities().Num(); ++nAcc)
 			{
-				if (MPDAdaptationSet->GetAccessibilities()[nAcc]->GetSchemeIdUri().Equals(DASHRole))
+				if (MPDAdaptationSet->GetAccessibilities()[nAcc]->GetSchemeIdUri().Equals(DASH::DASHRole))
 				{
 					FString Accessibility = MPDAdaptationSet->GetAccessibilities()[nAcc]->GetValue();
 					if (Accessibility.Equals(TEXT("sign")) || Accessibility.Equals(TEXT("caption")) || Accessibility.Equals(TEXT("description")) || Accessibility.Equals(TEXT("enhanced-audio-intelligibility")))
@@ -1821,7 +2020,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					continue;
 				}
 				// Interlace is not supported.
-				else if (MPDRepresentation->GetScanType().Equals(ScanTypeInterlace))
+				else if (MPDRepresentation->GetScanType().Equals(DASH::ScanTypeInterlace))
 				{
 					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Interlace video in Representation is not supported, ignoring this Representation.")));
 					continue;
@@ -1868,11 +2067,11 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					continue;
 				}
 				// Sadly we cannot rely on either @contentType or a Role to be set.
-				if (MimeType.Equals(SubtitleMimeType_Streamed))
+				if (MimeType.Equals(DASH::SubtitleMimeType_Streamed))
 				{
 					// application/mp4 needs to have @codecs set.
 				}
-				else if (MimeType.Equals(SubtitleMimeType_SideloadedTTML))
+				else if (MimeType.Equals(DASH::SubtitleMimeType_SideloadedTTML))
 				{
 					if (MPDCodecs.Num() == 0)
 					{
@@ -1881,7 +2080,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					Representation->bIsSideloadedSubtitle = true;
 					Representation->StreamContainerType = FRepresentation::EStreamContainerType::ISO14496_12;
 				}
-				else if (MimeType.Equals(SubtitleMimeType_SideloadedVTT))
+				else if (MimeType.Equals(DASH::SubtitleMimeType_SideloadedVTT))
 				{
 					if (MPDCodecs.Num() == 0)
 					{
@@ -1892,7 +2091,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 				}
 
 				// Check for thumbnails
-				if (MimeType.Equals(ThumbnailMimeType_Jpeg) || MimeType.Equals(ThumbnailMimeType_Png))
+				if (MimeType.Equals(DASH::ThumbnailMimeType_Jpeg) || MimeType.Equals(DASH::ThumbnailMimeType_Png))
 				{
 					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Thumbnail representations are not supported, ignoring this Representation.")));
 					continue;
@@ -2006,8 +2205,8 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					AudioChannelConfigurations.Append(MPDAdaptationSet->GetEssentialProperties());
 					for(int32 nACC=0, nACCMax=AudioChannelConfigurations.Num(); nACC<nACCMax; ++nACC)
 					{
-						if (AudioChannelConfigurations[nACC]->GetSchemeIdUri().Equals(AudioChannelConfigurationLegacy) ||	// "urn:mpeg:dash:23003:3:audio_channel_configuration:2011"
-							AudioChannelConfigurations[nACC]->GetSchemeIdUri().Equals(AudioChannelConfiguration))			// "urn:mpeg:mpegB:cicp:ChannelConfiguration"
+						if (AudioChannelConfigurations[nACC]->GetSchemeIdUri().Equals(DASH::AudioChannelConfigurationLegacy) ||	// "urn:mpeg:dash:23003:3:audio_channel_configuration:2011"
+							AudioChannelConfigurations[nACC]->GetSchemeIdUri().Equals(DASH::AudioChannelConfiguration))			// "urn:mpeg:mpegB:cicp:ChannelConfiguration"
 						{
 							// Value = channel config as per 23001-8:2013 table 8
 							uint32 v = 0;
@@ -2016,7 +2215,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 							caud.NumChannels = static_cast<uint32>(ElectraDecodersUtil::MPEG::AACUtils::GetNumberOfChannelsFromChannelConfiguration(v));
 							break;
 						}
-						else if (AudioChannelConfigurations[nACC]->GetSchemeIdUri().Equals(AudioChannelConfigurationDolby))	// "tag:dolby.com,2014:dash:audio_channel_configuration:2011"
+						else if (AudioChannelConfigurations[nACC]->GetSchemeIdUri().Equals(DASH::AudioChannelConfigurationDolby))	// "tag:dolby.com,2014:dash:audio_channel_configuration:2011"
 						{
 							// Ignored for now.
 							continue;
@@ -2057,7 +2256,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					// There is a possibility that the MPD uses "video/mp4" instead of "application/mp4".
 					if (MimeType.Equals(TEXT("video/mp4")))
 					{
-						MimeType = SubtitleMimeType_Streamed;
+						MimeType = DASH::SubtitleMimeType_Streamed;
 					}
 					// Override the mime type. This is needed for sideloaded subtitles.
 					Representation->CodecTypeFormat.MimeType = MimeType;
@@ -2405,7 +2604,7 @@ bool FManifestDASHInternal::CanUseEncryptedAdaptation(const TSharedPtrTS<FAdapta
 		// See if there is a DASH scheme saying that common encryption is in use.
 		for(int32 i=0; i<ContentProtections.Num(); ++i)
 		{
-			if (ContentProtections[i]->GetSchemeIdUri().Equals(Scheme_urn_mpeg_dash_mp4protection_2011, ESearchCase::IgnoreCase))
+			if (ContentProtections[i]->GetSchemeIdUri().Equals(DASH::Scheme_urn_mpeg_dash_mp4protection_2011, ESearchCase::IgnoreCase))
 			{
 				InAdaptationSet->CommonEncryptionScheme = ContentProtections[i]->GetValue();
 				const IDashMPDElement::FXmlAttribute* default_KID = DASHAttributeHelpers::GetAttribute(ContentProtections[i], TEXT("default_KID"), TEXT("cenc"));
@@ -2417,7 +2616,7 @@ bool FManifestDASHInternal::CanUseEncryptedAdaptation(const TSharedPtrTS<FAdapta
 		{
 			TSharedPtr<ElectraCDM::IMediaCDMCapabilities, ESPMode::ThreadSafe> DRMCapabilities;
 			// Skip over the common encryption scheme which we handled in the first pass already.
-			if (ContentProtections[i]->GetSchemeIdUri().Equals(Scheme_urn_mpeg_dash_mp4protection_2011, ESearchCase::IgnoreCase))
+			if (ContentProtections[i]->GetSchemeIdUri().Equals(DASH::Scheme_urn_mpeg_dash_mp4protection_2011, ESearchCase::IgnoreCase))
 			{
 				continue;
 			}
@@ -2551,7 +2750,7 @@ FErrorDetail FManifestDASHInternal::ResolveInitialRemoteElementRequest(TSharedPt
 		TArray<TWeakPtrTS<IDashMPDElement>> NewXLinkElements;
 
 		// Was this a dummy request to handle a resolve-to-zero in the same way as a real remote entity?
-		if (XLinkElement->GetXLink().GetHref().Equals(XLinkResolveToZero))
+		if (XLinkElement->GetXLink().GetHref().Equals(DASH::XLinkResolveToZero))
 		{
 			int32 Result = ReplaceElementWithRemoteEntities(XLinkElement, RootEntities, LastResolveID, NewResolveID);
 			// Result doesn't really matter as long as the element has been removed.
@@ -2577,7 +2776,7 @@ FErrorDetail FManifestDASHInternal::ResolveInitialRemoteElementRequest(TSharedPt
 				for(int32 i=0; i<NewXLinkElements.Num(); ++i)
 				{
 					TSharedPtrTS<IDashMPDElement> xl = NewXLinkElements[i].Pin();
-					if (xl.IsValid() && xl->GetXLink().GetActuate().Equals(XLinkActuateOnLoad))
+					if (xl.IsValid() && xl->GetXLink().GetActuate().Equals(DASH::XLinkActuateOnLoad))
 					{
 						bCircularXLink = true;
 						break;

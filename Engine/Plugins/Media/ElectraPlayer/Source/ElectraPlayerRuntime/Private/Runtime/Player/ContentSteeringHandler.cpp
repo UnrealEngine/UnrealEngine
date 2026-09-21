@@ -10,18 +10,21 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Math/NumericLimits.h"
-
-
+#include "Player/DASH/OptionKeynamesDASH.h"
+#include "Player/AdaptivePlayerOptionKeynames.h"
+#include "Player/PlayerEntityCache.h"
 namespace Electra
 {
 
-namespace
+namespace ContentSteering
 {
 	static const TCHAR * const _HLS_pathway = TEXT("_HLS_pathway");
 	static const TCHAR * const _HLS_throughput = TEXT("_HLS_throughput");
 
 	static const TCHAR * const _DASH_pathway = TEXT("_DASH_pathway");
 	static const TCHAR * const _DASH_throughput = TEXT("_DASH_throughput");
+
+	static const TCHAR * const Null = TEXT("<null>");
 
 	static const int32 kDefaultTTL = 300;	// 5 minutes
 
@@ -209,6 +212,64 @@ FString FContentSteeringHandler::GetBaseSteeringServerRequestURL()
 	return NextServerRequestURL;
 }
 
+void FContentSteeringHandler::GetCurrentServerReportInfo(FCurrentServerReport& OutReportInfo, bool bIgnoreStartup)
+{
+	// Note: The Lock critical section must already have been locked.
+
+	// If this is the first request the query parameters to append to the request will be different.
+	if (bIsFirstSteeringRequest && !bIgnoreStartup)
+	{
+		// For DASH - at least according to ETSI TS 103 998 V1.1.1 (2024-01) - the first request
+		// must not include any additional parameters.
+		if (StreamingProtocol == EStreamingProtocol::HLS)
+		{
+			FString pw(CurrentlySelectedHLSPathway);
+			if (pw.IsEmpty() && CurrentCDNPriorities.Num())
+			{
+				pw = CurrentCDNPriorities[0];
+			}
+			OutReportInfo.CDNs = pw;
+		}
+	}
+	else
+	{
+		if (StreamingProtocol == EStreamingProtocol::DASH)
+		{
+			FString pw, tp;
+			for(int32 i=0; i<ReferencedCDNsSinceLastUpdate.Num(); ++i)
+			{
+				if (i)
+				{
+					pw.Append(TEXT(","));
+					tp.Append(TEXT(","));
+				}
+				pw.Append(ReferencedCDNsSinceLastUpdate[i]);
+				int64 bw = ObservedBandwidths.Contains(ReferencedCDNsSinceLastUpdate[i]) ? ObservedBandwidths[ReferencedCDNsSinceLastUpdate[i]].Bandwidth.GetSMA() : 0;
+				tp.Append(FString::Printf(TEXT("%lld"), (long long int)bw));
+			}
+			if (bIgnoreStartup && pw.IsEmpty())
+			{
+				pw = CurrentlyChosenDVBCDNForType[0].Len() ? CurrentlyChosenDVBCDNForType[0] :
+					 CurrentlyChosenDVBCDNForType[1].Len() ? CurrentlyChosenDVBCDNForType[1] : TEXT("");
+				if (pw.Len())
+				{
+					const int64 bw = PlayerSessionService->GetOptionValue(OptionKeyCurrentAvgStartingVideoBitrate).SafeGetInt64(0);
+					tp = FString::Printf(TEXT("%lld"), (long long int)bw);
+				}
+			}
+			OutReportInfo.CDNs = pw;
+			OutReportInfo.Bandwidths = tp;
+		}
+		else if (StreamingProtocol == EStreamingProtocol::HLS)
+		{
+			int64 bw = ObservedBandwidths.Contains(CurrentlySelectedHLSPathway) ? ObservedBandwidths[CurrentlySelectedHLSPathway].Bandwidth.GetSMA() : 0;
+			OutReportInfo.CDNs = CurrentlySelectedHLSPathway;
+			OutReportInfo.Bandwidths = bw > 0 ? FString::Printf(TEXT("%lld"), (long long int)bw) : TEXT("");
+		}
+	}
+}
+
+
 FString FContentSteeringHandler::GetFinalSteeringServerRequestURL(const FString& InBaseURL)
 {
 	FScopeLock lock(&Lock);
@@ -239,7 +300,6 @@ FString FContentSteeringHandler::GetFinalSteeringServerRequestURL(const FString&
 		}
 	}
 
-
 	FURL_RFC3986 su;
 	if (!su.Parse(Url))
 	{
@@ -247,56 +307,34 @@ FString FContentSteeringHandler::GetFinalSteeringServerRequestURL(const FString&
 	}
 
 	FString SteeringParams;
-	// If this is the first request the query parameters to append to the request will be different.
+	FCurrentServerReport csr;
+	GetCurrentServerReportInfo(csr, false);
+
 	if (bIsFirstSteeringRequest)
 	{
-		// For DASH - at least according to ETSI TS 103 998 V1.1.1 (2024-01) - the first request
-		// must not include any additional parameters.
-		if (StreamingProtocol == EStreamingProtocol::DASH)
+		if (StreamingProtocol == EStreamingProtocol::HLS)
 		{
-			// ...
-		}
-		else if (StreamingProtocol == EStreamingProtocol::HLS)
-		{
-			FString pw(CurrentlySelectedHLSPathway);
-			if (pw.IsEmpty() && CurrentCDNPriorities.Num())
-			{
-				pw = CurrentCDNPriorities[0];
-			}
-			SteeringParams = FString::Printf(TEXT("%s=\"%s\""), _HLS_pathway, *pw);
+			SteeringParams = FString::Printf(TEXT("%s=\"%s\""), ContentSteering::_HLS_pathway, *csr.CDNs);
 		}
 	}
 	else
 	{
 		if (StreamingProtocol == EStreamingProtocol::DASH)
 		{
-			FString pw, tp;
-			for(int32 i=0; i<ReferencedCDNsSinceLastUpdate.Num(); ++i)
+			if (csr.CDNs.Len())
 			{
-				if (i)
-				{
-					pw.Append(TEXT(","));
-					tp.Append(TEXT(","));
-				}
-				pw.Append(ReferencedCDNsSinceLastUpdate[i]);
-				int64 bw = ObservedBandwidths.Contains(ReferencedCDNsSinceLastUpdate[i]) ? ObservedBandwidths[ReferencedCDNsSinceLastUpdate[i]].Bandwidth.GetSMA() : 0;
-				tp.Append(FString::Printf(TEXT("%lld"), (long long int)bw));
-			}
-			if (pw.Len())
-			{
-				SteeringParams = FString::Printf(TEXT("%s=\"%s\"&%s=%s"), _DASH_pathway, *pw, _DASH_throughput, *tp);
+				SteeringParams = FString::Printf(TEXT("%s=\"%s\"&%s=%s"), ContentSteering::_DASH_pathway, *csr.CDNs, ContentSteering::_DASH_throughput, *csr.Bandwidths);
 			}
 		}
 		else if (StreamingProtocol == EStreamingProtocol::HLS)
 		{
-			int64 bw = ObservedBandwidths.Contains(CurrentlySelectedHLSPathway) ? ObservedBandwidths[CurrentlySelectedHLSPathway].Bandwidth.GetSMA() : 0;
-			if (bw > 0)
+			if (!csr.Bandwidths.IsEmpty())
 			{
-				SteeringParams = FString::Printf(TEXT("%s=\"%s\"&%s=%lld"), _HLS_pathway, *CurrentlySelectedHLSPathway, _HLS_throughput, (long long int)bw);
+				SteeringParams = FString::Printf(TEXT("%s=\"%s\"&%s=%s"), ContentSteering::_HLS_pathway, *csr.CDNs, ContentSteering::_HLS_throughput, *csr.Bandwidths);
 			}
 			else
 			{
-				SteeringParams = FString::Printf(TEXT("%s=\"%s\""), _HLS_pathway, *CurrentlySelectedHLSPathway);
+				SteeringParams = FString::Printf(TEXT("%s=\"%s\""), ContentSteering::_HLS_pathway, *csr.CDNs);
 			}
 		}
 
@@ -321,20 +359,24 @@ void FContentSteeringHandler::SetSteeringServerRequestIsPending()
 	bNewManifestNeeded = false;
 }
 
-void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& InResponse, int32 InHTTPStatusCode, const TArray<HTTP::FHTTPHeader>& InResponseHeaders)
+void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& InResponse, int32 InHTTPStatusCode, const FString& InURL, const TArray<HTTP::FHTTPHeader>& InResponseHeaders)
 {
 	FScopeLock lock(&Lock);
 	bManifestRequestIsPending = false;
+
 	// Presumably successful?
 	if (!InResponse.IsEmpty() && InHTTPStatusCode == 200)
 	{
+		// Add the response headers to the cache.
+		PlayerSessionService->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Steering, InURL, 0, HTTP::FHTTPHeader::ArrayTo(InResponseHeaders));
+
 		TSharedPtr<FJsonObject> SteerParams;
 		bool bStopAllUpdates = false;
 		bool bIsValid = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(InResponse), SteerParams);
 		if (bIsValid)
 		{
 			int32 VERSION = 0;
-			int32 TTL = kDefaultTTL;
+			int32 TTL = ContentSteering::kDefaultTTL;
 			if (!SteerParams->TryGetNumberField(TEXT("VERSION"), VERSION))
 			{
 				UE_LOGF(LogElectraPlayer, Error, "Steering manifest is missing mandatory VERSION field");
@@ -558,7 +600,7 @@ void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& In
 	{
 		// Any other kind of error lets us stay with the current selection and issue another request
 		// after the previous TTL interval.
-		int32 TTL = LastTTL > 0 ? LastTTL : kDefaultTTL;
+		int32 TTL = LastTTL > 0 ? LastTTL : ContentSteering::kDefaultTTL;
 		TimeForNextUpdate = PlayerSessionService->GetSynchronizedUTCTime()->GetTime() + FTimeValue((double)TTL, 0);
 	}
 }
@@ -610,10 +652,6 @@ void FContentSteeringHandler::ReachedStableBuffer()
 void FContentSteeringHandler::PeriodicHandle()
 {
 	FScopeLock lock(&Lock);
-	if (!bIsSetup || !bIsConfigured)
-	{
-		return;
-	}
 
 	FTimeValue Now = PlayerSessionService->GetSynchronizedUTCTime()->GetTime();
 
@@ -630,7 +668,6 @@ void FContentSteeringHandler::PeriodicHandle()
 // TODO: clear penalized cdns
 	//RebuildAvailableCDNList();
 
-
 	// Expire bandwidth measurements that have no relevance any more
 	TArray<FString> OutdatedCDNBWs;
 	for(auto& cdnbwIt : ObservedBandwidths)
@@ -644,6 +681,21 @@ void FContentSteeringHandler::PeriodicHandle()
 	{
 		ObservedBandwidths.Remove(odcdn);
 	}
+
+
+	// Update running values with the player
+	FCurrentServerReport csr;
+	GetCurrentServerReportInfo(csr, true);
+	if (csr.CDNs.IsEmpty())
+	{
+		csr.CDNs = ContentSteering::Null;
+	}
+	if (csr.Bandwidths.IsEmpty())
+	{
+		csr.Bandwidths = ContentSteering::Null;
+	}
+	PlayerSessionService->GetMutableOptions().Set(DASH::ParamKey_urn_mpeg_dash_service_location, FVariantValue(csr.CDNs));
+	PlayerSessionService->GetMutableOptions().Set(DASH::ParamKey_urn_mpeg_dash_throughput, FVariantValue(csr.Bandwidths));
 }
 
 
@@ -659,34 +711,24 @@ void FContentSteeringHandler::FinishedDownloadRequestOn(const Metrics::FSegmentD
 		return;
 	}
 
-	// Clear the list of recently referenced CDNs now if a steering update has occurred.
-	// We do this here and not when receiving the update so that the current list remains
-	// valid in case steering updates are performed while the player is paused to avoid
-	// the list being emptied then.
-	if (bNeedUpdateOfReferencedList)
+	if ((InDownloadStats.StreamType == EStreamType::Video && InStreamParams.bActiveVideo) ||
+		(InDownloadStats.StreamType == EStreamType::Audio && !InStreamParams.bActiveVideo && InStreamParams.bActiveAudio))
 	{
-		bNeedUpdateOfReferencedList = false;
-		ReferencedCDNsSinceLastUpdate.Empty();
-	}
-
-	// Add to the list of CDNs that have been referenced since the last steering update.
-	ReferencedCDNsSinceLastUpdate.AddUnique(InDownloadStats.URL.CDN);
-
-	// Bandwidth observation only needs to be made for actual content steering
-	if (InitialParams.bHasContentSteering)
-	{
-		bool bUseBW = false;
-		if ((InDownloadStats.StreamType == EStreamType::Video && InStreamParams.bActiveVideo) ||
-			(InDownloadStats.StreamType == EStreamType::Audio && !InStreamParams.bActiveVideo && InStreamParams.bActiveAudio))
+		if (InDownloadStats.bWasSuccessful && !InDownloadStats.bIsCachedResponse && InDownloadStats.SegmentType == Metrics::ESegmentType::Media)
 		{
-			if (InDownloadStats.bWasSuccessful && !InDownloadStats.bIsCachedResponse && InDownloadStats.SegmentType == Metrics::ESegmentType::Media)
+			// Clear the list of recently referenced CDNs now if a steering update has occurred.
+			// We do this here and not when receiving the update so that the current list remains
+			// valid in case steering updates are performed while the player is paused to avoid
+			// the list being emptied then.
+			if (bNeedUpdateOfReferencedList)
 			{
-				bUseBW = true;
+				bNeedUpdateOfReferencedList = false;
+				ReferencedCDNsSinceLastUpdate.Empty();
 			}
-		}
 
-		if (bUseBW)
-		{
+			// Add to the list of CDNs that have been referenced since the last steering update.
+			ReferencedCDNsSinceLastUpdate.AddUnique(InDownloadStats.URL.CDN);
+
 			const double ttdl = InDownloadStats.TimeToDownload - InDownloadStats.TimeToFirstByte;
 			if (ttdl > 0.0)
 			{
@@ -698,7 +740,7 @@ void FContentSteeringHandler::FinishedDownloadRequestOn(const Metrics::FSegmentD
 					//cdnThru.Bandwidth.Resize(5);
 				}
 				FCDNThroughput& cdnThru = ObservedBandwidths[InDownloadStats.URL.CDN];
-				cdnThru.ExpiresAt = PlayerSessionService->GetSynchronizedUTCTime()->GetTime() + FTimeValue((double)kCDNBandwidthExpiration);
+				cdnThru.ExpiresAt = PlayerSessionService->GetSynchronizedUTCTime()->GetTime() + FTimeValue((double)ContentSteering::kCDNBandwidthExpiration);
 				int64 DlBps = (int64)(InDownloadStats.NumBytesDownloaded * 8 / ttdl);
 				int64 tpSoFar = cdnThru.Bandwidth.GetSMA();
 				// If we have an average don't let the new value be excessively larger to avoid adding spikes due to odd transfers.

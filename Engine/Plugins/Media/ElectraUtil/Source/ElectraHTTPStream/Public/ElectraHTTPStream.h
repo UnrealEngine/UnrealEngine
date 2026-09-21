@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
 #include "ParameterDictionary.h"
+#include "MediaURLType.h"
 
 class IElectraHTTPStreamRequest;
 using IElectraHTTPStreamRequestPtr = TSharedPtr<IElectraHTTPStreamRequest, ESPMode::ThreadSafe>;
@@ -61,13 +62,6 @@ enum class EElectraHTTPStreamNotificationReason
 
 DECLARE_DELEGATE_ThreeParams(FElectraHTTPStreamNotificationDelegate, IElectraHTTPStreamRequestPtr /*Request*/, EElectraHTTPStreamNotificationReason /*Reason*/, int64 /*Param*/);
 
-struct FElectraHTTPStreamHeader
-{
-	FString Header;
-	FString Value;
-};
-
-
 class IElectraHTTPStreamResponse
 {
 public:
@@ -115,7 +109,7 @@ public:
 
 	virtual FString GetEffectiveURL() = 0;
 
-	virtual void GetAllHeaders(TArray<FElectraHTTPStreamHeader>& OutHeaders) = 0;
+	virtual void GetAllHeaders(TArray<Electra::FMediaHTTPHeader>& OutHeaders) = 0;
 	virtual FString GetHTTPStatusLine() = 0;
 	virtual FString GetContentLengthHeader() = 0;
 	virtual FString GetContentRangeHeader() = 0;
@@ -127,7 +121,7 @@ public:
 
 	virtual double GetTimeElapsed() = 0;
 	virtual double GetTimeSinceLastDataArrived() = 0;
-	
+
 	// Static timings as progressing through states.
 	virtual double GetTimeUntilNameResolved() = 0;
 	virtual double GetTimeUntilConnected() = 0;
@@ -171,13 +165,13 @@ public:
 
 	// Sets the URL to issue the request to. Must not contain an URL fragment and must be appropriately escaped.
 	virtual void SetURL(const FString& URL) = 0;
-	
+
 	// Sets a range for a GET request. Must be a valid range string.
 	virtual void SetRange(const FString& Range) = 0;
-	
+
 	// Allows for GET requests to return a compressed response using one of the platform supported algorithms.
 	virtual void AllowCompression(bool bAllowCompression) = 0;
-	
+
 	// Call this to allow unsafe connections for debugging purposes. Not enabled in shipping builds.
 	virtual void AllowUnsafeRequestsForDebugging() = 0;
 
@@ -260,7 +254,7 @@ public:
 	 * bound to the request. The delegate will be called from a worker thread even if you have released the request because
 	 * of the strong reference being held internally. If your delegate callback object has been destroyed it may result in
 	 * a crash. You must hold on to the request until the callback signals completion or you have to call Cancel().
-	 * 
+	 *
 	 * If the request fails the registered notification delegate will be invoked with the cause set to 'Completed'
 	 * and the parameter set to 1. The error cause can be retrieved from the request via GetErrorMessage().
 	 * Please note that HTTP responses like 404, 503 etc. are not an error per se. Handling of such responses must

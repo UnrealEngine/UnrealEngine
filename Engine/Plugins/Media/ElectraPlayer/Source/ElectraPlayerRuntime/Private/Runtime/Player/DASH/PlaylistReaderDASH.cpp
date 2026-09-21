@@ -509,9 +509,7 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 				}
 
 				// Apply any of the Annex I UrlQuery elements
-				FString AnnexIRequestHeader;
-				DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, RootDocument.URL, sc.MediaURL.URL, AnnexIRequestHeader, UrlQueries);
-				sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_AnnexIRequestHeader, FVariantValue(AnnexIRequestHeader));
+				DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, RootDocument.URL, sc.MediaURL.URL, sc.MediaURL.Headers, UrlQueries, 0);
 
 				// If there is no service location then as with DVB-DASH the URL is to be used for that.
 				if (sc.MediaURL.CDN.IsEmpty() && MPDRoot->IsDVBDash())
@@ -536,23 +534,18 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 			if (ChosenLocation.MediaURL.URL.IsEmpty())
 			{
 				ChosenLocation.MediaURL = RootDocument;
-				FString AnnexIRequestHeader;
-				DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, RootDocument.URL, ChosenLocation.MediaURL.URL, AnnexIRequestHeader, UrlQueries);
-				ChosenLocation.AdditionalParams.Set(DASHUrlHelpers::SteerOption_AnnexIRequestHeader, FVariantValue(AnnexIRequestHeader));
+				DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, RootDocument.URL, ChosenLocation.MediaURL.URL, ChosenLocation.MediaURL.Headers, UrlQueries, 0);
 				ChosenLocation.SteeringID = -1;
 			}
 
-			FString RequestHeader = ChosenLocation.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
 			FString ETag = MPDRoot->GetETag();
 
 			TSharedPtrTS<FMPDLoadRequestDASH> PlaylistLoadRequest = MakeSharedTS<FMPDLoadRequestDASH>();
 			PlaylistLoadRequest->LoadType = FMPDLoadRequestDASH::ELoadType::MPDUpdate;
 			PlaylistLoadRequest->Url = ChosenLocation.MediaURL;
 			PlaylistLoadRequest->SteeringID = ChosenLocation.SteeringID;
-			if (RequestHeader.Len())
-			{
-				PlaylistLoadRequest->Headers.Emplace(HTTP::FHTTPHeader(DASH::HTTPHeaderOptionName, RequestHeader));
-			}
+			PlaylistLoadRequest->Headers = HTTP::FHTTPHeader::ArrayFrom(ChosenLocation.MediaURL.Headers);
+
 #ifndef DO_NOT_PERFORM_CONDITIONAL_GET
 			// As per the standard we should perform conditional GET requests.
 			if (ETag.Len())
@@ -1084,7 +1077,7 @@ void FPlaylistReaderDASH::HandleCompletedRequests(const FTimeValue& TimeNow)
 				case FMPDLoadRequestDASH::ELoadType::MPD:
 				case FMPDLoadRequestDASH::ELoadType::MPDUpdate:
 				{
-					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Document, cr[i]->Url.URL, req->GetConnectionInfo()->ResponseHeaders);
+					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Document, cr[i]->Url.URL, cr[i]->Url.AdaptationSetCacheTag, HTTP::FHTTPHeader::ArrayTo(req->GetConnectionInfo()->ResponseHeaders));
 					break;
 				}
 				case FMPDLoadRequestDASH::ELoadType::XLink_Period:
@@ -1093,17 +1086,22 @@ void FPlaylistReaderDASH::HandleCompletedRequests(const FTimeValue& TimeNow)
 				case FMPDLoadRequestDASH::ELoadType::XLink_SegmentList:
 				case FMPDLoadRequestDASH::ELoadType::XLink_URLQuery:
 				{
-					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::XLink, cr[i]->Url.URL, req->GetConnectionInfo()->ResponseHeaders);
+					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::XLink, cr[i]->Url.URL, cr[i]->Url.AdaptationSetCacheTag, HTTP::FHTTPHeader::ArrayTo(req->GetConnectionInfo()->ResponseHeaders));
 					break;
 				}
 				case FMPDLoadRequestDASH::ELoadType::Callback:
 				{
-					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Callback, cr[i]->Url.URL, req->GetConnectionInfo()->ResponseHeaders);
+					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Callback, cr[i]->Url.URL, cr[i]->Url.AdaptationSetCacheTag, HTTP::FHTTPHeader::ArrayTo(req->GetConnectionInfo()->ResponseHeaders));
+					break;
+				}
+				case FMPDLoadRequestDASH::ELoadType::InitSegment:
+				{
+					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::InitSegment, cr[i]->Url.URL, cr[i]->Url.AdaptationSetCacheTag, HTTP::FHTTPHeader::ArrayTo(req->GetConnectionInfo()->ResponseHeaders));
 					break;
 				}
 				case FMPDLoadRequestDASH::ELoadType::Segment:
 				{
-					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, cr[i]->Url.URL, req->GetConnectionInfo()->ResponseHeaders);
+					PlayerSessionServices->GetEntityCache()->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, cr[i]->Url.URL, cr[i]->Url.AdaptationSetCacheTag, HTTP::FHTTPHeader::ArrayTo(req->GetConnectionInfo()->ResponseHeaders));
 					break;
 				}
 				default:
@@ -1211,7 +1209,7 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 		}
 
 		FString ETag;
-		TArray<FElectraHTTPStreamHeader> Headers;
+		TArray<FMediaHTTPHeader> Headers;
 		InitialTimesync.HttpRequestStart = ConnInfo->RequestStartTime;
 		InitialTimesync.UtcTimeThen = MEDIAutcTime::Current();
 		InitialTimesync.ConnInfo = MakeUnique<HTTP::FConnectionInfo>(*ConnInfo);
@@ -1544,23 +1542,21 @@ void FPlaylistReaderDASH::TriggerContentSteeringUpdate(bool bInitial)
 	auto MPDRoot = Manifest->GetMPDRoot();
 	// No <BaseURL> elements apply to content steering, but UrlQuery does.
 	TArray<TSharedPtrTS<const FDashMPD_BaseURLType>> OutBaseURLs;
-	FString URL, RequestHeader;
+	FString URL;
+	TArray<FMediaHTTPHeader> RequestHeaders;
 	FTimeValue UrlATO;
 	TMediaOptionalValue<bool> bATOComplete;
 	DASHUrlHelpers::BuildAbsoluteElementURL(URL, UrlATO, bATOComplete, MPDRoot->GetDocumentURL(), OutBaseURLs, PlayerSessionServices->GetContentSteeringHandler()->GetBaseSteeringServerRequestURL());
 	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
 	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRoot, DASHUrlHelpers::EUrlQueryRequestType::Steering, false);
-	LastErrorDetail = DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, MPDRoot->GetDocumentURL(), URL, RequestHeader, UrlQueries);
+	LastErrorDetail = DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, MPDRoot->GetDocumentURL(), URL, RequestHeaders, UrlQueries, 0);
 	URL = PlayerSessionServices->GetContentSteeringHandler()->GetFinalSteeringServerRequestURL(URL);
 	if (LastErrorDetail.IsOK())
 	{
 		TSharedPtrTS<FMPDLoadRequestDASH> SteeringLoadRequest = MakeSharedTS<FMPDLoadRequestDASH>();
 		SteeringLoadRequest->LoadType = FMPDLoadRequestDASH::ELoadType::Steering;
 		SteeringLoadRequest->Url.URL = URL;
-		if (RequestHeader.Len())
-		{
-			SteeringLoadRequest->Headers.Emplace(HTTP::FHTTPHeader(DASH::HTTPHeaderOptionName, RequestHeader));
-		}
+		SteeringLoadRequest->Headers = HTTP::FHTTPHeader::ArrayFrom(RequestHeaders);
 		SteeringLoadRequest->CompleteCallback.BindThreadSafeSP(AsShared(), bInitial ? &FPlaylistReaderDASH::ContentSteeringDownloadCompleted : &FPlaylistReaderDASH::ContentSteeringUpdateDownloadCompleted);
 		EnqueueResourceRequest(MoveTemp(SteeringLoadRequest));
 		PlayerSessionServices->GetContentSteeringHandler()->SetSteeringServerRequestIsPending();
@@ -1590,7 +1586,7 @@ void FPlaylistReaderDASH::ManifestUpdateDownloadCompleted(FResourceLoadRequestPt
 		}
 		FString ETag;
 		FString EffectiveURL;
-		TArray<FElectraHTTPStreamHeader> Headers;
+		TArray<FMediaHTTPHeader> Headers;
 		FTimeValue FetchTime;
 		EffectiveURL = ConnInfo->EffectiveURL;
 		//FetchTime = PlayerSessionServices->GetSynchronizedUTCTime()->MapToSyncTime(ConnInfo->RequestStartTime);
@@ -1765,7 +1761,7 @@ void FPlaylistReaderDASH::ContentSteeringUpdate(bool bInitial, FResourceLoadRequ
 	{
 		GetResponseString(Response, Request);
 	}
-	PlayerSessionServices->GetContentSteeringHandler()->UpdateWithSteeringServerResponse(Response, ci.StatusInfo.HTTPStatus, ci.ResponseHeaders);
+	PlayerSessionServices->GetContentSteeringHandler()->UpdateWithSteeringServerResponse(Response, ci.StatusInfo.HTTPStatus, ci.EffectiveURL, ci.ResponseHeaders);
 	if (bInitial)
 	{
 		// Notify that the "variant playlists" are ready. There are no variants in DASH, but this is the trigger that the playlists are all set up and are good to go now.

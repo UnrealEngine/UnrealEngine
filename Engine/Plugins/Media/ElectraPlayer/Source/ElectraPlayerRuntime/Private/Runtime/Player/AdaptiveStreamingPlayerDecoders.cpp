@@ -38,6 +38,39 @@ IPlayerStreamFilter* FAdaptiveStreamingPlayer::GetStreamFilter()
 	return this;
 }
 
+
+IPlayerSessionServices::FPlayingFormatType FAdaptiveStreamingPlayer::GetCurrentlyPlayingCodecTypeFormat(EStreamType InForStreamType)
+{
+	TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
+	switch(InForStreamType)
+	{
+		case EStreamType::Video:
+		{
+			LastSentAUCodecData = VideoDecoder.GetLastSentAUCodecData();
+			break;
+		}
+		case EStreamType::Audio:
+		{
+			LastSentAUCodecData = AudioDecoder.GetLastSentAUCodecData();
+			break;
+		}
+		case EStreamType::Subtitle:
+		{
+			LastSentAUCodecData = SubtitleDecoder.GetLastSentAUCodecData();
+			break;
+		}
+	}
+	if (LastSentAUCodecData)
+	{
+		IPlayerSessionServices::FPlayingFormatType pft;
+		pft.CodecTypeFormat = LastSentAUCodecData->CodecTypeFormat;
+		pft.EncryptionScheme = LastSentAUCodecData->Extras.GetValue(StreamCodecInformationOptions::EncryptionScheme).SafeGetFString(TEXT("nenc"));
+		return pft;
+	}
+	return IPlayerSessionServices::FPlayingFormatType();
+}
+
+
 const FCodecSelectionPriorities& FAdaptiveStreamingPlayer::GetCodecSelectionPriorities(EStreamType ForStream)
 {
 	switch(ForStream)
@@ -215,7 +248,7 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 				if (AccessUnit->AUCodecData.IsValid())
 				{
 					VideoDecoder.CurrentCodecFormat = AccessUnit->AUCodecData->CodecTypeFormat;
-					VideoDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
+					VideoDecoder.SetLastSentAUCodecData(AccessUnit->AUCodecData);
 					GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)VideoDecoder.CurrentCodecFormat.Bitrate));
 					DispatchEvent(FMetricEvent::ReportCodecFormatChange(VideoDecoder.CurrentCodecFormat));
 				}
@@ -248,7 +281,7 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 					// Where the video decoder shall send its output to
 					VideoDecoder.Decoder->SetOutputHandler(VideoOutput.OutputHandler);
 					// Open the decoder after having set all listeners.
-					VideoDecoder.Decoder->Open(VideoDecoder.LastSentAUCodecData, PlayerOptions.GetDictionary(), HighestStream);
+					VideoDecoder.Decoder->Open(VideoDecoder.GetLastSentAUCodecData(), PlayerOptions.GetDictionary(), HighestStream);
 				}
 
 				VideoDecoder.CheckIfNewDecoderMustBeSuspendedImmediately();
@@ -282,7 +315,7 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 				if (AccessUnit->AUCodecData.IsValid())
 				{
 					AudioDecoder.CurrentCodecFormat = AccessUnit->AUCodecData->CodecTypeFormat;
-					AudioDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
+					AudioDecoder.SetLastSentAUCodecData(AccessUnit->AUCodecData);
 					GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)AudioDecoder.CurrentCodecFormat.Bitrate));
 					DispatchEvent(FMetricEvent::ReportCodecFormatChange(AudioDecoder.CurrentCodecFormat));
 				}
@@ -300,7 +333,7 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 					// Where the audio decoder shall send its output to
 					AudioDecoder.Decoder->SetOutputHandler(AudioOutput.OutputHandler);
 					// Open the decoder after having set all listeners.
-					AudioDecoder.Decoder->Open(AudioDecoder.LastSentAUCodecData);
+					AudioDecoder.Decoder->Open(AudioDecoder.GetLastSentAUCodecData());
 				}
 
 				AudioDecoder.CheckIfNewDecoderMustBeSuspendedImmediately();
@@ -329,7 +362,7 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 				if (AccessUnit->AUCodecData.IsValid())
 				{
 					SubtitleDecoder.CurrentCodecFormat = AccessUnit->AUCodecData->CodecTypeFormat;
-					SubtitleDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
+					SubtitleDecoder.SetLastSentAUCodecData(AccessUnit->AUCodecData);
 					DispatchEvent(FMetricEvent::ReportCodecFormatChange(SubtitleDecoder.CurrentCodecFormat));
 				}
 				// Create subtitle decoder for this type of AU.
@@ -542,7 +575,7 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 
 	FBufferStats* pStats = nullptr;
 	const FCodecTypeFormat* CurrentCodecFormat = nullptr;
-	TSharedPtrTS<FAccessUnit::FCodecData>* LastSentAUCodecData = nullptr;
+	TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 	TSharedPtrTS<const FBufferSourceInfo>* LastBufferSourceInfo = nullptr;
 
 	bool bCodecChangeDetected = false;
@@ -554,7 +587,7 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 		{
 			pStats = &VideoBufferStats;
 			CurrentCodecFormat = &VideoDecoder.CurrentCodecFormat;
-			LastSentAUCodecData = &VideoDecoder.LastSentAUCodecData;
+			LastSentAUCodecData = VideoDecoder.GetLastSentAUCodecData();
 			LastBufferSourceInfo = &VideoDecoder.LastBufferSourceInfo;
 			bIsDeselected = bIsVideoDeselected;
 			break;
@@ -563,7 +596,7 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 		{
 			pStats = &AudioBufferStats;
 			CurrentCodecFormat = &AudioDecoder.CurrentCodecFormat;
-			LastSentAUCodecData = &AudioDecoder.LastSentAUCodecData;
+			LastSentAUCodecData = AudioDecoder.GetLastSentAUCodecData();
 			//LastBufferSourceInfo = &AudioDecoder.LastBufferSourceInfo;
 			bIsDeselected = bIsAudioDeselected;
 			break;
@@ -572,7 +605,7 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 		{
 			pStats = &TextBufferStats;
 			CurrentCodecFormat = &SubtitleDecoder.CurrentCodecFormat;
-			LastSentAUCodecData = &SubtitleDecoder.LastSentAUCodecData;
+			LastSentAUCodecData = SubtitleDecoder.GetLastSentAUCodecData();
 			//LastBufferSourceInfo = &SubtitleDecoder.LastBufferSourceInfo;
 			bIsDeselected = bIsTextDeselected;
 			break;
@@ -721,29 +754,40 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 				}
 
 				// Check for format changes.
-				if (AccessUnit->AUCodecData.IsValid() && LastSentAUCodecData && LastSentAUCodecData->IsValid())
+				if (AccessUnit->AUCodecData.IsValid() && LastSentAUCodecData.IsValid())
 				{
-					const bool bBitrateChanged = AccessUnit->AUCodecData->CodecTypeFormat.Bitrate != (*LastSentAUCodecData)->CodecTypeFormat.Bitrate;
+					const bool bBitrateChanged = AccessUnit->AUCodecData->CodecTypeFormat.Bitrate != LastSentAUCodecData->CodecTypeFormat.Bitrate;
 					// If there is any pertinent format change, emit an event.
-					if (*LastSentAUCodecData != AccessUnit->AUCodecData)
+					if (LastSentAUCodecData != AccessUnit->AUCodecData)
 					{
-						bool bFormatChanged = bBitrateChanged || !EqualCodecTypeFormats(AccessUnit->AUCodecData->CodecTypeFormat, (*LastSentAUCodecData)->CodecTypeFormat);
+						bool bFormatChanged = bBitrateChanged || !EqualCodecTypeFormats(AccessUnit->AUCodecData->CodecTypeFormat, LastSentAUCodecData->CodecTypeFormat);
 						if (bFormatChanged)
 						{
 							DispatchEvent(FMetricEvent::ReportCodecFormatChange(AccessUnit->AUCodecData->CodecTypeFormat));
 						}
-						*LastSentAUCodecData = AccessUnit->AUCodecData;
+						if (Type == EStreamType::Video)
+						{
+							VideoDecoder.SetLastSentAUCodecData(AccessUnit->AUCodecData);
+						}
+						else if (Type == EStreamType::Audio)
+						{
+							AudioDecoder.SetLastSentAUCodecData(AccessUnit->AUCodecData);
+						}
+						else if (Type == EStreamType::Subtitle)
+						{
+							SubtitleDecoder.SetLastSentAUCodecData(AccessUnit->AUCodecData);
+						}
 					}
 					// Record the currently active bitrate.
 					if (bBitrateChanged)
 					{
 						if (Type == EStreamType::Video)
 						{
-							GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)((*LastSentAUCodecData)->CodecTypeFormat.Bitrate)));
+							GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)AccessUnit->AUCodecData->CodecTypeFormat.Bitrate));
 						}
 						else if (Type == EStreamType::Audio)
 						{
-							GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)((*LastSentAUCodecData)->CodecTypeFormat.Bitrate)));
+							GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)AccessUnit->AUCodecData->CodecTypeFormat.Bitrate));
 						}
 					}
 				}

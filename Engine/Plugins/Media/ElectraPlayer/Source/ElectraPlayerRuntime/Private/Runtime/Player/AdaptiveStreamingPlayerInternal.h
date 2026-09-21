@@ -1223,7 +1223,9 @@ private:
 	const FVariantValue GetOptionValue(const FName& InOption) override;
 	TSharedPtrTS<FDRMManager> GetDRMManager() override;
 	void SetPlaybackEnd(const FTimeValue& InEndAtTime, IPlayerSessionServices::EPlayEndReason InEndingReason, TSharedPtrTS<IPlayerSessionServices::IPlayEndReason> InCustomManifestObject) override;
-	ECustomPropertyResult ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FElectraHTTPStreamHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty) override;
+	ECustomPropertyResult ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FMediaHTTPHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty) override;
+	FPlayingFormatType GetCurrentlyPlayingCodecTypeFormat(EStreamType InForStreamType) override;
+	bool GetSelectedStreamAttributes(bool& bOutIsEnabled, FStreamSelectionAttributes& OutAttributes, EStreamType InForStreamType) override;
 
 	// Methods from IPlayerStreamFilter
 	bool CanDecode(const FCodecTypeFormat& InCodecType) const override;
@@ -1456,14 +1458,27 @@ private:
 			}
 		}
 
+		TSharedPtrTS<FAccessUnit::FCodecData> GetLastSentAUCodecData() const
+		{
+			FScopeLock lock(&Lock);
+			return LastSentAUCodecData;
+		}
+		void SetLastSentAUCodecData(TSharedPtrTS<FAccessUnit::FCodecData> InNewAUCodecData)
+		{
+			FScopeLock lock(&Lock);
+			LastSentAUCodecData = MoveTemp(InNewAUCodecData);
+		}
+
+		mutable FCriticalSection Lock;
 		FCodecTypeFormat CurrentCodecFormat;
-		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 		TSharedPtrTS<const FBufferSourceInfo> LastBufferSourceInfo;
 		FAdaptiveStreamingPlayer* Parent = nullptr;
 		IVideoDecoder* Decoder = nullptr;
 		bool bDrainingForCodecChange = false;
 		bool bDrainingForCodecChangeDone = false;
 		bool bSuspended = false;
+	private:
+		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 	};
 
 	struct FAudioDecoder : public IAccessUnitBufferListener, public IDecoderOutputBufferListener
@@ -1524,11 +1539,24 @@ private:
 			}
 		}
 
+		TSharedPtrTS<FAccessUnit::FCodecData> GetLastSentAUCodecData() const
+		{
+			FScopeLock lock(&Lock);
+			return LastSentAUCodecData;
+		}
+		void SetLastSentAUCodecData(TSharedPtrTS<FAccessUnit::FCodecData> InNewAUCodecData)
+		{
+			FScopeLock lock(&Lock);
+			LastSentAUCodecData = MoveTemp(InNewAUCodecData);
+		}
+
+		mutable FCriticalSection Lock;
 		FCodecTypeFormat CurrentCodecFormat;
-		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 		FAdaptiveStreamingPlayer* Parent = nullptr;
 		IAudioDecoder* Decoder = nullptr;
 		bool bSuspended = false;
+	private:
+		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 	};
 
 	struct FSubtitleDecoder
@@ -1584,11 +1612,24 @@ private:
 			}
 		}
 
+		TSharedPtrTS<FAccessUnit::FCodecData> GetLastSentAUCodecData() const
+		{
+			FScopeLock lock(&Lock);
+			return LastSentAUCodecData;
+		}
+		void SetLastSentAUCodecData(TSharedPtrTS<FAccessUnit::FCodecData> InNewAUCodecData)
+		{
+			FScopeLock lock(&Lock);
+			LastSentAUCodecData = MoveTemp(InNewAUCodecData);
+		}
+
+		mutable FCriticalSection Lock;
 		FCodecTypeFormat CurrentCodecFormat;
-		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 		ISubtitleDecoder* Decoder = nullptr;
 		bool bIsRunning = false;
 		bool bRequireCodecChange = false;
+	private:
+		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 	};
 
 	class FWorkerThreadMessages

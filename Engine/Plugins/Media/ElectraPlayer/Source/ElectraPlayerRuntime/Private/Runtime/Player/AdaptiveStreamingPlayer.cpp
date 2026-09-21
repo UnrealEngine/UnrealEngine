@@ -1353,6 +1353,34 @@ void FAdaptiveStreamingPlayer::SetPlaybackEnd(const FTimeValue& InEndAtTime, IPl
 	WorkerThread.SendPlaybackEndMessage(InEndAtTime, InEndingReason, InCustomManifestObject);
 }
 
+bool FAdaptiveStreamingPlayer::GetSelectedStreamAttributes(bool& bOutIsEnabled, FStreamSelectionAttributes& OutAttributes, EStreamType InForStreamType)
+{
+	switch(InForStreamType)
+	{
+		case EStreamType::Video:
+		{
+			bOutIsEnabled = !bIsVideoDeselected;
+			OutAttributes = SelectedStreamAttributesVid;
+			return true;
+		}
+		case EStreamType::Audio:
+		{
+			bOutIsEnabled = !bIsAudioDeselected;
+			OutAttributes = SelectedStreamAttributesAud;
+			return true;
+		}
+		case EStreamType::Subtitle:
+		{
+			bOutIsEnabled = !bIsTextDeselected;
+			OutAttributes = SelectedStreamAttributesTxt;
+			return true;
+		}
+		default:
+		{
+			return false;
+		}
+	}
+}
 
 
 //-----------------------------------------------------------------------------

@@ -954,11 +954,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	// Not cached yet, need to fetch.
 	CurrentConnectionInfo = HTTP::FConnectionInfo();
 	FGenericDataReader StaticSegmentDataReader;
-	TArray<HTTP::FHTTPHeader> ReqHeaders;
-	if (InitURLToUse.CustomHeader.Len() && InRequest->StreamingProtocol == FStreamSegmentRequestCommon::EStreamingProtocol::DASH)
-	{
-		ReqHeaders.Emplace(HTTP::FHTTPHeader({DASH::HTTPHeaderOptionName, InitURLToUse.CustomHeader}));
-	}
+	TArray<HTTP::FHTTPHeader> ReqHeaders = HTTP::FHTTPHeader::ArrayFrom(InitURLToUse.CustomHeaders);
 	// Self-initializing media?
 	if (!bFetchFromSelfInitializing)
 	{
@@ -1186,7 +1182,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	}
 
 	// Set the response headers with the entity cache.
-	EntityCache->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, InitURLToUse.Url.URL, CurrentConnectionInfo.ResponseHeaders);
+	EntityCache->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::InitSegment, InitURLToUse.Url.URL, InitURLToUse.Url.AdaptationSetCacheTag, HTTP::FHTTPHeader::ArrayTo(CurrentConnectionInfo.ResponseHeaders));
 
 	// Parse the init segment.
 	UEMediaError parseError = UEMEDIA_ERROR_FORMAT_ERROR;
@@ -1366,10 +1362,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EMediaSegmentTriggerResult FStreamSe
 	HTTPRequest->Parameters.QualityIndex = InRequest->QualityIndex;
 	HTTPRequest->Parameters.MaxQualityIndex = InRequest->MaxQualityIndex;
 	HTTPRequest->Parameters.AcceptEncoding.Set(TEXT("identity"));
-	if (InRequest->Segment.MediaURL.CustomHeader.Len())
-	{
-		HTTPRequest->Parameters.RequestHeaders.Emplace(HTTP::FHTTPHeader({DASH::HTTPHeaderOptionName, InRequest->Segment.MediaURL.CustomHeader}));
-	}
+	HTTPRequest->Parameters.RequestHeaders = HTTP::FHTTPHeader::ArrayFrom(InRequest->Segment.MediaURL.CustomHeaders);
 	HTTPRequest->Parameters.bCollectTimingTraces = InRequest->Segment.bLowLatencyChunkedEncodingExpected;
 	// Set timeouts for media segment retrieval
 	HTTPRequest->Parameters.ConnectTimeout = PlayerSessionService->GetOptionValue(DASH::OptionKeyMediaSegmentConnectTimeout).SafeGetTimeValue(FTimeValue().SetFromMilliseconds(1000 * 4));
@@ -1590,7 +1583,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleCommonMediaEnd(EHandleRes
 		// Do not set empty headers in the cache. This indicates a failure of sorts and we do not want to clear out the most recent ones.
 		if (!CurrentConnectionInfo.ResponseHeaders.IsEmpty())
 		{
-			EntityCache->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, InRequest->Segment.MediaURL.Url.URL, CurrentConnectionInfo.ResponseHeaders);
+			EntityCache->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, InRequest->Segment.MediaURL.Url.URL, InRequest->Segment.MediaURL.Url.AdaptationSetCacheTag, HTTP::FHTTPHeader::ArrayTo(CurrentConnectionInfo.ResponseHeaders));
 		}
 		StreamSelector->ReportDownloadEnd(DownloadStats);
 		CmcdHandler->ResponseReceived(DownloadStats);
@@ -2075,6 +2068,8 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 				// Set the PTO in the codec data extras. This is a rarely used value and constant for the segment.
 				// The only use we have for it so far is to remap subtitle timestamps to split periods.
 				CurrentlyActiveTrackData->CSD->Extras.Set(StreamCodecInformationOptions::PresentationTimeOffset, FVariantValue(FTimeValue(CurrentlyActiveTrackData->PTO, TrackTimescale)));
+				// Take note of the encryption scheme for access from DASH Annex I
+				CurrentlyActiveTrackData->CSD->Extras.Set(StreamCodecInformationOptions::EncryptionScheme, FVariantValue(stp.bIsEncrypted ? MakePrintable4CC(stp.SampleEncryptionInfo.Scheme4CC) : FString(TEXT("nenc"))));
 
 				// Producer reference time (DASH only)
 				if (InRequest->Segment.MeasureLatencyViaReferenceTimeInfoID >= 0 && InRequest->Segment.ProducerReferenceTimeInfos.Num())
@@ -3595,12 +3590,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		// Not cached yet, need to fetch.
 		CurrentConnectionInfo = HTTP::FConnectionInfo();
 
-		TArray<HTTP::FHTTPHeader> ReqHeaders;
-		if (InRequest->Segment.MediaURL.CustomHeader.Len() && InRequest->StreamingProtocol == FStreamSegmentRequestCommon::EStreamingProtocol::DASH)
-		{
-			ReqHeaders.Emplace(HTTP::FHTTPHeader({DASH::HTTPHeaderOptionName, InRequest->Segment.MediaURL.CustomHeader}));
-		}
-
+		TArray<HTTP::FHTTPHeader> ReqHeaders = HTTP::FHTTPHeader::ArrayFrom(InRequest->Segment.MediaURL.CustomHeaders);
 		TSharedPtrTS<FHTTPResourceRequest> rr = MakeSharedTS<FHTTPResourceRequest>();
 		TSharedPtr<FHTTPResourceRequestCompletionSignal, ESPMode::ThreadSafe> rrsig = FHTTPResourceRequestCompletionSignal::Create();
 

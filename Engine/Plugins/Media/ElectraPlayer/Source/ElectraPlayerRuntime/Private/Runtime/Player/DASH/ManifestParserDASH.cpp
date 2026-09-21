@@ -19,6 +19,7 @@
 #include "Utilities/URLParser.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/TimeUtilities.h"
+#include "Utilities/HashFunctions.h"
 
 #include "FastXml.h"
 
@@ -106,6 +107,7 @@ DEF_ELEMENT(Resync);
 DEF_ELEMENT(ContentSteering);
 DEF_ELEMENT(ClientDataReporting);
 DEF_ELEMENT(CMCDParameters);
+DEF_ELEMENT(RequestParam);
 
 const TCHAR* const Element_up_UrlQueryInfo = TEXT("up:UrlQueryInfo");
 const TCHAR* const Element_up_ExtUrlQueryInfo = TEXT("up:ExtUrlQueryInfo");
@@ -230,6 +232,7 @@ DEF_ATTR(queryString);
 DEF_ATTR(includeInRequests);
 DEF_ATTR(headerParamSource);
 DEF_ATTR(sameOriginOnly);
+DEF_ATTR(header);
 DEF_ATTR(dT);
 DEF_ATTR(dImin);
 DEF_ATTR(dImax);
@@ -277,6 +280,7 @@ DEF_CONSTVAL(0);
 
 const TCHAR* const Scheme_urn_mpeg_dash_urlparam_2014 = TEXT("urn:mpeg:dash:urlparam:2014");
 const TCHAR* const Scheme_urn_mpeg_dash_urlparam_2016 = TEXT("urn:mpeg:dash:urlparam:2016");
+const TCHAR* const Scheme_urn_mpeg_dash_urlparam_2025 = TEXT("urn:mpeg:dash:urlparam:2025");
 }
 
 
@@ -623,6 +627,11 @@ bool FManifestParserDASH::ProcessElement(const TCHAR* ElementName, const TCHAR* 
 			RootEntities.UrlQueries.Emplace(MakeSharedTS<FDashMPD_UrlQueryInfoType>(ElementName, *ElementData));
 			PushNewElement(RootEntities.UrlQueries.Last(), XmlFileLineNumber);
 		}
+		else if (StringHelpers::StringEquals(ElementName, ELEMENT(RequestParam)))
+		{
+			RootEntities.RequestParams.Emplace(MakeSharedTS<FDashMPD_RequestParamType>(ElementName, *ElementData));
+			PushNewElement(RootEntities.RequestParams.Last(), XmlFileLineNumber);
+		}
 		else if (StringHelpers::StringEquals(ElementName, ELEMENT(InitializationSet)))
 		{
 			RootEntities.InitializationSets.Emplace(MakeSharedTS<FDashMPD_InitializationSetType>(ElementName, *ElementData));
@@ -751,6 +760,12 @@ const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& IDashMPDElement::GetSupplem
 	static TArray<TSharedPtrTS<FDashMPD_DescriptorType>> NoSupplementalProperties;
 	return NoSupplementalProperties;
 }
+const TArray<TSharedPtrTS<FDashMPD_RequestParamType>>& IDashMPDElement::GetRequestParameters() const
+{
+	static TArray<TSharedPtrTS<FDashMPD_RequestParamType>> NoRequestParamaters;
+	return NoRequestParamaters;
+}
+
 IDashMPDElement::FXLink& IDashMPDElement::GetXLink()
 {
 	static FXLink NoXlink;
@@ -903,6 +918,11 @@ bool FDashMPD_MPDType::ProcessElement(FManifestParserDASH* Builder, const TCHAR*
 	{
 		UTCTimings.Emplace(MakeSharedTS<FDashMPD_DescriptorType>(ElementName, ElementData));
 		return Builder->PushNewElement(UTCTimings.Last(), XmlFileLineNumber);
+	}
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(RequestParam)))
+	{
+		RequestParams.Emplace(MakeSharedTS<FDashMPD_RequestParamType>(ElementName, ElementData));
+		return Builder->PushNewElement(RequestParams.Last(), XmlFileLineNumber);
 	}
 	else if (StringHelpers::StringEquals(ElementName, ELEMENT(ServiceDescription)))
 	{
@@ -1220,6 +1240,10 @@ bool FDashMPD_UrlQueryInfoType::ProcessAttribute(FManifestParserDASH* Builder, c
 	{
 		return ParseBooleanAttribute(bSameOriginOnly, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
 	}
+	else if (AttrEquals(header))
+	{
+		return ParseStringAttribute(HeaderName, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
 	else
 	{
 		return Super::ProcessAttribute(Builder, AttributeName, AttributeValue);
@@ -1243,11 +1267,13 @@ bool FDashMPD_DescriptorType::ProcessElement(FManifestParserDASH* Builder, const
 			return Super::ProcessElement(Builder, ElementName, ElementData, XmlFileLineNumber);
 		}
 	}
-	else if ((StringHelpers::StringEquals(ElementName, ELEMENT(up_ExtUrlQueryInfo)) || StringHelpers::StringEquals(ElementName, ELEMENT(up_ExtHttpHeaderInfo))) && StringHelpers::StringEquals(*SchemeIdUri, Tags::Scheme_urn_mpeg_dash_urlparam_2016))
+	else if ((StringHelpers::StringEquals(ElementName, ELEMENT(up_ExtUrlQueryInfo)) || StringHelpers::StringEquals(ElementName, ELEMENT(up_ExtHttpHeaderInfo)))
+			&& (StringHelpers::StringEquals(*SchemeIdUri, Tags::Scheme_urn_mpeg_dash_urlparam_2016) || StringHelpers::StringEquals(*SchemeIdUri, Tags::Scheme_urn_mpeg_dash_urlparam_2025)))
 	{
 		if (StringHelpers::StringEquals(*GetName(), ELEMENT(EssentialProperty)) || StringHelpers::StringEquals(*GetName(), ELEMENT(SupplementalProperty)))
 		{
 			WellKnownDescriptors.Emplace(MakeSharedTS<FDashMPD_UrlQueryInfoType>(ElementName, ElementData,
+				StringHelpers::StringEquals(*SchemeIdUri, Tags::Scheme_urn_mpeg_dash_urlparam_2025) ? FDashMPD_UrlQueryInfoType::EExtendedUrlInfoType::RequestParam :
 				StringHelpers::StringEquals(ElementName, ELEMENT(up_ExtUrlQueryInfo)) ? FDashMPD_UrlQueryInfoType::EExtendedUrlInfoType::ExtUrlQueryInfo : FDashMPD_UrlQueryInfoType::EExtendedUrlInfoType::ExtHttpHeaderInfo));
 			return Builder->PushNewElement(WellKnownDescriptors.Last(), XmlFileLineNumber);
 		}
@@ -1284,6 +1310,7 @@ bool FDashMPD_DescriptorType::ProcessAttribute(FManifestParserDASH* Builder, con
 
 int32 FDashMPD_DescriptorType::ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID)
 {
+	// Note: This will also need to handle <RequestParam> when we return to supporting Xlink
 	if (Element->GetElementType() == IDashMPDElement::EType::URLQueryInfo)
 	{
 		bool bReplaced = false;
@@ -1351,6 +1378,21 @@ bool FDashMPD_EventStreamType::ProcessElement(FManifestParserDASH* Builder, cons
 	{
 		Events.Emplace(MakeSharedTS<FDashMPD_EventType>(ElementName, ElementData));
 		return Builder->PushNewElement(Events.Last(), XmlFileLineNumber);
+	}
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(EssentialProperty)))
+	{
+		EssentialProperties.Emplace(MakeSharedTS<FDashMPD_DescriptorType>(ElementName, ElementData));
+		return Builder->PushNewElement(EssentialProperties.Last(), XmlFileLineNumber);
+	}
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(SupplementalProperty)))
+	{
+		SupplementalProperties.Emplace(MakeSharedTS<FDashMPD_DescriptorType>(ElementName, ElementData));
+		return Builder->PushNewElement(SupplementalProperties.Last(), XmlFileLineNumber);
+	}
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(RequestParam)))
+	{
+		RequestParams.Emplace(MakeSharedTS<FDashMPD_RequestParamType>(ElementName, ElementData));
+		return Builder->PushNewElement(RequestParams.Last(), XmlFileLineNumber);
 	}
 	else
 	{
@@ -1449,6 +1491,11 @@ bool FDashMPD_PeriodType::ProcessElement(FManifestParserDASH* Builder, const TCH
 	{
 		Preselections.Emplace(MakeSharedTS<FDashMPD_PreselectionType>(ElementName, ElementData));
 		return Builder->PushNewElement(Preselections.Last(), XmlFileLineNumber);
+	}
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(RequestParam)))
+	{
+		RequestParams.Emplace(MakeSharedTS<FDashMPD_RequestParamType>(ElementName, ElementData));
+		return Builder->PushNewElement(RequestParams.Last(), XmlFileLineNumber);
 	}
 	else
 	{
@@ -1577,7 +1624,6 @@ bool FDashMPD_RepresentationBaseType::ProcessElement(FManifestParserDASH* Builde
 		AudioChannelConfigurations.Emplace(MakeSharedTS<FDashMPD_DescriptorType>(ElementName, ElementData));
 		return Builder->PushNewElement(AudioChannelConfigurations.Last(), XmlFileLineNumber);
 	}
-
 	else if (StringHelpers::StringEquals(ElementName, ELEMENT(ContentProtection)))
 	{
 		ContentProtections.Emplace(MakeSharedTS<FDashMPD_DescriptorType>(ElementName, ElementData));
@@ -1592,6 +1638,11 @@ bool FDashMPD_RepresentationBaseType::ProcessElement(FManifestParserDASH* Builde
 	{
 		SupplementalProperties.Emplace(MakeSharedTS<FDashMPD_DescriptorType>(ElementName, ElementData));
 		return Builder->PushNewElement(SupplementalProperties.Last(), XmlFileLineNumber);
+	}
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(RequestParam)))
+	{
+		RequestParams.Emplace(MakeSharedTS<FDashMPD_RequestParamType>(ElementName, ElementData));
+		return Builder->PushNewElement(RequestParams.Last(), XmlFileLineNumber);
 	}
 	else if (StringHelpers::StringEquals(ElementName, ELEMENT(InbandEventStream)))
 	{
@@ -1954,6 +2005,7 @@ bool FDashMPD_AdaptationSetType::ProcessAttribute(FManifestParserDASH* Builder, 
 
 int32 FDashMPD_AdaptationSetType::ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID)
 {
+	// Note: Depending on what was inserted the unique cache value may need to be invalidated.
 	if (Element->GetElementType() == IDashMPDElement::EType::SegmentList)
 	{
 		bool bReplaced = false;
@@ -1977,6 +2029,52 @@ int32 FDashMPD_AdaptationSetType::ReplaceChildElementWithRemoteEntities(TSharedP
 		return bReplaced ? 1 : 0;
 	}
 	return -2;
+}
+
+uint64 FDashMPD_AdaptationSetType::GetUniqueCacheValue() const
+{
+	if (!UniqueCacheValue.IsSet())
+	{
+		TSharedPtrTS<const FDashMPD_PeriodType> EnclosingPeriod = StaticCastSharedPtr<const FDashMPD_PeriodType>(GetParentElement());
+		if (!EnclosingPeriod.IsValid())
+		{
+			return 0;
+		}
+		FString id(EnclosingPeriod->GetID());
+		id.Append(GetID_AsStr());
+		id.Append(GetContentType());
+		id.Append(GetLanguage());
+		uint64 crc = HashFunctions::CRC::Calc64(*id, id.NumBytesWithoutNull());
+		auto Update = [&](uint64 v) -> uint64
+		{
+			return HashFunctions::CRC::Update64(crc, &v, sizeof(v));
+		};
+		auto UpdateStr = [&](const FString& v) -> uint64
+		{
+			return HashFunctions::CRC::Update64(crc, *v, v.NumBytesWithoutNull());
+		};
+		crc = Update(GetRepresentations().Num());
+		crc = Update(Group.GetWithDefault(0));
+		crc = Update(MinBandwidth.GetWithDefault(0));
+		crc = Update(MaxBandwidth.GetWithDefault(0));
+		crc = Update(MinWidth.GetWithDefault(0));
+		crc = Update(MaxWidth.GetWithDefault(0));
+		crc = Update(MinHeight.GetWithDefault(0));
+		crc = Update(MaxHeight.GetWithDefault(0));
+		crc = Update(static_cast<uint64>(PAR.GetNumerator()));
+		crc = Update(static_cast<uint64>(PAR.GetDenominator()));
+		crc = Update(static_cast<uint64>(MaxFrameRate.GetNumerator()));
+		crc = Update(static_cast<uint64>(MaxFrameRate.GetDenominator()));
+		crc = Update(static_cast<uint64>(MinFrameRate.GetNumerator()));
+		crc = Update(static_cast<uint64>(MinFrameRate.GetDenominator()));
+		for(auto &Rep : Representations)
+		{
+			crc = UpdateStr(Rep->GetID());
+			crc = Update(static_cast<uint64>(Rep->GetBandwidth()));
+		}
+		UniqueCacheValue.Set(crc);
+	}
+	return UniqueCacheValue.Value();
 }
 
 

@@ -375,6 +375,7 @@ namespace Electra
 	namespace StreamCodecInformationOptions
 	{
 		static const FName PresentationTimeOffset(TEXT("PresentationTimeOffset"));
+		static const FName EncryptionScheme(TEXT("EncryptionScheme"));
 	}
 
 } // namespace Electra

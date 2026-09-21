@@ -15,7 +15,7 @@ class FPlaylistParserHLS
 {
 public:
 	FPlaylistParserHLS() = default;
-	FErrorDetail Parse(const FString& InM3U8, const FString& InEffectiveURL, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders);
+	FErrorDetail Parse(const FString& InM3U8, const FString& InEffectiveURL, const TArray<FMediaHTTPHeader>& InResponseHeaders);
 
 	enum class EPlaylistType
 	{
@@ -27,7 +27,7 @@ public:
 	const FString& GetURL() const
 	{ return PlaylistURL; }
 
-	const TArray<FElectraHTTPStreamHeader>& GetResponseHeaders() const
+	const TArray<FMediaHTTPHeader>& GetResponseHeaders() const
 	{ return ResponseHeaders; }
 
 	bool IsMultiVariantPlaylist() const
@@ -248,7 +248,7 @@ private:
 
 	// The query parameters from the playlist URL. Use an array over a map to maintain case!
 	TArray<Electra::FURL_RFC3986::FQueryParam> QueryParameters;
-	TArray<FElectraHTTPStreamHeader> ResponseHeaders;
+	TArray<FMediaHTTPHeader> ResponseHeaders;
 	FString PlaylistURL;
 
 	TArray<TUniquePtr<FElement>> Elements;

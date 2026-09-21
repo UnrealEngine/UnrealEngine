@@ -36,7 +36,7 @@ public:
 	void Initialize(IPlayerSessionServices* PlayerSessionServices);
 
 	virtual ~FPlaylistReaderMKV();
-	
+
 	EMediaFormatType GetMediaFormatType() const override
 	{ return EMediaFormatType::MKV; }
 	void Close() override;
@@ -363,7 +363,7 @@ void FPlaylistReaderMKV::WorkerThread()
 				LastErrorDetail = Manifest->Build(MKVParser, PlaylistURL, ConnectionInfo);
 
 				// Let the external registry know that we have no properties with an end-of-properties call.
-				PlayerSessionServices->ValidateMainPlaylistCustomProperty(GetPlaylistType(), PlaylistURL, TArray<FElectraHTTPStreamHeader>(), IPlayerSessionServices::FPlaylistProperty());
+				PlayerSessionServices->ValidateMainPlaylistCustomProperty(GetPlaylistType(), PlaylistURL, TArray<FMediaHTTPHeader>(), IPlayerSessionServices::FPlaylistProperty());
 
 				// Notify that the "variant playlists" are ready. There are no variants in an mkv, but this is the trigger that the playlists are all set up and are good to go now.
 				PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Variant, Playlist::ELoadType::Initial, Attempt));

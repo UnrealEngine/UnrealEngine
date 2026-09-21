@@ -25,9 +25,9 @@ public:
 	{ return CurrentState; }
 
 	FString GetErrorMessage() override
-	{ 
+	{
 		FScopeLock lock(&Lock);
-		return ErrorMessage; 
+		return ErrorMessage;
 	}
 
 	int32 GetHTTPResponseCode() override
@@ -42,7 +42,7 @@ public:
 	FString GetEffectiveURL() override
 	{ return EffectiveURL; }
 
-	void GetAllHeaders(TArray<FElectraHTTPStreamHeader>& OutHeaders) override
+	void GetAllHeaders(TArray<Electra::FMediaHTTPHeader>& OutHeaders) override
 	{ OutHeaders = ResponseHeaders;	}
 
 	FString GetHTTPStatusLine() override
@@ -119,19 +119,19 @@ public:
 
 
 	void AddResponseData(const TArray<uint8>& InNewData, bool bAddTrace=true)
-	{ 
+	{
 		AddTrace(InNewData, bAddTrace);
-		ResponseData.AddData(InNewData); 
+		ResponseData.AddData(InNewData);
 	}
 	void AddResponseData(TArray<uint8>&& InNewData, bool bAddTrace=true)
-	{ 
+	{
 		AddTrace(InNewData, bAddTrace);
-		ResponseData.AddData(MoveTemp(InNewData)); 
+		ResponseData.AddData(MoveTemp(InNewData));
 	}
 	void AddResponseData(const TConstArrayView<const uint8>& InNewData, bool bAddTrace=true)
-	{ 
+	{
 		AddTrace(InNewData, bAddTrace);
-		ResponseData.AddData(InNewData); 
+		ResponseData.AddData(InNewData);
 	}
 
 
@@ -147,7 +147,7 @@ public:
 	EStatus CurrentStatus = EStatus::NotRunning;
 	EState CurrentState = EState::Connecting;
 
-	TArray<FElectraHTTPStreamHeader> ResponseHeaders;
+	TArray<Electra::FMediaHTTPHeader> ResponseHeaders;
 	FString ContentLength;
 	FString ContentRange;
 	FString AcceptRanges;

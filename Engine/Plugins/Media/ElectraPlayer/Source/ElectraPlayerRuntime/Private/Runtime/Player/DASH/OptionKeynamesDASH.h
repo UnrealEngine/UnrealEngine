@@ -25,8 +25,9 @@ const FName OptionKey_CurrentCDN(TEXT("dash:current_cdn"));									//!< A strin
 
 const FName OptionKey_LatencyReferenceId(TEXT("dash:latency_refId"));						//!< The Id of the <ProducerReferenceTime> element used by <ServiceDescription><Latency>
 
-const FString HTTPHeaderOptionName(TEXT("MPEG-DASH-Param"));									//!< HTTP request header name carrying optional DASH specific parameters.
 
+const FName ParamKey_urn_mpeg_dash_service_location(TEXT("urn:mpeg:dash:service-location"));
+const FName ParamKey_urn_mpeg_dash_throughput(TEXT("urn:mpeg:dash:throughput"));
 }
 
 } // namespace Electra

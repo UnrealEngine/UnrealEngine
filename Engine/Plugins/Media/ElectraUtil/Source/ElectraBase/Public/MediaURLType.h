@@ -8,11 +8,34 @@
 namespace Electra
 {
 	/**
+	 * A key-value element used for HTTP request and response headers.
+	 */
+	struct FMediaHTTPHeader
+	{
+		FString Header;
+		FString Value;
+
+		FMediaHTTPHeader() = default;
+		FMediaHTTPHeader(const FString& InHeader, const FString& InValue)
+			: Header(InHeader), Value(InValue)
+		{ }
+		FMediaHTTPHeader(FString&& InHeader, FString&& InValue)
+			: Header(MoveTemp(InHeader)), Value(MoveTemp(InValue))
+		{ }
+
+		bool IsSet() const
+		{
+			return !Header.IsEmpty() && !Value.IsEmpty();
+		}
+		void Empty()
+		{
+			Header.Empty();
+			Value.Empty();
+		}
+	};
+
+	/**
 	 * This struct describes a URL used in media streaming.
-	 *
-	 * It describes the URL only, along with CDN and priority for content steering,
-	 * but it DOES NOT and MUST NOT include anything request related, like a
-	 * content byte range, headers, cookies and so on.
 	 */
 	struct FMediaURL
 	{
@@ -31,6 +54,16 @@ namespace Electra
 		FString CDN;
 
 		/**
+		 * Any request headers that may be required to be sent along with the request.
+		 */
+		TArray<FMediaHTTPHeader> Headers;
+
+		/**
+		 * A magic value uniquely identifying the AdaptationSet for header caching.
+		 */
+		uint64 AdaptationSetCacheTag = 0;
+
+		/**
 		 * DVB DASH prioritization attributes.
 		 */
 		int32 DVBweight = 1;
@@ -40,6 +73,8 @@ namespace Electra
 		{
 			URL.Empty();
 			CDN.Empty();
+			Headers.Empty();
+			AdaptationSetCacheTag = 0;
 			DVBweight = 1;
 			DVBpriority = 1;
 		}
