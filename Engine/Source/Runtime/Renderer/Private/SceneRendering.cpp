@@ -6093,7 +6093,7 @@ static void DisplayInternals(FRDGBuilder& GraphBuilder, FViewInfo& InView)
 			if(State)
 			{
 				CANVAS_HEADER(TEXT("State:"))
-				CANVAS_LINE(false, TEXT("  TemporalAASample: %u"), State->GetCurrentTemporalAASampleIndex())
+				CANVAS_LINE(false, TEXT("  TemporalAASample: %d"), State->TemporalAASampleIndex)
 				CANVAS_LINE(false, TEXT("  FrameIndexMod8: %u"), State->GetFrameIndex(8))
 				CANVAS_LINE(false, TEXT("  LODTransition: %.2f"), State->GetTemporalLODTransition())
 			}

@@ -2048,7 +2048,11 @@ public:
 	/**
 	 * returns the distance field temporal sample index or 0 if there is no view state
 	 */
-	ENGINE_API uint32 GetDistanceFieldTemporalSampleIndex() const;
+	UE_DEPRECATED(6.0, "GetDistanceFieldTemporalSampleIndex is now internal to the Renderer")
+	uint32 GetDistanceFieldTemporalSampleIndex() const
+	{
+		return 0;
+	}
 
 	/** 
 	 * returns a unique key for the view state if one exists, otherwise returns zero
@@ -2058,7 +2062,11 @@ public:
 	/** 
 	 * returns a the occlusion frame counter or MAX_uint32 if there is no view state
 	 */
-	ENGINE_API uint32 GetOcclusionFrameCounter() const;
+	UE_DEPRECATED(6.0, "GetOcclusionFrameCounter is now internal to the Renderer")
+	uint32 GetOcclusionFrameCounter() const
+	{
+		return 0;
+	}
 
 	ENGINE_API void UpdateProjectionMatrix(const FMatrix& NewProjectionMatrix);
 

@@ -1249,15 +1249,6 @@ float FSceneView::GetTemporalLODTransition() const
 	return 0.0f;
 }
 
-uint32 FSceneView::GetDistanceFieldTemporalSampleIndex() const
-{
-	if (State)
-	{
-		return State->GetDistanceFieldTemporalSampleIndex();
-	}
-	return 0;
-}
-
 uint32 FSceneView::GetViewKey() const
 {
 	if (State)
@@ -1265,15 +1256,6 @@ uint32 FSceneView::GetViewKey() const
 		return State->GetViewKey();
 	}
 	return 0;
-}
-
-uint32 FSceneView::GetOcclusionFrameCounter() const
-{
-	if (State)
-	{
-		return State->GetOcclusionFrameCounter();
-	}
-	return MAX_uint32;
 }
 
 void FSceneView::UpdateProjectionMatrix(const FMatrix& NewProjectionMatrix)

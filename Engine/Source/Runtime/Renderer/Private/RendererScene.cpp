@@ -442,15 +442,6 @@ FSceneViewState::~FSceneViewState()
 	{
 		Scene->RemoveViewState_RenderThread(this);
 	}
-
-#if WITH_EDITORONLY_DATA
-	if (ExposureCompensationCurveLUT.Curve_GameThread.IsValid()
-		&& ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.IsValid())
-	{
-		ExposureCompensationCurveLUT.Curve_GameThread->OnUpdateCurve.Remove(ExposureCompensationCurveLUT.CurveUpdateDelegateHandle);
-		ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.Reset();
-	}
-#endif
 }
 
 void FSceneViewState::ReleaseRHI()
@@ -471,6 +462,7 @@ void FSceneViewState::ReleaseRHI()
 	InnerLUTRenderTarget.SafeRelease();
 	bValidTonemappingLUT = false;
 	bValidEyeAdaptationBuffer = false;
+	ExposureCompensationCurveLUT = nullptr;
 }
 
 UE::Color::ACES::FTransformContexts* FSceneViewState::GetACESTransformContexts()

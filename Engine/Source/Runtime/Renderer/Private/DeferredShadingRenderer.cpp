@@ -1887,9 +1887,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	}
 #endif // RHI_RAYTRACING
 
-	FUpdateExposureCompensationCurveLUTTaskData UpdateExposureCompensationCurveLUTTaskData;
-	BeginUpdateExposureCompensationCurveLUT(Views, &UpdateExposureCompensationCurveLUTTaskData);
-
 	FRDGExternalAccessQueue ExternalAccessQueue;
 	TUniquePtr<FVirtualTextureUpdater> VirtualTextureUpdater;
 	FLumenSceneFrameTemporaries LumenFrameTemporaries(Views);
@@ -4329,8 +4326,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, Postprocessing, "PostProcessing");
 			SCOPED_NAMED_EVENT(PostProcessing, FColor::Emerald);
 
-			FinishUpdateExposureCompensationCurveLUT(GraphBuilder.RHICmdList, &UpdateExposureCompensationCurveLUTTaskData);
-
 			FPostProcessingInputs PostProcessingInputs;
 			PostProcessingInputs.ViewFamilyTexture = ViewFamilyTexture;
 			PostProcessingInputs.ViewFamilyDepthTexture = ViewFamilyDepthTexture;
@@ -4457,8 +4452,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		GEngine->GetPostRenderDelegateEx().Broadcast(GraphBuilder);
 	}
 
-	FinishUpdateExposureCompensationCurveLUT(GraphBuilder.RHICmdList, &UpdateExposureCompensationCurveLUTTaskData);
-	
 	GetSceneExtensionsRenderers().PostRender(GraphBuilder);
 
 #if WITH_MGPU

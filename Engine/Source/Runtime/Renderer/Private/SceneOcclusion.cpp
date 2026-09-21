@@ -304,25 +304,6 @@ bool FSceneViewState::IsShadowOccluded(FSceneViewState::FProjectedShadowKey Shad
 	}
 }
 
-void FSceneViewState::Destroy()
-{
-	if (SplitScreenDebugViewState != nullptr)
-	{
-		SplitScreenDebugViewState->Destroy();
-		SplitScreenDebugViewState = nullptr;
-	}
-
-	FSceneViewState* self = this;
-	ENQUEUE_RENDER_COMMAND(FSceneViewState_Destroy)(
-	[self](FRHICommandListImmediate& RHICmdList)
-	{
-		// Release the occlusion query data.
-		self->ReleaseResource();
-		// Defer deletion of the view state until the rendering thread is done with it.
-		delete self;
-	});
-}
-
 SIZE_T FSceneViewState::GetSizeBytes() const
 {
 	uint32 ShadowOcclusionQuerySize = ShadowOcclusionQueryMaps.GetAllocatedSize();

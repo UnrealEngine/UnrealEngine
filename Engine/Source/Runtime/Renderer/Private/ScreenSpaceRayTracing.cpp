@@ -185,7 +185,7 @@ FLinearColor ComputeSSRParams(const FViewInfo& View, ESSRQuality SSRQuality, boo
 		if (bTemporalAAIsOn)
 		{
 			// usually this number is in the 0..7 range but it depends on the TemporalAA quality
-			FrameRandom = View.ViewState->GetCurrentTemporalAASampleIndex() * 1551;
+			FrameRandom = View.ViewState->TemporalAASampleIndex * 1551;
 		}
 		else
 		{

@@ -23,9 +23,13 @@
 #include "VolumetricRenderTargetViewStateData.h"
 #include "HairStrands/HairStrandsData.h"
 #include "Substrate/Glint/GlintShadingLUTs.h"
-
 #include "SceneViewOcclusionHistory.h"
 #include "SceneViewStateData.h"
+#include "UObject/ObjectKey.h"
+
+#if WITH_EDITORONLY_DATA
+#include "UObject/WeakObjectPtr.h"
+#endif
 
 class FProjectedShadowInfo;
 class FScene;
@@ -246,15 +250,23 @@ private:
 
 	} EyeAdaptationManager;
 
-	struct {
-		FTextureRHIRef Texture;
-		UCurveFloat* Curve = nullptr;
+	FTextureRHIRef ExposureCompensationCurveLUT;
+
+	// Game thread state deciding whether the curve has to be resampled.
+	struct FExposureCompensationCurveState
+	{
+		FObjectKey SampledCurve;
+		int32 SampledNumSamples = 0;
+		float SampledMinX = 0.0f;
+		float SampledMaxX = 0.0f;
+		uint32 SampledVersion = 0;
+
 #if WITH_EDITORONLY_DATA
-		TWeakObjectPtr<UCurveFloat> Curve_GameThread = nullptr;
-		FDelegateHandle CurveUpdateDelegateHandle;
-		uint32 Version = 0;
+		// Held weakly and only to unregister the edit delegate; the curve is never dereferenced through this.
+		TWeakObjectPtr<UCurveFloat> Curve;
+		FDelegateHandle UpdateDelegateHandle;
 #endif
-	} ExposureCompensationCurveLUT;
+	} ExposureCompensationCurve;
 
 	FSubstrateViewDebugData SubstrateViewDebugData;
 
@@ -411,8 +423,8 @@ public:
 #if RHI_RAYTRACING
 	// Invalidates cached results related to the path tracer so accumulated rendering can start over
 	void PathTracingInvalidate(bool InvalidateAnimationStates = true);
-	virtual uint32 GetPathTracingSampleIndex() const override;
-	virtual uint32 GetPathTracingSampleCount() const override;
+	uint32 GetPathTracingSampleIndex() const;
+	uint32 GetPathTracingSampleCount() const;
 
 	// Keeps track of the internal path tracer state
 	TPimplPtr<FPathTracingState> PathTracingState;
@@ -479,12 +491,6 @@ public:
 	bool bLumenSceneDataAdded;
 	float LumenSurfaceCacheResolution;
 
-	// call after OnFrameRenderingSetup()
-	virtual uint32 GetCurrentTemporalAASampleIndex() const
-	{
-		return TemporalAASampleIndex;
-	}
-
 	// Returns the index of the frame with a desired power of two modulus.
 	inline uint32 GetFrameIndex(uint32 Pow2Modulus) const
 	{
@@ -512,18 +518,7 @@ public:
 	}
 
 	// to make rendering more deterministic
-	virtual void ResetViewState()
-	{
-		TemporalAASampleIndex = 0;
-		FrameIndex = 0;
-		OutputFrameIndex = 0;
-		DistanceFieldTemporalSampleIndex = 0;
-		PreExposure = 1.f;
-
-		ResetVolumetricFogState();
-
-		ReleaseRHI();
-	}
+	virtual void ResetViewState() override;
 
 	void SetupDistanceFieldTemporalOffset(const FSceneViewFamily& Family)
 	{
@@ -673,12 +668,20 @@ public:
 
 	FRHITexture* GetExposureCompensationCurveLUT() const
 	{
-		return ExposureCompensationCurveLUT.Texture;
+		return ExposureCompensationCurveLUT;
 	}
 
+	/**
+	 * Samples the exposure compensation curve and hands the values to the render thread.
+	 * Resamples only when the curve, its sampling parameters or its contents changed, so a steady state frame does no work.
+	 */
 	virtual void SetExposureCompensationCurve(UCurveFloat* NewCurve) override;
 
-	void UpdateExposureCompensationCurveLUT(FRHICommandList& RHICmdList, UCurveFloat* Curve);
+	/**
+	 * Unregisters the curve edit delegate and drops the sampled state.
+	 * Game thread only, so the deferred destructor cannot do this.
+	 */
+	void ReleaseExposureCompensationCurve();
 
 	bool HasValidTonemappingLUT() const
 	{
@@ -726,11 +729,6 @@ public:
 
 	// FSceneViewStateInterface
 	RENDERER_API virtual void Destroy() override;
-
-	virtual FSceneViewState* GetConcreteViewState() override
-	{
-		return this;
-	}
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
@@ -791,11 +789,6 @@ public:
 		return ShareOriginUniqueID;
 	}
 
-	uint32 GetOcclusionFrameCounter() const
-	{
-		return OcclusionFrameCounter;
-	}
-
 	virtual SIZE_T GetSizeBytes() const override;
 	uint64 GetGPUSizeBytes(bool bLogSizes = false) const;
 
@@ -811,7 +804,7 @@ public:
 
 	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution) override;
 	virtual void RemoveLumenSceneData(FSceneInterface* InScene) override;
-	virtual bool HasLumenSceneData() const override;
+	bool HasLumenSceneData() const;
 
 	struct FOcclusion
 	{

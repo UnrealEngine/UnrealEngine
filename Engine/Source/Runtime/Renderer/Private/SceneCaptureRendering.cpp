@@ -1047,7 +1047,13 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 			{
 				if (const FSceneViewState* SourceViewState = GetSceneViewState(SourceView))
 				{
-					ViewState->TemporalAASampleIndex = SourceViewState->TemporalAASampleIndex;
+					// A capture that renders every frame can still be in flight on the render thread with this view state.
+					// This lands before either view state increments, so the value set here is not the one the next frame uses.
+					SceneRenderBuilder.AddRenderCommand(
+						[ViewState, SourceViewState](FRHICommandListImmediate&)
+						{
+							ViewState->TemporalAASampleIndex = SourceViewState->TemporalAASampleIndex;
+						});
 				}
 			}
 		}

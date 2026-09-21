@@ -878,6 +878,45 @@ static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSc
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.BloomFFTKernel.Spectral);
 }
 
+void FSceneViewState::Destroy()
+{
+	ReleaseExposureCompensationCurve();
+
+	if (SplitScreenDebugViewState)
+	{
+		SplitScreenDebugViewState->Destroy();
+		SplitScreenDebugViewState = nullptr;
+	}
+
+	// Defer deletion of the view state until the rendering thread is done with it.
+	ENQUEUE_RENDER_COMMAND(FSceneViewState_Destroy)([this](FRHICommandListImmediate&)
+	{
+		ReleaseResource();
+
+		delete this;
+	});
+}
+
+void FSceneViewState::ResetViewState()
+{
+	check(IsInGameThread());
+
+	ReleaseExposureCompensationCurve();
+
+	ENQUEUE_RENDER_COMMAND(ResetViewState)([this](FRHICommandListImmediate&)
+	{
+		TemporalAASampleIndex = 0;
+		FrameIndex = 0;
+		OutputFrameIndex = 0;
+		DistanceFieldTemporalSampleIndex = 0;
+		PreExposure = 1.f;
+
+		ResetVolumetricFogState();
+
+		ReleaseRHI();
+	});
+}
+
 void FSceneViewState::SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror)
 {
 	ENQUEUE_RENDER_COMMAND(ViewStateSystemMemoryBackup)([&](FRHICommandListImmediate& RHICmdList)

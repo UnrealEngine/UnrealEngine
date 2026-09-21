@@ -127,7 +127,11 @@ public:
 
 public:
 	/** @return	the derived view state object */
-	virtual FSceneViewState* GetConcreteViewState () = 0;
+	UE_DEPRECATED(6.0, "The renderer resolves its own view state; this always returns null now")
+	FSceneViewState* GetConcreteViewState()
+	{
+		return nullptr;
+	}
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) = 0;
 
@@ -182,13 +186,20 @@ public:
 	virtual FVector2f GetVolumetricCloudTextureUVScale() const = 0;
 	virtual FVector2f GetVolumetricCloudTextureUVMax() const = 0;
 
-	//
-	virtual uint32 GetCurrentTemporalAASampleIndex() const = 0;
+	UE_DEPRECATED(6.0, "GetCurrentTemporalAASampleIndex is now internal to the Renderer")
+	uint32 GetCurrentTemporalAASampleIndex() const
+	{
+		return 0;
+	}
 
 	/**
 	 * returns the distance field temporal sample index
 	 */
-	virtual uint32 GetDistanceFieldTemporalSampleIndex() const = 0;
+	UE_DEPRECATED(6.0, "GetDistanceFieldTemporalSampleIndex is now internal to the Renderer")
+	uint32 GetDistanceFieldTemporalSampleIndex() const
+	{
+		return 0;
+	}
 
 	/** Tells if the eye adaptation buffer exists without attempting to allocate it. */
 	bool HasValidEyeAdaptationBuffer() const { return bValidEyeAdaptationBuffer; }
@@ -214,18 +225,30 @@ public:
 	/** 
 	 * returns the occlusion frame counter 
 	 */
-	virtual uint32 GetOcclusionFrameCounter() const = 0;
+	UE_DEPRECATED(6.0, "GetOcclusionFrameCounter is now internal to the Renderer")
+	uint32 GetOcclusionFrameCounter() const
+	{
+		return 0;
+	}
 
 #if RHI_RAYTRACING
 	/**
 	* returns the path tracer sample index
 	*/
-	virtual uint32 GetPathTracingSampleIndex() const = 0;
+	UE_DEPRECATED(6.0, "GetPathTracingSampleIndex is now internal to the Renderer")
+	uint32 GetPathTracingSampleIndex() const
+	{
+		return 0;
+	}
 
 	/**
 	* returns the path tracer sample count
 	*/
-	virtual uint32 GetPathTracingSampleCount() const = 0;
+	UE_DEPRECATED(6.0, "GetPathTracingSampleCount is now internal to the Renderer")
+	uint32 GetPathTracingSampleCount() const
+	{
+		return 0;
+	}
 
 	virtual void SetLandscapeRayTracingStates(TPimplPtr<FLandscapeRayTracingStateList>&& InLandscapeRayTracingStates) = 0;
 	virtual FLandscapeRayTracingStateList* GetLandscapeRayTracingStates() const = 0;
@@ -234,7 +257,11 @@ public:
 	/** Similar to above, but adds Lumen Scene Data */
 	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution = 1.0f) {}
 	virtual void RemoveLumenSceneData(FSceneInterface* InScene) {}
-	virtual bool HasLumenSceneData() const = 0;
+	UE_DEPRECATED(6.0, "HasLumenSceneData is now internal to the Renderer")
+	bool HasLumenSceneData() const
+	{
+		return false;
+	}
 	
 	/**
 	* Scene view state mirroring to system memory, useful for offline high resolution tiled rendering (such as via Movie Render Queue).

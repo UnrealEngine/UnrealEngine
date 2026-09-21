@@ -543,39 +543,6 @@ FVector2f GetExposureCompensationCurveLUTScaleBias()
 	return FVector2f(Scale, Bias);
 }
 
-void BeginUpdateExposureCompensationCurveLUT(TArrayView<FViewInfo> Views, FUpdateExposureCompensationCurveLUTTaskData* TaskData)
-{
-	TaskData->Task = LaunchSceneRenderTask(TEXT("UpdateExposureCompensationCurveLUTs"),
-		[TaskData, Views]
-		{
-			TaskData->CmdList = new FRHICommandList();
-			TaskData->CmdList->SwitchPipeline(ERHIPipeline::Graphics);
-
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-			{
-				const FViewInfo& View = Views[ViewIndex];
-				if (View.ViewState != nullptr)
-				{
-					View.ViewState->UpdateExposureCompensationCurveLUT(*TaskData->CmdList, View.FinalPostProcessSettings.AutoExposureBiasCurve);
-				}
-			}
-
-			TaskData->CmdList->FinishRecording();
-		});
-}
-
-void FinishUpdateExposureCompensationCurveLUT(FRHICommandListImmediate& RHICmdList, FUpdateExposureCompensationCurveLUTTaskData* TaskData)
-{
-	if (TaskData->Task.IsValid())
-	{
-		TaskData->Task.Wait();
-		TaskData->Task = {};
-
-		RHICmdList.QueueAsyncCommandListSubmit(TaskData->CmdList);
-		TaskData->CmdList = nullptr;
-	}
-}
-
 static bool IsCurveLUTUsed(const FViewInfo& View)
 {
 	const bool IsDebugViewMode = IsAutoExposureDebugMode(View);
@@ -821,110 +788,117 @@ float GetEyeAdaptationFixedExposure(const FViewInfo& View)
 	return ExposureScale * Parameters.ExposureCompensationSettings;
 }
 
-static FTextureRHIRef CreateCurveLUT(FRHICommandList& RHICmdList, UCurveFloat* Curve, float MinX, float MaxX, int32 NumSamples)
-{
-	TArray<FFloat16> Data;
-	Data.SetNumUninitialized(NumSamples);
-
-	const float Delta = (MaxX - MinX) / (NumSamples - 1);
-
-	for (int32 Index = 0; Index < NumSamples; ++Index)
-	{
-		const float LuminanceEV100 = MinX + Delta * Index;
-
-		const float Bias = Curve->GetFloatValue(LuminanceEV100);
-
-		FFloat16& Value = Data[Index];
-		Value = FMath::Pow(2.0f, Bias);
-	}
-
-	FResourceBulkDataArrayView BulkDataInterface(Data);
-
-	const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("ExposureCompensationCurveLUT"), NumSamples, 1, PF_R16F)
-		.SetFlags(ETextureCreateFlags::ShaderResource)
-		.SetInitActionBulkData(&BulkDataInterface);
-
-	return RHICmdList.CreateTexture(Desc);
-}
-
+// Bumped on the game thread when any exposure compensation curve is edited, so an edit resamples every view state.
 static uint32 GlobalExposureCompensationCurveLUTVersion = 0;
-
-static void BumpGlobalExposureCompensationCurveLUTVersion()
-{
-	ENQUEUE_RENDER_COMMAND(BumpExposureCompensationCurveLUTVersionCommand)(
-		[](FRHICommandListImmediate& RHICmdList)
-		{
-			++GlobalExposureCompensationCurveLUTVersion;
-		});
-}
 
 void FSceneViewState::SetExposureCompensationCurve(UCurveFloat* NewCurve)
 {
 	check(IsInGameThread());
 
-	// Use OnUpdateCurve delegate to get notified about changes to the curves.
-	// At the moment the render thread is informed that curve LUTs need to be update by bumping a global version number.
-	// TODO: could setup a more fine grained invalidation mechanism.
-
-#if WITH_EDITORONLY_DATA
 	if (!CVarEyeAdaptationExposureCompensationCurveLUT.GetValueOnAnyThread())
 	{
 		NewCurve = nullptr;
 	}
 
-	if (ExposureCompensationCurveLUT.Curve_GameThread != NewCurve)
+	FExposureCompensationCurveState& CurveState = ExposureCompensationCurve;
+
+#if WITH_EDITORONLY_DATA
+	if (CurveState.Curve != NewCurve)
 	{
-		if (ExposureCompensationCurveLUT.Curve_GameThread.IsValid()
-			&& ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.IsValid())
+		if (CurveState.Curve.IsValid() && CurveState.UpdateDelegateHandle.IsValid())
 		{
-			ExposureCompensationCurveLUT.Curve_GameThread->OnUpdateCurve.Remove(ExposureCompensationCurveLUT.CurveUpdateDelegateHandle);
-			ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.Reset();
+			CurveState.Curve->OnUpdateCurve.Remove(CurveState.UpdateDelegateHandle);
+			CurveState.UpdateDelegateHandle.Reset();
 		}
 
-		ExposureCompensationCurveLUT.Curve_GameThread = NewCurve;
+		CurveState.Curve = NewCurve;
 
-		if (ExposureCompensationCurveLUT.Curve_GameThread.IsValid())
+		if (CurveState.Curve.IsValid())
 		{
-			ExposureCompensationCurveLUT.CurveUpdateDelegateHandle = ExposureCompensationCurveLUT.Curve_GameThread->OnUpdateCurve.AddLambda([](UCurveBase* /*Curve*/, EPropertyChangeType::Type /*ChangeType*/) { BumpGlobalExposureCompensationCurveLUTVersion(); });
+			CurveState.UpdateDelegateHandle = CurveState.Curve->OnUpdateCurve.AddLambda(
+				[](UCurveBase* /*Curve*/, EPropertyChangeType::Type /*ChangeType*/)
+				{
+					check(IsInGameThread());
+					++GlobalExposureCompensationCurveLUTVersion;
+				});
 		}
 	}
 #endif
+
+	// A single sample would divide by zero building the sample positions, so treat it as having no curve.
+	const int32 NumSamples = CVarEyeAdaptationExposureCompensationCurveLUTNumSamples.GetValueOnAnyThread();
+	const bool bHasCurve = NewCurve != nullptr && NumSamples > 1;
+
+	// Only compare inputs that were actually used, so a parameter change cannot invalidate a LUT that was never built.
+	const FObjectKey NewCurveKey = bHasCurve ? FObjectKey(NewCurve) : FObjectKey();
+	const int32 NewNumSamples = bHasCurve ? NumSamples : 0;
+	const float NewMinX = bHasCurve ? CVarEyeAdaptationExposureCompensationCurveLUTMinX.GetValueOnAnyThread() : 0.0f;
+	const float NewMaxX = bHasCurve ? CVarEyeAdaptationExposureCompensationCurveLUTMaxX.GetValueOnAnyThread() : 0.0f;
+	const uint32 NewVersion = bHasCurve ? GlobalExposureCompensationCurveLUTVersion : 0;
+
+	if (CurveState.SampledCurve == NewCurveKey
+		&& CurveState.SampledNumSamples == NewNumSamples
+		&& CurveState.SampledMinX == NewMinX
+		&& CurveState.SampledMaxX == NewMaxX
+		&& CurveState.SampledVersion == NewVersion)
+	{
+		return;
+	}
+
+	CurveState.SampledCurve = NewCurveKey;
+	CurveState.SampledNumSamples = NewNumSamples;
+	CurveState.SampledMinX = NewMinX;
+	CurveState.SampledMaxX = NewMaxX;
+	CurveState.SampledVersion = NewVersion;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(SampleExposureCompensationCurve);
+
+	// Sampled here rather than on a render task because the game thread owns the curve and can edit it.
+	TArray<FFloat16> Samples;
+	if (bHasCurve)
+	{
+		Samples.SetNumUninitialized(NewNumSamples);
+
+		const float Delta = (NewMaxX - NewMinX) / (NewNumSamples - 1);
+		for (int32 Index = 0; Index < NewNumSamples; ++Index)
+		{
+			const float LuminanceEV100 = NewMinX + Delta * Index;
+			Samples[Index] = FMath::Pow(2.0f, NewCurve->GetFloatValue(LuminanceEV100));
+		}
+	}
+
+	ENQUEUE_RENDER_COMMAND(SetExposureCompensationCurveLUT)(
+		[this, Samples = MoveTemp(Samples)](FRHICommandListImmediate& RHICmdList)
+		{
+			if (Samples.IsEmpty())
+			{
+				ExposureCompensationCurveLUT = nullptr;
+			}
+			else
+			{
+				FResourceBulkDataArrayView BulkDataInterface(Samples);
+
+				const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("ExposureCompensationCurveLUT"), Samples.Num(), 1, PF_R16F)
+					.SetFlags(ETextureCreateFlags::ShaderResource)
+					.SetInitActionBulkData(&BulkDataInterface);
+
+				ExposureCompensationCurveLUT = RHICmdList.CreateTexture(Desc);
+			}
+		});
 }
 
-void FSceneViewState::UpdateExposureCompensationCurveLUT(FRHICommandList& RHICmdList, UCurveFloat* Curve)
+void FSceneViewState::ReleaseExposureCompensationCurve()
 {
-	if (!CVarEyeAdaptationExposureCompensationCurveLUT.GetValueOnRenderThread())
-	{
-		Curve = nullptr;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateExposureCompensationCurveLUT);
-
-	const float MinX = CVarEyeAdaptationExposureCompensationCurveLUTMinX.GetValueOnRenderThread();
-	const float MaxX = CVarEyeAdaptationExposureCompensationCurveLUTMaxX.GetValueOnRenderThread();
-	const int32 NumSamples = FMath::Max(1, CVarEyeAdaptationExposureCompensationCurveLUTNumSamples.GetValueOnRenderThread());
-
-	bool bNeedToUpdate = false;
-	bNeedToUpdate |= (ExposureCompensationCurveLUT.Texture == nullptr || ExposureCompensationCurveLUT.Texture->GetSizeX() != NumSamples);
-	bNeedToUpdate |= (ExposureCompensationCurveLUT.Curve != Curve);
-#if WITH_EDITORONLY_DATA
-	bNeedToUpdate |= (ExposureCompensationCurveLUT.Version != GlobalExposureCompensationCurveLUTVersion);
-#endif
-	
-	if (Curve != nullptr && bNeedToUpdate)
-	{
-		ExposureCompensationCurveLUT.Texture = CreateCurveLUT(RHICmdList, Curve, MinX, MaxX, NumSamples);
+	check(IsInGameThread());
 
 #if WITH_EDITORONLY_DATA
-		ExposureCompensationCurveLUT.Version = GlobalExposureCompensationCurveLUTVersion;
-#endif
-	}
-	else if (Curve == nullptr)
+	if (ExposureCompensationCurve.Curve.IsValid() && ExposureCompensationCurve.UpdateDelegateHandle.IsValid())
 	{
-		ExposureCompensationCurveLUT.Texture = nullptr;
+		ExposureCompensationCurve.Curve->OnUpdateCurve.Remove(ExposureCompensationCurve.UpdateDelegateHandle);
 	}
+#endif
 
-	ExposureCompensationCurveLUT.Curve = Curve;
+	ExposureCompensationCurve = FExposureCompensationCurveState();
 }
 
 //////////////////////////////////////////////////////////////////////////

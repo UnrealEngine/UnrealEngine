@@ -397,7 +397,7 @@ static FSSAOShaderParameters GetSSAOShaderParameters(
 
 	if (View.ViewState)
 	{
-		TemporalOffset = (View.ViewState->GetCurrentTemporalAASampleIndex() % 8) * FVector2D(2.48f, 7.52f) / (float)RandomizationSize.X;
+		TemporalOffset = (View.ViewState->TemporalAASampleIndex % 8) * FVector2D(2.48f, 7.52f) / (float)RandomizationSize.X;
 	}
 	const float HzbStepMipLevelFactorValue = FMath::Clamp(FSSAOHelper::GetAmbientOcclusionStepMipLevelFactor(), 0.0f, 100.0f);
 	const float InvAmbientOcclusionDistance = 1.0f / FMath::Max(Settings.AmbientOcclusionDistance_DEPRECATED, KINDA_SMALL_NUMBER);
