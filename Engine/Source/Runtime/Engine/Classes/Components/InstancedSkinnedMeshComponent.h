@@ -12,11 +12,15 @@
 #include "Matrix3x4.h"
 #include "MeshComponentDebugRenderingDefines.h"
 #include "SkinningSceneExtensionProxy.h"
-#include "InstancedSkinnedMeshComponent.generated.h"
+#include "UObject/ObjectMacros.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 #include "PhysicsEngine/AggregateGeom.h"
 #endif
+#endif
+
+#include "InstancedSkinnedMeshComponent.generated.h"
 
 class FPrimitiveSceneProxy;
 class USkinnedMeshComponent;
@@ -27,6 +31,7 @@ struct FAnimBankRecordHandle;
 struct FPrimitiveSceneDesc;
 struct FBoneAttachmentSocket;
 struct FNavigableGeometryExport;
+struct FKAggregateGeom;
 class FInstancedMeshComponentBodies;
 
 USTRUCT()

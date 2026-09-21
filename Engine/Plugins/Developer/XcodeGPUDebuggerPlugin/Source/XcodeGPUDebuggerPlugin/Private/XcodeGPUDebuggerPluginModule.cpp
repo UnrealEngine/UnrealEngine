@@ -13,6 +13,7 @@
 #include "UnrealClient.h"
 #include "GeneralProjectSettings.h"
 #include "IMetalDynamicRHI.h"
+#include "Slate/SceneViewport.h"
 
 #if WITH_EDITOR
 #include "Editor.h"

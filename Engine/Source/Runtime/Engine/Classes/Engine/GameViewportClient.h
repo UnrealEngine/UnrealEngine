@@ -2,31 +2,35 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Delegates/IDelegateInstance.h"
-#include "UObject/ObjectMacros.h"
-#include "InputCoreTypes.h"
-#include "Engine/EngineBaseTypes.h"
-#include "UObject/ScriptMacros.h"
-#include "Input/PopupMethodReply.h"
-//#include "Widgets/SWidget.h"
-//#include "Widgets/SOverlay.h"
-#include "ShowFlags.h"
+#include "AudioDeviceHandle.h"
+#include "Engine/GameViewportDelegates.h"
 #include "Engine/ScriptViewportClient.h"
 #include "Engine/ViewportSplitScreen.h"
-#include "Engine/TitleSafeZone.h"
-#include "Engine/GameViewportDelegates.h"
+#include "ShowFlags.h"
+#include "UObject/ObjectMacros.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "CoreMinimal.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Engine/DebugDisplayProperty.h"
-#include "UObject/SoftObjectPath.h"
-#include "StereoRendering.h"
-#include "AudioDeviceHandle.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/TitleSafeZone.h"
+#include "Input/PopupMethodReply.h"
+#include "InputCoreTypes.h"
 #include "Slate/SceneViewport.h"
+#include "StereoRendering.h"
+#include "UObject/ScriptMacros.h"
+#include "UObject/SoftObjectPath.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/SWidget.h"
+#endif
 
 #include "GameViewportClient.generated.h"
 
 class FCanvas;
 class FSceneView;
 class FSceneViewport;
+class FViewport;
 class IGameLayerManager;
 class SGameLayerManager;
 class SOverlay;
@@ -38,6 +42,7 @@ class UGameInstance;
 class ULocalPlayer;
 class UNetDriver;
 struct FMargin;
+struct FInputKeyEventArgs;
 
 enum class EViewStatusForScreenPercentage;
 
@@ -696,15 +701,8 @@ public:
 	/** The show flags used by the viewport's players. */
 	FEngineShowFlags EngineShowFlags;
 
-	union
-	{
-		/** The platform-specific viewport which this viewport client is attached to. */
-		FSceneViewport* Viewport;
-
-		/** The platform-specific viewport frame which this viewport is contained by. */
-		UE_DEPRECATED(5.8, "ViewportFrame is deprecated. Use the Viewport member instead.")
-		FSceneViewport* ViewportFrame;
-	};
+	/** The platform-specific viewport which this viewport client is attached to. */
+	FSceneViewport* Viewport;
 
 	/**
 	 * Controls suppression of the blue transition text messages 
@@ -889,16 +887,6 @@ public:
 	 * @param WindowMode What window mode do we want to st the display to.
 	 */
 	ENGINE_API bool SetDisplayConfiguration( const FIntPoint* Dimensions, EWindowMode::Type WindowMode);
-
-	UE_DEPRECATED(5.4, "SetVirtualCursorWidget is deprecated, use SetSoftwareCursorWidget instead.")
-	ENGINE_API void SetVirtualCursorWidget(EMouseCursor::Type Cursor, class UObject* Widget);
-
-	/** Add a Widget to use for specified cursor type*/
-	UE_DEPRECATED(5.4, "AddSoftwareCursorFromSlateWidget is deprecated, use SetSoftwareCursorWidget instead.")
-	ENGINE_API void AddSoftwareCursorFromSlateWidget(EMouseCursor::Type InCursorType, TSharedPtr<SWidget> CursorWidgetPtr);
-
-	UE_DEPRECATED(5.4, "AddSoftwareCursor is deprecated, use SetSoftwareCursorWidget instead and pass the Created Widget instead of the UserWidget Class.")
-	ENGINE_API void AddSoftwareCursor(EMouseCursor::Type Cursor, const FSoftClassPath& CursorClass);
 
 	/** Add a Widget to use for specified cursor type*/
 	ENGINE_API void SetSoftwareCursorWidget(EMouseCursor::Type InCursorType, class UObject* Widget);
