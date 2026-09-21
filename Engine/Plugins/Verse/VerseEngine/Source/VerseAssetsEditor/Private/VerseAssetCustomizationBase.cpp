@@ -206,6 +206,50 @@ namespace VerseAssetCustomizationBasePrivate
 		OutAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(AssetPath);
 		return OutAssetData.IsValid();
 	}
+
+	/**
+	 * Reads the asset path off the verse::asset wrapper, bypassing the AssetForEditor child handle.
+	 *
+	 * @return The shared path, or an empty string when the property holds no asset
+	 */
+	static FString GetAssetPathFromRawData(const TSharedPtr<IPropertyHandle>& Handle)
+	{
+		if (!Handle.IsValid() || !Handle->IsValidHandle())
+		{
+			return FString();
+		}
+
+		TArray<void*> RawData;
+		Handle->AccessRawData(RawData);
+		if (RawData.IsEmpty())
+		{
+			return FString();
+		}
+		
+		FString AssetPath;
+		bool bWasSet = false;
+		// Handle multiselection
+		for (void* Data : RawData)
+		{
+			verse::asset** AssetPtrRawData = static_cast<verse::asset**>(Data);
+			verse::asset* AssetPtr = AssetPtrRawData ? *AssetPtrRawData : nullptr;
+			if (!AssetPtr)
+			{
+				return FString();
+			}
+			if (!bWasSet)
+			{
+				AssetPath = AssetPtr->GetSoftObjectPtr().ToString();
+				bWasSet = true;
+			}
+			else if (AssetPath != AssetPtr->GetSoftObjectPtr().ToString())
+			{
+				return FString();
+			}
+		}
+
+		return AssetPath;
+	}
 } // namespace VerseAssetCustomizationBasePrivate
 
 void VerseAssetCustomizationUtils::ExpandVerseAssetBaseClasses(const TArray<TObjectKey<UClass>>& BaseClasses, TArray<UClass*>& OutAllClasses)
@@ -327,6 +371,10 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 			.OnShouldSetAsset_Lambda([](const FAssetData&)-> bool { return false; })
 			// Instead, using SetPropAsset to apply the value
 			.OnObjectChanged(FOnSetObject::CreateSP(this, &FVerseAssetCustomizationBase::OnAssetPicked))
+			.ObjectPath(TAttribute<FString>::CreateLambda([WeakPropertyHandle = TWeakPtr<IPropertyHandle>(PropertyHandle)]
+			{
+				return VerseAssetCustomizationBasePrivate::GetAssetPathFromRawData(WeakPropertyHandle.Pin());
+			}))
 		]
 		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseAssetCustomizationBase::OnCopy)))
 		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseAssetCustomizationBase::OnPaste),
@@ -404,14 +452,10 @@ void FVerseAssetCustomizationBase::SetValueAsNewVerseAsset(
 
 void FVerseAssetCustomizationBase::OnCopy() const
 {
-	if (!AssetPropertyHandle.IsValid() || !AssetPropertyHandle->IsValidHandle())
+	const FString RawValue = VerseAssetCustomizationBasePrivate::GetAssetPathFromRawData(PropertyHandle);
+	if (!RawValue.IsEmpty())
 	{
-		return;
-	}
-	FString Value;
-	if (AssetPropertyHandle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
-	{
-		FPropertyEditorClipboard::ClipboardCopy(*Value);
+		FPropertyEditorClipboard::ClipboardCopy(*RawValue);
 	}
 }
 
