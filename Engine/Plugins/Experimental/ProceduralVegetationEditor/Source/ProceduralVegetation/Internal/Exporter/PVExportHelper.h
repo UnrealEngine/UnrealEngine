@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 
 #include "Misc/EnumClassFlags.h"
+#include "Params/PVExportParams.h"
 
 namespace UE::Geometry
 {
@@ -192,6 +193,32 @@ namespace PV::Export
 		EExportMeshStage CurrentStage = EExportMeshStage::Max;
 		float TotalProgress = 0.0f;
 		float CurrentProgress = 0.0f;
+	};
+
+	struct FPVExportOptions
+	{
+		bool bShouldExportFoliage = true;
+
+		bool bCreateFoliageBones = true;
+
+		struct
+		{
+			bool bEnable = true;
+			ENaniteShapePreservation ShapePreservation = ENaniteShapePreservation::None;
+			bool bBuildAssemblies = true;
+		} Nanite;
+
+		bool bEnableCollision = true;
+		EPVCollisionGeneration CollisionGeneration = EPVCollisionGeneration::AllGenerations;
+
+		// Clear when the mesh is regenerated rather than authored, so writing it stays out of the undo buffer.
+		bool bTransactional = true;
+
+		bool bAddDynamicWind = true;
+
+		TObjectPtr<const UPVWindSettings> WindSettings = nullptr;
+
+		TObjectPtr<UPhysicsAsset> PhysicsAsset = nullptr;
 	};
 }
 

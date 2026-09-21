@@ -42,4 +42,7 @@ class FPVFoliageGeneratorElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+
+	// Package creation and UStaticMesh::Build both assert on the game thread.
+	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 };
