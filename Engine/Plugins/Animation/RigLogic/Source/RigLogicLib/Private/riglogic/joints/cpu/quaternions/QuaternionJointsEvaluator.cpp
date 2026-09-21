@@ -2,10 +2,6 @@
 
 #include "riglogic/joints/cpu/quaternions/QuaternionJointsEvaluator.h"
 
-#include "riglogic/SerializationContext.h"
-#include "riglogic/riglogic/RigMetadata.h"
-#include "riglogic/system/simd/Utils.h"
-
 namespace rl4 {
 
 QuaternionJointsEvaluator::QuaternionJointsEvaluator(CalculationStrategyPointer strategy_,
@@ -31,11 +27,8 @@ std::uint32_t QuaternionJointsEvaluator::getJointDeltaValueCountForLOD(std::uint
 }
 
 void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
-    // Container-bounded iteration; see the canonical note in BPCMJointsEvaluator.cpp.
-    for (const auto& jointGroup : jointGroups) {
-        if (jointGroup.rowCount != 0u) {
-            strategy->calculate(jointGroup, inputs->getInputBuffer(), outputs->getOutputBuffer(), lod);
-        }
+    for (std::size_t i = {}; i < jointGroups.size(); ++i) {
+        calculate(inputs, outputs, lod, static_cast<std::uint16_t>(i));
     }
 }
 
@@ -43,10 +36,6 @@ void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs,
                                           JointsOutputInstance* outputs,
                                           std::uint16_t lod,
                                           std::uint16_t jointGroupIndex) const {
-    // Unclamped public-API path; see the canonical note in BPCMJointsEvaluator.cpp.
-    if (jointGroupIndex >= jointGroups.size()) {
-        return;
-    }
     const auto& jointGroup = jointGroups[jointGroupIndex];
     if (jointGroup.rowCount != 0u) {
         strategy->calculate(jointGroup, inputs->getInputBuffer(), outputs->getOutputBuffer(), lod);
@@ -55,13 +44,6 @@ void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs,
 
 void QuaternionJointsEvaluator::load(BoundedInputArchive& archive) {
     archive(jointGroups);
-    // Validate deserialized LOD sub-sizes/indices before evaluation walks them (see StorageValidator).
-    const SerializationContext* context = static_cast<SerializationContext*>(archive.getUserData());
-    if (!RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageValidator, bool>(*context->config,
-                                                                                                  jointGroups,
-                                                                                                  *context->metadata)) {
-        archive.markMalformed();
-    }
 }
 
 void QuaternionJointsEvaluator::save(terse::BinaryOutputArchive<BoundedIOStream>& archive) {

@@ -46,16 +46,7 @@ public:
     }
 
     bool isOk() {
-        // BaseArchive carries its own malformed state (e.g. an invalid bool wire byte) - shadowing
-        // isOk() must not mask it.
-        return !malformed && BaseArchive::isOk();
-    }
-
-    // Flag corruption from a higher-level check boundSize() cannot express (e.g. a deserialized offset outside its
-    // container). Flagging does not abort deserialization: restore() streams the whole chain and then bails on
-    // isOk() before any RigLogicImpl is built, so a flagged evaluator is never evaluated.
-    void markMalformed() {
-        malformed = true;
+        return !malformed;
     }
 
     std::size_t boundSize(std::size_t size) {

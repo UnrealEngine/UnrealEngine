@@ -29,11 +29,6 @@ TSharedRef<IPropertyTypeCustomization> FPerPlatformEnumCustomization::MakeInstan
 	return MakeShareable(new FPerPlatformEnumCustomization(StaticEnum<ERigLogicFloatingPointType>()));
 }
 
-TSharedRef<IPropertyTypeCustomization> FPerPlatformEnumCustomization::MakeInstanceFloatingPointModel()
-{
-	return MakeShareable(new FPerPlatformEnumCustomization(StaticEnum<ERigLogicFloatingPointModel>()));
-}
-
 void FPerPlatformEnumCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	PropertyUtilities = StructCustomizationUtils.GetPropertyUtilities();

@@ -2,8 +2,6 @@
 
 #include "riglogic/joints/cpu/bpcm/BPCMJointsEvaluator.h"
 
-#include "riglogic/SerializationContext.h"
-#include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/system/simd/Utils.h"
 
 namespace rl4 {
@@ -35,16 +33,8 @@ std::uint32_t Evaluator::getJointDeltaValueCountForLOD(std::uint16_t lod) const 
 }
 
 void Evaluator::calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
-    if ((lod < storage.outputRowsPerLOD.size()) && (storage.outputRowsPerLOD[lod] == 0u)) {
-        return;
-    }
-    // Iterate the container directly: it is the authoritative bound (empty on a failed load), and a
-    // uint16_t loop index would wrap on a snapshot carrying more groups than the type addresses.
-    assert(strategy != nullptr);
-    for (const auto& jointGroup : jointGroups) {
-        if (jointGroup.rowCount != 0u) {
-            strategy->calculate(jointGroup, inputs->getInputBuffer(), outputs->getOutputBuffer(), lod);
-        }
+    for (std::size_t i = {}; i < storage.jointGroups.size(); ++i) {
+        calculate(inputs, outputs, lod, static_cast<std::uint16_t>(i));
     }
 }
 
@@ -53,12 +43,6 @@ void Evaluator::calculate(ControlsInputInstance* inputs,
                           std::uint16_t lod,
                           std::uint16_t jointGroupIndex) const {
     assert(strategy != nullptr);
-    // Unclamped public-API path (RigLogic::calculateJoints with an explicit group index), and a hostile
-    // snapshot can make the advertised jointGroupCount exceed the deserialized container - so this is
-    // reachable with well-behaved callers and must be a guard, not an assert.
-    if (jointGroupIndex >= jointGroups.size()) {
-        return;
-    }
     const auto& jointGroup = jointGroups[jointGroupIndex];
     if (jointGroup.rowCount != 0u) {
         strategy->calculate(jointGroup, inputs->getInputBuffer(), outputs->getOutputBuffer(), lod);
@@ -67,22 +51,9 @@ void Evaluator::calculate(ControlsInputInstance* inputs,
 
 void Evaluator::load(BoundedInputArchive& archive) {
     archive(storage);
-    const SerializationContext* context = static_cast<SerializationContext*>(archive.getUserData());
-    // Validate deserialized offsets/extents before StorageSnapshot forms raw pointers (see StorageValidator).
-    if (!RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageValidator, bool>(
-            *context->config,
-            storage,
-            *context->metadata,
-            context->config->rotationType)) {
-        archive.markMalformed();
-        // On load failure, clear joint groups metadata
-        jointGroups.clear();
-        return;
-    }
-    jointGroups = RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageSnapshot, Vector<JointGroupView>>(
-        *context->config,
-        storage,
-        memRes);
+    const Configuration* config = static_cast<Configuration*>(archive.getUserData());
+    RuntimeTemplateInstantiator instantiator{config};
+    jointGroups = instantiator.invoke<StorageSnapshot, Vector<JointGroupView>>(storage, memRes);
 }
 
 void Evaluator::save(terse::BinaryOutputArchive<BoundedIOStream>& archive) {

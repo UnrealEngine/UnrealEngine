@@ -21,7 +21,6 @@
 
 DEFINE_STAT(STAT_RigLogic_CalculationType);
 DEFINE_STAT(STAT_RigLogic_FloatingPointType);
-DEFINE_STAT(STAT_RigLogic_FloatingPointModel);
 DEFINE_STAT(STAT_RigLogic_MultiThreadMLCompute);
 DEFINE_STAT(STAT_RigLogic_LOD);
 DEFINE_STAT(STAT_RigLogic_RBFSolverCount);
@@ -148,7 +147,6 @@ static rl4::Configuration ConvertToRigLogicConfig(const FRigLogicConfiguration& 
 	rl4::Configuration Copy = {};
 	Copy.calculationType = static_cast<rl4::CalculationType>(Config.CalculationTypePerPlatform.GetEnumValue());
 	Copy.floatingPointType = static_cast<rl4::FloatingPointType>(ResolveFloatingPointType(Config.FloatingPointTypePerPlatform.GetEnumValue()));
-	Copy.floatingPointModel = static_cast<rl4::FloatingPointModel>(Config.FloatingPointModelPerPlatform.GetEnumValue());
 	Copy.loadJoints = Config.LoadJoints;
 	Copy.loadBlendShapes = Config.LoadBlendShapes;
 	Copy.loadAnimatedMaps = Config.LoadAnimatedMaps;
@@ -169,7 +167,6 @@ static void UpdateAppliedRigLogicConfig(FRigLogicConfiguration& Config, const rl
 	const rl4::Configuration& AppliedConfig = RigLogic->getConfiguration();
 	Config.CalculationTypePerPlatform = FPerPlatformERigLogicCalculationType(static_cast<ERigLogicCalculationType>(AppliedConfig.calculationType));
 	Config.FloatingPointTypePerPlatform = FPerPlatformERigLogicFloatingPointType(static_cast<ERigLogicFloatingPointType>(AppliedConfig.floatingPointType));
-	Config.FloatingPointModelPerPlatform = FPerPlatformERigLogicFloatingPointModel(static_cast<ERigLogicFloatingPointModel>(AppliedConfig.floatingPointModel));
 	Config.LoadJoints = AppliedConfig.loadJoints;
 	Config.LoadBlendShapes = AppliedConfig.loadBlendShapes;
 	Config.LoadAnimatedMaps = AppliedConfig.loadAnimatedMaps;
@@ -522,7 +519,6 @@ void FRigLogic::CollectCalculationStats(FRigInstance* Instance) const
 	RigLogic->collectCalculationStats(Instance->Unwrap(), &Stats);
 	SET_DWORD_STAT(STAT_RigLogic_CalculationType, Stats.calculationType);
 	SET_DWORD_STAT(STAT_RigLogic_FloatingPointType, Stats.floatingPointType);
-	SET_DWORD_STAT(STAT_RigLogic_FloatingPointModel, Stats.floatingPointModel);
 	SET_DWORD_STAT(STAT_RigLogic_MultiThreadMLCompute, CachedEnableMultiThreadMLCompute);
 	SET_DWORD_STAT(STAT_RigLogic_LOD, Instance->GetLOD());
 	SET_DWORD_STAT(STAT_RigLogic_RBFSolverCount, Stats.rbfSolverCount);

@@ -148,22 +148,13 @@ std::uint16_t JointBehaviorFilter::getJointGroupCount() const {
 
 void JointBehaviorFilter::copyInputIndices(std::uint16_t jointGroupIndex, ArrayView<std::uint16_t> dest) const {
     const auto inputIndices = reader->getJointGroupInputIndices(jointGroupIndex);
-    // The reader's count and the caller-sized dest can disagree; clamp - extd::copy's own bounds are debug-only.
-    const std::size_t count = std::min(inputIndices.size(), dest.size());
-    extd::copy(inputIndices.first(count), dest);
+    extd::copy(inputIndices, dest);
 }
 
 void JointBehaviorFilter::copyOutputIndices(std::uint16_t jointGroupIndex, ArrayView<std::uint16_t> dest) const {
     const auto outputIndices = reader->getJointGroupOutputIndices(jointGroupIndex);
-    // dest is sized from a separately computed row count while this writes the ENABLED entries of an
-    // independently read array - the two can disagree, so stop at dest.size(). No validator guards the
-    // filter; it reads the DNA reader directly.
     std::uint16_t* pDst = dest.data();
-    const std::uint16_t* const pEnd = dest.data() + dest.size();
     for (auto outputIndex : outputIndices) {
-        if (pDst == pEnd) {
-            break;
-        }
         if (isAttributeEnabled(outputIndex)) {
             *pDst++ = outputIndex;
         }
@@ -176,15 +167,9 @@ void JointBehaviorFilter::copyValues(std::uint16_t jointGroupIndex, ArrayView<fl
     const auto rowCount = outputIndices.size();
     const auto colCount = reader->getJointGroupInputIndices(jointGroupIndex).size();
     const auto safeRowCount = (colCount == 0u) ? std::size_t{} : std::min(rowCount, values.size() / colCount);
-    // safeRowCount bounds the SOURCE walk; dest needs its own bound (same disagreement as copyOutputIndices
-    // above) - stop once a full column-row no longer fits.
     float* pDst = dest.data();
-    const float* const pEnd = dest.data() + dest.size();
     for (std::size_t row = {}; row < safeRowCount; ++row) {
         if (isAttributeEnabled(outputIndices[row])) {
-            if (static_cast<std::size_t>(pEnd - pDst) < colCount) {
-                break;
-            }
             const auto rowOfValues = values.subview(row * colCount, colCount);
             extd::copy(rowOfValues, ArrayView<float>(pDst, colCount));
             pDst += rowOfValues.size();
@@ -194,6 +179,8 @@ void JointBehaviorFilter::copyValues(std::uint16_t jointGroupIndex, ArrayView<fl
 
 std::uint16_t JointBehaviorFilter::getRowCountForLOD(std::uint16_t jointGroupIndex, std::uint16_t lod) const {
     const auto lods = reader->getJointGroupLODs(jointGroupIndex);
+    assert(lods.size() == reader->getLODCount());
+
     std::uint16_t rowCount = {};
     if (lod >= lods.size()) {
         return rowCount;

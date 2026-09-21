@@ -48,9 +48,6 @@ private:
     std::uint16_t inputJointAttrCount;
     std::uint16_t outputJointAttrCount;
     dna::RotationUnit rotationUnit;
-    // True until fillStorage() runs - which only the DNA path does; build() uses this to decide
-    // whether the template discriminators come from the DNA-derived state or the snapshot metadata.
-    bool isRestore;
     TranslationType mlTranslationType;
     RotationType mlRotationType;
     ScaleType mlScaleType;

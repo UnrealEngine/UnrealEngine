@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <utility>
 #ifdef _MSC_VER
     #pragma warning(pop)
@@ -25,34 +24,17 @@ namespace {
 const float clampMin = 0.0f;
 const float clampMax = 1.0f;
 
-// The number of fully-populated rows: every row below this bound has a valid entry in each of the parallel
-// arrays that the forward/reverse evaluation subscribes to. Computed once at build time so the evaluation
-// paths can treat all stored row indices as in-bounds by construction, without per-row range checks.
-std::size_t computeRowCount(ConstArrayView<std::uint16_t> inputIndices,
-                            ConstArrayView<std::uint16_t> outputIndices,
-                            ConstArrayView<float> fromValues,
-                            ConstArrayView<float> toValues,
-                            ConstArrayView<float> slopeValues,
-                            ConstArrayView<float> cutValues) {
-    const std::size_t rows = std::min(
-        {inputIndices.size(), outputIndices.size(), fromValues.size(), toValues.size(), slopeValues.size(), cutValues.size()});
-    // Row indices are stored and evaluated as uint16_t, so saturate instead of letting the caller's narrowing cast wrap
-    // (65536 rows would otherwise truncate to 0 and silently present a fully-populated table as empty).
-    return std::min(rows, static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max()));
-}
-
 Vector<std::uint16_t> buildIntervalSkipMap(ConstArrayView<std::uint16_t> inputIndices,
                                            ConstArrayView<std::uint16_t> outputIndices,
-                                           std::size_t rowCount,
                                            MemoryResource* memRes) {
-    // rowCount is computeRowCount()'s min over all six parallel arrays, so every subscript below is in bounds.
-    Vector<std::uint16_t> intervalsRemaining{rowCount, {}, memRes};
-    for (std::size_t i = {}; i < rowCount;) {
+    assert(inputIndices.size() == outputIndices.size());
+    Vector<std::uint16_t> intervalsRemaining{inputIndices.size(), {}, memRes};
+    for (std::size_t i = {}; i < inputIndices.size();) {
         std::uint16_t intervalCount = 1u;
         const std::uint16_t currentInputIndex = inputIndices[i];
         const std::uint16_t currentOutputIndex = outputIndices[i];
         for (std::size_t j = i + 1ul;
-             (j < rowCount) && (currentInputIndex == inputIndices[j]) && (currentOutputIndex == outputIndices[j]);
+             (j < inputIndices.size()) && (currentInputIndex == inputIndices[j]) && (currentOutputIndex == outputIndices[j]);
              ++j) {
             intervalsRemaining[j] = intervalCount++;
         }
@@ -66,16 +48,12 @@ Vector<std::uint16_t> buildIntervalSkipMap(ConstArrayView<std::uint16_t> inputIn
 Vector<RangeMap> buildRangeMap(ConstArrayView<std::uint16_t> inputIndices,
                                ConstArrayView<float> fromValues,
                                ConstArrayView<float> toValues,
-                               std::size_t rowCount,
                                MemoryResource* memRes) {
-    if (rowCount == 0u) {
-        return Vector<RangeMap>{memRes};
-    }
     const std::size_t maxIndex = extd::maxOf(inputIndices);
     const std::size_t rangeMapCount = (maxIndex + 1ul);
     Vector<RangeMap> rangeMaps{rangeMapCount, RangeMap{memRes}, memRes};
 
-    for (std::size_t i = {}; i < rowCount; ++i) {
+    for (std::size_t i = {}; i < inputIndices.size(); ++i) {
         const std::size_t ri = inputIndices[i];
         auto& map = rangeMaps[ri];
         auto range = map.addRange(fromValues[i], toValues[i]);
@@ -88,7 +66,6 @@ Vector<RangeMap> buildRangeMap(ConstArrayView<std::uint16_t> inputIndices,
 }  // namespace
 
 ConditionalTable::ConditionalTable(MemoryResource* memRes) :
-    rowCount{},
     rangeMaps{memRes},
     intervalsRemaining{memRes},
     inputIndices{memRes},
@@ -110,20 +87,12 @@ ConditionalTable::ConditionalTable(Vector<std::uint16_t>&& inputIndices_,
                                    std::uint16_t inputCount_,
                                    std::uint16_t outputCount_,
                                    MemoryResource* memRes) :
-    rowCount{static_cast<std::uint16_t>(computeRowCount(ConstArrayView<std::uint16_t>{inputIndices_},
-                                                        ConstArrayView<std::uint16_t>{outputIndices_},
-                                                        ConstArrayView<float>{fromValues_},
-                                                        ConstArrayView<float>{toValues_},
-                                                        ConstArrayView<float>{slopeValues_},
-                                                        ConstArrayView<float>{cutValues_}))},
     rangeMaps{buildRangeMap(ConstArrayView<std::uint16_t>{inputIndices_},
                             ConstArrayView<float>{fromValues_},
                             ConstArrayView<float>{toValues_},
-                            rowCount,
                             memRes)},
     intervalsRemaining{buildIntervalSkipMap(ConstArrayView<std::uint16_t>{inputIndices_},
                                             ConstArrayView<std::uint16_t>{outputIndices_},
-                                            rowCount,
                                             memRes)},
     inputIndices{std::move(inputIndices_)},
     outputIndices{std::move(outputIndices_)},
@@ -136,10 +105,7 @@ ConditionalTable::ConditionalTable(Vector<std::uint16_t>&& inputIndices_,
 }
 
 std::uint16_t ConditionalTable::getRowCount() const {
-    // The validated row count, not inputIndices.size(): rowCount is the min over all six parallel arrays (and is
-    // saturated to uint16), so it is the only value the forward/reverse paths treat as fully populated. Returning the
-    // raw container size could both overstate the valid rows and wrap the narrowing cast above 65535.
-    return rowCount;
+    return static_cast<std::uint16_t>(inputIndices.size());
 }
 
 std::uint16_t ConditionalTable::getInputCount() const {
@@ -158,11 +124,10 @@ ConstArrayView<std::uint16_t> ConditionalTable::getOutputIndices() const {
     return outputIndices;
 }
 
-void ConditionalTable::calculateForward(const float* inputs, float* outputs, std::uint16_t requestedRowCount) const {
+void ConditionalTable::calculateForward(const float* inputs, float* outputs, std::uint16_t rowCount) const {
     std::fill_n(outputs, outputCount, 0.0f);
 
-    const std::uint16_t effectiveRowCount = std::min(requestedRowCount, rowCount);
-    for (std::uint16_t row = {}; row < effectiveRowCount; ++row) {
+    for (std::uint16_t row = {}; row < rowCount; ++row) {
         const float inValue = inputs[inputIndices[row]];
         const float from = fromValues[row];
         const float to = toValues[row];
@@ -184,14 +149,11 @@ void ConditionalTable::calculateForward(const float* inputs, float* outputs) con
     calculateForward(inputs, outputs, static_cast<std::uint16_t>(outputIndices.size()));
 }
 
-void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std::uint16_t requestedRowCount) const {
+void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std::uint16_t rowCount) const {
     std::fill_n(inputs, inputCount, 0.0f);
 
-    const std::uint16_t effectiveRowCount = std::min(requestedRowCount, rowCount);
-    auto isValidOutput = [this, outputs, effectiveRowCount](std::uint16_t row) {
-        // LOD filter: rows at or beyond the active LOD's row count do not participate. Subscripting below is
-        // safe by construction, as every stored row is bounded by the member rowCount (see computeRowCount).
-        if (row >= effectiveRowCount) {
+    auto isValidOutput = [this, outputs, rowCount](std::uint16_t row) {
+        if (row >= rowCount) {
             return false;
         }
         const std::uint16_t outIndex = outputIndices[row];
@@ -232,11 +194,9 @@ void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std
         return maxSolutionIndex;
     };
 
-    auto solveInput = [this, inputs, outputs, effectiveRowCount](ConstArrayView<std::uint16_t> rows) {
+    auto solveInput = [this, inputs, outputs, rowCount](ConstArrayView<std::uint16_t> rows) {
         for (auto row : rows) {
-            // LOD filter: skip rows beyond the active LOD's row count. Subscripting is safe by construction,
-            // as every stored row is bounded by the member rowCount (see computeRowCount).
-            if (row < effectiveRowCount) {
+            if (row < rowCount) {
                 const std::uint16_t inIndex = inputIndices[row];
                 const std::uint16_t outIndex = outputIndices[row];
                 const float from = fromValues[row];
@@ -255,12 +215,6 @@ void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std
     };
 
     for (const auto& map : rangeMaps) {
-        // buildRangeMap produces a dense array indexed by input control index, so any input index that no row
-        // uses yields a legitimately empty range map; findRangeWithMostSolutions returns 0 for it, so guard
-        // against subscripting ranges[0] on an empty map.
-        if (map.ranges.empty()) {
-            continue;
-        }
         const auto rangeIndex = findRangeWithMostSolutions(ConstArrayView<Range>{map.ranges});
         solveInput(ConstArrayView<std::uint16_t>{map.ranges[rangeIndex].rows});
     }

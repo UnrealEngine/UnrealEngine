@@ -356,45 +356,6 @@ struct VectorizedJointGroupLinearCalculationStrategy : public JointGroupLinearCa
     }
 };
 
-/*
- * Dispatches each joint group to the kernel width matching the block height its storage was
- * optimized for (see JointGroup::blockHeight). Each width runs the unchanged standard block
- * processors, just instantiated at 16 / 8 / 4 lanes, so small joint groups avoid the padding
- * of the widest block without degrading the tile shape (accumulator count) of large groups.
- * Widths that are not native on the current arm are synthesized by trimd's fallback wrappers,
- * but are never selected by the builder for such arms, so those branches stay cold.
- */
-template<typename T, typename TF512, typename TF256, typename TF128, class TRotationAdapter>
-struct MultiWidthJointGroupLinearCalculationStrategy : public JointGroupLinearCalculationStrategy {
-    TRotationAdapter rotationAdapter;
-
-    explicit MultiWidthJointGroupLinearCalculationStrategy(TRotationAdapter&& rotationAdapter_) :
-        rotationAdapter{std::move(rotationAdapter_)} {
-    }
-
-    void calculate(const JointGroupView& jointGroup,
-                   ConstArrayView<float> inputs,
-                   ArrayView<float> outputs,
-                   std::uint16_t lod) const override {
-        // Groups with no output rows at this LOD have nothing to compute or convert
-        if (jointGroup.lods[lod].outputLODs.size == 0u) {
-            return;
-        }
-        switch (jointGroup.blockHeight) {
-        case 2u * static_cast<std::uint32_t>(TF512::size()):
-            processJointGroupBlock4<TF512, T>(jointGroup, inputs, outputs, lod);
-            break;
-        case 2u * static_cast<std::uint32_t>(TF256::size()):
-            processJointGroupBlock4<TF256, T>(jointGroup, inputs, outputs, lod);
-            break;
-        default:
-            processJointGroupBlock4<TF128, T>(jointGroup, inputs, outputs, lod);
-            break;
-        }
-        rotationAdapter.forward(jointGroup, outputs, lod);
-    }
-};
-
 }  // namespace bpcm
 
 }  // namespace rl4

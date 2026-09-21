@@ -102,11 +102,11 @@ void RigInstanceImpl::setRawControl(std::uint16_t index, float value) {
 }
 
 ArrayView<float> RigInstanceImpl::getRawControlValues() {
-    return controlsInstance->getInputBuffer().first(rawControlCount);
+    return controlsInstance->getInputBuffer().subview(0ul, rawControlCount);
 }
 
 ConstArrayView<float> RigInstanceImpl::getRawControlValues() const {
-    return controlsInstance->getInputBuffer().first(rawControlCount);
+    return controlsInstance->getInputBuffer().subview(0ul, rawControlCount);
 }
 
 std::uint16_t RigInstanceImpl::getPSDControlCount() const {

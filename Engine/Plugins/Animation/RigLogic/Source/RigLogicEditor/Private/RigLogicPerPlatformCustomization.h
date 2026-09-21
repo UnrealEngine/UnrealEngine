@@ -19,7 +19,6 @@ class FPerPlatformEnumCustomization : public IPropertyTypeCustomization
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstanceCalculationType();
 	static TSharedRef<IPropertyTypeCustomization> MakeInstanceFloatingPointType();
-	static TSharedRef<IPropertyTypeCustomization> MakeInstanceFloatingPointModel();
 
 	FPerPlatformEnumCustomization(const UEnum* InEnum);
 

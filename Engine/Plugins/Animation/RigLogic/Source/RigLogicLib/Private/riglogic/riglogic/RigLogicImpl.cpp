@@ -6,7 +6,6 @@
 
 #include "riglogic/riglogic/RigLogicImpl.h"
 
-#include "riglogic/SerializationContext.h"
 #include "riglogic/TypeDefs.h"
 #include "riglogic/animatedmaps/AnimatedMapsFactory.h"
 #include "riglogic/blendshapes/BlendShapesFactory.h"
@@ -54,21 +53,8 @@ RigLogic::~RigLogic() = default;
 
 RigLogic* RigLogic::create(const dna::Reader* reader, const Configuration& config, MemoryResource* memRes) {
     const ActiveFeatures activeFeatures = getActiveFeatures(config);
-    auto meta = RigMetadata::create(config, reader, memRes);
-    // Same structural check the restore path applies, for the same reason (the rotation enums select
-    // calculation-strategy templates) and applied here too so both entry points agree on what a valid rig is - a DNA
-    // create() accepts must produce a snapshot restore() also accepts.
-    if (!meta->validate(InitializationMethod::Create)) {
-        return nullptr;
-    }
-
+    auto meta = RigMetadata::create(config, reader, memRes, InitializationMethod::Create);
     auto controls = ControlsFactory::create(config, meta.get(), reader, memRes);
-    // A factory returns null when its DNA-derived data fails validation. Controls is checked up front because
-    // the systems below consume it (controls->registerControls).
-    if (!controls) {
-        return nullptr;
-    }
-
     auto mlBehavior = MachineLearnedBehaviorFactory::create(config, meta.get(), reader, memRes);
     auto rbfBehavior = RBFBehaviorFactory::create(config, meta.get(), reader, memRes);
     auto joints = JointsFactory::create(config, meta.get(), reader, controls.get(), memRes);
@@ -76,13 +62,6 @@ RigLogic* RigLogic::create(const dna::Reader* reader, const Configuration& confi
     auto animatedMaps = AnimatedMapsFactory::create(config, meta.get(), reader, controls.get(), memRes);
     // Must be created after controls are registered by the earlier systems
     auto psds = PSDNetFactory::create(config, meta.get(), reader, controls.get(), memRes);
-
-    // Reject the whole rig rather than construct an evaluator that would dereference out-of-bounds indices at
-    // runtime. Every factory validates its DNA-derived data and returns nullptr on violation (controls is checked
-    // up front above, before the systems that consume it).
-    if (!mlBehavior || !rbfBehavior || !joints || !blendShapes || !animatedMaps || !psds) {
-        return nullptr;
-    }
 
     PolyAllocator<RigLogicImpl> alloc{memRes};
     return alloc.newObject(config,
@@ -120,28 +99,17 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
         return nullptr;
     }
 
-    // Every Configuration field is a deserialized scalar here, and several select behavior templates
-    // downstream, so out-of-range enum values must be rejected before any factory consumes them.
     Configuration config;
     archive >> config;
-    if (!archive.isOk() || !config.validate()) {
-        return nullptr;
-    }
+    archive.setUserData(&config);
 
     const ActiveFeatures activeFeatures = getActiveFeatures(config);
 
-    RigMetadata::Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes);
+    RigMetadata::Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes, InitializationMethod::Restore);
     archive >> *meta;
-    // The factories below select calculation-strategy templates from the metadata scalars, so check them
-    // before anything reads them.
-    if (!archive.isOk() || !meta->validate(InitializationMethod::Restore)) {
+    if (!archive.isOk()) {
         return nullptr;
     }
-
-    // Expose config + metadata to the subsystem load() calls below. Must come after metadata is deserialized so
-    // evaluators validating against it see populated values.
-    SerializationContext context{&config, meta.get()};
-    archive.setUserData(&context);
 
     auto controls = ControlsFactory::create(config, meta.get(), memRes);
     auto mlBehavior = MachineLearnedBehaviorFactory::create(config, meta.get(), memRes);
@@ -150,11 +118,6 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
     auto blendShapes = BlendShapesFactory::create(config, meta.get(), memRes);
     auto animatedMaps = AnimatedMapsFactory::create(config, meta.get(), memRes);
     auto psds = PSDNetFactory::create(config, meta.get(), memRes);
-    // A restore-path factory hands back null only for a should-not-happen structural failure; reject the
-    // snapshot before the streaming below dereferences the evaluators.
-    if (!controls || !mlBehavior || !rbfBehavior || !joints || !blendShapes || !animatedMaps || !psds) {
-        return nullptr;
-    }
 
     terse::VirtualSerializerProxy<AnimatedMaps> animatedMapsProxy{animatedMaps.get()};
     terse::VirtualSerializerProxy<BlendShapes> blendShapesProxy{blendShapes.get()};
@@ -207,8 +170,7 @@ void RigLogicImpl::dump(BoundedIOStream* destination) const {
     terse::VirtualSerializerProxy<AnimatedMaps> animatedMapsProxy{animatedMaps.get()};
     terse::VirtualSerializerProxy<BlendShapes> blendShapesProxy{blendShapes.get()};
     terse::VirtualSerializerProxy<PSDNet> psdNetProxy{psds.get()};
-    SerializationContext context{&config, meta.get()};
-    archive.setUserData(&context);
+    archive.setUserData(const_cast<Configuration*>(&config));
     archive << snapshotMagic << snapshotFormatVersionMajor << snapshotFormatVersionMinor;
     archive << config << *meta << *controls << *machineLearnedBehavior << *rbfBehavior << psdNetProxy << *joints
             << blendShapesProxy << animatedMapsProxy;
@@ -414,7 +376,6 @@ void RigLogicImpl::collectCalculationStats(const RigInstance* instance, Stats* s
     const auto lod = instance->getLOD();
     stats->calculationType = activeFeatures.calculationType;
     stats->floatingPointType = activeFeatures.floatingPointType;
-    stats->floatingPointModel = activeFeatures.floatingPointModel;
     stats->rbfSolverCount = static_cast<std::uint16_t>(rbfBehavior->getSolverIndicesForLOD(lod).size());
     stats->mlOperationCount = {};
     for (std::uint16_t mlTypeIndex = {}; mlTypeIndex < meta->mlTypeCount; ++mlTypeIndex) {

@@ -10,7 +10,6 @@
 #include "riglogic/ml/MachineLearnedBehaviorEvaluator.h"
 #include "riglogic/ml/cpu/CPUMachineLearnedBehaviorEvaluator.h"
 #include "riglogic/ml/cpu/CPUMachineLearnedBehaviorOutputInstance.h"
-#include "riglogic/ml/cpu/MLBehaviorValidator.h"
 #include "riglogic/ml/cpu/NeuralNet.h"
 #include "riglogic/ml/cpu/Operation.h"
 #include "riglogic/riglogic/RigMetadata.h"
@@ -65,6 +64,7 @@ static Vector<std::uint16_t> getOperationInputIndices(const dna::Reader* reader,
         reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
     const auto dependencyOperationIndices =
         reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
+    assert(dependencyOperationSetIndices.size() == dependencyOperationIndices.size());
     const auto dependencyCount = std::min(dependencyOperationSetIndices.size(), dependencyOperationIndices.size());
     for (std::size_t i = {}; i < dependencyCount; ++i) {
         const auto type =
@@ -97,6 +97,7 @@ static Vector<std::uint16_t> getOperationOutputIndices(const dna::Reader* reader
                     reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, depOSI, depOI);
                 const auto dependencyOperationIndices =
                     reader->getMLOperationDependencyOperationIndices(mlTypeIndex, depOSI, depOI);
+                assert(dependencyOperationSetIndices.size() == dependencyOperationIndices.size());
                 const auto dependencyCount = std::min(dependencyOperationSetIndices.size(), dependencyOperationIndices.size());
                 for (std::size_t i = {}; i < dependencyCount; ++i) {
                     const auto opSetIdx = dependencyOperationSetIndices[i];
@@ -158,11 +159,7 @@ static Vector<float> getDefaultValues(const dna::Reader* reader,
 
     if (static_cast<RotationType>(rotationType) == RotationType::Quaternions) {
         const auto mlJointsCount = std::min(mlJointsInputIndices.size(), mlJointsOutputIndices.size());
-        // defaultValues holds outputCount entries while the scatter indices are an independent DNA array
-        // that can be longer (a mutated net can produce zero outputs alongside a full scatter list), so
-        // walk only the span both cover - the same bound execute()'s scatter phase applies.
-        const auto scatterCount = std::min(outputControlIndices.size(), static_cast<std::size_t>(outputCount));
-        for (std::size_t opIdx = {}; opIdx < scatterCount; ++opIdx) {
+        for (std::size_t opIdx = {}; opIdx < outputControlIndices.size(); ++opIdx) {
             for (std::size_t ii = {}; ii < mlJointsCount; ++ii) {
                 if (outputControlIndices[opIdx] == mlJointsInputIndices[ii]) {
                     if (mlJointsOutputIndices[ii] % attrCount == qwIndex) {
@@ -248,14 +245,9 @@ static void createNeuralNet(NeuralNet& neuralNet,
     neuralNet.maskIndex = findMaskIndex();
 
     Vector<std::uint32_t> lods{lodCount, {}, memRes};
-    // The per-LOD row counts below are read as params.subview(layerIdx * lodCount, lodCount) for layerIdx up to
-    // layerCount. params, layerCount and lodCount are independent DNA fields and ArrayView::subview only asserts its
-    // bounds, so require the full span up front rather than trusting it: a short params otherwise over-reads the heap
-    // on the last layers. When it does not hold, fall through to the per-layer outputCount default.
-    bool hasPerLODRowCounts = false;
     if (params.size() > 1ul) {
         params = params.subview(1ul, params.size() - 1ul);
-        hasPerLODRowCounts = (params.size() >= (static_cast<std::size_t>(layerCount) * static_cast<std::size_t>(lodCount)));
+        assert(params.size() == static_cast<std::size_t>(layerCount) * static_cast<std::size_t>(lodCount));
     }
 
     neuralNet.layers.reserve(layerCount);
@@ -268,9 +260,8 @@ static void createNeuralNet(NeuralNet& neuralNet,
         const auto activationFunction = reader->getNeuralNetworkLayerActivationFunction(neuralNetIndex, layerIdx);
         const auto activationFunctionParams = reader->getNeuralNetworkLayerActivationFunctionParameters(neuralNetIndex, layerIdx);
         const auto outputCount = static_cast<std::uint16_t>(biases.size());
-        const auto inputCount =
-            (outputCount == 0u) ? static_cast<std::uint16_t>(0) : static_cast<std::uint16_t>(weights.size() / outputCount);
-        if (hasPerLODRowCounts) {
+        const auto inputCount = static_cast<std::uint16_t>(weights.size() / outputCount);
+        if (params.size() > 1ul) {
             extd::copy(params.subview(static_cast<std::size_t>(layerIdx) * static_cast<std::size_t>(lodCount), lodCount),
                        ArrayView<std::uint32_t>{lods});
         } else {
@@ -304,7 +295,7 @@ static void createNeuralNet(NeuralNet& neuralNet,
     }
 }
 
-template<typename T, typename TF512, typename TF256, typename TF128>
+template<typename T, typename TF256, typename TF128>
 struct MLPOperationSetBuilder {
     OperationSetData operator()(const dna::Reader* reader,
                                 std::uint16_t mlTypeIndex,
@@ -502,6 +493,7 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
                                                          RigMetadata* meta,
                                                          const dna::Reader* reader,
                                                          MemoryResource* memRes) {
+    RL_UNUSED(meta);
     Matrix<LODSpec<std::uint16_t>> lods{memRes};
     Matrix<OperationSet::Pointer> mlOperations{memRes};
     Vector<Matrix<std::uint16_t>> bufferSizes{memRes};
@@ -522,6 +514,9 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
     mlOperations.resize(mlTypeCount);
     bufferSizes.resize(mlTypeCount);
     outputCounts.resize(mlTypeCount);
+
+    RuntimeTemplateInstantiator instantiator{&config};
+    using BasePointer = UniqueInstance<OperationSet>::PointerType;
 
     for (std::uint16_t mlTypeIndex = {}; mlTypeIndex < mlTypeCount; ++mlTypeIndex) {
         lods[mlTypeIndex] = populateMLLODs(reader, mlTypeIndex, memRes);
@@ -561,15 +556,12 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
             }
 
             if (firstOpType == dna::MachineLearnedBehaviorOperationType::MLP) {
-                mlTypeOpSets.push_back(
-                    RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, MLPOperationSetBuilder, OperationSetData>(
-                        config,
-                        reader,
-                        mlTypeIndex,
-                        mlOperationSetIndex,
-                        bufferSizes,
-                        outputCounts,
-                        memRes));
+                mlTypeOpSets.push_back(instantiator.invoke<MLPOperationSetBuilder, OperationSetData>(reader,
+                                                                                                     mlTypeIndex,
+                                                                                                     mlOperationSetIndex,
+                                                                                                     bufferSizes,
+                                                                                                     outputCounts,
+                                                                                                     memRes));
             } else {
                 mlTypeOpSets.push_back(WeightedSumOperationSetBuilder()(reader,
                                                                         mlTypeIndex,
@@ -585,8 +577,8 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
         for (std::uint16_t opSetIdx = {}; opSetIdx < mlOperationSetCount; ++opSetIdx) {
             for (const auto& ws : mlTypeOpSets[opSetIdx].wsOps) {
                 for (const auto& dep : ws.inputDeps) {
-                    // Enforced, not asserted: an assert on the second condition would itself subscript out of
-                    // bounds when the first one fails.
+                    assert(dep.opSetIdx < outputCounts[mlTypeIndex].size());
+                    assert(dep.opIdx < outputCounts[mlTypeIndex][dep.opSetIdx].size());
                     if ((dep.opSetIdx >= outputCounts[mlTypeIndex].size()) ||
                         (dep.opIdx >= outputCounts[mlTypeIndex][dep.opSetIdx].size())) {
                         continue;
@@ -639,17 +631,13 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
         // Construct OperationSet instances from built data.
         mlOperations[mlTypeIndex].reserve(mlTypeOpSets.size());
         for (auto& data : mlTypeOpSets) {
-            mlOperations[mlTypeIndex].push_back(createOperationSet(config, std::move(data), memRes));
+            mlOperations[mlTypeIndex].push_back(instantiator.invoke<OperationSetFactory, BasePointer>(std::move(data), memRes));
         }
     }
 
     std::uint32_t meshRegionCount = {};
     for (std::uint16_t meshIndex = {}; meshIndex < reader->getMeshCount(); ++meshIndex) {
         meshRegionCount += reader->getMeshRegionCount(meshIndex);
-    }
-
-    if (!MLBehaviorValidator::validate(lods, mlOperations, bufferSizes, meshRegionCount, *meta)) {
-        return nullptr;
     }
 
     return evalFactory

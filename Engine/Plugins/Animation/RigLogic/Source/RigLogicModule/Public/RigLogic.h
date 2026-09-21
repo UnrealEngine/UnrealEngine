@@ -28,12 +28,11 @@ class RigLogic;
 UENUM(BlueprintType)
 enum class ERigLogicCalculationType: uint8
 {
-	Scalar = 0,
-	SSE = 1,
-	AVX = 2,
-	AVX512F = 5,
-	NEON = 3,
-	AnyVector = 4
+	Scalar,
+	SSE,
+	AVX,
+	NEON,
+	AnyVector
 };
 
 UENUM(BlueprintType)
@@ -42,13 +41,6 @@ enum class ERigLogicFloatingPointType : uint8
 	Float,
 	HalfFloat,
 	Auto
-};
-
-UENUM(BlueprintType)
-enum class ERigLogicFloatingPointModel : uint8
-{
-	Precise,
-	Fast
 };
 
 UENUM(BlueprintType)
@@ -160,46 +152,6 @@ struct TStructOpsTypeTraits<FPerPlatformERigLogicFloatingPointType> : public TSt
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 
-/**
- * Per-platform wrapper for ERigLogicFloatingPointModel.
- * Serializes as FPerPlatformInt but renders as enum dropdown in the editor.
- */
-USTRUCT(BlueprintType, meta = (DisplayName = "Per Platform Floating Point Model"))
-struct FPerPlatformERigLogicFloatingPointModel : public FPerPlatformInt
-{
-	GENERATED_BODY()
-
-	FPerPlatformERigLogicFloatingPointModel() : FPerPlatformInt(static_cast<int32>(ERigLogicFloatingPointModel::Precise))
-	{
-	}
-
-	explicit FPerPlatformERigLogicFloatingPointModel(ERigLogicFloatingPointModel InValue) : FPerPlatformInt(static_cast<int32>(InValue))
-	{
-	}
-
-	ERigLogicFloatingPointModel GetEnumValue() const
-	{
-		return static_cast<ERigLogicFloatingPointModel>(GetValue());
-	}
-
-#if WITH_EDITOR
-	ERigLogicFloatingPointModel GetEnumValueForPlatform(FName PlatformName) const
-	{
-		return static_cast<ERigLogicFloatingPointModel>(GetValueForPlatform(PlatformName));
-	}
-#endif  // WITH_EDITOR
-};
-
-template<>
-struct TStructOpsTypeTraits<FPerPlatformERigLogicFloatingPointModel> : public TStructOpsTypeTraitsBase2<FPerPlatformERigLogicFloatingPointModel>
-{
-	enum
-	{
-		WithSerializer = true
-	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
-};
-
 USTRUCT(BlueprintType)
 struct FRigLogicConfiguration
 {
@@ -208,7 +160,6 @@ struct FRigLogicConfiguration
 	FRigLogicConfiguration() :
 		CalculationTypePerPlatform(ERigLogicCalculationType::AnyVector),
 		FloatingPointTypePerPlatform(ERigLogicFloatingPointType::Auto),
-		FloatingPointModelPerPlatform(ERigLogicFloatingPointModel::Precise),
 		EnableMultiThreadMLComputePerPlatform(true),
 		LoadJoints(true),
 		LoadBlendShapes(true),
@@ -242,7 +193,6 @@ struct FRigLogicConfiguration
 							float ScalePruningThreshold) :
 		CalculationTypePerPlatform(CalculationType),
 		FloatingPointTypePerPlatform(ERigLogicFloatingPointType::Auto),
-		FloatingPointModelPerPlatform(ERigLogicFloatingPointModel::Precise),
 		EnableMultiThreadMLComputePerPlatform(true),
 		LoadJoints(LoadJoints),
 		LoadBlendShapes(LoadBlendShapes),
@@ -261,7 +211,6 @@ struct FRigLogicConfiguration
 
 	FRigLogicConfiguration(ERigLogicCalculationType CalculationType,
 							ERigLogicFloatingPointType FloatingPointType,
-							ERigLogicFloatingPointModel FloatingPointModel,
 							bool EnableMultiThreadMLCompute,
 							bool LoadJoints,
 							bool LoadBlendShapes,
@@ -277,7 +226,6 @@ struct FRigLogicConfiguration
 							float ScalePruningThreshold) :
 		CalculationTypePerPlatform(CalculationType),
 		FloatingPointTypePerPlatform(FloatingPointType),
-		FloatingPointModelPerPlatform(FloatingPointModel),
 		EnableMultiThreadMLComputePerPlatform(EnableMultiThreadMLCompute),
 		LoadJoints(LoadJoints),
 		LoadBlendShapes(LoadBlendShapes),
@@ -314,10 +262,6 @@ struct FRigLogicConfiguration
 
 	UPROPERTY(EditAnywhere, Category = "RigLogic", meta = (DisplayName = "Floating Point Type"))
 	FPerPlatformERigLogicFloatingPointType FloatingPointTypePerPlatform;
-
-	UPROPERTY(EditAnywhere, Category = "RigLogic", meta = (DisplayName = "Floating Point Model",
-		ToolTip = "Fast is honored only on Clang-based targets (PS5, Switch, Android, iOS, Linux, Mac); MSVC targets (Win64, Xbox) fall back to Precise."))
-	FPerPlatformERigLogicFloatingPointModel FloatingPointModelPerPlatform;
 
 	UPROPERTY(EditAnywhere, Category = "RigLogic", meta = (DisplayName = "Enable multi-thread ML Compute"))
 	FPerPlatformBool EnableMultiThreadMLComputePerPlatform;

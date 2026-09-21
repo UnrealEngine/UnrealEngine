@@ -2,27 +2,17 @@
 
 #pragma once
 
-#include "riglogic/SerializationContext.h"
 #include "riglogic/TypeDefs.h"
 #include "riglogic/controls/ControlsInputInstance.h"
 #include "riglogic/joints/JointsEvaluator.h"
 #include "riglogic/joints/JointsOutputInstance.h"
 #include "riglogic/joints/cpu/twistswing/TwistSwingSetup.h"
-#include "riglogic/joints/cpu/twistswing/TwistSwingValidator.h"
-#include "riglogic/riglogic/RigMetadata.h"
 
 #include <tdm/Computations.h>
 #include <tdm/Quat.h>
 
-#ifdef _MSC_VER
-    #pragma warning(push)
-    #pragma warning(disable : 4365 4987)
-#endif
 #include <cstddef>
 #include <cstdint>
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
 
 namespace rl4 {
 
@@ -109,8 +99,8 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
     for (const auto& setup : setups) {
         tdm::fquat invTwist;
 
-        // Both portions are populated only when twist and swing share input control indices; otherwise just one
-        // is. A populated portion carries a full input quad (validated at load()); empty means "not populated".
+        // A TwistSwingSetup instance will only have both twist and swing portions populated if both of them
+        // rely on the same input control indices. Otherwise either the swing or the twist portion will be populated only.
         if (!setup.swingInputIndices.empty()) {
             const tdm::fquat swingInput{inputBuffer[setup.swingInputIndices[0]],
                                         inputBuffer[setup.swingInputIndices[1]],
@@ -121,9 +111,7 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
             const tdm::fquat swing = swingInput * invTwist;
             const tdm::fquat invSwing = tdm::inverse(swing);
 
-            // One output quad per blend weight (validated at load()).
-            const std::size_t swingCount = setup.swingBlendWeights.size();
-            for (std::size_t si = {}; si < swingCount; ++si) {
+            for (std::size_t si = {}; si < setup.swingBlendWeights.size(); ++si) {
                 const float swingBlendWeight = setup.swingBlendWeights[si];
                 const tdm::fquat invSwingFraction = tdm::slerp(invSwing, identity, swingBlendWeight);
                 const tdm::fquat swingOutput = invTwist * invSwingFraction;
@@ -148,9 +136,8 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
             invTwist = twist;  // No actual inversion is needed here
         }
 
-        // One output quad per blend weight, guaranteed by TwistSwingValidator on both the build and load paths.
-        const std::size_t twistCount = setup.twistBlendWeights.size();
-        for (std::size_t ti = {}; ti < twistCount; ++ti) {
+        assert((setup.twistBlendWeights.size() * 4) == setup.twistOutputIndices.size());
+        for (std::size_t ti = {}; ti < setup.twistBlendWeights.size(); ++ti) {
             const float twistBlendWeight = setup.twistBlendWeights[ti];
             const tdm::fquat twistOutput = tdm::slerp(invTwist, identity, twistBlendWeight);
             const float outbuf[] = {twistOutput.x, twistOutput.y, twistOutput.z, twistOutput.w};
@@ -170,10 +157,6 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
 void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::load(BoundedInputArchive& archive) {
     archive(setups);
-    const SerializationContext* context = static_cast<SerializationContext*>(archive.getUserData());
-    if (!TwistSwingValidator::validate(setups, *context->metadata)) {
-        archive.markMalformed();
-    }
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>

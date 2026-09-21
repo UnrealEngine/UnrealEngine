@@ -8,7 +8,6 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
-#include <cassert>
 #include <type_traits>
 #include <utility>
 #ifdef _MSC_VER
@@ -79,7 +78,6 @@ struct FactoryCreate {
 template<class T, class B = T>
 struct FactoryDestroy {
     void operator()(B* ptr) {
-        static_assert(std::is_same<T, B>::value || std::is_base_of<B, T>::value, "Incompatible types.");
         T::destroy(static_cast<T*>(ptr));
     }
 };
@@ -103,11 +101,6 @@ struct PolyAllocatorCreate {
     }
 };
 
-// Null memRes deliberately means the default resource (matching PolyAllocatorCreate) - a valid
-// state, so unlike PolyAllocatorDynamicDestroy there is nothing to assert on. Freeing to a
-// different resource than the one that allocated is undetectable here and remains the caller's
-// contract; to adopt a pointer together with its resource, use ScopedPtr's (pointer, destroyer)
-// constructor.
 template<class T, class B = T>
 struct PolyAllocatorDestroy {
     MemoryResource* memRes;
@@ -121,51 +114,6 @@ struct PolyAllocatorDestroy {
     }
 
     void operator()(B* ptr) {
-        static_assert(std::is_same<T, B>::value || std::is_base_of<B, T>::value, "Incompatible types.");
-        PolyAllocator<T> alloc{memRes};
-        alloc.deleteObject(static_cast<T*>(ptr));
-    }
-};
-
-// Runtime-dispatched (type-erased) sibling of PolyAllocatorDestroy. A default-constructed instance
-// (an empty or moved-from owner) has no destroy function and must never see a live pointer: bind
-// ownership through bound<T>(), never by adopting a raw pointer alone.
-template<class B>
-struct PolyAllocatorDynamicDestroy {
-    using DestroyFn = void (*)(B*, MemoryResource*);
-
-    DestroyFn destroy;
-    MemoryResource* memRes;
-
-    PolyAllocatorDynamicDestroy() :
-        destroy{nullptr},
-        memRes{nullptr} {
-    }
-
-    PolyAllocatorDynamicDestroy(DestroyFn destroy_, MemoryResource* memRes_) :
-        destroy{destroy_},
-        memRes{memRes_} {
-    }
-
-    template<class T>
-    static PolyAllocatorDynamicDestroy bound(MemoryResource* memRes) {
-        static_assert(std::is_same<T, B>::value || std::is_base_of<B, T>::value, "Incompatible types.");
-        return PolyAllocatorDynamicDestroy{&destroyAs<T>, memRes};
-    }
-
-    void operator()(B* ptr) {
-        // A live pointer with no bound destroy function means ownership was taken without bound().
-        // The erased type is unknown here, so destroying as B would be undefined behavior; the
-        // deliberate contract is loud in debug, a leak - the safest failure mode - in release.
-        assert((ptr == nullptr) || (destroy != nullptr));
-        if (ptr != nullptr && destroy != nullptr) {
-            destroy(ptr, memRes);
-        }
-    }
-
-private:
-    template<class T>
-    static void destroyAs(B* ptr, MemoryResource* memRes) {
         PolyAllocator<T> alloc{memRes};
         alloc.deleteObject(static_cast<T*>(ptr));
     }

@@ -2,71 +2,16 @@
 
 #pragma once
 
-#include "riglogic/SerializationContext.h"
 #include "riglogic/TypeDefs.h"
 #include "riglogic/controls/ControlsInputInstance.h"
 #include "riglogic/joints/JointsEvaluator.h"
 #include "riglogic/joints/JointsOutputInstance.h"
-#include "riglogic/joints/cpu/ml/CoordinateSystemTransformer.h"
-#include "riglogic/joints/cpu/ml/MLJointsValidator.h"
-#include "riglogic/joints/cpu/ml/RotationAdapters.h"
-#include "riglogic/riglogic/RigMetadata.h"
 
 #include <cstdint>
 
 namespace rl4 {
 
 namespace ml {
-
-// Euler-angle rotation data occupies 3 buffer components; quaternion data occupies 4. Each adapter/transformer template
-// therefore reads/writes a rotation span the validator must match exactly, or it would spuriously reject well-formed
-// Euler-input rigs. These traits recover that span from the concrete template so the load() path mirrors the DNA path.
-// A RotationType's enumerator value is its component count (EulerAngles = 3, Quaternions = 4).
-template<class TRotationAdapter>
-struct MLRotationAdapterSpans {
-    // Default (NoopAdapter): quaternion in, quaternion out.
-    static constexpr std::size_t input() {
-        return static_cast<std::size_t>(RotationType::Quaternions);
-    }
-    static constexpr std::size_t output() {
-        return static_cast<std::size_t>(RotationType::Quaternions);
-    }
-};
-
-template<typename TAngle, tdm::rot_seq Order>
-struct MLRotationAdapterSpans<EulerAnglesToQuaternions<TAngle, Order>> {
-    static constexpr std::size_t input() {
-        return static_cast<std::size_t>(RotationType::EulerAngles);
-    }
-    static constexpr std::size_t output() {
-        return static_cast<std::size_t>(RotationType::Quaternions);
-    }
-};
-
-template<typename TAngle, tdm::rot_seq Order>
-struct MLRotationAdapterSpans<QuaternionsToEulerAngles<TAngle, Order>> {
-    static constexpr std::size_t input() {
-        return static_cast<std::size_t>(RotationType::Quaternions);
-    }
-    static constexpr std::size_t output() {
-        return static_cast<std::size_t>(RotationType::EulerAngles);
-    }
-};
-
-template<class TRotationTransformer>
-struct MLRotationTransformerSpan {
-    // Noop/Quaternion transformer spans a quaternion.
-    static constexpr std::size_t value() {
-        return static_cast<std::size_t>(RotationType::Quaternions);
-    }
-};
-
-template<typename TAngle>
-struct MLRotationTransformerSpan<EulerAnglesTransformer<TAngle>> {
-    static constexpr std::size_t value() {
-        return static_cast<std::size_t>(RotationType::EulerAngles);
-    }
-};
 
 template<class TTranslationTransformer, class TRotationTransformer, class TScaleTransformer, class TRotationAdapter>
 class MLJointsEvaluator : public JointsEvaluator {
@@ -183,22 +128,6 @@ public:
                 srcSigns,
                 dstSeq,
                 dstSigns);
-
-        const SerializationContext* context = static_cast<SerializationContext*>(archive.getUserData());
-        const RigMetadata& metadata = *context->metadata;
-        if (!MLJointsValidator::validate(inputIndices,
-                                         outputIndices,
-                                         inputRotationBaseIndices,
-                                         outputRotationBaseIndices,
-                                         uniqueTranslationBaseIndices,
-                                         uniqueRotationBaseIndices,
-                                         uniqueScaleBaseIndices,
-                                         MLRotationAdapterSpans<TRotationAdapter>::input(),
-                                         MLRotationAdapterSpans<TRotationAdapter>::output(),
-                                         MLRotationTransformerSpan<TRotationTransformer>::value(),
-                                         metadata)) {
-            archive.markMalformed();
-        }
     }
 
     void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) override {

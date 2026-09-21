@@ -7,7 +7,6 @@
 #include "dna/stream/BinaryStreamReaderImpl.h"
 
 #include "dna/TypeDefs.h"
-#include "dna/stream/Validator.h"
 #include "dna/types/CoordinateSystemConverter.h"
 #include "dna/types/Limits.h"
 
@@ -147,10 +146,6 @@ void BinaryStreamReaderImpl::read() {
     }
     if (!dna.version.supported()) {
         status.set(VersionMismatchError, dna.version.generation, dna.version.version);
-        return;
-    }
-
-    if (!Validator::validate(dna)) {
         return;
     }
 

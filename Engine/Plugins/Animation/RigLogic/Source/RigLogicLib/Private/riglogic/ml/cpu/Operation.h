@@ -10,7 +10,6 @@
 #include "riglogic/ml/cpu/layers/ReLULayerEvaluator.h"
 #include "riglogic/ml/cpu/layers/SigmoidLayerEvaluator.h"
 #include "riglogic/ml/cpu/layers/TanHLayerEvaluator.h"
-#include "riglogic/riglogic/Configuration.h"
 #include "riglogic/utils/Extd.h"
 #include "riglogic/utils/Macros.h"
 
@@ -56,17 +55,6 @@ void save(Archive& archive, OperationSetType& value) {
     archive(static_cast<std::uint16_t>(value));
 }
 
-// Bounds an OperationSet validates its ops against (see MLBehaviorValidator), shared by the build() and load() paths.
-// bufferSizesForType[opSetIdx][opIdx] is the op's full work-buffer width (2*halfSize for MLP, output width for
-// WeightedSum); its per-set size() is the op count, which bounds cross-set dependency (opSetIdx, opIdx) pairs.
-struct MLBehaviorBounds {
-    std::size_t controlInputCount;
-    std::size_t meshRegionCount;
-    std::size_t lodCount;
-    std::size_t opSetIndex;                           // index of the op-set being validated within its ML type
-    const Matrix<std::uint16_t>* bufferSizesForType;  // [opSetIdx][opIdx] -> work-buffer width, whole ML type
-};
-
 struct OperationSet {
     using Pointer = UniqueInstance<OperationSet>::PointerType;
 
@@ -83,9 +71,6 @@ struct OperationSet {
 
     virtual OperationSetType getType() const = 0;
 
-    // Reject data that would make execute() read or write out of bounds. Returns false on the first violation.
-    virtual bool validate(const MLBehaviorBounds& bounds) const = 0;
-
     virtual void load(BoundedInputArchive& archive) = 0;
     virtual void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) = 0;
 };
@@ -99,12 +84,6 @@ struct Dependency {
         archive(opSetIdx, opIdx);
     }
 };
-
-// Shared helper: a cross-op-set (opSetIdx, opIdx) dependency must address a real op in the same ML type.
-inline bool isValidDependency(const Dependency& dep, const Matrix<std::uint16_t>& bufferSizesForType) {
-    return (static_cast<std::size_t>(dep.opSetIdx) < bufferSizesForType.size()) &&
-           (static_cast<std::size_t>(dep.opIdx) < bufferSizesForType[dep.opSetIdx].size());
-}
 
 struct MLPOperationData {
     NeuralNet neuralNet;
@@ -342,202 +321,9 @@ struct MLPOperationSet : OperationSet {
         return OperationSetType::MLP;
     }
 
-    bool validate(const MLBehaviorBounds& bounds) const override {
-        static constexpr std::uint32_t kNoMask = static_cast<std::uint32_t>(-1);
-        const auto& bufferSizesForType = *bounds.bufferSizesForType;
-        // execute() and OutputInstance index this set's ops and its bufferSizes row in lockstep.
-        if (ops.size() != bufferSizesForType[bounds.opSetIndex].size()) {
-            return false;
-        }
-        for (std::size_t opIdx = {}; opIdx < ops.size(); ++opIdx) {
-            const auto& op = ops[opIdx];
-            // Layer-less placeholder ops keep op-index alignment and are skipped by execute(); nothing to bound.
-            if (op.neuralNet.layers.empty()) {
-                continue;
-            }
-
-            // masks[maskIndex] read when hasMasks; kNoMask disables it. maskBuffer has meshRegionCount entries.
-            if (hasMasks && (op.neuralNet.maskIndex != kNoMask) &&
-                (static_cast<std::size_t>(op.neuralNet.maskIndex) >= bounds.meshRegionCount)) {
-                return false;
-            }
-
-            // outputCountsPerLOD is indexed by lod throughout execute().
-            if (op.outputCountsPerLOD.size() < bounds.lodCount) {
-                return false;
-            }
-
-            // This op's own ping-pong buffer: buf1/buf2 each of halfSize = bufferSize/2.
-            const std::size_t bufferSize = static_cast<std::size_t>(bufferSizesForType[bounds.opSetIndex][opIdx]);
-            const std::size_t halfSize = bufferSize / 2u;
-
-            // Neural-net weight blob + per-layer geometry. The factory lays these out self-consistently, but on the
-            // snapshot path every field is deserialized independently, so a hostile snapshot could point
-            // weightOffset/biasOffset or the matrix dims past flatData. execute() reads weights/biases from
-            // flatData at those offsets, strided by the PADDED dimensions, and dispatches the activation by enum.
-            {
-                const std::size_t flatSize = op.neuralNet.flatData.template size<T>();
-                for (const auto& layer : op.neuralNet.layers) {
-                    if (layer.weights.rows.size() < bounds.lodCount) {
-                        return false;
-                    }
-                    // The switch has no default: an out-of-range enum would silently no-op the layer; leakyrelu also
-                    // reads activationFunctionParameters[0].
-                    switch (layer.activationFunction) {
-                    case dna::ActivationFunction::linear:
-                    case dna::ActivationFunction::relu:
-                    case dna::ActivationFunction::tanh:
-                    case dna::ActivationFunction::sigmoid:
-                        break;
-                    case dna::ActivationFunction::leakyrelu:
-                        if (layer.activationFunctionParameters.empty()) {
-                            return false;
-                        }
-                        break;
-                    default:
-                        return false;
-                    }
-                    // Weight/bias reads span the PADDED matrix (rows*cols weights, rows biases) from their offsets;
-                    // size_t math avoids the uint32 overflow in Extent::size(). Both must fit within flatData.
-                    const std::size_t paddedRows = static_cast<std::size_t>(layer.weights.padded.rows);
-                    const std::size_t paddedCols = static_cast<std::size_t>(layer.weights.padded.cols);
-                    const std::size_t weightSpan = paddedRows * paddedCols;
-                    if ((layer.weightOffset > flatSize) || (weightSpan > flatSize - layer.weightOffset)) {
-                        return false;
-                    }
-                    if ((layer.biasOffset > flatSize) || (paddedRows > flatSize - layer.biasOffset)) {
-                        return false;
-                    }
-                    // Weights/biases are read in whole TF128 lane groups via aligned loads (16-byte movaps
-                    // for float storage; 4-half groups for half storage), and the builder lays both offsets
-                    // out in lane-group units, so a deserialized offset off that grid faults the first load.
-                    constexpr std::size_t alignElems = TF128::size();
-                    if (((layer.weightOffset % alignElems) != 0ul) || ((layer.biasOffset % alignElems) != 0ul)) {
-                        return false;
-                    }
-                    // The per-LOD strides drive the pointer walk, so they must not exceed the padded dimensions.
-                    if (static_cast<std::size_t>(layer.weights.cols.size) > paddedCols) {
-                        return false;
-                    }
-                    // cols.size is also the INPUT extent calculateBlock4 reads: it dereferences inputs[c] for
-                    // c < cols.size out of the halfSize-wide ping-pong half. paddedCols above bounds it only against the
-                    // weight blob, so without this a large-flatData snapshot could read past the work buffer.
-                    if (static_cast<std::size_t>(layer.weights.cols.size) > halfSize) {
-                        return false;
-                    }
-                    // The inner column loops step WHOLE 4/8-column groups up to these boundaries, and the local
-                    // weight walk stays in lockstep with the outer per-row cols.size stride only when each boundary
-                    // is step-aligned and within cols.size (the builder rounds them down). Anything else overshoots
-                    // the input reads and desynchronizes the weight pointer across row blocks.
-                    if (((layer.weights.cols.sizePaddedToLastFullBlock % 4u) != 0u) ||
-                        (layer.weights.cols.sizePaddedToLastFullBlock > layer.weights.cols.size)) {
-                        return false;
-                    }
-                    if (((layer.weights.cols.sizePaddedToSecondLastFullBlock % 8u) != 0u) ||
-                        (layer.weights.cols.sizePaddedToSecondLastFullBlock > layer.weights.cols.size)) {
-                        return false;
-                    }
-                    for (const auto& rowView : layer.weights.rows) {
-                        // calculateBlock4 walks whole 8-row then 4-row blocks, overshooting an unaligned boundary
-                        // by up to a block; every walked row writes the ping-pong half, reads a bias, and strides
-                        // cols.size weights - so the WALK, not the raw fields, must fit the spans validated above
-                        // and the ping-pong half. Every layer is bounded, not just the last (outputCountsPerLOD
-                        // only covers the final layer).
-                        std::uint64_t rowWalk = 0u;
-                        if (rowView.sizePaddedToLastFullBlock > 0u) {
-                            rowWalk = ((static_cast<std::uint64_t>(rowView.sizePaddedToLastFullBlock) + 7u) / 8u) * 8u;
-                        }
-                        if (rowView.size > rowWalk) {
-                            rowWalk += (((rowView.size - rowWalk) + 3u) / 4u) * 4u;
-                        }
-                        if ((rowWalk > paddedRows) || (rowWalk > halfSize)) {
-                            return false;
-                        }
-                    }
-                }
-            }
-
-            // Gather phase writes into buf1 (halfSize wide): either inputControlIndices.size() reads from the control
-            // buffer, or the concatenated dependency outputs.
-            if (!op.inputControlIndices.empty()) {
-                if (op.inputControlIndices.size() > halfSize) {
-                    return false;
-                }
-                for (const auto controlIndex : op.inputControlIndices) {
-                    if (static_cast<std::size_t>(controlIndex) >= bounds.controlInputCount) {
-                        return false;
-                    }
-                }
-            } else {
-                if (op.outputCounts.size() < op.inputDeps.size()) {
-                    return false;
-                }
-                std::size_t gatherTotal = {};
-                for (std::size_t di = {}; di < op.inputDeps.size(); ++di) {
-                    const auto& dep = op.inputDeps[di];
-                    if (!isValidDependency(dep, bufferSizesForType)) {
-                        return false;
-                    }
-                    // execute() memcpys outputCounts[di] floats FROM the dependency's buffer, so it must fit the SOURCE
-                    // width (gatherTotal <= halfSize below bounds the destination write); else it over-reads the slot.
-                    if (static_cast<std::size_t>(op.outputCounts[di]) >
-                        static_cast<std::size_t>(bufferSizesForType[dep.opSetIdx][dep.opIdx])) {
-                        return false;
-                    }
-                    gatherTotal += static_cast<std::size_t>(op.outputCounts[di]);
-                }
-                if (gatherTotal > halfSize) {
-                    return false;
-                }
-            }
-
-            // Per-LOD output width must fit the ping-pong halves the layers write into.
-            for (const auto perLOD : op.outputCountsPerLOD) {
-                if (static_cast<std::size_t>(perLOD) > halfSize) {
-                    return false;
-                }
-            }
-
-            // The widest per-LOD output bounds both the scatter span and the tail-zero memset below.
-            std::size_t maxOutputCount = {};
-            for (const auto perLOD : op.outputCountsPerLOD) {
-                maxOutputCount = std::max(maxOutputCount, static_cast<std::size_t>(perLOD));
-            }
-
-            // Scatter phase writes pInput[outputControlIndices[i]] for i < min(outputCountsPerLOD[lod], size); the
-            // control indices must be in range and defaultValues must cover the same span (mask-zero path reuses them).
-            if (!op.outputControlIndices.empty()) {
-                for (const auto controlIndex : op.outputControlIndices) {
-                    if (static_cast<std::size_t>(controlIndex) >= bounds.controlInputCount) {
-                        return false;
-                    }
-                }
-                const std::size_t scatterLimit = std::min(maxOutputCount, op.outputControlIndices.size());
-                if (op.defaultValues.size() < scatterLimit) {
-                    return false;
-                }
-            } else if ((op.defaultValues.size() > halfSize) || (op.defaultValues.size() != maxOutputCount)) {
-                // Mask-zero path memcpys defaultValues into buf (halfSize wide) for intermediate ops, and skips
-                // the trailing tail-zero memset - the buffer stays clean across mask states only when defaults
-                // cover exactly the output extent (the builder always sizes them so); a shorter deserialized
-                // array would leak the previous frame's buffer contents into the WeightedSum consumer.
-                return false;
-            }
-
-            // Tail-zero memset writes pBuf[outputCount .. outputCount + tailZeroCount) into the full buffer.
-            if (maxOutputCount + static_cast<std::size_t>(op.tailZeroCount) > bufferSize) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     void load(BoundedInputArchive& archive) override {
         std::uint32_t count = {};
         archive(count);
-        // count is a raw scalar, not a container length, so BoundedInputArchive does not gate it; cap it against the
-        // stream size (>= 1 byte per op) so a hostile snapshot cannot drive reserve() into a bad_alloc past restore().
-        count = static_cast<std::uint32_t>(archive.boundSize(count));
         auto memRes = ops.get_allocator().getMemoryResource();
         ops.reserve(count);
         hasMasks = false;
@@ -550,21 +336,15 @@ struct MLPOperationSet : OperationSet {
                     entry.outputCounts,
                     entry.defaultValues,
                     entry.tailZeroCount);
-            // layers being non-empty does NOT imply the last layer carries any per-LOD row views: rows is a separate
-            // deserialized container, so a hostile snapshot can present layers.size() > 0 with rows.size() == 0.
-            // Require both before indexing lastRows[0] below (the resize() would otherwise produce an empty vector
-            // and the fill still read row 0 of a zero-length buffer - a null dereference in load()).
-            if (!entry.neuralNet.layers.empty() && !entry.neuralNet.layers.back().weights.rows.empty()) {
+            if (!entry.neuralNet.layers.empty()) {
                 const auto& lastRows = entry.neuralNet.layers.back().weights.rows;
                 entry.outputCountsPerLOD.resize(lastRows.size());
-                // Mirror the factory rule EXACTLY: intermediate MLPs (no scatter output) use the last layer's
-                // full original row count across all LODs - not lastRows[0].size, which a hostile DNA can trim
-                // independently. The factory sizes defaultValues from that same count, and validate() demands
-                // equality, so any other source here makes restore() reject a rig create() accepted.
+                // Mirror the factory rule: intermediate MLPs (no scatter output) use a fixed count across all LODs so
+                // that dep-gathers and weighted sum reads are consistent with the normalization-fix memcpy.
                 if (entry.outputControlIndices.empty()) {
                     std::fill(entry.outputCountsPerLOD.begin(),
                               entry.outputCountsPerLOD.end(),
-                              static_cast<std::uint16_t>(entry.neuralNet.layers.back().weights.original.rows));
+                              static_cast<std::uint16_t>(lastRows[0].size));
                 } else {
                     for (std::size_t li = {}; li < lastRows.size(); ++li) {
                         entry.outputCountsPerLOD[li] = static_cast<std::uint16_t>(lastRows[li].size);
@@ -683,36 +463,6 @@ struct WeightedSumOperationSet : OperationSet {
         }
     }
 
-    bool validate(const MLBehaviorBounds& bounds) const override {
-        const auto& bufferSizesForType = *bounds.bufferSizesForType;
-        if (ops.size() != bufferSizesForType[bounds.opSetIndex].size()) {
-            return false;
-        }
-        for (std::size_t opIdx = {}; opIdx < ops.size(); ++opIdx) {
-            const auto& op = ops[opIdx];
-            if (op.inputDeps.empty()) {
-                continue;  // execute() skips dependency-less ops.
-            }
-            // Reads op.weights[di] for every dependency.
-            if (op.weights.size() < op.inputDeps.size()) {
-                return false;
-            }
-            // Writes pBuf[elem] for elem < outputCount into this op's own buffer.
-            const std::size_t outputCount = static_cast<std::size_t>(op.outputCount);
-            if (outputCount > static_cast<std::size_t>(bufferSizesForType[bounds.opSetIndex][opIdx])) {
-                return false;
-            }
-            // Reads pDepBuf[elem] for elem < outputCount from every dependency's buffer.
-            for (const auto& dep : op.inputDeps) {
-                if (!isValidDependency(dep, bufferSizesForType) ||
-                    (outputCount > static_cast<std::size_t>(bufferSizesForType[dep.opSetIdx][dep.opIdx]))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
     OperationSetType getType() const override {
         switch (BlockSize) {
         case 8:
@@ -737,9 +487,6 @@ struct WeightedSumOperationSet : OperationSet {
     void load(BoundedInputArchive& archive) override {
         std::uint32_t count = {};
         archive(count);
-        // count is a raw scalar, not a container length, so BoundedInputArchive does not gate it; cap it against the
-        // stream size (>= 1 byte per op) so a hostile snapshot cannot drive reserve() into a bad_alloc past restore().
-        count = static_cast<std::uint32_t>(archive.boundSize(count));
         auto memRes = ops.get_allocator().getMemoryResource();
         ops.reserve(count);
         for (std::uint32_t i = {}; i < count; ++i) {
@@ -757,7 +504,7 @@ struct WeightedSumOperationSet : OperationSet {
     }
 };
 
-template<typename T, typename TF512, typename TF256, typename TF128>
+template<typename T, typename TF256, typename TF128>
 struct OperationSetFactory {
     using BasePointer = UniqueInstance<OperationSet>::PointerType;
 
@@ -804,30 +551,6 @@ struct OperationSetFactory {
         }
     }
 };
-
-// Precise/Fast kernel arms in dedicated TUs; see BPCMJointsStrategyFactory.h. Neither returns
-// null: when the Fast TU lacks relaxed-FP support it delegates to the Precise arm itself, so
-// createOperationSet below picks exactly one arm and moves `data` exactly once.
-UniqueInstance<OperationSet>::PointerType createPreciseOperationSet(const Configuration& config,
-                                                                    OperationSetData&& data,
-                                                                    MemoryResource* memRes);
-
-#ifdef RL_BUILD_WITH_FAST
-UniqueInstance<OperationSet>::PointerType createFastOperationSet(const Configuration& config,
-                                                                 OperationSetData&& data,
-                                                                 MemoryResource* memRes);
-#endif  // RL_BUILD_WITH_FAST
-
-inline UniqueInstance<OperationSet>::PointerType createOperationSet(const Configuration& config,
-                                                                    OperationSetData&& data,
-                                                                    MemoryResource* memRes) {
-#ifdef RL_BUILD_WITH_FAST
-    if (config.floatingPointModel == FloatingPointModel::Fast) {
-        return createFastOperationSet(config, std::move(data), memRes);
-    }
-#endif  // RL_BUILD_WITH_FAST
-    return createPreciseOperationSet(config, std::move(data), memRes);
-}
 
 }  // namespace cpu
 

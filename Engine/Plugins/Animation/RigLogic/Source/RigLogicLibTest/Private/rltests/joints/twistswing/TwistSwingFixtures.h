@@ -71,30 +71,6 @@ class TwistSwingReader : public dna::FakeReader {
 public:
     ~TwistSwingReader();
 
-    // Large enough that RigMetadata derives a jointAttributeCount / control-input count covering every output
-    // joint index and input control index in the fixtures above (TwistSwingValidator bounds against them).
-    std::uint16_t getJointCount() const override {
-        return 10u;
-    }
-
-    std::uint16_t getRawControlCount() const override {
-        return 12u;
-    }
-
-    // The storage-builder test downcasts the built evaluator to the exact adapter instantiation
-    // its type list names (radians, xyz); pin the metadata accordingly - FakeReader's
-    // value-initialized default unit (degrees) would make the builder pick the <degrees, xyz>
-    // adapter instead, turning that downcast into a mismatched-dynamic-type cast (UBSan vptr
-    // finding). xyz deliberately: it is the only rotation order guaranteed compiled in on every
-    // consumer, so the factory can always construct the asserted type.
-    dna::RotationUnit getRotationUnit() const override {
-        return dna::RotationUnit::radians;
-    }
-
-    dna::RotationSequence getRotationSequence() const override {
-        return dna::RotationSequence::xyz;
-    }
-
     std::uint16_t getTwistCount() const override {
         return static_cast<std::uint16_t>(unoptimized::twistBlendWeights.size());
     }

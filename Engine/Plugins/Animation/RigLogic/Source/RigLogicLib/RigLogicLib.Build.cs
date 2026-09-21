@@ -57,14 +57,9 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDefinitions.Add("RL_BUILD_WITH_HALF_FLOATS");
 				PrivateDefinitions.Add("TRIO_MMAP_AVAILABLE");
-				PrivateDefinitions.Add("RL_BUILD_WITH_FAST");
 			}
 
 			PrivateDefinitions.Add("RL_AUTODETECT_SSE");
-			PrivateDefinitions.Add("RL_AUTODETECT_AVX");
-			PrivateDefinitions.Add("RL_AUTODETECT_AVX2");
-			PrivateDefinitions.Add("RL_AUTODETECT_AVX512F");
-			PrivateDefinitions.Add("RL_AUTODETECT_FMA");
 			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS");
 
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Apple))

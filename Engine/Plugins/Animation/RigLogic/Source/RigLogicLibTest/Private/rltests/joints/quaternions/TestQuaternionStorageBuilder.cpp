@@ -20,7 +20,7 @@
 
 namespace rl4 {
 
-template<typename T, typename TF512, typename TF256, typename TF128>
+template<typename T, typename TF256, typename TF128>
 struct QuaternionJointGroupVerifier {
 
     void operator()(const Vector<JointGroup>& jointGroups, rl4::RotationType rotationType) {
@@ -54,11 +54,11 @@ struct QuaternionJointsEvaluator::Accessor {
     static void assertRawDataEqual(const QuaternionJointsEvaluator& result,
                                    rl4::RotationType rotationType,
                                    const Configuration& config) {
-        RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, QuaternionJointGroupVerifier, void>(config,
-                                                                                                             result.jointGroups,
-                                                                                                             rotationType);
+        RuntimeTemplateInstantiator rti{&config};
+        rti.invoke<QuaternionJointGroupVerifier, void>(result.jointGroups, rotationType);
     }
 };
+
 }  // namespace rl4
 
 namespace {
@@ -79,9 +79,10 @@ protected:
 TEST_P(QuaternionJointStorageBuilderTest, LayoutOptimization) {
     const auto params = GetParam();
     rl4::Configuration config{};
+    // Earlier ZYX was XYZ, and XYZ is the default, so now that they are changed, it must be explicitly passed here.
     config.rotationType = params.rotationType;
     config.calculationType = params.calculationType;
-    auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
+    auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
     rl4::QuaternionJointsBuilder builder(config, meta.get(), &memRes);
 
     rl4::JointBehaviorFilter filter{&reader, &memRes};
@@ -97,7 +98,7 @@ TEST_P(QuaternionJointStorageBuilderTest, LayoutOptimization) {
                                                                  config);
 }
 
-#ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
+#ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
 INSTANTIATE_TEST_SUITE_P(QuaternionJointStorageBuilderTestSuite,
                          QuaternionJointStorageBuilderTest,
                          ::testing::Values(QuaternionJointTestParam{rl4::CalculationType::AVX, rl4::RotationType::EulerAngles},

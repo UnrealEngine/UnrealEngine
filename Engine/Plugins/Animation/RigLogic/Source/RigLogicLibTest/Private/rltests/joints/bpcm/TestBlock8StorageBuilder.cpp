@@ -37,7 +37,7 @@ protected:
         rl4::Configuration config{};
         config.calculationType = TCalculationType::get();
         config.rotationType = BPCMRotationOutputTypeSelector<TRotationAdapter>::rotation();
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
         auto builder = rl4::JointsBuilder::create(config, meta.get(), &memRes);
 
         rl4::JointBehaviorFilter filter{&reader, &memRes};

@@ -64,9 +64,8 @@ struct RangeMap {
     }
 };
 
-// Struct: an internal type whose structural members ConditionalTableValidator reads directly (incl. the raw rowCount)
-// to check a deserialized table's consistency.
-struct ConditionalTable {
+class ConditionalTable {
+public:
     explicit ConditionalTable(MemoryResource* memRes);
     ConditionalTable(Vector<std::uint16_t>&& inputIndices_,
                      Vector<std::uint16_t>&& outputIndices_,
@@ -99,12 +98,10 @@ struct ConditionalTable {
                 slopeValues,
                 cutValues,
                 inputCount,
-                outputCount,
-                rowCount);
+                outputCount);
     }
 
-    // Declared first: rangeMaps/intervalsRemaining rely on it during init, and init order follows declaration order.
-    std::uint16_t rowCount;
+private:
     Vector<RangeMap> rangeMaps;
     Vector<std::uint16_t> intervalsRemaining;
     Vector<std::uint16_t> inputIndices;

@@ -38,12 +38,7 @@ JointsOutputInstance::Pointer Joints::createInstance(MemoryResource* instanceMem
 }
 
 ConstArrayView<std::uint16_t> Joints::getJointIndicesForLOD(std::uint16_t lod) const {
-    // lod arrives unclamped from the public API (RigLogicImpl forwards it as given), so bound it rather than relying
-    // on the assert, which is compiled out in release.
     assert(lod < jointIndices.size());
-    if (lod >= jointIndices.size()) {
-        return {};
-    }
     return jointIndices[lod];
 }
 
@@ -71,11 +66,7 @@ std::uint16_t Joints::getJointGroupCount() const {
 }
 
 ConstArrayView<std::uint16_t> Joints::getVariableAttributeIndices(std::uint16_t lod) const {
-    // Same unclamped public-API path as getJointIndicesForLOD above.
     assert(lod < variableAttributeIndices.size());
-    if (lod >= variableAttributeIndices.size()) {
-        return {};
-    }
     return variableAttributeIndices[lod];
 }
 

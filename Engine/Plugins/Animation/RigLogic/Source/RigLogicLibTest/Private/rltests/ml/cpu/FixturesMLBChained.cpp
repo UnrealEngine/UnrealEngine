@@ -149,8 +149,6 @@ MaskedWSOverreadReader::~MaskedWSOverreadReader() = default;
 
 LODLimitedMaskedReader::~LODLimitedMaskedReader() = default;
 
-LODTrimmedIntermediateReader::~LODTrimmedIntermediateReader() = default;
-
 }  // namespace chained
 
 }  // namespace ml

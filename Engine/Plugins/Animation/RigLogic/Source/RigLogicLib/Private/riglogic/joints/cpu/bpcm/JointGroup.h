@@ -28,9 +28,6 @@ struct JointGroup {
     std::uint32_t valuesSize;
     std::uint32_t colCount;
     std::uint32_t rowCount;
-    // Block height this group's storage was optimized for; the calculation strategy
-    // dispatches to the matching kernel width.
-    std::uint32_t blockHeight;
 
     template<class Archive>
     void serialize(Archive& archive) {
@@ -42,8 +39,7 @@ struct JointGroup {
                 outputRotationLODsOffset,
                 valuesSize,
                 colCount,
-                rowCount,
-                blockHeight);
+                rowCount);
     }
 };
 

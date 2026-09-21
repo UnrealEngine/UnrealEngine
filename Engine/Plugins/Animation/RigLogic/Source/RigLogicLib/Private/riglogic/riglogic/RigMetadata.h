@@ -20,34 +20,6 @@ enum class EvaluatorType : std::uint16_t {
     Concrete
 };
 
-// One evaluator kind per subsystem, as plain named fields. A snapshot is restorable only by the exact
-// library version that wrote it, so no self-describing records are needed - a field per subsystem makes
-// stream desyncs structurally impossible and dump() trivially reproduces what restore() read.
-struct EvaluatorTypes {
-    EvaluatorType mlBehavior = EvaluatorType::Auto;
-    EvaluatorType rbfBehavior = EvaluatorType::Auto;
-    EvaluatorType bpcmJoints = EvaluatorType::Auto;
-    EvaluatorType quaternionJoints = EvaluatorType::Auto;
-    EvaluatorType twistSwingJoints = EvaluatorType::Auto;
-    EvaluatorType mlJoints = EvaluatorType::Auto;
-    EvaluatorType blendShapes = EvaluatorType::Auto;
-    EvaluatorType animatedMaps = EvaluatorType::Auto;
-    EvaluatorType psdNet = EvaluatorType::Auto;
-
-    template<class Archive>
-    void serialize(Archive& archive) {
-        archive(mlBehavior,
-                rbfBehavior,
-                bpcmJoints,
-                quaternionJoints,
-                twistSwingJoints,
-                mlJoints,
-                blendShapes,
-                animatedMaps,
-                psdNet);
-    }
-};
-
 struct RigMetadata {
     using Pointer = UniqueInstance<RigMetadata>::PointerType;
 
@@ -68,18 +40,15 @@ struct RigMetadata {
     std::uint16_t rbfSolverCount;
     std::uint16_t twistCount;
     std::uint16_t swingCount;
-    // Which evaluator each subsystem built (create) or must rebuild (restore).
-    EvaluatorTypes evaluators;
-    // ML-joints template discriminators, derived from the DNA in fillStorage(), which the restore path
-    // never runs. They live here because restore() runs the factories BEFORE any evaluator blob streams,
-    // and MLJointsBuilder::build() needs them to select the concrete template the blob is loaded into.
-    // The defaults are valid values so validate() can range-check them unconditionally.
-    RotationType mlJointsRotationType;
-    dna::RotationUnit mlJointsRotationUnit;
-    std::uint16_t mlJointsCoordSysTransformed;
+    Vector<std::uint16_t> evaluators;
+    // Non-serialized, runtime parameter
+    InitializationMethod initializationMethod;
 
-    static Pointer create(const Configuration& config, const dna::Reader* reader, MemoryResource* memRes) {
-        Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes);
+    static Pointer create(const Configuration& config,
+                          const dna::Reader* reader,
+                          MemoryResource* memRes,
+                          InitializationMethod initializationMethod) {
+        Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes, initializationMethod);
         meta->coordinateSystem = reader->getCoordinateSystem();
         meta->rotationSequence = reader->getRotationSequence();
         meta->rotationSigns = reader->getRotationSign();
@@ -103,7 +72,7 @@ struct RigMetadata {
         return meta;
     }
 
-    explicit RigMetadata(MemoryResource* memRes) :
+    explicit RigMetadata(MemoryResource* memRes, InitializationMethod initializationMethod_) :
         coordinateSystem{},
         rotationSequence{},
         rotationSigns{},
@@ -121,11 +90,8 @@ struct RigMetadata {
         rbfSolverCount{},
         twistCount{},
         swingCount{},
-        evaluators{},
-        mlJointsRotationType{RotationType::EulerAngles},
-        mlJointsRotationUnit{dna::RotationUnit::degrees},
-        mlJointsCoordSysTransformed{} {
-        static_cast<void>(memRes);
+        evaluators{memRes},
+        initializationMethod{initializationMethod_} {
     }
 
     template<class Archive>
@@ -147,73 +113,17 @@ struct RigMetadata {
                 rbfSolverCount,
                 twistCount,
                 swingCount,
-                evaluators,
-                mlJointsRotationType,
-                mlJointsRotationUnit,
-                mlJointsCoordSysTransformed);
+                evaluators);
     }
 
-    // The per-instance control input buffer holds the raw, PSD, ML and RBF control sections back to back; this is
-    // its total length and the authoritative bound for any DNA-derived index into that buffer.
-    std::size_t getControlInputCount() const {
-        return static_cast<std::size_t>(rawControlCount) + static_cast<std::size_t>(psdControlCount) +
-               static_cast<std::size_t>(mlControlCount) + static_cast<std::size_t>(rbfControlCount);
+    EvaluatorType popFrontEvaluator() {
+        std::uint16_t type = evaluators.front();
+        evaluators.erase(evaluators.begin());
+        return static_cast<EvaluatorType>(type);
     }
 
-    // Structural self-check for the deserialized metadata, called by restore() before any factory reads it. The
-    // rotation enums select calculation-strategy templates, so an out-of-range value picks a template whose
-    // behaviour does not match the stored data.
-    bool validate(InitializationMethod method) const {
-        // tdm::rot_seq has exactly six orderings; anything else falls through the strategy factory's #ifdef chain.
-        switch (rotationSequence) {
-        case tdm::rot_seq::xyz:
-        case tdm::rot_seq::xzy:
-        case tdm::rot_seq::yxz:
-        case tdm::rot_seq::yzx:
-        case tdm::rot_seq::zxy:
-        case tdm::rot_seq::zyx:
-            break;
-        default:
-            return false;
-        }
-        // Each component of rot_sign must be exactly +1 or -1: the adapters multiply Euler components by it.
-        const auto isValidDirection = [](tdm::rot_dir direction) {
-            return (direction == tdm::rot_dir::positive) || (direction == tdm::rot_dir::negative);
-        };
-        if (!isValidDirection(rotationSigns.x) || !isValidDirection(rotationSigns.y) || !isValidDirection(rotationSigns.z)) {
-            return false;
-        }
-        // The ML-joints discriminators select evaluator templates (MLJointsBuilder casts them straight into
-        // RotationType / RotationUnit); their defaults are valid, so range-check unconditionally.
-        if ((mlJointsRotationType != RotationType::EulerAngles) && (mlJointsRotationType != RotationType::Quaternions)) {
-            return false;
-        }
-        if ((mlJointsRotationUnit != dna::RotationUnit::degrees) && (mlJointsRotationUnit != dna::RotationUnit::radians)) {
-            return false;
-        }
-        if (mlJointsCoordSysTransformed > 1u) {
-            return false;
-        }
-        // On restore every evaluator kind is a deserialized scalar and must be one a factory can rebuild;
-        // Auto only exists pre-factory on the create path (create() checks structure before the factories run).
-        if (method == InitializationMethod::Create) {
-            return true;
-        }
-        const EvaluatorType kinds[] = {evaluators.mlBehavior,
-                                       evaluators.rbfBehavior,
-                                       evaluators.bpcmJoints,
-                                       evaluators.quaternionJoints,
-                                       evaluators.twistSwingJoints,
-                                       evaluators.mlJoints,
-                                       evaluators.blendShapes,
-                                       evaluators.animatedMaps,
-                                       evaluators.psdNet};
-        for (const auto kind : kinds) {
-            if ((kind != EvaluatorType::Null) && (kind != EvaluatorType::Concrete)) {
-                return false;
-            }
-        }
-        return true;
+    void pushBackEvaluator(EvaluatorType id) {
+        evaluators.push_back(static_cast<std::uint16_t>(id));
     }
 };
 

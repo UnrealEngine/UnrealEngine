@@ -34,7 +34,7 @@ protected:
         using TF256 = typename std::tuple_element<1, TestTypes>::type;
         using TF128 = typename std::tuple_element<2, TestTypes>::type;
         rl4::Configuration config = {};
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
         evaluator = rl4::rbf::cpu::Factory<T, TF256, TF128>::create(meta.get(), &reader, &memRes);
     }
 

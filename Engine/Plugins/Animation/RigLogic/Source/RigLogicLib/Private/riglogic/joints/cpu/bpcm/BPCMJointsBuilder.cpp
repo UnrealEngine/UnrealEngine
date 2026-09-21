@@ -9,7 +9,6 @@
 #include "riglogic/joints/JointsNullEvaluator.h"
 #include "riglogic/joints/cpu/bpcm/BPCMCalculationStrategy.h"
 #include "riglogic/joints/cpu/bpcm/BPCMJointsEvaluator.h"
-#include "riglogic/joints/cpu/bpcm/BPCMJointsStrategyFactory.h"
 #include "riglogic/joints/cpu/bpcm/RotationAdapters.h"
 #include "riglogic/joints/cpu/bpcm/Storage.h"
 #include "riglogic/joints/cpu/utils/JointGroupOptimizer.h"
@@ -37,6 +36,9 @@
 namespace rl4 {
 
 namespace bpcm {
+
+template<typename TF256, typename TF128>
+using TBPCMVec = typename std::conditional<std::is_same<TF256, trimd::fallback::T256<TF128>>::value, TF128, TF256>::type;
 
 template<typename TFVec>
 static constexpr std::uint32_t BlockHeight() {
@@ -72,81 +74,145 @@ struct VectorizationParameters {
     std::uint32_t stride;
 };
 
-// Number of storage rows the kernel loads when evaluating a view of `viewRows` rows out of a
-// joint group padded to `paddedRows`, at the given block height (mirrors the full-block /
-// masked-block / half-block loop structure of processJointGroupBlock4 and PaddedBlockView).
-static std::uint32_t touchedRowCount(std::uint32_t viewRows, std::uint32_t paddedRows, std::uint32_t blockHeight) {
-    if (viewRows == 0u) {
-        return 0u;
-    }
-    const std::uint32_t halfBlockHeight = blockHeight / 2u;
-    const RowLOD view{viewRows, paddedRows, blockHeight, halfBlockHeight};
-    std::uint32_t touched = view.sizePaddedToLastFullBlock;
-    if (viewRows > view.sizePaddedToLastFullBlock) {
-        touched += extd::roundUp(viewRows - view.sizePaddedToLastFullBlock, halfBlockHeight);
-    }
-    return touched;
-}
-
-template<typename T, typename TF512, typename TF256, typename TF128>
+template<typename T, typename TF256, typename TF128>
 struct DetectVectorizationParameters {
 
-    VectorizationParameters operator()(ConstArrayView<LODRegion> lods, std::uint32_t unpaddedRowCount) {
-        // Pick the block height minimizing the estimated cost summed over all LODs. The kernel
-        // is bandwidth-bound, so cost is dominated by the storage rows streamed (LODs shrink
-        // the live rows, not the layout). Sub-8-lane blocks additionally pay an instruction
-        // penalty (measured: quarter width must at least halve the rows touched to win).
-        // Ties resolve to the widest block.
-        static constexpr std::uint32_t eightLaneBlockHeight = 16u;
-        using TFWidest = TBPCMVec<TF512, TF256, TF128>;
-        std::uint32_t blockHeight = BlockHeight<TF128>();
-        std::uint64_t leastCost = ~0ull;
-        for (std::uint32_t candidate = BlockHeight<TFWidest>(); candidate >= BlockHeight<TF128>(); candidate /= 2u) {
-            const std::uint32_t paddedRows = extd::roundUp(unpaddedRowCount, candidate / 2u);
-            const std::uint64_t costPerTouchedRow = (candidate >= eightLaneBlockHeight) ? 4u : 6u;
-            std::uint64_t cost = {};
-            for (const auto& lodRegion : lods) {
-                cost += costPerTouchedRow * touchedRowCount(lodRegion.outputLODs.size, paddedRows, candidate);
-            }
-            if (cost < leastCost) {
-                leastCost = cost;
-                blockHeight = candidate;
-            }
-        }
+    VectorizationParameters operator()() {
+        using TFVec = TBPCMVec<TF256, TF128>;
         VectorizationParameters params = {};
-        params.blockHeight = blockHeight;
-        params.padTo = blockHeight / 2u;
-        params.stride = 1u;
+        params.blockHeight = BlockHeight<TFVec>();
+        params.padTo = PadTo<TFVec>();
+        params.stride = Stride<TFVec>();
         return params;
     }
 };
 
-template<typename T, typename TF512, typename TF256, typename TF128>
+template<typename T, typename TF256, typename TF128>
 struct MatrixOptimizer {
 
-    std::uint32_t operator()(ConstArrayView<float> src,
-                             Extent srcDims,
-                             Extent dstDims,
-                             FloatArray& dst,
-                             std::uint32_t offset,
-                             std::uint32_t blockHeight) {
-        // `offset` may exceed the current size (group starts are alignment-padded);
-        // the gap elements are value-initialized and never read
-        dst.resize<T>(offset + dstDims.size());
-        switch (blockHeight) {
-        case BlockHeight<TF512>(): {
-            using BPCMOptimizer = bpcm::Optimizer<TF512, BlockHeight<TF512>(), PadTo<TF512>(), Stride<TF512>()>;
-            return BPCMOptimizer::optimize(dst.data<T>() + offset, src.data(), srcDims);
+    std::uint32_t operator()(ConstArrayView<float> src, Extent srcDims, Extent dstDims, FloatArray& dst, std::uint32_t offset) {
+        dst.resize<T>(dst.size<T>() + dstDims.size());
+        using TFVec = TBPCMVec<TF256, TF128>;
+        using BPCMOptimizer = bpcm::Optimizer<TFVec, BlockHeight<TFVec>(), PadTo<TFVec>(), Stride<TFVec>()>;
+        return BPCMOptimizer::optimize(dst.data<T>() + offset, src.data(), srcDims);
+    }
+};
+
+template<typename T, typename TF256, typename TF128>
+struct JointGroupLinearStrategyFactory {
+    using BasePointer = UniqueInstance<JointGroupLinearCalculationStrategy>::PointerType;
+
+    BasePointer operator()(RotationType rotationType,
+                           tdm::rot_seq rotationSequence,
+                           const tdm::rot_sign& rotationSigns,
+                           dna::RotationUnit rotationUnit,
+                           MemoryResource* memRes) {
+
+        using TFVec = TBPCMVec<TF256, TF128>;
+
+        if (rotationType == RotationType::EulerAngles) {
+            using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, NoopAdapter>;
+            return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                NoopAdapter{rotationSigns});
         }
-        case BlockHeight<TF256>(): {
-            using BPCMOptimizer = bpcm::Optimizer<TF256, BlockHeight<TF256>(), PadTo<TF256>(), Stride<TF256>()>;
-            return BPCMOptimizer::optimize(dst.data<T>() + offset, src.data(), srcDims);
+
+#ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::xyz) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            } else {
+                using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::xyz>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            }
         }
-        default: {
-            using BPCMOptimizer = bpcm::Optimizer<TF128, BlockHeight<TF128>(), PadTo<TF128>(), Stride<TF128>()>;
-            return BPCMOptimizer::optimize(dst.data<T>() + offset, src.data(), srcDims);
+#endif  // RL_BUILD_WITH_XYZ_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::xzy) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xzy>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            } else {
+                using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::xzy>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            }
         }
+#endif  // RL_BUILD_WITH_XZY_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::yxz) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::yxz>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            } else {
+                using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::yxz>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            }
         }
+#endif  // RL_BUILD_WITH_YXZ_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::yzx) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::yzx>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            } else {
+                using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::yzx>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_YZX_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::zxy) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zxy>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            } else {
+                using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::zxy>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_ZXY_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::zyx) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            } else {
+                using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::zyx>;
+                using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_ZYX_ROTATION_ORDER
+
+        return nullptr;
     }
 };
 
@@ -169,7 +235,6 @@ void BPCMJointsBuilder::allocateStorage(const JointBehaviorFilter& source) {
     lodCount = source.getLODCount();
     storage.jointGroups.resize(source.getJointGroupCount());
     storage.lodRegions.resize(storage.jointGroups.size() * static_cast<std::size_t>(lodCount));
-    storage.outputRowsPerLOD.resize(lodCount);
     if (config.rotationType == RotationType::Quaternions) {
         storage.outputRotationLODs.resize(storage.lodRegions.size());
     }
@@ -177,7 +242,6 @@ void BPCMJointsBuilder::allocateStorage(const JointBehaviorFilter& source) {
 
 void BPCMJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
     rotationUnit = source.getRotationUnit();
-    const auto features = getActiveFeatures(config);
 
     Vector<float> values{memRes};
     Vector<std::uint16_t> inputIndices{memRes};
@@ -213,12 +277,8 @@ void BPCMJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
         const auto optimizedColCount = static_cast<std::uint32_t>(inputIndices.size());
         const auto optimizedRowCount = static_cast<std::uint32_t>(outputIndices.size());
 
-        VectorizationParameters vecParams =
-            RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise,
-                                                DetectVectorizationParameters,
-                                                VectorizationParameters>(features,
-                                                                         ConstArrayView<LODRegion>{lods},
-                                                                         optimizedRowCount);
+        RuntimeTemplateInstantiator instantiator{&config};
+        VectorizationParameters vecParams = instantiator.invoke<DetectVectorizationParameters, VectorizationParameters>();
 
         const auto padding = extd::roundUp(optimizedRowCount, vecParams.padTo) - optimizedRowCount;
         const auto paddedRowCount = optimizedRowCount + padding;
@@ -230,20 +290,8 @@ void BPCMJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
         // Needs to use the original unpadded rowcount with the number of optimized columns (that were eliminated)
         const Extent srcDims{optimizedRowCount, optimizedColCount};
         const Extent dstDims{paddedRowCount, optimizedColCount};
-        // With per-group block heights, a preceding group may end on a boundary too small for
-        // this group's vector width. Rounding the offset up to the half-block element count
-        // keeps every aligned kernel load within the group aligned (for both float and
-        // half-float storage); a no-op when all groups share one block height.
-        valueOffset = extd::roundUp(valueOffset, vecParams.blockHeight / 2u);
         storage.jointGroups[i].valuesOffset = valueOffset;
-        valueOffset += RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, MatrixOptimizer, std::uint32_t>(
-            features,
-            values,
-            srcDims,
-            dstDims,
-            storage.values,
-            valueOffset,
-            vecParams.blockHeight);
+        valueOffset += instantiator.invoke<MatrixOptimizer, std::uint32_t>(values, srcDims, dstDims, storage.values, valueOffset);
 
         std::copy(inputIndices.begin(), inputIndices.end(), extd::advanced(storage.inputIndices.begin(), inputOffset));
         storage.jointGroups[i].inputIndicesOffset = inputOffset;
@@ -256,14 +304,12 @@ void BPCMJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
         for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
             auto& lodRegion = lods[lod];
             lodRegion.outputLODs = RowLOD(lodRegion.outputLODs.size, paddedRowCount, vecParams.blockHeight, vecParams.padTo);
-            storage.outputRowsPerLOD[lod] += lodRegion.outputLODs.size;
         }
 
         storage.jointGroups[i].lodsOffset = lodOffset;
         lodOffset += source.getLODCount();
         storage.jointGroups[i].colCount = optimizedColCount;
         storage.jointGroups[i].rowCount = paddedRowCount;
-        storage.jointGroups[i].blockHeight = vecParams.blockHeight;
     }
 
     if (config.rotationType == RotationType::Quaternions) {
@@ -372,8 +418,8 @@ void BPCMJointsBuilder::setOutputRotationLODs(ConstArrayView<LODRegion> lods,
 }
 
 JointsEvaluator::Pointer BPCMJointsBuilder::build() {
-    // Auto until this builder writes it on the create path; the deserialized kind on restore.
-    const EvaluatorType type = meta->evaluators.bpcmJoints;
+    const EvaluatorType type =
+        (meta->initializationMethod == InitializationMethod::Restore) ? meta->popFrontEvaluator() : EvaluatorType::Auto;
 
     auto jointGroupsEmpty = [this]() {
         for (std::size_t i = {}; i < storage.jointGroups.size(); ++i) {
@@ -385,40 +431,25 @@ JointsEvaluator::Pointer BPCMJointsBuilder::build() {
     };
 
     if ((type == EvaluatorType::Null) || ((type == EvaluatorType::Auto) && jointGroupsEmpty())) {
-        meta->evaluators.bpcmJoints = EvaluatorType::Null;
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
+    RuntimeTemplateInstantiator instantiator{&config};
     using StrategyPointer = UniqueInstance<JointGroupLinearCalculationStrategy>::PointerType;
-    StrategyPointer strategy;
-#ifdef RL_BUILD_WITH_FAST
-    if (config.floatingPointModel == FloatingPointModel::Fast) {
-        strategy = createFastLinearStrategy(config, meta->rotationSequence, meta->rotationSigns, rotationUnit, memRes);
-    }
-#endif  // RL_BUILD_WITH_FAST
-    if (strategy == nullptr) {
-        strategy = createPreciseLinearStrategy(config, meta->rotationSequence, meta->rotationSigns, rotationUnit, memRes);
-    }
+    auto strategy = instantiator.invoke<JointGroupLinearStrategyFactory, StrategyPointer>(config.rotationType,
+                                                                                          meta->rotationSequence,
+                                                                                          meta->rotationSigns,
+                                                                                          rotationUnit,
+                                                                                          memRes);
 
     if (strategy == nullptr) {
-        meta->evaluators.bpcmJoints = EvaluatorType::Null;
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    // Same StorageValidator as the restore path, before StorageSnapshot forms raw JointGroupView pointers from the
-    // offsets. Precise tag: validation does no FP math, and the block strides it checks are tag-invariant.
-    if (!RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageValidator, bool>(config,
-                                                                                                  storage,
-                                                                                                  *meta,
-                                                                                                  config.rotationType)) {
-        return nullptr;
-    }
-
-    meta->evaluators.bpcmJoints = EvaluatorType::Concrete;
-    auto jointGroups =
-        RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageSnapshot, Vector<JointGroupView>>(config,
-                                                                                                                  storage,
-                                                                                                                  memRes);
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
+    auto jointGroups = instantiator.invoke<StorageSnapshot, Vector<JointGroupView>>(storage, memRes);
     auto factory = UniqueInstance<Evaluator, JointsEvaluator>::with(memRes);
     return factory.create(std::move(storage), std::move(jointGroups), std::move(strategy), nullptr, memRes);
 }

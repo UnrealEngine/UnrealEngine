@@ -27,13 +27,13 @@ MachineLearnedBehavior::Pointer MachineLearnedBehaviorFactory::create(const Conf
                                                                       MemoryResource* memRes) {
     auto moduleFactory = UniqueInstance<MachineLearnedBehavior>::with(memRes);
     if (!config.loadMachineLearnedBehavior || (meta->lodCount == 0u) || (meta->mlTypeCount == 0u)) {
-        meta->evaluators.mlBehavior = EvaluatorType::Null;
+        meta->pushBackEvaluator(EvaluatorType::Null);
         auto evaluator =
             UniqueInstance<MachineLearnedBehaviorNullEvaluator, MachineLearnedBehaviorEvaluator>::with(memRes).create();
         return moduleFactory.create(std::move(evaluator), memRes);
     }
 
-    meta->evaluators.mlBehavior = EvaluatorType::Concrete;
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
 
     Vector<std::uint16_t> meshRegionCount{memRes};
     meshRegionCount.resize(reader->getMeshCount());
@@ -41,28 +41,23 @@ MachineLearnedBehavior::Pointer MachineLearnedBehaviorFactory::create(const Conf
         meshRegionCount[meshIdx] = reader->getMeshRegionCount(meshIdx);
     }
 
-    auto evaluator = createMLEvaluator(config, meta, reader, memRes);
-    if (!evaluator) {
-        return nullptr;
-    }
-    return moduleFactory.create(std::move(evaluator), std::move(meshRegionCount));
+    return moduleFactory.create(createMLEvaluator(config, meta, reader, memRes), std::move(meshRegionCount));
 }
 
 MachineLearnedBehavior::Pointer MachineLearnedBehaviorFactory::create(const Configuration& config,
                                                                       RigMetadata* meta,
                                                                       MemoryResource* memRes) {
     auto moduleFactory = UniqueInstance<MachineLearnedBehavior>::with(memRes);
-    const EvaluatorType type = meta->evaluators.mlBehavior;
+    const EvaluatorType type = meta->popFrontEvaluator();
 
     if (type == EvaluatorType::Null) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
         auto evaluator =
             UniqueInstance<MachineLearnedBehaviorNullEvaluator, MachineLearnedBehaviorEvaluator>::with(memRes).create();
         return moduleFactory.create(std::move(evaluator), memRes);
     }
 
-    // Unlike the DNA overload above, no null check is needed: the CPU factory's nullptr returns are
-    // all DNA-validation failures, and with a null reader it returns an empty evaluator (populated
-    // later by load() during restore) before any of that DNA code runs.
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
     return moduleFactory.create(createMLEvaluator(config, meta, nullptr, memRes), memRes);
 }
 

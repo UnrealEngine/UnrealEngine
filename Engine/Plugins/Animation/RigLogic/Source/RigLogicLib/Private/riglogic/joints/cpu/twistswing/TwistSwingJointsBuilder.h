@@ -8,7 +8,6 @@
 #include "riglogic/joints/JointsNullEvaluator.h"
 #include "riglogic/joints/cpu/quaternions/RotationAdapters.h"
 #include "riglogic/joints/cpu/twistswing/TwistSwingJointsEvaluator.h"
-#include "riglogic/joints/cpu/twistswing/TwistSwingValidator.h"
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/utils/Extd.h"
@@ -92,6 +91,9 @@ void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::fillStorage(const Join
         const auto swingOutputIndices = reader->getSwingOutputJointIndices(si);
         const auto swingBlendWeights = reader->getSwingBlendWeights(si);
 
+        assert(swingInputIndices.size() == 4ul);
+        assert(swingBlendWeights.size() == swingOutputIndices.size());
+
         setup.swingTwistAxis = swingTwistAxis;
         setup.swingInputIndices.assign(swingInputIndices.begin(), swingInputIndices.end());
         setup.swingBlendWeights.assign(swingBlendWeights.begin(), swingBlendWeights.end());
@@ -123,7 +125,8 @@ void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::fillStorage(const Join
         const auto twistBlendWeights = reader->getTwistBlendWeights(ti);
         const auto twistTwistAxis = reader->getTwistSetupTwistAxis(ti);
 
-        // Same as the swing branch above: TwistSwingValidator owns this shape and tolerates an empty input quad.
+        assert(twistInputIndices.size() == 4ul);
+        assert(twistBlendWeights.size() == twistOutputIndices.size());
 
         auto fillSetup =
             [this, twistInputIndices, twistOutputIndices, twistBlendWeights, twistTwistAxis](TwistSwingSetup& setup) {
@@ -310,18 +313,12 @@ struct TwistSwingJointsEvaluatorFactory {
 
 template<typename TValue, typename TFVec256, typename TFVec128>
 JointsEvaluator::Pointer TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::build() {
-    // Auto until this builder writes it on the create path; the deserialized kind on restore.
-    const EvaluatorType type = meta->evaluators.twistSwingJoints;
+    const EvaluatorType type =
+        (meta->initializationMethod == InitializationMethod::Restore) ? meta->popFrontEvaluator() : EvaluatorType::Auto;
 
     if ((type == EvaluatorType::Null) || ((type == EvaluatorType::Auto) && setups.empty())) {
-        meta->evaluators.twistSwingJoints = EvaluatorType::Null;
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
-    }
-
-    // A violation returns a genuine null (distinct from the JointsNullEvaluator above, which means an
-    // unsupported configuration), failing the whole RigLogic::create().
-    if (!TwistSwingValidator::validate(setups, *meta)) {
-        return nullptr;
     }
 
     TwistSwingJointsEvaluatorFactory<TValue, TFVec256, TFVec128> factory;
@@ -329,11 +326,11 @@ JointsEvaluator::Pointer TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::bu
         factory(config.rotationType, meta->rotationSequence, meta->rotationSigns, rotationUnit, std::move(setups), memRes);
 
     if (evaluator == nullptr) {
-        meta->evaluators.twistSwingJoints = EvaluatorType::Null;
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    meta->evaluators.twistSwingJoints = EvaluatorType::Concrete;
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
     return evaluator;
 }
 

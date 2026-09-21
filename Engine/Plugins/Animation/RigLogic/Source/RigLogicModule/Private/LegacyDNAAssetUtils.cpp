@@ -35,7 +35,7 @@ struct ApplyRotationTransform
 	{
 		const tdm::fmat3 R = ExtractRotationMatrix(TransformationMatrix);
 		tdm::rot_sign Positive{ tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive };
-		return tdm::mat2euler<float>(R, tdm::rot_seq::xyz, Positive);
+		return tdm::impl::mat2euler<float>(R, tdm::rot_seq::xyz, Positive);
 	}
 
 	void operator()(const dna::Reader* DNAReader, dna::Writer* DNAWriter, const tdm::fmat4& InverseRotation)

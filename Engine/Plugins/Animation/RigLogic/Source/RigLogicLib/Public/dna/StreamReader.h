@@ -15,7 +15,6 @@ public:
     DNAAPI_MEMBER static const sc::StatusCode VersionMismatchError;
     DNAAPI_MEMBER static const sc::StatusCode InvalidDataError;
     DNAAPI_MEMBER static const sc::StatusCode InvalidConfigError;
-    DNAAPI_MEMBER static const sc::StatusCode MappingSizeMismatchError;
 
 public:
     DNAAPI_MEMBER ~StreamReader() override;

@@ -9,7 +9,6 @@
 #include "riglogic/joints/JointsNullEvaluator.h"
 #include "riglogic/joints/cpu/quaternions/QuaternionCalculationStrategy.h"
 #include "riglogic/joints/cpu/quaternions/QuaternionJointsEvaluator.h"
-#include "riglogic/joints/cpu/quaternions/QuaternionJointsStrategyFactory.h"
 #include "riglogic/joints/cpu/quaternions/RotationAdapters.h"
 #include "riglogic/joints/cpu/utils/JointGroupOptimizer.h"
 #include "riglogic/riglogic/Configuration.h"
@@ -19,15 +18,6 @@
 #include "riglogic/utils/Extd.h"
 
 #include <tdm/Quat.h>
-
-#ifdef _MSC_VER
-    #pragma warning(push)
-    #pragma warning(disable : 4365 4987)
-#endif
-#include <algorithm>
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
 
 namespace rl4 {
 
@@ -39,13 +29,129 @@ static constexpr std::uint32_t Stride = 4u;
 
 }  // namespace qjc
 
-template<typename T, typename TF512, typename TF256, typename TF128>
+template<typename T, typename TF256, typename TF128>
 struct MatrixOptimizer {
 
     void operator()(ConstArrayView<float> src, Extent srcDims, Extent dstDims, FloatArray& dst) {
         dst.resize<T>(dstDims.size());
         using BPCMOptimizer = bpcm::Optimizer<TF256, qjc::BlockHeight, qjc::PadTo, qjc::Stride>;
         BPCMOptimizer::optimize(dst.data<T>(), src.data(), srcDims);
+    }
+};
+
+template<typename T, typename TF256, typename TF128>
+struct JointGroupQuaternionStrategyFactory {
+    using BasePointer = UniqueInstance<JointGroupQuaternionCalculationStrategy>::PointerType;
+
+    BasePointer operator()(RotationType rotationType,
+                           tdm::rot_seq rotationSequence,
+                           tdm::rot_sign rotationSigns,
+                           dna::RotationUnit rotationUnit,
+                           MemoryResource* memRes) {
+
+        if (rotationType == RotationType::Quaternions) {
+            using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, PassthroughAdapter>;
+            return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                PassthroughAdapter{rotationSigns});
+        }
+
+#ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::xyz) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xyz>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_XYZ_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::xzy) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xzy>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xzy>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_XZY_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::yxz) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yxz>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yxz>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_YXZ_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::yzx) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yzx>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yzx>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_YZX_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::zxy) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zxy>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zxy>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_ZXY_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::zyx) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zyx>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>;
+                using CalculationStrategy = VectorizedJointGroupQuaternionCalculationStrategy<T, TF256, TF128, Q2E>;
+                return UniqueInstance<CalculationStrategy, JointGroupQuaternionCalculationStrategy>::with(memRes).create(
+                    Q2E{rotationSigns});
+            }
+        }
+#endif  // RL_BUILD_WITH_ZYX_ROTATION_ORDER
+
+        return nullptr;
     }
 };
 
@@ -150,13 +256,10 @@ void QuaternionJointsBuilder::setValues(JointGroup& group,
 
     group.colCount = colCount;
     group.rowCount = paddedRowCount;
+    RuntimeTemplateInstantiator instantiator{&config};
     Extent srcDims{newRowCount, colCount};
     Extent dstDims{paddedRowCount, colCount};
-    RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, MatrixOptimizer, void>(config,
-                                                                                            quaternions,
-                                                                                            srcDims,
-                                                                                            dstDims,
-                                                                                            group.values);
+    instantiator.invoke<MatrixOptimizer, void>(quaternions, srcDims, dstDims, group.values);
 }
 
 void QuaternionJointsBuilder::setLODs(JointGroup& group, ConstArrayView<std::uint16_t> outputIndices) {
@@ -172,11 +275,7 @@ void QuaternionJointsBuilder::setLODs(JointGroup& group, ConstArrayView<std::uin
     const auto paddedRowCount = extd::roundUp(newRowCount, qjc::PadTo);
     const auto lodCount = static_cast<std::uint16_t>(group.lods.size());
     for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
-        // Nothing bounds the DNA's per-LOD row counts by the group's LOD-0 row count, and the storage validator
-        // only runs after this builder finishes - clamp here, or an increasing LOD row count indexes past the
-        // filtered output-index array.
-        const std::uint32_t oldLODRowCount =
-            std::min(group.lods[lod].outputLODs.size, static_cast<std::uint32_t>(outputIndices.size()));
+        const std::uint32_t oldLODRowCount = group.lods[lod].outputLODs.size;
         std::uint32_t newLODRowCount = {};
         if (oldLODRowCount != 0) {
             const auto qwRotationIndexAtOldLODRowCount = maxRemappedRotationIndex(outputIndices[oldLODRowCount - 1ul]);
@@ -247,16 +346,15 @@ void QuaternionJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
 void QuaternionJointsBuilder::registerControls(Controls* controls) {
     for (const auto& group : jointGroups) {
         for (std::uint16_t lod = {}; lod < static_cast<std::uint16_t>(group.lods.size()); ++lod) {
-            const auto inputIndicesForLOD =
-                ConstArrayView<std::uint16_t>{group.inputIndices}.first(group.lods[lod].inputLODs.size);
+            ConstArrayView<std::uint16_t> inputIndicesForLOD(group.inputIndices.data(), group.lods[lod].inputLODs.size);
             controls->registerControls(lod, inputIndicesForLOD);
         }
     }
 }
 
 JointsEvaluator::Pointer QuaternionJointsBuilder::build() {
-    // Auto until this builder writes it on the create path; the deserialized kind on restore.
-    const EvaluatorType type = meta->evaluators.quaternionJoints;
+    const EvaluatorType type =
+        (meta->initializationMethod == InitializationMethod::Restore) ? meta->popFrontEvaluator() : EvaluatorType::Auto;
 
     auto jointGroupsEmpty = [this]() {
         for (std::size_t i = {}; i < jointGroups.size(); ++i) {
@@ -268,32 +366,24 @@ JointsEvaluator::Pointer QuaternionJointsBuilder::build() {
     };
 
     if ((type == EvaluatorType::Null) || ((type == EvaluatorType::Auto) && jointGroupsEmpty())) {
-        meta->evaluators.quaternionJoints = EvaluatorType::Null;
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
+    RuntimeTemplateInstantiator instantiator{&config};
     using StrategyPointer = UniqueInstance<JointGroupQuaternionCalculationStrategy>::PointerType;
-    StrategyPointer strategy;
-#ifdef RL_BUILD_WITH_FAST
-    if (config.floatingPointModel == FloatingPointModel::Fast) {
-        strategy = createFastQuaternionStrategy(config, meta->rotationSequence, meta->rotationSigns, rotationUnit, memRes);
-    }
-#endif  // RL_BUILD_WITH_FAST
-    if (strategy == nullptr) {
-        strategy = createPreciseQuaternionStrategy(config, meta->rotationSequence, meta->rotationSigns, rotationUnit, memRes);
-    }
+    auto strategy = instantiator.invoke<JointGroupQuaternionStrategyFactory, StrategyPointer>(config.rotationType,
+                                                                                              meta->rotationSequence,
+                                                                                              meta->rotationSigns,
+                                                                                              rotationUnit,
+                                                                                              memRes);
 
     if (strategy == nullptr) {
-        meta->evaluators.quaternionJoints = EvaluatorType::Null;
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    // Same StorageValidator as the restore path, before evaluation walks the joint groups.
-    if (!RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageValidator, bool>(config, jointGroups, *meta)) {
-        return nullptr;
-    }
-
-    meta->evaluators.quaternionJoints = EvaluatorType::Concrete;
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
     auto factory = UniqueInstance<QuaternionJointsEvaluator, JointsEvaluator>::with(memRes);
     return factory.create(std::move(strategy), std::move(jointGroups), nullptr, memRes);
 }
