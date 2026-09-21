@@ -85,7 +85,7 @@ namespace Metasound
 			using namespace Frontend;
 			if (const TSharedPtr<const IEnumDataTypeInterface> EnumInterface = FindEnumInterfaceFromPin(GraphPinObj); EnumInterface.IsValid())
 			{
-				const TArray<IEnumDataTypeInterface::FGenericInt32Entry>& Entries = EnumInterface->GetAllEntries();
+				const TArrayView<const IEnumDataTypeInterface::FGenericInt32Entry> Entries = EnumInterface->GetAllEntries();
 				for (int32 i = 0; i < Entries.Num(); ++i)
 				{
 					OutComboBoxIndexes.Add(MakeShared<int32>(i));
@@ -99,7 +99,7 @@ namespace Metasound
 
 			if (const TSharedPtr<const IEnumDataTypeInterface> EnumInterface = FindEnumInterfaceFromPin(SGraphPin::GetPinObj()); EnumInterface.IsValid())
 			{
-				const TArray<IEnumDataTypeInterface::FGenericInt32Entry>& Entries = EnumInterface->GetAllEntries();
+				const TArrayView<const IEnumDataTypeInterface::FGenericInt32Entry> Entries = EnumInterface->GetAllEntries();
 
 				if (NewSelection.IsValid() && Entries.IsValidIndex(*NewSelection))
 				{
@@ -135,7 +135,7 @@ namespace Metasound
 
 			if (const TSharedPtr<const IEnumDataTypeInterface> Interface = FindEnumInterfaceFromPin(GetPinObj()); Interface.IsValid())
 			{
-				const TArray<IEnumDataTypeInterface::FGenericInt32Entry>& Entries = Interface->GetAllEntries();
+				const TArrayView<const IEnumDataTypeInterface::FGenericInt32Entry> Entries = Interface->GetAllEntries();
 				check(Entries.IsValidIndex(EnumIndex));
 
 				return Entries[EnumIndex].DisplayName;
@@ -149,7 +149,7 @@ namespace Metasound
 
 			if (const TSharedPtr<const IEnumDataTypeInterface> Interface = FindEnumInterfaceFromPin(GraphPinObj))
 			{
-				const TArray<IEnumDataTypeInterface::FGenericInt32Entry>& Entries = Interface->GetAllEntries();
+				const TArrayView<const IEnumDataTypeInterface::FGenericInt32Entry> Entries = Interface->GetAllEntries();
 				check(Entries.IsValidIndex(EnumIndex));
 
 				return Entries[EnumIndex].Tooltip;

@@ -12,6 +12,7 @@
 #include "MetasoundPolymorphic.h"
 #include "MetasoundDataReferenceMacro.h"
 #include "MetasoundEnum.h"
+#include "MetasoundEnumNodeUpdateTransform.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDataTypeTraits.h"
 #if WITH_DEV_AUTOMATION_TESTS
@@ -248,45 +249,33 @@ namespace Metasound::Frontend
 		 *         does not have an IEnumDataTypeInterface, returns an invalid pointer.
 		 */
 		template<typename TDataType>
-		TSharedPtr<Frontend::IEnumDataTypeInterface> GetEnumDataTypeInterface()
+		TSharedPtr<IEnumDataTypeInterface> GetEnumDataTypeInterface()
 		{
-			TSharedPtr<Frontend::IEnumDataTypeInterface> EnumInterfacePtr;
+			TSharedPtr<IEnumDataTypeInterface> EnumInterfacePtr;
 
 			using FEnumTraits = TEnumTraits<TDataType>;
 
 			// Check if data type is an enum.
 			if constexpr (FEnumTraits::bIsEnum)
 			{
-				using InnerType = typename FEnumTraits::InnerType;
-				using FStringHelper = TEnumStringHelper<InnerType>;
+				using InnerType = FEnumTraits::InnerType;
+				using FHelper = TEnumHelper<InnerType>;
 
-				struct FEnumHandler : Metasound::Frontend::IEnumDataTypeInterface
+				struct FEnumHandler : IEnumDataTypeInterface
 				{
-					FName GetNamespace() const override
+					virtual FName GetNamespace() const override
 					{
-						return FStringHelper::GetNamespace();
+						return FHelper::GetNamespace();
 					}
 
-					int32 GetDefaultValue() const override
+					virtual int32 GetDefaultValue() const override
 					{
 						return static_cast<int32>(TEnumTraits<TDataType>::DefaultValue);
 					}
 
-					const TArray<FGenericInt32Entry>& GetAllEntries() const override
+					virtual TArrayView<const FGenericInt32Entry> GetAllEntries() const override
 					{
-						auto BuildIntEntries = []()
-						{
-							// Convert to int32 representation 
-							TArray<FGenericInt32Entry> IntEntries;
-							IntEntries.Reserve(FStringHelper::GetAllEntries().Num());
-							for (const TEnumEntry<InnerType>& i : FStringHelper::GetAllEntries())
-							{
-								IntEntries.Emplace(i);
-							}
-							return IntEntries;
-						};
-						static const TArray<FGenericInt32Entry> IntEntries = BuildIntEntries();
-						return IntEntries;
+						return FHelper::GetAllEntries();
 					}
 				};
 
@@ -697,6 +686,15 @@ PRAGMA_ENABLE_INTERNAL_WARNINGS
 			{
 				RegisterAutoConverterNodes<TDataType>(InModuleInfo);
 				RegisterSendAndReceiveNodes<TDataType>(InModuleInfo);
+
+#if WITH_EDITORONLY_DATA
+				// Enums used to get a generated converter node per direction here. They no longer do,
+				// so register the transforms that move existing graphs onto the generic nodes instead.
+				if constexpr (TEnumTraits<TDataType>::bIsEnum)
+				{
+					RegisterEnumConverterNodeUpdateTransforms(GetMetasoundDataTypeName<TDataType>());
+				}
+#endif // WITH_EDITORONLY_DATA
 			}
 			else
 			{

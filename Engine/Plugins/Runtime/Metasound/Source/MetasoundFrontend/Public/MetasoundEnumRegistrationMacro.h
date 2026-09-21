@@ -9,18 +9,20 @@
 
 namespace Metasound
 {
-	// Enable registration of converter nodes which convert from int32 to enums
+	// Enum data types do not need individual converter nodes for each enum type because they use a
+	// shared converter node. Older MetaSound graphs may contain references to individual enum<->int
+	// converter nodes; these are replaced by the shared implementation, so the node registry no
+	// longer grows by two classes for every enum registered.
 	template<typename FromDataType, typename EnumType, EnumType DefaultValue>
 	struct TEnableAutoConverterNodeRegistration<FromDataType, TEnum<EnumType, DefaultValue>>
 	{
-		static constexpr bool Value = std::is_same<int32, FromDataType>::value;
+		static constexpr bool Value = false;
 	};
 
-	// Enable registration of converter nodes which convert from enums to int32
 	template<typename ToDataType, typename EnumType, EnumType DefaultValue>
 	struct TEnableAutoConverterNodeRegistration<TEnum<EnumType, DefaultValue>, ToDataType>
 	{
-		static constexpr bool Value = std::is_same<int32, ToDataType>::value;
+		static constexpr bool Value = false;
 	};
 
 	// Disable arrays of enums
@@ -45,6 +47,7 @@ namespace Metasound
 		static constexpr bool Value = false;
 	};
 }
+
 // Helper macros for use with the enum declaration macro in MetasoundEnum.h
 /** DEFINE_METASOUND_ENUM_BEGIN
  * @param ENUMNAME - The typename of your raw EnumType you want to use for Metasounds. e.g. EMyType
@@ -53,9 +56,10 @@ namespace Metasound
  */
 #define DEFINE_METASOUND_ENUM_BEGIN(ENUMNAME,ENUMTYPEDEF,DATATYPENAMESTRING)\
 	REGISTER_METASOUND_DATATYPE(ENUMTYPEDEF, "Enum:" DATATYPENAMESTRING, ::Metasound::ELiteralType::Integer);\
-	TArrayView<const Metasound::TEnumEntry<ENUMNAME>> Metasound::TEnumStringHelper<ENUMNAME>::GetAllEntries()\
+	REGISTER_METASOUND_POLY_TYPE(ENUMTYPEDEF)\
+	TArrayView<const Metasound::FEnumEntry> Metasound::TEnumHelper<ENUMNAME>::GetAllEntries()\
 	{\
-		static const Metasound::TEnumEntry<ENUMNAME> Entries[] = {
+		static const Metasound::FEnumEntry Entries[] = {
 
 /** DEFINE_METASOUND_ENUM_ENTRY - defines a single Enum Entry
   * @param ENTRY - Fully Qualified Name of Entry of the Enum. (e.g. EMyType::One)
@@ -65,11 +69,11 @@ namespace Metasound
   * @param TOOLTIP - Tooltip text 
   */
 #if WITH_EDITOR
-	#define DEFINE_METASOUND_ENUM_ENTRY(ENTRY, DISPLAYNAME_KEY, DISPLAYNAME, TOOLTIP_KEY, TOOLTIP) { ENTRY, TEXT(#ENTRY), LOCTEXT(DISPLAYNAME_KEY, DISPLAYNAME), LOCTEXT(TOOLTIP_KEY, TOOLTIP) }
-	#define DEFINE_METASOUND_ENUM_ENTRY_NOTOOLTIP(ENTRY, DISPLAYNAME_KEY, DISPLAYNAME) { ENTRY, TEXT(#ENTRY), LOCTEXT(DISPLAYNAME_KEY, DISPLAYNAME) }
+	#define DEFINE_METASOUND_ENUM_ENTRY(ENTRY, DISPLAYNAME_KEY, DISPLAYNAME, TOOLTIP_KEY, TOOLTIP) { static_cast<int32>(ENTRY), TEXT(#ENTRY), LOCTEXT(DISPLAYNAME_KEY, DISPLAYNAME), LOCTEXT(TOOLTIP_KEY, TOOLTIP) }
+	#define DEFINE_METASOUND_ENUM_ENTRY_NOTOOLTIP(ENTRY, DISPLAYNAME_KEY, DISPLAYNAME) { static_cast<int32>(ENTRY), TEXT(#ENTRY), LOCTEXT(DISPLAYNAME_KEY, DISPLAYNAME) }
 #else
-	#define DEFINE_METASOUND_ENUM_ENTRY(ENTRY, DISPLAYNAME_KEY, DISPLAYNAME, TOOLTIP_KEY, TOOLTIP) { ENTRY, TEXT(#ENTRY) }
-	#define DEFINE_METASOUND_ENUM_ENTRY_NOTOOLTIP(ENTRY, DISPLAYNAME_KEY, DISPLAYNAME) { ENTRY, TEXT(#ENTRY) }
+	#define DEFINE_METASOUND_ENUM_ENTRY(ENTRY, DISPLAYNAME_KEY, DISPLAYNAME, TOOLTIP_KEY, TOOLTIP) { static_cast<int32>(ENTRY), TEXT(#ENTRY) }
+	#define DEFINE_METASOUND_ENUM_ENTRY_NOTOOLTIP(ENTRY, DISPLAYNAME_KEY, DISPLAYNAME) { static_cast<int32>(ENTRY), TEXT(#ENTRY) }
 #endif // WITH_EDITOR
 
 /** DEFINE_METASOUND_ENUM_END - macro which ends the function body of the GetAllEntries function

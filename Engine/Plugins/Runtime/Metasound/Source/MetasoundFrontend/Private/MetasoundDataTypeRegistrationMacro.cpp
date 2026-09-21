@@ -232,6 +232,12 @@ namespace Metasound::Frontend
 		{
 			UnregisterSendAndReceiveNodes(InDataTypeName, InModuleInfo);
 			UnregisterAutoConverterNodes(InDataTypeName, InModuleInfo);
+#if WITH_EDITORONLY_DATA
+			// Paired with RegisterEnumConverterNodeUpdateTransforms in RegisterDataType. Removing a
+			// transform that was never registered (this type is not an enum) is a no-op, so the
+			// enum-ness of the type does not need re-deriving here.
+			Frontend::UnregisterEnumConverterNodeUpdateTransforms(InDataTypeName);
+#endif // WITH_EDITORONLY_DATA
 			return Frontend::IDataTypeRegistry::Get().UnregisterDataType(InDataTypeName);
 		}
 

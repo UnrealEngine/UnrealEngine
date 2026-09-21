@@ -7,6 +7,7 @@
 #include "MetasoundRouter.h"
 #include "MetasoundTime.h"
 #include "MetasoundTrigger.h"
+#include "MetasoundPolymorphic.h"
 
 #include <type_traits>
 
@@ -22,6 +23,26 @@ namespace Metasound
 	// Disable constructor pins of audio buffers
 	template<>
 	struct TEnableConstructorVertex<FAudioBuffer>
+	{
+		static constexpr bool Value = false;
+	};
+
+	// The enum base is a pin type for "any enum". Arrays and transmission of it make no more sense
+	// than they do for the concrete enums, which disable them in MetasoundEnumRegistrationMacro.h.
+	template<>
+	struct TEnableAutoArrayTypeRegistration<FEnumBase>
+	{
+		static constexpr bool Value = false;
+	};
+
+	template<>
+	struct TEnableArrayNodes<FEnumBase>
+	{
+		static constexpr bool Value = false;
+	};
+
+	template<>
+	struct TEnableTransmissionNodeRegistration<FEnumBase>
 	{
 		static constexpr bool Value = false;
 	};
@@ -118,6 +139,10 @@ REGISTER_METASOUND_DATATYPE(FString, "String", ::Metasound::ELiteralType::String
 REGISTER_METASOUND_DATATYPE(Metasound::FTrigger, "Trigger", ::Metasound::ELiteralType::Boolean)
 REGISTER_METASOUND_DATATYPE(Metasound::FTime, "Time", ::Metasound::ELiteralType::Float)
 REGISTER_METASOUND_DATATYPE(Metasound::FSendAddress, "Transmission:Address", ::Metasound::ELiteralType::String)
+// The abstract base every TEnum<> derives from, so a pin can accept "any enum".
+// Concrete enums register themselves against it in DEFINE_METASOUND_ENUM_BEGIN.
+REGISTER_METASOUND_DATATYPE(Metasound::FEnumBase, "Enum", ::Metasound::ELiteralType::Integer)
+REGISTER_METASOUND_POLY_TYPE(Metasound::FEnumBase)
 
 // FAudioBuffer is declared and defined in the MetaSoundGraphCore module. Here we only
 // enqueue the registration command to avoid linker issues caused by the interplay

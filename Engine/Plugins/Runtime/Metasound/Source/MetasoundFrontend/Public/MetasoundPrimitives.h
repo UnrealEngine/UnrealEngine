@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "MetasoundDataReferenceMacro.h"
+#include "MetasoundEnum.h"
 
 namespace Metasound
 {
@@ -14,5 +15,7 @@ namespace Metasound
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(float, METASOUNDFRONTEND_API, FFloatTypeInfo, FFloatReadRef, FFloatWriteRef);
 
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(FString, METASOUNDFRONTEND_API, FStringTypeInfo, FStringReadRef, FStringWriteRef);
+
+	DECLARE_METASOUND_DATA_REFERENCE_TYPES(Metasound::FEnumBase, METASOUNDFRONTEND_API, FEnumTypeInfo, FEnumReadRef, FEnumWriteRef);
 }
 
