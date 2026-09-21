@@ -26,7 +26,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Misc/AssertionMacros.h"
 
 // Layer
 #include "LLVMRecordAbbreviation.h"
