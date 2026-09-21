@@ -71,8 +71,8 @@ namespace PCGRuntimeGenSchedulerHelpers
 
 	static TAutoConsoleVariable<int32> CVarNumGeneratingComponentsAtSameTime(
 		TEXT("pcg.RuntimeGeneration.NumGeneratingComponents"),
-		16,
-		TEXT("Defines the maximum number of runtime components that can generate at the same time."));
+		4,
+		TEXT("The maximum number of components that can generate at the same time. Higher values hide latency at the cost of peak memory and CPU since each in-flight generation holds its working data."));
 
 	TAutoConsoleVariable<float> CVarRuntimeGenerationRadiusMultiplier(
 		TEXT("pcg.RuntimeGeneration.GlobalRadiusMultiplier"),
