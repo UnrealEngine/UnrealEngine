@@ -665,7 +665,11 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 	{
 		for (FVulkanQueryPool* QueryPool : QueryPoolArray)
 		{
-			check(QueryPool->CurrentQueryCount);
+			if (QueryPool->CurrentQueryCount == 0)
+			{
+				Device->ReleaseQueryPool(QueryPool);
+				continue;
+			}
 
 			// We need one for the result and one for availablility
 			if (TempResults.Num() < (int32)QueryPool->GetMaxQueries())
