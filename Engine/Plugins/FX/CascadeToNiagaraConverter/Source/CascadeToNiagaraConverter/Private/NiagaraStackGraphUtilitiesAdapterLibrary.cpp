@@ -550,6 +550,12 @@ UNiagaraDataInterfaceVector4Curve* UFXConverterUtilitiesLibrary::CreateVec4Curve
 
 UNiagaraSystemConversionContext* UFXConverterUtilitiesLibrary::CreateSystemConversionContext(UNiagaraSystem* InSystem)
 {
+	if (InSystem == nullptr)
+	{
+		UE_LOGF(LogFXConverter, Error, "Tried to create a system conversion context without a system!");
+		return nullptr;
+	}
+
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
 	FNiagaraSystemViewModelOptions SystemViewModelOptions = FNiagaraSystemViewModelOptions();
 	SystemViewModelOptions.bCanAutoCompile = false;
