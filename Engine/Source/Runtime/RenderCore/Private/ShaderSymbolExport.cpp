@@ -107,7 +107,7 @@ FDelayedAutoRegisterHelper GValidateDeterministicSymbolExport(
 		}
 	});
 
-void FShaderSymbolExport::Shutdown(FName ShaderFormat)
+void FShaderSymbolExport::Shutdown(FName ShaderFormat, const FString& MetadataDir)
 {
 	using namespace UE::Shaders::Private;
 
@@ -118,7 +118,7 @@ void FShaderSymbolExport::Shutdown(FName ShaderFormat)
 	}
 	if (Export)
 	{
-		Export->Finalize();
+		Export->Finalize(MetadataDir);
 	}
 }
 
@@ -548,7 +548,7 @@ void FShaderSymbolExport::ExportSymbols(TConstArrayView<FShaderSymbolFile> Symbo
 	}
 }
 
-void FShaderSymbolExport::Finalize()
+void FShaderSymbolExport::Finalize(const FString& MetadataDir)
 {
 	// Wait for all in-flight write tasks to complete before finalizing artifacts.
 	AllTasksDoneEvent->Reset();
@@ -682,6 +682,21 @@ void FShaderSymbolExport::Finalize()
 				UE_LOGF(LogShaderSymbolExport, Display, "%ls %d total shaders, %d shaders after platform deduplication. %d duplicates (%4.1f%%).",
 					*ShaderFormatStr,
 					TotalShaders, TotalShaders - NumDuplicates, NumDuplicates, (float)NumDuplicates / TotalShaders * 100.0f);
+
+				// Mirror the merged manifest into the cooked metadata tree
+				// Only the multiprocess owner holds the fully merged manifest; worker partials are skipped
+				if (bMultiprocessOwner && !MetadataDir.IsEmpty())
+				{
+					const FString MetadataInfoPath = MetadataDir / TEXT("ShaderSymbols") / ShaderFormatStr / FPaths::GetCleanFilename(InfoFilePath);
+					if (FileManager.Copy(*MetadataInfoPath, *InfoFilePath) == COPY_OK)
+					{
+						UE_LOGF(LogShaderSymbolExport, Display, "Mirrored shader symbols info manifest into cooked metadata \"%ls\".", *MetadataInfoPath);
+					}
+					else
+					{
+						UE_LOGF(LogShaderSymbolExport, Error, "Failed to mirror shader symbols info manifest into cooked metadata \"%ls\".", *MetadataInfoPath);
+					}
+				}
 			}
 			else
 			{

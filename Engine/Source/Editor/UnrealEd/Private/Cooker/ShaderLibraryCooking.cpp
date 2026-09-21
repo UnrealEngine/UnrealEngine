@@ -638,7 +638,16 @@ void UCookOnTheFlyServer::ShutdownShaderLibraryCookerAndCompilers(const FString&
 		IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild));
 	FShaderLibraryCooker::EndCookingLibrary(ActualLibraryName);
 	FShaderLibraryCooker::Shutdown();
-	ShutdownShaderCompilers(PlatformManager->GetSessionPlatforms());
+
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = PlatformManager->GetSessionPlatforms();
+	const FString MetadataDirectory = GetMetadataDirectory();
+	TArray<FString> PlatformMetadataDirs;
+	PlatformMetadataDirs.Reserve(SessionPlatforms.Num());
+	for (const ITargetPlatform* TargetPlatform : SessionPlatforms)
+	{
+		PlatformMetadataDirs.Add(ConvertToFullSandboxPath(MetadataDirectory, true, TargetPlatform->PlatformName()));
+	}
+	ShutdownShaderCompilers(SessionPlatforms, PlatformMetadataDirs);
 }
 
 void UCookOnTheFlyServer::DumpShaderTypeStats(const ITargetPlatform* TargetPlatform, const FString& PlatformNameString)

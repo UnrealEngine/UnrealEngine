@@ -508,19 +508,23 @@ void RecompileShadersForRemote(
 	GShaderCompilingManager->SkipShaderCompilation(bPreviousState);
 }
 
-void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms)
+void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms,
+	TConstArrayView<FString> PlatformMetadataDirs)
 {
 	// Drain pending symbol bucket puts/fetches/touches first so per-format export tasks gated on
 	// fetch prerequisites can run to completion before each FShaderSymbolExport::Shutdown finalizes.
 	FShaderSymbolsCacheManager::Get().Drain();
 
-	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
+	for (int32 PlatformIndex = 0; PlatformIndex < TargetPlatforms.Num(); ++PlatformIndex)
 	{
+		const ITargetPlatform* TargetPlatform = TargetPlatforms[PlatformIndex];
+		const FString& MetadataDir = PlatformMetadataDirs.IsValidIndex(PlatformIndex) ? PlatformMetadataDirs[PlatformIndex] : FString();
+
 		TArray<FName> DesiredShaderFormats;
 		TargetPlatform->GetAllTargetedShaderFormats(DesiredShaderFormats);
 		for (FName FormatName : DesiredShaderFormats)
 		{
-			FShaderSymbolExport::Shutdown(FormatName);
+			FShaderSymbolExport::Shutdown(FormatName, MetadataDir);
 		}
 	}
 }

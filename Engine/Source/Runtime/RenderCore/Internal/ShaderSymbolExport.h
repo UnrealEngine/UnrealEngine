@@ -39,8 +39,9 @@ public:
 	/** Drains the export's pending write tasks, finalizes artifacts, and destroys the instance.
 	 *  Call once per format at cook shutdown, after all shader compilation callbacks have drained.
 	 *  Safe to call on formats that were never created.
+	 *  When MetadataDir is non-empty the info manifest is also mirrored into that cooked metadata tree.
 	 */
-	static RENDERCORE_API void Shutdown(FName ShaderFormat);
+	static RENDERCORE_API void Shutdown(FName ShaderFormat, const FString& MetadataDir = FString());
 
 	/** Returns true if a symbol file with the given name has been exported. Safe to call before Shutdown. */
 	RENDERCORE_API bool WasSymbolFileExported(const FString& SymbolFileName) const;
@@ -48,8 +49,9 @@ public:
 	/** Iterates the symbol files and writes each one's decompressed contents to the export. */
 	RENDERCORE_API void ExportSymbols(TConstArrayView<FShaderSymbolFile> SymbolFiles, const FString& DebugInfo = FString());
 
-	/** Called at the end of a cook to free resources and finalize artifacts created during the cook. */
-	RENDERCORE_API void Finalize();
+	/** Called at the end of a cook to free resources and finalize artifacts created during the cook.
+	 *  When MetadataDir is non-empty the info manifest is also mirrored into that cooked metadata tree. */
+	RENDERCORE_API void Finalize(const FString& MetadataDir = FString());
 
 	/**
 	 * Returns true if deterministic symbol export is enabled (driven by the r.Shaders.DeterministicSymbolExport cvar).

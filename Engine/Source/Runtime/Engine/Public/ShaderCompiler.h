@@ -1727,8 +1727,11 @@ struct FShaderRecompileData
 **/
 extern ENGINE_API void RecompileShadersForRemote(FShaderRecompileData& Args, const FString& OutputDirectory);
 
-/** Frees resources and finalizes artifacts created during the cook of the given platforms. */
-extern ENGINE_API void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms);
+/** Frees resources and finalizes artifacts created during the cook of the given platforms.
+ *  PlatformMetadataDirs, when supplied, is parallel to TargetPlatforms and gives each platform's cooked
+ *  metadata directory so shader symbol info manifests can be mirrored there for publishing. */
+extern ENGINE_API void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms,
+	TConstArrayView<FString> PlatformMetadataDirs = TConstArrayView<FString>());
 
 #endif // WITH_EDITOR
 
