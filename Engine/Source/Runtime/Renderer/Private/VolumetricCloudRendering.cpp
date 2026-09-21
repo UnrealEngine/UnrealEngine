@@ -1431,7 +1431,6 @@ public:
 			const FMaterial* Material = MaterialRenderProxy->GetMaterialNoFallback(FeatureLevel);
 			if (Material)
 			{
-				check(Material->GetMaterialDomain() == MD_Volume);
 				if (TryAddMeshBatch(MeshBatch, BatchElementMask, PrimitiveSceneProxy, StaticMeshId, *MaterialRenderProxy, *Material))
 				{
 					break;
@@ -1452,6 +1451,12 @@ private:
 		const FMaterialRenderProxy& MaterialRenderProxy,
 		const FMaterial& Material)
 	{
+		if (Material.GetMaterialDomain() != MD_Volume)
+		{
+			// Skip in this case. This can happens when the material is compiled and a fallback is provided.
+			return true;
+		}
+
 		// Determine the mesh's material and blend mode.
 		const ERasterizerFillMode MeshFillMode = FM_Solid;
 		const ERasterizerCullMode MeshCullMode = CM_None;
