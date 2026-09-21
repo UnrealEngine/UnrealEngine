@@ -20,6 +20,9 @@
 #if NANITE_MATERIAL_INCLUDES
 #include "/Engine/Generated/Material.ush"
 #include "NaniteVertexFactory.ush"
+// Defines the MaterialExpressionMainDirectionalLight* functions MaterialTemplate only forward declares. No forward
+// lighting here, so they fall back to their no directional light values, as they do in every other non base pass.
+#include "../BasePassCommonFunctions.ush"
 #endif
 
 // AVBOIT extinction splat: the software (compute) micropoly rasterizer evaluates the translucent
@@ -38,6 +41,20 @@
 
 #if NANITE_TESSELLATION
 #include "NaniteTessellation.ush"
+#endif
+
+// Translucent shadow casters clip on opacity in depth only passes, mirroring GetMaterialClippingShadowDepth.
+#define NANITE_TRANSLUCENT_SHADOW_CLIP (DEPTH_ONLY && MATERIALBLENDING_TRANSLUCENT && !MATERIALBLENDING_MASKED)
+
+#if NANITE_TRANSLUCENT_SHADOW_CLIP
+half NaniteTranslucentShadowMask(FPixelMaterialInputs PixelMaterialInputs)
+{
+#if TRANSLUCENT_SHADOW_WITH_MASKED_OPACITY
+	return GetMaterialMaskedOpacity(PixelMaterialInputs);
+#else
+	return GetMaterialOpacity(PixelMaterialInputs) - (1.0f / 255.0f);
+#endif
+}
 #endif
 
 #ifndef NANITE_TWO_SIDED
@@ -672,6 +689,8 @@ struct FMaterialShader
 
 	#if MATERIALBLENDING_MASKED
 		bValid = GetDitheredMaterialMask(PixelMaterialInputs, SvPosition.xy, GetPrimaryView().StateFrameIndex) >= 0.0;
+	#elif NANITE_TRANSLUCENT_SHADOW_CLIP
+		bValid = NaniteTranslucentShadowMask(PixelMaterialInputs) >= 0.0;
 	#endif
 #endif
 

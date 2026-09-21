@@ -481,7 +481,13 @@ public:
 
 	static bool IsPixelProgrammable(const FMaterialShaderParameters& MaterialParameters)
 	{
-		return MaterialParameters.bIsMasked || MaterialParameters.bHasPixelDepthOffsetConnected;
+		// Translucent shadow casters clip on opacity in depth only passes, so they need the programmable pixel path.
+		const bool bTranslucentShadowCaster =
+			NaniteTranslucencySupported() &&
+			MaterialParameters.bShouldCastDynamicShadows &&
+			IsTranslucentOnlyBlendMode(MaterialParameters);
+
+		return MaterialParameters.bIsMasked || MaterialParameters.bHasPixelDepthOffsetConnected || bTranslucentShadowCaster;
 	}
 
 	static bool IsPixelProgrammable(uint32 MaterialBitFlags)
@@ -781,6 +787,9 @@ struct FNaniteRasterMaterialCache
 	// AVBOIT: whether ClusterComputeShader is the EXTINCTION_SPLAT permutation (only ever fetched from a real
 	// translucent material - the default/fixed material never compiles it).
 	bool bExtinctionSplatShader = false;
+
+	// Material sets Cast Dynamic Shadow as Masked, so a translucent bin still casts shadows.
+	bool bCastsShadowAsMasked = false;
 
 	bool bFinalized = false;
 };

@@ -456,7 +456,7 @@ void RenderTranslucency(
 				// NOTE: We do *not* use any CullMode overrides here because HWRasterize[VS/MS] already
 				// changes the index order in cases where the culling should be flipped.
 				// The exception is if CM_None is specified for two sided materials, or if the entire raster pass has CM_None specified.
-				const bool bCullModeNone = false;// RasterizerPass.RasterPipeline.bIsTwoSided;
+				const bool bCullModeNone = TranslucencyBin.RasterPipeline.bIsTwoSided;
 				GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<true /* Enable MSAA */>(FM_Solid, bCullModeNone ? CM_None : CM_CW);
 
 				GraphicsPSOInit.BlendState = bAVBOIT ? AVBOIT::GetAccumulationBlendState() : GetTranslucentBlendState(*Material, TranslucencyPass);

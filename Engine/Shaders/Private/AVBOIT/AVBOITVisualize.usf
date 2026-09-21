@@ -404,11 +404,11 @@ void PrintOverlay(uint2 PixelCoord)
 			const float Physical = float(Packed & AVBOIT_WARP_PHYS_MASK);
 			const bool bOccupied = (Packed & AVBOIT_WARP_OCCUPIED_BIT) != 0;
 
-			const float2 Point = GraphOrigin + float2(
+			const float2 NewPoint = GraphOrigin + float2(
 				GraphSize.x * float(Step + 1) / float(StepCount),
 				GraphSize.y * (1.0f - saturate(Physical / float(PhysicalSliceCount))));
-			AddStrokeSS(Context, PrevPoint, Point, 1.5f, bOccupied ? ColorEmerald : ColorSilver);
-			PrevPoint = Point;
+			AddStrokeSS(Context, PrevPoint, NewPoint, 1.5f, bOccupied ? ColorEmerald : ColorSilver);
+			PrevPoint = NewPoint;
 		}
 
 		Print(Context, TEXT("x = virtual slice, y = physical slice; green = occupied"), FontSilver);
