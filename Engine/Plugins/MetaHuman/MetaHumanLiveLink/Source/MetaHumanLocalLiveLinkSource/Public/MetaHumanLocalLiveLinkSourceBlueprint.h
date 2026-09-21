@@ -39,6 +39,8 @@ struct FMetaHumanLiveLinkVideoTrack
 
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkVideoDevice VideoDevice;
+	
+	static FMetaHumanLiveLinkVideoTrack MakeDefault(const FMetaHumanLiveLinkVideoDevice& InVideoDevice);
 };
 
 USTRUCT(BlueprintType)
@@ -63,6 +65,8 @@ struct FMetaHumanLiveLinkVideoFormat
 
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkVideoTrack VideoTrack;
+	
+	static FMetaHumanLiveLinkVideoFormat MakeDefault(const FMetaHumanLiveLinkVideoTrack& InVideoTrack);
 };
 
 // The audio device, track and format classes are very similar to the video cases.
@@ -100,6 +104,8 @@ struct FMetaHumanLiveLinkAudioTrack
 
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkAudioDevice AudioDevice;
+	
+	static FMetaHumanLiveLinkAudioTrack MakeDefault(const FMetaHumanLiveLinkAudioDevice& InAudioDevice);
 };
 
 USTRUCT(BlueprintType)
@@ -124,6 +130,8 @@ struct FMetaHumanLiveLinkAudioFormat
 
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkAudioTrack AudioTrack;
+	
+	static FMetaHumanLiveLinkAudioFormat MakeDefault(const FMetaHumanLiveLinkAudioTrack& InAudioTrack);
 };
 
 UCLASS(Blueprintable)
@@ -142,9 +150,15 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void GetVideoTracks(const FMetaHumanLiveLinkVideoDevice& VideoDevice, TArray<FMetaHumanLiveLinkVideoTrack>& VideoTracks, bool& TimedOut, float Timeout = 5);
+	
+	UFUNCTION(BlueprintPure, Category = "MetaHuman Live Link")
+	static FMetaHumanLiveLinkVideoTrack MakeDefaultVideoTrack(const FMetaHumanLiveLinkVideoDevice& VideoDevice);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void GetVideoFormats(const FMetaHumanLiveLinkVideoTrack& VideoTrack, TArray<FMetaHumanLiveLinkVideoFormat>& VideoFormats, bool& TimedOut, bool FilterFormats = true, float Timeout = 5);
+	
+	UFUNCTION(BlueprintPure, Category = "MetaHuman Live Link")
+	static FMetaHumanLiveLinkVideoFormat MakeDefaultVideoFormat(const FMetaHumanLiveLinkVideoTrack& VideoTrack);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void CreateVideoSource(FLiveLinkSourceHandle& VideoSource, bool& Succeeded);
@@ -160,9 +174,15 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void GetAudioTracks(const FMetaHumanLiveLinkAudioDevice& AudioDevice, TArray<FMetaHumanLiveLinkAudioTrack>& AudioTracks, bool& TimedOut, float Timeout = 5);
+	
+	UFUNCTION(BlueprintPure, Category = "MetaHuman Live Link")
+	static FMetaHumanLiveLinkAudioTrack MakeDefaultAudioTrack(const FMetaHumanLiveLinkAudioDevice& AudioDevice);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void GetAudioFormats(const FMetaHumanLiveLinkAudioTrack& AudioTrack, TArray<FMetaHumanLiveLinkAudioFormat>& AudioFormats, bool& TimedOut, float Timeout = 5);
+	
+	UFUNCTION(BlueprintPure, Category = "MetaHuman Live Link")
+	static FMetaHumanLiveLinkAudioFormat MakeDefaultAudioFormat(const FMetaHumanLiveLinkAudioTrack& AudioTrack);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void CreateAudioSource(FLiveLinkSourceHandle& AudioSource, bool& Succeeded);

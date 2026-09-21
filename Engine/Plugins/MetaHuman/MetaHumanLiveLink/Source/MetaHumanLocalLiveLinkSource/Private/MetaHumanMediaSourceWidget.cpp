@@ -849,11 +849,11 @@ bool SMetaHumanMediaSourceWidgetImpl::CanCreate() const
 {
 	if (MediaType == SMetaHumanMediaSourceWidget::EMediaType::Video || MediaType == SMetaHumanMediaSourceWidget::EMediaType::VideoAndAudio)
 	{
-		return VideoDeviceCombo->CurrentItem.IsValid() && (IsBundle() || IsMediaSource() || IsMediaProfile() ||  (VideoTrackCombo->CurrentItem.IsValid() && VideoTrackFormatCombo->CurrentItem.IsValid()));
+		return VideoDeviceCombo->CurrentItem.IsValid();
 	}
 	else
 	{
-		return AudioDeviceCombo->CurrentItem.IsValid() && (IsBundle() || IsMediaSource() || IsMediaProfile() || (AudioTrackCombo->CurrentItem.IsValid() && AudioTrackFormatCombo->CurrentItem.IsValid()));
+		return AudioDeviceCombo->CurrentItem.IsValid();
 	}
 }
 

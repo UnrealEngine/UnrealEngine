@@ -307,6 +307,38 @@ public:
 	TArray<FMetaHumanLiveLinkAudioFormat> AudioFormats;
 };
 
+FMetaHumanLiveLinkVideoTrack FMetaHumanLiveLinkVideoTrack::MakeDefault(const FMetaHumanLiveLinkVideoDevice& InVideoDevice)
+{
+	FMetaHumanLiveLinkVideoTrack VideoTrack;
+	VideoTrack.Name = TEXT("Default");
+	VideoTrack.VideoDevice = InVideoDevice;
+	return VideoTrack;
+}
+
+FMetaHumanLiveLinkVideoFormat FMetaHumanLiveLinkVideoFormat::MakeDefault(const FMetaHumanLiveLinkVideoTrack& InVideoTrack)
+{
+	FMetaHumanLiveLinkVideoFormat VideoFormat;
+	VideoFormat.Name = TEXT("Default");
+	VideoFormat.VideoTrack = InVideoTrack;
+	return VideoFormat;
+}
+
+FMetaHumanLiveLinkAudioTrack FMetaHumanLiveLinkAudioTrack::MakeDefault(const FMetaHumanLiveLinkAudioDevice& InAudioDevice)
+{
+	FMetaHumanLiveLinkAudioTrack AudioTrack;
+	AudioTrack.Name = TEXT("Default");
+	AudioTrack.AudioDevice = InAudioDevice;
+	return AudioTrack;
+}
+
+FMetaHumanLiveLinkAudioFormat FMetaHumanLiveLinkAudioFormat::MakeDefault(const FMetaHumanLiveLinkAudioTrack& InAudioTrack)
+{
+	FMetaHumanLiveLinkAudioFormat AudioFormat;
+	AudioFormat.Name = TEXT("Default");
+	AudioFormat.AudioTrack = InAudioTrack;
+	return AudioFormat;
+}
+
 static void AddDevice(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, bool bInIncludeMediaBundle, TFunction<void (const FString&, const FString&, bool)> InAddFunction)
 {
 	for (const FMediaCaptureDeviceInfo& DeviceInfo : InDeviceInfo)
@@ -459,6 +491,11 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoTracks(const FMetaHumanLive
 	bOutTimedOut = MediaPlayerQuery->bTimedOut;
 }
 
+FMetaHumanLiveLinkVideoTrack UMetaHumanLocalLiveLinkSourceBlueprint::MakeDefaultVideoTrack(const FMetaHumanLiveLinkVideoDevice& InVideoDevice)
+{
+	return FMetaHumanLiveLinkVideoTrack::MakeDefault(InVideoDevice);
+}
+
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoFormats(const FMetaHumanLiveLinkVideoTrack& InVideoTrack, TArray<FMetaHumanLiveLinkVideoFormat>& OutVideoFormats, bool& bOutTimedOut, bool bInFilterFormats, float InTimeout)
 {
 	TSharedPtr<FMediaPlayerQuery> MediaPlayerQuery = MakeShared<FMediaPlayerQuery>(InVideoTrack.VideoDevice, InVideoTrack);
@@ -466,6 +503,11 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoFormats(const FMetaHumanLiv
 
 	OutVideoFormats = MediaPlayerQuery->VideoFormats;
 	bOutTimedOut = MediaPlayerQuery->bTimedOut;
+}
+
+FMetaHumanLiveLinkVideoFormat UMetaHumanLocalLiveLinkSourceBlueprint::MakeDefaultVideoFormat(const FMetaHumanLiveLinkVideoTrack& InVideoTrack)
+{
+	return FMetaHumanLiveLinkVideoFormat::MakeDefault(InVideoTrack);
 }
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSource(FLiveLinkSourceHandle& OutVideoSource, bool& bOutSucceeded)
@@ -572,6 +614,11 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioTracks(const FMetaHumanLive
 	bOutTimedOut = MediaPlayerQuery->bTimedOut;
 }
 
+FMetaHumanLiveLinkAudioTrack UMetaHumanLocalLiveLinkSourceBlueprint::MakeDefaultAudioTrack(const FMetaHumanLiveLinkAudioDevice& InAudioDevice)
+{
+	return FMetaHumanLiveLinkAudioTrack::MakeDefault(InAudioDevice);
+}
+
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioFormats(const FMetaHumanLiveLinkAudioTrack& InAudioTrack, TArray<FMetaHumanLiveLinkAudioFormat>& OutAudioFormats, bool& bOutTimedOut, float InTimeout)
 {
 	TSharedPtr<FMediaPlayerQuery> MediaPlayerQuery = MakeShared<FMediaPlayerQuery>(InAudioTrack.AudioDevice, InAudioTrack);
@@ -579,6 +626,11 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioFormats(const FMetaHumanLiv
 
 	OutAudioFormats = MediaPlayerQuery->AudioFormats;
 	bOutTimedOut = MediaPlayerQuery->bTimedOut;
+}
+
+FMetaHumanLiveLinkAudioFormat UMetaHumanLocalLiveLinkSourceBlueprint::MakeDefaultAudioFormat(const FMetaHumanLiveLinkAudioTrack& InAudioTrack)
+{
+	return FMetaHumanLiveLinkAudioFormat::MakeDefault(InAudioTrack);
 }
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::CreateAudioSource(FLiveLinkSourceHandle& OutAudioSource, bool& bOutSucceeded)
