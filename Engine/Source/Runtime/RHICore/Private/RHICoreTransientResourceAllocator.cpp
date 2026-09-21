@@ -318,8 +318,8 @@ void FRHITransientHeapAllocator::Flush()
 			}
 		}
 
-		Handle = Range.NextFreeHandle;
 		PreviousHandle = Handle;
+		Handle = Range.NextFreeHandle;
 	}
 }
 
