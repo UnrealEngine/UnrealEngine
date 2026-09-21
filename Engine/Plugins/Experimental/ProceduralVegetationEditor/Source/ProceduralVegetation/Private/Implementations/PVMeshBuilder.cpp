@@ -185,9 +185,13 @@ namespace PV::MeshBuilder::Internal
 	}
 }
 
-bool FPVMeshBuilder::BuildSharedBaseSkeleton(const FManagedArrayCollection& InSkeletonCollection, const FManagedArrayCollection& InPlantProfileCollection,
-                                             const FPVMeshBuilderParams& InMeshBuilderParams, const int32 InSkeletonResolution,
-                                             FManagedArrayCollection& OutBaseSkeleton)
+bool FPVMeshBuilder::BuildSharedBaseSkeleton(
+	const FManagedArrayCollection& InSkeletonCollection,
+ 	const FManagedArrayCollection& InPlantProfileCollection,
+	const FPVMeshBuilderParams& InMeshBuilderParams,
+	const int32 InSkeletonResolution,
+	FManagedArrayCollection& OutBaseSkeleton
+)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilder::BuildSharedBaseSkeleton);
 
