@@ -12,6 +12,7 @@ class FRigMapperLinkedDefinitionsAssetTypeActions;
 class URigMapperLinkedDefinitions;
 class FSpawnTabArgs;
 class SDockTab;
+class UToolMenu;
 class FRigMapperDefinitionAssetTypeActions;
 class FSlateStyleSet;
 
@@ -29,6 +30,7 @@ public:
 
 	static void RegisterRigMapperDefinitionContextMenuEntries();
 	static void RegisterRigMapperDefinitionToolbarEntries();
+	static void ConstructApplyStatusSection(UToolMenu* InToolMenu);
 	static void RegisterRigMapperLinkedDefinitionsContextMenuEntries();
 	static void RegisterRigMapperLinkedDefinitionsToolbarEntries();
 

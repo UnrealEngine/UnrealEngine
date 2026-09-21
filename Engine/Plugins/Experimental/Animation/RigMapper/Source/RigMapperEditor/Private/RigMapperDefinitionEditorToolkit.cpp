@@ -19,6 +19,7 @@
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "RigMapperGraph/SRigMapperDefinitionStructureView.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Text/STextBlock.h"
@@ -176,6 +177,7 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 		{
 			Graph->ApplyToDefinition();
 			Graph->OnGraphStructureUpdated.RemoveAll(this);
+			Graph->OnDefinitionDirtyStateChanged.RemoveAll(this);
 
 			// Validate new definition
 			FRigMapperValidationContext Context;
@@ -328,6 +330,11 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 		Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
 	{
 		Graph->OnGraphStructureUpdated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated);
+		Graph->OnDefinitionDirtyStateChanged.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleDefinitionDirtyStateChanged);
+
+		// Edits that landed before this tab spawned (e.g. Populate-from-Mesh from the toolbar) never
+		// broadcast to us, so pull the current state once at bind time.
+		HandleDefinitionDirtyStateChanged();
 	}
 	GraphTab = SNew(SDockTab)
 	.TabColorScale(GetTabColorScale())
@@ -362,6 +369,39 @@ void FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated()
 	if (PreviewViewModel.IsValid())
 	{
 		PreviewViewModel->RefreshFromGraph();
+	}
+}
+
+bool FRigMapperDefinitionEditorToolkit::HasUnappliedChanges() const
+{
+	const URigMapperDefinitionEditorGraph* Graph = Definition
+		? Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph)
+		: nullptr;
+	return Graph && Graph->IsDefinitionOutOfSync();
+}
+
+void FRigMapperDefinitionEditorToolkit::HandleDefinitionDirtyStateChanged()
+{
+	if (!GraphEditor.IsValid())
+	{
+		return;
+	}
+
+	if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
+	{
+		const URigMapperDefinitionEditorGraph* Graph = Definition
+			? Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph)
+			: nullptr;
+		if (Graph && Graph->IsDefinitionOutOfSync())
+		{
+			Banner->SetUnapplied();
+		}
+		else
+		{
+			// Only the unapplied state is driven by this delegate; a validation result on screen is
+			// newer information (SaveAsset_Execute sets it right after applying) and must survive.
+			Banner->ClearUnapplied();
+		}
 	}
 }
 
@@ -604,6 +644,25 @@ void FRigMapperDefinitionEditorToolkit::HandleNodePropertyChanged(
 	}
 }
 
+bool FRigMapperDefinitionEditorToolkit::MatchesContext(
+	const FTransactionContext& InContext,
+	const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	// The default implementation answers true for every transaction in the editor, so without this
+	// scoping PostUndo would mark the definition out-of-sync for unrelated undos elsewhere.
+	for (const TPair<UObject*, FTransactionObjectEvent>& Pair : TransactionObjectContexts)
+	{
+		for (UObject* Object = Pair.Key; Object != nullptr; Object = Object->GetOuter())
+		{
+			if (Object == Definition)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void FRigMapperDefinitionEditorToolkit::PostUndo(bool bSuccess)
 {
 	if (bSuccess && GraphEditor.IsValid())
@@ -613,6 +672,9 @@ void FRigMapperDefinitionEditorToolkit::PostUndo(bool bSuccess)
 		{
 			Graph->RebuildNodeMaps();
 			Graph->NotifyGraphChanged();
+			// Recompute from content, do not re-mark. A layout undo must stay Applied; an undo after
+			// save must go Unapplied because the definition was never in the undone transaction.
+			Graph->RecomputeDefinitionOutOfSync();
 		}
 		SelectedGraphNode = nullptr;
 		if (DetailsView)

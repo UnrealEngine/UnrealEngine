@@ -355,8 +355,13 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 	}
 
 	CurrentGraph->Modify();
+	bool bDeletedDefinitionNode = false;
 	for (UEdGraphNode* Node : NodesToDelete)
 	{
+		if (Cast<URigMapperDefinitionEditorGraphNode>(Node))
+		{
+			bDeletedDefinitionNode = true;
+		}
 		if (Schema)
 		{
 			Schema->SafeDeleteNodeFromGraph(CurrentGraph, Node);
@@ -368,6 +373,12 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 
 	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(CurrentGraph))
 	{
+		// Comments and an empty selection do not change the mapping. Neighbour pin-breaks still
+		// mark via PinConnectionListChanged if a real node was deleted.
+		if (bDeletedDefinitionNode)
+		{
+			RigMapperGraph->MarkDefinitionOutOfSync();
+		}
 		RigMapperGraph->OnGraphStructureUpdated.Broadcast();   // Refresh the structure view.
 	}
 }

@@ -13,6 +13,7 @@ class URigMapperDefinitionEditorGraphNode;
 class URigMapperDefinition;
 
 DECLARE_MULTICAST_DELEGATE(FOnGraphStructureUpdated);
+DECLARE_MULTICAST_DELEGATE(FOnDefinitionDirtyStateChanged);
 DECLARE_DELEGATE_OneParam(FOnFocusNodeRequested, URigMapperDefinitionEditorGraphNode*);
 
 /**
@@ -27,6 +28,8 @@ public:
 	UE_API void Initialize(URigMapperDefinition* InDefinition);
 	
 	FOnGraphStructureUpdated OnGraphStructureUpdated;
+	/** Broadcast when the graph starts or stops holding changes that have not been applied to the definition. */
+	FOnDefinitionDirtyStateChanged OnDefinitionDirtyStateChanged;
 	FOnFocusNodeRequested OnFocusNodeRequested;
 
 	/**
@@ -57,6 +60,25 @@ public:
 	UE_API void SyncGraphFromDefinition();
 	void RequestRefreshLayout(bool bInRefreshLayout) { bRefreshLayout = bInRefreshLayout; }
 	bool NeedsRefreshLayout() const { return bRefreshLayout; }
+
+	/**
+	 * True while the graph holds changes ApplyToDefinition has not yet written to the asset definition.
+	 * The runtime processor evaluates the definition, so this is exactly the state a Blueprint-like
+	 * compile/dirty indicator should surface.
+	 */
+	bool IsDefinitionOutOfSync() const { return bDefinitionOutOfSync; }
+
+	/** Marks the graph as holding unapplied changes. No-op while RebuildGraph is constructing nodes. */
+	UE_API void MarkDefinitionOutOfSync();
+
+	/**
+	 * Recomputes the out-of-sync flag by compiling the current graph into a transient definition
+	 * and comparing its content hash to SyncedDefinitionContentHash. The transactional flag cannot
+	 * be trusted after save: ApplyToDefinition clears it without Modify(), so undo of a later edit
+	 * would restore Applied while the graph no longer matches the saved definition.
+	 */
+	UE_API void RecomputeDefinitionOutOfSync();
+
 	UE_API void LayoutNodes() const;
 	
 	URigMapperDefinition* GetDefinition() const { return WeakDefinition.Get(); };
@@ -105,6 +127,18 @@ private:
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> NullOutputNodes;
 
 	bool bRefreshLayout = false;
+
+	/**
+	 * True while the graph holds changes ApplyToDefinition has not yet written to the asset definition.
+	 * Session-only (not serialized). Not transactional: save clears it without Modify(), so undo
+	 * must recompute it from content rather than restore a snapshot.
+	 */
+	bool bDefinitionOutOfSync = false;
+
+	/** Set while RebuildGraph constructs nodes so construction-time pin links are not read as user edits. */
+	bool bIsRebuildingGraph = false;
+
+	UE_API void SetDefinitionOutOfSync(bool bOutOfSync);
 
 	/**
 	 * Content hash of the definition the graph is currently in sync with

@@ -117,6 +117,11 @@ void URigMapperDefinitionEditorGraphNode::RelinkFeature(const FString& InNewInpu
 		}
 	}
 	UpdateNodeFields();
+
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph()))
+	{
+		RigMapperGraph->MarkDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewInput)
@@ -140,6 +145,11 @@ void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewIn
 		}
 	}
 	UpdateNodeFields();
+
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph()))
+	{
+		RigMapperGraph->MarkDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& InFeatureName)
@@ -174,6 +184,11 @@ void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& In
 		}
 	}
 	UpdateNodeFields();
+
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph()))
+	{
+		RigMapperGraph->MarkDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::PinConnectionListChanged(UEdGraphPin* Pin)
@@ -187,6 +202,11 @@ void URigMapperDefinitionEditorGraphNode::PinConnectionListChanged(UEdGraphPin* 
 	{
 		RelinkFeature(TEXT(""), Pin);
 	}
+
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph()))
+	{
+		RigMapperGraph->MarkDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::PreEditChange(FProperty* PropertyAboutToChange)
@@ -197,6 +217,13 @@ void URigMapperDefinitionEditorGraphNode::PreEditChange(FProperty* PropertyAbout
 	{
 		PreviousNodeName = NodeName;
 	}
+}
+
+void URigMapperDefinitionEditorGraphNode::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// NodeTitle is a cached FText, not a UPROPERTY, so undo restores NodeName without it.
+	UpdateNodeFields();
 }
 
 void URigMapperDefinitionEditorGraphNode::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
@@ -210,6 +237,8 @@ void URigMapperDefinitionEditorGraphNode::PostEditChangeChainProperty(FPropertyC
 	{
 		return;
 	}
+
+	RigMapperGraph->MarkDefinitionOutOfSync();
 
 	if (NodeType == ERigMapperFeatureType::WeightedSum || NodeType == ERigMapperFeatureType::MathOp)
 	{

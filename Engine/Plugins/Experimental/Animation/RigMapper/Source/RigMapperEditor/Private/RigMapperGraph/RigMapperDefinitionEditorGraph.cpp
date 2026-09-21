@@ -68,16 +68,23 @@ void URigMapperDefinitionEditorGraph::ApplyToDefinition(URigMapperDefinition* In
 
 	// Keep the sync hash in step with what was just written, so reopening the asset editor does not
 	// trigger a resync of a graph that already matches. Scratch compiles (preview) must not touch it.
+	// Same for the out-of-sync flag: only a write to the asset definition clears it.
 	if (InTargetDefinition == WeakDefinition.Get())
 	{
 		SyncedDefinitionContentHash = InTargetDefinition->ComputeContentHash();
+		SetDefinitionOutOfSync(false);
 	}
 }
 
 void URigMapperDefinitionEditorGraph::RebuildGraph()
 {
+	// Construction links pins through the same code paths as user edits; without the guard they would
+	// mark the rebuilt graph as holding unapplied changes when it exactly matches the definition.
+	bIsRebuildingGraph = true;
 	RemoveAllNodes();
 	ConstructNodes();
+	bIsRebuildingGraph = false;
+	SetDefinitionOutOfSync(false);
 	if (WeakDefinition.IsValid())
 	{
 		SyncedDefinitionContentHash = WeakDefinition->ComputeContentHash();
@@ -85,6 +92,45 @@ void URigMapperDefinitionEditorGraph::RebuildGraph()
 	NotifyGraphChanged();
 	RequestRefreshLayout(true);
 	OnGraphStructureUpdated.Broadcast();
+}
+
+void URigMapperDefinitionEditorGraph::MarkDefinitionOutOfSync()
+{
+	if (bIsRebuildingGraph || bDefinitionOutOfSync)
+	{
+		return;
+	}
+	SetDefinitionOutOfSync(true);
+}
+
+void URigMapperDefinitionEditorGraph::RecomputeDefinitionOutOfSync()
+{
+	if (bIsRebuildingGraph || !WeakDefinition.IsValid())
+	{
+		return;
+	}
+
+	// Compile the CURRENT graph into a throwaway definition and hash it. Comparing against
+	// SyncedDefinitionContentHash (what the graph last wrote / last rebuilt from) rather than
+	// the live asset is what makes save-then-undo correct: after save the live asset already
+	// matches the pre-undo graph, so hashing the live asset would never detect the revert.
+	URigMapperDefinition* Scratch = NewObject<URigMapperDefinition>(
+		(UObject*)GetTransientPackage(),
+		URigMapperDefinition::StaticClass(),
+		NAME_None,
+		RF_Transient);
+	ApplyToDefinition(Scratch);
+	SetDefinitionOutOfSync(Scratch->ComputeContentHash() != SyncedDefinitionContentHash);
+}
+
+void URigMapperDefinitionEditorGraph::SetDefinitionOutOfSync(bool bOutOfSync)
+{
+	if (bIsRebuildingGraph || bDefinitionOutOfSync == bOutOfSync)
+	{
+		return;
+	}
+	bDefinitionOutOfSync = bOutOfSync;
+	OnDefinitionDirtyStateChanged.Broadcast();
 }
 
 void URigMapperDefinitionEditorGraph::SyncGraphFromDefinition()
@@ -759,6 +805,7 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 		}
 	}
 	NewNode->UpdateNodeFields();
+	MarkDefinitionOutOfSync();
 	// Notify listeners that new node is created.
 	OnGraphStructureUpdated.Broadcast();
 	return NewNode;

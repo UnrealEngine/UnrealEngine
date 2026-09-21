@@ -37,6 +37,7 @@ public:
 	void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostLoad() override;
 	// !UEdGraphNode implementation
 

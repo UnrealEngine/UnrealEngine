@@ -34,6 +34,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
@@ -186,6 +188,17 @@ void FRigMapperEditorModule::RegisterRigMapperDefinitionContextMenuEntries()
 void FRigMapperEditorModule::RegisterRigMapperDefinitionToolbarEntries()
 {
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("AssetEditor.RigMapperDefinitionEditor.ToolBar");
+
+	// Blueprint-compile-style status chip. The section is dynamic because the chip state lives on the
+	// per-instance toolkit; TAttribute bindings keep the label/icon live without menu rebuilds.
+	// Guarded: this register is also called from FRigMapperDefinitionEditorToolkit::Initialize, and a
+	// second AddDynamicSection of the same name would duplicate the chip.
+	if (Menu->FindSection("DefinitionApplyStatus") == nullptr)
+	{
+		Menu->AddDynamicSection("DefinitionApplyStatus", FNewToolMenuDelegate::CreateStatic(&FRigMapperEditorModule::ConstructApplyStatusSection),
+			FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
+	}
+
 	FToolMenuSection& Section = Menu->FindOrAddSection("AssetEditorActions");
 
 	Section.AddMenuEntry(
@@ -278,6 +291,83 @@ void FRigMapperEditorModule::RegisterRigMapperLinkedDefinitionsToolbarEntries()
 		LOCTEXT("RigMapperLinkedDefinitionsToolbar_Validate_Tooltip", "Check if the definitions are valid and link together correctly"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Validate")
 	));
+}
+
+void FRigMapperEditorModule::ConstructApplyStatusSection(UToolMenu* InToolMenu)
+{
+	const UAssetEditorToolkitMenuContext* ToolkitMenuContext = InToolMenu->Context.FindContext<UAssetEditorToolkitMenuContext>();
+	if (!ToolkitMenuContext || !ToolkitMenuContext->Toolkit.IsValid())
+	{
+		return;
+	}
+
+	// This menu only exists for the definition editor, so the cast is safe by construction.
+	TWeakPtr<FRigMapperDefinitionEditorToolkit> WeakToolkit =
+		StaticCastSharedPtr<FRigMapperDefinitionEditorToolkit>(ToolkitMenuContext->Toolkit.Pin());
+
+	FToolMenuSection& Section = InToolMenu->FindOrAddSection("DefinitionApplyStatus");
+
+	const auto IsUnapplied = [WeakToolkit]() -> bool
+	{
+		const TSharedPtr<FRigMapperDefinitionEditorToolkit> Toolkit = WeakToolkit.Pin();
+		return Toolkit.IsValid() && Toolkit->HasUnappliedChanges();
+	};
+
+	// Display-only: the editor already has a Save. This chip must not look or act like another one.
+	TSharedRef<SWidget> StatusChip =
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+		.BorderBackgroundColor_Lambda([IsUnapplied]()
+		{
+			return IsUnapplied()
+				? FLinearColor(0.15f, 0.25f, 0.45f, 1.0f)
+				: FLinearColor(0.05f, 0.35f, 0.10f, 1.0f);
+		})
+		.Padding(FMargin(8.f, 2.f))
+		.ToolTipText_Lambda([IsUnapplied]()
+		{
+			return IsUnapplied()
+				? LOCTEXT("ApplyStatus_UnappliedTooltip", "The definition graph needs to be saved in order to apply changes to runtime")
+				: LOCTEXT("ApplyStatus_AppliedTooltip", "The runtime is using the latest saved definition graph");
+		})
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				SNew(SImage)
+				.Image_Lambda([IsUnapplied]()
+				{
+					return FAppStyle::GetBrush(IsUnapplied()
+						? TEXT("Icons.WarningWithColor")
+						: TEXT("Icons.SuccessWithColor"));
+				})
+				.DesiredSizeOverride(FVector2D(12.f, 12.f))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([IsUnapplied]()
+				{
+					return IsUnapplied()
+						? LOCTEXT("ApplyStatus_Unapplied", "Unapplied")
+						: LOCTEXT("ApplyStatus_Applied", "Applied");
+				})
+				.ColorAndOpacity(FLinearColor::White)
+			]
+		];
+
+	Section.AddEntry(FToolMenuEntry::InitWidget(
+		"RigMapperDefinition_ApplyStatus",
+		StatusChip,
+		FText::GetEmpty(),
+		true /*bNoIndent*/,
+		false /*bSearchable*/,
+		false /*bNoPadding*/));
 }
 
 bool FRigMapperEditorModule::GetUserPickedPath(FString& OutPath, bool bImport)
@@ -665,6 +755,7 @@ static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 		OutCurveNames = Picker->GetSelectedCurveNames();
 	}
 }
+
 
 void FRigMapperEditorModule::PopulateOutputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
 {

@@ -38,6 +38,7 @@ public:
 	//~ FAssetEditorToolkit interface
 
 	//~ FSelfRegisteringEditorUndoClient Interface
+	UE_API virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
 	UE_API void PostUndo(bool bSuccess) override;
 	UE_API void PostRedo(bool bSuccess) override;
 	//~ FSelfRegisteringEditorUndoClient Interface
@@ -46,6 +47,9 @@ public:
 	{
 		return GraphEditor;
 	}
+
+	/** True while the editor graph holds changes that have not been applied to the definition (cleared on save). */
+	UE_API bool HasUnappliedChanges() const;
 
 	/**
 	 * Open the live Preview tab, or bring it to front if it is already open.
@@ -77,6 +81,7 @@ private:
 	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
 	UE_API void HandleNodePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	UE_API void HandleGraphStructureUpdated();
+	UE_API void HandleDefinitionDirtyStateChanged();
 	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
 	
 	UE_API void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
