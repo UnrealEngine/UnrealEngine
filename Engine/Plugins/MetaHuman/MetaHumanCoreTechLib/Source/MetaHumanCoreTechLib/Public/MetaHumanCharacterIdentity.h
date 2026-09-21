@@ -25,6 +25,11 @@ enum class EMetaHumanCharacterOrientation : uint8
 	Z_UP = 1
 };
 
+/**
+ * The head parts of the STANDARD MetaHuman mesh layout. Legacy vocabulary; other layouts declare their own
+ * DNA mesh indices and use the index-based accessors. Asserted against TITAN's mirror of this enum, so the
+ * two must stay in the same order.
+ */
 enum class EHeadFitToTargetMeshes : uint8
 {
 	Head,
@@ -114,7 +119,16 @@ public:
 	/** Replace per-vertex skin weights in the face DNA with the supplied joint/weight map. */
 	UE_API TSharedPtr<class IDNAReader> UpdateFaceSkinWeights(const TMap<int32, TMap<FName, float>>& InSkinWeights, dna::Reader* InFaceDnaReader) const;
 
-	//! Get the number of mesh vertices for LOD 0, for the specified mesh; returns -1 if fails
+	//! Number of meshes in the archetype geometry.
+	UE_API int32 GetNumMeshes() const;
+
+	//! Name of the archetype's mesh at the given index, or empty when the index is out of range.
+	UE_API FString GetMeshName(int32 InDnaMeshIndex) const;
+
+	//! Get the number of mesh vertices for LOD 0, for the given DNA mesh index; returns -1 if fails
+	UE_API int32 GetNumLOD0MeshVertices(int32 InDnaMeshIndex) const;
+
+	//! As above, for the standard MetaHuman layout only; returns -1 for a part that layout does not carry.
 	UE_API int32 GetNumLOD0MeshVertices(EHeadFitToTargetMeshes InMeshType) const;
 
 	/**

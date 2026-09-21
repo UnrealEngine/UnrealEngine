@@ -122,12 +122,8 @@ public:
 		InvalidInputData,
 		InvalidInputBones,
 		InvalidHeadMesh,
-		InvalidLeftEyeMesh,
-		InvalidRightEyeMesh,
-		InvalidTeethMesh,
+		InvalidPartMesh,
 		NoHeadMeshPresent,
-		NoEyeMeshesPresent,
-		NoTeethMeshPresent,
 		IdentityNotConformed,
 		GeneralError,
 		CombinedBodyCannotBeImportedAsWholeRig,
@@ -150,6 +146,9 @@ public:
 		TSharedPtr<IDNAReader> FaceArchetypeDna;
 		TSharedPtr<IDNAReader> BodyArchetypeDna;
 		TSharedPtr<IDNAReader> CombinedArchetypeDna;
+
+		/** DNA mesh index per head part name; the character's head mesh layout. */
+		TMap<FName, int32> HeadFitPartMeshIndices;
 	};
 
 	/** Explicit inputs for creating one face+body identity-model pair (no template enum). */
@@ -162,6 +161,9 @@ public:
 		FString FaceArchetypeDnaPath;
 		FString BodyArchetypeDnaPath;
 		EMetaHumanCharacterOrientation HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
+
+		/** DNA mesh index per head part name. Must include Head. */
+		TMap<FName, int32> HeadFitPartMeshIndices;
 	};
 
 	/** Groups the scalar parameters used to apply teeth geometry and expression variants. */
@@ -187,18 +189,63 @@ public:
 	{
 		bool bIsolateHeadFromBody = false;
 		bool bMatchVerticesByUVs = false;
-		bool bUseEyeMeshes = true;
-		bool bUseTeethMesh = true;
+
+		/** Optional head parts fit from a SKELETAL head template's own sections. Empty fits the head shape alone. */
+		TSet<FName> PartsToFit;
+
 		EAlignmentOptions AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
 	};
 
-	/** Holds caller-supplied meshes used by conforming. */
+	/** Caller-supplied meshes used by conforming. PartMeshes: unknown parts ignored, missing parts left unfit. */
 	struct FConformTemplateMeshes
 	{
 		TNotNull<UObject*> TemplateMesh;
-		UObject* TemplateLeftEyeMesh = nullptr;
-		UObject* TemplateRightEyeMesh = nullptr;
-		UObject* TemplateTeethMesh = nullptr;
+		TMap<FName, UObject*> PartMeshes;
+	};
+
+	/** Inputs for one template-conform run. Each entry point reads only the fields it needs. */
+	struct FConformFromTemplateParams
+	{
+		/** Head template, skeletal or static mesh. Null skips the head entirely. */
+		UObject* HeadMesh = nullptr;
+
+		/** Body template, skeletal or static mesh. Null skips the body in ConformFromTemplate; the ImportBody* actions reject it. */
+		UObject* BodyMesh = nullptr;
+
+		/** Per-part templates, used only when HeadMesh is a static mesh. Unknown parts are ignored. */
+		TMap<FName, UObject*> PartMeshes;
+
+		/** Match template vertices to the archetype by UV rather than by vertex order. */
+		bool bMatchVerticesByUVs = true;
+
+		/** Conform the head alone, leaving the body untouched even when BodyMesh is set. */
+		bool bIsolateHeadFromBody = false;
+
+		/** Optional parts fit from a SKELETAL head template's own sections. Does not gate PartMeshes. */
+		TSet<FName> PartsToFit;
+
+		/** Which components of the head alignment the fit is allowed to solve. */
+		EAlignmentOptions AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
+
+		/** Body conform options. Ignored in full when IsBodyModelValid() is false. */
+		bool bTargetIsInMetaHumanAPose = true;
+		bool bEstimateJointsFromMesh = false;
+		bool bAutoRigHelperJoints = true;
+		bool bImportHelperJoints = true;
+	};
+
+	/** Per-part outcome of ConformFromTemplate. Read a status only when its Attempted flag is set. */
+	struct FConformFromTemplateResult
+	{
+		EImportErrorCode HeadStatus = EImportErrorCode::Success;
+		EImportErrorCode BodyStatus = EImportErrorCode::Success;
+
+		/** False when that part was skipped - no mesh supplied, isolated, or no body model on this character. */
+		bool bHeadAttempted = false;
+		bool bBodyAttempted = false;
+
+		/** True when at least one part changed the live state, and so there is something to commit. */
+		bool bAnyChangeApplied = false;
 	};
 
 	/** Supplies models, asset paths, and mode switches used during initialization. */
@@ -243,6 +290,15 @@ public:
 	 */
 	UMetaHumanSkeletalMeshEditTool();
 
+	/**
+	 * The optional head parts this character declares a DNA mesh for, excluding the head itself, ordered by
+	 * DNA mesh index. Empty means the head is the only fittable geometry.
+	 */
+	UE_API TArray<FName> GetOptionalHeadFitPartNames() const;
+
+	/** Whether this character declares a DNA mesh for InPartName, and so whether a template can be fit to it. */
+	UE_API bool HasHeadFitPart(FName InPartName) const;
+
 	/** Broadcast after the live face state changes. Broadcasts occur on the editor/game thread. */
 	FMetaHumanSkelMeshToolStateChanged OnFaceStateChanged;
 	/** Broadcast after the live body state changes. Face-coupled operations may broadcast the face delegate afterward. */
@@ -265,10 +321,10 @@ public:
 	 */
 	struct FInitExtensionParams
 	{
-		/** Eyelash variant applied after face-from-body. */
+		/** Eyelash variant applied when states are materialized, before any face-from-body. */
 		TOptional<int32> EyelashesVariantIndex;
 
-		/** Teeth variant and expression activations applied after face-from-body. */
+		/** Teeth variant and expression activations applied when states are materialized, before any face-from-body. */
 		TOptional<FTeethVariantParams> Teeth;
 	};
 
@@ -287,7 +343,7 @@ public:
 		 */
 		FEditState InitialState;
 
-		/** Label for undo transactions. Empty selects the default per-commit labels. */
+		/** Session label unlabeled commits use. Empty selects the default per-commit labels. */
 		FText TransactionSessionName;
 
 		/** Registry id used by tool builders. */
@@ -394,7 +450,7 @@ public:
 	int32 SelectBodyVertex(const FRay& InRay, FVector& OutHitLocation, FVector& OutHitNormal) const;
 
 	/** Returns measurements; callers attach external user data separately. */
-	TMap<FString, float> GetFaceAndBodyMeasurements(const FIdentityModels& InIdentityModels) const;
+	TMap<FString, float> GetFaceAndBodyMeasurements() const;
 
 	/** Writes debug autorigging data to InOutputPath. Failure behavior follows the underlying writer. Editor/game thread only. */
 	void WriteDebugAutoriggingData(const FString& InOutputPath) const;
@@ -540,20 +596,28 @@ public:
 	/** Returns the committed serialized state by const reference. The reference belongs to the tool and must not outlive it. */
 	UE_API const FEditState& GetCommittedState() const;
 
-	/** Sets the label used by commit transactions. An empty label selects the default per-commit labels. */
-	void SetTransactionLabel(const FText& InLabel);
+	/** Sets the session label unlabeled commits use. An empty label selects the default per-commit labels. */
+	UE_API void SetTransactionLabel(const FText& InLabel);
+
+	/** The session label unlabeled commits use. Empty means the default per-commit labels apply. */
+	UE_API const FText& GetTransactionLabel() const;
 
 	/**
-	 * Commits body and adapted face, clears both dirty flags, and broadcasts OnCommitted once; target sync flags stay
-	 * unchanged.
-	 */
+	* Re-adapts the face then commits it, clears both dirty flags, and broadcasts OnCommitted once; target sync flags stay 
+	* unchanged. Unlike Commit(), a body serialization failure commits nothing.
+	*/
 	void CommitBodyStateAndAdaptFaceState();
 
 	/**
-	 * Commits dirty face/body state in one transaction and broadcasts OnCommitted; clean state is a no-op.
-	 * Body serialization failure can leave only the face committed.
+	 * Commits through the session label: equivalent to Commit(GetTransactionLabel()).
 	 */
-	void Commit();
+	UE_API void Commit();
+
+	/**
+	 * Commits dirty face/body state in one transaction labeled InLabel.
+	 * Clean state is a no-op. Body serialization failure can leave only the face committed.
+	 */
+	UE_API void Commit(const FText& InLabel);
 
 	/**
 	 * Restores committed state and updates solver-synced targets in place.
@@ -573,11 +637,16 @@ public:
 	// Import & Conform
 	// =========================================================================
 
-	/** Imports and fits template mesh data. Returns a detailed status; on failure the live face state is unchanged. Editor/game thread only. */
-	EImportErrorCode ImportFromTemplateMeshes(const FIdentityModels& InIdentityModels, const FConformTemplateMeshes& InTemplateMeshes, const FImportFromTemplateParams& InImportParams);
+	/**
+	 * Conforms the character to the supplied template meshes. Editor/game thread only.
+	 */
+	UE_API FConformFromTemplateResult ConformFromTemplate(const FConformFromTemplateParams& InParams);
 
-	/** Fits the live face to target vertices. Returns a detailed status; on failure the live face state is unchanged. */
-	EImportErrorCode ImportFromTargetVertices(const FIdentityModels& InIdentityModels, const TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InFitToTargetOptions);
+	/** Overrides the body mesh vertices in body state without fitting, leaving the head alone. Editor/game thread only. */
+	UE_API EImportErrorCode ImportBodyMeshFromTemplate(const FConformFromTemplateParams& InParams);
+
+	/** Overrides the body mesh joints in body state without fitting, leaving the head alone. Editor/game thread only. */
+	UE_API EImportErrorCode ImportBodyJointsFromTemplate(const FConformFromTemplateParams& InParams);
 
 	/** Fits the live face to the supplied face reader using the supplied options. Returns false when fitting fails; successful fitting updates meshes and state delegates. The reader is caller-owned. */
 	bool FitToFaceDna(TSharedRef<IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions);
@@ -585,17 +654,20 @@ public:
 	/** Fits the live body to the supplied body reader using InBodyFitOptions. Returns false when fitting fails; successful fitting updates dependent meshes and delegates. The reader is caller-owned. */
 	bool FitToBodyDna(TSharedRef<IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
-	/** Conforms the body from vertices and joint rotations, optionally reposing or estimating joints. Writes a resulting state to OutBodyStateToCommit and returns false when conforming fails. */
-	bool ConformBody(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInRepose, bool bInEstimateJointsFromMesh, TSharedPtr<FBodyState>& OutBodyStateToCommit);
+	/** Conforms the body from vertices and joint rotations, optionally reposing or estimating joints. */
+	bool ConformBody(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInRepose, bool bInEstimateJointsFromMesh);
 
-	/** Applies imported body joints and writes the resulting state to OutBodyStateToCommit. Returns false when the operation fails. */
-	bool SetBodyJoints(const TArray<FVector3f>& InTranslations, const TArray<FVector3f>& InRotations, bool bInImportHelperJoints, TSharedPtr<FBodyState>& OutBodyStateToCommit);
+	/** Conforms the head from target vertices. InTargetVertices must include the head, and each entry must match that part's LOD0 vertex count.*/
+	bool ConformHead(const TMap<FName, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InFitToTargetOptions);
 
-	/** Applies imported body vertices and writes the resulting state to OutBodyStateToCommit. Returns false when the operation fails. */
-	bool SetBodyMesh(const TArray<FVector3f>& InVertices, bool bInRepositionHelperJoints, TSharedPtr<FBodyState>& OutBodyStateToCommit);
+	/** Applies imported body joints to the live body. False leaves it unchanged; read the result with GetBodyState(). */
+	bool SetBodyJoints(const TArray<FVector3f>& InTranslations, const TArray<FVector3f>& InRotations, bool bInImportHelperJoints);
 
-	/** Fits the body to stored body Dna and returns the resulting state for commit. */
-	bool ParametricFitToDnaBody(const FEditState& InEditState, const FIdentityModels& InIdentityModels, TSharedPtr<FBodyState>& OutBodyStateToCommit);
+	/** Applies imported body vertices to the live body. False leaves it unchanged; read the result with GetBodyState(). */
+	bool SetBodyMesh(const TArray<FVector3f>& InVertices, bool bInRepositionHelperJoints);
+
+	/** Fits the body to the DNA in InEditState. False leaves it unchanged; read the result with GetBodyState(). */
+	bool ParametricFitToDnaBody(const FEditState& InEditState);
 
 	/** Applies a posed body-state buffer to the live body and fits the face from the posed vertices. Returns false when deserialization fails; the input buffer is read but not retained. */
 	bool SetToTargetPosedState(const FSharedBuffer& InPosedBodyStateBuffer);
@@ -612,26 +684,25 @@ public:
 	// Conform helpers
 	// =========================================================================
 
-	// Builds conforming input data for the public import entry points.
-	static EImportErrorCode GetDataForConforming(
-		const FIdentityModels& InIdentityModels, 
+	// Builds conforming input data for the conform facade.
+	EImportErrorCode GetDataForConforming(
 		const FConformTemplateMeshes& InTemplateMeshes, 
 		const FImportFromTemplateParams& InImportParams, 
-		TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices);
+		TMap<FName, TArray<FVector3f>>& OutVertices) const;
 
 	/** Builds conforming vertices from body and optional head readers. Writes OutVertices and returns the underlying import status; failure leaves status to the delegated operation. Editor/game thread only. */
-	static EImportErrorCode GetMeshForBodyConforming(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices);
+	EImportErrorCode GetMeshForBodyConforming(TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices) const;
 	/** Builds conforming vertices from body and head template meshes, optionally matching by UVs. Writes OutVertices and returns the delegated import status. Editor/game thread only. */
-	static EImportErrorCode GetMeshForBodyConforming(const FIdentityModels& InIdentityModels, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
+	EImportErrorCode GetMeshForBodyConforming(UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices) const;
 	/** Builds conforming vertices through the float-vector overload, converts them to FVector values in OutVertices, and returns its status. OutVertices is reset before conversion. Editor/game thread only. */
-	static EImportErrorCode GetMeshForBodyConforming(const FIdentityModels& InIdentityModels, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices);
+	EImportErrorCode GetMeshForBodyConforming(UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices) const;
 
 	/** Extracts conforming joint translations and rotations from InBodyDna into the output arrays and returns the delegated import status. Editor/game thread only. */
-	static EImportErrorCode GetJointsForBodyConforming(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InBodyDna, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
+	EImportErrorCode GetJointsForBodyConforming(TSharedRef<IDNAReader> InBodyDna, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations) const;
 	/** Extracts conforming joint translations and rotations from InSkelMesh into the output arrays and returns the delegated import status. The mesh is not owned by this function. Editor/game thread only. */
-	static EImportErrorCode GetJointsForBodyConforming(const FIdentityModels& InIdentityModels, USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
+	EImportErrorCode GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations) const;
 	/** Extracts joint data through the FVector3f overload, converts both outputs to FVector, resets them first, and returns its status. The mesh is not owned by this function. Editor/game thread only. */
-	static EImportErrorCode GetJointsForBodyConforming(const FIdentityModels& InIdentityModels, USkeletalMesh* InSkelMesh, TArray<FVector>& OutJointWorldTranslations, TArray<FVector>& OutJointRotations);
+	EImportErrorCode GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector>& OutJointWorldTranslations, TArray<FVector>& OutJointRotations) const;
 
 	// =========================================================================
 	// DNA
@@ -719,6 +790,9 @@ protected:
 
 private:
 
+	/** Extracts per-part target vertices from the templates, fits the face state, refits the neck when NeckAdaptParams is set. */
+	EImportErrorCode ConformHeadFromTemplate(const FConformTemplateMeshes& InTemplateMeshes, const FImportFromTemplateParams& InImportParams);
+
 	struct FGeneratedTarget
 	{
 		TStrongObjectPtr<USkeletalMesh> Mesh;
@@ -759,7 +833,8 @@ private:
 	void SetBodyMeshTarget(USkeletalMesh* InBodyMesh, TSharedPtr<FDNAToSkelMeshMap> InBodyDnaMap);
 
 	/**
-	 * Writes an already-adapted face state to its target, with bind-pose sync when requested; does not adapt or broadcast.
+	 * Writes an already-adapted face state to its target, syncing the bind pose when ShouldUpdateNeutralOnReproduce()
+	 * is true; does not adapt or broadcast.
 	 * Returns false without a mesh or map.
 	 */
 	bool ReproduceAdaptedFaceIntoTarget(const FFaceState& InAdaptedFaceState);

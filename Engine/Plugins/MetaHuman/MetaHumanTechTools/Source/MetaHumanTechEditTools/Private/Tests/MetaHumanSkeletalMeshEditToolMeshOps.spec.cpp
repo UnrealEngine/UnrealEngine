@@ -1987,35 +1987,36 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				// The archetype face mesh is its own valid conforming template (the round-trip callers do
 				// exactly this when re-importing an exported mesh).
 				UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes TemplateMeshes{ Fixture.FaceMesh.Get() };
-				UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams ImportParams;   // eyes + teeth on by default
+				// Asks for every part the standard layout carries; the extraction skips any the character lacks.
+				UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams ImportParams;
+				ImportParams.PartsToFit = { SkelMeshToolTest::LeftEyePartName, SkelMeshToolTest::RightEyePartName, SkelMeshToolTest::TeethPartName };
 
-				TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> Vertices;
+				TMap<FName, TArray<FVector3f>> Vertices;
 				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Skeletal template extraction"),
 					MeshOps::GetDataForConforming(*SharedModels, TemplateMeshes, ImportParams, Vertices),
 					UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
 
-				if (const TArray<FVector3f>* HeadVertices = Vertices.Find(EHeadFitToTargetMeshes::Head))
+				if (const TArray<FVector3f>* HeadVertices = Vertices.Find(SkelMeshToolTest::HeadPartName))
 				{
 					TestEqual(TEXT("Head vertex count matches the identity model's LOD0 head"),
-						HeadVertices->Num(), StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, EHeadFitToTargetMeshes::Head));
+						HeadVertices->Num(), StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, SkelMeshToolTest::HeadPartName));
 				}
 				else
 				{
 					AddError(TEXT("Extraction succeeded without a Head entry"));
 				}
-				TestTrue(TEXT("Left eye extracted"), Vertices.Contains(EHeadFitToTargetMeshes::LeftEye));
-				TestTrue(TEXT("Right eye extracted"), Vertices.Contains(EHeadFitToTargetMeshes::RightEye));
-				TestTrue(TEXT("Teeth extracted"), Vertices.Contains(EHeadFitToTargetMeshes::Teeth));
+				TestTrue(TEXT("Left eye extracted"), Vertices.Contains(SkelMeshToolTest::LeftEyePartName));
+				TestTrue(TEXT("Right eye extracted"), Vertices.Contains(SkelMeshToolTest::RightEyePartName));
+				TestTrue(TEXT("Teeth extracted"), Vertices.Contains(SkelMeshToolTest::TeethPartName));
 
-				// The part flags gate the outputs (the import UI drives these): head only when both are off.
-				ImportParams.bUseEyeMeshes = false;
-				ImportParams.bUseTeethMesh = false;
-				TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> HeadOnly;
+				// PartsToFit gates the outputs: head only when nothing else is asked for.
+				ImportParams.PartsToFit.Reset();
+				TMap<FName, TArray<FVector3f>> HeadOnly;
 				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Head-only extraction"),
 					MeshOps::GetDataForConforming(*SharedModels, TemplateMeshes, ImportParams, HeadOnly),
 					UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
-				TestEqual(TEXT("Only the head is extracted when eyes and teeth are disabled"), HeadOnly.Num(), 1);
-				TestTrue(TEXT("And that one entry is the head"), HeadOnly.Contains(EHeadFitToTargetMeshes::Head));
+				TestEqual(TEXT("Only the head is extracted when no other parts are asked for"), HeadOnly.Num(), 1);
+				TestTrue(TEXT("And that one entry is the head"), HeadOnly.Contains(SkelMeshToolTest::HeadPartName));
 			});
 
 			It("A template that is neither skeletal nor static fails cleanly with empty outs", [this]()
@@ -2034,9 +2035,9 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 
 				AddExpectedError(TEXT("Template Mesh is invalid"), EAutomationExpectedErrorFlags::Contains, 1);
 
-				TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> Vertices;
+				TMap<FName, TArray<FVector3f>> Vertices;
 				// Pre-seed to prove the out-param hygiene: failure must leave it empty, not merely unchanged.
-				Vertices.Add(EHeadFitToTargetMeshes::Head, { FVector3f::ZeroVector });
+				Vertices.Add(SkelMeshToolTest::HeadPartName, { FVector3f::ZeroVector });
 
 				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Invalid template"),
 					MeshOps::GetDataForConforming(*SharedModels, TemplateMeshes, ImportParams, Vertices),

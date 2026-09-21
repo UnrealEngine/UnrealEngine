@@ -4,6 +4,7 @@
 
 #include "MetaHumanSkeletalMeshEditTool.h"
 #include "MetaHumanRigEvaluatedState.h"
+#include "DNACommon.h"
 
 class IDNAReader;
 class USkeletalMesh;
@@ -13,6 +14,28 @@ class UPhysicsAsset;
 
 namespace UE::MetaHuman
 {
+	// ------------------------------------------------------------------------
+	// DNA coordinate-space helpers, defined in MetaHumanSkeletalMeshEditToolConfig.cpp. Declared rather than
+	// file-static so the mapping can be tested: the conversion is self-inverse, so a wrong mapping cancels
+	// itself on a round trip.
+	// ------------------------------------------------------------------------
+	namespace Private
+	{
+		// Keys into the config's DNA mesh index map. Only Head is named here: it is the one part every
+		// character must declare, carrying the shape every other part is fit relative to.
+		namespace HeadFitPartNames
+		{
+			static const FName Head(TEXT("Head"));
+		}
+
+		// The space the solver's loose model data is authored in. Winding travels with the coordinate system.
+		FDNAConfig GetSolverDnaConfig(EMetaHumanCharacterOrientation InOrientation);
+
+		// InReader's data in InConfig's space; InReader unchanged when already there, nullptr when invalid.
+		// OutBuffer must outlive the returned reader.
+		TSharedPtr<IDNAReader> ConvertDnaReaderForSolver(const TSharedPtr<IDNAReader>& InReader, const FDNAConfig& InConfig, TArray<uint8>& OutBuffer);
+	}
+
 	// ------------------------------------------------------------------------
 	// StateOps. Operations on FState, DNA, and identity models; no mesh updates.
 	// ------------------------------------------------------------------------
@@ -57,8 +80,8 @@ namespace UE::MetaHuman
 		TSharedPtr<IDNAReader> BodyStateToDna(const FBodyState& InBodyState, TSharedPtr<IDNAReader> InBaseDna);
 
 		// -- Identity-model vertex queries --
-		// Returns the face model's LOD0 vertex count for InMeshType.
-		int32 GetNumFaceLOD0MeshVertices(const FIdentityModels& InIdentityModels, EHeadFitToTargetMeshes InMeshType);
+		// Returns the face model's LOD0 vertex count for the head part InPartName.
+		int32 GetNumFaceLOD0MeshVertices(const FIdentityModels& InIdentityModels, FName InPartName);
 		// Returns the body's LOD0 vertex count, optionally for the combined mesh.
 		// Requires FIdentityModels::Body: a fixed body-mesh identity carries none, so callers must establish that
 		// it is valid first.
@@ -118,10 +141,9 @@ namespace UE::MetaHuman
 		void SetHighFrequencyVariantFromTextureIndex(FFaceState& InOutFaceState, int32 InFaceTextureIndex);
 
 		// -- Fit / conform solver cores --
-		// Remaps EHeadFitToTargetMeshes keys and checks LOD0 counts before fitting a copy.
-		// Returns nullptr for missing input, wrong counts, or fit failure.
-		
-		TSharedPtr<FFaceState> FitFaceToTargetVertices(const FFaceState& InState, const FIdentityModels& InIdentityModels, const TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InOptions);
+		// Fits a copy, resolving part names through InIdentityModels. Returns nullptr when the head part is
+		// absent, a supplied part is not declared, a vertex count mismatches, or the fit fails.
+		TSharedPtr<FFaceState> FitFaceToTargetVertices(const FFaceState& InState, const FIdentityModels& InIdentityModels, const TMap<FName, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InOptions);
 		// Returns a fitted copy or nullptr when fitting fails; optionally resets its neck region.
 		TSharedPtr<FFaceState> FitFaceToDna(const FFaceState& InState, TSharedRef<IDNAReader> InFaceDna, const FFitToTargetOptions& InOptions, bool bInResetNeckRegion);
 		// Returns a conformed copy or nullptr when input is empty or the solver fails.
@@ -181,7 +203,7 @@ namespace UE::MetaHuman
 		struct FFaceBindPoseSource
 		{
 			// Fixed mode uses the selected catalog's combined mesh, not an attached body target.
-			// The archetype body joint filter excludes bones excludes bones absent from the reader.
+			// The archetype body joint filter excludes bones absent from the reader.
 			
 			USkeletalMesh* CombinedOrBodyMesh = nullptr;
 
@@ -205,7 +227,7 @@ namespace UE::MetaHuman
 		// Preview updates need both mesh and mapping; no delegate is broadcast.
 		void ReproduceFaceAfterBody(USkeletalMesh* InFaceMesh, const FFaceBindPoseSource& InBindPoseSource, TSharedPtr<FDNAToSkelMeshMap> InFaceDnaMap, const FFaceState& InInstalledFaceState, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateNeutral, USkeletalMesh* InPreviewMergedHeadAndBody, const FMergedMeshMapping* InPreviewMergedMeshMapping);
 
-		// -- Neck adaptation. SnapshotNeckAdaptInputs reads the combined mesh; AdaptNeckState is a StateOps transform --
+		// -- Neck adaptation. SnapshotNeckAdaptInputs reads the combined mesh; AdaptNeckState is a pure state transform --
 		struct FNeckAdaptInputs
 		{
 			TArray<FMatrix44f> BodyJoints;
@@ -240,7 +262,7 @@ namespace UE::MetaHuman
 		// -- Template-mesh conforming extraction (touches meshes, so it belongs in MeshOps).
 		//    Out-params are EMPTY on every non-Success return (matches the StateOps DNA siblings) --
 		// Clears OutVertices on entry and on every non-Success result; invalid readers, meshes, or extraction failures return an error. In non-editor builds, editor-only extraction is not performed; the output remains empty and the function returns Success.
-		EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices);
+		EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams& InImportParams, TMap<FName, TArray<FVector3f>>& OutVertices);
 		// Clears OutVertices on entry and on every failure; invalid templates, readers, or mappings return an error. In non-editor builds, editor-only extraction is not performed; the output remains empty and the function returns Success.
 		EImportErrorCode GetMeshForBodyConformingFromMeshes(const FIdentityModels& InIdentityModels, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
 		// Clears both outputs on entry and on every failure, including an unmapped bone; successful outputs are sized to the reader's joint count. In non-editor builds, editor-only extraction is not performed; both outputs remain empty and the function returns Success.

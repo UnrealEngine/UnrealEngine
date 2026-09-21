@@ -1341,29 +1341,58 @@ const std::vector<std::pair<int, float>>& MetaHumanCreatorAPI::GetNeckFalloffMas
     return Weights->NonzeroVerticesAndWeights();
 }
 
+int MetaHumanCreatorAPI::NumMeshes() const
+{
+    return m->archetypeFaceGeometry->NumMeshes();
+}
+
+std::string MetaHumanCreatorAPI::GetMeshName(int InDnaMeshIndex) const
+{
+    if (InDnaMeshIndex < 0 || InDnaMeshIndex >= m->archetypeFaceGeometry->NumMeshes())
+    {
+        return {};
+    }
+
+    return m->archetypeFaceGeometry->GetMeshName(InDnaMeshIndex);
+}
+
+int MetaHumanCreatorAPI::GetNumLOD0MeshVertices(int InDnaMeshIndex) const
+{
+    if (InDnaMeshIndex < 0 || InDnaMeshIndex >= m->archetypeFaceGeometry->NumMeshes())
+    {
+        LOG_ERROR("DNA mesh index {} is out of range for this archetype", InDnaMeshIndex);
+        return -1;
+    }
+
+    return m->archetypeFaceGeometry->GetMesh(InDnaMeshIndex).NumVertices();
+}
+
 int MetaHumanCreatorAPI::GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const
 {
+    // The standard MetaHuman layout: 0 head, 1 teeth, 2 saliva, 3 eyeLeft, 4 eyeRight.
     int MeshIndex = -1;
     switch (InMeshType)
     {
-    case HeadFitToTargetMeshes::Head:
-        MeshIndex = 0;
-        break;
+        case HeadFitToTargetMeshes::Head:
+            MeshIndex = 0;
+            break;
+        case HeadFitToTargetMeshes::Teeth:
+            MeshIndex = 1;
+            break;
+        case HeadFitToTargetMeshes::LeftEye:
+            MeshIndex = 3;
+            break;
+        case HeadFitToTargetMeshes::RightEye:
+            MeshIndex = 4;
+            break;
+        default:
+            break;
+    }
 
-    case HeadFitToTargetMeshes::RightEye:
-        MeshIndex = 4;
-        break;
-
-    case HeadFitToTargetMeshes::LeftEye:
-        MeshIndex = 3;
-        break;
-
-    case HeadFitToTargetMeshes::Teeth:
-        MeshIndex = 1;
-        break;
-
-    default:
-        LOG_ERROR("Unknown mesh type");
+    // The layout is an assumption about the archetype, so bounds-check it.
+    if (MeshIndex < 0 || MeshIndex >= m->archetypeFaceGeometry->NumMeshes())
+    {
+        LOG_ERROR("Archetype has no standard-layout mesh for the requested head part");
         return -1;
     }
 

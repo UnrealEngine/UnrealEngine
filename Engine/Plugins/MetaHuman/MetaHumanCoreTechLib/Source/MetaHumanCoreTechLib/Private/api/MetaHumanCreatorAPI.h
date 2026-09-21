@@ -42,6 +42,9 @@ enum class AlignmentOptions
     ScalingRotationTranslation
 };
 
+//! The head parts of the STANDARD MetaHuman mesh layout. Legacy vocabulary; other layouts declare their own
+//! DNA mesh indices and use the index-based accessors. Asserted against the mirror of this enum in
+//! MetaHumanCharacterIdentity.h, so the two must stay in the same order.
 enum class HeadFitToTargetMeshes
 {
     Head,
@@ -160,7 +163,16 @@ public:
     //! Returns a view of the neck falloff mask
 	TITAN_API const std::vector<std::pair<int, float>>& GetNeckFalloffMask() const;
 
-    //! Get the number of vertices for the supplied mesh type at LOD 0
+    //! Number of meshes in the archetype geometry.
+    int TITAN_API NumMeshes() const;
+
+    //! Name of the archetype's mesh at the given index, or empty when the index is out of range.
+    std::string TITAN_API GetMeshName(int InDnaMeshIndex) const;
+
+    //! Get the number of vertices for the supplied DNA mesh index at LOD 0; -1 when out of range.
+    int TITAN_API GetNumLOD0MeshVertices(int InDnaMeshIndex) const;
+
+    //! As above, for the standard MetaHuman layout only. Returns -1 for a part that layout does not carry.
     int TITAN_API GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const;
 
 private:

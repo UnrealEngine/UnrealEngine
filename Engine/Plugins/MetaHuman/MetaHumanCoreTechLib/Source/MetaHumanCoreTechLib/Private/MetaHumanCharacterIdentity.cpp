@@ -69,6 +69,27 @@ FMetaHumanCharacterIdentity::FMetaHumanCharacterIdentity()
 
 }
 
+int32 FMetaHumanCharacterIdentity::GetNumMeshes() const
+{
+	check(Impl->MHCAPI);
+
+	return static_cast<int32>(Impl->MHCAPI->NumMeshes());
+}
+
+FString FMetaHumanCharacterIdentity::GetMeshName(int32 InDnaMeshIndex) const
+{
+	check(Impl->MHCAPI);
+
+	return FString(Impl->MHCAPI->GetMeshName(static_cast<int>(InDnaMeshIndex)).c_str());
+}
+
+int32 FMetaHumanCharacterIdentity::GetNumLOD0MeshVertices(int32 InDnaMeshIndex) const
+{
+	check(Impl->MHCAPI);
+
+	return static_cast<int32>(Impl->MHCAPI->GetNumLOD0MeshVertices(static_cast<int>(InDnaMeshIndex)));
+}
+
 int32 FMetaHumanCharacterIdentity::GetNumLOD0MeshVertices(EHeadFitToTargetMeshes InMeshType) const
 {
 	check(Impl->MHCAPI);

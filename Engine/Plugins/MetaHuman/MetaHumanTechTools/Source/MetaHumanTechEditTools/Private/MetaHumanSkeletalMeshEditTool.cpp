@@ -12,6 +12,8 @@
 #include "SkelMeshDNAUtils.h"
 #include "DNAReader.h"
 #include "DNAUtils.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "ScopedTransaction.h"
 #include "Templates/UnrealTemplate.h"
@@ -664,7 +666,12 @@ UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool:
 		{
 			const FMetaHumanSkeletalMeshUtils::EUpdateFlags Flags = FMetaHumanSkeletalMeshUtils::EUpdateFlags::All;
 			TSharedRef<FDNAToSkelMeshMap> FaceDnaMapRef = FaceDnaMap.ToSharedRef();
-			FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(CommittedFaceDna.ToSharedRef(), Flags, FaceDnaMapRef, EMetaHumanCharacterOrientation::Y_UP, FaceMesh);
+
+			// The mesh-side half of the same UE<->DNA round trip the solver was initialized with.
+			const EMetaHumanCharacterOrientation FaceDnaOrientation = Config
+				? Config->GetCharacterOrientation()
+				: EMetaHumanCharacterOrientation::Y_UP;
+			FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(CommittedFaceDna.ToSharedRef(), Flags, FaceDnaMapRef, FaceDnaOrientation, FaceMesh);
 			*FaceDnaMap = *FaceDnaMapRef;
 		}
 		else
@@ -984,6 +991,43 @@ bool UMetaHumanSkeletalMeshEditTool::ShouldUpdateNeutralOnReproduce() const
 	return CommittedEditState.bFixedBodyType ? CommittedEditState.bHasFaceDNA : true;
 }
 
+TArray<FName> UMetaHumanSkeletalMeshEditTool::GetOptionalHeadFitPartNames() const
+{
+	if (!IdentityModels.IsValid())
+	{
+		return {};
+	}
+
+	// Sorted by DNA mesh index: TMap iteration order is unspecified.
+	TArray<TPair<int32, FName>> PartsByMeshIndex;
+	PartsByMeshIndex.Reserve(IdentityModels->HeadFitPartMeshIndices.Num());
+	for (const TPair<FName, int32>& Part : IdentityModels->HeadFitPartMeshIndices)
+	{
+		if (Part.Key != UE::MetaHuman::Private::HeadFitPartNames::Head)
+		{
+			PartsByMeshIndex.Emplace(Part.Value, Part.Key);
+		}
+	}
+	PartsByMeshIndex.Sort([](const TPair<int32, FName>& InLhs, const TPair<int32, FName>& InRhs)
+	{
+		return InLhs.Key < InRhs.Key;
+	});
+
+	TArray<FName> PartNames;
+	PartNames.Reserve(PartsByMeshIndex.Num());
+	for (const TPair<int32, FName>& Part : PartsByMeshIndex)
+	{
+		PartNames.Add(Part.Value);
+	}
+
+	return PartNames;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::HasHeadFitPart(FName InPartName) const
+{
+	return IdentityModels.IsValid() && IdentityModels->HeadFitPartMeshIndices.Contains(InPartName);
+}
+
 TSharedRef<UMetaHumanSkeletalMeshEditTool::FFaceState> UMetaHumanSkeletalMeshEditTool::CopyFaceState() const
 {
 	return MakeShared<FFaceState>(*FaceState);
@@ -1088,15 +1132,23 @@ int32 UMetaHumanSkeletalMeshEditTool::SelectBodyVertex(const FRay& InRay, FVecto
 	return UE::MetaHuman::StateOps::SelectBodyVertex(*BodyState, InRay, OutHitLocation, OutHitNormal);
 }
 
-TMap<FString, float> UMetaHumanSkeletalMeshEditTool::GetFaceAndBodyMeasurements(const FIdentityModels& InIdentityModels) const
+TMap<FString, float> UMetaHumanSkeletalMeshEditTool::GetFaceAndBodyMeasurements() const
 {
+	// Checked first: IsBodyModelValid also fails for an uninitialized tool.
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GetFaceAndBodyMeasurements: the tool has no identity models; it is uninitialized or has been shut down");
+		return {};
+	}
+
 	// Measurements are body-solver derived; a fixed body mesh has no measurable state.
 	if (!IsBodyModelValid())
 	{
 		return {};
 	}
 
-	return UE::MetaHuman::StateOps::GetFaceAndBodyMeasurements(InIdentityModels, *FaceState, *BodyState);
+	return UE::MetaHuman::StateOps::GetFaceAndBodyMeasurements(*IdentityModels, *FaceState, *BodyState);
 }
 
 void UMetaHumanSkeletalMeshEditTool::WriteDebugAutoriggingData(const FString& InOutputPath) const
@@ -1641,9 +1693,7 @@ void UMetaHumanSkeletalMeshEditTool::ApplyBodyStateIfMeshDriven(const FBodyState
 
 // ============================================================================
 // Commit functions below open transactions and call Modify(); consumers never open transactions themselves.
-// SetFixedBodyMesh is the one transaction site outside this section: the catalog selection it writes into
-// CommittedEditState must be undoable on its own, so it opens its own transaction rather than waiting for a
-// commit. Any audit of what undo restores has to account for it as well as the commits below.
+// Other transaction sites: SetFixedBodyMesh, CommitFaceDna and CommitBodyDna.
 // ============================================================================
 
 const UMetaHumanSkeletalMeshEditTool::FEditState& UMetaHumanSkeletalMeshEditTool::GetCommittedState() const
@@ -1654,6 +1704,11 @@ const UMetaHumanSkeletalMeshEditTool::FEditState& UMetaHumanSkeletalMeshEditTool
 void UMetaHumanSkeletalMeshEditTool::SetTransactionLabel(const FText& InLabel)
 {
 	TransactionSessionName = InLabel;
+}
+
+const FText& UMetaHumanSkeletalMeshEditTool::GetTransactionLabel() const
+{
+	return TransactionSessionName;
 }
 
 void UMetaHumanSkeletalMeshEditTool::CommitBodyStateAndAdaptFaceState()
@@ -1715,13 +1770,18 @@ void UMetaHumanSkeletalMeshEditTool::CommitBodyStateAndAdaptFaceState()
 
 void UMetaHumanSkeletalMeshEditTool::Commit()
 {
+	Commit(GetTransactionLabel());
+}
+
+void UMetaHumanSkeletalMeshEditTool::Commit(const FText& InLabel)
+{
 	if (bSuppressCommit || (!bFaceDirtySinceCommit && !bBodyDirtySinceCommit))
 	{
 		return;
 	}
 
 	// Serialize outside the transaction so a failure never leaves a half-written undo record.
-	bool bDoFace = bFaceDirtySinceCommit;
+	const bool bDoFace = bFaceDirtySinceCommit;
 	FSharedBuffer FaceBuffer;
 	if (bDoFace)
 	{
@@ -1742,7 +1802,7 @@ void UMetaHumanSkeletalMeshEditTool::Commit()
 		return;
 	}
 
-	const FText Label = TransactionSessionName.IsEmptyOrWhitespace() ? LOCTEXT("CommitState", "Edit MetaHuman Skeletal Mesh") : TransactionSessionName;
+	const FText Label = InLabel.IsEmptyOrWhitespace() ? LOCTEXT("CommitState", "Edit MetaHuman Skeletal Mesh") : InLabel;
 	FScopedTransaction Transaction(Label);
 	Modify();
 
@@ -1951,17 +2011,17 @@ void UMetaHumanSkeletalMeshEditTool::ReconcileToCommittedState()
 // Import, fit, and conform operations.
 // ============================================================================
 
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::ImportFromTemplateMeshes(const FIdentityModels& InIdentityModels, const FConformTemplateMeshes& InTemplateMeshes, const FImportFromTemplateParams& InImportParams)
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::ConformHeadFromTemplate(const FConformTemplateMeshes& InTemplateMeshes, const FImportFromTemplateParams& InImportParams)
 {
 	// Validate the template before requesting conforming data; failures leave live face state unchanged.
 	if (!IsValid(InTemplateMeshes.TemplateMesh))
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Error, "ImportFromTemplateMeshes called with an invalid template mesh");
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "ConformHeadFromTemplate called with an invalid template mesh");
 		return EImportErrorCode::InvalidHeadMesh;
 	}
 
-	TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> ConformalVertices;
-	const EImportErrorCode ErrorCode = GetDataForConforming(InIdentityModels, InTemplateMeshes, InImportParams, ConformalVertices);
+	TMap<FName, TArray<FVector3f>> ConformalVertices;
+	const EImportErrorCode ErrorCode = GetDataForConforming(InTemplateMeshes, InImportParams, ConformalVertices);
 	if (ErrorCode != EImportErrorCode::Success)
 	{
 		UE_LOGF(LogMetaHumanTechEditTools, Error, "Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported");
@@ -1969,26 +2029,54 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 	}
 
 	const FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true };
-	return ImportFromTargetVertices(InIdentityModels, ConformalVertices, FitToTargetOptions);
-}
-
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::ImportFromTargetVertices(const FIdentityModels& InIdentityModels, const TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InFitToTargetOptions)
-{
-	// Require a head entry before fitting target vertices into a candidate face state.
-	if (!InTargetVertices.Contains(EHeadFitToTargetMeshes::Head))
-	{
-		UE_LOGF(LogMetaHumanTechEditTools, Error, "The target vertices must contain a head mesh entry");
-		return EImportErrorCode::NoHeadMeshPresent;
-	}
-
-	TSharedPtr<FFaceState> Fitted = UE::MetaHuman::StateOps::FitFaceToTargetVertices(*FaceState, InIdentityModels, InTargetVertices, InFitToTargetOptions);
-	if (!Fitted)
+	if (!ConformHead(ConformalVertices, FitToTargetOptions))
 	{
 		return EImportErrorCode::FittingError;
 	}
 
-	ApplyFaceState(Fitted.ToSharedRef());
 	return EImportErrorCode::Success;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::ConformHead(const TMap<FName, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InFitToTargetOptions)
+{
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"ConformHead: the tool has no identity models; it is uninitialized or has been shut down");
+		return false;
+	}
+
+	// The head carries the shape every other part is fit relative to.
+	if (!InTargetVertices.Contains(UE::MetaHuman::Private::HeadFitPartNames::Head))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "ConformHead: the target vertices must contain a head mesh entry");
+		return false;
+	}
+
+	// Applied only on success; the caller commits.
+	TSharedPtr<FFaceState> Conformed = UE::MetaHuman::StateOps::FitFaceToTargetVertices(*FaceState, *IdentityModels, InTargetVertices, InFitToTargetOptions);
+	if (!Conformed)
+	{
+		return false;
+	}
+
+	// Same two-step as FitToFaceDna: ResetNeckRegion clears the neck the fit solved, which AdaptNeck cannot
+	// reach, then the face-from-body pass refits it to this character's body.
+	const bool bAdaptNeck = NeckAdaptParams.IsSet();
+	if (bAdaptNeck)
+	{
+		Conformed->ResetNeckRegion();
+	}
+
+	ApplyFaceState(Conformed.ToSharedRef());
+
+	if (bAdaptNeck)
+	{
+		UpdateFaceFromBody(ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
+		OnFaceStateChanged.Broadcast();   // second face mutation of this composition (neck refit)
+	}
+
+	return true;
 }
 
 bool UMetaHumanSkeletalMeshEditTool::FitToFaceDna(TSharedRef<IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions)
@@ -2013,7 +2101,7 @@ bool UMetaHumanSkeletalMeshEditTool::FitToFaceDna(TSharedRef<IDNAReader> InFaceD
 	return true;
 }
 
-bool UMetaHumanSkeletalMeshEditTool::ConformBody(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInRepose, bool bInEstimateJointsFromMesh, TSharedPtr<FBodyState>& OutBodyStateToCommit)
+bool UMetaHumanSkeletalMeshEditTool::ConformBody(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInRepose, bool bInEstimateJointsFromMesh)
 {
 	// This drives the solver directly on a state that is a check()-on-evaluate placeholder when there is none.
 	if (!ensureMsgf(IsBodyModelValid(), TEXT("ConformBody requires a body model; this character has a fixed body mesh")))
@@ -2021,28 +2109,27 @@ bool UMetaHumanSkeletalMeshEditTool::ConformBody(const TArray<FVector3f>& InVert
 		return false;
 	}
 
-	// Build a candidate body state and return it for the caller's commit path; the owning asset is untouched.
+	// Applied only on success; the caller commits.
 	TSharedPtr<FBodyState> Conformed = UE::MetaHuman::StateOps::ConformBodyState(*BodyState, InVertices, InJointRotations, bInRepose, bInEstimateJointsFromMesh);
 	if (!Conformed)
 	{
 		return false;
 	}
 
-	// Return an unposed state and apply it only when the body mesh is state-driven.
+	// Unposed before applying, and applied only when the body mesh is state-driven.
 	Conformed->SetEvaluatePose(false);
 	ApplyBodyStateIfMeshDriven(*Conformed, EBodyMeshUpdateMode::Full);
-	OutBodyStateToCommit = Conformed;
 	return true;
 }
 
-bool UMetaHumanSkeletalMeshEditTool::SetBodyJoints(const TArray<FVector3f>& InTranslations, const TArray<FVector3f>& InRotations, bool bInImportHelperJoints, TSharedPtr<FBodyState>& OutBodyStateToCommit)
+bool UMetaHumanSkeletalMeshEditTool::SetBodyJoints(const TArray<FVector3f>& InTranslations, const TArray<FVector3f>& InRotations, bool bInImportHelperJoints)
 {
 	if (!ensureMsgf(IsBodyModelValid(), TEXT("SetBodyJoints requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
 
-	// Apply imported joints to the current candidate without discarding the prior conform result.
+	// Built from the live body, so a prior conform in the same action is carried forward.
 	TSharedPtr<FBodyState> WithJoints = UE::MetaHuman::StateOps::SetBodyJointsState(*BodyState, InTranslations, InRotations, bInImportHelperJoints);
 	if (!WithJoints)
 	{
@@ -2051,18 +2138,17 @@ bool UMetaHumanSkeletalMeshEditTool::SetBodyJoints(const TArray<FVector3f>& InTr
 
 	WithJoints->SetEvaluatePose(false);
 	ApplyBodyStateIfMeshDriven(*WithJoints, EBodyMeshUpdateMode::Full);
-	OutBodyStateToCommit = WithJoints;
 	return true;
 }
 
-bool UMetaHumanSkeletalMeshEditTool::SetBodyMesh(const TArray<FVector3f>& InVertices, bool bInRepositionHelperJoints, TSharedPtr<FBodyState>& OutBodyStateToCommit)
+bool UMetaHumanSkeletalMeshEditTool::SetBodyMesh(const TArray<FVector3f>& InVertices, bool bInRepositionHelperJoints)
 {
 	if (!ensureMsgf(IsBodyModelValid(), TEXT("SetBodyMesh requires a body model; this character has a fixed body mesh")))
 	{
 		return false;
 	}
 
-	// Apply imported vertices to a candidate state, then return it for commit.
+	// Applied only on success; the caller commits.
 	TSharedPtr<FBodyState> WithMesh = UE::MetaHuman::StateOps::SetBodyMeshState(*BodyState, InVertices, bInRepositionHelperJoints);
 	if (!WithMesh)
 	{
@@ -2071,11 +2157,177 @@ bool UMetaHumanSkeletalMeshEditTool::SetBodyMesh(const TArray<FVector3f>& InVert
 
 	WithMesh->SetEvaluatePose(false);
 	ApplyBodyStateIfMeshDriven(*WithMesh, EBodyMeshUpdateMode::Full);
-	OutBodyStateToCommit = WithMesh;
 	return true;
 }
 
-bool UMetaHumanSkeletalMeshEditTool::ParametricFitToDnaBody(const FEditState& InEditState, const FIdentityModels& InIdentityModels, TSharedPtr<FBodyState>& OutBodyStateToCommit)
+// ============================================================================
+// Template conform facade.
+//
+// Wraps the operations above for callers that hold no identity models. Body steps are gated on
+// IsBodyModelValid() here, and none of these commit.
+// ============================================================================
+
+UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult UMetaHumanSkeletalMeshEditTool::ConformFromTemplate(const FConformFromTemplateParams& InParams)
+{
+	FConformFromTemplateResult Result;
+
+	// Nothing selected is nothing to do, not an error: reporting it is the caller's call.
+	if (!InParams.HeadMesh && !InParams.BodyMesh)
+	{
+		return Result;
+	}
+
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "ConformFromTemplate: the tool has no identity models; it is uninitialized or has been shut down");
+		Result.HeadStatus = EImportErrorCode::GeneralError;
+		Result.BodyStatus = EImportErrorCode::GeneralError;
+		Result.bHeadAttempted = InParams.HeadMesh != nullptr;
+		Result.bBodyAttempted = InParams.BodyMesh != nullptr;
+		return Result;
+	}
+
+	// A fixed-body character is skipped rather than failed: there is no body state to conform.
+	const bool bRunBodyPass = InParams.BodyMesh && !InParams.bIsolateHeadFromBody && IsBodyModelValid();
+
+	if (bRunBodyPass)
+	{
+		Result.bBodyAttempted = true;
+
+		// Body vertices are gathered from the head/body pair, so the neck seam matches the head template.
+		TArray<FVector3f> BodyVertices;
+		Result.BodyStatus = GetMeshForBodyConforming(InParams.BodyMesh, InParams.HeadMesh, InParams.bMatchVerticesByUVs, BodyVertices);
+
+		// Left empty for a static-mesh body: the conform solves the skeleton from the vertices alone.
+		TArray<FVector3f> JointRotations;
+		if (Result.BodyStatus == EImportErrorCode::Success)
+		{
+			if (USkeletalMesh* BodySkeletalMesh = Cast<USkeletalMesh>(InParams.BodyMesh))
+			{
+				TArray<FVector3f> JointTranslations;
+				Result.BodyStatus = GetJointsForBodyConforming(BodySkeletalMesh, JointTranslations, JointRotations);
+			}
+		}
+
+		if (Result.BodyStatus == EImportErrorCode::Success)
+		{
+			if (ConformBody(BodyVertices, JointRotations, InParams.bTargetIsInMetaHumanAPose, InParams.bEstimateJointsFromMesh))
+			{
+				Result.bAnyChangeApplied = true;
+			}
+			else
+			{
+				Result.BodyStatus = EImportErrorCode::FittingError;
+			}
+		}
+	}
+
+	if (InParams.HeadMesh)
+	{
+		Result.bHeadAttempted = true;
+
+		FImportFromTemplateParams ImportParams;
+		ImportParams.bIsolateHeadFromBody = InParams.bIsolateHeadFromBody;
+		ImportParams.bMatchVerticesByUVs = InParams.bMatchVerticesByUVs;
+		ImportParams.PartsToFit = InParams.PartsToFit;
+		ImportParams.AlignmentOptions = InParams.AlignmentOptions;
+
+		// A skeletal head carries its own part sections, so separate templates are dropped.
+		const bool bHeadIsStaticMesh = Cast<UStaticMesh>(InParams.HeadMesh) != nullptr;
+
+		FConformTemplateMeshes TemplateMeshes{ InParams.HeadMesh };
+		if (bHeadIsStaticMesh)
+		{
+			TemplateMeshes.PartMeshes = InParams.PartMeshes;
+		}
+
+		Result.HeadStatus = ConformHeadFromTemplate(TemplateMeshes, ImportParams);
+		if (Result.HeadStatus == EImportErrorCode::Success)
+		{
+			Result.bAnyChangeApplied = true;
+		}
+	}
+
+	return Result;
+}
+
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::ImportBodyMeshFromTemplate(const FConformFromTemplateParams& InParams)
+{
+	// Caller inputs before tool state, so a bad selection is not masked by a general failure.
+	if (!InParams.BodyMesh)
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	// Checked first: IsBodyModelValid also fails for an uninitialized tool.
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "ImportBodyMeshFromTemplate: the tool has no identity models; it is uninitialized or has been shut down");
+		return EImportErrorCode::GeneralError;
+	}
+
+	// Refused rather than skipped, unlike ConformFromTemplate's body pass: this action is body-only.
+	if (!IsBodyModelValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "ImportBodyMeshFromTemplate: this character has a fixed body mesh, so there is no body state to import into");
+		return EImportErrorCode::GeneralError;
+	}
+
+	// The head template shapes the neck region of the gathered body vertices. Null is supported.
+	TArray<FVector3f> BodyVertices;
+	const EImportErrorCode ErrorCode = GetMeshForBodyConforming(InParams.BodyMesh, InParams.HeadMesh, InParams.bMatchVerticesByUVs, BodyVertices);
+	if (ErrorCode != EImportErrorCode::Success)
+	{
+		return ErrorCode;
+	}
+
+	if (!SetBodyMesh(BodyVertices, InParams.bAutoRigHelperJoints))
+	{
+		return EImportErrorCode::FittingError;
+	}
+
+	return EImportErrorCode::Success;
+}
+
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::ImportBodyJointsFromTemplate(const FConformFromTemplateParams& InParams)
+{
+	// A static-mesh template has no skeleton to read joints from, so this is an input problem.
+	USkeletalMesh* BodySkeletalMesh = Cast<USkeletalMesh>(InParams.BodyMesh);
+	if (!BodySkeletalMesh)
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	// Checked first: IsBodyModelValid also fails for an uninitialized tool.
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "ImportBodyJointsFromTemplate: the tool has no identity models; it is uninitialized or has been shut down");
+		return EImportErrorCode::GeneralError;
+	}
+
+	if (!IsBodyModelValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "ImportBodyJointsFromTemplate: this character has a fixed body mesh, so there are no body joints to import into");
+		return EImportErrorCode::GeneralError;
+	}
+
+	TArray<FVector3f> JointTranslations;
+	TArray<FVector3f> JointRotations;
+	const EImportErrorCode ErrorCode = GetJointsForBodyConforming(BodySkeletalMesh, JointTranslations, JointRotations);
+	if (ErrorCode != EImportErrorCode::Success)
+	{
+		return ErrorCode;
+	}
+
+	if (!SetBodyJoints(JointTranslations, JointRotations, InParams.bImportHelperJoints))
+	{
+		return EImportErrorCode::InvalidInputBones;
+	}
+
+	return EImportErrorCode::Success;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::ParametricFitToDnaBody(const FEditState& InEditState)
 {
 	if (!ensureMsgf(IsBodyModelValid(), TEXT("ParametricFitToDnaBody requires a body model; this character has a fixed body mesh")))
 	{
@@ -2102,14 +2354,14 @@ bool UMetaHumanSkeletalMeshEditTool::ParametricFitToDnaBody(const FEditState& In
 	}
 
 	TArray<FVector3f> Vertices;
-	if (GetMeshForBodyConforming(InIdentityModels, BodyDnaReader.ToSharedRef(), HeadDna, Vertices) != EImportErrorCode::Success)
+	if (GetMeshForBodyConforming(BodyDnaReader.ToSharedRef(), HeadDna, Vertices) != EImportErrorCode::Success)
 	{
 		return false;
 	}
 
 	TArray<FVector3f> JointTranslations;
 	TArray<FVector3f> JointRotations;
-	if (GetJointsForBodyConforming(InIdentityModels, BodyDnaReader.ToSharedRef(), JointTranslations, JointRotations) != EImportErrorCode::Success)
+	if (GetJointsForBodyConforming(BodyDnaReader.ToSharedRef(), JointTranslations, JointRotations) != EImportErrorCode::Success)
 	{
 		return false;
 	}
@@ -2124,10 +2376,9 @@ bool UMetaHumanSkeletalMeshEditTool::ParametricFitToDnaBody(const FEditState& In
 	TSharedPtr<FBodyState> WithJoints = UE::MetaHuman::StateOps::SetBodyJointsState(*Conformed, JointTranslations, JointRotations, /*bInImportHelperJoints*/ true);
 	TSharedPtr<FBodyState> Result = WithJoints ? WithJoints : Conformed;
 
-	Result->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);   
+	Result->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
 	Result->SetEvaluatePose(false);
 	ApplyBodyStateIfMeshDriven(*Result, EBodyMeshUpdateMode::Full);
-	OutBodyStateToCommit = Result;
 	return true;
 }
 
@@ -2176,25 +2427,46 @@ bool UMetaHumanSkeletalMeshEditTool::SetToTargetPosedState(const FSharedBuffer& 
 	return true;
 }
 
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetDataForConforming(const FIdentityModels& InIdentityModels, const FConformTemplateMeshes& InTemplateMeshes, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetDataForConforming(const FConformTemplateMeshes& InTemplateMeshes, const FImportFromTemplateParams& InImportParams, TMap<FName, TArray<FVector3f>>& OutVertices) const
 {
-	return UE::MetaHuman::MeshOps::GetDataForConforming(InIdentityModels, InTemplateMeshes, InImportParams, OutVertices);
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GetDataForConforming: the tool has no identity models; it is uninitialized or has been shut down");
+		return EImportErrorCode::GeneralError;
+	}
+
+	return UE::MetaHuman::MeshOps::GetDataForConforming(*IdentityModels, InTemplateMeshes, InImportParams, OutVertices);
 }
 
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetMeshForBodyConforming(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices)
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetMeshForBodyConforming(TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices) const
 {
-	return UE::MetaHuman::StateOps::GetMeshForBodyConformingFromDna(InIdentityModels, InBodyDna, InHeadDna, OutVertices);
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GetMeshForBodyConforming(DNA): the tool has no identity models; it is uninitialized or has been shut down");
+		return EImportErrorCode::GeneralError;
+	}
+
+	return UE::MetaHuman::StateOps::GetMeshForBodyConformingFromDna(*IdentityModels, InBodyDna, InHeadDna, OutVertices);
 }
 
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetMeshForBodyConforming(const FIdentityModels& InIdentityModels, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices)
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetMeshForBodyConforming(UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices) const
 {
-	return UE::MetaHuman::MeshOps::GetMeshForBodyConformingFromMeshes(InIdentityModels, InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, OutVertices);
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GetMeshForBodyConforming(meshes): the tool has no identity models; it is uninitialized or has been shut down");
+		return EImportErrorCode::GeneralError;
+	}
+
+	return UE::MetaHuman::MeshOps::GetMeshForBodyConformingFromMeshes(*IdentityModels, InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, OutVertices);
 }
 
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetMeshForBodyConforming(const FIdentityModels& InIdentityModels, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices)
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetMeshForBodyConforming(UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices) const
 {
 	TArray<FVector3f> Vertices;
-	const EImportErrorCode ErrorCode = GetMeshForBodyConforming(InIdentityModels, InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, Vertices);
+	const EImportErrorCode ErrorCode = GetMeshForBodyConforming(InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, Vertices);
 	OutVertices.Reset();
 	OutVertices.Reserve(Vertices.Num());
 	for (const FVector3f& V : Vertices)
@@ -2204,20 +2476,34 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 	return ErrorCode;
 }
 
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetJointsForBodyConforming(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InBodyDna, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetJointsForBodyConforming(TSharedRef<IDNAReader> InBodyDna, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations) const
 {
-	return UE::MetaHuman::StateOps::GetJointsForBodyConformingFromDna(InIdentityModels, InBodyDna, OutJointWorldTranslations, OutJointRotations);
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GetJointsForBodyConforming(DNA): the tool has no identity models; it is uninitialized or has been shut down");
+		return EImportErrorCode::GeneralError;
+	}
+
+	return UE::MetaHuman::StateOps::GetJointsForBodyConformingFromDna(*IdentityModels, InBodyDna, OutJointWorldTranslations, OutJointRotations);
 }
 
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetJointsForBodyConforming(const FIdentityModels& InIdentityModels, USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations) const
 {
-	return UE::MetaHuman::MeshOps::GetJointsForBodyConformingFromMesh(InIdentityModels, InSkelMesh, OutJointWorldTranslations, OutJointRotations);
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GetJointsForBodyConforming(mesh): the tool has no identity models; it is uninitialized or has been shut down");
+		return EImportErrorCode::GeneralError;
+	}
+
+	return UE::MetaHuman::MeshOps::GetJointsForBodyConformingFromMesh(*IdentityModels, InSkelMesh, OutJointWorldTranslations, OutJointRotations);
 }
 
-UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetJointsForBodyConforming(const FIdentityModels& InIdentityModels, USkeletalMesh* InSkelMesh, TArray<FVector>& OutJointWorldTranslations, TArray<FVector>& OutJointRotations)
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector>& OutJointWorldTranslations, TArray<FVector>& OutJointRotations) const
 {
 	TArray<FVector3f> JointTranslations, JointRotations;
-	const EImportErrorCode ErrorCode = GetJointsForBodyConforming(InIdentityModels, InSkelMesh, JointTranslations, JointRotations);
+	const EImportErrorCode ErrorCode = GetJointsForBodyConforming(InSkelMesh, JointTranslations, JointRotations);
 	OutJointWorldTranslations.Reset();
 	OutJointWorldTranslations.Reserve(JointTranslations.Num());
 	for (const FVector3f& V : JointTranslations)
@@ -2280,7 +2566,7 @@ bool UMetaHumanSkeletalMeshEditTool::CommitFaceDna(TSharedRef<IDNAReader> InFace
 {
 	if (bSuppressCommit)
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "CommitFaceDna callied when commits are suppressed.");
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "CommitFaceDna called when commits are suppressed.");
 		return false;
 	}
 
@@ -2338,7 +2624,7 @@ bool UMetaHumanSkeletalMeshEditTool::CommitBodyDna(TSharedRef<IDNAReader> InBody
 {
 	if (bSuppressCommit)
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "CommitFaceDna callied when commits are suppressed.");
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "CommitBodyDna called when commits are suppressed.");
 		return false;
 	}
 

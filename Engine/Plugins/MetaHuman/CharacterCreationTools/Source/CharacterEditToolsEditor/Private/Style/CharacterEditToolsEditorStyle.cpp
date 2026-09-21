@@ -41,6 +41,8 @@ FCharacterEditToolsEditorStyle::FCharacterEditToolsEditorStyle()
 	Set(TEXT("CharacterEditTools.Sculpt"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_Head_Sculpt", CoreStyleConstants::Icon16x16));
 	Set(TEXT("CharacterEditTools.Move"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/TransformMove_16", CoreStyleConstants::Icon16x16));
 	Set(TEXT("CharacterEditTools.BodyType"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_Body_Type", CoreStyleConstants::Icon16x16));
+	Set(TEXT("CharacterEditTools.Import"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Import", CoreStyleConstants::Icon16x16));
+	Set(TEXT("CharacterEditTools.ConformFromTemplate"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromTemplate", CoreStyleConstants::Icon16x16));
 
 	Set(TEXT("CharacterEditTools.Wardrobe.StateOverlay"), new FSlateRoundedBoxBrush(FLinearColor(0.0f, 0.0f, 0.0f, 0.6f), 4.0f));
 	Set(TEXT("CharacterEditTools.Wardrobe.StateOverlayBackground"), FLinearColor(0.5f, 0.5f, 0.5f, 0.6f));

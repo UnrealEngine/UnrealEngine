@@ -57,6 +57,8 @@ namespace UE::MetaHuman::Construction
 			}
 		}
 
+		IdentityModels.HeadFitPartMeshIndices = InParams.HeadFitPartMeshIndices;
+
 		return IdentityModels;
 	}
 

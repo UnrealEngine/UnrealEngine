@@ -116,6 +116,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Face Identity")
 	EMetaHumanIdentityHeadOrientation HeadOrientation = EMetaHumanIdentityHeadOrientation::Y_UP;
 
+	/**
+	 * DNA mesh index for each head part this character's face DNA carries, keyed by part name. The only
+	 * description of the layout - nothing infers one - so it must declare a Head, and an empty map is a
+	 * validation failure rather than a default. Indices are validated against the archetype at build.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Face Identity")
+	TMap<FName, int32> HeadFitPartMeshIndices;
+
 	/** Archetype face skeletal mesh the generated head starts from; also supplies the face physics asset. */
 	UPROPERTY(EditAnywhere, Category = "Face Identity")
 	TSoftObjectPtr<USkeletalMesh> FaceArchetypeMesh;
@@ -163,6 +171,9 @@ public:
 	UFUNCTION()
 	TArray<FName> GetBodyMeshSetNames() const;
 
+	/** HeadOrientation as the engine's own (non-reflected) orientation enum. Never assume a convention instead. */
+	UE_API EMetaHumanCharacterOrientation GetCharacterOrientation() const;
+
 	/** Returns the entry in BodyMeshSet matching InName, or null when no entry has that name. */
 	UE_API const FMetaHumanIdentityBodyMesh* FindBodyMesh(FName InName) const;
 
@@ -196,10 +207,30 @@ public:
 	/** Returns the filesystem path for a mounted content directory, or empty on invalid input. */
 	FString ResolveDirectory(const FDirectoryPath& InDirectory) const;
 
+#if WITH_EDITOR
+	/**
+	 * Reports config faults through the Data Validation framework. Only the rules needing no archetype
+	 * geometry run here, since validation must not pay for solver init; the rest run at model build.
+	 */
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
 private:
 
 	/** Builds CachedIdentityModels from this config's data; leaves it null (and logs) on any failure. */
 	void BuildIdentityModels() const;
+
+	/**
+	 * HeadFitPartMeshIndices with every index checked against InFace's geometry. Invalid entries are dropped,
+	 * so a caller that finds a part present can fit it without rechecking.
+	 */
+	TMap<FName, int32> ResolveHeadFitPartMeshIndices(const FMetaHumanCharacterIdentity& InFace) const;
+
+	/**
+	 * Faults in HeadFitPartMeshIndices findable without the archetype: empty map, no head, a negative index,
+	 * or two parts on the same DNA mesh. Shared by IsDataValid and the model build.
+	 */
+	void ValidateHeadFitPartMeshIndices(TArray<FText>& OutErrors) const;
 
 	/** Lazily-built shared solver models. Transient, not serialized; mutable for the const lazy accessor. */
 	mutable TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> CachedIdentityModels;

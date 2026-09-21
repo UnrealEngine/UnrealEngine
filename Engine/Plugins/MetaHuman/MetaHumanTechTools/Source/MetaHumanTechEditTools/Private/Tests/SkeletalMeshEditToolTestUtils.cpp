@@ -82,6 +82,9 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		Params.BodyArchetypeDnaPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Body);
 		Params.HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
 
+		// Declares the layout of the MetaHuman content these fixtures load.
+		Params.HeadFitPartMeshIndices = GetHeadPartDnaMeshIndices();
+
 		if (!Private::AllPathsExist(Params))
 		{
 			return false;
@@ -300,21 +303,28 @@ namespace UE::MetaHuman::SkelMeshToolTest
 	{
 		switch (InCode)
 		{
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::FittingError:                            return TEXT("FittingError");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidInputData:                        return TEXT("InvalidInputData");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidInputBones:                       return TEXT("InvalidInputBones");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidHeadMesh:                         return TEXT("InvalidHeadMesh");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidLeftEyeMesh:                      return TEXT("InvalidLeftEyeMesh");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidRightEyeMesh:                     return TEXT("InvalidRightEyeMesh");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidTeethMesh:                        return TEXT("InvalidTeethMesh");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::NoHeadMeshPresent:                       return TEXT("NoHeadMeshPresent");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::NoEyeMeshesPresent:                      return TEXT("NoEyeMeshesPresent");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::NoTeethMeshPresent:                      return TEXT("NoTeethMeshPresent");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::IdentityNotConformed:                    return TEXT("IdentityNotConformed");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::GeneralError:                            return TEXT("GeneralError");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig:  return TEXT("CombinedBodyCannotBeImportedAsWholeRig");
-		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success:                                 return TEXT("Success");
-		default:                                                                                    break;
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::FittingError:
+			return TEXT("FittingError");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidInputData:
+			return TEXT("InvalidInputData");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidInputBones:
+			return TEXT("InvalidInputBones");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidHeadMesh:
+			return TEXT("InvalidHeadMesh");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidPartMesh:
+			return TEXT("InvalidPartMesh");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::NoHeadMeshPresent:
+			return TEXT("NoHeadMeshPresent");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::IdentityNotConformed:
+			return TEXT("IdentityNotConformed");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::GeneralError:
+			return TEXT("GeneralError");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig:
+			return TEXT("CombinedBodyCannotBeImportedAsWholeRig");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success:
+			return TEXT("Success");
+		default:
+			break;
 		}
 
 		// A new enumerator should show up in the failure message instead of falling through silently.
@@ -444,14 +454,14 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		return PartVertices;
 	}
 
-	const TMap<EHeadFitToTargetMeshes, int32>& GetHeadPartDnaMeshIndices()
+	const TMap<FName, int32>& GetHeadPartDnaMeshIndices()
 	{
-		static const TMap<EHeadFitToTargetMeshes, int32> PartMeshIndices =
+		static const TMap<FName, int32> PartMeshIndices =
 		{
-			{ EHeadFitToTargetMeshes::Head, 0 },
-			{ EHeadFitToTargetMeshes::Teeth, 1 },
-			{ EHeadFitToTargetMeshes::LeftEye, 3 },
-			{ EHeadFitToTargetMeshes::RightEye, 4 }
+			{ FName(TEXT("Head")), 0 },
+			{ FName(TEXT("Teeth")), 1 },
+			{ FName(TEXT("LeftEye")), 3 },
+			{ FName(TEXT("RightEye")), 4 }
 		};
 		return PartMeshIndices;
 	}
@@ -695,6 +705,9 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		InConfig->FaceIdentityModelDir.Path = Private::FaceModelSubPath;
 		InConfig->FaceArchetypeDna = OutFaceArchetypeDna;
 		InConfig->CombinedBodyDna = OutCombinedBodyDna;
+
+		// An empty layout fails validation, so the fixtures declare it explicitly.
+		InConfig->HeadFitPartMeshIndices = GetHeadPartDnaMeshIndices();
 		InConfig->HeadOrientation = InModelParams.HeadOrientation == EMetaHumanCharacterOrientation::Z_UP
 			? EMetaHumanIdentityHeadOrientation::Z_UP
 			: EMetaHumanIdentityHeadOrientation::Y_UP;

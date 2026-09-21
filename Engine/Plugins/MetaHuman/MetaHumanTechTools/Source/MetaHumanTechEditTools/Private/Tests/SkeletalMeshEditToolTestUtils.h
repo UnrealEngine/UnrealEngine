@@ -168,10 +168,19 @@ namespace UE::MetaHuman::SkelMeshToolTest
 	TArray<FVector3f> HarvestBodyPartVertices(const FMetaHumanCharacterBodyIdentity::FState& InState, const TArray<FVector3f>& InEvaluated, int32 InDnaMeshIndex, int32 InCount);
 
 	/**
-	 * DNA part-mesh indices for the four face parts (Head 0, Teeth 1, LeftEye 3, RightEye 4). This is
-	 * the mapping the fit and conforming paths use to address part vertices inside the face DNA.
+	 * The head parts the shared fixtures' MetaHuman content carries. A part outside this set belongs
+	 * inline at its point of use.
 	 */
-	const TMap<EHeadFitToTargetMeshes, int32>& GetHeadPartDnaMeshIndices();
+	static const FName HeadPartName(TEXT("Head"));
+	static const FName TeethPartName(TEXT("Teeth"));
+	static const FName LeftEyePartName(TEXT("LeftEye"));
+	static const FName RightEyePartName(TEXT("RightEye"));
+
+	/**
+	 * DNA part-mesh indices for the standard MetaHuman layout (Head 0, Teeth 1, LeftEye 3, RightEye 4),
+	 * keyed by part name. Matches what the shared identity models are built with.
+	 */
+	const TMap<FName, int32>& GetHeadPartDnaMeshIndices();
 
 	// ------------------------------------------------------------------------
 	// MeshOps mesh fixtures (MetaHumanSkeletalMeshEditToolMeshOps.spec.cpp).

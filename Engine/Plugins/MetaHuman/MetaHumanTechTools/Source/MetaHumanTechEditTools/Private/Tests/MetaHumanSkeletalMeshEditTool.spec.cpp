@@ -235,6 +235,7 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 		Config->FaceArchetypeDna = InSource.FaceArchetypeDna;
 		Config->CombinedBodyDna = InSource.CombinedBodyDna;
 		Config->HeadOrientation = InSource.HeadOrientation;
+		Config->HeadFitPartMeshIndices = InSource.HeadFitPartMeshIndices;
 		Config->FaceArchetypeMesh = InSource.FaceArchetypeMesh;
 		Config->BodyMode = InSource.BodyMode;
 		Config->BodyIdentityModelDir = InSource.BodyIdentityModelDir;
@@ -1927,6 +1928,35 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				Fixture.Tool->Commit();
 				TestEventSequence(TEXT("Commit fires after clearing the label"), Recorder, { EEvent::Committed });
 			});
+
+			It("Commit with a label does not change the session label", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				const FText SessionLabel = NSLOCTEXT("MetaHumanSkeletalMeshEditToolSpec", "SessionLabel", "Session Edit Label");
+				const FText OneShotLabel = NSLOCTEXT("MetaHumanSkeletalMeshEditToolSpec", "OneShotLabel", "One-Shot Edit Label");
+				Fixture.Tool->SetTransactionLabel(SessionLabel);
+				if (!DriveFaceGizmoEdit(Fixture.Tool.Get()))
+				{
+					return;
+				}
+
+				FRecorder Recorder;
+				Recorder.Observe(Fixture.Tool.Get());
+
+				Fixture.Tool->Commit(OneShotLabel);
+				TestEventSequence(TEXT("Commit fires with a one-shot transaction label"), Recorder, { EEvent::Committed });
+				TestTrue(TEXT("A labeled commit leaves the session label unchanged"), Fixture.Tool->GetTransactionLabel().EqualTo(SessionLabel));
+			});
 		});
 
 		Describe("Undo and revert", [this]()
@@ -2037,7 +2067,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 
 		Describe("Import fit and conform", [this]()
 		{
-			It("ImportFromTargetVertices: guard code without a head entry, sets the fitted state on success", [this]()
+			It("ConformHead: rejects a target without a head and leaves the live face alone", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
@@ -2055,38 +2085,122 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
 
-				// No head entry: the guard rejects and logs an error the framework must expect.
+				// A caller can hand over a map with no head, which nothing can conform.
 				AddExpectedError(TEXT("must contain a head mesh entry"), EAutomationExpectedErrorFlags::Contains, 1);
-				TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> NoHead;
-				NoHead.Add(EHeadFitToTargetMeshes::LeftEye).SetNumZeroed(4);
+				TMap<FName, TArray<FVector3f>> NoHead;
+				NoHead.Add(SkelMeshToolTest::LeftEyePartName).SetNumZeroed(4);
+
 				FFitToTargetOptions Options;
 				Options.AlignmentOptions = EAlignmentOptions::None;
-				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Missing head entry"),
-					Fixture.Tool->ImportFromTargetVertices(*SharedModels, NoHead, Options), UMetaHumanSkeletalMeshEditTool::EImportErrorCode::NoHeadMeshPresent);
+
+				TestFalse(TEXT("A target without a head is rejected"), Fixture.Tool->ConformHead(NoHead, Options));
 				TestEventSequence(TEXT("The guard path is silent"), Recorder, {});
 				TestTrue(TEXT("The live face is untouched"),
 					SkelMeshToolTest::AreBuffersEqual(FaceBefore, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
+			});
 
-				// Success: fit to the live state's own part vertices. The fitted state must be set through
-				// ApplyFaceState, so the face broadcast pair fires.
-				const TSharedRef<FFaceState> LiveCopy = Fixture.Tool->CopyFaceState();
-				const TArray<FVector3f> EvaluatedVertices = LiveCopy->Evaluate().Vertices;
-				TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> TargetVertices;
-				for (const TPair<EHeadFitToTargetMeshes, int32>& Part : SkelMeshToolTest::GetHeadPartDnaMeshIndices())
+			It("ConformFromTemplate: the fitted state is set through ApplyFaceState", [this]()
+			{
+				// A successful conform installs through ApplyFaceState, so the mesh update and state broadcast pair up.
+				if (!SharedModels || !PristineMeshes)
 				{
-					const int32 VertexCount = StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, Part.Key);
-					if (VertexCount <= 0)
-					{
-						AddError(FString::Printf(TEXT("Face model reported no vertices for part %i"), (int32)Part.Key));
-						return;
-					}
-					TargetVertices.Add(Part.Key, SkelMeshToolTest::HarvestFacePartVertices(*LiveCopy, EvaluatedVertices, Part.Value, VertexCount));
+					return;
 				}
 
-				Recorder.Reset();
-				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Self-fit import"),
-					Fixture.Tool->ImportFromTargetVertices(*SharedModels, TargetVertices, Options), UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
+				const UMetaHumanSkeletalMeshEditToolConfig* TestConfig = SkelMeshToolTest::GetSharedTestIdentityConfig();
+				USkeletalMesh* ArchetypeMesh = TestConfig ? TestConfig->FaceArchetypeMesh.LoadSynchronous() : nullptr;
+				if (!ArchetypeMesh)
+				{
+					SkelMeshToolTest::SkipRow(*this, TEXT("the shared test config has no loadable face archetype mesh"));
+					return;
+				}
+
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				FRecorder Recorder;
+				Recorder.Observe(Fixture.Tool.Get());
+
+				UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams Params;
+				Params.HeadMesh = ArchetypeMesh;
+				Params.AlignmentOptions = EAlignmentOptions::None;
+
+				const UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult Result = Fixture.Tool->ConformFromTemplate(Params);
+				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Self-conform"),
+					Result.HeadStatus, UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
+
+				// Parametric fixture, so one face mutation; a fixed-body character would add a second for the neck.
 				TestEventSequence(TEXT("The fitted state set through ApplyFaceState"), Recorder, { EEvent::FaceMeshUpdated, EEvent::FaceStateChanged });
+			});
+
+			It("ConformFromTemplate: conforming the archetype to itself leaves the head where it was", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				const UMetaHumanSkeletalMeshEditToolConfig* TestConfig = SkelMeshToolTest::GetSharedTestIdentityConfig();
+				USkeletalMesh* ArchetypeMesh = TestConfig ? TestConfig->FaceArchetypeMesh.LoadSynchronous() : nullptr;
+				if (!ArchetypeMesh)
+				{
+					SkelMeshToolTest::SkipRow(*this, TEXT("the shared test config has no loadable face archetype mesh to conform against"));
+					return;
+				}
+
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				const TArray<FVector3f> Before = Fixture.Tool->CopyFaceState()->Evaluate().Vertices;
+
+				// Full alignment on purpose: the solve is where a coordinate-conversion error would surface.
+				UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams Params;
+				Params.HeadMesh = ArchetypeMesh;
+				Params.AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
+
+				const UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult Result = Fixture.Tool->ConformFromTemplate(Params);
+				TestTrue(TEXT("The head pass was attempted"), Result.bHeadAttempted);
+				TestFalse(TEXT("No body template means no body pass"), Result.bBodyAttempted);
+				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Conforming the archetype to itself"),
+					Result.HeadStatus, UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
+				if (Result.HeadStatus != UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success)
+				{
+					return;
+				}
+
+				const TArray<FVector3f> After = Fixture.Tool->CopyFaceState()->Evaluate().Vertices;
+				TestEqual(TEXT("The conformed state evaluates to the same vertex count"), After.Num(), Before.Num());
+				if (After.Num() != Before.Num())
+				{
+					return;
+				}
+
+				// The template IS this character's archetype, so a correct conform barely moves it.
+				float MaxDelta = 0.0f;
+				const bool bStayedPut = SkelMeshToolTest::CompareVertices(Before, After, 1.0f, MaxDelta);
+				TestTrue(FString::Printf(TEXT("Conforming the archetype to itself does not move it (max %f cm)"), MaxDelta), bStayedPut);
+
+				if (!bStayedPut)
+				{
+					// A smaller Y-negated delta means the head was reflected, i.e. the solver's coordinate space.
+					TArray<FVector3f> MirroredAfter = After;
+					for (FVector3f& Vertex : MirroredAfter)
+					{
+						Vertex.Y = -Vertex.Y;
+					}
+
+					float MirrorDelta = 0.0f;
+					SkelMeshToolTest::CompareVertices(Before, MirroredAfter, 1.0f, MirrorDelta);
+					AddError(FString::Printf(
+						TEXT("Mirror check: as-is max %f cm, Y-negated max %f cm. A smaller Y-negated delta means the head was reflected, which points at the DNA coordinate space handed to the solver rather than at the fit."),
+						MaxDelta, MirrorDelta));
+				}
 			});
 
 			It("ImportFromTemplateMeshes rejects an invalid template before touching anything", [this]()
@@ -2113,9 +2227,10 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				UObject* GarbageTemplate = NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage());
 				GarbageTemplate->MarkAsGarbage();
 
-				UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes Templates{ GarbageTemplate };
+				UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams GarbageParams;
+				GarbageParams.HeadMesh = GarbageTemplate;
 				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Garbage template"),
-					Fixture.Tool->ImportFromTemplateMeshes(*SharedModels, Templates, UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams()),
+					Fixture.Tool->ConformFromTemplate(GarbageParams).HeadStatus,
 					UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidHeadMesh);
 
 				TestEventSequence(TEXT("The guard path is silent"), Recorder, {});
@@ -2123,7 +2238,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					SkelMeshToolTest::AreBuffersEqual(FaceBefore, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
 			});
 
-			It("OutBodyStateToCommit: set on success, untouched on failure", [this]()
+			It("ConformBody applies on success and leaves the live body untouched on failure", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
 				{
@@ -2139,12 +2254,12 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				// Build a real conform target from the body archetype DNA.
 				TArray<FVector3f> TargetVertices;
 				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Conform target extraction"),
-					UMetaHumanSkeletalMeshEditTool::GetMeshForBodyConforming(*SharedModels, SharedModels->BodyArchetypeDna.ToSharedRef(), nullptr, TargetVertices),
+					Fixture.Tool->GetMeshForBodyConforming(SharedModels->BodyArchetypeDna.ToSharedRef(), nullptr, TargetVertices),
 					UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
 				TArray<FVector3f> JointTranslations;
 				TArray<FVector3f> JointRotations;
 				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Conform joints extraction"),
-					UMetaHumanSkeletalMeshEditTool::GetJointsForBodyConforming(*SharedModels, SharedModels->BodyArchetypeDna.ToSharedRef(), JointTranslations, JointRotations),
+					Fixture.Tool->GetJointsForBodyConforming(SharedModels->BodyArchetypeDna.ToSharedRef(), JointTranslations, JointRotations),
 					UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
 				if (TargetVertices.IsEmpty() || JointRotations.IsEmpty())
 				{
@@ -2152,30 +2267,24 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					return;
 				}
 
-				// Failure must leave the out-param untouched: pre-seed a sentinel and check pointer identity.
+				// A rejected conform must leave the live body unchanged.
 				AddExpectedError(TEXT("no target vertices supplied"), EAutomationExpectedErrorFlags::Contains, 1);
-				TSharedPtr<FBodyState> OutState = MakeShared<FBodyState>(*Fixture.Tool->GetBodyState());
-				const FBodyState* Sentinel = OutState.Get();
+				const FSharedBuffer BodyBeforeFailure = SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState());
 				TestFalse(TEXT("An empty conform target is rejected"),
-					Fixture.Tool->ConformBody(TArray<FVector3f>(), TArray<FVector3f>(), /*bInRepose*/ true, /*bInEstimateJointsFromMesh*/ false, OutState));
-				TestTrue(TEXT("The failed conform left the out-param untouched"), OutState.Get() == Sentinel);
+					Fixture.Tool->ConformBody(TArray<FVector3f>(), TArray<FVector3f>(), /*bInRepose*/ true, /*bInEstimateJointsFromMesh*/ false));
+				TestTrue(TEXT("The failed conform left the live body untouched"),
+					SkelMeshToolTest::AreBuffersEqual(BodyBeforeFailure, SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState())));
 
-				// Success replaces the out-param with the applied state, byte-equal to live.
 				TestTrue(TEXT("The conform succeeds"),
-					Fixture.Tool->ConformBody(TargetVertices, JointRotations, /*bInRepose*/ true, /*bInEstimateJointsFromMesh*/ false, OutState));
-				TestTrue(TEXT("The out-param was replaced"), OutState.Get() != Sentinel);
-				if (OutState.IsValid())
-				{
-					TestTrue(TEXT("The out state matches the applied live body byte-for-byte"),
-						SkelMeshToolTest::AreBuffersEqual(SkelMeshToolTest::SerializeBodyState(*OutState), SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState())));
-				}
+					Fixture.Tool->ConformBody(TargetVertices, JointRotations, /*bInRepose*/ true, /*bInEstimateJointsFromMesh*/ false));
 
-				// A failed SetBodyJoints must preserve the previous out-param value.
+				// Same failure contract as the conform above.
 				AddExpectedError(TEXT("Cannot set body joints"), EAutomationExpectedErrorFlags::Contains, 1);
-				const FBodyState* ConformResult = OutState.Get();
+				const FSharedBuffer BodyBeforeJoints = SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState());
 				TestFalse(TEXT("Empty joint arrays are rejected"),
-					Fixture.Tool->SetBodyJoints(TArray<FVector3f>(), TArray<FVector3f>(), /*bInImportHelperJoints*/ true, OutState));
-				TestTrue(TEXT("The failed joints call preserved the conform result"), OutState.Get() == ConformResult);
+					Fixture.Tool->SetBodyJoints(TArray<FVector3f>(), TArray<FVector3f>(), /*bInImportHelperJoints*/ true));
+				TestTrue(TEXT("The failed joints call left the live body untouched"),
+					SkelMeshToolTest::AreBuffersEqual(BodyBeforeJoints, SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState())));
 			});
 
 			It("ParametricFitToDnaBody: silent guard without body DNA, one folded apply on success", [this]()
@@ -2194,13 +2303,13 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
 
-				// No body DNA in the edit state: false, silent, out-param untouched.
-				TSharedPtr<FBodyState> OutState = MakeShared<FBodyState>(*Fixture.Tool->GetBodyState());
-				const FBodyState* Sentinel = OutState.Get();
+				// No body DNA in the edit state: false, silent, live body untouched.
+				const FSharedBuffer BodyBeforeFit = SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState());
 				TestFalse(TEXT("No body DNA reports false"),
-					Fixture.Tool->ParametricFitToDnaBody(UMetaHumanSkeletalMeshEditTool::FEditState(), *SharedModels, OutState));
+					Fixture.Tool->ParametricFitToDnaBody(UMetaHumanSkeletalMeshEditTool::FEditState()));
 				TestEventSequence(TEXT("The guard path is silent"), Recorder, {});
-				TestTrue(TEXT("The out-param is untouched"), OutState.Get() == Sentinel);
+				TestTrue(TEXT("The failed fit left the live body untouched"),
+					SkelMeshToolTest::AreBuffersEqual(BodyBeforeFit, SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState())));
 
 				// Success: the archetype body DNA as the edit-state buffer. The fit runs exactly one full
 				// apply and folds the blendable body type into the result before applying.
@@ -2219,17 +2328,14 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				}
 
 				Recorder.Reset();
-				TestTrue(TEXT("The parametric fit succeeds"), Fixture.Tool->ParametricFitToDnaBody(WithBodyDna, *SharedModels, OutState));
+				TestTrue(TEXT("The parametric fit succeeds"), Fixture.Tool->ParametricFitToDnaBody(WithBodyDna));
 				TestEventSequence(TEXT("Exactly one full apply"), Recorder,
 					{ EEvent::BodyMeshUpdated, EEvent::FaceMeshUpdated, EEvent::BodyStateChanged, EEvent::FaceStateChanged });
-				TestTrue(TEXT("The out-param was replaced"), OutState.Get() != Sentinel);
-				if (OutState.IsValid())
-				{
-					TestEqual(TEXT("The blendable body type was folded into the out state"),
-						static_cast<int32>(OutState->GetMetaHumanBodyType()), static_cast<int32>(EMetaHumanBodyType::BlendableBody));
-					TestTrue(TEXT("The out state matches the applied live body byte-for-byte"),
-						SkelMeshToolTest::AreBuffersEqual(SkelMeshToolTest::SerializeBodyState(*OutState), SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState())));
-				}
+
+				TestEqual(TEXT("The blendable body type was folded into the live body"),
+					static_cast<int32>(Fixture.Tool->GetBodyState()->GetMetaHumanBodyType()), static_cast<int32>(EMetaHumanBodyType::BlendableBody));
+				TestTrue(TEXT("The successful fit changed the live body"),
+					!SkelMeshToolTest::AreBuffersEqual(BodyBeforeFit, SkelMeshToolTest::SerializeBodyState(*Fixture.Tool->GetBodyState())));
 			});
 
 			It("SetToTargetPosedState: an empty buffer is rejected silently; a valid one runs both applies", [this]()

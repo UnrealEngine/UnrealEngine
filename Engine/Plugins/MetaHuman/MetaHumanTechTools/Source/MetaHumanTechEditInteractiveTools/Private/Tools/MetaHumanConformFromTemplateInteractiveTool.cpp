@@ -1,0 +1,553 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Tools/MetaHumanConformFromTemplateInteractiveTool.h"
+
+// AssetRegistry
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+
+// Core
+#include "Misc/NotNull.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Modules/ModuleManager.h"
+
+// Engine
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+
+// InteractiveToolsFramework
+#include "ContextObjectStore.h"
+#include "InteractiveToolManager.h"
+#include "ToolContextInterfaces.h"
+
+// CharacterEditTools
+#include "MetaHumanTechEditInteractiveToolsLog.h"
+
+#include "Tools/CharacterEditToolRegistry.h"
+
+// MetaHumanTechEditTools
+#include "MetaHumanSkeletalMeshEditTool.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanConformFromTemplateInteractiveTool)
+
+#define LOCTEXT_NAMESPACE "MetaHumanConformFromTemplateInteractiveTool"
+
+namespace UE::MetaHuman::ConformFromTemplate::Private
+{
+	using EImportErrorCode = UMetaHumanSkeletalMeshEditTool::EImportErrorCode;
+
+	/**
+	 * Reads an asset's class from the asset registry without loading it.
+	 *
+	 * Subclasses count, as they do for Cast<>, because the pickers allow derived classes. EResolveClass::No
+	 * keeps the no-load promise.
+	 */
+	bool IsAssetOfClass(const FSoftObjectPath& InAssetPath, TNotNull<const UClass*> InClass)
+	{
+		if (!InAssetPath.IsValid())
+		{
+			return false;
+		}
+
+		const FAssetData AssetData = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"))
+			.Get()
+			.GetAssetByObjectPath(InAssetPath);
+
+		return AssetData.IsValid() && AssetData.IsInstanceOf(InClass, EResolveClass::No);
+	}
+
+	/** Maps a conform failure onto the message shown in the tool's error banner. */
+	FText GetErrorMessageText(EImportErrorCode InErrorCode)
+	{
+		switch (InErrorCode)
+		{
+		case EImportErrorCode::FittingError:
+			return LOCTEXT("ConformFailedFitting", "Failed to conform: the solver could not fit to the template mesh.");
+		case EImportErrorCode::InvalidInputData:
+			return LOCTEXT("ConformFailedInvalidInputData", "Failed to conform: the template mesh is not consistent with MetaHuman topology.");
+		case EImportErrorCode::InvalidInputBones:
+			return LOCTEXT("ConformFailedInvalidInputBones", "Failed to conform: the template mesh's bones are not consistent with MetaHuman topology.");
+		case EImportErrorCode::InvalidHeadMesh:
+			return LOCTEXT("ConformFailedInvalidHeadMesh", "Failed to conform the head: the head template is not consistent with MetaHuman topology.");
+		case EImportErrorCode::InvalidPartMesh:
+			return LOCTEXT("ConformFailedInvalidPartMesh", "Failed to conform the head: a part template is not consistent with this character's topology. See the log for which part.");
+		case EImportErrorCode::NoHeadMeshPresent:
+			return LOCTEXT("ConformFailedNoHeadMesh", "Failed to conform the head: no usable head geometry was found in the template.");
+		case EImportErrorCode::IdentityNotConformed:
+			return LOCTEXT("ConformFailedIdentityNotConformed", "Failed to conform: the source identity has not been conformed.");
+		case EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig:
+			return LOCTEXT("ConformFailedCombinedBody", "Failed to conform: a combined head and body template cannot be imported as a whole rig.");
+		default:
+			return LOCTEXT("ConformFailedGeneral", "Failed to conform to the template mesh. See the Output Log for details.");
+		}
+	}
+
+	/**
+	 * Loads a picked template. A non-empty path that fails to load is recorded in OutFailedToLoad; an empty
+	 * selection returns null and is not a failure.
+	 */
+	UObject* LoadTemplateMesh(const TSoftObjectPtr<UObject>& InTemplate, TArray<FSoftObjectPath>& OutFailedToLoad)
+	{
+		const FSoftObjectPath TemplatePath = InTemplate.ToSoftObjectPath();
+		if (TemplatePath.IsNull())
+		{
+			return nullptr;
+		}
+
+		UObject* LoadedTemplate = InTemplate.LoadSynchronous();
+		if (!LoadedTemplate)
+		{
+			OutFailedToLoad.Add(TemplatePath);
+		}
+
+		return LoadedTemplate;
+	}
+
+	/** Banner text for selections that could not be loaded; the log names them individually. */
+	FText GetFailedToLoadMessageText(const TArray<FSoftObjectPath>& InFailedToLoad)
+	{
+		return FText::Format(
+			LOCTEXT("ConformFailedToLoadTemplate", "Failed to load {0} of the selected template assets. See the Output Log for which."),
+			InFailedToLoad.Num());
+	}
+
+	/** Logs each unloadable selection. */
+	void LogFailedTemplateLoads(const TArray<FSoftObjectPath>& InFailedToLoad)
+	{
+		for (const FSoftObjectPath& FailedPath : InFailedToLoad)
+		{
+			UE_LOGF(LogMetaHumanTechEditInteractiveTools, Error,
+				"Conform from template: the selected asset '%ls' could not be loaded; it may have been deleted or live in a plugin that is not mounted",
+				*FailedPath.ToString());
+		}
+	}
+
+	/** Which template selections an action consumes, and so which are loaded and reported for it. */
+	enum class EConformTemplateScope
+	{
+		/** Head, body and part templates. */
+		HeadBodyAndParts,
+		/** Head and part templates; the body pass is suppressed by Isolate Head From Body. */
+		HeadAndParts,
+		/** Body and head: the head template places the neck seam of the conformed body. */
+		BodyWithHead,
+		/** Body only. */
+		BodyOnly,
+	};
+
+	/**
+	 * Gathers the panel's selections into the facade's parameter struct, loading only what InScope names.
+	 * Built fresh per action rather than cached, because it loads the picked assets.
+	 *
+	 * OutFailedToLoad must be checked before the params are used: the facade cannot tell an unloadable
+	 * selection from a part the user left empty.
+	 */
+	UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams MakeConformParams(const UMetaHumanConformFromTemplateInteractiveToolProperties& InProperties, EConformTemplateScope InScope, TArray<FSoftObjectPath>& OutFailedToLoad)
+	{
+		UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams Params;
+
+		if (InScope != EConformTemplateScope::BodyOnly)
+		{
+			Params.HeadMesh = LoadTemplateMesh(InProperties.HeadMesh, OutFailedToLoad);
+		}
+
+		// Out of scope for a head-only character or an isolated conform.
+		const bool bBodyInScope = InProperties.bHasBodyModel && InScope != EConformTemplateScope::HeadAndParts;
+		Params.BodyMesh = bBodyInScope ? LoadTemplateMesh(InProperties.BodyMesh, OutFailedToLoad) : nullptr;
+
+		// A static head needs a template per part, and supplying one is the intent to fit it. A skeletal head
+		// already carries its parts, so the only choice is which to take.
+		if (InScope == EConformTemplateScope::HeadBodyAndParts || InScope == EConformTemplateScope::HeadAndParts)
+		{
+			if (InProperties.bHeadIsStaticMesh)
+			{
+				for (const FMetaHumanConformTemplatePartSlot& PartSlot : InProperties.PartSlots)
+				{
+					if (UObject* PartMesh = LoadTemplateMesh(PartSlot.Mesh, OutFailedToLoad))
+					{
+						Params.PartMeshes.Add(PartSlot.PartName, PartMesh);
+					}
+				}
+			}
+			else
+			{
+				for (const FMetaHumanConformTemplatePartSlot& PartSlot : InProperties.PartSlots)
+				{
+					if (PartSlot.bFit)
+					{
+						Params.PartsToFit.Add(PartSlot.PartName);
+					}
+				}
+			}
+		}
+
+		Params.bMatchVerticesByUVs = InProperties.bMatchVerticesByUVs;
+		Params.bIsolateHeadFromBody = InProperties.bIsolateHeadFromBody;
+		Params.AlignmentOptions = InProperties.AlignmentOptions;
+
+		Params.bTargetIsInMetaHumanAPose = InProperties.bTargetIsInMetaHumanAPose;
+		Params.bEstimateJointsFromMesh = InProperties.bEstimateJointsFromMesh;
+		Params.bAutoRigHelperJoints = InProperties.bAutoRigHelperJoints;
+		Params.bImportHelperJoints = InProperties.bImportHelperJoints;
+
+		return Params;
+	}
+}
+
+bool UMetaHumanConformFromTemplateInteractiveToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
+{
+	if (const UCharacterEditToolRegistry* Registry =
+			SceneState.ToolManager->GetContextObjectStore()->FindContext<UCharacterEditToolRegistry>())
+	{
+		return Registry->Contains(ToolName);
+	}
+
+	return false;
+}
+
+UInteractiveTool* UMetaHumanConformFromTemplateInteractiveToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
+{
+	UMetaHumanConformFromTemplateInteractiveTool* Tool = NewObject<UMetaHumanConformFromTemplateInteractiveTool>(SceneState.ToolManager);
+	Tool->ToolName = ToolName;
+	Tool->DisplayName = DisplayName;
+	return Tool;
+}
+
+UMetaHumanSkeletalMeshEditTool* UMetaHumanConformFromTemplateInteractiveTool::GetEditTool() const
+{
+	// Defined out of line so the header only needs a forward declaration of the model type.
+	return EditTool.Get();
+}
+
+void UMetaHumanConformFromTemplateInteractiveTool::Setup()
+{
+	Super::Setup();
+
+	SetToolDisplayName(DisplayName);
+
+	if (const UCharacterEditToolRegistry* Registry =
+			GetToolManager()->GetContextObjectStore()->FindContext<UCharacterEditToolRegistry>())
+	{
+		EditTool = Registry->Find<UMetaHumanSkeletalMeshEditTool>(ToolName);
+	}
+
+	Properties = NewObject<UMetaHumanConformFromTemplateInteractiveToolProperties>(this);
+	AddToolPropertySource(Properties);
+	Properties->RestoreProperties(this);
+
+	// Stamped after the restore so they describe this character, not a cached value from the last one.
+	Properties->bHasBodyModel = HasBodyModel();
+	RebuildPartSlots();
+	RefreshHeadMeshClass();
+}
+
+void UMetaHumanConformFromTemplateInteractiveTool::Shutdown(EToolShutdownType ShutdownType)
+{
+	if (IsValid(Properties))
+	{
+		Properties->SaveProperties(this);
+	}
+	Properties = nullptr;
+
+	EditTool.Reset();
+
+	Super::Shutdown(ShutdownType);
+}
+
+void UMetaHumanConformFromTemplateInteractiveTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
+{
+	Super::OnPropertyModified(PropertySet, Property);
+
+	if (PropertySet != Properties || !Property)
+	{
+		return;
+	}
+
+	// Picking a head changes which part rows apply.
+	if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, HeadMesh))
+	{
+		RefreshHeadMeshClass();
+	}
+}
+
+void UMetaHumanConformFromTemplateInteractiveTool::RefreshHeadMeshClass()
+{
+	using namespace UE::MetaHuman::ConformFromTemplate::Private;
+
+	if (!IsValid(Properties))
+	{
+		return;
+	}
+
+	const bool bHeadIsStaticMesh = IsAssetOfClass(Properties->HeadMesh.ToSoftObjectPath(), UStaticMesh::StaticClass());
+	if (bHeadIsStaticMesh == Properties->bHeadIsStaticMesh)
+	{
+		return;
+	}
+
+	Properties->bHeadIsStaticMesh = bHeadIsStaticMesh;
+
+	// Mirrored into every slot: a struct's EditCondition resolves against the struct's own members, so it
+	// cannot see the owning property set's flag.
+	for (FMetaHumanConformTemplatePartSlot& PartSlot : Properties->PartSlots)
+	{
+		PartSlot.bHeadIsStaticMesh = bHeadIsStaticMesh;
+	}
+
+	// Rebuilds the details view: an EditCondition change needs new row widgets, not a repaint.
+	NotifyOfPropertyChangeByTool(Properties);
+}
+
+bool UMetaHumanConformFromTemplateInteractiveTool::HasBodyModel() const
+{
+	const UMetaHumanSkeletalMeshEditTool* HostTool = EditTool.Get();
+	return HostTool && HostTool->IsBodyModelValid();
+}
+
+void UMetaHumanConformFromTemplateInteractiveTool::RebuildPartSlots()
+{
+	const UMetaHumanSkeletalMeshEditTool* HostTool = EditTool.Get();
+	if (!HostTool)
+	{
+		Properties->PartSlots.Reset();
+		return;
+	}
+
+	// Carry over selections for parts that still exist.
+	TMap<FName, FMetaHumanConformTemplatePartSlot> Existing;
+	for (const FMetaHumanConformTemplatePartSlot& PartSlot : Properties->PartSlots)
+	{
+		Existing.Add(PartSlot.PartName, PartSlot);
+	}
+
+	Properties->PartSlots.Reset();
+	for (const FName PartName : HostTool->GetOptionalHeadFitPartNames())
+	{
+		if (const FMetaHumanConformTemplatePartSlot* Previous = Existing.Find(PartName))
+		{
+			Properties->PartSlots.Add(*Previous);
+			continue;
+		}
+
+		FMetaHumanConformTemplatePartSlot PartSlot;
+		PartSlot.PartName = PartName;
+		Properties->PartSlots.Add(MoveTemp(PartSlot));
+	}
+
+	// Seeded here too: RefreshHeadMeshClass early-returns when the head class has not changed.
+	for (FMetaHumanConformTemplatePartSlot& PartSlot : Properties->PartSlots)
+	{
+		PartSlot.bHeadIsStaticMesh = Properties->bHeadIsStaticMesh;
+	}
+}
+
+bool UMetaHumanConformFromTemplateInteractiveTool::CanConform(FText& OutDisabledReason) const
+{
+	if (!EditTool.IsValid() || !IsValid(Properties))
+	{
+		OutDisabledReason = LOCTEXT("CannotConform_NoTool", "The character's editing tool is no longer available.");
+		return false;
+	}
+
+	// Selection only - runs from Tick, so no loading here. The actions catch load failures.
+	//
+	// A body selection counts only when the body pass can run: not on a head-only character, and not when
+	// isolate is set.
+	const bool bBodyPassPossible = HasBodyModel() && !Properties->bIsolateHeadFromBody;
+	const bool bHasUsableBody = bBodyPassPossible && Properties->BodyMesh.ToSoftObjectPath().IsValid();
+	if (!Properties->HeadMesh.ToSoftObjectPath().IsValid() && !bHasUsableBody)
+	{
+		if (HasBodyModel() && Properties->bIsolateHeadFromBody)
+		{
+			OutDisabledReason = LOCTEXT("CannotConform_IsolatedWithoutHead", "Isolate Head From Body conforms the head only, so select a head template or clear that option.");
+		}
+		else if (HasBodyModel())
+		{
+			OutDisabledReason = LOCTEXT("CannotConform_NoTemplate", "Select a head or body template to conform to.");
+		}
+		else
+		{
+			OutDisabledReason = LOCTEXT("CannotConform_NoHeadTemplate", "Select a head template to conform to.");
+		}
+		return false;
+	}
+
+	OutDisabledReason = FText::GetEmpty();
+	return true;
+}
+
+bool UMetaHumanConformFromTemplateInteractiveTool::CanImportBodyMesh(FText& OutDisabledReason) const
+{
+	if (!EditTool.IsValid() || !IsValid(Properties))
+	{
+		OutDisabledReason = LOCTEXT("CannotImportBodyMesh_NoTool", "The character's editing tool is no longer available.");
+		return false;
+	}
+
+	if (!HasBodyModel())
+	{
+		OutDisabledReason = LOCTEXT("CannotImportBodyMesh_NoBodyModel", "This character's body is a fixed mesh, so it has no body shape to import into.");
+		return false;
+	}
+
+	if (!Properties->BodyMesh.ToSoftObjectPath().IsValid())
+	{
+		OutDisabledReason = LOCTEXT("CannotImportBodyMesh_NoTemplate", "Select a body template to import the mesh from.");
+		return false;
+	}
+
+	OutDisabledReason = FText::GetEmpty();
+	return true;
+}
+
+bool UMetaHumanConformFromTemplateInteractiveTool::CanImportBodyJoints(FText& OutDisabledReason) const
+{
+	using namespace UE::MetaHuman::ConformFromTemplate::Private;
+
+	if (!CanImportBodyMesh(OutDisabledReason))
+	{
+		return false;
+	}
+
+	// Joints come from the template's skeleton, so a static-mesh body has none to offer.
+	if (!IsAssetOfClass(Properties->BodyMesh.ToSoftObjectPath(), USkeletalMesh::StaticClass()))
+	{
+		OutDisabledReason = LOCTEXT("CannotImportBodyJoints_NotSkeletal", "Select a skeletal mesh body template to import joints from.");
+		return false;
+	}
+
+	OutDisabledReason = FText::GetEmpty();
+	return true;
+}
+
+void UMetaHumanConformFromTemplateInteractiveTool::Conform()
+{
+	using namespace UE::MetaHuman::ConformFromTemplate::Private;
+
+	FText DisabledReason;
+	if (!CanConform(DisabledReason))
+	{
+		return;
+	}
+
+	UMetaHumanSkeletalMeshEditTool* HostTool = EditTool.Get();
+
+	FScopedSlowTask SlowTask(1.0f, LOCTEXT("ConformProgress", "Conforming to template..."));
+	SlowTask.MakeDialog();
+	SlowTask.EnterProgressFrame(1.0f);
+
+	// Isolate suppresses the body pass, so the body template is out of scope.
+	const EConformTemplateScope Scope = Properties->bIsolateHeadFromBody
+		? EConformTemplateScope::HeadAndParts
+		: EConformTemplateScope::HeadBodyAndParts;
+
+	// Refused as a whole: proceeding would apply and commit only the parts that loaded.
+	TArray<FSoftObjectPath> FailedToLoad;
+	const UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams Params = MakeConformParams(*Properties, Scope, FailedToLoad);
+	if (!FailedToLoad.IsEmpty())
+	{
+		LogFailedTemplateLoads(FailedToLoad);
+		GetToolManager()->DisplayMessage(GetFailedToLoadMessageText(FailedToLoad), EToolMessageLevel::UserError);
+		return;
+	}
+
+	const UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult Result = HostTool->ConformFromTemplate(Params);
+
+	FText ErrorMessage;
+	if (Result.bHeadAttempted && Result.HeadStatus != UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success)
+	{
+		ErrorMessage = GetErrorMessageText(Result.HeadStatus);
+	}
+	else if (Result.bBodyAttempted && Result.BodyStatus != UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success)
+	{
+		ErrorMessage = GetErrorMessageText(Result.BodyStatus);
+	}
+
+	// Committed even alongside a failure of the other part: the applied half is already live.
+	if (Result.bAnyChangeApplied)
+	{
+		HostTool->Commit(LOCTEXT("ConformTransaction", "Conform From Template"));
+	}
+
+	GetToolManager()->DisplayMessage(ErrorMessage, EToolMessageLevel::UserError);
+}
+
+void UMetaHumanConformFromTemplateInteractiveTool::ImportBodyMesh()
+{
+	using namespace UE::MetaHuman::ConformFromTemplate::Private;
+
+	FText DisabledReason;
+	if (!CanImportBodyMesh(DisabledReason))
+	{
+		return;
+	}
+
+	UMetaHumanSkeletalMeshEditTool* HostTool = EditTool.Get();
+
+	FScopedSlowTask SlowTask(1.0f, LOCTEXT("ImportBodyMeshProgress", "Importing body mesh from template..."));
+	SlowTask.MakeDialog();
+	SlowTask.EnterProgressFrame(1.0f);
+
+	// The head template is in scope here: it participates in the body conform, placing the neck seam.
+	TArray<FSoftObjectPath> FailedToLoad;
+	const UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams Params = MakeConformParams(*Properties, EConformTemplateScope::BodyWithHead, FailedToLoad);
+	if (!FailedToLoad.IsEmpty())
+	{
+		LogFailedTemplateLoads(FailedToLoad);
+		GetToolManager()->DisplayMessage(GetFailedToLoadMessageText(FailedToLoad), EToolMessageLevel::UserError);
+		return;
+	}
+
+	const UMetaHumanSkeletalMeshEditTool::EImportErrorCode ErrorCode = HostTool->ImportBodyMeshFromTemplate(Params);
+
+	if (ErrorCode == UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success)
+	{
+		HostTool->Commit(LOCTEXT("ImportBodyMeshTransaction", "Import Body Mesh From Template"));
+
+		GetToolManager()->DisplayMessage(FText::GetEmpty(), EToolMessageLevel::UserError);
+		return;
+	}
+
+	GetToolManager()->DisplayMessage(GetErrorMessageText(ErrorCode), EToolMessageLevel::UserError);
+}
+
+void UMetaHumanConformFromTemplateInteractiveTool::ImportBodyJoints()
+{
+	using namespace UE::MetaHuman::ConformFromTemplate::Private;
+
+	FText DisabledReason;
+	if (!CanImportBodyJoints(DisabledReason))
+	{
+		return;
+	}
+
+	UMetaHumanSkeletalMeshEditTool* HostTool = EditTool.Get();
+
+	FScopedSlowTask SlowTask(1.0f, LOCTEXT("ImportBodyJointsProgress", "Importing body joints from template..."));
+	SlowTask.MakeDialog();
+	SlowTask.EnterProgressFrame(1.0f);
+
+	// Joints come from the body template's skeleton alone.
+	TArray<FSoftObjectPath> FailedToLoad;
+	const UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams Params = MakeConformParams(*Properties, EConformTemplateScope::BodyOnly, FailedToLoad);
+	if (!FailedToLoad.IsEmpty())
+	{
+		LogFailedTemplateLoads(FailedToLoad);
+		GetToolManager()->DisplayMessage(GetFailedToLoadMessageText(FailedToLoad), EToolMessageLevel::UserError);
+		return;
+	}
+
+	const UMetaHumanSkeletalMeshEditTool::EImportErrorCode ErrorCode = HostTool->ImportBodyJointsFromTemplate(Params);
+
+	if (ErrorCode == UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success)
+	{
+		HostTool->Commit(LOCTEXT("ImportBodyJointsTransaction", "Import Body Joints From Template"));
+
+		GetToolManager()->DisplayMessage(FText::GetEmpty(), EToolMessageLevel::UserError);
+		return;
+	}
+
+	GetToolManager()->DisplayMessage(GetErrorMessageText(ErrorCode), EToolMessageLevel::UserError);
+}
+
+#undef LOCTEXT_NAMESPACE

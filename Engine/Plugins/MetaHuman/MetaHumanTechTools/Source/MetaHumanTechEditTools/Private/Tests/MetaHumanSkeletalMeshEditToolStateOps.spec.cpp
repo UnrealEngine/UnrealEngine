@@ -5,8 +5,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "MetaHumanSkeletalMeshEditTool.h"
+#include "MetaHumanSkeletalMeshEditToolConfig.h"
 #include "SkeletalMeshTool/SkeletalMeshToolInternal.h"
 #include "SkeletalMeshEditToolTestUtils.h"
+
+#include "Misc/DataValidation.h"
 
 
 BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolStateOpsSpec,
@@ -467,8 +470,8 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 					return;
 				}
 
-				const int32 DnaHeadMeshIndex = SkelMeshToolTest::GetHeadPartDnaMeshIndices()[EHeadFitToTargetMeshes::Head];
-				const int32 NumHeadVertices = StateOps::GetNumFaceLOD0MeshVertices(Models, EHeadFitToTargetMeshes::Head);
+				const int32 DnaHeadMeshIndex = SkelMeshToolTest::GetHeadPartDnaMeshIndices()[SkelMeshToolTest::HeadPartName];
+				const int32 NumHeadVertices = StateOps::GetNumFaceLOD0MeshVertices(Models, SkelMeshToolTest::HeadPartName);
 				if (NumHeadVertices <= 0)
 				{
 					AddError(TEXT("Face model reported no head vertices"));
@@ -545,8 +548,8 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 
 				// A ray that misses never populates the selection cache, so the first ray is aimed through a
 				// real head vertex (same construction as the hit test above). The second is a deliberate miss.
-				const int32 DnaHeadMeshIndex = SkelMeshToolTest::GetHeadPartDnaMeshIndices()[EHeadFitToTargetMeshes::Head];
-				const int32 NumHeadVertices = StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, EHeadFitToTargetMeshes::Head);
+				const int32 DnaHeadMeshIndex = SkelMeshToolTest::GetHeadPartDnaMeshIndices()[SkelMeshToolTest::HeadPartName];
+				const int32 NumHeadVertices = StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, SkelMeshToolTest::HeadPartName);
 				if (NumHeadVertices <= 0 || GeometryBefore.Num() < NumHeadVertices)
 				{
 					AddError(FString::Printf(TEXT("Face model reports %i head vertices for an evaluated count of %i"), NumHeadVertices, GeometryBefore.Num()));
@@ -661,18 +664,18 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 
 				const UMetaHumanSkeletalMeshEditTool::FIdentityModels& Models = *SharedModels;
 
-				const TArray<EHeadFitToTargetMeshes> Parts =
+				const TArray<FName> Parts =
 				{
-					EHeadFitToTargetMeshes::Head,
-					EHeadFitToTargetMeshes::LeftEye,
-					EHeadFitToTargetMeshes::RightEye,
-					EHeadFitToTargetMeshes::Teeth
+					SkelMeshToolTest::HeadPartName,
+					SkelMeshToolTest::LeftEyePartName,
+					SkelMeshToolTest::RightEyePartName,
+					SkelMeshToolTest::TeethPartName
 				};
-				for (EHeadFitToTargetMeshes Part : Parts)
+				for (FName Part : Parts)
 				{
 					const int32 Count = StateOps::GetNumFaceLOD0MeshVertices(Models, Part);
-					TestTrue(FString::Printf(TEXT("Face part %i has vertices (%i)"), (int32)Part, Count), Count > 0);
-					TestEqual(FString::Printf(TEXT("Face part %i count is stable"), (int32)Part), StateOps::GetNumFaceLOD0MeshVertices(Models, Part), Count);
+					TestTrue(FString::Printf(TEXT("Face part '%s' has vertices (%i)"), *Part.ToString(), Count), Count > 0);
+					TestEqual(FString::Printf(TEXT("Face part '%s' count is stable"), *Part.ToString()), StateOps::GetNumFaceLOD0MeshVertices(Models, Part), Count);
 				}
 
 				const int32 BodyOnly = StateOps::GetNumBodyLOD0MeshVertices(Models, /*bInCombined*/ false);
@@ -2218,8 +2221,8 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 
 				// The head is the only mandatory part. Eyes and teeth are optional, so a map with only
 				// optional parts must be rejected rather than solved against nothing.
-				TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> TargetVertices;
-				TargetVertices.Add(EHeadFitToTargetMeshes::Teeth, TArray<FVector3f>());
+				TMap<FName, TArray<FVector3f>> TargetVertices;
+				TargetVertices.Add(SkelMeshToolTest::TeethPartName, TArray<FVector3f>());
 
 				const FSharedBuffer Before = SkelMeshToolTest::SerializeFaceState(*FaceState);
 				FFitToTargetOptions Options;
@@ -2244,7 +2247,7 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 					return;
 				}
 
-				const int32 HeadVertexCount = StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, EHeadFitToTargetMeshes::Head);
+				const int32 HeadVertexCount = StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, SkelMeshToolTest::HeadPartName);
 				if (HeadVertexCount <= 1)
 				{
 					AddError(TEXT("Face model reported no head vertices"));
@@ -2258,13 +2261,13 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 				// An empty head array and a short one are both rejected before the solver runs: the solver
 				// itself cannot report a mis-sized target, so a wrong count would otherwise yield a bogus fit.
 				{
-					TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> EmptyHead;
-					EmptyHead.Add(EHeadFitToTargetMeshes::Head, TArray<FVector3f>());
+					TMap<FName, TArray<FVector3f>> EmptyHead;
+					EmptyHead.Add(SkelMeshToolTest::HeadPartName, TArray<FVector3f>());
 					TestFalse(TEXT("An empty head target is rejected"), StateOps::FitFaceToTargetVertices(*FaceState, *SharedModels, EmptyHead, Options).IsValid());
 				}
 				{
-					TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> ShortHead;
-					TArray<FVector3f>& Vertices = ShortHead.Add(EHeadFitToTargetMeshes::Head);
+					TMap<FName, TArray<FVector3f>> ShortHead;
+					TArray<FVector3f>& Vertices = ShortHead.Add(SkelMeshToolTest::HeadPartName);
 					Vertices.SetNumZeroed(HeadVertexCount - 1);
 					TestFalse(TEXT("A short head target is rejected"), StateOps::FitFaceToTargetVertices(*FaceState, *SharedModels, ShortHead, Options).IsValid());
 				}
@@ -2289,13 +2292,13 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 				// vertices and fit to them. A correct solver returns a state that evaluates to the same shape.
 				const TArray<FVector3f> EvaluatedVertices = FaceState->Evaluate().Vertices;
 
-				TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> TargetVertices;
-				for (const TPair<EHeadFitToTargetMeshes, int32>& Part : SkelMeshToolTest::GetHeadPartDnaMeshIndices())
+				TMap<FName, TArray<FVector3f>> TargetVertices;
+				for (const TPair<FName, int32>& Part : SkelMeshToolTest::GetHeadPartDnaMeshIndices())
 				{
 					const int32 VertexCount = StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, Part.Key);
 					if (VertexCount <= 0)
 					{
-						AddError(FString::Printf(TEXT("Face model reported no vertices for part %i"), (int32)Part.Key));
+						AddError(FString::Printf(TEXT("Face model reported no vertices for part '%s'"), *Part.Key.ToString()));
 						return;
 					}
 					TargetVertices.Add(Part.Key, SkelMeshToolTest::HarvestFacePartVertices(*FaceState, EvaluatedVertices, Part.Value, VertexCount));
@@ -2323,6 +2326,147 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 				float FittedDelta = 0.0f;
 				const bool bStayedClose = SkelMeshToolTest::CompareVertices(EvaluatedVertices, FittedVertices, 1.0f, FittedDelta);
 				TestTrue(FString::Printf(TEXT("A self-fit stays close to the original shape (max %f cm)"), FittedDelta), bStayedClose);
+			});
+
+			It("Accept a target containing every head part the archetype carries", [this]()
+			{
+				if (!SharedModels || !SharedModels->Face.IsValid())
+				{
+					return;
+				}
+
+				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::RequireArchetypeFaceState(*this);
+				if (!FaceState.IsValid())
+				{
+					return;
+				}
+
+				const TArray<FVector3f> EvaluatedVertices = FaceState->Evaluate().Vertices;
+
+				// The parts these fixtures' content carries.
+				static const FName AllParts[] =
+				{
+					SkelMeshToolTest::HeadPartName,
+					SkelMeshToolTest::LeftEyePartName,
+					SkelMeshToolTest::RightEyePartName,
+					SkelMeshToolTest::TeethPartName
+				};
+
+				TMap<FName, TArray<FVector3f>> TargetVertices;
+				for (const FName Part : AllParts)
+				{
+					const int32* DnaMeshIndexPtr = SharedModels->HeadFitPartMeshIndices.Find(Part);
+					if (!DnaMeshIndexPtr)
+					{
+						continue;
+					}
+					const int32 DnaMeshIndex = *DnaMeshIndexPtr;
+
+					const int32 VertexCount = StateOps::GetNumFaceLOD0MeshVertices(*SharedModels, Part);
+					TestTrue(FString::Printf(TEXT("Part '%s' resolves to DNA mesh %i and reports vertices"), *Part.ToString(), DnaMeshIndex), VertexCount > 0);
+					if (VertexCount <= 0)
+					{
+						return;
+					}
+
+					TargetVertices.Add(Part, SkelMeshToolTest::HarvestFacePartVertices(*FaceState, EvaluatedVertices, DnaMeshIndex, VertexCount));
+				}
+
+				TestTrue(TEXT("The archetype carries a head part"), TargetVertices.Contains(SkelMeshToolTest::HeadPartName));
+				TestTrue(TEXT("The archetype carries optional parts beyond the head"), TargetVertices.Num() > 1);
+
+				FFitToTargetOptions Options;
+				Options.AlignmentOptions = EAlignmentOptions::None;
+
+				// A missing part asserts inside the fit rather than returning null, so this guards against a crash.
+				TSharedPtr<FFaceState> Fitted = StateOps::FitFaceToTargetVertices(*FaceState, *SharedModels, TargetVertices, Options);
+				TestTrue(TEXT("A target containing every carried part is accepted"), Fitted.IsValid());
+			});
+
+			It("Map each character orientation onto the solver's authored DNA space", [this]()
+			{
+				// Tested directly: the conversion is self-inverse, so a wrong mapping cancels itself on a round trip.
+				const FDNAConfig YUpConfig = UE::MetaHuman::Private::GetSolverDnaConfig(EMetaHumanCharacterOrientation::Y_UP);
+				const FDNAConfig ZUpConfig = UE::MetaHuman::Private::GetSolverDnaConfig(EMetaHumanCharacterOrientation::Z_UP);
+
+				TestTrue(TEXT("Y_UP selects Maya's Y-up/Z-front space"),
+					YUpConfig.CoordinateSystem == FCoordinateSystem(EDirection::Left, EDirection::Up, EDirection::Front));
+				TestTrue(TEXT("Z_UP keeps Z up and faces -Y"),
+					ZUpConfig.CoordinateSystem == FCoordinateSystem(EDirection::Left, EDirection::Back, EDirection::Up));
+
+				// Keeping the source winding across a handedness flip inverts the evaluated normals.
+				TestTrue(TEXT("Y_UP carries the reversed winding"), YUpConfig.FaceWindingOrder == EFaceWindingOrder::CCW);
+				TestTrue(TEXT("Z_UP carries the reversed winding"), ZUpConfig.FaceWindingOrder == EFaceWindingOrder::CCW);
+
+				// Preserve would relabel the space without moving vertices.
+				TestTrue(TEXT("Both orientations convert rather than relabel"),
+					YUpConfig.CoordinateSystemTransformPolicy == ECoordinateSystemTransformPolicy::Transform &&
+					ZUpConfig.CoordinateSystemTransformPolicy == ECoordinateSystemTransformPolicy::Transform);
+
+				// A UDNA asset arrives in UE space, so a config equal to it would convert nothing.
+				const FDNAConfig UeSpaceConfig;
+				TestTrue(TEXT("Y_UP is not UE space"), YUpConfig.CoordinateSystem != UeSpaceConfig.CoordinateSystem);
+				TestTrue(TEXT("Z_UP is not UE space"), ZUpConfig.CoordinateSystem != UeSpaceConfig.CoordinateSystem);
+				TestTrue(TEXT("The two orientations do not select the same space"), YUpConfig.CoordinateSystem != ZUpConfig.CoordinateSystem);
+			});
+
+			It("Convert an archetype reader into the solver's space, and skip the work when it is already there", [this]()
+			{
+				if (!SharedModels || !SharedModels->FaceArchetypeDna.IsValid())
+				{
+					return;
+				}
+
+				const TSharedPtr<IDNAReader> UeReader = SharedModels->FaceArchetypeDna;
+				const TArray<FVector3f> UeVertices = SkelMeshToolTest::ReadDnaLod0Vertices(UeReader);
+				if (UeVertices.IsEmpty())
+				{
+					AddError(TEXT("The face archetype reader returned no LOD0 vertices"));
+					return;
+				}
+
+				const FDNAConfig ZUpConfig = UE::MetaHuman::Private::GetSolverDnaConfig(EMetaHumanCharacterOrientation::Z_UP);
+
+				// Must outlive the reader it backs.
+				TArray<uint8> SolverBuffer;
+				const TSharedPtr<IDNAReader> ZUpReader = UE::MetaHuman::Private::ConvertDnaReaderForSolver(UeReader, ZUpConfig, SolverBuffer);
+				TestTrue(TEXT("Converting the archetype reader succeeds"), ZUpReader.IsValid());
+				if (!ZUpReader.IsValid())
+				{
+					return;
+				}
+
+				TestTrue(TEXT("The converted reader reports the requested coordinate system"), ZUpReader->GetCoordinateSystem() == ZUpConfig.CoordinateSystem);
+				TestTrue(TEXT("The converted reader reports the requested winding"), ZUpReader->GetFaceWindingOrder() == ZUpConfig.FaceWindingOrder);
+
+				// UE is {Left, Front, Up}, Z_UP is {Left, Back, Up}: only Y differs, so Y negates and X/Z do not.
+				const TArray<FVector3f> ZUpVertices = SkelMeshToolTest::ReadDnaLod0Vertices(ZUpReader);
+				TestEqual(TEXT("Conversion preserves the vertex count"), ZUpVertices.Num(), UeVertices.Num());
+				if (ZUpVertices.Num() != UeVertices.Num())
+				{
+					return;
+				}
+
+				TArray<FVector3f> ExpectedVertices = UeVertices;
+				for (FVector3f& Vertex : ExpectedVertices)
+				{
+					Vertex.Y = -Vertex.Y;
+				}
+
+				float MaxDelta = 0.0f;
+				const bool bMatchesExpected = SkelMeshToolTest::CompareVertices(ExpectedVertices, ZUpVertices, 0.01f, MaxDelta);
+				TestTrue(FString::Printf(TEXT("Z_UP conversion negates Y and leaves X and Z alone (max %f cm from expected)"), MaxDelta), bMatchesExpected);
+
+				// Geometry centred on Y = 0 would make negation a no-op and pass the check above for free.
+				float MovedDelta = 0.0f;
+				SkelMeshToolTest::CompareVertices(UeVertices, ZUpVertices, 0.01f, MovedDelta);
+				TestTrue(TEXT("The conversion actually moved the geometry"), MovedDelta > 0.01f);
+
+				// Already in the target space. Winding is checked too: right axes with wrong winding still inverts.
+				TArray<uint8> SecondBuffer;
+				const TSharedPtr<IDNAReader> SameReader = UE::MetaHuman::Private::ConvertDnaReaderForSolver(ZUpReader, ZUpConfig, SecondBuffer);
+				TestTrue(TEXT("A reader already in the solver's space is returned unchanged"), SameReader == ZUpReader);
+				TestTrue(TEXT("The skipped conversion wrote no buffer"), SecondBuffer.IsEmpty());
 			});
 
 			It("Fit a face to its archetype DNA", [this]()
@@ -3476,6 +3620,76 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 			});
 		});
 	});
+
+	Describe("Head fit part layout validation", [this]()
+	{
+		// Top level: these need no MetaHuman content, unlike StateOps. Driven through IsDataValid, the entry
+		// point the editor calls.
+
+		It("Reject an empty layout rather than assuming a standard one", [this]()
+		{
+			// An empty layout is a fault, not a request for the standard MetaHuman set.
+			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+
+			FDataValidationContext Context;
+			TestTrue(TEXT("An empty layout is invalid"), Config->IsDataValid(Context) == EDataValidationResult::Invalid);
+			TestTrue(TEXT("And says so"), Context.GetNumErrors() > 0);
+		});
+
+		It("Reject a layout with no head entry", [this]()
+		{
+			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+
+			// A misspelled head key is the failure mode name-keyed entries invite.
+			Config->HeadFitPartMeshIndices.Add(FName(TEXT("Hed")), 0);
+			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::TeethPartName, 1);
+
+			FDataValidationContext Context;
+			TestTrue(TEXT("A layout without a head is invalid"), Config->IsDataValid(Context) == EDataValidationResult::Invalid);
+			TestTrue(TEXT("And says so"), Context.GetNumErrors() > 0);
+		});
+
+		It("Reject two parts mapped to the same DNA mesh", [this]()
+		{
+			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+
+			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::HeadPartName, 0);
+			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::TeethPartName, 2);
+			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::LeftEyePartName, 2);
+
+			FDataValidationContext Context;
+			TestTrue(TEXT("A duplicated mesh index is invalid"), Config->IsDataValid(Context) == EDataValidationResult::Invalid);
+			TestTrue(TEXT("And says so"), Context.GetNumErrors() > 0);
+		});
+
+		It("Reject a negative DNA mesh index", [this]()
+		{
+			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+
+			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::HeadPartName, 0);
+			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::TeethPartName, -1);
+
+			FDataValidationContext Context;
+			TestTrue(TEXT("A negative index is invalid"), Config->IsDataValid(Context) == EDataValidationResult::Invalid);
+			TestTrue(TEXT("And says so"), Context.GetNumErrors() > 0);
+		});
+
+		It("Accept a valid non-standard layout", [this]()
+		{
+			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+
+			// A combined-eyes character: one eyes mesh, no per-eye pair. Named inline because it is not a part
+			// the fixtures' content carries.
+			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::HeadPartName, 0);
+			Config->HeadFitPartMeshIndices.Add(SkelMeshToolTest::TeethPartName, 1);
+			Config->HeadFitPartMeshIndices.Add(FName(TEXT("Eyes")), 2);
+
+			FDataValidationContext Context;
+			TestTrue(TEXT("A non-standard layout is valid"), Config->IsDataValid(Context) != EDataValidationResult::Invalid);
+			TestEqual(TEXT("And reports no errors"), Context.GetNumErrors(), 0);
+		});
+	});
+
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -56,6 +56,12 @@ public:
 	/** Activates the Skin tool. */
 	TSharedPtr<FUICommandInfo> BeginSkinTool;
 
+	/** Loads the Import palette. */
+	TSharedPtr<FUICommandInfo> LoadImportTools;
+
+	/** Activates the Conform From Template tool. */
+	TSharedPtr<FUICommandInfo> BeginConformFromTemplateTool;
+
 	/** Loads the Head & Body palette. */
 	TSharedPtr<FUICommandInfo> LoadHeadAndBodyTools;
 
@@ -87,6 +93,10 @@ protected:
 		REGISTER_CHARACTER_TOOL_COMMAND(BeginMakeupTool, "Makeup", "Customize the character's makeup.", "Makeup", ToggleButton);
 
 		REGISTER_CHARACTER_TOOL_COMMAND(BeginSkinTool, "Skin", "Customize the look of the character's skin.", "Skin", ToggleButton);
+
+		REGISTER_CHARACTER_TOOL_COMMAND(LoadImportTools, "Import", "Import external mesh or data to drive your character's head and body shape.", "Import", RadioButton);
+
+		REGISTER_CHARACTER_TOOL_COMMAND(BeginConformFromTemplateTool, "From Template", "Conform the character's head, and its body where it has one, to a template mesh.", "ConformFromTemplate", ToggleButton);
 
 		REGISTER_CHARACTER_TOOL_COMMAND(LoadHeadAndBodyTools, "Head & Body", "Main editing workspace for sculpting the head shape, blending features, and configuring body proportions.", "HeadAndBody", RadioButton);
 

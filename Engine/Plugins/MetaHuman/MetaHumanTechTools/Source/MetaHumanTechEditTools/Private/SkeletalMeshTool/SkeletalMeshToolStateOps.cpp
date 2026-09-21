@@ -193,9 +193,10 @@ namespace UE::MetaHuman::StateOps
 	// ------------------------------------------------------------------------
 	// Identity-model vertex queries
 	// ------------------------------------------------------------------------
-	int32 GetNumFaceLOD0MeshVertices(const FIdentityModels& InIdentityModels, EHeadFitToTargetMeshes InMeshType)
+	int32 GetNumFaceLOD0MeshVertices(const FIdentityModels& InIdentityModels, FName InPartName)
 	{
-		return InIdentityModels.Face->GetNumLOD0MeshVertices(InMeshType);
+		const int32* MeshIndex = InIdentityModels.HeadFitPartMeshIndices.Find(InPartName);
+		return MeshIndex ? InIdentityModels.Face->GetNumLOD0MeshVertices(*MeshIndex) : -1;
 	}
 
 	int32 GetNumBodyLOD0MeshVertices(const FIdentityModels& InIdentityModels, bool bInCombined)
@@ -530,38 +531,35 @@ namespace UE::MetaHuman::StateOps
 	// ------------------------------------------------------------------------
 	// Fit / conform solver cores. Return the fitted state, or nullptr on failure.
 	// ------------------------------------------------------------------------
-	TSharedPtr<FFaceState> FitFaceToTargetVertices(const FFaceState& InState, const FIdentityModels& InIdentityModels, const TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InOptions)
+	TSharedPtr<FFaceState> FitFaceToTargetVertices(const FFaceState& InState, const FIdentityModels& InIdentityModels, const TMap<FName, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions& InOptions)
 	{
 		// Fits a copied state to target vertices without applying the result to a live state.
-		if (!InTargetVertices.Find(EHeadFitToTargetMeshes::Head))
+		if (!InTargetVertices.Find(UE::MetaHuman::Private::HeadFitPartNames::Head))
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Target vertices must contain a conformed head mesh to fit");
 			return nullptr;
 		}
 
-		// Local validation rejects wrong LOD0 vertex counts before fitting.
-		for (const TPair<EHeadFitToTargetMeshes, TArray<FVector3f>>& PartMesh : InTargetVertices)
+		// Resolve and validate in one pass. A part the character does not declare is rejected rather than fit
+		// against whatever mesh sits at a guessed index.
+		TMap<int32, TArray<FVector3f>> TargetMeshVertices;
+		for (const TPair<FName, TArray<FVector3f>>& PartMesh : InTargetVertices)
 		{
-			const int32 ExpectedVertexCount = GetNumFaceLOD0MeshVertices(InIdentityModels, PartMesh.Key);
-			if (ExpectedVertexCount <= 0 || PartMesh.Value.Num() != ExpectedVertexCount)
+			const int32* MeshIndex = InIdentityModels.HeadFitPartMeshIndices.Find(PartMesh.Key);
+			if (!MeshIndex)
 			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Target vertices for face part %i have %i vertices, expected %i", (int32)PartMesh.Key, PartMesh.Value.Num(), ExpectedVertexCount);
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "This character declares no DNA mesh for face part '%ls'", *PartMesh.Key.ToString());
 				return nullptr;
 			}
-		}
 
-		const TMap<EHeadFitToTargetMeshes, int32> PartMeshMapping =
-		{
-			{ EHeadFitToTargetMeshes::Head, 0 },
-			{ EHeadFitToTargetMeshes::LeftEye, 3 },
-			{ EHeadFitToTargetMeshes::RightEye, 4 },
-			{ EHeadFitToTargetMeshes::Teeth, 1 }
-		};
+			const int32 ExpectedVertexCount = InIdentityModels.Face->GetNumLOD0MeshVertices(*MeshIndex);
+			if (ExpectedVertexCount <= 0 || PartMesh.Value.Num() != ExpectedVertexCount)
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Target vertices for face part '%ls' have %i vertices, expected %i", *PartMesh.Key.ToString(), PartMesh.Value.Num(), ExpectedVertexCount);
+				return nullptr;
+			}
 
-		TMap<int32, TArray<FVector3f>> TargetMeshVertices;
-		for (const TPair<EHeadFitToTargetMeshes, TArray<FVector3f>>& PartMesh : InTargetVertices)
-		{
-			TargetMeshVertices.Add(PartMeshMapping[PartMesh.Key], PartMesh.Value);
+			TargetMeshVertices.Add(*MeshIndex, PartMesh.Value);
 		}
 
 		TSharedRef<FFaceState> FaceState = MakeShared<FFaceState>(InState);

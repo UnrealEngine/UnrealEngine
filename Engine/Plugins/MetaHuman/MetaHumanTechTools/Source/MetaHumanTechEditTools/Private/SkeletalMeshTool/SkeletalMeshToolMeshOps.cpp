@@ -661,21 +661,14 @@ namespace UE::MetaHuman::MeshOps
 	// Template-mesh conforming extraction. Non-editor builds skip editor-only extraction and return Success with empty outputs.
 	// Archetype DNA readers travel on the identity models.
 	// ------------------------------------------------------------------------
-	EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)
+	EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams& InImportParams, TMap<FName, TArray<FVector3f>>& OutVertices)
 	{
 		// Publish results only on success so failures leave the output empty.
 		OutVertices.Empty();
 
 		UObject* InTemplateMesh = InTemplateMeshes.TemplateMesh;
-		UObject* InTemplateLeftEyeMesh = InTemplateMeshes.TemplateLeftEyeMesh;
-		UObject* InTemplateRightEyeMesh = InTemplateMeshes.TemplateRightEyeMesh;
-		UObject* InTemplateTeethMesh = InTemplateMeshes.TemplateTeethMesh;
 #if WITH_EDITOR
 		const int32 Template2MHLODIndex = 0;
-		const int32 Template2MHHeadMeshIndex = 0;
-		const int32 Template2MHTeethIndex = 1;
-		const int32 Template2MHEyeLeftIndex = 3;
-		const int32 Template2MHEyeRightIndex = 4;
 
 		TSharedPtr<IDNAReader> ArchetypeDnaReader = InIdentityModels.FaceArchetypeDna;   
 		if (!ArchetypeDnaReader)
@@ -684,25 +677,43 @@ namespace UE::MetaHuman::MeshOps
 			return EImportErrorCode::GeneralError;
 		}
 
-		const int32 NumHeadMeshVertices = StateOps::GetNumFaceLOD0MeshVertices(InIdentityModels, EHeadFitToTargetMeshes::Head);
-		const int32 NumEyeMeshVertices = StateOps::GetNumFaceLOD0MeshVertices(InIdentityModels, EHeadFitToTargetMeshes::LeftEye);
-		const int32 NumTeethMeshVertices = StateOps::GetNumFaceLOD0MeshVertices(InIdentityModels, EHeadFitToTargetMeshes::Teeth);
-
-		TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> Result;
-
-		TArray<int32> MeshIndices = { Template2MHHeadMeshIndex };
-		TArray<EHeadFitToTargetMeshes> MeshTypes{ EHeadFitToTargetMeshes::Head };
-		if (InImportParams.bUseEyeMeshes)
+		if (!InIdentityModels.Face)
 		{
-			MeshIndices.Add(Template2MHEyeLeftIndex);
-			MeshIndices.Add(Template2MHEyeRightIndex);
-			MeshTypes.Add(EHeadFitToTargetMeshes::LeftEye);
-			MeshTypes.Add(EHeadFitToTargetMeshes::RightEye);
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to get data for conforming: the identity models carry no face model");
+			return EImportErrorCode::GeneralError;
 		}
-		if (InImportParams.bUseTeethMesh)
+
+		// Mesh indices come from the config: a character carrying only head/teeth/eyes does not match the
+		// standard MetaHuman layout.
+		using namespace UE::MetaHuman::Private;
+		const TMap<FName, int32>& PartMeshIndices = InIdentityModels.HeadFitPartMeshIndices;
+
+		const int32* HeadMeshIndexPtr = PartMeshIndices.Find(HeadFitPartNames::Head);
+		if (!HeadMeshIndexPtr)
 		{
-			MeshIndices.Add(Template2MHTeethIndex);
-			MeshTypes.Add(EHeadFitToTargetMeshes::Teeth);
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to get data for conforming: the archetype has no head mesh");
+			return EImportErrorCode::NoHeadMeshPresent;
+		}
+		const int32 HeadMeshIndex = *HeadMeshIndexPtr;
+
+		TMap<FName, TArray<FVector3f>> Result;
+
+		// Head first, then whichever declared parts the caller asked to fit.
+		TArray<int32> MeshIndices{ HeadMeshIndex };
+		TArray<FName> MeshPartNames{ HeadFitPartNames::Head };
+		for (const FName PartName : InImportParams.PartsToFit)
+		{
+			if (PartName == HeadFitPartNames::Head)
+			{
+				// Already first in the list.
+				continue;
+			}
+
+			if (const int32* MeshIndex = PartMeshIndices.Find(PartName))
+			{
+				MeshIndices.Add(*MeshIndex);
+				MeshPartNames.Add(PartName);
+			}
 		}
 
 		if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
@@ -729,7 +740,7 @@ namespace UE::MetaHuman::MeshOps
 						}
 					}
 
-					Result.Add(MeshTypes[Mesh], MoveTemp(CurVertices));
+					Result.Add(MeshPartNames[Mesh], MoveTemp(CurVertices));
 				}
 			}
 			else
@@ -754,68 +765,54 @@ namespace UE::MetaHuman::MeshOps
 
 				return FMetaHumanSkeletalMeshUtils::GetStaticMeshVertices(InStaticMesh, Template2MHLODIndex, OutStaticMeshVertices);
 			};
+			
+			const int32 NumHeadMeshVertices = StateOps::GetNumFaceLOD0MeshVertices(InIdentityModels, HeadFitPartNames::Head);
 
 			TArray<FVector3f> CurVertices;
-			if (GetStaticMeshVertices(TemplateStaticMesh, Template2MHHeadMeshIndex, NumHeadMeshVertices, CurVertices))
+			if (GetStaticMeshVertices(TemplateStaticMesh, HeadMeshIndex, NumHeadMeshVertices, CurVertices))
 			{
-				Result.Add(EHeadFitToTargetMeshes::Head, CurVertices);
+				Result.Add(HeadFitPartNames::Head, CurVertices);
 			}
 			else
 			{
 				return EImportErrorCode::InvalidHeadMesh;
 			}
 
-			if (UStaticMesh* TemplateLeftEyeStaticMesh = Cast<UStaticMesh>(InTemplateLeftEyeMesh))
+			// Driven off the supplied templates, not PartsToFit, which gates the skeletal branch above only.
+			// A template for a part this character does not declare is skipped.
+			for (const TPair<FName, UObject*>& PartTemplate : InTemplateMeshes.PartMeshes)
 			{
-				if (GetStaticMeshVertices(TemplateLeftEyeStaticMesh, Template2MHEyeLeftIndex, NumEyeMeshVertices, CurVertices))
+				if (PartTemplate.Key == HeadFitPartNames::Head || !PartTemplate.Value)
 				{
-					Result.Add(EHeadFitToTargetMeshes::LeftEye, CurVertices);
+					continue;
 				}
-				else
-				{
-					return EImportErrorCode::InvalidLeftEyeMesh;
-				}
-			}
-			else if (InTemplateLeftEyeMesh)
-			{
-				// Reject wrong template types instead of returning success with a missing part.
-				
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Left eye template mesh must be a static mesh when the head template is a static mesh");
-				return EImportErrorCode::InvalidLeftEyeMesh;
-			}
 
-			if (UStaticMesh* TemplateRightEyeStaticMesh = Cast<UStaticMesh>(InTemplateRightEyeMesh))
-			{
-				if (GetStaticMeshVertices(TemplateRightEyeStaticMesh, Template2MHEyeRightIndex, NumEyeMeshVertices, CurVertices))
+				const int32* PartMeshIndexPtr = PartMeshIndices.Find(PartTemplate.Key);
+				if (!PartMeshIndexPtr)
 				{
-					Result.Add(EHeadFitToTargetMeshes::RightEye, CurVertices);
+					// Nothing to fit this template against. Silent: a UI built from the declared parts cannot
+					// offer the slot.
+					continue;
 				}
-				else
-				{
-					return EImportErrorCode::InvalidRightEyeMesh;
-				}
-			}
-			else if (InTemplateRightEyeMesh)
-			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Right eye template mesh must be a static mesh when the head template is a static mesh");
-				return EImportErrorCode::InvalidRightEyeMesh;
-			}
 
-			if (UStaticMesh* TeethStaticMesh = Cast<UStaticMesh>(InTemplateTeethMesh))
-			{
-				if (GetStaticMeshVertices(TeethStaticMesh, Template2MHTeethIndex, NumTeethMeshVertices, CurVertices))
+				UStaticMesh* PartStaticMesh = Cast<UStaticMesh>(PartTemplate.Value);
+				if (!PartStaticMesh)
 				{
-					Result.Add(EHeadFitToTargetMeshes::Teeth, CurVertices);
+					// Refused rather than skipped: returning Success with the part missing hides a bad selection.
+					UE_LOGF(LogMetaHumanTechEditTools, Error,
+						"The '%ls' template mesh must be a static mesh when the head template is a static mesh", *PartTemplate.Key.ToString());
+					return EImportErrorCode::InvalidPartMesh;
 				}
-				else
+
+				const int32 NumPartVertices = StateOps::GetNumFaceLOD0MeshVertices(InIdentityModels, PartTemplate.Key);
+				if (!GetStaticMeshVertices(PartStaticMesh, *PartMeshIndexPtr, NumPartVertices, CurVertices))
 				{
-					return EImportErrorCode::InvalidTeethMesh;
+					UE_LOGF(LogMetaHumanTechEditTools, Error,
+						"The '%ls' template mesh is not consistent with this character's topology", *PartTemplate.Key.ToString());
+					return EImportErrorCode::InvalidPartMesh;
 				}
-			}
-			else if (InTemplateTeethMesh)
-			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Teeth template mesh must be a static mesh when the head template is a static mesh");
-				return EImportErrorCode::InvalidTeethMesh;
+
+				Result.Add(PartTemplate.Key, CurVertices);
 			}
 		}
 		else
