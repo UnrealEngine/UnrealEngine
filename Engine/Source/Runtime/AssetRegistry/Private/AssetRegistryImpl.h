@@ -435,10 +435,11 @@ public:
 #if WITH_EDITOR
 	/** Request to pause or resume background processing of scan results.
 	 *  This can be used to allow a priority thread to perform along sequence of operations
-	 *  without having to contend with the background thread for data access
+	 *  without having to contend with the background thread for data access.
+	 *  Returns false if the gatherer hasn't been initialized, otherwise true.
 	 */
-	void RequestPauseBackgroundProcessing();
-	void RequestResumeBackgroundProcessing();
+	bool RequestPauseBackgroundProcessing();
+	bool RequestResumeBackgroundProcessing();
 	bool IsBackgroundProcessingPaused() const;
 	uint32& GetBackgroundTickInterruptionsCount();
 
@@ -921,6 +922,7 @@ public:
 	Impl::FEventContext& EventContext;
 	Impl::FClassInheritanceContext& InheritanceContext;
 	TOptional<TSet<FString>> MountPointsForVerifyAfterGather;
+	const UE::AssetDataGather::FGatherScope* GatherScope = nullptr;
 	double TimingStartTime = -1.;
 	int32 NumGatherFromDiskPending = 0;
 	bool bHandleCompletion = false;
@@ -928,6 +930,7 @@ public:
 	bool bNumGatherFromDiskPendingDirty = true;
 	bool bHadAssetsToProcess = false;
 	bool bIsInGameThread = false;
+	bool bWaitingForCompletion = false;
 };
 
 } // namespace Impl within namespace UE::AssetRegistry

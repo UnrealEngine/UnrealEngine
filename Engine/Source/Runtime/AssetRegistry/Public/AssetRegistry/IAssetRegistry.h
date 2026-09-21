@@ -1304,6 +1304,7 @@ public:
 		UE_NONCOPYABLE(FPauseBackgroundProcessingScope)
 		ASSETREGISTRY_API FPauseBackgroundProcessingScope();
 		ASSETREGISTRY_API ~FPauseBackgroundProcessingScope();
+		bool bPausedGathering = false;
 	};
 
 	/**
@@ -1346,8 +1347,8 @@ protected:
 	virtual void ResumePathsDismounting() {};
 
 	// Implementation methods for FPauseBackgroundProcessingScope
-	virtual void RequestPauseBackgroundProcessing() {}
-	virtual void RequestResumeBackgroundProcessing() {}
+	virtual bool RequestPauseBackgroundProcessing() { return false; }
+	virtual bool RequestResumeBackgroundProcessing() { return false; }
 
 	// Functions specifically for calling from the asset manager
 	friend class UAssetManager;

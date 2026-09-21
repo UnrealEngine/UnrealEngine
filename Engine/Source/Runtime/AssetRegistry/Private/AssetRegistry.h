@@ -359,8 +359,8 @@ private:
 	 *  This can be used to allow a priority thread to perform along sequence of operations
 	 *  without having to contend with the background thread for data access
 	 */
-	virtual void RequestPauseBackgroundProcessing() override;
-	virtual void RequestResumeBackgroundProcessing() override;
+	virtual bool RequestPauseBackgroundProcessing() override;
+	virtual bool RequestResumeBackgroundProcessing() override;
 	bool IsBackgroundProcessingPaused() const 
 	{ 
 #if WITH_EDITOR 
@@ -374,6 +374,11 @@ private:
 	void RequestTick();
 	/** In engine modes that do not tick regularly, mark the tick was called and clear the request. */
 	void ClearRequestTick();
+	/** 
+	 * Tries to get the package data for the specified package name. If found, OutCorrectCasePackageName
+	 * will be populated with the PackageName that matches the casing used by the filesystem.
+	 */
+	UE::AssetRegistry::EExists TryGetAssetPackageDataWithinLock(const FName PackageName, FAssetPackageData& OutAssetPackageData, FName& OutCorrectCasePackageName) const;
 
 private:
 
