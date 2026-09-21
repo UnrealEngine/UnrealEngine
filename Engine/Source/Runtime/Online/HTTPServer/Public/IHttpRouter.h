@@ -33,6 +33,12 @@ public:
 	 */
 	virtual FHttpRouteHandle BindRoute(const FHttpPath& HttpPath, const EHttpServerRequestVerbs& HttpVerbs, const FHttpRequestHandler& Handler) = 0;
 
+	/** The default implementation preserves compatibility for routers that do not support route options. */
+	virtual FHttpRouteHandle BindRoute(const FHttpPath& HttpPath, const EHttpServerRequestVerbs& HttpVerbs, const FHttpRequestHandler& Handler, const FHttpRouteOptions& Options)
+	{
+		return BindRoute(HttpPath, HttpVerbs, Handler);
+	}
+
 	/**
 	 * Unbinds the caller-supplied Route 
 	 *

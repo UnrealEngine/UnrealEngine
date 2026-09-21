@@ -97,6 +97,9 @@ private:
 	/** Whether this listeners has begun listening */
 	bool bIsListening = false;
 
+	/** Depth of the current `Tick`, so a nested one defers deleting connections to the outermost frame. */
+	int32 TickDepth = 0;
+
 	/** The port on which the binding socket listens */
 	uint32 ListenPort = 0;
 
@@ -106,7 +109,7 @@ private:
 	/** The mechanism that routes requests to respective handlers  */
 	TSharedPtr<FHttpRouter> Router = nullptr;
 
-	/** The collection of unique connections */
+	/** The accepted connections */
 	FHttpConnectionPool Connections;
 
 	/** The total number of connections accepted by this listener */

@@ -3,7 +3,11 @@
 #pragma once
 
 #include "IModelContextProtocolTool.h"
+#include "ModelContextProtocolSession.h"
+#include "Containers/Map.h"
 #include "Templates/ValueOrError.h"
+
+#include <atomic>
 
 namespace UE::ModelContextProtocol
 {
@@ -18,8 +22,8 @@ using FListToolsetsDelegate = TFunction<FString()>;
 /** Callback: returns the full JSON schema for a named toolset, or an error string. */
 using FDescribeToolsetDelegate = TFunction<TValueOrError<FString, FString>(const FString& ToolsetName)>;
 
-/** Callback: dispatches a tool call. ToolsetName may be empty (top-level tool). Arguments may be null (interpreted as empty object). Result is delivered asynchronously via OnComplete. */
-using FCallToolDelegate = TFunction<void(const FString& ToolsetName, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const FModelContextProtocolToolRequestId& RequestId, const IModelContextProtocolTool::FResultCallback& OnComplete)>;
+/** Toolset dispatch stays with the adapter because these tools are not registered in the MCP module. */
+using FResolveToolsetToolDelegate = TFunction<TSharedPtr<IModelContextProtocolTool>(const FString& ToolsetName, const FString& ToolName)>;
 
 /**
  * Lists all available toolsets with their names and descriptions.
@@ -65,7 +69,7 @@ private:
  */
 struct FCallTool : IModelContextProtocolTool
 {
-	explicit FCallTool(FCallToolDelegate InDelegate);
+	explicit FCallTool(FResolveToolsetToolDelegate InDelegate);
 
 	virtual FString GetName() const override { return UE::ModelContextProtocol::CallToolName; }
 	virtual FString GetDescription() const override
@@ -74,7 +78,17 @@ struct FCallTool : IModelContextProtocolTool
 	}
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete) override;
+	virtual void CancelAsync(const FModelContextProtocolToolRequestId& RequestId) override;
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 private:
-	FCallToolDelegate CallDelegate;
+	FResolveToolsetToolDelegate ResolveToolsetTool;
+	struct FActiveTool
+	{
+		explicit FActiveTool(const TSharedPtr<IModelContextProtocolTool>& InTool) : Tool(InTool) {}
+
+		TSharedPtr<IModelContextProtocolTool> Tool;
+		std::atomic<bool> CancellationAllowed{true};
+	};
+	TMap<FModelContextProtocolToolRequestId, TSharedRef<FActiveTool, ESPMode::ThreadSafe>> ActiveTools;
 };

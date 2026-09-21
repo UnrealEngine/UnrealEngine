@@ -26,25 +26,22 @@ void FModelContextProtocolSessionTests::Define()
 			TestTrue("Should be valid", RequestId.IsValid());
 		});
 
-		It("should compare equal for identical string request IDs via FJsonValue::CompareEqual", [this]()
+		It("should compare equal for identical string request IDs", [this]()
 		{
 			TSharedPtr<FJsonValue> ValueA = MakeShared<FJsonValueString>(TEXT("request-1"));
 			TSharedPtr<FJsonValue> ValueB = MakeShared<FJsonValueString>(TEXT("request-1"));
 			FModelContextProtocolToolRequestId IdA(ValueA);
 			FModelContextProtocolToolRequestId IdB(ValueB);
-			// operator== is not DLL-exported, so test the underlying comparison directly
-			TestTrue("Same string IDs should compare equal",
-				IdA.IsValid() && IdB.IsValid() && FJsonValue::CompareEqual(*IdA.RequestId, *IdB.RequestId));
+			TestTrue("Same string IDs should compare equal", IdA == IdB);
 		});
 
-		It("should compare equal for identical numeric request IDs via FJsonValue::CompareEqual", [this]()
+		It("should compare equal for identical numeric request IDs", [this]()
 		{
 			TSharedPtr<FJsonValue> ValueA = MakeShared<FJsonValueNumber>(42);
 			TSharedPtr<FJsonValue> ValueB = MakeShared<FJsonValueNumber>(42);
 			FModelContextProtocolToolRequestId IdA(ValueA);
 			FModelContextProtocolToolRequestId IdB(ValueB);
-			TestTrue("Same numeric IDs should compare equal",
-				IdA.IsValid() && IdB.IsValid() && FJsonValue::CompareEqual(*IdA.RequestId, *IdB.RequestId));
+			TestTrue("Same numeric IDs should compare equal", IdA == IdB);
 		});
 
 		It("should not compare equal for different IDs", [this]()
@@ -53,19 +50,36 @@ void FModelContextProtocolSessionTests::Define()
 			TSharedPtr<FJsonValue> ValueB = MakeShared<FJsonValueString>(TEXT("request-2"));
 			FModelContextProtocolToolRequestId IdA(ValueA);
 			FModelContextProtocolToolRequestId IdB(ValueB);
-			TestFalse("Different IDs should not compare equal",
-				FJsonValue::CompareEqual(*IdA.RequestId, *IdB.RequestId));
+			TestFalse("Different IDs should not compare equal", IdA == IdB);
 		});
 
-		It("should produce consistent hash values for equal IDs via AsString", [this]()
+		It("should produce consistent hash values for equal IDs", [this]()
 		{
 			TSharedPtr<FJsonValue> ValueA = MakeShared<FJsonValueString>(TEXT("request-1"));
 			TSharedPtr<FJsonValue> ValueB = MakeShared<FJsonValueString>(TEXT("request-1"));
 			FModelContextProtocolToolRequestId IdA(ValueA);
 			FModelContextProtocolToolRequestId IdB(ValueB);
-			// GetTypeHash is not DLL-exported, so test the underlying hash logic directly
-			TestEqual("Hashes should match for equal IDs",
-				GetTypeHash(IdA.RequestId->AsString()), GetTypeHash(IdB.RequestId->AsString()));
+			TestEqual("Hashes should match for equal IDs", GetTypeHash(IdA), GetTypeHash(IdB));
+		});
+
+		It("keeps equal client ids separate across sessions and invocations", [this]()
+		{
+			const TSharedPtr<FJsonValue> ClientId = MakeShared<FJsonValueNumber>(1);
+			const FModelContextProtocolToolRequestId First(ClientId, TEXT("first-session"), 1);
+			const FModelContextProtocolToolRequestId OtherSession(ClientId, TEXT("second-session"), 1);
+			const FModelContextProtocolToolRequestId Replacement(ClientId, TEXT("first-session"), 2);
+			TMap<FModelContextProtocolToolRequestId, int32> Calls;
+			Calls.Add(First, 10);
+			Calls.Add(OtherSession, 20);
+			Calls.Add(Replacement, 30);
+			TestEqual("All three invocations remain addressable", Calls.Num(), 3);
+			TestEqual("First session retains its original call", Calls.FindRef(First), 10);
+			TestEqual("Second session retains its own call", Calls.FindRef(OtherSession), 20);
+			TestEqual("Replacement retains its own call", Calls.FindRef(Replacement), 30);
+			const FModelContextProtocolToolRequestId Copy(MakeShared<FJsonValueNumber>(1), TEXT("first-session"), 1);
+			TestTrue("A copied invocation compares equal", First == Copy);
+			TestEqual("A copied invocation has the same hash", GetTypeHash(First), GetTypeHash(Copy));
+			TestFalse("A client wire id does not name a tool invocation", First == FModelContextProtocolToolRequestId(ClientId));
 		});
 	});
 

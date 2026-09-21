@@ -26,6 +26,9 @@ bool FHttpServerIntegrationTest::RunTest(const FString& Parameters)
 	const uint32 InvalidHttpRouterPort = TNumericLimits<uint16>::Max() + 1; // 65536
 	const FHttpPath HttpPath(TEXT("/TestHttpServer"));
 
+	// The invalid-port checks below assume router creation precedes listener startup.
+	FHttpServerModule::Get().StopAllListeners();
+
 	// Ensure router creation
 	TSharedPtr<IHttpRouter> HttpRouter = FHttpServerModule::Get().GetHttpRouter(HttpRouterPort);
 	TestTrue(TEXT("HttpRouter.IsValid()"), HttpRouter.IsValid());
@@ -170,6 +173,60 @@ bool FHttpServerPathParametersTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerRequestHandlerLifetimeTest, "System.Online.HttpServer.RequestHandlerLifetime", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerRequestHandlerLifetimeTest::RunTest(const FString& Parameters)
+{
+	int32 ExecutionCount = 0;
+	FHttpRouter Router;
+	FHttpRouteOptions Options;
+	Options.bDetectClientDisconnect = true;
+	const FHttpPath Path(TEXT("/IteratorLifetime"));
+	FHttpRouteHandle Route = Router.BindRoute(Path, EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&ExecutionCount](const FHttpServerRequest&, const FHttpResultCallback&)
+	{
+		++ExecutionCount;
+		return true;
+	}), Options);
+	const TWeakPtr<const FHttpRouteHandleInternal> WeakRoute = Route;
+	const TSharedRef<FHttpServerRequest> Request = MakeShared<FHttpServerRequest>();
+	Request->RelativePath = Path;
+	Request->Verb = EHttpServerRequestVerbs::VERB_GET;
+	FHttpRequestHandlerIterator Iterator = Router.CreateRequestHandlerIterator(Request);
+	const FHttpRequestHandler* Handler = Iterator.Next();
+	if (!TestNotNull(TEXT("The iterator matches the registered handler"), Handler))
+	{
+		return false;
+	}
+	Router.UnbindRoute(Route);
+	Route.Reset();
+	if (!TestTrue(TEXT("The iterator retains the unbound route before execution"), WeakRoute.IsValid()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The retained handler executes after its route is unbound"), Handler->Execute(*Request, FHttpResultCallback()));
+	TestEqual(TEXT("The handler executes once"), ExecutionCount, 1);
+	TestTrue(TEXT("The matched disconnect option survives unbinding"), Iterator.GetMatchedRouteOptions().bDetectClientDisconnect);
+	TestNull(TEXT("The unbound route does not match again"), Iterator.Next());
+	TestFalse(TEXT("Advancing releases the previous matched route"), WeakRoute.IsValid());
+	TestFalse(TEXT("An unmatched iteration restores default options"), Iterator.GetMatchedRouteOptions().bDetectClientDisconnect);
+
+	bool bRetainedDuringExecution = false;
+	FHttpRouteHandle SelfUnbindingRoute;
+	TWeakPtr<const FHttpRouteHandleInternal> WeakSelfUnbindingRoute;
+	SelfUnbindingRoute = Router.BindRoute(Path, EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&Router, &SelfUnbindingRoute, &WeakSelfUnbindingRoute, &bRetainedDuringExecution](const FHttpServerRequest&, const FHttpResultCallback&)
+	{
+		Router.UnbindRoute(SelfUnbindingRoute);
+		SelfUnbindingRoute.Reset();
+		bRetainedDuringExecution = WeakSelfUnbindingRoute.IsValid();
+		return true;
+	}), Options);
+	WeakSelfUnbindingRoute = SelfUnbindingRoute;
+	Request->RelativePath = Path;
+	TestTrue(TEXT("The router executes the self-unbinding handler"), Router.Query(Request, FHttpResultCallback()));
+	TestTrue(TEXT("The route stays alive until its handler returns"), bRetainedDuringExecution);
+	TestFalse(TEXT("Destroying the router's iterator releases the unbound route"), WeakSelfUnbindingRoute.IsValid());
 	return true;
 }
 
@@ -1155,6 +1212,224 @@ bool FHttpServerSSECallbackSyncReentryAfterDestroyTest::RunTest(const FString& P
 	TestTrue(TEXT("Handler invoked first OnComplete"), bFirstOnCompleteInvoked);
 	TestTrue(TEXT("Second OnComplete returned without crashing"), bSecondOnCompleteReturned);
 	TestTrue(TEXT("Connection ended in Destroyed state"), bReachedDestroyed);
+
+	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerConnectionLivenessTest, "System.Online.HttpServer.ConnectionLiveness", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerConnectionLivenessTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	TSharedPtr<FHttpRouter> Router = MakeShared<FHttpRouter>();
+	TSharedPtr<FHttpConnection> Connection = MakeShared<FHttpConnection>(Sockets.ServerSocket, Router, 0, 0);
+	// Prevent the socket-pair destructor from double-destroying the server socket now owned by the connection.
+	Sockets.ServerSocket = nullptr;
+
+	// The handler copies the token exactly as a real consumer must: at dispatch, never read back off the request.
+	TWeakPtr<const FHttpConnectionLiveness> CapturedLiveness;
+	bool bHandlerInvoked = false;
+	bool bLivenessSetDuringDispatch = false;
+	bool bLivenessValidDuringDispatch = false;
+
+	FHttpRouteHandle RouteHandle = Router->BindRoute(FHttpPath(TEXT("/liveness")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&CapturedLiveness, &bHandlerInvoked, &bLivenessSetDuringDispatch, &bLivenessValidDuringDispatch](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+	{
+		bLivenessSetDuringDispatch = Request.ConnectionLiveness.IsSet();
+		if (bLivenessSetDuringDispatch)
+		{
+			CapturedLiveness = Request.ConnectionLiveness.GetValue();
+		}
+		bLivenessValidDuringDispatch = CapturedLiveness.IsValid();
+		bHandlerInvoked = true;
+
+		// Park the request the way a long-running tool call does, so the token outlives the handler's return.
+		TUniquePtr<FHttpServerResponse> Open = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+		Open->Code = EHttpServerResponseCodes::Ok;
+		Open->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Open->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		OnComplete(MoveTemp(Open));
+
+		return true;
+	}));
+	TestTrue(TEXT("Route handle valid"), RouteHandle.IsValid());
+
+	const FString HttpRequest = TEXT("GET /liveness HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+	FTCHARToUTF8 RequestUtf8(*HttpRequest);
+	int32 BytesSent = 0;
+	Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+
+	for (int32 Index = 0; Index < 5000 && !bHandlerInvoked; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+
+	TestTrue(TEXT("Handler was invoked"), bHandlerInvoked);
+	TestTrue(TEXT("A connection-backed request carries a set token, not merely a valid one"), bLivenessSetDuringDispatch);
+	TestTrue(TEXT("Token is valid while the request is dispatched"), bLivenessValidDuringDispatch);
+	TestTrue(TEXT("Token stays valid while the request is parked"), CapturedLiveness.IsValid());
+	TestEqual(TEXT("Connection is parked awaiting further writes"), Connection->GetState(), EHttpConnectionState::AwaitingProcessing);
+
+	// Holding the connection object proves that token expiry follows teardown before object reclamation.
+	Connection->RequestDestroy(false);
+
+	TestEqual(TEXT("Connection is destroyed"), Connection->GetState(), EHttpConnectionState::Destroyed);
+	TestFalse(TEXT("Token expires on Destroy, before the connection object is reclaimed"), CapturedLiveness.IsValid());
+	// `RequestDestroy` above already released the socket, which `~FHttpConnection` asserts at scope exit.
+
+	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerClientDisconnectWhileAwaitingProcessingTest, "System.Online.HttpServer.ClientDisconnectWhileAwaitingProcessing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerClientDisconnectWhileAwaitingProcessingTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	TSharedPtr<FHttpRouter> Router = MakeShared<FHttpRouter>();
+	TSharedPtr<FHttpConnection> Connection = MakeShared<FHttpConnection>(Sockets.ServerSocket, Router, 0, 0);
+	// Prevent the socket-pair destructor from double-destroying the server socket now owned by the connection.
+	Sockets.ServerSocket = nullptr;
+
+	// Park the request without answering, standing in for a tool that is still running.
+	TWeakPtr<const FHttpConnectionLiveness> CapturedLiveness;
+	bool bHandlerInvoked = false;
+
+	FHttpRouteOptions RouteOptions;
+	RouteOptions.bDetectClientDisconnect = true;
+
+	FHttpRouteHandle RouteHandle = Router->BindRoute(FHttpPath(TEXT("/park")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&CapturedLiveness, &bHandlerInvoked](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+	{
+		CapturedLiveness = Request.ConnectionLiveness.Get(TWeakPtr<const FHttpConnectionLiveness>());
+		bHandlerInvoked = true;
+		return true;
+	}), RouteOptions);
+	TestTrue(TEXT("Route handle valid"), RouteHandle.IsValid());
+	// Plain guard rather than the `TestTrue` above, which the MSVC analyzer cannot introspect for C6011.
+	if (RouteHandle.IsValid())
+	{
+		TestTrue(TEXT("The binding recorded the opt-in, which is what the tick reads"), RouteHandle->Options.bDetectClientDisconnect);
+	}
+
+	const FString HttpRequest = TEXT("GET /park HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+	FTCHARToUTF8 RequestUtf8(*HttpRequest);
+	int32 BytesSent = 0;
+	Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+
+	for (int32 Index = 0; Index < 5000 && !bHandlerInvoked; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+
+	TestTrue(TEXT("Handler was invoked"), bHandlerInvoked);
+	TestEqual(TEXT("Connection parks awaiting the handler's response"), Connection->GetState(), EHttpConnectionState::AwaitingProcessing);
+
+	// No response is written, so these ticks test whether the peer probe preserves an idle connection.
+	for (int32 Index = 0; Index < 10; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+	TestEqual(TEXT("A live parked connection survives being ticked"), Connection->GetState(), EHttpConnectionState::AwaitingProcessing);
+	TestTrue(TEXT("Token still valid while the client is connected"), CapturedLiveness.IsValid());
+
+	// The disconnect under test. Cleared so the fixture destructor does not double-destroy it.
+	Sockets.SocketSubsystem->DestroySocket(Sockets.ClientSocket);
+	Sockets.ClientSocket = nullptr;
+
+	bool bReachedDestroyed = false;
+	for (int32 Index = 0; Index < 5000; ++Index)
+	{
+		Connection->Tick(0.016f);
+		if (Connection->GetState() == EHttpConnectionState::Destroyed)
+		{
+			bReachedDestroyed = true;
+			break;
+		}
+	}
+
+	TestTrue(TEXT("Client close tears down the parked connection without any write"), bReachedDestroyed);
+	TestFalse(TEXT("Token expires, so a handler holding it observes the disconnect"), CapturedLiveness.IsValid());
+
+	// Release any remaining socket so failed detection produces a test failure instead of a destructor assertion.
+	if (Connection->GetState() != EHttpConnectionState::Destroyed)
+	{
+		Connection->RequestDestroy(false);
+	}
+
+	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerClientDisconnectNotDetectedWithoutOptInTest, "System.Online.HttpServer.ClientDisconnectNotDetectedWithoutOptIn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerClientDisconnectNotDetectedWithoutOptInTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	TSharedPtr<FHttpRouter> Router = MakeShared<FHttpRouter>();
+	TSharedPtr<FHttpConnection> Connection = MakeShared<FHttpConnection>(Sockets.ServerSocket, Router, 0, 0);
+	// Prevent the socket-pair destructor from double-destroying the server socket now owned by the connection.
+	Sockets.ServerSocket = nullptr;
+
+	bool bHandlerInvoked = false;
+
+	// The default binding, standing in for every route in the engine that never opted in.
+	FHttpRouteHandle RouteHandle = Router->BindRoute(FHttpPath(TEXT("/park")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&bHandlerInvoked](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+	{
+		bHandlerInvoked = true;
+		return true;
+	}));
+	TestTrue(TEXT("Route handle valid"), RouteHandle.IsValid());
+	// Plain guard rather than the `TestTrue` above, which the MSVC analyzer cannot introspect for C6011.
+	if (RouteHandle.IsValid())
+	{
+		TestFalse(TEXT("Detection is off by default"), RouteHandle->Options.bDetectClientDisconnect);
+	}
+
+	const FString HttpRequest = TEXT("GET /park HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+	FTCHARToUTF8 RequestUtf8(*HttpRequest);
+	int32 BytesSent = 0;
+	Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+
+	for (int32 Index = 0; Index < 5000 && !bHandlerInvoked; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+	TestTrue(TEXT("Handler was invoked"), bHandlerInvoked);
+
+	Sockets.SocketSubsystem->DestroySocket(Sockets.ClientSocket);
+	Sockets.ClientSocket = nullptr;
+
+	// Default routes must keep waiting for their handlers when the client closes without a response write.
+	for (int32 Index = 0; Index < 200; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+
+	TestEqual(TEXT("Without opt-in the parked connection is left alone"), Connection->GetState(), EHttpConnectionState::AwaitingProcessing);
+
+	// The connection deliberately survives the ticks, so release its socket before the destructor checks ownership.
+	Connection->RequestDestroy(false);
 
 	Router->UnbindRoute(RouteHandle);
 

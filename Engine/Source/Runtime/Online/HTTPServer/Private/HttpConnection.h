@@ -14,6 +14,7 @@
 class FSocket;
 class ISocketSubsystem;
 class FHttpRouter;
+struct FHttpConnectionLiveness;
 struct FHttpServerRequest;
 struct FHttpServerResponse;
 
@@ -86,7 +87,8 @@ private:
         ReadTimeout,
         WriteTimeout,
         WriteComplete,
-        DestroyRequest
+        DestroyRequest,
+        ClientDisconnect
     };
 
 private:
@@ -185,6 +187,9 @@ private:
      */
 	static bool ResolveKeepAlive(HttpVersion::EHttpServerHttpVersion HttpVersion, const TArray<FString>& ConnectionHeaders);
 
+	/** Restricted to opted-in AwaitingProcessing connections because a half-close also discards the response. */
+	bool HasPeerClosed() const;
+
 	/**
 	 * Convert a connection destroy reason to a string.
 	 * @param DestroyReason The reason why the connection was destroyed.
@@ -208,6 +213,8 @@ private:
 		    	return TEXT("Write complete");
 		    case EConnectionDestroyReason::DestroyRequest:
 		    	return TEXT("Destroy connection request");
+		    case EConnectionDestroyReason::ClientDisconnect:
+		    	return TEXT("Client disconnect");
 			default:
 			{
 				checkNoEntry();
@@ -258,6 +265,12 @@ private:
 	 * traceable in production logs.
 	 */
 	TUniquePtr<FHttpServerResponse> PendingResponse;
+
+	/** Reset in Destroy because observers must see teardown before the connection object is reclaimed. */
+	TSharedPtr<FHttpConnectionLiveness> ConnectionLiveness;
+
+	/** Resolved from the matched route at dispatch, so a parked request needs no route lookup on every tick. */
+	bool bDetectClientDisconnect = false;
 
 	/** The duration (seconds) at which connections are forcefully timed out */
 	static constexpr float ConnectionTimeout = 5.0f;

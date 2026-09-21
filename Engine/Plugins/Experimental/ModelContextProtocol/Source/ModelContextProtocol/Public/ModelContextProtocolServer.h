@@ -88,16 +88,11 @@ private:
 	/** Cancel the tool requests active on `Session` at entry (server-initiated teardown), iterating a key snapshot so the map can safely mutate under a synchronous completion. No-op if none are active. */
 	static void CancelActiveRequests(FModelContextProtocolSession& Session);
 
-	/**
-	 * Cancel the tool bound to `RequestId`, writing the parked HTTP request's terminator. Removes the entry
-	 * first, so a synchronous completion re-entering `HandleToolResult` finds it gone and discards, then calls
-	 * `Tool->CancelAsync`, recording the id in `Session.CancelledRequestsPendingCompletion` beforehand on the
-	 * client-cancel path only (teardown has unregistered the session, so no reissue can reach it).
-	 * `bWriteCancelledResponse` true (DELETE / shutdown) writes a JSON-RPC error; false
-	 * (`notifications/cancelled`) writes a bodyless terminator, per the MCP spec. No-op if not active.
-	 * `RequestId` is by value because removing the entry destroys the key a caller may have passed a reference to.
-	 */
+	/** Client cancellation and disconnect use bWriteCancelledResponse=false because neither sends a JSON-RPC cancellation error; RequestId is copied because removing the entry invalidates its key. */
 	static void CancelActiveRequest(FModelContextProtocolSession& Session, FModelContextProtocolToolRequestId RequestId, bool bWriteCancelledResponse = true);
+
+	/** Runs outside the progress gate because calls without progress can also lose their connections. */
+	void SweepDisconnectedRequests();
 
 	TSharedPtr<IHttpRouter> HttpRouter;
 	uint32 ActivePort = 0;
@@ -110,8 +105,8 @@ private:
 
 	FTSTicker::FDelegateHandle TickerHandle;
 
-	/** Prevent use-after-free: async tool completion lambdas capture a TWeakPtr to this; Reset() in destructor invalidates all weak references. */
-	TSharedPtr<bool> AliveGuard = MakeShared<bool>(true);
+	/** Late async completions can outlive the server. */
+	TSharedPtr<bool> ServerLifetimeToken = MakeShared<bool>(true);
 
 	FModelContextProtocolResourceDescriptorList LastResourceDescriptorList;
 

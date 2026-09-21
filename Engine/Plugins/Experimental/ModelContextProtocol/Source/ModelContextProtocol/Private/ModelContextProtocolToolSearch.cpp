@@ -2,7 +2,10 @@
 
 #include "ModelContextProtocolToolSearch.h"
 
+#include "Async/Async.h"
 #include "Dom/JsonObject.h"
+#include "IModelContextProtocolModule.h"
+#include "Misc/ScopeExit.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolToolResults.h"
 
@@ -85,8 +88,8 @@ FModelContextProtocolToolResult FDescribeToolsetTool::Run(const TSharedPtr<FJson
 
 // -- FCallTool --
 
-FCallTool::FCallTool(FCallToolDelegate InDelegate)
-	: CallDelegate(MoveTemp(InDelegate))
+FCallTool::FCallTool(FResolveToolsetToolDelegate InDelegate)
+	: ResolveToolsetTool(MoveTemp(InDelegate))
 {
 }
 
@@ -143,5 +146,83 @@ void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, co
 	Params->TryGetObjectField(TEXT("arguments"), ArgumentsObject);
 	TSharedPtr<FJsonObject> Arguments = (ArgumentsObject && ArgumentsObject->IsValid()) ? *ArgumentsObject : MakeShared<FJsonObject>();
 
-	CallDelegate(ToolsetName, ToolName, Arguments, RequestId, OnComplete);
+	// Top-level self-dispatch through call_tool would recurse; reject explicitly. The toolset-qualified shape `(toolset_name=X, tool_name=call_tool)` is left to the toolset registry to reject as "tool not found", which preserves the freedom for a toolset to legitimately own a tool literally named `call_tool` should that ever happen.
+	// `IModelContextProtocolModule::FindTool` is documented case-insensitive, so the guard matches its semantics: a mixed-case `Call_Tool` resolves to the meta-tool via FindTool and must therefore also be rejected here.
+	if (ToolsetName.IsEmpty() && ToolName.Equals(UE::ModelContextProtocol::CallToolName, ESearchCase::IgnoreCase))
+	{
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("call_tool cannot dispatch to itself")));
+		return;
+	}
+
+	IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
+	if (!Module)
+	{
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("MCP module not available")));
+		return;
+	}
+
+	const TSharedPtr<IModelContextProtocolTool> Tool = ToolsetName.IsEmpty() ? Module->FindTool(ToolName) : ResolveToolsetTool(ToolsetName, ToolName);
+	if (!Tool.IsValid())
+	{
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Tool '%s' not found"), *ToolName)));
+		return;
+	}
+
+	const FString ResolvedName = Tool->GetName();
+	UE_LOGF(LogModelContextProtocol, Log, "Dispatching tool: '%ls'", *ResolvedName);
+
+	check(IsInGameThread());
+	const TSharedRef<FActiveTool, ESPMode::ThreadSafe> ActiveTool = MakeShared<FActiveTool, ESPMode::ThreadSafe>(Tool);
+	ActiveTools.Add(RequestId, ActiveTool);
+	const TWeakPtr<FCallTool> WeakThis = StaticCastSharedRef<FCallTool>(AsShared());
+	Tool->RunAsync(RequestId, Arguments, [WeakThis, RequestId, OnComplete, ResolvedName, ActiveTool](const FModelContextProtocolToolResult& InnerResult)
+	{
+		// A worker can finish before the game thread removes its active entry.
+		ActiveTool->CancellationAllowed.store(false);
+		auto Complete = [WeakThis, RequestId, OnComplete, ResolvedName, InnerResult, ActiveTool]()
+		{
+			const TSharedPtr<FCallTool> CallTool = WeakThis.Pin();
+			ON_SCOPE_EXIT
+			{
+				if (CallTool.IsValid())
+				{
+					CallTool->ActiveTools.Remove(RequestId);
+				}
+				// Retained callback copies must not keep the tool alive after game-thread completion.
+				ActiveTool->Tool.Reset();
+			};
+			FModelContextProtocolToolResult ToolResult = InnerResult;
+			// Annotate the inner target so the server emits a second `ToolCall` event for it;
+			// without it, tool-search mode collapses every routed invocation onto the outer `call_tool` row.
+			ToolResult.ResolvedInnerToolName = ResolvedName;
+			OnComplete(ToolResult);
+		};
+		if (IsInGameThread())
+		{
+			Complete();
+		}
+		else
+		{
+			AsyncTask(ENamedThreads::GameThread, MoveTemp(Complete));
+		}
+	});
+}
+
+void FCallTool::CancelAsync(const FModelContextProtocolToolRequestId& RequestId)
+{
+	check(IsInGameThread());
+	const TSharedRef<FActiveTool, ESPMode::ThreadSafe>* ActiveTool = ActiveTools.Find(RequestId);
+	if (ActiveTool && (*ActiveTool)->CancellationAllowed.exchange(false))
+	{
+		const TSharedPtr<IModelContextProtocolTool> Tool = (*ActiveTool)->Tool;
+		Tool->CancelAsync(RequestId);
+	}
+}
+
+void FCallTool::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (const TPair<FModelContextProtocolToolRequestId, TSharedRef<FActiveTool, ESPMode::ThreadSafe>>& ActiveTool : ActiveTools)
+	{
+		ActiveTool.Value->Tool->AddReferencedObjects(Collector);
+	}
 }

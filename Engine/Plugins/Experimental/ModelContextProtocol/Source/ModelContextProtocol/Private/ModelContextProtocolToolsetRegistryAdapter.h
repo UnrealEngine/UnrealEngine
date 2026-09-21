@@ -3,9 +3,12 @@
 #pragma once
 
 #include "IModelContextProtocolTool.h"
+#include "ModelContextProtocolSession.h"
 #include "ModelContextProtocolToolResults.h"
+#include "Containers/Map.h"
 
 namespace UE::ToolsetRegistry { struct FToolDescriptor; struct FToolsetJsonSchema; }
+namespace UE::Tasks { class FCancellationToken; }
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -26,6 +29,7 @@ struct FToolsetRegistryToolAdapter : IModelContextProtocolTool
 	virtual TSharedPtr<FJsonObject> GetOutputJsonSchema() const override { return OutputSchema; }
 	virtual TSharedPtr<FJsonObject> GetAnnotations() const override { return Annotations; }
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete) override;
+	virtual void CancelAsync(const FModelContextProtocolToolRequestId& RequestId) override;
 
 private:
 	FString ToolName;
@@ -33,6 +37,7 @@ private:
 	TSharedPtr<FJsonObject> InputSchema;
 	TSharedPtr<FJsonObject> OutputSchema;
 	TSharedPtr<FJsonObject> Annotations;
+	TMap<FModelContextProtocolToolRequestId, TSharedPtr<UE::Tasks::FCancellationToken>> CancellationSources;
 };
 
 /**
@@ -70,13 +75,13 @@ private:
 	/** Returns the full JSON schema for a named toolset, or an error. */
 	TValueOrError<FString, FString> GetToolsetSchemaText(const FString& ToolsetName) const;
 
-	/** Dispatches a tool call through ToolsetRegistry (when ToolsetName is non-empty) or through the MCP module's top-level tool table (otherwise). Result is delivered via OnComplete. */
-	void DispatchToolCall(const FString& ToolsetName, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const FModelContextProtocolToolRequestId& RequestId, const IModelContextProtocolTool::FResultCallback& OnComplete) const;
+	/** Tool-search mode needs direct registry dispatch because its toolset tools have no native MCP registration. */
+	TSharedPtr<IModelContextProtocolTool> ResolveToolsetTool(const FString& ToolsetName, const FString& ToolName) const;
 
 	TArray<TSharedRef<FToolsetRegistryToolAdapter>> RegisteredAdapters;
 	TArray<TSharedRef<IModelContextProtocolTool>> MetaTools;
 
-	/** `outputSchema` cache keyed by qualified tool name. Drives `DispatchToolCall`'s media extraction in tool-search mode (where toolset tools aren't in the MCP module's table). */
+	/** Tool-search adapters need cached output schemas because their tools have no native MCP registration. */
 	TMap<FString, TSharedPtr<FJsonObject>> CachedOutputSchemas;
 
 	FDelegateHandle OnRefreshToolsHandle;

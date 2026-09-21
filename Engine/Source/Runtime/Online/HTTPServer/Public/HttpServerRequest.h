@@ -4,6 +4,8 @@
 #include "CoreMinimal.h"
 #include "HttpPath.h"
 #include "HttpServerHttpVersion.h"
+#include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
 
 class FInternetAddr;
 
@@ -22,6 +24,11 @@ enum class EHttpServerRequestVerbs : uint16
 };
 
 ENUM_CLASS_FLAGS(EHttpServerRequestVerbs);
+
+/** Empty by design: the owning connection releases the only strong reference on teardown, so lifetime is the whole signal. */
+struct FHttpConnectionLiveness final
+{
+};
 
 struct FHttpServerRequest
 {
@@ -57,5 +64,7 @@ public:
 	/** The raw body contents */
 	TArray<uint8> Body;
 
+	/** Optional distinguishes no connection (unset), a live token (set and valid), and teardown (set and expired). Copy at dispatch and use IsValid(); retaining a Pin() delays expiry. */
+	TOptional<TWeakPtr<const FHttpConnectionLiveness>> ConnectionLiveness;
 };
 

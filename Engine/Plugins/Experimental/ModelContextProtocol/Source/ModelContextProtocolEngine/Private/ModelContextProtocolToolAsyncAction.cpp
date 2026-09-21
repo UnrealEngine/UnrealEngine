@@ -350,7 +350,7 @@ void FModelContextProtocolAsyncActionTool::CancelAsync(const FModelContextProtoc
 	{
 		for (TObjectPtr<UModelContextProtocolToolAsyncAction>& Action : InProgressActions)
 		{
-			if (Action && Action->ToolRequestId.IsValid() && FJsonValue::CompareEqual(*RequestId.RequestId, *Action->ToolRequestId.RequestId))
+			if (Action && Action->ToolRequestId == RequestId)
 			{
 				Action->Cancel();
 				break;

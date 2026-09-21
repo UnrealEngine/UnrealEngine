@@ -11,7 +11,10 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+class FJsonObject;
 class FModelContextProtocolServer;
+struct FHttpConnectionLiveness;
+struct FHttpServerRequest;
 struct IModelContextProtocolTool;
 
 namespace UE::ModelContextProtocol
@@ -46,16 +49,15 @@ namespace UE::ModelContextProtocol
 	class FServerAccessor
 	{
 	public:
+		static MODELCONTEXTPROTOCOL_API TSharedRef<FModelContextProtocolSession> AddInitializedSession(FModelContextProtocolServer& Server, const FString& SessionId);
+		static MODELCONTEXTPROTOCOL_API bool RunToolCall(FModelContextProtocolServer& Server, const TSharedRef<FModelContextProtocolSession>& Session, const TSharedPtr<FJsonValue>& RequestId, const FString& ToolName, const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& Arguments = nullptr, const FHttpResultCallback& OnComplete = FHttpResultCallback());
+
 		// The accessor never removes the session, so Server teardown drives StreamWrite: declare the Server after anything that callback captures.
 		static MODELCONTEXTPROTOCOL_API void AddInitializedSessionWithEventStream(FModelContextProtocolServer& Server, const FHttpResultCallback& StreamWrite);
 
 		// No RunAsync runs, so a tool relying on a stored completion has nothing to drive; cancellation writes through EventStreamWrite when set, otherwise OnComplete, and either may fire during teardown.
-		static MODELCONTEXTPROTOCOL_API FModelContextProtocolToolRequestId AddInitializedSessionWithTool(
-			FModelContextProtocolServer& Server,
-			const FString& SessionId,
-			const TSharedPtr<IModelContextProtocolTool>& Tool,
-			const FHttpResultCallback& OnComplete = FHttpResultCallback(),
-			const FHttpResultCallback& EventStreamWrite = FHttpResultCallback());
+		// Pass ConnectionLiveness to make the request sweepable: releasing the caller's strong reference stands in for the client disconnecting. Left null, the context looks synthesised and the sweep skips it.
+		static MODELCONTEXTPROTOCOL_API FModelContextProtocolToolRequestId AddInitializedSessionWithTool(FModelContextProtocolServer& Server, const FString& SessionId, const TSharedPtr<IModelContextProtocolTool>& Tool, const FHttpResultCallback& OnComplete = FHttpResultCallback(), const FHttpResultCallback& EventStreamWrite = FHttpResultCallback(), const TSharedPtr<FHttpConnectionLiveness>& ConnectionLiveness = nullptr);
 
 		// The DELETE handler's own HTTP response is discarded; per-request cancellation writes still reach the stored callbacks.
 		static MODELCONTEXTPROTOCOL_API void ProcessDeleteRequestForSession(FModelContextProtocolServer& Server, const FString& SessionId);

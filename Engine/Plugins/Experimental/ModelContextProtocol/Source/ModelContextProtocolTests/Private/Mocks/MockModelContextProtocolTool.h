@@ -13,6 +13,7 @@ struct FMockModelContextProtocolTool : IModelContextProtocolTool
 	TSharedPtr<FJsonObject> OutputSchema;
 
 	TFunction<FModelContextProtocolToolResult(const TSharedPtr<FJsonObject>&)> RunFunction;
+	TFunction<void(const FModelContextProtocolToolRequestId&)> CancelFunction;
 
 	bool bRunCalled = false;
 	bool bRunAsyncCalled = false;
@@ -34,7 +35,7 @@ struct FMockModelContextProtocolTool : IModelContextProtocolTool
 		FResultCallback Completion;
 	};
 
-	/** Consumed slots are cleared rather than removed so indices stay stable and a slot never fires twice; the store is ordered, not a map, because a reissued id gives two invocations the same key. */
+	/** Consumed slots stay in place so tests can complete invocations by dispatch order, including calls that reuse a client id. */
 	TArray<FDeferredCompletion> DeferredCompletions;
 
 	bool ShouldDefer() const { return bDeferCompletion || bCompleteOnCancel; }
@@ -48,6 +49,14 @@ struct FMockModelContextProtocolTool : IModelContextProtocolTool
 			const FResultCallback Completion = MoveTemp(DeferredCompletions[Index].Completion);
 			DeferredCompletions[Index].Completion = nullptr;
 			Completion(Run(Params));
+		}
+	}
+
+	void CompleteAllDeferred()
+	{
+		for (int32 Index = 0; Index < DeferredCompletions.Num(); ++Index)
+		{
+			CompleteDeferredByOrder(Index);
 		}
 	}
 
@@ -83,6 +92,10 @@ struct FMockModelContextProtocolTool : IModelContextProtocolTool
 	{
 		bCancelAsyncCalled = true;
 		LastCancelledRequestId = RequestId;
+		if (const TFunction<void(const FModelContextProtocolToolRequestId&)> Callback = CancelFunction)
+		{
+			Callback(RequestId);
+		}
 
 		// Without bCompleteOnCancel this is an async cancel: the slot stays parked so a later CompleteDeferredByOrder can drive the stale completion the server must reject.
 		if (!bCompleteOnCancel)

@@ -6,12 +6,14 @@
 #include "ModelContextProtocolCapabilities.h"
 
 #include "HttpResultCallback.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 #include "ModelContextProtocolSession.generated.h"
 
 class FInternetAddr;
 class FJsonValue;
+struct FHttpConnectionLiveness;
 struct IModelContextProtocolTool;
 
 UENUM()
@@ -96,9 +98,11 @@ struct FModelContextProtocolInitializeResult
 struct FModelContextProtocolToolRequestId
 {
 	FModelContextProtocolToolRequestId() = default;
-	explicit FModelContextProtocolToolRequestId(const TSharedPtr<FJsonValue>& InRequestId) : RequestId(InRequestId) {}
+	explicit FModelContextProtocolToolRequestId(const TSharedPtr<FJsonValue>& InRequestId, const FString& InSessionId = FString(), uint64 InInvocationSerial = 0) : RequestId(InRequestId), SessionId(InSessionId), InvocationSerial(InInvocationSerial) {}
 
 	TSharedPtr<FJsonValue> RequestId;
+	FString SessionId;
+	uint64 InvocationSerial = 0;
 
 	bool IsValid() const { return RequestId.IsValid(); }
 
@@ -108,9 +112,9 @@ struct FModelContextProtocolToolRequestId
 	{
 		return !operator==(RHS);
 	}
-
-	friend MODELCONTEXTPROTOCOL_API uint32 GetTypeHash(const FModelContextProtocolToolRequestId& InRequestId);
 };
+
+MODELCONTEXTPROTOCOL_API uint32 GetTypeHash(const FModelContextProtocolToolRequestId& InRequestId);
 
 struct FModelContextProtocolToolContext
 {
@@ -132,6 +136,9 @@ struct FModelContextProtocolToolContext
 	 * answer a reissued call with a cancelled invocation's late result. */
 	uint64 InvocationSerial = 0;
 
+	/** Copied because the request is recycled; expiry means connection teardown, while unset contexts have no connection to monitor. */
+	TOptional<TWeakPtr<const FHttpConnectionLiveness>> ConnectionLiveness;
+
 	double LastProgressSeconds = 0.0;
 	int32 LastProgressValue = 0;
 };
@@ -151,11 +158,6 @@ struct FModelContextProtocolSession : TSharedFromThis<FModelContextProtocolSessi
 	/** Pre-incremented per tools/call, so `InvocationSerial` 0 is never issued. */
 	uint64 NextInvocationSerial = 0;
 
-	/** Ids cancelled by the client while their tool may still be running, awaiting its (discarded) late
-	 * completion; a reissue of one is rejected, keeping `Tool->CancelAsync(RequestId)` unambiguous at the tool.
-	 * Teardown records nothing here, having already unregistered the session. Drained in `HandleToolResult`, so
-	 * a tool that never completes a cancelled call holds its id for the rest of the session. Bounded by
-	 * `MaxCancelledRequestsPendingCompletionPerSession`; ids cancelled past the cap go untracked and are
-	 * reissuable, costing only that ambiguity, never misdelivery, which `InvocationSerial` decides. */
-	TSet<FModelContextProtocolToolRequestId> CancelledRequestsPendingCompletion;
+	/** Invocation serials prevent an older unreserved completion from releasing a newer reservation for the same client id. */
+	TMap<FModelContextProtocolToolRequestId, uint64> CancelledRequestsPendingCompletion;
 };

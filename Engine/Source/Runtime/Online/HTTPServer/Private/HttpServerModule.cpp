@@ -8,8 +8,8 @@
 class FHttpServerModuleImpl
 {
 public:
-	/** The association of port bindings and respective HTTP listeners */
-	TMap<uint32, TUniquePtr<FHttpListener>> Listeners;
+	/** The association of port bindings and respective HTTP listeners. Shared rather than unique so a tick can hold a listener alive while a handler replaces it. */
+	TMap<uint32, TSharedPtr<FHttpListener>> Listeners;
 
 	/** Whether listeners can be started */
 	bool bHttpListenersEnabled = false;
@@ -122,7 +122,7 @@ TSharedPtr<IHttpRouter> FHttpServerModule::GetHttpRouter(uint32 Port, bool bFail
 	bool bFailedToListen = false;
 
 	// We may already have a listener for this port
-	TUniquePtr<FHttpListener>* ExistingListener = Impl->Listeners.Find(Port);
+	TSharedPtr<FHttpListener>* ExistingListener = Impl->Listeners.Find(Port);
 	if (ExistingListener)
 	{
 		if (Impl->bHttpListenersEnabled)
@@ -152,7 +152,7 @@ TSharedPtr<IHttpRouter> FHttpServerModule::GetHttpRouter(uint32 Port, bool bFail
 
 	// Otherwise create a new one
 	UE_LOGF(LogHttpServerModule, VeryVerbose, "[%ls] creating a new listener for port %d", ANSI_TO_TCHAR(__FUNCTION__), Port);
-	TUniquePtr<FHttpListener> NewListener = MakeUnique<FHttpListener>(Port);
+	TSharedPtr<FHttpListener> NewListener = MakeShared<FHttpListener>(Port);
 
 	// Try to start this listener now
 	if (Impl->bHttpListenersEnabled)
@@ -186,9 +186,17 @@ bool FHttpServerModule::Tick(float DeltaTime)
 
 	if (Impl->bHttpListenersEnabled)
 	{
-		for (const auto& Listener : Impl->Listeners)
+		// Snapshotted because a handler runs inside this walk and can bind a fresh port, which rehashes the map, or replace an existing binding, which would free the listener being ticked.
+		TArray<TSharedPtr<FHttpListener>, TInlineAllocator<8>> ListenersToTick;
+		ListenersToTick.Reserve(Impl->Listeners.Num());
+		for (const TPair<uint32, TSharedPtr<FHttpListener>>& Listener : Impl->Listeners)
 		{
-			Listener.Value->Tick(DeltaTime);
+			ListenersToTick.Add(Listener.Value);
+		}
+
+		for (const TSharedPtr<FHttpListener>& Listener : ListenersToTick)
+		{
+			Listener->Tick(DeltaTime);
 		}
 	}
 	return true;

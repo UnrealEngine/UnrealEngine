@@ -7,10 +7,11 @@
 
 bool FModelContextProtocolToolRequestId::operator==(const FModelContextProtocolToolRequestId& RHS) const
 {
-	return IsValid() && RHS.IsValid() && FJsonValue::CompareEqual(*RequestId.Get(), *RHS.RequestId.Get());
+	return IsValid() && RHS.IsValid() && SessionId == RHS.SessionId && InvocationSerial == RHS.InvocationSerial && FJsonValue::CompareEqual(*RequestId, *RHS.RequestId);
 }
 
 uint32 GetTypeHash(const FModelContextProtocolToolRequestId& InRequestId)
 {
-	return InRequestId.RequestId.IsValid() ? GetTypeHash(InRequestId.RequestId->AsString()) : 0;
+	const uint32 RequestHash = InRequestId.RequestId.IsValid() ? GetTypeHash(InRequestId.RequestId->AsString()) : 0;
+	return HashCombineFast(HashCombineFast(RequestHash, GetTypeHash(InRequestId.SessionId)), GetTypeHash(InRequestId.InvocationSerial));
 }

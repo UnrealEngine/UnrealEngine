@@ -12,16 +12,43 @@
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Misc/Base64.h"
+#include "Misc/ScopeExit.h"
 #include "HttpServerModule.h"
 #include "IHttpRouter.h"
 #include "JsonDomBuilder.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/GCObject.h"
 
 
 namespace UE::ModelContextProtocol::Private
 {
+	// Tool registration can change while an invocation still owns UObject references.
+	class FToolInvocation : public FGCObject
+	{
+	public:
+		explicit FToolInvocation(const TSharedPtr<IModelContextProtocolTool>& InTool) : Tool(InTool) {}
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+		{
+			Tool->AddReferencedObjects(Collector);
+		}
+
+		virtual FString GetReferencerName() const override { return TEXT("MCP tool invocation"); }
+
+		void Complete()
+		{
+			check(IsInGameThread());
+			// Retained callback copies can be destroyed on workers, where unregistering during GC is unsafe.
+			UnregisterGCObject();
+			Tool.Reset();
+		}
+
+	private:
+		TSharedPtr<IModelContextProtocolTool> Tool;
+	};
+
 	static constexpr const TCHAR* McpSessionIdHeader = TEXT("Mcp-Session-Id");
 	static constexpr const TCHAR* McpProtocolVersionHeader = TEXT("Mcp-Protocol-Version");
 
@@ -44,7 +71,7 @@ namespace UE::ModelContextProtocol::Private
 	/** Kept short because a browser caches the whole allow-decision for this long, so a longer window strands a user who has just corrected an AdditionalAllowedOrigins entry. */
 	static constexpr const TCHAR* PreflightMaxAgeSeconds = TEXT("60");
 
-	/** Caps a session's `CancelledRequestsPendingCompletion`; only a client that never lets its cancelled tools complete can reach it. */
+	// Slow or absent tool completion can otherwise leave a session with an unbounded number of cancelled request IDs.
 	static constexpr int32 MaxCancelledRequestsPendingCompletionPerSession = 1024;
 	/** JSON-RPC method names dispatched by the server. Single source of truth referenced by ProcessJsonRpcCall and GetPostInitMethods. */
 	namespace Methods
@@ -543,8 +570,8 @@ namespace UE::ModelContextProtocol::Private
 
 FModelContextProtocolServer::~FModelContextProtocolServer()
 {
-	// Resetting AliveGuard makes any late async completion bail before touching the destroyed server; Stop()'s own cancellation writes stay safe because CancelActiveRequest is static and the callbacks belong to the HTTP server module.
-	AliveGuard.Reset();
+	// Resetting ServerLifetimeToken makes any late async completion bail before touching the destroyed server; Stop()'s own cancellation writes stay safe because CancelActiveRequest is static and the callbacks belong to the HTTP server module.
+	ServerLifetimeToken.Reset();
 	Stop();
 }
 
@@ -587,12 +614,12 @@ void FModelContextProtocolServer::CancelActiveRequest(FModelContextProtocolSessi
 
 	if (Context.Tool.IsValid())
 	{
-		// Block reissue until the completion lands, keeping `CancelAsync` unambiguous at the tool. Only on the client-cancel path: teardown has already unregistered the session, so nothing can reissue the id and `HandleToolResult` would never find the session to drain it. Past the cap the id goes untracked and a reissue is admitted, costing only that ambiguity since `InvocationSerial` still bars misdelivery.
+		// Keep request ids reserved while cancelled work drains, with a cap for tools that never complete; invocation serials isolate any reissue admitted past the cap.
 		if (!bWriteCancelledResponse && Session.CancelledRequestsPendingCompletion.Num() < UE::ModelContextProtocol::Private::MaxCancelledRequestsPendingCompletionPerSession)
 		{
-			Session.CancelledRequestsPendingCompletion.Add(RequestId);
+			Session.CancelledRequestsPendingCompletion.Add(RequestId, Context.InvocationSerial);
 		}
-		Context.Tool->CancelAsync(RequestId);
+		Context.Tool->CancelAsync(FModelContextProtocolToolRequestId(RequestId.RequestId, Session.ID, Context.InvocationSerial));
 	}
 
 	// InternalError (-32603) rather than a -32000..-32099 code: the SDKs assign ConnectionClosed/RequestTimeout in that range, so a client could misread a cancellation as a timeout.
@@ -655,8 +682,11 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 	ActivePort = Port;
 	ActiveUrlPath = UrlPath;
 
-	MainMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_POST,
-		FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessPostRequest));
+	// POST handlers opt into losing half-closed responses so disconnected tool calls can be cancelled.
+	FHttpRouteOptions PostRouteOptions;
+	PostRouteOptions.bDetectClientDisconnect = true;
+
+	MainMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_POST, FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessPostRequest), PostRouteOptions);
 
 	SseMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_GET,
 		FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessGetRequest));
@@ -1078,7 +1108,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 
 	FModelContextProtocolToolRequestId ToolRequestId(RequestId.ToSharedRef());
 
-	// A live duplicate would orphan the existing entry's callback and leak its POST; a reissue mid-drain would make `Tool->CancelAsync(RequestId)` ambiguous.
+	// A live duplicate would orphan the existing callback and leak its POST.
 	if (Session->ActiveRequests.Contains(ToolRequestId))
 	{
 		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("A tools/call with this request id is already in flight for this session"));
@@ -1115,9 +1145,13 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	Context.InvocationSerial = ++Session->NextInvocationSerial;
 	Context.LastProgressSeconds = FPlatformTime::Seconds();
 
+	// Carried verbatim, because testing the token instead would misfile a connection that died before dispatch as one that never existed.
+	Context.ConnectionLiveness = Request.ConnectionLiveness;
+
 	const uint64 InvocationSerial = Context.InvocationSerial;
 
 	const FString SessionId = Session->ID;
+	const TSharedRef<UE::ModelContextProtocol::Private::FToolInvocation> Invocation = MakeShared<UE::ModelContextProtocol::Private::FToolInvocation>(Tool);
 
 	if (bUseStreaming)
 	{
@@ -1133,14 +1167,17 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		OnComplete(MoveTemp(Response));
 	}
 
-	TWeakPtr<bool> WeakAlive = AliveGuard;
+	TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
 	const double ToolCallStartTime = FPlatformTime::Seconds();
 	// Hop to the game thread only when needed; see `IModelContextProtocolTool::FResultCallback` for the contract. The synchronous game-thread path avoids a tick of latency.
-	auto HandleToolResult = [this, WeakAlive, RequestId, SessionId, ToolRequestId, InvocationSerial, ToolName, ToolCallStartTime, OnComplete, bUseStreaming](const FModelContextProtocolToolResult& Result)
+	auto HandleToolResult = [this, WeakServerLifetimeToken, RequestId, SessionId, ToolRequestId, InvocationSerial, ToolName, ToolCallStartTime, OnComplete, bUseStreaming, Invocation](const FModelContextProtocolToolResult& Result)
 	{
 		checkf(IsInGameThread(), TEXT("MCP tool result handler must run on the game thread; see IModelContextProtocolTool::FResultCallback."));
+		// Releasing the tool can destroy its callback storage, so keep the invocation alive through cleanup.
+		const TSharedRef<UE::ModelContextProtocol::Private::FToolInvocation> CompletingInvocation = Invocation;
+		ON_SCOPE_EXIT { CompletingInvocation->Complete(); };
 
-		if (!WeakAlive.IsValid())
+		if (!WeakServerLifetimeToken.IsValid())
 		{
 			return;
 		}
@@ -1155,11 +1192,22 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		const FModelContextProtocolToolContext* ActiveContext = Session.IsValid() ? Session->ActiveRequests.Find(ToolRequestId) : nullptr;
 		if (ActiveContext == nullptr || ActiveContext->InvocationSerial != InvocationSerial)
 		{
-			// Cancelled, superseded, or session destroyed: discard silently, and drain the marker so the id can be reissued.
+			// An older unreserved completion must not release a newer invocation's reservation.
 			if (Session.IsValid())
 			{
-				Session->CancelledRequestsPendingCompletion.Remove(ToolRequestId);
+				const uint64* CancelledInvocationSerial = Session->CancelledRequestsPendingCompletion.Find(ToolRequestId);
+				if (CancelledInvocationSerial && *CancelledInvocationSerial == InvocationSerial)
+				{
+					Session->CancelledRequestsPendingCompletion.Remove(ToolRequestId);
+				}
 			}
+			return;
+		}
+
+		const TOptional<TWeakPtr<const FHttpConnectionLiveness>>& Liveness = ActiveContext->ConnectionLiveness;
+		if (Liveness.IsSet() && !Liveness.GetValue().IsValid())
+		{
+			Session->ActiveRequests.Remove(ToolRequestId);
 			return;
 		}
 
@@ -1213,20 +1261,19 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		OnComplete(MoveTemp(ServerResponse));
 	};
 
-	Tool->RunAsync(ToolRequestId, ToolArguments,
-		[HandleToolResult = MoveTemp(HandleToolResult)](const FModelContextProtocolToolResult& Result)
+	Tool->RunAsync(FModelContextProtocolToolRequestId(RequestId, SessionId, InvocationSerial), ToolArguments, [HandleToolResult = MoveTemp(HandleToolResult)](const FModelContextProtocolToolResult& Result)
+	{
+		if (IsInGameThread())
 		{
-			if (IsInGameThread())
-			{
-				HandleToolResult(Result);
-				return;
-			}
+			HandleToolResult(Result);
+			return;
+		}
 
-			AsyncTask(ENamedThreads::GameThread, [HandleToolResult, Result]()
-			{
-				HandleToolResult(Result);
-			});
+		AsyncTask(ENamedThreads::GameThread, [HandleToolResult, Result]()
+		{
+			HandleToolResult(Result);
 		});
+	});
 
 	return true;
 }
@@ -1321,8 +1368,65 @@ bool FModelContextProtocolServer::ProcessReadResourceJsonRpcCall(const FHttpServ
 	return true;
 }
 
+void FModelContextProtocolServer::SweepDisconnectedRequests()
+{
+	check(IsInGameThread());
+
+	struct FDisconnectedRequest
+	{
+		TSharedPtr<FModelContextProtocolSession> Session;
+		FModelContextProtocolToolRequestId RequestId;
+		uint64 InvocationSerial;
+	};
+
+	// Gathered before cancelling, because `CancelAsync` runs tool code that can re-enter the server and mutate `Sessions` or any `ActiveRequests`.
+	TArray<FDisconnectedRequest> Disconnected;
+	for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
+	{
+		if (!Session.IsValid())
+		{
+			continue;
+		}
+
+		for (const TPair<FModelContextProtocolToolRequestId, FModelContextProtocolToolContext>& ToolRequest : Session->ActiveRequests)
+		{
+			const TOptional<TWeakPtr<const FHttpConnectionLiveness>>& Liveness = ToolRequest.Value.ConnectionLiveness;
+			if (Liveness.IsSet() && !Liveness.GetValue().IsValid())
+			{
+				Disconnected.Add({Session, ToolRequest.Key, ToolRequest.Value.InvocationSerial});
+			}
+		}
+	}
+
+	for (const FDisconnectedRequest& Entry : Disconnected)
+	{
+		FModelContextProtocolSession& Session = *Entry.Session;
+		const FModelContextProtocolToolContext* Context = Session.ActiveRequests.Find(Entry.RequestId);
+		if (Context == nullptr || Context->InvocationSerial != Entry.InvocationSerial)
+		{
+			// A previous cancellation can complete this invocation and admit a replacement with the same request id.
+			continue;
+		}
+
+		// Names the tool and the id, because concurrent calls on one session are otherwise indistinguishable.
+		const FString ToolName = Context->Tool.IsValid() ? Context->Tool->GetName() : TEXT("<unknown>");
+		FString RequestIdText;
+		if (!Entry.RequestId.RequestId.IsValid() || !Entry.RequestId.RequestId->TryGetString(RequestIdText))
+		{
+			RequestIdText = TEXT("<none>");
+		}
+
+		UE_LOGF(LogModelContextProtocol, Log, "Session '%ls': client disconnected, cancelling in-flight tool '%ls' (request '%ls').", *Session.ID, *ToolName, *RequestIdText);
+
+		// A disconnected peer cannot receive a JSON-RPC cancellation error.
+		CancelActiveRequest(Session, Entry.RequestId, /*bWriteCancelledResponse*/false);
+	}
+}
+
 void FModelContextProtocolServer::Tick(float DeltaTime)
 {
+	check(IsInGameThread());
+
 	if (bToolsListChangedBroadcastScheduled)
 	{
 		bToolsListChangedBroadcastScheduled = false;
@@ -1349,6 +1453,13 @@ void FModelContextProtocolServer::Tick(float DeltaTime)
 		}
 
 		UE_LOGF(LogModelContextProtocol, Log, "Broadcast notifications/tools/list_changed to active sessions");
+	}
+
+	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
+	SweepDisconnectedRequests();
+	if (!WeakServerLifetimeToken.IsValid())
+	{
+		return;
 	}
 
 	if (UE::ModelContextProtocol::ProgressIntervalSeconds > 0.0f)

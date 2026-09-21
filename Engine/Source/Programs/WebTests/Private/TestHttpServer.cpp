@@ -47,6 +47,13 @@ public:
 		HttpServerModule->StartAllListeners();
 	}
 
+	void StartServerWithHandler(const FHttpPath& HttpPath, EHttpServerRequestVerbs Verb, FHttpRequestHandler RequestHandler, const FHttpRouteOptions& Options)
+	{
+		CHECK(HttpRouteHandle == nullptr);
+		HttpRouteHandle = HttpRouter->BindRoute(HttpPath, Verb, RequestHandler, Options);
+		HttpServerModule->StartAllListeners();
+	}
+
 	~FLocalHttpServerFixture()
 	{
 		while (HasOngoingRequest())
@@ -1237,6 +1244,391 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server keeps connection al
 	// Follow-up requested close, so the server must tear down after it.
 	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
 	CHECK(bSocketClosed);
+}
+
+namespace DisconnectTestHelpers
+{
+	// The token is the only oracle once the client is gone, because `WaitForServerClose` probes the client end that these tests destroy.
+	static FHttpRequestHandler MakeParkingHandler(const TSharedPtr<FHttpResultCallback>& StashedCallback, const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>>& CapturedLiveness, const TSharedPtr<bool>& bLivenessWasSet)
+	{
+		return FHttpRequestHandler::CreateLambda([StashedCallback, CapturedLiveness, bLivenessWasSet](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+		{
+			*StashedCallback = OnComplete;
+
+			*bLivenessWasSet = Request.ConnectionLiveness.IsSet();
+			if (*bLivenessWasSet)
+			{
+				*CapturedLiveness = Request.ConnectionLiveness.GetValue();
+			}
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		});
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server expires the liveness token when an opted-in route's client disconnects", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace DisconnectTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+	TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> CapturedLiveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	TSharedPtr<bool> bLivenessWasSet = MakeShared<bool>(false);
+
+	FHttpRouteOptions RouteOptions;
+	RouteOptions.bDetectClientDisconnect = true;
+
+	StartServerWithHandler(FHttpPath(TEXT("/disconnect_optin")), EHttpServerRequestVerbs::VERB_GET, MakeParkingHandler(StashedCallback, CapturedLiveness, bLivenessWasSet), RouteOptions);
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ if (ClientSocket != nullptr) { SocketSubsystem->DestroySocket(ClientSocket); } };
+
+	SendRequest(ClientSocket, TEXT("GET /disconnect_optin HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	REQUIRE(OpenOutput.Contains(TEXT("HTTP/1.1 200")));
+	CHECK(*bLivenessWasSet);
+	REQUIRE(CapturedLiveness->IsValid());
+
+	// Nothing is written after this, so a failed write cannot reveal the departure and only the tick can.
+	SocketSubsystem->DestroySocket(ClientSocket);
+	ClientSocket = nullptr;
+
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		return !CapturedLiveness->IsValid();
+	});
+
+	CHECK(!CapturedLiveness->IsValid());
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server keeps a parked connection when the route did not opt in", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace DisconnectTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+	TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> CapturedLiveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	TSharedPtr<bool> bLivenessWasSet = MakeShared<bool>(false);
+
+	// No options, so the binding takes the three-argument overload every existing consumer already calls.
+	StartServerWithHandler(FHttpPath(TEXT("/disconnect_default")), EHttpServerRequestVerbs::VERB_GET, MakeParkingHandler(StashedCallback, CapturedLiveness, bLivenessWasSet));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ if (ClientSocket != nullptr) { SocketSubsystem->DestroySocket(ClientSocket); } };
+
+	SendRequest(ClientSocket, TEXT("GET /disconnect_default HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	CHECK(*bLivenessWasSet);
+	REQUIRE(CapturedLiveness->IsValid());
+
+	SocketSubsystem->DestroySocket(ClientSocket);
+	ClientSocket = nullptr;
+
+	// Ticked well past what the opted-in route needs, so a pass is the absence of detection rather than an unresolved race.
+	for (int32 Index = 0; Index < 120; ++Index)
+	{
+		HttpServerModule->Tick(TickFrequency);
+		FPlatformProcess::Sleep(TickFrequency);
+	}
+
+	CHECK(CapturedLiveness->IsValid());
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server survives reaping one connection while ticking another", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace DisconnectTestHelpers;
+
+	// A parks on an opted-in route and loses its client, so a tick destroys it and the reap that follows removes it.
+	TSharedPtr<FHttpResultCallback> ParkedCallback = MakeShared<FHttpResultCallback>();
+	TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> ParkedLiveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	TSharedPtr<bool> bParkedLivenessSet = MakeShared<bool>(false);
+
+	FHttpRouteOptions RouteOptions;
+	RouteOptions.bDetectClientDisconnect = true;
+
+	StartServerWithHandler(FHttpPath(TEXT("/nested_park")), EHttpServerRequestVerbs::VERB_GET, MakeParkingHandler(ParkedCallback, ParkedLiveness, bParkedLivenessSet), RouteOptions);
+
+	// Destroying the parked connection inside the pump checks that removal waits until the outer connection walk finishes.
+	TSharedPtr<int32> NestedPumpCount = MakeShared<int32>(0);
+	TSharedPtr<bool> bParkedAliveAtPumpEntry = MakeShared<bool>(false);
+	TSharedPtr<FSocket*> ParkedClientSlot = MakeShared<FSocket*>(nullptr);
+	ISocketSubsystem* SubsystemCapture = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	FHttpServerModule* ModuleCapture = HttpServerModule;
+	const float NestedTickFrequency = TickFrequency;
+	FHttpRouteHandle NestedRoute = HttpRouter->BindRoute(FHttpPath(TEXT("/nested_pump")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([ModuleCapture, NestedPumpCount, NestedTickFrequency, ParkedLiveness, bParkedAliveAtPumpEntry, ParkedClientSlot, SubsystemCapture](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		// A is killed from in here, so it cannot have been reaped before the pump and the destroyed-but-unreaped interleave is forced rather than hoped for.
+		*bParkedAliveAtPumpEntry = ParkedLiveness->IsValid();
+		if (*ParkedClientSlot != nullptr)
+		{
+			SubsystemCapture->DestroySocket(*ParkedClientSlot);
+			*ParkedClientSlot = nullptr;
+		}
+
+		for (int32 Index = 0; Index < 60 && ParkedLiveness->IsValid(); ++Index)
+		{
+			++(*NestedPumpCount);
+			ModuleCapture->Tick(NestedTickFrequency);
+			FPlatformProcess::Sleep(NestedTickFrequency);
+		}
+
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("ok")), TEXT("text/plain")));
+		return true;
+	}));
+	REQUIRE(NestedRoute.IsValid());
+	ON_SCOPE_EXIT{ if (NestedRoute.IsValid()) { HttpRouter->UnbindRoute(NestedRoute); } };
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+
+	*ParkedClientSlot = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(*ParkedClientSlot != nullptr);
+	ON_SCOPE_EXIT
+	{
+		if (*ParkedClientSlot != nullptr)
+		{
+			SocketSubsystem->DestroySocket(*ParkedClientSlot);
+			*ParkedClientSlot = nullptr;
+		}
+	};
+
+	SendRequest(*ParkedClientSlot, TEXT("GET /nested_park HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString ParkedOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		ParkedOutput += ReadAvailable(*ParkedClientSlot, 0.01f);
+		return static_cast<bool>(*ParkedCallback);
+	});
+	REQUIRE(static_cast<bool>(*ParkedCallback));
+	REQUIRE(ParkedLiveness->IsValid());
+
+	// A stays connected and parked, accepted before B, so the pool's accept order reaches it first.
+	FSocket* PumpClient = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(PumpClient != nullptr);
+	ON_SCOPE_EXIT{ if (PumpClient != nullptr) { SocketSubsystem->DestroySocket(PumpClient); } };
+
+	SendRequest(PumpClient, TEXT("GET /nested_pump HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString PumpOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		PumpOutput += ReadAvailable(PumpClient, 0.01f);
+		return PumpOutput.Contains(TEXT("ok"));
+	});
+
+	CHECK(*NestedPumpCount > 0);
+	CHECK(PumpOutput.Contains(TEXT("ok")));
+
+	// A was alive entering the pump and dead leaving it, so the nested tick is what destroyed it and the outer walk was mid-flight when it did.
+	CHECK(*bParkedAliveAtPumpEntry);
+	CHECK(!ParkedLiveness->IsValid());
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server serves a second connection while a handler pumps the engine loop", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<bool> bSecondHandlerRan = MakeShared<bool>(false);
+	TSharedPtr<bool> bSecondHandlerRanDuringPump = MakeShared<bool>(false);
+	TSharedPtr<int32> PumpIterations = MakeShared<int32>(0);
+
+	FHttpServerModule* ModuleCapture = HttpServerModule;
+	const float NestedTickFrequency = TickFrequency;
+
+	// Stands in for a tool that runs slow work and drives the module tick itself.
+	StartServerWithHandler(FHttpPath(TEXT("/pumping")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([ModuleCapture, NestedTickFrequency, PumpIterations, bSecondHandlerRan, bSecondHandlerRanDuringPump](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		// Cleared here so a second connection served BEFORE this handler ran cannot satisfy the assertion below.
+		*bSecondHandlerRan = false;
+
+		for (int32 Index = 0; Index < 120; ++Index)
+		{
+			++(*PumpIterations);
+			ModuleCapture->Tick(NestedTickFrequency);
+			FPlatformProcess::Sleep(NestedTickFrequency);
+		}
+
+		// Sampling before return proves that the second connection was served while this handler was still running.
+		*bSecondHandlerRanDuringPump = *bSecondHandlerRan;
+
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("pumped")), TEXT("text/plain")));
+		return true;
+	}));
+
+	FHttpRouteHandle SecondRoute = HttpRouter->BindRoute(FHttpPath(TEXT("/served")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([bSecondHandlerRan](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		*bSecondHandlerRan = true;
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("served")), TEXT("text/plain")));
+		return true;
+	}));
+	REQUIRE(SecondRoute.IsValid());
+	ON_SCOPE_EXIT{ if (SecondRoute.IsValid()) { HttpRouter->UnbindRoute(SecondRoute); } };
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+
+	FSocket* PumpingClient = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(PumpingClient != nullptr);
+	ON_SCOPE_EXIT{ if (PumpingClient != nullptr) { SocketSubsystem->DestroySocket(PumpingClient); } };
+
+	FSocket* SecondClient = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(SecondClient != nullptr);
+	ON_SCOPE_EXIT{ if (SecondClient != nullptr) { SocketSubsystem->DestroySocket(SecondClient); } };
+
+	// Both requests must be on the wire before ticking so the nested pump can serve the second connection.
+	SendRequest(PumpingClient, TEXT("GET /pumping HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	SendRequest(SecondClient, TEXT("GET /served HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString PumpingOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		PumpingOutput += ReadAvailable(PumpingClient, 0.01f);
+		return PumpingOutput.Contains(TEXT("pumped"));
+	});
+
+	REQUIRE(*PumpIterations > 0);
+	REQUIRE(PumpingOutput.Contains(TEXT("pumped")));
+
+	FString SecondOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		SecondOutput += ReadAvailable(SecondClient, 0.01f);
+		return SecondOutput.Contains(TEXT("served"));
+	});
+	CHECK(SecondOutput.Contains(TEXT("served")));
+
+	// The point of the test: a handler pumping the loop must not starve another connection of service.
+	CHECK(*bSecondHandlerRanDuringPump);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server survives a handler that binds a new port while ticking", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<bool> bRouterCreated = MakeShared<bool>(false);
+	FHttpServerModule* ModuleCapture = HttpServerModule;
+	const uint32 OtherPort = LocalHttpServerPort + 1;
+
+	// Binding a fresh port inside this handler changes the listener map while the module is walking it.
+	StartServerWithHandler(FHttpPath(TEXT("/new_listener")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([ModuleCapture, OtherPort, bRouterCreated](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		*bRouterCreated = ModuleCapture->GetHttpRouter(OtherPort).IsValid();
+
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("bound")), TEXT("text/plain")));
+		return true;
+	}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ if (ClientSocket != nullptr) { SocketSubsystem->DestroySocket(ClientSocket); } };
+
+	SendRequest(ClientSocket, TEXT("GET /new_listener HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("bound"));
+	});
+
+	CHECK(*bRouterCreated);
+	CHECK(Output.Contains(TEXT("bound")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server unwinds when a declining handler loses its connection", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+
+	TSharedPtr<FSocket*> ClientSlot = MakeShared<FSocket*>(nullptr);
+	TSharedPtr<bool> bHandlerInvoked = MakeShared<bool>(false);
+	TSharedPtr<bool> bLivenessValidAtEntry = MakeShared<bool>(false);
+	TSharedPtr<bool> bDestroyedBeforeDecline = MakeShared<bool>(false);
+	TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+
+	FHttpServerModule* ModuleCapture = HttpServerModule;
+	const float NestedTickFrequency = TickFrequency;
+
+	FHttpRouteOptions RouteOptions;
+	RouteOptions.bDetectClientDisconnect = true;
+
+	// Declining after its own connection died is the one path `ProcessRequest`'s Destroyed check exists for, because an accepting handler breaks out of the loop before reaching it.
+	StartServerWithHandler(FHttpPath(TEXT("/decline")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([SocketSubsystem, ClientSlot, bHandlerInvoked, bLivenessValidAtEntry, bDestroyedBeforeDecline, Liveness, ModuleCapture, NestedTickFrequency](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		*bHandlerInvoked = true;
+		*Liveness = Request.ConnectionLiveness.Get(TWeakPtr<const FHttpConnectionLiveness>());
+
+		// Without this an unstamped token reads as expired and the decline assertion below passes for the wrong reason.
+		*bLivenessValidAtEntry = Liveness->IsValid();
+
+		if (*ClientSlot != nullptr)
+		{
+			SocketSubsystem->DestroySocket(*ClientSlot);
+			*ClientSlot = nullptr;
+		}
+
+		for (int32 Index = 0; Index < 60; ++Index)
+		{
+			ModuleCapture->Tick(NestedTickFrequency);
+			FPlatformProcess::Sleep(NestedTickFrequency);
+		}
+
+		*bDestroyedBeforeDecline = !Liveness->IsValid();
+
+		return false;
+	}), RouteOptions);
+
+	*ClientSlot = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(*ClientSlot != nullptr);
+	ON_SCOPE_EXIT
+	{
+		if (*ClientSlot != nullptr)
+		{
+			SocketSubsystem->DestroySocket(*ClientSlot);
+			*ClientSlot = nullptr;
+		}
+	};
+
+	SendRequest(*ClientSlot, TEXT("GET /decline HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		return *bHandlerInvoked;
+	});
+
+	CHECK(*bHandlerInvoked);
+	CHECK(*bLivenessValidAtEntry);
+
+	// Without this the handler declined on a live connection, which the accepting path already covers.
+	CHECK(*bDestroyedBeforeDecline);
+
+	// Reaching here at all is the assertion: without the guard the decline path asserts the parked state.
+	for (int32 Index = 0; Index < 10; ++Index)
+	{
+		HttpServerModule->Tick(TickFrequency);
+	}
 }
 
 #endif // UE_HTTP_SUPPORT_LOCAL_SERVER

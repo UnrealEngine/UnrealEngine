@@ -19,9 +19,12 @@ public class ModelContextProtocolEngineTests : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"HTTPServer",
 				"Json",
 				"ModelContextProtocol",
 				"ModelContextProtocolEngine"
 			});
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "..", "ModelContextProtocol", "Private", "Tests"));
 	}
 }

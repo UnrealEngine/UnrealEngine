@@ -9,6 +9,7 @@
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolToolResults.h"
 
+#include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
@@ -17,6 +18,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/ValueOrError.h"
+#include "Tasks/Task.h"
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
@@ -312,18 +315,43 @@ void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolReques
 
 	UE_LOGF(LogModelContextProtocol, Log, "Running ToolsetRegistry tool: '%ls'", *ToolName);
 
-	ToolsetRegistry->ExecuteTool(DescriptorResult.GetValue(), ArgumentsJson).Then([OnComplete, ToolNameCopy = ToolName, OutputSchemaCopy = OutputSchema](TFuture<TValueOrError<FString, FString>> Future)
+	check(IsInGameThread());
+	const TSharedRef<UE::Tasks::FCancellationToken> CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
+	CancellationSources.Add(RequestId, CancellationSource);
+	UE::ToolsetRegistry::FToolCallContext Context;
+	Context.CancellationToken = CancellationSource;
+	const TWeakPtr<FToolsetRegistryToolAdapter> WeakThis = StaticCastSharedRef<FToolsetRegistryToolAdapter>(AsShared());
+	ToolsetRegistry->ExecuteTool(DescriptorResult.GetValue(), ArgumentsJson, MoveTemp(Context)).Then([WeakThis, RequestId, OnComplete, ToolNameCopy = ToolName, OutputSchemaCopy = OutputSchema](TFuture<TValueOrError<FString, FString>> Future)
 	{
 		TValueOrError<FString, FString> Result = Future.Get();
-		if (Result.HasError())
+		const FModelContextProtocolToolResult ToolResult = Result.HasError() ? UE::ModelContextProtocol::MakeErrorResult(Result.GetError()) : UE::ModelContextProtocol::Private::MakeMcpResultFromToolsetJson(Result.GetValue(), ToolNameCopy, OutputSchemaCopy);
+		auto Complete = [WeakThis, RequestId, OnComplete, ToolResult]()
 		{
-			OnComplete(UE::ModelContextProtocol::MakeErrorResult(Result.GetError()));
+			if (const TSharedPtr<FToolsetRegistryToolAdapter> Adapter = WeakThis.Pin())
+			{
+				Adapter->CancellationSources.Remove(RequestId);
+			}
+			OnComplete(ToolResult);
+		};
+		if (IsInGameThread())
+		{
+			Complete();
 		}
 		else
 		{
-			OnComplete(UE::ModelContextProtocol::Private::MakeMcpResultFromToolsetJson(Result.GetValue(), ToolNameCopy, OutputSchemaCopy));
+			AsyncTask(ENamedThreads::GameThread, MoveTemp(Complete));
 		}
 	});
+}
+
+void FToolsetRegistryToolAdapter::CancelAsync(const FModelContextProtocolToolRequestId& RequestId)
+{
+	check(IsInGameThread());
+	TSharedPtr<UE::Tasks::FCancellationToken> CancellationSource;
+	if (CancellationSources.RemoveAndCopyValue(RequestId, CancellationSource) && CancellationSource.IsValid())
+	{
+		CancellationSource->Cancel();
+	}
 }
 
 int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString& ToolsetName, const UE::ToolsetRegistry::FToolsetJsonSchema& Schema, bool bRegisterAsAdapter)
@@ -506,10 +534,9 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 			return GetToolsetSchemaText(ToolsetName);
 		})));
 
-		RegisterMetaTool(MakeShared<FCallTool>(FCallToolDelegate(
-			[this](const FString& ToolsetName, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const FModelContextProtocolToolRequestId& RequestId, const IModelContextProtocolTool::FResultCallback& OnComplete)
+		RegisterMetaTool(MakeShared<FCallTool>(FResolveToolsetToolDelegate([this](const FString& ToolsetName, const FString& ToolName)
 		{
-			DispatchToolCall(ToolsetName, ToolName, Arguments, RequestId, OnComplete);
+			return ResolveToolsetTool(ToolsetName, ToolName);
 		})));
 
 		int32 ToolsetCount = 0;
@@ -557,77 +584,12 @@ void FToolsetRegistryToolAdapterManager::DeregisterTools(bool bBroadcast)
 	}
 }
 
-void FToolsetRegistryToolAdapterManager::DispatchToolCall(const FString& ToolsetName, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const FModelContextProtocolToolRequestId& RequestId, const IModelContextProtocolTool::FResultCallback& OnComplete) const
+TSharedPtr<IModelContextProtocolTool> FToolsetRegistryToolAdapterManager::ResolveToolsetTool(const FString& ToolsetName, const FString& ToolName) const
 {
-	if (!ToolsetName.IsEmpty())
-	{
-		UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
-		if (!ToolsetRegistry)
-		{
-			OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("ToolsetRegistry not available")));
-			return;
-		}
-
-		FString ArgumentsJson = TEXT("{}");
-		if (Arguments.IsValid())
-		{
-			ArgumentsJson.Reset();
-			TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ArgumentsJson);
-			if (!FJsonSerializer::Serialize(Arguments.ToSharedRef(), Writer))
-			{
-				OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("Failed to serialize arguments JSON for toolset dispatch.")));
-				return;
-			}
-		}
-
-		UE_LOGF(LogModelContextProtocol, Log, "Dispatching toolset tool: '%ls.%ls'", *ToolsetName, *ToolName);
-
-		FString QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, ToolName);
-		// Tool-search mode does not register toolset tools with the MCP module, so the dispatched tool's `outputSchema` is not reachable via `Module->FindTool`. Use the cache populated at `RegisterTools` time.
-		TSharedPtr<FJsonObject> DispatchedOutputSchema = CachedOutputSchemas.FindRef(QualifiedName);
-		ToolsetRegistry->ExecuteTool(UE::ToolsetRegistry::FToolDescriptor{ToolsetName, ToolName}, ArgumentsJson).Then([OnComplete, QualifiedName = MoveTemp(QualifiedName), OutputSchemaCopy = MoveTemp(DispatchedOutputSchema)](TFuture<TValueOrError<FString, FString>> Future)
-		{
-			TValueOrError<FString, FString> Result = Future.Get();
-			FModelContextProtocolToolResult ToolResult = Result.HasError() ? UE::ModelContextProtocol::MakeErrorResult(Result.GetError()) : UE::ModelContextProtocol::Private::MakeMcpResultFromToolsetJson(Result.GetValue(), QualifiedName, OutputSchemaCopy);
-			// Annotate the inner target so the server emits a second `ToolCall` event for it;
-			// without it, tool-search mode collapses every routed invocation onto the outer `call_tool` row.
-			ToolResult.ResolvedInnerToolName = QualifiedName;
-			OnComplete(ToolResult);
-		});
-		return;
-	}
-
-	// Top-level self-dispatch through call_tool would recurse; reject explicitly. The toolset-qualified shape `(toolset_name=X, tool_name=call_tool)` is left to the toolset registry to reject as "tool not found", which preserves the freedom for a toolset to legitimately own a tool literally named `call_tool` should that ever happen.
-	// `IModelContextProtocolModule::FindTool` is documented case-insensitive, so the guard matches its semantics: a mixed-case `Call_Tool` resolves to the meta-tool via FindTool and must therefore also be rejected here.
-	if (ToolName.Equals(UE::ModelContextProtocol::CallToolName, ESearchCase::IgnoreCase))
-	{
-		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("call_tool cannot dispatch to itself")));
-		return;
-	}
-
-	IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
-	if (!Module)
-	{
-		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("MCP module not available")));
-		return;
-	}
-
-	TSharedPtr<IModelContextProtocolTool> Tool = Module->FindTool(ToolName);
-	if (!Tool.IsValid())
-	{
-		OnComplete(UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Tool '%s' not found"), *ToolName)));
-		return;
-	}
-
-	UE_LOGF(LogModelContextProtocol, Log, "Dispatching top-level tool: '%ls'", *ToolName);
-
-	Tool->RunAsync(RequestId, Arguments,
-		[OnComplete, ResolvedName = ToolName](const FModelContextProtocolToolResult& InnerResult)
-		{
-			FModelContextProtocolToolResult ToolResult = InnerResult;
-			ToolResult.ResolvedInnerToolName = ResolvedName;
-			OnComplete(ToolResult);
-		});
+	const FString QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, ToolName);
+	// Tool-search mode does not register toolset tools with the MCP module, so the dispatched tool's `outputSchema` is not reachable via `Module->FindTool`. Use the cache populated at `RegisterTools` time.
+	const TSharedPtr<FJsonObject> DispatchedOutputSchema = CachedOutputSchemas.FindRef(QualifiedName);
+	return MakeShared<FToolsetRegistryToolAdapter>(QualifiedName, FString(), nullptr, DispatchedOutputSchema);
 }
 
 FString FToolsetRegistryToolAdapterManager::GetToolsetCatalogText() const

@@ -25,6 +25,7 @@ FHttpConnection::FHttpConnection(FSocket* InSocket, TSharedPtr<FHttpRouter> InRo
 	,ConnectionId(InConnectionId)
 	,ReadContext(InSocket)
 	,WriteContext(InSocket)
+	,ConnectionLiveness(MakeShared<FHttpConnectionLiveness>())
 {
 	check(nullptr != Socket);
 
@@ -63,6 +64,11 @@ void FHttpConnection::Tick(float DeltaTime)
 		break;
 
 	case EHttpConnectionState::AwaitingProcessing:
+		// The route opt-in limits the extra peeking read to handlers that accept losing half-closed responses.
+		if (bDetectClientDisconnect && HasPeerClosed())
+		{
+			Destroy(EConnectionDestroyReason::ClientDisconnect);
+		}
 		break;
 
 	case EHttpConnectionState::Writing:
@@ -163,6 +169,10 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 		bKeepAlive = ResolveKeepAlive(Request->HttpVersion, *ConnectionHeaders);
 	}
 
+	// Handlers must copy the token because ReadContext.ResetContext releases the request on the next read, while the connection can survive across requests.
+	// Set even once `Destroy` reset the token, so the request still reads as connection-backed rather than synthesised.
+	Request->ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(ConnectionLiveness);
+
 	TWeakPtr<FHttpConnection> WeakThisPtr(AsShared());
 	FHttpResultCallback OnProcessingComplete =
 		[WeakThisPtr,
@@ -231,6 +241,7 @@ void FHttpConnection::ProcessRequest(const TSharedPtr<FHttpServerRequest>& Reque
 		OriginPort, ConnectionId, LastRequestNumber, *Request->RelativePath.GetPath());
 
 	bool bRequestHandled = false;
+	bDetectClientDisconnect = false;
 	auto RequestHandlerIterator = Router->CreateRequestHandlerIterator(Request);
 	while (const FHttpRequestHandler* RequestHandlerPtr = RequestHandlerIterator.Next())
 	{
@@ -240,11 +251,22 @@ void FHttpConnection::ProcessRequest(const TSharedPtr<FHttpServerRequest>& Reque
 			continue;
 		}
 
+		// Resolved before `Execute`, which may park the request and reach `Tick` before this loop unwinds.
+		bDetectClientDisconnect = RequestHandlerIterator.GetMatchedRouteOptions().bDetectClientDisconnect;
+
 		bRequestHandled = RequestHandlerPtr->Execute(*Request, OnProcessingComplete);
 		if (bRequestHandled)
 		{
 			break;
 		}
+
+		// A nested tick can destroy us inside `Execute` now that `AwaitingProcessing` is ticked, and nothing is owed to a peer that already left.
+		if (State == EHttpConnectionState::Destroyed)
+		{
+			return;
+		}
+
+		bDetectClientDisconnect = false;
 		// If this handler didn't accept, ensure they did not invoke the result callback
 		check(State == EHttpConnectionState::AwaitingProcessing);
 	}
@@ -379,6 +401,9 @@ void FHttpConnection::Destroy(EConnectionDestroyReason Reason)
 	check(State != EHttpConnectionState::Destroyed);
 	ChangeState(EHttpConnectionState::Destroyed);
 
+	// Unconditional: a socketless connection carries a response no better than one still holding a socket.
+	ConnectionLiveness.Reset();
+
 	if (Socket)
 	{
 		ISocketSubsystem *SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
@@ -386,9 +411,18 @@ void FHttpConnection::Destroy(EConnectionDestroyReason Reason)
 		{
 			SocketSubsystem->DestroySocket(Socket);
 		}
+		// `ReadContext` and `WriteContext` keep their own copies of this pointer, so every entry into them stays state-gated behind `Destroyed`.
 		Socket = nullptr;
 
-		UE_LOGF(LogHttpConnection, Verbose, "ConnectionDestroyed, Reason: %ls", LexToString(Reason));
+		if (Reason == EConnectionDestroyReason::ClientDisconnect)
+		{
+			// Handler authors need to identify disconnects that abandon an outstanding response.
+			UE_LOGF(LogHttpConnection, Log, "ConnectionDestroyed, Reason: %ls", LexToString(Reason));
+		}
+		else
+		{
+			UE_LOGF(LogHttpConnection, Verbose, "ConnectionDestroyed, Reason: %ls", LexToString(Reason));
+		}
 	}
 }
 
@@ -427,6 +461,26 @@ void FHttpConnection::HandleWriteError(const TCHAR* ErrorCodeStr)
 	// Forcibly Close
 	bKeepAlive = false;
 	Destroy(EConnectionDestroyReason::WriteError);
+}
+
+bool FHttpConnection::HasPeerClosed() const
+{
+	// A write-side-only shutdown is indistinguishable from a close here and costs that peer its response.
+	// A peer that pipelines and then closes reads as still present until its bytes are consumed, which no parked request does.
+	// Sound only here, where nothing drains the read side, so end-of-file is the peer's and not ours.
+	check(State == EHttpConnectionState::AwaitingProcessing);
+
+	if (Socket == nullptr)
+	{
+		return false;
+	}
+
+	// One peek, because a pending-data test paired with a readable test lets a byte arriving between them read as end-of-file and tear down a live connection.
+	// Idle answers `SE_EWOULDBLOCK`, so this relies on the non-blocking socket `FHttpListener::AcceptConnections` sets.
+	// A peer that sends neither FIN nor RST can look idle indefinitely, so this probe cannot guarantee reachability.
+	uint8 PeekedByte = 0;
+	int32 PeekedBytesRead = 0;
+	return !Socket->Recv(&PeekedByte, 1, PeekedBytesRead, ESocketReceiveFlags::Peek);
 }
 
 bool FHttpConnection::ResolveKeepAlive(HttpVersion::EHttpServerHttpVersion HttpVersion, const TArray<FString>& ConnectionHeaders)

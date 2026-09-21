@@ -6,10 +6,22 @@
 #include "ModelContextProtocolToolResults.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 
+#include "Async/Async.h"
+#include "Containers/StringConv.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "IModelContextProtocolModule.h"
 #include "HttpResultCallback.h"
+#include "HttpServerModule.h"
+#include "HttpServerRequest.h"
 #include "HttpServerResponse.h"
+#include "IPAddress.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "SocketSubsystem.h"
+#include "Sockets.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
@@ -529,6 +541,424 @@ void FModelContextProtocolServerGetUrlTests::Define()
 	});
 }
 
+// Releasing the connection token lets these tests signal teardown without relying on a failed response write.
+
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerDisconnectSweepTests, "AIAssistant.ModelContextProtocol.Server.DisconnectSweep", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+	bool bPreviousToolSearch = false;
+END_DEFINE_SPEC(FModelContextProtocolServerDisconnectSweepTests)
+
+void FModelContextProtocolServerDisconnectSweepTests::Define()
+{
+	using namespace UE::ModelContextProtocol;
+	BeforeEach([this]()
+	{
+		UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+		bPreviousToolSearch = Settings->bEnableToolSearch;
+		Settings->bEnableToolSearch = true;
+		OnToolSearchEnabledChanged().Broadcast();
+	});
+	AfterEach([this]()
+	{
+		GetMutableDefault<UModelContextProtocolSettings>()->bEnableToolSearch = bPreviousToolSearch;
+		OnToolSearchEnabledChanged().Broadcast();
+	});
+
+	It("cancels a tool whose connection died, and not before it dies", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		TSharedPtr<FHttpConnectionLiveness> ConnectionLiveness = MakeShared<FHttpConnectionLiveness>();
+		const TSharedPtr<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		const FModelContextProtocolToolRequestId InjectedRequestId = FServerAccessor::AddInitializedSessionWithTool(Server, TEXT("disconnect-sweep-session"), MockTool, FHttpResultCallback(), FHttpResultCallback(), ConnectionLiveness);
+
+		FServerAccessor::Tick(Server, 0.016f);
+		TestFalse("CancelAsync not called while the connection is alive", MockTool->bCancelAsyncCalled);
+
+		// Releasing the only strong reference is what `FHttpConnection::Destroy` does on a failed write.
+		ConnectionLiveness.Reset();
+
+		FServerAccessor::Tick(Server, 0.016f);
+
+		TestTrue("CancelAsync fired once the token expired", MockTool->bCancelAsyncCalled);
+		TestTrue("CancelAsync received the injected request id", MockTool->LastCancelledRequestId == InjectedRequestId);
+		TestTrue("Session outlives the request, because the connection died and not the session", FServerAccessor::HasSession(Server, TEXT("disconnect-sweep-session")));
+	});
+
+	It("leaves a request alone when it carries no connection liveness token", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		const TSharedPtr<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		FServerAccessor::AddInitializedSessionWithTool(Server, TEXT("no-token-session"), MockTool);
+
+		FServerAccessor::Tick(Server, 0.016f);
+
+		TestFalse("A synthesised context is not mistaken for a dead connection", MockTool->bCancelAsyncCalled);
+	});
+
+	It("carries the token from a real request through dispatch, not just from an injected context", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		// The other cases write the context directly, so only this one covers the dispatch-time copy that joins the two modules.
+		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+
+		// Without this the call completes inside RunAsync and leaves the sweep nothing to find, passing regardless.
+		MockTool->bDeferCompletion = true;
+
+		IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+		Module.AddTool(MockTool);
+		ON_SCOPE_EXIT
+		{
+			Module.RemoveTool(MockTool);
+			MockTool->CompleteAllDeferred();
+		};
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("accessor-connection-join-session"));
+		const TSharedPtr<FJsonValue> RequestId = MakeShared<FJsonValueString>(TEXT("connection-join-call"));
+
+		// Stamped the way `FHttpConnection::CompleteRead` stamps it, so the dispatch-time copy is what is under test.
+		TSharedPtr<FHttpConnectionLiveness> Liveness = MakeShared<FHttpConnectionLiveness>();
+		FHttpServerRequest Request;
+		Request.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(Liveness);
+		TestTrue("The real request dispatched", FServerAccessor::RunToolCall(Server, Session, RequestId, MockTool->GetName(), Request));
+		TestEqual("The tool started one invocation", MockTool->DeferredCompletions.Num(), 1);
+		TestEqual("The request is active before disconnect", Session->ActiveRequests.Num(), 1);
+		Request.ConnectionLiveness.Reset();
+		FServerAccessor::Tick(Server, 0.016f);
+		TestFalse("Resetting the request leaves its copied token alive", MockTool->bCancelAsyncCalled);
+
+		// The connection going away is the only signal, so nothing else tells the server this call is abandoned.
+		Liveness.Reset();
+		FServerAccessor::Tick(Server, 0.016f);
+		TestTrue("The request left ActiveRequests after the connection dropped", Session->ActiveRequests.IsEmpty());
+
+		// The proof of cancellation, because a call that merely completed would also leave `ActiveRequests`.
+		TestTrue("CancelAsync reached a tool dispatched from a real request", MockTool->bCancelAsyncCalled);
+		MockTool->CompleteDeferredByOrder(0);
+		TestTrue("Completion drained the cancellation marker", Session->CancelledRequestsPendingCompletion.IsEmpty());
+	});
+
+	It(TEXT("discards a disconnected worker result before the sweep and releases invocation ownership"), [this]()
+	{
+		int32 ResponseCount = 0;
+		FModelContextProtocolServer Server;
+		const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+		Tool->Name = TEXT("disconnected_worker_completion");
+		Tool->bDeferCompletion = true;
+		IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+		Module.AddTool(Tool);
+		ON_SCOPE_EXIT
+		{
+			Module.RemoveTool(Tool);
+			Tool->CompleteAllDeferred();
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		};
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("disconnected-worker-session"));
+		const TSharedPtr<FJsonValue> RequestId = MakeShared<FJsonValueNumber>(1);
+		TSharedPtr<FHttpConnectionLiveness> Connection = MakeShared<FHttpConnectionLiveness>();
+		FHttpServerRequest Request;
+		Request.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(Connection);
+		const FHttpResultCallback OnComplete = [&ResponseCount](TUniquePtr<FHttpServerResponse>&&) { ++ResponseCount; };
+		TestTrue(TEXT("The connection-backed request dispatched"), FServerAccessor::RunToolCall(Server, Session, RequestId, Tool->Name, Request, nullptr, OnComplete));
+		if (!TestEqual(TEXT("The tool started one deferred invocation"), Tool->DeferredCompletions.Num(), 1))
+		{
+			return;
+		}
+		IModelContextProtocolTool::FResultCallback RetainedCompletion = Tool->DeferredCompletions[0].Completion;
+		Async(EAsyncExecution::ThreadPool, [&Tool]() { Tool->CompleteDeferredByOrder(0); }).Wait();
+		TestEqual(TEXT("Worker completion has not delivered its result"), ResponseCount, 0);
+		TestEqual(TEXT("The invocation still awaits game-thread completion"), Session->ActiveRequests.Num(), 1);
+		Module.RemoveTool(Tool);
+		Connection.Reset();
+		const FModelContextProtocolToolContext* Context = Session->ActiveRequests.Find(FModelContextProtocolToolRequestId(RequestId));
+		if (!TestNotNull(TEXT("The queued invocation remains active"), Context) || !TestTrue(TEXT("The queued invocation carries its connection token"), Context->ConnectionLiveness.IsSet()))
+		{
+			return;
+		}
+		TestFalse(TEXT("The copied connection token expired"), Context->ConnectionLiveness.GetValue().IsValid());
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		TestEqual(TEXT("The disconnected result produces no response"), ResponseCount, 0);
+		TestTrue(TEXT("Completion removes the active invocation before the sweep"), Session->ActiveRequests.IsEmpty());
+		TestTrue(TEXT("Completion leaves no cancellation reservation"), Session->CancelledRequestsPendingCompletion.IsEmpty());
+		TestFalse(TEXT("Completed work receives no cancellation"), Tool->bCancelAsyncCalled);
+		TestTrue(TEXT("Completion releases the tool while a callback copy remains"), Tool.IsUnique());
+		FServerAccessor::Tick(Server, 0.016f);
+		TestFalse(TEXT("The later sweep does not cancel completed work"), Tool->bCancelAsyncCalled);
+		Async(EAsyncExecution::ThreadPool, [RetainedCompletion = MoveTemp(RetainedCompletion)]() mutable { RetainedCompletion = nullptr; }).Wait();
+		Module.AddTool(Tool);
+		Tool->bDeferCompletion = false;
+		Tool->bRunAsyncCalled = false;
+		TestTrue(TEXT("The client can reuse its completed request id"), FServerAccessor::RunToolCall(Server, Session, RequestId, Tool->Name, FHttpServerRequest(), nullptr, OnComplete));
+		TestTrue(TEXT("The reused request id starts another invocation"), Tool->bRunAsyncCalled);
+		TestEqual(TEXT("A request without a connection still receives its result"), ResponseCount, 1);
+		Connection = MakeShared<FHttpConnectionLiveness>();
+		Request.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(Connection);
+		TestTrue(TEXT("A connected request still dispatches"), FServerAccessor::RunToolCall(Server, Session, RequestId, Tool->Name, Request, nullptr, OnComplete));
+		TestEqual(TEXT("A connected request still receives its result"), ResponseCount, 2);
+		TestTrue(TEXT("All completed invocations leave the active map"), Session->ActiveRequests.IsEmpty());
+	});
+
+	It("cancels a tool without progress when its actual POST client disconnects", [this]()
+	{
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		TestNotNull("The socket subsystem is available", SocketSubsystem);
+		if (SocketSubsystem == nullptr)
+		{
+			return;
+		}
+		IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+		const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+		Tool->Name = TEXT("disconnect_post_socket_tool");
+		Tool->bCompleteOnCancel = true;
+		Module.AddTool(Tool);
+		ON_SCOPE_EXIT { Module.RemoveTool(Tool); };
+		FModelContextProtocolServer Server;
+		ON_SCOPE_EXIT { Tool->CompleteAllDeferred(); };
+		AddExpectedError(TEXT("Licensed Technology under the UE EULA"), EAutomationExpectedErrorFlags::Contains, 1);
+		Server.Start(15883, TEXT("/mcp-disconnect-test"));
+		if (!TestTrue("The test server started", Server.IsRunning()))
+		{
+			return;
+		}
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("disconnect-post-socket"));
+		FUniqueSocket ClientSocket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("McpDisconnectTestClient"));
+		TestTrue("The client socket was created", ClientSocket.IsValid());
+		if (!ClientSocket)
+		{
+			return;
+		}
+		const TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
+		Address->SetLoopbackAddress();
+		Address->SetPort(Server.GetPort());
+		if (!TestTrue("The client connected to the actual listener", ClientSocket->Connect(*Address)))
+		{
+			return;
+		}
+		const FString Body = FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":{}}}"), *Tool->Name);
+		const FTCHARToUTF8 BodyUtf8(*Body);
+		const FString Request = FString::Printf(TEXT("POST /mcp-disconnect-test HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nMcp-Session-Id: %s\r\nContent-Length: %d\r\n\r\n%s"), *Session->ID, BodyUtf8.Length(), *Body);
+		const FTCHARToUTF8 RequestUtf8(*Request);
+		int32 BytesSent = 0;
+		if (!TestTrue("The client sent its POST request", ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent)) || !TestEqual("The complete POST request was sent", BytesSent, RequestUtf8.Length()))
+		{
+			return;
+		}
+		const auto TickUntil = [&Server](TFunctionRef<bool()> IsComplete)
+		{
+			const double Deadline = FPlatformTime::Seconds() + 5.0;
+			while (!IsComplete() && FPlatformTime::Seconds() < Deadline)
+			{
+				FHttpServerModule::Get().Tick(0.001f);
+				FServerAccessor::Tick(Server, 0.001f);
+				FPlatformProcess::Sleep(0.001f);
+			}
+		};
+		TickUntil([&Tool]() { return Tool->bRunAsyncCalled; });
+		if (!TestEqual("The actual POST route dispatched one deferred call", Tool->DeferredCompletions.Num(), 1))
+		{
+			return;
+		}
+		TestEqual("The tool stays active while its client is connected", Session->ActiveRequests.Num(), 1);
+		TestFalse("The connected tool receives no cancellation", Tool->bCancelAsyncCalled);
+		ClientSocket.Reset();
+		TickUntil([&Tool]() { return Tool->bCancelAsyncCalled; });
+		TestTrue("Disconnect cancels the tool before server teardown", Tool->bCancelAsyncCalled);
+		TestTrue("The disconnected request retired", Session->ActiveRequests.IsEmpty());
+		TestTrue("The cancelled tool completed and drained its marker", Session->CancelledRequestsPendingCompletion.IsEmpty());
+		TestTrue("The session survives its connection", FServerAccessor::HasSession(Server, Session->ID));
+	});
+
+	It("does not cancel a live replacement dispatched during another cancellation", [this]()
+	{
+		IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+		const TSharedRef<FMockModelContextProtocolTool> FirstTool = MakeShared<FMockModelContextProtocolTool>();
+		const TSharedRef<FMockModelContextProtocolTool> SecondTool = MakeShared<FMockModelContextProtocolTool>();
+		FirstTool->Name = TEXT("disconnect_reentry_first");
+		SecondTool->Name = TEXT("disconnect_reentry_second");
+		FirstTool->bDeferCompletion = true;
+		SecondTool->bDeferCompletion = true;
+		Module.AddTool(FirstTool);
+		Module.AddTool(SecondTool);
+		ON_SCOPE_EXIT
+		{
+			Module.RemoveTool(FirstTool);
+			Module.RemoveTool(SecondTool);
+		};
+		FModelContextProtocolServer Server;
+		ON_SCOPE_EXIT
+		{
+			FirstTool->CompleteAllDeferred();
+			SecondTool->CompleteAllDeferred();
+		};
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("disconnect-reentry"));
+		TSharedPtr<FHttpConnectionLiveness> Disconnected = MakeShared<FHttpConnectionLiveness>();
+		const TSharedPtr<FHttpConnectionLiveness> Connected = MakeShared<FHttpConnectionLiveness>();
+		FHttpServerRequest OldRequest;
+		OldRequest.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(Disconnected);
+		FHttpServerRequest NewRequest;
+		NewRequest.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(Connected);
+		const TSharedPtr<FJsonValue> FirstId = MakeShared<FJsonValueNumber>(1);
+		const TSharedPtr<FJsonValue> SecondId = MakeShared<FJsonValueNumber>(2);
+		FServerAccessor::RunToolCall(Server, Session, FirstId, FirstTool->Name, OldRequest);
+		FServerAccessor::RunToolCall(Server, Session, SecondId, SecondTool->Name, OldRequest);
+		if (!TestEqual("First request reached its tool", FirstTool->DeferredCompletions.Num(), 1) || !TestEqual("Second request reached its tool", SecondTool->DeferredCompletions.Num(), 1))
+		{
+			return;
+		}
+		const uint64 OldSerial = SecondTool->LastRunAsyncRequestId.InvocationSerial;
+		// The first cancellation must replace the other request before the sweep reaches its captured entry.
+		Session->ActiveRequests.KeySort([](const FModelContextProtocolToolRequestId& Left, const FModelContextProtocolToolRequestId& Right)
+		{
+			return Left.RequestId->AsNumber() < Right.RequestId->AsNumber();
+		});
+		FirstTool->CancelFunction = [&](const FModelContextProtocolToolRequestId&)
+		{
+			SecondTool->CompleteDeferredByOrder(0);
+			FServerAccessor::RunToolCall(Server, Session, SecondId, SecondTool->Name, NewRequest);
+		};
+		ON_SCOPE_EXIT { FirstTool->CancelFunction = nullptr; };
+		Disconnected.Reset();
+		FServerAccessor::Tick(Server, 0.016f);
+		TestTrue("First disconnected request was cancelled", FirstTool->bCancelAsyncCalled);
+		TestEqual("Second tool ran its replacement", SecondTool->DeferredCompletions.Num(), 2);
+		TestTrue("The replacement has a new invocation serial", SecondTool->LastRunAsyncRequestId.InvocationSerial != OldSerial);
+		TestFalse("The sweep leaves the replacement running", SecondTool->bCancelAsyncCalled);
+		TestTrue("The live replacement remains active", Session->ActiveRequests.Contains(FModelContextProtocolToolRequestId(SecondId)));
+		SecondTool->CompleteDeferredByOrder(1);
+		FirstTool->CompleteDeferredByOrder(0);
+	});
+
+	It("forwards cancellation through call_tool to the original invocation", [this]()
+	{
+		IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+		if (!TestTrue("Tool search registered call_tool", Module.FindTool(TEXT("call_tool")).IsValid()))
+		{
+			return;
+		}
+		const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+		Tool->Name = TEXT("disconnect_wrapped_tool");
+		Tool->bCompleteOnCancel = true;
+		const TSharedRef<FMockModelContextProtocolTool> ReplacementTool = MakeShared<FMockModelContextProtocolTool>();
+		ReplacementTool->Name = Tool->Name;
+		Module.AddTool(Tool);
+		ON_SCOPE_EXIT
+		{
+			Module.RemoveTool(Tool);
+			Module.RemoveTool(ReplacementTool);
+		};
+		FModelContextProtocolServer Server;
+		ON_SCOPE_EXIT { Tool->CompleteAllDeferred(); };
+		const TSharedRef<FModelContextProtocolSession> FirstSession = FServerAccessor::AddInitializedSession(Server, TEXT("wrapped-first"));
+		const TSharedRef<FModelContextProtocolSession> SecondSession = FServerAccessor::AddInitializedSession(Server, TEXT("wrapped-second"));
+		const TSharedPtr<FJsonValue> ClientId = MakeShared<FJsonValueNumber>(1);
+		const TSharedPtr<FJsonObject> Arguments = MakeShared<FJsonObject>();
+		Arguments->SetStringField(TEXT("tool_name"), Tool->Name);
+		TSharedPtr<FHttpConnectionLiveness> Disconnected = MakeShared<FHttpConnectionLiveness>();
+		FHttpServerRequest SecondRequest;
+		SecondRequest.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(Disconnected);
+		FServerAccessor::RunToolCall(Server, FirstSession, ClientId, TEXT("call_tool"), FHttpServerRequest(), Arguments);
+		FServerAccessor::RunToolCall(Server, SecondSession, ClientId, TEXT("call_tool"), SecondRequest, Arguments);
+		if (!TestEqual("Both wrapped calls reached the inner tool", Tool->DeferredCompletions.Num(), 2))
+		{
+			return;
+		}
+		const FModelContextProtocolToolRequestId SecondInvocation = Tool->DeferredCompletions[1].RequestId;
+		Module.RemoveTool(Tool);
+		Module.AddTool(ReplacementTool);
+		Disconnected.Reset();
+		FServerAccessor::Tick(Server, 0.016f);
+		TestTrue("Cancellation reached the original inner tool", Tool->bCancelAsyncCalled);
+		TestTrue("Cancellation selected the disconnected session", Tool->LastCancelledRequestId == SecondInvocation);
+		TestTrue("The first session's inner call remains pending", static_cast<bool>(Tool->DeferredCompletions[0].Completion));
+		TestFalse("The second session completed during cancellation", static_cast<bool>(Tool->DeferredCompletions[1].Completion));
+		TestFalse("A replacement registration receives no cancellation", ReplacementTool->bCancelAsyncCalled);
+		TestTrue("The synchronous completion drained the cancellation marker", SecondSession->CancelledRequestsPendingCompletion.IsEmpty());
+		Tool->CompleteDeferredByOrder(0);
+		TestTrue("The first session completed normally", FirstSession->ActiveRequests.IsEmpty());
+	});
+
+	It("cleans up a wrapped call completed on a worker thread", [this]()
+	{
+		IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+		const TSharedPtr<IModelContextProtocolTool> CallTool = Module.FindTool(TEXT("call_tool"));
+		if (!TestTrue("Tool search registered call_tool", CallTool.IsValid()))
+		{
+			return;
+		}
+		const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+		Tool->Name = TEXT("wrapped_worker_completion");
+		Tool->bDeferCompletion = true;
+		Module.AddTool(Tool);
+		ON_SCOPE_EXIT { Module.RemoveTool(Tool); };
+		const FModelContextProtocolToolRequestId RequestId(MakeShared<FJsonValueNumber>(1), TEXT("worker-session"), 1);
+		const TSharedPtr<FJsonObject> Arguments = MakeShared<FJsonObject>();
+		Arguments->SetStringField(TEXT("tool_name"), Tool->Name);
+		bool bCompleted = false;
+		bool bCompletedOnGameThread = false;
+		FString ResolvedName;
+		ON_SCOPE_EXIT { Tool->CompleteAllDeferred(); };
+		CallTool->RunAsync(RequestId, Arguments, [&](const FModelContextProtocolToolResult& Result)
+		{
+			bCompleted = true;
+			bCompletedOnGameThread = IsInGameThread();
+			ResolvedName = Result.ResolvedInnerToolName;
+		});
+		if (!TestEqual(TEXT("The wrapped call reached the inner tool"), Tool->DeferredCompletions.Num(), 1))
+		{
+			return;
+		}
+		IModelContextProtocolTool::FResultCallback RetainedCompletion = Tool->DeferredCompletions[0].Completion;
+		Async(EAsyncExecution::ThreadPool, [&Tool]() { Tool->CompleteDeferredByOrder(0); }).Wait();
+		TestFalse(TEXT("The worker result still waits for the game thread"), bCompleted);
+		CallTool->CancelAsync(RequestId);
+		TestFalse(TEXT("An inner call with a queued result receives no cancellation"), Tool->bCancelAsyncCalled);
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		TestTrue("The wrapped result was delivered", bCompleted);
+		TestTrue("The wrapper completed on the game thread", bCompletedOnGameThread);
+		TestEqual("The result retains the inner tool name", ResolvedName, Tool->Name);
+		CallTool->CancelAsync(RequestId);
+		TestFalse("A completed inner call receives no cancellation", Tool->bCancelAsyncCalled);
+		Module.RemoveTool(Tool);
+		TestTrue(TEXT("Completion releases the tool while a callback copy remains"), Tool.IsUnique());
+		Async(EAsyncExecution::ThreadPool, [RetainedCompletion = MoveTemp(RetainedCompletion)]() mutable { RetainedCompletion = nullptr; }).Wait();
+	});
+
+	It("returns safely when cancellation destroys the server", [this]()
+	{
+		TGuardValue<float> ProgressInterval(UE::ModelContextProtocol::ProgressIntervalSeconds, 0.01f);
+		const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+		TUniquePtr<FModelContextProtocolServer> Server = MakeUnique<FModelContextProtocolServer>();
+		TSharedPtr<FHttpConnectionLiveness> Disconnected = MakeShared<FHttpConnectionLiveness>();
+		FServerAccessor::AddInitializedSessionWithTool(*Server, TEXT("destroy-during-cancel"), Tool, FHttpResultCallback(), FHttpResultCallback(), Disconnected);
+		Tool->CancelFunction = [&](const FModelContextProtocolToolRequestId&) { Server.Reset(); };
+		ON_SCOPE_EXIT { Tool->CancelFunction = nullptr; };
+		Disconnected.Reset();
+		FServerAccessor::Tick(*Server, 0.016f);
+		TestFalse("The cancellation callback destroyed the server", Server.IsValid());
+		TestTrue("Cancellation reached the tool", Tool->bCancelAsyncCalled);
+	});
+
+	It("sweeps every session, not just the first", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		TSharedPtr<FHttpConnectionLiveness> LivenessA = MakeShared<FHttpConnectionLiveness>();
+		TSharedPtr<FHttpConnectionLiveness> LivenessB = MakeShared<FHttpConnectionLiveness>();
+		const TSharedPtr<FMockModelContextProtocolTool> ToolA = MakeShared<FMockModelContextProtocolTool>();
+		const TSharedPtr<FMockModelContextProtocolTool> ToolB = MakeShared<FMockModelContextProtocolTool>();
+		FServerAccessor::AddInitializedSessionWithTool(Server, TEXT("sweep-session-a"), ToolA, FHttpResultCallback(), FHttpResultCallback(), LivenessA);
+		FServerAccessor::AddInitializedSessionWithTool(Server, TEXT("sweep-session-b"), ToolB, FHttpResultCallback(), FHttpResultCallback(), LivenessB);
+
+		LivenessA.Reset();
+		LivenessB.Reset();
+
+		FServerAccessor::Tick(Server, 0.016f);
+
+		TestTrue("ToolA cancelled", ToolA->bCancelAsyncCalled);
+		TestTrue("ToolB cancelled", ToolB->bCancelAsyncCalled);
+	});
+}
+
 // ---------------------------------------------------------------------------
 // FModelContextProtocolServerSessionTeardownTests
 //
@@ -678,6 +1108,7 @@ void FModelContextProtocolServerSessionTeardownTests::Define()
 
 		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockTool->bCompleteOnCancel = true;
+		ON_SCOPE_EXIT { MockTool->CompleteAllDeferred(); };
 
 		// The double-write hazard: the synchronous completion re-enters HandleToolResult (bailing, since DELETE unregisters the session first and FindSession fails) while the primitive also writes the terminator.
 		const TArray<FCapturedResponse> Responses =
@@ -697,6 +1128,7 @@ void FModelContextProtocolServerSessionTeardownTests::Define()
 
 		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockTool->bCompleteOnCancel = true;
+		ON_SCOPE_EXIT { MockTool->CompleteAllDeferred(); };
 
 		// The same hazard on the client-cancel path, where the session stays registered so HandleToolResult bails on the removed entry instead, and the MCP spec allows only a bodyless terminator.
 		const TArray<FCapturedResponse> Responses =
@@ -719,6 +1151,7 @@ void FModelContextProtocolServerSessionTeardownTests::Define()
 		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
 		// The invocations must park in-flight so cancellation leaves the id draining and completions are driven late.
 		MockTool->bDeferCompletion = true;
+		ON_SCOPE_EXIT { MockTool->CompleteAllDeferred(); };
 
 		// Reissued while draining it must be rejected, keeping CancelAsync unambiguous at the tool; reissued after the marker drains it must be accepted.
 		const FReissuedRequestIdRaceResult Result =
@@ -738,6 +1171,7 @@ void FModelContextProtocolServerSessionTeardownTests::Define()
 
 		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockTool->bDeferCompletion = true;
+		ON_SCOPE_EXIT { MockTool->CompleteAllDeferred(); };
 
 		// Past the cap a cancelled id goes untracked, so two invocations coexist under one id and only the serial keeps the cancelled one's result from answering the new call.
 		const FUntrackedReissueStaleCompletionResult Result =
@@ -749,6 +1183,117 @@ void FModelContextProtocolServerSessionTeardownTests::Define()
 		TestTrue("An untracked cancelled id can be reissued", Result.bReissueAccepted);
 		TestEqual("The cancelled invocation's late result is not written to the reissued call", Result.ReissuedWritesAfterStaleCompletion, 0);
 		TestEqual("The reissued call is answered by its own completion", Result.ReissuedWritesAfterOwnCompletion, 1);
+	});
+}
+
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerCancellationCapacityTests, "AIAssistant.ModelContextProtocol.Server.CancellationCapacity", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+END_DEFINE_SPEC(FModelContextProtocolServerCancellationCapacityTests)
+
+void FModelContextProtocolServerCancellationCapacityTests::Define()
+{
+	using namespace UE::ModelContextProtocol;
+
+	It(TEXT("reserves 1024 cancelled IDs, handles overflow, and recovers capacity after completion"), [this]()
+	{
+		int32 CancellationCount = 0;
+		int32 ReissuedResponseCount = 0;
+		bool bReservedIdRejected = false;
+		bool bOverflowReplacementRejected = false;
+		FModelContextProtocolServer Server;
+		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		MockTool->Name = TEXT("cancellation_capacity_test_tool");
+		MockTool->bDeferCompletion = true;
+		MockTool->CancelFunction = [&CancellationCount](const FModelContextProtocolToolRequestId&) { ++CancellationCount; };
+
+		IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+		Module.AddTool(MockTool);
+		ON_SCOPE_EXIT
+		{
+			MockTool->CompleteAllDeferred();
+			Module.RemoveTool(MockTool);
+		};
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("cancellation-capacity-session"));
+		const auto DispatchAndDisconnect = [&](int32 RequestNumber)
+		{
+			TSharedPtr<FHttpConnectionLiveness> ConnectionLiveness = MakeShared<FHttpConnectionLiveness>();
+			FHttpServerRequest Request;
+			Request.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(ConnectionLiveness);
+			FServerAccessor::RunToolCall(Server, Session, MakeShared<FJsonValueNumber>(RequestNumber), MockTool->GetName(), Request);
+			ConnectionLiveness.Reset();
+			FServerAccessor::Tick(Server, 0.0f);
+		};
+
+		for (int32 RequestNumber = 1; RequestNumber < 1024; ++RequestNumber)
+		{
+			DispatchAndDisconnect(RequestNumber);
+		}
+		TestEqual(TEXT("The table holds 1023 reservations before the boundary"), Session->CancelledRequestsPendingCompletion.Num(), 1023);
+
+		DispatchAndDisconnect(1024);
+		const TSharedPtr<FJsonValue> LastReservedId = MakeShared<FJsonValueNumber>(1024);
+		TestEqual(TEXT("The 1024th cancellation fills the table"), Session->CancelledRequestsPendingCompletion.Num(), 1024);
+		TestTrue(TEXT("The 1024th ID is reserved"), Session->CancelledRequestsPendingCompletion.Contains(FModelContextProtocolToolRequestId(LastReservedId)));
+		TestEqual(TEXT("All 1024 invocations received cancellation"), CancellationCount, 1024);
+
+		FServerAccessor::RunToolCall(Server, Session, LastReservedId, MockTool->GetName(), FHttpServerRequest(), nullptr, [&bReservedIdRejected](TUniquePtr<FHttpServerResponse>&& Response)
+		{
+			bReservedIdRejected = Response.IsValid() && Response->Code == EHttpServerResponseCodes::BadRequest;
+		});
+		TestTrue(TEXT("Reuse of the 1024th ID is rejected before completion"), bReservedIdRejected);
+		TestEqual(TEXT("The rejected call does not start another invocation"), MockTool->DeferredCompletions.Num(), 1024);
+
+		DispatchAndDisconnect(1025);
+		const TSharedPtr<FJsonValue> OverflowId = MakeShared<FJsonValueNumber>(1025);
+		TestEqual(TEXT("The 1025th cancellation does not grow the table"), Session->CancelledRequestsPendingCompletion.Num(), 1024);
+		TestFalse(TEXT("The overflow ID is unreserved"), Session->CancelledRequestsPendingCompletion.Contains(FModelContextProtocolToolRequestId(OverflowId)));
+		TestEqual(TEXT("The overflow invocation still receives cancellation"), CancellationCount, 1025);
+		TestEqual(TEXT("All 1025 invocations started"), MockTool->DeferredCompletions.Num(), 1025);
+		TestTrue(TEXT("All cancelled requests leave the active table"), Session->ActiveRequests.IsEmpty());
+
+		FServerAccessor::RunToolCall(Server, Session, OverflowId, MockTool->GetName(), FHttpServerRequest(), nullptr, [&ReissuedResponseCount](TUniquePtr<FHttpServerResponse>&&) { ++ReissuedResponseCount; });
+		TestEqual(TEXT("The unreserved ID starts a replacement invocation"), MockTool->DeferredCompletions.Num(), 1026);
+		MockTool->CompleteDeferredByOrder(1024);
+		TestEqual(TEXT("The stale overflow completion does not answer the replacement"), ReissuedResponseCount, 0);
+		TestTrue(TEXT("The replacement remains active after the stale completion"), Session->ActiveRequests.Contains(FModelContextProtocolToolRequestId(OverflowId)));
+		TestEqual(TEXT("The unreserved completion leaves existing reservations intact"), Session->CancelledRequestsPendingCompletion.Num(), 1024);
+		MockTool->CompleteDeferredByOrder(1025);
+		TestEqual(TEXT("The replacement receives its own result"), ReissuedResponseCount, 1);
+
+		MockTool->CompleteDeferredByOrder(1023);
+		TestEqual(TEXT("A reserved completion frees one table entry"), Session->CancelledRequestsPendingCompletion.Num(), 1023);
+		TestFalse(TEXT("Completion releases the 1024th ID"), Session->CancelledRequestsPendingCompletion.Contains(FModelContextProtocolToolRequestId(LastReservedId)));
+		DispatchAndDisconnect(1024);
+		TestEqual(TEXT("The released ID starts another invocation"), MockTool->DeferredCompletions.Num(), 1027);
+		TestEqual(TEXT("Cancellation uses the recovered table entry"), Session->CancelledRequestsPendingCompletion.Num(), 1024);
+		TestTrue(TEXT("The recovered entry reserves the new invocation's ID"), Session->CancelledRequestsPendingCompletion.Contains(FModelContextProtocolToolRequestId(LastReservedId)));
+		TestEqual(TEXT("The new invocation receives cancellation"), CancellationCount, 1026);
+
+		const int32 UnreservedInvocationIndex = MockTool->DeferredCompletions.Num();
+		DispatchAndDisconnect(1025);
+		TestFalse(TEXT("The next overflow invocation has no reservation"), Session->CancelledRequestsPendingCompletion.Contains(FModelContextProtocolToolRequestId(OverflowId)));
+		MockTool->CompleteDeferredByOrder(0);
+		TestEqual(TEXT("Completion frees space before the overflow ID is reused"), Session->CancelledRequestsPendingCompletion.Num(), 1023);
+		const int32 ReservedReplacementIndex = MockTool->DeferredCompletions.Num();
+		DispatchAndDisconnect(1025);
+		TestTrue(TEXT("The overflow replacement now holds a reservation"), Session->CancelledRequestsPendingCompletion.Contains(FModelContextProtocolToolRequestId(OverflowId)));
+		TestEqual(TEXT("The replacement fills the recovered slot"), Session->CancelledRequestsPendingCompletion.Num(), 1024);
+		MockTool->CompleteDeferredByOrder(UnreservedInvocationIndex);
+		TestTrue(TEXT("The old overflow completion preserves the replacement reservation"), Session->CancelledRequestsPendingCompletion.Contains(FModelContextProtocolToolRequestId(OverflowId)));
+		TestEqual(TEXT("The old completion does not free the replacement slot"), Session->CancelledRequestsPendingCompletion.Num(), 1024);
+		FServerAccessor::RunToolCall(Server, Session, OverflowId, MockTool->GetName(), FHttpServerRequest(), nullptr, [&bOverflowReplacementRejected](TUniquePtr<FHttpServerResponse>&& Response)
+		{
+			bOverflowReplacementRejected = Response.IsValid() && Response->Code == EHttpServerResponseCodes::BadRequest;
+		});
+		TestTrue(TEXT("Reuse stays blocked until the reserved replacement completes"), bOverflowReplacementRejected);
+		TestEqual(TEXT("The rejected reuse starts no invocation"), MockTool->DeferredCompletions.Num(), ReservedReplacementIndex + 1);
+		MockTool->CompleteDeferredByOrder(ReservedReplacementIndex);
+		TestFalse(TEXT("The replacement completion releases its own reservation"), Session->CancelledRequestsPendingCompletion.Contains(FModelContextProtocolToolRequestId(OverflowId)));
+		TestEqual(TEXT("The replacement completion frees its own slot"), Session->CancelledRequestsPendingCompletion.Num(), 1023);
+
+		MockTool->CompleteAllDeferred();
+		TestTrue(TEXT("All completions drain the reservation table"), Session->CancelledRequestsPendingCompletion.IsEmpty());
+		TestTrue(TEXT("No active requests remain"), Session->ActiveRequests.IsEmpty());
+		TestEqual(TEXT("Later completions do not send another replacement response"), ReissuedResponseCount, 1);
 	});
 }
 

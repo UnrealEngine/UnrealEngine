@@ -41,6 +41,24 @@ namespace UE::ModelContextProtocol::Tests
 
 namespace UE::ModelContextProtocol
 {
+	TSharedRef<FModelContextProtocolSession> FServerAccessor::AddInitializedSession(FModelContextProtocolServer& Server, const FString& SessionId)
+	{
+		const TSharedRef<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
+		Session->ID = SessionId;
+		Session->Status = EModelContextProtocolSessionStatus::Initialized;
+		Server.Sessions.Add(Session);
+		return Session;
+	}
+
+	bool FServerAccessor::RunToolCall(FModelContextProtocolServer& Server, const TSharedRef<FModelContextProtocolSession>& Session, const TSharedPtr<FJsonValue>& RequestId, const FString& ToolName, const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& Arguments, const FHttpResultCallback& OnComplete)
+	{
+		const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+		Parameters->SetStringField(TEXT("name"), ToolName);
+		Parameters->SetObjectField(TEXT("arguments"), Arguments.IsValid() ? Arguments.ToSharedRef() : MakeShared<FJsonObject>());
+		const FHttpResultCallback Complete = OnComplete.IsSet() ? OnComplete : FHttpResultCallback([](TUniquePtr<FHttpServerResponse>&&) {});
+		return Server.ProcessToolCallJsonRpcCall(Request, RequestId, Parameters, Session, Complete);
+	}
+
 	void FServerAccessor::AddInitializedSessionWithEventStream(FModelContextProtocolServer& Server, const FHttpResultCallback& StreamWrite)
 	{
 		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
@@ -52,12 +70,7 @@ namespace UE::ModelContextProtocol
 		Server.Sessions.Add(Session);
 	}
 
-	FModelContextProtocolToolRequestId FServerAccessor::AddInitializedSessionWithTool(
-		FModelContextProtocolServer& Server,
-		const FString& SessionId,
-		const TSharedPtr<IModelContextProtocolTool>& Tool,
-		const FHttpResultCallback& OnComplete,
-		const FHttpResultCallback& EventStreamWrite)
+	FModelContextProtocolToolRequestId FServerAccessor::AddInitializedSessionWithTool(FModelContextProtocolServer& Server, const FString& SessionId, const TSharedPtr<IModelContextProtocolTool>& Tool, const FHttpResultCallback& OnComplete, const FHttpResultCallback& EventStreamWrite, const TSharedPtr<FHttpConnectionLiveness>& ConnectionLiveness)
 	{
 		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
 		Session->ID = SessionId;
@@ -69,9 +82,13 @@ namespace UE::ModelContextProtocol
 		Context.OnComplete = OnComplete;
 		Context.EventStreamWrite = EventStreamWrite;
 		Context.InvocationSerial = ++Session->NextInvocationSerial;
+		if (ConnectionLiveness.IsValid())
+		{
+			Context.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(ConnectionLiveness);
+		}
 
 		Server.Sessions.Add(Session);
-		return RequestId;
+		return FModelContextProtocolToolRequestId(RequestId.RequestId, Session->ID, Context.InvocationSerial);
 	}
 
 	void FServerAccessor::ProcessDeleteRequestForSession(FModelContextProtocolServer& Server, const FString& SessionId)
