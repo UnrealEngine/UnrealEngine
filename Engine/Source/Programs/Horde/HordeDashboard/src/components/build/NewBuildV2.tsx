@@ -375,6 +375,11 @@ class BuildOptions {
       return !vcs || vcs.toLowerCase() === "perforce";
    }
 
+   // Lore specifically, not just "not Perforce": vcs is free-form, so a third VCS must not claim this mark.
+   get isLoreStream(): boolean {
+      return this.stream?.vcs?.toLowerCase() === "lore";
+   }
+
    get preflightFieldLabel(): string {
       return this.isPerforceStream ? "Shelved Change" : "Commit or Branch";
    }
@@ -2281,12 +2286,22 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
       name += " (Preview)";
    }
 
+   // Lore_Icon_{Black,White}_V1.svg, github.com/EpicGames/lore @ df18913, MIT (c) Epic Games, Inc.
+   const loreSrc = dashboard.darktheme ? "/images/lore_white.svg" : "/images/lore_black.svg";
+
    return <Modal isModeless={false} key="new_build_key" isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 700 * (options.preview ? 2 : 1), hasBeenOpened: false, top: "80px", position: "absolute" } }} className={hordeClasses.modal} onDismiss={() => { }}>
       <Stack horizontal tokens={{ childrenGap: 18 }}>
          <Stack>
             <Stack horizontal styles={{ root: { paddingLeft: 8, paddingTop: 8, paddingBottom: 8 } }}>
                <Stack grow verticalAlign="center">
-                  <Text variant="mediumPlus" styles={{ root: { fontWeight: "unset", fontFamily: "Horde Open Sans SemiBold" } }}>{name}</Text>
+                  <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 8 }}>
+                     {options.isLoreStream &&
+                        <TooltipHost content="This stream is backed by Lore version control.">
+                           {/* height not width: the mark is 603x683. display block drops the img's baseline descender space. */}
+                           <img style={{ height: 18, display: "block" }} src={loreSrc} alt="Lore" />
+                        </TooltipHost>}
+                     <Text variant="mediumPlus" styles={{ root: { fontWeight: "unset", fontFamily: "Horde Open Sans SemiBold" } }}>{name}</Text>
+                  </Stack>
                </Stack>
 
 
