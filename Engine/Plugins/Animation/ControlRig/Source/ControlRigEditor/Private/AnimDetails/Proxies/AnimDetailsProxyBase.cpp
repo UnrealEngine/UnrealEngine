@@ -844,6 +844,91 @@ FText UAnimDetailsProxyBase::GetDisplayNameText(const EElementNameDisplayMode El
 	return FText::GetEmpty();
 }
 
+TOptional<ERigControlLayeredCombineMode> UAnimDetailsProxyBase::GetLayeredCombineMode() const
+{
+	const UControlRig* ControlRig = GetControlRig();
+	const FRigControlElement* ControlElement = ControlRig ? GetControlElement() : nullptr;
+	if (!ControlRig || !ControlElement || !ControlRig->IsAdditive())
+	{
+		return {};
+	}
+
+	// A control that can be treated as additive combines with the backwards solve, which is Default.
+	// Otherwise the sequencer value replaces it, which is Override. This covers both an authored Override
+	// and a control whose type forces Override.
+	return ControlElement->CanTreatAsAdditive()
+		? ERigControlLayeredCombineMode::Default
+		: ERigControlLayeredCombineMode::Override;
+}
+
+FText UAnimDetailsProxyBase::GetLayeredCombineModeText() const
+{
+	const TOptional<ERigControlLayeredCombineMode> Mode = GetLayeredCombineMode();
+	if (!Mode.IsSet())
+	{
+		return FText::GetEmpty();
+	}
+
+	if (Mode.GetValue() == ERigControlLayeredCombineMode::Override)
+	{
+		return NSLOCTEXT("AnimDetailsProxyBase", "CombineModeOverride", "Layered Combine Mode: Override");
+	}
+
+	// Default composes as the value type implies. A scale multiplies with the backwards solve, every
+	// other type adds. Say which, so the exposed value is not a mystery.
+	const ERigControlType ControlType = GetControlRig()->GetHierarchy()->GetControlType(GetControlElement());
+	if (ControlType == ERigControlType::Scale || ControlType == ERigControlType::ScaleFloat)
+	{
+		return NSLOCTEXT("AnimDetailsProxyBase", "CombineModeDefaultMultiply",
+			"Layered Combine Mode: Default (Multiply)");
+	}
+	return NSLOCTEXT("AnimDetailsProxyBase", "CombineModeDefaultAdditive",
+		"Layered Combine Mode: Default (Additive)");
+}
+
+FText UAnimDetailsProxyBase::GetLayeredCombineModeTooltip(const TArray<UObject*>& InOuterObjects)
+{
+	TOptional<FText> CommonText;
+	bool bMixed = false;
+
+	for (const UObject* OuterObject : InOuterObjects)
+	{
+		const UAnimDetailsProxyBase* Proxy = Cast<const UAnimDetailsProxyBase>(OuterObject);
+		if (!Proxy)
+		{
+			continue;
+		}
+
+		const FText Text = Proxy->GetLayeredCombineModeText();
+		if (Text.IsEmpty())
+		{
+			continue;
+		}
+
+		if (!CommonText.IsSet())
+		{
+			CommonText = Text;
+		}
+		else if (!CommonText.GetValue().EqualTo(Text))
+		{
+			bMixed = true;
+		}
+	}
+
+	if (!CommonText.IsSet())
+	{
+		return FText::GetEmpty();
+	}
+
+	if (bMixed)
+	{
+		return NSLOCTEXT("AnimDetailsProxyBase", "CombineModeMixed",
+			"These controls use different Layered Combine Modes.");
+	}
+
+	return CommonText.GetValue();
+}
+
 void UAnimDetailsProxyBase::SetKey(const IPropertyHandle& KeyedPropertyHandle)
 {
 	using namespace UE::ControlRigEditor;

@@ -739,6 +739,7 @@ FRigElementKey FRigElementParentConstraintRef::GetParentKey() const
 FRigControlSettings::FRigControlSettings()
 	: AnimationType(ERigControlAnimationType::AnimationControl)
 	, ControlType(ERigControlType::EulerTransform)
+	, LayeredCombineMode(ERigControlLayeredCombineMode::Default)
 	, DisplayName(NAME_None)
 	, PrimaryAxis(ERigControlAxis::X)
 	, bIsCurve(false)
@@ -810,6 +811,10 @@ void FRigControlSettings::Save(FArchive& Ar)
 	Ar << FilteredChannels;
 	Ar << PreferredRotationOrder;
 	Ar << bUsePreferredRotationOrder;
+
+	static const UEnum* LayeredCombineModeEnum = StaticEnum<ERigControlLayeredCombineMode>();
+	FName LayeredCombineModeName = LayeredCombineModeEnum->GetNameByValue((int64)LayeredCombineMode);
+	Ar << LayeredCombineModeName;
 }
 
 void FRigControlSettings::Load(FArchive& Ar)
@@ -1009,6 +1014,17 @@ void FRigControlSettings::Load(FArchive& Ar)
 		bUsePreferredRotationOrder = false;
 	}
 
+	// Assets saved before this version have no combine mode. Default keeps their old behaviour.
+	LayeredCombineMode = ERigControlLayeredCombineMode::Default;
+	if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::ControlLayeredCombineMode)
+	{
+		static const UEnum* LayeredCombineModeEnum = StaticEnum<ERigControlLayeredCombineMode>();
+		FName LayeredCombineModeName;
+		Ar << LayeredCombineModeName;
+		LayeredCombineMode =
+			(ERigControlLayeredCombineMode)LayeredCombineModeEnum->GetValueByName(LayeredCombineModeName);
+	}
+
 	ShapeTransform = FTransform::Identity;
 }
 
@@ -1016,6 +1032,7 @@ uint32 GetTypeHash(const FRigControlSettings& Settings)
 {
 	uint32 Hash = GetTypeHash(Settings.ControlType);
 	Hash = HashCombine(Hash, GetTypeHash(Settings.AnimationType));
+	Hash = HashCombine(Hash, GetTypeHash(Settings.LayeredCombineMode));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.DisplayName));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.PrimaryAxis));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.bIsCurve));
@@ -1044,6 +1061,10 @@ bool FRigControlSettings::operator==(const FRigControlSettings& InOther) const
 		return false;
 	}
 	if(ControlType != InOther.ControlType)
+	{
+		return false;
+	}
+	if(LayeredCombineMode != InOther.LayeredCombineMode)
 	{
 		return false;
 	}
@@ -1330,6 +1351,10 @@ void FControlSettingsTopology::Save(FArchive& Ar)
 	Ar << FilteredChannels;
 	Ar << PreferredRotationOrder;
 	Ar << bUsePreferredRotationOrder;
+
+	static const UEnum* LayeredCombineModeEnum = StaticEnum<ERigControlLayeredCombineMode>();
+	FName LayeredCombineModeName = LayeredCombineModeEnum->GetNameByValue((int64)LayeredCombineMode);
+	Ar << LayeredCombineModeName;
 }
 
 void FControlSettingsTopology::Load(FArchive& Ar)
@@ -1385,6 +1410,17 @@ void FControlSettingsTopology::Load(FArchive& Ar)
 	Ar << FilteredChannels;
 	Ar << PreferredRotationOrder;
 	Ar << bUsePreferredRotationOrder;
+
+	// Assets saved before this version have no combine mode. Default keeps their old behaviour.
+	LayeredCombineMode = ERigControlLayeredCombineMode::Default;
+	if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::ControlLayeredCombineMode)
+	{
+		static const UEnum* LayeredCombineModeEnum = StaticEnum<ERigControlLayeredCombineMode>();
+		FName LayeredCombineModeName;
+		Ar << LayeredCombineModeName;
+		LayeredCombineMode =
+			(ERigControlLayeredCombineMode)LayeredCombineModeEnum->GetValueByName(LayeredCombineModeName);
+	}
 }
 
 // Must hash every topology-resident field of FControlSettingsTopology that HasEqualTopologyData treats as
@@ -1394,6 +1430,7 @@ uint32 GetTypeHash(const FControlSettingsTopology& Settings)
 {
 	uint32 Hash = GetTypeHash(Settings.ControlType);
 	Hash = HashCombine(Hash, GetTypeHash(Settings.AnimationType));
+	Hash = HashCombine(Hash, GetTypeHash(Settings.LayeredCombineMode));
 	Hash = HashCombine(Hash, UE::ControlRig::Private::GetPersistentHash(Settings.DisplayName));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.PrimaryAxis));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.bIsCurve));
@@ -1509,6 +1546,16 @@ FRigControlValue FControlSettingsTopology::GetIdentityValue() const
 	return Value;
 }
 
+bool FControlSettingsTopology::TypeAllowsAdditiveValues() const
+{
+	// These cases cannot compose with the backwards solve. Bool and enum controls are discrete, and a
+	// proxy control drives another control, so none of them can add to a backwards solve value. This is
+	// how they have always behaved, which is also why their combine mode is always Override.
+	return ControlType != ERigControlType::Bool
+		&& !(ControlType == ERigControlType::Integer && ControlEnum != nullptr)
+		&& AnimationType != ERigControlAnimationType::ProxyControl;
+}
+
 bool FControlSettingsTopology::operator == (const FControlSettingsTopology& InOther) const
 {
 	if (AnimationType != InOther.AnimationType)
@@ -1516,6 +1563,10 @@ bool FControlSettingsTopology::operator == (const FControlSettingsTopology& InOt
 		return false;
 	}
 	if (ControlType != InOther.ControlType)
+	{
+		return false;
+	}
+	if (LayeredCombineMode != InOther.LayeredCombineMode)
 	{
 		return false;
 	}
@@ -1598,6 +1649,7 @@ bool FControlSettingsTopology::HasEqualTopologyData(const FRigControlSettings& I
 {
 	if (AnimationType != InSettings.AnimationType)             { return false; }
 	if (ControlType != InSettings.ControlType)                 { return false; }
+	if (LayeredCombineMode != InSettings.LayeredCombineMode)   { return false; }
 	if (DisplayName != InSettings.DisplayName)                 { return false; }
 	if (PrimaryAxis != InSettings.PrimaryAxis)                 { return false; }
 	if (bIsCurve != InSettings.bIsCurve)                       { return false; }
@@ -1749,6 +1801,7 @@ void FControlSettingsTopology::CopyFrom(const FRigControlSettings& InSettings)
 {
 	AnimationType = InSettings.AnimationType;
 	ControlType = InSettings.ControlType;
+	LayeredCombineMode = InSettings.LayeredCombineMode;
 	DisplayName = InSettings.DisplayName;
 	PrimaryAxis = InSettings.PrimaryAxis;
 	bIsCurve = InSettings.bIsCurve;
@@ -1771,6 +1824,7 @@ void FControlSettingsTopology::CopyTo(FRigControlSettings& OutSettings) const
 {
 	OutSettings.AnimationType = AnimationType;
 	OutSettings.ControlType = ControlType;
+	OutSettings.LayeredCombineMode = LayeredCombineMode;
 	OutSettings.DisplayName = DisplayName;
 	OutSettings.PrimaryAxis = PrimaryAxis;
 	OutSettings.bIsCurve = bIsCurve;

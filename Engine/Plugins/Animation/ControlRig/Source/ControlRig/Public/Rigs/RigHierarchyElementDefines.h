@@ -1228,6 +1228,13 @@ struct FRigControlSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control, meta=(DisplayName="Value Type"))
 	ERigControlType ControlType;
 
+	/**
+	 * How a layered rig combines the sequencer value for this control with the value produced by the
+	 * backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control, meta=(DisplayName="Layered Combine Mode"))
+	ERigControlLayeredCombineMode LayeredCombineMode;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FName DisplayName;
 
@@ -1538,6 +1545,13 @@ struct FControlSettingsTopology
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control, meta=(DisplayName="Value Type"))
 	ERigControlType ControlType = ERigControlType::EulerTransform;
 
+	/**
+	 * How a layered rig combines the sequencer value for this control with the value produced by the
+	 * backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control, meta=(DisplayName="Layered Combine Mode"))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FName DisplayName = NAME_None;
 
@@ -1637,6 +1651,13 @@ struct FControlSettingsTopology
 	UE_API TArray<int32> GetLimitedEnumValues() const;
 
 	UE_API FRigControlValue GetIdentityValue() const;
+
+	/**
+	 * True when this control's value can compose with the value from a layered rig's backwards solve.
+	 * False for bool, enum backed integer and proxy controls, which cannot - so their combine mode is
+	 * forced to Override whatever the author set.
+	 */
+	UE_API bool TypeAllowsAdditiveValues() const;
 
 	UE_API bool operator == (const FControlSettingsTopology& InOther) const;
 	UE_API bool operator != (const FControlSettingsTopology& InOther) const;

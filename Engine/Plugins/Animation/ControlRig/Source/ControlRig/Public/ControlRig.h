@@ -374,8 +374,14 @@ public:
 	{
 		if (bIsAdditive)
 		{
-			// The initial value of all additive controls is always Identity
-			return FTransform::Identity;
+			// An additive control's value is a delta on top of the backwards solve, so its rest state is
+			// Identity. An Override control carries the whole value instead, so its rest state is the
+			// element's own initial transform.
+			const FRigControlElement* ControlElement = GetHierarchy()->Find<FRigControlElement>(InKey);
+			if (ControlElement == nullptr || ControlElement->CanTreatAsAdditive())
+			{
+				return FTransform::Identity;
+			}
 		}
 		return GetHierarchy()->GetInitialLocalTransform(InKey);
 	}

@@ -539,6 +539,7 @@ struct FRigUnit_HierarchyAddControl_Settings
 
 	FRigUnit_HierarchyAddControl_Settings()
 		: DisplayName(NAME_None), bSelectable(true)
+		, LayeredCombineMode(ERigControlLayeredCombineMode::Default)
 	{}
 	virtual ~FRigUnit_HierarchyAddControl_Settings()= default;
 
@@ -558,6 +559,13 @@ struct FRigUnit_HierarchyAddControl_Settings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bSelectable;
+
+	/**
+	 * How a layered rig combines the sequencer value for this control with the value produced by the
+	 * backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	ERigControlLayeredCombineMode LayeredCombineMode;
 };
 
 USTRUCT(BlueprintType)
@@ -1340,6 +1348,13 @@ struct FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddE
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings LimitsEnabled;
 
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
+
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 };
@@ -1401,6 +1416,13 @@ struct FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAdd
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings LimitsEnabled;
 
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
+
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 };
@@ -1448,6 +1470,13 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_Hierarc
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1502,6 +1531,13 @@ struct FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyA
 	 */
 	UPROPERTY(meta = (Input))
 	TObjectPtr<UEnum> ControlEnum;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1567,6 +1603,13 @@ struct FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_Hierarchy
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannel2DLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1639,6 +1682,13 @@ struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAd
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings LimitsEnabled;
 
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
+
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 };
@@ -1686,6 +1736,13 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_Hierar
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -1756,6 +1813,13 @@ struct FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyA
 	 */
 	UPROPERTY(meta = (Input))
 	FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings LimitsEnabled;
+
+	/*
+	 * How a layered rig combines the sequencer value for this channel with the value produced by
+	 * the backwards solve. This has no effect unless the rig is layered.
+	 */
+	UPROPERTY(meta = (Input))
+	ERigControlLayeredCombineMode LayeredCombineMode = ERigControlLayeredCombineMode::Default;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
