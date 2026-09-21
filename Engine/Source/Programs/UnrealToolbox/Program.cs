@@ -12,7 +12,8 @@ namespace UnrealToolbox
 	static class Program
 	{
 		const string MutexName = "UnrealToolbox-Mutex";
-		static readonly TimeSpan s_closeWaitTimeout = TimeSpan.FromSeconds(30);
+		// Allow bounded tool verification to finish and leave time for shutdown cleanup.
+		static readonly TimeSpan s_closeWaitTimeout = TimeSpan.FromSeconds(90);
 		public const string CloseEventName = "UnrealToolbox-Close";
 		public const string RefreshEventName = "UnrealToolbox-Refresh"; // Note: this event is set by InstallerCustomActions when agent is installed.
 		public const string SettingsEventName = "UnrealToolbox-Settings";

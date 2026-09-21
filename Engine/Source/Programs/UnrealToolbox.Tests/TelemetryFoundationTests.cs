@@ -278,7 +278,7 @@ namespace UnrealToolbox.Tests
 				["previousTelemetrySessionId"] = "0123456789abcdef0123456789abcdef",
 				["deliveryFailureCount"] = 2,
 				["droppedEventCount"] = 3,
-				["sourceKind"] = ToolboxTelemetrySourceKind.Roost,
+				["sourceKind"] = ToolboxTelemetrySourceKind.External,
 				["sourceUrl"] = "https://example.invalid/token=secret",
 				["deliveryFailureDetails"] = @"C:\Users\someone\secret.txt",
 			});
@@ -288,7 +288,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("0123456789abcdef0123456789abcdef", redactedProperties["previousTelemetrySessionId"]);
 			Assert.Equal(2, redactedProperties["deliveryFailureCount"]);
 			Assert.Equal(3, redactedProperties["droppedEventCount"]);
-			Assert.Equal("roost", redactedProperties["sourceKind"]);
+			Assert.Equal("external", redactedProperties["sourceKind"]);
 			Assert.False(redactedProperties.ContainsKey("sourceUrl"));
 			Assert.False(redactedProperties.ContainsKey("deliveryFailureDetails"));
 		}

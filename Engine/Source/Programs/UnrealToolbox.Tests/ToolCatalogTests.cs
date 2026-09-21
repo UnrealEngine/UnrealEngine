@@ -10916,7 +10916,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task DisabledMarketplaceSourcePrunesItsCachedToolsAtStartup()
 		{
-			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.External, "Roost");
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.External, "Test Marketplace");
 			ToolId toolId = new ToolId("cached-disabled-source-tool");
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000086"));
 			DirectoryReference.CreateDirectory(_tempRoot);

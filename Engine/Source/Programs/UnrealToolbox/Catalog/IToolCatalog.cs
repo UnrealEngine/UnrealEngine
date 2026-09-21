@@ -41,6 +41,11 @@ namespace UnrealToolbox
 		Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken);
 
 		/// <summary>
+		/// Current user-safe source recovery guidance, or null when none is available.
+		/// </summary>
+		string? RefreshError => null;
+
+		/// <summary>
 		/// Completes after the first marketplace refresh attempt.
 		/// </summary>
 		Task InitialRefreshCompletedTask { get; }

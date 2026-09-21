@@ -98,6 +98,7 @@ namespace UnrealToolbox.Tests
 			catalog.Start();
 			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
 
+			Assert.Equal(safeError ? recoveryMessage : null, ((IToolCatalog)catalog).RefreshError);
 			ToolUpdateResponse blocked = catalog.HandleToolUpdate(new ToolUpdateRequest("status", "recovery-test"));
 			Assert.False(blocked.CanInstall);
 			Assert.Equal(safeError, blocked.InstallBlockReason == recoveryMessage);
@@ -108,6 +109,7 @@ namespace UnrealToolbox.Tests
 			marketplace.Error = null;
 			marketplace.Tools = new[] { tool };
 			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Null(((IToolCatalog)catalog).RefreshError);
 			ToolUpdateResponse stillCached = catalog.HandleToolUpdate(new ToolUpdateRequest("status", "recovery-test"));
 			Assert.False(stillCached.CanInstall);
 			Assert.NotEqual(recoveryMessage, stillCached.InstallBlockReason);

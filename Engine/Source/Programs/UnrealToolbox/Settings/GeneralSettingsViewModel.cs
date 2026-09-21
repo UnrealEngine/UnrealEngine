@@ -436,13 +436,18 @@ namespace UnrealToolbox
 					? ToolCatalogRefreshResult.Unavailable
 					: await _toolCatalog.RequestUpdateAsync(cancellationToken);
 				HasToolUpdateError = result != ToolCatalogRefreshResult.Success;
+				string? refreshError = _toolCatalog?.RefreshError;
 				ToolUpdateStatus = result switch
 				{
 					ToolCatalogRefreshResult.Success => "Tool versions refreshed.",
 					ToolCatalogRefreshResult.AuthenticationRequired => "Authentication required. Check the Horde Server connection and marketplace sign-in settings, then try again.",
 					ToolCatalogRefreshResult.Unavailable => "No tool sources are available to check.",
-					_ => "Unable to refresh all tool sources. Check marketplace settings and the log in About, then try again.",
+					_ => !String.IsNullOrWhiteSpace(refreshError) ? refreshError : "Unable to refresh all tool sources. Check marketplace settings and the log in About, then try again.",
 				};
+				if (result == ToolCatalogRefreshResult.AuthenticationRequired && !String.IsNullOrWhiteSpace(refreshError))
+				{
+					ToolUpdateStatus += Environment.NewLine + refreshError;
+				}
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{

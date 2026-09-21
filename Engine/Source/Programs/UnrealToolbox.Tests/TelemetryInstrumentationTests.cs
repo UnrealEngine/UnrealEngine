@@ -17,7 +17,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
-	public class TelemetryInstrumentationTests : IDisposable
+	public partial class TelemetryInstrumentationTests : IDisposable
 	{
 		readonly SynchronizationContext? _previousSyncContext;
 		readonly DirectoryReference _tempRoot;
@@ -265,7 +265,6 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData("Roost", "roost")]
 		[InlineData("OtherMarketplace", "external")]
 		public async Task CatalogRefreshAttributesExternalSourcesAndExposesNonauthoritativeResults(string sourceDetail, string expectedSourceKind)
 		{

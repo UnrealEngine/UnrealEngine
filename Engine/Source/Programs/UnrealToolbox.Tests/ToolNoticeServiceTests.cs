@@ -22,7 +22,7 @@ namespace UnrealToolbox.Tests
 {
 	public class ToolNoticeServiceTests : IDisposable
 	{
-		static readonly ToolSourceInfo s_source = new ToolSourceInfo(ToolSourceKind.External, "Roost");
+		static readonly ToolSourceInfo s_source = new ToolSourceInfo(ToolSourceKind.External, "Test Marketplace");
 		static readonly ToolNotice s_notice = new ToolNotice("Maintenance", "See [status](https://example.com/status).");
 		readonly string _directory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolNoticeServiceTests), Guid.NewGuid().ToString("N"));
 		readonly FakeClock _clock = new FakeClock();
@@ -87,7 +87,7 @@ namespace UnrealToolbox.Tests
 			await service.RefreshDueAsync(CancellationToken.None);
 			Assert.Equal(0, _source.Requests);
 
-			AddTool("roost");
+			AddTool("external");
 			_source.IsConfigured = false;
 			await service.RefreshDueAsync(CancellationToken.None);
 			Assert.Equal(0, _source.Requests);

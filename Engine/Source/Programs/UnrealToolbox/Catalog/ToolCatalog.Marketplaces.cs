@@ -15,6 +15,18 @@ namespace UnrealToolbox
 		// Transient diagnostics belong to the source and never enter persisted tool state.
 		readonly Dictionary<ToolSourceInfo, string> _marketplaceRefreshErrors = new Dictionary<ToolSourceInfo, string>();
 
+		/// <inheritdoc/>
+		public string? RefreshError
+		{
+			get
+			{
+				lock (_workerThreadLockObject)
+				{
+					return _marketplaceRefreshErrors.Count == 0 ? null : String.Join(Environment.NewLine, _marketplaceRefreshErrors.Values.Distinct());
+				}
+			}
+		}
+
 		#region Updates
 
 		async Task UpdateAsync(CancellationToken cancellationToken)

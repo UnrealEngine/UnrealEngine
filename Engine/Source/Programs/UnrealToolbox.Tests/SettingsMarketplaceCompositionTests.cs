@@ -35,7 +35,7 @@ namespace UnrealToolbox.Tests
 			SettingsWindow window = new SettingsWindow(services);
 
 			FANavigationView navigationView = Assert.IsType<FANavigationView>(window.FindControl<FANavigationView>("_navView"));
-			Assert.DoesNotContain(navigationView.MenuItems, item => item is FANavigationViewItem { Content: "Roost Dev" });
+			Assert.DoesNotContain(navigationView.MenuItems, item => item is FANavigationViewItem { Content: "Test Marketplace" });
 
 			ContentControl contentHost = Assert.IsType<ContentControl>(window.FindControl<ContentControl>("_contentHost"));
 			GeneralSettingsPage generalSettingsPage = Assert.IsType<GeneralSettingsPage>(contentHost.Content);
@@ -115,6 +115,40 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(hasError, viewModel.HasToolUpdateError);
 			Assert.Equal(hasError, status.Classes.Contains("error"));
 			Assert.StartsWith(expectedMessage, status.Text);
+			Assert.False(toolCatalog.AutoUpdate);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(ToolCatalogRefreshResult.Failed)]
+		[InlineData(ToolCatalogRefreshResult.AuthenticationRequired)]
+		public async Task ManualCheckShowsSourceRecoveryGuidanceAndClearsItOnSuccess(ToolCatalogRefreshResult result)
+		{
+			const string recoveryMessage = "Package verification was interrupted. Contact Toolbox support with the logs.";
+			RecordingToolCatalog toolCatalog = new RecordingToolCatalog
+			{
+				RefreshTask = Task.FromResult(result),
+				RefreshError = recoveryMessage,
+			};
+			using ServiceProvider services = new ServiceCollection()
+				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IToolCatalog>(toolCatalog)
+				.BuildServiceProvider();
+			using GeneralSettingsPage page = new GeneralSettingsPage(new SettingsContext(null, services));
+			GeneralSettingsViewModel viewModel = Assert.IsType<GeneralSettingsViewModel>(page.DataContext);
+			TextBlock status = Assert.IsType<TextBlock>(page.FindControl<TextBlock>("_toolUpdateStatusText"));
+
+			await viewModel.CheckForToolUpdatesAsync();
+			Assert.True(viewModel.HasToolUpdateError);
+			Assert.Contains(recoveryMessage, status.Text);
+			if (result == ToolCatalogRefreshResult.AuthenticationRequired)
+			{
+				Assert.Contains("Authentication required.", status.Text);
+			}
+
+			toolCatalog.RefreshTask = Task.FromResult(ToolCatalogRefreshResult.Success);
+			await viewModel.CheckForToolUpdatesAsync();
+			Assert.False(viewModel.HasToolUpdateError);
+			Assert.Equal("Tool versions refreshed.", status.Text);
 			Assert.False(toolCatalog.AutoUpdate);
 		}
 
@@ -407,7 +441,7 @@ namespace UnrealToolbox.Tests
 		{
 			public Border FactoryBorder { get; } = new Border();
 
-			public override string Name => "Roost Dev";
+			public override string Name => "Test Marketplace";
 
 			public Control CreateMarketplaceSettings(SettingsContext context)
 				=> FactoryBorder;
@@ -477,6 +511,7 @@ namespace UnrealToolbox.Tests
 		{
 			public int RequestUpdateCount { get; private set; }
 			public Task<ToolCatalogRefreshResult> RefreshTask { get; set; } = Task.FromResult(ToolCatalogRefreshResult.Success);
+			public string? RefreshError { get; set; }
 			public CancellationToken RefreshCancellationToken { get; private set; }
 
 			public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
