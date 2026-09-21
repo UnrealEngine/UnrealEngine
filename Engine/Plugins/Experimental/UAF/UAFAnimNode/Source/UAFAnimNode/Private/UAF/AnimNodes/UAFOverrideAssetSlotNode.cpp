@@ -177,7 +177,7 @@ namespace UE::UAF
 		}
 
 		const FUAFTransitionDesc* BlendOut = Private::PickTransition(ActiveRequest.BlendOut, Desc.DefaultBlendOut);
-		const float BlendOutDuration = BlendOut != nullptr ? BlendOut->GetDuration() : 0.0f;
+		const float BlendOutDuration = BlendOut != nullptr ? BlendOut->GetDuration(Context) : 0.0f;
 		const float TimeRemaining = TimelineState.Duration - TimelineState.CurrentTime;
 		const bool bIsTimedBlendOut = TimelineState.Duration > 0.0f && BlendOutDuration > 0.0f;
 

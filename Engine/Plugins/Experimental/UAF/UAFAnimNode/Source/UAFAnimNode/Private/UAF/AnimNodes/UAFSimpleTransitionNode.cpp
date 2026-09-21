@@ -11,12 +11,14 @@ namespace UE::UAF
 {
 	FUAFAnimNodePtr FUAFSimpleTransitionDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const
 	{
-		if (Duration <= 0.0f)
+		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
+		float ResolvedDuration = Duration.GetValue(VariablesOwner);
+		if (ResolvedDuration <= 0.0f)
 		{
 			return Target;
 		}
 
-		return MakeAnimNode<FUAFSimpleTransitionNode>(Context, Source, Target, Duration, BlendOption, PhaseSync);
+		return MakeAnimNode<FUAFSimpleTransitionNode>(Context, Source, Target, ResolvedDuration, static_cast<EAlphaBlendOption>(BlendOption.GetValue(VariablesOwner)), static_cast<EUAFTimedTransitionPhaseSync>(PhaseSync.GetValue(VariablesOwner)));
 	}
 
 	FUAFSimpleTransitionNode::FUAFSimpleTransitionNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption, EUAFTimedTransitionPhaseSync PhaseSync)
