@@ -104,12 +104,22 @@ bool FAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEven
 			{
 				const bool bIsPrimaryUser = FSlateApplication::CursorUserIndex == SlateUser->GetUserIndex();
 
+				TSet<FKey> PressedMouseButtons = FTouchKeySet::EmptySet;
+				if (bIsPrimaryUser)
+				{
+					// Clear the LeftMouseButton from set of pressed buttons, as we're going to be releasing it now.
+					// This mirrors the functionality in FSlateApplication::OnMouseUp, and ensures viewport mouse capture
+					// is released properly
+					PressedMouseButtons = SlateApp.GetPressedMouseButtons();
+					PressedMouseButtons.Remove(EKeys::LeftMouseButton);
+				}
+
 				FPointerEvent MouseEvent(
 					SlateUser->GetUserIndex(),
 					FSlateApplication::CursorPointerIndex,
 					SlateUser->GetCursorPosition(),
 					SlateUser->GetPreviousCursorPosition(),
-					bIsPrimaryUser ? SlateApp.GetPressedMouseButtons() : FTouchKeySet::EmptySet,
+					PressedMouseButtons,
 					EKeys::LeftMouseButton,
 					0,
 					bIsPrimaryUser ? SlateApp.GetModifierKeys() : FModifierKeysState()
