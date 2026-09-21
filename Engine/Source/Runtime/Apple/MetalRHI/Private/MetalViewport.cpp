@@ -519,7 +519,8 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 		bUpdateColorspace = true;
 	}
 
-	if (@available(macOS 10.11, iOS 16.0, tvOS 16.0, visionOS 1.0, *))
+#if !PLATFORM_TVOS
+	if (@available(macOS 10.11, iOS 16.0, visionOS 1.0, *))
 	{
 		if (bUseHDR != MetalLayer.wantsExtendedDynamicRangeContent)
 		{
@@ -527,6 +528,7 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 			bUpdateColorspace = true;
 		}
 	}
+#endif
 
 	// The layer colorspace must match the output encoding.
 	if (bUpdateColorspace)
