@@ -650,15 +650,11 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 #else
 	GRHISupportsBaseVertexIndex = true;
 	GRHISupportsFirstInstance = true;
-	
-	// TODO: Move this into IOSPlatform
-    {
-        MTL_SCOPED_AUTORELEASE_POOL;
-        UIScreen* mainScreen = [UIScreen mainScreen];
-        UIDisplayGamut gamut = mainScreen.traitCollection.displayGamut;
-        GRHISupportsHDROutput = FPlatformMisc::IOSVersionCompare(10, 0, 0) && gamut == UIDisplayGamutP3;
-    }
-	
+
+	// Requesting extended dynamic range content on CAMetalLayer requires iOS 16.
+	// This checks API availability only; display EDR headroom is not consulted.
+	GRHISupportsHDROutput = FPlatformMisc::IOSVersionCompare(16, 0, 0) >= 0;
+
 	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_PLATFORM_HDR_0 : PF_B8G8R8A8;
 	// Based on the spec below, the maxTotalThreadsPerThreadgroup is not a fixed number but calculated according to the device current ability, so the available threads could less than the maximum number.
 	// For safety and keep the consistency for all platform, reduce the maximum number to half of the device based.
@@ -867,13 +863,12 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_ETC2_RG11_EAC		].PlatformFormat	= (uint32)MTL::PixelFormatEAC_RG11Unorm;
 	GPixelFormats[PF_ETC2_RG11_EAC		].Supported			= true;
 
-	// IOS HDR format is BGR10_XR (32bits, 3 components)
 	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeX		= 1;
 	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeY		= 1;
 	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeZ		= 1;
 	GPixelFormats[PF_PLATFORM_HDR_0		].BlockBytes		= 4;
-	GPixelFormats[PF_PLATFORM_HDR_0		].NumComponents		= 3;
-	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatBGR10_XR_sRGB;
+	GPixelFormats[PF_PLATFORM_HDR_0		].NumComponents		= 4;
+	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatBGR10A2Unorm;
 	GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
 		
 	GPixelFormats[PF_FloatRGB			].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;

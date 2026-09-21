@@ -507,7 +507,6 @@ void FMetalViewport::ResizeBackBuffer(int32 DrawLayerKey, uint32 Index, uint32 I
 #endif
 }
 
-#if PLATFORM_MAC
 void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bool bUseHDR,
 					  uint32 InSizeX, uint32 InSizeY)
 {
@@ -520,10 +519,13 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 		bUpdateColorspace = true;
 	}
 
-	if (bUseHDR != MetalLayer.wantsExtendedDynamicRangeContent)
+	if (@available(macOS 10.11, iOS 16.0, tvOS 16.0, visionOS 1.0, *))
 	{
-		MetalLayer.wantsExtendedDynamicRangeContent = bUseHDR;
-		bUpdateColorspace = true;
+		if (bUseHDR != MetalLayer.wantsExtendedDynamicRangeContent)
+		{
+			MetalLayer.wantsExtendedDynamicRangeContent = bUseHDR;
+			bUpdateColorspace = true;
+		}
 	}
 
 	// The layer colorspace must match the output encoding.
@@ -539,7 +541,6 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 		CGColorSpaceRelease(ColorSpace);
 	}
 }
-#endif
 
 void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat, bool bWaitForRenderingThread)
 {
@@ -615,11 +616,6 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 #endif		
 	});
 #else
-	// A note on HDR in iOS
-	// Setting the pixel format to one of the Apple XR formats is all you need.
-	// iOS expects the app to output in sRGB regadless of the display
-	// (even though Apple's HDR displays are P3)
-	// and its compositor will do the conversion.
 	{
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
 		__block UIInterfaceOrientationMask CachedOrientationMask;
@@ -628,16 +624,8 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		dispatch_sync(dispatch_get_main_queue(), ^{
 			IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 			FIOSView* IOSView = AppDelegate.IOSView;
-			
-			CAMetalLayer* MetalLayer = (CAMetalLayer*) IOSView.layer;
-			
-			if (MetalFormat != (MTL::PixelFormat) MetalLayer.pixelFormat)
-			{
-				MetalLayer.pixelFormat = (MTLPixelFormat) MetalFormat;
-			}
-			
-			[IOSView UpdateRenderWidth:InSizeX andHeight:InSizeY];
-			
+			ResizeMetalLayer((CAMetalLayer*)IOSView.layer, MetalFormat, bUseHDR, InSizeX, InSizeY);
+
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
 			CachedOrientationMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation:(FIOSApplication::CachedOrientation)];
 #endif
