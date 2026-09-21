@@ -102,13 +102,7 @@ public:
 
 	void RemoveSubObjectFromParent(const UObject* SubObject);
 
-	/** Returns COND_Max if the subobject is not registered. */
 	ELifetimeCondition GetSubObjectNetCondition(const UObject* SubObject) const;
-
-	bool IsRegistered(const UObject* SubObject) const
-	{
-		return SubObjectToParentMap.Find(SubObject) != nullptr;
-	}
 
 	// Returns true if the netcondition was different from the one previously stored
 	bool SetSubObjectNetCondition(const UObject* SubObject, ELifetimeCondition NetCondition);

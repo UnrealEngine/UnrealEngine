@@ -281,7 +281,7 @@ bool CanBeReplicated(verse::entity* Entity)
 	return RepComp->IsReplicationEnabled();
 }
 
-bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component* ReplicationComponent)
+void StartReplicatingEntity(verse::entity* Entity, verse::replication_component* ReplicationComponent)
 {
 	using namespace UE::Net;
 	using namespace Private;
@@ -289,19 +289,19 @@ bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component*
 	UWorld* World = Entity->GetWorld();
 	if (!World)
 	{
-		return false;
+		return;
 	}
 
 	if (World->bIsTearingDown)
 	{
 		UE_LOGF(LogEntity, Warning, "EntityReplicationUtil::StartReplicatingEntity Cannot start replication of entity (%ls) as the world is being torn down.", *Entity->GetName());
-		return false;
+		return;
 	}
 
 	// Nothing to do if a GameNetDriver does not exist
 	if (!World->GetNetDriver())
 	{
-		return false;
+		return;
 	}
 
 	// Warn if a non-root entity is replicating while the GameNetDriver is not using Iris
@@ -316,15 +316,12 @@ bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component*
 	TArray<Private::FSubObjectChain> SubObjectChain;
 	Private::BuildSubObjectChain(ReplicationComponent->GetReplicatedSubObjects(), Entity, SubObjectChain);
 
-	bool bWasAdded = false;
-
 	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
 	{
 		const FNetRefHandle ExistingHandle = Bridge->GetReplicatedRefHandle(Entity);
 		if (ExistingHandle.IsValid() && !Bridge->IsPendingStopReplication(ExistingHandle))
 		{
 			// Bail early if the entity is already replicated
-			bWasAdded |= true;
 			return;
 		}
 
@@ -335,8 +332,6 @@ bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component*
 			ensureMsgf(false, TEXT("Failed to start replication of Entity: %s"), ToCStr(Entity->GetName()));
 			return;
 		}
-
-		bWasAdded |= true;
 
 		// Set a container filter group if needed
 		Bridge->AddRootObjectToContainerGroup(Entity, Private::GetReplicationContainerForComponent(ReplicationComponent));
@@ -380,8 +375,6 @@ bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component*
 			}
 		}
 	});
-
-	return bWasAdded;
 }
 
 void StartReplicatingSubObject(const verse::entity* Entity, verse::replication_component* RepComp, const UObject* Owner, UObject* SubObjectToReplicate, ELifetimeCondition NetCondition)

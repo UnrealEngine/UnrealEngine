@@ -400,39 +400,24 @@ void ASimulationEntity::OnReplicationStartedForIris(const FOnReplicationStartedP
 {
 	Super::OnReplicationStartedForIris(Params);
 
-	StartReplicationForSimulatingEntities();
-}
-
-void ASimulationEntity::StartReplicationForSimulatingEntities()
-{
 	if (!bStartedSimulation)
 	{
 		return;
 	}
 
-	auto StartReplicationPostBeginSim = [](TNotNull<verse::entity*> Entity) -> bool 
+    // Because the netdriver is created later then where BeginPlay/BeginSimulation starts, replicated objects need to register themselves to the ReplicationSystem here too
+    // So we need to tell all child entities to start replication even if they are already in BeginSimulation state.
+	FForEachEntityHelper::VisitDescendants(GetSimulationEntity(), [](TNotNull<verse::entity*> Entity)
 	{
-		// An entity that initialized while the world was not replicating has no replication component yet.
-		verse::replication_component* ReplicationComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(Entity);
-		if (ReplicationComponent == nullptr || !ReplicationComponent->IsReplicationEnabled())
+		verse::replication_component* ReplicationComponent = Entity->GetComponentByType<verse::replication_component>();
+		if (ReplicationComponent == nullptr || ReplicationComponent->IsReplicationEnabled() == false)
 		{
-			return false;
+			// Parent entities need to be replicated for their child to also be replicated
+			return FForEachEntityHelper::EControlFlow::StepOver;
 		}
-
+		
 		ReplicationComponent->StartReplicationPostBeginSim();
-		return true;
-	};
-
-	// Start by replicating our sim_entity
-	if (!StartReplicationPostBeginSim(GetSimulationEntity()))
-	{
-		return;
-	}
-
-	FForEachEntityHelper::VisitDescendants(GetSimulationEntity(), [&](TNotNull<verse::entity*> Entity)
-	{
-		// We can skip children of entities when their parent is not replicated
-		return StartReplicationPostBeginSim(Entity) ? FForEachEntityHelper::EControlFlow::StepInto : FForEachEntityHelper::EControlFlow::StepOver;
+		return FForEachEntityHelper::EControlFlow::StepInto; 
 	});
 }
 

@@ -306,17 +306,8 @@ void replication_component::PostEndSimulation()
 
 void replication_component::StartReplicationPostBeginSim()
 {
-	if (IsSimulating() && IsReplicationEnabled() && !bIsAddedToIris)
+	if (IsSimulating() && IsReplicationEnabled())
 	{
-		// Make sure all components are registered
-		for (TNonNullPtr<component> Component : Entity->GetComponents())
-		{
-			if (Component->IsSupportedForNetworking() && !ReplicatedDataRegistry.IsRegistered(Component))
-			{
-				AddReplicatedComponent(Component);
-			}
-		}
-
 		StartReplication();
 	}
 }
@@ -325,10 +316,9 @@ void replication_component::StartReplication()
 {
 	ensureMsgf(IsReplicationEnabled(), TEXT("StartReplication called on entity %s while their replication_component is disabled"), *GetNameSafe(Entity));
 
-	if (!bIsAddedToIris)
-	{
-		bIsAddedToIris = UE::Net::EntityReplicationUtil::StartReplicatingEntity(Entity, this);
-	}
+	UE::Net::EntityReplicationUtil::StartReplicatingEntity(Entity, this);
+
+	bIsAddedToIris = true;
 }
 
 void replication_component::StopReplication()
@@ -724,7 +714,7 @@ void replication_component::AddReplicatedComponent(component* Component)
 	}
 
 	// On the server when any component gets added, make sure the class type is no longer in the remove list
-	if (bIsOnServer)
+	if (UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
 	{
 		StableComponentClassesRemoved.RemoveSwap(Component->GetClass(), EAllowShrinking::No);
 	}
@@ -755,32 +745,16 @@ void replication_component::StartReplicatingComponent(component* Component)
 		return;
 	}
 
-	// On clients replicated objects are only registered directly by Iris
-	if (!UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
-	{
-		return;
-	}
-
 	UE_LOGF(LogNetEntity, Verbose, "%s: '%ls(0x%p)' in '%ls(0x%p)'", __FUNCTION__, *GetNameSafe(Component),Component, *GetNameSafe(Entity), Entity.Get().Get());
 
+	// Update the netcondition in case it changed between Initialize and BeginSimulation
 	const ELifetimeCondition NetCondition = Component->GetReplicationCondition();
-
-	const bool bWasRegistered = ReplicatedDataRegistry.IsRegistered(Component);
-	if (!bWasRegistered)
-	{
-		// A component might not be registered if it was initialized when the world did not have a NetDriver yet
-		AddReplicatedComponent(Component);
-	}
-	else
-	{
-		// Update the netcondition in case it changed between Initialize and BeginSimulation
-		ReplicatedDataRegistry.SetSubObjectNetCondition(Component, NetCondition);
-	}
+	const bool bNewCondition = ReplicatedDataRegistry.SetSubObjectNetCondition(Component, NetCondition);
 
 	if (ensure(Entity->IsSimulating()) && IsReplicationEnabled())
 	{
-		const bool bIsAlreadyInIris = bWasRegistered && FEntityNetworkAccess::IsInsideBeginSimulation(Entity);
-		if (!bIsAlreadyInIris)
+		// If the entity is inside Begin simulation, the component was already added to Iris via PreBeginSimulation
+		if (!FEntityNetworkAccess::IsInsideBeginSimulation(Entity))
 		{
 			UE::Net::EntityReplicationUtil::StartReplicatingSubObject(Entity, this, Entity, Component, NetCondition);
 		}
@@ -791,12 +765,6 @@ void replication_component::StopReplicatingComponent(component* Component)
 {
 	// Let's not handle this component if it is not meant to be replicated.
 	if (!Component->IsSupportedForNetworking())
-	{
-		return;
-	}
-
-	// On clients replicated objects are currently only un-registered directly by Iris
-	if (!UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
 	{
 		return;
 	}
