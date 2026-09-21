@@ -691,7 +691,7 @@ unsigned long STDCALL FLiveCodingModule::HookThread(void* ModulePtr)
 {
 	FLiveCodingModule& Module = *(FLiveCodingModule*)ModulePtr;
 	WNDCLASSA wc = { };
-	wc.lpfnWndProc   = DefWindowProc;
+	wc.lpfnWndProc   = DefWindowProcA;
 	wc.hInstance     = hInstance;
 	wc.lpszClassName = "LiveCodingHiddenWindow";
 	RegisterClassA(&wc);
