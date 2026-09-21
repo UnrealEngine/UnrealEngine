@@ -38,7 +38,7 @@ static FAutoConsoleVariableRef CVarVulkanSwapChainIgnoreExtraImages(
 	ECVF_ReadOnly
 );
 
-static int32 GShouldCpuWaitForFence = 1;
+static int32 GShouldCpuWaitForFence = 0;
 static FAutoConsoleVariableRef CVarCpuWaitForFence(
 	TEXT("r.Vulkan.CpuWaitForFence"),
 	GShouldCpuWaitForFence,
