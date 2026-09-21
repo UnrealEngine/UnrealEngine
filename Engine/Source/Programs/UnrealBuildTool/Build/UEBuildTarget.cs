@@ -4200,8 +4200,6 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Dictionary<UEBuildPlugin, HashSet<UEBuildPlugin>> globalPluginUserMap = new();
-
 			void GetPluginDependencies(UEBuildPlugin plugin, ref HashSet<UEBuildPlugin> dependencies, bool bShouldOnlyFollowCode = false, bool bHasUsersWithSourceCode = false)
 			{
 				if (plugin.Modules.Any())
@@ -4223,13 +4221,6 @@ namespace UnrealBuildTool
 							if (!dependencies.Contains(dependentPlugin) && bShouldFollowPlugin)
 							{
 								dependencies.Add(dependentPlugin);
-
-								if (!globalPluginUserMap.ContainsKey(dependentPlugin))
-								{
-									globalPluginUserMap.Add(dependentPlugin, new());
-								}
-								globalPluginUserMap[dependentPlugin].Add(plugin);
-
 								GetPluginDependencies(dependentPlugin, ref dependencies, bShouldOnlyFollowCode, bHasUsersWithSourceCode);
 							}
 						}
@@ -4289,6 +4280,9 @@ namespace UnrealBuildTool
 				Dictionary<string, HashSet<UEBuildPlugin>> pluginGroups = new();
 				Dictionary<string, HashSet<UEBuildPlugin>> pluginGroupDependencies = new();
 
+				// A root that is configured for merging still owns its library even when the root plugin itself is not built.
+				PluginInfo? FindRootPluginInfo(string name) => RulesAssembly.EnumeratePlugins().FirstOrDefault(x => x.Name == name)?.ChoiceVersion;
+
 				// We want the ability to add entire root GFPs to a shared library without a separate dedicated library.
 				// If there's a sharing rule but no root library, we'll add a fake root here, and later on remap its contents to the shared one.
 				List<string> rootPluginsToMerge = new();
@@ -4301,7 +4295,7 @@ namespace UnrealBuildTool
 				{
 					foreach (string name in sharedGroupRule.Value)
 					{
-						if (BuildPlugins.Any(x => x.Name == name) && !Rules.MergePlugins.Contains(name))
+						if ((BuildPlugins.Any(x => x.Name == name) || FindRootPluginInfo(name) != null) && !Rules.MergePlugins.Contains(name))
 						{
 							rootPluginsToMerge.Add(name);
 							rootPluginRemappings.Add(name, sharedGroupRule.Key);
@@ -4314,21 +4308,48 @@ namespace UnrealBuildTool
 				foreach (string name in rootPluginsToMerge)
 				{
 					UEBuildPlugin? plugin = BuildPlugins.FirstOrDefault(x => x.Name == name);
-					if (plugin == null)
+					if (plugin != null)
 					{
-						Logger.LogInformation("{Name}: setup for merging but not built", name);
+						if (CanPluginBeMerged(plugin))
+						{
+							HashSet<UEBuildPlugin> self = new HashSet<UEBuildPlugin> { plugin };
+							HashSet<UEBuildPlugin> dependencies = new();
+							GetPluginDependencies(plugin, ref dependencies, false);
+
+							pluginGroups.Add(name, self);
+							pluginGroupDependencies.Add(name, dependencies);
+
+							Logger.LogInformation("{Name}: setup for merging with {NumDependencies} total dependencies", name, dependencies.Count);
+						}
+						continue;
 					}
-					else if (CanPluginBeMerged(plugin))
+
+					PluginInfo? rootInfo = FindRootPluginInfo(name);
+					if (rootInfo == null)
 					{
-						HashSet<UEBuildPlugin> self = new HashSet<UEBuildPlugin> { plugin };
-						HashSet<UEBuildPlugin> dependencies = new();
-						GetPluginDependencies(plugin, ref dependencies, false);
-
-						pluginGroups.Add(name, self);
-						pluginGroupDependencies.Add(name, dependencies);
-
-						Logger.LogInformation("{Name}: setup for merging with {NumDependencies} total dependencies", name, dependencies.Count);
+						Logger.LogInformation("{Name}: setup for merging but not found", name);
+						continue;
 					}
+
+					// Same walk as GetPluginDependencies would do from the root plugin, started from the descriptor's direct references instead
+					HashSet<UEBuildPlugin> unbuiltRootDependencies = new();
+					foreach (PluginReferenceDescriptor dependency in rootInfo.Descriptor.Plugins ?? new())
+					{
+						if (dependency.bEnabled && dependency.IsEnabledForPlatform(Platform) && dependency.IsEnabledForTargetConfiguration(Configuration) && dependency.IsEnabledForTarget(TargetType)
+							&& !Rules.ShouldIgnorePluginDependency(rootInfo, dependency))
+						{
+							UEBuildPlugin? dependentPlugin = BuildPlugins.FirstOrDefault(x => x.Name == dependency.Name);
+							if (dependentPlugin != null && CanPluginBeMerged(dependentPlugin) && unbuiltRootDependencies.Add(dependentPlugin))
+							{
+								GetPluginDependencies(dependentPlugin, ref unbuiltRootDependencies, false);
+							}
+						}
+					}
+
+					pluginGroups.Add(name, new());
+					pluginGroupDependencies.Add(name, unbuiltRootDependencies);
+
+					Logger.LogInformation("{Name}: setup for merging with {NumDependencies} total dependencies (root plugin not built)", name, unbuiltRootDependencies.Count);
 				}
 
 				// Set up shared dynamic libraries with an empty group
@@ -4391,8 +4412,8 @@ namespace UnrealBuildTool
 						}
 					}
 
-					// There's only one entry here at this point
-					HashSet<UEBuildPlugin>? dependencies = group.Value.FirstOrDefault()?.Dependencies;
+					// There's only one entry here at this point, or none for a root that is not built, whose walked dependencies seed the group instead
+					HashSet<UEBuildPlugin>? dependencies = group.Value.FirstOrDefault()?.Dependencies ?? pluginGroupDependencies.GetValueOrDefault(group.Key);
 					if (dependencies != null)
 					{
 						ProcessPluginsRecursively(group.Key, dependencies);
@@ -4475,50 +4496,118 @@ namespace UnrealBuildTool
 				Dictionary<string, IEnumerable<ModuleRules>> moduleGroups = new();
 				Dictionary<string, Dictionary<string, List<string>>> rootPluginUsageMap = new();
 				if (Rules.bReportModuleMergingData)
-				{ 
+				{
+					// The merge walks above only record the edges they follow, so the report walks the direct plugin references instead.
+					// References from a configured root are kept even when that root is not built or the target filtered the reference out,
+					// with a label saying so, since they still explain what a plugin belongs to.
+					Dictionary<string, UEBuildPlugin> buildPluginsByName = BuildPlugins.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
+					HashSet<string> rootNames = Rules.MergePlugins.Concat(Rules.MergePluginsShared.SelectMany(x => x.Value)).ToHashSet();
+					Dictionary<string, List<(string User, string Label)>> pluginUsers = new();
+
+					foreach (PluginInfo user in RulesAssembly.EnumeratePlugins().Select(x => x.ChoiceVersion).OfType<PluginInfo>())
+					{
+						buildPluginsByName.TryGetValue(user.Name, out UEBuildPlugin? userPlugin);
+						if (userPlugin == null && !rootNames.Contains(user.Name))
+						{
+							continue;
+						}
+
+						foreach (PluginReferenceDescriptor reference in user.Descriptor.Plugins ?? new())
+						{
+							if (!reference.bEnabled || !buildPluginsByName.TryGetValue(reference.Name, out UEBuildPlugin? dependency))
+							{
+								continue;
+							}
+
+							string label;
+							if (userPlugin == null)
+							{
+								label = "not built";
+							}
+							else if (Rules.ShouldIgnorePluginDependency(user, reference))
+							{
+								if (!rootNames.Contains(user.Name))
+								{
+									continue;
+								}
+								label = "reference ignored";
+							}
+							else if ((userPlugin.Dependencies?.Contains(dependency) ?? false) && reference.IsEnabledForPlatform(Platform) && reference.IsEnabledForTargetConfiguration(Configuration) && reference.IsEnabledForTarget(TargetType))
+							{
+								label = "";
+							}
+							else
+							{
+								continue;
+							}
+
+							if (!pluginUsers.ContainsKey(reference.Name))
+							{
+								pluginUsers.Add(reference.Name, new());
+							}
+							pluginUsers[reference.Name].Add((user.Name, label));
+						}
+					}
+
 					// prepare the merged modules group data for validation by the game
 					moduleGroups.Add("", allLeftoverDependencies.Select(x => x.Rules));
 					foreach (UEBuildModuleCPP module in allLeftoverDependencies)
 					{
-						IEnumerable<UEBuildPlugin> pluginCandidates = BuildPlugins.Where(x => x.Modules.Contains(module));
-						if (pluginCandidates.Any())
+						UEBuildPlugin? plugin = BuildPlugins.FirstOrDefault(x => x.Modules.Contains(module));
+						if (plugin == null)
 						{
-							List<string> userNames = new();
-							UEBuildPlugin plugin = pluginCandidates.First();
+							continue;
+						}
 
-							void FindRootUsers(UEBuildPlugin plugin, ref Dictionary<string, List<string>> roots, List<string> path, HashSet<string> seen)
+						Dictionary<string, List<string>> roots = new();
+						HashSet<string> seen = new();
+
+						void AddRoot(string label, List<string> rootPath)
+						{
+							if (!roots.TryGetValue(label, out List<string>? existingPath) || rootPath.Count < existingPath.Count)
 							{
-								List<string> newPath = new(path);
-								newPath.Add(plugin.Name);
-								seen.Add(plugin.Name);
+								roots[label] = rootPath;
+							}
+						}
 
-								if (globalPluginUserMap.ContainsKey(plugin))
-								{
-									foreach (UEBuildPlugin user in globalPluginUserMap[plugin])
-									{
-										if (!seen.Contains(user.Name))
-										{
-											FindRootUsers(user, ref roots, newPath, seen);
-										}
-									}
-								}
-								else
-								{
-									if (!roots.ContainsKey(plugin.Name))
-									{
-										roots.Add(plugin.Name, newPath);
-									}
-									else if (path.Count < roots[plugin.Name].Count)
-									{
-										roots[plugin.Name] = newPath;
-									}
-								}
+						// Walks up the references to the roots that own this plugin. Excluded plugins are terminal: they are always loaded, so they alone explain
+						// why their dependencies are not merged. A configured root with code (a shared-library member) can also be a dependency, so the walk continues past it.
+						void FindRootUsers(string name, List<string> path)
+						{
+							path = new(path) { name };
+							seen.Add(name);
+
+							if (Rules.MergePluginsExcluded.Contains(name))
+							{
+								AddRoot($"{name} [excluded]", path);
+								return;
+							}
+							if (rootPluginsToMerge.Contains(name))
+							{
+								AddRoot(name, path);
 							}
 
-							Dictionary<string, List<string>> roots = new();
-							FindRootUsers(plugin, ref roots, new(), new());
-							rootPluginUsageMap.Add(module.Name, roots);
+							List<(string User, string Label)>? users = pluginUsers.GetValueOrDefault(name);
+							foreach ((string user, string label) in users ?? [])
+							{
+								if (label.Length > 0)
+								{
+									AddRoot($"{user} [{label}]", new(path) { user });
+								}
+								else if (!seen.Contains(user))
+								{
+									FindRootUsers(user, path);
+								}
+							}
+							if (users == null && !rootPluginsToMerge.Contains(name))
+							{
+								PluginDescriptor descriptor = buildPluginsByName[name].Descriptor;
+								AddRoot(descriptor.bNoCode && descriptor.bNoGameFeatureContent ? $"{name} [root not configured for merging]" : $"{name} [no root]", path);
+							}
 						}
+
+						FindRootUsers(plugin.Name, new());
+						rootPluginUsageMap.Add(module.Name, roots);
 					}
 				}
 
