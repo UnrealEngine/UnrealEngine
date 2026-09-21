@@ -51,6 +51,9 @@
 #include "IAssetTypeActions.h"
 #include "AssetToolsModule.h"
 #include "DiffUtils.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Settings/EditorLoadingSavingSettings.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 
@@ -236,8 +239,79 @@ static UObject* GetAssetRevisionObject(TSharedPtr<FHistoryTreeItem> HistoryTreeI
 		}
 
 	} // if HistoryTreeItemIn.IsValid()
-	
-	return AssetObject; 
+
+	return AssetObject;
+}
+
+/**
+ * Returns the local file to compare a depot revision against. A file that has been deleted from the workspace is
+ * stood in for by an empty file in the diff directory, so the tool shows the deletion as "everything removed"
+ * rather than being handed a path that does not exist.
+ *
+ * @param  InFileName The workspace file, which the placeholder is named after when it is missing.
+ * @return The path to diff against (empty if the placeholder could not be written).
+ */
+static FString GetWorkspaceDiffFile(const FString& InFileName)
+{
+	if (IFileManager::Get().FileExists(*InFileName))
+	{
+		return InFileName;
+	}
+	else
+	{
+		const FString Prefix = FPaths::GetBaseFilename(InFileName) + TEXT("-Deleted-");
+		const FString Extension = FPaths::GetExtension(InFileName, /*bIncludeDot*/true);
+		const FString EmptyFileName = FPaths::CreateTempFilename(*FPaths::DiffDir(), *Prefix, *Extension);
+
+		return FFileHelper::SaveStringToFile(FString(), *EmptyFileName)
+			? FPaths::ConvertRelativePathToFull(EmptyFileName)
+			: FString();
+	}
+}
+
+/**
+ * Takes a history-tree entry and fetches a local file holding that version of the file. If the specified history
+ * item doesn't have a valid RevisionListItem (it's a file list-item), we take that to represent the current
+ * working version, which already sits in the workspace.
+ *
+ * @param  HistoryTreeItemIn	The history-tree entry that you want a local file for.
+ * @return The path of a file holding that version (empty if we failed to fetch one).
+ */
+static FString GetRevisionLocalFile(TSharedPtr<FHistoryTreeItem> HistoryTreeItemIn)
+{
+	TSharedPtr<FHistoryFileListViewItem> FileListItem = GetFileListItem(HistoryTreeItemIn);
+	if (!FileListItem.IsValid())
+	{
+		return FString();
+	}
+
+	TSharedPtr<FHistoryRevisionListViewItem> RevisionListItem = HistoryTreeItemIn->RevisionListItem;
+	if (!RevisionListItem.IsValid())
+	{
+		if (HistoryTreeItemIn->Parent.IsValid())
+		{
+			return FString();
+		}
+		else
+		{
+			return GetWorkspaceDiffFile(FileListItem->FileName);
+		}
+	}
+
+	FSourceControlStatePtr FileSourceControlState = ISourceControlModule::Get().GetProvider().GetState(FileListItem->FileName, EStateCacheUsage::Use);
+	if (!FileSourceControlState.IsValid())
+	{
+		return FString();
+	}
+
+	TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> FileRevision = FileSourceControlState->FindHistoryRevision(RevisionListItem->Revision);
+	if (!FileRevision.IsValid())
+	{
+		return FString();
+	}
+
+	FString RevisionFileName;
+	return FileRevision->Get(RevisionFileName) ? RevisionFileName : FString();
 }
 
 
@@ -315,73 +389,84 @@ static bool CanDiffSelectedItems(TArray< TSharedPtr<FHistoryTreeItem> > const& S
 
 /**
  * Takes two FHistoryTreeItems and attempts to diff them against each other (bringing up the diff window).
- * 
+ * Reports to the user itself when either version of the pair could not be produced, so callers don't have to.
+ *
  * @param  FirstSelection	The first item you want to diff.
  * @param  SecondSelection	The second item you want to diff.
  * @return True if a diff was performed, false if not.
  */
 static bool DiffHistoryItems(TSharedPtr<FHistoryTreeItem> const FirstSelection, TSharedPtr<FHistoryTreeItem> const SecondSelection)
 {
-	bool bDiffPerformed = false;
-
-	if (FirstSelection.IsValid() && SecondSelection.IsValid())
+	if (!FirstSelection.IsValid() || !SecondSelection.IsValid())
 	{
-		TSharedPtr<FHistoryFileListViewItem> FirstSelectionFileItem = GetFileListItem(FirstSelection);
-		TSharedPtr<FHistoryFileListViewItem> SecondSelectionFileItem = GetFileListItem(SecondSelection);
+		return false;
+	}
 
-		// we want to make sure the two selections are presented in a sensible order 
-		UObject* LeftDiffAsset = NULL;
+	TSharedPtr<FHistoryFileListViewItem> FirstSelectionFileItem = GetFileListItem(FirstSelection);
+	TSharedPtr<FHistoryFileListViewItem> SecondSelectionFileItem = GetFileListItem(SecondSelection);
+
+	// we want to make sure the two selections are presented in a sensible order
+	TSharedPtr<FHistoryTreeItem> LeftSelection = FirstSelection;
+	TSharedPtr<FHistoryTreeItem> RightSelection = SecondSelection;
+
+	const bool bIsForSingleAsset = (FirstSelectionFileItem == SecondSelectionFileItem);
+	// if we're comparing two revisions for one asset (revisions of two separate assets keep selection order)
+	if (bIsForSingleAsset)
+	{
+		const bool bFirstSelectionIsCurrentVersion = FirstSelection->FileListItem.IsValid();
+		const bool bSecondSelectionIsCurrentVersion = SecondSelection->FileListItem.IsValid();
+
+		// the second selection is the newer revision iff the first isn't the current working version, and
+		// it's either the current working version itself, or a newer revision
+		const bool bSecondSelectionIsNewer = !bFirstSelectionIsCurrentVersion &&
+			(bSecondSelectionIsCurrentVersion || (SecondSelection->RevisionListItem->Date > FirstSelection->RevisionListItem->Date));
+
+		if (!bSecondSelectionIsNewer)
+		{
+			Swap(LeftSelection, RightSelection);
+		}
+	}
+
+	if (!FPackageName::IsPackageFilename(FirstSelectionFileItem->FileName) && !FPackageName::IsPackageFilename(SecondSelectionFileItem->FileName))
+	{
+		// compare using diff tool.
+		const FString LeftFileName = GetRevisionLocalFile(LeftSelection);
+		const FString RightFileName = GetRevisionLocalFile(RightSelection);
+
+		// if we have a local file for both selections
+		if (!LeftFileName.IsEmpty() && !RightFileName.IsEmpty())
+		{
+			const FString DiffCommand = GetDefault<UEditorLoadingSavingSettings>()->TextDiffToolPath.FilePath;
+
+			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+			return AssetToolsModule.Get().CreateDiffProcess(DiffCommand, LeftFileName, RightFileName);
+		}
+
+		FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("SourceControl.HistoryWindow", "UnableToFetchFiles", "Unable to fetch the file revisions to diff."));
+		return false;
+	}
+	else
+	{
+		// compare as assets.
+		UObject* LeftDiffAsset = GetAssetRevisionObject(LeftSelection);
 		FRevisionInfo LeftVersionInfo;
-		UObject* RightDiffAsset = NULL;
+		GetRevisionInfo(LeftSelection, LeftVersionInfo);
+
+		UObject* RightDiffAsset = GetAssetRevisionObject(RightSelection);
 		FRevisionInfo RightVersionInfo;
-
-		bool bIsForSingleAsset = (FirstSelectionFileItem == SecondSelectionFileItem);
-		// if we're comparing two revisions for one asset
-		if (bIsForSingleAsset) 
-		{
-			bool bFirstSelectionIsCurrentVersion = FirstSelection->FileListItem.IsValid();
-			bool bSecondSelectionIsCurrentVersion = SecondSelection->FileListItem.IsValid();
-
-			// the second selection is the newer revision iff the first isn't the current working version, and
-			// it's either the current working version itself, or a newer revision
-			bool bSecondSelectionIsNewer = !bFirstSelectionIsCurrentVersion && 
-				(bSecondSelectionIsCurrentVersion ||(SecondSelection->RevisionListItem->Date > FirstSelection->RevisionListItem->Date));
-
-			if (bSecondSelectionIsNewer)
-			{
-				RightDiffAsset = GetAssetRevisionObject(SecondSelection);
-				GetRevisionInfo(SecondSelection, RightVersionInfo);
-				LeftDiffAsset = GetAssetRevisionObject(FirstSelection);
-				GetRevisionInfo(FirstSelection, LeftVersionInfo);
-			}
-			else 
-			{
-				LeftDiffAsset = GetAssetRevisionObject(SecondSelection);
-				GetRevisionInfo(SecondSelection, LeftVersionInfo);
-				RightDiffAsset = GetAssetRevisionObject(FirstSelection);
-				GetRevisionInfo(FirstSelection, RightVersionInfo);
-			}
-		}
-		else // else, we're comparing revisions from two separate assets
-		{
-			// keep them in selection order (left to right)
-			LeftDiffAsset = GetAssetRevisionObject(FirstSelection);
-			GetRevisionInfo(FirstSelection, LeftVersionInfo);
-			RightDiffAsset = GetAssetRevisionObject(SecondSelection);
-			GetRevisionInfo(SecondSelection, RightVersionInfo);
-		}
+		GetRevisionInfo(RightSelection, RightVersionInfo);
 
 		// if we have an asset object for both selections
 		if ((LeftDiffAsset != NULL) && (RightDiffAsset != NULL))
 		{
 			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 			AssetToolsModule.Get().DiffAssets(LeftDiffAsset, RightDiffAsset, LeftVersionInfo, RightVersionInfo);
-
-			bDiffPerformed = true;
+			return true;
 		}
+
+		FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("SourceControl.HistoryWindow", "UnableToLoadAssets", "Unable to load assets to diff. Content may no longer be supported?"));
+		return false;
 	}
-	
-	return bDiffPerformed;
 }
 
 /**
@@ -1257,8 +1342,6 @@ private:
 
 		if(SelectedRevs.Num() > 0 && SelectedRevs[0].IsValid())
 		{
-			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-
 			TSharedPtr<FHistoryTreeItem> SelectedItem = SelectedRevs[0];
 
 			// This might be the expanded RevisionList item, if so we need to push up one level in the hierarchy
@@ -1270,8 +1353,6 @@ private:
 					SelectedItem = ParentItem;
 				}
 			}
-
-			UObject* SelectedAsset = GetAssetRevisionObject(SelectedItem);
 
 			if (SelectedItem->RevisionListItem.IsValid())
 			{
@@ -1322,33 +1403,16 @@ private:
 					PreRevisionItem = FileItem->Children[RevIndex+1];
 				}
 
-				UObject* PreviousAsset = GetAssetRevisionObject(PreRevisionItem);
-
-				if ((SelectedAsset != NULL) && (PreviousAsset != NULL))
-				{
-					FRevisionInfo OldRevisionInfo;
-					GetRevisionInfo(PreRevisionItem, OldRevisionInfo);
-					FRevisionInfo NewRevisionInfo;
-					GetRevisionInfo(SelectedItem, NewRevisionInfo);
-
-					AssetToolsModule.Get().DiffAssets(PreviousAsset, SelectedAsset, OldRevisionInfo, NewRevisionInfo);
-				}
-				else
-				{
-					FMessageDialog::Open( EAppMsgType::Ok, NSLOCTEXT("SourceControl.HistoryWindow", "UnableToLoadAssets", "Unable to load assets to diff. Content may no longer be supported?"));
-				}
+				DiffHistoryItems(PreRevisionItem, SelectedItem);
 			}
-			else if (SelectedAsset != NULL)
+			else
 			{
-				// this should be a file list-item (representing the current working version)
+				// no revision is selected, so this should be a file list-item representing the current workspace version
 				check(SelectedItem->FileListItem.IsValid());
 
-				FString const AssetName = SelectedAsset->GetName();
-				FString PackageName;
-				if (FPackageName::TryConvertFilenameToLongPackageName(SelectedItem->FileListItem->FileName, /*out*/ PackageName))
-				{
-					AssetToolsModule.Get().DiffAgainstDepot(SelectedAsset, PackageName, AssetName);
-				}
+				// the one preceding this workspace row is whatever the depot holds - and DiffAgainstWorkspace,
+				// despite the name, compares that depot head against the workspace file
+				FSourceControlWindows::DiffAgainstWorkspace(SelectedItem->FileListItem->FileName);
 			}
 		}
 	}
@@ -1366,10 +1430,8 @@ private:
 	{
 		TArray< TSharedPtr<FHistoryTreeItem> > SelectedRevs = MainHistoryListView->GetSelectedItems();
 
-		if (SelectedRevs.Num() > 0 && SelectedRevs[0].IsValid())
+		if (SelectedRevs.Num() > 0 && SelectedRevs[0].IsValid() && HistoryCollection.Num() > 0)
 		{
-			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-
 			TSharedPtr<FHistoryTreeItem> SelectedItem = SelectedRevs[0];
 
 			// This might be the expanded RevisionList item, if so we need to push up one level in the hierarchy
@@ -1382,38 +1444,8 @@ private:
 				}
 			}
 
-			UObject* SelectedAsset = GetAssetRevisionObject(SelectedItem);
-
-			if (SelectedItem->RevisionListItem.IsValid())
-			{
-				UObject* CurrentAsset = (HistoryCollection.Num() > 0 ? GetAssetRevisionObject(HistoryCollection[0]) : nullptr);
-
-				if ((SelectedAsset != NULL) && (CurrentAsset != NULL))
-				{
-					FRevisionInfo OldRevisionInfo;
-					GetRevisionInfo(SelectedItem, OldRevisionInfo);
-					FRevisionInfo NewRevisionInfo;
-					NewRevisionInfo.Revision = TEXT("");
-
-					AssetToolsModule.Get().DiffAssets(SelectedAsset, CurrentAsset, OldRevisionInfo, NewRevisionInfo);
-				}
-				else
-				{
-					FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("SourceControl.HistoryWindow", "UnableToLoadAssets", "Unable to load assets to diff. Content may no longer be supported?"));
-				}
-			}
-			else if (SelectedAsset != NULL)
-			{
-				// this should be a file list-item (representing the current working version)
-				check(SelectedItem->FileListItem.IsValid());
-
-				FString const AssetName = SelectedAsset->GetName();
-				FString PackageName;
-				if (FPackageName::TryConvertFilenameToLongPackageName(SelectedItem->FileListItem->FileName, /*out*/ PackageName))
-				{
-					AssetToolsModule.Get().DiffAgainstDepot(SelectedAsset, PackageName, AssetName);
-				}
-			}
+			// HistoryCollection[0] holds the current working version on disk
+			DiffHistoryItems(SelectedItem, HistoryCollection[0]);
 		}
 	}
 
@@ -1450,10 +1482,7 @@ private:
 		TArray< TSharedPtr<FHistoryTreeItem> > SelectedRevs = MainHistoryListView->GetSelectedItems();
 		if (SelectedRevs.Num() >= 2)
 		{
-			if (!DiffHistoryItems(SelectedRevs[0], SelectedRevs[1]))
-			{
-				FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("SourceControl.HistoryWindow", "UnableToLoadAssets", "Unable to load assets to diff. Content may no longer be supported?"));
-			}
+			DiffHistoryItems(SelectedRevs[0], SelectedRevs[1]);
 		}
 	}
 
@@ -1748,33 +1777,59 @@ bool FSourceControlWindows::DiffAgainstWorkspace(const FString& InFileName)
 {
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 
-	UObject* SelectedAsset = nullptr;
-	FString AssetPackageName;
-
-	if (FPackageName::TryConvertFilenameToLongPackageName(InFileName, AssetPackageName))
+	if (FPackageName::IsPackageFilename(InFileName))
 	{
-		UPackage* AssetPackage = LoadPackage(nullptr, *AssetPackageName, LOAD_None);
-
-		// grab the asset from the package - we assume asset name matches file name
-		FString AssetName = FPaths::GetBaseFilename(InFileName);
-		SelectedAsset = FindObject<UObject>(AssetPackage, *AssetName);
-
-		if (!SelectedAsset && AssetPackage)
+		// File that are assets go to the per-type diff tool.
+		FString AssetPackageName;
+		if (FPackageName::TryConvertFilenameToLongPackageName(InFileName, AssetPackageName))
 		{
-			SelectedAsset = AssetPackage->FindAssetInPackage();
+			// Grab the asset from the package - we assume asset name matches file name.
+			const FString AssetName = FPaths::GetBaseFilename(InFileName);
+
+			UPackage* AssetPackage = LoadPackage(nullptr, *AssetPackageName, LOAD_None);
+			UObject* SelectedAsset = FindObject<UObject>(AssetPackage, *AssetName);
+			if (!SelectedAsset && AssetPackage)
+			{
+				SelectedAsset = AssetPackage->FindAssetInPackage();
+			}
+			if (SelectedAsset)
+			{
+				AssetToolsModule.Get().DiffAgainstDepot(SelectedAsset, AssetPackageName, SelectedAsset->GetName());
+			}
+			return !!SelectedAsset;
+		}
+	}
+	else
+	{
+		// Files carrying no asset (.verse, .ini, source files, ...) go to the user's configured text diff tool.
+		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+		TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
+		UpdateStatusOperation->SetUpdateHistory(true);
+		SourceControlProvider.Execute(UpdateStatusOperation, InFileName);
+
+		FSourceControlStatePtr FileState = SourceControlProvider.GetState(InFileName, EStateCacheUsage::Use);
+		if (FileState.IsValid() && FileState->GetHistorySize() > 0)
+		{
+			TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Revision = FileState->GetHistoryItem(0);
+			check(Revision.IsValid());
+
+			FString HeadRevisionFileName;
+			if (Revision->Get(HeadRevisionFileName))
+			{
+				const FString DiffCommand = GetDefault<UEditorLoadingSavingSettings>()->TextDiffToolPath.FilePath;
+				return AssetToolsModule.Get().CreateDiffProcess(DiffCommand, HeadRevisionFileName, GetWorkspaceDiffFile(InFileName));
+			}
 		}
 	}
 
-	if (SelectedAsset)
-	{
-		AssetToolsModule.Get().DiffAgainstDepot(SelectedAsset, AssetPackageName, SelectedAsset->GetName());
-	}
-
-	return !!SelectedAsset;
+	return false;
 }
 
 bool FSourceControlWindows::DiffAgainstShelvedFile(const FSourceControlStateRef& InFileState)
 {
+	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+
 	if (InFileState->GetHistorySize() == 0)
 	{
 		return false;
@@ -1783,58 +1838,68 @@ bool FSourceControlWindows::DiffAgainstShelvedFile(const FSourceControlStateRef&
 	TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Revision = InFileState->GetHistoryItem(0);
 	check(Revision.IsValid());
 
-	UObject* SelectedAsset = nullptr;
-
-	FString AssetPackageName;
-	if (FPackageName::TryConvertFilenameToLongPackageName(InFileState->GetFilename(), AssetPackageName))
+	const FString FileName = InFileState->GetFilename();
+	if (FPackageName::IsPackageFilename(FileName))
 	{
-		UPackage* AssetPackage = LoadPackage(nullptr, *AssetPackageName, LOAD_None);
-
-		// grab the asset from the package - we assume asset name matches file name
-		FString AssetName = FPaths::GetBaseFilename(InFileState->GetFilename());
-		SelectedAsset = FindObject<UObject>(AssetPackage, *AssetName);
-
-		if (!SelectedAsset && AssetPackage)
+		// File that are assets go to the per-type diff tool.
+		FString AssetPackageName;
+		if (FPackageName::TryConvertFilenameToLongPackageName(InFileState->GetFilename(), AssetPackageName))
 		{
-			SelectedAsset = AssetPackage->FindAssetInPackage();
-		}
-	}
+			// Grab the asset from the package - we assume asset name matches file name
+			const FString AssetName = FPaths::GetBaseFilename(InFileState->GetFilename());
 
-	if (SelectedAsset)
-	{
-		FString TempFileName;
-		if (Revision->Get(TempFileName))
-		{
-			// Try and load that package
-			const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(TempFileName);
-			const FPackagePath OriginalPackagePath = FPackagePath::FromLocalPath(InFileState->GetFilename());
-			if(UPackage* TempPackage = DiffUtils::LoadPackageForDiff(TempPackagePath, OriginalPackagePath))
+			UPackage* AssetPackage = LoadPackage(nullptr, *AssetPackageName, LOAD_None);
+			UObject* SelectedAsset = FindObject<UObject>(AssetPackage, *AssetName);
+			if (!SelectedAsset && AssetPackage)
 			{
-				// Grab the shelved asset from that package
-				UObject* ShelvedObject = FindObject<UObject>(TempPackage, *SelectedAsset->GetName());
-
-				if (ShelvedObject == nullptr)
+				SelectedAsset = AssetPackage->FindAssetInPackage();
+			}
+			if (SelectedAsset)
+			{
+				FString ShelvedFileName;
+				if (Revision->Get(ShelvedFileName))
 				{
-					ShelvedObject = TempPackage->FindAssetInPackage();
+					// Try and load that package
+					const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(ShelvedFileName);
+					const FPackagePath OriginalPackagePath = FPackagePath::FromLocalPath(InFileState->GetFilename());
+					if (UPackage* TempPackage = DiffUtils::LoadPackageForDiff(TempPackagePath, OriginalPackagePath))
+					{
+						// Grab the shelved asset from that package
+						UObject* ShelvedObject = FindObject<UObject>(TempPackage, *SelectedAsset->GetName());
+
+						if (ShelvedObject == nullptr)
+						{
+							ShelvedObject = TempPackage->FindAssetInPackage();
+						}
+						if (ShelvedObject != nullptr)
+						{
+							/* Set the revision information*/
+							FRevisionInfo ShelvedRevision;
+							ShelvedRevision.Changelist = Revision->GetCheckInIdentifier();
+							ShelvedRevision.Revision = TEXT("Shelved");
+							ShelvedRevision.Date = Revision->GetDate();
+
+							FRevisionInfo NewRevision;
+							NewRevision.Revision = TEXT("");
+
+							AssetToolsModule.Get().DiffAssets(ShelvedObject, SelectedAsset, ShelvedRevision, NewRevision);
+						}
+					}
 				}
-
-				if (ShelvedObject != nullptr)
-				{
-					/* Set the revision information*/
-					FRevisionInfo ShelvedRevision;
-					ShelvedRevision.Changelist = Revision->GetCheckInIdentifier();
-					ShelvedRevision.Revision = TEXT("Shelved");
-					ShelvedRevision.Date = Revision->GetDate();
-
-					FRevisionInfo NewRevision;
-					NewRevision.Revision = TEXT("");
-
-					FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-					AssetToolsModule.Get().DiffAssets(ShelvedObject, SelectedAsset, ShelvedRevision, NewRevision);
-				}
+				return !!SelectedAsset;
 			}
 		}
 	}
+	else
+	{
+		// Files carrying no asset (.verse, .ini, source files, ...) go to the user's configured text diff tool.
+		FString ShelvedFileName;
+		if (Revision->Get(ShelvedFileName))
+		{
+			const FString DiffCommand = GetDefault<UEditorLoadingSavingSettings>()->TextDiffToolPath.FilePath;
+			return AssetToolsModule.Get().CreateDiffProcess(DiffCommand, ShelvedFileName, GetWorkspaceDiffFile(InFileState->GetFilename()));
+		}
+	}
 
-	return !!SelectedAsset;
+	return false;
 }

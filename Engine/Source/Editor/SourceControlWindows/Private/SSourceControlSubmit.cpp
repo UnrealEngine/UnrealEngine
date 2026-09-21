@@ -2,7 +2,6 @@
 
 #include "SSourceControlSubmit.h"
 
-#include "IAssetTools.h"
 #include "ISourceControlOperation.h"
 #include "SourceControlOperations.h"
 #include "ISourceControlProvider.h"
@@ -25,8 +24,6 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "UObject/UObjectHash.h"
 #include "Styling/AppStyle.h"
-#include "AssetToolsModule.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Virtualization/VirtualizationSystem.h"
 #include "Logging/MessageLog.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
@@ -679,24 +676,7 @@ void SSourceControlSubmitWidget::OnDiffAgainstDepotSelected(FChangelistTreeItemP
 {
 	if (bAllowDiffAgainstDepot)
 	{
-		FString PackageName;
-		if (FPackageName::TryConvertFilenameToLongPackageName(GetFileItem(InSelectedItem)->GetFileName().ToString(), PackageName))
-		{
-			TArray<FAssetData> Assets;
-			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-			AssetRegistryModule.Get().GetAssetsByPackageName(*PackageName, Assets);
-			if (Assets.Num() == 1)
-			{
-				const FAssetData& AssetData = Assets[0];
-				UObject* CurrentObject = AssetData.GetAsset();
-				if (CurrentObject)
-				{
-					const FString AssetName = AssetData.AssetName.ToString();
-					FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
-					AssetToolsModule.Get().DiffAgainstDepot(CurrentObject, PackageName, AssetName);
-				}
-			}
-		}
+		FSourceControlWindows::DiffAgainstWorkspace(GetFileItem(InSelectedItem)->GetFullPathname());
 	}
 }
 
