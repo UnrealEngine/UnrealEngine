@@ -31,6 +31,15 @@ void ConfigureScene(TNotNull<UDoodleSceneObject*> InSceneObject)
 } // Anonymous namespace
 } // Private
 
+void UMovieSceneDoodleBinding::SetDoodleScene(FDoodleScene&& InScene)
+{
+	if (SceneObject)
+	{
+		SceneObject->GetSceneMutable() = MoveTemp(InScene);
+		SceneObject->GetSceneMutable().MarkDirty();
+	}
+}
+
 FMovieSceneBindingResolveResult UMovieSceneDoodleBinding::ResolveBinding(const FMovieSceneBindingResolveParams& InResolveParams, int32 InBindingIndex, TSharedRef<const UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState) const
 {
 	RegisterSceneProvider(InSharedPlaybackState);

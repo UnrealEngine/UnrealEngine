@@ -3,19 +3,58 @@
 #include "DoodleSequencerModule.h"
 #include "DoodleSequencerBinding.h"
 #include "DoodleSequencerSelection.h"
+#include "ISequencer.h"
 #include "ISequencerModule.h"
+#include "LevelSequence.h"
+#include "MovieSceneSequence.h"
+#include "Share/DoodleEditorShareTargetRegistry.h"
+#include "Share/DoodleSequencerShareTarget.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::Doodle
 {
 
+TSharedPtr<ISequencer> FSequencerModule::FindActiveLevelSequencer()
+{
+	const FSequencerModule* const Module = FModuleManager::GetModulePtr<FSequencerModule>(UE_MODULE_NAME);
+	if (!Module)
+	{
+		return nullptr;
+	}
+
+	// Mirrors the logic from ULevelSequenceEditorSubsystem::GetActiveSequencer
+	for (const TUniquePtr<FSequencerSelection>& Selection : Module->SequencerSelections)
+	{
+		if (!Selection.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<ISequencer> Sequencer = Selection->GetSequencer();
+		if (!Sequencer.IsValid())
+		{
+			continue;
+		}
+
+		const UMovieSceneSequence* const Sequence = Sequencer->GetFocusedMovieSceneSequence();
+		if (Sequence && Sequence->IsA<ULevelSequence>())
+		{
+			return Sequencer;
+		}
+	}
+
+	return nullptr;
+}
+
 void FSequencerModule::StartupModule()
 {
 	RegisterSequencerCustomizations();
+	RegisterShareTargets();
 }
 
 void FSequencerModule::ShutdownModule()
 {
+	UnregisterShareTargets();
 	UnregisterSequencerCustomizations();
 }
 
@@ -47,6 +86,27 @@ void FSequencerModule::UnregisterSequencerCustomizations()
 
 	SequencerModule->UnregisterOnSequencerCreated(SequencerCreatedDelegate);
 	SequencerCreatedDelegate.Reset();
+}
+
+void FSequencerModule::RegisterShareTargets()
+{
+	FShareTargetRegistry& Registry = FShareTargetRegistry::Get();
+	ShareTargetHandles =
+		{
+			Registry.RegisterShareTarget<FShareTargetSequencer>(),
+		};
+}
+
+void FSequencerModule::UnregisterShareTargets()
+{
+	if (FShareTargetRegistry* const Registry = FShareTargetRegistry::TryGet())
+	{
+		for (const FShareTargetHandle& Handle : ShareTargetHandles)
+		{
+			Registry->UnregisterShareTarget(Handle);
+		}
+	}
+	ShareTargetHandles.Reset();
 }
 
 void FSequencerModule::OnSequencerCreated(TSharedRef<ISequencer> InSequencer)

@@ -12,6 +12,7 @@ namespace UE::Doodle
 {
 
 class UDoodleSceneObject;
+struct FDoodleScene;
 
 UCLASS(MinimalAPI)
 class UMovieSceneDoodleBinding : public UMovieSceneCustomBinding, public IDoodleSceneObjectProvider
@@ -19,6 +20,9 @@ class UMovieSceneDoodleBinding : public UMovieSceneCustomBinding, public IDoodle
 	GENERATED_BODY()
 
 public:
+	/** Overwrites the stored scene with the given one */
+	UE_INTERNAL UE_API void SetDoodleScene(FDoodleScene&& InScene);
+
 	//~ Begin UMovieSceneCustomBinding
 	UE_API virtual FMovieSceneBindingResolveResult ResolveBinding(const FMovieSceneBindingResolveParams& InResolveParams, int32 InBindingIndex, TSharedRef<const UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState) const override;
 	UE_API virtual bool SupportsBindingCreationFromObject(const UObject* InSourceObject) const override;

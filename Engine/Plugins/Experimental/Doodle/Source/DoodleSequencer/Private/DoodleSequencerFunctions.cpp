@@ -19,44 +19,49 @@
 namespace UE::Doodle
 {
 
-void CreateDoodleBinding(TWeakPtr<ISequencer> InSequencerWeak)
+bool CreateDoodleBinding(TSharedPtr<ISequencer> InSequencer, UMovieSceneDoodleBinding** OutBinding, FGuid* OutBindingId)
 {
-	const TSharedPtr<ISequencer> Sequencer = InSequencerWeak.Pin();
-	if (!Sequencer.IsValid())
+	if (!InSequencer.IsValid())
 	{
-		return;
+		return false;
 	}
 
-	UMovieSceneSequence* const Sequence = Sequencer->GetFocusedMovieSceneSequence();
+	UMovieSceneSequence* const Sequence = InSequencer->GetFocusedMovieSceneSequence();
 	if (!Sequence)
 	{
-		return;
+		return false;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
 	if (!MovieScene)
 	{
-		return;
+		return false;
 	}
 
 	UMovieSceneDoodleBinding* const CustomBindingCDO = GetMutableDefault<UMovieSceneDoodleBinding>();
 	if (!ensure(CustomBindingCDO))
 	{
-		return;
+		return false;
+	}
+
+	UMovieSceneDoodleBinding* const NewBinding = Cast<UMovieSceneDoodleBinding>(CustomBindingCDO->CreateNewCustomBinding(nullptr, *MovieScene));
+	if (!ensure(NewBinding))
+	{
+		return false;
 	}
 
 	Sequencer::FCreateBindingParams Params;
 	Params.bAllowCustomBinding = true;
-	Params.CustomBinding = CustomBindingCDO->CreateNewCustomBinding(nullptr, *MovieScene);
+	Params.CustomBinding = NewBinding;
 	Params.bSetupDefaults = false; // Don't set up defaults (e.g. transform track) as it doesn't make sense here.
 
 	FScopedTransaction Transaction(LOCTEXT("AddDoodle", "Add Doodle Scene"));
 
-	const FGuid BindingGuid = FSequencerUtilities::CreateOrReplaceBinding(Sequencer.ToSharedRef(), /*Object*/nullptr, Params);
-	if (!BindingGuid.IsValid())
+	const FGuid BindingId = FSequencerUtilities::CreateOrReplaceBinding(InSequencer.ToSharedRef(), /*Object*/nullptr, Params);
+	if (!BindingId.IsValid())
 	{
 		Transaction.Cancel();
-		return;
+		return false;
 	}
 
 	UMovieSceneFloatTrack* const Track = NewObject<UMovieSceneFloatTrack>(MovieScene, NAME_None, RF_Transactional);
@@ -68,7 +73,7 @@ void CreateDoodleBinding(TWeakPtr<ISequencer> InSequencerWeak)
 	constexpr double EaseTime = 0.125;
 	const int32 EaseDuration = MovieScene->GetTickResolution().AsFrameNumber(EaseTime).Value;
 	const int32 SectionDuration = 1 + 2 * EaseDuration;
-	const FFrameNumber PlayheadTime = Sequencer->GetLocalTime().ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
+	const FFrameNumber PlayheadTime = InSequencer->GetLocalTime().ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
 	const FFrameNumber SectionStartTime = PlayheadTime - FFrameNumber(SectionDuration / 2);
 
 	Section->GetChannel().SetDefault(1.f);
@@ -81,13 +86,23 @@ void CreateDoodleBinding(TWeakPtr<ISequencer> InSequencerWeak)
 
 	Track->AddSection(*Section);
 
-	if (!MovieScene->AddGivenTrack(Track, BindingGuid))
+	if (!MovieScene->AddGivenTrack(Track, BindingId))
 	{
 		Transaction.Cancel();
-		return;
+		return false;
 	}
 
-	Sequencer->OnAddTrack(Track, BindingGuid);
+	InSequencer->OnAddTrack(Track, BindingId);
+
+	if (OutBinding)
+	{
+		*OutBinding = NewBinding;
+	}
+	if (OutBindingId)
+	{
+		*OutBindingId = BindingId;
+	}
+	return true;
 }
 
 } // UE::Doodle

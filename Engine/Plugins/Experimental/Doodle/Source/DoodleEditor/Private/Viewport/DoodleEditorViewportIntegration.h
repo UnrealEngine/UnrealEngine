@@ -40,7 +40,7 @@ public:
 	void CloseAllActiveCanvases();
 
 	/** Finds the canvas associated with a viewport, if any. */
-	TSharedPtr<SEditorCanvas> FindCanvas(TSharedPtr<SEditorViewport> InEditorViewport) const;
+	TSharedPtr<SEditorCanvas> FindCanvas(TSharedPtr<const SEditorViewport> InEditorViewport) const;
 
 	/** Opens the doodle canvas in the given viewport. Returns the already open canvas, if any */
 	TSharedPtr<SEditorCanvas> OpenCanvas(TSharedPtr<SEditorViewport> InEditorViewport);
@@ -61,7 +61,7 @@ private:
 	TSharedRef<SEditorCanvas> OpenCanvas(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext);
 
 	/** Finds the active doodle canvas opened in the given editor viewport */
-	const FActiveCanvas* FindActiveCanvas(TSharedPtr<SEditorViewport> InEditorViewport) const;
+	const FActiveCanvas* FindActiveCanvas(TSharedPtr<const SEditorViewport> InEditorViewport) const;
 
 	/** Closes the active canvas (if any) in the given viewport */
 	void CloseCanvas(TSharedPtr<SEditorViewport> InEditorViewport, TSharedRef<SEditorCanvas> InCanvas);

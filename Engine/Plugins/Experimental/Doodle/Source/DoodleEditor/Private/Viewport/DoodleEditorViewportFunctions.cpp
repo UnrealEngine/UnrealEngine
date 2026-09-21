@@ -2,8 +2,11 @@
 
 #include "Viewport/DoodleEditorViewportFunctions.h"
 #include "DoodleEditorModule.h"
+#include "DoodleEditorToolboxContext.h"
 #include "DoodleEditorViewportIntegration.h"
 #include "Modules/ModuleManager.h"
+#include "Share/DoodleEditorShareRequest.h"
+#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/SDoodleEditorCanvas.h"
 
 namespace UE::Doodle
@@ -19,7 +22,7 @@ TSharedPtr<FEditorViewportIntegration> GetEditorViewportIntegration()
 	return EditorModule.GetEditorViewportIntegration();
 }
 
-TSharedPtr<SEditorCanvas> FindEditorCanvas(TSharedPtr<SEditorViewport> InEditorViewport)
+TSharedPtr<SEditorCanvas> FindEditorCanvas(TSharedPtr<const SEditorViewport> InEditorViewport)
 {
 	if (const TSharedPtr<const FEditorViewportIntegration> EditorViewportIntegration = GetEditorViewportIntegration())
 	{
@@ -40,11 +43,23 @@ TSharedPtr<SEditorCanvas> OpenViewportCanvas(TSharedPtr<SEditorViewport> InEdito
 	return nullptr;
 }
 
-const FDoodleScene* FindViewportScratchScene(TSharedPtr<SEditorViewport> InEditorViewport)
+const FDoodleScene* FindViewportScratchScene(TSharedPtr<const SEditorViewport> InEditorViewport)
 {
 	if (const TSharedPtr<const SEditorCanvas> EditorCanvas = Private::FindEditorCanvas(InEditorViewport))
 	{
 		return EditorCanvas->GetScratchScene();
+	}
+	return nullptr;
+}
+
+TSharedPtr<SEditorViewport> FindEditorViewport(const FShareRequest& InRequest)
+{
+	if (const UDoodleEditorToolboxContext* ToolboxContext = InRequest.GetContext())
+	{
+		if (const UUnrealEdViewportToolbarContext* const ViewportContext = ToolboxContext->FindCanvasContext<UUnrealEdViewportToolbarContext>())
+		{
+			return ViewportContext->Viewport.Pin();
+		}
 	}
 	return nullptr;
 }

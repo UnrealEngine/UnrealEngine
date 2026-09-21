@@ -33,7 +33,11 @@ void FSequencerBinding::BuildSequencerAddMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.AddMenuEntry(LOCTEXT("AddDoodle_Label", "Add Doodle")
 		, LOCTEXT("AddDoodle_ToolTip", "Adds a new doodle to the sequence")
 		, FSlateIconFinder::FindIconForClass(UDoodleSceneObject::StaticClass())
-		, FExecuteAction::CreateStatic(&CreateDoodleBinding, SequencerWeak)
+		, FExecuteAction::CreateLambda(
+			[SequencerWeak=SequencerWeak]()
+			{
+				CreateDoodleBinding(SequencerWeak.Pin());
+			})
 	);
 }
 

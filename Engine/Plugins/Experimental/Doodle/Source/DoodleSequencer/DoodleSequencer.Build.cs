@@ -14,6 +14,7 @@ public class DoodleSequencer : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Doodle",
+				"DoodleEditor",
 				"DoodleMovieScene",
 				"Engine",
 				"LevelSequence",

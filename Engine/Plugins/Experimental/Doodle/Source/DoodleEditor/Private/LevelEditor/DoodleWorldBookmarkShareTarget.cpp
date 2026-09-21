@@ -2,7 +2,6 @@
 
 #include "DoodleWorldBookmarkShareTarget.h"
 #include "AssetToolsModule.h"
-#include "DoodleEditorToolboxContext.h"
 #include "DoodleLevelEditorState.h"
 #include "EditorViewportClient.h"
 #include "Factories/Factory.h"
@@ -10,7 +9,7 @@
 #include "Share/DoodleEditorShareRequest.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Class.h"
-#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
+#include "Viewport/DoodleEditorViewportFunctions.h"
 #include "WorldBookmark/WorldBookmark.h"
 
 #define LOCTEXT_NAMESPACE "DoodleWorldBookmarkShareTarget"
@@ -33,16 +32,10 @@ FShareTargetMetadata FShareTargetWorldBookmark::GetMetadata() const
 bool FShareTargetWorldBookmark::IsCompatible(const FShareRequest& InRequest) const
 {
 	// World Bookmarks should only apply to Doodle canvases opened in the level editor.
-	if (const UDoodleEditorToolboxContext* ToolboxContext = InRequest.GetContext())
+	if (TSharedPtr<const SEditorViewport> Viewport = FindEditorViewport(InRequest))
 	{
-		if (const UUnrealEdViewportToolbarContext* const ViewportContext = ToolboxContext->FindCanvasContext<UUnrealEdViewportToolbarContext>())
-		{
-			if (const TSharedPtr<const SEditorViewport> Viewport = ViewportContext->Viewport.Pin())
-			{
-				const TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient();
-				return ViewportClient.IsValid() && ViewportClient->IsLevelEditorClient();
-			}
-		}
+		const TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient();
+		return ViewportClient.IsValid() && ViewportClient->IsLevelEditorClient();
 	}
 	return false;
 }

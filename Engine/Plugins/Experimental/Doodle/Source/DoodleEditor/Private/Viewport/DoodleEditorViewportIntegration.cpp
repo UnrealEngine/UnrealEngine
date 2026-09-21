@@ -127,7 +127,7 @@ void FEditorViewportIntegration::CloseAllActiveCanvases()
 	OwnedContexts.Empty();
 }
 
-TSharedPtr<SEditorCanvas> FEditorViewportIntegration::FindCanvas(TSharedPtr<SEditorViewport> InEditorViewport) const
+TSharedPtr<SEditorCanvas> FEditorViewportIntegration::FindCanvas(TSharedPtr<const SEditorViewport> InEditorViewport) const
 {
 	if (const FActiveCanvas* ActiveCanvas = FindActiveCanvas(InEditorViewport))
 	{
@@ -227,7 +227,7 @@ TSharedRef<SEditorCanvas> FEditorViewportIntegration::OpenCanvas(TSharedRef<SEdi
 	return Canvas;
 }
 
-const FEditorViewportIntegration::FActiveCanvas* FEditorViewportIntegration::FindActiveCanvas(TSharedPtr<SEditorViewport> InEditorViewport) const
+const FEditorViewportIntegration::FActiveCanvas* FEditorViewportIntegration::FindActiveCanvas(TSharedPtr<const SEditorViewport> InEditorViewport) const
 {
 	if (!InEditorViewport.IsValid())
 	{

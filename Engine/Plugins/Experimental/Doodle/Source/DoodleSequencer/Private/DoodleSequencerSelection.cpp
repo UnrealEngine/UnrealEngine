@@ -11,6 +11,19 @@
 
 namespace UE::Doodle
 {
+namespace Private
+{
+namespace
+{
+
+bool bEditSelection = false;
+FAutoConsoleVariableRef CVarEditSelection(TEXT("Doodle.Sequencer.EditSelection")
+	, bEditSelection
+	, TEXT("If enabled, selecting doodle bindings in sequencer will open them for edit in the doodle canvas.")
+	, ECVF_Default);
+
+} // Anonymous namespace
+} // Private
 
 FSequencerSelection::FSequencerSelection(const TSharedRef<ISequencer>& InSequencer)
 	: SequencerWeak(InSequencer)
@@ -35,8 +48,18 @@ bool FSequencerSelection::IsValid() const
 	return SequencerWeak.IsValid();
 }
 
+TSharedPtr<ISequencer> FSequencerSelection::GetSequencer() const
+{
+	return SequencerWeak.Pin();
+}
+
 void FSequencerSelection::OnSelectionChangedObjectGuids(TArray<FGuid> InSelectedGuids)
 {
+	if (!Private::bEditSelection)
+	{
+		return;
+	}
+
 	const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin();
 	if (!Sequencer.IsValid())
 	{
