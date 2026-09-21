@@ -201,6 +201,16 @@ void FMetalRHIBuffer::SwitchBuffer(FRHICommandListBase& RHICmdList)
 	UpdateLinkedViews(&FMetalRHICommandContext::Get(RHICmdList));
 }
 
+void FMetalRHIBuffer::SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer)
+{
+	checkf(!PlacementHeap, TEXT("Cannot orphan-on-write a transient, heap-placed buffer."));
+
+	SetupBackingBuffer(MoveTemp(InBuffer));
+	bIsFirstLock = false;
+
+	UpdateLinkedViews(&FMetalRHICommandContext::Get(RHICmdList));
+}
+
 void FMetalRHIBuffer::GetAllocationSizeAndAlignment(EBufferUsageFlags InUsage, uint32 InSize, uint32& OutAllocSize, uint32& OutAlignment)
 {
 	// Rounded here, not by the callers, so a heap reservation can't come out smaller than what
@@ -273,15 +283,9 @@ void FMetalRHIBuffer::GetAllocationSizeAndAlignment(EBufferUsageFlags InUsage, u
 	OutAlignment = RequestedBufferOffsetAlignment;
 }
 
-void FMetalRHIBuffer::AllocateBuffer()
+FMetalBufferPtr FMetalRHIBuffer::CreateBackingBuffer()
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
-	
-	if(CurrentBuffer)
-	{
-		check(!PlacementHeap);
-		ReleaseBuffer();
-	}
 
 	uint32 AllocSize = 0;
 	uint32 RequestedBufferOffsetAlignment = 0;
@@ -336,14 +340,6 @@ void FMetalRHIBuffer::AllocateBuffer()
 	}
 #endif
 
-	// Transient memory is accounted for by the heap, not per-resource (as in D3D12).
-	if (!bUsePlacement)
-	{
-		MetalBufferStats::UpdateBufferStats(GetDesc(), Buffer->GetLength(), true);
-	}
-
-	CurrentBuffer = Buffer;
-
 	check(Buffer);
 	check(AllocSize <= Buffer->GetLength());
 	check(Buffer->GetMTLBuffer()->storageMode() == Mode);
@@ -355,6 +351,32 @@ void FMetalRHIBuffer::AllocateBuffer()
 		Buffer->SetLabel(TCHAR_TO_UTF8(*GetName().ToString()));
 	}
 #endif
+
+	return Buffer;
+}
+
+void FMetalRHIBuffer::SetupBackingBuffer(FMetalBufferPtr&& InBuffer)
+{
+	check(InBuffer);
+
+	if (CurrentBuffer)
+	{
+		check(!PlacementHeap);
+		ReleaseBuffer();
+	}
+
+	// Transient memory is accounted for by the heap, not per-resource (as in D3D12).
+	if (!PlacementHeap)
+	{
+		MetalBufferStats::UpdateBufferStats(GetDesc(), InBuffer->GetLength(), true);
+	}
+
+	CurrentBuffer = MoveTemp(InBuffer);
+}
+
+void FMetalRHIBuffer::AllocateBuffer()
+{
+	SetupBackingBuffer(CreateBackingBuffer());
 }
 
 void FMetalRHIBuffer::ReleaseBuffer()
@@ -800,9 +822,16 @@ void* FMetalDynamicRHI::RHILockBuffer(class FRHICommandListBase& RHICmdList, FRH
 			}
 			else
 			{
-				Result = FMemory::Malloc(SizeRHI, 16);
+				// Storage is already Shared here, so rename up front and hand back the replacement's
+				// own memory: the caller writes straight into what the GPU will read, with no shadow
+				// copy at unlock. The outgoing backing stays live for in-flight work until
+				// ReleaseBuffer's deferred delete retires it.
+				check(Offset == 0);
 
-				GBufferLockTracker.Lock(Buffer, Result, Offset, SizeRHI, LockMode);
+				FMetalBufferPtr PendingBuffer = Buffer->CreateBackingBuffer();
+				Result = PendingBuffer->Contents();
+
+				GBufferLockTracker.Lock(Buffer, new FMetalRHILockBuffer(MoveTemp(PendingBuffer)), Offset, SizeRHI, LockMode);
 			}
 		}
 
@@ -841,18 +870,16 @@ void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FR
 			else
 			{
 				check(Params.Buffer);
-				
-				RHICmdList.EnqueueLambda([Buffer, Params](FRHICommandListBase& RHICmdList)
+
+				FMetalRHILockBuffer* LockBuffer = reinterpret_cast<FMetalRHILockBuffer*>(Params.Buffer);
+				FMetalBufferPtr PendingBuffer = MoveTemp(LockBuffer->Buffer);
+				delete LockBuffer;
+
+				RHICmdList.EnqueueLambda([Buffer, PendingBuffer = MoveTemp(PendingBuffer)](FRHICommandListBase& RHICmdList) mutable
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateBuffer_Execute);
 
-					void* LockData = Buffer->Lock(RHICmdList, Params.LockMode, Params.Offset, Params.BufferSize);
-
-					FMemory::Memcpy(LockData, Params.Buffer, Params.BufferSize);
-
-					Buffer->Unlock(RHICmdList);
-
-					FMemory::Free(Params.Buffer);
+					Buffer->SetupWriteLockBuffer(RHICmdList, MoveTemp(PendingBuffer));
 				});
 				RHICmdList.RHIThreadFence(true);
 			}

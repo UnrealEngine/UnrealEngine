@@ -449,9 +449,21 @@ public:
 
 	static void GetAllocationSizeAndAlignment(EBufferUsageFlags InUsage, uint32 InSize, uint32& OutAllocSize, uint32& OutAlignment);
 
+	/** Allocates a backing store without adopting it. Pass the result to SetupBackingBuffer, or drop it to release the allocation. */
+	FMetalBufferPtr CreateBackingBuffer();
+
+	/** Adopts InBuffer as the current backing store, deferred-deleting the outgoing one. */
+	void SetupBackingBuffer(FMetalBufferPtr&& InBuffer);
+
 	void AllocateBuffer();
 	void ReleaseBuffer();
 	void SwitchBuffer(FRHICommandListBase& RHICmdList);
+
+	/**
+	 * Completes an orphan-on-write lock whose replacement backing store was allocated up front and
+	 * written directly by the caller. Must run bottom-of-pipe: it relinks views like SwitchBuffer.
+	 */
+	void SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer);
 	
 	/**
 	 * Prepare a CPU accessible buffer for uploading to GPU memory
