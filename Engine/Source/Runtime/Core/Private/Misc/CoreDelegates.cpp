@@ -142,6 +142,7 @@ TMulticastDelegate<void(TArray<FString>&)> FCoreDelegates::GatherAdditionalLocRe
 FSimpleMulticastDelegate FCoreDelegates::ColorPickerChanged;
 FSimpleMulticastDelegate FCoreDelegates::OnBeginFrame;
 FSimpleMulticastDelegate FCoreDelegates::OnSamplingInput;
+FSimpleMulticastDelegate FCoreDelegates::OnPostSamplingInput;
 FSimpleMulticastDelegate FCoreDelegates::OnEndFrame;
 FSimpleMulticastDelegate FCoreDelegates::OnBeginFrameRT;
 FSimpleMulticastDelegate FCoreDelegates::OnEndFrameRT;

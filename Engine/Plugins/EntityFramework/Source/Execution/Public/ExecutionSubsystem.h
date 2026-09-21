@@ -57,6 +57,7 @@ private:
 	FExecutionManager* SystemManager = nullptr;
 
 	FDelegateHandle ExecuteHandle;
+	bool bBoundOnPostSamplingInput = false;
 };
 
 #undef UE_API

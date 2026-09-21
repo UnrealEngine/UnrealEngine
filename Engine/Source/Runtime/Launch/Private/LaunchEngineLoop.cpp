@@ -6011,6 +6011,12 @@ void FEngineLoop::Tick()
                 SlateApp.FinishedInputThisFrame();
             }
 		}
+
+		// Lets systems run immediately after input sampling and before doing the full world tick.
+		{
+			SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnPostSamplingInput", CoreDelegatesColor);
+			FCoreDelegates::OnPostSamplingInput.Broadcast();
+		}
 		
 		{
 			SCOPED_NAMED_EVENT(Tick_Engine, SystemColor);

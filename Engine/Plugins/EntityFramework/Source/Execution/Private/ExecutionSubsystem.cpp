@@ -7,6 +7,15 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ExecutionSubsystem)
 
+namespace ExecutionManagerCvars
+{
+	// Note: This can be removed once proven stable.
+	TAutoConsoleVariable<bool> CVarExecuteAfterInputSampling(
+		TEXT("ExecutionManager.ExecuteAfterInputSampling"),
+		true,
+		TEXT("When true (default), Use FCoreDelegate::OnPostSamplingInput for execution rather than OnBeginFrame."));
+}
+
 FExecutionManager* UExecutionSubsystem::ActiveManager = nullptr;
 
 void UExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -15,12 +24,16 @@ void UExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	
 	ActiveManager = SystemManager = new FExecutionManager();
 
-	ExecuteHandle = FCoreDelegates::OnBeginFrame.AddLambda([this]() { SystemManager->Execute(FApp::GetDeltaTime()); });
+	// Store the which delegate we bound to so we unbind from the correct one if the cvar changes after initialize.
+	bBoundOnPostSamplingInput = ExecutionManagerCvars::CVarExecuteAfterInputSampling->GetBool();
+	FSimpleMulticastDelegate& Delegate = bBoundOnPostSamplingInput ? FCoreDelegates::OnPostSamplingInput : FCoreDelegates::OnBeginFrame;
+	ExecuteHandle = Delegate.AddLambda([this]() { SystemManager->Execute(FApp::GetDeltaTime()); });
 }
 
 void UExecutionSubsystem::Deinitialize()
 {
-	FCoreDelegates::OnBeginFrame.Remove(ExecuteHandle);
+	FSimpleMulticastDelegate& Delegate = bBoundOnPostSamplingInput ? FCoreDelegates::OnPostSamplingInput : FCoreDelegates::OnBeginFrame;
+	Delegate.Remove(ExecuteHandle);
 }
 
 void UExecutionSubsystem::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)

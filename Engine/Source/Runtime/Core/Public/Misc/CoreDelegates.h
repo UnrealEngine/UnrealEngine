@@ -279,6 +279,9 @@ public:
 	// Called at the moment of sampling the input (currently on the gamethread)
 	static CORE_API FSimpleMulticastDelegate OnSamplingInput;
 
+	// Called immediately after sampling input, before the world tick.
+	static CORE_API FSimpleMulticastDelegate OnPostSamplingInput;
+
 	// Called at the end of a frame
 	static CORE_API FSimpleMulticastDelegate OnEndFrame;
 
