@@ -1383,6 +1383,30 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 3.0f);
 					});
 
+				It("FindOverlapHits_DynamicMeshPart_Single", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_DynamicMeshPart_Single, /*bDoCleanup=*/ true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 15.0f);
+					});
+
+				It("FindOverlapHits_DynamicMeshParts_Multiple", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_DynamicMeshParts_Multiple, /*bDoCleanup=*/ true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 15.0f);
+					});
+
+				It("FindOverlapHits_DynamicMeshPart_AfterRemoval", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_DynamicMeshPart_AfterRemoval, /*bDoCleanup=*/ true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 15.0f);
+					});
+
 				It("FindSweepHits_MeshParts", [this]()
 					{
 						SERVER_SCOPE();

@@ -31,6 +31,12 @@ TestPhysicsHook<epic_internal> := module:
     # assumption picked to clear the slowest testcase by a wide margin (Test_LUF asks for 40s).
     CVDTestcaseTimeoutSeconds:float = 120.0
 
+    # UE-386238 geometry. Spheres drop from here, clear of the overlap volume, and are spaced
+    # along Left with a centimetre of clearance so neighbours are not spawned in contact.
+    DynamicSphereDropUp:float = 300.0
+    DynamicSphereRowPitch:float = 101.0
+    DynamicSphereSettleSeconds:float = 1.5
+
     @available{MinUploadedAtFNVersion := 4100}
     physics_test<epic_internal><native> := enum<open>:
         Test_SetDynamic
@@ -64,6 +70,9 @@ TestPhysicsHook<epic_internal> := module:
         Test_SetDynamicDoesntDropTransform_Instantiation
         Test_SetDynamicDoesntDropTransform_Teleportation
         Test_CollisionEventsFreeFall
+        Test_FindOverlapHits_DynamicMeshPart_Single
+        Test_FindOverlapHits_DynamicMeshParts_Multiple
+        Test_FindOverlapHits_DynamicMeshPart_AfterRemoval
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -417,6 +426,12 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_SetDynamicDoesntDropTransform_Teleportation()
                 physics_test.Test_CollisionEventsFreeFall =>
                     set Result = Test_CollisionEventsFreeFall()
+                physics_test.Test_FindOverlapHits_DynamicMeshPart_Single =>
+                    set Result = Test_FindOverlapHits_DynamicMeshPart_Single()
+                physics_test.Test_FindOverlapHits_DynamicMeshParts_Multiple =>
+                    set Result = Test_FindOverlapHits_DynamicMeshParts_Multiple()
+                physics_test.Test_FindOverlapHits_DynamicMeshPart_AfterRemoval =>
+                    set Result = Test_FindOverlapHits_DynamicMeshPart_AfterRemoval()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -1328,6 +1343,176 @@ TestPhysicsHook<epic_internal> := module:
                 return Succeed()
             return Fail("Failed to find simulation entity")
             #>
+
+        # UE-386238 shared scene: ground, one dynamic sphere per entry in SphereLefts, and a volume
+        # encompassing them. Spheres are 100cm across, so a landed one centres at Up 100 (the ground's
+        # top face is Up 50) and the volume spans Up 60..160 - overlapping a landed sphere, clear of
+        # the ground, and clear of the Up 300 spawn height so a hit can only follow a real fall. The
+        # volume's collision is cleared so nothing is blocked on the way down; has_collision leaves
+        # the per-shape query flag alone, so it still serves as the query source.
+        # Returned as (Spheres, Ground, Volume).
+        @experimental
+        SpawnDynamicSpheresUnderVolume<epic_internal>(SphereLefts:[]float, VolumeLeft:float, VolumeLeftScale:float):?tuple([]test_physics_sphere_mesh_component, test_physics_cube_mesh_component, test_physics_cube_mesh_component) =
+            var Ret:?tuple([]test_physics_sphere_mesh_component, test_physics_cube_mesh_component, test_physics_cube_mesh_component) = false
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                Ground := Init_Ground(Sim, ?Translation:=LocationOffset)
+                Ground.Body.SetCollidable(true)
+                var Spheres:[]test_physics_sphere_mesh_component = array{}
+                for (Left : SphereLefts):
+                    Sphere := Init_Sphere(Sim, vector3{Left:=Left, Up:=DynamicSphereDropUp, Forward:=0.0} + LocationOffset)
+                    Sphere.Body.SetCollidable(true)
+                    Sphere.Body.SetDynamic(true)
+                    set Spheres += array{Sphere}
+                Volume := Init_Ground(Sim, ?Translation:=vector3{Left:=VolumeLeft, Up:=110.0, Forward:=0.0} + LocationOffset, ?Scale:=vector3{Left:=VolumeLeftScale, Up:=1.0, Forward:=3.0})
+                Volume.Body.SetCollidable(false)
+                set Ret = option{(Spheres, Ground, Volume)}
+            return Ret
+
+        # How many of Spheres have fallen below their spawn height. The fall is the evidence the
+        # mesh_parts really went dynamic; a sphere that never moved would still sit inside the volume.
+        @experimental
+        CountFallenSpheres<epic_internal>(Spheres:[]test_physics_sphere_mesh_component):int =
+            var Fallen:int = 0
+            for (Sphere : Spheres):
+                if (Sphere.Entity.GetLocalTransform().Translation.Up < DynamicSphereDropUp):
+                    set Fallen += 1
+            Fallen
+
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        CountOverlapHits<epic_internal>(Volume:test_physics_cube_mesh_component):int =
+            var Hits:int = 0
+            for (Hit : Volume.Entity.FindOverlapHits()):
+                set Hits += 1
+            Hits
+
+        # Hits whose TargetMeshHit names Part. mesh_part is <unique>, so this is identity, not a type test.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        CountOverlapHitsNamingPart<epic_internal>(Volume:test_physics_cube_mesh_component, Part:mesh_part):int =
+            var Hits:int = 0
+            for (Hit : Volume.Entity.FindOverlapHits()):
+                if:
+                    TargetPart := Hit.TargetMeshHit.GetMeshPart[]
+                    TargetPart = Part
+                then:
+                    set Hits += 1
+            Hits
+
+        # Hits that named no mesh_part. Every hit in these scenes should name one, so a non-zero count
+        # means the part stopped resolving rather than the hit going missing.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        CountOverlapHitsWithNoPart<epic_internal>(Volume:test_physics_cube_mesh_component):int =
+            var Hits:int = 0
+            for (Hit : Volume.Entity.FindOverlapHits()):
+                if (Hit.TargetMeshHit.GetMeshPart[]):
+                    set Hits += 0
+                else:
+                    set Hits += 1
+            Hits
+
+        # UE-386238: one dynamic mesh_part in the volume gives exactly one hit, naming that part. This
+        # is the other half of the split Test_TargetMeshPart_UnsetForOverlapQuery pins - overlap results
+        # carry no shape index, so only a part claiming the WHOLE body can be named, which the
+        # LeftRightCube halves do not and test_physics_sphere_part does.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_FindOverlapHits_DynamicMeshPart_Single<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Ret := SpawnDynamicSpheresUnderVolume(array{0.0}, 0.0, 3.0)
+            if:
+                RetVals := Ret?
+                Sphere := RetVals(0)[0]
+            then:
+                Volume := RetVals(2)
+                Sleep(DynamicSphereSettleSeconds)
+                Fallen := CountFallenSpheres(RetVals(0))
+                if (Fallen <> 1):
+                    return Fail("Sphere never fell; SetDynamic did not take effect")
+                TotalHits := CountOverlapHits(Volume)
+                SphereHits := CountOverlapHitsNamingPart(Volume, Sphere.Body)
+                PartlessHits := CountOverlapHitsWithNoPart(Volume)
+                if (SphereHits <> 1):
+                    return Fail("Expected exactly one hit naming the dynamic mesh_part, got {SphereHits} (total {TotalHits}, {PartlessHits} named no part)")
+                if (PartlessHits <> 0):
+                    return Fail("{PartlessHits} of {TotalHits} hit(s) named no mesh_part")
+                return Succeed(?AdditionalInfo := "{TotalHits} hit(s); {SphereHits} named the dynamic mesh_part; {PartlessHits} partless")
+            return Fail("Failed to SpawnDynamicSpheresUnderVolume")
+
+        # UE-386238: two dynamic mesh_parts give a hit per part, each naming its own. Together with the
+        # single-part case this separates "a hit per mesh_part" from "a hit per entity", which one
+        # target cannot distinguish.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_FindOverlapHits_DynamicMeshParts_Multiple<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Ret := SpawnDynamicSpheresUnderVolume(array{0.0, DynamicSphereRowPitch}, DynamicSphereRowPitch / 2.0, 4.0)
+            if:
+                RetVals := Ret?
+                SphereA := RetVals(0)[0]
+                SphereB := RetVals(0)[1]
+            then:
+                Volume := RetVals(2)
+                Sleep(DynamicSphereSettleSeconds)
+                Fallen := CountFallenSpheres(RetVals(0))
+                if (Fallen <> 2):
+                    return Fail("Both spheres should have fallen; SetDynamic did not take effect")
+                TotalHits := CountOverlapHits(Volume)
+                HitsA := CountOverlapHitsNamingPart(Volume, SphereA.Body)
+                HitsB := CountOverlapHitsNamingPart(Volume, SphereB.Body)
+                PartlessHits := CountOverlapHitsWithNoPart(Volume)
+                if (TotalHits <> 2):
+                    return Fail("Expected exactly two hits, one per dynamic mesh_part, got {TotalHits} ({PartlessHits} named no part)")
+                if (HitsA <> 1):
+                    return Fail("Expected one hit naming sphere A's mesh_part, got {HitsA}")
+                if (HitsB <> 1):
+                    return Fail("Expected one hit naming sphere B's mesh_part, got {HitsB}")
+                return Succeed(?AdditionalInfo := "{TotalHits} hit(s); A={HitsA} B={HitsB}; {PartlessHits} partless")
+            return Fail("Failed to SpawnDynamicSpheresUnderVolume")
+
+        # UE-386238: removing one of the two dynamic mesh_parts leaves a hit for the remaining part and
+        # nothing more. A mesh_part is a field on its mesh_component, so removing the component removes
+        # the part; the entity stays in the simulation, so a hit still naming it would be a stale body.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_FindOverlapHits_DynamicMeshPart_AfterRemoval<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Ret := SpawnDynamicSpheresUnderVolume(array{0.0, DynamicSphereRowPitch}, DynamicSphereRowPitch / 2.0, 4.0)
+            if:
+                RetVals := Ret?
+                SphereA := RetVals(0)[0]
+                SphereB := RetVals(0)[1]
+            then:
+                Volume := RetVals(2)
+                Sleep(DynamicSphereSettleSeconds)
+                Fallen := CountFallenSpheres(RetVals(0))
+                if (Fallen <> 2):
+                    return Fail("Both spheres should have fallen; SetDynamic did not take effect")
+
+                # Baseline first, or a query that silently stopped working would look like a clean removal.
+                BeforeTotal := CountOverlapHits(Volume)
+                if (BeforeTotal <> 2):
+                    return Fail("Expected two hits before the removal, got {BeforeTotal}")
+
+                SphereAEntity:entity = SphereA.Entity
+                SphereA.RemoveFromEntity()
+                # Let the removal reach the physics scene before querying it again.
+                Sleep(0.1)
+                if (SphereAEntity.GetComponent[test_physics_sphere_mesh_component]):
+                    return Fail("Sphere A mesh_component should be gone after RemoveFromEntity")
+
+                AfterTotal := CountOverlapHits(Volume)
+                HitsA := CountOverlapHitsNamingPart(Volume, SphereA.Body)
+                HitsB := CountOverlapHitsNamingPart(Volume, SphereB.Body)
+                PartlessHits := CountOverlapHitsWithNoPart(Volume)
+                if (AfterTotal <> 1):
+                    return Fail("Expected exactly one hit after the removal, got {AfterTotal} ({PartlessHits} named no part)")
+                if (HitsA <> 0):
+                    return Fail("The removed mesh_part is still being named: {HitsA} hit(s)")
+                if (HitsB <> 1):
+                    return Fail("Expected the remaining mesh_part to still be named, got {HitsB}")
+                return Succeed(?AdditionalInfo := "after removal: {AfterTotal} hit(s); A={HitsA} B={HitsB}; {PartlessHits} partless")
+            return Fail("Failed to SpawnDynamicSpheresUnderVolume")
 
         @experimental
         Test_FindSweepHits_MeshParts<epic_internal>()<suspends>:test_physics_result =
