@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "CoreTypes.h"
 #include "PCGDefaultExecutionSource.h"
@@ -8,12 +8,11 @@
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "ProceduralVegetation.h"
-#include "PVTestScenario.h"
+#include "Tests/ScenarioTests/PVTestScenario.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 
 #include "Data/Registry/PCGDataTypeIdentifier.h"
-
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVLODData.h"
 #include "DataTypes/PVMeshData.h"
@@ -715,4 +714,4 @@ PV_SIMPLE_AUTOMATION_TEST(ScenarioTests, All)
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
