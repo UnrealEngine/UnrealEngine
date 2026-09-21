@@ -7,11 +7,20 @@
 #include "IModularTestResolver.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/AsyncTaskNotification.h"
+#include "Templates/Invoke.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 namespace UE::MTF::Private
 {
+
+// Matches the signature shared by IModularTestResolver::ResolvePluginTestConfigs and ResolvePlugins,
+// letting callers pass e.g. &IModularTestResolver::ResolvePlugins directly instead of a hand-wrapped lambda.
+template <typename HandleType>
+using FModularTestResolverMethod = void (IModularTestResolver::*)(
+	TConstArrayView<FModularTestUnresolvedPluginRef>,
+	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>,
+	TFunction<bool()>);
 
 template <typename HandleType>
 struct TResolverWaterfallState
@@ -21,7 +30,7 @@ struct TResolverWaterfallState
 	TArray<FModularTestUnresolvedPluginRef> PendingInputs;
 	TArray<TModularTestResolutionResult<HandleType>> AllResults;
 	TMap<FModularTestUnresolvedPluginRef, FText> DeferredErrors;
-	TFunction<void(IModularTestResolver*, TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>)> InvokeResolver;
+	FModularTestResolverMethod<HandleType> InvokeResolver = nullptr;
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete;
 	TFunction<bool()> IsCancelled;
 	TUniquePtr<FAsyncTaskNotification> Notification;
@@ -75,7 +84,7 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 	}
 
 	IModularTestResolver* Resolver = State->Resolvers[State->CurrentIndex];
-	State->InvokeResolver(Resolver, State->PendingInputs,
+	Invoke(State->InvokeResolver, Resolver, State->PendingInputs,
 		[State](TArray<TModularTestResolutionResult<HandleType>> Results) mutable
 		{
 			for (TModularTestResolutionResult<HandleType>& Result : Results)
@@ -97,7 +106,8 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 
 			State->CurrentIndex++;
 			AdvanceResolverWaterfall<HandleType>(State);
-		});
+		},
+		State->IsCancelled);
 }
 
 // Call once at startup, before the first RunResolverWaterfall - RunResolverWaterfall itself does not wait.
@@ -107,7 +117,7 @@ template <typename HandleType>
 void RunResolverWaterfall(
 	const FText& WaterfallTitle,
 	TArray<FModularTestUnresolvedPluginRef> PendingInputs,
-	TFunction<void(IModularTestResolver*, TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>)> InvokeResolver,
+	FModularTestResolverMethod<HandleType> InvokeResolver,
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete,
 	TFunction<bool()> IsCancelled = {})
 {
@@ -131,6 +141,32 @@ void RunResolverWaterfall(
 	}
 
 	AdvanceResolverWaterfall<HandleType>(State);
+}
+
+inline void RunResolvePluginTestConfigsWaterfall(
+	TArray<FModularTestUnresolvedPluginRef> PendingInputs,
+	TFunction<void(TArray<TModularTestResolutionResult<IModularTestResolvedConfigHandle>>)> OnComplete,
+	TFunction<bool()> IsCancelled = {})
+{
+	RunResolverWaterfall<IModularTestResolvedConfigHandle>(
+		NSLOCTEXT("ModularTestFramework", "DiscoverTestConfigs.Title", "Resolving Test Configs"),
+		MoveTemp(PendingInputs),
+		&IModularTestResolver::ResolvePluginTestConfigs,
+		MoveTemp(OnComplete),
+		MoveTemp(IsCancelled));
+}
+
+inline void RunResolvePluginsWaterfall(
+	TArray<FModularTestUnresolvedPluginRef> PendingInputs,
+	TFunction<void(TArray<TModularTestResolutionResult<IModularTestResolvedPluginHandle>>)> OnComplete,
+	TFunction<bool()> IsCancelled = {})
+{
+	RunResolverWaterfall<IModularTestResolvedPluginHandle>(
+		NSLOCTEXT("ModularTestFramework", "ResolvePlugins.Title", "Resolving Plugins"),
+		MoveTemp(PendingInputs),
+		&IModularTestResolver::ResolvePlugins,
+		MoveTemp(OnComplete),
+		MoveTemp(IsCancelled));
 }
 
 } // namespace UE::MTF::Private

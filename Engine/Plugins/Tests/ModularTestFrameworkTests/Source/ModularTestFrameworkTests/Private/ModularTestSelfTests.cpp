@@ -214,6 +214,19 @@ namespace UE::MTF::SelfTests
 		{
 			return 0;
 		}
+
+		TFunction<void(TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<FModularTestResolvedPluginResult>)>, TFunction<bool()>)> OnResolvePlugins;
+		TFunction<void(TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<FModularTestResolvedConfigResult>)>, TFunction<bool()>)> OnResolvePluginTestConfigs;
+
+		void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled) override
+		{
+			OnResolvePlugins(PluginsToResolve, MoveTemp(OnComplete), MoveTemp(IsCancelled));
+		}
+
+		void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled) override
+		{
+			OnResolvePluginTestConfigs(PluginsToResolve, MoveTemp(OnComplete), MoveTemp(IsCancelled));
+		}
 	};
 
 	class FMTFSelfTestFallbackHandle : public IModularTestResolvedPluginHandle, public IModularTestResolvedConfigHandle
@@ -275,32 +288,46 @@ namespace UE::MTF::SelfTests
 			bool bLowerReceivedInput = false;
 			TArray<TModularTestResolutionResult<HandleType>> CompletedResults;
 
+			auto FirstHandler = [TestCase, Input, OriginalDiagnostic, &FirstCalls, &bFirstReceivedInput](TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete, TFunction<bool()>)
+			{
+				++FirstCalls;
+				bFirstReceivedInput = Inputs.Num() == 1 && Inputs[0] == Input;
+				TModularTestResolutionResult<HandleType> Failure{ Input, MakeError(FText::FromString(OriginalDiagnostic)) };
+				Failure.bAllowFallback = TestCase.bAllowFallback;
+				TArray<TModularTestResolutionResult<HandleType>> Results;
+				Results.Add(MoveTemp(Failure));
+				OnComplete(MoveTemp(Results));
+			};
+			auto LowerHandler = [TestCase, Input, SuccessHandle, &LowerCalls, &bLowerReceivedInput](TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete, TFunction<bool()>)
+			{
+				++LowerCalls;
+				bLowerReceivedInput = Inputs.Num() == 1 && Inputs[0] == Input;
+				TArray<TModularTestResolutionResult<HandleType>> Results;
+				if (TestCase.bLowerSucceeds)
+				{
+					Results.Add({ Input, MakeValue(SuccessHandle) });
+				}
+				OnComplete(MoveTemp(Results));
+			};
+
+			UE::MTF::Private::FModularTestResolverMethod<HandleType> InvokeMethod;
+			if constexpr (std::is_same_v<HandleType, IModularTestResolvedPluginHandle>)
+			{
+				FirstResolver->OnResolvePlugins = FirstHandler;
+				LowerResolver->OnResolvePlugins = LowerHandler;
+				InvokeMethod = &IModularTestResolver::ResolvePlugins;
+			}
+			else
+			{
+				FirstResolver->OnResolvePluginTestConfigs = FirstHandler;
+				LowerResolver->OnResolvePluginTestConfigs = LowerHandler;
+				InvokeMethod = &IModularTestResolver::ResolvePluginTestConfigs;
+			}
+
 			TSharedRef<UE::MTF::Private::TResolverWaterfallState<HandleType>> State = MakeShared<UE::MTF::Private::TResolverWaterfallState<HandleType>>();
 			State->Resolvers = { &FirstResolver.Get(), &LowerResolver.Get() };
 			State->PendingInputs = { Input };
-			State->InvokeResolver = [FirstResolver, TestCase, Input, OriginalDiagnostic, SuccessHandle, &FirstCalls, &LowerCalls, &bFirstReceivedInput, &bLowerReceivedInput](IModularTestResolver* Resolver, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete)
-			{
-				TArray<TModularTestResolutionResult<HandleType>> Results;
-				if (Resolver == &FirstResolver.Get())
-				{
-					++FirstCalls;
-					bFirstReceivedInput = Inputs.Num() == 1 && Inputs[0] == Input;
-					TModularTestResolutionResult<HandleType> Failure{ Input, MakeError(FText::FromString(OriginalDiagnostic)) };
-					Failure.bAllowFallback = TestCase.bAllowFallback;
-					Results.Add(MoveTemp(Failure));
-				}
-				else
-				{
-					++LowerCalls;
-					bLowerReceivedInput = Inputs.Num() == 1 && Inputs[0] == Input;
-					if (TestCase.bLowerSucceeds)
-					{
-						Results.Add({ Input, MakeValue(SuccessHandle) });
-					}
-				}
-
-				OnComplete(MoveTemp(Results));
-			};
+			State->InvokeResolver = InvokeMethod;
 			State->OnComplete = [&CompletionCalls, &CompletedResults](TArray<TModularTestResolutionResult<HandleType>> Results)
 			{
 				++CompletionCalls;

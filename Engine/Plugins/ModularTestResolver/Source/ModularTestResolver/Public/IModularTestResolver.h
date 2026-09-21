@@ -121,8 +121,9 @@ public:
 	 *
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
 	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
+	 * @param IsCancelled Optional callback to report whether the resolver should cancel its resolution request, if possible. Cancellation does not imply rollback of shared resources already acquired.
 	 */
-	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete) { OnComplete({}); }
+	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled = {}) { OnComplete({}); }
 
 	/**
 	 * Resolve and fully load a set of plugins (identified by Verse path or plugin name).
@@ -135,11 +136,9 @@ public:
 	 *
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
 	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
+	 * @param IsCancelled Optional callback to report whether the resolver should cancel its resolution request, if possible. Cancellation does not imply rollback of shared resources already acquired.
 	 */
-	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete) { OnComplete({}); }
-
-	/** Cooperatively stop new work; cancellation does not imply rollback of shared resources already acquired. */
-	virtual UE_API void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled);
+	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled = {}) { OnComplete({}); }
 
 	/**
 	 * Unload a set of plugins that were previously resolved by ResolvePlugins.

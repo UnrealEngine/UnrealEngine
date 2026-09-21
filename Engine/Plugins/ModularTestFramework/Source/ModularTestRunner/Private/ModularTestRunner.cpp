@@ -75,13 +75,8 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 	TArray<FModularTestUnresolvedPluginRef> RequestedPluginNames = Params.PluginNames;
 	const TFunction<bool()> IsCancelledForCompletion = IsCancelled;
 
-	UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedConfigHandle>(
-		NSLOCTEXT("ModularTestFramework", "DiscoverTestConfigs.Title", "Resolving Test Configs"),
+	UE::MTF::Private::RunResolvePluginTestConfigsWaterfall(
 		Params.PluginNames,
-		[](IModularTestResolver* R, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedConfigResult>)> Callback)
-		{
-			R->ResolvePluginTestConfigs(Inputs, MoveTemp(Callback));
-		},
 		[RequestedPluginNames = MoveTemp(RequestedPluginNames), OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedConfigResult> ConfigResults) mutable
 		{
 			// A superseded run's own deferred resolver completion must not record into the run that replaced it.

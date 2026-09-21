@@ -90,17 +90,7 @@ namespace UE::MTF
 		Private::WaitForResolversReady(
 			[PluginNames, OnComplete = MoveTemp(OnComplete), IsCancelled = MoveTemp(IsCancelled)]() mutable
 			{
-				const TFunction<bool()> IsCancelledForResolver = IsCancelled;
-
-				Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
-					NSLOCTEXT("ModularTestFramework", "ResolvePlugins.Title", "Resolving Plugins"),
-					PluginNames,
-					[IsCancelledForResolver](IModularTestResolver* Resolver, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
-					{
-						Resolver->ResolvePlugins(Inputs, MoveTemp(Callback), IsCancelledForResolver);
-					},
-					MoveTemp(OnComplete),
-					MoveTemp(IsCancelled));
+				Private::RunResolvePluginsWaterfall(PluginNames, MoveTemp(OnComplete), MoveTemp(IsCancelled));
 			},
 			IsCancelledForWait);
 	}

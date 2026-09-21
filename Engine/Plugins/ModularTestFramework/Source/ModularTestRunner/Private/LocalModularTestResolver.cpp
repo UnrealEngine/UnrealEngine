@@ -165,7 +165,7 @@ static TOptional<FModularTestResolvedConfigResult> TryOwnConfigAndSelfHit(
 
 } // namespace LocalModularTestResolver
 
-void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete)
+void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled)
 {
 	if (PluginsToResolve.IsEmpty())
 	{
@@ -203,7 +203,7 @@ void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModula
 	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
 }
 
-void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete)
+void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled)
 {
 	if (PluginsToResolve.IsEmpty())
 	{
