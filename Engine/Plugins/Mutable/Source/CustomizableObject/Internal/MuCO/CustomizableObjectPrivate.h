@@ -1399,6 +1399,8 @@ enum class ECustomizableObjectVersions : int32
 
 	PR_SWITCH,
 
+	AddedRelevantParametersTo_SKMMaterialModify,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

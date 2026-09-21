@@ -110,6 +110,40 @@ namespace UE::Mutable::Private
 			if (NewMaterial)
 			{
 				Args.NewMaterial = NewMaterial->LinkedAddress;
+
+				// Code from the removed operation IN_ADDIMAGE:
+				// Find out relevant parameters. \todo: this may be optimised by reusing partial
+				// values in a LINK_CONTEXT or similar
+				SubtreeRelevantParametersVisitorAST visitor;
+				visitor.Run(NewMaterial.child());
+
+				TArray<uint16> params;
+				for (const FString& paramName : visitor.Parameters)
+				{
+					for (int32 i = 0; i < Program.Parameters.Num(); ++i)
+					{
+						const auto& param = Program.Parameters[i];
+						if (param.Name == paramName)
+						{
+							params.Add(uint16(i));
+							break;
+						}
+					}
+				}
+
+				params.Sort();
+
+				auto it = Program.ParameterLists.Find(params);
+
+				if (it != INDEX_NONE)
+				{
+					Program.RelevantParameterList.Add(NewMaterial->LinkedAddress, it);
+				}
+				else
+				{
+					Program.RelevantParameterList.Add(NewMaterial->LinkedAddress, Program.ParameterLists.Num());
+					Program.ParameterLists.Add(params);
+				}
 			}
 
 			++Program.NumOps;
