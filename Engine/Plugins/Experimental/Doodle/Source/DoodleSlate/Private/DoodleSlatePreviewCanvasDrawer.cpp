@@ -12,6 +12,46 @@
 
 namespace UE::Doodle
 {
+namespace Private
+{
+namespace
+{
+
+FGeometryDraw MakePrimitiveGeometryDraw(FRDGBuilder& InGraphBuilder, TSharedRef<const FGeometryScene> InGeometryScene, int32 InPrimitiveIndex)
+{
+	const FGeometryScene& GeometrySceneRef = InGeometryScene.Get();
+
+	const TConstArrayView<int32> SceneIndices = GetPrimitiveIndices(GeometrySceneRef, InPrimitiveIndex);
+	if (SceneIndices.IsEmpty())
+	{
+		return {};
+	}
+
+	const TConstArrayView<int32> VertexStarts = GeometrySceneRef.PrimitiveVertexStarts;
+
+	const int32 VertexStart = VertexStarts[InPrimitiveIndex];
+	const int32 VertexEnd = VertexStarts.IsValidIndex(InPrimitiveIndex + 1)
+		? VertexStarts[InPrimitiveIndex + 1]
+		: GeometrySceneRef.Vertices.Num();
+
+	const int32 VertexCount = VertexEnd - VertexStart;
+
+	int32* const Indices = InGraphBuilder.AllocPODArray<int32>(SceneIndices.Num());
+	for (int32 Index = 0; Index < SceneIndices.Num(); ++Index)
+	{
+		Indices[Index] = SceneIndices[Index] - VertexStart;
+	}
+
+	FGeometryDraw Draw(InGeometryScene);
+	Draw.Vertices = TConstArrayView<FVector2f>(GeometrySceneRef.Vertices).Slice(VertexStart, VertexCount);
+	Draw.Colors = TConstArrayView<FLinearColor>(GeometrySceneRef.VertexColors).Slice(VertexStart, VertexCount);
+	Draw.Indices = TConstArrayView<int32>(Indices, SceneIndices.Num());
+
+	return Draw;
+}
+
+} // Anonymous namespace
+} // Private
 
 void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs)
 {
@@ -37,7 +77,7 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 	}
 	else
 	{
-		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, bUseMSAA ? SE_BLEND_AlphaBlend : SE_BLEND_Translucent);
+		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, /*bWriteAlpha*/bUseMSAA);
 	}
 
 	if (bUseMSAA)
@@ -68,7 +108,7 @@ void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGra
 		, 1.f / GetDisplayGamma());
 }
 
-void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, ESimpleElementBlendMode InBlendMode)
+void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, bool bInWriteAlpha)
 {
 	TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
@@ -89,8 +129,6 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 
 	FRDGTexture* const StencilTexture = InGraphBuilder.CreateTexture(StencilDesc, TEXT("DoodlePreviewStencil"));
 
-	const FSceneView* const ProxyView = CreateProxySceneView(InGraphBuilder, DrawParams);
-
 	// Stencil set to NotEqual so that only the first one passes.
 	FRHIDepthStencilState* const ClaimOnceState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always
 		, /*FrontFaceStencil*/true, CF_NotEqual, SO_Keep, SO_Keep, SO_Replace
@@ -100,10 +138,10 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 
 	constexpr uint8 ClaimOnceValue = 1;
 
-	// The blend state is not set here, as FBatchedElements overrides it from the blend mode of the elements it draws
-	FMeshPassProcessorRenderState ClaimOnceRenderState;
-	ClaimOnceRenderState.SetDepthStencilState(ClaimOnceState);
-	ClaimOnceRenderState.SetStencilRef(ClaimOnceValue);
+	FGeometryRenderState ClaimOnceRenderState;
+	ClaimOnceRenderState.BlendState = GetSceneBlendState(bInWriteAlpha);
+	ClaimOnceRenderState.DepthStencilState = ClaimOnceState;
+	ClaimOnceRenderState.StencilRef = ClaimOnceValue;
 
 	const float Gamma = 1.f / GetDisplayGamma();
 
@@ -111,18 +149,15 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 	// Passes are not shared, as that would union primitives into each other instead of letting them blend.
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
-		WarnIfPrimitiveExceedsBatch(GeometrySceneRef, PrimitiveIndex, bWarnedLargePrimitive);
+		FGeometryDraw Draw = Private::MakePrimitiveGeometryDraw(InGraphBuilder, GeometryScene, PrimitiveIndex);
+		Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 
-		FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
-		AddPrimitives_RenderThread(BatchedElements, GeometrySceneRef, DrawParams, InBlendMode, PrimitiveIndex, /*PrimitiveCount*/1);
-
-		AddBatchedElementsPass_RenderThread(InGraphBuilder
+		AddGeometryPass_RenderThread(InGraphBuilder
 			, RDG_EVENT_NAME("DoodlePreview")
-			, BatchedElements
+			, Draw
 			, InSceneColorTexture
 			, StencilTexture
 			, ClaimOnceRenderState
-			, ProxyView
 			, DrawParams
 			, Gamma);
 	}

@@ -19,7 +19,10 @@ public:
 	/** Sets how the next draw should be performed */
 	void SetDrawParams_RenderThread(FSlateSceneDrawParams InDrawParams);
 
-	/** Sets the geometry to draw from here on. Ignored while a draw is reading the current scene. */
+	/** 
+	 * Sets the geometry to draw from here on. Ignored while a draw is reading the current scene.
+	 * The geometry scene set from here must be immutable after this call.
+	 */
 	void SetGeometryScene_RenderThread(TSharedRef<const FGeometryScene> InGeometryScene);
 
 	/** Sets which of the geometry primitives draw as selected. */
@@ -36,9 +39,6 @@ protected:
 
 	/** Set to true while geometry scene is being accessed */
 	bool bGeometrySceneGuard = false;
-
-	/** Determines if a warning was already emitted to avoid spamming the log for a large primitive that cannot fit in a batch (still drawn).  */
-	bool bWarnedLargePrimitive = false;
 };
 
 } // UE::Doodle

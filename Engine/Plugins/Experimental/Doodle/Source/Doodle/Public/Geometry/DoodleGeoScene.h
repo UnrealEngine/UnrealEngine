@@ -128,17 +128,11 @@ struct FGeometryScene
 	/** Bounding boxes of each primitive */
 	TArray<FBox2f> PrimitiveBoundingBoxes;
 
-	/**
-	 * Indices to the first EVertexGroup::Fill vertex of each primitive, parallel to PrimitiveVertexStarts and into 'Vertices'.
-	 * A primitive's vertices from its start up to this are EVertexGroup::Stroke. Equal to its vertex end when it has no fill.
-	 */
-	TArray<int32> PrimitiveFillVertexStarts;
-
-	/** Colors each primitive's vertex groups resolve to, parallel to PrimitiveVertexStarts */
-	TArray<FVertexColors> PrimitiveVertexColors;
-
 	/** All the vertices in the scene */
 	TArray<FVector2f> Vertices;
+
+	/** All the vertex colors in the scene, parallel to Vertices. */
+	TArray<FLinearColor> VertexColors;
 
 	struct FTriangle
 	{

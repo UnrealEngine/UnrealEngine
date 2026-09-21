@@ -2,17 +2,21 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "HAL/Platform.h"
+#include "Math/Color.h"
 #include "Math/IntRect.h"
 #include "Math/MathFwd.h"
 #include "RenderGraphUtils.h"
+#include "Templates/SharedPointer.h"
 
 class FBatchedElements;
 class FRDGBuilder;
 class FRDGTexture;
+class FRHIBlendState;
+class FRHIDepthStencilState;
 class FSceneView;
-enum ESimpleElementBlendMode : int;
 struct FMeshPassProcessorRenderState;
 
 namespace UE::Doodle
@@ -20,6 +24,44 @@ namespace UE::Doodle
 
 struct FGeometryScene;
 struct FSlateSceneDrawParams;
+
+/** Geometry data for a render pass. */
+struct FGeometryDraw
+{
+	FGeometryDraw() = default;
+
+	explicit FGeometryDraw(TSharedRef<const FGeometryScene> InGeometryScene)
+		: GeometryScene(MoveTemp(InGeometryScene))
+	{
+	}
+
+	/** Vertices of the geometry. */
+	TConstArrayView<FVector2f> Vertices;
+
+	/** Vertex colors, parallel to vertices */
+	TConstArrayView<FLinearColor> Colors;
+
+	/** Triangle indices into vertices */
+	TConstArrayView<int32> Indices;
+
+	/** Multiplier on Colors */
+	FLinearColor ColorScale = FLinearColor::White;
+
+	/** Added to the scaled color. A zero ColorScale with an offset ignores Colors for a constant. */
+	FLinearColor ColorOffset = FLinearColor::Transparent;
+
+private:
+	/** Keeps alive the geometry scene the vertex and color views address. The geometry scene data must be immutable. */
+	TSharedPtr<const FGeometryScene> GeometryScene;
+};
+
+/** Pipeline state a geometry pass draws with. */
+struct FGeometryRenderState
+{
+	FRHIBlendState* BlendState = nullptr;
+	FRHIDepthStencilState* DepthStencilState = nullptr;
+	uint32 StencilRef = 0;
+};
 
 /** Gets the MSAA sample count to use */
 uint16 GetMSAASampleCount();
@@ -29,6 +71,12 @@ bool IsDebugWireframeEnabled();
 
 /** Gets the display gamma of the engine. */
 float GetDisplayGamma();
+
+/**
+ * Gets the blend state the scene draws with.
+ * Alpha has to be written when the result is composited into the output rather than drawn straight into it.
+ */
+FRHIBlendState* GetSceneBlendState(bool bInWriteAlpha);
 
 /** Creates the multisampled scene color a drawer renders into, cleared to transparent. */
 FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount);
@@ -56,34 +104,29 @@ void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture*
 /** Resolves a multisampled single channel mask in a pixel shader, returning the single sampled texture to read it from. */
 FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskMSAA, const FSlateSceneDrawParams& InDrawParams);
 
-/**
- * Gets how many primitives starting at the given one fit in a single batch.
- * Always at least one, so that a large primitive is still drawn rather than dropped, warning through the given flag when that happens.
- */
-int32 GetBatchPrimitiveCount(const FGeometryScene& InGeometryScene, int32 InFirstPrimitive, bool& bInOutWarnedLargePrimitive);
-
-/** Warns through the given flag if the primitive at the given index cannot fit a batch on its own, for drawers that never batch it with another. */
-void WarnIfPrimitiveExceedsBatch(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex, bool& bInOutWarnedLargePrimitive);
-
-/**
- * Adds the triangles of a run of primitives into the given batched elements, rebased so the run's vertices start at zero.
- * The run has to come from GetBatchPrimitiveCount, which keeps it within one batch unless a single primitive cannot fit one.
- */
-void AddPrimitives_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams, ESimpleElementBlendMode InBlendMode, int32 InFirstPrimitive, int32 InPrimitiveCount);
-
 /** Adds the triangles of the geometry scene as lines (wireframe) into the given batched elements */
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams);
 
-/**
- * Gets how many of the selected primitives starting at the given one fit in a single batch.
- * Always at least one, so that a large primitive is still drawn rather than dropped, warning through the given flag when that happens.
- */
-int32 GetBatchSelectedCount(const FGeometryScene& InGeometryScene, TConstArrayView<int32> InSelectedPrimitives, int32 InFirstSelected, bool& bInOutWarnedLargePrimitive);
+/** Returns the triangle indices of the scene as a flat array view. */
+TConstArrayView<int32> GetSceneIndices(const FGeometryScene& InGeometryScene);
+
+/** Returns the triangle indices of a primitive as a flat array view. */
+TConstArrayView<int32> GetPrimitiveIndices(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex);
 
 /**
- * Adds the triangles of a run of selected primitives into the given batched elements, packed so the run's vertices start at zero.
- * The run has to come from GetBatchSelectedCount, which keeps it within one batch unless a single primitive cannot fit one.
+ * Gathers the triangles of the given primitives into indices, on an allocation tied to the graph.
+ * Invalid primitive indices are skipped, so the result can be empty.
  */
-void AddSelectedPrimitives_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams, TConstArrayView<int32> InSelectedPrimitives, int32 InFirstSelected, int32 InSelectedCount);
+TConstArrayView<int32> BuildPrimitiveIndices(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices);
+
+/** Adds a raster pass drawing the given geometry into the target, binding the given depth stencil if any. */
+void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
+	, FRDGEventName&& InPassName
+	, const FGeometryDraw& InDraw
+	, FRDGTexture* InTargetTexture
+	, FRDGTexture* InStencilTexture
+	, const FGeometryRenderState& InRenderState
+	, const FSlateSceneDrawParams& InDrawParams
+	, float InGamma);
 
 } // UE::Doodle

@@ -288,12 +288,11 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	}
 
 	OutGeometryScene.Vertices.Reset(TotalVertexCount);
+	OutGeometryScene.VertexColors.Reset(TotalVertexCount);
 	OutGeometryScene.Triangles.Reset(TotalTriangleCount);
 	OutGeometryScene.PrimitiveTriangleStarts.SetNum(PrimitiveCount, EAllowShrinking::Yes);
 	OutGeometryScene.PrimitiveVertexStarts.SetNum(PrimitiveCount, EAllowShrinking::Yes);
 	OutGeometryScene.PrimitiveBoundingBoxes.SetNum(PrimitiveCount, EAllowShrinking::Yes);
-	OutGeometryScene.PrimitiveFillVertexStarts.SetNum(PrimitiveCount, EAllowShrinking::Yes);
-	OutGeometryScene.PrimitiveVertexColors.SetNum(PrimitiveCount, EAllowShrinking::Yes);
 
 	// Pass 1: Scene transform vertices, resolve their group ranges and colors, and add them to the geometry scene
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
@@ -315,11 +314,21 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 
 		// Vertex Groups
 		{
-			// An entry that was never built has no fill run rather than a fill run at INDEX_NONE
-			const int32 FillVertexStart = Entry.FillVertexStart == INDEX_NONE ? Entry.Vertices.Num() : Entry.FillVertexStart;
+			// An entry that was never built has no fill run rather than a fill run at INDEX_NONE.
+			const int32 FillVertexStart = Entry.FillVertexStart == INDEX_NONE
+				? Entry.Vertices.Num()
+				: FMath::Clamp(Entry.FillVertexStart, 0, Entry.Vertices.Num());
 
-			OutGeometryScene.PrimitiveFillVertexStarts[PrimitiveIndex] = VertexStart + FillVertexStart;
-			OutGeometryScene.PrimitiveVertexColors[PrimitiveIndex] = Invoke(InPrimitives.GetVertexColorsFunction(PrimitiveIndex), InScene, SourceIndex);
+			const FVertexColors VertexColors = Invoke(InPrimitives.GetVertexColorsFunction(PrimitiveIndex), InScene, SourceIndex);
+
+			for (int32 VertexIndex = 0; VertexIndex < FillVertexStart; ++VertexIndex)
+			{
+				OutGeometryScene.VertexColors.Add(VertexColors.Stroke);
+			}
+			for (int32 VertexIndex = FillVertexStart; VertexIndex < Entry.Vertices.Num(); ++VertexIndex)
+			{
+				OutGeometryScene.VertexColors.Add(VertexColors.Fill);
+			}
 		}
 	}
 

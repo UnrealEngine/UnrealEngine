@@ -610,10 +610,10 @@ bool FDoodleSceneGeometrySizeTest::RunTest(const FString& InParameters)
 					}
 
 					constexpr const TCHAR* Desc = TEXT("Actual count matches the expected count");
-					bResult &= TestEqual(Private::FormatString(TEXT("PrimitiveFillVertexStarts"), Desc, OptionsStr), GeometryScene.PrimitiveFillVertexStarts.Num(), Primitives.Num());
-					bResult &= TestEqual(Private::FormatString(TEXT("PrimitiveVertexColors"), Desc, OptionsStr), GeometryScene.PrimitiveVertexColors.Num(), Primitives.Num());
 					bResult &= TestEqual(Private::FormatString(TEXT("PrimitiveTriangleStarts"), Desc, OptionsStr), GeometryScene.PrimitiveTriangleStarts.Num(), Primitives.Num());
+					bResult &= TestEqual(Private::FormatString(TEXT("VertexColors"), Desc, OptionsStr), GeometryScene.VertexColors.Num(), GeometryScene.Vertices.Num());
 
+					// Test that vertex color groups are together (Stroke first then Fill)
 					for (int32 PrimitiveIndex = 0; PrimitiveIndex < GeometryScene.PrimitiveVertexStarts.Num(); ++PrimitiveIndex)
 					{
 						const int32 VertexStart = GeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
@@ -621,10 +621,34 @@ bool FDoodleSceneGeometrySizeTest::RunTest(const FString& InParameters)
 							? GeometryScene.PrimitiveVertexStarts[PrimitiveIndex + 1]
 							: GeometryScene.Vertices.Num();
 
-						const int32 FillVertexStart = GeometryScene.PrimitiveFillVertexStarts[PrimitiveIndex];
-						bResult &= TestTrue(*Private::FormatString(TEXT("PrimitiveFillVertexStarts")
-							, TEXT("Fill start lands inside its primitive's vertex range"), OptionsStr)
-							, FillVertexStart >= VertexStart && FillVertexStart <= VertexEnd);
+						const FVertexColors VertexColors = Invoke(Primitives.GetVertexColorsFunction(PrimitiveIndex), InScene, Primitives.Indices[PrimitiveIndex]);
+
+						EVertexGroup VertexGroup = EVertexGroup::Stroke;
+						bool bColorsMatch = true;
+
+						const TMap<EVertexGroup, FLinearColor> VertexColorMap =
+							{
+								{ EVertexGroup::Stroke, VertexColors.Stroke },
+								{ EVertexGroup::Fill, VertexColors.Fill },
+							};
+
+						for (int32 VertexIndex = VertexStart; VertexIndex < VertexEnd; ++VertexIndex)
+						{
+							const FLinearColor& Color = GeometryScene.VertexColors[VertexIndex];
+
+							if (VertexGroup == EVertexGroup::Stroke && Color != VertexColors.Stroke)
+							{
+								VertexGroup = EVertexGroup::Fill;
+							}
+
+							if (Color != VertexColorMap[VertexGroup])
+							{
+								bColorsMatch = false;
+								break;
+							}
+						}
+
+						bResult &= TestTrue(*Private::FormatString(TEXT("VertexColors"), TEXT("Primitive's colors are grouped by stroke then fill."), OptionsStr), bColorsMatch);
 					}
 				});
 		};

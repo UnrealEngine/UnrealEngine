@@ -33,12 +33,10 @@ void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeo
 		return;
 	}
 
-	if (!ensureMsgf(InGeometryScene->PrimitiveFillVertexStarts.Num() == InGeometryScene->PrimitiveVertexStarts.Num()
-		&& InGeometryScene->PrimitiveVertexColors.Num() == InGeometryScene->PrimitiveVertexStarts.Num()
-		, TEXT("Tried to set a GeometryScene with %d vertex ranges against %d fill ranges and %d vertex colors")
-		, InGeometryScene->PrimitiveVertexStarts.Num()
-		, InGeometryScene->PrimitiveFillVertexStarts.Num()
-		, InGeometryScene->PrimitiveVertexColors.Num()))
+	if (!ensureMsgf(InGeometryScene->VertexColors.Num() == InGeometryScene->Vertices.Num()
+		, TEXT("Tried to set a GeometryScene with %d vertices against %d vertex colors")
+		, InGeometryScene->Vertices.Num()
+		, InGeometryScene->VertexColors.Num()))
 	{
 		return;
 	}

@@ -5,17 +5,18 @@
 #include "CanvasTypes.h"
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DoodleLog.h"
 #include "DoodleSlateSceneDrawParams.h"
 #include "DynamicRHI.h"
 #include "Geometry/DoodleGeoScene.h"
-#include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
+#include "HDRHelper.h"
 #include "Math/Vector2D.h"
 #include "MeshPassProcessor.h"
 #include "Misc/Zip.h"
+#include "PipelineStateCache.h"
 #include "RHIGlobals.h"
+#include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
 #include "SceneView.h"
@@ -43,6 +44,13 @@ FAutoConsoleVariableRef CVarSlateElementsMSAAQuality(TEXT("Doodle.Slate.MSAA.Qua
 	, TEXT("MSAA sample quality for Doodle Slate Elements. Values can be in the range [0, 3] where 0 disables MSAA and 3 is the highest quality MSAA.")
 	, ECVF_RenderThreadSafe);
 
+bool ShouldCompileShader(const FGlobalShaderPermutationParameters& InParameters)
+{
+	return IsFeatureLevelSupported(InParameters.Platform, ERHIFeatureLevel::SM5)
+		&& !IsConsolePlatform(InParameters.Platform)
+		&& !IsMobilePlatform(InParameters.Platform);
+}
+
 class FDoodleMSAAResolveColorPS : public FGlobalShader
 {
 public:
@@ -59,9 +67,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
-			&& !IsConsolePlatform(Parameters.Platform)
-			&& !IsMobilePlatform(Parameters.Platform);
+		return ShouldCompileShader(Parameters);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveColorPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "ResolveColorPS", SF_Pixel);
@@ -82,40 +88,83 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
-			&& !IsConsolePlatform(Parameters.Platform)
-			&& !IsMobilePlatform(Parameters.Platform);
+		return ShouldCompileShader(Parameters);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveMaskPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "ResolveMaskPS", SF_Pixel);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
+	SHADER_PARAMETER(FMatrix44f, CanvasTransform)
+	SHADER_PARAMETER(FLinearColor, ColorScale)
+	SHADER_PARAMETER(FLinearColor, ColorOffset)
+	SHADER_PARAMETER(float, Gamma)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+class FDoodleGeometryVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDoodleGeometryVS);
+	using FParameters = FDoodleGeometryParameters;
+	SHADER_USE_PARAMETER_STRUCT(FDoodleGeometryVS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileShader(Parameters);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDoodleGeometryVS, "/Plugin/Doodle/Private/DoodleGeometry.usf", "MainVS", SF_Vertex);
+
+class FDoodleGeometryPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDoodleGeometryPS);
+	using FParameters = FDoodleGeometryParameters;
+	SHADER_USE_PARAMETER_STRUCT(FDoodleGeometryPS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileShader(Parameters);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDoodleGeometryPS, "/Plugin/Doodle/Private/DoodleGeometry.usf", "MainPS", SF_Pixel);
+
+class FGeometryVertexDeclaration : public FRenderResource
+{
+public:
+	//~ Begin FRenderResource
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+	{
+		FVertexDeclarationElementList Elements;
+		Elements.Add(FVertexElement(/*StreamIndex*/0, /*Offset*/0, VET_Float2, /*AttributeIndex*/0, sizeof(FVector2f)));
+		Elements.Add(FVertexElement(/*StreamIndex*/1, /*Offset*/0, VET_Float4, /*AttributeIndex*/1, sizeof(FLinearColor)));
+		VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+	}
+	virtual void ReleaseRHI() override
+	{
+		VertexDeclarationRHI.SafeRelease();
+	}
+	//~ End FRenderResource
+
+	FVertexDeclarationRHIRef VertexDeclarationRHI;
+};
+TGlobalResource<FGeometryVertexDeclaration> GGeometryVertexDeclaration;
+
+FMatrix44f MakeCanvasTransform(const FSlateSceneDrawParams& InDrawParams)
+{
+	const FMatrix GeometryToCanvas = FScaleMatrix(InDrawParams.GeometryScale)
+		* FTranslationMatrix(FVector(InDrawParams.GeometryOffset.X, InDrawParams.GeometryOffset.Y, 0.f));
+
+	const FMatrix CanvasToClip = FScaleMatrix(InDrawParams.DPIScale)
+		* FCanvas::CalcBaseTransform2D(InDrawParams.CanvasRect.Width(), InDrawParams.CanvasRect.Height());
+
+	return FMatrix44f(GeometryToCanvas * CanvasToClip);
+}
 
 FVector4f MakeVertexPosition(FVector2f InVertex, const FSlateSceneDrawParams& InDrawParams)
 {
 	const FVector2f Position = InVertex * InDrawParams.GeometryScale + InDrawParams.GeometryOffset;
 	return FVector4f(Position.X, Position.Y, 0.f, 1.f);
-}
-
-int32 GetMaxBatchVertexCount()
-{
-	// Mirrors the value of FBatchedElements::MaxMeshVerticesAllowed.
-	// TODO: add call from FBatchedElements to avoid relying on a mirror that could diverge later.
-	return FMath::Min<int32>(MAX_uint16, GDrawUPVertexCheckCount / static_cast<int32>(sizeof(FSimpleElementVertex)));
-}
-
-int32 GetMaxBatchIndexCount()
-{
-	// @see FBatchedElements::AddTriangleExtensive
-	// TODO: add call from FBatchedElements to avoid relying on a mirror that could diverge later.
-	// -1 as the element's admission test is exclusive, -3 for the zero-area triangle that opens it
-	return GDrawUPIndexCheckCount / static_cast<int32>(sizeof(int32)) - 1 - 3;
-}
-
-int32 GetPrimitiveVertexEnd(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex)
-{
-	const TConstArrayView<int32> VertexStarts = InGeometryScene.PrimitiveVertexStarts;
-	return VertexStarts.IsValidIndex(InPrimitiveIndex + 1)
-		? VertexStarts[InPrimitiveIndex + 1]
-		: InGeometryScene.Vertices.Num();
 }
 
 int32 GetPrimitiveTriangleEnd(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex)
@@ -126,32 +175,20 @@ int32 GetPrimitiveTriangleEnd(const FGeometryScene& InGeometryScene, int32 InPri
 		: InGeometryScene.Triangles.Num();
 }
 
-void WarnLargePrimitive(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex, bool& bInOutWarnedLargePrimitive)
+TConstArrayView<int32> ViewTrianglesAsIndices(TConstArrayView<FGeometryScene::FTriangle> InTriangles)
 {
-	if (bInOutWarnedLargePrimitive)
-	{
-		return;
-	}
-	bInOutWarnedLargePrimitive = true;
-
-	const int32 VertexStart = InGeometryScene.PrimitiveVertexStarts[InPrimitiveIndex];
-	const int32 TriangleStart = InGeometryScene.PrimitiveTriangleStarts[InPrimitiveIndex];
-
-	UE_LOGF(LogDoodle, Warning
-		, "Doodle primitive at index %d needs %d vertices and %d indices, over the maximum %d vertices and %d indices a draw batch can address. It may draw over primitives in front of it."
-		, InPrimitiveIndex
-		, GetPrimitiveVertexEnd(InGeometryScene, InPrimitiveIndex) - VertexStart
-		, (GetPrimitiveTriangleEnd(InGeometryScene, InPrimitiveIndex) - TriangleStart) * 3
-		, GetMaxBatchVertexCount()
-		, GetMaxBatchIndexCount());
+	static_assert(std::is_standard_layout_v<FGeometryScene::FTriangle>, "FGeometryScene::FTriangle has to be standard layout.");
+	static_assert(sizeof(FGeometryScene::FTriangle) == 3 * sizeof(int32), "FGeometryScene::FTriangle has to be exactly three int32 indices");
+	static_assert(alignof(FGeometryScene::FTriangle) == alignof(int32), "FGeometryScene::FTriangle cannot be over-aligned against its indices");
+	return TConstArrayView<int32>(reinterpret_cast<const int32*>(InTriangles.GetData()), InTriangles.Num() * 3);
 }
 
-/** Returns whether the primitive at the given index has both a vertex and a triangle range in the geometry scene. */
 bool IsValidPrimitiveIndex(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex)
 {
 	return InGeometryScene.PrimitiveVertexStarts.IsValidIndex(InPrimitiveIndex)
 		&& InGeometryScene.PrimitiveTriangleStarts.IsValidIndex(InPrimitiveIndex);
 }
+
 } // Anonymous namespace
 } // Private
 
@@ -179,6 +216,23 @@ float GetDisplayGamma()
 	} RenderTarget;
 
 	return RenderTarget.GetDisplayGamma();
+}
+
+FRHIBlendState* GetSceneBlendState(bool bInWriteAlpha)
+{
+	// See: FBatchedElements.cpp SetBlendState
+	static const TConsoleVariableData<int32>* const CVarHDRCompositeMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.CompositeMode"));
+	const bool bCompositeUI = GRHISupportsHDROutput
+		&& CVarHDRCompositeMode
+		&& CVarHDRCompositeMode->GetValueOnRenderThread() != 0
+		&& IsHDREnabled();
+
+	if (bInWriteAlpha || bCompositeUI)
+	{
+		return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+	}
+
+	return TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
 }
 
 FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount)
@@ -323,102 +377,6 @@ FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FR
 	return MaskResolve;
 }
 
-void WarnIfPrimitiveExceedsBatch(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex, bool& bInOutWarnedLargePrimitive)
-{
-	const int32 VertexCount = Private::GetPrimitiveVertexEnd(InGeometryScene, InPrimitiveIndex) - InGeometryScene.PrimitiveVertexStarts[InPrimitiveIndex];
-	const int32 IndexCount = (Private::GetPrimitiveTriangleEnd(InGeometryScene, InPrimitiveIndex) - InGeometryScene.PrimitiveTriangleStarts[InPrimitiveIndex]) * 3;
-
-	if (VertexCount > Private::GetMaxBatchVertexCount() || IndexCount > Private::GetMaxBatchIndexCount())
-	{
-		Private::WarnLargePrimitive(InGeometryScene, InPrimitiveIndex, bInOutWarnedLargePrimitive);
-	}
-}
-
-int32 GetBatchPrimitiveCount(const FGeometryScene& InGeometryScene, int32 InFirstPrimitive, bool& bInOutWarnedLargePrimitive)
-{
-	const TConstArrayView<int32> VertexStarts = InGeometryScene.PrimitiveVertexStarts;
-	const int32 MaxVertexCount = Private::GetMaxBatchVertexCount();
-	const int32 MaxIndexCount = Private::GetMaxBatchIndexCount();
-
-	const int32 BatchVertexStart = VertexStarts[InFirstPrimitive];
-	const int32 BatchTriangleStart = InGeometryScene.PrimitiveTriangleStarts[InFirstPrimitive];
-
-	int32 BatchPrimitiveCount = 0;
-	for (int32 PrimitiveIndex = InFirstPrimitive; PrimitiveIndex < VertexStarts.Num(); ++PrimitiveIndex)
-	{
-		const int32 VertexCount = Private::GetPrimitiveVertexEnd(InGeometryScene, PrimitiveIndex) - BatchVertexStart;
-		const int32 IndexCount = (Private::GetPrimitiveTriangleEnd(InGeometryScene, PrimitiveIndex) - BatchTriangleStart) * 3;
-
-		if (VertexCount > MaxVertexCount || IndexCount > MaxIndexCount)
-		{
-			break;
-		}
-		++BatchPrimitiveCount;
-	}
-
-	if (BatchPrimitiveCount == 0)
-	{
-		Private::WarnLargePrimitive(InGeometryScene, InFirstPrimitive, bInOutWarnedLargePrimitive);
-		BatchPrimitiveCount = 1;
-	}
-
-	return BatchPrimitiveCount;
-}
-
-void AddPrimitives_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams, ESimpleElementBlendMode InBlendMode, int32 InFirstPrimitive, int32 InPrimitiveCount)
-{
-	const int32 LastPrimitive = InFirstPrimitive + InPrimitiveCount - 1;
-
-	const int32 VertexStart = InGeometryScene.PrimitiveVertexStarts[InFirstPrimitive];
-	const int32 VertexEnd = Private::GetPrimitiveVertexEnd(InGeometryScene, LastPrimitive);
-
-	const int32 TriangleStart = InGeometryScene.PrimitiveTriangleStarts[InFirstPrimitive];
-	const int32 TriangleEnd = Private::GetPrimitiveTriangleEnd(InGeometryScene, LastPrimitive);
-
-	if (TriangleEnd == TriangleStart)
-	{
-		return;
-	}
-
-	const int32 BatchVertexCount = VertexEnd - VertexStart;
-	InBatchedElements->AddReserveVertices(BatchVertexCount);
-
-	for (int32 PrimitiveIndex = InFirstPrimitive; PrimitiveIndex <= LastPrimitive; ++PrimitiveIndex)
-	{
-		const int32 PrimitiveVertexStart = InGeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
-		const int32 PrimitiveVertexEnd = Private::GetPrimitiveVertexEnd(InGeometryScene, PrimitiveIndex);
-		const int32 FillVertexStart = InGeometryScene.PrimitiveFillVertexStarts[PrimitiveIndex];
-		const FVertexColors& VertexColors = InGeometryScene.PrimitiveVertexColors[PrimitiveIndex];
-
-		for (int32 VertexIndex = PrimitiveVertexStart; VertexIndex < PrimitiveVertexEnd; ++VertexIndex)
-		{
-			FLinearColor Color = VertexIndex < FillVertexStart ? VertexColors.Stroke : VertexColors.Fill;
-			Color.A *= InDrawParams.GlobalOpacity;
-			InBatchedElements->AddVertexf(Private::MakeVertexPosition(InGeometryScene.Vertices[VertexIndex], InDrawParams), FVector2f::ZeroVector, Color, FHitProxyId());
-		}
-	}
-
-	const int32 BatchTriangleCount = TriangleEnd - TriangleStart;
-
-	// Batched mesh elements only take vertices at or above the lowest index of the triangle that opened them and draw in the order they were opened.
-	// A triangle reaching below that index adds a second mesh element that then draws over every other primitive added to the first mesh element and causes an additional draw call.
-	// This is fixed by opening a zero-area triangle on vertex 0.
-	InBatchedElements->AddTriangle(0, 0, 0, GWhiteTexture, InBlendMode);
-
-	// Reserving only happens for mesh elements that already exist, so done after adding the first triangle.
-	// Despite the name, this reserves triangle indices (3x the triangle count) instead of triangles.
-	InBatchedElements->AddReserveTriangles(BatchTriangleCount * 3, GWhiteTexture, InBlendMode);
-
-	for (const FGeometryScene::FTriangle& Triangle : TConstArrayView<FGeometryScene::FTriangle>(InGeometryScene.Triangles).Slice(TriangleStart, BatchTriangleCount))
-	{
-		InBatchedElements->AddTriangle(Triangle.A - VertexStart
-			, Triangle.B - VertexStart
-			, Triangle.C - VertexStart
-			, GWhiteTexture
-			, InBlendMode);
-	}
-}
-
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams)
 {
 	InBatchedElements->AddReserveLines(InGeometryScene.Triangles.Num() * 3); // 3 lines per triangle
@@ -439,109 +397,130 @@ void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, co
 	}
 }
 
-int32 GetBatchSelectedCount(const FGeometryScene& InGeometryScene, TConstArrayView<int32> InSelectedPrimitives, int32 InFirstSelected, bool& bInOutWarnedLargePrimitive)
+TConstArrayView<int32> GetSceneIndices(const FGeometryScene& InGeometryScene)
 {
-	const int32 MaxVertexCount = Private::GetMaxBatchVertexCount();
-	const int32 MaxIndexCount = Private::GetMaxBatchIndexCount();
-
-	int32 BatchVertexCount = 0;
-	int32 BatchIndexCount = 0;
-	int32 BatchSelectedCount = 0;
-
-	for (int32 SelectedIndex = InFirstSelected; SelectedIndex < InSelectedPrimitives.Num(); ++SelectedIndex)
-	{
-		const int32 PrimitiveIndex = InSelectedPrimitives[SelectedIndex];
-		if (Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
-		{
-			const int32 VertexCount = Private::GetPrimitiveVertexEnd(InGeometryScene, PrimitiveIndex) - InGeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
-			const int32 IndexCount = (Private::GetPrimitiveTriangleEnd(InGeometryScene, PrimitiveIndex) - InGeometryScene.PrimitiveTriangleStarts[PrimitiveIndex]) * 3;
-
-			if (BatchVertexCount + VertexCount > MaxVertexCount || BatchIndexCount + IndexCount > MaxIndexCount)
-			{
-				break;
-			}
-			BatchVertexCount += VertexCount;
-			BatchIndexCount += IndexCount;
-		}
-		++BatchSelectedCount;
-	}
-
-	// Only an oversized primitive leaves the run empty, since an invalid one still advances it
-	if (BatchSelectedCount == 0)
-	{
-		Private::WarnLargePrimitive(InGeometryScene, InSelectedPrimitives[InFirstSelected], bInOutWarnedLargePrimitive);
-		BatchSelectedCount = 1;
-	}
-
-	return BatchSelectedCount;
+	return Private::ViewTrianglesAsIndices(InGeometryScene.Triangles);
 }
 
-void AddSelectedPrimitives_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams, TConstArrayView<int32> InSelectedPrimitives, int32 InFirstSelected, int32 InSelectedCount)
+TConstArrayView<int32> GetPrimitiveIndices(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex)
 {
-	const TConstArrayView<int32> TriangleStarts = InGeometryScene.PrimitiveTriangleStarts;
-	const TConstArrayView<int32> BatchSelected = InSelectedPrimitives.Slice(InFirstSelected, InSelectedCount);
+	const int32 TriangleStart = InGeometryScene.PrimitiveTriangleStarts[InPrimitiveIndex];
+	const int32 TriangleEnd = Private::GetPrimitiveTriangleEnd(InGeometryScene, InPrimitiveIndex);
 
-	// Only the selected primitives are uploaded, so their vertices land packed together here rather than where they sit in the scene
-	int32 VertexCount = 0;
-	int32 TriangleCount = 0;
+	return Private::ViewTrianglesAsIndices(TConstArrayView<FGeometryScene::FTriangle>(InGeometryScene.Triangles).Slice(TriangleStart, TriangleEnd - TriangleStart));
+}
 
-	for (const int32 PrimitiveIndex : BatchSelected)
+TConstArrayView<int32> BuildPrimitiveIndices(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices)
+{
+	int32 IndexCount = 0;
+	for (const int32 PrimitiveIndex : InPrimitiveIndices)
 	{
 		if (Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
 		{
-			VertexCount += Private::GetPrimitiveVertexEnd(InGeometryScene, PrimitiveIndex) - InGeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
-			TriangleCount += Private::GetPrimitiveTriangleEnd(InGeometryScene, PrimitiveIndex) - TriangleStarts[PrimitiveIndex];
+			IndexCount += GetPrimitiveIndices(InGeometryScene, PrimitiveIndex).Num();
 		}
 	}
 
-	if (TriangleCount <= 0)
+	if (IndexCount <= 0)
+	{
+		return {};
+	}
+
+	int32* const Indices = InGraphBuilder.AllocPODArray<int32>(IndexCount);
+
+	int32 IndexOffset = 0;
+	for (const int32 PrimitiveIndex : InPrimitiveIndices)
+	{
+		if (Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
+		{
+			const TConstArrayView<int32> PrimitiveIndices = GetPrimitiveIndices(InGeometryScene, PrimitiveIndex);
+			FMemory::Memcpy(Indices + IndexOffset, PrimitiveIndices.GetData(), PrimitiveIndices.Num() * sizeof(int32));
+			IndexOffset += PrimitiveIndices.Num();
+		}
+	}
+
+	return TConstArrayView<int32>(Indices, IndexCount);
+}
+
+void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
+	, FRDGEventName&& InPassName
+	, const FGeometryDraw& InDraw
+	, FRDGTexture* InTargetTexture
+	, FRDGTexture* InStencilTexture
+	, const FGeometryRenderState& InRenderState
+	, const FSlateSceneDrawParams& InDrawParams
+	, float InGamma)
+{
+	if (InDraw.Indices.IsEmpty() || InDraw.Vertices.IsEmpty())
 	{
 		return;
 	}
 
-	InBatchedElements->AddReserveVertices(VertexCount);
-
-	for (const int32 PrimitiveIndex : BatchSelected)
+	// The indices address both streams, so a shorter color stream would have the GPU fetch past its end
+	if (!ensureMsgf(InDraw.Colors.Num() >= InDraw.Vertices.Num()
+		, TEXT("Tried to draw %d Doodle vertices against only %d vertex colors")
+		, InDraw.Vertices.Num()
+		, InDraw.Colors.Num()))
 	{
-		if (Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
-		{
-			const int32 VertexStart = InGeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
-			const int32 VertexEnd = Private::GetPrimitiveVertexEnd(InGeometryScene, PrimitiveIndex);
-
-			for (const FVector2f& Vertex : TConstArrayView<FVector2f>(InGeometryScene.Vertices).Slice(VertexStart, VertexEnd - VertexStart))
-			{
-				InBatchedElements->AddVertexf(Private::MakeVertexPosition(Vertex, InDrawParams), FVector2f::ZeroVector, FLinearColor::White, FHitProxyId());
-			}
-		}
+		return;
 	}
 
-	// Opening the mesh element on vertex 0 keeps any later triangle from reaching below its lowest index and adding a second one.
-	// Draw order carries no meaning in an opaque mask, but the extra draw call a second element costs still does.
-	InBatchedElements->AddTriangle(0, 0, 0, GWhiteTexture, SE_BLEND_Opaque);
+	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
-	// Reserving only happens for mesh elements that already exist, so done after adding the first triangle.
-	// Despite the name, this reserves triangle indices (3x the triangle count) instead of triangles.
-	InBatchedElements->AddReserveTriangles(TriangleCount * 3, GWhiteTexture, SE_BLEND_Opaque);
+	const TShaderMapRef<Private::FDoodleGeometryVS> VertexShader(GlobalShaderMap);
+	const TShaderMapRef<Private::FDoodleGeometryPS> PixelShader(GlobalShaderMap);
 
-	// Walks the same primitives in the same order the vertices went up in, so this tracks where each one landed in the batch
-	int32 BatchVertexStart = 0;
-	for (const int32 PrimitiveIndex : BatchSelected)
+	Private::FDoodleGeometryParameters* const PassParams = InGraphBuilder.AllocParameters<Private::FDoodleGeometryParameters>();
+	PassParams->CanvasTransform = Private::MakeCanvasTransform(InDrawParams);
+	PassParams->ColorScale = InDraw.ColorScale;
+	PassParams->ColorOffset = InDraw.ColorOffset;
+	PassParams->Gamma = InGamma;
+	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);
+
+	if (InStencilTexture)
 	{
-		if (Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
-		{
-			const int32 VertexStart = InGeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
-			const int32 VertexOffset = BatchVertexStart - VertexStart;
-			BatchVertexStart += Private::GetPrimitiveVertexEnd(InGeometryScene, PrimitiveIndex) - VertexStart;
-
-			const int32 TriangleStart = TriangleStarts[PrimitiveIndex];
-			const int32 TriangleEnd = Private::GetPrimitiveTriangleEnd(InGeometryScene, PrimitiveIndex);
-
-			for (const FGeometryScene::FTriangle& Triangle : TConstArrayView<FGeometryScene::FTriangle>(InGeometryScene.Triangles).Slice(TriangleStart, TriangleEnd - TriangleStart))
-			{
-				InBatchedElements->AddTriangle(Triangle.A + VertexOffset, Triangle.B + VertexOffset, Triangle.C + VertexOffset, GWhiteTexture, SE_BLEND_Opaque);
-			}
-		}
+		PassParams->RenderTargets.DepthStencil = FDepthStencilBinding(InStencilTexture
+			, ERenderTargetLoadAction::ENoAction
+			, ERenderTargetLoadAction::EClear
+			, FExclusiveDepthStencil::DepthNop_StencilWrite);
 	}
+
+	InGraphBuilder.AddPass(MoveTemp(InPassName), PassParams, ERDGPassFlags::Raster,
+		[PassParams, VertexShader, PixelShader, InDraw, InRenderState, CanvasRect = InDrawParams.CanvasRect, ClippingRect = InDrawParams.ClippingRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			const FBufferRHIRef PositionBuffer = RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("DoodleGeometryPositions"), EBufferUsageFlags::Volatile, InDraw.Vertices);
+			const FBufferRHIRef ColorBuffer = RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("DoodleGeometryColors"), EBufferUsageFlags::Volatile, InDraw.Colors);
+			const FBufferRHIRef IndexBuffer = RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("DoodleGeometryIndices"), EBufferUsageFlags::Volatile, InDraw.Indices);
+
+			RHICmdList.SetViewport(CanvasRect.Min.X, CanvasRect.Min.Y, 0.f, CanvasRect.Max.X, CanvasRect.Max.Y, 1.f);
+			RHICmdList.SetScissorRect(/*bEnable*/true, ClippingRect.Min.X, ClippingRect.Min.Y, ClippingRect.Max.X, ClippingRect.Max.Y);
+
+			FGraphicsPipelineStateInitializer PSOInit;
+			RHICmdList.ApplyCachedRenderTargets(PSOInit);
+			PSOInit.BlendState = InRenderState.BlendState;
+			PSOInit.DepthStencilState = InRenderState.DepthStencilState;
+			PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			PSOInit.PrimitiveType = PT_TriangleList;
+			PSOInit.BoundShaderState.VertexDeclarationRHI = Private::GGeometryVertexDeclaration.VertexDeclarationRHI;
+			PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			PSOInit.BoundShaderState.PixelShaderRHI  = PixelShader.GetPixelShader();
+
+			SetGraphicsPipelineState(RHICmdList, PSOInit, InRenderState.StencilRef);
+
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *PassParams);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParams);
+
+			RHICmdList.SetStreamSource(/*StreamIndex*/0, PositionBuffer, /*Offset*/0);
+			RHICmdList.SetStreamSource(/*StreamIndex*/1, ColorBuffer, /*Offset*/0);
+
+			RHICmdList.DrawIndexedPrimitive(IndexBuffer
+				, /*BaseVertexIndex*/0
+				, /*FirstInstance*/0
+				, InDraw.Vertices.Num()
+				, /*StartIndex*/0
+				, InDraw.Indices.Num() / 3
+				, /*NumInstances*/1);
+		});
 }
 
 } // UE::Doodle

@@ -9,7 +9,6 @@
 #include "DoodleViewFunctions.h"
 #include "Geometry/DoodleGeo.h"
 #include "Geometry/DoodleGeoScene.h"
-#include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "MeshPassProcessor.h"
 #include "Misc/EnumerateRange.h"
@@ -83,15 +82,16 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 
 		// Nothing tests this, but Metal hangs drawing into a multisampled target with none bound. See UE-217933
 		FRDGTexture* const CoverageStencil = CreateMSAACoverageStencil(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1);
-		const FSceneView* const ProxyView = CreateProxySceneView(InGraphBuilder, DrawParams);
 
-		FMeshPassProcessorRenderState RenderState;
-		RenderState.SetDepthStencilState(TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI());
+		FRHIDepthStencilState* const DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
 
 		const float Gamma = 1.f / GetDisplayGamma();
 
 		if (bDebugWireframe)
 		{
+			FMeshPassProcessorRenderState RenderState;
+			RenderState.SetDepthStencilState(DepthStencilState);
+
 			FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
 			AddPrimitivesWireframe_RenderThread(BatchedElements, GeometrySceneRef, DrawParams);
 
@@ -101,36 +101,30 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 				, SceneColorTexture
 				, CoverageStencil
 				, RenderState
-				, ProxyView
+				, CreateProxySceneView(InGraphBuilder, DrawParams)
 				, DrawParams
 				, Gamma);
 		}
 		else
 		{
-			const ESimpleElementBlendMode BlendMode = bUseMSAA ? SE_BLEND_AlphaBlend : SE_BLEND_Translucent;
-			const int32 PrimitiveCount = GeometrySceneRef.PrimitiveVertexStarts.Num();
+			FGeometryRenderState RenderState;
+			RenderState.BlendState = GetSceneBlendState(/*bWriteAlpha*/bUseMSAA);
+			RenderState.DepthStencilState = DepthStencilState;
 
-			// A batch can address a limited number vertices, so the scene is drawn as runs of primitives that fit one batch.
-			// A run gets its own batch and its own pass, which restarts the batch vertex indices, and is what keeps the draw order.
-			for (int32 FirstPrimitive = 0; FirstPrimitive < PrimitiveCount;)
-			{
-				const int32 BatchPrimitiveCount = GetBatchPrimitiveCount(GeometrySceneRef, FirstPrimitive, bWarnedLargePrimitive);
+			FGeometryDraw Draw(GeometryScene);
+			Draw.Vertices = GeometrySceneRef.Vertices;
+			Draw.Colors = GeometrySceneRef.VertexColors;
+			Draw.Indices = GetSceneIndices(GeometrySceneRef);
+			Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 
-				FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
-				AddPrimitives_RenderThread(BatchedElements, GeometrySceneRef, DrawParams, BlendMode, FirstPrimitive, BatchPrimitiveCount);
-
-				AddBatchedElementsPass_RenderThread(InGraphBuilder
-					, RDG_EVENT_NAME("DoodleScene")
-					, BatchedElements
-					, SceneColorTexture
-					, CoverageStencil
-					, RenderState
-					, ProxyView
-					, DrawParams
-					, Gamma);
-
-				FirstPrimitive += BatchPrimitiveCount;
-			}
+			AddGeometryPass_RenderThread(InGraphBuilder
+				, RDG_EVENT_NAME("DoodleScene")
+				, Draw
+				, SceneColorTexture
+				, CoverageStencil
+				, RenderState
+				, DrawParams
+				, Gamma);
 		}
 	}
 
@@ -167,33 +161,28 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 
 		// Nothing tests this, but Metal hangs drawing into a multisampled target with none bound. See UE-217933
 		FRDGTexture* const CoverageStencil = CreateMSAACoverageStencil(InGraphBuilder, SelectionMaskMSAA, InMSAASampleCount);
-		const FSceneView* const ProxyView = CreateProxySceneView(InGraphBuilder, DrawParams);
 
-		FMeshPassProcessorRenderState RenderState;
-		RenderState.SetDepthStencilState(TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI());
+		FGeometryRenderState RenderState;
+		RenderState.BlendState = TStaticBlendState<>::GetRHI();
+		RenderState.DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
+
+		FGeometryDraw Draw(GeometryScene);
+		Draw.Vertices = GeometrySceneRef.Vertices;
+		Draw.Colors = GeometrySceneRef.VertexColors;
+		Draw.Indices = BuildPrimitiveIndices(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
+		Draw.ColorScale = FLinearColor::Transparent;
+		Draw.ColorOffset = FLinearColor::White;
 
 		constexpr float Gamma = 1.f;
 
-		// Drawn as runs that each fit one batch, in the same way the scene is
-		for (int32 FirstSelected = 0; FirstSelected < SelectedPrimitives.Num();)
-		{
-			const int32 BatchSelectedCount = GetBatchSelectedCount(GeometrySceneRef, SelectedPrimitives, FirstSelected, bWarnedLargePrimitive);
-
-			FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
-			AddSelectedPrimitives_RenderThread(BatchedElements, GeometrySceneRef, DrawParams, SelectedPrimitives, FirstSelected, BatchSelectedCount);
-
-			AddBatchedElementsPass_RenderThread(InGraphBuilder
-				, RDG_EVENT_NAME("DoodleSelectionMask")
-				, BatchedElements
-				, SelectionMaskMSAA
-				, CoverageStencil
-				, RenderState
-				, ProxyView
-				, DrawParams
-				, Gamma);
-
-			FirstSelected += BatchSelectedCount;
-		}
+		AddGeometryPass_RenderThread(InGraphBuilder
+			, RDG_EVENT_NAME("DoodleSelectionMask")
+			, Draw
+			, SelectionMaskMSAA
+			, CoverageStencil
+			, RenderState
+			, DrawParams
+			, Gamma);
 	}
 
 	FRDGTexture* const SelectionMask = InMSAASampleCount > 1
