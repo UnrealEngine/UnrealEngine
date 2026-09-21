@@ -19,15 +19,20 @@ public class GalileoContentIdStore : IContentIdStore
 {
 	private readonly IOptionsMonitor<GalileoSettings> _settings;
 	private readonly ILogger<GalileoContentIdStore> _logger;
-	private readonly ScyllaContentIdStore _scyllaContentIdStore;
-	private readonly DataStoreContentIdStore _datastoreContentIdStore;
+	private readonly IContentIdStore _scyllaContentIdStore;
+	private readonly IContentIdStore _datastoreContentIdStore;
 
 	public GalileoContentIdStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger)
+		: this(ActivatorUtilities.CreateInstance<ScyllaContentIdStore>(provider), ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider), settings, logger)
+	{
+	}
+
+	internal GalileoContentIdStore(IContentIdStore scyllaContentIdStore, IContentIdStore datastoreContentIdStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger)
 	{
 		_settings = settings;
 		_logger = logger;
-		_scyllaContentIdStore = ActivatorUtilities.CreateInstance<ScyllaContentIdStore>(provider);
-		_datastoreContentIdStore = ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider);
+		_scyllaContentIdStore = scyllaContentIdStore;
+		_datastoreContentIdStore = datastoreContentIdStore;
 	}
 
 	public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default)
@@ -53,13 +58,24 @@ public class GalileoContentIdStore : IContentIdStore
 
 					if (_settings.CurrentValue.Repair && hadScyllaBlobs)
 					{
-						await foreach (ContentIdMapping mapping in _scyllaContentIdStore.GetContentIdMappingsAsync(ns, contentId, cancellationToken))
+						// Fetch mappings and write repairs independently of the request's lifetime.
+						_ = Task.Run(async () =>
 						{
-							ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
-							await _datastoreContentIdStore.PutAsync(ns, contentId, mapping.ReferencedBlobs, (ulong)mapping.Weight, rawSize, cancellationToken);
-						}
+							try
+							{
+								await foreach (ContentIdMapping mapping in _scyllaContentIdStore.GetContentIdMappingsAsync(ns, contentId, CancellationToken.None))
+								{
+									ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
+									await _datastoreContentIdStore.PutAsync(ns, contentId, mapping.ReferencedBlobs, (ulong)mapping.Weight, rawSize, CancellationToken.None);
+								}
 
-						_logger.LogInformation("Repaired {ContentId} in {Namespace}", contentId, ns);
+								_logger.LogInformation("Repaired {ContentId} in {Namespace}", contentId, ns);
+							}
+							catch (Exception e)
+							{
+								_logger.LogError(e, "Unhandled exception while repairing content id {ContentId} in {Namespace}, this content id will be ignored.", contentId, ns);
+							}
+						}, CancellationToken.None);
 					}
 				}
 			}

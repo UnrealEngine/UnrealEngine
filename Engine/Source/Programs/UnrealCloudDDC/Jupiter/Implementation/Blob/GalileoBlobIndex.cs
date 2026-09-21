@@ -18,15 +18,20 @@ public class GalileoBlobIndex : IBlobIndex
 {
 	private readonly IOptionsMonitor<GalileoSettings> _settings;
 	private readonly ILogger<GalileoBlobIndex> _logger;
-	private readonly ScyllaBlobIndex _scyllaBlobIndex;
-	private readonly DataStoreBlobIndex _datastoreBlobIndex;
+	private readonly IBlobIndex _scyllaBlobIndex;
+	private readonly IBlobIndex _datastoreBlobIndex;
 
 	public GalileoBlobIndex(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger)
+		: this(ActivatorUtilities.CreateInstance<ScyllaBlobIndex>(provider), ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider), settings, logger)
+	{
+	}
+
+	internal GalileoBlobIndex(IBlobIndex scyllaBlobIndex, IBlobIndex datastoreBlobIndex, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger)
 	{
 		_settings = settings;
 		_logger = logger;
-		_scyllaBlobIndex = ActivatorUtilities.CreateInstance<ScyllaBlobIndex>(provider);
-		_datastoreBlobIndex = ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider);
+		_scyllaBlobIndex = scyllaBlobIndex;
+		_datastoreBlobIndex = datastoreBlobIndex;
 	}
 
 	public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, ulong rawSize, string? region = null, CancellationToken cancellationToken = default)
@@ -105,9 +110,20 @@ public class GalileoBlobIndex : IBlobIndex
 
 					if (_settings.CurrentValue.Repair && !existedInDataStore)
 					{
-						ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
-						await _datastoreBlobIndex.AddBlobToIndexAsync(ns, blobIdentifier, rawSize, cancellationToken: cancellationToken);
-						_logger.LogInformation("Repaired {Blob} in {Namespace}", blobIdentifier, ns);
+						// Repair writes must outlive the request and must not delay the Scylla response.
+						_ = Task.Run(async () =>
+						{
+							try
+							{
+								ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
+								await _datastoreBlobIndex.AddBlobToIndexAsync(ns, blobIdentifier, rawSize, region, CancellationToken.None);
+								_logger.LogInformation("Repaired {Blob} in {Namespace}", blobIdentifier, ns);
+							}
+							catch (Exception e)
+							{
+								_logger.LogError(e, "Unhandled exception from datastore blob index while repairing {Blob} in {Namespace}, this blob will be ignored.", blobIdentifier, ns);
+							}
+						}, CancellationToken.None);
 					}
 				}
 			}

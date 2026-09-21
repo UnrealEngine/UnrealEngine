@@ -19,15 +19,20 @@ namespace Jupiter.Implementation
 	{
 		private readonly IOptionsMonitor<GalileoSettings> _settings;
 		private readonly ILogger<GalileoReferencesStore> _logger;
-		private readonly ScyllaReferencesStore _scyllaReferenceStore;
-		private readonly DataStoreReferencesStore _datastoreReferenceStore;
+		private readonly IReferencesStore _scyllaReferenceStore;
+		private readonly IReferencesStore _datastoreReferenceStore;
 
 		public GalileoReferencesStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger)
+			: this(ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider), ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider), settings, logger)
+		{
+		}
+
+		internal GalileoReferencesStore(IReferencesStore scyllaReferenceStore, IReferencesStore datastoreReferenceStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger)
 		{
 			_settings = settings;
 			_logger = logger;
-			_scyllaReferenceStore = ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider);
-			_datastoreReferenceStore = ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider);
+			_scyllaReferenceStore = scyllaReferenceStore;
+			_datastoreReferenceStore = datastoreReferenceStore;
 		}
 
 		public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
@@ -52,9 +57,7 @@ namespace Jupiter.Implementation
 
 						if (_settings.CurrentValue.Repair)
 						{
-							// we do not need to care if the payload is inlined or not, we want it to retain which ever form it is in for data store. If it references a blob it is up to the blob stores to make sure that it is correct in data store
-							byte[] payload = refRecord.InlinePayload ?? Array.Empty<byte>();
-							await _datastoreReferenceStore.PutAsync(ns, bucket, key, refRecord.BlobIdentifier, payload, refRecord.IsFinalized, allowOverwrite: true, cancellationToken: cancellationToken);
+							RepairInBackground(ns, bucket, key, refRecord);
 						}
 					}
 				}
@@ -69,16 +72,7 @@ namespace Jupiter.Implementation
 				// ref did not exist in data store but did in scylla - we need to migrate it if configured to do so
 				if (_settings.CurrentValue.Repair)
 				{
-					byte[] payload = refRecord.InlinePayload ?? Array.Empty<byte>();
-					try
-					{
-						await _datastoreReferenceStore.PutAsync(ns, bucket, key, refRecord.BlobIdentifier, payload, refRecord.IsFinalized, allowOverwrite: true, cancellationToken: cancellationToken);
-						_logger.LogInformation("Repaired {Ref} in {Namespace} and {Bucket}", key, ns, bucket);
-					}
-					catch (Exception e)
-					{
-						_logger.LogError(e, "Unhandled exception from datastore reference store while repairing ref, this ref will be ignored.");
-					}
+					RepairInBackground(ns, bucket, key, refRecord);
 				}
 			}
 			catch (Exception e)
@@ -87,6 +81,28 @@ namespace Jupiter.Implementation
 			}
 
 			return refRecord;
+		}
+
+		private void RepairInBackground(NamespaceId ns, BucketId bucket, RefId key, RefRecord refRecord)
+		{
+			// Capture the Scylla state before returning the mutable record to the caller.
+			// Retain inline payloads; blob stores are responsible for migrating external payloads.
+			byte[] payload = refRecord.InlinePayload ?? Array.Empty<byte>();
+			BlobId blobIdentifier = refRecord.BlobIdentifier;
+			bool isFinalized = refRecord.IsFinalized;
+			_ = Task.Run(async () =>
+			{
+				try
+				{
+					// The repair must not be cancelled when the request completes or disconnects.
+					await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobIdentifier, payload, isFinalized, allowOverwrite: true, cancellationToken: CancellationToken.None);
+					_logger.LogInformation("Repaired {Ref} in {Namespace} and {Bucket}", key, ns, bucket);
+				}
+				catch (Exception e)
+				{
+					_logger.LogError(e, "Unhandled exception from datastore reference store while repairing {Ref} in {Namespace} and {Bucket}, this ref will be ignored.", key, ns, bucket);
+				}
+			}, CancellationToken.None);
 		}
 
 		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
