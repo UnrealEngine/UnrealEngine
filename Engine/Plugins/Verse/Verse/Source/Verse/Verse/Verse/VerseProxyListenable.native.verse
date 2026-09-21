@@ -24,4 +24,4 @@ proxy_listenable<native><public>(payload:type) := class<internal>(listenable(pay
 # @todo: Should be <constructor> but native constructor functions are not yet supported (and native is required for converges)
 @available{MinUploadedAtFNVersion := 4300}
 @doc("Construct a new proxy listenable object by wrapping another listenable.")
-MakeProxyListenable<native>(L : listenable(payload) where payload:type)<reads><converges> : proxy_listenable(payload)
+MakeProxyListenable<native><public>(L : listenable(payload) where payload:type)<reads><converges> : proxy_listenable(payload)
