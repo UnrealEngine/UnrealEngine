@@ -3,6 +3,8 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Collections;
+using System.Reflection;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -993,6 +995,202 @@ namespace Jupiter.Tests.Unit
 
 			AssertSameContents(reference, compact, "the store diverged from the reference after writing on top of a bulk load");
 			Assert.IsTrue(compact.MergeCount > 1, "the post-load writes should still have triggered merges");
+		}
+
+		[TestMethod]
+		[DataRow(4)]
+		[DataRow(24)]
+		public async Task BulkReplayHandlesSharedUnsignedPrefixesAndSlotReuseAsync(int chunkShift)
+		{
+			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 16), chunkShift);
+			DictionaryRecordStore reference = new DictionaryRecordStore();
+			Random random = new Random(57121255);
+			List<(DataStorePartitionKey, DataStorePartitionValue)> log = new();
+			int[] sizes = { 24, 36, 65, 131, 1025 };
+			for (int i = 0; i < 20000; i++)
+			{
+				int id = random.Next(1800);
+				byte[] key = new byte[20];
+				BinaryPrimitives.WriteUInt64BigEndian(key, id % 4 == 0 ? UInt64.MaxValue : (ulong)(id % 11));
+				BinaryPrimitives.WriteInt32BigEndian(key.AsSpan(16), id);
+				byte[] payload = new byte[i % 7 == 0 ? 0 : sizes[random.Next(sizes.Length)]];
+				random.NextBytes(payload);
+				// Later writes deliberately have older timestamps.
+				log.Add((new DataStorePartitionKey(key), new DataStorePartitionValue(payload, i % 3 == 0,
+					new DateTime(638900000000000000 - i, DateTimeKind.Utc))));
+			}
+
+			int enumerations = 0;
+			async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Once()
+			{
+				Assert.AreEqual(1, ++enumerations);
+				foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in log)
+				{
+					yield return (key, value);
+				}
+				await Task.CompletedTask;
+			}
+
+			long expectedBytes = await reference.BulkLoadAsync(ToAsyncEnumerable(log));
+			Assert.AreEqual(expectedBytes, await compact.BulkLoadAsync(Once()));
+			AssertSameContents(reference, compact, "packed replay");
+			Assert.AreEqual(1, compact.MergeCount);
+			DataStorePartitionKey[] sorted = compact.Enumerate().Select(pair => pair.Item1).ToArray();
+			Assert.IsTrue(sorted.Zip(sorted.Skip(1), (a, b) => a.CompareTo(b) < 0).All(ordered => ordered));
+			foreach ((DataStorePartitionKey key, DataStorePartitionValue expected) in reference.Enumerate())
+			{
+				Assert.IsTrue(compact.TryGetValue(key, out DataStorePartitionValue actual));
+				CollectionAssert.AreEqual(expected.GetFirstRow(), actual.GetFirstRow());
+				Assert.AreEqual(expected.LastLogWriteTimeUtc, actual.LastLogWriteTimeUtc);
+				Assert.AreEqual(expected.IsFinalized, actual.IsFinalized);
+			}
+		}
+
+		[TestMethod]
+		public void PackedReplayReusesSlotsAndReleasesEmptyArena()
+		{
+			using PackedReplayProbe builder = new PackedReplayProbe();
+			builder.Add(0, 17);
+			builder.Add(1, 31);
+			for (int i = 0; i < 1000; i++)
+			{
+				builder.Add(0, 17);
+			}
+			Assert.AreEqual(48L, builder.Used);
+			builder.Add(0, 0);
+			Assert.AreEqual(1, builder.FreeSlots);
+			builder.Add(2, 17);
+			Assert.AreEqual(48L, builder.Used);
+			Assert.AreEqual(0, builder.FreeSizes, "empty free-list containers must be removed");
+			builder.Add(2, 65);
+			Assert.AreEqual(113L, builder.Used);
+			builder.Add(3, 17);
+			Assert.AreEqual(113L, builder.Used, "a resized value's old slot must be reusable");
+			Assert.AreEqual(128L, builder.Reserved, "records may cross the 16-byte chunks");
+			builder.Add(1, 0);
+			builder.Add(2, 0);
+			Assert.AreEqual(113L, builder.Used, "partial deletion must not repack the arena");
+			builder.Add(3, 0);
+			Assert.AreEqual(0L, builder.Used);
+			Assert.AreEqual(0L, builder.Reserved);
+			Assert.AreEqual(0, builder.MapCapacity);
+			Assert.AreEqual(0, builder.FreeCapacity);
+			builder.Add(4, 19);
+			Assert.AreEqual(19L, builder.Used);
+			Assert.AreEqual(32L, builder.Reserved);
+		}
+
+		[TestMethod]
+		public void PackedReplayRetainsReusableSlotsAcrossSizeChurn()
+		{
+			using PackedReplayProbe builder = new PackedReplayProbe();
+			builder.Add(0, 1);
+			for (int length = 2; length <= 100; length++)
+			{
+				builder.Add(0, length);
+			}
+			Assert.AreEqual(5050L, builder.Used, "distinct sizes strand slots rather than triggering repacking");
+			Assert.AreEqual(99, builder.FreeSlots);
+			for (int length = 99; length > 0; length--)
+			{
+				builder.Add(0, length);
+			}
+			Assert.AreEqual(5050L, builder.Used, "all previous sizes remain available for reuse");
+			Assert.AreEqual(99, builder.FreeSlots);
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task BulkReplayFailureAfterSlotReuseCanRetryAsync(bool cancel)
+		{
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8), 4);
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(20000, 30);
+			async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Failing()
+			{
+				await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in ToAsyncEnumerable(log))
+				{
+					yield return (key, value);
+				}
+				if (cancel)
+				{
+					throw new OperationCanceledException();
+				}
+				throw new InvalidStreamException("failed after slot reuse");
+			}
+			if (cancel)
+			{
+				await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => store.BulkLoadAsync(Failing()));
+			}
+			else
+			{
+				await Assert.ThrowsExactlyAsync<InvalidStreamException>(() => store.BulkLoadAsync(Failing()));
+			}
+			Assert.IsTrue(store.IsEmpty);
+			Assert.AreEqual(0, store.MergeCount);
+			Assert.AreEqual(0L, PrivateField(store, "_reportedBytes"));
+			DictionaryRecordStore reference = new DictionaryRecordStore();
+			Assert.AreEqual(await reference.BulkLoadAsync(ToAsyncEnumerable(log)), await store.BulkLoadAsync(ToAsyncEnumerable(log)));
+			AssertSameContents(reference, store, "retry after slot reuse");
+			Assert.AreEqual(1, store.MergeCount);
+		}
+
+		[TestMethod]
+		public async Task BulkReplayAllDeletedAndNormallyEndedInputAsync()
+		{
+			CompactPartitionStore store = new CompactPartitionStore(StoreSettings(minEntries: 8), 4);
+			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(1000, 20);
+			for (int i = 0; i < 20; i++)
+			{
+				log.Add((MakeKey(i), new DataStorePartitionValue(Array.Empty<byte>(), true)));
+			}
+			Assert.AreEqual(0L, await store.BulkLoadAsync(ToAsyncEnumerable(log)));
+			Assert.AreEqual(0, store.MergeCount);
+			Assert.IsTrue(store.IsEmpty);
+			async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EndingNormally()
+			{
+				yield return (MakeKey(0), new DataStorePartitionValue(new byte[19], true));
+				await Task.CompletedTask;
+				yield break;
+			}
+			Assert.AreEqual(19L, await store.BulkLoadAsync(EndingNormally()));
+			Assert.AreEqual(1, store.MergeCount, "normal iterator completion must publish, unlike a thrown cancellation");
+		}
+
+		[TestMethod]
+		public void PackedReplayChecksAllocationArithmeticWithoutLargeAllocations()
+		{
+			MethodInfo chunkCount = typeof(CompactPartitionStore).GetMethod("PayloadChunkCount", BindingFlags.Static | BindingFlags.NonPublic)!;
+			Assert.AreEqual(2049, chunkCount.Invoke(null, new object[] { (long)Int32.MaxValue + 2, 20 }));
+			TargetInvocationException chunks = Assert.ThrowsExactly<TargetInvocationException>(() => chunkCount.Invoke(null, new object[] { Int64.MaxValue, 20 }));
+			Assert.IsInstanceOfType<InvalidOperationException>(chunks.InnerException);
+			Type snapshot = typeof(CompactPartitionStore).GetNestedType("Snapshot", BindingFlags.NonPublic)!;
+			MethodInfo keyLength = snapshot.GetMethod("PackedKeyBufferLength", BindingFlags.Static | BindingFlags.NonPublic)!;
+			TargetInvocationException keys = Assert.ThrowsExactly<TargetInvocationException>(() => keyLength.Invoke(null, new object[] { Array.MaxLength / 20 + 1 }));
+			Assert.IsInstanceOfType<InvalidOperationException>(keys.InnerException);
+			using PackedReplayProbe builder = new PackedReplayProbe();
+			builder.Buffer.GetType().GetField("_end", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(builder.Buffer, Int64.MaxValue - 1);
+			TargetInvocationException overflow = Assert.ThrowsExactly<TargetInvocationException>(() => builder.Add(0, 17));
+			Assert.IsInstanceOfType<OverflowException>(overflow.InnerException);
+		}
+
+		private static object PrivateField(object instance, string name) => instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+
+		// Bookkeeping probes deliberately avoid GC timing assertions or widening the production interface.
+		private sealed class PackedReplayProbe : IDisposable
+		{
+			private readonly object _builder = Activator.CreateInstance(typeof(CompactPartitionStore).GetNestedType("PackedBuilder", BindingFlags.NonPublic)!, new object[] { 4 })!;
+			public object Buffer => PrivateField(_builder, "_payloads");
+			public long Used => (long)PrivateField(Buffer, "_end");
+			public long Reserved => ((IList)PrivateField(Buffer, "_chunks")).Count * 16L;
+			private IDictionary Free => (IDictionary)PrivateField(Buffer, "_free");
+			public int FreeSizes => Free.Count;
+			public int FreeSlots => Free.Values.Cast<Stack<long>>().Sum(slots => slots.Count);
+			public int FreeCapacity => Capacity(Free);
+			public int MapCapacity => Capacity(PrivateField(_builder, "_resolved"));
+			private static int Capacity(object dictionary) => (int)dictionary.GetType().GetMethod("EnsureCapacity")!.Invoke(dictionary, new object[] { 0 })!;
+			public void Add(int key, int length) => _builder.GetType().GetMethod("Add")!.Invoke(_builder, new object[] { MakeKey(key), new DataStorePartitionValue(new byte[length], true) });
+			public void Dispose() => ((IDisposable)_builder).Dispose();
 		}
 
 		private static void AssertSameContents(IPartitionRecordStore expected, IPartitionRecordStore actual, string message)
