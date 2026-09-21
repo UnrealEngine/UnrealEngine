@@ -12,6 +12,11 @@
 
 #include "Tests/TestHarnessAdapter.h"
 
+// Android low level tests never set GFilePathBase, which is only assigned from the JNI entry points the
+// test runner does not call, so every FPaths location resolves to a read only filesystem root and the
+// scratch ini below cannot be written. The cases that need one are compiled out there.
+#if !PLATFORM_ANDROID
+
 namespace
 {
 	// ValidateConfigFileSyntax reads the file back off disk, so the text has to go through one
@@ -97,6 +102,8 @@ TEST_CASE("UE::ConfigUtilities::ValidateConfigFileSyntax::ReportsTheLineTheValue
 	CHECK(!Errors[0].Contains(TEXT("(12)")));
 }
 
+#endif // !PLATFORM_ANDROID
+
 TEST_CASE("UE::ConfigUtilities::ValidateConfigFileSyntax::UnreadableFileIsReported", "[Config][Smoke]")
 {
 	const FString MissingPath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("ConfigUtilitiesMissing"), TEXT(".ini"));
@@ -109,6 +116,8 @@ TEST_CASE("UE::ConfigUtilities::ValidateConfigFileSyntax::UnreadableFileIsReport
 	REQUIRE(Errors.Num() == 1);
 	CHECK(Errors[0].Contains(TEXT("Could not read the file")));
 }
+
+#if !PLATFORM_ANDROID
 
 TEST_CASE("UE::ConfigUtilities::ValidateConfigFileSyntax::AcceptsWhatTheParserAccepts", "[Config][Smoke]")
 {
@@ -142,5 +151,7 @@ TEST_CASE("UE::ConfigUtilities::ValidateConfigFileSyntax::AcceptsWhatTheParserAc
 		CHECK(ValidateIniText(TEXT("[Section]\r\n; a comment with a lone \" in it\r\n")).IsEmpty());
 	}
 }
+
+#endif // !PLATFORM_ANDROID
 
 #endif // WITH_LOW_LEVEL_TESTS
