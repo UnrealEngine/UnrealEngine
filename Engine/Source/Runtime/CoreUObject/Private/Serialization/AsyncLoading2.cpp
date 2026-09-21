@@ -540,7 +540,7 @@ static FAutoConsoleVariableRef CVarGAllowMultithreadedLoading(
 	ECVF_Default
 );
 
-#if WITH_EDITOR || ENABLE_PGO_PROFILE
+#if ENABLE_PGO_PROFILE || USING_INSTRUMENTATION
 static float GAsyncCreatePackagesFromQueueMaxTimeLimitMs = 0.0f;
 #else
 static float GAsyncCreatePackagesFromQueueMaxTimeLimitMs = 2.5f;
@@ -911,18 +911,30 @@ struct FAsyncPackageDesc2
 		FPackageId ImportedPackageId,
 		FPackageId PackageIdToLoad,
 		FPackagePath&& PackagePathToLoad,
-		EPackageLoader Loader)
+		EPackageLoader Loader,
+		bool bIsInstanced)
 	{
-		// Note, we intentionally create FAsyncPackageDesc2 for missing packages for deferred 
+#if WITH_EDITOR
+		// An instanced import is a private copy of the package that only exists for the importer, so it belongs to
+		// the same PIE instance. Inherit the PIE identity here because the explicit request for that same package
+		// (from FWorldPartitionLevelHelper::LoadActors, for instance) may well arrive after we created it, and
+		// FindOrInsertPackage has no way to apply the flags to a UPackage that already exists.
+		// A non-instanced import is shared with the editor world and must never be flagged for PIE.
+		const EPackageFlags ImportPackageFlags = bIsInstanced ? (ImportingPackageDesc.PackageFlags & PKG_PlayInEditor) : PKG_None;
+		const int32 ImportPIEInstanceID = bIsInstanced ? ImportingPackageDesc.PIEInstanceID : INDEX_NONE;
+#else
+		const EPackageFlags ImportPackageFlags = PKG_None;
+#endif
+		// Note, we intentionally create FAsyncPackageDesc2 for missing packages for deferred
 		// processing so it's possible for the Loader to be EPackageLoader::Unknown
 		return FAsyncPackageDesc2
 		{
 			INDEX_NONE,
 			ImportingPackageDesc.Priority,
-			PKG_None,
+			ImportPackageFlags,
 #if WITH_EDITOR
 			LOAD_None,
-			INDEX_NONE,
+			ImportPIEInstanceID,
 #endif
 			FLinkerInstancingContext(),
 			ImportedPackageId,
@@ -6151,6 +6163,10 @@ FAsyncPackage2* FAsyncLoadingThread2::FindOrInsertPackage(FAsyncLoadingThreadSta
 			{
 				Package = InPackage;
 
+				// Note: the flags Desc carries (PackageFlags, LoadFlags, PIEInstanceID, InstancingContext) are
+				// intentionally not merged into the existing package. Whoever created it already committed them to
+				// the UPackage and the linker, so they cannot be applied after the fact. Any caller whose flags
+				// must survive has to make sure the package is created with them, see FromPackageImport.
 				if (Desc.RequestID > 0)
 				{
 					Package->AddRequestID(ThreadState, Desc.RequestID);
@@ -7433,7 +7449,7 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 			{
 				// Release this to avoid deadlocks
 				ImportedPackageRef.Reset();
-				FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageImport(Desc, ImportedPackageUPackageName, ImportedPackageId, ImportedPackageIdToLoad, MoveTemp(ImportedPackagePath), ImportedPackageLoader);
+				FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageImport(Desc, ImportedPackageUPackageName, ImportedPackageId, ImportedPackageIdToLoad, MoveTemp(ImportedPackagePath), ImportedPackageLoader, bIsInstanced);
 				ImportedPackage = AsyncLoadingThread.FindOrInsertPackage(ThreadState, PackageDesc, bInserted, this);
 			}
 		}
