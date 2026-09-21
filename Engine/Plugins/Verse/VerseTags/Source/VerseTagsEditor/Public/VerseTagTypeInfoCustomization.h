@@ -25,6 +25,9 @@ public:
 
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
+	/** A holder for the FVerseTagTypeInfo of each object the handle edits */
+	static VERSETAGSEDITOR_API TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> MakeTagHolders(const TSharedPtr<IPropertyHandle>& StructPropertyHandle);
+
 	/** Overridden to show an edit button to launch the tag editor */
 	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	
@@ -39,7 +42,13 @@ private:
 	/** Updates the selected tag*/
 	void OnPropertyValueChanged();
 
-	void BuildTagHolders();
+	/** Rebuilds the cached holders and the selected tag from the current property values */
+	void RefreshTagHolders();
+
+	/** Copy and Paste in the property's context menu */
+	void CopyTags();
+	void PasteTags();
+	bool CanPasteTags() const;
 
 	/** Callback function to create content for the combo button. */
 	TSharedRef<SWidget> GetListContent();

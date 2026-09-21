@@ -4,6 +4,7 @@
 
 #include "EditorUndoClient.h"
 #include "IPropertyTypeCustomization.h"
+#include "IVerseTagHolder.h"
 #include "PropertyHandle.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UnrealType.h"
@@ -13,8 +14,35 @@ class SComboButton;
 struct FVerseTagNode;
 namespace UE::VerseTagsEditorUIUtil
 {
-	class IVerseTagHolder;
 	class SVerseTagDisplayAndEditWidget;
+
+	/** Wraps the TagContainerType behind StructPropertyHandle in a TagHolderType, one per object the handle edits. */
+	template<typename TagHolderType, typename TagContainerType>
+	TArray<TSharedPtr<IVerseTagHolder>> MakeTagHoldersForPropertyHandle(const TSharedPtr<IPropertyHandle>& StructPropertyHandle)
+	{
+		TArray<TSharedPtr<IVerseTagHolder>> TagHolders;
+		if (!StructPropertyHandle)
+		{
+			return TagHolders;
+		}
+
+		TArray<UObject*> OuterObjects;
+		StructPropertyHandle->GetOuterObjects(OuterObjects);
+
+		const FStructProperty* StructProperty = CastField<FStructProperty>(StructPropertyHandle->GetProperty());
+		if (StructProperty && StructProperty->Struct->IsChildOf(TagContainerType::StaticStruct()))
+		{
+			StructPropertyHandle->EnumerateRawData([&TagHolders, &StructPropertyHandle, &OuterObjects](void* RawData, const int32 Index, const int32 /*NumDatas*/)
+			{
+				if (ensureMsgf(OuterObjects.IsValidIndex(Index), TEXT("Expecting OuterObjects to be aligned with indices gotten in EnumerateRawData")))
+				{
+					TagHolders.Add(MakeShared<TagHolderType>(OuterObjects[Index], StructPropertyHandle, static_cast<TagContainerType*>(RawData)));
+				}
+				return true;
+			});
+		}
+		return TagHolders;
+	}
 }
 
 /** Customization for the tag container struct */
@@ -35,35 +63,10 @@ public:
 	virtual void PostRedo(bool bSuccess) override;
 
 protected:
-	virtual TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> GetTagHolders() = 0;
+	/** A holder for the tag container of each object the struct property handle edits */
+	virtual TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> MakeTagHolders() = 0;
 
-	template<typename TagHolderType, typename TagContainerType>
-	bool CreateTagHoldersFromPropertyHandle(TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>>& TagHoldersOut)
-	{
-		TagHoldersOut.Reset();
-		if (!StructPropertyHandle)
-		{
-			return false;
-		}
-
-		TArray<UObject*> OuterObjects;
-		StructPropertyHandle->GetOuterObjects(OuterObjects);
-
-		FStructProperty* StructProperty = CastField<FStructProperty>(StructPropertyHandle->GetProperty());
-		if (StructProperty && StructProperty->Struct->IsChildOf(TagContainerType::StaticStruct()))
-		{
-			StructPropertyHandle->EnumerateRawData([this, &TagHoldersOut, StructProperty, &OuterObjects](void* RawData, const int32 Index, const int32 /*NumDatas*/)
-			{
-				if (ensureMsgf(OuterObjects.IsValidIndex(Index), TEXT("Expecting OuterObjects to be aligned with indices gotten in EnumerateRawData")))
-				{
-					TagHoldersOut.Add(MakeShared<TagHolderType>(OuterObjects[Index], StructPropertyHandle, static_cast<TagContainerType*>(RawData)));
-				}
-				return true;
-			});
-			return true;
-		}
-		return false;
-	}
+	TSharedPtr<IPropertyHandle> GetStructPropertyHandle() const { return StructPropertyHandle; }
 
 private:
 
@@ -71,6 +74,11 @@ private:
 	void OnNewRootTagsSet(const TArray<TSharedRef<FVerseTagNode>>& RootTags);
 
 	void RefreshTagList();
+
+	/** Copy and Paste in the property's context menu */
+	void CopyTags();
+	void PasteTags();
+	bool CanPasteTags() const;
 
 private:
 	/** Cached property handle */

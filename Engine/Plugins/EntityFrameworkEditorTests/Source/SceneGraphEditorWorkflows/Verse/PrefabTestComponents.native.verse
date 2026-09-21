@@ -3,8 +3,21 @@
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
+using { /Verse.org/Simulation/Tags }
 
 prefab_test_component<native><epic_internal> := class<final_super>(component){}
 
 @hide_in_editor
 hidden_in_editor_prefab_test_component<native><epic_internal> := class<final_super>(component){}
+
+# One editable property of each tag property type, for details-panel copy/paste tests.
+@hide_in_editor
+tag_paste_test_component<native><epic_internal> := class<final_super>(component):
+    @editable
+    PasteTagTypeInfo:tag_type_info = tag_type_info{}
+
+    @editable
+    PasteTagTypeInfoContainer:tag_type_info_container = tag_type_info_container{}
+
+    @editable
+    PasteTagInstanceContainer:tag_instance_container = tag_instance_container{}

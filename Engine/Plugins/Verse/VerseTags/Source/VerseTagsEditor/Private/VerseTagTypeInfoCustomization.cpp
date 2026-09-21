@@ -12,6 +12,8 @@
 #include "PropertyHandle.h"
 #include "SVerseTagEditWidget.h"
 #include "TagRegistrationHandler.h"
+#include "VerseTagClipboard.h"
+#include "VerseTagContainerCustomizationBase.h"
 #include "VerseTagTypeInfoContainer.h"
 #include "Widgets/Input/SComboButton.h"
 
@@ -139,7 +141,7 @@ void FVerseTagTypeInfoCustomization::CustomizeHeader(TSharedRef<class IPropertyH
 	FSimpleDelegate OnTagChanged = FSimpleDelegate::CreateSP(this, &FVerseTagTypeInfoCustomization::OnPropertyValueChanged);
 	StructPropertyHandle->SetOnPropertyValueChanged(OnTagChanged);
 
-	BuildTagHolders();
+	RefreshTagHolders();
 	if (!ensure(!TagHolders.IsEmpty()))
 	{
 		return;
@@ -180,7 +182,11 @@ void FVerseTagTypeInfoCustomization::CustomizeHeader(TSharedRef<class IPropertyH
 				.ToolTipText(this, &FVerseTagTypeInfoCustomization::GetSelectedTagToolTipText)
 			]
 		]
-	];
+	]
+	.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseTagTypeInfoCustomization::CopyTags)))
+	.PasteAction(FUIAction(
+		FExecuteAction::CreateSP(this, &FVerseTagTypeInfoCustomization::PasteTags),
+		FCanExecuteAction::CreateSP(this, &FVerseTagTypeInfoCustomization::CanPasteTags)));
 
 	// Bind to any changes (e.g. script recompile)
 	IVerseTagsModule& Module = FModuleManager::GetModuleChecked<IVerseTagsModule>("VerseTags");
@@ -199,7 +205,7 @@ TSharedRef<SWidget> FVerseTagTypeInfoCustomization::GetListContent()
 {
 	using namespace UE::VerseTagsEditorUIUtil;
 
-	BuildTagHolders();
+	RefreshTagHolders();
 	
 	TSharedRef<SVerseTagEditWidget> TagWidget =
 		SNew(SVerseTagEditWidget, TagHolders)
@@ -263,33 +269,31 @@ FVerseTagTypeInfoCustomization::~FVerseTagTypeInfoCustomization()
 	}
 }
 
-void FVerseTagTypeInfoCustomization::BuildTagHolders()
+TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> FVerseTagTypeInfoCustomization::MakeTagHolders(const TSharedPtr<IPropertyHandle>& StructPropertyHandle)
 {
 	using namespace VerseTagTypeInfoCustomizationLocals;
+	return UE::VerseTagsEditorUIUtil::MakeTagHoldersForPropertyHandle<FPropertyHandleTagHolderWrapper, FVerseTagTypeInfo>(StructPropertyHandle);
+}
 
-	TagHolders.Reset();
-	if (!StructPropertyHandle)
-	{
-		return;
-	}
-
-	TArray<UObject*> OuterObjects;
-	StructPropertyHandle->GetOuterObjects(OuterObjects);
-
-	FStructProperty* StructProperty = CastField<FStructProperty>(StructPropertyHandle->GetProperty());
-	if (StructProperty && StructProperty->Struct->IsChildOf(FVerseTagTypeInfo::StaticStruct()))
-	{
-		StructPropertyHandle->EnumerateRawData([this, StructProperty, &OuterObjects](void* RawData, const int32 Index, const int32 /*NumDatas*/)
-		{
-			if (ensureMsgf(OuterObjects.IsValidIndex(Index), TEXT("Expecting OuterObjects to be aligned with indices gotten in EnumerateRawData")))
-			{
-				TagHolders.Add(MakeShared<FPropertyHandleTagHolderWrapper>(OuterObjects[Index], StructPropertyHandle, static_cast<FVerseTagTypeInfo*>(RawData)));
-			}
-			return true;
-		});
-	}
-
+void FVerseTagTypeInfoCustomization::RefreshTagHolders()
+{
+	TagHolders = MakeTagHolders(StructPropertyHandle);
 	OnPropertyValueChanged();
+}
+
+void FVerseTagTypeInfoCustomization::CopyTags()
+{
+	UE::VerseTagsEditorUIUtil::Clipboard::CopyTagTypes(MakeTagHolders(StructPropertyHandle));
+}
+
+void FVerseTagTypeInfoCustomization::PasteTags()
+{
+	UE::VerseTagsEditorUIUtil::Clipboard::PasteTagTypes(MakeTagHolders(StructPropertyHandle), /*MaxTagTypes*/ 1);
+}
+
+bool FVerseTagTypeInfoCustomization::CanPasteTags() const
+{
+	return StructPropertyHandle && !StructPropertyHandle->IsEditConst() && UE::VerseTagsEditorUIUtil::Clipboard::CanPasteTagTypes(/*MaxTagTypes*/ 1);
 }
 
 FText FVerseTagTypeInfoCustomization::GetSelectedTagText() const

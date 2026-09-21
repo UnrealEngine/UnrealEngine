@@ -40,6 +40,7 @@
 #include "TagRegistrationHandler.h"
 #include "TransformEntityComponent.h"
 #include "SubobjectEditorExtensionContext.h"
+#include "VerseTagClipboard.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -2318,6 +2319,24 @@ namespace UE::EntityDetails
 			}
 		}
 		bAllEntitiesHaveTagData = bAllEntitiesHaveTagData && bAnyEntitiesHaveTagData;
+
+		Row.CopyAction(FUIAction(FExecuteAction::CreateLambda([TagHolders]()
+		{
+			UE::VerseTagsEditorUIUtil::Clipboard::CopyTagTypes(TagHolders);
+		})));
+		Row.PasteAction(FUIAction(
+			FExecuteAction::CreateLambda([TagHolders, ProperyUtilities]()
+			{
+				if (UE::VerseTagsEditorUIUtil::Clipboard::PasteTagTypes(TagHolders))
+				{
+					ProperyUtilities->RequestForceRefresh();
+				}
+			}),
+			FCanExecuteAction::CreateLambda([bAllEntitiesHaveTagData]()
+			{
+				return bAllEntitiesHaveTagData && UE::VerseTagsEditorUIUtil::Clipboard::CanPasteTagTypes();
+			})));
+
 		if (!bAllEntitiesHaveTagData)
 		{
 			if (bAnyEntitiesHaveTagData)

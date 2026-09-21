@@ -12,7 +12,10 @@ class FVerseTagInstanceContainerCustomization : public FVerseTagContainerCustomi
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
+	/** A holder for the FVerseTagInstanceContainer of each object the handle edits */
+	static VERSETAGSEDITOR_API TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> MakeTagHolders(const TSharedPtr<IPropertyHandle>& StructPropertyHandle);
+
 protected:
-	virtual TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> GetTagHolders() override;
+	virtual TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> MakeTagHolders() override;
 };
 

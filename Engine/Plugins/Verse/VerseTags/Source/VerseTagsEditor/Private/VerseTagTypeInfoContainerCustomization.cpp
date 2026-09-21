@@ -60,7 +60,7 @@ namespace VerseTagTypeInfoContainerCustomizationLocals
 
 		virtual bool AddTag(const FVerseTagTypeInfo& Tag) override
 		{
-			if (TagContainerOwner.IsValid() && ensure(TagContainer))
+			if (IsValid())
 			{
 				TagContainerOwner->Modify();
 				PropertyHandle.Pin()->NotifyPreChange();
@@ -86,7 +86,7 @@ namespace VerseTagTypeInfoContainerCustomizationLocals
 
 		virtual bool RemoveTag(const FVerseTagTypeInfo& Tag) override
 		{
-			if (TagContainerOwner.IsValid() && ensure(TagContainer))
+			if (IsValid())
 			{
 				TagContainerOwner->Modify();
 				PropertyHandle.Pin()->NotifyPreChange();
@@ -102,7 +102,7 @@ namespace VerseTagTypeInfoContainerCustomizationLocals
 
 		virtual bool ClearTags() override
 		{
-			if (TagContainerOwner.IsValid() && ensure(TagContainer))
+			if (IsValid())
 			{
 				TagContainerOwner->Modify();
 				PropertyHandle.Pin()->NotifyPreChange();
@@ -133,12 +133,13 @@ TSharedRef<IPropertyTypeCustomization> FVerseTagTypeInfoContainerCustomization::
 	return MakeShareable(new FVerseTagTypeInfoContainerCustomization);
 }
 
-TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> FVerseTagTypeInfoContainerCustomization::GetTagHolders()
+TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> FVerseTagTypeInfoContainerCustomization::MakeTagHolders(const TSharedPtr<IPropertyHandle>& StructPropertyHandle)
 {
 	using namespace VerseTagTypeInfoContainerCustomizationLocals;
+	return UE::VerseTagsEditorUIUtil::MakeTagHoldersForPropertyHandle<FPropertyHandleTagHolderWrapper, FVerseTagTypeInfoContainer>(StructPropertyHandle);
+}
 
-	TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> Output;
-	bool bSuccess = CreateTagHoldersFromPropertyHandle<FPropertyHandleTagHolderWrapper, FVerseTagTypeInfoContainer>(Output);
-	ensure(bSuccess);
-	return Output;
+TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> FVerseTagTypeInfoContainerCustomization::MakeTagHolders()
+{
+	return MakeTagHolders(GetStructPropertyHandle());
 }

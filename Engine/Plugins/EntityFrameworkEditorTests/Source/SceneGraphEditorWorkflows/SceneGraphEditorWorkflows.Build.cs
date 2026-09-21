@@ -59,6 +59,9 @@ namespace UnrealBuildTool.Rules
 					"VerseColors",
 					"VerseNative",
 					"VerseSpatialMath",
+					"VerseTags",
+					"VerseTagsEditor",
+					"VerseTagsTestSuite",
 				}
 			);
 		}

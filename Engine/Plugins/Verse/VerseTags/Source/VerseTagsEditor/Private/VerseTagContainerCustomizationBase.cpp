@@ -13,6 +13,7 @@
 #include "IVerseTagsModule.h"
 #include "Modules/ModuleManager.h"
 #include "SVerseTagDisplayAndEditWidget.h"
+#include "VerseTagClipboard.h"
 
 #define LOCTEXT_NAMESPACE "VerseTagContainerCustomizationBase"
 
@@ -36,7 +37,7 @@ void FVerseTagContainerCustomizationBase::CustomizeHeader(TSharedRef<class IProp
 
 	PropertyUtilitiesWeak = StructCustomizationUtils.GetPropertyUtilities();
 
-	TArray<TSharedPtr<IVerseTagHolder>> TagHolders = GetTagHolders();
+	TArray<TSharedPtr<IVerseTagHolder>> TagHolders = MakeTagHolders();
 	if (TagHolders.IsEmpty())
 	{
 		return;
@@ -61,7 +62,11 @@ void FVerseTagContainerCustomizationBase::CustomizeHeader(TSharedRef<class IProp
 					{
 						AssetReferenceFilterContext.AddReferencingAssetsFromPropertyHandle(StructPropertyHandle);
 					}))
-		];
+		]
+		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseTagContainerCustomizationBase::CopyTags)))
+		.PasteAction(FUIAction(
+			FExecuteAction::CreateSP(this, &FVerseTagContainerCustomizationBase::PasteTags),
+			FCanExecuteAction::CreateSP(this, &FVerseTagContainerCustomizationBase::CanPasteTags)));
 
 	GEditor->RegisterForUndo(this);
 
@@ -105,6 +110,24 @@ void FVerseTagContainerCustomizationBase::RefreshTagList()
 	{
 		TagWidget.Pin()->RefreshTagList();
 	}
+}
+
+void FVerseTagContainerCustomizationBase::CopyTags()
+{
+	UE::VerseTagsEditorUIUtil::Clipboard::CopyTagTypes(MakeTagHolders());
+}
+
+void FVerseTagContainerCustomizationBase::PasteTags()
+{
+	if (UE::VerseTagsEditorUIUtil::Clipboard::PasteTagTypes(MakeTagHolders()))
+	{
+		RefreshTagList();
+	}
+}
+
+bool FVerseTagContainerCustomizationBase::CanPasteTags() const
+{
+	return StructPropertyHandle && !StructPropertyHandle->IsEditConst() && UE::VerseTagsEditorUIUtil::Clipboard::CanPasteTagTypes();
 }
 
 #undef LOCTEXT_NAMESPACE

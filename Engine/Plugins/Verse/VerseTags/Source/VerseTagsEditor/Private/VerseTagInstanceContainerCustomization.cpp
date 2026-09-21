@@ -147,12 +147,13 @@ TSharedRef<IPropertyTypeCustomization> FVerseTagInstanceContainerCustomization::
 	return MakeShareable(new FVerseTagInstanceContainerCustomization);
 }
 
-TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> FVerseTagInstanceContainerCustomization::GetTagHolders()
+TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> FVerseTagInstanceContainerCustomization::MakeTagHolders(const TSharedPtr<IPropertyHandle>& StructPropertyHandle)
 {
 	using namespace VerseTagInstanceContainerCustomizationLocals;
+	return UE::VerseTagsEditorUIUtil::MakeTagHoldersForPropertyHandle<FPropertyHandleTagHolderWrapper, FVerseTagInstanceContainer>(StructPropertyHandle);
+}
 
-	TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> Output;
-	bool bSuccess = CreateTagHoldersFromPropertyHandle<FPropertyHandleTagHolderWrapper, FVerseTagInstanceContainer>(Output);
-	ensure(bSuccess);
-	return Output;
+TArray<TSharedPtr<UE::VerseTagsEditorUIUtil::IVerseTagHolder>> FVerseTagInstanceContainerCustomization::MakeTagHolders()
+{
+	return MakeTagHolders(GetStructPropertyHandle());
 }

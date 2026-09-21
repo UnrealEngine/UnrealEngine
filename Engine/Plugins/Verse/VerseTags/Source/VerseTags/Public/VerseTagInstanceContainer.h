@@ -34,6 +34,9 @@ public:
 	// Allow serialization from a FVerseTagTypeInfoContainer to FVerseTagInstanceContainer.
 	VERSETAGS_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
+	// Text import keeps the entries as class default objects, so a details-panel paste references tag types instead of instancing them.
+	VERSETAGS_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+
 	// Returns human readable string representing contents of this container
 	VERSETAGS_API FString ToString() const;
 
@@ -51,6 +54,7 @@ struct TStructOpsTypeTraits<FVerseTagInstanceContainer> : public TStructOpsTypeT
 	enum
 	{
 		WithStructuredSerializeFromMismatchedTag = true,
+		WithImportTextItem = true,
 	};
 };
 

@@ -21,6 +21,7 @@ public class VerseTagsEditor : ModuleRules
 				"Engine",
 				"InputCore",
 				"LevelEditor",
+				"PropertyEditor",
 				"Slate",
 				"SlateCore",
 				"Solaris",

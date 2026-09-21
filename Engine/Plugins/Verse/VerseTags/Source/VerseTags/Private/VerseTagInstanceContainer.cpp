@@ -189,6 +189,25 @@ bool FVerseTagInstanceContainer::SerializeFromMismatchedTag(const FPropertyTag& 
 	return false;
 }
 
+bool FVerseTagInstanceContainer::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	const TCHAR* Result = StaticStruct()->ImportText(Buffer, this, Parent, PortFlags & ~PPF_InstanceSubobjects, ErrorText, StaticStruct()->GetName(), /*bAllowNativeOverride*/ false);
+	if (!Result)
+	{
+		return false;
+	}
+	Buffer = Result;
+
+	for (TPair<int64, TObjectPtr<UVerseTagBase>>& Entry : InternalTags)
+	{
+		if (Entry.Value && !Entry.Value->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			Entry.Value = Entry.Value->GetClass()->GetDefaultObject<UVerseTagBase>();
+		}
+	}
+	return true;
+}
+
 FString FVerseTagInstanceContainer::ToString() const
 {
 	FString DiagnosticString;
