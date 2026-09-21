@@ -7,6 +7,10 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Tasks/Task.h"
 #include "Tests/Loading/AsyncLoadingTests_Shared.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/UObjectGlobals.h"
+
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -101,6 +105,7 @@ namespace UnattendedLoadTestImpl
 	{
 		bool bFinished = false;
 		TThreadSafeQueue<FName> PackagesToLoad;
+		std::atomic<int32> ScheduledPackageCount{ 0 };
 
 		void LoadNextPackage()
 		{
@@ -109,6 +114,8 @@ namespace UnattendedLoadTestImpl
 			FName PackageName;
 			if (PackagesToLoad.Dequeue(PackageName))
 			{
+				ScheduledPackageCount.fetch_add(1, std::memory_order_relaxed);
+
 				UE_LOGF(LogTemp, Display, "Loading %ls (Remaining: %d)", *PackageName.ToString(), PackagesToLoad.Num());
 				LoadPackageAsync(PackageName.ToString(),
 					{
@@ -173,6 +180,13 @@ namespace UnattendedLoadTestImpl
 		{
 			return bFinished;
 		}
+
+		// Number of packages the loader has scheduled so far. Since only one load is ever in flight,
+		// this is also the number of packages that have finished loading, plus at most one.
+		int32 GetScheduledPackageCount() const
+		{
+			return ScheduledPackageCount.load(std::memory_order_relaxed);
+		}
 	};
 }
 
@@ -220,11 +234,23 @@ bool FUnattendedLoadingTest::RunTest(const FString& Parameters)
 
 	// For the purpose of this test, we manually tick the GT so it can process postloads
 	// and finalize some package loading steps.
+	// We also collect garbage every so often. Nothing holds on to the packages we load, so without
+	// this the peak memory grows with the total package count rather than staying bounded, which
+	// memory-constrained platforms cannot satisfy.
+	constexpr int32 PackageCountPerCollect = 256;
+	int32 CollectAtPackageCount = PackageCountPerCollect;
+
 	while (GetNumAsyncPackages() != 0 || !Loader.HasFinished())
 	{
 		ProcessAsyncLoading(true/*bUseTimeLimit*/, false/*bUseFullTimeLimit*/, 1.0f);
+
+		if (Loader.GetScheduledPackageCount() >= CollectAtPackageCount)
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			CollectAtPackageCount = Loader.GetScheduledPackageCount() + PackageCountPerCollect;
+		}
 	}
-	
+
 	return true;
 }
 

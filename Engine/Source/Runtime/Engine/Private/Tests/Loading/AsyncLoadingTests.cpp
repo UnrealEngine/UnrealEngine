@@ -9,7 +9,9 @@
 #include "Tests/Loading/AsyncLoadingTests_Shared.h"
 #include "Serialization/PackageStore.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -50,17 +52,34 @@ bool FThreadSafeAsyncLoadingTest::RunTest(const FString& Parameters)
 	);
 
 	TArray<FName> PackagesToLoad(UniquePackages.Array());
-	TArray<int32> RequestIDs;
-	RequestIDs.SetNum(PackagesToLoad.Num());
 
-	ParallelFor(PackagesToLoad.Num(),
-		[&PackagesToLoad, &RequestIDs](int32 Index)
-		{
-			RequestIDs[Index] = LoadPackageAsync(PackagesToLoad[Index].ToString());
-		}
-	);
+	// Load in batches to keep the peak memory bounded. The loader has no cap on how much memory
+	// in-flight requests can use, so queueing every package at once asks for the sum of all their
+	// read buffers at the same time, which memory-constrained platforms cannot satisfy.
+	// What we're testing here is that concurrent LoadPackageAsync calls are safe, and the calls
+	// inside a single batch already cover that, so a smaller batch loses nothing.
+	constexpr int32 BatchSize = 256;
 
-	FlushAsyncLoading(RequestIDs);
+	for (int32 BatchStart = 0; BatchStart < PackagesToLoad.Num(); BatchStart += BatchSize)
+	{
+		const int32 BatchCount = FMath::Min(BatchSize, PackagesToLoad.Num() - BatchStart);
+
+		TArray<int32> RequestIDs;
+		RequestIDs.SetNum(BatchCount);
+
+		ParallelFor(BatchCount,
+			[&PackagesToLoad, &RequestIDs, BatchStart](int32 Index)
+			{
+				RequestIDs[Index] = LoadPackageAsync(PackagesToLoad[BatchStart + Index].ToString());
+			}
+		);
+
+		FlushAsyncLoading(RequestIDs);
+
+		// Nothing is holding on to what we just loaded, so collect it before starting the next
+		// batch, otherwise the peak grows with the total package count instead of the batch size.
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
 
 	return true;
 }
