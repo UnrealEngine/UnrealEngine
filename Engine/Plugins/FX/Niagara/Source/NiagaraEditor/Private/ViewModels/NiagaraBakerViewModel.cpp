@@ -3,6 +3,7 @@
 #include "ViewModels/NiagaraBakerViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "Widgets/SNiagaraBakerWidget.h"
+#include "NiagaraBakerOutputTexture2D.h"
 #include "NiagaraBakerRenderer.h"
 #include "NiagaraComponent.h"
 #include "NiagaraPlatformSet.h"
@@ -25,6 +26,16 @@
 #include "Factories/Texture2dFactoryNew.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraBakerViewModel"
+
+namespace NiagaraBakerViewModelLocal
+{
+	/** Outputs derive their atlas layout from the frame count, so they need telling when it moves. */
+	void NotifyNumFramesChanged(UNiagaraBakerSettings& BakerSettings)
+	{
+		FPropertyChangedEvent PropertyEvent(UNiagaraBakerSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraBakerSettings, NumFrames)));
+		BakerSettings.PostEditChangeProperty(PropertyEvent);
+	}
+}
 
 FNiagaraBakerViewModel::FNiagaraBakerViewModel()
 {
@@ -150,10 +161,12 @@ void FNiagaraBakerViewModel::RemoveCameraBookmark(int32 CameraIndex)
 	if (UNiagaraBakerSettings* BakerSettings = GetBakerSettings())
 	{
 		if (CameraIndex >= int32(ENiagaraBakerViewMode::Num) && CameraIndex < BakerSettings->CameraSettings.Num())
-		const FScopedTransaction Transaction(LOCTEXT("RemoveCameraBookmark", "Remove Camera Bookmark"));
-		BakerSettings->Modify();
-		BakerSettings->CameraSettings.RemoveAt(CameraIndex);
-		BakerSettings->CurrentCameraIndex = FMath::Clamp(BakerSettings->CurrentCameraIndex, 0, BakerSettings->CameraSettings.Num() - 1);
+		{
+			const FScopedTransaction Transaction(LOCTEXT("RemoveCameraBookmark", "Remove Camera Bookmark"));
+			BakerSettings->Modify();
+			BakerSettings->CameraSettings.RemoveAt(CameraIndex);
+			BakerSettings->CurrentCameraIndex = FMath::Clamp(BakerSettings->CurrentCameraIndex, 0, BakerSettings->CameraSettings.Num() - 1);
+		}
 	}
 }
 
@@ -538,11 +551,9 @@ void FNiagaraBakerViewModel::SetTimelineStart(float Value)
 		Value = FMath::Max(Value, 0.0f);
 		if ( BakerSettings->StartSeconds != Value )
 		{
-			const float EndSeconds = BakerSettings->StartSeconds + BakerSettings->DurationSeconds;
 			const FScopedTransaction Transaction(LOCTEXT("StartSeconds", "StartSeconds"));
 			BakerSettings->Modify();
-			BakerSettings->StartSeconds = Value;
-			BakerSettings->DurationSeconds = FMath::Max(EndSeconds - Value, 0.0f);
+			BakerSettings->SetStartSeconds(Value);
 		}
 	}
 }
@@ -556,27 +567,117 @@ float FNiagaraBakerViewModel::GetDurationSeconds() const
 float FNiagaraBakerViewModel::GetTimelineEnd() const
 {
 	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
-	return BakerSettings ? BakerSettings->StartSeconds + BakerSettings->DurationSeconds : 0.0f;
+	return BakerSettings ? BakerSettings->GetEndSeconds() : 0.0f;
 }
 
 void FNiagaraBakerViewModel::SetTimelineEnd(float Value)
 {
 	if (UNiagaraBakerSettings* BakerSettings = GetBakerSettings())
 	{
-		Value = FMath::Max(Value - BakerSettings->StartSeconds, 0.0f);
-		if (BakerSettings->DurationSeconds != Value)
+		if (BakerSettings->GetEndSeconds() != Value)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("EndSeconds", "EndSeconds"));
 			BakerSettings->Modify();
-			BakerSettings->DurationSeconds = Value;
+			BakerSettings->SetEndSeconds(Value);
 		}
 	}
+}
+
+float FNiagaraBakerViewModel::GetFrameRate() const
+{
+	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
+	return BakerSettings ? BakerSettings->GetFrameRate() : 0.0f;
+}
+
+void FNiagaraBakerViewModel::SetFrameRate(float Value)
+{
+	if (UNiagaraBakerSettings* BakerSettings = GetBakerSettings())
+	{
+		if (BakerSettings->GetFrameRate() != Value)
+		{
+			const FScopedTransaction Transaction(LOCTEXT("FrameRate", "Frame Rate"));
+			BakerSettings->Modify();
+			BakerSettings->SetFrameRate(Value);
+
+			NiagaraBakerViewModelLocal::NotifyNumFramesChanged(*BakerSettings);
+		}
+	}
+}
+
+int32 FNiagaraBakerViewModel::GetNumFrames() const
+{
+	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
+	return BakerSettings ? BakerSettings->NumFrames : 1;
+}
+
+void FNiagaraBakerViewModel::SetNumFrames(int32 Value)
+{
+	if (UNiagaraBakerSettings* BakerSettings = GetBakerSettings())
+	{
+		if (BakerSettings->NumFrames != Value)
+		{
+			const FScopedTransaction Transaction(LOCTEXT("NumFrames", "Num Frames"));
+			BakerSettings->Modify();
+			BakerSettings->SetNumFrames(Value);
+
+			NiagaraBakerViewModelLocal::NotifyNumFramesChanged(*BakerSettings);
+		}
+	}
+}
+
+bool FNiagaraBakerViewModel::IsFramesPerDimensionOverridden() const
+{
+	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
+	return BakerSettings ? BakerSettings->bOverrideFramesPerDimension != 0 : false;
+}
+
+void FNiagaraBakerViewModel::ToggleFramesPerDimensionOverridden()
+{
+	if (UNiagaraBakerSettings* BakerSettings = GetBakerSettings())
+	{
+		// GetFramesPerDimension branches on the flag, so read it before the toggle or we get the stale authored value
+		const FIntPoint DerivedFramesPerDimension = BakerSettings->GetFramesPerDimension();
+
+		const FScopedTransaction Transaction(LOCTEXT("OverrideFramesPerDimension", "Override Frames Per Dimension"));
+		BakerSettings->Modify();
+		BakerSettings->bOverrideFramesPerDimension = !BakerSettings->bOverrideFramesPerDimension;
+
+		// Pin the layout that was showing rather than snapping to whatever was last authored
+		if (BakerSettings->bOverrideFramesPerDimension)
+		{
+			BakerSettings->FramesPerDimension = DerivedFramesPerDimension;
+		}
+
+		FPropertyChangedEvent PropertyEvent(UNiagaraBakerSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraBakerSettings, bOverrideFramesPerDimension)));
+		BakerSettings->PostEditChangeProperty(PropertyEvent);
+	}
+}
+
+bool FNiagaraBakerViewModel::HasAtlasOutput() const
+{
+	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
+	if (BakerSettings == nullptr)
+	{
+		return false;
+	}
+
+	for (UNiagaraBakerOutput* Output : BakerSettings->Outputs)
+	{
+		if (const UNiagaraBakerOutputTexture2D* OutputTexture2D = Cast<UNiagaraBakerOutputTexture2D>(Output))
+		{
+			if (OutputTexture2D->bGenerateAtlas)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 int32 FNiagaraBakerViewModel::GetFramesOnX() const
 {
 	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
-	return BakerSettings ? BakerSettings->FramesPerDimension.X : 1;
+	return BakerSettings ? BakerSettings->GetFramesPerDimension().X : 1;
 }
 
 void FNiagaraBakerViewModel::SetFramesOnX(int32 Value)
@@ -587,7 +688,7 @@ void FNiagaraBakerViewModel::SetFramesOnX(int32 Value)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("FramesPerDimension", "FramesPerDimension"));
 			BakerSettings->Modify();
-			BakerSettings->FramesPerDimension.X = Value;
+			BakerSettings->FramesPerDimension.X = FMath::Max(Value, 1);
 
 			FPropertyChangedEvent PropertyEvent(UNiagaraBakerSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraBakerSettings, FramesPerDimension)));
 			BakerSettings->PostEditChangeProperty(PropertyEvent);
@@ -598,23 +699,7 @@ void FNiagaraBakerViewModel::SetFramesOnX(int32 Value)
 int32 FNiagaraBakerViewModel::GetFramesOnY() const
 {
 	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
-	return BakerSettings ? BakerSettings->FramesPerDimension.Y : 1;
-}
-
-void FNiagaraBakerViewModel::SetFramesOnY(int32 Value)
-{
-	if (UNiagaraBakerSettings* BakerSettings = GetBakerSettings())
-	{
-		if (BakerSettings->FramesPerDimension.Y != Value)
-		{
-			const FScopedTransaction Transaction(LOCTEXT("FramesPerDimension", "FramesPerDimension"));
-			BakerSettings->Modify();
-			BakerSettings->FramesPerDimension.Y = Value;
-
-			FPropertyChangedEvent PropertyEvent(UNiagaraBakerSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraBakerSettings, FramesPerDimension)));
-			BakerSettings->PostEditChangeProperty(PropertyEvent);
-		}
-	}
+	return BakerSettings ? BakerSettings->GetFramesPerDimension().Y : 1;
 }
 
 FNiagaraBakerFeedbackContext FNiagaraBakerViewModel::RenderBaker()
@@ -661,7 +746,7 @@ FNiagaraBakerFeedbackContext FNiagaraBakerViewModel::RenderBaker()
 
 	// Render frames
 	{
-		const int32 TotalFrames = BakerSettings->FramesPerDimension.X * BakerSettings->FramesPerDimension.Y;
+		const int32 TotalFrames = FMath::Max(BakerSettings->NumFrames, 1);
 		const float FrameDeltaSeconds = BakerSettings->DurationSeconds / float(TotalFrames);
 
 		FScopedSlowTask SlowTask(TotalFrames);

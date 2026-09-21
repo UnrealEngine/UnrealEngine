@@ -461,8 +461,9 @@ TSharedRef<SWidget> SNiagaraBakerWidget::MakeSettingsWidget()
 		.HAlign(HAlign_Right)
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("FramesPerDimension", "Frames Per Dimension"))
+			.Text(LOCTEXT("NumFrames", "Num Frames"))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ToolTip(IDocumentation::Get()->CreateToolTip(LOCTEXT("NumFramesTooltip", "Number of frames to capture, changing this holds the frame rate and moves the end time"), nullptr, DocLink, "NumFrames"))
 		]
 		+SHorizontalBox::Slot()
 		.AutoWidth()
@@ -472,19 +473,66 @@ TSharedRef<SWidget> SNiagaraBakerWidget::MakeSettingsWidget()
 			.MinValue(1)
 			.MinSliderValue(1)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Value(ViewModel, &FNiagaraBakerViewModel::GetNumFrames)
+			.OnValueChanged(ViewModel, &FNiagaraBakerViewModel::SetNumFrames)
+		]
+
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(10.0f)
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Right)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("FrameRate", "Frame Rate"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ToolTip(IDocumentation::Get()->CreateToolTip(LOCTEXT("FrameRateTooltip", "Rate the captured frames are spaced at, changing this reflows the frame count over the same time range"), nullptr, DocLink, "FrameRate"))
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			SNew(SSpinBox<float>)
+			.MinDesiredWidth(50.0f)
+			.MinValue(0.0f)
+			.MinSliderValue(0.0f)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Value(ViewModel, &FNiagaraBakerViewModel::GetFrameRate)
+			.OnValueChanged(ViewModel, &FNiagaraBakerViewModel::SetFrameRate)
+		]
+
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(10.0f)
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Right)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("FramesOnX", "Frames On X"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Visibility(this, &SNiagaraBakerWidget::GetAtlasLayoutVisibility)
+			.ToolTip(IDocumentation::Get()->CreateToolTip(LOCTEXT("FramesOnXTooltip", "Number of atlas tiles on the X axis, derived as a square-ish grid from the frame count unless overridden"), nullptr, DocLink, "FramesOnX"))
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SCheckBox)
+			.Visibility(this, &SNiagaraBakerWidget::GetAtlasLayoutVisibility)
+			.IsChecked(this, &SNiagaraBakerWidget::GetFramesOnXOverrideState)
+			.OnCheckStateChanged(this, &SNiagaraBakerWidget::OnFramesOnXOverrideChanged)
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			SNew(SSpinBox<int32>)
+			.MinDesiredWidth(50.0f)
+			.MinValue(1)
+			.MinSliderValue(1)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Visibility(this, &SNiagaraBakerWidget::GetAtlasLayoutVisibility)
+			.IsEnabled(ViewModel, &FNiagaraBakerViewModel::IsFramesPerDimensionOverridden)
 			.Value(ViewModel, &FNiagaraBakerViewModel::GetFramesOnX)
 			.OnValueChanged(ViewModel, &FNiagaraBakerViewModel::SetFramesOnX)
-		]
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SSpinBox<int32>)
-			.MinDesiredWidth(50.0f)
-			.MinValue(1)
-			.MinSliderValue(1)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Value(ViewModel, &FNiagaraBakerViewModel::GetFramesOnY)
-			.OnValueChanged(ViewModel, &FNiagaraBakerViewModel::SetFramesOnY)
 		]
 
 		+SHorizontalBox::Slot()
@@ -1174,6 +1222,35 @@ FText SNiagaraBakerWidget::GetCurrentFrameText() const
 	}
 
 	return FText::GetEmpty();
+}
+
+EVisibility SNiagaraBakerWidget::GetAtlasLayoutVisibility() const
+{
+	if (FNiagaraBakerViewModel* ViewModel = WeakViewModel.Pin().Get())
+	{
+		return ViewModel->HasAtlasOutput() ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	return EVisibility::Collapsed;
+}
+
+ECheckBoxState SNiagaraBakerWidget::GetFramesOnXOverrideState() const
+{
+	if (FNiagaraBakerViewModel* ViewModel = WeakViewModel.Pin().Get())
+	{
+		return ViewModel->IsFramesPerDimensionOverridden() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+	return ECheckBoxState::Unchecked;
+}
+
+void SNiagaraBakerWidget::OnFramesOnXOverrideChanged(ECheckBoxState NewState)
+{
+	if (FNiagaraBakerViewModel* ViewModel = WeakViewModel.Pin().Get())
+	{
+		if (ViewModel->IsFramesPerDimensionOverridden() != (NewState == ECheckBoxState::Checked))
+		{
+			ViewModel->ToggleFramesPerDimensionOverridden();
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

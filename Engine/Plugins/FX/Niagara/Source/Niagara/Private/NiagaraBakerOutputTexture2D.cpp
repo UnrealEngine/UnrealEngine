@@ -26,8 +26,9 @@ void UNiagaraBakerOutputTexture2D::PostInitProperties()
 
 	if ( UNiagaraBakerSettings* BakerSettings = GetTypedOuter<UNiagaraBakerSettings>() )
 	{
-		AtlasTextureSize.X = FrameSize.X * BakerSettings->FramesPerDimension.X;
-		AtlasTextureSize.Y = FrameSize.Y * BakerSettings->FramesPerDimension.Y;
+		const FIntPoint FramesPerDimension = BakerSettings->GetFramesPerDimension();
+		AtlasTextureSize.X = FrameSize.X * FramesPerDimension.X;
+		AtlasTextureSize.Y = FrameSize.Y * FramesPerDimension.Y;
 	}
 }
 
@@ -43,7 +44,8 @@ void UNiagaraBakerOutputTexture2D::FindWarnings(TArray<FText>& OutWarnings) cons
 	{
 		if (const UNiagaraBakerSettings* BakerSettings = GetTypedOuter<UNiagaraBakerSettings>())
 		{
-			const FIntPoint ExpectedAtlasSize(FrameSize.X * BakerSettings->FramesPerDimension.X, FrameSize.Y * BakerSettings->FramesPerDimension.Y);
+			const FIntPoint FramesPerDimension = BakerSettings->GetFramesPerDimension();
+			const FIntPoint ExpectedAtlasSize(FrameSize.X * FramesPerDimension.X, FrameSize.Y * FramesPerDimension.Y);
 			if ( (AtlasTextureSize.X != ExpectedAtlasSize.X) || (AtlasTextureSize.Y != ExpectedAtlasSize.Y) )
 			{
 				OutWarnings.Emplace(
@@ -55,6 +57,13 @@ void UNiagaraBakerOutputTexture2D::FindWarnings(TArray<FText>& OutWarnings) cons
 			}
 		}
 	}
+}
+
+void UNiagaraBakerOutputTexture2D::ApplyAtlasLayout(const UNiagaraBakerSettings& BakerSettings)
+{
+	FrameSize.X = FMath::Max(FrameSize.X, 1);
+	FrameSize.Y = FMath::Max(FrameSize.Y, 1);
+	AtlasTextureSize = FrameSize * BakerSettings.GetFramesPerDimension();
 }
 #endif
 
@@ -72,24 +81,19 @@ void UNiagaraBakerOutputTexture2D::PostEditChangeProperty(struct FPropertyChange
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 	const FName MemberPropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
 
-	if ( MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraBakerOutputTexture2D, FrameSize) )
+	if ( MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraBakerOutputTexture2D, FrameSize) ||
+		 PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraBakerSettings, FramesPerDimension) ||
+		 PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraBakerSettings, bOverrideFramesPerDimension) ||
+		 PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraBakerSettings, NumFrames) )
 	{
-		FrameSize.X = FMath::Max(FrameSize.X, 1);
-		FrameSize.Y = FMath::Max(FrameSize.Y, 1);
-		AtlasTextureSize.X = FrameSize.X * Settings->FramesPerDimension.X;
-		AtlasTextureSize.Y = FrameSize.Y * Settings->FramesPerDimension.Y;
+		ApplyAtlasLayout(*Settings);
 	}
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraBakerOutputTexture2D, AtlasTextureSize))
 	{
-		AtlasTextureSize.X = FMath::Max(AtlasTextureSize.X, 1);
-		AtlasTextureSize.Y = FMath::Max(AtlasTextureSize.Y, 1);
-		FrameSize.X = FMath::DivideAndRoundDown(AtlasTextureSize.X, Settings->FramesPerDimension.X);
-		FrameSize.Y = FMath::DivideAndRoundDown(AtlasTextureSize.Y, Settings->FramesPerDimension.Y);
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraBakerSettings, FramesPerDimension))
-	{
-		FrameSize.X = FMath::DivideAndRoundDown(AtlasTextureSize.X, Settings->FramesPerDimension.X);
-		FrameSize.Y = FMath::DivideAndRoundDown(AtlasTextureSize.Y, Settings->FramesPerDimension.Y);
+		const FIntPoint FramesPerDimension = Settings->GetFramesPerDimension();
+		FrameSize.X = FMath::DivideAndRoundDown(FMath::Max(AtlasTextureSize.X, 1), FramesPerDimension.X);
+		FrameSize.Y = FMath::DivideAndRoundDown(FMath::Max(AtlasTextureSize.Y, 1), FramesPerDimension.Y);
+		ApplyAtlasLayout(*Settings);
 	}
 }
 #endif

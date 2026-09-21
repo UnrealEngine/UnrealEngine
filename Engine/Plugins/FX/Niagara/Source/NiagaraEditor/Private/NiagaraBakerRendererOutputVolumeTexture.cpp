@@ -209,9 +209,11 @@ FIntPoint FNiagaraBakerRendererOutputVolumeTexture::GetGeneratedSize(UNiagaraBak
 	{
 		if ( UVolumeTexture* AtlasVolumeTexture = OutputVolumeTexture->GetAsset<UVolumeTexture>(OutputVolumeTexture->AtlasAssetPathFormat, 0) )
 		{
+			// A stale atlas can be smaller than the layout now asks for, which would truncate to a zero divisor below
+			const FIntPoint FramesPerDimension = BakerSettings->GetFramesPerDimension();
 			const FIntPoint FrameSize(
-				AtlasVolumeTexture->GetSizeX() / BakerSettings->FramesPerDimension.X,
-				AtlasVolumeTexture->GetSizeY() / BakerSettings->FramesPerDimension.Y
+				FMath::Max(AtlasVolumeTexture->GetSizeX() / FramesPerDimension.X, 1),
+				FMath::Max(AtlasVolumeTexture->GetSizeY() / FramesPerDimension.Y, 1)
 			);
 			const float Ratio = FMath::Min(float(InAvailableSize.X) / float(FrameSize.X), float(InAvailableSize.Y) / float(FrameSize.Y));
 			RequiredSize.X = FMath::RoundToInt(FrameSize.X * Ratio);
@@ -250,8 +252,9 @@ void FNiagaraBakerRendererOutputVolumeTexture::RenderGenerated(UNiagaraBakerOutp
 	if (AtlasTextureSize.X > 0 && AtlasTextureSize.Y > 0 && AtlasTextureSize.Z > 0)
 	{
 		const FNiagaraBakerOutputFrameIndices FrameIndices = BakerGeneratedSettings->GetOutputFrameIndices(OutputVolumeTexture, WorldTime);
-		const FIntPoint TileIndex(FrameIndices.FrameIndexA % BakerGeneratedSettings->FramesPerDimension.X, FrameIndices.FrameIndexA / BakerGeneratedSettings->FramesPerDimension.X);
-		const FIntPoint TileSize(AtlasVolumeTexture->GetSizeX() / BakerGeneratedSettings->FramesPerDimension.X, AtlasVolumeTexture->GetSizeY() / BakerGeneratedSettings->FramesPerDimension.Y);
+		const FIntPoint FramesPerDimension = BakerGeneratedSettings->GetFramesPerDimension();
+		const FIntPoint TileIndex(FrameIndices.FrameIndexA % FramesPerDimension.X, FrameIndices.FrameIndexA / FramesPerDimension.X);
+		const FIntPoint TileSize(FMath::Max(AtlasVolumeTexture->GetSizeX() / FramesPerDimension.X, 1), FMath::Max(AtlasVolumeTexture->GetSizeY() / FramesPerDimension.Y, 1));
 		const FVector2f TileUV((float(TileSize.X * TileIndex.X) + 0.5f) / float(AtlasTextureSize.X), (float(TileSize.Y * TileIndex.Y) + 0.5f) / float(AtlasTextureSize.Y));
 		const FVector2f TileUVSize(float(TileSize.X - 1) / float(AtlasTextureSize.X), float(TileSize.Y - 1) / float(AtlasTextureSize.Y));
 		const int32 AttributeChannels[] = { 0, 1, 2, 3 };
@@ -440,12 +443,13 @@ void FNiagaraBakerRendererOutputVolumeTexture::BakeFrame(FNiagaraBakerFeedbackCo
 		{
 			UNiagaraBakerSettings* BakerSettings = OutputVolumeTexture->GetTypedOuter<UNiagaraBakerSettings>();
 			check(BakerSettings);
+			const FIntPoint FramesPerDimension = BakerSettings->GetFramesPerDimension();
 			if (BakeAtlasTextureData.Num() == 0)
 			{
 				BakeAtlasFrameSize = TextureSize;
 				BakeAtlasTextureSize = FIntVector(
-					TextureSize.X * BakerSettings->FramesPerDimension.X,
-					TextureSize.Y * BakerSettings->FramesPerDimension.Y,
+					TextureSize.X * FramesPerDimension.X,
+					TextureSize.Y * FramesPerDimension.Y,
 					TextureSize.Z
 				);
 				BakeAtlasTextureData.AddDefaulted(BakeAtlasTextureSize.X * BakeAtlasTextureSize.Y * BakeAtlasTextureSize.Z);
@@ -455,8 +459,8 @@ void FNiagaraBakerRendererOutputVolumeTexture::BakeFrame(FNiagaraBakerFeedbackCo
 			{
 				for ( int32 y=0; y < BakeAtlasFrameSize.Y; ++y )
 				{
-					const int32 TileX = FrameIndex % BakerSettings->FramesPerDimension.X;
-					const int32 TileY = FrameIndex / BakerSettings->FramesPerDimension.X;
+					const int32 TileX = FrameIndex % FramesPerDimension.X;
+					const int32 TileY = FrameIndex / FramesPerDimension.X;
 					const int32 DstOffset =
 						(BakeAtlasTextureSize.X * BakeAtlasTextureSize.Y * z) +
 						(BakeAtlasFrameSize.Y * BakeAtlasTextureSize.X * TileY) +

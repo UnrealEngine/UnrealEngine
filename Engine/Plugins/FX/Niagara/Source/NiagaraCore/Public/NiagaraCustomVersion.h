@@ -219,6 +219,8 @@ struct FNiagaraCustomVersion
 
 		SpriteRendererCutoutModeEnum, // Replaced bUseMaterialCutoutTexture bool on sprite renderer with ENiagaraSpriteCutoutMode
 
+		BakerExplicitNumFrames, // Baker frame count moved out of FramesPerDimension into an explicit NumFrames
+
 		// DO NOT ADD A NEW VERSION UNLESS YOU HAVE TALKED TO THE NIAGARA LEAD. Mismanagement of these versions can lead to data loss if it is adjusted in multiple streams simultaneously.
 		// -----<new versions can be added above this line>  -------------------------------------------------
 		VersionPlusOne,

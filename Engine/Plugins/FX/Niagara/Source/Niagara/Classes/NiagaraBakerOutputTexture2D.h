@@ -6,6 +6,8 @@
 #include "NiagaraBakerOutput.h"
 #include "NiagaraBakerOutputTexture2D.generated.h"
 
+class UNiagaraBakerSettings;
+
 UCLASS(meta = (DisplayName = "Texture 2D Output"), MinimalAPI)
 class UNiagaraBakerOutputTexture2D : public UNiagaraBakerOutput
 {
@@ -82,6 +84,8 @@ public:
 #if WITH_EDITOR
 	NIAGARA_API virtual FString MakeOutputName() const override;
 	NIAGARA_API virtual void FindWarnings(TArray<FText>& OutWarnings) const override;
+
+	NIAGARA_API void ApplyAtlasLayout(const UNiagaraBakerSettings& BakerSettings);
 #endif
 
 #if WITH_EDITORONLY_DATA

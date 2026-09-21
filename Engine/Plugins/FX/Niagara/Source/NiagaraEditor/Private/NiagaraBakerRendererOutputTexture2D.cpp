@@ -99,7 +99,7 @@ void FNiagaraBakerRendererOutputTexture2D::RenderGenerated(UNiagaraBakerOutput* 
 
 	const FIntPoint TextureSize = FIntPoint(FMath::Max(AtlasTexture->GetSizeX(), 1), FMath::Max(AtlasTexture->GetSizeY(), 1));
 	const FIntPoint FrameSize = BakerOutput->FrameSize;
-	const FIntPoint FramesPerDimension = BakerGeneratedSettings->FramesPerDimension;
+	const FIntPoint FramesPerDimension = BakerGeneratedSettings->GetFramesPerDimension();
 	const FIntPoint FrameIndexA = FIntPoint(FrameIndices.FrameIndexA % FramesPerDimension.X, FrameIndices.FrameIndexA / FramesPerDimension.X);
 	const FIntPoint FrameIndexB = FIntPoint(FrameIndices.FrameIndexB % FramesPerDimension.X, FrameIndices.FrameIndexB / FramesPerDimension.X);
 	const FIntPoint FramePixelA = FIntPoint(FrameIndexA.X * FrameSize.X, FrameIndexA.Y * FrameSize.Y);
@@ -152,19 +152,35 @@ void FNiagaraBakerRendererOutputTexture2D::BakeFrame(FNiagaraBakerFeedbackContex
 	TArray<FFloat16Color> FrameResults;
 	BakeRenderTarget->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(FrameResults);
 
+	const FIntPoint FramesPerDimension = BakerSettings->GetFramesPerDimension();
 	const FIntPoint ViewportOffset = FIntPoint(
-		BakerOutput->FrameSize.X * (FrameIndex % BakerSettings->FramesPerDimension.X),
-		BakerOutput->FrameSize.Y * (FrameIndex / BakerSettings->FramesPerDimension.X)
+		BakerOutput->FrameSize.X * (FrameIndex % FramesPerDimension.X),
+		BakerOutput->FrameSize.Y * (FrameIndex / FramesPerDimension.X)
 	);
 
 	// Are we generating an atlas
 	if ( BakerOutput->bGenerateAtlas )
 	{
-		for (int y = 0; y < BakerOutput->FrameSize.Y; ++y)
+		// Frames that do not tile the atlas exactly would copy past the end of the buffer
+		const int32 CopyWidth = FMath::Clamp(BakerOutput->AtlasTextureSize.X - ViewportOffset.X, 0, BakerOutput->FrameSize.X);
+		const int32 CopyHeight = FMath::Clamp(BakerOutput->AtlasTextureSize.Y - ViewportOffset.Y, 0, BakerOutput->FrameSize.Y);
+		if ( (CopyWidth < BakerOutput->FrameSize.X) || (CopyHeight < BakerOutput->FrameSize.Y) )
+		{
+			FeedbackContext.Warnings.AddUnique(
+				FString::Printf(
+					TEXT("Output '%s' frame size (%d x %d) does not tile atlas size (%d x %d), frames will be clipped"),
+					*BakerOutput->OutputName,
+					BakerOutput->FrameSize.X, BakerOutput->FrameSize.Y,
+					BakerOutput->AtlasTextureSize.X, BakerOutput->AtlasTextureSize.Y
+				)
+			);
+		}
+
+		for (int y = 0; CopyWidth > 0 && y < CopyHeight; ++y)
 		{
 			FFloat16Color* SrcPixel = FrameResults.GetData() + (y * BakerOutput->FrameSize.X);
 			FFloat16Color* DstPixel = BakeAtlasTextureData.GetData() + ViewportOffset.X + ((y + ViewportOffset.Y) * BakerOutput->AtlasTextureSize.X);
-			FMemory::Memcpy(DstPixel, SrcPixel, sizeof(FFloat16Color) * BakerOutput->FrameSize.X);
+			FMemory::Memcpy(DstPixel, SrcPixel, sizeof(FFloat16Color) * CopyWidth);
 		}
 	}
 

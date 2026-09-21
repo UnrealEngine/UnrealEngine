@@ -20,6 +20,7 @@ UNiagaraBakerSettings::UNiagaraBakerSettings(const FObjectInitializer& Init)
 	bPreviewLooping = true;
 	bRenderComponentOnly = true;
 	bPreviewLoopedOutput = true;
+	bOverrideFramesPerDimension = false;
 	Outputs.Add(Init.CreateDefaultSubobject<UNiagaraBakerOutputTexture2D>(this, "DefaultOutput"));
 
 	// Fill in default camera settings
@@ -67,8 +68,10 @@ bool UNiagaraBakerSettings::Equals(const UNiagaraBakerSettings& Other) const
 		OutputsEquals() &&
 		FMath::IsNearlyEqual(StartSeconds, Other.StartSeconds) &&
 		FMath::IsNearlyEqual(DurationSeconds, Other.DurationSeconds) &&
+		NumFrames == Other.NumFrames &&
 		FramesPerSecond == Other.FramesPerSecond &&
-		FramesPerDimension == Other.FramesPerDimension &&
+		bOverrideFramesPerDimension == Other.bOverrideFramesPerDimension &&
+		GetFramesPerDimension() == Other.GetFramesPerDimension() &&
 		bPreviewLooping == Other.bPreviewLooping &&
 		bRenderComponentOnly == Other.bRenderComponentOnly && 
 		bPreviewLoopedOutput == Other.bPreviewLoopedOutput;
@@ -130,9 +133,46 @@ FMatrix UNiagaraBakerSettings::GetProjectionMatrix() const
 	}
 }
 
+void UNiagaraBakerSettings::SetStartSeconds(float InStartSeconds)
+{
+	StartSeconds = FMath::Max(InStartSeconds, 0.0f);
+}
+
+void UNiagaraBakerSettings::SetEndSeconds(float InEndSeconds)
+{
+	DurationSeconds = FMath::Max(InEndSeconds - StartSeconds, UE_KINDA_SMALL_NUMBER);
+}
+
+float UNiagaraBakerSettings::GetFrameRate() const
+{
+	return DurationSeconds > 0.0f ? float(NumFrames) / DurationSeconds : 0.0f;
+}
+
+void UNiagaraBakerSettings::SetFrameRate(float InFrameRate)
+{
+	NumFrames = FMath::Max(FMath::RoundToInt(FMath::Max(InFrameRate, 0.0f) * DurationSeconds), 1);
+}
+
+void UNiagaraBakerSettings::SetNumFrames(int32 InNumFrames)
+{
+	const float FrameRate = GetFrameRate();
+	NumFrames = FMath::Max(InNumFrames, 1);
+	if (FrameRate > 0.0f)
+	{
+		DurationSeconds = float(NumFrames) / FrameRate;
+	}
+}
+
+FIntPoint UNiagaraBakerSettings::GetFramesPerDimension() const
+{
+	const int32 ClampedNumFrames = FMath::Max(NumFrames, 1);
+	const int32 FramesOnX = bOverrideFramesPerDimension ? FMath::Max(FramesPerDimension.X, 1) : FMath::CeilToInt(FMath::Sqrt(float(ClampedNumFrames)));
+	return FIntPoint(FramesOnX, FMath::DivideAndRoundUp(ClampedNumFrames, FramesOnX));
+}
+
 int UNiagaraBakerSettings::GetOutputNumFrames(UNiagaraBakerOutput* BakerOutput) const
 {
-	return FramesPerDimension.X * FramesPerDimension.Y;
+	return FMath::Max(NumFrames, 1);
 }
 
 FNiagaraBakerOutputFrameIndices UNiagaraBakerSettings::GetOutputFrameIndices(UNiagaraBakerOutput* BakerOutput, float RelativeTime) const
@@ -219,6 +259,13 @@ void UNiagaraBakerSettings::PostLoad()
 			CameraSettings[i].AspectRatio = CameraAspectRatio_DEPRECATED;
 		}
 		CurrentCameraIndex = int(CameraViewportMode_DEPRECATED);
+	}
+
+	if (NiagaraVersion < FNiagaraCustomVersion::BakerExplicitNumFrames)
+	{
+		// The layout used to be the only source of the frame count, pin it or the atlas would relayout
+		NumFrames = FMath::Max(FramesPerDimension.X * FramesPerDimension.Y, 1);
+		bOverrideFramesPerDimension = true;
 	}
 
 	// Sanitize outputs are not nullptr

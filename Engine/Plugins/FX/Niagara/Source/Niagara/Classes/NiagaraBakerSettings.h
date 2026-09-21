@@ -156,12 +156,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	float DurationSeconds = 4.0f;
 
+	/** Number of frames to capture over the duration. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = 1))
+	int32 NumFrames = 64;
+
 	/**
 	The frame rate to run the simulation at during capturing.
 	This is only used for the preview view and calculating the number of ticks to execute
 	as we capture the generated texture.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay, meta = (ClampMin=1, ClampMax=480))
+	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay, meta = (DisplayName = "Simulation Tick Rate", ClampMin=1, ClampMax=480))
 	int FramesPerSecond = 60;
 
 	/** Locks the playback to the simulation frame rate, i.e. no multi-tick. */
@@ -172,9 +176,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	uint8 bPreviewLooping : 1;
 
-	/** Number of frames in each dimension. */
+	/** When set the atlas layout is authored rather than derived as a square-ish grid from NumFrames. */
 	UPROPERTY(EditAnywhere, Category = "Settings")
-	FIntPoint FramesPerDimension = FIntPoint(8, 8);	//-TODO: Remove me...
+	uint8 bOverrideFramesPerDimension : 1;
+
+	/** Authored atlas layout, only the X axis is used, read it through GetFramesPerDimension. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverrideFramesPerDimension"))
+	FIntPoint FramesPerDimension = FIntPoint(8, 8);
 
 	/** Array of outputs for the baker to generate. */
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -203,6 +211,17 @@ public:
 	NIAGARA_API bool Equals(const UNiagaraBakerSettings& Other) const;
 
 	float GetSeekDelta() const { return 1.0f / float(FramesPerSecond); }
+
+	float GetEndSeconds() const { return StartSeconds + DurationSeconds; }
+	NIAGARA_API void SetStartSeconds(float InStartSeconds);
+	NIAGARA_API void SetEndSeconds(float InEndSeconds);
+
+	NIAGARA_API float GetFrameRate() const;
+	NIAGARA_API void SetFrameRate(float InFrameRate);
+
+	NIAGARA_API void SetNumFrames(int32 InNumFrames);
+
+	NIAGARA_API FIntPoint GetFramesPerDimension() const;
 
 	NIAGARA_API FVector GetCameraLocation() const;
 	NIAGARA_API FRotator GetCameraRotation() const;

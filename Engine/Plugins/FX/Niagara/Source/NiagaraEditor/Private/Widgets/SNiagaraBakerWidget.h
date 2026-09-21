@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Styling/SlateTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 #include "ITransportControl.h"
@@ -58,6 +59,10 @@ public:
 
 	FText GetCurrentTimeText() const;
 	FText GetCurrentFrameText() const;
+
+	EVisibility GetAtlasLayoutVisibility() const;
+	ECheckBoxState GetFramesOnXOverrideState() const;
+	void OnFramesOnXOverrideChanged(ECheckBoxState NewState);
 
 private:
 	TWeakPtr<FNiagaraBakerViewModel>			WeakViewModel;

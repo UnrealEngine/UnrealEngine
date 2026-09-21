@@ -129,14 +129,24 @@ public:
 	void SetTimelineStart(float Value);
 
 	float GetDurationSeconds() const;
-	
+
 	float GetTimelineEnd() const;
 	void SetTimelineEnd(float Value);
+
+	float GetFrameRate() const;
+	void SetFrameRate(float Value);
+
+	int32 GetNumFrames() const;
+	void SetNumFrames(int32 Value);
+
+	bool IsFramesPerDimensionOverridden() const;
+	void ToggleFramesPerDimensionOverridden();
+
+	bool HasAtlasOutput() const;
 
 	int32 GetFramesOnX() const;
 	void SetFramesOnX(int32 Value);
 	int32 GetFramesOnY() const;
-	void SetFramesOnY(int32 Value);
 
 	float GetPlaybackRate() const { return PlaybackRate; }
 	void SetPlaybackRate(float Value) { PlaybackRate = FMath::Clamp(Value, 0.0f, 10.0f); }
