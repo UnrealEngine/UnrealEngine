@@ -8,11 +8,13 @@
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "ProceduralVegetation.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "Data/Registry/PCGDataTypeIdentifier.h"
-#include "Tests/PVTestsCommon.h"
 #include "Tests/ScenarioTests/PVTestScenario.h"
+
+#include "AssetRegistry/AssetRegistryModule.h"
+
+#include "Data/Registry/PCGDataTypeIdentifier.h"
 #include "DataTypes/PVData.h"
+#include "DataTypes/PVLODData.h"
 #include "DataTypes/PVMeshData.h"
 
 #include "DynamicMesh/DynamicMesh3.h"

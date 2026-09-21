@@ -132,8 +132,12 @@ struct FPVMeshBuilder
 	 * @param OutBaseSkeleton Receives the prepared skeleton.
 	 * @return False when the input has no branches.
 	 */
-	static bool BuildSharedBaseSkeleton(const FManagedArrayCollection& InSkeletonCollection, const FPVMeshBuilderParams& InMeshBuilderParams,
-	                                    int32 InSkeletonResolution, FManagedArrayCollection& OutBaseSkeleton);
+	static bool BuildSharedBaseSkeleton(
+		const FManagedArrayCollection& InSkeletonCollection,
+		const FPVMeshBuilderParams& InMeshBuilderParams,
+		int32 InSkeletonResolution,
+		FManagedArrayCollection& OutBaseSkeleton
+	);
 
 	/**
 	 * Skins the imported geometry to the original skeleton, then adds new tubes where the skeleton grew past it.
@@ -149,12 +153,19 @@ struct FPVMeshBuilder
 	 * @param OutGeometryCollection Receives the deformed and stitched geometry.
 	 * @param OutMeshedPoints Receives one bit per point of InBaseSkeleton, set when the point got geometry.
 	 */
-	static void GenerateDeformedGeometryCollection(FManagedArrayCollection& InBaseSkeleton, const FManagedArrayCollection& InOriginalSkeleton,
-	                                                const FManagedArrayCollection& InImportedMeshCollection,
-	                                                const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
-	                                                const FPVMeshBuilderLODParams& InLODParams, const FSharedSkeletonData& InSharedData,
-	                                                const FSharedDeformData& InSharedDeformData, TArray<FLocalDynamicMeshData>& InOutMeshesData,
-	                                                FGeometryCollection& OutGeometryCollection, TBitArray<>& OutMeshedPoints);
+	static void GenerateDeformedGeometryCollection(
+		FManagedArrayCollection& InBaseSkeleton,
+		const FManagedArrayCollection& InOriginalSkeleton,
+		const FManagedArrayCollection& InImportedMeshCollection,
+		const FManagedArrayCollection& InPlantProfileCollection,
+		const FPVMeshBuilderParams& MeshBuilderParams,
+		const FPVMeshBuilderLODParams& InLODParams,
+		const FSharedSkeletonData& InSharedData,
+		const FSharedDeformData& InSharedDeformData,
+		TArray<FLocalDynamicMeshData>& InOutMeshesData,
+		FGeometryCollection& OutGeometryCollection,
+		TBitArray<>& OutMeshedPoints
+	);
 
 	/**
 	 * @param InEntry One entry of the imported chain.
@@ -173,16 +184,25 @@ struct FPVMeshBuilder
 	 * @param InRefinedToOriginalPoint Refined point index to original point index, INDEX_NONE for a dropped point.
 	 * @param OutLODs Receives the generated LODs.
 	 */
-	static void GenerateMeshLODs(FManagedArrayCollection&& InBaseSkeleton, const FManagedArrayCollection& InPlantProfileCollection,
-	                             const FPVMeshBuilderParams& InMeshBuilderParams, TConstArrayView<FPVMeshBuilderLODParams> InLODParams,
-	                             TConstArrayView<const FManagedArrayCollection*> InImportedLODMeshes,
-	                             const FManagedArrayCollection* InOriginalSkeleton, TConstArrayView<int32> InRefinedToOriginalPoint,
-	                             TArray<FPVLODData>& OutLODs);
+	static void GenerateMeshLODs(
+		FManagedArrayCollection&& InBaseSkeleton,
+		const FManagedArrayCollection& InPlantProfileCollection,
+		const FPVMeshBuilderParams& InMeshBuilderParams,
+		TConstArrayView<FPVMeshBuilderLODParams> InLODParams,
+		TConstArrayView<const FManagedArrayCollection*> InImportedLODMeshes,
+		const FManagedArrayCollection* InOriginalSkeleton,
+		TConstArrayView<int32> InRefinedToOriginalPoint,
+		TArray<FPVLODData>& OutLODs
+	);
 
 	/** Builds the whole chain from the skeleton, with no imported geometry to reuse. */
-	static void GenerateMeshLODs(FManagedArrayCollection&& InBaseSkeleton, const FManagedArrayCollection& InPlantProfileCollection,
-	                             const FPVMeshBuilderParams& InMeshBuilderParams, TConstArrayView<FPVMeshBuilderLODParams> InLODParams,
-	                             TArray<FPVLODData>& OutLODs);
+	static void GenerateMeshLODs(
+		FManagedArrayCollection&& InBaseSkeleton,
+		const FManagedArrayCollection& InPlantProfileCollection,
+		const FPVMeshBuilderParams& InMeshBuilderParams,
+		TConstArrayView<FPVMeshBuilderLODParams> InLODParams,
+		TArray<FPVLODData>& OutLODs
+	);
 
 	static void AddPointsToSkeleton(FManagedArrayCollection& OutCollection, int32 SkeletonResolution);
 

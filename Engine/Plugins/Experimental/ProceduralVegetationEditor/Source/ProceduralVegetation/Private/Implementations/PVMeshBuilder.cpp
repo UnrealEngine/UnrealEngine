@@ -172,8 +172,12 @@ namespace PV::MeshBuilder::Internal
 	}
 }
 
-bool FPVMeshBuilder::BuildSharedBaseSkeleton(const FManagedArrayCollection& InSkeletonCollection, const FPVMeshBuilderParams& InMeshBuilderParams,
-                                             const int32 InSkeletonResolution, FManagedArrayCollection& OutBaseSkeleton)
+bool FPVMeshBuilder::BuildSharedBaseSkeleton(
+	const FManagedArrayCollection& InSkeletonCollection,
+	const FPVMeshBuilderParams& InMeshBuilderParams,
+	const int32 InSkeletonResolution,
+	FManagedArrayCollection& OutBaseSkeleton
+)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuilder::BuildSharedBaseSkeleton);
 
@@ -4005,7 +4009,10 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
 	const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
 
-	const float MaxScaleRatio = 1.0f / (MaxPointScale * UE_TWO_PI);
+	// A skeleton with no points leaves MaxPointScale at zero.
+	const float MaxScaleRatio = MaxPointScale > UE_KINDA_SMALL_NUMBER
+		? 1.0f / (MaxPointScale * UE_TWO_PI)
+		: 0.0f;
 	int32 PolyGroupIndex = 0;
 	TArray<int32> CurrentIndices;
 	TArray<int32> PreviousIndices;
@@ -4054,7 +4061,10 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		
 		const FVector2f OldRange = FVector2f(0, 1.0f);
 		
-		Displacement_UV_V += FVector3f::Dist(PointPosition, PreviousPosition) * MaxScaleRatio * (MaxPointScale / PointScale);
+		if (PointScale > UE_KINDA_SMALL_NUMBER)
+		{
+			Displacement_UV_V += FVector3f::Dist(PointPosition, PreviousPosition) * MaxScaleRatio * (MaxPointScale / PointScale);
+		}
 		
 		if (PrimitivePoints.IsValidIndex(BranchPointIndex - 1) && PrimitivePoints.IsValidIndex(BranchPointIndex + 1))
 		[[likely]]
@@ -4203,8 +4213,8 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 					RadialPoint = RadialPoint + (Direction * DisplacementMultiplier);
 				}
 
-				const FVector3f Normal = FVector3f((RadialPoint - PointPosition).GetUnsafeNormal());
-				const FVector3f VertexTangent = FVector3f::CrossProduct(Normal, TangentVector).GetUnsafeNormal();
+				const FVector3f Normal = FVector3f((RadialPoint - PointPosition).GetSafeNormal(UE_SMALL_NUMBER, Direction));
+				const FVector3f VertexTangent = FVector3f::CrossProduct(Normal, TangentVector).GetSafeNormal();
 
 				CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
 					RadialPoint,
@@ -4346,8 +4356,8 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 					const FVector3f Direction = FQuat4f(TangentVector, RotationDelta * Division).RotateVector(PreviousUpVector).GetSafeNormal();
 					
 					FVector3f RadialPoint = CurrentPosition + (Direction * CurrentScale);
-					const FVector3f Normal = FVector3f((RadialPoint - CurrentPosition).GetUnsafeNormal());
-					const FVector3f VertexTangent = FVector3f::CrossProduct(Normal, TangentVector).GetUnsafeNormal();
+					const FVector3f Normal = FVector3f((RadialPoint - CurrentPosition).GetSafeNormal(UE_SMALL_NUMBER, Direction));
+					const FVector3f VertexTangent = FVector3f::CrossProduct(Normal, TangentVector).GetSafeNormal();
 
 					CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
 						RadialPoint,
@@ -4664,13 +4674,15 @@ void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, co
 	auto BudLateralMeristemAttr = PV::FBudLateralMeristemAttribute::FindAttribute(OutCollection);
 	auto SeedPScaleAttr = PV::FPointSeedPScaleAttribute::FindAttribute(OutCollection);
 	auto BranchHierarchyNumberAttr = PV::FBranchHierarchyNumberAttribute::FindAttribute(OutCollection);
+	auto BranchParentNumberAttr = PV::FBranchParentNumberAttribute::FindAttribute(OutCollection);
 
 	if (!PV::ValidateAttributeCollection(BranchPointsAttr,
 		BranchPlantNumberAttr,
 		PointScaleAttr,
 		BudLateralMeristemAttr,
 		SeedPScaleAttr,
-		BranchHierarchyNumberAttr))
+		BranchHierarchyNumberAttr,
+		BranchParentNumberAttr))
 	{
 		return;
 	}
@@ -4710,16 +4722,19 @@ void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, co
 		TArray<int32> ExcludePoints;
 
 		float RootScale = 1.0f;
-		
+		for (const int32 BranchIndex : PlantBranches)
+		{
+			if (BranchParentNumberAttr[BranchIndex] == INDEX_NONE && !BranchPointsAttr[BranchIndex].IsEmpty())
+			{
+				RootScale = PointScaleAttr[BranchPointsAttr[BranchIndex][0]];
+				break;
+			}
+		}
+
 		for (const int32 BranchIndex : PlantBranches)
 		{
 			for (const int32 PointIndex : BranchPointsAttr[BranchIndex])
 			{
-				if(PointIndex == 0)
-				{
-					RootScale = PointScaleAttr[PointIndex];
-				}
-				
 				if (!ExcludePoints.Contains(PointIndex))
 				{
 					float DavinciPscale = FMath::GetMappedRangeValueClamped(FVector2f(0.0f, MaxDavinciPscale), FVector2f(0.0f, 1.0f), BudLateralMeristemAttr[PointIndex].Davinci);
@@ -4858,10 +4873,12 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 			// Ramp lookup: normalize pscale within generation range → ramp → fraction of MaxPScale
 			const float RelativeT     = FMath::GetRangePct(MinPScale, MaxPScale, BasePScale);
 			const float RampVal       = RichCurve->Eval(FMath::Clamp(RelativeT, 0.0f, 1.0f));
-			const float AdjustedScale = RampVal * MaxPScale;
-			const float Ratio         = AdjustedScale / BasePScale;
+			const float NewScale = FMath::Lerp(MinPScale, MaxPScale, RampVal);
+			const float Ratio = BasePScale > UE_KINDA_SMALL_NUMBER
+				? NewScale / BasePScale
+				: 1.0f;
 
-			PScaleArray[GenPt] = FMath::Lerp(MinPScale, MaxPScale, RampVal);//AdjustedScale;
+			PScaleArray[GenPt] = NewScale;
 
 			// Find child branches originating at this point's bud, plus their sub-children
 			const int32 BudNum = PointBudNumberAttr[GenPt];

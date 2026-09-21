@@ -48,6 +48,7 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR TrunkMaterialPathStr[] = TEXT("TrunkMaterialPath");
 	inline constexpr TCHAR TrunkURangeStr[] = TEXT("TrunkURange");
 	inline constexpr TCHAR BranchHierarchyNumberStr[] = TEXT("branchHierarchyNumber");
+	inline constexpr TCHAR BranchRootEffectiveRadiusStr[] = TEXT("branchRootEffectiveRadius");
 	inline constexpr TCHAR PlantNumberStr[] = TEXT("plantNumber");
 	inline constexpr TCHAR BranchParentNumberStr[] = TEXT("branchParentNumber");
 
@@ -61,6 +62,7 @@ namespace PV::AttributeNames
 	inline static const FName TrunkMaterialPath = FName(TrunkMaterialPathStr);
 	inline static const FName TrunkURange = FName(TrunkURangeStr);
 	inline static const FName BranchHierarchyNumber = FName(BranchHierarchyNumberStr);
+	inline static const FName BranchRootEffectiveRadius = FName(BranchRootEffectiveRadiusStr);
 	inline static const FName PlantNumber = FName(PlantNumberStr);
 	inline static const FName BranchParentNumber = FName(BranchParentNumberStr);
 
@@ -87,6 +89,7 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR BudStatusStr[] = TEXT("budStatus");
 	inline constexpr TCHAR PlantGradientStr[] = TEXT("plantGradient");
 	inline constexpr TCHAR NjordPixelIndexStr[] = TEXT("njord_pixelIdx");
+	inline constexpr TCHAR PointEffectiveRadiusStr[] = TEXT("effectiveRadius");
 
 	inline static const FName PointPosition = FName(PointPositionStr);
 	inline static const FName LengthFromRoot = FName(LengthFromRootStr);
@@ -108,6 +111,7 @@ namespace PV::AttributeNames
 	inline static const FName BudStatus = FName(BudStatusStr);
 	inline static const FName PlantGradient = FName(PlantGradientStr);
 	inline static const FName NjordPixelIndex = FName(NjordPixelIndexStr);
+	inline static const FName PointEffectiveRadius = FName(PointEffectiveRadiusStr);
 
 	inline static const FName SeedPScale = FName(SeedPScaleStr);
 	inline static const FName SeedPScaleRatio = FName(SeedPScaleRatioStr);

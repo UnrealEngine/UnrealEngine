@@ -202,6 +202,12 @@ namespace PV::Export::Internal
 
 		const FFoliageInstanceIDAttributeConstView FoliageInstanceIDs = FFoliageInstanceIDAttribute::FindAttribute(InRefinedSkeleton);
 
+		if (InBones != nullptr && OutInstancesParentBones != nullptr
+			&& (!FoliageBranchID.IsValid() || !FoliageLengthFromRoot.IsValid() || !PointLengthFromRoot.IsValid()))
+		{
+			return false;
+		}
+
 		OutFoliagePaths.Reserve(FoliageNames.Num());
 		OutInstanceTransforms.Reserve(FoliageNames.Num());
 		if (OutInstancesParentBones)
@@ -545,7 +551,11 @@ namespace PV::Export::Internal
 				if (ReducedBones.IsValidIndex(Node.ParentBoneIndex))
 				{
 					BasePosition = ReducedBones[Node.ParentBoneIndex].AbsolutePosition;
-					Radius = PointFacade.GetPointScale(ReducedBones[Node.ParentBoneIndex].PointIndex);
+					const int32 ParentPointIndex = ReducedBones[Node.ParentBoneIndex].PointIndex;
+					if (ParentPointIndex != INDEX_NONE)
+					{
+						Radius = PointFacade.GetPointScale(ParentPointIndex);
+					}
 				}
 
 				const float Length = FVector::Dist(Node.AbsolutePosition, BasePosition);
@@ -667,8 +677,9 @@ namespace PV::Export::Internal
 	{
 		OutImportData.Joints.Reset(InBones.Num());
 
-		for (const PV::Facades::FBoneNode& Bone : InBones)
+		for (int32 BoneIndex = 0; BoneIndex < InBones.Num(); ++BoneIndex)
 		{
+			const PV::Facades::FBoneNode& Bone = InBones[BoneIndex];
 			if (!InBranchSimulationGroups.IsValidIndex(Bone.BranchIndex))
 			{
 				continue;
