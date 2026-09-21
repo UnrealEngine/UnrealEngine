@@ -5,6 +5,7 @@
 #include "Modules/ModuleManager.h"
 #include "HttpManager.h"
 #include "Http.h"
+#include "HttpRetrySystem.h"
 #include "NullHttp.h"
 #include "TransactionallySafeHttpRequest.h"
 #include "HttpTests.h"
@@ -81,6 +82,8 @@ void FHttpModule::UpdateConfigs()
 
 	AllowedDomains.Empty();
 	GConfig->GetArray(TEXT("HTTP"), TEXT("AllowedDomains"), AllowedDomains, GEngineIni);
+
+	FHttpRetrySystem::FManager::UpdateVerbositySettingsFromConfig();
 
 	if (HttpManager != nullptr)
 	{

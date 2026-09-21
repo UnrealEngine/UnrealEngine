@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMath.h"
+#include "HttpPackage.h"
 #include "HttpRequestAdapter.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Logging/LogVerbosity.h"
@@ -225,6 +226,10 @@ public:
 	// @return Block the current process until all requests are flushed, or timeout has elapsed
 	HTTP_API void BlockUntilFlushed(float TimeoutSec);
 
+PACKAGE_SCOPE:
+	/** Re-read the config driven log verbosity settings for retried requests */
+	static void UpdateVerbositySettingsFromConfig();
+
 protected:
 	friend class FRequest;
 
@@ -240,31 +245,10 @@ protected:
 		TSharedRef<FRequest, ESPMode::ThreadSafe>	Request;
 	};
 
-	class FHttpLogVerbosityTracker
-	{
-	public:
-		FHttpLogVerbosityTracker();
-		~FHttpLogVerbosityTracker();
-
-		/** Mark that a request is being retried */
-		void IncrementRetriedRequests();
-		/** Mark that a retried request is no longer being retried */
-		void DecrementRetriedRequests();
-		static FHttpLogVerbosityTracker& Get();
-	protected:
-		/** Update settings from config */
-		void UpdateSettingsFromConfig();
-		void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionName);
-
-		/** Number of requests that are in a retried state.  When this is non-zero, verbosity will be adjusted. */
-		int32 NumRetriedRequests = 0;
-		/** DecrementRetriedRequests can be called from game thread or http thread depends on the http request thread policy, make sure it's thread-safe */
-		FCriticalSection NumRetriedRequestsLock;
-		/** Verbosity to restore to when there are no requests being retried */
-		ELogVerbosity::Type OriginalVerbosity = ELogVerbosity::Error;
-		/** Config driven target verbosity to set to when requests are being retried.  NoLogging means the verbosity will not be modified. */
-		ELogVerbosity::Type TargetVerbosity = ELogVerbosity::NoLogging;
-	};
+	/** Mark that a request is being retried, may raise LogHttp verbosity */
+	static void IncrementRetriedRequests();
+	/** Mark that a retried request is no longer being retried, may restore LogHttp verbosity */
+	static void DecrementRetriedRequests();
 
 	bool ProcessRequest(TSharedRef<FRequest, ESPMode::ThreadSafe>& HttpRequest);
 	void CancelRequest(TSharedRef<FRequest, ESPMode::ThreadSafe>& HttpRequest);
@@ -310,6 +294,19 @@ protected:
 
 	TArray<FHttpRetryRequestEntry> RequestList;
 	FCriticalSection RequestListLock;
+
+	// Log verbosity tracking for retried requests. These are static members (rather than a
+	// function-local static singleton) so they are initialized at module load time and outlive
+	// any FManager owned by a function-local static object, avoiding use-after-destruction at
+	// shutdown when such an object destroys its manager.
+	/** Number of requests that are in a retried state.  When this is non-zero, verbosity will be adjusted. */
+	static int32 NumRetriedRequests;
+	/** DecrementRetriedRequests can be called from game thread or http thread depends on the http request thread policy, make sure it's thread-safe */
+	static FCriticalSection NumRetriedRequestsLock;
+	/** Verbosity to restore to when there are no requests being retried */
+	static ELogVerbosity::Type OriginalVerbosity;
+	/** Config driven target verbosity to set to when requests are being retried.  NoLogging means the verbosity will not be modified. */
+	static ELogVerbosity::Type TargetVerbosity;
 };
 
 }

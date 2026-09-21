@@ -3736,3 +3736,103 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http Methods over Unix Domain S
 
 #endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 
+/**
+ * Mimics a long lived game side owner: a function-local static that holds an
+ * FHttpRetrySystem::FManager for the lifetime of the process. Because it is constructed before the
+ * first retry happens, the retry system's own function-local statics finish construction later and
+ * are therefore destroyed first, leaving this owner's manager to be destroyed last.
+ */
+struct FHttpRetryVerbosityStaticOwner
+{
+	TSharedPtr<FMockRetryManager> Manager;
+};
+
+static FHttpRetryVerbosityStaticOwner& GetHttpRetryVerbosityStaticOwner()
+{
+	static FHttpRetryVerbosityStaticOwner Owner;
+	return Owner;
+}
+
+TEST_CASE_METHOD(FHttpModuleTestFixture, "Retry manager owned by a static destroyed after the retry log verbosity state", HTTP_TAG)
+{
+	// Regression test for a client crash during shutdown in the retry system's log verbosity tracking.
+	//
+	// That state used to live in a function-local static owned by a tracker class, constructed lazily
+	// on the first retry. Game side owners of an FHttpRetrySystem::FManager are commonly function-local
+	// statics themselves, and are constructed before any retry happens, so the tracker finished
+	// construction later and was therefore destroyed FIRST at process exit. ~FManager then called into
+	// it for every entry that is still being retried, locking and writing the already-destroyed
+	// tracker, whose FCriticalSection has had DeleteCriticalSection called on it.
+	//
+	// This test reproduces that ordering: the static owner is constructed before the first retry of
+	// the process and is left holding a manager whose pending entry has CurrentRetryCount > 0, so
+	// ~FManager runs at process exit, after the retry system's own statics are already gone.
+	//
+	// Run this test on its own to reproduce. In a full-suite run an earlier test has normally already
+	// triggered the first retry, which constructs the verbosity state before this owner and so hides
+	// the ordering problem.
+	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	// Construct the static owner before any retry happens in this process.
+	FHttpRetryVerbosityStaticOwner& Owner = GetHttpRetryVerbosityStaticOwner();
+	REQUIRE(!Owner.Manager.IsValid());
+
+	Owner.Manager = MakeShared<FMockRetryManager>(
+		FHttpRetrySystem::FRetryLimitCountSetting(),
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting());
+
+	// No total timeout, so RetryHttpRequestWithDelay parks the request rather than timing it out.
+	HttpModule->HttpTotalTimeout = 0.0f;
+	HttpModule->HttpConnectionTimeout = 1.0f;
+
+	// The first back-off is Pow(Base, 1 + ExponentBias) = 1s, so the retry actually fires and
+	// increments the retried-request count. The second is Pow(Base, 2 + ExponentBias) = 10000s, so the
+	// entry then parks in back-off and stays in RequestList with CurrentRetryCount > 0. The negative
+	// ExponentBias makes IsValid() false, which disables jitter and keeps both periods exact.
+	FHttpRetrySystem::FExponentialBackoffCurve RetryBackoffCurve;
+	RetryBackoffCurve.Base = 10000.0f;
+	RetryBackoffCurve.ExponentBias = -1.0f;
+	RetryBackoffCurve.MaxBackoffSeconds = 10000.0f;
+
+	TSharedPtr<IHttpRequest> HttpRequest = Owner.Manager->CreateRequest(
+		3/*InRetryLimitCountOverride*/,
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(),
+		FHttpRetrySystem::FRetryResponseCodes(),
+		FHttpRetrySystem::FRetryVerbs(),
+		FHttpRetrySystem::FRetryDomainsPtr(),
+		3/*InRetryLimitCountForConnectionErrorOverride*/,
+		RetryBackoffCurve
+	);
+
+	SetInvalidDomainToTestConnectTimeout();
+	HttpRequest->SetURL(UrlToTestMethods());
+	HttpRequest->SetVerb(TEXT("GET"));
+
+	HttpRequest->ProcessRequest();
+
+	// Tick until the first retry has fired, which increments the retried-request count and constructs
+	// the verbosity state, and the entry has parked in the long second back-off.
+	const double StartTime = FPlatformTime::Seconds();
+	double LastTick = StartTime;
+	while (!Owner.Manager->IsFirstEntryParkedAfterRetry() && FPlatformTime::Seconds() - StartTime < 30.0)
+	{
+		const double Now = FPlatformTime::Seconds();
+		HttpModule->GetHttpManager().Tick(Now - LastTick);
+		LastTick = Now;
+		FPlatformProcess::Sleep(1.0f / 60);
+	}
+
+	REQUIRE(Owner.Manager->IsFirstEntryParkedAfterRetry());
+
+	// Release only our own reference; RequestList keeps the request alive. The manager itself stays
+	// owned by the static owner and is deliberately not reset, so ~FManager runs at process exit.
+	HttpRequest.Reset();
+
+	ShutdownModule();
+}
+

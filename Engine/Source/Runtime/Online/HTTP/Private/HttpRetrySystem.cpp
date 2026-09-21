@@ -13,7 +13,6 @@
 #include "HttpThread.h"
 #include "Stats/Stats.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/CoreDelegates.h"
 
 LLM_DEFINE_TAG(HTTP);
 
@@ -313,7 +312,7 @@ void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr In
 
 			if (HttpRetryRequestEntry.CurrentRetryCount > 0)
 			{
-				FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::Get().DecrementRetriedRequests();
+				FHttpRetrySystem::FManager::DecrementRetriedRequests();
 			}
 
 			RetryManagerPtr->RequestList.RemoveAtSwap(EntryIndex);
@@ -377,7 +376,7 @@ FHttpRetrySystem::FManager::~FManager()
 	{
 		if (Request.CurrentRetryCount > 0)
 		{
-			FHttpLogVerbosityTracker::Get().DecrementRetriedRequests();
+			DecrementRetriedRequests();
 		}
 	}
 }
@@ -503,7 +502,7 @@ void FHttpRetrySystem::FManager::RetryHttpRequest(FHttpRetryRequestEntry& Reques
 	// if this fails the HttpRequest's state will be failed which will cause the retry logic to kick(as expected)
 	if (RequestEntry.CurrentRetryCount == 0)
 	{
-		FHttpLogVerbosityTracker::Get().IncrementRetriedRequests();
+		IncrementRetriedRequests();
 	}
 	++RequestEntry.CurrentRetryCount;
 	if (RequestEntry.Request->LastFailureReason == EHttpFailureReason::ConnectionError)
@@ -606,7 +605,7 @@ void FHttpRetrySystem::FManager::HttpRequestTimeoutAfterDelay(FManager::FHttpRet
 					FManager::FHttpRetryRequestEntry* HttpRetryRequestEntry = &RetryManagerPtr->RequestList[EntryIndex];
 					if (HttpRetryRequestEntry->CurrentRetryCount > 0)
 					{
-						FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::Get().DecrementRetriedRequests();
+						FHttpRetrySystem::FManager::DecrementRetriedRequests();
 					}
 					RetryManagerPtr->RequestList.RemoveAtSwap(EntryIndex);
 				}
@@ -737,24 +736,27 @@ void FHttpRetrySystem::FManager::BlockUntilFlushed(float InTimeoutSec)
 	}
 }
 
-FHttpRetrySystem::FManager::FHttpLogVerbosityTracker& FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::Get()
+int32 FHttpRetrySystem::FManager::NumRetriedRequests = 0;
+FCriticalSection FHttpRetrySystem::FManager::NumRetriedRequestsLock;
+ELogVerbosity::Type FHttpRetrySystem::FManager::OriginalVerbosity = ELogVerbosity::Error;
+ELogVerbosity::Type FHttpRetrySystem::FManager::TargetVerbosity = ELogVerbosity::NoLogging;
+
+void FHttpRetrySystem::FManager::UpdateVerbositySettingsFromConfig()
 {
-	static FHttpLogVerbosityTracker Tracker;
-	return Tracker;
+	// Read config outside the lock; GConfig->GetString can contend on the config cache lock and
+	// must stay off the retry paths
+	ELogVerbosity::Type NewTargetVerbosity = ELogVerbosity::NoLogging;
+	FString TargetVerbosityAsString;
+	if (GConfig && GConfig->GetString(TEXT("HTTP.Retry"), TEXT("RetryManagerVerbosityLevel"), TargetVerbosityAsString, GEngineIni))
+	{
+		NewTargetVerbosity = ParseLogVerbosityFromString(TargetVerbosityAsString);
+	}
+
+	FScopeLock ScopeLock(&NumRetriedRequestsLock);
+	TargetVerbosity = NewTargetVerbosity;
 }
 
-FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::FHttpLogVerbosityTracker()
-{
-	UpdateSettingsFromConfig();
-	FCoreDelegates::TSOnConfigSectionsChanged().AddRaw(this, &FHttpLogVerbosityTracker::OnConfigSectionsChanged);
-}
-
-FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::~FHttpLogVerbosityTracker()
-{
-	FCoreDelegates::TSOnConfigSectionsChanged().RemoveAll(this);
-}
-
-void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::IncrementRetriedRequests()
+void FHttpRetrySystem::FManager::IncrementRetriedRequests()
 {
 	FScopeLock ScopeLock(&NumRetriedRequestsLock);
 
@@ -773,39 +775,18 @@ void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::IncrementRetriedReque
 	}
 }
 
-void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::DecrementRetriedRequests()
+void FHttpRetrySystem::FManager::DecrementRetriedRequests()
 {
 	FScopeLock ScopeLock(&NumRetriedRequestsLock);
 
 	--NumRetriedRequests;
 	check(NumRetriedRequests >= 0);
-	if (NumRetriedRequests == 0)
+	if (NumRetriedRequests == 0 && TargetVerbosity != ELogVerbosity::NoLogging)
 	{
 		UE_LOGF(LogHttp, Warning, "HttpRetry: Resetting log verbosity to %ls due to requests being retried", ToString(OriginalVerbosity));
 		//UE_SET_LOG_VERBOSITY(LogHttp, OriginalVerbosity); // Macro requires the value to be a ELogVerbosity constant
 #if !NO_LOGGING
 		LogHttp.SetVerbosity(OriginalVerbosity);
 #endif
-	}
-}
-
-void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::UpdateSettingsFromConfig()
-{
-	FString TargetVerbosityAsString;
-	if (GConfig->GetString(TEXT("HTTP.Retry"), TEXT("RetryManagerVerbosityLevel"), TargetVerbosityAsString, GEngineIni))
-	{
-		TargetVerbosity = ParseLogVerbosityFromString(TargetVerbosityAsString);
-	}
-	else
-	{
-		TargetVerbosity = ELogVerbosity::NoLogging;
-	}
-}
-
-void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionName)
-{
-	if (IniFilename == GEngineIni && SectionName.Contains(TEXT("HTTP.Retry")))
-	{
-		UpdateSettingsFromConfig();
 	}
 }

@@ -108,6 +108,22 @@ public:
 		FScopeLock ScopeLock(&RequestListLock);
 		return RequestList.IsEmpty();
 	}
+
+	/** @return the number of times the first pending entry has been retried, or 0 when there is none */
+	uint32 GetFirstEntryRetryCount()
+	{
+		FScopeLock ScopeLock(&RequestListLock);
+		return RequestList.IsEmpty() ? 0 : RequestList[0].CurrentRetryCount;
+	}
+
+	/** @return true when the first pending entry has been retried at least once and is now waiting in back-off */
+	bool IsFirstEntryParkedAfterRetry()
+	{
+		FScopeLock ScopeLock(&RequestListLock);
+		return !RequestList.IsEmpty()
+			&& RequestList[0].CurrentRetryCount > 0
+			&& RequestList[0].Request->GetRetryStatus() == FHttpRetrySystem::FRequest::EStatus::ProcessingLockout;
+	}
 };
 
 /**
