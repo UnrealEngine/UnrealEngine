@@ -1,0 +1,446 @@
+# DataStore Deployment and Operations
+
+**ScyllaDB remains the recommended default metadata backend.** DataStore is the intended successor and is under active development. This guide covers deploying it alongside Scylla through Galileo, operating its storage and background services, and evaluating direct DataStore access. The current implementation does not yet replace every Scylla-backed feature.
+
+Use the configuration that matches your service version. DataStore settings, replication, and supported operations are still evolving. Start with the [deployment](deployment.md), [authentication](authentication.md), and [namespace](namespaces.md) setup for a working service; the examples here extend that setup.
+
+## Components and Data Layout
+
+DataStore maintains an in-memory view of metadata reconstructed from log segments. It has three table types:
+
+| Table | Keyspace | Partition prefix | Contents |
+|---|---|---|---|
+| `Ref` | Namespace name | Bucket name | Ref payload or payload hash, plus finalization/deletion state |
+| `Blob` | Storage pool | First hash byte, in hexadecimal | Locally known blobs and their sizes |
+| `Cid` | Storage pool | First hash byte, in hexadecimal | Content-ID to stored-blob mapping |
+
+An empty namespace storage-pool setting uses the DataStore keyspace `default`. Blob and Cid each have up to 256 prefixes per pool; a Ref partition can be much larger because it contains an entire bucket. Namespace and pool names must resolve consistently on every participating instance.
+
+Segments live locally under `DataStore.RootDir/<table>/<keyspace>/<prefix>/` and in object storage under `Objects/<table>/<keyspace>/<prefix>/<segment-id>.bulk`. They contain metadata, separate from the content-addressed payload blobs. Reconstructing a complete cache entry requires both its metadata and the payload blobs it references.
+
+The current `IDataStoreObjectStore` implementation is `AmazonS3Store`. DataStore therefore requires S3-compatible object storage even though Jupiter supports other backends for payload blobs. Configure the S3 client, credentials, bucket mappings, and permissions explicitly; an Azure-only configuration does not provide DataStore segment storage.
+
+There are two log implementations, selected by `UnrealCloudDDC.DataStoreImplementation`:
+
+| Implementation | Write path | Appropriate use |
+|---|---|---|
+| `Filesystem` | Append to a local segment; upload closed segments to object storage | Single-instance evaluation. Retain the local disk until its writes have uploaded. |
+| `Redis` | Write recent values and pending segment entries to Redis; flush segments through local files into object storage | Multiple instances sharing one regional DataStore |
+
+Redis mode still needs a writable local `DataStore.RootDir` for segment downloads, replay, and upload staging. This directory is separate from `Filesystem.RootDir`, which caches payload blobs, and from `PayloadBuffering.FilesystemTempPayloadRoot`, which buffers requests.
+
+## Consistency and Durability
+
+With Redis logs, ref and content-ID reads consult the recent-value cache so another pod can see a write before its segment reaches object storage. Redis also coordinates segment IDs and flush ownership. Set `UnrealCloudDDC.EventImplementation: Redis` so all instances in the region receive segment notifications. `Local` events are confined to one process.
+
+The recent-value cache expires after `DataStore.PendingValueTTLSeconds`, default 3600 seconds. Pending segment entries have a separate 30-minute expiry in the implementation. Increasing the recent-value TTL does not extend the pending segment expiry. Redis must have enough capacity to retain this pending work; eviction, loss of Redis state, or an extended flush failure can lose writes that have not reached object storage.
+
+The table-log service normally polls every five minutes, flushing known logs and then collecting expired segments. This is a polling interval, not a guaranteed maximum time to persistence: work duration and failures can delay completion. Monitor successful flushes and object-store errors, particularly as delays approach the pending segment expiry. The Redis flush lock has a two-minute lifetime; investigate the warning about holding it beyond that duration.
+
+A successful API write is not a promise that its DataStore segment has already been uploaded. In filesystem mode, recent writes depend on the local log until upload. In Redis mode, they depend on Redis until upload. Galileo can return success based on Scylla while logging a failed DataStore write. Once uploaded, persistent object storage is the basis for reconstructing local DataStore state.
+
+Segment replay and recent-value reads do not provide a distributed transaction or compare-and-swap contract. Segment IDs approximate write order; concurrent writes on different processes can tie at their timestamp granularity. Applications should continue to use Jupiter's existing content-addressed write and ref-finalization protocols.
+
+## Deploying Galileo Alongside Scylla
+
+Galileo wraps the Scylla and DataStore implementations for refs, content IDs, and the blob index. Scylla remains authoritative for returned results. Galileo writes to both stores and, with `WriteOnly: false`, waits for comparison reads against DataStore. `Repair: true` repairs supported missing or differing records from Scylla.
+
+Comparison reads can hydrate partitions and refresh their records, so their latency and memory costs are part of the serving workload. This is useful when evaluating whether DataStore can handle that workload. `WriteOnly: true` selects a write-only evaluation stage; it does not validate DataStore reads or repair old data through those reads.
+
+Apply this **application configuration** to a working Scylla/S3 deployment. Keep its existing authentication, listeners, namespace policies, and leader-election setup. The site, namespace, pool, and bucket names below are examples; replace them consistently.
+
+```yaml
+Jupiter:
+  CurrentSite: region-a
+  ScheduleTimeZone: UTC
+
+UnrealCloudDDC:
+  ReferencesDbImplementation: Galileo
+  ContentIdStoreImplementation: Galileo
+  BlobIndexImplementation: Galileo
+  BuildStoreImplementation: Scylla
+  ReplicationLogWriterImplementation: Scylla
+  DataStoreImplementation: Redis
+  EventImplementation: Redis
+
+Scylla:
+  ReplicationLogTimeToLive: "7.00:00:00"
+  ConnectionString: "Contact Points=scylla.internal;Default Keyspace=jupiter"
+  LocalDatacenterName: region_a
+  LocalKeyspaceSuffix: region_a
+
+DataStore:
+  Enabled: true
+  RootDir: /var/lib/jupiter/datastore
+  MaxParallelReconcileTasks: 4
+  MaxParallelHydrationTasks: 4
+  CompactPartitionsEnabled: true
+  DehydrationEnabled: false
+  BackgroundReadRefreshEnabled: false
+  DeferRebuildToSchedule: true
+  RebuildCron: "0 1 * * *"
+
+Redis:
+  Enabled: true
+  ConnectionString: "redis.internal:6379,abortConnect=false"
+
+Galileo:
+  WriteOnly: false
+  Repair: true
+
+S3:
+  ConnectionString: AWS
+  BucketName: jupiter-region-a
+  CreateBucketIfMissing: false
+  SetBucketPolicies: false
+  SiteBucketsPerStoragePool:
+    my-studio:
+      region-a: jupiter-region-a-my-studio
+    persistent:
+      region-a: jupiter-region-a-persistent
+
+Namespaces:
+  Policies:
+    my-studio.ddc:
+      OnDemandReplication: false
+      StoragePool: my-studio
+      GcMethod: LastAccess
+      SpeculativelyHydrateOnStartup: false
+```
+
+The concurrency values above are initial evaluation limits, not hardware-independent sizing recommendations. Configure Redis authentication/TLS and the S3 region/credentials for your environment; `Redis.ConnectionString` supports the [secret reference syntax](configuration.md#secret-reference-syntax).
+
+`SiteBucketsPerStoragePool` is required for DataStore prefix discovery, including a single-region deployment. Include an entry for the current site for **every** pool in use. `persistent` is the built-in pool for `jupiter-internal`; include `default` if namespaces use the empty pool, pointing it at the same bucket used by that empty pool (the base bucket unless overridden). Explicit pool names make this mapping simpler. Pre-create the corresponding buckets when bucket creation is disabled. Permit list, read, write, and delete operations on the segments as well as the normal payload operations. Configure Scylla replication strategies separately for a multi-region Scylla cluster.
+
+Run DataStore services on every process using Galileo or DataStore, including API pods and the dedicated worker. DataStore flushes, hydration, dehydration, and rebuilds are per-process work and are not moved exclusively onto the elected worker. The existing leader election still controls blob replication and the normal leader-gated GC tasks.
+
+## Helm Configuration
+
+Helm values have a different shape from application YAML. Implementation selectors are directly under `config` and `worker.config`; shared namespace policies are under `global.namespaces`. Both roles need their own DataStore, Redis, S3, and Scylla settings.
+
+The following **Helm overlay** adds Galileo to an existing, working AWS-backed release. Keep the base file's authentication, cloud credentials, Scylla connection and replication settings, image versions, and other namespace policies. Both roles must resolve the same site, pool mappings, and regional Redis service.
+
+```yaml
+global:
+  siteName: region-a
+  namespaces:
+    Policies:
+      my-studio.ddc:
+        OnDemandReplication: false
+        StoragePool: my-studio
+        GcMethod: LastAccess
+
+extraVolumes:
+  - name: datastore
+    emptyDir: {}
+extraVolumeMounts:
+  - name: datastore
+    mountPath: /var/lib/jupiter/datastore
+
+config:
+  ReferencesDbImplementation: Galileo
+  ContentIdStoreImplementation: Galileo
+  BlobIndexImplementation: Galileo
+  BuildStoreImplementation: Scylla
+  ReplicationLogWriterImplementation: Scylla
+  DataStoreImplementation: Redis
+  EventImplementation: Redis
+  DataStore: &datastore
+    Enabled: true
+    RootDir: /var/lib/jupiter/datastore
+    MaxParallelReconcileTasks: 4
+    MaxParallelHydrationTasks: 4
+    CompactPartitionsEnabled: true
+  Redis: &redis
+    Enabled: true
+    ConnectionString: "redis.internal:6379,abortConnect=false"
+  Galileo: &galileo
+    WriteOnly: false
+    Repair: true
+  S3:
+    SiteBucketsPerStoragePool: &site-buckets
+      my-studio:
+        region-a: jupiter-region-a-my-studio
+      persistent:
+        region-a: jupiter-region-a-persistent
+
+startupProbe:
+  enabled: true
+  periodSeconds: 10
+  failureThreshold: 60
+
+worker:
+  enabled: true
+  livenessProbe:
+    enabled: true
+    path: health/live
+    initialDelaySeconds: 600
+  readinessProbe:
+    enabled: true
+    path: health/ready
+  config:
+    ReferencesDbImplementation: Galileo
+    ContentIdStoreImplementation: Galileo
+    BlobIndexImplementation: Galileo
+    BuildStoreImplementation: Scylla
+    ReplicationLogWriterImplementation: Scylla
+    DataStoreImplementation: Redis
+    EventImplementation: Redis
+    DataStore: *datastore
+    Redis: *redis
+    Galileo: *galileo
+    S3:
+      SiteBucketsPerStoragePool: *site-buckets
+```
+
+The chart applies `extraVolumes` and `extraVolumeMounts` to both roles. Merge these lists with any volumes already in your values file. The example uses a separate ephemeral directory per pod because Redis holds pending writes and flushed segments can be downloaded from object storage. A persistent local volume can reduce restart downloads. For filesystem logs, use storage that survives pod replacement until pending local segments have uploaded; the Redis example's ephemeral-storage assumptions do not apply.
+
+Render the combined values before deployment and inspect both ConfigMaps and pod specs:
+
+```bash
+helm template unreal-cloud-ddc ./Helm/UnrealCloudDDC \
+  -f base-values.yaml -f region-values.yaml -f datastore-values.yaml \
+  > rendered.yaml
+```
+
+Check the emitted `UnrealCloudDDC`, `DataStore`, `Redis`, `Galileo`, and `S3` sections for both roles. The API example allows ten minutes for startup; replace that budget with measured cold-start time. The current worker template does not emit `worker.startupProbe`, so the overlay sets its liveness initial delay instead. Readiness may fail during startup without restarting the worker. Set any Nginx sidecar probe budget separately.
+
+The current API and worker templates do not emit a configurable `terminationGracePeriodSeconds`. Kubernetes therefore uses its default unless you patch the pod specs through your manifest/post-rendering workflow. Set an explicit measured grace period in both rendered pod specs when refresh draining and final flushing need more time. A value added to Helm values alone is insufficient.
+
+## Startup, Hydration, and Memory
+
+At startup, the table-log service discovers remote prefixes, reconciles remote and local segment files, and builds in-memory tables. This work completes before the HTTP listeners bind. A startup probe therefore sees a refused connection during reconciliation, not an HTTP readiness response. An undersized probe budget repeatedly restarts the process and starts the work again.
+
+Measure startup using the `Starting data store reconcile with object store` and `Finished data store reconcile with object store in ... ms` log entries. Allow for cold disks and larger datasets when setting `startupProbe.periodSeconds × startupProbe.failureThreshold`, deployment progress deadlines, and any sidecar probes. Readiness after binding does not establish that all DataStore partitions loaded without errors.
+
+### Speculative Startup Hydration
+
+Blob and Cid prefixes are always hydrated at startup. Ref prefixes normally hydrate on first access. Speculative hydration loads a namespace's Ref partitions during startup to reduce the latency of its first requests. Merge this application configuration into an existing DataStore deployment:
+
+```yaml
+DataStore:
+  Enabled: true
+  SpeculativeHydrationEnabled: true
+  MaxParallelReconcileTasks: 4
+  MaxParallelHydrationTasks: 4
+
+Namespaces:
+  Policies:
+    my-studio.ddc:
+      OnDemandReplication: false
+      StoragePool: my-studio
+      GcMethod: LastAccess
+      SpeculativelyHydrateOnStartup: true
+      DehydrationIdleThreshold: "00:00:00"
+```
+
+The concurrency values are evaluation starting points. Keep the deployment's writable `DataStore.RootDir`, log/event configuration, object-store mapping, and other namespace settings. Merge the namespace settings into its existing policy; an explicit namespace policy does not inherit a wildcard policy. With Helm, put the DataStore settings under both `config.DataStore` and `worker.config.DataStore`, and the namespace policy under `global.namespaces.Policies`.
+
+The effective opt-in requires `DataStore.SpeculativeHydrationEnabled: true`, which is the default. Turning that global flag off disables speculative Ref startup hydration; it does not disable Blob/Cid startup hydration, request-triggered hydration, or segment-notification processing.
+
+### Memory and Dehydration
+
+`MaxParallelReconcileTasks` limits prefix reconciliation. `MaxParallelHydrationTasks` separately limits startup hydration, across table types and local/remote discovery passes. They do not provide a process-wide limit for every runtime load. In particular, segment notifications can trigger hydration outside the startup limiter. Ref partitions correspond to entire buckets, so a small number of large buckets can still require substantial memory. Size memory for resident partitions, transient replay/rebuild state, concurrent requests, and runtime notification work. `datastore.partition.size` measures stored value bytes, not total process memory.
+
+Use `datastore.startup.reconcile.duration`, `datastore.reconcile.hydration_failures`, and `datastore.partition.load.segments_skipped` together with logs and sample reads. A Ready pod does not prove every partition loaded successfully.
+
+To reclaim idle Ref partitions, enable `DataStore.DehydrationEnabled` and set a positive `DehydrationIdleThreshold` on the namespace. The default threshold is 30 minutes; zero or null prevents dehydration. Blob and Cid partitions remain resident. Effective speculative startup hydration also prevents dehydration for that namespace; with the global speculative gate off, ordinary dehydration eligibility applies again. Dehydration releases memory, not durable segments; a subsequent request pays the reload cost.
+
+## Retention, Refresh, and Rebuilds
+
+DataStore retention differs from Scylla's per-record TTL and last-access tracking. Segment collection uses file/object modification time and the **global** `GC.LastAccessCutoff`, default 14 days. The log service runs this collection independently of `GC.CleanOldRefRecords`, `GC.CleanOldBlobs`, and leader election. Namespace `GcMethod: None` does not exempt DataStore segments from it.
+
+Reads can refresh finalized records whose last log write is more than seven days old. Ref-write/refresh callbacks also refresh their referenced blob records. This keeps active data represented in newer segments. The seven-day refresh threshold is fixed in the current implementation; do not shorten segment retention below it and assume a Scylla-equivalent sliding expiry. A late read or a delayed refresh can have much less than seven days remaining before its backing segment expires.
+
+Collection removes expired segments from local and remote storage. Rebuilding removes records that remain in memory after their segments were collected. With `DeferRebuildToSchedule: true`, the default, that replay waits for `RebuildCron`, default `0 1 * * *`, with up to 900 seconds of per-pod jitter. `Jupiter.ScheduleTimeZone` selects the IANA time zone; empty means UTC. Each pod rebuilds its own state. Setting `DeferRebuildToSchedule: false` returns rebuilds to collection passes and can put expensive replays back into normal serving hours.
+
+Track both `datastore.rebuild.pending_segments` and `datastore.rebuild.pending_age`. Pending age continuing beyond the scheduled interval plus jitter and expected run duration indicates unfinished work. Inspect failed/skipped partitions and memory or storage errors. A healthy process or a `nothing pending` log line alone is not a recovery check for missing data.
+
+## Background Read Refresh
+
+`DataStore.BackgroundReadRefreshEnabled` defaults to `false`. Enable it with a restart to move refreshes triggered by `FindAsync` into hosted workers. `DataStore.BackgroundRefreshConcurrency` defaults to `8`; `DataStore.BackgroundRefreshMaxAttempts` defaults to `8`. Both limits are clamped to at least one and read at startup. Explicit refreshes and ref-write callbacks remain awaited. Hydration and consistent reads still finish before a read returns.
+
+The Galileo comparison still awaits the DataStore read. Only its keep-alive log write and referenced-blob fan-out move off the read latency path. Use attempt duration, completion latency, failures and abandoned work to observe that maintenance cost; ref-read p99 no longer includes it. Background hydration, including resolver reads and nested blob refreshes, does not increment request-path hydration waits.
+
+### Refresh Scheduling and Consistency
+
+Accepted refreshes survive request cancellation. Repeated reads coalesce into one job per partition/key. Failed jobs retry with exponential backoff and jitter (one second initially, capped at one minute). Attempt exhaustion logs an error, increments `datastore.refresh.abandoned`, and releases the partition reservation so a poison key cannot pin an idle partition indefinitely. A small in-memory key/generation marker lets a later read retry a failed callback even if its successful append was replayed with a fresh timestamp. The marker retains no payload and survives dehydration, but not a process restart.
+
+Workers resolve current state under local mutation coordination. A stale read reserves its refresh under the publication lock when selecting the resident response value, before awaiting its consistent Redis read. The worker shares that read result and releases the reservation without appending when Redis reports a different value or tombstone. Pending reads preserve resident records missing from a rebuild's replay, but never replace a replayed update or resurrect a replayed tombstone. Coalesced reads use a concurrent lookup without the publication lock. Read admission uses an atomic reservation; dehydration clears its detached store after publishing the empty replacement and reopening admission.
+
+Redis refreshes skip a known newer recent value, including a tombstone. This is not a distributed compare-and-swap: the existing cross-pod ordering limitations still apply to a write that races the check. No new log format or distributed versioning is introduced.
+
+### Refresh Monitoring and Rollout
+
+The queue has no capacity limit. Monitor `datastore.refresh.pending`, `datastore.refresh.oldest_age` (seconds), process memory and `datastore.partition.size`. `datastore.refresh.attempt_duration` measures each attempt in milliseconds with `outcome=success|failure|cancelled`; `datastore.refresh.completion_latency` measures admission through successful completion, including queueing and retry backoff. Other instruments are `datastore.refresh.active`, `datastore.refresh.failures`, `datastore.refresh.retries`, `datastore.refresh.rejected`, and `datastore.refresh.abandoned`. Rejected and abandoned are cumulative UpDownCounters; warnings/errors also identify the affected table, keyspace, prefix and key. Shutdown drain expiry is reported by an error log, not a one-shot counter that can disappear at process exit.
+
+Before enabling a deployment, configure monitoring for increasing abandoned work, sustained failures or oldest pending age, and drain-expiry/final-flush errors. An initial backlog warning threshold is oldest age above five minutes for ten minutes; tighten it against the actual retention margin and measured steady-state traffic. Alert on abandoned work even when pending count returns to zero. Rejections are expected during shutdown; alert when sustained outside deployments. These are rollout requirements and guidance, not provisioned production monitors.
+
+Roll out to a small deployment first. Compare request tail latency, refresh metrics and memory, and verify normal deployments complete their final flush within platform termination grace. Disable the flag and restart to return read refreshes to the request path.
+
+### Refresh Shutdown and Retention
+
+On shutdown, the table-log poll is cancelled and joined regardless of the host deadline. Refresh draining uses the deadline to cancel queued work and retries, then joins executing callbacks even if they ignore cancellation. Every known log is subsequently flushed unconditionally, even after drain expiry, expiry during an upload, or a different log's upload failure. Kestrel may still be serving: rejected refresh admission emits a warning and increments the rejection metric while returning the already-found record. Flush enumeration follows drain so logs created by completed callbacks are included. Joining a callback that ignores cancellation can exceed the host shutdown deadline; adequate pod termination grace and ingress draining still matter. The final flush cannot run until the callback finishes creating and appending logs. Crashes, forced termination and memory exhaustion can lose pending work; there is no durable queue.
+
+Refresh eligibility remains seven days since the last log write. Segment retention defaults to fourteen days, but a record can already be near expiry when read. Delaying or abandoning work does not reserve remote segments or referenced blobs against GC. Do not treat seven days as a guaranteed queue budget or assume a future read will arrive before expiry.
+
+## Direct DataStore Access and Current Limits
+
+The selectors below make DataStore authoritative for the corresponding interfaces. They are global to the process, not a per-namespace cutover mechanism:
+
+```yaml
+UnrealCloudDDC:
+  ReferencesDbImplementation: DataStore
+  ContentIdStoreImplementation: DataStore
+  BlobIndexImplementation: DataStore
+  BuildStoreImplementation: Scylla
+  ReplicationLogWriterImplementation: Scylla
+  DataStoreImplementation: Redis
+  EventImplementation: Redis
+DataStore:
+  Enabled: true
+```
+
+Keep the storage, Redis, and namespace configuration from the deployment above. This is an evaluation configuration, not feature parity with Scylla. Review these differences before routing existing workloads to it:
+
+| Area | Current DataStore behavior |
+|---|---|
+| Builds and block metadata | The persistent implementation remains Scylla. Selecting DataStore for refs does not replace these stores. |
+| Replication log/state | There is no DataStore selector for `ReplicationLogWriterImplementation`; retain a persistent log backend such as Scylla. |
+| Ref TTL | `UpdateTTL` is unimplemented; writes do not stamp Scylla-style namespace TTL. Keep TTL-dependent builds/symbols on Scylla/Galileo refs. |
+| Ref last access | Separate access timestamps are not maintained. Retention uses segment refresh/collection. Do not enable conventional `CleanOldRefRecords` cleanup against direct DataStore refs. |
+| Blob region discovery | The DataStore blob index reports local presence, not a directory of remote copies. Preserve Scylla/Galileo blob indexing for build namespaces requiring on-demand remote lookup. Keep on-demand replication disabled for DDC. |
+| Blob relationships/statistics | The DataStore blob index does not track incoming ref/blob relationships or bucket statistics. Some enumeration methods are unimplemented. The orphan collector instead checks index presence when reference tracking is unavailable. |
+| Content IDs | One stored blob per mapping is supported; mappings to multiple chunk blobs are rejected. Validate existing content before switching this selector. |
+
+Keep consistency-check features that depend on unsupported enumeration or relationship APIs disabled. For a bounded evaluation, turn off automatic deletion until the selected combination's retention behavior has been validated. Disabling conventional GC does not disable DataStore segment collection.
+
+## Cross-Region Replication
+
+DataStore metadata and payload blobs have separate replication paths. Within a region, instances share Redis and segment storage. Across regions, use a separate regional Redis service and explicitly configure transfers between the regional object stores.
+
+`Version: DataStore` copies retained metadata segments from the source's internal API into the destination's object store and publishes a local segment notification. It currently processes Ref and Cid; it deliberately skips the Blob table even when Blob is listed in `DataStoreTableTypes`. Payload replication populates the local blob index when bytes arrive. Continue to configure a `Version: Blobs` replicator for each payload namespace. It replaces legacy Refs replication. Keep on-demand replication disabled for every namespace serving DDC data.
+
+The DataStore replicator enumerates all source segments for each selected table type and compares segment IDs with the destination. It does not use the Refs snapshot bootstrap. Its saved `LastBucket` is an observational high-water mark, not an incremental transfer filter. `SkipSnapshot` and `PageSize` do not provide Refs-style behavior here.
+
+**Its transfer scope is currently all discovered keyspaces of the selected table types.** `NamespaceToReplicate` identifies the replicator's state/control scope; it does not filter the segment enumeration. Use one DataStore replicator per source/destination relationship and table-type selection, rather than duplicating it per namespace. Both deployments must be configured to resolve the transferred namespaces and storage pools.
+
+For example, this **application configuration** on region B pulls metadata and one namespace's payloads from region A:
+
+```yaml
+Replication:
+  Enabled: true
+  Replicators:
+    - ReplicatorName: region-a-metadata
+      NamespaceToReplicate: my-studio.ddc
+      ConnectionString: "https://region-a-internal.example.com"
+      Version: DataStore
+      DataStoreTableTypes: [Ref, Cid]
+      MaxParallelReplications: 4
+    - ReplicatorName: region-a-ddc-blobs
+      NamespaceToReplicate: my-studio.ddc
+      ConnectionString: "https://region-a-internal.example.com"
+      Version: Blobs
+      MaxParallelReplications: 16
+```
+
+Configure `ServiceCredentials` and an active leader as described in [Replication](replication.md). In Helm, put replicators on the worker under `worker.config.Replication` and use `Namespace` instead of `NamespaceToReplicate`. The current chart does not emit `DataStoreTableTypes`; omitting that option uses the current Ref/Cid behavior. Inspect rendered output instead of assuming every application setting passes through the chart.
+
+The metadata endpoints are internal-only:
+
+| Method | Path | Authorization |
+|---|---|---|
+| GET | `/api/v1/replication-log/datastore/{type}/segments` | Global `ReadTransactionLog` |
+| GET | `/api/v1/replication-log/datastore/{type}/{keyspace}/{prefix}/{segmentId}` | Global `ReadTransactionLog` |
+
+These endpoints use the legacy global authorization handler, which reads `Auth.Acls` directly. A namespace-scoped `Auth.Policies` grant alone is insufficient. Add a narrowly identified replication principal on the source:
+
+```yaml
+Auth:
+  Acls:
+    - Claims: ["role=datastore-replicator"]
+      Actions: [ReadTransactionLog]
+```
+
+In Helm this entry belongs under `global.auth.acls`. Retain the normal namespace-scoped `ReadObject` and `ReadTransactionLog` policies for payload replication. Do not expose the metadata endpoints publicly; their permission permits enumeration and download across keyspaces.
+
+## Migration and Rollback
+
+Galileo is a migration and comparison mechanism, not proof that two complete datasets are identical. New writes are mirrored, and supported comparison reads can repair older records. Records that are never read may remain absent. Ref deletion, bucket/namespace deletion, TTL updates, and last-access updates currently go only to Scylla through Galileo. A cutover must account for stale DataStore records as well as missing ones.
+
+The planned migration has two paths. For a warm cutover, run Galileo for a full window of live data—typically a few weeks—so new writes and read repairs populate DataStore as older cache entries age out. Alternatively, switch directly to an empty DataStore and accept losing the existing cache; clients regenerate the data. Neither path requires a historical backfill tool.
+
+For a warm cutover:
+
+1. Provision segment storage, regional Redis, local disk, and telemetry while keeping the working Scylla deployment authoritative.
+2. Enable DataStore services and Galileo on a bounded deployment. Validate uploads, reads on another pod, segment flushing, and a restart from object storage. Keep comparison reads enabled when measuring DataStore readiness.
+3. Exercise the actual workload: compressed content, large Ref buckets, overwrite/finalize behavior, deletes, retention, and any build operations. Inspect DataStore errors even when Galileo served a successful response.
+4. Keep Galileo running for the full live-data window with comparison reads and repair enabled. Check that required active records and payloads are available through DataStore. A full window is a workload assumption, not a scan: entries that are never read or rewritten may remain absent, and deletion/TTL differences can leave stale records.
+5. Change selectors with a restart only for workloads compatible with the current limits. Keep Scylla for interfaces that still require it.
+
+For a cold cutover, provision empty DataStore state and switch the compatible selectors directly. Expect cache misses and a period of client regeneration; retained payload bytes alone do not preserve their named refs or content-ID mappings. Apply this only to data whose loss is acceptable. Retained builds and symbols still need their supported metadata and payload stores.
+
+Before direct DataStore writes begin, reverting selectors to Scylla restores Scylla serving. After direct writes begin, Scylla may no longer contain the newest state: simply reverting the selector is not a lossless rollback. Establish how those writes will be preserved or replayed before cutover. Do not enable Galileo repair against an older Scylla dataset and assume it repairs in the opposite direction.
+
+## Recovery from Persistent Object Storage and Other Regions
+
+The intended recovery model relies on persistent object storage and surviving regional copies, rather than a separate backup system. Payload and metadata retention still determine which data remains available to recover. Storage persistence does not recreate segments or blobs already deleted by retention or administrative actions.
+
+**Replacing a pod or local disk:** retain the same site identity, namespace policies, and pool-to-bucket mappings. Point `DataStore.RootDir` at a writable directory and allow startup to download retained segments and hydrate them. Keep the regional Redis service available for pending writes. In filesystem mode, preserve local-only segments until they have been uploaded. Do not erase a live DataStore directory as if it were only a payload cache.
+
+**Recovering a region whose object storage survives:** reconnect to that region's buckets and rebuild local state. Restore or reconnect to Scylla for any interfaces still using it; DataStore segments do not contain the Scylla build/block database or its replication-log state. Redis loss can affect the not-yet-flushed write window. Verify actual refs and payloads after startup, including reads through a different pod.
+
+**Building a replacement region from a surviving region:** configure a unique site identity and destination pool mappings, recover the required Scylla metadata through its multi-datacenter setup, and copy retained Ref/Cid segments plus the required payload blobs. The DataStore replicator can discover retained segments regardless of its saved high-water mark. Account for the [seven-day blob replication history and startup/reset window](replication.md#history-window-and-recovery). Falling beyond the retained history misses older uploads; deprecated Refs snapshots should not be used to recover them. Use surviving object-store content or a verified historical transfer path for older payloads before claiming full recovery.
+
+DDC data that is no longer present can be recomputed by clients. Build and symbol data must remain available in persistent storage or another region if it is expected to remain retrievable. Do not remove the surviving source or resume destructive cleanup in a recovering deployment until the required metadata and payloads have been checked together.
+
+## Observability and Routine Operation
+
+DataStore metrics are exported through the normal OpenTelemetry pipeline. `OTEL_TRACE_DATASTORE_REQUESTS=true` additionally enables DataStore spans; metrics do not require that trace flag. Keep `OpenTelemetry.Enabled` enabled to export telemetry.
+
+| Signal | Meaning and use |
+|---|---|
+| `datastore.startup.reconcile.duration` | Startup reconciliation duration in milliseconds; a startup-only histogram may be lost by some collectors. |
+| `datastore.startup.duration`, `datastore.startup.count` | Re-emitted per-operation startup high-water duration in milliseconds and count; distinguish these from a single total startup duration. |
+| `datastore.operation.duration` | Operation latency in milliseconds, labeled by `datastore.operation`; includes flush and refresh work. |
+| `datastore.partition.size` | Resident value bytes by table/keyspace; compare with total process memory. |
+| `datastore.partition.load.duration`, `.entries` | Replay duration and entry count; use load-operation tags to separate hydration and rebuild. |
+| `datastore.partition.load.segments_skipped` | Unreadable segments were skipped. Investigate incomplete state; readiness is insufficient. |
+| `datastore.partition.hydration.waits`, `.wait.duration` | Request-path cold-partition encounters and wait duration in milliseconds. |
+| `datastore.rebuild.pending_segments`, `.pending_age` | Collected segments still reflected in resident state, and oldest pending age in seconds. |
+| `datastore.refresh.pending`, `.oldest_age`, `.abandoned` | Background refresh backlog, age in seconds, and work that exhausted retries. |
+| `datastore-replication.attempts`, `.active` | Replicator attempts and transferred-segment measurements; use completion logs and actual reads to establish progress. |
+
+Useful log events include segment flush/upload failures, the Redis flush-lock expiry warning, skipped segment reads, failed startup hydrations, scheduled rebuild failures, and final-flush errors. A DataStore error swallowed by Galileo still matters to migration readiness. Existing-data differences during population are not by themselves evidence of a service regression; track whether the required dataset becomes complete.
+
+For shutdown, drain incoming traffic and allow refresh work and final segment flushing to finish before platform termination. Graceful shutdown attempts to flush every known log after refresh draining. A forced kill can prevent completion. Size pod grace periods using measured worst-case drain and flush times, and verify the worker's rendered pod spec rather than relying on the API's value.
+
+Treat implementation selectors, log/event implementations, enabled services, and in-memory representation changes as restart-required. `CompactPartitionsEnabled` is captured for a table's lifetime; background refresh admission/worker settings also require a restart. Some settings use live options, but that does not make changing the storage topology of a running process supported.
+
+## DataStore Settings
+
+These are the current compiled defaults. Apply deployment-specific values in the application `DataStore` section, or in both `config.DataStore` and `worker.config.DataStore` with Helm.
+
+| Key | Default | Effect |
+|---|---|---|
+| `Enabled` | `false` | Starts DataStore maintenance services; does not change metadata selectors by itself. |
+| `RootDir` | empty | Writable local directory for segment state and staging, including Redis mode. |
+| `PendingValueTTLSeconds` | `3600` | Redis recent-value lifetime; separate from pending segment expiry. |
+| `MaxParallelReconcileTasks` | CPU count | Startup prefix reconciliation concurrency; `-1` allows unlimited parallelism. |
+| `MaxParallelHydrationTasks` | CPU count | Startup hydration concurrency; zero or less removes this limit. |
+| `SpeculativeHydrationEnabled` | `true` | Global gate for namespace-opted-in Ref startup hydration. |
+| `DehydrationEnabled` | `false` | Enables idle Ref partition eviction using namespace policies. |
+| `CompactPartitionsEnabled` | `true` | Compact in-memory representation for compatible tables; restart required. |
+| `PartitionMergeDeltaBytesBudget` | `536870912` | Pending-write byte budget before folding a compact partition; zero or less disables this byte bound. |
+| `PartitionMergeMaxEntries` | `131072` | Pending-entry ceiling before a compact partition fold. |
+| `PartitionMergeMinEntries` | `4096` | Minimum pending-entry threshold for the fold cadence. |
+| `SegmentReadEntryBatchSize` | `64` | Entry batching during replay; bounded by the reader. |
+| `SegmentReadAheadEnabled` | `true` | Prefetches the next segment during ordered replay. |
+| `DeferRebuildToSchedule` | `true` | Defers the in-memory rebuild after segment collection to the cron pass. |
+| `RebuildCron` | `0 1 * * *` | Rebuild schedule in `Jupiter.ScheduleTimeZone`. |
+| `RebuildJitterSeconds` | `900` | Per-pod scheduling jitter window. |
+| `BackgroundReadRefreshEnabled` | `false` | Runs read-triggered keep-alive refreshes through hosted workers; restart required. See [background read refresh](#background-read-refresh). |
+| `BackgroundRefreshConcurrency` | `8` | Concurrent refresh chains; minimum one, read at startup. |
+| `BackgroundRefreshMaxAttempts` | `8` | Attempts per admitted refresh; minimum one, read at startup. |
+
+Tune from measurements. Lower startup hydration concurrency when transient memory is the limiting factor; enable Ref dehydration only when the cost of subsequent cold reads is acceptable. Increasing merge budgets reduces the frequency of whole-partition folds at the cost of more pending state. Higher concurrency does not remove the need for memory and disk headroom.

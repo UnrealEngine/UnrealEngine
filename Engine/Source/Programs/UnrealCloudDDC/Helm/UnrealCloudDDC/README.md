@@ -49,12 +49,12 @@ A example could look a bit like this:
 
 
 ## Authentication setup
-See the Authentication section in readme.md under the UnrealCloudDDC root for a example of how to setup authentication with namespaces
+See [Authentication and Authorization](../../docs/authentication.md) for identity-provider and namespace-permission configuration.
 
 
 ## Scylla configuration
 
-Setting up scylla is documented in the readme.md in the UnrealCloudDDC root.
+See [ScyllaDB storage setup](../../docs/storage-backends.md#scylladb-recommended) and the [Scylla configuration reference](../../docs/configuration.md#scylla).
 
 Scylla will require a connection string of where to connect to. Notice that scylla will find the layout of the cluster itself so you only need to point it to one node and it will find the best nodes to query. Example: `Contact Points=your-scylla-dns.your-domain.com;;Default Keyspace=jupiter;`
 
