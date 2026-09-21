@@ -1926,7 +1926,8 @@ bool CanTickPython()
 	}
 
 	// Do not tick into Python when it may not be safe to call back into C++
-	if (UE::IsSavingPackage() || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
+	// Note: IsInAsyncLoadingThread() also includes running loader tasks on the GT, where calling back into Python may trigger a recursive load request
+	if (UE::IsSavingPackage() || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad || IsInAsyncLoadingThread())
 	{
 		return false;
 	}
