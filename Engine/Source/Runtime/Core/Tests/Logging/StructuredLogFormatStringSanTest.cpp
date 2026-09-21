@@ -51,8 +51,7 @@ TEST_CASE("Core::Logging::StructuredLogFormatStringSan", "[Core][Logging][Struct
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A}", Standard, 42));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A} {B}", Standard, 1, 2));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A} {B} {C}", Standard, 1, 2, 3));
-		// Field names may start with a digit or be a single character.
-		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{0}", Standard, 1));
+		// A field name may be a single character.
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{X}", Standard, 1));
 		// Mid-name digits, underscores, and mixed case.
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{Count123}", Standard, 1));
@@ -111,9 +110,22 @@ TEST_CASE("Core::Logging::StructuredLogFormatStringSan", "[Core][Logging][Struct
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingUnderscoreInField, "{_Foo}", Standard));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingUnderscoreInField, "{_}", Standard));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingUnderscoreInField, "{__Double}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingUnderscoreInField, "{A}", Standard, Named<"A">, 1, Named<"_B">, 2));
 		// Underscores after the first character are fine.
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{X_}", Standard, 1));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{X__Y}", Standard, 1));
+	}
+
+	SECTION("Parse Error — LeadingDigitInField")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingDigitInField, "{0}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingDigitInField, "{1} then {0}", Standard, 1, 2));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingDigitInField, "{9Lives}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingDigitInField, "{0}", Localized, Named<"0">, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingDigitInField, "{A}", Standard, Named<"A">, 1, Named<"2">, 2));
+		// Digits after the first character are fine.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{X0}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{X0Y1}", Standard, 1));
 	}
 
 	SECTION("Parse Error — SubObjectPathNotAllowed")
@@ -411,6 +423,8 @@ TEST_CASE("Core::Logging::StructuredLogFormatStringSan", "[Core][Logging][Struct
 	SECTION("Parse Error — Nested Field Name Rules")
 	{
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingUnderscoreInField, "{A:{_W}f}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingDigitInField, "{A:{1}f}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingDigitInField, "{A:.{2}f}", Standard));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::EmptyField, "{A:{}f}", Standard));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::SubObjectPathNotAllowed, "{A:{W/X}f}", Standard));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::ArrayIndexNotAllowed, "{A:{W[0]}f}", Standard));

@@ -519,7 +519,7 @@ FLogTemplate* FLogTemplate::Create(
 		TEXT("Log fields must be entirely named or entirely anonymous. [[%hs]]"), Format);
 	checkf(bPositional || Algo::AllOf(FieldsView,
 		[](const FLogField& Field) { return *Field.Name && *Field.Name != '_' && FAsciiSet::HasOnly(Field.Name, GValidLogFieldName); }),
-		TEXT("Log field names must match \"[A-Za-z0-9][A-Za-z0-9_]*\" in [[%hs]]."), Format);
+		TEXT("Log field names must match \"[A-Za-z][A-Za-z0-9_]*\" in [[%hs]]."), Format);
 
 	TArray<FLogTemplateOp, TInlineAllocator<16>> Ops;
 
@@ -576,13 +576,13 @@ FLogTemplate* FLogTemplate::Create(
 		const UTF8CHAR* const FieldPathEnd = FAsciiSet::Skip(FieldStart + 1, GValidLogFieldPath);
 		checkf(*FieldPathEnd, TEXT("Log format has an unterminated field reference. Use '{{' to escape '{' if needed. [[%hs]]"), Format);
 		checkf(*FieldPathEnd == '}' || *FieldPathEnd == ':', TEXT("Log format has invalid character '%c' in field name. "
-			"Use '{{' to escape '{' if needed. Names must match \"[A-Za-z0-9][A-Za-z0-9_]*\". [[%hs]]"), *FieldPathEnd, Format);
+			"Use '{{' to escape '{' if needed. Names must match \"[A-Za-z][A-Za-z0-9_]*\". [[%hs]]"), *FieldPathEnd, Format);
 
 		// FieldLen measures {Name} for a plain reference and {Name: for a reference with a format
 		// specifier, which keeps the name at (FieldStart + 1, FieldLen - 2) in both cases.
 		const int32 FieldLen = UE_PTRDIFF_TO_INT32(FieldPathEnd + 1 - FieldStart);
 		checkf(FieldStart[1] != '_', TEXT("Log format uses reserved field name '%s' with leading '_'. "
-			"Names must match \"[A-Za-z0-9][A-Za-z0-9_]*\". [[%hs]]"),
+			"Names must match \"[A-Za-z][A-Za-z0-9_]*\". [[%hs]]"),
 			*WriteToString<32>(MakeStringView(FieldStart + 1, FieldLen - 2)), Format);
 
 		// SpecLen measures the specifier text plus the closing brace, so the OpName/OpPath skip
@@ -716,14 +716,14 @@ FLogTemplate* FLogTemplate::CreateLocalized(
 		const UTF8CHAR* const FieldPathEnd = FAsciiSet::Skip(FieldStart + 1, GValidLogFieldPath);
 		checkf(*FieldPathEnd, TEXT("Log format has an unterminated field reference. Use '`{' to escape '{' if needed. [[%hs]]"), Format);
 		checkf(*FieldPathEnd == '}' || *FieldPathEnd == ':', TEXT("Log format has invalid character '%c' in field name. "
-			"Use '`{' to escape '{' if needed. Names must match \"[A-Za-z0-9][A-Za-z0-9_]*\". [[%hs]]"),
+			"Use '`{' to escape '{' if needed. Names must match \"[A-Za-z][A-Za-z0-9_]*\". [[%hs]]"),
 			*FieldPathEnd, Format);
 
 		// FieldLen measures {Name} for a plain reference and {Name: for a reference with a format
 		// specifier, which keeps the name at (FieldStart + 1, FieldLen - 2) in both cases.
 		const int32 FieldLen = UE_PTRDIFF_TO_INT32(FieldPathEnd + 1 - FieldStart);
 		checkf(FieldStart[1] != '_', TEXT("Log format uses reserved field name '%s' with leading '_'. "
-			"Names must match \"[A-Za-z0-9][A-Za-z0-9_]*\". [[%hs]]"),
+			"Names must match \"[A-Za-z][A-Za-z0-9_]*\". [[%hs]]"),
 			*WriteToString<32>(MakeStringView(FieldStart + 1, FieldLen - 2)), Format);
 
 		// SpecLen measures the specifier text plus the closing brace, so the OpName/OpPath skip

@@ -18,7 +18,7 @@ namespace UE::Logging::Private { template <TStringLiteral Lit> struct TLogFieldN
  * Mirrors the printf-style UE_VALIDATE_FORMAT_STRING (FormatStringSan.h) but for the
  * structured log grammar: `{FieldName}` references with `{{` / `}}` escapes or backtick
  * escapes for the localized variants. Enforces that:
- *   - Braces are balanced and field names match [A-Za-z0-9][A-Za-z0-9_]*.
+ *   - Braces are balanced and field names match [A-Za-z][A-Za-z0-9_]*.
  *   - Field references may carry a std::format-style specifier: `{Name:Spec}` with
  *     Spec = [[fill]align][sign]['#']['0'][width]['.'precision]['L'][type]. Width and precision
  *     may be dynamic `{FieldName}` references, which consume arguments exactly like
@@ -95,12 +95,27 @@ consteval bool IsFormatSpecType(CharType Ch)
 	return TypeChars.Contains(Ch);
 }
 
-/** True for the characters allowed in a field name: [A-Za-z0-9_]. */
+/** True for the characters allowed after the first character of a field name: [A-Za-z0-9_]. */
 template <typename CharType>
 consteval bool IsFormatFieldNameChar(CharType Ch)
 {
 	constexpr FAsciiSet FieldNameChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
 	return FieldNameChars.Contains(Ch);
+}
+
+/** Returns the status for a field name that starts with Ch, or Ok when the character may lead a name. */
+template <typename CharType>
+consteval EStatus GetFieldNameFirstCharStatus(CharType Ch)
+{
+	if (Ch == '_')
+	{
+		return EStatus::LeadingUnderscoreInField;
+	}
+	if (Ch >= '0' && Ch <= '9')
+	{
+		return EStatus::LeadingDigitInField;
+	}
+	return EStatus::Ok;
 }
 
 /**
@@ -144,9 +159,12 @@ consteval SIZE_T ParseNestedFieldAt(FFormatFields& Fields, SIZE_T Index)
 		{
 			return Fail(EStatus::InvalidDynamicSpecField, NameIndex);
 		}
-		if (Ch == '_' && NameIndex == NameStartIndex)
+		if (NameIndex == NameStartIndex)
 		{
-			return Fail(EStatus::LeadingUnderscoreInField, NameStartIndex);
+			if (const EStatus FirstCharStatus = GetFieldNameFirstCharStatus(Ch); FirstCharStatus != EStatus::Ok)
+			{
+				return Fail(FirstCharStatus, NameStartIndex);
+			}
 		}
 		if (Ch == '/')
 		{
@@ -422,9 +440,12 @@ consteval FFormatFields ParseFormat()
 					bHasSpec = (Ch == ':');
 					break;
 				}
-				if (Ch == '_' && FieldIndex == FieldStartIndex)
+				if (FieldIndex == FieldStartIndex)
 				{
-					return Fail(EStatus::LeadingUnderscoreInField, FieldStartIndex);
+					if (const EStatus FirstCharStatus = GetFieldNameFirstCharStatus(Ch); FirstCharStatus != EStatus::Ok)
+					{
+						return Fail(FirstCharStatus, FieldStartIndex);
+					}
 				}
 				if (Ch == '/')
 				{
@@ -525,6 +546,11 @@ struct TArgumentClassifier<First, Rest...>
 		if constexpr (TGetFieldName<First>::bNamed)
 		{
 			constexpr TStringLiteral Name = TGetFieldName<First>::Name;
+			if (const EStatus FirstCharStatus = GetFieldNameFirstCharStatus(Name.Data[0]); FirstCharStatus != EStatus::Ok)
+			{
+				Fields.Status = FirstCharStatus;
+				return;
+			}
 			if (Fields.FieldBufferLen + Name.Size > UE_ARRAY_COUNT(Fields.FieldBuffer))
 			{
 				Fields.Status = EStatus::FieldNamesTooLong;

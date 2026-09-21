@@ -37,8 +37,12 @@ template <typename FuncType> class TFunctionRef;
  * UE_LOGFMT(LogCore, Warning, "Loading '{Name}' failed with error {Error}",
  *     ("Name", Package->GetName()), ("Error", ErrorCode), ("Flags", LoadFlags));
  *
- * Field names must match "[A-Za-z0-9_]+" and must be unique within this log event.
+ * Field names must match "[A-Za-z][A-Za-z0-9_]*" and must be unique within this log event.
  * Field values will be serialized using SerializeForLog or operator<<(FCbWriter&, FieldType).
+ *
+ * A name cannot begin with a digit. There are no positional identifiers. A field reference such as
+ * {1} would not select the second argument, because every reference binds to the argument at its own
+ * position in order of appearance, exactly as a named reference does. Name the fields instead.
  *
  * Field references support optional std::format-style format specifiers:
  * {Name:[[fill]align][sign][#][0][width][.precision][L][type]} with integer types b B c d o x X,
@@ -89,7 +93,7 @@ template <typename FuncType> class TFunctionRef;
  * UE_LOGFMT_LOC(LogCore, Warning, "LoadingFailed", "Loading '{Name}' failed with error {Error}",
  *     ("Name", Package->GetName()), ("Error", ErrorCode), ("Flags", LoadFlags));
  *
- * Field names must match "[A-Za-z0-9_]+" and must be unique within this log event.
+ * Field names must match "[A-Za-z][A-Za-z0-9_]*" and must be unique within this log event.
  * Field values will be serialized using SerializeForLog or operator<<(FCbWriter&, FieldType).
  * The fields must contain every field referenced by Format. Order is irrelevant and extra fields are permitted.
  *
@@ -262,7 +266,7 @@ public:
 	 *
 	 * The common format string uses '{{' as a literal '{' and uses as a literal '}}'.
 	 * The common format string contains no format specifiers or format argument modifiers.
-	 * The common format string uses field names matching [A-Za-z0-9_]+.
+	 * The common format string uses field names matching [A-Za-z][A-Za-z0-9_]*.
 	 *
 	 * Format specifiers are removed from the format string. A field referenced with a format
 	 * specifier is converted to an object containing the original value in $value, or the original
