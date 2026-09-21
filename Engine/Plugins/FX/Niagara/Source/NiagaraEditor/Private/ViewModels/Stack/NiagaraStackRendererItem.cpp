@@ -105,6 +105,11 @@ const UNiagaraStackRendererItem::FCollectedUsageData& UNiagaraStackRendererItem:
 	return CachedCollectedUsageData.GetValue();
 }
 
+bool UNiagaraStackRendererItem::CanDrag() const
+{
+	return RendererProperties.IsValid();
+}
+
 bool UNiagaraStackRendererItem::CanMoveRendererUp() const
 {
 	if (HasBaseRenderer() || RendererProperties.IsValid() == false)

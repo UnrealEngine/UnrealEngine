@@ -26,6 +26,8 @@ public:
 	NIAGARAEDITOR_API UNiagaraRendererProperties* GetRendererProperties();
 	NIAGARAEDITOR_API const UNiagaraRendererProperties* GetRendererProperties() const;
 
+	TSharedPtr<INiagaraStackRenderersOwner> GetRenderersOwner() const { return RenderersOwner; }
+
 	NIAGARAEDITOR_API void OpenSourceCodeLocation() const;
 
 	NIAGARAEDITOR_API virtual FText GetDisplayName() const override;
@@ -60,6 +62,8 @@ public:
 	virtual bool SupportsRename() const override { return true; }
 
 	virtual bool SupportsStackNotes() const override { return true; }
+
+	NIAGARAEDITOR_API virtual bool CanDrag() const override;
 
 	NIAGARAEDITOR_API bool HasBaseRenderer() const;
 
