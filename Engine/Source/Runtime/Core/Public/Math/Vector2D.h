@@ -15,10 +15,11 @@
 #include "Misc/Crc.h"
 #include "Misc/EngineNetworkCustomVersion.h"
 #include "Misc/Parse.h"
-#include "Serialization/ArchiveVersionHelpers.h"
 #include "Serialization/StructuredArchiveFwd.h"
 
 #include <type_traits>
+
+class FArchive;
 
 #ifdef _MSC_VER
 #pragma warning (push)
@@ -765,37 +766,14 @@ UE_FORCEINLINE_HINT uint32 GetTypeHash(const TVector2<T>& Vector)
 template <typename T>
 CORE_API FArchive& operator<<(FArchive& Ar, TVector2<T>& V);
 
-template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-void operator<<(SlotType Slot, TVector2<float>& V)
-{
-	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	auto Stream = Slot.EnterStream();
-	Stream.EnterElement() << V.X;
-	Stream.EnterElement() << V.Y;
-}
-
-template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-void operator<<(SlotType Slot, TVector2<double>& V)
-{
-	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	auto Stream = Slot.EnterStream();
-	if (!UE::Core::Private::IsLoadingPreLWC(Slot.GetUnderlyingArchive()))
-	{
-		Stream.EnterElement() << V.X;
-		Stream.EnterElement() << V.Y;
-	}
-	else
-	{
-		checkf(Slot.GetUnderlyingArchive().IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float X, Y;
-		Stream.EnterElement() << X;
-		Stream.EnterElement() << Y;
-		V = TVector2<double>(X, Y);
-	}
-}
+/**
+ * Serialize a vector to a structured archive slot.
+ *
+ * @param Slot Structured archive slot.
+ * @param V Vector being serialized.
+ */
+template <typename T>
+CORE_API void operator<<(FStructuredArchiveSlot Slot, TVector2<T>& V);
 
 #if !defined(_MSC_VER) || defined(__clang__)  // MSVC can't forward declare explicit specializations
 template<> CORE_API const FVector2f FVector2f::ZeroVector;

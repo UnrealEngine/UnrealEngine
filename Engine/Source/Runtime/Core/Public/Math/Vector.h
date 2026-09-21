@@ -23,15 +23,15 @@
 #include "Misc/Crc.h"
 #include "Misc/NetworkVersion.h"
 #include "Misc/Parse.h"
-#include "Serialization/ArchiveVersionHelpers.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Serialization/StructuredArchiveFwd.h"
-#include "Serialization/StructuredArchiveNameHelpers.h"
 #include <type_traits>
 
 #if PLATFORM_ENABLE_VECTORINTRINSICS
 #include "Math/VectorRegister.h"
 #endif
+
+class FArchive;
 
 #ifdef _MSC_VER
 #pragma warning (push)
@@ -1236,62 +1236,17 @@ public:
  * @param Ar Serialization Archive.
  * @param V Vector to serialize.
  */
-// Defined out-of-line in VectorSerialization.cpp (with explicit float/double instantiations) so this
-// header does not need Serialization/Archive.h or UObject/ObjectVersion.h.
 template <typename T>
 CORE_API FArchive& operator<<(FArchive& Ar, TVector<T>& V);
 
 /**
- * Structured archive slot serializer for FVector3f.
+ * Structured archive slot serializer for FVector3f / FVector3d.
  *
  * @param Slot Structured archive slot.
  * @param V Vector to serialize.
  */
-
-template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-void operator<<(SlotType Slot, TVector<float>& V)
-{
-	// @warning BulkSerialize: FVector3f is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	auto Record = Slot.EnterRecord();
-	Record << SA_VALUE(TEXT("X"), V.X);
-	Record << SA_VALUE(TEXT("Y"), V.Y);
-	Record << SA_VALUE(TEXT("Z"), V.Z);
-	V.DiagnosticCheckNaN();
-}
-
-/**
- * Structured archive slot serializer for FVector3d.
- *
- * @param Slot Structured archive slot.
- * @param V Vector to serialize.
- */
-
-template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-void operator<<(SlotType Slot, TVector<double>& V)
-{
-	// @warning BulkSerialize: FVector3d is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	auto Record = Slot.EnterRecord();
-
-	if (!UE::Core::Private::IsLoadingPreLWC(Slot.GetUnderlyingArchive()))
-	{
-		Record << SA_VALUE(TEXT("X"), V.X);
-		Record << SA_VALUE(TEXT("Y"), V.Y);
-		Record << SA_VALUE(TEXT("Z"), V.Z);
-	}
-	else
-	{
-		checkf(Slot.GetUnderlyingArchive().IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float X, Y, Z;
-		Record << SA_VALUE(TEXT("X"), X);
-		Record << SA_VALUE(TEXT("Y"), Y);
-		Record << SA_VALUE(TEXT("Z"), Z);
-		V = TVector<double>(X, Y, Z);
-	}
-	V.DiagnosticCheckNaN();
-}
+template <typename T>
+CORE_API void operator<<(FStructuredArchiveSlot Slot, TVector<T>& V);
 
 /* FVector inline functions
  *****************************************************************************/

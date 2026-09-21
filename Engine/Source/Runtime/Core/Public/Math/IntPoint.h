@@ -13,7 +13,6 @@
 #include "Containers/UnrealString.h"
 #include "Templates/TypeHash.h"
 #include "Serialization/StructuredArchiveFwd.h"
-#include "Serialization/StructuredArchiveNameHelpers.h"
 
 namespace UE::Math
 {
@@ -490,19 +489,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Serialize the point.
 	 *
-	 * @param Slot The structured archive slot to serialize into.
-	 * @param Point The point to serialize.
-	 */
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	friend void operator<<(SlotType Slot, TIntPoint& Point)
-	{
-		auto Record = Slot.EnterRecord();
-		Record << SA_VALUE(TEXT("X"), Point.X) << SA_VALUE(TEXT("Y"), Point.Y);
-	}
-
-	/**
-	 * Serialize the point.
-	 *
 	 * @param Ar The archive to serialize into.
 	 * @return true on success, false otherwise.
 	 */
@@ -519,6 +505,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
 };
+
+/**
+ * Serialize the point.
+ *
+ * @param Slot The structured archive slot to serialize into.
+ * @param Point The point to serialize.
+ */
+template <typename IntType>
+CORE_API void operator<<(FStructuredArchiveSlot Slot, TIntPoint<IntType>& Point);
 
 template <typename IntType>
 const TIntPoint<IntType> TIntPoint<IntType>::ZeroValue(0, 0);

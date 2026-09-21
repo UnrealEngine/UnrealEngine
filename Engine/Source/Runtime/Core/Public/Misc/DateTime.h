@@ -801,11 +801,7 @@ public:
 	 * @param Slot The structured archive slot to serialize from or into.
 	 * @param DateTime The date and time value to serialize.
 	 */
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	friend void operator<<(SlotType Slot, FDateTime& DateTime)
-	{
-		return Slot << DateTime.Ticks;
-	}
+	CORE_API friend void operator<<(FStructuredArchiveSlot Slot, FDateTime& DateTime);
 
 	/**
 	 * Gets the hash for the specified date and time.

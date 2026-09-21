@@ -13,7 +13,6 @@
 #include "Containers/UnrealString.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/StructuredArchiveFwd.h"
-#include "Serialization/StructuredArchiveNameHelpers.h"
 
 namespace UE::Math
 {
@@ -629,15 +628,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Ar;
 	}
 
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	friend void operator<<(SlotType Slot, TIntVector3& Vector)
-	{
-		auto Record = Slot.EnterRecord();
-		Record << SA_VALUE(TEXT("X"), Vector.X);
-		Record << SA_VALUE(TEXT("Y"), Vector.Y);
-		Record << SA_VALUE(TEXT("Z"), Vector.Z);
-	}
-
 	template <UE::CSameAs<FArchive> ArchiveType>
 	bool Serialize(ArchiveType& Ar)
 	{
@@ -651,6 +641,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
 };
+
+/**
+ * Serialize the vector.
+ *
+ * @param Slot The structured archive slot to serialize into.
+ * @param Vector The vector to serialize.
+ */
+template <typename IntType>
+CORE_API void operator<<(FStructuredArchiveSlot Slot, TIntVector3<IntType>& Vector);
 
 template <typename IntType>
 const TIntVector3<IntType> TIntVector3<IntType>::ZeroValue(0, 0, 0);
@@ -1167,14 +1166,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Ar;
 	}
 
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	friend void operator<<(SlotType Slot, TIntVector2& Vector)
-	{
-		auto Record = Slot.EnterRecord();
-		Record << SA_VALUE(TEXT("X"), Vector.X);
-		Record << SA_VALUE(TEXT("Y"), Vector.Y);
-	}
-
 	template <UE::CSameAs<FArchive> ArchiveType>
 	bool Serialize(ArchiveType& Ar)
 	{
@@ -1188,6 +1179,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
 };
+
+/**
+ * Serialize the vector.
+ *
+ * @param Slot The structured archive slot to serialize into.
+ * @param Vector The vector to serialize.
+ */
+template <typename IntType>
+CORE_API void operator<<(FStructuredArchiveSlot Slot, TIntVector2<IntType>& Vector);
 
 template <typename IntType>
 const TIntVector2<IntType> TIntVector2<IntType>::ZeroValue(0, 0);
@@ -1788,16 +1788,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Ar;
 	}
 
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	friend void operator<<(SlotType Slot, TIntVector4& Vector)
-	{
-		auto Record = Slot.EnterRecord();
-		Record << SA_VALUE(TEXT("X"), Vector.X);
-		Record << SA_VALUE(TEXT("Y"), Vector.Y);
-		Record << SA_VALUE(TEXT("Z"), Vector.Z);
-		Record << SA_VALUE(TEXT("W"), Vector.W);
-	}
-
 	template <UE::CSameAs<FArchive> ArchiveType>
 	bool Serialize(ArchiveType& Ar)
 	{
@@ -1811,6 +1801,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
 };
+
+/**
+ * Serialize the vector.
+ *
+ * @param Slot The structured archive slot to serialize into.
+ * @param Vector The vector to serialize.
+ */
+template <typename IntType>
+CORE_API void operator<<(FStructuredArchiveSlot Slot, TIntVector4<IntType>& Vector);
 
 template <typename IntType>
 const TIntVector4<IntType> TIntVector4<IntType>::ZeroValue(0, 0, 0, 0);

@@ -13,7 +13,6 @@
 #include "Math/Vector.h"
 #include "Math/Sphere.h"
 #include "Serialization/StructuredArchiveFwd.h"
-#include "Serialization/StructuredArchiveNameHelpers.h"
 
 #ifndef ENABLE_UNINITIALIZED_BOX_DIAGNOSTIC
 #define ENABLE_UNINITIALIZED_BOX_DIAGNOSTIC 0
@@ -680,19 +679,6 @@ public:
 		return Ar;
 	}
 
-	/**
-	 * Serializes the bounding box.
-	 *
-	 * @param Slot The structured archive slot to serialize into.
-	 * @param Box The box to serialize.
-	 */
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	friend void operator<<(SlotType Slot, TBox<T>& Box)
-	{
-		auto Record = Slot.EnterRecord();
-		Record << SA_VALUE(TEXT("Min"), Box.Min) << SA_VALUE(TEXT("Max"), Box.Max) << SA_VALUE(TEXT("IsValid"), Box.IsValid);
-	}
-
 	template <UE::CSameAs<FArchive> ArchiveType>
 	bool Serialize( ArchiveType& Ar )
 	{
@@ -713,6 +699,15 @@ public:
 		return true;
 	}
 };
+
+/**
+ * Serializes the bounding box.
+ *
+ * @param Slot The structured archive slot to serialize into.
+ * @param Box The box to serialize.
+ */
+template <typename T>
+CORE_API void operator<<(FStructuredArchiveSlot Slot, TBox<T>& Box);
 
 /* TBox<T> inline functions
  *****************************************************************************/

@@ -2,6 +2,7 @@
 #include "Misc/DateTime.h"
 #include "CoreGlobals.h"
 #include "Serialization/Archive.h"
+#include "Serialization/StructuredArchive.h"
 #include "HAL/PlatformTime.h"
 #include "Templates/TypeHash.h"
 #include "UObject/PropertyPortFlags.h"
@@ -196,6 +197,12 @@ bool FDateTime::Serialize(FArchive& Ar)
 	Ar << *this;
 
 	return true;
+}
+
+
+void operator<<(FStructuredArchiveSlot Slot, FDateTime& DateTime)
+{
+	Slot << DateTime.Ticks;
 }
 
 

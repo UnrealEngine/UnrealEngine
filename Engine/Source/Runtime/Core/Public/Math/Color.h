@@ -16,7 +16,6 @@
 #include "Misc/Parse.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Serialization/StructuredArchiveFwd.h"
-#include "Serialization/StructuredArchiveNameHelpers.h"
 
 class FArchive;
 class FFloat16Color;
@@ -175,12 +174,7 @@ struct FLinearColor
 		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	friend void operator<<(SlotType Slot, FLinearColor& Color)
-	{
-		auto Record = Slot.EnterRecord();
-		Record << SA_VALUE(TEXT("R"), Color.R) << SA_VALUE(TEXT("G"), Color.G) << SA_VALUE(TEXT("B"), Color.B) << SA_VALUE(TEXT("A"), Color.A);
-	}
+	CORE_API friend void operator<<(FStructuredArchiveSlot Slot, FLinearColor& Color);
 
 	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
 	bool Serialize(SlotType Slot)
@@ -625,11 +619,7 @@ public:
 	}
 
 	// Serializer.
-	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
-	friend void operator<< (SlotType Slot, FColor &Color)
-	{
-		return Slot << Color.DWColor();
-	}
+	CORE_API friend void operator<< (FStructuredArchiveSlot Slot, FColor &Color);
 
 	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
 	bool Serialize(SlotType Slot)
