@@ -3252,6 +3252,12 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 
 			TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType = GeneratedWrappedTypes.FindRef(WrappedDataPair.Key);
 
+			// A deleted asset leaves its type behind as an empty stub with no meta-data, and there is nothing to export for one of those
+			if (GeneratedWrappedType.IsValid() && !GeneratedWrappedType->MetaData.IsValid())
+			{
+				return;
+			}
+
 			if ((InDocGenFlags != EPyOnlineDocsFilterFlags::IncludeAll) && GeneratedWrappedType.IsValid() && OnlineDocsSection.IsValid())
 			{
 				const UField* MetaType = GeneratedWrappedType->MetaData->GetMetaType();

@@ -2269,11 +2269,10 @@ void FPythonScriptPlugin::OnAssetRemoved(const FAssetData& Data)
 	}
 
 	// A Blueprint's type is keyed by its generated class, so the asset path alone never finds it
-	FString GeneratedClassExportPath;
-	if (Data.GetTagValue(FBlueprintTags::GeneratedClassPath, GeneratedClassExportPath))
+	if (Data.FindTag(FBlueprintTags::GeneratedClassPath))
 	{
-		const FSoftObjectPath GeneratedClassPath(GeneratedClassExportPath);
-		if (!GeneratedClassPath.IsNull() && PyWrapperTypeRegistry.HasWrappedTypeForObjectName(GeneratedClassPath))
+		const FSoftObjectPath GeneratedClassPath(FTopLevelAssetPath(AssetPath.GetLongPackageFName(), FName(*(AssetPath.GetAssetName() + TEXT("_C")))));
+		if (PyWrapperTypeRegistry.HasWrappedTypeForObjectName(GeneratedClassPath))
 		{
 			PyWrapperTypeRegistry.RemoveGenerateWrappedTypeForDelete(GeneratedClassPath);
 		}
