@@ -76,6 +76,15 @@ namespace UE::PlayerInputModifierReleaseTest::Private
 		BindPairedAction(InputComponent, ChordedActionName, Counter);
 	}
 
+	static FKey GetCtrlChordKey()
+	{
+#if PLATFORM_MAC
+		return EKeys::LeftCommand;
+#else
+		return EKeys::LeftControl;
+#endif
+	}
+
 	/** Maps BareActionName to G (no modifiers) on the given PlayerInput and binds it as a paired action. */
 	static void SetupBareAction(UPlayerInput* PlayerInput, UInputComponent* InputComponent, FActionCounter& Counter)
 	{
@@ -600,10 +609,10 @@ bool FPlayerInputChordSameUpdateReleaseAndRepressCollisionTest::RunTest(const FS
 
 	TestEqual(TEXT("The re-press's own release must not spuriously re-fire the stale Shift+G chord"), Counter.ReleasedCount, 1);
 
-	// Frame 4: press Ctrl+G. Ctrl+G and Shift+G don't mask each other (disjoint modifier sets), so this can
+	// Frame 4: press Ctrl+G (Cmd+G on Mac). Ctrl+G and Shift+G don't mask each other (disjoint modifier sets), so this can
 	// only be blocked by CapturingChord still being stuck on the Shift+G chord from the collision - which
 	// requires the collision's release dispatch to have cleared it, not just fired it.
-	PlayerInput->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftControl, IE_Pressed, 1.0f));
+	PlayerInput->InputKey(FInputKeyEventArgs::CreateSimulated(GetCtrlChordKey(), IE_Pressed, 1.0f));
 	PlayerInput->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::G, IE_Pressed, 1.0f));
 	PlayerInput->ProcessInputStack(InputStack, DeltaTime, /*bGamePaused=*/false);
 
