@@ -198,6 +198,8 @@ enum class ERigControlType : uint8
     TransformNoScale UMETA(Hidden),
     EulerTransform,
 	ScaleFloat,
+	Max UMETA(Hidden),
+	Invalid = Max UMETA(Hidden),
 };
 
 UENUM(BlueprintType)

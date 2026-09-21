@@ -436,6 +436,15 @@ struct FRigUnit_HierarchyAddElement : public FRigUnit_DynamicHierarchyBaseMutabl
 
 	virtual ERigElementType GetElementTypeToSpawn() const { return ERigElementType::None; }
 
+	/**
+	 * The control type the unit spawns, where GetElementTypeToSpawn is Control. Unset otherwise.
+	 *
+	 * Declared here rather than on FRigUnit_HierarchyAddControlElement because an animation channel is a
+	 * control spawned by a unit outside that subtree, and a caller asking what a unit promises should not
+	 * have to know which of the two shapes produced it.
+	 */
+	virtual ERigControlType GetControlTypeToSpawn() const { return ERigControlType::Invalid; }
+
 	/*
 	 * The parent of the new element to add
 	 */
@@ -682,7 +691,7 @@ public:
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
-	virtual ERigControlType GetControlTypeToSpawn() const { return ERigControlType::Bool; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Bool; }
 
 	/*
 	 * The offset transform of the new control
@@ -1305,6 +1314,7 @@ struct FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddE
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Bool; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1365,6 +1375,7 @@ struct FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAdd
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Float; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1412,6 +1423,7 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_Hierarc
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::ScaleFloat; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1459,6 +1471,7 @@ struct FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyA
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Integer; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1529,6 +1542,7 @@ struct FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_Hierarchy
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Vector2D; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1598,6 +1612,9 @@ struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAd
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
 
+	// Position rather than Vector, matching what Execute passes to AddAnimationChannel.
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Position; }
+
 	/*
 	 * The initial value of the new animation channel
 	 */
@@ -1644,6 +1661,7 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_Hierar
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Scale; }
 
 	/*
 	 * The initial value of the new animation channel
@@ -1713,6 +1731,7 @@ struct FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyA
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const override { return ERigElementType::Control; }
+	virtual ERigControlType GetControlTypeToSpawn() const override { return ERigControlType::Rotator; }
 
 	/*
 	 * The initial value of the new animation channel
