@@ -120,7 +120,7 @@ FAutoConsoleVariableRef CVarFlushRenderingPerPackage(
 // Preserving a copy of bulkdata is only required when the packages being unloaded are part of a rename (see FUnloadPackageParams::bPreserveCopyOfBulkData)
 // It can be very slow to load data, so it is opt-in per call site.
 // Setting this CVar to true restores the old behavior of always preserving bulkdata in UnloadPackages.
-static bool bAlwaysPreserveCopyOfBulkDataOnUnload = true;
+static bool bAlwaysPreserveCopyOfBulkDataOnUnload = false;
 FAutoConsoleVariableRef CVarAlwaysPreserveCopyOfBulkDataOnUnload(
 	TEXT("PackageTools.UnloadPackages.AlwaysPreserveCopyOfBulkData"),
 	bAlwaysPreserveCopyOfBulkDataOnUnload,
@@ -643,14 +643,15 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				bResult = true;
 			}
 
-			// Calling ::ResetLoaders now will force any bulkdata objects still attached to the FLinkerLoad to load
-			// their payloads into memory. If we don't call this now, then the version that will be called during
-			// garbage collection will cause the bulkdata objects to be invalidated rather than loading the payloads 
-			// into memory.
-			// This might seem odd, but if the package we are unloading is being renamed, then the inner UObjects will
-			// be moved to the newly named package rather than being garbage collected and so we need to make sure that
-			// their bulkdata objects remain valid, otherwise renamed packages will not save correctly and cease to function.
-			// Resetting loaders is very slow, so only do it when the caller asked to preserve bulkdata (renames) or the CVar forces it.
+			// Resetting the loaders now forces every bulkdata still attached to a linker to load its payload into
+			// memory, which is expensive. It is only required when the inner UObjects are going to outlive their
+			// linker, because the ::Detach that garbage collection performs below (via UPackage::FinishDestroy)
+			// invalidates bulkdata rather than loading it. A rename is that case: the objects are moved into the
+			// newly named package rather than being collected, and their bulkdata has to stay valid or the renamed
+			// package will not save correctly and ceases to function.
+			//
+			// When nothing needs to outlive the linker we defer to the pass after the collect instead, which only
+			// has to deal with the packages that survived.
 			if (Params.bPreserveCopyOfBulkData || UE::UnrealEd::PackageTools_Private::bAlwaysPreserveCopyOfBulkDataOnUnload)
 			{
 				ResetLoaders(TArray<UObject*>(PackagesToUnload.Array()));
@@ -694,6 +695,16 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				FlushRenderingCommands();
 			}
 
+			// The packages are rooted until after this first collect, so only the second one can destroy them. Keep
+			// weak references so the pass after that can tell which are still alive without dereferencing pointers
+			// to collected packages.
+			TArray<TWeakObjectPtr<UPackage>> WeakPackagesToUnload;
+			WeakPackagesToUnload.Reserve(PackagesToUnload.Num());
+			for (UPackage* PackageToUnload : PackagesToUnload)
+			{
+				WeakPackagesToUnload.Add(PackageToUnload);
+			}
+
 			// Collect garbage.
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
@@ -713,6 +724,25 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(ReachabilityCallbackHandle);
 
 			CollectGarbage( GARBAGE_COLLECTION_KEEPFLAGS );
+
+			// Anything still alive here was not collected, so it kept its linker and therefore the editor's handle
+			// on its package file. Callers go on to delete or overwrite those files (deleting World Partition actors
+			// is the case that surfaced this), which fails with a sharing violation while a handle is open, so the
+			// loaders have to be reset now. The payloads are loaded rather than invalidated because these objects
+			// are still in use.
+			TArray<UObject*> SurvivingPackages;
+			for (const TWeakObjectPtr<UPackage>& WeakPackage : WeakPackagesToUnload)
+			{
+				if (UPackage* SurvivingPackage = WeakPackage.Get())
+				{
+					SurvivingPackages.Add(SurvivingPackage);
+				}
+			}
+
+			if (!SurvivingPackages.IsEmpty())
+			{
+				ResetLoaders(SurvivingPackages);
+			}
 
 			// Update the actor browser if a script package was unloaded
 			if ( bScriptPackageWasUnloaded )
