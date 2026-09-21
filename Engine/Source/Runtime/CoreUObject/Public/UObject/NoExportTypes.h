@@ -337,6 +337,7 @@ enum EPixelFormat : uint8
 	PF_ASTC_12x12_NORM_RG,
 	PF_R16G16_SINT,
 	PF_R8G8B8,
+	PF_A2R10G10B10,
 	PF_MAX,
 };
 

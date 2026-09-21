@@ -530,7 +530,7 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 	if (bUpdateColorspace)
 	{
 		const CFStringRef ColorSpaceName = bUseHDR
-			? ((MetalFormat == MTL::PixelFormatRGB10A2Unorm)
+			? ((MetalFormat == MTL::PixelFormatBGR10A2Unorm)
 				? kCGColorSpaceITUR_2100_PQ
 				: kCGColorSpaceExtendedLinearSRGB)
 			: kCGColorSpaceSRGB;

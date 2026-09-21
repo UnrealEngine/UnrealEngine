@@ -1339,14 +1339,14 @@ void FormatData111110(const TInType& In, uint8* Out, uint32& OutByteCount)
 	OutByteCount = 4;
 }
 
-template <typename TInType>
+template <typename TInType, uint32 LowIndex = 0, uint32 HighIndex = 2>
 void FormatData1010102(const TInType& In, uint8* Out, uint32& OutByteCount)
 {
 	uint32* OutTyped = (uint32*)Out;
 	*OutTyped =
-		 (1023u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm10>(In[0]))        |
+		 (1023u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm10>(In[LowIndex]))  |
 		((1023u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm10>(In[1])) << 10) |
-		((1023u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm10>(In[2])) << 20) |
+		((1023u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm10>(In[HighIndex])) << 20) |
 		((   3u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm2> (In[3])) << 30);
 	OutByteCount = 4;
 }
@@ -1377,7 +1377,7 @@ template<typename TInType>
 void InitializeData(const TInType& InData, EPixelFormat InFormat, uint8* OutData, uint32& OutByteCount)
 {
 	// If a new format is added insure that it is either supported here, or at least flagged as not supported
-	static_assert(PF_MAX == 94);
+	static_assert(PF_MAX == 95);
 
 	switch (InFormat)
 	{
@@ -1440,6 +1440,7 @@ void InitializeData(const TInType& InData, EPixelFormat InFormat, uint8* OutData
 		// Custom
 		case PF_FloatRGB:				{ FormatData111110<TInType>	(InData, OutData, OutByteCount); } break;
 		case PF_A2B10G10R10:			{ FormatData1010102<TInType>(InData, OutData, OutByteCount); } break;
+		case PF_A2R10G10B10:			{ FormatData1010102<TInType, 2, 0>(InData, OutData, OutByteCount); } break;
 		case PF_FloatR11G11B10:			{ FormatData111110<TInType>	(InData, OutData, OutByteCount); } break;
 		case PF_B5G5R5A1_UNORM:         { FormatData5551<TInType>(InData, OutData, OutByteCount); } break;
 		case PF_R9G9B9EXP5:				{ FormatData9995<TInType>(InData, OutData, OutByteCount); }	break;

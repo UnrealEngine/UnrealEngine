@@ -582,7 +582,7 @@ bool ShouldWriteAlphaChannel(const FViewInfo& View, const FTonemapInputs& Inputs
 	// @todo: Remove this once Oculus fix the bug in their runtime that requires alpha here.
 	const bool bIsStereo = IStereoRendering::IsStereoEyeView(View);
 	const bool bFormatNeedsAlphaWrite = Format == PF_R9G9B9EXP5;
-	const bool bAlphaIsOnlyTwoBitsSoAvoidClear = Format == PF_A2B10G10R10;
+	const bool bAlphaIsOnlyTwoBitsSoAvoidClear = Format == PF_A2B10G10R10 || Format == PF_A2R10G10B10;
 	return (Inputs.bWriteAlphaChannel || bIsStereo || bFormatNeedsAlphaWrite || bAlphaIsOnlyTwoBitsSoAvoidClear);
 }
 

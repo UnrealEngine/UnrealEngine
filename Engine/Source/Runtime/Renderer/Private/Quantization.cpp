@@ -30,6 +30,7 @@ FVector3f ComputePixelFormatQuantizationError(EPixelFormat PixelFormat)
 		break;
 
 	case PF_A2B10G10R10:
+	case PF_A2R10G10B10:
 		ColorMantissaBits = FIntVector(10, 10, 10);
 		break;
 

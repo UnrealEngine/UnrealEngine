@@ -147,6 +147,7 @@ FPixelFormatInfo    GPixelFormats[PF_MAX] =
 
 	FPixelFormatInfo(PF_R16G16_SINT,        TEXT("PF_R16G16_SINT"),        1,          1,          1,          4,          4,              1),
 	FPixelFormatInfo(PF_R8G8B8,             TEXT("R8G8B8"),                1,          1,          1,          3,          3,              0),
+	FPixelFormatInfo(PF_A2R10G10B10,        TEXT("A2R10G10B10"),           1,          1,          1,          4,          4,              0),
 };
 
 

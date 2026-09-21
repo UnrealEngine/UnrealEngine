@@ -537,10 +537,30 @@ inline void ConvertRawA2B10G10R10DataToFLinearColor(uint32 Width, uint32 Height,
 		for (uint32 X = 0; X < Width; X++)
 		{
 			*DestPtr = FLinearColor(
-				SrcPtr->R * (1.f / 1023.0f),
-				SrcPtr->G * (1.f / 1023.0f),
-				SrcPtr->B * (1.f / 1023.0f),
-				SrcPtr->A * (1.f / 3.0f)
+				SrcPtr->R * (1.f / 1023.f),
+				SrcPtr->G * (1.f / 1023.f),
+				SrcPtr->B * (1.f / 1023.f),
+				SrcPtr->A * (1.f / 3.f)
+			);
+			++SrcPtr;
+			++DestPtr;
+		}
+	}
+}
+
+inline void ConvertRawA2R10G10B10DataToFLinearColor(uint32 Width, uint32 Height, uint8* In, uint32 SrcPitch, FLinearColor* Out)
+{
+	for (uint32 Y = 0; Y < Height; Y++)
+	{
+		FRHIR10G10B10A2* SrcPtr = (FRHIR10G10B10A2*)(In + Y * SrcPitch);
+		FLinearColor* DestPtr = Out + Y * Width;
+		for (uint32 X = 0; X < Width; X++)
+		{
+			*DestPtr = FLinearColor(
+				SrcPtr->B * (1.f / 1023.f),
+				SrcPtr->G * (1.f / 1023.f),
+				SrcPtr->R * (1.f / 1023.f),
+				SrcPtr->A * (1.f / 3.f)
 			);
 			++SrcPtr;
 			++DestPtr;
@@ -700,6 +720,11 @@ bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint
 		ConvertRawA2B10G10R10DataToFLinearColor(Width, Height, In, SrcPitch, Out);
 		return true;
 	}
+	else if (Format == PF_A2R10G10B10)
+	{
+		ConvertRawA2R10G10B10DataToFLinearColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
 	else if (Format == PF_FloatRGBA)
 	{
 		ConvertRawR16G16B16A16FDataToFLinearColor(Width, Height, In, SrcPitch, Out, InFlags);
@@ -832,6 +857,11 @@ bool ConvertRAWSurfaceDataToFColor(EPixelFormat Format, uint32 Width, uint32 Hei
 	else if (Format == PF_A2B10G10R10)
 	{
 		ConvertRawR10G10B10A2DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else if (Format == PF_A2R10G10B10)
+	{
+		ConvertRawB10G10R10A2DataToFColor(Width, Height, In, SrcPitch, Out);
 		return true;
 	}
 	else if (Format == PF_FloatRGBA) // 16F

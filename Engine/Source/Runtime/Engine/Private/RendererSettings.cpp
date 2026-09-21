@@ -9,6 +9,7 @@
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "RenderUtils.h"
+#include "RHIGlobals.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RendererSettings)
@@ -36,9 +37,15 @@ namespace EDefaultBackBufferPixelFormat
 {
 	EPixelFormat Convert2PixelFormat(EDefaultBackBufferPixelFormat::Type InDefaultBackBufferPixelFormat)
 	{
-		const int32 ValidIndex = FMath::Clamp((int32)InDefaultBackBufferPixelFormat, 0, (int32)DBBPF_MAX - 1);
-		static EPixelFormat SPixelFormat[] = { PF_B8G8R8A8, PF_B8G8R8A8, PF_FloatRGBA, PF_FloatRGBA, PF_A2B10G10R10 };
-		return SPixelFormat[ValidIndex];
+		switch (FromInt(InDefaultBackBufferPixelFormat))
+		{
+			case DBBPF_FloatRGBA:
+				return PF_FloatRGBA;
+			case DBBPF_A2B10G10R10:
+				return GRHIDisplayOutputFormat10Bit;
+			default:
+				return PF_B8G8R8A8;
+		}
 	}
 
 	int32 NumberOfBitForAlpha(EDefaultBackBufferPixelFormat::Type InDefaultBackBufferPixelFormat)

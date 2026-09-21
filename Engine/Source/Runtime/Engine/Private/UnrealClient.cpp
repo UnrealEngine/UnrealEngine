@@ -2876,7 +2876,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FDummyViewport::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	EPixelFormat DummyViewportFormat = bSceneHDREnabled ? GRHIHDRDisplayOutputFormat : PF_A2B10G10R10;
+	const EPixelFormat DummyViewportFormat = bSceneHDREnabled ? GRHIHDRDisplayOutputFormat : GRHIDisplayOutputFormat10Bit;
 	const FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(TEXT("FDummyViewport"))
 		.SetExtent(SizeX, SizeY)

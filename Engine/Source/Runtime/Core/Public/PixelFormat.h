@@ -109,7 +109,8 @@ enum EPixelFormat : uint8
 	PF_ASTC_12x12_NORM_RG	=91,	
 	PF_R16G16_SINT			=92,
 	PF_R8G8B8				=93,
-	PF_MAX					=94,
+	PF_A2R10G10B10			=94,
+	PF_MAX					=95,
 
 	// If updating this enum, remember to update FOREACH_ENUM_EPIXELFORMAT_CORE below.
 };
@@ -214,7 +215,8 @@ template<> COREUOBJECT_API UEnum* StaticEnum<EPixelFormat>();
 	op(PF_ASTC_10x10_NORM_RG) \
 	op(PF_ASTC_12x12_NORM_RG) \
 	op(PF_R16G16_SINT) \
-	op(PF_R8G8B8)
+	op(PF_R8G8B8) \
+	op(PF_A2R10G10B10)
 
 // Defines which channel is valid for each pixel format
 enum class EPixelFormatChannelFlags : uint8

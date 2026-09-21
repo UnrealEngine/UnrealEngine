@@ -195,7 +195,7 @@ TUniquePtr<FImagePixelData> ReadbackPixelData(FRHICommandListImmediate& RHICmdLi
 	// todo: SourceRect is not clipped to Texture bounds
 
 	const EPixelFormat Format = Texture->GetFormat();
-	if (Format != PF_FloatRGBA && Format != PF_A32B32G32R32F && Format != PF_A2B10G10R10 && Format != PF_R8G8B8A8 && Format != PF_B8G8R8A8)
+	if (Format != PF_FloatRGBA && Format != PF_A32B32G32R32F && Format != PF_A2B10G10R10 && Format != PF_A2R10G10B10 && Format != PF_R8G8B8A8 && Format != PF_B8G8R8A8)
 	{
 		return nullptr;
 	}
@@ -229,6 +229,7 @@ TUniquePtr<FImagePixelData> ReadbackPixelData(FRHICommandListImmediate& RHICmdLi
 	}
 
 	case PF_A2B10G10R10:
+	case PF_A2R10G10B10:
 	{
 		FReadSurfaceDataFlags ReadDataFlags(RCM_MinMax);
 		ReadDataFlags.SetLinearToGamma(false);

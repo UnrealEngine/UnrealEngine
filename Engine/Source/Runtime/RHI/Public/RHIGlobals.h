@@ -640,6 +640,9 @@ struct FRHIGlobals
 	/** Format used for the backbuffer when outputting to a HDR display. */
 	EPixelFormat HDRDisplayOutputFormat = PF_FloatRGBA;
 
+	/** Format used for the backbuffer when the default back buffer format setting selects 10-bit color. */
+	EPixelFormat DisplayOutputFormat10Bit = PF_A2B10G10R10;
+
 	/** Counter incremented once on each frame present. Used to support game thread synchronization with swap chain frame flips. */
 	uint64 PresentCounter = 1;
 
@@ -957,6 +960,7 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GRHIVariableRateShadingImageOffsets					   GRHIGlobals.VariableRateShading.ImageOffsets
 #define GRHIVariableRateShadingImageOffsetGranularity		   GRHIGlobals.VariableRateShading.ImageOffsetGranularity
 #define GRHIHDRDisplayOutputFormat                             GRHIGlobals.HDRDisplayOutputFormat
+#define GRHIDisplayOutputFormat10Bit                           GRHIGlobals.DisplayOutputFormat10Bit
 #define GRHIPresentCounter                                     GRHIGlobals.PresentCounter
 #define GRHISupportsArrayIndexFromAnyShader                    GRHIGlobals.SupportsArrayIndexFromAnyShader
 #define GRHISupportsPipelineFileCache                          GRHIGlobals.SupportsPipelineFileCache
