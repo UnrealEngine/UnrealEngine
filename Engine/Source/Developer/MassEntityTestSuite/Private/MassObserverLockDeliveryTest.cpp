@@ -725,6 +725,67 @@ struct FBufferedBatchRemovalLeavesOutEntitiesBeingCreated : FDeliveryTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FBufferedBatchRemovalLeavesOutEntitiesBeingCreated, "System.Mass.Observer.LockDelivery.BufferedBatchRemovalLeavesOutEntitiesBeingCreated");
 
+/**
+ * Releasing a lock replays every buffered notification through one processing context.
+ * Each replayed notification must reach its observers with its own operation, not the first replayed one's.
+ */
+struct FReplayedNotificationsCarryTheirOwnOperation : FDeliveryTestBase
+{
+	struct FReplayedRun
+	{
+		EMassObservedOperation ObserverOperation = EMassObservedOperation::MAX;
+		EMassObservedOperation ContextOperation = EMassObservedOperation::MAX;
+		bool bContextValid = false;
+	};
+
+	// the observer lambdas outlive InstantTest, so what they record lives on the fixture
+	TArray<FReplayedRun> Runs;
+
+	void MakeRecordingObserver(const EMassObservedOperation Operation, const EMassObservedOperationFlags OperationFlags)
+	{
+		UMassTestProcessorBase* Observer = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		// the query does not require the observed fragment, so the Remove observer still matches after the buffered removal replays
+		Observer->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+		Observer->ExecutionFunction = [this, Operation](FMassEntityManager&, FMassExecutionContext& Context)
+			{
+				FReplayedRun& Run = Runs.AddDefaulted_GetRef();
+				Run.ObserverOperation = Operation;
+				if (const FMassObserverExecutionContext* ObserverContext = Context.GetAuxData().GetPtr<FMassObserverExecutionContext>())
+				{
+					Run.ContextOperation = ObserverContext->GetOperationType();
+					Run.bContextValid = ObserverContext->IsValid();
+				}
+			};
+		EntityManager->GetObserverManager().AddObserverInstance(FTestFragment_Float::StaticStruct(), OperationFlags, Observer);
+	}
+
+	virtual bool InstantTest() override
+	{
+		FScopedDeliverRemovalsUnderLock DeliverRemovals(/*bEnable=*/false);
+		MakeRecordingObserver(EMassObservedOperation::AddElement, EMassObservedOperationFlags::AddElement);
+		MakeRecordingObserver(EMassObservedOperation::RemoveElement, EMassObservedOperationFlags::RemoveElement);
+
+		const FMassEntityHandle GainingFloat = EntityManager->CreateEntity(IntsArchetype);
+		const FMassEntityHandle LosingFloat = EntityManager->CreateEntity(FloatsIntsArchetype);
+		Runs.Reset();
+		{
+			TSharedRef<FMassObserverManager::FObserverLock> ObserversLock = EntityManager->GetOrMakeObserversLock();
+			EntityManager->AddFragmentToEntity(GainingFloat, FTestFragment_Float::StaticStruct());
+			EntityManager->RemoveFragmentFromEntity(LosingFloat, FTestFragment_Float::StaticStruct());
+			AITEST_EQUAL("Both operations are buffered by the lock", Runs.Num(), 0);
+		}
+
+		AITEST_EQUAL("Releasing the lock replays both operations", Runs.Num(), 2);
+		for (const FReplayedRun& Run : Runs)
+		{
+			AITEST_TRUE("The replayed observer sees a valid observer context", Run.bContextValid);
+			AITEST_EQUAL("The replayed observer sees its own operation", Run.ContextOperation, Run.ObserverOperation);
+		}
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FReplayedNotificationsCarryTheirOwnOperation, "System.Mass.Observer.LockDelivery.ReplayedNotificationsCarryTheirOwnOperation");
+
 } // namespace UE::Mass::Test::ObserverLockDelivery
 
 UE_ENABLE_OPTIMIZATION_SHIP

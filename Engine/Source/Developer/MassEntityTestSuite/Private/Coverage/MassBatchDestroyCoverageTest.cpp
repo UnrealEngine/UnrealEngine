@@ -22,6 +22,7 @@ namespace UE::Mass::Test::Coverage
 //   * Reserved entities (valid handles, no archetype) are released without observer notification.
 //   * Stale handles are skipped.
 //   * Commands pushed by removal observers get executed.
+//   * Each notification carries its own archetype's types in operation, and each observer runs with its own type current.
 
 struct FBatchDestroyTestBase : FEntityTestBase
 {
@@ -188,30 +189,49 @@ IMPLEMENT_AI_INSTANT_TEST(FBatchDestroy_EmptyAndAllStaleInput, "System.Mass.Cove
 
 /**
  * One BatchDestroyEntities call over two archetypes notifies the removal observers once per archetype through a single processing context.
- * Each notification must reach the processors with its own types in operation, the later archetype carrying more observed types than the first.
+ * Each notification must reach the processors with its own types in operation, the later archetype carrying more observed types than the first,
+ * and each single-type observer must run with its own type as the current one.
  */
 struct FBatchDestroy_TypesInOperationFollowEachArchetype : FEntityTestBase
 {
+	struct FObservedRun
+	{
+		TArray<const UScriptStruct*> TypesInOperation;
+		const UScriptStruct* CurrentType = nullptr;
+	};
+
+	UMassTestProcessorBase* MakeRecordingObserver(TNotNull<const UScriptStruct*> ObservedType, TArray<FObservedRun>& Runs)
+	{
+		UMassTestProcessorBase* Observer = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		Observer->ExecutionFunction = [&Runs](FMassEntityManager&, FMassExecutionContext& Context)
+		{
+			FObservedRun& Run = Runs.AddDefaulted_GetRef();
+			if (const FMassObserverExecutionContext* ObserverContext = Context.GetAuxData().GetPtr<FMassObserverExecutionContext>())
+			{
+				Run.TypesInOperation.Append(ObserverContext->GetTypesInOperation());
+				Run.CurrentType = ObserverContext->IsValid() ? ObserverContext->GetCurrentType() : nullptr;
+			}
+		};
+		EntityManager->GetObserverManager().AddObserverInstance(ObservedType, EMassObservedOperationFlags::Remove, Observer);
+		return Observer;
+	}
+
+	// The notification order follows the entity collections, which is not part of the contract, so the runs are keyed by their type count.
+	static const FObservedRun* FindRunWithTypeCount(const TArray<FObservedRun>& Runs, const int32 TypeCount)
+	{
+		return Runs.FindByPredicate([TypeCount](const FObservedRun& Run) { return Run.TypesInOperation.Num() == TypeCount; });
+	}
+
 	virtual bool InstantTest() override
 	{
 		CA_ASSUME(EntityManager);
 
-		TArray<TArray<const UScriptStruct*>> TypesPerRun;
-		TArray<const UScriptStruct*> CurrentTypePerRun;
-		UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
-		ObserverProcessor->ExecutionFunction = [&TypesPerRun, &CurrentTypePerRun](FMassEntityManager&, FMassExecutionContext& Context)
-		{
-			TArray<const UScriptStruct*>& Types = TypesPerRun.AddDefaulted_GetRef();
-			const UScriptStruct*& CurrentType = CurrentTypePerRun.AddDefaulted_GetRef();
-			if (const FMassObserverExecutionContext* ObserverContext = Context.GetAuxData().GetPtr<FMassObserverExecutionContext>())
-			{
-				Types.Append(ObserverContext->GetTypesInOperation());
-				CurrentType = ObserverContext->IsValid() ? ObserverContext->GetCurrentType() : nullptr;
-			}
-		};
-		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(FTestFragment_Int::StaticStruct(), EMassObservedOperationFlags::Remove, ObserverProcessor);
-		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::Remove, ObserverProcessor);
+		const UScriptStruct* IntType = FTestFragment_Int::StaticStruct();
+		const UScriptStruct* FloatType = FTestFragment_Float::StaticStruct();
+		TArray<FObservedRun> IntObserverRuns;
+		TArray<FObservedRun> FloatObserverRuns;
+		MakeRecordingObserver(IntType, IntObserverRuns);
+		MakeRecordingObserver(FloatType, FloatObserverRuns);
 
 		// The archetype with the single observed type first, so the second notification carries more types than the first.
 		TArray<FMassEntityHandle> Entities;
@@ -219,14 +239,22 @@ struct FBatchDestroy_TypesInOperationFollowEachArchetype : FEntityTestBase
 		Entities.Add(EntityManager->CreateEntity(FloatsIntsArchetype));
 		EntityManager->BatchDestroyEntities(Entities);
 
-		AITEST_EQUAL("The observer runs once per archetype", TypesPerRun.Num(), 2);
-		AITEST_EQUAL("The ints archetype reports its one observed type", TypesPerRun[0].Num(), 1);
-		AITEST_TRUE("The ints archetype reports the int fragment", TypesPerRun[0].Contains(FTestFragment_Int::StaticStruct()));
-		AITEST_EQUAL("The floats and ints archetype reports both observed types", TypesPerRun[1].Num(), 2);
-		AITEST_TRUE("The floats and ints archetype reports the float fragment", TypesPerRun[1].Contains(FTestFragment_Float::StaticStruct()));
-		AITEST_EQUAL("The ints archetype reports a valid current type", CurrentTypePerRun[0], FTestFragment_Int::StaticStruct());
-		AITEST_NOT_NULL("The floats and ints archetype reports a valid current type", CurrentTypePerRun[1]);
-		AITEST_TRUE("The floats and ints archetype's current type is one of its observed types", TypesPerRun[1].Contains(CurrentTypePerRun[1]));
+		AITEST_EQUAL("The int observer runs once per archetype", IntObserverRuns.Num(), 2);
+		AITEST_EQUAL("The float observer runs for the floats and ints archetype only", FloatObserverRuns.Num(), 1);
+
+		const FObservedRun* IntsRun = FindRunWithTypeCount(IntObserverRuns, 1);
+		AITEST_NOT_NULL("The ints archetype reports its one observed type", IntsRun);
+		AITEST_TRUE("The ints archetype reports the int fragment", IntsRun->TypesInOperation.Contains(IntType));
+		AITEST_EQUAL("The int observer runs with the int fragment current for the ints archetype", IntsRun->CurrentType, IntType);
+
+		const FObservedRun* FloatsIntsRunForInt = FindRunWithTypeCount(IntObserverRuns, 2);
+		AITEST_NOT_NULL("The floats and ints archetype reports both observed types to the int observer", FloatsIntsRunForInt);
+		AITEST_TRUE("The floats and ints archetype reports the float fragment to the int observer", FloatsIntsRunForInt->TypesInOperation.Contains(FloatType));
+		AITEST_EQUAL("The int observer runs with the int fragment current for the floats and ints archetype", FloatsIntsRunForInt->CurrentType, IntType);
+
+		const FObservedRun& FloatsIntsRunForFloat = FloatObserverRuns[0];
+		AITEST_EQUAL("The floats and ints archetype reports both observed types to the float observer", FloatsIntsRunForFloat.TypesInOperation.Num(), 2);
+		AITEST_EQUAL("The float observer runs with the float fragment current", FloatsIntsRunForFloat.CurrentType, FloatType);
 		return true;
 	}
 };
