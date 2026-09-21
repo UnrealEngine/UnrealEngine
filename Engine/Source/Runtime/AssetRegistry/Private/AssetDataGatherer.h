@@ -150,6 +150,7 @@ struct FResults
 		VerseFiles.Trim();
 		BlockedFiles.Shrink();
 	}
+	void Append(FResults&& Results);
 };
 
 /**
@@ -163,7 +164,42 @@ struct FResultContext
 	TArray<double> SearchTimes;
 	int32 NumFilesToSearch = 0;
 	int32 NumPathsToSearch = 0;
+	int32 NumResultsToProcess = 0;
 	bool bIsDiscoveringFiles = false;
+};
+
+/**
+ * Gathered package results for a single directory. The gatherer stores these keyed by long package path (e.g. "/Game/Foo") in a 
+ * TDirectoryTree so a scoped ScanPathsSynchronous can extract only the requested directories' results efficiently.
+ */
+struct FDirectoryResults
+{
+	TArray<TUniquePtr<FAssetData>> AssetResults;
+	TArray<TUniquePtr<FAssetData>> AssetResultsForGameThread;
+	TArray<FPackageDependencyData> DependencyResults;
+	TArray<FPackageDependencyData> DependencyResultsForGameThread;
+
+	bool IsEmpty() const
+	{
+		return AssetResults.IsEmpty() && AssetResultsForGameThread.IsEmpty()
+			&& DependencyResults.IsEmpty() && DependencyResultsForGameThread.IsEmpty();
+	}
+
+	int32 Num() const
+	{
+		return AssetResults.Num() + AssetResultsForGameThread.Num()
+			+ DependencyResults.Num() + DependencyResultsForGameThread.Num();
+	}
+};
+
+/**
+ * Restricts GetAndTrimSearchResults/GetPackageResults to only consider results under the specified directories (recursively) 
+ * and specific packages. All other gathered results are left in the gatherer for a later unscoped call. 
+ */
+struct FGatherScope
+{
+	TConstArrayView<FString> RecursiveDirectories;
+	TConstArrayView<FName> Packages;
 };
 
 } // namespace UE::AssetDataGather
@@ -222,16 +258,25 @@ public:
 	/** Returns reference to delegate invoked when search results have been gathered in GetAndTrimSearchResults. */
 	FGatheredResultsEvent& GetGatheredResultsEvent();
 
-	/** Gets search results from the data gatherer. */
-	void GetAndTrimSearchResults(UE::AssetDataGather::FResults& InOutResults,
-		UE::AssetDataGather::FResultContext& OutContext);
+	/**
+	 * Gets search results from the data gatherer. If GatherScope is provided, only results under the scope's
+	 * directories/packages are returned; all other gathered results are left for a later unscoped call. If
+	 * MaxResultsToConsume >= 0 (unscoped only), consumes at most that many asset/dependency results, leaving the rest in
+	 * the gatherer for a later call; this bounds how large the caller's backlog can grow.
+	 */
+	int32 GetAndTrimSearchResults(UE::AssetDataGather::FResults& InOutResults,
+		UE::AssetDataGather::FResultContext& OutContext, const UE::AssetDataGather::FGatherScope* GatherScope = nullptr,
+		int32 MaxResultsToConsume = -1);
 	/** Get diagnostics for telemetry or logging. */
 	FAssetGatherDiagnostics GetDiagnostics();
 	/** Total number of assets loaded from the on-disk cache so far (used to pre-size the registry State
 	 *  before ingestion). Thread-safe; may be 0 before the cache has been consumed or on a cold run. */
 	int32 GetNumAssetsFromDiskCache() const;
-	/** Gets just the Assets, AssetsForGameThread, Dependencies, and DependenciesForGameThread from the data gatherer. */
-	void GetPackageResults(UE::AssetDataGather::FResults& InOutResults);
+	/** Gets just the Assets, AssetsForGameThread, Dependencies, and DependenciesForGameThread from the data
+	 *  gatherer. If GatherScope is provided, only in-scope results are returned; others are left for a later call. If
+	 *  MaxResultsToConsume >= 0 (unscoped only), consumes at most that many results (whole directories at a time). */
+	int32 GetPackageResults(UE::AssetDataGather::FResults& InOutResults,
+		const UE::AssetDataGather::FGatherScope* GatherScope = nullptr, int32 MaxResultsToConsume = -1);
 	/**
 	 * Wait for all monitored assets under the given path to be added to search results.
 	 * Returns immediately if the given path is not monitored.
@@ -547,14 +592,11 @@ private:
 	/** List of files that need to be processed by the search. */
 	TUniquePtr<UE::AssetDataGather::Private::FFilesToSearch> FilesToSearch;
 
-	/** The asset data gathered from the searched files. */
-	TArray<TUniquePtr<FAssetData>> AssetResults;
-	/** Like AssetResults but for assets that must be processed on the game thread */
-	TArray<TUniquePtr<FAssetData>> AssetResultsForGameThread;
-	/** Dependency data gathered from the searched files packages. */
-	TArray<FPackageDependencyData> DependencyResults;
-	/** Like DependencyResults but for assets that must be processed on the game thread */
-	TArray<FPackageDependencyData> DependencyResultsForGameThread;
+	/** Asset and dependency data gathered from the searched files, partitioned by directory (keyed by long package path, e.g. "/Game/Foo") */
+	TDirectoryTree<UE::AssetDataGather::FDirectoryResults> PackageResultsByDirectory;
+	/** Running total of asset/dependency results held in ResultsByDirectory. */
+	int32 NumResultsByDirectory = 0;
+
 	/**
 	 * A list of cooked packages that did not have asset data in them.
 	 * These assets may still contain assets (if they were older for example). 

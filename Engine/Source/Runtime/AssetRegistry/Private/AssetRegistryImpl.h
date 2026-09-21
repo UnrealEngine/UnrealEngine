@@ -921,6 +921,7 @@ public:
 	Impl::FEventContext& EventContext;
 	Impl::FClassInheritanceContext& InheritanceContext;
 	TOptional<TSet<FString>> MountPointsForVerifyAfterGather;
+	const UE::AssetDataGather::FGatherScope* GatherScope = nullptr;
 	double TimingStartTime = -1.;
 	int32 NumGatherFromDiskPending = 0;
 	bool bHandleCompletion = false;
@@ -928,6 +929,7 @@ public:
 	bool bNumGatherFromDiskPendingDirty = true;
 	bool bHadAssetsToProcess = false;
 	bool bIsInGameThread = false;
+	bool bWaitingForCompletion = false;
 };
 
 } // namespace Impl within namespace UE::AssetRegistry

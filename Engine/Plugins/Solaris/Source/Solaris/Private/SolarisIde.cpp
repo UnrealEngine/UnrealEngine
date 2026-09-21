@@ -112,6 +112,9 @@ struct AUTORTFM_DISABLE FAssetUsageVisitor : public uLang::SAstVisitor
 
 	void VisitPackage(const uLang::CAstPackage* Package, const bool bIsUserPackage)
 	{
+		// During boot, we may be compiling while the AR is scanning causing contention, so pause that processing temporarily
+		IAssetRegistry::FPauseBackgroundProcessingScope PauseBackgroundProcessingScope;
+
 		CurrentPackage = Package;
 		bProcessingUserPackages = bIsUserPackage;
 		if (Package->_RootModule && Package->_RootModule->GetAstPackage())

@@ -4137,6 +4137,32 @@ FPreloader GPreloader;
 
 } // namespace UE::AssetDataGather::Private
 
+namespace UE::AssetDataGather
+{
+void FResults::Append(FResults&& Results)
+{
+	Assets.Append(MoveTemp(Results.Assets));
+	AssetsForGameThread.Append(MoveTemp(Results.AssetsForGameThread));
+
+	const TArrayView<FString> PathView = Results.Paths.Compact();
+	Paths.MoveAppendRange(PathView.GetData(), PathView.Num());
+	Results.Paths.Reset();
+
+	Dependencies.Append(MoveTemp(Results.Dependencies));
+	DependenciesForGameThread.Append(MoveTemp(Results.DependenciesForGameThread));
+
+	const TArrayView<FString> CookedPackagesView = Results.CookedPackageNamesWithoutAssetData.Compact();
+	CookedPackageNamesWithoutAssetData.MoveAppendRange(CookedPackagesView.GetData(), CookedPackagesView.Num());
+	Results.CookedPackageNamesWithoutAssetData.Reset();
+
+	const TArrayView<FName> VerseFilesView = Results.VerseFiles.Compact();
+	VerseFiles.MoveAppendRange(VerseFilesView.GetData(), VerseFilesView.Num());
+	Results.VerseFiles.Reset();
+
+	BlockedFiles.Append(MoveTemp(Results.BlockedFiles));
+}
+} // namespace UE::AssetDataGather
+
 static inline int32 GetNumberOfReadTaskThreadsToAllow()
 {
 	using namespace UE::AssetDataGather::Private;
@@ -4374,6 +4400,7 @@ uint32 FAssetDataGatherer::Run()
 
 			UE::FEventCountToken WaitToken = GatherStateChanged.PrepareWait();
 			bool bStillIdle = false;
+			// If we are still idle and there is no pending work to process, sleep
 			if (ShouldBackgroundGatherThreadPauseGathering(bStillIdle))
 			{
 				const bool bInitialSearchCompleted = bIsInitialSearchCompleted.load(std::memory_order_relaxed);
@@ -4864,7 +4891,6 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			// that batchcount.
 			LocalWaitBatchDirectories = *WaitBatchDirectories;
 		}
-		DependencyResults.Reserve(FilesToSearch->GetNumAvailable() + DependencyResults.Num());
 		FilesToSearch->PopFront(LocalFilesToSearch, FilesToSearch->GetNumAvailable());
 		FilesToSearch->PopPriorityDirectories(LocalPriorityDirectories);
 
@@ -5155,11 +5181,63 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
-		// Submit the results into the thread-shared lists
-		AssetResults.Append(MoveTemp(LocalAssetResults));
-		AssetResultsForGameThread.Append(MoveTemp(LocalAssetResultsForGameThread));
-		DependencyResults.Append(MoveTemp(LocalDependencyResults));
-		DependencyResultsForGameThread.Append(MoveTemp(LocalDependencyResultsForGameThread));
+		// Submit the results into the thread-shared, directory-partitioned tree
+		{
+			TStringBuilder<256> KeyBuilder;
+			FName CachedAssetDir;
+			UE::AssetDataGather::FDirectoryResults* CachedAssetDirResults = nullptr;
+			auto FindOrAddAssetDirResults = [this, &KeyBuilder, &CachedAssetDir, &CachedAssetDirResults](FName PackagePath)
+				-> UE::AssetDataGather::FDirectoryResults&
+			{
+				if (CachedAssetDirResults && PackagePath == CachedAssetDir)
+				{
+					return *CachedAssetDirResults;
+				}
+				KeyBuilder.Reset();
+				PackagePath.AppendString(KeyBuilder);
+
+				CachedAssetDirResults = &PackageResultsByDirectory.FindOrAdd(KeyBuilder.ToView());
+				CachedAssetDir = PackagePath;
+				return *CachedAssetDirResults;
+			};
+			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResults)
+			{
+				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
+				DirectoryResults.AssetResults.Add(MoveTemp(AssetData));
+			}
+			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread)
+			{
+				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
+				DirectoryResults.AssetResultsForGameThread.Add(MoveTemp(AssetData));
+			}
+
+			FString CachedDepDir;
+			UE::AssetDataGather::FDirectoryResults* CachedDepDirResults = nullptr;
+			auto FindOrAddDependencyDirResults = [this, &KeyBuilder, &CachedDepDir, &CachedDepDirResults](FName PackageName)
+				-> UE::AssetDataGather::FDirectoryResults&
+			{
+				KeyBuilder.Reset();
+				PackageName.AppendString(KeyBuilder);
+				FStringView DirView = FPathViews::GetPath(KeyBuilder.ToView());
+				if (!CachedDepDir.IsEmpty() && FStringView(CachedDepDir).Equals(DirView, ESearchCase::IgnoreCase))
+				{
+					return *CachedDepDirResults;
+				}
+				CachedDepDirResults = &PackageResultsByDirectory.FindOrAdd(DirView);
+				CachedDepDir = DirView;
+				return *CachedDepDirResults;
+			};
+			for (FPackageDependencyData& DependencyData : LocalDependencyResults)
+			{
+				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResults.Add(MoveTemp(DependencyData));
+			}
+			for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread)
+			{
+				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResultsForGameThread.Add(MoveTemp(DependencyData));
+			}
+			NumResultsByDirectory += LocalAssetResults.Num() + LocalAssetResultsForGameThread.Num()
+				+ LocalDependencyResults.Num() + LocalDependencyResultsForGameThread.Num();
+		}
 		CookedPackageNamesWithoutAssetDataResults.Append(MoveTemp(LocalCookedPackageNamesWithoutAssetDataResults));
 		VerseResults.Append(MoveTemp(LocalVerseResults));
 		BlockedResults.Append(MoveTemp(LocalBlockedResults));
@@ -5339,8 +5417,8 @@ void FAssetDataGatherer::AddToCache(FName PackageName, FDiskCachedAssetData* Dis
 	}
 }
 
-void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& InOutResults,
-	UE::AssetDataGather::FResultContext& OutContext)
+int32 FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& InOutResults,
+	UE::AssetDataGather::FResultContext& OutContext, const UE::AssetDataGather::FGatherScope* GatherScope, int32 MaxResultsToConsume)
 {
 	auto MoveAppendRangeToRingBuffer = [](auto& InOutRingBuffer, auto& InArray)
 	{
@@ -5349,15 +5427,13 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 	};
 
 	// GetPackageResults takes its own lock.
-	GetPackageResults(InOutResults);
+	const int32 NumConsumed = GetPackageResults(InOutResults, GatherScope, MaxResultsToConsume);
 
 	bool bNeedsShrink = false;
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
 		MoveAppendRangeToRingBuffer(InOutResults.Paths, DiscoveredPaths);
-
-
 		MoveAppendRangeToRingBuffer(InOutResults.CookedPackageNamesWithoutAssetData, CookedPackageNamesWithoutAssetDataResults);
 		MoveAppendRangeToRingBuffer(InOutResults.VerseFiles, VerseResults);
 
@@ -5369,10 +5445,12 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 
 		OutContext.NumFilesToSearch = FilesToSearch->Num() + NumUncachedAssetFilesOutstanding;
 		OutContext.NumPathsToSearch = NumPathsToSearchAtLastSyncPoint;
+		OutContext.NumResultsToProcess = NumResultsByDirectory;
 		OutContext.bIsDiscoveringFiles = !bDiscoveryIsComplete;
 
 		// Idle means no more work OR we are blocked on external events, but complete means no more work period.
-		bool bLocalIsComplete = bIsIdle && FilesToSearch->Num() == 0;
+		// Ensure we only mark as complete when we have had all directory results gathered.
+		bool bLocalIsComplete = bIsIdle && FilesToSearch->Num() == 0 && PackageResultsByDirectory.IsEmpty();
 		if (bLocalIsComplete && !bIsComplete)
 		{
 			bIsComplete = true;
@@ -5396,6 +5474,8 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 	{
 		GatheredResultsEvent.Broadcast(InOutResults);
 	}
+
+	return NumConsumed;
 }
 
 FAssetGatherDiagnostics FAssetDataGatherer::GetDiagnostics()
@@ -5410,32 +5490,159 @@ FAssetGatherDiagnostics FAssetDataGatherer::GetDiagnostics()
 	return Diag;
 }
 
-void FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOutResults)
+int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOutResults,
+	const UE::AssetDataGather::FGatherScope* GatherScope, int32 MaxResultsToConsume)
 {
+	using namespace UE::AssetDataGather;
+
 	FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
-	for (TUniquePtr<FAssetData>& AssetData : AssetResults)
+	auto GatherDirectoryResults = [&InOutResults](FDirectoryResults& DirectoryResults)
 	{
-		InOutResults.Assets.Add(AssetData->PackageName, MoveTemp(AssetData));
-	}
-	AssetResults.Reset();
-	for (TUniquePtr<FAssetData>& AssetData : AssetResultsForGameThread)
+		for (TUniquePtr<FAssetData>& AssetData : DirectoryResults.AssetResults)
+		{
+			InOutResults.Assets.Add(AssetData->PackageName, MoveTemp(AssetData));
+		}
+		for (TUniquePtr<FAssetData>& AssetData : DirectoryResults.AssetResultsForGameThread)
+		{
+			InOutResults.AssetsForGameThread.Add(AssetData->PackageName, MoveTemp(AssetData));
+		}
+		for (FPackageDependencyData& DependencyData : DirectoryResults.DependencyResults)
+		{
+			FName PackageName = DependencyData.PackageName;
+			InOutResults.Dependencies.Add(PackageName, MoveTemp(DependencyData));
+		}
+		for (FPackageDependencyData& DependencyData : DirectoryResults.DependencyResultsForGameThread)
+		{
+			FName PackageName = DependencyData.PackageName;
+			InOutResults.DependenciesForGameThread.Add(PackageName, MoveTemp(DependencyData));
+		}
+		DirectoryResults.AssetResults.Reset();
+		DirectoryResults.AssetResultsForGameThread.Reset();
+		DirectoryResults.DependencyResults.Reset();
+		DirectoryResults.DependencyResultsForGameThread.Reset();
+	};
+
+	if (!GatherScope)
 	{
-		InOutResults.AssetsForGameThread.Add(AssetData->PackageName, MoveTemp(AssetData));
+		if (MaxResultsToConsume < 0)
+		{
+			// Gather all results
+			const int32 NumConsumed = NumResultsByDirectory;
+			for (TDirectoryTree<FDirectoryResults>::FIterator It = PackageResultsByDirectory.CreateIterator(); It; ++It)
+			{
+				GatherDirectoryResults((*It).Value);
+			}
+			PackageResultsByDirectory.Empty();
+			NumResultsByDirectory = 0;
+			return NumConsumed;
+		}
+
+		// Bound gather. Gather whole directories (so a directory is never split) until we have moved to at least MaxResultsToConsume results
+		int32 NumConsumed = 0;
+		TArray<FString> DirsToRemove;
+		for (TDirectoryTree<FDirectoryResults>::FIterator It = PackageResultsByDirectory.CreateIterator();
+			It && NumConsumed < MaxResultsToConsume; ++It)
+		{
+			FDirectoryResults& DirectoryResults = (*It).Value;
+			NumConsumed += DirectoryResults.Num();
+			GatherDirectoryResults(DirectoryResults);
+			DirsToRemove.Emplace((*It).Key);
+		}
+		for (const FString& Directory : DirsToRemove)
+		{
+			PackageResultsByDirectory.Remove(Directory);
+		}
+		NumResultsByDirectory -= NumConsumed;
+		return NumConsumed;
 	}
-	AssetResultsForGameThread.Reset();
-	for (FPackageDependencyData& DependencyData : DependencyResults)
+
+	// When we have a GatherScope, gather requested packages and directories (recursively)
+	int32 NumConsumed = 0;
+	TArray<FString> DirsToRemove;
+	TStringBuilder<256> PathBuilder;
+	for (const FString& Directory : GatherScope->RecursiveDirectories)
 	{
-		FName PackageName = DependencyData.PackageName;
-		InOutResults.Dependencies.Add(PackageName, MoveTemp(DependencyData));
+		if (FDirectoryResults* DirectoryResults = PackageResultsByDirectory.Find(Directory))
+		{
+			const int32 DirectoryResultsNum = DirectoryResults->Num();
+			NumResultsByDirectory -= DirectoryResultsNum;
+			NumConsumed += DirectoryResultsNum;
+			GatherDirectoryResults(*DirectoryResults);
+			DirsToRemove.Add(Directory);
+		}
+		TArray<FString> RelativeChildren;
+		if (PackageResultsByDirectory.TryGetChildren(Directory, RelativeChildren, EDirectoryTreeGetFlags::Recursive | EDirectoryTreeGetFlags::ImpliedParent | EDirectoryTreeGetFlags::ImpliedChildren))
+		{
+			for (const FString& RelativeChild : RelativeChildren)
+			{
+				PathBuilder.Reset();
+				PathBuilder << Directory << TEXT('/') << RelativeChild;
+				FStringView ChildPath = PathBuilder.ToView();
+				if (FDirectoryResults* DirectoryResults = PackageResultsByDirectory.Find(ChildPath))
+				{
+					const int32 DirectoryResultsNum = DirectoryResults->Num();
+					NumResultsByDirectory -= DirectoryResultsNum;
+					NumConsumed += DirectoryResultsNum;
+					GatherDirectoryResults(*DirectoryResults);
+					DirsToRemove.Emplace(ChildPath);
+				}
+			}
+		}
 	}
-	DependencyResults.Reset();
-	for (FPackageDependencyData& DependencyData : DependencyResultsForGameThread)
+	for (FName PackageName : GatherScope->Packages)
 	{
-		FName PackageName = DependencyData.PackageName;
-		InOutResults.DependenciesForGameThread.Add(PackageName, MoveTemp(DependencyData));
+		PathBuilder.Reset();
+		PackageName.AppendString(PathBuilder);
+		FStringView DirView = FPathViews::GetPath(PathBuilder.ToView());
+		FDirectoryResults* DirectoryResults = PackageResultsByDirectory.Find(DirView);
+		if (!DirectoryResults)
+		{
+			continue;
+		}
+		const int32 NumBeforeConsume = DirectoryResults->Num();
+		// Move only entries for this specific package and leave the rest of the directory results in place.
+		auto MoveMatchingAssets = [&PackageName](TArray<TUniquePtr<FAssetData>>& Source,
+			TMultiMap<FName, TUniquePtr<FAssetData>>& Dest)
+		{
+			for (TArray<TUniquePtr<FAssetData>>::TIterator It = Source.CreateIterator(); It; ++It)
+			{
+				if ((*It)->PackageName == PackageName)
+				{
+					Dest.Add(PackageName, MoveTemp(*It));
+					It.RemoveCurrentSwap();
+				}
+			}
+		};
+		auto MoveMatchingDeps = [&PackageName](TArray<FPackageDependencyData>& Source,
+			TMultiMap<FName, FPackageDependencyData>& Dest)
+		{
+			for (TArray<FPackageDependencyData>::TIterator It = Source.CreateIterator(); It; ++It)
+			{
+				if (It->PackageName == PackageName)
+				{
+					Dest.Add(PackageName, MoveTemp(*It));
+					It.RemoveCurrentSwap();
+				}
+			}
+		};
+		MoveMatchingAssets(DirectoryResults->AssetResults, InOutResults.Assets);
+		MoveMatchingAssets(DirectoryResults->AssetResultsForGameThread, InOutResults.AssetsForGameThread);
+		MoveMatchingDeps(DirectoryResults->DependencyResults, InOutResults.Dependencies);
+		MoveMatchingDeps(DirectoryResults->DependencyResultsForGameThread, InOutResults.DependenciesForGameThread);
+		const int32 NumPackagesConsumed = NumBeforeConsume - DirectoryResults->Num();
+		NumResultsByDirectory -= NumPackagesConsumed;
+		NumConsumed += NumPackagesConsumed;
+		if (DirectoryResults->IsEmpty())
+		{
+			DirsToRemove.Emplace(DirView);
+		}
 	}
-	DependencyResultsForGameThread.Reset();
+	for (const FString& Directory : DirsToRemove)
+	{
+		PackageResultsByDirectory.Remove(Directory);
+	}
+	return NumConsumed;
 }
 
 void FAssetDataGatherer::WaitOnPath(FStringView InPath)
@@ -5712,9 +5919,6 @@ void FAssetDataGatherer::ConsumeCacheFiles(TArray<UE::AssetDataGather::Private::
 		Payload.Reset();
 	}
 
-	FGathererScopeLock ResultsScopeLock(&ResultsLock);
-	DependencyResults.Reserve(DiskCachedAssetDataMap.Num());
-	AssetResults.Reserve(DiskCachedAssetDataMap.Num());
 }
 
 bool FAssetDataGatherer::IsCacheSaveReady() const
@@ -6230,17 +6434,28 @@ SIZE_T FAssetDataGatherer::GetAllocatedSize() const
 
 	Result += sizeof(*FilesToSearch) + FilesToSearch->GetAllocatedSize();
 
-	Result += AssetResults.GetAllocatedSize();
 	FAssetDataTagMapSharedView::FMemoryCounter TagMemoryUsage;
-	for (const TUniquePtr<FAssetData>& Value : AssetResults)
+	Result += PackageResultsByDirectory.GetAllocatedSize();
+	for (TDirectoryTree<UE::AssetDataGather::FDirectoryResults>::FConstIterator It = PackageResultsByDirectory.CreateConstIterator(); It; ++It)
 	{
-		Result += sizeof(*Value);
-		TagMemoryUsage.Include(Value->TagsAndValues);
+		const UE::AssetDataGather::FDirectoryResults& DirectoryResults = (*It).Value;
+		Result += DirectoryResults.AssetResults.GetAllocatedSize();
+		Result += DirectoryResults.AssetResultsForGameThread.GetAllocatedSize();
+		for (const TUniquePtr<FAssetData>& Value : DirectoryResults.AssetResults)
+		{
+			Result += sizeof(*Value);
+			TagMemoryUsage.Include(Value->TagsAndValues);
+		}
+		for (const TUniquePtr<FAssetData>& Value : DirectoryResults.AssetResultsForGameThread)
+		{
+			Result += sizeof(*Value);
+			TagMemoryUsage.Include(Value->TagsAndValues);
+		}
+		Result += GetArrayRecursiveAllocatedSize(DirectoryResults.DependencyResults);
+		Result += GetArrayRecursiveAllocatedSize(DirectoryResults.DependencyResultsForGameThread);
 	}
 	Result += FAssetData::GetChunkArrayRegistryAllocatedSize();
 	Result += TagMemoryUsage.GetFixedSize() + TagMemoryUsage.GetLooseSize();
-
-	Result += GetArrayRecursiveAllocatedSize(DependencyResults);
 	Result += GetArrayRecursiveAllocatedSize(CookedPackageNamesWithoutAssetDataResults);
 	Result += VerseResults.GetAllocatedSize();
 	Result += BlockedResults.GetAllocatedSize();
@@ -6270,8 +6485,7 @@ void FAssetDataGatherer::Shrink()
 	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);
 	CHECK_IS_LOCKED_CURRENT_THREAD(ResultsLock);
 	FilesToSearch->Shrink();
-	AssetResults.Shrink();
-	DependencyResults.Shrink();
+	PackageResultsByDirectory.Shrink();
 	CookedPackageNamesWithoutAssetDataResults.Shrink();
 	VerseResults.Shrink();
 	BlockedResults.Shrink();
@@ -6578,7 +6792,7 @@ void FFileReadScheduler::ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGath
 		Loader = ReadTaskLoaderFreeList.Pop();
 		if (!Loader)
 		{
-			const int64 BufferSize = 1024 * 1024;
+			const int64 BufferSize = 16 * 1024;
 			Loader = new FNonBufferingReadOnlyArchive(BufferSize);
 		}
 	}
