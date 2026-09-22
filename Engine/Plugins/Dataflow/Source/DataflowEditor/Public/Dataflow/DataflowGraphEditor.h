@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "Dataflow/DataflowEditorCommands.h"
+#include "Dataflow/DataflowPendingWidgetFocus.h"
 #include "Dataflow/DataflowSEditorInterface.h"
 #include "EdGraphUtilities.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -81,6 +82,8 @@ public:
 	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	UE_API bool IsControlDown() const;
 	UE_API bool IsAltDown() const;
 	//virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
@@ -260,13 +263,10 @@ private:
 	/** Editor for the content */
 	UDataflowEditor* DataflowEditor = nullptr;
 
-	bool VKeyDown = false;
-	bool LeftControlKeyDown = false;
-	bool RightControlKeyDown = false;
-	bool LeftAltKeyDown = false;
-	bool RightAltKeyDown = false;
-
 	bool bFilterActionMenyByAssetType = true;
+
+	/** Lets hovering this graph editor give it the keyboard focus, see FDataflowPendingWidgetFocus. */
+	FDataflowPendingWidgetFocus PendingFocus;
 
 	FDelegateHandle CVarChangedDelegateHandle;
 	TSharedPtr<SWidget> MessageBar;

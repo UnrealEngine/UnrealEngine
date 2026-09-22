@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Dataflow/DataflowPendingWidgetFocus.h"
 #include "SBaseCharacterFXEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 #include "Widgets/Notifications/SErrorText.h"
@@ -25,6 +26,10 @@ public:
 	SDataflowConstructionViewport();
 
 	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
+
+	// SWidget
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	// SEditorViewport
 	virtual void BindCommands() override;
@@ -54,6 +59,9 @@ private:
 	TWeakPtr<FDataflowConstructionScene> GetConstructionScene() const;
 
 	TSharedPtr<FDataflowConstructionViewportClient> DataflowClient;
+
+	/** Lets hovering this viewport give it the keyboard focus, see FDataflowPendingWidgetFocus. */
+	FDataflowPendingWidgetFocus PendingFocus;
 
 	/** Pointer to the box into which the overlay text items are added */
 	TSharedPtr<SRichTextBlock> OverlayText;

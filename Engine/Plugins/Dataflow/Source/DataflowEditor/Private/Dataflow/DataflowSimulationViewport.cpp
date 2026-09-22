@@ -64,6 +64,18 @@ void SDataflowSimulationViewport::Construct(const FArguments& InArgs, const FAss
 	}
 }
 
+void SDataflowSimulationViewport::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SBaseCharacterFXEditorViewport::OnMouseEnter(MyGeometry, MouseEvent);
+	PendingFocus.SetPendingFocusIfNeeded(ViewportWidget);
+}
+
+void SDataflowSimulationViewport::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SBaseCharacterFXEditorViewport::OnMouseLeave(MouseEvent);
+	PendingFocus.ResetPendingFocus();
+}
+
 FText SDataflowSimulationViewport::GetDisplayString() const
 {
 	using namespace UE::Dataflow;

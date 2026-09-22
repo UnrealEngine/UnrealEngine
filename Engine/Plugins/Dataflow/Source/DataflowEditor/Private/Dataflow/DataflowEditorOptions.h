@@ -74,6 +74,10 @@ class UDataflowEditorOptions : public UDeveloperSettings
 	UPROPERTY(Config, EditAnywhere, Category = UI)
 	EDataflowEditorEvaluationMode EditorEvaluationMode = EDataflowEditorEvaluationMode::Automatic;
 
+	/** Whether hovering a Dataflow panel lets it take the keyboard focus on the next key press, instead of requiring a click first */
+	UPROPERTY(Config, EditAnywhere, Category = UI)
+	bool bPendingFocusOnHover = true;
+
 	// UDeveloperSettings overrides
 	virtual FName GetCategoryName() const override;
 
