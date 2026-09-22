@@ -11,7 +11,19 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogDelegates, Log, All);
 
-using FDelegatesRegistrationsToCallingFunctions = TMap<FDelegateHandle, FName>;
+struct FTrackedDelegateEntry
+{
+	FTrackedDelegateEntry(void* InDelegateAddress, FName InCallingFunctionName)
+		: DelegateAddress(InDelegateAddress)
+		, CallingFunctionName(InCallingFunctionName)
+	{
+	}
+
+	void* DelegateAddress;
+	FName CallingFunctionName;
+};
+
+using FDelegatesRegistrationsToCallingFunctions = TMap<FDelegateHandle, FTrackedDelegateEntry>;
 using FMulticastRegistrationsPerModule = TMap<FName, FDelegatesRegistrationsToCallingFunctions>;
 
 static bool GMulticastDelegateTrackerDataDestroyed = false;
@@ -41,7 +53,7 @@ static FAutoConsoleVariableRef EnableDelegateLifetimeChecksCVar(
 	TEXT("When set, enable the lifetime checking of module-bound delegate instances subscribed to multicast delegates."),
 	ECVF_Default);
 
-void FMulticastDelegateTracker::RegisterDelegateInstance(FDelegateHandle DelegateHandle, FName ModuleName, FName CallingFunctionName)
+void FMulticastDelegateTracker::RegisterDelegateInstance(void* DelegateAddress, FDelegateHandle DelegateHandle, FName ModuleName, const ANSICHAR* CallingFunctionName)
 {
 	if (ModuleName != NAME_None && GEnableDelegateLifetimeChecks && !GMulticastDelegateTrackerDataDestroyed)
 	{
@@ -51,7 +63,7 @@ void FMulticastDelegateTracker::RegisterDelegateInstance(FDelegateHandle Delegat
 
 		UE::TScopeLock Lock(TrackerData.LiveRegistrationsPerModuleLock);
 		FDelegatesRegistrationsToCallingFunctions& MulticastRegistrations = TrackerData.LiveRegistrationsPerModule.FindOrAdd(ModuleName);
-		MulticastRegistrations.Add(DelegateHandle, CallingFunctionName);
+		MulticastRegistrations.Add(DelegateHandle, FTrackedDelegateEntry(DelegateAddress, FName(CallingFunctionName)));
 	}
 }
 
@@ -82,9 +94,9 @@ static void RemoveDestroyedMulticastsFromLiveSet()
 	{
 		for (TPair<FName, FDelegatesRegistrationsToCallingFunctions>& ModuleAndRegistrations : TrackerData.LiveRegistrationsPerModule)
 		{
-			if (FName* FoundFunctionName = ModuleAndRegistrations.Value.Find(DelegateRegistrationToRemove))
+			if (FTrackedDelegateEntry* FoundEntry = ModuleAndRegistrations.Value.Find(DelegateRegistrationToRemove))
 			{
-				UE_LOGF(LogDelegates, Verbose, "unregistered from %ls: %ls", *ModuleAndRegistrations.Key.ToString(), *FoundFunctionName->ToString());
+				UE_LOGF(LogDelegates, Verbose, "unregistered from %ls: %ls", *ModuleAndRegistrations.Key.ToString(), *FoundEntry->CallingFunctionName.ToString());
 				ModuleAndRegistrations.Value.Remove(DelegateRegistrationToRemove);
 				break;
 			}
@@ -110,9 +122,10 @@ bool FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<
 		{
 			if (FDelegatesRegistrationsToCallingFunctions* Registrations = TrackerData.LiveRegistrationsPerModule.Find(ModuleName))
 			{
-				for (const TPair<FDelegateHandle, FName>& DelegateRegistration : *Registrations)
+				for (const TPair<FDelegateHandle, FTrackedDelegateEntry>& DelegateRegistration : *Registrations)
 				{
-					const FString ReportedMessage = FString::Printf(TEXT("stale delegate in %s: %s"), *ModuleName.ToString(), *DelegateRegistration.Value.ToString());
+					const FTrackedDelegateEntry& Entry = DelegateRegistration.Value;
+					const FString ReportedMessage = FString::Printf(TEXT("stale delegate %p in %s: %s"), Entry.DelegateAddress, *ModuleName.ToString(), *Entry.CallingFunctionName.ToString());
 					UE_LOGF(LogDelegates, Error, "%ls", *ReportedMessage);
 					ensureAlwaysMsgf(false, TEXT("%s"), *ReportedMessage);
 					bSuccessful = false;

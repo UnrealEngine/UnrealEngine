@@ -38,9 +38,10 @@ template<typename UserPolicy> class TMulticastDelegateBase;
 #if UE_DELEGATE_CHECK_LIFETIME && defined(UE_DYNAMIC_MODULE_NAME)
 #include "Misc/SourceLocation.h"
 #include "Misc/SourceLocationUtils.h"
-#define UE_REGISTER_MULTICAST_INSTANCE(Handle) FMulticastDelegateTracker::RegisterDelegateInstance( \
-	Handle,                                                                                          \
-	UE_DYNAMIC_MODULE_NAME,                                                                          \
+#define UE_REGISTER_MULTICAST_INSTANCE(Handle) FMulticastDelegateTracker::RegisterDelegateInstance(	\
+	this,																							\
+	Handle,																							\
+	UE_DYNAMIC_MODULE_NAME,                                                                         \
 	UE::FSourceLocation::Current().GetFunctionName())
 #else
 #define UE_REGISTER_MULTICAST_INSTANCE(Handle)

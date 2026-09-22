@@ -28,7 +28,7 @@ class FMulticastDelegateTracker
 public:
 
 	// Register a delegate instance for a given module
-	static CORE_API void RegisterDelegateInstance(FDelegateHandle DelegateHandle, FName ModuleName, FName CallsiteName);
+	static CORE_API void RegisterDelegateInstance(void* DelegateAddress, FDelegateHandle DelegateHandle, FName ModuleName, const ANSICHAR* CallsiteName);
 
 	// Unregister a delegate instance 
 	static CORE_API void UnregisterDelegateInstance(FDelegateHandle DelegateHandle);
