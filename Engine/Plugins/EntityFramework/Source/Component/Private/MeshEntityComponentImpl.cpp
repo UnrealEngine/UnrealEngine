@@ -5,7 +5,7 @@
 #include "AutoRTFM.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
-#include "EntityTypedElementSupport.h"
+#include "EntityComponentHitProxy.h"
 #include "ExecutionEngine.h"
 #include "MeshComponentHelper.h"
 #include "MeshEntityComponent.h"
@@ -26,59 +26,6 @@ FAutoConsoleVariableRef CVarEnableVerseParameterizedMeshReflection(
 	TEXT("Enable PSO support for scene graph mesh components (true/false)")
 );
 #endif
-
-//----------------------------------------------------------------------//
-// HEntityComponentHitProxy
-//----------------------------------------------------------------------//
-struct HEntityComponentHitProxy : public HHitProxy
-{
-	DECLARE_HIT_PROXY();
-
-	HEntityComponentHitProxy(verse::component* InComponent) :
-		HHitProxy(HPP_World),
-		Component(InComponent)
-	{
-	}
-
-	HEntityComponentHitProxy(verse::component* InComponent, int32 InMaterialIndex, int32 InSectionIndex) :
-		HHitProxy(HPP_World),
-		Component(InComponent),
-		SectionIndex(InSectionIndex),
-		MaterialIndex(InMaterialIndex)
-	{
-	}
-
-	verse::component* Component = nullptr;
-	int32 SectionIndex = -1;
-	int32 MaterialIndex = -1;
-
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return false;
-	}
-
-	virtual FTypedElementHandle GetElementHandle() const override
-	{
-#if WITH_EDITOR
-		if (Component)
-		{
-			if (verse::entity* Entity = Component->GetEntity())
-			{
-				return UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, true);
-			}
-
-		}
-#endif	// WITH_EDITOR
-		return FTypedElementHandle();
-	}
-
-	virtual EMouseCursor::Type GetMouseCursor() override
-	{
-		return EMouseCursor::Crosshairs;
-	}
-};
-
-IMPLEMENT_HIT_PROXY(HEntityComponentHitProxy, HHitProxy);
 
 //----------------------------------------------------------------------//
 // FMeshEntityComponentImpl
