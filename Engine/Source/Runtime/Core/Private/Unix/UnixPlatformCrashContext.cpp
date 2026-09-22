@@ -620,26 +620,6 @@ namespace UnixCrashReporterTracker
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&UnixCrashReporterTracker::Tick), 1.f);
 	}
 
-	{
-		double StartSeconds = FPlatformTime::Seconds();
-		for (;;)
-		{
-			if (!FPlatformProcess::IsProcRunning(Proc))
-			{
-				break;
-			}
-
-			if (FPlatformTime::Seconds() - StartSeconds > TimeoutInSec)
-			{
-				return false;
-			}
-
-			FPlatformProcess::Sleep(static_cast<float>(SleepIntervalInSec));
-		};
-
-		return true;
-	}
-
 	void RemoveValidCrashReportTickerForChildProcess()
 	{
 		for (uint32 ProcessNumber = 0; ProcessNumber < UnixCrashReporterTracker::MaxProcessSlots; ++ProcessNumber)
