@@ -15,6 +15,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/ToolsetPermissionProvider.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/StrongObjectPtr.h"
@@ -212,9 +213,9 @@ void FFileSystemToolsetSpec::Define()
 			const UFileSystemToolset* Definition = GetDefault<UFileSystemToolset>();
 			const TStrongObjectPtr<UFileSystemToolsetTestPermissionProvider> Provider(
 				NewObject<UFileSystemToolsetTestPermissionProvider>());
-			TestTrue(TEXT("Unrestricted provider hides no tools"), Definition->GetToolsToHide(Provider.Get()).IsEmpty());
+			TestTrue(TEXT("Unrestricted provider hides no tools"), IToolsetProvider::Execute_GetToolsToHide(Definition, Provider.Get()).IsEmpty());
 			Provider->bRestricted = true;
-			const TArray<FName> HiddenTools = Definition->GetToolsToHide(Provider.Get());
+			const TArray<FName> HiddenTools = IToolsetProvider::Execute_GetToolsToHide(Definition, Provider.Get());
 			int32 CallableToolCount = 0;
 			for (TFieldIterator<UFunction> Function(UFileSystemToolset::StaticClass()); Function; ++Function)
 			{
@@ -228,7 +229,7 @@ void FFileSystemToolsetSpec::Define()
 			TestTrue(TEXT("Callable tools found"), CallableToolCount > 0);
 			TestEqual(TEXT("Every callable tool is hidden exactly once"), HiddenTools.Num(), CallableToolCount);
 			Provider->bRestricted = false;
-			TestTrue(TEXT("Leaving restricted mode restores all tools"), Definition->GetToolsToHide(Provider.Get()).IsEmpty());
+			TestTrue(TEXT("Leaving restricted mode restores all tools"), IToolsetProvider::Execute_GetToolsToHide(Definition, Provider.Get()).IsEmpty());
 		});
 
 		It("Removes tools from schemas and rejects registry calls until restrictions are removed.", [this]()
