@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNERuntimeORTUtils.h"
+
+#include "Containers/AnsiString.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
