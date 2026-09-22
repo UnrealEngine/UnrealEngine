@@ -228,6 +228,8 @@ namespace
 	constexpr int32 BuiltInVisualizationFlagCount = []()
 	{
 		int32 Count = 0;
+#undef SHOWFLAG_ALWAYS_ACCESSIBLE
+#undef SHOWFLAG_FIXED_IN_SHIPPING
 #define SHOWFLAG_ALWAYS_ACCESSIBLE(Name, Group, ...) Count += ((Group) == SFG_Visualize ? 1 : 0);
 #define SHOWFLAG_FIXED_IN_SHIPPING(FixedInShipping, Name, Group, ...) Count += ((Group) == SFG_Visualize ? 1 : 0);
 #include "ShowFlagsValues.inl"
@@ -1414,7 +1416,7 @@ TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 	FIntPoint& OutSize,
 	TArray<FString>& OutWarnings)
 {
-	if (!IsUsableWorld(World))
+	if (!World || !IsUsableWorld(World))
 	{
 		RaiseCaptureError(TEXT("CaptureGameViewport: the given world is not a live Editor, PIE, or Game world. Use a world from ListWorlds."));
 		return {};
