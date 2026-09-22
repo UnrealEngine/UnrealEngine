@@ -185,6 +185,9 @@ public:
 	/** Whether to get the last exposure from GPU */
 	bool bUpdateLastExposure;
 
+	/** Set when the eye adaptation buffer is first created. Render thread owned, like the buffer itself. */
+	bool bValidEyeAdaptationBuffer = false;
+
 private:
 	
 	// to implement eye adaptation / auto exposure changes over time
@@ -469,17 +472,17 @@ public:
 	FVector VolumetricCloudShadowmapPreviousAnchorPoint[NUM_ATMOSPHERE_LIGHTS];
 	FVector VolumetricCloudShadowmapPreviousAtmosphericLightDir[NUM_ATMOSPHERE_LIGHTS];
 
-	virtual FRDGTextureRef GetVolumetricCloudTexture(FRDGBuilder& GraphBuilder) override
+	FRDGTextureRef GetVolumetricCloudTexture(FRDGBuilder& GraphBuilder)
 	{
 		return VolumetricCloudRenderTarget.GetDstVolumetricReconstructRT(GraphBuilder);
 	}
 
-	virtual FVector2f GetVolumetricCloudTextureUVScale() const override
+	FVector2f GetVolumetricCloudTextureUVScale() const
 	{
 		return VolumetricCloudRenderTarget.GetDstVolumetricReconstructUVScale();
 	}
 
-	virtual FVector2f GetVolumetricCloudTextureUVMax() const override
+	FVector2f GetVolumetricCloudTextureUVMax() const
 	{
 		return VolumetricCloudRenderTarget.GetDstVolumetricReconstructUVMax();
 	}
@@ -571,17 +574,7 @@ public:
 	/** 
 	 * Called every frame after UpdateLastRenderTime, sets up the information for the lagged temporal LOD transition
 	 */
-	void UpdateTemporalLODTransition(const FViewInfo& View)
-	{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (bIsFrozen)
-		{
-			return;
-		}
-#endif
 
-		TemporalLODState.UpdateTemporalLODTransition(View, GetLastRenderTime());
-	}
 
 	/** 
 	 * Returns an array of visibility data for the given view, or NULL if none exists. 
@@ -617,7 +610,13 @@ public:
 	 */
 	bool IsShadowOccluded(FSceneViewState::FProjectedShadowKey ShadowKey, int32 NumBufferedFrames) const;
 
-	FRDGPooledBuffer* GetCurrentEyeAdaptationBuffer() const override final
+	/** Tells if the eye adaptation buffer exists without attempting to allocate it. */
+	bool HasValidEyeAdaptationBuffer() const
+	{
+		return bValidEyeAdaptationBuffer;
+	}
+
+	FRDGPooledBuffer* GetCurrentEyeAdaptationBuffer() const
 	{
 		FRDGPooledBuffer* Buffer = EyeAdaptationManager.GetCurrentBuffer().GetReference();
 		check(bValidEyeAdaptationBuffer && Buffer);
@@ -754,7 +753,7 @@ public:
 	virtual void ClearMIDPool(FStringView MidParentRootPath = {}) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	virtual const FViewMatrices* GetFrozenViewMatrices() const override
+	const FViewMatrices* GetFrozenViewMatrices() const
 	{
 		if (bIsFrozen && bIsFrozenViewMatricesCached)
 		{
@@ -764,6 +763,7 @@ public:
 	}
 #endif
 
+	// deprecated
 	virtual FTemporalLODState& GetTemporalLODState() override
 	{
 		return TemporalLODState;
@@ -774,10 +774,7 @@ public:
 		return TemporalLODState;
 	}
 
-	float GetTemporalLODTransition() const override
-	{
-		return TemporalLODState.GetTemporalLODTransition(GetLastRenderTime());
-	}
+	float GetTemporalLODTransition() const override;
 
 	uint32 GetViewKey() const override
 	{
@@ -804,6 +801,7 @@ public:
 
 	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution) override;
 	virtual void RemoveLumenSceneData(FSceneInterface* InScene) override;
+
 	bool HasLumenSceneData() const;
 
 	struct FOcclusion

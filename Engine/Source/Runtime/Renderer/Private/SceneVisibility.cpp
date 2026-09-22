@@ -5961,13 +5961,69 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 			// This finishes the update of view state
 			ViewState->UpdateLastRenderTime(*View.Family);
 
-			ViewState->UpdateTemporalLODTransition(View);
+			View.UpdateTemporalLODTransition();
 		}
 		else
 		{
 			// Without a viewstate, we just assume that camera has not moved.
 			View.PrevViewInfo = NewPrevViewInfo;
 		}
+	}
+}
+
+// Engine owns the LOD tuning cvars; the renderer only reads this one.
+static float GetLODTemporalLag()
+{
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("lod.TemporalLag"));
+	return CVar ? CVar->GetValueOnRenderThread() : 0.5f;
+}
+
+void FViewInfo::UpdateTemporalLODTransition()
+{
+	if (!ViewState)
+	{
+		return;
+	}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (ViewState->bIsFrozen)
+	{
+		return;
+	}
+#endif
+
+	const float CurrentTime = (float)ViewState->GetLastRenderTime();
+	FTemporalLODState& LODState = ViewState->TemporalLODState;
+
+	bool bOk = false;
+	if (!bDisableDistanceBasedFadeTransitions)
+	{
+		bOk = true;
+		LODState.TemporalLODLag = GetLODTemporalLag();
+		if (LODState.TemporalLODTime[1] < CurrentTime - LODState.TemporalLODLag)
+		{
+			if (LODState.TemporalLODTime[0] < LODState.TemporalLODTime[1])
+			{
+				LODState.TemporalLODViewOrigin[0] = LODState.TemporalLODViewOrigin[1];
+				LODState.TemporalLODTime[0] = LODState.TemporalLODTime[1];
+			}
+			LODState.TemporalLODViewOrigin[1] = ViewMatrices.GetViewOrigin();
+			LODState.TemporalLODTime[1] = CurrentTime;
+			if (LODState.TemporalLODTime[1] <= LODState.TemporalLODTime[0])
+			{
+				bOk = false; // we are paused or something or otherwise didn't get a good sample
+			}
+		}
+	}
+
+	if (!bOk)
+	{
+		const FVector ViewOrigin = ViewMatrices.GetViewOrigin();
+		LODState.TemporalLODViewOrigin[0] = ViewOrigin;
+		LODState.TemporalLODViewOrigin[1] = ViewOrigin;
+		LODState.TemporalLODTime[0] = CurrentTime;
+		LODState.TemporalLODTime[1] = CurrentTime;
+		LODState.TemporalLODLag = 0.0f;
 	}
 }
 

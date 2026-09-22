@@ -91,18 +91,18 @@ struct FTemporalLODState
 	/** The last two time samples collected for stateless temporal LOD transitions */
 	float	TemporalLODTime[2];
 	/** If non-zero, then we are doing temporal LOD smoothing, this is the time interval. */
-	float	TemporalLODLag;
+	float	TemporalLODLag = 0.0f;
 
-	FTemporalLODState()
-		: TemporalLODLag(0.0f) // nothing else is used if this is zero
+	UE_DEPRECATED(6.0, "Use View.GetTemporalLODTransition()")
+	float GetTemporalLODTransition(float LastRenderTime) const
 	{
-
+		return 0.0f;
 	}
 
-	/* Returns the blend factor between the last two LOD samples */
-	ENGINE_API float GetTemporalLODTransition(float LastRenderTime) const;
-	
-	ENGINE_API void UpdateTemporalLODTransition(const FSceneView& View, float LastRenderTime);
+	UE_DEPRECATED(6.0, "FTemporalLODState updates are now internal to the Renderer")
+	void UpdateTemporalLODTransition(const FSceneView& View, float LastRenderTime)
+	{
+	}
 };
 
 enum ESequencerState
@@ -118,24 +118,12 @@ enum ESequencerState
 class FSceneViewStateInterface
 {
 public:
-	FSceneViewStateInterface()
-		:	bValidEyeAdaptationBuffer(0)
-	{}
-	
 	/** Called in the game thread to destroy the view state. */
 	virtual void Destroy() = 0;
 
-public:
-	/** @return	the derived view state object */
-	UE_DEPRECATED(6.0, "The renderer resolves its own view state; this always returns null now")
-	FSceneViewState* GetConcreteViewState()
-	{
-		return nullptr;
-	}
-
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) = 0;
 
-	virtual SIZE_T GetSizeBytes() const { return 0; }
+	virtual SIZE_T GetSizeBytes() const = 0;
 
 	/** Resets pool for GetReusableMID() */
 	virtual void OnStartPostProcessing(FSceneView& CurrentView) = 0;
@@ -152,68 +140,18 @@ public:
 	 */
 	virtual void ClearMIDPool(FStringView MidParentRootPath = {}) = 0;
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	/** If frozen view matrices are available, return a pointer to them */
-	virtual const FViewMatrices* GetFrozenViewMatrices() const = 0;
-
-	/** If frozen view matrices are available, set those as active on the SceneView */
-	UE_DEPRECATED(6.0, "ActivateFrozenViewMatrices is now internal to the renderer.")
-	void ActivateFrozenViewMatrices(FSceneView& SceneView) {}
-
-	/** If frozen view matrices were set, restore the previous view matrices */
-	UE_DEPRECATED(6.0, "RestoreUnfrozenViewMatrices is now internal to the renderer.")
-	void RestoreUnfrozenViewMatrices(FSceneView& SceneView) {}
-#endif
-	// rest some state (e.g. FrameIndexMod8, TemporalAASampleIndex) to make the rendering [more] deterministic
+	/** Reset some state to make the rendering more deterministic. Currently only used by the command 'r.ResetViewState' */
 	virtual void ResetViewState() = 0;
 
-	/** Returns the temporal LOD struct from the viewstate */
-	virtual FTemporalLODState& GetTemporalLODState() = 0;
 	virtual const FTemporalLODState& GetTemporalLODState() const = 0;
 
-	/** 
-	 * Returns the blend factor between the last two LOD samples
-	 */
+	/** Returns the blend factor between the last two LOD samples */
 	virtual float GetTemporalLODTransition() const = 0;
 
-	/** 
-	 * returns a unique key for the view state, non-zero
-	 */
+	/** Returns a unique key for the view state, non-zero */
 	virtual uint32 GetViewKey() const = 0;
 
-	/* Return the active volumetric cloud texture, can be null. */
-	virtual FRDGTextureRef GetVolumetricCloudTexture(FRDGBuilder& GraphBuilder) = 0;
-	virtual FVector2f GetVolumetricCloudTextureUVScale() const = 0;
-	virtual FVector2f GetVolumetricCloudTextureUVMax() const = 0;
-
-	UE_DEPRECATED(6.0, "GetCurrentTemporalAASampleIndex is now internal to the Renderer")
-	uint32 GetCurrentTemporalAASampleIndex() const
-	{
-		return 0;
-	}
-
-	/**
-	 * returns the distance field temporal sample index
-	 */
-	UE_DEPRECATED(6.0, "GetDistanceFieldTemporalSampleIndex is now internal to the Renderer")
-	uint32 GetDistanceFieldTemporalSampleIndex() const
-	{
-		return 0;
-	}
-
-	/** Tells if the eye adaptation buffer exists without attempting to allocate it. */
-	bool HasValidEyeAdaptationBuffer() const { return bValidEyeAdaptationBuffer; }
-
-	/** Returns the eye adaptation buffer. */
-	virtual FRDGPooledBuffer* GetCurrentEyeAdaptationBuffer() const = 0;
-
-	/** Returns the eye adaptation exposure. */
-	virtual float GetLastEyeAdaptationExposure() const = 0;
-
-	/** Returns the average scene luminance. */
-	virtual float GetLastAverageSceneLuminance() const = 0;
-
-	virtual void SetExposureCompensationCurve(class UCurveFloat* NewCurve) {}
+	virtual void SetExposureCompensationCurve(class UCurveFloat* NewCurve) = 0;
 
 	virtual void SetSequencerState(ESequencerState InSequencerState) = 0;
 
@@ -222,47 +160,15 @@ public:
 	/** Returns the current PreExposure value. PreExposure is a custom scale applied to the scene color to prevent buffer overflow. */
 	virtual float GetPreExposure() const = 0;
 
-	/** 
-	 * returns the occlusion frame counter 
-	 */
-	UE_DEPRECATED(6.0, "GetOcclusionFrameCounter is now internal to the Renderer")
-	uint32 GetOcclusionFrameCounter() const
-	{
-		return 0;
-	}
-
 #if RHI_RAYTRACING
-	/**
-	* returns the path tracer sample index
-	*/
-	UE_DEPRECATED(6.0, "GetPathTracingSampleIndex is now internal to the Renderer")
-	uint32 GetPathTracingSampleIndex() const
-	{
-		return 0;
-	}
-
-	/**
-	* returns the path tracer sample count
-	*/
-	UE_DEPRECATED(6.0, "GetPathTracingSampleCount is now internal to the Renderer")
-	uint32 GetPathTracingSampleCount() const
-	{
-		return 0;
-	}
-
 	virtual void SetLandscapeRayTracingStates(TPimplPtr<FLandscapeRayTracingStateList>&& InLandscapeRayTracingStates) = 0;
 	virtual FLandscapeRayTracingStateList* GetLandscapeRayTracingStates() const = 0;
 #endif
 
-	/** Similar to above, but adds Lumen Scene Data */
-	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution = 1.0f) {}
-	virtual void RemoveLumenSceneData(FSceneInterface* InScene) {}
-	UE_DEPRECATED(6.0, "HasLumenSceneData is now internal to the Renderer")
-	bool HasLumenSceneData() const
-	{
-		return false;
-	}
-	
+	/** Adds Lumen Scene Data */
+	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution = 1.0f) = 0;
+	virtual void RemoveLumenSceneData(FSceneInterface* InScene) = 0;
+
 	/**
 	* Scene view state mirroring to system memory, useful for offline high resolution tiled rendering (such as via Movie Render Queue).
 	* Very slow and memory intensive!  A single instance of FSceneViewStateSystemMemoryMirror should be shared for all tile scene view
@@ -277,10 +183,117 @@ protected:
 	// Don't allow direct deletion of the view state, Destroy should be called instead.
 	virtual ~FSceneViewStateInterface() = default;
 
-	uint8 bValidEyeAdaptationBuffer : 1;
-
 private:
 	friend class FScene;
+
+public:
+	//
+	// Deprecated. These read render state, which the renderer now owns.
+	// UE::SceneViewRenderStateAccess provides the replacements that are still available outside the renderer.
+	//
+
+	UE_DEPRECATED(6.0, "The renderer resolves its own view state; this always returns null now")
+	FSceneViewState* GetConcreteViewState()
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(6.0, "The renderer owns temporal LOD updates; use the const overload to read it")
+	virtual FTemporalLODState& GetTemporalLODState() = 0;
+
+	UE_DEPRECATED(6.0, "GetCurrentTemporalAASampleIndex is now internal to the Renderer")
+	uint32 GetCurrentTemporalAASampleIndex() const
+	{
+		return 0;
+	}
+
+	UE_DEPRECATED(6.0, "GetDistanceFieldTemporalSampleIndex is now internal to the Renderer")
+	uint32 GetDistanceFieldTemporalSampleIndex() const
+	{
+		return 0;
+	}
+
+	UE_DEPRECATED(6.0, "GetOcclusionFrameCounter is now internal to the Renderer")
+	uint32 GetOcclusionFrameCounter() const
+	{
+		return 0;
+	}
+
+	UE_DEPRECATED(6.0, "HasLumenSceneData is now internal to the Renderer")
+	bool HasLumenSceneData() const
+	{
+		return false;
+	}
+
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetVolumetricCloudTexture")
+	FRDGTextureRef GetVolumetricCloudTexture(FRDGBuilder& GraphBuilder)
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetVolumetricCloudTextureUVScale")
+	FVector2f GetVolumetricCloudTextureUVScale() const
+	{
+		return FVector2f(1.0f, 1.0f);
+	}
+
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetVolumetricCloudTextureUVMax")
+	FVector2f GetVolumetricCloudTextureUVMax() const
+	{
+		return FVector2f(1.0f, 1.0f);
+	}
+
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::HasValidEyeAdaptationBuffer")
+	bool HasValidEyeAdaptationBuffer() const
+	{
+		return false;
+	}
+
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetEyeAdaptationBuffer")
+	FRDGPooledBuffer* GetCurrentEyeAdaptationBuffer() const
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetLastEyeAdaptationExposure")
+	float GetLastEyeAdaptationExposure() const
+	{
+		return 0.0f;
+	}
+
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetLastAverageSceneLuminance")
+	float GetLastAverageSceneLuminance() const
+	{
+		return 0.0f;
+	}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetFrozenViewMatrices")
+	const FViewMatrices* GetFrozenViewMatrices() const
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(6.0, "ActivateFrozenViewMatrices is now internal to the renderer.")
+	void ActivateFrozenViewMatrices(FSceneView& SceneView) {}
+
+	UE_DEPRECATED(6.0, "RestoreUnfrozenViewMatrices is now internal to the renderer.")
+	void RestoreUnfrozenViewMatrices(FSceneView& SceneView) {}
+#endif
+
+#if RHI_RAYTRACING
+	UE_DEPRECATED(6.0, "GetPathTracingSampleIndex is now internal to the Renderer")
+	uint32 GetPathTracingSampleIndex() const
+	{
+		return 0;
+	}
+
+	UE_DEPRECATED(6.0, "GetPathTracingSampleCount is now internal to the Renderer")
+	uint32 GetPathTracingSampleCount() const
+	{
+		return 0;
+	}
+#endif
 };
 
 /**

@@ -18,6 +18,34 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/Package.h"
 
+// Engine owns this one: it also drives forced dither transitions during LOD selection in SceneManagement.cpp.
+static float GetDebugLODDitherSpeed()
+{
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("lod.DebugLODDitherSpeed"));
+	return CVar ? CVar->GetValueOnRenderThread() : -1.0f;
+}
+
+float FSceneViewState::GetTemporalLODTransition() const
+{
+	const float CurrentTime = (float)GetLastRenderTime();
+
+	const float DebugDitherSpeed = GetDebugLODDitherSpeed();
+	if (DebugDitherSpeed > 0.0f)
+	{
+		return FMath::Frac(CurrentTime * DebugDitherSpeed);
+	}
+
+	if (TemporalLODState.TemporalLODLag == 0.0f)
+	{
+		return 0.0f; // no fade
+	}
+
+	return FMath::Clamp(
+		(CurrentTime - TemporalLODState.TemporalLODLag - TemporalLODState.TemporalLODTime[0])
+			/ (TemporalLODState.TemporalLODTime[1] - TemporalLODState.TemporalLODTime[0]),
+		0.0f, 1.0f);
+}
+
 DECLARE_GPU_STAT_NAMED(SystemMemoryBackup, TEXT("SystemMemoryBackup"));
 DECLARE_GPU_STAT_NAMED(SystemMemoryRestore, TEXT("SystemMemoryRestore"));
 

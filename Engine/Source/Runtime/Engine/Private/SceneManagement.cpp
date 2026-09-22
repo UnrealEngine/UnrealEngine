@@ -29,7 +29,8 @@ static TAutoConsoleVariable<float> CVarLODTemporalLag(
 	TEXT("lod.TemporalLag"),
 	0.5f,
 	TEXT("This controls the the time lag for temporal LOD, in seconds."),
-	ECVF_Scalability | ECVF_Default);
+	ECVF_Scalability | ECVF_Default | ECVF_RenderThreadSafe
+);
 
 static float GDebugLODDitherSpeed = -1.0f;
 static FAutoConsoleVariableRef CVarForceLODDitherSpeed(
@@ -88,53 +89,6 @@ bool ShouldCompileDistanceFieldAOShaders(EShaderPlatform ShaderPlatform)
 {
 	return ShouldCompileDistanceFieldShaders(ShaderPlatform) 
 		&& DoesPlatformSupportDistanceFieldAO(ShaderPlatform);
-}
-
-float FTemporalLODState::GetTemporalLODTransition(float LastRenderTime) const
-{
-	if (GDebugLODDitherSpeed > 0.0f)
-	{
-		return FMath::Frac(LastRenderTime * GDebugLODDitherSpeed);
-	}
-
-	if (TemporalLODLag == 0.0)
-	{
-		return 0.0f; // no fade
-	}
-
-	return FMath::Clamp((LastRenderTime - TemporalLODLag - TemporalLODTime[0]) / (TemporalLODTime[1] - TemporalLODTime[0]), 0.0f, 1.0f);
-}
-
-void FTemporalLODState::UpdateTemporalLODTransition(const FSceneView& View, float LastRenderTime)
-{
-	bool bOk = false;
-	if (!View.bDisableDistanceBasedFadeTransitions)
-	{
-		bOk = true;
-		TemporalLODLag = CVarLODTemporalLag.GetValueOnRenderThread();
-		if (TemporalLODTime[1] < LastRenderTime - TemporalLODLag)
-		{
-			if (TemporalLODTime[0] < TemporalLODTime[1])
-			{
-				TemporalLODViewOrigin[0] = TemporalLODViewOrigin[1];
-				TemporalLODTime[0] = TemporalLODTime[1];
-			}
-			TemporalLODViewOrigin[1] = View.ViewMatrices.GetViewOrigin();
-			TemporalLODTime[1] = LastRenderTime;
-			if (TemporalLODTime[1] <= TemporalLODTime[0])
-			{
-				bOk = false; // we are paused or something or otherwise didn't get a good sample
-			}
-		}
-	}
-	if (!bOk)
-	{
-		TemporalLODViewOrigin[0] = View.ViewMatrices.GetViewOrigin();
-		TemporalLODViewOrigin[1] = View.ViewMatrices.GetViewOrigin();
-		TemporalLODTime[0] = LastRenderTime;
-		TemporalLODTime[1] = LastRenderTime;
-		TemporalLODLag = 0.0f;
-	}
 }
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(WorkingColorSpace);

@@ -18,6 +18,7 @@
 #include "RHIStaticStates.h"
 #include "SceneTexturesConfig.h"
 #include "SceneView.h"
+#include "SceneViewRenderStateAccess.h"
 #include "Selection/DynamicMeshSelectableOverlayPass.h"
 #include "Selection/DynamicMeshSelectableVisibilityPass.h"
 #include "Selection/DynamicMeshSelectionPixelSpace.h"
@@ -32,10 +33,10 @@ namespace DynamicMeshSelectionSceneViewExtensionLocals
 
 static FRDGBufferRef RegisterEyeAdaptation(FRDGBuilder& GraphBuilder, const FSceneView& View)
 {
-	if (View.HasValidEyeAdaptationBuffer())
+	if (UE::SceneViewRenderStateAccess::HasValidEyeAdaptationBuffer(View))
 	{
 		return GraphBuilder.RegisterExternalBuffer(
-			View.GetEyeAdaptationBuffer(), ERDGBufferFlags::MultiFrame);
+			UE::SceneViewRenderStateAccess::GetEyeAdaptationBuffer(View), ERDGBufferFlags::MultiFrame);
 	}
 
 	return GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f), FVector4f::One());

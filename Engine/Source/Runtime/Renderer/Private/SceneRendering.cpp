@@ -2484,6 +2484,24 @@ FSceneViewState* FViewInfo::GetEyeAdaptationViewState() const
 	return GetSceneViewState(EyeAdaptationViewState);
 }
 
+bool FViewInfo::HasValidEyeAdaptationBuffer() const
+{
+	if (const FSceneViewState* EffectiveViewState = GetEyeAdaptationViewState())
+	{
+		return EffectiveViewState->HasValidEyeAdaptationBuffer();
+	}
+	return false;
+}
+
+FRDGPooledBuffer* FViewInfo::GetEyeAdaptationBuffer() const
+{
+	if (const FSceneViewState* EffectiveViewState = GetEyeAdaptationViewState())
+	{
+		return EffectiveViewState->GetCurrentEyeAdaptationBuffer();
+	}
+	return nullptr;
+}
+
 FRDGPooledBuffer* FViewInfo::GetEyeAdaptationBuffer(FRDGBuilder& GraphBuilder) const
 {
 	if (FSceneViewState* EffectiveViewState = GetEyeAdaptationViewState())
@@ -2529,7 +2547,7 @@ bool FViewInfo::ShouldUpdateEyeAdaptationBuffer() const
 	}
 
 	// Otherwise, update the eye adaptation view state if none is available whatsoever
-	return EyeAdaptationViewState->HasValidEyeAdaptationBuffer() == false;
+	return GetEyeAdaptationViewState()->HasValidEyeAdaptationBuffer() == false;
 }
 
 float FViewInfo::GetLastEyeAdaptationExposure() const

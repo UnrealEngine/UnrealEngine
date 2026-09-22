@@ -1646,8 +1646,16 @@ public:
 	/** @return - whether this primitive has completely faded out */
 	bool UpdatePrimitiveFadingState(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bFadingIn);
 
+	/** Rolls the lagged camera origin samples this view's dithered LOD transitions blend between. */
+	void UpdateTemporalLODTransition();
+
+	/** Tells whether the eye adaptation buffer exists, without allocating it. */
+	bool HasValidEyeAdaptationBuffer() const;
+
+	/** Returns the current eye adaptation buffer, or null if there is none. Does not allocate. */
+	FRDGPooledBuffer* GetEyeAdaptationBuffer() const;
+
 	/** Allocates and returns the current eye adaptation buffer. */
-	using FSceneView::GetEyeAdaptationBuffer;
 	FRDGPooledBuffer* GetEyeAdaptationBuffer(FRDGBuilder& GraphBuilder) const;
 
 	/** Get the last valid exposure value for eye adaptation. */

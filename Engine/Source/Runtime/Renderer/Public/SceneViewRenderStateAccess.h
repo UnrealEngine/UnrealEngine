@@ -7,6 +7,7 @@
 #include "RenderGraphFwd.h"
 
 class FRDGBuilder;
+class FRDGPooledBuffer;
 class FSceneView;
 struct FViewMatrices;
 
@@ -25,6 +26,18 @@ namespace UE::SceneViewRenderStateAccess
 {
 	/** Returns the last average scene luminance for the view, or zero if it has no eye adaptation state. */
 	RENDERER_API float GetLastAverageSceneLuminance(const FSceneView& InView);
+
+	/** Returns the last eye adaptation exposure for the view, or zero if it has no eye adaptation state. */
+	RENDERER_API float GetLastEyeAdaptationExposure(const FSceneView& InView);
+
+	/** Tells whether the eye adaptation buffer exists, without allocating it. */
+	RENDERER_API bool HasValidEyeAdaptationBuffer(const FSceneView& InView);
+
+	/**
+	 * Returns the eye adaptation buffer. Does not allocate.
+	 * Only call this when HasValidEyeAdaptationBuffer returns true; asserts otherwise.
+	 */
+	RENDERER_API FRDGPooledBuffer* GetEyeAdaptationBuffer(const FSceneView& InView);
 
 	/**
 	 * Returns the pre exposure scale applied to scene color, or 1 if the view has no state.

@@ -1231,7 +1231,7 @@ FVector FSceneView::GetTemporalLODOrigin(int32 Index, bool bUseLaggedLODTransiti
 {
 	if (bUseLaggedLODTransition && State)
 	{
-		const FTemporalLODState& LODState = State->GetTemporalLODState();
+		const FTemporalLODState& LODState = AsConst(*State).GetTemporalLODState();
 		if (LODState.TemporalLODLag != 0.0f)
 		{
 			return LODState.TemporalLODViewOrigin[Index];
@@ -2966,44 +2966,6 @@ void FSceneView::SetupCommonViewUniformBufferParameters(
 	const FViewMatrices& InPrevViewMatrices) const
 {
 	::SetupCommonViewUniformBufferParameters(ViewUniformShaderParameters, BufferSize, NumMSAASamples, EffectiveViewRect, InViewMatrices, InPrevViewMatrices, FSetupViewUniformParametersInputs::Create(*this));
-}
-
-bool FSceneView::HasValidEyeAdaptationBuffer() const
-{
-	if (EyeAdaptationViewState)
-	{
-		return EyeAdaptationViewState->HasValidEyeAdaptationBuffer();
-	}
-	return false;
-}
-
-FRDGPooledBuffer* FSceneView::GetEyeAdaptationBuffer() const
-{
-	if (EyeAdaptationViewState)
-	{
-		return EyeAdaptationViewState->GetCurrentEyeAdaptationBuffer();
-	}
-	return nullptr;
-}
-
-/** Returns the eye adaptation exposure or 0.0f if it doesn't exist. */
-float FSceneView::GetLastEyeAdaptationExposure() const
-{
-	if (EyeAdaptationViewState)
-	{
-		return EyeAdaptationViewState->GetLastEyeAdaptationExposure();
-	}
-	return 0.0f;
-}
-
-/** Returns the eye adaptation luminance or 0.0f if it doesn't exist. */
-float FSceneView::GetLastAverageSceneLuminance() const
-{
-	if (EyeAdaptationViewState)
-	{
-		return EyeAdaptationViewState->GetLastAverageSceneLuminance();
-	}
-	return 0.0f;
 }
 
 const FSceneView* FSceneView::GetPrimarySceneView() const

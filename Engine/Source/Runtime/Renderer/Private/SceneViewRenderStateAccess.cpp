@@ -27,13 +27,42 @@ static bool ValidateSceneViewRenderStateAccessThread()
 
 float UE::SceneViewRenderStateAccess::GetLastAverageSceneLuminance(const FSceneView& InView)
 {
-	if (!ValidateSceneViewRenderStateAccessThread())
+	if (!ValidateSceneViewRenderStateAccessThread() || !ensure(InView.bIsViewInfo))
 	{
 		return 0.0f;
 	}
 
-	check(InView.bIsViewInfo);
 	return static_cast<const FViewInfo&>(InView).GetLastAverageSceneLuminance();
+}
+
+float UE::SceneViewRenderStateAccess::GetLastEyeAdaptationExposure(const FSceneView& InView)
+{
+	if (!ValidateSceneViewRenderStateAccessThread() || !ensure(InView.bIsViewInfo))
+	{
+		return 0.0f;
+	}
+
+	return static_cast<const FViewInfo&>(InView).GetLastEyeAdaptationExposure();
+}
+
+bool UE::SceneViewRenderStateAccess::HasValidEyeAdaptationBuffer(const FSceneView& InView)
+{
+	if (!ValidateSceneViewRenderStateAccessThread() || !ensure(InView.bIsViewInfo))
+	{
+		return false;
+	}
+
+	return static_cast<const FViewInfo&>(InView).HasValidEyeAdaptationBuffer();
+}
+
+FRDGPooledBuffer* UE::SceneViewRenderStateAccess::GetEyeAdaptationBuffer(const FSceneView& InView)
+{
+	if (!ValidateSceneViewRenderStateAccessThread() || !ensure(InView.bIsViewInfo))
+	{
+		return nullptr;
+	}
+
+	return static_cast<const FViewInfo&>(InView).GetEyeAdaptationBuffer();
 }
 
 float UE::SceneViewRenderStateAccess::GetPreExposure(const FSceneView& InView)

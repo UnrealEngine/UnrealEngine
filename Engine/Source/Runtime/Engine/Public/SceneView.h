@@ -2138,17 +2138,29 @@ public:
 	/** Current ray tracing debug visualization mode */
 	FName CurrentRayTracingDebugVisualizationMode;
 
-	/** Tells if the eye adaptation buffer exists without attempting to allocate it. */
-	ENGINE_API bool HasValidEyeAdaptationBuffer() const;
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::HasValidEyeAdaptationBuffer")
+	bool HasValidEyeAdaptationBuffer() const
+	{
+		return false;
+	}
 
-	/** Returns the eye adaptation buffer or null if it doesn't exist. */
-	ENGINE_API FRDGPooledBuffer* GetEyeAdaptationBuffer() const;
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetEyeAdaptationBuffer")
+	FRDGPooledBuffer* GetEyeAdaptationBuffer() const
+	{
+		return nullptr;
+	}
 
-	/** Returns the eye adaptation exposure or 0.0f if it doesn't exist. */
-	ENGINE_API float GetLastEyeAdaptationExposure() const;
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetLastEyeAdaptationExposure")
+	float GetLastEyeAdaptationExposure() const
+	{
+		return 0.0f;
+	}
 
-	/** Returns the average luminance or 0.0f if it doesn't exist. */
-	ENGINE_API float GetLastAverageSceneLuminance() const;
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetLastAverageSceneLuminance")
+	float GetLastAverageSceneLuminance() const
+	{
+		return 0.0f;
+	}
 
 	/** Get the primary view associated with the secondary view. */
 	ENGINE_API const FSceneView* GetPrimarySceneView() const;
