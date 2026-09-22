@@ -54,7 +54,7 @@ float3 EvaluateForceField(float3 WorldPosition)
 		if (Distance > 1e-3f && Distance < Force.Radius)
 		{
 			const float Normalized = saturate(1.0f - Distance / max(Force.Radius, 1e-3f));
-			const float PressureAtNode = Force.Strength * pow(Normalized, max(Force.FalloffPower, 0.0f));
+			const float PressureAtNode = Force.Strength * pow(Normalized, max(GetForceFalloffPower(Force), 0.0f));
 			const float SpeedFromForce = sqrt(max(2.0f * PressureAtNode / AirDensity, 0.0f));
 			Accumulated += (Delta / Distance) * SpeedFromForce;
 		}
@@ -148,6 +148,38 @@ void DebugArrowVS(
 
 	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
 	OutColor = float4(ColorMapTurbo(NormalizedMagnitude), 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// CPU-generated force diagnostic lines
+// ---------------------------------------------------------------------------
+
+StructuredBuffer<float4> ForceDebugLineVertices;
+uint ForceDebugLineVertexCount;
+float2 ForceDebugViewportSize;
+
+void ForceDebugLineVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+	if (VertexId >= ForceDebugLineVertexCount)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = 0.0f;
+		return;
+	}
+
+	const float4 Vertex = ForceDebugLineVertices[VertexId];
+#if DYNAMIC_WIND_DEBUG_SCREEN_SPACE
+	const float2 UV = Vertex.xy / max(ForceDebugViewportSize, 1.0f.xx);
+	OutPosition = float4(UV.x * 2.0f - 1.0f, 1.0f - UV.y * 2.0f, 0.0f, 1.0f);
+#else
+	const float3 TranslatedPosition = DFFastToTranslatedWorld(DFPromote(Vertex.xyz), ResolvedView.PreViewTranslation);
+	OutPosition = mul(float4(TranslatedPosition, 1.0f), ResolvedView.TranslatedWorldToClip);
+#endif
+	OutColor = float4(ColorMapTurbo(saturate(Vertex.w)), 1.0f);
 }
 
 // ---------------------------------------------------------------------------

@@ -1020,7 +1020,7 @@ PV_EXPORT_TEST(WindJointsNameEveryBoneThatCarriesABranch)
 	};
 
 	FDynamicWindSkeletalImportData ImportData;
-	PV::Export::Internal::BuildWindImportData(ImportData, MockTreeSimulationGroups, BoneNodes);
+	PV::Export::Internal::BuildWindImportData(ImportData, MockTreeSimulationGroups, FManagedArrayCollection(), BoneNodes);
 
 	const TArray<int32> JointedBones = {0, 2, 3};
 	UTEST_EQUAL("A bone naming no branch contributes no joint", ImportData.Joints.Num(), JointedBones.Num());
@@ -1048,7 +1048,7 @@ PV_EXPORT_TEST(WindJointsSkipABoneNamingABranchTheGroupsDoNotCover)
 	};
 
 	FDynamicWindSkeletalImportData ImportData;
-	PV::Export::Internal::BuildWindImportData(ImportData, MockTreeSimulationGroups, BoneNodes);
+	PV::Export::Internal::BuildWindImportData(ImportData, MockTreeSimulationGroups, FManagedArrayCollection(), BoneNodes);
 
 	UTEST_EQUAL("Only the bone the groups cover emits a joint", ImportData.Joints.Num(), 1);
 	UTEST_EQUAL("And it is the one whose branch is in range", ImportData.Joints[0].JointName, BoneNodes[0].BoneName);
@@ -1063,7 +1063,7 @@ PV_EXPORT_TEST(WindJointsAreEmptyWhenTheSkeletonYieldedNoGroups)
 	const TArray<PV::Facades::FBoneNode> BoneNodes = {MakeWindBone(0, 0)};
 
 	FDynamicWindSkeletalImportData ImportData;
-	PV::Export::Internal::BuildWindImportData(ImportData, TConstArrayView<int32>(), BoneNodes);
+	PV::Export::Internal::BuildWindImportData(ImportData, TConstArrayView<int32>(), FManagedArrayCollection(), BoneNodes);
 
 	UTEST_TRUE("An ungrouped skeleton leaves the importer nothing to bind", ImportData.Joints.IsEmpty());
 

@@ -134,6 +134,7 @@ namespace PV::Export::Internal
 	void BuildWindImportData(
 		FDynamicWindSkeletalImportData& OutImportData,
 		TConstArrayView<int32> InBranchSimulationGroups,
+		const FManagedArrayCollection& Collection,
 		TConstArrayView<PV::Facades::FBoneNode> InBones
 	);
 }

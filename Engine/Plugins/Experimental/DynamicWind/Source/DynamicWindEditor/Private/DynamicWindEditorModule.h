@@ -35,6 +35,9 @@ private:
 	/** Auto-opens the viewer tab when a wind-enabled skeletal mesh editor is opened. */
 	void HandleAssetOpenedInEditor(UObject* Asset, IAssetEditorInstance* EditorInstance);
 
+	/** Class name cached while UObject metadata is available for safe customization cleanup during shutdown. */
+	FName ForceComponentClassName;
+
 	/** Handle to the registered workflow application mode extender. */
 	FWorkflowApplicationModeExtender ModeExtender;
 

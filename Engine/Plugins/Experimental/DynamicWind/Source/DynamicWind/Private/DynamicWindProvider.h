@@ -16,6 +16,7 @@
 #include "Animation/TransformProviderData.h"
 
 #include "DynamicWindStats.h"
+#include "DynamicWindForceHistory.h"
 
 class USkeleton;
 class FSceneInterface;
@@ -85,7 +86,8 @@ public:
 	void RemoveComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
 
 	int32 UpdateParameters(const FDynamicWindParameters& Parameters);
-	void SetForces(TArray<FDynamicWindForce>&& InForces);
+	void SetForces(TArray<FDynamicWindForceSourceDesc>&& InForces);
+	void EmitTemporalEvent(uint64 SourceId, const FDynamicWindTemporalEventParameters& Event);
 	void SetPushCapsules(TArray<FDynamicWindPushCapsule>&& InCapsules);
 	void SetExternalVolumes(TArray<FDynamicWindExternalVolumeDesc>&& InVolumes);
 
@@ -100,6 +102,28 @@ public:
 	const TArray<FDynamicWindForce>& GetForces() const
 	{
 		return Forces;
+	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	const TArray<uint64>& GetDebugForceSourceIds() const
+	{
+		return DebugForceSourceIds;
+	}
+
+	const TArray<FVector4f>& GetDebugForceCullVolumes() const
+	{
+		return DebugForceCullVolumes;
+	}
+
+	const TArray<FVector4f>& GetDebugForceCullVolumeEnds() const
+	{
+		return DebugForceCullVolumeEnds;
+	}
+#endif
+
+	const TArray<FDynamicWindForceHistorySample>& GetForceHistory() const
+	{
+		return ForceHistory;
 	}
 
 	uint32 GetNumTrackSlots() const
@@ -170,6 +194,10 @@ private:
 #endif
 	using FLeafPathBuffer = TPersistentByteAddressBuffer<uint32>;
 	using FLeafPathUploader = TByteAddressBufferScatterUploader<uint32>;
+	using FForceHistoryBuffer = TPersistentStructuredBuffer<FDynamicWindForceHistorySample>;
+	using FForceHistoryUploader = TStructuredBufferScatterUploader<FDynamicWindForceHistorySample>;
+	using FTemporalEventBuffer = TPersistentStructuredBuffer<FDynamicWindForceTemporalEventData>;
+	using FTemporalEventUploader = TStructuredBufferScatterUploader<FDynamicWindForceTemporalEventData>;
 
 	struct FAssetKey
 	{
@@ -366,7 +394,20 @@ private:
 
 	FDynamicWindParameters WindParameters = {};
 
+	void RebuildForceHistory(double TimeSeconds);
+
+	TArray<FDynamicWindForceSourceDesc> ForceSources;
+	TMap<uint64, FDynamicWindForceSourceHistory> ForceSourceStates;
 	TArray<FDynamicWindForce> Forces;
+#if UE_ENABLE_DEBUG_DRAWING
+	TArray<uint64> DebugForceSourceIds;
+#endif
+	TArray<FDynamicWindForceHistorySample> ForceHistory;
+	FForceHistoryBuffer ForceHistoryBuffer{1, TEXT("DynamicWind.ForceHistory")};
+	TUniquePtr<FForceHistoryUploader> ForceHistoryUploader;
+	TArray<FDynamicWindForceTemporalEventData> TemporalEventData;
+	FTemporalEventBuffer TemporalEventBuffer{1, TEXT("DynamicWind.TemporalEvents")};
+	TUniquePtr<FTemporalEventUploader> TemporalEventUploader;
 	TArray<FDynamicWindPushCapsule> PushCapsules;
 	TArray<FDynamicWindExternalVolume> ExternalVolumes;
 
@@ -375,6 +416,8 @@ private:
 
 #if UE_ENABLE_DEBUG_DRAWING
 	TRefCountPtr<FRDGPooledBuffer> DebugExternalOccupancyBuffer;
+	TArray<FVector4f> DebugForceCullVolumes;
+	TArray<FVector4f> DebugForceCullVolumeEnds;
 #endif
 
 	static uint32 ComputeRefineLevelFloor(

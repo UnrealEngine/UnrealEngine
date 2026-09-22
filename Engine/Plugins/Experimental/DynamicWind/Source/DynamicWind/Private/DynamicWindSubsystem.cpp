@@ -14,6 +14,9 @@
 
 namespace
 {
+	constexpr float DefaultForceTurbulence = 1.0f;
+	constexpr float MaxForceTurbulence = 100.0f;
+
 	TAutoConsoleVariable<bool> CVarDynamicWindEnable(
 		TEXT("DynamicWind.Enable"),
 		true,
@@ -115,6 +118,47 @@ void UDynamicWindSubsystem::PostInitialize()
 #endif
 }
 
+bool UDynamicWindSubsystem::IsTickable() const
+{
+	if (!PendingForceReleases.IsEmpty())
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool UDynamicWindSubsystem::IsTickableInEditor() const
+{
+	return IsTickable();
+}
+
+TStatId UDynamicWindSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UDynamicWindSubsystem, STATGROUP_Tickables);
+}
+
+void UDynamicWindSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	const double CurrentTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	bool bForcesChanged = false;
+	for (TMap<FDynamicWindForceHandle, double>::TIterator It(PendingForceReleases); It; ++It)
+	{
+		if (CurrentTime >= It.Value())
+		{
+			const FDynamicWindForceHandle Handle = It.Key();
+			It.RemoveCurrent();
+			bForcesChanged |= RemoveForce(Handle);
+		}
+	}
+	if (bForcesChanged)
+	{
+		PushForcesToProvider();
+	}
+}
+
 void UDynamicWindSubsystem::PreDeinitialize()
 {
 	if (OnRegisteredHandle.IsValid())
@@ -142,6 +186,7 @@ void UDynamicWindSubsystem::PreDeinitialize()
 	}
 
 	Forces.Reset();
+	PendingForceReleases.Reset();
 	PushCapsules.Reset();
 	ExternalVolumes.Reset();
 	ReferencedVolumeTextures.Reset();
@@ -288,16 +333,47 @@ void UDynamicWindSubsystem::PushForcesToProvider()
 		return;
 	}
 
-	TArray<FDynamicWindForce> Snapshot;
+	TArray<FDynamicWindForceSourceDesc> Snapshot;
 	Snapshot.Reserve(Forces.Num());
 	for (TSparseArray<FForceSlot>::TConstIterator It(Forces); It; ++It)
 	{
 		const FDynamicWindForceParameters& Src = It->Data;
-		FDynamicWindForce& Dst = Snapshot.AddDefaulted_GetRef();
+		FDynamicWindForceSourceDesc& SourceDesc = Snapshot.AddDefaulted_GetRef();
+		SourceDesc.SourceId = (uint64(It->Generation) << 32u) | uint32(It.GetIndex());
+		SourceDesc.HistorySampleCount = uint32(FMath::Clamp(Src.PropagationHistorySamples, 0, 255));
+		SourceDesc.EventStrength = FMath::Max(Src.Strength, 0.0f);
+		SourceDesc.PropagationSpeed = UE::DynamicWind::ClampPropagationSpeed(Src.PropagationSpeed);
+		SourceDesc.PropagationCompression = FMath::Max(Src.PropagationCompression, 0.0f);
+		const bool bEventOnly = Src.BaseStrengthMode == EDynamicWindBaseStrengthMode::EventOnly;
+		FDynamicWindForce& Dst = SourceDesc.Force;
 		Dst.Origin       = FVector3f(Src.Origin);
-		Dst.Strength     = Src.Strength;
+		Dst.Strength     = bEventOnly ? 0.0f : Src.Strength;
 		Dst.Radius       = Src.Radius;
-		Dst.FalloffPower = Src.FalloffPower;
+		Dst.TemporalEventOffset = 0u;
+		Dst.TemporalEventCount = 0u;
+		Dst.Reserved0 = 0.0f;
+		Dst.HalfHeight = Src.Basis == EDynamicWindForceBasis::Cone
+			? 0.0f
+			: FMath::Max(Src.HalfHeight, 0.0f);
+		SetForceFalloffAndLobe(Dst, FMath::Clamp(Src.FalloffPower, 0.0f, 4.0f), 0.0f);
+		const float TurbulenceScale = FMath::IsFinite(Src.TurbulenceScale)
+			? FMath::Clamp(Src.TurbulenceScale, 0.0f, MaxForceTurbulence)
+			: DefaultForceTurbulence;
+		const float TurbulenceRate = FMath::IsFinite(Src.TurbulenceRate)
+			? FMath::Clamp(Src.TurbulenceRate, 0.0f, MaxForceTurbulence)
+			: DefaultForceTurbulence;
+		SetForceTurbulence(Dst, TurbulenceScale, TurbulenceRate);
+		Dst.LobeDirection = FVector3f(Src.LobeDirection.GetSafeNormal());
+
+		SetForceBasis(Dst, uint32(Src.Basis));
+
+		Dst.LobeAmount = (Src.Basis == EDynamicWindForceBasis::Radial)
+			? FMath::Clamp(Src.LobeAmount, 0.0f, 1.0f)
+			: FMath::Max(Src.SwirlCoreRadius, 1.0f);
+		if (Src.Basis == EDynamicWindForceBasis::Cone)
+		{
+			Dst.LobeAmount = FMath::DegreesToRadians(FMath::Clamp(Src.ConeAngleDegrees, 1.0f, 89.0f));
+		}
 	}
 
 	ENQUEUE_RENDER_COMMAND(DynamicWindUpdateForces)(
@@ -327,14 +403,63 @@ void UDynamicWindSubsystem::UpdateForce(FDynamicWindForceHandle Handle, const FD
 	PushForcesToProvider();
 }
 
+void UDynamicWindSubsystem::EmitTemporalEvent(
+	FDynamicWindForceHandle Handle,
+	const FDynamicWindTemporalEventParameters& Event)
+{
+	if (!TransformProvider.IsValid()
+		|| !Forces.IsValidIndex(Handle.Index)
+		|| Forces[Handle.Index].Generation != Handle.Generation)
+	{
+		return;
+	}
+
+	const uint64 SourceId = (uint64(Handle.Generation) << 32u) | uint32(Handle.Index);
+	ENQUEUE_RENDER_COMMAND(DynamicWindEmitTemporalEvent)(
+		[Provider = TransformProvider, SourceId, Event](FRHICommandListImmediate&)
+		{
+			Provider->EmitTemporalEvent(SourceId, Event);
+		});
+}
+
+bool UDynamicWindSubsystem::RemoveForce(FDynamicWindForceHandle Handle)
+{
+	if (!Forces.IsValidIndex(Handle.Index) || Forces[Handle.Index].Generation != Handle.Generation)
+	{
+		return false;
+	}
+	Forces.RemoveAt(Handle.Index);
+	return true;
+}
+
 void UDynamicWindSubsystem::ReleaseForce(FDynamicWindForceHandle Handle)
+{
+	PendingForceReleases.Remove(Handle);
+	if (RemoveForce(Handle))
+	{
+		PushForcesToProvider();
+	}
+}
+
+void UDynamicWindSubsystem::QueueForceRelease(FDynamicWindForceHandle Handle)
 {
 	if (!Forces.IsValidIndex(Handle.Index) || Forces[Handle.Index].Generation != Handle.Generation)
 	{
 		return;
 	}
-	Forces.RemoveAt(Handle.Index);
-	PushForcesToProvider();
+
+	const double CurrentTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	PendingForceReleases.Add(Handle, CurrentTime + 0.25);
+}
+
+bool UDynamicWindSubsystem::CancelForceRelease(FDynamicWindForceHandle Handle)
+{
+	if (!Forces.IsValidIndex(Handle.Index) || Forces[Handle.Index].Generation != Handle.Generation)
+	{
+		return false;
+	}
+
+	return PendingForceReleases.Remove(Handle) > 0;
 }
 
 //

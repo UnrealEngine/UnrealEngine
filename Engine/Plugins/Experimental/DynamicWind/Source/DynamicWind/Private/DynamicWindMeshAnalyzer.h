@@ -7,29 +7,52 @@
 #if WITH_EDITOR
 
 #include "MeshDescription.h"
+#include "DynamicWindSkeletalData.h"
 
 class USkeletalMesh;
 struct FDynamicWindMeshBoneData;
 
 namespace UE::DynamicWind
 {
+	struct FOcclusionRayHit
+	{
+		float Depth;
+		int32 OwnerBone;
+		float OpticalDepth;
+		float ReceiverWeight = 1.0f;
+		int32 InstanceIndex = 0;
+		bool bIsWood = false;
+		bool bIsFrontFace = true;
+	};
+
+	/** Production occlusion accumulator exposed to the module's bake regression tests. */
+	void AccumulateOcclusionRayForTesting(
+		TConstArrayView<FOcclusionRayHit> SortedHits,
+		float RayAreaCm2,
+		TArrayView<double> OutIntercepted,
+		TArrayView<double> OutUnshielded);
+
 	/**
 	 * Settings for analyzing a skeletal mesh.
 	 *
-	 * Density and LeafArealDensity are authored per asset on UDynamicWindSkeletalData and mixed into
-	 * the bake's derived data key, so editing either re-bakes; the bake path supplies those two fields
-	 * and bIncludeAssemblyGeometry, leaving the rest at the defaults below.
+	 * Density, LeafArealDensity, LeafOpticalDepth, assembly inclusion, and optional PVE-authored geometry are supplied
+	 * by UDynamicWindSkeletalData during the bake. The remaining settings use the defaults below.
 	 */
 	struct FMeshAnalyzerSettings
 	{
 		/** Bulk density used to derive mass from cluster volume (kg/m^3). Generic hardwood ~700. */
-		float Density = 700.0f;
+		float Density = UE::DynamicWind::DefaultWoodDensityKgPerM3;
+
+		/** Optional PVE-authored segment geometry, indexed by bone. Zero length means unavailable. */
+		TArray<float> AuthoredSegmentLengthM;
+		TArray<TArray<float>> AuthoredRadiusSamplesM;
+		TArray<TArray<float>> AuthoredSampleDistancesM;
 
 		/** Vertex must have at least this skin weight on its dominant bone to count toward that bone's cluster. */
 		float MinDominantWeight = 0.0f;
 
 		/** Leaf mass per unit surface area (kg/m^2). Leaf mass = this x leaf area. */
-		float LeafArealDensity = 0.6f;
+		float LeafArealDensity = UE::DynamicWind::DefaultLeafArealDensityKgPerM2;
 
 		/**
 		 * Corrects for triangulated foliage counting both faces of a leaf card. A card modelled as two
@@ -49,10 +72,10 @@ namespace UE::DynamicWind
 
 		/**
 		 * Aerodynamic optical depth of one leaf/thin-shell obstacle crossed by a ray. Transmission
-		 * through a single card is exp(-this), so 1.0 lets ~37% through. Foliage is porous -- air moves
+		 * through a single card is exp(-this), so the default 0.4 lets ~67% through. Foliage is porous -- air moves
 		 * around and between cards -- which is what separates it from a solid surface.
 		 */
-		float LeafOpticalDepth = 1.0f;
+		float LeafOpticalDepth = UE::DynamicWind::DefaultLeafOpticalDepth;
 
 		/** Optical depth of one solid wood obstacle. Opaque in effect without producing infinities. */
 		float WoodOpticalDepth = 8.0f;
@@ -99,6 +122,9 @@ namespace UE::DynamicWind
 	{
 		/** Copy of the part mesh's LOD0 Mesh Description (owned; the source UObject may be GC'd afterward). */
 		FMeshDescription MeshDescription;
+
+		/** Material two-sided state captured on the game thread, keyed by mesh material slot name. */
+		TMap<FName, uint8> SlotTwoSidedFlags;
 	};
 
 	/**

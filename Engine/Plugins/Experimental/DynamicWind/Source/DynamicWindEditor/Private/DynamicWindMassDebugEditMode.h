@@ -43,6 +43,8 @@ enum class EDynamicWindCurveMode : uint8
 enum class EDynamicWindHeatField : uint8
 {
 	Frequency,
+	ModalFrequency,
+	Fallback,
 	SettlingTime,
 	BounceCount,
 	Mass,
@@ -99,6 +101,7 @@ struct FDynamicWindMassViewerState
 	 * viewed, so a colour means the same value in every asset. Values above the ceiling saturate.
 	 */
 	float HeatRangeMaxFrequency = 10.0f;
+	float HeatRangeMaxFallback = 1.0f;
 	float HeatRangeMaxSettlingTime = 6.0f;
 	float HeatRangeMaxBounceCount = 12.0f;
 	float HeatRangeMaxMass = 2.0f;
@@ -108,6 +111,10 @@ struct FDynamicWindMassViewerState
 	{
 		switch (InField)
 		{
+		case EDynamicWindHeatField::ModalFrequency:
+			return HeatRangeMaxFrequency;
+		case EDynamicWindHeatField::Fallback:
+			return HeatRangeMaxFallback;
 		case EDynamicWindHeatField::SettlingTime:
 			return HeatRangeMaxSettlingTime;
 		case EDynamicWindHeatField::BounceCount:

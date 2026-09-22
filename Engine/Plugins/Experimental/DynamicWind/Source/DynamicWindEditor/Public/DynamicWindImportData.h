@@ -18,6 +18,18 @@ struct DYNAMICWINDEDITOR_API FDynamicWindJointImportData
 
 	UPROPERTY(EditAnywhere, Category = "Default")
 	int32 SimulationGroupIndex = 0;
+
+	/** Optional PVE-authored structural segment data. Zero length means unavailable. */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	float AuthoredSegmentLengthM = 0.0f;
+
+	/** Ordered PVE effective-radius samples in meters, paired with distances along the segment. The
+	 *  segment's start and end radii are the first and last entries, so they are not stored separately. */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TArray<float> AuthoredRadiusSamplesM;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TArray<float> AuthoredSampleDistancesM;
 };
 
 USTRUCT(BlueprintType)

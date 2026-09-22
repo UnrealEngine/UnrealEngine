@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 //
-// Reconcile pass for DynamicWind. Walks VisibleInstances (cull output)
-// and, for each one, either finds its existing TrackSlot (via per-asset hash lookup)
-// and resets its SecondsSinceLastSeen to 0, or allocates a fresh slot via the
-// per-asset free list and inserts into the hash.
+// Reconcile pass for DynamicWind. Walks VisibleInstances (cull output), finds existing
+// TrackSlots, and pairs their active forces. Promotable instances refresh slot liveness;
+// missing promotable instances allocate a slot through the per-asset free list and hash.
 
 #define USE_GPU_SCENE_DATA_RW 1
 
@@ -16,7 +15,7 @@ StructuredBuffer<FDynamicWindVisibleInstance>	VisibleInstances;
 StructuredBuffer<uint>							AssetIndexByPrimitive;
 StructuredBuffer<FDynamicWindAssetInfo>			AssetInfos;
 StructuredBuffer<uint>							BoneBlockOffsetMap;
-StructuredBuffer<float4>						CullSpheres;
+StructuredBuffer<FDynamicWindCullVolume>			CullVolumes;
 RWStructuredBuffer<FDynamicWindTrackSlot>		TrackSlots;
 RWStructuredBuffer<FDynamicWindHashEntry>		HashTable;
 RWStructuredBuffer<uint>						SlotBitmap;
@@ -30,7 +29,7 @@ RWBuffer<uint>									PerAssetDemand;
 uint CurrentFrame;
 uint MaxVisibleInstances;
 uint NumForces;
-uint NumCullSpheres;
+uint NumCullVolumes;
 uint MaxPerSlotForces;
 uint MaxPerSlotCapsules;
 uint AssetIndexByPrimitiveSize;
@@ -45,7 +44,8 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	const uint InstanceId = VisibleInstances[Idx].InstanceId;
+	const FDynamicWindVisibleInstance VisibleInstance = VisibleInstances[Idx];
+	const uint InstanceId = VisibleInstance.InstanceId;
 	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 
 	// Defensive: Cull already filtered, but bounds-check before reading the lookup.
@@ -70,6 +70,11 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	if (Slot == DYNAMIC_WIND_INVALID_SLOT)
 	{
+		if (VisibleInstance.bCanPromote == 0u)
+		{
+			return;
+		}
+
 		const uint AllocatedSlot = DynamicWindSlotAlloc(SlotBitmap, Asset.SlotBitmapBaseOffset, Asset.SlotPoolBaseOffset, Asset.NumCommittedSlots);
 		if (AllocatedSlot == DYNAMIC_WIND_INVALID_SLOT)
 		{
@@ -144,7 +149,9 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 			uint Matches[DYNAMIC_WIND_MAX_RANGE_COUNT + 1];
 			for (uint F = 0u; F < NumForces && ForceCount <= DYNAMIC_WIND_MAX_RANGE_COUNT; ++F)
 			{
-				if (DynamicWindInstanceOverlapsSphere(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, CullSpheres[F]))
+				if (DynamicWindInstanceOverlapsCapsule(
+					InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax,
+					CullVolumes[F].PairingStart, CullVolumes[F].PairingEnd))
 				{
 					if (ForceCount < DYNAMIC_WIND_MAX_RANGE_COUNT)
 					{
@@ -175,6 +182,16 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 						const FDFVector3 OriginDF = DFPromote(SrcForce.Origin);
 						SrcForce.Origin = DFFastMultiplyAffineDemote(OriginDF, InstanceData.WorldToLocal);
 						SrcForce.Radius = SrcForce.Radius * InvUniformScale;
+						SrcForce.HalfHeight = SrcForce.HalfHeight * InvUniformScale;
+						if (GetForceBasis(SrcForce) == DYNAMIC_WIND_FORCE_BASIS_SWIRL)
+						{
+							SrcForce.LobeAmount = SrcForce.LobeAmount * InvUniformScale;
+						}
+						const float3 LocalLobeDirection = DFMultiplyVector(SrcForce.LobeDirection, InstanceData.WorldToLocal);
+						const float  LobeLenSq = dot(LocalLobeDirection, LocalLobeDirection);
+						SrcForce.LobeDirection = (LobeLenSq > 1e-6f)
+							? LocalLobeDirection * rsqrt(LobeLenSq)
+							: float3(1.0f, 0.0f, 0.0f);
 
 						PerSlotForces[ForceOffset + i] = SrcForce;
 					}
@@ -182,14 +199,16 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 		}
 
-		// Per-slot capsule range: same pattern as forces; capsules occupy CullSpheres[NumForces..NumCullSpheres).
+		// Per-slot capsule range: same pattern as forces; capsules occupy CullVolumes[NumForces..NumCullVolumes).
 		uint CapsuleCount  = 0u;
 		uint CapsuleOffset = 0u;
 		{
 			uint Matches[DYNAMIC_WIND_MAX_RANGE_COUNT + 1];
-			for (uint C = NumForces; C < NumCullSpheres && CapsuleCount <= DYNAMIC_WIND_MAX_RANGE_COUNT; ++C)
+			for (uint C = NumForces; C < NumCullVolumes && CapsuleCount <= DYNAMIC_WIND_MAX_RANGE_COUNT; ++C)
 			{
-				if (DynamicWindInstanceOverlapsSphere(InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax, CullSpheres[C]))
+				if (DynamicWindInstanceOverlapsCapsule(
+					InstanceData, InstanceCenterWS, ConservativeRadius, LocalMin, LocalMax,
+					CullVolumes[C].PairingStart, CullVolumes[C].PairingEnd))
 				{
 					if (CapsuleCount < DYNAMIC_WIND_MAX_RANGE_COUNT)
 					{
@@ -229,10 +248,14 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 		}
 
-		const uint CurrentFlags = TrackSlots[Slot].Flags & ~DYNAMIC_WIND_SLOT_FLAG_FADING;
-		TrackSlots[Slot].Flags                = SetSlotDirectionality(CurrentFlags, DirectionalityIndex);
-		TrackSlots[Slot].PackedFrameCounters  = PackFrameCounters(CurrentFrame, GetSlotPromoteFrame(TrackSlots[Slot].PackedFrameCounters));
-		TrackSlots[Slot].SecondsSinceLastSeen = 0.0f;
+		if (VisibleInstance.bCanPromote != 0u)
+		{
+			const uint CurrentFlags = TrackSlots[Slot].Flags & ~DYNAMIC_WIND_SLOT_FLAG_FADING;
+			TrackSlots[Slot].Flags = SetSlotDirectionality(CurrentFlags, DirectionalityIndex);
+			TrackSlots[Slot].PackedFrameCounters = PackFrameCounters(CurrentFrame, GetSlotPromoteFrame(TrackSlots[Slot].PackedFrameCounters));
+			TrackSlots[Slot].SecondsSinceLastSeen = 0.0f;
+		}
+
 		TrackSlots[Slot].SkinningDataOffset   = SkinningDataOffset;
 		TrackSlots[Slot].PackedRanges         = PackSlotRanges(ForceOffset, ForceCount, CapsuleOffset, CapsuleCount);
 		const float4x4 InstanceToWorldMatrix  = DFDemote(InstanceData.LocalToWorld);

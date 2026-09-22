@@ -17,6 +17,10 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "PipelineStateCache.h"
 #include "CommonRenderResources.h"
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "HAL/IConsoleManager.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -27,6 +31,36 @@ namespace DynamicWindDebug
 	static TAutoConsoleVariable<bool> CVarArrowEnable(
 		TEXT("DynamicWind.Debug.Arrow.Enable"), false,
 		TEXT("Draw a world-space arrow at each grid node inside the force volumes, along the summed radial force field."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<int32> CVarArrowMode(
+		TEXT("DynamicWind.Debug.Arrow.Mode"), 0,
+		TEXT("Force debug mode: 0 = field arrows, 1 = propagation history samples, 2 = conservative cull volumes."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarForceHistoryEnable(
+		TEXT("DynamicWind.Debug.ForceHistory.Enable"), false,
+		TEXT("Enable the on-screen force-history graphs and optional world-space history overlay."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<int32> CVarForceHistoryMode(
+		TEXT("DynamicWind.Debug.ForceHistory.Mode"), 1,
+		TEXT("Force-history graph mode: 1 = velocity magnitude + strength, 2 = mode 1 plus XYZ velocity traces."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarForceHistoryWorldOverlay(
+		TEXT("DynamicWind.Debug.ForceHistory.WorldOverlay"), true,
+		TEXT("Draw world-space propagation-history volumes while ForceHistory is enabled."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarForceHistoryVelocityRange(
+		TEXT("DynamicWind.Debug.ForceHistory.VelocityRange"), 50.0f,
+		TEXT("Signed source-velocity graph range in metres per second."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarForceHistoryStrengthRange(
+		TEXT("DynamicWind.Debug.ForceHistory.StrengthRange"), 1000.0f,
+		TEXT("Signed effective-strength graph range in pascals."),
 		ECVF_RenderThreadSafe);
 
 	static TAutoConsoleVariable<float> CVarArrowCellSize(
@@ -323,6 +357,35 @@ class FDynamicWindDebugArrowVS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 };
 
+class FDynamicWindDebugForceLineVS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDynamicWindDebugForceLineVS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindDebugForceLineVS, FGlobalShader);
+
+	class FScreenSpaceDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_DEBUG_SCREEN_SPACE");
+	using FPermutationDomain = TShaderPermutationDomain<FScreenSpaceDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, ForceDebugLineVertices)
+		SHADER_PARAMETER(uint32, ForceDebugLineVertexCount)
+		SHADER_PARAMETER(FVector2f, ForceDebugViewportSize)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
 class FDynamicWindDebugRingVS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindDebugRingVS);
@@ -383,6 +446,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindDebugArrowPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugColorPS::FParameters, PS)
 END_SHADER_PARAMETER_STRUCT()
 
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindDebugForceLinePassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugForceLineVS::FParameters, VS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugColorPS::FParameters, PS)
+END_SHADER_PARAMETER_STRUCT()
+
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindDebugRingPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugRingVS::FParameters, VS)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugColorPS::FParameters, PS)
@@ -427,7 +495,59 @@ static void AddDynamicWindDebugArrowPass(
 		});
 }
 
+static void AddDynamicWindDebugForceLinePass(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FScreenPassRenderTarget& Output,
+	TConstArrayView<FVector4f> Vertices,
+	bool bScreenSpace = false)
+{
+	if (Vertices.IsEmpty())
+	{
+		return;
+	}
+
+	FRDGBufferRef VertexBuffer = CreateStructuredBuffer(
+		GraphBuilder, TEXT("DynamicWind.Debug.ForceLines"), Vertices);
+	FDynamicWindDebugForceLinePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindDebugForceLinePassParameters>();
+	PassParameters->VS.View = View.ViewUniformBuffer;
+	PassParameters->VS.ForceDebugLineVertices = GraphBuilder.CreateSRV(VertexBuffer);
+	PassParameters->VS.ForceDebugLineVertexCount = uint32(Vertices.Num());
+	PassParameters->VS.ForceDebugViewportSize = FVector2f(Output.ViewRect.Width(), Output.ViewRect.Height());
+	PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	FDynamicWindDebugForceLineVS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FDynamicWindDebugForceLineVS::FScreenSpaceDim>(bScreenSpace);
+	TShaderMapRef<FDynamicWindDebugForceLineVS> VertexShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
+	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()));
+	if (VertexShader.IsNull() || PixelShader.IsNull())
+	{
+		return;
+	}
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("DynamicWindDebugForceDiagnostics"), PassParameters, ERDGPassFlags::Raster,
+		[VertexShader, PixelShader, PassParameters, ViewRect = Output.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			GraphicsPSOInit.PrimitiveType = PT_LineList;
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+			RHICmdList.DrawPrimitive(0, PassParameters->VS.ForceDebugLineVertexCount / 2u, 1);
+		});
+}
+
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugArrowVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugArrowVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugForceLineVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "ForceDebugLineVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugRingVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugColorPS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugColorPS", SF_Pixel);
 
@@ -678,7 +798,8 @@ void FDynamicWindDebugViewExtension::SubscribeToPostProcessingPass(EPostProcessi
 	if (DynamicWindDebug::CVarArrowEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarRingEnable.GetValueOnAnyThread()
 		|| DynamicWindDebug::CVarBoneEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarBodyEnable.GetValueOnAnyThread()
 		|| DynamicWindDebug::CVarVolumeArrowEnable.GetValueOnAnyThread()
-		|| DynamicWindDebug::CVarOccupancyEnable.GetValueOnAnyThread())
+		|| DynamicWindDebug::CVarOccupancyEnable.GetValueOnAnyThread()
+		|| DynamicWindDebug::CVarForceHistoryEnable.GetValueOnAnyThread())
 	{
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FDynamicWindDebugViewExtension::PostProcessPass_RenderThread));
 	}
@@ -712,9 +833,28 @@ FScreenPassTexture FDynamicWindDebugViewExtension::PostProcessPass_RenderThread(
 		return MoveTemp(Output);
 	}
 
-	if (DynamicWindDebug::CVarArrowEnable.GetValueOnRenderThread())
+	const bool bArrowEnabled = DynamicWindDebug::CVarArrowEnable.GetValueOnRenderThread();
+	const int32 ForceDebugMode = FMath::Clamp(DynamicWindDebug::CVarArrowMode.GetValueOnRenderThread(), 0, 2);
+	const bool bForceHistoryEnabled = DynamicWindDebug::CVarForceHistoryEnable.GetValueOnRenderThread();
+	const int32 ForceHistoryMode = FMath::Clamp(DynamicWindDebug::CVarForceHistoryMode.GetValueOnRenderThread(), 1, 2);
+	if (bArrowEnabled && ForceDebugMode == 0)
 	{
 		RenderForceArrows(GraphBuilder, View, Output, *Provider);
+	}
+
+	const bool bDrawHistoryVolumes = (bArrowEnabled && ForceDebugMode == 1)
+		|| (bForceHistoryEnabled && DynamicWindDebug::CVarForceHistoryWorldOverlay.GetValueOnRenderThread());
+	if (bDrawHistoryVolumes)
+	{
+		RenderForceDiagnostics(GraphBuilder, View, Output, *Provider, 1);
+	}
+	if (bArrowEnabled && ForceDebugMode == 2)
+	{
+		RenderForceDiagnostics(GraphBuilder, View, Output, *Provider, 2);
+	}
+	if (bForceHistoryEnabled)
+	{
+		RenderForceHistoryGraphs(GraphBuilder, View, Output, *Provider, ForceHistoryMode);
 	}
 
 	if (DynamicWindDebug::CVarVolumeArrowEnable.GetValueOnRenderThread())
@@ -838,6 +978,326 @@ void FDynamicWindDebugViewExtension::RenderForceArrows(FRDGBuilder& GraphBuilder
 
 	AddDynamicWindDebugArrowPass(GraphBuilder, RDG_EVENT_NAME("DynamicWindDebugForceArrows"),
 		VertexShader, PixelShader, PassParameters, Output.ViewRect, NumArrows);
+}
+
+void FDynamicWindDebugViewExtension::RenderForceDiagnostics(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FScreenPassRenderTarget& Output,
+	const FDynamicWindTransformProvider& Provider,
+	int32 Mode)
+{
+	TArray<FVector4f> Vertices;
+	auto AddLine = [&Vertices](const FVector3f& A, const FVector3f& B, float Color)
+	{
+		Vertices.Add(FVector4f(A, Color));
+		Vertices.Add(FVector4f(B, Color));
+	};
+	auto AddCircle = [&AddLine](const FVector3f& Center, const FVector3f& AxisA, const FVector3f& AxisB, float Radius, float Color)
+	{
+		constexpr int32 Segments = 32;
+		FVector3f Previous = Center + AxisA * Radius;
+		for (int32 Segment = 1; Segment <= Segments; ++Segment)
+		{
+			const float Angle = 2.0f * UE_PI * float(Segment) / float(Segments);
+			const FVector3f Current = Center + (AxisA * FMath::Cos(Angle) + AxisB * FMath::Sin(Angle)) * Radius;
+			AddLine(Previous, Current, Color);
+			Previous = Current;
+		}
+	};
+	auto AddSphere = [&AddCircle](const FVector3f& Center, float Radius, float Color)
+	{
+		AddCircle(Center, FVector3f::UnitX(), FVector3f::UnitY(), Radius, Color);
+		AddCircle(Center, FVector3f::UnitX(), FVector3f::UnitZ(), Radius, Color);
+		AddCircle(Center, FVector3f::UnitY(), FVector3f::UnitZ(), Radius, Color);
+	};
+
+	if (Mode == 1)
+	{
+		const TArray<FDynamicWindForce>& Forces = Provider.GetForces();
+		const TArray<FDynamicWindForceHistorySample>& History = Provider.GetForceHistory();
+		for (int32 ForceIndex = 0; ForceIndex < Forces.Num(); ++ForceIndex)
+		{
+			const FDynamicWindForce& Force = Forces[ForceIndex];
+			const uint32 Offset = GetForceHistoryOffset(Force);
+			const uint32 Count = GetForceHistoryCount(Force);
+			if (Count == 0u || Offset + Count > uint32(History.Num()))
+			{
+				continue;
+			}
+
+			for (uint32 SampleIndex = 0; SampleIndex < Count; ++SampleIndex)
+			{
+				const FDynamicWindForceHistorySample& Sample = History[Offset + SampleIndex];
+				if (FMath::IsNearlyZero(Sample.Strength))
+				{
+					continue;
+				}
+				const float Color = Count > 1u ? float(SampleIndex) / float(Count - 1u) : 1.0f;
+				AddSphere(Sample.Origin, Sample.Radius, Color);
+				if (SampleIndex > 0u && !FMath::IsNearlyZero(History[Offset + SampleIndex - 1u].Strength))
+				{
+					AddLine(History[Offset + SampleIndex - 1u].Origin, Sample.Origin, Color);
+				}
+			}
+		}
+	}
+	else
+	{
+		const TArray<FVector4f>& CullVolumes = Provider.GetDebugForceCullVolumes();
+		const TArray<FVector4f>& CullEnds = Provider.GetDebugForceCullVolumeEnds();
+		for (int32 ForceIndex = 0; ForceIndex < CullVolumes.Num() && CullEnds.IsValidIndex(ForceIndex); ++ForceIndex)
+		{
+			const FVector3f Start(CullVolumes[ForceIndex]);
+			const FVector3f End(CullEnds[ForceIndex]);
+			const float Radius = CullVolumes[ForceIndex].W;
+			const FVector3f Segment = End - Start;
+			const float Length = Segment.Size();
+			if (Length <= UE_KINDA_SMALL_NUMBER)
+			{
+				AddSphere(Start, Radius, 0.85f);
+				continue;
+			}
+			const FVector3f Axis = Segment / Length;
+			const FVector3f Reference = FMath::Abs(Axis.Z) < 0.99f ? FVector3f::UnitZ() : FVector3f::UnitY();
+			const FVector3f SideA = FVector3f::CrossProduct(Axis, Reference).GetSafeNormal();
+			const FVector3f SideB = FVector3f::CrossProduct(Axis, SideA).GetSafeNormal();
+			AddCircle(Start, SideA, SideB, Radius, 0.85f);
+			AddCircle(End, SideA, SideB, Radius, 0.85f);
+			for (int32 SideIndex = 0; SideIndex < 4; ++SideIndex)
+			{
+				const float Angle = 0.5f * UE_PI * float(SideIndex);
+				const FVector3f Offset = (SideA * FMath::Cos(Angle) + SideB * FMath::Sin(Angle)) * Radius;
+				AddLine(Start + Offset, End + Offset, 0.85f);
+			}
+		}
+	}
+
+	AddDynamicWindDebugForceLinePass(GraphBuilder, View, Output, Vertices);
+}
+
+void FDynamicWindDebugViewExtension::RenderForceHistoryGraphs(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FScreenPassRenderTarget& Output,
+	const FDynamicWindTransformProvider& Provider,
+	int32 DetailMode)
+{
+	const TArray<FDynamicWindForce>& Forces = Provider.GetForces();
+	const TArray<FDynamicWindForceHistorySample>& History = Provider.GetForceHistory();
+	const TArray<uint64>& SourceIds = Provider.GetDebugForceSourceIds();
+	if (Forces.IsEmpty())
+	{
+		return;
+	}
+
+	struct FForceHistoryLabel
+	{
+		FVector2f Position;
+		FString Text;
+		FLinearColor Color;
+	};
+	struct FForceHistoryCard
+	{
+		FVector2f Position;
+		FVector2f Size;
+	};
+
+	const float MarginX = 24.0f;
+	const float MarginY = 52.0f;
+	const float CardWidth = 460.0f;
+	const float CardHeight = DetailMode >= 2 ? 172.0f : 156.0f;
+	const float CardGap = 10.0f;
+	const float GraphLeftOffset = 14.0f;
+	const float GraphRightOffset = 14.0f;
+	const float GraphTopOffset = 54.0f;
+	const float StrengthLaneHeight = 38.0f;
+	const float VelocityLaneHeight = DetailMode >= 2 ? 52.0f : 36.0f;
+	const int32 RowsPerColumn = FMath::Max(1, FMath::FloorToInt(
+		(float(Output.ViewRect.Height()) - MarginY) / (CardHeight + CardGap)));
+	const float VelocityRange = FMath::Max(
+		DynamicWindDebug::CVarForceHistoryVelocityRange.GetValueOnRenderThread(), 0.01f);
+	const float StrengthRange = FMath::Max(
+		DynamicWindDebug::CVarForceHistoryStrengthRange.GetValueOnRenderThread(), 0.01f);
+
+	TArray<FVector4f> Vertices;
+	TArray<FForceHistoryLabel> Labels;
+	TArray<FForceHistoryCard> Cards;
+	Vertices.Reserve(Forces.Num() * 256);
+	Labels.Reserve(Forces.Num() * 5 + 1);
+	Cards.Reserve(Forces.Num());
+
+	auto AddLine = [&Vertices](float X0, float Y0, float X1, float Y1, float Color)
+	{
+		Vertices.Emplace(X0, Y0, 0.0f, Color);
+		Vertices.Emplace(X1, Y1, 0.0f, Color);
+	};
+	auto AddRect = [&AddLine](float Left, float Top, float Right, float Bottom, float Color)
+	{
+		AddLine(Left, Top, Right, Top, Color);
+		AddLine(Right, Top, Right, Bottom, Color);
+		AddLine(Right, Bottom, Left, Bottom, Color);
+		AddLine(Left, Bottom, Left, Top, Color);
+	};
+	auto SourceColor = [](uint64 SourceId)
+	{
+		const uint32 Hash = GetTypeHash(SourceId);
+		return 0.12f + 0.76f * (float(Hash & 0xFFFFu) / 65535.0f);
+	};
+	auto AddPolyline = [&AddLine](
+		TConstArrayView<FDynamicWindForceHistorySample> Samples,
+		float Left,
+		float Right,
+		float CenterY,
+		float HalfHeight,
+		float Range,
+		float Color,
+		auto GetValue)
+	{
+		if (Samples.Num() < 2)
+		{
+			return;
+		}
+
+		const float OldestTime = Samples[0].SampleTime;
+		const float NewestTime = Samples.Last().SampleTime;
+		const float TimeSpan = FMath::Max(NewestTime - OldestTime, UE_KINDA_SMALL_NUMBER);
+		for (int32 SampleIndex = 1; SampleIndex < Samples.Num(); ++SampleIndex)
+		{
+			const FDynamicWindForceHistorySample& Previous = Samples[SampleIndex - 1];
+			const FDynamicWindForceHistorySample& Current = Samples[SampleIndex];
+			const float X0 = FMath::Lerp(Left, Right, (Previous.SampleTime - OldestTime) / TimeSpan);
+			const float X1 = FMath::Lerp(Left, Right, (Current.SampleTime - OldestTime) / TimeSpan);
+			const float Y0 = CenterY - FMath::Clamp(GetValue(Previous) / Range, -1.0f, 1.0f) * HalfHeight;
+			const float Y1 = CenterY - FMath::Clamp(GetValue(Current) / Range, -1.0f, 1.0f) * HalfHeight;
+			AddLine(X0, Y0, X1, Y1, Color);
+		}
+	};
+
+	Labels.Add({FVector2f(MarginX + 8.0f, 25.0f),
+		FString::Printf(TEXT("DYNAMIC WIND - ACTIVE FORCE HISTORY   %d forces"), Forces.Num()),
+		FLinearColor(0.85f, 0.90f, 1.0f)});
+
+	for (int32 ForceIndex = 0; ForceIndex < Forces.Num(); ++ForceIndex)
+	{
+		const int32 Column = ForceIndex / RowsPerColumn;
+		const int32 Row = ForceIndex % RowsPerColumn;
+		const float Left = MarginX + float(Column) * (CardWidth + CardGap);
+		const float Top = MarginY + float(Row) * (CardHeight + CardGap);
+		const float Right = Left + CardWidth;
+		const float Bottom = Top + CardHeight;
+		const uint64 SourceId = SourceIds.IsValidIndex(ForceIndex) ? SourceIds[ForceIndex] : uint64(ForceIndex);
+		const float ForceColor = SourceColor(SourceId);
+		Cards.Add({FVector2f(Left, Top), FVector2f(CardWidth, CardHeight)});
+		AddRect(Left, Top, Right, Bottom, ForceColor);
+
+		const FDynamicWindForce& Force = Forces[ForceIndex];
+		const uint32 Offset = GetForceHistoryOffset(Force);
+		const uint32 Count = GetForceHistoryCount(Force);
+		const bool bValidHistory = Count > 0u && Offset + Count <= uint32(History.Num());
+		const TConstArrayView<FDynamicWindForceHistorySample> Samples = bValidHistory
+			? MakeArrayView(History).Slice(Offset, Count)
+			: TConstArrayView<FDynamicWindForceHistorySample>();
+		const float CurrentStrength = Samples.IsEmpty() ? Force.Strength : Samples.Last().Strength;
+		// History stores source velocity in cm/s; graph ranges and labels use m/s.
+		const float CurrentSpeed = Samples.IsEmpty() ? 0.0f : Samples.Last().SourceVelocity.Size() * 0.01f;
+
+		Labels.Add({FVector2f(Left + 8.0f, Top + 5.0f),
+			FString::Printf(TEXT("[%d] Source 0x%016llX   N=%u"), ForceIndex, SourceId, Count),
+			FLinearColor(0.85f, 0.90f, 1.0f)});
+		Labels.Add({FVector2f(Left + 8.0f, Top + 19.0f),
+			FString::Printf(TEXT("speed %.2f m/s   strength %+.1f Pa"), CurrentSpeed, CurrentStrength),
+			FLinearColor(0.80f, 0.80f, 0.80f)});
+
+		const float GraphLeft = Left + GraphLeftOffset;
+		const float GraphRight = Right - GraphRightOffset;
+		Labels.Add({FVector2f(GraphLeft, Top + 38.0f),
+			DetailMode >= 2 ? TEXT("VELOCITY  |v| + x/y/z  (m/s)") : TEXT("VELOCITY  |v|  (m/s)"),
+			FLinearColor(0.70f, 0.76f, 0.84f)});
+		const float VelocityTop = Top + GraphTopOffset;
+		const float VelocityBottom = VelocityTop + VelocityLaneHeight;
+		const float VelocityCenter = DetailMode >= 2
+			? 0.5f * (VelocityTop + VelocityBottom)
+			: VelocityBottom;
+		const float VelocityHalfHeight = DetailMode >= 2
+			? 0.5f * VelocityLaneHeight - 2.0f
+			: VelocityLaneHeight - 2.0f;
+		AddRect(GraphLeft, VelocityTop, GraphRight, VelocityBottom, 0.05f);
+		AddLine(GraphLeft, VelocityCenter, GraphRight, VelocityCenter, 0.12f);
+
+		if (!Samples.IsEmpty())
+		{
+			AddPolyline(Samples, GraphLeft, GraphRight, VelocityCenter, VelocityHalfHeight,
+				VelocityRange, ForceColor,
+				[](const FDynamicWindForceHistorySample& Sample) { return Sample.SourceVelocity.Size() * 0.01f; });
+			if (DetailMode >= 2)
+			{
+				AddPolyline(Samples, GraphLeft, GraphRight, VelocityCenter, VelocityHalfHeight,
+					VelocityRange, 0.92f,
+					[](const FDynamicWindForceHistorySample& Sample) { return Sample.SourceVelocity.X * 0.01f; });
+				AddPolyline(Samples, GraphLeft, GraphRight, VelocityCenter, VelocityHalfHeight,
+					VelocityRange, 0.50f,
+					[](const FDynamicWindForceHistorySample& Sample) { return Sample.SourceVelocity.Y * 0.01f; });
+				AddPolyline(Samples, GraphLeft, GraphRight, VelocityCenter, VelocityHalfHeight,
+					VelocityRange, 0.20f,
+					[](const FDynamicWindForceHistorySample& Sample) { return Sample.SourceVelocity.Z * 0.01f; });
+			}
+		}
+
+		const float StrengthLabelY = VelocityBottom + 5.0f;
+		Labels.Add({FVector2f(GraphLeft, StrengthLabelY), TEXT("STRENGTH  (Pa)"),
+			FLinearColor(0.70f, 0.76f, 0.84f)});
+		const float StrengthTop = StrengthLabelY + 15.0f;
+		const float StrengthBottom = StrengthTop + StrengthLaneHeight;
+		const float StrengthCenter = 0.5f * (StrengthTop + StrengthBottom);
+		AddRect(GraphLeft, StrengthTop, GraphRight, StrengthBottom, 0.05f);
+		AddLine(GraphLeft, StrengthCenter, GraphRight, StrengthCenter, 0.12f);
+		if (!Samples.IsEmpty())
+		{
+			AddPolyline(Samples, GraphLeft, GraphRight, StrengthCenter, 0.5f * StrengthLaneHeight - 2.0f,
+				StrengthRange, ForceColor,
+				[](const FDynamicWindForceHistorySample& Sample) { return Sample.Strength; });
+		}
+	}
+
+	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("DynamicWindForceHistoryBackgrounds"), View,
+		FScreenPassRenderTarget(Output.Texture, ERenderTargetLoadAction::ELoad),
+		[Cards, MarginX](FCanvas& Canvas)
+		{
+			Canvas.SetBaseTransform(Canvas.CalcBaseTransform2D(
+				Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height()));
+			FCanvasTileItem Header(
+				FVector2D(MarginX, 18.0f), FVector2D(460.0f, 28.0f),
+				FLinearColor(0.015f, 0.02f, 0.03f, 0.92f));
+			Header.BlendMode = SE_BLEND_Translucent;
+			Canvas.DrawItem(Header);
+			for (const FForceHistoryCard& Card : Cards)
+			{
+				FCanvasTileItem Tile(
+					FVector2D(Card.Position), FVector2D(Card.Size),
+					FLinearColor(0.015f, 0.02f, 0.03f, 0.88f));
+				Tile.BlendMode = SE_BLEND_Translucent;
+				Canvas.DrawItem(Tile);
+			}
+		});
+
+	AddDynamicWindDebugForceLinePass(GraphBuilder, View, Output, Vertices, true);
+	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("DynamicWindForceHistoryLabels"), View,
+		FScreenPassRenderTarget(Output.Texture, ERenderTargetLoadAction::ELoad),
+		[Labels = MoveTemp(Labels)](FCanvas& Canvas)
+		{
+			Canvas.SetBaseTransform(Canvas.CalcBaseTransform2D(
+				Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height()));
+			const UFont* Font = GEngine != nullptr ? GEngine->GetSmallFont() : nullptr;
+			if (Font == nullptr)
+			{
+				return;
+			}
+			for (const FForceHistoryLabel& Label : Labels)
+			{
+				Canvas.DrawShadowedString(Label.Position.X, Label.Position.Y, *Label.Text, Font, Label.Color);
+			}
+		});
 }
 
 void FDynamicWindDebugViewExtension::RenderVolumeArrows(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider)

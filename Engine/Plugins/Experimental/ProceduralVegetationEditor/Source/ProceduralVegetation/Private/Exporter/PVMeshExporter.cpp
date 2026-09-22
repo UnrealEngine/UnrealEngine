@@ -871,7 +871,11 @@ namespace PV::Export
 				const bool bOverwriteWindSettings = ExportOptions.WindSettings ? ExportOptions.WindSettings->bOverwriteExisting : false;
 
 				FDynamicWindSkeletalImportData ImportData;
-				Internal::BuildWindImportData(ImportData, BranchSimulationGroups, BoneNodes);
+				Internal::BuildWindImportData(
+					ImportData,
+					BranchSimulationGroups,
+					ExportSource.LODs[0].LODData->GetSkeletonCollection(),
+					BoneNodes);
 
 				if (ExportOptions.WindSettings)
 				{

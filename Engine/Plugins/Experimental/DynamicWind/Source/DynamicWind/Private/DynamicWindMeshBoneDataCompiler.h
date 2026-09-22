@@ -15,7 +15,27 @@ class UDynamicWindSkeletalData;
 class FQueuedThreadPool;
 enum class EQueuedWorkPriority : uint8;
 
-namespace UE::DynamicWind { struct FMeshAssemblySnapshot; }
+namespace UE::DynamicWind
+{
+	struct FMeshAssemblySnapshot;
+
+	struct FDynamicWindBakeSkeletonSnapshot
+	{
+		TArray<uint8> TrunkFlags;
+		TArray<int32> ParentIndices;
+		TArray<FVector3f> BindPosePositions;
+		TArray<FDynamicWindAuthoredBoneStructure> AuthoredBoneStructure;
+		bool bIncludeAssemblyGeometry = false;
+		float Density = UE::DynamicWind::DefaultWoodDensityKgPerM3;
+		float LeafArealDensity = UE::DynamicWind::DefaultLeafArealDensityKgPerM2;
+		float LeafOpticalDepth = UE::DynamicWind::DefaultLeafOpticalDepth;
+	};
+}
+
+/** Finalize structural sections and raw modal data after mesh analysis. Shared by the bake and automation tests. */
+void DynamicWindBuildBakedModalInputs(
+	TArray<FDynamicWindMeshBoneData>& BoneData,
+	const UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot& Snapshot);
 
 class FDynamicWindMeshBoneDataCompilingManager : public IAssetCompilingManager
 {
@@ -68,6 +88,7 @@ public:
 		const class ITargetPlatform* InTargetPlatform,
 		bool bForCook,
 		TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> InAssemblySnapshot,
+		TUniquePtr<UE::DynamicWind::FDynamicWindBakeSkeletonSnapshot> InSkeletonSnapshot,
 		bool bInAssemblyGatherFailed);
 
 	~FDynamicWindMeshBoneDataAsyncCacheTask();

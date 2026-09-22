@@ -356,6 +356,7 @@ void FPVMeshBuilder::GenerateLOD(const FManagedArrayCollection& InPlantProfileCo
 	check(InOutLOD.IsValid());
 
 	FManagedArrayCollection& Skeleton = *InOutLOD.Skeleton;
+	ComputeEffectiveRadiusAttribute(Skeleton, InPlantProfileCollection, InMeshBuilderParams);
 
 	GetLocalDynamicMeshData(Skeleton, InPlantProfileCollection, InMeshBuilderParams, InLODParams, InSharedData, InOutMeshesData,
 		InOutLOD.MeshedPoints);
@@ -3911,6 +3912,89 @@ void FPVMeshBuilder::TriangulateRings(const TArray<int32>& PreviousIndices, cons
 			}
 
 			++InOutPolyGroupIndex;
+		}
+	}
+}
+
+void FPVMeshBuilder::ComputeEffectiveRadiusAttribute(FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams)
+{
+	PV::FPointEffectiveRadiusAttributeView EffectiveRadiusAttribute = PV::FPointEffectiveRadiusAttribute::FindAttribute(Collection);
+	if (!EffectiveRadiusAttribute.IsValid())
+	{
+		PV::FPointEffectiveRadiusAttribute::AddAttribute(Collection);
+		EffectiveRadiusAttribute = PV::FPointEffectiveRadiusAttribute::GetAttribute(Collection);
+	}
+
+	const PV::Facades::FBranchFacade BranchFacade(Collection);
+	const auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
+	const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
+	const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
+	PV::FBranchRootEffectiveRadiusAttributeView BranchRootEffectiveRadiusAttribute = PV::FBranchRootEffectiveRadiusAttribute::FindAttribute(Collection);
+	if (!BranchRootEffectiveRadiusAttribute.IsValid())
+	{
+		PV::FBranchRootEffectiveRadiusAttribute::AddAttribute(Collection);
+		BranchRootEffectiveRadiusAttribute = PV::FBranchRootEffectiveRadiusAttribute::GetAttribute(Collection);
+	}
+
+	constexpr int32 ProfileSamples = 64;
+	const auto LengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(Collection);
+	const PV::Facades::FPlantProfileFacade PlantProfileFacade(InPlantProfileCollection);
+	const bool bHasProfile = PlantProfileFacade.NumProfileEntries() > 0;
+	const FRichCurve* FallOffCurve = MeshBuilderParams.ProfileDetails.FallOff.GetRichCurveConst();
+	TArray<float> ProfilePoints;
+	if (bHasProfile)
+	{
+		ProfilePoints = PlantProfileFacade.GetProfilePoints(0);
+	}
+
+	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+	{
+		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+		if (BranchPoints.IsEmpty())
+		{
+			continue;
+		}
+
+		const bool bApplyProfile = bHasProfile && FallOffCurve != nullptr
+			&& (MeshBuilderParams.ProfileDetails.bApplyToBranches || BranchFacade.IsTrunk(BranchIndex));
+		const float BaseLength = LengthFromRootAttribute[BranchPoints[0]];
+		const float TipLength = LengthFromRootAttribute[BranchPoints.Last()];
+		auto ComputeProfiledRadius = [&](const float Radius, const float Gradient)
+		{
+			if (!bApplyProfile || Radius <= 0.0f)
+			{
+				return Radius;
+			}
+			const float ProfileFallOff = FallOffCurve->Eval(Gradient);
+			double MeanRadiusSquared = 0.0;
+			for (int32 SampleIndex = 0; SampleIndex < ProfileSamples; ++SampleIndex)
+			{
+				const float U = float(SampleIndex) / float(ProfileSamples);
+				const float Multiplier = FMath::Lerp(1.0f, GetProfileMultiplier(ProfilePoints, U) * MeshBuilderParams.ProfileDetails.Scale, ProfileFallOff);
+				MeanRadiusSquared += FMath::Square(Radius * Multiplier);
+			}
+			return FMath::Sqrt(float(MeanRadiusSquared / double(ProfileSamples)));
+		};
+
+		if (!BranchFacade.IsTrunk(BranchIndex))
+		{
+			const float RootScale = PV::AttributesHelper::GetBranchPointScale(
+				PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
+			const float RootGradient = FMath::GetMappedRangeValueClamped(
+				FVector2f(BaseLength, TipLength), FVector2f(0.0f, 1.0f), BaseLength);
+			BranchRootEffectiveRadiusAttribute[BranchIndex] = ComputeProfiledRadius(RootScale, RootGradient);
+		}
+
+		for (int32 LocalPointIndex = 0; LocalPointIndex < BranchPoints.Num(); ++LocalPointIndex)
+		{
+			if (LocalPointIndex == 0 && !BranchFacade.IsTrunk(BranchIndex))
+			{
+				continue;
+			}
+			const int32 PointIndex = BranchPoints[LocalPointIndex];
+			const float Gradient = FMath::GetMappedRangeValueClamped(
+				FVector2f(BaseLength, TipLength), FVector2f(0.0f, 1.0f), LengthFromRootAttribute[PointIndex]);
+			EffectiveRadiusAttribute[PointIndex] = FMath::Max(ComputeProfiledRadius(PointScaleAttribute[PointIndex], Gradient), 0.0f);
 		}
 	}
 }

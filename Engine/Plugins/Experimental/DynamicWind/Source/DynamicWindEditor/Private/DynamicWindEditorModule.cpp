@@ -3,25 +3,93 @@
 #include "DynamicWindEditorModule.h"
 
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
+#include "DynamicWindForceComponent.h"
 #include "DynamicWindMassDebugEditMode.h"
 #include "DynamicWindSkeletalData.h"
 #include "Editor.h"
 #include "EditorModeRegistry.h"
 #include "Engine/SkeletalMesh.h"
+#include "DetailCategoryBuilder.h"
+#include "IDetailCustomization.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "PropertyHandle.h"
 #include "Framework/Docking/TabManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
 #include "SDynamicWindMassViewerPanel.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Textures/SlateIcon.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "Widgets/Input/SButton.h"
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
 #define LOCTEXT_NAMESPACE "DynamicWindEditor"
 
 static const FName SkeletalMeshEditorModeName(TEXT("SkeletalMeshEditorMode"));
+
+namespace
+{
+	class FDynamicWindForceComponentDetails final : public IDetailCustomization
+	{
+	public:
+		static TSharedRef<IDetailCustomization> MakeInstance()
+		{
+			return MakeShared<FDynamicWindForceComponentDetails>();
+		}
+
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+		{
+			TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
+			DetailBuilder.GetObjectsBeingCustomized(CustomizedObjects);
+
+			TArray<TWeakObjectPtr<UDynamicWindForceComponent>> Components;
+			for (const TWeakObjectPtr<UObject>& Object : CustomizedObjects)
+			{
+				if (UDynamicWindForceComponent* Component = Cast<UDynamicWindForceComponent>(Object.Get()))
+				{
+					Components.Add(Component);
+				}
+			}
+
+			IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("DynamicWindForce"));
+			Category.AddCustomRow(LOCTEXT("EmitEventFilter", "Emit Event"))
+			.Visibility(TAttribute<EVisibility>::CreateLambda([Components]()
+			{
+				for (const TWeakObjectPtr<UDynamicWindForceComponent>& Component : Components)
+				{
+					if (Component.IsValid()
+						&& Component->GetBaseStrengthMode() == EDynamicWindBaseStrengthMode::EventOnly
+						&& Component->GetPropagationHistorySamples() >= 2)
+					{
+						return EVisibility::Visible;
+					}
+				}
+				return EVisibility::Collapsed;
+			}))
+			.WholeRowContent()
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("EmitEventButton", "Emit Event"))
+				.OnClicked_Lambda([Components]()
+				{
+					for (const TWeakObjectPtr<UDynamicWindForceComponent>& Component : Components)
+					{
+						if (Component.IsValid())
+						{
+							Component->EmitEvent();
+						}
+					}
+					return FReply::Handled();
+				})
+			];
+		}
+	};
+}
 
 struct FDynamicWindMassViewerTabSummoner : public FWorkflowTabFactory
 {
@@ -57,6 +125,17 @@ const FName FDynamicWindMassViewerTabSummoner::TabName = SDynamicWindMassViewerP
 
 void FDynamicWindEditorModule::StartupModule()
 {
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
+
+	ForceComponentClassName = UDynamicWindForceComponent::StaticClass()->GetFName();
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+	PropertyEditorModule.RegisterCustomClassLayout(
+		ForceComponentClassName,
+		FOnGetDetailCustomizationInstance::CreateStatic(&FDynamicWindForceComponentDetails::MakeInstance));
+
 	FEditorModeRegistry::Get().RegisterMode<FDynamicWindMassDebugEditMode>(
 		FDynamicWindMassDebugEditMode::ModeId,
 		LOCTEXT("DynamicWindMassDebugModeName", "Dynamic Wind Mass Viewer"),
@@ -91,6 +170,20 @@ void FDynamicWindEditorModule::RegisterAssetOpenedDelegate()
 
 void FDynamicWindEditorModule::ShutdownModule()
 {
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
+
+	if (!ForceComponentClassName.IsNone())
+	{
+		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
+		{
+			PropertyEditorModule->UnregisterCustomClassLayout(ForceComponentClassName);
+		}
+		ForceComponentClassName = NAME_None;
+	}
+
 	if (PostEngineInitHandle.IsValid())
 	{
 		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);

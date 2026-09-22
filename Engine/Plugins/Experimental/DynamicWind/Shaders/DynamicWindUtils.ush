@@ -198,6 +198,15 @@ uint WidenSlotCapsuleRangeToHeader(uint PackedRanges)
 	return (GetSlotCapsuleOffset(PackedRanges) & 0xFFFFu) | ((GetSlotCapsuleCount(PackedRanges) & 0xFFFFu) << 16u);
 }
 
+float DynamicWindPointSegmentDistSq(float3 P, float3 A, float3 B)
+{
+	const float3 AB = B - A;
+	const float LengthSq = dot(AB, AB);
+	const float T = (LengthSq > 1e-8f) ? saturate(dot(P - A, AB) / LengthSq) : 0.0f;
+	const float3 Delta = P - (A + AB * T);
+	return dot(Delta, Delta);
+}
+
 // Sphere-vs-OBB overlap test using the instance's local-space AABB.
 bool DynamicWindInstanceOverlapsSphere(
 	FInstanceSceneData InstanceData,
@@ -224,6 +233,81 @@ bool DynamicWindInstanceOverlapsSphere(
 	const float3 Closest = clamp(SphereCenterLocal, LocalMin, LocalMax);
 	const float3 Delta   = SphereCenterLocal - Closest;
 	return dot(Delta, Delta) <= SphereRadiusLocal * SphereRadiusLocal;
+}
+
+bool DynamicWindConeRejects(float3 Center, float ConservativeRadius, float3 Apex, float3 Axis, float ConeLength, float CosHalfAngle)
+{
+	const float3 ToCenter  = Center - Apex;
+	const float  AxialDist = dot(ToCenter, Axis);
+	if (AxialDist - ConservativeRadius > ConeLength)
+	{
+		return true;
+	}
+
+	const float  PerpDist     = length(ToCenter - Axis * AxialDist);
+	const float  SinHalfAngle = sqrt(saturate(1.0f - CosHalfAngle * CosHalfAngle));
+	return (CosHalfAngle * PerpDist - SinHalfAngle * AxialDist) > ConservativeRadius;
+}
+
+bool DynamicWindInstanceOverlapsCapsule(
+	FInstanceSceneData InstanceData,
+	float3 InstanceCenterWS,
+	float ConservativeRadius,
+	float3 LocalMin,
+	float3 LocalMax,
+	float4 StartRadius,
+	float4 End)
+{
+	const float3 SegmentWS = End.xyz - StartRadius.xyz;
+	const bool bCone = End.w >= 0.0f;
+	const float BroadRadius = StartRadius.w + ConservativeRadius;
+	if ((bCone
+			? dot(InstanceCenterWS - StartRadius.xyz, InstanceCenterWS - StartRadius.xyz)
+			: DynamicWindPointSegmentDistSq(InstanceCenterWS, StartRadius.xyz, End.xyz)) > BroadRadius * BroadRadius)
+	{
+		return false;
+	}
+
+	if (bCone)
+	{
+		const float ConeLengthSq = dot(SegmentWS, SegmentWS);
+		if (ConeLengthSq > 1e-8f
+			&& DynamicWindConeRejects(InstanceCenterWS, ConservativeRadius, StartRadius.xyz, SegmentWS * rsqrt(ConeLengthSq), sqrt(ConeLengthSq), End.w))
+		{
+			return false;
+		}
+		return true;
+	}
+
+	const float3 StartLocal = DFFastMultiplyAffineDemote(DFPromote(StartRadius.xyz), InstanceData.WorldToLocal);
+	const float3 EndLocal = DFFastMultiplyAffineDemote(DFPromote(End.xyz), InstanceData.WorldToLocal);
+	const float RadiusLocal = StartRadius.w * max3(InstanceData.InvNonUniformScale.x, InstanceData.InvNonUniformScale.y, InstanceData.InvNonUniformScale.z);
+	const float3 ExpandedMin = LocalMin - RadiusLocal;
+	const float3 ExpandedMax = LocalMax + RadiusLocal;
+	const float3 Direction = EndLocal - StartLocal;
+	float TMin = 0.0f;
+	float TMax = 1.0f;
+
+	[unroll]
+	for (uint Axis = 0u; Axis < 3u; ++Axis)
+	{
+		if (abs(Direction[Axis]) < 1e-6f)
+		{
+			if (StartLocal[Axis] < ExpandedMin[Axis] || StartLocal[Axis] > ExpandedMax[Axis])
+			{
+				return false;
+			}
+		}
+		else
+		{
+			const float InvDirection = 1.0f / Direction[Axis];
+			const float Enter = (ExpandedMin[Axis] - StartLocal[Axis]) * InvDirection;
+			const float Exit = (ExpandedMax[Axis] - StartLocal[Axis]) * InvDirection;
+			TMin = max(TMin, min(Enter, Exit));
+			TMax = min(TMax, max(Enter, Exit));
+		}
+	}
+	return TMin <= TMax;
 }
 
 

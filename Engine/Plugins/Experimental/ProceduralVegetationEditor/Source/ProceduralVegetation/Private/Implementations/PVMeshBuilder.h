@@ -251,6 +251,9 @@ private:
 	static void TriangulateRings(const TArray<int32>& PreviousIndices, const TArray<int32>& CurrentIndices, int32& InOutPolyGroupIndex,
 	                             FLocalDynamicMeshData& OutMeshData);
 
+	static void ComputeEffectiveRadiusAttribute(FManagedArrayCollection& Collection,
+		const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams);
+
 	static float GetProfileMultiplier(const TArray<float>& InProfilePoints, const float ProfileUV_U);
 
 	static FMeshPointUVData ComputePointUVData(int32 PointIndex, int32 BranchPointIndex, bool bPrimitiveIsTrunk,

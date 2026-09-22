@@ -13,6 +13,13 @@
 
 class USkeletalMesh;
 
+namespace UE::DynamicWind
+{
+	inline constexpr float DefaultWoodDensityKgPerM3 = 700.0f;
+	inline constexpr float DefaultLeafArealDensityKgPerM2 = 0.6f;
+	inline constexpr float DefaultLeafOpticalDepth = 0.4f;
+}
+
 USTRUCT()
 struct FDynamicWindDirectionalArea
 {
@@ -128,6 +135,48 @@ inline float DynamicWindEvaluateOcclusionSH(const FDynamicWindOcclusionSH& SH, c
 }
 
 USTRUCT()
+struct FDynamicWindProjectedAreaFit
+{
+	GENERATED_BODY()
+
+	/** Trace-three shape; AreaScaleM2 supplies the magnitude of its square-root projection. */
+	UPROPERTY()
+	FVector3f TensorDiagonal = FVector3f::ZeroVector;
+
+	UPROPERTY()
+	FVector3f TensorOffDiagonal = FVector3f::ZeroVector;
+
+	UPROPERTY()
+	float AreaScaleM2 = 0.0f;
+
+	/** Area-space errors normalized by the largest reference sample, not by edge-on area. */
+	UPROPERTY()
+	float RelativeRmsError = 0.0f;
+
+	UPROPERTY()
+	float MaxRelativeError = 0.0f;
+
+	UPROPERTY()
+	bool bIsValid = false;
+
+	/** False when ray coverage failed the geometric projection check. */
+	UPROPERTY()
+	bool bUsedRaySamples = false;
+};
+
+inline FArchive& operator<<(FArchive& Ar, FDynamicWindProjectedAreaFit& Fit)
+{
+	Ar << Fit.TensorDiagonal;
+	Ar << Fit.TensorOffDiagonal;
+	Ar << Fit.AreaScaleM2;
+	Ar << Fit.RelativeRmsError;
+	Ar << Fit.MaxRelativeError;
+	Ar << Fit.bIsValid;
+	Ar << Fit.bUsedRaySamples;
+	return Ar;
+}
+
+USTRUCT()
 struct FDynamicWindMeshBoneData
 {
 	GENERATED_BODY()
@@ -137,6 +186,24 @@ struct FDynamicWindMeshBoneData
 
 	UPROPERTY()
 	float DragArea = 0.0f;
+
+	UPROPERTY()
+	float PhysicalArea = 0.0f;
+
+	UPROPERTY()
+	float LeafArea = 0.0f;
+
+	UPROPERTY()
+	float SubtreeDragArea = 0.0f;
+
+	UPROPERTY()
+	float SubtreePhysicalArea = 0.0f;
+
+	UPROPERTY()
+	float SubtreeLeafArea = 0.0f;
+
+	UPROPERTY()
+	float SubtreeLeafFraction = 0.0f;
 
 	UPROPERTY()
 	float LengthInMeters = 0.0f;
@@ -149,9 +216,6 @@ struct FDynamicWindMeshBoneData
 
 	UPROPERTY()
 	float SubtreeMass = 0.0f;
-
-	UPROPERTY()
-	float SubtreeDragArea = 0.0f;
 
 	UPROPERTY()
 	float SubtreeInertiaAboutCOM = 0.0f;
@@ -168,6 +232,66 @@ struct FDynamicWindMeshBoneData
 	UPROPERTY()
 	float CrossSectionRadius = 0.0f;
 
+	/** PVE-authored structural provenance; zero length means geometry fallback. */
+	UPROPERTY()
+	float AuthoredSegmentLengthM = 0.0f;
+
+	UPROPERTY()
+	float AuthoredRadiusStartM = 0.0f;
+
+	UPROPERTY()
+	float AuthoredRadiusEndM = 0.0f;
+
+	UPROPERTY()
+	float AuthoredSectionRadiusM = 0.0f;
+
+	UPROPERTY()
+	float AuthoredProfileSpanM = 0.0f;
+
+	UPROPERTY()
+	int32 AuthoredSampleCount = 0;
+
+	UPROPERTY()
+	uint8 bUsedAuthoredRadius = 0;
+
+	/** Length used by the baked modal frequency calculation, including the per-stem trunk path. */
+	UPROPERTY()
+	float ModalLengthM = 0.0f;
+
+	/** Structural assembly wood volume in cubic meters. Leaf-card area is intentionally excluded. */
+	UPROPERTY()
+	float AssemblyWoodVolumeM3 = 0.0f;
+
+	/** Assembly wood centroid relative to this bone, in centimeters. */
+	UPROPERTY()
+	FVector3f AssemblyWoodCentroidOffset = FVector3f::ZeroVector;
+
+	/** Authored structural section radius plus classified coaxial assembly wood. Zero means unavailable. */
+	UPROPERTY()
+	float EffectiveStructuralRadiusM = 0.0f;
+
+	/** Outboard subtree inertia about the parent joint at the base of this bone's incoming segment. */
+	UPROPERTY()
+	float StructuralJointInertiaKgM2 = 0.0f;
+
+	/** Mode-shape participation inertia retained for solver diagnostics; it is not the frequency inertia. */
+	UPROPERTY()
+	float ModalParticipationInertiaKgM2 = 0.0f;
+
+	/**
+	 * Raw first-mode physical frequency baked from the structural radius and joint inertia, before
+	 * calibration or the runtime display remap. Zero means no usable modal estimate -- a skeleton root, a
+	 * bone with no authored section, or a result outside the physical validity band -- and is the signal
+	 * that sends the bone to the authored frequency ramp.
+	 */
+	UPROPERTY()
+	float ModalFrequencyHz = 0.0f;
+
+	/** Why ModalFrequencyHz is zero, baked so the viewer and JSON report the compiler's actual verdict
+	 *  rather than re-deriving one that can disagree with it. */
+	UPROPERTY()
+	uint8 ModalStatus = 0;
+
 	UPROPERTY()
 	FDynamicWindDirectionalArea DirectionalArea;
 
@@ -179,6 +303,10 @@ struct FDynamicWindMeshBoneData
 
 	UPROPERTY()
 	float DirectionalPhysicalAreaRatio = 1.0f;
+
+	/** Fitted to additive unshielded subtree receiver areas; sheltering remains in DirectionalOcclusionSH. */
+	UPROPERTY()
+	FDynamicWindProjectedAreaFit SubtreeProjectedAreaFit;
 
 	float GetRodInertiaAboutCenterOfMass() const
 	{
@@ -204,22 +332,43 @@ FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
 {
 	Ar << B.Mass;
 	Ar << B.DragArea;
+	Ar << B.PhysicalArea;
+	Ar << B.LeafArea;
+	Ar << B.SubtreeDragArea;
+	Ar << B.SubtreePhysicalArea;
+	Ar << B.SubtreeLeafArea;
 	Ar << B.LengthInMeters;
 	Ar << B.CenterOfMassOffset;
 	Ar << B.CenterOfPressureOffset;
 	Ar << B.SubtreeMass;
-	Ar << B.SubtreeDragArea;
+	Ar << B.SubtreeLeafFraction;
 	Ar << B.SubtreeInertiaAboutCOM;
 	Ar << B.SubtreeCenterOfMassOffset;
 	Ar << B.SubtreeCenterOfPressureOffset;
 	Ar << B.LongestPathArcLength;
 	Ar << B.CrossSectionRadius;
+	Ar << B.AuthoredSegmentLengthM;
+	Ar << B.AuthoredRadiusStartM;
+	Ar << B.AuthoredRadiusEndM;
+	Ar << B.AuthoredSectionRadiusM;
+	Ar << B.AuthoredProfileSpanM;
+	Ar << B.AuthoredSampleCount;
+	Ar << B.bUsedAuthoredRadius;
+	Ar << B.ModalLengthM;
+	Ar << B.AssemblyWoodVolumeM3;
+	Ar << B.AssemblyWoodCentroidOffset;
+	Ar << B.EffectiveStructuralRadiusM;
+	Ar << B.StructuralJointInertiaKgM2;
+	Ar << B.ModalParticipationInertiaKgM2;
+	Ar << B.ModalFrequencyHz;
+	Ar << B.ModalStatus;
 	Ar << B.DirectionalArea;
 	Ar << B.SubtreeDirectionalArea;
 	Ar << B.DirectionalOcclusionSH.Band0And1;
 	Ar << B.DirectionalOcclusionSH.Band2Lower;
 	Ar << B.DirectionalOcclusionSH.Band2Last;
 	Ar << B.DirectionalPhysicalAreaRatio;
+	Ar << B.SubtreeProjectedAreaFit;
 	return Ar;
 }
 
@@ -268,6 +417,13 @@ struct FDynamicWindSimulationGroupData
 	/** Scales the resolved sway/flutter natural frequency at the chain tip. 1 = the default for this group. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipFrequencyScale", ClampMin="0.1", ClampMax="10.0"))
 	float TipFrequencyScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideModalFrequencyScale = false;
+
+	/** Scales the baked modal frequency before branch compression and modal clamping. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideModalFrequencyScale", ClampMin="0.1", ClampMax="10.0"))
+	float ModalFrequencyScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideFlutterFrequencyScale = false;
@@ -323,6 +479,16 @@ struct FDynamicWindSimulationGroupData
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideLengthFrequencyVariation", ClampMin="0.0", ClampMax="3.0"))
 	float LengthFrequencyVariation = 0.5f;
 
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideAmplitudeCompensationScale = false;
+
+	/** Scales this group's amplitude compensation -- the gain that restores swing amplitude after the
+	 *  frequency gradient stiffens a bone. Below 1 makes the group read stiffer, above 1 floppier. Applied
+	 *  on top of DynamicWind.LengthAmplitudeCompensation, so it tunes one asset without moving the others.
+	 *  Resolved at runtime, so changes take effect without a rebake. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideAmplitudeCompensationScale", ClampMin="0.0", ClampMax="2.0", UIMin="0.0", UIMax="1.5", Delta="0.05"))
+	float AmplitudeCompensationScale = 1.0f;
+
 	/** Overall wind-response multiplier for this group. Scales the force directly. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(ClampMin="0.0", UIMin="0.1", UIMax="4.0"))
 	float WindResponseScale = 1.0f;
@@ -337,18 +503,82 @@ struct FDynamicWindSimulationGroupData
 struct FDynamicWindBonePhysicsParameters
 {
 	float Frequency = 2.0f;
+	float ModalFrequencyScale = 1.0f;
 	float SettlingTime = 1.0f;
 	float MaxBend = 0.4f;
 	float LengthFrequencyVariation = 0.0f;
 	float InertiaScale = 1.0f;
 	float FlutterFrequency = 1.0f;
 	float WindResponseScale = 1.0f;
+	float AmplitudeCompensationScale = 1.0f;
 	bool  bUseHardBendClamp = true;
 };
 
-/** Per-bone frequency, settling time and amplitude gain after the length gradient is applied. */
+/**
+ * Why a bone's modal estimate is or is not available. Debug telemetry only -- the solver keys off a zero
+ * frequency, not this code. Without it a zero reads identically whether the bone is the skeleton root, sits
+ * in an asset with no authored structure at all, or simply has no usable section of its own, and those need
+ * different fixes: the first is expected, the second is a re-export, the third is content.
+ */
+enum class EDynamicWindModalStatus : uint8
+{
+	Unavailable,
+	Valid,
+	SkeletonRoot,
+	/** The asset carries no authored section on any bone, so the whole skeleton stays on the ramp. */
+	NoAuthoredData,
+	/** The asset is authored but this bone got no section of its own -- usually a junction stub. */
+	NoAuthoredSection,
+	/** Authored section resolved below the physical floor or above the plausibility ceiling. */
+	RadiusOutOfRange,
+	/** No outboard mass to swing, so there is nothing to derive a frequency from. */
+	NoJointInertia,
+	/** Section and inertia were usable but the resulting frequency left the sanity band. */
+	FrequencyOutOfRange,
+};
+
+DYNAMICWIND_API const TCHAR* DynamicWindModalStatusToString(EDynamicWindModalStatus Status);
+
+struct FDynamicWindModalInputs
+{
+	float BoneModalFrequencyHz = 0.0f;
+
+	/** Debug telemetry: outcome of the modal estimate, and whether the chain used authored source data. */
+	EDynamicWindModalStatus Status = EDynamicWindModalStatus::Unavailable;
+	bool bAuthoredChain = false;
+	int32 ChainOriginBoneIndex = INDEX_NONE;
+	/** Structural outboard inertia about the parent joint at the base of this bone's incoming segment. */
+	float JointInertiaKgM2 = 0.0f;
+
+	/** Radius the modal estimate actually used for this bone -- the baked structural section where
+	 *  available, otherwise the plain per-bone value. Threaded through so debug output reports what was
+	 *  really used rather than recomputing it and risking disagreement. */
+	float EffectiveRadiusM = 0.0f;
+	float ModalLengthM = 0.0f;
+
+	bool bUsesModalData = false;
+};
+
+/**
+ * Baked quantities the optional physically based damping mode needs. Aerodynamic damping is already
+ * emergent from the solver's apparent-wind term, so this mode derives only the material and contact
+ * contributions. Zeroed values fall back to the authored settling time.
+ */
+struct FDynamicWindDampingInputs
+{
+	float SubtreeDragArea = 0.0f;
+	float SubtreeLeafFraction = 0.0f;
+	float SubtreeMass = 0.0f;
+};
+
 struct FDynamicWindResolvedBonePhysics
 {
+	/** Unmodified geometry/mass-derived modal frequency; zero means the modal estimate was unavailable. */
+	float ModalFrequencyHz = 0.0f;
+	EDynamicWindModalStatus ModalStatus = EDynamicWindModalStatus::Unavailable;
+
+	/** Radius the modal estimate actually used for this bone. See FDynamicWindModalInputs::EffectiveRadiusM. */
+	float EffectiveRadiusM = 0.0f;
 	float FrequencyHz = 0.0f;
 
 	/** Settle asked for by the ramp. The stiffness and damping coefficients are derived from this. */
@@ -359,6 +589,10 @@ struct FDynamicWindResolvedBonePhysics
 	 * that band is not honoured and the motion settles over this instead. Debug views read this one.
 	 */
 	float SimulatedSettlingTimeSeconds = 0.0f;
+
+	/** Damping ratio the resolved mode produced. Authored mode derives it from the settling time; the
+	 *  physical mode derives it from material and contact damping and back-solves the settling time. */
+	float DampingRatio = 0.0f;
 
 	float CurvatureGain = 1.0f;
 };
@@ -373,7 +607,9 @@ DYNAMICWIND_API FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
 	const FDynamicWindBonePhysicsParameters& ParamsAtBase,
 	const FDynamicWindBonePhysicsParameters& ParamsAtTip,
 	float LongestPathArcLength,
-	bool  bIsTrunkBone);
+	bool  bIsTrunkBone,
+	const FDynamicWindModalInputs& ModalRamp = FDynamicWindModalInputs{},
+	const FDynamicWindDampingInputs& DampingInputs = FDynamicWindDampingInputs{});
 
 USTRUCT()
 struct FDynamicWindSimulationGroupBoneLookup
@@ -411,6 +647,22 @@ struct FDynamicWindExtraBoneData
 	int32 IndexInBoneChain = 0;
 };
 
+USTRUCT()
+struct FDynamicWindAuthoredBoneStructure
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float SegmentLengthM = 0.0f;
+
+	/** Start and end radii are the first and last entries of RadiusSamplesM. */
+	UPROPERTY()
+	TArray<float> RadiusSamplesM;
+
+	UPROPERTY()
+	TArray<float> SampleDistancesM;
+};
+
 UCLASS(MinimalAPI)
 class UDynamicWindSkeletalData : public UAssetUserData
 {
@@ -441,11 +693,20 @@ public:
 
 	/** Bake: bulk density used to derive wood mass from a bone's enclosed volume (kg/m^3). */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data|Bake", meta=(ClampMin="1.0", UIMin="300.0", UIMax="1200.0"))
-	float Density = 700.0f;
+	float Density = UE::DynamicWind::DefaultWoodDensityKgPerM3;
 
 	/** Bake: leaf mass per unit surface area (kg/m^2). */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data|Bake", meta=(ClampMin="0.001", UIMin="0.05", UIMax="1.0"))
-	float LeafArealDensity = 0.6f;
+	float LeafArealDensity = UE::DynamicWind::DefaultLeafArealDensityKgPerM2;
+
+	/** Bake: dimensionless optical depth per leaf obstacle. Lower values reduce sheltering;
+	 *  0.4 transmits about 67% per leaf, and 0 disables leaf sheltering. Does not change leaf mass.
+	 *  Changing this invalidates the bake cache. Wood occlusion is unaffected. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data|Bake", meta=(ClampMin="0.0", UIMin="0.0", UIMax="2.0"))
+	float LeafOpticalDepth = UE::DynamicWind::DefaultLeafOpticalDepth;
+
+	/** Returns the same finite, nonnegative value for the cache key and asynchronous bake snapshot. */
+	float ResolveLeafOpticalDepth() const;
 
 	/** Per-mesh override: when true, MaxActiveInstances below is used instead of the
 	 *  DynamicWind.MaxActiveInstances global default. */
@@ -484,11 +745,15 @@ public:
 	UPROPERTY()
 	TArray<FDynamicWindMeshBoneData> MeshBoneData;
 
+	UPROPERTY()
+	TArray<FDynamicWindAuthoredBoneStructure> AuthoredBoneStructure;
+
 public:
 	DYNAMICWIND_API int32 GetBoneSimulationGroupIndex(int32 BoneIndex) const;
 	DYNAMICWIND_API float GetBoneInfluence(int32 BoneIndex) const;
 	DYNAMICWIND_API bool IsTrunkBone(int32 BoneIndex) const;
 	DYNAMICWIND_API float GetBoneChainLength(int32 BoneIndex) const;
+	DYNAMICWIND_API int32 GetBoneChainOriginBoneIndex(int32 BoneIndex) const;
 
 	/** Normalized 0..1 position of the bone within its simulation-group chain. 0 at the chain anchor,
 	 *  1 at the chain tip. Returns 0 for bones with no associated chain data. */
@@ -517,7 +782,7 @@ public:
 	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 	virtual void ClearAllCachedCookedPlatformData() override;
 
-	void RegenerateMeshBoneDataIfNeeded();
+	DYNAMICWIND_API void RegenerateMeshBoneDataIfNeeded();
 	FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const;
 	FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform, bool bForCook);
 	bool PollCacheDerivedData(const FIoHash& KeyHash) const;
@@ -569,3 +834,8 @@ private:
 	friend class FDynamicWindMeshBoneDataCompilingManager;
 #endif
 };
+
+/** Builds modal inputs from baked skeletal data for the provider and editor viewer. */
+DYNAMICWIND_API void DynamicWindBuildModalInputs(
+	const UDynamicWindSkeletalData& Data,
+	TArray<FDynamicWindModalInputs>& OutInputs);

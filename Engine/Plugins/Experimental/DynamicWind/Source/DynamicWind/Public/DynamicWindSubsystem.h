@@ -21,7 +21,7 @@ class USkinnedAsset;
 class UTransformProviderData;
 
 UCLASS(BlueprintType, ClassGroup = (Rendering, Common))
-class UDynamicWindSubsystem : public UWorldSubsystem
+class UDynamicWindSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -29,6 +29,11 @@ public:
 	DYNAMICWIND_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	DYNAMICWIND_API virtual void PostInitialize() override;
 	DYNAMICWIND_API virtual void PreDeinitialize() override;
+
+	DYNAMICWIND_API virtual void Tick(float DeltaTime) override;
+	DYNAMICWIND_API virtual bool IsTickable() const override;
+	DYNAMICWIND_API virtual bool IsTickableInEditor() const override;
+	DYNAMICWIND_API virtual TStatId GetStatId() const override;
 
 	static DYNAMICWIND_API bool IsEnabled();
 
@@ -49,9 +54,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind|Force")
 	DYNAMICWIND_API void UpdateForce(FDynamicWindForceHandle Handle, const FDynamicWindForceParameters& Params);
 
+	/** Appends a temporal event to an existing force. No-op if the handle is stale. */
+	DYNAMICWIND_API void EmitTemporalEvent(
+		FDynamicWindForceHandle Handle,
+		const FDynamicWindTemporalEventParameters& Event);
+
 	/** Release an existing force. No-op if the handle is stale. */
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind|Force")
 	DYNAMICWIND_API void ReleaseForce(FDynamicWindForceHandle Handle);
+
+	/** Defers release briefly so editor component re-registration can preserve the force history. */
+	DYNAMICWIND_API void QueueForceRelease(FDynamicWindForceHandle Handle);
+
+	/** Cancels a queued release if the generation-safe handle is still alive. */
+	DYNAMICWIND_API bool CancelForceRelease(FDynamicWindForceHandle Handle);
 
 	/** Register a push capsule. Returns a generation-safe handle. */
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind|PushCapsule")
@@ -90,6 +106,7 @@ private:
 	void OnComponentUnregistered(UInstancedSkinnedMeshComponent* Component);
 	void OnComponentSetTransformProvider(UInstancedSkinnedMeshComponent* Component, UTransformProviderData* NewProvider);
 
+	bool RemoveForce(FDynamicWindForceHandle Handle);
 	void PushForcesToProvider();
 	void PushCapsulesToProvider();
 	void PushExternalVolumesToProvider();
@@ -110,13 +127,19 @@ private:
 	struct TCoverageSlot
 	{
 		TParameters Data;
-		uint32      Generation = 0;
+		uint32 Generation = 0;
 	};
 
-	TSparseArray<TCoverageSlot<FDynamicWindForceParameters>>       Forces;
+	struct FForceSlot
+	{
+		FDynamicWindForceParameters Data;
+		uint32 Generation = 0;
+	};
+
+	TSparseArray<FForceSlot> Forces;
+	TMap<FDynamicWindForceHandle, double> PendingForceReleases;
 	TSparseArray<TCoverageSlot<FDynamicWindPushCapsuleParameters>> PushCapsules;
 
-	using FForceSlot       = TCoverageSlot<FDynamicWindForceParameters>;
 	using FPushCapsuleSlot = TCoverageSlot<FDynamicWindPushCapsuleParameters>;
 
 	struct FExternalVolumeSlot
