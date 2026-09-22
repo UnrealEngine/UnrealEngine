@@ -29,6 +29,13 @@ namespace AutomationScripts.Oplog
 		public override bool ParseData(CbField entryField, string BaseOplogURL)
 		{
 			CbField attachmentData = entryField["value"];
+			if (!attachmentData.IsAttachment())
+			{
+				// An op without an attachment marks a dropped chunk assignment (e.g. replaced after merging UEFN
+				// module oplogs); treat it as absent, matching FChunkAssignment::FromOplog.
+				Log.Logger.LogInformation("ChunkAssignmentOp: op has no attachment; ignoring it");
+				return false;
+			}
 			CbObject attachment = DownloadAttachment(BaseOplogURL, attachmentData.AsAttachment());
 			if (attachment == CbObject.Empty)
 			{
