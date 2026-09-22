@@ -437,6 +437,7 @@ export type NagBlockageEvent = {
 	triagerEmail: Promise<string>
 	ownerEmail: Promise<string>
 	acknowledgerEmail?: Promise<string>
+	retryDisabledReason?: string
 }
 
 export type PauseEvent = {

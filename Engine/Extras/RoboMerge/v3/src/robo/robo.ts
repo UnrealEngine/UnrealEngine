@@ -206,6 +206,15 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 50000
 	},
 
+	slowMergeNoRetrySeconds: {
+		match: /^-slowMergeNoRetrySeconds=([0-9]+)$/,
+		env: 'ROBO_SLOW_MERGE_NO_RETRY_SECONDS',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 600
+	},
+
 	runningFunctionalTests: {
 		match: /^(-runningFunctionalTests)$/,
 		parse: str => str === "false" ? false : true,

@@ -1264,7 +1264,13 @@ function renderNameCell_Common(data, botname) {
 		}
 
 		if (data.is_paused || data.is_blocked) {
-			appendLine(`Will unpause and retry on: ${unpauseTime}.`)
+			const retryDisabledReason = data.blockage && data.blockage.retryDisabledReason;
+			if (retryDisabledReason) {
+				appendLine(`Auto-retry disabled (${retryDisabledReason}). Hit Retry once the conflict is resolved.`)
+			}
+			else {
+				appendLine(`Will unpause and retry on: ${unpauseTime}.`)
+			}
 		}
 
 		if (hasMsg) {

@@ -65,6 +65,7 @@ import { RejectTextConflictStomp } from './tests/reject-text-conflict-stomp'
 import { RequestShelf } from './tests/request-shelf'
 import { RequestShelfIndirectTarget } from './tests/request-shelf-indirect-target'
 import { ShelveAndSkip } from './tests/shelve-and-skip'
+import { SlowMergeNoRetry, SlowMergeNoRetryBotLevel } from './tests/slow-merge-no-retry'
 import { ShelveAndSkipDisallowed } from './tests/shelve-and-skip-disallowed'
 import { ResolveAfterSkip } from './tests/resolve-after-skip'
 import { RespectStreamPath } from './tests/respect-stream-path'
@@ -353,7 +354,10 @@ async function go() {
 		new ManyFilesBinaryStomp(p4),
 		new CrossServerBackoutRestoreForeignCl(p4, p4b),
 		new BranchNamesToIgnoreNode(p4),
-		new IgnoreUnknownTargetsNode(p4) // 110
+		new IgnoreUnknownTargetsNode(p4), // 110
+
+		new SlowMergeNoRetry(p4),
+		new SlowMergeNoRetryBotLevel(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

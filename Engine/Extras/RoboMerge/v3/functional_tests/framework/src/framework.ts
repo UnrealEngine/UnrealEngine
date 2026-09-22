@@ -188,6 +188,8 @@ type RobomergeBranchOptions = {
 
 	excludeAuthors: string[] // if present, completely overrides BotConfig
 	excludeDescriptions: string[] // if present, completely overrides BotConfig
+
+	slowMergeNoRetrySeconds: number
 }
 
 export type RobomergeBranchSpec = Partial<RobomergeBranchOptions> & {
@@ -214,6 +216,8 @@ type EdgeOptionFields = {
 	incognitoMode: boolean
 	terminal: boolean // changes go along terminal edges but no further
 	forcePause: boolean
+
+	slowMergeNoRetrySeconds: number
 
 	excludeAuthors: string[]
 	excludeDescriptions: string[]

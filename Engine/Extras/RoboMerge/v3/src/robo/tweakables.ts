@@ -139,6 +139,11 @@ export const TWEAKABLES: Tweakable[] = [
 		'Upper bound on files examined by a reconsider.',
 		'ROBO_MAX_RECONSIDER_FILES', 0, 10000000),
 	intTweakable(
+		'slowMergeNoRetrySeconds',
+		'Slow-merge no-retry threshold (s)',
+		'Default cutoff: a merge that fails after at least this many seconds blocks with no retry timer, since each retry redoes the whole integrate and holds up every node in the bot. A human hits Retry instead. Overridable per bot/node/edge in the branchmap; 0 restores automatic retries.',
+		'ROBO_SLOW_MERGE_NO_RETRY_SECONDS', 0, 86400),
+	intTweakable(
 		'exclusiveLockOpenedsToRun',
 		'Exclusive-lock opened batch',
 		'Batch size for exclusive-lock opened-file queries.',

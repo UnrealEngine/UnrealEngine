@@ -114,6 +114,8 @@ export interface BlockagePauseInfo extends BlockagePauseInfoMinimal {
 	// Set when the Acknowledge button is clicked
 	acknowledger?: string
 	acknowledgedAt?: Date
+
+	retryDisabledReason?: string
 }
 
 export type PauseStatusFields = {

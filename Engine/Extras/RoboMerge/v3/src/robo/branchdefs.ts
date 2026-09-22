@@ -46,6 +46,7 @@ export interface BotConfig {
 	ignoreUnknownTargets: boolean
 	jiraOnSkip: boolean
 	jira: JiraProjectConfig | null
+	slowMergeNoRetrySeconds: number | null
 
 	macros: { [name: string]: string[] }
 }
@@ -116,6 +117,9 @@ export const commonOptionFieldsPrototype = {
 	// by default, specify when gate catch ups are allowed; can be inverted to disallow
 	integrationWindow: [] as IntegrationWindowPane[],
 	invertIntegrationWindow: false,
+
+	// how slow a failed merge has to be before the edge blocks with no retry timer. 0 means always retry.
+	slowMergeNoRetrySeconds: 0,
 }
 
 export type CommonOptionFields = typeof commonOptionFieldsPrototype
@@ -361,6 +365,7 @@ export class BranchDefs {
 			ignoreUnknownTargets: false,
 			jiraOnSkip: false,
 			jira: null,
+			slowMergeNoRetrySeconds: null,
 			macros: {},
 			badgeUrlOverride: ''
 		}
