@@ -40,7 +40,7 @@ static FAutoConsoleVariableRef CVarAllowCreateNetObjectForNetRefHandlePendingDes
 	TEXT("If set to true we allow creation of a new NetObject for a NetRefHandle pending destroy that might still be replicating data to client. This is currently not fully supported and can lead to issues on the client.")
 );
 
-static int32 WarnIfPendingDestroyUpdateCount = 256;
+static int32 WarnIfPendingDestroyUpdateCount = 2048; // ~60 seconds at 30 hz to avoid spam.
 static FAutoConsoleVariableRef CVarWarnIfPendingDestroyUpdateCount(
 	TEXT("net.Iris.WarnIfPendingDestroyUpdateCount"),
 	WarnIfPendingDestroyUpdateCount,
