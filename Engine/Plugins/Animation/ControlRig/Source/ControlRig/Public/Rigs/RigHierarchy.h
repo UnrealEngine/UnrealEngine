@@ -3240,6 +3240,16 @@ public:
 	UE_API void SetUsePreferredRotationOrder(FRigControlElement* InControlElement, bool bVal);
 
 	/**
+	 * Sets a control's preferred euler rotation order in its (topology) settings.
+	 * Unlike SetControlPreferredRotationOrder, which only updates the live animation value, this updates the
+	 * settings order read by GetControlPreferredEulerRotationOrder(el, bFromSettings=true). Callers that want the
+	 * settings and live orders to agree (e.g. Sequencer rotation-order overrides) must set both.
+	 * @param InControlElement The element to set the value
+	 * @param InRotationOrder The rotation order to store in the control's settings
+	*/
+	UE_API void SetControlSettingsPreferredRotationOrder(FRigControlElement* InControlElement, EEulerRotationOrder InRotationOrder);
+
+	/**
 	 * Returns the specified euler rotation  for the element
 	 * @param InControlElement The element to get the value from
 	 * @param bIsInitial Whether to return the initial value or the current value

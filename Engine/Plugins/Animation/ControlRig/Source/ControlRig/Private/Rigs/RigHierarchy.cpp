@@ -8980,6 +8980,7 @@ bool URigHierarchy::ReorderElement(FRigBaseElement* InElement, int32 InIndex)
 
 void URigHierarchy::SetUsePreferredRotationOrder(FRigControlElement* InControlElement, bool bVal)
 {
+
 	if (InControlElement == nullptr)
 	{
 		return;
@@ -9003,6 +9004,33 @@ void URigHierarchy::SetUsePreferredRotationOrder(FRigControlElement* InControlEl
 		}
 	}
 	GetMutableHierarchyControlSettingsTopology(InControlElement).bUsePreferredRotationOrder = bVal;
+}
+
+void URigHierarchy::SetControlSettingsPreferredRotationOrder(FRigControlElement* InControlElement, EEulerRotationOrder InRotationOrder)
+{
+	if (InControlElement == nullptr)
+	{
+		return;
+	}
+	if (GetControlSettingsTopology(InControlElement).PreferredRotationOrder == InRotationOrder)
+	{
+		return;
+	}
+
+	const FRigElementKey Key = InControlElement->GetKey();
+
+	// PreferredRotationOrder is element-resident topology state and is hashed by GetTypeHash(FControlSettingsTopology);
+	// the guard runs CopyTopologyOnWrite + ElementsLock acquisition + (on dtor) IncrementTopologyVersion in correct order.
+	FRigHierarchyMutationGuard TopologyMutationGuard(this, FRigHierarchyMutationGuard::EBumpFlags::Topology);
+	if (TopologyMutationGuard.WasTopologyCopied())
+	{
+		InControlElement = Find<FRigControlElement>(Key);
+		if (InControlElement == nullptr)
+		{
+			return;
+		}
+	}
+	GetMutableHierarchyControlSettingsTopology(InControlElement).PreferredRotationOrder = InRotationOrder;
 }
 
 FName URigHierarchy::SetDisplayName(FRigControlElement* InControlElement, const FName& InDisplayName, bool bRenameElement)

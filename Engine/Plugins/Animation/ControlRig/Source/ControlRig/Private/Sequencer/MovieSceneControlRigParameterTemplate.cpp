@@ -885,7 +885,11 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 												{
 													FVector EulerAngle(Value.Value.Rotation.Roll, Value.Value.Rotation.Pitch, Value.Value.Rotation.Yaw);
 													RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-													ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(Value.Name, Value.Value.ToFTransform(), true, FRigControlModifiedContext(EControlRigSetKey::Never), bSetupUndo);
+													// Apply the rotation order via GetControlQuaternion; ToFTransform() alone uses the native
+													// FRotator order and ignores the override (a no-op for controls with no preferred order).
+													FTransform Transform = Value.Value.ToFTransform();
+													Transform.SetRotation(RigHierarchy->GetControlQuaternion(ControlElement, EulerAngle));
+													ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(Value.Name, Transform, true, FRigControlModifiedContext(EControlRigSetKey::Never), bSetupUndo);
 													break;
 												}
 											case ERigControlType::TransformNoScale:
@@ -893,6 +897,7 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 													FTransformNoScale NoScale = Value.Value.ToFTransform();
 													FVector EulerAngle(Value.Value.Rotation.Roll, Value.Value.Rotation.Pitch, Value.Value.Rotation.Yaw);
 													RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+													NoScale.Rotation = RigHierarchy->GetControlQuaternion(ControlElement, EulerAngle);
 													ControlRig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(Value.Name, NoScale, true, FRigControlModifiedContext(EControlRigSetKey::Never), bSetupUndo);
 													break;
 												}
@@ -1985,13 +1990,19 @@ struct TControlRigParameterActuatorTransform : TMovieSceneBlendingActuator<FCont
 						{
 							FVector EulerAngle(InFinalValue.Value.Rotation.Roll, InFinalValue.Value.Rotation.Pitch, InFinalValue.Value.Rotation.Yaw);
 							Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-							ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(ParameterName, InFinalValue.Value.ToFTransform(), true, EControlRigSetKey::Never, bSetupUndo);
+							// Build the applied rotation from the euler using the control's rotation order (GetControlQuaternion),
+							// like the EulerTransform case below. ToFTransform() alone uses the native FRotator order and would
+							// ignore the rotation order override (a no-op for controls with no preferred order).
+							FTransform Transform = InFinalValue.Value.ToFTransform();
+							Transform.SetRotation(Hierarchy->GetControlQuaternion(ControlElement, EulerAngle));
+							ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(ParameterName, Transform, true, EControlRigSetKey::Never, bSetupUndo);
 						}
 						else if (ControlType == ERigControlType::TransformNoScale)
 						{
-							const FTransformNoScale NoScale = InFinalValue.Value.ToFTransform();
+							FTransformNoScale NoScale = InFinalValue.Value.ToFTransform();
 							FVector EulerAngle(InFinalValue.Value.Rotation.Roll, InFinalValue.Value.Rotation.Pitch, InFinalValue.Value.Rotation.Yaw);
 							Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+							NoScale.Rotation = Hierarchy->GetControlQuaternion(ControlElement, EulerAngle);
 							ControlRig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(ParameterName, NoScale, true, EControlRigSetKey::Never, bSetupUndo);
 						}
 						else if (ControlType == ERigControlType::EulerTransform)

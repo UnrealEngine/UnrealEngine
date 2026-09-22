@@ -1066,7 +1066,12 @@ void FControlRigParameterValueHeader::Apply(UControlRig* Rig, FName Name, int32 
 				{
 					FVector EulerAngle(Transform.Rotation.Roll, Transform.Rotation.Pitch, Transform.Rotation.Yaw);
 					RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-					Rig->SetControlValue<FRigControlValue::FTransform_Float>(Name, Transform.ToFTransform(), bNotify, ModifiedContext, bSetupUndo);
+					// Build the applied rotation from the euler using the control's rotation order (GetControlQuaternion),
+					// like the EulerTransform case below. ToFTransform() alone uses the native FRotator order and ignores
+					// the rotation order override (a no-op for controls with no preferred order).
+					FTransform TransformValue = Transform.ToFTransform();
+					TransformValue.SetRotation(RigHierarchy->GetControlQuaternion(ControlElement, EulerAngle));
+					Rig->SetControlValue<FRigControlValue::FTransform_Float>(Name, TransformValue, bNotify, ModifiedContext, bSetupUndo);
 					break;
 				}
 				case ERigControlType::TransformNoScale:
@@ -1074,6 +1079,7 @@ void FControlRigParameterValueHeader::Apply(UControlRig* Rig, FName Name, int32 
 					FTransformNoScale NoScale = Transform.ToFTransform();
 					FVector EulerAngle(Transform.Rotation.Roll, Transform.Rotation.Pitch, Transform.Rotation.Yaw);
 					RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
+					NoScale.Rotation = RigHierarchy->GetControlQuaternion(ControlElement, EulerAngle);
 					Rig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(Name, NoScale, bNotify, ModifiedContext, bSetupUndo);
 					break;
 				}
