@@ -1234,6 +1234,47 @@ void UMovieSceneSequenceExtensions::SetMarkedFrameRange(UMovieSceneSequence* Seq
 	}
 }
 
+void UMovieSceneSequenceExtensions::SetMarkedFrameComment(UMovieSceneSequence* Sequence, int32 MarkIndex, const FString& Comment)
+{
+	if (!Sequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFrameComment on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	UMovieScene* const MovieScene = Sequence->GetMovieScene();
+	if (MovieScene && MovieScene->GetMarkedFrames().IsValidIndex(MarkIndex))
+	{
+#if WITH_EDITORONLY_DATA
+		FMovieSceneMarkedFrame MarkedFrame = MovieScene->GetMarkedFrames()[MarkIndex];
+		MarkedFrame.Comment = Comment;
+		MovieScene->Modify();
+		MovieScene->SetMarkedFrame(MarkIndex, MarkedFrame);
+#endif
+	}
+}
+
+void UMovieSceneSequenceExtensions::SetMarkedFrameColor(UMovieSceneSequence* Sequence, int32 MarkIndex, const FLinearColor& Color)
+{
+	if (!Sequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFrameColor on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	UMovieScene* const MovieScene = Sequence->GetMovieScene();
+	if (MovieScene && MovieScene->GetMarkedFrames().IsValidIndex(MarkIndex))
+	{
+#if WITH_EDITORONLY_DATA
+		FMovieSceneMarkedFrame MarkedFrame = MovieScene->GetMarkedFrames()[MarkIndex];
+		MarkedFrame.CustomColor = Color;
+		MarkedFrame.bUseCustomColor = true;
+		MovieScene->Modify();
+		MovieScene->SetMarkedFrame(MarkIndex, MarkedFrame);
+#endif
+	}
+}
+
 void UMovieSceneSequenceExtensions::SetMarkedFrameInSequence(UMovieSceneSequence* Sequence
 	, int32 InMarkIndex
 	, FFrameNumber InFrameNumber
