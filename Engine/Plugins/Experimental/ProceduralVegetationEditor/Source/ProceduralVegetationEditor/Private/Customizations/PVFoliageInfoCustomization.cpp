@@ -6,6 +6,7 @@
 #include "IDetailChildrenBuilder.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyHandle.h"
+#include "Widgets/Layout/SBox.h"
 
 #include "PCGNode.h"
 #include "PCGSettings.h"
@@ -96,8 +97,19 @@ void FPVFoliageInfoCustomization::CustomizeChildren(
 			continue;
 		}
 
-		// Greyed rather than cleared, so unplugging the pin brings back the previously picked mesh.
-		RowBuilder.IsEnabled(TAttribute<bool>::CreateLambda([WeakNode, NameHandle]()
+		TSharedPtr<SWidget> NameWidget, ValueWidget;
+		RowBuilder.GetDefaultWidgets(NameWidget, ValueWidget);
+		
+		RowBuilder.CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(SBox)
+			// Greyed rather than cleared, so unplugging the pin brings back the previously picked mesh.
+			.IsEnabled_Lambda([WeakNode, NameHandle]() -> bool
 			{
 				const UPCGNode* Node = WeakNode.Get();
 
@@ -109,6 +121,10 @@ void FPVFoliageInfoCustomization::CustomizeChildren(
 				}
 
 				return !Node->IsInputPinConnected(EntryName);
-			}));
+			})
+			[
+				ValueWidget.ToSharedRef()
+			]
+		];
 	}
 }
