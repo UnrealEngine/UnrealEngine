@@ -957,6 +957,9 @@ void FPhysicsAssetThumbnailScene::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset)
 		{
 			PreviewActor->GetSkeletalMeshComponent()->SetSkeletalMesh(SkeletalMesh);
 
+			constexpr bool bForceReInit = true;
+			PreviewActor->GetSkeletalMeshComponent()->SetPhysicsAsset(InPhysicsAsset, bForceReInit);
+
 			FTransform MeshTransform = FTransform::Identity;
 
 			PreviewActor->SetActorLocation(FVector(0,0,0), false);
@@ -970,6 +973,8 @@ void FPhysicsAssetThumbnailScene::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset)
 	}
 	else
 	{
+		constexpr bool bForceReInit = true;
+		PreviewActor->GetSkeletalMeshComponent()->SetPhysicsAsset(nullptr, bForceReInit);
 		PreviewActor->GetSkeletalMeshComponent()->SetSkeletalMesh(nullptr);
 		PreviewActor->GetSkeletalMeshComponent()->ClearAnimScriptInstance();
 	}
