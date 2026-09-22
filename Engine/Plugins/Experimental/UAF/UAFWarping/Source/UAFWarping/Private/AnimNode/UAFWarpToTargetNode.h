@@ -56,7 +56,7 @@ struct FUAFWarpToTargetNode : FUAFModifierAnimNode
 #endif
 private:
 	FUAFWarpToTargetPostAnimOp PostAnimOp;
-	const FUAFWarpToTargetNodeDesc* Data = nullptr;
+	const FUAFWarpToTargetNodeDesc& Data;
 };
 
 } // namespace UE::UAF

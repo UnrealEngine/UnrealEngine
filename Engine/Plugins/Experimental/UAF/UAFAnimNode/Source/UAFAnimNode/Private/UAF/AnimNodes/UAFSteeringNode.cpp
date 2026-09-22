@@ -14,7 +14,7 @@ FUAFAnimNodePtr FUAFSteeringNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext&
 
 FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData, const FUAFAnimNodePtr& Child)
 	: FUAFModifierAnimNode(Context)
-	, Data(&InData)
+	, Data(InData)
 {
 	InitializeAs<FUAFSteeringNode>(Context);
 	InitializeModifier(Context, InData, Child);
@@ -57,16 +57,16 @@ UStruct* FUAFSteeringNode::GetDebugStruct() const
 void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	// Update Op with bindable values
-	SteeringAnimOp.Alpha = OverlayWeight.Update(Context, *Data);
-	SteeringAnimOp.AnimatedTargetTime = Data->AnimatedTargetTime.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.DisableAdditiveBelowSpeed = Data->DisableAdditiveBelowSpeed.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.DisableSteeringBelowSpeed = Data->DisableSteeringBelowSpeed.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.TargetOrientation = Data->TargetOrientation.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.RootBoneTransform = Data->RootBoneTransform.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.ProceduralTargetTime = Data->ProceduralTargetTime.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.RootMotionAngleThresholdDegrees = Data->RootMotionAngleThresholdDegrees.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.MinScaleRatio = Data->MinScaleRatio.GetValue(Context.GetVariablesOwner());
-	SteeringAnimOp.MaxScaleRatio = Data->MaxScaleRatio.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.Alpha = OverlayWeight.Update(Context, Data);
+	SteeringAnimOp.AnimatedTargetTime = Data.AnimatedTargetTime.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.DisableAdditiveBelowSpeed = Data.DisableAdditiveBelowSpeed.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.DisableSteeringBelowSpeed = Data.DisableSteeringBelowSpeed.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.TargetOrientation = Data.TargetOrientation.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.RootBoneTransform = Data.RootBoneTransform.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.ProceduralTargetTime = Data.ProceduralTargetTime.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.RootMotionAngleThresholdDegrees = Data.RootMotionAngleThresholdDegrees.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.MinScaleRatio = Data.MinScaleRatio.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.MaxScaleRatio = Data.MaxScaleRatio.GetValue(Context.GetVariablesOwner());
 
 	if (!OverlayWeight.IsWeightEvaluationOnly())
 	{

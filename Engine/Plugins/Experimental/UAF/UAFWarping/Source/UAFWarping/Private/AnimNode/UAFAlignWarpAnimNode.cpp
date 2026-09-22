@@ -159,11 +159,10 @@ void FUAFAlignWarpPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator
 // FUAFAlignWarpAnimNode
 FUAFAlignWarpAnimNode::FUAFAlignWarpAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFAlignWarpAnimNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
+	, Data(InData)
 {
 	InitializeAs<FUAFAlignWarpAnimNode>(Context);
 	InitializeModifier(Context, InData);
-
-	Data = &InData;
 
 	PostAnimOp.SetDebugOwner(this);
 	SetPostAnimOp(&PostAnimOp);
@@ -171,14 +170,14 @@ FUAFAlignWarpAnimNode::FUAFAlignWarpAnimNode(FUAFAnimGraphUpdateContext& Context
 	if (FUAFPoseAttributeRequestComponent* RequestComponent = GetCachedComponent<FUAFPoseAttributeRequestComponent>())
 	{
 		// setting up the requests with a non zero SampleOffsetTime, that'll be updated to the correct value from the timeline during PostUpdate
-		if (Data->AlignBoneLabel.LabelReference.LabelCollection != nullptr)
+		if (Data.AlignBoneLabel.LabelReference.LabelCollection != nullptr)
 		{
 			FInstancedStruct Request;
 			Request.InitializeAs<FUAFBoneAttributeRequest>(AlignWarpPrivate::FinalTargetPoseName);
 			FUAFBoneAttributeRequest& BoneRequest = Request.GetMutable<FUAFBoneAttributeRequest>();
 			BoneRequest.SampleOffsetTime = UE_KINDA_SMALL_NUMBER;
 			BoneRequest.Mode = EUAFPoseAttributeRequestMode::Add;
-			BoneRequest.BoneLabel = Data->AlignBoneLabel;
+			BoneRequest.BoneLabel = Data.AlignBoneLabel;
 			BoneRequestHandle = RequestOwner.AddRequest(*RequestComponent, this, MoveTemp(Request));
 		}
 
@@ -193,8 +192,6 @@ FUAFAlignWarpAnimNode::FUAFAlignWarpAnimNode(FUAFAnimGraphUpdateContext& Context
 
 void FUAFAlignWarpAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	check(Data);
-
 	// Time comes from our child subtree's timeline (the injection chain nests us above the
 	// site's Base); no fallback exists.
 	const IUAFAnimNodeTimeline* Timeline = nullptr;
@@ -215,21 +212,21 @@ void FUAFAlignWarpAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	Timeline->GetTimelineState(TimelineState);
 
 	PostAnimOp.AccumulatedTime = TimelineState.CurrentTime;
-	PostAnimOp.StartTime = Data->SpanStartTime;
-	PostAnimOp.EndTime = Data->SpanEndTime;
+	PostAnimOp.StartTime = Data.SpanStartTime;
+	PostAnimOp.EndTime = Data.SpanEndTime;
 	PostAnimOp.TargetPoseName = AlignWarpPrivate::FinalTargetPoseName;
 	PostAnimOp.RemainingRootMotionName = AlignWarpPrivate::RemainingRootMotionName;
 
-	PostAnimOp.AddTranslationEasingFunc = Data->AddTranslationEasingFunc;
-	PostAnimOp.AddTranslationEasingCurve = Data->AddTranslationEasingCurve;
+	PostAnimOp.AddTranslationEasingFunc = Data.AddTranslationEasingFunc;
+	PostAnimOp.AddTranslationEasingCurve = Data.AddTranslationEasingCurve;
 
-	PostAnimOp.RootBoneTransform = Data->RootBoneTransform.GetValue(Context.GetVariablesOwner());
-	const FTransform AlignBoneTransformValue = Data->AlignBoneTransform.GetValue(Context.GetVariablesOwner());
-	const FTransform AlignBoneTransformOffsetValue = Data->AlignBoneTransformOffset.GetValue(Context.GetVariablesOwner());
+	PostAnimOp.RootBoneTransform = Data.RootBoneTransform.GetValue(Context.GetVariablesOwner());
+	const FTransform AlignBoneTransformValue = Data.AlignBoneTransform.GetValue(Context.GetVariablesOwner());
+	const FTransform AlignBoneTransformOffsetValue = Data.AlignBoneTransformOffset.GetValue(Context.GetVariablesOwner());
 	PostAnimOp.AlignBoneTransform = AlignBoneTransformOffsetValue * AlignBoneTransformValue;
 
 	// Consumed by the request reconcile that follows in PreUpdate.
-	const float RequestSecondsToWindowEnd = Data->SpanEndTime - TimelineState.CurrentTime;
+	const float RequestSecondsToWindowEnd = Data.SpanEndTime - TimelineState.CurrentTime;
 
 	FUAFPoseAttributeRequestComponent* RequestComponent = GetCachedComponent<FUAFPoseAttributeRequestComponent>();
 	if (RequestSecondsToWindowEnd <= 0.f || RequestComponent == nullptr || !RequestOwner.HasRequests())

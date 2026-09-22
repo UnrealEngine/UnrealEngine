@@ -77,11 +77,10 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 // FUAFWarpToTargetNode
 FUAFWarpToTargetNode::FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, const FUAFWarpToTargetNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
+	, Data(InData)
 {
 	InitializeAs<FUAFWarpToTargetNode>(Context);
 	InitializeModifier(Context, InData);
-
-	Data = &InData;
 
 	PostAnimOp.SetDebugOwner(this);
 
@@ -90,9 +89,8 @@ FUAFWarpToTargetNode::FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, 
 
 void FUAFWarpToTargetNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	check(Data);
-	PostAnimOp.RootBoneTransform = Data->RootBoneTransform.GetValue(Context.GetVariablesOwner());
-	PostAnimOp.TargetRootBoneTransform = Data->TargetRootBoneTransform.GetValue(Context.GetVariablesOwner());
+	PostAnimOp.RootBoneTransform = Data.RootBoneTransform.GetValue(Context.GetVariablesOwner());
+	PostAnimOp.TargetRootBoneTransform = Data.TargetRootBoneTransform.GetValue(Context.GetVariablesOwner());
 }
 
 #if UAF_TRACE_ENABLED

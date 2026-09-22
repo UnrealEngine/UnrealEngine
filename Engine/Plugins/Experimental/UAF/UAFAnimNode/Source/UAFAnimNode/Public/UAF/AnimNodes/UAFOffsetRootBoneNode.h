@@ -114,7 +114,7 @@ public:
 #endif
 
 protected:
-	const FUAFOffsetRootBoneNodeDesc* Data;
+	const FUAFOffsetRootBoneNodeDesc& Data;
 
 	FUAFOffsetRootBoneAnimOp OffsetRootBoneAnimOp;
 };

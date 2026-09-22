@@ -55,7 +55,7 @@ namespace UE::UAF
 		static constexpr int32 BaseChildIndex = 0;
 		static constexpr int32 SourceChildIndex = 1;
 
-		const FUAFMakeDynamicAdditiveNodeDesc* Data = nullptr;
+		const FUAFMakeDynamicAdditiveNodeDesc& Data;
 		FUAFMakeDynamicAdditiveAnimOp MakeDynamicAdditiveAnimOp;
 	};
 }
