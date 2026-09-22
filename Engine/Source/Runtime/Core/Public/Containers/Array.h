@@ -451,6 +451,15 @@ namespace UE::Core::Private
 
 	[[noreturn]] CORE_API void OnInvalidArrayNum(unsigned long long NewNum);
 
+#if DO_CHECK
+	CORE_API bool OnInvalidArrayIndex(int32 Index, int32 Num, const ANSICHAR* File, int32 Line);
+	CORE_API bool OnInvalidArrayIndex(int64 Index, int64 Num, const ANSICHAR* File, int32 Line);
+	CORE_API bool OnInvalidArrayRange(int32 Index, int32 Count, int32 Num, const ANSICHAR* File, int32 Line);
+	CORE_API bool OnInvalidArrayRange(int64 Index, int64 Count, int64 Num, const ANSICHAR* File, int32 Line);
+	CORE_API bool OnInvalidArrayAddress(const void* Addr, const void* Data, int32 Max, int32 Num, SIZE_T ElementSize, const ANSICHAR* File, int32 Line);
+	CORE_API bool OnInvalidArrayAddress(const void* Addr, const void* Data, int64 Max, int64 Num, SIZE_T ElementSize, const ANSICHAR* File, int32 Line);
+#endif
+
 	// A hacky way to get the SizeType, since it's defined in the
 	// (outer) allocator type, not the (inner) allocator instance type
 	template <typename AllocatorInstanceType>
@@ -1312,7 +1321,7 @@ public:
 		// Template property, branch will be optimized out
 		if constexpr (AllocatorType::RequireRangeCheck)
 		{
-			checkf((Index >= 0) & (Index < ArrayNum),TEXT("Array index out of bounds: %lld into an array of size %lld"),(long long)Index, (long long)ArrayNum); // & for one branch
+			UE_CHECK_EX((Index >= 0) & (Index < ArrayNum), UE::Core::Private::OnInvalidArrayIndex(Index, ArrayNum, __FILE__, __LINE__)); // & for one branch
 		}
 	}
 
@@ -1329,7 +1338,7 @@ public:
 		// Template property, branch will be optimized out
 		if constexpr (AllocatorType::RequireRangeCheck)
 		{
-			checkf((Count >= 0) & (Index >= 0) & (Index + Count <= ArrayNum), TEXT("Array range out of bounds: index %lld and length %lld into an array of size %lld"), (long long)Index, (long long)Count, (long long)ArrayNum); // & for one branch
+			UE_CHECK_EX((Count >= 0) & (Index >= 0) & (Index + Count <= ArrayNum), UE::Core::Private::OnInvalidArrayRange(Index, Count, ArrayNum, __FILE__, __LINE__)); // & for one branch
 		}
 	}
 
@@ -2189,7 +2198,7 @@ public:
 	 */
 	UE_FORCEINLINE_HINT void CheckAddress(const ElementType* Addr) const
 	{
-		checkf(Addr < GetData() || Addr >= (GetData() + ArrayMax), TEXT("Attempting to use a container element (%p) which already comes from the container being modified (%p, ArrayMax: %lld, ArrayNum: %lld, SizeofElement: %zu)!"), Addr, GetData(), (long long)ArrayMax, (long long)ArrayNum, sizeof(ElementType));
+		UE_CHECK_EX(Addr < GetData() || Addr >= (GetData() + ArrayMax), UE::Core::Private::OnInvalidArrayAddress(Addr, GetData(), ArrayMax, ArrayNum, sizeof(ElementType), __FILE__, __LINE__));
 	}
 
 	/**

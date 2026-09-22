@@ -155,6 +155,11 @@ namespace UE::Core::ArrayView::Private
 			return UE::Core::ArrayView::Private::GetReinterpretedDataHelper(Forward<RangeType>(Range));
 		}
 	};
+
+#if DO_CHECK
+	CORE_API bool OnInvalidArrayViewIndex(int32 Index, int32 Num, const ANSICHAR* File, int32 Line);
+	CORE_API bool OnInvalidArrayViewIndex(int64 Index, int64 Num, const ANSICHAR* File, int32 Line);
+#endif
 }
 
 template <typename T>                                  constexpr bool TIsTArrayView_V                                                       = false;
@@ -466,7 +471,7 @@ public:
 	{
 		CheckInvariants();
 
-		checkf((Index >= 0) & (Index < ArrayNum),TEXT("Array index out of bounds: %lld from an array of size %lld"), (long long)Index, (long long)ArrayNum); // & for one branch
+		UE_CHECK_EX((Index >= 0) & (Index < ArrayNum), UE::Core::ArrayView::Private::OnInvalidArrayViewIndex(Index, ArrayNum, __FILE__, __LINE__)); // & for one branch
 	}
 
 	/**

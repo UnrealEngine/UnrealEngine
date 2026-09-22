@@ -841,6 +841,11 @@ bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2(
 	return bResult;
 }
 
+bool FORCENOINLINE FDebug::CheckVerifyFailedNoFormat(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line)
+{
+	return CheckVerifyFailedImpl(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), TEXT(""));
+}
+
 #endif // DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
 
 void VARARGS FDebug::AssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format/* = TEXT("")*/, ...)

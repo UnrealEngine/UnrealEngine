@@ -91,6 +91,7 @@ struct FDebug
 public:
 	static CORE_API bool VARARGS CheckVerifyFailedImpl(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, ...);
 	static CORE_API bool VARARGS CheckVerifyFailedImpl2(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format, ...);
+	static CORE_API bool CheckVerifyFailedNoFormat(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line);
 private:
 	static CORE_API void VARARGS LogAssertFailedMessageImpl(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Fmt, ...);
 	static CORE_API void LogAssertFailedMessageImplV(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Fmt, va_list Args);
@@ -234,7 +235,7 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 		{ \
 			if(UNLIKELY(!(expr))) \
 			{ \
-				if (FDebug::CheckVerifyFailedImpl2(#expr, __FILE__, __LINE__, TEXT(""))) \
+				if (FDebug::CheckVerifyFailedNoFormat(#expr, __FILE__, __LINE__)) \
 				{ \
 					PLATFORM_BREAK(); \
 				} \
@@ -312,6 +313,30 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 	#define unimplemented()		check(!"Unimplemented function called")
 #endif
 
+	/**
+	 * Like check(Expression) but executes OnFailed when the expression evaluates to false.
+	 *
+	 * Intended for assert-like behavior with custom failure reporting, e.g., to reduce code size.
+	 * If OnFailed evaluates to true then PLATFORM_BREAK() is executed.
+	 */
+	#define UE_CHECK_EX(Expression, OnFailed) \
+		do \
+		{ \
+			if (UNLIKELY(!(Expression))) \
+			{ \
+				if (OnFailed) \
+				{ \
+					PLATFORM_BREAK(); \
+				} \
+				CA_ASSUME(false); \
+			} \
+			else \
+			{ \
+				CA_ASSUME(true); \
+			} \
+		} \
+		while (false)
+
 #else // DO_CHECK
 	#define checkCode(...)
 	#define check(expr)					{ CA_ASSUME(expr); }
@@ -322,6 +347,7 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 	#define verify(expr)				{ if(UNLIKELY(!(expr))){ CA_ASSUME(false); } }
 	#define verifyf(expr, format, ...)	{ if(UNLIKELY(!(expr))){ CA_ASSUME(false); } }
 	#define unimplemented()				{ CA_ASSUME(false); }
+	#define UE_CHECK_EX(Expression, OnFailed)	do { CA_ASSUME(Expression); } while (false)
 #endif // DO_CHECK
 
 //
