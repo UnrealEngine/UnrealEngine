@@ -273,6 +273,12 @@ struct FType
 	// Returns true if the given type is a primitive that supports arithmetic operations.
 	bool IsPrimitive() const { return Is(ETypeKind::Primitive); }
 
+	// Returns whether values of this type can be merged across dynamic branches.
+	bool SupportsPhi() const
+	{
+		return IsPrimitive() || Is(ETypeKind::Aggregate);
+	}
+
 	// Returns true if the given type is a primitive that supports arithmetic operations.
 	bool IsArithmetic() const { return Is(ETypeKind::Primitive) && Primitive.IsArithmetic(); }
 

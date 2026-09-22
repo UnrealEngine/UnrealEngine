@@ -4174,6 +4174,11 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 // Build and emit the FBranch instruction with no further transformations.
 static FValueRef EmitBranchRaw(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
 {
+	if (!True->Type.SupportsPhi())
+	{
+		return Em.Errorf(TEXT("Dynamic branches cannot select values of type '%s'."), *True->Type.GetSpelling());
+	}
+
 	FBranch Proto = MakePrototype<FBranch>(True->Type);
 	Proto.ConditionArg = Condition;
 	Proto.TrueArg = True;
