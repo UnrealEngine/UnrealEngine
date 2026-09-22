@@ -1,0 +1,462 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Camera/CameraTypes.h"
+#include "Containers/Array.h"
+#include "Containers/EnumAsByte.h"
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "Engine/EngineTypes.h"
+#include "Math/Color.h"
+#include "Math/IntPoint.h"
+#include "Math/Rotator.h"
+#include "Math/Vector.h"
+#include "Math/Vector2D.h"
+#include "Misc/Optional.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolsetImage.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ObjectPtr.h"
+
+#include "SceneCaptureToolset.generated.h"
+
+class UWorld;
+class AActor;
+
+/** Discovery group for a capture mode. */
+UENUM()
+enum class ESceneCaptureModeGroup : uint8
+{
+	/** View modes, show-flag visualizations, and subsystem visualizers. */
+	ViewModes,
+	/** GBuffer channel captures. */
+	GBuffer,
+	/** Live buffer-visualization targets. */
+	Buffer,
+};
+
+/**
+ * Camera snapshot for an offscreen capture. Does not include post-process settings.
+ * Pass the Camera returned by ListViews directly to Capture, or construct a view.
+ * Location, rotation and active lens/clip values must be finite.
+ */
+USTRUCT()
+struct FSceneCaptureCamera
+{
+	GENERATED_BODY()
+
+	/** World-space capture location (cm). */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	FVector Location = FVector::ZeroVector;
+
+	/** World-space capture rotation. */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	/** Perspective or orthographic projection. */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	TEnumAsByte<ECameraProjectionMode::Type> ProjectionMode = ECameraProjectionMode::Perspective;
+
+	/** Horizontal field of view in degrees, in (0, 180). Used for perspective projection. */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	float FOV = 90.f;
+
+	/** Positive view width in cm. Used for orthographic projection. */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	float OrthoWidth = 512.f;
+
+	/** Positive perspective near clip distance in cm. Unset uses the engine default. */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	TOptional<float> PerspectiveNearClipPlane;
+
+	/**
+	 * Orthographic near/far distances in cm (X/Y).
+	 * Their float span and reciprocal must be finite and positive. Unset uses automatic planes.
+	 */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	TOptional<FVector2D> OrthographicClipPlanes;
+};
+
+/** Live world and its basic capture prerequisites. */
+USTRUCT()
+struct FSceneCaptureWorldInfo
+{
+	GENERATED_BODY()
+
+	/** World reference to pass to Capture or ListViews. */
+	UPROPERTY()
+	TObjectPtr<UWorld> World;
+
+	/** Editor, PIE, or Game (other world types are not listed). */
+	UPROPERTY()
+	TEnumAsByte<EWorldType::Type> WorldType = EWorldType::None;
+
+	/** Package path of the map, including any PIE prefix. */
+	UPROPERTY()
+	FString MapPath;
+
+	/** PIE instance index, or INDEX_NONE outside PIE. */
+	UPROPERTY()
+	int32 PIEInstance = INDEX_NONE;
+
+	/** Whether the world is live, has a scene and runs in a render-capable host. Does not check mode support. */
+	UPROPERTY()
+	bool bCanCapture = false;
+};
+
+/** Origin of a discovered camera snapshot. */
+UENUM()
+enum class ESceneCaptureViewSource : uint8
+{
+	ActorCamera,
+	PlayerCamera,
+	EditorViewport,
+};
+
+/**
+ * Camera snapshot from ListViews or GetActiveEditorView.
+ * Pass World and Camera to Capture; the snapshot does not follow source movement.
+ */
+USTRUCT()
+struct FSceneCaptureCameraInfo
+{
+	GENERATED_BODY()
+
+	/** The world this view belongs to. */
+	UPROPERTY()
+	TObjectPtr<UWorld> World;
+
+	/** Source actor label/name or viewport description. */
+	UPROPERTY()
+	FString Name;
+
+	/** Camera snapshot to pass to Capture. */
+	UPROPERTY()
+	FSceneCaptureCamera Camera;
+
+	/** Source of the snapshot. */
+	UPROPERTY()
+	ESceneCaptureViewSource Source = ESceneCaptureViewSource::ActorCamera;
+
+	/** Actor with an active camera, or player controller. Unset for editor viewport snapshots. */
+	UPROPERTY()
+	TObjectPtr<AActor> SourceActor;
+
+	/** Source image dimensions when known; zero for actor/player camera discovery. */
+	UPROPERTY()
+	FIntPoint SourceDimensions = FIntPoint::ZeroValue;
+};
+
+/**
+ * Mode returned by ListModes, including unavailable modes.
+ * Pass Name to Capture when bAvailable is true.
+ */
+USTRUCT()
+struct FSceneCaptureMode
+{
+	GENERATED_BODY()
+
+	/** Mode identifier to pass to Capture. */
+	UPROPERTY()
+	FString Name;
+
+	/** Human-readable label for the mode. */
+	UPROPERTY()
+	FString DisplayName;
+
+	/** Which group this mode belongs to. */
+	UPROPERTY()
+	ESceneCaptureModeGroup Group = ESceneCaptureModeGroup::ViewModes;
+
+	/** Build/session support, not scene-content validation. Capture rejects unavailable modes. */
+	UPROPERTY()
+	bool bAvailable = true;
+
+	/** Reason for unavailability; empty when available. */
+	UPROPERTY()
+	FString UnavailableReason;
+};
+
+/** Registered VisualizationSubMode, subject to the parent mode's availability. */
+USTRUCT()
+struct FSceneCaptureSubMode
+{
+	GENERATED_BODY()
+
+	/** Identifier to pass as VisualizationSubMode. */
+	UPROPERTY()
+	FString Name;
+
+	/** Human-readable sub-mode label. */
+	UPROPERTY()
+	FString DisplayName;
+
+	/** Interpretation guidance. May be empty when the registry supplies none. */
+	UPROPERTY()
+	FString Description;
+};
+
+/** Detailed guidance for selecting and interpreting a capture mode. */
+USTRUCT()
+struct FSceneCaptureModeDetails
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FSceneCaptureMode Mode;
+
+	/** Purpose, interpretation and mode-specific limits. */
+	UPROPERTY()
+	FString Description;
+
+	/** Valid registry names, sorted by name. Empty for modes without sub-modes. */
+	UPROPERTY()
+	TArray<FSceneCaptureSubMode> SubModes;
+
+	/** Default selected by Capture; empty if not registered or the mode has no sub-modes. */
+	UPROPERTY()
+	FString DefaultSubMode;
+};
+
+/**
+ * Resolution and diagnostic options for Capture.
+ * Tool calls must supply Options and its schema-required fields.
+ */
+USTRUCT()
+struct FSceneCaptureOptions
+{
+	GENERATED_BODY()
+
+	/** Output image width in pixels. Must be > 0; values above r.SceneCaptureToolset.MaxResolution are clamped. */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	int32 Width = 1024;
+
+	/** Output image height in pixels. Must be > 0; values above r.SceneCaptureToolset.MaxResolution are clamped. */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	int32 Height = 1024;
+
+	/**
+	 * Positive, finite per-axis internal resolution fraction; 0.5 renders about one quarter of the pixels.
+	 * Clamped to the renderer's minimum and 1. Output dimensions are unaffected by this fraction.
+	 */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	float ScreenPercentage = 1.0f;
+
+	/**
+	 * Sub-mode for VisualizeNanite, VisualizeVirtualShadowMap, VisualizeSubstrate or VisualizeMegaLights.
+	 * Empty selects the default listed by DescribeMode. Invalid names raise a script error.
+	 * Ignored with a warning for other modes.
+	 */
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
+	FString VisualizationSubMode;
+};
+
+/** Render or readback path used to produce an image. */
+UENUM()
+enum class ESceneCapturePath : uint8
+{
+	Unknown,
+	Offscreen,
+	GameViewport,
+};
+
+/** Provenance of a successful capture. Request timestamps do not identify the viewport's originating GPU frame. */
+USTRUCT()
+struct FSceneCaptureMetadata
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	ESceneCapturePath Path = ESceneCapturePath::Unknown;
+
+	UPROPERTY()
+	FSceneCaptureWorldInfo World;
+
+	/** Camera parameters actually supplied to the offscreen render. Unset for framebuffer readback. */
+	UPROPERTY()
+	TOptional<FSceneCaptureCamera> Camera;
+
+	/** Camera source description. Empty for framebuffer readback. */
+	UPROPERTY()
+	FString ViewSource;
+
+	/** Canonical offscreen mode name. Empty for framebuffer readback. */
+	UPROPERTY()
+	FString Mode;
+
+	/** Resolved sub-mode. Empty for modes without sub-modes and for framebuffer readback. */
+	UPROPERTY()
+	FString VisualizationSubMode;
+
+	/** Resolution fraction configured for the offscreen renderer. Unset for framebuffer readback. */
+	UPROPERTY()
+	TOptional<float> ScreenPercentage;
+
+	/** Game-thread frame counter at submission/readback, not a GPU frame or profiling correlation ID. */
+	UPROPERTY()
+	int64 RequestFrameNumber = 0;
+
+	/** World time at submission/readback. */
+	UPROPERTY()
+	double WorldTimeSeconds = 0.0;
+};
+
+/**
+ * Captured image and metadata. Failed tool calls raise a script error and return
+ * a default result with empty Image.Data.
+ */
+USTRUCT()
+struct FSceneCaptureResult
+{
+	GENERATED_BODY()
+
+	/** The captured image, PNG-encoded. Empty when the capture failed. */
+	UPROPERTY()
+	FToolsetImage Image;
+
+	/** Output image width in pixels, after any resolution clamp. Zero on failure. */
+	UPROPERTY()
+	int32 Width = 0;
+
+	/** Output image height in pixels, after any resolution clamp. Zero on failure. */
+	UPROPERTY()
+	int32 Height = 0;
+
+	UPROPERTY()
+	FSceneCaptureMetadata Metadata;
+
+	/** Adjustments such as resolution clamps. Empty on failure along with the rest of the result. */
+	UPROPERTY()
+	TArray<FString> Warnings;
+};
+
+/**
+ * Offscreen scene diagnostics from an explicit world and camera, Game/PIE framebuffer capture,
+ * and world, camera and diagnostic-mode discovery. Editor builds also support offscreen capture
+ * and camera snapshots from the active editor level viewport, without changing the viewport.
+ * Direct C++ calls without a script frame log errors and return empty/default results.
+ */
+UCLASS(MinimalAPI)
+class USceneCaptureToolset : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Renders offscreen from the given world and camera using the specified mode.
+	 * Use ListModes for names and build/session availability; DescribeMode supplies interpretation
+	 * and sub-modes. Unknown or unavailable modes raise a script error. Mode names are case-sensitive.
+	 *
+	 * Availability does not validate scene content or every pass prerequisite.
+	 * Uses world post-process volumes, with no temporal history or camera-specific post-process overrides.
+	 * This is not a live viewport screenshot.
+	 * PNG output is an opaque, display-encoded 8-bit visualization, not a raw or HDR buffer export.
+	 * Capture timings are not representative game-frame timings.
+	 *
+	 * @param World    A world from ListWorlds.
+	 * @param Camera   Snapshot from ListViews or a caller-constructed view.
+	 * @param Mode     Which mode to capture; use ListModes to enumerate valid values.
+	 * @param Options  Resolution and diagnostic options. Supply all schema-required fields.
+	 * @return Image, actual dimensions, request metadata and adjustment warnings. Empty Image.Data on failure.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API FSceneCaptureResult Capture(
+		UWorld* World,
+		const FSceneCaptureCamera& Camera,
+		const FString& Mode,
+		const FSceneCaptureOptions& Options);
+
+	/**
+	 * Reads the current Game or PIE viewport framebuffer without re-rendering.
+	 * Captures the current viewport state. Metadata records the world and request time,
+	 * not the originating GPU frame, camera, mode or internal resolution.
+	 * Output is an opaque 8-bit PNG, not a raw or HDR buffer export.
+	 * PQ/scRGB HDR uses the engine screenshot decoder and sRGB8 image conversion.
+	 * Conversion clips highlights and out-of-gamut channels without an additional tone curve.
+	 * A warning identifies this conversion.
+	 * Other HDR output encodings are rejected.
+	 *
+	 * Raises a script error if no initialized, readable Game/PIE framebuffer is available.
+	 *
+	 * @param World  A world from ListWorlds (must be a PIE or Game world).
+	 * @return Image, dimensions and readback metadata. Empty Image.Data on failure.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API FSceneCaptureResult CaptureGameViewport(UWorld* World);
+
+	/**
+	 * Lists canonical mode names, including currently unavailable modes. Aliases are not listed separately.
+	 * bAvailable reflects capture-path, build, session and project prerequisites, not scene content.
+	 * Buffer-visualization targets incompatible with the capture output format are omitted.
+	 * @return One entry per mode; check bAvailable before capturing.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureMode> ListModes();
+
+	/**
+	 * Describes a mode's purpose, interpretation, limits, registered sub-modes and default.
+	 * Accepts the same names and aliases as Capture. Unknown names raise a script error.
+	 * Availability covers capture-path and session prerequisites, not per-world content or pass activation.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API FSceneCaptureModeDetails DescribeMode(const FString& Mode);
+
+	/**
+	 * Lists Editor, PIE and Game worlds in the engine's world contexts, including non-renderable worlds.
+	 * @return World references and basic capture prerequisites. Check bCanCapture before capturing.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureWorldInfo> ListWorlds();
+
+	/**
+	 * Snapshots actors with active camera components and player camera managers in the given world.
+	 * Preserves custom perspective near planes and explicitly configured orthographic clip planes.
+	 * Omits player views whose transform, active lens and clipping match a previously listed view.
+	 * Returns empty when no views exist; an invalid world raises a script error.
+	 * @param World  A world from ListWorlds.
+	 * @return One entry per capturable view; Camera is ready to pass to Capture.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureCameraInfo> ListViews(UWorld* World);
+
+#if WITH_EDITOR
+	/**
+	 * Snapshots the active editor level viewport's world, camera and clipping planes.
+	 * Pass World and Camera to Capture. Match SourceDimensions' aspect ratio to retain framing;
+	 * letterboxing is excluded. The snapshot does not follow viewport movement.
+	 * Requires an interactive editor session and an active level viewport.
+	 * Raises a script error if the viewport is unavailable, has zero size or uses an unsupported projection.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API FSceneCaptureCameraInfo GetActiveEditorView();
+
+	/**
+	 * Captures the active editor camera offscreen using the requested mode, without changing the viewport.
+	 * Repeated calls follow viewport movement; use GetActiveEditorView plus Capture for a fixed camera.
+	 * Mode, Options, output format and rendering limits are the same as Capture.
+	 * Does not reproduce temporal history, editor overlays or camera-specific post-processing.
+	 * This is not a viewport screenshot. Use DescribeMode for diagnostic guidance.
+	 * Raises a script error if no active editor level viewport is available.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API FSceneCaptureResult CaptureActiveEditorView(const FString& Mode, const FSceneCaptureOptions& Options);
+#endif
+
+private:
+	/** Returns BGRA pixels and effective dimensions, or empty pixels after a script error. */
+	static TArray<FColor> CaptureModePixels(
+		UWorld* World,
+		const FSceneCaptureCamera& Camera,
+		const FString& Mode,
+		const FSceneCaptureOptions& Options,
+		FIntPoint& OutSize,
+		FSceneCaptureMetadata& OutMetadata,
+		TArray<FString>& OutWarnings);
+
+	/** Returns framebuffer pixels and viewport dimensions, or empty pixels after a script error. */
+	static TArray<FColor> CaptureGameViewportPixels(
+		UWorld* World,
+		FIntPoint& OutSize,
+		TArray<FString>& OutWarnings);
+};
