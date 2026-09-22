@@ -164,7 +164,7 @@ namespace UE::UAF
 
 		// Applied on the next update to control the continuing pose search evaluation.
 		UPROPERTY(EditAnywhere, Category = Settings)
-		EPoseSearchInterruptMode NextUpdateInterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+		FBindableEnum NextUpdateInterruptMode = FBindableEnum(EPoseSearchInterruptMode::DoNotInterrupt);
 
 		// If set, the motion matching result will be written to this variable
 		UPROPERTY(EditAnywhere, Category = Settings)

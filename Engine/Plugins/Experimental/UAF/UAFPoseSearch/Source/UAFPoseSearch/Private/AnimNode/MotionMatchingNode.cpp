@@ -429,7 +429,7 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			}
 
 			FPoseSearchContinuingProperties ContinuingProperties;
-			ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, Data->NextUpdateInterruptMode);
+			ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, Data->NextUpdateInterruptMode.GetValue<EPoseSearchInterruptMode>(Instance));
 			FSearchResults_Single SearchResults;
 			UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
 			SearchResult = SearchResults.GetBestResult();
