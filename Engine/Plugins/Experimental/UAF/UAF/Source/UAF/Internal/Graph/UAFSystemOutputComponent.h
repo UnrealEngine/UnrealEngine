@@ -31,6 +31,7 @@ struct FUAFControlRigNodeTests;
 
 struct FUAFNotifyHandlerPipelineTests;
 struct FUAFImmediateNotifyTests;
+struct FUAFAnimNodeEvalCQTests;
 
 // System component used to identify output values
 USTRUCT()
@@ -134,6 +135,7 @@ private:
 	friend struct UE::UAF::FSystemReference;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
+	friend struct ::FUAFAnimNodeEvalCQTests;
 
 	// The output pose that was written this time around
 	FAnimNextGraphLODPose Pose;
