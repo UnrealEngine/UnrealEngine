@@ -158,6 +158,7 @@ void FMegaMeshEditorUIModule::RegisterPropertyEditorCategories()
 		Section->AddCategory("Remesh");
 		Section->AddCategory("RemeshOperation");
 		Section->AddCategory("Settings");
+		Section->AddCategory("Simplification");
 		Section->AddCategory("Spline");
 		Section->AddCategory("Tessellate");
 		Section->AddCategory("Visualize");
