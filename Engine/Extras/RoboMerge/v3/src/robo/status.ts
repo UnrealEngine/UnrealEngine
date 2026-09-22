@@ -116,7 +116,6 @@ export class Status {
 
 		for (const vis of branchVisibility) {
 			if (userPrivileges.has(vis)) {
-				// @todo filter flow lists if individual branch bot filtered
 				return true
 			}
 		}

@@ -9,6 +9,8 @@
 
 import { ContextualLogger } from '../common/logger'
 import { IPCControls } from './bot-interfaces'
+import { BranchDefs } from './branchdefs'
+import { BranchGraph } from './branchgraph'
 import { IPC, OperationReturnType } from './ipc'
 import { EDGE_OP_REQUIRES, NODE_OP_REQUIRES } from './mcp-tools'
 import { RoboArgs } from './roboargs'
@@ -530,6 +532,88 @@ export async function runTests(parentLogger: ContextualLogger) {
 	}
 	finally {
 		RoboArgs.Init(savedArgs)
+	}
+
+	// ---------------- visibility is bot-level only ----------------
+	// The bot is the unit of access control. A node-level visibility used to override the
+	// bot's, which let a node be MORE visible than its bot: the dashboard and node/edge
+	// operations test branch.visibility, while trackchange and the graph page test the
+	// bot's, so a widened node was operable through one and invisible through the other.
+	// Rejected rather than clamped to the bot's value: an ignored setting reads as working.
+	{
+		// Deliberately NOT ['fte'], the schema default -- otherwise 'took the bot's value'
+		// and 'hardcoded the default' produce the same answer and no test can tell them apart.
+		const BOT_VIS = ['wex']
+
+		const branchmap = (firstNode?: object, secondNode?: object) => JSON.stringify({
+			visibility: BOT_VIS,
+			branches: [
+				{name: 'Main', rootPath: '//Test/Main/...', ...(firstNode || {})},
+				{name: 'Release', rootPath: '//Test/Release/...', ...(secondNode || {})}
+			]
+		})
+
+		const buildGraph = async (text: string) => {
+			const parsed = await BranchDefs.parseAndValidate(logger, text)
+			const graph = new BranchGraph('TESTBOT')
+			graph.config = parsed.config
+			graph._initFromBranchDefInternal(parsed.branchGraphDef)
+			return {parsed, graph}
+		}
+
+		testName = 'visibility: setting it on a node is a validation error'
+		// It is just an unknown node property now -- no special-cased message. Arrays as well
+		// as keywords: ['fte'] is the spelling the README shows, so it is the likeliest thing
+		// for someone to try to re-permit.
+		for (const attempted of ['all', 'none', 'fte', ['fte'], ['wex'], []] as (string | string[])[]) {
+			const parsed = await BranchDefs.parseAndValidate(logger, branchmap({visibility: attempted}))
+			assert(parsed.validationErrors.some(e => e.includes("Unknown property 'visibility'") && e.includes('Main')),
+				`visibility:${JSON.stringify(attempted)} on a node must be rejected, got ${JSON.stringify(parsed.validationErrors)}`)
+			// A validationError is what stops the load; a warning would be silent, since only
+			// the preview page reads validationWarnings.
+			assert(!parsed.branchGraphDef,
+				`visibility:${JSON.stringify(attempted)} must stop the branchmap loading`)
+		}
+
+		testName = 'visibility: a node after the first is checked too'
+		const later = await BranchDefs.parseAndValidate(logger, branchmap(undefined, {visibility: 'all'}))
+		assert(later.validationErrors.some(e => e.includes("Unknown property 'visibility'") && e.includes('Release')),
+			`a later node must be checked, got ${JSON.stringify(later.validationErrors)}`)
+
+		testName = 'visibility: a node that does not set it inherits the bot'
+		const clean = await buildGraph(branchmap())
+		assert(clean.parsed.validationErrors.length === 0,
+			`a clean node must not error: ${clean.parsed.validationErrors.join('; ')}`)
+		assert(clean.graph.branches.length === 2, `expected 2 branches, got ${clean.graph.branches.length}`)
+		for (const branch of clean.graph.branches) {
+			assert(JSON.stringify(branch.visibility) === JSON.stringify(BOT_VIS),
+				`${branch.name} expected the bot value, got ${JSON.stringify(branch.visibility)}`)
+		}
+
+		testName = 'visibility: a bot that omits it gets the fail-closed default'
+		// The bot value is now the only knob, so its default is the last line of defence.
+		const noBotVis = await BranchDefs.parseAndValidate(logger,
+			JSON.stringify({branches: [{name: 'Main', rootPath: '//Test/Main/...'}]}))
+		const defaulted = new BranchGraph('TESTBOT')
+		defaulted.config = noBotVis.config
+		defaulted._initFromBranchDefInternal(noBotVis.branchGraphDef)
+		assert(JSON.stringify(defaulted.branches[0].visibility) === JSON.stringify(['fte']),
+			`expected the ['fte'] default, got ${JSON.stringify(defaulted.branches[0].visibility)}`)
+		assert(!Status.includeBranch(defaulted.branches[0].visibility, new Set(), logger),
+			'the default must not admit a caller with no tags')
+
+		testName = 'visibility: branchgraph ignores a node value even if one reaches it'
+		// Defence in depth. Config can no longer express this, so without building the def
+		// directly nothing would cover the branchgraph half of the clamp.
+		const sneaked = new BranchGraph('TESTBOT')
+		sneaked.config = clean.parsed.config
+		sneaked._initFromBranchDefInternal({
+			branches: [{name: 'Main', rootPath: '//Test/Main/...', visibility: 'all'} as any]
+		} as any)
+		assert(JSON.stringify(sneaked.branches[0].visibility) === JSON.stringify(BOT_VIS),
+			`branchgraph must use the bot value, got ${JSON.stringify(sneaked.branches[0].visibility)}`)
+		assert(!Status.includeBranch(sneaked.branches[0].visibility, new Set(['fte']), logger),
+			"a caller outside the bot's visibility must not reach a node that asked for 'all'")
 	}
 
 	if (fails === 0) {

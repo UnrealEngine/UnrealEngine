@@ -251,7 +251,7 @@ if (botname === '__TEST__') {
 			nagAcknowledgedSchedule: options.nagAcknowledgedSchedule || null,
 			nagAcknowledgedLeeway: options.nagAcknowledgedLeeway || null,
 			nagWhenBlocked: options.nagWhenBlocked || null,
-			visibility: options.visibility || this.config.visibility,
+			visibility: this.config.visibility,
 			get displayName() { return this.config.displayName || this.name },
 			get isMonitored() { return !!(this.bot && this.bot.isRunning) }
 		}

@@ -92,7 +92,7 @@ for both node and edge.
 |`noStreamAliases`          |b |`false`     | |Stream names not available for commands, e.g. if there are duplicate stream names in bot | |
 |`reportToBuildHealth`      |b |`false`     | |UGS integration                          | |
 |`slackChannel`             |b |            | |Channel to receive blockages             |Not practical to make this per edge|
-|`visibility`               |bn|`['fte']`   | |Permissions to access bot/node on web page| |
+|`visibility`               |b |`['fte']`   | |Permissions to access bot on web page| |
 |`aliases`                  |n |            | |Alternative names for use in commands    | |
 |`badgeProject`             |n |            | |UGS integration                          | |
 |`depot`                    |n |**required**| |Depot, e.g. UE4                          |Flag currently called `defaultStreamDepot`|

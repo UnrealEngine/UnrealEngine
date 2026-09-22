@@ -161,7 +161,6 @@ type RobomergeBranchOptions = {
 	// NodeOptionFields
 	disabled: boolean
 	forceAll: boolean
-	visibility: string[] | string
 	blockAssetFlow: string[]
 	blockAssetReconsider: string[]
 	disallowDeadend: boolean
