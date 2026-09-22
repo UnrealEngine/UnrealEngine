@@ -59,6 +59,8 @@
 #include "ShaderCodeLibrary.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
+#include "EditorSupportDelegates.h"
+#include "Misc/PathViews.h"
 #include "Misc/ScopedSlowTask.h"
 #include "RendererInterface.h"
 #include "ShaderPlatformQualitySettings.h"
@@ -4628,6 +4630,14 @@ bool UMaterialInstance::IsStaticPermutationAllowedForCandidateParent(UMaterialIn
 		return true;
 	}
 
+	UPackage* Package = GetPackage();
+
+	if (Package->HasAnyPackageFlags(PKG_Cooked)		// If this material instance package is cooked
+		|| Package == GetTransientPackage())		// Or if this material instance is transient
+	{
+		return true;
+	}
+
 	// If parent is a material instance, we need to verify that itself allows for shader permutations to protect against
 	// the situation where the user copies locally a material instance that wouldn't otherwise allow for permutations
 	// and parents a new instance against the copy.
@@ -4638,6 +4648,8 @@ bool UMaterialInstance::IsStaticPermutationAllowedForCandidateParent(UMaterialIn
 			   "MaterialInstance '%ls' cannot allow static parameter permutations because its parent '%ls' ultimately derives from a restricted material.",
 			   *this->GetName(),
 			   *CandidateParent->GetName());
+
+		return false;
 	}
 
 	// Allow candidate material if it is included in base game.
@@ -4653,43 +4665,55 @@ bool UMaterialInstance::IsStaticPermutationAllowedForCandidateParent(UMaterialIn
 		return true;
 	}
 
-	// Cache this material package
-	UPackage* Package = GetPackage();
-
-	if (Package->HasAnyPackageFlags(PKG_Cooked)								// If this material instance package is cooked
-		|| Package == GetTransientPackage()									// Or if this material instance is transient
-		|| !CandidateParent->GetPackage()->HasAnyPackageFlags(PKG_Cooked))	// Or if the candidate material is uncooked
+	// A parent in another module (mount point) can never support new static permutations: modules
+	// publish and cook independently, so this holds even while both are editable source in the same
+	// workspace and the parent's package is not cooked.
+	if (FEditorSupportDelegates::IsUserModulePackage.IsBound())
 	{
-		return true;
+		const bool bIsUserModulePackage = FEditorSupportDelegates::IsUserModulePackage.Execute(CandidateParent->GetPackage());
+		if (bIsUserModulePackage)
+		{
+			const FNameBuilder PackageName(Package->GetFName());
+			const FNameBuilder ParentPackageName(CandidateParent->GetPackage()->GetFName());
+			if (FPathViews::GetMountPointNameFromPath(PackageName) != FPathViews::GetMountPointNameFromPath(ParentPackageName))
+			{
+				return false;
+			}
+		
+			return true;
+		}
 	}
-	
-	// Specified material is not allowed to be this material instance parent
-	return false;
+
+	// In case of non user package or if IsUserModulePackage is unbound, fallback to check based on parent cooked status
+	return !CandidateParent->GetPackage()->HasAnyPackageFlags(PKG_Cooked);
 }
 
 void UMaterialInstance::ValidateStaticPermutationAllowed()
 {
-	const UMaterialInterface* PrevParent = Parent;
-
+	const bool bOldDisallowStaticParameterPermutations = bDisallowStaticParameterPermutations;
 	// Update the flag that controls whether a static permutation is allowed for this material instance
 	bDisallowStaticParameterPermutations = !IsStaticPermutationAllowedForCandidateParent(Parent);
-	
-	// Check that that either this material instance has no permutation or that it is allowed
-	if (bHasStaticPermutationResource && bDisallowStaticParameterPermutations)
-	{
-		// We don't allow Material Instances to parent to cooked materials.
-		UE_LOGF(LogMaterial, Warning, "Material instance '%ls' with cooked non-user non-base parent material '%ls' is not allowed to create new shader permutations. Setting parent to null.", *GetName(), *PrevParent->GetName());
 
-		SetParentInternal(nullptr, true);
-		bDisallowStaticParameterPermutations = false;
+	if (!bOldDisallowStaticParameterPermutations && bDisallowStaticParameterPermutations && bHasStaticPermutationResource)
+	{
+		UE_LOGF(LogMaterial, Warning,
+			"Material instance '%ls' has overrides that generate shader permutations, but parent '%ls' does not allow them.",
+			*GetName(), *GetPathNameSafe(Parent));
+	}
+}
+
+void UMaterialInstance::RemovePermutationOverrides()
+{
+	Modify();
+
+	StaticParametersRuntime.Empty();
+	if (UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData())
+	{
+		EditorOnly->StaticParameters.Empty();
 	}
 
-	// If static switches are disabled, clear any latent existing switche
-	if (bDisallowStaticParameterPermutations)
-	{
-		StaticParametersRuntime.Empty();
-		bHasStaticPermutationResource = false;
-	}
+	BasePropertyOverrides = FMaterialInstanceBasePropertyOverrides();
+	UpdateOverridableBaseProperties();
 }
 
 #endif // WITH_EDITOR
@@ -5836,6 +5860,14 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	if (PropertyChangedEvent.MemberProperty != nullptr && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialInstance, Parent))
 	{
 		ValidateStaticPermutationAllowed();
+		if (bDisallowStaticParameterPermutations && bHasStaticPermutationResource)
+		{
+			UE_LOGF(LogMaterial, Warning,
+				"Material instance '%ls': removed static switch/base property/usage flag overrides because parent '%ls' does not allow new shader permutations.",
+				*GetName(), *GetPathNameSafe(Parent));
+
+			RemovePermutationOverrides();
+		}
 	}
 
 	// If BLEND_TranslucentColoredTransmittance is selected while Substrate is not enabled, force BLEND_Translucent blend mode

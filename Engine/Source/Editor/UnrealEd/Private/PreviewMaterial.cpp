@@ -606,6 +606,13 @@ void UMaterialEditorInstanceConstant::PostEditChangeProperty(FPropertyChangedEve
 		// Also notify preview because it won't receive changes from parent during interactive edits.
 		PreviewInstance->PostEditChangeProperty(PropertyChangedEvent);
 
+		const bool bParentProperty = PropertyChangedEvent.MemberProperty != nullptr && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialEditorInstanceConstant, Parent);
+		if (bParentProperty && Parent && SourceInstance->bDisallowStaticParameterPermutations && !bIsFunctionPreviewMaterial)
+		{
+			// Parent disallows permutations. Source may have removed invalid overrides so we need to update parameters.
+			RegenerateArrays();
+		}
+
 		// Invalidate the streaming data so that it gets rebuilt.
 		SourceInstance->TextureStreamingData.Empty();
 	}

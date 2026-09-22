@@ -1210,10 +1210,12 @@ public:
 	ENGINE_API bool IsStaticPermutationAllowedForCandidateParent(UMaterialInterface* CandidateParent) const;
 
 	/**
-	 * Ensures that current parent is a valid for this material instance and if not, it resets the parent to null.
+	 * Updates bDisallowStaticParameterPermutations for the current parent.
 	 */
 	ENGINE_API void ValidateStaticPermutationAllowed();
 
+	/** Removes overrides which cause the Material Instance to create a permutation. */
+	void RemovePermutationOverrides();
 #endif // WITH_EDITOR
 
 	//~ End UObject Interface.

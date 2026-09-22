@@ -57,6 +57,8 @@ FEditorSupportDelegates::FOnMaterialUsageFlagsChanged FEditorSupportDelegates::M
 FEditorSupportDelegates::FOnNumericParameterDefaultChanged FEditorSupportDelegates::NumericParameterDefaultChanged;
 /** Sent when an editor-time material edit may have invalidated cached FX-system view relevance (Cascade listens to refresh PSCs). */
 FSimpleMulticastDelegate FEditorSupportDelegates::OnFXSystemRefreshNeeded;
+/** Returns whether the given package belongs to an independently published user module. */
+FEditorSupportDelegates::FIsUserModulePackage FEditorSupportDelegates::IsUserModulePackage;
 
 #endif // WITH_EDITOR
 
