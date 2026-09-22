@@ -84,13 +84,15 @@ private:
 public:
 	virtual TDynamicAttributeBase<ParentType>* MakeNew(ParentType* ParentIn) const override
 	{
-		TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>* Matching = new TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>(ParentIn);
+		constexpr bool bAutoInit = false;
+		TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>* Matching = new TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>(ParentIn, bAutoInit);
 		Matching->Initialize();
 		return Matching;
 	}
 	virtual TDynamicAttributeBase<ParentType>* MakeCopy(ParentType* ParentIn) const override
 	{
-		TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>* ToFill = new TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>(ParentIn);
+		constexpr bool bAutoInit = false;
+		TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>* ToFill = new TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>(ParentIn, bAutoInit);
 		ToFill->Copy(*this);
 		return ToFill;
 	}
@@ -104,7 +106,8 @@ public:
 
 	virtual TDynamicAttributeBase<ParentType>* MakeCompactCopy(const FCompactMaps& CompactMaps, ParentType* ParentTypeIn) const override
 	{
-		TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>* ToFill = new TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>(ParentTypeIn);
+		constexpr bool bAutoInit = false;
+		TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>* ToFill = new TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>(ParentTypeIn, bAutoInit);
 		ToFill->Initialize();
 		ToFill->CompactCopy(CompactMaps, *this);
 		return ToFill;

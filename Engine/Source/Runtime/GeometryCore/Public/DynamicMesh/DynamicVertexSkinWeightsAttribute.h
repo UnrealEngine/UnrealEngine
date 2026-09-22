@@ -86,13 +86,15 @@ private:
 public:
 	TDynamicAttributeBase<ParentType>* MakeNew(ParentType* ParentIn) const override
 	{
-		TDynamicVertexSkinWeightsAttribute<ParentType>* Matching = new TDynamicVertexSkinWeightsAttribute<ParentType>(ParentIn);
+		constexpr bool bAutoInit = false;
+		TDynamicVertexSkinWeightsAttribute<ParentType>* Matching = new TDynamicVertexSkinWeightsAttribute<ParentType>(ParentIn, bAutoInit);
 		Matching->Initialize();
 		return Matching;
 	}
 	TDynamicAttributeBase<ParentType>* MakeCopy(ParentType* ParentIn) const override
 	{
-		TDynamicVertexSkinWeightsAttribute<ParentType>* ToFill = new TDynamicVertexSkinWeightsAttribute<ParentType>(ParentIn);
+		constexpr bool bAutoInit = false;
+		TDynamicVertexSkinWeightsAttribute<ParentType>* ToFill = new TDynamicVertexSkinWeightsAttribute<ParentType>(ParentIn, bAutoInit);
 		ToFill->Copy(*this);
 		return ToFill;
 	}
@@ -106,7 +108,8 @@ public:
 
 	TDynamicAttributeBase<ParentType>* MakeCompactCopy(const FCompactMaps& CompactMaps, ParentType* ParentTypeIn) const override
 	{
-		TDynamicVertexSkinWeightsAttribute<ParentType>* ToFill = new TDynamicVertexSkinWeightsAttribute<ParentType>(ParentTypeIn);
+		constexpr bool bAutoInit = false;
+		TDynamicVertexSkinWeightsAttribute<ParentType>* ToFill = new TDynamicVertexSkinWeightsAttribute<ParentType>(ParentTypeIn, bAutoInit);
 		ToFill->Initialize();
 		ToFill->CompactCopy(CompactMaps, *this);
 		return ToFill;
