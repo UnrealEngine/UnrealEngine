@@ -45,13 +45,13 @@ static bool HasAnyCastClassFlags(uint64 Flags)
 }
 
 // Inspired by UObjectBaseUtility::GetPathName,
-// Generate the object path name while purging diff specific numbering scheme
-void GetSanitizedPathName(const UObject* Object, FStringBuilderBase& Out, const UObject* StopOuter = nullptr, int32 InstanceNumber = NAME_NO_NUMBER)
+// Generate the object path name while purging NessRoundtrip and BP TRASH_ numbering schemes
+static void GetSanitizedPathName(const UObject* Object, FStringBuilderBase& Out, int32 InstanceNumber, const UObject* StopOuter = nullptr)
 {
 	const UObject* Outer = Object->GetOuter();
 	if (Outer && Outer != StopOuter)
 	{
-		GetSanitizedPathName(Outer, Out, StopOuter, InstanceNumber);
+		GetSanitizedPathName(Outer, Out, InstanceNumber, StopOuter);
 
 		// SUBOBJECT_DELIMITER_CHAR is used to indicate that this object's outer is not a UPackage
 		if (Outer->GetClass() != UPackage::StaticClass() && Outer->GetOuter()->GetClass() == UPackage::StaticClass())
@@ -64,25 +64,35 @@ void GetSanitizedPathName(const UObject* Object, FStringBuilderBase& Out, const 
 		}	
 	}
 	FName ObjectName = Object->GetFName();
-	// Base and Ness Number used to instance the packages
-	if (ObjectName.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(InstanceNumber))
+	TStringBuilder<128> PlainName;
+	ObjectName.GetDisplayNameEntry()->AppendNameToString(PlainName);
+	const int32 Number = NAME_INTERNAL_TO_EXTERNAL(ObjectName.GetNumber());
+	const bool bUsePlainName =
+		Number == InstanceNumber ||
+		PlainName.ToView().StartsWith(TEXTVIEW("TRASH_"), ESearchCase::CaseSensitive);
+
+	if (bUsePlainName)
 	{
-		Out << ObjectName.GetPlainNameString();
+		Out << PlainName;
 	}
 	else
 	{
-		Object->GetFName().AppendString(Out);
+		ObjectName.AppendString(Out);
 	}
 }
 
-FString GetSanitizedPathName(const UObject* Object, const UObject* StopOuter = nullptr, int32 InstanceNumber = NAME_NO_NUMBER)
+static FString GetSanitizedPathName(const UObject* Object, int32 InstanceNumber, const UObject* StopOuter = nullptr)
 {
-	TStringBuilder<256> Out;
-	GetSanitizedPathName(Object, Out, StopOuter, InstanceNumber);
-	return FString(FStringView(Out));
+	if (Object)
+	{
+		TStringBuilder<256> Out;
+		GetSanitizedPathName(Object, Out, InstanceNumber, StopOuter);
+		return FString(FStringView(Out));
+	}
+	return {};
 }
 
-FAnsiStringView ToString(EDiffObjectNodeType Type)
+static FAnsiStringView ToString(EDiffObjectNodeType Type)
 {
 	FAnsiStringView Types[5] = { ("NotInA"), ("NotInB"), ("Class"), ("Object"), ("Property") };
 	return Types[(uint8)Type];
@@ -106,40 +116,28 @@ static void AddDiff(FDiffObjectNode DiffNode, FDiffObjectContext& Ctx)
 	Ctx.Diffs.Emplace(MoveTemp(DiffNode));
 }
 
-static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, FDiffObjectContext& Ctx)
+static bool ShouldIgnoreDiff(const FProperty* Property, const FDiffObjectFilter& Flt)
 {
-	const FDiffObjectFilter& Flt = Ctx.Filter;
 	const FName PropertyName = Property->GetFName();
 	const UStruct* OwnerStruct = Property->GetOwnerStruct();
-
-	auto ReturnDiff = [&Ctx](bool bDiff) FORCENOINLINE
-	{
-		// place breakpoint(s) here
-		if (bDiff)
-		{
-			++Ctx.NumIgnoredDiffs;
-			return true;
-		}
-		return false;
-	};
 
 	// 1. Silence diffs for missing owner structs and unique runtime derived properties
 
 	if (Flt.IgnoreStructs.Contains(OwnerStruct->GetFName()))
 	{
-		return ReturnDiff(true);
+		return true;
 	}
 
 	if (Flt.IgnorePropertiesForStructs.Contains(TPair<FName, FName>{ PropertyName, OwnerStruct->GetFName() }))
 	{
-		return ReturnDiff(true);
+		return true;
 	}
 
 	// 2. Silence diffs for unique runtime derived properties for some specific base classes
 
 	if (const FName* BaseName = Flt.IgnorePropertiesForBases.Find(PropertyName))
 	{
-		return ReturnDiff(IsChildOf(OwnerStruct, *BaseName));
+		return IsChildOf(OwnerStruct, *BaseName);
 	}
 
 	// 3. Silence diffs for missing structs in struct properties (inside containers)
@@ -154,6 +152,13 @@ static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, 
 		if (const FStructProperty* InnerProp = CastField<FStructProperty>(ArrayProp->Inner))
 		{
 			StructNames.Add(InnerProp->Struct->GetFName());
+		}
+	}
+	else if (const FSetProperty* SetProp = CastField<FSetProperty>(Property))
+	{
+		if (const FStructProperty* ElementProp = CastField<FStructProperty>(SetProp->ElementProp))
+		{
+			StructNames.Add(ElementProp->Struct->GetFName());
 		}
 	}
 	else if (const FMapProperty* MapProp = CastField<FMapProperty>(Property))
@@ -171,12 +176,23 @@ static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, 
 	{
 		if (Flt.IgnoreStructs.Contains(StructName))
 		{
-			return ReturnDiff(true);
+			return true;
 		}
 	}
 
-	return ReturnDiff(false);
-};
+	return false;
+}
+
+static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, FDiffObjectContext& Ctx)
+{
+	if (ShouldIgnoreDiff(Property, Ctx.Filter))
+	{
+		// place breakpoint(s) here
+		++Ctx.NumIgnoredDiffs;
+		return true;
+	}
+	return false;
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -220,8 +236,8 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 
 	TStringBuilder<256> PathA;
 	TStringBuilder<256> PathB;
-	GetSanitizedPathName(A, PathA, nullptr, Ctx.InstanceNumberA);
-	GetSanitizedPathName(B, PathB, nullptr, Ctx.InstanceNumberB);
+	GetSanitizedPathName(A, PathA, Ctx.InstanceNumberA);
+	GetSanitizedPathName(B, PathB, Ctx.InstanceNumberB);
 	bool bDiff = FStringView(PathA) != FStringView(PathB);
 	if (bDiff)
 	{
@@ -507,6 +523,92 @@ bool DiffArrayProperties(const void* A, const void* B, const FArrayProperty* Pro
 	return false;
 }
 
+// Match container elements one-to-one using diff semantics rather than value type hash/equality.
+// Note: O(N^2), but in reality it will mostly be N.
+class FUnorderedElementMatcher
+{
+public:
+	FUnorderedElementMatcher(FDiffObjectContext& InContext, int32 NumElements)
+	: Context(InContext)
+	, ProbeContext{InContext.RootA, InContext.RootB, InContext.Filter, InContext.DiffStructFunctions,
+		InContext.InstanceNumberA, InContext.InstanceNumberB, InContext.SkippedObjects}
+	{
+		UnmatchedIndices.Reserve(NumElements);
+	}
+
+	void AddElement(int32 InternalIndex)
+	{
+		UnmatchedIndices.Add(InternalIndex);
+	}
+
+	// Consumes and returns the internal index of a matching element, or INDEX_NONE if missing
+	int32 ConsumeElement(TFunctionRef<bool(int32, FDiffObjectContext&)> Matches)
+	{
+		for (int32 Index = 0; Index < UnmatchedIndices.Num(); ++Index)
+		{
+			ProbeContext.Visited.Reset();
+			ProbeContext.Diffs.Reset();
+			ProbeContext.OverrideDiffs.Reset();
+			ProbeContext.NumIgnoredDiffs = 0;
+			ProbeContext.PortFlags = Context.PortFlags;
+			const int32 InternalIndex = UnmatchedIndices[Index];
+			if (Matches(InternalIndex, ProbeContext))
+			{
+				Context.NumIgnoredDiffs += ProbeContext.NumIgnoredDiffs;
+				UnmatchedIndices.RemoveAt(Index);
+				return InternalIndex;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+private:
+	FDiffObjectContext& Context;
+	FDiffObjectContext ProbeContext;
+	TArray<int32> UnmatchedIndices;
+};
+
+static bool DiffSemanticSet(const void* A, const void* B, const FSetProperty* Property, FDiffObjectContext& Ctx)
+{
+	FScriptSetHelper SetA(Property, A);
+	FScriptSetHelper SetB(Property, B);
+	FUnorderedElementMatcher Matcher(Ctx, SetB.Num());
+	for (FScriptSetHelper::FIterator ItB(SetB); ItB; ++ItB)
+	{
+		Matcher.AddElement(ItB.GetInternalIndex());
+	}
+
+	uint64 IdxA = 0;
+	for (FScriptSetHelper::FIterator ItA(SetA); ItA; ++ItA, ++IdxA)
+	{
+		const void* ValueA = SetA.GetElementPtr(ItA);
+		const int32 IndexB = Matcher.ConsumeElement([&](int32 Candidate, FDiffObjectContext& ProbeContext)
+		{
+			return !DiffProperties(ValueA, SetB.GetElementPtr(Candidate), Property->ElementProp, ProbeContext);
+		});
+		if (IndexB == INDEX_NONE)
+		{
+			if (IgnoreDiff(A, B, Property, Ctx))
+			{
+				return false;
+			}
+			// Diff against the first element to report a property path to the mismatching leaf
+			DiffProperties(ValueA, SetB.GetElementPtr(FScriptSetHelper::FIterator(SetB)), Property->ElementProp, Ctx);
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, IdxA }, Ctx);
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool CanUseValueTypeHash(const FProperty* Property, const FDiffObjectContext& Ctx)
+{
+	return HasAnyCastClassFlags<CASTCLASS_FNumericProperty | CASTCLASS_FBoolProperty |
+		CASTCLASS_FEnumProperty | CASTCLASS_FNameProperty | CASTCLASS_FStrProperty>(Property->GetCastFlags()) &&
+		Property->HasAnyPropertyFlags(CPF_HasGetValueTypeHash) &&
+		!ShouldIgnoreDiff(Property, Ctx.Filter);
+}
+
 bool DiffSetProperties(const void* A, const void* B, const FSetProperty* Property, FDiffObjectContext& Ctx)
 {
 	FScriptSetHelper SetA(Property, A);
@@ -521,15 +623,69 @@ bool DiffSetProperties(const void* A, const void* B, const FSetProperty* Propert
 		return true;
 	}
 
-	FScriptSetHelper::FIterator ItA(SetA);
-	FScriptSetHelper::FIterator ItB(SetB);
-	uint64 Idx = 0;
-	for (; ItA && ItB; ++ItA, ++ItB, ++Idx)
+	if (!CanUseValueTypeHash(Property->ElementProp, Ctx))
+	{
+		return DiffSemanticSet(A, B, Property, Ctx);
+	}
+
+	uint64 IdxA = 0;
+	for (FScriptSetHelper::FIterator ItA(SetA); ItA; ++ItA, ++IdxA)
 	{
 		const void* ValueA = SetA.GetElementPtr(ItA);
-		const void* ValueB = SetB.GetElementPtr(ItB);
-		if (DiffProperties(ValueA, ValueB, Property->ElementProp, Ctx))
+		if (SetB.FindElementIndexFromHash(ValueA) == INDEX_NONE)
 		{
+			if (IgnoreDiff(A, B, Property, Ctx))
+			{
+				return false;
+			}
+			// Diff against the first valid element to report the mismatching leaf.
+			DiffProperties(ValueA, SetB.GetElementPtr(FScriptSetHelper::FIterator(SetB)), Property->ElementProp, Ctx);
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, IdxA }, Ctx);
+			return true;
+		}
+	}
+	return false;
+}
+
+// Match complete entries: semantic equality can collapse multiple distinct native keys.
+static bool DiffSemanticMap(const void* A, const void* B, const FMapProperty* Property, FDiffObjectContext& Ctx)
+{
+	FScriptMapHelper MapA(Property, A);
+	FScriptMapHelper MapB(Property, B);
+	FUnorderedElementMatcher Matcher(Ctx, MapB.Num());
+	for (FScriptMapHelper::FIterator ItB(MapB); ItB; ++ItB)
+	{
+		Matcher.AddElement(ItB.GetInternalIndex());
+	}
+
+	uint64 Idx = 0;
+	for (FScriptMapHelper::FIterator ItA(MapA); ItA; ++ItA, ++Idx)
+	{
+		int32 MatchingKeyIndex = INDEX_NONE;
+		const int32 IndexB = Matcher.ConsumeElement([&](int32 Candidate, FDiffObjectContext& ProbeContext)
+		{
+			if (DiffProperties(MapA.GetKeyPtr(ItA), MapB.GetKeyPtr(Candidate), Property->KeyProp, ProbeContext))
+			{
+				return false;
+			}
+			MatchingKeyIndex = Candidate;
+			return !DiffProperties(MapA.GetValuePtr(ItA), MapB.GetValuePtr(Candidate), Property->ValueProp, ProbeContext);
+		});
+		if (IndexB == INDEX_NONE)
+		{
+			if (IgnoreDiff(A, B, Property, Ctx))
+			{
+				return false;
+			}
+			if (MatchingKeyIndex != INDEX_NONE)
+			{
+				DiffProperties(MapA.GetValuePtr(ItA), MapB.GetValuePtr(MatchingKeyIndex), Property->ValueProp, Ctx);
+			}
+			else
+			{
+				// Diff against the first valid key to report a property path to the mismatching leaf
+				DiffProperties(MapA.GetKeyPtr(ItA), MapB.GetKeyPtr(FScriptMapHelper::FIterator(MapB)), Property->KeyProp, Ctx);
+			}
 			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, Idx }, Ctx);
 			return true;
 		}
@@ -550,22 +706,35 @@ bool DiffMapProperties(const void* A, const void* B, const FMapProperty* Propert
 		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
-	FScriptMapHelper::FIterator ItA(MapA);
-	FScriptMapHelper::FIterator ItB(MapB);
+
+	if (!CanUseValueTypeHash(Property->KeyProp, Ctx))
+	{
+		return DiffSemanticMap(A, B, Property, Ctx);
+	}
+
 	uint64 Idx = 0;
-	for (; ItA && ItB; ++ItA, ++ItB, ++Idx)
+	for (FScriptMapHelper::FIterator ItA(MapA); ItA; ++ItA, ++Idx)
 	{
 		const void* KeyA = MapA.GetKeyPtr(ItA);
-		const void* KeyB = MapB.GetKeyPtr(ItB);
-		if (DiffProperties(KeyA, KeyB, Property->KeyProp, Ctx))
+		const int32 IndexB = MapB.FindMapPairIndexFromHash(KeyA);
+		if (IndexB == INDEX_NONE)
 		{
+			if (IgnoreDiff(A, B, Property, Ctx))
+			{
+				return false;
+			}
+			// Diff against the first valid key to report the mismatching leaf.
+			DiffProperties(KeyA, MapB.GetKeyPtr(FScriptMapHelper::FIterator(MapB)), Property->KeyProp, Ctx);
 			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, Idx }, Ctx);
 			return true;
 		}
-		const void* ValA = MapA.GetValuePtr(ItA);
-		const void* ValB = MapB.GetValuePtr(ItB);
-		if (DiffProperties(ValA, ValB, Property->ValueProp, Ctx))
+		if (DiffProperties(MapA.GetValuePtr(ItA), MapB.GetValuePtr(IndexB), Property->ValueProp, Ctx))
 		{
+			if (IgnoreDiff(A, B, Property, Ctx))
+			{
+				Ctx.Diffs.Reset();
+				return false;
+			}
 			AddDiff({ EDiffObjectNodeType::Property, A, B, Property, Idx }, Ctx);
 			return true;
 		}
@@ -812,13 +981,13 @@ static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverridd
 		TStringBuilder<256> PathA;
 		if (ObjectA)
 		{
-			GetSanitizedPathName(ObjectA, PathA, nullptr, Ctx.InstanceNumberA);
+			GetSanitizedPathName(ObjectA, PathA, Ctx.InstanceNumberA);
 		}
 		
 		TStringBuilder<256> PathB;
 		if (ObjectB)
 		{
-			GetSanitizedPathName(ObjectB, PathB, nullptr, Ctx.InstanceNumberB);
+			GetSanitizedPathName(ObjectB, PathB, Ctx.InstanceNumberB);
 		}
 
 		return PathA.ToView() == PathB.ToView();
@@ -1000,7 +1169,7 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 		// paying for the sanitized path name.
 		Algo::TransformIf(*Ctx.SkippedObjects, SkippedPathNames,
 			[&Ctx](const UObject* SkippedObject) { return SkippedObject->IsIn(Ctx.RootB); },
-			[&Ctx](const UObject* SkippedObject) { return GetSanitizedPathName(SkippedObject, Ctx.RootB, Ctx.InstanceNumberB); });
+			[&Ctx](const UObject* SkippedObject) { return GetSanitizedPathName(SkippedObject, Ctx.InstanceNumberB, Ctx.RootB); });
 	}
 
 	auto FillObjectMapFromRoots = [&SkippedPathNames](const UObject* Root, int32 InstanceNumber, TMap<FString, const UObject*>& OutObjects)
@@ -1011,9 +1180,12 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 
 		auto VisitObject = [&OutObjects, Root, InstanceNumber, &SkippedPathNames](UObject* Object)
 		{
-			const FString SanitizedPathName = GetSanitizedPathName(Object, Root, InstanceNumber);
+			const FString SanitizedPathName = GetSanitizedPathName(Object, InstanceNumber, Root);
 			if (!SkippedPathNames.Contains(SanitizedPathName))
 			{
+				// Colliding keys silently drop objects from the diff, e.g. same-base TRASH_ siblings
+				checkf(!OutObjects.Contains(SanitizedPathName), TEXT("'%s' and '%s' both sanitize to '%s' and can't be matched"),
+					*OutObjects[SanitizedPathName]->GetPathName(), *Object->GetPathName(), *SanitizedPathName);
 				OutObjects.Emplace(SanitizedPathName, Object);
 			}
 		};

@@ -79,13 +79,19 @@ static const UE::Ness::FLinkerDiffSettings& GetLinkerDiffSettings()
 		},
 		.IgnorePropertiesForStructs
 		{
-			TPair<FName, FName>("BaseId",							"NiagaraGraphScriptUsageInfo"		),
-			TPair<FName, FName>("ChangeId",							"NiagaraNode"						),
+			TPair<FName, FName>("LayerUsageDebugColor",				"LandscapeLayerInfoObject"			),
+			TPair<FName, FName>("ParameterStateId",					"MaterialInstanceConstant"			),
+			TPair<FName, FName>("LightingGuid",						"MaterialInterface"					),
+			TPair<FName, FName>("Version",							"NiagaraDataChannelVariable"		),
+			TPair<FName, FName>("ExposedVersion",					"NiagaraEmitter"					),
 			TPair<FName, FName>("ChangeId",							"NiagaraGraph"						),
 			TPair<FName, FName>("LastBuiltTraversalDataChangeId",	"NiagaraGraph"						),
-			TPair<FName, FName>("LayerUsageDebugColor",				"LandscapeLayerInfoObject"			),
+			TPair<FName, FName>("BaseId",							"NiagaraGraphScriptUsageInfo"		),
+			TPair<FName, FName>("ChangeId",							"NiagaraNode"						),
+			TPair<FName, FName>("PinOutputToPinDefaultPersistentId","NiagaraNodeParameterMapGet"		),
 			TPair<FName, FName>("UniqueId",							"NiagaraParameterDefinitionsBase"	),
-			TPair<FName, FName>("Version",							"NiagaraDataChannelVariable"		),
+			TPair<FName, FName>("ChangeId",							"NiagaraScriptVariable"				),
+			TPair<FName, FName>("VariableGuid",						"NiagaraVariableMetaData"			),
 		},
 		.IgnorePropertiesForBases
 		{
