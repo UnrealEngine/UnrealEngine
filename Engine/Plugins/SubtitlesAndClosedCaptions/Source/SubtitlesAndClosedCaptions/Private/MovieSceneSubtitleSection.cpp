@@ -64,5 +64,5 @@ void UMovieSceneSubtitleSection::ImportEntityImpl(UMovieSceneEntitySystemLinker*
 		FEntityBuilder()
 		.AddConditional(BuiltInComponents->GenericObjectBinding, ObjectBindingID, ObjectBindingID.IsValid())
 		.AddTagConditional(BuiltInComponents->Tags.Root, !ObjectBindingID.IsValid())
-		.Add(SubtitleComponents->SubtitleData, FSubtitleDataComponent{ this, EMovieScenePlayerStatus::Type::Stopped }));
+		.Add(SubtitleComponents->SubtitleData, FSubtitleDataComponent{ this }));
 }

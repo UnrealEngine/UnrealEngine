@@ -98,7 +98,7 @@ public:
 	UE_API TWeakObjectPtr<USubtitleWidget> GetActiveSubtitleWidget() const;
 
 	// GetActiveSubtitles returns the sorted array of queued subtitles. Higher priorities are earlier in the array.
-	// For equally-prioritized subtitles, the oldest one is first in this array.
+	// For equally-prioritized subtitles, the oldest one is first, but delayed start-offset subtitles still win when their offset expires.
 	const TArray<FActiveSubtitleAssetData>& GetActiveSubtitles() const
 	{
 		return ActiveSubtitles;

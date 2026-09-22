@@ -18,5 +18,9 @@ struct FActiveSubtitleAssetData
 	UPROPERTY()
 	FSubtitleAssetData Subtitle;
 
+	// Whether this subtitle expires on its own timer or is removed by whoever queued it.
+	UPROPERTY()
+	ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed;
+
 	FTimerHandle DurationTimerHandle;
 };

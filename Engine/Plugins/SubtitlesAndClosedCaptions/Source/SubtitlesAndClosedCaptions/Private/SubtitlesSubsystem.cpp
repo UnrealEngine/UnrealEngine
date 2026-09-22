@@ -115,7 +115,7 @@ void USubtitlesSubsystem::AddActiveSubtitle(const FSubtitleAssetData& Subtitle, 
 		RemoveActiveSubtitle(Subtitle);
 	}
 
-	FActiveSubtitleAssetData NewActiveSubtitle{ Subtitle };
+	FActiveSubtitleAssetData NewActiveSubtitle{ Subtitle, Timing };
 
 	// Subtitles with delayed offset need a timer to await their entry in the queue.
 	if (StartOffset > 0.f)
@@ -176,15 +176,19 @@ void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewAct
 	const float NewPriority = NewSubtitle.Priority;
 	const ESubtitleType Category = NewSubtitle.SubtitleType;
 
+	// Externally-timed subtitles are removed by whoever queued them, so the queue is the only record that they're
+	// playing. They stay in it regardless of priority and just aren't the entry that gets displayed.
+	const bool bIsExternallyTimed = (NewActiveSubtitle.Timing == ESubtitleTiming::ExternallyTimed);
+
 	bool ShouldAddSubtitle = true;
-	// Warn if the subtitle won't play due to being lower-priority than the currently-playing subtitle in that category.
+	// Warn if the subtitle won't display due to being lower-priority than the currently-playing subtitle in that category.
 	for (const FActiveSubtitleAssetData& PreQueuedSubtitle : ActiveSubtitles)
 	{
 		const FSubtitleAssetData& PreQueuedSubtitleData = PreQueuedSubtitle.Subtitle;
 		if (PreQueuedSubtitleData.SubtitleType == Category && (PreQueuedSubtitleData.Priority > NewPriority))
 		{
 			UE_LOGFMT(LogSubtitlesAndClosedCaptions, Display, "Subtitle {Name} won't display: its priority is lower than the currently-playing subtitle in that category.", NewSubtitle.Text.ToString());
-			ShouldAddSubtitle = false;
+			ShouldAddSubtitle = bIsExternallyTimed;
 			break;
 		}
 	}
@@ -192,9 +196,10 @@ void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewAct
 	// Remove newly lower-priority subtitles.
 	FTimerManager& TimerManager = GetWorldRef().GetTimerManager();
 
-	auto IsLowerPriority = [NewPriority, Category](const FActiveSubtitleAssetData& RemovalCandidate)
+	auto IsInternallyTimedAndLowerPriorityInCategory = [NewPriority, Category](const FActiveSubtitleAssetData& RemovalCandidate)
 	{
-		return (RemovalCandidate.Subtitle.Priority < NewPriority) && RemovalCandidate.Subtitle.SubtitleType == Category;
+		return (RemovalCandidate.Timing == ESubtitleTiming::InternallyTimed)
+			&& (RemovalCandidate.Subtitle.Priority < NewPriority) && RemovalCandidate.Subtitle.SubtitleType == Category;
 	};
 
 	// Algo::StableRemoveIf shifts kept elements forward.
@@ -202,22 +207,25 @@ void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewAct
 	// so the timers need to be cleared before using RemoveIf, or their respective handles may end up being aliased.
 	for (FActiveSubtitleAssetData& RemovalCandidate : ActiveSubtitles)
 	{
-		if (IsLowerPriority(RemovalCandidate))
+		if (IsInternallyTimedAndLowerPriorityInCategory(RemovalCandidate))
 		{
 			TimerManager.ClearTimer(RemovalCandidate.DurationTimerHandle);
 		}
 	}
 
-	const int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles, IsLowerPriority);
+	const int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles, IsInternallyTimedAndLowerPriorityInCategory);
 	ActiveSubtitles.SetNum(FirstRemovedIndex);
 
 	if (ShouldAddSubtitle)
 	{
-		ActiveSubtitles.Add(MoveTemp(NewActiveSubtitle));
+		// Newer subtitles with a delayed start are preferred over equally-prioritized ones, which is expressed as an
+		// insertion position: a comparator can't ask a stable sort to reverse the order of equal elements.
+		const int32 InsertIndex = (NewSubtitle.StartOffset > 0.f) ? 0 : ActiveSubtitles.Num();
+		ActiveSubtitles.Insert(MoveTemp(NewActiveSubtitle), InsertIndex);
 
-		// Sort by priority, but also prefer newer subtitles with a delayed start.
+		// Sort by priority, leaving equal priorities in their existing order.
 		ActiveSubtitles.StableSort([](const FActiveSubtitleAssetData& Lhs, const FActiveSubtitleAssetData& Rhs)
-			{ return (Lhs.Subtitle.Priority > Rhs.Subtitle.Priority) || (Lhs.Subtitle.StartOffset > 0 && (Lhs.Subtitle.Priority == Rhs.Subtitle.Priority)); });
+			{ return Lhs.Subtitle.Priority > Rhs.Subtitle.Priority; });
 
 		UpdateWidgetData();
 	}
