@@ -35,6 +35,7 @@ public:
 
 	DYNAMICWIND_API virtual void Tick(float DeltaTime) override;
 	DYNAMICWIND_API virtual bool IsTickable() const override;
+	DYNAMICWIND_API virtual bool IsTickableInEditor() const override;
 	DYNAMICWIND_API virtual TStatId GetStatId() const override;
 
 	/** True when the Dynamic Wind settings opt in to the grid. */

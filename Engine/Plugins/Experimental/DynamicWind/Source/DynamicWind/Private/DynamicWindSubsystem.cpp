@@ -154,6 +154,11 @@ bool UDynamicWindSubsystem::IsTickable() const
 	return false;
 }
 
+bool UDynamicWindSubsystem::IsTickableInEditor() const
+{
+	return IsTickable();
+}
+
 TStatId UDynamicWindSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UDynamicWindSubsystem, STATGROUP_Tickables);
