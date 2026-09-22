@@ -2214,10 +2214,10 @@ bool USourceControlHelpers::GetAssetData(const FString & InFileName, const FStri
 		// Assets are already in the cache, we can query dependencies directly
 		if (bGetDependencies)
 		{
-			UE::AssetRegistry::EDependencyQuery DependencyQuery = UE::AssetRegistry::EDependencyQuery::Hard;
-			if (GetDefault<USourceControlPreferences>()->bEnableValidatingSoftDependencies)
+			UE::AssetRegistry::EDependencyQuery DependencyQuery = UE::AssetRegistry::EDependencyQuery::NoRequirements;
+			if (!GetDefault<USourceControlPreferences>()->bEnableValidatingSoftDependencies)
 			{
-				DependencyQuery |= UE::AssetRegistry::EDependencyQuery::Soft;
+				DependencyQuery = UE::AssetRegistry::EDependencyQuery::Hard;
 			}
 
 			AssetRegistryModule.Get().GetDependencies(*InPackageName, *OutDependencies, UE::AssetRegistry::EDependencyCategory::Package, DependencyQuery);
