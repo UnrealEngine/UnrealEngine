@@ -382,6 +382,9 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 			FMassEntityHandle ISMEntityHandles[2];
 			FISMEntityInfo* ISMEntityInfos[2] = {nullptr, nullptr};
 			FConstSharedStruct LinkedISMEntityFragments[2];
+			// The group fragment pointer stays valid for the whole chunk.
+			// The loop only queues deferred commands and touches side tables, never the group entity's composition.
+			FMassRenderISMFragment* ISMDescFragments[2] = {nullptr, nullptr};
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
@@ -395,21 +398,20 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 					FMassRenderISMLinkFragment LinkedISMEntityFragmentValues;
 					LinkedISMEntityFragmentValues.LinkedEntityHandle = ISMEntityHandles[SignIndex];
 					LinkedISMEntityFragments[SignIndex] = EntityManager.GetOrCreateConstSharedFragment(LinkedISMEntityFragmentValues);
+
+					ISMDescFragments[SignIndex] = &EntityManager.GetFragmentDataChecked<FMassRenderISMFragment>(ISMEntityHandles[SignIndex]);
+					if (ISMDescFragments[SignIndex]->PerInstanceSMData.Num() == 0)
+					{
+						ISMDescFragments[SignIndex]->PerInstanceSMData.Reserve(ISMEntityInfos[SignIndex]->InstanceCount);
+#if WITH_EDITOR
+						ISMDescFragments[SignIndex]->PerInstanceHitProxy.Reserve(ISMEntityInfos[SignIndex]->InstanceCount);
+#endif // WITH_EDITOR
+					}
 				}
 				FISMEntityInfo* ISMEntityInfo = ISMEntityInfos[SignIndex];
 				const FConstSharedStruct& LinkedISMEntityFragment = LinkedISMEntityFragments[SignIndex];
-				FMassEntityView ISMEntityView(EntityManager, ISMEntityHandles[SignIndex]);
+				FMassRenderISMFragment& ISMDescFragment = *ISMDescFragments[SignIndex];
 
-				FMassRenderISMFragment& ISMDescFragment = ISMEntityView.GetFragmentData<FMassRenderISMFragment>();
-				if (ISMDescFragment.PerInstanceSMData.Num() == 0)
-				{
-					ISMDescFragment.PerInstanceSMData.Reset();
-					ISMDescFragment.PerInstanceSMData.Reserve(ISMEntityInfo->InstanceCount);
-#if WITH_EDITOR
-					ISMDescFragment.PerInstanceHitProxy.Reset();
-					ISMDescFragment.PerInstanceHitProxy.Reserve(ISMEntityInfo->InstanceCount);
-#endif // WITH_EDITOR
-				}
 				FMassRenderISMInstanceFragment ISMInfoFragment;
 				ISMInfoFragment.bMirrorSplit = bSplitMirrored;
 				ISMInfoFragment.InstanceIndex = ISMDescFragment.PerInstanceSMData.Add(TransformFragments[*EntityIt].GetTransform().ToMatrixWithScale());

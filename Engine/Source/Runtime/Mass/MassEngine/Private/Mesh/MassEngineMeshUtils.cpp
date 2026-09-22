@@ -77,23 +77,39 @@ namespace UE::MassEngine::Mesh
 			return;
 		}
 
-		const FMatrix ComponentTransformMatrix = TransformFragment.GetTransform().ToMatrixWithScale();
+		// Auto-ISM groups never write their transform fragment, so world bounds equal local bounds and the second transform per instance is wasted.
+		// Component-backed groups carry the source component's transform, so the identity is tested rather than assumed.
+		const FTransform& ComponentTransform = TransformFragment.GetTransform();
+		const bool bIdentityTransform = ComponentTransform.Equals(FTransform::Identity, 0.0);
+		// Tombstoning decrements the live count in place, so a live count equal to the slot count proves there is no tombstone to filter.
+		const bool bHasTombstones = RenderISMFragment.NumLiveInstances != RenderISMFragment.PerInstanceSMData.Num();
+		const FMatrix ComponentTransformMatrix = bIdentityTransform ? FMatrix::Identity : ComponentTransform.ToMatrixWithScale();
 		FBoxSphereBounds::Builder LocalBoundsBuilder;
 		FBoxSphereBounds::Builder WorldBoundsBuilder;
 		for (const FInstancedStaticMeshInstanceData& InstanceSMData : RenderISMFragment.PerInstanceSMData)
 		{
 			// Tombstoned slots would stretch the bounds back to the group origin with nothing rendering there.
-			if (IsTombstoneInstance(InstanceSMData))
+			if (bHasTombstones && IsTombstoneInstance(InstanceSMData))
 			{
 				continue;
 			}
 
 			LocalBoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform);
-			WorldBoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform * ComponentTransformMatrix);
+			if (!bIdentityTransform)
+			{
+				WorldBoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform * ComponentTransformMatrix);
+			}
 		}
 
 		OutLocalBounds = LocalBoundsBuilder;
-		OutWorldBounds = WorldBoundsBuilder;
+		if (bIdentityTransform)
+		{
+			OutWorldBounds = OutLocalBounds;
+		}
+		else
+		{
+			OutWorldBounds = WorldBoundsBuilder;
+		}
 	}
 
 	void InitializeISMFragmentsFromComponent(TNotNull<const UActorComponent*> Component, FTransformFragment& TransformFragment, FMassRenderPrimitiveFragment& RenderPrimitiveFragment, FMassRenderISMFragment& RenderISMFragment)
