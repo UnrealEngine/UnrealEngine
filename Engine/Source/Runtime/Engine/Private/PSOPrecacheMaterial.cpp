@@ -176,6 +176,7 @@ public:
 	}
 
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
+	static FGraphEventArray CollectPrecacheDataAndStartPreloadShaders(const FMaterialPSOPrecacheParams& PrecacheParams, uint32 LifecycleID);
 
 	static ESubsequentsMode::Type	GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
 	ENamedThreads::Type				GetDesiredThread() { return ENamedThreads::AnyBackgroundThreadNormalTask; }
@@ -284,7 +285,7 @@ public:
 				PrecacheData.State = EState::Collecting;
 				PrecacheData.RequestID = RequestID;
 				PrecacheData.Priority = Priority;
-				if (bPreloadShaders || bUseBackgroundTask)
+				if (bUseBackgroundTask)
 				{
 					CollectionGraphEvent = FGraphEvent::CreateGraphEvent();
 					PrecacheData.CollectionGraphEvent = CollectionGraphEvent;
@@ -301,7 +302,7 @@ public:
 			}
 		}
 
-		if (bPreloadShaders || bUseBackgroundTask)
+		if (bUseBackgroundTask)
 		{
 			// Make sure the material instance isn't garbage collected or destroyed yet (create TStrongObjectPtr which will be destroyed on the GT when the collection is done)
 			if (bPreloadShaders)
@@ -326,14 +327,17 @@ public:
 			// Need to wait for collection task which will be extended during run with the actual async compile events.
 			OutGraphEvents.Add(CollectionGraphEvent);
 		}
+		else if (bPreloadShaders)
+		{
+			// Collect PSO data and preload shaders synchronously.
+			FGraphEventArray PreloadEvents = FShaderPreloadCollectionTask::CollectPrecacheDataAndStartPreloadShaders(Params, RequestLifecycleID);
+			OutGraphEvents.Append(PreloadEvents);
+		}
 		else
 		{
-			// Collect pso data. Note we don't explicitly collect and preload shaders here since we're not using background tasks
-			// and doing so in separate phases wouldn't benefit anything.
-
-			// Start the async compiles
+			// Collect PSO data and start the async compiles.
 			FPSOPrecacheRequestResultArray PrecacheResults = FMaterialPSOPrecacheCollectionTask::CollectPrecacheDataAndStartCompiles(Params, RequestLifecycleID);
-				
+
 			// Add the graph events to wait for
 			for (FPSOPrecacheRequestResult& Result : PrecacheResults)
 			{
@@ -954,6 +958,30 @@ FPSOPrecacheRequestResultArray FMaterialPSOPrecacheCollectionTask::CollectPrecac
 	return MoveTemp(PrecacheResults);
 }
 
+FGraphEventArray FShaderPreloadCollectionTask::CollectPrecacheDataAndStartPreloadShaders(const FMaterialPSOPrecacheParams& PrecacheParams, uint32 LifecycleID)
+{
+	// Collect PSO data
+	FPSOPrecacheDataArray PSOPrecacheDataArray;
+	if (PrecacheParams.Material->GetGameThreadShaderMap())
+	{
+		PSOPrecacheDataArray = PrecacheParams.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(PrecacheParams);
+	}
+
+	FGraphEventArray PreloadEvents = RequestPreloadShaders(PSOPrecacheDataArray);
+
+	// Preload requests carry no FPSOPrecacheRequestID, so the compile events are the only handle on outstanding work
+	FPSOPrecacheRequestResultArray PrecacheResults;
+	PrecacheResults.Reserve(PreloadEvents.Num());
+	for (const FGraphEventRef& PreloadEvent : PreloadEvents)
+	{
+		check(PreloadEvent);
+		PrecacheResults.Add({ .RequestID = FPSOPrecacheRequestID(), .AsyncCompileEvent = PreloadEvent });
+	}
+	GMaterialPSORequestManager.MarkCollectionComplete(PrecacheParams, PSOPrecacheDataArray, PrecacheResults, LifecycleID);
+
+	return MoveTemp(PreloadEvents);
+}
+
 void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	LLM_SCOPE(ELLMTag::PSO);
@@ -1031,23 +1059,7 @@ void FShaderPreloadCollectionTask::DoTask(ENamedThreads::Type CurrentThread, con
 
 	FTaskTagScope ParallelGTScope(ETaskTag::EParallelGameThread);
 
-	FPSOPrecacheDataArray PSOPrecacheDataArray;
-	if (PrecacheParams.Material->GetGameThreadShaderMap())
-	{
-		PSOPrecacheDataArray = PrecacheParams.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(PrecacheParams);
-	}
-
-	FGraphEventArray PreloadEvents = RequestPreloadShaders(PSOPrecacheDataArray);
-
-	// Preload requests carry no FPSOPrecacheRequestID, so the compile events are the only handle on outstanding work
-	FPSOPrecacheRequestResultArray PrecacheResults;
-	PrecacheResults.Reserve(PreloadEvents.Num());
-	for (const FGraphEventRef& PreloadEvent : PreloadEvents)
-	{
-		PrecacheResults.Add({ .RequestID = FPSOPrecacheRequestID(), .AsyncCompileEvent = PreloadEvent });
-	}
-	GMaterialPSORequestManager.MarkCollectionComplete(PrecacheParams, PSOPrecacheDataArray, PrecacheResults, RequestLifecycleID);
-
+	FGraphEventArray PreloadEvents = CollectPrecacheDataAndStartPreloadShaders(PrecacheParams, RequestLifecycleID);
 	ShaderPreloadEvents->AddPrerequisites(PreloadEvents);
 	ShaderPreloadEvents->Unlock();
 }
