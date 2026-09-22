@@ -29,9 +29,15 @@ Texture2D<float2> VisibilityDepthGradient;
 Texture2D<float> SceneDepth;
 
 static const float4 CulledClipPosition = float4(0.0f, 0.0f, -1.0f, 1.0f);
+static const uint NoSelectableIndex = 0xFFFFFFFFu;
 
 bool IsBitSet(StructuredBuffer<uint> Mask, uint Index)
 {
+	if (Index == NoSelectableIndex)
+	{
+		return false;
+	}
+
 	const uint WordIndex = Index >> 5u;
 	if (WordIndex >= NumSelectableWords)
 	{

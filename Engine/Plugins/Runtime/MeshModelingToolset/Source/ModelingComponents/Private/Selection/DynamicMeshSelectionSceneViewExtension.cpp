@@ -38,10 +38,7 @@ static FRDGBufferRef RegisterEyeAdaptation(FRDGBuilder& GraphBuilder, const FSce
 			View.GetEyeAdaptationBuffer(), ERDGBufferFlags::MultiFrame);
 	}
 
-	const FVector4f DefaultExposure = FVector4f::One();
-	return CreateStructuredBuffer(
-		GraphBuilder, TEXT("DynamicMeshSelection.DefaultEyeAdaptation"),
-		sizeof(FVector4f), 1, &DefaultExposure, sizeof(FVector4f));
+	return GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f), FVector4f::One());
 }
 
 } // namespace DynamicMeshSelectionSceneViewExtensionLocals

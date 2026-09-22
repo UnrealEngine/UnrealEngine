@@ -211,18 +211,22 @@ private:
 			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerPolygroupEdgeSegment;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPerPoint;
+			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPairPerSelectableEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectableEdgePerLine;
 			TRefCountPtr<FRDGPooledBuffer> SelectableEdgePerTriangleEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectableFacePerTriangle;
+			TRefCountPtr<FRDGPooledBuffer> SelectableFacePairPerSelectableEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPerPoint;
+			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPairPerPolygroupEdgeSegment;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupEdgePerSegment;
 			TRefCountPtr<FRDGPooledBuffer> PolygroupEdgeSegmentPerTriangleEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupFacePerTriangle;
+			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupFacePairPerPolygroupEdgeSegment;
 		};
 
 		using FRenderDataRef = TSharedRef<FRenderData, ESPMode::ThreadSafe>;

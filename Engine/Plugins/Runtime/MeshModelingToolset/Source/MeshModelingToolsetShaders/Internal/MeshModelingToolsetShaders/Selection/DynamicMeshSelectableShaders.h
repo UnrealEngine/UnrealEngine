@@ -175,6 +175,7 @@ class FDynamicMeshSelectableLineOverlayVS : public FGlobalShader
 public:
 	static constexpr uint32 NumVerticesPerLine = 2;
 	static constexpr uint32 NumTrianglesPerQuad = 2;
+	static constexpr uint32 MaxSelectablesPerLine = 2;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
@@ -182,8 +183,10 @@ public:
 		SHADER_PARAMETER(float, LineWidthPixels)
 		SHADER_PARAMETER(uint32, bDrawSelected)
 		SHADER_PARAMETER(uint32, MaxVertexID)
+		SHADER_PARAMETER(uint32, NumSelectablesPerLine)
+		SHADER_PARAMETER(uint32, bRequireAllSelectablesPerLine)
 
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableEdgePerLine)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectablesPerLine)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexIDPairPerLine)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, SoftWeightPerVertexID)
 	END_SHADER_PARAMETER_STRUCT()

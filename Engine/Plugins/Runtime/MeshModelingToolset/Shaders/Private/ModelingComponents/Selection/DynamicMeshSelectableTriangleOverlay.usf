@@ -5,7 +5,7 @@
 
 Buffer<uint> SelectableFacePerTriangle;
 
-static const float TriangleOpacity = 0.5f;
+static const float TriangleOpacity = 0.1f;
 
 struct FTriangleOverlayVertexShaderInput
 {

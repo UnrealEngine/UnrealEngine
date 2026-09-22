@@ -28,6 +28,12 @@ struct FDynamicMeshSelectableOverlayInputs
 	FRDGTextureRef SceneDepth = nullptr;
 };
 
+enum class EDynamicMeshSelectableLineSelectionRule : uint8
+{
+	AnySelectable,
+	AllSelectables
+};
+
 float GetDynamicMeshSelectableMaxPointSizePixels();
 
 void AddDynamicMeshSelectablePointOverlayPass(
@@ -44,9 +50,10 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	const FDynamicMeshSelectableOverlayInputs& Inputs,
 	FRDGTextureRef OverlayLayer,
 	FRDGBufferRef VertexPositionPairPerLine,
-	FRDGBufferRef SelectableEdgePerLine,
 	FRDGBufferRef VertexIDPairPerLine,
-	bool bUseSelection = true);
+	FRDGBufferRef SelectablesPerLine,
+	uint32 NumSelectablesPerLine,
+	EDynamicMeshSelectableLineSelectionRule SelectionRule);
 
 void AddDynamicMeshSelectableTriangleOverlayPass(
 	FRDGBuilder& GraphBuilder,

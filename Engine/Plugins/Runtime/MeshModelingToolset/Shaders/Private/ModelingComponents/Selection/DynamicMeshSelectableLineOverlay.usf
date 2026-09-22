@@ -7,11 +7,16 @@
 float LineWidthPixels;
 uint bDrawSelected;
 uint MaxVertexID;
+uint NumSelectablesPerLine;
+uint bRequireAllSelectablesPerLine;
 float4 SoftSelectedColor;
 
-Buffer<uint> SelectableEdgePerLine;
+Buffer<uint> SelectablesPerLine;
 Buffer<uint> VertexIDPairPerLine;
 StructuredBuffer<float> SoftWeightPerVertexID;
+
+static const uint LineSelectedFlag = 1u;
+static const uint LineHoveredFlag = 2u;
 
 struct FLineOverlayVertexShaderInput
 {
@@ -24,7 +29,7 @@ struct FLineOverlayVertexShaderInput
 struct FLineOverlayInterpolants
 {
 	float4 Position : SV_POSITION;
-	nointerpolation uint SelectableIndex : TEXCOORD0;
+	nointerpolation uint LineSelectionFlags : TEXCOORD0;
 	nointerpolation float4 LineStartAndEndPixels : TEXCOORD1;
 	nointerpolation float2 LineStartAndEndDepth : TEXCOORD2;
 	nointerpolation float3 LineStartLocalPosition : TEXCOORD3;
@@ -119,14 +124,39 @@ bool IsLineFragmentVisible(float2 LinePixelPosition, float3 LineLocalPosition)
 	return !IsOccludedByTriangle(TriangleIndex, LineLocalPosition, PixelPosition);
 }
 
+uint GetLineSelectionFlags(uint LineIndex)
+{
+	if (NumSelectablesPerLine == 0u)
+	{
+		return 0u;
+	}
+
+	bool bAnySelected = false;
+	bool bAllSelected = true;
+	bool bAnyHovered = false;
+	bool bAllHovered = true;
+	for (uint SelectableSlot = 0u; SelectableSlot < NumSelectablesPerLine; ++SelectableSlot)
+	{
+		const uint SelectableIndex = SelectablesPerLine[LineIndex * NumSelectablesPerLine + SelectableSlot];
+		const bool bSelected = IsBitSet(SelectionMask, SelectableIndex);
+		const bool bHovered = IsBitSet(HoverMask, SelectableIndex);
+		bAnySelected = bAnySelected || bSelected;
+		bAllSelected = bAllSelected && bSelected;
+		bAnyHovered = bAnyHovered || bHovered;
+		bAllHovered = bAllHovered && bHovered;
+	}
+
+	const bool bLineSelected = bRequireAllSelectablesPerLine != 0u ? bAllSelected : bAnySelected;
+	const bool bLineHovered = bRequireAllSelectablesPerLine != 0u ? bAllHovered : bAnyHovered;
+	return (bLineSelected ? LineSelectedFlag : 0u) | (bLineHovered ? LineHoveredFlag : 0u);
+}
+
 void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolants Out)
 {
 	Out = (FLineOverlayInterpolants)0;
-	Out.SelectableIndex = SelectableEdgePerLine[In.LineIndex];
+	Out.LineSelectionFlags = GetLineSelectionFlags(In.LineIndex);
 
-	const bool bSelected = IsBitSet(SelectionMask, Out.SelectableIndex);
-	const bool bHovered = IsBitSet(HoverMask, Out.SelectableIndex);
-	if ((bSelected || bHovered) != (bDrawSelected != 0u))
+	if ((Out.LineSelectionFlags != 0u) != (bDrawSelected != 0u))
 	{
 		Out.Position = CulledClipPosition;
 		return;
@@ -172,8 +202,8 @@ void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolant
 
 void LineOverlayPS(FLineOverlayInterpolants In, out float4 OutColor : SV_Target0)
 {
-	const bool bSelected = IsBitSet(SelectionMask, In.SelectableIndex);
-	const bool bHovered = IsBitSet(HoverMask, In.SelectableIndex);
+	const bool bSelected = (In.LineSelectionFlags & LineSelectedFlag) != 0u;
+	const bool bHovered = (In.LineSelectionFlags & LineHoveredFlag) != 0u;
 
 	const float2 FragmentPixels = In.Position.xy * UnscaledViewSize / ViewSize;
 	const float2 StartPixels = In.LineStartAndEndPixels.xy;

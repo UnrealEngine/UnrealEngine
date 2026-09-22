@@ -17,6 +17,7 @@
 #include "RHIStaticStates.h"
 #include "SceneView.h"
 #include "ShaderParameterStruct.h"
+#include "SystemTextures.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE::Geometry
@@ -124,11 +125,8 @@ static bool TryMakeCommonParameters(
 	}
 	else
 	{
-		const uint32 EmptyMaskWord = 0;
-		FRDGBufferRef EmptyMask = CreateStructuredBuffer(
-			GraphBuilder, TEXT("DynamicMeshSelection.EmptyMask"), sizeof(uint32), 1, &EmptyMaskWord, sizeof(uint32));
 		OutCommon.NumSelectableWords = 0u;
-		OutCommon.SelectionMask = GraphBuilder.CreateSRV(EmptyMask);
+		OutCommon.SelectionMask = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
 		OutCommon.HoverMask = OutCommon.SelectionMask;
 	}
 
@@ -254,20 +252,25 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	const FDynamicMeshSelectableOverlayInputs& Inputs,
 	FRDGTextureRef OverlayLayer,
 	FRDGBufferRef VertexPositionPairPerLine,
-	FRDGBufferRef SelectableEdgePerLine,
 	FRDGBufferRef VertexIDPairPerLine,
-	bool bUseSelection)
+	FRDGBufferRef SelectablesPerLine,
+	uint32 NumSelectablesPerLine,
+	EDynamicMeshSelectableLineSelectionRule SelectionRule)
 {
 	check(IsInRenderingThread());
 	check(OverlayLayer != nullptr);
 	check(VertexPositionPairPerLine != nullptr);
-	check(SelectableEdgePerLine != nullptr);
 	check(VertexIDPairPerLine != nullptr);
+	check(NumSelectablesPerLine <= FDynamicMeshSelectableLineOverlayVS::MaxSelectablesPerLine);
 
-	const uint32 NumLines = SelectableEdgePerLine->Desc.NumElements;
+	const bool bUseSelection = NumSelectablesPerLine > 0;
+	check(bUseSelection == false || SelectablesPerLine != nullptr);
+
+	const uint32 NumLines = VertexIDPairPerLine->Desc.NumElements / FDynamicMeshSelectableLineOverlayVS::NumVerticesPerLine;
+	check(VertexIDPairPerLine->Desc.NumElements == NumLines * FDynamicMeshSelectableLineOverlayVS::NumVerticesPerLine);
 	check(VertexPositionPairPerLine->GetSize()
 		== NumLines * sizeof(FVector3f) * FDynamicMeshSelectableLineOverlayVS::NumVerticesPerLine);
-	check(VertexIDPairPerLine->Desc.NumElements == NumLines * FDynamicMeshSelectableLineOverlayVS::NumVerticesPerLine);
+	check(bUseSelection == false || SelectablesPerLine->Desc.NumElements == NumLines * NumSelectablesPerLine);
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarLineWidthMultiplier.GetValueOnRenderThread());
 	if (SizeMultiplier <= 0.0f)
@@ -285,7 +288,11 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	PassParameters->VS.Common = Common;
 	PassParameters->VS.LineWidthPixels = LineWidthPixels * SizeMultiplier;
 	PassParameters->VS.bDrawSelected = 0u;
-	PassParameters->VS.SelectableEdgePerLine = GraphBuilder.CreateSRV(SelectableEdgePerLine, PF_R32_UINT);
+	PassParameters->VS.NumSelectablesPerLine = NumSelectablesPerLine;
+	PassParameters->VS.bRequireAllSelectablesPerLine =
+		SelectionRule == EDynamicMeshSelectableLineSelectionRule::AllSelectables ? 1u : 0u;
+	PassParameters->VS.SelectablesPerLine = GraphBuilder.CreateSRV(
+		bUseSelection ? SelectablesPerLine : GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(uint32)), PF_R32_UINT);
 	PassParameters->VS.VertexIDPairPerLine = GraphBuilder.CreateSRV(VertexIDPairPerLine, PF_R32_UINT);
 
 	if (Inputs.SoftWeights.IsValid())
@@ -295,11 +302,9 @@ void AddDynamicMeshSelectableLineOverlayPass(
 	}
 	else
 	{
-		const float EmptyWeight = 0.0f;
-		FRDGBufferRef EmptyWeights = CreateStructuredBuffer(
-			GraphBuilder, TEXT("DynamicMeshSelection.EmptySoftWeightPerVertexID"), sizeof(float), 1, &EmptyWeight, sizeof(float));
 		PassParameters->VS.MaxVertexID = 0u;
-		PassParameters->VS.SoftWeightPerVertexID = GraphBuilder.CreateSRV(EmptyWeights);
+		PassParameters->VS.SoftWeightPerVertexID =
+			GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(float)));
 	}
 
 	PassParameters->PS.Common = Common;
