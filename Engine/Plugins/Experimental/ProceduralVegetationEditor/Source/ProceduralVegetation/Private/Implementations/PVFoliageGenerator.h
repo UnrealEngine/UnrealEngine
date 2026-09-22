@@ -14,7 +14,7 @@ struct FPVLODData;
 
 struct FPVFoliageGenerator
 {
-	static FString MakeMeshPackageName(const FString& InNodePath, const FString& InExecutionSourcePath);
+	static FString MakeMeshPackageName(const FString& InNodePath, const FString& InExecutionSourcePath, int32 InEntryIndex);
 
 	static FSoftObjectPath GenerateMesh(const FManagedArrayCollection& InCollection, const TArray<FPVLODData>& InLODs, const FString& InPackageName);
 };

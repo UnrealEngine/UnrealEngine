@@ -27,15 +27,16 @@
 
 #define LOCTEXT_NAMESPACE "PVFoliageGenerator"
 
-FString FPVFoliageGenerator::MakeMeshPackageName(const FString& InNodePath, const FString& InExecutionSourcePath)
+FString FPVFoliageGenerator::MakeMeshPackageName(const FString& InNodePath, const FString& InExecutionSourcePath, int32 InEntryIndex)
 {
 	const FString GraphPackageName = FPackageName::ObjectPathToPackageName(InNodePath);
 
 	return FString::Printf(
-		TEXT("%s_GeneratedFoliage/PVGeneratedFoliage_%08X_%08X"),
+		TEXT("%s_GeneratedFoliage/PVGeneratedFoliage_%08X_%08X_%d"),
 		*GraphPackageName,
 		FCrc::StrCrc32(*InNodePath),
-		InExecutionSourcePath.IsEmpty() ? 0 : FCrc::StrCrc32(*InExecutionSourcePath)
+		InExecutionSourcePath.IsEmpty() ? 0 : FCrc::StrCrc32(*InExecutionSourcePath),
+		InEntryIndex
 	);
 }
 
