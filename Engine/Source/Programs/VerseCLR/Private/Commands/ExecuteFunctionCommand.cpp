@@ -5,6 +5,7 @@
 #include "IVerseModule.h"
 #include "VerseFunctionToCall.h"
 #include "Containers/StringConv.h"
+#include "HAL/PlatformMemory.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "TestUtils/PlaceholderObjectForContentScope.h"
 #include "VerseCLRLog.h"
@@ -220,6 +221,13 @@ static Verse::VValue ArgumentToValue(uLang::CUTF8StringBuilder& ResultStringBuil
 }
 #endif
 
+// The run time and the process's peak resident set, in fixed formats that RunVBench.py parses.
+AUTORTFM_DISABLE static void LogRunStats(double Seconds)
+{
+    VerseCLRLog::AlwaysLog("Ran function in %f seconds", Seconds);
+    VerseCLRLog::AlwaysLog("Peak resident set size: %.3f MiB", double(FPlatformMemory::GetStats().PeakUsedPhysical) / (1024.0 * 1024.0));
+}
+
 AUTORTFM_DISABLE static void BeginGCIfNeededOrContinueAnIncrementalTick()
 {
     const int32 ObjectArrayFreeSlots = GUObjectArray.GetObjectArrayEstimatedAvailable();
@@ -331,7 +339,7 @@ ExecuteFunctionResult ExecuteFunctionCommand::InvokeFunctionWithContentScope(TSh
                 return {ReturnCode::ErrorInRuntime, ResultStringBuilder.ToStringView()};
             }
         }
-        VerseCLRLog::AlwaysLog("Ran function in %f seconds", Timer.GetTime());
+        LogRunStats(Timer.GetTime());
     }
     else
     {
@@ -447,7 +455,7 @@ ExecuteFunctionResult ExecuteFunctionCommand::InvokeFunctionWithContentScope(TSh
             }
         }
 
-        VerseCLRLog::AlwaysLog("Ran function in %f seconds", Timer.GetTime());
+        LogRunStats(Timer.GetTime());
         if (auto* SamplingProfiler = Verse::GetSamplingProfiler())
         {
             SamplingProfiler->Stop();
