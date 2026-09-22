@@ -14,6 +14,8 @@ public class DoodleEditor : ModuleRules
             {
                 "Core",
                 "CoreUObject",
+                "Slate",
+                "SlateCore",
             }
         );
 
@@ -24,16 +26,14 @@ public class DoodleEditor : ModuleRules
                 "AssetRegistry",
                 "AssetTools",
                 "DeveloperSettings",
-                "EditorStyle",
-                "Engine",
                 "Doodle",
                 "DoodleSlate",
+                "EditorStyle",
+                "Engine",
                 "ImageCore",
                 "LevelEditor",
                 "Projects",
                 "RenderCore",
-                "SlateCore",
-                "Slate",
                 "ToolMenus",
                 "UMG",
                 "UnrealEd",

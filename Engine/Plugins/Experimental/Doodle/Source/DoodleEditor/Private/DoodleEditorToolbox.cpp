@@ -21,6 +21,31 @@
 
 namespace UE::Doodle
 {
+namespace Private
+{
+namespace
+{
+
+FUIAction CreateShareTargetAction(TSharedRef<IShareTarget> InShareTarget, TWeakObjectPtr<const UDoodleEditorToolboxContext> InContextWeak)
+{
+	return FUIAction(FExecuteAction::CreateLambda(
+			[InShareTarget, InContextWeak]
+			{
+				if (const UDoodleEditorToolboxContext* const Context = InContextWeak.Get())
+				{
+					InShareTarget->Share(FShareRequest(Context));
+				}
+			})
+		, FCanExecuteAction::CreateLambda(
+			[InShareTarget, InContextWeak]
+			{
+				const UDoodleEditorToolboxContext* const Context = InContextWeak.Get();
+				return Context && InShareTarget->IsCompatible(FShareRequest(Context));
+			}));
+}
+
+} // Anonymous namespace
+} // Private
 
 void FEditorToolbox::Initialize(TSharedRef<SEditorCanvas> InOwner)
 {
@@ -177,10 +202,10 @@ TSharedRef<SWidget> FEditorToolbox::GenerateWidget(const TSharedRef<FUICommandLi
 	}
 
 	UDoodleEditorToolboxContext* const ContextObject = NewObject<UDoodleEditorToolboxContext>();
-	ContextObject->Initialize(SharedThis(this));
+	ContextObject->Initialize(SharedThis(this), InCommandList);
 
 	FToolMenuContext ToolMenuContext;
-	ToolMenuContext.AppendCommandList(InCommandList);
+	ToolMenuContext.AppendCommandList(ContextObject->GetCommandList());
 	ToolMenuContext.AddObject(ContextObject);
 
 	return SNew(SBorder)
@@ -239,6 +264,7 @@ void FEditorToolbox::PopulateToolbox(UToolMenu* InToolMenu) const
 
 	FToolMenuSection& MiscSection = InToolMenu->FindOrAddSection(MiscSectionName, LOCTEXT("MiscSection", "Misc"));
 
+	MapShareTargetActions(InToolMenu);
 	FToolMenuEntry& ShareEntry = MiscSection.AddEntry(FToolMenuEntry::InitComboButton(Commands.Share->GetCommandName()
 		, FUIAction()
 		, FNewToolMenuDelegate::CreateSP(this, &FEditorToolbox::PopulateShareTargets)
@@ -338,6 +364,42 @@ void FEditorToolbox::PopulateCategory(UToolMenu* InToolMenu, const FCategory& In
 	Entry.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
 }
 
+void FEditorToolbox::MapShareTargetActions(UToolMenu* InToolMenu) const
+{
+	if (!InToolMenu)
+	{
+		return;
+	}
+
+	const UDoodleEditorToolboxContext* const Context = InToolMenu->FindContext<UDoodleEditorToolboxContext>();
+	if (!Context)
+	{
+		return;
+	}
+
+	const TSharedPtr<FUICommandList> CommandList = Context->GetCommandList();
+	if (!CommandList)
+	{
+		return;
+	}
+
+	FShareTargetRegistry* const ShareTargetRegistry = FShareTargetRegistry::TryGet();
+	if (!ShareTargetRegistry)
+	{
+		return;
+	}
+
+	const FShareRequest Request(Context);
+	for (const TSharedRef<IShareTarget>& ShareTarget : ShareTargetRegistry->GetShareTargets())
+	{
+		const FShareTargetMetadata Metadata = ShareTarget->GetMetadata();
+		if (Metadata.CommandInfo.IsValid())
+		{
+			CommandList->MapAction(Metadata.CommandInfo, Private::CreateShareTargetAction(ShareTarget, Context));
+		}
+	}
+}
+
 void FEditorToolbox::PopulateShareTargets(UToolMenu* InToolMenu) const
 {
 	if (!InToolMenu)
@@ -409,18 +471,21 @@ void FEditorToolbox::PopulateShareTargets(UToolMenu* InToolMenu) const
 			continue;
 		}
 
+		TOptional<FText> InputText;
+		if (Metadata.CommandInfo.IsValid())
+		{
+			InputText = Metadata.CommandInfo->GetInputText();
+		}
+
 		FToolMenuSection& Section = InToolMenu->FindOrAddSection(SectionInfo->Name);
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Metadata.Name
 			, ToAttribute(Metadata.DisplayName)
 			, ToAttribute(Metadata.ToolTip)
 			, ToAttribute(Metadata.Icon)
-			, FExecuteAction::CreateLambda([ShareTarget, ContextWeak=TWeakObjectPtr<const UDoodleEditorToolboxContext>(Context)]
-				{
-					if (const UDoodleEditorToolboxContext* const Context = ContextWeak.Get())
-					{
-						ShareTarget->Share(FShareRequest(Context));
-					}
-				})));
+			, Private::CreateShareTargetAction(ShareTarget, Context)
+			, EUserInterfaceActionType::Button
+			, NAME_None
+			, InputText));
 	}
 }
 

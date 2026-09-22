@@ -2,13 +2,16 @@
 
 #include "DoodleSequencerModule.h"
 #include "DoodleSequencerBinding.h"
+#include "DoodleSequencerCommands.h"
 #include "DoodleSequencerSelection.h"
+#include "DoodleSequencerStyle.h"
 #include "ISequencer.h"
 #include "ISequencerModule.h"
 #include "LevelSequence.h"
 #include "MovieSceneSequence.h"
 #include "Share/DoodleEditorShareTargetRegistry.h"
 #include "Share/DoodleSequencerShareTarget.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::Doodle
@@ -48,6 +51,9 @@ TSharedPtr<ISequencer> FSequencerModule::FindActiveLevelSequencer()
 
 void FSequencerModule::StartupModule()
 {
+	FSlateStyleRegistry::RegisterSlateStyle(FSequencerStyle::Get());
+	FSequencerCommands::Register();
+
 	RegisterSequencerCustomizations();
 	RegisterShareTargets();
 }
@@ -56,6 +62,10 @@ void FSequencerModule::ShutdownModule()
 {
 	UnregisterShareTargets();
 	UnregisterSequencerCustomizations();
+
+	FSequencerCommands::Unregister();
+	FSlateStyleRegistry::UnRegisterSlateStyle(FSequencerStyle::Get());
+	FSequencerStyle::TearDown();
 }
 
 void FSequencerModule::RegisterSequencerCustomizations()

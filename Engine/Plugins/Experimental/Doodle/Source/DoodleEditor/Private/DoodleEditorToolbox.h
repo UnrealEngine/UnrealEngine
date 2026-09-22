@@ -72,6 +72,10 @@ private:
 	};
 	void PopulateCategory(UToolMenu* InToolMenu, const FCategory& InCategory, int32 InCategoryIndex) const;
 
+	/** Maps the share target command info, if any, to the command list of the toolbox context */
+	void MapShareTargetActions(UToolMenu* InToolMenu) const;
+
+	/** Populates the share target entries in the menu */
 	void PopulateShareTargets(UToolMenu* InToolMenu) const;
 
 	/** Returns the category at the given index */

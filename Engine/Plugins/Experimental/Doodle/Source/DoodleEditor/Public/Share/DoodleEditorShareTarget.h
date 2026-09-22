@@ -7,6 +7,10 @@
 #include "Textures/SlateIcon.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API DOODLEEDITOR_API
+
+class FUICommandInfo;
+
 namespace UE::Doodle
 {
 
@@ -26,10 +30,13 @@ enum class EShareTargetCategory : uint8
 /** Metadata of the share target */
 struct FShareTargetMetadata
 {
+	UE_API static FShareTargetMetadata Create(TSharedPtr<FUICommandInfo> InCommandInfo, EShareTargetCategory InCategory);
+
 	FName Name;
 	TOptional<FText> DisplayName;
 	TOptional<FText> ToolTip;
 	TOptional<FSlateIcon> Icon;
+	TSharedPtr<FUICommandInfo> CommandInfo;
 	EShareTargetCategory Category = EShareTargetCategory::Default;
 };
 
@@ -54,3 +61,5 @@ public:
 };
 
 } // UE::Doodle
+
+#undef UE_API

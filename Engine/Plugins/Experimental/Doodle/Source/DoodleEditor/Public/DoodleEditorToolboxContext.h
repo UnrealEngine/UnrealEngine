@@ -8,6 +8,8 @@
 
 #define UE_API DOODLEEDITOR_API
 
+class FUICommandList;
+
 namespace UE::Doodle
 {
 
@@ -22,7 +24,7 @@ class UDoodleEditorToolboxContext : public UObject
 	GENERATED_BODY()
 
 public:
-	void Initialize(TSharedRef<const FEditorToolbox> InToolbox);
+	void Initialize(TSharedRef<const FEditorToolbox> InToolbox, TSharedRef<FUICommandList> InCommandList);
 
 	/** Returns the toolbox for this context */
 	TSharedPtr<const FEditorToolbox> GetToolbox() const;
@@ -39,11 +41,17 @@ public:
 	/** Returns the canvas widget associated with the toolbox (does not include the toolbox itself) */
 	UE_API TSharedPtr<SSlateCanvas> GetDrawCanvas() const;
 
+	/** Gets the command list for this context. Internal use only. */
+	TSharedPtr<FUICommandList> GetCommandList() const;
+
 private:
 	TSharedPtr<SEditorCanvas> GetEditorCanvas() const;
 
 	/** Toolbox that created this context */
 	TWeakPtr<const FEditorToolbox> ToolboxWeak;
+
+	/** Command list for this context */
+	TSharedPtr<FUICommandList> CommandList;
 };
 
 } // UE::Doodle

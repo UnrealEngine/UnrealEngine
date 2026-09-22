@@ -17,6 +17,7 @@ public class DoodleSequencer : ModuleRules
 				"DoodleEditor",
 				"DoodleMovieScene",
 				"Engine",
+				"InputCore",
 				"LevelSequence",
 				"MovieScene",
 				"MovieSceneTracks",

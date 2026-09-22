@@ -2,6 +2,7 @@
 
 #include "DoodleSequencerShareTarget.h"
 #include "DoodleScene.h"
+#include "DoodleSequencerCommands.h"
 #include "DoodleSequencerFunctions.h"
 #include "DoodleSequencerModule.h"
 #include "EditorViewportClient.h"
@@ -9,24 +10,14 @@
 #include "MovieSceneDoodleBinding.h"
 #include "SEditorViewport.h"
 #include "Share/DoodleEditorShareRequest.h"
-#include "Styling/AppStyle.h"
 #include "Viewport/DoodleEditorViewportFunctions.h"
-
-#define LOCTEXT_NAMESPACE "DoodleSequencerShareTarget"
 
 namespace UE::Doodle
 {
 
 FShareTargetMetadata FShareTargetSequencer::GetMetadata() const
 {
-	return
-		{
-			.Name        = "Sequencer",
-			.DisplayName = LOCTEXT("SequencerDisplayName", "Add to Level Sequence"),
-			.ToolTip     = LOCTEXT("SequencerTooltip", "Adds the drawing to the currently opened sequence"),
-			.Icon        = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Cinematics"),
-			.Category    = EShareTargetCategory::Apps,
-		};
+	return FShareTargetMetadata::Create(FSequencerCommands::Get().AddToLevelSequence, EShareTargetCategory::Apps);
 }
 
 bool FShareTargetSequencer::IsCompatible(const FShareRequest& InRequest) const
@@ -86,5 +77,3 @@ bool FShareTargetSequencer::Share(const FShareRequest& InRequest)
 }
 
 } // UE::Doodle
-
-#undef LOCTEXT_NAMESPACE
