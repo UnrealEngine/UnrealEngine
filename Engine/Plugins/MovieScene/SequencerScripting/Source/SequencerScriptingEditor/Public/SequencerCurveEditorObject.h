@@ -114,7 +114,7 @@ public:
 
 	/** Delete for specified channel idendified by it's class and identifier.*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	UE_API void DeleteColorForChannels(UClass* Class, FString& Identifier);
+	UE_API void DeleteColorForChannels(UClass* Class, const FString& Identifier);
 
 public:
 

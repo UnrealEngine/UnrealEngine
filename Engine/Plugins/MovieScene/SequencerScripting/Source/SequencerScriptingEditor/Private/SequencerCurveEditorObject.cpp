@@ -313,7 +313,7 @@ void USequencerCurveEditorObject::SetCustomColorForChannels(UClass* Class, const
 	}
 }
 
-void USequencerCurveEditorObject::DeleteColorForChannels(UClass* Class, FString& Identifier)
+void USequencerCurveEditorObject::DeleteColorForChannels(UClass* Class, const FString& Identifier)
 {
 	UCurveEditorSettings* Settings = GetMutableDefault<UCurveEditorSettings>();
 	if (Settings)
