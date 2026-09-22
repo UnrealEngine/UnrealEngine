@@ -2,6 +2,9 @@
 
 #include "Promises/Derivation/RigPromiseByteCodeDerivation.h"
 
+#include "Containers/BitArray.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Misc/AssertionMacros.h"
 #include "RigVMCore/RigVMByteCode.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
@@ -15,9 +18,83 @@
 
 namespace UE::ControlRigEditor::Promises::Private
 {
-	/** 
-	 * Holds the bounds of a contiguous block of bytecode instructions that form one 
-	 * logical unit (a construction event or callable body). 
+	/**
+	 * One branch arm a spawn sits inside.
+	 *
+	 * Identifies the arm rather than recording that one exists: guaranteeing an element needs to know it
+	 * was spawned in every arm, which a bool cannot say.
+	 *
+	 * Never leaves this derivation. Its instruction indices are compile-local -- recompiling renumbers them.
+	 */
+	struct FRigPromiseBranchBlock
+	{
+		FRigPromiseBranchBlock() = default;
+
+		FRigPromiseBranchBlock(
+			const FName& InLabel,
+			const int32 InBranchInstruction,
+			const int32 InFirstInstruction,
+			const int32 InLastInstruction)
+			: Label(InLabel)
+			, BranchInstruction(InBranchInstruction)
+			, FirstInstruction(InFirstInstruction)
+			, LastInstruction(InLastInstruction)
+		{
+		}
+
+		/** The arm's label, e.g. the true or the false side of a branch. */
+		const FName& GetLabel() const { return Label; }
+
+		int32 GetBranchInstruction() const { return BranchInstruction; }
+
+		int32 GetFirstInstruction() const { return FirstInstruction; }
+
+		int32 GetLastInstruction() const { return LastInstruction; }
+
+		/** Whether both arms belong to one branch, by the branch instruction the byte code records. */
+		bool SharesBranchWith(const FRigPromiseBranchBlock& InOther) const
+		{
+			return BranchInstruction != INDEX_NONE &&
+				BranchInstruction == InOther.BranchInstruction &&
+				Label != InOther.Label;
+		}
+
+		/**
+		 * Whether this arm encloses the other.
+		 *
+		 * Reflexive, so NOT a sort comparator -- order arms by FirstInstruction ascending then
+		 * LastInstruction descending instead.
+		 */
+		bool Encloses(const FRigPromiseBranchBlock& InOther) const
+		{
+			return FirstInstruction <= InOther.FirstInstruction && LastInstruction >= InOther.LastInstruction;
+		}
+
+		bool operator==(const FRigPromiseBranchBlock& InOther) const
+		{
+			return Label == InOther.Label &&
+				BranchInstruction == InOther.BranchInstruction &&
+				FirstInstruction == InOther.FirstInstruction &&
+				LastInstruction == InOther.LastInstruction;
+		}
+
+		friend uint32 GetTypeHash(const FRigPromiseBranchBlock& InBlock)
+		{
+			return HashCombine(
+				HashCombine(GetTypeHash(InBlock.Label), GetTypeHash(InBlock.BranchInstruction)),
+				HashCombine(GetTypeHash(InBlock.FirstInstruction), GetTypeHash(InBlock.LastInstruction)));
+		}
+
+	private:
+		FName Label;
+		int32 BranchInstruction = INDEX_NONE;
+		int32 FirstInstruction = INDEX_NONE;
+		int32 LastInstruction = INDEX_NONE;
+	};
+
+	/**
+	 * Holds the bounds of a contiguous block of bytecode instructions that form one
+	 * logical unit (a construction event or callable body).
 	 */
 	struct FRigPromiseInstructionRegion
 	{
@@ -38,6 +115,14 @@ namespace UE::ControlRigEditor::Promises::Private
 
 		/** The instructions reaching the spawn, construction entry first. */
 		TArray<int32> CallPathInstructions;
+
+		/**
+		 * The branch arms enclosing the spawn, outermost first, accumulated down the call path.
+		 *
+		 * Accumulated because a callable invoked from inside a branch spawns conditionally even though
+		 * nothing in its own body is.
+		 */
+		TArray<FRigPromiseBranchBlock> BranchBlocks;
 
 		bool bConditional = false;
 		bool bRepeatable = false;
@@ -103,9 +188,68 @@ namespace UE::ControlRigEditor::Promises::Private
 		{
 		}
 
+		/**
+		 * Returns the control flow node a branch instruction belongs to, null where the branch belongs to
+		 * no node or to one that selects a value rather than gating a block.
+		 *
+		 * Searches back from the JumpToBranch, because the compiler sets the subject on the node's Execute
+		 * op instead. IsControlFlowNode rather than a script-struct test: a switch is a dispatch, not a
+		 * unit node.
+		 */
+		const URigVMNode* FindControlFlowNode(const int32 InBranchInstruction) const
+		{
+			for (int32 InstructionIndex = InBranchInstruction; InstructionIndex >= 0; InstructionIndex--)
+			{
+				const URigVMNode* const Node = Cast<URigVMNode>(ByteCode.GetSubjectForInstruction(InstructionIndex));
+				if (!Node)
+				{
+					continue;
+				}
+
+				// The nearest subject or nothing: a branch entry belongs to the node that emitted it, so
+				// a value-selecting If or Select answers null here rather than the search running past
+				// it into whatever precedes it.
+				return Node->IsControlFlowNode() ? Node : nullptr;
+			}
+
+			return nullptr;
+		}
+
 		/** Walks from each entry instruction and returns all derived promises. */
 		FRigPromiseByteCodeDerivationResult WalkEntries(TConstArrayView<int32> InEntryInstructions)
 		{
+			// Off the branch table, not the walk: an empty arm is never stepped into, and it is exactly
+			// what stops a sibling's spawn being guaranteed.
+			for (int32 BranchIndex = 0; BranchIndex < ByteCode.NumBranches(); BranchIndex++)
+			{
+				const FRigVMBranchInfo& BranchInfo = ByteCode.GetBranch(BranchIndex);
+				if (BranchInfo.Label == FRigVMStruct::ControlFlowCompletedName)
+				{
+					continue;
+				}
+
+				// Keeps an If or a Select out of the merge pool: it selects a value rather than gating a
+				// block, so its branch entries are not alternatives anything can be merged across.
+				const URigVMNode* const ControlFlowNode = FindControlFlowNode(BranchInfo.InstructionIndex);
+				if (!ControlFlowNode)
+				{
+					continue;
+				}
+
+				// A loop's arms are iterations, not alternatives, so merging across a slice would guarantee
+				// an element a zero-count loop never produces.
+				if (ControlFlowNode->IsControlFlowBlockSliced(BranchInfo.Label))
+				{
+					continue;
+				}
+
+				BranchBlocks.AddUnique(FRigPromiseBranchBlock(
+					BranchInfo.Label, BranchInfo.InstructionIndex,
+					BranchInfo.FirstInstruction, BranchInfo.LastInstruction));
+
+				BranchNodes.FindOrAdd(BranchInfo.InstructionIndex, FSoftObjectPath(ControlFlowNode));
+			}
+
 			for (const int32 EntryInstruction : InEntryInstructions)
 			{
 				// Contains is the only filter on a successor, so the entry bounds what the walk may index.
@@ -122,6 +266,9 @@ namespace UE::ControlRigEditor::Promises::Private
 			}
 			return Result;
 		}
+
+		/** Folds each branch's alternatives into one promise. Call once WalkEntries has run. */
+		void MergeWalkedAlternatives(TArray<FRigPromise>& InOutPromises);
 
 	private:
 		/** Traverses all instructions in the region starting from the first and derives promises. */
@@ -219,7 +366,7 @@ namespace UE::ControlRigEditor::Promises::Private
 
 			const FRigPromiseSpawnSite SpawnSite(
 				FRigSpawnCallPath(SiteChain.CallPathInstructions),
-				SiteChain.bConditional,
+				!SiteChain.BranchBlocks.IsEmpty(),
 				FRigPromiseNodePath(SiteChain.CallSubjects));
 
 			FName ElementName = FindStaticNamePinValue(UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_HierarchyAddElement, Name)));
@@ -233,10 +380,31 @@ namespace UE::ControlRigEditor::Promises::Private
 
 			FRigPromise& Promise = Result.Promises.AddDefaulted_GetRef();
 			Promise.ElementType = ElementType;
-			Promise.SpawnSite = SpawnSite;
+
+			// Invalid is what a unit spawning something other than a control reports, and the promise says
+			// that by carrying no control type at all rather than by naming the enum's terminator.
+			if (bAddsElement)
+			{
+				const ERigControlType SpawnedControlType =
+					static_cast<const FRigUnit_HierarchyAddElement*>(HierarchyUnit)->GetControlTypeToSpawn();
+
+				if (SpawnedControlType != ERigControlType::Invalid)
+				{
+					Promise.ControlType = SpawnedControlType;
+				}
+			}
+
+			Promise.SpawnSites.Add(SpawnSite);
 			Promise.MinCount = bOpenRange ? 0 : 1;
 			Promise.MaxCount = bOpenRange ? TOptional<int32>() : TOptional<int32>(1);
-			Promise.Name = ElementName;
+			Promise.Label = ElementName;
+
+			// Indexed alike with Result.Promises, and beside them rather than on them: the arms are
+			// compile-local, so nothing reaching the store may carry them.
+			BranchBlocksPerPromise.Add(SiteChain.BranchBlocks);
+
+			Promise.DerivedName = ElementName;
+
 			Promise.bWithImportSkeletonNode = bImportsFromSkeleton;
 		}
 
@@ -331,7 +499,15 @@ namespace UE::ControlRigEditor::Promises::Private
 
 			Chain.bRepeatable = InChain.bRepeatable || IsInsideLoop(InRegion, InInstructionIndex);
 
-			Chain.bConditional = InChain.bConditional || IsConditional(InInstructionIndex);
+			// The caller's arms first, then this instruction's, so the array stays outermost-first across
+			// a descent into a callable.
+			Chain.BranchBlocks = InChain.BranchBlocks;
+			for (const FRigPromiseBranchBlock& Block : FindBranchBlocks(InInstructionIndex))
+			{
+				Chain.BranchBlocks.AddUnique(Block);
+			}
+
+			Chain.bConditional = !Chain.BranchBlocks.IsEmpty();
 
 			return Chain;
 		}
@@ -359,28 +535,329 @@ namespace UE::ControlRigEditor::Promises::Private
 			return OpenBlockDepth > 0;
 		}
 
-		/** Returns true if the instruction sits in a branch block execution can skip. */
-		bool IsConditional(const int32 InInstructionIndex) const
+		/**
+		 * Returns the branch arms enclosing the instruction, outermost first, empty where none do.
+		 *
+		 * A sliced block is skipped: a loop body is an iteration rather than an alternative.
+		 */
+		TArray<FRigPromiseBranchBlock> FindBranchBlocks(const int32 InInstructionIndex) const
 		{
+			TArray<FRigPromiseBranchBlock> Blocks;
+
 			for (int32 BranchIndex = 0; BranchIndex < ByteCode.NumBranches(); BranchIndex++)
 			{
 				const FRigVMBranchInfo& BranchInfo = ByteCode.GetBranch(BranchIndex);
+
+				// The completed label closes a control flow rather than opening an arm of it, so a spawn
+				// inside it is not conditional on anything.
 				const bool bSitsInOptionalBlock = BranchInfo.Label != FRigVMStruct::ControlFlowCompletedName &&
 					InInstructionIndex >= BranchInfo.FirstInstruction &&
 					InInstructionIndex <= BranchInfo.LastInstruction;
-				if (bSitsInOptionalBlock)
+
+				if (!bSitsInOptionalBlock)
 				{
-					return true;
+					continue;
 				}
+
+				const URigVMNode* const ControlFlowNode = FindControlFlowNode(BranchInfo.InstructionIndex);
+
+				// An If or a Select picks a value rather than gating a block, so it holds no control flow
+				// blocks and resolves to nothing here. Its branch entries span the operand evaluation only
+				// -- one to three instructions, sometimes zero-width -- which no spawn fits inside, so
+				// dropping the arm cannot cost a spawn its conditionality.
+				if (!ControlFlowNode)
+				{
+					continue;
+				}
+
+				// A loop's arms are iterations rather than alternatives, so an arm that runs many times or
+				// none is not one a sibling can be merged against.
+				if (ControlFlowNode->IsControlFlowBlockSliced(BranchInfo.Label))
+				{
+					continue;
+				}
+
+				Blocks.Emplace(
+					BranchInfo.Label, BranchInfo.InstructionIndex,
+					BranchInfo.FirstInstruction, BranchInfo.LastInstruction);
 			}
-			return false;
+
+			// By start, widest first on a tie. Encloses is reflexive, so it cannot order a sort.
+			Blocks.Sort([](const FRigPromiseBranchBlock& InLeft, const FRigPromiseBranchBlock& InRight)
+			{
+				if (InLeft.GetFirstInstruction() != InRight.GetFirstInstruction())
+				{
+					return InLeft.GetFirstInstruction() < InRight.GetFirstInstruction();
+				}
+
+				return InLeft.GetLastInstruction() > InRight.GetLastInstruction();
+			});
+
+			return Blocks;
 		}
 
 		const FRigVMByteCode& ByteCode;
 		const FRigVMInstructionArray& Instructions;
 		FRigPromiseByteCodeDerivationResult Result;
 		TArray<int32> EnteredCallableIndices;
+
+		/** The arms enclosing each promise, indexed alike with Result.Promises. Consumed by the merge. */
+		TArray<TArray<FRigPromiseBranchBlock>> BranchBlocksPerPromise;
+
+		/**
+		 * Every branch arm the walk reached, whether or not anything spawns inside it.
+		 *
+		 * Coverage is judged against the arms that exist: an arm spawning nothing is what makes an element
+		 * conditional.
+		 */
+		TArray<FRigPromiseBranchBlock> BranchBlocks;
+
+		/** The control flow node each branch instruction belongs to, which a merged promise is keyed from. */
+		TMap<int32, FSoftObjectPath> BranchNodes;
 	};
+
+	/**
+	 * What two spawns must agree on to be alternatives for one element.
+	 *
+	 * Everything the contract states, not merely the label: merging spawns that disagree would report
+	 * a guarantee neither makes.
+	 */
+	struct FRigPromiseContract
+	{
+		FName Label;
+		ERigElementType ElementType = ERigElementType::None;
+		TOptional<ERigControlType> ControlType;
+		int32 MinCount = 0;
+		TOptional<int32> MaxCount;
+
+		explicit FRigPromiseContract(const FRigPromise& InPromise)
+			: Label(InPromise.Label)
+			, ElementType(InPromise.ElementType)
+			, ControlType(InPromise.ControlType)
+			, MinCount(InPromise.MinCount)
+			, MaxCount(InPromise.MaxCount)
+		{
+		}
+
+		bool operator==(const FRigPromiseContract& InOther) const
+		{
+			return Label == InOther.Label &&
+				ElementType == InOther.ElementType &&
+				ControlType == InOther.ControlType &&
+				MinCount == InOther.MinCount &&
+				MaxCount == InOther.MaxCount;
+		}
+
+		friend uint32 GetTypeHash(const FRigPromiseContract& InContract)
+		{
+			const uint32 CountHash = HashCombine(
+				GetTypeHash(InContract.MinCount),
+				InContract.MaxCount.IsSet() ? GetTypeHash(InContract.MaxCount.GetValue()) : 0u);
+
+			return HashCombine(
+				HashCombine(GetTypeHash(InContract.Label), GetTypeHash(InContract.ElementType)),
+				HashCombine(
+					InContract.ControlType.IsSet() ? GetTypeHash(InContract.ControlType.GetValue()) : 0u,
+					CountHash));
+		}
+	};
+
+	/**
+	 * Merges the spawns under one label that cover every arm of a branch, innermost branch first.
+	 *
+	 * An element spawned in every arm is guaranteed even though each spawn is individually skippable, so
+	 * the alternatives become one promise holding every site rather than several promises. A merged
+	 * promise stands in the arm outside its own branch, so the next branch out merges it like any other
+	 * spawn and nesting needs no whole-tree analysis.
+	 *
+	 * The arms are taken from the walk rather than read off the promises: an arm that spawns nothing
+	 * carries no promise, and that arm is what keeps a sibling's spawn conditional.
+	 */
+	static void MergeBranchAlternatives(
+		TArray<FRigPromise>& InOutPromises,
+		TArray<TArray<FRigPromiseBranchBlock>>& InOutArmsByPromise,
+		TConstArrayView<FRigPromiseBranchBlock> InBranchBlocks,
+		const TMap<int32, FSoftObjectPath>& InBranchNodes)
+	{
+		// Narrowest first, so a branch is merged only after every branch nested inside it. By width,
+		// not position: sorting on FirstInstruction interleaves the nesting levels and merges an outer
+		// branch before its inner ones.
+		TArray<FRigPromiseBranchBlock> Arms(InBranchBlocks);
+		Arms.Sort([](const FRigPromiseBranchBlock& InLeft, const FRigPromiseBranchBlock& InRight)
+		{
+			const int32 LeftWidth = InLeft.GetLastInstruction() - InLeft.GetFirstInstruction();
+			const int32 RightWidth = InRight.GetLastInstruction() - InRight.GetFirstInstruction();
+
+			if (LeftWidth != RightWidth)
+			{
+				return LeftWidth < RightWidth;
+			}
+
+			return InLeft.GetFirstInstruction() < InRight.GetFirstInstruction();
+		});
+
+		// The arms each promise still sits in, narrowing as each branch merges. Held beside the promises
+		// rather than on them so nothing compile-local reaches the store.
+		TArray<TArray<FRigPromiseBranchBlock>>& ArmsByPromise = InOutArmsByPromise;
+		ArmsByPromise.SetNum(InOutPromises.Num());
+
+		TSet<FRigPromiseBranchBlock> MergedArms;
+
+		// Absorbed promises are marked rather than removed as each branch merges: the index sets below
+		// address InOutPromises, and removing mid-walk would shift every index a later branch computed.
+		TBitArray<> AbsorbedPromises(false, InOutPromises.Num());
+
+		for (const FRigPromiseBranchBlock& Arm : Arms)
+		{
+			if (MergedArms.Contains(Arm))
+			{
+				continue;
+			}
+
+			TArray<FRigPromiseBranchBlock> BranchArms({ Arm });
+			for (const FRigPromiseBranchBlock& Other : Arms)
+			{
+				if (Arm.SharesBranchWith(Other))
+				{
+					BranchArms.AddUnique(Other);
+				}
+			}
+
+			// A one-armed control flow guarantees nothing, since the arm is still skippable.
+			if (BranchArms.Num() < 2)
+			{
+				continue;
+			}
+
+			MergedArms.Append(BranchArms);
+
+			// How many spawns each arm contributes, not merely which arms did: exactly one arm runs, so
+			// an arm spawning the contract twice produces two elements and the merged range has to say
+			// so.
+			TMap<FRigPromiseContract, TArray<int32>> ByContract;
+			TMap<FRigPromiseContract, TMap<FRigPromiseBranchBlock, int32>> ArmsCovered;
+
+			for (int32 PromiseIndex = 0; PromiseIndex < InOutPromises.Num(); PromiseIndex++)
+			{
+				// An inner branch already folded this one into another promise, so it is no longer its
+				// own contract and must not contribute to this branch's coverage.
+				if (AbsorbedPromises[PromiseIndex])
+				{
+					continue;
+				}
+
+				const TArray<FRigPromiseBranchBlock>& PromiseArms = ArmsByPromise[PromiseIndex];
+
+				const FRigPromiseBranchBlock* const InArm = PromiseArms.FindByPredicate(
+					[&BranchArms](const FRigPromiseBranchBlock& InBlock)
+					{
+						return BranchArms.Contains(InBlock);
+					});
+
+				if (!InArm)
+				{
+					continue;
+				}
+
+				// A spawn inside a further branch does not cover this arm -- only that branch's own merge
+				// speaks for it, and one happens only where every arm of it spawns.
+				const bool bSitsDeeper = PromiseArms.ContainsByPredicate(
+					[InArm](const FRigPromiseBranchBlock& InBlock)
+					{
+						return InBlock != *InArm && InArm->Encloses(InBlock);
+					});
+
+				if (bSitsDeeper)
+				{
+					continue;
+				}
+
+				const FRigPromiseContract Contract(InOutPromises[PromiseIndex]);
+
+				ByContract.FindOrAdd(Contract).Add(PromiseIndex);
+				ArmsCovered.FindOrAdd(Contract).FindOrAdd(*InArm)++;
+			}
+
+			for (const TPair<FRigPromiseContract, TArray<int32>>& Entry : ByContract)
+			{
+				const TMap<FRigPromiseBranchBlock, int32>* const Covered = ArmsCovered.Find(Entry.Key);
+				if (!Covered || Covered->Num() < BranchArms.Num())
+				{
+					continue;
+				}
+
+				const int32 KeepIndex = Entry.Value[0];
+				FRigPromise& Kept = InOutPromises[KeepIndex];
+
+				// One arm runs, so the merged promise states the fewest and the most any single arm
+				// produces -- not the total across arms, and not the first arm's count.
+				int32 FewestFromOneArm = MAX_int32;
+				int32 MostFromOneArm = 0;
+				for (const TPair<FRigPromiseBranchBlock, int32>& ArmCount : *Covered)
+				{
+					FewestFromOneArm = FMath::Min(FewestFromOneArm, ArmCount.Value);
+					MostFromOneArm = FMath::Max(MostFromOneArm, ArmCount.Value);
+				}
+
+				for (int32 EntryIndex = 1; EntryIndex < Entry.Value.Num(); EntryIndex++)
+				{
+					FRigPromise& Absorbed = InOutPromises[Entry.Value[EntryIndex]];
+
+					Kept.SpawnSites.Append(MoveTemp(Absorbed.SpawnSites));
+					Kept.bWithImportSkeletonNode |= Absorbed.bWithImportSkeletonNode;
+
+					// The author wrote a description on one arm's spawn and not the other, so the merged
+					// promise keeps whichever one exists rather than the first arm's blank.
+					if (Kept.Description.IsEmpty())
+					{
+						Kept.Description = MoveTemp(Absorbed.Description);
+					}
+
+					AbsorbedPromises[Entry.Value[EntryIndex]] = true;
+				}
+
+				// Every contributor states the same per-spawn range, so an arm's output is its spawn
+				// count times that range. An unset ceiling stays unset: unbounded times anything is
+				// still unbounded.
+				Kept.MinCount = Entry.Key.MinCount * FewestFromOneArm;
+				Kept.MaxCount = Entry.Key.MaxCount.IsSet() ?
+					TOptional<int32>(Entry.Key.MaxCount.GetValue() * MostFromOneArm) :
+					TOptional<int32>();
+
+				// Recorded rather than hashed here: identity is assigned once the store has been consulted,
+				// which this derivation cannot reach.
+				Kept.MergedBranchNode = InBranchNodes.FindChecked(Arm.GetBranchInstruction());
+
+				ArmsByPromise[KeepIndex] = ArmsByPromise[KeepIndex].FilterByPredicate(
+					[&BranchArms](const FRigPromiseBranchBlock& InBlock)
+					{
+						return !BranchArms.Contains(InBlock);
+					});
+			}
+		}
+
+		// Every level has merged, so an arm still recorded against a promise is one nothing covered --
+		// the element is guaranteed only where none is left.
+		for (int32 PromiseIndex = 0; PromiseIndex < InOutPromises.Num(); PromiseIndex++)
+		{
+			InOutPromises[PromiseIndex].bSpawnedOnEveryPath = ArmsByPromise[PromiseIndex].IsEmpty();
+		}
+
+		// Back to front, so an earlier removal cannot shift a later index.
+		for (int32 PromiseIndex = InOutPromises.Num() - 1; PromiseIndex >= 0; PromiseIndex--)
+		{
+			if (AbsorbedPromises[PromiseIndex])
+			{
+				InOutPromises.RemoveAt(PromiseIndex);
+				ArmsByPromise.RemoveAt(PromiseIndex);
+			}
+		}
+	}
+
+	void FRigPromiseByteCodeWalker::MergeWalkedAlternatives(TArray<FRigPromise>& InOutPromises)
+	{
+		MergeBranchAlternatives(InOutPromises, BranchBlocksPerPromise, BranchBlocks, BranchNodes);
+	}
 }
 
 namespace UE::ControlRigEditor::Promises
@@ -396,7 +873,13 @@ namespace UE::ControlRigEditor::Promises
 
 		const FRigVMInstructionArray Instructions = ByteCode.GetInstructions();
 		FRigPromiseByteCodeWalker Walker(ByteCode, Instructions);
-		return Walker.WalkEntries(CollectConstructionEntryInstructions());
+
+		FRigPromiseByteCodeDerivationResult Result = Walker.WalkEntries(CollectConstructionEntryInstructions());
+
+		// The arms index this byte code, so merging here keeps them from outliving the call that read it.
+		Walker.MergeWalkedAlternatives(Result.Promises);
+
+		return Result;
 	}
 
 	TArray<int32> FRigPromiseByteCodeDerivation::CollectConstructionEntryInstructions() const

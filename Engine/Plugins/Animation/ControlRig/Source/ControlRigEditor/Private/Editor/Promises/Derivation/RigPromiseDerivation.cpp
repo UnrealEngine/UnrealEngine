@@ -3,12 +3,15 @@
 #include "RigPromiseDerivation.h"
 
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "ControlRig.h"
 #include "ModularRig.h"
 #include "Promises/Derivation/RigPromiseByteCodeDerivation.h"
 #include "Promises/Derivation/RigPromisePostConstructDerivation.h"
 #include "RigVMCore/RigVM.h"
 #include "Rigs/RigHierarchy.h"
+#include "Templates/Function.h"
+#include "UObject/Class.h"
 
 namespace UE::ControlRigEditor::Promises
 {
@@ -44,8 +47,9 @@ namespace UE::ControlRigEditor::Promises
 			const FRigPromise& InStoredPromise,
 			const FRigPromise& InDerivedPromise)
 		{
-			const bool bCoversTheSameThing = InDerivedPromise.ElementType == InStoredPromise.ElementType &&
-				InDerivedPromise.Name == InStoredPromise.Name;
+			// Not the label: the caller matched these two on Key already, and qualification moves a label
+			// when an unrelated promise starts or stops colliding with it, which weakens nothing.
+			const bool bCoversTheSameThing = InDerivedPromise.ElementType == InStoredPromise.ElementType;
 
 			if (!bCoversTheSameThing || InDerivedPromise.MinCount < InStoredPromise.MinCount)
 			{
@@ -62,19 +66,150 @@ namespace UE::ControlRigEditor::Promises
 				InDerivedPromise.MaxCount.GetValue() < InStoredPromise.MaxCount.GetValue();
 		}
 
+		/**
+		 * Returns the node's own name out of its soft object path, for use as a label qualifier.
+		 *
+		 * Not GetAssetName: every node in one rig shares the asset name, so it separates nothing.
+		 */
+		[[nodiscard]] static FString FindNodeNameSegment(const FSoftObjectPath& InNodePath)
+		{
+			const FString SubPath(InNodePath.GetSubPathUtf8String());
+			if (SubPath.IsEmpty())
+			{
+				return FString();
+			}
+
+			FString NodeName = SubPath;
+
+			int32 LastSeparator = INDEX_NONE;
+			if (SubPath.FindLastChar(TEXT('.'), LastSeparator) && LastSeparator + 1 < SubPath.Len())
+			{
+				NodeName = SubPath.RightChop(LastSeparator + 1);
+			}
+
+			return NodeName;
+		}
+
+		/**
+		 * Qualifies the labels of promises sharing one, so every label in the set addresses exactly one.
+		 *
+		 * Qualifies only what collides, rather than qualifying everything and shortening back: a label
+		 * nothing else carries is already its own shortest unique form.
+		 *
+		 * Prepends context and never touches the leaf, so the Name pin's authored string survives verbatim
+		 * as the last segment. Identity hashes DerivedName, which this leaves alone.
+		 */
+		static void QualifyCollidingLabels(TArrayView<FRigPromise> InOutPromises)
+		{
+			// By label alone, not label and type: the address grammar carries no type, so two promises of
+			// different types under one label still collide.
+			TMap<FName, TArray<int32>> ByLabel;
+			for (int32 PromiseIndex = 0; PromiseIndex < InOutPromises.Num(); PromiseIndex++)
+			{
+				ByLabel.FindOrAdd(InOutPromises[PromiseIndex].Label).Add(PromiseIndex);
+			}
+
+			const UEnum* const ElementTypeEnum = StaticEnum<ERigElementType>();
+
+			for (const TPair<FName, TArray<int32>>& Group : ByLabel)
+			{
+				if (Group.Value.Num() < 2)
+				{
+					continue;
+				}
+
+				// A group whose members share every segment stays colliding, and its address is refused as
+				// it is today rather than made wrong.
+				const TArray<TFunction<FString(const FRigPromise&)>> Candidates =
+				{
+					[ElementTypeEnum](const FRigPromise& InPromise)
+					{
+						return ElementTypeEnum ?
+							ElementTypeEnum->GetNameStringByValue(static_cast<int64>(InPromise.ElementType)) :
+							FString();
+					},
+					[](const FRigPromise& InPromise)
+					{
+						if (InPromise.SpawnSites.IsEmpty())
+						{
+							return FString();
+						}
+
+						const TConstArrayView<FSoftObjectPath> Nodes =
+							InPromise.SpawnSites[0].GetNodePath().GetNodes();
+
+						return Nodes.Num() >= 2 ?
+							FindNodeNameSegment(Nodes[Nodes.Num() - 2]) :
+							FString();
+					},
+					[](const FRigPromise& InPromise)
+					{
+						if (InPromise.SpawnSites.IsEmpty())
+						{
+							return FString();
+						}
+
+						// Last because it names a node rather than anything an author would recognise. Not a
+						// fallback that always works: two call sites into one function share a spawn node,
+						// so a group the candidates cannot separate stays colliding.
+						return FindNodeNameSegment(InPromise.SpawnSites[0].GetSpawnNode());
+					},
+				};
+
+				TArray<FString> Qualifiers;
+				Qualifiers.SetNum(Group.Value.Num());
+
+				for (const TFunction<FString(const FRigPromise&)>& Candidate : Candidates)
+				{
+					TSet<FString> Distinct;
+					bool bEverySegmentPresent = true;
+
+					for (int32 GroupIndex = 0; GroupIndex < Group.Value.Num(); GroupIndex++)
+					{
+						const FString Segment = Candidate(InOutPromises[Group.Value[GroupIndex]]);
+						if (Segment.IsEmpty())
+						{
+							bEverySegmentPresent = false;
+							break;
+						}
+
+						Qualifiers[GroupIndex] = Segment;
+						Distinct.Add(Segment);
+					}
+
+					if (bEverySegmentPresent && Distinct.Num() == Group.Value.Num())
+					{
+						for (int32 GroupIndex = 0; GroupIndex < Group.Value.Num(); GroupIndex++)
+						{
+							FRigPromise& Promise = InOutPromises[Group.Value[GroupIndex]];
+
+							Promise.Label = FName(*FString::Printf(
+								TEXT("%s/%s"), *Qualifiers[GroupIndex], *Promise.Label.ToString()));
+						}
+
+						break;
+					}
+				}
+			}
+		}
+
 		/** Returns the ID a promise takes on every derivation. Stable across sessions. */
 		[[nodiscard]] static FGuid DeriveStablePromiseID(const FRigPromise& InPromise)
 		{
-			// ElementType seeds the hash, so two promises under one Name take different IDs.
-			FGuid PromiseID = FGuid::NewDeterministicGuid(
-				InPromise.Name.ToString(),
-				static_cast<uint64>(InPromise.ElementType));
+			// A merged promise is keyed from the branch instead: none of the spawns it absorbed is the one
+			// it stood for, so folding its first site in would tie it to whichever arm happened to be first.
+			if (const FGuid MergedID = InPromise.GetMergedIdentity(); MergedID.IsValid())
+			{
+				return MergedID;
+			}
 
-			if (InPromise.SpawnSite.IsSet())
+			FGuid PromiseID = InPromise.GetIdentityBase();
+
+			if (!InPromise.SpawnSites.IsEmpty())
 			{
 				// FGuid::Combine folds in node order, so two spawn sites reaching one node through
 				// different outer nodes take different IDs.
-				for (const FSoftObjectPath& SpawnNode : InPromise.SpawnSite->GetNodePath().GetNodes())
+				for (const FSoftObjectPath& SpawnNode : InPromise.SpawnSites[0].GetNodePath().GetNodes())
 				{
 					const FGuid SpawnNodeID = FGuid::NewDeterministicGuid(SpawnNode.ToString());
 
@@ -98,7 +233,10 @@ namespace UE::ControlRigEditor::Promises
 				return {};
 			}
 
-			TArray<FRigPromise> Promises = FRigPromiseByteCodeDerivation(ModuleVM->GetByteCode()).Compute().Promises;
+			const FRigPromiseByteCodeDerivationResult ModuleResult =
+				FRigPromiseByteCodeDerivation(ModuleVM->GetByteCode()).Compute();
+
+			TArray<FRigPromise> Promises = ModuleResult.Promises;
 
 			for (FRigPromise& Promise : Promises)
 			{
@@ -204,14 +342,14 @@ namespace UE::ControlRigEditor::Promises
 		TArray<FRigPromise> StaticPromises = PostConstructDerivationResult.Promises;
 		AssignStaticPromiseIdentities(StaticPromises);
 
+		// Over every promise at once, because a label is ambiguous against the whole contract rather than
+		// within one of its parts. Last, so a moved label cannot disturb an assigned identity.
+		SpawnedPromises.Append(StaticPromises);
+		QualifyCollidingLabels(SpawnedPromises);
+
 		TArray<FRigPromise> DerivedTenablePromises;
 		TArray<FRigPromise> DerivedUntenablePromises;
 		FileSpawnedPromises(SpawnedPromises, DerivedTenablePromises, DerivedUntenablePromises);
-
-		for (const FRigPromise& StaticPromise : StaticPromises)
-		{
-			FileDerivedPromise(StaticPromise, DerivedTenablePromises, DerivedUntenablePromises);
-		}
 
 		// For Modular Rigs, derive its dynamic elements from its module instance
 		if (const UModularRig* const ConstructedModularRig = Cast<UModularRig>(&ConstructedRig))
@@ -297,8 +435,17 @@ namespace UE::ControlRigEditor::Promises
 
 		for (FRigPromise& DerivedPromise : InOutPromises)
 		{
-			const FRigPromise* const StoredPromise = FindStoredPromise(DerivedPromise, TakenPromiseKeys);
-			DerivedPromise.Key.ID = StoredPromise ? StoredPromise->Key.ID : FGuid::NewGuid();
+			// A merged promise is keyed from its branch, which the store cannot answer for: it stands for
+			// alternatives rather than for any one spawn, so no stored single-site promise matches it.
+			if (const FGuid MergedID = DerivedPromise.GetMergedIdentity(); MergedID.IsValid())
+			{
+				DerivedPromise.Key.ID = MergedID;
+			}
+			else
+			{
+				const FRigPromise* const StoredPromise = FindStoredPromise(DerivedPromise, TakenPromiseKeys);
+				DerivedPromise.Key.ID = StoredPromise ? StoredPromise->Key.ID : FGuid::NewGuid();
+			}
 
 			TakenPromiseKeys.Add(DerivedPromise.Key);
 		}
@@ -321,7 +468,7 @@ namespace UE::ControlRigEditor::Promises
 			{
 				StaticPromise.Key.ID = FGuid::NewGuid();
 
-				const FRigElementKey StaticElementKey(StaticPromise.Name, StaticPromise.ElementType);
+				const FRigElementKey StaticElementKey(StaticPromise.Label, StaticPromise.ElementType);
 				const FName PromiseIDMetadataName = UE::ControlRig::Promises::GetPromiseIDMetadataName();
 
 				// A compile copies the asset hierarchy over every other one, so only this write survives it.
@@ -349,7 +496,9 @@ namespace UE::ControlRigEditor::Promises
 		const FRigPromise& InDerived,
 		const TSet<FRigPromiseKey>& InTakenPromiseKeys) const
 	{
-		if (!InDerived.SpawnSite.IsSet() || InDerived.SpawnSite->GetNodePath().IsEmpty())
+		// Only unmerged promises reach here, so the derived one holds a single site. A stored one may hold
+		// several, from a merge on an earlier derivation, so its first site is what they match on.
+		if (InDerived.SpawnSites.IsEmpty() || InDerived.SpawnSites[0].GetNodePath().IsEmpty())
 		{
 			return nullptr;
 		}
@@ -359,10 +508,11 @@ namespace UE::ControlRigEditor::Promises
 		{
 			for (const FRigPromise& StoredPromise : *StoredSide)
 			{
-				const bool bCoversTheSameNodes = StoredPromise.SpawnSite.IsSet() &&
+				const bool bCoversTheSameNodes = !StoredPromise.SpawnSites.IsEmpty() &&
 					StoredPromise.Key.ID.IsValid() &&
-					StoredPromise.SpawnSite->GetNodePath() == InDerived.SpawnSite->GetNodePath() &&
+					StoredPromise.SpawnSites[0].GetNodePath() == InDerived.SpawnSites[0].GetNodePath() &&
 					StoredPromise.ElementType == InDerived.ElementType &&
+					StoredPromise.ControlType == InDerived.ControlType &&
 					StoredPromise.Key.ModuleName == InDerived.Key.ModuleName &&
 					!InTakenPromiseKeys.Contains(StoredPromise.Key);
 

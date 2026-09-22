@@ -16,7 +16,7 @@ namespace UE::ControlRigEditor::Promises::Private
 	{
 		FRigPromise Promise;
 		Promise.Key.ID = UE::ControlRig::Promises::FindStaticElementPromiseID(InHierarchy, InElement.GetKey());
-		Promise.Name = InElement.GetFName();
+		Promise.Label = InElement.GetFName();
 		Promise.ElementType = InElement.GetType();
 		Promise.MinCount = 1;
 		Promise.MaxCount = 1;
