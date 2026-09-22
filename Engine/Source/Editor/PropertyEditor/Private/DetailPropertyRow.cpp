@@ -686,6 +686,11 @@ void MakeExternalStructPropertyRowCustomization(const T& Struct, const UStruct* 
 		{
 			PropertyNode->RebuildChildren();
 
+			if (TSharedPtr<IDetailsViewPrivate> DetailsView = ParentCategory->GetDetailsViewSharedPtr())
+			{
+				DetailsView->RestoreExpandedItems(RootPropertyNode);
+			}
+
 			OutCustomization.PropertyRow = MakeShared<FDetailPropertyRow>(PropertyNode, ParentCategory, RootPropertyNode);
 			OutCustomization.PropertyRow->SetCustomExpansionId(Parameters.GetUniqueId());
 		}
