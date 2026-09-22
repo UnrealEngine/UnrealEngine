@@ -2212,7 +2212,8 @@ PyTypeObject* FPyWrapperTypeRegistry::GetOrGenerateWrappedClassType(const UClass
 	// Startup skips Blueprint generated classes, so the lookup lands on a native base until one is wrapped on demand
 	if (UE::Python::Private::GPythonWrapBlueprintClassesOnDemand
 		&& InClass && FPyWrapperObjectMetaData::GetClass(PyType) != InClass && PyGenUtil::IsBlueprintGeneratedClass(InClass)
-		&& !PyGenUtil::IsBlueprintSkeletonClass(InClass) && !InClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		&& !PyGenUtil::IsBlueprintSkeletonClass(InClass) && !PyGenUtil::IsBlueprintLevelScriptClass(InClass)
+		&& !InClass->HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
 		FGeneratedWrappedTypeReferences GeneratedWrappedTypeReferences;
 		TSet<FName> DirtyModules;

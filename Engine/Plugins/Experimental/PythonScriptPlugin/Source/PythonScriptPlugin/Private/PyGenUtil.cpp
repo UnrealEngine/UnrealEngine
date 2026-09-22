@@ -31,6 +31,7 @@
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Engine/BlueprintCore.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/LevelScriptBlueprint.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Engine/UserDefinedEnum.h"
 #include "GameFramework/Actor.h"
@@ -1771,6 +1772,11 @@ bool IsBlueprintSkeletonClass(const UClass* InClass)
 {
 	const UBlueprintCore* Blueprint = Cast<UBlueprintCore>(InClass->ClassGeneratedBy);
 	return Blueprint && Blueprint->SkeletonGeneratedClass.Get() == InClass;
+}
+
+bool IsBlueprintLevelScriptClass(const UClass* InClass)
+{
+	return InClass->ClassGeneratedBy && InClass->ClassGeneratedBy->IsA<ULevelScriptBlueprint>();
 }
 
 bool IsBlueprintGeneratedStruct(const UScriptStruct* InStruct)
