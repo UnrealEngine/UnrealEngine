@@ -73,7 +73,7 @@ export class Status {
 			}
 		}
 
-		if (this.allBranches.length > 0 && branches.length === 0) {
+		if (this.filteredToNothing || (this.allBranches.length > 0 && branches.length === 0)) {
 			result.insufficientPrivelege = true
 		}
 		return result
@@ -93,6 +93,7 @@ export class Status {
 		const result = new Status(data.startTime, data.version, logger)
 		result.allBranches = data.allBranches
 		result.botStates = data.botStates
+		result.filteredToNothing = data.filteredToNothing === true
 		return result
 	}
 
@@ -122,6 +123,17 @@ export class Status {
 		return false
 	}
 
+	restrictToUser(tags: Set<string>) {
+		const visible = this.allBranches.filter(
+			status => Status.includeBranch(status.def.visibility, tags, this.statusLogger))
+
+		this.filteredToNothing = this.filteredToNothing || (visible.length === 0 && this.allBranches.length > 0)
+		this.allBranches = visible
+
+		const visibleBots = new Set(visible.map(status => status.bot))
+		this.botStates = this.botStates.filter(([name]) => visibleBots.has(name))
+	}
+
 	static makeBranchDef(branch: Branch) {
 		const def: any = {}
 		for (const key in branch) {
@@ -138,6 +150,7 @@ export class Status {
 	private allBranches: BranchStatus[] = []
 	private botStates: [string, GraphBotState][] = []
 	private validationWarnings: string[] = []
+	private filteredToNothing: boolean = false
 }
 
 export function preprocess(data: UserStatusData) {

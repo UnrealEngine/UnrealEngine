@@ -60,13 +60,15 @@ export class IPC {
 	async handle(msg: Message): Promise<OperationReturnType> {
 		switch (msg.name) {
 			case 'getBranches': return this.getBranches(msg.args && msg.args[0])
-			case 'getBranch': return this.getBranch(msg.args![0] as string, msg.args![1] as string)
+			case 'getBranch': return this.getBranch(msg.args![0] as string, msg.args![1] as string,
+				msg.args![2] as (Query | undefined))
 			case 'sendTestDirectMessage': return this.sendTestDirectMessage(msg.args![0] as string)
 			case 'setVerbose': return this.setVerbose(!!msg.args![0])
 			case 'setVerbosity': return this.setVerbosity(msg.args![0] as string)
 			case 'getp4tasks': return { ...OPERATION_SUCCESS, data: getRunningPerforceCommands() } 
 			case 'getWorkspaces': return this.getWorkspaces(msg.args![0] as string, msg.args![1] as string, msg.args![2] as (string | undefined))
-			case 'getPersistence': return this.getPersistence(msg.args![0] as string)
+			case 'getPersistence': return this.getPersistence(msg.args![0] as string,
+				msg.args![1] as (Query | undefined))
 			case 'traceRoute': return this.traceRoute(msg.args![0] as Query, msg.args![1])
 			case 'trackChange': return this.trackChange(msg.args![0], msg.args![1])
 			case 'verifyBackout': return this.verifyBackout(msg.args![0])
@@ -108,9 +110,23 @@ export class IPC {
 		}
 	}
 
-	private async getBranches(query?: {[key: string]: string}) {
-		if (query && query.who && query.tags !== undefined) {
-			Session.cacheUserTags(query.who, new Set(query.tags.split(',').filter(Boolean)))
+	private static tagsFromQuery(query: Query): Set<string> {
+		return new Set((query.tags || '').split(',').filter(Boolean))
+	}
+
+	private static requireIdentity(query?: Query): OperationReturnType | null {
+		return query && query.tags !== undefined
+			? null
+			: {statusCode: 400, message: 'Missing caller identity'}
+	}
+
+	private async getBranches(query?: Query) {
+		const noIdentity = IPC.requireIdentity(query)
+		if (noIdentity) {
+			return noIdentity
+		}
+		if (query!.who) {
+			Session.cacheUserTags(query!.who, IPC.tagsFromQuery(query!))
 		}
 
 		const status = new Status(START_TIME, this.robo.VERSION_STRING, this.ipcLogger)
@@ -124,22 +140,31 @@ export class IPC {
 			}))
 		}
 
+		status.restrictToUser(IPC.tagsFromQuery(query!))
+
 		return { ...OPERATION_SUCCESS, data: status }
 	}
 
-	private async getBranch(botname: string, branchname: string) {
+	private async getBranch(botname: string, branchname: string, query?: Query) {
+		const noIdentity = IPC.requireIdentity(query)
+		if (noIdentity) {
+			return noIdentity
+		}
+
 		const status = new Status(START_TIME, this.robo.VERSION_STRING, this.ipcLogger)
 		botname = botname.toUpperCase()
 		branchname = branchname.toUpperCase()
 
 		const graphBot = this.robo.graphBots.get(botname)
-		
+
 		if (graphBot) {
 			const branch = graphBot.branchGraph.getBranch(branchname)
 			if (branch) {
 				await status.addBranch(branch)
 			}
 		}
+
+		status.restrictToUser(IPC.tagsFromQuery(query!))
 
 		return { ...OPERATION_SUCCESS, data: status }
 	}
@@ -243,12 +268,42 @@ export class IPC {
 		return { ...OPERATION_SUCCESS, data: workspaces } 
 	}
 
-	private getPersistence(botname: string): OperationReturnType {
-		const dump = this.robo.dumpSettingsForBot(botname)
-		if (dump) {
-			return { ...OPERATION_SUCCESS, data: dump } 
+	private getPersistence(botname: string, query?: Query): OperationReturnType {
+		const noIdentity = IPC.requireIdentity(query)
+		if (noIdentity) {
+			return noIdentity
 		}
-		return {statusCode: 400, message: `Unknown bot '${botname}'`}
+
+		const dump = this.robo.dumpSettingsForBot(botname)
+		if (!dump) {
+			return {statusCode: 400, message: `Unknown bot '${botname}'`}
+		}
+
+		const map = this.robo.getBranchGraph(botname)
+		if (!map) {
+			return {statusCode: 400, message: `Unknown bot '${botname}'`}
+		}
+
+		const tags = IPC.tagsFromQuery(query!)
+		const visible: {[key: string]: any} = {}
+		for (const key of Object.keys(dump)) {
+			const branch = map.getBranch(key)
+			if (!branch) {
+				if (key === 'version') {
+					visible[key] = dump[key]
+				}
+				continue
+			}
+			if (Status.includeBranch(branch.visibility, tags, this.ipcLogger)) {
+				visible[key] = dump[key]
+			}
+		}
+
+		if (Object.keys(visible).filter(k => k !== 'version').length === 0) {
+			return {statusCode: 400, message: `Unknown bot '${botname}'`}
+		}
+
+		return { ...OPERATION_SUCCESS, data: visible }
 	}
 
 
@@ -578,6 +633,10 @@ export class IPC {
 		let branch = map.getBranch(nodeName)
 		if (!branch) {
 			return {statusCode: 404, message: 'Could not find node ' + nodeName}
+		}
+
+		if (!Status.includeBranch(branch.visibility, IPC.tagsFromQuery(query), this.ipcLogger)) {
+			return {statusCode: 404, message: 'Could not find bot ' + botname}
 		}
 
 		if (!branch.isMonitored) {

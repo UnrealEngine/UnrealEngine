@@ -912,7 +912,12 @@ class RoboWebApp implements AppInterface {
 			throw new Error('Secure call but no auth data?')
 		}
 
-		const branchStatus: OperationReturnType | null = await this.sendMessage('getBranch', [botname, branchname])
+		const branchStatus: OperationReturnType | null =
+			await this.sendMessage('getBranch', [botname, branchname, this.getQueryFromSecure()])
+
+		if (branchStatus && branchStatus.statusCode !== 200) {
+			return {statusCode: branchStatus.statusCode, message: branchStatus.message}
+		}
 
 		// sendMessage succeeds
 		if (branchStatus) {
@@ -1038,16 +1043,16 @@ class RoboWebApp implements AppInterface {
 		return this.sendMessage('sendTestDirectMessage', [user])
 	}
 
-	@SecureHandler('GET', '/debug/persistence/*')
+	@SecureHandler('GET', '/debug/persistence/*', {requiredTags: ['fte']})
 	async getPersistence(botname: string) {
 		// hack in query here
 		if (botname === 'branches-requests') {
 			return branchesRequests
 		}
 
-		const result = await this.sendMessage('getPersistence', [botname])
+		const result = await this.sendMessage('getPersistence', [botname, this.getQueryFromSecure()])
 		if (!result.data) {
-			throw new Error("unexpected data format")
+			return {statusCode: result.statusCode || 400, message: result.message || 'unexpected data format'}
 		}
 		return result.data
 	}

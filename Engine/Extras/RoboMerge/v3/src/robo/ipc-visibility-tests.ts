@@ -1,0 +1,353 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Branch visibility is applied in the IPC layer, so these tests drive
+// IPC.handle rather than Status.restrictToUser directly. That distinction is the
+// point: a test of the helper alone would still pass if someone removed the call
+// to it from getBranches, which is exactly the defect this change fixes —
+// the rule used to live in the web process, where a caller could simply not
+// apply it.
+
+import { ContextualLogger } from '../common/logger'
+import { IPC } from './ipc'
+import { Status } from './status'
+
+const colors = require('colors')
+colors.enable()
+colors.setTheme(require('colors/themes/generic-logging.js'))
+
+// Enough of a Branch for Status.addBranch: makeBranchDef copies every truthy
+// property, addBranch reads parent.botname, and a null `bot` takes the
+// no-running-bot path that sets display_name.
+function fakeBranch(botname: string, name: string, visibility: string | string[]) {
+	return {
+		parent: {botname},
+		name,
+		displayName: name,
+		visibility,
+		isMonitored: true,
+		bot: null
+	}
+}
+
+// Enough of a GraphBot for getBranches: it reports its own bot state and
+// exposes a branch list.
+function fakeGraphBot(botname: string, branches: any[]) {
+	return {
+		applyStatus: (status: Status) => status.reportBotState(botname, {} as any),
+		branchGraph: {
+			branches,
+			getBranch: (name: string) => branches.find(b => b.name.toUpperCase() === name.toUpperCase())
+		}
+	}
+}
+
+function fakeRobo() {
+	const bots = new Map<string, any>([
+		['PUBLIC', fakeGraphBot('PUBLIC', [fakeBranch('PUBLIC', 'Main', 'all')])],
+		['RESTRICTED', fakeGraphBot('RESTRICTED', [fakeBranch('RESTRICTED', 'Main', ['fte'])])],
+		['HIDDEN', fakeGraphBot('HIDDEN', [fakeBranch('HIDDEN', 'Main', 'none')])],
+		// Two branches under one bot, one visible to everyone and one not. Without
+		// this, "keep the bot when any branch survives" and "drop the bot when any
+		// branch is hidden" produce identical results and the pruning criterion is
+		// untestable.
+		['MIXED', fakeGraphBot('MIXED', [
+			fakeBranch('MIXED', 'Open', 'all'),
+			fakeBranch('MIXED', 'Closed', ['fte'])
+		])],
+		// No visibility at all. Must fail closed rather than read as unrestricted.
+		['UNSET', fakeGraphBot('UNSET', [fakeBranch('UNSET', 'Main', undefined as any)])]
+	])
+	return {graphBots: bots, VERSION_STRING: 'test'} as any
+}
+
+// A Status crosses the process boundary as JSON (watchdog.ts fork/child.send), so
+// anything the web process reads off it must be an own enumerable property.
+// Asserting against the live in-process object instead would pass even if the
+// field became non-enumerable, private, or a getter — which is the one property
+// this whole mechanism depends on.
+function overIPC(result: any) {
+	return JSON.parse(JSON.stringify(result))
+}
+
+
+// doOperation needs a branch with a live bot attached, which the read fixtures
+// deliberately lack. pausedNodes records what actually reached the bot, so a
+// refused operation can be told apart from one that was allowed through and
+// happened to fail.
+const pausedNodes: string[] = []
+
+function fakeOpBranch(botname: string, name: string, visibility: string | string[]) {
+	const ipcControls = {
+		pause: (_info: any) => { pausedNodes.push(`${botname}:${name}`) },
+		unpause: () => {},
+		isAvailable: true
+	}
+	const bot: any = {
+		isRunning: true,
+		pause: (_msg: string, _who: string) => { pausedNodes.push(`${botname}:${name}`) },
+		getIPCControls: () => ipcControls,
+		getImmediateEdge: (_edge: string) => ({getIPCControls: () => ipcControls})
+	}
+	return {
+		parent: {botname},
+		name,
+		displayName: name,
+		visibility,
+		isMonitored: true,
+		bot
+	}
+}
+
+function fakeRoboForOps() {
+	const graphs = new Map<string, any>()
+	for (const [botname, visibility] of [['RESTRICTED', ['fte']], ['HIDDEN', 'none']] as [string, any][]) {
+		const branches = [fakeOpBranch(botname, 'Main', visibility)]
+		graphs.set(botname, {branches, getBranch: (n: string) => branches.find(b => b.name.toUpperCase() === n.toUpperCase())})
+	}
+	return {
+		getBranchGraph: (name: string) => graphs.get(name.toUpperCase()) || null,
+		graphBots: new Map(),
+		VERSION_STRING: 'test'
+	} as any
+}
+
+
+// getPersistence reads settings.object, which is keyed by node name, plus a
+// version marker that is not a node.
+function fakeRoboForPersistence() {
+	const branchesFor: {[bot: string]: any[]} = {
+		MIXED: [fakeBranch('MIXED', 'Open', 'all'), fakeBranch('MIXED', 'Closed', ['fte'])],
+		HIDDEN: [fakeBranch('HIDDEN', 'Main', 'none')]
+	}
+	const dumps: {[bot: string]: any} = {
+		MIXED: {version: '3.3.0', Open: {queuedCls: [1]}, Closed: {queuedCls: [2]}},
+		HIDDEN: {version: '3.3.0', Main: {queuedCls: [3]}}
+	}
+	return {
+		dumpSettingsForBot: (name: string) => dumps[name.toUpperCase()],
+		getBranchGraph: (name: string) => {
+			const branches = branchesFor[name.toUpperCase()]
+			return branches
+				? {branches, getBranch: (n: string) => branches.find(b => b.name.toUpperCase() === n.toUpperCase())}
+				: null
+		},
+		graphBots: new Map(),
+		VERSION_STRING: 'test'
+	} as any
+}
+
+export async function runTests(parentLogger: ContextualLogger) {
+	const logger = parentLogger.createChild('IPCVisibility')
+
+	let fails = 0
+	let assertions = 0
+	let testName = ''
+	const assert = (cond: boolean, msg: string) => {
+		if (!cond) {
+			logger.error(`"${testName}" failed: ${colors.error(msg)}`)
+			++fails
+		}
+		++assertions
+	}
+
+	const ipc = new IPC(fakeRobo())
+	const queryFor = (tags: string) => ({who: 'test.user', tags})
+	// Deliberately not tolerant of a missing payload: `(x || [])` would make every
+	// "sees nothing" assertion pass when the operation returned an error or nothing
+	// at all, which is how a broken endpoint looks identical to a filtered one.
+	const branchesIn = (result: any) => {
+		const data = overIPC(result).data
+		assert(!!data && Array.isArray(data.allBranches), 'result carries an allBranches array')
+		return data.allBranches
+	}
+	const botsIn = (result: any) => branchesIn(result).map((b: any) => b.bot).sort()
+
+	testName = 'getBranches filters by the caller tags'
+	const tagless = await ipc.handle({name: 'getBranches', args: [queryFor('')]})
+	assert(tagless.statusCode === 200, `status ${tagless.statusCode}`)
+	assert(botsIn(tagless).join(',') === 'MIXED,PUBLIC',
+		`a caller with no tags sees only visibility:'all', saw [${botsIn(tagless)}]`)
+
+	const fte = await ipc.handle({name: 'getBranches', args: [queryFor('fte')]})
+	assert(botsIn(fte).join(',') === 'MIXED,MIXED,PUBLIC,RESTRICTED',
+		`an fte caller sees 'all' and ['fte'] but never 'none', saw [${botsIn(fte)}]`)
+
+	const other = await ipc.handle({name: 'getBranches', args: [queryFor('wex,eos')]})
+	assert(botsIn(other).join(',') === 'MIXED,PUBLIC',
+		`unrelated tags grant nothing extra, saw [${botsIn(other)}]`)
+
+	testName = 'a caller with no identity is refused, not quietly filtered'
+	// Refusing beats returning the least-privileged subset: a caller that forgets
+	// the query gets a visible error instead of a plausible-looking partial graph.
+	const noQuery = await ipc.handle({name: 'getBranches', args: []})
+	assert(noQuery.statusCode === 400, `no query status ${noQuery.statusCode}`)
+	assert(!noQuery.data, 'a refused call carries no branch data')
+	const emptyTags = await ipc.handle({name: 'getBranches', args: [{who: 'test.user'}]})
+	assert(emptyTags.statusCode === 400, 'a query without tags is refused')
+	// An empty tag string is a real tagless user, not a missing identity.
+	assert((await ipc.handle({name: 'getBranches', args: [queryFor('')]})).statusCode === 200,
+		'an empty tags string is an identity, and is served')
+
+	testName = 'bot states are pruned to the visible bots'
+	const states = (result: any) => overIPC(result).data.botStates.map((s: any[]) => s[0]).sort()
+	assert(states(tagless).join(',') === 'MIXED,PUBLIC',
+		`a hidden bot's state must not survive, saw [${states(tagless)}]`)
+	assert(states(fte).join(',') === 'MIXED,PUBLIC,RESTRICTED', `fte bot states [${states(fte)}]`)
+
+	testName = 'getBranch filters the single branch it returns'
+	const hidden = await ipc.handle({name: 'getBranch', args: ['HIDDEN', 'Main', queryFor('fte')]})
+	assert(botsIn(hidden).length === 0, `a hidden branch must not be returned, saw [${botsIn(hidden)}]`)
+
+	const restricted = await ipc.handle({name: 'getBranch', args: ['RESTRICTED', 'Main', queryFor('')]})
+	assert(botsIn(restricted).length === 0, 'a restricted branch is withheld from a tagless caller')
+
+	const permitted = await ipc.handle({name: 'getBranch', args: ['RESTRICTED', 'Main', queryFor('fte')]})
+	assert(botsIn(permitted).join(',') === 'RESTRICTED', 'a permitted branch is returned')
+
+	const publicBranch = await ipc.handle({name: 'getBranch', args: ['PUBLIC', 'Main', queryFor('')]})
+	assert(botsIn(publicBranch).join(',') === 'PUBLIC', "a visibility:'all' branch needs no tags")
+
+	testName = 'getBranch with no identity is refused'
+	const noQueryBranch = await ipc.handle({name: 'getBranch', args: ['RESTRICTED', 'Main']})
+	assert(noQueryBranch.statusCode === 400, `no-query getBranch status ${noQueryBranch.statusCode}`)
+	assert(!noQueryBranch.data, 'a refused getBranch carries no branch data')
+
+	// The filter moved out of getForUser, so the signal it derived from the
+	// unfiltered list has to survive the move — otherwise the dashboard cannot
+	// tell "you may see nothing" from "there is nothing".
+	testName = 'insufficientPrivelege survives filtering in the bot process'
+	const taglessView = Status.fromIPC(overIPC(tagless), logger)
+		.getForUser({user: 'test.user', displayName: 'Test User', tags: new Set<string>()})
+	assert(taglessView.branches.map(b => b.bot).sort().join(',') === 'MIXED,PUBLIC',
+		`the tagless view keeps the 'all' branches, saw [${taglessView.branches.map(b => b.bot)}]`)
+	assert(taglessView.insufficientPrivelege !== true,
+		'a caller who can see a branch is not insufficiently privileged')
+
+	const nothingVisible = await ipc.handle({name: 'getBranch', args: ['HIDDEN', 'Main', queryFor('fte')]})
+	const nothingView = Status.fromIPC(overIPC(nothingVisible), logger)
+		.getForUser({user: 'test.user', displayName: 'Test User', tags: new Set(['fte'])})
+	assert(nothingView.branches.length === 0, 'nothing survived the filter')
+	assert(nothingView.insufficientPrivelege === true,
+		'a caller filtered down to nothing must still be reported as insufficiently privileged')
+
+	testName = 'a mixed bot keeps its state when only some branches are visible'
+	// The criterion is "keep the bot if any branch survives", not "drop the bot if
+	// any branch is hidden". Only a bot with two differently-visible branches can
+	// tell those apart.
+	const mixedVisible = branchesIn(tagless).filter((b: any) => b.bot === 'MIXED')
+	assert(mixedVisible.length === 1, `MIXED contributes one visible branch, saw ${mixedVisible.length}`)
+	assert(mixedVisible[0].def.name === 'Open', `the visible one is Open, saw ${mixedVisible[0].def.name}`)
+	assert(states(tagless).includes('MIXED'),
+		'a bot with one visible branch keeps its state - dropping it loses aliases and lastError')
+
+	testName = 'a branch with no visibility set is withheld'
+	assert(!botsIn(tagless).includes('UNSET'), 'unset visibility must not read as unrestricted')
+	assert(!botsIn(fte).includes('UNSET'), 'unset visibility is not granted by holding a tag either')
+
+	testName = 'an empty graph is not mistaken for a filtered one'
+	// Without the second half of the flag's guard, an empty instance reports the
+	// caller as insufficiently privileged and the dashboard claims bots are running.
+	const emptyIpc = new IPC({graphBots: new Map(), VERSION_STRING: 'test'} as any)
+	const empty = await emptyIpc.handle({name: 'getBranches', args: [queryFor('fte')]})
+	assert(overIPC(empty).data.filteredToNothing === false, 'an empty graph must not set the flag')
+	const emptyView = Status.fromIPC(overIPC(empty), logger)
+		.getForUser({user: 'test.user', displayName: 'Test User', tags: new Set(['fte'])})
+	assert(emptyView.insufficientPrivelege !== true,
+		'nothing running is not the same as nothing permitted')
+
+	testName = 'a getBranches caller permitted none of several branches'
+	// The only path that surfaces insufficientPrivelege to a real user.
+	const restrictedOnly = new IPC({
+		graphBots: new Map<string, any>([
+			['RESTRICTED', fakeGraphBot('RESTRICTED', [fakeBranch('RESTRICTED', 'Main', ['fte'])])],
+			['HIDDEN', fakeGraphBot('HIDDEN', [fakeBranch('HIDDEN', 'Main', 'none')])]
+		]),
+		VERSION_STRING: 'test'
+	} as any)
+	const allHidden = await restrictedOnly.handle({name: 'getBranches', args: [queryFor('')]})
+	assert(branchesIn(allHidden).length === 0, 'the caller sees no branches')
+	assert(overIPC(allHidden).data.filteredToNothing === true, 'filteredToNothing is set')
+	const allHiddenView = Status.fromIPC(overIPC(allHidden), logger)
+		.getForUser({user: 'test.user', displayName: 'Test User', tags: new Set<string>()})
+	assert(allHiddenView.insufficientPrivelege === true,
+		'a caller permitted none of several branches must be told so')
+
+	// Writes are governed by the same rule. A caller who cannot see a branch must
+	// not be able to pause it, retry it, or force its last CL.
+	testName = 'node operations are refused on a branch the caller cannot see'
+	const opIpc = new IPC(fakeRoboForOps())
+	const pauseHidden = await opIpc.handle({name: 'doNodeOp',
+		args: ['HIDDEN', 'Main', 'pause', {...queryFor('fte'), msg: 'stop'}]})
+	assert(pauseHidden.statusCode === 404, `pausing a hidden bot returned ${pauseHidden.statusCode}`)
+	assert(!pausedNodes.includes('HIDDEN:Main'), 'a refused pause must not reach the bot')
+
+	const pauseRestricted = await opIpc.handle({name: 'doNodeOp',
+		args: ['RESTRICTED', 'Main', 'pause', {...queryFor(''), msg: 'stop'}]})
+	assert(pauseRestricted.statusCode === 404, 'a tagless caller cannot pause a restricted bot')
+	assert(!pausedNodes.includes('RESTRICTED:Main'), 'a refused pause must not reach the bot')
+
+	testName = 'the refusal does not confirm the bot exists'
+	const unknownBot = await opIpc.handle({name: 'doNodeOp',
+		args: ['NOSUCHBOT', 'Main', 'pause', {...queryFor('fte'), msg: 'stop'}]})
+	// The messages differ only by the name the caller supplied, so the property is
+	// that the hidden case uses the unknown-BOT wording rather than the
+	// unknown-NODE wording: nothing in the reply reveals that HIDDEN exists.
+	assert(unknownBot.statusCode === pauseHidden.statusCode, 'same status for hidden and absent')
+	assert(pauseHidden.message === 'Could not find bot HIDDEN',
+		`a hidden bot must answer as an absent bot, saw "${pauseHidden.message}"`)
+	assert(!pauseHidden.message.includes('node'),
+		'the refusal must not mention the node, which would confirm the bot resolved')
+
+	testName = 'permitted node operations still reach the bot'
+	const pausePermitted = await opIpc.handle({name: 'doNodeOp',
+		args: ['RESTRICTED', 'Main', 'pause', {...queryFor('fte'), msg: 'stop'}]})
+	assert(pausePermitted.statusCode !== 404, `a permitted pause returned ${pausePermitted.statusCode}`)
+	assert(pausedNodes.includes('RESTRICTED:Main'), 'a permitted pause reaches the bot')
+
+	testName = 'edge operations are refused on a branch the caller cannot see'
+	const edgeHidden = await opIpc.handle({name: 'doEdgeOp',
+		args: ['HIDDEN', 'Main', 'Dev', 'pause', {...queryFor('fte'), msg: 'stop'}]})
+	assert(edgeHidden.statusCode === 404, `an edge op on a hidden bot returned ${edgeHidden.statusCode}`)
+
+	// The persisted state is keyed by node, so it is filtered per node rather than
+	// refused wholesale: a caller may legitimately see some of a bot's nodes.
+	testName = 'persisted state is filtered per node'
+	const persistIpc = new IPC(fakeRoboForPersistence())
+	const mixedDump = await persistIpc.handle({name: 'getPersistence', args: ['MIXED', queryFor('')]})
+	assert(mixedDump.statusCode === 200, `persistence status ${mixedDump.statusCode}`)
+	assert(Object.keys(mixedDump.data).sort().join(',') === 'Open,version',
+		`a tagless caller sees only the open node, saw [${Object.keys(mixedDump.data).sort()}]`)
+
+	const mixedForFte = await persistIpc.handle({name: 'getPersistence', args: ['MIXED', queryFor('fte')]})
+	assert(Object.keys(mixedForFte.data).sort().join(',') === 'Closed,Open,version',
+		`an fte caller sees both nodes, saw [${Object.keys(mixedForFte.data).sort()}]`)
+
+	testName = 'persisted state of a wholly hidden bot reads as an unknown bot'
+	const hiddenDump = await persistIpc.handle({name: 'getPersistence', args: ['HIDDEN', queryFor('fte')]})
+	assert(!hiddenDump.data, 'no data for a bot the caller cannot see')
+	const absentDump = await persistIpc.handle({name: 'getPersistence', args: ['NOSUCHBOT', queryFor('fte')]})
+	assert(hiddenDump.statusCode === absentDump.statusCode
+		&& hiddenDump.message === `Unknown bot 'HIDDEN'`
+		&& absentDump.message === `Unknown bot 'NOSUCHBOT'`,
+		'a hidden bot and an absent bot answer with the same wording')
+
+	testName = 'persistence requires an identity'
+	const noIdDump = await persistIpc.handle({name: 'getPersistence', args: ['MIXED']})
+	assert(noIdDump.statusCode === 400 && !noIdDump.data, 'no identity, no persisted state')
+
+	testName = 'the second pass in the web layer changes nothing'
+	// getForUser still runs on the REST path. Over an already-filtered status it
+	// must be a no-op, or the two layers disagree.
+	const fteView = Status.fromIPC(overIPC(fte), logger)
+		.getForUser({user: 'test.user', displayName: 'Test User', tags: new Set(['fte'])})
+	assert(fteView.branches.map(b => b.bot).sort().join(',') === 'MIXED,MIXED,PUBLIC,RESTRICTED',
+		`the second pass must preserve the set, saw [${fteView.branches.map(b => b.bot)}]`)
+
+	if (fails === 0) {
+		logger.info(`IPC visibility tests passed (${assertions} assertions)`)
+	}
+	else {
+		logger.error(`IPC visibility tests: ${fails} failure(s) across ${assertions} assertions`)
+	}
+	return fails
+}
