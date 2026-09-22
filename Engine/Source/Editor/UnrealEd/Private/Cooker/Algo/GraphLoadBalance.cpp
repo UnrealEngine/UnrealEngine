@@ -9,7 +9,6 @@
 #include "HAL/PlatformTime.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
 #include "Packing.h"
 #include "SortSpecialCases.h"
@@ -31,6 +30,8 @@ public:
 	void LoadBalance();
 
 private:
+	struct FMergeCluster;
+
 	/**
 	 * Roots and vertices in a cluster of vertices, which is a transitively-closed set of vertices that should be
 	 * assigned to a bucket as a group.
@@ -56,48 +57,62 @@ private:
 		void CalculateSize(TConstArrayView<FCluster> Clusters);
 	};
 
-	/** Helper enum for SplitCluster. Types of estimations for the results of merging a root into a cluster. */
-	enum class EEstimationType
-	{
-		Exact,
-		TightUpperBound,
-		LooseUpperBoundUniformIncrease,
-	};
 	/**
 	 * Helper struct for SplitCluster. Records metrics about the results of a merge between a root's reachable vertices
-	 * and a cluster's accumulated vertices. Calculating the merge is too expensive, and even updating estimates for
-	 * the merge results for every root after every decision is too expensive, so this struct supports multiple levels
-	 * of estimation.
+	 * and a cluster's accumulated vertices.
 	 */
 	struct FRootAndClusterMergeData
 	{
 		/** The root being merged. Note the cluster being merged is implicit - the owner of this mergedata. */
 		FVertex Root = Algo::Graph::InvalidVertex;
 		/**
-		 * UpperBound for how many vertices will reduce when merging this cluster.
+		 * Count of how many vertices will reduce when merging this cluster, last calculated when ClusterSize
+		 * was equal to ClusterSizeWhenCalculated.
 		 * The definition of a vertex reducing is that it exists in both the cluster and the root and will therefore
 		 * not cause an increase in cluster size when the two are merged.
-		 * This field is an exact value rather than an estimate if bExact is true. It can be modified upwards based
-		 * on changes to the size of the cluster.
 		 */
-		int32 ReductionUpperBound = 0;
-		/** Number of vertices in the root being merged. Copied here for spatial locality of the data when sorting. */
+		int32 ReductionValueWhenCalculated = 0;
+		/** Number of vertices in the root being merged. Copied here for locality of the data when comparing. */
 		int32 RootSize = 0;
-		/** The size the cluster had the last time we estimated or modified ReductionUpperBound. */
-		int32 ClusterSizeWhenEstimated = 0;
-		/**
-		 * The value of ReductionUpperBound the last time we calculated reduction exactly. Used in combination with
-		 * the cluster's RootReductions list to recalculate the exact reduction without needing to compare vertices.
-		 */
-		int32 PreviousExactEstimate = 0;
-		/** Whether ReductionUpperBound is known to be exact or is an upperbound estimate. */
-		bool bExact = false;
+		/** The size the cluster had the last time we calculated ReductionValueWhenCalculated. */
+		int32 ClusterSizeWhenCalculated = 0;
 
 		/**
-		 * Return whether A is a worse merge (e.g. lower reduction value) than B. We sort merges from worst to best
-		 * so we can pop the best merge off the back of a TArray without any shifts.
+		 * Return whether the MergeData knows its exact reduction value for its cluster. The alternative is it has
+		 * to use an estimate from a previous calculation.
 		 */
-		static bool IsWorse(const FRootAndClusterMergeData& A, const FRootAndClusterMergeData& B);
+		bool IsExact(const FMergeCluster& Cluster) const;
+
+		/**
+		 * Return whether A is a better merge (e.g. higher reduction value) than B.
+		 * It compares a synthetic variable: The number of cluster vertices that the merge of each root DOES NOT
+		 * reduce; lower values are better. The more direct value to compare would be the number of cluster vertices
+		 * that each merge DOES reduce, higher values are better, but we use the synthetic DOES NOT reduce value
+		 * because it allows us to use a cheap algorithm.
+		 *
+		 * The cheap algorithm:
+		 * If we exactly measure the reduce count of A when the cluster has N vertices, and then we add dN other
+		 * vertices to the cluster due to merging other roots, we calculate an upper bound for the reduction value of
+		 * A, without the need to compare the lists of vertices, by assuming A's list of vertices includes every added
+		 * vertex, so the new value of A's reduction is A's old value + dN. If we have calculated B's current
+		 * reduction value exactly, and it is already a better reducer (higher reduction value) than A, then we can
+		 * reject A as the best merge and skip calculating its exact value.
+		 *
+		 * The usefulness of the DOES NOT reduce synthetic metric:
+		 * The exact count:
+		 *     OldExactNotReduction == SizeCluster - OldExactReduction.
+		 * The estimated count of NotReduction, after dN is added to SizeCluster and we assume ExactReduction up by
+		 * the same amount, is
+		 *     NewEstimateNotReduction == SizeCluster + dN - (OldExactReduction + dN)
+		 *                             == SizeCluster - OldExactReduction
+		 *                             == OldExactNotReduction
+		 * So the estimate does not change as the cluster size increases.
+		 *
+		 * This lets us use a heap-based sorting algorithm, and calculate exact values at the top of the heap while
+		 * never updating most values lower in the heap; only the few that bubble up to the top of the heap need to be
+		 * updated.
+		 */
+		static bool IsBetter(const FRootAndClusterMergeData& A, const FRootAndClusterMergeData& B);
 	};
 
 	/** Helper struct for SplitCluster. Data about one of the clusters we are building up by merging root vertices. */
@@ -114,10 +129,10 @@ private:
 		 */
 		TArray<int32> RootReductions;
 		/**
-		 * An array of the mergedatas for merging every remaining root into the cluster.
-		 * The array is sorted from worst to best estimated merge results. After each new root is committed we pop the
-		 * root's mergedata off the end, and do some work to update the estimates for the remaining roots and restore
-		 * the sortedness of the array.
+		 * A heap (see FRootAndClusterMergeData::IsBetter) of the mergedatas for merging every remaining root into
+		 * the cluster, with the best estimated merge at the top. After each new root is committed, the next call to
+		 * UpdateClusterMergeDatas pops that committed root off of the heap and resolves the new top candidate to an
+		 * exact value, calculating as few as possible of the new exact values of the other roots in the heap.
 		 */
 		TArray<FRootAndClusterMergeData> MergeDatas;
 
@@ -155,7 +170,10 @@ private:
 	void CreateBucketClusters(TConstArrayView<FBucket> Buckets, TConstArrayView<FCluster> Clusters,
 		TArray<FCluster>& OutBuckets);
 	TArray<FLoadBalanceBuilder::FCluster> SplitCluster(FCluster&& InCluster, int32 SplitSize, int32 DesiredSizeSpread);
-	/** After growing the cluster, update estimates in the cluster's sorted list of MergeDatas and resort the list. */
+	/**
+	 * After growing the cluster, resolve the heap's top candidate to an exact value, refining and re-heapifying
+	 * as needed until the top of the heap is confirmed exact and confirmed better than the rest of the heap.
+	 */
 	void UpdateClusterMergeDatas(FMergeCluster& Cluster, TBitArray<>& RootAssigned);
 	/**
 	 * Merges the vertices of the given cluster and root, optionally stores the merged results in cluster, and returns the
@@ -163,11 +181,10 @@ private:
 	 */
 	int32 CalculateMergeResults(FMergeCluster& Cluster, FVertex Root, bool bWriteResultsToCluster);
 	/**
-	 * Update the estimate for the given mergedata in the given cluster, using the given estimatetype, after growing
-	 * the cluster. Report whether the update changed the ReductionUpperBound.
+	 * Update the reduction value for the given mergedata in the given cluster, if its value is stale because the
+	 * cluster has grown.
 	 */
-	void UpdateMergeDataEstimate(FMergeCluster& Cluster, FRootAndClusterMergeData& MergeData,
-		EEstimationType EstimationType, bool& bOutEstimateWasModified);
+	void UpdateMergeDataReductionValue(FMergeCluster& Cluster, FRootAndClusterMergeData& MergeData);
 
 	TConstArrayView<TConstArrayView<FVertex>> Graph;
 	TConstArrayView<TConstArrayView<FVertex>> TransposeGraph;
@@ -185,7 +202,6 @@ private:
 	TBitArray<> RootInReachableByRootSet;
 	TBitArray<> VisitedScratch;
 	TArray<FVertex> StackScratch;
-	TArray<FRootAndClusterMergeData> UpdateMergeScratch;
 	TArray<TArray<FVertex>>& Assignments;
 	TArray<TArray<FVertex>>& RootAssignments;
 	int32 NumBuckets;
@@ -625,7 +641,6 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 		ReachableByRootGraph.Empty();
 		ReachableByRootGraphBuffer.Empty();
 		RootInReachableByRootSet.Empty();
-		UpdateMergeScratch.Empty();
 	};
 
 	// Create RootAssigned arraymap to specify whether each root is assigned
@@ -672,11 +687,14 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 				FRootAndClusterMergeData& MergeData = MergeDatas.Emplace_GetRef();
 				MergeData.Root = Root;
 				MergeData.RootSize = ReachabilityGraph[Root].Num();
-				bool bModified;
-				UpdateMergeDataEstimate(Cluster, MergeData, EEstimationType::TightUpperBound, bModified);
+				MergeData.ClusterSizeWhenCalculated = 0;
+				MergeData.ReductionValueWhenCalculated = 0;
+				// This will only change the value for the first cluster; other clusters remain at
+				// ClusterSizeWhenCalculated==0 and ReductionValueWhenCalculated==0.
+				UpdateMergeDataReductionValue(Cluster, MergeData);
 			}
 		}
-		Algo::Sort(MergeDatas, FRootAndClusterMergeData::IsWorse);
+		MergeDatas.Heapify(FRootAndClusterMergeData::IsBetter);
 	}
 
 	// The main loop: on each iteration of the loop find and execute the best move of a root into a cluster,
@@ -719,16 +737,16 @@ TArray<FLoadBalanceBuilder::FCluster> FLoadBalanceBuilder::SplitCluster(FCluster
 		for (FMergeCluster& Cluster : Clusters)
 		{
 			// The root that gives the best reduction (shares the highest number of vertices with the cluster's
-			// existing vertices) has been placed into Cluster.MergeDatas.Last. Add a selection data that records
+			// existing vertices) has been placed into Cluster.MergeDatas.HeapTop. Add a selection data that records
 			// the values relevant to our selection metric (Reduction and SizeSpread) if we take it.
-			FRootAndClusterMergeData& MergeData = Cluster.MergeDatas.Last();
+			FRootAndClusterMergeData& MergeData = Cluster.MergeDatas.HeapTop();
 			FClusterMergeSelectionData& SelectionData = SelectionDatas.Emplace_GetRef();
 			SelectionData.Root = MergeData.Root;
 			SelectionData.Cluster = &Cluster;
 
 			int32 OldSize = Cluster.VertexInClusterCount;
-			check(MergeData.bExact && MergeData.ClusterSizeWhenEstimated == OldSize);
-			SelectionData.Reduction = MergeData.ReductionUpperBound;
+			check(MergeData.IsExact(Cluster));
+			SelectionData.Reduction = MergeData.ReductionValueWhenCalculated;
 			SelectionData.NewSize = OldSize + MergeData.RootSize - SelectionData.Reduction;
 
 			int32 NewMaximum = FMath::Max(MaxClusterSize, SelectionData.NewSize);
@@ -801,137 +819,48 @@ void FLoadBalanceBuilder::UpdateClusterMergeDatas(FMergeCluster& Cluster, TBitAr
 	TArray<FRootAndClusterMergeData>& MergeDatas = Cluster.MergeDatas;
 	check(!MergeDatas.IsEmpty());
 
-	int32 OriginalMergeDataNum = MergeDatas.Num();
-	int32 RemovedMergedDataNum = 0;
-
-	// Pop mergedatas for completed roots off the back of the list as we encounter them
-	// Set BestMergeData to the first mergedata found for a remaining root
-	FRootAndClusterMergeData BestMergeData = MergeDatas.Pop(EAllowShrinking::No);
-	while (RootAssigned[BestMergeData.Root])
-	{
-		++RemovedMergedDataNum;
-		check(!MergeDatas.IsEmpty()); // We only update when there are remaining roots, so it should never be empty
-		BestMergeData = MergeDatas.Pop(EAllowShrinking::No);
-	}
-
-	// Update the mergedata to get the exact value; usually this will be less than the upperbound and we need to
-	// compare exact values when choosing the best. The mergedata at the back of the list is the estimated best and
-	// is likely to be the actual best, so its a good first mergedata to make exact.
-	bool bModified;
-	UpdateMergeDataEstimate(Cluster, BestMergeData, EEstimationType::Exact, bModified);
-
-	// Collect all the mergedatas from the back of the list until we reach a point in the list where the
-	// (uniform-upperbound) estimates for all remaining mergedatas are worse than the (tighter-bound) estimate for
-	// the worst merge we've found so far.
-	UpdateMergeScratch.Reset(MergeDatas.Num());
-	TOptional<FRootAndClusterMergeData> WorstMergeData;
+	// MergeDatas is a heap ordered by IsBetter. The stored key used for the IsBetter calculation is the reverse of
+	// (ClusterSizeWhenCalculated - ReductionValueWhenCalculated): smaller values of that key are better. That key
+	// value may be stale; if so (@see FRootAndClusterMergeData::IsBetter), it is a lower bound on the true current
+	// value of that key, and therefore an upper bound on the IsBetter calculation. A stale entry can only look better
+	// than its true current value, never worse. This stale key does not change as we grow the cluster. Since the key
+	// is possibly stale and the true value might not be as promising as the key looks, we never use it for comparison
+	// against values in other clusters without first calling UpdateMergeDataReductionValue.
 	for (;;)
 	{
-		// Continue to pop off mergedatas for completed roots as we find them.
-		while (!MergeDatas.IsEmpty() && RootAssigned[MergeDatas.Last().Root])
+		// Pop mergedatas for completed roots off the top as we encounter them.
+		while (RootAssigned[MergeDatas.HeapTop().Root])
 		{
-			++RemovedMergedDataNum;
-			MergeDatas.Pop(EAllowShrinking::No);
-		}
-		if (MergeDatas.IsEmpty())
-		{
-			// This happens e.g. when only one root remains
-			break;
+			MergeDatas.HeapPopDiscard(FRootAndClusterMergeData::IsBetter, EAllowShrinking::No);
+			check(!MergeDatas.IsEmpty()); // We only update when there are remaining roots, so it should never be empty
 		}
 
-		// Compare the new end of the list. Update its estimate using LooseUpperBoundUniformIncrease.
-		// (1) This is the most conservative estimate, so if it's worse than any of the estimates or exact values we've
-		// found so far, we know its tighter estimate will also be worse.
-		// (2) This is a uniform estimate: it raises all up-to-date estimate types of all roots by the same amount.
-		// So since the roots from this point and earlier in the list were previously sorted by their estimate,
-		// the sort order will be unchanged even if we bring them all up-to-date with LooseUpperBoundUniformIncrease
-		// estimation, and further, their non-up-to-date value will be <= their up-to-date value.
-		//
-		// These two conditions are sufficient to guarantee that we don't have inspect mergedatas earlier in the list
-		// to correctly find the best merge or to resort the list once the end of the list has a worse estimate than
-		// our current worst.
+		// We can stop when the value at the top of the heap is exact; we know it is as good or better than the rest
+		// of the heap's exact or upperbound values due to the heap's comparison, and since all upperbounds are as good
+		// or better than their exact value, it is therefore as good or better than all the exact values as well. We
+		// thus have an exact value for the best root.
 		{
-			FRootAndClusterMergeData& CompareMergeData = MergeDatas.Last();
-			FRootAndClusterMergeData* WorstMergeDataPtr = WorstMergeData.IsSet() ?
-				&WorstMergeData.GetValue() : &BestMergeData;
-			UpdateMergeDataEstimate(Cluster, CompareMergeData, EEstimationType::LooseUpperBoundUniformIncrease,
-				bModified);
-			if (!FRootAndClusterMergeData::IsWorse(*WorstMergeDataPtr, CompareMergeData))
+			const FRootAndClusterMergeData& Top = MergeDatas.HeapTop();
+			if (Top.IsExact(Cluster))
 			{
-				break;
+				return;
 			}
 		}
 
-		// NewMergeData's most-conservative estimate is as good or better than the worst estimate we've found
-		// so far. Sort it into the (partially sorted) list of mergedatas we're collecting: either it's the best,
-		// or the worse, or it's in the otherwise-unsorted middle.
-		// Sorting the middle at the end is faster than sorting it as we go because it avoids shifts.
-		// NewMergeData doesn't get to count itself as the best unless its estimate has been made exact, but don't
-		// spend time making the estimate exact unless we have to.
-		FRootAndClusterMergeData NewMergeData = MergeDatas.Pop(EAllowShrinking::No);
+		// Pop the old top
+		FRootAndClusterMergeData Candidate;
+		MergeDatas.HeapPop(Candidate, FRootAndClusterMergeData::IsBetter, EAllowShrinking::No);
 
-		bool bIsNewBest = false;
-		bool bIsNewWorst = false;
-		// If WorstMergeData is not set then we already compared NewMergeData to BestMergeData above and do not
-		// need to redo the comparison
-		if (!WorstMergeData.IsSet() || FRootAndClusterMergeData::IsWorse(BestMergeData, NewMergeData))
-		{
-			// Change to the tighter estimate and recompare
-			UpdateMergeDataEstimate(Cluster, NewMergeData, EEstimationType::TightUpperBound, bModified);
-			// If the NewMergeData's value was not modified when we changed to a tighter estimate, then we
-			// know it is still better than the BestMergeData and we do not need to compare again
-			if (!bModified || FRootAndClusterMergeData::IsWorse(BestMergeData, NewMergeData))
-			{
-				// Change to the tightest estimate (the exact value) and recompare
-				UpdateMergeDataEstimate(Cluster, NewMergeData, EEstimationType::Exact, bModified);
-				bIsNewBest = !bModified || FRootAndClusterMergeData::IsWorse(BestMergeData, NewMergeData);
-			}
-			// NewMergeData was previously better than the worst mergedata, but we changed it to a TightUpperBound
-			// or Exact value so it might be worse now. It can't be worse than the worst if it's better than the best.
-			bIsNewWorst = !bIsNewBest && (!WorstMergeData.IsSet() || FRootAndClusterMergeData::IsWorse(NewMergeData, *WorstMergeData));
-		}
-		if (bIsNewBest)
-		{
-			if (!WorstMergeData.IsSet())
-			{
-				WorstMergeData.Emplace(MoveTemp(BestMergeData));
-			}
-			else
-			{
-				UpdateMergeScratch.Add(MoveTemp(BestMergeData));
-			}
-			BestMergeData = MoveTemp(NewMergeData);
-		}
-		else if (bIsNewWorst)
-		{
-			if (WorstMergeData.IsSet())
-			{
-				UpdateMergeScratch.Add(MoveTemp(*WorstMergeData));
-			}
-			WorstMergeData.Emplace(MoveTemp(NewMergeData));
-		}
-		else
-		{
-			UpdateMergeScratch.Add(MoveTemp(NewMergeData));
-		}
+		// Find the exact value of the old top, if not already exact.
+		UpdateMergeDataReductionValue(Cluster, Candidate);
+
+		// Push it back onto the heap with its new value. It might stay at the top if it's still the best, or it might
+		// go multiple levels down if its exact value is less than the upperbound of multiple values in the heap. That
+		// push down into the heap may be temporary, because it might turn out that the new top has a smaller exact
+		// value than its upper bound as well, and so once we calculate its new exact value it might go back down
+		// beneath the old top.
+		MergeDatas.HeapPush(MoveTemp(Candidate), FRootAndClusterMergeData::IsBetter);
 	}
-
-	// Push all the mergedatas we pulled off the list back onto the list, sorted from worst to best
-	if (WorstMergeData.IsSet())
-	{
-		MergeDatas.Add(*WorstMergeData);
-	}
-	if (!UpdateMergeScratch.IsEmpty())
-	{
-		Algo::Sort(UpdateMergeScratch, FRootAndClusterMergeData::IsWorse);
-		for (FRootAndClusterMergeData& Updated : UpdateMergeScratch)
-		{
-			MergeDatas.Add(MoveTemp(Updated));
-		}
-		UpdateMergeScratch.Reset();
-	}
-	MergeDatas.Add(MoveTemp(BestMergeData));
-	check(MergeDatas.Num() == OriginalMergeDataNum - RemovedMergedDataNum);
 }
 
 int32 FLoadBalanceBuilder::CalculateMergeResults(FMergeCluster& Cluster, FVertex Root, bool bWriteResultsToCluster)
@@ -970,90 +899,59 @@ int32 FLoadBalanceBuilder::CalculateMergeResults(FMergeCluster& Cluster, FVertex
 	return Reduction;
 }
 
-void FLoadBalanceBuilder::UpdateMergeDataEstimate(FMergeCluster& Cluster, FRootAndClusterMergeData& MergeData,
-	EEstimationType EstimationType, bool& bOutEstimateWasModified)
+void FLoadBalanceBuilder::UpdateMergeDataReductionValue(FMergeCluster& Cluster, FRootAndClusterMergeData& MergeData)
 {
-	int32 ClusterSize = Cluster.VertexInClusterCount;
-	MergeData.bExact = MergeData.bExact & (ClusterSize == MergeData.ClusterSizeWhenEstimated);
-	if (MergeData.bExact)
+	if (MergeData.IsExact(Cluster))
 	{
-		bOutEstimateWasModified = false;
 		return;
 	}
 
-	int32 PreviousReductionUpperBound = MergeData.ReductionUpperBound;
-	if (EstimationType == EEstimationType::Exact ||
-		(EstimationType != EEstimationType::LooseUpperBoundUniformIncrease &&
-			RootInReachableByRootSet[MergeData.Root]))
+	if (RootInReachableByRootSet[MergeData.Root])
 	{
-		if (RootInReachableByRootSet[MergeData.Root])
-		{
-			// We have data for every vertex about whether it is reachable by the root, and we use that data
-			// every time we merge a vertex into a cluster, to increment the reduction count of every root
-			// that includes the vertex.
-			// This allows this function to do a cheap update of the exact value of the root's reduction:
-			// we just consume the recorded delta reduction value of this root and add it to the reduction it
-			// had the last time we updated it.
-			TArray<int32>& RootReductions = Cluster.RootReductions;
-			MergeData.ReductionUpperBound = MergeData.PreviousExactEstimate + RootReductions[MergeData.Root];
-			RootReductions[MergeData.Root] = 0;
-		}
-		else
-		{
-			// We don't have the reachedby data for this root, so we have to do the slow calculation of the
-			// merge results
-			MergeData.ReductionUpperBound = CalculateMergeResults(Cluster, MergeData.Root,
-				false /* bWriteResultsToCluster */);
-		}
-		MergeData.PreviousExactEstimate = MergeData.ReductionUpperBound;
-		MergeData.bExact = true;
+		// This root vertex has cached data that lets us do a cheap update. Because this root is in the reachable by
+		// root set, we have the bit available for every other vertex about whether that other vertex is reachable
+		// from this root. We have therefore been keeping RootReductions up to date for it as we have added other
+		// vertices to the cluster since this root was last estimated. The new exact value is the previous exact value
+		// plus the current number of RootReductions for it. Add that value into the stored value and clear it.
+		TArray<int32>& RootReductions = Cluster.RootReductions;
+		MergeData.ReductionValueWhenCalculated += RootReductions[MergeData.Root];
+		RootReductions[MergeData.Root] = 0;
 	}
 	else
 	{
-		int32 LooseEstimate = MergeData.ReductionUpperBound + ClusterSize - MergeData.ClusterSizeWhenEstimated;
-		if (EstimationType == EEstimationType::TightUpperBound)
-		{
-			// TightUpperBound assumes all new vertices in the cluster will reduce with this one,
-			// but notes that the number of reductions is <= size of this root
-			MergeData.ReductionUpperBound = FMath::Min(LooseEstimate, MergeData.RootSize);
-		}
-		else
-		{
-			check(EstimationType == EEstimationType::LooseUpperBoundUniformIncrease);
-			// LooseUpperBoundUniformIncrease is the same as TightUpperBound, but without the clamping
-			// It has two properties useful for our sorted array:
-			// 1) UpperBoundUniformIncrease(CurrentCluster) >= UpperBoundUniformIncrease(PreviousSmallerCluster)
-			//    for all MergeDatas and all growth from PreviousSmallerCluster to CurrentCluster
-			// 2) UpperBoundUniformIncrease(CurrentCluster, MergeDataA) - UpperBoundUniformIncrease(PreviousSmallerCluster, MergeDataA) ==
-			//    UpperBoundUniformIncrease(CurrentCluster, MergeDataB) - UpperBoundUniformIncrease(PreviousSmallerCluster, MergeDataB)
-			//    for all MergeDataA, MergeDataB
-			// These two properties allow us to know we do not need to investigate MergeDatas with an UpperBoundUniformIncrease estimate
-			//    worse than our current worst estimate.
-			MergeData.ReductionUpperBound = LooseEstimate;
-		}
+		// We don't have the reachedby data for this root, so we have to do the slow calculation of the
+		// merge results
+		MergeData.ReductionValueWhenCalculated = CalculateMergeResults(Cluster, MergeData.Root,
+			false /* bWriteResultsToCluster */);
 	}
-	MergeData.ClusterSizeWhenEstimated = ClusterSize;
-	bOutEstimateWasModified = MergeData.ReductionUpperBound != PreviousReductionUpperBound;
+	MergeData.ClusterSizeWhenCalculated = Cluster.VertexInClusterCount;
 }
 
-bool FLoadBalanceBuilder::FRootAndClusterMergeData::IsWorse(const FRootAndClusterMergeData& A,
+bool FLoadBalanceBuilder::FRootAndClusterMergeData::IsBetter(const FRootAndClusterMergeData& A,
 	const FRootAndClusterMergeData& B)
 {
-	if (A.ReductionUpperBound != B.ReductionUpperBound)
+	int32 NumNotReducedA = A.ClusterSizeWhenCalculated - A.ReductionValueWhenCalculated;
+	int32 NumNotReducedB = B.ClusterSizeWhenCalculated - B.ReductionValueWhenCalculated;
+	if (NumNotReducedA != NumNotReducedB)
 	{
-		// First maximize reduction, aka maximize sharing
-		return A.ReductionUpperBound < B.ReductionUpperBound;
+		// First maximize reduction, aka maximize sharing, aka minimize NumNotReduced
+		return NumNotReducedA < NumNotReducedB;
 	}
 	if (A.RootSize != B.RootSize)
 	{
 		// If the reduction is the same, prefer to merge the smaller root; if we can reduce
 		// a smaller root by the same amount as a larger root, we should take the smaller root because it
 		// adds fewer unreduced vertices
-		return A.RootSize > B.RootSize;
+		return A.RootSize < B.RootSize;
 	}
 	// Prefer earlier root values if all else is equal.
 	// TODO: This improves the splitting, I'm not sure why.
-	return A.Root > B.Root;
+	return A.Root < B.Root;
+}
+
+bool FLoadBalanceBuilder::FRootAndClusterMergeData::IsExact(const FMergeCluster& Cluster) const
+{
+	return Cluster.VertexInClusterCount == ClusterSizeWhenCalculated;
 }
 
 bool FLoadBalanceBuilder::FClusterMergeSelectionData::IsBetter(const FClusterMergeSelectionData& A,
