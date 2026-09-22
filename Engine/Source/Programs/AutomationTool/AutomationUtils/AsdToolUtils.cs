@@ -262,6 +262,7 @@ namespace AutomationTool
 				$"-SourceBuild={buildVersion}",
 				"-UBA",
 				"-DDCCache",
+				"-ExclusiveRemoteShaderCompiling",
 			};
 			if (writeEmptyPsdb)
 			{
