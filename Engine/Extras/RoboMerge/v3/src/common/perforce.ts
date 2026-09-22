@@ -2073,8 +2073,12 @@ export class PerforceContext {
 	// Reverse of getEmail: the P4 username whose email matches. Scans the full user
 	// list, so cached per server (10 min). Used to map a Slack user (who authenticates
 	// by Slack handle) to their P4 identity for approver checks.
-	private static usersByEmailCache = new Map<string, { at: number, map: Map<string, string> }>()
-	async getUserByEmail(email: string): Promise<string | null> {
+	private static usersByEmailCache = new Map<string, { at: number, map: Map<string, string> | null }>()
+
+	// null: no P4 user has that email. undefined: the lookup failed, so callers that aren't
+	// making an authorization decision should keep whatever name they already had instead of
+	// blocking.
+	async getUserByEmail(email: string): Promise<string | null | undefined> {
 		const emailLower = (email || '').trim().toLowerCase()
 		if (!emailLower) {
 			return null
@@ -2082,7 +2086,7 @@ export class PerforceContext {
 		const CACHE_MS = 10 * 60 * 1000
 		let cache = PerforceContext.usersByEmailCache.get(this.serverID)
 		if (!cache || (Date.now() - cache.at) > CACHE_MS) {
-			const map = new Map<string, string>()
+			let map: Map<string, string> | null = new Map<string, string>()
 			try {
 				const rows = await this.execAndParse(null, ['users', '-a'], {quiet: true})
 				for (const row of rows) {
@@ -2092,15 +2096,14 @@ export class PerforceContext {
 				}
 			}
 			catch (reason) {
-				// Best-effort. A restricted account may be denied 'p4 users'. Cache
-				// an empty map so we degrade to "no match" rather than crash the bot.
 				const output = isExecP4Error(reason) ? reason[1] : `${reason}`
 				this.logger.warn(sanitizeError(`Cannot map email to P4 user (users -a failed): ${output.trim()}`))
+				map = null
 			}
 			cache = { at: Date.now(), map }
 			PerforceContext.usersByEmailCache.set(this.serverID, cache)
 		}
-		return cache.map.get(emailLower) || null
+		return cache.map ? (cache.map.get(emailLower) || null) : undefined
 	}
 
 	/** Check out a file into a specific changelist ** ASYNC ** */

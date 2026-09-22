@@ -65,7 +65,7 @@ export class IPC {
 			case 'setVerbose': return this.setVerbose(!!msg.args![0])
 			case 'setVerbosity': return this.setVerbosity(msg.args![0] as string)
 			case 'getp4tasks': return { ...OPERATION_SUCCESS, data: getRunningPerforceCommands() } 
-			case 'getWorkspaces': return this.getWorkspaces(msg.args![0] as string, msg.args![1] as string)
+			case 'getWorkspaces': return this.getWorkspaces(msg.args![0] as string, msg.args![1] as string, msg.args![2] as (string | undefined))
 			case 'getPersistence': return this.getPersistence(msg.args![0] as string)
 			case 'traceRoute': return this.traceRoute(msg.args![0] as Query, msg.args![1])
 			case 'trackChange': return this.trackChange(msg.args![0], msg.args![1])
@@ -208,9 +208,31 @@ export class IPC {
 		}
 	}
 
-	private async getWorkspaces(username: string, serverID: string): Promise<OperationReturnType> {
-		const workspaces = await p4util.getWorkspacesForUser(PerforceContext.getServerContext(this.robo.roboMergeLogger, serverID), username)
-		
+	private async getWorkspaces(username: string, serverID: string, userEmail?: string): Promise<OperationReturnType> {
+		const p4 = PerforceContext.getServerContext(this.robo.roboMergeLogger, serverID)
+
+		let user = username
+		if (userEmail) {
+			const resolved = await p4.getUserByEmail(userEmail)
+			if (resolved === null) {
+				return {
+					statusCode: 404,
+					message: `No Perforce user found with email ${userEmail} (Slack user '${username}').`
+				}
+			}
+			if (resolved) {
+				this.ipcLogger.info(`Mapped Slack user '${username}' (${userEmail}) to P4 user ${resolved}`)
+				user = resolved
+			}
+			else {
+				// Lookup unavailable: list for the name we were given, which is what this
+				// path did before the email mapping existed.
+				this.ipcLogger.warn(`Could not look up a P4 user for ${userEmail}; listing workspaces for '${username}' instead`)
+			}
+		}
+
+		const workspaces = await p4util.getWorkspacesForUser(p4, user)
+
 		if (!workspaces) {
 			return {
 				statusCode: 500,
@@ -758,7 +780,7 @@ export class IPC {
 			const skipAfterShelf = query.skipAfterShelf === 'true'
 
 			// Attempt to create shelf
-			operationResult = bot.createShelf(query.who, workspace, cl, target, skipAfterShelf)
+			operationResult = await bot.createShelf(query.who, workspace, cl, target, skipAfterShelf, query.whoEmail)
 			if (operationResult.success) {
 				return { statusCode: 200, message: 'ok' }
 			}
@@ -809,7 +831,7 @@ export class IPC {
 			}
 
 			// Attempt to stomp changes
-			operationResult = await bot.stompChanges(query.who, cl, target)
+			operationResult = await bot.stompChanges(query.who, cl, target, query.whoEmail)
 			if (operationResult.success) {
 				const response: any = { statusCode: 200, message: operationResult.message }
 				if (operationResult.partialMessage) {
