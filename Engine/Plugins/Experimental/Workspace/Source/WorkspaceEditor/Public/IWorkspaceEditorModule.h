@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "EditorModes.h"
+#include "Framework/Docking/TabManager.h"
 #include "GraphEditor.h"
 #include "StructUtils/InstancedStruct.h"
 #include "WorkspaceFactory.h"
@@ -40,14 +41,16 @@ namespace UE::Workspace
 
 namespace WorkspaceTabs
 {
-	WORKSPACEEDITOR_API extern const FName TopLeftDocumentArea;
-	WORKSPACEEDITOR_API extern const FName BottomLeftDocumentArea;
-	WORKSPACEEDITOR_API extern const FName TopMiddleDocumentArea;
-	WORKSPACEEDITOR_API extern const FName BottomMiddleDocumentArea;
-	WORKSPACEEDITOR_API extern const FName TopRightDocumentArea;
-	WORKSPACEEDITOR_API extern const FName BottomRightDocumentArea;
-	WORKSPACEEDITOR_API extern const FName RightSidebarDocumentArea;
+	UE_API extern const FName TopLeftDocumentArea;
+	UE_API extern const FName BottomLeftDocumentArea;
+	UE_API extern const FName TopMiddleDocumentArea;
+	UE_API extern const FName BottomMiddleDocumentArea;
+	UE_API extern const FName TopRightDocumentArea;
+	UE_API extern const FName BottomRightDocumentArea;
+	UE_API extern const FName RightSidebarDocumentArea;
 }
+
+UE_API TSharedRef<FTabManager::FLayout> MakeWorkspaceLayout(FName InLayoutName);
 
 struct FWorkspaceDocument
 {
@@ -71,6 +74,10 @@ struct FWorkspaceDocument
 	template<class ObjectClass>
 	ObjectClass* GetTypedObjectChecked() const { return CastChecked<ObjectClass>(Object); }
 };
+
+// Compose a layout name unique to the document's type, so customizations to one type's layout leave
+// other types alone. Unset when the document has no owning asset to identify.
+UE_API TOptional<FName> MakeDocumentTypeLayoutName(const FWorkspaceDocument& InDocument);
 
 // Context passed to workspace editor delegates
 struct FWorkspaceEditorContext
@@ -119,6 +126,8 @@ using FOnGetDocumentForSubObject = TDelegate<UObject*(const UObject*)>;
 
 using FOnPostDocumentOpenedForSubObject = TDelegate<void(const FWorkspaceEditorContext&, TSharedRef<SWidget>, UObject*)>;
 
+using FOnMakeWorkspaceLayout = TDelegate<TSharedRef<FTabManager::FLayout>(const FWorkspaceDocument& /*InDocument*/)>;
+
 // Arguments used to make document widgets for objects
 struct FObjectDocumentArgs
 {
@@ -165,6 +174,10 @@ struct FObjectDocumentArgs
 
 	// True if we should automatically dismiss our document editor mode when switching from this document. Without dismiss tabs will linger across modes.
 	bool bShouldAutoDismissEditorMode = true;
+
+	// Called to build the tab layout used while a document of this type is focused. Unset uses the standard layout.
+	// Customizations persist per document type, so two types sharing this factory still keep separate saved layouts.
+	FOnMakeWorkspaceLayout OnMakeLayout;
 };
 
 // Arguments used to open documents for specific subobject types

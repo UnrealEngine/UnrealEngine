@@ -90,60 +90,33 @@ namespace WorkspaceTabs
 	const FName RightSidebarDocumentArea("RightSidebarDocumentArea");
 }
 
-const FName WorkspaceAppIdentifier("WorkspaceEditor");
-
-FWorkspaceEditor::FWorkspaceEditor(UWorkspaceAssetEditor* InOwningAssetEditor) : IWorkspaceEditor(InOwningAssetEditor)
+namespace WorkspaceLayouts
 {
-	Workspace = Cast<UWorkspaceAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	bCheckDirtyOnAssetSave = true;
+	const FName Standard("Standalone_WorkspaceEditor_Layout_v6");
 }
 
-void FWorkspaceEditor::CreateWidgets()
+TOptional<FName> MakeDocumentTypeLayoutName(const FWorkspaceDocument& InDocument)
 {
-	DocumentManager = MakeShared<FDocumentTracker>(NAME_None);
-	DocumentManager->Initialize(SharedThis(this));
+	// Use the outer most object for layout identifier, as the focused object is often a sub-object several asset types share
+	const UObject* DocumentObject = InDocument.GetObject();
+	const UObject* AssetObject = DocumentObject ? DocumentObject->GetOutermostObject() : nullptr;
+	if (!AssetObject)
+	{
+		return {};
+	}
 
-	FBaseAssetToolkit::CreateWidgets();
+	// Built from the base layout's name so the version lives in one place; bumping it invalidates every
+	// per-type layout along with the base
+	FString Name = WorkspaceLayouts::Standard.ToString();
+	Name.AppendChar(TEXT('_'));
+	Name.Append(AssetObject->GetClass()->GetName());
 
-	FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
+	return FName(*Name);
+}
 
-	// Build document summoners for each workspace layout area
-	const TSharedRef<FAssetDocumentSummoner> TopLeftAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::TopLeftDocumentArea, SharedThis(this));
-	TopLeftAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::TopLeftDocumentArea));
-	DocumentManager->RegisterDocumentFactory(TopLeftAssetDocumentSummoner);
-
-	const TSharedRef<FAssetDocumentSummoner> BottomLeftAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::BottomLeftDocumentArea, SharedThis(this));
-	BottomLeftAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::BottomLeftDocumentArea));
-	DocumentManager->RegisterDocumentFactory(BottomLeftAssetDocumentSummoner);
-
-	constexpr bool bAllowUnsupportedClasses = true;
-	const TSharedRef<FAssetDocumentSummoner> TopMiddleAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::TopMiddleDocumentArea, SharedThis(this), bAllowUnsupportedClasses);
-	TopMiddleAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::TopMiddleDocumentArea));
-	DocumentManager->RegisterDocumentFactory(TopMiddleAssetDocumentSummoner);
-
-	const TSharedRef<FAssetDocumentSummoner> BottomMiddleAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::BottomMiddleDocumentArea, SharedThis(this));
-	BottomMiddleAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::BottomMiddleDocumentArea));
-	DocumentManager->RegisterDocumentFactory(BottomMiddleAssetDocumentSummoner);
-
-	const TSharedRef<FAssetDocumentSummoner> TopRightAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::TopRightDocumentArea, SharedThis(this));
-	TopRightAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::TopRightDocumentArea));
-	DocumentManager->RegisterDocumentFactory(TopRightAssetDocumentSummoner);
-
-	const TSharedRef<FAssetDocumentSummoner> BottomRightAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::BottomRightDocumentArea, SharedThis(this));
-	BottomRightAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::BottomRightDocumentArea));
-	DocumentManager->RegisterDocumentFactory(BottomRightAssetDocumentSummoner);
-
-	const TSharedRef<FAssetDocumentSummoner> RightSidebarAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::RightSidebarDocumentArea, SharedThis(this));
-	RightSidebarAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::RightSidebarDocumentArea));
-	DocumentManager->RegisterDocumentFactory(RightSidebarAssetDocumentSummoner);
-
-	check(DetailsView.IsValid());
-	WorkspaceEditorModule.ApplyWorkspaceDetailsCustomization(StaticCastWeakPtr<IWorkspaceEditor>(this->AsWeak()), DetailsView);
-
-	ensureMsgf(!DetailsView->GetOnDisplayedPropertiesChanged().IsBound(), TEXT("OnDisplayedPropertiesChanged does not support multicast; a customization bound it first and navigation is about to displace it."));
-	DetailsView->SetOnDisplayedPropertiesChanged(FOnDisplayedPropertiesChanged::CreateSP(this, &FWorkspaceEditor::ResolvePendingDetailsNavigation));
-
-	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v6")
+TSharedRef<FTabManager::FLayout> MakeWorkspaceLayout(FName InLayoutName)
+{
+	return FTabManager::NewLayout(InLayoutName)
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -233,6 +206,62 @@ void FWorkspaceEditor::CreateWidgets()
 			)
 		)
 	);
+}
+
+const FName WorkspaceAppIdentifier("WorkspaceEditor");
+
+FWorkspaceEditor::FWorkspaceEditor(UWorkspaceAssetEditor* InOwningAssetEditor) : IWorkspaceEditor(InOwningAssetEditor)
+{
+	Workspace = Cast<UWorkspaceAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	bCheckDirtyOnAssetSave = true;
+}
+
+void FWorkspaceEditor::CreateWidgets()
+{
+	DocumentManager = MakeShared<FDocumentTracker>(NAME_None);
+	DocumentManager->Initialize(SharedThis(this));
+
+	FBaseAssetToolkit::CreateWidgets();
+
+	FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
+
+	// Build document summoners for each workspace layout area
+	const TSharedRef<FAssetDocumentSummoner> TopLeftAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::TopLeftDocumentArea, SharedThis(this));
+	TopLeftAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::TopLeftDocumentArea));
+	DocumentManager->RegisterDocumentFactory(TopLeftAssetDocumentSummoner);
+
+	const TSharedRef<FAssetDocumentSummoner> BottomLeftAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::BottomLeftDocumentArea, SharedThis(this));
+	BottomLeftAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::BottomLeftDocumentArea));
+	DocumentManager->RegisterDocumentFactory(BottomLeftAssetDocumentSummoner);
+
+	constexpr bool bAllowUnsupportedClasses = true;
+	const TSharedRef<FAssetDocumentSummoner> TopMiddleAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::TopMiddleDocumentArea, SharedThis(this), bAllowUnsupportedClasses);
+	TopMiddleAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::TopMiddleDocumentArea));
+	DocumentManager->RegisterDocumentFactory(TopMiddleAssetDocumentSummoner);
+
+	const TSharedRef<FAssetDocumentSummoner> BottomMiddleAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::BottomMiddleDocumentArea, SharedThis(this));
+	BottomMiddleAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::BottomMiddleDocumentArea));
+	DocumentManager->RegisterDocumentFactory(BottomMiddleAssetDocumentSummoner);
+
+	const TSharedRef<FAssetDocumentSummoner> TopRightAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::TopRightDocumentArea, SharedThis(this));
+	TopRightAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::TopRightDocumentArea));
+	DocumentManager->RegisterDocumentFactory(TopRightAssetDocumentSummoner);
+
+	const TSharedRef<FAssetDocumentSummoner> BottomRightAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::BottomRightDocumentArea, SharedThis(this));
+	BottomRightAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::BottomRightDocumentArea));
+	DocumentManager->RegisterDocumentFactory(BottomRightAssetDocumentSummoner);
+
+	const TSharedRef<FAssetDocumentSummoner> RightSidebarAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::RightSidebarDocumentArea, SharedThis(this));
+	RightSidebarAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::RightSidebarDocumentArea));
+	DocumentManager->RegisterDocumentFactory(RightSidebarAssetDocumentSummoner);
+
+	check(DetailsView.IsValid());
+	WorkspaceEditorModule.ApplyWorkspaceDetailsCustomization(StaticCastWeakPtr<IWorkspaceEditor>(this->AsWeak()), DetailsView);
+
+	ensureMsgf(!DetailsView->GetOnDisplayedPropertiesChanged().IsBound(), TEXT("OnDisplayedPropertiesChanged does not support multicast; a customization bound it first and navigation is about to displace it."));
+	DetailsView->SetOnDisplayedPropertiesChanged(FOnDisplayedPropertiesChanged::CreateSP(this, &FWorkspaceEditor::ResolvePendingDetailsNavigation));
+
+	StandaloneDefaultLayout = ResolveLayoutForRootAsset();
 
 	WorkspaceEditorModule.OnExtendTabs().Broadcast(*LayoutExtender.Get(), StaticCastSharedRef<UE::Workspace::IWorkspaceEditor>(AsShared()));
 	StandaloneDefaultLayout->ProcessExtensions(*LayoutExtender.Get());
@@ -622,7 +651,7 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 	if (bSettingFocusedDocument)
 	{
 		return;
-	}	
+	}
 	TGuardValue<bool> SetValueGuard(bSettingFocusedDocument, true);
 	
 	FAssetEditorModeManager* ModeManager = static_cast<FAssetEditorModeManager*>(&GetEditorModeManager());	
@@ -678,6 +707,27 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 		ReinitViewportScene();
 	}
 	OnFocusedDocumentChangedDelegate.Broadcast(Document);
+}
+
+TSharedRef<FTabManager::FLayout> FWorkspaceEditor::ResolveLayoutForRootAsset() const
+{
+	if (UObject* RootAsset = Workspace->GetRootAsset())
+	{
+		const FWorkspaceDocument RootDocument(FWorkspaceOutlinerItemExport(), RootAsset);
+
+		const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
+		const FObjectDocumentArgs* Args = WorkspaceEditorModule.FindObjectDocumentType(RootDocument);
+		if (Args && Args->OnMakeLayout.IsBound())
+		{
+			return Args->OnMakeLayout.Execute(RootDocument);
+		}
+
+		// Create a unique layout name according to the document type if not providing a custom one
+		const TOptional<FName> DocumentTypeLayoutName = MakeDocumentTypeLayoutName(RootDocument);
+		return MakeWorkspaceLayout(DocumentTypeLayoutName.Get(WorkspaceLayouts::Standard));
+	}
+
+	return MakeWorkspaceLayout(WorkspaceLayouts::Standard);
 }
 
 const FWorkspaceDocument& FWorkspaceEditor::GetFocusedDocumentOfClass(const TObjectPtr<UClass> AssetClass) const
@@ -945,7 +995,7 @@ void FWorkspaceEditor::BindCommands()
 
 void FWorkspaceEditor::ExtendMenu() const
 {
-	
+
 }
 
 void FWorkspaceEditor::ExtendToolbar() const
