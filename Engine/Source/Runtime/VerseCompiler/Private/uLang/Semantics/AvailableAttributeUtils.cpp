@@ -138,6 +138,13 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, 
         }
     }
 
+    if (const CModule* Module = Definition.AsNullable<CModule>())
+    {
+        // A module can be looked up before its attributes have been analyzed and attached - see
+        // CModule::GetEarlyAvailableVersion.
+        return Module->GetEarlyAvailableVersion();
+    }
+
     // No @available attribute
     return TOptional<uint64_t>{};
 }

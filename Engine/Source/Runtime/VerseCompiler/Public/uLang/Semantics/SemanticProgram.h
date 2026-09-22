@@ -142,9 +142,17 @@ public:
 
     virtual bool IsEntitlementCompatConstraint() const override { return _bEntitlementCompatConstraint; }
 
+    // The @available version, read out of the module macro's attribute before attributes are analyzed.
+    // References to a module from a `using` or `scoped` clause are resolved earlier than the phase that
+    // attaches attributes to the module, so version filtering has nothing else to consult there.
+    void SetEarlyAvailableVersion(TOptional<uint64_t> InAvailableVersion) { _EarlyAvailableVersion = InAvailableVersion; }
+    const TOptional<uint64_t>& GetEarlyAvailableVersion() const { return _EarlyAvailableVersion; }
+
 private:
     // The partial modules that make up this module (in 99% of cases there will be just one)
     PartArray _Parts;
+
+    TOptional<uint64_t> _EarlyAvailableVersion;
 
     mutable bool _bPersistenceCompatConstraint{false};
     mutable bool _bEntitlementCompatConstraint{false};

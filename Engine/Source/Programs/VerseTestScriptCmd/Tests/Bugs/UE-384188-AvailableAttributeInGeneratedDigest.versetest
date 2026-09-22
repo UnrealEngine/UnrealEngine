@@ -1,0 +1,33 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Creator projects compile against the digest rather than the source, so the version gate on a module
+# only reaches them if digest generation carries the @available attribute across.
+assert_digest_generated
+{
+    vpackage(P0, /Verse.org/SceneGraph, ?Scope:=PublicAPI, ?UploadedAtFNVersion:=4200):
+        snippet:
+            using { /Verse.org/Native }
+            entity<public> := class {}
+
+            @available{MinUploadedAtFNVersion := 4120}
+            UI<public> := module:
+                widget<public> := class:
+                    Value<public>:int = 0
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /Verse.org/SceneGraph
+
+        using {/Verse.org/Native}
+
+        entity<public> := class:
+
+        @available {MinUploadedAtFNVersion := 4120}
+
+        # Module import path: /Verse.org/SceneGraph/UI
+
+        UI<public> := module:
+
+            widget<public> := class:
+
+                Value<public>:int = external {}
+}

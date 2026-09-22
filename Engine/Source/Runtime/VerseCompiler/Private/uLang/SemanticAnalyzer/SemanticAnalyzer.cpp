@@ -4735,6 +4735,19 @@ private:
 
         if (!bOtherExplicitDefinitionExists)
         {
+            // `using` and `scoped` clauses resolve their module references during Deferred_ModuleReferences,
+            // which is earlier than the phase that attaches these attributes to the module. Read the version
+            // out of the raw attribute now so that version filtering works in those earlier phases too.
+            for (const TArray<SAttribute>* AccessAttributes : {&AccessNameAttributes, &AccessDefAttributes})
+            {
+                const SAttribute* AvailableAttribute = FindAttributeHack(AccessAttributes->begin(), AccessAttributes->end(), _Program->_availableClass, *_Program);
+                if (AvailableAttribute != AccessAttributes->end())
+                {
+                    Module->SetEarlyAvailableVersion(GetAvailableAttributeVersion(*AvailableAttribute, *_Program));
+                    break;
+                }
+            }
+
             // Only queue up the matching @available-version on the first part
             DeferredEnsureMultipartModulesHaveSameAvailableVersion(Module);
             
