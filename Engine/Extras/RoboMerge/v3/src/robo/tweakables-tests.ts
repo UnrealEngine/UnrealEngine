@@ -24,6 +24,7 @@ function makeArgs(): Args {
 		exclusiveLockOpenedsToRun: 100,
 		slowMergeNoRetrySeconds: 600,
 		stompBackoutRestoreGloballyDisabled: false,
+		mcpMode: 'full',
 	}
 }
 

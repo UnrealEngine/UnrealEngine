@@ -8,7 +8,10 @@
 // apply it.
 
 import { ContextualLogger } from '../common/logger'
+import { IPCControls } from './bot-interfaces'
 import { IPC, OperationReturnType } from './ipc'
+import { EDGE_OP_REQUIRES, NODE_OP_REQUIRES } from './mcp-tools'
+import { RoboArgs } from './roboargs'
 import { Session } from './session'
 import { dispatchSlackInteractivePayload } from './slack-actions'
 import { Status } from './status'
@@ -80,24 +83,33 @@ const pausedNodes: string[] = []
 const acknowledgedNodes: string[] = []
 
 function fakeOpBranch(botname: string, name: string, visibility: string | string[]) {
-	const ipcControls = {
-		pause: (_info: any) => { pausedNodes.push(`${botname}:${name}`) },
-		unpause: () => {},
+	// Typed as IPCControls so that adding an operation to the MCP tools without a
+	// stub here is a compile error rather than a TypeError mid-suite. doOperation
+	// reaches node and edge targets through this one interface.
+	const ok = {success: true, message: 'OK'}
+	const controls: IPCControls & {isAvailable: boolean} = {
+		block: (_info: any) => {},
+		unblock: (_reason: string) => {},
+		pause: (_message: string, _owner: string) => { pausedNodes.push(`${botname}:${name}`) },
+		unpause: (_requester: string) => {},
+		reconsider: (_who: string, _cl: number, _args?: any) => {},
 		acknowledge: (_who: string, _cl: number) => {
 			acknowledgedNodes.push(`${botname}:${name}`)
-			return {success: true, message: 'OK'}
+			return ok
 		},
+		unacknowledge: (_cl: number) => ok,
+		forceSetLastClWithContext: (_value: number, ..._rest: any[]) => 1,
+		setGateCl: async (_value: number, ..._rest: any[]) => 1,
+		setTemporaryGate: async (_value: number, ..._rest: any[]) => 1,
+		clearTemporaryGate: (..._rest: any[]) => {},
 		isAvailable: true
 	}
 	const bot: any = {
+		...controls,
 		isRunning: true,
-		pause: (_msg: string, _who: string) => { pausedNodes.push(`${botname}:${name}`) },
-		acknowledge: (_who: string, _cl: number) => {
-			acknowledgedNodes.push(`${botname}:${name}`)
-			return {success: true, message: 'OK'}
-		},
-		getIPCControls: () => ipcControls,
-		getImmediateEdge: (_edge: string) => ({getIPCControls: () => ipcControls})
+		reparseOutstandingSyntaxErrorsForRetry: async () => {},
+		getIPCControls: () => controls,
+		getImmediateEdge: (_edge: string) => ({getIPCControls: () => controls})
 	}
 	return {
 		parent: {botname},
@@ -111,7 +123,10 @@ function fakeOpBranch(botname: string, name: string, visibility: string | string
 
 function fakeRoboForOps() {
 	const graphs = new Map<string, any>()
-	for (const [botname, visibility] of [['RESTRICTED', ['fte']], ['HIDDEN', 'none']] as [string, any][]) {
+	// OPCHECK exists so the 'advertised but not implemented' sweep can run every
+	// operation without its side effects landing on a bot other assertions read.
+	for (const [botname, visibility] of
+		[['RESTRICTED', ['fte']], ['HIDDEN', 'none'], ['OPCHECK', 'all']] as [string, any][]) {
 		const branches = [fakeOpBranch(botname, 'Main', visibility)]
 		graphs.set(botname, {branches, getBranch: (n: string) => branches.find(b => b.name.toUpperCase() === n.toUpperCase())})
 	}
@@ -143,6 +158,30 @@ function fakeRoboForPersistence() {
 				: null
 		},
 		graphBots: new Map(),
+		VERSION_STRING: 'test'
+	} as any
+}
+
+function fakeRoboForRunning() {
+	const branchesFor: {[bot: string]: any[]} = {
+		PUBLIC: [fakeBranch('PUBLIC', 'Main', 'all')],
+		HIDDEN: [fakeBranch('HIDDEN', 'Main', 'none')],
+		// One bot, one visible branch and one not. With a single branch per bot,
+		// "any branch is visible" and "every branch is visible" agree, so the
+		// criterion cannot be told from its opposite.
+		MIXED: [fakeBranch('MIXED', 'Open', 'all'), fakeBranch('MIXED', 'Closed', 'none')]
+	}
+	const bots = new Map<string, any>()
+	for (const name of Object.keys(branchesFor)) {
+		bots.set(name, {isRunningBots: () => true})
+	}
+	return {
+		graphBots: bots,
+		getBranchGraph: (name: string) => {
+			const branches = branchesFor[name.toUpperCase()]
+			return branches ? {branches, getBranch: (n: string) => branches.find(b => b.name === n)} : null
+		},
+		roboMergeLogger: undefined,
 		VERSION_STRING: 'test'
 	} as any
 }
@@ -419,6 +458,79 @@ export async function runTests(parentLogger: ContextualLogger) {
 		.getForUser({user: 'test.user', displayName: 'Test User', tags: new Set(['fte'])})
 	assert(fteView.branches.map(b => b.bot).sort().join(',') === 'MIXED,MIXED,PUBLIC,RESTRICTED',
 		`the second pass must preserve the set, saw [${fteView.branches.map(b => b.bot)}]`)
+
+	// The MCP tool advertises an operation list; doOperation implements one. Nothing
+	// in either file references the other, so every advertised operation is driven
+	// through IPC here: offering one the bot cannot run is a 404 the caller only
+	// discovers at the moment they try it.
+	testName = 'every operation the MCP tools offer is implemented by doOperation'
+	for (const [table, message] of [[NODE_OP_REQUIRES, 'doNodeOp'], [EDGE_OP_REQUIRES, 'doEdgeOp']] as
+		[{[op: string]: string[]}, string][]) {
+		for (const operation of Object.keys(table)) {
+			const query: {[key: string]: string} = {...queryFor('fte'), msg: 'why', reason: 'why', cl: '1'}
+			const args = message === 'doNodeOp'
+				? ['OPCHECK', 'Main', operation, query]
+				: ['OPCHECK', 'Main', 'Dev', operation, query]
+			let result: OperationReturnType
+			try {
+				result = await opIpc.handle({name: message, args})
+			}
+			catch (err) {
+				// A throw here is this fixture missing a stub, not a defect in
+				// doOperation. Reported rather than rethrown, or one missing stub
+				// aborts every suite that runs after this one.
+				assert(false, `${message} "${operation}" needs a stub in fakeOpBranch: ${err}`)
+				continue
+			}
+			assert(!/Unrecognized node op/.test(result.message),
+				`${message} "${operation}" is advertised but not implemented: ${result.message}`)
+		}
+	}
+
+	testName = 'is_running does not confirm a bot the caller cannot see'
+	const runIpc = new IPC(fakeRoboForRunning())
+	const runHidden = await runIpc.handle({name: 'getIsRunning', args: ['HIDDEN', queryFor('fte')]})
+	const runAbsent = await runIpc.handle({name: 'getIsRunning', args: ['NOSUCHBOT', queryFor('fte')]})
+	assert(runHidden.statusCode === runAbsent.statusCode,
+		`hidden and absent must share a status, saw ${runHidden.statusCode} vs ${runAbsent.statusCode}`)
+	assert(!runHidden.data, 'a hidden bot reports no running state')
+	const runVisible = await runIpc.handle({name: 'getIsRunning', args: ['PUBLIC', queryFor('')]})
+	assert(runVisible.statusCode === 200 && runVisible.data === true, 'a visible bot reports its state')
+
+	testName = 'is_running needs only one visible branch to answer'
+	const runMixed = await runIpc.handle({name: 'getIsRunning', args: ['MIXED', queryFor('')]})
+	assert(runMixed.statusCode === 200 && runMixed.data === true,
+		`one visible branch is enough, saw ${runMixed.statusCode} ${runMixed.message}`)
+
+	testName = 'is_running accepts a lowercase bot name'
+	const runLower = await runIpc.handle({name: 'getIsRunning', args: ['public', queryFor('')]})
+	assert(runLower.statusCode === 200,
+		`a lowercase bot name must resolve, saw ${runLower.statusCode} ${runLower.message}`)
+
+	testName = 'getWorkspaces refuses an unknown server rather than throwing'
+	const badServer = await runIpc.handle({name: 'getWorkspaces', args: ['test.user', 'no-such-server']})
+	assert(badServer.statusCode === 400, `an unknown serverId is a 400, saw ${badServer.statusCode}`)
+	assert(/Invalid server/.test(badServer.message), `the message names the problem, saw "${badServer.message}"`)
+
+	testName = 'getMcpMode answers over IPC'
+	const savedArgs = RoboArgs.args
+	try {
+		RoboArgs.Init({vault: '/nonexistent-vault-for-tests', mcpMode: 'readOnly'} as any)
+		const modeReply = await runIpc.handle({name: 'getMcpMode'})
+		assert(modeReply.statusCode === 200, `getMcpMode status ${modeReply.statusCode}`)
+		assert(modeReply.data === 'readOnly', `the live mode crosses IPC, saw ${modeReply.data}`)
+
+		RoboArgs.Init({vault: '/nonexistent-vault-for-tests', mcpMode: 'full'} as any)
+		assert((await runIpc.handle({name: 'getMcpMode'})).data === 'full', 'and tracks the deployed value')
+
+		// An instance whose mcpMode never made it into args must serve nothing, not everything.
+		RoboArgs.Init({vault: '/nonexistent-vault-for-tests'} as any)
+		assert((await runIpc.handle({name: 'getMcpMode'})).data === 'off',
+			'a missing mcpMode reads as off, not full')
+	}
+	finally {
+		RoboArgs.Init(savedArgs)
+	}
 
 	if (fails === 0) {
 		logger.info(`IPC visibility tests passed (${assertions} assertions)`)

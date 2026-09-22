@@ -74,7 +74,7 @@ export class IPC {
 			case 'verifyBackout': return this.verifyBackout(msg.args![0])
 			case 'executeBackout': return this.executeBackout(msg.args![0])
 			case 'dumpGraph': return this.dumpGraph(msg.args![0])
-			case 'getIsRunning': return this.isRunning(msg.args![0] as string)
+			case 'getIsRunning': return this.isRunning(msg.args![0] as string, msg.args![1] as (Query | undefined))
 			case 'restartBot': return this.restartBot(msg.args![0] as string, msg.args![1] as string)
 			case 'crashGraphBot': return this.crashGraphBot(msg.args![0] as string, msg.args![1] as string)
 			case 'crashAPI': throw new Error(`API Crash requested by ${msg.args![0]}`)
@@ -84,6 +84,7 @@ export class IPC {
 			case 'slackForward': return this.slackForward(msg.args![0] as string | undefined, msg.args![1] as string)
 
 			case 'getTweakables': return { ...OPERATION_SUCCESS, data: getTweakableView() }
+			case 'getMcpMode': return { ...OPERATION_SUCCESS, data: RoboArgs.mcpMode }
 			case 'setTweakable': return this.setTweakable(
 				msg.args![0] as string,
 				msg.args![1],
@@ -238,6 +239,9 @@ export class IPC {
 	}
 
 	private async getWorkspaces(username: string, serverID: string, userEmail?: string): Promise<OperationReturnType> {
+		if (serverID && !PerforceContext.getServerConfig(serverID)) {
+			return {statusCode: 400, message: `Invalid server parameter: ${serverID}`}
+		}
 		const p4 = PerforceContext.getServerContext(this.robo.roboMergeLogger, serverID)
 
 		let user = username
@@ -482,10 +486,20 @@ export class IPC {
 		return { ...OPERATION_SUCCESS, data: this.robo.graph.graph.dump(tags, this.ipcLogger) } 
 	}
 
-	private isRunning(botname: string): OperationReturnType {
-		const graphBot = this.robo.graphBots.get(botname)
+	private isRunning(botname: string, query?: Query): OperationReturnType {
+		const graphBot = this.robo.graphBots.get(botname.toUpperCase())
 		if (!graphBot) {
 			return { statusCode: 400, message: `Unknown bot '${botname}'` } 
+		}
+
+		const tags = query && IPC.tagsForOperation(query)
+		if (tags) {
+			const map = this.robo.getBranchGraph(botname)
+			const anyVisible = !!map && map.branches.some(
+				branch => Status.includeBranch(branch.visibility, tags, this.ipcLogger))
+			if (!anyVisible) {
+				return { statusCode: 400, message: `Unknown bot '${botname}'` }
+			}
 		}
 
 		return { ...OPERATION_SUCCESS, data: graphBot.isRunningBots() } 

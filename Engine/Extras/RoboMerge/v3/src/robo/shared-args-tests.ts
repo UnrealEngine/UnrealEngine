@@ -2,7 +2,7 @@
 
 import { readProcessArgs } from '../common/args'
 import { ContextualLogger } from '../common/logger'
-import { HELP_PAGE_URL_ARG, SHARED_ARGS } from './shared-args'
+import { HELP_PAGE_URL_ARG, MCP_MODE_ARG, SHARED_ARGS } from './shared-args'
 
 const colors = require('colors')
 colors.enable()
@@ -100,6 +100,20 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(args.previewOnly === true && args.ignoreUnknownTargets === true,
 			'several flags can be set together')
 		assert(args.behindLoadBalancer === false, 'an unmentioned flag keeps its default')
+	})
+
+	testName = 'mcpMode reads a value and fails closed on one it cannot parse'
+	withArgv(['-mcpMode=off'], {ROBO_MCP_MODE: undefined}, () => {
+		assert(read({mcpMode: MCP_MODE_ARG}).mcpMode === 'off', '-mcpMode=off must be read from argv')
+	})
+	withArgv([], {ROBO_MCP_MODE: 'readOnly'}, () => {
+		assert(read({mcpMode: MCP_MODE_ARG}).mcpMode === 'readOnly', 'ROBO_MCP_MODE is read from the environment')
+	})
+	withArgv([], {ROBO_MCP_MODE: 'nonsense'}, () => {
+		assert(read({mcpMode: MCP_MODE_ARG}).mcpMode === 'off', 'a value we cannot parse fails closed')
+	})
+	withArgv([], {ROBO_MCP_MODE: undefined}, () => {
+		assert(read({mcpMode: MCP_MODE_ARG}).mcpMode === 'full', 'unset serves the full surface')
 	})
 
 	if (fails === 0) {

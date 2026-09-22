@@ -11,6 +11,7 @@
 // variable in the deployment -- the page surfaces `envVar` for exactly that.
 
 import { ContextualLogger, isNpmLogLevel, NpmLogLevel, NpmLogLevelValues } from '../common/logger'
+import { MCPMode, MCP_MODES, modeRank, parseMCPMode } from './mcp-mode'
 import { RoboArgs } from './roboargs'
 
 const tweakablesLogger = new ContextualLogger('Tweakables')
@@ -107,7 +108,35 @@ const logVerbosityTweakable: Tweakable = {
 	reset: () => { ContextualLogger.setLogLevel(ContextualLogger.initLogLevel, tweakablesLogger) },
 }
 
+// MCP mode is an enum with a floor-only rule: validate refuses any value more
+// permissive than the deployed one. That is why it is hand-built rather than
+// produced by a generic enum helper — the ceiling is the point of the row.
+const mcpModeTweakable: Tweakable = {
+	key: 'mcpMode',
+	label: 'MCP mode',
+	description: 'How much of the MCP endpoint (POST /mcp) this instance serves. "readOnly" refuses node_op, edge_op and execute_backout while leaving the nine read tools working — use it when automated callers are being abusive rather than wrong. "off" makes /mcp return 404. This lever can only LOWER the deployed value: an instance deployed with a lower mode has opted out and cannot be switched up from here.',
+	type: 'enum',
+	envVar: 'ROBO_MCP_MODE',
+	enumValues: [...MCP_MODES],
+	bootValue: () => parseMCPMode(RoboArgs.args.mcpMode) ?? 'off',
+	effectiveValue: () => RoboArgs.mcpMode,
+	validate: (raw: any) => {
+		const parsed = parseMCPMode(String(raw))
+		if (!parsed) {
+			return { ok: false, error: `"${raw}" is not an MCP mode. Try one of: ${MCP_MODES.join(', ')}` }
+		}
+		const ceiling = parseMCPMode(RoboArgs.args.mcpMode) ?? 'off'
+		if (modeRank(parsed) > modeRank(ceiling)) {
+			return { ok: false, error: `Cannot raise MCP mode above the deployed value "${ceiling}". Set ROBO_MCP_MODE in the deployment instead.` }
+		}
+		return { ok: true, value: parsed }
+	},
+	apply: (value: MCPMode) => RoboArgs.setOverride('mcpMode', value),
+	reset: () => RoboArgs.clearOverride('mcpMode'),
+}
+
 export const TWEAKABLES: Tweakable[] = [
+	mcpModeTweakable,
 	boolTweakable(
 		'stompBackoutRestoreGloballyDisabled',
 		'Disable stomp backout-restore',

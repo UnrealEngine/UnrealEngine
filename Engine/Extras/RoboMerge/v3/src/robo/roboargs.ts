@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Args } from '../common/args';
+import { clampMode, MCPMode, parseMCPMode } from './mcp-mode';
 import { Vault } from './vault';
 
 export class RoboArgs {
@@ -118,6 +119,11 @@ export class RoboArgs {
 
 	static get stompBackoutRestoreGloballyDisabled() {
 		return !!this.effective('stompBackoutRestoreGloballyDisabled', this._args.stompBackoutRestoreGloballyDisabled)
+	}
+
+	static get mcpMode(): MCPMode {
+		const ceiling = (parseMCPMode(this._args.mcpMode) ?? 'off')
+		return clampMode(parseMCPMode(this.effective('mcpMode', ceiling)) ?? ceiling, ceiling)
 	}
 
 	static get disableIntegrationCollisionSwallow() {
