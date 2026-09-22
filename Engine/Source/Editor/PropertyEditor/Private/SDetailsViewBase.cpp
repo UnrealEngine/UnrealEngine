@@ -1455,6 +1455,8 @@ void SDetailsViewBase::Tick( const FGeometry& AllottedGeometry, const double InC
 				EPropertyDataValidationResult Result = RootPropertyNode->EnsureDataIsValid();
 				if (Result == EPropertyDataValidationResult::PropertiesChanged || Result == EPropertyDataValidationResult::EditInlineNewValueChanged)
 				{
+					// The rebuild recreates the property nodes owned by customizations, which are restored from the saved state
+					SaveAllExpandedItems();
 					UpdatePropertyMaps();
 					bUpdateFilteredDetails = true;
 				}
@@ -1491,6 +1493,7 @@ void SDetailsViewBase::Tick( const FGeometry& AllottedGeometry, const double InC
 					// Note this will invalidate all the external root nodes so there is no need to continue
 					LayoutData.DetailLayout->ClearExternalRootPropertyNodes();
 
+					SaveAllExpandedItems();
 					UpdatePropertyMaps();
 					bUpdateFilteredDetails = true;
 
@@ -1882,6 +1885,27 @@ void SDetailsViewBase::SaveExpandedItems(TSharedRef<FPropertyNode> StartNode)
 		if (bShouldSave)
 		{
 			GConfig->SetString(*GetDetailCustomWidgetExpansionSection(), *GetStructExpansionConfigKey(BestBaseStruct), *ExpandedCustomItemsBuilder, GEditorPerProjectIni);
+		}
+	}
+}
+
+void SDetailsViewBase::SaveAllExpandedItems()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsViewBase::SaveAllExpandedItems);
+
+	for (TSharedPtr<FComplexPropertyNode>& RootPropertyNode : GetRootNodes())
+	{
+		check(RootPropertyNode.IsValid());
+		SaveExpandedItems(RootPropertyNode.ToSharedRef());
+	}
+
+	for (FDetailLayoutData& LayoutData : DetailLayouts)
+	{
+		FRootPropertyNodeList& ExternalRootPropertyNodes = LayoutData.DetailLayout->GetExternalRootPropertyNodes();
+		for (TSharedPtr<FComplexPropertyNode>& ExternalRootPropertyNode : ExternalRootPropertyNodes)
+		{
+			check(ExternalRootPropertyNode.IsValid());
+			SaveExpandedItems(ExternalRootPropertyNode.ToSharedRef());
 		}
 	}
 }

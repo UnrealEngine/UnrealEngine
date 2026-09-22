@@ -208,6 +208,9 @@ public:
 	 */
 	virtual void EnqueueDeferredAction(FSimpleDelegate& DeferredAction) override;
 
+	/** Save all expanded items in root nodes and external root nodes. */
+	void SaveAllExpandedItems();
+
 	/** Restore all expanded items in root nodes and external root nodes. */
 	void RestoreAllExpandedItems(TMap<UStruct*, FStringPrefixTree>* OptionalExpansionStates = nullptr);
 
