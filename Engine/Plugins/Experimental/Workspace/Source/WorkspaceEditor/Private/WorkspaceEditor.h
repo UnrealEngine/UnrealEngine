@@ -161,6 +161,8 @@ private:
 
 	void SetFocusedDocument(const UE::Workspace::FWorkspaceDocument& Document);
 
+	TSharedRef<FTabManager::FLayout> ResolveLayoutForRootAsset() const;
+
 	void NavigateBack() const;
 	void NavigateForward() const;
 
