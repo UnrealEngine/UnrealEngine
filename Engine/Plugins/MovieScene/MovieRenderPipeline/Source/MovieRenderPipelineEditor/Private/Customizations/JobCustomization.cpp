@@ -12,12 +12,14 @@
 #include "MoviePipelineEditorBlueprintLibrary.h"
 #include "MoviePipelinePrimaryConfig.h"
 #include "MoviePipelineQueue.h"
+#include "Widgets/MoviePipelineQueuePanelUtils.h"
 #include "Widgets/SMoviePipelineQueueEditor.h"
 
 // Engine / PropertyEditor
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailPropertyRow.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 
@@ -26,6 +28,7 @@
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 
 // Slate / Widgets
 #include "Widgets/Images/SImage.h"
@@ -127,6 +130,63 @@ void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBu
 		InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMoviePipelineExecutorJob, JobName)));
 	InDetailBuilder.HideProperty(
 		InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMoviePipelineExecutorJob, Sequence)));
+
+	if (!SelectedJobs.IsEmpty() && SelectedShots.IsEmpty())
+	{
+		const auto GetMapPath = [ObjectsBeingCustomized]()
+		{
+			FSoftObjectPath MapPath;
+			for (int32 Index = 0; Index < ObjectsBeingCustomized.Num(); ++Index)
+			{
+				const UMoviePipelineExecutorJob* Job = Cast<UMoviePipelineExecutorJob>(ObjectsBeingCustomized[Index].Get());
+				if (!Job || (Index > 0 && Job->Map != MapPath))
+				{
+					return FSoftObjectPath();
+				}
+				MapPath = Job->Map;
+			}
+			return MapPath;
+		};
+
+		// Customize the appearance of the "Job" property
+		const TSharedRef<IPropertyHandle> MapProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMoviePipelineExecutorJob, Map));
+		if (IDetailPropertyRow* MapRow = InDetailBuilder.EditDefaultProperty(MapProperty))
+		{
+			TSharedPtr<SWidget> NameWidget;
+			TSharedPtr<SWidget> ValueWidget;
+			FDetailWidgetRow DefaultRow;
+			MapRow->GetDefaultWidgets(NameWidget, ValueWidget, DefaultRow);
+			FDetailWidgetRow& CustomRow = MapRow->CustomWidget();
+			CustomRow = DefaultRow;
+			CustomRow
+				.ValueContent()
+				.MaxDesiredWidth(TOptional<float>())
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.f)
+					[
+						ValueWidget.ToSharedRef()
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(2.f, 0.f)
+					[
+						PropertyCustomizationHelpers::MakeEditButton(
+							FSimpleDelegate::CreateLambda([GetMapPath]()
+							{
+								UE::MovieRenderPipelineEditor::Private::OpenMap(GetMapPath());
+							}),
+							LOCTEXT("EditJobMap", "Edit this map"),
+							TAttribute<bool>::CreateLambda([GetMapPath]()
+							{
+								return UE::MovieRenderPipelineEditor::Private::CanOpenMap(GetMapPath());
+							}))
+					]
+				];
+		}
+	}
 
 	// Only display the customized variables UI if there is one job or shot selected
 	const bool bIsPrimaryJob = (SelectedJobs.Num() == 1) && SelectedShots.IsEmpty();

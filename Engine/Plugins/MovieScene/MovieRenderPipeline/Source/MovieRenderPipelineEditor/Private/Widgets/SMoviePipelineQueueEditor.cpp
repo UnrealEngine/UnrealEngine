@@ -3,6 +3,7 @@
 // Movie Pipeline
 #include "Widgets/SMoviePipelineQueueEditor.h"
 #include "Widgets/MoviePipelineWidgetConstants.h"
+#include "Widgets/MoviePipelineQueuePanelUtils.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipelineBasicConfig.h"
 #include "MoviePipelineQueue.h"
@@ -43,6 +44,9 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "UObject/SoftObjectPath.h"
 
 // Misc
 #include "AssetToolsModule.h"
@@ -256,10 +260,49 @@ public:
 		UMoviePipelineExecutorJob* Job = WeakJob.Get();
 		if (Job)
 		{
+			if (Job->JobName.IsEmpty())
+			{
+				return Job->Sequence.IsNull() ? LOCTEXT("NoJobSequence", "None") : FText::FromString(Job->Sequence.GetAssetName());
+			}
+
 			return FText::FromString(Job->JobName);
 		}
 
 		return FText();
+	}
+
+	FText GetSequenceTooltip() const
+	{
+		if (const UMoviePipelineExecutorJob* Job = WeakJob.Get())
+		{
+			if (Job->Sequence.IsNull())
+			{
+				return LOCTEXT("NoSequenceTooltip", "No level sequence assigned.");
+			}
+
+			if (!IsSequenceOpenable())
+			{
+				return FText::Format(LOCTEXT("MissingSequenceTooltip", "Level sequence not found: {0}"), FText::FromString(Job->Sequence.ToString()));
+			}
+
+			return FText::Format(LOCTEXT("OpenJobSequence", "Open {0}"), FText::FromString(Job->Sequence.GetAssetName()));
+		}
+
+		return FText();
+	}
+
+	bool IsSequenceOpenable() const
+	{
+		const UMoviePipelineExecutorJob* Job = WeakJob.Get();
+		return Job && UE::MovieRenderPipelineEditor::Private::CanOpenSequence(Job->Sequence);
+	}
+
+	void OnOpenSequence()
+	{
+		if (const UMoviePipelineExecutorJob* Job = WeakJob.Get())
+		{
+			UE::MovieRenderPipelineEditor::Private::OpenSequence(Job->Sequence);
+		}
 	}
 
 	FText GetPrimaryConfigLabel() const
@@ -589,45 +632,25 @@ public:
 
 	TSharedRef<SWidget> OnGenerateSequencePickerMenu()
 	{
-		FMenuBuilder MenuBuilder(true, nullptr);
-		IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
-
-		FAssetPickerConfig AssetPickerConfig;
+		const UMoviePipelineExecutorJob* Job = WeakJob.Get();
+		if (!Job)
 		{
-			AssetPickerConfig.SelectionMode = ESelectionMode::Single;
-			AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
-			AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
-			AssetPickerConfig.bAllowNullSelection = false;
-			AssetPickerConfig.bShowBottomToolbar = true;
-			AssetPickerConfig.bAutohideSearchBar = false;
-			AssetPickerConfig.bAllowDragging = false;
-			AssetPickerConfig.bCanShowClasses = false;
-			AssetPickerConfig.bShowPathInColumnView = true;
-			AssetPickerConfig.bShowTypeInColumnView = false;
-			AssetPickerConfig.bSortByPathInColumnView = false;
-			AssetPickerConfig.ThumbnailScale = 0.1f;
-			AssetPickerConfig.SaveSettingsName = TEXT("MoviePipelineSequenceAsset");
-
-			AssetPickerConfig.AssetShowWarningText = LOCTEXT("NoSequencesInPicker_Warning", "No Level Sequences Found");
-			AssetPickerConfig.Filter.ClassPaths.Add(ULevelSequence::StaticClass()->GetClassPathName());
-			AssetPickerConfig.Filter.bRecursiveClasses = true;
-			AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnPickSequenceFromAsset);
+			return SNullWidget::NullWidget;
 		}
 
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("PickSequence_MenuSection", "Level Sequence"));
-		{
-			TSharedRef<SWidget> PresetPicker = SNew(SBox)
-				.WidthOverride(300.f)
-				.HeightOverride(300.f)
-				[
-					ContentBrowser.CreateAssetPicker(AssetPickerConfig)
-				];
-
-			MenuBuilder.AddWidget(PresetPicker, FText(), true, false);
-		}
-		MenuBuilder.EndSection();
-
-		return MenuBuilder.MakeWidget();
+		IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		const FSoftObjectPath SequencePath = AssetRegistry.GetRedirectedObjectPath(Job->Sequence);
+		return PropertyCustomizationHelpers::MakeAssetPickerWithMenu(
+			AssetRegistry.GetAssetByObjectPath(SequencePath),
+			/*AllowClear=*/true,
+			TArray<const UClass*>{ ULevelSequence::StaticClass() },
+			TArray<UFactory*>(),
+			FOnShouldFilterAsset(),
+			FOnAssetSelected::CreateSP(this, &FMoviePipelineQueueJobTreeItem::OnPickSequenceFromAsset),
+			FSimpleDelegate::CreateLambda([]()
+			{
+				FSlateApplication::Get().DismissAllMenus();
+			}));
 	}
 
 	void OnPickSequenceFromAsset(const FAssetData& AssetData)
@@ -641,7 +664,7 @@ public:
 		}
 
 		ULevelSequence* LevelSequence = Cast<ULevelSequence>(AssetData.GetAsset());
-		if (!LevelSequence)
+		if (AssetData.IsValid() && !LevelSequence)
 		{
 			return;
 		}
@@ -660,8 +683,23 @@ public:
 				if (Job)
 				{
 					Job->Modify();
+
+					if (Job->JobName.IsEmpty() || Job->JobName == Job->Sequence.GetAssetName())
+					{
+						// Preserve custom job names when assigning or clearing a sequence.
+						Job->JobName = LevelSequence ? LevelSequence->GetName() : FString();
+					}
+
 					Job->SetSequence(FSoftObjectPath(LevelSequence));
-					Job->JobName = LevelSequence->GetName();
+
+					if (!LevelSequence)
+					{
+						if (UMoviePipelineQueue* Queue = Job->GetTypedOuter<UMoviePipelineQueue>())
+						{
+							// SetSequence returns before invalidating the queue when the sequence is cleared.
+							Queue->InvalidateSerialNumber();
+						}
+					}
 				}
 			}
 		}
@@ -938,10 +976,14 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 
 				+SHorizontalBox::Slot()
 				.FillWidth(1.f)
+				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
 				[
-					SNew(STextBlock)
+					SNew(SHyperlink)
 					.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetJobName)
+					.ToolTipText(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetSequenceTooltip)
+					.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsSequenceOpenable)
+					.OnNavigate(Item.Get(), &FMoviePipelineQueueJobTreeItem::OnOpenSequence)
 				]
 
 				// Sequence picker dropdown
