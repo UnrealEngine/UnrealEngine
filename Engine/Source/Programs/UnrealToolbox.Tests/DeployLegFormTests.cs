@@ -20,7 +20,7 @@ namespace UnrealToolbox.Tests
 	/// <summary>
 	/// Covers the form-section half of <see cref="DeployLeg"/> (D-LC-9): the observable Perforce-connection and
 	/// tool-identity fields the flight-plan form binds to, seeded at construction from the ambient Perforce environment
-	/// and the plugin's persisted setting — unset staying null rather than falling back to a fabricated default — the
+	/// and the plugin's persisted setting, with the username using the shared Perforce default, the
 	/// lazy workspace enumeration the Workspace picker drives, and the manual refresh that re-queries on demand,
 	/// unaffected by the lazy load's once-only guard and limited to one query at a time.
 	/// </summary>
@@ -43,6 +43,10 @@ namespace UnrealToolbox.Tests
 			int _calls;
 
 			public int Calls => Volatile.Read(ref _calls);
+			public bool Unavailable { get; set; }
+			public string? ResolvedPort { get; set; }
+			public string? ResolvedUser { get; set; }
+			public (string? Port, string? User) RequestedConnection { get; private set; }
 
 			/// <summary>When set, a query parks until the gate completes, holding one load for the refresh guard.</summary>
 			public TaskCompletionSource? Gate { get; set; }
@@ -53,15 +57,20 @@ namespace UnrealToolbox.Tests
 				=> Task.FromResult<string?>(null);
 
 
-			public async Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+			public async Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 			{
+				RequestedConnection = (port, user);
 				Interlocked.Increment(ref _calls);
 				if (Gate != null)
 				{
 					await Gate.Task.WaitAsync(ct);
 				}
 
-				return _workspaces;
+				if (Unavailable)
+				{
+					throw new InvalidOperationException("Fixture unavailable.");
+				}
+				return new P4WorkspaceList(_workspaces, ResolvedPort ?? port, ResolvedUser ?? user);
 			}
 		}
 
@@ -132,13 +141,13 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void An_unset_environment_leaves_the_whole_connection_null()
+		public void An_unset_username_uses_the_shared_Perforce_account_default()
 		{
 			DeployLeg leg = Build(new FakePerforceEnvironment());
 
-			// Unset stays null — no OS username, no p4 default port, no machine name for the client.
+			// The displayed account matches the default used by Perforce connections.
 			Assert.Null(leg.Port);
-			Assert.Null(leg.User);
+			Assert.Equal(new PerforceSettings(new FakePerforceEnvironment()).UserName, leg.User);
 			Assert.Null(leg.Client);
 			Assert.Null(leg.Root);
 		}
@@ -204,7 +213,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void A_workspace_name_and_root_make_the_section_valid()
+		public void A_connection_workspace_name_and_root_make_the_section_valid()
 		{
 			DeployLeg leg = Build(new FakePerforceEnvironment());
 			List<string?> changed = new List<string?>();
@@ -215,6 +224,8 @@ namespace UnrealToolbox.Tests
 			leg.Root = Path.Combine(Path.GetTempPath(), "ws");
 			Assert.False(leg.IsValid);
 			leg.Client = "ws-client";
+			Assert.False(leg.IsValid);
+			leg.Port = "ssl:fixture:1666";
 
 			Assert.True(leg.IsValid);
 			Assert.Contains(nameof(DeployLeg.IsValid), changed);
@@ -233,9 +244,10 @@ namespace UnrealToolbox.Tests
 			// 0 = Path, 1 = Workspace: the query runs only when the Workspace picker is first shown.
 			leg.WorkspaceTabIndex = 1;
 
-			// The skeleton is up for the whole query, including the short floor that outlasts the results arriving.
+			// Arrived rows remain visible during the short loading floor.
 			Assert.True(leg.IsLoadingWorkspaces);
-			Assert.True(leg.ShowWorkspaceSkeleton);
+			Assert.True(leg.HasWorkspaces);
+			Assert.False(leg.ShowWorkspaceSkeleton);
 			Assert.False(leg.ShowNoWorkspaces);
 
 			await WaitForWorkspacesAsync(leg, provider, 1);
@@ -352,7 +364,7 @@ namespace UnrealToolbox.Tests
 			DeployLeg leg = Build(new FakePerforceEnvironment());
 			string root = Path.Combine(Path.GetTempPath(), "ws-a");
 
-			leg.SelectedWorkspace = new P4Workspace("ws-a", root, "//Fortnite/Main");
+			leg.SelectedWorkspace = new P4Workspace("ws-a", root, "//Fortnite/Main", "ssl:fixture:1666", "fixture-user");
 
 			Assert.Equal(root, leg.Root);
 			Assert.Equal("ws-a", leg.Client);
@@ -412,6 +424,79 @@ namespace UnrealToolbox.Tests
 			await WaitForWorkspacesAsync(leg, provider, 1);
 			Assert.Empty(leg.Workspaces);
 			Assert.Null(leg.SelectedWorkspace);
+		}
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData("ssl:chosen:1666")]
+		public async Task Refresh_honors_the_displayed_server_and_resolves_the_account(string? displayedPort)
+		{
+			P4Workspace workspace = new P4Workspace("ws-a", Path.Combine(Path.GetTempPath(), "ws-a"), null, displayedPort ?? "ssl:configured:1666", "configured-user");
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider(workspace) { ResolvedPort = workspace.Port, ResolvedUser = workspace.User };
+			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider);
+			leg.Port = displayedPort;
+			leg.User = "previous-user";
+
+			leg.RefreshWorkspacesCommand.Execute(null);
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			Assert.Equal(displayedPort, provider.RequestedConnection.Port);
+			Assert.Null(provider.RequestedConnection.User);
+			leg.SelectedWorkspace = Assert.Single(leg.Workspaces);
+
+			Assert.Equal(workspace.Port, leg.Port);
+			Assert.Equal("configured-user", leg.User);
+			Assert.Equal(workspace.Name, leg.Client);
+			Assert.Equal(workspace.Root, leg.Root);
+			Assert.Same(workspace, leg.SelectedWorkspace);
+			Assert.Same(workspace, Assert.Single(leg.Workspaces));
+			Assert.True(leg.IsValid);
+			Assert.Null(leg.ValidationMessage);
+			FlightPlanContext context = new FlightPlanContext();
+			leg.SeedContext(context);
+			Assert.Equal(workspace.Port, context.Get<string>(DeployLeg.PortKey));
+			Assert.Equal(workspace.User, context.Get<string>(DeployLeg.UserKey));
+		}
+
+		[Fact]
+		public async Task An_empty_refresh_updates_the_account_without_a_workspace_selection()
+		{
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider() { ResolvedPort = "ssl:chosen:1666", ResolvedUser = "new-user" };
+			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider);
+			leg.Port = "ssl:chosen:1666";
+			leg.User = "old-user";
+			leg.RefreshWorkspacesCommand.Execute(null);
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			Assert.Equal("new-user", leg.User);
+			Assert.Equal("ssl:chosen:1666", leg.Port);
+			Assert.Empty(leg.Workspaces);
+			Assert.True(leg.ShowNoWorkspaces);
+			Assert.Null(leg.WorkspaceRefreshMessage);
+			Assert.Equal("Workspaces from ssl:chosen:1666", leg.WorkspaceSource);
+		}
+
+		[Fact]
+		public async Task A_failed_refresh_retains_rows_and_source_and_retry_clears_the_message()
+		{
+			P4Workspace workspace = new P4Workspace("ws-a", "D:/ws-a", null, "ssl:original:1666", "user");
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider(workspace) { ResolvedPort = workspace.Port, ResolvedUser = workspace.User };
+			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider);
+			leg.RefreshWorkspacesCommand.Execute(null);
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			leg.Port = "ssl:unavailable.invalid:1666";
+			provider.Unavailable = true;
+			leg.RefreshWorkspacesCommand.Execute(null);
+			await WaitForWorkspacesAsync(leg, provider, 2);
+			Assert.Equal("ssl:unavailable.invalid:1666", provider.RequestedConnection.Port);
+			Assert.Same(workspace, Assert.Single(leg.Workspaces));
+			Assert.Equal("Workspaces from ssl:original:1666", leg.WorkspaceSource);
+			Assert.Contains("Couldn't refresh", leg.WorkspaceRefreshMessage);
+			Assert.False(leg.ShowNoWorkspaces);
+			leg.SelectedWorkspace = workspace;
+			Assert.Equal("ssl:original:1666", leg.Port);
+			provider.Unavailable = false;
+			leg.RefreshWorkspacesCommand.Execute(null);
+			await WaitForWorkspacesAsync(leg, provider, 3);
+			Assert.Null(leg.WorkspaceRefreshMessage);
 		}
 
 		static async Task WaitForWorkspacesAsync(DeployLeg leg, FakeP4WorkspaceProvider provider, int expectedCalls)

@@ -20,8 +20,8 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// <para>
 /// The form fields are seeded at construction: the tool identity (<see cref="ToolId"/>/
 /// <see cref="PinnedDeploymentId"/>) from the plugin's persisted, editable setting (D-STM-2), the Perforce connection
-/// from the ambient Perforce environment, which returns null for an unset variable. Unset stays null; we never fall
-/// back to a fabricated default (the OS username, p4's default port) the user didn't choose.
+/// from the ambient Perforce environment. The read-only username uses the shared Perforce settings so it matches
+/// the account the connection uses, including Perforce's default when P4USER is unset.
 /// </para>
 /// <para>
 /// The two halves meet at the flight plan's context: <see cref="SeedContext"/> writes the confirmed connection at
@@ -56,6 +56,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	readonly ILogger<DeployLeg> _logger;
 	bool _workspacesRequested;
 	bool _refreshingWorkspaceList;
+	bool _applyingWorkspace;
 
 	// Unset = null (genuinely undefined until provided, or seeded from the ambient P4 environment); the field
 	// hint lives in the view's placeholder, not the data.
@@ -104,10 +105,17 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	[NotifyCanExecuteChangedFor(nameof(RefreshWorkspacesCommand))]
 	bool _isLoadingWorkspaces;
 
-	public bool ShowWorkspaceSkeleton => IsLoadingWorkspaces;
+	public bool ShowWorkspaceSkeleton => IsLoadingWorkspaces && !HasWorkspaces;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(ShowNoWorkspaces))]
+	string? _workspaceRefreshMessage;
+
+	[ObservableProperty]
+	string? _workspaceSource;
 
 	// The "no workspaces" copy shows only once the query has resolved to an empty list — never mid-load.
-	public bool ShowNoWorkspaces => !HasWorkspaces && !IsLoadingWorkspaces;
+	public bool ShowNoWorkspaces => !HasWorkspaces && !IsLoadingWorkspaces && WorkspaceRefreshMessage == null;
 
 	/// <summary>Whether a workspace query can start — one at a time; disables the refresh button while one runs.</summary>
 	public bool CanRefreshWorkspaces => !IsLoadingWorkspaces;
@@ -132,7 +140,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		_toolId = settings.DeployToolId;
 		_pinnedDeploymentId = settings.DeployToolPinnedDeploymentId;
 		_port = environment.GetValue("P4PORT");
-		_user = environment.GetValue("P4USER");
+		_user = new PerforceSettings(environment).UserName;
 		_client = environment.GetValue("P4CLIENT");
 	}
 
@@ -145,18 +153,22 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		=> _logger.LogWarning(ex, "Unable to open the workspace root folder picker.");
 
 	/// <summary>Whether the section holds enough to run — gates the flight plan's Confirm.</summary>
-	public bool IsValid => WorkspaceValidation.Validate(Client, Root) == null && SelectedWorkspaceMatches;
+	public bool IsValid => WorkspaceValidation.Validate(Client, Root) == null && ConnectionValidationMessage == null && SelectedWorkspaceMatches;
 
 	public bool IsInputProperty(string? propertyName) => string.IsNullOrEmpty(propertyName)
-		|| propertyName is nameof(Port) or nameof(User) or nameof(Client) or nameof(Root) or nameof(ToolId) or nameof(PinnedDeploymentId);
+		|| propertyName is nameof(Port) or nameof(User) or nameof(Client) or nameof(Root) or nameof(SelectedWorkspace) or nameof(ToolId) or nameof(PinnedDeploymentId);
 
 	string? _serverValidationMessage;
+	string? ConnectionValidationMessage => string.IsNullOrWhiteSpace(Port)
+		? "Enter a Perforce server or select a workspace."
+		: string.IsNullOrWhiteSpace(User) ? "Refresh the workspace list to load your configured Perforce user." : null;
 	bool SelectedWorkspaceMatches => SelectedWorkspace == null
 		|| (string.Equals(Client, SelectedWorkspace.Name, StringComparison.Ordinal)
 			&& WorkspaceValidation.SamePath(Root, SelectedWorkspace.Root));
 
 	public string? ValidationMessage => WorkspaceValidation.Validate(Client, Root)
-		?? (!SelectedWorkspaceMatches ? "The selected workspace must keep its existing name and root. Select another workspace or clear the selection to create a new one." : _serverValidationMessage);
+		?? ConnectionValidationMessage
+		?? (!SelectedWorkspaceMatches ? "The selected workspace must keep its existing name and root. Select another workspace or choose Path to enter a new one." : _serverValidationMessage);
 
 	partial void OnClientChanged(string? value) => ClearValidation();
 	partial void OnRootChanged(string? value) => ClearValidation();
@@ -165,11 +177,13 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 
 	void InvalidateWorkspaces()
 	{
-		_workspacesRequested = false;
+		if (_applyingWorkspace)
+		{
+			return;
+		}
+		_workspacesRequested = Workspaces.Count > 0;
 		SelectedWorkspace = null;
-		Workspaces.Clear();
-		OnPropertyChanged(nameof(HasWorkspaces));
-		OnPropertyChanged(nameof(ShowNoWorkspaces));
+		OnPropertyChanged(nameof(IsValid));
 		ClearValidation();
 	}
 
@@ -203,8 +217,9 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		catch (Exception ex)
 		{
 			_logger.LogInformation(ex, "Unable to validate the Onboard workspace.");
-			message = "Could not verify the workspace. Check the Perforce server, user and sign-in, then try Launch again.";
+			message = "Could not verify the workspace. Check the Perforce server, user and sign-in, then check again.";
 		}
+		ct.ThrowIfCancellationRequested();
 		if (Port != port || User != user || Client != client || Root != root)
 		{
 			return false;
@@ -218,9 +233,6 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		ClearValidation();
 		return true;
 	}
-
-	[RelayCommand]
-	void ClearWorkspaceSelection() => SelectedWorkspace = null;
 
 	/// <summary>
 	/// Writes the confirmed Perforce connection into the flight plan's shared store, under this leg type's own keys
@@ -340,6 +352,10 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	// Enumerate Perforce workspaces lazily — only when the Workspace picker is first shown, not on every open.
 	partial void OnWorkspaceTabIndexChanged(int value)
 	{
+		if (value == 0)
+		{
+			SelectedWorkspace = null;
+		}
 		if (value == 1 && !_workspacesRequested && !IsLoadingWorkspaces)
 		{
 			_workspacesRequested = true;
@@ -349,9 +365,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 
 	/// <summary>
 	/// Re-queries this machine's workspaces on demand, so a workspace created or changed elsewhere while the form is
-	/// open shows up without reopening it. Runs the same query as the lazy first load, and is deliberately not subject
-	/// to that load's once-only guard — the guard exists to keep the automatic load from re-firing on every glance at
-	/// the tab, not to limit the user to one query.
+	/// open shows up without reopening it. Uses the displayed server and reloads the configured account without restarting Toolbox.
 	/// </summary>
 	[RelayCommand(CanExecute = nameof(CanRefreshWorkspaces))]
 	void RefreshWorkspaces()
@@ -360,11 +374,11 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		// this keeps a programmatic call from starting a second concurrent query.
 		if (CanRefreshWorkspaces)
 		{
-			_ = LoadWorkspacesAsync();
+			_ = LoadWorkspacesAsync(refreshUser: true);
 		}
 	}
 
-	// Picking a workspace fills both the root and the client name (the client *is* that workspace).
+	// Picking a workspace restores its connection as well as its client name and root.
 	partial void OnSelectedWorkspaceChanged(P4Workspace? value)
 	{
 		if (_refreshingWorkspaceList)
@@ -373,14 +387,24 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		}
 		if (value != null)
 		{
-			Root = value.Root;
-			Client = value.Name;
+			_applyingWorkspace = true;
+			try
+			{
+				Port = value.Port ?? Port;
+				User = value.User ?? User;
+				Root = value.Root;
+				Client = value.Name;
+			}
+			finally
+			{
+				_applyingWorkspace = false;
+			}
 		}
 		ClearValidation();
 		OnPropertyChanged(nameof(IsValid));
 	}
 
-	async Task LoadWorkspacesAsync()
+	async Task LoadWorkspacesAsync(bool refreshUser = false)
 	{
 		string? port = Port;
 		string? user = User;
@@ -388,12 +412,25 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		IsLoadingWorkspaces = true;
 		try
 		{
-			IReadOnlyList<P4Workspace> workspaces = await _workspaceProvider.GetWorkspacesAsync(port, user, CancellationToken.None);
+			P4WorkspaceList result = await _workspaceProvider.GetWorkspacesAsync(port, refreshUser ? null : user, CancellationToken.None);
+			IReadOnlyList<P4Workspace> workspaces = result.Workspaces;
 			if (Port != port || User != user)
 			{
 				return;
 			}
+			WorkspaceRefreshMessage = null;
+			WorkspaceSource = result.Port == null ? null : $"Workspaces from {result.Port}";
 			P4Workspace? selected = SelectedWorkspace;
+			_applyingWorkspace = true;
+			try
+			{
+				Port = result.Port ?? Port;
+				User = result.User ?? User;
+			}
+			finally
+			{
+				_applyingWorkspace = false;
+			}
 			_refreshingWorkspaceList = true;
 			try
 			{
@@ -402,19 +439,34 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 				{
 					Workspaces.Add(workspace);
 				}
-				SelectedWorkspace = selected;
+				SelectedWorkspace = workspaces.FirstOrDefault(workspace => selected != null && workspace.Name == selected.Name
+					&& workspace.Port == selected.Port && workspace.User == selected.User);
 			}
 			finally
 			{
 				_refreshingWorkspaceList = false;
 			}
+			if (SelectedWorkspace != null)
+			{
+				OnSelectedWorkspaceChanged(SelectedWorkspace);
+			}
 			OnPropertyChanged(nameof(HasWorkspaces));
+	
+			OnPropertyChanged(nameof(ShowWorkspaceSkeleton));
 			OnPropertyChanged(nameof(ShowNoWorkspaces));
 
 			long remaining = WorkspaceLoadingFloorMs - (Environment.TickCount64 - started);
 			if (remaining > 0)
 			{
 				await Task.Delay((int)remaining);
+			}
+		}
+		catch (Exception ex)
+		{
+			_logger.LogInformation(ex, "Unable to refresh the workspace picker.");
+			if (Port == port && User == user)
+			{
+				WorkspaceRefreshMessage = "Couldn't refresh workspaces. Check the server and Perforce sign-in, then try again.";
 			}
 		}
 		finally

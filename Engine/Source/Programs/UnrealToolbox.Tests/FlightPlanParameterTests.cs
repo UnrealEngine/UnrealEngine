@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -216,9 +217,10 @@ namespace UnrealToolbox.Tests
 		public void Disposing_detaches_parameter_notifications()
 		{
 			FlightPlanViewModel plan = MakePlan(out _, out _, out _);
-			List<string?> changes = new List<string?>();
-			plan.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+			ConcurrentQueue<string?> changes = new ConcurrentQueue<string?>();
+			plan.PropertyChanged += (_, args) => changes.Enqueue(args.PropertyName);
 			plan.Dispose();
+			changes.Clear();
 			Input(plan, "--label").Text = "After close";
 			Assert.Empty(changes);
 			Assert.False(plan.CanConfirm);
@@ -232,11 +234,16 @@ namespace UnrealToolbox.Tests
 			Window window = Show(view);
 			try
 			{
-				Assert.Single(view.GetVisualDescendants().OfType<DeployLegView>());
+				DeployLegView deployView = Assert.Single(view.GetVisualDescendants().OfType<DeployLegView>());
+				TextBox user = Assert.IsType<TextBox>(deployView.FindControl<TextBox>("PerforceUser"));
+				Assert.True(user.IsReadOnly);
+				Assert.Equal("fixture-user", user.Text);
 				Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Build label *");
 				Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "A label for this workspace.");
 				Button launch = Assert.IsType<Button>(view.FindControl<Button>("LaunchButton"));
 				ScrollViewer scroll = Assert.IsType<ScrollViewer>(view.FindControl<ScrollViewer>("FormScroll"));
+				await plan.CheckInputsAsync();
+				window.UpdateLayout();
 				Assert.True(launch.IsEnabled);
 				TextBox email = Editor(view, Input(plan, "--email"));
 				email.SetCurrentValue(TextBox.TextProperty, "invalid");
@@ -249,6 +256,8 @@ namespace UnrealToolbox.Tests
 				checkbox.SetCurrentValue(CheckBox.IsCheckedProperty, false);
 				ComboBox combo = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), control => ReferenceEquals(control.DataContext, Input(plan, "--flavor")));
 				combo.SetCurrentValue(ComboBox.SelectedItemProperty, Input(plan, "--flavor").Choices.Single(choice => choice.Value == new ParameterNumber(2)));
+				window.UpdateLayout();
+				await plan.CheckInputsAsync();
 				window.UpdateLayout();
 				Assert.True(launch.IsEnabled);
 				Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
@@ -360,10 +369,44 @@ namespace UnrealToolbox.Tests
 			{
 				Root = _directory.FullName,
 				User = "fixture-user",
+				Port = "ssl:fixture:1666",
 				Client = "fixture-client",
 			};
 			return new FlightPlanViewModel(coordinator, "fixture", pass ?? Parse(Ticket),
 				new[] { new ResolvedLeg(new DeclaredLeg("deploy", "deploy", Array.Empty<string>(), null), leg) });
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData("ssl:unreachable.invalid:1666")]
+		public async Task Editing_server_keeps_workspaces_available_for_connection_recovery(string editedPort)
+		{
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _);
+			P4Workspace workspace = new P4Workspace(leg.Client!, leg.Root!, null, leg.Port, leg.User);
+			leg.Workspaces.Add(workspace);
+			leg.SelectedWorkspace = workspace;
+			await plan.CheckInputsAsync();
+			Assert.True(plan.CanLaunch);
+
+			leg.Port = editedPort;
+			Assert.Same(workspace, Assert.Single(leg.Workspaces));
+			Assert.Null(leg.SelectedWorkspace);
+			Assert.False(plan.CanLaunch);
+			if (editedPort.Length == 0)
+			{
+				await plan.CheckInputsAsync();
+				Assert.False(plan.CanLaunch);
+				Assert.Contains("Enter a Perforce server", leg.ValidationMessage);
+				await plan.ConfirmAsync();
+				Assert.False(plan.CanConfirm);
+			}
+
+			leg.SelectedWorkspace = workspace;
+			Assert.Equal(workspace.Port, leg.Port);
+			Assert.Same(workspace, Assert.Single(leg.Workspaces));
+			await plan.CheckInputsAsync();
+			Assert.True(plan.CanLaunch);
+			Assert.Null(leg.ValidationMessage);
 		}
 
 		static Window Show(Control view)
@@ -459,19 +502,26 @@ namespace UnrealToolbox.Tests
 			Assert.Empty(coordinator.Enqueued);
 		}
 
-		[Fact]
-		public async Task Moving_a_reused_workspace_is_rejected_even_after_clearing_the_picker()
+		[AvaloniaFact]
+		public async Task Switching_to_path_releases_selection_but_still_rejects_moving_an_existing_workspace()
 		{
 			P4Workspace workspace = new P4Workspace("existing", _directory.FullName, null);
 			CheckedWorkspaces provider = new CheckedWorkspaces { Workspaces = new[] { workspace } };
 			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			leg.WorkspaceTabIndex = 1;
+			await WaitForWorkspaceLoadAsync(leg);
 			leg.SelectedWorkspace = workspace;
-			leg.WorkspaceTabIndex = 0;
 			leg.Root = Path.Combine(_directory.FullName, "relocated");
 			Assert.False(plan.CanConfirm);
 			await plan.ConfirmAsync();
 			Assert.Empty(coordinator.Enqueued);
-			leg.ClearWorkspaceSelectionCommand.Execute(null);
+			leg.WorkspaceTabIndex = 0;
+			Assert.Null(leg.SelectedWorkspace);
+			Assert.Equal("existing", leg.Client);
+			Assert.Equal(Path.Combine(_directory.FullName, "relocated"), leg.Root);
+			Assert.Equal("ssl:fixture:1666", leg.Port);
+			Assert.Equal("fixture-user", leg.User);
+			Assert.True(plan.CanConfirm);
 			await plan.ConfirmAsync();
 			Assert.Contains("different root", leg.ValidationMessage);
 			Assert.Empty(coordinator.Enqueued);
@@ -591,33 +641,173 @@ namespace UnrealToolbox.Tests
 			Assert.False(plan.IsValidating);
 		}
 
+		[AvaloniaFact]
+		public async Task Restoring_an_overlapping_root_shows_feedback_before_launch()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces
+			{
+				Workspaces = new[] { new P4Workspace("nested-workspace", Path.Combine(_directory.FullName, "child"), null) }
+			};
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			FlightPlanView view = new FlightPlanView { DataContext = plan };
+			Window window = Show(view);
+			try
+			{
+				Button launch = Assert.IsType<Button>(view.FindControl<Button>("LaunchButton"));
+				Assert.False(launch.IsEnabled);
+				await WaitForInputCheckAsync(plan);
+				Assert.Contains("overlaps workspace 'nested-workspace'", leg.ValidationMessage);
+				Assert.False(launch.IsEnabled);
+				leg.Root = "";
+				Assert.Equal("Enter a workspace root folder.", leg.ValidationMessage);
+				leg.Root = _directory.FullName;
+				Assert.True(plan.IsCheckingInputs);
+				Assert.False(launch.IsEnabled);
+				Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.IsVisible && text.Text == "Checking workspace…");
+				await WaitForInputCheckAsync(plan);
+				Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.IsVisible && text.Text == leg.ValidationMessage);
+				Assert.Contains("overlaps workspace 'nested-workspace'", leg.ValidationMessage);
+				Assert.False(launch.IsEnabled);
+				leg.Root = Path.Combine(Path.GetTempPath(), $"uc-independent-{Guid.NewGuid():N}");
+				Assert.False(launch.IsEnabled);
+				await WaitForInputCheckAsync(plan);
+				Assert.True(launch.IsEnabled);
+				Assert.Null(leg.ValidationMessage);
+				Assert.Empty(coordinator.Enqueued);
+			}
+			finally
+			{
+				window.Close();
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task A_late_check_cannot_replace_the_current_workspace_result()
+		{
+			TaskCompletionSource gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			CheckedWorkspaces provider = new CheckedWorkspaces
+			{
+				IgnoreCancellation = true,
+				Workspaces = new[] { new P4Workspace("nested", Path.Combine(_directory.FullName, "child"), null) }
+			};
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			await WaitForInputCheckAsync(plan);
+			int initialCalls = provider.Calls;
+			provider.ValidationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			provider.Gate = gate;
+			Task previous = plan.CheckInputsAsync();
+			await provider.ValidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			provider.Gate = null;
+			leg.Root = Path.Combine(Path.GetTempPath(), $"uc-newer-{Guid.NewGuid():N}");
+			await WaitForInputCheckAsync(plan);
+			Assert.True(plan.CanLaunch);
+			gate.SetResult();
+			await previous.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(plan.CanLaunch);
+			Assert.Null(leg.ValidationMessage);
+			Assert.Equal(initialCalls + 2, provider.Calls);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Retrying_an_automatic_check_keeps_the_final_launch_safeguard()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { Unavailable = true };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			await WaitForInputCheckAsync(plan);
+			Assert.False(plan.CanLaunch);
+			Assert.True(plan.ShowValidationRetry);
+			Assert.Contains("Could not verify", leg.ValidationMessage);
+			provider.Unavailable = false;
+			await plan.CheckInputsAsync();
+			Assert.True(plan.CanLaunch);
+			provider.Workspaces = new[] { new P4Workspace("created-elsewhere", Path.Combine(_directory.FullName, "child"), null) };
+			await plan.ConfirmAsync();
+			Assert.Contains("overlaps workspace 'created-elsewhere'", leg.ValidationMessage);
+			Assert.False(plan.CanLaunch);
+			Assert.True(plan.ShowValidationRetry);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		static async Task WaitForWorkspaceLoadAsync(DeployLeg leg)
+		{
+			TaskCompletionSource completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+			{
+				if (!leg.IsLoadingWorkspaces)
+				{
+					completed.TrySetResult();
+				}
+			}
+			leg.PropertyChanged += Changed;
+			try
+			{
+				if (!leg.IsLoadingWorkspaces)
+				{
+					completed.TrySetResult();
+				}
+				await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				leg.PropertyChanged -= Changed;
+			}
+		}
+
+		static async Task WaitForInputCheckAsync(FlightPlanViewModel plan)
+		{
+			TaskCompletionSource completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+			{
+				if (!plan.IsCheckingInputs)
+				{
+					completed.TrySetResult();
+				}
+			}
+			plan.PropertyChanged += Changed;
+			try
+			{
+				if (!plan.IsCheckingInputs)
+				{
+					completed.TrySetResult();
+				}
+				await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				plan.PropertyChanged -= Changed;
+			}
+		}
+
 		sealed class CheckedWorkspaces : IP4WorkspaceProvider
 		{
 			public IReadOnlyList<P4Workspace> Workspaces { get; set; } = Array.Empty<P4Workspace>();
 			public TaskCompletionSource? Gate { get; set; }
 			public TaskCompletionSource? ListGate { get; set; }
-			public TaskCompletionSource ValidationStarted { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			public TaskCompletionSource ValidationStarted { get; set; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			public bool Unavailable { get; set; }
-			public int Calls { get; private set; }
-			public (string? Port, string? User, string Client, string Root) Request { get; private set; }
+			public bool IgnoreCancellation { get; set; }
+			readonly ConcurrentQueue<(string? Port, string? User, string Client, string Root)> _requests = new();
+			public int Calls => _requests.Count;
+			public (string? Port, string? User, string Client, string Root) Request => _requests.LastOrDefault();
 
-			public async Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+			public async Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 			{
 				if (ListGate != null)
 				{
 					await ListGate.Task.WaitAsync(ct);
 				}
-				return Workspaces;
+				return new P4WorkspaceList(Workspaces, port, user);
 			}
 
 			public async Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
 			{
-				Calls++;
-				Request = (port, user, client, root);
+				_requests.Enqueue((port, user, client, root));
+				TaskCompletionSource? gate = Gate;
 				ValidationStarted.TrySetResult();
-				if (Gate != null)
+				if (gate != null)
 				{
-					await Gate.Task.WaitAsync(ct);
+					await (IgnoreCancellation ? gate.Task : gate.Task.WaitAsync(ct));
 				}
 				if (Unavailable)
 				{
@@ -637,8 +827,8 @@ namespace UnrealToolbox.Tests
 			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
 				=> Task.FromResult<string?>(null);
 
-			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
-				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
+			public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user));
 		}
 
 		sealed class FakeToolService(DirectoryReference directory) : IHordeToolService

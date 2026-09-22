@@ -75,7 +75,7 @@ sealed class FlightLauncher
 			// (D-LC-9). The registry is built here, per launch, so this flight plan gets its own leg instances.
 			IReadOnlyList<ResolvedLeg> legs = _legRegistryFactory().Resolve(package.Legs);
 
-			FlightPlanViewModel vm = new FlightPlanViewModel(_coordinator, identifier, package, legs);
+			FlightPlanViewModel vm = new FlightPlanViewModel(_coordinator, identifier, package, legs, _logger);
 			IToolboxWindow window = _host.ShowWindow(new FlightPlanView { DataContext = vm }, "Unreal Toolbox");
 			window.Closed += vm.Dispose;
 			vm.CloseRequested += window.Close;

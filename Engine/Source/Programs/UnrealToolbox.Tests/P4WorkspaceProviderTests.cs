@@ -81,6 +81,37 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[Fact]
+		public async Task Listed_workspaces_retain_the_successful_connection_and_effective_user()
+		{
+			FakeConnection connection = new FakeConnection
+			{
+				Info = Record(("userName", "resolved-user"), ("clientHost", "HOST")),
+				Clients = WorkspaceRecord("HOST")
+			};
+			P4Workspace workspace = Assert.Single((await Provider(connection).GetWorkspacesAsync(null, null, CancellationToken.None)).Workspaces);
+			Assert.Equal("ssl:chosen:1666", workspace.Port);
+			Assert.Equal("resolved-user", workspace.User);
+			Assert.Equal("other-workspace", workspace.Name);
+		}
+
+		[Fact]
+		public async Task An_empty_workspace_result_still_reports_the_resolved_connection()
+		{
+			P4WorkspaceList result = await Provider(new FakeConnection()).GetWorkspacesAsync(null, null, CancellationToken.None);
+			Assert.Empty(result.Workspaces);
+			Assert.Equal("ssl:chosen:1666", result.Port);
+			Assert.Equal("user", result.User);
+		}
+
+		[Fact]
+		public async Task A_failed_workspace_query_does_not_report_an_empty_success()
+		{
+			P4WorkspaceProvider provider = new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance,
+				(_, _) => throw new InvalidOperationException("Fixture unavailable."));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetWorkspacesAsync(null, null, CancellationToken.None));
+		}
+
 		static P4WorkspaceProvider Provider(FakeConnection connection)
 			=> new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance, (port, user) =>
 			{

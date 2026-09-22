@@ -8,7 +8,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// </summary>
 interface IP4WorkspaceProvider
 {
-	Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct);
+	Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct);
 
 	/// <summary>Returns a validation message for the user's local workspace roots, or null when valid.</summary>
 	Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct);

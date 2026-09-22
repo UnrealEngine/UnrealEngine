@@ -8,7 +8,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// <summary>
 /// Enumerates the Perforce client workspaces on this machine for the entered P4 user, via
 /// <c>EpicGames.Perforce</c> using the user's existing credentials (documented host-boundary exception D-PF-1,
-/// no plugin-held credentials). Workspace listing is best-effort and returns an empty list on failure.
+/// no plugin-held credentials). Workspace listing failures propagate to the form.
 /// Validation reports failures to the caller.
 /// </summary>
 sealed class P4WorkspaceProvider : IP4WorkspaceProvider
@@ -17,7 +17,19 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 	readonly Func<string?, string?, Task<IPerforceConnection>> _createConnection;
 
 	public P4WorkspaceProvider(ILogger<P4WorkspaceProvider> logger)
-		: this(logger, (port, user) => PerforceConnection.CreateAsync(port, user, logger))
+		: this(logger, (port, user) =>
+		{
+			PerforceSettings settings = new PerforceSettings(PerforceEnvironment.CreateDefaultEnvironment());
+			if (!string.IsNullOrWhiteSpace(port))
+			{
+				settings.ServerAndPort = port;
+			}
+			if (!string.IsNullOrWhiteSpace(user))
+			{
+				settings.UserName = user;
+			}
+			return PerforceConnection.CreateAsync(settings, logger);
+		})
 	{
 	}
 
@@ -27,7 +39,7 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 		_createConnection = createConnection;
 	}
 
-	public async Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+	public async Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 	{
 		ct.ThrowIfCancellationRequested();
 		try
@@ -40,15 +52,16 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 			if (!response.Succeeded)
 			{
 				_logger.LogInformation("Could not list Perforce workspaces: {Error}", response.FirstError);
-				return Array.Empty<P4Workspace>();
+				throw new InvalidOperationException("Could not list Perforce workspaces.");
 			}
 
 			// Only this machine's workspaces (a client with no Host applies anywhere).
-			return response.Data
+			IReadOnlyList<P4Workspace> workspaces = response.Data
 				.Where(c => string.IsNullOrEmpty(c.Host) || string.Equals(c.Host, info.ClientHost, StringComparison.OrdinalIgnoreCase))
 				.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-				.Select(c => new P4Workspace(c.Name, c.Root, string.IsNullOrEmpty(c.Stream) ? null : c.Stream))
+				.Select(c => new P4Workspace(c.Name, c.Root, string.IsNullOrEmpty(c.Stream) ? null : c.Stream, connection.Settings.ServerAndPort, effectiveUser))
 				.ToList();
+			return new P4WorkspaceList(workspaces, connection.Settings.ServerAndPort, effectiveUser);
 		}
 		catch (OperationCanceledException)
 		{
@@ -56,8 +69,8 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 		}
 		catch (Exception ex)
 		{
-			_logger.LogInformation(ex, "Perforce is unavailable; listing no workspaces.");
-			return Array.Empty<P4Workspace>();
+			_logger.LogInformation(ex, "Unable to refresh Perforce workspaces.");
+			throw;
 		}
 	}
 
@@ -85,7 +98,7 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 		catch (Exception ex)
 		{
 			_logger.LogInformation(ex, "Unable to check the local Perforce workspaces.");
-			return "Could not verify the workspace. Check the Perforce server, user and sign-in, then try Launch again.";
+			return "Could not verify the workspace. Check the Perforce server, user and sign-in, then check again.";
 		}
 	}
 

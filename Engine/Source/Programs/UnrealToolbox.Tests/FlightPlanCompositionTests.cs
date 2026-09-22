@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -12,6 +13,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using UnrealToolbox.Plugins.UnrealOnboard;
 using Xunit;
 
@@ -21,7 +23,7 @@ namespace UnrealToolbox.Tests
 	/// Covers the flight plan composed from resolved <see cref="ILeg"/> sections (D-LC-9): Confirm gated on every
 	/// section's own validity, and confirm freezing each section into the one <see cref="IFlightPlanContext"/> the
 	/// confirmed journey carries — including the single resolved <see cref="DeployLeg"/> today's journeys run, whose
-	/// gating (a workspace root) is unchanged by the composition's new shape.
+	/// validity requires connection settings and a valid workspace name and root.
 	/// </summary>
 	public class FlightPlanCompositionTests
 	{
@@ -69,6 +71,10 @@ namespace UnrealToolbox.Tests
 
 			public bool IsValid => !string.IsNullOrWhiteSpace(Value);
 
+			public Exception? ValidationFailure { get; set; }
+			public Task<bool> ValidateAsync(CancellationToken ct) => ValidationFailure is Exception failure
+				? Task.FromException<bool>(failure) : Task.FromResult(IsValid);
+
 			public void SeedContext(IFlightPlanContext context)
 			{
 				SeededInto = context;
@@ -88,8 +94,7 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		/// <summary>A Perforce environment with nothing set — the connection fields start null, as they do off a machine
-		/// with no P4 variables.</summary>
+		/// <summary>A Perforce environment with no variables set. Shared Perforce defaults still apply.</summary>
 		sealed class UnsetPerforceEnvironment : IPerforceEnvironment
 		{
 			public string? GetValue(string name) => null;
@@ -100,8 +105,8 @@ namespace UnrealToolbox.Tests
 			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
 				=> Task.FromResult<string?>(null);
 
-			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
-				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
+			public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user));
 		}
 
 		/// <summary>Execution-side dependencies the flight-plan form never touches — a call here is a test failure by itself.</summary>
@@ -119,6 +124,65 @@ namespace UnrealToolbox.Tests
 			public void Start(ILaunchBlock launch) => throw new NotSupportedException();
 
 			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch) => throw new NotSupportedException();
+		}
+
+		sealed class ValidationLogger : ILogger
+		{
+			public ConcurrentQueue<Exception> Failures { get; } = new();
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+			public bool IsEnabled(LogLevel level) => true;
+			public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+			{
+				if (exception != null)
+				{
+					Failures.Enqueue(exception);
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Unexpected_validation_failures_show_feedback_log_and_allow_retry(bool unrelatedCancellation)
+		{
+			Exception failure = unrelatedCancellation ? new OperationCanceledException("Fixture stopped.") : new InvalidOperationException("Fixture unavailable.");
+			FakeSection section = new FakeSection("section", "set") { ValidationFailure = failure };
+			ValidationLogger logger = new ValidationLogger();
+			using FlightPlanViewModel plan = new FlightPlanViewModel(new NullUnrealOnboardCoordinator(), "pkg-1", MakePass(), new[] { Resolved(section, 0) }, logger);
+			TaskCompletionSource finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+			{
+				if (!plan.IsCheckingInputs && plan.InputValidationMessage != null)
+				{
+					finished.TrySetResult();
+				}
+			}
+			plan.PropertyChanged += Changed;
+			try
+			{
+				Changed(null, new System.ComponentModel.PropertyChangedEventArgs(null));
+				await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				plan.PropertyChanged -= Changed;
+			}
+			Assert.False(plan.CanLaunch);
+			Assert.True(plan.ShowValidationRetry);
+			Assert.Contains("Check again", plan.InputValidationMessage);
+			Assert.Same(failure, Assert.Single(logger.Failures));
+
+			section.ValidationFailure = null;
+			await plan.CheckInputsAsync();
+			Assert.True(plan.CanLaunch);
+			Assert.Null(plan.InputValidationMessage);
+			section.ValidationFailure = failure;
+			await plan.ConfirmAsync();
+			Assert.False(plan.CanLaunch);
+			Assert.True(plan.ShowValidationRetry);
+			Assert.Contains("Check again", plan.InputValidationMessage);
+			Assert.Null(section.SeededInto);
+			Assert.Equal(2, logger.Failures.Count);
 		}
 
 		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
@@ -140,7 +204,7 @@ namespace UnrealToolbox.Tests
 				new UnsetPerforceEnvironment(),
 				new UnusedHordeToolService(),
 				new UnusedProcessRunner(),
-				NullLogger<DeployLeg>.Instance);
+				NullLogger<DeployLeg>.Instance) { Port = "ssl:fixture:1666" };
 
 		[Fact]
 		public void A_section_short_of_what_it_needs_blocks_confirm()
@@ -178,8 +242,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeSection section = new FakeSection("a");
 			using FlightPlanViewModel plan = Plan(MakePass(), section);
-			List<string?> changed = new List<string?>();
-			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
 			section.Value = "set";
 
@@ -192,14 +256,15 @@ namespace UnrealToolbox.Tests
 		{
 			FakeSection section = new FakeSection("a", "set");
 			using FlightPlanViewModel plan = Plan(MakePass(), section);
-			List<string?> changed = new List<string?>();
-			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
 			// The gating tracks the notification itself, not IsValid's name — a section never has to remember to forward
 			// to it for Confirm to keep up with the form.
 			section.Note = "typed";
 
-			Assert.Equal(new[] { nameof(FlightPlanViewModel.CanConfirm) }, changed);
+			Assert.Contains(nameof(FlightPlanViewModel.CanConfirm), changed);
+			Assert.Contains(nameof(FlightPlanViewModel.CanLaunch), changed);
 		}
 
 		[Fact]
@@ -207,8 +272,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeSection section = new FakeSection("a", "set");
 			using FlightPlanViewModel plan = Plan(MakePass(), section);
-			List<string?> changed = new List<string?>();
-			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
 			// A null property name means "everything changed" — validity may have moved with it.
 			section.RaiseReset();
@@ -291,8 +356,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeSection section = new FakeSection("a");
 			FlightPlanViewModel plan = Plan(MakePass(), section);
-			List<string?> changed = new List<string?>();
-			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
 			plan.Dispose();
 			section.Value = "set";
@@ -306,8 +371,8 @@ namespace UnrealToolbox.Tests
 		{
 			DeployLeg leg = BuildDeployLeg();
 			using FlightPlanViewModel plan = Plan(MakePass(), leg);
-			List<string?> changed = new List<string?>();
-			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
 			// Parity with the single-section flight plan as it was: the Perforce connection alone is not enough.
 			Assert.False(plan.CanConfirm);

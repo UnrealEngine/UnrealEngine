@@ -32,8 +32,8 @@ namespace UnrealToolbox.Tests
 			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
 				=> Task.FromResult<string?>(null);
 
-			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
-				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
+			public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user));
 		}
 
 		/// <summary>A Perforce environment with exactly the variables a test declares; anything else reads as unset.</summary>
@@ -199,7 +199,9 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void An_unset_connection_field_contributes_no_key_and_reads_back_unset()
 		{
-			JourneyRecord record = Build(Seed(DeployLegWith(port: null, user: null, client: null, root: "D:/ws")));
+			DeployLeg leg = DeployLegWith(port: null, user: null, client: null, root: "D:/ws");
+			leg.User = null;
+			JourneyRecord record = Build(Seed(leg));
 			string json = JsonSerializer.Serialize(record, UnrealOnboardJson.Options);
 
 			// A null field clears its key rather than storing a value, so an unset input is an absent key — never "" and

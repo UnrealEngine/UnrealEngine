@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.ComponentModel;
+using Microsoft.Extensions.Logging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -19,13 +20,31 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 {
 	readonly IUnrealOnboardCoordinator _coordinator;
 	readonly BoardingPassParameters _parameters;
+	readonly ILogger? _logger;
+
+	[ObservableProperty]
+	string? _inputValidationMessage;
 	bool _closed;
 	bool _disposed;
 	int _inputRevision;
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "ValidateInputsAsync disposes each source in finally after cancellation completes.")]
+	CancellationTokenSource? _inputValidation;
+	bool _inputCheckPassed;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(CanLaunch))]
+	[NotifyPropertyChangedFor(nameof(ShowValidationRetry))]
+	bool _isCheckingInputs;
+
+	public bool CanLaunch => CanConfirm && _inputCheckPassed && !IsCheckingInputs;
+	public bool ShowValidationRetry => CanConfirm && !_inputCheckPassed && !IsCheckingInputs;
+
 	readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
 
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(CanConfirm))]
+	[NotifyPropertyChangedFor(nameof(CanLaunch))]
+	[NotifyPropertyChangedFor(nameof(ShowValidationRetry))]
 	bool _isValidating;
 
 	public string Identifier { get; }
@@ -50,9 +69,10 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	/// <summary>Raised when the user cancels — the host closes the flight-plan window.</summary>
 	public event Action? CloseRequested;
 
-	public FlightPlanViewModel(IUnrealOnboardCoordinator coordinator, string identifier, TravelPackage? package, IReadOnlyList<ResolvedLeg> legs)
+	public FlightPlanViewModel(IUnrealOnboardCoordinator coordinator, string identifier, TravelPackage? package, IReadOnlyList<ResolvedLeg> legs, ILogger? logger = null)
 	{
 		_coordinator = coordinator;
+		_logger = logger;
 		Identifier = identifier;
 		Package = package;
 		Legs = legs;
@@ -67,6 +87,7 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		{
 			leg.Instance.PropertyChanged += OnLegChanged;
 		}
+		_ = ScheduleInputValidationAsync(300);
 	}
 
 	// Re-evaluate whether Confirm is allowed on any change a section raises, over listening for IsValid's name alone:
@@ -76,8 +97,11 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		if (sender is ILeg leg && leg.IsInputProperty(e.PropertyName))
 		{
 			_inputRevision++;
+			_ = ScheduleInputValidationAsync(300);
 		}
 		OnPropertyChanged(nameof(CanConfirm));
+		OnPropertyChanged(nameof(CanLaunch));
+		OnPropertyChanged(nameof(ShowValidationRetry));
 	}
 
 	void OnParameterChanged(object? sender, PropertyChangedEventArgs e)
@@ -86,7 +110,78 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		{
 			_inputRevision++;
 			OnPropertyChanged(nameof(CanConfirm));
+			OnPropertyChanged(nameof(CanLaunch));
+			OnPropertyChanged(nameof(ShowValidationRetry));
 		}
+	}
+
+	[RelayCommand]
+	public Task CheckInputsAsync() => ScheduleInputValidationAsync(0);
+
+	Task ScheduleInputValidationAsync(int delayMs)
+	{
+		StopInputValidation();
+		InputValidationMessage = null;
+		_inputCheckPassed = false;
+		OnPropertyChanged(nameof(CanLaunch));
+		OnPropertyChanged(nameof(ShowValidationRetry));
+		if (_closed || IsValidating || Package == null || Legs.Count == 0 || Legs.Any(leg => !leg.Instance.IsValid))
+		{
+			return Task.CompletedTask;
+		}
+		CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+		_inputValidation = cancellation;
+		IsCheckingInputs = true;
+		return ValidateInputsAsync(delayMs, cancellation);
+	}
+
+	async Task ValidateInputsAsync(int delayMs, CancellationTokenSource cancellation)
+	{
+		try
+		{
+			await Task.Delay(delayMs, cancellation.Token);
+			bool valid = true;
+			foreach (ResolvedLeg leg in Legs)
+			{
+				if (!await leg.Instance.ValidateAsync(cancellation.Token))
+				{
+					valid = false;
+					break;
+				}
+			}
+			if (ReferenceEquals(_inputValidation, cancellation) && !_closed)
+			{
+				_inputCheckPassed = valid;
+			}
+		}
+		catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+		{
+		}
+		catch (Exception ex)
+		{
+			_logger?.LogWarning(ex, "Unable to validate the Onboard flight plan.");
+			if (ReferenceEquals(_inputValidation, cancellation) && !_closed)
+			{
+				InputValidationMessage = "Couldn't check the workspace settings. Try Check again.";
+			}
+		}
+		finally
+		{
+			if (ReferenceEquals(_inputValidation, cancellation))
+			{
+				_inputValidation = null;
+				IsCheckingInputs = false;
+			}
+			cancellation.Dispose();
+		}
+	}
+
+	void StopInputValidation()
+	{
+		CancellationTokenSource? cancellation = _inputValidation;
+		_inputValidation = null;
+		cancellation?.Cancel();
+		IsCheckingInputs = false;
 	}
 
 	// Confirm builds the journey from the form, queues it on the coordinator, and hands it back so the host opens
@@ -99,6 +194,9 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 			return;
 		}
 
+		StopInputValidation();
+		InputValidationMessage = null;
+		_inputCheckPassed = false;
 		IsValidating = true;
 		int revision = _inputRevision;
 		CancellationToken ct = _lifetime.Token;
@@ -116,9 +214,22 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		{
 			return;
 		}
+		catch (Exception ex)
+		{
+			_logger?.LogWarning(ex, "Unable to validate the Onboard flight plan before launch.");
+			if (!_closed && revision == _inputRevision)
+			{
+				InputValidationMessage = "Couldn't check the workspace settings. Try Check again.";
+			}
+			return;
+		}
 		finally
 		{
 			IsValidating = false;
+			if (!_closed && revision != _inputRevision)
+			{
+				_ = ScheduleInputValidationAsync(300);
+			}
 			if (_closed)
 			{
 				_lifetime.Dispose();
@@ -142,6 +253,8 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		_coordinator.Enqueue(journey);
 		_closed = true;
 		OnPropertyChanged(nameof(CanConfirm));
+		OnPropertyChanged(nameof(CanLaunch));
+		OnPropertyChanged(nameof(ShowValidationRetry));
 		Confirmed?.Invoke(journey);
 	}
 
@@ -153,6 +266,8 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		}
 		Dispose();
 		OnPropertyChanged(nameof(CanConfirm));
+		OnPropertyChanged(nameof(CanLaunch));
+		OnPropertyChanged(nameof(ShowValidationRetry));
 		CloseRequested?.Invoke();
 	}
 
@@ -163,6 +278,7 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 			return;
 		}
 		_disposed = true;
+		StopInputValidation();
 		_closed = true;
 		if (!_lifetime.IsCancellationRequested)
 		{

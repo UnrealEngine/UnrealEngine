@@ -33,8 +33,8 @@ namespace UnrealToolbox.Tests
 			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
 				=> Task.FromResult<string?>(null);
 
-			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
-				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
+			public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user));
 		}
 
 		/// <summary>Execution dependencies tool-identity resolution never touches — a call here is a test failure by itself.</summary>

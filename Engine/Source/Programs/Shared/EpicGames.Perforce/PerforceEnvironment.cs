@@ -156,7 +156,8 @@ namespace EpicGames.Perforce
 
 		static readonly Dictionary<DirectoryReference, IPerforceEnvironment> s_directoryToEnvironment = [];
 
-		static IPerforceEnvironment CreateDefaultEnvironment()
+		/// <summary>Read a fresh snapshot of the global Perforce settings without changing cached environments.</summary>
+		public static IPerforceEnvironment CreateDefaultEnvironment()
 		{
 			IPerforceEnvironment environment;
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))

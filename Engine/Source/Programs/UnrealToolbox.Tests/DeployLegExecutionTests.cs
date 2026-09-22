@@ -109,8 +109,8 @@ namespace UnrealToolbox.Tests
 			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
 				=> Task.FromResult<string?>(null);
 
-			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
-				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
+			public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user));
 		}
 
 		sealed class SilentLogger<T> : ILogger<T>
@@ -272,6 +272,7 @@ namespace UnrealToolbox.Tests
 		public void An_unset_field_seeds_nothing_rather_than_an_empty_value()
 		{
 			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), new RecordingProcessRunner(new List<string>()));
+			leg.User = null;
 			leg.Root = "D:/ws";
 			FlightPlanContext context = new FlightPlanContext();
 
@@ -363,6 +364,7 @@ namespace UnrealToolbox.Tests
 			RecordingProcessRunner runner = new RecordingProcessRunner(new List<string>());
 			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
 			leg.Port = "ssl:perforce:1666";
+			leg.User = "fixture-user";
 			leg.Root = "D:/ws";
 
 			FlightPlanContext context = new FlightPlanContext();
@@ -370,13 +372,14 @@ namespace UnrealToolbox.Tests
 
 			// The section stays live and editable after confirm; the queued run is not retargeted by it.
 			leg.Port = "ssl:other:1666";
+			leg.User = "changed-user";
 			leg.Root = "D:/other";
 
 			await leg.ExecuteAsync(null, _journeyDir, MakePass(), context, new CollectingOutputWriter(), CancellationToken.None);
 
 			Assert.NotNull(runner.Launch);
 			Assert.Equal(
-				new[] { $"--ticket={Ticket().FullName}", "--root=D:/ws", "--port=ssl:perforce:1666" },
+				new[] { $"--ticket={Ticket().FullName}", "--root=D:/ws", "--port=ssl:perforce:1666", "--user=fixture-user" },
 				runner.Launch.Arguments);
 		}
 
