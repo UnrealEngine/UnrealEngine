@@ -656,15 +656,7 @@ namespace UE::Interchange::USD
 		// We have to do some precise filtering here, because while we do want this handler to cover the Mesh and primitive schemas
 		// (for which the common base is the UsdGeomGprim schema), we don't want to handle *all* Gprims, as that includes UsdVolVolume,
 		// UsdGeomBasisCurves, nurbs, points, custom user schemas, etc.
-		return Prim.IsA(TEXT("Mesh")) ||
-			   Prim.IsA(TEXT("Capsule")) ||
-			   Prim.IsA(TEXT("Capsule_1")) ||
-			   Prim.IsA(TEXT("Cone")) ||
-			   Prim.IsA(TEXT("Cube")) ||
-			   Prim.IsA(TEXT("Cylinder")) ||
-			   Prim.IsA(TEXT("Cylinder_1")) ||
-			   Prim.IsA(TEXT("Plane")) ||
-			   Prim.IsA(TEXT("Sphere"));
+		return IsMeshOrPrimitiveShape(Prim);
 	}
 
 	TOptional<bool> FGprimSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const

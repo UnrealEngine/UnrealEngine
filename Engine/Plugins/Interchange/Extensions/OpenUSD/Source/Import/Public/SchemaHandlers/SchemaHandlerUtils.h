@@ -132,6 +132,16 @@ namespace UE::Interchange::USD
 	}
 
 	/**
+	 * Returns whether Prim is a Mesh, or one of the primitive shape schemas (Cube, Sphere, Cylinder, etc.) that we
+	 * know how to turn into mesh data.
+	 *
+	 * Note how this is intentionally not just a check for the Gprim base schema: While that is the common base for
+	 * the Mesh and primitive shape schemas, it also covers plenty of prims we can't generate mesh data for, like
+	 * UsdVolVolume, UsdGeomBasisCurves, nurbs, points and custom user schemas.
+	 */
+	UE_API bool IsMeshOrPrimitiveShape(const UE::FUsdPrim& Prim);
+
+	/**
 	 * Creates a generic scene node corresponding to a prim, if that is appropriate.
 	 * Also converts attributes and metadata into the new node, if needed.
 	 */

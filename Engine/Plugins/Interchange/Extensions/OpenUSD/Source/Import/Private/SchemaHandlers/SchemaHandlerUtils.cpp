@@ -427,6 +427,19 @@ namespace UE::Interchange::USD
 		return MakeNodeUid(FString::Printf(TEXT("%s%s\\%d\\%s"), *MorphTargetPrefix, *MeshPrimPath, MeshBlendShapeIndex, *InbetweenName));
 	}
 
+	bool IsMeshOrPrimitiveShape(const UE::FUsdPrim& Prim)
+	{
+		return Prim.IsA(TEXT("Mesh")) ||
+			   Prim.IsA(TEXT("Capsule")) ||
+			   Prim.IsA(TEXT("Capsule_1")) ||
+			   Prim.IsA(TEXT("Cone")) ||
+			   Prim.IsA(TEXT("Cube")) ||
+			   Prim.IsA(TEXT("Cylinder")) ||
+			   Prim.IsA(TEXT("Cylinder_1")) ||
+			   Prim.IsA(TEXT("Plane")) ||
+			   Prim.IsA(TEXT("Sphere"));
+	}
+
 	UInterchangeSceneNode* GetOrCreateDefaultSceneNode(const UE::FUsdPrim& Prim, const FTraversalInfo& TraversalInfo, UInterchangeUsdContext& UsdContext)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SchemaHandlerUtils::GetOrCreateDefaultSceneNode)

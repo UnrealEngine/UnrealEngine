@@ -311,7 +311,10 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 					}
 				}
 			}
-			else if (Prim.IsA(TEXT("Mesh")))
+			// Primitive shapes (Cube, Sphere, Cylinder, etc.) are handled just like Mesh prims: The Gprim schema handler
+			// generates an UInterchangeMeshNode for them all the same, just with a different payload key so that the
+			// mesh data is later generated procedurally instead of read from the prim
+			else if (IsMeshOrPrimitiveShape(Prim))
 			{
 				if (Info.bVisible)
 				{
@@ -374,7 +377,8 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 				FTraversalInfo PrototypePrimInfo = Info;
 				PrototypePrimInfo.UpdateWithCurrentPrim(PrototypePrim);
 
-				if (PrototypePrim.IsA(TEXT("Mesh")))
+				// See the comment on the analogous branch of TraverseNestedPointInstancerHierarchy() about primitive shapes
+				if (IsMeshOrPrimitiveShape(PrototypePrim))
 				{
 					if (PrototypePrimInfo.bVisible)
 					{
