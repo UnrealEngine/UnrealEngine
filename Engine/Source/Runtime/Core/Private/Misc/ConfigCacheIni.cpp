@@ -7325,15 +7325,18 @@ const FString& FConfigCacheIni::GetCustomConfigString()
 #endif
 
 #if ALLOW_CUSTOM_CONFIG_NAME_FROM_FILE
-		FString FileContents;
-		if (FFileHelper::LoadFileToString(FileContents, *(FPaths::ProjectSavedDir() / TEXT("Config/CustomConfig.txt"))))
+		if (!bCustomConfigOverrideApplied)
 		{
-			FileContents.TrimStartAndEndInline();
-			if (!FileContents.IsEmpty())
+			FString FileContents;
+			if (FFileHelper::LoadFileToString(FileContents, *(FPaths::ProjectSavedDir() / TEXT("Config/CustomConfig.txt"))))
 			{
-				bCustomConfigOverrideApplied = true;
-				CustomConfigString = MoveTemp(FileContents);
-				UE_LOGF(LogConfig, Log, "Overriding CustomConfig from '%ls' to '%ls' using text file", TEXT(CUSTOM_CONFIG), *CustomConfigString);
+				FileContents.TrimStartAndEndInline();
+				if (!FileContents.IsEmpty())
+				{
+					bCustomConfigOverrideApplied = true;
+					CustomConfigString = MoveTemp(FileContents);
+					UE_LOGF(LogConfig, Log, "Overriding CustomConfig from '%ls' to '%ls' using text file", TEXT(CUSTOM_CONFIG), *CustomConfigString);
+				}
 			}
 		}
 #endif
