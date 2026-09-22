@@ -8,6 +8,8 @@
 // contents (description / file list) -- only counts and path-free warnings.
 
 let backoutSwarmURL = '';
+// Non-blocking warning kinds from verify, sent back on execute (see renderVerification).
+let backoutAcknowledge = '';
 
 function goHome() {
     location.href = '/' + location.hash
@@ -105,6 +107,16 @@ function renderVerification(v) {
 
     backoutSwarmURL = v.swarmURL || '';
 
+    // Execute refuses until every non-blocking warning kind is named back. This page has
+    // shown them to a person by the time the confirm button appears, so it acknowledges
+    // them on their behalf. Includes not-original, which is rendered as the redirect card
+    // below rather than in the warning list.
+    backoutAcknowledge = (v.warnings || [])
+        .filter(function(w) { return w.severity === 'warning'; })
+        .map(function(w) { return w.kind; })
+        .filter(function(k, i, all) { return all.indexOf(k) === i; })
+        .join(',');
+
     $('#loadingDiv').hide();
     $('#afterVerification').show();
     $('#returnbutton').removeClass('initiallyHidden');
@@ -177,7 +189,8 @@ function backoutExecute() {
     $('#loadingText').text('Backing out changelist ' + backoutConfig().cl + '...');
 
     $.ajax({
-        url: '/api/backout/execute?' + backoutQuery(),
+        url: '/api/backout/execute?' + backoutQuery() +
+            (backoutAcknowledge ? '&acknowledge=' + encodeURIComponent(backoutAcknowledge) : ''),
         type: 'post',
         contentType: 'application/json',
         dataType: 'json',

@@ -14,8 +14,8 @@ import { dispatchSlackInteractivePayload, SlackDispatchContext } from './slack-a
 import { Session } from './session';
 import { Status } from './status';
 import { trackChange } from './trackchange';
-import { BackoutStreamPolicy, performBackout, toClientWarnings, verifyBackout } from './backout';
-import { backoutDisabledReason } from './backout-policy';
+import { BackoutPolicy, BackoutVerification, hasBlockingWarning, performBackout, toClientWarnings, unacknowledgedWarnings, verifyBackout } from './backout';
+import { authorizeBackout } from './backout-policy';
 import { getPreview } from './preview'
 import * as p4util from '../common/p4util';
 import { applyTweakable, getTweakableView } from './tweakables';
@@ -375,13 +375,23 @@ export class IPC {
 		return { cl, p4: PerforceContext.getServerContext(this.ipcLogger, serverId) }
 	}
 
-	// Backout is permitted unless explicitly disabled, bot-wide or per-node, for
-	// the node that owns the CL's stream (see backout-policy.ts).
-	private backoutStreamPolicy(): BackoutStreamPolicy {
-		return (stream: string) => {
-			const reason = backoutDisabledReason(this.robo.graphBots.values(), stream)
-			return reason ? { allowed: false, reason } : { allowed: true }
-		}
+	// A backout is permitted if the caller can see a RoboMerge bot managing the CL's
+	// files on this server, or failing that if their own Perforce account reaches the
+	// changelist. The rule and its ordering live in backout-policy.ts authorizeBackout.
+	private backoutPolicy(queryObj: Query, p4: PerforceContext): BackoutPolicy {
+		const userTags = IPC.tagsFromQuery(queryObj)
+		return (stream: string | undefined, path: string | undefined, depotFiles: string[]) =>
+			authorizeBackout({
+				graphBots: this.robo.graphBots.values(), serverID: p4.serverID,
+				stream, path, depotFiles, userTags, who: queryObj.who, p4, logger: this.ipcLogger
+			})
+	}
+
+	// A policy refusal as a response, or null. 400 like an unknown bot, never 403, so it
+	// reads the same whether the bot is hidden, absent, or disabled backout.
+	private static backoutRefusal(verification: BackoutVerification): OperationReturnType | null {
+		const refused = verification.warnings.find(w => w.kind === 'refused')
+		return refused ? {statusCode: 400, message: refused.message} : null
 	}
 
 	private async verifyBackout(queryObj: any): Promise<OperationReturnType> {
@@ -391,9 +401,13 @@ export class IPC {
 		}
 		this.ipcLogger.info(`${queryObj.who} requested backout verification for CL# ${ctx.cl}${queryObj.serverId ? ` on ${queryObj.serverId}` : ''}`)
 
-		const result = await verifyBackout(ctx.p4, ctx.cl, this.ipcLogger, this.backoutStreamPolicy())
+		const result = await verifyBackout(ctx.p4, ctx.cl, this.ipcLogger, this.backoutPolicy(queryObj, ctx.p4))
 		if (!result.success) {
 			return {statusCode: 400, message: result.message!}
+		}
+		const refusal = IPC.backoutRefusal(result)
+		if (refusal) {
+			return refusal
 		}
 		// Trim for the client: never ship changelist details (the description, the
 		// file list, or per-file warning paths) -- size and leak vector. Only the
@@ -416,7 +430,37 @@ export class IPC {
 		}
 		this.ipcLogger.info(`${queryObj.who} initiated backout of CL# ${ctx.cl}${queryObj.serverId ? ` on ${queryObj.serverId}` : ''}`)
 
-		const result = await performBackout(ctx.p4, 'robomerge', ctx.cl, queryObj.who, this.ipcLogger, this.backoutStreamPolicy())
+		// Verify before executing, so a non-interactive caller has to have read the warnings
+		// the confirmation page would have put in front of a person. The result is threaded
+		// into performBackout rather than describing the changelist a second time.
+		const policy = this.backoutPolicy(queryObj, ctx.p4)
+		const verification = await verifyBackout(ctx.p4, ctx.cl, this.ipcLogger, policy)
+		if (!verification.success) {
+			return {statusCode: 400, message: verification.message!}
+		}
+		const refusal = IPC.backoutRefusal(verification)
+		if (refusal) {
+			return refusal
+		}
+		// No data on these 400s: webserver sends a non-200 result with data as
+		// '[object Object]', losing the message.
+		if (hasBlockingWarning(verification.warnings)) {
+			// Not acknowledgeable. A block is a refusal, not advice.
+			const blocks = toClientWarnings(verification.warnings.filter(w => w.severity === 'block'))
+			return {statusCode: 400, message: `Backout blocked: ${blocks.map(w => w.message).join(' ')}`}
+		}
+		const outstanding = unacknowledgedWarnings(verification.warnings, queryObj.acknowledge)
+		if (outstanding.length > 0) {
+			const kinds = outstanding.map(w => w.kind)
+			return {
+				statusCode: 400,
+				message: `This backout has warnings you have not acknowledged: ${kinds.join(', ')}. ` +
+					`Read them, and if you still want to proceed, repeat the request with acknowledge=${kinds.join(',')}.`
+			}
+		}
+
+		const result = await performBackout(ctx.p4, 'robomerge', ctx.cl, queryObj.who, this.ipcLogger,
+			policy, verification)
 		if (!result.success) {
 			return {statusCode: 400, message: result.message}
 		}

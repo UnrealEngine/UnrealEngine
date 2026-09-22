@@ -2106,6 +2106,30 @@ export class PerforceContext {
 		return cache.map ? (cache.map.get(emailLower) || null) : undefined
 	}
 
+	// A user's own maximum access level on a path ('none', 'read', 'write', ...), as
+	// `p4 protects -M -u`. Needs admin on the service account. Does NOT check the user
+	// exists: an unknown name still matches `user *` protections, so check that first.
+	// Returns null when the level could not be read at all, so an authorization caller can
+	// fall back instead of reading a failure as a denial.
+	async maxProtectionLevel(user: string, path: string): Promise<string | null> {
+		if (!user || !path) {
+			return null
+		}
+		try {
+			const rows = await this.execAndParse(null, ['protects', '-M', '-u', user, path], {quiet: true})
+			const level = rows.length > 0 ? rows[0].permMax : undefined
+			return typeof level === 'string' ? level : null
+		}
+		catch (reason) {
+			// Dev only: the output can name the path, which is not for the prod log.
+			if (PerforceContext.devMode) {
+				const output = isExecP4Error(reason) ? reason[1] : `${reason}`
+				this.logger.warn(sanitizeError(`Could not read protections for ${user}: ${output.trim()}`))
+			}
+			return null
+		}
+	}
+
 	/** Check out a file into a specific changelist ** ASYNC ** */
 	edit(roboWorkspace: RoboWorkspace, cl: number, filePath: string|string[], additionalArgs?: string[], quiet?: boolean) {
 		if (typeof filePath === "string") {

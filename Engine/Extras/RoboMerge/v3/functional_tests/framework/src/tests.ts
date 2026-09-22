@@ -11,7 +11,7 @@ import { ApproveDenied } from './tests/approve-denied'
 import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
 import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
 import { AllOrNothingComplete, AllOrNothingPartial, AllOrNothingBlockMode, AllOrNothingSkip, AllOrNothingCrossServer, AllOrNothingConflictAnnotation } from './tests/all-or-nothing'
-import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile, BackoutEdgeServerCheckout } from './tests/backout'
+import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile, BackoutEdgeServerCheckout, BackoutRequiresAcknowledgement } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
 import { BlockAssetsPausedEdge } from './tests/block-assets-paused-edge'
 import { BlockAssetsFilteredByView } from './tests/block-assets-filtered-by-view'
@@ -359,7 +359,8 @@ async function go() {
 
 		new SlowMergeNoRetry(p4),
 		new SlowMergeNoRetryBotLevel(p4),
-		new NagWhenPaused(p4)
+		new NagWhenPaused(p4),
+		new BackoutRequiresAcknowledgement(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

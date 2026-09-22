@@ -29,7 +29,7 @@ export type BackoutWarningKind =
 	| 'binary-head-unknown'
 	| 'backout-of-backout'
 	| 'opened-elsewhere'
-	| 'disabled'
+	| 'refused'
 
 export interface BackoutWarning {
 	kind: BackoutWarningKind
@@ -191,6 +191,22 @@ export function hasBlockingWarning(warnings: BackoutWarning[]): boolean {
 	return warnings.some(w => w.severity === 'block')
 }
 
+// Non-blocking warnings the caller has not acknowledged. The confirmation page puts these
+// in front of a person before it will show the confirm button; a REST or MCP caller sees
+// nothing unless it asks, so execute refuses until each kind is named back. Deliberately
+// keyed on kind, not message: the caller has to have read what the warning WAS.
+export function unacknowledgedWarnings(warnings: BackoutWarning[], acknowledge?: string): BackoutWarning[] {
+	const acknowledged = new Set((acknowledge || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean))
+	const seen = new Set<string>()
+	return warnings.filter(w => {
+		if (w.severity !== 'warning' || acknowledged.has(w.kind.toLowerCase()) || seen.has(w.kind)) {
+			return false
+		}
+		seen.add(w.kind)
+		return true
+	})
+}
+
 // Collapse per-file warnings into path-free, count-based messages for the
 // client. No depot paths or revision details are exposed (the page must never
 // show changelist contents); the user still learns the nature and magnitude of
@@ -328,52 +344,61 @@ export interface BackoutVerification {
 	swarmURL?: string
 }
 
-// Policy gate: whether backout is permitted for a given stream. Supplied by the
-// caller (which has graph access) so backout.ts stays free of graph concerns.
-export type BackoutStreamPolicy = (stream: string) => { allowed: boolean, reason?: string }
+// Policy gate: whether this caller may back out this changelist. Supplied by the caller
+// (which has graph access and the caller's tags) so backout.ts stays free of graph and
+// session concerns. Required, not optional: the gate is an authorization check, so
+// forgetting it must be a compile error rather than a silently unguarded call.
+//
+// Gets the depot path, which the caller's own Perforce access is checked against, and the
+// file list, which is checked for rootPath coverage.
+export type BackoutPolicy =
+	(stream: string | undefined, path: string | undefined, depotFiles: string[]) =>
+	Promise<{ allowed: boolean, reason?: string }>
 
 export async function verifyBackout(
 		p4: PerforceContext, cl: number, logger: ContextualLogger,
-		isStreamAllowed?: BackoutStreamPolicy): Promise<BackoutVerification> {
+		authorize: BackoutPolicy): Promise<BackoutVerification> {
 
 	const empty = (message: string): BackoutVerification => ({
 		success: false, message, cl, files: [], warnings: [],
 		original: { originalCl: cl, isOriginal: true, chain: [cl] }, openedElsewhere: []
 	})
 
+	// These run before the gate, so they share one message: a caller the gate would refuse
+	// must not learn whether the changelist is pending, shelved, empty, or missing.
+	const ineligible = `CL ${cl} is not a submitted changelist with files, so it cannot be backed out.`
 	let describe: DescribeResult
 	try {
 		describe = await p4.describe(cl)
 	}
 	catch (err) {
-		return empty(`Could not describe CL ${cl}: ${err}`)
+		logger.warn(sanitizeError(`Backout: could not describe CL ${cl}: ${err}`))
+		return empty(ineligible)
 	}
 
-	if (describe.status !== 'submitted') {
-		return empty(`CL ${cl} is ${describe.status || 'not submitted'}; only submitted changelists are eligible for backout.`)
-	}
-	if (!describe.entries || describe.entries.length === 0) {
-		return empty(`CL ${cl} has no files to backout.`)
+	if (describe.status !== 'submitted' || !describe.entries || describe.entries.length === 0) {
+		return empty(ineligible)
 	}
 
 	// Determine the stream via the depot's StreamDepth (handles any stream depth).
-	const streamName = await p4.getStreamName(describe.path)
+	// Guarded: getStreamName indexes into the path, so a changelist p4 reports no common
+	// path for would throw here rather than reach the gate below.
+	const streamName = describe.path ? await p4.getStreamName(describe.path) : undefined
 	const stream = (typeof streamName === 'string') ? streamName : undefined
 
-	// Policy gate: backout can be disabled per-node or bot-wide. Block here and
-	// short-circuit before the expensive per-file checks.
-	if (isStreamAllowed && stream) {
-		const gate = isStreamAllowed(stream)
-		if (!gate.allowed) {
-			return {
-				success: true, cl, stream,
-				author: describe.user, description: describe.description,
-				files: describe.entries.map(e => ({ depotFile: e.depotFile, action: e.action, type: e.type, rev: e.rev })),
-				warnings: [{ kind: 'disabled', severity: 'block', message: gate.reason || 'Backout is disabled for this stream.' }],
-				original: { originalCl: cl, isOriginal: true, chain: [cl] },
-				openedElsewhere: [],
-				swarmURL: p4.swarmURL
-			}
+	// Policy gate: who the caller is, and whether backout is disabled for any file in the
+	// changelist. Runs unconditionally -- an unresolvable stream is a denial, not a case to
+	// skip -- and short-circuits before the expensive per-file checks.
+	const gate = await authorize(stream, describe.path, describe.entries.map(e => e.depotFile))
+	if (!gate.allowed) {
+		// A refusal returns nothing about the changelist: no author, no description, no
+		// file list, and not even the stream. Otherwise verify is an information-disclosure
+		// primitive for changelists the caller cannot see.
+		return {
+			success: true, cl, files: [], totalFileCount: 0,
+			warnings: [{ kind: 'refused', severity: 'block', message: gate.reason! }],
+			original: { originalCl: cl, isOriginal: true, chain: [cl] },
+			openedElsewhere: []
 		}
 	}
 
@@ -580,9 +605,12 @@ async function convertToEdit(
 // (recorded via #fyi); the backout itself is attributed to the original author.
 export async function performBackout(
 		p4: PerforceContext, botname: string, targetCl: number, requester: string,
-		logger: ContextualLogger, isStreamAllowed?: BackoutStreamPolicy): Promise<BackoutResult> {
+		logger: ContextualLogger, authorize: BackoutPolicy,
+		verified?: BackoutVerification): Promise<BackoutResult> {
 
-	const verification = await verifyBackout(p4, targetCl, logger, isStreamAllowed)
+	// A caller that already verified (to check the warnings were acknowledged) passes its
+	// result in, so a large changelist is not described and fstat-ed twice.
+	const verification = verified || await verifyBackout(p4, targetCl, logger, authorize)
 	if (!verification.success) {
 		return { success: false, message: verification.message || `Cannot backout CL ${targetCl}` }
 	}

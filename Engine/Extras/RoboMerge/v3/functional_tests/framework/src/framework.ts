@@ -786,10 +786,15 @@ export abstract class FunctionalTest {
 		return await get(url) as any
 	}
 
-	async performBackoutRequest(cl: number, serverId?: string) {
+	// acknowledge: comma-separated non-blocking warning kinds, as a non-interactive caller
+	// must send (the confirmation page sends what it displayed).
+	async performBackoutRequest(cl: number, serverId?: string, acknowledge?: string) {
 		let url = `${ROBOMERGE_DOMAIN}/api/backout/execute?cl=${cl}`
 		if (serverId) {
 			url += `&serverId=${encodeURIComponent(serverId)}`
+		}
+		if (acknowledge) {
+			url += `&acknowledge=${encodeURIComponent(acknowledge)}`
 		}
 		const post = bent('POST', 200, 400, 500)
 		try {
