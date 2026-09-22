@@ -370,7 +370,7 @@ public:
 	UE_DEPRECATED(5.4, "Use USequencerCurveEditorObject::DeleteColorForChannels")
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor",
 	meta = (DeprecatedFunction, DeprecationMessage = "Use USequencerCurveEditorObject::DeleteColorForChannels"))
-	static UE_API void DeleteColorForChannels(UClass* Class, FString& Identifier);
+	static UE_API void DeleteColorForChannels(UClass* Class, const FString& Identifier);
 
 public:
 

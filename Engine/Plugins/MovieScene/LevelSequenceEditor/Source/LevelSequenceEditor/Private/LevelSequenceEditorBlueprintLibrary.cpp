@@ -994,7 +994,7 @@ void ULevelSequenceEditorBlueprintLibrary::SetCustomColorForChannels(UClass* Cla
 	}
 }
 
-void ULevelSequenceEditorBlueprintLibrary::DeleteColorForChannels(UClass* Class, FString& Identifier)
+void ULevelSequenceEditorBlueprintLibrary::DeleteColorForChannels(UClass* Class, const FString& Identifier)
 {
 	UCurveEditorSettings* Settings = GetMutableDefault<UCurveEditorSettings>();
 	if (Settings)
