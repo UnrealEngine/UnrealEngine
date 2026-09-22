@@ -61,6 +61,14 @@ namespace UE::UAF
 	void FInjectionRequest::Uninject()
 	{
 		check(IsInGameThread());
+
+		// A destroyed module instance takes its injections with it, and only a running graph can
+		// move the request out of Playing, so teardown leaves it claiming to play into nothing.
+		if (!Reference.IsValid())
+		{
+			return;
+		}
+
 		if (!EnumHasAnyFlags(Status, EInjectionStatus::Playing))
 		{
 			UE_LOGF(LogAnimation, Log, "FInjectionRequest::Uninject: Could not uninject - The request is not playing.");

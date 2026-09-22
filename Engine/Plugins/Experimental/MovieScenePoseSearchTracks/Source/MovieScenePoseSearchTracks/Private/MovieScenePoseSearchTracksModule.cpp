@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieScenePoseSearchTracksModule.h"
+#include "AnimMixerDescReconcile.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneAnimMixerModule.h"
@@ -25,6 +26,13 @@ void FMovieScenePoseSearchTracksModule::ShutdownModule()
 	if (IMovieSceneModule::IsAvailable() && UObjectInitialized())
 	{
 		IMovieSceneModule::Get().UnregisterCompatibleDecoration(UMovieSceneStitchAnimSection::StaticClass(), UMovieSceneRootMotionSettingsDecoration::StaticClass());
+	}
+
+	// The mixer's reconcile registry holds function pointers into this module for the stitch
+	// description, which was registered from a static initializer.
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("MovieSceneAnimMixer")))
+	{
+		DescReconcile::UnregisterDescType<FMovieSceneStitchAnimNodeDesc>();
 	}
 }
 

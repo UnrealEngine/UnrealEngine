@@ -115,6 +115,16 @@ namespace UE::UAF
 		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
 		UE_API void PopIsBlendingOut();
 
+		// Pushes a new update delta time on top of the stack, replacing how much time the sub-hierarchy
+		// advances by. Any play rate scaling in effect still applies on top of it.
+		// Use this to drive a sub-hierarchy from a clock other than the one advancing the graph.
+		// Nodes must only push during their PreUpdate but the context owner can push at any time
+		UE_API void PushDeltaTime(float InUpdateDeltaTime);
+
+		// Pops the most recent update delta time from the top of the stack
+		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
+		UE_API void PopDeltaTime();
+
 		// Pushes a variables owner for a child sub-hierarchy, e.g. a referenced graph's
 		// instance. Children resolve Local variables against it; Internal variables
 		// resolve up the host chain.
@@ -257,6 +267,20 @@ namespace UE::UAF
 #endif
 		};
 
+		struct FDeltaTimeStackEntry
+		{
+			// The update delta time at the time when the entry was pushed on the stack
+			float UpdateDeltaTime = 0.0f;
+
+			// The previous entry on the stack
+			FDeltaTimeStackEntry* PrevStackEntry = nullptr;
+
+#if DO_CHECK
+			// The node that pushed this stack entry
+			FUAFAnimNode* Owner = nullptr;
+#endif
+		};
+
 		FUAFAnimGraphUpdateContext* PreviousContext = nullptr;
 
 		UObject* HostObject = nullptr;
@@ -273,6 +297,8 @@ namespace UE::UAF
 
 		// A stack that tracks the blending out flag as transitions push/pop it around the pose that fades away
 		FIsBlendingOutStackEntry IsBlendingOutStackTop;
+		// A stack that tracks the update delta time as nodes push/pop their own clock
+		FDeltaTimeStackEntry DeltaTimeStackTop;
 
 		struct FWeightStackEntry
 		{

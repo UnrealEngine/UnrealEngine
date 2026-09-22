@@ -28,15 +28,7 @@ void FMovieSceneAnimBusReadTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
-	if (!MixerSystem.IsValid())
-	{
-		FKeyframeState RefKeyframe = VM.MakeReferenceKeyframe(false);
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(RefKeyframe)));
-		return;
-	}
-
-	TSharedPtr<FMovieSceneAnimBusData> BusData = MixerSystem->ReadBusData(BoundObjectKey, BusName);
-	if (BusData && BusData->IsValid())
+	if (BusData && BusData->Program.IsValid())
 	{
 		// Execute the bus-target mixer's program directly in this VM.
 		// The program pushes its result onto the keyframe stack.

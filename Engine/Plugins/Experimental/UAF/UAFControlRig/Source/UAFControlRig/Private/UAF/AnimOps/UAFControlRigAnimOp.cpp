@@ -33,7 +33,8 @@ namespace UE::UAF
 		FControlRigAssetStrongReference InControlRigReference,
 		UControlRig* InControlRig,
 		const FUAFControlRigSettings& InSettings,
-		const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings)
+		const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings,
+		bool bInitializeControlRig)
 	{
 		ControlRigReference = InControlRigReference;
 		ControlRig = InControlRig;
@@ -68,8 +69,14 @@ namespace UE::UAF
 
 			DataSourceRegistry->RegisterDataSource(UUAFInputPoseValueBundleDataSource::GetKey(), InputPoseDataSource);
 
-			InControlRig->Initialize(true);
-			InControlRig->RequestInit();
+			// Skipped when the ControlRig belongs to whoever is driving this op. Initializing runs the
+			// construction event and returns the controls to their defaults, which discards the values
+			// an owner has already pushed in for this evaluation.
+			if (bInitializeControlRig)
+			{
+				InControlRig->Initialize(true);
+				InControlRig->RequestInit();
+			}
 
 			ControlRigHierarchyMappings.ResetRefPoseSetterHash();
 			ControlRigVariableMappings.ResetCurvesInputToControlCache();

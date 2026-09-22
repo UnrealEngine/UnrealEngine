@@ -129,6 +129,92 @@ TEST_CASE("FUAFAnimGraphUpdateContext.IsBlendingOut", "[UAF][UAFAnimNode][unit][
 	CHECK_EQUAL(Context.IsBlendingOut(), false);
 }
 
+TEST_CASE("FUAFAnimGraphUpdateContext.DeltaTime", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+	float DeltaTime = 0.033f;
+	float SubHierarchyDeltaTime = 0.5f;
+
+	FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, DeltaTime);
+
+	CHECK_EQUAL(Context.GetUpdateDeltaTime(), DeltaTime);
+	CHECK_EQUAL(Context.GetDeltaTime(), DeltaTime);
+
+	{
+		// A pushed delta time replaces the graph's, rather than combining with it
+		Context.PushDeltaTime(SubHierarchyDeltaTime);
+
+		CHECK_EQUAL(Context.GetUpdateDeltaTime(), SubHierarchyDeltaTime);
+		CHECK_EQUAL(Context.GetDeltaTime(), SubHierarchyDeltaTime);
+
+		{
+			Context.PushDeltaTime(0.25f);
+
+			CHECK_EQUAL(Context.GetUpdateDeltaTime(), 0.25f);
+			CHECK_EQUAL(Context.GetDeltaTime(), 0.25f);
+
+			Context.PopDeltaTime();
+		}
+
+		CHECK_EQUAL(Context.GetUpdateDeltaTime(), SubHierarchyDeltaTime);
+		CHECK_EQUAL(Context.GetDeltaTime(), SubHierarchyDeltaTime);
+
+		Context.PopDeltaTime();
+	}
+
+	CHECK_EQUAL(Context.GetUpdateDeltaTime(), DeltaTime);
+	CHECK_EQUAL(Context.GetDeltaTime(), DeltaTime);
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.DeltaTimeWithPlayRate", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+	float DeltaTime = 0.033f;
+	float SubHierarchyDeltaTime = 0.5f;
+
+	FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, DeltaTime);
+
+	// A play rate already in effect keeps scaling a delta time pushed underneath it
+	Context.PushPlayRate(2.0f);
+	CHECK_EQUAL(Context.GetDeltaTime(), DeltaTime * 2.0f);
+
+	{
+		Context.PushDeltaTime(SubHierarchyDeltaTime);
+
+		CHECK_EQUAL(Context.GetUpdateDeltaTime(), SubHierarchyDeltaTime);
+		CHECK_EQUAL(Context.GetDeltaTime(), SubHierarchyDeltaTime * 2.0f);
+
+		// A play rate pushed inside scales the pushed delta time, not the graph's
+		{
+			Context.PushPlayRate(0.5f);
+
+			CHECK_EQUAL(Context.GetPlayRate(), 2.0f * 0.5f);
+			CHECK_EQUAL(Context.GetDeltaTime(), SubHierarchyDeltaTime * 2.0f * 0.5f);
+
+			Context.PopPlayRate();
+		}
+
+		CHECK_EQUAL(Context.GetDeltaTime(), SubHierarchyDeltaTime * 2.0f);
+
+		Context.PopDeltaTime();
+	}
+
+	CHECK_EQUAL(Context.GetUpdateDeltaTime(), DeltaTime);
+	CHECK_EQUAL(Context.GetDeltaTime(), DeltaTime * 2.0f);
+
+	Context.PopPlayRate();
+
+	CHECK_EQUAL(Context.GetDeltaTime(), DeltaTime);
+}
+
 // ---------------------------------------------------------------------------
 // UpdateGraph
 //

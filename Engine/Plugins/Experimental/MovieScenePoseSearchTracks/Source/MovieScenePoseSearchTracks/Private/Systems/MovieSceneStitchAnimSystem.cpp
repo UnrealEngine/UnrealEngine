@@ -5,6 +5,9 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "AnimMixerComponentTypes.h"
+#include "AnimMixerDescReconcile.h"
+#include "AnimMixerNodes/MovieSceneSequencerPlayerNode.h"
+#include "AnimMixerOps/MovieSceneAnimMixerRootMotionOps.h"
 #include "PoseSearchTracksComponentTypes.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
@@ -106,7 +109,8 @@ namespace UE::MovieScene
 			TRead<UObject*> BoundObjects,
 			TRead<TInstancedStruct<FMovieSceneMixedAnimationTarget>> Targets,
 			TReadOptional<FFrameTime> OptionalEvalTimes,
-			TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask) const
+			TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask,
+			TWrite<FAnimMixerNodeDescPtr> NodeDesc) const
 		{
 			const FEntityAllocation* Allocation = AllocationProxy.GetAllocation();
 			const int32 Num = Allocation->Num();
@@ -172,6 +176,8 @@ namespace UE::MovieScene
 				}
 				AnimTask->PreviousTime = PreviousTimeSeconds;
 				AnimTask->CurrentTime = CurrentTimeSeconds;
+
+				BuildStitchNodeDesc(AnimTask, NodeDesc[Index]);
 			}
 		}
 	};
@@ -199,6 +205,7 @@ UMovieSceneStitchAnimSystem::UMovieSceneStitchAnimSystem(const FObjectInitialize
 		DefineComponentConsumer(GetClass(), PoseSearchTrackComponents->StitchAnim);
 		DefineImplicitPrerequisite(GetClass(), UMovieSceneRestorePreAnimatedStateSystem::StaticClass());
 		DefineComponentProducer(GetClass(), AnimMixerComponents->Task);
+		DefineComponentProducer(GetClass(), AnimMixerComponents->NodeDesc);
 
 	}
 	SystemCategories |= FSystemInterrogator::GetExcludedFromInterrogationCategory();
@@ -219,6 +226,7 @@ void UMovieSceneStitchAnimSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnt
 		.Read(AnimMixerComponents->Target)
 		.ReadOptional(BuiltInComponents->EvalTime)
 		.Write(AnimMixerComponents->Task)
+		.Write(AnimMixerComponents->NodeDesc)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
 		.Schedule_PerAllocation<FUpdateStitchAnimTask>(&Linker->EntityManager, TaskScheduler,
 			Linker);

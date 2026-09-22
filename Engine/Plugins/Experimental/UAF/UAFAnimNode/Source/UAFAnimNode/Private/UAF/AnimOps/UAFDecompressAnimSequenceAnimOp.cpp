@@ -215,7 +215,7 @@ namespace UE::UAF
 
 			ValueBundle.InitWithValueSpace(ValueSpace, AnimOpEvaluationContext.GetBoneTransformType());
 
-			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, AnimOpEvaluationContext.GetSkeleton(), ValueBundle, bUseRawData);
+			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, AnimOpEvaluationContext.GetSkeleton(), ValueBundle, bUseRawData, bSuppressForceRootLock);
 			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, ValueBundle, bUseRawData);
 			FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, AnimOpEvaluationContext.GetNamedSet(), ValueBundle, bUseRawData);
 

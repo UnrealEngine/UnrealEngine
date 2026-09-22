@@ -82,6 +82,8 @@ namespace UE::UAF
 	{
 		Private::GCurrentUpdateContext = this;
 
+		DeltaTimeStackTop.UpdateDeltaTime = InDeltaTime;
+
 #if DO_CHECK
 		UpdateCounter = Private::GCurrentAnimNodeUpdateCounter.fetch_add(1, std::memory_order_relaxed);
 
@@ -137,6 +139,41 @@ namespace UE::UAF
 		PlayRateStackTop.PlayRate *= PlayRate;
 
 		// Update our delta time based on the new play rate
+		DeltaTime = UpdateDeltaTime * PlayRateStackTop.PlayRate;
+	}
+
+	void FUAFAnimGraphUpdateContext::PushDeltaTime(float InUpdateDeltaTime)
+	{
+		// Save our current update delta time and push it onto the stack
+		DeltaTimeStackTop.PrevStackEntry = new(StackAllocator) FDeltaTimeStackEntry(DeltaTimeStackTop);
+
+#if DO_CHECK
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPreUpdating(), TEXT("Delta time can only be pushed during PreUpdate or outside of the update traversal."));
+
+		DeltaTimeStackTop.Owner = CurrentActiveNode;
+#endif
+
+		// Replace the update delta time rather than combining with it, the caller is supplying its own clock
+		DeltaTimeStackTop.UpdateDeltaTime = InUpdateDeltaTime;
+		UpdateDeltaTime = InUpdateDeltaTime;
+
+		// Any play rate scaling in effect still applies on top of the new delta time
+		DeltaTime = UpdateDeltaTime * PlayRateStackTop.PlayRate;
+	}
+
+	void FUAFAnimGraphUpdateContext::PopDeltaTime()
+	{
+#if DO_CHECK
+		checkf(DeltaTimeStackTop.PrevStackEntry != nullptr, TEXT("Attempting to pop a delta time when none was pushed."));
+		checkf(DeltaTimeStackTop.Owner == CurrentActiveNode, TEXT("Attempting to pop a delta time when the active node isn't the one that pushed it."));
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPostUpdating(), TEXT("Delta time can only be popped during PostUpdate or outside of the update traversal."));
+#endif
+
+		// Restore our previous update delta time
+		// The memory for our entry will be reclaimed once the stack frame for the node that pushed it is popped
+		DeltaTimeStackTop = *DeltaTimeStackTop.PrevStackEntry;
+		UpdateDeltaTime = DeltaTimeStackTop.UpdateDeltaTime;
+
 		DeltaTime = UpdateDeltaTime * PlayRateStackTop.PlayRate;
 	}
 
@@ -258,12 +295,14 @@ namespace UE::UAF
 		checkf(PlayRateStackTop.PrevStackEntry == nullptr, TEXT("A play rate was pushed and not popped."));
 		checkf(IsBlendingOutStackTop.PrevStackEntry == nullptr, TEXT("The blending out flag was pushed and not popped."));
 		checkf(WeightStackTop.PrevStackEntry == nullptr, TEXT("A node weight was pushed and not popped."));
+		checkf(DeltaTimeStackTop.PrevStackEntry == nullptr, TEXT("A delta time was pushed and not popped."));
 	}
 
 	void FUAFAnimGraphUpdateContext::EnsureTraversalStacksArePopped()
 	{
 		checkf(PlayRateStackTop.PrevStackEntry == nullptr || PlayRateStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed a play rate that it did not pop during its PostUpdate."));
 		checkf(IsBlendingOutStackTop.PrevStackEntry == nullptr || IsBlendingOutStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed the blending out flag that it did not pop during its PostUpdate."));
+		checkf(DeltaTimeStackTop.PrevStackEntry == nullptr || DeltaTimeStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed a delta time that it did not pop during its PostUpdate."));
 	}
 
 	bool FUAFAnimGraphUpdateContext::IsNodePreUpdating(FUAFAnimNode* AnimNode)

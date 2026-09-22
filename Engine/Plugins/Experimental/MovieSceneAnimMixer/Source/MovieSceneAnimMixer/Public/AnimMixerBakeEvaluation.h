@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AttributesRuntime.h"
+#include "DataRegistryTypes.h"
 #include "MovieSceneSequenceID.h"
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
 #include "LODPose.h"
@@ -73,6 +74,11 @@ struct FBakeResult
 	UE::UAF::FLODPoseHeap Pose;
 	FBlendedHeapCurve Curves;
 	UE::Anim::FHeapAttributeContainer Attributes;
+
+	// Pose holds a raw pointer to the reference pose this handle owns, and the data registry drops
+	// its own handle whenever the mesh's required bones change. Keep one here so a result stays
+	// readable for as long as the caller holds it.
+	UE::UAF::FDataHandle RefPoseHandle;
 
 	bool IsValid() const { return Pose.IsValid(); }
 };

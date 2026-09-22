@@ -18,6 +18,8 @@ namespace UnrealBuildTool.Rules
 					"AnimGraphRuntime",
 					"UAF",
 					"UAFAnimGraph",
+					"UAFAnimNode",
+					"GameplayTags",
 					"SlateCore",
 					"UAFMirroring"
 				}

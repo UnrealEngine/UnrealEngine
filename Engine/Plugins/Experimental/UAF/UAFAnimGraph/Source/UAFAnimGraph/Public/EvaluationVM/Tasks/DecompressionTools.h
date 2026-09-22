@@ -35,6 +35,19 @@ public:
 	static UE_API void GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const USkeleton* TargetSkeleton, FValueBundle& OutCollection, bool bForceUseRawData = false);
 
 	/**
+	 * Extracts into a value bundle, optionally leaving the root bone animated even when the anim
+	 * sequence has Force Root Lock enabled. Pass true for bSuppressForceRootLock only when the caller
+	 * takes over root bone handling and pins the root itself.
+	 */
+	static UE_API void GetAnimationPose(
+		const UAnimSequence* AnimSequence,
+		const FAnimExtractContext& ExtractionContext,
+		const USkeleton* TargetSkeleton,
+		FValueBundle& OutCollection,
+		bool bForceUseRawData,
+		bool bSuppressForceRootLock);
+
+	/**
 	 * Extracts a pose, optionally leaving the root bone animated even when the anim sequence has
 	 * Force Root Lock enabled. Pass true for bSuppressForceRootLock only when the caller takes over
 	 * root bone handling and pins the root itself.

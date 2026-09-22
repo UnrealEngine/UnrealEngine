@@ -2,8 +2,12 @@
 
 #include "AnimMixerBakeEvaluation.h"
 
+#include "AnimMixerComponentTypes.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
+#include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "EntitySystem/MovieSceneSequenceInstance.h"
 #include "Evaluation/MovieScenePlayback.h"
@@ -228,12 +232,18 @@ struct FBakeEvaluationScope
 		check(BakeSystem);
 		BakeSystem->bBakeActive = true;
 		BakeSystem->BakedResults.Reset();
+		BakeSystem->BakeDeltaTime = 0.0f;
+
+		// Reset so the bake does not inherit node state from playback or from the previous bake.
+		BakeSystem->ResetNodeEvaluators();
 	}
 
 	~FBakeEvaluationScope()
 	{
 		// Deactivate bake
 		BakeSystem->bBakeActive = false;
+		BakeSystem->BakeDeltaTime = 0.0f;
+		BakeSystem->ResetNodeEvaluators();
 
 		// Restore original target
 		MixerTrack->MixedAnimationTarget = OriginalTarget;
@@ -258,6 +268,13 @@ struct FBakeEvaluationScope
 			FSequenceInstance& Instance = Registry->MutateInstance(InstanceHandle);
 			Instance.InvalidateCachedData();
 		}
+	}
+
+	// Sets the gap to the next bake sample in the root sequence's time, so stateful nodes advance as
+	// they would during playback instead of seeing no time pass.
+	void SetSampleInterval(FFrameTime RootFrameStep)
+	{
+		BakeSystem->BakeDeltaTime = OriginalContext.GetFrameRate().AsSeconds(RootFrameStep);
 	}
 
 	// Evaluate at a single time, capturing the bake result.
@@ -293,6 +310,7 @@ struct FBakeEvaluationScope
 		{
 			UMovieSceneMixerBakeTargetSystem::FBakedResult& Baked = BakeSystem->BakedResults.Last();
 			Result.RootMotionTransform = Baked.RootMotionTransform;
+			Result.RefPoseHandle = MoveTemp(Baked.RefPoseHandle);
 			Result.Pose = MoveTemp(Baked.Pose);
 			Result.Curves = MoveTemp(Baked.Curves);
 			Result.Attributes = MoveTemp(Baked.Attributes);
@@ -393,12 +411,30 @@ static TArray<FBakeResult> EvaluateRangeIn(
 
 	FBakeEvaluationScope Scope(Linker, TimeSpace.GetBakeInstanceHandle(), MixerTrack, Filter);
 
+	// The step is in the sequence's own time, while the nodes advance on root time. A sub-sequence
+	// playing at a rate, or on a different tick resolution, covers a different amount of root time per
+	// step, so the interval is measured between the root times of consecutive samples.
+	TOptional<FFrameTime> PreviousRootTime;
+
+	// The interval last measured, for a sample whose neighbour falls outside the played range and so
+	// has no root time to measure against. The step itself is in local time and would be the wrong unit.
+	TOptional<FFrameTime> LastRootInterval;
+
 	FFrameTime CurrentTime = StartTime;
 	for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 	{
 		const TOptional<FFrameTime> RootTime = TimeSpace.ToRootTime(CurrentTime);
 		if (RootTime.IsSet())
 		{
+			// The first sample has nothing behind it, so it takes the interval to the one ahead.
+			const TOptional<FFrameTime> IntervalEnd = PreviousRootTime.IsSet() ? RootTime : TimeSpace.ToRootTime(CurrentTime + FrameStep);
+			const FFrameTime IntervalStart = PreviousRootTime.IsSet() ? PreviousRootTime.GetValue() : RootTime.GetValue();
+			if (IntervalEnd.IsSet())
+			{
+				LastRootInterval = IntervalEnd.GetValue() - IntervalStart;
+			}
+			Scope.SetSampleInterval(LastRootInterval.IsSet() ? LastRootInterval.GetValue() : FrameStep);
+
 			FBakeResult& Result = Results.Add_GetRef(Scope.FlushAtTime(RootTime.GetValue()));
 			Result.Time = CurrentTime;
 		}
@@ -407,6 +443,7 @@ static TArray<FBakeResult> EvaluateRangeIn(
 			// Keep the array aligned with the requested samples so callers can index by sample.
 			Results.Add(FBakeResult{ CurrentTime });
 		}
+		PreviousRootTime = RootTime;
 		CurrentTime += FrameStep;
 	}
 
