@@ -57,6 +57,7 @@ import { MergeMainRevToMultipleRelease } from './tests/merge-main-rev-to-multipl
 import { MergeMainRevToRelease } from './tests/merge-main-rev-to-release'
 import { MultipleConflicts } from './tests/multiple-conflicts'
 import { MultipleRoutesToSkip } from './tests/multiple-routes-to-skip'
+import { NagWhenPaused } from './tests/nag-when-paused'
 import { OverriddenCommand } from './tests/overridden-command'
 import { PostToAdditionalChannel } from './tests/post-to-additional-channel'
 import { PostToAdditionalChannelNode } from './tests/post-to-additional-channel-node'
@@ -357,7 +358,8 @@ async function go() {
 		new IgnoreUnknownTargetsNode(p4), // 110
 
 		new SlowMergeNoRetry(p4),
-		new SlowMergeNoRetryBotLevel(p4)
+		new SlowMergeNoRetryBotLevel(p4),
+		new NagWhenPaused(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

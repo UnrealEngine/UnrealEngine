@@ -882,6 +882,45 @@ export abstract class FunctionalTest {
 		}
 	}
 
+	async pauseEdge(source: string, target: string, message: string) {
+		await this.edgeOp(source, target, 'pause', `?msg=${encodeURIComponent(message)}`)
+	}
+
+	async unpauseEdge(source: string, target: string) {
+		await this.edgeOp(source, target, 'unpause')
+	}
+
+	protected async edgeOp(source: string, target: string, op: string, query: string = '') {
+		const url = EDGE_OPERATION_URL_TEMPLATE
+			.replace('<bot>', this.botName)
+			.replace('<node>', this.fullBranchName(source))
+			.replace('<edge>', this.fullBranchName(target))
+			.replace('<op>', op) + query
+
+		try {
+			await bent('POST', 'string', 200)(url)
+		}
+		catch (err: any) {
+			throw new Error(`${op} error: ` + (await err.responseBody))
+		}
+	}
+
+	// Everything in a conflict's Slack thread: first the original post, then the replies
+	async getSlackThreadMessages(cl: number, target: string, optChannel?: string): Promise<string[]> {
+		const targetName = this.fullBranchName(target).toUpperCase()
+		const json = await getJson(DUMMY_SLACK_DOMAIN + '/posted/' + (optChannel || this.botName.toLowerCase()))
+		const perTargetThreads = json as unknown as [string, DummyThread[]][]
+		for (const [threadTarget, dummyThreads] of perTargetThreads) {
+			if (threadTarget === targetName) {
+				const thread = dummyThreads.find(dt => dt.CL == cl)
+				if (thread) {
+					return thread.messages
+				}
+			}
+		}
+		return []
+	}
+
 	wasMessagePostedToSlack(channel: string, cl: number, target: string) {
 		const targetName = this.fullBranchName(target).toUpperCase()
 		return getJson(DUMMY_SLACK_DOMAIN + '/posted/' + channel)
