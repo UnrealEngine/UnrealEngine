@@ -1,0 +1,671 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Diagnostics;
+using System.Globalization;
+using EpicGames.Horde.Storage;
+using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Driver;
+
+namespace HordeServer.Storage
+{
+	/// <summary>REST input; timestamps are converted to blob IDs and are not persisted.</summary>
+#pragma warning disable CS1591 // Data-only request models use self-describing property names.
+	public class GcRepairRange
+	{
+		public string? FromUtc { get; set; }
+		public string? ToUtc { get; set; }
+		public string? FromBlobId { get; set; }
+		public string? ToBlobId { get; set; }
+	}
+
+	/// <summary>Inclusive start and exclusive end of an immutable historical range.</summary>
+	public sealed record GcRepairResolvedRange(ObjectId StartId, ObjectId EndId);
+#pragma warning restore CS1591
+
+	internal sealed record GcRepairCreateOptions(
+		GcRepairMode Mode,
+		GcRepairReferenceFilter ReferenceFilter,
+		GcRepairRange Range,
+		IReadOnlyList<NamespaceId>? Namespaces,
+		GcRepairTuning? Tuning);
+
+	/// <summary>Lost an optimistic update race; discard the uncommitted prefix.</summary>
+	public sealed class GcRepairStaleExecutionException : Exception;
+
+	public sealed partial class StorageService
+	{
+		const int MaxGcRepairAdmissionBatchSize = 1000;
+		const int MaxGcRepairReasonLength = 512;
+		DateTime _nextGcRepairThrottleLogUtc;
+		static readonly TimeSpan s_gcRepairQueryTimeout = TimeSpan.FromSeconds(15);
+		[BsonIgnoreExtraElements]
+		sealed class GcRepairBlobRecord
+		{
+			[BsonId]
+			public ObjectId Id { get; set; }
+			[BsonElement("ns")]
+			public NamespaceId NamespaceId { get; set; }
+			[BsonElement("blob")]
+			public string Path { get; set; } = String.Empty;
+			[BsonElement("shd")]
+			public bool Shadow { get; set; }
+			[BsonElement("len")]
+			public long Length { get; set; }
+		}
+
+		sealed record GcRepairEvaluation(GcRepairBlobRecord Blob, GcRepairCounters Counters)
+		{
+			public bool IsCandidate => Counters.Eligible > 0 && Counters.NamedRefExcluded == 0 && Counters.IncomingImportExcluded == 0;
+		}
+
+		sealed class GcRepairBatchDelta
+		{
+			public GcRepairCounters Counters { get; } = new GcRepairCounters();
+			public List<GcRepairBlobRecord> Candidates { get; } = new List<GcRepairBlobRecord>();
+		}
+
+		/// <summary>Resolves dates or IDs to a historical range, excluding the watermark and grace period.</summary>
+		public async Task<GcRepairResolvedRange> ResolveGcRepairRangeAsync(GcRepairRange range, CancellationToken cancellationToken)
+		{
+			ArgumentNullException.ThrowIfNull(range);
+			bool timestamps = range.FromUtc != null || range.ToUtc != null;
+			bool ids = range.FromBlobId != null || range.ToBlobId != null;
+			if (timestamps == ids)
+			{
+				throw new GcRepairValidationException("Specify exactly one timestamp range or ObjectId range.");
+			}
+			ObjectId limit = await GetGcRepairEndAsync(_clock.UtcNow, cancellationToken);
+			ObjectId start;
+			ObjectId end;
+			if (timestamps)
+			{
+				if (range.FromUtc == null)
+				{
+					throw new GcRepairValidationException("fromUtc is required.");
+				}
+				start = CreateMinimumObjectId(ParseWholeSecondTimestamp(range.FromUtc, "fromUtc"));
+				end = range.ToUtc == null ? limit : CreateMinimumObjectId(ParseWholeSecondTimestamp(range.ToUtc, "toUtc"));
+			}
+			else if (!ObjectId.TryParse(range.FromBlobId, out start) || !ObjectId.TryParse(range.ToBlobId, out end))
+			{
+				throw new GcRepairValidationException("fromBlobId and toBlobId must both be 24-character hexadecimal ObjectIds.");
+			}
+			if (start >= end || end > limit)
+			{
+				throw new GcRepairValidationException($"The range must be nonempty and end at or before {limit}, excluding the live GC watermark and grace period.");
+			}
+			return new GcRepairResolvedRange(start, end);
+		}
+
+		async Task<ObjectId> GetGcRepairEndAsync(DateTime createdAtUtc, CancellationToken cancellationToken)
+		{
+			using CancellationTokenSource query = CreateQueryCancellation(cancellationToken);
+			BsonDocument? state = await _mongoService.Database.GetCollection<BsonDocument>("SingletonsV2")
+				.WithReadPreference(ReadPreference.Primary)
+				.Find(new BsonDocument("_id", "gc-state"), new FindOptions { MaxTime = s_gcRepairQueryTimeout })
+				.FirstOrDefaultAsync(query.Token);
+			ObjectId watermark = state == null || state.GetValue("Reset", false).AsBoolean
+				? ObjectId.Empty : state.GetValue("LastImportBlobInfoId", ObjectId.Empty).AsObjectId;
+			ObjectId grace = CreateMinimumObjectId(createdAtUtc - s_gcGracePeriod);
+			return watermark < grace ? watermark : grace;
+		}
+
+		internal async Task<GcRepairRunDocument> CreateGcRepairRunAsync(GcRepairCreateOptions options, CancellationToken cancellationToken)
+		{
+			if (options.Mode is not GcRepairMode.Report and not GcRepairMode.Enqueue || !Enum.IsDefined(options.ReferenceFilter))
+			{
+				throw new GcRepairValidationException("Mode or reference filter is invalid.");
+			}
+			List<NamespaceId>? namespaces = options.Namespaces?.Distinct().ToList();
+			if (namespaces != null && (namespaces.Count == 0 || namespaces.Count != options.Namespaces!.Count || namespaces.Count > GcRepairRunCollection.MaxNamespaceEntries))
+			{
+				throw new GcRepairValidationException("namespaces must be nonempty, unique, and within the namespace limit.");
+			}
+			GcRepairResolvedRange range = await ResolveGcRepairRangeAsync(options.Range, cancellationToken);
+			GcRepairRunDocument run = new GcRepairRunDocument
+			{
+				RunId = ObjectId.GenerateNewId(_clock.UtcNow),
+				CreatedAtUtc = _clock.UtcNow,
+				UpdatedAtUtc = _clock.UtcNow,
+				Mode = options.Mode,
+				ReferenceFilter = options.ReferenceFilter,
+				StartId = range.StartId,
+				EndId = range.EndId,
+				NamespaceFilter = namespaces,
+				Status = GcRepairRunStatus.Queued,
+				Tuning = ValidateGcRepairTuning(options.Tuning ?? _storageConfig.CurrentValue.GcRepairDefaults),
+			};
+			ValidateGcRepairRunConfiguration(run, _storageConfig.CurrentValue);
+			await _gcRepairRuns.CreateAsync(run, cancellationToken);
+			_logger.LogInformation("Created storage GC repair run {RunId} in {Mode} mode", run.RunId, run.Mode);
+			return run;
+		}
+
+		internal Task<GcRepairRunDocument?> FindGcRepairRunAsync(ObjectId id, CancellationToken cancellationToken)
+			=> _gcRepairRuns.FindAsync(id, cancellationToken);
+
+		internal Task<GcRepairRunDocument?> FindCurrentGcRepairRunAsync(CancellationToken cancellationToken)
+			=> _gcRepairRuns.FindCurrentAsync(cancellationToken);
+
+		internal Task<GcRepairRunDocument> PauseGcRepairRunAsync(ObjectId id, CancellationToken cancellationToken)
+			=> SetGcRepairStatusAsync(id, GcRepairRunStatus.Paused, cancellationToken);
+
+		internal Task<GcRepairRunDocument> ResumeGcRepairRunAsync(ObjectId id, CancellationToken cancellationToken)
+			=> SetGcRepairStatusAsync(id, GcRepairRunStatus.Running, cancellationToken);
+
+		internal Task<GcRepairRunDocument> CancelGcRepairRunAsync(ObjectId id, CancellationToken cancellationToken)
+			=> SetGcRepairStatusAsync(id, GcRepairRunStatus.Cancelled, cancellationToken);
+
+		async Task<GcRepairRunDocument> SetGcRepairStatusAsync(ObjectId id, GcRepairRunStatus status, CancellationToken cancellationToken)
+		{
+			while (true)
+			{
+				GcRepairRunDocument run = await GetGcRepairRunAsync(id, cancellationToken);
+				if (GcRepairRunCollection.IsTerminal(run.Status))
+				{
+					return status == GcRepairRunStatus.Cancelled ? run : throw new GcRepairConflictException("The repair run is terminal.");
+				}
+				if (status == GcRepairRunStatus.Running)
+				{
+					if (run.Status != GcRepairRunStatus.Paused)
+					{
+						throw new GcRepairConflictException("Only a paused repair run can be resumed.");
+					}
+					await ValidateGcRepairRunAsync(run, cancellationToken);
+				}
+				else if (run.Status == status)
+				{
+					return run;
+				}
+				ClearGcRepairWaits(run);
+				run.Status = status;
+				if (status == GcRepairRunStatus.Cancelled)
+				{
+					run.FinishedAtUtc = _clock.UtcNow;
+				}
+				if (await _gcRepairRuns.TryReplaceAsync(run, _clock.UtcNow, cancellationToken))
+				{
+					_logger.LogInformation("Changed storage GC repair run {RunId} to {Status}", id, status);
+					return run;
+				}
+			}
+		}
+
+		internal async Task<GcRepairRunDocument> TuneGcRepairRunAsync(ObjectId id, GcRepairTuning settings, CancellationToken cancellationToken)
+		{
+			GcRepairTuning tuning = ValidateGcRepairTuning(settings);
+			while (true)
+			{
+				GcRepairRunDocument run = await GetGcRepairRunAsync(id, cancellationToken);
+				if (GcRepairRunCollection.IsTerminal(run.Status))
+				{
+					throw new GcRepairConflictException("A terminal repair run cannot be tuned.");
+				}
+				run.Tuning = tuning;
+				if (run.Status != GcRepairRunStatus.Paused)
+				{
+					ClearGcRepairWaits(run);
+				}
+				if (await _gcRepairRuns.TryReplaceAsync(run, _clock.UtcNow, cancellationToken))
+				{
+					_logger.LogInformation("Updated storage GC repair run {RunId} tuning: rows/s {RowsPerSecond}, batch {BatchSize}, imports {ImportConcurrency}, entries/s {EntriesPerSecond}, queue ceiling {QueueCeiling}",
+						id, tuning.MaxDocumentsPerSecond, tuning.BatchSize, tuning.ImportCheckConcurrency, tuning.MaxNewEntriesPerSecond, tuning.QueueCeiling);
+					return run;
+				}
+			}
+		}
+
+		static GcRepairTuning ValidateGcRepairTuning(GcRepairTuning settings)
+		{
+			try
+			{
+				GcRepairTuning tuning = settings.Clone();
+				tuning.Validate();
+				return tuning;
+			}
+			catch (ArgumentException ex)
+			{
+				throw new GcRepairValidationException(ex.Message);
+			}
+		}
+
+		async Task<GcRepairRunDocument> GetGcRepairRunAsync(ObjectId id, CancellationToken cancellationToken)
+			=> await _gcRepairRuns.FindAsync(id, cancellationToken) ?? throw new KeyNotFoundException($"GC repair run '{id}' was not found.");
+
+		internal async ValueTask TickGcRepairAsync(CancellationToken cancellationToken)
+		{
+			GcRepairRunDocument? run = await _gcRepairRuns.FindCurrentAsync(cancellationToken);
+			if (run == null || GcRepairRunCollection.IsTerminal(run.Status))
+			{
+				return;
+			}
+			if (!TryValidateGcRepairPersistedState(run))
+			{
+				_logger.LogError("Storage GC repair run {RunId} has invalid persisted state", run.RunId);
+				await _gcRepairRuns.FailInvalidAsync(run, "Invalid persisted state; see server log.", _clock.UtcNow, cancellationToken);
+				return;
+			}
+			if (run.Status == GcRepairRunStatus.Paused || run.NextRetryAtUtc > _clock.UtcNow)
+			{
+				return;
+			}
+			try
+			{
+				await ValidateGcRepairRunAsync(run, cancellationToken);
+				run.Status = GcRepairRunStatus.Running;
+				ClearGcRepairWaits(run);
+				await ReplaceGcRepairRunAsync(run, cancellationToken);
+				Stopwatch elapsed = Stopwatch.StartNew();
+				DateTime started = _clock.UtcNow;
+				// Finish the current bounded page on a normal slice boundary. Query deadlines and host cancellation still apply.
+				while (elapsed.Elapsed < TimeSpan.FromSeconds(30))
+				{
+					DateTime now = _clock.UtcNow > started + elapsed.Elapsed ? _clock.UtcNow : started + elapsed.Elapsed;
+					TimeSpan delay = (run.NextRetryAtUtc ?? now) - now;
+					if (delay > TimeSpan.FromMilliseconds(500))
+					{
+						return;
+					}
+					if (delay > TimeSpan.Zero)
+					{
+						await Task.Delay(delay, cancellationToken);
+					}
+					await CheckGcRepairControlAsync(run, cancellationToken);
+					using CancellationTokenSource page = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+					page.CancelAfter(TimeSpan.FromSeconds(30));
+					if (!await ProcessGcRepairPageAsync(run, page.Token))
+					{
+						return;
+					}
+				}
+			}
+			catch (GcRepairStaleExecutionException)
+			{
+				// Redis publication may have succeeded. Never apply stale counters; replay the uncommitted prefix.
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Pausing storage GC repair run {RunId}", run.RunId);
+				GcRepairRunDocument? latest = await _gcRepairRuns.FindAsync(run.RunId, cancellationToken);
+				if (latest?.Revision == run.Revision && latest.Status != GcRepairRunStatus.Paused && !GcRepairRunCollection.IsTerminal(latest.Status))
+				{
+					ClearGcRepairWaits(latest);
+					latest.Status = GcRepairRunStatus.Paused;
+					latest.Reason = TruncateGcRepairText(ex.Message, MaxGcRepairReasonLength);
+					await _gcRepairRuns.TryReplaceAsync(latest, _clock.UtcNow, cancellationToken);
+				}
+			}
+		}
+
+		async Task CheckGcRepairControlAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
+		{
+			GcRepairRunDocument? latest = await _gcRepairRuns.FindAsync(run.RunId, cancellationToken);
+			if (latest == null || latest.Revision != run.Revision || latest.Status != GcRepairRunStatus.Running)
+			{
+				throw new GcRepairStaleExecutionException();
+			}
+			await ValidateGcRepairRunAsync(run, cancellationToken);
+		}
+
+		async Task<bool> ProcessGcRepairPageAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
+		{
+			FilterDefinition<BlobInfo> filter = Builders<BlobInfo>.Filter.Gte(x => x.Id, run.StartId) &
+				Builders<BlobInfo>.Filter.Lt(x => x.Id, run.EndId);
+			if (run.LastCompletedBlobId is ObjectId lastId)
+			{
+				filter &= Builders<BlobInfo>.Filter.Gt(x => x.Id, lastId);
+			}
+			// Reserve this read's row budget durably before starting it, including failed/replayed queries.
+			if (run.Tuning.MaxDocumentsPerSecond > 0)
+			{
+				run.NextRetryAtUtc = _clock.UtcNow + TimeSpan.FromSeconds((double)run.Tuning.BatchSize / run.Tuning.MaxDocumentsPerSecond);
+				run.Reason = "Document pacing.";
+				await ReplaceGcRepairRunAsync(run, cancellationToken);
+			}
+			List<GcRepairBlobRecord> page = await ReadGcRepairRecordsAsync(run, filter, cancellationToken);
+			if (page.Count == 0)
+			{
+				CompleteGcRepairRun(run, _clock.UtcNow);
+				await ReplaceGcRepairRunAsync(run, cancellationToken);
+				_logger.LogInformation("Completed storage GC repair run {RunId}; GC workers drain independently", run.RunId);
+				return false;
+			}
+
+			List<GcRepairEvaluation> evaluations = await EvaluateGcRepairPageAsync(run, page, cancellationToken);
+			for (int offset = 0; offset < page.Count;)
+			{
+				await CheckGcRepairControlAsync(run, cancellationToken);
+				NamespaceId ns = page[offset].NamespaceId;
+				GcRepairCounters namespaceCounters = FindOrAddNamespaceSummary(run, ns).Counters;
+				int capacity = run.Mode == GcRepairMode.Enqueue ? Math.Max(1, GetGcRepairQueueCeiling(run.Tuning, _storageConfig.CurrentValue)) : run.Tuning.BatchSize;
+				int count = evaluations.Skip(offset).TakeWhile(x => x.Blob.NamespaceId == ns).Take(capacity).Count();
+				GcRepairBatchDelta delta = GetGcRepairDelta(evaluations.GetRange(offset, count));
+				GcRepairAdmissionResult? admission = run.Mode == GcRepairMode.Enqueue ? await AdmitGcRepairBatchAsync(run, ns, delta, cancellationToken) : null;
+				if (admission is { Throttled: true, Throttle: GcRepairAdmissionThrottle.Queue })
+				{
+					int headroom = (int)Math.Clamp(capacity - admission.QueueDepth, 0, count);
+					if (headroom > 0 && delta.Candidates.Count > headroom)
+					{
+						ObjectId end = delta.Candidates[headroom - 1].Id;
+						count = evaluations.Skip(offset).Take(count).TakeWhile(x => x.Blob.Id <= end).Count();
+						delta = GetGcRepairDelta(evaluations.GetRange(offset, count));
+						admission = await AdmitGcRepairBatchAsync(run, ns, delta, cancellationToken);
+					}
+				}
+				if (admission is { Throttled: true })
+				{
+					DateTime retryAt = _clock.UtcNow + admission.RetryAfter;
+					if (run.NextRetryAtUtc == null || retryAt > run.NextRetryAtUtc)
+					{
+						run.NextRetryAtUtc = retryAt;
+					}
+					run.Reason = $"{admission.Throttle} admission throttle for namespace '{ns}'.";
+					if (_clock.UtcNow >= _nextGcRepairThrottleLogUtc)
+					{
+						_logger.LogInformation("Storage GC repair run {RunId} throttled by {Throttle} for namespace {NamespaceId}; queue depth {QueueDepth}, retry at {RetryAt}",
+							run.RunId, admission.Throttle, ns, admission.QueueDepth, run.NextRetryAtUtc);
+						_nextGcRepairThrottleLogUtc = _clock.UtcNow + TimeSpan.FromMinutes(1);
+					}
+					await ReplaceGcRepairRunAsync(run, cancellationToken);
+					return false;
+				}
+				namespaceCounters.Add(delta.Counters);
+				run.LastCompletedBlobId = page[offset + count - 1].Id;
+				run.Reason = null;
+				await ReplaceGcRepairRunAsync(run, cancellationToken);
+				offset += count;
+			}
+			return true;
+		}
+
+		static GcRepairBatchDelta GetGcRepairDelta(List<GcRepairEvaluation> evaluations)
+		{
+			GcRepairBatchDelta delta = new GcRepairBatchDelta();
+			foreach (GcRepairEvaluation evaluation in evaluations)
+			{
+				delta.Counters.Add(evaluation.Counters);
+				if (evaluation.IsCandidate)
+				{
+					delta.Candidates.Add(evaluation.Blob);
+				}
+			}
+			return delta;
+		}
+
+		async Task<List<GcRepairBlobRecord>> ReadGcRepairRecordsAsync(GcRepairRunDocument run, FilterDefinition<BlobInfo> filter, CancellationToken cancellationToken)
+		{
+			BsonDocument projection = new BsonDocument { { "_id", 1 }, { "ns", 1 }, { "blob", 1 }, { "shd", 1 }, { "len", 1 } };
+			using CancellationTokenSource query = CreateQueryCancellation(cancellationToken);
+			return await _blobCollection.WithReadPreference(ReadPreference.Secondary)
+				.Aggregate(new AggregateOptions { Hint = "_id_", MaxTime = s_gcRepairQueryTimeout })
+				.Match(filter)
+				.Sort(new BsonDocument("_id", 1))
+				.Limit(run.Tuning.BatchSize)
+				.Project(new BsonDocumentProjectionDefinition<BlobInfo, GcRepairBlobRecord>(projection))
+				.ToListAsync(query.Token);
+		}
+
+		async Task<List<GcRepairEvaluation>> EvaluateGcRepairPageAsync(GcRepairRunDocument run, List<GcRepairBlobRecord> page, CancellationToken cancellationToken)
+		{
+			StorageConfig config = _storageConfig.CurrentValue;
+			Dictionary<NamespaceId, bool> available = page.Select(x => x.NamespaceId).Distinct()
+				.ToDictionary(x => x, x => config.TryGetNamespace(x, out _) && TryCreateBackend(config, x) != null);
+			List<GcRepairEvaluation> evaluations = new List<GcRepairEvaluation>();
+			foreach (GcRepairBlobRecord blob in page)
+			{
+				GcRepairCounters counters = new GcRepairCounters { Examined = 1 };
+				if (run.NamespaceFilter != null && !run.NamespaceFilter.Contains(blob.NamespaceId))
+				{
+					counters.OutsideNamespaceSelection = 1;
+				}
+				else if (available[blob.NamespaceId] && !blob.Shadow && blob.Length >= 0)
+				{
+					counters.Eligible = 1;
+					counters.EligibleBytes = blob.Length;
+				}
+				evaluations.Add(new GcRepairEvaluation(blob, counters));
+			}
+			List<GcRepairEvaluation> eligible = evaluations.Where(x => x.Counters.Eligible > 0).ToList();
+			if (run.ReferenceFilter == GcRepairReferenceFilter.ImportsAndRefs && eligible.Count > 0)
+			{
+				using CancellationTokenSource query = CreateQueryCancellation(cancellationToken);
+				using IAsyncCursor<ObjectId> cursor = await _refCollection.WithReadPreference(ReadPreference.Secondary).DistinctAsync(
+					x => x.TargetBlobId, Builders<RefInfo>.Filter.In(x => x.TargetBlobId, eligible.Select(x => x.Blob.Id)),
+					new DistinctOptions { MaxTime = s_gcRepairQueryTimeout }, query.Token);
+				HashSet<ObjectId> namedRefs = (await cursor.ToListAsync(query.Token)).ToHashSet();
+				ParallelOptions parallel = new ParallelOptions { MaxDegreeOfParallelism = run.Tuning.ImportCheckConcurrency, CancellationToken = cancellationToken };
+				await Parallel.ForEachAsync(eligible, parallel, async (item, token) =>
+				{
+					if (namedRefs.Contains(item.Blob.Id))
+					{
+						item.Counters.NamedRefExcluded = 1;
+						return;
+					}
+					using CancellationTokenSource importQuery = CreateQueryCancellation(token);
+					if (await _blobCollection.WithReadPreference(ReadPreference.Secondary)
+						.Find(GetIncomingImportFilter(item.Blob.Id), new FindOptions { MaxTime = s_gcRepairQueryTimeout })
+						.Limit(1).AnyAsync(importQuery.Token))
+					{
+						item.Counters.IncomingImportExcluded = 1;
+					}
+				});
+			}
+			return evaluations;
+		}
+
+		async Task<GcRepairAdmissionResult?> AdmitGcRepairBatchAsync(GcRepairRunDocument run, NamespaceId namespaceId, GcRepairBatchDelta delta, CancellationToken cancellationToken)
+		{
+			if (delta.Candidates.Count == 0)
+			{
+				return null;
+			}
+			if (!IsGcRepairNamespaceAdmissible(run, namespaceId))
+			{
+				throw new GcRepairConflictException($"Namespace '{namespaceId}' no longer has an available storage backend.");
+			}
+
+			// Candidates were discovered from a possibly stale replica. Confirm identity and eligibility on the primary
+			// before publishing; the GC worker performs the authoritative reference check before any deletion.
+			HashSet<ObjectId> offeredIds = delta.Candidates.Select(x => x.Id).ToHashSet();
+			using CancellationTokenSource queryCancellation = CreateQueryCancellation(cancellationToken);
+			List<GcRepairBlobRecord> current = await _primaryBlobCollection
+				.Find(
+					Builders<BlobInfo>.Filter.In(x => x.Id, offeredIds),
+					new FindOptions { MaxTime = s_gcRepairQueryTimeout })
+				.Project(x => new GcRepairBlobRecord
+				{
+					Id = x.Id,
+					NamespaceId = x.NamespaceId,
+					Path = x.Path,
+					Shadow = x.Shadow,
+					Length = x.Length,
+				})
+				.ToListAsync(queryCancellation.Token);
+			Dictionary<ObjectId, GcRepairBlobRecord> currentById = current.ToDictionary(x => x.Id);
+			List<GcRepairBlobRecord> admitted = new List<GcRepairBlobRecord>();
+			foreach (GcRepairBlobRecord original in delta.Candidates)
+			{
+				if (!currentById.TryGetValue(original.Id, out GcRepairBlobRecord? latest) ||
+					latest.NamespaceId != namespaceId ||
+					!String.Equals(latest.Path, original.Path, StringComparison.Ordinal) ||
+					latest.Shadow ||
+					latest.Length < 0)
+				{
+					continue;
+				}
+				admitted.Add(latest);
+			}
+			if (admitted.Count == 0)
+			{
+				return null;
+			}
+
+			// Publication cannot be rolled back, so recheck control state and configuration immediately before it.
+			await CheckGcRepairControlAsync(run, cancellationToken);
+			if (!IsGcRepairNamespaceAdmissible(run, namespaceId))
+			{
+				throw new GcRepairConflictException($"Namespace '{namespaceId}' no longer has an available storage backend.");
+			}
+			int ceiling = GetGcRepairQueueCeiling(run.Tuning, _storageConfig.CurrentValue);
+			if (ceiling == 0)
+			{
+				return new GcRepairAdmissionResult(true, GcRepairAdmissionThrottle.Capacity, TimeSpan.FromSeconds(30), 0);
+			}
+
+			GcRepairAdmissionResult result = await AdmitGcRepairCandidatesAsync(
+				namespaceId, admitted.Select(x => x.Id).ToArray(), ceiling,
+				run.Tuning.MaxNewEntriesPerSecond, run.Tuning.BatchSize, cancellationToken);
+
+			if (!result.Throttled)
+			{
+				delta.Counters.Enqueued = admitted.Count;
+				delta.Counters.EnqueuedBytes = admitted.Sum(x => x.Length);
+			}
+			return result;
+		}
+
+		bool IsGcRepairNamespaceAdmissible(GcRepairRunDocument run, NamespaceId namespaceId)
+		{
+			StorageConfig config = _storageConfig.CurrentValue;
+			ValidateGcRepairRunConfiguration(run, config);
+			return config.TryGetNamespace(namespaceId, out _) && TryCreateBackend(config, namespaceId) != null;
+		}
+
+		static void CompleteGcRepairRun(GcRepairRunDocument run, DateTime utcNow)
+		{
+			ClearGcRepairWaits(run);
+			run.Status = GcRepairRunStatus.Completed;
+			run.FinishedAtUtc = utcNow;
+		}
+
+		async Task ReplaceGcRepairRunAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
+		{
+			if (!await _gcRepairRuns.TryReplaceAsync(run, _clock.UtcNow, cancellationToken))
+			{
+				throw new GcRepairStaleExecutionException();
+			}
+		}
+
+		static bool TryValidateGcRepairPersistedState(GcRepairRunDocument run)
+		{
+			if (run.Status is not GcRepairRunStatus.Queued and not GcRepairRunStatus.Running and not GcRepairRunStatus.Paused ||
+				run.FinishedAtUtc != null || run.Mode is not GcRepairMode.Report and not GcRepairMode.Enqueue ||
+				!Enum.IsDefined(run.ReferenceFilter) || run.Tuning == null || run.Namespaces == null ||
+				run.NamespaceFilter is { Count: 0 } || run.NamespaceFilter?.Count > GcRepairRunCollection.MaxNamespaceEntries ||
+				run.StartId >= run.EndId ||
+				(run.LastCompletedBlobId is ObjectId last && (last < run.StartId || last >= run.EndId)))
+			{
+				return false;
+			}
+			try
+			{
+				run.Tuning.Validate();
+				return true;
+			}
+			catch (ArgumentException)
+			{
+				return false;
+			}
+		}
+
+		async Task ValidateGcRepairRunAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
+		{
+			ValidateGcRepairRunConfiguration(run, _storageConfig.CurrentValue);
+			if (run.EndId > await GetGcRepairEndAsync(run.CreatedAtUtc, cancellationToken))
+			{
+				throw new GcRepairConflictException("The repair range overlaps the live GC watermark or grace period.");
+			}
+		}
+
+		static void ClearGcRepairWaits(GcRepairRunDocument run)
+		{
+			run.NextRetryAtUtc = null;
+			run.Reason = null;
+		}
+
+		void ValidateGcRepairRunConfiguration(GcRepairRunDocument run, StorageConfig config)
+		{
+			if (!config.EnableGcRepair || (run.Mode == GcRepairMode.Enqueue && (!config.EnableGc || config.EnableGcVerification)))
+			{
+				throw new GcRepairConflictException("GC repair is disabled or GC is not configured for enqueue operation.");
+			}
+			foreach (NamespaceId ns in run.NamespaceFilter ?? [])
+			{
+				if (!config.TryGetNamespace(ns, out _) || (run.Mode == GcRepairMode.Enqueue && TryCreateBackend(config, ns) == null))
+				{
+					throw new GcRepairConflictException($"Selected namespace '{ns}' is not available.");
+				}
+			}
+		}
+
+		static int GetGcRepairQueueCeiling(GcRepairTuning tuning, StorageConfig config)
+			=> (int)Math.Clamp(Math.Min((long)tuning.QueueCeiling, Math.Max(0L, config.GcQueueLimit)), 0, Int32.MaxValue);
+
+		static GcRepairNamespaceSummary FindOrAddNamespaceSummary(GcRepairRunDocument run, NamespaceId namespaceId)
+		{
+			GcRepairNamespaceSummary? summary = run.Namespaces.FirstOrDefault(x => x.NamespaceId == namespaceId);
+			if (summary == null)
+			{
+				if (run.Namespaces.Count >= GcRepairRunCollection.MaxNamespaceEntries)
+				{
+					throw new GcRepairConflictException("The repair run exceeded the supported namespace-state capacity.");
+				}
+				summary = new GcRepairNamespaceSummary { NamespaceId = namespaceId };
+				run.Namespaces.Add(summary);
+			}
+			return summary;
+		}
+
+		static string TruncateGcRepairText(string value, int maxLength)
+			=> value.Length <= maxLength ? value : value[..maxLength];
+
+		static FilterDefinition<BlobInfo> GetIncomingImportFilter(ObjectId blobInfoId)
+			=> Builders<BlobInfo>.Filter.AnyEq(x => x.Imports, blobInfoId);
+
+		static FilterDefinition<RefInfo> GetIncomingRefFilter(ObjectId blobInfoId)
+			=> Builders<RefInfo>.Filter.Eq(x => x.TargetBlobId, blobInfoId);
+
+		static CancellationTokenSource CreateQueryCancellation(CancellationToken cancellationToken)
+		{
+			CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			source.CancelAfter(s_gcRepairQueryTimeout);
+			return source;
+		}
+
+		static DateTime ParseWholeSecondTimestamp(string value, string name)
+		{
+			string[] formats = ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:sszzz"];
+			if (!DateTimeOffset.TryParseExact(value, formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset result))
+			{
+				throw new GcRepairValidationException($"{name} must be an ISO 8601 timestamp with whole seconds and an explicit offset.");
+			}
+			DateTime utc = result.UtcDateTime;
+			_ = CreateMinimumObjectId(utc);
+			return utc;
+		}
+
+		/// <summary>
+		/// Smallest ObjectId for the given UTC second: the 4-byte timestamp followed by zero bytes. Generated ids for
+		/// the same second sort at or after this value, so it is an exact half-open boundary.
+		/// </summary>
+		internal static ObjectId CreateMinimumObjectId(DateTime utc)
+		{
+			if (utc.Kind != DateTimeKind.Utc)
+			{
+				utc = utc.ToUniversalTime();
+			}
+			long unixSeconds = new DateTimeOffset(utc).ToUnixTimeSeconds();
+			if (unixSeconds < 0 || unixSeconds > UInt32.MaxValue)
+			{
+				throw new GcRepairValidationException("Timestamp is outside the range supported by Mongo ObjectId.");
+			}
+			return ObjectId.Parse($"{unixSeconds:x8}0000000000000000");
+		}
+	}
+}

@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -678,6 +679,187 @@ namespace HordeServer.Storage
 		static string GetNodeLink(NamespaceId namespaceId, BlobLocator locator) => $"/api/v1/storage/{namespaceId}/nodes/{locator.BaseLocator}?{locator.Fragment}";
 
 		/// <summary>
+		/// Resolves a timestamp or ObjectId range to the exact immutable bounds used by a repair run.
+		/// </summary>
+		[HttpPost]
+		[Route("/api/v1/storage/gc/repair-runs/resolve-range")]
+		[RequestSizeLimit(64 * 1024)]
+		public async Task<ActionResult<GcRepairRangeResponse>> ResolveGcRepairRangeAsync([FromBody] GcRepairRange request, CancellationToken cancellationToken)
+		{
+			if (!_aclService.Authorize(AclScopeName.Root, AdminAclAction.AdminRead, User))
+			{
+				return Forbid(AdminAclAction.AdminRead);
+			}
+			try
+			{
+				return ToResponse(await _storageService.ResolveGcRepairRangeAsync(request, cancellationToken));
+			}
+			catch (GcRepairException ex)
+			{
+				return GcRepairError(ex);
+			}
+		}
+
+		/// <summary>
+		/// Creates a durable report or enqueue repair run.
+		/// </summary>
+		[HttpPost]
+		[Route("/api/v1/storage/gc/repair-runs")]
+		[RequestSizeLimit(64 * 1024)]
+		public async Task<ActionResult<GcRepairRunResponse>> CreateGcRepairRunAsync([FromBody] CreateGcRepairRunRequest request, CancellationToken cancellationToken)
+		{
+			if (!_aclService.Authorize(AclScopeName.Root, AdminAclAction.AdminWrite, User))
+			{
+				return Forbid(AdminAclAction.AdminWrite);
+			}
+			try
+			{
+				GcRepairCreateOptions options = new GcRepairCreateOptions(
+					request.Mode ?? GcRepairMode.Unspecified,
+					request.ReferenceFilter ?? GcRepairReferenceFilter.ImportsAndRefs,
+					request,
+					request.Namespaces,
+					request.Tuning);
+				GcRepairRunDocument run = await _storageService.CreateGcRepairRunAsync(options, cancellationToken);
+				GcRepairRunResponse response = GcRepairRunResponse.FromDocument(run);
+				string location = $"/api/v1/storage/gc/repair-runs/{run.RunId}";
+				return Created(new Uri(location, UriKind.Relative), response);
+			}
+			catch (GcRepairException ex)
+			{
+				return GcRepairError(ex);
+			}
+		}
+
+		/// <summary>Gets the current or most recently finished repair run.</summary>
+		[HttpGet]
+		[Route("/api/v1/storage/gc/repair-runs")]
+		public async Task<ActionResult<GcRepairRunResponse>> GetCurrentGcRepairRunAsync(CancellationToken cancellationToken)
+		{
+			if (!_aclService.Authorize(AclScopeName.Root, AdminAclAction.AdminRead, User))
+			{
+				return Forbid(AdminAclAction.AdminRead);
+			}
+			GcRepairRunDocument? run = await _storageService.FindCurrentGcRepairRunAsync(cancellationToken);
+			return run == null ? NotFound() : GcRepairRunResponse.FromDocument(run);
+		}
+
+		/// <summary>
+		/// Gets a durable repair run snapshot.
+		/// </summary>
+		[HttpGet]
+		[Route("/api/v1/storage/gc/repair-runs/{runId}")]
+		public async Task<ActionResult<GcRepairRunResponse>> GetGcRepairRunAsync(string runId, CancellationToken cancellationToken = default)
+		{
+			if (!_aclService.Authorize(AclScopeName.Root, AdminAclAction.AdminRead, User))
+			{
+				return Forbid(AdminAclAction.AdminRead);
+			}
+			if (!ObjectId.TryParse(runId, out ObjectId id))
+			{
+				return BadRequest("runId must be a 24-character hexadecimal ObjectId.");
+			}
+			GcRepairRunDocument? run = await _storageService.FindGcRepairRunAsync(id, cancellationToken);
+			return run == null ? NotFound(runId) : GcRepairRunResponse.FromDocument(run);
+		}
+
+		/// <summary>
+		/// Updates only the mutable performance settings for a repair run.
+		/// </summary>
+		[HttpPatch]
+		[Route("/api/v1/storage/gc/repair-runs/{runId}/tuning")]
+		[RequestSizeLimit(64 * 1024)]
+		public async Task<ActionResult<GcRepairRunResponse>> TuneGcRepairRunAsync(string runId, [FromBody] UpdateGcRepairTuningRequest request, CancellationToken cancellationToken = default)
+		{
+			if (!_aclService.Authorize(AclScopeName.Root, AdminAclAction.AdminWrite, User))
+			{
+				return Forbid(AdminAclAction.AdminWrite);
+			}
+			if (!ObjectId.TryParse(runId, out ObjectId id))
+			{
+				return BadRequest("runId must be a 24-character hexadecimal ObjectId.");
+			}
+			if (request.Tuning == null)
+			{
+				return BadRequest("tuning is required and replaces all five settings.");
+			}
+			try
+			{
+				GcRepairRunDocument run = await _storageService.TuneGcRepairRunAsync(id, request.Tuning, cancellationToken);
+				return GcRepairRunResponse.FromDocument(run);
+			}
+			catch (KeyNotFoundException)
+			{
+				return NotFound(runId);
+			}
+			catch (GcRepairException ex)
+			{
+				return GcRepairError(ex);
+			}
+		}
+
+		/// <summary>
+		/// Pauses a nonterminal repair run.
+		/// </summary>
+		[HttpPost]
+		[Route("/api/v1/storage/gc/repair-runs/{runId}/pause")]
+		public Task<ActionResult<GcRepairRunResponse>> PauseGcRepairRunAsync(string runId, CancellationToken cancellationToken = default)
+			=> ControlGcRepairRunAsync(runId, "pause", cancellationToken);
+
+		/// <summary>
+		/// Resumes a paused repair run at its committed checkpoint.
+		/// </summary>
+		[HttpPost]
+		[Route("/api/v1/storage/gc/repair-runs/{runId}/resume")]
+		public Task<ActionResult<GcRepairRunResponse>> ResumeGcRepairRunAsync(string runId, CancellationToken cancellationToken = default)
+			=> ControlGcRepairRunAsync(runId, "resume", cancellationToken);
+
+		/// <summary>
+		/// Cancels a nonterminal repair run without removing already-published GC work.
+		/// </summary>
+		[HttpPost]
+		[Route("/api/v1/storage/gc/repair-runs/{runId}/cancel")]
+		public Task<ActionResult<GcRepairRunResponse>> CancelGcRepairRunAsync(string runId, CancellationToken cancellationToken = default)
+			=> ControlGcRepairRunAsync(runId, "cancel", cancellationToken);
+
+		async Task<ActionResult<GcRepairRunResponse>> ControlGcRepairRunAsync(string runId, string operation, CancellationToken cancellationToken)
+		{
+			if (!_aclService.Authorize(AclScopeName.Root, AdminAclAction.AdminWrite, User))
+			{
+				return Forbid(AdminAclAction.AdminWrite);
+			}
+			if (!ObjectId.TryParse(runId, out ObjectId id))
+			{
+				return BadRequest("runId must be a 24-character hexadecimal ObjectId.");
+			}
+			try
+			{
+				GcRepairRunDocument run = operation switch
+				{
+					"pause" => await _storageService.PauseGcRepairRunAsync(id, cancellationToken),
+					"resume" => await _storageService.ResumeGcRepairRunAsync(id, cancellationToken),
+					"cancel" => await _storageService.CancelGcRepairRunAsync(id, cancellationToken),
+					_ => throw new InvalidOperationException(),
+				};
+				return GcRepairRunResponse.FromDocument(run);
+			}
+			catch (KeyNotFoundException)
+			{
+				return NotFound(runId);
+			}
+			catch (GcRepairException ex)
+			{
+				return GcRepairError(ex);
+			}
+		}
+
+		static GcRepairRangeResponse ToResponse(GcRepairResolvedRange range)
+			=> new GcRepairRangeResponse { StartId = range.StartId.ToString(), EndId = range.EndId.ToString() };
+
+		ActionResult GcRepairError(GcRepairException exception)
+			=> exception is GcRepairValidationException ? BadRequest(exception.Message) : Conflict(exception.Message);
+
+		/// <summary>
 		/// Get consolidated storage dashboard data (admin-only)
 		/// </summary>
 		[HttpGet]
@@ -816,6 +998,87 @@ namespace HordeServer.Storage
 			return response;
 		}
 	}
+
+	/// <summary>
+	/// Request to create a durable GC repair run.
+	/// </summary>
+	public class CreateGcRepairRunRequest : GcRepairRange
+	{
+		/// <summary>Required report or enqueue mode.</summary>
+		public GcRepairMode? Mode { get; set; }
+		/// <summary>Advisory reference filter. Defaults to ImportsAndRefs.</summary>
+		public GcRepairReferenceFilter? ReferenceFilter { get; set; }
+		/// <summary>Optional nonempty namespace subset. Omit to scan all namespaces.</summary>
+		public List<NamespaceId>? Namespaces { get; set; }
+		/// <summary>Optional initial performance settings.</summary>
+		public GcRepairTuning? Tuning { get; set; }
+	}
+
+	/// <summary>
+	/// Request to update mutable repair tuning.
+	/// </summary>
+	public class UpdateGcRepairTuningRequest
+	{
+		/// <summary>Full replacement of all five performance settings.</summary>
+		public GcRepairTuning? Tuning { get; set; }
+	}
+
+#pragma warning disable CS1591 // Data-only HTTP response models use self-describing property names.
+	/// <summary>
+	/// Server-resolved half-open repair range.
+	/// </summary>
+	public class GcRepairRangeResponse
+	{
+		/// <summary>Inclusive lower bound.</summary>
+		public string StartId { get; set; } = String.Empty;
+		/// <summary>Exclusive upper bound; excludes the grace period and live GC watermark.</summary>
+		public string EndId { get; set; } = String.Empty;
+	}
+
+	/// <summary>Repair progress. GC workers drain independently after scanning completes.</summary>
+	public class GcRepairRunResponse
+	{
+		public string RunId { get; set; } = String.Empty;
+		public DateTime CreatedAtUtc { get; set; }
+		public DateTime UpdatedAtUtc { get; set; }
+		public DateTime? FinishedAtUtc { get; set; }
+		public GcRepairMode Mode { get; set; }
+		public GcRepairReferenceFilter ReferenceFilter { get; set; }
+		public GcRepairRunStatus Status { get; set; }
+		/// <summary>Inclusive lower bound.</summary>
+		public string StartId { get; set; } = String.Empty;
+		/// <summary>Exclusive upper bound.</summary>
+		public string EndId { get; set; } = String.Empty;
+		public List<string>? NamespaceFilter { get; set; }
+		public string? LastCompletedBlobId { get; set; }
+		public DateTime? NextRetryAtUtc { get; set; }
+		public string? Reason { get; set; }
+		public GcRepairTuning Tuning { get; set; } = new();
+		public GcRepairCounters Totals { get; set; } = new();
+		public Dictionary<string, GcRepairCounters> Namespaces { get; set; } = new();
+
+		internal static GcRepairRunResponse FromDocument(GcRepairRunDocument run)
+			=> new GcRepairRunResponse
+			{
+				RunId = run.RunId.ToString(),
+				CreatedAtUtc = run.CreatedAtUtc,
+				UpdatedAtUtc = run.UpdatedAtUtc,
+				FinishedAtUtc = run.FinishedAtUtc,
+				Mode = run.Mode,
+				ReferenceFilter = run.ReferenceFilter,
+				Status = run.Status,
+				StartId = run.StartId.ToString(),
+				EndId = run.EndId.ToString(),
+				NamespaceFilter = run.NamespaceFilter?.Select(x => x.ToString()).ToList(),
+				LastCompletedBlobId = run.LastCompletedBlobId?.ToString(),
+				NextRetryAtUtc = run.NextRetryAtUtc,
+				Reason = run.Reason,
+				Tuning = run.Tuning,
+				Totals = run.Totals,
+				Namespaces = run.Namespaces.ToDictionary(x => x.NamespaceId.ToString(), x => x.Counters),
+			};
+	}
+#pragma warning restore CS1591
 
 	/// <summary>
 	/// Request to upload a blob

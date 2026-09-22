@@ -9,6 +9,20 @@ namespace HordeServer.Storage
 {
 	public sealed partial class StorageService
 	{
+		internal enum GcRepairAdmissionThrottle
+		{
+			None,
+			Queue,
+			TotalRate,
+			Capacity,
+		}
+
+		internal sealed record GcRepairAdmissionResult(
+			bool Throttled,
+			GcRepairAdmissionThrottle Throttle,
+			TimeSpan RetryAfter,
+			long QueueDepth);
+
 		const string PublishGcChecksScript = """
 			if redis.call('EXISTS', KEYS[1]) == 0 then
 				local seed = tonumber(ARGV[1])
@@ -30,6 +44,99 @@ namespace HordeServer.Storage
 				end
 			end
 			return score
+			""";
+
+		const string AdmitGcRepairCandidatesScript = """
+			local queueKeyType = redis.call('TYPE', KEYS[2]).ok
+			if queueKeyType ~= 'none' and queueKeyType ~= 'zset' then
+				return redis.error_reply('GC queue key has an invalid type')
+			end
+
+			local queueDepth = redis.call('ZCARD', KEYS[2])
+			local newMembers = {}
+			for index = 5, #ARGV do
+				if not redis.call('ZSCORE', KEYS[2], ARGV[index]) then
+					newMembers[#newMembers + 1] = ARGV[index]
+				end
+			end
+
+			local newCount = #newMembers
+			if newCount == 0 then
+				return { 0, queueDepth, 0, 0 }
+			end
+
+			local queueCeiling = tonumber(ARGV[2])
+			if queueDepth + newCount > queueCeiling then
+				return { 1, queueDepth, 1000, 1 }
+			end
+
+			local totalRate = tonumber(ARGV[3])
+			local totalCapacity = tonumber(ARGV[4])
+			if totalRate <= 0 or newCount > totalCapacity then
+				return { 1, queueDepth, 1000, 4 }
+			end
+
+			local scoreKeyType = redis.call('TYPE', KEYS[1]).ok
+			if scoreKeyType ~= 'none' and scoreKeyType ~= 'string' then
+				return redis.error_reply('GC generation key has an invalid type')
+			end
+			local totalBucketType = redis.call('TYPE', KEYS[3]).ok
+			if totalBucketType ~= 'none' and totalBucketType ~= 'hash' then
+				return redis.error_reply('GC repair total admission bucket has an invalid type')
+			end
+
+			local redisTime = redis.call('TIME')
+			local nowMilliseconds = tonumber(redisTime[1]) * 1000 + math.floor(tonumber(redisTime[2]) / 1000)
+			local function available_tokens(key, rate, capacity)
+				local capacityUnits = capacity * 1000
+				local bucket = redis.call('HMGET', key, 'tokens', 'timestamp')
+				if bucket[1] or bucket[2] then
+					if not bucket[1] or not bucket[2] or not tonumber(bucket[1]) or not tonumber(bucket[2]) then
+						return redis.error_reply('GC repair admission bucket has invalid state')
+					end
+					local elapsedMilliseconds = math.max(0, nowMilliseconds - tonumber(bucket[2]))
+					return math.min(capacityUnits, tonumber(bucket[1]) + math.floor(elapsedMilliseconds * rate))
+				end
+				return capacityUnits
+			end
+
+			local required = newCount * 1000
+			local totalAvailable = available_tokens(KEYS[3], totalRate, totalCapacity)
+			if type(totalAvailable) ~= 'number' then
+				return totalAvailable
+			end
+			if totalAvailable < required then
+				return { 1, queueDepth, math.max(1, math.ceil((required - totalAvailable) / totalRate)), 2 }
+			end
+
+			if redis.call('EXISTS', KEYS[1]) == 0 then
+				local seed = tonumber(ARGV[1])
+				local latest = redis.call('ZREVRANGE', KEYS[2], 0, 0, 'WITHSCORES')
+				if #latest > 0 then
+					seed = math.max(seed, tonumber(latest[2]))
+				end
+				redis.call('SET', KEYS[1], string.format('%.0f', seed))
+			end
+			local score = redis.call('INCR', KEYS[1])
+
+			-- Allocate the generation before consuming tokens: INCR may reject an invalid counter.
+			local totalTtl = math.max(3600000, math.ceil(totalCapacity * 1000 / totalRate) + 60000)
+			redis.call('HSET', KEYS[3],
+				'tokens', string.format('%.0f', totalAvailable - required),
+				'timestamp', string.format('%.0f', nowMilliseconds))
+			redis.call('PEXPIRE', KEYS[3], totalTtl)
+
+			local entries = {}
+			for index = 1, #newMembers do
+				entries[#entries + 1] = score
+				entries[#entries + 1] = newMembers[index]
+				if #entries == 1024 or index == #newMembers then
+					redis.call('ZADD', KEYS[2], 'NX', unpack(entries))
+					entries = {}
+				end
+			end
+
+			return { 0, queueDepth + newCount, 0, 0 }
 			""";
 
 		const string RemoveGcCheckScript = """
@@ -59,6 +166,68 @@ namespace HordeServer.Storage
 			RedisKey[] keys = [GetRedisKey(namespaceId, "gc-score"), GetGcCheckSet(namespaceId).Inner];
 			await _redisService.GetDatabase().ScriptEvaluateAsync(PublishGcChecksScript, keys, arguments).WaitAsync(cancellationToken);
 		}
+
+		internal async Task<GcRepairAdmissionResult> AdmitGcRepairCandidatesAsync(
+			NamespaceId namespaceId,
+			IReadOnlyCollection<ObjectId> blobIds,
+			int queueCeiling,
+			int maxNewEntriesPerSecond,
+			int capacity,
+			CancellationToken cancellationToken)
+		{
+			ObjectId[] candidateIds = blobIds.ToArray();
+			if (candidateIds.Length > MaxGcRepairAdmissionBatchSize || candidateIds.Length > capacity)
+			{
+				throw new ArgumentOutOfRangeException(nameof(blobIds));
+			}
+			if (candidateIds.Distinct().Count() != candidateIds.Length)
+			{
+				throw new ArgumentException("GC repair candidates must be unique.", nameof(blobIds));
+			}
+			if (queueCeiling < 0 || maxNewEntriesPerSecond < 0 || capacity is < 1 or > MaxGcRepairAdmissionBatchSize)
+			{
+				throw new ArgumentOutOfRangeException(nameof(capacity));
+			}
+
+			RedisValue[] arguments = new RedisValue[candidateIds.Length + 4];
+			arguments[0] = (long)(_clock.UtcNow - DateTime.UnixEpoch).TotalMilliseconds;
+			arguments[1] = queueCeiling;
+			arguments[2] = maxNewEntriesPerSecond;
+			arguments[3] = capacity;
+			for (int idx = 0; idx < candidateIds.Length; idx++)
+			{
+				arguments[idx + 4] = candidateIds[idx].ToByteArray();
+			}
+
+			RedisKey[] keys =
+			[
+				GetRedisKey(namespaceId, "gc-score"),
+				GetGcCheckSet(namespaceId).Inner,
+				GetGcRepairTotalAdmissionBucket(),
+			];
+			cancellationToken.ThrowIfCancellationRequested();
+			RedisResult scriptResult = await _redisService.GetDatabase()
+				.ScriptEvaluateAsync(AdmitGcRepairCandidatesScript, keys, arguments)
+				.WaitAsync(cancellationToken);
+			RedisResult[] values = ((RedisResult[]?)scriptResult)!;
+			long queueDepth = (long)values[1];
+			if ((long)values[0] != 0)
+			{
+				GcRepairAdmissionThrottle reason = (long)values[3] switch
+				{
+					1 => GcRepairAdmissionThrottle.Queue,
+					2 => GcRepairAdmissionThrottle.TotalRate,
+					4 => GcRepairAdmissionThrottle.Capacity,
+					long other => throw new RedisException($"Unexpected GC repair admission throttle reason {other}."),
+				};
+				return new GcRepairAdmissionResult(true, reason, TimeSpan.FromMilliseconds((long)values[2]), queueDepth);
+			}
+
+			return new GcRepairAdmissionResult(false, GcRepairAdmissionThrottle.None, TimeSpan.Zero, queueDepth);
+		}
+
+		internal static RedisKey GetGcRepairTotalAdmissionBucket()
+			=> GetRedisKey("gc-repair-admission");
 
 		internal async Task<bool> RemoveGcCheckIfScoreMatchesAsync(NamespaceId namespaceId, ObjectId blobId, double score, CancellationToken cancellationToken)
 		{

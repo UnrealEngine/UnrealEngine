@@ -38,6 +38,7 @@ namespace HordeServer.Storage
 		/// <inheritdoc/>
 		public void ConfigureServices(IServiceCollection services)
 		{
+			services.AddSingleton<GcRepairRunCollection>();
 			services.AddSingleton<StorageService>();
 			services.AddSingleton<IStorageService>(sp => sp.GetRequiredService<StorageService>());
 			services.AddScoped(sp => sp.GetRequiredService<StorageService>().CreateStorageClient(sp.GetRequiredService<IOptionsSnapshot<StorageConfig>>().Value));

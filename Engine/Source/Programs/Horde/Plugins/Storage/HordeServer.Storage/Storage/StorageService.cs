@@ -514,9 +514,14 @@ namespace HordeServer.Storage
 
 		readonly IMongoCollection<BlobInfo> _blobCollection;
 		readonly IMongoCollection<RefInfo> _refCollection;
+		readonly IMongoCollection<BlobInfo> _primaryBlobCollection;
+		readonly IMongoCollection<RefInfo> _primaryRefCollection;
+		readonly GcRepairRunCollection _gcRepairRuns;
+		readonly IMongoService _mongoService;
 
 		readonly ITicker _blobTicker;
 		readonly ITicker _refTicker;
+		readonly ITicker _gcRepairTicker;
 
 		readonly SingletonDocument<GcState> _gcState;
 		readonly ITicker _gcTicker;
@@ -552,7 +557,7 @@ namespace HordeServer.Storage
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StorageService(IMongoService mongoService, IRedisService redisService, IClock clock, BundleCache bundleCache, IObjectStoreFactory objectStoreFactory, IOptionsMonitor<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, Tracer tracer, Meter meter, ILogger<StorageService> logger)
+		public StorageService(IMongoService mongoService, IRedisService redisService, IClock clock, BundleCache bundleCache, IObjectStoreFactory objectStoreFactory, IOptionsMonitor<StorageConfig> storageConfig, IOptions<StorageServerConfig> staticStorageConfig, GcRepairRunCollection gcRepairRuns, Tracer tracer, Meter meter, ILogger<StorageService> logger)
 		{
 			_redisService = redisService;
 			_clock = clock;
@@ -560,6 +565,8 @@ namespace HordeServer.Storage
 			_objectStoreFactory = objectStoreFactory;
 			_storageConfig = storageConfig;
 			_staticStorageConfig = staticStorageConfig;
+			_gcRepairRuns = gcRepairRuns;
+			_mongoService = mongoService;
 			_tracer = tracer;
 			_logger = logger;
 
@@ -581,9 +588,12 @@ namespace HordeServer.Storage
 			refIndexes.Add(keys => keys.Ascending(x => x.TargetBlobId));
 			refIndexes.Add(keys => keys.Descending(x => x.ExpiresAtUtc), sparse: true);
 			_refCollection = mongoService.GetCollection<RefInfo>("Storage.Refs", refIndexes);
+			_primaryBlobCollection = _blobCollection.WithReadPreference(ReadPreference.Primary);
+			_primaryRefCollection = _refCollection.WithReadPreference(ReadPreference.Primary);
 
 			_blobTicker = clock.AddSharedTicker("Storage:Blobs", TimeSpan.FromMinutes(5.0), TickBlobsAsync, _logger);
 			_refTicker = clock.AddSharedTicker("Storage:Refs", TimeSpan.FromMinutes(5.0), TickRefsAsync, _logger);
+			_gcRepairTicker = clock.AddSharedTicker("Storage:GcRepair", TimeSpan.FromSeconds(2.0), TickGcRepairAsync, _logger);
 
 			_gcState = new SingletonDocument<GcState>(mongoService);
 			_gcTicker = clock.AddTicker("Storage:GC", TimeSpan.FromMinutes(5.0), TickGcAsync, logger);
@@ -604,6 +614,7 @@ namespace HordeServer.Storage
 		{
 			await _blobTicker.DisposeAsync();
 			await _refTicker.DisposeAsync();
+			await _gcRepairTicker.DisposeAsync();
 			await _gcTicker.DisposeAsync();
 			await _lengthScanTicker.DisposeAsync();
 		}
@@ -636,6 +647,7 @@ namespace HordeServer.Storage
 		{
 			await _blobTicker.StartAsync();
 			await _refTicker.StartAsync();
+			await _gcRepairTicker.StartAsync();
 			await _gcTicker.StartAsync();
 			await _lengthScanTicker.StartAsync();
 		}
@@ -645,6 +657,7 @@ namespace HordeServer.Storage
 		{
 			await _lengthScanTicker.StopAsync();
 			await _gcTicker.StopAsync();
+			await _gcRepairTicker.StopAsync();
 			await _refTicker.StopAsync();
 			await _blobTicker.StopAsync();
 		}
@@ -897,19 +910,11 @@ namespace HordeServer.Storage
 
 		internal async Task<bool> IsBlobReferencedAsync(ObjectId blobInfoId, CancellationToken cancellationToken = default)
 		{
-			FilterDefinition<BlobInfo> blobFilter = Builders<BlobInfo>.Filter.AnyEq(x => x.Imports, blobInfoId);
-			if (await _blobCollection.Find(blobFilter).Limit(1).CountDocumentsAsync(cancellationToken) > 0)
+			if (await _primaryBlobCollection.Find(GetIncomingImportFilter(blobInfoId)).Limit(1).CountDocumentsAsync(cancellationToken) > 0)
 			{
 				return true;
 			}
-
-			FilterDefinition<RefInfo> refFilter = Builders<RefInfo>.Filter.Eq(x => x.TargetBlobId, blobInfoId);
-			if (await _refCollection.Find(refFilter).Limit(1).CountDocumentsAsync(cancellationToken) > 0)
-			{
-				return true;
-			}
-
-			return false;
+			return await _primaryRefCollection.Find(GetIncomingRefFilter(blobInfoId)).Limit(1).CountDocumentsAsync(cancellationToken) > 0;
 		}
 
 		/// <summary>
@@ -1675,7 +1680,7 @@ namespace HordeServer.Storage
 				{
 					if (storageConfig.EnableGc)
 					{
-						BlobInfo? blobInfo = await _blobCollection.Find(x => x.Id == blobInfoId && x.NamespaceId == namespaceInfo.Id).FirstOrDefaultAsync(cancellationToken);
+						BlobInfo? blobInfo = await _primaryBlobCollection.Find(x => x.Id == blobInfoId && x.NamespaceId == namespaceInfo.Id).FirstOrDefaultAsync(cancellationToken);
 						if (blobInfo != null)
 						{
 							ObjectKey objectKey = GetObjectKey(new BlobLocator(blobInfo.Path));

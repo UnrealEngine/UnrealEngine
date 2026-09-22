@@ -93,6 +93,17 @@ namespace HordeServer.Storage
 		public int GcBatchSize { get; set; } = 1;
 
 		/// <summary>
+		/// Enables creation and execution of bounded historical GC repair scans.
+		/// Existing runs remain visible and may still be stopped while this is disabled.
+		/// </summary>
+		public bool EnableGcRepair { get; set; }
+
+		/// <summary>
+		/// Initial performance settings for newly-created GC repair runs.
+		/// </summary>
+		public GcRepairTuning GcRepairDefaults { get; set; } = new GcRepairTuning();
+
+		/// <summary>
 		/// List of storage backends
 		/// </summary>
 		public List<BackendConfig> Backends { get; set; } = new List<BackendConfig>();
@@ -111,6 +122,19 @@ namespace HordeServer.Storage
 		public void PostLoad(PluginConfigOptions configOptions)
 		{
 			Acl = configOptions.ParentAcl;
+
+			if (GcRepairDefaults == null)
+			{
+				throw new InvalidDataException("GcRepairDefaults cannot be null.");
+			}
+			try
+			{
+				GcRepairDefaults.Validate();
+			}
+			catch (ArgumentException ex)
+			{
+				throw new InvalidDataException("GcRepairDefaults contains invalid settings.", ex);
+			}
 
 			// Create a lookup for backend configs, allowing later entries to override previous ones
 			_backendLookup.Clear();
