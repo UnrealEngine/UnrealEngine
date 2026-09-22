@@ -162,11 +162,8 @@ static verse::entity* SpawnGridEntity(
 	TNotNull<verse::material*> Material,
 	const bool bMimicCustomPrimitiveDataUser)
 {
-	verse::entity* Entity = RootEntity->CreateEntityNative<verse::entity>();
-	if (!Entity || !Entity->RemoveFromParentNative())
-	{
-		return nullptr;
-	}
+	// Constructed directly: CreateEntityNative adds the entity to its parent on the spot, which would run the whole lifecycle once with no components.
+	verse::entity* Entity = NewObject<verse::entity>(RootEntity, NAME_None, RF_Transient);
 
 	verse::transform_component* TransformComponent = Entity->GetOrCreateComponentByType<verse::transform_component>();
 	TransformComponent->SetGlobalFTransform(Transform);

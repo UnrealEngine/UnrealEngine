@@ -306,11 +306,8 @@ static verse::light_component* CreateLightComponent(TNotNull<verse::entity*> Ent
  */
 static verse::entity* CreateDetachedEntity(TNotNull<verse::simulation_entity*> RootEntity, const FTransform& GlobalTransform, verse::transform_component*& OutTransform)
 {
-	verse::entity* Entity = RootEntity->CreateEntityNative<verse::entity>();
-	if (Entity == nullptr || !Entity->RemoveFromParentNative())
-	{
-		return nullptr;
-	}
+	// Constructed directly: CreateEntityNative adds the entity to its parent on the spot, which would run the whole lifecycle once with no components.
+	verse::entity* Entity = NewObject<verse::entity>(RootEntity, NAME_None, RF_Transient);
 	OutTransform = Entity->GetOrCreateComponentByType<verse::transform_component>();
 	OutTransform->SetGlobalFTransform(GlobalTransform);
 	return Entity;
