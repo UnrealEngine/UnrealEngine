@@ -710,13 +710,23 @@ void FGenericCrashContext::CopySharedCrashContext(FSharedCrashContext& Dst)
 	TStringBuilder<0> DynamicDataBuilder;
 	DynamicDataBuilder.Reserve(CR_MAX_DYNAMIC_BUFFER_CHARS);
 
+	bool bEnabledPluginsIsPartial = false;
+
 	Dst.EnabledPluginsOffset = (uint32)DynamicDataBuilder.Len();
 #if UE_CRASH_REPORTER_WITH_LOADED_PLUGINS
-	Dst.EnabledPluginsNum = NCached::EnabledPluginsList.Num();
+	// Limit the list of enabled plugins to half of the buffer size to avoid truncating sections that follow.
+	constexpr int32 MaxEnabledPluginsChars = CR_MAX_DYNAMIC_BUFFER_CHARS / 2;
+	Dst.EnabledPluginsNum = 0;
 	for (const FString& Plugin : NCached::EnabledPluginsList)
 	{
+		if (DynamicDataBuilder.Len() + Plugin.Len() + FCString::Strlen(CR_PAIR_DELIM) > MaxEnabledPluginsChars)
+		{
+			bEnabledPluginsIsPartial = true;
+			break;
+		}
 		DynamicDataBuilder.Append(Plugin);
 		DynamicDataBuilder.Append(CR_PAIR_DELIM);
+		Dst.EnabledPluginsNum++;
 	}
 #else
 	Dst.EnabledPluginsNum = 0;
@@ -724,6 +734,17 @@ void FGenericCrashContext::CopySharedCrashContext(FSharedCrashContext& Dst)
 
 	Dst.EngineDataOffset = (uint32)DynamicDataBuilder.Len();
 	Dst.EngineDataNum = NCached::EngineData.Num();
+
+	if (bEnabledPluginsIsPartial)
+	{
+		// Report the truncation to avoid a missing plugin being mistaken for a plugin that was not loaded.
+		DynamicDataBuilder.Append(TEXT("EnabledPluginsIsPartial"));
+		DynamicDataBuilder.Append(CR_PAIR_EQ);
+		DynamicDataBuilder.Append(TEXT("true"));
+		DynamicDataBuilder.Append(CR_PAIR_DELIM);
+		Dst.EngineDataNum++;
+	}
+
 	for (const TPair<FString, FString>& Pair : NCached::EngineData)
 	{
 		DynamicDataBuilder.Append(Pair.Key);
