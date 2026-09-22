@@ -119,7 +119,7 @@ namespace UE::ControlRig::Promises
 
 				// Static promises have no spawn site. They hold the promise ID in their meta data.
 				// Mind a rig module promises no static elements, so a promise ID is sufficient to address static elements.
-				if (!InPromise.SpawnSite.IsSet())
+				if (InPromise.SpawnSites.IsEmpty())
 				{
 					if (const FRigElementKey* const StaticElementKey = StaticElementsByPromiseID.Find(PromiseKey.ID))
 					{
@@ -133,18 +133,19 @@ namespace UE::ControlRig::Promises
 					RunningModuleName :
 					PromiseKey.ModuleName;
 
-				const FRigSpawnKey SpawnKey{ SpawnModuleName, InPromise.SpawnSite->GetCallPath() };
-				const TPair<FRigSpawnKey, uint8> SpawnKeyAndType(
-					SpawnKey,
-					static_cast<uint8>(InPromise.ElementType));
-
-				const TArray<FRigElementKey>* const SpawnedKeys = SpawnedElements.Find(SpawnKeyAndType);
-				if (!SpawnedKeys)
+				// Only the arm that ran reaches anything, so every site is walked and appended.
+				for (const FRigPromiseSpawnSite& SpawnSite : InPromise.SpawnSites)
 				{
-					return;
-				}
+					const FRigSpawnKey SpawnKey{ SpawnModuleName, SpawnSite.GetCallPath() };
+					const TPair<FRigSpawnKey, uint8> SpawnKeyAndType(
+						SpawnKey,
+						static_cast<uint8>(InPromise.ElementType));
 
-				Resolved.Elements = *SpawnedKeys;
+					if (const TArray<FRigElementKey>* const SpawnedKeys = SpawnedElements.Find(SpawnKeyAndType))
+					{
+						Resolved.Elements.Append(*SpawnedKeys);
+					}
+				}
 			};
 
 		for (const FRigPromise& TenablePromise : InPromiseStore.GetTenablePromises())

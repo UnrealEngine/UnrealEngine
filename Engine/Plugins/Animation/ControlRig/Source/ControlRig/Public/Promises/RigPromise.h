@@ -143,6 +143,7 @@ private:
 	UPROPERTY()
 	FRigSpawnCallPath CallPath;
 
+	/** Whether a run can skip this spawn, because a block upstream of it can be skipped. */
 	UPROPERTY()
 	bool bConditional = false;
 
@@ -196,16 +197,35 @@ struct FRigPromise
 	FRigPromiseKey Key;
 
 	/**
-	 * The name of this promise. 
-	 * 
+	 * The label of this promise.
+	 *
 	 * Mind, this is not necessarily the element's name, it could be spawned with a procedurally generated name.
+	 *
+	 * Presentation, not identity: qualification moves this, so a stable handle uses Key.ID.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
-	FName Name = NAME_None;
+	FName Label = NAME_None;
+
+	/**
+	 * The label before qualification, which identity is hashed over.
+	 *
+	 * Apart from Label because qualification moves Label, and hashing that would report an untouched
+	 * promise lost and recreated.
+	 */
+	UPROPERTY()
+	FName DerivedName = NAME_None;
 
 	/** The promised element type, exactly one and never a mask */
 	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
 	ERigElementType ElementType = ERigElementType::None;
+
+	/**
+	 * The promised control's type, where ElementType is Control. Unset for every other element type.
+	 *
+	 * Part of the contract: two spawns disagreeing here never merge.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
+	TOptional<ERigControlType> ControlType;
 
 	/** If this is a range of elements, the min num elements. Zero makes the promise conditional. */
 	UPROPERTY(BlueprintReadOnly, Category = "Control Rig|Promises")
@@ -220,33 +240,124 @@ struct FRigPromise
 	FString Description;
 
 	/**
-	 * Identifies where in the graph this promise was spawned.
-	 * Only set if the promise is spawned procedurally.
+	 * Every spawn in the graph that can produce this promise's elements. Empty for a static element.
+	 *
+	 * More than one where each arm of a branch spawns it: whichever arm runs, the element exists.
 	 */
 	UPROPERTY()
-	TOptional<FRigPromiseSpawnSite> SpawnSite;
+	TArray<FRigPromiseSpawnSite> SpawnSites;
 
 	/** True where an import skeleton node spawns the elements, so the bound mesh supplies how many. */
 	UPROPERTY()
 	bool bWithImportSkeletonNode = false;
 
-	/** Returns true when byte code derivation found that the promised elements are not always spawned */
+	/**
+	 * True where the spawn sites cover every arm of the branches around them.
+	 *
+	 * Only meaningful where a site is conditional.
+	 */
+	UPROPERTY()
+	bool bSpawnedOnEveryPath = false;
+
+	/**
+	 * The control flow node the promise's alternatives merged over, unset where nothing merged.
+	 *
+	 * Identity is taken from here rather than from the merged spawn nodes, so renaming one arm's spawn
+	 * cannot move it.
+	 */
+	UPROPERTY()
+	FSoftObjectPath MergedBranchNode;
+
+	/**
+	 * Returns true when byte code derivation found that the promised elements are not always spawned.
+	 *
+	 * Conditional sites are forgiven where they cover every arm between them.
+	 */
 	bool IsConditional() const
 	{
-		return (SpawnSite.IsSet() && SpawnSite->IsConditional()) || MinCount == 0;
+		if (MinCount == 0)
+		{
+			return true;
+		}
+
+		const bool bAnySiteConditional = SpawnSites.ContainsByPredicate(
+			[](const FRigPromiseSpawnSite& InSite)
+			{
+				return InSite.IsConditional();
+			});
+
+		return bAnySiteConditional && !bSpawnedOnEveryPath;
+	}
+
+	/**
+	 * Returns the label identity hashes over.
+	 *
+	 * DerivedName rather than Label, which qualification moves. Falls back to Label so a store written
+	 * before that field existed keeps its identities.
+	 */
+	FName GetIdentityName() const
+	{
+		return DerivedName.IsNone() ? Label : DerivedName;
+	}
+
+	/**
+	 * Returns the identity every promise ID is built on, before what produced the promise is folded in.
+	 *
+	 * Incomplete on its own: a caller combines the spawn nodes reaching the promise, or the branch node
+	 * its alternatives merged over, so two promises alike in these terms still differ.
+	 *
+	 * Over the same terms the contract matches on, or two promises differing only by control type would
+	 * take one ID and resolution would drop the second.
+	 */
+	FGuid GetIdentityBase() const
+	{
+		const FString IdentityName = GetIdentityName().ToString();
+
+		FGuid IdentityBase = FGuid::NewDeterministicGuid(IdentityName, static_cast<uint64>(ElementType));
+
+		if (ControlType.IsSet())
+		{
+			IdentityBase = FGuid::Combine(
+				IdentityBase,
+				FGuid::NewDeterministicGuid(IdentityName, static_cast<uint64>(ControlType.GetValue())));
+		}
+
+		return IdentityBase;
+	}
+
+	/**
+	 * Returns the ID a merged promise takes on every derivation, or an invalid ID where nothing merged.
+	 *
+	 * A promise that merged is keyed from what the alternatives have in common rather than from the store,
+	 * since none of the spawns it absorbed is the one it stood for before.
+	 */
+	FGuid GetMergedIdentity() const
+	{
+		if (MergedBranchNode.IsNull())
+		{
+			return FGuid();
+		}
+
+		return FGuid::Combine(
+			GetIdentityBase(),
+			FGuid::NewDeterministicGuid(MergedBranchNode.ToString()));
 	}
 
 	bool operator==(const FRigPromise& InOther) const
 	{
 		return
 			Key == InOther.Key &&
-			Name == InOther.Name &&
+			Label == InOther.Label &&
 			ElementType == InOther.ElementType &&
+			ControlType == InOther.ControlType &&
 			MinCount == InOther.MinCount &&
 			MaxCount == InOther.MaxCount &&
 			Description == InOther.Description &&
-			SpawnSite == InOther.SpawnSite &&
-			bWithImportSkeletonNode == InOther.bWithImportSkeletonNode;
+			SpawnSites == InOther.SpawnSites &&
+			bWithImportSkeletonNode == InOther.bWithImportSkeletonNode &&
+			bSpawnedOnEveryPath == InOther.bSpawnedOnEveryPath &&
+			MergedBranchNode == InOther.MergedBranchNode &&
+			DerivedName == InOther.DerivedName;
 	}
 };
 

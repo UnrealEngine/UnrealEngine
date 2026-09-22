@@ -154,7 +154,7 @@ namespace UE::ControlRig::Promises::Private
 		{
 			for (const FRigPromise& Promise : *FiledPromises)
 			{
-				const bool bMatchesAddress = Promise.Name == InAddress.Label &&
+				const bool bMatchesAddress = Promise.Label == InAddress.Label &&
 					Promise.Key.ModuleName == InAddress.ModuleInstance;
 
 				if (!bMatchesAddress)
@@ -295,11 +295,11 @@ namespace UE::ControlRig::Promises
 		{
 			if (PromisePtr->Key.ModuleName.IsNone())
 			{
-				Result = FString::Printf(TEXT("%s<%i>"), *PromisePtr->Name.ToString(), ElementIndex);
+				Result = FString::Printf(TEXT("%s<%i>"), *PromisePtr->Label.ToString(), ElementIndex);
 			}
 			else
 			{
-				Result = FString::Printf(TEXT("%s/%s<%i>"), *PromisePtr->Key.ModuleName.ToString(), *PromisePtr->Name.ToString(), ElementIndex);
+				Result = FString::Printf(TEXT("%s/%s<%i>"), *PromisePtr->Key.ModuleName.ToString(), *PromisePtr->Label.ToString(), ElementIndex);
 			}
 		}
 

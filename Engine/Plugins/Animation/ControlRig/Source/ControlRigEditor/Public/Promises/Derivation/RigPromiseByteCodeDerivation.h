@@ -17,7 +17,12 @@ namespace UE::ControlRigEditor::Promises
 	 */
 	struct FRigPromiseByteCodeDerivationResult
 	{
-		/** One promise per spawn site. */
+		/**
+		 * One promise per element a construction can spawn, with alternatives already merged.
+		 *
+		 * A merged promise carries no identity yet: it names the branch it merged over, and the caller
+		 * keys it once it has consulted the store.
+		 */
 		TArray<FRigPromise> Promises;
 
 		/**
