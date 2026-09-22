@@ -59,14 +59,8 @@ TEST_CASE("UObjectAnnotation::ThreadSafety", "[UObjectAnnotation]")
 
 				if (IsInGameThread())
 				{
-					UObject* OldPackage = Package.Get();
-
-					// Replace by a new object and garbage collect the old one
 					Package = TStrongObjectPtr<UPackage>(NewObject<UPackage>());
 					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-
-					// Garbage collection should have unregistered the annotation automatically.
-					CHECK(!AnnotationTest.Get(OldPackage));
 				}
 				else
 				{
@@ -85,4 +79,24 @@ TEST_CASE("UObjectAnnotation::ThreadSafety", "[UObjectAnnotation]")
 
 	DoneEvent.Notify();
 	WatchdogTask.Wait();
+}
+
+TEST_CASE("UObjectAnnotation::GarbageCollectionUnregistersAnnotation", "[UObjectAnnotation]")
+{
+	FUObjectAnnotationSparseBool AnnotationTest;
+	FGCObject::StaticInit();
+
+	UObject* OldPackage = nullptr;
+	{
+		TStrongObjectPtr<UPackage> Package(NewObject<UPackage>());
+		OldPackage = Package.Get();
+
+		AnnotationTest.Set(OldPackage);
+		CHECK(AnnotationTest.Get(OldPackage));
+	}
+
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	// Garbage collection should have unregistered the annotation automatically.
+	CHECK(!AnnotationTest.Get(OldPackage));
 }
