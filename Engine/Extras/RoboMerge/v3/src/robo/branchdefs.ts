@@ -131,7 +131,6 @@ const nodeOptionFieldsPrototype = {
 	disabled: false,
 	forceAll: false,
 	previousNames: [''],
-	visibility: '' as string[] | string,
 	blockAssetFlow: [''],
 	blockAssetReconsider: [''],
 	graphFilteredEdges: [''],

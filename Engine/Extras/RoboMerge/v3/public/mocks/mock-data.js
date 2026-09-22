@@ -38,7 +38,7 @@
 			name,
 			rootPath: opts.rootPath || `//Depot/${bot}/${name}/...`,
 			upperName: name.toUpperCase(),
-			visibility: 'public',
+			visibility: ['fte'],
 			isMonitored: opts.isMonitored !== false,
 			aliases: [name.toUpperCase(), ...(opts.aliases || [])],
 			blockAssetTargets: (opts.blockAssetTargets || []).map(([k, v]) => [upper(k), v]),

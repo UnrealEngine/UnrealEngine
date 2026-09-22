@@ -194,7 +194,7 @@ export type BranchDefForStatus = {
 
 	// Branch
 	upperName: string
-	visibility: string
+	visibility: string | string[]
 
 	isMonitored: boolean
 
