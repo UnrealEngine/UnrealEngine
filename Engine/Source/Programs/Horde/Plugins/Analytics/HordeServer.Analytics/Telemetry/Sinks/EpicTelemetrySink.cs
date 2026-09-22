@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EpicGames.Analytics;
 using EpicGames.Core;
 using EpicGames.Horde.Telemetry;
 using HordeServer.Utilities;
@@ -29,6 +30,11 @@ namespace HordeServer.Telemetry.Sinks
 		/// The application id
 		/// </summary>
 		public string AppId { get; }
+
+		/// <summary>
+		/// Names of events which should not be sent
+		/// </summary>
+		public List<string> Exclude { get; }
 	}
 
 	/// <summary>
@@ -64,6 +70,7 @@ namespace HordeServer.Telemetry.Sinks
 
 		readonly HttpClient _httpClient;
 		readonly Uri? _baseUrl;
+		readonly HashSet<string> _excludeEvents;
 		readonly JsonSerializerOptions _jsonOptions;
 
 		class Writer : IDisposable
@@ -144,6 +151,7 @@ namespace HordeServer.Telemetry.Sinks
 
 			_logger = logger;
 			_baseUrl = config.Url;
+			_excludeEvents = new HashSet<string>(config.Exclude ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
 		}
 
 		static HttpClient CreateHttpClient()
@@ -247,6 +255,17 @@ namespace HordeServer.Telemetry.Sinks
 			if (!String.Equals(telemetryEvent.RecordMeta.AppId, TelemetryRecordMeta.HordeAppId, StringComparison.OrdinalIgnoreCase))
 			{
 				return;
+			}
+
+			// Every enabled sink receives every event, so opting an event out of this one happens here.
+			// Payloads which declare no event name are always sent.
+			if (_excludeEvents.Count > 0)
+			{
+				string? eventName = AnalyticsTelemetryHelpers.GetEventName(telemetryEvent.Payload);
+				if (eventName != null && _excludeEvents.Contains(eventName))
+				{
+					return;
+				}
 			}
 
 			TelemetryRecordMeta recordMeta = telemetryEvent.RecordMeta;

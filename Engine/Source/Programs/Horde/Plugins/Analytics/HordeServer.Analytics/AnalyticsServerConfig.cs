@@ -60,10 +60,15 @@ namespace HordeServer
 		/// </summary>
 		public string AppId { get; set; } = "Horde";
 
+		/// <summary>
+		/// Names of events which should not be sent to this sink, eg. "Horde.DatabaseStats"
+		/// </summary>
+		public List<string> Exclude { get; set; } = new List<string>();
+
 		/// <inheritdoc />
 		public override string ToString()
 		{
-			return $"{nameof(Url)}={Url} {nameof(AppId)}={AppId}";
+			return $"{nameof(Url)}={Url} {nameof(AppId)}={AppId} {nameof(Exclude)}=[{String.Join(", ", Exclude)}]";
 		}
 	}
 

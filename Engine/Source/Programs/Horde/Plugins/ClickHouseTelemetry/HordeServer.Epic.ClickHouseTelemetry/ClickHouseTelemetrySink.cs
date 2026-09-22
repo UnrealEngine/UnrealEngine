@@ -310,7 +310,7 @@ namespace HordeServer.ClickHouseTelemetry
 			}
 
 			// Get event name from payload
-			string? eventName = GetEventName(payload);
+			string? eventName = AnalyticsTelemetryHelpers.GetEventName(payload);
 			if (eventName == null)
 			{
 				return;
@@ -553,26 +553,6 @@ namespace HordeServer.ClickHouseTelemetry
 			{
 				values[AbstractTelemetryRecord.TelemetryTimestampColumnName] = DateTime.UtcNow;
 			}
-		}
-
-		/// <summary>
-		/// Gets the event name from a payload via TelemetryEventAttribute or EventName property
-		/// </summary>
-		static string? GetEventName(object payload)
-		{
-			// Check for TelemetryEventAttribute on the type
-			TelemetryEventAttribute? attr = payload.GetType().GetCustomAttributes(typeof(TelemetryEventAttribute), false)
-				.OfType<TelemetryEventAttribute>()
-				.FirstOrDefault();
-
-			if (attr != null)
-			{
-				return attr.EventName;
-			}
-
-			// Fallback: Try to get EventName property
-			System.Reflection.PropertyInfo? eventNameProp = payload.GetType().GetProperty("EventName");
-			return eventNameProp?.GetValue(payload) as string;
 		}
 
 		#region -- Conversion Methods --

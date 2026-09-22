@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections;
+using System.Linq;
+using System.Reflection;
+using EpicGames.Analytics.Telemetry;
 
 namespace EpicGames.Analytics
 {
@@ -9,6 +12,26 @@ namespace EpicGames.Analytics
 	/// </summary>
 	public static class AnalyticsTelemetryHelpers
 	{
+		/// <summary>
+		/// Gets the event name for a telemetry payload, from its <see cref="TelemetryEventAttribute"/> or an EventName property.
+		/// </summary>
+		/// <param name="payload">The telemetry payload to inspect.</param>
+		/// <returns>The event name, or null if the payload declares neither.</returns>
+		public static string? GetEventName(object payload)
+		{
+			TelemetryEventAttribute? attribute = payload.GetType().GetCustomAttributes(typeof(TelemetryEventAttribute), false)
+				.OfType<TelemetryEventAttribute>()
+				.FirstOrDefault();
+
+			if (attribute != null)
+			{
+				return attribute.EventName;
+			}
+
+			PropertyInfo? eventNameProperty = payload.GetType().GetProperty("EventName");
+			return eventNameProperty?.GetValue(payload) as string;
+		}
+
 		/// <summary>
 		/// Merges the right hashtable into the left, without mutating the left hashtable.
 		/// </summary>
