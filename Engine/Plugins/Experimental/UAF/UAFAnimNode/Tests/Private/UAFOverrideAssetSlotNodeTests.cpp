@@ -289,28 +289,31 @@ TEST_CASE("FUAFTransitionDesc.GetDurationReportsBlendLength", "[UAF][UAFAnimNode
 
 	// The base class gives zero. You must read zero as an unknown length and not as an immediate blend.
 	FUAFTransitionDesc BaseDesc;
-	CHECK_EQUAL(BaseDesc.GetDuration(), 0.0f);
+	FUAFAnimNodeReferenceCollector Collector;
+	FUAFAnimGraphUpdateContext DummyContext(nullptr, nullptr, Collector, 0.033f);
+	
+	CHECK_EQUAL(BaseDesc.GetDuration(DummyContext), 0.0f);
 
 	FUAFSimpleTransitionDesc SimpleDesc;
 	SimpleDesc.Duration = 0.37f;
-	CHECK_EQUAL(SimpleDesc.GetDuration(), 0.37f);
+	CHECK_EQUAL(SimpleDesc.GetDuration(DummyContext), 0.37f);
 
 	FUAFInertialBlendTransitionDesc InertialDesc;
 	InertialDesc.Duration = 0.37f;
-	CHECK_EQUAL(InertialDesc.GetDuration(), 0.37f);
+	CHECK_EQUAL(InertialDesc.GetDuration(DummyContext), 0.37f);
 
 	FUAFDeadBlendTransitionDesc DeadBlendDesc;
 	DeadBlendDesc.Duration = 0.37f;
-	CHECK_EQUAL(DeadBlendDesc.GetDuration(), 0.37f);
+	CHECK_EQUAL(DeadBlendDesc.GetDuration(DummyContext), 0.37f);
 
 	FUAFFreezeBlendTransitionDesc FreezeBlendDesc;
 	FreezeBlendDesc.Duration = 0.37f;
-	CHECK_EQUAL(FreezeBlendDesc.GetDuration(), 0.37f);
+	CHECK_EQUAL(FreezeBlendDesc.GetDuration(DummyContext), 0.37f);
 
 	// A blend profile transition uses the length of the simple transition. It declares no length itself.
 	FUAFBlendProfileTransitionDesc BlendProfileDesc;
 	BlendProfileDesc.Duration = 0.37f;
-	CHECK_EQUAL(BlendProfileDesc.GetDuration(), 0.37f);
+	CHECK_EQUAL(BlendProfileDesc.GetDuration(DummyContext), 0.37f);
 }
 
 // ---------------------------------------------------------------------------
