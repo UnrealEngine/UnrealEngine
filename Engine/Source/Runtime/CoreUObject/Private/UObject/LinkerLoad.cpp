@@ -5985,13 +5985,14 @@ static FString GetPackageObjectPathName(FLinkerLoad* Linker, const FPackageIndex
 
 bool FLinkerLoad::IsPackageReferenceAllowed(UPackage* InPackage)
 {
-	if (InPackage && (InPackage->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private))
-	{
 #if WITH_EDITOR
+	// Packages saved during cook can bypass private reference restrictions (but packages loaded during cook still verify them)
+	// So we can skip this check outside of the editor, or when loading cooked data within the editor
+	if (InPackage && !InPackage->HasAnyPackageFlags(PKG_Cooked) && (InPackage->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private))
+	{
 		// Package loaded for diff is not always in its original location (usually in /Temp/)
 		// so we can't reliably compare mount points here
 		if ((LoadFlags & LOAD_ForDiff) == 0)
-#endif //if WITH_EDITOR
 		{
 			FName MountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(LinkerRoot->GetFName()).ToView());
 			FName ImportMountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(InPackage->GetFName()).ToView());
@@ -6001,6 +6002,7 @@ bool FLinkerLoad::IsPackageReferenceAllowed(UPackage* InPackage)
 			}
 		}
 	}
+#endif //if WITH_EDITOR
 	return true;
 }
 
