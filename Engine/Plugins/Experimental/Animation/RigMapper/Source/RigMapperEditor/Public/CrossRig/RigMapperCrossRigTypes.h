@@ -397,12 +397,12 @@ struct FRigMapperGraphPatch
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	ERigMapperGraphPatchOp Op = ERigMapperGraphPatchOp::AddNode;
 
-	// Node the operation acts on. For AddNode this is the requested name, which the applier may
-	// uniquify - the actual name comes back in FRigMapperGraphPatchResult::NodeName.
+	// Node the operation acts on. AddNode uses this exact name and fails if it is already taken;
+	// the applier never uniquifies. The result echoes the same name.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	FString NodeName;
 
-	// Feature type to create. Read by AddNode, and by RetuneNode to validate the payload matches the node.
+	// Feature type to create. Read by AddNode only. RetuneNode uses the existing node's type and ignores this.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	ERigMapperFeatureType NodeType = ERigMapperFeatureType::WeightedSum;
 
@@ -417,7 +417,8 @@ struct FRigMapperGraphPatch
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	TMap<FString, double> InputWeights;
 
-	// Unweighted inputs, for multiply and math nodes and for the two connection operations.
+	// Unweighted inputs for multiply/math payloads and named connections. SDK ConnectPins accepts one
+	// name; MathOp ConnectPins is unsupported without an operand index. MathOp disconnect preserves slots.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	TArray<FString> InputNames;
 
@@ -475,7 +476,7 @@ struct FRigMapperGraphPatchResult
 	UPROPERTY(BlueprintReadOnly, Category = "Animation|Rig Mapper|Cross Rig")
 	ERigMapperGraphPatchOp Op = ERigMapperGraphPatchOp::AddNode;
 
-	// Name of the affected node as it actually ended up, which may differ from the requested name.
+	// Name of the affected node. Always the requested name: collisions are rejected, not renamed.
 	UPROPERTY(BlueprintReadOnly, Category = "Animation|Rig Mapper|Cross Rig")
 	FString NodeName;
 
@@ -490,9 +491,9 @@ struct FRigMapperGraphPatchResult
 /**
  * A group of patches that must land together.
  *
- * CONTRACT FOR THE APPLIER (implemented later, not here): a batch is applied inside a single
- * transaction, so one undo reverts the whole batch. On failure the transaction is canceled, leaving
- * the graph exactly as it was - a half-applied AI edit is never a valid outcome.
+ * The applier stages the whole batch before committing it inside one transaction. One undo reverts
+ * a committed batch. Failed batches leave live state untouched; canceling an undo transaction alone
+ * would not restore mutations.
  */
 USTRUCT(BlueprintType)
 struct FRigMapperGraphPatchBatch
@@ -507,8 +508,8 @@ struct FRigMapperGraphPatchBatch
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	FString TransactionDescription;
 
-	// When false the applier attempts every patch and reports all failures, which is the useful mode for
-	// a dry run. The batch still fails as a whole, and still leaves the graph untouched.
+	// When false, staging attempts every patch to collect diagnostics. This is not a dry run: a fully
+	// successful batch still commits. Any operation failure rejects the entire batch without live edits.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	bool bStopOnFirstFailure = true;
 

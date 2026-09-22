@@ -26,6 +26,7 @@ public class RigMapperEditor : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"Json",
 				"EditorFramework",
 				"AnimGraph",
 				"BlueprintGraph",
