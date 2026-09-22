@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Assets/IMediaTiledSequence.h"
 #include "CoreMinimal.h"
 #include "IMediaCache.h"
 #include "IMediaControls.h"
@@ -31,6 +32,7 @@ class FImgMediaPlayer final
 	, protected IMediaCache
 	, protected IMediaControls
 	, protected IMediaSamples
+	, protected IMediaTiledSequence
 	, protected IMediaTracks
 	, public IMediaView
 {
@@ -61,6 +63,7 @@ public:
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual IMediaSamples& GetSamples() override;
 	virtual FString GetStats() const override;
+	virtual IMediaTiledSequence* GetTiledSequence() override;
 	virtual IMediaTracks& GetTracks() override;
 	UE_API virtual FString GetUrl() const override;
 	virtual IMediaView& GetView() override;
@@ -120,6 +123,10 @@ public:
 	virtual bool PeekVideoSampleTime(FMediaTimeStamp & TimeStamp) override;
 	virtual bool DiscardVideoSamples(const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) override;
 	//~ End IMediaSamples
+
+	//~ Begin IMediaTiledSequence
+	virtual bool GetSequenceInfo(int32 InTrackIndex, FMediaSequenceInfo& OutSequenceInfo) const override;
+	//~ End IMediaTiledSequence
 
 	//~ Begin IMediaTracks
 	virtual bool GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaAudioTrackFormat& OutFormat) const override;

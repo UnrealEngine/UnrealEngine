@@ -19,6 +19,7 @@ class IMediaCache;
 class IMediaControls;
 class IMediaOptions;
 class IMediaSamples;
+class IMediaTiledSequence;
 class IMediaTracks;
 class IMediaView;
 class IMediaMetadataItem;
@@ -135,6 +136,18 @@ public:
 	 * @see GetCache, GetControls, GetSamples, GetView
 	 */
 	virtual IMediaTracks& GetTracks() = 0;
+
+	/**
+	 * Get the player's tiled-sequence interface, if implemented.
+	 *
+	 * The interface returned must remain valid for the player's life time.
+	 *
+	 * @return Tiled-sequence interface, or nullptr.
+	 */
+	virtual IMediaTiledSequence* GetTiledSequence()
+	{
+		return nullptr;
+	}
 
 	/**
 	 * Get the URL of the currently loaded media.
