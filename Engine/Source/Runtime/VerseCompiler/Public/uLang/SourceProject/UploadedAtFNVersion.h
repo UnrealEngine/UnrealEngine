@@ -78,6 +78,7 @@ namespace VerseFN
         inline bool RejectNonConstructorDelegation(const uint32_t CurrentVersion) { return CurrentVersion >= 4200; }
         inline bool RejectAssignmentsInArchetypeExpressions(const uint32_t CurrentVersion) { return CurrentVersion >= 4200; }
         inline bool RejectReturnFromLoopInUnbreakable(const uint32_t CurrentVersion)       { return CurrentVersion >= 4200; }
+        inline bool TypeAppliedToVoidIsTrue(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
         inline bool EnforceCastableAIError(const uint32_t CurrentVersion) { return CurrentVersion >= 4220; }
         inline bool TreatImplicitFileModulesAsLowOrdinal(const uint32_t CurrentVersion) { return CurrentVersion >= 4220; }
         inline bool RejectFinalOnClassName(const uint32_t CurrentVersion) { return CurrentVersion >= 4240; }
