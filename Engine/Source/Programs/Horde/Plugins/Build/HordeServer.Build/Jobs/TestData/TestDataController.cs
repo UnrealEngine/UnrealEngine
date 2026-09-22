@@ -1247,6 +1247,57 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Retrieve a single test issue by id
+		/// </summary>
+		/// <param name="testIssueId"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/issue/details/{testIssueId}")]
+		[ProducesResponseType(typeof(GetTestIssuesResponse), 200)]
+		public async Task<ActionResult<GetTestIssuesResponse>> GetTestIssueAsync(string testIssueId, CancellationToken cancellationToken = default)
+		{
+			TestIssueId parsedIssueId;
+			if (String.IsNullOrEmpty(testIssueId) || !TestIssueId.TryParse(testIssueId, out parsedIssueId))
+			{
+				return BadRequest("Invalid test issue id");
+			}
+
+			ITestIssue? issue = await _testDataService.FindTestIssueAsync(parsedIssueId, cancellationToken);
+			if (issue is null || !await IssueBelongsToAuthorizedStreamAsync(issue, cancellationToken))
+			{
+				return NotFound("Test issue not found");
+			}
+
+			return GetNewTestIssueResponse(issue);
+		}
+
+		/// <summary>
+		/// Checks whether a test issue reproduced on any stream the current user is authorized to view, by
+		/// cross-referencing the issue's phases against the tests known to run on each authorized stream
+		/// </summary>
+		private async Task<bool> IssueBelongsToAuthorizedStreamAsync(ITestIssue issue, CancellationToken cancellationToken)
+		{
+			HashSet<TestId> issueTestIds = issue.Phases.Select(p => p.TestId).ToHashSet();
+			if (issueTestIds.Count == 0)
+			{
+				return false;
+			}
+
+			StreamId[] authorizedStreamIds = _buildConfig.Value.Streams
+				.Where(streamConfig => streamConfig.Authorize(StreamAclAction.ViewStream, User))
+				.Select(streamConfig => streamConfig.Id)
+				.ToArray();
+			if (authorizedStreamIds.Length == 0)
+			{
+				return false;
+			}
+
+			IReadOnlyList<ITestSessionStream> streams = await _testDataService.FindTestSessionStreamsV2Async(authorizedStreamIds, cancellationToken);
+			return streams.Any(stream => stream.Tests.Any(testId => issueTestIds.Contains(testId)));
+		}
+
+		/// <summary>
 		/// Link information to a test issue
 		/// </summary>
 		/// <param name="request"></param>
