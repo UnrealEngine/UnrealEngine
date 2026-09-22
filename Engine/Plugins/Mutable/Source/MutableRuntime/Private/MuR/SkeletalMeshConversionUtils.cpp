@@ -3982,6 +3982,12 @@ namespace SkeletalMeshConversionUtils
 					}
 				}
 
+				// Populate the map before retaining references, since insertions can relocate its entries.
+				for (const FSkinWeightProfile& Profile : SkinWeightProfiles)
+				{
+					LODResource.SkinWeightProfilesData.AddOverrideData(Profile.Name);
+				}
+
 				ParallelExecutionUtils::InvokeBatchParallelForUnbalanced(NumSkinWeightProfiles,
 					[&LODResource,
 					SkinWeightProfiles = TConstArrayView<FSkinWeightProfile>(SkinWeightProfiles),
