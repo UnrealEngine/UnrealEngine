@@ -101,7 +101,31 @@ public class ManagedWorkspaceMaterializerTests : BasePerforceFixtureTest
 		Assert.AreEqual(0, candidates.Count, "Candidate set should remain empty");
 	}
 
-	private async Task<ManagedWorkspaceMaterializer> CreateMwmAsync(string stream, string? dataDir = null, string? identifier = "mwmTest", string[]? view = null)
+	[TestMethod]
+	public async Task Finalize_WithConfiguredCacheLimit_PurgesCacheAsync()
+	{
+		// Exercises the wiring the parsing/purge-primitive tests don't cover: a configured limit (the workspace
+		// 'maxCacheSize' method key) must flow through FinalizeAsync into a ManagedWorkspace purge. maxCacheSize=0
+		// means "trim everything", so the content cache must be empty afterwards.
+		using ManagedWorkspaceMaterializer mwm = await CreateMwmAsync(PerforceSnapshot.FooMain, method: "name=managedWorkspace&maxCacheSize=0");
+
+		// Syncing CL 7 then CL 1 leaves CL 7's file contents behind in the workspace content cache.
+		await mwm.SyncAsync(7, -1, new SyncOptions(), CancellationToken.None);
+		await mwm.SyncAsync(1, -1, new SyncOptions(), CancellationToken.None);
+
+		string cacheDir = DirectoryReference.Combine(mwm.BaseDir, "Cache").FullName;
+		Assert.IsTrue(Directory.Exists(cacheDir) && Directory.GetFiles(cacheDir, "*", SearchOption.AllDirectories).Length > 0,
+			"Precondition: the content cache should be populated before finalize");
+
+		// Act
+		await mwm.FinalizeAsync(CancellationToken.None);
+
+		// Assert - the configured limit reached the purge and evicted everything.
+		Assert.AreEqual(0, Directory.GetFiles(cacheDir, "*", SearchOption.AllDirectories).Length,
+			"Content cache should be empty after finalize with maxCacheSize=0");
+	}
+
+	private async Task<ManagedWorkspaceMaterializer> CreateMwmAsync(string stream, string? dataDir = null, string? identifier = "mwmTest", string[]? view = null, string? method = null)
 	{
 		ILogger logger = LoggerFactory.CreateLogger("MWM");
 		RpcAgentWorkspace raw = new ()
@@ -111,6 +135,7 @@ public class ManagedWorkspaceMaterializerTests : BasePerforceFixtureTest
 			Password = PerforceConnection.Settings.Password,
 			Identifier = $"{TestGuid}-{identifier}",
 			Stream = stream,
+			Method = method ?? "",
 			MinScratchSpace = 1
 		};
 		raw.View.AddRange(view ?? []);

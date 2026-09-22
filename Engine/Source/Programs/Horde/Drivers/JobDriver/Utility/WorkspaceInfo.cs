@@ -302,6 +302,7 @@ namespace JobDriver.Utility
 			const string UseHaveTableKey = "useHaveTable";
 			const string UseModTimeKey = "useModTime";
 			const string PreferNativeClientKey = "preferNativeClient";
+			const string MaxCacheSizeKey = "maxCacheSize";
 
 			ManagedWorkspaceOptions options = new ManagedWorkspaceOptions();
 			options = options with { Partitioned = workspace.Partitioned };
@@ -345,10 +346,30 @@ namespace JobDriver.Utility
 					{
 						options = options with { UseModTime = true };
 					}
+					// Only honor an in-range limit; otherwise ignore it and leave the cache unbounded (the default). A negative
+					// value (a malformed size string can parse to a negative long) would purge the entire cache, and a value
+					// >= NoCacheSizeLimit (e.g. an overflowing size that saturates to Int64.MaxValue) collides with the
+					// "unbounded" sentinel and would silently disable purging.
+					string? maxCacheSize = nameValues[MaxCacheSizeKey];
+					if (!String.IsNullOrEmpty(maxCacheSize) && StringUtils.TryParseBytesString(maxCacheSize, out long? maxCacheSizeBytes) && maxCacheSizeBytes.HasValue
+						&& maxCacheSizeBytes.Value >= 0 && maxCacheSizeBytes.Value < ManagedWorkspaceOptions.NoCacheSizeLimit)
+					{
+						options = options with { MaxCacheSize = maxCacheSizeBytes.Value };
+					}
 				}
 			}
 
 			return options;
+		}
+
+		/// <summary>
+		/// Trims the workspace cache down to the limit configured on the workspace (the 'maxCacheSize' method key).
+		/// No-op if no limit is configured or the cache is already within it.
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token</param>
+		public Task PurgeCacheAsync(CancellationToken cancellationToken)
+		{
+			return Repository.PurgeToConfiguredLimitAsync(cancellationToken);
 		}
 
 		/// <summary>

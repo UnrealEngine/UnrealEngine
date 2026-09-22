@@ -43,6 +43,42 @@ namespace JobDriver.Tests
 			Assert.AreEqual(new MWO { UseModTime = true }, GetMwOptions("name=managedWorkspace&UseModTime=true"));
 		}
 
+		[TestMethod]
+		public void GetManagedWorkspaceOptions_MaxCacheSize()
+		{
+			// Unset -> unbounded (purge disabled), preserving existing behavior
+			Assert.AreEqual(MWO.NoCacheSizeLimit, GetMwOptions(null).MaxCacheSize);
+			Assert.AreEqual(MWO.NoCacheSizeLimit, GetMwOptions("name=managedWorkspace").MaxCacheSize);
+
+			// Size suffixes (base-1024) and raw bytes
+			Assert.AreEqual(200L * 1024 * 1024 * 1024, GetMwOptions("name=managedWorkspace&maxCacheSize=200gb").MaxCacheSize);
+			Assert.AreEqual(50L * 1024 * 1024, GetMwOptions("name=managedWorkspace&maxCacheSize=50mb").MaxCacheSize);
+			Assert.AreEqual(1048576L, GetMwOptions("name=managedWorkspace&maxCacheSize=1048576").MaxCacheSize);
+
+			// Suffix is case-insensitive
+			Assert.AreEqual(2L * 1024 * 1024 * 1024, GetMwOptions("name=managedWorkspace&maxCacheSize=2GB").MaxCacheSize);
+
+			// Zero is valid and means "purge everything"
+			Assert.AreEqual(0L, GetMwOptions("name=managedWorkspace&maxCacheSize=0").MaxCacheSize);
+
+			// Invalid value is ignored and left unbounded
+			Assert.AreEqual(MWO.NoCacheSizeLimit, GetMwOptions("name=managedWorkspace&maxCacheSize=notanumber").MaxCacheSize);
+
+			// A negative value is rejected and left unbounded (it would otherwise purge the entire cache)
+			Assert.AreEqual(MWO.NoCacheSizeLimit, GetMwOptions("name=managedWorkspace&maxCacheSize=-5gb").MaxCacheSize);
+
+			// An overflowing size that saturates to Int64.MaxValue is rejected (it would otherwise collide with the
+			// NoCacheSizeLimit sentinel and silently disable purging), as is the sentinel value configured explicitly
+			Assert.AreEqual(MWO.NoCacheSizeLimit, GetMwOptions("name=managedWorkspace&maxCacheSize=10000pb").MaxCacheSize);
+			Assert.AreEqual(MWO.NoCacheSizeLimit, GetMwOptions($"name=managedWorkspace&maxCacheSize={MWO.NoCacheSizeLimit}").MaxCacheSize);
+
+			// Only honored when the materializer is managedWorkspace
+			Assert.AreEqual(MWO.NoCacheSizeLimit, GetMwOptions("name=somethingElse&maxCacheSize=200gb").MaxCacheSize);
+
+			// Composes with the other keys and matches full-record equality
+			Assert.AreEqual(new MWO { MaxCacheSize = 200L * 1024 * 1024 * 1024 }, GetMwOptions("name=managedWorkspace&maxCacheSize=200gb"));
+		}
+
 		static ManagedWorkspaceOptions GetMwOptions(string? method, long? minScratchSpace = null)
 		{
 			HordeCommon.Rpc.Messages.RpcAgentWorkspace workspace = new() { Method = method ?? "", MinScratchSpace = minScratchSpace ?? 0 };

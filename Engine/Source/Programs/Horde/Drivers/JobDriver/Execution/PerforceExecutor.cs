@@ -274,6 +274,18 @@ namespace JobDriver.Execution
 			IPerforceConnection perforce = await PerforceConnection.CreateAsync(_workspace.PerforceSettings, logger);
 			await _workspace.CleanAsync(perforce, cancellationToken);
 
+			// Trim the cache down to the configured limit (from the workspace 'maxCacheSize' method key), if any.
+			// Best-effort: unlike CleanAsync above, a failed disk-space trim shouldn't fail the batch; the cache
+			// self-corrects next batch.
+			try
+			{
+				await _workspace.PurgeCacheAsync(cancellationToken);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				logger.LogWarning(ex, "Failed to purge managed workspace cache during finalize; continuing. Cache will be retried next batch.");
+			}
+
 			await base.FinalizeAsync(logger, cancellationToken);
 		}
 

@@ -123,6 +123,17 @@ namespace EpicGames.Perforce.Managed
 
 		static int GetDefaultThreadCount(int defaultValue)
 			=> Math.Min(defaultValue, Math.Max(Environment.ProcessorCount - 1, 1));
+
+		/// <summary>
+		/// Sentinel value for <see cref="MaxCacheSize"/> meaning the cache size is unbounded (purge disabled).
+		/// </summary>
+		public const long NoCacheSizeLimit = Int64.MaxValue;
+
+		/// <summary>
+		/// Maximum size of the on-disk cache, in bytes. When set to anything other than <see cref="NoCacheSizeLimit"/>,
+		/// the cache is trimmed down to this size at the end of each batch. Defaults to unbounded.
+		/// </summary>
+		public long MaxCacheSize { get; init; } = NoCacheSizeLimit;
 	}
 
 	/// <summary>
@@ -781,14 +792,29 @@ namespace EpicGames.Perforce.Managed
 		public async Task PurgeAsync(long maxSize, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(PurgeAsync)}");
-			_logger.LogInformation("Purging cache (limit {MaxSize:n0} bytes)...", maxSize);
 			using (Trace("Purge"))
 			using (_logger.BeginIndentScope("  "))
 			{
 				List<CachedFileInfo> cachedFiles = [.. _contentIdToTrackedFile.Values.OrderBy(x => x.SequenceNumber)];
+				long totalSize = cachedFiles.Sum(x => x.Length);
+
+				// Nothing to do when the cache is already within the limit. This also covers the unbounded
+				// NoCacheSizeLimit sentinel (Int64.MaxValue is never less than the total). Returning here avoids
+				// rewriting the already-clean metadata and logging a purge on every under-limit batch.
+				if (maxSize >= totalSize)
+				{
+					return;
+				}
+
+				_logger.LogInformation("Purging cache (limit {MaxSize:n0} bytes)...", maxSize);
 
 				int numRemovedFiles = 0;
-				long totalSize = cachedFiles.Sum(x => x.Length);
+
+				// We're about to remove files, so persist the state as dirty first. If the purge is interrupted
+				// mid-loop (e.g. the process is killed during end-of-batch cleanup), the saved metadata would otherwise
+				// still reference cache files that have already been deleted. Marking it dirty forces a cache repair on
+				// the next load, which reconciles the tracked files against what's actually on disk.
+				await SaveAsync(TransactionState.Dirty, cancellationToken);
 
 				while (maxSize < totalSize && numRemovedFiles < cachedFiles.Count)
 				{
@@ -804,6 +830,16 @@ namespace EpicGames.Perforce.Managed
 
 				_logger.LogInformation("{NumFilesRemoved} files removed, {NumFilesRemaining} files remaining, new size {NewSize:n0} bytes.", numRemovedFiles, cachedFiles.Count - numRemovedFiles, totalSize);
 			}
+		}
+
+		/// <summary>
+		/// Trims the cache down to the limit configured in <see cref="ManagedWorkspaceOptions.MaxCacheSize"/>. No-op when no
+		/// limit is configured (<see cref="ManagedWorkspaceOptions.NoCacheSizeLimit"/>) or the cache is already within the limit.
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token</param>
+		public Task PurgeToConfiguredLimitAsync(CancellationToken cancellationToken)
+		{
+			return PurgeAsync(_options.MaxCacheSize, cancellationToken);
 		}
 
 		/// <summary>

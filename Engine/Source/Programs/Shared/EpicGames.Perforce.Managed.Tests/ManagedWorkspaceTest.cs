@@ -307,6 +307,120 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	}
 
 	[TestMethod]
+	public async Task Purge_WithZeroSize_EmptiesCacheAsync()
+	{
+		// Arrange - syncing CL 7 then CL 1 leaves all of CL 7's files in the cache
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(true);
+		await SyncAsync(ws, 7);
+		await SyncAsync(ws, 1);
+		PerforceFixture.AssertCacheEquals(CacheDir, [.. Stream.GetChangelist(7).StreamFiles.Select(x => x.Digest)]);
+
+		// Act
+		await ws.PurgeAsync(0, CancellationToken.None);
+
+		// Assert - everything is evicted
+		PerforceFixture.AssertCacheEquals(CacheDir);
+	}
+
+	[TestMethod]
+	public async Task Purge_WithLimitAboveCacheSize_IsNoOpAsync()
+	{
+		// Arrange
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(true);
+		await SyncAsync(ws, 7);
+		await SyncAsync(ws, 1);
+		string[] cached = [.. Stream.GetChangelist(7).StreamFiles.Select(x => x.Digest)];
+		PerforceFixture.AssertCacheEquals(CacheDir, cached);
+
+		// Act - a limit larger than the cache should remove nothing
+		await ws.PurgeAsync(1L * 1024 * 1024 * 1024, CancellationToken.None);
+
+		// Assert - cache is untouched
+		PerforceFixture.AssertCacheEquals(CacheDir, cached);
+	}
+
+	[TestMethod]
+	public async Task Purge_IsPersistedAcrossReloadAsync()
+	{
+		// Arrange
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(true);
+		await SyncAsync(ws, 7);
+		await SyncAsync(ws, 1);
+		PerforceFixture.AssertCacheEquals(CacheDir, [.. Stream.GetChangelist(7).StreamFiles.Select(x => x.Digest)]);
+
+		// Act - purge, then reload the repository metadata from disk
+		await ws.PurgeAsync(0, CancellationToken.None);
+		ManagedWorkspace reloaded = await ManagedWorkspace.LoadAsync(Environment.MachineName, TempDir, new ManagedWorkspaceOptions(), TracerProvider.Default.GetTracer("Test"), _mwLogger, CancellationToken.None);
+
+		// Assert - the reloaded metadata reflects the emptied cache (no stale tracked files)
+		PerforceFixture.AssertCacheEquals(CacheDir);
+
+		// And the workspace is still healthy - re-syncing repopulates from the server
+		await reloaded.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
+		await SyncAsync(reloaded, 7);
+		Stream.GetChangelist(7).AssertDepotFiles(SyncDir);
+	}
+
+	[TestMethod]
+	public async Task PurgeToConfiguredLimit_WithZeroLimit_EmptiesCacheAsync()
+	{
+		// The limit configured in options (MaxCacheSize) must flow through to a purge. Both executor finalize
+		// paths funnel through PurgeToConfiguredLimitAsync, so this covers that shared connection point.
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(true, maxCacheSize: 0);
+		await SyncAsync(ws, 7);
+		await SyncAsync(ws, 1);
+		PerforceFixture.AssertCacheEquals(CacheDir, [.. Stream.GetChangelist(7).StreamFiles.Select(x => x.Digest)]);
+
+		// Act
+		await ws.PurgeToConfiguredLimitAsync(CancellationToken.None);
+
+		// Assert - the configured limit reached the purge and evicted everything.
+		PerforceFixture.AssertCacheEquals(CacheDir);
+	}
+
+	[TestMethod]
+	public async Task PurgeToConfiguredLimit_WithNoLimit_IsNoOpAsync()
+	{
+		// Default options => NoCacheSizeLimit => purge disabled, cache retained untouched.
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(true);
+		await SyncAsync(ws, 7);
+		await SyncAsync(ws, 1);
+		string[] cached = [.. Stream.GetChangelist(7).StreamFiles.Select(x => x.Digest)];
+		PerforceFixture.AssertCacheEquals(CacheDir, cached);
+
+		// Act
+		await ws.PurgeToConfiguredLimitAsync(CancellationToken.None);
+
+		// Assert - cache untouched
+		PerforceFixture.AssertCacheEquals(CacheDir, cached);
+	}
+
+	[TestMethod]
+	public async Task Purge_EvictsOldestEntriesFirstAsync()
+	{
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(true);
+
+		// Generation 1: stash CL 7's files into the cache (older sequence numbers).
+		await SyncAsync(ws, 7);
+		await SyncAsync(ws, 1);
+
+		// Sync CL 9, which shares shared.h/data.txt/moredata.txt content with CL 7 - those get
+		// restored out of the cache, leaving only main.cpp#3 and main.h#2 from generation 1 behind.
+		await SyncAsync(ws, 9);
+
+		// Generation 2: stash CL 9's files into the cache (newer sequence numbers).
+		await SyncAsync(ws, 1);
+
+		// Trim to exactly the size of generation 2. Oldest-first eviction should drop the two leftover
+		// generation-1 entries and keep all of generation 2 (CL 9's file contents).
+		ChangelistFixture cl9 = Stream.GetChangelist(9);
+		long gen2Size = cl9.StreamFiles.Sum(x => x.Size);
+		await ws.PurgeAsync(gen2Size, CancellationToken.None);
+
+		PerforceFixture.AssertCacheEquals(CacheDir, [.. cl9.StreamFiles.Select(x => x.Digest)]);
+	}
+
+	[TestMethod]
 	[DataRow(true, DisplayName = "With have-table")]
 	[DataRow(false, DisplayName = "Without have-table")]
 	public async Task ModTime_NormalSync_PreservesDepotTimestamp_Async(bool useHaveTable)
@@ -421,9 +535,9 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		cl.AssertDepotFiles(SyncDir);
 	}
 
-	private async Task<ManagedWorkspace> CreateManagedWorkspaceAsync(bool useHaveTable, bool useModTime = false)
+	private async Task<ManagedWorkspace> CreateManagedWorkspaceAsync(bool useHaveTable, bool useModTime = false, long? maxCacheSize = null)
 	{
-		ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable, UseModTime = useModTime };
+		ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable, UseModTime = useModTime, MaxCacheSize = maxCacheSize ?? ManagedWorkspaceOptions.NoCacheSizeLimit };
 		ManagedWorkspace ws = await ManagedWorkspace.CreateAsync(Environment.MachineName, TempDir, options, TracerProvider.Default.GetTracer("Test"), _mwLogger, CancellationToken.None);
 		await ws.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
 		return ws;

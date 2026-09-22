@@ -63,7 +63,7 @@ namespace JobDriver.Execution
 			{
 				await _workspace.SyncAsync(Batch.Change, Batch.PreflightChange, new SyncOptions(), cancellationToken);
 
-				// TODO: Purging of cache for ManagedWorkspace did happen here in WorkspaceInfo
+				// Cache is trimmed to the configured 'maxCacheSize' at end of batch, in the materializer's FinalizeAsync
 				DeleteCachedBuildGraphManifests(_workspace.SyncDir, logger);
 			}
 

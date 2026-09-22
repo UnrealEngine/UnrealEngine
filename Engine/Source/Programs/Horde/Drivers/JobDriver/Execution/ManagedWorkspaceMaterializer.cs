@@ -148,10 +148,21 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	{
 		using TelemetrySpan span = CreateTraceSpan($"{nameof(ManagedWorkspaceMaterializer)}.{nameof(FinalizeAsync)}");
 
-		if (_workspace != null && _cleanDuringFinalize)
+		if (_cleanDuringFinalize)
 		{
 			using IPerforceConnection perforceClient = await PerforceConnection.CreateAsync(_workspace.PerforceSettings, _logger);
 			await _workspace.CleanAsync(perforceClient, cancellationToken);
+		}
+
+		// Trim the cache down to the configured limit (from the workspace 'maxCacheSize' method key), if any.
+		// Best-effort: a failed disk-space trim shouldn't fail the batch; the cache self-corrects next batch.
+		try
+		{
+			await _workspace.PurgeCacheAsync(cancellationToken);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			_logger.LogWarning(ex, "Failed to purge managed workspace cache during finalize; continuing. Cache will be retried next batch.");
 		}
 	}
 
