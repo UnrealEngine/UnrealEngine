@@ -60,6 +60,10 @@
 			"Type": "Editor"
 		},
 		{
+			"Name": "TedsSpreadsheet",
+			"Type": "Editor"
+		},
+		{
 			"Name": "TedsEverythingPicker",
 			"Type": "Editor"
 		},

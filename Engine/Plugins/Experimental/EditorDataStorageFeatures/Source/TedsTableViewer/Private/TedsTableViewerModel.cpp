@@ -151,6 +151,16 @@ namespace UE::Editor::DataStorage
 		});
 	}
 
+	FName FTedsTableViewerModel::GetColumnName(const int32 ColumnIndex) const
+	{
+		if (ColumnsView.IsValidIndex(ColumnIndex))
+		{
+			return ColumnsView[ColumnIndex]->GetColumnName();
+		}
+
+		return NAME_None;
+	}
+
 	void FTedsTableViewerModel::ForEachColumn(const TFunctionRef<void(const TSharedRef<FTedsTableViewerColumn>&)>& Delegate) const
 	{
 		for(const TSharedRef<FTedsTableViewerColumn>& Column : ColumnsView)
@@ -216,11 +226,18 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FTedsTableViewerModel::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
+	void FTedsTableViewerModel::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn, bool bPlaceAtFront)
 	{
 		// Table Viewer TODO: We should allow users to specify sort order using a TEDS column on the UI row, but for now we put any custom
 		// columns on the front
-		ColumnsView.Insert(InColumn, 0);
+		if (bPlaceAtFront)
+		{
+			ColumnsView.Insert(InColumn, 0);
+		}
+		else
+		{
+			ColumnsView.Add(InColumn);
+		}
 		InColumn->SetReadOnly(bReadOnly);
 		InColumn->SetSortDelegates(FTedsTableViewerColumn::FSortHandler
 			{

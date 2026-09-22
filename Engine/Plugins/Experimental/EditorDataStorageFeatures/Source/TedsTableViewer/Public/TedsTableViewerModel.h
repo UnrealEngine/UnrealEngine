@@ -71,6 +71,9 @@ namespace UE::Editor::DataStorage
 		// Get the index of a column by name (INDEX_NONE if column doesn't exist)
 		TEDSTABLEVIEWER_API int32 GetColumnIndex(const FName& ColumnName) const;
 
+		// Get the name of a column by index (NAME_None if out of range)
+		TEDSTABLEVIEWER_API FName GetColumnName(int32 ColumnIndex) const;
+
 		// Execute a delegate for each column in the model
 		TEDSTABLEVIEWER_API void ForEachColumn(const TFunctionRef<void(const TSharedRef<FTedsTableViewerColumn>&)>& Delegate) const;
 
@@ -87,7 +90,9 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API void SetReadOnly(bool bInReadOnly);
 
 		// Add a custom row widget to display in the table viewer, that doesn't necessarily map to a Teds column
-		TEDSTABLEVIEWER_API void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn);
+		// TODO: For now this is fine but one day needs the custom ordering done on the TEDS Outliner 
+		// (after, before relations, aka FColumnPriorityRelation)
+		TEDSTABLEVIEWER_API void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn, bool bPlaceAtFront = true);
 
 		TEDSTABLEVIEWER_API ICoreProvider* GetDataStorageInterface() const;
 

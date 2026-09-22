@@ -6,6 +6,7 @@
 #include "TedsQueryStackInterfaces.h"
 #include "TedsTableViewerModel.h"
 #include "TedsTableViewerUtils.h"
+#include "Types/SlateStructs.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
@@ -13,6 +14,8 @@
 class ITableRow;
 class STableViewBase;
 class SHeaderRow;
+class SScrollBar;
+class SScrollBox;
 
 namespace UE::Editor
 {
@@ -58,6 +61,8 @@ namespace UE::Editor::DataStorage
 			, _GenerateRowToolTip(false)
 			, _AllowDragToScroll(false)
 			, _IsReadOnly(false)
+			, _AllowHorizontalScrolling(false)
+			, _MinColumnWidth(120.f)
 		{
 			
 		}
@@ -126,6 +131,12 @@ namespace UE::Editor::DataStorage
 		// When true, rows are dimmed, drag/drop is refused, and columns report non-editable. Can be updated after construction via SetReadOnly()
 		SLATE_ARGUMENT(bool, IsReadOnly)
 
+		// When true, columns stop shrinking once they reach MinColumnWidth and the table scrolls sideways instead
+		SLATE_ARGUMENT(bool, AllowHorizontalScrolling)
+
+		// Only used when AllowHorizontalScrolling is true, the width below which columns are no longer shrunk to fit
+		SLATE_ARGUMENT(float, MinColumnWidth)
+
 		SLATE_END_ARGS()
 
 	public:
@@ -189,17 +200,23 @@ namespace UE::Editor::DataStorage
 	
 		void GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const;
 
-		RowHandle AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const;
+		TEDSTABLEVIEWER_API RowHandle AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const;
 
 		void InitializeAllTableViewerUIRows() const;
 		
-		TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
+		TEDSTABLEVIEWER_API virtual TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
+
+		TEDSTABLEVIEWER_API virtual FReply OnKeyDownHandler(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 		bool IsItemVisible(TableViewerItemPtr InItem) const;
 
 		void CreateInternalWidget();
+		
+		void CreateScrollableContent();
+		
+		FOptionalSize GetScrollableContentWidth() const;
 
-		void RefreshColumnWidgets();
+		TEDSTABLEVIEWER_API void RefreshColumnWidgets();
 
 		void OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo);
 
@@ -207,24 +224,39 @@ namespace UE::Editor::DataStorage
 
 		void OnModelChanged();
 
-	private:
-		// Unique identifier for this TableViewer
-		FName TableViewerIdentifier;
-		
+		// The actual ListView widget that displays the rows
+		TSharedPtr<SListView<TableViewerItemPtr>> ListView;
+
+		// Our model class
+		TSharedPtr<FTedsTableViewerModel> Model;
+
 		// The actual height of each item
 		TAttribute<float> ItemHeight;
 
 		// The actual padding between each item
 		TAttribute<FMargin> ItemPadding;
 
-		// The actual ListView widget that displays the rows
-		TSharedPtr<SListView<TableViewerItemPtr>> ListView;
+		// When true, MakeTableRowWidget forwards GenerateToolTip to each STedsTableViewerRow.
+		bool bGenerateRowToolTip = false;
+
+	private:
+		// Unique identifier for this TableViewer
+		FName TableViewerIdentifier;
 
 		// The actual header widget
 		TSharedPtr<SHeaderRow> HeaderRowWidget;
 
-		// Our model class
-		TSharedPtr<FTedsTableViewerModel> Model;
+		// Whether columns stop shrinking at MinColumnWidth and the table scrolls sideways past that point
+		bool bAllowHorizontalScrolling = false;
+
+		// The width below which columns are no longer shrunk to fit
+		float MinColumnWidth = 0.f;
+		
+		TSharedPtr<SWidget> ScrollableContent;
+		TSharedPtr<SScrollBox> HorizontalScrollBox;
+		
+		TSharedPtr<SScrollBar> VerticalScrollBar;
+		TSharedPtr<SScrollBar> HorizontalScrollBar;
 
 		// Store the Instance count and the created name for use by the identifier
 		inline static int InstanceCounter = 0;
@@ -253,8 +285,5 @@ namespace UE::Editor::DataStorage
 
 		// Drag and Drop Handler
 		TUniquePtr<FWidgetDropHandler> DropHandler;
-
-		// When true, MakeTableRowWidget forwards GenerateToolTip to each STedsTableViewerRow.
-		bool bGenerateRowToolTip = false;
 	};
 }

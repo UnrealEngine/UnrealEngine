@@ -11,6 +11,10 @@
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBar.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/STedsTableViewerRow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -48,6 +52,8 @@ namespace UE::Editor::DataStorage
 		ItemPadding = InArgs._ItemPadding;
 		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
 		bIsReadOnly = InArgs._IsReadOnly;
+		bAllowHorizontalScrolling = InArgs._AllowHorizontalScrolling;
+		MinColumnWidth = InArgs._MinColumnWidth;
 
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -101,16 +107,36 @@ namespace UE::Editor::DataStorage
 		// Attribute binder to bind widget columns to attributes on the ListView
 		FAttributeBinder Binder(TedsWidget->GetRowHandle());
 
+		if (bAllowHorizontalScrolling)
+		{
+			VerticalScrollBar = SNew(SScrollBar)
+				.Orientation(Orient_Vertical)
+				.Style(&FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"));
+
+			HorizontalScrollBar = SNew(SScrollBar)
+				.Orientation(Orient_Horizontal)
+				.Style(&FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"));
+		}
+
 		ListView = SNew(SListView<TableViewerItemPtr>)
 			.HeaderRow(HeaderRowWidget)
 			.ListItemsSource(&Model->GetItems())
 			.OnGenerateRow(this, &STedsTableViewer::MakeTableRowWidget)
 			.OnSelectionChanged(this, &STedsTableViewer::OnListSelectionChanged)
+			.OnKeyDownHandler(this, &STedsTableViewer::OnKeyDownHandler)
 			.SelectionMode(InArgs._ListSelectionMode)
 			.AllowDragToScroll(InArgs._AllowDragToScroll)
+			.ExternalScrollbar(VerticalScrollBar)
+			.ConsumeMouseWheel(bAllowHorizontalScrolling ? EConsumeMouseWheel::Always : EConsumeMouseWheel::WhenScrollingPossible)
+			.AllowOverscroll(bAllowHorizontalScrolling ? EAllowOverscroll::No : EAllowOverscroll::Yes)
 			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))
 			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))
 			.OnMouseButtonDoubleClick(Binder.BindEvent(&FWidgetDoubleClickedColumn::OnMouseButtonDoubleClick));
+
+		if (bAllowHorizontalScrolling)
+		{
+			CreateScrollableContent();
+		}
 
 		CreateInternalWidget();
 		
@@ -245,10 +271,56 @@ namespace UE::Editor::DataStorage
 		}
 		else
 		{
-			ContentWidget = ListView.ToSharedRef();
+			ContentWidget = ScrollableContent.IsValid() ? ScrollableContent : ListView;
 		}
 
 		TedsWidget->SetContent(ContentWidget.ToSharedRef());
+	}
+
+	void STedsTableViewer::CreateScrollableContent()
+	{
+		ScrollableContent =
+			SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.FillHeight(1.f)
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				[
+					SAssignNew(HorizontalScrollBox, SScrollBox)
+					.Orientation(Orient_Horizontal)
+					.ExternalScrollbar(HorizontalScrollBar)
+					+SScrollBox::Slot()
+					[
+						SNew(SBox)
+						.WidthOverride(this, &STedsTableViewer::GetScrollableContentWidth)
+						[
+							ListView.ToSharedRef()
+						]
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					VerticalScrollBar.ToSharedRef()
+				]
+			]
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				HorizontalScrollBar.ToSharedRef()
+			];
+	}
+
+	FOptionalSize STedsTableViewer::GetScrollableContentWidth() const
+	{
+		const float ColumnsWidth = static_cast<float>(Model->GetColumnCount()) * MinColumnWidth;
+		const float ViewportWidth = HorizontalScrollBox.IsValid()
+			? HorizontalScrollBox->GetTickSpaceGeometry().GetLocalSize().X
+			: 0.f;
+
+		return FMath::Max(ColumnsWidth, ViewportWidth);
 	}
 
 	void STedsTableViewer::RefreshColumnWidgets()
@@ -261,6 +333,7 @@ namespace UE::Editor::DataStorage
 
 		CreateInternalWidget();
 	}
+	
 	void STedsTableViewer::OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo)
 	{
 		if(OnSelectionChanged.IsBound())
@@ -424,7 +497,12 @@ namespace UE::Editor::DataStorage
 			GetWidgetRowHandle());
 	}
 
-	TSharedRef<ITableRow> STedsTableViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const
+	FReply STedsTableViewer::OnKeyDownHandler(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	{
+		return FReply::Unhandled();
+	}
+
+	TSharedRef<ITableRow> STedsTableViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable)
 	{
 		const RowHandle TableViewerRowUIRow = AddOrFindTableViewerUIRow(InItem);
 		

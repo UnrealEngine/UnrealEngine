@@ -80,24 +80,24 @@ namespace UE::Editor::DataStorage
 		SLATE_END_ARGS()
 		
 		/** Construct function for this widget */
-		void Construct( const FArguments& InArgs, TSharedRef<STableViewBase> OwnerTableView, TSharedRef<FTedsTableViewerModel> InTableViewerModel, TWeakPtr<const ITableViewer> InTableViewer);
+		TEDSTABLEVIEWER_API void Construct( const FArguments& InArgs, TSharedRef<STableViewBase> OwnerTableView, TSharedRef<FTedsTableViewerModel> InTableViewerModel, TWeakPtr<const ITableViewer> InTableViewer);
 
 		/** Overridden from SMultiColumnTableRow. Generates a widget for this column of the tree row. */
-		virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
+		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
 
 		/** Overridden from SWidget. Forces the row (and everything painted beneath it) to render disabled when read-only */
-		virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		TEDSTABLEVIEWER_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 
 	protected:
 
 		/** Add some common columns to the widget row for each cell widget created */
-		void SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle);
+		TEDSTABLEVIEWER_API void SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle);
+
+		/** Get the current ItemHeight as an OptionalSize for the Box HeightOverride. */
+		TEDSTABLEVIEWER_API FOptionalSize GetCurrentItemHeight() const;
 
 	private:
-		/** Get the current ItemHeight as an OptionalSize for the Box HeightOverride */
-		FOptionalSize GetCurrentItemHeight() const;
-
 		/** Drag & Drop handlers */
 		void HandleOnDragEnter(const FDragDropEvent& DragDropEvent);
 		void HandleOnDragLeave(const FDragDropEvent& DragDropEvent);
