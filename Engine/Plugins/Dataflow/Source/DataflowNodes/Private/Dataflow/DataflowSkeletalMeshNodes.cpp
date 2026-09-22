@@ -20,6 +20,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSkeletalMeshNodes)
 
+
+// declare the nodes in the cpp for the purpose of a hotfix where public headers cannot be changed
+
 namespace UE::Dataflow
 {
 	void RegisterSkeletalMeshNodes()
