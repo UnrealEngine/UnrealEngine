@@ -8,6 +8,10 @@ import { ContextualLogger } from '../common/logger';
 import { PerforceContext } from '../common/perforce';
 import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest, WebServer } from '../common/webserver';
 import { OperationReturnType } from './ipc';
+import { MCPContext } from './mcp-dispatch';
+import { serveMcpRequest } from './mcp-jsonrpc';
+import { MCPMode, parseMCPMode, resolveMode, retainedMode } from './mcp-mode';
+import { SHARED_ARGS } from './shared-args';
 import { postToRobomergeAlerts } from './notifications';
 import { OktaClaims, validateOktaJwt } from './okta-jwt';
 import {
@@ -23,7 +27,6 @@ import {
 } from './okta-oauth';
 import { AuthData, getSentryUser, Session } from './session';
 import { Status } from './status';
-import { SHARED_ARGS } from './shared-args';
 
 import * as Mustache from 'mustache'
 
@@ -45,6 +48,15 @@ const lastLoginDiagByUser = new Map<string, any>()
 // call; group changes still propagate within the TTL.
 const bearerGroupsByUser = new Map<string, { groups: string[]; expiresAt: number }>()
 const BEARER_GROUPS_CACHE_TTL_MS = 5 * 60 * 1000
+
+// RoboArgs.Init clears the bot's override on every respawn, so the last lowered
+// mode is held here to keep it applied. Only setTweakable clears it: from here a
+// respawn and a reset both look like the bot reporting the deployed value.
+let lastLoweredMcpMode: MCPMode | undefined
+
+function mcpCeiling(): MCPMode {
+	return parseMCPMode(ENVIRONMENT.mcpMode) ?? 'off'
+}
 
 let ENVIRONMENT: {[param: string]: any}
 (() => {
@@ -128,6 +140,7 @@ function SecureHandler(verb: string, route: RegExp | string, opts?: SecureReques
 
 		func.verb = verb
 		func.route = ensureRegExp(route)
+		func.secure = true
 		if (opts) {
 			func.opts = opts
 		}
@@ -517,7 +530,7 @@ class RoboWebApp implements AppInterface {
 	// Used in automation, return simple true or false
 	@SecureHandler('GET', '/api/control/isrunning/*')
 	async getIsRunning(botname: string): Promise<boolean> {
-		const result = await this.sendMessage('getIsRunning', [botname])
+		const result = await this.sendMessage('getIsRunning', [botname, this.getQueryFromSecure()])
 		return result.data ? new Boolean(result.data).valueOf() : false
 	}
 
@@ -811,6 +824,46 @@ class RoboWebApp implements AppInterface {
 		return await this.sendMessage('getWorkspaces', [this.authData.user, serverID])
 	}
 
+	@SecureHandler('POST', '/mcp')
+	async mcp() {
+		if (!this.authData) {
+			throw new Error('Secure call but no auth data?')
+		}
+
+		const ctx: MCPContext = {
+			user: this.authData.user,
+			displayName: this.authData.displayName,
+			tags: this.authData.tags,
+			knownKeys: Session.getBotGroupKeys(),
+			sendMessage: (msg: string, args?: any[]) => this.sendMessage(msg, args)
+		}
+
+		const contentType = this.request.headers?.['content-type']
+		const contentTypeStr = (Array.isArray(contentType) ? contentType[0] : contentType) || ''
+
+		return await serveMcpRequest(
+			await this.resolveMcpMode(), contentTypeStr, this.request.reqData || '', ctx)
+	}
+
+	private async resolveMcpMode(): Promise<MCPMode> {
+		const ceiling = mcpCeiling()
+		let reported: any
+		try {
+			const result = await this.sendMessage('getMcpMode')
+			reported = result && result.data
+		}
+		catch (err) {
+			this.webAppLogger.warn(`MCP mode: could not read the live value (${err}); using "${lastLoweredMcpMode || ceiling}"`)
+			return lastLoweredMcpMode || ceiling
+		}
+		const resolved = resolveMode(ceiling, reported, lastLoweredMcpMode)
+		if (resolved.warning) {
+			this.webAppLogger.warn(resolved.warning)
+		}
+		lastLoweredMcpMode = resolved.lastLowered
+		return resolved.mode
+	}
+
 	@SecureHandler('GET', '/api/branches')
 	async getBranches() {
 		if (!this.authData) {
@@ -962,7 +1015,11 @@ class RoboWebApp implements AppInterface {
 		}
 
 		this.webAppLogger.info(`Tweakable '${key}' change requested by ${this.authData.user}`)
-		return await this.sendMessage('setTweakable', [key, query.value, this.authData.user])
+		const result = await this.sendMessage('setTweakable', [key, query.value, this.authData.user])
+		if (key === 'mcpMode' && result && result.statusCode === 200) {
+			lastLoweredMcpMode = retainedMode(query.value, mcpCeiling())
+		}
+		return result
 	}
 
 	@SecureHandler('GET', '/api/admin/backout-restore-log', {requiredTags: ['admin']})
@@ -1499,4 +1556,13 @@ export class OperationUrlHelper {
 			`&target=${encodeURIComponent(target)}`
 	}
 
+}
+
+// Test hook: the decorated method carries the verb and route the webserver reads
+// at registration time, plus the `secure` marker SecureHandler sets. Exported so
+// mcp-tests.ts can pin the security contract of POST /mcp without a socket.
+export const __mcpRouteForTest: {verb: string, route: RegExp, secure: boolean} = {
+	verb: (RoboWebApp.prototype as any).mcp.verb,
+	route: (RoboWebApp.prototype as any).mcp.route,
+	secure: (RoboWebApp.prototype as any).mcp.secure === true
 }

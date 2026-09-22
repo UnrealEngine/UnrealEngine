@@ -1,0 +1,311 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+export interface MCPToolSchema {
+	type: 'object'
+	properties: {[key: string]: any}
+	required?: string[]
+	additionalProperties: false
+}
+
+export interface MCPToolAnnotations {
+	readOnlyHint: boolean
+	destructiveHint?: boolean
+}
+
+export interface MCPTool {
+	name: string
+	description: string
+	inputSchema: MCPToolSchema
+	annotations: MCPToolAnnotations
+}
+
+const READ: MCPToolAnnotations = {readOnlyHint: true}
+const WRITE: MCPToolAnnotations = {readOnlyHint: false, destructiveHint: false}
+const DESTRUCTIVE: MCPToolAnnotations = {readOnlyHint: false, destructiveHint: true}
+
+const MIN_CL = 1
+const MAX_CL = 2147483647
+const MAX_TEXT = 1024
+
+const clArg = {type: 'integer', minimum: MIN_CL, maximum: MAX_CL, description: 'Changelist number.'}
+const botArg = {type: 'string', description: "Bot name (e.g. 'UE5', 'FORTNITE')."}
+const nodeArg = {type: 'string', description: "Branch/node name within the bot (e.g. 'Main')."}
+const targetArg = {
+	type: 'string',
+	description: 'Target branch the merge is blocked on, as named in the conflict. This is the edge target, not a depot path.'
+}
+
+// Which arguments each operation needs on top of the schema's own `required`. The
+// operation enums below are derived from these, so an operation cannot be offered
+// without stating its requirements, and mcp-dispatch enforces the same table.
+export const NODE_OP_REQUIRES: {[op: string]: string[]} = {
+	pause: ['msg'],
+	unpause: [],
+	retry: [],
+	reconsider: ['cl'],
+	acknowledge: ['cl'],
+	unacknowledge: ['cl']
+}
+
+export const EDGE_OP_REQUIRES: {[op: string]: string[]} = {
+	pause: ['msg'],
+	unpause: [],
+	retry: [],
+	set_last_cl: ['cl', 'reason'],
+	set_gate_cl: ['cl', 'reason'],
+	set_temp_gate: ['cl', 'reason'],
+	remove_temp_gate: ['reason']
+}
+
+export const MCP_TOOLS: MCPTool[] = [
+	{
+		name: 'get_branches',
+		description: 'List all RoboMerge bots and their monitored branches with status. Returns each branch\'s active state, pause state, conflicts, and edges. Results are filtered to the branches the calling user is permitted to see.',
+		inputSchema: {type: 'object', properties: {}, additionalProperties: false},
+		annotations: READ
+	},
+	{
+		name: 'get_branch',
+		description: 'Get detailed status for a specific branch including conflicts, edges, queue, and pause state.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bot: botArg,
+				branch: {type: 'string', description: "Branch/node name within the bot (e.g. 'Main')."}
+			},
+			required: ['bot', 'branch'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'trace_route',
+		description: 'Trace the merge route a changelist would take between two branches. Shows each hop in the path with the branch name, stream, and last processed CL.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				cl: clArg,
+				from: {type: 'string', description: 'Source branch name.'},
+				to: {type: 'string', description: 'Target branch name.'}
+			},
+			required: ['cl', 'from', 'to'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'track_change',
+		description: 'Track a specific changelist through the RoboMerge merge graph. Shows where the CL has been integrated, where it is pending, and where it is blocked.',
+		inputSchema: {
+			type: 'object',
+			properties: {cl: clArg},
+			required: ['cl'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'preview',
+		description: 'Preview what merge operations RoboMerge would perform for a given changelist, without performing them. Shows which targets would receive the change.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				cl: clArg,
+				bot: {type: 'string', description: 'Optional: restrict the preview to a single bot.'}
+			},
+			required: ['cl'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'is_running',
+		description: 'Check whether a specific RoboMerge bot is currently running. Returns true or false.',
+		inputSchema: {
+			type: 'object',
+			properties: {bot: botArg},
+			required: ['bot'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'whoami',
+		description: 'Return the calling user\'s RoboMerge identity: username, display name, the RoboMerge tags their Okta groups resolved to, and the tag keys RoboMerge knows about. Use this to diagnose why a branch or operation is not visible.',
+		inputSchema: {type: 'object', properties: {}, additionalProperties: false},
+		annotations: READ
+	},
+	{
+		name: 'get_workspaces',
+		description: 'List the calling user\'s Perforce workspaces on a given server. The serverId identifies the PERFORCE SERVER to enumerate, not a user — the user is taken from the authenticated session.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				serverId: {type: 'string', description: 'Perforce server ID to enumerate workspaces on.'}
+			},
+			required: ['serverId'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'verify_backout',
+		description: 'Check whether a changelist can be backed out, without changing anything. Returns the file count and aggregated warnings. File paths, the changelist description, and the per-file list are deliberately not returned. Run this before execute_backout.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				cl: clArg,
+				serverId: {type: 'string', description: 'Optional: Perforce server ID the CL lives on.'}
+			},
+			required: ['cl'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'verify_stomp',
+		description: 'Check whether a blocked merge can be resolved by stomping the target files, without changing anything. Returns the files that would be overwritten, whether every remaining conflict is binary, and a Swarm URL when one applies. Stomping is only permitted when the remaining conflicts are all binary — read remainingAllBinary before calling execute_stomp. On a large changelist the result may come back in limited mode, without per-revision detail.',
+		inputSchema: {
+			type: 'object',
+			properties: {bot: botArg, node: nodeArg, cl: clArg, target: targetArg},
+			required: ['bot', 'node', 'cl', 'target'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'verify_unlock',
+		description: 'Check whether the exclusive file locks blocking a merge can be released, without changing anything. Returns the locked files with the user and workspace holding each, and whether the request is valid. Run this before execute_unlock.',
+		inputSchema: {
+			type: 'object',
+			properties: {bot: botArg, node: nodeArg, cl: clArg, target: targetArg},
+			required: ['bot', 'node', 'cl', 'target'],
+			additionalProperties: false
+		},
+		annotations: READ
+	},
+	{
+		name: 'node_op',
+		description: `Execute an operation on a RoboMerge branch (node). Available operations:
+
+- **pause**: Manually pause merges on a branch. Requires 'msg' (reason).
+- **unpause**: Resume a manually paused branch.
+- **retry**: Retry a blocked merge. Unblocks the branch and re-attempts the failed merge.
+- **reconsider**: Queue a changelist for re-evaluation. Requires 'cl'.
+- **acknowledge**: Acknowledge a conflict (marks it as seen, does not resolve). Requires 'cl'.
+- **unacknowledge**: Remove acknowledgement from a conflict. Requires 'cl'.
+
+GOVERNANCE: These operations affect merge pipelines across the organization. Pause/unpause affect all developers merging through the branch. Use with care.`,
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bot: botArg,
+				node: {type: 'string', description: "Branch/node name within the bot (e.g. 'Main')."},
+				operation: {
+					type: 'string',
+					description: 'Operation to execute.',
+					enum: Object.keys(NODE_OP_REQUIRES)
+				},
+				cl: {type: 'integer', minimum: MIN_CL, maximum: MAX_CL, description: 'Changelist number. Required for reconsider, acknowledge, unacknowledge.'},
+				msg: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for pause.'}
+			},
+			required: ['bot', 'node', 'operation'],
+			additionalProperties: false
+		},
+		annotations: WRITE
+	},
+	{
+		name: 'edge_op',
+		description: `Execute an operation on a RoboMerge edge (the merge path between two branches). Available operations:
+
+- **pause**: Manually pause merges on this edge. Requires 'msg' (reason).
+- **unpause**: Resume a manually paused edge.
+- **retry**: Retry a blocked edge merge.
+- **set_last_cl**: Force the last processed CL on an edge. Requires 'cl' and 'reason'. WARNING: This skips changelists — changes between the old and new CL will NOT be merged.
+- **set_gate_cl**: Set the gate CL for an edge. Requires 'cl' and 'reason'.
+- **set_temp_gate**: Hold this edge at a CL temporarily, without changing the configured gate. Requires 'cl' and 'reason'.
+- **remove_temp_gate**: Lift a temporary gate so merges resume from the configured gate. Requires 'reason'.
+
+GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to be silently skipped. Only use when you understand the implications.`,
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bot: botArg,
+				node: {type: 'string', description: 'Source branch/node name.'},
+				edge: {type: 'string', description: 'Target edge name (the branch being merged to).'},
+				operation: {
+					type: 'string',
+					description: 'Operation to execute.',
+					enum: Object.keys(EDGE_OP_REQUIRES)
+				},
+				cl: {type: 'integer', minimum: MIN_CL, maximum: MAX_CL, description: 'Changelist number. Required for set_last_cl, set_gate_cl and set_temp_gate.'},
+				msg: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for pause.'},
+				reason: {type: 'string', maxLength: MAX_TEXT, description: 'Reason. Required for set_last_cl, set_gate_cl, set_temp_gate and remove_temp_gate.'}
+			},
+			required: ['bot', 'node', 'edge', 'operation'],
+			additionalProperties: false
+		},
+		annotations: DESTRUCTIVE
+	},
+	{
+		name: 'execute_backout',
+		description: 'Back out a changelist. This submits a revert through RoboMerge\'s Perforce connection and changes the depot. Run verify_backout first and read its warnings. Backout may be disabled for the stream by bot or node policy, in which case this fails with the reason.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				cl: clArg,
+				serverId: {type: 'string', description: 'Optional: Perforce server ID the CL lives on.'}
+			},
+			required: ['cl'],
+			additionalProperties: false
+		},
+		annotations: DESTRUCTIVE
+	},
+	{
+		name: 'execute_stomp',
+		description: 'Resolve a blocked merge by overwriting the target files with the source revisions, then submit. This discards work committed to the target branch and cannot be undone through RoboMerge. Run verify_stomp first: this refuses unless every remaining conflict is binary, and the authors of the overwritten changes are notified. Only the target files listed by verify_stomp are affected.',
+		inputSchema: {
+			type: 'object',
+			properties: {bot: botArg, node: nodeArg, cl: clArg, target: targetArg},
+			required: ['bot', 'node', 'cl', 'target'],
+			additionalProperties: false
+		},
+		annotations: DESTRUCTIVE
+	},
+	{
+		name: 'execute_unlock',
+		description: 'Release the exclusive file locks blocking a merge. This revokes locks held by other users on their own workspaces, so their in-progress edits can no longer be submitted against those files. Run verify_unlock first to see who holds them.',
+		inputSchema: {
+			type: 'object',
+			properties: {bot: botArg, node: nodeArg, cl: clArg, target: targetArg},
+			required: ['bot', 'node', 'cl', 'target'],
+			additionalProperties: false
+		},
+		annotations: DESTRUCTIVE
+	},
+	{
+		name: 'create_shelf',
+		description: 'Shelve a blocked merge into one of the caller\'s own Perforce workspaces so the conflict can be resolved by hand. The workspace must belong to the caller and match the target stream: read serverID from get_branch, pass it to get_workspaces, and choose from those. Fails when the node has no conflicts.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				bot: botArg,
+				node: nodeArg,
+				cl: clArg,
+				target: targetArg,
+				workspace: {type: 'string', description: "One of the caller's own workspaces, from get_workspaces."},
+				skipAfterShelf: {
+					type: 'boolean',
+					description: 'Also skip the changelist on this edge once the shelf is created. This leaves the change unmerged, so the shelf is the only remaining record of it.'
+				}
+			},
+			required: ['bot', 'node', 'cl', 'target', 'workspace'],
+			additionalProperties: false
+		},
+		annotations: WRITE
+	}
+]
+
+export function findTool(name: string): MCPTool | undefined {
+	return MCP_TOOLS.find(t => t.name === name)
+}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Arg } from '../common/args'
+import { MCPMode, parseBootMode } from './mcp-mode'
 
 // Boot args read by both the watchdog/web process (roboserver.ts) and the bot
 // process (robo.ts). Two literals for one flag drift: helpPageURL had already
@@ -41,10 +42,18 @@ export const PREVIEW_ONLY_ARG: Arg<boolean> = {
 	dflt: false
 }
 
+export const MCP_MODE_ARG: Arg<MCPMode> = {
+	match: /^-mcpMode=(.+)$/,
+	parse: str => parseBootMode(str),
+	env: 'ROBO_MCP_MODE',
+	dflt: 'full'
+}
+
 export const SHARED_ARGS: {[param: string]: Arg<any>} = {
 	behindLoadBalancer: BEHIND_LOAD_BALANCER_ARG,
 	devMode: DEV_MODE_ARG,
 	helpPageURL: HELP_PAGE_URL_ARG,
 	ignoreUnknownTargets: IGNORE_UNKNOWN_TARGETS_ARG,
+	mcpMode: MCP_MODE_ARG,
 	previewOnly: PREVIEW_ONLY_ARG
 }

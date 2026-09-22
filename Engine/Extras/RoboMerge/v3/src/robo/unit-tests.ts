@@ -8,6 +8,7 @@ import { runTests as gate_runTests } from './gate';
 import { runTests as integrationCollisionLog_runTests } from './integration-collision-log-tests';
 import { runTests as ipcVisibility_runTests } from './ipc-visibility-tests';
 import { runTests as graph_runTests } from './graph';
+import { runTests as mcp_runTests } from './mcp-tests';
 import { runTests as nodeRename_runTests } from './node-rename-tests';
 import { runTests as sharedArgs_runTests } from './shared-args-tests';
 import { runTests as notifications_runTests } from './notifications';
@@ -29,6 +30,7 @@ const tests = [
 	backout_restore_runTests,
 	backout_runTests,
 	blockage_ops_runTests,
+	mcp_runTests,
 	tweakables_runTests,
 	integrationCollisionLog_runTests,
 	ipcVisibility_runTests,
