@@ -20,25 +20,6 @@
 
 static const FName NAME_IsLooseMetadata = TEXT("IsLoose");
 
-/**
- * Returns true if any node in the hierarchy of the given property node is an array element.
- */
-static bool IsUnderArray(const FPropertyNode* InNode)
-{
-	const FPropertyNode* CurrentNode = InNode;
-	while (CurrentNode)
-	{
-		if (CurrentNode->GetArrayIndex() != INDEX_NONE)
-		{
-			return true;
-		}
-
-		CurrentNode = CurrentNode->GetParentNode();
-	}
-
-	return false;
-}
-
 FDetailItemNode::FDetailItemNode(const FDetailLayoutCustomization& InCustomization, TSharedRef<FDetailCategoryImpl> InParentCategory, TAttribute<bool> InIsParentEnabled, TSharedPtr<IDetailGroup> InParentGroup)
 	: Customization( InCustomization )
 	, ParentCategory( InParentCategory )
@@ -202,16 +183,16 @@ void FDetailItemNode::InitPropertyEditor()
 		const bool bSaveState = false;
 
 		// Prefer the property node's own Expanded flag, which is restored per-element
-		// (with array indices) by RestoreAllExpandedItems() and avoids key collisions.
+		// (with array indices) by RestoreAllExpandedItems().
 		bool bExpanded = Customization.GetPropertyNode()->HasNodeFlags(EPropertyNodeFlags::Expanded);
 
-		// For non-array-element struct properties, fall back to ExpandedDetailNodes if the
-		// property node flag is not set. This is needed because some editor contexts (e.g. the
-		// Workspace Editor) may not have fully restored property node flags at this point.
-		// We skip this fallback for array elements because ExpandedDetailNodes uses
-		// Property->GetFName() as key, which is shared across all elements of a struct array,
-		// causing a key collision that corrupts individual element expansion states.
-		if (!bExpanded && !IsUnderArray(Customization.GetPropertyNode().Get()))
+		// Fall back to ExpandedDetailNodes if the property node flag is not set. This covers editor
+		// contexts (e.g. the Workspace Editor) that may not have fully restored property node flags
+		// at this point, and rows whose expansion is keyed off an unstable struct - a property bag's
+		// generated struct is named after a hash of its layout, so the node flags saved under it are
+		// orphaned as soon as that layout changes. Expansion keys carry the container index chain,
+		// so elements of the same array no longer collide here.
+		if (!bExpanded)
 		{
 			bExpanded = ParentCategory.Pin()->GetSavedExpansionState(*this);
 		}
