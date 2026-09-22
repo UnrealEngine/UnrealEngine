@@ -997,6 +997,9 @@ bool UMaterialInterface::IsReadyForFinishDestroy()
 {
 	bool bIsReady = Super::IsReadyForFinishDestroy();
 	bIsReady = bIsReady && ParentRefFence.IsFenceComplete(); 
+#if WITH_EDITOR
+	bIsReady = bIsReady && UE::MaterialInterface::Private::AreShaderMapUpdatesComplete();
+#endif
 	return bIsReady;
 }
 

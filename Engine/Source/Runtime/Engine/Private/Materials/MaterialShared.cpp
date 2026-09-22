@@ -60,6 +60,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Shader/Preshader2.h"
 #include "Shader/PreshaderEvaluate.h"
+#include "Templates/Atomic.h"
 #include "UObject/ICookInfo.h"
 #endif
 #if WITH_ODSC
@@ -5970,8 +5971,18 @@ void SetShaderMapsOnMaterialResources_RenderThread(FRHICommandListImmediate& RHI
 
 #if WITH_EDITOR
 
+static TAtomic<uint32> GPendingMaterialShaderMapUpdates{0};
+
+bool UE::MaterialInterface::Private::AreShaderMapUpdatesComplete()
+{
+	return GPendingMaterialShaderMapUpdates.Load() == 0;
+}
+
 void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate)
 {
+    // Proxies can register after this point, so a snapshot of their parents cannot protect the later render-thread scan.
+	++GPendingMaterialShaderMapUpdates;
+	
 	for (const auto& It : MaterialsToUpdate)
 	{
 		FMaterial* Material = It.Key;
@@ -5992,42 +6003,10 @@ void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMateri
 	[InMaterialsToUpdate = MaterialsToUpdate](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		SetShaderMapsOnMaterialResources_RenderThread(RHICmdList, InMaterialsToUpdate);
+		// Release resource references before allowing their owners to finish destruction.
+		InMaterialsToUpdate.Empty();
+		--GPendingMaterialShaderMapUpdates;
 	});
-
-	// The parent material of some material in GetMaterialRenderProxyMap may be destroyed before SetShaderMapsOnMaterialResources_RenderThread
-	// executes. Iterate over all materials in the proxy map and bump their parent fences so that their IsReadyForFinishDestroy() will return false
-	// until the fence executes, which is after the RT task above completes.
-	// This guarantees that the parents of all materials in GetMaterialRenderProxyMap are safe from deletion while the RT task executes.
-	// Each parent is fenced at most once. Every fence below targets the single render command enqueued above and BeginFence overwrites the
-	// fence's completion task, so fencing a parent that another proxy already reached leaves identical state for a lot more work: unfiltered,
-	// the walk costs one fence per (proxy, ancestor) pair, which in a loaded editor world is tens of thousands of fences per call. Parents are
-	// shared by many proxies, so the unique set is orders of magnitude smaller than the map itself.
-	// Bundling keeps the cost flat regardless of how large that unique set turns out to be: with a bundle open each BeginFence just adopts the
-	// shared event instead of allocating a task and enqueuing its own render command. The bundle is flushed after the command enqueued above,
-	// so the ordering the fences rely on is unchanged.
-	StartRenderCommandFenceBundler();
-	{
-		FScopeLock Locker(&FMaterialRenderProxy::GetMaterialRenderProxyMapLock());
-		TSet<UMaterialInterface*> FencedParents;
-		for (FMaterialRenderProxy* Proxy : FMaterialRenderProxy::GetMaterialRenderProxyMap())
-		{
-			UMaterialInstance* MI = Cast<UMaterialInstance>(Proxy->GetMaterialInterface());
-			while (MI && MI->Parent)
-			{
-				bool bAlreadyFenced = false;
-				FencedParents.Add(MI->Parent, &bAlreadyFenced);
-				if (bAlreadyFenced)
-				{
-					// Whoever fenced this parent also walked the rest of the chain above it.
-					break;
-				}
-
-				MI->Parent->ParentRefFence.BeginFence();
-				MI = Cast<UMaterialInstance>(MI->Parent);
-			}
-		}
-	}
-	StopRenderCommandFenceBundler();
 }
 
 #endif // WITH_EDITOR

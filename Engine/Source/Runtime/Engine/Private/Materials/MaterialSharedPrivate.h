@@ -44,6 +44,9 @@ class UMaterialExpressionCustom;
 namespace UE::MaterialInterface::Private
 {
 
+/** Whether queued shader-map updates have finished accessing material interfaces during destruction. */
+bool AreShaderMapUpdatesComplete();
+
 /** Record the instance-specific cook dependencies (config, hlsl) from the resources for a UMaterialInterface. */
 void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
 	TConstArrayView<FMaterialResourceForCooking> Resources);
