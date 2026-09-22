@@ -13,6 +13,8 @@
 #if UE_STATS_ALLOW_PER_THREAD_IGNORELIST
 namespace UE::Stats::Private
 {
+	std::atomic<uint64> GStatIgnoreBloomBits{~uint64{0}};
+
 	// The text representation of the thread names are what we match in the config.
 	// This let's us avoid exposing ETaskTag in any public facing API and restrict which threads
 	// stats can be ignored on.
@@ -36,8 +38,15 @@ namespace UE::Stats::Private
 		void Initialize(TMap<uint32, ETaskTag>&& InIgnoreMap)
 		{
 			check(!bInitialized);
+			uint64 BloomBits = 0;
+			for (const TPair<uint32, ETaskTag>& Pair : InIgnoreMap)
+			{
+				BloomBits |= GetStatIgnoreBloomMask(Pair.Key);
+			}
 			IgnoreMap = MoveTemp(InIgnoreMap);
 			bInitialized.store(true, std::memory_order_release);
+			// Publish the inverted filter once, after the map is ready. No scopes are ignored until this point.
+			GStatIgnoreBloomBits.store(~BloomBits, std::memory_order_release);
 		}
 
 		inline bool IsStatOrGroupIgnored(uint32 StatNameHash, uint32 GroupNameHash)
@@ -69,6 +78,11 @@ namespace UE::Stats::Private
 		TMap<uint32, ETaskTag> IgnoreMap;
 		std::atomic_bool bInitialized = false;
 	};
+
+	bool IsStatOrGroupIgnoredOnCurrentThreadSlow(uint32 StatNameHash, uint32 GroupNameHash)
+	{
+		return FStatIgnoreList::Get().IsStatOrGroupIgnored(StatNameHash, GroupNameHash);
+	}
 
 } // namespace UE::Stats::Private
 
@@ -136,10 +150,6 @@ namespace UE::Stats
 		Private::FStatIgnoreList::Get().Initialize(MoveTemp(IgnoreMap));
 	}
 
-	bool IsStatOrGroupIgnoredOnCurrentThread(uint32 StatNameHash, uint32 GroupNameHash)
-	{
-		return Private::FStatIgnoreList::Get().IsStatOrGroupIgnored(StatNameHash, GroupNameHash);
-	}
 } // namespace UE::Stats
 
 #endif // UE_STATS_ALLOW_PER_THREAD_IGNORELIST
