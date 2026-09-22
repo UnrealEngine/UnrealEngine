@@ -1906,7 +1906,7 @@ int32 FReferenceChainSearch::PrintResults(TFunctionRef<bool(FCallbackParams& Par
 			{
 #if !NO_LOGGING
 				GWarn->CategorizedLogf(LogReferenceChain.GetCategoryName(), InVerbosityForPrint,
-					TEXT("%s%s is not currently reachable but it does have %d refcount set."), *GetObjectFlags(ObjInfo), *ObjInfo.GetFullName(), ObjInfo.GetRefCount());
+					TEXT("%s%s is not currently reachable but it does have %d refcount set. This could be due to stray FGCObjects or TStrongObjectPtrs holding onto the object."), *GetObjectFlags(ObjInfo), *ObjInfo.GetFullName(), ObjInfo.GetRefCount());
 #endif
 			}
 			else
@@ -2207,6 +2207,10 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 			}
 		}
 
+		if (PathToCulprit.IsEmpty())
+		{
+			PathToCulprit = "<no path>";
+		}
 		Paths.Add(PathToCulprit);
 
 #if DO_ENSURE
