@@ -6,6 +6,7 @@
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyArrayElementDragDropOp.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyElementWarning.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyViewModel.h"
+#include "ModularRigController.h"
 #include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
 #include "Editor/SRigConnectorTargetWidget.h"
 #include "Framework/Application/MenuStack.h"
@@ -734,7 +735,14 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateConnectorActionButtons()
 						{
 							if (const TSharedPtr<UE::ControlRigEditor::FModularRigHierarchyViewModel> ViewModel = GetViewModel())
 							{
-								ViewModel->ResolveConnector(ConnectorKey, Selected);
+								if (UModularRigController* Controller = ViewModel->GetModularRigController())
+								{
+									const TArray<FRigElementKey> Targets = Controller->FilterTargetsForConnector(ConnectorKey, Selected);
+									if (!Targets.IsEmpty())
+									{
+										ViewModel->ResolveConnector(ConnectorKey, Targets);
+									}
+								}
 							}
 						}
 					}
