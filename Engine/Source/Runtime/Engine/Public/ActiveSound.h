@@ -323,6 +323,15 @@ public:
 	ENGINE_API void ClearAudioComponent();
 	ENGINE_API void SetAudioComponent(const FActiveSound& ActiveSound);
 	ENGINE_API void SetAudioComponent(const UAudioComponent& Component);
+	/**
+	 * Takes an audio component identity with no UAudioComponent behind it, for a sound a caller starts straight on the device.
+	 * InAudioComponentID must come from UAudioComponent::AudioComponentIDCounter so it cannot collide with a real component's, and must not be zero.
+	 * Every path resolving the component from the id through UAudioComponent::GetAudioComponentFromID tolerates finding none.
+	 * The id also stands in for the owner: OwnerID is derived from it with the high bit set, so an owner-limited USoundConcurrency rule
+	 * gets a bucket per componentless sound the way an actor-owned one gets a bucket per actor, and can never share one with an actor.
+	 * OwnerKey stays unset, so GetOwner still resolves to nothing.
+	 */
+	UE_INTERNAL ENGINE_API void SetComponentlessAudioComponentID(uint64 InAudioComponentID, FName InAudioComponentName);
 	ENGINE_API void SetOwner(const AActor* Owner);
 	ENGINE_API FString GetAudioComponentName() const;
 	ENGINE_API FString GetOwnerName() const;

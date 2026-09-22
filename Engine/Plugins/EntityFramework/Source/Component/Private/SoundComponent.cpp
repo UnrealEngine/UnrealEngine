@@ -1,26 +1,114 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SoundComponent.h"
 
+#include "Audio/MassEngineActiveSoundFragments.h"
 #include "AudioDevice.h"
+#include "Components/AudioComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #include "Entity.h"
-#include "EntityTypedElementSupport.h"
+#include "EntityMassHelper.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/GameStateBase.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
+#include "SceneGraphMassCVarNames.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundConcurrency.h"
+#include "SoundProxyActor.h"
+#include "StructUtils/InstancedStruct.h"
 #include "TransformEntityComponent.h"
 #include "SceneGraph.sound_component.gen.ipp"
 #include "VersePredicts.h"
 #include "VerseVM/VVMNames.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundComponent)
+namespace UE::SceneGraphConfig
+{
+	static bool bMassAudioEnabled = false;
+
+	static FAutoConsoleVariableRef CVarMassAudioEnabled(
+		MassAudioEnabledCVarName, bMassAudioEnabled,
+		TEXT("Present SceneGraph sounds through Mass audio entities instead of a UAudioComponent. ")
+		TEXT("Applies to sounds initialized after the change, in game worlds only."));
+
+#if !UE_BUILD_SHIPPING
+	static bool bMassAudioForceProxyActor = false;
+
+	static FAutoConsoleVariableRef CVarMassAudioForceProxyActor(
+		TEXT("SceneGraph.Mass.Audio.Debug.ForceProxyActor"), bMassAudioForceProxyActor,
+		TEXT("Debug: game-world sounds take the proxy actor presentation editor worlds use, to measure the actor cost against the other two. ")
+		TEXT("Applies to sounds initialized after the change."));
+#endif // !UE_BUILD_SHIPPING
+} // UE::SceneGraphConfig
 
 namespace verse
 {
 	SOUND_COMPONENT_IMPL()
+
+	/** The fragments and the const shared assets as last handed to Mass, which is also what the next publish compares against. */
+	struct sound_component::FPublishedAudioFragments
+	{
+		FMassActiveSoundFragment Audio;
+		/** Written in place by the parameter setters, since a MetaSound value arrives one property at a time and every publish hands over the whole set. */
+		FMassActiveSoundParametersFragment Parameters;
+		FMassActiveSoundAssetsFragment Assets;
+	};
+
+	sound_component::sound_component() = default;
+	sound_component::~sound_component() = default;
+
+	sound_component::EPresentation sound_component::DecidePresentation() const
+	{
+		// bWantsImplementation clear means an actor bridge already presents this sound, so nothing here presents it a second time.
+		if (!bWantsImplementation.Get())
+		{
+			return EPresentation::None;
+		}
+
+		// A level-loaded entity initializes before AddedToScene assigns its world, so fall back to its level.
+		// OwningWorld, not the outer: a streamed sublevel is outered to its own package world, which has no net driver.
+		const UWorld* World = GetWorld();
+		if (!World)
+		{
+			if (const ULevel* Level = GetTypedOuter<ULevel>())
+			{
+				World = Level->OwningWorld ? Level->OwningWorld.Get() : Level->GetTypedOuter<UWorld>();
+			}
+		}
+
+		// With no world there is nothing to read the kind of world from, and the ownerless component is the presentation that assumes the least about one.
+		if (!World)
+		{
+			return EPresentation::AudioComponent;
+		}
+
+		// An editor world keeps the actor: USceneComponent::CreateSpriteComponent gives the editor sprite only to a component with an owner,
+		// and that sprite is the only thing a sound has to click in a viewport.
+		if (!World->IsGameWorld())
+		{
+			return EPresentation::ProxyActor;
+		}
+
+#if !UE_BUILD_SHIPPING
+		if (UE::SceneGraphConfig::bMassAudioForceProxyActor)
+		{
+			return EPresentation::ProxyActor;
+		}
+#endif // !UE_BUILD_SHIPPING
+
+		// A dedicated server has nothing to hear.
+		if (World->GetNetMode() == NM_DedicatedServer)
+		{
+			return EPresentation::None;
+		}
+
+		return UE::SceneGraphConfig::bMassAudioEnabled && UE::SceneGraphAPI::Mass::IsMassEnabled() ? EPresentation::Mass : EPresentation::AudioComponent;
+	}
 
 	void sound_component::OnInitializedInternal()
 	{
@@ -28,10 +116,37 @@ namespace verse
 
 		// TODO: Do we want to do validation that the sound has spatialization enabled if the transform is added?
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
+		checkf(TransformComponent.IsValid(), TEXT("This sound component is expecting a transform component"));
+
+		Presentation = DecidePresentation();
+		if (Presentation == EPresentation::Mass)
+		{
+			// Published before the entity exists so the fragments, reflected properties included, ride its creation instead of a later archetype move.
+			// A pre-scene publish raises no signal, so the whole parameter set costs one write instead of a write and a signal per property.
+			PublishedAudioFragments = MakeUnique<FPublishedAudioFragments>();
+			for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
+			{
+				if (const FProperty* Prop = *It)
+				{
+					UpdatePropertyOnPresentation(*Prop);
+				}
+			}
+
+			// This one publish is unconditional, unlike the ones that follow it: the entity has no fragments yet, so there is nothing for a comparison to find unchanged.
+			FPublishedAudioFragments& Fragments = *PublishedAudioFragments;
+			FillAudioFragments(Fragments.Audio, Fragments.Assets);
+			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), Fragments.Audio, Fragments.Parameters);
+			UE::SceneGraphAPI::Mass::AddConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
+
+			// The queue is the consumer's to drain, so what has been handed over must not be handed over twice.
+			Fragments.Parameters.PendingTriggers.Reset();
+		}
 	}
 
 	void sound_component::OnUninitializingInternal()
 	{
+		PublishedAudioFragments.Reset();
+		Presentation = EPresentation::None;
 		TransformComponent.Reset();
 
 		Super::OnUninitializingInternal();
@@ -43,57 +158,62 @@ namespace verse
 
 		const TNotNull<UWorld*> World = GetWorldChecked();
 
-		// Consumes the finalized entity transform right after the TransformComputation graph
-		if (TransformComponent.IsValid())
+		if (Presentation == EPresentation::Mass)
 		{
-			FUpdateDependencies Deps;
-			Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
-			UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(World).RegisterObject(this, &sound_component::UpdateTransform, Deps);
+			// The fragments were published at initialization, and the SceneGraph transform flush writes FTransformFragment,
+			// so no update connector is registered: TransformChanged carries the moves instead.
+			// Disabling SceneGraph.CreateMassEntity in between leaves the sound with neither fragments nor a UAudioComponent.
+			ensureMsgf(UE::SceneGraphAPI::Mass::IsMassEnabled()
+				, TEXT("SceneGraph.CreateMassEntity was disabled after sound '%s' chose its Mass presentation")
+				, *GetPathName());
+
+			// The manual OnReps are the same ones the component presentations below run, and for the same reason.
+			// Between them they republish everything scene entry can have moved, including the sound asset, which only resolves once the entity has its world.
+			OnRep_Enabled();
+			OnRep_StartCounter();
+			return;
 		}
 
-		const bool bIsDedicatedServer = World->GetNetMode() == NM_DedicatedServer;
+		// Consumes the finalized entity transform right after the TransformComputation graph
+		FUpdateDependencies Deps;
+		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+		UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(World).RegisterObject(this, &sound_component::UpdateTransform, Deps);
 
-		// SpawnActor() will fail if the world is tearing down (i.e. editor shutdown)
-		if (bWantsImplementation.Get() && !bIsDedicatedServer && !World->bIsTearingDown)
+		// A dedicated server and an actor-bridged sound present nothing at all.
+		// A world that is tearing down (i.e. editor shutdown) can neither register a new component nor spawn an actor.
+		if (Presentation == EPresentation::None || World->bIsTearingDown)
 		{
-			FActorSpawnParameters SpawnParameters;
-			SpawnParameters.ObjectFlags = RF_Transient; // Make sure this actor is not part of the undo redo (default value is RF_Transitional)
-#if WITH_EDITOR
-			SpawnParameters.bHideFromSceneOutliner = true;
-#endif // WITH_EDITOR
+			return;
+		}
 
-			SpawnParameters.CustomPreSpawnInitialization = [](AActor* SpawnedActor)
+		if (Presentation == EPresentation::ProxyActor)
+		{
+			CreateProxyActor(World);
+		}
+		else
+		{
+			CreateOwnerlessAudioComponent(World);
+		}
+
+		// push all properties to the audio component
+		if (GetAudioComponent())
+		{
+			for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
 			{
-				ASoundProxyActor* Proxy = Cast<ASoundProxyActor>(SpawnedActor);
-			};
-
-			SoundProxy = Cast<ASoundProxyActor>(World->SpawnActor(ASoundProxyActor::StaticClass(), nullptr, SpawnParameters));
-			check(SoundProxy);
-			CreateProxySoundComponent(SoundProxy);
-#if WITH_EDITOR
-			SoundProxy->SelectionEntity = Entity;
-#endif // WITH_EDITOR
-
-			// push all properties to the audio component
-			if (SoundProxy && SoundProxy->GetAudioComponent())
-			{
-				for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
+				if (const FProperty* Prop = *It)
 				{
-					if (FProperty* Prop = *It)
-					{
-						UpdatePropertyOnAudioComponent(*Prop);
-					}
+					UpdatePropertyOnPresentation(*Prop);
 				}
 			}
-			
-			if (GetWorldChecked()->IsGameWorld())
-			{
-				// When switching from relevant, to not relevant, to relevant again, OnRep are not called if their values didn't change, unless 
-				// replicated properties are set to REPNOTIFY_Always. Our replicated properties are defined in verse. So instead we manually call
-				// the OnRep to make sure the client state matches the server state.
-				OnRep_Enabled();
-				OnRep_StartCounter();
-			}
+		}
+
+		if (World->IsGameWorld())
+		{
+			// When switching from relevant, to not relevant, to relevant again, OnRep are not called if their values didn't change, unless
+			// replicated properties are set to REPNOTIFY_Always. Our replicated properties are defined in verse. So instead we manually call
+			// the OnRep to make sure the client state matches the server state.
+			OnRep_Enabled();
+			OnRep_StartCounter();
 		}
 	}
 
@@ -124,38 +244,50 @@ namespace verse
 			FExecutionManager::Get().Unregister(UpdateTransformConnector);
 		}
 
+		if (Presentation == EPresentation::Mass)
+		{
+			// Serves the component-only removal, where the entity stays: stripping the authored fragments dispatches the audio destroy observers, which stop the sound.
+			// When the whole entity leaves, entity::RemovingFromScene has already marked its Mass entity pending destroy, so this call is a no-op.
+			// DestroyMassEntity then stops the sound.
+			if (entity* OwningEntity = GetEntity())
+			{
+				UE::SceneGraphAPI::Mass::RemoveElements<FMassActiveSoundFragment, FMassActiveSoundParametersFragment, FMassActiveSoundAssetsFragment>(OwningEntity);
+			}
+			// A setter arriving before the entity leaves the scene must not republish onto the stripped entity.
+			PublishedAudioFragments.Reset();
+		}
+
+		// The proxy owns its audio component, so destroying the actor is what takes that component with it.
 		if (SoundProxy)
 		{
 			GetWorldChecked()->DestroyActor(SoundProxy.Get());
 			SoundProxy = nullptr;
 		}
 
-#if WITH_EDITOR
-		if (SelectedCorrespondingActor && SelectedCorrespondingActor->IsUnreachable())
+		if (AudioComponent)
 		{
-			SelectedCorrespondingActor = nullptr;
+			AudioComponent->DestroyComponent();
+			AudioComponent = nullptr;
 		}
-#endif	// WITH_EDITOR
 
 		component::OnRemovingFromSceneInternal();
 	}
 
 #if WITH_EDITOR
-	void sound_component::SetHiddenInEditor(bool bHidden)
+	void sound_component::SetHiddenInEditor(const bool bHidden)
 	{
+		// Only the proxy actor path has anything to hide: the other presentations draw nothing in a viewport.
 		if (SoundProxy)
 		{
 			SoundProxy->SetIsTemporarilyHiddenInEditor(bHidden);
 		}
 	}
-	
-	void sound_component::SetRenderAsSelected(bool bSelected)
+
+	void sound_component::SetRenderAsSelected(const bool bSelected)
 	{
 		if (SoundProxy)
 		{
-			SoundProxy->bRenderSelected = bSelected;
-			SoundProxy->PushSelectionToProxies();
-			SoundProxy->MarkComponentsRenderStateDirty();
+			SoundProxy->SetRenderSelected(bSelected);
 		}
 	}
 
@@ -199,7 +331,7 @@ namespace verse
 		{
 			return;
 		}
-		
+
 		Enabled.Set(true, this);
 		if (AutoPlay.Get())
 		{
@@ -215,10 +347,10 @@ namespace verse
 		{
 			return;
 		}
-		
+
 		Enabled.Set(false, this);
 		Stop();
-		
+
 		OnRep_Enabled();
 	}
 
@@ -228,32 +360,123 @@ namespace verse
 		{
 			return TOptional<EVerseTrue>{EVerseTrue::Value};
 		}
-		
+
 		return TOptional<EVerseTrue>{};
 	}
 
-
-	void sound_component::FireTrigger(FName InTriggerName, uint64 InNumTimesToTrigger)
+	void sound_component::FillAudioFragments(FMassActiveSoundFragment& OutAudio, FMassActiveSoundAssetsFragment& OutAssets) const
 	{
-		UAudioComponent* AudioComponent = nullptr;
-		if(SoundProxy)
+		// Enabled folds into the play state, the way light_component folds it into bAffectsWorld: a disabled sound keeps its fragments and stays silent.
+		OutAudio.PlayState = (Enabled.Get() && bPlaying) ? EMassActiveSoundPlayState::Playing : EMassActiveSoundPlayState::Stopped;
+
+		// The epoch magnitude is the write version of bPlaying, and its sign is the value PlayState above already carries.
+		// The version lets a second Play restart a sound the consumer believes is still playing, as OnRep_StartCounter tells two plays apart.
+		OutAudio.PlayEpoch = static_cast<uint32>(FMath::Abs(bPlaying.GetEpoch()));
+
+		// The volume, pitch and priority multipliers stay at their UAudioComponent defaults: sound_component authors none of them.
+		OutAssets.Sound = GetSound();
+	}
+
+	void sound_component::PublishAudioFragments()
+	{
+		if (!PublishedAudioFragments)
 		{
-			AudioComponent = SoundProxy->GetAudioComponent();
-		}
-			
-		if (!AudioComponent)
-		{
-			return; // failed
+			return;
 		}
 
-		for (uint64 i = 0; i < InNumTimesToTrigger; ++i)
+		FMassActiveSoundFragment Audio;
+		FMassActiveSoundAssetsFragment Assets;
+		FillAudioFragments(Audio, Assets);
+
+		// Unchanged values stop here, as the light path stops them: only what moved is worth an archetype write and a signal.
+		const bool bAudioChanged = !(PublishedAudioFragments->Audio == Audio);
+		const bool bAssetsChanged = !(PublishedAudioFragments->Assets == Assets);
+
+		if (bAudioChanged)
 		{
-			AudioComponent->SetTriggerParameter(InTriggerName);
+			PublishedAudioFragments->Audio = Audio;
+			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), PublishedAudioFragments->Audio);
+		}
+		if (bAssetsChanged)
+		{
+			PublishedAudioFragments->Assets = Assets;
+			// A const shared fragment is swapped for the interned value of the new set rather than written in place.
+			// Silent: no audio observer watches the assets type, and the next start reads the swapped value.
+			UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(PublishedAudioFragments->Assets), nullptr
+				, EMassSharedFragmentSwapNotification::Silent);
+		}
+
+		// A new asset alone raises nothing: a sound already playing keeps playing the old one, exactly as the UAudioComponent path leaves its component alone.
+		// Before scene entry the entity has no Mass state to signal, and its creation consumes the fragments as just published.
+		if (bAudioChanged && IsInScene().IsSet())
+		{
+			UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), UE::Mass::Signals::ActiveSoundPlaybackChanged);
+		}
+	}
+
+	void sound_component::PublishAudioParameters()
+	{
+		if (!PublishedAudioFragments)
+		{
+			return;
+		}
+
+		UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), PublishedAudioFragments->Parameters);
+
+		// The queue is the consumer's to drain, so what has been handed over must not be handed over twice.
+		PublishedAudioFragments->Parameters.PendingTriggers.Reset();
+
+		// Before scene entry the entity has no Mass state to signal, and its creation consumes the fragments as just published.
+		if (IsInScene().IsSet())
+		{
+			UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), UE::Mass::Signals::ActiveSoundParametersChanged);
+		}
+	}
+
+	UAudioComponent* sound_component::GetAudioComponent() const
+	{
+		// The two component-bearing presentations differ only in who owns the component, which is what every caller below is spared by reading it here.
+		return SoundProxy ? SoundProxy->GetAudioComponent() : AudioComponent.Get();
+	}
+
+	void sound_component::FireTrigger(const FName InTriggerName, const uint64 InNumTimesToTrigger)
+	{
+		if (Presentation == EPresentation::Mass)
+		{
+			if (!PublishedAudioFragments)
+			{
+				return; // failed
+			}
+
+			// One queue entry per firing: a trigger is an event, and collapsing repeats would lose firings.
+			for (uint64 i = 0; i < InNumTimesToTrigger; ++i)
+			{
+				PublishedAudioFragments->Parameters.PendingTriggers.Add(InTriggerName);
+			}
+
+			// A refresh that found the trigger epoch unmoved fires nothing, and an empty queue is not worth a signal.
+			if (InNumTimesToTrigger > 0)
+			{
+				PublishAudioParameters();
+			}
+		}
+		else
+		{
+			UAudioComponent* PresentedAudioComponent = GetAudioComponent();
+			if (!PresentedAudioComponent)
+			{
+				return; // failed
+			}
+
+			for (uint64 i = 0; i < InNumTimesToTrigger; ++i)
+			{
+				PresentedAudioComponent->SetTriggerParameter(InTriggerName);
+			}
 		}
 
 		TriggerEvent.Broadcast(InTriggerName, InNumTimesToTrigger);
 	}
-	
+
 	template <typename T, typename PropertyType>
 	TOptional<T> TryGetValue(const FProperty& Property, TNotNull<UObject*> Container)
 	{
@@ -269,64 +492,16 @@ namespace verse
 		return Result;
 	}
 
-	void sound_component::UpdatePropertyOnAudioComponent(const FProperty& InProperty)
+	bool sound_component::TryBuildParameterFromProperty(const FName InParameterName, const FProperty& InProperty, FAudioParameter& OutParameter)
 	{
-		UAudioComponent* AudioComponent = nullptr;
-		if (SoundProxy)
-		{
-			AudioComponent = SoundProxy->GetAudioComponent();
-		}
-		
-		if (!AudioComponent)
-		{
-			return; // failed
-		}
-
-		bool bWasUnmangled = false;
-		FString UnmangledName = Verse::Names::Private::UnmangleCasedName(InProperty.GetFName(), &bWasUnmangled);
-
-		if (!bWasUnmangled)
-		{
-			return;
-		}
-
-		// Handle metasound triggers
-		// leading "___" indicates a metasound trigger
-		if (UnmangledName.RemoveFromStart("___"))
-		{
-			if (const TOptional<int64> Int64Val = TryGetValue<int64, FInt64Property>(InProperty, this))
-			{
-				FTriggerEntry& Trigger = ActiveTriggers.FindOrAdd(UnmangledName, FTriggerEntry(UnmangledName));
-				
-				// Both epochs are allowed to overflow; treat them as modulo-2^64 counters.
-				const uint64 ServerEpochUnsigned = uint64(Int64Val.GetValue());
-				const uint64 LocalEpochUnsigned = uint64(Trigger.LocalEpoch);
-				const uint64 TimesToFire = ServerEpochUnsigned - LocalEpochUnsigned;
-
-				// Assuming a sane number of triggers; if TimesToFire is in the upper half of the uint64 range
-				// it would mean the local epoch was ahead of the server.
-				// This should be impossible (and very expensive if we let it happen).
-				// To mitigate, we treat this case as a client-ahead error and ignore the update.
-				constexpr uint64 Uint64HalfRange = 0x8000000000000000ULL;
-				if (ensure(TimesToFire < Uint64HalfRange))
-				{
-					FireTrigger(Trigger.CachedFName, TimesToFire);
-				}
-				
-				Trigger.LocalEpoch = Int64Val.GetValue();
-			}
-			
-			return;
-		}
-		
 		// handle arrays of properties
 		if (const FArrayProperty* ArrayProperty = CastField<const FArrayProperty>(&InProperty))
 		{
 			FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayProperty->ContainerPtrToValuePtr<void>(this));
-			int32 Num = ArrayHelper.Num();
+			const int32 Num = ArrayHelper.Num();
 
 			// property: object
-			if(const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(ArrayProperty->Inner))
+			if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(ArrayProperty->Inner))
 			{
 				TArray<UObject*> Values;
 				for (int32 i = 0; i < Num; ++i)
@@ -343,76 +518,150 @@ namespace verse
 						}
 					}
 				}
-				AudioComponent->SetObjectArrayParameter(FName(UnmangledName), Values);
+				OutParameter = FAudioParameter(InParameterName, MoveTemp(Values));
+				return true;
 			}
 			// property: float / double
-			else if (const FDoubleProperty* DoublePropPtr = CastField<FDoubleProperty>(ArrayProperty->Inner))
+			if (const FDoubleProperty* DoublePropPtr = CastField<FDoubleProperty>(ArrayProperty->Inner))
 			{
 				TArray<float> Values;
 				for (int32 i = 0; i < Num; ++i)
 				{
 					Values.Add(DoublePropPtr->GetPropertyValue(ArrayHelper.GetRawPtr(i)));
 				}
-				AudioComponent->SetFloatArrayParameter(FName(UnmangledName), Values);
+				OutParameter = FAudioParameter(InParameterName, MoveTemp(Values));
+				return true;
 			}
 			// property: int
-			else if (const FInt64Property* Int64PropPtr = CastField<FInt64Property>(ArrayProperty->Inner))
+			if (const FInt64Property* Int64PropPtr = CastField<FInt64Property>(ArrayProperty->Inner))
 			{
 				TArray<int32> Values;
 				for (int32 i = 0; i < Num; ++i)
 				{
 					Values.Add(Int64PropPtr->GetPropertyValue(ArrayHelper.GetRawPtr(i)));
 				}
-				AudioComponent->SetIntArrayParameter(FName(UnmangledName), Values);
+				OutParameter = FAudioParameter(InParameterName, MoveTemp(Values));
+				return true;
 			}
 			// property: bool
-			else if (const FBoolProperty* BoolPropPtr = CastField<FBoolProperty>(ArrayProperty->Inner))
+			if (const FBoolProperty* BoolPropPtr = CastField<FBoolProperty>(ArrayProperty->Inner))
 			{
 				TArray<bool> Values;
 				for (int32 i = 0; i < Num; ++i)
 				{
 					Values.Add(BoolPropPtr->GetPropertyValue(ArrayHelper.GetRawPtr(i)));
 				}
-				AudioComponent->SetBoolArrayParameter(FName(UnmangledName), Values);
+				OutParameter = FAudioParameter(InParameterName, MoveTemp(Values));
+				return true;
 			}
 
-			// the property was an array and has been handled
-			return;
+			// the property was an array of a type with no parameter form
+			return false;
 		}
 
 		// non-array properties:
 		// property: object
-		if(const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&InProperty))
+		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&InProperty))
 		{
-			if (UObject* ObjectVal = ObjectProperty->GetObjectPropertyValue_InContainer(this))
+			// todo: support other object types here
+			if (ObjectProperty->PropertyClass == verse::sound_wave::StaticClass())
 			{
-				// todo: support other object types here
-				if (ObjectProperty->PropertyClass == verse::sound_wave::StaticClass())
+				if (verse::sound_wave* SoundProp = Cast<verse::sound_wave>(ObjectProperty->GetObjectPropertyValue_InContainer(this)))
 				{
-					if (verse::sound_wave* SoundProp = Cast<verse::sound_wave>(ObjectProperty->GetObjectPropertyValue_InContainer(this)))
+					if (USoundBase* SoundBasePtr = (*SoundProp).Get<USoundBase>())
 					{
-						if (USoundBase* SoundBasePtr = (*SoundProp).Get<USoundBase>())
-						{
-							AudioComponent->SetObjectParameter(FName(UnmangledName), SoundBasePtr);
-						}
+						OutParameter = FAudioParameter(InParameterName, SoundBasePtr);
+						return true;
 					}
 				}
 			}
+			return false;
 		}
 		// property: float / double
-		else if (const TOptional<double> DoubleVal = TryGetValue<double, FDoubleProperty>(InProperty, this))
+		if (const TOptional<double> DoubleVal = TryGetValue<double, FDoubleProperty>(InProperty, this))
 		{
-			AudioComponent->SetFloatParameter(FName(UnmangledName), static_cast<float>(DoubleVal.GetValue()));
+			OutParameter = FAudioParameter(InParameterName, static_cast<float>(DoubleVal.GetValue()));
+			return true;
 		}
 		// property: int
-		else if (const TOptional<int64> Int64Val = TryGetValue<int64, FInt64Property>(InProperty, this))
+		if (const TOptional<int64> Int64Val = TryGetValue<int64, FInt64Property>(InProperty, this))
 		{
-			AudioComponent->SetIntParameter(FName(UnmangledName), static_cast<int32>(Int64Val.GetValue()));
+			OutParameter = FAudioParameter(InParameterName, static_cast<int32>(Int64Val.GetValue()));
+			return true;
 		}
 		// property: bool
-		else if (const TOptional<bool> BoolVal = TryGetValue<bool, FBoolProperty>(InProperty, this))
+		if (const TOptional<bool> BoolVal = TryGetValue<bool, FBoolProperty>(InProperty, this))
 		{
-			AudioComponent->SetBoolParameter(FName(UnmangledName), BoolVal.GetValue());
+			OutParameter = FAudioParameter(InParameterName, BoolVal.GetValue());
+			return true;
+		}
+
+		return false;
+	}
+
+	void sound_component::ApplyParameterToPresentation(FAudioParameter&& InParameter)
+	{
+		if (Presentation == EPresentation::Mass)
+		{
+			if (!PublishedAudioFragments)
+			{
+				return; // failed
+			}
+
+			// Merged rather than appended: the fragment holds the latest value per parameter name, so a sound restarting after a stop starts with the current values.
+			FAudioParameter::Merge({ MoveTemp(InParameter) }, PublishedAudioFragments->Parameters.Parameters);
+			PublishAudioParameters();
+		}
+		else if (UAudioComponent* PresentedAudioComponent = GetAudioComponent())
+		{
+			// The same call the per-type UAudioComponent setters end in, each wrapping one FAudioParameter.
+			PresentedAudioComponent->SetParameters({ MoveTemp(InParameter) });
+		}
+	}
+
+	void sound_component::UpdatePropertyOnPresentation(const FProperty& InProperty)
+	{
+		bool bWasUnmangled = false;
+		FString UnmangledName = Verse::Names::Private::UnmangleCasedName(InProperty.GetFName(), &bWasUnmangled);
+
+		if (!bWasUnmangled)
+		{
+			return;
+		}
+
+		// Handle metasound triggers
+		// leading "___" indicates a metasound trigger
+		if (UnmangledName.RemoveFromStart("___"))
+		{
+			if (const TOptional<int64> Int64Val = TryGetValue<int64, FInt64Property>(InProperty, this))
+			{
+				FTriggerEntry& Trigger = ActiveTriggers.FindOrAdd(UnmangledName, FTriggerEntry(UnmangledName));
+
+				// Both epochs are allowed to overflow; treat them as modulo-2^64 counters.
+				const uint64 ServerEpochUnsigned = uint64(Int64Val.GetValue());
+				const uint64 LocalEpochUnsigned = uint64(Trigger.LocalEpoch);
+				const uint64 TimesToFire = ServerEpochUnsigned - LocalEpochUnsigned;
+
+				// Assuming a sane number of triggers; if TimesToFire is in the upper half of the uint64 range
+				// it would mean the local epoch was ahead of the server.
+				// This should be impossible (and very expensive if we let it happen).
+				// To mitigate, we treat this case as a client-ahead error and ignore the update.
+				constexpr uint64 Uint64HalfRange = 0x8000000000000000ULL;
+				if (ensure(TimesToFire < Uint64HalfRange))
+				{
+					FireTrigger(Trigger.CachedFName, TimesToFire);
+				}
+
+				Trigger.LocalEpoch = Int64Val.GetValue();
+			}
+
+			return;
+		}
+
+		FAudioParameter Parameter;
+		if (TryBuildParameterFromProperty(FName(UnmangledName), InProperty, Parameter))
+		{
+			ApplyParameterToPresentation(MoveTemp(Parameter));
 		}
 	}
 
@@ -425,33 +674,35 @@ namespace verse
 		{
 			// todo: check for PropertyChanged->GetPropertyFlags() & CPF_Net?
 			MARK_PROPERTY_DIRTY(this, PropertyChanged);
-			UpdatePropertyOnAudioComponent(*PropertyChanged);
-			
+			UpdatePropertyOnPresentation(*PropertyChanged);
+
 			VariableChangedEvent.Broadcast(this, PropertyName);
 		}
 	}
 
 	void sound_component::OnRep_Enabled()
 	{
-		UAudioComponent* AudioComponent = nullptr;
-		if (SoundProxy)
+		if (Presentation == EPresentation::Mass)
 		{
-			AudioComponent = SoundProxy->GetAudioComponent();
+			// The enabled state folds into FMassActiveSoundFragment::PlayState, so the republish is the whole of it.
+			PublishAudioFragments();
+			return;
 		}
-		
-		if (!AudioComponent)
+
+		UAudioComponent* PresentedAudioComponent = GetAudioComponent();
+		if (!PresentedAudioComponent)
 		{
 			return; // failed
 		}
 
 		if (Enabled.Get() == false)
 		{
-			AudioComponent->Deactivate();
+			PresentedAudioComponent->Deactivate();
 		}
 
 		if (Enabled.Get() == true)
 		{
-			AudioComponent->Activate();
+			PresentedAudioComponent->Activate();
 		}
 	}
 
@@ -471,7 +722,7 @@ namespace verse
 		OnPlayStop();
 	}
 
-    void sound_component::OnPlayStop()
+	void sound_component::OnPlayStop()
 	{
 		if (!VersePredicts().IsClientObject(this))
 		{
@@ -480,26 +731,31 @@ namespace verse
 
 		OnStartCounterChanged().Broadcast(bPlaying.GetEpoch());
 
-		UAudioComponent* AudioComponent = nullptr;
-		if (SoundProxy)
+		// The Mass path takes both directions the same way: the play state folds into the fragment and the consumer issues the transition.
+		// The transform travels with the start, so there is no equivalent of the pre-play sync below.
+		if (Presentation == EPresentation::Mass)
 		{
-			AudioComponent = SoundProxy->GetAudioComponent();
+			PublishAudioFragments();
+			(bPlaying ? PlayEvent : StopEvent).Broadcast(this);
+			return;
 		}
 
+		UAudioComponent* PresentedAudioComponent = GetAudioComponent();
 		if (bPlaying)
 		{
-			if (AudioComponent)
+			if (PresentedAudioComponent)
 			{
-				SoundProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
-				AudioComponent->Play();
+				// The start is also the one transform push the proxy's playing-only update cannot have made yet.
+				SyncAudioComponentTransform();
+				PresentedAudioComponent->Play();
 			}
 			PlayEvent.Broadcast(this);
 		}
 		else
 		{
-			if (AudioComponent)
+			if (PresentedAudioComponent)
 			{
-				AudioComponent->Stop();
+				PresentedAudioComponent->Stop();
 			}
 			StopEvent.Broadcast(this);
 		}
@@ -507,8 +763,38 @@ namespace verse
 
 	void sound_component::OnRep_Sound()
 	{
+		// The new asset lands in the const shared fragment so the next sound this entity starts uses it.
+		if (Presentation == EPresentation::Mass)
+		{
+			PublishAudioFragments();
+		}
+
 		OnSoundChanged().Broadcast(InternalMetaSoundAssetPath.Get());
 	}
+
+#if !UE_BUILD_SHIPPING
+	void sound_component::DebugSetSoundAsset(const TNotNull<metasound*> InSound)
+	{
+		// Init rather than Set: the field is a Verse constant, and this is the debug stand-in for the value a generated subclass constructs with.
+		InternalMetaSoundAssetPath.Init(static_cast<metasound*>(InSound), this);
+		OnRep_Sound();
+	}
+
+	void sound_component::DebugSetAutoPlay(const bool bInAutoPlay)
+	{
+		AutoPlay.Set(bInAutoPlay, this);
+	}
+
+	void sound_component::DebugSetFloatParameter(const FName InParameterName, const float InValue)
+	{
+		ApplyParameterToPresentation(FAudioParameter(InParameterName, InValue));
+	}
+
+	void sound_component::DebugExecuteTrigger(const FName InTriggerName)
+	{
+		FireTrigger(InTriggerName, 1);
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	void sound_component::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 	{
@@ -517,70 +803,82 @@ namespace verse
 		sound_component* SoundComponent = (sound_component*)InThis;
 		check(SoundComponent);
 
+		Collector.AddReferencedObject(SoundComponent->AudioComponent, SoundComponent);
 		Collector.AddReferencedObject(SoundComponent->SoundProxy, SoundComponent);
-#if WITH_EDITOR
-		Collector.AddReferencedObject(SoundComponent->SelectedCorrespondingActor, SoundComponent);
-#endif //WITH_EDITOR
 	}
 
-	void sound_component::CreateProxySoundComponent(ASoundProxyActor* Proxy) const
+	void sound_component::CreateProxyActor(const TNotNull<UWorld*> World)
 	{
-		if (UAudioComponent* AudioComponent = Proxy->CreateComponent(GetSound()))
+		FActorSpawnParameters SpawnParameters;
+		// Keeps the proxy out of undo/redo, which the default RF_Transactional would put it in.
+		SpawnParameters.ObjectFlags = RF_Transient;
+#if WITH_EDITOR
+		SpawnParameters.bHideFromSceneOutliner = true;
+#endif // WITH_EDITOR
+
+		SoundProxy = World->SpawnActor<ASoundProxyActor>(SpawnParameters);
+		if (!SoundProxy)
 		{
-			AudioComponent->bAutoManageAttachment = false;
-			AudioComponent->bStopWhenOwnerDestroyed = true;
+			return;
 		}
+
+#if WITH_EDITOR
+		SoundProxy->SetSelectionEntity(GetEntity());
+#endif // WITH_EDITOR
+
+		if (UAudioComponent* ProxyAudioComponent = SoundProxy->CreateAudioComponent(GetSound()))
+		{
+			ProxyAudioComponent->bAutoManageAttachment = false;
+			ProxyAudioComponent->bStopWhenOwnerDestroyed = true;
+			SyncAudioComponentTransform();
+		}
+	}
+
+	void sound_component::CreateOwnerlessAudioComponent(const TNotNull<UWorld*> World)
+	{
+		// The world form of FCreateComponentParams makes AWorldSettings the owner, pooling every sound entity under one USoundConcurrency owner.
+		// Built from the device instead, the component has no owner and lives in the transient package.
+		// A USoundConcurrency rule limited to an owner then falls back to its Sound or Group bucket (FConcurrencyHandle::GetMode).
+		// Such a rule therefore applies across the audio device rather than per entity.
+		FAudioDevice* AudioDevice = World->GetAudioDeviceRaw();
+		if (!AudioDevice && GEngine)
+		{
+			AudioDevice = GEngine->GetMainAudioDeviceRaw();
+		}
+		if (!AudioDevice)
+		{
+			return;
+		}
+
+		AudioComponent = FAudioDevice::CreateComponent(GetSound(), FAudioDevice::FCreateComponentParams(AudioDevice));
+		if (AudioComponent)
+		{
+			// The device params pin the component to that device.
+			// Cleared so UAudioComponent::GetAudioDevice resolves the world's current device, like an actor-owned component.
+			AudioComponent->AudioDeviceID = INDEX_NONE;
+			AudioComponent->SetFlags(RF_Transient);
+			AudioComponent->bAutoManageAttachment = false;
+			AudioComponent->RegisterComponentWithWorld(World);
+			SyncAudioComponentTransform();
+		}
+	}
+
+	void sound_component::SyncAudioComponentTransform()
+	{
+		GetAudioComponent()->SetWorldTransform(TransformComponent->GetGlobalFTransform());
 	}
 
 	void sound_component::UpdateTransform(float DeltaTime)
 	{
 		if (SoundProxy)
 		{
+			// The proxy follows the entity only while it is audible, since moving an actor is more than moving a component.
 			SoundProxy->UpdateTransform(TransformComponent->GetGlobalFTransform());
+		}
+		else if (AudioComponent)
+		{
+			// A stopped component follows the entity too: OnRep_Enabled starts playback through Activate, which does not pass through OnPlayStop.
+			SyncAudioComponentTransform();
 		}
 	}
 }
-
-ASoundProxyActor::ASoundProxyActor()
-{
-	bReplicates = false;
-}
-
-void ASoundProxyActor::UpdateTransform(const FTransform& InTransform)
-{
-	if (AudioComponent && AudioComponent->IsPlaying())
-	{
-		SetActorTransform(InTransform);
-	}
-}
-
-#if WITH_EDITOR
-bool ASoundProxyActor::IsSelectedInEditor() const
-{
-	return bRenderSelected;
-}
-
-FTypedElementHandle ASoundProxyActor::GetSelectionElement(FTypedElementListConstPtr InCurrentSelection, const ETypedElementSelectionMethod InSelectionMethod) const
-{
-	return UE::EntityTypedElementSupport::GetEntitySelectionElement(SelectionEntity.Get());
-}
-#endif // WITH_EDITOR
-
-UAudioComponent* ASoundProxyActor::CreateComponent(USoundBase* Sound)
-{
-	if (!Sound || HasAnyFlags(RF_BeginDestroyed | RF_ClassDefaultObject) || IsUnreachable())
-	{
-		return nullptr;
-	}
-
-	if (UWorld* World = GetWorld())
-	{
-		const FAudioDevice::FCreateComponentParams Params(World, this);
-		UAudioComponent* NewComponent = FAudioDevice::CreateComponent(Sound, Params);
-		RootComponent = AudioComponent = NewComponent;
-		return NewComponent;
-	}
-
-	return nullptr;
-}
-

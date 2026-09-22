@@ -33,6 +33,7 @@ public class Component : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AudioExtensions",
 				"CoreUObject",
 				"Engine",
 				"Entity",

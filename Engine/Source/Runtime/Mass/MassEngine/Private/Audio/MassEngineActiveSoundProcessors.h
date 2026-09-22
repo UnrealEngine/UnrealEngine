@@ -1,0 +1,124 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Mass/EntityQuery.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/Processor.h"
+#include "MassSignalProcessorBase.h"
+
+#include "MassEngineActiveSoundProcessors.generated.h"
+
+struct FMassEntityManager;
+struct FMassExecutionContext;
+
+/**
+ * Gives every entity that has audio fragments and no playback state yet the state the other audio passes address it through.
+ *
+ * Runs in the CreateRenderState group: the audio passes need the setup-then-create-then-update ordering the render state groups already express.
+ * There is no separate setup pass as the light path has: an FActiveSound is built straight from the fragments,
+ * with no cold desc worth deriving once and keeping.
+ * Entities stay in the query until tagged, so an entity is picked up exactly once.
+ */
+UCLASS()
+class UMassActiveSoundCreateProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassActiveSoundCreateProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext) override;
+
+	FMassEntityQuery EntityQuery;
+};
+
+/**
+ * Starts the sound of every entity whose playback state has landed and whose authored play state has not been applied yet.
+ *
+ * Separate from the create pass because the FActiveSound must not exist before the fragment that holds the id it is stopped through:
+ * the create pass defers that fragment, and a deferred add is dropped whole when the entity or its audio fragments go away in the same flush.
+ * The first start therefore lands on the frame after the create pass, once the flush has put the two on the entity together.
+ *
+ * Separate from the update pass because that one is signal-driven and only visits entities signalled that frame,
+ * while the first start has no signal: the pre-scene publish raises none, and the pending tag picks every new entity up in one batch instead.
+ * Both passes drive the sound through the same ApplyPlayState; only the trigger differs.
+ */
+UCLASS()
+class UMassActiveSoundStartProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassActiveSoundStartProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext) override;
+
+	FMassEntityQuery EntityQuery;
+};
+
+/**
+ * Applies a change of the authored audio state to the live sound.
+ *
+ * Listens for:
+ * - UE::Mass::Signals::TransformChanged, which moves the sound
+ * - UE::Mass::Signals::ActiveSoundPlaybackChanged, which starts or stops it and applies volume, pitch and priority
+ * - UE::Mass::Signals::ActiveSoundParametersChanged, which pushes audio parameter values and drains the queued triggers
+ * A stopped entity still accepts parameter writes: they land in the fragment and reach the next sound it starts.
+ */
+UCLASS()
+class UMassActiveSoundUpdateProcessor : public UMassSignalProcessorBase
+{
+	GENERATED_BODY()
+
+public:
+	UMassActiveSoundUpdateProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+protected:
+	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;
+};
+
+/**
+ * Stops the sound when an entity's playback state goes away, whether through explicit removal or entity destruction.
+ * The audio device owns the FActiveSound, so this only asks it to stop.
+ * Nothing here is deleted.
+ */
+UCLASS()
+class UMassActiveSoundStopProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassActiveSoundStopProcessor();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext) override;
+
+	FMassEntityQuery EntityQuery;
+};
+
+/**
+ * Strips the derived playback state once the authored audio fragments are removed, so an entity that stops being a sound stops sounding.
+ * Mirrors UMassLightDestroyRenderStateProcessor.
+ */
+UCLASS()
+class UMassActiveSoundDestroyStateProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassActiveSoundDestroyStateProcessor();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext) override;
+
+	FMassEntityQuery EntityQuery;
+};

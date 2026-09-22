@@ -1,24 +1,25 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Assets/AssetTypes.h"
 #include "Component.h"
-#include "IForwardsSelectionToTypedElement.h"
-#include "GameFramework/Actor.h"
+#include "Misc/NotNull.h"
+#include "Templates/UniquePtr.h"
 #include "UpdateConnector.h"
 #include "SceneGraph.sound_component.gen.h"
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
 #include "VerseField.h"
 #include "VersePointer.h"
 #include "VersePredicts.h"
 
-#include "SoundComponent.generated.h"
-
-#define UE_API COMPONENT_API
-
 class ASoundProxyActor;
 class UAudioComponent;
 class USoundBase;
+struct FAudioParameter;
+struct FMassActiveSoundAssetsFragment;
+struct FMassActiveSoundFragment;
 
 namespace verse
 {
@@ -26,12 +27,25 @@ namespace verse
 	class metasound;
 	class sound_component;
 	class transform_component;
-	
+
+	/**
+	 * Plays a sound at the entity's transform.
+	 * The presentation is MassEngine's audio fragments on the owning entity when SceneGraph.Mass.Audio.Enabled is set,
+	 * a transient ASoundProxyActor owning a UAudioComponent in an editor world,
+	 * or a single UAudioComponent registered directly with the world, with no actor behind it, in a game world with the console variable off.
+	 * The path is chosen once, at initialization.
+	 * The editor world keeps the actor because an owned UAudioComponent is the only one the editor gives a sprite to,
+	 * and that sprite is the only thing a sound has to click in a viewport.
+	 * A game world has no actor and nothing to click.
+	 */
 	class sound_component : public component
 	{
 		SOUND_COMPONENT_DEF();
 
 	public:
+		COMPONENT_API sound_component();
+		COMPONENT_API virtual ~sound_component();
+
 		// component interface
 		COMPONENT_API virtual void OnInitializedInternal() override;
 		COMPONENT_API virtual void OnUninitializingInternal() override;
@@ -51,7 +65,7 @@ namespace verse
 		COMPONENT_API virtual void Play();
 		COMPONENT_API virtual void Stop();
 		// End: playable interface
-		
+
 		// Begin: enabled interface
 		COMPONENT_API virtual void Enable();
 		COMPONENT_API virtual void Disable();
@@ -62,38 +76,113 @@ namespace verse
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTrigger, FName, uint64)
 		FOnTrigger& OnTrigger() { return TriggerEvent; }
 
-		/** Sets whether this component should use the standalone implementation using the proxy actor */
+		/** Sets whether this component should create an audio component at all */
 		COMPONENT_API void SetWantsImplementation(bool bWants);
+
+		/**
+		 * The engine audio component behind this sound, whether this component owns it or the proxy actor does.
+		 * Null on the Mass path and whenever no implementation was wanted.
+		 */
+		COMPONENT_API UAudioComponent* GetAudioComponent() const;
+
+#if !UE_BUILD_SHIPPING
+		/**
+		 * Debug hooks standing in for what a generated Verse subclass authors: the sound asset, AutoPlay and the MetaSound inputs.
+		 * The abstract base declares none of them, and the SceneGraph.Mass.Test.ActiveSound harness constructs the base to exercise both presentations.
+		 * Not for production code: the Verse class is the authoring surface.
+		 */
+		COMPONENT_API void DebugSetSoundAsset(TNotNull<metasound*> InSound);
+		COMPONENT_API void DebugSetAutoPlay(bool bInAutoPlay);
+		COMPONENT_API void DebugSetFloatParameter(FName InParameterName, float InValue);
+		COMPONENT_API void DebugExecuteTrigger(FName InTriggerName);
+#endif // !UE_BUILD_SHIPPING
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnStartCounterChanged, int64)
 		FOnStartCounterChanged& OnStartCounterChanged() { return StartCounterChangedEvent; }
-	
+
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSoundChanged, TNonNullPtr<metasound>)
 		FOnSoundChanged& OnSoundChanged() { return SoundChangedEvent; }
 
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSoundComponentVariableChanged, sound_component*, const verse::string&);
-		FOnSoundComponentVariableChanged& OnVariableChanged() { return VariableChangedEvent; } 
+		FOnSoundComponentVariableChanged& OnVariableChanged() { return VariableChangedEvent; }
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSoundComponentPlay, sound_component*);
 		FOnSoundComponentPlay& OnPlay() { return PlayEvent; }
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSoundComponentStop, sound_component*);
 		FOnSoundComponentStop& OnStop() { return StopEvent; }
-		
-	protected:
-		ASoundProxyActor* GetProxy() { return SoundProxy; }
 
+	protected:
 		COMPONENT_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	private:
+		/** What presents this sound, decided once at initialization. */
+		enum class EPresentation : uint8
+		{
+			/** Nothing: a dedicated server has nothing to hear, and an actor-bridged sound is already presented by the actor it wraps. */
+			None,
+			/** MassEngine's audio fragments on the owning entity. */
+			Mass,
+			/** A UAudioComponent registered directly with the world, with no actor behind it. */
+			AudioComponent,
+			/** A transient ASoundProxyActor owning the UAudioComponent, for the editor sprite and the viewport selection that come with an owner. */
+			ProxyActor,
+		};
+
 		COMPONENT_API void OnPropertyChangedFromVerse(verse::string const& PropertyName);
 		COMPONENT_API void OnRep_Enabled();
-		
-		void CreateProxySoundComponent(ASoundProxyActor* Proxy) const;
-		void UpdatePropertyOnAudioComponent(const FProperty& InProperty);
-		
+
+		/** Spawns the proxy actor and builds the audio component it owns. */
+		void CreateProxyActor(TNotNull<UWorld*> World);
+
+		/** Builds the audio component this component owns and registers it with the world. */
+		void CreateOwnerlessAudioComponent(TNotNull<UWorld*> World);
+
+		/**
+		 * Moves the presented audio component to the entity transform.
+		 * On the proxy actor path that component is the actor's root, so the actor moves with it.
+		 * The caller checks the component exists.
+		 */
+		void SyncAudioComponentTransform();
+
+		/** Reads the console variable, whether anything wants an implementation, and the kind of world this sound initializes in. */
+		EPresentation DecidePresentation() const;
+
+		/**
+		 * Map the authored state onto MassEngine's audio fragments.
+		 * OutAssets is the const shared fragment carrying the sound asset, the only per-entity storage the Mass garbage collector reaches.
+		 */
+		void FillAudioFragments(FMassActiveSoundFragment& OutAudio, FMassActiveSoundAssetsFragment& OutAssets) const;
+
+		/**
+		 * Republish whichever of the playback fragment and the shared assets the current authored values moved, and raise ActiveSoundPlaybackChanged when the playback fragment did.
+		 * An unchanged value stops here, the way the light path stops one: a republish that moves nothing still costs an archetype write and a signal.
+		 * A new sound asset raises nothing, since it only reaches the next sound the entity starts.
+		 * No-op before the initialization publish and after the scene removal.
+		 */
+		void PublishAudioFragments();
+
+		/**
+		 * Hand over the MetaSound parameter values and the queued triggers, and raise ActiveSoundParametersChanged once the entity is in the scene.
+		 * Separate from PublishAudioFragments because the parameter setters write straight into the published fragment, so there is no earlier value left to compare against.
+		 * No-op before the initialization publish and after the scene removal.
+		 */
+		void PublishAudioParameters();
+
+		/**
+		 * Read one reflected Verse property as a MetaSound parameter.
+		 * False, leaving OutParameter untouched, for a property that is not a MetaSound input: a type with no parameter form,
+		 * or a sound wave reference that resolves to nothing.
+		 */
+		bool TryBuildParameterFromProperty(FName InParameterName, const FProperty& InProperty, FAudioParameter& OutParameter);
+
+		/** Hand one MetaSound parameter value to whichever presentation this sound has. */
+		void ApplyParameterToPresentation(FAudioParameter&& InParameter);
+
+		void UpdatePropertyOnPresentation(const FProperty& InProperty);
+
 		void FireTrigger(FName InTriggerName, uint64 InNumTimesToTrigger);
-		
+
 		TPtr<bool> AutoPlay;
 		TPtr<bool> Enabled;
 		TVal<TNonNullPtr<metasound>> InternalMetaSoundAssetPath = {EDefaultConstructNonNullPtr::UnsafeDoNotUse};
@@ -105,9 +194,9 @@ namespace verse
 			FName CachedFName;
 			int64 LocalEpoch{0};
 		};
-		
+
 		TMap<FString, FTriggerEntry> ActiveTriggers;
-		
+
 		/**
 		 * This method will update this sound's transform
 		 * @param DeltaTime
@@ -121,15 +210,35 @@ namespace verse
 
 		/** Cache pointer of this entity transform component */
 		TWeakObjectPtr<transform_component> TransformComponent;
+
+		/**
+		 * Outered to the transient package by the audio device.
+		 * Kept alive through AddReferencedObjects and destroyed on scene removal.
+		 * Null on every path but the ownerless audio component one, where the proxy actor holds the component instead.
+		 */
+		TObjectPtr<UAudioComponent> AudioComponent;
+
+		/**
+		 * Transient actor owning the audio component on the proxy actor path, destroyed on scene removal.
+		 * Null on every other path, which is what GetAudioComponent reads to tell the two component owners apart.
+		 */
 		TObjectPtr<ASoundProxyActor> SoundProxy;
+
+		struct FPublishedAudioFragments;
+
+		/** Set at initialization, read by every lifecycle point, setter and parameter write. */
+		EPresentation Presentation = EPresentation::None;
+
+		/**
+		 * The fragments as last published, allocated by the initialization publish and released at scene removal.
+		 * It is the accumulator the parameter writes build on: OnPropertyChangedFromVerse delivers one property at a time,
+		 * and the live entity's copy lags a deferred write, so it cannot be read back instead.
+		 */
+		TUniquePtr<FPublishedAudioFragments> PublishedAudioFragments;
 
 		FUpdateConnector UpdateTransformConnector;
 
-#if WITH_EDITOR
-		TObjectPtr<AActor> SelectedCorrespondingActor;
-#endif // WITH_EDITOR
-
-		/** Should this component use the standalone implementation using the proxy actor */
+		/** Should this component create an audio component at all */
 		TPtr<bool> bWantsImplementation;
 
 		TPtr<int64> StartCounter;
@@ -137,51 +246,8 @@ namespace verse
 
 		FOnStartCounterChanged StartCounterChangedEvent;
 		FOnSoundChanged SoundChangedEvent;
-		FOnSoundComponentVariableChanged VariableChangedEvent; 
+		FOnSoundComponentVariableChanged VariableChangedEvent;
 		FOnSoundComponentPlay PlayEvent;
 		FOnSoundComponentStop StopEvent;
 	};
 } // verse
-
-UCLASS(MinimalAPI, Transient)
-class ASoundProxyActor : public AActor
-	, public IForwardsSelectionToTypedElement
-{
-	GENERATED_BODY()
-
-public:
-
-	UE_API ASoundProxyActor();
-	
-	/**
-	 * We update the sound proxy's transform only if the AudioComponent is playing
-	 * @param InTransform 
-	 */
-	UE_API void UpdateTransform(const FTransform& InTransform);
-	
-#if WITH_EDITOR
-	// UObject
-	virtual bool IsSelectedInEditor() const override;
-
-	// IForwardsSelectionToTypedElement
-	UE_API virtual FTypedElementHandle GetSelectionElement(
-		FTypedElementListConstPtr InCurrentSelection,
-		const ETypedElementSelectionMethod InSelectionMethod) const override;
-#endif // WITH_EDITOR
-	
-#if WITH_EDITORONLY_DATA
-	TWeakObjectPtr<verse::entity> SelectionEntity;
-	bool bRenderSelected = false;
-#endif // WITH_EDITORONLY_DATA
-
-	UE_API UAudioComponent* CreateComponent(USoundBase* Sound);
-
-	UAudioComponent* GetAudioComponent() const { return AudioComponent; }
-
-private:
-
-	UPROPERTY(Category = AudioActor, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UAudioComponent> AudioComponent;
-};
-
-#undef UE_API

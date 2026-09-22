@@ -528,6 +528,23 @@ void FActiveSound::SetAudioComponent(const UAudioComponent& Component)
 	SetOwner(Owner);
 }
 
+void FActiveSound::SetComponentlessAudioComponentID(const uint64 InAudioComponentID, const FName InAudioComponentName)
+{
+	check(IsInGameThread());
+
+	// Zero is the "no component" sentinel every id-keyed device map is gated on, so it would silently make the sound unreachable.
+	checkf(InAudioComponentID > 0, TEXT("A componentless audio component id must be created from UAudioComponent::AudioComponentIDCounter"));
+
+	AudioComponentID = InAudioComponentID;
+	AudioComponentName = InAudioComponentName;
+
+	// An actor's OwnerID is its GUObjectArray index, which never has the high bit set, so a componentless owner can never collide with an actor's bucket.
+	constexpr FSoundOwnerObjectID ComponentlessOwnerIDFlag = 0x80000000u;
+	OwnerID = static_cast<FSoundOwnerObjectID>(InAudioComponentID) | ComponentlessOwnerIDFlag;
+	OwnerName = InAudioComponentName;
+	OwnerKey = FObjectKey{};
+}
+
 void FActiveSound::SetOwner(const AActor* Actor)
 {
 	if (Actor)
