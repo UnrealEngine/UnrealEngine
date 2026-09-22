@@ -28,6 +28,7 @@
 #endif
 #include "RenderCommandFence.h"
 #include "Containers/Set.h"
+#include "CoreGlobals.h"
 #include "RenderUtils.h"
 #include "Engine/RendererSettings.h"
 
@@ -100,6 +101,13 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 		
 		GameThreadCall(^
 	    {
+			// The run loop can drain this block during FEngineLoop::Exit, by which point the
+			// widgets it would hit test against have already been destroyed.
+			if(IsEngineExitRequested())
+			{
+				return;
+			}
+
 			TSharedPtr<SWindow> Window = MetalViewport->GetBackingSlateWindow();
 			
 			if(Window.IsValid())
