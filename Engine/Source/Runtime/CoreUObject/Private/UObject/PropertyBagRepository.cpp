@@ -7,7 +7,8 @@
 
 #if WITH_EDITORONLY_DATA
 
-#include "Containers/Queue.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ArchiveProxy.h"
@@ -37,6 +38,8 @@
 #endif
 #include <UObject/InstanceDataTransforms.h>
 
+#include <atomic>
+
 DEFINE_LOG_CATEGORY_STATIC(LogPropertyBagRepository, Log, All);
 
 namespace UE
@@ -44,6 +47,12 @@ namespace UE
 
 /** Defined in InstanceDataObjectUtils.cpp */
 void CopyTaggedProperties(const UObject* Source, UObject* Dest);
+
+namespace Private
+{
+	// Placeholder classes are for internal use and should not be exposed for selection or instancing in the editor.
+	constexpr EClassFlags PropertyBagPlaceholderClassFlags = CLASS_Hidden | CLASS_HideDropDown;
+}
 
 /** Internal registry that tracks the current set of types for property bag container objects instanced as placeholders for package exports that have invalid or missing class imports on load. */
 class FPropertyBagPlaceholderTypeRegistry
@@ -57,31 +66,40 @@ public:
 
 	void Add(const UStruct* Type)
 	{
-		PendingPlaceholderTypes.Enqueue(Type);
+		UE::TWriteScopeLock ScopeLock(TypesLock);
+		TSet<TObjectPtr<const UStruct>>& PlaceholderTypes = FPropertyBagRepository::Get().PlaceholderTypes;
+		PlaceholderTypes.Add(Type);
+		NumTypes.store(PlaceholderTypes.Num(), std::memory_order_release);
 	}
 
 	void Remove(const UStruct* Type)
 	{
-		FPropertyBagRepository::Get().PlaceholderTypes.Remove(Type);
+		UE::TWriteScopeLock ScopeLock(TypesLock);
+		TSet<TObjectPtr<const UStruct>>& PlaceholderTypes = FPropertyBagRepository::Get().PlaceholderTypes;
+		PlaceholderTypes.Remove(Type);
+		NumTypes.store(PlaceholderTypes.Num(), std::memory_order_release);
 	}
 
-	bool Contains(const UStruct* Type)
+	bool Contains(const UStruct* Type) const
 	{
-		ConsumePendingPlaceholderTypes();
+		if (NumTypes.load(std::memory_order_acquire) == 0)
+		{
+			return false;
+		}
+
+		UE::TReadScopeLock ScopeLock(TypesLock);
 		return FPropertyBagRepository::Get().PlaceholderTypes.Contains(Type);
 	}
 
-	void GetTypes(TSet<TObjectPtr<const UStruct>>& OutTypes)
+	void GetTypes(TSet<TObjectPtr<const UStruct>>& OutTypes) const
 	{
-		ConsumePendingPlaceholderTypes();
-
-		FScopeLock ScopeLock(&CriticalSection);
+		UE::TReadScopeLock ScopeLock(TypesLock);
 		OutTypes.Append(FPropertyBagRepository::Get().PlaceholderTypes);
 	}
 
 	int32 Num() const
 	{
-		return FPropertyBagRepository::Get().PlaceholderTypes.Num();
+		return NumTypes.load(std::memory_order_acquire);
 	}
 
 	// Exposed so FPropertyBagRepository can bind a reference for natvis access via the repo (which has wide PDB visibility).
@@ -95,25 +113,12 @@ protected:
 	FPropertyBagPlaceholderTypeRegistry(const FPropertyBagPlaceholderTypeRegistry&) = delete;
 	FPropertyBagPlaceholderTypeRegistry& operator=(const FPropertyBagPlaceholderTypeRegistry&) = delete;
 
-	void ConsumePendingPlaceholderTypes()
-	{
-		if (!PendingPlaceholderTypes.IsEmpty())
-		{
-			FScopeLock ScopeLock(&CriticalSection);
-
-			TObjectPtr<const UStruct> PendingType;
-			while (PendingPlaceholderTypes.Dequeue(PendingType))
-			{
-				FPropertyBagRepository::Get().PlaceholderTypes.Add(PendingType);
-			}
-		}
-	}
-
 private:
-	FCriticalSection CriticalSection;
+	// Types are added from whichever thread is loading and queried from every loading thread as well as the game thread.
+	mutable FTransactionallySafeRWLock TypesLock;
 
-	// Types that have been added but not yet registered. Utilizes a thread-safe queue so we can avoid race conditions during an async load.
-	TQueue<TObjectPtr<const UStruct>> PendingPlaceholderTypes;
+	// Updated with the Set under TypesLock so Contains can return false without the lock while no type is registered.
+	std::atomic<int32> NumTypes = 0;
 };
 
 class FPropertyBagRepositoryLock
@@ -1018,6 +1023,13 @@ bool FPropertyBagRepository::IsPropertyBagPlaceholderType(const UStruct* Type)
 		return false;
 	}
 
+	// A class without the placeholder class flags can be rejected without calling into the registry.
+	const UClass* TypeAsClass = Cast<UClass>(Type);
+	if (TypeAsClass && !TypeAsClass->HasAllClassFlags(Private::PropertyBagPlaceholderClassFlags))
+	{
+		return false;
+	}
+
 	return FPropertyBagPlaceholderTypeRegistry::Get().Contains(Type);
 }
 
@@ -1119,8 +1131,7 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 			PlaceholderTypeAsClass->PostLoadDefaultObject(PlaceholderClassDefaults);
 		}
 
-		// This class is for internal use and should not be exposed for selection or instancing in the editor.
-		PlaceholderTypeAsClass->ClassFlags |= CLASS_Hidden | CLASS_HideDropDown;
+		PlaceholderTypeAsClass->ClassFlags |= Private::PropertyBagPlaceholderClassFlags;
 
 		// Required by garbage collection for class types.
 		PlaceholderTypeAsClass->AssembleReferenceTokenStream();
