@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text;
-using EpicGames.SourceGenerators.Annotations;
 using EpicGames.SourceGenerators.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -85,27 +84,27 @@ public sealed class UhtSourceGenerator : IIncrementalGenerator
 		}
 
 		List<DiagnosticInfo> diagnostics = [];
-		UhtTypeImplements implements = FindImplementations(target, compilation, uht, cancellationToken);
+		UhtTypeImplements implements = FindImplementations(target, sourceType, compilation, uht, cancellationToken);
 
-		bool needsReadConstructor = sourceType == UhtSourceType.EngineClass ? !implements.HasReadConstructorWithOuter : !implements.HasReadConstructorWithoutOuter;
-		bool needsWrite = !implements.HasWrite;
-		AttributeData? engineClassAttribute = target.FindAttribute(sourceType == UhtSourceType.EngineClass ? UhtSourceGeneratorMappings.EngineClassAttributeName : UhtSourceGeneratorMappings.NonEngineTypeAttributeName);
-		string noCacheName = sourceType == UhtSourceType.EngineClass ? nameof(UhtEngineClassAttribute.NoCache) : nameof(UhtNonEngineTypeAttribute.NoCache);
-		if (engineClassAttribute != null)
+		// Collect information about the type attributes
+		AttributeData? engineClassAttribute = target.FindAttribute(sourceType == UhtSourceType.EngineClass ? 
+			UhtSourceGeneratorMappings.EngineClassAttributeName : UhtSourceGeneratorMappings.NonEngineTypeAttributeName);
+		(bool noCache, bool noClone) = CollectionAttributeSettings(engineClassAttribute);
+
+		// For now, just disable cloning on anything but properties
+		if (sourceType == UhtSourceType.EngineClass && !uht.IsProperty(target))
 		{
-			foreach (KeyValuePair<string, TypedConstant> arg in engineClassAttribute.NamedArguments)
-			{
-				if (arg.Key == noCacheName)
-				{
-					if (arg.Value.Value != null && (bool)arg.Value.Value)
-					{
-						needsReadConstructor = false;
-						needsWrite = false;
-					}
-				}
-			}
+			noClone = true;
 		}
 
+		// Input cache
+		bool needsReadConstructor = !noCache && !implements.HasReadConstructor;
+		bool needsWrite = !noCache && !implements.HasWrite;
+
+		// Cloning
+		bool needsCloneConstructor = !noClone && !implements.HasCloneConstructor;
+		bool needsClone = (noClone || !isAbstract) && !implements.HasClone; // generate Clone method if cloning is disabled
+	
 		List<UhtElement> members = [];
 		foreach (ISymbol member in GetMarkedMembers(target))
 		{
@@ -119,7 +118,7 @@ public sealed class UhtSourceGenerator : IIncrementalGenerator
 			};
 
 			// Only the constructor assigns, so an unassignable member is only a problem when we emit one.
-			if (needsReadConstructor && !IsAssignableFromConstructor(member, target))
+			if ((needsReadConstructor || needsCloneConstructor) && !IsAssignableFromConstructor(member, target))
 			{
 				diagnostics.Add(new UhtSourceDiagnosticInfo(
 					UhtSourceGeneratorDiagnostics.MemberNotAssignable, LocationInfo.From(member), member.Name, null));
@@ -137,7 +136,14 @@ public sealed class UhtSourceGenerator : IIncrementalGenerator
 				continue;
 			}
 
-			members.Add(new(member.Name, mapping));
+			bool isProperty = uht.IsProperty(memberType);
+			bool isOptional = memberType.NullableAnnotation == NullableAnnotation.Annotated;
+			members.Add(new(
+				Name: member.Name, 
+				FullyQualifiedTypeName: memberType.FullyQualifiedName, 
+				IsProperty: isProperty, 
+				IsOptional: isOptional, 
+				Mapping: mapping));
 		}
 
 		return new(
@@ -147,8 +153,12 @@ public sealed class UhtSourceGenerator : IIncrementalGenerator
 			Name: target.Name,
 			SourceType: sourceType,
 			IsAbstract: isAbstract,
+			NoCache: noCache,
+			NoClone: noClone,
 			NeedsReadConstructor: needsReadConstructor,
+			NeedsCloneConstructor: needsCloneConstructor,
 			NeedsWrite: needsWrite,
+			NeedsClone: needsClone,
 			ContainingTypes: new([.. ContainingTypeDeclarations(target)]),
 			Implements: implements,
 			Members: new([.. members]),
@@ -162,24 +172,55 @@ public sealed class UhtSourceGenerator : IIncrementalGenerator
 			context.ReportDiagnostic(diagnostic.ToDiagnostic());
 		}
 
-		if (model.NeedsReadConstructor || model.NeedsWrite)
+		if (model.NeedsSource)
 		{
 			context.AddSource(model.HintName, SourceText.From(UhtSourceGeneratorEmitter.Emit(model), Encoding.UTF8));
 		}
 	}
 
+	private static (bool noCache, bool noClone) CollectionAttributeSettings(AttributeData? attributeData)
+	{
+		bool noCache = false;
+		bool noClone = false;
+
+		if (attributeData != null)
+		{
+			foreach (KeyValuePair<string, TypedConstant> arg in attributeData.NamedArguments)
+			{
+				if (arg.Key == "NoCache")
+				{
+					if (arg.Value.Value != null && (bool)arg.Value.Value)
+					{
+						noCache = true;
+					}
+				}
+				else if (arg.Key == "NoClone")
+				{
+					if (arg.Value.Value != null && (bool)arg.Value.Value)
+					{
+						noClone = true;
+					}
+				}
+			}
+		}
+		return (noCache, noClone);
+	}
+
 	/// <summary>
 	/// Locates important constructors and methods that might be defined in the type.
 	/// </summary>
-	private static UhtTypeImplements FindImplementations(INamedTypeSymbol target, Compilation compilation, UhtSourceContext uht, CancellationToken cancellationToken)
+	private static UhtTypeImplements FindImplementations(INamedTypeSymbol target, UhtSourceType sourceType, Compilation compilation, UhtSourceContext uht, CancellationToken cancellationToken)
 	{
-		bool hasReadConstructorWithOuter = false;
-		bool hasReadConstructorWithoutOuter = false;
+		bool hasReadConstructor = false;
+		bool hasCloneConstructor = false;
 		bool hasWrite = false;
+		bool hasClone = false;
 		bool hasReadBeginHook = false;
 		bool hasReadEndHook = false;
 		bool hasWriteBeginHook = false;
 		bool hasWriteEndHook = false;
+		bool hasCloneBeginHook = false;
+		bool hasCloneEndHook = false;
 
 		foreach (SyntaxReference reference in target.DeclaringSyntaxReferences)
 		{
@@ -196,31 +237,61 @@ public sealed class UhtSourceGenerator : IIncrementalGenerator
 				{
 					case ConstructorDeclarationSyntax candidate:
 						semanticModel ??= compilation.GetSemanticModel(reference.SyntaxTree);
-						hasReadConstructorWithOuter = hasReadConstructorWithOuter || IsReadConstructor(candidate, semanticModel, cancellationToken, [uht.Reader, uht.UhtType]);
-						hasReadConstructorWithoutOuter = hasReadConstructorWithoutOuter || IsReadConstructor(candidate, semanticModel, cancellationToken, [uht.Reader]);
+						if (sourceType == UhtSourceType.EngineClass)
+						{
+							hasReadConstructor = hasReadConstructor || IsConstructor(candidate, semanticModel, cancellationToken, [uht.Reader, uht.UhtType]);
+							hasCloneConstructor = hasCloneConstructor || IsConstructor(candidate, semanticModel, cancellationToken, [target, uht.UhtType]);
+						}
+						else
+						{
+							hasReadConstructor = hasReadConstructor || IsConstructor(candidate, semanticModel, cancellationToken, [uht.Reader]);
+							hasCloneConstructor = hasCloneConstructor || IsConstructor(candidate, semanticModel, cancellationToken, [target]);
+						}
 						break;
 
 					case MethodDeclarationSyntax candidate:
 						semanticModel ??= compilation.GetSemanticModel(reference.SyntaxTree);
 						if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.WriteMethodName)
 						{
-							hasWrite = hasWrite || IsMethod(candidate, semanticModel, cancellationToken, [uht.Writer]);
+							hasWrite = hasWrite || IsMethod(candidate, semanticModel, cancellationToken, [uht.Writer], null);
 						}
 						else if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.ReadBeginHookName)
 						{
-							hasReadBeginHook = hasReadBeginHook || IsMethod(candidate, semanticModel, cancellationToken, [uht.Reader]);
+							hasReadBeginHook = hasReadBeginHook || IsMethod(candidate, semanticModel, cancellationToken, [uht.Reader], null);
 						}
 						else if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.ReadEndHookName)
 						{
-							hasReadEndHook = hasReadEndHook || IsMethod(candidate, semanticModel, cancellationToken, [uht.Reader]);
+							hasReadEndHook = hasReadEndHook || IsMethod(candidate, semanticModel, cancellationToken, [uht.Reader], null);
 						}
 						else if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.WriteBeginHookName)
 						{
-							hasWriteBeginHook = hasWriteBeginHook || IsMethod(candidate, semanticModel, cancellationToken, [uht.Writer]);
+							hasWriteBeginHook = hasWriteBeginHook || IsMethod(candidate, semanticModel, cancellationToken, [uht.Writer], null);
 						}
 						else if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.WriteEndHookName)
 						{
-							hasWriteEndHook = hasWriteEndHook || IsMethod(candidate, semanticModel, cancellationToken, [uht.Writer]);
+							hasWriteEndHook = hasWriteEndHook || IsMethod(candidate, semanticModel, cancellationToken, [uht.Writer], null);
+						}
+						else if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.BeginCloneHookName)
+						{
+							hasCloneBeginHook = hasCloneBeginHook || IsMethod(candidate, semanticModel, cancellationToken, [target], null);
+						}
+						else if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.EndCloneHookName)
+						{
+							hasCloneEndHook = hasCloneEndHook || IsMethod(candidate, semanticModel, cancellationToken, [target], null);
+						}
+						else if (sourceType == UhtSourceType.EngineClass)
+						{
+							if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.CloneMethodName)
+							{
+								hasClone = hasClone || IsMethod(candidate, semanticModel, cancellationToken, [uht.UhtType], uht.UhtType);
+							}
+						}
+						else if (sourceType == UhtSourceType.NonEngineType)
+						{
+							if (candidate.Identifier.ValueText == UhtSourceGeneratorMappings.CloneMethodName)
+							{
+								hasClone = hasClone || IsMethod(candidate, semanticModel, cancellationToken, [], target);
+							}
 						}
 						break;
 				}
@@ -228,16 +299,19 @@ public sealed class UhtSourceGenerator : IIncrementalGenerator
 		}
 
 		return new(
-			HasReadConstructorWithOuter: hasReadConstructorWithOuter,
-			HasReadConstructorWithoutOuter: hasReadConstructorWithoutOuter,
+			HasReadConstructor: hasReadConstructor,
+			HasCloneConstructor: hasCloneConstructor,
 			HasWrite: hasWrite, 
+			HasClone: hasClone,
 			HasReadBeginHook: hasReadBeginHook, 
 			HasReadEndHook: hasReadEndHook, 
 			HasWriteBeginHook: hasWriteBeginHook, 
-			HasWriteEndHook: hasWriteEndHook);
+			HasWriteEndHook: hasWriteEndHook,
+			HasCloneBeginHook: hasCloneBeginHook,
+			HasCloneEndHook: hasCloneEndHook);
 	}
 
-	private static bool IsReadConstructor(ConstructorDeclarationSyntax syntax, SemanticModel semanticModel, CancellationToken cancellationToken, INamedTypeSymbol?[] parameters)
+	private static bool IsConstructor(ConstructorDeclarationSyntax syntax, SemanticModel semanticModel, CancellationToken cancellationToken, INamedTypeSymbol?[] parameters)
 	{
 		if (semanticModel.GetDeclaredSymbol(syntax, cancellationToken) is not IMethodSymbol symbol)
 		{
@@ -246,13 +320,25 @@ public sealed class UhtSourceGenerator : IIncrementalGenerator
 		return CheckMethodParameters(symbol, parameters);
 	}
 
-	private static bool IsMethod(MethodDeclarationSyntax syntax, SemanticModel semanticModel, CancellationToken cancellationToken, INamedTypeSymbol?[] parameters)
+	private static bool IsMethod(MethodDeclarationSyntax syntax, SemanticModel semanticModel, CancellationToken cancellationToken, INamedTypeSymbol?[] parameters, INamedTypeSymbol? returnType)
 	{
 		if (semanticModel.GetDeclaredSymbol(syntax, cancellationToken) is not IMethodSymbol symbol)
 		{
 			return false;
 		}
-		return symbol.ReturnsVoid && !symbol.IsStatic && CheckMethodParameters(symbol, parameters);
+		if (symbol.IsStatic)
+		{
+			return false;
+		}
+		if (returnType == null && !symbol.ReturnsVoid)
+		{
+			return false;
+		}
+		if (returnType != null && (symbol.ReturnsVoid || !symbol.ReturnType.IsOriginalDefinitionOfType(returnType)))
+		{
+			return false;
+		}
+		return CheckMethodParameters(symbol, parameters);
 	}
 
 	private static bool CheckMethodParameters(IMethodSymbol symbol, INamedTypeSymbol?[] parameters)

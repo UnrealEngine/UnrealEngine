@@ -276,6 +276,15 @@ namespace EpicGames.UHT.Types
 			EnumValues = [];
 		}
 
+		#region Clone support methods
+		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "This method is referenced by generated code")]
+		private void OnCloneBegin(UhtEnum source)
+		{
+			MetaData.KeyConversion = this;
+		}
+		#endregion
+
 		#region Input cache support methods
 		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "This method is referenced by generated code")]

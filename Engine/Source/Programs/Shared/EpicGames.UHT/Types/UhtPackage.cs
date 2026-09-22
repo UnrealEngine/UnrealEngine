@@ -3,6 +3,7 @@
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
@@ -10,8 +11,8 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a UPackage in the engine
 	/// </summary>
-	[UhtEngineClass(Name = "Package", NoCache = true)]
-	public class UhtPackage : UhtObject
+	[UhtEngineClass(Name = "Package", NoCache = true, NoClone = true)]
+	public partial class UhtPackage : UhtObject
 	{
 
 		/// <summary>

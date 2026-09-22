@@ -15,6 +15,11 @@ public sealed class UhtNonEngineTypeAttribute : Attribute
 	/// If true, don't auto generate input cache code
 	/// </summary>
 	public bool NoCache { get; set; } = false;
+
+	/// <summary>
+	/// If true, don't clone this type
+	/// </summary>
+	public bool NoClone { get; set; } = false;
 }
 
 /// <summary>
@@ -26,7 +31,7 @@ public sealed class UhtNonEngineTypeAttribute : Attribute
 /// a write method that populates the input cache.  A hand-written implementation can be provided for both methods.
 /// 
 /// protected UhtMyType(UhtInputCacheReader reader, UhtType outer) { ... }
-/// public virtual Write(UhtInputCacheWriter writer) { ... }
+/// public override void Write(UhtInputCacheWriter writer) { ... }
 /// 
 /// Any logic that is not a straight member read/write goes in one of four optional hook methods, which
 /// the generator calls when the type declares them:
@@ -35,6 +40,20 @@ public sealed class UhtNonEngineTypeAttribute : Attribute
 /// <item><description><c>void OnCacheReadEnd(UhtInputCacheReader reader)</c> - after the member reads</description></item>
 /// <item><description><c>void OnCacheWriteBegin(UhtInputCacheWriter writer)</c> - before the member writes</description></item>
 /// <item><description><c>void OnCacheWriteEnd(UhtInputCacheWriter writer)</c> - after the member writes</description></item>
+/// </list>
+/// 
+/// Cloning:
+///
+/// Uht types that have this attribute will attempt to cloning method.
+/// 
+/// protected UhtMyType(UhtMyType source, UhtType outer) { ... }
+/// public override UhtType Clone(UhtType outer) { ... }
+/// 
+/// Any logic that is not a straight member read/write goes in one of two optional hook methods, which
+/// the generator calls when the type declares them:
+/// <list type="bullet">
+/// <item><description><c>void OnCloneBegin(UhtMyType source)</c> - called from the constructor before elements are copied.</description></item>
+/// <item><description><c>void OnCloneEnd(UhtMyType source)</c> - called from the constructor after elements are copied.</description></item>
 /// </list>
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
@@ -57,6 +76,11 @@ public sealed class UhtEngineClassAttribute : Attribute
 	/// If true, don't auto generate input cache code
 	/// </summary>
 	public bool NoCache { get; set; } = false;
+
+	/// <summary>
+	/// If true, don't clone this type
+	/// </summary>
+	public bool NoClone { get; set; } = false;
 }
 
 /// <summary>

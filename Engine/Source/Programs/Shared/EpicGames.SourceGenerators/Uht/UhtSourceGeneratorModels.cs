@@ -28,27 +28,41 @@ internal interface IUhtTypeMapping
 /// caches it.
 /// </summary>
 /// <param name="Name">Name of the field or property, used verbatim as the accessor.</param>
+/// <param name="FullyQualifiedTypeName">Fully qualified type name</param>
+/// <param name="IsProperty">True if the type is some form of a property</param>
+/// <param name="IsOptional">True if the type is optional</param>
 /// <param name="Mapping">Mapping object used to generate code for the type in question.</param>
-internal sealed record UhtElement(string Name, IUhtTypeMapping Mapping);
+internal sealed record UhtElement(
+	string Name,
+	string FullyQualifiedTypeName,
+	bool IsProperty,
+	bool IsOptional,
+	IUhtTypeMapping Mapping);
 
 /// <summary>
 /// Collection of all the methods of interest that a type might already implement
 /// </summary>
-/// <param name="HasReadConstructorWithOuter">Implements the cache read constructor with outer parameter</param>
-/// <param name="HasReadConstructorWithoutOuter">Implements the cache read constructor without outer parameter</param>
+/// <param name="HasReadConstructor">Implements the cache read constructor with outer parameter</param>
+/// <param name="HasCloneConstructor">Implementation the clone constructor with outer parameter</param>
 /// <param name="HasWrite">Implements the cache write method</param>
+/// <param name="HasClone">Implements the clone method</param>
 /// <param name="HasReadBeginHook">Implements the cache OnCacheReadBegin method</param>
 /// <param name="HasReadEndHook">Implements the cache OnCacheReadEnd method</param>
 /// <param name="HasWriteBeginHook">Implements the cache OnCacheWriteBegin method</param>
 /// <param name="HasWriteEndHook">Implements the cache OnCacheWriteEnd method</param>
+/// <param name="HasCloneBeginHook">Implements the clone's OnCloneBegin method</param>
+/// <param name="HasCloneEndHook">Implements the clone's OnCloneEnd method</param>
 internal sealed record UhtTypeImplements(
-	bool HasReadConstructorWithOuter,
-	bool HasReadConstructorWithoutOuter,
+	bool HasReadConstructor,
+	bool HasCloneConstructor,
 	bool HasWrite,
+	bool HasClone,
 	bool HasReadBeginHook,
 	bool HasReadEndHook,
 	bool HasWriteBeginHook,
-	bool HasWriteEndHook);
+	bool HasWriteEndHook,
+	bool HasCloneBeginHook,
+	bool HasCloneEndHook);
 
 /// <summary>
 /// The fully-resolved description of one type's information. Value-equatable so the pipeline caches it.
@@ -60,9 +74,20 @@ internal sealed record UhtTypeToGenerate(
 	string Name,
 	UhtSourceType SourceType,
 	bool IsAbstract,
+	bool NoCache,
+	bool NoClone,
 	bool NeedsReadConstructor,
+	bool NeedsCloneConstructor,
 	bool NeedsWrite,
+	bool NeedsClone,
 	EquatableArray<string> ContainingTypes,
 	UhtTypeImplements Implements,
 	EquatableArray<UhtElement> Members,
-	EquatableArray<DiagnosticInfo> Diagnostics);
+	EquatableArray<DiagnosticInfo> Diagnostics)
+{
+
+	/// <summary>
+	/// Returns true if a source file needs to be generated
+	/// </summary>
+	public bool NeedsSource => NeedsReadConstructor || NeedsWrite || NeedsCloneConstructor || NeedsClone;
+}

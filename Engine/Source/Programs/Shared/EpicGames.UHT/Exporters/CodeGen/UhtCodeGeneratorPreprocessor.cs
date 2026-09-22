@@ -29,7 +29,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <summary>
 		/// Generally contributes to implementation declarations
 		/// </summary>
-		Implementaiton,
+		Implementation,
 
 		/// <summary>
 		/// Macros to be included in the output of the CommonGenratedBody method
@@ -65,27 +65,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 	internal record struct UhtSuffix(string Name, UhtSuffixDisposition Disposition)
 	{
-		public static readonly UhtSuffix CallbackWrappers = new("CALLBACK_WRAPPERS", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix SparseData = new("SPARSE_DATA", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix SparseDataPropertyAccessors = new("SPARSE_DATA_PROPERTY_ACCESSORS", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix RpcWrappers = new("RPC_WRAPPERS", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix RpcWrappersNoPureDecls = new("RPC_WRAPPERS_NO_PURE_DECLS", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix VerseNativeCallableWrappers = new("VERSE_NATIVE_CALLABLE_WRAPPERS", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix Accessors = new("ACCESSORS", UhtSuffixDisposition.Implementaiton);
+		public static readonly UhtSuffix CallbackWrappers = new("CALLBACK_WRAPPERS", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix SparseData = new("SPARSE_DATA", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix SparseDataPropertyAccessors = new("SPARSE_DATA_PROPERTY_ACCESSORS", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix RpcWrappers = new("RPC_WRAPPERS", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix RpcWrappersNoPureDecls = new("RPC_WRAPPERS_NO_PURE_DECLS", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix VerseNativeCallableWrappers = new("VERSE_NATIVE_CALLABLE_WRAPPERS", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix Accessors = new("ACCESSORS", UhtSuffixDisposition.Implementation);
 		public static readonly UhtSuffix ArchiveSerializer = new("ARCHIVESERIALIZER", UhtSuffixDisposition.CommonGeneratedBody);
 		public static readonly UhtSuffix StandardConstructors = new("STANDARD_CONSTRUCTORS", UhtSuffixDisposition.Constructor);
 		public static readonly UhtSuffix EnhancedConstructors = new("ENHANCED_CONSTRUCTORS", UhtSuffixDisposition.Constructor);
 		public static readonly UhtSuffix GeneratedBody = new("GENERATED_BODY", UhtSuffixDisposition.None);
 		public static readonly UhtSuffix GeneratedBodyLegacy = new("GENERATED_BODY_LEGACY", UhtSuffixDisposition.None);
 		public static readonly UhtSuffix GeneratedUInterfaceBody = new("GENERATED_UINTERFACE_BODY()", UhtSuffixDisposition.Constructor);
-		public static readonly UhtSuffix FieldNotify = new("FIELDNOTIFY", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix InClass = new("INCLASS", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix InClassNoPureDecls = new("INCLASS_NO_PURE_DECLS", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix InClassIInterface = new("INCLASS_IINTERFACE", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix InClassIInterfaceNoPureDecls = new("INCLASS_IINTERFACE_NO_PURE_DECLS", UhtSuffixDisposition.Implementaiton);
+		public static readonly UhtSuffix FieldNotify = new("FIELDNOTIFY", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix InClass = new("INCLASS", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix InClassNoPureDecls = new("INCLASS_NO_PURE_DECLS", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix InClassIInterface = new("INCLASS_IINTERFACE", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix InClassIInterfaceNoPureDecls = new("INCLASS_IINTERFACE_NO_PURE_DECLS", UhtSuffixDisposition.Implementation);
 		public static readonly UhtSuffix Prolog = new("PROLOG", UhtSuffixDisposition.None);
-		public static readonly UhtSuffix AutoGettersSetters = new("AUTOGETTERSETTER_DECLS", UhtSuffixDisposition.Implementaiton);
-		public static readonly UhtSuffix VInterfaces = new("VINTERFACES", UhtSuffixDisposition.Implementaiton);
+		public static readonly UhtSuffix AutoGettersSetters = new("AUTOGETTERSETTER_DECLS", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix VInterfaces = new("VINTERFACES", UhtSuffixDisposition.Implementation);
 	}
 
 	/// <summary>
@@ -287,9 +287,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					bool output = (dispositions, macro.Disposition) switch
 					{
 						(UhtSuffixOutput.Constructor, UhtSuffixDisposition.Constructor) => true,
-						(UhtSuffixOutput.Implementation, UhtSuffixDisposition.Implementaiton) => true,
+						(UhtSuffixOutput.Implementation, UhtSuffixDisposition.Implementation) => true,
 						(UhtSuffixOutput.ConstructorOrImplementation, UhtSuffixDisposition.Constructor) => true,
-						(UhtSuffixOutput.ConstructorOrImplementation, UhtSuffixDisposition.Implementaiton) => true,
+						(UhtSuffixOutput.ConstructorOrImplementation, UhtSuffixDisposition.Implementation) => true,
 						(UhtSuffixOutput.CommonGeneratedBody, UhtSuffixDisposition.CommonGeneratedBody) => true,
 						(_, _) => false,
 					};

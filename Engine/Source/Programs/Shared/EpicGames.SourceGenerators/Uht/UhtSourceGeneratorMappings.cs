@@ -353,6 +353,9 @@ internal static class UhtSourceGeneratorMappings
 	/// <summary>Metadata name of the UHT type base class.</summary>
 	public const string UhtTypeTypeName = "EpicGames.UHT.Types.UhtType";
 
+	/// <summary>Metadata name of the UHT property base class.</summary>
+	public const string UhtPropertyTypeName = "EpicGames.UHT.Types.UhtProperty";
+
 	/// <summary>Optional hook invoked before the generated constructor reads any member.</summary>
 	public const string ReadBeginHookName = "OnCacheReadBegin";
 
@@ -365,8 +368,17 @@ internal static class UhtSourceGeneratorMappings
 	/// <summary>Optional hook invoked after the generated Write method has written every member.</summary>
 	public const string WriteEndHookName = "OnCacheWriteEnd";
 
+	/// <summary>Optional hook invoked at the start of the clone constructor.</summary>
+	public const string BeginCloneHookName = "OnCloneBegin";
+
+	/// <summary>Optional hook invoked at the end of the clone constructor.</summary>
+	public const string EndCloneHookName = "OnCloneEnd";
+
 	/// <summary>Name of the Write method the generator implements.</summary>
 	public const string WriteMethodName = "Write";
+
+	/// <summary>Name of the Clone method the generator implements.</summary>
+	public const string CloneMethodName = "Clone";
 
 	/// <summary>
 	/// Builds the read and write expressions for <paramref name="type"/>, or null when the type has no
@@ -434,9 +446,14 @@ internal sealed class UhtSourceContext(Compilation compilation)
 	/// <summary>The <c>UhtType</c> base class, or null if the compilation does not reference UHT.</summary>
 	public INamedTypeSymbol? UhtType { get; } = compilation.GetTypeByMetadataName(UhtSourceGeneratorMappings.UhtTypeTypeName);
 
+	/// <summary>The <c>UhtProperty</c> property base class, or null if the compilation does not reference UHT.</summary>
+	public INamedTypeSymbol? UhtProperty { get; } = compilation.GetTypeByMetadataName(UhtSourceGeneratorMappings.UhtPropertyTypeName);
+
 	/// <summary>The cache reader.</summary>
 	public INamedTypeSymbol? Reader { get; } = compilation.GetTypeByMetadataName(UhtSourceGeneratorMappings.ReaderTypeName);
 
 	/// <summary>The cache writer.</summary>
 	public INamedTypeSymbol? Writer { get; } = compilation.GetTypeByMetadataName(UhtSourceGeneratorMappings.WriterTypeName);
+
+	public bool IsProperty(ITypeSymbol? symbolType) => symbolType != null && UhtProperty != null && (symbolType.IsOriginalDefinitionOfType(UhtProperty) || symbolType.DerivesFrom(UhtProperty));
 }
