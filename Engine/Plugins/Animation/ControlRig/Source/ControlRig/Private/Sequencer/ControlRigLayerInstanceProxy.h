@@ -4,6 +4,7 @@
 
 #include "Animation/AnimInstanceProxy.h"
 #include "AnimNode_ControlRig_ExternalSource.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "ControlRigLayerInstanceProxy.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -19,7 +20,6 @@ struct FAnimNode_ControlRigInputPose : public FAnimNode_Base
 
 	FAnimNode_ControlRigInputPose()
 		: InputProxy(nullptr)
-		, InputAnimInstance(nullptr)
 	{
 	}
 
@@ -42,9 +42,18 @@ struct FAnimNode_ControlRigInputPose : public FAnimNode_Base
 	void Unlink();
 
 private:
+	/** Returns the proxy to pull the input pose from, or null once the source instance has gone away. */
+	FAnimInstanceProxy* GetInputProxy() const;
+
 	/** The proxy to use when getting inputs, set when dynamically linked */
 	FAnimInstanceProxy* InputProxy;
-	UAnimInstance*		InputAnimInstance;
+
+	/**
+	 * The source instance that owns InputProxy. This is weak so that the link is dropped instead of
+	 * left dangling when the source instance is reinstanced or garbage collected. Read it through
+	 * GetInputProxy() rather than using InputProxy directly.
+	 */
+	TWeakObjectPtr<UAnimInstance> InputAnimInstance;
 };
 
 /** Proxy override for this UAnimInstance-derived class */

@@ -305,13 +305,13 @@ bool LoadLumenCardPipeline(
 
 	TShaderRef<FLumenCardCS> LumenCardComputeShader;
 
-	auto LoadShadingMaterial = [&](const FMaterialRenderProxy* MaterialProxyPtr)
+	auto LoadShadingMaterial = [&]
 	{
 		const FMaterial& ShadingMaterial = MaterialProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
-		check(Nanite::IsSupportedMaterialDomain(ShadingMaterial.GetMaterialDomain()));
-		check(Nanite::IsSupportedBlendMode(ShadingMaterial));
-
-		const FMaterialShadingModelField ShadingModels = ShadingMaterial.GetShadingModels();
+		if (!IsSupportedMaterialDomain(ShadingMaterial.GetMaterialDomain()) || !IsSupportedBlendMode(ShadingMaterial))
+		{
+			return false;
+		}
 
 		FMaterialShaderTypes ShaderTypes;
 		ShaderTypes.AddShaderType<FLumenCardCS>();
@@ -325,11 +325,11 @@ bool LoadLumenCardPipeline(
 		return Shaders.TryGetComputeShader(LumenCardComputeShader);
 	};
 
-	bool bLoaded = LoadShadingMaterial(MaterialProxy);
+	bool bLoaded = LoadShadingMaterial();
 	if (!bLoaded)
 	{
 		MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
-		bLoaded = LoadShadingMaterial(MaterialProxy);
+		bLoaded = LoadShadingMaterial();
 	}	
 
 	if (bLoaded)

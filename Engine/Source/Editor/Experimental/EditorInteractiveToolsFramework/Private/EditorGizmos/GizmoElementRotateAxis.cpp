@@ -671,6 +671,13 @@ void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 		return;
 	}
 
+	// A non-finite angle would poison the arc's partial angles, the delta label and DeltaNextNormal below.
+	// Keep the last good state instead - the next drag update will bring a usable angle with it.
+	if (!ensure(FMath::IsFinite(InParameters.Angle)))
+	{
+		return;
+	}
+
 	double ScaledRadius = 0.0;
 
 	CurrentState.Update(InParameters);

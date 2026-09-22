@@ -966,11 +966,7 @@ void UCommonSessionSubsystem::HandleQuickPlaySearchFinished(bool bSucceeded, con
 		if (ResultCount > 0)
 		{
 			//@TODO: We should probably look at ping?  maybe some other factors to find the best.  Idk if they come pre-sorted or not.
-			for (UCommonSession_SearchResult* Result : SearchSettings->SearchRequest->Results)
-			{
-				JoinSession(JoiningOrHostingPlayer.Get(), Result);
-				return;
-			}
+			JoinSession(JoiningOrHostingPlayer.Get(), SearchSettings->SearchRequest->Results[0]);
 		}
 		else
 		{
@@ -1132,7 +1128,7 @@ void UCommonSessionSubsystem::OnFindSessionsComplete(bool bWasSuccessful)
 		SearchSettingsV1.SearchRequest->Results.Empty();
 	}
 
-	if (0)
+	if (/* DISABLES CODE */ (0))
 	{
 		// Fake Sessions OSSV1
 		for (int i = 0; i < 10; i++)

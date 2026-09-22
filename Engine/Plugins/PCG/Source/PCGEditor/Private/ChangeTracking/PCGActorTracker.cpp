@@ -109,15 +109,18 @@ FPCGActorTracker::FPCGActorTracker(FPCGTrackingManager* InOwner)
 
 FPCGActorTracker::~FPCGActorTracker()
 {
-	GEngine->OnLevelActorAdded().RemoveAll(this);
-	GEngine->OnLevelActorDeleted().RemoveAll(this);
+	if (GEngine)
+	{
+		GEngine->OnLevelActorAdded().RemoveAll(this);
+		GEngine->OnLevelActorDeleted().RemoveAll(this);
+	}
+
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 
-	UWorld* World = Owner->GetWorld();
-	check(World);
+	UWorld* World = Owner ? Owner->GetWorld() : nullptr;
 
-	if (World->PersistentLevel && !World->IsGameWorld())
+	if (World && World->PersistentLevel && !World->IsGameWorld())
 	{
 		World->PersistentLevel->OnLoadedActorAddedToLevelEvent.RemoveAll(this);
 		World->PersistentLevel->OnLoadedActorRemovedFromLevelEvent.RemoveAll(this);

@@ -46,7 +46,7 @@ namespace PerfReportTool
 				{
 					if (_serviceProvider == null)
 					{
-						Uri defaultServer = HordeOptions.GetDefaultServerUrl() ?? HordeOptions.GetServerUrlFromEnvironment();
+						Uri defaultServer = HordeOptions.GetServerUrlFromEnvironment() ?? HordeOptions.GetDefaultServerUrl();
 
 						if (defaultServer == null)
 						{
@@ -169,8 +169,9 @@ namespace PerfReportTool
 		/// <param name="rowData">The rowData data to post.</param>
 		/// <param name="sessionLabel">Optional session label used to correlate telemetry events.</param>
 		/// <param name="testIdentity">Optional identity used to group telemetry events.</param>
+		/// <param name="payloadMetadata">Optional key/value metadata folded into the telemetry payload.</param>
 		/// <returns>True if telemetry was emitted successfully, false otherwise.</returns>
-		internal async static Task<bool> PostSummaryTableMetricEventAsync(SummaryTableRowData rowData, string sessionLabel = null, string testIdentity = null)
+		internal async static Task<bool> PostSummaryTableMetricEventAsync(SummaryTableRowData rowData, string sessionLabel = null, string testIdentity = null, IReadOnlyDictionary<string, string> payloadMetadata = null)
 		{
 			if (HordeClient == null)
 			{
@@ -182,7 +183,7 @@ namespace PerfReportTool
 
 			try
 			{
-				telemetryPayload = CreatePayload(rowData, sessionLabel, testIdentity);
+				telemetryPayload = CreatePayload(rowData, sessionLabel, testIdentity, payloadMetadata);
 			}
 			catch (InvalidOperationException ex)
 			{
@@ -199,8 +200,9 @@ namespace PerfReportTool
 		/// <param name="rowData">The rowData data to post.</param>
 		/// <param name="sessionLabel">Optional session label used to correlate telemetry events.</param>
 		/// <param name="testIdentity">Optional identity used to group telemetry events.</param>
+		/// <param name="payloadMetadata">Optional key/value metadata folded into the telemetry payload.</param>
 		/// <returns>A readonly list containing the queued tasks.</returns>
-		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(SummaryTableRowData rowData, string sessionLabel = null, string testIdentity = null)
+		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(SummaryTableRowData rowData, string sessionLabel = null, string testIdentity = null, IReadOnlyDictionary<string, string> payloadMetadata = null)
 		{
 			if (HordeClient == null)
 			{
@@ -210,7 +212,7 @@ namespace PerfReportTool
 
 			lock (_lock)
 			{
-				_queuedRequests.Add(PostSummaryTableMetricEventAsync(rowData, sessionLabel, testIdentity));
+				_queuedRequests.Add(PostSummaryTableMetricEventAsync(rowData, sessionLabel, testIdentity, payloadMetadata));
 			}
 
 			return _queuedRequests;
@@ -222,8 +224,9 @@ namespace PerfReportTool
 		/// <param name="rowData">The rowData data to post.</param>
 		/// <param name="sessionLabel">Optional session label used to correlate telemetry events.</param>
 		/// <param name="testIdentity">Optional identity used to group telemetry events.</param>
+		/// <param name="payloadMetadata">Optional key/value metadata folded into the telemetry payload.</param>
 		/// <returns>True if telemetry was emitted successfully, false otherwise.</returns>
-		internal static bool PostSummaryTableMetricEvent(SummaryTableRowData rowData, string sessionLabel = null, string testIdentity = null)
+		internal static bool PostSummaryTableMetricEvent(SummaryTableRowData rowData, string sessionLabel = null, string testIdentity = null, IReadOnlyDictionary<string, string> payloadMetadata = null)
 		{
 			if (HordeClient == null)
 			{
@@ -235,7 +238,7 @@ namespace PerfReportTool
 
 			try
 			{
-				telemetryPayload = CreatePayload(rowData, sessionLabel, testIdentity);
+				telemetryPayload = CreatePayload(rowData, sessionLabel, testIdentity, payloadMetadata);
 			}
 			catch (InvalidOperationException ex)
 			{
@@ -246,7 +249,7 @@ namespace PerfReportTool
 			return EmitPayloadsAsync([telemetryPayload]).GetAwaiter().GetResult();
 		}
 
-		private static Hashtable CreatePayload(SummaryTableRowData rowData, string sessionLabel = null, string testIdentity = null)
+		private static Hashtable CreatePayload(SummaryTableRowData rowData, string sessionLabel = null, string testIdentity = null, IReadOnlyDictionary<string, string> payloadMetadata = null)
 		{
 			Dictionary<string, dynamic> jsonDict = rowData.ToJsonDict(false, false);
 			string metadataMetricKey = SummaryTableElement.Type.CsvMetadata.ToString();
@@ -298,6 +301,8 @@ namespace PerfReportTool
 			HordeContextTelemetryRecord telemetryRecord = new HordeContextTelemetryRecord($"{EventName}.Global", CurrentSchemaVersion, _sessionId, sessionLabel);
 			telemetryPayload = AnalyticsTelemetryHelpers.MergeLeftCopy(telemetryPayload, telemetryRecord.ToHashtable());
 
+			ApplyPayloadMetadata(telemetryPayload, payloadMetadata);
+
 			return telemetryPayload;
 		}
 
@@ -324,6 +329,22 @@ namespace PerfReportTool
 			}
 		}
 
+		/// <summary>
+		/// Folds optional metadata into a telemetry payload, overriding existing keys.
+		/// </summary>
+		private static void ApplyPayloadMetadata(Hashtable telemetryPayload, IReadOnlyDictionary<string, string> payloadMetadata)
+		{
+			if (payloadMetadata == null)
+			{
+				return;
+			}
+
+			foreach (KeyValuePair<string, string> kvp in payloadMetadata)
+			{
+				telemetryPayload[kvp.Key] = kvp.Value;
+			}
+		}
+
 		#endregion -- SummaryTableRowData --
 
 		#region -- SummaryTable --
@@ -336,8 +357,9 @@ namespace PerfReportTool
 		/// <param name="isCollated">If the table represents collated data or not.</param>
 		/// <param name="sessionLabel">Optional session label used to correlate telemetry events.</param>
 		/// <param name="testIdentity">Optional identity used to group telemetry events.</param>
+		/// <param name="payloadMetadata">Optional key/value metadata folded into every emitted telemetry payload.</param>
 		/// <returns>A readonly list containing the queued tasks.</returns>
-		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(string summaryTableName, SummaryTable tableData, bool isCollated, string sessionLabel = null, string testIdentity = null)
+		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(string summaryTableName, SummaryTable tableData, bool isCollated, string sessionLabel = null, string testIdentity = null, IReadOnlyDictionary<string, string> payloadMetadata = null)
 		{
 			if (String.IsNullOrEmpty(summaryTableName))
 			{
@@ -368,10 +390,13 @@ namespace PerfReportTool
 					telemetryPayload["TestIdentity"] = testIdentity;
 				}
 
+
 				telemetryPayload["Collated"] = isCollated;
 
 				telemetryPayload = StandardTelemetryMetadata.SanitizeHashtable(telemetryPayload);
 				telemetryPayload = AnalyticsTelemetryHelpers.MergeLeft(telemetryPayload, baseContext);
+
+				ApplyPayloadMetadata(telemetryPayload, payloadMetadata);
 
 				emissionPayloads.Add(telemetryPayload);
 			}

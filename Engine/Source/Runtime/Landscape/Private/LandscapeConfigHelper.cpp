@@ -446,12 +446,12 @@ void FLandscapeConfigHelper::MoveFoliageToLandscape(ULandscapeInfo* InLandscapeI
 		}
 	}
 
-	// Snap them to the bounds
+	// Snap them all to the components if needed
 	for (const TPair<FIntPoint, ULandscapeComponent*>& NewEntry : InNewLandscapeInfo->XYtoComponentMap)
 	{
 		ULandscapeHeightfieldCollisionComponent* NewCollisionComponent = NewEntry.Value->GetCollisionComponent();
 
-		if ((NewCollisionComponent != nullptr) && (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() != EFoliageLandscapeSnappingMode::DontSnap))
+		if ((NewCollisionComponent != nullptr) && (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() == EFoliageLandscapeSnappingMode::SnapEverywhere))
 		{
 			NewCollisionComponent->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
 		}

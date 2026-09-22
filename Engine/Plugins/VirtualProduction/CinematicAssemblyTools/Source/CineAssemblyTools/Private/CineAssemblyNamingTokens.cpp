@@ -249,9 +249,17 @@ void UCineAssemblyNamingTokens::AddMetadataToken(const FString& InTokenKey)
 FText UCineAssemblyNamingTokens::ExecuteTokenFunc(TFunction<FText(TWeakObjectPtr<UCineAssembly>)> TokenFunc)
 {
 	// Try evaluating the token function using the assembly from the context.
-	if (Context)
+	if (Context && Context->Assembly.IsValid())
 	{
 		return TokenFunc(Context->Assembly);
+	}
+
+	// Fall back to an assembly supplied directly when no valid wrapper context is available.
+	UCineAssembly* Assembly = nullptr;
+	CurrentEvaluationData.Contexts.FindItemByClass<UCineAssembly>(&Assembly);
+	if (Assembly)
+	{
+		return TokenFunc(Assembly);
 	}
 
 	// Cannot evaluate token function without a valid assembly

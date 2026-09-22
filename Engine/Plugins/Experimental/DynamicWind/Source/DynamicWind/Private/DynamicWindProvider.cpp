@@ -237,11 +237,6 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 		}
 	}
 
-	if (!BoneDataUploader.IsValid())
-	{
-		BoneDataUploader = MakeUnique<FBoneDataUploader>();
-	}
-
 	const FBoxSphereBounds Bounds = SkeletalMesh->GetBounds();
 
 	SkeletonEntry.UserDataHash = UserDataHash;
@@ -251,7 +246,8 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 	SkeletonEntry.Data.SkeletonHeight = Bounds.BoxExtent.Z + Bounds.Origin.Z;
 	SkeletonEntry.Data.GustAttenuation = Data->GustAttenuation;
 
-	TArrayView<FDynamicWindBoneData> BoneData = BoneDataUploader->AddMultiple_GetRef(SkeletonEntry.Data.BoneDataOffset, NumBonesInSkeleton);
+	SkeletonEntry.PendingBoneData.SetNumUninitialized(NumBonesInSkeleton);
+	TArrayView<FDynamicWindBoneData> BoneData = SkeletonEntry.PendingBoneData;
 	for (uint32 BoneIndex = 0; BoneIndex < NumBonesInSkeleton; ++BoneIndex)
 	{
 		const uint32 ParentBoneIndex = FMath::Min<uint32>(RefSkeleton.GetParentIndex(BoneIndex), DYNAMIC_WIND_INVALID_BONE_INDEX);			
@@ -280,6 +276,11 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 
 void FDynamicWindTransformProvider::UnregisterProxy(const FSkinningSceneExtensionProxy* ExtensionProxy)
 {
+	if (ExtensionProxy == nullptr)
+	{
+		return;
+	}
+
 	if (!bIsRegistered)
 	{
 		UE_LOGF(LogDynamicWind, Verbose, "Trying to unregister proxy (SkinnedAsset=%ls), when the provider is not registered.", *GetNameSafe(ExtensionProxy->GetSkinnedAsset()));
@@ -458,15 +459,24 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ERDGInitialDataFlags::NoCopy // The buffer data is allocated above on the RDG timeline
 	);
 
-	FRDGBufferRef BoneDataBufferRDG = nullptr; 
-	if (BoneDataUploader.IsValid())
+	FBoneDataUploader BoneDataUploader;
+	for (auto& [_, SkeletonEntry] : SkeletonLookup)
 	{
-		BoneDataBufferRDG = BoneDataUploader->ResizeAndUploadTo(
+		if (!SkeletonEntry.PendingBoneData.IsEmpty())
+		{
+			BoneDataUploader.AddMultiple(SkeletonEntry.PendingBoneData, SkeletonEntry.Data.BoneDataOffset);
+			SkeletonEntry.PendingBoneData.Reset();
+		}
+	}
+
+	FRDGBufferRef BoneDataBufferRDG = nullptr;
+	if (BoneDataUploader.GetNumScatters() > 0)
+	{
+		BoneDataBufferRDG = BoneDataUploader.ResizeAndUploadTo(
 			GraphBuilder,
 			BoneDataBuffer,
 			BoneDataAllocator.GetMaxSize()
 		);
-		BoneDataUploader = nullptr;
 	}
 	else
 	{

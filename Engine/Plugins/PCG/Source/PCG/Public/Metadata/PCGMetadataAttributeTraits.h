@@ -1030,7 +1030,15 @@ namespace PCG
 
 			static T WeightedSum(const T& A, const T& B, float Weight)
 			{
-				return A + B * Weight;
+				if constexpr (std::is_integral_v<T>)
+				{
+					// To have consistent behavior with FPCGMetadataAttribute::Accumulate.
+					return static_cast<T>(FMath::RoundToDouble(static_cast<double>(A) + static_cast<double>(B) * Weight));
+				}
+				else
+				{
+					return A + B * Weight;
+				}
 			}
 
 			static T ZeroValue()

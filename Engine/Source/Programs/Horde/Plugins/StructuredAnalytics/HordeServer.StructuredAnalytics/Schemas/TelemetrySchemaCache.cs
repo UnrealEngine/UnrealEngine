@@ -32,6 +32,8 @@ namespace HordeServer.Analytics.Schemas
 		long _lastSeenVersion = -1;
 		bool _disposed;
 
+		static readonly TimeSpan s_refreshInterval = TimeSpan.FromMinutes(5);
+
 		/// <inheritdoc/>
 		public IReadOnlyDictionary<string, ITelemetrySchema> Schemas => _schemas;
 
@@ -50,25 +52,22 @@ namespace HordeServer.Analytics.Schemas
 			_schemaCollection = schemaCollection;
 			_redisService = redisService;
 			_logger = logger;
+			_refreshTicker = clock.AddTicker<TelemetrySchemaCache>(TimeSpan.Zero, TickAsync, logger);
+		}
 
-			TimeSpan refreshInterval = TimeSpan.FromMinutes(1);
-			_refreshTicker = clock.AddTicker<TelemetrySchemaCache>(refreshInterval, RefreshIfChangedAsync, logger);
+		/// <summary>
+		/// Ticker entry point: run a refresh check, then schedule the next tick s_refreshInterval later.
+		/// </summary>
+		async ValueTask<TimeSpan?> TickAsync(CancellationToken cancellationToken)
+		{
+			await RefreshIfChangedAsync(cancellationToken);
+			return s_refreshInterval;
 		}
 
 		/// <inheritdoc/>
-		public async Task StartAsync(CancellationToken cancellationToken)
+		public Task StartAsync(CancellationToken cancellationToken)
 		{
-			try
-			{
-				long version = await ReadVersionAsync();
-				await ReloadAsync(version, cancellationToken);
-			}
-			catch (Exception ex)
-			{
-				_logger.LogError(ex, "Initial telemetry schema cache load failed; cache empty until next refresh tick");
-			}
-
-			await _refreshTicker.StartAsync();
+			return _refreshTicker.StartAsync();
 		}
 
 		/// <inheritdoc/>

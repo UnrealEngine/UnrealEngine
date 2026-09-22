@@ -145,7 +145,20 @@ void FColorStructCustomization::MakeHeaderRow(TSharedRef<class IPropertyHandle>&
 
 FColorStructCustomization::~FColorStructCustomization()
 {
-	if (TransactionIndex.IsSet())
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+
+	// The details panel is dropping this customization, since the picker is bound to this instance,
+	// callbacks will not reach anything. Close it rather than leave an unbound window behind...
+	const TSharedPtr<SColorPicker> ColorPicker = GetColorPicker();
+	if (ColorPicker.IsValid() && ColorPickerParentWidget.IsValid())
+	{
+		if (ColorPicker->GetOptionalOwningDetailsView() == ColorPickerParentWidget)
+		{
+			DestroyColorPicker();
+		}
+	}
+
+	if (TransactionIndex.IsSet() && GEditor)
 	{
 		GEditor->EndTransaction();
 	}
@@ -303,33 +316,59 @@ void FColorStructCustomization::CreateColorPicker(bool bUseAlpha)
 	}
 
 	OpenColorPicker(PickerArgs);
-	
-	// Close the color picker when a property is edited on the same blueprint actor 
-	// since it will trigger a rerun construction script and duplicate actor and its subobjects
-	// and invalidate property handle since details panel refreshes with objects replaced
-	if (!FCoreUObjectDelegates::OnObjectPropertyChanged.IsBoundToObject(this))
+
+	// Close the color picker when the object we are editing is replaced, this happens with blueprint reinstancing: 
+	// the property handle is left dangling and the details panel rebuilds around the new objects.
+	// A rerun of the construction scripts only replaces the actor subobjects, a picker targeting the actor stays valid and must survive it.
+	if (!FCoreUObjectDelegates::OnObjectsReplaced.IsBoundToObject(this))
 	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.AddSPLambda(this, [this](UObject* InObject, FPropertyChangedEvent& InEvent)
+		FCoreUObjectDelegates::OnObjectsReplaced.AddSPLambda(this, 
+			[this](const TMap<UObject*, UObject*>& InOldToNewObjectMap)
 			{
 				const TSharedPtr<SColorPicker> ColorPicker = GetColorPicker();
-				if (StructPropertyHandle.IsValid()
-					&& ColorPicker.IsValid()
-					&& bIsInBlueprint 
-					&& InEvent.ChangeType != EPropertyChangeType::Interactive
-					&& InEvent.Property != StructPropertyHandle->GetProperty())
+				if (!ColorPicker.IsValid() || !StructPropertyHandle.IsValid() || !ColorPickerParentWidget.IsValid())
 				{
-					TArray<UObject*> OuterObjects;
-					StructPropertyHandle->GetOuterObjects(OuterObjects);
-					
-					const UObject* RootOwner = InObject->IsA<AActor>() ? InObject : InObject->GetTypedOuter<AActor>();
+					return;
+				}
+
+				// The picker is a singleton, another color property may have taken it over since we opened ours
+				if (ColorPicker->GetOptionalOwningDetailsView() != ColorPickerParentWidget)
+				{
+					return;
+				}
+
+				TArray<UObject*> OuterObjects;
+				StructPropertyHandle->GetOuterObjects(OuterObjects);
+
+				// The details view listens to this same delegate and could run first, detaching our node from the objects it was editing.
+				// Invalid handle or empty/null outer list means that this picker can no longer commit anything...
+				bool bTargetIsGone = !StructPropertyHandle->IsValidHandle() || OuterObjects.IsEmpty();
+				if (!bTargetIsGone)
+				{
 					for (const UObject* Object : OuterObjects)
 					{
-						if (Object == RootOwner || Object->GetTypedOuter<AActor>() == RootOwner)
+						if (!Object || InOldToNewObjectMap.Contains(Object))
 						{
-							DestroyColorPicker();
-							return;
+							bTargetIsGone = true;
+							break;
 						}
 					}
+				}
+
+				if (bTargetIsGone)
+				{
+					// Clear cached values so they do not get commited on close since object is being replaced.
+					LastPickerColorString.Reset();
+					SavedPreColorPickerColors.Empty();
+					
+					// Cancel ongoing transaction since object is being replaced and will soon be invalid.
+					if (TransactionIndex.IsSet())
+					{
+						GEditor->CancelTransaction(TransactionIndex.Get(0));
+						TransactionIndex.Reset();
+					}
+
+					DestroyColorPicker();
 				}
 			}
 		);
@@ -381,6 +420,12 @@ void FColorStructCustomization::SetLastPickerColorString(const FLinearColor NewC
 void FColorStructCustomization::OnSetColorFromColorPicker(FLinearColor NewColor)
 {
 	SetLastPickerColorString(NewColor);
+
+	if (!StructPropertyHandle.IsValid() || !StructPropertyHandle->IsValidHandle())
+	{
+		return;
+	}
+
 	EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::NotTransactable;
 	PropertyFlags |= (bIsInteractive || bIsInBlueprint) ? EPropertyValueSetFlags::InteractiveChange : 0;
 	StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString, PropertyFlags);
@@ -410,7 +455,7 @@ void FColorStructCustomization::ResetColors()
 {
 	TArray<FString> PerObjectColors = ConvertToPerObjectColors(SavedPreColorPickerColors);
 
-	if (PerObjectColors.Num() > 0)
+	if (StructPropertyHandle.IsValid() && StructPropertyHandle->IsValidHandle() && !PerObjectColors.IsEmpty())
 	{
 		// See @TODO in FColorStructCustomization::OnColorPickerWindowClosed
 		// ensure(StructPropertyHandle->SetPerObjectValues(PerObjectColors, EPropertyValueSetFlags::NotTransactable) == FPropertyAccess::Success);
@@ -423,16 +468,19 @@ void FColorStructCustomization::OnColorPickerCancelled(FLinearColor OriginalColo
 	ResetColors();
 	LastPickerColorString.Reset();
 
-	GEditor->CancelTransaction(0);
-	TransactionIndex.Reset();
+	if (TransactionIndex.IsSet())
+	{
+		GEditor->CancelTransaction(TransactionIndex.Get(0));
+		TransactionIndex.Reset();
+	}
 
-	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 }
 
 void FColorStructCustomization::OnColorPickerWindowClosed(const TSharedRef<SWindow>& Window)
 {
 	// Transact only at the end to avoid opening a lingering transaction. Reset value before transacting.
-	if (!LastPickerColorString.IsEmpty())
+	if (!LastPickerColorString.IsEmpty() && StructPropertyHandle.IsValid() && StructPropertyHandle->IsValidHandle())
 	{
 		//@TODO: Not using reset & apply instant scoped transition pattern since certain property nodes are 
 		// returning nullptr when finding objects to modify on reset, so we can't reset correctly for those.
@@ -443,10 +491,13 @@ void FColorStructCustomization::OnColorPickerWindowClosed(const TSharedRef<SWind
 		}
 	}
 
-	GEditor->EndTransaction();
-	TransactionIndex.Reset();
-	
-	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	if (TransactionIndex.IsSet())
+	{
+		GEditor->EndTransaction();
+		TransactionIndex.Reset();
+	}
+
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 }
 
 
@@ -462,7 +513,7 @@ void FColorStructCustomization::OnColorPickerInteractiveEnd()
 	{
 		bIsInteractive = false;
 
-		if (!LastPickerColorString.IsEmpty())
+		if (!LastPickerColorString.IsEmpty() && StructPropertyHandle.IsValid() && StructPropertyHandle->IsValidHandle())
 		{
 			EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::NotTransactable;
 			PropertyFlags |= bIsInBlueprint ? EPropertyValueSetFlags::InteractiveChange : 0;

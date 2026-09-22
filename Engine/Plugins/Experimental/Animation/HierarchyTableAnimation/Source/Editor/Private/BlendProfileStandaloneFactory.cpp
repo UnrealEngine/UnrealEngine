@@ -53,7 +53,7 @@ bool UBlendProfileStandaloneFactory::ConfigureBlendProfileType()
 {
 	bool bConfirmClicked = false;
 
-	TSharedRef<SWindow> Window = SNew(SWindow)
+	PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("Title", "Choose Blend Profile Type"))
 		.ClientSize(FVector2D(400, 400))
 		.SupportsMinimize(false)
@@ -77,10 +77,10 @@ bool UBlendProfileStandaloneFactory::ConfigureBlendProfileType()
 				.AutoHeight()
 				[
 					SNew(SButton)
-						.OnClicked_Lambda([&]()
+						.OnClicked_Lambda([this, &bConfirmClicked]()
 							{
 								bConfirmClicked = true;
-								Window->RequestDestroyWindow();
+								PickerWindow->RequestDestroyWindow();
 								return FReply::Handled();
 							})
 						[
@@ -91,7 +91,7 @@ bool UBlendProfileStandaloneFactory::ConfigureBlendProfileType()
 		];
 
 
-	GEditor->EditorAddModalWindow(Window);
+	GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
 
 	return bConfirmClicked;
 }

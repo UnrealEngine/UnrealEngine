@@ -40,6 +40,7 @@
 #include "Misc/MessageDialog.h"
 #include "Settings/ControlRigSettings.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "HAL/IConsoleManager.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterSection)
@@ -124,8 +125,9 @@ struct FParameterFloatChannelEditorData
 			MetaData.bCanCollapseToTrack = true;
 		}
 
-		ExternalValues.OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return GetValue(InControlRig, InName,InObject, Bindings); };
-		
+		const TWeakObjectPtr<UControlRig> WeakControlRig(InControlRig);
+		ExternalValues.OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return GetValue(WeakControlRig.Get(), InName,InObject, Bindings); };
+
 		ExternalValues.OnGetCurrentValueAndWeight = [InName](UObject* Object, UMovieSceneSection*  SectionToKey, FFrameNumber KeyTime, FFrameRate TickResolution, FMovieSceneRootEvaluationTemplateInstance& RootTemplate,
 			float& OutValue, float& OutWeight) { GetChannelValueAndWeight(InName, Object, SectionToKey, KeyTime, TickResolution, RootTemplate, OutValue, OutWeight); };
 		
@@ -277,10 +279,11 @@ struct FParameterVectorChannelEditorData
 			MetaData[ChannelIdx].bCanCollapseToTrack = true;
 		}
 
-		ExternalValues[0].OnGetExternalValue = [InControlRig, InName, NumChannels](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return ExtractChannelX(InObject, InControlRig, InName, NumChannels); };
-		ExternalValues[1].OnGetExternalValue = [InControlRig, InName, NumChannels](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return ExtractChannelY(InObject, InControlRig, InName, NumChannels); };
-		ExternalValues[2].OnGetExternalValue = [InControlRig, InName, NumChannels](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return ExtractChannelZ(InObject, InControlRig, InName, NumChannels); };
-		ExternalValues[3].OnGetExternalValue = [InControlRig, InName, NumChannels](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return ExtractChannelW(InObject, InControlRig, InName, NumChannels); };
+		const TWeakObjectPtr<UControlRig> WeakControlRig(InControlRig);
+		ExternalValues[0].OnGetExternalValue = [WeakControlRig, InName, NumChannels](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return ExtractChannelX(InObject, WeakControlRig.Get(), InName, NumChannels); };
+		ExternalValues[1].OnGetExternalValue = [WeakControlRig, InName, NumChannels](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return ExtractChannelY(InObject, WeakControlRig.Get(), InName, NumChannels); };
+		ExternalValues[2].OnGetExternalValue = [WeakControlRig, InName, NumChannels](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return ExtractChannelZ(InObject, WeakControlRig.Get(), InName, NumChannels); };
+		ExternalValues[3].OnGetExternalValue = [WeakControlRig, InName, NumChannels](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return ExtractChannelW(InObject, WeakControlRig.Get(), InName, NumChannels); };
 
 		ExternalValues[0].OnGetCurrentValueAndWeight = [InName, NumChannels](UObject* Object, UMovieSceneSection* SectionToKey, FFrameNumber KeyTime, FFrameRate TickResolution, FMovieSceneRootEvaluationTemplateInstance& RootTemplate,
 			float& OutValue, float& OutWeight) { GetChannelValueAndWeight(InName, NumChannels, 0, Object, SectionToKey, KeyTime, TickResolution, RootTemplate, OutValue, OutWeight); };
@@ -635,50 +638,51 @@ struct FParameterTransformChannelEditorData
 			//MetaData[9].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::Weight);
 		}
 
-		ExternalValues[0].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		const TWeakObjectPtr<UControlRig> WeakControlRig(InControlRig);
+		ExternalValues[0].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FVector> Translation = GetTranslation(InControlRig, InName, InObject, Bindings);
+			TOptional<FVector> Translation = GetTranslation(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Translation.IsSet() ? Translation->X : TOptional<float>();
 		};
 
-		ExternalValues[1].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		ExternalValues[1].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FVector> Translation = GetTranslation(InControlRig, InName, InObject, Bindings);
+			TOptional<FVector> Translation = GetTranslation(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Translation.IsSet() ? Translation->Y : TOptional<float>();
 		};
-		ExternalValues[2].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		ExternalValues[2].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FVector> Translation = GetTranslation(InControlRig, InName, InObject, Bindings);
+			TOptional<FVector> Translation = GetTranslation(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Translation.IsSet() ? Translation->Z : TOptional<float>();
 		};
-		ExternalValues[3].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		ExternalValues[3].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FRotator> Rotator = GetRotator(InControlRig, InName, InObject, Bindings);
+			TOptional<FRotator> Rotator = GetRotator(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Rotator.IsSet() ? Rotator->Roll : TOptional<float>();
 		};
-		ExternalValues[4].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		ExternalValues[4].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FRotator> Rotator = GetRotator(InControlRig, InName, InObject, Bindings);
+			TOptional<FRotator> Rotator = GetRotator(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Rotator.IsSet() ? Rotator->Pitch : TOptional<float>();
 		};
-		ExternalValues[5].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		ExternalValues[5].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FRotator> Rotator = GetRotator(InControlRig, InName, InObject, Bindings);
+			TOptional<FRotator> Rotator = GetRotator(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Rotator.IsSet() ? Rotator->Yaw : TOptional<float>();
 		};
-		ExternalValues[6].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		ExternalValues[6].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FVector> Scale = GetScale(InControlRig, InName, InObject, Bindings);
+			TOptional<FVector> Scale = GetScale(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Scale.IsSet() ? Scale->X : TOptional<float>();
 		};
-		ExternalValues[7].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		ExternalValues[7].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FVector> Scale = GetScale(InControlRig, InName, InObject, Bindings);
+			TOptional<FVector> Scale = GetScale(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Scale.IsSet() ? Scale->Y : TOptional<float>();
 		};
-		ExternalValues[8].OnGetExternalValue = [InControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
+		ExternalValues[8].OnGetExternalValue = [WeakControlRig, InName](UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 		{
-			TOptional<FVector> Scale = GetScale(InControlRig, InName, InObject, Bindings);
+			TOptional<FVector> Scale = GetScale(WeakControlRig.Get(), InName, InObject, Bindings);
 			return Scale.IsSet() ? Scale->Z : TOptional<float>();
 		};
 
@@ -2077,6 +2081,53 @@ void UMovieSceneControlRigParameterSection::ReconstructChannelProxy()
 	BroadcastChanged();
 }
 
+#if WITH_EDITOR
+
+namespace UE::ControlRig::Private
+{
+	enum class EDuplicateControlsHandling : int32
+	{
+		ShowDialog = 1,
+		KeepOriginalCurves = 2,
+		LeaveDuplicates = 3
+	};
+
+	int32 GDuplicateControlsHandling = static_cast<int32>(EDuplicateControlsHandling::ShowDialog);
+	FAutoConsoleVariableRef CVarDuplicateControlsHandling(
+		TEXT("ControlRig.Sequencer.DuplicateControlsHandling"),
+		GDuplicateControlsHandling,
+		TEXT("How to handle duplicate corrupted controls found in a level sequence section.\n")
+		TEXT("  1: Ask whether to keep just the first set of original Control curves (default)\n")
+		TEXT("  2: Keep just the first set of original Control curves without asking\n")
+		TEXT("  3: Leave the duplicates in place without asking"),
+		ECVF_Default
+	);
+
+	//unrecognized values fall through to the dialog so a typo cannot silently discard curves
+	bool ShouldRemoveDuplicateControls()
+	{
+		switch (static_cast<EDuplicateControlsHandling>(GDuplicateControlsHandling))
+		{
+			case EDuplicateControlsHandling::KeepOriginalCurves:
+			{
+				return true;
+			}
+			case EDuplicateControlsHandling::LeaveDuplicates:
+			{
+				UE_LOGF(LogControlRig, Verbose, "Duplicate curves found, leaving them in place because ControlRig.Sequencer.DuplicateControlsHandling is 3");
+				return false;
+			}
+			default:
+			{
+				const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("Sequencer", "Duplicate corrupted controls found in level sequence, just keep first set of original Control curves (recommended but may revert to an older version)?"));
+				return Choice == EAppReturnType::Yes;
+			}
+		}
+	}
+}
+
+#endif
+
 //hopefully remove after a bit
 void UMovieSceneControlRigParameterSection::HACK_FixMultipleParamsWithSameName()
 {
@@ -2092,10 +2143,7 @@ void UMovieSceneControlRigParameterSection::HACK_FixMultipleParamsWithSameName()
 	bHasDup = HACK_CheckForDupParameters(TransformParameterNamesAndCurves) || bHasDup;
 	if (bHasDup)
 	{
-
-		const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("Sequencer", "Duplicate corrupted controls found in level sequence, just keep first set of original Control curves (recommended but may revert to an older version)?"));
-
-		if (Choice == EAppReturnType::Yes)
+		if (UE::ControlRig::Private::ShouldRemoveDuplicateControls())
 		{
 			bool bRemovedSomething = false;
 			bRemovedSomething = HACK_CleanForEachParameter(ScalarParameterNamesAndCurves) || bRemovedSomething;

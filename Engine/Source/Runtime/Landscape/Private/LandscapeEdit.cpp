@@ -842,6 +842,34 @@ void ALandscapeProxy::UpdateNaniteMaterials()
 	}
 }
 
+void ALandscapeProxy::UpdateNaniteMaterialUsage()
+{
+	if (!GIsEditor || HasAnyFlags(RF_ClassDefaultObject) || !IsNaniteEnabled())
+	{
+		return;
+	}
+
+	for (ULandscapeComponent* Component : LandscapeComponents)
+	{
+		if (Component == nullptr)
+		{
+			continue;
+		}
+
+		// Mirror what GetCombinationMaterial picks : the hole material when the component has holes and one is set, the LOD 0 material otherwise.
+		// Only LOD 0 is relevant here, since that's the only material the Nanite mesh is built with :
+		const bool bComponentHasHoles = Component->ComponentHasVisibilityPainted();
+		UMaterialInterface* const ComponentLandscapeMaterial = Component->GetLandscapeMaterial(0);
+		UMaterialInterface* const ComponentHoleMaterial = bComponentHasHoles ? Component->GetLandscapeHoleMaterial() : nullptr;
+		UMaterialInterface* const MaterialToUse = bComponentHasHoles && ComponentHoleMaterial ? ComponentHoleMaterial : ComponentLandscapeMaterial;
+
+		if (MaterialToUse)
+		{
+			MaterialToUse->CheckMaterialUsage(MATUSAGE_Nanite);
+		}
+	}
+}
+
 void ALandscapeProxy::UpdateAllComponentMaterialInstances(bool bInInvalidateCombinationMaterials)
 {
 	if (bInInvalidateCombinationMaterials)
@@ -6473,7 +6501,12 @@ bool ALandscape::CanDeleteSelectedActor(FText& OutReason) const
 
 bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 {
-	check(LandscapeActor != nullptr);
+	if (LandscapeActor == nullptr)
+	{
+		OutReason = LOCTEXT("CanDeleteLandscapeReason_InvalidLandscapeActor", "Landscape can't be deleted because the main landscape actor is invalid");
+		return false;
+	}
+
 	int32 UndeletedProxyCount = 0;
 	int32 UndeletedSplineCount = 0;
 
@@ -6588,7 +6621,7 @@ bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 
 	if (UndeletedProxyCount > 0 || UndeletedSplineCount > 0)
 	{
-		OutReason = FText::Format(LOCTEXT("CanDeleteLandscapeReason", "Landscape can't be deleted because it still has {0} LandscapeStreamingProxies and {1} LandscapeSplineActors"), FText::AsNumber(UndeletedProxyCount), FText::AsNumber(UndeletedSplineCount));
+		OutReason = FText::Format(LOCTEXT("CanDeleteLandscapeReason", "Landscape can't be deleted because it still has {0} Landscape Streaming {0}|plural(one=Proxy,other=Proxies) and {1} Landscape Spline {1}|plural(one=Actor,other=Actors)"), FText::AsNumber(UndeletedProxyCount), FText::AsNumber(UndeletedSplineCount));
 		return false;
 	}
 

@@ -13,6 +13,7 @@
 #include "MediaTexture.h"
 #include "PixelShaderUtils.h"
 #include "Slate/SceneViewport.h"
+#include "Templates/PointerVariants.h"
 #include "TextureResource.h"
 #include "UObject/WeakObjectPtr.h"
 #include "ViewportClient.h"
@@ -268,28 +269,37 @@ namespace UE::MediaCapture::Private
 
 			if (TSharedPtr<FSceneViewport> SceneViewport = WeakViewport.Pin())
 			{
-				if (FEngineShowFlags* ShowFlags = SceneViewport->GetClient()->GetEngineShowFlags())
+				if (const TStrongPtrVariant<FViewportClient> ViewportClient = SceneViewport->GetClientPtr(); ViewportClient.IsValid())
 				{
-					bOriginalBillboardSprites = ShowFlags->BillboardSprites != 0;
-					ShowFlags->SetBillboardSprites(false);
+					if (FEngineShowFlags* ShowFlags = ViewportClient.Get()->GetEngineShowFlags())
+					{
+						bOriginalBillboardSprites = ShowFlags->BillboardSprites != 0;
+						bShowFlagsApplied = true;
+						ShowFlags->SetBillboardSprites(false);
+					}
 				}
 			}
 		}
 
 		virtual void RestoreShowFlags() override
 		{
-			if (!CaptureOptions.bDisableEditorSpritesDuringCapture)
+			if (!bShowFlagsApplied)
 			{
 				return;
 			}
 
 			if (TSharedPtr<FSceneViewport> SceneViewport = WeakViewport.Pin())
 			{
-				if (FEngineShowFlags* ShowFlags = SceneViewport->GetClient()->GetEngineShowFlags())
+				if (const TStrongPtrVariant<FViewportClient> ViewportClient = SceneViewport->GetClientPtr(); ViewportClient.IsValid())
 				{
-					ShowFlags->SetBillboardSprites(bOriginalBillboardSprites);
+					if (FEngineShowFlags* ShowFlags = ViewportClient.Get()->GetEngineShowFlags())
+					{
+						ShowFlags->SetBillboardSprites(bOriginalBillboardSprites);
+					}
 				}
 			}
+
+			bShowFlagsApplied = false;
 		}
 #endif
 
@@ -380,6 +390,8 @@ namespace UE::MediaCapture::Private
 		TWeakPtr<SWindow> TargetWindow;
 #if WITH_EDITOR
 		bool bOriginalBillboardSprites = true;
+		/** Whether the sprite show flag was actually overridden, so a failed apply doesn't restore a value we never read. */
+		bool bShowFlagsApplied = false;
 #endif
 	};
 

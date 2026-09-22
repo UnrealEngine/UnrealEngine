@@ -53,7 +53,7 @@ template<typename type>
 TOptional<type> FLandscapeEditorDetailCustomization_Base::OnGetValue(TSharedRef<IPropertyHandle> PropertyHandle)
 {
 	type Value;
-	if (ensure(PropertyHandle->GetValue(Value) == FPropertyAccess::Success))
+	if (PropertyHandle->GetValue(Value) == FPropertyAccess::Success)
 	{
 		return TOptional<type>(Value);
 	}
@@ -66,13 +66,13 @@ template<typename type>
 void FLandscapeEditorDetailCustomization_Base::OnValueChanged(type NewValue, TSharedRef<IPropertyHandle> PropertyHandle)
 {
 	const EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::InteractiveChange;
-	ensure(PropertyHandle->SetValue(NewValue, Flags) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewValue, Flags);
 }
 
 template<typename type>
 void FLandscapeEditorDetailCustomization_Base::OnValueCommitted(type NewValue, ETextCommit::Type CommitType, TSharedRef<IPropertyHandle> PropertyHandle)
 {
-	ensure(PropertyHandle->SetValue(NewValue) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewValue);
 }
 
 template<typename type>
@@ -128,7 +128,7 @@ inline FText FLandscapeEditorDetailCustomization_Base::GetPropertyValueText(TSha
 template<typename type>
 void FLandscapeEditorDetailCustomization_Base::SetPropertyValue(type NewValue, ETextCommit::Type CommitInfo, TSharedRef<IPropertyHandle> PropertyHandle)
 {
-	ensure(PropertyHandle->SetValue(NewValue) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewValue);
 }
 
 class FLandscapeEditorStructCustomization_Base : public IPropertyTypeCustomization

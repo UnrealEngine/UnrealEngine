@@ -17,6 +17,8 @@
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
 #include "Misc/Paths.h"
+#include "MovieScene.h"
+#include "MovieSceneSequence.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "Utils/NamingTokenUtils.h"
 
@@ -44,7 +46,41 @@ namespace
     		Tokens.Add(Token);
     	}
     
-    	return Tokens.Array();
+		return Tokens.Array();
+	}
+
+	/** Gets the sequence objects that provide context for Naming Tokens evaluation. */
+	TArray<UObject*> GetNamingTokenContexts(const FMovieGraphFilenameResolveParams& InParams)
+	{
+		// Prefer the loaded job sequence so job-only and shot-aware resolution select the same context, then append the current shot's sequence
+		// hierarchy as fallbacks. Consumers can select the first context they understand without Movie Render Graph depending on them directly.
+		TArray<UObject*> NamingTokenContexts;
+		if (InParams.Job)
+		{
+			if (UMovieSceneSequence* RootSequence = Cast<UMovieSceneSequence>(InParams.Job->Sequence.ResolveObject()))
+			{
+				NamingTokenContexts.Add(RootSequence);
+			}
+		}
+
+		if (InParams.Shot)
+		{
+			TSharedPtr<MoviePipeline::FCameraCutSubSectionHierarchyNode> HierarchyNode = InParams.Shot->ShotInfo.SubSectionHierarchy;
+			while (HierarchyNode)
+			{
+				if (const UMovieScene* MovieScene = HierarchyNode->MovieScene.Get())
+				{
+					if (UMovieSceneSequence* Sequence = MovieScene->GetTypedOuter<UMovieSceneSequence>())
+					{
+						NamingTokenContexts.AddUnique(Sequence);
+					}
+				}
+
+				HierarchyNode = HierarchyNode->GetParent();
+			}
+		}
+
+		return NamingTokenContexts;
 	}
 	
 	/**
@@ -56,7 +92,8 @@ namespace
 	 * names modified. InOutFormatString will be modified in-place to contain the updated token names that InOutFormatArguments uses.
 	 */
 	void UpdateTokenMapsWithResolvedExternalTokens(
-		FString& InOutFormatString, TMap<FString, FString>& InOutFilenameArguments, FStringFormatNamedArguments& InOutFormatArguments)
+		FString& InOutFormatString, TMap<FString, FString>& InOutFilenameArguments, FStringFormatNamedArguments& InOutFormatArguments,
+		const FMovieGraphFilenameResolveParams& InParams)
 	{
 		// With the given token name and evaluated token data, updates the format string as needed and updates the format and filename arguments with
 		// the evaluated token value.
@@ -97,17 +134,25 @@ namespace
 			}
 		}
 
+		if (NonMrgTokenNames.IsEmpty())
+		{
+			return;
+		}
+
 		// Can't resolve naming tokens w/o the Naming Tokens plugin loaded. We can't really warn here at this point because even if some non-MRG
 		// tokens were found, we can't say definitively that they're defined in the Naming Tokens system (eg, the token could just be misspelled).
-		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine ? GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>() : nullptr;
 		if (!NamingTokensSubsystem)
 		{
 			return;
 		}
 
+		const TArray<FNamingTokenValueData> EvaluatedTokenList = NamingTokensSubsystem->EvaluateTokenList(
+			NonMrgTokenNames.Array(), FNamingTokenFilterArgs(), GetNamingTokenContexts(InParams));
+
 		// Resolve via the Naming Tokens system and inject the values into the argument maps.
 		TSet<FString> ValidNamingTokens;
-		for (const FNamingTokenValueData& EvaluatedTokenData : NamingTokensSubsystem->EvaluateTokenList(NonMrgTokenNames.Array()))
+		for (const FNamingTokenValueData& EvaluatedTokenData : EvaluatedTokenList)
 		{
 			const FString NamespacedToken = UE::NamingTokens::Utils::CombineNamespaceAndTokenKey(EvaluatedTokenData.TokenNamespace, EvaluatedTokenData.TokenKey);
 
@@ -328,7 +373,7 @@ namespace
 		RemoveMrgTokenNamespacing(FormatStringCopy);
 
 		// Resolve non-MRG tokens via the Naming Tokens system.
-		UpdateTokenMapsWithResolvedExternalTokens(FormatStringCopy, GeneratedResolveArgs.FilenameArguments, NamedArgs);
+		UpdateTokenMapsWithResolvedExternalTokens(FormatStringCopy, GeneratedResolveArgs.FilenameArguments, NamedArgs, InParams);
 
 		// Now that all format args have been discovered, add them to the merged format args.
 		OutMergedFormatArgs.FileMetadata.Append(GeneratedResolveArgs.FileMetadata);

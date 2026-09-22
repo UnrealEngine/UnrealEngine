@@ -89,11 +89,13 @@ namespace UnrealConversionUtils
 	 * @param LODResource - LODRenderData to update
 	 * @param InMutableMesh - Mutable mesh to be used as reference for the vertex data update on the Skeletal Mesh
 	 * @param bAllowCPUAccess - Keeps this LODs data on the CPU so it can be used for things such as sampling in FX.
-	 */
+	 * @param bIsStreaming - Copy vertex buffers from LOD streamin request
+	 */	
 	CUSTOMIZABLEOBJECT_API void CopyMutableVertexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* InMutableMesh,
-		const bool bAllowCPUAccess);
+		const bool bAllowCPUAccess,
+		const bool bIsStreaming = false);
 
 	
 	/**

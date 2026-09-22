@@ -37,7 +37,7 @@ public class LiveCoding : ModuleRules
 
 		bool UseLiveCoding2ToNotGetCompileWarning = UseLiveCoding2;
 
-		if (!Target.Architecture.bIsX64)
+		if (Target.Architectures.bIsMultiArch || !Target.Architecture.bIsX64)
 		{
 			PrivateDefinitions.Add("LC_VERSION=0");
 		}

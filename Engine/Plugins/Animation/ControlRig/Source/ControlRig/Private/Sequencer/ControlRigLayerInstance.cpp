@@ -178,8 +178,30 @@ void UControlRigLayerInstance::HandleObjectsReinstanced(const TMap<UObject*, UOb
 	static IConsoleVariable* UseLegacyAnimInstanceReinstancingBehavior = IConsoleManager::Get().FindConsoleVariable(TEXT("bp.UseLegacyAnimInstanceReinstancingBehavior"));
 	if(UseLegacyAnimInstanceReinstancingBehavior == nullptr || !UseLegacyAnimInstanceReinstancingBehavior->GetBool())
 	{
-		// Forward to control rig nodes
 		FControlRigLayerInstanceProxy& Proxy = GetProxyOnGameThread<FControlRigLayerInstanceProxy>();
+
+		// Re-point the input pose at the replacement source instance. Recompiling the source Animation
+		// Blueprint replaces that instance, and nothing else remaps the pointers the proxy and its
+		// input pose node hold, so the layer instance would keep driving the old instance until it is
+		// collected and then lose its input pose for good.
+		//
+		// This goes through the proxy rather than UControlRigLayerInstance::SetSourceAnimInstance,
+		// because the component's LinkedInstances is a UPROPERTY array and the reinstancer already
+		// remaps it. Running the linked instance bookkeeping again would remove the replacement.
+		//
+		// The delegate reaches every anim instance in an undefined order, so the replacement may not
+		// have rebuilt its own proxy yet and may still report no root node. That is safe: with no root
+		// node the input pose drives the proxy directly, which resolves the root node per frame.
+		if (UAnimInstance* OldSourceAnimInstance = Proxy.GetSourceAnimInstance())
+		{
+			if (UObject* const* ReplacementObject = OldToNewInstanceMap.Find(OldSourceAnimInstance))
+			{
+				UAnimInstance* NewSourceAnimInstance = Cast<UAnimInstance>(*ReplacementObject);
+				Proxy.SetSourceAnimInstance(NewSourceAnimInstance, NewSourceAnimInstance ? UAnimInstance::GetProxyOnGameThreadStatic<FAnimInstanceProxy>(NewSourceAnimInstance) : nullptr);
+			}
+		}
+
+		// Forward to control rig nodes
 		for(TSharedPtr<FAnimNode_ControlRig_ExternalSource>& ControlRigNode : Proxy.ControlRigNodes)
 		{
 			if(ControlRigNode.IsValid())

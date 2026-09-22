@@ -3819,10 +3819,11 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		}
 		
 		check(SrcModel.RawMeshBulkData->IsEmpty());
-		const bool bMeshDescriptionValid = !SrcModel.GetMeshDescriptionBulkData()->IsEmpty();
+		const FMeshDescriptionBulkData* MeshDescriptionBulkData = SrcModel.GetMeshDescriptionBulkData();
+		const bool bMeshDescriptionValid = MeshDescriptionBulkData && !MeshDescriptionBulkData->IsEmpty();
 		if (bMeshDescriptionValid)
 		{
-			KeySuffix += SrcModel.GetMeshDescriptionBulkData()->GetUnversionedIdString();
+			KeySuffix += MeshDescriptionBulkData->GetUnversionedIdString();
 		}
 		else
 		{
@@ -3867,9 +3868,10 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 #endif
 
 	// Add hi-res mesh description into DDC key (only on platforms that build from it)
-	if (DoesTargetPlatformSupportNanite(TargetPlatform) && !Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty())
+	const FMeshDescriptionBulkData* HiResMeshDescriptionBulkData = Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData();
+	if (DoesTargetPlatformSupportNanite(TargetPlatform) && HiResMeshDescriptionBulkData && !HiResMeshDescriptionBulkData->IsEmpty())
 	{
-		KeySuffix += Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->GetUnversionedIdString();
+		KeySuffix += HiResMeshDescriptionBulkData->GetUnversionedIdString();
 	}
 	else
 	{

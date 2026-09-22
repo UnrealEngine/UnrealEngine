@@ -76,7 +76,7 @@ void UTakePreset::CreateLevelSequence()
 		LevelSequence->Modify();
 
 		FName UniqueName = MakeUniqueObjectName(GetTransientPackage(), ULevelSequence::StaticClass(), "DEAD_TakePreset_LevelSequence");
-		LevelSequence->Rename(*UniqueName.ToString(), GetTransientPackage());
+		LevelSequence->Rename(*UniqueName.ToString(), GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors);
 		LevelSequence = nullptr;
 	}
 

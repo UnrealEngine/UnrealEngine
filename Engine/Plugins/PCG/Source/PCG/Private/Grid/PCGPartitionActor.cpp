@@ -670,6 +670,10 @@ bool APCGPartitionActor::RemoveGraphInstance(UPCGComponent* OriginalComponent)
 #endif // !WITH_EDITOR
 
 	Modify(!LocalComponent->IsInPreviewMode());
+
+	// Cancel any in-flight generation for the local component while the local<->original mapping is still valid.
+	LocalComponent->CancelGeneration();
+
 	OriginalToLocal.Remove(OriginalComponent);
 	LocalToOriginal.Remove(LocalComponent);
 

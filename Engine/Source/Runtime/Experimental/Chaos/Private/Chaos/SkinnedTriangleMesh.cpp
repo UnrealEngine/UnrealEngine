@@ -72,7 +72,7 @@ namespace Chaos
 
 	FImplicitObjectPtr FSkinnedTriangleMesh::CopyGeometryWithScale(const FVec3& Scale) const
 	{
-		FSkinnedTriangleMesh* const Copy = new FSkinnedTriangleMesh();
+		FSkinnedTriangleMeshPtr const Copy(new FSkinnedTriangleMesh());
 		constexpr bool bCullDegenerateElementsFalse = false;
 		Copy->TriangleMesh.Init(TriangleMesh.GetElements(), TriangleMesh.GetStartIndex(), TriangleMesh.GetNumIndices(), bCullDegenerateElementsFalse);
 		Copy->BoneData = BoneData;

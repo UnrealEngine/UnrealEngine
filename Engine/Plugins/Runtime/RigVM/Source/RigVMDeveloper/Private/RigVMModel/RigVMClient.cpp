@@ -1501,8 +1501,8 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 	TGuardValue<bool> ClientIgnoreModificationsGuard(bIgnoreModelNotifications, true);
 	for(URigVMGraph* Model : AllModels)
 	{
-		Model->PostLoad();
-		
+		Model->ConditionalPostLoad();
+
 		// Temporary hack until we manage to allow multiple schemas inside a FRigVMClient
 		if (GetDefaultSchemaClass()->GetDefaultObject<URigVMSchema>()->ShouldPatchGraphSchema())
 		{
@@ -1510,6 +1510,11 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 		}
 		
 		URigVMController* Controller = GetOrCreateController(Model);
+
+		// a model reloaded into an existing controller skips both URigVMGraph::PostLoad and the
+		// sweep GetOrCreateController performs on creation
+		Controller->RemoveStaleNodes();
+
 		TGuardValue<bool> GuardSuspendTemplateComputation(Controller->bSuspendTemplateComputation, true);
 		TGuardValue<bool> GuardIsTransacting(Controller->bIsTransacting, true);
 		{

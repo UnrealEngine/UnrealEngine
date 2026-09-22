@@ -245,6 +245,12 @@ void FSettingsEditorCustomization::CacheResetDefaultPropertyValues(const IDetail
 	{
 		if (TempDefaultObject)
 		{
+			/*
+			 * Let's clear the CDO flag to avoid throwaway object to be mistaken for the real CDO during collection (FSettingsEditorModule::RegisterAutoDiscoveredSettings),
+			 * and treated as the original CDO, even though it is marked as garbage, there is no check for that. 
+			 * The settings editor details view would hide itself since the underlying collected object to display is not valid (SSettingsEditor::HandleSettingsViewVisibility).
+			 */
+			TempDefaultObject->ClearFlags(RF_ClassDefaultObject);
 			TempDefaultObject->MarkAsGarbage();
 			TempDefaultObject = nullptr;
 		}

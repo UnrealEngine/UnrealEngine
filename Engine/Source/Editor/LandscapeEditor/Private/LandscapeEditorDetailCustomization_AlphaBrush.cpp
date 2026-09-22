@@ -300,7 +300,10 @@ bool FLandscapeEditorDetailCustomization_AlphaBrush::OnAssetDraggedOver(TArrayVi
 
 void FLandscapeEditorDetailCustomization_AlphaBrush::OnAssetDropped(const FDragDropEvent&, TArrayView<FAssetData> InAssets, TSharedRef<IPropertyHandle> PropertyHandle_AlphaTexture)
 {
-	ensure(PropertyHandle_AlphaTexture->SetValue(InAssets[0].GetAsset()) == FPropertyAccess::Success);
+	if (!InAssets.IsEmpty())
+	{
+		PropertyHandle_AlphaTexture->SetValue(InAssets[0].GetAsset());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -15703,6 +15703,35 @@
             Check account login status.
             </summary>
         </member>
+        <member name="M:EpicGames.Horde.HordeHttpClient.GetAgentsAsync(System.Nullable{EpicGames.Horde.Agents.Pools.PoolId},System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Gets a list of agents matching the specified criteria
+            </summary>
+            <param name="poolId">Optional pool to filter by</param>
+            <param name="includeDeleted">Whether to include deleted agents</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
+        <member name="M:EpicGames.Horde.HordeHttpClient.GetAgentAsync(EpicGames.Horde.Agents.AgentId,System.Threading.CancellationToken)">
+            <summary>
+            Gets information about a specific agent
+            </summary>
+            <param name="agentId">The agent identifier</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
+        <member name="M:EpicGames.Horde.HordeHttpClient.GetLeasesAsync(System.Nullable{EpicGames.Horde.Agents.AgentId},System.Nullable{EpicGames.Horde.Agents.Sessions.SessionId},System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            Gets a list of leases matching the specified criteria
+            </summary>
+            <param name="agentId">Optional agent to filter by</param>
+            <param name="sessionId">Optional session to filter by</param>
+            <param name="startTime">Start of the time window</param>
+            <param name="finishTime">End of the time window</param>
+            <param name="minFinishTime">Minimum finish time filter</param>
+            <param name="maxFinishTime">Maximum finish time filter</param>
+            <param name="index">Starting index for pagination</param>
+            <param name="count">Maximum number of results</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
         <member name="M:EpicGames.Horde.HordeHttpClient.CreateArtifactAsync(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,System.String,EpicGames.Horde.Streams.StreamId,EpicGames.Horde.Commits.CommitId,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Threading.CancellationToken)">
             <summary>
             Creates a new artifact
@@ -15908,6 +15937,27 @@
             <param name="duration">Duration over which to deploy the tool</param>
             <param name="createPaused">Whether to create the deployment, but do not start rolling it out yet</param>
             <param name="target">Location of a directory node describing the deployment</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
+        <member name="M:EpicGames.Horde.HordeHttpClient.UpdateToolDeploymentAsync(EpicGames.Horde.Tools.ToolId,EpicGames.Horde.Tools.ToolDeploymentId,EpicGames.Horde.Tools.UpdateDeploymentRequest,System.Threading.CancellationToken)">
+            <summary>
+            Updates a tool deployment (e.g. changing its state)
+            </summary>
+            <param name="id">Id for the tool</param>
+            <param name="deploymentId">Id of the deployment to update</param>
+            <param name="request">The update request</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
+        <member name="M:EpicGames.Horde.HordeHttpClient.CreateToolDeploymentFromStreamAsync(EpicGames.Horde.Tools.ToolId,System.String,System.IO.Stream,System.String,System.Nullable{System.TimeSpan},System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Creates a new tool deployment by uploading a zip file via multipart form data (v1 API)
+            </summary>
+            <param name="id">Id for the tool</param>
+            <param name="version">Version string for the new deployment</param>
+            <param name="content">Stream containing the zip file</param>
+            <param name="fileName">Name of the zip file</param>
+            <param name="duration">Duration over which to deploy the tool</param>
+            <param name="createPaused">Whether to create the deployment in a paused state</param>
             <param name="cancellationToken">Cancellation token for the operation</param>
         </member>
         <member name="M:EpicGames.Horde.HordeHttpClient.GetJobAsync(EpicGames.Horde.Jobs.JobId,System.Threading.CancellationToken)">
@@ -16126,6 +16176,16 @@
             <param name="request">The object to post</param>
             <param name="cancellationToken">Cancels the request</param>
             <returns>Response message</returns>
+        </member>
+        <member name="M:EpicGames.Horde.HordeHttpRequest.PatchAsync``1(System.Net.Http.HttpClient,System.String,``0,System.Threading.CancellationToken)">
+            <summary>
+            Patches a resource at an HTTP endpoint with a JSON object
+            </summary>
+            <typeparam name="TRequest">The object type to send</typeparam>
+            <param name="httpClient">Http client instance</param>
+            <param name="relativePath">The url to patch</param>
+            <param name="request">The object to send</param>
+            <param name="cancellationToken">Cancels the request</param>
         </member>
         <member name="T:EpicGames.Horde.HordeOptions">
             <summary>
@@ -26585,6 +26645,429 @@
         <member name="M:EpicGames.Horde.Notifications.NotificationTriggerIdConverter.ToBinaryId(EpicGames.Horde.Notifications.NotificationTriggerId)">
             <inheritdoc/>
         </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.IMetricThreshold">
+            <summary>
+            Describes a metric threshold within a performance budget.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IMetricThreshold.TestType">
+            <summary>
+            The test type this threshold applies to (e.g., "Perf test", "GPU Perf").
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IMetricThreshold.MetricName">
+            <summary>
+            The name of the metric this threshold is for (e.g., "gpuTimeAvg", "frametimeAvg").
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IMetricThreshold.ThresholdValue">
+            <summary>
+            The threshold value for this metric.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IMetricThreshold.LargerIsWorse">
+            <summary>
+            Indicates whether a larger value is worse for this metric.
+            True for metrics like frame time (higher = worse), false for metrics like FPS (lower = worse).
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.IPerformanceBudget">
+            <summary>
+            Describes a performance budget group containing multiple metric thresholds.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.Id">
+            <summary>
+            The unique identifier for this budget.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.Name">
+            <summary>
+            The name of this budget group.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.Description">
+            <summary>
+            Optional description of this budget group.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.Owner">
+            <summary>
+            Owner of the budget.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.ComputedStream">
+            <summary>
+            The computed stream this budget belongs to.
+            This is typically sourced from the performance data's ComputedStream field (e.g., "++Fortnite+Main").
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.TestProject">
+            <summary>
+            The test project name this budget applies to.
+            This corresponds to the "testName" field in the performance trends data.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.Platforms">
+            <summary>
+            The platforms this budget applies to.
+            Null or empty means applicable to all platforms.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.Thresholds">
+            <summary>
+            The metric thresholds defined in this budget group.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.UpdateTimeUtc">
+            <summary>
+            The last time this budget was updated (UTC).
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.IPerformanceBudgetCollection">
+            <summary>
+            Collection interface for managing performance budgets.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.IPerformanceBudgetCollection.AddPerformanceBudgetAsync(System.Nullable{EpicGames.Horde.Users.UserId},EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest,System.Threading.CancellationToken)">
+            <summary>
+            Creates a new performance budget.
+            </summary>
+            <param name="owner">The owner of the new budget.</param>
+            <param name="request">The add request containing budget details.</param>
+            <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
+            <returns>The new budget, if creation was successful.</returns>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.IPerformanceBudgetCollection.UpdatePerformanceBudgetAsync(EpicGames.Horde.PerformanceTrends.PerformanceBudgetId,EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest,System.Threading.CancellationToken)">
+            <summary>
+            Updates an existing performance budget.
+            </summary>
+            <param name="budgetId">The id of the budget to update.</param>
+            <param name="request">The update request containing fields to modify.</param>
+            <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
+            <returns>The updated budget, if applicable; null if no updates were enacted.</returns>
+            <remarks>The provided owner must be the budget owner to perform the update.</remarks>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.IPerformanceBudgetCollection.GetPerformanceBudgetAsync(EpicGames.Horde.PerformanceTrends.PerformanceBudgetId,System.Threading.CancellationToken)">
+            <summary>
+            Gets a single performance budget by ID.
+            </summary>
+            <param name="budgetId">The id of the budget to retrieve.</param>
+            <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
+            <returns>The budget, if found.</returns>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.IPerformanceBudgetCollection.GetPerformanceBudgetsAsync(System.String,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Gets performance budgets matching the specified criteria.
+            </summary>
+            <param name="computedStream">The computed stream to filter budgets by (e.g., stream-main (Horde semantics) or "++Stream+Main" (branch semantics)).</param>
+            <param name="testProject">Optional test project name filter.</param>
+            <param name="platform">Optional platform filter. Returns budgets that include this platform or have no platform restriction.</param>
+            <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
+            <returns>A list of matching budgets.</returns>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.IPerformanceBudgetCollection.DeletePerformanceBudgetAsync(EpicGames.Horde.PerformanceTrends.PerformanceBudgetId,System.Threading.CancellationToken)">
+            <summary>
+            Deletes a performance budget.
+            </summary>
+            <param name="budgetId">The id of the budget to delete.</param>
+            <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
+            <returns>True if the budget was deleted successfully, false otherwise.</returns>
+            <remarks>Only the owner of an owned budget can delete it. Unowned budgets can be deleted by any user.</remarks>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.PerformanceBudgetId">
+            <summary>
+            Identifier for a performance budget.
+            </summary>
+            <param name="Id">Id to construct from</param>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetId.#ctor(EpicGames.Horde.BinaryId)">
+            <summary>
+            Identifier for a performance budget.
+            </summary>
+            <param name="Id">Id to construct from</param>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetId.Id">
+            <summary>Id to construct from</summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetId.Empty">
+            <summary>
+            Constant value for an empty performance budget id.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetId.Parse(System.String)">
+            <inheritdoc cref="M:EpicGames.Horde.BinaryId.Parse(System.String)"/>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetId.ToString">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.PerformanceBudgetIdConverter">
+            <summary>
+            Converter to and from <see cref="T:EpicGames.Horde.BinaryId"/> instances.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetIdConverter.FromBinaryId(EpicGames.Horde.BinaryId)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetIdConverter.ToBinaryId(EpicGames.Horde.PerformanceTrends.PerformanceBudgetId)">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.PerformanceBudgetRestrictions">
+            <summary>
+            Static class that describes performance budget restrictions.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.PerformanceTrends.PerformanceBudgetRestrictions.MaxNameLength">
+            <summary>
+            The maximum budget name length.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.PerformanceTrends.PerformanceBudgetRestrictions.MaxDescriptionLength">
+            <summary>
+            The maximum budget description length.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.PerformanceTrends.PerformanceBudgetRestrictions.MaxThresholdsCount">
+            <summary>
+            The maximum number of thresholds per budget.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.MetricThresholdRequest">
+            <summary>
+            DTO for a metric threshold within a budget.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.MetricThresholdRequest.TestType">
+            <summary>
+            The test type this threshold applies to (e.g., "Perf test", "GPU Perf").
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.MetricThresholdRequest.MetricName">
+            <summary>
+            The name of the metric this threshold is for (e.g., "gpuTimeAvg", "frametimeAvg").
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.MetricThresholdRequest.ThresholdValue">
+            <summary>
+            The threshold value for this metric.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.MetricThresholdRequest.LargerIsWorse">
+            <summary>
+            Indicates whether a larger value is worse for this metric.
+            True for metrics like frame time (higher = worse), false for metrics like FPS (lower = worse).
+            Defaults to true.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.MetricThresholdRequest.IsValid">
+            <summary>
+            Returns whether this threshold request is valid.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest">
+            <summary>
+            DTO used for requests to add a performance budget.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.Name">
+            <summary>
+            The name of this budget group.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.Description">
+            <summary>
+            Optional description of this budget group.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.ComputedStream">
+            <summary>
+            The computed stream this budget belongs to (e.g., stream-main or "++Stream+Main").
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.TestProject">
+            <summary>
+            The test project name this budget applies to.
+            This corresponds to the "testName" field in the performance trends data.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.Platforms">
+            <summary>
+            The platforms this budget applies to.
+            Null or empty means applicable to all platforms.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.Thresholds">
+            <summary>
+            The metric thresholds for this budget group.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.IsValidName">
+            <summary>
+            Returns whether the name is valid.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.IsValidDescription">
+            <summary>
+            Returns whether the description is valid.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.IsValidThresholds">
+            <summary>
+            Returns whether the thresholds are valid.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.IsValidAddRequest">
+            <summary>
+            Returns whether the add request is valid.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest">
+            <summary>
+            DTO used for requests to update a performance budget.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.Name">
+            <summary>
+            The name of this budget group (optional for update).
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.Description">
+            <summary>
+            Optional description of this budget group (optional for update).
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.Platforms">
+            <summary>
+            The platforms this budget applies to (optional for update).
+            Empty list clears platforms (applies to all). Null means no change.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.Thresholds">
+            <summary>
+            The metric thresholds for this budget group (optional for update).
+            Replaces all existing thresholds when provided.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.IsValidName">
+            <summary>
+            Returns whether the name is valid.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.IsValidDescription">
+            <summary>
+            Returns whether the description is valid.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.IsValidThresholds">
+            <summary>
+            Returns whether the thresholds are valid.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.IsValidUpdateRequest">
+            <summary>
+            Returns whether the update request is valid.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetUpdateRequest.HasUpdates">
+            <summary>
+            Returns whether the update request has any updates.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.MetricThresholdResponse">
+            <summary>
+            Response object for a metric threshold.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.MetricThresholdResponse.TestType">
+            <summary>
+            The test type this threshold applies to.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.MetricThresholdResponse.MetricName">
+            <summary>
+            The name of the metric this threshold is for.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.MetricThresholdResponse.ThresholdValue">
+            <summary>
+            The threshold value for this metric.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.MetricThresholdResponse.LargerIsWorse">
+            <summary>
+            Indicates whether a larger value is worse for this metric.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.MetricThresholdResponse.#ctor(EpicGames.Horde.PerformanceTrends.IMetricThreshold)">
+            <summary>
+            Creates a metric threshold response from a provided threshold.
+            </summary>
+            <param name="threshold">The source threshold.</param>
+        </member>
+        <member name="T:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse">
+            <summary>
+            Response object for performance budgets.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.Id">
+            <summary>
+            The unique identifier for this budget.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.Name">
+            <summary>
+            The name of this budget group.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.Description">
+            <summary>
+            Optional description of this budget group.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.Owner">
+            <summary>
+            The owner of the budget.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.ComputedStream">
+            <summary>
+            The computed stream this budget belongs to (e.g., stream-main or "++Stream+Main").
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.TestProject">
+            <summary>
+            The test project name this budget applies to.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.Platforms">
+            <summary>
+            The platforms this budget applies to.
+            Null or empty means applicable to all platforms.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.Thresholds">
+            <summary>
+            The metric thresholds defined in this budget group.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.UpdateTimeUtc">
+            <summary>
+            The last updated time of the budget.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.#ctor(EpicGames.Horde.PerformanceTrends.IPerformanceBudget)">
+            <summary>
+            Creates a performance budget response from a provided budget.
+            </summary>
+            <param name="budget">The source budget.</param>
+        </member>
+        <member name="M:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.#ctor(EpicGames.Horde.PerformanceTrends.IPerformanceBudget,EpicGames.Horde.Users.GetThinUserInfoResponse)">
+            <summary>
+            Creates a performance budget response from a provided budget and owner.
+            </summary>
+            <param name="budget">The source budget.</param>
+            <param name="owner">The owner of the budget.</param>
+        </member>
         <member name="M:EpicGames.Horde.Projects.HttpProjectCollection.#ctor(EpicGames.Horde.IHordeClient)">
             <summary>
             Constructor
@@ -27272,6 +27755,11 @@
         <member name="P:EpicGames.Horde.Server.GetServerInfoResponse.Plugins">
             <summary>
             List of plugins
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Server.GetServerInfoResponse.Environment">
+            <summary>
+            The environment that the server is running in (e.g. "Development", "Production")
             </summary>
         </member>
         <member name="T:EpicGames.Horde.Server.GetConnectionResponse">

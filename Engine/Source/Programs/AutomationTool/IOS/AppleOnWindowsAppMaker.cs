@@ -634,9 +634,10 @@ namespace IOS.Automation
 		
 		static void RunIPP(string IPPArguments, ILogger Logger)
 		{
-			var IPPExe = CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, "Engine/Binaries/DotNET/IOS/IPhonePackager.exe");
+			var RunDotnet = CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, "Engine/Build/BatchFiles/RunDotnet.bat");
+			var IPPExe = CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, "Engine/Binaries/DotNET/IOS/IPhonePackager.dll");
 			Logger.LogDebug(" Running IPP | IPPExe={IPPExe} | Args {IPPArgs}", IPPExe, IPPArguments);
-			CommandUtils.RunAndLog(CommandUtils.CmdEnv, IPPExe, IPPArguments);
+			CommandUtils.RunAndLog(CommandUtils.CmdEnv, RunDotnet, "\"" + IPPExe + "\" " + IPPArguments);
 		}
 
 		public static void Package(IOSPlatform PlatformContext, ProjectParams Params, DeploymentContext SC, int WorkingCL, ILogger Logger)

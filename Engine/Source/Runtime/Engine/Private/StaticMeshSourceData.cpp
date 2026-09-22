@@ -308,7 +308,11 @@ UStaticMeshDescription* FStaticMeshSourceModel::GetCachedStaticMeshDescription()
 FMeshDescriptionBulkData* FStaticMeshSourceModel::GetMeshDescriptionBulkData() const
 {
 	FScopeLock StaticMeshDescriptionBulkDataLock(&StaticMeshDescriptionBulkDataCS);
-	check(StaticMeshDescriptionBulkData != nullptr);
+	if (!StaticMeshDescriptionBulkData)
+	{
+		return nullptr;
+	}
+
 	return &StaticMeshDescriptionBulkData->GetBulkData();
 }
 

@@ -26,7 +26,19 @@ static void DrawThickArc(FPrimitiveDrawInterface* PDI, const FVector& InCenter, 
 	// Boost depth bias for lines to avoid z-fighting with the fill
 	const float LineDepthBias = 1.0f + InLineThickness;
 
-	const int32 NumPoints = FMath::TruncToInt32(InNumSegments * (InEndAngle - InStartAngle) / (UE_DOUBLE_PI / 2.0)) + 1;
+	// A non-finite range would make TruncToInt32 below return INT32_MIN, which skips both vertex
+	// loops and leaves Vertices empty while (NumPoints * 2) + 2 wraps to a small positive number.
+	const double ArcAngleRange = InEndAngle - InStartAngle;
+	if (!FMath::IsFinite(ArcAngleRange) || ArcAngleRange <= 0.0)
+	{
+		return;
+	}
+
+	// NumSegments is per 90 degrees, so a full/closed circle is (InNumSegments * 4) + 1 points.
+	// Clamp before truncating, since a finite but very large range would also overflow TruncToInt32.
+	const int32 MaxNumPoints = FMath::Max(InNumSegments, 1) * 4 + 1;
+	const int32 NumPoints = static_cast<int32>(FMath::Clamp(
+		InNumSegments * ArcAngleRange / (UE_DOUBLE_PI / 2.0), 0.0, static_cast<double>(MaxNumPoints - 1))) + 1;
 
 	FColor TriangleColor = InColor;
 
@@ -157,7 +169,9 @@ void UGizmoElementArc::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTr
 	double Start, End;
 	if (bPartial)
 	{
-		if (PartialEndAngle - PartialStartAngle <= 0)
+		// Reject non-finite angles rather than passing them down to DrawThickArc
+		const double PartialAngle = PartialEndAngle - PartialStartAngle;
+		if (!FMath::IsFinite(PartialAngle) || PartialAngle <= 0.0)
 		{
 			return;
 		}

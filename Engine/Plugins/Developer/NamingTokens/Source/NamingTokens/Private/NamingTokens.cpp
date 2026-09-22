@@ -335,6 +335,9 @@ void UNamingTokens::PostEvaluate(const FNamingTokenResultData& InResultData)
 {
 	OnPostEvaluate();
 	OnPostEvaluateEvent.Broadcast(InResultData);
+
+	// Naming Tokens objects are cached, so do not retain per-evaluation contexts.
+	CurrentEvaluationData.Contexts.Reset();
 }
 
 void UNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)

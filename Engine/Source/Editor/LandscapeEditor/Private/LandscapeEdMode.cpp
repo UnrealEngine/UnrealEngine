@@ -230,7 +230,7 @@ void FEdModeLandscape::UpdateToolModes()
 
 	FName* PreviousTargetLayerName = PreviousTargetLayerNames.Find(ToolMode_Manage->ToolModeName);
 	ToolMode_Manage->CurrentTargetLayerName = PreviousTargetLayerName ? *PreviousTargetLayerName : NAME_None;
-		
+
 
 	FLandscapeToolMode* ToolMode_Sculpt = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Sculpt"), ELandscapeToolTargetTypeFlags::Heightmap | ELandscapeToolTargetTypeFlags::Visibility);
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Sculpt"));
@@ -2197,21 +2197,21 @@ void FEdModeLandscape::SetCurrentTool(FName ToolName, FName TargetLayerName)
 	int32 BackupToolIndex = INDEX_NONE;
 	int32 ToolIndex = INDEX_NONE;
 	for (int32 i = 0; i < LandscapeTools.Num(); ++i)
-	{
+		{
 		FLandscapeTool* Tool = LandscapeTools[i].Get();
 		if (ToolName == Tool->GetToolName())
-		{
+			{
 			if (EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Tool->GetSupportedTargetType()), CurrentToolMode->SupportedTargetTypes))
-			{
+				{
 				ToolIndex = i;
-				break;
-			}
+					break;
+				}
 			else if (BackupToolIndex == INDEX_NONE)
-			{
+		{
 				BackupToolIndex = i;
-			}
 		}
 	}
+}
 
 	if (ToolIndex == INDEX_NONE)
 	{
@@ -3942,7 +3942,7 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 						if (OldCollisionComponent && NewCollisionComponent)
 						{
 							AInstancedFoliageActor::MoveInstancesToNewComponent(OldCollisionComponent->GetWorld(), OldCollisionComponent, NewCollisionComponent);
-							if (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() != EFoliageLandscapeSnappingMode::DontSnap)
+							if (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() == EFoliageLandscapeSnappingMode::SnapEverywhere)
 							{
 								NewCollisionComponent->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
 							}
@@ -3998,11 +3998,11 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 					}
 				}
 
-				// Snap them to the bounds
+				// Snap them all to the components if needed
 				for (const TPair<FIntPoint, ULandscapeComponent*>& NewEntry : NewLandscapeInfo->XYtoComponentMap)
 				{
 					ULandscapeHeightfieldCollisionComponent* NewCollisionComponent = NewEntry.Value->GetCollisionComponent();
-					if (NewCollisionComponent && (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() != EFoliageLandscapeSnappingMode::DontSnap))
+					if (NewCollisionComponent && (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() == EFoliageLandscapeSnappingMode::SnapEverywhere))
 					{
 						NewCollisionComponent->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
 					}

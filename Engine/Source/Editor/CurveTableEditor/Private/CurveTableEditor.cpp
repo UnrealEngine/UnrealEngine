@@ -36,7 +36,7 @@
 #include "Modules/ModuleManager.h"
 #include "RealCurveModel.h"
 #include "Rendering/SlateRenderer.h"
-#include "RichCurveEditorModel.h"
+#include "RichCurveEditorModelByHandle.h"
 #include "SCurveEditorPanel.h"
 #include "SPositiveActionButton.h"
 #include "ScopedTransaction.h"
@@ -223,12 +223,11 @@ class FCurveTableEditorItem : public ICurveEditorTreeItem,  public TSharedFromTh
 	{
 		if (RowHandle.HasRichCurves())
 		{
-			if (FRichCurve* RichCurve = RowHandle.GetRichCurve())
+			if (RowHandle.GetRichCurve())
 			{
-				const UCurveTable* Table = RowHandle.CurveTable.Get();
-				UCurveTable* RawTable = const_cast<UCurveTable*>(Table);
+				UCurveTable* const RawTable = RowHandle.CurveTable.Get();
 
-				TUniquePtr<FRichCurveEditorModelRaw> NewCurve = MakeUnique<FRichCurveEditorModelRaw>(RichCurve, RawTable);
+				TUniquePtr<FRichCurveEditorModelByHandle> NewCurve = MakeUnique<FRichCurveEditorModelByHandle>(RowHandle, RawTable);
 				NewCurve->SetShortDisplayName(DisplayName);
 				NewCurve->SetColor(FStyleColors::AccentOrange.GetSpecifiedColor());
 				OutCurveModels.Add(MoveTemp(NewCurve));

@@ -19190,7 +19190,59 @@ void URigVMController::RemoveStaleNodes()
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
 
-	Graph->Nodes.Remove(nullptr);
+	// a stale entry is one left null by an object destroyed while the graph still referenced it
+	const int32 RemovedNodes = Graph->Nodes.Remove(nullptr);
+	int32 RemovedLinks = Graph->Links.Remove(nullptr);
+	int32 RemovedPins = 0;
+
+	// recurse into sub pins since GetRootPin walks up the parent chain
+	TArray<URigVMPin*> PinsToVisit;
+	for (URigVMNode* Node : Graph->Nodes)
+	{
+		RemovedPins += Node->Pins.Remove(nullptr);
+		RemovedPins += Node->OrphanedPins.Remove(nullptr);
+
+		for (const TObjectPtr<URigVMPin>& Pin : Node->Pins)
+		{
+			PinsToVisit.Add(Pin);
+		}
+		for (const TObjectPtr<URigVMPin>& OrphanedPin : Node->OrphanedPins)
+		{
+			PinsToVisit.Add(OrphanedPin);
+		}
+	}
+
+	for (int32 PinIndex = 0; PinIndex < PinsToVisit.Num(); PinIndex++)
+	{
+		URigVMPin* Pin = PinsToVisit[PinIndex];
+		RemovedPins += Pin->SubPins.Remove(nullptr);
+
+		for (const TObjectPtr<URigVMPin>& SubPin : Pin->SubPins)
+		{
+			PinsToVisit.Add(SubPin);
+		}
+	}
+
+	// dropping a stale node orphans the links that referenced its pins. Those can no longer be
+	// resolved, broken or restored, so remove them rather than leaving them for
+	// FastBreakLinkedPaths to fail on and abort whatever operation is running.
+	TArray<URigVMLink*> UnresolvableLinks;
+	for (URigVMLink* Link : Graph->Links)
+	{
+		if (Link->GetSourcePin() == nullptr || Link->GetTargetPin() == nullptr)
+		{
+			UnresolvableLinks.Add(Link);
+		}
+	}
+	for (URigVMLink* UnresolvableLink : UnresolvableLinks)
+	{
+		Graph->Links.Remove(UnresolvableLink);
+	}
+	RemovedLinks += UnresolvableLinks.Num();
+
+	UE_CLOGF(RemovedNodes > 0 || RemovedLinks > 0 || RemovedPins > 0, LogRigVMDeveloper, Warning,
+		"Removed stale entries from graph '%ls' in package %ls (%d node(s), %d link(s), %d pin(s)).",
+		*Graph->GetName(), *Graph->GetPackage()->GetPathName(), RemovedNodes, RemovedLinks, RemovedPins);
 }
 
 void URigVMController::AddPinRedirector(bool bInput, bool bOutput, const FString& OldPinPath, const FString& NewPinPath)
@@ -22925,7 +22977,7 @@ bool URigVMController::CorrectExecutePinsOnNode(URigVMNode* InOutNode)
 	bool bModified = false;
 	for (URigVMPin* Pin : InOutNode->Pins)
 	{
-		if (Pin->IsExecuteContext())
+		if (Pin && Pin->IsExecuteContext())
 		{
 			bModified |= MakeExecutePin(Pin);
 		}
@@ -23388,10 +23440,18 @@ TArray<URigVMController::FLinkedPath> URigVMController::GetLinkedPaths(const TAr
 		TArray<URigVMLink*> Links = Node->GetLinks();
 		for(URigVMLink* Link : Links)
 		{
+			// an endpoint fails to resolve when its pin is missing from the serialized data
+			const URigVMPin* SourcePin = Link->GetSourcePin();
+			const URigVMPin* TargetPin = Link->GetTargetPin();
+			if(SourcePin == nullptr || TargetPin == nullptr)
+			{
+				continue;
+			}
+
 			if(!bIncludeInjectionNodes)
 			{
-				if(Link->GetSourcePin()->GetNode()->IsInjected() ||
-					Link->GetTargetPin()->GetNode()->IsInjected())
+				if(SourcePin->GetNode()->IsInjected() ||
+					TargetPin->GetNode()->IsInjected())
 				{
 					continue;
 				}
@@ -24628,7 +24688,7 @@ FRigVMClientPatchResult URigVMController::PatchBranchNodesOnLoad()
 	{
 		TArray<URigVMNode*> BranchNodes = Graph->GetNodes().FilterByPredicate([](URigVMNode* Node)
 		{
-			return Node->IsA<UDEPRECATED_RigVMBranchNode>();
+			return Node && Node->IsA<UDEPRECATED_RigVMBranchNode>();
 		});
 
 		for(URigVMNode* BranchNode : BranchNodes)
@@ -24682,8 +24742,8 @@ FRigVMClientPatchResult URigVMController::PatchIfSelectNodesOnLoad()
 	{
 		TArray<URigVMNode*> IfOrSelectNodes = Graph->GetNodes().FilterByPredicate([](URigVMNode* Node)
 		{
-			return Node->IsA<UDEPRECATED_RigVMIfNode>() ||
-				Node->IsA<UDEPRECATED_RigVMSelectNode>();
+			return Node && (Node->IsA<UDEPRECATED_RigVMIfNode>() ||
+				Node->IsA<UDEPRECATED_RigVMSelectNode>());
 		});
 
 		for(URigVMNode* IfOrSelectNode : IfOrSelectNodes)
@@ -24768,7 +24828,7 @@ FRigVMClientPatchResult URigVMController::PatchArrayNodesOnLoad()
 	{
 		TArray<URigVMNode*> ArrayNodes = Graph->GetNodes().FilterByPredicate([](URigVMNode* Node)
 		{
-			return Node->IsA<UDEPRECATED_RigVMArrayNode>();
+			return Node && Node->IsA<UDEPRECATED_RigVMArrayNode>();
 		});
 
 		for(URigVMNode* ModelNode : ArrayNodes)

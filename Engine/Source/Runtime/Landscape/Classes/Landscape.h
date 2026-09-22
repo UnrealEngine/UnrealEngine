@@ -753,7 +753,7 @@ private:
 	UPROPERTY(Transient)
 	bool WasCompilingShaders_DEPRECATED = false;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	uint32 LayerContentUpdateModes;
 		
 	UPROPERTY(Transient)

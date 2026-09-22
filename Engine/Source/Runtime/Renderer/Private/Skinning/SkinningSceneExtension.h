@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/EnumClassFlags.h"
 #include "SpanAllocator.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
@@ -21,6 +22,17 @@ class FSkinningSceneParameters;
 struct FGPUSceneWriteDelegateParams;
 
 class FSkinnedSceneProxy;
+
+// Packed-offset buffers that can overflow their header bitfield.
+enum class ESkinningBufferOverflow : uint8
+{
+	None        = 0,
+	ObjectSpace = 1 << 0,
+	Hierarchy   = 1 << 1,
+	Transform   = 1 << 2,
+};
+ENUM_CLASS_FLAGS(ESkinningBufferOverflow);
+
 class FSkinningSceneExtension : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningSceneExtension);
@@ -142,6 +154,8 @@ private:
 		uint8  bVertexFactoryDirty : 1           = false;
 		uint8  bIsNanite : 1                     = false;
 		uint8  CurrentTransformSlot : 1          = 0;
+		uint8  bRefPoseFallback : 1             = false;
+		uint8  bHoldsBatchReference : 1          = false;
 
 		bool IsFirstUpdate() const
 		{
@@ -155,6 +169,17 @@ private:
 			Validate();
 
 			FSkinningHeader Output;
+
+			if (bRefPoseFallback)
+			{
+				FMemory::Memzero(&Output, sizeof(Output));
+				Output.HierarchyBufferOffset	= SKINNING_BUFFER_HIERARCHY_OFFSET_INVALID;
+				Output.TransformBufferOffset	= SKINNING_BUFFER_TRANSFORM_OFFSET_INVALID;
+				Output.ObjectSpaceBufferOffset	= SKINNING_BUFFER_OBJECT_SPACE_OFFSET_INVALID;
+				Output.bIsRefPose				= true;
+				return Output;
+			}
+
 			Output.HierarchyBufferOffset	= HierarchyBufferOffset;
 			Output.TransformBufferOffset	= TransformBufferOffset;
 			Output.ObjectSpaceBufferOffset	= ObjectSpaceBufferOffset != INDEX_NONE ? ObjectSpaceBufferOffset : 0;
@@ -168,6 +193,12 @@ private:
 
 		void Validate() const
 		{
+			if (bRefPoseFallback)
+			{
+				// Offsets were released; Pack emits a zeroed header, so there is nothing to validate.
+				return;
+			}
+
 			check(TransformBufferOffset	<= SKINNING_BUFFER_TRANSFORM_OFFSET_MAX);
 			check(HierarchyBufferOffset == INDEX_NONE || HierarchyBufferOffset <= SKINNING_BUFFER_HIERARCHY_OFFSET_MAX);
 			check(ObjectSpaceBufferOffset == INDEX_NONE || ObjectSpaceBufferOffset <= SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX);
@@ -250,6 +281,8 @@ private:
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	uint32 UpdateCounter = 0;
 	uint32 LastUpdateFrameNumber = 0;
+	ESkinningBufferOverflow OverflowedBuffers = ESkinningBufferOverflow::None;
+	ESkinningBufferOverflow PreviousOverflowedBuffers = ESkinningBufferOverflow::None;
 	int32 VertexFactoryUpdateRequests = 0;
 	TArray<int32> VertexFactoryUpdateList;
 	bool bVertexFactoryFullUpload = false;

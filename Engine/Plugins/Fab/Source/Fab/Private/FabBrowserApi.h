@@ -45,6 +45,12 @@ struct FFabApiVersion
 
 	UPROPERTY()
 	FFabSupportedFeatures supportedfeatures;
+
+	UPROPERTY()
+	FString selectedlocale;
+
+	UPROPERTY()
+	FString selectedlocalename;
 };
 
 USTRUCT()

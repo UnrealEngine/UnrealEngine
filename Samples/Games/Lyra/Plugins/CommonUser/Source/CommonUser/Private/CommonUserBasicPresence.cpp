@@ -44,18 +44,13 @@ FString UCommonUserBasicPresence::SessionStateToBackendKey(ECommonSessionInforma
 	{
 	case ECommonSessionInformationState::OutOfGame:
 		return PresenceStatusMainMenu;
-		break;
 	case ECommonSessionInformationState::Matchmaking:
 		return PresenceStatusMatchmaking;
-		break;
 	case ECommonSessionInformationState::InGame:
 		return PresenceStatusInGame;
-		break;
 	default:
 		UE_LOG(LogUserBasicPresence, Error, TEXT("UCommonUserBasicPresence::SessionStateToBackendKey: Found unknown enum value %d"), (uint8)SessionStatus);
 		return TEXT("Unknown");
-		break;
-
 	}
 }
 

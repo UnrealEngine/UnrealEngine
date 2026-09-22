@@ -282,6 +282,42 @@ namespace UE::Mutable::Private
 			FORCEINLINE bool operator==(const FGeneratedCacheKey& Other) const = default;
 		};
 
+		/**
+		 * Key of the generated skeletal mesh cache. Includes the LOD range and the component.
+		 */
+		struct FGeneratedSkeletalMeshCacheKey
+		{
+			Ptr<const Node> Node;
+			FGenericGenerationOptions Options;
+			const NodeComponentNew* Component = nullptr;
+			uint8 FirstLODAvailable = 0;
+			uint8 NumLODs = 0;
+
+			FGeneratedSkeletalMeshCacheKey() = default;
+
+			FGeneratedSkeletalMeshCacheKey(const Ptr<const class Node>& InNode, const FSkeletalMeshGenerationOptions& InOptions)
+				: Node(InNode)
+				, Options(InOptions.GenericOptions)
+				, Component(InOptions.Component)
+				, FirstLODAvailable(InOptions.FirstLODAvailable)
+				, NumLODs(InOptions.NumLODs)
+			{
+			}
+
+			friend FORCEINLINE uint32 GetTypeHash(const FGeneratedSkeletalMeshCacheKey& InKey)
+			{
+				uint32 KeyHash = 0;
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.Node.get()));
+				KeyHash = HashCombineFast(KeyHash, GetTypeHash(InKey.Options));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.Component));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.FirstLODAvailable));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.NumLODs));
+				return KeyHash;
+			}
+
+			FORCEINLINE bool operator==(const FGeneratedSkeletalMeshCacheKey& Other) const = default;
+		};
+
 
 		void GenerateGeneric(const FGenericGenerationOptions& Options, FGenericGenerationResult& OutResult, const Ptr<const Node> InNode);
 
@@ -929,7 +965,7 @@ namespace UE::Mutable::Private
     		Ptr<ASTOp> SkeletalMeshOp;
     	};
 
-    	typedef TMap<FGeneratedCacheKey, FSkeletalMeshGenerationResult> FGeneratedSkeletalMeshesMap;
+    	typedef TMap<FGeneratedSkeletalMeshCacheKey, FSkeletalMeshGenerationResult> FGeneratedSkeletalMeshesMap;
 
     	struct FGeneratedSkeletalMeshes
     	{

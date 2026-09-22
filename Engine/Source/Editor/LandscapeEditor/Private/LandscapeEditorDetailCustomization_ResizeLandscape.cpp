@@ -315,14 +315,17 @@ TSharedRef<SWidget> FLandscapeEditorDetailCustomization_ResizeLandscape::GetSect
 
 void FLandscapeEditorDetailCustomization_ResizeLandscape::OnChangeSectionSize(TSharedRef<IPropertyHandle> PropertyHandle, int32 NewSize)
 {
-	ensure(PropertyHandle->SetValue(NewSize) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewSize);
 }
 
 FText FLandscapeEditorDetailCustomization_ResizeLandscape::GetSectionSize(TSharedRef<IPropertyHandle> PropertyHandle)
 {
 	int32 QuadsPerSection = 0;
 	FPropertyAccess::Result Result = PropertyHandle->GetValue(QuadsPerSection);
-	check(Result != FPropertyAccess::Fail);
+	if (Result == FPropertyAccess::Fail)
+	{
+		return LOCTEXT("GetSectionSize", "Unknown Error");
+	}
 
 	if (Result == FPropertyAccess::MultipleValues)
 	{
@@ -385,14 +388,17 @@ TSharedRef<SWidget> FLandscapeEditorDetailCustomization_ResizeLandscape::GetSect
 
 void FLandscapeEditorDetailCustomization_ResizeLandscape::OnChangeSectionsPerComponent(TSharedRef<IPropertyHandle> PropertyHandle, int32 NewSize)
 {
-	ensure(PropertyHandle->SetValue(NewSize) == FPropertyAccess::Success);
+	PropertyHandle->SetValue(NewSize);
 }
 
 FText FLandscapeEditorDetailCustomization_ResizeLandscape::GetSectionsPerComponent(TSharedRef<IPropertyHandle> PropertyHandle)
 {
 	int32 SectionsPerComponent = 0;
 	FPropertyAccess::Result Result = PropertyHandle->GetValue(SectionsPerComponent);
-	check(Result != FPropertyAccess::Fail);
+	if (Result == FPropertyAccess::Fail)
+	{
+		return LOCTEXT("GetSectionsPerComponent", "Unknown Error");
+	}
 
 	if (Result == FPropertyAccess::MultipleValues)
 	{

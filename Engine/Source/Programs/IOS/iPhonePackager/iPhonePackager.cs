@@ -266,6 +266,9 @@ namespace iPhonePackager
                             case "-autosigning":
                                 Config.bAutomaticSigning = true;
                                 break;
+                            case "-noframeworksigning":
+                                Config.bSignEmbeddedFrameworks = false;
+                                break;
                         }
 
                         // get the stage dir path
@@ -851,7 +854,8 @@ namespace iPhonePackager
                 }
 
                 Log("Executing iPhonePackager " + String.Join(" ", args));
-                Log("CWD: " + Directory.GetCurrentDirectory());
+				Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+				Log("CWD: " + Directory.GetCurrentDirectory());
                 Log("Initial Dir: " + InitialCurrentDirectory);
                 Log("Env CWD: " + Environment.CurrentDirectory);
 

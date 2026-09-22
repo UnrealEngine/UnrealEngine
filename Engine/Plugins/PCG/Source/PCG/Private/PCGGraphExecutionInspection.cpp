@@ -13,6 +13,8 @@
 #include "PCGSettings.h"
 #include "PCGSubgraph.h"
 
+#include "UObject/GarbageCollection.h"
+
 void FPCGInspectionData::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	if (Data)
@@ -252,6 +254,10 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 			StorePinInspectionDataFromNode(&Stack, InPins, InData, InOutInspectionCache);
 		};
 
+		// AddReferencedObjects takes InspectionCacheLock from GC worker threads, so a thread that waits on GC while
+		// holding the lock deadlocks reachability analysis. Enter the GC guard before the lock (single guard -> lock
+		// order); this also keeps the subgraph node resolved below alive for the whole locked section.
+		FGCScopeGuard GCGuard;
 		PCG::TUniqueScopeLock WriteLock(InspectionCacheLock);
 
 		// Special case: if we have a static (embedded) subgraph, then the actual data inputs (not params) of the subgraph will be on the input node.
@@ -265,7 +271,7 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 			TArray<FPCGStackFrame>& StackFrames = StackToSubgraphNode.GetStackFramesMutable();
 			StackFrames.Pop();
 
-			if (const UPCGSubgraphNode* Node = StackFrames.Last().GetObject_AnyThread<UPCGSubgraphNode>())
+			if (const UPCGSubgraphNode* Node = StackFrames.Last().GetObject_NoGuard<UPCGSubgraphNode>())
 			{
 				StorePinInspectionDataFromNode(&StackToSubgraphNode, Node->GetInputPins(), InInputData, InspectionCache);
 			}

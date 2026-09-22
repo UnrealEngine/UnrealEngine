@@ -131,6 +131,9 @@ void MainPS(
 	float3 AccumulatedColor = float3(0.0, 0.0, 0.0);
 	float3 AccumulatedWeight = float3(0.0, 0.0, 0.0);
 
+	// Lateral chromatic aberration affects color only; preserve scene color alpha
+	float PreservedAlpha = SampleTexture.Sample(SampleSampler, UV).a;
+
 	// Loop over spectral bands accumulating sampled colors per the band weight for each color component
 	UNROLL
 	for (int BandIndex = 0; BandIndex < NUM_SPECTRAL_BANDS; BandIndex++)
@@ -154,5 +157,5 @@ void MainPS(
 
 	// Normalize by total weight per channel
 	// This maintains neutrals as expected (i.e. lateral chromatic aberration of a gray frame remains gray)
-	OutColor = float4(AccumulatedColor / max(AccumulatedWeight, Epsilon), 1.0);
+	OutColor = float4(AccumulatedColor / max(AccumulatedWeight, Epsilon), PreservedAlpha);
 }

@@ -108,7 +108,6 @@ void AddOverlayOptionsEntry(UToolMenu* InMenu)
 	Entry.SetShowInToolbarTopLevel(true);
 	Section.AddEntry(Entry);
 }
-} // namespace UE::CinematicViewport::Private
 
 template<typename T>
 struct SNonThrottledSpinBox : SSpinBox<T>
@@ -123,6 +122,7 @@ struct SNonThrottledSpinBox : SSpinBox<T>
 		return Reply;
 	}
 };
+} // namespace UE::CinematicViewport::Private
 
 struct FTypeInterfaceProxy : INumericTypeInterface<double>
 {
@@ -411,7 +411,7 @@ void SCinematicLevelViewport::Construct(const FArguments& InArgs)
 			.BorderImage(nullptr)
 			.ForegroundColor(FAppStyle::GetSlateColor("SelectionColor").GetColor(FWidgetStyle()))
 			[
-				SNew(SNonThrottledSpinBox<double>)
+				SNew(UE::CinematicViewport::Private::SNonThrottledSpinBox<double>)
 				.TypeInterface(TypeInterfaceProxy)
 				.Style(FAppStyle::Get(), "Sequencer.HyperlinkSpinBox")
 				.Font(FAppStyle::GetFontStyle("Sequencer.FixedFont"))
