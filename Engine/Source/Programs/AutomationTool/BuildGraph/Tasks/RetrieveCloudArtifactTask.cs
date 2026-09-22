@@ -114,6 +114,12 @@ namespace AutomationTool.Tasks
 		public string? AccessToken { get; set; }
 
 		/// <summary>
+		/// Fetch the access token in-process instead of requiring the OidcToken executable
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool FetchAccessTokenInProcess { get; set; } = false;
+
+		/// <summary>
 		/// Opt-in: reapply Host/Namespace/BaselineBranch env var overrides after reading the project ini
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -355,6 +361,11 @@ namespace AutomationTool.Tasks
 				if (!String.IsNullOrEmpty(_parameters.BaselineBranch))
 				{
 					options.BaselineBranch = _parameters.BaselineBranch;
+				}
+
+				if (_parameters.FetchAccessTokenInProcess)
+				{
+					options.FetchAccessTokenInProcess = true;
 				}
 			});
 
