@@ -2,7 +2,10 @@
 
 #include "MetaHumanCharacterTestEditorPipeline.h"
 
+#if WITH_TESTS
+
 #include "MetaHumanCharacterEditorPipelineSpecification.h"
+#include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Tests/MetaHumanCharacterTestPipeline.h"
 
@@ -15,9 +18,25 @@ void UMetaHumanCharacterTestEditorPipeline::SetSpecification(UMetaHumanCharacter
 
 void UMetaHumanCharacterTestEditorPipeline::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 {
-	// This function and some of the ones below are not used by tests yet, and so don't need an
-	// implementation yet. They will be implemented if needed for testing.
-	unimplemented();
+	// Populate built data through the normal build callback rather than modifying collection internals.
+	TSharedRef<FMetaHumanCollectionBuiltData> BuiltData = MakeShared<FMetaHumanCollectionBuiltData>();
+	FMetaHumanPipelineBuiltDataCollectionEditor ItemBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.Edit();
+	ItemBuiltData.Add(FMetaHumanPaletteItemPath()).BuildOutput.InitializeAs<FMetaHumanCharacterTestBuildOutput>();
+
+	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
+	{
+		const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
+		if (Params.SortedItemsToExclude.Contains(ItemPath))
+		{
+			continue;
+		}
+
+		FMetaHumanPipelineBuiltData& ItemOutput = ItemBuiltData.Add(ItemPath);
+		ItemOutput.SlotName = Item.SlotName;
+		ItemOutput.BuildOutput.InitializeAs<FMetaHumanCharacterTestBuildOutput>();
+	}
+
+	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, BuiltData);
 }
 
 bool UMetaHumanCharacterTestEditorPipeline::CanBuild() const
@@ -45,3 +64,5 @@ TSubclassOf<AActor> UMetaHumanCharacterTestEditorPipeline::GetEditorActorClass()
 	unimplemented();
 	return nullptr;
 }
+
+#endif // WITH_TESTS

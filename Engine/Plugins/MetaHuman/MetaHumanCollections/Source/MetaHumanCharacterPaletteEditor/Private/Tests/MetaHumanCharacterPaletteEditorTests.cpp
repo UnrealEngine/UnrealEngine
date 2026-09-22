@@ -6,6 +6,7 @@
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 #include "Tests/MetaHumanCharacterTestEditorPipeline.h"
 #include "Tests/MetaHumanCharacterTestPipeline.h"
 
@@ -276,6 +277,162 @@ bool FMetaHumanCharacterCollectionTest::RunTest(const FString& InParams)
 	Item.Variation = MaxIntGeneratedVariation;
 	UTEST_FALSE("The variation generator can successfully generate a unique item variation starting from MAX_int32", Collection->ContainsItem(Item.GetItemKey()));
 	UTEST_TRUE("An item can be added to a collection that doesn't already contain it", Collection->TryAddItem(Item));
+
+	return true;
+}
+
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(
+	FMetaHumanCollectionPostAssemblyParameterWritebackTest,
+	"MetaHuman.Creator.Collection.PostAssemblyParameters",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+void FMetaHumanCollectionPostAssemblyParameterWritebackTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	OutBeautifiedNames.Add(TEXT("ArrayPropertyWriteback"));
+	OutTestCommands.Add(TEXT("ArrayProperty"));
+	OutBeautifiedNames.Add(TEXT("DirectPropertyWriteback"));
+	OutTestCommands.Add(TEXT("DirectProperty"));
+	OutBeautifiedNames.Add(TEXT("CustomReferenceWriteback"));
+	OutTestCommands.Add(TEXT("CustomReference"));
+	OutBeautifiedNames.Add(TEXT("CustomValueWriteback"));
+	OutTestCommands.Add(TEXT("CustomValue"));
+}
+
+bool FMetaHumanCollectionPostAssemblyParameterWritebackTest::RunTest(const FString& InParams)
+{
+	EMetaHumanAssemblyOutputMappingMethod MappingMethod;
+	if (InParams == TEXT("ArrayProperty"))
+	{
+		MappingMethod = EMetaHumanAssemblyOutputMappingMethod::ArrayProperty;
+	}
+	else if (InParams == TEXT("DirectProperty"))
+	{
+		MappingMethod = EMetaHumanAssemblyOutputMappingMethod::DirectProperty;
+	}
+	else if (InParams == TEXT("CustomReference"))
+	{
+		MappingMethod = EMetaHumanAssemblyOutputMappingMethod::CustomReference;
+	}
+	else if (InParams == TEXT("CustomValue"))
+	{
+		MappingMethod = EMetaHumanAssemblyOutputMappingMethod::CustomValue;
+	}
+	else
+	{
+		AddError(FString::Printf(TEXT("Unsupported output mapping: %s"), *InParams));
+		return false;
+	}
+	const bool bUsesArrayProperty = MappingMethod == EMetaHumanAssemblyOutputMappingMethod::ArrayProperty;
+	const FName SlotName(TEXT("Item"));
+	const FName ParameterA(TEXT("A"));
+	const FName ParameterB(TEXT("B"));
+
+	UMetaHumanCollection* Collection = NewObject<UMetaHumanCollection>();
+	UMetaHumanCharacterTestPipeline* Pipeline = NewObject<UMetaHumanCharacterTestPipeline>(Collection);
+	FTestSpecPair Specs = MakeSpecPair();
+	Specs.RuntimeSpec->BuildOutputStruct = FMetaHumanCharacterTestBuildOutput::StaticStruct();
+	Specs.RuntimeSpec->AssemblyOutputStruct = FMetaHumanCharacterTestAssemblyOutput::StaticStruct();
+	FMetaHumanCharacterPipelineSlot& Slot = Specs.AddSlot(SlotName);
+	Slot.BuildOutputStruct = FMetaHumanCharacterTestBuildOutput::StaticStruct();
+	Slot.AssemblyOutputStruct = FMetaHumanCharacterTestItemAssemblyOutput::StaticStruct();
+	Slot.AssemblyOutputMapping.Method = MappingMethod;
+	if (bUsesArrayProperty)
+	{
+		Slot.AssemblyOutputMapping.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTestAssemblyOutput, Items);
+	}
+	else if (MappingMethod == EMetaHumanAssemblyOutputMappingMethod::DirectProperty)
+	{
+		Slot.AssemblyOutputMapping.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTestAssemblyOutput, DirectItem);
+	}
+	Specs.EditorData(SlotName).SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+	UTEST_TRUE("The test pipeline specification is valid", Specs.IsValid());
+	Pipeline->SetSpecification(Specs.RuntimeSpec);
+	Collection->SetPipeline(Pipeline);
+	UMetaHumanCharacterTestEditorPipeline* EditorPipeline = CastChecked<UMetaHumanCharacterTestEditorPipeline>(Pipeline->GetMutableEditorPipeline());
+	EditorPipeline->SetSpecification(Specs.EditorSpec);
+
+	UMetaHumanWardrobeItem* WardrobeItem = NewObject<UMetaHumanWardrobeItem>(Collection);
+	// Internal wardrobe items use their principal asset to form a non-null item key.
+	WardrobeItem->PrincipalAsset = FSoftObjectPath(NewObject<USkeletalMesh>());
+	UMetaHumanCharacterTestItemPipeline* ItemPipeline = NewObject<UMetaHumanCharacterTestItemPipeline>(WardrobeItem);
+	WardrobeItem->SetPipeline(ItemPipeline);
+	FMetaHumanCharacterPaletteItem Item;
+	Item.WardrobeItem = WardrobeItem;
+	Item.SlotName = SlotName;
+	UTEST_TRUE("The test item is added to the collection", Collection->TryAddItem(Item));
+	UTEST_FALSE("The test item has a non-null key", Item.GetItemKey().IsNull());
+	const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
+	const UMetaHumanItemPipeline* ResolvedItemPipeline = nullptr;
+	UTEST_TRUE("The collection resolves the item pipeline", Collection->TryResolveItemPipeline(ItemPath, ResolvedItemPipeline));
+	const UMetaHumanItemPipeline* ExpectedItemPipeline = ItemPipeline;
+	UTEST_SAME_PTR("The resolved pipeline is the sparse-edit test pipeline", ResolvedItemPipeline, ExpectedItemPipeline);
+
+	EMetaHumanBuildStatus BuildStatus = EMetaHumanBuildStatus::Failed;
+	Collection->Build(FInstancedStruct(), UMetaHumanCollection::FOnBuildComplete::CreateLambda(
+		[&BuildStatus](EMetaHumanBuildStatus Status)
+		{
+			BuildStatus = Status;
+		}));
+	UTEST_TRUE("The test collection build succeeds", BuildStatus == EMetaHumanBuildStatus::Succeeded);
+	UTEST_TRUE("The dispatcher receives valid collection built data", Collection->GetBuiltData().IsValid());
+	UTEST_TRUE("The built data contains the target item", Collection->GetBuiltData().PaletteBuiltData.ItemBuiltData.View().Contains(ItemPath));
+
+	FInstancedStruct CollectionAssemblyOutput = FInstancedStruct::Make<FMetaHumanCharacterTestAssemblyOutput>();
+	FInstancedPropertyBag InitialParameters;
+	InitialParameters.AddProperties({
+		{ ParameterA, EPropertyBagPropertyType::Float },
+		{ ParameterB, EPropertyBagPropertyType::Float }
+	});
+	UTEST_TRUE("Initialize A", InitialParameters.SetValueFloat(ParameterA, 0.0f) == EPropertyBagResult::Success);
+	UTEST_TRUE("Initialize B", InitialParameters.SetValueFloat(ParameterB, 0.0f) == EPropertyBagResult::Success);
+	if (bUsesArrayProperty)
+	{
+		CollectionAssemblyOutput.GetMutable<FMetaHumanCharacterTestAssemblyOutput>().Items.AddDefaulted_GetRef().Parameters = InitialParameters;
+	}
+	else
+	{
+		CollectionAssemblyOutput.GetMutable<FMetaHumanCharacterTestAssemblyOutput>().DirectItem.Parameters = InitialParameters;
+	}
+
+	const auto GetStoredParameters = [&CollectionAssemblyOutput, bUsesArrayProperty]() -> const FInstancedPropertyBag&
+	{
+		const FMetaHumanCharacterTestAssemblyOutput& Output = CollectionAssemblyOutput.Get<FMetaHumanCharacterTestAssemblyOutput>();
+		return bUsesArrayProperty ? Output.Items[0].Parameters : Output.DirectItem.Parameters;
+	};
+
+	FMetaHumanPostAssemblyParameterOutputCollection PostAssemblyParameters;
+	FMetaHumanPostAssemblyParameterOutput& ParameterOutput = PostAssemblyParameters.Edit().Add(ItemPath);
+	ParameterOutput.Parameters = InitialParameters;
+	ParameterOutput.PipelineAssemblyOutputArrayIndex = bUsesArrayProperty ? 0 : INDEX_NONE;
+
+	FInstancedPropertyBag ModifiedA;
+	ModifiedA.AddProperty(ParameterA, EPropertyBagPropertyType::Float);
+	UTEST_TRUE("Set the first sparse edit", ModifiedA.SetValueFloat(ParameterA, 1.0f) == EPropertyBagResult::Success);
+	Pipeline->SetPostAssemblyParameters(Collection, PostAssemblyParameters.View(), ItemPath, ModifiedA, CollectionAssemblyOutput);
+
+	// Read the stored collection property, not the temporary FInstancedStruct dispatched to the item.
+	{
+		const FInstancedPropertyBag& StoredParameters = GetStoredParameters();
+		const auto StoredA = StoredParameters.GetValueFloat(ParameterA);
+		const auto StoredB = StoredParameters.GetValueFloat(ParameterB);
+		UTEST_TRUE("Both stored parameters exist after editing A", StoredA.IsValid() && StoredB.IsValid());
+		TestEqual(TEXT("The first edit persists A in collection output"), StoredA.GetValue(), 1.0f);
+		TestEqual(TEXT("The first edit leaves B unchanged"), StoredB.GetValue(), 0.0f);
+	}
+
+	FInstancedPropertyBag ModifiedB;
+	ModifiedB.AddProperty(ParameterB, EPropertyBagPropertyType::Float);
+	UTEST_TRUE("Set the second sparse edit", ModifiedB.SetValueFloat(ParameterB, 2.0f) == EPropertyBagResult::Success);
+	Pipeline->SetPostAssemblyParameters(Collection, PostAssemblyParameters.View(), ItemPath, ModifiedB, CollectionAssemblyOutput);
+
+	{
+		const FInstancedPropertyBag& StoredParameters = GetStoredParameters();
+		const auto StoredA = StoredParameters.GetValueFloat(ParameterA);
+		const auto StoredB = StoredParameters.GetValueFloat(ParameterB);
+		UTEST_TRUE("Both stored parameters exist after editing B", StoredA.IsValid() && StoredB.IsValid());
+		TestEqual(TEXT("The second sparse edit preserves the previous A edit"), StoredA.GetValue(), 1.0f);
+		TestEqual(TEXT("The second edit persists B in collection output"), StoredB.GetValue(), 2.0f);
+	}
 
 	return true;
 }

@@ -6,6 +6,8 @@
 
 #include "MetaHumanCharacterTestEditorPipeline.generated.h"
 
+#if WITH_TESTS
+
 class UMetaHumanCharacterTestPipeline;
 
 /**
@@ -39,3 +41,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 };
+
+#endif // WITH_TESTS

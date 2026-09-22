@@ -75,6 +75,7 @@ void UMetaHumanCollectionPipeline::SetPostAssemblyParameters(
 	const FMetaHumanCharacterPipelineSlot& SlotSpec = PipelineSpec->Slots[RealSlotName.GetValue()];
 
 	FInstancedStruct ItemAssemblyOutput;
+	FStructView ItemAssemblyOutputReference;
 
 	if (SlotSpec.AssemblyOutputMapping.Method == EMetaHumanAssemblyOutputMappingMethod::DirectProperty)
 	{
@@ -128,8 +129,8 @@ void UMetaHumanCollectionPipeline::SetPostAssemblyParameters(
 			return;
 		}
 
-		const FStructView PropertyView(PipelineProperty->Struct, PipelinePropertyValuePtr);
-		ItemAssemblyOutput = FInstancedStruct(PropertyView);
+		ItemAssemblyOutputReference = FStructView(PipelineProperty->Struct, PipelinePropertyValuePtr);
+		ItemAssemblyOutput = FInstancedStruct(ItemAssemblyOutputReference);
 	}
 	else if (SlotSpec.AssemblyOutputMapping.Method == EMetaHumanAssemblyOutputMappingMethod::ArrayProperty)
 	{
@@ -230,12 +231,12 @@ void UMetaHumanCollectionPipeline::SetPostAssemblyParameters(
 			return;
 		}
 
-		const FStructView PropertyView(PipelineProperty->Struct, PipelinePropertyValuePtr);
-		ItemAssemblyOutput = FInstancedStruct(PropertyView);
+		ItemAssemblyOutputReference = FStructView(PipelineProperty->Struct, PipelinePropertyValuePtr);
+		ItemAssemblyOutput = FInstancedStruct(ItemAssemblyOutputReference);
 	}
 	else if (SlotSpec.AssemblyOutputMapping.Method == EMetaHumanAssemblyOutputMappingMethod::CustomReference)
 	{
-		const FStructView ItemAssemblyOutputView = 
+		ItemAssemblyOutputReference =
 			GetItemAssemblyOutputReference(
 				Collection, 
 				AllPostAssemblyParameters, 
@@ -243,7 +244,7 @@ void UMetaHumanCollectionPipeline::SetPostAssemblyParameters(
 				ModifiedPostAssemblyParameters, 
 				InOutCollectionAssemblyOutput);
 
-		if (!ItemAssemblyOutputView.IsValid())
+		if (!ItemAssemblyOutputReference.IsValid())
 		{
 			UE_LOGFMT(LogMetaHumanCharacterPalette, Error, 
 				"SetPostAssemblyParameters: No struct reference returned from GetItemAssemblyOutputReference for item {Item}",
@@ -252,7 +253,7 @@ void UMetaHumanCollectionPipeline::SetPostAssemblyParameters(
 			return;
 		}
 
-		ItemAssemblyOutput = FInstancedStruct(ItemAssemblyOutputView);
+		ItemAssemblyOutput = FInstancedStruct(ItemAssemblyOutputReference);
 	}
 	else if (SlotSpec.AssemblyOutputMapping.Method == EMetaHumanAssemblyOutputMappingMethod::CustomValue)
 	{
@@ -300,17 +301,31 @@ void UMetaHumanCollectionPipeline::SetPostAssemblyParameters(
 
 	ItemPipeline->SetPostAssemblyParameters(ItemParams, ItemAssemblyOutput);
 
-	if (SlotSpec.AssemblyOutputMapping.Method == EMetaHumanAssemblyOutputMappingMethod::CustomValue)
+	if (!ItemAssemblyOutput.IsValid())
 	{
-		if (!ItemAssemblyOutput.IsValid())
-		{
-			UE_LOGFMT(LogMetaHumanCharacterPalette, Error, 
-				"SetPostAssemblyParameters: ItemAssemblyOutput has been cleared by the item pipeline for item {Item}",
-				TargetItemPath.ToDebugString());
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+			"SetPostAssemblyParameters: ItemAssemblyOutput has been cleared by the item pipeline for item {Item}",
+			TargetItemPath.ToDebugString());
+		return;
+	}
 
+	if (ItemAssemblyOutputReference.IsValid())
+	{
+		if (ItemAssemblyOutput.GetScriptStruct() != ItemAssemblyOutputReference.GetScriptStruct())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+				"SetPostAssemblyParameters: Item pipeline changed the output struct type for item {Item}. Expected {Expected}, found {Found}",
+				TargetItemPath.ToDebugString(), ItemAssemblyOutputReference.GetScriptStruct()->GetPathName(),
+				ItemAssemblyOutput.GetScriptStruct()->GetPathName());
 			return;
 		}
 
+		// Copy the modified ItemAssemblyOutput back to the Collection's assembly output
+		ItemAssemblyOutputReference.GetScriptStruct()->CopyScriptStruct(
+			ItemAssemblyOutputReference.GetMemory(), ItemAssemblyOutput.GetMemory());
+	}
+	else if (SlotSpec.AssemblyOutputMapping.Method == EMetaHumanAssemblyOutputMappingMethod::CustomValue)
+	{
 		SetItemAssemblyOutputValue(
 			Collection, 
 			AllPostAssemblyParameters, 
