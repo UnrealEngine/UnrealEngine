@@ -1990,6 +1990,7 @@ export class EdgeBot
 	get isActive() { return this.impl.isActive }
 	get isAvailable() { return this.impl.isAvailable }
 	get isBlocked() { return this.impl.isBlocked }
+	get isManuallyPaused() { return this.impl.isManuallyPaused }
 
 	get lastCl() {
 		return this.impl.lastCl

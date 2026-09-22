@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-import bent = require('bent')
-import { EDGE_OPERATION_URL_TEMPLATE, EdgeProperties, FunctionalTest, P4Util, RobomergeBranchSpec, Stream } from '../framework'
+import { EdgeProperties, FunctionalTest, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 import * as system from '../system'
 
 const streams: Stream[] = [
@@ -29,20 +28,6 @@ export class TestTemporaryGate extends FunctionalTest {
 			'Initial content\n\nFirst addition\n\nSecond addition')
 	}
 
-	private async edgeOp(target: string, op: string, query: string = '') {
-		const url = EDGE_OPERATION_URL_TEMPLATE
-			.replace('<bot>', this.botName)
-			.replace('<node>', this.fullBranchName('Main'))
-			.replace('<edge>', this.fullBranchName(target))
-			.replace('<op>', op) + query
-		try {
-			await bent('POST', 'string', 200)(url)
-		}
-		catch (err: any) {
-			throw new Error(`${op} error: ` + (await err.responseBody))
-		}
-	}
-
 	// Opening or moving a gate forward triggers a catch-up that the bot's idle signal can't
 	// predict (it reports idle while still paused at the old gate), so poll for the revision.
 	private async waitForHeadRevision(stream: string, filename: string, expectedRev: number) {
@@ -63,8 +48,8 @@ export class TestTemporaryGate extends FunctionalTest {
 
 	async run() {
 		// Edge starts force-paused. Create a temporary gate at the first edit, then unpause.
-		await this.edgeOp('Dev-Temp', 'set_temp_gate', `?cl=${this.firstEditCl}&reason=test`)
-		await this.edgeOp('Dev-Temp', 'unpause')
+		await this.edgeOp('Main', 'Dev-Temp', 'set_temp_gate', `?cl=${this.firstEditCl}&reason=test`)
+		await this.edgeOp('Main', 'Dev-Temp', 'unpause')
 
 		// Caught up to the gate (rev 2); the second edit (rev 3) is held back.
 		await this.waitForHeadRevision('Dev-Temp', 'test.txt', 2)
@@ -73,7 +58,7 @@ export class TestTemporaryGate extends FunctionalTest {
 		await this.checkHeadRevision('Dev-Temp', 'test.txt', 2)
 
 		// Move the gate forward to the second edit; rev 3 now flows.
-		await this.edgeOp('Dev-Temp', 'set_temp_gate', `?cl=${this.secondEditCl}&reason=test`)
+		await this.edgeOp('Main', 'Dev-Temp', 'set_temp_gate', `?cl=${this.secondEditCl}&reason=test`)
 		await this.waitForHeadRevision('Dev-Temp', 'test.txt', 3)
 
 		// Submit a further change; the gate (still at rev 3) holds it back.
@@ -83,7 +68,7 @@ export class TestTemporaryGate extends FunctionalTest {
 		await this.checkHeadRevision('Dev-Temp', 'test.txt', 3)
 
 		// Remove the gate; the change flows.
-		await this.edgeOp('Dev-Temp', 'remove_temp_gate', '?reason=test')
+		await this.edgeOp('Main', 'Dev-Temp', 'remove_temp_gate', '?reason=test')
 		await this.waitForHeadRevision('Dev-Temp', 'test.txt', 4)
 	}
 

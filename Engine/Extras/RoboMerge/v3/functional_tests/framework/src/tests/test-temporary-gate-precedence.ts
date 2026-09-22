@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-import bent = require('bent')
-import { EDGE_OPERATION_URL_TEMPLATE, EdgeProperties, FunctionalTest, getRootDataClient, P4Client, P4Util,
+import { EdgeProperties, FunctionalTest, getRootDataClient, P4Client, P4Util,
 	RobomergeBranchSpec, Stream } from '../framework'
 import * as system from '../system'
 
@@ -42,20 +41,6 @@ export class TestTemporaryGatePrecedence extends FunctionalTest {
 		await this.gateClient.submit('Added gate')
 	}
 
-	private async edgeOp(target: string, op: string, query: string = '') {
-		const url = EDGE_OPERATION_URL_TEMPLATE
-			.replace('<bot>', this.botName)
-			.replace('<node>', this.fullBranchName('Main'))
-			.replace('<edge>', this.fullBranchName(target))
-			.replace('<op>', op) + query
-		try {
-			await bent('POST', 'string', 200)(url)
-		}
-		catch (err: any) {
-			throw new Error(`${op} error: ` + (await err.responseBody))
-		}
-	}
-
 	// Opening or moving a gate forward triggers a catch-up the bot's idle signal can't predict
 	// (it reports idle while still paused at the old gate), so poll for the revision.
 	private async waitForHeadRevision(stream: string, filename: string, expectedRev: number) {
@@ -78,23 +63,23 @@ export class TestTemporaryGatePrecedence extends FunctionalTest {
 		// Configured gate is clC (rev 4). Edge starts force-paused.
 
 		// Temp gate BELOW the configured gate -> temp clamps the effective gate down to clA (rev 2).
-		await this.edgeOp('Dev-Gated', 'set_temp_gate', `?cl=${this.clA}&reason=test`)
-		await this.edgeOp('Dev-Gated', 'unpause')
+		await this.edgeOp('Main', 'Dev-Gated', 'set_temp_gate', `?cl=${this.clA}&reason=test`)
+		await this.edgeOp('Main', 'Dev-Gated', 'unpause')
 		await this.waitForHeadRevision('Dev-Gated', 'test.txt', 2)
 		await system.sleep(8)
 		await this.checkHeadRevision('Dev-Gated', 'test.txt', 2)
 
 		// Move the temp gate forward to clB (rev 3), still below the configured gate.
-		await this.edgeOp('Dev-Gated', 'set_temp_gate', `?cl=${this.clB}&reason=test`)
+		await this.edgeOp('Main', 'Dev-Gated', 'set_temp_gate', `?cl=${this.clB}&reason=test`)
 		await this.waitForHeadRevision('Dev-Gated', 'test.txt', 3)
 
 		// Remove the temp gate -> the configured gate (clC, rev 4) governs.
-		await this.edgeOp('Dev-Gated', 'remove_temp_gate', '?reason=test')
+		await this.edgeOp('Main', 'Dev-Gated', 'remove_temp_gate', '?reason=test')
 		await this.waitForHeadRevision('Dev-Gated', 'test.txt', 4)
 
 		// Temp gate ABOVE the configured gate -> it does not clamp; the configured gate (rev 4)
 		// still wins, so the fifth revision stays held back.
-		await this.edgeOp('Dev-Gated', 'set_temp_gate', `?cl=${this.clD}&reason=test`)
+		await this.edgeOp('Main', 'Dev-Gated', 'set_temp_gate', `?cl=${this.clD}&reason=test`)
 		await system.sleep(8)
 		await this.checkHeadRevision('Dev-Gated', 'test.txt', 4)
 	}

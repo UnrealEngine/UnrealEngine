@@ -3231,6 +3231,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const now = Date.now()
 		for (const conflict of this.conflicts.getConflicts()) {
 
+			const blockedEdge = conflict.targetBranchName ? this.getImmediateEdge(conflict.targetBranchName) : null
+			if (blockedEdge && blockedEdge.isManuallyPaused) {
+				continue
+			}
+
 			const getNagProperty = (property: string) => {
 				return this.getBranchProperty({targetBranchName: conflict.targetBranchName, property})
 			}
@@ -3255,7 +3260,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						conflict.lastNagTime = new Date(now)
 						naggedSomeone = true
 						const triager = getNagProperty("triager")
-						const blockedEdge = conflict.targetBranchName ? this.getImmediateEdge(conflict.targetBranchName) : null
 						this.eventTriggers.nagBlockage({
 							sourceBranch: this.branch,
 							conflict,

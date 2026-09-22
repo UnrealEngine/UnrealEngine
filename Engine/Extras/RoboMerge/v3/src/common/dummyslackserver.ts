@@ -19,6 +19,15 @@ const posted = new Map<string, Map<string, DummyThread[]>>()
 // channel -> timestamp -> messages
 const threads = new Map<string, Map<number, DummyThread>>()
 
+// Slack timestamps identify a thread, so they have to be unique. Two conflicts posted in the
+// same millisecond would otherwise share one, and the second thread would swallow the first's
+// replies.
+let lastTimestamp = 0
+function nextTimestamp() {
+	lastTimestamp = Math.max(Date.now(), lastTimestamp + 1)
+	return lastTimestamp
+}
+
 export class DummySlackApp implements AppInterface {
 
 	constructor(private req: WebRequest) {
@@ -65,7 +74,7 @@ export class DummySlackApp implements AppInterface {
 					const dummyThread = new DummyThread
 					dummyThread.CL = dataObj.cl
 					dummyThread.target = target
-					dummyThread.timestamp = Date.now()
+					dummyThread.timestamp = nextTimestamp()
 					dummyThread.messages = [dataObj.attachments[0].text]
 
 					setDefault(
