@@ -7,6 +7,7 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "ControlRigObjectBinding.h"
 #include "ControlRigRuntimeAsset.h"
+#include "Param/ParamType.h"
 #include "UAFControlRigUtils.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "RigVMRuntimeAsset.h"
@@ -388,56 +389,88 @@ namespace UE::UAF
 		}
 	}
 
-	using FResolveBindingFun = void (*)(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue);
+	using FResolveBindingFun = void (*)(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue);
 
-	static void ResolveBindableBool(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableBool(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<bool*>(CachedValue) = static_cast<const FBindableBool&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableFloat(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableFloat(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<float*>(CachedValue) = static_cast<const FBindableFloat&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableDouble(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableDouble(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<double*>(CachedValue) = static_cast<const FBindableDouble&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableInt32(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableInt32(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<int32*>(CachedValue) = static_cast<const FBindableInt32&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableInt64(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableInt64(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<int64*>(CachedValue) = static_cast<const FBindableInt64&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableByte(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableByte(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<uint8*>(CachedValue) = static_cast<const FBindableByte&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableName(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableName(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<FName*>(CachedValue) = static_cast<const FBindableName&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableVector(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableVector(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<FVector*>(CachedValue) = static_cast<const FBindableVector&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableQuat(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableQuat(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<FQuat*>(CachedValue) = static_cast<const FBindableQuat&>(Binding).GetValue(Context.GetVariablesOwner());
 	}
 
-	static void ResolveBindableTransform(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	static void ResolveBindableTransform(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
 	{
 		*reinterpret_cast<FTransform*>(CachedValue) = static_cast<const FBindableTransform&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableEnum(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
+	{
+		const int32 Value = static_cast<const FBindableEnum&>(Binding).GetValue(Context.GetVariablesOwner());
+
+		// Write at the cached entry's native underlying width — the bindable stores int32, but the
+		// property bag creates enum entries at the enum's actual underlying type (often uint8).
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(CachedProperty))
+		{
+			EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(CachedValue, static_cast<int64>(Value));
+		}
+		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(CachedProperty))
+		{
+			ByteProperty->SetIntPropertyValue(CachedValue, static_cast<uint64>(Value));
+		}
+	}
+
+	static void ResolveBindableStruct(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
+	{
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(CachedProperty))
+		{
+			static_cast<const FBindableStruct&>(Binding).GetValueToMem(Context.GetVariablesOwner(), StructProperty->Struct, CachedValue);
+		}
+	}
+
+	static void ResolveBindableObject(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
+	{
+		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(CachedProperty))
+		{
+			ObjectProperty->SetObjectPropertyValue(CachedValue, static_cast<const FBindableObject&>(Binding).GetValue(Context.GetVariablesOwner()));
+		}
 	}
 
 	static TMap<UScriptStruct*, FResolveBindingFun> BuildResolverMap()
@@ -453,6 +486,9 @@ namespace UE::UAF
 		BindingResolverMap.Add(FBindableVector::StaticStruct(), &ResolveBindableVector);
 		BindingResolverMap.Add(FBindableQuat::StaticStruct(), &ResolveBindableQuat);
 		BindingResolverMap.Add(FBindableTransform::StaticStruct(), &ResolveBindableTransform);
+		BindingResolverMap.Add(FBindableEnum::StaticStruct(), &ResolveBindableEnum);
+		BindingResolverMap.Add(FBindableStruct::StaticStruct(), &ResolveBindableStruct);
+		BindingResolverMap.Add(FBindableObject::StaticStruct(), &ResolveBindableObject);
 		return BindingResolverMap;
 	}
 
@@ -494,7 +530,7 @@ namespace UE::UAF
 				}
 				const FResolveBindingFun Resolver = BindingResolverMap[BindingStructType];
 				checkf(Resolver, TEXT("Unsupported binding type. Did you forget to add an entry in the resolver map?"));
-				(*Resolver)(Context, *Binding, CachedValue);
+				(*Resolver)(Context, *Binding, CachedPropertyDesc->CachedProperty, CachedValue);
 			}
 		}
 	}
@@ -593,8 +629,19 @@ namespace UE::UAF
 #if WITH_EDITORONLY_DATA
 	namespace Private
 	{
-		static UScriptStruct* FindBindingPropertyType(const FProperty* SourceProperty)
+		// Binding info for some RigVM property, binding struct and type.
+		struct FBindingTypeDesc
 		{
+			UScriptStruct* BindingType = nullptr;
+			FAnimNextParamType ValueType;
+
+			bool IsValid() const { return BindingType != nullptr; }
+		};
+
+		static FBindingTypeDesc FindBindingPropertyType(const FProperty* SourceProperty)
+		{
+			UScriptStruct* BindingType = nullptr;
+
 			TMap<FString, UScriptStruct*> BindingTypeMap;
 			BindingTypeMap.Add(TEXT("bool"), FBindableBool::StaticStruct());
 			BindingTypeMap.Add(TEXT("float"), FBindableFloat::StaticStruct());
@@ -606,19 +653,89 @@ namespace UE::UAF
 			BindingTypeMap.Add(TEXT("FVector"), FBindableVector::StaticStruct());
 			BindingTypeMap.Add(TEXT("FQuat"), FBindableQuat::StaticStruct());
 			BindingTypeMap.Add(TEXT("FTransform"), FBindableTransform::StaticStruct());
-			// TODO: enum
-			// TODO: struct
-			// TODO: object
 
 			const FString CPPType = SourceProperty->GetCPPType();
-			if (UScriptStruct** BindingType = BindingTypeMap.Find(CPPType))
+			if (UScriptStruct* const* DedicatedBindingType = BindingTypeMap.Find(CPPType))
 			{
-				// Binding type supported
-				return *BindingType;
+				BindingType = *DedicatedBindingType;
+			}
+			else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(SourceProperty))
+			{
+				// FBindableEnum does not support greater than 32 bits
+				if (EnumProperty->GetUnderlyingProperty()->GetElementSize() <= sizeof(int32))
+				{
+					BindingType = FBindableEnum::StaticStruct();
+				}
+			}
+			else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(SourceProperty))
+			{
+				if (ByteProperty->Enum != nullptr)
+				{
+					BindingType = FBindableEnum::StaticStruct();
+				}
+			}
+			else if (CastField<FStructProperty>(SourceProperty) != nullptr)
+			{
+				BindingType = FBindableStruct::StaticStruct();
+			}
+			else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(SourceProperty))
+			{
+				// FBindableObject picker doesn't support Class filtering yet, so exclude classes.
+				if (!ObjectProperty->IsA<FClassProperty>() && ObjectProperty->PropertyClass != UClass::StaticClass())
+				{
+					BindingType = FBindableObject::StaticStruct();
+				}
 			}
 
-			// Binding type not supported
-			return nullptr;
+			if (BindingType == nullptr)
+			{
+				// Binding type not supported
+				return {};
+			}
+
+			return FBindingTypeDesc{ BindingType, FAnimNextParamType::FromProperty(SourceProperty) };
+		}
+
+		static bool IsBindingConstantModified(const UScriptStruct* BindingType, const FBindableValueBase& Binding, const FPropertyBagPropertyDesc& DefaultPropertyDesc, const uint8* DefaultValue)
+		{
+			if (BindingType == FBindableEnum::StaticStruct())
+			{
+				int64 DefaultIntValue = 0;
+				if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(DefaultPropertyDesc.CachedProperty))
+				{
+					DefaultIntValue = EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(DefaultValue);
+				}
+				else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(DefaultPropertyDesc.CachedProperty))
+				{
+					DefaultIntValue = ByteProperty->GetSignedIntPropertyValue(DefaultValue);
+				}
+				return static_cast<const FBindableEnum&>(Binding).GetConstantValue() != static_cast<int32>(DefaultIntValue);
+			}
+
+			if (BindingType == FBindableStruct::StaticStruct())
+			{
+				const FInstancedStruct& ConstantValue = static_cast<const FBindableStruct&>(Binding).GetConstantValue();
+				if (!ConstantValue.IsValid())
+				{
+					// An empty constant means the user never authored one
+					return false;
+				}
+
+				const FStructProperty* DefaultProperty = CastField<FStructProperty>(DefaultPropertyDesc.CachedProperty);
+				if (DefaultProperty == nullptr || ConstantValue.GetScriptStruct() != DefaultProperty->Struct)
+				{
+					return true;
+				}
+				return !DefaultProperty->Struct->CompareScriptStruct(ConstantValue.GetMemory(), DefaultValue, PPF_None);
+			}
+
+			if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+			{
+				const uint8* ConstantValue = reinterpret_cast<const uint8*>(&Binding) + ConstantProperty->GetOffset_ForInternal();
+				return !ConstantProperty->Identical(DefaultValue, ConstantValue);
+			}
+
+			return false;
 		}
 
 		static UScriptStruct* FindBindingPropertyType(ERigControlType ControlType)
@@ -640,33 +757,6 @@ namespace UE::UAF
 				// Binding type not supported
 				return nullptr;
 			}
-		}
-
-		static TPair<EPropertyBagPropertyType, const UObject*> FindPropertyMapping(const UScriptStruct* BindingType)
-		{
-			TMap<const UScriptStruct*, TPair<EPropertyBagPropertyType, const UObject*>> BindingTypeMap;
-			BindingTypeMap.Add(FBindableBool::StaticStruct(), { EPropertyBagPropertyType::Bool, nullptr });
-			BindingTypeMap.Add(FBindableFloat::StaticStruct(), { EPropertyBagPropertyType::Float, nullptr });
-			BindingTypeMap.Add(FBindableDouble::StaticStruct(), { EPropertyBagPropertyType::Double, nullptr });
-			BindingTypeMap.Add(FBindableInt32::StaticStruct(), { EPropertyBagPropertyType::Int32, nullptr });
-			BindingTypeMap.Add(FBindableInt64::StaticStruct(), { EPropertyBagPropertyType::Int64, nullptr });
-			BindingTypeMap.Add(FBindableByte::StaticStruct(), { EPropertyBagPropertyType::Byte, nullptr });
-			BindingTypeMap.Add(FBindableName::StaticStruct(), { EPropertyBagPropertyType::Name, nullptr });
-			BindingTypeMap.Add(FBindableVector::StaticStruct(), { EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get() });
-			BindingTypeMap.Add(FBindableQuat::StaticStruct(), { EPropertyBagPropertyType::Struct, TBaseStructure<FQuat>::Get() });
-			BindingTypeMap.Add(FBindableTransform::StaticStruct(), { EPropertyBagPropertyType::Struct, TBaseStructure<FTransform>::Get() });
-			// TODO: enum
-			// TODO: struct
-			// TODO: object
-
-			if (TPair<EPropertyBagPropertyType, const UObject*>* PropertyMapping = BindingTypeMap.Find(BindingType))
-			{
-				// Binding type supported
-				return *PropertyMapping;
-			}
-
-			// Binding type not supported
-			return { EPropertyBagPropertyType::None, nullptr };
 		}
 	}
 
@@ -718,9 +808,11 @@ namespace UE::UAF
 				continue;
 			}
 
-			if (UScriptStruct* BindingType = Private::FindBindingPropertyType(ExternalVariable.GetProperty()))
+			const Private::FBindingTypeDesc BindingTypeDesc = Private::FindBindingPropertyType(ExternalVariable.GetProperty());
+			if (BindingTypeDesc.IsValid())
 			{
 				// This binding type is supported
+				UScriptStruct* BindingType = BindingTypeDesc.BindingType;
 				const FName ExternalVariableName = FInstancedPropertyBag::SanitizePropertyName(ExternalVariable.GetName());
 
 				bool bIsNew = true;
@@ -735,25 +827,38 @@ namespace UE::UAF
 						TValueOrError<FBindableValueBase*, EPropertyBagResult> BindingStruct = InputBindings.GetValueStruct<FBindableValueBase>(*OldPropertyDesc);
 						checkf(BindingStruct.HasValue(), TEXT("Failed to fetch bindable struct. [EPropertyBagResult: %d]"), (int32)BindingStruct.GetError());
 
-						const FBindableValueBase* Binding = BindingStruct.GetValue();
+						FBindableValueBase* Binding = BindingStruct.GetValue();
+
+						// Refresh the underlying enum/struct/object type before judging the constant below.
+						// If the internal type changed, don't mark as exposed as we will use the enum default value.
+						bool bValueTypeChanged = false;
+						UObject* NewValueTypeObject = const_cast<UObject*>(BindingTypeDesc.ValueType.GetValueTypeObject());
+						if (BindingType == FBindableEnum::StaticStruct())
+						{
+							bValueTypeChanged = static_cast<FBindableEnum*>(Binding)->SetEnumClass(Cast<UEnum>(NewValueTypeObject));
+						}
+						else if (BindingType == FBindableStruct::StaticStruct())
+						{
+							bValueTypeChanged = static_cast<FBindableStruct*>(Binding)->SetStructClass(Cast<UScriptStruct>(NewValueTypeObject));
+						}
+						else if (BindingType == FBindableObject::StaticStruct())
+						{
+							bValueTypeChanged = static_cast<FBindableObject*>(Binding)->SetObjectClass(Cast<UClass>(NewValueTypeObject));
+						}
+
 						if (Binding->HasBinding())
 						{
 							// This binding is set, it'll override UAF variable mappings within the ControlRig
 							ExposedPropertyVariableNames.Add(ExternalVariable.GetName());
 						}
-						else if (const FPropertyBagPropertyDesc* InputDefaultPropertyDesc = InputDefaults.FindPropertyDescByName(ExternalVariableName))
+						else if (!bValueTypeChanged)
 						{
-							FConstStructView InputBindingsView = InputBindings.GetValue();
-							FConstStructView InputDefaultsView = InputDefaults.GetValue();
-
-							const uint8* DefaultValue = InputDefaultsView.GetMemory() + InputDefaultPropertyDesc->CachedProperty->GetOffset_ForInternal();
-
-							if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+							if (const FPropertyBagPropertyDesc* InputDefaultPropertyDesc = InputDefaults.FindPropertyDescByName(ExternalVariableName))
 							{
-								const uint8* BindingValue = InputBindingsView.GetMemory() + OldPropertyDesc->CachedProperty->GetOffset_ForInternal();
-								const uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
+								FConstStructView InputDefaultsView = InputDefaults.GetValue();
+								const uint8* DefaultValue = InputDefaultsView.GetMemory() + InputDefaultPropertyDesc->CachedProperty->GetOffset_ForInternal();
 
-								if (!ConstantProperty->Identical(DefaultValue, ConstantValue))
+								if (Private::IsBindingConstantModified(BindingType, *Binding, *InputDefaultPropertyDesc, DefaultValue))
 								{
 									// This binding constant value is set, it'll override UAF variable mappings within the ControlRig
 									ExposedPropertyVariableNames.Add(ExternalVariable.GetName());
@@ -763,17 +868,13 @@ namespace UE::UAF
 					}
 				}
 
-				const TPair<EPropertyBagPropertyType, const UObject*> PropertyMapping = Private::FindPropertyMapping(BindingType);
-				if (PropertyMapping.Get<0>() != EPropertyBagPropertyType::None)
+				if (bIsNew)
 				{
-					if (bIsNew)
-					{
-						BindingProperties.Add(FPropertyBagPropertyDesc(ExternalVariableName, EPropertyBagPropertyType::Struct, BindingType));
-						NewBindings.Add(ExternalVariableName);
-					}
-
-					ValueProperties.Add(FPropertyBagPropertyDesc(ExternalVariableName, PropertyMapping.Get<0>(), PropertyMapping.Get<1>()));
+					BindingProperties.Add(FPropertyBagPropertyDesc(ExternalVariableName, EPropertyBagPropertyType::Struct, BindingType));
+					NewBindings.Add(ExternalVariableName);
 				}
+
+				ValueProperties.Add(FPropertyBagPropertyDesc(ExternalVariableName, BindingTypeDesc.ValueType.GetValueType(), BindingTypeDesc.ValueType.GetValueTypeObject()));
 			}
 		}
 
@@ -810,29 +911,23 @@ namespace UE::UAF
 						}
 						else if (const FPropertyBagPropertyDesc* InputDefaultPropertyDesc = InputDefaults.FindPropertyDescByName(ControlName))
 						{
-							FConstStructView InputBindingsView = InputBindings.GetValue();
 							FConstStructView InputDefaultsView = InputDefaults.GetValue();
-
 							const uint8* DefaultValue = InputDefaultsView.GetMemory() + InputDefaultPropertyDesc->CachedProperty->GetOffset_ForInternal();
 
-							if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+							if (Private::IsBindingConstantModified(BindingType, *Binding, *InputDefaultPropertyDesc, DefaultValue))
 							{
-								const uint8* BindingValue = InputBindingsView.GetMemory() + OldPropertyDesc->CachedProperty->GetOffset_ForInternal();
-								const uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
-
-								if (!ConstantProperty->Identical(DefaultValue, ConstantValue))
-								{
-									// This binding constant value is set
-									ExposedPropertyControlNames.Add(Control.Name);
-									ExposedPropertyControlTypes.Add(Control.ControlType);
-								}
+								// This binding constant value is set
+								ExposedPropertyControlNames.Add(Control.Name);
+								ExposedPropertyControlTypes.Add(Control.ControlType);
 							}
 						}
 					}
 				}
 
-				const TPair<EPropertyBagPropertyType, const UObject*> PropertyMapping = Private::FindPropertyMapping(BindingType);
-				if (PropertyMapping.Get<0>() != EPropertyBagPropertyType::None)
+				// Controls only produce fixed-type bindables, UStruct / UEnum / UClass / etc is needed to resolve.
+				const FBindableValueBase* BindableValueObject = nullptr;
+				const FAnimNextParamType ControlValueType = FBindableValueBase::GetBindableValueType(BindingType, BindableValueObject);
+				if (ControlValueType.IsValid())
 				{
 					if (bIsNew)
 					{
@@ -840,7 +935,7 @@ namespace UE::UAF
 						NewBindings.Add(ControlName);
 					}
 
-					ValueProperties.Add(FPropertyBagPropertyDesc(ControlName, PropertyMapping.Get<0>(), PropertyMapping.Get<1>()));
+					ValueProperties.Add(FPropertyBagPropertyDesc(ControlName, ControlValueType.GetValueType(), ControlValueType.GetValueTypeObject()));
 				}
 			}
 		}
@@ -882,29 +977,56 @@ namespace UE::UAF
 				}
 
 				const FProperty* ExternalVariableProperty = ExternalVariable.GetProperty();
-				if (UScriptStruct* BindingType = Private::FindBindingPropertyType(ExternalVariableProperty))
+				const Private::FBindingTypeDesc BindingTypeDesc = Private::FindBindingPropertyType(ExternalVariableProperty);
+				if (BindingTypeDesc.IsValid())
 				{
+					UScriptStruct* BindingType = BindingTypeDesc.BindingType;
 					const FName ExternalVariableName = FInstancedPropertyBag::SanitizePropertyName(ExternalVariable.GetName());
 
-					// Set the default value in our binding if its new
-					if (NewBindings.Contains(ExternalVariableName))
+					if (BindingType == FBindableEnum::StaticStruct() || BindingType == FBindableStruct::StaticStruct() || BindingType == FBindableObject::StaticStruct())
 					{
+						// Non primitive. ValueTypeObject refresh default value path.
 						if (const FPropertyBagPropertyDesc* PropertyDesc = InputBindings.FindPropertyDescByName(ExternalVariableName))
 						{
+							UObject* ValueTypeObject = const_cast<UObject*>(BindingTypeDesc.ValueType.GetValueTypeObject());
+
 							uint8* BindingValue = InputBindingsView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
-							if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+							if (BindingType == FBindableEnum::StaticStruct())
 							{
-								uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
-								ExternalVariableProperty->InitializeValue(ConstantValue);
+								reinterpret_cast<FBindableEnum*>(BindingValue)->SetEnumClass(Cast<UEnum>(ValueTypeObject));
+							}
+							else if (BindingType == FBindableStruct::StaticStruct())
+							{
+								reinterpret_cast<FBindableStruct*>(BindingValue)->SetStructClass(Cast<UScriptStruct>(ValueTypeObject));
+							}
+							else
+							{
+								reinterpret_cast<FBindableObject*>(BindingValue)->SetObjectClass(Cast<UClass>(ValueTypeObject));
 							}
 						}
 					}
-
-					// Set the default value for cached properties
-					if (const FPropertyBagPropertyDesc* PropertyDesc = InputDefaults.FindPropertyDescByName(ExternalVariableName))
+					else
 					{
-						uint8* InputValue = InputValuesView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
-						ExternalVariableProperty->InitializeValue(InputValue);
+						// Primitive / POD. Refresh default value path.
+						if (NewBindings.Contains(ExternalVariableName))
+						{
+							if (const FPropertyBagPropertyDesc* PropertyDesc = InputBindings.FindPropertyDescByName(ExternalVariableName))
+							{
+								uint8* BindingValue = InputBindingsView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+								if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+								{
+									uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
+									ExternalVariableProperty->InitializeValue(ConstantValue);
+								}
+							}
+						}
+
+						// Set the default value for cached properties
+						if (const FPropertyBagPropertyDesc* PropertyDesc = InputDefaults.FindPropertyDescByName(ExternalVariableName))
+						{
+							uint8* InputValue = InputValuesView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+							ExternalVariableProperty->InitializeValue(InputValue);
+						}
 					}
 				}
 			}

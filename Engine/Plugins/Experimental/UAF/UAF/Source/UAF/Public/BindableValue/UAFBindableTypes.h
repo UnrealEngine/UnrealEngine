@@ -532,7 +532,20 @@ struct FBindableEnum : public FBindableValueBase
 	}
 
 	UEnum* GetEnumClass() const { return EnumClass; }
-	void   SetEnumClass(UEnum* InEnumClass) { EnumClass = InEnumClass; }
+
+	// Sets the enum filter. Resets ConstantValue when switching between two different enum types
+	bool SetEnumClass(UEnum* InEnumClass)
+	{
+		const bool bResetConstant = InEnumClass != nullptr && EnumClass != nullptr && EnumClass != InEnumClass;
+		const bool bChanged = GetEnumClass() != InEnumClass;
+		EnumClass = InEnumClass;
+		if (bResetConstant)
+		{
+			ConstantValue = 0;
+		}
+
+		return bChanged;
+	}
 
 private:
 
@@ -594,6 +607,9 @@ struct FBindableStruct : public FBindableValueBase
 		GetValueToMem(Instance, TBaseStructure<T>::Get(), &OutValue);
 	}
 
+	/** Non-templated resolve for callers that only know the struct type at runtime; also called by GetValue<T>. */
+	UAF_API void GetValueToMem(FUAFAssetInstance* Instance, const UScriptStruct* ExpectedStruct, void* OutMem) const;
+
 	const FInstancedStruct& GetConstantValue() const { return ConstantValue; }
 	void SetConstantValue(const FInstancedStruct& InValue) { ConstantValue = InValue; }
 	void SetConstantValue(FInstancedStruct&& InValue) { ConstantValue = MoveTemp(InValue); }
@@ -615,9 +631,6 @@ struct FBindableStruct : public FBindableValueBase
 	}
 
 private:
-	/** Non-templated implementation; called by GetValue<T>. */
-	UAF_API void GetValueToMem(FUAFAssetInstance* Instance, const UScriptStruct* ExpectedStruct, void* OutMem) const;
-
 	/** Struct class for variable-picker filtering and the constant's type. Set in the declaring node's constructor; SetStructClass resets ConstantValue on an incompatible type change. */
 	UPROPERTY(EditAnywhere, Category = "Value")
 	TObjectPtr<UScriptStruct> StructClass = nullptr;
