@@ -2885,6 +2885,7 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 					GetHierarchy()->Modify();
 					(void)Controller->RemoveElement(ConnectorKey);
 					GetArrayConnectionMap().Remove(ConnectorKey);
+					GetModularRigModel().Connections.RemoveConnection(ConnectorKey);
 				}
 			}
 
@@ -2911,6 +2912,26 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 						// copy the connector settings
 						FRigConnectorElement* ExistingConnector = GetHierarchy()->FindChecked<FRigConnectorElement>(CombinedConnectorKey);
 						ExistingConnector->Settings = Connector.Settings;
+
+						// The connector may have stopped being an array, in which case the targets stored
+						// before the change outnumber what it can hold now. Keep the first one - that is
+						// already the only target FindTargetFromConnector reports to the rig - and drop the
+						// rest, so the model agrees with the settings we just copied.
+						if(!ExistingConnector->IsArrayConnector())
+						{
+							FModularRigConnections& Connections = GetModularRigModel().Connections;
+							const TArray<FRigElementKey> Targets = Connections.FindTargetsFromConnector(CombinedConnectorKey);
+							if(Targets.Num() > 1)
+							{
+								UE_LOGF(LogControlRig, Warning,
+									"Connector %ls is no longer an array - keeping its first target %ls and discarding %d other(s).",
+									*CombinedConnectorKey.ToString(), *Targets[0].ToString(), Targets.Num() - 1);
+
+								// AddConnection replaces the existing entry and keeps the reverse map in step.
+								Connections.AddConnection(CombinedConnectorKey, {Targets[0]});
+								GetArrayConnectionMap().Add(CombinedConnectorKey, {{Targets[0]}});
+							}
+						}
 					}
 				}
 			}
