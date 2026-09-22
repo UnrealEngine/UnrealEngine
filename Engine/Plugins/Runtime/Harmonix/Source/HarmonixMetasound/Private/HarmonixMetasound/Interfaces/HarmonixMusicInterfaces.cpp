@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HarmonixMusicInterfaces.h"
+#include "HarmonixMetasound/Interfaces/HarmonixMusicInterfaces.h"
 
 #include "HarmonixMetasound/DataTypes/MidiClock.h"
 #include "Metasound.h"
