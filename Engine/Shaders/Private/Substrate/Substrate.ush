@@ -3765,7 +3765,6 @@ void FSubstrateBSDF::SubstrateBakeF90ToReflectivity(in float NoV)
 
 		SLAB_F0(this) *= F0Scale;
 		SLAB_F90(this) = 1.f;
-		BSDF_SETHASSPECPROFILE(this, 0);
 	}
 }
 
