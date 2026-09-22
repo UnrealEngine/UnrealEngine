@@ -7,18 +7,21 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceTransform.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodePrimitiveConstant.h"
 #include "MuCOE/Nodes/CONodePrimitiveOp.h"
 #include "MuCOE/Nodes/CONodePrimitiveParameter.h"
 #include "MuCOE/Nodes/CONodePrimitiveUnaryOp.h"
+#include "MuCOE/Nodes/CONodePrimitiveTransform.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodePrimitiveBuildExpr.h"
 #include "MuT/NodePrimitiveConditional.h"
 #include "MuT/NodePrimitiveConstant.h"
 #include "MuT/NodePrimitiveParameter.h"
 #include "MuT/NodePrimitiveSwitch.h"
+#include "MuT/NodePrimitiveTransform.h"
 #include "MuT/NodeScalarEnumParameter.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -149,6 +152,33 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodePrimitive> GenerateMutableSo
 		// Added even when unset: the operand becomes an empty primitive downstream, and the runtime build op
 		// requires exactly one operand for a unary operation.
 		BuildExprNode->Operants.Add(Operand);
+	}
+	else if (const UCONodePrimitiveTransform* TypedNodeTransform = Cast<UCONodePrimitiveTransform>(Node))
+	{
+		Ptr<NodePrimitiveTransform> TransformNode = new NodePrimitiveTransform();
+		Result = TransformNode;
+
+		const UEdGraphPin* InputPin = TypedNodeTransform->InputPin.Get();
+		check(InputPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
+		{
+			TransformNode->Source = GenerateMutableSourcePrimitive(ConnectedPin, GenerationContext);
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("PrimitiveTransform_InputMissing", "This node requires an input primitive."), Node, EMessageSeverity::Warning);
+		}
+
+		const UEdGraphPin* TransformPin = TypedNodeTransform->TransformPin.Get();
+		check(TransformPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TransformPin))
+		{
+			TransformNode->Matrix = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("PrimitiveTransform_TransformMissing", "This node requires a transform."), Node, EMessageSeverity::Error);
+		}
 	}
 	else if (const UCONodePrimitiveParameter* TypedNodeParameter = Cast<UCONodePrimitiveParameter>(Node))
 	{

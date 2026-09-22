@@ -99,6 +99,7 @@
 #include "MuT/NodePrimitiveConstant.h"
 #include "MuT/NodePrimitiveParameter.h"
 #include "MuT/NodePrimitiveSwitch.h"
+#include "MuT/NodePrimitiveTransform.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
 #include "MuT/NodeMatrixConditional.h"
@@ -338,6 +339,7 @@ namespace UE::Mutable::Private
 	FNodeType NodePrimitiveBuildExpr::StaticType = FNodeType(Node::EType::PrimitiveBuildExpr, NodePrimitive::GetStaticType());
 	FNodeType NodePrimitiveConditional::StaticType = FNodeType(Node::EType::PrimitiveConditional, NodePrimitive::GetStaticType());
 	FNodeType NodePrimitiveSwitch::StaticType = FNodeType(Node::EType::PrimitiveSwitch, NodePrimitive::GetStaticType());
+	FNodeType NodePrimitiveTransform::StaticType = FNodeType(Node::EType::PrimitiveTransform, NodePrimitive::GetStaticType());
 
 	FNodeType NodeMatrix::StaticType = FNodeType(Node::EType::Matrix, Node::GetStaticType());
 	FNodeType NodeMatrixConstant::StaticType = FNodeType(Node::EType::MatrixConstant, Node::GetStaticType());

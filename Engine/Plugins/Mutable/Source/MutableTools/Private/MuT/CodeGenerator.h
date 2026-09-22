@@ -166,6 +166,7 @@ namespace UE::Mutable::Private
 	class NodePrimitive;
 	class NodePrimitiveConstant;
 	class NodePrimitiveBuildExpr;
+	class NodePrimitiveTransform;
 	class NodePrimitiveConditional;
 	class NodePrimitiveParameter;
 	class NodePrimitiveSwitch;
@@ -1372,6 +1373,7 @@ namespace UE::Mutable::Private
     	void GeneratePrimitive(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitive>&);
     	void GeneratePrimitive_Constant(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveConstant>&);
     	void GeneratePrimitive_BuildExpr(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveBuildExpr>&);
+		void GeneratePrimitive_Transform(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveTransform>&);
     	void GeneratePrimitive_Parameter(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveParameter>&);
     	void GeneratePrimitive_Switch(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveSwitch>&);
     	void GeneratePrimitive_Conditional(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveConditional>&);

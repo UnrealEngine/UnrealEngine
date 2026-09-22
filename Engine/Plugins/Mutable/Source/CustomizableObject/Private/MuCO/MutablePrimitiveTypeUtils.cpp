@@ -35,18 +35,9 @@ namespace PrimitiveUtils
 		}
 		else if (const FCustomizableObjectBox* Box = Primitive.GetPtr<const FCustomizableObjectBox>())
 		{
-			if (Box->Rotation.IsNearlyZero())
-			{
-				PrimitiveType = FPrimitiveExpr::EPrimitiveType::AABox;
-				Shape.AABox.Radius = Box->Radius.ComponentMax(FVector3f::ZeroVector);
-				Shape.AABox.Position = Box->Position;
-			}
-			else
-			{
-				PrimitiveType = FPrimitiveExpr::EPrimitiveType::OrientedBox;
-				Shape.OrientedBox.Radius = Box->Radius.ComponentMax(FVector3f::ZeroVector);
-				Shape.OrientedBox.Transform = FRotationTranslationMatrix44f(Box->Rotation, Box->Position);
-			}
+			PrimitiveType = FPrimitiveExpr::EPrimitiveType::OrientedBox;
+			Shape.OrientedBox.Radius = Box->Radius.ComponentMax(FVector3f::ZeroVector);
+			Shape.OrientedBox.Transform = FRotationTranslationMatrix44f(Box->Rotation, Box->Position);
 		}
 		else if (const FCustomizableObjectCapsule* Capsule = Primitive.GetPtr<const FCustomizableObjectCapsule>())
 		{

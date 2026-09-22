@@ -24,12 +24,6 @@ namespace UE::Mutable::Private
 			float     Radius;
 		};
 		
-		struct FAABox
-		{
-			FVector3f Position;
-			FVector3f Radius;
-		};
-
 		struct FOrientedBox
 		{
 			FMatrix44f Transform;
@@ -46,7 +40,6 @@ namespace UE::Mutable::Private
 		{
 			FPlane       Plane;
 			FSphere      Sphere;
-			FAABox       AABox;
 			FOrientedBox OrientedBox;
 			FCapsule     Capsule;
 		};
@@ -64,7 +57,6 @@ namespace UE::Mutable::Private
 		{
 			Plane,
 			Sphere,
-			AABox,
 			OrientedBox,
 			Capsule,
 		};
@@ -87,13 +79,6 @@ namespace UE::Mutable::Private
 		TArray<FOpTreeNode, TInlineAllocator<1>> OpTree;
 		TArray<FPrimitiveUnion, TInlineAllocator<1>> Primitives;
 	};
-
-	/** Needed because a nested enum only pulls UE::Mutable::Private into ADL, and the GetTypeHash overloads
-	  * for other Mutable types in that namespace hide the global template. */
-	inline uint32 GetTypeHash(const FPrimitiveExpr::EOpType& OpType)
-	{
-		return static_cast<uint32>(OpType);
-	}
 
 	FORCEINLINE bool IsPrimitiveNode(const FPrimitiveExpr::FOpTreeNode& Node)
 	{
@@ -122,6 +107,11 @@ namespace UE::Mutable::Private
 		return Primitives[*PrimitiveNode.Operants].Sphere;
 	}
 
+	FORCEINLINE FPrimitiveExpr::FSphere& GetAsSphere(const FPrimitiveExpr::FOpTreeNode& PrimitiveNode, TArrayView<FPrimitiveExpr::FPrimitiveUnion> Primitives)
+	{
+		return const_cast<FPrimitiveExpr::FSphere&>(GetAsSphere(PrimitiveNode, MakeConstArrayView(Primitives)));
+	}
+
 	FORCEINLINE const FPrimitiveExpr::FPlane& GetAsPlane(const FPrimitiveExpr::FOpTreeNode& PrimitiveNode, TConstArrayView<FPrimitiveExpr::FPrimitiveUnion> Primitives)
 	{
 		check(GetPrimitiveType(PrimitiveNode) == FPrimitiveExpr::EPrimitiveType::Plane);
@@ -130,12 +120,9 @@ namespace UE::Mutable::Private
 		return Primitives[*PrimitiveNode.Operants].Plane;
 	}
 
-	FORCEINLINE const FPrimitiveExpr::FAABox& GetAsAABox(const FPrimitiveExpr::FOpTreeNode& PrimitiveNode, TConstArrayView<FPrimitiveExpr::FPrimitiveUnion> Primitives)
+	FORCEINLINE FPrimitiveExpr::FPlane& GetAsPlane(const FPrimitiveExpr::FOpTreeNode& PrimitiveNode, TArrayView<FPrimitiveExpr::FPrimitiveUnion> Primitives)
 	{
-		check(GetPrimitiveType(PrimitiveNode) == FPrimitiveExpr::EPrimitiveType::AABox);
-		check(Primitives.IsValidIndex(*PrimitiveNode.Operants));
-
-		return Primitives[*PrimitiveNode.Operants].AABox;
+		return const_cast<FPrimitiveExpr::FPlane&>(GetAsPlane(PrimitiveNode, MakeConstArrayView(Primitives)));
 	}
 
 	FORCEINLINE const FPrimitiveExpr::FOrientedBox& GetAsOrinetedBox(const FPrimitiveExpr::FOpTreeNode& PrimitiveNode, TConstArrayView<FPrimitiveExpr::FPrimitiveUnion> Primitives)
@@ -146,12 +133,22 @@ namespace UE::Mutable::Private
 		return Primitives[*PrimitiveNode.Operants].OrientedBox;
 	}
 
+	FORCEINLINE FPrimitiveExpr::FOrientedBox& GetAsOrinetedBox(const FPrimitiveExpr::FOpTreeNode& PrimitiveNode, TArrayView<FPrimitiveExpr::FPrimitiveUnion> Primitives)
+	{
+		return const_cast<FPrimitiveExpr::FOrientedBox&>(GetAsOrinetedBox(PrimitiveNode, MakeConstArrayView(Primitives)));
+	}
+
 	FORCEINLINE const FPrimitiveExpr::FCapsule& GetAsCapsule(const FPrimitiveExpr::FOpTreeNode& PrimitiveNode, TConstArrayView<FPrimitiveExpr::FPrimitiveUnion> Primitives)
 	{
 		check(GetPrimitiveType(PrimitiveNode) == FPrimitiveExpr::EPrimitiveType::Capsule);
 		check(Primitives.IsValidIndex(*PrimitiveNode.Operants));
 
 		return Primitives[*PrimitiveNode.Operants].Capsule;
+	}
+
+	FORCEINLINE FPrimitiveExpr::FCapsule& GetAsCapsule(const FPrimitiveExpr::FOpTreeNode& PrimitiveNode, TArrayView<FPrimitiveExpr::FPrimitiveUnion> Primitives)
+	{
+		return const_cast<FPrimitiveExpr::FCapsule&>(GetAsCapsule(PrimitiveNode, MakeConstArrayView(Primitives)));
 	}
 
 	UE_API uint32 BufferSizeSerialize(const FPrimitiveExpr& InValue);
@@ -167,6 +164,11 @@ namespace UE::Mutable::Private
 	FORCEINLINE bool operator==(const FPrimitiveExpr& A, const FPrimitiveExpr& B)
 	{
 		return EqualCompare(A, B);
+	}
+
+	inline uint32 GetTypeHash(const FPrimitiveExpr::EOpType& OpType)
+	{
+		return static_cast<uint32>(OpType);
 	}
 }
 

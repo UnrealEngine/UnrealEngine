@@ -128,6 +128,7 @@
 #include "Nodes/CONodePrimitiveOp.h"
 #include "Nodes/CONodePrimitiveParameter.h"
 #include "Nodes/CONodePrimitiveUnaryOp.h"
+#include "Nodes/CONodePrimitiveTransform.h"
 #include "Nodes/CONodeExternalOperation.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
 #include "Nodes/CONodeRemoveMesh.h"
@@ -741,6 +742,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCONodePrimitiveConstant>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodePrimitiveParameter>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodePrimitiveTransform>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(PrimitiveTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Primitive), GeneralGrouping, Filter);

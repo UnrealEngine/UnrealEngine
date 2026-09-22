@@ -40,12 +40,6 @@ namespace UE::Mutable::Private
 						Result += sizeof(FPrimitiveExpr::FSphere::Radius);
 						break;
 					}
-					case FPrimitiveExpr::EPrimitiveType::AABox:
-					{
-						Result += sizeof(FPrimitiveExpr::FAABox::Position);
-						Result += sizeof(FPrimitiveExpr::FAABox::Radius);
-						break;
-					}
 					case FPrimitiveExpr::EPrimitiveType::OrientedBox:
 					{
 						Result += sizeof(FPrimitiveExpr::FOrientedBox::Transform);
@@ -129,17 +123,6 @@ namespace UE::Mutable::Private
 
 						FMemory::Memcpy(Buffer, &InValue.Primitives[*Node.Operants].Sphere.Radius, sizeof(FPrimitiveExpr::FSphere::Radius));
 						Buffer += sizeof(FPrimitiveExpr::FSphere::Radius);
-
-						break;
-					}
-					case FPrimitiveExpr::EPrimitiveType::AABox:
-					{
-
-						FMemory::Memcpy(Buffer, &InValue.Primitives[*Node.Operants].AABox.Position, sizeof(FPrimitiveExpr::FAABox::Position));
-						Buffer += sizeof(FPrimitiveExpr::FAABox::Position);
-
-						FMemory::Memcpy(Buffer, &InValue.Primitives[*Node.Operants].AABox.Radius, sizeof(FPrimitiveExpr::FAABox::Radius));
-						Buffer += sizeof(FPrimitiveExpr::FAABox::Radius);
 
 						break;
 					}
@@ -231,16 +214,6 @@ namespace UE::Mutable::Private
 
 						FMemory::Memcpy(&OutValue.Primitives[*Node.Operants].Sphere.Radius, Buffer, sizeof(FPrimitiveExpr::FSphere::Radius));
 						Buffer += sizeof(FPrimitiveExpr::FSphere::Radius);
-
-						break;
-					}
-					case FPrimitiveExpr::EPrimitiveType::AABox:
-					{
-						FMemory::Memcpy(&OutValue.Primitives[*Node.Operants].AABox.Position, Buffer, sizeof(FPrimitiveExpr::FAABox::Position));
-						Buffer += sizeof(FPrimitiveExpr::FAABox::Position);
-					
-						FMemory::Memcpy(&OutValue.Primitives[*Node.Operants].AABox.Radius, Buffer, sizeof(FPrimitiveExpr::FAABox::Radius));
-						Buffer += sizeof(FPrimitiveExpr::FAABox::Radius);
 
 						break;
 					}

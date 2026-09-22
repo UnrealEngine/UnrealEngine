@@ -325,6 +325,7 @@ static const char* MutableNodeNames[] =
 	"PrimitiveBuildExpr",
 	"PrimitiveConditional",
 	"PrimitiveSwitch",
+	"PrimitiveTransform",
 };
 
 static_assert(UE_ARRAY_COUNT(MutableNodeNames) == SIZE_T(UE::Mutable::Private::Node::EType::Count));

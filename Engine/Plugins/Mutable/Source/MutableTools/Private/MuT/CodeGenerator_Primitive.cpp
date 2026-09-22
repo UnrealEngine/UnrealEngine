@@ -5,6 +5,7 @@
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpConstantPrimitive.h"
 #include "MuT/ASTOpPrimitiveBuildExpr.h"
+#include "MuT/ASTOpPrimitiveTransform.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/NodePrimitiveBuildExpr.h"
@@ -12,6 +13,7 @@
 #include "MuT/NodePrimitiveConstant.h"
 #include "MuT/NodePrimitiveParameter.h"
 #include "MuT/NodePrimitiveSwitch.h"
+#include "MuT/NodePrimitiveTransform.h"
 
 namespace UE::Mutable::Private
 {
@@ -64,6 +66,12 @@ namespace UE::Mutable::Private
 			GeneratePrimitive_BuildExpr(Result, Options, BuildExpr);
 		}
 
+		else if (Untyped->GetType() == NodePrimitiveTransform::GetStaticType())
+		{
+			const NodePrimitiveTransform* Transform = static_cast<const NodePrimitiveTransform*>(Untyped.get());
+			GeneratePrimitive_Transform(Result, Options, Transform);
+		}
+
 		{
 			UE::TUniqueLock Lock(GeneratedPrimitives.Mutex);
 			GeneratedPrimitives.Map.Add(Key, Result);
@@ -106,6 +114,36 @@ namespace UE::Mutable::Private
 				Op->Operants.Emplace(Op, GenerateEmptyPrimitive());
 			}
 		}
+
+		Result.op = Op;
+	}
+
+
+	void CodeGenerator::GeneratePrimitive_Transform(FPrimitiveGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodePrimitiveTransform>& Typed)
+	{
+		FPrimitiveGenerationResult SourceResult;
+		GeneratePrimitive(SourceResult, Options, Typed->Source);
+
+		if (!SourceResult.op)
+		{
+			SourceResult.op = GenerateEmptyPrimitive();
+		}
+
+		if (!Typed->Matrix)
+		{
+			ErrorLog->Add("Primitive Transform transform matrix node is not set.", ELMT_ERROR, Typed->GetMessageContext());
+			Result.op = SourceResult.op;
+
+			return;
+		}
+
+		FMatrixGenerationResult MatrixResult;
+		GenerateMatrix(MatrixResult, Options, Typed->Matrix);
+	
+		Ptr<ASTOpPrimitiveTransform> Op = new ASTOpPrimitiveTransform();
+
+		Op->Matrix = MatrixResult.op;
+		Op->Source = SourceResult.op;
 
 		Result.op = Op;
 	}

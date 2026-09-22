@@ -651,6 +651,9 @@ namespace UE::Mutable::Private
 
 		PE_SWITCH,
 
+		/** Transform the primitives in an expression */
+		PE_TRANSFORM,
+
 		//-----------------------------------------------------------------------------------------
 		// StrongObjectPtr operations
 		//-----------------------------------------------------------------------------------------
@@ -1835,6 +1838,12 @@ namespace UE::Mutable::Private
     		ADDRESS Material;
     		uint32 NumParameters;
     	};
+
+		struct FPrimitiveExprTransformArgs
+		{
+			ADDRESS Source;
+			ADDRESS Matrix;
+		};
 
 		struct FPrimitiveExprBuildArgs
 		{

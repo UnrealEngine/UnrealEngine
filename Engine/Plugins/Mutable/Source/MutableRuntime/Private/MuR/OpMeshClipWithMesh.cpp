@@ -524,11 +524,13 @@ namespace UE::Mutable::Private
 
 		MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> BasePositionIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
 
+		Geometry::FAxisAlignedBox3d ClipVolumeBox = ClipVolumeTree.GetBoundingBox();
 		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches, 
 		[
 			NumVerticesPerBatch,
 			PositionsView = TArrayView<const FVector3f>(reinterpret_cast<const FVector3f*>(BasePositionIter.ptr()), Mesh->GetVertexCount()),
 			&ClipVolumeTree,
+			ClipVolumeBox,
 			&VertexInsideClipVolume
 		](int32 BatchId)
 		{
@@ -542,7 +544,7 @@ namespace UE::Mutable::Private
 			{
 				FVector3d VertexPosition = FVector3d(PositionsView[VertexIndex]);
 
-				if (!ClipVolumeTree.GetBoundingBox().Contains(VertexPosition))
+				if (!ClipVolumeBox.Contains(VertexPosition))
 				{
 					continue;
 				}

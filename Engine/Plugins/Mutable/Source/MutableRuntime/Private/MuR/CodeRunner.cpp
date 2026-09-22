@@ -57,6 +57,7 @@
 #include "MuR/OpMeshTransformWithBone.h"
 #include "MuR/OpSkeletalMeshMerge.h"
 #include "MuR/OpPrimitiveExprBuild.h"
+#include "MuR/OpPrimitiveExprTransform.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
@@ -8736,6 +8737,56 @@ namespace UE::Mutable::Private
 
             GetMemory().StorePrimitiveExpr(Item, V);
 
+			break;
+		}
+
+		case EOpType::PE_TRANSFORM:
+		{
+			FOperation::FPrimitiveExprTransformArgs Args = Program.GetOpArgs<FOperation::FPrimitiveExprTransformArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Source, Item),
+					FScheduledOp(Args.Matrix, Item));
+
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(PE_TRANSFORM_1)
+
+				TManagedPtr<const FPrimitiveExpr> Source = GetMemory().LoadPrimitiveExpr(FCacheAddress(Args.Source, Item));
+				FMatrix44f Matrix = LoadMatrix(FCacheAddress(Args.Matrix, Item));
+				
+				TManagedPtr<FPrimitiveExpr> Result = MakeManaged<FPrimitiveExpr>();
+
+				*Result = Source ? *Source : MakeEmpty();
+
+				FTransform3f Transform;
+				EPrimitiveTransformError TransformSanitizeResult = OpPrimitiveExprTransformGetSanitizedTransform(Matrix, Transform);
+
+				OpPrimitiveExprTransform(Result.Get(), Transform);
+				GetMemory().StorePrimitiveExpr(Item, Result);
+
+				if (TransformSanitizeResult == EPrimitiveTransformError::InvalidValues)
+				{
+					GetLogger().LogError(TEXT("Primitive Transform: Invalid values found in the provided transform. Leaving the primitive unchanged."));
+				}
+				else if (TransformSanitizeResult == EPrimitiveTransformError::NonUniformScale)
+				{
+					GetLogger().LogWarn(TEXT("Primitive Transform: Non-uniform scaling is not supported. Using the largest absolute scale component as uniform scale, preserving reflections."));
+				}
+
+				break;
+			}
+
+			default:
+				unimplemented();
+				break;
+			}
 			break;
 		}
 

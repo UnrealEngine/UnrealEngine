@@ -1401,6 +1401,8 @@ enum class ECustomizableObjectVersions : int32
 
 	AddedRelevantParametersTo_SKMMaterialModify,
 
+	AddedPrimitiveTransform,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

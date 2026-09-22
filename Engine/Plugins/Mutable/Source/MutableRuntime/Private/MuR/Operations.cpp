@@ -1093,6 +1093,14 @@ namespace UE::Mutable::Private
         	break;
         }
 
+        case EOpType::PE_TRANSFORM:
+        {
+        	const FOperation::FPrimitiveExprTransformArgs Args = program.GetOpArgs<FOperation::FPrimitiveExprTransformArgs>(at);
+        	f(Args.Source);
+        	f(Args.Matrix);
+        	break;
+        }
+
         case EOpType::PE_BUILDEXPR:
         {
         	// The operand addresses are variable in number, so they trail the args rather than living in them.

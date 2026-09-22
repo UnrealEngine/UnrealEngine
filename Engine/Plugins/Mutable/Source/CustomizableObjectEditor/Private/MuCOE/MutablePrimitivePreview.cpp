@@ -121,18 +121,6 @@ void BuildPrimitiveMesh(const UE::Mutable::Private::FPrimitiveExpr& Primitive, c
 			break;
 		}
 
-	case FPrimitiveExpr::EPrimitiveType::AABox:
-		{
-			const FPrimitiveExpr::FAABox& Box = GetAsAABox(Node, Primitive.Primitives);
-			if (Box.Radius.GetMin() < MinPrimitiveSize)
-			{
-				break;
-			}
-
-			OutMesh = MakeBoxMesh(FOrientedBox3d(FFrame3d(FVector(Box.Position)), FVector3d(Box.Radius)));
-			break;
-		}
-
 	case FPrimitiveExpr::EPrimitiveType::OrientedBox:
 		{
 			const FPrimitiveExpr::FOrientedBox& Box = GetAsOrinetedBox(Node, Primitive.Primitives);

@@ -241,6 +241,7 @@ namespace UE::Mutable::Private
 			PrimitiveBuildExpr,
 			PrimitiveConditional,
 			PrimitiveSwitch,
+			PrimitiveTransform,
 
 			Count
 		};

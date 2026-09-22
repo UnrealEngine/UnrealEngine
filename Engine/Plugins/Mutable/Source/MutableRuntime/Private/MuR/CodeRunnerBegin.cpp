@@ -1033,6 +1033,18 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::PE_TRANSFORM:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FPrimitiveExprTransformArgs Args = Program.GetOpArgs<FOperation::FPrimitiveExprTransformArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Source, Item));
+					PushOp(FScheduledOpInline(Args.Matrix, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::PE_BUILDEXPR:
 				{
 					check(!Item.bEvaluate);

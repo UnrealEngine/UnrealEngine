@@ -119,36 +119,56 @@ namespace UE::Mutable::Private
 
 				break;
 			} 
-			case FPrimitiveExpr::EPrimitiveType::AABox:
-			{
-				const FPrimitiveExpr::FAABox& AABox = GetAsAABox(Node, Primitives);
-
-				FVector3f EncodedAABox[2] = { AABox.Position, AABox.Radius };
-
-				int32 OutDataOffset = Out.ByteCode.AddUninitialized(sizeof(OpCode) + sizeof(EncodedAABox));
-
-				FMemory::Memcpy(Out.ByteCode.GetData() + OutDataOffset, &OpCode, sizeof(OpCode));
-				OutDataOffset += sizeof(OpCode);
-
-				FMemory::Memcpy(Out.ByteCode.GetData() + OutDataOffset, &EncodedAABox, sizeof(EncodedAABox));
-
-				break;
-			}
 			case FPrimitiveExpr::EPrimitiveType::OrientedBox:
 			{
 				const FPrimitiveExpr::FOrientedBox& OrientedBox = GetAsOrinetedBox(Node, Primitives);
+				const FMatrix44f& Transform = OrientedBox.Transform;
 
-				FMatrix44f EncodedOrientedBox = OrientedBox.Transform.Inverse();
-				EncodedOrientedBox.M[0][3] = OrientedBox.Radius.X;
-				EncodedOrientedBox.M[1][3] = OrientedBox.Radius.Y;
-				EncodedOrientedBox.M[2][3] = OrientedBox.Radius.Z;
+				const FVector3f AbsAxisX = Transform.GetScaledAxis(EAxis::X).GetAbs();
+				const FVector3f AbsAxisY = Transform.GetScaledAxis(EAxis::Y).GetAbs();
+				const FVector3f AbsAxisZ = Transform.GetScaledAxis(EAxis::Z).GetAbs();
 
-				int32 OutDataOffset = Out.ByteCode.AddUninitialized(sizeof(OpCode) + sizeof(EncodedOrientedBox));
+				float DominantComponentLenSqX = FMath::Square(AbsAxisX.GetMax());
+				float DominantComponentLenSqY = FMath::Square(AbsAxisY.GetMax());
+				float DominantComponentLenSqZ = FMath::Square(AbsAxisZ.GetMax());
 
-				FMemory::Memcpy(Out.ByteCode.GetData() + OutDataOffset, &OpCode, sizeof(OpCode));
-				OutDataOffset += sizeof(OpCode);
+				constexpr float AlignmetThreshold = 1.0f - 1.e-6;
+				const bool bAxisAligned = 
+						(DominantComponentLenSqX >= FVector3f::DotProduct(AbsAxisX, AbsAxisX) * AlignmetThreshold) &
+						(DominantComponentLenSqY >= FVector3f::DotProduct(AbsAxisY, AbsAxisY) * AlignmetThreshold) &
+						(DominantComponentLenSqZ >= FVector3f::DotProduct(AbsAxisZ, AbsAxisZ) * AlignmetThreshold);
 
-				FMemory::Memcpy(Out.ByteCode.GetData() + OutDataOffset, &EncodedOrientedBox, sizeof(EncodedOrientedBox));
+				if (bAxisAligned)
+				{
+					OpCode.OpType = ESdfOpEvalType::EvalAABox;
+
+					const FVector3f Radius = 
+						  AbsAxisX * OrientedBox.Radius.X + 
+						  AbsAxisY * OrientedBox.Radius.Y +
+						  AbsAxisZ * OrientedBox.Radius.Z;
+
+					const FVector3f EncodedAABox[2] = { Transform.GetOrigin(), Radius };
+
+					int32 OutDataOffset = Out.ByteCode.AddUninitialized(sizeof(OpCode) + sizeof(EncodedAABox));
+					FMemory::Memcpy(Out.ByteCode.GetData() + OutDataOffset, &OpCode, sizeof(OpCode));
+					OutDataOffset += sizeof(OpCode);
+
+					FMemory::Memcpy(Out.ByteCode.GetData() + OutDataOffset, EncodedAABox, sizeof(EncodedAABox));
+				}
+				else
+				{
+					FMatrix44f EncodedOrientedBox = Transform.Inverse();
+					EncodedOrientedBox.M[0][3] = OrientedBox.Radius.X;
+					EncodedOrientedBox.M[1][3] = OrientedBox.Radius.Y;
+					EncodedOrientedBox.M[2][3] = OrientedBox.Radius.Z;
+
+					int32 OutDataOffset = Out.ByteCode.AddUninitialized(sizeof(OpCode) + sizeof(EncodedOrientedBox));
+
+					FMemory::Memcpy(Out.ByteCode.GetData() + OutDataOffset, &OpCode, sizeof(OpCode));
+					OutDataOffset += sizeof(OpCode);
+
+					FMemory::Memcpy(Out.ByteCode.GetData() + OutDataOffset, &EncodedOrientedBox, sizeof(EncodedOrientedBox));
+				}
 
 				break;
 			}
@@ -210,10 +230,6 @@ namespace UE::Mutable::Private
 			case FPrimitiveExpr::EPrimitiveType::Sphere:
 			{
 				return ESdfOpEvalType::EvalSphere;
-			}
-			case FPrimitiveExpr::EPrimitiveType::AABox:
-			{
-				return ESdfOpEvalType::EvalAABox;
 			}
 			case FPrimitiveExpr::EPrimitiveType::OrientedBox:
 			{

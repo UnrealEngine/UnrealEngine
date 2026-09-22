@@ -373,6 +373,7 @@ namespace UE::Mutable::Private
 		TEXT("PE_BUILDEXPR"),
 		TEXT("PE_CONDITIONAL"),
 		TEXT("PE_SWITCH"),
+		TEXT("PE_TRANSFORM"),
 
 		TEXT("HO_LOAD"),
 		TEXT("HO_CONDITIONAL"),
