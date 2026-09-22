@@ -430,6 +430,21 @@ public:
 	
 	RENDERCORE_API static bool SerializeHeaderVersion(FArchive& Ar);
 	RENDERCORE_API void Serialize(FArchive& Ar);
+#if USE_MMAPPED_SHADERARCHIVE
+	/**
+	 * Computes how many bytes Serialize() will consume from Ar starting at its current position, without
+	 * deserializing anything. Ar's position is restored before returning.
+	 *
+	 * When USE_MMAPPED_SHADERARCHIVE is enabled Serialize() aliases the serialized arrays in place instead of
+	 * copying them, so the whole serialized header has to be resident in one contiguous buffer beforehand.
+	 * FShaderCodeArchive::Create() uses this to size that buffer.
+	 *
+	 * @param Ar           Archive positioned at the start of the data Serialize() would read.
+	 * @param OutNumBytes  Receives the size of the serialized header, or zero on failure.
+	 * @return false if the header is truncated or malformed.
+	 */
+	RENDERCORE_API static bool PeekSerializedSize(FArchive& Ar, int64& OutNumBytes);
+#endif
 #if WITH_EDITORONLY_DATA
 	RENDERCORE_API void SaveAssetInfo(FArchive& Ar);
 	RENDERCORE_API bool LoadAssetInfo(const FString& Filename, ECookShaderLibrarySource CookSource = ECookShaderLibrarySource::CurrentCook);
@@ -631,6 +646,13 @@ protected:
 
 	// Library file handle for async reads
 	IFileCacheHandle* FileCacheHandle;
+
+#if USE_MMAPPED_SHADERARCHIVE
+	// Backing store for the bytes that SerializedShaders' array views alias. Declared before SerializedShaders
+	// so that it is destroyed after it. Note that its size is not added to GetSizeBytes(): when mmapping is
+	// enabled FSerializedShaderArchive::GetAllocatedSize() already reports the size of the aliased views.
+	TArray<uint8> SerializedHeaderBytes;
+#endif
 
 	// The shader code present in the library
 	FSerializedShaderArchive SerializedShaders;

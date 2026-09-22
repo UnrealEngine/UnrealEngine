@@ -867,37 +867,122 @@ bool FSerializedShaderArchive::SerializeHeaderVersion(FArchive& Ar)
 	return !Ar.GetError() && Version == GShaderCodeArchiveVersion;
 }
 
+#if USE_MMAPPED_SHADERARCHIVE
+
+namespace UE::ShaderLibrary::Private
+{
+	/**
+	 * Advances InOutPos over one serialized array, which is an element count followed by that many elements,
+	 * without reading the elements. Returns false if the array does not fit in the archive. The count is range
+	 * checked before it is read so that a truncated library fails cleanly instead of through a read past the end.
+	 *
+	 * The member pointer is never dereferenced. It only names the FSerializedShaderArchive array being skipped so
+	 * that its element and count types are taken from the declaration rather than repeated by hand.
+	 */
+	template<typename ElementType, typename SizeType>
+	bool SkipSerializedArray(FArchive& Ar, int64 TotalSize, int64& InOutPos, TArrayView<ElementType, SizeType> FSerializedShaderArchive::* /*ArrayMember*/)
+	{
+		if (InOutPos + static_cast<int64>(sizeof(SizeType)) > TotalSize)
+		{
+			return false;
+		}
+
+		SizeType NumElements = 0;
+		Ar.Seek(InOutPos);
+		Ar << NumElements;
+		if (Ar.IsError() || NumElements < 0)
+		{
+			return false;
+		}
+
+		InOutPos += static_cast<int64>(sizeof(SizeType)) + static_cast<int64>(NumElements) * static_cast<int64>(sizeof(ElementType));
+		return InOutPos <= TotalSize;
+	}
+}
+
+bool FSerializedShaderArchive::PeekSerializedSize(FArchive& Ar, int64& OutNumBytes)
+{
+	using UE::ShaderLibrary::Private::SkipSerializedArray;
+
+	checkf(Ar.IsLoading(), TEXT("PeekSerializedSize() inspects serialized data and is only meaningful when loading."));
+
+	const int64 StartPos = Ar.Tell();
+	const int64 TotalSize = Ar.TotalSize();
+	int64 Pos = StartPos;
+
+	// Must list the same arrays in the same order as Serialize(). A mismatch cannot corrupt memory: too small a
+	// size fails the range checks in Serialize(), too large fails the consumed-size check in
+	// FShaderCodeArchive::Create(). Either way the library refuses to load.
+	const bool bIsWellFormed =
+		SkipSerializedArray(Ar, TotalSize, Pos, &FSerializedShaderArchive::ShaderMapHashes) &&
+		SkipSerializedArray(Ar, TotalSize, Pos, &FSerializedShaderArchive::ShaderHashes) &&
+		SkipSerializedArray(Ar, TotalSize, Pos, &FSerializedShaderArchive::ShaderMapEntries) &&
+		SkipSerializedArray(Ar, TotalSize, Pos, &FSerializedShaderArchive::ShaderEntries) &&
+		SkipSerializedArray(Ar, TotalSize, Pos, &FSerializedShaderArchive::PreloadEntries) &&
+		SkipSerializedArray(Ar, TotalSize, Pos, &FSerializedShaderArchive::ShaderIndices);
+
+	Ar.Seek(StartPos);
+	OutNumBytes = bIsWellFormed ? Pos - StartPos : 0;
+	return bIsWellFormed;
+}
+
+#endif // USE_MMAPPED_SHADERARCHIVE
+
 void FSerializedShaderArchive::Serialize(FArchive& Ar)
 {
 #if USE_MMAPPED_SHADERARCHIVE
+	// Aliases ArrayView onto the bytes at Ar's current position instead of copying them. On a truncated or
+	// malformed header the view is left empty and the archive is marked as errored, so that the hash table build
+	// below - and every later user of the views - cannot read out of bounds.
 	auto SerializeMappedToArrayView = [](auto& ArrayView, FStaticMemoryReader& Ar)
 	{
-        using ArrayType = std::remove_cvref_t <decltype(ArrayView)>;
-        typename ArrayType::SizeType SerializeNum;
-        
-        Ar << SerializeNum;
+		using ArrayType = std::remove_cvref_t<decltype(ArrayView)>;
+		using ElementType = typename ArrayType::ElementType;
 
-        uint64 ArrayBytes = SerializeNum * sizeof(typename ArrayType::ElementType);
-        uint64 Offset = Ar.Tell();
+		typename ArrayType::SizeType NumElements = 0;
+		Ar << NumElements;
 
-        ArrayView = TArrayView<typename ArrayType::ElementType >((typename ArrayType::ElementType*)(Ar.GetData() + Offset), SerializeNum);
-        Ar.Seek(Offset + ArrayBytes);
+		const int64 Offset = Ar.Tell();
+		const int64 ArrayBytes = static_cast<int64>(NumElements) * static_cast<int64>(sizeof(ElementType));
+		if (Ar.IsError() || NumElements < 0 || ArrayBytes > Ar.TotalSize() - Offset)
+		{
+			ArrayView = TArrayView<ElementType>();
+			Ar.SetError();
+			return;
+		}
+
+		// The views are non-const only because they share their declaration with the TArray members of
+		// non-mmapped builds; nothing writes through them.
+		const ElementType* ArrayData = reinterpret_cast<const ElementType*>(Ar.GetData() + Offset);
+		ArrayView = TArrayView<ElementType>(const_cast<ElementType*>(ArrayData), NumElements);
+		Ar.Seek(Offset + ArrayBytes);
 	};
-    
-    FStaticMemoryReader& MemReaderAr = static_cast<FStaticMemoryReader&>(Ar);
-    if (Ar.GetArchiveName() != TEXT("FStaticMemoryReader"))
-    {
-        UE_LOGF(LogShaderLibrary, Fatal, "mmapped shader archive must be serialized via FStaticMemoryReader");
-    }
-    else
-    {
-        SerializeMappedToArrayView(ShaderMapHashes, MemReaderAr);
-        SerializeMappedToArrayView(ShaderHashes, MemReaderAr);
-        SerializeMappedToArrayView(ShaderMapEntries, MemReaderAr);
-        SerializeMappedToArrayView(ShaderEntries, MemReaderAr);
-        SerializeMappedToArrayView(PreloadEntries, MemReaderAr);
-        SerializeMappedToArrayView(ShaderIndices, MemReaderAr);
-    }
+
+	if (Ar.GetArchiveName() != TEXT("FStaticMemoryReader"))
+	{
+		// The whole serialized header has to be resident in one contiguous buffer for the arrays to be aliased.
+		// FShaderCodeArchive::Create() and FMetalDynamicRHI::RHICreateShaderLibrary() both arrange that;
+		// reaching this point means a new caller did not.
+		UE_LOGF(LogShaderLibrary, Error, "mmapped shader archive must be serialized via FStaticMemoryReader, got '%ls'.", *Ar.GetArchiveName());
+		Ar.SetError();
+	}
+	else
+	{
+		FStaticMemoryReader& MemReaderAr = static_cast<FStaticMemoryReader&>(Ar);
+		SerializeMappedToArrayView(ShaderMapHashes, MemReaderAr);
+		SerializeMappedToArrayView(ShaderHashes, MemReaderAr);
+		SerializeMappedToArrayView(ShaderMapEntries, MemReaderAr);
+		SerializeMappedToArrayView(ShaderEntries, MemReaderAr);
+		SerializeMappedToArrayView(PreloadEntries, MemReaderAr);
+		SerializeMappedToArrayView(ShaderIndices, MemReaderAr);
+	}
+
+	if (Ar.IsError())
+	{
+		// Do not leave some arrays aliased and others empty: the invariants checked below would not hold.
+		*this = FSerializedShaderArchive();
+		return;
+	}
 #else
 	Ar << ShaderMapHashes;
 	Ar << ShaderHashes;
@@ -1437,10 +1522,55 @@ void FSerializedShaderArchive::DumpContentsInPlaintext(FString& OutText) const
 
 FShaderCodeArchive* FShaderCodeArchive::Create(EShaderPlatform InPlatform, FArchive& Ar, const FString& InDestFilePath, const FString& InLibraryDir, const FString& InLibraryName)
 {
+#if USE_MMAPPED_SHADERARCHIVE
+	// SerializedShaders aliases the serialized bytes rather than copying them, so the header is read into storage
+	// that the archive owns and that outlives it. It is kept on the heap rather than memory mapped: this path is
+	// only used when streaming loose files from the Zen storage server, which cannot be mapped, and the IoStore
+	// path keeps its header on the heap as well. Everything is validated before the library is constructed
+	// because FRHIResource asserts if a resource that was never referenced is deleted, leaving no way to back out.
+	const int64 HeaderBodyOffset = Ar.Tell();
+	int64 HeaderBodyNumBytes = 0;
+	if (!FSerializedShaderArchive::PeekSerializedSize(Ar, HeaderBodyNumBytes) || HeaderBodyOffset + HeaderBodyNumBytes > MAX_int32)
+	{
+		UE_LOGF(LogShaderLibrary, Warning, "Shader library '%ls' has a malformed header.", *InDestFilePath);
+		return nullptr;
+	}
+
+	// Read from offset 0 so that the aliased arrays sit at their file offsets and keep the file's alignment.
+	TArray<uint8> HeaderBytes;
+	HeaderBytes.SetNumUninitialized(static_cast<int32>(HeaderBodyOffset + HeaderBodyNumBytes));
+	Ar.Seek(0);
+	Ar.Serialize(HeaderBytes.GetData(), HeaderBytes.Num());
+	if (Ar.IsError())
+	{
+		UE_LOGF(LogShaderLibrary, Warning, "Failed to read the header of shader library '%ls'.", *InDestFilePath);
+		return nullptr;
+	}
+
+	FStaticMemoryReader HeaderReader(HeaderBytes.GetData(), HeaderBytes.Num());
+	HeaderReader.Seek(HeaderBodyOffset);
+
+	FSerializedShaderArchive SerializedShaders;
+	HeaderReader << SerializedShaders;
+
+	if (HeaderReader.IsError() || HeaderReader.Tell() != HeaderBytes.Num())
+	{
+		UE_LOGF(LogShaderLibrary, Warning, "Shader library '%ls' has a malformed header.", *InDestFilePath);
+		return nullptr;
+	}
+
+	FShaderCodeArchive* Library = new FShaderCodeArchive(InPlatform, InLibraryDir, InLibraryName);
+	// Moving the array transfers its allocation, so the views in SerializedShaders stay valid.
+	Library->SerializedHeaderBytes = MoveTemp(HeaderBytes);
+	Library->SerializedShaders = MoveTemp(SerializedShaders);
+	Library->ShaderPreloads.SetNum(Library->SerializedShaders.GetNumShaders());
+	Library->LibraryCodeOffset = Library->SerializedHeaderBytes.Num();
+#else
 	FShaderCodeArchive* Library = new FShaderCodeArchive(InPlatform, InLibraryDir, InLibraryName);
 	Ar << Library->SerializedShaders;
 	Library->ShaderPreloads.SetNum(Library->SerializedShaders.GetNumShaders());
 	Library->LibraryCodeOffset = Ar.Tell();
+#endif
 
 	// Open library for async reads
 	Library->FileCacheHandle = IFileCacheHandle::CreateFileCacheHandle(*InDestFilePath);
