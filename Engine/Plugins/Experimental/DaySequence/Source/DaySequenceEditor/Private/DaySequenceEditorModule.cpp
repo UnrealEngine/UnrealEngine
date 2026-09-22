@@ -16,6 +16,7 @@
 #include "DaySequenceEditorToolkit.h"
 #include "DaySequenceTrackEditor.h"
 #include "DaySequenceModifierComponent.h"
+#include "Editor/EditorEngine.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdTypes.h"
 #include "MovieSceneSequenceEditor_DaySequence.h"
@@ -122,6 +123,7 @@ private:
 	
 	TSharedRef<SWidget> CreateDaySequencePreviewWidget();
 
+	void RegisterBugItGoCallback();
 	void OnEditorCameraMoved(const FVector& Location, const FRotator& Rotation, ELevelViewportType Type, int32 ViewIndex);
 	
 	TSharedPtr<class FUICommandList> PluginCommands;
@@ -149,6 +151,8 @@ private:
 
 	FDelegateHandle OnEditorCameraMovedHandle;
 
+	FDelegateHandle OnPostBugItGoCalledHandle;
+
 	FDelegateHandle OnBeginPIEHandle;
 	
 	FDelegateHandle OnEndPIEHandle;
@@ -168,6 +172,8 @@ void FDaySequenceEditorModule::StartupModule()
 	FDaySequenceEditorCommands::Register();
 
 	OnEditorCameraMovedHandle = FEditorDelegates::OnEditorCameraMoved.AddRaw(this, &FDaySequenceEditorModule::OnEditorCameraMoved);
+
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDaySequenceEditorModule::RegisterBugItGoCallback);
 
 	OnBeginPIEHandle = UE::Editor::PIE::OnBegin.AddLambda([](bool bIsSimulating)
 	{
@@ -301,6 +307,11 @@ void FDaySequenceEditorModule::ShutdownModule()
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	FEditorDelegates::OnEditorCameraMoved.Remove(OnEditorCameraMovedHandle);
+
+	if (GEditor)
+	{
+		GEditor->OnPostBugItGoCalled().Remove(OnPostBugItGoCalledHandle);
+	}
 
 	UE::Editor::PIE::OnBegin.Remove(OnBeginPIEHandle);
 
@@ -768,6 +779,18 @@ void FDaySequenceEditorModule::DeregisterSettings()
 	{
 		SettingsModule->UnregisterSettings("Project", "Plugins", "DaySequenceEditor");
 		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "DaySequenceEditor");
+	}
+}
+
+void FDaySequenceEditorModule::RegisterBugItGoCallback()
+{
+	if (GEditor)
+	{
+		OnPostBugItGoCalledHandle = GEditor->OnPostBugItGoCalled().AddLambda([](const FVector& Location, const FRotator& Rotation)
+		{
+			// BugItGo moves all level viewport cameras without broadcasting OnEditorCameraMoved.
+			UDaySequenceModifierComponent::SetVolumePreviewLocation(Location);
+		});
 	}
 }
 
