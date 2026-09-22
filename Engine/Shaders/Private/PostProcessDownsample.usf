@@ -12,9 +12,14 @@
 
 #define DOWNSAMPLE_QUALITY_LOW 0
 #define DOWNSAMPLE_QUALITY_HIGH 1
+#define DOWNSAMPLE_QUALITY_BOTH 2
 
 #ifndef DOWNSAMPLE_QUALITY
 #error DOWNSAMPLE_QUALITY is not defined.
+#endif
+
+#if !(DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_LOW || DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_HIGH || DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_BOTH)
+#error Invalid quality level specified.
 #endif
 
 Texture2D InputTexture;
@@ -31,14 +36,22 @@ float4 SampleInput(float2 UV)
 	return Texture2DSampleLevel(InputTexture, InputSampler, UV, 0);
 }
 
-float4 DownsampleCommon(float2 UV)
+struct FDownsampledColor
 {
-	float4 OutColor;
+	float4 LowQuality;
+	float4 HighQuality;
+};
 
-#if DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_LOW
+FDownsampledColor DownsampleCommon(float2 UV)
+{
+	FDownsampledColor Out = (FDownsampledColor)0;
+
+#if DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_LOW || DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_BOTH
 	// Output: low quality, 1 filtered sample
-	OutColor = SampleInput(UV);
-#elif DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_HIGH
+	Out.LowQuality = SampleInput(UV);
+#endif
+
+#if DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_HIGH || DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_BOTH
 	// Output: float4(RGBA), 4 filtered samples
 	float2 UVs[4];
 
@@ -56,32 +69,66 @@ float4 DownsampleCommon(float2 UV)
 		Sample[i] = SampleInput(UVs[i]);
 	}
 
-	OutColor = (Sample[0] + Sample[1] + Sample[2] + Sample[3]) * 0.25f;
+	Out.HighQuality = (Sample[0] + Sample[1] + Sample[2] + Sample[3]) * 0.25f;
 
 	// Fixed rarely occurring yellow color tint of the whole viewport (certain viewport size, need to investigate more)
-	OutColor.rgb = max(float3(0,0,0), OutColor.rgb);
-#else
-#error Invalid quality level specified.
+	Out.HighQuality.rgb = max(float3(0,0,0), Out.HighQuality.rgb);
 #endif
 
-	return OutColor;
+	return Out;
+}
+
+struct FDownsampleOutputs
+{
+	float4 Colors[2];
+};
+
+FDownsampleOutputs ConvertToDownsampleOutputs(FDownsampledColor In)
+{
+	FDownsampleOutputs Out = (FDownsampleOutputs)0;
+	uint OutputIndex = 0;
+
+#if DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_LOW || DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_BOTH
+	Out.Colors[OutputIndex] = In.LowQuality;
+	++OutputIndex;
+#endif
+
+#if DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_HIGH || DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_BOTH
+	Out.Colors[OutputIndex] = In.HighQuality;
+	++OutputIndex;
+#endif
+
+	return Out;
 }
 
 // pixel shader entry point
 #if PIXELSHADER
 
-void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+void MainPS(
+	float4 SvPosition : SV_POSITION
+	, out float4 OutColor0 : SV_Target0
+#if DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_BOTH
+	, out float4 OutColor1 : SV_Target1
+#endif
+	)
 {
 	const float2 UV = SvPosition.xy * Output_ExtentInverse;
 
-	OutColor = DownsampleCommon(UV);
+	FDownsampledColor DownsampledColor = DownsampleCommon(UV);
+	FDownsampleOutputs Out = ConvertToDownsampleOutputs(DownsampledColor);
+
+	OutColor0 = Out.Colors[0];
+#if DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_BOTH
+	OutColor1 = Out.Colors[1];
+#endif
 }
 
 #elif COMPUTESHADER
 
 FScreenTransform DispatchThreadIdToInputUV;
 
-RWTexture2D<float4> OutComputeTexture;
+RWTexture2D<float4> OutComputeTexture0;
+RWTexture2D<float4> OutComputeTexture1;
 
 [numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
 void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
@@ -91,7 +138,13 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 	if (all(OutputPixelPos < Output_ViewportMax))
 	{
-		OutComputeTexture[OutputPixelPos] = DownsampleCommon(InputUV);
+		FDownsampledColor DownsampledColor = DownsampleCommon(InputUV);
+		FDownsampleOutputs Out = ConvertToDownsampleOutputs(DownsampledColor);
+
+		OutComputeTexture0[OutputPixelPos] = Out.Colors[0];
+	#if DOWNSAMPLE_QUALITY == DOWNSAMPLE_QUALITY_BOTH
+		OutComputeTexture1[OutputPixelPos] = Out.Colors[1];
+	#endif
 	}
 }
 

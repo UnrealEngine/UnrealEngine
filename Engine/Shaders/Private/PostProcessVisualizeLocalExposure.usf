@@ -13,7 +13,7 @@ Texture2D HDRSceneColorTexture;
 Texture2D SceneColorTexture;
 
 #if !EXPOSURE_FUSION
-Texture3D LumBilateralGrid;
+Texture2DArray LumBilateralGrid;
 Texture2D BlurredLogLum;
 #else
 FScreenTransform ColorToExposureFusion;
@@ -135,11 +135,8 @@ float4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoVSOutput S
 	{
 		OutValue = SceneColor.rgb;
 
-		float3 BilateralGridUVW;
-		BilateralGridUVW.xy = ViewportUV * LocalExposure_BilateralGridUVScale;
-		BilateralGridUVW.z = (ComputeHistogramPositionFromLogLuminance(LogLuminance) * (BILATERAL_GRID_DEPTH - 1) + 0.5f) / BILATERAL_GRID_DEPTH;
-
-		float2 BilateralGridLum = Texture3DSample(LumBilateralGrid, BilinearClampSampler, BilateralGridUVW).xy;
+		float2 BilateralGridUV = ViewportUV * LocalExposure_BilateralGridUVScale;
+		float2 BilateralGridLum = SampleLocalExposureBilateralGrid(LumBilateralGrid, BilinearClampSampler, BilateralGridUV, LogLuminance);
 
 		if (BilateralGridLum.y < 0.001)
 		{

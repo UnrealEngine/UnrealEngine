@@ -21,7 +21,7 @@ enum class EBloomQuality : uint32
 
 EBloomQuality GetBloomQuality();
 
-FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTextureDownsampleChain* SceneDownsampleChain);
+FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTextureDownsampleChain* SceneDownsampleChain, FRDGTextureRef CopyToAlphaTexture = nullptr);
 
 struct FBloomSetupInputs
 {

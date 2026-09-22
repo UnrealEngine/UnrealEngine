@@ -16,6 +16,9 @@ struct FGaussianBlurInputs
 	// The input texture to be added after filtering.
 	FScreenPassTexture Additive;
 
+	// If not null, it will be copied to the alpha channel of the output. The view rect and extent are expected to be the same for this single channel texture.
+	FRDGTextureRef CopyToAlphaTexture = nullptr;
+
 	// The color to tint when filtering.
 	FLinearColor TintColor;
 

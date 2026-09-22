@@ -46,8 +46,8 @@ float2 LocalExposure_BilateralGridUVScale;
 
 float LocalExposure_HighlightThreshold;
 float LocalExposure_ShadowThreshold;
-float LocalExposure_HighlightThresholdStrength;
-float LocalExposure_ShadowThresholdStrength;
+float LocalExposure_HighlightThresholdHigh;
+float LocalExposure_ShadowThresholdHigh;
 
 float CalculateEyeAdaptationLuminance(float3 Color)
 {
@@ -145,59 +145,6 @@ float ComputeHistogramSum(Buffer<uint> HistogramBuffer)
 	return Sum;
 }
 
-// @param MinFractionSum e.g. ComputeHistogramSum() * 0.5f for 50% percentil
-// @param MaxFractionSum e.g. ComputeHistogramSum() * 0.9f for 90% percentil
-float ComputeAverageLuminanceWithoutOutlier(Texture2D HistogramTexture, float MinFractionSum, float MaxFractionSum)
-{
-	if (abs(EyeAdaptation_ExposureLowPercent - EyeAdaptation_ExposureHighPercent) < 0.0001f)
-	{
-		return 1.0f; // special case to avoid affecting existing projects (eg: Lyra)
-	}
-
-	float2 SumWithoutOutliers = 0;
-	
-	UNROLL for(uint i = 0; i < HISTOGRAM_SIZE; ++i)
-	{
-		float LocalValue = GetHistogramBucket(HistogramTexture, i);
-
-		// remove outlier at lower end
-		float Sub = min(LocalValue, MinFractionSum);
-		LocalValue = LocalValue - Sub;
-		MinFractionSum -= Sub;
-		MaxFractionSum -= Sub;
-		
-		// remove outlier at upper end
-		LocalValue = min(LocalValue, MaxFractionSum);
-		MaxFractionSum -= LocalValue;
-
-		float LogLuminanceAtBucket = ComputeLogLuminanceFromHistogramPosition(float(i) / (float)(HISTOGRAM_SIZE-1));
-
-		SumWithoutOutliers += float2(LogLuminanceAtBucket, 1) * LocalValue;
-	}
-
-	if (SumWithoutOutliers.y == 0)
-	{
-		return EyeAdaptation_MinAverageLuminance / 0.18f;
-	}
-
-	float AvgLogLuminance = SumWithoutOutliers.x / SumWithoutOutliers.y;
-
-	return exp2(AvgLogLuminance);
-}
-
-float ComputeEyeAdaptationExposure(Texture2D HistogramTexture)
-{
-	const float HistogramSum = ComputeHistogramSum(HistogramTexture);
-	const float AverageSceneLuminance = ComputeAverageLuminanceWithoutOutlier(HistogramTexture, HistogramSum * EyeAdaptation_ExposureLowPercent, HistogramSum * EyeAdaptation_ExposureHighPercent);
-	const float LumAve = AverageSceneLuminance;
-
-	const float ClampedLumAve = LumAve;
-		
-	// No longer clamping here. We are letting the target exposure be outside the min/max range, and then letting the exposure
-	// gradually transion.
-	return ClampedLumAve;
-}
-
 float AdaptationWeightTexture(float2 UV)
 {
 	return Texture2DSampleLevel(EyeAdaptation_MeterMaskTexture, EyeAdaptation_MeterMaskSampler, UV, 0).x;
@@ -249,22 +196,33 @@ float ComputeEyeAdaptation(float OldExposure, float TargetExposure, float FrameT
 }
 
 #define BILATERAL_GRID_DEPTH 32
+// This allows storing 4k pixels with an average log luminance between roughly -12 and 20 to a single bucket without overflowing a 16-bit float
+#define BILATERAL_GRID_PRE_EXPOSURE 4.0
+
+float2 SampleLocalExposureBilateralGrid(Texture2DArray LumBilateralGrid, SamplerState LumBilateralGridSampler, float2 BilateralGridUV, float LogLum)
+{
+	float3 BilateralGridUVW;
+	BilateralGridUVW.xy = BilateralGridUV;
+	
+	float HistogramPosition = max(ComputeHistogramPositionFromLogLuminance(LogLum) * (BILATERAL_GRID_DEPTH - 1), 0);
+	BilateralGridUVW.z = floor(HistogramPosition);
+	float AlphaZ = HistogramPosition - BilateralGridUVW.z;
+
+	float4 BilateralGridLum = Texture2DArraySampleLevel(LumBilateralGrid, LumBilateralGridSampler, BilateralGridUVW, 0.0);
+	BilateralGridLum.xy = lerp(BilateralGridLum.xy, BilateralGridLum.zw, AlphaZ);
+
+	return float2(BilateralGridLum.x + BILATERAL_GRID_PRE_EXPOSURE * BilateralGridLum.y, BilateralGridLum.y);
+}
 
 float CalculateBaseLogLuminance(float BilateralLum, float BlurredLum, float BlurredLumBlend, float ExposureScale)
 {
 	return lerp(BilateralLum, BlurredLum, BlurredLumBlend) + log2(ExposureScale);
 }
 
-float CalculateBaseLogLuminance(float LogLum, float BlurredLumBlend, float ExposureScale, float2 UV, Texture3D LumBilateralGrid, Texture2D BlurredLogLum, SamplerState LumBilateralGridSampler, SamplerState BlurredLogLumSampler)
+float CalculateBaseLogLuminance(float LogLum, float BlurredLumBlend, float ExposureScale, float2 BilateralGridUV, Texture2DArray LumBilateralGrid, SamplerState LumBilateralGridSampler, float BlurredLum)
 {
-	float3 BilateralGridUVW;
-	BilateralGridUVW.xy = UV * LocalExposure_BilateralGridUVScale;
-	BilateralGridUVW.z = (ComputeHistogramPositionFromLogLuminance(LogLum) * (BILATERAL_GRID_DEPTH - 1) + 0.5f) / BILATERAL_GRID_DEPTH;
-	
-	float2 BilateralGridLum = Texture3DSample(LumBilateralGrid, LumBilateralGridSampler, BilateralGridUVW).xy;
+	float2 BilateralGridLum = SampleLocalExposureBilateralGrid(LumBilateralGrid, LumBilateralGridSampler, BilateralGridUV, LogLum);
 	float BilateralLum = BilateralGridLum.x / BilateralGridLum.y;
-
-	float BlurredLum = Texture2DSample(BlurredLogLum, BlurredLogLumSampler, UV).r;
 
 	if (BilateralGridLum.y < 0.001)
 	{
@@ -276,37 +234,27 @@ float CalculateBaseLogLuminance(float LogLum, float BlurredLumBlend, float Expos
 	return CalculateBaseLogLuminance(BilateralLum, BlurredLum, BlurredLumBlend, ExposureScale);
 }
 
+float CalculateBaseLogLuminance(float LogLum, float BlurredLumBlend, float ExposureScale, float2 UV, Texture2DArray LumBilateralGrid, Texture2D BlurredLogLum, SamplerState LumBilateralGridSampler, SamplerState BlurredLogLumSampler)
+{
+	float2 BilateralGridUV = UV * LocalExposure_BilateralGridUVScale;
+	float BlurredLum = Texture2DSample(BlurredLogLum, BlurredLogLumSampler, UV).r;
+
+	return CalculateBaseLogLuminance(LogLum, BlurredLumBlend, ExposureScale, BilateralGridUV, LumBilateralGrid, LumBilateralGridSampler, BlurredLum);
+}
+
 float CalculateLogLocalExposure(float LogLum, float BaseLogLum, float LogMiddleGrey, float HighlightContrastScale, float ShadowContrastScale, float DetailStrength)
 {
-	float DetailLogLum = LogLum - BaseLogLum;
+	float BaseCentered = BaseLogLum - LogMiddleGrey;
 
-	float BaseCentered = (BaseLogLum - LogMiddleGrey);
 	float ContrastScale = BaseCentered > 0 ? HighlightContrastScale : ShadowContrastScale;
+	float ThresholdLow = BaseCentered > 0 ? LocalExposure_HighlightThreshold : LocalExposure_ShadowThreshold;
+	float ThresholdHigh = BaseCentered > 0 ? LocalExposure_HighlightThresholdHigh : LocalExposure_ShadowThresholdHigh;
+	
+	// Threshold starts to kick in at Low and reaches full strength at High
+	float T = smoothstep(ThresholdHigh, ThresholdLow, abs(BaseCentered));
+	float ThresholdOffset = (BaseCentered > 0 ? 1 : -1) * min(abs(BaseCentered), ThresholdLow) * T;
 
-	// Apply threshold
-	float ThresholdOffset = 0;
-	{
-		float M;
-		float T;
-		if (BaseCentered > 0)
-		{
-			M = max(0.0f, BaseCentered - LocalExposure_HighlightThreshold);
-			T = smoothstep(LocalExposure_HighlightThreshold, LocalExposure_HighlightThreshold + 1.0f / (1.0f - LocalExposure_HighlightThresholdStrength), abs(BaseCentered));
-		}
-		else
-		{
-			M = min(0.0f, BaseCentered + LocalExposure_ShadowThreshold);
-			T = smoothstep(LocalExposure_ShadowThreshold, LocalExposure_ShadowThreshold + 1.0f / (1.0f - LocalExposure_ShadowThresholdStrength), abs(BaseCentered));
-		}
-
-		ThresholdOffset = (BaseCentered - M) * (1 - T);
-
-		BaseCentered -= ThresholdOffset;
-	}
-
-	float LogLocalLum = LogMiddleGrey + ThresholdOffset + BaseCentered * ContrastScale + DetailLogLum * DetailStrength;
-
-	return LogLocalLum - LogLum;
+	return LogMiddleGrey + lerp(ThresholdOffset, BaseCentered, ContrastScale) - lerp(LogLum, BaseLogLum, DetailStrength);
 }
 
 float CalculateLocalExposure(float LogLum, float BaseLogLum, float LogMiddleGrey, float HighlightContrastScale, float ShadowContrastScale, float DetailStrength)

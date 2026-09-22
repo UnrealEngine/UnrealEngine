@@ -199,8 +199,138 @@ float4 EyeAdaptationCommon(float AverageSceneLuminance, float OldExposureScale)
 	return OutData;
 }
 
+#ifdef EyeAdaptationCS
+
+groupshared float SharedScratchMemory[THREADGROUP_SIZE];
+groupshared float SharedScratchMemory2[THREADGROUP_SIZE];
+
+float2 ComputeGroupSum(uint BucketIndex, float2 Value)
+{
+	uint WaveSize = 1;
+	float2 Sum = Value;
+
+#if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+	WaveSize = WaveGetLaneCount();
+	Sum.x = WaveActiveSum(Sum.x);
+	Sum.y = WaveActiveSum(Sum.y);
+#endif
+	
+	if (HISTOGRAM_SIZE > WaveSize)
+	{
+		GroupMemoryBarrierWithGroupSync();
+
+		uint WaveCount = THREADGROUP_SIZE / WaveSize;
+		uint WaveIndex = BucketIndex / WaveSize;
+		uint LaneIndex = BucketIndex % WaveSize;
+
+		if (LaneIndex == 0)
+		{
+			SharedScratchMemory[WaveIndex] = Sum.x;
+			SharedScratchMemory2[WaveIndex] = Sum.y;
+		}
+
+		GroupMemoryBarrierWithGroupSync();
+
+		for (uint NumItems = WaveCount / 2; NumItems > 0; NumItems /= 2)
+		{
+			if (BucketIndex < NumItems)
+			{
+				uint ReadIndex = BucketIndex + NumItems;
+				uint WriteIndex = BucketIndex;
+
+				SharedScratchMemory[WriteIndex] += SharedScratchMemory[ReadIndex];
+				SharedScratchMemory2[WriteIndex] += SharedScratchMemory2[ReadIndex];
+			}
+
+			GroupMemoryBarrierWithGroupSync();
+		}
+
+		Sum.x = SharedScratchMemory[0];
+		Sum.y = SharedScratchMemory2[0];
+	}
+
+	return Sum;
+}
+
+float ComputeHistogramInclusivePrefixSum(uint BucketIndex, float BucketWeight)
+{
+	SharedScratchMemory[BucketIndex] = BucketWeight;
+
+	GroupMemoryBarrierWithGroupSync();
+
+	uint StageCount = uint(log2(THREADGROUP_SIZE));
+	for (uint StageIndex = 0; StageIndex < StageCount; ++StageIndex)
+	{
+		uint SubGroupSize = 1u << StageIndex;
+		uint SubGroupBase = (BucketIndex / SubGroupSize) * SubGroupSize * 2;
+		uint ReadIndex = SubGroupBase + SubGroupSize - 1;
+		uint WriteIndex = SubGroupBase + SubGroupSize + BucketIndex % SubGroupSize;
+
+		if (BucketIndex < THREADGROUP_SIZE / 2)
+		{
+			SharedScratchMemory[WriteIndex] += SharedScratchMemory[ReadIndex];
+		}
+
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	return SharedScratchMemory[THREADGROUP_SIZE - 1];
+}
+
+// @param MinFractionSum e.g. ComputeHistogramSum() * 0.5f for 50% percentil
+// @param MaxFractionSum e.g. ComputeHistogramSum() * 0.9f for 90% percentil
+float ComputeAverageLuminanceWithoutOutlier(uint BucketIndex, float BucketWeight, float MinFractionSum, float MaxFractionSum)
+{
+	if (abs(EyeAdaptation_ExposureLowPercent - EyeAdaptation_ExposureHighPercent) < 0.0001f)
+	{
+		return 1.0f; // special case to avoid affecting existing projects (eg: Lyra)
+	}
+
+	float2 SumWithoutOutliers = 0;
+	
+	if (BucketIndex < HISTOGRAM_SIZE)
+	{
+		float InclusivePrefixSum = SharedScratchMemory[BucketIndex];
+
+		// remove outlier at lower end
+		float LocalValue = clamp(InclusivePrefixSum - MinFractionSum, 0.0, BucketWeight);
+
+		// remove outlier at upper end
+		LocalValue = clamp(MaxFractionSum - InclusivePrefixSum + LocalValue, 0.0, LocalValue);
+
+		float LogLuminanceAtBucket = ComputeLogLuminanceFromHistogramPosition(float(BucketIndex) / (float)(HISTOGRAM_SIZE-1));
+
+		SumWithoutOutliers += float2(LogLuminanceAtBucket, 1) * LocalValue;
+	}
+
+	SumWithoutOutliers = ComputeGroupSum(BucketIndex, SumWithoutOutliers);
+
+	if (SumWithoutOutliers.y == 0)
+	{
+		return EyeAdaptation_MinAverageLuminance / 0.18f;
+	}
+
+	float AvgLogLuminance = SumWithoutOutliers.x / SumWithoutOutliers.y;
+
+	return exp2(AvgLogLuminance);
+}
+
+float ComputeEyeAdaptationExposure(uint BucketIndex, float BucketWeight)
+{
+	const float HistogramSum = ComputeHistogramInclusivePrefixSum(BucketIndex, BucketWeight);
+	const float AverageSceneLuminance = ComputeAverageLuminanceWithoutOutlier(BucketIndex, BucketWeight, HistogramSum * EyeAdaptation_ExposureLowPercent, HistogramSum * EyeAdaptation_ExposureHighPercent);
+	const float LumAve = AverageSceneLuminance;
+
+	const float ClampedLumAve = LumAve;
+		
+	// No longer clamping here. We are letting the target exposure be outside the min/max range, and then letting the exposure
+	// gradually transion.
+	return ClampedLumAve;
+}
+
 #if COMPUTE_AVERAGE_LOCAL_EXPOSURE
-float ComputeAverageLocalExposure(Texture2D HistogramTexture, float ExposureScale, float MiddleGreyExposureCompensation)
+
+float ComputeAverageLocalExposure(uint BucketIndex, float BucketWeight, float ExposureScale, float MiddleGreyExposureCompensation)
 {
 	// Average Local Exposure is calculated using log(LocalExposure) 
 	// since it results in a more consistent value when applied to Pre-Exposure
@@ -209,11 +339,11 @@ float ComputeAverageLocalExposure(Texture2D HistogramTexture, float ExposureScal
 
 	float2 Sum = 0;
 
-	UNROLL for (uint i = 0; i < HISTOGRAM_SIZE; ++i)
+	if (BucketIndex < HISTOGRAM_SIZE)
 	{
-		float LocalValue = GetHistogramBucket(HistogramTexture, i);
+		float LocalValue = BucketWeight;
 
-		float LogLuminanceAtBucket = ComputeLogLuminanceFromHistogramPosition(float(i) / (float)(HISTOGRAM_SIZE - 1));
+		float LogLuminanceAtBucket = ComputeLogLuminanceFromHistogramPosition(float(BucketIndex) / (float)(HISTOGRAM_SIZE - 1));
 
 		float BaseLogLum = LogLuminanceAtBucket + log2(ExposureScale);
 		float LogLocalExposure = CalculateLogLocalExposure(BaseLogLum, BaseLogLum, MiddleGreyLumValue, LocalExposure_HighlightContrastScale, LocalExposure_ShadowContrastScale, 0.0f);
@@ -221,33 +351,46 @@ float ComputeAverageLocalExposure(Texture2D HistogramTexture, float ExposureScal
 		Sum += float2(LogLocalExposure, 1) * LocalValue;
 	}
 
+	Sum = ComputeGroupSum(BucketIndex, Sum);
+
 	float AverageLocalExposure = Sum.x / max(0.0001f, Sum.y);
 	AverageLocalExposure = exp2(AverageLocalExposure);
 
 	return AverageLocalExposure;
 }
+
 #endif
 
-#if COMPUTESHADER
-[numthreads(1, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void EyeAdaptationCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	const float AverageSceneLuminance = ComputeEyeAdaptationExposure(HistogramTexture);
+	uint BucketIndex = DispatchThreadId.x;
+	float BucketWeight = 0;
+
+	if (BucketIndex < HISTOGRAM_SIZE)
+	{
+		BucketWeight = GetHistogramBucket(HistogramTexture, BucketIndex);
+	}
+
 	const float OldExposureScale = HistogramTexture.Load(int3(0, 1, 0)).x;
+	const float AverageSceneLuminance = ComputeEyeAdaptationExposure(BucketIndex, BucketWeight);
 
 	const float4 OutData0 = EyeAdaptationCommon(AverageSceneLuminance, OldExposureScale);
 	
 
 #if COMPUTE_AVERAGE_LOCAL_EXPOSURE
-	const float AverageLocalExposure = ComputeAverageLocalExposure(HistogramTexture, OutData0.x, OutData0.w);
+	const float AverageLocalExposure = ComputeAverageLocalExposure(BucketIndex, BucketWeight, OutData0.x, OutData0.w);
 #else
 	const float AverageLocalExposure = 1.0f;
 #endif
 
-	RWEyeAdaptationBuffer[0] = OutData0;
-	RWEyeAdaptationBuffer[1] = float4(AverageLocalExposure, 0.0f, 0.0f, 0.0f);
+	if (BucketIndex == 0)
+	{
+		RWEyeAdaptationBuffer[0] = OutData0;
+		RWEyeAdaptationBuffer[1] = float4(AverageLocalExposure, 0.0f, 0.0f, 0.0f);
+	}
 }
-#endif
+#endif // EyeAdaptationCS
 
 void BasicEyeAdaptationSetupPS(
 	noperspective float4 UVAndScreenPos : TEXCOORD0,

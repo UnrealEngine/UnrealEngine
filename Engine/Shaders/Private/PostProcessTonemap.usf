@@ -55,7 +55,8 @@ SamplerState BloomSampler;
 #endif
 
 #if LOCAL_EXPOSURE_MODE == LOCAL_EXPOSURE_MODE_BILATERAL
-Texture3D LumBilateralGrid;
+int bBlurredLogLumInBloomAlpha;
+Texture2DArray LumBilateralGrid;
 Texture2D BlurredLogLum;
 SamplerState LumBilateralGridSampler;
 SamplerState BlurredLogLumSampler;
@@ -260,20 +261,25 @@ void TonemapCommonVS(
 
 // vertex shader entry point
 void MainVS(
-	in 					float4 InPosition 				: ATTRIBUTE0,
-	in 					float2 InTexCoord 				: ATTRIBUTE1,
-	out noperspective 	float2 OutTexCoord 				: TEXCOORD0,
-	out noperspective 	float2 OutVignette				: TEXCOORD1,
-	out noperspective 	float4 OutGrainUV 				: TEXCOORD2,
-	out noperspective 	float2 OutScreenPos 			: TEXCOORD3,
+	in 					float4 InPosition 					: ATTRIBUTE0,
+	in 					float2 InTexCoord 					: ATTRIBUTE1,
+	out noperspective 	float4 OutTexCoord_BilateralGridUV	: TEXCOORD0,
+	out noperspective 	float4 OutVignette_MiddleGreyLum	: TEXCOORD1,
+	out noperspective 	float4 OutGrainUV 					: TEXCOORD2,
+	out noperspective 	float2 OutScreenPos 				: TEXCOORD3,
 	in FStereoVSInput StereoInput,
 	out FStereoVSOutput StereoOutput,
-	out 				float4 OutPosition 				: SV_POSITION
+	out 				float4 OutPosition 					: SV_POSITION
 	)
 {
 	StereoSetupVS(StereoInput, StereoOutput);
-	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoord);
-	TonemapCommonVS(OutTexCoord, OutVignette, OutGrainUV, OutScreenPos);
+	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoord_BilateralGridUV.xy);
+	TonemapCommonVS(OutTexCoord_BilateralGridUV.xy, OutVignette_MiddleGreyLum.xy, OutGrainUV, OutScreenPos);
+	OutTexCoord_BilateralGridUV.zw = InTexCoord * LocalExposure_BilateralGridUVScale;
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
+	// Middle grey lum value adjusted by exposure compensation
+	OutVignette_MiddleGreyLum.z = log2(0.18 * EyeAdaptationBuffer[0].w * LocalExposure_MiddleGreyExposureCompensation);
+#endif
 }
 
 float max4(float4 x)
@@ -299,6 +305,8 @@ half3 LookupSceneColor(float2 SceneUV, float ArrayIndex, float2 PixelOffset)
 
 float4 TonemapCommonPS(
 	float3 UV,
+	float2 BilateralGridUV,
+	float MiddleGreyLumValue,
 	float2 Vignette,
 	float4 GrainUV,
 	float2 ScreenPos, // [-1, 1]x[-1, 1]
@@ -312,7 +320,6 @@ float4 TonemapCommonPS(
 
 	float2 SceneUV = UV.xy;
 	float ArrayIndex = UV.z;
-	float2 ViewportUV = (SvPosition.xy - Output_ViewportMin) * Output_ViewportSizeInverse;
 
 	// Sample the scene color.
 	half4 SceneColor;
@@ -360,6 +367,7 @@ float4 TonemapCommonPS(
 	#endif
 	
 	half3 Bloom;
+	float BlurredLogLuminance = 0;
 	{
 		float2 BloomUV = ApplyScreenTransform(UV.xy, ColorToBloom);
 		BloomUV = clamp(BloomUV, BloomUVViewportBilinearMin, BloomUVViewportBilinearMax);
@@ -379,11 +387,24 @@ float4 TonemapCommonPS(
 		}
 		#else
 		{
+			float3 RawBloomDirt = 0;
+
+		#if USE_BLOOM_DIRT_MASK
 			float2 DirtLensUV = ConvertScreenViewportSpaceToLensViewportSpace(ScreenPos) * float2(1.0f, -1.0f);
 
-			float3 RawBloomDirt = Texture2DSample(BloomDirtMaskTexture, BloomDirtMaskSampler, DirtLensUV * .5f + .5f).rgb;
+			RawBloomDirt = Texture2DSample(BloomDirtMaskTexture, BloomDirtMaskSampler, DirtLensUV * .5f + .5f).rgb;
+		#endif
 
 			Bloom = RawBloom.rgb * (1.0 + RawBloomDirt * BloomDirtMaskTint.rgb);
+			BlurredLogLuminance = RawBloom.a;
+
+		#if LOCAL_EXPOSURE_MODE == LOCAL_EXPOSURE_MODE_BILATERAL
+			if (!bBlurredLogLumInBloomAlpha)
+			{
+				float2 ViewportUV = BilateralGridUV / LocalExposure_BilateralGridUVScale;
+				BlurredLogLuminance = Texture2DSample(BlurredLogLum, BlurredLogLumSampler, ViewportUV).r;
+			}
+		#endif
 		}
 		#endif
 	}
@@ -405,10 +426,7 @@ float4 TonemapCommonPS(
 		float LuminanceVal = CalculateEyeAdaptationLuminance(SceneColor.rgb * OneOverPreExposure);
 		float LogLuminance = log2(LuminanceVal);
 
-		// Middle grey lum value adjusted by exposure compensation
-		float MiddleGreyLumValue = log2(0.18 * EyeAdaptationData.y * LocalExposure_MiddleGreyExposureCompensation);
-
-		float BaseLogLum = CalculateBaseLogLuminance(LogLuminance, LocalExposure_BlurredLuminanceBlend, GlobalExposure, ViewportUV, LumBilateralGrid, BlurredLogLum, LumBilateralGridSampler, BlurredLogLumSampler);
+		float BaseLogLum = CalculateBaseLogLuminance(LogLuminance, LocalExposure_BlurredLuminanceBlend, GlobalExposure, BilateralGridUV, LumBilateralGrid, LumBilateralGridSampler, BlurredLogLuminance);
 		LocalExposure = CalculateLocalExposure(LogLuminance + log2(GlobalExposure), BaseLogLum, MiddleGreyLumValue, LocalExposure_HighlightContrastScale, LocalExposure_ShadowContrastScale, LocalExposure_DetailStrength);
 	}
 	#elif LOCAL_EXPOSURE_MODE == LOCAL_EXPOSURE_MODE_FUSION
@@ -602,8 +620,8 @@ float4 TonemapCommonPS(
 
 // pixel shader entry point
 void MainPS(
-	in noperspective float2 UV : TEXCOORD0,
-	in noperspective float2 InVignette : TEXCOORD1,
+	in noperspective float4 UV_BilateralGridUV : TEXCOORD0,
+	in noperspective float4 InVignette_MiddleGreyLum : TEXCOORD1,
 	in noperspective float4 GrainUV : TEXCOORD2,
 	in noperspective float2 ScreenPos : TEXCOORD3,
 	in FStereoPSInput StereoInput,
@@ -615,8 +633,12 @@ void MainPS(
 	)
 {
 	float Luminance;
-	float3 UVI = float3(UV.xy, GetEyeIndex(StereoInput));
-	OutColor = TonemapCommonPS(UVI, InVignette, GrainUV, ScreenPos, SvPosition, Luminance);
+	float3 UVI = float3(UV_BilateralGridUV.xy, GetEyeIndex(StereoInput));
+	float MiddleGreyLumValue = InVignette_MiddleGreyLum.z;
+#if FEATURE_LEVEL < FEATURE_LEVEL_SM5
+	MiddleGreyLumValue = log2(0.18 * EyeAdaptationBuffer[0].w * LocalExposure_MiddleGreyExposureCompensation);
+#endif
+	OutColor = TonemapCommonPS(UVI, UV_BilateralGridUV.zw, MiddleGreyLumValue, InVignette_MiddleGreyLum.xy, GrainUV, ScreenPos, SvPosition, Luminance);
 #if OUTPUT_LUMINANCE
 	OutLuminance = Luminance;
 #endif
@@ -642,8 +664,11 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	float2 ScreenPos;
 	TonemapCommonVS(UV, Vignette, GrainUV, ScreenPos);
 
+	float2 BilateralGridUV = (DispatchThreadId + 0.5) * Output_ViewportSizeInverse * LocalExposure_BilateralGridUVScale;
+	float MiddleGreyLumValue = log2(0.18 * EyeAdaptationBuffer[0].w * LocalExposure_MiddleGreyExposureCompensation);
+
 	float Luminance;
-	float4 OutColor = TonemapCommonPS(float3(UV.xy,0), Vignette, GrainUV, ScreenPos, SvPosition, Luminance);
+	float4 OutColor = TonemapCommonPS(float3(UV.xy,0), BilateralGridUV, MiddleGreyLumValue, Vignette, GrainUV, ScreenPos, SvPosition, Luminance);
 
 	uint2 PixelPos = DispatchThreadId + Output_ViewportMin;
 

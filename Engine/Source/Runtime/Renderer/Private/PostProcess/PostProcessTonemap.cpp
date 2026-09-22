@@ -89,6 +89,7 @@ class FTonemapperSharpenDim        		: SHADER_PERMUTATION_BOOL("USE_SHARPEN");
 class FTonemapperFilmGrainDim      		: SHADER_PERMUTATION_BOOL("USE_FILM_GRAIN");
 class FTonemapperAdvancedVignetteDim	: SHADER_PERMUTATION_BOOL("USE_ADVANCED_VIGNETTE");
 class FTonemapperVignetteTextureDim		: SHADER_PERMUTATION_BOOL("USE_VIGNETTE_TEXTURE");
+class FTonemapperBloomDirtMaskDim		: SHADER_PERMUTATION_BOOL("USE_BLOOM_DIRT_MASK");
 class FTonemapperMsaaDim           		: SHADER_PERMUTATION_BOOL("METAL_MSAA_HDR_DECODE");
 
 using FCommonDomain = TShaderPermutationDomain<
@@ -98,28 +99,61 @@ using FCommonDomain = TShaderPermutationDomain<
 	FTonemapperFilmGrainDim,
 	FTonemapperAdvancedVignetteDim,
 	FTonemapperVignetteTextureDim,
+	FTonemapperBloomDirtMaskDim,
 	FTonemapperMsaaDim>;
 
-bool ShouldCompileCommonPermutation(const FGlobalShaderPermutationParameters& Parameters, const FCommonDomain& PermutationVector)
+FCommonDomain RemapCommonPermutation(FCommonDomain PermutationVector, EShaderPlatform ShaderPlatform)
 {
 	// MSAA pre-resolve step only used on iOS atm
-	if (PermutationVector.Get<FTonemapperMsaaDim>() && !IsMetalMobilePlatform(Parameters.Platform))
+	if (!IsMetalMobilePlatform(ShaderPlatform))
 	{
-		return false;
+		PermutationVector.Set<FTonemapperMsaaDim>(false);
 	}
 
 	// If GammaOnly, don't compile any other dimmension == true.
 	if (PermutationVector.Get<FTonemapperGammaOnlyDim>())
 	{
-		return !PermutationVector.Get<FTonemapperLocalExposureDim>() &&
-			!PermutationVector.Get<FTonemapperSharpenDim>() &&
-			!PermutationVector.Get<FTonemapperFilmGrainDim>() &&
-			!PermutationVector.Get<FTonemapperAdvancedVignetteDim>() &&
-			!PermutationVector.Get<FTonemapperVignetteTextureDim>() &&
-			!PermutationVector.Get<FTonemapperMsaaDim>();
+		PermutationVector.Set<FTonemapperLocalExposureDim>(0);
+		PermutationVector.Set<FTonemapperSharpenDim>(false);
+		PermutationVector.Set<FTonemapperFilmGrainDim>(false);
+		PermutationVector.Set<FTonemapperAdvancedVignetteDim>(false);
+		PermutationVector.Set<FTonemapperVignetteTextureDim>(false);
+		PermutationVector.Set<FTonemapperBloomDirtMaskDim>(false);
+		PermutationVector.Set<FTonemapperMsaaDim>(false);
+	}
+	else
+	{
+		const bool bFallbackToSlowest = PermutationVector.Get<FTonemapperFilmGrainDim>() || PermutationVector.Get<FTonemapperVignetteTextureDim>();
+		if (bFallbackToSlowest)
+		{
+			PermutationVector.Set<FTonemapperSharpenDim>(true);
+			PermutationVector.Set<FTonemapperFilmGrainDim>(true);
+			PermutationVector.Set<FTonemapperAdvancedVignetteDim>(true);
+			PermutationVector.Set<FTonemapperVignetteTextureDim>(true);
+			PermutationVector.Set<FTonemapperBloomDirtMaskDim>(true);
+		}
+
+		// Local exposure adds more texture samples. Allow compiling out bloom dirt mask to reduce pressure
+		if (PermutationVector.Get<FTonemapperLocalExposureDim>() == 0)
+		{
+			PermutationVector.Set<FTonemapperBloomDirtMaskDim>(true);
+		}
+
+		const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
+		if (FeatureLevel <= ERHIFeatureLevel::SM5)
+		{
+			PermutationVector.Set<FTonemapperVignetteTextureDim>(false);
+		}
+
+		if (FeatureLevel < ERHIFeatureLevel::SM5)
+		{
+			// Mobile doesn't support film grain.
+			PermutationVector.Set<FTonemapperFilmGrainDim>(false);
+			PermutationVector.Set<FTonemapperBloomDirtMaskDim>(false);
+		}
 	}
 
-	return true;
+	return PermutationVector;
 }
 
 static float GetSharpenSetting(const FPostProcessSettings& Settings)
@@ -130,7 +164,7 @@ static float GetSharpenSetting(const FPostProcessSettings& Settings)
 }
 
 // Common conversion of engine settings into.
-FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnly, bool bLocalExposure, bool bMetalMSAAHDRDecode)
+FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnly, bool bLocalExposure, bool bUseBloomDirtMask, bool bMetalMSAAHDRDecode)
 {
 	const FSceneViewFamily* Family = View.Family;
 
@@ -151,6 +185,7 @@ FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnl
 	PermutationVector.Set<FTonemapperMsaaDim>(bMetalMSAAHDRDecode);
 	PermutationVector.Set<FTonemapperAdvancedVignetteDim>(View.FinalPostProcessSettings.VignetteType != EVignetteType::CosineFourthLaw);
 	PermutationVector.Set<FTonemapperVignetteTextureDim>(View.FinalPostProcessSettings.VignetteType == EVignetteType::Texture);
+	PermutationVector.Set<FTonemapperBloomDirtMaskDim>(bUseBloomDirtMask);
 
 	if (bLocalExposure)
 	{
@@ -175,62 +210,27 @@ using FDesktopDomain = TShaderPermutationDomain<
 	FTonemapperOutputLuminance,
 	FTonemapperOutputDeviceSRGB>;
 
-FDesktopDomain RemapPermutation(FDesktopDomain PermutationVector, ERHIFeatureLevel::Type FeatureLevel)
+FDesktopDomain RemapPermutation(FDesktopDomain PermutationVector, EShaderPlatform ShaderPlatform)
 {
-	FCommonDomain CommonPermutationVector = PermutationVector.Get<FCommonDomain>();
+	const FCommonDomain CommonPermutationVector = PermutationVector.Get<FCommonDomain>();
 
-	// No remapping if gamma only.
 	if (CommonPermutationVector.Get<FTonemapperGammaOnlyDim>())
 	{
-		return PermutationVector;
+		PermutationVector.Set<FTonemapperColorFringeDim>(false);
+		PermutationVector.Set<FTonemapperOutputDeviceSRGB>(false);
 	}
-
-	bool bFallbackToSlowest = CommonPermutationVector.Get<FTonemapperFilmGrainDim>() || CommonPermutationVector.Get<FTonemapperVignetteTextureDim>();
-	if (bFallbackToSlowest)
+	else
 	{
-		CommonPermutationVector.Set<FTonemapperFilmGrainDim>(true);
-		CommonPermutationVector.Set<FTonemapperVignetteTextureDim>(true);
-		CommonPermutationVector.Set<FTonemapperAdvancedVignetteDim>(true);
-		CommonPermutationVector.Set<FTonemapperSharpenDim>(true);
-
-		PermutationVector.Set<FTonemapperColorFringeDim>(true);
+		const bool bFallbackToSlowest = CommonPermutationVector.Get<FTonemapperFilmGrainDim>() || CommonPermutationVector.Get<FTonemapperVignetteTextureDim>();
+		if (bFallbackToSlowest)
+		{
+			PermutationVector.Set<FTonemapperColorFringeDim>(true);
+		}
 	}
 
-	if (FeatureLevel <= ERHIFeatureLevel::SM5)
-	{
-		CommonPermutationVector.Set<FTonemapperVignetteTextureDim>(false);
-	}
-
-	if (FeatureLevel < ERHIFeatureLevel::SM5)
-	{
-		// Mobile doesn't support film grain.
-		CommonPermutationVector.Set<FTonemapperFilmGrainDim>(false);
-	}
-
-	PermutationVector.Set<FCommonDomain>(CommonPermutationVector);
+	PermutationVector.Set<FCommonDomain>(RemapCommonPermutation(CommonPermutationVector, ShaderPlatform));
 
 	return PermutationVector;
-}
-
-bool ShouldCompileDesktopPermutation(const FGlobalShaderPermutationParameters& Parameters, FDesktopDomain PermutationVector)
-{
-	auto CommonPermutationVector = PermutationVector.Get<FCommonDomain>();
-
-	if (RemapPermutation(PermutationVector, GetMaxSupportedFeatureLevel(Parameters.Platform)) != PermutationVector)
-	{
-		return false;
-	}
-
-	if (!ShouldCompileCommonPermutation(Parameters, CommonPermutationVector))
-	{
-		return false;
-	}
-
-	if (CommonPermutationVector.Get<FTonemapperGammaOnlyDim>())
-	{
-		return !PermutationVector.Get<FTonemapperColorFringeDim>();
-	}
-	return true;
 }
 
 } // namespace TonemapperPermutation
@@ -326,7 +326,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BloomTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, BloomSampler)
 
-	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, LumBilateralGrid)
+	SHADER_PARAMETER(int32, bBlurredLogLumInBloomAlpha)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, LumBilateralGrid)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BlurredLogLum)
 	SHADER_PARAMETER_SAMPLER(SamplerState, LumBilateralGridSampler)
 	SHADER_PARAMETER_SAMPLER(SamplerState, BlurredLogLumSampler)
@@ -460,7 +461,10 @@ public:
 		{
 			return false;
 		}
-		return TonemapperPermutation::ShouldCompileDesktopPermutation(Parameters, FPermutationDomain(Parameters.PermutationId));
+
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		return TonemapperPermutation::RemapPermutation(PermutationVector, Parameters.Platform) == PermutationVector;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -490,9 +494,9 @@ public:
 			return false;
 		}
 
-		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 
-		return TonemapperPermutation::ShouldCompileDesktopPermutation(Parameters, PermutationVector);
+		return TonemapperPermutation::RemapPermutation(PermutationVector, Parameters.Platform) == PermutationVector;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -863,6 +867,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	CommonParameters.Color = GetScreenPassTextureViewportParameters(SceneColorViewport);
 	CommonParameters.Output = GetScreenPassTextureViewportParameters(OutputViewport);
 	CommonParameters.ColorTexture = Inputs.SceneColor.TextureSRV;
+	CommonParameters.bBlurredLogLumInBloomAlpha = Inputs.bBlurredLogLumInBloomAlpha ? 1 : 0;
 	CommonParameters.LumBilateralGrid = Inputs.LocalExposureBilateralGridTexture;
 	CommonParameters.BlurredLogLum = Inputs.BlurredLogLuminanceTexture;
 	CommonParameters.LumBilateralGridSampler = BilinearClampSampler;
@@ -878,7 +883,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	CommonParameters.EyeAdaptationBuffer = GraphBuilder.CreateSRV(EyeAdaptationBuffer);
 	CommonParameters.EyeAdaptation = *Inputs.EyeAdaptationParameters;
 	CommonParameters.ColorGradingLUT = Inputs.ColorGradingTexture;
-	CommonParameters.ColorSampler = BilinearClampSampler;
+	CommonParameters.ColorSampler = OutputViewport == SceneColorViewport && bLocalExposureEnabled ? PointClampSampler : BilinearClampSampler;
 	CommonParameters.ColorGradingLUTSampler = BilinearClampSampler;
 	CommonParameters.ColorScale0 = PostProcessSettings.SceneColorTint;
 	CommonParameters.ChromaticAberrationParams = ChromaticAberrationParams;
@@ -950,6 +955,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	CommonParameters.LensPrincipalPointOffsetScale = View.LensPrincipalPointOffsetScale;
 
 	// Bloom parameters
+	bool bUseBloomDirtMask;
 	{
 		const bool bUseBloom = Inputs.Bloom.Texture != nullptr;
 
@@ -986,7 +992,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		}
 
 		// TODO: PostProcessSettings.BloomDirtMask->GetResource() is not thread safe
-		const bool bUseBloomDirtMask = 
+		bUseBloomDirtMask = 
 			bUseBloom 
 			&& PostProcessSettings.BloomDirtMask 
 			&& PostProcessSettings.BloomDirtMask->GetResource() 
@@ -1023,12 +1029,13 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	TonemapperPermutation::FDesktopDomain DesktopPermutationVector;
 
 	{
-		TonemapperPermutation::FCommonDomain CommonDomain = TonemapperPermutation::BuildCommonPermutationDomain(View, Inputs.bGammaOnly, bLocalExposureEnabled, Inputs.bMetalMSAAHDRDecode);
+		TonemapperPermutation::FCommonDomain CommonDomain = TonemapperPermutation::BuildCommonPermutationDomain(View, Inputs.bGammaOnly, bLocalExposureEnabled, bUseBloomDirtMask, Inputs.bMetalMSAAHDRDecode);
 		DesktopPermutationVector.Set<TonemapperPermutation::FCommonDomain>(CommonDomain);
 
-		if (!CommonDomain.Get<TonemapperPermutation::FTonemapperGammaOnlyDim>())
+		if (!CommonDomain.Get<TonemapperPermutation::FTonemapperGammaOnlyDim>() && PostProcessSettings.SceneFringeIntensity > 0.01f)
 		{
-			DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperColorFringeDim>(PostProcessSettings.SceneFringeIntensity > 0.01f);
+			DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperColorFringeDim>(true);
+			CommonParameters.ColorSampler = BilinearClampSampler;
 		}
 
 		DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperOutputLuminance>(!View.UsesMobileMultiViewShaders() && GVRSImageManager.IsVRSEnabledForFrame() && FVariableRateShadingImageManager::IsVRSCompatibleWithView(View));
@@ -1036,7 +1043,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		const bool bOutputDeviceSRGB = (CommonParameters.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
 		DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperOutputDeviceSRGB>(bOutputDeviceSRGB);
 
-		DesktopPermutationVector = TonemapperPermutation::RemapPermutation(DesktopPermutationVector, View.GetFeatureLevel());
+		DesktopPermutationVector = TonemapperPermutation::RemapPermutation(DesktopPermutationVector, View.GetShaderPlatform());
 	}
 
 	// Override output might not support UAVs.

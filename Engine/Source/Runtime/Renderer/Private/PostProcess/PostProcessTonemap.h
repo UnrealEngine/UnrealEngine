@@ -74,6 +74,9 @@ struct FTonemapInputs
 
 	bool bMetalMSAAHDRDecode = false;
 
+	// Whether to get local exposure blurred log luminance from bloom alpha instead of a separate texture.
+	bool bBlurredLogLumInBloomAlpha = false;
+
 	// Returns whether ApplyParameters is supported by the tonemapper.
 	static bool SupportsSceneColorApplyParametersBuffer(EShaderPlatform Platform);
 };

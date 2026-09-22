@@ -15,11 +15,21 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLocalExposureParameters, )
 	SHADER_PARAMETER(FVector2f, BilateralGridUVScale)
 	SHADER_PARAMETER(float, HighlightThreshold)
 	SHADER_PARAMETER(float, ShadowThreshold)
-	SHADER_PARAMETER(float, HighlightThresholdStrength)
-	SHADER_PARAMETER(float, ShadowThresholdStrength)
+	SHADER_PARAMETER(float, HighlightThresholdHigh)
+	SHADER_PARAMETER(float, ShadowThresholdHigh)
 END_SHADER_PARAMETER_STRUCT()
 
-FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, FIntPoint ViewRectSize, const FEyeAdaptationParameters& EyeAdaptationParameters);
+FRDGTextureRef AddLocalExposurePass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FEyeAdaptationParameters& EyeAdaptationParameters,
+	const FScreenPassTextureSlice& SceneColor,
+	int32 InputMipBias = 0);
+
+FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, const FIntPoint& ViewRectSize, const FEyeAdaptationParameters& EyeAdaptationParameters, int32 InputMipBias = 0);
+
+bool AllowLocalExposureLogLuminanceInBloomAlpha();
+int32 GetLocalExposureInputMipBias(const FViewInfo& View);
 
 FRDGTextureRef AddLocalExposureBlurredLogLuminancePass(
 	FRDGBuilder& GraphBuilder,

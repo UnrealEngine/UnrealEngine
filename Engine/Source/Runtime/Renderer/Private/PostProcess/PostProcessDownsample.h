@@ -23,6 +23,8 @@ enum class EDownsampleQuality : uint8
 	// Four filtered samples (4x4 tap).
 	High,
 
+	Both,
+
 	MAX
 };
 
@@ -33,8 +35,9 @@ struct FDownsamplePassInputs
 
 	// Friendly name of the pass. Used for logging and profiling.
 	const TCHAR* Name = nullptr;
+	const TCHAR* HighQualityOutputName = nullptr;
 
-	// Optional user supplied output buffer.
+	// Optional user supplied output buffer. Must not be used with EDownsampleQuality::Both.
 	IPooledRenderTarget* UserSuppliedOutput = nullptr;
 
 	// Input scene color RDG texture / view rect. Must not be null.
@@ -50,16 +53,31 @@ struct FDownsamplePassInputs
 	EPixelFormat FormatOverride = PF_Unknown;
 };
 
-FScreenPassTexture AddDownsamplePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FDownsamplePassInputs& Inputs);
+// When quality is both, returned texture is low quality filtered and OutHighQualityDownsampled which must be valid is high quality filtered
+FScreenPassTexture AddDownsamplePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FDownsamplePassInputs& Inputs, FScreenPassTexture* OutHighQualityDownsampled = nullptr);
 
 void AddDownsampleComputePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture Input, FScreenPassTexture Output, EDownsampleQuality Quality, ERDGPassFlags PassFlags);
 void AddDownsampleComputePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTextureSlice Input, FScreenPassTexture Output, EDownsampleQuality Quality, ERDGPassFlags PassFlags);
+void AddDownsampleComputePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTextureSlice Input, TConstArrayView<FScreenPassTexture> Outputs, EDownsampleQuality Quality, ERDGPassFlags PassFlags);
 
 
 class FTextureDownsampleChain
 {
 public:
 	FTextureDownsampleChain() = default;
+
+	// Output both quality up to SecondaryStageCount
+	void Init(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		const FEyeAdaptationParameters& EyeAdaptationParameters,
+		FScreenPassTextureSlice InputTexture,
+		EDownsampleQuality MainDownsampleQuality,
+		uint32 StageCount,
+		uint32 SecondaryStageCount,
+		bool bLogLumaInAlpha,
+		const TCHAR* TextureName,
+		uint32 InputResolutionExponent);
 
 	void Init(
 		FRDGBuilder& GraphBuilder,
@@ -82,6 +100,12 @@ public:
 		return Textures[StageIndex];
 	}
 
+	FScreenPassTextureSlice GetSecondaryTexture(uint32 StageIndex) const
+	{
+		check(SecondaryTextures[StageIndex].IsValid());
+		return SecondaryTextures[StageIndex];
+	}
+
 	FScreenPassTextureSlice GetFirstTexture() const
 	{
 		return Textures[0];
@@ -99,5 +123,6 @@ public:
 
 private:
 	TArray<FScreenPassTextureSlice> Textures;
+	TArray<FScreenPassTextureSlice> SecondaryTextures;
 	bool bInitialized = false;
 };

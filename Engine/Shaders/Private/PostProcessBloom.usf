@@ -17,7 +17,7 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 Texture2D InputTexture;
 SamplerState InputSampler;
 
-Texture3D LumBilateralGrid;
+Texture2DArray LumBilateralGrid;
 SamplerState LumBilateralGridSampler;
 Texture2D BlurredLogLum;
 SamplerState BlurredLogLumSampler;

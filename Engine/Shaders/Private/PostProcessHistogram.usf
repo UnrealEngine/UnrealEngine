@@ -8,8 +8,28 @@
 #include "ScreenPass.ush"
 #include "PostProcessHistogramCommon.ush"
 
+#ifndef USE_PRECALCULATED_LUMINANCE
+#define USE_PRECALCULATED_LUMINANCE 0
+#endif
+
+#ifndef USE_APPROX_ILLUMINANCE
+#define USE_APPROX_ILLUMINANCE 0
+#endif
+
+#ifndef USE_DEBUG_OUTPUT
+#define USE_DEBUG_OUTPUT 0
+#endif
+
+#ifndef BILATERAL_GRID
+#define BILATERAL_GRID 0
+#endif
+
 #if LOOP_SIZE_X % 2 || LOOP_SIZE_Y % 2
 #	 error "Must be even to use gather"
+#endif
+
+#if BILATERAL_GRID && HISTOGRAM_SIZE != BILATERAL_GRID_DEPTH
+	#error "HISTOGRAM_SIZE and BILATERAL_GRID_DEPTH must be the same"
 #endif
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
@@ -55,7 +75,7 @@ void UnpackUINT32ToTwoFloat(uint v, out float a, out float b)
 
 #if BILATERAL_GRID
 // Output bilateral grid texture (UAV)
-RWTexture3D<float2> BilateralGridRWTexture;
+RWTexture2DArray<float4> BilateralGridRWTexture;
 #else
 // Output histogram texture (UAV)
 RWTexture2D<float4> HistogramRWTexture;
@@ -67,7 +87,7 @@ RWTexture2D<float> DebugOutput;
 uint2 ThreadGroupCount;
 
 // THREADGROUP_SIZEX*THREADGROUP_SIZEY histograms of the size HISTOGRAM_SIZE
-groupshared uint SharedHistogram[HISTOGRAM_SIZE][THREADGROUP_SIZEX][THREADGROUP_SIZEY];
+groupshared uint SharedHistogram[THREADGROUP_SIZEY][HISTOGRAM_SIZE][THREADGROUP_SIZEX];
 
 [numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
 void MainCS(
@@ -80,7 +100,7 @@ void MainCS(
 	// clear all THREADGROUP_SIZEX*THREADGROUP_SIZEY histograms
 	UNROLL for (uint i = 0; i < HISTOGRAM_SIZE; ++i)
 	{
-		SharedHistogram[i][GroupThreadId.x][GroupThreadId.y] = 0;
+		SharedHistogram[GroupThreadId.y][i][GroupThreadId.x] = 0;
 	}
 	
 	GroupMemoryBarrierWithGroupSync();
@@ -166,8 +186,8 @@ void MainCS(
 					uint LogLuminanceHist0 = PackTwoFloatToUINT32(Weight0, LogLuminanceHist * Weight0);
 					uint LogLuminanceHist1 = PackTwoFloatToUINT32(Weight1, LogLuminanceHist * Weight1);
 
-					InterlockedAdd(SharedHistogram[Bucket0][GroupThreadId.x][GroupThreadId.y], LogLuminanceHist0);
-					InterlockedAdd(SharedHistogram[Bucket1][GroupThreadId.x][GroupThreadId.y], LogLuminanceHist1);
+					InterlockedAdd(SharedHistogram[GroupThreadId.y][Bucket0][GroupThreadId.x], LogLuminanceHist0);
+					InterlockedAdd(SharedHistogram[GroupThreadId.y][Bucket1][GroupThreadId.x], LogLuminanceHist1);
 #else
 					// When EyeAdaptation_BlackHistogramBucketInfluence=.0, we will ignore the last bucket. The main use
 					// case is so the black background pixels in the editor have no effect. But if we have cases where
@@ -184,8 +204,8 @@ void MainCS(
 					uint Weight0Int = PackFloatToUINT32(Weight0);
 					uint Weight1Int = PackFloatToUINT32(Weight1);
 
-					InterlockedAdd(SharedHistogram[Bucket0][GroupThreadId.x][GroupThreadId.y], Weight0Int);
-					InterlockedAdd(SharedHistogram[Bucket1][GroupThreadId.x][GroupThreadId.y], Weight1Int);
+					InterlockedAdd(SharedHistogram[GroupThreadId.y][Bucket0][GroupThreadId.x], Weight0Int);
+					InterlockedAdd(SharedHistogram[GroupThreadId.y][Bucket1][GroupThreadId.x], Weight1Int);
 #endif
 				}
 			}
@@ -201,18 +221,18 @@ void MainCS(
 #		error "Not enough threads to output complete histogram"
 #	endif
 
+	float Sum = 0;
+	float SumLuminance = 0;
+
 	if (GroupIndex < HISTOGRAM_SIZE)
 	{
-		float Sum = 0;
-		float SumLuminance = 0;
-
 		LOOP for (uint y = 0; y < THREADGROUP_SIZEY; ++y)
 		{
 			LOOP for (uint x = 0; x < THREADGROUP_SIZEX; ++x)
 			{
 				float SumWeight;
 				float SumLumHist;
-				UnpackUINT32ToTwoFloat(SharedHistogram[GroupIndex][x][y], SumWeight, SumLumHist);
+				UnpackUINT32ToTwoFloat(SharedHistogram[y][GroupIndex][x], SumWeight, SumLumHist);
 				// ComputeLogLuminanceFromHistogramPosition but include SumWeight
 				float SumLum = (SumLumHist - SumWeight * EyeAdaptation_HistogramBias) / EyeAdaptation_HistogramScale;
 
@@ -221,7 +241,24 @@ void MainCS(
 			}
 		}
 
-		BilateralGridRWTexture[uint3(GroupId.xy, GroupIndex)] = float2(SumLuminance, Sum);
+		SumLuminance = clamp(SumLuminance - BILATERAL_GRID_PRE_EXPOSURE * Sum, -MaxHalfFloat, MaxHalfFloat);
+		SharedHistogram[0][GroupIndex][0] = asuint(SumLuminance);
+		SharedHistogram[0][GroupIndex][1] = asuint(Sum);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	float NextSumLuminance = SumLuminance;
+	float NextSum = Sum;
+	if (GroupIndex < HISTOGRAM_SIZE - 1)
+	{
+		NextSumLuminance = asfloat(SharedHistogram[0][GroupIndex + 1][0]);
+		NextSum = asfloat(SharedHistogram[0][GroupIndex + 1][1]);
+	}
+
+	if (GroupIndex < HISTOGRAM_SIZE)
+	{
+		BilateralGridRWTexture[uint3(GroupId.xy, GroupIndex)] = float4(SumLuminance, Sum, NextSumLuminance, NextSum);
 	}
 #else	
 	if (GroupIndex < HISTOGRAM_SIZE / 4) 
@@ -233,10 +270,10 @@ void MainCS(
 			LOOP for (uint x = 0; x < THREADGROUP_SIZEX; ++x)
 			{
 				Sum += float4(
-					SharedHistogram[GroupIndex * 4 + 0][x][y],
-					SharedHistogram[GroupIndex * 4 + 1][x][y],
-					SharedHistogram[GroupIndex * 4 + 2][x][y],
-					SharedHistogram[GroupIndex * 4 + 3][x][y]);
+					SharedHistogram[y][GroupIndex * 4 + 0][x],
+					SharedHistogram[y][GroupIndex * 4 + 1][x],
+					SharedHistogram[y][GroupIndex * 4 + 2][x],
+					SharedHistogram[y][GroupIndex * 4 + 3][x]);
 			}
 		}
 

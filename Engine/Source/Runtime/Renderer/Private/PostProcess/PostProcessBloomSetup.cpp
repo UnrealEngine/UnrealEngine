@@ -30,7 +30,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBloomSetupParameters, )
 	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LumBilateralGrid)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, LumBilateralGrid)
 	SHADER_PARAMETER_SAMPLER(SamplerState, LumBilateralGridSampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BlurredLogLum)
 	SHADER_PARAMETER_SAMPLER(SamplerState, BlurredLogLumSampler)
@@ -194,7 +194,7 @@ EBloomQuality GetBloomQuality()
 		static_cast<int32>(EBloomQuality::MAX) - 1));
 }
 
-FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTextureDownsampleChain* SceneDownsampleChain)
+FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTextureDownsampleChain* SceneDownsampleChain, FRDGTextureRef CopyToAlphaTexture)
 {
 	checkf(SceneDownsampleChain && SceneDownsampleChain->GetStageCount() == static_cast<uint32>(EBloomQuality::MAX), TEXT("The total number of stages in the scene downsample chain and the number of bloom quality levels must match."));
 	check(!IsFFTBloomEnabled(View));
@@ -267,6 +267,11 @@ FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FView
 				PassInputs.CrossCenterWeight = FVector2f(CrossCenterWeight);	// LWC_TODO: Precision loss
 				PassInputs.KernelSizePercent = BloomStage.Size * Settings.BloomSizeScale;
 				PassInputs.TintColor = BloomStage.Tint * TintScale;
+
+				if (StageIndex == BloomStageCount - 1)
+				{
+					PassInputs.CopyToAlphaTexture = CopyToAlphaTexture;
+				}
 
 				PassOutputs = AddGaussianBlurPass(GraphBuilder, View, PassInputs);
 			}

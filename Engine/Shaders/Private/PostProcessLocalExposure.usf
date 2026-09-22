@@ -13,7 +13,7 @@ Texture2D InputTexture;
 
 StructuredBuffer<float4> EyeAdaptationBuffer;
 
-Texture3D LumBilateralGrid;
+Texture2DArray LumBilateralGrid;
 Texture2D BlurredLogLum;
 
 SamplerState TextureSampler;

@@ -16,9 +16,3 @@ FRDGTextureRef AddHistogramPass(
 	FScreenPassTextureSlice SceneColor,
 	const FSceneTextureParameters& SceneTextures,
 	FRDGBufferRef EyeAdaptationBuffer);
-
-FRDGTextureRef AddLocalExposurePass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FEyeAdaptationParameters& EyeAdaptationParameters,
-	FScreenPassTextureSlice SceneColor);

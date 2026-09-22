@@ -58,17 +58,32 @@ BEGIN_SHADER_PARAMETER_STRUCT(FFilterParameters, )
 	SHADER_PARAMETER_ARRAY(FVector4f, SampleOffsets, [MAX_PACKED_SAMPLES_OFFSET])
 	SHADER_PARAMETER_ARRAY(FLinearColor, SampleWeights, [MAX_FILTER_SAMPLES])
 	SHADER_PARAMETER(int32, SampleCount)
+	SHADER_PARAMETER(int32, bCombineAdditive)
+	SHADER_PARAMETER(int32, bCopyToAlpha)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CopyToAlphaTexture)
 END_SHADER_PARAMETER_STRUCT()
 
 void GetFilterParameters(
+	FRDGBuilder& GraphBuilder,
 	FFilterParameters& OutParameters,
 	const FScreenPassTextureSliceInput& Filter,
 	const FScreenPassTextureInput& Additive,
+	FRDGTextureRef CopyToAlphaTexture,
 	TArrayView<const FVector2f> SampleOffsets,
 	TArrayView<const FLinearColor> SampleWeights)
 {
 	OutParameters.Filter = Filter;
-	OutParameters.Additive = Additive;
+
+	if (Additive.Texture)
+	{
+		OutParameters.Additive = Additive;
+		OutParameters.bCombineAdditive = 1;
+	}
+	else
+	{
+		OutParameters.Additive = GetScreenPassTextureInput(FScreenPassTexture(GSystemTextures.GetBlackDummy(GraphBuilder)), TStaticSamplerState<>::GetRHI());
+		OutParameters.bCombineAdditive = 0;
+	}
 
 	for (int32 SampleIndex = 0; SampleIndex < SampleOffsets.Num(); SampleIndex += 2)
 	{
@@ -88,6 +103,17 @@ void GetFilterParameters(
 	}
 
 	OutParameters.SampleCount = SampleOffsets.Num();
+
+	if (CopyToAlphaTexture)
+	{
+		OutParameters.CopyToAlphaTexture = CopyToAlphaTexture;
+		OutParameters.bCopyToAlpha = 1;
+	}
+	else
+	{
+		OutParameters.CopyToAlphaTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
+		OutParameters.bCopyToAlpha = 0;
+	}
 }
 
 // Evaluates an unnormalized normal distribution PDF around 0 at given X with Variance.
@@ -224,7 +250,6 @@ class FFilterShader : public FGlobalShader
 {
 public:
 	class FStaticSampleCount : SHADER_PERMUTATION_INT("STATIC_SAMPLE_COUNT", MAX_FILTER_COMPILE_TIME_SAMPLES + 1);
-	class FCombineAdditive : SHADER_PERMUTATION_BOOL("USE_COMBINE_ADDITIVE");
 	class FManualUVBorder : SHADER_PERMUTATION_BOOL("USE_MANUAL_UV_BORDER");
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -261,10 +286,11 @@ public:
 	DECLARE_GLOBAL_SHADER(FFilterPS);
 	SHADER_USE_PARAMETER_STRUCT(FFilterPS, FFilterShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder>;
+	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FManualUVBorder>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FFilterParameters, Filter)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToViewUV)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToTextureUV)
 		SHADER_PARAMETER(FScreenTransform, ViewportUVToTextureUV)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -313,7 +339,7 @@ public:
 	DECLARE_GLOBAL_SHADER(FFilterCS);
 	SHADER_USE_PARAMETER_STRUCT(FFilterCS, FFilterShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder>;
+	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FManualUVBorder>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FFilterParameters, Filter)
@@ -344,6 +370,7 @@ FScreenPassTexture AddGaussianBlurPass(
 	FScreenPassTextureViewport OutputViewport,
 	FScreenPassTextureSlice Filter,
 	FScreenPassTexture Additive,
+	FRDGTextureRef CopyToAlphaTexture,
 	TArrayView<const FVector2f> SampleOffsets,
 	TArrayView<const FLinearColor> SampleWeights,
 	bool UseMirrorAddressMode)
@@ -358,6 +385,8 @@ FScreenPassTexture AddGaussianBlurPass(
 	const bool bCombineAdditive = Additive.IsValid();
 
 	const bool bManualUVBorder = Filter.ViewRect.Min != FIntPoint::ZeroValue || Filter.ViewRect.Max != Filter.TextureSRV->Desc.Texture->Desc.Extent;
+
+	const bool bCopyToAlpha = CopyToAlphaTexture != nullptr;
 
 	const uint32 SampleCount = SampleOffsets.Num();
 
@@ -386,7 +415,7 @@ FScreenPassTexture AddGaussianBlurPass(
 	const FRDGTextureDesc& InputDesc = Filter.TextureSRV->Desc.Texture->Desc;
 	FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
 		OutputViewport.Extent,
-		InputDesc.Format,
+		bCopyToAlpha ? PF_FloatRGBA : InputDesc.Format,
 		FClearValueBinding(FLinearColor::Transparent),
 		/* InFlags = */ TexCreate_ShaderResource | (bIsComputePass ? TexCreate_UAV : (TexCreate_RenderTargetable | TexCreate_NoFastClear)) | (InputDesc.Flags & (TexCreate_FastVRAM | TexCreate_FastVRAMPartialAlloc)));
 
@@ -395,12 +424,11 @@ FScreenPassTexture AddGaussianBlurPass(
 	if (bIsComputePass)
 	{
 		FFilterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FFilterCS::FParameters>();
-		GetFilterParameters(PassParameters->Filter, FilterInput, AdditiveInput, SampleOffsets, SampleWeights);
+		GetFilterParameters(GraphBuilder, PassParameters->Filter, FilterInput, AdditiveInput, CopyToAlphaTexture, SampleOffsets, SampleWeights);
 		PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
 
 		FFilterCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FFilterCS::FCombineAdditive>(bCombineAdditive);
 		PermutationVector.Set<FFilterCS::FStaticSampleCount>(StaticSampleCount);
 		PermutationVector.Set<FFilterPS::FManualUVBorder>(bManualUVBorder);
 		TShaderMapRef<FFilterCS> ComputeShader(View.ShaderMap, PermutationVector);
@@ -415,16 +443,19 @@ FScreenPassTexture AddGaussianBlurPass(
 	else
 	{
 		FFilterPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FFilterPS::FParameters>();
-		GetFilterParameters(PassParameters->Filter, FilterInput, AdditiveInput, SampleOffsets, SampleWeights);
+		GetFilterParameters(GraphBuilder, PassParameters->Filter, FilterInput, AdditiveInput, CopyToAlphaTexture, SampleOffsets, SampleWeights);
 		PassParameters->ViewportUVToTextureUV = (
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Filter), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 		PassParameters->SvPositionToTextureUV = (
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 			PassParameters->ViewportUVToTextureUV);
+		PassParameters->SvPositionToViewUV = FScreenTransform::ChangeTextureBasisFromTo(
+			FScreenPassTextureViewport(Output),
+			FScreenTransform::ETextureBasis::TexelPosition,
+			FScreenTransform::ETextureBasis::ViewportUV);
 		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 		FFilterPS::FPermutationDomain PixelPermutationVector;
-		PixelPermutationVector.Set<FFilterPS::FCombineAdditive>(bCombineAdditive);
 		PixelPermutationVector.Set<FFilterPS::FStaticSampleCount>(StaticSampleCount);
 		PixelPermutationVector.Set<FFilterPS::FManualUVBorder>(bManualUVBorder);
 		TShaderMapRef<FFilterPS> PixelShader(View.ShaderMap, PixelPermutationVector);
@@ -523,6 +554,7 @@ FScreenPassTexture AddGaussianBlurPass(
 			HorizontalOutputViewport,
 			Inputs.Filter,
 			Additive,
+			nullptr /*CopyToAlphaTexture*/,
 			TArrayView<const FVector2f>(SampleOffsets, SampleCount),
 			TArrayView<const FLinearColor>(SampleWeights, SampleCount),
 			Inputs.UseMirrorAddressMode);
@@ -558,6 +590,7 @@ FScreenPassTexture AddGaussianBlurPass(
 			FilterViewport,
 			FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, HorizontalOutput),
 			Inputs.Additive,
+			Inputs.CopyToAlphaTexture,
 			TArrayView<const FVector2f>(SampleOffsets, SampleCount),
 			TArrayView<const FLinearColor>(SampleWeights, SampleCount),
 			Inputs.UseMirrorAddressMode);

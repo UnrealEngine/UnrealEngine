@@ -13,6 +13,19 @@
 #include "ShaderCompilerCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
+static TAutoConsoleVariable<bool> CVarExposureBilateralGridLogLuminanceInBloomAlpha(
+	TEXT("r.LocalExposure.BilateralGrid.LogLuminanceInBloomAlpha"),
+	false,
+	TEXT("Whether to duplicate blurred log luminance in bloom texture alpha to reduce the number of texture samples during tonemapping.\n")
+	TEXT("Only gaussian bloom in the deferred renderer supports this option currently."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarExposureBilateralGridInputMipBias(
+	TEXT("r.LocalExposure.BilateralGrid.InputMipBias"),
+	0,
+	TEXT("Whether to bias the input resolution for building the bilateral grid. Max bias is one mip. Only supported in the deferred shading path currently."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<float> CVarExposureFusionTargetLuminance(
 	TEXT("r.LocalExposure.ExposureFusion.TargetLuminance"),
 	0.5f,
@@ -25,8 +38,117 @@ static TAutoConsoleVariable<int32> CVarExposureFusionNumLevels(
 	TEXT("Number of levels in the Laplacian pyramid used to blend the different exposures."),
 	ECVF_RenderThreadSafe);
 
+bool AllowLocalExposureLogLuminanceInBloomAlpha()
+{
+	return CVarExposureBilateralGridLogLuminanceInBloomAlpha.GetValueOnRenderThread();
+}
+
+int32 GetLocalExposureInputMipBias(const FViewInfo& View)
+{
+	if (GetFeatureLevelShadingPath(View.GetFeatureLevel()) != EShadingPath::Deferred)
+	{
+		return 0;
+	}
+
+	switch (View.FinalPostProcessSettings.LocalExposureMethod)
+	{
+	case ELocalExposureMethod::Bilateral:
+		return FMath::Clamp(CVarExposureBilateralGridInputMipBias.GetValueOnRenderThread(), 0, 1);
+	case ELocalExposureMethod::Fusion:
+	default:
+		return 0;
+	}
+}
+
 namespace
 {
+
+class FBuildLocalExposureBilateralGridCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FBuildLocalExposureBilateralGridCS);
+	SHADER_USE_PARAMETER_STRUCT(FBuildLocalExposureBilateralGridCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
+		SHADER_PARAMETER_STRUCT(FEyeAdaptationParameters, EyeAdaptation)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, BilateralGridRWTexture)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FHistogramTileSize : SHADER_PERMUTATION_SPARSE_INT("HISTOGRAM_TILE_SIZE", 32, 64);
+	using FPermutationDomain = TShaderPermutationDomain<FHistogramTileSize>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
+		return true;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const FIntPoint ThreadGroupSize = GetThreadGroupSize();
+		const FIntPoint LoopSize = GetTexelsPerThread(PermutationVector);
+		const uint32 HistogramSize = GetHistogramSize();
+
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), ThreadGroupSize.Y);
+		OutEnvironment.SetDefine(TEXT("LOOP_SIZEX"), LoopSize.X);
+		OutEnvironment.SetDefine(TEXT("LOOP_SIZEY"), LoopSize.Y);
+		OutEnvironment.SetDefine(TEXT("HISTOGRAM_SIZE"), HistogramSize);
+		OutEnvironment.SetDefine(TEXT("BILATERAL_GRID"), 1);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_StandardOptimization);
+	}
+
+	static uint32 GetHistogramSize()
+	{
+		return 32;
+	}
+
+	static FIntPoint GetThreadGroupSize()
+	{
+		return FIntPoint(8, 8);
+	}
+
+	static int32 GetTileSize(int32 InputMipBias)
+	{
+		return InputMipBias == 1 ? 32 : 64;
+	}
+
+	static FIntPoint GetTexelsPerThread(const FPermutationDomain& PermutationVector)
+	{
+		const int32 TileSize = PermutationVector.Get<FHistogramTileSize>();
+		const FIntPoint GroupSize = GetThreadGroupSize();
+		check(TileSize % GroupSize.X == 0 && TileSize % GroupSize.Y == 0);
+		return FIntPoint(TileSize) / GroupSize;
+	}
+
+	static FIntPoint GetThreadGroupCount(const FIntPoint& InputViewSize, int32 InputMipBias)
+	{
+		const int32 TileSize = GetTileSize(InputMipBias);
+		return FIntPoint::DivideAndRoundUp(InputViewSize, TileSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FBuildLocalExposureBilateralGridCS, "/Engine/Private/PostProcessHistogram.usf", "MainCS", SF_Compute);
 
 class FSetupLogLuminanceCS : public FGlobalShader
 {
@@ -78,7 +200,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 
 		SHADER_PARAMETER_STRUCT(FLocalExposureParameters, LocalExposure)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, LumBilateralGrid)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, LumBilateralGrid)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BlurredLogLum)
 
 		SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
@@ -188,9 +310,91 @@ IMPLEMENT_GLOBAL_SHADER(FFusionBlendCS, "/Engine/Private/PostProcessLocalExposur
 
 } //! namespace
 
-FVector2f GetLocalExposureBilateralGridUVScale(const FIntPoint ViewRectSize);
+static FVector2f GetLocalExposureBilateralGridUVScale(const FIntPoint& ViewRectSize, int32 InputMipBias)
+{
+	const int32 TileSize = FBuildLocalExposureBilateralGridCS::GetTileSize(InputMipBias);
+	const FIntPoint ThreadGroupCount = FBuildLocalExposureBilateralGridCS::GetThreadGroupCount(ViewRectSize, InputMipBias);
 
-FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, FIntPoint ViewRectSize, const FEyeAdaptationParameters& EyeAdaptationParameters)
+	return FVector2f(float(ViewRectSize.X) / TileSize / ThreadGroupCount.X, float(ViewRectSize.Y) / TileSize / ThreadGroupCount.Y);
+}
+
+static int32 GetDownsampleQualityInt(EDownsampleQuality DownsampleQuality)
+{
+	switch (DownsampleQuality)
+	{
+	case EDownsampleQuality::Low:
+		return 1;
+	case EDownsampleQuality::High:
+		return 2;
+	default:
+		return 0;
+	}
+}
+
+FRDGTextureRef AddLocalExposurePass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FEyeAdaptationParameters& EyeAdaptationParameters,
+	const FScreenPassTextureSlice& SceneColor,
+	int32 InputMipBias)
+{
+	check(SceneColor.IsValid());
+	check(InputMipBias >= 0 && InputMipBias <= 1);
+
+	// Bilateral grid requires PF_FloatRGBA UAV. If the format doesn't support it, skip.
+	if (!UE::PixelFormat::HasCapabilities(PF_FloatRGBA, EPixelFormatCapabilities::UAV))
+	{
+		return nullptr;
+	}
+
+	const int32 TileSize = FBuildLocalExposureBilateralGridCS::GetTileSize(InputMipBias);
+	const FIntPoint ThreadGroupCount = FBuildLocalExposureBilateralGridCS::GetThreadGroupCount(SceneColor.ViewRect.Size(), InputMipBias);
+	const FIntPoint NumTiles = ThreadGroupCount;
+
+	FRDGTextureRef BilateralGridTexture;
+
+	RDG_EVENT_SCOPE(GraphBuilder, "LocalExposure");
+
+	{
+		const FScreenPassTextureViewport InputViewport(SceneColor);
+		const FIntVector TextureExtent = FIntVector(NumTiles.X, NumTiles.Y, FBuildLocalExposureBilateralGridCS::GetHistogramSize());
+
+		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2DArray(
+			FIntPoint(TextureExtent.X, TextureExtent.Y),
+			PF_FloatRGBA,
+			FClearValueBinding::None,
+			TexCreate_UAV | TexCreate_ShaderResource,
+			TextureExtent.Z);
+
+		BilateralGridTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("LocalExposure"));
+
+		auto* PassParameters = GraphBuilder.AllocParameters<FBuildLocalExposureBilateralGridCS::FParameters>();
+		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->EyeAdaptation = EyeAdaptationParameters;
+		PassParameters->Input = GetScreenPassTextureViewportParameters(InputViewport);
+		PassParameters->InputSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->InputTexture = SceneColor.TextureSRV;
+		PassParameters->BilateralGridRWTexture = GraphBuilder.CreateUAV(BilateralGridTexture);
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+
+		FBuildLocalExposureBilateralGridCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FBuildLocalExposureBilateralGridCS::FHistogramTileSize>(TileSize);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FBuildLocalExposureBilateralGridCS>(PermutationVector);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("FLocalExposure %dx%d (CS)", SceneColor.ViewRect.Width(), SceneColor.ViewRect.Height()),
+			ERDGPassFlags::Compute,
+			ComputeShader,
+			PassParameters,
+			FIntVector(ThreadGroupCount.X, ThreadGroupCount.Y, 1));
+	}
+
+	return BilateralGridTexture;
+}
+
+FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, const FIntPoint& ViewRectSize, const FEyeAdaptationParameters& EyeAdaptationParameters, int32 InputMipBias)
 {
 	const FPostProcessSettings& Settings = View.FinalPostProcessSettings;
 
@@ -204,7 +408,7 @@ FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, FIntP
 		LocalExposureMiddleGreyExposureCompensation /= (EyeAdaptationParameters.Scalars.ExposureCompensationSettings * EyeAdaptationParameters.Scalars.ExposureCompensationCurve);
 	}
 
-	const FVector2f LocalExposureBilateralGridUVScale = GetLocalExposureBilateralGridUVScale(ViewRectSize);
+	const FVector2f LocalExposureBilateralGridUVScale = GetLocalExposureBilateralGridUVScale(ViewRectSize, InputMipBias);
 
 	float HighlightContrast = Settings.LocalExposureHighlightContrastScale;
 	float ShadowContrast = Settings.LocalExposureShadowContrastScale;
@@ -245,8 +449,9 @@ FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, FIntP
 	Parameters.BilateralGridUVScale = LocalExposureBilateralGridUVScale;
 	Parameters.HighlightThreshold = Settings.LocalExposureHighlightThreshold;
 	Parameters.ShadowThreshold = Settings.LocalExposureShadowThreshold;
-	Parameters.HighlightThresholdStrength = Settings.LocalExposureHighlightThresholdStrength;
-	Parameters.ShadowThresholdStrength = Settings.LocalExposureShadowThresholdStrength;
+	Parameters.HighlightThresholdHigh = Parameters.HighlightThreshold + 1.0f / FMath::Max(1.0f - Settings.LocalExposureHighlightThresholdStrength, UE_SMALL_NUMBER);
+	Parameters.ShadowThresholdHigh = Parameters.ShadowThreshold + 1.0f / FMath::Max(1.0f - Settings.LocalExposureShadowThresholdStrength, UE_SMALL_NUMBER);
+
 	return Parameters;
 }
 

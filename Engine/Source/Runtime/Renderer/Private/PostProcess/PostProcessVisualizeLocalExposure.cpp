@@ -40,7 +40,7 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HDRSceneColorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, LumBilateralGrid)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, LumBilateralGrid)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BlurredLogLum)
 
 		SHADER_PARAMETER(FScreenTransform, ColorToExposureFusion)

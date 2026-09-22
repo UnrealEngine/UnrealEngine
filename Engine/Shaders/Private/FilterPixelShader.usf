@@ -50,11 +50,10 @@ float4 SampleFilterTexture(float2 UV)
 #endif
 }
 
-#if USE_COMBINE_ADDITIVE
-
 SCREEN_PASS_TEXTURE_VIEWPORT(Additive)
 SamplerState Additive_Sampler;
 Texture2D Additive_Texture;
+int bCombineAdditive;
 
 float4 SampleAdditiveTexture(float2 UV)
 {
@@ -65,7 +64,9 @@ float4 SampleAdditiveTexture(float2 UV)
 	return Texture2DSampleLevel(Additive_Texture, Additive_Sampler, UV, 0);
 }
 
-#endif
+Texture2D CopyToAlphaTexture;
+int bCopyToAlpha;
+FScreenTransform SvPositionToViewUV;
 
 #if USE_DYNAMIC_LOOP
 
@@ -98,9 +99,16 @@ void MainPS(
 		Color += SampleFilterTexture(UV) * SampleWeights[SampleIndex + 0];
 	}
 
-#if USE_COMBINE_ADDITIVE
-	Color += SampleAdditiveTexture(InUV);
-#endif
+	if (bCombineAdditive)
+	{
+		Color += SampleAdditiveTexture(InUV);
+	}
+
+	if (bCopyToAlpha)
+	{
+		float2 ViewportUV = ApplyScreenTransform(SvPosition.xy, SvPositionToViewUV);
+		Color.a = Texture2DSampleLevel(CopyToAlphaTexture, Filter_Sampler, ViewportUV, 0.0).r;
+	}
 
 	OutColor = Color;
 }
@@ -117,6 +125,7 @@ void MainPS(
 #else
 	noperspective float4 InOffsetUVs[PACKED_STATIC_SAMPLE_COUNT] : TEXCOORD1,
 #endif
+	float4 SvPosition : SV_POSITION,
 	out MaterialFloat4 OutColor : SV_Target0)
 {
 	float4 Color = 0;
@@ -141,9 +150,16 @@ void MainPS(
 	}
 #endif
 
-#if USE_COMBINE_ADDITIVE
-	Color += SampleAdditiveTexture(InUV);
-#endif
+	if (bCombineAdditive)
+	{
+		Color += SampleAdditiveTexture(InUV);
+	}
+
+	if (bCopyToAlpha)
+	{
+		float2 ViewportUV = ApplyScreenTransform(SvPosition.xy, SvPositionToViewUV);
+		Color.a = Texture2DSampleLevel(CopyToAlphaTexture, Filter_Sampler, ViewportUV, 0.0).r;
+	}
 
 	OutColor = Color;
 }
@@ -193,9 +209,16 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		Color += SampleFilterTexture(UV) * SampleWeights[SampleIndex + 0];
 	}
 
-#if USE_COMBINE_ADDITIVE
-	Color += SampleAdditiveTexture(BaseUV);
-#endif
+	if (bCombineAdditive)
+	{
+		Color += SampleAdditiveTexture(BaseUV);
+	}
+	
+	if (bCopyToAlpha)
+	{
+		float2 ViewportUV = (DispatchThreadId + 0.5) * Output_ViewportSizeInverse;
+		Color.a = Texture2DSampleLevel(CopyToAlphaTexture, Filter_Sampler, ViewportUV, 0.0).r;
+	}
 
 	RWOutputTexture[PixelPos] = Color;
 }

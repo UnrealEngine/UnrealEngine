@@ -41,13 +41,11 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, HistogramRWTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float2>, BilateralGridRWTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, DebugOutput)
 		SHADER_PARAMETER(FIntPoint, ThreadGroupCount)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FBilateralGrid : SHADER_PERMUTATION_BOOL("BILATERAL_GRID");
-	using FPermutationDomain = TShaderPermutationDomain<FBilateralGrid, AutoExposurePermutation::FCommonDomain>;
+	using FPermutationDomain = TShaderPermutationDomain<AutoExposurePermutation::FCommonDomain>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -59,12 +57,6 @@ public:
 			return false;
 		}
 
-		if (PermutationVector.Get<FBilateralGrid>() && AEPermutationCommon != AutoExposurePermutation::FCommonDomain())
-		{
-			// bilateral grid permutation doesn't use AE permutations
-			return false;
-		}
-
 		return true;
 	}
 
@@ -72,11 +64,8 @@ public:
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		const FPermutationDomain PermutationVector(Parameters.PermutationId);
-		const bool bBilateralGrid = PermutationVector.Get<FBilateralGrid>();
-
-		const FIntPoint ThreadGroupSize = GetThreadGroupSize(bBilateralGrid);
-		const uint32 HistogramSize = GetHistogramSize(bBilateralGrid);
+		const FIntPoint ThreadGroupSize = GetThreadGroupSize();
+		const uint32 HistogramSize = GetHistogramSize();
 
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSize.X);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), ThreadGroupSize.Y);
@@ -87,25 +76,25 @@ public:
 		OutEnvironment.CompilerFlags.Add( CFLAG_StandardOptimization );
 	}
 
-	static uint32 GetHistogramSize(bool bBilateralGrid)
+	static uint32 GetHistogramSize()
 	{
-		return bBilateralGrid ? 32 : 64;
+		return 64;
 	}
 
-	static FIntPoint GetThreadGroupSize(bool bBilateralGrid)
+	static FIntPoint GetThreadGroupSize()
 	{
-		return bBilateralGrid ? FIntPoint(8, 8) : FIntPoint(8, 4);
+		return FIntPoint(8, 4);
 	}
 
-	static FIntPoint GetTexelsPerThreadGroup( bool bBilateralGrid)
+	static FIntPoint GetTexelsPerThreadGroup()
 	{
 		// One ThreadGroup ThreadGroupSizeX*ThreadGroupSizeY processes blocks of size LoopCountX*LoopCountY
-		return GetThreadGroupSize(bBilateralGrid) * FIntPoint(LoopCountX, LoopCountY);
+		return GetThreadGroupSize() * FIntPoint(LoopCountX, LoopCountY);
 	}
 
-	static FIntPoint GetThreadGroupCount(FIntPoint InputExtent, bool bBilateralGrid)
+	static FIntPoint GetThreadGroupCount(FIntPoint InputExtent)
 	{
-		const FIntPoint TexelsPerThreadGroup = GetTexelsPerThreadGroup(bBilateralGrid);
+		const FIntPoint TexelsPerThreadGroup = GetTexelsPerThreadGroup();
 
 		return FIntPoint::DivideAndRoundUp(InputExtent, TexelsPerThreadGroup);
 	}
@@ -243,9 +232,9 @@ static FRDGTextureRef AddHistogramLegacyPass(
 	check(SceneColor.IsValid());
 	check(EyeAdaptationBuffer);
 
-	const FIntPoint HistogramThreadGroupCount = FHistogramCS::GetThreadGroupCount(SceneColor.ViewRect.Size(), false);
+	const FIntPoint HistogramThreadGroupCount = FHistogramCS::GetThreadGroupCount(SceneColor.ViewRect.Size());
 	const uint32 HistogramThreadGroupCountTotal = HistogramThreadGroupCount.X * HistogramThreadGroupCount.Y;
-	const uint32 HistogramTexelCount = FHistogramCS::GetHistogramSize(false) / FHistogramCS::HistogramBucketsPerTexel;
+	const uint32 HistogramTexelCount = FHistogramCS::GetHistogramSize() / FHistogramCS::HistogramBucketsPerTexel;
 
 	FRDGTextureRef HistogramTexture = nullptr;
 
@@ -470,73 +459,4 @@ FRDGTextureRef AddHistogramPass(
 			SceneColor,
 			EyeAdaptationBuffer);
 	}
-}
-
-FVector2f GetLocalExposureBilateralGridUVScale(const FIntPoint ViewRectSize)
-{
-	const FIntPoint TexelsPerThreadGroup = FHistogramCS::GetTexelsPerThreadGroup(true);
-
-	const FIntPoint ThreadGroupCount = FHistogramCS::GetThreadGroupCount(ViewRectSize, true);
-
-	return FVector2f(float(ViewRectSize.X) / TexelsPerThreadGroup.X / ThreadGroupCount.X, float(ViewRectSize.Y) / TexelsPerThreadGroup.Y / ThreadGroupCount.Y);
-}
-
-FRDGTextureRef AddLocalExposurePass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FEyeAdaptationParameters& EyeAdaptationParameters,
-	FScreenPassTextureSlice SceneColor)
-{
-	check(SceneColor.IsValid());
-
-	// Bilateral grid requires PF_G32R32F UAV. If the format doesn't support it, skip.
-	if (!UE::PixelFormat::HasCapabilities(PF_G32R32F, EPixelFormatCapabilities::UAV))
-	{
-		return nullptr;
-	}
-
-	const FIntPoint ThreadGroupSize = FHistogramCS::GetThreadGroupSize(true);
-	const FIntPoint ThreadGroupCount = FHistogramCS::GetThreadGroupCount(SceneColor.ViewRect.Size(), true);
-	const FIntPoint NumTiles = ThreadGroupCount;
-
-	FRDGTextureRef LocalExposureTexture = nullptr;
-
-	RDG_EVENT_SCOPE(GraphBuilder, "LocalExposure");
-
-	{
-		const FIntVector TextureExtent = FIntVector(NumTiles.X, NumTiles.Y, FHistogramCS::GetHistogramSize(true));
-
-		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create3D(
-			TextureExtent,
-			PF_G32R32F,
-			FClearValueBinding::None,
-			TexCreate_UAV | TexCreate_ShaderResource);
-
-		LocalExposureTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("LocalExposure"));
-
-		auto* PassParameters = GraphBuilder.AllocParameters<FHistogramCS::FParameters>();
-		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->EyeAdaptation = EyeAdaptationParameters;
-		PassParameters->Input = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(SceneColor));
-		PassParameters->InputSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		PassParameters->InputTexture = SceneColor.TextureSRV;
-		PassParameters->BilateralGridRWTexture = GraphBuilder.CreateUAV(LocalExposureTexture);
-		PassParameters->ThreadGroupCount = ThreadGroupCount;
-		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-
-		FHistogramCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FHistogramCS::FBilateralGrid>(true);
-
-		auto ComputeShader = View.ShaderMap->GetShader<FHistogramCS>(PermutationVector);
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("FLocalExposure %dx%d (CS)", SceneColor.ViewRect.Width(), SceneColor.ViewRect.Height()),
-			ERDGPassFlags::Compute,
-			ComputeShader,
-			PassParameters,
-			FIntVector(ThreadGroupCount.X, ThreadGroupCount.Y, 1));
-	}
-
-	return LocalExposureTexture;
 }

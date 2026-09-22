@@ -224,6 +224,12 @@ TAutoConsoleVariable<int32> CVarDownsampleChainQuality(
 	TEXT(" 1: high quality (default)\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarPostProcessingComputeBudget(
+	TEXT("r.PostProcessing.ComputeBudget"),
+	0,
+	TEXT("Compute budget to use during post processing. This maps to ESyncComputeBudget."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 #if !(UE_BUILD_SHIPPING)
 TAutoConsoleVariable<int32> CVarPostProcessingForceAsyncDispatch(
 	TEXT("r.PostProcessing.ForceAsyncDispatch"),
@@ -252,6 +258,50 @@ TAutoConsoleVariable<int32> CVarUserSceneTextureDebug(
 	ECVF_RenderThreadSafe);
 #endif
 }
+
+struct FPostProcessingComputeBudgetScope
+{
+	FPostProcessingComputeBudgetScope(FRDGBuilder& InGraphBuilder)
+		: GraphBuilder(InGraphBuilder)
+		, Budget(ESyncComputeBudget(FMath::Clamp(CVarPostProcessingComputeBudget.GetValueOnRenderThread(), 0, 2)))
+	{
+		if (Budget != ESyncComputeBudget::Default)
+		{
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("SetPostProcessingComputeBudget Budget=%d", (int32)Budget),
+				ERDGPassFlags::None,
+				[NewBudget = Budget](FRHICommandListImmediate& RHICmdList)
+				{
+					RHICmdList.SetComputeBudget(NewBudget);
+				});
+		}
+	}
+
+	~FPostProcessingComputeBudgetScope()
+	{
+		ResetComputeBudget();
+	}
+
+	void ResetComputeBudget()
+	{
+		if (Budget != ESyncComputeBudget::Default)
+		{
+			Budget = ESyncComputeBudget::Default;
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("UnsetPostProcessingComputeBudget"),
+				ERDGPassFlags::None,
+				[](FRHICommandListImmediate& RHICmdList)
+				{
+					RHICmdList.SetComputeBudget(ESyncComputeBudget::Default);
+				});
+		}
+	}
+
+private:
+	FRDGBuilder& GraphBuilder;
+	ESyncComputeBudget Budget;
+};
 
 #if WITH_EDITOR
 static void AddGBufferPicking(FRDGBuilder& GraphBuilder, const FViewInfo& View, const TRDGUniformBufferRef<FSceneTextureUniformParameters>& SceneTextures);
@@ -780,6 +830,8 @@ void AddPostProcessingPasses(
 
 	if (bPostProcessingEnabled)
 	{
+		FPostProcessingComputeBudgetScope ComputeBudgetScope(GraphBuilder);
+
 		const bool bPrimaryView = IStereoRendering::IsAPrimaryView(View);
 		const bool bHasViewState = View.ViewState != nullptr;
 		const bool bDepthOfFieldEnabled = DiaphragmDOF::IsEnabled(View);
@@ -1382,20 +1434,6 @@ void AddPostProcessingPasses(
 			GraphBuilder.QueueTextureExtraction(HalfResSceneColor.TextureSRV->Desc.Texture, &View.ViewState->PrevFrameViewInfo.HalfResTemporalAAHistory);
 		}
 
-		{
-			FScreenPassTextureSlice LocalExposureSceneColor = bProcessEighthResolution ? EighthResSceneColor : (bProcessQuarterResolution ? QuarterResSceneColor : HalfResSceneColor);
-
-			if (bLocalExposureEnabled && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral)
-			{
-				LocalExposureBilateralGridTexture = AddLocalExposurePass(
-					GraphBuilder, View,
-					EyeAdaptationParameters,
-					LocalExposureSceneColor);
-			}
-
-			LocalExposureParameters = GetLocalExposureParameters(View, LocalExposureSceneColor.ViewRect.Size(), EyeAdaptationParameters);
-		}
-
 		if (bHistogramEnabled)
 		{
 			FScreenPassTextureSlice HistogramSceneColor = bProcessEighthResolution ? EighthResSceneColor : (bProcessQuarterResolution ? QuarterResSceneColor : HalfResSceneColor);
@@ -1432,19 +1470,44 @@ void AddPostProcessingPasses(
 				LastEyeAdaptationBuffer);
 		}
 
+		int32 LocalExposureInputMipBias = 0;
 		FTextureDownsampleChain SceneDownsampleChain;
 		if (bProduceSceneColorChain)
 		{
+			LocalExposureInputMipBias = GetLocalExposureInputMipBias(View);
+
+			// Not using the output filtered with a wide kernel to avoid including pixels outside the screen tile
+			const uint32 SecondaryStageCount = (DownsampleChainQuality == EDownsampleQuality::High ? LocalExposureInputMipBias : 0) + 1;
 			const bool bLogLumaInAlpha = bBasicEyeAdaptationEnabled;
+
 			SceneDownsampleChain.Init(
 				GraphBuilder, View,
 				EyeAdaptationParameters,
 				bProcessEighthResolution ? EighthResSceneColor : (bProcessQuarterResolution ? QuarterResSceneColor : HalfResSceneColor),
 				DownsampleChainQuality,
 				6,
+				SecondaryStageCount,
 				bLogLumaInAlpha,
 				TEXT("Scene"),
 				bProcessEighthResolution ? 3 : (bProcessQuarterResolution ? 2 : 1));
+		}
+
+		{
+			const FScreenPassTextureSlice LocalExposureSceneColor = LocalExposureInputMipBias > 0 ?
+				(DownsampleChainQuality == EDownsampleQuality::High ? SceneDownsampleChain.GetSecondaryTexture(LocalExposureInputMipBias) : SceneDownsampleChain.GetTexture(LocalExposureInputMipBias)) :
+				(bProcessEighthResolution ? EighthResSceneColor : (bProcessQuarterResolution ? QuarterResSceneColor : HalfResSceneColor));
+
+			if (bLocalExposureEnabled && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral)
+			{
+				LocalExposureBilateralGridTexture = AddLocalExposurePass(
+					GraphBuilder,
+					View,
+					EyeAdaptationParameters,
+					LocalExposureSceneColor,
+					LocalExposureInputMipBias);
+			}
+
+			LocalExposureParameters = GetLocalExposureParameters(View, LocalExposureSceneColor.ViewRect.Size(), EyeAdaptationParameters, LocalExposureInputMipBias);
 		}
 
 		if (bLocalExposureBlurredLum)
@@ -1487,6 +1550,12 @@ void AddPostProcessingPasses(
 				//bProcessQuarterResolution ? QuarterResSceneColor : HalfResSceneColor);
 				SceneColorSlice);
 		}
+
+		const bool bLocalExposureBlurredLogLuminanceInBloomAlpha = AllowLocalExposureLogLuminanceInBloomAlpha()
+			&& bLocalExposureEnabled
+			&& View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral
+			&& bBloomEnabled
+			&& !bFFTBloomEnabled;
 
 		FScreenPassTexture Bloom;
 		FRDGBufferRef SceneColorApplyParameters = nullptr;
@@ -1582,7 +1651,7 @@ void AddPostProcessingPasses(
 					LensFlareSceneDownsampleChain = &BloomDownsampleChain;
 				}
 
-				Bloom = AddGaussianBloomPasses(GraphBuilder, View, LensFlareSceneDownsampleChain);
+				Bloom = AddGaussianBloomPasses(GraphBuilder, View, LensFlareSceneDownsampleChain, bLocalExposureBlurredLogLuminanceInBloomAlpha ? LocalExposureBlurredLogLumTexture : nullptr);
 			}
 
 			if (bLensFlareEnabled)
@@ -1602,6 +1671,8 @@ void AddPostProcessingPasses(
 			// GPU Skin Cache for next frame can overlap with the tone-mapping pass.
 			if (FGPUSkinCache* GPUSkinCache = Scene->GetGPUSkinCache(); GPUSkinCache && View.IsLastInFamily())
 			{
+				ComputeBudgetScope.ResetComputeBudget();
+
 				GPUSkinCache->AddAsyncComputeSignal(GraphBuilder);
 			}
 
@@ -1646,6 +1717,7 @@ void AddPostProcessingPasses(
 				PassInputs.ColorGradingTexture = ColorGradingTexture;
 				PassInputs.bWriteAlphaChannel = AntiAliasingMethod == AAM_FXAA || AntiAliasingMethod == AAM_SMAA || bProcessSceneColorAlpha;
 				PassInputs.bOutputInHDR = bTonemapOutputInHDR;
+				PassInputs.bBlurredLogLumInBloomAlpha = bLocalExposureBlurredLogLuminanceInBloomAlpha;
 
 				SceneColor = AddTonemapPass(GraphBuilder, View, PassInputs);
 			}
