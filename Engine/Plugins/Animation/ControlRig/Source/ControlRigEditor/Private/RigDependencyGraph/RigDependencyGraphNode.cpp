@@ -4,7 +4,6 @@
 
 #include "ControlRig.h"
 #include "ControlRigEditorStyle.h"
-#include "MaterialPropertyHelpers.h"
 #include "EdGraph/EdGraphPin.h"
 #include "RigDependencyGraph/RigDependencyGraph.h"
 #include "Templates/Casts.h"

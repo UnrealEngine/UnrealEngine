@@ -6,12 +6,6 @@ namespace UnrealBuildTool.Rules
     {
         public ControlRigEditor(ReadOnlyTargetRules Target) : base(Target)
         {
-            PrivateIncludePathModuleNames.AddRange(
-				[
-					"MaterialEditor", // MaterialPropertyHelpers.h (was transitive via GraphEditor)
-				]
-			);
-
             PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
