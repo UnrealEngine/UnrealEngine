@@ -23,6 +23,7 @@ import {
 } from './okta-oauth';
 import { AuthData, getSentryUser, Session } from './session';
 import { Status } from './status';
+import { SHARED_ARGS } from './shared-args';
 
 import * as Mustache from 'mustache'
 
@@ -48,12 +49,7 @@ const BEARER_GROUPS_CACHE_TTL_MS = 5 * 60 * 1000
 let ENVIRONMENT: {[param: string]: any}
 (() => {
 	const COMMAND_LINE_ARGS: {[param: string]: (Arg<any>)} = {
-		devMode: {
-			match: /^(-devMode)$/,
-			parse: str => str === "false" ? false : true,
-			env: 'ROBO_DEV_MODE',
-			dflt: false
-		},
+		...SHARED_ARGS,
 		devModeUser: {
 			match: /^-devModeUser=(.+)$/,
 			env: 'ROBO_DEV_MODE_USER',
@@ -65,28 +61,11 @@ let ENVIRONMENT: {[param: string]: any}
 			env: 'ROBO_DEV_MODE_ADMIN',
 			dflt: true
 		},
-		previewOnly: {
-			match: /^(-previewOnly)$/,
-			parse: str => str === "false" ? false : true,
-			env: 'ROBO_PREVIEW_ONLY',
-			dflt: false
-		},
-		ignoreUnknownTargets: {
-			match: /^(-ignoreUnknownTargets)$/,
-			parse: str => str === "false" ? false : true,
-			env: 'ROBO_IGNORE_UNKNOWN_TARGETS',
-			dflt: false
-		},
 		useAuthInDev: {
 			match: /^(-useAuthInDev)$/,
 			parse: str => str === "false" ? false : true,
 			env: 'ROBO_USE_AUTH_IN_DEV',
 			dflt: false
-		},
-		helpPageURL: {
-			match: /^(-helpPageURL)$/,
-			env: 'HELP_PAGE_URL',
-			dflt: '/help'
 		},
 		oktaSignIn: {
 			match: /^(-oktaSignIn)$/,
@@ -109,12 +88,6 @@ let ENVIRONMENT: {[param: string]: any}
 			env: 'LDAP_SIGN_IN',
 			dflt: true
 		},
-		behindLoadBalancer: {
-			match: /^(-behindLoadBalancer)$/,
-			parse: str => str === "false" ? false : true,
-			env: 'ROBO_BEHIND_LOADBALANCER',
-			dflt: false
-		}
 	}
 
 	const env = readProcessArgs(COMMAND_LINE_ARGS, roboserverStartupLogger)

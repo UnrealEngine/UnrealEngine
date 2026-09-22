@@ -9,6 +9,7 @@ import { runTests as integrationCollisionLog_runTests } from './integration-coll
 import { runTests as ipcVisibility_runTests } from './ipc-visibility-tests';
 import { runTests as graph_runTests } from './graph';
 import { runTests as nodeRename_runTests } from './node-rename-tests';
+import { runTests as sharedArgs_runTests } from './shared-args-tests';
 import { runTests as notifications_runTests } from './notifications';
 import { runTests as sourceTags_runTests } from './source-tags-tests';
 import { runTests as targets_runTests } from './targets';
@@ -22,6 +23,7 @@ const tests = [
 	gate_runTests,
 	graph_runTests,
 	nodeRename_runTests,
+	sharedArgs_runTests,
 	notifications_runTests,
 	targets_runTests,
 	backout_restore_runTests,

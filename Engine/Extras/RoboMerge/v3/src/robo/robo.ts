@@ -22,6 +22,7 @@ import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
 import { DEFAULT_SOURCE_TAGS } from './source-tags';
 import { RoboServer } from './roboserver';
+import { SHARED_ARGS } from './shared-args';
 import { SlackSocket } from './slack-socket';
 import { notificationsInit, postToRobomergeAlerts } from './notifications'
 import { setProcessAlertCallback } from '../common/helper'
@@ -39,6 +40,7 @@ const slackSocketLogger = new ContextualLogger('Slack Socket')
 VersionReader.init(roboStartupLogger)
 
 const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
+	...SHARED_ARGS,
 	botname: {
 		match: /^-botname=([a-zA-Z0-9_,]+)$/,
 		parse: (str: string) => str.split(','),
@@ -131,12 +133,6 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
-	behindLoadBalancer: {
-		match: /^(-behindLoadBalancer)$/,
-		parse: str => str === "false" ? false : true,
-		env: 'ROBO_BEHIND_LOADBALANCER',
-		dflt: false
-	},
 
 	useSlackInDev: {
 		match: /^(-useSlackInDev)$/,
@@ -151,26 +147,8 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: '/vault'
 	},
 
-	devMode: {
-		match: /^(-devMode)$/,
-		parse: str => str === "false" ? false : true,
-		env: 'ROBO_DEV_MODE',
-		dflt: false
-	},
 
-	previewOnly: {
-		match: /^(-previewOnly)$/,
-		parse: str => str === "false" ? false : true,
-		env: 'ROBO_PREVIEW_ONLY',
-		dflt: false
-	},
 
-	ignoreUnknownTargets: {
-		match: /^(-ignoreUnknownTargets)$/,
-		parse: str => str === "false" ? false : true,
-		env: 'ROBO_IGNORE_UNKNOWN_TARGETS',
-		dflt: false
-	},
 
 	exclusiveLockOpenedsToRun: {
 		match: /^-exclusiveLockOpenedsToRun=([0-9]+)$/,
@@ -247,11 +225,6 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
-	helpPageURL: {
-		match: /^-helpPageURL=(.+)$/,
-		env: 'HELP_PAGE_URL',
-		dflt: '/help'
-	},
 
 	// Sentry environment designation -- use 'PROD' to enable Sentry bug tracking
 	epicEnv: {
