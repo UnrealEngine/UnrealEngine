@@ -848,6 +848,7 @@ public:
 				RUN_TEST(Test_UpdateTexture_Impl<FDataSource11_11_10F>(RHICmdList, Format, UpdateType));
 				break;
 			case PF_A2B10G10R10:
+			case PF_A2R10G10B10:
 				RUN_TEST(Test_UpdateTexture_Impl<FDataSource8x4>(RHICmdList, Format, UpdateType));
 				break;
 			case PF_FloatRGBA:
