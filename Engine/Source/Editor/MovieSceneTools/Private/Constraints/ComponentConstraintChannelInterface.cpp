@@ -188,24 +188,40 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 				}
 			}
 			
+			// Tangent Compensation: capture the OLD parent world transform (fallback) before the Evaluator runs or the constraint activates.
+			FTransform OldParentToWorld = FTransform::Identity;
+			if (const USceneComponent* Component = ComponentHandle ? ComponentHandle->Component.Get() : nullptr)
+			{
+				OldParentToWorld = Component->GetRelativeTransform().Inverse() * Component->GetComponentTransform();
+			}
+
 			// store child and space transforms for these frames
 			FCompensationEvaluator Evaluator(InConstraint);
 			Evaluator.ComputeLocalTransforms(GetHandleWorld(InConstraint->ChildTRSHandle), EvalParams);
 			TArray<FTransform>& ChildLocals = Evaluator.ChildLocals;
 
-			// store tangents at this time
-			TArray<FMovieSceneTangentData> Tangents;
+			// Tangent Compensation: capture per-frame tangents at EVERY frame in FramesToCompensate BEFORE modifying the section.
+			TArray<TArray<FMovieSceneConstraintTangentCacheEntry>> TangentsPerFrame;
 			static constexpr int32 ChannelIndex = 0, NumChannels = 9;
-			
+			int32 TimeIndexInFrames = INDEX_NONE;
+
 			if (bNeedsCompensation && !bInfiniteInput)
 			{
-				EvaluateTangentAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, *Time, Tangents);
+				TangentsPerFrame.SetNum(FramesToCompensate.Num());
+				for (int32 FrameIdx = 0; FrameIdx < FramesToCompensate.Num(); ++FrameIdx)
+				{
+					EvaluateTangentAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, FramesToCompensate[FrameIdx], TangentsPerFrame[FrameIdx]);
+					if (FramesToCompensate[FrameIdx] == *Time)
+					{
+						TimeIndexInFrames = FrameIdx;
+					}
+				}
 			}
 
 			const EMovieSceneTransformChannel ChannelsToKey = InConstraint->GetChannelsToKey();
 
 			// add child's transform key at Time-1 to keep animation
-			if (bNeedsCompensation && !bInfiniteInput)
+			if (bNeedsCompensation && !bInfiniteInput && !ChildLocals.IsEmpty())
 			{
 				const FFrameNumber TimeMinusOne(*Time - 1);
 
@@ -216,7 +232,10 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 				}
 				MovieSceneToolHelpers::AddTransformKeys(TransformSection, { TimeMinusOne }, TransformMinusOne, ChannelsToKey);
 
-				SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, TimeMinusOne, Tangents);
+				if (TangentsPerFrame.IsValidIndex(TimeIndexInFrames))
+				{
+					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, TimeMinusOne, TangentsPerFrame[TimeIndexInFrames]);
+				}
 			}
 
 			// add active key
@@ -257,9 +276,66 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 				MovieSceneToolHelpers::AddTransformKeys(TransformSection, FramesToCompensate, ChildLocals, ChannelsToKey);
 
 				// set tangents at Time
+				if (bNeedsCompensation && !bInfiniteInput && TangentsPerFrame.IsValidIndex(TimeIndexInFrames))
+				{
+					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, *Time, TangentsPerFrame[TimeIndexInFrames]);
+				}
+
+				// Tangent Compensation: re-route per-frame captured tangents old->world->new parent PER FRAME (both parents may animate); FMovieScene3DTransformSection layout: trans 0/1/2, rotation 3/4/5.
 				if (bNeedsCompensation && !bInfiniteInput)
 				{
-					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, *Time, Tangents);
+					for (int32 FrameIdx = 0; FrameIdx < FramesToCompensate.Num(); ++FrameIdx)
+					{
+						// Evaluator arrays are NumFrames+1 (index 0 = FramesToCompensate[0]-1), so this frame is at EvalIdx.
+						const int32 EvalIdx = FrameIdx + 1;
+						const FTransform FrameOldParent = Evaluator.OldParentGlobals.IsValidIndex(EvalIdx) ? Evaluator.OldParentGlobals[EvalIdx] : OldParentToWorld;
+						const FTransform FrameNewParent = Evaluator.SpaceGlobals.IsValidIndex(EvalIdx) ? Evaluator.SpaceGlobals[EvalIdx] : InConstraint->GetParentGlobalTransform();
+
+						const FFrameNumber SingleFrame[1] = { FramesToCompensate[FrameIdx] };
+						const TArray<FMovieSceneConstraintTangentCacheEntry> SingleCache[1] = { TangentsPerFrame[FrameIdx] };
+						const TArrayView<const FFrameNumber> FrameView(SingleFrame, 1);
+						const TArrayView<const TArray<FMovieSceneConstraintTangentCacheEntry>> CacheView(SingleCache, 1);
+
+						UE::MovieScene::TangentCompensation::CompensateTranslationTangents<FMovieSceneDoubleChannel>(
+							TransformSection, ChannelIndex, FrameView, CacheView, FrameOldParent, FrameNewParent);
+						UE::MovieScene::TangentCompensation::CompensateRotationTangents<FMovieSceneDoubleChannel>(
+							TransformSection, ChannelIndex + 3, /*RotationCacheStartIndex=*/3, FrameView, CacheView, FrameOldParent, FrameNewParent);
+					}
+
+					// Per-frame calls leave CompensateRotationTangents' internal winding dead; wind the double rotation channels (3/4/5) + AutoSetTangents once over the range (includes the Time-1 key).
+					if (!FramesToCompensate.IsEmpty())
+					{
+						const TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+						const TRange<FFrameNumber> WindRange(FMath::Min(FramesToCompensate[0], *Time - 1), FramesToCompensate.Last());
+						TArray<FFrameNumber> KeyTimes;
+						TArray<FKeyHandle> KeyHandles;
+						for (int32 RotChannel = ChannelIndex + 3; RotChannel <= ChannelIndex + 5; ++RotChannel)
+						{
+							if (!DoubleChannels.IsValidIndex(RotChannel) || DoubleChannels[RotChannel] == nullptr)
+							{
+								continue;
+							}
+							KeyTimes.Reset();
+							KeyHandles.Reset();
+							TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[RotChannel]->GetData();
+							ChannelData.GetKeys(WindRange, &KeyTimes, &KeyHandles);
+							TArrayView<FMovieSceneDoubleValue> Values = ChannelData.GetValues();
+							for (int32 KeyIndex = 0; KeyIndex + 1 < KeyTimes.Num(); ++KeyIndex)
+							{
+								const int32 ValueIndex     = ChannelData.GetIndex(KeyHandles[KeyIndex]);
+								const int32 NextValueIndex = ChannelData.GetIndex(KeyHandles[KeyIndex + 1]);
+								if (!Values.IsValidIndex(ValueIndex) || !Values.IsValidIndex(NextValueIndex))
+								{
+									continue;
+								}
+								double Value     = Values[ValueIndex].Value;
+								double NextValue = Values[NextValueIndex].Value;
+								FMath::WindRelativeAnglesDegrees(Value, NextValue);
+								Values[NextValueIndex].Value = NextValue;
+							}
+							DoubleChannels[RotChannel]->AutoSetTangents();
+						}
+					}
 				}
 			}
 

@@ -68,6 +68,11 @@ struct FControlRigSpaceChannelHelpers
 	static TPair<FRigControlElement*, FChannelMapInfo*> GetControlAndChannelInfo(UControlRig* ControlRig, UMovieSceneControlRigParameterSection* Section, FName ControlName);
 	// retrieve the number of float channels based on the control type.
 	static int32 GetNumFloatChannels(const ERigControlType InControlType);
+
+	// Offset (from the control's first float channel) of the translation/rotation X channel for this control type, or INDEX_NONE if absent.
+	// Translation: 0 for Position/Transform/EulerTransform/TransformNoScale. Rotation: 0 for Rotator, 3 for Transform/EulerTransform/TransformNoScale.
+	static int32 GetTranslationChannelOffset(const ERigControlType InControlType);
+	static int32 GetRotationChannelOffset(const ERigControlType InControlType);
 };
 
 //template specialization

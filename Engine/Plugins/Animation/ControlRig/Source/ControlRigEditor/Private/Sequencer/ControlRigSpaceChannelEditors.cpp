@@ -354,8 +354,16 @@ FKeyHandle FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(
 		FControlRigSnapper Snapper;
 		Snapper.GetControlRigControlTransforms(Sequencer, ControlRig, ControlKey.Name, Frames, ControlRigParentWorldTransforms, ControlWorldTransforms);
 
-		// store tangents to keep the animation when switching 
-		TArray<FMovieSceneTangentData> Tangents;
+		// Tangent Compensation:  capture the OLD parent's world transform NOW, while
+		// the rig is still evaluated at Time in the OLD space (EvaluateSequencer + Evaluate
+		// happened above). Used later, after SwitchToParent, to re-route captured tangents
+		// into the NEW parent's frame so user/break tangents stay world-correct across the switch.
+		const FTransform OldParentToWorld =
+			ControlRig->GetHierarchy()->GetLocalTransform(ControlKey).Inverse() *
+			ControlRig->GetHierarchy()->GetGlobalTransform(ControlKey);
+
+		// store tangents to keep the animation when switching
+		TArray<FMovieSceneConstraintTangentCacheEntry> Tangents;
 		if (ControlRigSection)
 		{
 			FChannelMapInfo* pChannelIndex = nullptr;
@@ -488,10 +496,49 @@ FKeyHandle FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(
 					int32 NumChannels = 0;
 					int32 ChannelIndex = 0;
 					Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, ControlRigSection, ControlKey.Name);
-					
+
 					if (NumChannels > 0) //-V547
 					{
 						SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, ControlRigSection, GlobalTime.GetFrame(), Tangents);
+					}
+
+					if (NumChannels > 0 && ControlElement)
+					{
+						// Tangent Compensation:  compensate per-axis tangents through OLD parent -> world ->
+						// NEW parent. The rig is now in the NEW space and re-evaluated at Frame,
+						// so its current global/local at ControlKey gives the NEW parent transform.
+						const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+						const FTransform NewParentToWorld =
+							ControlRig->GetHierarchy()->GetLocalTransform(ControlKey).Inverse() *
+							ControlRig->GetHierarchy()->GetGlobalTransform(ControlKey);
+
+						const FFrameNumber SingleFrame[1]      = { GlobalTime.GetFrame() };
+						const TArray<FMovieSceneConstraintTangentCacheEntry> SingleFrameCaches[1] = { Tangents };
+
+						const int32 TranslationOffset = FControlRigSpaceChannelHelpers::GetTranslationChannelOffset(ControlType);
+						if (TranslationOffset != INDEX_NONE)
+						{
+							UE::MovieScene::TangentCompensation::CompensateTranslationTangents<FMovieSceneFloatChannel>(
+								ControlRigSection,
+								ChannelIndex + TranslationOffset,
+								TArrayView<const FFrameNumber>(SingleFrame, 1),
+								TArrayView<const TArray<FMovieSceneConstraintTangentCacheEntry>>(SingleFrameCaches, 1),
+								OldParentToWorld,
+								NewParentToWorld);
+						}
+
+						const int32 RotationOffset = FControlRigSpaceChannelHelpers::GetRotationChannelOffset(ControlType);
+						if (RotationOffset != INDEX_NONE)
+						{
+							UE::MovieScene::TangentCompensation::CompensateRotationTangents<FMovieSceneFloatChannel>(
+								ControlRigSection,
+								ChannelIndex + RotationOffset,
+								RotationOffset,
+								TArrayView<const FFrameNumber>(SingleFrame, 1),
+								TArrayView<const TArray<FMovieSceneConstraintTangentCacheEntry>>(SingleFrameCaches, 1),
+								OldParentToWorld,
+								NewParentToWorld);
+						}
 					}
 				}
 
@@ -974,8 +1021,21 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 			TRange<FFrameNumber> Range(StartFrame, EndFrame);
 			Channel->GetKeys(Range, &Keys, &KeyHandles);
 			TArray<FFrameNumber> MinusOneFrames; //frames we need to delete
-			TArray<TPair<FFrameNumber, TArray<FMovieSceneTangentData>>> StoredTangents; //need to set tangents at the space switch locations
-			TSet<FFrameNumber> ParentFrames; // these are parent frames we keep track of so we can 
+
+			// Tangent Compensation:  Captured per-frame tangents need to
+			// follow the world-space tangent across the bake's SwitchToParent. bCompensate is
+			// false for the parent-control captures (lines below) -- those write tangents to
+			// the original control's channels and don't have a clean OLD/NEW parent pair.
+			struct FBakeCapturedTangents
+			{
+				FFrameNumber                                   Frame;
+				FTransform                                     OldParentToWorld = FTransform::Identity;
+				FTransform                                     NewParentToWorld = FTransform::Identity;
+				TArray<FMovieSceneConstraintTangentCacheEntry> Tangents;
+				bool                                           bCompensate = false;
+			};
+			TArray<FBakeCapturedTangents> StoredTangents; //need to set tangents at the space switch locations
+			TSet<FFrameNumber> ParentFrames; // these are parent frames we keep track of so we can
 			if (Settings.Settings.BakingKeySettings == EBakingKeySettings::KeysOnly)
 			{
 				TSet<FFrameNumber> MinusOneKeys; 
@@ -997,10 +1057,11 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 
 							if (pChannelIndex && ControlElement && NumChannels > 0)
 							{
-								TPair<FFrameNumber, TArray<FMovieSceneTangentData>> FrameAndTangent;
-								FrameAndTangent.Key = Frame;
-								EvaluateTangentAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, Section, Frame, FrameAndTangent.Value);
-								StoredTangents.Add(FrameAndTangent);
+								FBakeCapturedTangents Captured;
+								Captured.Frame       = Frame;
+								Captured.bCompensate = true;
+								EvaluateTangentAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, Section, Frame, Captured.Tangents);
+								StoredTangents.Add(MoveTemp(Captured));
 							}
 							FrameMap.Add(Frame,Frame);
 						}
@@ -1047,10 +1108,11 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 									int32 NumChannels = 0;
 									int32 ChannelIndex = 0;
 									Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, Section, SpaceRange.Key.ControlRigElement.Name);
-									TPair<FFrameNumber, TArray<FMovieSceneTangentData>> FrameAndTangent;
-									FrameAndTangent.Key = Frame;
-									EvaluateTangentAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, Section, Frame, FrameAndTangent.Value);
-									StoredTangents.Add(FrameAndTangent);
+									FBakeCapturedTangents Captured;
+									Captured.Frame       = Frame;
+									Captured.bCompensate = false; // parent-control capture: restored as-is, no tangent compensation
+									EvaluateTangentAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, Section, Frame, Captured.Tangents);
+									StoredTangents.Add(MoveTemp(Captured));
 								}
 							}
 						}
@@ -1135,15 +1197,41 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 			{
 				Frames[Frames.Num() - 1] = Frames[Frames.Num() - 1] - 1;
 			}
+			FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransform();
+			FMovieSceneInverseSequenceTransform LocalToRootTransform = RootToLocalTransform.Inverse();
+
+			// Tangent Compensation:  capture OLD and NEW parent world transforms per
+			// frame BEFORE the rig is switched to TargetSpace. OLD parent = control's current
+			// world * local.Inverse() at the frame (in pre-bake space state); NEW parent =
+			// world transform of TargetSpace at the same frame (independent of the control's
+			// space). Skip entries marked bCompensate=false (parent-control captures).
+			{
+				URigHierarchy* CapturedHierarchy = ControlRig->GetHierarchy();
+				for (FBakeCapturedTangents& Captured : StoredTangents)
+				{
+					if (!Captured.bCompensate)
+					{
+						continue;
+					}
+					FFrameTime PreGlobalTime(Captured.Frame);
+					PreGlobalTime = LocalToRootTransform.TryTransformTime(PreGlobalTime).Get(PreGlobalTime);
+					FMovieSceneContext PreSceneContext = FMovieSceneContext(
+						FMovieSceneEvaluationRange(PreGlobalTime, TickResolution),
+						Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+					Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(PreSceneContext);
+					ControlRig->Evaluate_AnyThread();
+
+					Captured.OldParentToWorld = CapturedHierarchy->GetLocalTransform(ControlKey).Inverse() * CapturedHierarchy->GetGlobalTransform(ControlKey);
+					Captured.NewParentToWorld = CapturedHierarchy->GetGlobalTransform(Settings.TargetSpace);
+				}
+			}
+
 			//now set all of the key values
 			FRigControlModifiedContext Context;
 			Context.SetKey = EControlRigSetKey::Always;
 			Context.KeyMask = (uint32)EControlRigContextChannelToKey::AllTransform;
 			ControlRig->SwitchToParent(ControlKey, Settings.TargetSpace, false, true);
 			ControlRig->Evaluate_AnyThread();
-
-			FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransform();
-			FMovieSceneInverseSequenceTransform LocalToRootTransform = RootToLocalTransform.Inverse();
 
 			for (int32 Index = 0; Index < Frames.Num(); ++Index)
 			{
@@ -1214,7 +1302,7 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 				}
 			}
 			//Fix tangents at removed space switches if needed
-			for (TPair<FFrameNumber, TArray<FMovieSceneTangentData>>& StoredTangent : StoredTangents)
+			for (FBakeCapturedTangents& StoredTangent : StoredTangents)
 			{
 				FChannelMapInfo* pChannelIndex = nullptr;
 				FRigControlElement* ControlElement = nullptr;
@@ -1224,7 +1312,44 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 
 				if (pChannelIndex && ControlElement && NumChannels > 0)
 				{
-					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, Section, StoredTangent.Key, StoredTangent.Value);
+					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, Section, StoredTangent.Frame, StoredTangent.Tangents);
+
+					//Tangent Compensation:  compensate per-axis tangents into the target space's frame so
+					// user/break tangents follow the world-space tangent across the bake. Skipped
+					// for parent-control captures (bCompensate=false). Each axis group is gated
+					// on the control type (Rotator has rotation at offset 0, Position has
+					// translation only, Vector2D/Float/etc. have neither).
+					if (StoredTangent.bCompensate)
+					{
+						const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
+						const FFrameNumber SingleFrame[1] = { StoredTangent.Frame };
+						const TArray<FMovieSceneConstraintTangentCacheEntry> SingleFrameCaches[1] = { StoredTangent.Tangents };
+
+						const int32 TranslationOffset = FControlRigSpaceChannelHelpers::GetTranslationChannelOffset(ControlType);
+						if (TranslationOffset != INDEX_NONE)
+						{
+							UE::MovieScene::TangentCompensation::CompensateTranslationTangents<FMovieSceneFloatChannel>(
+								Section,
+								ChannelIndex + TranslationOffset,
+								TArrayView<const FFrameNumber>(SingleFrame, 1),
+								TArrayView<const TArray<FMovieSceneConstraintTangentCacheEntry>>(SingleFrameCaches, 1),
+								StoredTangent.OldParentToWorld,
+								StoredTangent.NewParentToWorld);
+						}
+
+						const int32 RotationOffset = FControlRigSpaceChannelHelpers::GetRotationChannelOffset(ControlType);
+						if (RotationOffset != INDEX_NONE)
+						{
+							UE::MovieScene::TangentCompensation::CompensateRotationTangents<FMovieSceneFloatChannel>(
+								Section,
+								ChannelIndex + RotationOffset,
+								RotationOffset,
+								TArrayView<const FFrameNumber>(SingleFrame, 1),
+								TArrayView<const TArray<FMovieSceneConstraintTangentCacheEntry>>(SingleFrameCaches, 1),
+								StoredTangent.OldParentToWorld,
+								StoredTangent.NewParentToWorld);
+						}
+					}
 				}
 			}
 			// Fix any Rotation Channels
@@ -1434,8 +1559,23 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 								{ TimeToCompare },
 								ControlRigParentWorldTransforms, ControlWorldTransforms);
 
-							//set space to previous space value that's different.
 							const FRigElementKey ControlKey = Control->GetKey();
+
+							// Capture per-axis tangents at TimeToCompensate BEFORE writing the
+							// compensation key, so we can restore them after SetControlGlobalTransform.
+							FChannelMapInfo* pChannelIndex = nullptr;
+							FRigControlElement* ControlElement = nullptr;
+							int32 NumChannels = 0;
+							int32 ChannelIndex = 0;
+							Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, Section, Control->GetFName());
+
+							TArray<FMovieSceneConstraintTangentCacheEntry> Tangents;
+							if (pChannelIndex && ControlElement && NumChannels > 0)
+							{
+								EvaluateTangentAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, Section, TimeToCompensate, Tangents);
+							}
+
+							//set space to previous space value that's different.
 							switch (PreviousValue.SpaceType)
 							{
 								case EMovieSceneControlRigSpaceType::Parent:
@@ -1454,7 +1594,14 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 							KeyframeContext.LocalTime = TickResolution.AsSeconds(FFrameTime(TimeToCompensate));
 							{
 								UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[0], ControlRig, Control, KeyframeContext);
-							}				
+							}
+
+							// Restore the authored tangents; no parent re-routing here -- the compensation key stays in the same space, so the tangents are already correct.
+							if (pChannelIndex && ControlElement && NumChannels > 0)
+							{
+								SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, Section, TimeToCompensate, Tangents);
+							}
+
 							bDidIt = true;
 						}
 					}
@@ -1644,6 +1791,35 @@ int32 FControlRigSpaceChannelHelpers::GetNumFloatChannels(const ERigControlType 
 		break;
 	}
 	return 0;
+}
+
+int32 FControlRigSpaceChannelHelpers::GetTranslationChannelOffset(const ERigControlType InControlType)
+{
+	switch (InControlType)
+	{
+	case ERigControlType::Position:
+	case ERigControlType::Transform:
+	case ERigControlType::EulerTransform:
+	case ERigControlType::TransformNoScale:
+		return 0;
+	default:
+		return INDEX_NONE;
+	}
+}
+
+int32 FControlRigSpaceChannelHelpers::GetRotationChannelOffset(const ERigControlType InControlType)
+{
+	switch (InControlType)
+	{
+	case ERigControlType::Rotator:
+		return 0;
+	case ERigControlType::Transform:
+	case ERigControlType::EulerTransform:
+	case ERigControlType::TransformNoScale:
+		return 3;
+	default:
+		return INDEX_NONE;
+	}
 }
 
 int32 DrawExtra(FMovieSceneControlRigSpaceChannel* Channel, const UMovieSceneSection* Owner, const FSequencerChannelPaintArgs& PaintArgs, int32 LayerId)
