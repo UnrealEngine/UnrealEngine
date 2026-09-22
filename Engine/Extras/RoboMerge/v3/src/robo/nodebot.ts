@@ -809,7 +809,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return this.queuedChanges.shift()
 	}
 
-	createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string, skipAfterShelf = false): OperationResult {
+	async createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string, skipAfterShelf = false, ownerEmail?: string): Promise<OperationResult> {
 		// Ensure this is a valid request
 		// Parameter validation (should not be blank)
 		if (!owner || !workspace || !changeCl || !targetBranchName) {
@@ -852,11 +852,20 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { success: false, message: `Cannot create a shelf for a '${conflict.kind}' blockage in ${targetBranchName}.` }
 		}
 
+		let shelfOwner = owner
+		if (ownerEmail) {
+			const resolved = await this.p4.getUserByEmail(ownerEmail)
+			if (resolved === null) {
+				return { success: false, message: `No Perforce user found with email ${ownerEmail}` }
+			}
+			shelfOwner = resolved || owner
+		}
+
 		// Redo the merge, this time specifying the workspace to place the shelf in. For
 		// 'Shelve & Skip', also tag the change so the edge bot skips the CL once the shelf
 		// has been created successfully (see EdgeBot.performSkipAfterShelf).
 		const additionalFlags = skipAfterShelf ? ['createashelf', 'skipaftershelf'] : ['createashelf']
-		this.reconsider(owner, changeCl, {additionalFlags, workspace, targetBranchName})
+		this.reconsider(shelfOwner, changeCl, {additionalFlags, workspace, targetBranchName})
 
 		const successMessage = skipAfterShelf
 			? `Requested CL ${changeCl} successfully sent to bot for shelf creation; the merge will be skipped once the shelf is created successfully`
@@ -1348,11 +1357,18 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	// First, re-verify the stomp request
 	// If verified, we should have an integrated CL that we can now stomp.
-	async stompChanges(owner: string, changeCl: number, targetBranchName: string): Promise<OperationResult> {
+	async stompChanges(owner: string, changeCl: number, targetBranchName: string, ownerEmail?: string): Promise<OperationResult> {
 		// Ensure this is a valid request
 		// Parameter validation (should not be blank)
 		if (!owner || !changeCl || !targetBranchName) {
 			return { success: false, message: "Missing parameters for stompChanges node operation" }
+		}
+		if (ownerEmail) {
+			const resolved = await this.p4.getUserByEmail(ownerEmail)
+			if (resolved === null) {
+				return { success: false, message: `No Perforce user found with email ${ownerEmail}` }
+			}
+			owner = resolved || owner
 		}
 
 		// Reverify, but don't revert on a successful verification!

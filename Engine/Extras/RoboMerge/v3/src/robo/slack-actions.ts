@@ -25,6 +25,25 @@ export function extractHostFromSlackPayload(payload: SlackInteractivePayload): s
 	return undefined
 }
 
+async function _resolveSlackUserEmail(userId: string | undefined, who: string, dispatchContext: SlackDispatchContext): Promise<string | undefined> {
+	if (!userId || !dispatchContext.botToken || !dispatchContext.slackDomain) {
+		return undefined
+	}
+	try {
+		const slack = new Slack({ id: '', botToken: dispatchContext.botToken, userToken: '' }, dispatchContext.slackDomain, dispatchContext.logger)
+		const info = await slack.getUserInfo(userId)
+		const email = (info && info.ok && info.user && info.user.profile && info.user.profile.email) || undefined
+		if (!email) {
+			dispatchContext.logger.warn(`No Slack profile email for ${who} (${userId}); falling back to the Slack handle as a P4 user`)
+		}
+		return email
+	}
+	catch (err: any) {
+		dispatchContext.logger.warn(`Could not resolve Slack user email for ${who}: ${err}`)
+		return undefined
+	}
+}
+
 export async function dispatchSlackInteractivePayload(payload: SlackInteractivePayload, dispatchContext: SlackDispatchContext) {
 	if (payload.type === 'block_actions') {
 		return _handleSlackBlockAction(payload, dispatchContext)
@@ -116,7 +135,7 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 			if (!payload.trigger_id) {
 				return { statusCode: 400, message: 'Missing trigger_id for modal' }
 			}
-			return _openCreateShelfModal(payload.trigger_id, params, who, targetStream, dispatchContext, payload.response_url)
+			return _openCreateShelfModal(payload.trigger_id, params, who, payload.user.id, targetStream, dispatchContext, payload.response_url)
 		}
 
 		case 'shelve_and_skip': {
@@ -124,7 +143,7 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 				return { statusCode: 400, message: 'Missing trigger_id for modal' }
 			}
 			// Same workspace-picker modal as create_shelf, tagged so submission also skips the CL.
-			return _openCreateShelfModal(payload.trigger_id, params, who, targetStream, dispatchContext, payload.response_url, true)
+			return _openCreateShelfModal(payload.trigger_id, params, who, payload.user.id, targetStream, dispatchContext, payload.response_url, true)
 		}
 
 		default:
@@ -156,7 +175,7 @@ async function _handleCreateShelfSubmit(payload: SlackInteractivePayload, view: 
 		return { statusCode: 400, message: 'Invalid private_metadata JSON' }
 	}
 
-	const { bot, branch, cl, target, edge, skipAfterShelf } = params
+	const { bot, branch, cl, target, edge, skipAfterShelf, whoEmail } = params
 	const who = payload.user.name
 
 	const values = view.state.values
@@ -184,7 +203,7 @@ async function _handleCreateShelfSubmit(payload: SlackInteractivePayload, view: 
 	const acknowledgeSelected = !skipAfterShelf && (((values['acknowledge_block'] as any)?.['acknowledge_checkbox']?.selected_options as any[] | undefined)
 		?.some((o: any) => o.value === 'acknowledge') ?? false)
 
-	const opQuery: any = { who, cl: String(cl), target, workspace }
+	const opQuery: any = { who, whoEmail, cl: String(cl), target, workspace }
 	if (skipAfterShelf) {
 		opQuery.skipAfterShelf = 'true'
 	}
@@ -277,19 +296,22 @@ async function _handleStompConfirmSubmit(payload: SlackInteractivePayload, view:
 
 	postFollowup(`Verifying stomp of CL ${cl} → ${target}...`)
 
-	dispatchContext.sendMessage('doNodeOp', [bot, branch, 'stompchanges', { who, cl: String(cl), target }])
-		.then((result: any) => {
-			if (result && result.statusCode === 200) {
-				let msg = `:white_check_mark: Stomp of CL ${cl} → ${target} validated and queued for merge.`
-				if (result.partialMessage) {
-					msg += `\n:warning: ${result.partialMessage}`
-				}
-				postFollowup(msg)
+	;(async () => {
+		const whoEmail = await _resolveSlackUserEmail(userId, who, dispatchContext)
+		const query: any = { who, whoEmail, cl: String(cl), target }
+
+		const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'stompchanges', query])
+		if (result && result.statusCode === 200) {
+			let msg = `:white_check_mark: Stomp of CL ${cl} → ${target} validated and queued for merge.`
+			if (result.partialMessage) {
+				msg += `\n:warning: ${result.partialMessage}`
 			}
-			else {
-				postFollowup(`:x: Stomp of CL ${cl} → ${target} failed: ${result?.message || 'unknown error'}`)
-			}
-		})
+			postFollowup(msg)
+		}
+		else {
+			postFollowup(`:x: Stomp of CL ${cl} → ${target} failed: ${result?.message || 'unknown error'}`)
+		}
+	})()
 		.catch((err: any) => {
 			dispatchContext.logger.error(`Stomp dispatch error for CL ${cl} → ${target}: ${err}`)
 			postFollowup(`:x: Stomp of CL ${cl} → ${target} errored: ${err?.toString?.() || err}`)
@@ -327,22 +349,8 @@ async function _handleApproveConfirmSubmit(payload: SlackInteractivePayload, vie
 	// the approver check (approver filters are P4-name based; Slack handles may differ).
 	// Run the resolve + dispatch in the background so the modal ACKs within Slack's 3s deadline.
 	;(async () => {
-		let whoEmail: string | undefined
-		try {
-			if (userId && dispatchContext.botToken && dispatchContext.slackDomain) {
-				const slack = new Slack({ id: '', botToken: dispatchContext.botToken, userToken: '' }, dispatchContext.slackDomain, dispatchContext.logger)
-				const info = await slack.getUserInfo(userId)
-				whoEmail = (info && info.ok && info.user && info.user.profile && info.user.profile.email) || undefined
-			}
-		}
-		catch (err: any) {
-			dispatchContext.logger.warn(`Approve: could not resolve Slack user email for ${who}: ${err}`)
-		}
-
-		const query: any = { who, cl: String(cl), target }
-		if (whoEmail) {
-			query.whoEmail = whoEmail
-		}
+		const whoEmail = await _resolveSlackUserEmail(userId, who, dispatchContext)
+		const query: any = { who, whoEmail, cl: String(cl), target }
 
 		const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'approve', query])
 		if (!result || result.statusCode !== 200) {
@@ -431,19 +439,8 @@ async function _openApproveFlow(triggerId: string, params: any, dispatchContext:
 		let evaluated = false
 		let info: any = { membership: 'nonmember', description: '' }
 		try {
-			let whoEmail: string | undefined
-			try {
-				const ui = await slack.getUserInfo(userId)
-				whoEmail = (ui && ui.ok && ui.user && ui.user.profile && ui.user.profile.email) || undefined
-			}
-			catch (err: any) {
-				dispatchContext.logger.warn(`Approve: could not resolve Slack user email for ${who}: ${err}`)
-			}
-
-			const query: any = { who, target: params.target }
-			if (whoEmail) {
-				query.whoEmail = whoEmail
-			}
+			const whoEmail = await _resolveSlackUserEmail(userId, who, dispatchContext)
+			const query: any = { who, whoEmail, target: params.target }
 			const result = await dispatchContext.sendMessage('doNodeOp', [params.bot, params.branch, 'approveinfo', query])
 			if (result && result.statusCode === 200) {
 				try { info = JSON.parse(result.message); evaluated = true } catch (e) { /* leave defaults */ }
@@ -543,187 +540,255 @@ async function _openStompConfirmModal(triggerId: string, params: BlockageNodeOpP
 	return result?.ok ? { statusCode: 200, message: '' } : { statusCode: 500, message: `Failed to open modal: ${result?.error}` }
 }
 
-async function _openCreateShelfModal(triggerId: string, params: any, who: string, targetStream: string | undefined, dispatchContext: SlackDispatchContext, responseUrl?: string, skipAfterShelf = false) {
+async function _openCreateShelfModal(triggerId: string, params: any, who: string, userId: string | undefined, targetStream: string | undefined, dispatchContext: SlackDispatchContext, responseUrl?: string, skipAfterShelf = false) {
 	if (!dispatchContext.botToken || !dispatchContext.slackDomain) {
 		return { statusCode: 500, message: 'Slack not configured for modal' }
 	}
 
 	const { cl, target } = params
+	const modalTitle = skipAfterShelf ? 'Shelve & Skip' : 'Create Shelf'
 
 	dispatchContext.logger.info(`_openCreateShelfModal: user='${who}', CL=${cl}, target='${target}', targetStream='${targetStream}', skipAfterShelf=${skipAfterShelf}`)
-
-	const workspacesResult = await dispatchContext.sendMessage('getWorkspaces', [who, ''])
-	const allWorkspaces: Array<{client: string, Stream?: string}> = workspacesResult?.data ?? []
-	dispatchContext.logger.info(`_openCreateShelfModal: getWorkspaces returned ${allWorkspaces.length} total workspaces for user='${who}'`)
-
-	// Slack option text must be ≤ 75 chars; option value must be ≤ 150 chars.
-	const truncateLabel = (label: string) =>
-		label.length <= 75 ? label : label.substring(0, 72) + '...'
-
-	const makeClientOption = (ws: {client: string}) => ({
-		text: { type: 'plain_text', text: truncateLabel(ws.client) },
-		value: ws.client.length > 150 ? ws.client.substring(0, 150) : ws.client
-	})
-
-	// For inexact matches, always show "client (stream-local)" where stream-local is the stream
-	// name with the shared depot prefix stripped — the depot is shown in the group label instead.
-	const makeInexactOption = (ws: {client: string, Stream?: string}, depotPath: string) => {
-		const streamLocal = ws.Stream ? ws.Stream.replace(depotPath, '') : ws.Stream ?? ''
-		const label = streamLocal ? `${ws.client} (${streamLocal})` : ws.client
-		return {
-			text: { type: 'plain_text', text: truncateLabel(label) },
-			value: ws.client.length > 150 ? ws.client.substring(0, 150) : ws.client
-		}
-	}
-
-	// Sort alphabetically within each category (mirrors the web UI)
-	const sorted = [...allWorkspaces].sort((a, b) => a.client.localeCompare(b.client))
-
-	// Categorise workspaces the same way the web UI does:
-	//   exact   — Stream matches targetStream exactly  (shown first, bold on web)
-	//   inexact — Stream shares the same depot path    (shown second)
-	//   plain   — no Stream field                      (shown when no targetStream)
-	let exactOptions: ReturnType<typeof makeClientOption>[] = []
-	let inexactOptions: ReturnType<typeof makeInexactOption>[] = []
-	let plainOptions: ReturnType<typeof makeClientOption>[] = []
-	let depotPath = ''
-
-	if (targetStream) {
-		const depotPathMatch = targetStream.match(/(\/\/[\w\-]+\/)/)
-		depotPath = depotPathMatch ? depotPathMatch[0] : ''
-		for (const ws of sorted) {
-			if (!ws.Stream) continue
-			if (ws.Stream === targetStream) {
-				// Exact match — stream shown in group label, omit it from individual options
-				exactOptions.push(makeClientOption(ws))
-			} else if (depotPath && ws.Stream.startsWith(depotPath)) {
-				inexactOptions.push(makeInexactOption(ws, depotPath))
-			}
-		}
-	} else {
-		for (const ws of sorted) {
-			if (!ws.Stream) {
-				plainOptions.push(makeClientOption(ws))
-			}
-		}
-	}
-
-	// Build the select element — use option_groups when there are multiple categories
-	// so the grouping is visible in the dropdown (mirrors web UI radio button sections).
-	const totalOptions = exactOptions.length + inexactOptions.length + plainOptions.length
-	if (totalOptions === 0) {
-		const msg = allWorkspaces.length === 0
-			? `No workspaces found for user '${who}'. Please use the web UI to create a shelf.`
-			: `No workspaces matching stream '${targetStream}' found for user '${who}'. Please use the web UI to create a shelf.`
-		dispatchContext.logger.warn(`_openCreateShelfModal: ${msg}`)
-		if (responseUrl) {
-			request.post({ url: responseUrl, body: JSON.stringify({ replace_original: false, response_type: 'ephemeral', text: `:warning: ${msg}` }), contentType: 'application/json' }).catch(() => { /* best-effort */ })
-		}
-		return { statusCode: 200, message: msg }
-	}
-
-	// Group label for exact matches — include the stream name since individual options omit it.
-	// Slack group labels are also capped at 75 chars.
-	const exactGroupLabel = truncateLabel(targetStream ? `Matching workspaces (${targetStream})` : 'Matching workspaces')
-
-	let selectElement: any
-	if (exactOptions.length > 0 && inexactOptions.length > 0) {
-		// Two distinct groups — use option_groups so the headers are visible
-		selectElement = {
-			type: 'static_select',
-			action_id: 'workspace_select',
-			placeholder: { type: 'plain_text', text: 'Select a workspace' },
-			option_groups: [
-				{ label: { type: 'plain_text', text: exactGroupLabel }, options: exactOptions.slice(0, 50) },
-				{ label: { type: 'plain_text', text: truncateLabel(`Other workspaces in this depot (${depotPath})`) }, options: inexactOptions.slice(0, 50) }
-			]
-		}
-	} else if (exactOptions.length > 0) {
-		// Only exact matches — single group with stream name in header, options are client-name only
-		selectElement = {
-			type: 'static_select',
-			action_id: 'workspace_select',
-			placeholder: { type: 'plain_text', text: 'Select a workspace' },
-			option_groups: [
-				{ label: { type: 'plain_text', text: exactGroupLabel }, options: exactOptions.slice(0, 100) }
-			]
-		}
-	} else {
-		// Only inexact or plain workspaces — flat options list
-		const flat = [...inexactOptions, ...plainOptions].slice(0, 100)
-		selectElement = {
-			type: 'static_select',
-			action_id: 'workspace_select',
-			placeholder: { type: 'plain_text', text: 'Select a workspace' },
-			options: flat
-		}
-	}
-
-	// Tag the modal's private_metadata so the submit handler knows to also skip after shelving.
-	const modalParams = skipAfterShelf ? { ...params, skipAfterShelf: true } : params
-
-	const blocks: any[] = [{
-		type: 'section',
-		text: {
-			type: 'mrkdwn',
-			text: skipAfterShelf
-				? `Select workspace to create shelf for CL ${cl} → *${target}*.\nThe merge will be skipped once the shelf is created successfully.`
-				: `Select workspace to create shelf for CL ${cl} → *${target}*`
-		}
-	}, {
-		type: 'input',
-		block_id: 'workspace_block',
-		label: { type: 'plain_text', text: 'Workspace' },
-		element: selectElement
-	}]
-
-	// The acknowledge checkbox is irrelevant for Shelve & Skip; skipping unblocks the edge anyway.
-	if (!skipAfterShelf) {
-		blocks.push({
-			type: 'input',
-			block_id: 'acknowledge_block',
-			optional: true,
-			label: { type: 'plain_text', text: ' ' },
-			element: {
-				type: 'checkboxes',
-				action_id: 'acknowledge_checkbox',
-				initial_options: [{
-					text: { type: 'plain_text', text: 'Acknowledge conflict on successful shelf creation' },
-					value: 'acknowledge'
-				}],
-				options: [{
-					text: { type: 'plain_text', text: 'Acknowledge conflict on successful shelf creation' },
-					value: 'acknowledge'
-				}]
-			}
-		})
-	}
-
-	const modal = {
-		type: 'modal',
-		callback_id: 'create_shelf_modal',
-		title: { type: 'plain_text', text: skipAfterShelf ? 'Shelve & Skip' : 'Create Shelf' },
-		submit: { type: 'plain_text', text: skipAfterShelf ? 'Shelve & Skip' : 'Create Shelf' },
-		close: { type: 'plain_text', text: 'Cancel' },
-		private_metadata: JSON.stringify(modalParams),
-		blocks
-	}
 
 	const slack = new Slack(
 		{ id: '', botToken: dispatchContext.botToken, userToken: '' },
 		dispatchContext.slackDomain,
 		dispatchContext.logger
 	)
-	const modalResult = await slack.openModal(triggerId, modal)
-	if (modalResult && modalResult.ok) {
-		dispatchContext.logger.info(`_openCreateShelfModal: modal opened successfully for user='${who}', CL=${cl}`)
-		return { statusCode: 200, message: '' }
+
+	const postEphemeral = (text: string) => {
+		if (responseUrl) {
+			request.post({ url: responseUrl, body: JSON.stringify({ replace_original: false, response_type: 'ephemeral', text }), contentType: 'application/json' }).catch(() => { /* best-effort */ })
+		}
 	}
-	const errDetail = modalResult?.error ?? 'unknown error'
-	const errMessages = modalResult?.response_metadata?.messages
-	dispatchContext.logger.error(`_openCreateShelfModal: views.open failed for user='${who}', CL=${cl}: ${errDetail}${errMessages ? ' — ' + JSON.stringify(errMessages) : ''}`)
-	if (responseUrl) {
-		request.post({ url: responseUrl, body: JSON.stringify({ replace_original: false, response_type: 'ephemeral', text: `:x: Failed to open Create Shelf dialog: ${errDetail}` }), contentType: 'application/json' }).catch(() => { /* best-effort */ })
+
+	// The trigger_id expires a few seconds after the click, and resolving the user's P4
+	// identity then listing their workspaces can take longer than that. Claim the trigger
+	// with a placeholder now and fill in the picker with views.update, as the approve flow
+	// does. Only this open has to beat the trigger window.
+	const openResult = await slack.openModal(triggerId, _createShelfMessageView(modalTitle, `Finding your workspaces for CL ${cl}...`))
+	if (!openResult || !openResult.ok) {
+		const errDetail = openResult?.error ?? 'unknown error'
+		const errMessages = openResult?.response_metadata?.messages
+		dispatchContext.logger.error(`_openCreateShelfModal: views.open failed for user='${who}', CL=${cl}: ${errDetail}${errMessages ? ' - ' + JSON.stringify(errMessages) : ''}`)
+		postEphemeral(`:x: Failed to open ${modalTitle} dialog: ${errDetail}`)
+		return { statusCode: 500, message: `Failed to open modal: ${errDetail}` }
 	}
-	return { statusCode: 500, message: `Failed to open modal: ${errDetail}` }
+	const viewId = openResult.view && openResult.view.id
+
+	;(async () => {
+		// Anything that stops the flow before the picker is ready gets shown in the modal the
+		// user is already looking at.
+		const showMessage = async (text: string) => {
+			if (viewId) {
+				await slack.updateModal(viewId, _createShelfMessageView(modalTitle, text))
+			}
+			else {
+				postEphemeral(text)
+			}
+		}
+
+		// The workspaces belong to the P4 user, not the Slack handle, so list them by email.
+		const whoEmail = await _resolveSlackUserEmail(userId, who, dispatchContext)
+
+		const workspacesResult = await dispatchContext.sendMessage('getWorkspaces', [who, '', whoEmail])
+		if (workspacesResult && workspacesResult.statusCode !== 200) {
+			// Most likely the email doesn't match any P4 user, so say so rather than claiming
+			// the user has no workspaces.
+			dispatchContext.logger.warn(`_openCreateShelfModal: getWorkspaces failed for user='${who}': ${workspacesResult.message}`)
+			await showMessage(`:warning: ${workspacesResult.message}`)
+			return
+		}
+		const allWorkspaces: Array<{client: string, Stream?: string}> = workspacesResult?.data ?? []
+		dispatchContext.logger.info(`_openCreateShelfModal: getWorkspaces returned ${allWorkspaces.length} total workspaces for user='${who}'${whoEmail ? ` (${whoEmail})` : ''}`)
+
+		// Slack option text must be ≤ 75 chars; option value must be ≤ 150 chars.
+		const truncateLabel = (label: string) =>
+			label.length <= 75 ? label : label.substring(0, 72) + '...'
+
+		const makeClientOption = (ws: {client: string}) => ({
+			text: { type: 'plain_text', text: truncateLabel(ws.client) },
+			value: ws.client.length > 150 ? ws.client.substring(0, 150) : ws.client
+		})
+
+		// For inexact matches, always show "client (stream-local)" where stream-local is the stream
+		// name with the shared depot prefix stripped — the depot is shown in the group label instead.
+		const makeInexactOption = (ws: {client: string, Stream?: string}, depotPath: string) => {
+			const streamLocal = ws.Stream ? ws.Stream.replace(depotPath, '') : ws.Stream ?? ''
+			const label = streamLocal ? `${ws.client} (${streamLocal})` : ws.client
+			return {
+				text: { type: 'plain_text', text: truncateLabel(label) },
+				value: ws.client.length > 150 ? ws.client.substring(0, 150) : ws.client
+			}
+		}
+
+		// Sort alphabetically within each category (mirrors the web UI)
+		const sorted = [...allWorkspaces].sort((a, b) => a.client.localeCompare(b.client))
+
+		// Categorise workspaces the same way the web UI does:
+		//   exact   — Stream matches targetStream exactly  (shown first, bold on web)
+		//   inexact — Stream shares the same depot path    (shown second)
+		//   plain   — no Stream field                      (shown when no targetStream)
+		let exactOptions: ReturnType<typeof makeClientOption>[] = []
+		let inexactOptions: ReturnType<typeof makeInexactOption>[] = []
+		let plainOptions: ReturnType<typeof makeClientOption>[] = []
+		let depotPath = ''
+
+		if (targetStream) {
+			const depotPathMatch = targetStream.match(/(\/\/[\w\-]+\/)/)
+			depotPath = depotPathMatch ? depotPathMatch[0] : ''
+			for (const ws of sorted) {
+				if (!ws.Stream) continue
+				if (ws.Stream === targetStream) {
+					// Exact match — stream shown in group label, omit it from individual options
+					exactOptions.push(makeClientOption(ws))
+				} else if (depotPath && ws.Stream.startsWith(depotPath)) {
+					inexactOptions.push(makeInexactOption(ws, depotPath))
+				}
+			}
+		} else {
+			for (const ws of sorted) {
+				if (!ws.Stream) {
+					plainOptions.push(makeClientOption(ws))
+				}
+			}
+		}
+
+		// Build the select element — use option_groups when there are multiple categories
+		// so the grouping is visible in the dropdown (mirrors web UI radio button sections).
+		const totalOptions = exactOptions.length + inexactOptions.length + plainOptions.length
+		if (totalOptions === 0) {
+			const whoDesc = whoEmail ? `'${who}' (${whoEmail})` : `'${who}'`
+			const msg = allWorkspaces.length === 0
+				? `No workspaces found for user ${whoDesc}. Please use the web UI to create a shelf.`
+				: `No workspaces matching stream '${targetStream}' found for user ${whoDesc}. Please use the web UI to create a shelf.`
+			dispatchContext.logger.warn(`_openCreateShelfModal: ${msg}`)
+			await showMessage(`:warning: ${msg}`)
+			return
+		}
+
+		// Group label for exact matches — include the stream name since individual options omit it.
+		// Slack group labels are also capped at 75 chars.
+		const exactGroupLabel = truncateLabel(targetStream ? `Matching workspaces (${targetStream})` : 'Matching workspaces')
+
+		let selectElement: any
+		if (exactOptions.length > 0 && inexactOptions.length > 0) {
+			// Two distinct groups — use option_groups so the headers are visible
+			selectElement = {
+				type: 'static_select',
+				action_id: 'workspace_select',
+				placeholder: { type: 'plain_text', text: 'Select a workspace' },
+				option_groups: [
+					{ label: { type: 'plain_text', text: exactGroupLabel }, options: exactOptions.slice(0, 50) },
+					{ label: { type: 'plain_text', text: truncateLabel(`Other workspaces in this depot (${depotPath})`) }, options: inexactOptions.slice(0, 50) }
+				]
+			}
+		} else if (exactOptions.length > 0) {
+			// Only exact matches — single group with stream name in header, options are client-name only
+			selectElement = {
+				type: 'static_select',
+				action_id: 'workspace_select',
+				placeholder: { type: 'plain_text', text: 'Select a workspace' },
+				option_groups: [
+					{ label: { type: 'plain_text', text: exactGroupLabel }, options: exactOptions.slice(0, 100) }
+				]
+			}
+		} else {
+			// Only inexact or plain workspaces — flat options list
+			const flat = [...inexactOptions, ...plainOptions].slice(0, 100)
+			selectElement = {
+				type: 'static_select',
+				action_id: 'workspace_select',
+				placeholder: { type: 'plain_text', text: 'Select a workspace' },
+				options: flat
+			}
+		}
+
+		// Carry the resolved email in private_metadata (Slack echoes it back untouched on submit)
+		// so the submit handler can act as the same P4 user without another users.info call.
+		// Tag it so the submit handler knows to also skip after shelving.
+		const modalParams: any = { ...params, whoEmail }
+		if (skipAfterShelf) {
+			modalParams.skipAfterShelf = true
+		}
+
+		const blocks: any[] = [{
+			type: 'section',
+			text: {
+				type: 'mrkdwn',
+				text: skipAfterShelf
+					? `Select workspace to create shelf for CL ${cl} → *${target}*.\nThe merge will be skipped once the shelf is created successfully.`
+					: `Select workspace to create shelf for CL ${cl} → *${target}*`
+			}
+		}, {
+			type: 'input',
+			block_id: 'workspace_block',
+			label: { type: 'plain_text', text: 'Workspace' },
+			element: selectElement
+		}]
+
+		// The acknowledge checkbox is irrelevant for Shelve & Skip; skipping unblocks the edge anyway.
+		if (!skipAfterShelf) {
+			blocks.push({
+				type: 'input',
+				block_id: 'acknowledge_block',
+				optional: true,
+				label: { type: 'plain_text', text: ' ' },
+				element: {
+					type: 'checkboxes',
+					action_id: 'acknowledge_checkbox',
+					initial_options: [{
+						text: { type: 'plain_text', text: 'Acknowledge conflict on successful shelf creation' },
+						value: 'acknowledge'
+					}],
+					options: [{
+						text: { type: 'plain_text', text: 'Acknowledge conflict on successful shelf creation' },
+						value: 'acknowledge'
+					}]
+				}
+			})
+		}
+
+		const modal = {
+			type: 'modal',
+			callback_id: 'create_shelf_modal',
+			title: { type: 'plain_text', text: modalTitle },
+			submit: { type: 'plain_text', text: modalTitle },
+			close: { type: 'plain_text', text: 'Cancel' },
+			private_metadata: JSON.stringify(modalParams),
+			blocks
+		}
+
+		if (!viewId) {
+			// views.open worked but gave us nothing to update, so the placeholder would sit
+			// there forever. Ask the user to click again.
+			dispatchContext.logger.warn(`_openCreateShelfModal: views.open returned no view id for CL ${cl}`)
+			postEphemeral(`Could not show the workspace list for CL ${cl}. Please click ${modalTitle} again.`)
+			return
+		}
+
+		const modalResult = await slack.updateModal(viewId, modal)
+		if (modalResult && modalResult.ok) {
+			dispatchContext.logger.info(`_openCreateShelfModal: workspace picker shown for user='${who}', CL=${cl}`)
+			return
+		}
+		const errDetail = modalResult?.error ?? 'unknown error'
+		const errMessages = modalResult?.response_metadata?.messages
+		dispatchContext.logger.error(`_openCreateShelfModal: views.update failed for user='${who}', CL=${cl}: ${errDetail}${errMessages ? ' - ' + JSON.stringify(errMessages) : ''}`)
+		postEphemeral(`:x: Failed to show the ${modalTitle} workspace list: ${errDetail}`)
+	})().catch((err: any) => dispatchContext.logger.error(`_openCreateShelfModal: error preparing the workspace picker for CL ${cl}: ${err}`))
+
+	return { statusCode: 200, message: '' }
+}
+
+// Close-only modal: the placeholder shown while the workspace list is being built, and
+// anything that stops the flow before the picker can be shown.
+function _createShelfMessageView(title: string, text: string) {
+	return {
+		type: 'modal',
+		callback_id: 'create_shelf_message_modal',
+		title: { type: 'plain_text', text: title },
+		close: { type: 'plain_text', text: 'Close' },
+		blocks: [{ type: 'section', text: { type: 'mrkdwn', text } }]
+	}
 }
