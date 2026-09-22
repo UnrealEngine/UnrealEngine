@@ -8208,7 +8208,7 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				int32 FoundMaterialSlotIndex = INDEX_NONE;
+				TArray<int32> FoundMaterialSlotIndexes;
 
 				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
 				if (SkeletalMesh)
@@ -8218,7 +8218,8 @@ namespace UE::Mutable::Private
 						// Target the material slot by index.
 						if (SkeletalMesh->MaterialSlotMaterials.IsValidIndex(Args.MaterialSlotIndex))
 						{
-							FoundMaterialSlotIndex = Args.MaterialSlotIndex;
+							FoundMaterialSlotIndexes.Reserve(1);
+							FoundMaterialSlotIndexes.Add(Args.MaterialSlotIndex);
 						}
 						else
 						{
@@ -8228,31 +8229,39 @@ namespace UE::Mutable::Private
 					else
 					{
 						// Target the material slot by name.
-						FName MaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
-
-						FoundMaterialSlotIndex = SkeletalMesh->MaterialSlotNames.IndexOfByPredicate(
-						[MaterialSlotName](const FName& Name)
+						const FName TargetMaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
+						
+						const int32 SkeletalMeshMaterialSlotsCount = SkeletalMesh->MaterialSlotNames.Num();
+						FoundMaterialSlotIndexes.Reserve(SkeletalMeshMaterialSlotsCount);
+						
+						for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < SkeletalMeshMaterialSlotsCount; ++MaterialSlotIndex)
 						{
-							return MaterialSlotName == Name;
-						});
+							const FName SkeletalMeshMaterialSlotName = SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
+							if (TargetMaterialSlotName == SkeletalMeshMaterialSlotName)
+							{
+								FoundMaterialSlotIndexes.Add(MaterialSlotIndex);
+							}
+						}
 
-						if (FoundMaterialSlotIndex == INDEX_NONE)
+						if (FoundMaterialSlotIndexes.Num() == 0)
 						{
-							GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot [%s] not found."), *MaterialSlotName.ToString());
+							GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot name [%s] not found."), *TargetMaterialSlotName.ToString());
 						}
 					}
 				}
 
-				if (FoundMaterialSlotIndex != INDEX_NONE)
+				if (FoundMaterialSlotIndexes.Num() > 0)
 				{
 					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 					
-					check(Result->MaterialSlotMaterials.IsValidIndex(FoundMaterialSlotIndex));
-					
 					const FCacheAddress NewMaterialAddress(Args.NewMaterial, Item.ExecutionIndex, 0, static_cast<FScheduledOp::EType>(Item.Type));
-
-					Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FCacheAddress>(NewMaterialAddress);
-
+					
+					for (const int32& FoundMaterialSlotIndex : FoundMaterialSlotIndexes)
+					{
+						check(Result->MaterialSlotMaterials.IsValidIndex(FoundMaterialSlotIndex));
+						Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FCacheAddress>(NewMaterialAddress);
+					}
+					
 					StoreSkeletalMesh(Item, Result);
 				}
 				else
