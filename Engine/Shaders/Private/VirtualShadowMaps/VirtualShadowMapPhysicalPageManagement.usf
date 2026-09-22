@@ -586,10 +586,12 @@ struct FClearPageTableWorker
 					BRANCH
 					if (SampleStride == 2u)
 					{
-						OutDestBuffer[PageOffset.GetResourceAddress() * 2u + uint2(0u, 0u)] = ClearValue;
-						OutDestBuffer[PageOffset.GetResourceAddress() * 2u + uint2(1u, 0u)] = ClearValue;
-						OutDestBuffer[PageOffset.GetResourceAddress() * 2u + uint2(0u, 1u)] = ClearValue;
-						OutDestBuffer[PageOffset.GetResourceAddress() * 2u + uint2(1u, 1u)] = ClearValue;
+						const uint LevelDim = LoopEndXY;
+						const uint2 QuadrantBase = LevelOffset.LevelTexelOffset * 2u + uint2(PageX, PageY);
+						OutDestBuffer[QuadrantBase + uint2(0u, 0u)] = ClearValue;
+						OutDestBuffer[QuadrantBase + uint2(LevelDim, 0u)] = ClearValue;
+						OutDestBuffer[QuadrantBase + uint2(0u, LevelDim)] = ClearValue;
+						OutDestBuffer[QuadrantBase + uint2(LevelDim, LevelDim)] = ClearValue;
 #if HAS_MIP_LEVELS
 
 #define DO_MIP_LEVEL(_HLevel_) ClearMip(OutDestBufferMips_##_HLevel_,_HLevel_ + 1, LevelOffset, uint2(PageX, PageY), 2u, MipLevel)
