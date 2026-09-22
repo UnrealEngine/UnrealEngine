@@ -893,9 +893,24 @@ namespace UE::UsdGeomMeshConversion::Private
 		// It's important to emit the polygons exactly in the order that they are in MeshDescription.Polygons() here,
 		// because down below when emitting material assignment and UsdGeomSubsets, we'll fetch the indices of these
 		// polygons when iterating over the polygon groups, and they are also meant to match the polygon order within
-		// MeshDescription.Polygons()
+		// MeshDescription.Polygons().
+		//
+		// Note that we can't just use the FPolygonID values as the emitted USD face indices, because the polygon
+		// container can be sparse (e.g. the USD translator triangulates quads/ngons by creating new triangles and then
+		// deleting the original polygons, leaving a gap of stale IDs at the start of the container). We must map from
+		// FPolygonID to the index the face actually ends up at in the faceVertexCounts/faceVertexIndices arrays instead
+		TArray<int32> PolygonIDToFaceIndex;
+		PolygonIDToFaceIndex.SetNumUninitialized(MeshDescription.Polygons().GetArraySize());
+		for (int32& FaceIndex : PolygonIDToFaceIndex)
+		{
+			FaceIndex = INDEX_NONE;
+		}
+
+		int32 NextFaceIndex = 0;
 		for (FPolygonID PolygonID : MeshDescription.Polygons().GetElementIDs())
 		{
+			PolygonIDToFaceIndex[PolygonID.GetValue()] = NextFaceIndex++;
+
 			TArray<FVertexInstanceID> PolygonVertexInstances = MeshDescription.GetPolygonPerimeterVertexInstances(PolygonID);
 			FaceVertexCounts.push_back(static_cast<int>(PolygonVertexInstances.Num()));
 
@@ -1025,7 +1040,13 @@ namespace UE::UsdGeomMeshConversion::Private
 					pxr::VtArray<int> IndicesAttrValue;
 					for (const FPolygonID& PolygonID : MeshDescription.GetPolygonGroupPolygonIDs(PolygonGroupID))
 					{
-						IndicesAttrValue.push_back(static_cast<int>(PolygonID.GetValue()));
+						const int32 FaceIndex = PolygonIDToFaceIndex.IsValidIndex(PolygonID.GetValue())
+												 ? PolygonIDToFaceIndex[PolygonID.GetValue()]
+												 : INDEX_NONE;
+						if (ensure(FaceIndex != INDEX_NONE))
+						{
+							IndicesAttrValue.push_back(static_cast<int>(FaceIndex));
+						}
 					}
 
 					pxr::UsdAttribute IndicesAttr = GeomSubsetSchema.CreateIndicesAttr();
