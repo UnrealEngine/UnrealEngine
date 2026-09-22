@@ -16,8 +16,17 @@ type Success = 'failed' | 'succeeded'
 
 // deliberately not much in here - assuming stream for the moment
 export class Node {
-	constructor(public stream: Stream, public serverID?: string) // of form //x[/x]*
+	// `stream` is the branch rootPath minus '/...', so for a streamSubpath node it includes
+	// the subpath. `streamRoot` is the branch's actual stream, which is what a merge maps by
+	// (integrate -S/-P, and transfer()); it is undefined for classic-depot nodes defined by
+	// rootPath, where the rootPath is the mapping root.
+	constructor(public stream: Stream, public serverID?: string, public streamRoot?: string) // of form //x[/x]*
 	{}
+
+	// Prefix a merge maps this node's files by, at any stream depth.
+	get mergeRoot(): string {
+		return this.streamRoot || this.stream
+	}
 
 	offerDebugName(name: string) {
 		this._debugName = this._debugName || name
@@ -127,7 +136,8 @@ export class Graph {
 	findOrCreateStreamNode(depotPath: string | Branch) {
 		const branchId = makeBranchId(depotPath)
 		const server = (depotPath as Branch).config?.streamServer
-		return setDefault(this.streamNodes, branchId, new Node(branchId, server))
+		const streamRoot = (depotPath as Branch).stream
+		return setDefault(this.streamNodes, branchId, new Node(branchId, server, streamRoot))
 	}
 
 	findNodeForStream(depotPath: string | Branch, partialMatchPath?: string) {
