@@ -38,6 +38,7 @@ class FStructOnScope;
 class UToolMenu;
 class FControlRigBaseEditor;
 class FControlRigPreviewMeshRefreshOverlayModel;
+class UModularRigArrayConnectorBlankRowStore;
 
 struct FControlRigEditorModes
 {
@@ -105,6 +106,8 @@ public:
 	virtual bool& GetSuspendDetailsPanelRefreshFlag() = 0;
 	virtual EControlRigReplayPlaybackMode GetReplayPlaybackMode() const = 0;
 	virtual TArray<FName> GetSelectedModules() const = 0;
+
+	virtual UModularRigArrayConnectorBlankRowStore* GetArrayConnectorBlankRowStore() = 0;
 
 	virtual void RefreshDetailView() = 0;
 	virtual FVector2D ComputePersonaProjectedScreenPos(const FVector& InWorldPos, bool bClampToScreenRectangle = false) = 0;
@@ -195,6 +198,8 @@ public:
 	UE_DEPRECATED(5.7, "Use GetControlRigAssetInterface instead")
 	virtual UControlRigBlueprint* GetControlRigBlueprint() const override;
 	virtual FControlRigAssetInterfacePtr GetControlRigAssetInterface() const override;
+
+	virtual UModularRigArrayConnectorBlankRowStore* GetArrayConnectorBlankRowStore() override;
 
 protected:
 	void InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMEditorAssetInterfacePtr InRigVMBlueprint);
@@ -561,6 +566,7 @@ protected:
 	uint32 LastDisplayedTopologyHash;
 
 	TStrongObjectPtr<UControlRigReplay> ReplayStrongPtr;
+	TStrongObjectPtr<UModularRigArrayConnectorBlankRowStore> ArrayConnectorBlankRowStore;
 
 	TWeakObjectPtr<const URigVMUnitNode> DirectManipulationSubject;
 	TArray<TSharedPtr<FString>> DirectManipulationTextList;

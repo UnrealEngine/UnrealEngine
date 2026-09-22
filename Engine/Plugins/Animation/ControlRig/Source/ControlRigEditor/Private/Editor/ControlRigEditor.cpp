@@ -131,6 +131,7 @@
 #include "Overrides/OverrideStatusDetailsObjectFilter.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/Models/ModularRigArrayConnectorBlankRowStore.h"
 #include "Editor/Promises/Derivation/RigPromiseDerivation.h"
 #include "RigVMCore/RigVM.h"
 
@@ -305,6 +306,15 @@ UControlRigBlueprint* FControlRigBaseEditor::GetControlRigBlueprint() const
 FControlRigAssetInterfacePtr FControlRigBaseEditor::GetControlRigAssetInterface() const
 {
 	return GetRigVMAssetInterface().GetObject();
+}
+
+UModularRigArrayConnectorBlankRowStore* FControlRigBaseEditor::GetArrayConnectorBlankRowStore()
+{
+	if (!ArrayConnectorBlankRowStore.IsValid())
+	{
+		ArrayConnectorBlankRowStore.Reset(NewObject<UModularRigArrayConnectorBlankRowStore>(GetTransientPackage(), NAME_None, RF_Transactional));
+	}
+	return ArrayConnectorBlankRowStore.Get();
 }
 
 UControlRig* FControlRigBaseEditor::GetControlRig() const

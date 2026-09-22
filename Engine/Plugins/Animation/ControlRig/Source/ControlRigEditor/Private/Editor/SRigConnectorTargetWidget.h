@@ -13,7 +13,9 @@
 #include "IPropertyTypeCustomization.h"
 #include "SRigConnectorTargetWidget.generated.h"
   
+class IDetailsView;
 class SRigHierarchySearchableTreeView;
+class UModularRigArrayConnectorBlankRowStore;
 struct FRigHierarchyTreeDelegates;
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigConnectorTargetWidget_SetTarget, FRigElementKey);
@@ -127,7 +129,11 @@ private:
 	void HandleTargetsChangedInClient(TArray<FRigElementKey> InTargets);
 	void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
 	void OnPropertyChanged();
+	void OnBlankRowsChanged();
 	TSharedRef<IPropertyTypeCustomization> GetRigElementKeyCustomization() const;
+
+	TArray<FRigElementKey> BuildDisplayRows(const TArray<FRigElementKey>& InTargets) const;
+	void CommitDisplayRows();
 
 	FRigElementKey GetSingleTargetKey() const;
 
@@ -137,6 +143,14 @@ private:
 	FRigConnectorTargetWidget_SetTargetArray OnSetTargetArray;
 	bool bIsArray = false;
 	FRigHierarchyTreeDelegates RigTreeDelegates;
+
+	TSharedPtr<IDetailsView> ArrayDetailsView;
+	TWeakObjectPtr<UModularRigArrayConnectorBlankRowStore> BlankRowStore;
+	FDelegateHandle BlankRowsChangedHandle;
+
+	TArray<FRigElementKey> ModelTargets;
+
+	bool bIsCommittingDisplayRows = false;
 };
 
 class FRigConnectorTargetWidgetCustomization : public IPropertyTypeCustomization

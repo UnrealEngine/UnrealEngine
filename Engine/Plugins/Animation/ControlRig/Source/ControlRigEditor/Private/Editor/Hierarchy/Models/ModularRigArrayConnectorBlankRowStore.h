@@ -17,19 +17,22 @@ struct FModularRigArrayConnectorBlankRows
 };
 
 /**
- * Transactional store of the blank (unset) rows an array connector shows in the tree view.
+ * Transactional store of the blank (unset) rows an array connector shows.
  *
  * The hierarchy model never stores None targets, so a row the user has added but not yet resolved
  * has no model entry. Those rows are held here instead, keyed by connector, addressed by display
  * index. 
  */
 UCLASS(Transient)
-class UModularRigArrayConnectorBlankRowStore 
+class UModularRigArrayConnectorBlankRowStore
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
+
+	/** Broadcast whenever a connector's blank rows changed, so every view showing them can refresh. */
+	FSimpleMulticastDelegate& OnBlankRowsChanged() { return BlankRowsChangedDelegate; }
 	/** Returns how many blank rows this connector currently holds. */
 	int32 GetBlankRowCount(const FRigElementKey& InConnectorKey) const;
 
@@ -69,8 +72,18 @@ public:
 	/** Updates the blank indices for a row removed at InDisplayIndex, dropping a blank there and shifting those above up by one. */
 	void UpdateForRemovedRow(const FRigElementKey& InConnectorKey, int32 InDisplayIndex);
 
+#if WITH_EDITOR
+	// UObject interface
+	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+#endif
+
 private:
+	/** Shifts the blank indices at or after InDisplayIndex down by one, without notifying. */
+	void ShiftBlankRowsForInsertedRow(const FRigElementKey& InConnectorKey, int32 InDisplayIndex);
+
 	/** Blank display indices for each array connector. */
 	UPROPERTY()
 	TMap<FRigElementKey, FModularRigArrayConnectorBlankRows> BlankArrayConnectorRows;
+
+	FSimpleMulticastDelegate BlankRowsChangedDelegate;
 };
