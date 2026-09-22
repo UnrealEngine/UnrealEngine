@@ -11,6 +11,7 @@
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationModule.h"
 #include "PVWindSettings.h"
+#include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "SkeletalMeshAttributes.h"
 
@@ -57,7 +58,7 @@ namespace PV::Export
 {
 	namespace Internal
 	{
-		void ZeroReductionSettings(FSkeletalMeshLODInfo& InOutLODInfo)
+		static void ZeroReductionSettings(FSkeletalMeshLODInfo& InOutLODInfo)
 		{
 			InOutLODInfo.ReductionSettings.NumOfTrianglesPercentage = 1.0f;
 			InOutLODInfo.ReductionSettings.MaxNumOfTriangles = TNumericLimits<uint32>::Max();
@@ -68,22 +69,7 @@ namespace PV::Export
 			InOutLODInfo.ReductionSettings.MaxDeviationPercentage = 0.0f;
 		}
 
-		bool IsPerLODStage(const EExportMeshStage InStage)
-		{
-			switch (InStage)
-			{
-			case EExportMeshStage::InitializingExportMesh:
-			case EExportMeshStage::CreatingSkeleton:
-			case EExportMeshStage::AddingCollision:
-			case EExportMeshStage::CombiningMeshes:
-			case EExportMeshStage::CopyingMeshDataToOutputMesh:
-				return true;
-			default:
-				return false;
-			}
-		}
-
-		float ResolveLODScreenSize(const int32 InLODIndex, const float InPreviousScreenSize)
+		static float ResolveLODScreenSize(const int32 InLODIndex, const float InPreviousScreenSize)
 		{
 			if (InLODIndex == 0)
 			{
@@ -94,29 +80,14 @@ namespace PV::Export
 			return FMath::Clamp(AutoScreenSize, 0.0f, FMath::Max(InPreviousScreenSize - 0.01f, 0.0f));
 		}
 
-		enum class EFoliageBoneMode
-		{
-			None,
-			BindToExisting,
-		};
-
-		bool AppendFoliageMeshes(
+		static bool AppendFoliageMeshes(
 			const TArray<FSoftObjectPath>& InFoliagePaths,
 			const TArray<TArray<FTransform>>& InInstanceTransforms,
-			const EFoliageBoneMode InBoneMode,
-			const TArray<TArray<int32>>* const InInstanceBoneIndices,
+			const TArray<TArray<int32>>* const InInstanceParentBones,
 			const int32 InNumInstances,
 			FPVMeshBuffer& InOutBuffer
 		)
 		{
-			if (InBoneMode == EFoliageBoneMode::BindToExisting && !InInstanceBoneIndices)
-			{
-				ensureMsgf(false, TEXT("Foliage was asked to bind to existing bones without any bone indices."));
-				return false;
-			}
-
-			const TArray<TArray<int32>>* const InInstanceParentBones =
-				InBoneMode == EFoliageBoneMode::BindToExisting ? InInstanceBoneIndices : nullptr;
 			TArray<FTransform> FoliageTransforms;
 			FoliageTransforms.Reserve(InNumInstances);
 			TArray<TSharedPtr<FMeshDescription>> FoliageMeshes;
@@ -180,7 +151,7 @@ namespace PV::Export
 			return true;
 		}
 
-		FAppendFromMeshOptions MakeLODAppendOptions(const FPVExportSource& InSource, const FPVExportLODSource& InLODSource, FPVMeshBuffer& InOutBuffer)
+		static FAppendFromMeshOptions MakeLODAppendOptions(const FPVExportSource& InSource, const FPVExportLODSource& InLODSource, FPVMeshBuffer& InOutBuffer)
 		{
 			for (const FSoftObjectPath& MaterialSlot : InSource.MaterialSlots)
 			{
@@ -195,7 +166,7 @@ namespace PV::Export
 			return Options;
 		}
 
-		int32 FindNonDenseBoneIndex(const TConstArrayView<Facades::FBoneNode> InBones)
+		static int32 FindNonDenseBoneIndex(const TConstArrayView<Facades::FBoneNode> InBones)
 		{
 			for (int32 BoneIndex = 0; BoneIndex < InBones.Num(); ++BoneIndex)
 			{
@@ -208,7 +179,7 @@ namespace PV::Export
 			return INDEX_NONE;
 		}
 
-		bool NeedsBoneFallback(const FPVExportSource& InSource)
+		static bool NeedsBoneFallback(const FPVExportSource& InSource)
 		{
 			const TArray<Facades::FBoneNode> BoneNodes = Facades::FBoneFacade(*InSource.OriginalSkeleton).GetBoneDataFromCollection();
 			if (BoneNodes.IsEmpty())
@@ -239,7 +210,7 @@ namespace PV::Export
 			return false;
 		}
 
-		bool BuildFallbackBonesAndSkinning(
+		static bool BuildFallbackBonesAndSkinning(
 			const FPVExportSource& InSource,
 			FManagedArrayCollection& OutSkeleton,
 			TArray<FPVLODData>& OutLODs,
@@ -294,57 +265,6 @@ namespace PV::Export
 
 			return true;
 		}
-	}
-
-	FPVLODProgressReporter::FPVLODProgressReporter(FExportProgressHandler& InHandler, const FStatusReportCallback& InStatusReportCallback)
-		: Handler(InHandler)
-		, StatusReportCallback(InStatusReportCallback)
-	{
-		Handler.OnExportProgressUpdate.BindRaw(this, &FPVLODProgressReporter::ReportProgress);
-	}
-
-	FPVLODProgressReporter::~FPVLODProgressReporter()
-	{
-		Handler.OnExportProgressUpdate.Unbind();
-	}
-
-	void FPVLODProgressReporter::SetNumLODs(const int32 InNumLODs)
-	{
-		NumLODs = FMath::Max(InNumLODs, 1);
-		CurrentLODIndex = FMath::Min(CurrentLODIndex, NumLODs - 1);
-	}
-
-	void FPVLODProgressReporter::BeginLOD(const int32 InLODIndex)
-	{
-		CurrentLODIndex = FMath::Clamp(InLODIndex, 0, NumLODs - 1);
-	}
-
-	void FPVLODProgressReporter::UpdateStage(const EExportMeshStage InStage, const float InInitialStageProgress)
-	{
-		Handler.UpdateStage(InStage, InInitialStageProgress);
-	}
-
-	bool FPVLODProgressReporter::UpdateStageProgress(const float InStageProgress)
-	{
-		return Handler.UpdateStageProgress(InStageProgress);
-	}
-
-	bool FPVLODProgressReporter::ReportProgress(const FText& InStageText, const float InStageProgress)
-	{
-		const bool bIsPerLODStage = Internal::IsPerLODStage(Handler.GetCurrentStage());
-		const int32 SliceIndex = bIsPerLODStage ? CurrentLODIndex : NumLODs - 1;
-
-		ReportedProgress = FMath::Max(ReportedProgress, (SliceIndex + InStageProgress) / NumLODs);
-
-		if (!bIsPerLODStage || NumLODs == 1)
-		{
-			return StatusReportCallback(InStageText, ReportedProgress);
-		}
-
-		return StatusReportCallback(
-			FText::Format(LOCTEXT("ExportMeshStatus_LODSuffix", "{0} (LOD {1}/{2})"), InStageText, CurrentLODIndex + 1, NumLODs),
-			ReportedProgress
-		);
 	}
 
 	bool FPVExportSource::IsValid() const
@@ -430,6 +350,11 @@ namespace PV::Export
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportToStaticMesh);
 
+		if (ExportMesh->AreRenderingResourcesInitialized())
+		{
+			FlushRenderingCommands();
+		}
+
 		const int32 NumLODs = Source.NumLODs();
 		ExportMesh->SetNumSourceModels(NumLODs);
 		ExportProgress.SetNumLODs(NumLODs);
@@ -510,8 +435,13 @@ namespace PV::Export
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::CombiningMeshes);
 
-					if (!Internal::AppendFoliageMeshes(FoliagePaths, FoliageInstanceTransforms, Internal::EFoliageBoneMode::None, nullptr,
-						LOD.NumFoliageInstances(), VegetationMesh))
+					if (!Internal::AppendFoliageMeshes(
+						FoliagePaths,
+						FoliageInstanceTransforms,
+						nullptr,
+						LOD.NumFoliageInstances(),
+						VegetationMesh
+					))
 					{
 						return false;
 					}
@@ -573,6 +503,14 @@ namespace PV::Export
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::BuildingMesh);
 
+			ExportMesh->bDoFastBuild = ExportOptions.bFastBuild;
+			if (ExportOptions.bFastBuild)
+			{
+				ExportMesh->bGenerateMeshDistanceField = false;
+				ExportMesh->bSupportRayTracing = false;
+				ExportMesh->NeverStream = true;
+			}
+
 			for (int32 ModelIndex = 0; ModelIndex < ExportMesh->GetNumSourceModels(); ++ModelIndex)
 			{
 				FStaticMeshSourceModel& SourceModel = ExportMesh->GetSourceModel(ModelIndex);
@@ -582,7 +520,7 @@ namespace PV::Export
 			}
 
 			FMeshNaniteSettings& NaniteSettings = ExportMesh->GetNaniteSettings();
-			NaniteSettings.bEnabled = ExportOptions.Nanite.bEnable;
+			NaniteSettings.bEnabled = !ExportOptions.bFastBuild && ExportOptions.Nanite.bEnable;
 			NaniteSettings.ShapePreservation = ExportOptions.Nanite.ShapePreservation;
 			ExportMesh->Build(true);
 
@@ -596,7 +534,7 @@ namespace PV::Export
 		return true;
 	}
 
-	static bool ExportToSkeletalMesh(
+	bool ExportToSkeletalMesh(
 		const TObjectPtr<USkeletalMesh> ExportMesh,
 		const FPVExportSource& Source,
 		const FPVExportOptions& ExportOptions,
@@ -606,6 +544,11 @@ namespace PV::Export
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportToSkeletalMesh);
+
+		if (ExportMesh->GetResourceForRendering() != nullptr)
+		{
+			FlushRenderingCommands();
+		}
 
 		FManagedArrayCollection FallbackSkeleton;
 		TArray<FPVLODData> FallbackLODs;
@@ -790,7 +733,7 @@ namespace PV::Export
 					return false;
 				}
 
-				if (LODIndex == 0 && ExportOptions.PhysicsAsset)
+				if (!ExportOptions.bFastBuild && LODIndex == 0 && ExportOptions.PhysicsAsset)
 				{
 					// TODO: Can be optimized
 					Internal::SetupPhysicAsset(*ExportSource.OriginalSkeleton, ExportOptions.CollisionGeneration, ExportOptions.PhysicsAsset,
@@ -825,8 +768,13 @@ namespace PV::Export
 						UE_LOGF(LogProceduralVegetation, Error, "%ls", *Warning.ToString());
 					}
 
-					if (!Internal::AppendFoliageMeshes(FoliagePaths, FoliageInstanceTransforms, Internal::EFoliageBoneMode::BindToExisting,
-						&FoliageInstanceBones, LOD.NumFoliageInstances(), VegetationMesh))
+					if (!Internal::AppendFoliageMeshes(
+						FoliagePaths,
+						FoliageInstanceTransforms,
+						&FoliageInstanceBones,
+						LOD.NumFoliageInstances(),
+						VegetationMesh
+					))
 					{
 						return false;
 					}
@@ -961,6 +909,12 @@ namespace PV::Export
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::EExportMeshStage::BuildingMesh);
 
+			if (ExportOptions.bFastBuild)
+			{
+				ExportMesh->SetSupportRayTracing(false);
+				ExportMesh->NeverStream = true;
+			}
+
 			for (int32 ModelIndex = 0; ModelIndex < ExportMesh->GetNumSourceModels(); ++ModelIndex)
 			{
 				FSkeletalMeshSourceModel& SourceModel = ExportMesh->GetSourceModel(ModelIndex);
@@ -971,7 +925,7 @@ namespace PV::Export
 			}
 
 			FMeshNaniteSettings NaniteSettings = ExportMesh->GetNaniteSettings();
-			NaniteSettings.bEnabled = ExportOptions.Nanite.bEnable;
+			NaniteSettings.bEnabled = !ExportOptions.bFastBuild && ExportOptions.Nanite.bEnable;
 			NaniteSettings.ShapePreservation = ExportOptions.Nanite.ShapePreservation;
 			ExportMesh->SetNaniteSettings(NaniteSettings);
 			ExportMesh->Build();
@@ -986,7 +940,7 @@ namespace PV::Export
 		return true;
 	}
 
-	EExportResult ExportCollectionAsMesh(
+	EExportResult ExportVegetationAsMesh(
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
 		const TObjectPtr<UPVExportEntry>& ExportEntry,
 		TArray<FString>& OutCreatedAssets,
@@ -994,7 +948,7 @@ namespace PV::Export
 		const FStatusReportCallback& StatusReportCallback
 	)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionAsMesh);
+		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportVegetationAsMesh);
 
 		const FPVExportParams& ExportParams = ExportEntry->Settings->ExportSettings;
 		const FManagedArrayCollection& Collection = *ExportEntry->OutputCollection;

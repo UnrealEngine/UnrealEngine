@@ -65,6 +65,8 @@ FSoftObjectPath FPVFoliageGenerator::GenerateMesh(const FManagedArrayCollection&
 
 	PV::Export::FPVExportOptions Options;
 
+	Options.bFastBuild = true;
+
 	// The graph rebuilds this mesh on its own, so neither the write nor a stale build belongs in the undo buffer.
 	Options.bTransactional = false;
 	Options.bEnableCollision = false;

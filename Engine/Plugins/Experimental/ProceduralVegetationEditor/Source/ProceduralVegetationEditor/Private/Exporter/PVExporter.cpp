@@ -140,7 +140,7 @@ bool FPVExporter::Export()
 
 		TArray<FString> CreatedAssets;
 		TArray<FText> ExportWarnings;
-		const PV::Export::EExportResult ExportResult = PV::Export::ExportCollectionAsMesh(
+		const PV::Export::EExportResult ExportResult = PV::Export::ExportVegetationAsMesh(
 			ProceduralVegetation,
 			ExportEntry,
 			CreatedAssets,
