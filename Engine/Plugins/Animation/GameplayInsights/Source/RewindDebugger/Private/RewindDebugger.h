@@ -167,8 +167,14 @@ public:
 	void OpenTrace(const FString& FilePath);
 	void OpenTrace();
 
-	/** @return Whether there is an active analysis session to close and/or tracks data to clear */
+	/**
+	 * @return Whether there is an active analysis session to close and/or tracks data to clear.
+	 * Clearing is refused while the selected analysis session is being recorded, since the live analysis would keep receiving data.
+	 */
 	bool CanClearAnalysis() const;
+
+	/** @return Whether the selected analysis session is currently being recorded by this debugger */
+	bool IsRecordingSelectedAnalysisSession() const;
 
 	/** Closes the currently selected analysis session and clears debugger and tracks data */
 	void ClearAnalysis();

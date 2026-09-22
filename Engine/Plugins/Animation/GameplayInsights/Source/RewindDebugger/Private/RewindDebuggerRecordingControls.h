@@ -17,6 +17,9 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 	using FRecordingControls::IsRecording;
 	bool IsRecordingLocalSession() const;
 
+	/** @return Whether this debugger is currently recording the session identified by InSessionId (local or remote) */
+	bool IsRecordingSession(const FGuid& InSessionId) const;
+
 	bool CanStartRecordingLocalSession() const;
 
 	/**
