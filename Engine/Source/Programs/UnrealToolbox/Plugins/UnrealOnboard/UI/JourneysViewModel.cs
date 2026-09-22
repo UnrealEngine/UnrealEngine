@@ -873,11 +873,14 @@ sealed class JourneyPhaseViewModel
 	public string Label => _phase.Label;
 	public string? FailureMessage => _phase.FailureMessage;
 	public bool HasFailureMessage => !String.IsNullOrEmpty(FailureMessage);
-	public bool IsActive => _phase.Status == OnboardPhaseStatus.Active;
-	public bool IsCompleted => _phase.Status == OnboardPhaseStatus.Completed;
+	public string? AttentionMessage => _phase.AttentionMessage;
+	public bool HasAttentionMessage => AttentionMessage != null;
+	public bool NeedsAttention => HasAttentionMessage && !IsFailed;
+	public bool IsActive => !NeedsAttention && _phase.Status == OnboardPhaseStatus.Active;
+	public bool IsCompleted => !NeedsAttention && _phase.Status == OnboardPhaseStatus.Completed;
 	public bool IsFailed => _phase.Status == OnboardPhaseStatus.Failed;
-	public bool IsPending => _phase.Status == OnboardPhaseStatus.Pending;
-	public string StatusText => _phase.Status switch
+	public bool IsPending => !NeedsAttention && _phase.Status == OnboardPhaseStatus.Pending;
+	public string StatusText => NeedsAttention ? "Needs attention" : _phase.Status switch
 	{
 		OnboardPhaseStatus.Active => "Active",
 		OnboardPhaseStatus.Completed => "Completed",

@@ -159,7 +159,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Attention_records_are_exposed_without_changing_phase_progress()
+		public void Attention_clear_waits_for_subsequent_progress_to_reactivate_the_phase()
 		{
 			// Attention examples from Connect StructuredLogTypes.ts, absent from the real-run extract.
 			OutputStore store = Store(
@@ -175,6 +175,9 @@ namespace UnrealToolbox.Tests
 			Assert.Contains("Low diskspace", raised.Message, StringComparison.Ordinal);
 			Assert.Equal("Sufficient diskspace, resuming SuperClean", cleared.Message);
 			Assert.True(raised.LineIndex < cleared.LineIndex);
+			Assert.Null(Assert.Single(store.Progress.Phases).AttentionMessage);
+			Assert.Equal(OnboardPhaseStatus.Pending, Assert.Single(store.Progress.Phases).Status);
+			store.Publish(new OutputLine("{\"bar\":80,\"step\":4}", OutputSource.StdOut));
 			Assert.Equal(OnboardPhaseStatus.Active, Assert.Single(store.Progress.Phases).Status);
 			Assert.Equal(80, store.Progress.Percent);
 		}

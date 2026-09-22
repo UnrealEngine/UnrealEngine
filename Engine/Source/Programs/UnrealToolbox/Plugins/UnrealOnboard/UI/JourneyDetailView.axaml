@@ -5,7 +5,7 @@
              xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
              mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="400"
              x:Class="UnrealToolbox.Plugins.UnrealOnboard.JourneyDetailView"
-             x:DataType="local:JourneyViewModel">
+             x:DataType="local:JourneyViewModel" Classes.running="{Binding IsRunning}">
 
   <UserControl.Resources>
     <ResourceDictionary>
@@ -20,6 +20,17 @@
        host window (previously supplied by JourneyWindow). -->
   <UserControl.Styles>
     <StyleInclude Source="/Plugins/UnrealOnboard/Theme/UnrealOnboardStyles.axaml"/>
+    <Style Selector="TextBlock.jstate.attention">
+      <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}"/>
+    </Style>
+    <Style Selector=":is(local|JourneyDetailView).running TextBlock.attentionIndicator.attention">
+      <Style.Animations>
+        <Animation Duration="0:0:1" IterationCount="Infinite" PlaybackDirection="Alternate">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.35"/></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
   </UserControl.Styles>
 
   <!-- Message presentation and the original process output share the same log viewport. -->
@@ -110,16 +121,19 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="local:JourneyPhaseViewModel">
                 <Grid ColumnDefinitions="28,*,Auto" Margin="0 4">
-                  <TextBlock Text="{Binding Number}" VerticalAlignment="Top" Classes="jstate"
+                  <TextBlock Text="{Binding Number}" VerticalAlignment="Top" Classes="jstate attentionIndicator" Classes.attention="{Binding NeedsAttention}"
                              Classes.running="{Binding IsActive}" Classes.completed="{Binding IsCompleted}"
                              Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsPending}"/>
                   <StackPanel Grid.Column="1" Spacing="2" Margin="0 0 12 0">
                     <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding AttentionMessage}" IsVisible="{Binding HasAttentionMessage}"
+                               Classes="attentionMessage" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource SystemFillColorCautionBrush}"/>
                     <TextBlock Text="{Binding FailureMessage}" IsVisible="{Binding HasFailureMessage}"
                                TextWrapping="Wrap" FontSize="12"
                                Foreground="{DynamicResource SystemFillColorCriticalBrush}"/>
                   </StackPanel>
-                  <TextBlock Grid.Column="2" Text="{Binding StatusText}" Classes="jstate"
+                  <TextBlock Grid.Column="2" Text="{Binding StatusText}" Classes="jstate" Classes.attention="{Binding NeedsAttention}"
                              MaxWidth="110" TextWrapping="Wrap"
                              Classes.running="{Binding IsActive}" Classes.completed="{Binding IsCompleted}"
                              Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsPending}"/>

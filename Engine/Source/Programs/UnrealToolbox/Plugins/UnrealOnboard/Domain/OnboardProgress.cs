@@ -14,7 +14,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard
 		Failed,
 	}
 
-	sealed record OnboardPhase(int Id, string Label, OnboardPhaseStatus Status, string? FailureMessage = null);
+	sealed record OnboardPhase(int Id, string Label, OnboardPhaseStatus Status, string? FailureMessage = null, string? AttentionMessage = null);
 
 	/// <summary>LineIndex addresses the unchanged raw line in OutputStore.Snapshot.</summary>
 	abstract record OnboardProgressRecord(int LineIndex);
@@ -70,6 +70,25 @@ namespace UnrealToolbox.Plugins.UnrealOnboard
 					if (failedIndex >= 0)
 					{
 						phases = phases.SetItem(failedIndex, phases[failedIndex] with { Status = OnboardPhaseStatus.Failed, FailureMessage = failed.Message });
+					}
+					break;
+				case OnboardAttentionRaised raised:
+					int attentionIndex = phases.FindIndex(phase => phase.Id == raised.StepId);
+					if (attentionIndex >= 0)
+					{
+						phases = phases.SetItem(attentionIndex, phases[attentionIndex] with { AttentionMessage = raised.Message });
+					}
+					break;
+				case OnboardAttentionCleared cleared:
+					int clearedIndex = phases.FindIndex(phase => phase.Id == cleared.StepId);
+					if (clearedIndex >= 0 && phases[clearedIndex].AttentionMessage != null)
+					{
+						OnboardPhase phase = phases[clearedIndex];
+						phases = phases.SetItem(clearedIndex, phase with
+						{
+							AttentionMessage = null,
+							Status = phase.Status == OnboardPhaseStatus.Active ? OnboardPhaseStatus.Pending : phase.Status,
+						});
 					}
 					break;
 				case OnboardFinished:
