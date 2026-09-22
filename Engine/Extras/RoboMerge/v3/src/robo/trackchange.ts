@@ -397,8 +397,14 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                         hasAutomergeTarget = edge.source.stream == changeToConsider.node.stream
                     }
                 }
+                // getEdgesForNode is bidirectional, so an inbound edge's target is this node
+                // itself. On the same server that is never a target: a later CL in the change's
+                // own stream is a backout/revert, not a forward merge. Cross-server it can be
+                // real, since one path on two servers collapses to a single node.
                 if (PerforceContext.sameServerID(clToConsider.serverId, edge.target.serverID)) {
-                    sameServerTargets.push(edge.target)
+                    if (edge.target !== changeToConsider.node) {
+                        sameServerTargets.push(edge.target)
+                    }
                 }
                 else {
                     externalServerTargets.push(edge.target)
@@ -543,7 +549,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                 const targetPaths: string[] = []
                 for (const entry of entries) {
                     const srcStream = getStreamFromPath(entry.depotFile)
-                    if (srcStream) {
+                    if (srcStream && srcStream !== target.stream) {
                         targetPaths.push(entry.depotFile.replace(srcStream, target.stream))
                     }
                 }
