@@ -158,6 +158,9 @@ public:
 	 */
 	void AddPendingArrayConnectorRow(const FRigElementKey& InConnectorKey);
 
+	/** Rebuilds the tree after another view changed the blank rows this one also shows. */
+	void OnArrayConnectorBlankRowsChanged();
+
 	/** Returns the number of pending empty entry rows currently shown for an array connector. */
 	int32 GetPendingArrayConnectorRowCount(const FRigElementKey& InConnectorKey) const;
 
@@ -208,8 +211,12 @@ private:
 	/** A map for looking up a parent based on their key */
 	TMap<FModularRigHierarchyTreeElementKey, FModularRigHierarchyTreeElementKey> ParentMap;
 
-	/** Stores blank rows while editing connector arrays */
+	/** Stores blank rows while editing connector arrays. Owned by the editor, shared with the details panel. */
 	TObjectPtr<UModularRigArrayConnectorBlankRowStore> ArrayConnectorBlankRowStore;
+	FDelegateHandle BlankRowsChangedHandle;
+
+	/** Guards the refresh a blank row change triggers against re-entering through another change. */
+	bool bIsRefreshingForBlankRows = false;
 
 	bool bAutoScrollEnabled = false;
 	FVector2D LastMousePosition = FVector2D::ZeroVector;

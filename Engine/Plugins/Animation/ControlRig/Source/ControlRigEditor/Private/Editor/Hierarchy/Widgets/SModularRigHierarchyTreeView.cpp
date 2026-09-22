@@ -30,6 +30,11 @@ SModularRigHierarchyTreeView::~SModularRigHierarchyTreeView()
 {
 	using namespace UE::ControlRigEditor;
 
+	if (ArrayConnectorBlankRowStore)
+	{
+		ArrayConnectorBlankRowStore->OnBlankRowsChanged().Remove(BlankRowsChangedHandle);
+	}
+
 	// Retain the state so it gets restored when the tree is constructed anew
 	if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
 	{
@@ -47,7 +52,15 @@ void SModularRigHierarchyTreeView::Construct(const FArguments& InArgs, const TSh
 	WeakViewModel = InViewModel;
 	ViewName = InViewName;
 
-	ArrayConnectorBlankRowStore = NewObject<UModularRigArrayConnectorBlankRowStore>(GetTransientPackage(), NAME_None, RF_Transactional);
+	// Shared with the details panel, which edits the same connector arrays by the same display index.
+	if (const TSharedPtr<IControlRigBaseEditor> ControlRigEditor = InViewModel->GetControlRigEditor())
+	{
+		ArrayConnectorBlankRowStore = ControlRigEditor->GetArrayConnectorBlankRowStore();
+		if (ArrayConnectorBlankRowStore)
+		{
+			BlankRowsChangedHandle = ArrayConnectorBlankRowStore->OnBlankRowsChanged().AddSP(this, &SModularRigHierarchyTreeView::OnArrayConnectorBlankRowsChanged);
+		}
+	}
 
 	bAutoScrollEnabled = InArgs._AutoScrollEnabled;
 	FilterText = InArgs._FilterText;
@@ -1059,6 +1072,7 @@ FReply SModularRigHierarchyTreeView::OnAcceptDrop(const FDragDropEvent& DragDrop
 	{
 		const UModularRig* ModularRig = ViewModel->GetModularRig();
 		if (!ModularRig ||
+			!ArrayConnectorBlankRowStore ||
 			!TargetItem.IsValid() ||
 			!TargetItem->IsArrayElement())
 		{
@@ -1441,19 +1455,30 @@ void SModularRigHierarchyTreeView::AddPendingArrayConnectorRow(const FRigElement
 	RefreshTreeView();
 }
 
+void SModularRigHierarchyTreeView::OnArrayConnectorBlankRowsChanged()
+{
+	if (bIsRefreshingForBlankRows)
+	{
+		return;
+	}
+
+	TGuardValue<bool> RefreshGuard(bIsRefreshingForBlankRows, true);
+	RefreshTreeView();
+}
+
 int32 SModularRigHierarchyTreeView::GetPendingArrayConnectorRowCount(const FRigElementKey& InConnectorKey) const
 {
-	return ArrayConnectorBlankRowStore->GetBlankRowCount(InConnectorKey);
+	return ArrayConnectorBlankRowStore ? ArrayConnectorBlankRowStore->GetBlankRowCount(InConnectorKey) : 0;
 }
 
 bool SModularRigHierarchyTreeView::IsPendingArrayConnectorRow(const FRigElementKey& InConnectorKey, const int32 InDisplayIndex) const
 {
-	return ArrayConnectorBlankRowStore->IsBlankRow(InConnectorKey, InDisplayIndex);
+	return ArrayConnectorBlankRowStore && ArrayConnectorBlankRowStore->IsBlankRow(InConnectorKey, InDisplayIndex);
 }
 
 int32 SModularRigHierarchyTreeView::GetArrayConnectorRowTargetIndex(const FRigElementKey& InConnectorKey, const int32 InDisplayIndex) const
 {
-	return ArrayConnectorBlankRowStore->GetTargetIndexForRow(InConnectorKey, InDisplayIndex);
+	return ArrayConnectorBlankRowStore ? ArrayConnectorBlankRowStore->GetTargetIndexForRow(InConnectorKey, InDisplayIndex) : InDisplayIndex;
 }
 
 #undef LOCTEXT_NAMESPACE

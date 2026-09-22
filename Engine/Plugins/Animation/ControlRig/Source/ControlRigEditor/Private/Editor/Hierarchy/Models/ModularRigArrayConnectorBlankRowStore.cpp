@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/Hierarchy/Models/ModularRigArrayConnectorBlankRowStore.h"
+#include "Misc/TransactionObjectEvent.h"
 
 int32 UModularRigArrayConnectorBlankRowStore::GetBlankRowCount(const FRigElementKey& InConnectorKey) const
 {
@@ -46,12 +47,17 @@ void UModularRigArrayConnectorBlankRowStore::AppendBlankRow(const FRigElementKey
 	// The Add button appends a new blank row.
 	TArray<int32>& DisplayIndices = BlankArrayConnectorRows.FindOrAdd(InConnectorKey).DisplayIndices;
 	DisplayIndices.Add(InResolvedTargetCount + DisplayIndices.Num());
+
+	BlankRowsChangedDelegate.Broadcast();
 }
 
 void UModularRigArrayConnectorBlankRowStore::InsertBlankRow(const FRigElementKey& InConnectorKey, int32 InDisplayIndex)
 {
-	UpdateForInsertedRow(InConnectorKey, InDisplayIndex);
+	Modify();
+	ShiftBlankRowsForInsertedRow(InConnectorKey, InDisplayIndex);
 	BlankArrayConnectorRows.FindOrAdd(InConnectorKey).DisplayIndices.Add(InDisplayIndex);
+
+	BlankRowsChangedDelegate.Broadcast();
 }
 
 void UModularRigArrayConnectorBlankRowStore::ForgetBlankRow(const FRigElementKey& InConnectorKey, int32 InDisplayIndex)
@@ -66,18 +72,24 @@ void UModularRigArrayConnectorBlankRowStore::ForgetBlankRow(const FRigElementKey
 			BlankArrayConnectorRows.Remove(InConnectorKey);
 		}
 	}
+
+	BlankRowsChangedDelegate.Broadcast();
 }
 
 void UModularRigArrayConnectorBlankRowStore::MarkBlankRow(const FRigElementKey& InConnectorKey, int32 InDisplayIndex)
 {
 	Modify();
 	BlankArrayConnectorRows.FindOrAdd(InConnectorKey).DisplayIndices.AddUnique(InDisplayIndex);
+
+	BlankRowsChangedDelegate.Broadcast();
 }
 
 void UModularRigArrayConnectorBlankRowStore::ForgetAllBlankRows(const FRigElementKey& InConnectorKey)
 {
 	Modify();
 	BlankArrayConnectorRows.Remove(InConnectorKey);
+
+	BlankRowsChangedDelegate.Broadcast();
 }
 
 void UModularRigArrayConnectorBlankRowStore::SetBlankRowIndices(const FRigElementKey& InConnectorKey, const TArray<int32>& InDisplayIndices)
@@ -91,21 +103,16 @@ void UModularRigArrayConnectorBlankRowStore::SetBlankRowIndices(const FRigElemen
 	{
 		BlankArrayConnectorRows.FindOrAdd(InConnectorKey).DisplayIndices = InDisplayIndices;
 	}
+
+	BlankRowsChangedDelegate.Broadcast();
 }
 
 void UModularRigArrayConnectorBlankRowStore::UpdateForInsertedRow(const FRigElementKey& InConnectorKey, int32 InDisplayIndex)
 {
 	Modify();
-	if (FModularRigArrayConnectorBlankRows* BlankRows = BlankArrayConnectorRows.Find(InConnectorKey))
-	{
-		for (int32& BlankDisplayIndex : BlankRows->DisplayIndices)
-		{
-			if (BlankDisplayIndex >= InDisplayIndex)
-			{
-				++BlankDisplayIndex;
-			}
-		}
-	}
+	ShiftBlankRowsForInsertedRow(InConnectorKey, InDisplayIndex);
+
+	BlankRowsChangedDelegate.Broadcast();
 }
 
 void UModularRigArrayConnectorBlankRowStore::UpdateForRemovedRow(const FRigElementKey& InConnectorKey, int32 InDisplayIndex)
@@ -131,4 +138,32 @@ void UModularRigArrayConnectorBlankRowStore::UpdateForRemovedRow(const FRigEleme
 	{
 		BlankArrayConnectorRows.Remove(InConnectorKey);
 	}
+
+	BlankRowsChangedDelegate.Broadcast();
 }
+
+void UModularRigArrayConnectorBlankRowStore::ShiftBlankRowsForInsertedRow(const FRigElementKey& InConnectorKey, int32 InDisplayIndex)
+{
+	if (FModularRigArrayConnectorBlankRows* BlankRows = BlankArrayConnectorRows.Find(InConnectorKey))
+	{
+		for (int32& BlankDisplayIndex : BlankRows->DisplayIndices)
+		{
+			if (BlankDisplayIndex >= InDisplayIndex)
+			{
+				++BlankDisplayIndex;
+			}
+		}
+	}
+}
+
+#if WITH_EDITOR
+void UModularRigArrayConnectorBlankRowStore::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		BlankRowsChangedDelegate.Broadcast();
+	}
+}
+#endif
