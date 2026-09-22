@@ -6,7 +6,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
-#include "ToolsetRegistry/WorldContextResolver.h"
+#include "ToolsetCore/WorldContextResolver.h"
 
 namespace UE::ToolsetRegistry::Private
 {
@@ -33,13 +33,13 @@ class FToolsetRegistryEngineModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
-		UE::ToolsetRegistry::SetWorldContextResolver(
+		UE::Toolset::SetWorldContextResolver(
 			&UE::ToolsetRegistry::Private::ResolveWorldContextFromEngine);
 	}
 
 	virtual void ShutdownModule() override
 	{
-		UE::ToolsetRegistry::SetWorldContextResolver({});
+		UE::Toolset::SetWorldContextResolver({});
 	}
 };
 

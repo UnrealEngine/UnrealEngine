@@ -110,7 +110,7 @@ private:
 // world's teardown can drop a claim another world still needs.
 //
 // ResolveToolDispatchTarget carries the production body with one substitution: production reads
-// the world from UE::ToolsetRegistry::ResolveWorldContext(), which only sees worlds the engine
+// the world from UE::Toolset::ResolveWorldContext(), which only sees worlds the engine
 // knows about, and the spec builds a standalone world it names in DesignatedWorld instead.
 UCLASS(Hidden, MinimalAPI)
 class UToolsetRegistrationTestWorldPatternSubsystem

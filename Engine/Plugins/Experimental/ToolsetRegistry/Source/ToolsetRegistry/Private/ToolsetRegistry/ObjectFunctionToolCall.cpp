@@ -12,11 +12,11 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
+#include "ToolsetCore/WorldContextResolver.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/TransactionBufferOverride.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
-#include "ToolsetRegistry/WorldContextResolver.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -60,7 +60,7 @@ namespace UE::ToolsetRegistry
 			if (FProperty* WorldContextProperty =
 				Function->FindPropertyByName(WorldContextParamName))
 			{
-				UObject* WorldContextObject = ResolveWorldContext();
+				UObject* WorldContextObject = UE::Toolset::ResolveWorldContext();
 				FObjectPropertyBase* ObjectProperty =
 					CastField<FObjectPropertyBase>(WorldContextProperty);
 				if (ObjectProperty && WorldContextObject)

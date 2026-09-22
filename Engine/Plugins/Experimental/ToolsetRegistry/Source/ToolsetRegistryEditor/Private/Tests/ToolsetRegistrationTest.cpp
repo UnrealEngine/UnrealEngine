@@ -17,9 +17,9 @@
 
 #include "ToolsetCore/ToolsetRegistrar.h"
 #include "ToolsetCore/ToolsetRegistration.h"
+#include "ToolsetCore/WorldContextResolver.h"
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
-#include "ToolsetRegistry/WorldContextResolver.h"
 #include "Tests/InterfaceToolsetTest.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 
@@ -601,7 +601,7 @@ void FToolsetRegistrarSpec::Define()
 			// worlds, so a world-scoped toolset has no target for most of an editor session. Reads
 			// null when ToolsetRegistryEngine has installed its resolver and also when nothing has,
 			// so it stands as a marker for the editor-world follow-up rather than a guard.
-			TestNull("NoWorldContextOutsidePlay", UE::ToolsetRegistry::ResolveWorldContext());
+			TestNull("NoWorldContextOutsidePlay", UE::Toolset::ResolveWorldContext());
 		});
 	});
 }

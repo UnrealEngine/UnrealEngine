@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry/WorldContextResolver.h"
+#include "ToolsetCore/WorldContextResolver.h"
 
-namespace UE::ToolsetRegistry
+namespace UE::Toolset
 {
 	namespace
 	{

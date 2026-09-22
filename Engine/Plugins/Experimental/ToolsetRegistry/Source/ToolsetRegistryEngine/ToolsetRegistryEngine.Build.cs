@@ -2,11 +2,10 @@
 
 using UnrealBuildTool;
 
-// Bridges the Engine-free ToolsetRegistry runtime to UEngine's world-context lookup.
-// Consumers that want ToolsetRegistry-registered tools to receive an implicit
-// WorldContextObject during dispatch pull in this module; consumers that don't need a
-// game world (headless tools, commandlets built without gameplay) can depend on plain
-// ToolsetRegistry and skip this.
+// Bridges ToolsetCore's Engine-free world-context seam to UEngine's world lookup.
+// Consumers that want registered tools to receive an implicit WorldContextObject during
+// dispatch pull in this module; consumers that don't need a game world (headless tools,
+// commandlets built without gameplay) can skip this and the resolver stays empty.
 public class ToolsetRegistryEngine : ModuleRules
 {
 	public ToolsetRegistryEngine(ReadOnlyTargetRules Target) : base(Target)
@@ -25,7 +24,7 @@ public class ToolsetRegistryEngine : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
-				"ToolsetRegistry",
+				"ToolsetCore",
 			}
 			);
 	}
