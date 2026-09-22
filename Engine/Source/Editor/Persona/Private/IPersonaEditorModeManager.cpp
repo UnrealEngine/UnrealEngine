@@ -37,7 +37,7 @@ void UPersonaEditorModeManagerContext::EnablePendingFocusInViewport(const bool b
 		{
 			return;
 		}
-		PendingViewportFocus = MakeShared<FPendingWidgetFocus>(FPendingWidgetFocus::MakeNoTextEdit());
+		PendingViewportFocus = MakeShared<FPendingWidgetFocus>();
 	}
 
 	PendingViewportFocus->Enable(bInEnable);
