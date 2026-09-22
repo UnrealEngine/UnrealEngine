@@ -520,7 +520,13 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 									{
 										const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
 										FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-										Info.GetAsset()->GetModularRigController()->ConnectConnectorToElements(ConnectorKey, Selected, true, ModularRig->GetModularRigSettings().bAutoResolve);
+										UModularRigController* Controller = Info.GetAsset()->GetModularRigController();
+
+										const TArray<FRigElementKey> Targets = Controller->FilterTargetsForConnector(ConnectorKey, Selected);
+										if (!Targets.IsEmpty())
+										{
+											Controller->ConnectConnectorToElements(ConnectorKey, Targets, true, ModularRig->GetModularRigSettings().bAutoResolve);
+										}
 									}
 								}
 							}

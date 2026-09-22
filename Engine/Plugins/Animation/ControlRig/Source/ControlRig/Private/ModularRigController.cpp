@@ -281,6 +281,59 @@ bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& 
 	return true;
 }
 
+TArray<FRigElementKey> UModularRigController::FilterTargetsForConnector(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys)
+{
+	TArray<FRigElementKey> FilteredTargets;
+
+#if WITH_EDITOR
+
+	const FRigHierarchyModulePath ConnectorModulePath(InConnectorKey.Name);
+	if (!ConnectorModulePath.IsValid())
+	{
+		return FilteredTargets;
+	}
+
+	FRigModuleReference* Module = FindModule(ConnectorModulePath.GetModuleFName());
+	UModularRig* ModularRig = GetDebuggedModularRig();
+	URigHierarchy* Hierarchy = ModularRig ? ModularRig->GetHierarchy() : nullptr;
+	UModularRigRuleManager* RuleManager = Hierarchy ? Hierarchy->GetRuleManager() : nullptr;
+	const FRigConnectorElement* Connector = Hierarchy ? Cast<FRigConnectorElement>(Hierarchy->Find(InConnectorKey)) : nullptr;
+	if (!Module || !RuleManager || !Connector)
+	{
+		return FilteredTargets;
+	}
+
+	const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(Module->GetFName());
+	const FModularRigResolveResult RuleResults = RuleManager->FindMatches(Connector, ModuleInstance, ModularRig->GetElementKeyRedirector());
+
+	const bool bIsArrayConnector = Connector->IsArrayConnector();
+	for (const FRigElementKey& TargetKey : InTargetKeys)
+	{
+		if (TargetKey == InConnectorKey || !RuleResults.ContainsMatch(TargetKey))
+		{
+			continue;
+		}
+
+		FilteredTargets.AddUnique(TargetKey);
+
+		if (!bIsArrayConnector)
+		{
+			break;
+		}
+	}
+
+	const int32 NumIgnored = InTargetKeys.Num() - FilteredTargets.Num();
+	if (NumIgnored > 0)
+	{
+		UE_LOGF(LogControlRig, Display, "Connector %ls could not use %d of the %d elements offered to it.",
+			*InConnectorKey.ToString(), NumIgnored, InTargetKeys.Num());
+	}
+
+#endif
+
+	return FilteredTargets;
+}
+
 bool UModularRigController::ConnectConnectorToElement(FRigElementKey InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
 	return ConnectConnectorToElements(InConnectorKey, {InTargetKey}, bSetupUndo, bAutoResolveOtherConnectors, bCheckValidConnection);

@@ -39,6 +39,9 @@ class UModularRigController : public UObject
 	UE_API bool CanConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys, FText& OutErrorMessage);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
+	UE_API TArray<FRigElementKey> FilterTargetsForConnector(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys);
+
+	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
 	UE_API bool ConnectConnectorToElement(FRigElementKey InConnectorKey, const FRigElementKey& InTargetKey, bool bSetupUndo = true, bool bAutoResolveOtherConnectors = true, bool bCheckValidConnection = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
