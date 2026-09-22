@@ -665,6 +665,21 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Formats a time span into a short human readable string, as seconds under a minute and whole
+		/// minutes above that. Negative spans keep a leading '-', so it reads correctly for a timestamp
+		/// that turns out to be in the future.
+		/// </summary>
+		/// <param name="span">The time span to format</param>
+		/// <returns>Human readable string such as "45s" or "12m"</returns>
+		public static string FormatTimeSpanString(TimeSpan span)
+		{
+			string sign = span < TimeSpan.Zero ? "-" : String.Empty;
+			double absSeconds = Math.Abs(span.TotalSeconds);
+			double absMinutes = Math.Abs(span.TotalMinutes);
+			return absMinutes < 1.0 ? $"{sign}{absSeconds:0}s" : $"{sign}{absMinutes:0}m";
+		}
+
+		/// <summary>
 		/// Formats bytes into a human readable string
 		/// </summary>
 		/// <param name="bytes">The total number of bytes</param>
