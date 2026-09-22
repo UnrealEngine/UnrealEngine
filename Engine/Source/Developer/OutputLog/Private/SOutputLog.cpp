@@ -1417,12 +1417,13 @@ void SOutputLog::Construct( const FArguments& InArgs, bool bCreateDrawerDockButt
 				.Visibility(MakeAttributeLambda([this]() {
 					if (!bEnableLoggingLimit || MessagesTextMarshaller->GetNumCachedMessages() < LoggingLineLimit)
 					{
-						return EVisibility::Hidden;
+						return EVisibility::Collapsed;
 					}
 					return EVisibility::Visible;
 				}))
 			]
 			+SHorizontalBox::Slot()
+			.AutoWidth()
 			.HAlign(HAlign_Right)
 			.VAlign(VAlign_Center)
 			.Padding(4, 0)
