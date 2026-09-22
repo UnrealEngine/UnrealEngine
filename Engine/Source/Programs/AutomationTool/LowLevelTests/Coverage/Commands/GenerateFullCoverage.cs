@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using AutomationTool;
+using EpicGames.Core;
 using LowLevelTests.Coverage.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -177,7 +178,7 @@ namespace LowLevelTests.Coverage.Commands
 
 					// Generate this module's lcov and fold into the index, from whatever's in ModuleArchiveDir
 					// (freshly built or fetched from cache).
-					GenerateModuleLcovAndUpdateIndex(Module, ModuleArchiveDir, TargetNameFinal, MethodOnly, ToolTimeoutMinutes, FileToModules, FileToTests, TestToModules);
+					GenerateModuleLcovAndUpdateIndex(Module, ModuleArchiveDir, TargetName, TargetNameFinal, Platform, Configuration, MethodOnly, ToolTimeoutMinutes, FileToModules, FileToTests, TestToModules);
 
 					if (CacheAvailable && CurrentCL > 0)
 					{
@@ -528,7 +529,8 @@ namespace LowLevelTests.Coverage.Commands
 		/// plus per-test attribution from the per-test sidecar if present (method-only builds). Best-effort: a
 		/// module with missing/failed data is left out of the index without failing the run.
 		/// </summary>
-		private void GenerateModuleLcovAndUpdateIndex(string Module, string ModuleArchiveDir, string TargetNameFinal,
+		private void GenerateModuleLcovAndUpdateIndex(string Module, string ModuleArchiveDir, string TargetName, string TargetNameFinal,
+			UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration,
 			bool MethodOnly, int ToolTimeoutMinutes, Dictionary<string, Dictionary<string, SortedSet<string>>> FileToModules,
 			Dictionary<string, Dictionary<string, SortedSet<string>>> FileToFunctionTests,
 			Dictionary<string, SortedSet<string>> TestToModules)
@@ -540,9 +542,12 @@ namespace LowLevelTests.Coverage.Commands
 				return;
 			}
 
+			// Pin LLVM tool resolution to the toolchain that built this module's binary.
+			VersionNumber ExpectedCompilerVersion = CoverageMerger.FindBuiltCompilerVersion(TargetName, Platform, Configuration);
+
 			List<CoverageMerger.BuildInput> ModuleBuilds = new List<CoverageMerger.BuildInput> { new CoverageMerger.BuildInput(ModuleExecutable, ModuleArchiveDir) };
 			bool Succeeded = CoverageMerger.MergeAndGenerateReport(ModuleBuilds, ModuleArchiveDir, "lcov", MethodOnly,
-				IsBuildMachine: CommandUtils.IsBuildMachine, ToolTimeoutMinutes, out _, Module);
+				IsBuildMachine: CommandUtils.IsBuildMachine, ToolTimeoutMinutes, out _, Module, ExpectedCompilerVersion);
 			if (!Succeeded)
 			{
 				Logger.LogWarning("Could not generate a per-module lcov for '{Module}'; excluding it from the module coverage index.", Module);

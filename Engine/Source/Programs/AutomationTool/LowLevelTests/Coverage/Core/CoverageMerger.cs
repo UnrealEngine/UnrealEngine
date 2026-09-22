@@ -56,6 +56,26 @@ namespace LowLevelTests.Coverage.Core
 			return RequiredTools.Where(Tool => string.IsNullOrEmpty(FindLLVMTool(Tool))).ToList();
 		}
 
+		/// <summary>Reads the built target's .target receipt for the exact compiler version UBT used. Null if unreadable.</summary>
+		public static EpicGames.Core.VersionNumber FindBuiltCompilerVersion(string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration)
+		{
+			try
+			{
+				EpicGames.Core.FileReference ReceiptPath = TargetReceipt.GetDefaultPath(Unreal.RootDirectory, TargetName, Platform, Configuration, BuildArchitectures: null);
+				if (!EpicGames.Core.FileReference.Exists(ReceiptPath))
+				{
+					return null;
+				}
+
+				return TargetReceipt.Read(ReceiptPath).CompilerVersion;
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("Could not read target receipt for {0} to determine its compiler version: {1}", TargetName, Ex.ToString());
+				return null;
+			}
+		}
+
 		/// <summary>Merges every build's .profraw into one .profdata, then generates the requested report(s).</summary>
 		public static bool MergeAndGenerateReport(IEnumerable<BuildInput> Builds, string CoverageDir, string InCoverageReportType, out string MergedProfDataPath)
 		{
@@ -72,8 +92,9 @@ namespace LowLevelTests.Coverage.Core
 			return MergeAndGenerateReport(Builds, CoverageDir, InCoverageReportType, MethodOnly, IsBuildMachine, TimeoutProcessRunner.DefaultToolTimeoutMinutes, out MergedProfDataPath);
 		}
 
-		/// <summary>Each llvm-* tool call is bounded by ToolTimeoutMinutes; only failed calls keep their log (see <see cref="TimeoutProcessRunner"/>). Module tags failure logs/messages for per-module callers.</summary>
-		public static bool MergeAndGenerateReport(IEnumerable<BuildInput> Builds, string CoverageDir, string InCoverageReportType, bool MethodOnly, bool IsBuildMachine, int ToolTimeoutMinutes, out string MergedProfDataPath, string Module = null)
+		/// <summary>Each llvm-* tool call is bounded by ToolTimeoutMinutes; only failed calls keep their log (see <see cref="TimeoutProcessRunner"/>). Module tags failure logs/messages for per-module callers.
+		/// ExpectedCompilerVersion pins LLVM tool resolution to the toolchain that built the binaries.</summary>
+		public static bool MergeAndGenerateReport(IEnumerable<BuildInput> Builds, string CoverageDir, string InCoverageReportType, bool MethodOnly, bool IsBuildMachine, int ToolTimeoutMinutes, out string MergedProfDataPath, string Module = null, EpicGames.Core.VersionNumber ExpectedCompilerVersion = null)
 		{
 			MergedProfDataPath = null;
 			string CoverageReportType = NormalizeReportType(InCoverageReportType);
@@ -97,7 +118,7 @@ namespace LowLevelTests.Coverage.Core
 					Directory.CreateDirectory(CoverageDir);
 				}
 
-				string LLVMProfDataPath = FindLLVMTool("llvm-profdata");
+				string LLVMProfDataPath = FindLLVMTool("llvm-profdata", ExpectedCompilerVersion);
 				if (string.IsNullOrEmpty(LLVMProfDataPath))
 				{
 					Log.Warning("Could not find llvm-profdata tool. Skipping code coverage processing.");
@@ -153,7 +174,7 @@ namespace LowLevelTests.Coverage.Core
 					}
 
 					string MethodOnlyLcovPath = Path.Combine(CoverageDir, "coverage.lcov");
-					if (GenerateMethodOnlyLcovReport(TestExecutables, MergedProfData, MethodOnlyLcovPath, ToolTimeoutMinutes, ToolLogDir, Module))
+					if (GenerateMethodOnlyLcovReport(TestExecutables, MergedProfData, MethodOnlyLcovPath, ToolTimeoutMinutes, ToolLogDir, Module, ExpectedCompilerVersion))
 					{
 						lcovGenerated = true;
 						Log.Info("Method-only lcov coverage report generated at: {0}", MethodOnlyLcovPath);
@@ -163,7 +184,7 @@ namespace LowLevelTests.Coverage.Core
 				}
 				else
 				{
-					string LLVMCovPath = FindLLVMTool("llvm-cov");
+					string LLVMCovPath = FindLLVMTool("llvm-cov", ExpectedCompilerVersion);
 					if (string.IsNullOrEmpty(LLVMCovPath))
 					{
 						Log.Warning("Could not find llvm-cov tool. Skipping code coverage processing.");
@@ -217,7 +238,7 @@ namespace LowLevelTests.Coverage.Core
 			}
 		}
 
-		private static string FindLLVMTool(string ToolName)
+		private static string FindLLVMTool(string ToolName, EpicGames.Core.VersionNumber ExpectedCompilerVersion = null)
 		{
 			string HostPlatformDir = "";
 			string ToolExtension = "";
@@ -236,6 +257,18 @@ namespace LowLevelTests.Coverage.Core
 			{
 				HostPlatformDir = "HostMac";
 				ToolExtension = "";
+			}
+
+			// Prefer a toolchain matching the compiler version that actually built the binaries.
+			if (ExpectedCompilerVersion != null)
+			{
+				string VersionMatchedTool = FindLLVMToolMatchingVersion(ToolName, ToolExtension, HostPlatformDir, ExpectedCompilerVersion);
+				if (!string.IsNullOrEmpty(VersionMatchedTool))
+				{
+					Log.Verbose("Found {0} matching the compiler version that built the target ({1}): {2}", ToolName, ExpectedCompilerVersion, VersionMatchedTool);
+					return VersionMatchedTool;
+				}
+				Log.Verbose("No LLVM toolchain matching compiler version {0} found for {1}; falling back to the best-available toolchain.", ExpectedCompilerVersion, ToolName);
 			}
 
 			// Prefer the in-tree EpicClang toolchain that actually built the instrumented binaries.
@@ -279,6 +312,56 @@ namespace LowLevelTests.Coverage.Core
 			}
 
 			Log.Warning("Could not find {0}", ToolName);
+			return null;
+		}
+
+		/// <summary>Looks for ToolName under an in-tree EpicClang or AutoSDK LLVM dir named exactly ExpectedCompilerVersion.</summary>
+		private static string FindLLVMToolMatchingVersion(string ToolName, string ToolExtension, string HostPlatformDir, EpicGames.Core.VersionNumber ExpectedCompilerVersion)
+		{
+			string VersionString = ExpectedCompilerVersion.ToString();
+
+			string PlatformDirName = BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 ? "Win64"
+				: BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux ? "Linux"
+				: BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac ? "Mac"
+				: null;
+			if (PlatformDirName == null)
+			{
+				return null;
+			}
+
+			// In-tree EpicClang: Engine/Binaries/<Platform>/EpicClang/<Version>/bin/<arch>/<Tool>
+			try
+			{
+				string HostArchDir = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
+				string EpicClangCandidate = Path.Combine(Globals.UnrealRootDir, "Engine", "Binaries", PlatformDirName, "EpicClang", VersionString, "bin", HostArchDir, ToolName + ToolExtension);
+				if (File.Exists(EpicClangCandidate))
+				{
+					return EpicClangCandidate;
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("Could not check in-tree EpicClang {0} for version {1}: {2}", ToolName, VersionString, Ex.ToString());
+			}
+
+			// AutoSDK LLVM mirror: $UE_SDKS_ROOT/<HostPlatformDir>/<Platform>/LLVM/<Version>/bin/<Tool>
+			try
+			{
+				string SdksRoot = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
+				if (!string.IsNullOrEmpty(SdksRoot))
+				{
+					string AutoSdkCandidate = Path.Combine(SdksRoot, HostPlatformDir, BuildHostPlatform.Current.Platform.ToString(), "LLVM", VersionString, "bin", ToolName + ToolExtension);
+					if (File.Exists(AutoSdkCandidate))
+					{
+						return AutoSdkCandidate;
+					}
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("Could not check AutoSDK LLVM {0} for version {1}: {2}", ToolName, VersionString, Ex.ToString());
+			}
+
 			return null;
 		}
 
@@ -606,14 +689,14 @@ namespace LowLevelTests.Coverage.Core
 		/// Generates a function-only lcov report (SF:/FN:/FNDA:/FNF:/FNH:, no DA:/BRDA:/LF:/LH:) from a profile
 		/// captured without -fcoverage-mapping, correlating counters to source file/line via each PDB instead of llvm-cov.
 		/// </summary>
-		private static bool GenerateMethodOnlyLcovReport(string[] TestExecutables, string ProfData, string OutputPath, int TimeoutMinutes, string ToolLogDir, string Module = null)
+		private static bool GenerateMethodOnlyLcovReport(string[] TestExecutables, string ProfData, string OutputPath, int TimeoutMinutes, string ToolLogDir, string Module = null, EpicGames.Core.VersionNumber ExpectedCompilerVersion = null)
 		{
 			try
 			{
-				string LLVMProfDataPath = FindLLVMTool("llvm-profdata");
-				string LLVMPdbUtilPath = FindLLVMTool("llvm-pdbutil");
-				string LLVMReadObjPath = FindLLVMTool("llvm-readobj");
-				string LLVMSymbolizerPath = FindLLVMTool("llvm-symbolizer");
+				string LLVMProfDataPath = FindLLVMTool("llvm-profdata", ExpectedCompilerVersion);
+				string LLVMPdbUtilPath = FindLLVMTool("llvm-pdbutil", ExpectedCompilerVersion);
+				string LLVMReadObjPath = FindLLVMTool("llvm-readobj", ExpectedCompilerVersion);
+				string LLVMSymbolizerPath = FindLLVMTool("llvm-symbolizer", ExpectedCompilerVersion);
 				if (string.IsNullOrEmpty(LLVMProfDataPath) || string.IsNullOrEmpty(LLVMPdbUtilPath) ||
 					string.IsNullOrEmpty(LLVMReadObjPath) || string.IsNullOrEmpty(LLVMSymbolizerPath))
 				{
