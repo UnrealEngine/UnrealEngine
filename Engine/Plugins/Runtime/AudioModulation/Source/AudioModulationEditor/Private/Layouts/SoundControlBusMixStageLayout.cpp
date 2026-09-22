@@ -252,7 +252,9 @@ void FSoundControlBusMixStageLayoutCustomization::CustomizeChildren(TSharedRef<I
 		return EVisibility::Hidden;
 	}));
 
-	ChildBuilder.AddCustomRow(StructPropertyHandle->GetPropertyDisplayName())
+	// Bound to TargetValue, not the transient unit handle, so the asset diff sees a property node.
+	ChildBuilder.AddProperty(NormalizedValueHandle)
+	.CustomWidget()
 	.NameContent()
 	[
 		SNew(STextBlock)
