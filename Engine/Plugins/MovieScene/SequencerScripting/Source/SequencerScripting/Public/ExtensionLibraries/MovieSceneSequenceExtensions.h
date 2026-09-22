@@ -579,6 +579,26 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod = "IsRange", DisplayName = "Is Range"))
 	static UE_API bool IsMarkedFrameRange(const FMovieSceneMarkedFrame& MarkedFrame);
 
+	/*
+	 * Set the comment on a mark or mark range
+	 *
+	 * @param Sequence The sequence that owns the mark
+	 * @param MarkIndex The index of the mark to edit
+	 * @param Comment The comment to store on the mark
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	static UE_API void SetMarkedFrameComment(UMovieSceneSequence* Sequence, int32 MarkIndex, const FString& Comment);
+
+	/*
+	 * Set the custom color on a mark or mark range. Setting a color enables the mark's custom-color flag
+	 *
+	 * @param Sequence The sequence that owns the mark
+	 * @param MarkIndex The index of the mark to edit
+	 * @param Color The custom color to store on the mark
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	static UE_API void SetMarkedFrameColor(UMovieSceneSequence* Sequence, int32 MarkIndex, const FLinearColor& Color);
+
 	UE_DEPRECATED(5.4, "GetMarkedFrames is deprecated. Please use GetMarkedFrames that takes a time unit and defaults to display rate instead")
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DeprecatedFunction, DeprecationMessage = "GetMarkedFrames is deprecated. Please use GetMarkedFrames that takes a time unit instead"))
 	static TArray<FMovieSceneMarkedFrame> GetMarkedFrames(UMovieSceneSequence* Sequence) { return GetMarkedFramesFromSequence(Sequence, EMovieSceneTimeUnit::TickResolution); }
