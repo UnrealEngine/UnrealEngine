@@ -3163,7 +3163,7 @@ void FAsyncNetworkPhysicsComponent::OnAddResimulationRequest_Internal(const int3
 
 void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 PhysicsStep)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(AsyncNetworkPhysicsComponent_OnPreProcessInputs_Internal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(AsyncNetworkPhysicsComponent_OnPreProcessInputs_Internal);
 
 	bool bIsFirstResimFrame = false;
 	bool bIsSolverResim = false;
@@ -3489,7 +3489,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 
 void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 PhysicsStep)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(AsyncNetworkPhysicsComponent_OnPostProcessInputs_Internal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(AsyncNetworkPhysicsComponent_OnPostProcessInputs_Internal);
 
 	const FNetworkPhysicsSettingsNetworkPhysicsComponent& ComponentSettings = GetComponentSettings();
 	const bool bIsServer = IsServer();

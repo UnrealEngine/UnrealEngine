@@ -6,8 +6,9 @@
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "Chaos/ChaosMarshallingManager.h"
 #include "Chaos/Framework/PhysicsSolverBase.h"
+#include "Stats/StatsCommon.h"
 
-DECLARE_CYCLE_STAT(TEXT("Process Rigid Resim Targets"), STAT_RigidResimTargets, STATGROUP_Chaos);
+DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("Process Rigid Resim Targets"), STAT_RigidResimTargets, STATGROUP_Chaos, EStatFlags::Verbose);
 
 namespace Chaos
 {	

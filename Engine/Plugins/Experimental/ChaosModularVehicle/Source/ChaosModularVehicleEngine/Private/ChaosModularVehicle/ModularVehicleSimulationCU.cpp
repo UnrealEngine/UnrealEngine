@@ -493,7 +493,6 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 			{
 				if (Node.SimModule->IsClustered() && Node.SimModule->IsBehaviourType(Chaos::eSimModuleTypeFlags::Raycast))
 				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_VehicleSim_SuspenssionRaycast);
 					Chaos::FSpringTrace OutTrace;
 					Chaos::FSuspensionBaseInterface* Suspension = static_cast<Chaos::FSuspensionBaseInterface*>(Node.SimModule);
 
@@ -524,7 +523,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 						{
 							case ETraceType::Spherecast:
 								{
-									QUICK_SCOPE_CYCLE_COUNTER(STAT_VehicleSim_ShapeSweep);
+									TRACE_CPUPROFILER_EVENT_SCOPE(STAT_VehicleSim_ShapeSweep);
 									ChaosInterface::FPTSweepHit SweepResult = ChaosInterface::FPTSweepHit();
 									FSweepParameters SweepParams;
 									SweepParams.bComputeMTD = false;
@@ -552,7 +551,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 							default:
 								{
 									ChaosInterface::FPTRaycastHit RayResult = ChaosInterface::FPTRaycastHit();
-									QUICK_SCOPE_CYCLE_COUNTER(STAT_VehicleSim_LineTrace);
+									TRACE_CPUPROFILER_EVENT_SCOPE(STAT_VehicleSim_LineTrace);
 									const bool bHasHit = CollisionInterface.LineTrace(BlockingPhysicsObjects, TraceStart, TraceEnd, TraceParams.bTraceComplex, RayResult);
 									const bool bIgnoreShape = (bModularVehicle_IgnoreQueryOnlyShapesForSuspension && RayResult.Shape) ? RayResult.Shape->GetCollisionData().HasQueryOnlyData() : false;
 									bHasActualHit = bHasHit && !bIgnoreShape;

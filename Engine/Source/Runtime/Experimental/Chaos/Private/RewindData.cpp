@@ -446,8 +446,6 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 
 		if (FPBDRigidsEvolution* Evolution = Solver->GetEvolution())
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_ApplyTargets_UpdateObjectsState);
-
 			// Update the particles object states
 			Evolution->SetParticlesObjectState(DynamicHandlesUpdateHolder, EObjectStateType::Dynamic, false);
 			Evolution->SetParticlesObjectState(SleepingHandlesUpdateHolder, EObjectStateType::Sleeping, false);
