@@ -111,6 +111,7 @@ struct FPCGManagedResourceContainerHelper final : public FPCGManagedResourceCons
 
 private:
 	friend class UPCGComponent;
+	friend class UPCGComponentBase;
 
 	void AddManagedResourceNoLock(UPCGManagedResource* InManagedResource);
 	void RemoveManagedResourceNoLock(UPCGManagedResource* InManagedResource);

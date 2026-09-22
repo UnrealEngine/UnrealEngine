@@ -342,6 +342,7 @@ class UPCGManagedComponentDefaultList final : public UPCGManagedComponentList
 {
 	GENERATED_BODY()
 	friend class UPCGComponent;
+	friend class UPCGComponentBase;
 
 private:
 	void AddGeneratedComponentsFromBP(const TArray<TSoftObjectPtr<UActorComponent>>& InGeneratedComponents);

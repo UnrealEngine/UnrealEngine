@@ -34,7 +34,6 @@
 #include "LandscapeProxy.h"
 #include "Algo/AnyOf.h"
 #include "Algo/IndexOf.h"
-#include "Algo/Transform.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
@@ -74,11 +73,6 @@ namespace PCGComponent
 		Delegate.Broadcast(PCGComponent, std::forward<Args>(InArgs)...);
 	}
 
-	static TAutoConsoleVariable<bool> CVarDisableStealingForFlattenInPostProcessGraph(
-		TEXT("pcg.Advanced.DisableStealingForFlattenInPostProcessGraph"),
-		false,
-		TEXT("At the end of execution, generated output data is flattened in place if it can be stolen, but it can be disabled if it has unwanted side effects."));
-
 	static TAutoConsoleVariable<bool> CVarConvertToPointDataInPostProcessGraph(
 		TEXT("pcg.Advanced.ConvertToPointDataInPostProcessGraph"),
 		false,
@@ -114,9 +108,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {
-	SetFlags(RF_Transactional);
 	ExecutionState.Component = this;
-	GraphInstance = InObjectInitializer.CreateDefaultSubobject<UPCGGraphInstance>(this, TEXT("PCGGraphInstance"));
 	SchedulingPolicyClass = UPCGSchedulingPolicyDistanceAndDirection::StaticClass();
 
 #if WITH_EDITOR
@@ -234,7 +226,7 @@ void UPCGComponent::SetGraph_Implementation(UPCGGraphInterface* InGraph)
 
 UPCGGraph* UPCGComponent::GetGraph() const
 {
-	return (GraphInstance ? GraphInstance->GetGraph() : nullptr);
+	return Super::GetGraph();
 }
 
 void UPCGComponent::SetGraphLocal(UPCGGraphInterface* InGraph)
@@ -253,117 +245,17 @@ void UPCGComponent::SetGraphInterfaceLocal(UPCGGraphInterface* InGraphInterface)
 
 void UPCGComponent::AddToManagedResources(UPCGManagedResource* InResource)
 {
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	ContainerHelper.AddManagedResource(InResource);
-}
-
-void UPCGComponent::OnManagedResourceAdded(UPCGManagedResource* InResource)
-{
-	if (InResource)
-	{
-		if (!ensure(InResource->GetOuter() == this))
-		{
-			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("ResourceNotOutered", "Managed resources need to be outered to their PCG component."));
-		}
-	}
+	Super::AddToManagedResources(InResource);
 }
 
 void UPCGComponent::AddComponentsToManagedResources(const TArray<UActorComponent*>& InComponents)
 {
-	if (InComponents.IsEmpty())
-	{
-		return;
-	}
-
-	for (UActorComponent* Component : InComponents)
-	{
-		if (Component && !Component->ComponentHasTag(PCGHelpers::DefaultPCGTag))
-		{
-			Component->Modify();
-			Component->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
-		}
-	}
-
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
-	ensure(ContainerHelper.AreResourcesAccessible());
-
-	UPCGManagedComponentDefaultList* DefaultList = nullptr;
-	for (const TObjectPtr<UPCGManagedResource>& ManagedResource : ContainerHelper.GetConstManagedResourcesNoLock())
-	{
-		if (UPCGManagedComponentDefaultList* ExistingList = Cast<UPCGManagedComponentDefaultList>(ManagedResource))
-		{
-			DefaultList = ExistingList;
-			break;
-		}
-	}
-
-	if (!DefaultList)
-	{
-		DefaultList = NewObject<UPCGManagedComponentDefaultList>(this);
-		ContainerHelper.AddManagedResourceNoLock(DefaultList);
-	}
-
-	check(DefaultList);
-	// Implementation note: we call the AddGeneratedComponentsFromBP method to make sure that if this is done from BP, the construction method is properly updated
-
-	TArray<TSoftObjectPtr<UActorComponent>> Components;
-	Algo::Transform(InComponents, Components, [](UActorComponent* Component) { return TSoftObjectPtr<UActorComponent>(Component); });
-
-	DefaultList->AddGeneratedComponentsFromBP(Components);
+	Super::AddComponentsToManagedResources(InComponents);
 }
 
 void UPCGComponent::AddActorsToManagedResources(const TArray<AActor*>& InActors)
 {
-	TArray<TSoftObjectPtr<AActor>> ValidActors;
-
-	for (AActor* Actor : InActors)
-	{
-		if (Actor)
-		{
-			if (!Actor->Tags.Contains(PCGHelpers::DefaultPCGActorTag))
-			{
-				Actor->Modify();
-				Actor->Tags.Add(PCGHelpers::DefaultPCGActorTag);
-			}
-
-			ValidActors.AddUnique(Actor);
-		}
-	}
-
-	if (ValidActors.IsEmpty())
-	{
-		return;
-	}
-
-	UPCGManagedActors* ManagedResource = NewObject<UPCGManagedActors>(this);
-	ManagedResource->GetMutableGeneratedActors() = std::move(ValidActors);
-
-	AddToManagedResources(ManagedResource);
-}
-
-bool UPCGComponent::AreManagedResourcesAccessible() const
-{
-	const FPCGManagedResourceConstContainerHelper ContainerHelper(this);
-	return ContainerHelper.AreResourcesAccessible();
-}
-
-void UPCGComponent::ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction)
-{
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	ContainerHelper.ForEachManagedResource(InFunction);
-}
-
-void UPCGComponent::ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const
-{
-	const FPCGManagedResourceConstContainerHelper ContainerHelper(this);
-	ContainerHelper.ForEachConstManagedResource(InFunction);
-}
-
-bool UPCGComponent::IsAnyObjectManagedByResource(const TArrayView<const UObject*> InObjects) const
-{
-	const FPCGManagedResourceConstContainerHelper ContainerHelper(this);
-	return ContainerHelper.IsAnyObjectManagedByResource(InObjects);
+	Super::AddActorsToManagedResources(InActors);
 }
 
 bool UPCGComponent::ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger RequestedGenerationTrigger) const
@@ -511,12 +403,6 @@ void UPCGComponent::GenerateLocal(EPCGComponentGenerationTrigger RequestedGenera
 	GenerateInternal(bForce, Grid, RequestedGenerationTrigger, Dependencies);
 }
 
-// Deprecated 5.8
-void UPCGComponent::GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies)
-{
-	GenerateInternal(bForce, PCGHiGenGrid::GridToGridSize(Grid), RequestedGenerationTrigger, Dependencies);
-}
-
 FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(bool bForce)
 {
 	return GenerateInternal(bForce, PCGHiGenGrid::UninitializedGridSize(), EPCGComponentGenerationTrigger::GenerateOnDemand, {});
@@ -530,18 +416,6 @@ FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger 
 FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid, const TArray<FPCGTaskId>& Dependencies)
 {
 	return GenerateInternal(bForce, Grid, RequestedGenerationTrigger, Dependencies);
-}
-
-// Deprecated 5.8
-FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid)
-{
-	return GenerateInternal(bForce, PCGHiGenGrid::GridToGridSize(Grid), RequestedGenerationTrigger, {});
-}
-
-// Deprecated 5.8
-FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies)
-{
-	return GenerateInternal(bForce, PCGHiGenGrid::GridToGridSize(Grid), RequestedGenerationTrigger, Dependencies);
 }
 
 FPCGTaskId UPCGComponent::GenerateInternal(bool bForce, uint32 Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies)
@@ -662,96 +536,27 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 			// TODO: should we filter based on supported serialized types here?
 			for (const FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
 			{
-				// Proxies should never get cached on the component output. These can hold onto large chunks of video memory and are not
-				// directly serializable.
-				if (ensure(TaggedData.Data && TaggedData.Data->CanBeSerialized()))
+				FPCGTaggedData OutputTaggedData = TaggedData;
+				if (!RetainGeneratedOutputData(OutputTaggedData, Context))
 				{
-					// Visit the generated data; if the outer is the transient package or this component for all data, then
-					// we don't need to duplicate the data and can change the outer & flatten the data without any additional copies.
-					// Caveat: since that data could be in the cache currently, we shouldn't reouter it to a component that's not in the persistent level, otherwise when the
-					// sublevel is unloaded, it could leak references.
-					// We also need to duplicate the data if the data is used multiple times.
-					bool bDataCanBeStolen = !TaggedData.bIsUsedMultipleTimes && !PCGComponent::CVarDisableStealingForFlattenInPostProcessGraph.GetValueOnAnyThread();
-#if WITH_EDITOR
-					bDataCanBeStolen &= (GetOwner() && GetOwner()->GetWorld() && (GetOwner()->GetLevel() == GetOwner()->GetWorld()->PersistentLevel));
-#endif
-
-					if (bDataCanBeStolen)
-					{
-						TaggedData.Data->VisitDataNetwork([this, &bDataCanBeStolen](const UPCGData* InData)
-						{
-							if (InData && InData->GetOuter() != GetTransientPackage() && InData->GetOuter() != this)
-							{
-								bDataCanBeStolen = false;
-							}
-						});
-					}
-
-					FPCGTaggedData OutputTaggedData = TaggedData;
-
-					if (!bDataCanBeStolen)
-					{
-						if (UPCGData* DuplicatedData = TaggedData.Data->DuplicateData(Context))
-						{
-							OutputTaggedData.Data = DuplicatedData;
-						}
-						else
-						{
-							// Duplication failed, don't keep that data
-							UE_LOGF(LogPCG, Warning, "Failed data duplication in the PostProcessGraph - will be missing from the generated output data.");
-							continue;
-						}
-					}
-					// TODO: instead of doing this (moving to transient then moving back), it might be better to flow down a 'bMarkDirty' in the Flatten call.
-					else if(IsInPreviewMode())
-					{
-						// As a safety procedure, we're going to move all the data back to the transient package prior to doing the flatten,
-						// since it will dirty the source package otherwise
-						OutputTaggedData.Data->VisitDataNetwork([this](const UPCGData* InData)
-						{
-							if (InData)
-							{
-								const_cast<UPCGData*>(InData)->Rename(nullptr, GetTransientPackage(), IsInPreviewMode() ? REN_DoNotDirty : REN_None);
-							}
-						});
-					}
-
-					// Flatten data
-					OutputTaggedData.Data->VisitDataNetwork([](const UPCGData* InData)
-					{
-						if (InData)
-						{
-							const_cast<UPCGData*>(InData)->Flatten();
-						}
-					});
-
-					// Reouter data
-					OutputTaggedData.Data->VisitDataNetwork([this](const UPCGData* InData)
-					{
-						if (InData)
-						{
-							InData->MarkUsage(EPCGDataUsage::ComponentOutputData);
-
-							const_cast<UPCGData*>(InData)->Rename(nullptr, this, IsInPreviewMode() ? REN_DoNotDirty : REN_None);
-						}
-					});
-
-					if (PCGComponent::CVarConvertToPointDataInPostProcessGraph.GetValueOnAnyThread())
-					{
-						// To be backward compatible with licensee code that might rely on this output being strongly typed to UPCGPointData
-						// we convert UPCGPointArrayData back to UPCGPointData. This should be a temporary solution and licensees can convert their code to use UPCGBasePointData so
-						// that it is compatible with both point data classes and disable that CVar.
-						if (const UPCGPointArrayData* PointArrayData = Cast<UPCGPointArrayData>(OutputTaggedData.Data.Get()))
-						{
-							OutputTaggedData.Data = PointArrayData->ToPointData(Context);
-
-							UE_LOGF(LogPCG, Warning, "UPCGPointArrayData was converted to UPCGPointData. Please update your code to support UPCGBasePointData if needed and set pcg.Advanced.ConvertToPointDataInPostProcessGraph to 0");
-						}
-					}
-
-					// Finally add to the generated output collection
-					GeneratedGraphOutput.TaggedData.Add(OutputTaggedData);
+					continue;
 				}
+
+				if (PCGComponent::CVarConvertToPointDataInPostProcessGraph.GetValueOnAnyThread())
+				{
+					// To be backward compatible with licensee code that might rely on this output being strongly typed to UPCGPointData
+					// we convert UPCGPointArrayData back to UPCGPointData. This should be a temporary solution and licensees can convert their code to use UPCGBasePointData so
+					// that it is compatible with both point data classes and disable that CVar.
+					if (const UPCGPointArrayData* PointArrayData = Cast<UPCGPointArrayData>(OutputTaggedData.Data.Get()))
+					{
+						OutputTaggedData.Data = PointArrayData->ToPointData(Context);
+
+						UE_LOGF(LogPCG, Warning, "UPCGPointArrayData was converted to UPCGPointData. Please update your code to support UPCGBasePointData if needed and set pcg.Advanced.ConvertToPointDataInPostProcessGraph to 0");
+					}
+				}
+
+				// Finally add to the generated output collection
+				GeneratedGraphOutput.TaggedData.Add(OutputTaggedData);
 			}
 
 			// If the original component is partitioned, local components have to forward
@@ -1696,47 +1501,6 @@ FPCGTaskId UPCGComponent::CreateCleanupTask(bool bRemoveComponents, const TArray
 	return GetSubsystem()->ScheduleGeneric(CleanupTask, AbortCleanup, this, *AllDependencies);
 }
 
-void UPCGComponent::CleanupUnusedManagedResources()
-{
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	ContainerHelper.CleanupUnusedManagedResources();
-}
-
-void UPCGComponent::ClearGraphGeneratedOutput(bool bClearLoadedPreviewData)
-{
-	GeneratedGraphOutput.ClearUsage(EPCGDataUsage::ComponentOutputData);
-
-#if WITH_EDITOR
-	// Do not re-outer loaded preview data if bClearLoadedPreviewData is false
-	auto IsLoadedPreviewData = [this, bClearLoadedPreviewData](const UPCGData* InData)
-	{
-		return !bClearLoadedPreviewData && LoadedPreviewGeneratedGraphOutput.TaggedData.ContainsByPredicate([InData](const FPCGTaggedData & TaggedData) { return TaggedData.Data == InData; });
-	};
-#endif
-
-	for (FPCGTaggedData& GeneratedData : GeneratedGraphOutput.TaggedData)
-	{
-		if ( GeneratedData.Data 
-			&& GeneratedData.Data->GetOuter() == this 
-#if WITH_EDITOR
-			&& !IsLoadedPreviewData(GeneratedData.Data.Get())
-#endif
-			)
-		{
-			const_cast<UPCGData*>(GeneratedData.Data.Get())->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-		}
-	}
-
-#if WITH_EDITOR
-	if (bClearLoadedPreviewData)
-	{
-		LoadedPreviewGeneratedGraphOutput.Reset();
-	}
-#endif
-
-	GeneratedGraphOutput.Reset();
-}
-
 void UPCGComponent::BeginPlay()
 {
 	LLM_SCOPE_BYTAG(PCG);
@@ -1922,17 +1686,6 @@ void UPCGComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
-
-#if WITH_EDITOR
-void UPCGComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	UPCGComponent* This = CastChecked<UPCGComponent>(InThis);
-
-	This->ExecutionInspection.AddReferencedObjects(Collector);
-
-	Super::AddReferencedObjects(This, Collector);
-}
-#endif // WITH_EDITOR
 
 void UPCGComponent::Serialize(FArchive& Ar)
 {
@@ -2765,98 +2518,6 @@ void UPCGComponent::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, const bool 
 	}
 }
 
-void UPCGComponent::ResetLastGeneratedBounds()
-{
-	LastGeneratedBounds = FBox(EForceInit::ForceInit);
-}
-
-// UE_DEPRECATED(5.6)
-bool UPCGComponent::IsInspecting() const
-{
-	return ExecutionInspection.IsInspecting();
-}
-
-// UE_DEPRECATED(5.6)
-void UPCGComponent::EnableInspection()
-{
-	ExecutionInspection.EnableInspection();
-}
-
-// UE_DEPRECATED(5.6)
-void UPCGComponent::DisableInspection()
-{
-	ExecutionInspection.DisableInspection();
-};
-
-// UE_DEPRECATED(5.6)
-void UPCGComponent::NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache)
-{
-	ExecutionInspection.NotifyNodeExecuted(InNode, InStack, InTimer, bNodeUsedCache);
-}
-
-// UE_DEPRECATED(5.6)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TMap<TObjectKey<const UPCGNode>, TSet<UPCGComponent::NodeExecutedNotificationData>> UPCGComponent::GetExecutedNodeStacks() const
-{
-	TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> ExecutedNodeStacks = ExecutionInspection.GetExecutedNodeStacks();
-	TMap<TObjectKey<const UPCGNode>, TSet<UPCGComponent::NodeExecutedNotificationData>> DeprecatedExecutedNodeStacks;
-	for(auto& Pair : ExecutedNodeStacks)
-	{
-		TSet<UPCGComponent::NodeExecutedNotificationData>& DeprecatedNotifications = DeprecatedExecutedNodeStacks.Add(Pair.Key);
-		Algo::Transform(Pair.Value, DeprecatedNotifications, [](const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& Notification)
-		{
-			return UPCGComponent::NodeExecutedNotificationData(Notification.Stack, Notification.Timer);
-		});
-	}
-
-	return DeprecatedExecutedNodeStacks;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-// UE_DEPRECATED(5.6)
-uint64 UPCGComponent::GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const
-{
-	return ExecutionInspection.GetNodeInactivePinMask(InNode, Stack);
-}
-
-// UE_DEPRECATED(5.6)
-void UPCGComponent::NotifyNodeDynamicInactivePins(const UPCGNode* InNode, const FPCGStack* InStack, uint64 InactivePinBitmask) const
-{
-	ExecutionInspection.NotifyNodeDynamicInactivePins(InNode, InStack, InactivePinBitmask);
-}
-
-// UE_DEPRECATED(5.6)
-bool UPCGComponent::WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const
-{
-	return ExecutionInspection.WasNodeExecuted(InNode, Stack);
-}
-
-// UE_DEPRECATED(5.6)
-void UPCGComponent::StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache)
-{
-	ExecutionInspection.StoreInspectionData(InStack, InNode, InTimer, InInputData, InOutputData, bUsedCache);
-}
-
-// UE_DEPRECATED(5.6)
-const FPCGDataCollection* UPCGComponent::GetInspectionData(const FPCGStack& InStack) const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return ExecutionInspection.GetInspectionData(InStack);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-// UE_DEPRECATED(5.6)
-void UPCGComponent::ClearInspectionData(bool bClearPerNodeExecutionData)
-{
-	ExecutionInspection.ClearInspectionData(bClearPerNodeExecutionData);
-}
-
-// UE_DEPRECATED(5.6)
-bool UPCGComponent::HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const
-{
-	return ExecutionInspection.HasNodeProducedData(InNode, Stack);
-}
-
 void UPCGComponent::Refresh(EPCGChangeType ChangeType, bool bCancelExistingRefresh)
 {
 	// Disable auto-refreshing on preview actors until we have something more robust on the execution side.
@@ -2976,55 +2637,6 @@ bool UPCGComponent::ShouldGenerateBPPCGAddedToWorld() const
 			return false;
 		}
 	}
-}
-
-// deprecated
-bool UPCGComponent::IsObjectTracked(const UObject* InObject, bool& bOutIsCulled) const
-{
-	check(InObject);
-
-	if (!GetOwner())
-	{
-		return false;
-	}
-
-
-	// We should always track the owner of the component, without culling
-	if (GetOwner() == InObject)
-	{
-		bOutIsCulled = false;
-		return true;
-	}
-
-	// @todo_pcg: to remove usage
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// If we track the landscape using legacy methods and it is a landscape, it should be tracked as culled
-	if (InObject && InObject->IsA<ALandscapeProxy>() && ShouldTrackLandscape())
-	{
-		bOutIsCulled = true;
-		return true;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	const FPCGSelectionKey ObjectKey = FPCGSelectionKey::CreateFromObjectPtr(InObject);
-
-	auto CheckMap = [this, &ObjectKey, &bOutIsCulled](const FPCGSelectionKeyToSettingsMap& InMap) -> bool
-	{
-		for (const auto& It : InMap)
-		{
-			bool bFound = It.Key.IsMatching(ObjectKey, this);
-
-			if (bFound)
-			{
-				bOutIsCulled = PCGSettings::IsKeyCulled(It.Value);
-				return true;
-			}
-		}
-
-		return false;
-	};
-
-	return CheckMap(ChangeTracker.StaticallyTrackedKeysToSettings) || CheckMap(ChangeTracker.DynamicallyTrackedKeysToSettings);
 }
 
 void UPCGComponent::OnRefresh(bool bForceRefresh)
@@ -3515,11 +3127,6 @@ FBox UPCGComponent::GetGridBounds(const AActor* Actor) const
 	return PCGHelpers::GetGridBounds(Actor, this);
 }
 
-UPCGSubsystem* UPCGComponent::GetSubsystem() const
-{
-	return GetOwner() ? UPCGSubsystem::GetInstance(GetOwner()->GetWorld()) : nullptr;
-}
-
 #if WITH_EDITOR
 void UPCGComponent::ApplyToEachSettings(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const
 {
@@ -3693,18 +3300,6 @@ void UPCGComponent::ResetIgnoredChangeOrigins(bool bLogIfAnyPresent)
 }
 #endif // WITH_EDITOR
 
-void UPCGComponent::SetManagedResources(const TArray<TObjectPtr<UPCGManagedResource>>& Resources)
-{
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	ContainerHelper.SetManagedResources(Resources);
-}
-
-void UPCGComponent::GetManagedResources(TArray<TObjectPtr<UPCGManagedResource>>& Resources) const
-{
-	const FPCGManagedResourceConstContainerHelper ContainerHelper(this);
-	Resources =	ContainerHelper.GetManagedResourcesCopy();
-}
-
 void UPCGComponent::SetEditingMode(EPCGEditorDirtyMode InEditingMode, EPCGEditorDirtyMode InSerializedEditingMode)
 {
 	CurrentEditingMode = InEditingMode;
@@ -3793,20 +3388,6 @@ void UPCGComponent::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 			Subsystem->PropagateEditingModeToLocalComponents(this, NewEditingMode);
 		}
 	}
-}
-
-bool UPCGComponent::GetStackContext(FPCGStackContext& OutStackContext) const
-{
-	UPCGSubsystem* Subsystem = GetSubsystem();
-	if (Subsystem && Subsystem->GetStackContext(this, OutStackContext))
-	{
-		FPCGStack ComponentStack;
-		ComponentStack.PushFrame(this);
-		OutStackContext.PrependParentStack(&ComponentStack);
-		return true;
-	}
-
-	return false;
 }
 
 TArray<TSoftObjectPtr<AActor>> UPCGComponent::GetManagedActorPaths(AActor* InActor)
