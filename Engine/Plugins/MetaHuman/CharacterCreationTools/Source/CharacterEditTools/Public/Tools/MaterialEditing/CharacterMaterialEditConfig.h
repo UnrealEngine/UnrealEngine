@@ -42,6 +42,16 @@ enum class ECharacterMaterialEditParameterType : uint8
 	Texture,
 };
 
+/** How logical material slot names identify slots on the target asset. */
+UENUM()
+enum class ECharacterMaterialSlotReferenceMode : uint8
+{
+	/** Logical names match the target asset's material slot names. */
+	SlotNames,
+	/** Logical names resolve through each reference mesh's SlotIndices map. */
+	SlotIndices,
+};
+
 /** One application target: a material slot on a named mesh (a ReferenceMeshes key). Mappings carry an array. */
 USTRUCT()
 struct FCharacterMaterialMeshSlot
@@ -125,19 +135,29 @@ private:
 #endif
 };
 
-/** Named material slots for authoring dropdowns and host-selected assembly material parents. */
+/** Logical material slots and reference materials for authoring mappings. */
 USTRUCT()
 struct FCharacterMaterialReferenceMesh
 {
 	GENERATED_BODY()
 
-	/** Skeletal mesh or outfit whose slots seed SlotMaterials' keys. Authoring reference only. */
+#if WITH_EDITORONLY_DATA
+	/** Skinned Asset reference used to auto populate Slot Materials. */
 	UPROPERTY(EditAnywhere, Category = "Config", meta = (DisplayName = "Reference Skinned Asset"))
 	TSoftObjectPtr<USkinnedAsset> Mesh;
+#endif
 
-	/** Material per slot name, also used as assembly parents by item pipelines. Keys are seeded read-only from Mesh. */
-	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Config", meta = (ReadOnlyKeys))
+	/** Selects whether logical slot names identify target slots directly or through SlotIndices. */
+	UPROPERTY(EditAnywhere, Category = "Config")
+	ECharacterMaterialSlotReferenceMode SlotReferenceMode = ECharacterMaterialSlotReferenceMode::SlotNames;
+
+	/** Reference material per logical slot for authoring. Seeded from Mesh and editable manually; hosts supply application materials. */
+	UPROPERTY(EditAnywhere, Category = "Config")
 	TMap<FName, TSoftObjectPtr<UMaterialInterface>> SlotMaterials;
+
+	/** Logical slot names from SlotMaterials mapped to zero-based target material indices. Used in Slot Indices mode. */
+	UPROPERTY(EditAnywhere, Category = "Config", meta = (EditCondition = "SlotReferenceMode == ECharacterMaterialSlotReferenceMode::SlotIndices", EditConditionHides, ClampMin = "0", UIMin = "0"))
+	TMap<FName, int32> SlotIndices;
 
 #if WITH_EDITOR
 	/** Re-seeds SlotMaterials' keys from Mesh's slots, keeping existing assignments. No-op when Mesh is unset. */
@@ -159,8 +179,8 @@ public:
 	//~End UObject interface
 #endif
 
-	/** Named slot/material sets feeding mapping dropdowns; item pipelines can select a set as assembly parents. */
-	UPROPERTY(EditAnywhere, Category = "Config")
+	/** Named slot/material sets supplying mapping dropdowns and logical slot addressing. */
+	UPROPERTY(EditAnywhere, Category = "Config", DisplayName = "Reference Assets")
 	TMap<FName, FCharacterMaterialReferenceMesh> ReferenceMeshes;
 
 	/** Maps a tool name (e.g. "Eyes", "Makeup") to the material-edit config that drives that tool. */
