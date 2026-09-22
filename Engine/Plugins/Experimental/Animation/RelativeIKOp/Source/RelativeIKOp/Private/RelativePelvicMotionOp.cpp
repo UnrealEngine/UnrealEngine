@@ -291,7 +291,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 			
 			const FVector BoneLoc = InSourceGlobalPose[SourceBoneIdx].GetLocation();
 			const FVector BoneDelta = BoneLoc - NodeDeltaData[NodeIdx].PrevSourceLocation;
-			Velocity[NodeIdx] = (!FMath::IsNearlyZero(InDeltaTime*Settings.DistanceThreshold*Settings.MaxIterationNumber)) ? 10*BoneDelta/(InDeltaTime*Settings.DistanceThreshold*Settings.MaxIterationNumber) : FVector::ZeroVector;
+			Velocity[NodeIdx] = (!FMath::IsNearlyZero(InDeltaTime*Settings.DistanceThreshold)) ? 10*BoneDelta/(InDeltaTime*Settings.DistanceThreshold) : FVector::ZeroVector;
 			// Velocity[NodeIdx] = BoneDelta;
 		}
 		
