@@ -36,6 +36,8 @@
 #include "Widgets/Text/STextBlock.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "IContentBrowserSingleton.h"
@@ -43,6 +45,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "UObject/SoftObjectPath.h"
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineQueuePanel"
 
@@ -331,6 +334,14 @@ TSharedRef<SWidget> SMoviePipelineQueuePanel::MakeToolbar()
 			LOCTEXT("FindInContentBrowser_Tooltip", "Select the job's level sequence in the Content Browser."),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"));
 
+		ToolbarBuilder.AddToolBarButton(
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnOpenJobClicked),
+				FCanExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::IsOpenJobEnabled)),
+			NAME_None,
+			LOCTEXT("OpenJobAndLevelSequence_Text", "Open"),
+			LOCTEXT("OpenJobAndLevelSequence_Tooltip", "Open the job's map, then open its level sequence."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.OpenLevel"));
 	}
 	ToolbarBuilder.EndSection();
 
@@ -864,27 +875,52 @@ void SMoviePipelineQueuePanel::OnSaveButtonClicked()
 
 void SMoviePipelineQueuePanel::OnFindInContentBrowserClicked()
 {
-	for (UMoviePipelineExecutorJob* Job : PipelineQueueEditorWidget->GetSelectedJobs())
+	const TArray<UMoviePipelineExecutorJob*> SelectedJobs = PipelineQueueEditorWidget->GetSelectedJobs();
+	if (SelectedJobs.Num() == 1)
 	{
-		if (UObject* SequenceAsset = Job->Sequence.TryLoad())
+		IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		const FSoftObjectPath SequencePath = AssetRegistry.GetRedirectedObjectPath(SelectedJobs[0]->Sequence);
+		const FAssetData SequenceAsset = AssetRegistry.GetAssetByObjectPath(SequencePath);
+		if (SequenceAsset.IsValid())
 		{
 			FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-			ContentBrowserModule.Get().SyncBrowserToAssets(TArray<UObject*>({ SequenceAsset }));
-			return;
+			ContentBrowserModule.Get().SyncBrowserToAssets(TArray<FAssetData>{ SequenceAsset });
 		}
 	}
 }
 
 bool SMoviePipelineQueuePanel::IsFindInContentBrowserEnabled() const
 {
-	for (const UMoviePipelineExecutorJob* Job : PipelineQueueEditorWidget->GetSelectedJobs())
+	const TArray<UMoviePipelineExecutorJob*> SelectedJobs = PipelineQueueEditorWidget->GetSelectedJobs();
+
+	return SelectedJobs.Num() == 1 && UE::MovieRenderPipelineEditor::Private::CanOpenSequence(SelectedJobs[0]->Sequence);
+}
+
+void SMoviePipelineQueuePanel::OnOpenJobClicked()
+{
+	if (!IsOpenJobEnabled())
 	{
-		if (Job->Sequence.IsValid())
-		{
-			return true;
-		}
+		return;
 	}
-	return false;
+
+	const UMoviePipelineExecutorJob* Job = PipelineQueueEditorWidget->GetSelectedJobs()[0];
+
+	// Loading a map can collect objects and rebuild the queue UI; retain paths, not job pointers.
+	const FSoftObjectPath SequencePath = Job->Sequence;
+	const FSoftObjectPath MapPath = Job->Map;
+	if (UE::MovieRenderPipelineEditor::Private::OpenMap(MapPath))
+	{
+		UE::MovieRenderPipelineEditor::Private::OpenSequence(SequencePath);
+	}
+}
+
+bool SMoviePipelineQueuePanel::IsOpenJobEnabled() const
+{
+	const TArray<UMoviePipelineExecutorJob*> SelectedJobs = PipelineQueueEditorWidget->GetSelectedJobs();
+
+	return SelectedJobs.Num() == 1
+		&& UE::MovieRenderPipelineEditor::Private::CanOpenMap(SelectedJobs[0]->Map)
+		&& UE::MovieRenderPipelineEditor::Private::CanOpenSequence(SelectedJobs[0]->Sequence);
 }
 
 #undef LOCTEXT_NAMESPACE // SMoviePipelineQueuePanel

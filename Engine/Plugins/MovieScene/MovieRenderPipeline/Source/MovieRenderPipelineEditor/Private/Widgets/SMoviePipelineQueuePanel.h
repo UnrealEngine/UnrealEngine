@@ -96,8 +96,14 @@ private:
 	/** Selects the selected job's level sequence in the Content Browser. */
 	void OnFindInContentBrowserClicked();
 
-	/** Returns true when a job with a valid sequence is selected. */
+	/** Returns true when exactly one job with a valid sequence is selected. */
 	bool IsFindInContentBrowserEnabled() const;
+
+	/** Opens the selected job's map before opening its sequence (if IsOpenJobEnabled() returns true). Honors save cancellation. */
+	void OnOpenJobClicked();
+	
+	/** Whether the job's map and sequence can both be opened. */
+	bool IsOpenJobEnabled() const;
 
 	/** Builds the main toolbar using FToolBarBuilder. */
 	TSharedRef<SWidget> MakeToolbar();
