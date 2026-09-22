@@ -52,6 +52,7 @@ private:
 	virtual TSharedPtr<SWidget> GetTimelineViewInternal() override;
 	virtual TSharedPtr<SWidget> GetDetailsViewInternal() override;
 	virtual FText GetDisplayNameInternal() const override;
+	virtual FText GetToolTipTextInternal() const override;
 	virtual FSlateIcon GetIconInternal() override;
 	virtual FName GetNameInternal() const override;
 	virtual uint64 GetObjectIdInternal() const override;

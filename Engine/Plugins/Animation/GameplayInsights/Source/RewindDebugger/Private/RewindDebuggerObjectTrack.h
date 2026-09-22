@@ -36,6 +36,7 @@ private:
 	virtual FName GetNameInternal() const override;
 	virtual FSlateIcon GetIconInternal() override;
 	virtual FText GetDisplayNameInternal() const override;
+	virtual FText GetToolTipTextInternal() const override;
 	virtual uint64 GetObjectIdInternal() const override;
 	virtual bool HasDebugDataInternal() const override;
 	virtual bool HandleDoubleClickInternal() override;

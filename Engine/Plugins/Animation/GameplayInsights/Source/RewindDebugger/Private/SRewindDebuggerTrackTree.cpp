@@ -96,6 +96,8 @@ TSharedRef<ITableRow> SRewindDebuggerTrackTree::TreeViewGenerateRow(TSharedPtr<R
 		]
 	);
 
+	Row->SetToolTipText(InItem->GetToolTipText());
+
 	return Row;
 }
 

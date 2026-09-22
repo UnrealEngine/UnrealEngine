@@ -129,6 +129,15 @@ public:
 		return GetDisplayNameInternal();
 	}
 
+	/**
+	 * tooltip for the track row in the Tree View
+	 * empty text means no tooltip is shown
+	 */
+	FText GetToolTipText() const
+	{
+		return GetToolTipTextInternal();
+	}
+
 	/** insights main UObject id for an object associated with this track */
 	uint64 GetUObjectId() const
 	{
@@ -304,6 +313,11 @@ private:
 	}
 
 	virtual FText GetDisplayNameInternal() const
+	{
+		return FText();
+	}
+
+	virtual FText GetToolTipTextInternal() const
 	{
 		return FText();
 	}

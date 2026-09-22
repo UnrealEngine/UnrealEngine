@@ -116,6 +116,19 @@ FText FRewindDebuggerTrack::GetDisplayNameInternal() const
 	return LOCTEXT("StateTreeRewindDebuggerTrackName", "StateTreeInstance");
 }
 
+FText FRewindDebuggerTrack::GetToolTipTextInternal() const
+{
+	if (!Descriptor.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	// The track label is the asset name alone by default, so the owner running the instance is only discoverable here.
+	return FText::Format(LOCTEXT("StateTreeRewindDebuggerTrackToolTip", "StateTree: {0}\nRunning on: {1}")
+		, FText::FromString(GetNameSafe(Descriptor->StateTree.Get()))
+		, FText::FromString(Descriptor->Name));
+}
+
 FSlateIcon FRewindDebuggerTrack::GetIconInternal()
 {
 	return Icon;

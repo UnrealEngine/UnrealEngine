@@ -260,6 +260,16 @@ FSlateIcon FRewindDebuggerObjectTrack::GetIconInternal()
 	return Icon;
 };
 
+FText FRewindDebuggerObjectTrack::GetToolTipTextInternal() const
+{
+	if (PrimaryChildTrack.IsValid())
+	{
+		return PrimaryChildTrack->GetToolTipText();
+	}
+
+	return FText::GetEmpty();
+}
+
 FText FRewindDebuggerObjectTrack::GetDisplayNameInternal() const
 {
 	if (PrimaryChildTrack.IsValid())
