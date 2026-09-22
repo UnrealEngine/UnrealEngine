@@ -31,17 +31,17 @@ static constexpr float SelectedPointSizePixels = 8.0f;
 static constexpr float LineWidthPixels = 1.5f;
 
 static TAutoConsoleVariable<float> CVarLineWidthMultiplier(
-	TEXT("modeling.Selection.VisualizerV2.LineWidthMultiplier"), 1.0f,
+	TEXT("modeling.Selection.Visualizer.LineWidthMultiplier"), 1.0f,
 	TEXT("Scales selection overlay line widths, including wireframe. Nonpositive values hide lines."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarPointSizeMultiplier(
-	TEXT("modeling.Selection.VisualizerV2.PointSizeMultiplier"), 1.0f,
+	TEXT("modeling.Selection.Visualizer.PointSizeMultiplier"), 1.0f,
 	TEXT("Scales selection overlay point sizes. Nonpositive values hide points."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarOcclusionSlopeWeight(
-	TEXT("modeling.Selection.VisualizerV2.OcclusionSlopeWeight"), 2.0f,
+	TEXT("modeling.Selection.Visualizer.OcclusionSlopeWeight"), 2.0f,
 	TEXT("Scales the local scene-depth gradient used to tolerate subpixel target-depth sampling differences."),
 	ECVF_RenderThreadSafe);
 

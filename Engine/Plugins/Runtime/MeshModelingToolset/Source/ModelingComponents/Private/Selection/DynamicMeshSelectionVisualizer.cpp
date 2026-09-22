@@ -2,256 +2,189 @@
 
 #include "Selection/DynamicMeshSelectionVisualizer.h"
 
-#include "Drawing/PreviewGeometryActor.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "ToolSetupUtil.h"
+#include "SceneViewExtension.h"
+#include "Selection/DynamicMeshSelectionSceneViewExtension.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMeshSelectionVisualizer)
+using namespace UE::Geometry;
 
-
-void UDynamicMeshSelectionVisualizer::Initialize(UWorld* World)
+namespace DynamicMeshSelectionVisualizerLocals
 {
-	if (PreviewGeometry != nullptr)
+
+constexpr EGeometrySelectionVisualizerDirtyFlags SelectionServedFlags =
+	EGeometrySelectionVisualizerDirtyFlags::Selectable
+	| EGeometrySelectionVisualizerDirtyFlags::Selection
+	| EGeometrySelectionVisualizerDirtyFlags::SoftSelection;
+
+} // namespace DynamicMeshSelectionVisualizerLocals
+
+using namespace DynamicMeshSelectionVisualizerLocals;
+
+void UDynamicMeshSelectionVisualizer::Initialize(UWorld* InWorld)
+{
+	if (InWorld == nullptr || ViewExtension.IsValid())
 	{
 		return;
 	}
 
-	PreviewGeometry = NewObject<UPreviewGeometry>(this);
-	PreviewGeometry->CreateInWorld(World, FTransform::Identity);
+	ViewExtension = FSceneViewExtensions::NewExtension<FDynamicMeshSelectionSceneViewExtension>(InWorld);
+	ViewExtension->SetVisible(IsPresented());
 }
-
 
 void UDynamicMeshSelectionVisualizer::Shutdown()
 {
-	SetTargetMesh(nullptr);
-
-	if (PreviewGeometry != nullptr)
-	{
-		RemoveAllSets();
-		PreviewGeometry->Disconnect();
-		PreviewGeometry = nullptr;
-	}
-
-	DirtyFlags = UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::None;
+	ViewExtension.Reset();
+	CurrentSelectionMode.Reset();
+	DirtyFlags = EGeometrySelectionVisualizerDirtyFlags::None;
 }
 
-
-void UDynamicMeshSelectionVisualizer::SetEnabled(bool bEnabledIn)
+void UDynamicMeshSelectionVisualizer::SetEnabled(bool bInEnabled)
 {
-	bEnabled = bEnabledIn;
-	UpdatePresentedState();
-}
-
-
-void UDynamicMeshSelectionVisualizer::SetInActiveTransformation(bool bInActiveTransformationIn)
-{
-	bInActiveTransformation = bInActiveTransformationIn;
-	UpdatePresentedState();
-}
-
-
-void UDynamicMeshSelectionVisualizer::UpdatePresentedState()
-{
-	if (PreviewGeometry != nullptr)
-	{
-		PreviewGeometry->SetAllVisible(IsPresented());
-	}
-}
-
-
-void UDynamicMeshSelectionVisualizer::MarkDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags Flags)
-{
-	DirtyFlags |= Flags;
-}
-
-
-UE::Geometry::EGeometrySelectionVisualizerDirtyFlags UDynamicMeshSelectionVisualizer::GetDirtyFlags() const
-{
-	return IsPresented() ? DirtyFlags : UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::None;
-}
-
-
-void UDynamicMeshSelectionVisualizer::SetTargetMesh(UDynamicMesh* TargetMeshIn)
-{
-	if (UDynamicMesh* PreviousMesh = TargetMesh.Get())
-	{
-		PreviousMesh->OnMeshChanged().Remove(TargetMesh_OnMeshChangedHandle);
-	}
-	TargetMesh_OnMeshChangedHandle.Reset();
-
-	TargetMesh = TargetMeshIn;
-	if (TargetMeshIn != nullptr)
-	{
-		TargetMesh_OnMeshChangedHandle = TargetMeshIn->OnMeshChanged().AddUObject(
-			this, &UDynamicMeshSelectionVisualizer::HandleMeshChanged);
-	}
-}
-
-
-void UDynamicMeshSelectionVisualizer::HandleMeshChanged(UDynamicMesh* Mesh, FDynamicMeshChangeInfo ChangeInfo)
-{
-	MarkDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::All);
-}
-
-
-void UDynamicMeshSelectionVisualizer::SetStyle(const UE::Geometry::FGeometrySelectionVisualizerStyle& Style)
-{
-	UnselectedParams.Color = Style.Unselected.ToFColor(true);
-	HoverOverSelectedParams.Color = Style.HoverOverSelected.ToFColor(true);
-	HoverOverUnselectedParams.Color = Style.HoverOverUnselected.ToFColor(true);
-	SelectedParams.Color = Style.Selected.ToFColor(true);
-	SoftSelectedParams.Color = Style.SoftSelected.ToFColor(true);
-
-	// on initial set up of Materials used for selection colors material (typically when entering modeling mode)
-	if (UnselectedParams.SelectionFillColor == nullptr) // if one is null, they all will be
-	{
-		auto SetMaterial = [this] (FDynamicMeshElementSelectionParams& Params, const FLinearColor Color)
-		{
-			Params.SelectionFillColor =
-				ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(this, Color, Params.DepthBias, Color.A);
-		};
-
-		SetMaterial(UnselectedParams, Style.Unselected);
-		SetMaterial(HoverOverUnselectedParams, Style.HoverOverUnselected);
-		SetMaterial(SelectedParams, Style.Selected);
-		SetMaterial(SoftSelectedParams, Style.SoftSelected);
-
-		// to avoid flickering, this version of GetCustomTwoSidedDeptOffsetMaterial (without opacity parameter) must be called for HoverOverSelected
-		HoverOverSelectedParams.SelectionFillColor =
-			ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(this, Style.HoverOverSelected, HoverOverSelectedParams.DepthBias);
-	}
-	// setting colors after initialization of Materials (typically using color customization in editor preferences)
-	else
-	{
-		auto SetColorAndOpacity = [](const FDynamicMeshElementSelectionParams& Params, const FLinearColor Color)
-		{
-			Params.SelectionFillColor->SetScalarParameterValue("Opacity", Color.A); // no effect for HoverOverSelected
-			Params.SelectionFillColor->SetVectorParameterValue("Color", Color);
-		};
-
-		SetColorAndOpacity(UnselectedParams, Style.Unselected);
-		SetColorAndOpacity(HoverOverSelectedParams, Style.HoverOverSelected);
-		SetColorAndOpacity(HoverOverUnselectedParams, Style.HoverOverUnselected);
-		SetColorAndOpacity(SelectedParams, Style.Selected);
-		SetColorAndOpacity(SoftSelectedParams, Style.SoftSelected);
-	}
-
-	if (PreviewGeometry == nullptr)
+	if (bEnabled == bInEnabled)
 	{
 		return;
 	}
 
-	// ensures that when color is changed in Editor Preferences, colors are immediately updated in the UI
-	auto UpdateAllSetsColor = [this](const FDynamicMeshElementSelectionParams& Params)
+	bEnabled = bInEnabled;
+
+	if (ViewExtension.IsValid())
 	{
-		UPointSetComponent* PointSet = PreviewGeometry->FindPointSet(Params.Identifiers[0]);
-		ULineSetComponent* LineSet = PreviewGeometry->FindLineSet(Params.Identifiers[1]);
-		UTriangleSetComponent* TriSet = PreviewGeometry->FindTriangleSet(Params.Identifiers[2]);
-		if (PointSet) {	PointSet->SetAllPointsColor(Params.Color); }
-		if (LineSet) { LineSet->SetAllLinesColor(Params.Color); }
-		if (TriSet) { TriSet->SetAllTrianglesColor(Params.Color); }
-	};
-
-	UpdateAllSetsColor(UnselectedParams);
-	UpdateAllSetsColor(HoverOverSelectedParams);
-	UpdateAllSetsColor(HoverOverUnselectedParams);
-	UpdateAllSetsColor(SelectedParams);
-	UpdateAllSetsColor(SoftSelectedParams);
+		ViewExtension->SetVisible(IsPresented());
+	}
 }
 
-
-void UDynamicMeshSelectionVisualizer::SetSelectable(const UE::Geometry::FGeometrySelectionElements& Elements)
+void UDynamicMeshSelectionVisualizer::SetInActiveTransformation(bool bInInActiveTransformation)
 {
-	CreateOrUpdateAllSets(Elements, UnselectedParams);
-
-	DirtyFlags &= ~UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::Selectable;
 }
 
-
-void UDynamicMeshSelectionVisualizer::SetSelection(const UE::Geometry::FGeometrySelectionElements& Elements)
+void UDynamicMeshSelectionVisualizer::MarkDirty(EGeometrySelectionVisualizerDirtyFlags InFlags)
 {
-	CreateOrUpdateAllSets(Elements, SelectedParams);
-
-	DirtyFlags &= ~UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::Selection;
+	EnumAddFlags(DirtyFlags, InFlags);
 }
 
-
-void UDynamicMeshSelectionVisualizer::SetSoftSelection(const UE::Geometry::FGeometrySelectionElements& Elements)
+void UDynamicMeshSelectionVisualizer::SetStyle(const FGeometrySelectionVisualizerStyle& InStyle)
 {
-	CreateOrUpdateAllSets(Elements, SoftSelectedParams);
+	// Force the alpha to be 1.0 for this visualizer, can relax this in the future if needed
+	FGeometrySelectionVisualizerStyle Style = InStyle;
+	Style.Unselected.A = 1.0f;
+	Style.Selected.A = 1.0f;
+	Style.HoverOverSelected.A = 1.0f;
+	Style.HoverOverUnselected.A = 1.0f;
+	Style.SoftSelected.A = 1.0f;
 
-	DirtyFlags &= ~UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::SoftSelection;
+	if (ViewExtension.IsValid())
+	{
+		ViewExtension->SetStyle(Style);
+	}
 }
 
+void UDynamicMeshSelectionVisualizer::HandleSelectablesChanged(
+	const FDynamicMeshChangeInfo& InChangeInfo, FDynamicMeshSelectables& InOutSelectables)
+{
+	if (IsDeformationOnlyChange(InChangeInfo))
+	{
+		return;
+	}
+
+	if (CurrentSelectionMode.IsSet())
+	{
+		SetSelectable(CurrentSelectionMode.GetValue(), InOutSelectables);
+	}
+}
+
+bool UDynamicMeshSelectionVisualizer::IsSelectionDirty() const
+{
+	return IsPresented() && EnumHasAnyFlags(DirtyFlags, SelectionServedFlags);
+}
+
+bool UDynamicMeshSelectionVisualizer::IsHoverDirty() const
+{
+	return IsPresented() && EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Hover);
+}
+
+void UDynamicMeshSelectionVisualizer::SetLocalToWorld(const FTransform& InLocalToWorld)
+{
+	if (ViewExtension.IsValid())
+	{
+		ViewExtension->SetLocalToWorld(InLocalToWorld);
+	}
+}
+
+void UDynamicMeshSelectionVisualizer::SetSelection(
+	const FGeometrySelection& InSelection, FDynamicMeshSelectables& InOutSelectables)
+{
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(InSelection);
+	CurrentSelectionMode = SelectionMode;
+
+	const bool bSelectableChanged = EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Selectable);
+	if (bSelectableChanged)
+	{
+		SetSelectable(SelectionMode, InOutSelectables);
+	}
+
+	const bool bSelectionChanged = bSelectableChanged || EnumHasAnyFlags(DirtyFlags,
+		EGeometrySelectionVisualizerDirtyFlags::Selection | EGeometrySelectionVisualizerDirtyFlags::SoftSelection);
+	if (bSelectionChanged && ViewExtension.IsValid())
+	{
+		FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
+		FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
+		if (FDynamicMeshSelectables::IsModeSupported(SelectionMode))
+		{
+			SelectionMask = InOutSelectables.MakeMask(InSelection);
+			if (InSelection.SoftSelectedVertices.IsEmpty() == false)
+			{
+				SoftWeights = InOutSelectables.MakeSoftWeights(InSelection);
+			}
+		}
+
+		ViewExtension->SetSelection(MoveTemp(SelectionMask), MoveTemp(SoftWeights));
+	}
+
+	EnumRemoveFlags(DirtyFlags, SelectionServedFlags);
+}
 
 void UDynamicMeshSelectionVisualizer::SetHover(
-	const UE::Geometry::FGeometrySelectionElements& OverSelected,
-	const UE::Geometry::FGeometrySelectionElements& OverUnselected)
+	const FGeometrySelection& InHoverPreview, const FGeometrySelection& InCurrentSelection,
+	FDynamicMeshSelectables& InOutSelectables)
 {
-	RemoveSets(HoverOverSelectedParams.Identifiers);
-	RemoveSets(HoverOverUnselectedParams.Identifiers);
-
-	const bool bOverSelectedEmpty = OverSelected.Triangles.IsEmpty() && OverSelected.Segments.IsEmpty() && OverSelected.Points.IsEmpty();
-	const bool bOverUnselectedEmpty = OverUnselected.Triangles.IsEmpty() && OverUnselected.Segments.IsEmpty() && OverUnselected.Points.IsEmpty();
-	if (bOverSelectedEmpty == false || bOverUnselectedEmpty == false)
+	if (ViewExtension.IsValid())
 	{
-		CreateOrUpdateAllSets(OverSelected, HoverOverSelectedParams);
-		CreateOrUpdateAllSets(OverUnselected, HoverOverUnselectedParams);
+		const FDynamicMeshSelectables::FSelectionMode SelectionMode(InCurrentSelection);
+		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
+		if (FDynamicMeshSelectables::IsModeSupported(SelectionMode))
+		{
+			const bool bHoverMatchesMode = InHoverPreview.IsEmpty() == false
+				&& FDynamicMeshSelectables::FSelectionMode(InHoverPreview) == SelectionMode;
+			if (bHoverMatchesMode)
+			{
+				HoverMask = InOutSelectables.MakeMask(InHoverPreview);
+			}
+			else
+			{
+				FGeometrySelection EmptyHover;
+				EmptyHover.InitializeTypes(SelectionMode.ElementType, SelectionMode.TopologyType);
+				HoverMask = InOutSelectables.MakeMask(EmptyHover);
+			}
+		}
+
+		ViewExtension->SetHover(MoveTemp(HoverMask));
 	}
 
-	DirtyFlags &= ~UE::Geometry::EGeometrySelectionVisualizerDirtyFlags::Hover;
+	EnumRemoveFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Hover);
 }
 
-
-void UDynamicMeshSelectionVisualizer::RemoveAllSets() const
+void UDynamicMeshSelectionVisualizer::SetSelectable(
+	const FDynamicMeshSelectables::FSelectionMode& InMode, FDynamicMeshSelectables& InOutSelectables)
 {
-	if (!ensure(PreviewGeometry))
-	{
-		return;
-	}
-	PreviewGeometry->RemoveAllLineSets();
-	PreviewGeometry->RemoveAllPointSets();
-	PreviewGeometry->RemoveAllTriangleSets();
-}
-
-
-void UDynamicMeshSelectionVisualizer::RemoveSets(const TArrayView<const FString>& SetIdentifiers) const
-{
-	if (PreviewGeometry)
-	{
-		PreviewGeometry->RemoveLineSet(SetIdentifiers[1]);
-		PreviewGeometry->RemovePointSet(SetIdentifiers[0]);
-		PreviewGeometry->RemoveTriangleSet(SetIdentifiers[2]);
-	}
-}
-
-
-void UDynamicMeshSelectionVisualizer::CreateOrUpdateAllSets(const UE::Geometry::FGeometrySelectionElements& Elements, const FDynamicMeshElementSelectionParams& SelectionParams) const
-{
-	if (PreviewGeometry == nullptr)
+	if (ViewExtension.IsValid() == false)
 	{
 		return;
 	}
 
-	PreviewGeometry->CreateOrUpdateLineSet(SelectionParams.Identifiers[1], Elements.Segments.Num(), [&](int32 j, TArray<FRenderableLine>& LinesOut)
+	FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData;
+	if (FDynamicMeshSelectables::IsModeSupported(InMode))
 	{
-		const UE::Geometry::FSegment3d Seg = Elements.Segments[j];
-		LinesOut.Add(FRenderableLine(Seg.StartPoint(), Seg.EndPoint(),  SelectionParams.Color,  SelectionParams.LineThickness, SelectionParams.DepthBias));
-	}, 1);
+		ModeRenderData = InOutSelectables.GetOrBuildModeData(InMode).RenderData;
+	}
 
-	PreviewGeometry->CreateOrUpdateTriangleSet(SelectionParams.Identifiers[2], Elements.Triangles.Num(), [&](int32 k, TArray<FRenderableTriangle>& TrianglesOut)
-	{
-		const UE::Geometry::FTriangle3d Triangle = Elements.Triangles[k];
-		const FVector3d Normal = Triangle.Normal();
-		FRenderableTriangleVertex A(Triangle.V[0], FVector2D(0,0), Normal, SelectionParams.Color);
-		FRenderableTriangleVertex B(Triangle.V[1], FVector2D(1,0), Normal, SelectionParams.Color);
-		FRenderableTriangleVertex C(Triangle.V[2], FVector2D(1,1), Normal, SelectionParams.Color);
-		TrianglesOut.Add(FRenderableTriangle(SelectionParams.SelectionFillColor, A, B, C));
-	},1 );
-
-	PreviewGeometry->CreateOrUpdatePointSet(SelectionParams.Identifiers[0], Elements.Points.Num(), [&](int32 k, TArray<FRenderablePoint>& PointsOut)
-    {
-	    const FVector3d Point = Elements.Points[k];
-	    PointsOut.Add(FRenderablePoint(Point, SelectionParams.Color, SelectionParams.PointSize, SelectionParams.DepthBias));
-    });
+	ViewExtension->SetSelectable(MoveTemp(ModeRenderData));
 }
