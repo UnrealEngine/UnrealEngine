@@ -52,6 +52,16 @@ public class NNEOnnxruntime : ModuleRules
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileNameWithoutVersion));
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileName));
 		}
+		else if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			OrtPlatformRelativePath = Path.Combine(OrtPlatformRelativePath, Target.Platform.ToString());
+			string OrtPlatformPath = Path.Combine(PluginDirectory, OrtPlatformRelativePath);
+
+			PublicAdditionalFrameworks.Add(new Framework(
+				"onnxruntime",
+				Path.Combine(OrtPlatformPath, "onnxruntime.xcframework.zip"),
+				Framework.FrameworkMode.Link));
+		}
 		else if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			OrtPlatformRelativePath = Path.Combine(OrtPlatformRelativePath, "Android");

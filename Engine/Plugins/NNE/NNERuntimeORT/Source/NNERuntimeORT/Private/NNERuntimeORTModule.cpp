@@ -67,6 +67,10 @@ void FNNERuntimeORTModule::StartupModule()
 {
 	using namespace UE::NNERuntimeORT::Private;
 
+
+	bool bDirectMLDllLoaded = false;
+
+#if !PLATFORM_IOS
 #if PLATFORM_ANDROID
 	// Android's linker resolves APK native libraries by filename, outside the plugin content directory.
 	const FString OrtSharedLibPath = FPaths::GetCleanFilename(TEXT(UE_STRINGIZE(ONNXRUNTIME_SHAREDLIB_PATH)));
@@ -82,8 +86,6 @@ void FNNERuntimeORTModule::StartupModule()
 	}
 
 	void* OrtDllHandle = DllHandles.Last();
-
-	bool bDirectMLDllLoaded = false;
 
 #if PLATFORM_WINDOWS
 	const FString ModuleDir = FPlatformProcess::GetModulesDirectory();
@@ -104,6 +106,9 @@ void FNNERuntimeORTModule::StartupModule()
 	}
 
 	Ort::InitApi(OrtApiFunctions->OrtGetApiBase()->GetApi(ORT_API_VERSION));
+#else
+	Ort::InitApi(OrtGetApiBase()->GetApi(ORT_API_VERSION));
+#endif // !PLATFORM_IOS
 	
 	Environment = MakeShared<FEnvironment>();
 

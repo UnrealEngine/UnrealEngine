@@ -100647,6 +100647,7 @@
     <File Name="Engine/Plugins/NNE/NNEDenoiser/Content/NNE_oidn2-3-0_rt_hdr_calb_cnrm_large__dyn__fp16_opset11_ForwardAlpha.uasset" Hash="d546e74803cbfd6cba916e5c3eca0a99686b72de" />
     <File Name="Engine/Plugins/NNE/NNERuntimeORT/Binaries/ThirdParty/Onnxruntime/Android/arm64-v8a/libonnxruntime.so" Hash="492a4aeefd4f5e5212b45ba974ff7d585dc9dbe5" />
     <File Name="Engine/Plugins/NNE/NNERuntimeORT/Binaries/ThirdParty/Onnxruntime/Android/x86_64/libonnxruntime.so" Hash="47a29c28f7adcce10a0aa3a93e094669f18fe67d" />
+    <File Name="Engine/Plugins/NNE/NNERuntimeORT/Binaries/ThirdParty/Onnxruntime/IOS/onnxruntime.xcframework.zip" Hash="0c3827d12165e5351e1d144061ab5ad44f6f94ab" />
     <File Name="Engine/Plugins/NNE/NNERuntimeORT/Binaries/ThirdParty/Onnxruntime/Linux/libonnxruntime.so" Hash="5f6fb2cf806314cf8cc0483437e7622a57ec2d45" />
     <File Name="Engine/Plugins/NNE/NNERuntimeORT/Binaries/ThirdParty/Onnxruntime/Linux/libonnxruntime.so.1.24" Hash="5f6fb2cf806314cf8cc0483437e7622a57ec2d45" />
     <File Name="Engine/Plugins/NNE/NNERuntimeORT/Binaries/ThirdParty/Onnxruntime/LinuxArm64/libonnxruntime.so" Hash="aec1144305e9ae009cba51c6affd5ede240c05cd" />
@@ -139752,6 +139753,7 @@
     <Blob Hash="0c35ad28772d48a4951a9d0e62a99e94f9d9f72f" Size="15706" PackHash="570e5288c171175eaa1a1122e4abef56749e7229" PackOffset="51004" />
     <Blob Hash="0c36309706e57a29405c685808c6c64eef3b35fa" Size="5108918" PackHash="ff8371fac5fca2a1fe294daf42286d520fff220d" PackOffset="8" />
     <Blob Hash="0c367988919c6aa2b80eba3d1b77b6e639389c81" Size="16555" PackHash="d314351c919854cfd20c02d3edd3ea1c8c7ef33c" PackOffset="25504" />
+    <Blob Hash="0c3827d12165e5351e1d144061ab5ad44f6f94ab" Size="50209008" PackHash="5c24ee19e54494c38926008c0109df56d3b5214a" PackOffset="8" />
     <Blob Hash="0c38de263c6dc7241dc63a82eeb2152c99ba7d2e" Size="19538" PackHash="a8ba6e29b33038a36514a75c41227bc9628a9e09" PackOffset="2069327" />
     <Blob Hash="0c38fa6295d525e7dc8fa4cd1ea7d5b76355e98a" Size="1189" PackHash="f12e4a34c3931cdd5b04da10f918c835abea3fc8" PackOffset="29841" />
     <Blob Hash="0c39503a76989de70c4241bba455e7e996dfe723" Size="11364" PackHash="ecfcf5c51faf444a87af26ca9208047e722ec84c" PackOffset="462771" />
@@ -228598,6 +228600,7 @@
     <Pack Hash="5c188a8b657a946744061122cbdff0a09a073a20" Size="2093261" CompressedSize="585798" RemotePath="UnrealEngine-26486693" />
     <Pack Hash="5c19d5e9ef05c569274173ee195130eeeca92f58" Size="118631" CompressedSize="39087" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="5c23862f6e43219c7a910ea12147903bb1191c83" Size="24139" CompressedSize="10187" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="5c24ee19e54494c38926008c0109df56d3b5214a" Size="50209016" CompressedSize="49040076" RemotePath="UnrealEngine-58363860" />
     <Pack Hash="5c2d49e5d61b183a0d0193bfc369959bfa85fbc1" Size="1649136" CompressedSize="746219" RemotePath="UnrealEngine-50874352" />
     <Pack Hash="5c33ec400be9ddbd9acc337d8da993642807ddbe" Size="1032" CompressedSize="559" RemotePath="UnrealEngine-51869749" />
     <Pack Hash="5c3751f60a3b6213559c5baf75ba0893585718f9" Size="2089056" CompressedSize="865180" RemotePath="UnrealEngine-53565776" />
