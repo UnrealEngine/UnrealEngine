@@ -36,8 +36,11 @@ namespace verse
 
 	private:
 		UE_API void SetIcon(Eaccessor, TNonNullPtr<texture> InIcon);
+		UE_API void OnRep_IconPrivate();
 
 		bool ShouldReplicateIconData(texture* IconTexture) const;
+		// Returns the texture pointer to store (may differ from passed-in texture).
+		texture* ReplicateIconData(texture* IconTexture);
 
 		verse::TPtr<TNonNullPtr<verse::texture>> IconPrivate{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		verse::TPtr<bool> HasChangedFields;

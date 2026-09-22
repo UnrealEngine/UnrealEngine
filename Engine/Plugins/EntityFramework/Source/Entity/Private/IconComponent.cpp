@@ -153,6 +153,12 @@ void icon_component::SetIconNative(texture* NewIcon)
 		}
 #endif //WITH_EDITOR
 
+		// Register the new icon texture so it can be replicated
+		if (IsInitialized())
+		{
+			NewIcon = ReplicateIconData(NewIcon);
+		}
+
 		IconPrivate.Set(NewIcon, this);
 		HasChangedFields.Set(true, this);
 		OnFieldsChangedCallback.ExecuteIfBound(this);
@@ -172,15 +178,6 @@ void icon_component::SetIconNative(texture* NewIcon)
 			V_CALL_POST_EDIT_CHANGE(Owner, this, HasChangedFields);
 		}
 #endif //WITH_EDITOR
-
-		// Register the new icon texture so it can be replicated
-		if (IsInitialized())
-		{
-			if (ShouldReplicateIconData(NewIcon))
-			{
-				UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, NewIcon);
-			}
-		}
 	}
 	else
 	{
@@ -195,7 +192,41 @@ void icon_component::SetIsUsingCustomIcon(const bool bInIsUsingCustomIcon)
 
 bool icon_component::ShouldReplicateIconData(texture* IconTexture) const
 {
+	const UWorld* World = SceneGraphHelpers::GetWorldFromEntity(GetEntity());
+	if (World && World->GetNetMode() == NM_Client)
+	{
+		return false;
+	}
 	return IconTexture && !IconTexture->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject);
+}
+
+texture* icon_component::ReplicateIconData(texture* IconTexture)
+{
+	// Never duplicate or register received client objects or templates.
+	if (!ShouldReplicateIconData(IconTexture))
+	{
+		return IconTexture;
+	}
+
+	texture* ObjectToReplicate = IconTexture;
+	if (IconTexture->GetOuter() != this)
+	{
+		// A name-stable source wrapper is not necessarily available on clients. Give this component its own replicated runtime wrapper.
+		ObjectToReplicate = CastChecked<texture>(StaticDuplicateObject(IconTexture, this));
+	}
+	else if (IconTexture->IsNameStableForNetworking())
+	{
+		return IconTexture;
+	}
+
+	UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, ObjectToReplicate);
+
+	return ObjectToReplicate;
+}
+
+void icon_component::OnRep_IconPrivate()
+{
+	OnFieldsChangedCallback.ExecuteIfBound(this);
 }
 
 void icon_component::OnInitializedInternal()
@@ -205,12 +236,13 @@ void icon_component::OnInitializedInternal()
 	if (!GetEntityChecked()->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
 	{
 		// Register the icon texture so it can be replicated
+		texture* IconTexture = GetIconNative();
+		texture* NewTexture = ReplicateIconData(IconTexture);
+		if (IconTexture != NewTexture)
 		{
-			texture* IconTexture = GetIconNative();
-			if (ShouldReplicateIconData(IconTexture))
-			{
-				UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, IconTexture);
-			}
+			IconPrivate.Set(NewTexture, this);
+			HasChangedFields.Set(true, this);
+			OnFieldsChangedCallback.ExecuteIfBound(this);
 		}
 	}
 
